@@ -345,7 +345,9 @@ impl PlatinumHeapSystem {
         let backing_size = payload_size
             .checked_add(PLATINUM_HEAP_BLOCK_HEADER_SIZE)
             .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
-        let backing = self.memory.allocate(backend_heap, backing_size, 4, direction)?;
+        let backing = self
+            .memory
+            .allocate(backend_heap, backing_size, 4, direction)?;
         {
             let bytes = self.memory.allocation_bytes_mut(backing)?;
             bytes[..PLATINUM_HEAP_BLOCK_HEADER_SIZE].fill(0);

@@ -363,8 +363,7 @@ impl PlatinumHeapTableState {
             return Err(PlatinumHeapTableError::NotDynamicHeap(logical_id));
         }
 
-        let expected = self.heap_handles[slot]
-            .ok_or(PlatinumHeapTableError::TableStateCorrupt)?;
+        let expected = self.heap_handles[slot].ok_or(PlatinumHeapTableError::TableStateCorrupt)?;
         if expected != child_handle {
             return Err(PlatinumHeapTableError::HeapHandleMismatch {
                 expected,
@@ -387,8 +386,8 @@ impl PlatinumHeapTableState {
             return Err(PlatinumHeapTableError::HeapHasChildren(child_handle));
         }
 
-        let backing = self.subheap_backings[slot]
-            .ok_or(PlatinumHeapTableError::TableStateCorrupt)?;
+        let backing =
+            self.subheap_backings[slot].ok_or(PlatinumHeapTableError::TableStateCorrupt)?;
         if backing.child_handle != child_handle
             || self.parent_heap_handles[slot] != Some(backing.parent_handle)
         {

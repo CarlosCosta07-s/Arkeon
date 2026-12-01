@@ -39,7 +39,10 @@ impl Display for PlatinumHeapRuntimeError {
                 f,
                 "logical heap ID {id} cannot fit Platinum's 8-bit allocation header"
             ),
-            Self::RollbackFailed { table_error, rollback_error } => write!(
+            Self::RollbackFailed {
+                table_error,
+                rollback_error,
+            } => write!(
                 f,
                 "table update failed ({table_error}) and backend rollback failed ({rollback_error})"
             ),
@@ -59,10 +62,14 @@ impl Error for PlatinumHeapRuntimeError {
 }
 
 impl From<PlatinumHeapError> for PlatinumHeapRuntimeError {
-    fn from(value: PlatinumHeapError) -> Self { Self::Backend(value) }
+    fn from(value: PlatinumHeapError) -> Self {
+        Self::Backend(value)
+    }
 }
 impl From<PlatinumHeapTableError> for PlatinumHeapRuntimeError {
-    fn from(value: PlatinumHeapTableError) -> Self { Self::Table(value) }
+    fn from(value: PlatinumHeapTableError) -> Self {
+        Self::Table(value)
+    }
 }
 
 /// Opaque runtime allocation retaining the logical ID separately from its backend owner.
@@ -75,11 +82,15 @@ pub struct PlatinumHeapRuntimeAllocation {
 impl PlatinumHeapRuntimeAllocation {
     /// Returns the logical game heap ID stored in the allocation header.
     #[must_use]
-    pub const fn logical_heap_id(self) -> u16 { self.logical_heap_id }
+    pub const fn logical_heap_id(self) -> u16 {
+        self.logical_heap_id
+    }
 
     /// Returns the payload size, excluding the private 16-byte header.
     #[must_use]
-    pub const fn size(self) -> usize { self.backing.size() }
+    pub const fn size(self) -> usize {
+        self.backing.size()
+    }
 
     /// Returns the payload offset in its containing arena.
     #[must_use]
@@ -115,7 +126,9 @@ impl PlatinumHeapRuntime {
 
     /// Returns a read-only view of the five logical heap tables.
     #[must_use]
-    pub const fn tables(&self) -> &PlatinumHeapTableState { &self.tables }
+    pub const fn tables(&self) -> &PlatinumHeapTableState {
+        &self.tables
+    }
 
     /// Creates a low-end dynamic child heap and registers its logical ID.
     ///
@@ -129,7 +142,11 @@ impl PlatinumHeapRuntime {
         size: usize,
     ) -> Result<PlatinumSubheapBacking, PlatinumHeapRuntimeError> {
         self.create_dynamic_heap_inner(
-            logical_child, logical_parent, child_backend_handle, size, false,
+            logical_child,
+            logical_parent,
+            child_backend_handle,
+            size,
+            false,
         )
     }
 
@@ -142,7 +159,11 @@ impl PlatinumHeapRuntime {
         size: usize,
     ) -> Result<PlatinumSubheapBacking, PlatinumHeapRuntimeError> {
         self.create_dynamic_heap_inner(
-            logical_child, logical_parent, child_backend_handle, size, true,
+            logical_child,
+            logical_parent,
+            child_backend_handle,
+            size,
+            true,
         )
     }
 
@@ -155,7 +176,9 @@ impl PlatinumHeapRuntime {
         self.tables
             .validate_dynamic_heap_destroy(logical_heap_id, backend_handle)?;
         self.backend.destroy_heap(backend_handle)?;
-        Ok(self.tables.unregister_destroyed_dynamic_heap(logical_heap_id, backend_handle)?)
+        Ok(self
+            .tables
+            .unregister_destroyed_dynamic_heap(logical_heap_id, backend_handle)?)
     }
 
     /// Allocates a payload from the low end of a logical game heap.
@@ -189,19 +212,22 @@ impl PlatinumHeapRuntime {
             return Err(PlatinumHeapError::WrongHeap {
                 owner: allocation.backing.heap_id(),
                 supplied: backend_handle,
-            }.into());
+            }
+            .into());
         }
         if allocation.backing.logical_heap_id() != header_id {
             return Err(PlatinumHeapError::InvalidAllocationHeader {
                 expected: HeapId::new(u16::from(header_id)),
                 stored: allocation.backing.logical_heap_id(),
-            }.into());
+            }
+            .into());
         }
         if self.tables.allocation_count(logical)? == 0 {
             return Err(PlatinumHeapTableError::AllocationCountUnderflow(logical).into());
         }
 
-        self.backend.free_for_logical_heap(header_id, backend_handle, allocation.backing)?;
+        self.backend
+            .free_for_logical_heap(header_id, backend_handle, allocation.backing)?;
         self.tables.record_free(logical)?;
         Ok(())
     }
@@ -234,19 +260,13 @@ impl PlatinumHeapRuntime {
     }
 
     /// Returns backend free bytes for an allocated logical heap.
-    pub fn total_free_size(
-        &self,
-        logical_heap_id: u16,
-    ) -> Result<usize, PlatinumHeapRuntimeError> {
+    pub fn total_free_size(&self, logical_heap_id: u16) -> Result<usize, PlatinumHeapRuntimeError> {
         let backend_handle = self.tables.resolve(logical_heap_id)?;
         Ok(self.backend.total_free_size(backend_handle)?)
     }
 
     /// Returns the outstanding-allocation counter for a logical heap.
-    pub fn allocation_count(
-        &self,
-        logical_heap_id: u16,
-    ) -> Result<u16, PlatinumHeapRuntimeError> {
+    pub fn allocation_count(&self, logical_heap_id: u16) -> Result<u16, PlatinumHeapRuntimeError> {
         Ok(self.tables.allocation_count(logical_heap_id)?)
     }
 
@@ -266,25 +286,17 @@ impl PlatinumHeapRuntime {
             Err(PlatinumHeapTableError::HeapNotAllocated(_)) => {}
             Err(error) => return Err(error.into()),
             Ok(_) => {
-                return Err(
-                    PlatinumHeapTableError::HeapAlreadyAllocated(logical_child).into()
-                );
+                return Err(PlatinumHeapTableError::HeapAlreadyAllocated(logical_child).into());
             }
         }
         let parent_backend_handle = self.tables.resolve(logical_parent)?;
 
         if at_end {
-            self.backend.create_heap_at_end(
-                parent_backend_handle,
-                child_backend_handle,
-                size,
-            )?;
+            self.backend
+                .create_heap_at_end(parent_backend_handle, child_backend_handle, size)?;
         } else {
-            self.backend.create_heap(
-                parent_backend_handle,
-                child_backend_handle,
-                size,
-            )?;
+            self.backend
+                .create_heap(parent_backend_handle, child_backend_handle, size)?;
         }
 
         match self.tables.register_dynamic_heap(
@@ -319,11 +331,8 @@ impl PlatinumHeapRuntime {
                 payload_size,
             )?
         } else {
-            self.backend.allocate_for_logical_heap(
-                backend_handle,
-                header_id,
-                payload_size,
-            )?
+            self.backend
+                .allocate_for_logical_heap(backend_handle, header_id, payload_size)?
         };
 
         match self.tables.record_allocation(logical_heap_id) {
@@ -331,17 +340,18 @@ impl PlatinumHeapRuntime {
                 logical_heap_id,
                 backing,
             }),
-            Err(table_error) => match self.backend.free_for_logical_heap(
-                header_id,
-                backend_handle,
-                backing,
-            ) {
-                Ok(()) => Err(table_error.into()),
-                Err(rollback_error) => Err(PlatinumHeapRuntimeError::RollbackFailed {
-                    table_error,
-                    rollback_error,
-                }),
-            },
+            Err(table_error) => {
+                match self
+                    .backend
+                    .free_for_logical_heap(header_id, backend_handle, backing)
+                {
+                    Ok(()) => Err(table_error.into()),
+                    Err(rollback_error) => Err(PlatinumHeapRuntimeError::RollbackFailed {
+                        table_error,
+                        rollback_error,
+                    }),
+                }
+            }
         }
     }
 
@@ -367,9 +377,7 @@ impl PlatinumHeapRuntime {
     }
 }
 
-fn logical_heap_id_to_header(
-    logical_heap_id: u16,
-) -> Result<u8, PlatinumHeapRuntimeError> {
+fn logical_heap_id_to_header(logical_heap_id: u16) -> Result<u8, PlatinumHeapRuntimeError> {
     u8::try_from(logical_heap_id)
         .map_err(|_| PlatinumHeapRuntimeError::LogicalHeapIdOutOfRange(logical_heap_id))
 }
@@ -384,26 +392,25 @@ mod tests {
 
     fn runtime_with_root(logical_count: u32) -> PlatinumHeapRuntime {
         let mut backend = PlatinumHeapSystem::new(64).expect("backend");
-        backend.add_arena(ArenaId::new(0), 16 * 1024).expect("arena");
+        backend
+            .add_arena(ArenaId::new(0), 16 * 1024)
+            .expect("arena");
         backend
             .create_root_heap(HeapId::new(1), ArenaId::new(0), 16 * 1024)
             .expect("root heap");
-        let layout = PlatinumHeapInitLayout::calculate_for_pointer_size(
-            1,
-            logical_count,
-            0,
-            4,
-        )
-        .expect("table layout");
-        let tables = PlatinumHeapTableState::initialize(layout, &[HeapId::new(1)])
-            .expect("root tables");
+        let layout = PlatinumHeapInitLayout::calculate_for_pointer_size(1, logical_count, 0, 4)
+            .expect("table layout");
+        let tables =
+            PlatinumHeapTableState::initialize(layout, &[HeapId::new(1)]).expect("root tables");
         PlatinumHeapRuntime::new(backend, tables).expect("backend and table handles match")
     }
 
     #[test]
     fn separates_logical_heap_ids_from_backend_handles() {
         let mut runtime = runtime_with_root(30);
-        runtime.create_dynamic_heap(7, 0, HeapId::new(2), 512).unwrap();
+        runtime
+            .create_dynamic_heap(7, 0, HeapId::new(2), 512)
+            .unwrap();
         let allocation = runtime.allocate(7, 24).unwrap();
 
         assert_eq!(allocation.logical_heap_id(), 7);
@@ -457,8 +464,12 @@ mod tests {
     #[test]
     fn removes_nested_dynamic_heaps_from_leaf_to_root() {
         let mut runtime = runtime_with_root(30);
-        runtime.create_dynamic_heap(7, 0, HeapId::new(2), 1024).unwrap();
-        runtime.create_dynamic_heap(8, 7, HeapId::new(3), 256).unwrap();
+        runtime
+            .create_dynamic_heap(7, 0, HeapId::new(2), 1024)
+            .unwrap();
+        runtime
+            .create_dynamic_heap(8, 7, HeapId::new(3), 256)
+            .unwrap();
         assert_eq!(
             runtime.destroy_dynamic_heap(7),
             Err(PlatinumHeapTableError::HeapHasChildren(HeapId::new(2)).into())
@@ -471,12 +482,9 @@ mod tests {
     fn failed_table_registration_rolls_back_backend_child_heap() {
         let mut runtime = runtime_with_root(30);
         for logical_id in 1..=24_u16 {
-            runtime.create_dynamic_heap(
-                logical_id,
-                0,
-                HeapId::new(logical_id + 1),
-                64,
-            ).unwrap();
+            runtime
+                .create_dynamic_heap(logical_id, 0, HeapId::new(logical_id + 1), 64)
+                .unwrap();
         }
 
         assert_eq!(
@@ -484,7 +492,9 @@ mod tests {
             Err(PlatinumHeapTableError::DynamicHeapTableFull.into())
         );
         runtime.destroy_dynamic_heap(1).unwrap();
-        runtime.create_dynamic_heap(25, 0, HeapId::new(26), 64).unwrap();
+        runtime
+            .create_dynamic_heap(25, 0, HeapId::new(26), 64)
+            .unwrap();
     }
 
     #[test]
