@@ -7,6 +7,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::memory::HeapId;
+use crate::os_arena::{
+    OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaStats,
+};
 use crate::platinum_heap::{PlatinumHeapAllocation, PlatinumHeapError, PlatinumHeapSystem};
 use crate::platinum_heap_init_block::{PlatinumHeapInitBlock, PlatinumHeapInitBlockError};
 use crate::platinum_heap_table::{
@@ -24,6 +27,15 @@ pub enum PlatinumHeapRuntimeError {
     LogicalHeapIdOutOfRange(u16),
     /// The native-layout physical table block could not be synchronized.
     InitBlock(PlatinumHeapInitBlockError),
+    /// A host-side OS arena reservation failed.
+    OsArena(OsArenaError),
+    /// The metadata block failed after preSize was reserved and that reservation could not be rolled back.
+    InitBlockRollbackFailed {
+        /// Original block initialization failure.
+        block_error: PlatinumHeapInitBlockError,
+        /// Error returned while releasing the preSize reservation.
+        rollback_error: OsArenaError,
+    },
     /// A table update failed and rolling back the backend operation also failed.
     RollbackFailed {
         /// Original table error.
@@ -43,6 +55,14 @@ impl Display for PlatinumHeapRuntimeError {
                 "logical heap ID {id} cannot fit Platinum's 8-bit allocation header"
             ),
             Self::InitBlock(error) => Display::fmt(error, f),
+            Self::OsArena(error) => Display::fmt(error, f),
+            Self::InitBlockRollbackFailed {
+                block_error,
+                rollback_error,
+            } => write!(
+                f,
+                "metadata block initialization failed ({block_error}) and preSize reservation rollback failed ({rollback_error})"
+            ),
             Self::RollbackFailed {
                 table_error,
                 rollback_error,
@@ -61,6 +81,8 @@ impl Error for PlatinumHeapRuntimeError {
             Self::Table(error) => Some(error),
             Self::LogicalHeapIdOutOfRange(_) => None,
             Self::InitBlock(error) => Some(error),
+            Self::OsArena(error) => Some(error),
+            Self::InitBlockRollbackFailed { block_error, .. } => Some(block_error),
             Self::RollbackFailed { table_error, .. } => Some(table_error),
         }
     }
@@ -79,6 +101,11 @@ impl From<PlatinumHeapTableError> for PlatinumHeapRuntimeError {
 impl From<PlatinumHeapInitBlockError> for PlatinumHeapRuntimeError {
     fn from(value: PlatinumHeapInitBlockError) -> Self {
         Self::InitBlock(value)
+    }
+}
+impl From<OsArenaError> for PlatinumHeapRuntimeError {
+    fn from(value: OsArenaError) -> Self {
+        Self::OsArena(value)
     }
 }
 
@@ -118,26 +145,81 @@ pub struct PlatinumHeapRuntime {
     backend: PlatinumHeapSystem,
     tables: PlatinumHeapTableState,
     init_block: PlatinumHeapInitBlock,
+    os_arenas: OsArenaManager,
+    pre_size_reservation: Option<OsArenaAllocation>,
 }
 
 impl PlatinumHeapRuntime {
-    /// Creates a runtime from a prepared backend and matching logical heap tables.
+    /// Creates a runtime with no configured OS arenas.
     ///
-    /// Every populated table slot must resolve to an existing backend heap. The
-    /// operation fails before taking ownership if any registered handle is absent.
+    /// This is sufficient only when Platinum's aligned preSize request is zero.
+    /// Use new_with_os_arenas when the table layout requests a preSize reservation.
     pub fn new(
         backend: PlatinumHeapSystem,
         tables: PlatinumHeapTableState,
     ) -> Result<Self, PlatinumHeapRuntimeError> {
+        Self::new_with_os_arenas(backend, tables, OsArenaManager::new())
+    }
+
+    /// Creates a runtime and takes ownership of the host OS arena manager.
+    ///
+    /// The upstream Heap_InitSystem sequence reserves its aligned preSize from the
+    /// low side of Main before initializing the five-array metadata block. That
+    /// reservation is tracked here as an opaque offset; it is released with the
+    /// owned manager when the runtime is dropped. The metadata block and root heap
+    /// backings remain separate host allocations in this stage.
+    pub fn new_with_os_arenas(
+        backend: PlatinumHeapSystem,
+        tables: PlatinumHeapTableState,
+        mut os_arenas: OsArenaManager,
+    ) -> Result<Self, PlatinumHeapRuntimeError> {
         for handle in tables.heap_handles().iter().flatten().copied() {
             backend.total_free_size(handle)?;
         }
-        let init_block = PlatinumHeapInitBlock::from_tables(&tables)?;
+
+        let pre_size = tables.layout().pre_size_aligned() as usize;
+        let pre_size_reservation = if pre_size == 0 {
+            None
+        } else {
+            Some(os_arenas.allocate_low(OsArenaId::Main, pre_size, 4)?)
+        };
+
+        let init_block = match PlatinumHeapInitBlock::from_tables(&tables) {
+            Ok(block) => block,
+            Err(block_error) => {
+                if let Some(reservation) = pre_size_reservation {
+                    if let Err(rollback_error) = os_arenas.release(reservation) {
+                        return Err(PlatinumHeapRuntimeError::InitBlockRollbackFailed {
+                            block_error,
+                            rollback_error,
+                        });
+                    }
+                }
+                return Err(block_error.into());
+            }
+        };
+
         Ok(Self {
             backend,
             tables,
             init_block,
+            os_arenas,
+            pre_size_reservation,
         })
+    }
+
+    /// Returns the preSize reservation, when the table requested one.
+    #[must_use]
+    pub const fn pre_size_reservation(&self) -> Option<OsArenaAllocation> {
+        self.pre_size_reservation
+    }
+
+    /// Returns a snapshot of one owned OS arena's cursors and free space.
+    pub fn os_arena_stats(
+        &self,
+        arena: OsArenaId,
+    ) -> Result<OsArenaStats, OsArenaError> {
+        self.os_arenas.stats(arena)
     }
 
     /// Returns the read-only physical block using the current process pointer ABI.
@@ -435,6 +517,7 @@ fn logical_heap_id_to_header(logical_heap_id: u16) -> Result<u8, PlatinumHeapRun
 mod tests {
     use super::{PlatinumHeapRuntime, PlatinumHeapRuntimeError};
     use crate::memory::{ArenaId, HeapId};
+    use crate::os_arena::{OsArenaError, OsArenaId, OsArenaManager};
     use crate::platinum_heap::PlatinumHeapSystem;
     use crate::platinum_heap_init::PlatinumHeapInitLayout;
     use crate::platinum_heap_table::{PlatinumHeapTableError, PlatinumHeapTableState};
@@ -452,6 +535,97 @@ mod tests {
         let tables =
             PlatinumHeapTableState::initialize(layout, &[HeapId::new(1)]).expect("root tables");
         PlatinumHeapRuntime::new(backend, tables).expect("backend and table handles match")
+    }
+
+    fn runtime_with_pre_size(pre_size: u32) -> PlatinumHeapRuntime {
+        let mut backend = PlatinumHeapSystem::new(64).expect("backend");
+        backend
+            .add_arena(ArenaId::new(0), 16 * 1024)
+            .expect("backend arena");
+        backend
+            .create_root_heap(HeapId::new(1), ArenaId::new(0), 16 * 1024)
+            .expect("root heap");
+        let layout = PlatinumHeapInitLayout::calculate_for_pointer_size(1, 30, pre_size, 4)
+            .expect("table layout");
+        let tables =
+            PlatinumHeapTableState::initialize(layout, &[HeapId::new(1)]).expect("root tables");
+
+        let mut os_arenas = OsArenaManager::new();
+        os_arenas
+            .add_arena(OsArenaId::Main, 4096, 256)
+            .expect("Main arena");
+        PlatinumHeapRuntime::new_with_os_arenas(backend, tables, os_arenas)
+            .expect("runtime with OS arena")
+    }
+
+    #[test]
+    fn reserves_aligned_presize_from_the_main_low_cursor() {
+        let runtime = runtime_with_pre_size(257);
+        let reservation = runtime.pre_size_reservation().expect("preSize reservation");
+
+        assert_eq!(reservation.arena(), OsArenaId::Main);
+        assert_eq!(reservation.side(), crate::os_arena::OsArenaSide::Low);
+        assert_eq!(reservation.offset(), 0);
+        assert_eq!(reservation.size(), 260);
+        let stats = runtime.os_arena_stats(OsArenaId::Main).expect("Main stats");
+        assert_eq!(stats.low_cursor(), 260);
+        assert_eq!(stats.free_bytes(), 4096 - 260);
+        assert_eq!(stats.low_allocation_count(), 1);
+    }
+
+    #[test]
+    fn zero_presize_does_not_require_an_os_arena() {
+        let runtime = runtime_with_root(30);
+        assert_eq!(runtime.pre_size_reservation(), None);
+    }
+
+    #[test]
+    fn rejects_nonzero_presize_when_main_arena_is_not_registered() {
+        let mut backend = PlatinumHeapSystem::new(64).expect("backend");
+        backend
+            .add_arena(ArenaId::new(0), 16 * 1024)
+            .expect("backend arena");
+        backend
+            .create_root_heap(HeapId::new(1), ArenaId::new(0), 16 * 1024)
+            .expect("root heap");
+        let layout = PlatinumHeapInitLayout::calculate_for_pointer_size(1, 30, 8, 4)
+            .expect("table layout");
+        let tables =
+            PlatinumHeapTableState::initialize(layout, &[HeapId::new(1)]).expect("root tables");
+
+        assert_eq!(
+            PlatinumHeapRuntime::new(backend, tables).unwrap_err(),
+            PlatinumHeapRuntimeError::OsArena(OsArenaError::UnknownArena(OsArenaId::Main))
+        );
+    }
+
+    #[test]
+    fn reports_main_arena_exhaustion_for_presize_without_creating_a_runtime() {
+        let mut backend = PlatinumHeapSystem::new(64).expect("backend");
+        backend
+            .add_arena(ArenaId::new(0), 16 * 1024)
+            .expect("backend arena");
+        backend
+            .create_root_heap(HeapId::new(1), ArenaId::new(0), 16 * 1024)
+            .expect("root heap");
+        let layout = PlatinumHeapInitLayout::calculate_for_pointer_size(1, 30, 257, 4)
+            .expect("table layout");
+        let tables =
+            PlatinumHeapTableState::initialize(layout, &[HeapId::new(1)]).expect("root tables");
+
+        let mut os_arenas = OsArenaManager::new();
+        os_arenas
+            .add_arena(OsArenaId::Main, 256, 256)
+            .expect("Main arena");
+        assert_eq!(
+            PlatinumHeapRuntime::new_with_os_arenas(backend, tables, os_arenas).unwrap_err(),
+            PlatinumHeapRuntimeError::OsArena(OsArenaError::OutOfMemory {
+                arena: OsArenaId::Main,
+                side: crate::os_arena::OsArenaSide::Low,
+                requested: 260,
+                free_bytes: 256,
+            })
+        );
     }
 
     #[test]
