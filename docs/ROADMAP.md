@@ -16,11 +16,12 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 
 ## Fase 1 — Viabilidade da integração nativa
 
+- [x] Auditar o build de referência: Meson/Ninja, toolchain ARM, pré-cabeçalho e dependências NitroSDK/NitroSystem/NitroWiFi/NitroDWC.
 - [ ] Fixar a revisão de referência da descompilação e documentar a origem dos arquivos.
 - [ ] Esclarecer licença e permissão de uso antes de integrar fontes externas.
-- [ ] Inventariar os módulos C, assembly, bibliotecas e serviços NitroSDK necessários ao boot.
-- [ ] Separar unidades de código de jogo de chamadas de SO/hardware.
-- [ ] Selecionar uma unidade pequena e sem efeitos colaterais para prova de compilação host.
+- [x] Mapear uma unidade de piloto pequena: `src/coins.c`, com dependências limitadas a tipos básicos e asserção.
+- [x] Compilar `src/coins.c` localmente para objeto ELF x86-64 com Clang 17 e shim temporário, sem copiar a fonte para Arkeon.
+- [ ] Separar sistematicamente unidades de código de jogo de chamadas de SO/hardware.
 - [ ] Definir ABI C/Rust estável e geração/verificação de cabeçalhos.
 - [ ] Registrar incompatibilidades Metrowerks/ARM e soluções na camada hospedeira.
 - [ ] Garantir que a build host não gere ROM Nintendo DS nem utilize toolchain ARM como executável final.

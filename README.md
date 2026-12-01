@@ -25,7 +25,7 @@ Isso muda a prioridade do projeto: **não vamos reconstruir todo o comportamento
 - **Sem emulação de CPU:** não executaremos instruções ARM9/ARM7 nem incluiremos um núcleo de emulador.
 - **Plataformas-alvo:** Windows x64, Linux x64 e Android arm64, compartilhando a camada de jogo e os serviços centrais.
 
-O código do Eidos e do OpenPlatinum não será transplantado. A descompilação de Platinum é uma fonte separada: sua integração depende de uma avaliação de compatibilidade e de permissões de uso. O projeto `pret/pokeplatinum` não declara uma licença geral no repositório consultado, portanto nenhum de seus arquivos será copiado, redistribuído ou incorporado ao Arkeon enquanto essa situação não estiver esclarecida. Veja [o modelo de port nativo](docs/NATIVE_PORT_MODEL.md).
+O código do Eidos e do OpenPlatinum não será transplantado. A descompilação de Platinum é uma fonte separada: sua integração depende de uma avaliação de compatibilidade e de permissões de uso. O projeto `pret/pokeplatinum` não declara uma licença geral no repositório consultado, portanto nenhum de seus arquivos será copiado, redistribuído ou incorporado ao Arkeon enquanto essa situação não estiver esclarecida. Veja [o modelo de port nativo](docs/NATIVE_PORT_MODEL.md) e a [prova local de compilação C](docs/HOST_C_PROBE.md).
 
 ## Referências
 
@@ -53,6 +53,7 @@ Arkeon/
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── DATA_POLICY.md
+│   ├── HOST_C_PROBE.md
 │   ├── NATIVE_PORT_MODEL.md
 │   ├── REFERENCES.md
 │   └── ROADMAP.md

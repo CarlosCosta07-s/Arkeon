@@ -62,6 +62,12 @@ A ausência de licença identificada não prova, por si só, que o código seja 
 
 Uma função que compila isoladamente comprova apenas a prova de conceito da unidade; não comprova boot nem compatibilidade do jogo.
 
+### Experimento local já realizado
+
+A primeira unidade escolhida foi `src/coins.c`: seis funções de lógica de moedas, sem chamadas diretas a renderização ou registradores. Com Clang 17, foi compilada para um objeto ELF x86-64 usando apenas uma camada temporária de tipos e asserção, criada fora do repositório. Um harness C local exercitou as seis funções em cenários comuns e passou.
+
+Esse experimento é uma **prova de viabilidade de compilação**, não uma integração. O objeto, o harness e os headers temporários permaneceram em `/tmp/arkeon-native-probe`; nada foi copiado para o Git, para a CI ou para releases. O ABI e a semântica dos serviços ainda precisam ser conferidos contra as versões corretas do SDK. Os detalhes e limites estão em [HOST_C_PROBE.md](HOST_C_PROBE.md).
+
 ### 3. Camada de compatibilidade DS
 
 A implementação própria será dividida por serviços:
@@ -95,8 +101,8 @@ OpenPlatinum continuará útil para descobrir formatos e comparar comportamentos
 ## Critérios para marcar a direção como comprovada
 
 - [ ] termos de integração da fonte externa esclarecidos;
-- [ ] primeira unidade de código de jogo compilada para host;
-- [ ] teste C/Rust reproduzível;
+- [x] primeira unidade experimental (`src/coins.c`) compilada localmente para host, sem integração;
+- [ ] teste C/Rust reproduzível e integração controlada ao runtime;
 - [ ] primeira chamada de serviço DS resolvida por implementação própria;
 - [ ] loop de frame headless funcional;
 - [ ] carregamento de dados locais validado;
