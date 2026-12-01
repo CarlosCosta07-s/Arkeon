@@ -38,7 +38,10 @@ pub enum MiMemoryError {
 impl Display for MiMemoryError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DestinationTooSmall { required, available } => write!(
+            Self::DestinationTooSmall {
+                required,
+                available,
+            } => write!(
                 formatter,
                 "destino insuficiente: necessários {required} bytes, disponíveis {available}"
             ),
@@ -46,7 +49,10 @@ impl Display for MiMemoryError {
                 formatter,
                 "buffer de {length} bytes excede o limite de 32 bits da ABI MI"
             ),
-            Self::InvalidLengthMultiple { required_multiple, actual } => write!(
+            Self::InvalidLengthMultiple {
+                required_multiple,
+                actual,
+            } => write!(
                 formatter,
                 "comprimento {actual} não é múltiplo de {required_multiple} bytes"
             ),
@@ -66,7 +72,10 @@ fn sdk_length(length: usize) -> Result<u32, MiMemoryError> {
 
 fn validate_destination(required: usize, available: usize) -> Result<(), MiMemoryError> {
     if available < required {
-        return Err(MiMemoryError::DestinationTooSmall { required, available });
+        return Err(MiMemoryError::DestinationTooSmall {
+            required,
+            available,
+        });
     }
     Ok(())
 }
@@ -81,7 +90,11 @@ fn validate_multiple(length: usize, required_multiple: usize) -> Result<(), MiMe
     Ok(())
 }
 
-fn validate_alignment(address: usize, length: usize, required_alignment: usize) -> Result<(), MiMemoryError> {
+fn validate_alignment(
+    address: usize,
+    length: usize,
+    required_alignment: usize,
+) -> Result<(), MiMemoryError> {
     if length != 0 && !address.is_multiple_of(required_alignment) {
         return Err(MiMemoryError::MisalignedBuffer { required_alignment });
     }
@@ -323,8 +336,8 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::{
-        MiMemoryError, cpu_clear8, cpu_clear16, cpu_clear32, cpu_clear_fast, cpu_copy8, cpu_copy16,
-        cpu_copy32, cpu_copy_fast, cpu_fill8, cpu_fill16, cpu_fill32, cpu_fill_fast,
+        MiMemoryError, cpu_clear_fast, cpu_clear8, cpu_clear16, cpu_clear32, cpu_copy_fast,
+        cpu_copy8, cpu_copy16, cpu_copy32, cpu_fill_fast, cpu_fill8, cpu_fill16, cpu_fill32,
     };
 
     #[repr(align(4))]
@@ -405,7 +418,10 @@ mod tests {
 
         cpu_fill16(&mut destination.0[..8], 0xA1B2).expect("buffer alinhado");
 
-        assert_eq!(&destination.0[..8], &[0xB2, 0xA1, 0xB2, 0xA1, 0xB2, 0xA1, 0xB2, 0xA1]);
+        assert_eq!(
+            &destination.0[..8],
+            &[0xB2, 0xA1, 0xB2, 0xA1, 0xB2, 0xA1, 0xB2, 0xA1]
+        );
         assert_eq!(destination.0[8], 0xCC);
     }
 
@@ -425,7 +441,10 @@ mod tests {
 
         cpu_fill32(&mut destination.0[..8], 0xA1B2_C3D4).expect("buffer alinhado");
 
-        assert_eq!(&destination.0[..8], &[0xD4, 0xC3, 0xB2, 0xA1, 0xD4, 0xC3, 0xB2, 0xA1]);
+        assert_eq!(
+            &destination.0[..8],
+            &[0xD4, 0xC3, 0xB2, 0xA1, 0xD4, 0xC3, 0xB2, 0xA1]
+        );
         assert_eq!(destination.0[8], 0xCC);
     }
 
@@ -468,15 +487,23 @@ mod tests {
 
         assert_eq!(
             cpu_copy16(&source.0[..3], &mut destination.0[..3]),
-            Err(MiMemoryError::InvalidLengthMultiple { required_multiple: 2, actual: 3 })
+            Err(MiMemoryError::InvalidLengthMultiple {
+                required_multiple: 2,
+                actual: 3
+            })
         );
         assert_eq!(
             cpu_fill32(&mut destination.0[..6], 0),
-            Err(MiMemoryError::InvalidLengthMultiple { required_multiple: 4, actual: 6 })
+            Err(MiMemoryError::InvalidLengthMultiple {
+                required_multiple: 4,
+                actual: 6
+            })
         );
         assert_eq!(
             cpu_copy_fast(&source.0[1..5], &mut destination.0[..4]),
-            Err(MiMemoryError::MisalignedBuffer { required_alignment: 4 })
+            Err(MiMemoryError::MisalignedBuffer {
+                required_alignment: 4
+            })
         );
     }
 
@@ -487,7 +514,10 @@ mod tests {
 
         assert_eq!(
             cpu_copy8(&source, &mut destination),
-            Err(MiMemoryError::DestinationTooSmall { required: 3, available: 2 })
+            Err(MiMemoryError::DestinationTooSmall {
+                required: 3,
+                available: 2
+            })
         );
         assert_eq!(destination, [0xCC, 0xCC]);
     }
