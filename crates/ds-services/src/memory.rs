@@ -103,7 +103,10 @@ pub enum MemoryError {
     /// Alignment must be a non-zero power of two.
     InvalidAlignment(usize),
     /// The arena backing store could not be reserved.
-    ArenaAllocationFailed { size: usize },
+    ArenaAllocationFailed {
+        /// Number of bytes requested for the arena backing store.
+        size: usize,
+    },
     /// An arena identifier is already registered.
     ArenaAlreadyExists(ArenaId),
     /// An arena identifier is not registered.
@@ -115,18 +118,30 @@ pub enum MemoryError {
     /// A heap identifier is not registered.
     UnknownHeap(HeapId),
     /// The configured maximum number of heaps has been reached.
-    HeapTableFull { maximum: usize },
+    HeapTableFull {
+        /// Configured maximum number of simultaneous heaps.
+        maximum: usize,
+    },
     /// No free interval can satisfy the request.
     OutOfMemory {
+        /// Heap that could not satisfy the request; none means direct arena reservation.
         heap: Option<HeapId>,
+        /// Arena containing the exhausted region.
         arena: ArenaId,
+        /// Number of bytes requested by the caller.
         requested: usize,
+        /// Largest contiguous free interval at the time of failure.
         largest_free_block: usize,
     },
     /// A handle is stale, forged, or belongs to another heap.
     InvalidAllocationHandle,
     /// A heap cannot be destroyed while allocations remain.
-    HeapHasAllocations { heap: HeapId, allocations: usize },
+    HeapHasAllocations {
+        /// Heap that still owns live user allocations.
+        heap: HeapId,
+        /// Number of live allocations preventing destruction.
+        allocations: usize,
+    },
     /// A heap cannot be destroyed while children remain.
     HeapHasChildren(HeapId),
     /// The monotonic allocation identifier space was exhausted.
@@ -265,19 +280,19 @@ impl RangeAllocator {
     }
 
     fn insert_free(&mut self, mut start: usize, mut size: usize) {
-        if let Some((&previous_start, &previous_size)) = self.free.range(..start).next_back() {
-            if previous_start + previous_size == start {
-                self.free.remove(&previous_start);
-                start = previous_start;
-                size += previous_size;
-            }
+        if let Some((&previous_start, &previous_size)) = self.free.range(..start).next_back()
+            && previous_start + previous_size == start
+        {
+            self.free.remove(&previous_start);
+            start = previous_start;
+            size += previous_size;
         }
         let end = start + size;
-        if let Some((&next_start, &next_size)) = self.free.range(start..).next() {
-            if end == next_start {
-                self.free.remove(&next_start);
-                size += next_size;
-            }
+        if let Some((&next_start, &next_size)) = self.free.range(start..).next()
+            && end == next_start
+        {
+            self.free.remove(&next_start);
+            size += next_size;
         }
         self.free.insert(start, size);
     }
