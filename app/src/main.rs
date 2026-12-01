@@ -51,9 +51,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn parse_action(
-    mut arguments: impl Iterator<Item = OsString>,
-) -> Result<DiagnosticAction, String> {
+fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<DiagnosticAction, String> {
     let Some(command) = arguments.next() else {
         return Ok(DiagnosticAction::Summary);
     };
@@ -180,10 +178,7 @@ mod tests {
 
     #[test]
     fn accepts_narc_inspection_mode() {
-        let arguments = [
-            OsString::from("--inspect-narc"),
-            OsString::from("/a/0/0/0"),
-        ];
+        let arguments = [OsString::from("--inspect-narc"), OsString::from("/a/0/0/0")];
         assert_eq!(
             parse_action(arguments.into_iter()).expect("inspecionar NARC"),
             DiagnosticAction::InspectNarc("/a/0/0/0".to_owned())
