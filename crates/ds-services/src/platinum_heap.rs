@@ -355,6 +355,9 @@ mod tests {
     #[test]
     fn payload_operations_do_not_expose_or_overwrite_the_header() {
         let mut system = system_with_root(1024);
+        system
+            .create_heap(HeapId::new(1), HeapId::new(3), 128)
+            .unwrap();
         let allocation = system.allocate(HeapId::new(3), 8).unwrap();
         system
             .payload_bytes_mut(allocation)
