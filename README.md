@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/branding/arkeon.svg" alt="Emblema original do Arkeon inspirado em Giratina" width="176">
+  <img src="assets/branding/arkeon.svg?v=2" alt="Emblema do Arkeon: monograma A dourado sobre um portal sombrio carmesim" width="176">
 </p>
 
 <h1 align="center">Arkeon</h1>
