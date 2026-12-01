@@ -40,7 +40,9 @@ O crate `arkeon-ds-services` fornece:
 - handles opacos com ID monotônico, heap proprietário, arena, offset e tamanho;
 - leitura/escrita por fatias Rust, limpeza e métricas de capacidade/espaço livre;
 - bloqueio da destruição de heaps com alocações ou heaps-filhos ativos;
-- testes sintéticos para alinhamento, duas direções de alocação, alocação aninhada, coalescência, OOM, dupla liberação, handles incorretos e destruição segura.
+- um wrapper `PlatinumHeapSystem` com header privado de 16 bytes, heap ID de 8 bits em offset 12, alinhamento de 4 bytes, alocação normal/at-end, `free` e `free_explicit` que validam propriedade;
+- acesso ao payload sem expor os metadados privados;
+- testes sintéticos para alinhamento, duas direções de alocação, alocação aninhada, coalescência, OOM, dupla liberação, handles incorretos, propriedade do header e destruição segura.
 
 O gerenciador exige acesso exclusivo por `&mut self`. A política de sincronização entre threads/IRQs será definida junto ao scheduler hospedeiro, não escondida dentro do alocador nesta fase.
 
@@ -50,7 +52,7 @@ Esta etapa ainda não fornece:
 
 - ponteiros C ou símbolos ABI como `OS_AllocFromHeap`, `OS_FreeToHeap`, `OS_CreateHeap` ou `NNS_FndAllocFromExpHeapEx`;
 - armazenamento com alinhamento físico explícito para todas as necessidades da ABI;
-- o cabeçalho de 16 bytes e a semântica exata de `MemoryBlock` usados por `Heap_Alloc`;
+- equivalência integral com o `MemoryBlock` do upstream: o wrapper modela o comprimento de 16 bytes e o byte do heap ID no offset 12, mas ainda não espelha o bitfield C completo nem expõe o header como ponteiro;
 - equivalência com políticas, coalescência, resizing, allocator callbacks ou estatísticas do NNS ExpHeap;
 - arenas Main/MainEx e cursores OS de alocação baixa/alta;
 - heap atual por arena/thread, desativação de interrupções, IRQ ou scheduler;
@@ -63,7 +65,7 @@ A API usa offsets e handles em vez de ponteiros para manter a propriedade verifi
 1. Implementar uma região de backing storage com alinhamento físico controlado e duração estável para ponteiros host.
 2. Definir os contratos de arenas OS (incluindo Main/MainEx) e seus cursores de alocação.
 3. Implementar e testar a superfície NNS ExpHeap necessária: criação, alocação nas duas extremidades, liberação, consulta de espaço livre e destruição.
-4. Implementar a camada de `Heap_InitSystem` de Platinum, com metadados `MemoryBlock`, limites de heap, contagem de blocos e proteção de propriedade.
+4. Completar a representação do `MemoryBlock` e a tabela de heaps de `Heap_InitSystem`, incluindo contadores e semântica de falha.
 5. Conectar somente os primeiros símbolos usados pelo caminho de boot, mantendo símbolo ausente como erro explícito.
 6. Testar chamadas C reais de Platinum em host antes de integrar outras unidades.
 
