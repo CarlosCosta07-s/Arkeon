@@ -7,6 +7,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 mod compression;
+mod huffman;
 mod narc;
 mod ncgr;
 mod nclr;
@@ -16,6 +17,10 @@ mod rle;
 
 pub use compression::{
     NintendoLzError, NintendoLzFormat, NintendoLzOutput, decompress_nintendo_lz,
+};
+pub use huffman::{
+    NintendoHuffmanError, NintendoHuffmanFormat, NintendoHuffmanOutput,
+    decompress_nintendo_huffman,
 };
 pub use narc::{NarcArchive, NarcError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
