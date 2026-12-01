@@ -46,3 +46,51 @@ jobs:
         run: |
           cargo run -p arkeon-icon-generator -- assets/branding/arkeon.svg
           git diff --exit-code -- assets/branding/arkeon.svg
+
+  android-abi:
+    name: C/Rust ABI (Android arm64)
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source with SHA-256 Git objects
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git checkout --detach refs/remotes/origin/main
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android NDK LTS
+        run: sdkmanager --install "ndk;30.0.16248370"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Add Android Rust target
+        run: rustup target add aarch64-linux-android
+
+      - name: Configure Android C compiler
+        shell: bash
+        run: |
+          NDK_PATH="${ANDROID_SDK_ROOT}/ndk/30.0.16248370"
+          TOOLCHAIN="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "${TOOLCHAIN}/aarch64-linux-android21-clang"
+          test -x "${TOOLCHAIN}/llvm-ar"
+          echo "ANDROID_NDK_HOME=${NDK_PATH}" >> "${GITHUB_ENV}"
+          echo "CC_aarch64_linux_android=${TOOLCHAIN}/aarch64-linux-android21-clang" >> "${GITHUB_ENV}"
+          echo "AR_aarch64_linux_android=${TOOLCHAIN}/llvm-ar" >> "${GITHUB_ENV}"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=${TOOLCHAIN}/aarch64-linux-android21-clang" >> "${GITHUB_ENV}"
+
+      - name: Cross-compile C/Rust ABI probe
+        run: cargo check --locked --target aarch64-linux-android -p arkeon-ffi-probe --all-targets
