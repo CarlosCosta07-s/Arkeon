@@ -31,7 +31,9 @@ A análise desses chamadores e da implementação própria de Platinum orienta a
 
 O crate `arkeon-ds-services` fornece:
 
-- arenas identificadas e com backing storage de capacidade fixa;
+- arenas identificadas e com backing storage de capacidade fixa, alocado com alinhamento físico explícito e endereço estável;
+- alinhamento físico padrão de 64 bytes, com opção de configurar uma garantia maior por arena;
+- rejeição de reservas/alocações cujo alinhamento solicitado exceda a garantia física da arena;
 - heaps-raiz que reservam regiões nas arenas;
 - heaps-filhos que reservam regiões no heap-pai;
 - alocação de baixa e alta extremidade;
@@ -51,7 +53,7 @@ O gerenciador exige acesso exclusivo por `&mut self`. A política de sincroniza�
 Esta etapa ainda não fornece:
 
 - ponteiros C ou símbolos ABI como `OS_AllocFromHeap`, `OS_FreeToHeap`, `OS_CreateHeap` ou `NNS_FndAllocFromExpHeapEx`;
-- armazenamento com alinhamento físico explícito para todas as necessidades da ABI;
+- ponteiros C ou símbolos ABI; o backing possui alinhamento físico configurável (64 bytes por padrão), mas isso não define por si só o contrato ABI de cada chamador;
 - equivalência integral com o `MemoryBlock` do upstream: o wrapper modela o comprimento de 16 bytes e o byte do heap ID no offset 12, mas ainda não espelha o bitfield C completo nem expõe o header como ponteiro;
 - equivalência com políticas, coalescência, resizing, allocator callbacks ou estatísticas do NNS ExpHeap;
 - arenas Main/MainEx e cursores OS de alocação baixa/alta;
@@ -62,12 +64,11 @@ A API usa offsets e handles em vez de ponteiros para manter a propriedade verifi
 
 ## Próximos passos
 
-1. Implementar uma região de backing storage com alinhamento físico controlado e duração estável para ponteiros host.
-2. Definir os contratos de arenas OS (incluindo Main/MainEx) e seus cursores de alocação.
-3. Implementar e testar a superfície NNS ExpHeap necessária: criação, alocação nas duas extremidades, liberação, consulta de espaço livre e destruição.
-4. Completar a representação do `MemoryBlock` e a tabela de heaps de `Heap_InitSystem`, incluindo contadores e semântica de falha.
-5. Conectar somente os primeiros símbolos usados pelo caminho de boot, mantendo símbolo ausente como erro explícito.
-6. Testar chamadas C reais de Platinum em host antes de integrar outras unidades.
+1. Definir os contratos de arenas OS (incluindo Main/MainEx) e seus cursores de alocação.
+2. Implementar e testar a superfície NNS ExpHeap necessária: criação, alocação nas duas extremidades, liberação, consulta de espaço livre e destruição.
+3. Completar a representação do `MemoryBlock` e a tabela de heaps de `Heap_InitSystem`, incluindo contadores e semântica de falha.
+4. Conectar somente os primeiros símbolos usados pelo caminho de boot, mantendo símbolo ausente como erro explícito.
+5. Testar chamadas C reais de Platinum em host antes de integrar outras unidades.
 
 ## Política de dados
 

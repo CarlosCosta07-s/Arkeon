@@ -37,7 +37,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Variantes MI_CpuCopyFast/FillFast/ClearFast implementadas pelo Arkeon conforme o contrato documentado; testes de alinhamento, tamanho e cauda.
 - [x] Fundação genérica de arenas e heaps aninhados em `crates/ds-services`: alocação low/high, alinhamento, coalescência, handles e validação de propriedade.
 - [x] Modelo host específico de Platinum: header de alocação de 16 bytes, heap ID de 8 bits no offset 12, payload isolado e validação de `free`/`free_explicit` em `PlatinumHeapSystem`.
-- [ ] Completar backing storage com alinhamento físico, arenas OS (Main/MainEx), NNS ExpHeap e tabela `Heap_InitSystem`, depois expor os símbolos C exatos.
+- [x] Backing storage das arenas com alinhamento físico configurável (64 bytes padrão), endereço estável e validação de alinhamento de cada reserva/alocação.
+- [ ] Implementar arenas OS (Main/MainEx), cursores OS de baixa/alta extremidade, NNS ExpHeap e tabela `Heap_InitSystem`; depois expor os símbolos C exatos.
 - [x] Relógio do DS dirigido por frames (`arkeon_engine::frame_clock`): tick do OS = clock/64, 8752 ticks + resto por frame sem deriva, leitura `OS_GetTick` que não trava esperas ocupadas, conversões ms/ticks e testes.
 - [ ] Temporizadores/alarmes do OS, scheduler e integração do `FrameClock` ao `GameRuntime`.
 - [ ] Serviços de arquivos e acesso aos dados locais.

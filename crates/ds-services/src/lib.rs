@@ -4,11 +4,15 @@
 //! concentra primitivas determinísticas que podem ser cobertas por testes
 //! antes de serem conectadas à ABI C do NitroSDK/NitroSystem.
 
+#[allow(unsafe_code)]
+mod aligned_storage;
+
 pub mod memory;
 pub mod platinum_heap;
 
 pub use memory::{
-    AllocationDirection, ArenaId, HeapAllocation, HeapId, MemoryError, MemoryManager,
+    AllocationDirection, ArenaId, DEFAULT_ARENA_ALIGNMENT, HeapAllocation, HeapId, MemoryError,
+    MemoryManager,
 };
 
 pub use platinum_heap::{

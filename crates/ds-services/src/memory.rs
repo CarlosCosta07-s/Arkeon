@@ -8,6 +8,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+use crate::aligned_storage::AlignedStorage;
+
+/// Default physical base alignment for newly created host arenas.
+pub const DEFAULT_ARENA_ALIGNMENT: usize = 64;
+
 /// Stable identifier for one host memory arena.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ArenaId(u8);
@@ -107,6 +112,15 @@ pub enum MemoryError {
         /// Number of bytes requested for the arena backing store.
         size: usize,
     },
+    /// A requested allocation alignment exceeds the arena's physical guarantee.
+    ArenaAlignmentTooSmall {
+        /// Arena whose backing storage has insufficient alignment.
+        arena: ArenaId,
+        /// Alignment requested by the heap or allocation operation.
+        requested: usize,
+        /// Physical alignment guaranteed by the arena backing storage.
+        guaranteed: usize,
+    },
     /// An arena identifier is already registered.
     ArenaAlreadyExists(ArenaId),
     /// An arena identifier is not registered.
@@ -159,6 +173,15 @@ impl Display for MemoryError {
             Self::ArenaAllocationFailed { size } => {
                 write!(f, "could not reserve {size} bytes for arena")
             }
+            Self::ArenaAlignmentTooSmall {
+                arena,
+                requested,
+                guaranteed,
+            } => write!(
+                f,
+                "arena {} guarantees {guaranteed}-byte base alignment, below requested {requested}",
+                arena.get()
+            ),
             Self::ArenaAlreadyExists(id) => write!(f, "arena {} already exists", id.get()),
             Self::UnknownArena(id) => write!(f, "arena {} does not exist", id.get()),
             Self::ArenaInUse(id) => write!(f, "arena {} still owns heaps", id.get()),
@@ -325,21 +348,21 @@ fn align_down(value: usize, alignment: usize) -> usize {
 
 #[derive(Debug)]
 struct Arena {
-    storage: Box<[u8]>,
+    storage: AlignedStorage,
     ranges: RangeAllocator,
 }
 impl Arena {
-    fn new(capacity: usize) -> Result<Self, MemoryError> {
+    fn new(capacity: usize, alignment: usize) -> Result<Self, MemoryError> {
         if capacity == 0 {
             return Err(MemoryError::ZeroCapacity);
         }
-        let mut storage = Vec::new();
-        storage
-            .try_reserve_exact(capacity)
-            .map_err(|_| MemoryError::ArenaAllocationFailed { size: capacity })?;
-        storage.resize(capacity, 0);
+        if !alignment.is_power_of_two() {
+            return Err(MemoryError::InvalidAlignment(alignment));
+        }
+        let storage = AlignedStorage::try_new(capacity, alignment)
+            .ok_or(MemoryError::ArenaAllocationFailed { size: capacity })?;
         Ok(Self {
-            storage: storage.into_boxed_slice(),
+            storage,
             ranges: RangeAllocator::new(capacity),
         })
     }
@@ -401,12 +424,30 @@ impl MemoryManager {
         })
     }
 
-    /// Adds a private fixed-capacity arena.
+    /// Adds a private fixed-capacity arena with the default physical alignment.
     pub fn add_arena(&mut self, id: ArenaId, capacity: usize) -> Result<(), MemoryError> {
+        self.add_arena_with_alignment(id, capacity, DEFAULT_ARENA_ALIGNMENT)
+    }
+
+    /// Adds a private fixed-capacity arena with an explicit physical base alignment.
+    ///
+    /// Allocation offsets are aligned relative to this base. Requests that need
+    /// a stricter alignment than this guarantee are rejected instead of relying
+    /// on incidental allocator alignment.
+    pub fn add_arena_with_alignment(
+        &mut self,
+        id: ArenaId,
+        capacity: usize,
+        alignment: usize,
+    ) -> Result<(), MemoryError> {
         if self.arenas.contains_key(&id) {
             return Err(MemoryError::ArenaAlreadyExists(id));
         }
-        self.arenas.insert(id, Arena::new(capacity)?);
+        if !alignment.is_power_of_two() {
+            return Err(MemoryError::InvalidAlignment(alignment));
+        }
+        self.arenas
+            .insert(id, Arena::new(capacity, alignment)?);
         Ok(())
     }
 
@@ -433,6 +474,7 @@ impl MemoryManager {
     ) -> Result<(), MemoryError> {
         self.validate_new_heap(heap_id)?;
         validate_size_alignment(size, alignment)?;
+        self.validate_arena_alignment(arena_id, alignment)?;
         let id = self.next_id()?;
         let arena = self
             .arenas
@@ -473,6 +515,12 @@ impl MemoryManager {
     ) -> Result<(), MemoryError> {
         self.validate_new_heap(child_id)?;
         validate_size_alignment(size, alignment)?;
+        let arena_id = self
+            .heaps
+            .get(&parent_id)
+            .map(|parent| parent.arena)
+            .ok_or(MemoryError::UnknownHeap(parent_id))?;
+        self.validate_arena_alignment(arena_id, alignment)?;
         let id = self.next_id()?;
         let (arena_id, base_offset, reservation) = {
             let parent = self
@@ -561,6 +609,12 @@ impl MemoryManager {
         direction: AllocationDirection,
     ) -> Result<HeapAllocation, MemoryError> {
         validate_size_alignment(size, alignment)?;
+        let arena_id = self
+            .heaps
+            .get(&heap_id)
+            .map(|heap| heap.arena)
+            .ok_or(MemoryError::UnknownHeap(heap_id))?;
+        self.validate_arena_alignment(arena_id, alignment)?;
         let id = self.next_id()?;
         let heap = self
             .heaps
@@ -611,7 +665,7 @@ impl MemoryManager {
             .arenas
             .get(&arena_id)
             .ok_or(MemoryError::UnknownArena(arena_id))?;
-        Ok(&arena.storage[start..end])
+        Ok(&arena.storage.as_slice()[start..end])
     }
 
     /// Mutably borrows the payload bytes of a live allocation.
@@ -624,7 +678,7 @@ impl MemoryManager {
             .arenas
             .get_mut(&arena_id)
             .ok_or(MemoryError::UnknownArena(arena_id))?;
-        Ok(&mut arena.storage[start..end])
+        Ok(&mut arena.storage.as_mut_slice()[start..end])
     }
 
     /// Clears all payload bytes of a live allocation.
@@ -673,12 +727,40 @@ impl MemoryManager {
             .ok_or(MemoryError::UnknownArena(id))
     }
 
+    /// Returns the physical base alignment guaranteed by an arena.
+    pub fn arena_alignment(&self, id: ArenaId) -> Result<usize, MemoryError> {
+        self.arenas
+            .get(&id)
+            .map(|arena| arena.storage.alignment())
+            .ok_or(MemoryError::UnknownArena(id))
+    }
+
     /// Returns the bytes not currently reserved by root heaps.
     pub fn arena_free_bytes(&self, id: ArenaId) -> Result<usize, MemoryError> {
         self.arenas
             .get(&id)
             .map(|arena| arena.ranges.total_free())
             .ok_or(MemoryError::UnknownArena(id))
+    }
+
+    fn validate_arena_alignment(
+        &self,
+        arena_id: ArenaId,
+        requested: usize,
+    ) -> Result<(), MemoryError> {
+        let arena = self
+            .arenas
+            .get(&arena_id)
+            .ok_or(MemoryError::UnknownArena(arena_id))?;
+        let guaranteed = arena.storage.alignment();
+        if requested > guaranteed {
+            return Err(MemoryError::ArenaAlignmentTooSmall {
+                arena: arena_id,
+                requested,
+                guaranteed,
+            });
+        }
+        Ok(())
     }
 
     fn validate_new_heap(&self, id: HeapId) -> Result<(), MemoryError> {
@@ -740,7 +822,9 @@ fn validate_size_alignment(size: usize, alignment: usize) -> Result<(), MemoryEr
 
 #[cfg(test)]
 mod tests {
-    use super::{AllocationDirection, ArenaId, HeapId, MemoryError, MemoryManager};
+    use super::{
+        AllocationDirection, ArenaId, DEFAULT_ARENA_ALIGNMENT, HeapId, MemoryError, MemoryManager,
+    };
 
     fn manager_with_root_heap(capacity: usize) -> MemoryManager {
         let mut manager = MemoryManager::new(16).expect("valid heap limit");
@@ -757,6 +841,60 @@ mod tests {
             )
             .expect("root heap created");
         manager
+    }
+
+    #[test]
+    fn arena_backing_has_the_requested_physical_alignment() {
+        let mut manager = MemoryManager::new(16).expect("valid heap limit");
+        manager
+            .add_arena_with_alignment(ArenaId::new(4), 4096, 256)
+            .expect("aligned arena");
+
+        let arena = manager.arenas.get(&ArenaId::new(4)).expect("arena");
+        assert_eq!(arena.storage.address() % 256, 0);
+        assert_eq!(manager.arena_alignment(ArenaId::new(4)).unwrap(), 256);
+
+        manager
+            .add_arena(ArenaId::new(5), 512)
+            .expect("second arena");
+        let arena = manager.arenas.get(&ArenaId::new(4)).expect("stable arena");
+        assert_eq!(arena.storage.address() % 256, 0);
+    }
+
+    #[test]
+    fn rejects_alignment_that_exceeds_the_arena_guarantee() {
+        let mut manager = manager_with_root_heap(1024);
+
+        assert_eq!(
+            manager.allocate(HeapId::new(1), 8, 128, AllocationDirection::Low),
+            Err(MemoryError::ArenaAlignmentTooSmall {
+                arena: ArenaId::new(0),
+                requested: 128,
+                guaranteed: DEFAULT_ARENA_ALIGNMENT,
+            })
+        );
+    }
+
+    #[test]
+    fn allocation_address_obeys_the_physical_alignment_contract() {
+        let mut manager = MemoryManager::new(16).expect("valid heap limit");
+        manager
+            .add_arena_with_alignment(ArenaId::new(0), 4096, 256)
+            .expect("aligned arena");
+        manager
+            .create_root_heap(
+                HeapId::new(1),
+                ArenaId::new(0),
+                4096,
+                256,
+                AllocationDirection::Low,
+            )
+            .expect("root heap");
+        let allocation = manager
+            .allocate(HeapId::new(1), 73, 256, AllocationDirection::High)
+            .expect("256-byte aligned allocation");
+        let base = manager.arenas.get(&ArenaId::new(0)).unwrap().storage.address();
+        assert_eq!((base + allocation.offset_in_arena()) % 256, 0);
     }
 
     #[test]
