@@ -25,7 +25,7 @@ Referências da revisão upstream fixada:
 - [src/overlay061/ov61_0222B008.c](https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/src/overlay061/ov61_0222B008.c)
 - [lib/crypto/src/util.c](https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/lib/crypto/src/util.c)
 
-A análise desses chamadores e da implementação própria de Platinum orienta a divisão dos serviços. Ela não fornece, por si só, a implementação nem a ABI de todas as funções NitroSDK/NitroSystem chamadas por esses arquivos.
+A análise desses chamadores e da implementação própria de Platinum orienta a divisão dos serviços. Ela não fornece, por si só, a implementação nem a ABI de todas as funções NitroSDK/NitroSystem chamadas por esses arquivos. O planejador também registra uma pré-condição observada no loop de inicialização: a tabela lógica de índices precisa ter pelo menos `usableHeaps + 1` posições, pois o código escreve o sentinela no índice `usableHeaps`. Configurações menores são rejeitadas para evitar uma escrita fora dos limites.
 
 ## O que existe no Arkeon
 
@@ -43,6 +43,7 @@ O crate `arkeon-ds-services` fornece:
 - leitura/escrita por fatias Rust, limpeza e métricas de capacidade/espaço livre;
 - bloqueio da destruição de heaps com alocações ou heaps-filhos ativos;
 - um wrapper `PlatinumHeapSystem` com header privado de 16 bytes, heap ID de 8 bits em offset 12, alinhamento de 4 bytes, alocação normal/at-end, `free` e `free_explicit` que validam propriedade;
+- um planejador `PlatinumHeapInitLayout` que calcula a ordem, os offsets e os tamanhos das cinco tabelas de `Heap_InitSystem` para ponteiros de 32/64 bits, incluindo reserva de 24 slots dinâmicos, índice sentinela e alinhamento do `preSize`;
 - acesso ao payload sem expor os metadados privados;
 - testes sintéticos para alinhamento, duas direções de alocação, alocação aninhada, coalescência, OOM, dupla liberação, handles incorretos, propriedade do header e destruição segura.
 
@@ -57,7 +58,7 @@ Esta etapa ainda não fornece:
 - equivalência com políticas, coalescência, resizing, allocator callbacks ou estatísticas do NNS ExpHeap;
 - arenas Main/MainEx e cursores OS de alocação baixa/alta;
 - heap atual por arena/thread, desativação de interrupções, IRQ ou scheduler;
-- criação completa da tabela de heaps de Platinum a partir dos parâmetros originais.
+- reserva e inicialização efetiva das cinco tabelas de `Heap_InitSystem`; o planejador descreve o bloco e valida seus limites, mas ainda não o aloca nem preenche handles/índices.
 
 A API pública continua usando offsets e handles em vez de ponteiros crus para manter a propriedade verificável. O backing já possui alinhamento físico explícito e endereço estável; a futura ponte C poderá consumi-lo somente dentro de uma fronteira privada, com duração de ponteiros controlada, metadados de propriedade compatíveis com o jogo, contrato exato de cada símbolo e testes de ABI. A existência do backing alinhado não significa que a ABI do NitroSDK/NitroSystem já esteja implementada.
 
@@ -65,9 +66,10 @@ A API pública continua usando offsets e handles em vez de ponteiros crus para m
 
 1. Definir os contratos de arenas OS (incluindo Main/MainEx) e seus cursores de alocação.
 2. Implementar e testar a superfície NNS ExpHeap necessária: criação, alocação nas duas extremidades, liberação, consulta de espaço livre e destruição.
-3. Completar a representação do `MemoryBlock` e a tabela de heaps de `Heap_InitSystem`, incluindo contadores e semântica de falha.
-4. Conectar somente os primeiros símbolos usados pelo caminho de boot, mantendo símbolo ausente como erro explícito.
-5. Testar chamadas C reais de Platinum em host antes de integrar outras unidades.
+3. Materializar e inicializar as cinco tabelas a partir de `PlatinumHeapInitLayout`, com handles inválidos, índices sentinela, contadores e semântica de falha.
+4. Completar a representação do `MemoryBlock` e o comportamento de criação/destruição de heaps, incluindo contadores e semântica de falha.
+5. Conectar somente os primeiros símbolos usados pelo caminho de boot, mantendo símbolo ausente como erro explícito.
+6. Testar chamadas C reais de Platinum em host antes de integrar outras unidades.
 
 ## Política de dados
 

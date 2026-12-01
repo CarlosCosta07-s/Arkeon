@@ -9,6 +9,7 @@ mod aligned_storage;
 
 pub mod memory;
 pub mod platinum_heap;
+pub mod platinum_heap_init;
 
 pub use memory::{
     AllocationDirection, ArenaId, DEFAULT_ARENA_ALIGNMENT, HeapAllocation, HeapId, MemoryError,
@@ -17,4 +18,9 @@ pub use memory::{
 
 pub use platinum_heap::{
     PLATINUM_HEAP_BLOCK_HEADER_SIZE, PlatinumHeapAllocation, PlatinumHeapError, PlatinumHeapSystem,
+};
+
+pub use platinum_heap_init::{
+    PLATINUM_DYNAMIC_HEAP_RESERVE, PlatinumHeapArrayLayout, PlatinumHeapInitError,
+    PlatinumHeapInitLayout,
 };
