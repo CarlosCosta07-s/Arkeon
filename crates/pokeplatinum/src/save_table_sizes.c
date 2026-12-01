@@ -8,7 +8,7 @@
  */
 #include <nitro.h>
 
-#include "savedata/save_table.h"
+#include "constants/savedata/save_table.h"
 
 #include "system_data.h"
 #include "save_player.h"
