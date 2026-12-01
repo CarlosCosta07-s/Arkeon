@@ -35,8 +35,9 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 
 - [x] Camada MI ampliada: MIi_CpuCopy/Clear 16/32 e MI_CpuFill/Clear 16, com origem MIT e proveniência preservada.
 - [x] Variantes MI_CpuCopyFast/FillFast/ClearFast implementadas pelo Arkeon conforme o contrato documentado; testes de alinhamento, tamanho e cauda.
-- [x] Fundação genérica de arenas e heaps aninhados em `crates/ds-services`: alocação low/high, alinhamento, coalescência, handles e validação de propriedade (não é ainda a ABI NitroSDK/NNS).
-- [ ] Adaptar arenas OS (Main/MainEx), alinhamento físico e NNS ExpHeap; implementar metadados `MemoryBlock` e a superfície exata usada por `Heap_InitSystem`/`Heap_Alloc`/`Heap_Free`.
+- [x] Fundação genérica de arenas e heaps aninhados em `crates/ds-services`: alocação low/high, alinhamento, coalescência, handles e validação de propriedade.
+- [x] Modelo host específico de Platinum: header de alocação de 16 bytes, heap ID de 8 bits no offset 12, payload isolado e validação de `free`/`free_explicit` em `PlatinumHeapSystem`.
+- [ ] Completar backing storage com alinhamento físico, arenas OS (Main/MainEx), NNS ExpHeap e tabela `Heap_InitSystem`, depois expor os símbolos C exatos.
 - [x] Relógio do DS dirigido por frames (`arkeon_engine::frame_clock`): tick do OS = clock/64, 8752 ticks + resto por frame sem deriva, leitura `OS_GetTick` que não trava esperas ocupadas, conversões ms/ticks e testes.
 - [ ] Temporizadores/alarmes do OS, scheduler e integração do `FrameClock` ao `GameRuntime`.
 - [ ] Serviços de arquivos e acesso aos dados locais.
