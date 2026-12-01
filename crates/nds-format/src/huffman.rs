@@ -94,7 +94,10 @@ impl Display for NintendoHuffmanError {
                 "árvore Huffman inválida: par {parent_pair} aponta para {child_pair}, mas existem {tree_pairs} pares"
             ),
             Self::TruncatedBitstream { offset } => {
-                write!(formatter, "fluxo de bits Huffman truncado no offset {offset:#x}")
+                write!(
+                    formatter,
+                    "fluxo de bits Huffman truncado no offset {offset:#x}"
+                )
             }
             Self::AllocationFailed { size } => {
                 write!(
@@ -203,11 +206,11 @@ pub fn decompress_nintendo_huffman(
     let tree = &input[tree_start..tree_end];
 
     let mut output = Vec::new();
-    output
-        .try_reserve_exact(output_capacity)
-        .map_err(|_| NintendoHuffmanError::AllocationFailed {
+    output.try_reserve_exact(output_capacity).map_err(|_| {
+        NintendoHuffmanError::AllocationFailed {
             size: output_capacity,
-        })?;
+        }
+    })?;
 
     if output_capacity == 0 {
         return Ok(NintendoHuffmanOutput {
@@ -267,10 +270,7 @@ fn read_symbol(
         } else {
             // As duas flags de folha ficam no descritor esquerdo do par:
             // bit 7 marca o ramo esquerdo e bit 6 o ramo direito.
-            (
-                right_descriptor,
-                left_descriptor & 0x40 != 0,
-            )
+            (right_descriptor, left_descriptor & 0x40 != 0)
         };
 
         let child_pair = pair_index + 1 + usize::from(descriptor & 0x3F);
@@ -317,9 +317,7 @@ impl<'a> BitReader<'a> {
                     offset: self.cursor,
                 },
             )?;
-            self.word = u32::from_le_bytes([
-                bytes[0], bytes[1], bytes[2], bytes[3],
-            ]);
+            self.word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
             self.cursor = end;
             self.remaining_bits = 32;
         }
@@ -347,12 +345,10 @@ fn read_u24_le(input: &[u8], offset: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        NintendoHuffmanError, NintendoHuffmanFormat, decompress_nintendo_huffman,
-    };
+    use super::{NintendoHuffmanError, NintendoHuffmanFormat, decompress_nintendo_huffman};
 
     fn eight_bit_fixture() -> Vec<u8> {
-        let mut input = vec![
+        let input = vec![
             0x28, 2, 0, 0, 3, // magic, two output bytes, four node pairs
             0x81, 0x00, // root: left is leaf, right is internal
             0xC0, 0x01, // internal node: both children are leaves
