@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-O crate `arkeon-ds-services` inicia a camada de serviços hospedeiros separada do renderer, dos formatos de cartucho e da lógica do jogo. A primeira unidade é `memory`: um gerenciador de arenas, heaps aninhados e alocações com intervalos explícitos.
+O crate `arkeon-ds-services` inicia a camada de serviços hospedeiros separada do renderer, dos formatos de cartucho e da lógica do jogo. O serviço reúne `memory`, `os_arena`, `platinum_heap`, `platinum_heap_init` e `exp_heap`: modelos hospedeiros de arenas, heaps aninhados, cabeçalhos Platinum e alocações expansíveis com intervalos explícitos.
 
 Esta entrega é uma **fundação de gerenciamento de memória**, não uma implementação completa do NitroSDK/NitroSystem e não deve ser ligada diretamente a unidades C de Platinum como se já substituísse `OS_AllocFromHeap`, `Heap_Alloc` ou `NNS_FndAllocFromExpHeapEx`.
 
@@ -44,6 +44,7 @@ O crate `arkeon-ds-services` fornece:
 - leitura/escrita por fatias Rust, limpeza e métricas de capacidade/espaço livre;
 - bloqueio da destruição de heaps com alocações ou heaps-filhos ativos;
 - um wrapper `PlatinumHeapSystem` com header privado de 16 bytes, heap ID de 8 bits em offset 12, alinhamento de 4 bytes, alocação normal/at-end, `free` e `free_explicit` que validam propriedade;
+- um modelo hospedeiro `ExpHeapManager`, separado de `OsArenaManager` e `PlatinumHeapSystem`, com reservas low/high, liberação em ordem arbitrária, coalescência de intervalos livres, métricas de espaço total/maior bloco e destruição condicionada a heap vazio;
 - um planejador `PlatinumHeapInitLayout` que calcula a ordem, os offsets e os tamanhos das cinco tabelas de `Heap_InitSystem` para ponteiros de 32/64 bits, incluindo reserva de 24 slots dinâmicos, índice sentinela e alinhamento do `preSize`;
 - acesso ao payload sem expor os metadados privados;
 - testes sintéticos para alinhamento, duas direções de alocação, alocação aninhada, coalescência, OOM, dupla liberação, handles incorretos, propriedade do header e destruição segura.
@@ -56,7 +57,7 @@ Esta etapa ainda não fornece:
 
 - ponteiros C ou símbolos ABI como `OS_AllocFromHeap`, `OS_FreeToHeap`, `OS_CreateHeap` ou `NNS_FndAllocFromExpHeapEx`; o backing possui alinhamento físico configurável (64 bytes por padrão), mas isso ainda não define o contrato ABI de cada chamador;
 - equivalência integral com o `MemoryBlock` do upstream: o wrapper modela o comprimento de 16 bytes e o byte do heap ID no offset 12, mas ainda não espelha o bitfield C completo nem expõe o header como ponteiro;
-- equivalência com políticas, coalescência, resizing, allocator callbacks ou estatísticas do NNS ExpHeap;
+- equivalência binária/comportamental com o NNS FndExpHeap original: o modelo `ExpHeapManager` oferece alocação alinhada low/high, liberação arbitrária, coalescência e consultas básicas, mas ainda não reproduz cabeçalhos internos, políticas de seleção exatas, resizing, callbacks, estatísticas completas ou ABI;
 - ABI/semântica completa de `OS_InitAlloc`, `OS_AllocFromMainArenaLo/Hi`, `OS_AllocFromMainExArenaLo/Hi` e funções de retorno; o modelo de cursores atual é uma fundação hospedeira segura, não substituto da implementação OS original;
 - heap atual por arena/thread, desativação de interrupções, IRQ ou scheduler;
 - reserva e inicialização efetiva das cinco tabelas de `Heap_InitSystem`; o planejador descreve o bloco e valida seus limites, mas ainda não o aloca nem preenche handles/índices.
@@ -66,7 +67,7 @@ A API pública continua usando offsets e handles em vez de ponteiros crus para m
 ## Próximos passos
 
 1. Completar a superfície de arenas OS, incluindo contratos de `OS_InitAlloc`/`OS_CreateHeap`, cursores e rotinas de retorno.
-2. Implementar e testar a superfície NNS ExpHeap necessária: criação, alocação nas duas extremidades, liberação, consulta de espaço livre e destruição.
+2. Confrontar o modelo `ExpHeapManager` com a implementação NNS fixada, especificar as diferenças observáveis e só então implementar a semântica/ABI exata exigida pelos chamadores de Platinum.
 3. Materializar e inicializar as cinco tabelas a partir de `PlatinumHeapInitLayout`, com handles inválidos, índices sentinela, contadores e semântica de falha.
 4. Completar a representação do `MemoryBlock` e o comportamento de criação/destruição de heaps, incluindo contadores e semântica de falha.
 5. Conectar somente os primeiros símbolos usados pelo caminho de boot, mantendo símbolo ausente como erro explícito.

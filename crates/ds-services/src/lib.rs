@@ -7,10 +7,16 @@
 #[allow(unsafe_code)]
 mod aligned_storage;
 
+pub mod exp_heap;
 pub mod memory;
 pub mod os_arena;
 pub mod platinum_heap;
 pub mod platinum_heap_init;
+
+pub use exp_heap::{
+    DEFAULT_EXP_HEAP_ALIGNMENT, ExpHeapAllocation, ExpHeapError, ExpHeapId, ExpHeapManager,
+    ExpHeapSide, ExpHeapStats,
+};
 
 pub use memory::{
     AllocationDirection, ArenaId, DEFAULT_ARENA_ALIGNMENT, HeapAllocation, HeapId, MemoryError,
