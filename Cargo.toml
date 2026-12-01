@@ -4,6 +4,7 @@ members = [
     "app",
     "crates/engine",
     "crates/ds-sdk-compat",
+    "crates/ds-services",
     "crates/ffi-probe",
     "crates/pokeplatinum",
     "crates/nds-format",
