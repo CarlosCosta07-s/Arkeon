@@ -471,7 +471,7 @@ mod tests {
         let allocation = manager.allocate(HeapId::new(1), 37, 32, AllocationDirection::Low).expect("aligned allocation");
         assert_eq!(allocation.offset_in_arena() % 32, 0);
         assert_eq!(allocation.size(), 37);
-        let payload = b"Arkeon host heap contract test bytes!!";
+        let payload = b"Arkeon host heap contract test bytes!";
         assert_eq!(payload.len(), 37);
         manager.allocation_bytes_mut(allocation).expect("live handle").copy_from_slice(payload);
         assert_eq!(manager.allocation_bytes(allocation).expect("live payload"), payload);
@@ -493,7 +493,7 @@ mod tests {
         let second = manager.allocate(HeapId::new(1), 256, 4, AllocationDirection::Low).unwrap();
         let third = manager.allocate(HeapId::new(1), 128, 4, AllocationDirection::Low).unwrap();
         manager.free(second).unwrap();
-        assert_eq!(manager.heap_largest_free_block(HeapId::new(1)).unwrap(), 640);
+        assert_eq!(manager.heap_largest_free_block(HeapId::new(1)).unwrap(), 512);
         manager.free(first).unwrap();
         manager.free(third).unwrap();
         assert_eq!(manager.heap_free_bytes(HeapId::new(1)).unwrap(), 1024);
