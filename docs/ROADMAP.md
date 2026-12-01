@@ -46,7 +46,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [ ] Pipeline de extração privada sem assets no Git, CI ou releases.
 - [x] Testes sintéticos negativos: tabelas sobrepostas, diretório FNT truncado, FAT fora dos limites, chunk NARC truncado e membro fora do GMIF.
 - [ ] Testar o leitor Rust com a ROM local do usuário em execução de desktop; manter a ROM fora de CI/Git.
-- [ ] Validar a compilação C/Rust cruzada para Windows e Android com os toolchains de cada plataforma.
+- [x] Validar a compilação e ligação C/Rust para Windows x64 e Android arm64; Linux x64 também passa pela CI.
 
 ## Fase 4 — Hardware hospedeiro, imagem e áudio
 
