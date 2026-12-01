@@ -794,6 +794,60 @@ mod tests {
         assert_eq!(fs.file_path_by_id(0), Some("/a.b"));
     }
 
+    fn synthetic_nested_rom() -> Vec<u8> {
+        const FNT_OFFSET: usize = 0x180;
+        const FNT_SIZE: usize = 30;
+        const FAT_OFFSET: usize = 0x1A0;
+        const FILE_OFFSET: usize = 0x200;
+        const FILE_END: usize = 0x204;
+
+        let mut image = vec![0_u8; FILE_END];
+        image[..10].copy_from_slice(b"POKEMON PL");
+        image[0x0C..0x10].copy_from_slice(b"CPUE");
+        image[0x10..0x12].copy_from_slice(b"01");
+        write_u32(&mut image, 0x40, FNT_OFFSET as u32);
+        write_u32(&mut image, 0x44, FNT_SIZE as u32);
+        write_u32(&mut image, 0x48, FAT_OFFSET as u32);
+        write_u32(&mut image, 0x4C, 8);
+        write_u32(&mut image, 0x80, FILE_END as u32);
+
+        // Diretório raiz com a pasta "dir", cujo único arquivo é "hello".
+        write_u32(&mut image, FNT_OFFSET, 16);
+        write_u16(&mut image, FNT_OFFSET + 4, 0);
+        write_u16(&mut image, FNT_OFFSET + 6, 2);
+
+        write_u32(&mut image, FNT_OFFSET + 8, 23);
+        write_u16(&mut image, FNT_OFFSET + 12, 0);
+        write_u16(&mut image, FNT_OFFSET + 14, 0xF000);
+
+        image[FNT_OFFSET + 16..FNT_OFFSET + 23]
+            .copy_from_slice(&[0x83, b'd', b'i', b'r', 0x01, 0xF0, 0x00]);
+        image[FNT_OFFSET + 23..FNT_OFFSET + 30]
+            .copy_from_slice(&[5, b'h', b'e', b'l', b'l', b'o', 0]);
+
+        write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
+        write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
+        image[FILE_OFFSET..FILE_END].copy_from_slice(b"DATA");
+
+        let crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(&mut image, 0x15E, crc);
+        image
+    }
+
+    #[test]
+    fn resolves_nested_directories_and_reads_nested_files() {
+        let image = synthetic_nested_rom();
+        let mut fs = NitroFs::open(Cursor::new(image)).expect("NitroFS aninhado válido");
+
+        assert_eq!(fs.named_file_count(), 1);
+        assert_eq!(fs.files()[0].path(), "/dir/hello");
+        assert_eq!(fs.file_path_by_id(0), Some("/dir/hello"));
+        assert_eq!(
+            fs.read_file("/dir/hello").expect("leitura aninhada"),
+            Some(b"DATA".to_vec())
+        );
+    }
+
     #[test]
     fn reads_file_by_normalized_path() {
         let image = synthetic_rom();

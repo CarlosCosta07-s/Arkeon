@@ -39,7 +39,7 @@ Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de 
 
 ## Estado atual
 
-O repositório está na fase de fundação. Já existem um workspace Rust, validação inicial do cabeçalho NDS, reconhecimento dos códigos regionais `CPUE` e `CPUF`, estado inicial do motor, gerador de ícone vetorial e documentação. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
+A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, diagnóstico do cartucho e testes automatizados. A CI valida formatação, testes, Clippy e integridade do SVG. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
 
 ## Estrutura
 
@@ -72,10 +72,12 @@ Com Rust estável instalado:
 cargo fmt --all -- --check
 cargo test --workspace
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds
+cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --list-files
+cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --inspect-narc /caminho/interno/arquivo.narc
 cargo run -p arkeon-icon-generator -- assets/branding/arkeon.svg
 ```
 
-A aplicação atual valida apenas o cabeçalho do cartucho. Ela ainda não inicia o jogo.
+O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. `--list-files` lista caminhos do NitroFS; `--inspect-narc` abre um arquivo NARC escolhido e informa os membros disponíveis. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
 
 ## Política de dados e direitos
 

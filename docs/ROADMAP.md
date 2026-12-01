@@ -37,12 +37,13 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 
 ## Fase 3 — Cartucho e dados
 
-- [ ] Leitor NitroFS/FAT/FNT com validação de limites.
-- [ ] Leitor NARC e acesso a membros sob demanda.
+- [x] Leitor NitroFS/FAT/FNT com validação de limites e leitura sob demanda.
+- [x] Leitor NARC com acesso zero-copy aos membros e inspeção pela linha de comando.
 - [ ] Cache local versionado, verificável e fora da árvore Git.
 - [ ] Validação de identidade/revisão antes da preparação dos dados.
 - [ ] Pipeline de extração privada sem assets no Git, CI ou releases.
-- [ ] Testes negativos: truncamento, offsets inválidos, sobreposição e tamanhos excessivos.
+- [x] Testes sintéticos negativos: tabelas sobrepostas, diretório FNT truncado, FAT fora dos limites, chunk NARC truncado e membro fora do GMIF.
+- [ ] Testar o leitor Rust com a ROM local do usuário em execução de desktop; manter a ROM fora de CI/Git.
 
 ## Fase 4 — Hardware hospedeiro, imagem e áudio
 
