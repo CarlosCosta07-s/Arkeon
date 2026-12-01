@@ -26,7 +26,10 @@ pub enum MiMemoryError {
 impl Display for MiMemoryError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DestinationTooSmall { required, available } => write!(
+            Self::DestinationTooSmall {
+                required,
+                available,
+            } => write!(
                 formatter,
                 "destino insuficiente: necessários {required} bytes, disponíveis {available}"
             ),
@@ -223,7 +226,10 @@ mod tests {
 
         cpu_fill8(&mut destination[2..7], 0x5A).expect("comprimento suportado");
 
-        assert_eq!(destination, [0xCC, 0xCC, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0xCC, 0xCC]);
+        assert_eq!(
+            destination,
+            [0xCC, 0xCC, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0xCC, 0xCC]
+        );
     }
 
     #[test]
