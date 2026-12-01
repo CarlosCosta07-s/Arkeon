@@ -46,9 +46,12 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Mapear a cadeia upstream `SaveData_GetCoins → SaveData_SaveTable → pageInfo → gSaveTable` e registrar os limites em `docs/SAVE_DATA_INTEGRATION_AUDIT.md`.
 - [x] Criar `PlayerSaveView` que valida o layout C/Rust e permite ler/alterar somente `PlayerSave.coins` em uma página já isolada, sem modificar campos vizinhos.
 - [ ] Reproduzir o cálculo de tamanho/alinhamento das entradas de `gSaveTable` e o posicionamento de `pageInfo`, verificando-o contra a ABI upstream.
-- [ ] Implementar leitura dos blocos Normal/Boxes, footers, contadores, cópias primária/backup e CRC.
+- [x] Validar footer de um bloco Normal/Boxes já reconstruído: layout C/Rust, tamanho, assinatura, ID e CRC16/CCITT do conteúdo anterior ao footer, com fixtures sintéticas.
+- [ ] Ler os setores do arquivo bruto, reconstruir blocos Normal/Boxes e validar contadores; selecionar a cópia primária/backup segundo as regras upstream.
+- [ ] Implementar validação de `SaveCheckFooter` e metadados de save extra, quando esses arquivos entrarem no escopo.
 - [x] Conectar `PlayerSaveView` ao `GameRuntime`: restaurar moedas de uma página PlayerSave previamente isolada e gravar o saldo de volta no mesmo campo.
-- [ ] Localizar e decodificar a página Player dentro dos blocos Normal/Boxes do save bruto e persistir alterações com footer/checksum e cópia primária/backup consistentes.
+- [ ] Calcular `pageInfo` a partir da tabela completa `gSaveTable` e extrair a página Player do bloco Normal validado.
+- [ ] Persistir alterações com footer/checksum e cópia primária/backup consistentes, somente depois que a reconstrução e seleção de blocos estiverem validadas.
 - [ ] Logs de diagnóstico para símbolo/serviço não implementado.
 
 ## Fase 3 — Cartucho e dados

@@ -38,7 +38,7 @@ Com Git instalado, execute:
 ./scripts/sync_pokeplatinum.sh
 ```
 
-O script baixa somente o commit fixado abaixo em modo de checkout esparso, trazendo inicialmente apenas `src/coins.c` e `include/coins.h`; valida o SHA após o checkout e recusa sobrescrever uma pasta não relacionada ou uma cópia local com alterações não commitadas. O destino é `external/pokeplatinum`, já ignorado pelo `.gitignore` do Arkeon.
+O script baixa somente o commit fixado abaixo em modo de checkout esparso. A lista atual inclui `src/coins.c`, `include/coins.h` e os headers necessários a `PlayerSave` e aos metadados de `SaveData`; os detalhes exatos ficam em `scripts/sync_pokeplatinum.sh`. O script valida o SHA após o checkout e recusa sobrescrever uma pasta não relacionada ou uma cópia local com alterações não commitadas. O destino é `external/pokeplatinum`, já ignorado pelo `.gitignore` do Arkeon.
 
 - Revisão: `79f40c44924565dc1e88a498db9728f633dabe01`
 - Não acompanhar automaticamente a branch upstream.

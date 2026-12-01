@@ -61,16 +61,34 @@ Valores confirmados nos testes host:
 
 `PlayerSaveView` aceita somente uma fatia com pelo menos 44 bytes e recusa qualquer divergência entre o layout C medido e o layout Rust. Sua leitura e escrita little-endian alteram exclusivamente os dois bytes de coins, validando o limite de 50.000. `GameRuntime` pode restaurar o estado econômico a partir de uma página já isolada e escrever o saldo de volta nela.
 
-Essa visualização não identifica a página Player no arquivo bruto, não valida os footers, checksums, setores ou cópias de backup, e não deve ser usada diretamente sobre o início de um arquivo .sav.
+Essa visualização não identifica a página Player no arquivo bruto nem reconstrói setores ou blocos; não deve ser usada diretamente sobre o início de um arquivo .sav. A validação do footer de bloco é um componente separado e só aceita uma fatia que já represente exatamente um bloco lógico reconstruído.
+
+## Validador do footer de bloco já reconstruído
+
+O crate `arkeon-pokeplatinum` agora expõe `SaveBlockFooter::parse`. Ele recebe uma fatia que começa no primeiro byte do bloco Normal/Boxes e termina no último byte lógico do footer, sem bytes de padding de setor. Antes de interpretar os campos, compara o layout C medido do upstream com o layout Rust.
+
+O parser valida:
+- tamanho da fatia contra o campo `size` do footer;
+- assinatura `SECTOR_SIGNATURE` extraída dos headers upstream;
+- `saveBlockID` contra o ID esperado pelo chamador;
+- CRC16 do conteúdo anterior ao footer;
+- offsets dos campos dentro do footer medido.
+
+O CRC segue o contrato `MATH_CalcCRC16CCITT` do NitroSDK: polinômio `0x1021`, estado inicial `0xFFFF`, processamento MSB-first, sem reflexão e sem XOR final. O vetor padrão `123456789` resulta em `0x29B1`.
+
+Os testes sintéticos exercitam footer válido, footer truncado, tamanho incorreto, assinatura e ID divergentes e checksum adulterado. A CI passou em Linux x64 e Windows x64 com testes/Clippy; o crate também foi compilado e ligado para Android arm64. Android não executou os testes em dispositivo.
+
+**Limite importante:** esse parser não procura blocos no arquivo bruto, não reconstrói setores de 0x1000 bytes, não decide entre as cópias primária/backup, não interpreta `SaveCheckFooter` e não escreve arquivos. Essas funções continuam pendentes.
 
 ## Limites atuais da integração
 
 `arkeon-pokeplatinum` compila a unidade original `src/coins.c`. `arkeon-engine::GameRuntime` aceita uma página PlayerSave já isolada durante `LoadingGameData`, restaura o saldo a partir do campo coins e pode atualizá-lo na mesma página antes que a camada SaveData conclua a serialização.
 
 Ainda não existe:
-- parser do arquivo bruto de save ou dos blocos Normal/Boxes;
-- validação de footers, contadores, CRC e seleção da cópia primária/backup;
+- parser do arquivo bruto de save ou reconstrutor de setores/blocos Normal/Boxes;
+- seleção da cópia primária/backup e validação dos contadores entre versões;
 - cálculo do offset de Player a partir da tabela completa `gSaveTable` e de `pageInfo`;
+- validação do `SaveCheckFooter` usado pelos saves adicionais;
 - serialização transacional da página para o arquivo de save;
 - integração dos chamadores de scripts, inicialização do campo, boot ou jogabilidade.
 
