@@ -38,7 +38,7 @@ impl AlignedStorage {
     }
 
     /// Returns the number of bytes in the region.
-    pub(crate) const fn len(&self) -> usize {
+    pub(crate) const fn capacity(&self) -> usize {
         self.layout.size()
     }
 
@@ -48,6 +48,7 @@ impl AlignedStorage {
     }
 
     /// Returns the allocation's base address for internal invariant tests.
+    #[cfg(test)]
     pub(crate) fn address(&self) -> usize {
         self.pointer.as_ptr() as usize
     }
