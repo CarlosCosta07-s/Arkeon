@@ -304,6 +304,7 @@ impl<'a> NclrFile<'a> {
         if sections.len() > 2 || (sections.len() == 2 && sections[1].signature() != PMCP_MAGIC) {
             return Err(NclrError::MissingPaletteSection);
         }
+        let has_pmcp = sections.len() == 2;
 
         let payload = pltt.payload();
         if payload.len() < PLTT_HEADER_SIZE {
@@ -357,8 +358,10 @@ impl<'a> NclrFile<'a> {
         let physical = palette_data.len();
         let declared = usize::try_from(declared_color_data_length).unwrap_or(usize::MAX);
         let length_field_meaning = match (declared == physical, declared == capacity - physical) {
-            (true, true) => NclrLengthFieldMeaning::AmbiguousPhysicalOrComplement,
-            (true, false) => NclrLengthFieldMeaning::PhysicalLength,
+            (true, true) if has_pmcp => {
+                NclrLengthFieldMeaning::AmbiguousPhysicalOrComplement
+            }
+            (true, _) => NclrLengthFieldMeaning::PhysicalLength,
             (false, true) => NclrLengthFieldMeaning::ComplementOfCapacity,
             (false, false) => {
                 return Err(NclrError::PaletteDataLengthMismatch {
@@ -663,6 +666,7 @@ mod tests {
         assert_eq!(nclr.layout(), NclrPaletteLayout::SinglePalette16);
         assert_eq!(nclr.palette_count(), 1);
         assert_eq!(nclr.colors_per_palette(), 16);
+        assert_eq!(nclr.length_field_meaning(), NclrLengthFieldMeaning::PhysicalLength);
     }
 
     #[test]
