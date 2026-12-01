@@ -686,124 +686,6 @@ impl Display for SaveDataPageMapError {
 
 impl Error for SaveDataPageMapError {}
 
-/// Obtém os tamanhos reais das 38 entradas de `gSaveTable` para o host.
-///
-/// Os tamanhos são medidos em C a partir dos tipos e constantes dos headers
-/// upstream na revisão fixada. A ordem e os IDs seguem `SAVE_TABLE_ENTRY_*`.
-pub fn upstream_save_table_entries() -> Result<Vec<SaveTableEntrySpec>, UpstreamSaveTableError> {
-    let layout = save_data_layout();
-    if !save_data_layout_matches_rust(&layout) {
-        return Err(UpstreamSaveTableError::SaveDataLayoutMismatch);
-    }
-
-    let expected_count = layout.constants.table_entry_max;
-    if expected_count != 38 {
-        return Err(UpstreamSaveTableError::EntryCountMismatch {
-            found: expected_count,
-            expected: 38,
-        });
-    }
-
-    let mut raw = [0_u32; 38 * 3];
-    ffi::save_table_entries(&mut raw);
-
-    let mut entries = Vec::with_capacity(38);
-    for index in 0..38 {
-        let data_id = raw[index * 3];
-        let block_id_raw = raw[index * 3 + 1];
-        let raw_size = raw[index * 3 + 2];
-        let block_id =
-            u8::try_from(block_id_raw).map_err(|_| UpstreamSaveTableError::InvalidBlockId {
-                entry_index: index,
-                found: block_id_raw,
-            })?;
-
-        entries.push(SaveTableEntrySpec {
-            data_id,
-            block_id,
-            raw_size,
-        });
-    }
-
-    Ok(entries)
-}
-
-/// Constrói o mapa completo de páginas usando os tamanhos C das entradas upstream.
-pub fn upstream_save_data_page_map() -> Result<SaveDataPageMap, UpstreamSaveTableError> {
-    let layout = save_data_layout();
-    let entries = upstream_save_table_entries()?;
-    let block_count = u8::try_from(layout.constants.block_id_max)
-        .map_err(|_| UpstreamSaveTableError::InvalidLayoutConstant("SAVE_BLOCK_ID_MAX"))?;
-    let sector_size = u32::try_from(layout.constants.sector_size)
-        .map_err(|_| UpstreamSaveTableError::InvalidLayoutConstant("SAVE_SECTOR_SIZE"))?;
-    let page_max = u32::try_from(layout.constants.page_max)
-        .map_err(|_| UpstreamSaveTableError::InvalidLayoutConstant("SAVE_PAGE_MAX"))?;
-    let footer_size = u32::try_from(layout.block_footer.size)
-        .map_err(|_| UpstreamSaveTableError::InvalidLayoutConstant("sizeof(SaveBlockFooter)"))?;
-
-    build_save_data_page_map(&entries, block_count, sector_size, page_max, footer_size)
-        .map_err(UpstreamSaveTableError::PageMap)
-}
-
-/// Erros ao consultar a tabela real de tamanhos upstream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UpstreamSaveTableError {
-    /// O layout C medido não corresponde às estruturas Rust.
-    SaveDataLayoutMismatch,
-    /// A quantidade de entradas não corresponde à revisão auditada.
-    EntryCountMismatch {
-        /// Quantidade medida no header C.
-        found: usize,
-        /// Quantidade esperada na revisão fixada.
-        expected: usize,
-    },
-    /// O ID de bloco C não cabe no tipo host.
-    InvalidBlockId {
-        /// Índice da entrada.
-        entry_index: usize,
-        /// ID de bloco medido no C.
-        found: u32,
-    },
-    /// Constante do layout não cabe no contrato host.
-    InvalidLayoutConstant(&'static str),
-    /// O mapa completo foi recusado pelas regras de validação.
-    PageMap(SaveDataPageMapError),
-}
-
-impl Display for UpstreamSaveTableError {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::SaveDataLayoutMismatch => {
-                formatter.write_str("layout SaveData C/Rust incompatível")
-            }
-            Self::EntryCountMismatch { found, expected } => write!(
-                formatter,
-                "gSaveTable possui {found} entradas, esperadas {expected}"
-            ),
-            Self::InvalidBlockId { entry_index, found } => write!(
-                formatter,
-                "ID de bloco C inválido na entrada {entry_index}: {found}"
-            ),
-            Self::InvalidLayoutConstant(name) => {
-                write!(
-                    formatter,
-                    "constante upstream fora do intervalo host: {name}"
-                )
-            }
-            Self::PageMap(error) => Display::fmt(error, formatter),
-        }
-    }
-}
-
-impl Error for UpstreamSaveTableError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::PageMap(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
 /// Calcula CRC-16/CCITT usado pelo NitroSDK em `MATH_CalcCRC16CCITT`.
 ///
 /// Parâmetros do upstream: polinômio 0x1021, valor inicial 0xFFFF,
@@ -1293,7 +1175,6 @@ mod ffi {
         fn Arkeon_PlayerSave_PlayTime_Offset() -> usize;
         fn Arkeon_PlayerSave_TrailingPadding_Offset() -> usize;
         fn Arkeon_SaveData_Layout(values: *mut usize);
-        fn Arkeon_SaveTable_Entries(values: *mut u32);
     }
 
     pub(super) fn save_data_layout() -> SaveDataLayoutInfo {
@@ -1362,11 +1243,6 @@ mod ffi {
         }
     }
 
-    pub(super) fn save_table_entries(output: &mut [u32; 38 * 3]) {
-        // SAFETY: C escreve exatamente 38 triplas u32 (ID, bloco, tamanho)
-        // no buffer exclusivo entregue pelo chamador.
-        unsafe { Arkeon_SaveTable_Entries(output.as_mut_ptr()) };
-    }
     pub(super) fn player_save_layout() -> PlayerSaveLayoutInfo {
         // SAFETY: as funções C consultam somente sizeof, _Alignof e offsetof.
         unsafe {
@@ -1420,54 +1296,7 @@ mod tests {
         PlayerSaveViewError, SaveBlockFooter, SaveBlockFooterError, SaveDataBlockRegion,
         SaveDataPageMapError, SaveTableEntrySpec, SaveTablePage, build_save_data_page_map,
         crc16_ccitt, player_save_layout, save_data_layout, save_data_layout_matches_rust,
-        upstream_save_data_page_map, upstream_save_table_entries,
     };
-
-    #[test]
-    fn upstream_table_probe_returns_all_38_entries_in_original_order() {
-        let entries = upstream_save_table_entries().expect("gSaveTable medido em C");
-        assert_eq!(entries.len(), 38);
-        assert!(entries.iter().all(|entry| entry.raw_size > 0));
-
-        for (index, entry) in entries.iter().enumerate() {
-            assert_eq!(entry.data_id, index as u32);
-            assert_eq!(
-                entry.block_id,
-                if index == 37 { 1 } else { 0 },
-                "bloco incorreto na entrada {index}"
-            );
-        }
-
-        assert_eq!(entries[1].raw_size as usize, player_save_layout().size);
-    }
-
-    #[test]
-    fn upstream_full_page_map_contains_player_and_boxes_regions() {
-        let entries = upstream_save_table_entries().expect("gSaveTable medido em C");
-        let map = upstream_save_data_page_map().expect("mapa completo upstream");
-        let player_layout = player_save_layout();
-
-        assert_eq!(map.pages.len(), 38);
-        assert_eq!(map.blocks.len(), 2);
-        assert_eq!(map.pages[1].page_id, 1);
-        assert_eq!(map.pages[1].block_id, 0);
-        assert_eq!(map.pages[1].size, player_layout.size as u32 + 8);
-        assert_eq!(map.pages[1].location, map.pages[0].size);
-        assert_eq!(map.pages[36].block_id, 0);
-        assert_eq!(map.pages[37].page_id, 37);
-        assert_eq!(map.pages[37].block_id, 1);
-        assert_eq!(map.pages[37].location, map.blocks[1].offset);
-        assert_eq!(map.blocks[0].block_id, 0);
-        assert_eq!(map.blocks[1].block_id, 1);
-        assert_eq!(map.blocks[1].sector_start_pos, map.blocks[0].sectors_in_use);
-        assert_eq!(
-            map.total_size,
-            map.blocks.iter().map(|block| block.size).sum::<u32>()
-        );
-        assert!(map.total_size <= 0x1000 * 32);
-        assert!(map.total_sectors <= 32);
-        assert_eq!(entries[37].block_id, 1);
-    }
 
     #[test]
     fn page_map_matches_upstream_alignment_and_block_layout_formula() {
