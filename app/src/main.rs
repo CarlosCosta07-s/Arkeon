@@ -1,10 +1,9 @@
 use std::env;
 use std::fs::File;
-use std::io::{self, Read};
 use std::path::Path;
 use std::process::ExitCode;
 
-use arkeon_cartridge::{NDS_HEADER_LENGTH, NdsHeader};
+use arkeon_cartridge::NitroFs;
 use arkeon_engine::{EngineLifecycle, EnginePhase};
 
 fn main() -> ExitCode {
@@ -17,7 +16,7 @@ fn main() -> ExitCode {
     let Some(rom_path) = arguments.next() else {
         println!("Arkeon — inicializador técnico");
         println!("Uso: {program} <arquivo.nds>");
-        println!("Estado: validação inicial de cartucho; o motor de jogo ainda não está integrado.");
+        println!("Estado: validação de cartucho e leitura das tabelas NitroFS.");
         return ExitCode::SUCCESS;
     };
 
@@ -36,24 +35,17 @@ fn main() -> ExitCode {
 }
 
 fn inspect_cartridge(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let mut file = File::open(path)?;
-    let file_length = file.metadata()?.len();
-    let mut header_bytes = [0_u8; NDS_HEADER_LENGTH];
-
-    file.read_exact(&mut header_bytes).map_err(|error| {
-        if error.kind() == io::ErrorKind::UnexpectedEof {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "o arquivo é menor que o cabeçalho mínimo de um cartucho Nintendo DS",
-            )
-        } else {
-            error
-        }
-    })?;
-
-    let header = NdsHeader::parse(&header_bytes)?;
-    header.validate_image_length(file_length)?;
+    // NitroFs lê apenas o cabeçalho e as tabelas FAT/FNT na abertura.
+    // Os bytes dos arquivos internos são buscados individualmente sob demanda.
+    let filesystem = NitroFs::open(File::open(path)?)?;
+    let header = filesystem.header();
     let identity = header.pokemon_platinum_identity()?;
+    let archive_count = filesystem
+        .files()
+        .iter()
+        .filter(|file| file.path().to_ascii_lowercase().ends_with(".narc"))
+        .count();
+
     let mut lifecycle = EngineLifecycle::new();
     lifecycle.transition_to(EnginePhase::CartridgeValidated)?;
 
@@ -62,11 +54,15 @@ fn inspect_cartridge(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     println!("Região: {}", identity.region);
     println!("Código: {}", header.game_code_text());
     println!("Revisão indicada no cabeçalho: {}", identity.revision);
-    println!("Tamanho declarado: {} bytes", header.declared_rom_size());
+    println!("Tamanho do cartucho: {} bytes", filesystem.image_size());
     println!("CRC16 do cabeçalho: válido");
+    println!("Entradas na FAT: {}", filesystem.file_count());
+    println!("Arquivos nomeados no FNT: {}", filesystem.named_file_count());
+    println!("Arquivos NARC identificados: {archive_count}");
     println!("Estado do motor: {:?}", lifecycle.phase());
     println!();
-    println!("Esta etapa apenas valida o cabeçalho. A leitura NitroFS e o motor de jogo serão implementados nas próximas fases.");
+    println!("NitroFS validado. Os arquivos permanecem no cartucho e serão lidos sob demanda.");
+    println!("A integração do código descompilado, o renderer e os serviços DS ainda não estão conectados.");
 
     Ok(())
 }

@@ -1,0 +1,855 @@
+//! Leitor de NitroFS com acesso sob demanda.
+//!
+//! A implementação mantém somente as tabelas FAT/FNT e metadados de caminhos
+//! em memória. O conteúdo de cada arquivo é lido do cartucho somente quando
+//! solicitado, evitando carregar a ROM inteira na memória.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::io::{self, Read, Seek, SeekFrom};
+
+use crate::{HeaderError, NDS_HEADER_LENGTH, NdsHeader};
+
+const FAT_ENTRY_SIZE: usize = 8;
+const DIRECTORY_ENTRY_SIZE: usize = 8;
+const MAX_DIRECTORY_COUNT: usize = 0x1000;
+const MAX_FNT_SIZE: u32 = 16 * 1024 * 1024;
+const MAX_FAT_SIZE: u32 = 8 * 65_536;
+
+/// Erros encontrados ao abrir ou consultar um sistema de arquivos NitroFS.
+#[derive(Debug)]
+pub enum NitroFsError {
+    /// Falha de leitura ou posicionamento no arquivo do cartucho.
+    Io(io::Error),
+    /// O cabeçalho do cartucho não pôde ser validado.
+    Header(HeaderError),
+    /// Uma tabela está fora dos limites da imagem.
+    InvalidTableRange {
+        /// Nome da tabela inválida.
+        table: &'static str,
+        /// Posição inicial no cartucho.
+        offset: u32,
+        /// Tamanho declarado da tabela.
+        size: u32,
+        /// Comprimento real do cartucho.
+        image_size: u64,
+    },
+    /// O tamanho da tabela FAT não é múltiplo de oito bytes.
+    InvalidFatSize(u32),
+    /// A tabela FNT declarou uma quantidade inválida de diretórios.
+    InvalidDirectoryCount(u16),
+    /// A tabela de diretórios não cabe dentro do FNT.
+    DirectoryTableTooLarge {
+        /// Tamanho da tabela de diretórios em bytes.
+        required: u32,
+        /// Tamanho disponível do FNT.
+        available: u32,
+    },
+    /// Um diretório aponta para uma subtabela fora da região de dados do FNT.
+    InvalidSubtableOffset {
+        /// Identificador do diretório.
+        directory_id: u16,
+        /// Offset inválido relativo ao início do FNT.
+        offset: u32,
+    },
+    /// Uma entrada de nome é inválida ou contém caracteres separadores.
+    InvalidName {
+        /// Identificador do diretório em que o nome foi encontrado.
+        directory_id: u16,
+        /// Posição da entrada no FNT.
+        offset: u32,
+    },
+    /// Um identificador de diretório não pertence à faixa reservada do FNT.
+    InvalidDirectoryId(u16),
+    /// O diretório filho não declara corretamente seu diretório pai.
+    InvalidParentDirectory {
+        /// Identificador do diretório filho.
+        directory_id: u16,
+        /// Identificador de pai gravado no FNT.
+        parent_id: u16,
+    },
+    /// Uma entrada de diretório foi referenciada mais de uma vez.
+    DuplicateDirectory(u16),
+    /// Uma entrada de arquivo recebeu um ID já utilizado.
+    DuplicateFileId(u16),
+    /// Uma entrada de arquivo referencia um ID inexistente na FAT.
+    FileIdOutOfRange {
+        /// Identificador referenciado pelo FNT.
+        file_id: u32,
+        /// Quantidade de entradas FAT disponíveis.
+        fat_entries: usize,
+    },
+    /// Um caminho aparece mais de uma vez no FNT.
+    DuplicatePath(String),
+    /// Uma subtabela de diretório terminou sem um marcador nulo.
+    UnterminatedDirectoryTable(u16),
+    /// Uma entrada FAT aponta para uma região inválida do cartucho.
+    InvalidFatEntry {
+        /// Identificador da entrada FAT.
+        file_id: u32,
+        /// Offset inicial da entrada.
+        start: u32,
+        /// Offset final da entrada.
+        end: u32,
+        /// Comprimento real da ROM.
+        image_size: u64,
+    },
+    /// Não foi possível reservar memória para o conteúdo solicitado.
+    AllocationFailed(u32),
+}
+
+impl Display for NitroFsError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "erro de I/O do cartucho: {error}"),
+            Self::Header(error) => write!(formatter, "cabeçalho NDS inválido: {error}"),
+            Self::InvalidTableRange {
+                table,
+                offset,
+                size,
+                image_size,
+            } => write!(
+                formatter,
+                "tabela {table} fora da ROM: offset {offset:#x}, tamanho {size:#x}, ROM {image_size:#x}"
+            ),
+            Self::InvalidFatSize(size) => {
+                write!(formatter, "tamanho FAT inválido: {size} bytes")
+            }
+            Self::InvalidDirectoryCount(count) => {
+                write!(formatter, "quantidade de diretórios FNT inválida: {count}")
+            }
+            Self::DirectoryTableTooLarge { required, available } => write!(
+                formatter,
+                "tabela de diretórios precisa de {required} bytes, mas o FNT tem {available}"
+            ),
+            Self::InvalidSubtableOffset {
+                directory_id,
+                offset,
+            } => write!(
+                formatter,
+                "diretório {directory_id:#06x} aponta para subtabela inválida em {offset:#x}"
+            ),
+            Self::InvalidName {
+                directory_id,
+                offset,
+            } => write!(
+                formatter,
+                "nome inválido no diretório {directory_id:#06x}, offset {offset:#x}"
+            ),
+            Self::InvalidDirectoryId(id) => {
+                write!(formatter, "ID de diretório inválido: {id:#06x}")
+            }
+            Self::InvalidParentDirectory {
+                directory_id,
+                parent_id,
+            } => write!(
+                formatter,
+                "diretório {directory_id:#06x} declara pai inválido {parent_id:#06x}"
+            ),
+            Self::DuplicateDirectory(id) => {
+                write!(formatter, "diretório referenciado mais de uma vez: {id:#06x}")
+            }
+            Self::DuplicateFileId(id) => {
+                write!(formatter, "ID de arquivo duplicado na FNT: {id}")
+            }
+            Self::FileIdOutOfRange {
+                file_id,
+                fat_entries,
+            } => write!(
+                formatter,
+                "ID de arquivo {file_id} excede a FAT com {fat_entries} entradas"
+            ),
+            Self::DuplicatePath(path) => {
+                write!(formatter, "caminho duplicado no FNT: {path}")
+            }
+            Self::UnterminatedDirectoryTable(id) => {
+                write!(formatter, "subtabela do diretório {id:#06x} não foi terminada")
+            }
+            Self::InvalidFatEntry {
+                file_id,
+                start,
+                end,
+                image_size,
+            } => write!(
+                formatter,
+                "entrada FAT {file_id} inválida: [{start:#x}, {end:#x}) na ROM de {image_size:#x} bytes"
+            ),
+            Self::AllocationFailed(size) => {
+                write!(formatter, "não foi possível reservar {size} bytes")
+            }
+        }
+    }
+}
+
+impl Error for NitroFsError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Header(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for NitroFsError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<HeaderError> for NitroFsError {
+    fn from(error: HeaderError) -> Self {
+        Self::Header(error)
+    }
+}
+
+/// Metadados de um arquivo nomeado no FNT do cartucho.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NitroFile {
+    id: u16,
+    path: String,
+    offset: u32,
+    size: u32,
+}
+
+impl NitroFile {
+    /// Retorna o identificador numérico utilizado pela FAT.
+    #[must_use]
+    pub const fn id(&self) -> u16 {
+        self.id
+    }
+
+    /// Retorna o caminho canônico, começando por /.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// Retorna o offset absoluto do arquivo dentro da ROM.
+    #[must_use]
+    pub const fn offset(&self) -> u32 {
+        self.offset
+    }
+
+    /// Retorna o tamanho do arquivo em bytes.
+    #[must_use]
+    pub const fn size(&self) -> u32 {
+        self.size
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FileExtent {
+    start: u32,
+    end: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct DirectoryEntry {
+    subtable_offset: u32,
+    first_file_id: u16,
+    parent_id: u16,
+}
+
+#[derive(Debug)]
+struct PendingDirectory {
+    index: usize,
+    path: String,
+    parent_index: Option<usize>,
+}
+
+/// Sistema de arquivos NitroFS que lê conteúdo do cartucho sob demanda.
+///
+/// O tipo genérico permite usar File na aplicação e Cursor nos testes.
+pub struct NitroFs<R> {
+    reader: R,
+    header: NdsHeader,
+    image_size: u64,
+    fat_entries: Vec<FileExtent>,
+    files: Vec<NitroFile>,
+    by_path: BTreeMap<String, usize>,
+    by_id: Vec<Option<usize>>,
+}
+
+impl<R: Read + Seek> NitroFs<R> {
+    /// Abre e valida as tabelas FAT/FNT sem carregar a imagem inteira em RAM.
+    pub fn open(mut reader: R) -> Result<Self, NitroFsError> {
+        let image_size = reader.seek(SeekFrom::End(0))?;
+        if image_size < NDS_HEADER_LENGTH as u64 {
+            return Err(HeaderError::TooShort {
+                actual: usize::try_from(image_size).unwrap_or(usize::MAX),
+                required: NDS_HEADER_LENGTH,
+            }
+            .into());
+        }
+
+        reader.seek(SeekFrom::Start(0))?;
+        let mut header_bytes = [0_u8; NDS_HEADER_LENGTH];
+        reader.read_exact(&mut header_bytes)?;
+        let header = NdsHeader::parse(&header_bytes)?;
+        header.validate_image_length(image_size)?;
+
+        validate_table_range("FNT", header.fnt_offset(), header.fnt_size(), image_size)?;
+        validate_table_range("FAT", header.fat_offset(), header.fat_size(), image_size)?;
+
+        if header.fnt_size() > MAX_FNT_SIZE {
+            return Err(NitroFsError::InvalidTableRange {
+                table: "FNT (limite de segurança)",
+                offset: header.fnt_offset(),
+                size: header.fnt_size(),
+                image_size,
+            });
+        }
+        if header.fat_size() > MAX_FAT_SIZE || header.fat_size() % FAT_ENTRY_SIZE as u32 != 0 {
+            return Err(NitroFsError::InvalidFatSize(header.fat_size()));
+        }
+
+        let fnt_range = u64::from(header.fnt_offset())
+            ..u64::from(header.fnt_offset()) + u64::from(header.fnt_size());
+        let fat_range = u64::from(header.fat_offset())
+            ..u64::from(header.fat_offset()) + u64::from(header.fat_size());
+        if ranges_overlap(&fnt_range, &fat_range) {
+            return Err(NitroFsError::InvalidTableRange {
+                table: "FNT/FAT sobrepostas",
+                offset: header.fat_offset(),
+                size: header.fat_size(),
+                image_size,
+            });
+        }
+
+        let fnt = read_region(&mut reader, header.fnt_offset(), header.fnt_size())?;
+        let fat = read_region(&mut reader, header.fat_offset(), header.fat_size())?;
+        let fat_entries = parse_fat(&fat, image_size)?;
+        let (files, by_path, by_id) = parse_fnt(&fnt, &fat_entries)?;
+
+        Ok(Self {
+            reader,
+            header,
+            image_size,
+            fat_entries,
+            files,
+            by_path,
+            by_id,
+        })
+    }
+
+    /// Retorna o cabeçalho validado do cartucho.
+    #[must_use]
+    pub const fn header(&self) -> &NdsHeader {
+        &self.header
+    }
+
+    /// Retorna o tamanho real da imagem do cartucho.
+    #[must_use]
+    pub const fn image_size(&self) -> u64 {
+        self.image_size
+    }
+
+    /// Retorna a quantidade total de entradas na FAT, incluindo arquivos sem nome.
+    #[must_use]
+    pub fn file_count(&self) -> usize {
+        self.fat_entries.len()
+    }
+
+    /// Retorna a quantidade de arquivos que possuem caminho no FNT.
+    #[must_use]
+    pub fn named_file_count(&self) -> usize {
+        self.files.len()
+    }
+
+    /// Retorna os metadados dos arquivos nomeados.
+    #[must_use]
+    pub fn files(&self) -> &[NitroFile] {
+        &self.files
+    }
+
+    /// Retorna o caminho de um ID, quando ele está nomeado no FNT.
+    #[must_use]
+    pub fn file_path_by_id(&self, file_id: u16) -> Option<&str> {
+        let index = self.by_id.get(usize::from(file_id))?.as_ref()?;
+        Some(self.files[*index].path())
+    }
+
+    /// Lê um arquivo nomeado. Retorna None quando o caminho não existe.
+    pub fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, NitroFsError> {
+        let Some(key) = normalize_path(path) else {
+            return Ok(None);
+        };
+        let Some(index) = self.by_path.get(&key).copied() else {
+            return Ok(None);
+        };
+        self.read_file_by_id(self.files[index].id()).map(Some)
+    }
+
+    /// Lê uma entrada FAT pelo ID, mesmo quando não existe nome no FNT.
+    pub fn read_file_by_id(&mut self, file_id: u16) -> Result<Vec<u8>, NitroFsError> {
+        let Some(extent) = self.fat_entries.get(usize::from(file_id)).copied() else {
+            return Err(NitroFsError::FileIdOutOfRange {
+                file_id: u32::from(file_id),
+                fat_entries: self.fat_entries.len(),
+            });
+        };
+
+        let size = extent.end - extent.start;
+        let capacity = usize::try_from(size).map_err(|_| NitroFsError::AllocationFailed(size))?;
+        let mut contents = Vec::new();
+        contents
+            .try_reserve_exact(capacity)
+            .map_err(|_| NitroFsError::AllocationFailed(size))?;
+        contents.resize(capacity, 0);
+
+        if size != 0 {
+            self.reader.seek(SeekFrom::Start(u64::from(extent.start)))?;
+            self.reader.read_exact(&mut contents)?;
+        }
+        Ok(contents)
+    }
+}
+
+fn validate_table_range(
+    table: &'static str,
+    offset: u32,
+    size: u32,
+    image_size: u64,
+) -> Result<(), NitroFsError> {
+    let start = u64::from(offset);
+    let end = start.checked_add(u64::from(size));
+    if size == 0
+        || start < NDS_HEADER_LENGTH as u64
+        || end.map_or(true, |value| value > image_size)
+    {
+        return Err(NitroFsError::InvalidTableRange {
+            table,
+            offset,
+            size,
+            image_size,
+        });
+    }
+    Ok(())
+}
+
+fn ranges_overlap(first: &std::ops::Range<u64>, second: &std::ops::Range<u64>) -> bool {
+    first.start < second.end && second.start < first.end
+}
+
+fn read_region<R: Read + Seek>(
+    reader: &mut R,
+    offset: u32,
+    size: u32,
+) -> Result<Vec<u8>, NitroFsError> {
+    let capacity = usize::try_from(size).map_err(|_| NitroFsError::AllocationFailed(size))?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(capacity)
+        .map_err(|_| NitroFsError::AllocationFailed(size))?;
+    bytes.resize(capacity, 0);
+    reader.seek(SeekFrom::Start(u64::from(offset)))?;
+    reader.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn parse_fat(bytes: &[u8], image_size: u64) -> Result<Vec<FileExtent>, NitroFsError> {
+    if bytes.is_empty() || bytes.len() % FAT_ENTRY_SIZE != 0 {
+        return Err(NitroFsError::InvalidFatSize(
+            u32::try_from(bytes.len()).unwrap_or(u32::MAX),
+        ));
+    }
+
+    let mut entries = Vec::with_capacity(bytes.len() / FAT_ENTRY_SIZE);
+    for (index, entry) in bytes.chunks_exact(FAT_ENTRY_SIZE).enumerate() {
+        let start = read_u32_le(entry, 0);
+        let end = read_u32_le(entry, 4);
+        if start > end || u64::from(end) > image_size {
+            return Err(NitroFsError::InvalidFatEntry {
+                file_id: index as u32,
+                start,
+                end,
+                image_size,
+            });
+        }
+        entries.push(FileExtent { start, end });
+    }
+    Ok(entries)
+}
+
+fn parse_fnt(
+    bytes: &[u8],
+    fat_entries: &[FileExtent],
+) -> Result<(Vec<NitroFile>, BTreeMap<String, usize>, Vec<Option<usize>>), NitroFsError> {
+    if bytes.len() < DIRECTORY_ENTRY_SIZE {
+        return Err(NitroFsError::DirectoryTableTooLarge {
+            required: DIRECTORY_ENTRY_SIZE as u32,
+            available: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
+        });
+    }
+
+    // No FNT, o campo parent_id da entrada raiz guarda a quantidade de diretórios.
+    let directory_count = usize::from(read_u16_le(bytes, 6));
+    if directory_count == 0 || directory_count > MAX_DIRECTORY_COUNT {
+        return Err(NitroFsError::InvalidDirectoryCount(
+            u16::try_from(directory_count).unwrap_or(u16::MAX),
+        ));
+    }
+
+    let table_size = directory_count
+        .checked_mul(DIRECTORY_ENTRY_SIZE)
+        .ok_or(NitroFsError::InvalidDirectoryCount(
+            u16::try_from(directory_count).unwrap_or(u16::MAX),
+        ))?;
+    if table_size > bytes.len() {
+        return Err(NitroFsError::DirectoryTableTooLarge {
+            required: u32::try_from(table_size).unwrap_or(u32::MAX),
+            available: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
+        });
+    }
+
+    let mut directories = Vec::with_capacity(directory_count);
+    for index in 0..directory_count {
+        let offset = index * DIRECTORY_ENTRY_SIZE;
+        let entry = DirectoryEntry {
+            subtable_offset: read_u32_le(bytes, offset),
+            first_file_id: read_u16_le(bytes, offset + 4),
+            parent_id: read_u16_le(bytes, offset + 6),
+        };
+        let directory_id = 0xF000_u16 + index as u16;
+
+        if index == 0 {
+            if usize::from(entry.parent_id) != directory_count {
+                return Err(NitroFsError::InvalidParentDirectory {
+                    directory_id,
+                    parent_id: entry.parent_id,
+                });
+            }
+        } else if entry.parent_id < 0xF000
+            || usize::from(entry.parent_id - 0xF000) >= directory_count
+        {
+            return Err(NitroFsError::InvalidParentDirectory {
+                directory_id,
+                parent_id: entry.parent_id,
+            });
+        }
+
+        if entry.subtable_offset < table_size as u32
+            || entry.subtable_offset >= bytes.len() as u32
+        {
+            return Err(NitroFsError::InvalidSubtableOffset {
+                directory_id,
+                offset: entry.subtable_offset,
+            });
+        }
+        directories.push(entry);
+    }
+
+    let mut files = Vec::new();
+    let mut by_path = BTreeMap::new();
+    let mut by_id = vec![None; fat_entries.len()];
+    let mut visited = vec![false; directory_count];
+    let mut pending = VecDeque::new();
+    pending.push_back(PendingDirectory {
+        index: 0,
+        path: String::new(),
+        parent_index: None,
+    });
+
+    while let Some(directory) = pending.pop_front() {
+        if directory.index >= directory_count {
+            return Err(NitroFsError::InvalidDirectoryId(
+                0xF000_u16 + directory.index as u16,
+            ));
+        }
+        if visited[directory.index] {
+            return Err(NitroFsError::DuplicateDirectory(
+                0xF000_u16 + directory.index as u16,
+            ));
+        }
+        visited[directory.index] = true;
+
+        let directory_id = 0xF000_u16 + directory.index as u16;
+        let metadata = directories[directory.index];
+        if let Some(parent_index) = directory.parent_index {
+            let expected_parent = 0xF000_u16 + parent_index as u16;
+            if metadata.parent_id != expected_parent {
+                return Err(NitroFsError::InvalidParentDirectory {
+                    directory_id,
+                    parent_id: metadata.parent_id,
+                });
+            }
+        }
+
+        let mut cursor = metadata.subtable_offset as usize;
+        let mut next_file_id = u32::from(metadata.first_file_id);
+        let mut terminated = false;
+
+        loop {
+            if cursor >= bytes.len() {
+                break;
+            }
+            let entry_offset = cursor;
+            let marker = bytes[cursor];
+            cursor += 1;
+            if marker == 0 {
+                terminated = true;
+                break;
+            }
+
+            let is_directory = marker & 0x80 != 0;
+            let name_length = usize::from(marker & 0x7F);
+            if name_length == 0
+                || cursor
+                    .checked_add(name_length)
+                    .map_or(true, |end| end > bytes.len())
+            {
+                return Err(NitroFsError::InvalidName {
+                    directory_id,
+                    offset: entry_offset as u32,
+                });
+            }
+
+            let name_bytes = &bytes[cursor..cursor + name_length];
+            if name_bytes
+                .iter()
+                .any(|byte| matches!(*byte, 0 | b'/' | b'\\'))
+                || name_bytes == b"."
+                || name_bytes == b".."
+            {
+                return Err(NitroFsError::InvalidName {
+                    directory_id,
+                    offset: entry_offset as u32,
+                });
+            }
+            // O FNT usa nomes de um byte; Latin-1 preserva todos os valores
+            // sem reinterpretar sequências UTF-8 inválidas.
+            let name: String = name_bytes.iter().map(|byte| char::from(*byte)).collect();
+            cursor += name_length;
+
+            if is_directory {
+                if cursor
+                    .checked_add(2)
+                    .map_or(true, |end| end > bytes.len())
+                {
+                    return Err(NitroFsError::InvalidName {
+                        directory_id,
+                        offset: entry_offset as u32,
+                    });
+                }
+                let child_id = read_u16_le(bytes, cursor);
+                cursor += 2;
+                if child_id < 0xF000
+                    || usize::from(child_id - 0xF000) >= directory_count
+                {
+                    return Err(NitroFsError::InvalidDirectoryId(child_id));
+                }
+                let child_index = usize::from(child_id - 0xF000);
+                let child_path = if directory.path.is_empty() {
+                    format!("/{name}")
+                } else {
+                    format!("{}/{name}", directory.path)
+                };
+                pending.push_back(PendingDirectory {
+                    index: child_index,
+                    path: child_path,
+                    parent_index: Some(directory.index),
+                });
+            } else {
+                if next_file_id > u32::from(u16::MAX) {
+                    return Err(NitroFsError::FileIdOutOfRange {
+                        file_id: next_file_id,
+                        fat_entries: fat_entries.len(),
+                    });
+                }
+                let file_id = next_file_id as u16;
+                next_file_id += 1;
+                let id_index = usize::from(file_id);
+                if id_index >= fat_entries.len() {
+                    return Err(NitroFsError::FileIdOutOfRange {
+                        file_id: u32::from(file_id),
+                        fat_entries: fat_entries.len(),
+                    });
+                }
+                if by_id[id_index].is_some() {
+                    return Err(NitroFsError::DuplicateFileId(file_id));
+                }
+
+                let path = if directory.path.is_empty() {
+                    format!("/{name}")
+                } else {
+                    format!("{}/{name}", directory.path)
+                };
+                let path_key = path.trim_start_matches('/').to_owned();
+                if by_path.contains_key(&path_key) {
+                    return Err(NitroFsError::DuplicatePath(path));
+                }
+
+                let extent = fat_entries[id_index];
+                let file = NitroFile {
+                    id: file_id,
+                    path,
+                    offset: extent.start,
+                    size: extent.end - extent.start,
+                };
+                let file_index = files.len();
+                files.push(file);
+                by_path.insert(path_key, file_index);
+                by_id[id_index] = Some(file_index);
+            }
+        }
+
+        if !terminated {
+            return Err(NitroFsError::UnterminatedDirectoryTable(directory_id));
+        }
+    }
+
+    Ok((files, by_path, by_id))
+}
+
+fn normalize_path(path: &str) -> Option<String> {
+    let path = path.strip_prefix('/').unwrap_or(path);
+    if path.is_empty() {
+        return None;
+    }
+    if path
+        .split('/')
+        .any(|part| part.is_empty() || part == "." || part == ".." || part.contains('\\'))
+    {
+        return None;
+    }
+    Some(path.to_owned())
+}
+
+fn read_u16_le(bytes: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
+}
+
+fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use crate::{NDS_HEADER_LENGTH, crc16_nintendo_ds};
+
+    use super::{NitroFs, NitroFsError};
+
+    fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
+        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn synthetic_rom() -> Vec<u8> {
+        const FNT_OFFSET: usize = 0x180;
+        const FAT_OFFSET: usize = 0x194;
+        const FILE_OFFSET: usize = 0x200;
+        const FILE_END: usize = 0x204;
+
+        let mut image = vec![0_u8; FILE_END];
+        image[..10].copy_from_slice(b"POKEMON PL");
+        image[0x0C..0x10].copy_from_slice(b"CPUE");
+        image[0x10..0x12].copy_from_slice(b"01");
+        write_u32(&mut image, 0x40, FNT_OFFSET as u32);
+        write_u32(&mut image, 0x44, 13);
+        write_u32(&mut image, 0x48, FAT_OFFSET as u32);
+        write_u32(&mut image, 0x4C, 8);
+        write_u32(&mut image, 0x80, FILE_END as u32);
+
+        // Um diretório raiz, contendo o arquivo a.b.
+        write_u32(&mut image, FNT_OFFSET, 8);
+        write_u16(&mut image, FNT_OFFSET + 4, 0);
+        write_u16(&mut image, FNT_OFFSET + 6, 1);
+        image[FNT_OFFSET + 8..FNT_OFFSET + 13].copy_from_slice(&[3, b'a', b'.', b'b', 0]);
+
+        write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
+        write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
+        image[FILE_OFFSET..FILE_END].copy_from_slice(b"DATA");
+
+        let crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(&mut image, 0x15E, crc);
+        image
+    }
+
+    #[test]
+    fn opens_nitrofs_without_loading_rom_payload() {
+        let image = synthetic_rom();
+        let fs = NitroFs::open(Cursor::new(image.clone())).expect("NitroFS sintético válido");
+
+        assert_eq!(fs.file_count(), 1);
+        assert_eq!(fs.named_file_count(), 1);
+        assert_eq!(fs.files()[0].path(), "/a.b");
+        assert_eq!(fs.files()[0].offset(), 0x200);
+        assert_eq!(fs.file_path_by_id(0), Some("/a.b"));
+    }
+
+    #[test]
+    fn reads_file_by_normalized_path() {
+        let image = synthetic_rom();
+        let mut fs = NitroFs::open(Cursor::new(image)).expect("NitroFS sintético válido");
+
+        assert_eq!(fs.read_file("/a.b").expect("leitura"), Some(b"DATA".to_vec()));
+        assert_eq!(fs.read_file("a.b").expect("leitura"), Some(b"DATA".to_vec()));
+        assert_eq!(fs.read_file("/missing").expect("consulta"), None);
+        assert_eq!(fs.read_file("../a.b").expect("caminho inseguro"), None);
+    }
+
+    #[test]
+    fn rejects_overlapping_file_tables() {
+        let mut image = synthetic_rom();
+        write_u32(&mut image, 0x48, 0x184);
+        let crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(&mut image, 0x15E, crc);
+
+        assert!(matches!(
+            NitroFs::open(Cursor::new(image)),
+            Err(NitroFsError::InvalidTableRange {
+                table: "FNT/FAT sobrepostas",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_bad_fat_extent() {
+        let mut image = synthetic_rom();
+        write_u32(&mut image, 0x194, 0x300);
+        write_u32(&mut image, 0x198, 0x400);
+        let crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(&mut image, 0x15E, crc);
+
+        assert!(matches!(
+            NitroFs::open(Cursor::new(image)),
+            Err(NitroFsError::InvalidFatEntry { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_short_fnt_directory_table() {
+        let mut image = synthetic_rom();
+        write_u16(&mut image, 0x186, 2);
+        let crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(&mut image, 0x15E, crc);
+
+        assert!(matches!(
+            NitroFs::open(Cursor::new(image)),
+            Err(NitroFsError::DirectoryTableTooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn header_is_consumed_from_the_same_reader() {
+        let image = synthetic_rom();
+        let fs = NitroFs::open(Cursor::new(image)).expect("NitroFS sintético válido");
+        assert_eq!(fs.header().title(), "POKEMON PL");
+        assert_eq!(fs.header().game_code_text(), "CPUE");
+        assert_eq!(fs.image_size(), 0x204);
+        assert_eq!(NDS_HEADER_LENGTH, 0x160);
+    }
+}

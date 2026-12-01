@@ -6,6 +6,12 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+mod narc;
+mod nitrofs;
+
+pub use narc::{NarcArchive, NarcError};
+pub use nitrofs::{NitroFile, NitroFs, NitroFsError};
+
 /// Número mínimo de bytes necessários para ler o cabeçalho e seu CRC16.
 pub const NDS_HEADER_LENGTH: usize = 0x160;
 const HEADER_CRC_OFFSET: usize = 0x15E;
@@ -107,6 +113,10 @@ pub struct NdsHeader {
     device_capacity: u8,
     revision: u8,
     declared_rom_size: u32,
+    fnt_offset: u32,
+    fnt_size: u32,
+    fat_offset: u32,
+    fat_size: u32,
     stored_header_crc: u16,
     calculated_header_crc: u16,
 }
@@ -151,6 +161,10 @@ impl NdsHeader {
             device_capacity: bytes[0x14],
             revision: bytes[0x1E],
             declared_rom_size,
+            fnt_offset: read_u32_le(bytes, 0x40),
+            fnt_size: read_u32_le(bytes, 0x44),
+            fat_offset: read_u32_le(bytes, 0x48),
+            fat_size: read_u32_le(bytes, 0x4C),
             stored_header_crc,
             calculated_header_crc,
         })
@@ -196,6 +210,30 @@ impl NdsHeader {
     #[must_use]
     pub fn declared_rom_size(&self) -> u32 {
         self.declared_rom_size
+    }
+
+    /// Offset absoluto da tabela de nomes de arquivo (FNT).
+    #[must_use]
+    pub const fn fnt_offset(&self) -> u32 {
+        self.fnt_offset
+    }
+
+    /// Tamanho da tabela de nomes de arquivo (FNT), em bytes.
+    #[must_use]
+    pub const fn fnt_size(&self) -> u32 {
+        self.fnt_size
+    }
+
+    /// Offset absoluto da tabela de alocação de arquivos (FAT).
+    #[must_use]
+    pub const fn fat_offset(&self) -> u32 {
+        self.fat_offset
+    }
+
+    /// Tamanho da tabela de alocação de arquivos (FAT), em bytes.
+    #[must_use]
+    pub const fn fat_size(&self) -> u32 {
+        self.fat_size
     }
 
     /// CRC16 armazenado no cabeçalho.
@@ -307,6 +345,10 @@ mod tests {
         assert_eq!(identity.region, PlatinumRegion::UnitedStates);
         assert_eq!(identity.revision, 1);
         assert_eq!(header.declared_rom_size(), 0x0800_0000);
+        assert_eq!(header.fnt_offset(), 0);
+        assert_eq!(header.fnt_size(), 0);
+        assert_eq!(header.fat_offset(), 0);
+        assert_eq!(header.fat_size(), 0);
     }
 
     #[test]
