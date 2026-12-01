@@ -220,121 +220,20 @@ fn inspect_cartridge(
                 );
             }
 
-            if decompress_lz {
+            if has_uncompressed_nitro_header(member) {
+                if decompress_lz {
+                    println!("O membro já contém um recurso Nitro descomprimido.");
+                }
+                inspect_nitro_resource(member)?;
+            } else if decompress_lz {
                 let decoded = decompress_nintendo_lz(member, MAX_NITRO_LZ_OUTPUT)?;
-                let signature = decoded.bytes().get(..4).unwrap_or(&[]);
                 println!("Formato LZ: {:?}", decoded.format());
                 println!("Tamanho descomprimido: {} bytes", decoded.bytes().len());
                 println!("Bytes comprimidos consumidos: {}", decoded.input_consumed());
                 println!("Bytes finais/padding: {}", decoded.trailing_bytes());
-                let resource = NitroResourceFile::parse(decoded.bytes())?;
-                println!(
-                    "Assinatura Nitro descomprimida: {}",
-                    String::from_utf8_lossy(signature)
-                );
-                println!("Tipo de recurso: {}", resource.kind());
-                println!("Versão Nitro: {:#06x}", resource.version());
-                println!("Tamanho declarado: {} bytes", resource.file_size());
-                println!("Seções Nitro: {}", resource.sections().len());
-                for (section_index, section) in resource.sections().iter().enumerate() {
-                    let section_signature = section.signature();
-                    println!(
-                        "  seção {section_index:02}: {} — {} bytes (payload: {})",
-                        String::from_utf8_lossy(&section_signature),
-                        section.size(),
-                        section.payload().len()
-                    );
-                }
-                println!(
-                    "Bytes não associados a seções: {}",
-                    resource.unclaimed_file_bytes()
-                );
-                println!(
-                    "Padding após o tamanho declarado: {}",
-                    resource.input_padding_bytes()
-                );
-
-                if resource.kind() == NitroResourceKind::CharacterGraphic {
-                    let ncgr = NcgrFile::parse(decoded.bytes())?;
-                    println!("Metadados NCGR:");
-                    match ncgr.dimensions() {
-                        Some(dimensions) => println!(
-                            "  dimensões: {} x {} pixels ({} x {} tiles)",
-                            dimensions.pixel_width(),
-                            dimensions.pixel_height(),
-                            dimensions.width,
-                            dimensions.height
-                        ),
-                        None => println!("  dimensões: não fixadas (buffer 1D)"),
-                    }
-                    println!("  formato de pixel: {:?}", ncgr.pixel_format());
-                    println!(
-                        "  mapeamento bruto: {:#06x} / {:#06x}",
-                        ncgr.mapping_type_0(),
-                        ncgr.mapping_type_1()
-                    );
-                    println!("  flags: {:#010x}", ncgr.flags());
-                    println!("  line buffer: {}", ncgr.is_line_buffer());
-                    println!(
-                        "  dados de pixel: {} bytes (offset CHAR {:#x})",
-                        ncgr.pixel_data().len(),
-                        ncgr.data_offset()
-                    );
-                    println!(
-                        "  tamanho esperado dos pixels: {:?} bytes",
-                        ncgr.expected_pixel_data_size()
-                    );
-                    if ncgr.pixel_format().bits_per_pixel().is_some() {
-                        println!(
-                            "  índices de paleta expandidos: {}",
-                            ncgr.decode_pixel_indices()?.len()
-                        );
-                    } else {
-                        println!("  expansão de índices: formato ainda não suportado");
-                    }
-                    if let Some(cpos) = ncgr.character_position_section() {
-                        println!("  seção CPOS/SOPC: {} bytes", cpos.size());
-                    }
-                } else if resource.kind() == NitroResourceKind::Palette {
-                    let nclr = NclrFile::parse(decoded.bytes())?;
-                    println!("Metadados NCLR:");
-                    println!("  layout: {:?}", nclr.layout());
-                    println!(
-                        "  paletas armazenadas: {} / {}",
-                        nclr.palette_count(),
-                        nclr.maximum_palette_count()
-                    );
-                    println!("  cores por paleta: {}", nclr.colors_per_palette());
-                    println!(
-                        "  lengthDataColor: {} ({:?})",
-                        nclr.declared_color_data_length(),
-                        nclr.length_field_meaning()
-                    );
-                    println!("  bytes físicos de cor: {}", nclr.palette_data().len());
-                    if let Some(marker) = nclr.palette_count_map_marker() {
-                        println!("  marcador PMCP: {marker:#06x}");
-                    }
-                    for storage_index in 0..usize::from(nclr.palette_count()) {
-                        println!(
-                            "  paleta armazenada {storage_index:02} -> slot {}",
-                            nclr.palette_slot(storage_index).unwrap_or(u16::MAX)
-                        );
-                    }
-                    if let Some(palette) = nclr.palette(0) {
-                        let samples = palette.color_count().min(4);
-                        for color_index in 0..samples {
-                            if let Some(color) = palette.color(color_index) {
-                                let rgb = color.to_rgb8();
-                                println!(
-                                    "  cor {color_index:03}: RGB({}, {}, {})",
-                                    rgb[0], rgb[1], rgb[2]
-                                );
-                            }
-                        }
-                    }
-                }
+                inspect_nitro_resource(decoded.bytes())?;
             } else {
-                println!("Descompressão automática: desativada.");
+                println!("Decodificação automática: desativada.");
                 println!(
                     "Use --decompress-lz somente quando o membro tiver sido identificado como LZ10/LZ11."
                 );
@@ -347,6 +246,124 @@ fn inspect_cartridge(
     println!(
         "A integração do código descompilado, o renderer e os serviços DS ainda não estão conectados."
     );
+
+    Ok(())
+}
+
+fn has_uncompressed_nitro_header(input: &[u8]) -> bool {
+    input.len() >= 16 && input[4] == 0xFF && input[5] == 0xFE
+}
+
+fn inspect_nitro_resource(
+    input: &[u8],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let resource = NitroResourceFile::parse(input)?;
+    let signature = input.get(..4).unwrap_or(&[]);
+    println!(
+        "Assinatura Nitro: {}",
+        String::from_utf8_lossy(signature)
+    );
+    println!("Tipo de recurso: {}", resource.kind());
+    println!("Versão Nitro: {:#06x}", resource.version());
+    println!("Tamanho declarado: {} bytes", resource.file_size());
+    println!("Seções Nitro: {}", resource.sections().len());
+    for (section_index, section) in resource.sections().iter().enumerate() {
+        let section_signature = section.signature();
+        println!(
+            "  seção {section_index:02}: {} — {} bytes (payload: {})",
+            String::from_utf8_lossy(&section_signature),
+            section.size(),
+            section.payload().len()
+        );
+    }
+    println!(
+        "Bytes não associados a seções: {}",
+        resource.unclaimed_file_bytes()
+    );
+    println!(
+        "Padding após o tamanho declarado: {}",
+        resource.input_padding_bytes()
+    );
+
+    if resource.kind() == NitroResourceKind::CharacterGraphic {
+        let ncgr = NcgrFile::parse(input)?;
+        println!("Metadados NCGR:");
+        match ncgr.dimensions() {
+            Some(dimensions) => println!(
+                "  dimensões: {} x {} pixels ({} x {} tiles)",
+                dimensions.pixel_width(),
+                dimensions.pixel_height(),
+                dimensions.width,
+                dimensions.height
+            ),
+            None => println!("  dimensões: não fixadas (buffer 1D)"),
+        }
+        println!("  formato de pixel: {:?}", ncgr.pixel_format());
+        println!(
+            "  mapeamento bruto: {:#06x} / {:#06x}",
+            ncgr.mapping_type_0(),
+            ncgr.mapping_type_1()
+        );
+        println!("  flags: {:#010x}", ncgr.flags());
+        println!("  line buffer: {}", ncgr.is_line_buffer());
+        println!(
+            "  dados de pixel: {} bytes (offset CHAR {:#x})",
+            ncgr.pixel_data().len(),
+            ncgr.data_offset()
+        );
+        println!(
+            "  tamanho esperado dos pixels: {:?} bytes",
+            ncgr.expected_pixel_data_size()
+        );
+        if ncgr.pixel_format().bits_per_pixel().is_some() {
+            println!(
+                "  índices de paleta expandidos: {}",
+                ncgr.decode_pixel_indices()?.len()
+            );
+        } else {
+            println!("  expansão de índices: formato ainda não suportado");
+        }
+        if let Some(cpos) = ncgr.character_position_section() {
+            println!("  seção CPOS/SOPC: {} bytes", cpos.size());
+        }
+    } else if resource.kind() == NitroResourceKind::Palette {
+        let nclr = NclrFile::parse(input)?;
+        println!("Metadados NCLR:");
+        println!("  layout: {:?}", nclr.layout());
+        println!(
+            "  paletas armazenadas: {} / {}",
+            nclr.palette_count(),
+            nclr.maximum_palette_count()
+        );
+        println!("  cores por paleta: {}", nclr.colors_per_palette());
+        println!(
+            "  lengthDataColor: {} ({:?})",
+            nclr.declared_color_data_length(),
+            nclr.length_field_meaning()
+        );
+        println!("  bytes físicos de cor: {}", nclr.palette_data().len());
+        if let Some(marker) = nclr.palette_count_map_marker() {
+            println!("  marcador PMCP: {marker:#06x}");
+        }
+        for storage_index in 0..usize::from(nclr.palette_count()) {
+            println!(
+                "  paleta armazenada {storage_index:02} -> slot {}",
+                nclr.palette_slot(storage_index).unwrap_or(u16::MAX)
+            );
+        }
+        if let Some(palette) = nclr.palette(0) {
+            let samples = palette.color_count().min(4);
+            for color_index in 0..samples {
+                if let Some(color) = palette.color(color_index) {
+                    let rgb = color.to_rgb8();
+                    println!(
+                        "  cor {color_index:03}: RGB({}, {}, {})",
+                        rgb[0], rgb[1], rgb[2]
+                    );
+                }
+            }
+        }
+    }
 
     Ok(())
 }
@@ -416,6 +433,18 @@ mod tests {
                 decompress_lz: true,
             }
         );
+    }
+
+    #[test]
+    fn recognizes_uncompressed_nitro_headers_without_lz_inference() {
+        let mut resource = [0_u8; 16];
+        resource[4] = 0xFF;
+        resource[5] = 0xFE;
+        assert!(super::has_uncompressed_nitro_header(&resource));
+
+        resource[5] = 0xFF;
+        assert!(!super::has_uncompressed_nitro_header(&resource));
+        assert!(!super::has_uncompressed_nitro_header(&resource[..8]));
     }
 
     #[test]

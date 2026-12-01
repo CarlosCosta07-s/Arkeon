@@ -39,7 +39,7 @@ Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de 
 
 ## Estado atual
 
-A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 com limite de saída, parser genérico de seções Nitro leitores NCGR/NCLR com metadados, pixels e cores zero-copy, expansão de índices 4bpp/8bpp e mapa PMCP, além do diagnóstico do cartucho. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
+A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 com limite de saída, parser genérico de seções Nitro e leitores NCGR/NCLR com metadados e acesso zero-copy a pixels e cores, expansão de índices 4bpp/8bpp e mapa PMCP. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
 
 ## Estrutura
 
@@ -94,7 +94,16 @@ cargo run -p arkeon -- "Pokemon - Platinum Version (USA) (Rev 1).nds" --inspect-
 
 O resultado esperado para esse membro é assinatura `RNAN`, 111 bytes descomprimidos e três seções (`KNBA`, `LBAL`, `TXEU`). Essa é uma previsão baseada na varredura local independente; marque a verificação do leitor Rust contra a ROM somente depois de executar o comando e comparar a saída.
 
-O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. O crate `arkeon-ffi-probe` compila uma fixture C original e testa sua chamada pelo Rust; ele valida o mecanismo ABI, não contém nem integra lógica do jogo. `--list-files` lista caminhos do NitroFS; `--inspect-narc` lista os membros de um NARC; `--inspect-narc-member` inspeciona um membro específico e, somente com `--decompress-lz`, tenta LZ10/LZ11 com limite de saída de 32 MiB; em seguida valida o cabeçalho Nitro e lista as seções do recurso sem copiar seus payloads. A descompressão é explícita, pois o primeiro byte isolado não identifica com segurança um fluxo comprimido. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
+Para inspecionar os exemplos NCLR da auditoria (recursos já descomprimidos; não acrescente `--decompress-lz`):
+
+```bash
+cargo run -p arkeon -- "Pokemon - Platinum Version (USA) (Rev 1).nds" --inspect-narc-member /application/balloon/graphic/balloon_gra.narc 4
+cargo run -p arkeon -- "Pokemon - Platinum Version (USA) (Rev 1).nds" --inspect-narc-member /application/balloon/graphic/balloon_gra.narc 27
+```
+
+O membro 4 deve mostrar 16 paletas sem PMCP; o membro 27 deve mostrar uma paleta mapeada pelo PMCP e `lengthDataColor` complementar. Esses valores foram medidos pela auditoria local independente; a execução do CLI Rust com a ROM continua sendo uma verificação local pendente.
+
+O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. O crate `arkeon-ffi-probe` compila uma fixture C original e testa sua chamada pelo Rust; ele valida o mecanismo ABI, não contém nem integra lógica do jogo. `--list-files` lista caminhos do NitroFS; `--inspect-narc` lista os membros de um NARC; `--inspect-narc-member` inspeciona um membro específico. Se ele já for um contêiner Nitro, o cabeçalho e os leitores NCGR/NCLR são aplicados diretamente; se for um fluxo LZ10/LZ11, use `--decompress-lz` para descomprimir com limite de saída de 32 MiB. O decodificador não é acionado só pelo primeiro byte, pois assinaturas isoladas podem coincidir com dados não comprimidos. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
 
 ## Política de dados e direitos
 

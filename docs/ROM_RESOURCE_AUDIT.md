@@ -79,6 +79,24 @@ O módulo `ncgr.rs` interpreta o contêiner `RGCN` e a primeira seção `RAHC`. 
 
 A especificação consultada descreve `RAHC` como um cabeçalho de 24 bytes com linhas e colunas de tiles, profundidade, campos de mapeamento, flags, tamanho e offset dos pixels. Os códigos observados 3 e 4 representam 4bpp e 8bpp. A referência de layout confirma que, em 4bpp, cada byte armazena dois índices e o nibble baixo corresponde ao primeiro pixel. A regra para dimensões `0xFFFF` e a seção opcional `SOPC` foram conferidas também contra a amostra local. <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/section_char/> <https://reverseengineering.wiki/index.php/Fact%3ANitro_graphics_files_%28NCGR%2C_NCLR%2C_NSCR%29/struct/NCGR_RAHC_section>
 
+## Reproduzir exemplos NCLR no Arkeon
+
+Dois membros da ROM foram selecionados para cobrir os dois caminhos de paleta, ambos armazenados sem compressão LZ:
+
+```bash
+cargo run -p arkeon -- "Pokemon - Platinum Version (USA) (Rev 1).nds" --inspect-narc-member /application/balloon/graphic/balloon_gra.narc 4
+cargo run -p arkeon -- "Pokemon - Platinum Version (USA) (Rev 1).nds" --inspect-narc-member /application/balloon/graphic/balloon_gra.narc 27
+```
+
+Resultados previstos pela leitura local independente:
+
+| Membro | Estrutura | Paletas | lengthDataColor | Bytes físicos | PMCP |
+| --- | --- | ---: | ---: | ---: | --- |
+| 4 | layout 16 × 16 cores | 16 | 512 | 512 | ausente |
+| 27 | layout até 16 × 16 cores | 1 | 480 | 32 | marcador BEEF; slot 0 |
+
+O segundo caso demonstra por que o campo declarado não pode ser usado isoladamente como comprimento físico: 480 representa a capacidade restante (512 − 32), enquanto 32 bytes estão presentes após o offset de dados. A validação do CLI Rust com a ROM real continua pendente até a execução local desses comandos.
+
 ## Implementação de descompressão no Arkeon
 
 O crate `arkeon-cartridge` agora inclui:
