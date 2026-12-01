@@ -391,13 +391,13 @@ impl ExpHeap {
             }
         }
 
-        if let Some((&next_start, &next_size)) = self.free_ranges.range(start..).next() {
-            if next_start == end {
-                end = next_start
-                    .checked_add(next_size)
-                    .ok_or(ExpHeapError::HeapMetadataCorrupt(heap))?;
-                self.free_ranges.remove(&next_start);
-            }
+        if let Some((&next_start, &next_size)) = self.free_ranges.range(start..).next()
+            && next_start == end
+        {
+            end = next_start
+                .checked_add(next_size)
+                .ok_or(ExpHeapError::HeapMetadataCorrupt(heap))?;
+            self.free_ranges.remove(&next_start);
         }
 
         if self.free_ranges.insert(start, end - start).is_some() {
