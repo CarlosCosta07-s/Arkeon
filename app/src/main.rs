@@ -11,9 +11,7 @@ use std::fs::File;
 use std::path::Path;
 use std::process::ExitCode;
 
-use arkeon_cartridge::{
-    NarcArchive, NitroFs, NitroResourceFile, decompress_nintendo_lz,
-};
+use arkeon_cartridge::{NarcArchive, NitroFs, NitroResourceFile, decompress_nintendo_lz};
 use arkeon_engine::{EngineLifecycle, EnginePhase};
 
 const MAX_NITRO_LZ_OUTPUT: usize = 32 * 1024 * 1024;

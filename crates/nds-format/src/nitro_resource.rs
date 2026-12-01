@@ -187,7 +187,10 @@ impl Display for NitroResourceError {
                 String::from_utf8_lossy(signature)
             ),
             Self::AllocationFailed { count } => {
-                write!(formatter, "não foi possível reservar índice para {count} seções Nitro")
+                write!(
+                    formatter,
+                    "não foi possível reservar índice para {count} seções Nitro"
+                )
             }
         }
     }
@@ -258,10 +261,7 @@ impl<'a> NitroResourceFile<'a> {
 
         let signature = [input[0], input[1], input[2], input[3]];
         if input[4..6] != [0xFF, 0xFE] {
-            return Err(NitroResourceError::InvalidByteOrder([
-                input[4],
-                input[5],
-            ]));
+            return Err(NitroResourceError::InvalidByteOrder([input[4], input[5]]));
         }
 
         let version = read_u16_le(input, 6);
@@ -296,11 +296,11 @@ impl<'a> NitroResourceFile<'a> {
         }
 
         let mut sections = Vec::new();
-        sections
-            .try_reserve_exact(section_count)
-            .map_err(|_| NitroResourceError::AllocationFailed {
+        sections.try_reserve_exact(section_count).map_err(|_| {
+            NitroResourceError::AllocationFailed {
                 count: section_count,
-            })?;
+            }
+        })?;
 
         let mut cursor = header_size;
         for section_index in 0..section_count {
@@ -337,15 +337,16 @@ impl<'a> NitroResourceFile<'a> {
                 });
             }
 
-            let section_end = cursor.checked_add(section_size).ok_or(
-                NitroResourceError::SectionOutOfBounds {
-                    section_index,
-                    signature: section_signature,
-                    offset: cursor,
-                    size: section_size,
-                    file_size,
-                },
-            )?;
+            let section_end =
+                cursor
+                    .checked_add(section_size)
+                    .ok_or(NitroResourceError::SectionOutOfBounds {
+                        section_index,
+                        signature: section_signature,
+                        offset: cursor,
+                        size: section_size,
+                        file_size,
+                    })?;
             if section_end > file_size {
                 return Err(NitroResourceError::SectionOutOfBounds {
                     section_index,
