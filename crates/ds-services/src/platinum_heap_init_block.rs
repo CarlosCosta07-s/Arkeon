@@ -71,19 +71,31 @@ impl Display for PlatinumHeapInitBlockError {
                 write!(formatter, "C heap-init block initializer returned {status}")
             }
             Self::CLayoutSizeMismatch { c_size, rust_size } => {
-                write!(formatter, "C measured {c_size} bytes, Rust planned {rust_size}")
+                write!(
+                    formatter,
+                    "C measured {c_size} bytes, Rust planned {rust_size}"
+                )
             }
             Self::TableLayoutMismatch => {
                 formatter.write_str("heap table dimensions do not match the physical block")
             }
             Self::InvalidLogicalHeapId(id) => {
-                write!(formatter, "logical heap ID {id} is outside the physical block")
+                write!(
+                    formatter,
+                    "logical heap ID {id} is outside the physical block"
+                )
             }
             Self::AllocationCountOverflow(id) => {
-                write!(formatter, "allocation counter for heap {id} would overflow")
+                write!(
+                    formatter,
+                    "allocation counter for heap {id} would overflow"
+                )
             }
             Self::AllocationCountUnderflow(id) => {
-                write!(formatter, "allocation counter for heap {id} is already zero")
+                write!(
+                    formatter,
+                    "allocation counter for heap {id} is already zero"
+                )
             }
             Self::CVerificationFailed(status) => {
                 write!(formatter, "C heap-init block verifier returned {status}")
@@ -124,8 +136,7 @@ impl PlatinumHeapInitBlock {
         total_heap_count: u32,
         pre_size: u32,
     ) -> Result<Self, PlatinumHeapInitBlockError> {
-        let layout =
-            PlatinumHeapInitLayout::calculate(template_count, total_heap_count, pre_size)?;
+        let layout = PlatinumHeapInitLayout::calculate(template_count, total_heap_count, pre_size)?;
         Self::from_layout(layout)
     }
 
@@ -171,10 +182,7 @@ impl PlatinumHeapInitBlock {
     }
 
     /// Returns the mapped slot or the unallocated sentinel for one logical ID.
-    pub fn heap_index(
-        &self,
-        logical_heap_id: u16,
-    ) -> Result<u8, PlatinumHeapInitBlockError> {
+    pub fn heap_index(&self, logical_heap_id: u16) -> Result<u8, PlatinumHeapInitBlockError> {
         let index = self.logical_index(logical_heap_id)?;
         let offset = self.layout.heap_indices().offset() as usize + index;
         Ok(self.storage.as_slice()[offset])
@@ -186,22 +194,25 @@ impl PlatinumHeapInitBlock {
         logical_heap_id: u16,
     ) -> Result<u16, PlatinumHeapInitBlockError> {
         let count = self.allocation_count(logical_heap_id)?;
-        let next = count
-            .checked_add(1)
-            .ok_or(PlatinumHeapInitBlockError::AllocationCountOverflow(logical_heap_id))?;
+        let next =
+            count
+                .checked_add(1)
+                .ok_or(PlatinumHeapInitBlockError::AllocationCountOverflow(
+                    logical_heap_id,
+                ))?;
         self.write_allocation_count(logical_heap_id, next)?;
         Ok(next)
     }
 
     /// Decrements the physical allocation counter for a logical heap ID.
-    pub fn record_free(
-        &mut self,
-        logical_heap_id: u16,
-    ) -> Result<u16, PlatinumHeapInitBlockError> {
+    pub fn record_free(&mut self, logical_heap_id: u16) -> Result<u16, PlatinumHeapInitBlockError> {
         let count = self.allocation_count(logical_heap_id)?;
-        let next = count
-            .checked_sub(1)
-            .ok_or(PlatinumHeapInitBlockError::AllocationCountUnderflow(logical_heap_id))?;
+        let next =
+            count
+                .checked_sub(1)
+                .ok_or(PlatinumHeapInitBlockError::AllocationCountUnderflow(
+                    logical_heap_id,
+                ))?;
         self.write_allocation_count(logical_heap_id, next)?;
         Ok(next)
     }
@@ -223,10 +234,7 @@ impl PlatinumHeapInitBlock {
                 logical_id,
                 tables.allocation_counts()[usize::from(logical_id)],
             )?;
-            self.write_heap_index(
-                logical_id,
-                tables.heap_indices()[usize::from(logical_id)],
-            )?;
+            self.write_heap_index(logical_id, tables.heap_indices()[usize::from(logical_id)])?;
         }
         Ok(())
     }
@@ -260,9 +268,7 @@ impl PlatinumHeapInitBlock {
         }
     }
 
-    fn from_layout(
-        layout: PlatinumHeapInitLayout,
-    ) -> Result<Self, PlatinumHeapInitBlockError> {
+    fn from_layout(layout: PlatinumHeapInitLayout) -> Result<Self, PlatinumHeapInitBlockError> {
         let native_pointer_size = size_of::<*const ()>();
         if usize::from(layout.pointer_size()) != native_pointer_size {
             return Err(PlatinumHeapInitBlockError::NativePointerWidthMismatch {
@@ -296,13 +302,12 @@ impl PlatinumHeapInitBlock {
         Ok(Self { layout, storage })
     }
 
-    fn logical_index(
-        &self,
-        logical_heap_id: u16,
-    ) -> Result<usize, PlatinumHeapInitBlockError> {
+    fn logical_index(&self, logical_heap_id: u16) -> Result<usize, PlatinumHeapInitBlockError> {
         let index = usize::from(logical_heap_id);
         if index >= usize::from(self.layout.logical_heap_count()) {
-            return Err(PlatinumHeapInitBlockError::InvalidLogicalHeapId(logical_heap_id));
+            return Err(PlatinumHeapInitBlockError::InvalidLogicalHeapId(
+                logical_heap_id,
+            ));
         }
         Ok(index)
     }
@@ -313,8 +318,7 @@ impl PlatinumHeapInitBlock {
         count: u16,
     ) -> Result<(), PlatinumHeapInitBlockError> {
         let index = self.logical_index(logical_heap_id)?;
-        let offset =
-            self.layout.allocation_counts().offset() as usize + index * size_of::<u16>();
+        let offset = self.layout.allocation_counts().offset() as usize + index * size_of::<u16>();
         self.storage.as_mut_slice()[offset..offset + size_of::<u16>()]
             .copy_from_slice(&count.to_ne_bytes());
         Ok(())
@@ -429,7 +433,9 @@ mod tests {
             Ok(layout.unallocated_heap_index())
         );
         assert_eq!(block.allocation_count(0), Ok(0));
-        block.verify_against_tables(&state).expect("C sees same block");
+        block
+            .verify_against_tables(&state)
+            .expect("C sees same block");
     }
 
     #[test]
@@ -446,7 +452,9 @@ mod tests {
         assert_eq!(block.heap_index(7), Ok(2));
         assert_eq!(block.allocation_count(0), Ok(2));
         assert_eq!(block.allocation_count(7), Ok(1));
-        block.verify_against_tables(&state).expect("C confirms pointer slots null");
+        block
+            .verify_against_tables(&state)
+            .expect("C confirms pointer slots null");
     }
 
     #[test]
