@@ -12,6 +12,5 @@ pub use memory::{
 };
 
 pub use platinum_heap::{
-    PLATINUM_HEAP_BLOCK_HEADER_SIZE, PlatinumHeapAllocation, PlatinumHeapError,
-    PlatinumHeapSystem,
+    PLATINUM_HEAP_BLOCK_HEADER_SIZE, PlatinumHeapAllocation, PlatinumHeapError, PlatinumHeapSystem,
 };
