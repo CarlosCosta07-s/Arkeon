@@ -1333,7 +1333,7 @@ mod tests {
                 },
                 SaveTablePage {
                     page_id: 1,
-                    size: 8,
+                    size: 12,
                     location: 8,
                     checksum: 0,
                     block_id: 0,
@@ -1341,7 +1341,7 @@ mod tests {
                 SaveTablePage {
                     page_id: 2,
                     size: 12,
-                    location: 36,
+                    location: 40,
                     checksum: 0,
                     block_id: 1,
                 },
@@ -1356,18 +1356,18 @@ mod tests {
                     sector_start_pos: 0,
                     sectors_in_use: 1,
                     offset: 0,
-                    size: 36,
+                    size: 40,
                 },
                 SaveDataBlockRegion {
                     block_id: 1,
                     sector_start_pos: 1,
                     sectors_in_use: 1,
-                    offset: 36,
+                    offset: 40,
                     size: 32,
                 },
             ]
         );
-        assert_eq!(map.total_size, 68);
+        assert_eq!(map.total_size, 72);
         assert_eq!(map.total_sectors, 2);
     }
 
@@ -1424,7 +1424,7 @@ mod tests {
             SaveTableEntrySpec {
                 data_id: 0,
                 block_id: 0,
-                raw_size: 0x7FFF,
+                raw_size: 0xFFFF,
             },
             SaveTableEntrySpec {
                 data_id: 1,
