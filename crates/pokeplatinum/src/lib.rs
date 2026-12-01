@@ -305,7 +305,6 @@ pub fn save_data_layout_matches_rust(layout: &SaveDataLayoutInfo) -> bool {
         && layout.check_footer == check_footer
 }
 
-
 /// Calcula CRC-16/CCITT usado pelo NitroSDK em `MATH_CalcCRC16CCITT`.
 ///
 /// Parâmetros do upstream: polinômio 0x1021, valor inicial 0xFFFF,
@@ -369,51 +368,55 @@ impl SaveBlockFooter {
             });
         }
 
-        let actual_size = u32::try_from(block_bytes.len()).map_err(|_| {
-            SaveBlockFooterError::BlockTooLarge {
+        let actual_size =
+            u32::try_from(block_bytes.len()).map_err(|_| SaveBlockFooterError::BlockTooLarge {
                 actual: block_bytes.len(),
-            }
-        })?;
+            })?;
         let footer_start = block_bytes.len() - footer_size;
         let footer = &block_bytes[footer_start..];
 
-        let save_counter = read_u32_le(footer, layout.block_footer.save_counter_offset)
-            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+        let save_counter = read_u32_le(footer, layout.block_footer.save_counter_offset).ok_or(
+            SaveBlockFooterError::InvalidFieldOffset {
                 offset: layout.block_footer.save_counter_offset,
                 width: 4,
                 footer_size,
-            })?;
-        let block_counter = read_u32_le(footer, layout.block_footer.block_counter_offset)
-            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+            },
+        )?;
+        let block_counter = read_u32_le(footer, layout.block_footer.block_counter_offset).ok_or(
+            SaveBlockFooterError::InvalidFieldOffset {
                 offset: layout.block_footer.block_counter_offset,
                 width: 4,
                 footer_size,
-            })?;
-        let declared_size = read_u32_le(footer, layout.block_footer.size_offset)
-            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+            },
+        )?;
+        let declared_size = read_u32_le(footer, layout.block_footer.size_offset).ok_or(
+            SaveBlockFooterError::InvalidFieldOffset {
                 offset: layout.block_footer.size_offset,
                 width: 4,
                 footer_size,
-            })?;
-        let signature = read_u32_le(footer, layout.block_footer.signature_offset)
-            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+            },
+        )?;
+        let signature = read_u32_le(footer, layout.block_footer.signature_offset).ok_or(
+            SaveBlockFooterError::InvalidFieldOffset {
                 offset: layout.block_footer.signature_offset,
                 width: 4,
                 footer_size,
-            })?;
-        let save_block_id = *footer
-            .get(layout.block_footer.save_block_id_offset)
-            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+            },
+        )?;
+        let save_block_id = *footer.get(layout.block_footer.save_block_id_offset).ok_or(
+            SaveBlockFooterError::InvalidFieldOffset {
                 offset: layout.block_footer.save_block_id_offset,
                 width: 1,
                 footer_size,
-            })?;
-        let checksum = read_u16_le(footer, layout.block_footer.checksum_offset)
-            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+            },
+        )?;
+        let checksum = read_u16_le(footer, layout.block_footer.checksum_offset).ok_or(
+            SaveBlockFooterError::InvalidFieldOffset {
                 offset: layout.block_footer.checksum_offset,
                 width: 2,
                 footer_size,
-            })?;
+            },
+        )?;
 
         if declared_size != actual_size {
             return Err(SaveBlockFooterError::SizeMismatch {
@@ -543,7 +546,10 @@ impl Display for SaveBlockFooterError {
                 "bloco SaveData truncado: {actual} bytes disponíveis, {required} necessários"
             ),
             Self::BlockTooLarge { actual } => {
-                write!(formatter, "bloco SaveData possui {actual} bytes e excede o limite u32")
+                write!(
+                    formatter,
+                    "bloco SaveData possui {actual} bytes e excede o limite u32"
+                )
             }
             Self::SizeMismatch { declared, actual } => write!(
                 formatter,
@@ -897,11 +903,10 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::{
-        crc16_ccitt, save_data_layout, save_data_layout_matches_rust, CoinCase,
-        CoinSetError, MAX_COINS, PlayerSaveLayoutInfo, PlayerSaveView, PlayerSaveViewError,
-        SaveBlockFooter, SaveBlockFooterError, player_save_layout,
+        CoinCase, CoinSetError, MAX_COINS, PlayerSaveLayoutInfo, PlayerSaveView,
+        PlayerSaveViewError, SaveBlockFooter, SaveBlockFooterError, crc16_ccitt,
+        player_save_layout, save_data_layout, save_data_layout_matches_rust,
     };
-
 
     fn synthetic_save_block(block_id: u8) -> Vec<u8> {
         let layout = save_data_layout();
