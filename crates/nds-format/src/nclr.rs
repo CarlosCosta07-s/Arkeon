@@ -108,35 +108,62 @@ pub enum NclrError {
     /// A primeira seção não é TTLP, ou está ausente.
     MissingPaletteSection,
     /// A seção TTLP não contém seu cabeçalho de 16 bytes.
-    TruncatedPaletteHeader { available: usize, required: usize },
+    TruncatedPaletteHeader {
+        /// Quantidade real de bytes no payload PLTT.
+        available: usize,
+        /// Quantidade mínima de bytes exigida pelo cabeçalho PLTT.
+        required: usize,
+    },
     /// O valor de configuração de paleta não é reconhecido.
     UnsupportedPaletteLayout(u64),
     /// O offset de dados se sobrepõe ao cabeçalho PLTT ou excede a seção.
-    InvalidPaletteDataOffset { offset: u32, available: usize },
+    InvalidPaletteDataOffset {
+        /// Offset declarado em relação ao início do payload PLTT.
+        offset: u32,
+        /// Quantidade total de bytes disponíveis no payload PLTT.
+        available: usize,
+    },
     /// O bloco de cores não contém paletas inteiras.
     InvalidPaletteDataSize {
+        /// Quantidade física de bytes encontrada depois do offset de dados.
         actual: usize,
+        /// Quantidade de bytes necessária para uma paleta completa.
         bytes_per_palette: usize,
     },
     /// lengthDataColor não corresponde ao tamanho físico nem ao complemento.
     PaletteDataLengthMismatch {
+        /// Valor bruto do campo lengthDataColor.
         declared: u32,
+        /// Quantidade física de bytes de paleta presentes na seção.
         physical: usize,
+        /// Capacidade máxima de bytes permitida pelo layout PLTT.
         capacity: usize,
     },
     /// A seção PMCP não contém seu cabeçalho mínimo.
-    TruncatedPaletteCountMap { available: usize, required: usize },
+    TruncatedPaletteCountMap {
+        /// Quantidade de bytes no payload PMCP.
+        available: usize,
+        /// Quantidade mínima de bytes exigida pelo cabeçalho PMCP.
+        required: usize,
+    },
     /// O mapa PMCP descreve quantidade, offset ou tabela inválidos.
     InvalidPaletteCountMap {
+        /// Quantidade de paletas declarada no PMCP.
         count: u16,
+        /// Número máximo de paletas permitido pelo layout PLTT.
         maximum: u16,
+        /// Offset da tabela de índices em relação ao payload PMCP.
         offset: u32,
+        /// Quantidade total de bytes disponíveis no payload PMCP.
         available: usize,
     },
     /// Um índice PMCP ultrapassa o máximo ou duplica outro índice.
     InvalidPaletteSlot {
+        /// Slot lógico de destino informado pelo PMCP.
         slot: u16,
+        /// Número máximo de slots permitido pelo layout PLTT.
         maximum: u16,
+        /// Índice sequencial da paleta na área de armazenamento.
         storage_index: usize,
     },
 }
