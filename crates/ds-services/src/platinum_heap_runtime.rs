@@ -466,7 +466,9 @@ mod tests {
         assert_eq!(runtime.allocation_count(7), Ok(1));
         assert_eq!(runtime.init_block().heap_index(7), Ok(2));
         assert_eq!(runtime.init_block().allocation_count(7), Ok(1));
-        runtime.verify_init_block().expect("C verifier sees synchronized block");
+        runtime
+            .verify_init_block()
+            .expect("C verifier sees synchronized block");
         runtime
             .payload_bytes_mut(allocation)
             .unwrap()
@@ -493,7 +495,9 @@ mod tests {
             runtime.init_block().heap_index(7),
             Ok(runtime.init_block().layout().unallocated_heap_index())
         );
-        runtime.verify_init_block().expect("C verifier sees final state");
+        runtime
+            .verify_init_block()
+            .expect("C verifier sees final state");
         assert_eq!(
             runtime.tables().resolve(7),
             Err(PlatinumHeapTableError::HeapNotAllocated(7))

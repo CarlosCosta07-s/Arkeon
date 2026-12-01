@@ -474,9 +474,8 @@ mod tests {
     fn converts_a_32_bit_logical_plan_to_the_native_physical_pointer_layout() {
         let layout =
             PlatinumHeapInitLayout::calculate_for_pointer_size(2, 30, 0, 4).expect("32-bit plan");
-        let state =
-            PlatinumHeapTableState::initialize(layout, &[HeapId::new(1), HeapId::new(2)])
-                .expect("logical table");
+        let state = PlatinumHeapTableState::initialize(layout, &[HeapId::new(1), HeapId::new(2)])
+            .expect("logical table");
 
         let block = PlatinumHeapInitBlock::from_tables(&state).expect("native physical block");
         assert_eq!(
