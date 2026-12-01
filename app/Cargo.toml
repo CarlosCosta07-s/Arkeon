@@ -1,0 +1,11 @@
+[package]
+name = "arkeon"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+arkeon-cartridge = { path = "../crates/nds-format" }
+arkeon-engine = { path = "../crates/engine" }
+
+[lints]
+workspace = true

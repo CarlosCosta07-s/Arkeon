@@ -1,0 +1,28 @@
+# Rust build output
+/target/
+**/target/
+
+# User-provided game media and generated private data
+*.nds
+*.dsi
+*.3ds
+*.cia
+*.cci
+*.narc
+*.sav
+*.dsv
+*.patch
+/roms/
+/local-data/
+/private-cache/
+/extracted-data/
+/captures/
+
+# Local development files
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

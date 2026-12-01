@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = [
+    "app",
+    "crates/nds-format",
+    "crates/engine",
+    "tools/icon-generator",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+authors = ["Arkeon contributors"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = "warn"
