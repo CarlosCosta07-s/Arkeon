@@ -4,9 +4,11 @@
 //! backing regions. It deliberately does not export C pointers or claim to be
 //! the NitroSDK OS arena implementation.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::aligned_storage::AlignedStorage;
 
@@ -172,6 +174,15 @@ pub enum OsArenaError {
     },
     /// The monotonic reservation identifier space was exhausted.
     AllocationIdExhausted,
+    /// A reservation cannot be released while a memory view still owns it.
+    AllocationHasActiveViews {
+        /// Arena containing the reservation.
+        arena: OsArenaId,
+        /// Reservation identifier whose memory view is still active.
+        allocation_id: u64,
+    },
+    /// The arena backing mutex was poisoned by a panicking memory-view callback.
+    BackingStoragePoisoned,
 }
 
 impl Display for OsArenaError {
@@ -224,6 +235,16 @@ impl Display for OsArenaError {
             Self::AllocationIdExhausted => {
                 formatter.write_str("OS arena reservation identifiers exhausted")
             }
+            Self::AllocationHasActiveViews {
+                arena,
+                allocation_id,
+            } => write!(
+                formatter,
+                "cannot release reservation {allocation_id} from {arena:?} while a memory view is active"
+            ),
+            Self::BackingStoragePoisoned => {
+                formatter.write_str("OS arena backing storage lock is poisoned")
+            }
         }
     }
 }
@@ -232,11 +253,90 @@ impl Error for OsArenaError {}
 
 #[derive(Debug)]
 struct OsArena {
-    storage: AlignedStorage,
+    storage: Arc<Mutex<AlignedStorage>>,
+    capacity: usize,
+    base_alignment: usize,
     low_cursor: usize,
     high_cursor: usize,
     low_allocations: Vec<OsArenaAllocation>,
     high_allocations: Vec<OsArenaAllocation>,
+    allocation_view_counts: HashMap<u64, Arc<AtomicUsize>>,
+}
+
+/// Scoped safe access to the bytes of one live OS arena reservation.
+///
+/// The view keeps the backing region alive and prevents its reservation from
+/// being released until the view is dropped. The internal C adapter consumes
+/// addresses only within the scoped callback and never retains them.
+#[derive(Debug)]
+pub(crate) struct OsArenaMemory {
+    storage: Arc<Mutex<AlignedStorage>>,
+    offset: usize,
+    size: usize,
+    alignment: usize,
+    view_count: Arc<AtomicUsize>,
+}
+
+impl OsArenaMemory {
+    /// Returns the reservation's size in bytes.
+    #[must_use]
+    pub(crate) const fn size(&self) -> usize {
+        self.size
+    }
+
+    /// Returns the alignment guaranteed for the reservation's base address.
+    #[must_use]
+    pub(crate) const fn alignment(&self) -> usize {
+        self.alignment
+    }
+
+    /// Returns the byte offset relative to its OS arena.
+    #[must_use]
+    pub(crate) const fn offset(&self) -> usize {
+        self.offset
+    }
+
+    /// Runs a read-only operation over precisely the reserved bytes.
+    pub(crate) fn with_bytes<R>(
+        &self,
+        operation: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, OsArenaError> {
+        let storage = self
+            .storage
+            .lock()
+            .map_err(|_| OsArenaError::BackingStoragePoisoned)?;
+        let end = self
+            .offset
+            .checked_add(self.size)
+            .ok_or(OsArenaError::InvalidAllocationHandle)?;
+        Ok(operation(&storage.as_slice()[self.offset..end]))
+    }
+
+    /// Runs an exclusive operation over precisely the reserved bytes.
+    ///
+    /// The mutex serializes access with other arena memory views.
+    pub(crate) fn with_bytes_mut<R>(
+        &self,
+        operation: impl FnOnce(&mut [u8]) -> R,
+    ) -> Result<R, OsArenaError> {
+        let mut storage = self
+            .storage
+            .lock()
+            .map_err(|_| OsArenaError::BackingStoragePoisoned)?;
+        let end = self
+            .offset
+            .checked_add(self.size)
+            .ok_or(OsArenaError::InvalidAllocationHandle)?;
+        Ok(operation(
+            &mut storage.as_mut_slice()[self.offset..end],
+        ))
+    }
+}
+
+impl Drop for OsArenaMemory {
+    fn drop(&mut self) {
+        self.view_count.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl OsArena {
@@ -250,17 +350,20 @@ impl OsArena {
         let storage = AlignedStorage::try_new(capacity, base_alignment)
             .ok_or(OsArenaError::ArenaAllocationFailed { size: capacity })?;
         Ok(Self {
-            storage,
+            storage: Arc::new(Mutex::new(storage)),
+            capacity,
+            base_alignment,
             low_cursor: 0,
             high_cursor: capacity,
             low_allocations: Vec::new(),
             high_allocations: Vec::new(),
+            allocation_view_counts: HashMap::new(),
         })
     }
 
     fn stats(&self) -> OsArenaStats {
         OsArenaStats {
-            capacity: self.storage.capacity(),
+            capacity: self.capacity,
             low_cursor: self.low_cursor,
             high_cursor: self.high_cursor,
             low_allocations: self.low_allocations.len(),
@@ -281,7 +384,7 @@ impl OsArena {
         if !alignment.is_power_of_two() {
             return Err(OsArenaError::InvalidAlignment(alignment));
         }
-        let guaranteed = self.storage.alignment();
+        let guaranteed = self.base_alignment;
         if alignment > guaranteed {
             return Err(OsArenaError::AlignmentTooLarge {
                 arena,
@@ -396,6 +499,17 @@ impl OsArenaManager {
             .arenas
             .get_mut(&allocation.arena)
             .ok_or(OsArenaError::InvalidAllocationHandle)?;
+        let active_views = arena
+            .allocation_view_counts
+            .get(&allocation.id)
+            .ok_or(OsArenaError::InvalidAllocationHandle)?;
+        if active_views.load(Ordering::Acquire) != 0 {
+            return Err(OsArenaError::AllocationHasActiveViews {
+                arena: allocation.arena,
+                allocation_id: allocation.id,
+            });
+        }
+
         let stack = match allocation.side {
             OsArenaSide::Low => &mut arena.low_allocations,
             OsArenaSide::High => &mut arena.high_allocations,
@@ -418,7 +532,53 @@ impl OsArenaManager {
             OsArenaSide::Low => arena.low_cursor = allocation.previous_cursor,
             OsArenaSide::High => arena.high_cursor = allocation.previous_cursor,
         }
+        arena.allocation_view_counts.remove(&allocation.id);
         Ok(())
+    }
+
+    /// Returns whether the selected arena is registered.
+    #[must_use]
+    pub fn contains_arena(&self, arena: OsArenaId) -> bool {
+        self.arenas.contains_key(&arena)
+    }
+
+    /// Creates a scoped view of the exact bytes covered by a live reservation.
+    ///
+    /// Releasing the reservation is rejected until the returned view is dropped.
+    pub(crate) fn memory_view(
+        &self,
+        allocation: OsArenaAllocation,
+    ) -> Result<OsArenaMemory, OsArenaError> {
+        let arena = self
+            .arenas
+            .get(&allocation.arena)
+            .ok_or(OsArenaError::InvalidAllocationHandle)?;
+        let stack = match allocation.side {
+            OsArenaSide::Low => &arena.low_allocations,
+            OsArenaSide::High => &arena.high_allocations,
+        };
+        if !stack.iter().any(|active| *active == allocation) {
+            return Err(OsArenaError::InvalidAllocationHandle);
+        }
+        let view_count = arena
+            .allocation_view_counts
+            .get(&allocation.id)
+            .cloned()
+            .ok_or(OsArenaError::InvalidAllocationHandle)?;
+        view_count.fetch_add(1, Ordering::AcqRel);
+
+        let offset_alignment = if allocation.offset == 0 {
+            arena.base_alignment
+        } else {
+            1_usize << allocation.offset.trailing_zeros()
+        };
+        Ok(OsArenaMemory {
+            storage: Arc::clone(&arena.storage),
+            offset: allocation.offset,
+            size: allocation.size,
+            alignment: arena.base_alignment.min(offset_alignment),
+            view_count,
+        })
     }
 
     /// Returns a snapshot of the selected arena's cursors and free space.
@@ -470,6 +630,9 @@ impl OsArenaManager {
                 arena.high_allocations.push(allocation);
             }
         }
+        arena
+            .allocation_view_counts
+            .insert(id, Arc::new(AtomicUsize::new(0)));
         Ok(allocation)
     }
 }
@@ -633,6 +796,53 @@ mod tests {
         let stats = manager.stats(OsArenaId::Main).unwrap();
         assert_eq!(stats.low_cursor(), 0);
         assert_eq!(stats.high_cursor(), 1024);
+    }
+
+    #[test]
+    fn memory_view_reads_and_writes_only_its_reserved_region() {
+        let mut manager = manager_with_both_arenas();
+        let allocation = manager.allocate_low(OsArenaId::Main, 32, 8).unwrap();
+        let view = manager.memory_view(allocation).expect("reservation view");
+
+        view.with_bytes_mut(|bytes| {
+            bytes[4..8].copy_from_slice(&[1, 2, 3, 4]);
+        })
+        .unwrap();
+        let copied = view
+            .with_bytes(|bytes| bytes[4..8].to_vec())
+            .expect("read reservation");
+        assert_eq!(copied, [1, 2, 3, 4]);
+        assert_eq!(view.size(), 32);
+        assert!(view.alignment() >= 8);
+    }
+
+    #[test]
+    fn reservation_cannot_be_released_while_a_memory_view_is_alive() {
+        let mut manager = manager_with_both_arenas();
+        let allocation = manager.allocate_low(OsArenaId::Main, 32, 8).unwrap();
+        let view = manager.memory_view(allocation).expect("reservation view");
+
+        assert_eq!(
+            manager.release(allocation),
+            Err(OsArenaError::AllocationHasActiveViews {
+                arena: OsArenaId::Main,
+                allocation_id: allocation.id,
+            })
+        );
+        drop(view);
+        manager.release(allocation).expect("release after view drop");
+    }
+
+    #[test]
+    fn memory_view_rejects_a_released_or_forged_reservation() {
+        let mut manager = manager_with_both_arenas();
+        let allocation = manager.allocate_low(OsArenaId::Main, 32, 8).unwrap();
+        manager.release(allocation).unwrap();
+
+        assert_eq!(
+            manager.memory_view(allocation).err(),
+            Some(OsArenaError::InvalidAllocationHandle)
+        );
     }
 
     #[test]

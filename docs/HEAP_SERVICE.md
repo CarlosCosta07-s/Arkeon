@@ -54,6 +54,7 @@ O crate `arkeon-ds-services` fornece:
 - um `PlatinumHeapInitBlock` que reserva um único bloco físico estável e alinhado com a largura de ponteiro do processo hospedeiro, pede ao C para inicializar os arrays contíguos e sincroniza os índices/contadores lógicos mesmo quando a tabela lógica foi planejada em 32 bits;
 - um `PlatinumHeapRuntime` que possui esse bloco físico e o atualiza após cada criação/destruição de heap dinâmico e alocação/liberação, com verificação C do estado sincronizado;
 - reserva `preSize` alinhada a quatro bytes no cursor low da arena `Main`, através de `OsArenaManager`, com handle opaco e rollback se a criação posterior do bloco de metadados falhar;
+- `PlatinumHeapInitBlock` pode ser inicializado diretamente numa segunda reserva low da mesma arena Main; o bloco C/Rust ocupa bytes reais desse backing compartilhado, enquanto uma visão limitada impede que a reserva seja liberada/reutilizada até o bloco ser descartado;
 - acesso ao payload sem expor os metadados privados;
 - testes sintéticos para alinhamento, duas direções de alocação, alocação aninhada, coalescência, OOM, dupla liberação, handles incorretos, propriedade do header e destruição segura.
 
@@ -67,9 +68,9 @@ Esta etapa ainda não fornece:
 - equivalência integral com o `MemoryBlock` do upstream: o wrapper modela o comprimento de 16 bytes e o byte do heap ID no offset 12, mas ainda não espelha o bitfield C completo nem expõe o header como ponteiro;
 - equivalência binária/comportamental com o NNS FndExpHeap original: o modelo `ExpHeapManager` oferece alocação alinhada low/high, tradução da convenção de sinal observada nos chamadores Platinum, liberação arbitrária, coalescência, redução de alocações e consultas básicas. Ainda não reproduz cabeçalhos/listas internos, política exata de seleção, crescimento/redimensionamento NNS completo, group IDs, liberação por grupo, callbacks, estatísticas completas ou ABI;
 - ABI/semântica completa de `OS_InitAlloc`, `OS_AllocFromMainArenaLo/Hi`, `OS_AllocFromMainExArenaLo/Hi` e funções de retorno; o modelo de cursores atual é uma fundação hospedeira segura, não substituto da implementação OS original;
-- compartilhamento do mesmo backing físico entre a reserva `preSize`, o bloco de metadados e os heaps-raiz: nesta etapa o `preSize` é contabilizado na arena host, mas a memória do bloco e as arenas de `PlatinumHeapSystem` continuam backing separado;
+- compartilhamento do mesmo backing físico entre a arena OS e os heaps-raiz: `preSize` e o bloco de metadados agora ocupam reservas sucessivas na mesma região Main quando ela é fornecida ao runtime, mas os heaps-raiz de `PlatinumHeapSystem` ainda usam backing separado;
 - heap atual por arena/thread, desativação de interrupções, IRQ ou scheduler;
-- preenchimento dos arrays de ponteiros com handles NNS reais e reserva do `preSize` na arena OS: o runtime sincroniza os campos lógicos do bloco contíguo, mas todos os ponteiros permanecem nulos; a reserva separada `preSize` e os heaps NNS reais ainda não estão ligados ao bloco.
+- preenchimento dos arrays de ponteiros com handles NNS reais: o bloco físico já pode residir na arena Main e o runtime sincroniza seus índices/contadores, mas todos os ponteiros permanecem nulos até haver handles NNS reais e ABI confirmada.
 
 A API pública continua usando offsets e handles em vez de ponteiros crus para manter a propriedade verificável. O backing já possui alinhamento físico explícito e endereço estável; a futura ponte C poderá consumi-lo somente dentro de uma fronteira privada, com duração de ponteiros controlada, metadados de propriedade compatíveis com o jogo, contrato exato de cada símbolo e testes de ABI. A existência do backing alinhado não significa que a ABI do NitroSDK/NitroSystem já esteja implementada.
 
@@ -77,7 +78,7 @@ A API pública continua usando offsets e handles em vez de ponteiros crus para m
 
 1. Completar a superfície de arenas OS, incluindo contratos de `OS_InitAlloc`/`OS_CreateHeap`, cursores e rotinas de retorno.
 2. Obter/validar uma especificação verificável do NNS FndExpHeap (listas de MBlocks, política de seleção, metadados, group IDs, callbacks e resize), confrontá-la com `ExpHeapManager` e só então implementar a semântica/ABI exata exigida pelos chamadores de Platinum.
-3. Unificar o backing físico da arena OS, da reserva `preSize`, do bloco de metadados e dos heaps-raiz; substituir slots nulos por handles/ponteiros válidos somente quando existir backend NNS com ABI confirmada; manter a verificação C como teste de contrato.
+3. Unificar o backing físico da arena OS e do backend de heaps-raiz (`MemoryManager`/`PlatinumHeapSystem`); depois substituir slots nulos por handles/ponteiros válidos somente quando existir backend NNS com ABI confirmada; manter a verificação C como teste de contrato.
 4. Completar a representação do `MemoryBlock` e o comportamento de criação/destruição de heaps, incluindo contadores e semântica de falha.
 5. Conectar somente os primeiros símbolos usados pelo caminho de boot, mantendo símbolo ausente como erro explícito.
 6. Testar chamadas C reais de Platinum em host antes de integrar outras unidades.

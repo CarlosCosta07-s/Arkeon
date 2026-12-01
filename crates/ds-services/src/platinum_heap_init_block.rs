@@ -10,6 +10,7 @@ use std::fmt::{self, Display, Formatter};
 use std::mem::size_of;
 
 use crate::aligned_storage::AlignedStorage;
+use crate::os_arena::{OsArenaError, OsArenaMemory};
 use crate::platinum_heap_init::{PlatinumHeapInitError, PlatinumHeapInitLayout};
 use crate::platinum_heap_table::PlatinumHeapTableState;
 
@@ -32,6 +33,22 @@ pub enum PlatinumHeapInitBlockError {
         /// Required base alignment.
         alignment: usize,
     },
+    /// The provided OS arena reservation has the wrong size.
+    StorageSizeMismatch {
+        /// Number of bytes supplied by the reservation.
+        actual: usize,
+        /// Number of bytes required by the planned layout.
+        expected: usize,
+    },
+    /// The provided OS arena reservation is not aligned for the native pointer ABI.
+    StorageAlignmentMismatch {
+        /// Alignment guaranteed by the reservation.
+        actual: usize,
+        /// Required alignment for the physical block.
+        required: usize,
+    },
+    /// The OS arena backing could not be accessed.
+    OsArena(OsArenaError),
     /// The C initializer rejected dimensions or storage.
     CInitializationFailed(i32),
     /// The C initializer produced a size different from the Rust planner.
@@ -68,6 +85,19 @@ impl Display for PlatinumHeapInitBlockError {
                 formatter,
                 "could not allocate {size} bytes aligned to {alignment}"
             ),
+            Self::StorageSizeMismatch { actual, expected } => {
+                write!(
+                    formatter,
+                    "OS arena reservation has {actual} bytes; metadata block requires {expected}"
+                )
+            }
+            Self::StorageAlignmentMismatch { actual, required } => {
+                write!(
+                    formatter,
+                    "OS arena reservation guarantees {actual}-byte alignment; metadata block requires {required}"
+                )
+            }
+            Self::OsArena(error) => Display::fmt(error, formatter),
             Self::CInitializationFailed(status) => {
                 write!(formatter, "C heap-init block initializer returned {status}")
             }
@@ -106,6 +136,7 @@ impl Error for PlatinumHeapInitBlockError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Layout(error) => Some(error),
+            Self::OsArena(error) => Some(error),
             _ => None,
         }
     }
@@ -116,12 +147,44 @@ impl From<PlatinumHeapInitError> for PlatinumHeapInitBlockError {
         Self::Layout(value)
     }
 }
+impl From<OsArenaError> for PlatinumHeapInitBlockError {
+    fn from(value: OsArenaError) -> Self {
+        Self::OsArena(value)
+    }
+}
+
+#[derive(Debug)]
+enum PlatinumHeapInitBlockStorage {
+    Owned(AlignedStorage),
+    OsArena(OsArenaMemory),
+}
+
+impl PlatinumHeapInitBlockStorage {
+    fn with_bytes<R>(&self, operation: impl FnOnce(&[u8]) -> R) -> Result<R, OsArenaError> {
+        match self {
+            Self::Owned(storage) => Ok(operation(storage.as_slice())),
+            Self::OsArena(memory) => memory.with_bytes(operation),
+        }
+    }
+
+    fn with_bytes_mut<R>(
+        &mut self,
+        operation: impl FnOnce(&mut [u8]) -> R,
+    ) -> Result<R, OsArenaError> {
+        match self {
+            Self::Owned(storage) => Ok(operation(storage.as_mut_slice())),
+            Self::OsArena(memory) => memory.with_bytes_mut(operation),
+        }
+    }
+}
 
 /// Owns one contiguous, pointer-aligned block containing the five heap-init arrays.
 #[derive(Debug)]
 pub struct PlatinumHeapInitBlock {
     layout: PlatinumHeapInitLayout,
-    storage: AlignedStorage,
+    storage: PlatinumHeapInitBlockStorage,
+    metadata_size: usize,
+    base_alignment: usize,
 }
 
 impl PlatinumHeapInitBlock {
@@ -146,13 +209,34 @@ impl PlatinumHeapInitBlock {
     pub fn from_tables(
         tables: &PlatinumHeapTableState,
     ) -> Result<Self, PlatinumHeapInitBlockError> {
+        let native_layout = Self::native_layout_for_tables(tables)?;
+        let mut block = Self::from_layout(native_layout)?;
+        block.sync_from_tables(tables)?;
+        Ok(block)
+    }
+
+    /// Calculates the physical layout for the current process pointer ABI.
+    pub fn native_layout_for_tables(
+        tables: &PlatinumHeapTableState,
+    ) -> Result<PlatinumHeapInitLayout, PlatinumHeapInitBlockError> {
         let table_layout = tables.layout();
-        let native_layout = PlatinumHeapInitLayout::calculate(
+        Ok(PlatinumHeapInitLayout::calculate(
             u32::from(table_layout.template_count()),
             u32::from(table_layout.logical_heap_count()),
             table_layout.pre_size_requested(),
-        )?;
-        let mut block = Self::from_layout(native_layout)?;
+        )?)
+    }
+
+    /// Builds the five-array block directly inside a live OS arena reservation.
+    ///
+    /// The reservation remains leased by this block until it is dropped, so the
+    /// OS arena cannot release or reuse these bytes while the C verifier accesses them.
+    pub(crate) fn from_tables_in_os_arena(
+        tables: &PlatinumHeapTableState,
+        memory: OsArenaMemory,
+    ) -> Result<Self, PlatinumHeapInitBlockError> {
+        let layout = Self::native_layout_for_tables(tables)?;
+        let mut block = Self::from_os_arena_memory(layout, memory)?;
         block.sync_from_tables(tables)?;
         Ok(block)
     }
@@ -166,13 +250,19 @@ impl PlatinumHeapInitBlock {
     /// Returns the number of bytes in the contiguous metadata block.
     #[must_use]
     pub const fn metadata_size(&self) -> usize {
-        self.storage.capacity()
+        self.metadata_size
     }
 
     /// Returns the physical base alignment of the block.
     #[must_use]
     pub const fn base_alignment(&self) -> usize {
-        self.storage.alignment()
+        self.base_alignment
+    }
+
+    /// Returns whether the five arrays live inside an OS arena reservation.
+    #[must_use]
+    pub const fn is_os_arena_backed(&self) -> bool {
+        matches!(&self.storage, PlatinumHeapInitBlockStorage::OsArena(_))
     }
 
     /// Returns the allocation counter for one logical heap ID.
@@ -182,15 +272,17 @@ impl PlatinumHeapInitBlock {
     ) -> Result<u16, PlatinumHeapInitBlockError> {
         let index = self.logical_index(logical_heap_id)?;
         let offset = self.layout.allocation_counts().offset() as usize + index * size_of::<u16>();
-        let bytes = &self.storage.as_slice()[offset..offset + size_of::<u16>()];
-        Ok(u16::from_ne_bytes([bytes[0], bytes[1]]))
+        Ok(self.storage.with_bytes(|storage| {
+            let bytes = &storage[offset..offset + size_of::<u16>()];
+            u16::from_ne_bytes([bytes[0], bytes[1]])
+        })?)
     }
 
     /// Returns the mapped slot or the unallocated sentinel for one logical ID.
     pub fn heap_index(&self, logical_heap_id: u16) -> Result<u8, PlatinumHeapInitBlockError> {
         let index = self.logical_index(logical_heap_id)?;
         let offset = self.layout.heap_indices().offset() as usize + index;
-        Ok(self.storage.as_slice()[offset])
+        Ok(self.storage.with_bytes(|storage| storage[offset])?)
     }
 
     /// Increments the physical allocation counter for a logical heap ID.
@@ -255,14 +347,16 @@ impl PlatinumHeapInitBlock {
             return Err(PlatinumHeapInitBlockError::TableLayoutMismatch);
         }
 
-        let status = ffi::verify(
-            self.storage.as_ptr(),
-            self.storage.capacity(),
-            u32::from(self.layout.template_count()),
-            u32::from(self.layout.logical_heap_count()),
-            tables.allocation_counts(),
-            tables.heap_indices(),
-        );
+        let status = self.storage.with_bytes(|storage| {
+            ffi::verify(
+                storage.as_ptr(),
+                storage.len(),
+                u32::from(self.layout.template_count()),
+                u32::from(self.layout.logical_heap_count()),
+                tables.allocation_counts(),
+                tables.heap_indices(),
+            )
+        })?;
         if status == 0 {
             Ok(())
         } else {
@@ -301,7 +395,68 @@ impl PlatinumHeapInitBlock {
             });
         }
 
-        Ok(Self { layout, storage })
+        Ok(Self {
+            layout,
+            storage: PlatinumHeapInitBlockStorage::Owned(storage),
+            metadata_size: size,
+            base_alignment: alignment,
+        })
+    }
+
+    fn from_os_arena_memory(
+        layout: PlatinumHeapInitLayout,
+        memory: OsArenaMemory,
+    ) -> Result<Self, PlatinumHeapInitBlockError> {
+        let native_pointer_size = size_of::<*const ()>();
+        if usize::from(layout.pointer_size()) != native_pointer_size {
+            return Err(PlatinumHeapInitBlockError::NativePointerWidthMismatch {
+                layout_pointer_size: usize::from(layout.pointer_size()),
+                native_pointer_size,
+            });
+        }
+
+        let size = layout.metadata_size() as usize;
+        let alignment = usize::from(layout.required_base_alignment());
+        if memory.size() != size {
+            return Err(PlatinumHeapInitBlockError::StorageSizeMismatch {
+                actual: memory.size(),
+                expected: size,
+            });
+        }
+        if memory.alignment() < alignment {
+            return Err(PlatinumHeapInitBlockError::StorageAlignmentMismatch {
+                actual: memory.alignment(),
+                required: alignment,
+            });
+        }
+
+        let (status, c_size) = memory.with_bytes_mut(|bytes| {
+            let mut measured = 0_usize;
+            let status = ffi::initialize(
+                bytes.as_mut_ptr(),
+                bytes.len(),
+                u32::from(layout.template_count()),
+                u32::from(layout.logical_heap_count()),
+                &mut measured,
+            );
+            (status, measured)
+        })?;
+        if status != 0 {
+            return Err(PlatinumHeapInitBlockError::CInitializationFailed(status));
+        }
+        if c_size != size {
+            return Err(PlatinumHeapInitBlockError::CLayoutSizeMismatch {
+                c_size,
+                rust_size: size,
+            });
+        }
+
+        Ok(Self {
+            layout,
+            storage: PlatinumHeapInitBlockStorage::OsArena(memory),
+            metadata_size: size,
+            base_alignment: alignment,
+        })
     }
 
     fn matches_table_dimensions(&self, tables: &PlatinumHeapTableState) -> bool {
@@ -332,8 +487,10 @@ impl PlatinumHeapInitBlock {
     ) -> Result<(), PlatinumHeapInitBlockError> {
         let index = self.logical_index(logical_heap_id)?;
         let offset = self.layout.allocation_counts().offset() as usize + index * size_of::<u16>();
-        self.storage.as_mut_slice()[offset..offset + size_of::<u16>()]
-            .copy_from_slice(&count.to_ne_bytes());
+        self.storage.with_bytes_mut(|storage| {
+            storage[offset..offset + size_of::<u16>()]
+                .copy_from_slice(&count.to_ne_bytes());
+        })?;
         Ok(())
     }
 
@@ -347,7 +504,9 @@ impl PlatinumHeapInitBlock {
             return Err(PlatinumHeapInitBlockError::TableLayoutMismatch);
         }
         let offset = self.layout.heap_indices().offset() as usize + index;
-        self.storage.as_mut_slice()[offset] = heap_index;
+        self.storage.with_bytes_mut(|storage| {
+            storage[offset] = heap_index;
+        })?;
         Ok(())
     }
 }

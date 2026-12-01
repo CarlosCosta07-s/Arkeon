@@ -27,11 +27,13 @@ pub enum PlatinumHeapRuntimeError {
     InitBlock(PlatinumHeapInitBlockError),
     /// A host-side OS arena reservation failed.
     OsArena(OsArenaError),
-    /// The metadata block failed after preSize was reserved and that reservation could not be rolled back.
+    /// Metadata initialization failed and an arena reservation could not be rolled back.
     InitBlockRollbackFailed {
         /// Original block initialization failure.
         block_error: PlatinumHeapInitBlockError,
-        /// Error returned while releasing the preSize reservation.
+        /// Reservation whose rollback failed.
+        reservation: OsArenaAllocation,
+        /// Error returned while releasing the arena reservation.
         rollback_error: OsArenaError,
     },
     /// A table update failed and rolling back the backend operation also failed.
@@ -56,10 +58,14 @@ impl Display for PlatinumHeapRuntimeError {
             Self::OsArena(error) => Display::fmt(error, f),
             Self::InitBlockRollbackFailed {
                 block_error,
+                reservation,
                 rollback_error,
             } => write!(
                 f,
-                "metadata block initialization failed ({block_error}) and preSize reservation rollback failed ({rollback_error})"
+                "metadata block initialization failed ({block_error}) and rollback of the {:?} reservation at offset {} ({} bytes) failed ({rollback_error})",
+                reservation.arena(),
+                reservation.offset(),
+                reservation.size()
             ),
             Self::RollbackFailed {
                 table_error,
@@ -145,6 +151,7 @@ pub struct PlatinumHeapRuntime {
     init_block: PlatinumHeapInitBlock,
     os_arenas: OsArenaManager,
     pre_size_reservation: Option<OsArenaAllocation>,
+    metadata_reservation: Option<OsArenaAllocation>,
 }
 
 impl PlatinumHeapRuntime {
@@ -161,11 +168,10 @@ impl PlatinumHeapRuntime {
 
     /// Creates a runtime and takes ownership of the host OS arena manager.
     ///
-    /// The upstream Heap_InitSystem sequence reserves its aligned preSize from the
-    /// low side of Main before initializing the five-array metadata block. That
-    /// reservation is tracked here as an opaque offset; it is released with the
-    /// owned manager when the runtime is dropped. The metadata block and root heap
-    /// backings remain separate host allocations in this stage.
+    /// When Main is registered, both the aligned preSize range and the five-array
+    /// metadata block are reserved from the same stable backing storage, in upstream
+    /// order. Without Main, a zero-preSize runtime retains an owned metadata block.
+    /// Root heap backing still belongs to the separate host memory backend.
     pub fn new_with_os_arenas(
         backend: PlatinumHeapSystem,
         tables: PlatinumHeapTableState,
@@ -182,22 +188,41 @@ impl PlatinumHeapRuntime {
             Some(os_arenas.allocate_low(OsArenaId::Main, pre_size, 4)?)
         };
 
-        let init_block = match PlatinumHeapInitBlock::from_tables(&tables) {
-            Ok(block) => block,
-            Err(block_error) => {
-                if let Some(reservation) = pre_size_reservation {
-                    match os_arenas.release(reservation) {
-                        Ok(()) => {}
-                        Err(rollback_error) => {
-                            return Err(PlatinumHeapRuntimeError::InitBlockRollbackFailed {
-                                block_error,
-                                rollback_error,
-                            });
+        let (metadata_reservation, init_block) = if os_arenas.contains_arena(OsArenaId::Main) {
+            let native_layout = PlatinumHeapInitBlock::native_layout_for_tables(&tables)?;
+            let reservation = os_arenas.allocate_low(
+                OsArenaId::Main,
+                native_layout.metadata_size() as usize,
+                usize::from(native_layout.required_base_alignment()),
+            )?;
+            let memory = os_arenas.memory_view(reservation)?;
+            match PlatinumHeapInitBlock::from_tables_in_os_arena(&tables, memory) {
+                Ok(block) => (Some(reservation), block),
+                Err(block_error) => {
+                    if let Err(rollback_error) = os_arenas.release(reservation) {
+                        return Err(PlatinumHeapRuntimeError::InitBlockRollbackFailed {
+                            block_error,
+                            reservation,
+                            rollback_error,
+                        });
+                    }
+                    if let Some(pre_size_reservation) = pre_size_reservation {
+                        match os_arenas.release(pre_size_reservation) {
+                            Ok(()) => {}
+                            Err(rollback_error) => {
+                                return Err(PlatinumHeapRuntimeError::InitBlockRollbackFailed {
+                                    block_error,
+                                    reservation: pre_size_reservation,
+                                    rollback_error,
+                                });
+                            }
                         }
                     }
+                    return Err(block_error.into());
                 }
-                return Err(block_error.into());
             }
+        } else {
+            (None, PlatinumHeapInitBlock::from_tables(&tables)?)
         };
 
         Ok(Self {
@@ -206,6 +231,7 @@ impl PlatinumHeapRuntime {
             init_block,
             os_arenas,
             pre_size_reservation,
+            metadata_reservation,
         })
     }
 
@@ -213,6 +239,12 @@ impl PlatinumHeapRuntime {
     #[must_use]
     pub const fn pre_size_reservation(&self) -> Option<OsArenaAllocation> {
         self.pre_size_reservation
+    }
+
+    /// Returns the physical metadata reservation when it lives inside Main.
+    #[must_use]
+    pub const fn metadata_reservation(&self) -> Option<OsArenaAllocation> {
+        self.metadata_reservation
     }
 
     /// Returns a snapshot of one owned OS arena's cursors and free space.
@@ -565,16 +597,50 @@ mod tests {
         assert_eq!(reservation.side(), crate::os_arena::OsArenaSide::Low);
         assert_eq!(reservation.offset(), 0);
         assert_eq!(reservation.size(), 260);
+
+        let metadata = runtime
+            .metadata_reservation()
+            .expect("metadata reservation");
+        assert_eq!(metadata.arena(), OsArenaId::Main);
+        assert_eq!(metadata.side(), crate::os_arena::OsArenaSide::Low);
+        assert_eq!(metadata.offset(), 264);
+        assert_eq!(metadata.size(), runtime.init_block().metadata_size());
+        assert!(runtime.init_block().is_os_arena_backed());
+        assert_eq!(
+            runtime.init_block().base_alignment(),
+            usize::from(runtime.init_block().layout().required_base_alignment())
+        );
+        runtime
+            .verify_init_block()
+            .expect("C verifier reads metadata from the Main arena backing");
+
         let stats = runtime.os_arena_stats(OsArenaId::Main).expect("Main stats");
-        assert_eq!(stats.low_cursor(), 260);
-        assert_eq!(stats.free_bytes(), 4096 - 260);
-        assert_eq!(stats.low_allocation_count(), 1);
+        assert_eq!(stats.low_cursor(), metadata.offset() + metadata.size());
+        assert_eq!(stats.free_bytes(), 4096 - stats.low_cursor());
+        assert_eq!(stats.low_allocation_count(), 2);
     }
 
     #[test]
     fn zero_presize_does_not_require_an_os_arena() {
         let runtime = runtime_with_root(30);
         assert_eq!(runtime.pre_size_reservation(), None);
+    }
+
+    #[test]
+    fn metadata_uses_the_main_arena_when_presize_is_zero_but_main_exists() {
+        let runtime = runtime_with_pre_size(0);
+        let metadata = runtime
+            .metadata_reservation()
+            .expect("metadata reservation in Main");
+
+        assert_eq!(runtime.pre_size_reservation(), None);
+        assert_eq!(metadata.offset(), 0);
+        assert!(runtime.init_block().is_os_arena_backed());
+        assert_eq!(
+            runtime.os_arena_stats(OsArenaId::Main).unwrap().low_allocation_count(),
+            1
+        );
+        runtime.verify_init_block().unwrap();
     }
 
     #[test]

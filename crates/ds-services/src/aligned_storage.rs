@@ -13,6 +13,11 @@ pub(crate) struct AlignedStorage {
     layout: Layout,
 }
 
+// SAFETY: AlignedStorage uniquely owns its allocation. Moving the owner between
+// threads does not move the allocation; shared access is serialized by the
+// OsArenaManager's mutex when the backing is shared.
+unsafe impl Send for AlignedStorage {}
+
 impl AlignedStorage {
     /// Allocates a byte region or returns None if its layout/allocation is invalid.
     pub(crate) fn try_new(size: usize, alignment: usize) -> Option<Self> {
