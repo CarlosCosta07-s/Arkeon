@@ -305,6 +305,386 @@ pub fn save_data_layout_matches_rust(layout: &SaveDataLayoutInfo) -> bool {
         && layout.check_footer == check_footer
 }
 
+
+/// Descrição mínima de uma entrada da tabela de save.
+///
+/// `raw_size` deve vir da função `sizeFunc` correspondente do upstream;
+/// este tipo não inventa nem substitui os tamanhos das 38 entradas reais.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveTableEntrySpec {
+    /// ID da entrada, igual à posição na tabela.
+    pub data_id: u32,
+    /// Bloco ao qual a entrada pertence.
+    pub block_id: u8,
+    /// Tamanho retornado pela função `sizeFunc`, antes do alinhamento.
+    pub raw_size: u32,
+}
+
+/// Página com localização relativa ao corpo SaveData em memória.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveTablePage {
+    /// ID da entrada na tabela.
+    pub page_id: u32,
+    /// Tamanho com alinhamento e reserva extra de quatro bytes.
+    pub size: u32,
+    /// Offset no corpo SaveData.
+    pub location: u32,
+    /// Checksum da página; inicia em zero como no upstream.
+    pub checksum: u16,
+    /// Bloco proprietário da página.
+    pub block_id: u8,
+}
+
+/// Região lógica de um bloco Normal/Boxes no corpo SaveData.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveDataBlockRegion {
+    /// ID do bloco.
+    pub block_id: u8,
+    /// Primeiro setor relativo dentro do conjunto de setores da cópia.
+    pub sector_start_pos: u8,
+    /// Quantidade de setores ocupados pelo bloco.
+    pub sectors_in_use: u8,
+    /// Offset lógico do bloco dentro do corpo SaveData.
+    pub offset: u32,
+    /// Tamanho lógico do bloco, incluindo o footer.
+    pub size: u32,
+}
+
+/// Mapa de páginas e blocos calculado a partir de tamanhos upstream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveDataPageMap {
+    /// Entradas de página ordenadas como em `gSaveTable`.
+    pub pages: Vec<SaveTablePage>,
+    /// Regiões de bloco ordenadas pelo ID.
+    pub blocks: Vec<SaveDataBlockRegion>,
+    /// Tamanho lógico combinado de todos os blocos.
+    pub total_size: u32,
+    /// Total de setores ocupados arredondando cada bloco separadamente.
+    pub total_sectors: u32,
+}
+
+/// Constrói `pageInfo` e `blockInfo` seguindo as fórmulas upstream.
+///
+/// A operação reproduz `SaveTableEntry_BodySize`, `SavePageInfo_Init` e
+/// `SaveBlockInfo_Init`. Os tamanhos brutos das funções `sizeFunc` precisam
+/// ser fornecidos pelo chamador e verificados contra a revisão de Platinum.
+/// Não são estimados pelo Arkeon.
+pub fn build_save_data_page_map(
+    entries: &[SaveTableEntrySpec],
+    block_id_count: u8,
+    sector_size: u32,
+    page_max: u32,
+    footer_size: u32,
+) -> Result<SaveDataPageMap, SaveDataPageMapError> {
+    if entries.is_empty()
+        || block_id_count == 0
+        || sector_size == 0
+        || page_max == 0
+        || footer_size == 0
+    {
+        return Err(SaveDataPageMapError::InvalidConfiguration);
+    }
+
+    let capacity = sector_size
+        .checked_mul(page_max)
+        .ok_or(SaveDataPageMapError::ArithmeticOverflow)?;
+
+    let mut pages = Vec::with_capacity(entries.len());
+    let mut block_page_sizes = vec![0_u32; usize::from(block_id_count)];
+    let mut block_present = vec![false; usize::from(block_id_count)];
+    let mut total_size = 0_u32;
+    let mut previous_block = 0_u8;
+
+    for (index, entry) in entries.iter().enumerate() {
+        let expected_id = u32::try_from(index)
+            .map_err(|_| SaveDataPageMapError::ArithmeticOverflow)?;
+        if entry.data_id != expected_id {
+            return Err(SaveDataPageMapError::EntryIdMismatch {
+                index,
+                found: entry.data_id,
+                expected: expected_id,
+            });
+        }
+
+        if entry.block_id >= block_id_count {
+            return Err(SaveDataPageMapError::InvalidBlockId {
+                entry_index: index,
+                found: entry.block_id,
+                block_id_count,
+            });
+        }
+
+        if index > 0 && entry.block_id < previous_block {
+            return Err(SaveDataPageMapError::BlockOrderRegression {
+                entry_index: index,
+                previous: previous_block,
+                found: entry.block_id,
+            });
+        }
+        previous_block = entry.block_id;
+
+        // Equivalente a: size += 4 - (size % 4); size += 4.
+        // Quando raw_size já é alinhado, o upstream ainda reserva quatro bytes.
+        let alignment_padding = 4 - (entry.raw_size % 4);
+        let page_size = entry
+            .raw_size
+            .checked_add(alignment_padding)
+            .and_then(|size| size.checked_add(4))
+            .ok_or(SaveDataPageMapError::ArithmeticOverflow)?;
+
+        let location = total_size;
+        total_size = total_size
+            .checked_add(page_size)
+            .ok_or(SaveDataPageMapError::ArithmeticOverflow)?;
+
+        let block_index = usize::from(entry.block_id);
+        block_page_sizes[block_index] = block_page_sizes[block_index]
+            .checked_add(page_size)
+            .ok_or(SaveDataPageMapError::ArithmeticOverflow)?;
+        block_present[block_index] = true;
+
+        pages.push(SaveTablePage {
+            page_id: entry.data_id,
+            size: page_size,
+            location,
+            checksum: 0,
+            block_id: entry.block_id,
+        });
+
+        let is_last = index + 1 == entries.len();
+        let next_block_differs = !is_last && entries[index + 1].block_id != entry.block_id;
+        if is_last || next_block_differs {
+            total_size = total_size
+                .checked_add(footer_size)
+                .ok_or(SaveDataPageMapError::ArithmeticOverflow)?;
+        }
+    }
+
+    for (block_id, present) in block_present.iter().enumerate() {
+        if !present {
+            return Err(SaveDataPageMapError::MissingBlockEntries {
+                block_id: block_id as u8,
+            });
+        }
+    }
+
+    if total_size > capacity {
+        return Err(SaveDataPageMapError::LayoutExceedsCapacity {
+            required: total_size,
+            capacity,
+        });
+    }
+
+    let mut blocks = Vec::with_capacity(usize::from(block_id_count));
+    let mut total_sectors = 0_u32;
+    let mut block_offset = 0_u32;
+
+    for block_id in 0..block_id_count {
+        let block_size = block_page_sizes[usize::from(block_id)]
+            .checked_add(footer_size)
+            .ok_or(SaveDataPageMapError::ArithmeticOverflow)?;
+
+        let rounded_size = block_size
+            .checked_add(sector_size - 1)
+            .ok_or(SaveDataPageMapError::ArithmeticOverflow)?;
+        let sectors_in_use = rounded_size / sector_size;
+
+        let sector_start_pos = u8::try_from(total_sectors).map_err(|_| {
+            SaveDataPageMapError::SectorIndexOverflow {
+                block_id,
+                sector_index: total_sectors,
+            }
+        })?;
+        let sectors_u8 = u8::try_from(sectors_in_use).map_err(|_| {
+            SaveDataPageMapError::SectorCountOverflow {
+                block_id,
+                sector_count: sectors_in_use,
+            }
+        })?;
+
+        blocks.push(SaveDataBlockRegion {
+            block_id,
+            sector_start_pos,
+            sectors_in_use: sectors_u8,
+            offset: block_offset,
+            size: block_size,
+        });
+
+        total_sectors = total_sectors
+            .checked_add(sectors_in_use)
+            .ok_or(SaveDataPageMapError::ArithmeticOverflow)?;
+        block_offset = block_offset
+            .checked_add(block_size)
+            .ok_or(SaveDataPageMapError::ArithmeticOverflow)?;
+    }
+
+    if block_offset != total_size {
+        return Err(SaveDataPageMapError::InternalLayoutMismatch {
+            pages_and_footers_size: total_size,
+            blocks_size: block_offset,
+        });
+    }
+
+    if total_sectors > page_max {
+        return Err(SaveDataPageMapError::SectorCapacityExceeded {
+            required: total_sectors,
+            capacity: page_max,
+        });
+    }
+
+    Ok(SaveDataPageMap {
+        pages,
+        blocks,
+        total_size,
+        total_sectors,
+    })
+}
+
+/// Erros ao reconstruir o mapa de páginas a partir de tamanhos upstream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveDataPageMapError {
+    /// Entrada vazia ou configuração de setores/blocos inválida.
+    InvalidConfiguration,
+    /// O ID da entrada não corresponde à sua posição na tabela.
+    EntryIdMismatch {
+        /// Posição na tabela.
+        index: usize,
+        /// ID encontrado.
+        found: u32,
+        /// ID exigido pela posição.
+        expected: u32,
+    },
+    /// Uma entrada aponta para um bloco fora do intervalo.
+    InvalidBlockId {
+        /// Posição da entrada.
+        entry_index: usize,
+        /// ID encontrado.
+        found: u8,
+        /// Quantidade total de blocos.
+        block_id_count: u8,
+    },
+    /// As entradas não estão agrupadas por ID de bloco em ordem crescente.
+    BlockOrderRegression {
+        /// Posição da entrada.
+        entry_index: usize,
+        /// Bloco anterior.
+        previous: u8,
+        /// Bloco que regrediu.
+        found: u8,
+    },
+    /// Um dos blocos definidos não possui nenhuma entrada da tabela.
+    MissingBlockEntries {
+        /// ID do bloco sem entradas.
+        block_id: u8,
+    },
+    /// Alguma operação aritmética ultrapassou seu tipo.
+    ArithmeticOverflow,
+    /// O corpo combinado excede a capacidade declarada.
+    LayoutExceedsCapacity {
+        /// Tamanho calculado.
+        required: u32,
+        /// Capacidade máxima.
+        capacity: u32,
+    },
+    /// O índice inicial de setores não cabe no campo u8 do upstream.
+    SectorIndexOverflow {
+        /// ID do bloco.
+        block_id: u8,
+        /// Índice inicial calculado.
+        sector_index: u32,
+    },
+    /// A quantidade de setores não cabe no campo u8 do upstream.
+    SectorCountOverflow {
+        /// ID do bloco.
+        block_id: u8,
+        /// Quantidade calculada.
+        sector_count: u32,
+    },
+    /// O total de setores excede SAVE_PAGE_MAX.
+    SectorCapacityExceeded {
+        /// Total calculado.
+        required: u32,
+        /// Capacidade máxima.
+        capacity: u32,
+    },
+    /// A soma dos blocos não corresponde às páginas e footers.
+    InternalLayoutMismatch {
+        /// Soma construída de páginas e footers.
+        pages_and_footers_size: u32,
+        /// Soma construída dos blocos.
+        blocks_size: u32,
+    },
+}
+
+impl Display for SaveDataPageMapError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidConfiguration => formatter.write_str("configuração de SaveData inválida"),
+            Self::EntryIdMismatch {
+                index,
+                found,
+                expected,
+            } => write!(
+                formatter,
+                "ID da entrada SaveTable divergente na posição {index}: {found}, esperado {expected}"
+            ),
+            Self::InvalidBlockId {
+                entry_index,
+                found,
+                block_id_count,
+            } => write!(
+                formatter,
+                "ID de bloco inválido na entrada {entry_index}: {found}, quantidade de blocos {block_id_count}"
+            ),
+            Self::BlockOrderRegression {
+                entry_index,
+                previous,
+                found,
+            } => write!(
+                formatter,
+                "ordem de blocos regressiva na entrada {entry_index}: {found} após {previous}"
+            ),
+            Self::MissingBlockEntries { block_id } => {
+                write!(formatter, "nenhuma entrada SaveTable pertence ao bloco {block_id}")
+            }
+            Self::ArithmeticOverflow => {
+                formatter.write_str("overflow ao calcular o mapa de páginas SaveData")
+            }
+            Self::LayoutExceedsCapacity { required, capacity } => write!(
+                formatter,
+                "layout SaveData requer {required} bytes, capacidade {capacity}"
+            ),
+            Self::SectorIndexOverflow {
+                block_id,
+                sector_index,
+            } => write!(
+                formatter,
+                "índice inicial de setores do bloco {block_id} excede u8: {sector_index}"
+            ),
+            Self::SectorCountOverflow {
+                block_id,
+                sector_count,
+            } => write!(
+                formatter,
+                "quantidade de setores do bloco {block_id} excede u8: {sector_count}"
+            ),
+            Self::SectorCapacityExceeded { required, capacity } => write!(
+                formatter,
+                "mapa SaveData requer {required} setores, capacidade {capacity}"
+            ),
+            Self::InternalLayoutMismatch {
+                pages_and_footers_size,
+                blocks_size,
+            } => write!(
+                formatter,
+                "mapa SaveData inconsistente: páginas/footers {pages_and_footers_size}, blocos {blocks_size}"
+            ),
+        }
+    }
+}
+
+impl Error for SaveDataPageMapError {}
+
 /// Calcula CRC-16/CCITT usado pelo NitroSDK em `MATH_CalcCRC16CCITT`.
 ///
 /// Parâmetros do upstream: polinômio 0x1021, valor inicial 0xFFFF,
@@ -911,10 +1291,153 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::{
-        CoinCase, CoinSetError, MAX_COINS, PlayerSaveLayoutInfo, PlayerSaveView,
-        PlayerSaveViewError, SaveBlockFooter, SaveBlockFooterError, crc16_ccitt,
-        player_save_layout, save_data_layout, save_data_layout_matches_rust,
+        build_save_data_page_map, crc16_ccitt, save_data_layout,
+        save_data_layout_matches_rust, CoinCase, CoinSetError, MAX_COINS, PlayerSaveLayoutInfo,
+        PlayerSaveView, PlayerSaveViewError, SaveBlockFooter, SaveBlockFooterError,
+        SaveTableEntrySpec, SaveTablePage, SaveDataBlockRegion, SaveDataPageMapError,
+        player_save_layout,
     };
+
+
+    #[test]
+    fn page_map_matches_upstream_alignment_and_block_layout_formula() {
+        let entries = [
+            SaveTableEntrySpec {
+                data_id: 0,
+                block_id: 0,
+                raw_size: 1,
+            },
+            SaveTableEntrySpec {
+                data_id: 1,
+                block_id: 0,
+                raw_size: 4,
+            },
+            SaveTableEntrySpec {
+                data_id: 2,
+                block_id: 1,
+                raw_size: 5,
+            },
+        ];
+
+        let map = build_save_data_page_map(&entries, 2, 0x1000, 32, 20)
+            .expect("mapa sintético válido");
+
+        assert_eq!(
+            map.pages,
+            vec![
+                SaveTablePage {
+                    page_id: 0,
+                    size: 8,
+                    location: 0,
+                    checksum: 0,
+                    block_id: 0,
+                },
+                SaveTablePage {
+                    page_id: 1,
+                    size: 8,
+                    location: 8,
+                    checksum: 0,
+                    block_id: 0,
+                },
+                SaveTablePage {
+                    page_id: 2,
+                    size: 12,
+                    location: 36,
+                    checksum: 0,
+                    block_id: 1,
+                },
+            ]
+        );
+
+        assert_eq!(
+            map.blocks,
+            vec![
+                SaveDataBlockRegion {
+                    block_id: 0,
+                    sector_start_pos: 0,
+                    sectors_in_use: 1,
+                    offset: 0,
+                    size: 36,
+                },
+                SaveDataBlockRegion {
+                    block_id: 1,
+                    sector_start_pos: 1,
+                    sectors_in_use: 1,
+                    offset: 36,
+                    size: 32,
+                },
+            ]
+        );
+        assert_eq!(map.total_size, 68);
+        assert_eq!(map.total_sectors, 2);
+    }
+
+    #[test]
+    fn page_map_rejects_entry_id_mismatch_and_block_order_regression() {
+        let bad_id = [
+            SaveTableEntrySpec {
+                data_id: 1,
+                block_id: 0,
+                raw_size: 12,
+            },
+            SaveTableEntrySpec {
+                data_id: 1,
+                block_id: 1,
+                raw_size: 8,
+            },
+        ];
+        assert!(matches!(
+            build_save_data_page_map(&bad_id, 2, 0x1000, 32, 20),
+            Err(SaveDataPageMapError::EntryIdMismatch { .. })
+        ));
+
+        let bad_order = [
+            SaveTableEntrySpec {
+                data_id: 0,
+                block_id: 1,
+                raw_size: 12,
+            },
+            SaveTableEntrySpec {
+                data_id: 1,
+                block_id: 0,
+                raw_size: 8,
+            },
+        ];
+        assert!(matches!(
+            build_save_data_page_map(&bad_order, 2, 0x1000, 32, 20),
+            Err(SaveDataPageMapError::BlockOrderRegression { .. })
+        ));
+    }
+
+    #[test]
+    fn page_map_rejects_missing_block_entries_and_capacity_overflow() {
+        let missing = [SaveTableEntrySpec {
+            data_id: 0,
+            block_id: 0,
+            raw_size: 12,
+        }];
+        assert_eq!(
+            build_save_data_page_map(&missing, 2, 0x1000, 32, 20),
+            Err(SaveDataPageMapError::MissingBlockEntries { block_id: 1 })
+        );
+
+        let too_large = [
+            SaveTableEntrySpec {
+                data_id: 0,
+                block_id: 0,
+                raw_size: 0x7FFF,
+            },
+            SaveTableEntrySpec {
+                data_id: 1,
+                block_id: 1,
+                raw_size: 0x7FFF,
+            },
+        ];
+        assert!(matches!(
+            build_save_data_page_map(&too_large, 2, 0x1000, 32, 20),
+            Err(SaveDataPageMapError::LayoutExceedsCapacity { .. })
+        ));
+    }
 
     fn synthetic_save_block(block_id: u8) -> Vec<u8> {
         let layout = save_data_layout();
