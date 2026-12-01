@@ -261,12 +261,14 @@ impl PlatinumHeapRuntime {
 
     /// Returns backend free bytes for an allocated logical heap.
     pub fn total_free_size(&self, logical_heap_id: u16) -> Result<usize, PlatinumHeapRuntimeError> {
+        logical_heap_id_to_header(logical_heap_id)?;
         let backend_handle = self.tables.resolve(logical_heap_id)?;
         Ok(self.backend.total_free_size(backend_handle)?)
     }
 
     /// Returns the outstanding-allocation counter for a logical heap.
     pub fn allocation_count(&self, logical_heap_id: u16) -> Result<u16, PlatinumHeapRuntimeError> {
+        logical_heap_id_to_header(logical_heap_id)?;
         Ok(self.tables.allocation_count(logical_heap_id)?)
     }
 
