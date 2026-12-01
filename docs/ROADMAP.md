@@ -45,12 +45,14 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Conectar `CoinCase` ao `GameRuntime` como estado econômico headless; carregar somente em `LoadingGameData` e exigir esse estado antes de `Ready`.
 - [x] Mapear a cadeia upstream `SaveData_GetCoins → SaveData_SaveTable → pageInfo → gSaveTable` e registrar os limites em `docs/SAVE_DATA_INTEGRATION_AUDIT.md`.
 - [x] Criar `PlayerSaveView` que valida o layout C/Rust e permite ler/alterar somente `PlayerSave.coins` em uma página já isolada, sem modificar campos vizinhos.
-- [ ] Reproduzir o cálculo de tamanho/alinhamento das entradas de `gSaveTable` e o posicionamento de `pageInfo`, verificando-o contra a ABI upstream.
+- [x] Reproduzir em Rust a fórmula de `SaveTableEntry_BodySize` e o cálculo de `pageInfo`/`blockInfo` usando tamanhos fornecidos, com fixtures de offsets, footers, setores e limites.
+- [ ] Obter os valores reais das 38 `sizeFunc` de `gSaveTable` e comparar o mapa completo com o cálculo upstream.
 - [x] Validar footer de um bloco Normal/Boxes já reconstruído: layout C/Rust, tamanho, assinatura, ID e CRC16/CCITT do conteúdo anterior ao footer, com fixtures sintéticas.
 - [ ] Ler os setores do arquivo bruto, reconstruir blocos Normal/Boxes e validar contadores; selecionar a cópia primária/backup segundo as regras upstream.
 - [ ] Implementar validação de `SaveCheckFooter` e metadados de save extra, quando esses arquivos entrarem no escopo.
 - [x] Conectar `PlayerSaveView` ao `GameRuntime`: restaurar moedas de uma página PlayerSave previamente isolada e gravar o saldo de volta no mesmo campo.
-- [ ] Calcular `pageInfo` a partir da tabela completa `gSaveTable` e extrair a página Player do bloco Normal validado.
+- [ ] Alimentar o construtor com os tamanhos reais de cada `sizeFunc` e conferir `pageInfo`/ `blockInfo` completos contra o upstream.
+- [ ] Extrair a página Player do bloco Normal validado usando o mapa real.
 - [ ] Persistir alterações com footer/checksum e cópia primária/backup consistentes, somente depois que a reconstrução e seleção de blocos estiverem validadas.
 - [ ] Logs de diagnóstico para símbolo/serviço não implementado.
 

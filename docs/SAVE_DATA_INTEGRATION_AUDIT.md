@@ -63,6 +63,20 @@ Valores confirmados nos testes host:
 
 Essa visualização não identifica a página Player no arquivo bruto nem reconstrói setores ou blocos; não deve ser usada diretamente sobre o início de um arquivo .sav. A validação do footer de bloco é um componente separado e só aceita uma fatia que já represente exatamente um bloco lógico reconstruído.
 
+## Construtor de mapa SaveTable implementado
+
+Foi adicionado `build_save_data_page_map` em Rust. Ele recebe uma lista ordenada de `SaveTableEntrySpec`, contendo o ID da entrada, seu bloco e o tamanho bruto retornado pela respectiva `sizeFunc`. Para cada entrada, reproduz a fórmula observada em `SaveTableEntry_BodySize`:
+
+```text
+page_size = raw_size + (4 - raw_size % 4) + 4
+```
+
+A reserva de alinhamento é aplicada até quando o tamanho já é múltiplo de quatro. O construtor gera `SaveTablePage` com location cumulativo; adiciona o tamanho do footer quando termina um grupo de bloco; e gera `SaveDataBlockRegion` com offset cumulativo, tamanho incluindo footer, primeiro setor e quantidade de setores arredondada por `SAVE_SECTOR_SIZE`.
+
+Uma fixture sintética com tamanhos brutos 1, 4 e 5 bytes produz páginas de 8, 12 e 12 bytes, localizadas em 0, 8 e 40. Com footer de 20 bytes, os blocos resultam em 40 e 32 bytes, offsets 0 e 40, um setor cada, total lógico 72 bytes. Os testes também rejeitam IDs inconsistentes, ordem de blocos regressiva, bloco sem entradas, overflow e layouts que excedem a capacidade.
+
+**Limite importante:** o construtor ainda não recebe os tamanhos efetivos de `sizeFunc` das 38 entradas reais de `gSaveTable`. Portanto, ele reproduz e testa o algoritmo, mas ainda não gera o mapa real de PlayerSave. Obter e verificar esses tamanhos é a próxima etapa antes de usá-lo para abrir um save.
+
 ## Validador do footer de bloco já reconstruído
 
 O crate `arkeon-pokeplatinum` agora expõe `SaveBlockFooter::parse`. Ele recebe uma fatia que começa no primeiro byte do bloco Normal/Boxes e termina no último byte lógico do footer, sem bytes de padding de setor. Antes de interpretar os campos, compara o layout C medido do upstream com o layout Rust.
@@ -94,10 +108,11 @@ Ainda não existe:
 
 ## Próximos passos de implementação
 
-1. Reproduzir em Rust o cálculo de `SaveTableEntry_BodySize` e `SavePageInfo_Init`, usando tamanhos de entradas derivados e verificados contra o upstream.
-2. Implementar parser limitado para os blocos Normal/Boxes, footers, contadores e CRC, com fixtures sintéticas.
-3. Validar seleção entre cópias primária e backup e rejeitar páginas sobrepostas, fora dos limites ou com checksums inválidos.
-4. Extrair a página Player por `pageInfo`, passar a fatia validada ao `GameRuntime` e testar leitura/escrita sintética ponta a ponta.
-5. Adicionar escrita transacional e recalcular checksums somente depois que o caminho de SaveData e suas regras forem reproduzidos.
+1. Obter os 38 valores reais das funções `sizeFunc` de `gSaveTable`, mantendo a revisão upstream fixada e verificando os tamanhos do lado C.
+2. Comparar o mapa completo produzido por `build_save_data_page_map` com `SavePageInfo_Init`/`SaveBlockInfo_Init` do upstream.
+3. Implementar leitura das regiões primária/backup do arquivo bruto, reconstrução lógica dos blocos e validação dos contadores/checksums.
+4. Validar seleção entre cópias primária e backup e rejeitar setores truncados, sobrepostos, fora dos limites ou inconsistentes.
+5. Extrair a página Player pelo mapa real e passar a fatia validada ao `GameRuntime`.
+6. Adicionar escrita transacional e recalcular footers/checksums somente depois que o caminho de SaveData e suas regras forem reproduzidos.
 
 ROMs, saves reais e dados extraídos permanecem fora do Git, CI e releases. Testes usam buffers sintéticos que não reproduzem dados proprietários de uma partida.
