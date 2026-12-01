@@ -166,6 +166,13 @@ pub enum ExpHeapError {
     },
     /// An allocation handle is stale, forged, or belongs to another heap.
     InvalidAllocationHandle,
+    /// The requested size is larger than the current allocation; growth is not modeled.
+    CannotGrowAllocation {
+        /// Current size of the live allocation.
+        current_size: usize,
+        /// Requested replacement size.
+        requested_size: usize,
+    },
     /// The monotonically increasing heap identity space was exhausted.
     HeapIdExhausted,
     /// The monotonically increasing allocation identity space was exhausted.
@@ -216,6 +223,13 @@ impl Display for ExpHeapError {
             Self::InvalidAllocationHandle => {
                 formatter.write_str("expandable heap allocation handle is invalid or already freed")
             }
+            Self::CannotGrowAllocation {
+                current_size,
+                requested_size,
+            } => write!(
+                formatter,
+                "cannot grow expandable heap allocation from {current_size} to {requested_size} bytes"
+            ),
             Self::HeapIdExhausted => formatter.write_str("expandable heap identifiers exhausted"),
             Self::AllocationIdExhausted => {
                 formatter.write_str("expandable heap allocation identifiers exhausted")
@@ -481,6 +495,84 @@ impl ExpHeapManager {
         self.allocate(heap, ExpHeapSide::High, size, alignment)
     }
 
+    /// Maps the signed alignment convention used by Platinum's NNS heap calls.
+    ///
+    /// A positive value selects the low-address side; a negative value selects
+    /// the high-address side. The absolute value is the requested alignment.
+    /// Zero and non-power-of-two magnitudes are rejected.
+    pub fn allocate_with_nns_alignment(
+        &mut self,
+        heap: ExpHeapId,
+        size: usize,
+        signed_alignment: i32,
+    ) -> Result<ExpHeapAllocation, ExpHeapError> {
+        let side = if signed_alignment.is_negative() {
+            ExpHeapSide::High
+        } else {
+            ExpHeapSide::Low
+        };
+        self.allocate(heap, side, size, signed_alignment.unsigned_abs() as usize)
+    }
+
+    /// Shrinks a live allocation without moving its start address.
+    ///
+    /// This intentionally models the shrinking-only use observed in
+    /// Platinum's heap wrapper. Growing allocations is not implemented.
+    /// The returned handle replaces the old handle.
+    pub fn shrink(
+        &mut self,
+        allocation: ExpHeapAllocation,
+        new_size: usize,
+    ) -> Result<ExpHeapAllocation, ExpHeapError> {
+        if new_size == 0 {
+            return Err(ExpHeapError::ZeroSize);
+        }
+        let state = self
+            .heaps
+            .get_mut(&allocation.heap)
+            .ok_or(ExpHeapError::InvalidAllocationHandle)?;
+        let expected = AllocationRecord {
+            side: allocation.side,
+            offset: allocation.offset,
+            size: allocation.size,
+            alignment: allocation.alignment,
+        };
+        if state.active.get(&allocation.id).copied() != Some(expected) {
+            return Err(ExpHeapError::InvalidAllocationHandle);
+        }
+        if new_size > allocation.size {
+            return Err(ExpHeapError::CannotGrowAllocation {
+                current_size: allocation.size,
+                requested_size: new_size,
+            });
+        }
+        if new_size == allocation.size {
+            return Ok(allocation);
+        }
+
+        let released_offset = allocation
+            .offset
+            .checked_add(new_size)
+            .ok_or(ExpHeapError::HeapMetadataCorrupt(allocation.heap))?;
+        let released_size = allocation.size - new_size;
+        state.release_range(allocation.heap, released_offset, released_size)?;
+
+        let resized = ExpHeapAllocation {
+            size: new_size,
+            ..allocation
+        };
+        state.active.insert(
+            allocation.id,
+            AllocationRecord {
+                side: allocation.side,
+                offset: allocation.offset,
+                size: new_size,
+                alignment: allocation.alignment,
+            },
+        );
+        Ok(resized)
+    }
+
     /// Frees a live allocation and coalesces adjacent free ranges.
     pub fn free(&mut self, allocation: ExpHeapAllocation) -> Result<(), ExpHeapError> {
         let state = self
@@ -714,6 +806,65 @@ mod tests {
         manager.free(first).unwrap();
         assert_eq!(manager.largest_free_block(heap).unwrap(), 512);
         assert_eq!(manager.stats(heap).unwrap().free_block_count(), 1);
+    }
+
+    #[test]
+    fn signed_nns_alignment_selects_the_correct_heap_end() {
+        let (mut manager, heap) = manager_with_heap(1024);
+        let low = manager
+            .allocate_with_nns_alignment(heap, 33, 16)
+            .expect("positive alignment allocates from the low end");
+        let high = manager
+            .allocate_with_nns_alignment(heap, 33, -16)
+            .expect("negative alignment allocates from the high end");
+
+        assert_eq!(low.side(), ExpHeapSide::Low);
+        assert_eq!(high.side(), ExpHeapSide::High);
+        assert_eq!(low.offset(), 0);
+        assert_eq!(high.offset(), 976);
+        assert_eq!(
+            manager.allocate_with_nns_alignment(heap, 16, 0),
+            Err(ExpHeapError::InvalidAlignment(0))
+        );
+    }
+
+    #[test]
+    fn shrink_releases_the_tail_and_invalidates_the_previous_handle() {
+        let (mut manager, heap) = manager_with_heap(512);
+        let original = manager.allocate_low(heap, 128, 4).unwrap();
+        let next = manager.allocate_low(heap, 128, 4).unwrap();
+
+        let resized = manager.shrink(original, 64).unwrap();
+        assert_eq!(resized.size(), 64);
+        assert_eq!(manager.total_free_size(heap).unwrap(), 320);
+        assert_eq!(manager.largest_free_block(heap).unwrap(), 256);
+        assert_eq!(
+            manager.allocation_bytes(original),
+            Err(ExpHeapError::InvalidAllocationHandle)
+        );
+        assert_eq!(manager.allocation_bytes(resized).unwrap().len(), 64);
+
+        manager.free(next).unwrap();
+        manager.free(resized).unwrap();
+        assert_eq!(manager.total_free_size(heap).unwrap(), 512);
+        assert_eq!(manager.largest_free_block(heap).unwrap(), 512);
+    }
+
+    #[test]
+    fn shrink_rejects_growth_and_zero_size_without_mutating_heap() {
+        let (mut manager, heap) = manager_with_heap(256);
+        let allocation = manager.allocate_low(heap, 64, 4).unwrap();
+
+        assert_eq!(
+            manager.shrink(allocation, 96),
+            Err(ExpHeapError::CannotGrowAllocation {
+                current_size: 64,
+                requested_size: 96,
+            })
+        );
+        assert_eq!(manager.shrink(allocation, 0), Err(ExpHeapError::ZeroSize));
+        assert_eq!(manager.total_free_size(heap).unwrap(), 192);
+        assert_eq!(manager.allocation_bytes(allocation).unwrap().len(), 64);
     }
 
     #[test]

@@ -40,7 +40,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Backing storage das arenas com alinhamento físico configurável (64 bytes padrão), endereço estável e validação de alinhamento de cada reserva/alocação.
 - [x] Calcular e validar o layout da tabela `Heap_InitSystem`: arrays de handles, handles-pai, ponteiros de subheap, contadores e índices lógicos para ponteiros 32/64-bit; reserva de 24 slots e sentinela.
 - [x] Modelo hospedeiro independente das arenas `Main`/`MainEx`, com backing alinhado, cursores low/high, reservas opacas e liberação LIFO segura.
-- [x] Modelo hospedeiro de ExpHeap: alocação low/high, alinhamento físico, liberação arbitrária, coalescência, estatísticas de fragmentação e destruição segura.
+- [x] Modelo hospedeiro de ExpHeap: alocação low/high, alinhamento físico, tradução do sinal `+/-` usada pelos chamadores Platinum, liberação arbitrária, coalescência, redução de alocação, estatísticas de fragmentação e destruição segura.
 - [ ] Implementar a semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), validar as diferenças do modelo ExpHeap contra o NNS original, materializar a tabela `Heap_InitSystem` e só então expor os símbolos C exatos.
 - [x] Relógio do DS dirigido por frames (`arkeon_engine::frame_clock`): tick do OS = clock/64, 8752 ticks + resto por frame sem deriva, leitura `OS_GetTick` que não trava esperas ocupadas, conversões ms/ticks e testes.
 - [ ] Temporizadores/alarmes do OS, scheduler e integração do `FrameClock` ao `GameRuntime`.

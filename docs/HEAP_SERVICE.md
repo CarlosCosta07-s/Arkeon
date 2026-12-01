@@ -11,9 +11,9 @@ Esta entrega é uma **fundação de gerenciamento de memória**, não uma implem
 A revisão upstream fixada pelo Arkeon contém os seguintes usos e responsabilidades:
 
 - `src/heap.c` define `Heap_InitSystem`, criação/destruição de heaps, alocação normal/at-end, liberação, contagem de blocos e consulta de espaço livre.
-- `Heap_Create` e `Heap_CreateAtEnd` reservam uma região no heap-pai e inicializam um heap expansível filho através de funções NNS Fnd.
+- `Heap_Create` e `Heap_CreateAtEnd` reservam uma região no heap-pai e inicializam um heap expansível filho através de funções NNS Fnd. O chamador encaminha `+4` para a criação normal e `-4` para `AtEnd`; `Heap_Alloc`/`Heap_AllocAtEnd` seguem a mesma distinção.
 - `Heap_Alloc` e `Heap_AllocAtEnd` acrescentam um cabeçalho interno de 16 bytes à solicitação, armazenam o ID do heap no cabeçalho e encaminham a alocação para o heap expansível com alinhamento de 4 bytes.
-- `Heap_Free` recupera o ID armazenado no cabeçalho e devolve a região ao heap correspondente. `Heap_FreeExplicit` também confere o heap informado.
+- `Heap_Free` recupera o ID armazenado no cabeçalho e devolve a região ao heap correspondente. `Heap_FreeExplicit` também confere o heap informado. `Heap_Realloc` adiciona o header de 16 bytes à nova solicitação, consulta o tamanho atual do bloco e só chama resize quando o bloco já comporta o novo tamanho; o chamador Platinum observado não solicita crescimento.
 - `src/system.c` inicializa vários heaps-raiz a partir das arenas do sistema, e depois inicializa tarefas, FS e outros serviços.
 - `src/overlay061/ov61_0222B008.c` mostra um caminho separado que inicializa uma arena com `OS_InitAlloc`, cria um heap com `OS_CreateHeap` e define o heap atual.
 - `lib/crypto/src/util.c` usa `OS_AllocFromHeap` e `OS_FreeToHeap` como alocador padrão quando não há callbacks próprios.
@@ -45,6 +45,8 @@ O crate `arkeon-ds-services` fornece:
 - bloqueio da destruição de heaps com alocações ou heaps-filhos ativos;
 - um wrapper `PlatinumHeapSystem` com header privado de 16 bytes, heap ID de 8 bits em offset 12, alinhamento de 4 bytes, alocação normal/at-end, `free` e `free_explicit` que validam propriedade;
 - um modelo hospedeiro `ExpHeapManager`, separado de `OsArenaManager` e `PlatinumHeapSystem`, com reservas low/high, liberação em ordem arbitrária, coalescência de intervalos livres, métricas de espaço total/maior bloco e destruição condicionada a heap vazio;
+- um adaptador `allocate_with_nns_alignment` que traduz o sinal do alinhamento usado pelos chamadores Platinum (`+` low, `-` high), sem expor ponteiros C;
+- `shrink` para reduzir uma alocação ativa sem mover seu início, devolver a cauda livre e invalidar o handle anterior; crescimento permanece explicitamente não suportado;
 - um planejador `PlatinumHeapInitLayout` que calcula a ordem, os offsets e os tamanhos das cinco tabelas de `Heap_InitSystem` para ponteiros de 32/64 bits, incluindo reserva de 24 slots dinâmicos, índice sentinela e alinhamento do `preSize`;
 - acesso ao payload sem expor os metadados privados;
 - testes sintéticos para alinhamento, duas direções de alocação, alocação aninhada, coalescência, OOM, dupla liberação, handles incorretos, propriedade do header e destruição segura.
@@ -57,7 +59,7 @@ Esta etapa ainda não fornece:
 
 - ponteiros C ou símbolos ABI como `OS_AllocFromHeap`, `OS_FreeToHeap`, `OS_CreateHeap` ou `NNS_FndAllocFromExpHeapEx`; o backing possui alinhamento físico configurável (64 bytes por padrão), mas isso ainda não define o contrato ABI de cada chamador;
 - equivalência integral com o `MemoryBlock` do upstream: o wrapper modela o comprimento de 16 bytes e o byte do heap ID no offset 12, mas ainda não espelha o bitfield C completo nem expõe o header como ponteiro;
-- equivalência binária/comportamental com o NNS FndExpHeap original: o modelo `ExpHeapManager` oferece alocação alinhada low/high, liberação arbitrária, coalescência e consultas básicas, mas ainda não reproduz cabeçalhos internos, políticas de seleção exatas, resizing, callbacks, estatísticas completas ou ABI;
+- equivalência binária/comportamental com o NNS FndExpHeap original: o modelo `ExpHeapManager` oferece alocação alinhada low/high, tradução da convenção de sinal observada nos chamadores Platinum, liberação arbitrária, coalescência, redução de alocações e consultas básicas. Ainda não reproduz cabeçalhos/listas internos, política exata de seleção, crescimento/redimensionamento NNS completo, group IDs, liberação por grupo, callbacks, estatísticas completas ou ABI;
 - ABI/semântica completa de `OS_InitAlloc`, `OS_AllocFromMainArenaLo/Hi`, `OS_AllocFromMainExArenaLo/Hi` e funções de retorno; o modelo de cursores atual é uma fundação hospedeira segura, não substituto da implementação OS original;
 - heap atual por arena/thread, desativação de interrupções, IRQ ou scheduler;
 - reserva e inicialização efetiva das cinco tabelas de `Heap_InitSystem`; o planejador descreve o bloco e valida seus limites, mas ainda não o aloca nem preenche handles/índices.
@@ -67,7 +69,7 @@ A API pública continua usando offsets e handles em vez de ponteiros crus para m
 ## Próximos passos
 
 1. Completar a superfície de arenas OS, incluindo contratos de `OS_InitAlloc`/`OS_CreateHeap`, cursores e rotinas de retorno.
-2. Confrontar o modelo `ExpHeapManager` com a implementação NNS fixada, especificar as diferenças observáveis e só então implementar a semântica/ABI exata exigida pelos chamadores de Platinum.
+2. Obter/validar uma especificação verificável do NNS FndExpHeap (listas de MBlocks, política de seleção, metadados, group IDs, callbacks e resize), confrontá-la com `ExpHeapManager` e só então implementar a semântica/ABI exata exigida pelos chamadores de Platinum.
 3. Materializar e inicializar as cinco tabelas a partir de `PlatinumHeapInitLayout`, com handles inválidos, índices sentinela, contadores e semântica de falha.
 4. Completar a representação do `MemoryBlock` e o comportamento de criação/destruição de heaps, incluindo contadores e semântica de falha.
 5. Conectar somente os primeiros símbolos usados pelo caminho de boot, mantendo símbolo ausente como erro explícito.
