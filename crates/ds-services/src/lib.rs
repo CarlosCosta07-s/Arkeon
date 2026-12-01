@@ -12,6 +12,7 @@ pub mod memory;
 pub mod os_arena;
 pub mod platinum_heap;
 pub mod platinum_heap_init;
+pub mod platinum_heap_init_block;
 pub mod platinum_heap_runtime;
 pub mod platinum_heap_table;
 
@@ -37,6 +38,7 @@ pub use platinum_heap_init::{
     PLATINUM_DYNAMIC_HEAP_RESERVE, PlatinumHeapArrayLayout, PlatinumHeapInitError,
     PlatinumHeapInitLayout,
 };
+pub use platinum_heap_init_block::{PlatinumHeapInitBlock, PlatinumHeapInitBlockError};
 
 pub use platinum_heap_runtime::{
     PlatinumHeapRuntime, PlatinumHeapRuntimeAllocation, PlatinumHeapRuntimeError,

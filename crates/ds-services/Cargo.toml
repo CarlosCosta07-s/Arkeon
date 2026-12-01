@@ -2,8 +2,12 @@
 name = "arkeon-ds-services"
 version.workspace = true
 edition.workspace = true
+build = "build.rs"
 
 [dependencies]
+
+[build-dependencies]
+cc = { version = "=1.12.0", default-features = false }
 
 [lints]
 workspace = true
