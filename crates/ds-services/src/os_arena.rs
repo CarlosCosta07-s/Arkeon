@@ -290,38 +290,72 @@ impl OsArenaMemory {
         self.alignment
     }
 
-    /// Runs a read-only operation over precisely the reserved bytes.
+    /// Runs a read-only operation over the entire reserved byte range.
     pub(crate) fn with_bytes<R>(
         &self,
         operation: impl FnOnce(&[u8]) -> R,
     ) -> Result<R, OsArenaError> {
-        let storage = self
-            .storage
-            .lock()
-            .map_err(|_| OsArenaError::BackingStoragePoisoned)?;
-        let end = self
-            .offset
-            .checked_add(self.size)
-            .ok_or(OsArenaError::InvalidAllocationHandle)?;
-        Ok(operation(&storage.as_slice()[self.offset..end]))
+        self.with_range_bytes(0, self.size, operation)
     }
 
-    /// Runs an exclusive operation over precisely the reserved bytes.
-    ///
-    /// The mutex serializes access with other arena memory views.
+    /// Runs an exclusive operation over the entire reserved byte range.
     pub(crate) fn with_bytes_mut<R>(
         &self,
         operation: impl FnOnce(&mut [u8]) -> R,
     ) -> Result<R, OsArenaError> {
+        self.with_range_bytes_mut(0, self.size, operation)
+    }
+
+    /// Runs a read-only operation over a checked subrange of this reservation.
+    pub(crate) fn with_range_bytes<R>(
+        &self,
+        offset: usize,
+        size: usize,
+        operation: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, OsArenaError> {
+        let relative_end = offset
+            .checked_add(size)
+            .filter(|end| *end <= self.size)
+            .ok_or(OsArenaError::InvalidAllocationHandle)?;
+        let start = self
+            .offset
+            .checked_add(offset)
+            .ok_or(OsArenaError::InvalidAllocationHandle)?;
+        let end = self
+            .offset
+            .checked_add(relative_end)
+            .ok_or(OsArenaError::InvalidAllocationHandle)?;
+        let storage = self
+            .storage
+            .lock()
+            .map_err(|_| OsArenaError::BackingStoragePoisoned)?;
+        Ok(operation(&storage.as_slice()[start..end]))
+    }
+
+    /// Runs an exclusive operation over a checked subrange of this reservation.
+    pub(crate) fn with_range_bytes_mut<R>(
+        &self,
+        offset: usize,
+        size: usize,
+        operation: impl FnOnce(&mut [u8]) -> R,
+    ) -> Result<R, OsArenaError> {
+        let relative_end = offset
+            .checked_add(size)
+            .filter(|end| *end <= self.size)
+            .ok_or(OsArenaError::InvalidAllocationHandle)?;
+        let start = self
+            .offset
+            .checked_add(offset)
+            .ok_or(OsArenaError::InvalidAllocationHandle)?;
+        let end = self
+            .offset
+            .checked_add(relative_end)
+            .ok_or(OsArenaError::InvalidAllocationHandle)?;
         let mut storage = self
             .storage
             .lock()
             .map_err(|_| OsArenaError::BackingStoragePoisoned)?;
-        let end = self
-            .offset
-            .checked_add(self.size)
-            .ok_or(OsArenaError::InvalidAllocationHandle)?;
-        Ok(operation(&mut storage.as_mut_slice()[self.offset..end]))
+        Ok(operation(&mut storage.as_mut_slice()[start..end]))
     }
 }
 

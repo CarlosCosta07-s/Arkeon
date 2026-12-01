@@ -10,6 +10,7 @@ use std::fmt::{self, Display, Formatter};
 use crate::memory::{
     AllocationDirection, ArenaId, HeapAllocation, HeapId, MemoryError, MemoryManager,
 };
+use crate::os_arena::{OsArenaAllocation, OsArenaManager};
 
 /// Size of Platinum's private allocation header before each returned payload.
 pub const PLATINUM_HEAP_BLOCK_HEADER_SIZE: usize = 16;
@@ -150,6 +151,23 @@ impl PlatinumHeapSystem {
         Ok(())
     }
 
+    /// Adds a root-heap arena that directly views an existing OS arena reservation.
+    ///
+    /// The MemoryManager takes a scoped lease on the exact reserved bytes. The OS
+    /// reservation cannot be released until the root arena is removed from this system.
+    pub fn add_arena_from_os_reservation(
+        &mut self,
+        id: ArenaId,
+        os_arenas: &OsArenaManager,
+        reservation: OsArenaAllocation,
+    ) -> Result<(), PlatinumHeapError> {
+        let memory = os_arenas
+            .memory_view(reservation)
+            .map_err(MemoryError::from)?;
+        self.memory.add_arena_from_os_memory(id, memory)?;
+        Ok(())
+    }
+
     /// Removes an arena when all heaps carved from it have been destroyed.
     pub fn remove_arena(&mut self, id: ArenaId) -> Result<(), PlatinumHeapError> {
         self.memory.remove_arena(id)?;
@@ -283,7 +301,10 @@ impl PlatinumHeapSystem {
         self.free_checked(heap_id, heap_id.get() as u8, allocation)
     }
 
-    /// Borrows only the usable payload bytes of an active allocation.
+    /// Borrows payload bytes from an internally owned host arena.
+    ///
+    /// For an OS-backed arena, use with_payload_bytes so the shared backing lock
+    /// remains held for the duration of the operation.
     pub fn payload_bytes(
         &self,
         allocation: PlatinumHeapAllocation,
@@ -297,7 +318,10 @@ impl PlatinumHeapSystem {
             .ok_or(MemoryError::InvalidAllocationHandle)?)
     }
 
-    /// Mutably borrows only the usable payload bytes of an active allocation.
+    /// Mutably borrows payload bytes from an internally owned host arena.
+    ///
+    /// For an OS-backed arena, use with_payload_bytes_mut so the shared backing lock
+    /// remains held for the duration of the operation.
     pub fn payload_bytes_mut(
         &mut self,
         allocation: PlatinumHeapAllocation,
@@ -309,6 +333,41 @@ impl PlatinumHeapSystem {
         Ok(backing
             .get_mut(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
             .ok_or(MemoryError::InvalidAllocationHandle)?)
+    }
+
+    /// Runs a read-only operation over payload bytes in owned or OS-backed memory.
+    pub fn with_payload_bytes<R>(
+        &self,
+        allocation: PlatinumHeapAllocation,
+        operation: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, PlatinumHeapError> {
+        let end = PLATINUM_HEAP_BLOCK_HEADER_SIZE
+            .checked_add(allocation.payload_size)
+            .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
+        self.memory.with_allocation_bytes(allocation.backing, |backing| {
+            let payload = backing
+                .get(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
+                .ok_or(MemoryError::InvalidAllocationHandle)?;
+            Ok(operation(payload))
+        })??
+    }
+
+    /// Runs an exclusive operation over payload bytes in owned or OS-backed memory.
+    pub fn with_payload_bytes_mut<R>(
+        &mut self,
+        allocation: PlatinumHeapAllocation,
+        operation: impl FnOnce(&mut [u8]) -> R,
+    ) -> Result<R, PlatinumHeapError> {
+        let end = PLATINUM_HEAP_BLOCK_HEADER_SIZE
+            .checked_add(allocation.payload_size)
+            .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
+        self.memory
+            .with_allocation_bytes_mut(allocation.backing, |backing| {
+                let payload = backing
+                    .get_mut(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
+                    .ok_or(MemoryError::InvalidAllocationHandle)?;
+                Ok(operation(payload))
+            })??
     }
 
     /// Returns the total free payload-region bytes in a heap.
@@ -348,11 +407,10 @@ impl PlatinumHeapSystem {
         let backing = self
             .memory
             .allocate(backend_heap, backing_size, 4, direction)?;
-        {
-            let bytes = self.memory.allocation_bytes_mut(backing)?;
+        self.memory.with_allocation_bytes_mut(backing, |bytes| {
             bytes[..PLATINUM_HEAP_BLOCK_HEADER_SIZE].fill(0);
             bytes[HEAP_ID_HEADER_OFFSET] = logical_heap_id;
-        }
+        })?;
         Ok(PlatinumHeapAllocation {
             owner: backend_heap,
             logical_heap_id,
@@ -380,8 +438,11 @@ impl PlatinumHeapSystem {
             });
         }
 
-        let backing = self.memory.allocation_bytes(allocation.backing)?;
-        let stored = backing[HEAP_ID_HEADER_OFFSET];
+        let stored = self
+            .memory
+            .with_allocation_bytes(allocation.backing, |backing| {
+                backing[HEAP_ID_HEADER_OFFSET]
+            })?;
         if stored != logical_heap_id {
             return Err(PlatinumHeapError::InvalidAllocationHeader {
                 expected: HeapId::new(u16::from(logical_heap_id)),
@@ -497,6 +558,67 @@ mod tests {
             allocation.payload_offset_in_arena() + allocation.size(),
             1024
         );
+    }
+
+    #[test]
+    fn platinum_root_heap_uses_the_os_reservation_backing() {
+        use crate::os_arena::{OsArenaId, OsArenaManager};
+
+        let mut os_arenas = OsArenaManager::new();
+        os_arenas
+            .add_arena(OsArenaId::Main, 4096, 256)
+            .expect("Main arena");
+        let reservation = os_arenas
+            .allocate_low(OsArenaId::Main, 1024, 64)
+            .expect("root heap storage");
+        let observer = os_arenas
+            .memory_view(reservation)
+            .expect("observer view");
+
+        let mut system = PlatinumHeapSystem::new(16).expect("heap table");
+        system
+            .add_arena_from_os_reservation(ArenaId::new(7), &os_arenas, reservation)
+            .expect("shared OS backing");
+        system
+            .create_root_heap(HeapId::new(10), ArenaId::new(7), 1024)
+            .expect("root heap");
+
+        let allocation = system
+            .allocate_for_logical_heap(HeapId::new(10), 7, 27)
+            .expect("game allocation");
+        system
+            .with_payload_bytes_mut(allocation, |bytes| {
+                bytes.copy_from_slice(b"Shared Main OS arena bytes!");
+            })
+            .expect("write through the root heap backend");
+        let copied = observer
+            .with_bytes(|bytes| {
+                bytes[allocation.payload_offset_in_arena()
+                    ..allocation.payload_offset_in_arena() + allocation.size()]
+                    .to_vec()
+            })
+            .expect("observe same physical bytes");
+        assert_eq!(copied, b"Shared Main OS arena bytes!");
+
+        assert_eq!(
+            system.payload_bytes(allocation),
+            Err(PlatinumHeapError::Memory(
+                MemoryError::ExternalBackingRequiresScopedAccess
+            ))
+        );
+        system.free(allocation).expect("free scoped allocation");
+        system
+            .destroy_heap(HeapId::new(10))
+            .expect("destroy root heap");
+        system
+            .remove_arena(ArenaId::new(7))
+            .expect("drop OS backing lease");
+        assert!(matches!(
+            os_arenas.release(reservation),
+            Err(crate::os_arena::OsArenaError::AllocationHasActiveViews { .. })
+        ));
+        drop(observer);
+        os_arenas.release(reservation).expect("release after view drop");
     }
 
     #[test]

@@ -9,6 +9,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::aligned_storage::AlignedStorage;
+use crate::os_arena::{OsArenaError, OsArenaMemory};
 
 /// Default physical base alignment for newly created host arenas.
 pub const DEFAULT_ARENA_ALIGNMENT: usize = 64;
@@ -161,6 +162,10 @@ pub enum MemoryError {
     HeapHasChildren(HeapId),
     /// The monotonic allocation identifier space was exhausted.
     AllocationIdExhausted,
+    /// A shared OS arena backing requires scoped access instead of a borrowed slice.
+    ExternalBackingRequiresScopedAccess,
+    /// An operation on a shared OS arena backing failed.
+    OsArena(OsArenaError),
 }
 
 impl Display for MemoryError {
@@ -218,10 +223,27 @@ impl Display for MemoryError {
             }
             Self::HeapHasChildren(id) => write!(f, "heap {} still has child heaps", id.get()),
             Self::AllocationIdExhausted => f.write_str("allocation identifiers exhausted"),
+            Self::ExternalBackingRequiresScopedAccess => {
+                f.write_str("shared OS arena bytes require scoped access")
+            }
+            Self::OsArena(error) => Display::fmt(error, f),
         }
     }
 }
-impl Error for MemoryError {}
+impl Error for MemoryError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::OsArena(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<OsArenaError> for MemoryError {
+    fn from(value: OsArenaError) -> Self {
+        Self::OsArena(value)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct RangeToken {
@@ -348,10 +370,40 @@ fn align_down(value: usize, alignment: usize) -> usize {
 }
 
 #[derive(Debug)]
+enum ArenaStorage {
+    Owned(AlignedStorage),
+    OsArena(OsArenaMemory),
+}
+
+impl ArenaStorage {
+    fn capacity(&self) -> usize {
+        match self {
+            Self::Owned(storage) => storage.capacity(),
+            Self::OsArena(memory) => memory.size(),
+        }
+    }
+
+    fn alignment(&self) -> usize {
+        match self {
+            Self::Owned(storage) => storage.alignment(),
+            Self::OsArena(memory) => memory.alignment(),
+        }
+    }
+
+    fn address(&self) -> Option<usize> {
+        match self {
+            Self::Owned(storage) => Some(storage.address()),
+            Self::OsArena(_) => None,
+        }
+    }
+}
+
+#[derive(Debug)]
 struct Arena {
-    storage: AlignedStorage,
+    storage: ArenaStorage,
     ranges: RangeAllocator,
 }
+
 impl Arena {
     fn new(capacity: usize, alignment: usize) -> Result<Self, MemoryError> {
         if capacity == 0 {
@@ -363,7 +415,22 @@ impl Arena {
         let storage = AlignedStorage::try_new(capacity, alignment)
             .ok_or(MemoryError::ArenaAllocationFailed { size: capacity })?;
         Ok(Self {
-            storage,
+            storage: ArenaStorage::Owned(storage),
+            ranges: RangeAllocator::new(capacity),
+        })
+    }
+
+    fn from_os_memory(memory: OsArenaMemory) -> Result<Self, MemoryError> {
+        let capacity = memory.size();
+        if capacity == 0 {
+            return Err(MemoryError::ZeroCapacity);
+        }
+        let alignment = memory.alignment();
+        if !alignment.is_power_of_two() {
+            return Err(MemoryError::InvalidAlignment(alignment));
+        }
+        Ok(Self {
+            storage: ArenaStorage::OsArena(memory),
             ranges: RangeAllocator::new(capacity),
         })
     }
@@ -448,6 +515,22 @@ impl MemoryManager {
             return Err(MemoryError::InvalidAlignment(alignment));
         }
         self.arenas.insert(id, Arena::new(capacity, alignment)?);
+        Ok(())
+    }
+
+    /// Registers a live OS arena reservation as the backing store for a root-heap arena.
+    ///
+    /// The manager takes ownership of the reservation memory view. Remove this
+    /// arena from the manager before releasing the original OS reservation.
+    pub(crate) fn add_arena_from_os_memory(
+        &mut self,
+        id: ArenaId,
+        memory: OsArenaMemory,
+    ) -> Result<(), MemoryError> {
+        if self.arenas.contains_key(&id) {
+            return Err(MemoryError::ArenaAlreadyExists(id));
+        }
+        self.arenas.insert(id, Arena::from_os_memory(memory)?);
         Ok(())
     }
 
@@ -658,17 +741,22 @@ impl MemoryManager {
         Ok(())
     }
 
-    /// Borrows the payload bytes of a live allocation.
+    /// Borrows the payload bytes of a live allocation in an internally owned arena.
+    ///
+    /// Shared OS arena backings must be accessed with the scoped closure methods below.
     pub fn allocation_bytes(&self, allocation: HeapAllocation) -> Result<&[u8], MemoryError> {
         let (arena_id, start, end) = self.validate_allocation(allocation)?;
         let arena = self
             .arenas
             .get(&arena_id)
             .ok_or(MemoryError::UnknownArena(arena_id))?;
-        Ok(&arena.storage.as_slice()[start..end])
+        match &arena.storage {
+            ArenaStorage::Owned(storage) => Ok(&storage.as_slice()[start..end]),
+            ArenaStorage::OsArena(_) => Err(MemoryError::ExternalBackingRequiresScopedAccess),
+        }
     }
 
-    /// Mutably borrows the payload bytes of a live allocation.
+    /// Mutably borrows bytes in an internally owned arena.
     pub fn allocation_bytes_mut(
         &mut self,
         allocation: HeapAllocation,
@@ -678,12 +766,53 @@ impl MemoryManager {
             .arenas
             .get_mut(&arena_id)
             .ok_or(MemoryError::UnknownArena(arena_id))?;
-        Ok(&mut arena.storage.as_mut_slice()[start..end])
+        match &mut arena.storage {
+            ArenaStorage::Owned(storage) => Ok(&mut storage.as_mut_slice()[start..end]),
+            ArenaStorage::OsArena(_) => Err(MemoryError::ExternalBackingRequiresScopedAccess),
+        }
+    }
+
+    /// Runs a read-only operation over an allocation in owned or OS-backed memory.
+    pub fn with_allocation_bytes<R>(
+        &self,
+        allocation: HeapAllocation,
+        operation: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, MemoryError> {
+        let (arena_id, start, end) = self.validate_allocation(allocation)?;
+        let arena = self
+            .arenas
+            .get(&arena_id)
+            .ok_or(MemoryError::UnknownArena(arena_id))?;
+        match &arena.storage {
+            ArenaStorage::Owned(storage) => Ok(operation(&storage.as_slice()[start..end])),
+            ArenaStorage::OsArena(memory) => {
+                Ok(memory.with_range_bytes(start, end - start, operation)?)
+            }
+        }
+    }
+
+    /// Runs an exclusive operation over an allocation in owned or OS-backed memory.
+    pub fn with_allocation_bytes_mut<R>(
+        &mut self,
+        allocation: HeapAllocation,
+        operation: impl FnOnce(&mut [u8]) -> R,
+    ) -> Result<R, MemoryError> {
+        let (arena_id, start, end) = self.validate_allocation(allocation)?;
+        let arena = self
+            .arenas
+            .get_mut(&arena_id)
+            .ok_or(MemoryError::UnknownArena(arena_id))?;
+        match &mut arena.storage {
+            ArenaStorage::Owned(storage) => Ok(operation(&mut storage.as_mut_slice()[start..end])),
+            ArenaStorage::OsArena(memory) => {
+                Ok(memory.with_range_bytes_mut(start, end - start, operation)?)
+            }
+        }
     }
 
     /// Clears all payload bytes of a live allocation.
     pub fn clear(&mut self, allocation: HeapAllocation) -> Result<(), MemoryError> {
-        self.allocation_bytes_mut(allocation)?.fill(0);
+        self.with_allocation_bytes_mut(allocation, |bytes| bytes.fill(0))?;
         Ok(())
     }
 
@@ -851,14 +980,14 @@ mod tests {
             .expect("aligned arena");
 
         let arena = manager.arenas.get(&ArenaId::new(4)).expect("arena");
-        assert_eq!(arena.storage.address() % 256, 0);
+        assert_eq!(arena.storage.address().unwrap() % 256, 0);
         assert_eq!(manager.arena_alignment(ArenaId::new(4)).unwrap(), 256);
 
         manager
             .add_arena(ArenaId::new(5), 512)
             .expect("second arena");
         let arena = manager.arenas.get(&ArenaId::new(4)).expect("stable arena");
-        assert_eq!(arena.storage.address() % 256, 0);
+        assert_eq!(arena.storage.address().unwrap() % 256, 0);
     }
 
     #[test]
@@ -1104,6 +1233,72 @@ mod tests {
         );
         manager.destroy_heap(HeapId::new(1)).unwrap();
         manager.remove_arena(ArenaId::new(0)).unwrap();
+    }
+
+    #[test]
+    fn memory_manager_can_build_root_heaps_over_an_os_arena_reservation() {
+        use crate::os_arena::{OsArenaError, OsArenaId, OsArenaManager};
+
+        let mut os_arenas = OsArenaManager::new();
+        os_arenas
+            .add_arena(OsArenaId::Main, 4096, 256)
+            .expect("Main arena");
+        let reservation = os_arenas
+            .allocate_low(OsArenaId::Main, 1024, 64)
+            .expect("shared root-heap backing");
+        let observer = os_arenas
+            .memory_view(reservation)
+            .expect("independent observation view");
+        let root_view = os_arenas
+            .memory_view(reservation)
+            .expect("memory manager view");
+
+        let mut manager = MemoryManager::new(8).expect("heap manager");
+        manager
+            .add_arena_from_os_memory(ArenaId::new(9), root_view)
+            .expect("register shared root arena");
+        manager
+            .create_root_heap(
+                HeapId::new(9),
+                ArenaId::new(9),
+                1024,
+                4,
+                AllocationDirection::Low,
+            )
+            .expect("create root heap on OS bytes");
+        let allocation = manager
+            .allocate(HeapId::new(9), 26, 4, AllocationDirection::Low)
+            .expect("allocate from shared root heap");
+
+        manager
+            .with_allocation_bytes_mut(allocation, |bytes| {
+                bytes.copy_from_slice(b"OS arena shared heap data!");
+            })
+            .expect("write shared bytes");
+        let copied = observer
+            .with_bytes(|bytes| {
+                bytes[allocation.offset_in_arena()
+                    ..allocation.offset_in_arena() + allocation.size()]
+                    .to_vec()
+            })
+            .expect("read the same physical region");
+        assert_eq!(copied, b"OS arena shared heap data!");
+        assert_eq!(
+            manager.allocation_bytes(allocation),
+            Err(MemoryError::ExternalBackingRequiresScopedAccess)
+        );
+
+        manager.free(allocation).unwrap();
+        manager.destroy_heap(HeapId::new(9)).unwrap();
+        manager.remove_arena(ArenaId::new(9)).unwrap();
+        assert!(matches!(
+            os_arenas.release(reservation),
+            Err(OsArenaError::AllocationHasActiveViews { .. })
+        ));
+        drop(observer);
+        os_arenas
+            .release(reservation)
+            .expect("OS reservation released after manager and observer drop");
     }
 
     #[test]

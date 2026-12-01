@@ -36,6 +36,7 @@ O crate `arkeon-ds-services` fornece:
 - alinhamento físico padrão de 64 bytes, com opção de configurar uma garantia maior por arena;
 - rejeição de reservas/alocações cujo alinhamento solicitado exceda a garantia física da arena;
 - heaps-raiz que reservam regiões nas arenas;
+- arenas de heaps também podem usar uma reserva ativa do OsArenaManager como backing físico, com validação de propriedade e leitura/escrita por operações escopadas; PlatinumHeapSystem permite criar um heap-raiz sobre essa mesma reserva OS;
 - heaps-filhos que reservam regiões no heap-pai;
 - alocação de baixa e alta extremidade;
 - alinhamento explícito por potência de dois;
@@ -68,7 +69,7 @@ Esta etapa ainda não fornece:
 - equivalência integral com o `MemoryBlock` do upstream: o wrapper modela o comprimento de 16 bytes e o byte do heap ID no offset 12, mas ainda não espelha o bitfield C completo nem expõe o header como ponteiro;
 - equivalência binária/comportamental com o NNS FndExpHeap original: o modelo `ExpHeapManager` oferece alocação alinhada low/high, tradução da convenção de sinal observada nos chamadores Platinum, liberação arbitrária, coalescência, redução de alocações e consultas básicas. Ainda não reproduz cabeçalhos/listas internos, política exata de seleção, crescimento/redimensionamento NNS completo, group IDs, liberação por grupo, callbacks, estatísticas completas ou ABI;
 - ABI/semântica completa de `OS_InitAlloc`, `OS_AllocFromMainArenaLo/Hi`, `OS_AllocFromMainExArenaLo/Hi` e funções de retorno; o modelo de cursores atual é uma fundação hospedeira segura, não substituto da implementação OS original;
-- compartilhamento do mesmo backing físico entre a arena OS e os heaps-raiz: `preSize` e o bloco de metadados agora ocupam reservas sucessivas na mesma região Main quando ela é fornecida ao runtime, mas os heaps-raiz de `PlatinumHeapSystem` ainda usam backing separado;
+- integração automática dos templates de `Heap_InitSystem` com reservas de heaps-raiz na arena Main/MainEx: MemoryManager e PlatinumHeapSystem já aceitam reservas OS como backing físico, mas PlatinumHeapRuntime ainda recebe tabelas/backends preparados e não cria automaticamente cada heap-raiz a partir dos templates;
 - heap atual por arena/thread, desativação de interrupções, IRQ ou scheduler;
 - preenchimento dos arrays de ponteiros com handles NNS reais: o bloco físico já pode residir na arena Main e o runtime sincroniza seus índices/contadores, mas todos os ponteiros permanecem nulos até haver handles NNS reais e ABI confirmada.
 
@@ -78,7 +79,7 @@ A API pública continua usando offsets e handles em vez de ponteiros crus para m
 
 1. Completar a superfície de arenas OS, incluindo contratos de `OS_InitAlloc`/`OS_CreateHeap`, cursores e rotinas de retorno.
 2. Obter/validar uma especificação verificável do NNS FndExpHeap (listas de MBlocks, política de seleção, metadados, group IDs, callbacks e resize), confrontá-la com `ExpHeapManager` e só então implementar a semântica/ABI exata exigida pelos chamadores de Platinum.
-3. Unificar o backing físico da arena OS e do backend de heaps-raiz (`MemoryManager`/`PlatinumHeapSystem`); depois substituir slots nulos por handles/ponteiros válidos somente quando existir backend NNS com ABI confirmada; manter a verificação C como teste de contrato.
+3. Conectar os templates de `Heap_InitSystem` ao novo caminho de heap-raiz em reservas OS, com a sequência Main low/MainEx high e rollback; depois substituir slots nulos por handles/ponteiros válidos somente quando existir backend NNS com ABI confirmada; manter a verificação C como teste de contrato.
 4. Completar a representação do `MemoryBlock` e o comportamento de criação/destruição de heaps, incluindo contadores e semântica de falha.
 5. Conectar somente os primeiros símbolos usados pelo caminho de boot, mantendo símbolo ausente como erro explícito.
 6. Testar chamadas C reais de Platinum em host antes de integrar outras unidades.

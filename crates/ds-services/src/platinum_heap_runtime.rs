@@ -378,7 +378,9 @@ impl PlatinumHeapRuntime {
         Ok(())
     }
 
-    /// Borrows payload bytes after confirming that the logical ID still maps to the owner.
+    /// Borrows payload bytes in an internally owned host arena.
+    ///
+    /// For an OS-backed arena, use with_payload_bytes to keep the backing lock scoped.
     pub fn payload_bytes(
         &self,
         allocation: PlatinumHeapRuntimeAllocation,
@@ -387,7 +389,9 @@ impl PlatinumHeapRuntime {
         Ok(self.backend.payload_bytes(allocation.backing)?)
     }
 
-    /// Mutably borrows payload bytes after validating the logical-to-backend mapping.
+    /// Mutably borrows payload bytes in an internally owned host arena.
+    ///
+    /// For an OS-backed arena, use with_payload_bytes_mut to keep the backing lock scoped.
     pub fn payload_bytes_mut(
         &mut self,
         allocation: PlatinumHeapRuntimeAllocation,
@@ -396,12 +400,36 @@ impl PlatinumHeapRuntime {
         Ok(self.backend.payload_bytes_mut(allocation.backing)?)
     }
 
+    /// Runs a read-only operation over payload bytes, including shared OS-backed heaps.
+    pub fn with_payload_bytes<R>(
+        &self,
+        allocation: PlatinumHeapRuntimeAllocation,
+        operation: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, PlatinumHeapRuntimeError> {
+        self.validate_allocation_mapping(allocation)?;
+        Ok(self
+            .backend
+            .with_payload_bytes(allocation.backing, operation)?)
+    }
+
+    /// Runs an exclusive operation over payload bytes, including shared OS-backed heaps.
+    pub fn with_payload_bytes_mut<R>(
+        &mut self,
+        allocation: PlatinumHeapRuntimeAllocation,
+        operation: impl FnOnce(&mut [u8]) -> R,
+    ) -> Result<R, PlatinumHeapRuntimeError> {
+        self.validate_allocation_mapping(allocation)?;
+        Ok(self
+            .backend
+            .with_payload_bytes_mut(allocation.backing, operation)?)
+    }
+
     /// Clears only the payload bytes, preserving the private ownership header.
     pub fn clear(
         &mut self,
         allocation: PlatinumHeapRuntimeAllocation,
     ) -> Result<(), PlatinumHeapRuntimeError> {
-        self.payload_bytes_mut(allocation)?.fill(0);
+        self.with_payload_bytes_mut(allocation, |bytes| bytes.fill(0))?;
         Ok(())
     }
 
@@ -696,6 +724,81 @@ mod tests {
     }
 
     #[test]
+    fn runtime_uses_a_mainex_backed_root_heap_and_main_metadata_region() {
+        let mut os_arenas = OsArenaManager::new();
+        os_arenas
+            .add_arena(OsArenaId::Main, 8192, 256)
+            .expect("Main arena");
+        os_arenas
+            .add_arena(OsArenaId::MainEx, 2048, 256)
+            .expect("MainEx arena");
+        let root_reservation = os_arenas
+            .allocate_high(OsArenaId::MainEx, 1024, 64)
+            .expect("MainEx root heap storage");
+        let observer = os_arenas
+            .memory_view(root_reservation)
+            .expect("observe root heap backing");
+
+        let mut backend = PlatinumHeapSystem::new(16).expect("backend");
+        backend
+            .add_arena_from_os_reservation(ArenaId::new(0), &os_arenas, root_reservation)
+            .expect("register shared MainEx backing");
+        backend
+            .create_root_heap(HeapId::new(10), ArenaId::new(0), 1024)
+            .expect("root heap on MainEx");
+        let layout = PlatinumHeapInitLayout::calculate_for_pointer_size(1, 30, 257, 4)
+            .expect("table layout");
+        let tables =
+            PlatinumHeapTableState::initialize(layout, &[HeapId::new(10)]).expect("root tables");
+
+        let mut runtime =
+            PlatinumHeapRuntime::new_with_os_arenas(backend, tables, os_arenas)
+                .expect("runtime with external root heap");
+        let pre_size = runtime.pre_size_reservation().expect("preSize reservation");
+        let metadata = runtime
+            .metadata_reservation()
+            .expect("metadata reservation");
+        assert_eq!(pre_size.arena(), OsArenaId::Main);
+        assert_eq!(pre_size.size(), 260);
+        assert_eq!(metadata.arena(), OsArenaId::Main);
+        assert_eq!(
+            runtime
+                .os_arena_stats(OsArenaId::MainEx)
+                .expect("MainEx stats")
+                .high_allocation_count(),
+            1
+        );
+
+        let allocation = runtime.allocate(0, 32).expect("root payload");
+        runtime
+            .with_payload_bytes_mut(allocation, |bytes| {
+                bytes.copy_from_slice(b"Runtime and OS share these bytes");
+            })
+            .expect("write through runtime");
+        let copied = observer
+            .with_bytes(|bytes| {
+                bytes[allocation.payload_offset_in_arena()
+                    ..allocation.payload_offset_in_arena() + allocation.size()]
+                    .to_vec()
+            })
+            .expect("inspect MainEx backing");
+        assert_eq!(copied, b"Runtime and OS share these bytes");
+        let round_trip = runtime
+            .with_payload_bytes(allocation, <[u8]>::to_vec)
+            .expect("read through runtime");
+        assert_eq!(round_trip, copied);
+        runtime
+            .clear(allocation)
+            .expect("clear payload in OS-backed root heap");
+        let cleared = runtime
+            .with_payload_bytes(allocation, <[u8]>::to_vec)
+            .expect("read cleared payload");
+        assert_eq!(cleared, [0; 32]);
+        runtime.verify_init_block().expect("Main metadata still valid");
+        runtime.free(allocation).expect("free root payload");
+    }
+
+    #[test]
     fn separates_logical_heap_ids_from_backend_handles() {
         let mut runtime = runtime_with_root(30);
         runtime
@@ -711,13 +814,14 @@ mod tests {
             .verify_init_block()
             .expect("C verifier sees synchronized block");
         runtime
-            .payload_bytes_mut(allocation)
-            .unwrap()
-            .copy_from_slice(b"Arkeon Runtime Heap!!!!!");
-        assert_eq!(
-            runtime.payload_bytes(allocation).unwrap(),
-            b"Arkeon Runtime Heap!!!!!"
-        );
+            .with_payload_bytes_mut(allocation, |bytes| {
+                bytes.copy_from_slice(b"Arkeon Runtime Heap!!!!!");
+            })
+            .unwrap();
+        let payload = runtime
+            .with_payload_bytes(allocation, <[u8]>::to_vec)
+            .unwrap();
+        assert_eq!(payload, b"Arkeon Runtime Heap!!!!!");
         assert_eq!(
             runtime.destroy_dynamic_heap(7),
             Err(PlatinumHeapTableError::HeapHasAllocations {
