@@ -5,7 +5,13 @@
 //! antes de serem conectadas à ABI C do NitroSDK/NitroSystem.
 
 pub mod memory;
+pub mod platinum_heap;
 
 pub use memory::{
     AllocationDirection, ArenaId, HeapAllocation, HeapId, MemoryError, MemoryManager,
+};
+
+pub use platinum_heap::{
+    PLATINUM_HEAP_BLOCK_HEADER_SIZE, PlatinumHeapAllocation, PlatinumHeapError,
+    PlatinumHeapSystem,
 };
