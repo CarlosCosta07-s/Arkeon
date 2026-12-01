@@ -178,12 +178,17 @@ impl Display for ExpHeapError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::ZeroCapacity => formatter.write_str("expandable heap capacity must be non-zero"),
-            Self::ZeroSize => formatter.write_str("expandable heap allocation size must be non-zero"),
+            Self::ZeroSize => {
+                formatter.write_str("expandable heap allocation size must be non-zero")
+            },
             Self::InvalidAlignment(alignment) => {
                 write!(formatter, "invalid expandable heap alignment {alignment}")
             }
             Self::StorageAllocationFailed { size } => {
-                write!(formatter, "could not allocate {size} bytes for expandable heap")
+                write!(
+                    formatter,
+                    "could not allocate {size} bytes for expandable heap"
+                )
             }
             Self::AlignmentTooLarge {
                 heap,
@@ -216,7 +221,10 @@ impl Display for ExpHeapError {
                 formatter.write_str("expandable heap allocation identifiers exhausted")
             }
             Self::HeapMetadataCorrupt(heap) => {
-                write!(formatter, "{heap:?} expandable heap free-range metadata is inconsistent")
+                write!(
+                    formatter,
+                    "{heap:?} expandable heap free-range metadata is inconsistent"
+                )
             }
         }
     }
@@ -262,12 +270,7 @@ impl ExpHeap {
         ExpHeapStats {
             capacity: self.storage.capacity(),
             total_free_size: self.free_ranges.values().copied().sum(),
-            largest_free_block: self
-                .free_ranges
-                .values()
-                .copied()
-                .max()
-                .unwrap_or_default(),
+            largest_free_block: self.free_ranges.values().copied().max().unwrap_or_default(),
             allocation_count: self.active.len(),
             free_block_count: self.free_ranges.len(),
         }
@@ -377,8 +380,7 @@ impl ExpHeap {
             .checked_add(size)
             .ok_or(ExpHeapError::HeapMetadataCorrupt(heap))?;
 
-        if let Some((&previous_start, &previous_size)) =
-            self.free_ranges.range(..start).next_back()
+        if let Some((&previous_start, &previous_size)) = self.free_ranges.range(..start).next_back()
         {
             let previous_end = previous_start
                 .checked_add(previous_size)
@@ -501,10 +503,7 @@ impl ExpHeapManager {
     }
 
     /// Returns a shared byte view of a live allocation's payload.
-    pub fn allocation_bytes(
-        &self,
-        allocation: ExpHeapAllocation,
-    ) -> Result<&[u8], ExpHeapError> {
+    pub fn allocation_bytes(&self, allocation: ExpHeapAllocation) -> Result<&[u8], ExpHeapError> {
         let (heap, start, end) = self.validate_allocation(allocation)?;
         let state = self
             .heaps
@@ -637,9 +636,7 @@ fn align_down(value: usize, alignment: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        DEFAULT_EXP_HEAP_ALIGNMENT, ExpHeapError, ExpHeapManager, ExpHeapSide,
-    };
+    use super::{DEFAULT_EXP_HEAP_ALIGNMENT, ExpHeapError, ExpHeapManager, ExpHeapSide};
 
     fn manager_with_heap(capacity: usize) -> (ExpHeapManager, super::ExpHeapId) {
         let mut manager = ExpHeapManager::new();
@@ -653,7 +650,9 @@ mod tests {
     fn allocates_from_both_ends_with_requested_alignment() {
         let (mut manager, heap) = manager_with_heap(1024);
         let low = manager.allocate_low(heap, 73, 16).expect("low allocation");
-        let high = manager.allocate_high(heap, 91, 32).expect("high allocation");
+        let high = manager
+            .allocate_high(heap, 91, 32)
+            .expect("high allocation");
 
         assert_eq!(low.offset() % 16, 0);
         assert_eq!(high.offset() % 32, 0);
@@ -808,10 +807,7 @@ mod tests {
         );
         manager.free(allocation).unwrap();
         manager.destroy_heap(heap).unwrap();
-        assert_eq!(
-            manager.stats(heap),
-            Err(ExpHeapError::UnknownHeap(heap))
-        );
+        assert_eq!(manager.stats(heap), Err(ExpHeapError::UnknownHeap(heap)));
     }
 
     #[test]
@@ -824,10 +820,7 @@ mod tests {
             .allocation_bytes_mut(first)
             .unwrap()
             .copy_from_slice(b"Arkeon ExpHeap!!");
-        manager
-            .allocation_bytes_mut(second)
-            .unwrap()
-            .fill(0xA5);
+        manager.allocation_bytes_mut(second).unwrap().fill(0xA5);
         manager.clear(first).unwrap();
 
         assert_eq!(manager.allocation_bytes(first).unwrap(), &[0; 16]);
@@ -838,7 +831,9 @@ mod tests {
     fn heap_ids_are_not_reused_after_destruction() {
         let (mut manager, first) = manager_with_heap(128);
         manager.destroy_heap(first).unwrap();
-        let second = manager.create_heap(128, DEFAULT_EXP_HEAP_ALIGNMENT).unwrap();
+        let second = manager
+            .create_heap(128, DEFAULT_EXP_HEAP_ALIGNMENT)
+            .unwrap();
         assert_ne!(first, second);
         assert!(second.get() > first.get());
     }
