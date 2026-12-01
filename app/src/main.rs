@@ -1,3 +1,9 @@
+//! Inicializador de linha de comando do Arkeon.
+//!
+//! Valida o cartucho Nintendo DS e abre as tabelas NitroFS sem carregar
+//! antecipadamente o conteúdo completo da ROM. A execução do jogo ainda será
+//! conectada ao runtime nativo em etapas posteriores.
+
 use std::env;
 use std::fs::File;
 use std::path::Path;
