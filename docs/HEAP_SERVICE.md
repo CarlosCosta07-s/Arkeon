@@ -51,7 +51,8 @@ O crate `arkeon-ds-services` fornece:
 - um `PlatinumHeapTableState` que materializa as cinco estruturas como vetores Rust tipados, instala os handles-raiz, mapeia IDs lógicos, registra/remove slots dinâmicos com tokens opacos e controla contadores de alocação por heap;
 - um `PlatinumHeapRuntime` que coordena a tabela com `PlatinumHeapSystem`: separa o ID lógico gravado no header do handle físico do backend, atualiza contadores em alocação/liberação, preflight de destruição e rollback quando o registro de heap filho falha;
 - uma fixture C independente no crate `arkeon-ffi-probe` que mede, com `sizeof(void *)` e `size_t` do compilador atual, os offsets/tamanhos das cinco tabelas de `Heap_InitSystem` e compara o resultado com `PlatinumHeapInitLayout`;
-- um `PlatinumHeapInitBlock` que reserva um único bloco físico estável e alinhado, pede ao C para inicializar os arrays contíguos, sincroniza os índices/contadores lógicos e deixa os slots de ponteiro nulos até existir um backend NNS real; a fixture C verifica o conteúdo do mesmo bloco;
+- um `PlatinumHeapInitBlock` que reserva um único bloco físico estável e alinhado com a largura de ponteiro do processo hospedeiro, pede ao C para inicializar os arrays contíguos e sincroniza os índices/contadores lógicos mesmo quando a tabela lógica foi planejada em 32 bits;
+- um `PlatinumHeapRuntime` que possui esse bloco físico e o atualiza após cada criação/destruição de heap dinâmico e alocação/liberação, com verificação C do estado sincronizado;
 - acesso ao payload sem expor os metadados privados;
 - testes sintéticos para alinhamento, duas direções de alocação, alocação aninhada, coalescência, OOM, dupla liberação, handles incorretos, propriedade do header e destruição segura.
 
@@ -66,7 +67,7 @@ Esta etapa ainda não fornece:
 - equivalência binária/comportamental com o NNS FndExpHeap original: o modelo `ExpHeapManager` oferece alocação alinhada low/high, tradução da convenção de sinal observada nos chamadores Platinum, liberação arbitrária, coalescência, redução de alocações e consultas básicas. Ainda não reproduz cabeçalhos/listas internos, política exata de seleção, crescimento/redimensionamento NNS completo, group IDs, liberação por grupo, callbacks, estatísticas completas ou ABI;
 - ABI/semântica completa de `OS_InitAlloc`, `OS_AllocFromMainArenaLo/Hi`, `OS_AllocFromMainExArenaLo/Hi` e funções de retorno; o modelo de cursores atual é uma fundação hospedeira segura, não substituto da implementação OS original;
 - heap atual por arena/thread, desativação de interrupções, IRQ ou scheduler;
-- preenchimento dos arrays de ponteiros com handles NNS reais e reserva do `preSize` na arena OS: `PlatinumHeapInitBlock` já aloca o bloco contíguo e valida os arrays pelo C, mas todos os ponteiros permanecem nulos; a reserva separada `preSize` e os heaps NNS reais ainda não estão ligados ao bloco.
+- preenchimento dos arrays de ponteiros com handles NNS reais e reserva do `preSize` na arena OS: o runtime sincroniza os campos lógicos do bloco contíguo, mas todos os ponteiros permanecem nulos; a reserva separada `preSize` e os heaps NNS reais ainda não estão ligados ao bloco.
 
 A API pública continua usando offsets e handles em vez de ponteiros crus para manter a propriedade verificável. O backing já possui alinhamento físico explícito e endereço estável; a futura ponte C poderá consumi-lo somente dentro de uma fronteira privada, com duração de ponteiros controlada, metadados de propriedade compatíveis com o jogo, contrato exato de cada símbolo e testes de ABI. A existência do backing alinhado não significa que a ABI do NitroSDK/NitroSystem já esteja implementada.
 

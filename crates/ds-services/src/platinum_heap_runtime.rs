@@ -8,6 +8,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::memory::HeapId;
 use crate::platinum_heap::{PlatinumHeapAllocation, PlatinumHeapError, PlatinumHeapSystem};
+use crate::platinum_heap_init_block::{PlatinumHeapInitBlock, PlatinumHeapInitBlockError};
 use crate::platinum_heap_table::{
     PlatinumHeapTableError, PlatinumHeapTableState, PlatinumSubheapBacking,
 };
@@ -21,6 +22,8 @@ pub enum PlatinumHeapRuntimeError {
     Table(PlatinumHeapTableError),
     /// The game-visible logical heap ID does not fit its 8-bit allocation header.
     LogicalHeapIdOutOfRange(u16),
+    /// The native-layout physical table block could not be synchronized.
+    InitBlock(PlatinumHeapInitBlockError),
     /// A table update failed and rolling back the backend operation also failed.
     RollbackFailed {
         /// Original table error.
@@ -39,6 +42,7 @@ impl Display for PlatinumHeapRuntimeError {
                 f,
                 "logical heap ID {id} cannot fit Platinum's 8-bit allocation header"
             ),
+            Self::InitBlock(error) => Display::fmt(error, f),
             Self::RollbackFailed {
                 table_error,
                 rollback_error,
@@ -56,6 +60,7 @@ impl Error for PlatinumHeapRuntimeError {
             Self::Backend(error) => Some(error),
             Self::Table(error) => Some(error),
             Self::LogicalHeapIdOutOfRange(_) => None,
+            Self::InitBlock(error) => Some(error),
             Self::RollbackFailed { table_error, .. } => Some(table_error),
         }
     }
@@ -69,6 +74,11 @@ impl From<PlatinumHeapError> for PlatinumHeapRuntimeError {
 impl From<PlatinumHeapTableError> for PlatinumHeapRuntimeError {
     fn from(value: PlatinumHeapTableError) -> Self {
         Self::Table(value)
+    }
+}
+impl From<PlatinumHeapInitBlockError> for PlatinumHeapRuntimeError {
+    fn from(value: PlatinumHeapInitBlockError) -> Self {
+        Self::InitBlock(value)
     }
 }
 
@@ -107,6 +117,7 @@ impl PlatinumHeapRuntimeAllocation {
 pub struct PlatinumHeapRuntime {
     backend: PlatinumHeapSystem,
     tables: PlatinumHeapTableState,
+    init_block: PlatinumHeapInitBlock,
 }
 
 impl PlatinumHeapRuntime {
@@ -121,7 +132,27 @@ impl PlatinumHeapRuntime {
         for handle in tables.heap_handles().iter().flatten().copied() {
             backend.total_free_size(handle)?;
         }
-        Ok(Self { backend, tables })
+        let init_block = PlatinumHeapInitBlock::from_tables(&tables)?;
+        Ok(Self {
+            backend,
+            tables,
+            init_block,
+        })
+    }
+
+    /// Returns the read-only physical block using the current process pointer ABI.
+    ///
+    /// Its logical counters and indices are synchronized after each successful
+    /// allocation, free, or dynamic-heap registration/removal.
+    #[must_use]
+    pub const fn init_block(&self) -> &PlatinumHeapInitBlock {
+        &self.init_block
+    }
+
+    /// Runs the C-side verifier against the current logical table state.
+    pub fn verify_init_block(&self) -> Result<(), PlatinumHeapRuntimeError> {
+        self.init_block.verify_against_tables(&self.tables)?;
+        Ok(())
     }
 
     /// Returns a read-only view of the five logical heap tables.
@@ -176,9 +207,11 @@ impl PlatinumHeapRuntime {
         self.tables
             .validate_dynamic_heap_destroy(logical_heap_id, backend_handle)?;
         self.backend.destroy_heap(backend_handle)?;
-        Ok(self
+        let backing = self
             .tables
-            .unregister_destroyed_dynamic_heap(logical_heap_id, backend_handle)?)
+            .unregister_destroyed_dynamic_heap(logical_heap_id, backend_handle)?;
+        self.sync_init_block()?;
+        Ok(backing)
     }
 
     /// Allocates a payload from the low end of a logical game heap.
@@ -229,6 +262,7 @@ impl PlatinumHeapRuntime {
         self.backend
             .free_for_logical_heap(header_id, backend_handle, allocation.backing)?;
         self.tables.record_free(logical)?;
+        self.sync_init_block()?;
         Ok(())
     }
 
@@ -307,7 +341,10 @@ impl PlatinumHeapRuntime {
             child_backend_handle,
             size,
         ) {
-            Ok(backing) => Ok(backing),
+            Ok(backing) => {
+                self.sync_init_block()?;
+                Ok(backing)
+            }
             Err(table_error) => match self.backend.destroy_heap(child_backend_handle) {
                 Ok(()) => Err(table_error.into()),
                 Err(rollback_error) => Err(PlatinumHeapRuntimeError::RollbackFailed {
@@ -338,10 +375,13 @@ impl PlatinumHeapRuntime {
         };
 
         match self.tables.record_allocation(logical_heap_id) {
-            Ok(_) => Ok(PlatinumHeapRuntimeAllocation {
-                logical_heap_id,
-                backing,
-            }),
+            Ok(_) => {
+                self.sync_init_block()?;
+                Ok(PlatinumHeapRuntimeAllocation {
+                    logical_heap_id,
+                    backing,
+                })
+            }
             Err(table_error) => {
                 match self
                     .backend
@@ -355,6 +395,11 @@ impl PlatinumHeapRuntime {
                 }
             }
         }
+    }
+
+    fn sync_init_block(&mut self) -> Result<(), PlatinumHeapRuntimeError> {
+        self.init_block.sync_from_tables(&self.tables)?;
+        Ok(())
     }
 
     fn validate_allocation_mapping(
@@ -419,6 +464,9 @@ mod tests {
 
         assert_eq!(allocation.logical_heap_id(), 7);
         assert_eq!(runtime.allocation_count(7), Ok(1));
+        assert_eq!(runtime.init_block().heap_index(7), Ok(2));
+        assert_eq!(runtime.init_block().allocation_count(7), Ok(1));
+        runtime.verify_init_block().expect("C verifier sees synchronized block");
         runtime
             .payload_bytes_mut(allocation)
             .unwrap()
@@ -438,8 +486,14 @@ mod tests {
 
         runtime.free(allocation).unwrap();
         assert_eq!(runtime.allocation_count(7), Ok(0));
+        assert_eq!(runtime.init_block().allocation_count(7), Ok(0));
         assert_eq!(runtime.total_free_size(7), Ok(512));
         runtime.destroy_dynamic_heap(7).unwrap();
+        assert_eq!(
+            runtime.init_block().heap_index(7),
+            Ok(runtime.init_block().layout().unallocated_heap_index())
+        );
+        runtime.verify_init_block().expect("C verifier sees final state");
         assert_eq!(
             runtime.tables().resolve(7),
             Err(PlatinumHeapTableError::HeapNotAllocated(7))

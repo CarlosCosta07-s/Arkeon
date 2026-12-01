@@ -1,8 +1,9 @@
 //! Physical, aligned representation of the five contiguous Platinum heap-init arrays.
 //!
-//! The block uses the current process pointer ABI. Its pointer arrays are initialized
-//! to C null pointers; opaque host heap IDs are never written into native pointer slots.
-//! It is still a bookkeeping image, not a set of live NitroSystem heap handles.
+//! The block uses the current process pointer ABI, independently of the pointer width
+//! used by the logical planning table. Its pointer arrays are initialized to C null
+//! pointers; opaque host heap IDs are never written into native pointer slots. It is
+//! still a bookkeeping image, not a set of live NitroSystem heap handles.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -137,14 +138,21 @@ impl PlatinumHeapInitBlock {
         Self::from_layout(layout)
     }
 
-    /// Builds the physical block and copies the logical fields from table state.
+    /// Builds a block using this process's pointer ABI and copies logical fields.
     ///
-    /// Root, parent and child pointer arrays remain null because host HeapId
-    /// values are not NNS heap handles or native addresses.
+    /// The table may have been planned for a 32-bit or 64-bit ABI. Only dimensions,
+    /// indices and counts cross this boundary; pointer slots remain null because
+    /// host HeapId values are not NNS heap handles or native addresses.
     pub fn from_tables(
         tables: &PlatinumHeapTableState,
     ) -> Result<Self, PlatinumHeapInitBlockError> {
-        let mut block = Self::from_layout(tables.layout())?;
+        let table_layout = tables.layout();
+        let native_layout = PlatinumHeapInitLayout::calculate(
+            u32::from(table_layout.template_count()),
+            u32::from(table_layout.logical_heap_count()),
+            table_layout.pre_size_requested(),
+        )?;
+        let mut block = Self::from_layout(native_layout)?;
         block.sync_from_tables(tables)?;
         Ok(block)
     }
@@ -215,14 +223,14 @@ impl PlatinumHeapInitBlock {
     }
 
     /// Copies logical indices and live-allocation counts from the typed table state.
+    ///
+    /// A 32-bit logical planning layout may feed a 64-bit host block (or vice versa),
+    /// provided the logical dimensions and pre-size contract are identical.
     pub fn sync_from_tables(
         &mut self,
         tables: &PlatinumHeapTableState,
     ) -> Result<(), PlatinumHeapInitBlockError> {
-        if tables.layout() != self.layout
-            || tables.heap_indices().len() != usize::from(self.layout.logical_heap_count())
-            || tables.allocation_counts().len() != usize::from(self.layout.logical_heap_count())
-        {
+        if !self.matches_table_dimensions(tables) {
             return Err(PlatinumHeapInitBlockError::TableLayoutMismatch);
         }
 
@@ -243,10 +251,7 @@ impl PlatinumHeapInitBlock {
         &self,
         tables: &PlatinumHeapTableState,
     ) -> Result<(), PlatinumHeapInitBlockError> {
-        if tables.layout() != self.layout
-            || tables.heap_indices().len() != usize::from(self.layout.logical_heap_count())
-            || tables.allocation_counts().len() != usize::from(self.layout.logical_heap_count())
-        {
+        if !self.matches_table_dimensions(tables) {
             return Err(PlatinumHeapInitBlockError::TableLayoutMismatch);
         }
 
@@ -297,6 +302,17 @@ impl PlatinumHeapInitBlock {
         }
 
         Ok(Self { layout, storage })
+    }
+
+    fn matches_table_dimensions(&self, tables: &PlatinumHeapTableState) -> bool {
+        let table_layout = tables.layout();
+        table_layout.template_count() == self.layout.template_count()
+            && table_layout.logical_heap_count() == self.layout.logical_heap_count()
+            && table_layout.usable_heap_slots() == self.layout.usable_heap_slots()
+            && table_layout.unallocated_heap_index() == self.layout.unallocated_heap_index()
+            && table_layout.pre_size_requested() == self.layout.pre_size_requested()
+            && tables.heap_indices().len() == usize::from(self.layout.logical_heap_count())
+            && tables.allocation_counts().len() == usize::from(self.layout.logical_heap_count())
     }
 
     fn logical_index(&self, logical_heap_id: u16) -> Result<usize, PlatinumHeapInitBlockError> {
@@ -452,6 +468,26 @@ mod tests {
         block
             .verify_against_tables(&state)
             .expect("C confirms pointer slots null");
+    }
+
+    #[test]
+    fn converts_a_32_bit_logical_plan_to_the_native_physical_pointer_layout() {
+        let layout =
+            PlatinumHeapInitLayout::calculate_for_pointer_size(2, 30, 0, 4).expect("32-bit plan");
+        let state =
+            PlatinumHeapTableState::initialize(layout, &[HeapId::new(1), HeapId::new(2)])
+                .expect("logical table");
+
+        let block = PlatinumHeapInitBlock::from_tables(&state).expect("native physical block");
+        assert_eq!(
+            block.layout().pointer_size(),
+            u8::try_from(size_of::<*const ()>()).expect("native pointer size")
+        );
+        assert_eq!(block.heap_index(0), Ok(0));
+        assert_eq!(block.heap_index(1), Ok(1));
+        block
+            .verify_against_tables(&state)
+            .expect("C verifier accepts host-width block");
     }
 
     #[test]
