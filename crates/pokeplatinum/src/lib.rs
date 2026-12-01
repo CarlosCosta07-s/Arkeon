@@ -305,6 +305,276 @@ pub fn save_data_layout_matches_rust(layout: &SaveDataLayoutInfo) -> bool {
         && layout.check_footer == check_footer
 }
 
+
+/// Calcula CRC-16/CCITT usado pelo NitroSDK em `MATH_CalcCRC16CCITT`.
+///
+/// Parâmetros do upstream: polinômio 0x1021, valor inicial 0xFFFF,
+/// processamento MSB-first, sem reflexão e sem XOR final.
+#[must_use]
+pub fn crc16_ccitt(bytes: &[u8]) -> u16 {
+    let mut crc = 0xFFFF_u16;
+    for &byte in bytes {
+        crc ^= u16::from(byte) << 8;
+        for _ in 0..8 {
+            crc = if (crc & 0x8000) != 0 {
+                crc.wrapping_shl(1) ^ 0x1021
+            } else {
+                crc.wrapping_shl(1)
+            };
+        }
+    }
+    crc
+}
+
+/// Campos estruturais de um footer de bloco Normal/Boxes já verificado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveBlockFooter {
+    /// Contador global de gravações.
+    pub save_counter: u32,
+    /// Contador da gravação deste bloco.
+    pub block_counter: u32,
+    /// Tamanho lógico do bloco, incluindo o footer.
+    pub size: u32,
+    /// Assinatura de setor definida pelo NitroSDK.
+    pub signature: u32,
+    /// Identificador do bloco Normal ou Boxes.
+    pub save_block_id: u8,
+    /// CRC16 do conteúdo do bloco anterior ao footer.
+    pub checksum: u16,
+}
+
+impl SaveBlockFooter {
+    /// Analisa um bloco já reconstruído para seu tamanho lógico exato e valida
+    /// layout, tamanho, assinatura, ID e CRC16 usando o contrato de Platinum.
+    ///
+    /// A fatia precisa começar no primeiro byte do bloco e terminar no último
+    /// byte lógico do footer. Não passe setores com padding nem um arquivo .sav
+    /// bruto: a reconstrução dos setores e a seleção da cópia ainda pertencem
+    /// ao leitor de SaveData.
+    pub fn parse(block_bytes: &[u8], expected_block_id: u8) -> Result<Self, SaveBlockFooterError> {
+        let layout = save_data_layout();
+        let rust_footer_layout = SaveDataLayoutInfo::rust_struct_layouts().0;
+        if layout.block_footer != rust_footer_layout {
+            return Err(SaveBlockFooterError::LayoutMismatch {
+                c_layout: layout.block_footer,
+                rust_layout: rust_footer_layout,
+            });
+        }
+
+        let footer_size = layout.block_footer.size;
+        if block_bytes.len() < footer_size {
+            return Err(SaveBlockFooterError::BlockTooShort {
+                actual: block_bytes.len(),
+                required: footer_size,
+            });
+        }
+
+        let actual_size = u32::try_from(block_bytes.len()).map_err(|_| {
+            SaveBlockFooterError::BlockTooLarge {
+                actual: block_bytes.len(),
+            }
+        })?;
+        let footer_start = block_bytes.len() - footer_size;
+        let footer = &block_bytes[footer_start..];
+
+        let save_counter = read_u32_le(footer, layout.block_footer.save_counter_offset)
+            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+                offset: layout.block_footer.save_counter_offset,
+                width: 4,
+                footer_size,
+            })?;
+        let block_counter = read_u32_le(footer, layout.block_footer.block_counter_offset)
+            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+                offset: layout.block_footer.block_counter_offset,
+                width: 4,
+                footer_size,
+            })?;
+        let declared_size = read_u32_le(footer, layout.block_footer.size_offset)
+            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+                offset: layout.block_footer.size_offset,
+                width: 4,
+                footer_size,
+            })?;
+        let signature = read_u32_le(footer, layout.block_footer.signature_offset)
+            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+                offset: layout.block_footer.signature_offset,
+                width: 4,
+                footer_size,
+            })?;
+        let save_block_id = *footer
+            .get(layout.block_footer.save_block_id_offset)
+            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+                offset: layout.block_footer.save_block_id_offset,
+                width: 1,
+                footer_size,
+            })?;
+        let checksum = read_u16_le(footer, layout.block_footer.checksum_offset)
+            .ok_or(SaveBlockFooterError::InvalidFieldOffset {
+                offset: layout.block_footer.checksum_offset,
+                width: 2,
+                footer_size,
+            })?;
+
+        if declared_size != actual_size {
+            return Err(SaveBlockFooterError::SizeMismatch {
+                declared: declared_size,
+                actual: actual_size,
+            });
+        }
+
+        if signature != layout.constants.sector_signature {
+            return Err(SaveBlockFooterError::SignatureMismatch {
+                found: signature,
+                expected: layout.constants.sector_signature,
+            });
+        }
+
+        if save_block_id != expected_block_id {
+            return Err(SaveBlockFooterError::BlockIdMismatch {
+                found: save_block_id,
+                expected: expected_block_id,
+            });
+        }
+
+        let computed_checksum = crc16_ccitt(&block_bytes[..footer_start]);
+        if checksum != computed_checksum {
+            return Err(SaveBlockFooterError::ChecksumMismatch {
+                stored: checksum,
+                computed: computed_checksum,
+            });
+        }
+
+        Ok(Self {
+            save_counter,
+            block_counter,
+            size: declared_size,
+            signature,
+            save_block_id,
+            checksum,
+        })
+    }
+}
+
+fn read_u16_le(bytes: &[u8], offset: usize) -> Option<u16> {
+    let end = offset.checked_add(2)?;
+    let field = bytes.get(offset..end)?;
+    Some(u16::from_le_bytes([field[0], field[1]]))
+}
+
+fn read_u32_le(bytes: &[u8], offset: usize) -> Option<u32> {
+    let end = offset.checked_add(4)?;
+    let field = bytes.get(offset..end)?;
+    Some(u32::from_le_bytes([field[0], field[1], field[2], field[3]]))
+}
+
+/// Erros de validação estrutural e de checksum do footer de SaveData.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveBlockFooterError {
+    /// O layout C do upstream divergiu da representação Rust.
+    LayoutMismatch {
+        /// Layout medido no compilador C.
+        c_layout: SaveBlockFooterLayout,
+        /// Layout da representação Rust.
+        rust_layout: SaveBlockFooterLayout,
+    },
+    /// O buffer não contém nem mesmo o footer completo.
+    BlockTooShort {
+        /// Bytes recebidos.
+        actual: usize,
+        /// Bytes mínimos necessários.
+        required: usize,
+    },
+    /// O tamanho lógico não cabe no campo u32 do upstream.
+    BlockTooLarge {
+        /// Tamanho recebido.
+        actual: usize,
+    },
+    /// O campo size do footer difere do tamanho da fatia.
+    SizeMismatch {
+        /// Tamanho informado pelo footer.
+        declared: u32,
+        /// Tamanho lógico da fatia.
+        actual: u32,
+    },
+    /// A assinatura não corresponde ao valor do NitroSDK.
+    SignatureMismatch {
+        /// Assinatura lida.
+        found: u32,
+        /// Assinatura esperada.
+        expected: u32,
+    },
+    /// O ID do footer não corresponde ao bloco esperado.
+    BlockIdMismatch {
+        /// ID lido.
+        found: u8,
+        /// ID esperado.
+        expected: u8,
+    },
+    /// O campo excede os limites do footer segundo o layout medido.
+    InvalidFieldOffset {
+        /// Offset inválido.
+        offset: usize,
+        /// Largura do campo.
+        width: usize,
+        /// Tamanho medido do footer.
+        footer_size: usize,
+    },
+    /// CRC16 armazenado diferente do checksum calculado.
+    ChecksumMismatch {
+        /// CRC16 do footer.
+        stored: u16,
+        /// CRC16 calculado sobre o bloco antes do footer.
+        computed: u16,
+    },
+}
+
+impl Display for SaveBlockFooterError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LayoutMismatch {
+                c_layout,
+                rust_layout,
+            } => write!(
+                formatter,
+                "layout SaveBlockFooter incompatível entre C ({c_layout:?}) e Rust ({rust_layout:?})"
+            ),
+            Self::BlockTooShort { actual, required } => write!(
+                formatter,
+                "bloco SaveData truncado: {actual} bytes disponíveis, {required} necessários"
+            ),
+            Self::BlockTooLarge { actual } => {
+                write!(formatter, "bloco SaveData possui {actual} bytes e excede o limite u32")
+            }
+            Self::SizeMismatch { declared, actual } => write!(
+                formatter,
+                "tamanho do footer divergente: declarado {declared}, recebido {actual}"
+            ),
+            Self::SignatureMismatch { found, expected } => write!(
+                formatter,
+                "assinatura de SaveData inválida: {found:#010x}, esperada {expected:#010x}"
+            ),
+            Self::BlockIdMismatch { found, expected } => write!(
+                formatter,
+                "ID de bloco SaveData inválido: {found}, esperado {expected}"
+            ),
+            Self::InvalidFieldOffset {
+                offset,
+                width,
+                footer_size,
+            } => write!(
+                formatter,
+                "campo de footer fora dos limites: offset {offset}, largura {width}, footer {footer_size}"
+            ),
+            Self::ChecksumMismatch { stored, computed } => write!(
+                formatter,
+                "CRC16 de SaveData inválido: armazenado {stored:#06x}, calculado {computed:#06x}"
+            ),
+        }
+    }
+}
+
+impl Error for SaveBlockFooterError {}
+
 /// Visualização limitada de uma entrada PlayerSave já isolada pelo leitor de save.
 ///
 /// Não procura a página no arquivo bruto, não valida footers de setores e não
@@ -627,9 +897,116 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::{
-        CoinCase, CoinSetError, MAX_COINS, PlayerSaveLayoutInfo, PlayerSaveView,
-        PlayerSaveViewError, player_save_layout, save_data_layout, save_data_layout_matches_rust,
+        crc16_ccitt, save_data_layout, save_data_layout_matches_rust, CoinCase,
+        CoinSetError, MAX_COINS, PlayerSaveLayoutInfo, PlayerSaveView, PlayerSaveViewError,
+        SaveBlockFooter, SaveBlockFooterError, player_save_layout,
     };
+
+
+    fn synthetic_save_block(block_id: u8) -> Vec<u8> {
+        let layout = save_data_layout();
+        let footer_layout = layout.block_footer;
+        let mut block = (0_u8..48).collect::<Vec<_>>();
+        let block_size = block.len() + footer_layout.size;
+        let mut footer = vec![0_u8; footer_layout.size];
+
+        let write_u32 = |target: &mut [u8], offset: usize, value: u32| {
+            target[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        };
+        write_u32(&mut footer, footer_layout.save_counter_offset, 12_345);
+        write_u32(&mut footer, footer_layout.block_counter_offset, 67);
+        write_u32(&mut footer, footer_layout.size_offset, block_size as u32);
+        write_u32(
+            &mut footer,
+            footer_layout.signature_offset,
+            layout.constants.sector_signature,
+        );
+        footer[footer_layout.save_block_id_offset] = block_id;
+        let checksum = crc16_ccitt(&block);
+        footer[footer_layout.checksum_offset..footer_layout.checksum_offset + 2]
+            .copy_from_slice(&checksum.to_le_bytes());
+        block.extend_from_slice(&footer);
+        block
+    }
+
+    #[test]
+    fn nitro_sdk_crc16_ccitt_matches_standard_check_vector() {
+        assert_eq!(crc16_ccitt(b"123456789"), 0x29B1);
+    }
+
+    #[test]
+    fn save_block_footer_accepts_valid_reconstructed_block() {
+        let block = synthetic_save_block(0);
+        let footer = SaveBlockFooter::parse(&block, 0).expect("footer válido");
+
+        assert_eq!(footer.save_counter, 12_345);
+        assert_eq!(footer.block_counter, 67);
+        assert_eq!(footer.size as usize, block.len());
+        assert_eq!(footer.signature, 0x2006_0623);
+        assert_eq!(footer.save_block_id, 0);
+        assert_eq!(footer.checksum, crc16_ccitt(&block[..block.len() - 20]));
+    }
+
+    #[test]
+    fn save_block_footer_rejects_truncated_block() {
+        assert_eq!(
+            SaveBlockFooter::parse(&[0_u8; 19], 0),
+            Err(SaveBlockFooterError::BlockTooShort {
+                actual: 19,
+                required: 20,
+            })
+        );
+    }
+
+    #[test]
+    fn save_block_footer_rejects_declared_size_mismatch() {
+        let mut block = synthetic_save_block(0);
+        let layout = save_data_layout().block_footer;
+        let footer_start = block.len() - layout.size;
+        block[footer_start + layout.size_offset..footer_start + layout.size_offset + 4]
+            .copy_from_slice(&1_u32.to_le_bytes());
+
+        assert_eq!(
+            SaveBlockFooter::parse(&block, 0),
+            Err(SaveBlockFooterError::SizeMismatch {
+                declared: 1,
+                actual: block.len() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn save_block_footer_rejects_wrong_signature_and_block_id() {
+        let mut block = synthetic_save_block(0);
+        let layout = save_data_layout().block_footer;
+        let footer_start = block.len() - layout.size;
+        block[footer_start + layout.signature_offset] ^= 0x01;
+
+        assert!(matches!(
+            SaveBlockFooter::parse(&block, 0),
+            Err(SaveBlockFooterError::SignatureMismatch { .. })
+        ));
+
+        let block = synthetic_save_block(1);
+        assert_eq!(
+            SaveBlockFooter::parse(&block, 0),
+            Err(SaveBlockFooterError::BlockIdMismatch {
+                found: 1,
+                expected: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn save_block_footer_rejects_checksum_mismatch() {
+        let mut block = synthetic_save_block(0);
+        block[0] ^= 0x80;
+
+        assert!(matches!(
+            SaveBlockFooter::parse(&block, 0),
+            Err(SaveBlockFooterError::ChecksumMismatch { .. })
+        ));
+    }
 
     #[test]
     fn save_metadata_c_and_rust_layouts_match() {
