@@ -751,9 +751,8 @@ mod tests {
         let tables =
             PlatinumHeapTableState::initialize(layout, &[HeapId::new(10)]).expect("root tables");
 
-        let mut runtime =
-            PlatinumHeapRuntime::new_with_os_arenas(backend, tables, os_arenas)
-                .expect("runtime with external root heap");
+        let mut runtime = PlatinumHeapRuntime::new_with_os_arenas(backend, tables, os_arenas)
+            .expect("runtime with external root heap");
         let pre_size = runtime.pre_size_reservation().expect("preSize reservation");
         let metadata = runtime
             .metadata_reservation()
@@ -794,7 +793,9 @@ mod tests {
             .with_payload_bytes(allocation, <[u8]>::to_vec)
             .expect("read cleared payload");
         assert_eq!(cleared, [0; 32]);
-        runtime.verify_init_block().expect("Main metadata still valid");
+        runtime
+            .verify_init_block()
+            .expect("Main metadata still valid");
         runtime.free(allocation).expect("free root payload");
     }
 

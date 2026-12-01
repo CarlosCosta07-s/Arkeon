@@ -344,12 +344,13 @@ impl PlatinumHeapSystem {
         let end = PLATINUM_HEAP_BLOCK_HEADER_SIZE
             .checked_add(allocation.payload_size)
             .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
-        self.memory.with_allocation_bytes(allocation.backing, |backing| {
-            let payload = backing
-                .get(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
-                .ok_or(MemoryError::InvalidAllocationHandle)?;
-            Ok(operation(payload))
-        })??
+        self.memory
+            .with_allocation_bytes(allocation.backing, |backing| {
+                let payload = backing
+                    .get(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
+                    .ok_or(MemoryError::InvalidAllocationHandle)?;
+                Ok(operation(payload))
+            })??
     }
 
     /// Runs an exclusive operation over payload bytes in owned or OS-backed memory.
@@ -440,9 +441,7 @@ impl PlatinumHeapSystem {
 
         let stored = self
             .memory
-            .with_allocation_bytes(allocation.backing, |backing| {
-                backing[HEAP_ID_HEADER_OFFSET]
-            })?;
+            .with_allocation_bytes(allocation.backing, |backing| backing[HEAP_ID_HEADER_OFFSET])?;
         if stored != logical_heap_id {
             return Err(PlatinumHeapError::InvalidAllocationHeader {
                 expected: HeapId::new(u16::from(logical_heap_id)),
@@ -571,9 +570,7 @@ mod tests {
         let reservation = os_arenas
             .allocate_low(OsArenaId::Main, 1024, 64)
             .expect("root heap storage");
-        let observer = os_arenas
-            .memory_view(reservation)
-            .expect("observer view");
+        let observer = os_arenas.memory_view(reservation).expect("observer view");
 
         let mut system = PlatinumHeapSystem::new(16).expect("heap table");
         system
@@ -618,7 +615,9 @@ mod tests {
             Err(crate::os_arena::OsArenaError::AllocationHasActiveViews { .. })
         ));
         drop(observer);
-        os_arenas.release(reservation).expect("release after view drop");
+        os_arenas
+            .release(reservation)
+            .expect("release after view drop");
     }
 
     #[test]

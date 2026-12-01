@@ -1277,8 +1277,8 @@ mod tests {
             .expect("write shared bytes");
         let copied = observer
             .with_bytes(|bytes| {
-                bytes[allocation.offset_in_arena()
-                    ..allocation.offset_in_arena() + allocation.size()]
+                bytes
+                    [allocation.offset_in_arena()..allocation.offset_in_arena() + allocation.size()]
                     .to_vec()
             })
             .expect("read the same physical region");
