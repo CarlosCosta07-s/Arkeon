@@ -488,8 +488,7 @@ impl PlatinumHeapInitBlock {
         let index = self.logical_index(logical_heap_id)?;
         let offset = self.layout.allocation_counts().offset() as usize + index * size_of::<u16>();
         self.storage.with_bytes_mut(|storage| {
-            storage[offset..offset + size_of::<u16>()]
-                .copy_from_slice(&count.to_ne_bytes());
+            storage[offset..offset + size_of::<u16>()].copy_from_slice(&count.to_ne_bytes());
         })?;
         Ok(())
     }

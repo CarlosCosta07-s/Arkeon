@@ -327,9 +327,7 @@ impl OsArenaMemory {
             .offset
             .checked_add(self.size)
             .ok_or(OsArenaError::InvalidAllocationHandle)?;
-        Ok(operation(
-            &mut storage.as_mut_slice()[self.offset..end],
-        ))
+        Ok(operation(&mut storage.as_mut_slice()[self.offset..end]))
     }
 }
 
@@ -830,7 +828,9 @@ mod tests {
             })
         );
         drop(view);
-        manager.release(allocation).expect("release after view drop");
+        manager
+            .release(allocation)
+            .expect("release after view drop");
     }
 
     #[test]

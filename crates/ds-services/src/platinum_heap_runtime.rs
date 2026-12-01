@@ -637,7 +637,10 @@ mod tests {
         assert_eq!(metadata.offset(), 0);
         assert!(runtime.init_block().is_os_arena_backed());
         assert_eq!(
-            runtime.os_arena_stats(OsArenaId::Main).unwrap().low_allocation_count(),
+            runtime
+                .os_arena_stats(OsArenaId::Main)
+                .unwrap()
+                .low_allocation_count(),
             1
         );
         runtime.verify_init_block().unwrap();
