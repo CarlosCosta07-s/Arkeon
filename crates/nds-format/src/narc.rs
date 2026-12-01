@@ -184,8 +184,7 @@ impl<'a> NarcArchive<'a> {
             let chunk_size = read_u32_le(bytes, cursor + 4);
             let chunk_size_usize = usize::try_from(chunk_size).unwrap_or(usize::MAX);
             let chunk_end = cursor.checked_add(chunk_size_usize);
-            if chunk_size_usize < CHUNK_HEADER_SIZE || chunk_end.is_none_or(|end| end > file_size)
-            {
+            if chunk_size_usize < CHUNK_HEADER_SIZE || chunk_end.is_none_or(|end| end > file_size) {
                 return Err(NarcError::InvalidChunk {
                     magic,
                     size: chunk_size,

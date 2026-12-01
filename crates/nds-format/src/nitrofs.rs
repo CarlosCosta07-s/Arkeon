@@ -430,8 +430,7 @@ fn validate_table_range(
 ) -> Result<(), NitroFsError> {
     let start = u64::from(offset);
     let end = start.checked_add(u64::from(size));
-    if size == 0 || start < NDS_HEADER_LENGTH as u64 || end.is_none_or(|value| value > image_size)
-    {
+    if size == 0 || start < NDS_HEADER_LENGTH as u64 || end.is_none_or(|value| value > image_size) {
         return Err(NitroFsError::InvalidTableRange {
             table,
             offset,
@@ -486,10 +485,7 @@ fn parse_fat(bytes: &[u8], image_size: u64) -> Result<Vec<FileExtent>, NitroFsEr
     Ok(entries)
 }
 
-fn parse_fnt(
-    bytes: &[u8],
-    fat_entries: &[FileExtent],
-) -> Result<ParsedFnt, NitroFsError> {
+fn parse_fnt(bytes: &[u8], fat_entries: &[FileExtent]) -> Result<ParsedFnt, NitroFsError> {
     if bytes.len() < DIRECTORY_ENTRY_SIZE {
         return Err(NitroFsError::DirectoryTableTooLarge {
             required: DIRECTORY_ENTRY_SIZE as u32,
@@ -705,7 +701,11 @@ fn parse_fnt(
         }
     }
 
-    Ok(ParsedFnt { files, by_path, by_id })
+    Ok(ParsedFnt {
+        files,
+        by_path,
+        by_id,
+    })
 }
 
 fn normalize_path(path: &str) -> Option<String> {
