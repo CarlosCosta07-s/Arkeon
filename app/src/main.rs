@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use arkeon_cartridge::{
     NarcArchive, NcgrFile, NclrFile, NitroFs, NitroResourceFile, NitroResourceKind,
-    decompress_nintendo_lz, decompress_nintendo_rle,
+    decompress_nintendo_huffman, decompress_nintendo_lz, decompress_nintendo_rle,
 };
 use arkeon_engine::{EngineLifecycle, EnginePhase};
 
@@ -29,6 +29,7 @@ enum DiagnosticAction {
         member_index: usize,
         decompress_lz: bool,
         decompress_rle: bool,
+        decompress_huffman: bool,
     },
 }
 
@@ -106,12 +107,13 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
                 "Erro: o índice do membro precisa ser um inteiro não negativo.".to_owned()
             })?;
 
-        let (decompress_lz, decompress_rle) = match arguments.next() {
-            None => (false, false),
-            Some(flag) if flag.to_str() == Some("--decompress-lz") => (true, false),
-            Some(flag) if flag.to_str() == Some("--decompress-rle") => (false, true),
+        let (decompress_lz, decompress_rle, decompress_huffman) = match arguments.next() {
+            None => (false, false, false),
+            Some(flag) if flag.to_str() == Some("--decompress-lz") => (true, false, false),
+            Some(flag) if flag.to_str() == Some("--decompress-rle") => (false, true, false),
+            Some(flag) if flag.to_str() == Some("--decompress-huffman") => (false, false, true),
             Some(_) => {
-                return Err("Erro: escolha somente --decompress-lz ou --decompress-rle.".to_owned());
+                return Err("Erro: escolha somente --decompress-lz, --decompress-rle ou --decompress-huffman.".to_owned());
             }
         };
         if arguments.next().is_some() {
@@ -123,6 +125,7 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
             member_index,
             decompress_lz,
             decompress_rle,
+            decompress_huffman,
         });
     }
 
@@ -136,7 +139,7 @@ fn print_usage(program: &str) {
     println!("  {program} <arquivo.nds> --list-files");
     println!("  {program} <arquivo.nds> --inspect-narc <caminho-interno>");
     println!(
-        "  {program} <arquivo.nds> --inspect-narc-member <caminho-interno> <índice> [--decompress-lz|--decompress-rle]"
+        "  {program} <arquivo.nds> --inspect-narc-member <caminho-interno> <índice> [--decompress-lz|--decompress-rle|--decompress-huffman]"
     );
 }
 
@@ -200,6 +203,7 @@ fn inspect_cartridge(
             member_index,
             decompress_lz,
             decompress_rle,
+            decompress_huffman,
         } => {
             println!();
             let archive_bytes = filesystem
@@ -225,7 +229,7 @@ fn inspect_cartridge(
             }
 
             if has_uncompressed_nitro_header(member) {
-                if decompress_lz || decompress_rle {
+                if decompress_lz || decompress_rle || decompress_huffman {
                     println!("O membro já contém um recurso Nitro descomprimido.");
                 }
                 inspect_nitro_resource(member)?;
@@ -243,10 +247,17 @@ fn inspect_cartridge(
                 println!("Bytes comprimidos consumidos: {}", decoded.input_consumed());
                 println!("Bytes finais/padding: {}", decoded.trailing_bytes());
                 inspect_nitro_resource(decoded.bytes())?;
+            } else if decompress_huffman {
+                let decoded = decompress_nintendo_huffman(member, MAX_NITRO_DECOMPRESSED_OUTPUT)?;
+                println!("Formato Huffman: {:?}", decoded.format());
+                println!("Tamanho descomprimido: {} bytes", decoded.bytes().len());
+                println!("Bytes comprimidos consumidos: {}", decoded.input_consumed());
+                println!("Bytes finais/padding: {}", decoded.trailing_bytes());
+                inspect_nitro_resource(decoded.bytes())?;
             } else {
                 println!("Decodificação automática: desativada.");
                 println!(
-                    "Use --decompress-lz ou --decompress-rle somente quando o formato tiver sido identificado."
+                    "Use --decompress-lz, --decompress-rle ou --decompress-huffman somente quando o formato tiver sido identificado."
                 );
             }
         }
@@ -420,6 +431,7 @@ mod tests {
                 member_index: 12,
                 decompress_lz: false,
                 decompress_rle: false,
+                decompress_huffman: false,
             }
         );
     }
@@ -439,6 +451,7 @@ mod tests {
                 member_index: 0,
                 decompress_lz: true,
                 decompress_rle: false,
+                decompress_huffman: false,
             }
         );
     }
@@ -458,6 +471,27 @@ mod tests {
                 member_index: 0,
                 decompress_lz: false,
                 decompress_rle: true,
+                decompress_huffman: false,
+            }
+        );
+    }
+
+    #[test]
+    fn accepts_explicit_huffman_member_inspection() {
+        let arguments = [
+            OsString::from("--inspect-narc-member"),
+            OsString::from("/a/data.narc"),
+            OsString::from("0"),
+            OsString::from("--decompress-huffman"),
+        ];
+        assert_eq!(
+            parse_action(arguments.into_iter()).expect("descomprimir membro Huffman"),
+            DiagnosticAction::InspectNarcMember {
+                archive_path: "/a/data.narc".to_owned(),
+                member_index: 0,
+                decompress_lz: false,
+                decompress_rle: false,
+                decompress_huffman: true,
             }
         );
     }
