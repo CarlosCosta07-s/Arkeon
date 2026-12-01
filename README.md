@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/branding/arkeon.svg?v=2" alt="Emblema do Arkeon: monograma A dourado sobre um portal sombrio carmesim" width="176">
+  <img src="https://raw.githubusercontent.com/CarlosCosta07-s/Arkeon/main/assets/branding/arkeon.svg?v=4533842" alt="Emblema do Arkeon: monograma A dourado sobre um portal sombrio carmesim" width="176">
 </p>
 
 <h1 align="center">Arkeon</h1>
