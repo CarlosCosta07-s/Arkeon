@@ -86,7 +86,10 @@ impl Display for CoinSetError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::AboveMaximum { requested, maximum } => {
-                write!(formatter, "saldo {requested} excede o máximo de {maximum} moedas")
+                write!(
+                    formatter,
+                    "saldo {requested} excede o máximo de {maximum} moedas"
+                )
             }
         }
     }
