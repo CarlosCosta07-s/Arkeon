@@ -70,7 +70,7 @@ A primeira unidade real do jogo integrada ao build host é `src/coins.c`, obtida
 
 A shim `nitro.h` define somente os tipos `u16`, `u32`, `BOOL`, constantes booleanas e o comportamento fail-stop de `GF_ASSERT` necessário a essa unidade. Ela não é uma implementação completa do NitroSDK. O wrapper Rust `CoinCase` expõe as seis operações por uma fronteira FFI encapsulada; as sete provas automatizadas exercitam inicialização, leitura, escrita, limite, adição, subtração e o wrap de `u16` observado na implementação upstream. O caso de overflow é mantido por equivalência, não corrigido silenciosamente.
 
-A CI executa os testes do crate em Linux x64 e Windows x64 e faz compilação cruzada/ligação para Android arm64. Isso comprova a compilação host dessa unidade e sua fronteira ABI isolada, mas não o boot do jogo, a ligação com o runtime de campo, a integração de scripts nem jogabilidade.
+A CI executa os testes do crate em Linux x64 e Windows x64 e faz compilação cruzada/ligação para Android arm64. O crate `arkeon-engine` agora depende dessa unidade e expõe `GameRuntime`/`PlayerEconomy`: aceita um campo de moedas já decodificado apenas na fase `LoadingGameData` e impede a transição a `Ready` sem o estado mínimo. Isso comprova coordenação headless e preservação das regras de Coins, mas ainda não lê nem grava o bloco SaveData, não integra os chamadores de scripts, não inicializa o campo e não representa boot ou jogabilidade.
 
 ### Experimento local já realizado
 
@@ -114,7 +114,8 @@ OpenPlatinum continuará útil para descobrir formatos e comparar comportamentos
 
 - [ ] termos de integração da fonte externa esclarecidos;
 - [x] primeira unidade upstream (`src/coins.c`) compilada e testada em um crate host separado; a conexão ao runtime maior continua pendente.
-- [ ] teste C/Rust reproduzível e integração controlada ao runtime;
+- [x] teste C/Rust reproduzível e integração controlada de Coins ao coordenador headless do runtime;
+- [ ] integração ao leitor/escritor real de SaveData e ao primeiro grupo de comandos de jogo;
 - [ ] primeira chamada de serviço DS resolvida por implementação própria;
 - [ ] loop de frame headless funcional;
 - [ ] carregamento de dados locais validado;

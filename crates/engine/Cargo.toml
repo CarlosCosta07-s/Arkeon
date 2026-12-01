@@ -3,5 +3,8 @@ name = "arkeon-engine"
 version.workspace = true
 edition.workspace = true
 
+[dependencies]
+arkeon-pokeplatinum = { path = "../pokeplatinum" }
+
 [lints]
 workspace = true

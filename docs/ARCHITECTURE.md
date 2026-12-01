@@ -6,19 +6,19 @@ Arkeon seguirá o modelo arquitetural do Eidos, adaptado a Pokémon Platinum e �
 
 A arquitetura fica dividida em três grandes partes:
 
-1. **Código do jogo:** unidades da descompilação de Platinum, mantidas como fonte externa e nunca misturadas com as implementações de plataforma do Arkeon. A integração está condicionada à verificação de licença, proveniência e compatibilidade de compilação.
+1. **Código do jogo:** unidades de `pret/pokeplatinum`, obtidas na revisão fixada e mantidas em checkout local ignorado pelo Git. O responsável pelo Arkeon informa ter recebido autorização direta para uso, condicionada à preservação dos créditos de pret. A atribuição e a revisão estão em `docs/UPSTREAM_ATTRIBUTION.md`.
 2. **Camada de compatibilidade original:** implementa, em Rust e por interfaces FFI bem definidas quando necessárias, os serviços do sistema operacional e do hardware que o código do jogo espera encontrar.
 3. **Runtime e plataformas Arkeon:** janela, entrada, renderer, áudio, armazenamento local, loop de frames, diagnóstico e empacotamento para PC e Android.
 
 Nenhum código do Eidos ou OpenPlatinum será transplantado. O Eidos é o modelo de arquitetura; o código do Arkeon é próprio. A descompilação do jogo é uma fonte externa separada e não deve ser descrita como código escrito pelo Arkeon.
 
-## Situação da descompilação candidata
+## Fonte de jogo autorizada e compilação hospedeira
 
 O arquivo `pokeplatinum-main.zip` fornecido durante o desenvolvimento é uma árvore de trabalho do projeto `pret/pokeplatinum`. Seu README descreve a iniciativa como uma descompilação em andamento.
 
 A configuração de build dessa árvore é voltada a produzir uma ROM Nintendo DS: usa compiladores Metrowerks (`mwccarm`, `mwldarm`, `mwasmarm`), configurações de CPU ARM946E/ARM5TE e dependências NitroSDK, NitroSystem, NitroWiFi e NitroDWC. Portanto, o build atual não é uma configuração pronta para Windows/Linux/Android. O trabalho nativo exigirá uma compilação hospedeira separada e uma camada de substituição para serviços e dispositivos do DS.
 
-O repositório consultado não informa uma licença geral no campo de licença do GitHub e o ZIP fornecido não contém um arquivo LICENSE na raiz. Por isso, o código da descompilação não será copiado, incorporado, redistribuído ou usado em CI pública até que a permissão e os termos de uso estejam esclarecidos. Essa verificação é um gate explícito do projeto, não algo a presumir.
+A raiz do upstream não declara uma licença geral. O Arkeon registra separadamente a autorização específica comunicada pelo responsável do projeto, sem apresentá-la como uma licença geral. Os arquivos integrados mantêm seus avisos de autoria, os créditos de pret são preservados e cada nova unidade passa por auditoria de dependências e testes reproduzíveis.
 
 ## Camadas de execução
 
@@ -49,7 +49,8 @@ A camada de compatibilidade não emula uma CPU. Ela fornece APIs e comportamento
 | Caminho | Responsabilidade |
 | --- | --- |
 | `app/` | Inicialização, seleção do cartucho e composição do aplicativo. |
-| `crates/engine/` | Ciclo de vida, frame loop, scheduler e coordenação do runtime. |
+| `crates/engine/` | Ciclo de vida, coordenação de sessão e estado econômico mínimo do jogador. |
+| `crates/pokeplatinum/` | Wrappers Rust e compilação host de unidades de jogo autorizadas, começando por `src/coins.c`. |
 | `crates/nds-format/` | Cabeçalho NDS, NitroFS/FAT/FNT, NARC e leitores binários. |
 | `crates/ffi-probe/` | Fixture C sintética para verificar a chamada C/Rust e layout ABI; não é a ABI do DS nem contém lógica do jogo. |
 | `crates/ds-abi/` | Tipos estáveis e interfaces de compatibilidade expostas ao código de jogo. |
@@ -60,7 +61,7 @@ A camada de compatibilidade não emula uma CPU. Ela fornece APIs e comportamento
 | `tools/` | Ferramentas genéricas e reproduzíveis, como o gerador do ícone. |
 | `external/` | Checkout local e não versionado de fontes externos, somente quando permitido. |
 
-Os crates que ainda não existem são destinos planejados, não recursos implementados.
+O crate `arkeon-pokeplatinum` já compila a unidade upstream `Coins`; `GameRuntime` conecta esse estado a uma sessão headless durante a fase de carregamento. O valor de moedas é recebido como campo já decodificado: o parser do bloco SaveData e a persistência ainda não foram implementados. Os outros crates listados continuam sendo destinos planejados, não recursos implementados.
 
 ## Regras de integração de código de jogo
 
@@ -70,6 +71,7 @@ Os crates que ainda não existem são destinos planejados, não recursos impleme
 - Uma unidade ainda sem implementação de dependências deve falhar explicitamente; não deve receber um stub que simule sucesso.
 - Uma unidade compilada e testada em host não significa que o jogo inteiro já funcione.
 - O checkout externo não será incluído no Git do Arkeon e arquivos da ROM não serão colocados no repositório.
+- `GameRuntime` só avança para `Ready` depois de receber o campo de moedas validado; a leitura e gravação do save permanecem responsabilidade de uma etapa de dados ainda não implementada.
 
 ## Fluxo do cartucho
 

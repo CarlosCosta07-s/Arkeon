@@ -6,6 +6,8 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+use arkeon_pokeplatinum::{CoinCase, CoinSetError};
+
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnginePhase {
@@ -105,9 +107,183 @@ impl EngineLifecycle {
     }
 }
 
+
+
+/// Estado econômico mínimo do jogador restaurado a partir do campo de moedas
+/// já decodificado pelo futuro leitor de SaveData.
+#[derive(Debug)]
+pub struct PlayerEconomy {
+    coin_case: CoinCase,
+}
+
+impl PlayerEconomy {
+    /// Restaura o estado econômico a partir do valor de moedas extraído do save.
+    ///
+    /// Este método não lê nem grava arquivos de save: recebe o campo numérico
+    /// após a camada de dados fazer essa decodificação.
+    pub fn from_saved_coin_field(saved_coins: u16) -> Result<Self, CoinSetError> {
+        let mut coin_case = CoinCase::new();
+        coin_case.set(u32::from(saved_coins))?;
+        Ok(Self { coin_case })
+    }
+
+    /// Retorna o saldo atual por meio da implementação upstream de Coins.
+    #[must_use]
+    pub fn coin_balance(&self) -> u16 {
+        self.coin_case.balance()
+    }
+
+    /// Consulta se a unidade upstream permite adicionar a quantidade informada.
+    #[must_use]
+    pub fn can_add_coins(&self, amount: u16) -> bool {
+        self.coin_case.can_add(amount)
+    }
+
+    /// Executa a operação original de adição de moedas.
+    pub fn add_coins(&mut self, amount: u16) -> bool {
+        self.coin_case.add(amount)
+    }
+
+    /// Executa a operação original de subtração de moedas.
+    pub fn subtract_coins(&mut self, amount: u16) -> bool {
+        self.coin_case.subtract(amount)
+    }
+}
+
+/// Coordenador headless da sessão e do estado mínimo de jogador.
+#[derive(Debug)]
+pub struct GameRuntime {
+    lifecycle: EngineLifecycle,
+    player_economy: Option<PlayerEconomy>,
+}
+
+impl Default for GameRuntime {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GameRuntime {
+    /// Cria uma sessão aguardando cartucho e sem estado econômico carregado.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            lifecycle: EngineLifecycle::new(),
+            player_economy: None,
+        }
+    }
+
+    /// Retorna a fase atual da sessão.
+    #[must_use]
+    pub const fn phase(&self) -> EnginePhase {
+        self.lifecycle.phase()
+    }
+
+    /// Solicita uma transição de fase.
+    ///
+    /// O runtime exige o estado econômico antes de permitir a fase Ready.
+    pub fn transition_to(&mut self, next: EnginePhase) -> Result<(), GameRuntimeError> {
+        if next == EnginePhase::Ready && self.player_economy.is_none() {
+            return Err(GameRuntimeError::PlayerEconomyMissing);
+        }
+
+        self.lifecycle
+            .transition_to(next)
+            .map_err(GameRuntimeError::InvalidTransition)
+    }
+
+    /// Restaura o campo de moedas durante a preparação dos dados do jogo.
+    ///
+    /// O valor deve vir de uma etapa de decodificação externa; este coordenador
+    /// não interpreta blocos binários nem persiste alterações no save.
+    pub fn load_player_economy(
+        &mut self,
+        saved_coin_field: u16,
+    ) -> Result<(), GameRuntimeError> {
+        if self.phase() != EnginePhase::LoadingGameData {
+            return Err(GameRuntimeError::PlayerEconomyLoadOutsideLoadingPhase {
+                actual: self.phase(),
+            });
+        }
+
+        if self.player_economy.is_some() {
+            return Err(GameRuntimeError::PlayerEconomyAlreadyLoaded);
+        }
+
+        let economy = PlayerEconomy::from_saved_coin_field(saved_coin_field)
+            .map_err(GameRuntimeError::InvalidSavedCoinBalance)?;
+        self.player_economy = Some(economy);
+        Ok(())
+    }
+
+    /// Consulta o estado econômico, caso já tenha sido restaurado.
+    #[must_use]
+    pub const fn player_economy(&self) -> Option<&PlayerEconomy> {
+        self.player_economy.as_ref()
+    }
+
+    /// Permite alterar o estado econômico depois de carregado.
+    #[must_use]
+    pub fn player_economy_mut(&mut self) -> Option<&mut PlayerEconomy> {
+        self.player_economy.as_mut()
+    }
+}
+
+/// Erros de coordenação da sessão nativa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameRuntimeError {
+    /// A máquina de estados recusou a transição solicitada.
+    InvalidTransition(InvalidTransition),
+    /// A sessão não pode ficar pronta sem o estado econômico mínimo.
+    PlayerEconomyMissing,
+    /// O campo de save só pode ser restaurado durante LoadingGameData.
+    PlayerEconomyLoadOutsideLoadingPhase {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
+    /// O campo de moedas já foi restaurado nesta sessão.
+    PlayerEconomyAlreadyLoaded,
+    /// O valor encontrado no save excede o limite definido pelo jogo.
+    InvalidSavedCoinBalance(CoinSetError),
+}
+
+impl Display for GameRuntimeError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidTransition(error) => Display::fmt(error, formatter),
+            Self::PlayerEconomyMissing => {
+                formatter.write_str("estado econômico do jogador não foi carregado")
+            }
+            Self::PlayerEconomyLoadOutsideLoadingPhase { actual } => write!(
+                formatter,
+                "o estado econômico só pode ser carregado em LoadingGameData (fase atual: {actual:?})"
+            ),
+            Self::PlayerEconomyAlreadyLoaded => {
+                formatter.write_str("o estado econômico já foi carregado nesta sessão")
+            }
+            Self::InvalidSavedCoinBalance(error) => {
+                write!(formatter, "campo de moedas do save inválido: {error}")
+            }
+        }
+    }
+}
+
+impl Error for GameRuntimeError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::InvalidTransition(error) => Some(error),
+            Self::InvalidSavedCoinBalance(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{EngineLifecycle, EnginePhase, InvalidTransition};
+    use super::{
+        CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
+        InvalidTransition,
+    };
 
     #[test]
     fn follows_the_initialization_path() {
@@ -137,6 +313,112 @@ mod tests {
                 to: EnginePhase::Running,
             })
         );
+    }
+
+
+    fn runtime_in_loading_phase() -> GameRuntime {
+        let mut runtime = GameRuntime::new();
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("cartucho validado");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("preparação de dados");
+        runtime
+    }
+
+    #[test]
+    fn runtime_requires_player_economy_before_ready() {
+        let mut runtime = runtime_in_loading_phase();
+
+        assert_eq!(
+            runtime.transition_to(EnginePhase::Ready),
+            Err(GameRuntimeError::PlayerEconomyMissing)
+        );
+        assert_eq!(runtime.phase(), EnginePhase::LoadingGameData);
+    }
+
+    #[test]
+    fn runtime_restores_coins_and_enters_running_phase() {
+        let mut runtime = runtime_in_loading_phase();
+        runtime
+            .load_player_economy(1_250)
+            .expect("campo de moedas válido");
+        runtime
+            .transition_to(EnginePhase::Ready)
+            .expect("estado mínimo carregado");
+        runtime
+            .transition_to(EnginePhase::Running)
+            .expect("sessão iniciada");
+
+        assert_eq!(runtime.phase(), EnginePhase::Running);
+        assert_eq!(
+            runtime.player_economy().map(|economy| economy.coin_balance()),
+            Some(1_250)
+        );
+    }
+
+    #[test]
+    fn runtime_rejects_out_of_range_save_coin_field() {
+        let mut runtime = runtime_in_loading_phase();
+
+        assert_eq!(
+            runtime.load_player_economy(50_001),
+            Err(GameRuntimeError::InvalidSavedCoinBalance(
+                CoinSetError::AboveMaximum {
+                    requested: 50_001,
+                    maximum: 50_000,
+                }
+            ))
+        );
+        assert!(runtime.player_economy().is_none());
+        assert_eq!(runtime.phase(), EnginePhase::LoadingGameData);
+    }
+
+    #[test]
+    fn runtime_rejects_player_economy_outside_loading_phase() {
+        let mut runtime = GameRuntime::new();
+
+        assert_eq!(
+            runtime.load_player_economy(100),
+            Err(GameRuntimeError::PlayerEconomyLoadOutsideLoadingPhase {
+                actual: EnginePhase::AwaitingCartridge,
+            })
+        );
+    }
+
+    #[test]
+    fn runtime_rejects_duplicate_player_economy_restore() {
+        let mut runtime = runtime_in_loading_phase();
+        runtime
+            .load_player_economy(500)
+            .expect("primeira restauração");
+
+        assert_eq!(
+            runtime.load_player_economy(900),
+            Err(GameRuntimeError::PlayerEconomyAlreadyLoaded)
+        );
+        assert_eq!(
+            runtime.player_economy().map(|economy| economy.coin_balance()),
+            Some(500)
+        );
+    }
+
+    #[test]
+    fn runtime_economy_delegates_mutations_to_upstream_coins() {
+        let mut runtime = runtime_in_loading_phase();
+        runtime
+            .load_player_economy(40_000)
+            .expect("campo de moedas válido");
+
+        let economy = runtime
+            .player_economy_mut()
+            .expect("estado econômico presente");
+        assert!(!economy.can_add_coins(30_000));
+        assert!(economy.add_coins(30_000));
+        assert_eq!(economy.coin_balance(), 4_464);
+        assert!(economy.subtract_coins(464));
+        assert_eq!(economy.coin_balance(), 4_000);
     }
 
     #[test]

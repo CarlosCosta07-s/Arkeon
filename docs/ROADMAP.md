@@ -41,7 +41,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [ ] Stubs explícitos para símbolos ainda não integrados; nenhum stub pode simular sucesso.
 - [x] Compilar e testar `src/coins.c` do upstream no host, isolado em crate Rust/C com shim Nitro mínima.
 - [x] Compilar/ligar o crate de Coins em Linux x64, Windows x64 e Android arm64 na CI.
-- [ ] Conectar a unidade de jogo integrada ao estado persistente e ao runtime host do aplicativo; isso ainda não representa boot ou jogabilidade.
+- [x] Conectar `CoinCase` ao `GameRuntime` como estado econômico headless; carregar somente em `LoadingGameData` e exigir esse estado antes de `Ready`.
+- [ ] Decodificar e persistir o campo de moedas dentro da estrutura real de `SaveData` de Platinum; o runtime atual recebe somente o valor já extraído.
 - [ ] Logs de diagnóstico para símbolo/serviço não implementado.
 
 ## Fase 3 — Cartucho e dados
