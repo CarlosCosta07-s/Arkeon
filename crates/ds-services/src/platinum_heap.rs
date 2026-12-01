@@ -19,7 +19,7 @@ const HEAP_ID_HEADER_OFFSET: usize = 12;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlatinumHeapError {
     /// The underlying arena/heap manager rejected the operation.
-    Memory(MemoryError),
+    Memory(#[doc = "Erro detalhado retornado pelo gerenciador genérico de memória."] MemoryError),
     /// The game stores heap identifiers in an 8-bit field in the block header.
     HeapIdOutOfRange {
         /// Heap identifier which cannot be stored in the header.
