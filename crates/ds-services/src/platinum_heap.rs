@@ -350,7 +350,7 @@ impl PlatinumHeapSystem {
                 let payload = backing
                     .get(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
                     .ok_or(MemoryError::InvalidAllocationHandle)?;
-                Ok(operation(payload))
+                Ok::<R, MemoryError>(operation(payload))
             })??)
     }
 
@@ -369,7 +369,7 @@ impl PlatinumHeapSystem {
                 let payload = backing
                     .get_mut(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
                     .ok_or(MemoryError::InvalidAllocationHandle)?;
-                Ok(operation(payload))
+                Ok::<R, MemoryError>(operation(payload))
             })??)
     }
 
