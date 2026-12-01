@@ -22,6 +22,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "arkeon-ds-services"
+version = "0.1.0"
+
+[[package]]
 name = "arkeon-engine"
 version = "0.1.0"
 dependencies = [
