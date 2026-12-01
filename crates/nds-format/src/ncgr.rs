@@ -169,7 +169,10 @@ impl Display for NcgrError {
                 write!(formatter, "formato de pixel NCGR não suportado: {format}")
             }
             Self::PixelIndexAllocationFailed { count } => {
-                write!(formatter, "não foi possível reservar {count} índices de pixel NCGR")
+                write!(
+                    formatter,
+                    "não foi possível reservar {count} índices de pixel NCGR"
+                )
             }
         }
     }
@@ -381,9 +384,7 @@ impl<'a> NcgrFile<'a> {
                 return Err(NcgrError::UnsupportedPixelFormat(value));
             }
         }
-        .ok_or(NcgrError::PixelIndexAllocationFailed {
-            count: usize::MAX,
-        })?;
+        .ok_or(NcgrError::PixelIndexAllocationFailed { count: usize::MAX })?;
 
         let mut indices = Vec::new();
         indices
@@ -553,10 +554,7 @@ mod tests {
         let bytes = synthetic_ncgr(1, 1, 4, 0, &pixels, false);
         let ncgr = NcgrFile::parse(&bytes).expect("NCGR 8bpp");
 
-        assert_eq!(
-            ncgr.decode_pixel_indices().expect("índices 8bpp"),
-            pixels
-        );
+        assert_eq!(ncgr.decode_pixel_indices().expect("índices 8bpp"), pixels);
     }
 
     #[test]
