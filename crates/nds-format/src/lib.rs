@@ -8,6 +8,7 @@ use std::fmt::{self, Display, Formatter};
 
 mod compression;
 mod narc;
+mod rle;
 mod ncgr;
 mod nclr;
 mod nitro_resource;
@@ -17,6 +18,7 @@ pub use compression::{
     NintendoLzError, NintendoLzFormat, NintendoLzOutput, decompress_nintendo_lz,
 };
 pub use narc::{NarcArchive, NarcError};
+pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
 pub use nclr::{
     NclrColor, NclrError, NclrFile, NclrLengthFieldMeaning, NclrPalette, NclrPaletteLayout,

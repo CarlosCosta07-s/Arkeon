@@ -59,7 +59,7 @@ Entre os 1.291 NCGR (`RGCN`) foram verificados 1.291 blocos `RAHC` válidos, tod
 
 Dos 224 membros que começam com `0x11`, 205 foram rejeitados pela validação estrutural. Os 19 restantes produziram somente buffers curtos de zeros quando interpretados como LZ11; são tratados como colisões de assinatura, não como evidência de recursos LZ11 reais no cartucho. A API ainda suporta LZ11 genericamente e possui testes sintéticos, mas nenhum recurso LZ11 real foi confirmado nesta amostra.
 
-Os 72 candidatos `0x30` não passaram pelo decodificador RLE padrão durante a varredura. Os bytes `0x24` (516 membros) e `0x28` (106 membros) continuam sem classificação Huffman confirmada.
+O crate `arkeon-cartridge` agora oferece um decodificador RLE Nintendo genérico (`0x30`), com limite obrigatório de saída, validação de truncamento, suporte a blocos literais/repetidos e indicação de padding. A API está coberta por fixtures sintéticas; ela não classifica recursos automaticamente. Na amostra auditada, nenhum dos 72 candidatos `0x30` foi confirmado como recurso RLE válido, portanto não há evidência de uso desse formato nos recursos de Platinum examinados. Os bytes `0x24` (516 membros) e `0x28` (106 membros) continuam sem classificação Huffman confirmada.
 
 Um exemplo concreto da amostra é `/application/custom_ball/data/cb_data.narc`, membro 0: 92 bytes armazenados, 89 consumidos pelo LZ10, 3 bytes de padding, 111 bytes descomprimidos, assinatura `RNAN` e três seções: `KNBA` (60 bytes), `LBAL` (23 bytes) e `TXEU` (12 bytes). O scanner local independente confirmou o tamanho e os limites das seções; o CLI Rust agora oferece o mesmo caminho de inspeção, mas ainda precisa ser executado pelo usuário contra sua ROM local para validar o parser Rust com esse arquivo real.
 
