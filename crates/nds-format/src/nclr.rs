@@ -358,9 +358,7 @@ impl<'a> NclrFile<'a> {
         let physical = palette_data.len();
         let declared = usize::try_from(declared_color_data_length).unwrap_or(usize::MAX);
         let length_field_meaning = match (declared == physical, declared == capacity - physical) {
-            (true, true) if has_pmcp => {
-                NclrLengthFieldMeaning::AmbiguousPhysicalOrComplement
-            }
+            (true, true) if has_pmcp => NclrLengthFieldMeaning::AmbiguousPhysicalOrComplement,
             (true, _) => NclrLengthFieldMeaning::PhysicalLength,
             (false, true) => NclrLengthFieldMeaning::ComplementOfCapacity,
             (false, false) => {
@@ -666,7 +664,10 @@ mod tests {
         assert_eq!(nclr.layout(), NclrPaletteLayout::SinglePalette16);
         assert_eq!(nclr.palette_count(), 1);
         assert_eq!(nclr.colors_per_palette(), 16);
-        assert_eq!(nclr.length_field_meaning(), NclrLengthFieldMeaning::PhysicalLength);
+        assert_eq!(
+            nclr.length_field_meaning(),
+            NclrLengthFieldMeaning::PhysicalLength
+        );
     }
 
     #[test]
