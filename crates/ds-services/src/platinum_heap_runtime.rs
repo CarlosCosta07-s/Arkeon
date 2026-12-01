@@ -6,7 +6,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::memory::{ArenaId, HeapId};
+use crate::memory::HeapId;
 use crate::platinum_heap::{PlatinumHeapAllocation, PlatinumHeapError, PlatinumHeapSystem};
 use crate::platinum_heap_table::{
     PlatinumHeapTableError, PlatinumHeapTableState, PlatinumSubheapBacking,
