@@ -19,8 +19,7 @@ pub use compression::{
     NintendoLzError, NintendoLzFormat, NintendoLzOutput, decompress_nintendo_lz,
 };
 pub use huffman::{
-    NintendoHuffmanError, NintendoHuffmanFormat, NintendoHuffmanOutput,
-    decompress_nintendo_huffman,
+    NintendoHuffmanError, NintendoHuffmanFormat, NintendoHuffmanOutput, decompress_nintendo_huffman,
 };
 pub use narc::{NarcArchive, NarcError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
