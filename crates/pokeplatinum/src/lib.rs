@@ -305,7 +305,6 @@ pub fn save_data_layout_matches_rust(layout: &SaveDataLayoutInfo) -> bool {
         && layout.check_footer == check_footer
 }
 
-
 /// Descrição mínima de uma entrada da tabela de save.
 ///
 /// `raw_size` deve vir da função `sizeFunc` correspondente do upstream;
@@ -396,8 +395,8 @@ pub fn build_save_data_page_map(
     let mut previous_block = 0_u8;
 
     for (index, entry) in entries.iter().enumerate() {
-        let expected_id = u32::try_from(index)
-            .map_err(|_| SaveDataPageMapError::ArithmeticOverflow)?;
+        let expected_id =
+            u32::try_from(index).map_err(|_| SaveDataPageMapError::ArithmeticOverflow)?;
         if entry.data_id != expected_id {
             return Err(SaveDataPageMapError::EntryIdMismatch {
                 index,
@@ -489,12 +488,11 @@ pub fn build_save_data_page_map(
             .ok_or(SaveDataPageMapError::ArithmeticOverflow)?;
         let sectors_in_use = rounded_size / sector_size;
 
-        let sector_start_pos = u8::try_from(total_sectors).map_err(|_| {
-            SaveDataPageMapError::SectorIndexOverflow {
+        let sector_start_pos =
+            u8::try_from(total_sectors).map_err(|_| SaveDataPageMapError::SectorIndexOverflow {
                 block_id,
                 sector_index: total_sectors,
-            }
-        })?;
+            })?;
         let sectors_u8 = u8::try_from(sectors_in_use).map_err(|_| {
             SaveDataPageMapError::SectorCountOverflow {
                 block_id,
@@ -645,7 +643,10 @@ impl Display for SaveDataPageMapError {
                 "ordem de blocos regressiva na entrada {entry_index}: {found} após {previous}"
             ),
             Self::MissingBlockEntries { block_id } => {
-                write!(formatter, "nenhuma entrada SaveTable pertence ao bloco {block_id}")
+                write!(
+                    formatter,
+                    "nenhuma entrada SaveTable pertence ao bloco {block_id}"
+                )
             }
             Self::ArithmeticOverflow => {
                 formatter.write_str("overflow ao calcular o mapa de páginas SaveData")
@@ -1291,13 +1292,11 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_save_data_page_map, crc16_ccitt, save_data_layout,
-        save_data_layout_matches_rust, CoinCase, CoinSetError, MAX_COINS, PlayerSaveLayoutInfo,
-        PlayerSaveView, PlayerSaveViewError, SaveBlockFooter, SaveBlockFooterError,
-        SaveTableEntrySpec, SaveTablePage, SaveDataBlockRegion, SaveDataPageMapError,
-        player_save_layout,
+        CoinCase, CoinSetError, MAX_COINS, PlayerSaveLayoutInfo, PlayerSaveView,
+        PlayerSaveViewError, SaveBlockFooter, SaveBlockFooterError, SaveDataBlockRegion,
+        SaveDataPageMapError, SaveTableEntrySpec, SaveTablePage, build_save_data_page_map,
+        crc16_ccitt, player_save_layout, save_data_layout, save_data_layout_matches_rust,
     };
-
 
     #[test]
     fn page_map_matches_upstream_alignment_and_block_layout_formula() {
@@ -1319,8 +1318,8 @@ mod tests {
             },
         ];
 
-        let map = build_save_data_page_map(&entries, 2, 0x1000, 32, 20)
-            .expect("mapa sintético válido");
+        let map =
+            build_save_data_page_map(&entries, 2, 0x1000, 32, 20).expect("mapa sintético válido");
 
         assert_eq!(
             map.pages,
