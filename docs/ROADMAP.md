@@ -83,7 +83,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [ ] Serviço de composição 2D, sprites, paletas e janelas.
 - [x] Primitivas de construção de matrizes fixas 2x2/3x3/4x3/4x4: identidade, rotações, escala e conversão de layout, com proveniência e testes de contrato.
 - [ ] Caminho 3D completo, geometria, câmeras, modelos e texturas.
-- [ ] Apresentação das duas telas com layout adaptável.
+- [x] Matemática de layout de telas (dual, uma tela e receitas unificadas) e mapeamento janela→toque em `arkeon_engine::display_layout`; veja `docs/ONE_SCREEN_MODE.md`.
+- [ ] Apresentação real das telas (depende do compositor 2D) e receitas por cena de Platinum para o modo de uma tela.
 - [ ] Serviços de áudio e reprodução dos formatos utilizados pelo jogo.
 - [ ] Primeiro boot visual, com captura e logs reproduzíveis.
 
