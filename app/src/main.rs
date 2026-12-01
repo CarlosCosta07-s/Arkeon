@@ -251,7 +251,7 @@ fn inspect_cartridge(
 }
 
 fn has_uncompressed_nitro_header(input: &[u8]) -> bool {
-    input.len() >= 16 && input[4] == 0xFF && input[5] == 0xFE
+    NitroResourceFile::parse(input).is_ok()
 }
 
 fn inspect_nitro_resource(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
@@ -433,11 +433,15 @@ mod tests {
     #[test]
     fn recognizes_uncompressed_nitro_headers_without_lz_inference() {
         let mut resource = [0_u8; 16];
-        resource[4] = 0xFF;
-        resource[5] = 0xFE;
+        resource[..4].copy_from_slice(b"RLCN");
+        resource[4..6].copy_from_slice(&[0xFF, 0xFE]);
+        resource[6..8].copy_from_slice(&0x0100_u16.to_le_bytes());
+        resource[8..12].copy_from_slice(&16_u32.to_le_bytes());
+        resource[12..14].copy_from_slice(&16_u16.to_le_bytes());
+        resource[14..16].copy_from_slice(&0_u16.to_le_bytes());
         assert!(super::has_uncompressed_nitro_header(&resource));
 
-        resource[5] = 0xFF;
+        resource[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(!super::has_uncompressed_nitro_header(&resource));
         assert!(!super::has_uncompressed_nitro_header(&resource[..8]));
     }
