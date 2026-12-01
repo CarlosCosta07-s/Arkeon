@@ -81,7 +81,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 
 - [ ] Camada de memória/registradores necessária aos módulos integrados.
 - [x] Renderer 2D, parte 1 (`crates/renderer`): conversão BGR555→RGBA e camada BG em modo texto (4/8 bpp, 4 tamanhos de mapa, espelhamento, banco de paleta, rolagem com wrap, erro explícito para tile ausente).
-- [ ] Renderer 2D, parte 2: BG afim e bitmap, sprites OBJ/OAM, prioridades, janelas, mosaico e efeitos de cor; camadas separadas para o modo Remaster.
+- [x] Renderer 2D, parte 2: sprites OBJ da OAM (formas/tamanhos, Y com wrap, X com sinal, 4/8 bpp, espelhos, mapeamento 1D/2D, prioridade e empate por índice) e compositor por prioridade com cor de fundo (`obj`, `compose`). Sprites afins, modos especiais e mosaico retornam erro explícito.
+- [ ] Renderer 2D, parte 3: BG afim e bitmap, sprites afins, janelas, mosaico, mistura alfa/brilho e paletas estendidas; camadas separadas para o modo Remaster.
 - [x] Primitivas de construção de matrizes fixas 2x2/3x3/4x3/4x4: identidade, rotações, escala e conversão de layout, com proveniência e testes de contrato.
 - [ ] Caminho 3D completo, geometria, câmeras, modelos e texturas.
 - [x] Matemática de layout de telas (dual, uma tela e receitas unificadas) e mapeamento janela→toque em `arkeon_engine::display_layout`; veja `docs/ONE_SCREEN_MODE.md`.

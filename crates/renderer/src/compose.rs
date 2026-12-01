@@ -1,0 +1,313 @@
+//! Composição por prioridade de BGs, sprites e cor de fundo de uma engine 2D.
+//!
+//! Regra do hardware: para cada pixel vence a camada de menor prioridade (0 no
+//! topo); em empate de prioridade, sprites ficam acima dos BGs, e entre BGs o
+//! de menor número fica acima. Sem nenhum pixel opaco aparece a cor de fundo,
+//! que é a entrada 0 da paleta de BG.
+//!
+//! Não implementado: janelas, mosaico, mistura alfa e brilho.
+
+use crate::bg_text::IndexedPixel;
+use crate::obj::ObjPixel;
+use crate::palette::bgr555_to_rgba;
+
+/// Camada de BG já renderizada, com a prioridade do registrador BGnCNT.
+#[derive(Debug, Clone, Copy)]
+pub struct BgInput<'a> {
+    /// Pixels `largura x altura`, linha a linha.
+    pub pixels: &'a [IndexedPixel],
+    /// Prioridade 0-3.
+    pub priority: u8,
+}
+
+/// Erros de composição.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComposeError {
+    /// Alguma camada não tem `largura x altura` pixels.
+    LayerSizeMismatch,
+    /// Uma paleta tem menos de 256 entradas.
+    PaletteTooSmall,
+    /// Prioridade fora de 0-3.
+    BadPriority,
+}
+
+impl std::fmt::Display for ComposeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Self::LayerSizeMismatch => "camada com tamanho diferente do quadro",
+            Self::PaletteTooSmall => "paleta com menos de 256 entradas",
+            Self::BadPriority => "prioridade fora de 0-3",
+        };
+        formatter.write_str(text)
+    }
+}
+
+impl std::error::Error for ComposeError {}
+
+/// Compõe um quadro RGBA8. Os BGs são dados na ordem do número (BG0 primeiro).
+///
+/// A cor de um pixel é `paleta[banco * 16 + índice]`, o que serve a 4 bpp
+/// (índice até 15) e a 8 bpp (banco 0).
+pub fn compose_rgba(
+    width: u32,
+    height: u32,
+    bgs: &[BgInput<'_>],
+    objs: Option<&[ObjPixel]>,
+    bg_palette: &[u16],
+    obj_palette: &[u16],
+) -> Result<Vec<[u8; 4]>, ComposeError> {
+    let count = width as usize * height as usize;
+    if bgs.iter().any(|bg| bg.pixels.len() != count)
+        || objs.is_some_and(|layer| layer.len() != count)
+    {
+        return Err(ComposeError::LayerSizeMismatch);
+    }
+    if bg_palette.len() < 256 || obj_palette.len() < 256 {
+        return Err(ComposeError::PaletteTooSmall);
+    }
+    if bgs.iter().any(|bg| bg.priority > 3)
+        || objs.is_some_and(|l| l.iter().any(|o| o.priority > 3))
+    {
+        return Err(ComposeError::BadPriority);
+    }
+    let slot = |pixel: IndexedPixel| usize::from(pixel.bank) * 16 + usize::from(pixel.index);
+    let backdrop = bgr555_to_rgba(bg_palette[0]);
+    let mut out = Vec::with_capacity(count);
+    for position in 0..count {
+        let mut color = backdrop;
+        'priorities: for priority in 0..4u8 {
+            if let Some(layer) = objs {
+                let sprite = layer[position];
+                if sprite.pixel.is_opaque() && sprite.priority == priority {
+                    color = bgr555_to_rgba(obj_palette[slot(sprite.pixel)]);
+                    break 'priorities;
+                }
+            }
+            for bg in bgs {
+                let pixel = bg.pixels[position];
+                if bg.priority == priority && pixel.is_opaque() {
+                    color = bgr555_to_rgba(bg_palette[slot(pixel)]);
+                    break 'priorities;
+                }
+            }
+        }
+        out.push(color);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn px(index: u8) -> IndexedPixel {
+        IndexedPixel { bank: 0, index }
+    }
+
+    fn palettes() -> (Vec<u16>, Vec<u16>) {
+        let mut bg = vec![0u16; 256];
+        let mut obj = vec![0u16; 256];
+        bg[0] = 0x7C00; // fundo azul
+        bg[1] = 0x001F; // vermelho
+        bg[2] = 0x03E0; // verde
+        obj[1] = 0x7FFF; // branco
+        (bg, obj)
+    }
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    const WHITE: [u8; 4] = [255, 255, 255, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+    #[test]
+    fn backdrop_when_nothing_is_opaque() {
+        let (bg, obj) = palettes();
+        let layer = [px(0)];
+        let out = compose_rgba(
+            1,
+            1,
+            &[BgInput {
+                pixels: &layer,
+                priority: 0,
+            }],
+            None,
+            &bg,
+            &obj,
+        )
+        .unwrap();
+        assert_eq!(out[0], BLUE);
+    }
+
+    #[test]
+    fn lower_priority_number_is_on_top_and_ties_go_to_lower_bg() {
+        let (bg, obj) = palettes();
+        let bg0 = [px(1)];
+        let bg1 = [px(2)];
+        let same = compose_rgba(
+            1,
+            1,
+            &[
+                BgInput {
+                    pixels: &bg0,
+                    priority: 2,
+                },
+                BgInput {
+                    pixels: &bg1,
+                    priority: 2,
+                },
+            ],
+            None,
+            &bg,
+            &obj,
+        )
+        .unwrap();
+        assert_eq!(same[0], RED); // empate: BG0
+        let swapped = compose_rgba(
+            1,
+            1,
+            &[
+                BgInput {
+                    pixels: &bg0,
+                    priority: 3,
+                },
+                BgInput {
+                    pixels: &bg1,
+                    priority: 1,
+                },
+            ],
+            None,
+            &bg,
+            &obj,
+        )
+        .unwrap();
+        assert_eq!(swapped[0], GREEN); // BG1 tem prioridade menor
+    }
+
+    #[test]
+    fn sprite_wins_ties_against_bg_but_not_lower_priority_bg() {
+        let (bg, obj) = palettes();
+        let bg0 = [px(1)];
+        let sprite = [ObjPixel {
+            pixel: px(1),
+            priority: 1,
+        }];
+        let tie = compose_rgba(
+            1,
+            1,
+            &[BgInput {
+                pixels: &bg0,
+                priority: 1,
+            }],
+            Some(&sprite),
+            &bg,
+            &obj,
+        )
+        .unwrap();
+        assert_eq!(tie[0], WHITE);
+        let behind = compose_rgba(
+            1,
+            1,
+            &[BgInput {
+                pixels: &bg0,
+                priority: 0,
+            }],
+            Some(&sprite),
+            &bg,
+            &obj,
+        )
+        .unwrap();
+        assert_eq!(behind[0], RED);
+    }
+
+    #[test]
+    fn transparent_sprite_pixel_shows_what_is_behind() {
+        let (bg, obj) = palettes();
+        let bg0 = [px(2)];
+        let sprite = [ObjPixel {
+            pixel: px(0),
+            priority: 0,
+        }];
+        let out = compose_rgba(
+            1,
+            1,
+            &[BgInput {
+                pixels: &bg0,
+                priority: 3,
+            }],
+            Some(&sprite),
+            &bg,
+            &obj,
+        )
+        .unwrap();
+        assert_eq!(out[0], GREEN);
+    }
+
+    #[test]
+    fn banked_4bpp_colors_use_bank_times_16() {
+        let (mut bg, obj) = palettes();
+        bg[2 * 16 + 3] = 0x001F;
+        let layer = [IndexedPixel { bank: 2, index: 3 }];
+        let out = compose_rgba(
+            1,
+            1,
+            &[BgInput {
+                pixels: &layer,
+                priority: 0,
+            }],
+            None,
+            &bg,
+            &obj,
+        )
+        .unwrap();
+        assert_eq!(out[0], RED);
+    }
+
+    #[test]
+    fn validates_sizes_palettes_and_priorities() {
+        let (bg, obj) = palettes();
+        let layer = [px(1), px(1)];
+        assert_eq!(
+            compose_rgba(
+                1,
+                1,
+                &[BgInput {
+                    pixels: &layer,
+                    priority: 0
+                }],
+                None,
+                &bg,
+                &obj
+            ),
+            Err(ComposeError::LayerSizeMismatch)
+        );
+        let one = [px(1)];
+        assert_eq!(
+            compose_rgba(
+                1,
+                1,
+                &[BgInput {
+                    pixels: &one,
+                    priority: 0
+                }],
+                None,
+                &bg[..16],
+                &obj
+            ),
+            Err(ComposeError::PaletteTooSmall)
+        );
+        assert_eq!(
+            compose_rgba(
+                1,
+                1,
+                &[BgInput {
+                    pixels: &one,
+                    priority: 4
+                }],
+                None,
+                &bg,
+                &obj
+            ),
+            Err(ComposeError::BadPriority)
+        );
+    }
+}

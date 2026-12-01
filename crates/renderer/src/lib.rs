@@ -7,4 +7,6 @@
 //! documentados do hardware; o Eidos é a referência de arquitetura.
 
 pub mod bg_text;
+pub mod compose;
+pub mod obj;
 pub mod palette;

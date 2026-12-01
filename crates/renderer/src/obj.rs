@@ -1,0 +1,488 @@
+//! Sprites OBJ do DS lidos da OAM.
+//!
+//! Contrato de hardware implementado:
+//! - OAM de 128 entradas de 8 bytes (atributos 0, 1, 2 e um campo de rotação
+//!   compartilhado que este módulo não usa);
+//! - formas e tamanhos: quadrado 8/16/32/64, horizontal 16x8/32x8/32x16/64x32,
+//!   vertical 8x16/8x32/16x32/32x64; a forma 3 é proibida;
+//! - Y de 8 bits com repetição (um sprite em y=250 aparece nas primeiras linhas),
+//!   X de 9 bits com sinal;
+//! - 4 bpp (banco de paleta) ou 8 bpp, índice 0 transparente, espelhamentos;
+//! - mapeamento de tiles 2D (32 tiles por linha) ou 1D (com granularidade);
+//! - prioridade 0-3: menor número vence; em empate vence a menor posição na OAM.
+//!
+//! Não implementado e rejeitado com erro explícito: sprites afins (rotação e
+//! escala), modos semitransparente, janela de OBJ e bitmap, e mosaico. Sprites
+//! desabilitados são ignorados.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use crate::bg_text::{ColorDepth, IndexedPixel};
+
+/// Número de sprites na OAM.
+pub const OBJ_COUNT: usize = 128;
+/// Bytes por entrada da OAM.
+pub const OAM_ENTRY_BYTES: usize = 8;
+/// Bytes totais da OAM de uma engine.
+pub const OAM_BYTES: usize = OBJ_COUNT * OAM_ENTRY_BYTES;
+
+/// Como os números de tile mapeiam para a memória de tiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjMapping {
+    /// Tiles consecutivos; o número é multiplicado por `32 << boundary_shift` bytes.
+    OneDimensional {
+        /// Granularidade: 0 a 3 (32, 64, 128 ou 256 bytes).
+        boundary_shift: u8,
+    },
+    /// Matriz de 32 tiles de 32 bytes por linha.
+    TwoDimensional,
+}
+
+/// Atributos decodificados de um sprite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObjAttributes {
+    /// Linha do topo (0-255, com repetição).
+    pub y: u8,
+    /// Coluna da esquerda (-256..=255).
+    pub x: i16,
+    /// Largura em pixels.
+    pub width: u32,
+    /// Altura em pixels.
+    pub height: u32,
+    /// Profundidade de cor.
+    pub depth: ColorDepth,
+    /// Número do tile inicial (unidades de 32 bytes em 2D).
+    pub tile: u16,
+    /// Prioridade 0-3.
+    pub priority: u8,
+    /// Banco de paleta (4 bpp).
+    pub bank: u8,
+    /// Espelho horizontal.
+    pub hflip: bool,
+    /// Espelho vertical.
+    pub vflip: bool,
+    /// Se o sprite está desabilitado.
+    pub disabled: bool,
+}
+
+/// Erros de decodificação ou renderização.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjError {
+    /// A OAM não tem exatamente 1024 bytes.
+    BadOamSize(usize),
+    /// A forma 3 é proibida pelo hardware.
+    ProhibitedShape(usize),
+    /// Sprite afim ainda não suportado.
+    AffineUnsupported(usize),
+    /// Modo de sprite ainda não suportado (semitransparente, janela, bitmap).
+    ModeUnsupported(usize),
+    /// Mosaico ainda não suportado.
+    MosaicUnsupported(usize),
+    /// O sprite referencia tiles fora do buffer.
+    TileOutOfRange(usize),
+    /// Granularidade de mapeamento 1D inválida.
+    BadBoundary(u8),
+}
+
+impl Display for ObjError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BadOamSize(n) => write!(formatter, "OAM com {n} bytes; esperado {OAM_BYTES}"),
+            Self::ProhibitedShape(i) => write!(formatter, "sprite {i}: forma 3 proibida"),
+            Self::AffineUnsupported(i) => write!(formatter, "sprite {i}: afim não suportado"),
+            Self::ModeUnsupported(i) => write!(formatter, "sprite {i}: modo não suportado"),
+            Self::MosaicUnsupported(i) => write!(formatter, "sprite {i}: mosaico não suportado"),
+            Self::TileOutOfRange(i) => write!(formatter, "sprite {i}: tile fora do buffer"),
+            Self::BadBoundary(b) => write!(formatter, "granularidade 1D inválida: {b}"),
+        }
+    }
+}
+
+impl Error for ObjError {}
+
+/// Decodifica os três atributos de um sprite. `index` só serve para diagnóstico.
+pub fn decode(index: usize, attr0: u16, attr1: u16, attr2: u16) -> Result<ObjAttributes, ObjError> {
+    let affine = attr0 & 0x0100 != 0;
+    let disable_or_double = attr0 & 0x0200 != 0;
+    let mode = (attr0 >> 10) & 3;
+    let mosaic = attr0 & 0x1000 != 0;
+    let shape = (attr0 >> 14) & 3;
+    let size = (attr1 >> 14) & 3;
+
+    let disabled = !affine && disable_or_double;
+    // Sprites desabilitados não são renderizados; os demais recursos só são
+    // validados quando o sprite está ativo.
+    if !disabled {
+        if affine {
+            return Err(ObjError::AffineUnsupported(index));
+        }
+        if mode != 0 {
+            return Err(ObjError::ModeUnsupported(index));
+        }
+        if mosaic {
+            return Err(ObjError::MosaicUnsupported(index));
+        }
+    }
+    let (width, height) = match (shape, size) {
+        (0, s) => {
+            let side = 8u32 << s;
+            (side, side)
+        }
+        (1, 0) => (16, 8),
+        (1, 1) => (32, 8),
+        (1, 2) => (32, 16),
+        (1, 3) => (64, 32),
+        (2, 0) => (8, 16),
+        (2, 1) => (8, 32),
+        (2, 2) => (16, 32),
+        (2, 3) => (32, 64),
+        _ => return Err(ObjError::ProhibitedShape(index)),
+    };
+    let raw_x = (attr1 & 0x1FF) as i16;
+    let x = if raw_x >= 256 { raw_x - 512 } else { raw_x };
+    Ok(ObjAttributes {
+        y: (attr0 & 0xFF) as u8,
+        x,
+        width,
+        height,
+        depth: if attr0 & 0x2000 != 0 {
+            ColorDepth::Bpp8
+        } else {
+            ColorDepth::Bpp4
+        },
+        tile: attr2 & 0x3FF,
+        priority: ((attr2 >> 10) & 3) as u8,
+        bank: (attr2 >> 12) as u8,
+        hflip: attr1 & 0x1000 != 0,
+        vflip: attr1 & 0x2000 != 0,
+        disabled,
+    })
+}
+
+/// Pixel de sprite com sua prioridade.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ObjPixel {
+    /// Cor indexada (índice 0 = sem sprite neste pixel).
+    pub pixel: IndexedPixel,
+    /// Prioridade do sprite vencedor.
+    pub priority: u8,
+}
+
+/// Conjunto de sprites sobre uma OAM e uma memória de tiles.
+#[derive(Debug, Clone, Copy)]
+pub struct ObjLayer<'a> {
+    oam: &'a [u8],
+    tiles: &'a [u8],
+    mapping: ObjMapping,
+}
+
+impl<'a> ObjLayer<'a> {
+    /// Cria a camada validando o tamanho da OAM e a granularidade.
+    pub fn new(oam: &'a [u8], tiles: &'a [u8], mapping: ObjMapping) -> Result<Self, ObjError> {
+        if oam.len() != OAM_BYTES {
+            return Err(ObjError::BadOamSize(oam.len()));
+        }
+        if let ObjMapping::OneDimensional { boundary_shift } = mapping
+            && boundary_shift > 3
+        {
+            return Err(ObjError::BadBoundary(boundary_shift));
+        }
+        Ok(Self {
+            oam,
+            tiles,
+            mapping,
+        })
+    }
+
+    fn attributes(&self, index: usize) -> Result<ObjAttributes, ObjError> {
+        let base = index * OAM_ENTRY_BYTES;
+        let word = |offset: usize| {
+            u16::from_le_bytes([self.oam[base + offset], self.oam[base + offset + 1]])
+        };
+        decode(index, word(0), word(2), word(4))
+    }
+
+    fn sprite_pixel(
+        &self,
+        index: usize,
+        sprite: &ObjAttributes,
+        sx: u32,
+        sy: u32,
+    ) -> Result<u8, ObjError> {
+        let sx = if sprite.hflip {
+            sprite.width - 1 - sx
+        } else {
+            sx
+        };
+        let sy = if sprite.vflip {
+            sprite.height - 1 - sy
+        } else {
+            sy
+        };
+        let (col, row) = ((sx / 8) as usize, (sy / 8) as usize);
+        let (px, py) = ((sx % 8) as usize, (sy % 8) as usize);
+        let tile_bytes = match sprite.depth {
+            ColorDepth::Bpp4 => 32,
+            ColorDepth::Bpp8 => 64,
+        };
+        let tile_offset = match self.mapping {
+            ObjMapping::TwoDimensional => {
+                (usize::from(sprite.tile) + row * 32) * 32 + col * tile_bytes
+            }
+            ObjMapping::OneDimensional { boundary_shift } => {
+                let tiles_wide = (sprite.width / 8) as usize;
+                usize::from(sprite.tile) * (32usize << boundary_shift)
+                    + (row * tiles_wide + col) * tile_bytes
+            }
+        };
+        let get = |offset: usize| {
+            self.tiles
+                .get(tile_offset + offset)
+                .copied()
+                .ok_or(ObjError::TileOutOfRange(index))
+        };
+        Ok(match sprite.depth {
+            ColorDepth::Bpp4 => {
+                let byte = get(py * 4 + px / 2)?;
+                if px.is_multiple_of(2) {
+                    byte & 0x0F
+                } else {
+                    byte >> 4
+                }
+            }
+            ColorDepth::Bpp8 => get(py * 8 + px)?,
+        })
+    }
+
+    /// Renderiza `width` x `height` pixels, resolvendo a prioridade entre sprites.
+    pub fn render(&self, width: u32, height: u32) -> Result<Vec<ObjPixel>, ObjError> {
+        let mut out = vec![ObjPixel::default(); width as usize * height as usize];
+        for index in 0..OBJ_COUNT {
+            let sprite = self.attributes(index)?;
+            if sprite.disabled {
+                continue;
+            }
+            for line in 0..height {
+                let dy = (line.wrapping_sub(u32::from(sprite.y))) & 0xFF;
+                if dy >= sprite.height {
+                    continue;
+                }
+                for sx in 0..sprite.width {
+                    let screen_x = i32::from(sprite.x) + sx as i32;
+                    if screen_x < 0 || screen_x >= width as i32 {
+                        continue;
+                    }
+                    let color = self.sprite_pixel(index, &sprite, sx, dy)?;
+                    if color == 0 {
+                        continue;
+                    }
+                    let slot = &mut out[(line * width) as usize + screen_x as usize];
+                    // Menor número de prioridade vence; empate mantém o menor índice na OAM.
+                    if !slot.pixel.is_opaque() || sprite.priority < slot.priority {
+                        *slot = ObjPixel {
+                            pixel: IndexedPixel {
+                                bank: match sprite.depth {
+                                    ColorDepth::Bpp4 => sprite.bank,
+                                    ColorDepth::Bpp8 => 0,
+                                },
+                                index: color,
+                            },
+                            priority: sprite.priority,
+                        };
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn oam_with(entries: &[(usize, u16, u16, u16)]) -> Vec<u8> {
+        // Sprites não listados ficam desabilitados.
+        let mut oam = vec![0u8; OAM_BYTES];
+        for index in 0..OBJ_COUNT {
+            oam[index * 8..index * 8 + 2].copy_from_slice(&0x0200u16.to_le_bytes());
+        }
+        for &(index, a0, a1, a2) in entries {
+            oam[index * 8..index * 8 + 2].copy_from_slice(&a0.to_le_bytes());
+            oam[index * 8 + 2..index * 8 + 4].copy_from_slice(&a1.to_le_bytes());
+            oam[index * 8 + 4..index * 8 + 6].copy_from_slice(&a2.to_le_bytes());
+        }
+        oam
+    }
+
+    /// Tile 4 bpp totalmente preenchido com o índice `color`.
+    fn solid_tile(color: u8) -> Vec<u8> {
+        vec![color | (color << 4); 32]
+    }
+
+    #[test]
+    fn decode_all_shapes_and_sizes() {
+        let expected = [
+            [(8, 8), (16, 16), (32, 32), (64, 64)],
+            [(16, 8), (32, 8), (32, 16), (64, 32)],
+            [(8, 16), (8, 32), (16, 32), (32, 64)],
+        ];
+        for (shape, row) in expected.iter().enumerate() {
+            for (size, &(w, h)) in row.iter().enumerate() {
+                let a = decode(0, (shape as u16) << 14, (size as u16) << 14, 0).unwrap();
+                assert_eq!((a.width, a.height), (w, h), "shape {shape} size {size}");
+            }
+        }
+        assert_eq!(decode(7, 3 << 14, 0, 0), Err(ObjError::ProhibitedShape(7)));
+    }
+
+    #[test]
+    fn decode_fields() {
+        let a = decode(
+            0,
+            0x2000 | 0x80,
+            0x3000 | 0x1FF,
+            (2 << 10) | (5 << 12) | 0x155,
+        )
+        .unwrap();
+        assert_eq!(a.y, 0x80);
+        assert_eq!(a.x, -1);
+        assert_eq!(a.depth, ColorDepth::Bpp8);
+        assert!(a.hflip && a.vflip);
+        assert_eq!((a.priority, a.bank, a.tile), (2, 5, 0x155));
+        assert_eq!(decode(0, 0, 255, 0).unwrap().x, 255);
+        assert_eq!(decode(0, 0, 256, 0).unwrap().x, -256);
+    }
+
+    #[test]
+    fn unsupported_features_fail_loudly_but_disabled_is_skipped() {
+        assert_eq!(decode(1, 0x0100, 0, 0), Err(ObjError::AffineUnsupported(1)));
+        assert_eq!(decode(2, 0x0400, 0, 0), Err(ObjError::ModeUnsupported(2)));
+        assert_eq!(decode(3, 0x1000, 0, 0), Err(ObjError::MosaicUnsupported(3)));
+        assert!(decode(4, 0x0200 | 0x0400 | 0x1000, 0, 0).unwrap().disabled);
+    }
+
+    #[test]
+    fn renders_solid_sprite_at_position() {
+        let oam = oam_with(&[(0, 10, 20, 0)]); // 8x8, y=10, x=20, tile 0
+        let tiles = solid_tile(3);
+        let layer = ObjLayer::new(&oam, &tiles, ObjMapping::TwoDimensional).unwrap();
+        let out = layer.render(64, 32).unwrap();
+        assert_eq!(out[(10 * 64 + 20) as usize].pixel.index, 3);
+        assert_eq!(out[(17 * 64 + 27) as usize].pixel.index, 3);
+        assert!(!out[(18 * 64 + 20) as usize].pixel.is_opaque());
+        assert!(!out[(10 * 64 + 28) as usize].pixel.is_opaque());
+    }
+
+    #[test]
+    fn y_wraps_and_x_is_signed() {
+        // 16x16 em y=250: ocupa linhas 250..255 e 0..9; x=-4 corta a esquerda.
+        let oam = oam_with(&[(0, 250, (1 << 14) | 0x1FC, 0)]);
+        let mut tiles = vec![0u8; 32 * 128];
+        for tile in [0usize, 1, 32, 33] {
+            tiles[tile * 32..tile * 32 + 32].copy_from_slice(&solid_tile(1));
+        }
+        let layer = ObjLayer::new(&oam, &tiles, ObjMapping::TwoDimensional).unwrap();
+        let out = layer.render(32, 16).unwrap();
+        assert!(out[0].pixel.is_opaque()); // linha 0, x=0 (coluna 4 do sprite)
+        assert!(out[(9 * 32 + 11) as usize].pixel.is_opaque());
+        assert!(!out[(10 * 32) as usize].pixel.is_opaque());
+        assert!(!out[12].pixel.is_opaque()); // x=12 fora (sprite cobre -4..11)
+    }
+
+    #[test]
+    fn flips_mirror_the_sprite() {
+        let mut tile = vec![0u8; 32];
+        tile[0] = 0x01; // pixel (0,0) = 1
+        let oam = oam_with(&[(0, 0, 0x1000 | 0x2000, 0)]);
+        let layer = ObjLayer::new(&oam, &tile, ObjMapping::TwoDimensional).unwrap();
+        let out = layer.render(8, 8).unwrap();
+        assert_eq!(out[7 * 8 + 7].pixel.index, 1);
+        assert!(!out[0].pixel.is_opaque());
+    }
+
+    #[test]
+    fn priority_lower_wins_and_ties_keep_oam_order() {
+        let mut tiles = solid_tile(1);
+        tiles.extend(solid_tile(2));
+        tiles.extend(solid_tile(3));
+        let oam = oam_with(&[
+            (0, 0, 0, 2 << 10),       // prio 2, cor 1
+            (1, 0, 0, (1 << 10) | 1), // prio 1, cor 2 -> vence o 0
+            (2, 0, 0, (1 << 10) | 2), // prio 1, cor 3 -> empata com o 1; perde
+        ]);
+        let layer = ObjLayer::new(
+            &oam,
+            &tiles,
+            ObjMapping::OneDimensional { boundary_shift: 0 },
+        )
+        .unwrap();
+        let out = layer.render(8, 8).unwrap();
+        assert_eq!(out[0].pixel.index, 2);
+        assert_eq!(out[0].priority, 1);
+    }
+
+    #[test]
+    fn mapping_2d_uses_32_tile_rows_and_1d_is_consecutive() {
+        // Sprite 8x16: dois tiles verticais. Em 2D o segundo está 32 tiles depois.
+        let mut tiles = vec![0u8; 32 * 40];
+        tiles[0..32].copy_from_slice(&solid_tile(1));
+        tiles[32 * 32..32 * 33].copy_from_slice(&solid_tile(2));
+        let oam = oam_with(&[(0, 2 << 14, 0, 0)]);
+        let layer = ObjLayer::new(&oam, &tiles, ObjMapping::TwoDimensional).unwrap();
+        let out = layer.render(8, 16).unwrap();
+        assert_eq!(out[0].pixel.index, 1);
+        assert_eq!(out[8 * 8].pixel.index, 2);
+
+        // Em 1D o segundo tile é o seguinte, e a granularidade escala o número.
+        let mut tiles = vec![0u8; 64 * 4];
+        tiles[64..64 + 32].copy_from_slice(&solid_tile(5)); // tile 1 com granularidade 64
+        tiles[64 + 32..64 + 64].copy_from_slice(&solid_tile(6));
+        let oam = oam_with(&[(0, 2 << 14, 0, 1)]);
+        let layer = ObjLayer::new(
+            &oam,
+            &tiles,
+            ObjMapping::OneDimensional { boundary_shift: 1 },
+        )
+        .unwrap();
+        let out = layer.render(8, 16).unwrap();
+        assert_eq!(out[0].pixel.index, 5);
+        assert_eq!(out[8 * 8].pixel.index, 6);
+    }
+
+    #[test]
+    fn eight_bpp_sprite_ignores_bank() {
+        let mut tiles = vec![0u8; 64];
+        tiles[0] = 77;
+        let oam = oam_with(&[(0, 0x2000, 0, 0xF000)]);
+        let layer = ObjLayer::new(
+            &oam,
+            &tiles,
+            ObjMapping::OneDimensional { boundary_shift: 0 },
+        )
+        .unwrap();
+        let out = layer.render(8, 8).unwrap();
+        assert_eq!(out[0].pixel, IndexedPixel { bank: 0, index: 77 });
+    }
+
+    #[test]
+    fn missing_tiles_and_bad_inputs_are_errors() {
+        let oam = oam_with(&[(0, 0, 0, 5)]);
+        let layer = ObjLayer::new(
+            &oam,
+            &[0; 32],
+            ObjMapping::OneDimensional { boundary_shift: 0 },
+        )
+        .unwrap();
+        assert_eq!(layer.render(8, 8), Err(ObjError::TileOutOfRange(0)));
+        assert_eq!(
+            ObjLayer::new(&oam[..8], &[], ObjMapping::TwoDimensional).unwrap_err(),
+            ObjError::BadOamSize(8)
+        );
+        assert_eq!(
+            ObjLayer::new(&oam, &[], ObjMapping::OneDimensional { boundary_shift: 4 }).unwrap_err(),
+            ObjError::BadBoundary(4)
+        );
+    }
+}
