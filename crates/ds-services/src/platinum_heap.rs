@@ -1,0 +1,424 @@
+//! Safe host-side model of the game-specific Platinum heap wrapper.
+//!
+//! This module models the 16-byte ownership header and the normal/at-end
+//! allocation entry points observed in Platinum's heap.c. It still uses opaque
+//! Rust handles; it is not yet the C ABI or the NitroSystem ExpHeap allocator.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use crate::memory::{
+    AllocationDirection, ArenaId, HeapAllocation, HeapId, MemoryError, MemoryManager,
+};
+
+/// Size of Platinum's private allocation header before each returned payload.
+pub const PLATINUM_HEAP_BLOCK_HEADER_SIZE: usize = 16;
+const HEAP_ID_HEADER_OFFSET: usize = 12;
+
+/// Errors from the game-specific heap wrapper.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlatinumHeapError {
+    /// The underlying arena/heap manager rejected the operation.
+    Memory(MemoryError),
+    /// The game stores heap identifiers in an 8-bit field in the block header.
+    HeapIdOutOfRange {
+        /// Heap identifier which cannot be stored in the header.
+        heap_id: HeapId,
+    },
+    /// Payload size plus the private header overflowed usize.
+    AllocationSizeOverflow,
+    /// The heap id in the allocation header did not match its expected owner.
+    InvalidAllocationHeader {
+        /// Heap identifier expected by the allocation handle or caller.
+        expected: HeapId,
+        /// 8-bit heap identifier stored in the allocation header.
+        stored: u8,
+    },
+    /// An explicit free attempted to use an identifier other than the handle owner.
+    WrongHeap {
+        /// Heap identifier stored in the allocation handle.
+        owner: HeapId,
+        /// Heap identifier passed to the explicit free operation.
+        supplied: HeapId,
+    },
+}
+
+impl Display for PlatinumHeapError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Memory(error) => Display::fmt(error, f),
+            Self::HeapIdOutOfRange { heap_id } => {
+                write!(f, "heap ID {} cannot be represented in Platinum's 8-bit block header", heap_id.get())
+            }
+            Self::AllocationSizeOverflow => f.write_str("payload size plus heap header overflows usize"),
+            Self::InvalidAllocationHeader { expected, stored } => {
+                write!(f, "allocation header records heap {stored}, expected heap {}", expected.get())
+            }
+            Self::WrongHeap { owner, supplied } => {
+                write!(f, "allocation belongs to heap {}, not heap {}", owner.get(), supplied.get())
+            }
+        }
+    }
+}
+
+impl Error for PlatinumHeapError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Memory(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<MemoryError> for PlatinumHeapError {
+    fn from(value: MemoryError) -> Self {
+        Self::Memory(value)
+    }
+}
+
+/// Opaque game allocation whose exposed bytes begin after Platinum's header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumHeapAllocation {
+    owner: HeapId,
+    backing: HeapAllocation,
+    payload_size: usize,
+}
+
+impl PlatinumHeapAllocation {
+    /// Returns the owning game heap.
+    #[must_use]
+    pub const fn heap_id(self) -> HeapId {
+        self.owner
+    }
+
+    /// Returns the usable payload length, excluding the 16-byte header.
+    #[must_use]
+    pub const fn size(self) -> usize {
+        self.payload_size
+    }
+
+    /// Returns the payload's byte offset within its arena.
+    #[must_use]
+    pub const fn payload_offset_in_arena(self) -> usize {
+        self.backing.offset_in_arena() + PLATINUM_HEAP_BLOCK_HEADER_SIZE
+    }
+}
+
+/// Host-side implementation of the allocation conventions used by Platinum's heap.c.
+///
+/// Arena backing storage and heap regions are owned by an internal
+/// MemoryManager. Public allocations expose only their payload, never the
+/// private header or a native pointer.
+#[derive(Debug)]
+pub struct PlatinumHeapSystem {
+    memory: MemoryManager,
+}
+
+impl PlatinumHeapSystem {
+    /// Creates the heap service with a maximum number of active heaps.
+    pub fn new(maximum_heaps: usize) -> Result<Self, PlatinumHeapError> {
+        Ok(Self {
+            memory: MemoryManager::new(maximum_heaps)?,
+        })
+    }
+
+    /// Adds a fixed-capacity host arena.
+    pub fn add_arena(&mut self, id: ArenaId, capacity: usize) -> Result<(), PlatinumHeapError> {
+        self.memory.add_arena(id, capacity)?;
+        Ok(())
+    }
+
+    /// Removes an arena when all heaps carved from it have been destroyed.
+    pub fn remove_arena(&mut self, id: ArenaId) -> Result<(), PlatinumHeapError> {
+        self.memory.remove_arena(id)?;
+        Ok(())
+    }
+
+    /// Creates a root heap from an arena, using a positive/low allocation direction.
+    pub fn create_root_heap(
+        &mut self,
+        heap_id: HeapId,
+        arena_id: ArenaId,
+        size: usize,
+    ) -> Result<(), PlatinumHeapError> {
+        validate_heap_id(heap_id)?;
+        self.memory.create_root_heap(
+            heap_id,
+            arena_id,
+            size,
+            4,
+            AllocationDirection::Low,
+        )?;
+        Ok(())
+    }
+
+    /// Creates a child heap using the normal low-address placement.
+    pub fn create_heap(
+        &mut self,
+        parent: HeapId,
+        child: HeapId,
+        size: usize,
+    ) -> Result<(), PlatinumHeapError> {
+        validate_heap_id(child)?;
+        self.memory.create_subheap(
+            parent,
+            child,
+            size,
+            4,
+            AllocationDirection::Low,
+        )?;
+        Ok(())
+    }
+
+    /// Creates a child heap using high-address placement.
+    pub fn create_heap_at_end(
+        &mut self,
+        parent: HeapId,
+        child: HeapId,
+        size: usize,
+    ) -> Result<(), PlatinumHeapError> {
+        validate_heap_id(child)?;
+        self.memory.create_subheap(
+            parent,
+            child,
+            size,
+            4,
+            AllocationDirection::High,
+        )?;
+        Ok(())
+    }
+
+    /// Destroys an empty heap and returns its reserved region to its parent.
+    pub fn destroy_heap(&mut self, heap_id: HeapId) -> Result<(), PlatinumHeapError> {
+        self.memory.destroy_heap(heap_id)?;
+        Ok(())
+    }
+
+    /// Allocates a payload with a 16-byte ownership header and 4-byte alignment.
+    pub fn allocate(
+        &mut self,
+        heap_id: HeapId,
+        payload_size: usize,
+    ) -> Result<PlatinumHeapAllocation, PlatinumHeapError> {
+        self.allocate_in_direction(heap_id, payload_size, AllocationDirection::Low)
+    }
+
+    /// Allocates a payload from the high end of the heap with 4-byte alignment.
+    pub fn allocate_at_end(
+        &mut self,
+        heap_id: HeapId,
+        payload_size: usize,
+    ) -> Result<PlatinumHeapAllocation, PlatinumHeapError> {
+        self.allocate_in_direction(heap_id, payload_size, AllocationDirection::High)
+    }
+
+    /// Frees an allocation using the owner recorded in its private header.
+    pub fn free(
+        &mut self,
+        allocation: PlatinumHeapAllocation,
+    ) -> Result<(), PlatinumHeapError> {
+        self.free_explicit(allocation.owner, allocation)
+    }
+
+    /// Frees an allocation only when the supplied heap matches both its handle and header.
+    pub fn free_explicit(
+        &mut self,
+        heap_id: HeapId,
+        allocation: PlatinumHeapAllocation,
+    ) -> Result<(), PlatinumHeapError> {
+        if heap_id != allocation.owner || heap_id != allocation.backing.heap_id() {
+            return Err(PlatinumHeapError::WrongHeap {
+                owner: allocation.owner,
+                supplied: heap_id,
+            });
+        }
+
+        let backing = self.memory.allocation_bytes(allocation.backing)?;
+        let stored = backing[HEAP_ID_HEADER_OFFSET];
+        if stored != heap_id.get() as u8 {
+            return Err(PlatinumHeapError::InvalidAllocationHeader {
+                expected: heap_id,
+                stored,
+            });
+        }
+
+        self.memory.free(allocation.backing)?;
+        Ok(())
+    }
+
+    /// Borrows only the usable payload bytes of an active allocation.
+    pub fn payload_bytes(
+        &self,
+        allocation: PlatinumHeapAllocation,
+    ) -> Result<&[u8], PlatinumHeapError> {
+        let backing = self.memory.allocation_bytes(allocation.backing)?;
+        let end = PLATINUM_HEAP_BLOCK_HEADER_SIZE
+            .checked_add(allocation.payload_size)
+            .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
+        Ok(backing
+            .get(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
+            .ok_or(MemoryError::InvalidAllocationHandle)?)
+    }
+
+    /// Mutably borrows only the usable payload bytes of an active allocation.
+    pub fn payload_bytes_mut(
+        &mut self,
+        allocation: PlatinumHeapAllocation,
+    ) -> Result<&mut [u8], PlatinumHeapError> {
+        let backing = self.memory.allocation_bytes_mut(allocation.backing)?;
+        let end = PLATINUM_HEAP_BLOCK_HEADER_SIZE
+            .checked_add(allocation.payload_size)
+            .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
+        Ok(backing
+            .get_mut(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
+            .ok_or(MemoryError::InvalidAllocationHandle)?)
+    }
+
+    /// Returns the total free payload-region bytes in a heap.
+    pub fn total_free_size(&self, heap_id: HeapId) -> Result<usize, PlatinumHeapError> {
+        Ok(self.memory.heap_free_bytes(heap_id)?)
+    }
+
+    /// Returns the number of currently active allocations in a heap.
+    pub fn allocation_count(&self, heap_id: HeapId) -> Result<usize, PlatinumHeapError> {
+        Ok(self.memory.heap_allocation_count(heap_id)?)
+    }
+
+    fn allocate_in_direction(
+        &mut self,
+        heap_id: HeapId,
+        payload_size: usize,
+        direction: AllocationDirection,
+    ) -> Result<PlatinumHeapAllocation, PlatinumHeapError> {
+        validate_heap_id(heap_id)?;
+        if payload_size == 0 {
+            return Err(MemoryError::ZeroSize.into());
+        }
+        let backing_size = payload_size
+            .checked_add(PLATINUM_HEAP_BLOCK_HEADER_SIZE)
+            .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
+        let backing = self.memory.allocate(heap_id, backing_size, 4, direction)?;
+        {
+            let bytes = self.memory.allocation_bytes_mut(backing)?;
+            bytes[..PLATINUM_HEAP_BLOCK_HEADER_SIZE].fill(0);
+            // Platinum stores the 8-bit heap ID in the first byte of the
+            // 32-bit bitfield at byte offset 12 on its little-endian targets.
+            bytes[HEAP_ID_HEADER_OFFSET] = heap_id.get() as u8;
+        }
+        Ok(PlatinumHeapAllocation {
+            owner: heap_id,
+            backing,
+            payload_size,
+        })
+    }
+}
+
+fn validate_heap_id(heap_id: HeapId) -> Result<(), PlatinumHeapError> {
+    if heap_id.get() > u16::from(u8::MAX) {
+        return Err(PlatinumHeapError::HeapIdOutOfRange { heap_id });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        PLATINUM_HEAP_BLOCK_HEADER_SIZE, PlatinumHeapError, PlatinumHeapSystem,
+    };
+    use crate::memory::{ArenaId, HeapId};
+
+    fn system_with_root(capacity: usize) -> PlatinumHeapSystem {
+        let mut system = PlatinumHeapSystem::new(16).expect("heap table");
+        system.add_arena(ArenaId::new(0), capacity).expect("arena");
+        system.create_root_heap(HeapId::new(1), ArenaId::new(0), capacity).expect("root heap");
+        system
+    }
+
+    #[test]
+    fn user_allocation_keeps_the_private_header_out_of_the_payload() {
+        let mut system = system_with_root(1024);
+        let allocation = system.allocate(HeapId::new(1), 24).expect("payload allocation");
+        assert_eq!(allocation.size(), 24);
+        assert_eq!(
+            allocation.payload_offset_in_arena(),
+            PLATINUM_HEAP_BLOCK_HEADER_SIZE
+        );
+        assert_eq!(system.payload_bytes(allocation).expect("payload"), &[0; 24]);
+        assert_eq!(system.allocation_count(HeapId::new(1)).unwrap(), 1);
+        system.free(allocation).expect("free via recorded owner");
+        assert_eq!(system.allocation_count(HeapId::new(1)).unwrap(), 0);
+        assert_eq!(system.total_free_size(HeapId::new(1)).unwrap(), 1024);
+    }
+
+    #[test]
+    fn payload_operations_do_not_expose_or_overwrite_the_header() {
+        let mut system = system_with_root(1024);
+        let allocation = system.allocate(HeapId::new(3), 8).unwrap();
+        system.payload_bytes_mut(allocation).unwrap().copy_from_slice(b"Arkeon!!");
+        assert_eq!(system.payload_bytes(allocation).unwrap(), b"Arkeon!!");
+        let header = system.memory.allocation_bytes(allocation.backing).unwrap();
+        assert_eq!(header.len(), 8 + PLATINUM_HEAP_BLOCK_HEADER_SIZE);
+        assert_eq!(header[HEAP_ID_HEADER_OFFSET], 3);
+    }
+
+    #[test]
+    fn explicit_free_checks_the_heap_owner() {
+        let mut system = system_with_root(1024);
+        let allocation = system.allocate(HeapId::new(1), 16).unwrap();
+        assert_eq!(
+            system.free_explicit(HeapId::new(2), allocation),
+            Err(PlatinumHeapError::WrongHeap {
+                owner: HeapId::new(1),
+                supplied: HeapId::new(2),
+            })
+        );
+        system.free_explicit(HeapId::new(1), allocation).unwrap();
+    }
+
+    #[test]
+    fn free_rejects_a_corrupted_owner_header() {
+        let mut system = system_with_root(1024);
+        let allocation = system.allocate(HeapId::new(1), 16).unwrap();
+        system.memory.allocation_bytes_mut(allocation.backing).unwrap()[HEAP_ID_HEADER_OFFSET] = 2;
+        assert_eq!(
+            system.free(allocation),
+            Err(PlatinumHeapError::InvalidAllocationHeader {
+                expected: HeapId::new(1),
+                stored: 2,
+            })
+        );
+        system.memory.allocation_bytes_mut(allocation.backing).unwrap()[HEAP_ID_HEADER_OFFSET] = 1;
+        system.free(allocation).unwrap();
+    }
+
+    #[test]
+    fn create_at_end_allocates_from_the_high_region() {
+        let mut system = system_with_root(1024);
+        let allocation = system.allocate_at_end(HeapId::new(1), 16).unwrap();
+        assert_eq!(
+            allocation.payload_offset_in_arena() + allocation.size(),
+            1024
+        );
+    }
+
+    #[test]
+    fn rejects_heap_ids_that_do_not_fit_the_upstream_header() {
+        let mut system = system_with_root(1024);
+        assert_eq!(
+            system.allocate(HeapId::new(256), 8),
+            Err(PlatinumHeapError::HeapIdOutOfRange {
+                heap_id: HeapId::new(256),
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_size_overflow_before_touching_the_heap() {
+        let mut system = system_with_root(1024);
+        assert_eq!(
+            system.allocate(HeapId::new(1), usize::MAX),
+            Err(PlatinumHeapError::AllocationSizeOverflow)
+        );
+        assert_eq!(system.allocation_count(HeapId::new(1)).unwrap(), 0);
+    }
+}
