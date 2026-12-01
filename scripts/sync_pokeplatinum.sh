@@ -41,7 +41,8 @@ printf '%s\n' \
     '/include/trainer_info.h' \
     '/include/constants/string.h' \
     '/include/string_gf.h' \
-    '/include/charcode.h' > "$destination/.git/info/sparse-checkout"
+    '/include/charcode.h' \
+    '/include/**' > "$destination/.git/info/sparse-checkout"
 git -C "$destination" config core.sparseCheckout true
 git -C "$destination" config core.sparseCheckoutCone false
 
