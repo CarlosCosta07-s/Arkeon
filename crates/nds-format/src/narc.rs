@@ -170,7 +170,7 @@ impl<'a> NarcArchive<'a> {
         for _ in 0..chunk_count {
             if cursor
                 .checked_add(CHUNK_HEADER_SIZE)
-                .map_or(true, |end| end > file_size)
+                .is_none_or(|end| end > file_size)
             {
                 return Err(NarcError::InvalidChunk {
                     magic: [0; 4],
@@ -184,7 +184,7 @@ impl<'a> NarcArchive<'a> {
             let chunk_size = read_u32_le(bytes, cursor + 4);
             let chunk_size_usize = usize::try_from(chunk_size).unwrap_or(usize::MAX);
             let chunk_end = cursor.checked_add(chunk_size_usize);
-            if chunk_size_usize < CHUNK_HEADER_SIZE || chunk_end.map_or(true, |end| end > file_size)
+            if chunk_size_usize < CHUNK_HEADER_SIZE || chunk_end.is_none_or(|end| end > file_size)
             {
                 return Err(NarcError::InvalidChunk {
                     magic,
@@ -205,7 +205,7 @@ impl<'a> NarcArchive<'a> {
                     let member_count = usize::from(read_u16_le(bytes, cursor + 8));
                     let entries_size = member_count.checked_mul(8);
                     let required_size = entries_size.and_then(|size| size.checked_add(12));
-                    if required_size.map_or(true, |size| size > chunk_size_usize) {
+                    if required_size.is_none_or(|size| size > chunk_size_usize) {
                         return Err(NarcError::InvalidFatTable);
                     }
 

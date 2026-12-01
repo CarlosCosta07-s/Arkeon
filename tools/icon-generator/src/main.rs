@@ -1,3 +1,5 @@
+//! Ferramenta para gerar o emblema vetorial do Arkeon a partir de SVG escrito em código.
+
 use std::env;
 use std::fs;
 use std::path::PathBuf;

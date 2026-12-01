@@ -268,6 +268,12 @@ struct PendingDirectory {
     parent_index: Option<usize>,
 }
 
+struct ParsedFnt {
+    files: Vec<NitroFile>,
+    by_path: BTreeMap<String, usize>,
+    by_id: Vec<Option<usize>>,
+}
+
 /// Sistema de arquivos NitroFS que lê conteúdo do cartucho sob demanda.
 ///
 /// O tipo genérico permite usar File na aplicação e Cursor nos testes.
@@ -330,16 +336,16 @@ impl<R: Read + Seek> NitroFs<R> {
         let fnt = read_region(&mut reader, header.fnt_offset(), header.fnt_size())?;
         let fat = read_region(&mut reader, header.fat_offset(), header.fat_size())?;
         let fat_entries = parse_fat(&fat, image_size)?;
-        let (files, by_path, by_id) = parse_fnt(&fnt, &fat_entries)?;
+        let parsed_fnt = parse_fnt(&fnt, &fat_entries)?;
 
         Ok(Self {
             reader,
             header,
             image_size,
             fat_entries,
-            files,
-            by_path,
-            by_id,
+            files: parsed_fnt.files,
+            by_path: parsed_fnt.by_path,
+            by_id: parsed_fnt.by_id,
         })
     }
 
@@ -424,7 +430,7 @@ fn validate_table_range(
 ) -> Result<(), NitroFsError> {
     let start = u64::from(offset);
     let end = start.checked_add(u64::from(size));
-    if size == 0 || start < NDS_HEADER_LENGTH as u64 || end.map_or(true, |value| value > image_size)
+    if size == 0 || start < NDS_HEADER_LENGTH as u64 || end.is_none_or(|value| value > image_size)
     {
         return Err(NitroFsError::InvalidTableRange {
             table,
@@ -457,14 +463,14 @@ fn read_region<R: Read + Seek>(
 }
 
 fn parse_fat(bytes: &[u8], image_size: u64) -> Result<Vec<FileExtent>, NitroFsError> {
-    if bytes.is_empty() || bytes.len() % FAT_ENTRY_SIZE != 0 {
+    if bytes.is_empty() || !bytes.len().is_multiple_of(FAT_ENTRY_SIZE) {
         return Err(NitroFsError::InvalidFatSize(
             u32::try_from(bytes.len()).unwrap_or(u32::MAX),
         ));
     }
 
     let mut entries = Vec::with_capacity(bytes.len() / FAT_ENTRY_SIZE);
-    for (index, entry) in bytes.chunks_exact(FAT_ENTRY_SIZE).enumerate() {
+    for (index, entry) in bytes.as_chunks::<FAT_ENTRY_SIZE>().0.iter().enumerate() {
         let start = read_u32_le(entry, 0);
         let end = read_u32_le(entry, 4);
         if start > end || u64::from(end) > image_size {
@@ -483,7 +489,7 @@ fn parse_fat(bytes: &[u8], image_size: u64) -> Result<Vec<FileExtent>, NitroFsEr
 fn parse_fnt(
     bytes: &[u8],
     fat_entries: &[FileExtent],
-) -> Result<(Vec<NitroFile>, BTreeMap<String, usize>, Vec<Option<usize>>), NitroFsError> {
+) -> Result<ParsedFnt, NitroFsError> {
     if bytes.len() < DIRECTORY_ENTRY_SIZE {
         return Err(NitroFsError::DirectoryTableTooLarge {
             required: DIRECTORY_ENTRY_SIZE as u32,
@@ -602,7 +608,7 @@ fn parse_fnt(
             if name_length == 0
                 || cursor
                     .checked_add(name_length)
-                    .map_or(true, |end| end > bytes.len())
+                    .is_none_or(|end| end > bytes.len())
             {
                 return Err(NitroFsError::InvalidName {
                     directory_id,
@@ -628,7 +634,7 @@ fn parse_fnt(
             cursor += name_length;
 
             if is_directory {
-                if cursor.checked_add(2).map_or(true, |end| end > bytes.len()) {
+                if cursor.checked_add(2).is_none_or(|end| end > bytes.len()) {
                     return Err(NitroFsError::InvalidName {
                         directory_id,
                         offset: entry_offset as u32,
@@ -699,7 +705,7 @@ fn parse_fnt(
         }
     }
 
-    Ok((files, by_path, by_id))
+    Ok(ParsedFnt { files, by_path, by_id })
 }
 
 fn normalize_path(path: &str) -> Option<String> {
