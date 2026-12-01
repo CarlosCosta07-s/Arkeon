@@ -365,13 +365,15 @@ impl PlatinumHeapRuntime {
             return Err(PlatinumHeapError::WrongHeap {
                 owner: allocation.backing.heap_id(),
                 supplied: backend_handle,
-            }.into());
+            }
+            .into());
         }
         if allocation.backing.logical_heap_id() != header_id {
             return Err(PlatinumHeapError::InvalidAllocationHeader {
                 expected: HeapId::new(u16::from(header_id)),
                 stored: allocation.backing.logical_heap_id(),
-            }.into());
+            }
+            .into());
         }
         Ok(())
     }
@@ -428,7 +430,8 @@ mod tests {
             Err(PlatinumHeapTableError::HeapHasAllocations {
                 heap_id: 7,
                 allocations: 1
-            }.into())
+            }
+            .into())
         );
 
         runtime.free(allocation).unwrap();
@@ -444,7 +447,9 @@ mod tests {
     #[test]
     fn rejects_free_with_a_forged_logical_id() {
         let mut runtime = runtime_with_root(30);
-        runtime.create_dynamic_heap(7, 0, HeapId::new(2), 512).unwrap();
+        runtime
+            .create_dynamic_heap(7, 0, HeapId::new(2), 512)
+            .unwrap();
         let allocation = runtime.allocate(7, 16).unwrap();
         let forged = super::PlatinumHeapRuntimeAllocation {
             logical_heap_id: 8,
