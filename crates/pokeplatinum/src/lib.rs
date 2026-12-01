@@ -85,6 +85,227 @@ pub fn player_save_layout() -> PlayerSaveLayoutInfo {
     ffi::player_save_layout()
 }
 
+
+/// Layout ABI do footer de um bloco Normal/Boxes, medido no C upstream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveBlockFooterLayout {
+    /// Tamanho total em bytes.
+    pub size: usize,
+    /// Alinhamento em bytes.
+    pub alignment: usize,
+    /// Offset de `saveCounter`.
+    pub save_counter_offset: usize,
+    /// Offset de `blockCounter`.
+    pub block_counter_offset: usize,
+    /// Offset de `size`.
+    pub size_offset: usize,
+    /// Offset de `signature`.
+    pub signature_offset: usize,
+    /// Offset de `saveBlockID`.
+    pub save_block_id_offset: usize,
+    /// Offset de `checksum`.
+    pub checksum_offset: usize,
+}
+
+/// Layout ABI dos metadados de bloco usados para agrupar setores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveBlockInfoLayout {
+    /// Tamanho total em bytes.
+    pub size: usize,
+    /// Alinhamento em bytes.
+    pub alignment: usize,
+    /// Offset de `saveBlockID`.
+    pub save_block_id_offset: usize,
+    /// Offset de `sectorStartPos`.
+    pub sector_start_pos_offset: usize,
+    /// Offset de `sectorsInUse`.
+    pub sectors_in_use_offset: usize,
+    /// Offset de `offset`.
+    pub offset_offset: usize,
+    /// Offset de `size`.
+    pub size_offset: usize,
+}
+
+/// Layout ABI dos metadados de cada página SaveTable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavePageInfoLayout {
+    /// Tamanho total em bytes.
+    pub size: usize,
+    /// Alinhamento em bytes.
+    pub alignment: usize,
+    /// Offset de `pageID`.
+    pub page_id_offset: usize,
+    /// Offset de `size`.
+    pub size_offset: usize,
+    /// Offset de `location`.
+    pub location_offset: usize,
+    /// Offset de `checksum`.
+    pub checksum_offset: usize,
+    /// Offset de `blockID`.
+    pub block_id_offset: usize,
+}
+
+/// Layout ABI do footer das tabelas de save extra.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveCheckFooterLayout {
+    /// Tamanho total em bytes.
+    pub size: usize,
+    /// Alinhamento em bytes.
+    pub alignment: usize,
+    /// Offset de `signature`.
+    pub signature_offset: usize,
+    /// Offset de `saveCounter`.
+    pub save_counter_offset: usize,
+    /// Offset de `size`.
+    pub size_offset: usize,
+    /// Offset de `id`.
+    pub id_offset: usize,
+    /// Offset de `checksum`.
+    pub checksum_offset: usize,
+}
+
+/// Constantes estruturais retiradas diretamente dos headers de SaveData.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveDataConstants {
+    /// Tamanho de setor em bytes.
+    pub sector_size: usize,
+    /// Número máximo de páginas no corpo em memória.
+    pub page_max: usize,
+    /// Quantidade de blocos Normal/Boxes.
+    pub block_id_max: usize,
+    /// Quantidade de entradas na tabela SaveTable.
+    pub table_entry_max: usize,
+    /// Assinatura usada nos footers.
+    pub sector_signature: u32,
+    /// Extensão secundária do footer.
+    pub secondary_footer_size: usize,
+    /// Primeiro setor da cópia primária.
+    pub primary_sector_start: usize,
+    /// Primeiro setor da cópia de backup.
+    pub backup_sector_start: usize,
+}
+
+/// Layouts e constantes de SaveData medidos por código C que inclui os headers upstream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveDataLayoutInfo {
+    /// Layout do footer de Normal/Boxes.
+    pub block_footer: SaveBlockFooterLayout,
+    /// Layout da descrição de um bloco.
+    pub block_info: SaveBlockInfoLayout,
+    /// Layout de uma página SaveTable.
+    pub page_info: SavePageInfoLayout,
+    /// Layout do footer SaveCheck usado por saves extras.
+    pub check_footer: SaveCheckFooterLayout,
+    /// Constantes de formato do upstream.
+    pub constants: SaveDataConstants,
+}
+
+#[allow(dead_code)]
+#[repr(C)]
+struct SaveBlockFooterAbi {
+    save_counter: u32,
+    block_counter: u32,
+    size: u32,
+    signature: u32,
+    save_block_id: u8,
+    checksum: u16,
+}
+
+#[allow(dead_code)]
+#[repr(C)]
+struct SaveBlockInfoAbi {
+    save_block_id: u8,
+    sector_start_pos: u8,
+    sectors_in_use: u8,
+    offset: u32,
+    size: u32,
+}
+
+#[allow(dead_code)]
+#[repr(C)]
+struct SavePageInfoAbi {
+    page_id: i32,
+    size: u32,
+    location: u32,
+    checksum: u16,
+    block_id: u16,
+}
+
+#[allow(dead_code)]
+#[repr(C)]
+struct SaveCheckFooterAbi {
+    signature: u32,
+    save_counter: u32,
+    size: u32,
+    id: u16,
+    checksum: u16,
+}
+
+impl SaveDataLayoutInfo {
+    fn rust_struct_layouts() -> (
+        SaveBlockFooterLayout,
+        SaveBlockInfoLayout,
+        SavePageInfoLayout,
+        SaveCheckFooterLayout,
+    ) {
+        (
+            SaveBlockFooterLayout {
+                size: size_of::<SaveBlockFooterAbi>(),
+                alignment: align_of::<SaveBlockFooterAbi>(),
+                save_counter_offset: offset_of!(SaveBlockFooterAbi, save_counter),
+                block_counter_offset: offset_of!(SaveBlockFooterAbi, block_counter),
+                size_offset: offset_of!(SaveBlockFooterAbi, size),
+                signature_offset: offset_of!(SaveBlockFooterAbi, signature),
+                save_block_id_offset: offset_of!(SaveBlockFooterAbi, save_block_id),
+                checksum_offset: offset_of!(SaveBlockFooterAbi, checksum),
+            },
+            SaveBlockInfoLayout {
+                size: size_of::<SaveBlockInfoAbi>(),
+                alignment: align_of::<SaveBlockInfoAbi>(),
+                save_block_id_offset: offset_of!(SaveBlockInfoAbi, save_block_id),
+                sector_start_pos_offset: offset_of!(SaveBlockInfoAbi, sector_start_pos),
+                sectors_in_use_offset: offset_of!(SaveBlockInfoAbi, sectors_in_use),
+                offset_offset: offset_of!(SaveBlockInfoAbi, offset),
+                size_offset: offset_of!(SaveBlockInfoAbi, size),
+            },
+            SavePageInfoLayout {
+                size: size_of::<SavePageInfoAbi>(),
+                alignment: align_of::<SavePageInfoAbi>(),
+                page_id_offset: offset_of!(SavePageInfoAbi, page_id),
+                size_offset: offset_of!(SavePageInfoAbi, size),
+                location_offset: offset_of!(SavePageInfoAbi, location),
+                checksum_offset: offset_of!(SavePageInfoAbi, checksum),
+                block_id_offset: offset_of!(SavePageInfoAbi, block_id),
+            },
+            SaveCheckFooterLayout {
+                size: size_of::<SaveCheckFooterAbi>(),
+                alignment: align_of::<SaveCheckFooterAbi>(),
+                signature_offset: offset_of!(SaveCheckFooterAbi, signature),
+                save_counter_offset: offset_of!(SaveCheckFooterAbi, save_counter),
+                size_offset: offset_of!(SaveCheckFooterAbi, size),
+                id_offset: offset_of!(SaveCheckFooterAbi, id),
+                checksum_offset: offset_of!(SaveCheckFooterAbi, checksum),
+            },
+        )
+    }
+}
+
+/// Retorna os layouts e constantes medidos pelos headers reais do save.
+#[must_use]
+pub fn save_data_layout() -> SaveDataLayoutInfo {
+    ffi::save_data_layout()
+}
+
+/// Confere se os layouts C medidos coincidem com as estruturas Rust.
+#[must_use]
+pub fn save_data_layout_matches_rust(layout: &SaveDataLayoutInfo) -> bool {
+    let (footer, block, page, check_footer) = SaveDataLayoutInfo::rust_struct_layouts();
+    layout.block_footer == footer
+        && layout.block_info == block
+        && layout.page_info == page
+        && layout.check_footer == check_footer
+}
+
 /// Visualização limitada de uma entrada PlayerSave já isolada pelo leitor de save.
 ///
 /// Não procura a página no arquivo bruto, não valida footers de setores e não
@@ -272,7 +493,7 @@ impl Error for CoinSetError {}
 
 #[allow(unsafe_code)]
 mod ffi {
-    use super::PlayerSaveLayoutInfo;
+    use super::{PlayerSaveLayoutInfo, SaveDataLayoutInfo};
 
     unsafe extern "C" {
         fn Coins_Init(coins: *mut u16);
@@ -289,6 +510,74 @@ mod ffi {
         fn Arkeon_PlayerSave_Coins_Offset() -> usize;
         fn Arkeon_PlayerSave_PlayTime_Offset() -> usize;
         fn Arkeon_PlayerSave_TrailingPadding_Offset() -> usize;
+        fn Arkeon_SaveData_Layout(values: *mut usize);
+    }
+
+
+    pub(super) fn save_data_layout() -> SaveDataLayoutInfo {
+        const VALUE_COUNT: usize = 37;
+        let mut values = [0_usize; VALUE_COUNT];
+
+        // SAFETY: C escreve exatamente 37 valores size_t no buffer exclusivo,
+        // correspondente ao contrato documentado no probe save_data_layout.c.
+        unsafe { Arkeon_SaveData_Layout(values.as_mut_ptr()) };
+
+        let mut i = 0;
+        let mut next = || {
+            let value = values[i];
+            i += 1;
+            value
+        };
+
+        SaveDataLayoutInfo {
+            block_footer: super::SaveBlockFooterLayout {
+                size: next(),
+                alignment: next(),
+                save_counter_offset: next(),
+                block_counter_offset: next(),
+                size_offset: next(),
+                signature_offset: next(),
+                save_block_id_offset: next(),
+                checksum_offset: next(),
+            },
+            block_info: super::SaveBlockInfoLayout {
+                size: next(),
+                alignment: next(),
+                save_block_id_offset: next(),
+                sector_start_pos_offset: next(),
+                sectors_in_use_offset: next(),
+                offset_offset: next(),
+                size_offset: next(),
+            },
+            page_info: super::SavePageInfoLayout {
+                size: next(),
+                alignment: next(),
+                page_id_offset: next(),
+                size_offset: next(),
+                location_offset: next(),
+                checksum_offset: next(),
+                block_id_offset: next(),
+            },
+            check_footer: super::SaveCheckFooterLayout {
+                size: next(),
+                alignment: next(),
+                signature_offset: next(),
+                save_counter_offset: next(),
+                size_offset: next(),
+                id_offset: next(),
+                checksum_offset: next(),
+            },
+            constants: super::SaveDataConstants {
+                sector_size: next(),
+                page_max: next(),
+                block_id_max: next(),
+                table_entry_max: next(),
+                sector_signature: next() as u32,
+                secondary_footer_size: next(),
+                primary_sector_start: next(),
+                backup_sector_start: next(),
+            },
+        }
     }
 
     pub(super) fn player_save_layout() -> PlayerSaveLayoutInfo {
@@ -343,6 +632,55 @@ mod tests {
         CoinCase, CoinSetError, MAX_COINS, PlayerSaveLayoutInfo, PlayerSaveView,
         PlayerSaveViewError, player_save_layout,
     };
+
+
+    #[test]
+    fn save_metadata_c_and_rust_layouts_match() {
+        let layout = save_data_layout();
+        assert!(save_data_layout_matches_rust(&layout));
+
+        assert_eq!(layout.block_footer.size, 20);
+        assert_eq!(layout.block_footer.alignment, 4);
+        assert_eq!(layout.block_footer.save_counter_offset, 0);
+        assert_eq!(layout.block_footer.block_counter_offset, 4);
+        assert_eq!(layout.block_footer.size_offset, 8);
+        assert_eq!(layout.block_footer.signature_offset, 12);
+        assert_eq!(layout.block_footer.save_block_id_offset, 16);
+        assert_eq!(layout.block_footer.checksum_offset, 18);
+
+        assert_eq!(layout.block_info.size, 12);
+        assert_eq!(layout.block_info.alignment, 4);
+        assert_eq!(layout.block_info.save_block_id_offset, 0);
+        assert_eq!(layout.block_info.sector_start_pos_offset, 1);
+        assert_eq!(layout.block_info.sectors_in_use_offset, 2);
+        assert_eq!(layout.block_info.offset_offset, 4);
+        assert_eq!(layout.block_info.size_offset, 8);
+
+        assert_eq!(layout.page_info.size, 16);
+        assert_eq!(layout.page_info.alignment, 4);
+        assert_eq!(layout.page_info.page_id_offset, 0);
+        assert_eq!(layout.page_info.size_offset, 4);
+        assert_eq!(layout.page_info.location_offset, 8);
+        assert_eq!(layout.page_info.checksum_offset, 12);
+        assert_eq!(layout.page_info.block_id_offset, 14);
+
+        assert_eq!(layout.check_footer.size, 16);
+        assert_eq!(layout.check_footer.alignment, 4);
+        assert_eq!(layout.check_footer.signature_offset, 0);
+        assert_eq!(layout.check_footer.save_counter_offset, 4);
+        assert_eq!(layout.check_footer.size_offset, 8);
+        assert_eq!(layout.check_footer.id_offset, 12);
+        assert_eq!(layout.check_footer.checksum_offset, 14);
+
+        assert_eq!(layout.constants.sector_size, 0x1000);
+        assert_eq!(layout.constants.page_max, 32);
+        assert_eq!(layout.constants.block_id_max, 2);
+        assert_eq!(layout.constants.table_entry_max, 38);
+        assert_eq!(layout.constants.sector_signature, 0x2006_0623);
+        assert_eq!(layout.constants.secondary_footer_size, 8);
+        assert_eq!(layout.constants.primary_sector_start, 0);
+        assert_eq!(layout.constants.backup_sector_start, 64);
+    }
 
     #[test]
     fn c_headers_and_rust_agree_on_player_save_layout() {
