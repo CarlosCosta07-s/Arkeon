@@ -39,7 +39,7 @@ Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de 
 
 ## Estado atual
 
-A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 com limite de saída, parser genérico de seções Nitro e leitor NCGR com metadados e pixels zero-copy, além do diagnóstico do cartucho. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
+A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 com limite de saída, parser genérico de seções Nitro e leitor NCGR com metadados, pixels zero-copy e expansão de índices 4bpp/8bpp, além do diagnóstico do cartucho. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
 
 ## Estrutura
 

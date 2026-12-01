@@ -117,6 +117,13 @@ pub enum NcgrError {
         /// Comprimento disponível do payload CHAR.
         available: usize,
     },
+    /// A profundidade de pixels ainda não possui um decodificador de índices.
+    UnsupportedPixelFormat(u32),
+    /// Não foi possível reservar memória para os índices de cor expandidos.
+    PixelIndexAllocationFailed {
+        /// Quantidade de índices solicitada.
+        count: usize,
+    },
 }
 
 impl Display for NcgrError {
@@ -158,6 +165,12 @@ impl Display for NcgrError {
                 formatter,
                 "dados NCGR fora da seção: offset {offset:#x}, tamanho {length}, payload {available}"
             ),
+            Self::UnsupportedPixelFormat(format) => {
+                write!(formatter, "formato de pixel NCGR não suportado: {format}")
+            }
+            Self::PixelIndexAllocationFailed { count } => {
+                write!(formatter, "não foi possível reservar {count} índices de pixel NCGR")
+            }
         }
     }
 }
@@ -355,6 +368,48 @@ impl<'a> NcgrFile<'a> {
         self.pixel_data
     }
 
+    /// Expande os bytes armazenados em índices de paleta lineares.
+    ///
+    /// Em 4bpp, cada byte gera dois índices: nibble baixo primeiro e alto
+    /// depois. Em 8bpp, cada byte já representa um índice. A disposição final
+    /// de tiles, a paleta NCLR e a composição RGBA ficam fora deste método.
+    pub fn decode_pixel_indices(&self) -> Result<Vec<u8>, NcgrError> {
+        let count = match self.pixel_format {
+            NcgrPixelFormat::Indexed4Bpp => self.pixel_data.len().checked_mul(2),
+            NcgrPixelFormat::Indexed8Bpp => Some(self.pixel_data.len()),
+            NcgrPixelFormat::Other(value) => {
+                return Err(NcgrError::UnsupportedPixelFormat(value));
+            }
+        }
+        .ok_or(NcgrError::PixelIndexAllocationFailed {
+            count: usize::MAX,
+        })?;
+
+        let mut indices = Vec::new();
+        indices
+            .try_reserve_exact(count)
+            .map_err(|_| NcgrError::PixelIndexAllocationFailed { count })?;
+
+        match self.pixel_format {
+            NcgrPixelFormat::Indexed4Bpp => {
+                for byte in self.pixel_data {
+                    indices.push(byte & 0x0F);
+                    indices.push(byte >> 4);
+                }
+            }
+            NcgrPixelFormat::Indexed8Bpp => {
+                indices.extend_from_slice(self.pixel_data);
+            }
+            NcgrPixelFormat::Other(_) => {
+                return Err(NcgrError::UnsupportedPixelFormat(
+                    self.pixel_format.raw_value(),
+                ));
+            }
+        }
+
+        Ok(indices)
+    }
+
     /// Seção CPOS (SOPC) opcional, quando presente logo após CHAR.
     #[must_use]
     pub fn character_position_section(&self) -> Option<&NitroResourceSection<'a>> {
@@ -477,6 +532,42 @@ mod tests {
         );
         assert!(!ncgr.is_line_buffer());
         assert_eq!(ncgr.flags(), 0x100);
+    }
+
+    #[test]
+    fn expands_4bpp_indices_low_nibble_first() {
+        let mut pixels = [0_u8; 32];
+        pixels[0] = 0x21;
+        pixels[1] = 0x43;
+        let bytes = synthetic_ncgr(1, 1, 3, 0, &pixels, false);
+        let ncgr = NcgrFile::parse(&bytes).expect("NCGR 4bpp");
+        let indices = ncgr.decode_pixel_indices().expect("índices 4bpp");
+
+        assert_eq!(&indices[..4], &[1, 2, 3, 4]);
+        assert_eq!(indices.len(), 64);
+    }
+
+    #[test]
+    fn preserves_8bpp_indices_without_reordering() {
+        let pixels: Vec<u8> = (0..64).collect();
+        let bytes = synthetic_ncgr(1, 1, 4, 0, &pixels, false);
+        let ncgr = NcgrFile::parse(&bytes).expect("NCGR 8bpp");
+
+        assert_eq!(
+            ncgr.decode_pixel_indices().expect("índices 8bpp"),
+            pixels
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_pixel_format_when_decoding_indices() {
+        let bytes = synthetic_ncgr(1, 1, 7, 0, &[0; 8], false);
+        let ncgr = NcgrFile::parse(&bytes).expect("NCGR formato desconhecido");
+
+        assert_eq!(
+            ncgr.decode_pixel_indices(),
+            Err(NcgrError::UnsupportedPixelFormat(7))
+        );
     }
 
     #[test]

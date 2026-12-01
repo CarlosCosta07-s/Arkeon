@@ -279,6 +279,18 @@ fn inspect_cartridge(
                         ncgr.pixel_data().len(),
                         ncgr.data_offset()
                     );
+                    println!(
+                        "  tamanho esperado dos pixels: {:?} bytes",
+                        ncgr.expected_pixel_data_size()
+                    );
+                    if ncgr.pixel_format().bits_per_pixel().is_some() {
+                        println!(
+                            "  índices de paleta expandidos: {}",
+                            ncgr.decode_pixel_indices()?.len()
+                        );
+                    } else {
+                        println!("  expansão de índices: formato ainda não suportado");
+                    }
                     if let Some(cpos) = ncgr.character_position_section() {
                         println!("  seção CPOS/SOPC: {} bytes", cpos.size());
                     }

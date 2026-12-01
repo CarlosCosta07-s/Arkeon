@@ -67,9 +67,9 @@ Por isso, a API LZ do Arkeon é explícita: o chamador escolhe executar a descom
 
 ## Leitor NCGR no Arkeon
 
-O módulo `ncgr.rs` interpreta o contêiner `RGCN` e a primeira seção `RAHC`. Ele preserva dimensões, profundidade, os dois campos brutos de mapeamento, flags e o intervalo dos pixels. Quando a segunda seção é `SOPC`, ela é exposta como seção opcional bruta, sem tentar interpretar seus campos. Os bytes de pixels são uma fatia zero-copy do recurso descomprimido; não há conversão de tiles ou índices para RGBA nesta etapa.
+O módulo `ncgr.rs` interpreta o contêiner `RGCN` e a primeira seção `RAHC`. Ele preserva dimensões, profundidade, os dois campos brutos de mapeamento, flags e o intervalo dos pixels. Quando a segunda seção é `SOPC`, ela é exposta como seção opcional bruta, sem tentar interpretar seus campos. Os bytes de pixels são uma fatia zero-copy do recurso descomprimido. `decode_pixel_indices()` expande 4bpp em dois índices por byte (nibble baixo primeiro) e 8bpp em um índice por byte. Ainda não aplica NCLR, não ordena tiles para a tela e não converte para RGBA.
 
-A especificação consultada descreve `RAHC` como um cabeçalho de 24 bytes com linhas e colunas de tiles, profundidade, campos de mapeamento, flags, tamanho e offset dos pixels. Os códigos observados 3 e 4 representam 4bpp e 8bpp. A regra para dimensões `0xFFFF` e a seção opcional `SOPC` foram conferidas também contra a amostra local. <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/section_char/> <https://reverseengineering.wiki/index.php/Fact%3ANitro_graphics_files_%28NCGR%2C_NCLR%2C_NSCR%29/struct/NCGR_RAHC_section>
+A especificação consultada descreve `RAHC` como um cabeçalho de 24 bytes com linhas e colunas de tiles, profundidade, campos de mapeamento, flags, tamanho e offset dos pixels. Os códigos observados 3 e 4 representam 4bpp e 8bpp. A referência de layout confirma que, em 4bpp, cada byte armazena dois índices e o nibble baixo corresponde ao primeiro pixel. A regra para dimensões `0xFFFF` e a seção opcional `SOPC` foram conferidas também contra a amostra local. <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/section_char/> <https://reverseengineering.wiki/index.php/Fact%3ANitro_graphics_files_%28NCGR%2C_NCLR%2C_NSCR%29/struct/NCGR_RAHC_section>
 
 ## Implementação de descompressão no Arkeon
 
