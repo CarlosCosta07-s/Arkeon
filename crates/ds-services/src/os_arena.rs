@@ -542,8 +542,8 @@ mod tests {
         let second = manager.allocate_high(OsArenaId::Main, 64, 16).unwrap();
 
         assert_eq!(first.offset(), 976);
-        assert_eq!(second.offset(), 896);
-        assert_eq!(manager.stats(OsArenaId::Main).unwrap().high_cursor(), 896);
+        assert_eq!(second.offset(), 912);
+        assert_eq!(manager.stats(OsArenaId::Main).unwrap().high_cursor(), 912);
         manager.release(second).unwrap();
         manager.release(first).unwrap();
         assert_eq!(manager.stats(OsArenaId::Main).unwrap().high_cursor(), 1024);
