@@ -12,6 +12,7 @@ pub mod memory;
 pub mod os_arena;
 pub mod platinum_heap;
 pub mod platinum_heap_init;
+pub mod platinum_heap_table;
 
 pub use exp_heap::{
     DEFAULT_EXP_HEAP_ALIGNMENT, ExpHeapAllocation, ExpHeapError, ExpHeapId, ExpHeapManager,
@@ -34,4 +35,8 @@ pub use platinum_heap::{
 pub use platinum_heap_init::{
     PLATINUM_DYNAMIC_HEAP_RESERVE, PlatinumHeapArrayLayout, PlatinumHeapInitError,
     PlatinumHeapInitLayout,
+};
+
+pub use platinum_heap_table::{
+    PlatinumHeapTableError, PlatinumHeapTableState, PlatinumSubheapBacking,
 };

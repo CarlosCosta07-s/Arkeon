@@ -48,6 +48,7 @@ O crate `arkeon-ds-services` fornece:
 - um adaptador `allocate_with_nns_alignment` que traduz o sinal do alinhamento usado pelos chamadores Platinum (`+` low, `-` high), sem expor ponteiros C;
 - `shrink` para reduzir uma alocação ativa sem mover seu início, devolver a cauda livre e invalidar o handle anterior; crescimento permanece explicitamente não suportado;
 - um planejador `PlatinumHeapInitLayout` que calcula a ordem, os offsets e os tamanhos das cinco tabelas de `Heap_InitSystem` para ponteiros de 32/64 bits, incluindo reserva de 24 slots dinâmicos, índice sentinela e alinhamento do `preSize`;
+- um `PlatinumHeapTableState` que materializa as cinco estruturas como vetores Rust tipados, instala os handles-raiz, mapeia IDs lógicos, registra/remove slots dinâmicos com tokens opacos e controla contadores de alocação por heap;
 - acesso ao payload sem expor os metadados privados;
 - testes sintéticos para alinhamento, duas direções de alocação, alocação aninhada, coalescência, OOM, dupla liberação, handles incorretos, propriedade do header e destruição segura.
 
@@ -62,7 +63,7 @@ Esta etapa ainda não fornece:
 - equivalência binária/comportamental com o NNS FndExpHeap original: o modelo `ExpHeapManager` oferece alocação alinhada low/high, tradução da convenção de sinal observada nos chamadores Platinum, liberação arbitrária, coalescência, redução de alocações e consultas básicas. Ainda não reproduz cabeçalhos/listas internos, política exata de seleção, crescimento/redimensionamento NNS completo, group IDs, liberação por grupo, callbacks, estatísticas completas ou ABI;
 - ABI/semântica completa de `OS_InitAlloc`, `OS_AllocFromMainArenaLo/Hi`, `OS_AllocFromMainExArenaLo/Hi` e funções de retorno; o modelo de cursores atual é uma fundação hospedeira segura, não substituto da implementação OS original;
 - heap atual por arena/thread, desativação de interrupções, IRQ ou scheduler;
-- reserva e inicialização efetiva das cinco tabelas de `Heap_InitSystem`; o planejador descreve o bloco e valida seus limites, mas ainda não o aloca nem preenche handles/índices.
+- ABI/layout C contíguo e reserva real das cinco tabelas de `Heap_InitSystem`: `PlatinumHeapTableState` materializa somente o estado lógico com vetores Rust e tokens opacos; não aloca o bloco C, não grava ponteiros nativos e ainda depende de coordenação transacional com o backend real de heaps.
 
 A API pública continua usando offsets e handles em vez de ponteiros crus para manter a propriedade verificável. O backing já possui alinhamento físico explícito e endereço estável; a futura ponte C poderá consumi-lo somente dentro de uma fronteira privada, com duração de ponteiros controlada, metadados de propriedade compatíveis com o jogo, contrato exato de cada símbolo e testes de ABI. A existência do backing alinhado não significa que a ABI do NitroSDK/NitroSystem já esteja implementada.
 
@@ -70,7 +71,7 @@ A API pública continua usando offsets e handles em vez de ponteiros crus para m
 
 1. Completar a superfície de arenas OS, incluindo contratos de `OS_InitAlloc`/`OS_CreateHeap`, cursores e rotinas de retorno.
 2. Obter/validar uma especificação verificável do NNS FndExpHeap (listas de MBlocks, política de seleção, metadados, group IDs, callbacks e resize), confrontá-la com `ExpHeapManager` e só então implementar a semântica/ABI exata exigida pelos chamadores de Platinum.
-3. Materializar e inicializar as cinco tabelas a partir de `PlatinumHeapInitLayout`, com handles inválidos, índices sentinela, contadores e semântica de falha.
+3. Conectar `PlatinumHeapTableState` às operações reais de `PlatinumHeapSystem` com transações de criação/destruição e contadores; depois materializar o bloco C contíguo e validar offsets/ponteiros no ABI.
 4. Completar a representação do `MemoryBlock` e o comportamento de criação/destruição de heaps, incluindo contadores e semântica de falha.
 5. Conectar somente os primeiros símbolos usados pelo caminho de boot, mantendo símbolo ausente como erro explícito.
 6. Testar chamadas C reais de Platinum em host antes de integrar outras unidades.
