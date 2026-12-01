@@ -328,7 +328,7 @@ mod tests {
         CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
         InvalidTransition,
     };
-    use arkeon_pokeplatinum::{PlayerSaveView, player_save_layout};
+    use arkeon_pokeplatinum::{PlayerSaveView, PlayerSaveViewError, player_save_layout};
 
     #[test]
     fn follows_the_initialization_path() {
