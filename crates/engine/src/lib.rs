@@ -469,7 +469,6 @@ mod tests {
         assert_eq!(economy.coin_balance(), 4_000);
     }
 
-
     #[test]
     fn runtime_loads_and_writes_coins_through_player_save_layout() {
         let layout = player_save_layout();
