@@ -1,0 +1,7 @@
+[package]
+name = "arkeon-renderer"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true

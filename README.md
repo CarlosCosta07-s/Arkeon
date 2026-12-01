@@ -55,6 +55,7 @@ Arkeon/
 │   ├── ds-sdk-compat/          # Compatibilidade MI e matrizes fixas do NitroSDK
 │   ├── ffi-probe/               # Fixture sintética para testar a ABI C/Rust
 │   ├── pokeplatinum/            # Unidade C upstream compilada para host
+│   ├── renderer/                # Renderer 2D por software: paletas BGR555 e BG em modo texto
 │   └── nds-format/              # Cabeçalho NDS, NitroFS/FAT/FNT, NARC, LZ10/LZ11, NCGR e NCLR
 ├── docs/
 │   ├── UPSTREAM_ATTRIBUTION.md

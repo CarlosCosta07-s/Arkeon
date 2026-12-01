@@ -1,0 +1,10 @@
+//! Renderizador 2D por software do Arkeon, no modelo do hardware do DS.
+//!
+//! Esta camada é independente de janela, GPU, plataforma e dados do jogo. Ela
+//! recebe o estado que o jogo escreveria (mapas de tiles, tiles e paletas) e
+//! produz camadas, para que o compositor do modo Remaster possa usar camadas
+//! separadas. A implementação é própria do Arkeon, escrita a partir dos fatos
+//! documentados do hardware; o Eidos é a referência de arquitetura.
+
+pub mod bg_text;
+pub mod palette;

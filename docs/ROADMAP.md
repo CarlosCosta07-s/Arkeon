@@ -80,7 +80,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 ## Fase 4 — Hardware hospedeiro, imagem e áudio
 
 - [ ] Camada de memória/registradores necessária aos módulos integrados.
-- [ ] Serviço de composição 2D, sprites, paletas e janelas.
+- [x] Renderer 2D, parte 1 (`crates/renderer`): conversão BGR555→RGBA e camada BG em modo texto (4/8 bpp, 4 tamanhos de mapa, espelhamento, banco de paleta, rolagem com wrap, erro explícito para tile ausente).
+- [ ] Renderer 2D, parte 2: BG afim e bitmap, sprites OBJ/OAM, prioridades, janelas, mosaico e efeitos de cor; camadas separadas para o modo Remaster.
 - [x] Primitivas de construção de matrizes fixas 2x2/3x3/4x3/4x4: identidade, rotações, escala e conversão de layout, com proveniência e testes de contrato.
 - [ ] Caminho 3D completo, geometria, câmeras, modelos e texturas.
 - [x] Matemática de layout de telas (dual, uma tela e receitas unificadas) e mapeamento janela→toque em `arkeon_engine::display_layout`; veja `docs/ONE_SCREEN_MODE.md`.
