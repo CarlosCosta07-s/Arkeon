@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 build = "build.rs"
 
+[dependencies]
+arkeon-ds-services = { path = "../ds-services" }
+
 [build-dependencies]
 cc = { version = "=1.12.0", default-features = false }
 

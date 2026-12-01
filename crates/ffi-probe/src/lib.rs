@@ -3,6 +3,8 @@
 //! O módulo C compilado por este crate é uma fixture sintética original.
 //! Ele não contém nem substitui código de Pokémon Platinum.
 
+pub mod platinum_heap_init_abi;
+
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 

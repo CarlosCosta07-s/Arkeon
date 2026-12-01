@@ -26,8 +26,9 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Auditar o pré-cabeçalho e os chamadores de `coins.c`, registrando dependências NitroSDK, `GF_ASSERT` e contrato de scripts.
 - [ ] Separar sistematicamente as demais unidades de código de jogo de chamadas de SO/hardware.
 - [x] Definir e testar uma primeira fronteira C/Rust sintética: `repr(C)`, tipos fixos, status inteiro e verificação de layout.
+- [x] Conferir no compilador C os offsets/tamanhos das cinco tabelas `Heap_InitSystem` contra o planejador Rust, usando largura/alinhamento de ponteiros do alvo host.
 - [x] Medir o layout de `PlayerSave` diretamente dos headers upstream com `sizeof`, `_Alignof` e `offsetof`, comparando com a representação `#[repr(C)]` Rust em Linux/Windows; Android arm64 compila e liga o probe.
-- [ ] Auditar o ABI completo do NitroSDK e os serviços dependentes do hardware; o probe usa uma shim mínima e não representa o SDK inteiro.
+- [ ] Auditar o ABI completo do NitroSDK e os serviços dependentes do hardware; o probe de heap confirma somente o cálculo das cinco tabelas no ABI de ponteiros host e não representa o SDK inteiro.
 - [ ] Registrar incompatibilidades Metrowerks/ARM e soluções na camada hospedeira.
 - [ ] Garantir que a build host não gere ROM Nintendo DS nem utilize toolchain ARM como executável final.
 
@@ -43,7 +44,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Modelo hospedeiro de ExpHeap: alocação low/high, alinhamento físico, tradução do sinal `+/-` usada pelos chamadores Platinum, liberação arbitrária, coalescência, redução de alocação, estatísticas de fragmentação e destruição segura.
 - [x] Materializar o estado lógico das cinco tabelas de `Heap_InitSystem` como vetores Rust tipados, com handles-raiz, sentinela, índices lógicos, vínculos pai/filho, tokens de backing e contadores por ID lógico.
 - [x] Coordenar o estado lógico com `PlatinumHeapSystem`: IDs lógicos independentes de handles físicos, contadores em alloc/free, transações de heap filho com rollback e preflight de destruição.
-- [ ] Validar os chamadores C com o runtime coordenado; implementar a semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), validar as diferenças do ExpHeap contra o NNS e materializar o bloco C contíguo antes de expor símbolos C exatos.
+- [ ] Alocar e materializar o bloco C contíguo de `Heap_InitSystem`, preencher as entradas de ponteiro com handles NNS válidos e validar leitura/escrita pelos chamadores C; depois implementar a semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), validar as diferenças do ExpHeap contra o NNS e expor símbolos C exatos.
 - [x] Relógio do DS dirigido por frames (`arkeon_engine::frame_clock`): tick do OS = clock/64, 8752 ticks + resto por frame sem deriva, leitura `OS_GetTick` que não trava esperas ocupadas, conversões ms/ticks e testes.
 - [ ] Temporizadores/alarmes do OS, scheduler e integração do `FrameClock` ao `GameRuntime`.
 - [ ] Serviços de arquivos e acesso aos dados locais.
