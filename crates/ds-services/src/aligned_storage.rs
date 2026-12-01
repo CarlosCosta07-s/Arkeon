@@ -42,13 +42,6 @@ impl AlignedStorage {
         unsafe { std::slice::from_raw_parts_mut(self.pointer.as_ptr(), self.layout.size()) }
     }
 
-    /// Returns the stable base pointer while this storage remains alive.
-    ///
-    /// Callers must keep the owner borrowed for the entire foreign-function call.
-    pub(crate) const fn as_ptr(&self) -> *const u8 {
-        self.pointer.as_ptr()
-    }
-
     /// Returns the stable mutable base pointer while this storage is exclusively borrowed.
     pub(crate) const fn as_mut_ptr(&mut self) -> *mut u8 {
         self.pointer.as_ptr()

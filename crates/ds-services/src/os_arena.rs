@@ -290,12 +290,6 @@ impl OsArenaMemory {
         self.alignment
     }
 
-    /// Returns the byte offset relative to its OS arena.
-    #[must_use]
-    pub(crate) const fn offset(&self) -> usize {
-        self.offset
-    }
-
     /// Runs a read-only operation over precisely the reserved bytes.
     pub(crate) fn with_bytes<R>(
         &self,
@@ -555,7 +549,7 @@ impl OsArenaManager {
             OsArenaSide::Low => &arena.low_allocations,
             OsArenaSide::High => &arena.high_allocations,
         };
-        if !stack.iter().any(|active| *active == allocation) {
+        if !stack.contains(&allocation) {
             return Err(OsArenaError::InvalidAllocationHandle);
         }
         let view_count = arena
