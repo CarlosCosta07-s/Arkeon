@@ -39,7 +39,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Modelo host específico de Platinum: header de alocação de 16 bytes, heap ID de 8 bits no offset 12, payload isolado e validação de `free`/`free_explicit` em `PlatinumHeapSystem`.
 - [x] Backing storage das arenas com alinhamento físico configurável (64 bytes padrão), endereço estável e validação de alinhamento de cada reserva/alocação.
 - [x] Calcular e validar o layout da tabela `Heap_InitSystem`: arrays de handles, handles-pai, ponteiros de subheap, contadores e índices lógicos para ponteiros 32/64-bit; reserva de 24 slots e sentinela.
-- [ ] Materializar/inicializar a tabela `Heap_InitSystem` e implementar arenas OS (Main/MainEx), cursores OS de baixa/alta extremidade e NNS ExpHeap; depois expor os símbolos C exatos.
+- [x] Modelo hospedeiro independente das arenas `Main`/`MainEx`, com backing alinhado, cursores low/high, reservas opacas e liberação LIFO segura.
+- [ ] Implementar a semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), NNS ExpHeap e materialização da tabela `Heap_InitSystem`; depois expor os símbolos C exatos.
 - [x] Relógio do DS dirigido por frames (`arkeon_engine::frame_clock`): tick do OS = clock/64, 8752 ticks + resto por frame sem deriva, leitura `OS_GetTick` que não trava esperas ocupadas, conversões ms/ticks e testes.
 - [ ] Temporizadores/alarmes do OS, scheduler e integração do `FrameClock` ao `GameRuntime`.
 - [ ] Serviços de arquivos e acesso aos dados locais.

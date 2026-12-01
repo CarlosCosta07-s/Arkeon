@@ -8,12 +8,17 @@
 mod aligned_storage;
 
 pub mod memory;
+pub mod os_arena;
 pub mod platinum_heap;
 pub mod platinum_heap_init;
 
 pub use memory::{
     AllocationDirection, ArenaId, DEFAULT_ARENA_ALIGNMENT, HeapAllocation, HeapId, MemoryError,
     MemoryManager,
+};
+
+pub use os_arena::{
+    OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaSide, OsArenaStats,
 };
 
 pub use platinum_heap::{

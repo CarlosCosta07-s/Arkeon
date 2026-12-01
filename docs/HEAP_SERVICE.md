@@ -32,6 +32,7 @@ A análise desses chamadores e da implementação própria de Platinum orienta a
 O crate `arkeon-ds-services` fornece:
 
 - arenas identificadas e com backing storage de capacidade fixa, alocado com alinhamento físico explícito e endereço estável;
+- modelo `OsArenaManager` para arenas independentes `Main`/`MainEx`, cursores low/high, reservas alinhadas e liberação LIFO por handles;
 - alinhamento físico padrão de 64 bytes, com opção de configurar uma garantia maior por arena;
 - rejeição de reservas/alocações cujo alinhamento solicitado exceda a garantia física da arena;
 - heaps-raiz que reservam regiões nas arenas;
@@ -56,7 +57,7 @@ Esta etapa ainda não fornece:
 - ponteiros C ou símbolos ABI como `OS_AllocFromHeap`, `OS_FreeToHeap`, `OS_CreateHeap` ou `NNS_FndAllocFromExpHeapEx`; o backing possui alinhamento físico configurável (64 bytes por padrão), mas isso ainda não define o contrato ABI de cada chamador;
 - equivalência integral com o `MemoryBlock` do upstream: o wrapper modela o comprimento de 16 bytes e o byte do heap ID no offset 12, mas ainda não espelha o bitfield C completo nem expõe o header como ponteiro;
 - equivalência com políticas, coalescência, resizing, allocator callbacks ou estatísticas do NNS ExpHeap;
-- arenas Main/MainEx e cursores OS de alocação baixa/alta;
+- ABI/semântica completa de `OS_InitAlloc`, `OS_AllocFromMainArenaLo/Hi`, `OS_AllocFromMainExArenaLo/Hi` e funções de retorno; o modelo de cursores atual é uma fundação hospedeira segura, não substituto da implementação OS original;
 - heap atual por arena/thread, desativação de interrupções, IRQ ou scheduler;
 - reserva e inicialização efetiva das cinco tabelas de `Heap_InitSystem`; o planejador descreve o bloco e valida seus limites, mas ainda não o aloca nem preenche handles/índices.
 
@@ -64,7 +65,7 @@ A API pública continua usando offsets e handles em vez de ponteiros crus para m
 
 ## Próximos passos
 
-1. Definir os contratos de arenas OS (incluindo Main/MainEx) e seus cursores de alocação.
+1. Completar a superfície de arenas OS, incluindo contratos de `OS_InitAlloc`/`OS_CreateHeap`, cursores e rotinas de retorno.
 2. Implementar e testar a superfície NNS ExpHeap necessária: criação, alocação nas duas extremidades, liberação, consulta de espaço livre e destruição.
 3. Materializar e inicializar as cinco tabelas a partir de `PlatinumHeapInitLayout`, com handles inválidos, índices sentinela, contadores e semântica de falha.
 4. Completar a representação do `MemoryBlock` e o comportamento de criação/destruição de heaps, incluindo contadores e semântica de falha.
