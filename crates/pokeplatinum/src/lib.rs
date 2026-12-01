@@ -686,7 +686,6 @@ impl Display for SaveDataPageMapError {
 
 impl Error for SaveDataPageMapError {}
 
-
 /// Obtém os tamanhos reais das 38 entradas de `gSaveTable` para o host.
 ///
 /// Os tamanhos são medidos em C a partir dos tipos e constantes dos headers
@@ -713,12 +712,11 @@ pub fn upstream_save_table_entries() -> Result<Vec<SaveTableEntrySpec>, Upstream
         let data_id = raw[index * 3];
         let block_id_raw = raw[index * 3 + 1];
         let raw_size = raw[index * 3 + 2];
-        let block_id = u8::try_from(block_id_raw).map_err(|_| {
-            UpstreamSaveTableError::InvalidBlockId {
+        let block_id =
+            u8::try_from(block_id_raw).map_err(|_| UpstreamSaveTableError::InvalidBlockId {
                 entry_index: index,
                 found: block_id_raw,
-            }
-        })?;
+            })?;
 
         entries.push(SaveTableEntrySpec {
             data_id,
@@ -743,14 +741,8 @@ pub fn upstream_save_data_page_map() -> Result<SaveDataPageMap, UpstreamSaveTabl
     let footer_size = u32::try_from(layout.block_footer.size)
         .map_err(|_| UpstreamSaveTableError::InvalidLayoutConstant("sizeof(SaveBlockFooter)"))?;
 
-    build_save_data_page_map(
-        &entries,
-        block_count,
-        sector_size,
-        page_max,
-        footer_size,
-    )
-    .map_err(UpstreamSaveTableError::PageMap)
+    build_save_data_page_map(&entries, block_count, sector_size, page_max, footer_size)
+        .map_err(UpstreamSaveTableError::PageMap)
 }
 
 /// Erros ao consultar a tabela real de tamanhos upstream.
@@ -793,7 +785,10 @@ impl Display for UpstreamSaveTableError {
                 "ID de bloco C inválido na entrada {entry_index}: {found}"
             ),
             Self::InvalidLayoutConstant(name) => {
-                write!(formatter, "constante upstream fora do intervalo host: {name}")
+                write!(
+                    formatter,
+                    "constante upstream fora do intervalo host: {name}"
+                )
             }
             Self::PageMap(error) => Display::fmt(error, formatter),
         }
@@ -1367,7 +1362,6 @@ mod ffi {
         }
     }
 
-
     pub(super) fn save_table_entries(output: &mut [u32; 38 * 3]) {
         // SAFETY: C escreve exatamente 38 triplas u32 (ID, bloco, tamanho)
         // no buffer exclusivo entregue pelo chamador.
@@ -1428,7 +1422,6 @@ mod tests {
         crc16_ccitt, player_save_layout, save_data_layout, save_data_layout_matches_rust,
         upstream_save_data_page_map, upstream_save_table_entries,
     };
-
 
     #[test]
     fn upstream_table_probe_returns_all_38_entries_in_original_order() {
