@@ -65,7 +65,10 @@ impl Display for PlatinumHeapInitAbiError {
                 formatter.write_str("C Heap_InitSystem layout calculation overflowed size_t")
             }
             Self::UnexpectedStatus(status) => {
-                write!(formatter, "C Heap_InitSystem layout returned status {status}")
+                write!(
+                    formatter,
+                    "C Heap_InitSystem layout returned status {status}"
+                )
             }
         }
     }
@@ -94,8 +97,7 @@ pub fn verify_rust_heap_init_layout(
     c_layout.usable_heap_slots == u32::from(rust_layout.usable_heap_slots())
         && c_layout.logical_heap_count == u32::from(rust_layout.logical_heap_count())
         && c_layout.pointer_size == usize::from(rust_layout.pointer_size())
-        && c_layout.required_base_alignment
-            == usize::from(rust_layout.required_base_alignment())
+        && c_layout.required_base_alignment == usize::from(rust_layout.required_base_alignment())
         && c_layout.heap_handles_offset == rust_layout.heap_handles().offset() as usize
         && c_layout.heap_handles_bytes == rust_layout.heap_handles().byte_len() as usize
         && c_layout.parent_heap_handles_offset
@@ -106,10 +108,8 @@ pub fn verify_rust_heap_init_layout(
             == rust_layout.subheap_raw_pointers().offset() as usize
         && c_layout.subheap_raw_pointers_bytes
             == rust_layout.subheap_raw_pointers().byte_len() as usize
-        && c_layout.allocation_counts_offset
-            == rust_layout.allocation_counts().offset() as usize
-        && c_layout.allocation_counts_bytes
-            == rust_layout.allocation_counts().byte_len() as usize
+        && c_layout.allocation_counts_offset == rust_layout.allocation_counts().offset() as usize
+        && c_layout.allocation_counts_bytes == rust_layout.allocation_counts().byte_len() as usize
         && c_layout.heap_indices_offset == rust_layout.heap_indices().offset() as usize
         && c_layout.heap_indices_bytes == rust_layout.heap_indices().byte_len() as usize
         && c_layout.metadata_size == rust_layout.metadata_size() as usize
@@ -189,9 +189,7 @@ mod ffi {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        PlatinumHeapInitAbiError, c_heap_init_abi_layout, verify_rust_heap_init_layout,
-    };
+    use super::{PlatinumHeapInitAbiError, c_heap_init_abi_layout, verify_rust_heap_init_layout};
     use arkeon_ds_services::PlatinumHeapInitLayout;
 
     #[test]
@@ -207,7 +205,10 @@ mod tests {
 
         assert!(verify_rust_heap_init_layout(c, rust));
         assert_eq!(c.heap_handles_offset, 0);
-        assert_eq!(c.heap_indices_offset + c.heap_indices_bytes, c.metadata_size);
+        assert_eq!(
+            c.heap_indices_offset + c.heap_indices_bytes,
+            c.metadata_size
+        );
     }
 
     #[test]
