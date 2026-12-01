@@ -80,10 +80,11 @@ cargo test -p arkeon-ffi-probe --all-targets
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --list-files
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --inspect-narc /caminho/interno/arquivo.narc
+cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --inspect-narc-member /caminho/interno/arquivo.narc 0 --decompress-lz
 cargo run -p arkeon-icon-generator -- assets/branding/arkeon.svg
 ```
 
-O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. O crate `arkeon-ffi-probe` compila uma fixture C original e testa sua chamada pelo Rust; ele valida o mecanismo ABI, não contém nem integra lógica do jogo. `--list-files` lista caminhos do NitroFS; `--inspect-narc` abre um arquivo NARC escolhido e informa os membros disponíveis. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
+O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. O crate `arkeon-ffi-probe` compila uma fixture C original e testa sua chamada pelo Rust; ele valida o mecanismo ABI, não contém nem integra lógica do jogo. `--list-files` lista caminhos do NitroFS; `--inspect-narc` lista os membros de um NARC; `--inspect-narc-member` inspeciona um membro específico e, somente com `--decompress-lz`, tenta LZ10/LZ11 com limite de saída de 32 MiB. A descompressão é explícita, pois o primeiro byte isolado não identifica com segurança um fluxo comprimido. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
 
 ## Política de dados e direitos
 

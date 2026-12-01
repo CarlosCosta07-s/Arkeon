@@ -11,14 +11,21 @@ use std::fs::File;
 use std::path::Path;
 use std::process::ExitCode;
 
-use arkeon_cartridge::{NarcArchive, NitroFs};
+use arkeon_cartridge::{NarcArchive, NitroFs, decompress_nintendo_lz};
 use arkeon_engine::{EngineLifecycle, EnginePhase};
+
+const MAX_NITRO_LZ_OUTPUT: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 enum DiagnosticAction {
     Summary,
     ListFiles,
     InspectNarc(String),
+    InspectNarcMember {
+        archive_path: String,
+        member_index: usize,
+        decompress_lz: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -76,6 +83,43 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
         return Ok(DiagnosticAction::InspectNarc(path));
     }
 
+    if command.to_str() == Some("--inspect-narc-member") {
+        let Some(path) = arguments.next() else {
+            return Err("Erro: informe o caminho interno do arquivo NARC.".to_owned());
+        };
+        let path = path
+            .into_string()
+            .map_err(|_| "Erro: o caminho interno precisa ser UTF-8.".to_owned())?;
+
+        let Some(member_index) = arguments.next() else {
+            return Err("Erro: informe o índice do membro NARC.".to_owned());
+        };
+        let member_index = member_index
+            .into_string()
+            .map_err(|_| "Erro: o índice do membro precisa ser um número.".to_owned())?
+            .parse::<usize>()
+            .map_err(|_| "Erro: o índice do membro precisa ser um inteiro não negativo.".to_owned())?;
+
+        let decompress_lz = match arguments.next() {
+            None => false,
+            Some(flag) if flag.to_str() == Some("--decompress-lz") => true,
+            Some(_) => {
+                return Err(
+                    "Erro: a única opção adicional aceita é --decompress-lz.".to_owned(),
+                );
+            }
+        };
+        if arguments.next().is_some() {
+            return Err("Erro: argumentos adicionais após a opção de inspeção.".to_owned());
+        }
+
+        return Ok(DiagnosticAction::InspectNarcMember {
+            archive_path: path,
+            member_index,
+            decompress_lz,
+        });
+    }
+
     Err("Erro: comando de diagnóstico desconhecido.".to_owned())
 }
 
@@ -85,6 +129,9 @@ fn print_usage(program: &str) {
     println!("  {program} <arquivo.nds>");
     println!("  {program} <arquivo.nds> --list-files");
     println!("  {program} <arquivo.nds> --inspect-narc <caminho-interno>");
+    println!(
+        "  {program} <arquivo.nds> --inspect-narc-member <caminho-interno> <índice> [--decompress-lz]"
+    );
 }
 
 fn inspect_cartridge(
@@ -142,6 +189,48 @@ fn inspect_cartridge(
                 println!("  membro {index:04}: {} bytes", member.len());
             }
         }
+        DiagnosticAction::InspectNarcMember {
+            archive_path,
+            member_index,
+            decompress_lz,
+        } => {
+            println!();
+            let archive_bytes = filesystem
+                .read_file(&archive_path)?
+                .ok_or_else(|| format!("arquivo interno não encontrado: {archive_path}"))?;
+            let archive = NarcArchive::parse(&archive_bytes)?;
+            let member = archive
+                .member(member_index)
+                .ok_or_else(|| format!("membro {member_index} não existe em {archive_path}"))?;
+
+            println!("Arquivo NARC: {archive_path}");
+            println!("Membro: {member_index}");
+            println!("Tamanho armazenado: {} bytes", member.len());
+            println!("Primeiro byte: {:#04x}", member.first().copied().unwrap_or(0));
+            if let Some(signature) = member.get(..4) {
+                println!(
+                    "Assinatura armazenada: {}",
+                    String::from_utf8_lossy(signature)
+                );
+            }
+
+            if decompress_lz {
+                let decoded = decompress_nintendo_lz(member, MAX_NITRO_LZ_OUTPUT)?;
+                let signature = decoded.bytes().get(..4).unwrap_or(&[]);
+                println!("Formato LZ: {:?}", decoded.format());
+                println!("Tamanho descomprimido: {} bytes", decoded.bytes().len());
+                println!("Bytes comprimidos consumidos: {}", decoded.input_consumed());
+                println!("Bytes finais/padding: {}", decoded.trailing_bytes());
+                println!(
+                    "Assinatura Nitro descomprimida: {}",
+                    String::from_utf8_lossy(signature)
+                );
+                println!("Tipo de recurso: {}", identify_nitro_resource(signature));
+            } else {
+                println!("Descompressão automática: desativada.");
+                println!("Use --decompress-lz somente quando o membro tiver sido identificado como LZ10/LZ11.");
+            }
+        }
     }
 
     println!();
@@ -153,11 +242,22 @@ fn inspect_cartridge(
     Ok(())
 }
 
+fn identify_nitro_resource(signature: &[u8]) -> &'static str {
+    match signature {
+        b"RGCN" => "NCGR (gráficos/tile data)",
+        b"RCSN" => "NSCR (mapa de tiles)",
+        b"RECN" => "NCER (células/OAM)",
+        b"RNAN" => "NANR (animações)",
+        b"RLCN" => "NCLR (paletas)",
+        _ => "desconhecido ou formato não classificado",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
 
-    use super::{DiagnosticAction, parse_action};
+    use super::{DiagnosticAction, identify_nitro_resource, parse_action};
 
     #[test]
     fn defaults_to_summary_mode() {
@@ -182,6 +282,63 @@ mod tests {
         assert_eq!(
             parse_action(arguments.into_iter()).expect("inspecionar NARC"),
             DiagnosticAction::InspectNarc("/a/0/0/0".to_owned())
+        );
+    }
+
+    #[test]
+    fn accepts_raw_narc_member_inspection() {
+        let arguments = [
+            OsString::from("--inspect-narc-member"),
+            OsString::from("/a/data.narc"),
+            OsString::from("12"),
+        ];
+        assert_eq!(
+            parse_action(arguments.into_iter()).expect("inspecionar membro"),
+            DiagnosticAction::InspectNarcMember {
+                archive_path: "/a/data.narc".to_owned(),
+                member_index: 12,
+                decompress_lz: false,
+            }
+        );
+    }
+
+    #[test]
+    fn accepts_explicit_lz_member_inspection() {
+        let arguments = [
+            OsString::from("--inspect-narc-member"),
+            OsString::from("/a/data.narc"),
+            OsString::from("0"),
+            OsString::from("--decompress-lz"),
+        ];
+        assert_eq!(
+            parse_action(arguments.into_iter()).expect("descomprimir membro"),
+            DiagnosticAction::InspectNarcMember {
+                archive_path: "/a/data.narc".to_owned(),
+                member_index: 0,
+                decompress_lz: true,
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_narc_member_index() {
+        let arguments = [
+            OsString::from("--inspect-narc-member"),
+            OsString::from("/a/data.narc"),
+            OsString::from("not-a-number"),
+        ];
+        assert!(parse_action(arguments.into_iter()).is_err());
+    }
+
+    #[test]
+    fn maps_reversed_nitro_signatures_to_resource_names() {
+        assert_eq!(identify_nitro_resource(b"RGCN"), "NCGR (gráficos/tile data)");
+        assert_eq!(identify_nitro_resource(b"RCSN"), "NSCR (mapa de tiles)");
+        assert_eq!(identify_nitro_resource(b"RECN"), "NCER (células/OAM)");
+        assert_eq!(identify_nitro_resource(b"RNAN"), "NANR (animações)");
+        assert_eq!(
+            identify_nitro_resource(b"DATA"),
+            "desconhecido ou formato não classificado"
         );
     }
 

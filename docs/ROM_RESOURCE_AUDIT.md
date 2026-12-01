@@ -42,8 +42,24 @@ A contagem abaixo considera somente o primeiro byte de cada membro NARC. É um i
 | `0x11` | 224 |
 | `0x30` | 72 |
 | `0x24` | 516 |
+| `0x28` | 106 |
 
-Um byte isolado pode coincidir com o início de uma estrutura não comprimida. Por isso, a API LZ do Arkeon é explícita: o chamador escolhe executar a descompressão, e o cabeçalho e o fluxo precisam passar pela validação. O limite máximo de saída é obrigatório, e o resultado informa quantos bytes comprimidos foram consumidos e quantos sobraram como padding.
+Um byte isolado pode coincidir com o início de uma estrutura não comprimida. A análise dos 2.802 membros que começam com `0x10` encontrou 2.462 fluxos que passam pela descompressão LZ10 e produzem uma das seguintes assinaturas Nitro reconhecidas:
+
+| Assinatura no arquivo | Formato lógico | Membros |
+| --- | --- | ---: |
+| `RGCN` | NCGR — gráficos/tile data | 1.291 |
+| `RCSN` | NSCR — mapas de tiles | 466 |
+| `RECN` | NCER — células/OAM | 353 |
+| `RNAN` | NANR — animações | 352 |
+
+Os 340 candidatos restantes não passaram pelo decodificador LZ10. As quatro assinaturas usam a forma invertida dos identificadores Nitro G2D. <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/>
+
+Dos 224 membros que começam com `0x11`, 205 foram rejeitados pela validação estrutural. Os 19 restantes produziram somente buffers curtos de zeros quando interpretados como LZ11; são tratados como colisões de assinatura, não como evidência de recursos LZ11 reais no cartucho. A API ainda suporta LZ11 genericamente e possui testes sintéticos, mas nenhum recurso LZ11 real foi confirmado nesta amostra.
+
+Os 72 candidatos `0x30` não passaram pelo decodificador RLE padrão durante a varredura. Os bytes `0x24` (516 membros) e `0x28` (106 membros) continuam sem classificação Huffman confirmada.
+
+Por isso, a API LZ do Arkeon é explícita: o chamador escolhe executar a descompressão, e o cabeçalho e o fluxo precisam passar pela validação. O limite máximo de saída é obrigatório, e o resultado informa quantos bytes comprimidos foram consumidos e quantos sobraram como padding. O CLI oferece `--inspect-narc-member <caminho> <índice> --decompress-lz` para aplicar a rotina a um membro escolhido; não tenta decodificar todos os membros automaticamente.
 
 ## Implementação de descompressão no Arkeon
 
