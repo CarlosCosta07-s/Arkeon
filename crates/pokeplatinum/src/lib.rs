@@ -1429,7 +1429,7 @@ mod tests {
             SaveTableEntrySpec {
                 data_id: 1,
                 block_id: 1,
-                raw_size: 0x7FFF,
+                raw_size: 0xFFFF,
             },
         ];
         assert!(matches!(
