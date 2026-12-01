@@ -46,6 +46,7 @@ Nenhum arquivo C, header, biblioteca ou dado da descompilação foi copiado para
 3. Limitar chamadas não seguras a uma fronteira FFI pequena, com wrappers seguros em Rust.
 4. Só preparar integração automática da fonte externa após esclarecer a licença e os termos de uso.
 5. Repetir o teste com um harness Rust/C reproduzível, usando uma dependência externa local e sem versioná-la.
+6. Ler [COINS_UNIT_AUDIT.md](COINS_UNIT_AUDIT.md) antes de tratar a prova como candidata à integração: o pré-cabeçalho e o contrato de chamadas ainda estão pendentes.
 
 ## Nota sobre o repositório de referência
 

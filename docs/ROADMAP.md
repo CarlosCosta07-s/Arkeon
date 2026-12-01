@@ -19,9 +19,10 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Auditar o build de referência: Meson/Ninja, toolchain ARM, pré-cabeçalho e dependências NitroSDK/NitroSystem/NitroWiFi/NitroDWC.
 - [ ] Fixar a revisão de referência da descompilação e documentar a origem dos arquivos.
 - [ ] Esclarecer licença e permissão de uso antes de integrar fontes externas.
-- [x] Mapear uma unidade de piloto pequena: `src/coins.c`, com dependências limitadas a tipos básicos e asserção.
+- [x] Mapear uma unidade de piloto pequena: `src/coins.c`, com dependências limitadas de lógica, mas acoplada ao pré-cabeçalho NitroSDK.
 - [x] Compilar `src/coins.c` localmente para objeto ELF x86-64 com Clang 17 e shim temporário, sem copiar a fonte para Arkeon.
-- [ ] Separar sistematicamente unidades de código de jogo de chamadas de SO/hardware.
+- [x] Auditar o pré-cabeçalho e os chamadores de `coins.c`, registrando dependências NitroSDK, `GF_ASSERT` e contrato de scripts.
+- [ ] Separar sistematicamente as demais unidades de código de jogo de chamadas de SO/hardware.
 - [x] Definir e testar uma primeira fronteira C/Rust sintética: `repr(C)`, tipos fixos, status inteiro e verificação de layout.
 - [ ] Validar o contrato contra o ABI e os headers reais do SDK, após esclarecer os termos da fonte externa.
 - [ ] Registrar incompatibilidades Metrowerks/ARM e soluções na camada hospedeira.
