@@ -63,7 +63,10 @@ impl Display for NintendoLzError {
                 "cabeçalho LZ truncado: {actual} bytes disponíveis, {required} necessários"
             ),
             Self::UnsupportedMagic(magic) => {
-                write!(formatter, "assinatura LZ Nintendo não suportada: {magic:#04x}")
+                write!(
+                    formatter,
+                    "assinatura LZ Nintendo não suportada: {magic:#04x}"
+                )
             }
             Self::OutputTooLarge { declared, maximum } => write!(
                 formatter,
@@ -77,7 +80,10 @@ impl Display for NintendoLzError {
                 "referência LZ inválida: distância {distance}, apenas {produced} bytes produzidos"
             ),
             Self::AllocationFailed { size } => {
-                write!(formatter, "não foi possível reservar {size} bytes para descompressão")
+                write!(
+                    formatter,
+                    "não foi possível reservar {size} bytes para descompressão"
+                )
             }
         }
     }
@@ -165,12 +171,11 @@ pub fn decompress_nintendo_lz(
         cursor = 8;
     }
 
-    let output_capacity = usize::try_from(output_size).map_err(|_| {
-        NintendoLzError::OutputTooLarge {
+    let output_capacity =
+        usize::try_from(output_size).map_err(|_| NintendoLzError::OutputTooLarge {
             declared: output_size,
             maximum: maximum_output_size,
-        }
-    })?;
+        })?;
     if output_capacity > maximum_output_size {
         return Err(NintendoLzError::OutputTooLarge {
             declared: output_size,
