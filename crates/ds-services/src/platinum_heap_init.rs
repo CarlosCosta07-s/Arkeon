@@ -97,16 +97,12 @@ impl PlatinumHeapInitLayout {
             .checked_add(PLATINUM_DYNAMIC_HEAP_RESERVE)
             .ok_or(PlatinumHeapInitError::ArithmeticOverflow)?;
         if usable_heap_slots > u32::from(u8::MAX) {
-            return Err(PlatinumHeapInitError::HeapSlotIndexOutOfRange {
-                usable_heap_slots,
-            });
+            return Err(PlatinumHeapInitError::HeapSlotIndexOutOfRange { usable_heap_slots });
         }
 
         let logical_heap_count = total_heap_count.max(usable_heap_slots);
         if logical_heap_count > u32::from(u16::MAX) {
-            return Err(PlatinumHeapInitError::LogicalHeapCountOutOfRange {
-                logical_heap_count,
-            });
+            return Err(PlatinumHeapInitError::LogicalHeapCountOutOfRange { logical_heap_count });
         }
         if logical_heap_count <= usable_heap_slots {
             return Err(PlatinumHeapInitError::HeapIndexTableTooSmall {
@@ -115,36 +111,25 @@ impl PlatinumHeapInitLayout {
             });
         }
 
-        let template_count = u16::try_from(template_count)
-            .map_err(|_| PlatinumHeapInitError::ArithmeticOverflow)?;
+        let template_count =
+            u16::try_from(template_count).map_err(|_| PlatinumHeapInitError::ArithmeticOverflow)?;
         let logical_heap_count = u16::try_from(logical_heap_count)
             .map_err(|_| PlatinumHeapInitError::ArithmeticOverflow)?;
         let usable_heap_slots = u8::try_from(usable_heap_slots)
             .map_err(|_| PlatinumHeapInitError::ArithmeticOverflow)?;
-        let pointer_width = u8::try_from(pointer_size)
-            .map_err(|_| PlatinumHeapInitError::ArithmeticOverflow)?;
+        let pointer_width =
+            u8::try_from(pointer_size).map_err(|_| PlatinumHeapInitError::ArithmeticOverflow)?;
         let pre_size_aligned = align_pre_size(pre_size)?;
 
         let mut cursor = 0_u32;
-        let heap_handles = append_array(
-            &mut cursor,
-            u32::from(usable_heap_slots) + 1,
-            pointer_width,
-        )?;
-        let parent_heap_handles = append_array(
-            &mut cursor,
-            u32::from(usable_heap_slots),
-            pointer_width,
-        )?;
-        let subheap_raw_pointers = append_array(
-            &mut cursor,
-            u32::from(usable_heap_slots),
-            pointer_width,
-        )?;
-        let allocation_counts =
-            append_array(&mut cursor, u32::from(logical_heap_count), 2)?;
-        let heap_indices =
-            append_array(&mut cursor, u32::from(logical_heap_count), 1)?;
+        let heap_handles =
+            append_array(&mut cursor, u32::from(usable_heap_slots) + 1, pointer_width)?;
+        let parent_heap_handles =
+            append_array(&mut cursor, u32::from(usable_heap_slots), pointer_width)?;
+        let subheap_raw_pointers =
+            append_array(&mut cursor, u32::from(usable_heap_slots), pointer_width)?;
+        let allocation_counts = append_array(&mut cursor, u32::from(logical_heap_count), 2)?;
+        let heap_indices = append_array(&mut cursor, u32::from(logical_heap_count), 1)?;
 
         Ok(Self {
             template_count,
@@ -287,9 +272,7 @@ impl Display for PlatinumHeapInitError {
                 formatter,
                 "{usable_heap_slots} heap slots do not fit Platinum's 8-bit heap index"
             ),
-            Self::LogicalHeapCountOutOfRange {
-                logical_heap_count,
-            } => write!(
+            Self::LogicalHeapCountOutOfRange { logical_heap_count } => write!(
                 formatter,
                 "logical heap count {logical_heap_count} does not fit Platinum's 16-bit field"
             ),
@@ -344,9 +327,7 @@ fn append_array(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        PLATINUM_DYNAMIC_HEAP_RESERVE, PlatinumHeapInitError, PlatinumHeapInitLayout,
-    };
+    use super::{PLATINUM_DYNAMIC_HEAP_RESERVE, PlatinumHeapInitError, PlatinumHeapInitLayout};
 
     #[test]
     fn reproduces_the_32_bit_heap_init_array_order_and_sizes() {
