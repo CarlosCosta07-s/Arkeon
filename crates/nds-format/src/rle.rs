@@ -47,7 +47,10 @@ impl Display for NintendoRleError {
                 "cabeçalho RLE truncado: {actual} bytes disponíveis, {required} necessários"
             ),
             Self::UnsupportedMagic(magic) => {
-                write!(formatter, "assinatura RLE Nintendo não suportada: {magic:#04x}")
+                write!(
+                    formatter,
+                    "assinatura RLE Nintendo não suportada: {magic:#04x}"
+                )
             }
             Self::OutputTooLarge { declared, maximum } => write!(
                 formatter,
@@ -57,7 +60,10 @@ impl Display for NintendoRleError {
                 write!(formatter, "fluxo RLE truncado no offset {offset:#x}")
             }
             Self::AllocationFailed { size } => {
-                write!(formatter, "não foi possível reservar {size} bytes para descompressão")
+                write!(
+                    formatter,
+                    "não foi possível reservar {size} bytes para descompressão"
+                )
             }
         }
     }

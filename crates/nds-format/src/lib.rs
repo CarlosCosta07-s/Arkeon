@@ -8,17 +8,16 @@ use std::fmt::{self, Display, Formatter};
 
 mod compression;
 mod narc;
-mod rle;
 mod ncgr;
 mod nclr;
 mod nitro_resource;
 mod nitrofs;
+mod rle;
 
 pub use compression::{
     NintendoLzError, NintendoLzFormat, NintendoLzOutput, decompress_nintendo_lz,
 };
 pub use narc::{NarcArchive, NarcError};
-pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
 pub use nclr::{
     NclrColor, NclrError, NclrFile, NclrLengthFieldMeaning, NclrPalette, NclrPaletteLayout,
@@ -27,6 +26,7 @@ pub use nitro_resource::{
     NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
 };
 pub use nitrofs::{NitroFile, NitroFs, NitroFsError};
+pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 
 /// Número mínimo de bytes necessários para ler o cabeçalho e seu CRC16.
 pub const NDS_HEADER_LENGTH: usize = 0x160;

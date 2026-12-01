@@ -111,9 +111,7 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
             Some(flag) if flag.to_str() == Some("--decompress-lz") => (true, false),
             Some(flag) if flag.to_str() == Some("--decompress-rle") => (false, true),
             Some(_) => {
-                return Err(
-                    "Erro: escolha somente --decompress-lz ou --decompress-rle.".to_owned(),
-                );
+                return Err("Erro: escolha somente --decompress-lz ou --decompress-rle.".to_owned());
             }
         };
         if arguments.next().is_some() {
@@ -444,7 +442,6 @@ mod tests {
             }
         );
     }
-
 
     #[test]
     fn accepts_explicit_rle_member_inspection() {
