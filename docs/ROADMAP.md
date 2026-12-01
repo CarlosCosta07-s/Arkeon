@@ -39,7 +39,9 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [ ] Serviços de arquivos e acesso aos dados locais.
 - [ ] Interrupções, IPC e estados necessários para o caminho de boot.
 - [ ] Stubs explícitos para símbolos ainda não integrados; nenhum stub pode simular sucesso.
-- [ ] Primeiro executável host com uma unidade real de código de jogo, após auditoria e preparação das dependências dessa unidade.
+- [x] Compilar e testar `src/coins.c` do upstream no host, isolado em crate Rust/C com shim Nitro mínima.
+- [x] Compilar/ligar o crate de Coins em Linux x64, Windows x64 e Android arm64 na CI.
+- [ ] Conectar a unidade de jogo integrada ao estado persistente e ao runtime host do aplicativo; isso ainda não representa boot ou jogabilidade.
 - [ ] Logs de diagnóstico para símbolo/serviço não implementado.
 
 ## Fase 3 — Cartucho e dados

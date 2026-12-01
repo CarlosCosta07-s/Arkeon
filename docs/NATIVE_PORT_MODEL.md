@@ -64,13 +64,21 @@ A autorização específica para o Arkeon é registrada separadamente e não ser
 
 Uma função que compila isoladamente comprova apenas a prova de conceito da unidade; não comprova boot nem compatibilidade do jogo.
 
+### Integração upstream atual: Coins
+
+A primeira unidade real do jogo integrada ao build host é `src/coins.c`, obtida do checkout local de `pret/pokeplatinum` fixado em `79f40c44924565dc1e88a498db9728f633dabe01`. O crate `arkeon-pokeplatinum` compila o arquivo upstream diretamente por `crates/pokeplatinum/src/coins_upstream.c`, sem copiar `coins.c` para o Git do Arkeon. A sincronização usa checkout esparso de `src/coins.c` e `include/coins.h` para `external/pokeplatinum`, que é ignorado pelo Git.
+
+A shim `nitro.h` define somente os tipos `u16`, `u32`, `BOOL`, constantes booleanas e o comportamento fail-stop de `GF_ASSERT` necessário a essa unidade. Ela não é uma implementação completa do NitroSDK. O wrapper Rust `CoinCase` expõe as seis operações por uma fronteira FFI encapsulada; as sete provas automatizadas exercitam inicialização, leitura, escrita, limite, adição, subtração e o wrap de `u16` observado na implementação upstream. O caso de overflow é mantido por equivalência, não corrigido silenciosamente.
+
+A CI executa os testes do crate em Linux x64 e Windows x64 e faz compilação cruzada/ligação para Android arm64. Isso comprova a compilação host dessa unidade e sua fronteira ABI isolada, mas não o boot do jogo, a ligação com o runtime de campo, a integração de scripts nem jogabilidade.
+
 ### Experimento local já realizado
 
 A primeira unidade escolhida foi `src/coins.c`: seis funções de lógica de moedas, sem chamadas diretas a renderização ou registradores. Com Clang 17, foi compilada para um objeto ELF x86-64 usando apenas uma camada temporária de tipos e asserção, criada fora do repositório. Um harness C local exercitou as seis funções em cenários comuns e passou.
 
 Esse experimento é uma **prova de viabilidade de compilação**, não uma integração. O objeto, o harness e os headers temporários permaneceram em `/tmp/arkeon-native-probe`; nada foi copiado para o Git, para a CI ou para releases. O ABI e a semântica dos serviços ainda precisam ser conferidos contra as versões corretas do SDK. Os detalhes da compilação estão em [HOST_C_PROBE.md](HOST_C_PROBE.md), e a auditoria de pré-cabeçalho, chamadores e casos de borda está em [COINS_UNIT_AUDIT.md](COINS_UNIT_AUDIT.md).
 
-Para tornar a fronteira C/Rust reproduzível na CI sem copiar código externo, foi criado o crate `arkeon-ffi-probe`. Ele compila uma fixture C sintética, testa uma chamada nativa C a partir de Rust, compara `sizeof`, alinhamento e `offsetof`, e mantém o código `unsafe` isolado em um módulo privado. Essa fixture prova o mecanismo de interoperabilidade: testes executados em Linux x64 e Windows x64 e binário de teste compilado/ligado para Android arm64, sem execução em dispositivo. Não comprova ABI do NitroSDK nem integração de `coins.c`. O contrato está em [ABI_CONTRACT.md](ABI_CONTRACT.md).
+Para tornar a fronteira C/Rust reproduzível na CI sem depender de código de jogo, foi criado o crate `arkeon-ffi-probe`. Ele compila uma fixture C sintética, testa uma chamada nativa C a partir de Rust, compara `sizeof`, alinhamento e `offsetof`, e mantém o código `unsafe` isolado em um módulo privado. Essa fixture comprova o mecanismo genérico de interoperabilidade, mas não o ABI completo do NitroSDK nem a integração de gameplay. A unidade real `coins.c` possui testes próprios no crate `arkeon-pokeplatinum`. O contrato da fixture está em [ABI_CONTRACT.md](ABI_CONTRACT.md).
 
 ### 3. Camada de compatibilidade DS
 
@@ -105,7 +113,7 @@ OpenPlatinum continuará útil para descobrir formatos e comparar comportamentos
 ## Critérios para marcar a direção como comprovada
 
 - [ ] termos de integração da fonte externa esclarecidos;
-- [x] primeira unidade experimental (`src/coins.c`) compilada localmente para host, sem integração;
+- [x] primeira unidade upstream (`src/coins.c`) compilada e testada em um crate host separado; a conexão ao runtime maior continua pendente.
 - [ ] teste C/Rust reproduzível e integração controlada ao runtime;
 - [ ] primeira chamada de serviço DS resolvida por implementação própria;
 - [ ] loop de frame headless funcional;

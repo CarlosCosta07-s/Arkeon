@@ -57,4 +57,4 @@ Este é um comportamento observado na compilação com o shim de tipos da prova.
 4. Os casos de truncamento de 16 bits precisam entrar nos testes de equivalência caso a unidade seja autorizada para integração.
 5. A prova local de compilação continua sendo apenas uma prova de viabilidade, não uma confirmação de ABI oficial nem de comportamento completo.
 
-Nenhuma fonte C, header, script, biblioteca ou dado do jogo foi adicionado ao repositório Arkeon.
+A fonte upstream não é copiada para o Git do Arkeon: o script obtém a revisão autorizada no diretório local ignorado `external/pokeplatinum`. O crate `arkeon-pokeplatinum` compila diretamente `src/coins.c` e inclui `include/coins.h` desse checkout. O wrapper C, a shim Nitro mínima e a fronteira Rust são código do Arkeon; a implementação de moedas permanece identificada como trabalho upstream do pret. Nenhum dado extraído de ROM é usado pelo crate.
