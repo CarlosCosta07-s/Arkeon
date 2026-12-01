@@ -61,7 +61,7 @@ A camada de compatibilidade não emula uma CPU. Ela fornece APIs e comportamento
 | `tools/` | Ferramentas genéricas e reproduzíveis, como o gerador do ícone. |
 | `external/` | Checkout local e não versionado de fontes externos, somente quando permitido. |
 
-O crate `arkeon-pokeplatinum` já compila a unidade upstream `Coins`; `GameRuntime` conecta esse estado a uma sessão headless durante a fase de carregamento. O valor de moedas é recebido como campo já decodificado: o parser do bloco SaveData e a persistência ainda não foram implementados. Os outros crates listados continuam sendo destinos planejados, não recursos implementados.
+O crate `arkeon-pokeplatinum` já compila a unidade upstream `Coins`; `GameRuntime` conecta esse estado a uma sessão headless durante a fase de carregamento. O valor de moedas é recebido como campo já decodificado. O caminho upstream é `SaveData_GetCoins → PlayerSave → SaveData_SaveTable → pageInfo`; a resolução depende de `gSaveTable`, do alinhamento de todas as páginas e da validação dos blocos Normal/Boxes. A auditoria e os requisitos estão em `docs/SAVE_DATA_INTEGRATION_AUDIT.md`; o parser de blocos e a persistência ainda não foram implementados. Os outros crates listados continuam sendo destinos planejados, não recursos implementados.
 
 ## Regras de integração de código de jogo
 

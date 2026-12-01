@@ -42,7 +42,10 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Compilar e testar `src/coins.c` do upstream no host, isolado em crate Rust/C com shim Nitro mínima.
 - [x] Compilar/ligar o crate de Coins em Linux x64, Windows x64 e Android arm64 na CI.
 - [x] Conectar `CoinCase` ao `GameRuntime` como estado econômico headless; carregar somente em `LoadingGameData` e exigir esse estado antes de `Ready`.
-- [ ] Decodificar e persistir o campo de moedas dentro da estrutura real de `SaveData` de Platinum; o runtime atual recebe somente o valor já extraído.
+- [x] Mapear a cadeia upstream `SaveData_GetCoins → SaveData_SaveTable → pageInfo → gSaveTable` e registrar os limites em `docs/SAVE_DATA_INTEGRATION_AUDIT.md`.
+- [ ] Reproduzir o cálculo de tamanho/alinhamento das entradas de `gSaveTable` e o posicionamento de `pageInfo`, verificando-o contra a ABI upstream.
+- [ ] Implementar leitura dos blocos Normal/Boxes, footers, contadores, cópias primária/backup e CRC.
+- [ ] Conectar `PlayerSave.coins` real ao `GameRuntime` e persistir alterações de forma transacional; o runtime atual recebe somente um campo já decodificado.
 - [ ] Logs de diagnóstico para símbolo/serviço não implementado.
 
 ## Fase 3 — Cartucho e dados
