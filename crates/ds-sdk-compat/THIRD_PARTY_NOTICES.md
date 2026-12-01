@@ -17,6 +17,8 @@ Revisão consultada: 5206f0a8fbfbf7aeea1975ebb43c7e030b3fc943
 Copyright: Copyright (c) 2026 Oukil Ilias  
 Licença: MIT; texto completo em LICENSES/EIDOS-MIT.txt.
 
+A tabela FX_SinCosTable_ e a geração de seno em ponto fixo são derivadas do algoritmo em engine/g2d/affine.c (mesma revisão e licença). Arkeon gera os 8192 valores fx16 como constantes C durante o build, sem incorporar bytes de ROM. A camada expõe FX_SinIdx/FX_CosIdx e wrappers Rust fx_sin_idx/fx_cos_idx.
+
 Adaptações do Arkeon: combinação das rotinas MI selecionadas em uma unidade C, substituição dos helpers de leitura/escrita little-endian do port de origem, wrappers Rust seguros com validação de tamanho/alinhamento e aliases para símbolos internos MIi usados pelo SDK. Os símbolos C MI/MIi foram preservados para a futura integração das unidades de jogo.
 
 O arquivo src/mtx.c contém as funções genéricas de construção de matrizes derivadas de:

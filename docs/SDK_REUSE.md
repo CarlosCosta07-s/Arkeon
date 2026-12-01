@@ -43,6 +43,12 @@ Também foram acrescentadas as identidades 2x2/3x3/4x3/4x4, a rotação X 4x3 e 
 
 Não foram importados renderer, projeção, concatenação, multiplicação de vetores, seno, cosseno ou funções trigonométricas.
 
+## Trigonometria por índice em ponto fixo
+
+Fonte: Project-Holon/eidos, revisão 5206f0a8fbfbf7aeea1975ebb43c7e030b3fc943; licença MIT. O algoritmo de seno em 2.30 gera uma tabela intercalada de 4096 pares fx16 (sin, cos), e a interface do SDK usa angle >> 4 para indexá-la. A tabela da ROM Platinum USA Rev. 1 foi comparada integralmente: os 8192 valores fx16 correspondem exatamente à geração MIT. O Arkeon gera essas constantes durante o build, sem copiar dados do cartucho.
+
+A API C mantém FX_SinCosTable_, FX_SinIdx e FX_CosIdx; os wrappers Rust aceitam u16 para garantir o intervalo válido. Os testes cobrem pontos de 1/8, 1/4, 1/2 e 3/4 de volta e o descarte dos quatro bits inferiores.
+
 ## Funções rápidas implementadas pelo Arkeon
 
 A varredura da árvore pokeplatinum-main.zip fornecida para esta tarefa encontrou:
