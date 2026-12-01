@@ -61,7 +61,7 @@ A camada de compatibilidade não emula uma CPU. Ela fornece APIs e comportamento
 | `tools/` | Ferramentas genéricas e reproduzíveis, como o gerador do ícone. |
 | `external/` | Checkout local e não versionado de fontes externos, somente quando permitido. |
 
-O crate `arkeon-pokeplatinum` já compila a unidade upstream `Coins`; `GameRuntime` conecta esse estado a uma sessão headless durante a fase de carregamento. O valor de moedas é recebido como campo já decodificado. O caminho upstream é `SaveData_GetCoins → PlayerSave → SaveData_SaveTable → pageInfo`; a resolução depende de `gSaveTable`, do alinhamento de todas as páginas e da validação dos blocos Normal/Boxes. A auditoria e os requisitos estão em `docs/SAVE_DATA_INTEGRATION_AUDIT.md`; o parser de blocos e a persistência ainda não foram implementados. Os outros crates listados continuam sendo destinos planejados, não recursos implementados.
+O crate `arkeon-pokeplatinum` já compila a unidade upstream `Coins`; `GameRuntime` conecta esse estado a uma sessão headless durante a fase de carregamento. `PlayerSaveView` mede e confere o layout C/Rust e acessa o campo coins em uma página PlayerSave já isolada. `GameRuntime` pode restaurar e atualizar esse campo nessa página. O caminho upstream para encontrar a página no arquivo é `SaveData_GetCoins → PlayerSave → SaveData_SaveTable → pageInfo`; a resolução depende de `gSaveTable`, do alinhamento de todas as páginas e da validação dos blocos Normal/Boxes. A auditoria e os requisitos estão em `docs/SAVE_DATA_INTEGRATION_AUDIT.md`; o parser do arquivo bruto, os footers/checksums e a persistência transacional ainda não foram implementados. Os outros crates listados continuam sendo destinos planejados, não recursos implementados.
 
 ## Regras de integração de código de jogo
 
@@ -71,7 +71,7 @@ O crate `arkeon-pokeplatinum` já compila a unidade upstream `Coins`; `GameRunti
 - Uma unidade ainda sem implementação de dependências deve falhar explicitamente; não deve receber um stub que simule sucesso.
 - Uma unidade compilada e testada em host não significa que o jogo inteiro já funcione.
 - O checkout externo não será incluído no Git do Arkeon e arquivos da ROM não serão colocados no repositório.
-- `GameRuntime` só avança para `Ready` depois de receber o campo de moedas validado; a leitura e gravação do save permanecem responsabilidade de uma etapa de dados ainda não implementada.
+- `GameRuntime` só avança para `Ready` depois de restaurar o estado econômico de uma página PlayerSave válida; a leitura dos setores e a gravação transacional do arquivo completo continuam responsabilidade de uma etapa de dados ainda não implementada.
 
 ## Fluxo do cartucho
 

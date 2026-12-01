@@ -43,24 +43,43 @@ A estrutura upstream informa:
 
 Assim, interpretar o arquivo bruto como se fosse diretamente a memória `SaveData`, ou ler `coins` em um offset fixo do início do arquivo, não reproduz o contrato original. A camada de dados precisa reconstruir o corpo e suas tabelas a partir dos blocos válidos.
 
-## Integração já existente e limite atual
+## Layout PlayerSave medido e visualização da página
 
-`arkeon-pokeplatinum` compila a unidade original `src/coins.c`. `arkeon-engine::GameRuntime` aceita um valor `u16` já decodificado durante `LoadingGameData` e exige que o estado econômico esteja presente antes de `Ready`.
+Foi adicionado um probe C que inclui diretamente `save_player.h` da revisão upstream e mede `sizeof(PlayerSave)`, `_Alignof(PlayerSave)` e os offsets dos campos relevantes. A representação Rust `#[repr(C)]` é verificada contra esses valores por testes executados em Linux x64 e Windows x64; o mesmo probe compila e liga para Android arm64.
 
-Esse contrato é intencionalmente estreito:
+Valores confirmados nos testes host:
 
-- o runtime não abre nem interpreta um arquivo de save;
-- ainda não existe um parser dos blocos Normal/Boxes, dos footers ou dos checksums;
-- o runtime não calcula `pageInfo` nem chama `SaveData_GetCoins`;
-- alterações na carteira ainda não são serializadas ou persistidas;
-- a leitura/escrita real de SaveData permanece pendente.
+| Propriedade | Valor |
+| --- | ---: |
+| `sizeof(PlayerSave)` | 44 bytes |
+| `_Alignof(PlayerSave)` | 4 bytes |
+| `options` | 0 |
+| `info` (TrainerInfo) | 4 |
+| `coins` | 36 (`0x24`) |
+| `playTime` | 38 (`0x26`) |
+| `padding_2A` | 42 (`0x2A`) |
+
+`PlayerSaveView` aceita somente uma fatia com pelo menos 44 bytes e recusa qualquer divergência entre o layout C medido e o layout Rust. Sua leitura e escrita little-endian alteram exclusivamente os dois bytes de coins, validando o limite de 50.000. `GameRuntime` pode restaurar o estado econômico a partir de uma página já isolada e escrever o saldo de volta nela.
+
+Essa visualização não identifica a página Player no arquivo bruto, não valida os footers, checksums, setores ou cópias de backup, e não deve ser usada diretamente sobre o início de um arquivo .sav.
+
+## Limites atuais da integração
+
+`arkeon-pokeplatinum` compila a unidade original `src/coins.c`. `arkeon-engine::GameRuntime` aceita uma página PlayerSave já isolada durante `LoadingGameData`, restaura o saldo a partir do campo coins e pode atualizá-lo na mesma página antes que a camada SaveData conclua a serialização.
+
+Ainda não existe:
+- parser do arquivo bruto de save ou dos blocos Normal/Boxes;
+- validação de footers, contadores, CRC e seleção da cópia primária/backup;
+- cálculo do offset de Player a partir da tabela completa `gSaveTable` e de `pageInfo`;
+- serialização transacional da página para o arquivo de save;
+- integração dos chamadores de scripts, inicialização do campo, boot ou jogabilidade.
 
 ## Próximos passos de implementação
 
 1. Reproduzir em Rust o cálculo de `SaveTableEntry_BodySize` e `SavePageInfo_Init`, usando tamanhos de entradas derivados e verificados contra o upstream.
-2. Obter o layout C/ABI de `SystemData` e `PlayerSave` por uma prova de compilação controlada; não presumir offsets apenas por inspeção textual.
-3. Implementar parser limitado para os blocos Normal/Boxes, footers, contadores e CRC, com fixtures sintéticas.
-4. Validar seleção entre cópias primária e backup e rejeitar páginas sobrepostas, fora dos limites ou com checksums inválidos.
-5. Expor o campo `PlayerSave.coins` ao `GameRuntime` e persistir alterações apenas após um caminho de escrita transacional testado.
+2. Implementar parser limitado para os blocos Normal/Boxes, footers, contadores e CRC, com fixtures sintéticas.
+3. Validar seleção entre cópias primária e backup e rejeitar páginas sobrepostas, fora dos limites ou com checksums inválidos.
+4. Extrair a página Player por `pageInfo`, passar a fatia validada ao `GameRuntime` e testar leitura/escrita sintética ponta a ponta.
+5. Adicionar escrita transacional e recalcular checksums somente depois que o caminho de SaveData e suas regras forem reproduzidos.
 
 ROMs, saves reais e dados extraídos permanecem fora do Git, CI e releases. Testes usam buffers sintéticos que não reproduzem dados proprietários de uma partida.

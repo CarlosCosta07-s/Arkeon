@@ -26,7 +26,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Auditar o pré-cabeçalho e os chamadores de `coins.c`, registrando dependências NitroSDK, `GF_ASSERT` e contrato de scripts.
 - [ ] Separar sistematicamente as demais unidades de código de jogo de chamadas de SO/hardware.
 - [x] Definir e testar uma primeira fronteira C/Rust sintética: `repr(C)`, tipos fixos, status inteiro e verificação de layout.
-- [ ] Validar o contrato contra o ABI e os headers reais do SDK, após esclarecer os termos da fonte externa.
+- [x] Medir o layout de `PlayerSave` diretamente dos headers upstream com `sizeof`, `_Alignof` e `offsetof`, comparando com a representação `#[repr(C)]` Rust em Linux/Windows; Android arm64 compila e liga o probe.
+- [ ] Auditar o ABI completo do NitroSDK e os serviços dependentes do hardware; o probe usa uma shim mínima e não representa o SDK inteiro.
 - [ ] Registrar incompatibilidades Metrowerks/ARM e soluções na camada hospedeira.
 - [ ] Garantir que a build host não gere ROM Nintendo DS nem utilize toolchain ARM como executável final.
 
@@ -43,9 +44,11 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Compilar/ligar o crate de Coins em Linux x64, Windows x64 e Android arm64 na CI.
 - [x] Conectar `CoinCase` ao `GameRuntime` como estado econômico headless; carregar somente em `LoadingGameData` e exigir esse estado antes de `Ready`.
 - [x] Mapear a cadeia upstream `SaveData_GetCoins → SaveData_SaveTable → pageInfo → gSaveTable` e registrar os limites em `docs/SAVE_DATA_INTEGRATION_AUDIT.md`.
+- [x] Criar `PlayerSaveView` que valida o layout C/Rust e permite ler/alterar somente `PlayerSave.coins` em uma página já isolada, sem modificar campos vizinhos.
 - [ ] Reproduzir o cálculo de tamanho/alinhamento das entradas de `gSaveTable` e o posicionamento de `pageInfo`, verificando-o contra a ABI upstream.
 - [ ] Implementar leitura dos blocos Normal/Boxes, footers, contadores, cópias primária/backup e CRC.
-- [ ] Conectar `PlayerSave.coins` real ao `GameRuntime` e persistir alterações de forma transacional; o runtime atual recebe somente um campo já decodificado.
+- [x] Conectar `PlayerSaveView` ao `GameRuntime`: restaurar moedas de uma página PlayerSave previamente isolada e gravar o saldo de volta no mesmo campo.
+- [ ] Localizar e decodificar a página Player dentro dos blocos Normal/Boxes do save bruto e persistir alterações com footer/checksum e cópia primária/backup consistentes.
 - [ ] Logs de diagnóstico para símbolo/serviço não implementado.
 
 ## Fase 3 — Cartucho e dados
