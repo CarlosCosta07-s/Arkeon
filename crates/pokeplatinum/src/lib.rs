@@ -85,7 +85,6 @@ pub fn player_save_layout() -> PlayerSaveLayoutInfo {
     ffi::player_save_layout()
 }
 
-
 /// Layout ABI do footer de um bloco Normal/Boxes, medido no C upstream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SaveBlockFooterLayout {
@@ -513,7 +512,6 @@ mod ffi {
         fn Arkeon_SaveData_Layout(values: *mut usize);
     }
 
-
     pub(super) fn save_data_layout() -> SaveDataLayoutInfo {
         const VALUE_COUNT: usize = 37;
         let mut values = [0_usize; VALUE_COUNT];
@@ -632,7 +630,6 @@ mod tests {
         CoinCase, CoinSetError, MAX_COINS, PlayerSaveLayoutInfo, PlayerSaveView,
         PlayerSaveViewError, player_save_layout,
     };
-
 
     #[test]
     fn save_metadata_c_and_rust_layouts_match() {
