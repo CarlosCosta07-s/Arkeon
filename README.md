@@ -84,6 +84,16 @@ cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --inspect-narc-member /
 cargo run -p arkeon-icon-generator -- assets/branding/arkeon.svg
 ```
 
+
+
+Para conferir localmente o exemplo identificado na auditoria da ROM USA Rev. 1, execute na raiz do workspace (ajuste o caminho do arquivo se necessário):
+
+```bash
+cargo run -p arkeon -- "Pokemon - Platinum Version (USA) (Rev 1).nds" --inspect-narc-member /application/custom_ball/data/cb_data.narc 0 --decompress-lz
+```
+
+O resultado esperado para esse membro é assinatura `RNAN`, 111 bytes descomprimidos e três seções (`KNBA`, `LBAL`, `TXEU`). Essa é uma previsão baseada na varredura local independente; marque a verificação do leitor Rust contra a ROM somente depois de executar o comando e comparar a saída.
+
 O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. O crate `arkeon-ffi-probe` compila uma fixture C original e testa sua chamada pelo Rust; ele valida o mecanismo ABI, não contém nem integra lógica do jogo. `--list-files` lista caminhos do NitroFS; `--inspect-narc` lista os membros de um NARC; `--inspect-narc-member` inspeciona um membro específico e, somente com `--decompress-lz`, tenta LZ10/LZ11 com limite de saída de 32 MiB; em seguida valida o cabeçalho Nitro e lista as seções do recurso sem copiar seus payloads. A descompressão é explícita, pois o primeiro byte isolado não identifica com segurança um fluxo comprimido. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
 
 ## Política de dados e direitos

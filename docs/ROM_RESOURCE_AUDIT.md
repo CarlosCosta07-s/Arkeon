@@ -81,6 +81,24 @@ RLE e Huffman permanecem fora desta primeira implementação. Os candidatos `0x3
 
 Essas referências foram usadas para confirmar a organização de flags, o formato de referências e o comportamento de padding. Nenhum código dessas páginas ou de projetos associados foi transplantado.
 
+## Reproduzir o exemplo no Arkeon
+
+Com a ROM local em um caminho acessível e o workspace compilado, execute na raiz do repositório:
+
+```bash
+cargo run -p arkeon -- "Pokemon - Platinum Version (USA) (Rev 1).nds" --inspect-narc-member /application/custom_ball/data/cb_data.narc 0 --decompress-lz
+```
+
+Para o membro de referência, a varredura local independente prevê:
+- formato LZ10;
+- 92 bytes armazenados;
+- 89 bytes consumidos e 3 bytes finais de padding;
+- 111 bytes descomprimidos;
+- tipo Nitro NANR (`RNAN`);
+- seções `KNBA` (60 bytes), `LBAL` (23 bytes) e `TXEU` (12 bytes).
+
+Essa previsão ainda não é uma validação do parser Rust com a ROM real. A caixa de seleção abaixo só deve ser marcada depois de executar o comando localmente e conferir a saída.
+
 ## Próximas verificações
 
 - [ ] Executar o leitor e os decodificadores Rust diretamente na ROM local do usuário, sem mover a ROM para CI.
