@@ -63,7 +63,7 @@ O crate `arkeon-cartridge` agora oferece um decodificador RLE Nintendo genérico
 
 Um exemplo concreto da amostra é `/application/custom_ball/data/cb_data.narc`, membro 0: 92 bytes armazenados, 89 consumidos pelo LZ10, 3 bytes de padding, 111 bytes descomprimidos, assinatura `RNAN` e três seções: `KNBA` (60 bytes), `LBAL` (23 bytes) e `TXEU` (12 bytes). O scanner local independente confirmou o tamanho e os limites das seções; o CLI Rust agora oferece o mesmo caminho de inspeção, mas ainda precisa ser executado pelo usuário contra sua ROM local para validar o parser Rust com esse arquivo real.
 
-Por isso, a API LZ do Arkeon é explícita: o chamador escolhe executar a descompressão, e o cabeçalho e o fluxo precisam passar pela validação. O limite máximo de saída é obrigatório, e o resultado informa quantos bytes comprimidos foram consumidos e quantos sobraram como padding. O CLI oferece `--inspect-narc-member <caminho> <índice> --decompress-lz` para aplicar a rotina a um membro escolhido; não tenta decodificar todos os membros automaticamente.
+Por isso, a API LZ do Arkeon é explícita: o chamador escolhe executar a descompressão, e o cabeçalho e o fluxo precisam passar pela validação. O limite máximo de saída é obrigatório, e o resultado informa quantos bytes comprimidos foram consumidos e quantos sobraram como padding. O CLI oferece `--inspect-narc-member <caminho> <índice> --decompress-lz` e `--decompress-rle` para aplicar a rotina escolhida a um membro; não tenta decodificar todos os membros automaticamente.
 
 ## Leitor NCLR no Arkeon
 
@@ -106,7 +106,7 @@ O crate `arkeon-cartridge` agora inclui:
 - validação de distância, truncamento e limite de memória de saída;
 - indicação de bytes finais não consumidos, sem tratá-los automaticamente como erro.
 
-RLE e Huffman permanecem fora desta primeira implementação. Os candidatos `0x30` e `0x24` precisam de identificação e testes próprios antes de serem tratados como formatos confirmados.
+O decodificador RLE genérico está implementado e recebe somente fixtures sintéticas nesta etapa; os candidatos `0x30` da amostra continuam sem confirmação como recursos RLE reais. A ferramenta CLI permite testar explicitamente um membro escolhido com `--decompress-rle`, sem varredura automática. Huffman continua pendente: os candidatos `0x24` e `0x28` precisam de classificação estrutural e testes próprios antes de serem tratados como formatos confirmados.
 
 ## Referências técnicas externas
 

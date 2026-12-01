@@ -13,11 +13,11 @@ use std::process::ExitCode;
 
 use arkeon_cartridge::{
     NarcArchive, NcgrFile, NclrFile, NitroFs, NitroResourceFile, NitroResourceKind,
-    decompress_nintendo_lz,
+    decompress_nintendo_lz, decompress_nintendo_rle,
 };
 use arkeon_engine::{EngineLifecycle, EnginePhase};
 
-const MAX_NITRO_LZ_OUTPUT: usize = 32 * 1024 * 1024;
+const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 enum DiagnosticAction {
@@ -28,6 +28,7 @@ enum DiagnosticAction {
         archive_path: String,
         member_index: usize,
         decompress_lz: bool,
+        decompress_rle: bool,
     },
 }
 
@@ -105,11 +106,14 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
                 "Erro: o índice do membro precisa ser um inteiro não negativo.".to_owned()
             })?;
 
-        let decompress_lz = match arguments.next() {
-            None => false,
-            Some(flag) if flag.to_str() == Some("--decompress-lz") => true,
+        let (decompress_lz, decompress_rle) = match arguments.next() {
+            None => (false, false),
+            Some(flag) if flag.to_str() == Some("--decompress-lz") => (true, false),
+            Some(flag) if flag.to_str() == Some("--decompress-rle") => (false, true),
             Some(_) => {
-                return Err("Erro: a única opção adicional aceita é --decompress-lz.".to_owned());
+                return Err(
+                    "Erro: escolha somente --decompress-lz ou --decompress-rle.".to_owned(),
+                );
             }
         };
         if arguments.next().is_some() {
@@ -120,6 +124,7 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
             archive_path: path,
             member_index,
             decompress_lz,
+            decompress_rle,
         });
     }
 
@@ -133,7 +138,7 @@ fn print_usage(program: &str) {
     println!("  {program} <arquivo.nds> --list-files");
     println!("  {program} <arquivo.nds> --inspect-narc <caminho-interno>");
     println!(
-        "  {program} <arquivo.nds> --inspect-narc-member <caminho-interno> <índice> [--decompress-lz]"
+        "  {program} <arquivo.nds> --inspect-narc-member <caminho-interno> <índice> [--decompress-lz|--decompress-rle]"
     );
 }
 
@@ -196,6 +201,7 @@ fn inspect_cartridge(
             archive_path,
             member_index,
             decompress_lz,
+            decompress_rle,
         } => {
             println!();
             let archive_bytes = filesystem
@@ -221,13 +227,20 @@ fn inspect_cartridge(
             }
 
             if has_uncompressed_nitro_header(member) {
-                if decompress_lz {
+                if decompress_lz || decompress_rle {
                     println!("O membro já contém um recurso Nitro descomprimido.");
                 }
                 inspect_nitro_resource(member)?;
             } else if decompress_lz {
-                let decoded = decompress_nintendo_lz(member, MAX_NITRO_LZ_OUTPUT)?;
+                let decoded = decompress_nintendo_lz(member, MAX_NITRO_DECOMPRESSED_OUTPUT)?;
                 println!("Formato LZ: {:?}", decoded.format());
+                println!("Tamanho descomprimido: {} bytes", decoded.bytes().len());
+                println!("Bytes comprimidos consumidos: {}", decoded.input_consumed());
+                println!("Bytes finais/padding: {}", decoded.trailing_bytes());
+                inspect_nitro_resource(decoded.bytes())?;
+            } else if decompress_rle {
+                let decoded = decompress_nintendo_rle(member, MAX_NITRO_DECOMPRESSED_OUTPUT)?;
+                println!("Formato: RLE Nintendo (0x30)");
                 println!("Tamanho descomprimido: {} bytes", decoded.bytes().len());
                 println!("Bytes comprimidos consumidos: {}", decoded.input_consumed());
                 println!("Bytes finais/padding: {}", decoded.trailing_bytes());
@@ -235,7 +248,7 @@ fn inspect_cartridge(
             } else {
                 println!("Decodificação automática: desativada.");
                 println!(
-                    "Use --decompress-lz somente quando o membro tiver sido identificado como LZ10/LZ11."
+                    "Use --decompress-lz ou --decompress-rle somente quando o formato tiver sido identificado."
                 );
             }
         }
@@ -408,6 +421,7 @@ mod tests {
                 archive_path: "/a/data.narc".to_owned(),
                 member_index: 12,
                 decompress_lz: false,
+                decompress_rle: false,
             }
         );
     }
@@ -426,6 +440,27 @@ mod tests {
                 archive_path: "/a/data.narc".to_owned(),
                 member_index: 0,
                 decompress_lz: true,
+                decompress_rle: false,
+            }
+        );
+    }
+
+
+    #[test]
+    fn accepts_explicit_rle_member_inspection() {
+        let arguments = [
+            OsString::from("--inspect-narc-member"),
+            OsString::from("/a/data.narc"),
+            OsString::from("0"),
+            OsString::from("--decompress-rle"),
+        ];
+        assert_eq!(
+            parse_action(arguments.into_iter()).expect("descomprimir membro RLE"),
+            DiagnosticAction::InspectNarcMember {
+                archive_path: "/a/data.narc".to_owned(),
+                member_index: 0,
+                decompress_lz: false,
+                decompress_rle: true,
             }
         );
     }
