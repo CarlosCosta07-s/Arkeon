@@ -30,7 +30,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 
 ## Fase 2 — Serviços hospedeiros e boot
 
-- [ ] Serviços básicos de memória e heap.
+- [x] Primeira família de primitivas MI de memória importada de Eidos sob MIT e isolada em crate C/Rust, com testes de contrato.
+- [ ] Serviços básicos de heap e alocação compatíveis com o caminho de boot.
 - [ ] Relógio, temporizadores, scheduler e ciclo de frames.
 - [ ] Serviços de arquivos e acesso aos dados locais.
 - [ ] Interrupções, IPC e estados necessários para o caminho de boot.

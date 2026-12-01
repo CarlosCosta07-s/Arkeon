@@ -14,13 +14,13 @@ Arkeon adotará a mesma direção:
 4. manter renderer, áudio, frame loop e plataforma separados;
 5. ampliar a cobertura gradualmente, com símbolos faltantes declarados como não implementados.
 
-A estrutura é inspirada no Eidos, mas nenhum arquivo do Eidos será transplantado.
+A estrutura é inspirada no Eidos. Componentes genéricos sob MIT podem ser transplantados quando o contrato for compatível; a primeira integração é a família de primitivas MI de memória. Nenhum subsistema completo ou código de gameplay de Black foi incorporado.
 
 ## Fronteira de propriedade do código
 
 | Parte | Origem |
 | --- | --- |
-| Compatibilidade DS, runtime hospedeiro, renderer, áudio e plataforma | Implementações originais do Arkeon |
+| Compatibilidade DS e serviços específicos de Platinum | Implementações originais do Arkeon, com reutilização seletiva de primitivas genéricas sob MIT |
 | Leitores de formatos e ferramentas do projeto | Implementações originais do Arkeon |
 | Unidades de código recuperadas do jogo | Fonte externa de descompilação, com origem e termos próprios |
 | ROM e dados extraídos | Arquivos locais fornecidos pelo usuário; nunca versionados |
@@ -50,7 +50,7 @@ A ausência de licença identificada não prova, por si só, que o código seja 
 - Inventariar fontes C, assembly, bibliotecas e arquivos gerados.
 - Identificar símbolos que chamam NitroSDK ou dependem de hardware.
 - Mapear um caminho inicial pequeno: inicialização, relógio, alocação e leitura de arquivos.
-- Registrar a origem de cada observação; não copiar código de Eidos ou OpenPlatinum.
+- Registrar origem e licença de cada implementação integrada; limitar a reutilização externa a arquivos explicitamente licenciados e auditados.
 
 ### 2. Prova de compilação host
 
@@ -72,7 +72,7 @@ Para tornar a fronteira C/Rust reproduzível na CI sem copiar código externo, f
 
 ### 3. Camada de compatibilidade DS
 
-A implementação própria será dividida por serviços:
+A camada de compatibilidade será dividida por serviços. Componentes MIT reutilizados permanecem isolados, com aviso legal e revisão de origem:
 
 | Serviço | Escopo inicial |
 | --- | --- |

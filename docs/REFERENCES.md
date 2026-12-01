@@ -1,6 +1,6 @@
 # Referências técnicas e limites de utilização
 
-A hierarquia de referências do Arkeon está definida: **Eidos é a referência principal de arquitetura; pret/pokeplatinum é a fonte técnica candidata do jogo-alvo; OpenPlatinum é uma referência complementar de sistemas e formatos.** Nenhum código do Eidos ou do OpenPlatinum será copiado ou transplantado.
+A hierarquia de referências do Arkeon está definida: **Eidos é a referência principal de arquitetura; pret/pokeplatinum é a fonte técnica candidata do jogo-alvo; OpenPlatinum é uma referência complementar de sistemas e formatos.** O reaproveitamento de código é seletivo: somente componentes com licença explícita e após auditoria técnica e de dependências.
 
 ## Project Holon — Eidos (referência principal)
 
@@ -18,7 +18,7 @@ A documentação de arquitetura do Eidos descreve um modelo de integração que 
 - testar partes do runtime sem janela e sem ROM, sempre que possível;
 - carregar os dados da cópia do jogo fornecida pelo usuário em diretórios privados.
 
-**Limite:** Eidos é de Pokémon Black/White. Seu código, shims, ferramentas específicas e assets não serão usados por Arkeon. A arquitetura será adaptada independentemente para Platinum.
+**Licença e limite:** o repositório Eidos declara MIT. Arkeon reutiliza apenas um subconjunto genérico das primitivas de memória MI, isolado em crates/ds-sdk-compat e com o aviso MIT preservado. Isso não inclui código de gameplay, assets, renderer ou serviços ARM7 dependentes do modelo de memória de Black. Cada novo arquivo será avaliado individualmente. A revisão exata e os arquivos usados estão em SDK_REUSE.md.
 
 ## pret — pokeplatinum (fonte técnica candidata do jogo)
 
@@ -46,7 +46,7 @@ Pontos úteis para pesquisa:
 - inventário de sistemas de jogo e formas de verificar cobertura funcional;
 - diagnóstico de execução por subsistema.
 
-**Limite:** OpenPlatinum segue uma estratégia de reimplementação própria do engine e não será a arquitetura central do Arkeon. Não serão copiados seu código, ferramentas ou recursos.
+**Licença e limite:** o repositório declara MIT, mas ainda não há código do OpenPlatinum transplantado para Arkeon. Ele segue como referência complementar; qualquer reutilização futura será pontual, com licença, dependências e proveniência registradas. A arquitetura central continuará sendo o port nativo baseado na descompilação.
 
 ## Regras de proveniência
 

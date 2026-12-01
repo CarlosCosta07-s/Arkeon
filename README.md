@@ -25,7 +25,7 @@ Isso muda a prioridade do projeto: **não vamos reconstruir todo o comportamento
 - **Sem emulação de CPU:** não executaremos instruções ARM9/ARM7 nem incluiremos um núcleo de emulador.
 - **Plataformas-alvo:** Windows x64, Linux x64 e Android arm64, compartilhando a camada de jogo e os serviços centrais.
 
-O código do Eidos e do OpenPlatinum não será transplantado. A descompilação de Platinum é uma fonte separada: sua integração depende de uma avaliação de compatibilidade e de permissões de uso. O projeto `pret/pokeplatinum` não declara uma licença geral no repositório consultado, portanto nenhum de seus arquivos será copiado, redistribuído ou incorporado ao Arkeon enquanto essa situação não estiver esclarecida. Veja [o modelo de port nativo](docs/NATIVE_PORT_MODEL.md) e a [prova local de compilação C](docs/HOST_C_PROBE.md).
+O Arkeon permite reaproveitamento seletivo de componentes MIT quando a função e o contrato são compatíveis. A primeira integração traz primitivas genéricas de memória do Eidos para um crate isolado, com atribuição e licença preservadas; isso não inclui gameplay, renderer ou serviços ARM7 específicos de Black. OpenPlatinum continua como referência, sem código transplantado até aqui. A descompilação de Platinum é uma fonte separada: sua integração depende de uma avaliação de compatibilidade e de permissões de uso. O projeto `pret/pokeplatinum` não declara uma licença geral no repositório consultado, portanto nenhum de seus arquivos será copiado, redistribuído ou incorporado ao Arkeon enquanto essa situação não estiver esclarecida. Veja [o modelo de port nativo](docs/NATIVE_PORT_MODEL.md) e a [prova local de compilação C](docs/HOST_C_PROBE.md).
 
 ## Referências
 
@@ -39,7 +39,7 @@ Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de 
 
 ## Estado atual
 
-A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 com limite de saída, parser genérico de seções Nitro e leitores NCGR/NCLR com metadados e acesso zero-copy a pixels e cores, expansão de índices 4bpp/8bpp e mapa PMCP. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
+A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 com limite de saída, parser genérico de seções Nitro e leitores NCGR/NCLR com metadados e acesso zero-copy a pixels e cores, expansão de índices 4bpp/8bpp e mapa PMCP. O crate arkeon-ds-sdk-compat reutiliza, com atribuição MIT, primitivas de memória do Eidos usadas repetidamente pela árvore de Platinum (MI_CpuCopy8/16/32, MI_CpuClear8/32 e MI_CpuFill8/32). Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
 
 ## Estrutura
 
@@ -49,6 +49,7 @@ Arkeon/
 ├── assets/branding/             # Ícone vetorial gerado por código
 ├── crates/
 │   ├── engine/                  # Ciclo de vida e runtime inicial
+  │   ├── ds-sdk-compat/          # Primitivas MI de memória, reutilizadas sob MIT
 │   ├── ffi-probe/               # Fixture sintética para testar a ABI C/Rust
 │   └── nds-format/              # Cabeçalho NDS, NitroFS/FAT/FNT, NARC, LZ10/LZ11, NCGR e NCLR
 ├── docs/
@@ -103,7 +104,7 @@ cargo run -p arkeon -- "Pokemon - Platinum Version (USA) (Rev 1).nds" --inspect-
 
 O membro 4 deve mostrar 16 paletas sem PMCP; o membro 27 deve mostrar uma paleta mapeada pelo PMCP e `lengthDataColor` complementar. Esses valores foram medidos pela auditoria local independente; a execução do CLI Rust com a ROM continua sendo uma verificação local pendente.
 
-O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. O crate `arkeon-ffi-probe` compila uma fixture C original e testa sua chamada pelo Rust; ele valida o mecanismo ABI, não contém nem integra lógica do jogo. `--list-files` lista caminhos do NitroFS; `--inspect-narc` lista os membros de um NARC; `--inspect-narc-member` inspeciona um membro específico. Se ele já for um contêiner Nitro, o cabeçalho e os leitores NCGR/NCLR são aplicados diretamente; se for um fluxo LZ10/LZ11, use `--decompress-lz` para descomprimir com limite de saída de 32 MiB. O decodificador não é acionado só pelo primeiro byte, pois assinaturas isoladas podem coincidir com dados não comprimidos. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
+O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. O crate `arkeon-ffi-probe` compila uma fixture C original e testa sua chamada pelo Rust; ele valida o mecanismo ABI, não contém nem integra lógica do jogo. O crate arkeon-ds-sdk-compat fornece uma pequena superfície de funções MI do SDK para a futura compilação das unidades C de Platinum. `--list-files` lista caminhos do NitroFS; `--inspect-narc` lista os membros de um NARC; `--inspect-narc-member` inspeciona um membro específico. Se ele já for um contêiner Nitro, o cabeçalho e os leitores NCGR/NCLR são aplicados diretamente; se for um fluxo LZ10/LZ11, use `--decompress-lz` para descomprimir com limite de saída de 32 MiB. O decodificador não é acionado só pelo primeiro byte, pois assinaturas isoladas podem coincidir com dados não comprimidos. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
 
 ## Política de dados e direitos
 

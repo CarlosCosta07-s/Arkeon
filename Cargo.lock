@@ -19,6 +19,13 @@ name = "arkeon-engine"
 version = "0.1.0"
 
 [[package]]
+name = "arkeon-ds-sdk-compat"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "arkeon-ffi-probe"
 version = "0.1.0"
 dependencies = [

@@ -17,8 +17,9 @@
 
 ## Código e referências
 
-- Código de gameplay, leitores de formatos e integração de plataforma do Arkeon devem ser implementações próprias.
-- Eidos, OpenPlatinum e pret/pokeplatinum são referências de estudo, não fontes para copiar ou transplantar código.
+- Código específico de gameplay e dados de Pokémon Platinum só podem ser integrados após esclarecer a licença e a permissão da fonte de descompilação.
+- Componentes genéricos de Eidos ou OpenPlatinum podem ser reutilizados quando a licença permitir e houver compatibilidade técnica comprovada. Preservar copyright, texto completo da licença e registrar revisão, arquivos de origem e adaptações.
+- Não transplantar subsistemas inteiros de outro jogo nem copiar serviços que dependam de endereços, RAM, IPC, SDK ou assets específicos sem auditar o contrato de Platinum.
 - Bibliotecas genéricas podem ser adicionadas como dependências, com licença e função registradas.
 - Não introduzir um emulador ou intérprete de CPU ARM como atalho.
 

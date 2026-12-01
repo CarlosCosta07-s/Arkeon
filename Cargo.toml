@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "app",
     "crates/engine",
+    "crates/ds-sdk-compat",
     "crates/ffi-probe",
     "crates/nds-format",
     "tools/icon-generator",
