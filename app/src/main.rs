@@ -254,15 +254,10 @@ fn has_uncompressed_nitro_header(input: &[u8]) -> bool {
     input.len() >= 16 && input[4] == 0xFF && input[5] == 0xFE
 }
 
-fn inspect_nitro_resource(
-    input: &[u8],
-) -> Result<(), Box<dyn std::error::Error>> {
+fn inspect_nitro_resource(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     let resource = NitroResourceFile::parse(input)?;
     let signature = input.get(..4).unwrap_or(&[]);
-    println!(
-        "Assinatura Nitro: {}",
-        String::from_utf8_lossy(signature)
-    );
+    println!("Assinatura Nitro: {}", String::from_utf8_lossy(signature));
     println!("Tipo de recurso: {}", resource.kind());
     println!("Versão Nitro: {:#06x}", resource.version());
     println!("Tamanho declarado: {} bytes", resource.file_size());
