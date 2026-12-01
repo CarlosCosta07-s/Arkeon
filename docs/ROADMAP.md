@@ -61,7 +61,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 
 - [ ] Camada de memória/registradores necessária aos módulos integrados.
 - [ ] Serviço de composição 2D, sprites, paletas e janelas.
-- [ ] Caminho 3D, geometria, câmeras, modelos e texturas.
+- [x] Primitivas iniciais de construção de matrizes fixas 2x2, 3x3 e 4x3 (rotação/escala), com origem MIT e testes de layout.
+- [ ] Caminho 3D completo, geometria, câmeras, modelos e texturas.
 - [ ] Apresentação das duas telas com layout adaptável.
 - [ ] Serviços de áudio e reprodução dos formatos utilizados pelo jogo.
 - [ ] Primeiro boot visual, com captura e logs reproduzíveis.

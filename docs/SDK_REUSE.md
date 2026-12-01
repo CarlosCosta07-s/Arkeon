@@ -20,6 +20,23 @@ Fonte: Project-Holon/eidos, revisão 5206f0a8fbfbf7aeea1975ebb43c7e030b3fc943.
 
 Foram incorporadas as unidades MIi genéricas do Eidos para cópia e preenchimento por 16/32 bits, além das primitivas MI já importadas na primeira etapa. Os helpers específicos do Eidos foram substituídos por leitura/escrita little-endian local. A licença MIT está preservada em LICENSES/EIDOS-MIT.txt e a proveniência completa está em crates/ds-sdk-compat/THIRD_PARTY_NOTICES.md.
 
+## Matrizes de ponto fixo reutilizadas do Eidos
+
+Fonte: Project-Holon/eidos, revisão 5206f0a8fbfbf7aeea1975ebb43c7e030b3fc943; licença MIT.
+
+| Símbolo | Saída |
+| --- | --- |
+| MTX_Rot22_ | Matriz 2x2 de rotação |
+| MTX_RotX33_ | Matriz 3x3 de rotação no eixo X |
+| MTX_RotY33_ | Matriz 3x3 de rotação no eixo Y |
+| MTX_RotZ33_ | Matriz 3x3 de rotação no eixo Z |
+| MTX_RotY43_ | Matriz afim 4x3 de rotação no eixo Y |
+| MTX_Scale43_ | Matriz afim 4x3 de escala |
+
+Os valores são fx32 20.12 e a identidade usa 0x1000. As implementações preservam a negação em aritmética sem sinal, inclusive o caso de INT32_MIN. A inspeção dos headers públicos do NitroSDK confirmou que MTX_Rot22/RotX33/RotY33/RotZ33/RotY43/Scale43 encaminham para estes símbolos com sufixo underscore; portanto, a ligação atende aos nomes internos chamados pelas unidades C do jogo.
+
+Não foram importados renderer, projeção, concatenação, multiplicação de vetores, seno, cosseno ou funções trigonométricas.
+
 ## Funções rápidas implementadas pelo Arkeon
 
 A varredura da árvore pokeplatinum-main.zip fornecida para esta tarefa encontrou:

@@ -17,6 +17,16 @@ Revisão consultada: 5206f0a8fbfbf7aeea1975ebb43c7e030b3fc943
 Copyright: Copyright (c) 2026 Oukil Ilias  
 Licença: MIT; texto completo em LICENSES/EIDOS-MIT.txt.
 
-Adaptações do Arkeon: combinação das rotinas selecionadas em uma unidade C, substituição dos helpers de leitura/escrita little-endian do port de origem, wrappers Rust seguros com validação de tamanho/alinhamento e aliases para símbolos internos MIi usados pelo SDK. Os símbolos C MI/MIi foram preservados para a futura integração das unidades de jogo.
+Adaptações do Arkeon: combinação das rotinas MI selecionadas em uma unidade C, substituição dos helpers de leitura/escrita little-endian do port de origem, wrappers Rust seguros com validação de tamanho/alinhamento e aliases para símbolos internos MIi usados pelo SDK. Os símbolos C MI/MIi foram preservados para a futura integração das unidades de jogo.
+
+O arquivo src/mtx.c contém as funções genéricas de construção de matrizes derivadas de:
+- sdk/asm/MTX_Rot22_.c
+- sdk/asm/MTX_RotX33_.c
+- sdk/asm/MTX_RotY33_.c
+- sdk/asm/MTX_RotZ33_.c
+- sdk/asm/MTX_RotY43_.c
+- sdk/asm/MTX_Scale43_.c
+
+Os tipos MtxFx22/MtxFx33/MtxFx43 foram declarados localmente com o mesmo armazenamento contíguo de fx32 do SDK, sem copiar os headers de terceiros.
 
 As rotinas MI_CpuCopyFast, MI_CpuFillFast e MI_CpuClearFast foram implementadas independentemente pelo Arkeon com base no contrato público de alinhamento e tamanho da documentação do SDK; não são cópias do NitroSDK.
