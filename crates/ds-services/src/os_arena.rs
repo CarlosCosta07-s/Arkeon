@@ -240,10 +240,7 @@ struct OsArena {
 }
 
 impl OsArena {
-    fn new(
-        capacity: usize,
-        base_alignment: usize,
-    ) -> Result<Self, OsArenaError> {
+    fn new(capacity: usize, base_alignment: usize) -> Result<Self, OsArenaError> {
         if capacity == 0 {
             return Err(OsArenaError::ZeroCapacity);
         }
@@ -302,10 +299,14 @@ impl OsArena {
                     (end <= self.high_cursor).then_some((offset, self.low_cursor, end))
                 })
             }
-            OsArenaSide::High => self.high_cursor.checked_sub(size).map(|raw_start| {
-                let offset = align_down(raw_start, alignment);
-                (offset, self.high_cursor, offset)
-            }).filter(|(offset, _, _)| *offset >= self.low_cursor),
+            OsArenaSide::High => self
+                .high_cursor
+                .checked_sub(size)
+                .map(|raw_start| {
+                    let offset = align_down(raw_start, alignment);
+                    (offset, self.high_cursor, offset)
+                })
+                .filter(|(offset, _, _)| *offset >= self.low_cursor),
         };
 
         candidate.ok_or(OsArenaError::OutOfMemory {
@@ -347,10 +348,8 @@ impl OsArenaManager {
         if self.arenas.contains_key(&arena) {
             return Err(OsArenaError::ArenaAlreadyExists(arena));
         }
-        self.arenas.insert(
-            arena,
-            OsArena::new(capacity, base_alignment)?,
-        );
+        self.arenas
+            .insert(arena, OsArena::new(capacity, base_alignment)?);
         Ok(())
     }
 
