@@ -51,6 +51,7 @@ A camada de compatibilidade não emula uma CPU. Ela fornece APIs e comportamento
 | `app/` | Inicialização, seleção do cartucho e composição do aplicativo. |
 | `crates/engine/` | Ciclo de vida, frame loop, scheduler e coordenação do runtime. |
 | `crates/nds-format/` | Cabeçalho NDS, NitroFS/FAT/FNT, NARC e leitores binários. |
+| `crates/ffi-probe/` | Fixture C sintética para verificar a chamada C/Rust e layout ABI; não é a ABI do DS nem contém lógica do jogo. |
 | `crates/ds-abi/` | Tipos estáveis e interfaces de compatibilidade expostas ao código de jogo. |
 | `crates/ds-services/` | Serviços hospedeiros de memória, arquivos, heap, relógio, interrupções e IPC. |
 | `crates/renderer/` | Composição 2D/3D nativa, câmeras, texturas e apresentação. |

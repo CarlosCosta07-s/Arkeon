@@ -68,6 +68,8 @@ A primeira unidade escolhida foi `src/coins.c`: seis funções de lógica de moe
 
 Esse experimento é uma **prova de viabilidade de compilação**, não uma integração. O objeto, o harness e os headers temporários permaneceram em `/tmp/arkeon-native-probe`; nada foi copiado para o Git, para a CI ou para releases. O ABI e a semântica dos serviços ainda precisam ser conferidos contra as versões corretas do SDK. Os detalhes e limites estão em [HOST_C_PROBE.md](HOST_C_PROBE.md).
 
+Para tornar a fronteira C/Rust reproduzível na CI sem copiar código externo, foi criado o crate `arkeon-ffi-probe`. Ele compila uma fixture C sintética, testa uma chamada nativa C a partir de Rust, compara `sizeof`, alinhamento e `offsetof`, e mantém o código `unsafe` isolado em um módulo privado. Essa fixture prova o mecanismo de interoperabilidade no alvo da CI; não comprova ABI do NitroSDK nem integração de `coins.c`. O contrato está em [ABI_CONTRACT.md](ABI_CONTRACT.md).
+
 ### 3. Camada de compatibilidade DS
 
 A implementação própria será dividida por serviços:

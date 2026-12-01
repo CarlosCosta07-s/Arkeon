@@ -22,7 +22,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Mapear uma unidade de piloto pequena: `src/coins.c`, com dependências limitadas a tipos básicos e asserção.
 - [x] Compilar `src/coins.c` localmente para objeto ELF x86-64 com Clang 17 e shim temporário, sem copiar a fonte para Arkeon.
 - [ ] Separar sistematicamente unidades de código de jogo de chamadas de SO/hardware.
-- [ ] Definir ABI C/Rust estável e geração/verificação de cabeçalhos.
+- [x] Definir e testar uma primeira fronteira C/Rust sintética: `repr(C)`, tipos fixos, status inteiro e verificação de layout.
+- [ ] Validar o contrato contra o ABI e os headers reais do SDK, após esclarecer os termos da fonte externa.
 - [ ] Registrar incompatibilidades Metrowerks/ARM e soluções na camada hospedeira.
 - [ ] Garantir que a build host não gere ROM Nintendo DS nem utilize toolchain ARM como executável final.
 
@@ -45,6 +46,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [ ] Pipeline de extração privada sem assets no Git, CI ou releases.
 - [x] Testes sintéticos negativos: tabelas sobrepostas, diretório FNT truncado, FAT fora dos limites, chunk NARC truncado e membro fora do GMIF.
 - [ ] Testar o leitor Rust com a ROM local do usuário em execução de desktop; manter a ROM fora de CI/Git.
+- [ ] Validar a compilação C/Rust cruzada para Windows e Android com os toolchains de cada plataforma.
 
 ## Fase 4 — Hardware hospedeiro, imagem e áudio
 

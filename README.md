@@ -39,7 +39,7 @@ Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de 
 
 ## Estado atual
 
-A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, diagnóstico do cartucho e testes automatizados. A CI valida formatação, testes, Clippy e integridade do SVG. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
+A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros e diagnóstico do cartucho. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
 
 ## Estrutura
 
@@ -49,10 +49,12 @@ Arkeon/
 ├── assets/branding/             # Ícone vetorial gerado por código
 ├── crates/
 │   ├── engine/                  # Ciclo de vida e runtime inicial
-│   └── nds-format/              # Validação inicial de cartucho
+│   ├── ffi-probe/               # Fixture sintética para testar a ABI C/Rust
+│   └── nds-format/              # Cabeçalho NDS, NitroFS/FAT/FNT e NARC
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── DATA_POLICY.md
+│   ├── ABI_CONTRACT.md
 │   ├── HOST_C_PROBE.md
 │   ├── NATIVE_PORT_MODEL.md
 │   ├── REFERENCES.md
@@ -72,13 +74,14 @@ Com Rust estável instalado:
 ```bash
 cargo fmt --all -- --check
 cargo test --workspace
+cargo test -p arkeon-ffi-probe --all-targets
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --list-files
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --inspect-narc /caminho/interno/arquivo.narc
 cargo run -p arkeon-icon-generator -- assets/branding/arkeon.svg
 ```
 
-O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. `--list-files` lista caminhos do NitroFS; `--inspect-narc` abre um arquivo NARC escolhido e informa os membros disponíveis. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
+O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. O crate `arkeon-ffi-probe` compila uma fixture C original e testa sua chamada pelo Rust; ele valida o mecanismo ABI, não contém nem integra lógica do jogo. `--list-files` lista caminhos do NitroFS; `--inspect-narc` abre um arquivo NARC escolhido e informa os membros disponíveis. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
 
 ## Política de dados e direitos
 

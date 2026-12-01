@@ -21,7 +21,9 @@ A finalidade deste experimento foi verificar se uma unidade pequena da descompil
 - A compilação usou `-std=c11 -Wall -Wextra -Werror`.
 - Um harness C temporário chamou as seis funções exportadas e verificou operações comuns: inicialização, leitura, alteração do saldo, adição, verificação de capacidade, subtração e limite máximo.
 
-O resultado foi um objeto ELF x86-64 com os símbolos esperados, e o harness terminou sem falhas.
+O resultado foi um objeto ELF x86-64 com os seis símbolos esperados (`Coins_Init`, `Coins_SetValue`, `Coins_GetValue`, `Coins_Add`, `Coins_CanAdd` e `Coins_Subtract`). `readelf` confirmou ELF64 para x86-64, e o harness terminou com `coins.c host probe: all assertions passed`.
+
+O harness verificou inicialização para zero, definir e ler saldo, adicionar e subtrair, rejeitar subtração insuficiente, prever uma adição que ultrapassaria o limite e saturar uma adição em 50.000 moedas. A unidade e seu cabeçalho foram extraídos do ZIP apenas para o diretório temporário; nenhum arquivo da fonte foi adicionado ao Git.
 
 ## Limites do resultado
 

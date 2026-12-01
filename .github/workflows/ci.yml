@@ -31,6 +31,9 @@ jobs:
       - name: Run tests
         run: cargo test --workspace --all-targets
 
+      - name: Verify C/Rust ABI boundary
+        run: cargo test -p arkeon-ffi-probe --all-targets
+
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 

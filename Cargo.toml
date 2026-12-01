@@ -2,8 +2,9 @@
 resolver = "2"
 members = [
     "app",
-    "crates/nds-format",
     "crates/engine",
+    "crates/ffi-probe",
+    "crates/nds-format",
     "tools/icon-generator",
 ]
 
@@ -12,7 +13,8 @@ edition = "2024"
 version = "0.1.0"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# Unsafe remains denied by default; the FFI probe narrows its allowance to one private module.
+unsafe_code = "deny"
 missing_docs = "warn"
 
 [workspace.lints.clippy]
