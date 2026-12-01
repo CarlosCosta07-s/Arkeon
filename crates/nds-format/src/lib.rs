@@ -6,9 +6,13 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+mod compression;
 mod narc;
 mod nitrofs;
 
+pub use compression::{
+    NintendoLzError, NintendoLzFormat, NintendoLzOutput, decompress_nintendo_lz,
+};
 pub use narc::{NarcArchive, NarcError};
 pub use nitrofs::{NitroFile, NitroFs, NitroFsError};
 

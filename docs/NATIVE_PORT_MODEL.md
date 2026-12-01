@@ -88,7 +88,7 @@ Cada função externa deve ter contrato, parâmetros, retorno, estado e testes. 
 
 ### 4. Dados locais da ROM
 
-O leitor de cartucho e os serviços FS do Arkeon validarão a ROM selecionada pelo usuário e disponibilizarão seus dados em cache privado. NitroFS, FAT/FNT e NARC serão tratados como formatos de arquivo; eles não são uma CPU nem um núcleo de emulador.
+O leitor de cartucho e os serviços FS do Arkeon validarão a ROM selecionada pelo usuário e disponibilizarão seus dados em cache privado. NitroFS, FAT/FNT, NARC e os fluxos LZ10/LZ11 serão tratados como formatos de dados; eles não são uma CPU nem um núcleo de emulador. A auditoria estrutural da ROM e os limites do inventário estão em [ROM_RESOURCE_AUDIT.md](ROM_RESOURCE_AUDIT.md).
 
 Nenhum arquivo extraído do jogo será enviado ao repositório, CI ou releases.
 

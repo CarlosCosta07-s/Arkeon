@@ -56,6 +56,7 @@ Arkeon/
 │   ├── DATA_POLICY.md
 │   ├── ABI_CONTRACT.md
 │   ├── COINS_UNIT_AUDIT.md
+│   ├── ROM_RESOURCE_AUDIT.md
 │   ├── HOST_C_PROBE.md
 │   ├── NATIVE_PORT_MODEL.md
 │   ├── REFERENCES.md

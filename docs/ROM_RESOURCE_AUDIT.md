@@ -1,0 +1,71 @@
+# Auditoria de recursos da ROM local
+
+## Escopo e privacidade
+
+Esta auditoria foi executada localmente sobre a ROM Pokémon Platinum USA Rev. 1 fornecida nesta conversa. O arquivo da ROM e os membros extraídos permaneceram em `/mnt/data` e em memória durante a análise; nenhum deles foi enviado ao GitHub, CI ou incluído neste repositório.
+
+A auditoria de estrutura foi feita com um leitor local independente. Os testes Rust do Arkeon continuam usando fixtures sintéticas; a validação do leitor Rust diretamente contra a ROM local permanece pendente.
+
+## Inventário NitroFS
+
+| Campo | Valor observado |
+| --- | ---: |
+| Tamanho da imagem | 134.217.728 bytes (128 MiB) |
+| Código do jogo | `CPUE` |
+| Revisão no cabeçalho | 1 |
+| Offset FNT | `0x431000` |
+| Tamanho FNT | `0x1BB4` |
+| Offset FAT | `0x432C00` |
+| Tamanho FAT | `0xE70` |
+| Entradas FAT | 462 |
+| Diretórios FNT visitados | 89 |
+| Arquivos nomeados no FNT | 340 |
+
+Os 89 diretórios foram alcançados a partir da raiz, e os 340 caminhos nomeados apontaram para IDs FAT distintos.
+
+## Inventário NARC
+
+- Arquivos NARC identificados no NitroFS: 215.
+- Membros listados nas tabelas BTAF: 53.526.
+- Os 215 arquivos examinados apresentaram a ordem de chunks `BTAF`, `BTNF`, `GMIF`.
+- Nenhum dos 215 arquivos apresentou chunk truncado, faixa GMIF inválida ou divergência entre o tamanho declarado e o fim dos chunks na auditoria local.
+
+O parser Rust do Arkeon tem testes sintéticos para BTAF/GMIF e limites; a varredura da ROM acima foi uma confirmação local independente, não uma execução do binário Rust contra a ROM.
+
+## Assinaturas iniciais encontradas nos membros
+
+A contagem abaixo considera somente o primeiro byte de cada membro NARC. É um inventário de candidatos, **não** uma classificação definitiva de compressão:
+
+| Primeiro byte | Membros |
+| --- | ---: |
+| `0x10` | 2.802 |
+| `0x11` | 224 |
+| `0x30` | 72 |
+| `0x24` | 516 |
+
+Um byte isolado pode coincidir com o início de uma estrutura não comprimida. Por isso, a API LZ do Arkeon é explícita: o chamador escolhe executar a descompressão, e o cabeçalho e o fluxo precisam passar pela validação. O limite máximo de saída é obrigatório, e o resultado informa quantos bytes comprimidos foram consumidos e quantos sobraram como padding.
+
+## Implementação de descompressão no Arkeon
+
+O crate `arkeon-cartridge` agora inclui:
+- LZ10 (`0x10`): flags MSB-first, literais e referências de dois bytes;
+- LZ11 (`0x11`): referências de dois, três e quatro bytes e tamanho estendido de 32 bits;
+- cópia de referência com sobreposição, como exigido pelo formato;
+- validação de distância, truncamento e limite de memória de saída;
+- indicação de bytes finais não consumidos, sem tratá-los automaticamente como erro.
+
+RLE e Huffman permanecem fora desta primeira implementação. Os candidatos `0x30` e `0x24` precisam de identificação e testes próprios antes de serem tratados como formatos confirmados.
+
+## Referências técnicas externas
+
+- [Nintendo LZ77 (LZ10 e LZ11) — ReverseEngineering.wiki](https://reverseengineering.wiki/index.php/Format%3ANintendo_LZ77_%28LZ10_and_LZ11%29)
+- [DS Compression — DQIX Wiki](https://github.com/DQIX/wiki/blob/main/DS-Compression.md)
+
+Essas referências foram usadas para confirmar a organização de flags, o formato de referências e o comportamento de padding. Nenhum código dessas páginas ou de projetos associados foi transplantado.
+
+## Próximas verificações
+
+- [ ] Executar o leitor e os decodificadores Rust diretamente na ROM local do usuário, sem mover a ROM para CI.
+- [ ] Comparar tamanhos declarados e conteúdo descomprimido de amostras LZ10/LZ11 selecionadas.
+- [ ] Identificar os formatos reais dos candidatos RLE/Huffman.
+- [ ] Ligar a leitura/descompressão ao cache privado e versionado, ainda fora de Git.
