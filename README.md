@@ -39,7 +39,7 @@ Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de 
 
 ## Estado atual
 
-A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 e RLE genérico com limite de saída, parser genérico de seções Nitro e leitores NCGR/NCLR com metadados e acesso zero-copy a pixels e cores, expansão de índices 4bpp/8bpp e mapa PMCP. O crate arkeon-ds-sdk-compat reutiliza, com atribuição MIT, primitivas MI genéricas do Eidos e fornece implementações próprias para as variantes Fast do SDK. A camada também incorpora rotinas genéricas de construção de matrizes fixas 2x2, 3x3, 4x3 e 4x4, além da tabela fx16 FX_SinCosTable_, das consultas FX_SinIdx/FX_CosIdx e da multiplicação fx32 FX_MulFunc, sem trazer o renderer do Eidos. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável nem unidades de código do jogo integradas à compilação host; o upstream está fixado e pode ser obtido pelo script local. Renderer, áudio e APK também permanecem pendentes.**
+A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 e RLE genérico com limite de saída, parser genérico de seções Nitro e leitores NCGR/NCLR com metadados e acesso zero-copy a pixels e cores, expansão de índices 4bpp/8bpp e mapa PMCP. O crate arkeon-ds-sdk-compat reutiliza, com atribuição MIT, primitivas MI genéricas do Eidos e fornece implementações próprias para as variantes Fast do SDK. A camada também incorpora rotinas genéricas de construção de matrizes fixas 2x2, 3x3, 4x3 e 4x4, além da tabela fx16 FX_SinCosTable_, das consultas FX_SinIdx/FX_CosIdx e da multiplicação fx32 FX_MulFunc, sem trazer o renderer do Eidos. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. A primeira unidade real do jogo, `src/coins.c`, agora é compilada para o host em um crate isolado, usando a fonte upstream fixada e uma shim mínima para tipos/asserts do NitroSDK. Isso comprova uma integração C/Rust pontual, não o boot ou a jogabilidade. **Ainda não existe uma build nativa jogável, renderer completo, áudio ou APK.**
 
 ## Estrutura
 
@@ -54,6 +54,7 @@ Arkeon/
 │   ├── engine/                  # Ciclo de vida e runtime inicial
 │   ├── ds-sdk-compat/          # Compatibilidade MI e matrizes fixas do NitroSDK
 │   ├── ffi-probe/               # Fixture sintética para testar a ABI C/Rust
+│   ├── pokeplatinum/            # Unidade C upstream compilada para host
 │   └── nds-format/              # Cabeçalho NDS, NitroFS/FAT/FNT, NARC, LZ10/LZ11, NCGR e NCLR
 ├── docs/
 │   ├── UPSTREAM_ATTRIBUTION.md
