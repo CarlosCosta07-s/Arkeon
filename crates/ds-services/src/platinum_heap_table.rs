@@ -20,13 +20,21 @@ pub struct PlatinumSubheapBacking {
 
 impl PlatinumSubheapBacking {
     #[must_use]
-    pub const fn token_id(self) -> u64 { self.token_id }
+    pub const fn token_id(self) -> u64 {
+        self.token_id
+    }
     #[must_use]
-    pub const fn parent_handle(self) -> HeapId { self.parent_handle }
+    pub const fn parent_handle(self) -> HeapId {
+        self.parent_handle
+    }
     #[must_use]
-    pub const fn child_handle(self) -> HeapId { self.child_handle }
+    pub const fn child_handle(self) -> HeapId {
+        self.child_handle
+    }
     #[must_use]
-    pub const fn size(self) -> usize { self.size }
+    pub const fn size(self) -> usize {
+        self.size
+    }
 }
 
 /// Errors returned by the typed heap-table state.
@@ -54,30 +62,50 @@ pub enum PlatinumHeapTableError {
 impl Display for PlatinumHeapTableError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::RootHandleCountMismatch { expected, actual } =>
-                write!(f, "expected {expected} root heap handles, got {actual}"),
-            Self::HeapHandleOutOfRange(id) =>
-                write!(f, "heap handle {} exceeds Platinum's 8-bit heap-ID range", id.get()),
-            Self::DuplicateHeapHandle(id) =>
-                write!(f, "heap handle {} is already registered", id.get()),
+            Self::RootHandleCountMismatch { expected, actual } => {
+                write!(f, "expected {expected} root heap handles, got {actual}")
+            }
+            Self::HeapHandleOutOfRange(id) => write!(
+                f,
+                "heap handle {} exceeds Platinum's 8-bit heap-ID range",
+                id.get()
+            ),
+            Self::DuplicateHeapHandle(id) => {
+                write!(f, "heap handle {} is already registered", id.get())
+            }
             Self::InvalidLogicalHeapId(id) => write!(f, "logical heap ID {id} is out of range"),
             Self::HeapNotAllocated(id) => write!(f, "logical heap ID {id} is unallocated"),
-            Self::HeapAlreadyAllocated(id) => write!(f, "logical heap ID {id} is already allocated"),
+            Self::HeapAlreadyAllocated(id) => {
+                write!(f, "logical heap ID {id} is already allocated")
+            }
             Self::DynamicHeapTableFull => f.write_str("no dynamic heap slots remain"),
             Self::ZeroBackingSize => f.write_str("dynamic heap backing size must be non-zero"),
             Self::HeapCannotParentItself(id) => write!(f, "heap {id} cannot parent itself"),
             Self::NotDynamicHeap(id) => write!(f, "logical heap ID {id} is not a dynamic heap"),
-            Self::HeapHandleMismatch { expected, actual } =>
-                write!(f, "expected child handle {}, got {}", expected.get(), actual.get()),
+            Self::HeapHandleMismatch { expected, actual } => write!(
+                f,
+                "expected child handle {}, got {}",
+                expected.get(),
+                actual.get()
+            ),
             Self::HeapHasChildren(id) => write!(f, "heap handle {} still has children", id.get()),
-            Self::HeapHasAllocations { heap_id, allocations } =>
-                write!(f, "logical heap ID {heap_id} still has {allocations} allocations"),
-            Self::AllocationCountOverflow(id) =>
-                write!(f, "allocation counter for heap {id} would overflow"),
-            Self::AllocationCountUnderflow(id) =>
-                write!(f, "allocation counter for heap {id} is already zero"),
+            Self::HeapHasAllocations {
+                heap_id,
+                allocations,
+            } => write!(
+                f,
+                "logical heap ID {heap_id} still has {allocations} allocations"
+            ),
+            Self::AllocationCountOverflow(id) => {
+                write!(f, "allocation counter for heap {id} would overflow")
+            }
+            Self::AllocationCountUnderflow(id) => {
+                write!(f, "allocation counter for heap {id} is already zero")
+            }
             Self::BackingTokenExhausted => f.write_str("subheap backing token IDs exhausted"),
-            Self::TableStateCorrupt => f.write_str("heap table arrays violate their slot invariants"),
+            Self::TableStateCorrupt => {
+                f.write_str("heap table arrays violate their slot invariants")
+            }
         }
     }
 }
@@ -142,17 +170,29 @@ impl PlatinumHeapTableState {
     }
 
     #[must_use]
-    pub const fn layout(&self) -> PlatinumHeapInitLayout { self.layout }
+    pub const fn layout(&self) -> PlatinumHeapInitLayout {
+        self.layout
+    }
     #[must_use]
-    pub fn heap_handles(&self) -> &[Option<HeapId>] { &self.heap_handles }
+    pub fn heap_handles(&self) -> &[Option<HeapId>] {
+        &self.heap_handles
+    }
     #[must_use]
-    pub fn parent_heap_handles(&self) -> &[Option<HeapId>] { &self.parent_heap_handles }
+    pub fn parent_heap_handles(&self) -> &[Option<HeapId>] {
+        &self.parent_heap_handles
+    }
     #[must_use]
-    pub fn subheap_backings(&self) -> &[Option<PlatinumSubheapBacking>] { &self.subheap_backings }
+    pub fn subheap_backings(&self) -> &[Option<PlatinumSubheapBacking>] {
+        &self.subheap_backings
+    }
     #[must_use]
-    pub fn allocation_counts(&self) -> &[u16] { &self.allocation_counts }
+    pub fn allocation_counts(&self) -> &[u16] {
+        &self.allocation_counts
+    }
     #[must_use]
-    pub fn heap_indices(&self) -> &[u8] { &self.heap_indices }
+    pub fn heap_indices(&self) -> &[u8] {
+        &self.heap_indices
+    }
 
     /// Resolves a logical game heap ID to its registered backend handle.
     pub fn resolve(&self, logical_id: u16) -> Result<HeapId, PlatinumHeapTableError> {
@@ -213,14 +253,21 @@ impl PlatinumHeapTableState {
             return Err(PlatinumHeapTableError::HeapAlreadyAllocated(logical_child));
         }
         if logical_child == logical_parent {
-            return Err(PlatinumHeapTableError::HeapCannotParentItself(logical_child));
+            return Err(PlatinumHeapTableError::HeapCannotParentItself(
+                logical_child,
+            ));
         }
         let parent_handle = self.resolve(logical_parent)?;
         validate_handle(child_handle)?;
         if backing_size == 0 {
             return Err(PlatinumHeapTableError::ZeroBackingSize);
         }
-        if self.heap_handles.iter().flatten().any(|id| *id == child_handle) {
+        if self
+            .heap_handles
+            .iter()
+            .flatten()
+            .any(|id| *id == child_handle)
+        {
             return Err(PlatinumHeapTableError::DuplicateHeapHandle(child_handle));
         }
 
@@ -287,12 +334,17 @@ impl PlatinumHeapTableState {
                 allocations: count,
             });
         }
-        if self.parent_heap_handles.iter().flatten().any(|parent| *parent == child_handle) {
+        if self
+            .parent_heap_handles
+            .iter()
+            .flatten()
+            .any(|parent| *parent == child_handle)
+        {
             return Err(PlatinumHeapTableError::HeapHasChildren(child_handle));
         }
 
-        let backing = self.subheap_backings[slot]
-            .ok_or(PlatinumHeapTableError::TableStateCorrupt)?;
+        let backing =
+            self.subheap_backings[slot].ok_or(PlatinumHeapTableError::TableStateCorrupt)?;
         if backing.child_handle != child_handle
             || self.parent_heap_handles[slot] != Some(backing.parent_handle)
         {
@@ -329,8 +381,7 @@ mod tests {
     use crate::platinum_heap_init::PlatinumHeapInitLayout;
 
     fn layout() -> PlatinumHeapInitLayout {
-        PlatinumHeapInitLayout::calculate_for_pointer_size(2, 30, 0, 4)
-            .expect("valid layout")
+        PlatinumHeapInitLayout::calculate_for_pointer_size(2, 30, 0, 4).expect("valid layout")
     }
 
     fn table() -> PlatinumHeapTableState {
@@ -353,25 +404,26 @@ mod tests {
         assert_eq!(state.heap_handles()[usable], None);
         assert_eq!(state.heap_indices()[0], 0);
         assert_eq!(state.heap_indices()[1], 1);
-        assert!(state.heap_indices()[2..]
-            .iter()
-            .all(|slot| *slot == state.layout().unallocated_heap_index()));
+        assert!(
+            state.heap_indices()[2..]
+                .iter()
+                .all(|slot| *slot == state.layout().unallocated_heap_index())
+        );
         assert!(state.allocation_counts().iter().all(|count| *count == 0));
     }
 
     #[test]
     fn validates_root_handle_count_and_uniqueness() {
         assert_eq!(
-            PlatinumHeapTableState::initialize(layout(), &[HeapId::new(1)])
-                .unwrap_err(),
-            PlatinumHeapTableError::RootHandleCountMismatch { expected: 2, actual: 1 }
+            PlatinumHeapTableState::initialize(layout(), &[HeapId::new(1)]).unwrap_err(),
+            PlatinumHeapTableError::RootHandleCountMismatch {
+                expected: 2,
+                actual: 1
+            }
         );
         assert_eq!(
-            PlatinumHeapTableState::initialize(
-                layout(),
-                &[HeapId::new(1), HeapId::new(1)]
-            )
-            .unwrap_err(),
+            PlatinumHeapTableState::initialize(layout(), &[HeapId::new(1), HeapId::new(1)])
+                .unwrap_err(),
             PlatinumHeapTableError::DuplicateHeapHandle(HeapId::new(1))
         );
     }
@@ -381,7 +433,10 @@ mod tests {
         let state = table();
         assert_eq!(state.resolve(0), Ok(HeapId::new(10)));
         assert_eq!(state.resolve(1), Ok(HeapId::new(11)));
-        assert_eq!(state.resolve(2), Err(PlatinumHeapTableError::HeapNotAllocated(2)));
+        assert_eq!(
+            state.resolve(2),
+            Err(PlatinumHeapTableError::HeapNotAllocated(2))
+        );
         assert_eq!(
             state.resolve(30),
             Err(PlatinumHeapTableError::InvalidLogicalHeapId(30))
@@ -391,8 +446,12 @@ mod tests {
     #[test]
     fn registers_dynamic_children_in_first_available_slots() {
         let mut state = table();
-        let first = state.register_dynamic_heap(7, 0, HeapId::new(20), 0x400).unwrap();
-        let second = state.register_dynamic_heap(8, 7, HeapId::new(21), 0x200).unwrap();
+        let first = state
+            .register_dynamic_heap(7, 0, HeapId::new(20), 0x400)
+            .unwrap();
+        let second = state
+            .register_dynamic_heap(8, 7, HeapId::new(21), 0x200)
+            .unwrap();
         assert_eq!(state.heap_indices()[7], 2);
         assert_eq!(state.heap_indices()[8], 3);
         assert_eq!(state.heap_handles()[2], Some(HeapId::new(20)));
@@ -406,18 +465,27 @@ mod tests {
     #[test]
     fn prevents_removal_until_dynamic_children_are_unregistered() {
         let mut state = table();
-        let parent = state.register_dynamic_heap(7, 0, HeapId::new(20), 0x400).unwrap();
-        state.register_dynamic_heap(8, 7, HeapId::new(21), 0x200).unwrap();
+        let parent = state
+            .register_dynamic_heap(7, 0, HeapId::new(20), 0x400)
+            .unwrap();
+        state
+            .register_dynamic_heap(8, 7, HeapId::new(21), 0x200)
+            .unwrap();
         assert_eq!(
             state.unregister_destroyed_dynamic_heap(7, HeapId::new(20)),
             Err(PlatinumHeapTableError::HeapHasChildren(HeapId::new(20)))
         );
-        state.unregister_destroyed_dynamic_heap(8, HeapId::new(21)).unwrap();
+        state
+            .unregister_destroyed_dynamic_heap(8, HeapId::new(21))
+            .unwrap();
         assert_eq!(
             state.unregister_destroyed_dynamic_heap(7, HeapId::new(20)),
             Ok(parent)
         );
-        assert_eq!(state.resolve(7), Err(PlatinumHeapTableError::HeapNotAllocated(7)));
+        assert_eq!(
+            state.resolve(7),
+            Err(PlatinumHeapTableError::HeapNotAllocated(7))
+        );
     }
 
     #[test]
@@ -438,7 +506,9 @@ mod tests {
     #[test]
     fn refuses_to_unregister_a_heap_with_live_allocations() {
         let mut state = table();
-        state.register_dynamic_heap(7, 0, HeapId::new(20), 64).unwrap();
+        state
+            .register_dynamic_heap(7, 0, HeapId::new(20), 64)
+            .unwrap();
         state.record_allocation(7).unwrap();
         assert_eq!(
             state.unregister_destroyed_dynamic_heap(7, HeapId::new(20)),
@@ -475,17 +545,14 @@ mod tests {
         let mut state = table();
         assert_eq!(
             state.register_dynamic_heap(7, 0, HeapId::new(256), 64),
-            Err(PlatinumHeapTableError::HeapHandleOutOfRange(HeapId::new(256)))
+            Err(PlatinumHeapTableError::HeapHandleOutOfRange(HeapId::new(
+                256
+            )))
         );
 
         for logical_id in 2..26_u16 {
             state
-                .register_dynamic_heap(
-                    logical_id,
-                    0,
-                    HeapId::new(logical_id + 30),
-                    64,
-                )
+                .register_dynamic_heap(logical_id, 0, HeapId::new(logical_id + 30), 64)
                 .unwrap();
         }
         assert_eq!(
