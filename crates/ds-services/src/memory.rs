@@ -390,6 +390,7 @@ impl ArenaStorage {
         }
     }
 
+    #[cfg(test)]
     fn address(&self) -> Option<usize> {
         match self {
             Self::Owned(storage) => Some(storage.address()),
@@ -1027,7 +1028,8 @@ mod tests {
             .get(&ArenaId::new(0))
             .unwrap()
             .storage
-            .address();
+            .address()
+            .unwrap();
         assert_eq!((base + allocation.offset_in_arena()) % 256, 0);
     }
 

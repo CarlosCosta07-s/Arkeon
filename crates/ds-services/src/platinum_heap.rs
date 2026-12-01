@@ -344,13 +344,13 @@ impl PlatinumHeapSystem {
         let end = PLATINUM_HEAP_BLOCK_HEADER_SIZE
             .checked_add(allocation.payload_size)
             .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
-        self.memory
+        Ok(self.memory
             .with_allocation_bytes(allocation.backing, |backing| {
                 let payload = backing
                     .get(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
                     .ok_or(MemoryError::InvalidAllocationHandle)?;
                 Ok(operation(payload))
-            })??
+            })??)
     }
 
     /// Runs an exclusive operation over payload bytes in owned or OS-backed memory.
@@ -362,13 +362,13 @@ impl PlatinumHeapSystem {
         let end = PLATINUM_HEAP_BLOCK_HEADER_SIZE
             .checked_add(allocation.payload_size)
             .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
-        self.memory
+        Ok(self.memory
             .with_allocation_bytes_mut(allocation.backing, |backing| {
                 let payload = backing
                     .get_mut(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
                     .ok_or(MemoryError::InvalidAllocationHandle)?;
                 Ok(operation(payload))
-            })??
+            })??)
     }
 
     /// Returns the total free payload-region bytes in a heap.
@@ -467,7 +467,7 @@ mod tests {
         HEAP_ID_HEADER_OFFSET, PLATINUM_HEAP_BLOCK_HEADER_SIZE, PlatinumHeapError,
         PlatinumHeapSystem,
     };
-    use crate::memory::{ArenaId, HeapId};
+    use crate::memory::{ArenaId, HeapId, MemoryError};
 
     fn system_with_root(capacity: usize) -> PlatinumHeapSystem {
         let mut system = PlatinumHeapSystem::new(16).expect("heap table");
