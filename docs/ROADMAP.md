@@ -30,7 +30,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 
 ## Fase 2 — Serviços hospedeiros e boot
 
-- [x] Primeira família de primitivas MI de memória importada de Eidos sob MIT e isolada em crate C/Rust, com testes de contrato.
+- [x] Camada MI ampliada: MIi_CpuCopy/Clear 16/32 e MI_CpuFill/Clear 16, com origem MIT e proveniência preservada.
+- [x] Variantes MI_CpuCopyFast/FillFast/ClearFast implementadas pelo Arkeon conforme o contrato documentado; testes de alinhamento, tamanho e cauda.
 - [ ] Serviços básicos de heap e alocação compatíveis com o caminho de boot.
 - [ ] Relógio, temporizadores, scheduler e ciclo de frames.
 - [ ] Serviços de arquivos e acesso aos dados locais.

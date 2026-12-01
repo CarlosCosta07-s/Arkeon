@@ -157,6 +157,23 @@ void MI_CpuClear8(void *dst, u32 size)
     }
 }
 
+static u16 read_u16_le(const u8 *source)
+{
+    return (u16)((u16)source[0] | ((u16)source[1] << 8));
+}
+
+static void write_u16_le(u8 *destination, u16 value)
+{
+    destination[0] = (u8)value;
+    destination[1] = (u8)(value >> 8);
+}
+
+static u32 read_u32_le(const u8 *source)
+{
+    return (u32)source[0] | ((u32)source[1] << 8)
+         | ((u32)source[2] << 16) | ((u32)source[3] << 24);
+}
+
 static void write_u32_le(u8 *destination, u32 value)
 {
     destination[0] = (u8)value;
@@ -178,4 +195,167 @@ void MI_CpuFill32(void *dst, u32 value, u32 size)
 void MI_CpuClear32(void *dst, u32 size)
 {
     MI_CpuFill32(dst, 0, size);
+}
+
+
+/*
+ * Additional NitroSDK MIi primitives derived from Project-Holon/eidos:
+ *   sdk/asm/MIi_CpuClear16.c
+ *   sdk/asm/MIi_CpuCopy16.c
+ *   sdk/asm/MIi_CpuClear32.c
+ *   sdk/asm/MIi_CpuCopy32.c
+ *
+ * Copyright (c) 2026 Oukil Ilias. Used under the MIT License.
+ * Full notice: LICENSES/EIDOS-MIT.txt
+ *
+ * The routines below preserve the DS SDK's forward, unit-at-a-time behavior.
+ * The little-endian helpers above replace Eidos' bw_rd16/bw_wr16 and bw_rd32/bw_wr32 port helpers.
+ */
+
+void MIi_CpuClear16(u16 data, void *destp, u32 size)
+{
+    u8 *destination = (u8 *)destp;
+    uint64_t offset;
+
+    if ((size & 0x80000000u) != 0u) {
+        return;
+    }
+    for (offset = 0; offset < (uint64_t)size; offset += 2u) {
+        write_u16_le(destination + (size_t)offset, data);
+    }
+}
+
+void MIi_CpuCopy16(const void *srcp, void *destp, u32 size)
+{
+    const u8 *source = (const u8 *)srcp;
+    u8 *destination = (u8 *)destp;
+    uint64_t offset;
+
+    if ((size & 0x80000000u) != 0u) {
+        return;
+    }
+    for (offset = 0; offset < (uint64_t)size; offset += 2u) {
+        u16 value = read_u16_le(source + (size_t)offset);
+        write_u16_le(destination + (size_t)offset, value);
+    }
+}
+
+void MIi_CpuClear32(u32 data, void *destp, u32 size)
+{
+    u8 *destination = (u8 *)destp;
+    uint64_t offset;
+
+    if ((size & 0x80000000u) != 0u) {
+        return;
+    }
+    for (offset = 0; offset < (uint64_t)size; offset += 4u) {
+        write_u32_le(destination + (size_t)offset, data);
+    }
+}
+
+void MIi_CpuCopy32(const void *srcp, void *destp, u32 size)
+{
+    const u8 *source = (const u8 *)srcp;
+    u8 *destination = (u8 *)destp;
+    uint64_t offset;
+
+    if ((size & 0x80000000u) != 0u) {
+        return;
+    }
+    for (offset = 0; offset < (uint64_t)size; offset += 4u) {
+        u32 value = read_u32_le(source + (size_t)offset);
+        write_u32_le(destination + (size_t)offset, value);
+    }
+}
+
+void func_02082A60(const void *srcp, void *destp, u32 size)
+{
+    MIi_CpuCopy16(srcp, destp, size);
+}
+
+void func_02082A7C(u32 data, void *destp, u32 size)
+{
+    MIi_CpuClear32(data, destp, size);
+}
+
+/*
+ * Independently implemented fast variants. The public SDK contract requires
+ * four-byte alignment and a transfer size divisible by four. Large chunks
+ * are processed in 32-byte batches; the remainder uses complete words.
+ */
+
+void MIi_CpuClearFast(u32 data, void *destp, u32 size)
+{
+    u8 *destination = (u8 *)destp;
+    uint64_t offset = 0;
+
+    if ((size & 0x80000000u) != 0u) {
+        return;
+    }
+    while (offset + 32u <= (uint64_t)size) {
+        u32 index;
+        for (index = 0; index < 8u; index++) {
+            write_u32_le(destination + (size_t)offset + (size_t)index * 4u, data);
+        }
+        offset += 32u;
+    }
+    while (offset < (uint64_t)size) {
+        write_u32_le(destination + (size_t)offset, data);
+        offset += 4u;
+    }
+}
+
+void MIi_CpuCopyFast(const void *srcp, void *destp, u32 size)
+{
+    const u8 *source = (const u8 *)srcp;
+    u8 *destination = (u8 *)destp;
+    uint64_t offset = 0;
+
+    if ((size & 0x80000000u) != 0u) {
+        return;
+    }
+    while (offset + 32u <= (uint64_t)size) {
+        u32 words[8];
+        u32 index;
+
+        for (index = 0; index < 8u; index++) {
+            words[index] = read_u32_le(source + (size_t)offset + (size_t)index * 4u);
+        }
+        for (index = 0; index < 8u; index++) {
+            write_u32_le(destination + (size_t)offset + (size_t)index * 4u, words[index]);
+        }
+        offset += 32u;
+    }
+    while (offset < (uint64_t)size) {
+        u32 value = read_u32_le(source + (size_t)offset);
+        write_u32_le(destination + (size_t)offset, value);
+        offset += 4u;
+    }
+}
+
+/* Public wrappers mirror the SDK's inline MI interface. */
+
+void MI_CpuFill16(void *dest, u16 data, u32 size)
+{
+    MIi_CpuClear16(data, dest, size);
+}
+
+void MI_CpuClear16(void *dest, u32 size)
+{
+    MIi_CpuClear16(0, dest, size);
+}
+
+void MI_CpuFillFast(void *dest, u32 data, u32 size)
+{
+    MIi_CpuClearFast(data, dest, size);
+}
+
+void MI_CpuClearFast(void *dest, u32 size)
+{
+    MIi_CpuClearFast(0, dest, size);
+}
+
+void MI_CpuCopyFast(const void *src, void *dest, u32 size)
+{
+    MIi_CpuCopyFast(src, dest, size);
 }

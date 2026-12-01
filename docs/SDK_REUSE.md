@@ -2,32 +2,62 @@
 
 ## Decisão
 
-Arkeon pode reutilizar componentes genéricos quando a licença permite e quando o contrato da função se aplica ao Nintendo DS/Platinum. A primeira integração é a família de operações de memória MI, derivada de código MIT do Eidos.
+Arkeon pode reutilizar componentes genéricos quando a licença permite e quando o contrato da função se aplica ao Nintendo DS/Platinum. O crate arkeon-ds-sdk-compat contém uma primeira camada MI, isolada da lógica do jogo.
 
-Isso altera a regra antiga de “não transplantar código do Eidos”: a proibição geral foi substituída por reutilização seletiva, arquivo a arquivo, com proveniência e avisos legais preservados. A licença de um repositório não torna todos os seus componentes automaticamente adequados ao Arkeon.
+A regra é seletiva, arquivo a arquivo: código MIT do Eidos é reutilizado com proveniência e avisos legais preservados; funções não disponíveis como código licenciado são implementadas independentemente a partir de seus contratos documentados. A licença de um repositório não torna todos os seus componentes automaticamente adequados ao Arkeon.
 
-## Primeiro conjunto integrado
+## Primitivas reutilizadas do Eidos
 
 Fonte: Project-Holon/eidos, revisão 5206f0a8fbfbf7aeea1975ebb43c7e030b3fc943.
 
 | Símbolo | Papel | Contrato relevante |
 | --- | --- | --- |
-| MI_CpuCopy8 | Cópia byte a byte | Mantém a rotina de cópia do SDK; wrappers Rust exigem buffers distintos |
-| MI_CpuCopy16 | Cópia em unidades de 16 bits | Copia somente unidades completas; arredonda o tamanho para baixo |
-| MI_CpuCopy32 | Cópia em unidades de 32 bits | Copia somente palavras completas; arredonda o tamanho para baixo |
-| MI_CpuFill8 | Preenchimento por byte | Escreve exatamente o intervalo informado |
-| MI_CpuClear8 | Limpeza por byte | Zera o intervalo informado |
-| MI_CpuFill32 | Preenchimento por palavra | Escreve palavras little-endian completas; preserva a cauda menor que 4 bytes |
-| MI_CpuClear32 | Limpeza por palavra | Zera palavras completas; preserva a cauda menor que 4 bytes |
+| MI_CpuCopy8 | Cópia em bytes | Mantém a rotina de cópia do SDK; wrappers Rust exigem buffers distintos |
+| MI_CpuCopy16 / MIi_CpuCopy16 | Cópia em unidades de 16 bits | A superfície pública exige alinhamento de 2 bytes e comprimento múltiplo de 2 |
+| MI_CpuCopy32 / MIi_CpuCopy32 | Cópia em unidades de 32 bits | A superfície pública exige alinhamento de 4 bytes e comprimento múltiplo de 4 |
+| MI_CpuFill8 / MI_CpuClear8 | Preenchimento/limpeza por byte | Escreve exatamente o intervalo informado |
+| MI_CpuFill32 / MIi_CpuClear32 | Preenchimento por palavra | Palavras little-endian; a superfície pública exige alinhamento e múltiplo de 4 |
 
-A varredura da árvore pokeplatinum-main.zip fornecida para esta tarefa encontrou 448 referências a MI_CpuClear8 em 170 arquivos C/H, 212 a MI_CpuCopy8 em 76 arquivos, 111 a MI_CpuClear32 em 45 arquivos e 102 a MI_CpuCopy16 em 26 arquivos. As contagens são da revisão local analisada e incluem referências presentes nos arquivos C/H; não equivalem a chamadas executadas em runtime.
+Foram incorporadas as unidades MIi genéricas do Eidos para cópia e preenchimento por 16/32 bits, além das primitivas MI já importadas na primeira etapa. Os helpers específicos do Eidos foram substituídos por leitura/escrita little-endian local. A licença MIT está preservada em LICENSES/EIDOS-MIT.txt e a proveniência completa está em crates/ds-sdk-compat/THIRD_PARTY_NOTICES.md.
+
+## Funções rápidas implementadas pelo Arkeon
+
+A varredura da árvore pokeplatinum-main.zip fornecida para esta tarefa encontrou:
+
+| Símbolo | Referências encontradas | Arquivos C/H |
+| --- | ---: | ---: |
+| MI_CpuClearFast | 93 | 43 |
+| MI_CpuCopyFast | 20 | 13 |
+| MI_CpuFillFast | 10 | 5 |
+| MI_CpuFill16 | 26 | 12 |
+| MI_CpuClear16 | 18 | 8 |
+
+As referências acima são contagens textuais da árvore local analisada; não representam chamadas em runtime.
+
+MI_CpuCopyFast, MI_CpuFillFast e MI_CpuClearFast não foram transplantadas de outro repositório. Suas versões C foram escritas pelo Arkeon a partir do contrato documentado: alinhamento de 4 bytes, tamanho múltiplo de 4 e processamento em blocos de 32 bytes com uma cauda em palavras. MI_CpuFill16 e MI_CpuClear16 usam as rotinas internas MIi_CpuClear16 derivadas do Eidos sob MIT.
+
+Referências de contrato:
+- https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSDK/mi/memory/MI_CpuCopy.html
+- https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSDK/mi/memory/MI_CpuFill.html
+- https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSDK/mi/memory/MI_CpuClear.html
+
+## API Rust segura
+
+O crate valida comprimento e alinhamento antes de chamar C:
+- cópias por 16 bits: ambos os buffers alinhados a 2 bytes e comprimento múltiplo de 2;
+- cópias por 32 bits e variantes Fast: buffers alinhados a 4 bytes e comprimento múltiplo de 4;
+- preenchimento/limpeza por 16 bits: destino alinhado a 2 bytes e comprimento múltiplo de 2;
+- preenchimento/limpeza por 32 bits e Fast: destino alinhado a 4 bytes e comprimento múltiplo de 4;
+- todas as cópias Rust rejeitam destinos menores e usam slices de origem/destino sem aliasing.
+
+Os símbolos C MIi de baixo nível mantêm as convenções do SDK e não recebem comprimentos de buffers Rust; seu uso direto é reservado à ligação de unidades C compatíveis.
 
 ## Organização
 
-- Implementações C e símbolos do SDK: src/mi_memory.c e include/arkeon_mi.h.
-- API hospedeira segura: src/lib.rs.
-- Build C/Rust: build.rs.
-- Aviso e texto MIT: LICENSES/EIDOS-MIT.txt e THIRD_PARTY_NOTICES.md.
+- Implementações C e símbolos do SDK: crates/ds-sdk-compat/src/mi_memory.c e include/arkeon_mi.h.
+- API hospedeira segura: crates/ds-sdk-compat/src/lib.rs.
+- Build C/Rust: crates/ds-sdk-compat/build.rs.
+- Aviso e texto MIT: crates/ds-sdk-compat/LICENSES/EIDOS-MIT.txt e crates/ds-sdk-compat/THIRD_PARTY_NOTICES.md.
 
 O código de terceiros fica isolado em arkeon-ds-sdk-compat; não foi misturado ao leitor de formatos nem ao motor.
 
@@ -36,11 +66,12 @@ O código de terceiros fica isolado em arkeon-ds-sdk-compat; não foi misturado 
 - Nenhuma unidade de gameplay do Eidos ou de Pokémon Black/White.
 - Nenhum renderer, áudio, asset, ferramenta de extração ou código de ARM7 do Eidos.
 - Nenhum código do OpenPlatinum.
-- Nenhum arquivo de pret/pokeplatinum: o repositório continua sem licença geral identificada na revisão consultada.
+- Nenhum arquivo de pret/pokeplatinum: o repositório continua sem licença geral identificada.
 - Nenhuma ROM, conteúdo extraído, save ou asset do jogo.
+- Nenhuma implementação do NitroSDK sem licença identificada; as variantes Fast do Arkeon são próprias.
 
-## Limites e testes
+## Testes e limites
 
-O wrapper Rust valida comprimentos, rejeita destino insuficiente e nunca permite overlap entre slices de origem e destino. O caminho C mantém os símbolos MI originais para as futuras unidades de código C. Os testes cobrem alinhamento ímpar, cópias com cauda incompleta, endianness, limites, destino pequeno e buffers vazios.
+Os testes cobrem cópia desalinhada em byte, operações alinhadas em 16/32 bits, lotes Fast de 32 bytes e caudas de palavras, endianness, tamanhos inválidos, ponteiros desalinhados, destino insuficiente e buffers vazios.
 
 Este crate não comprova ainda a ABI integral do NitroSDK nem significa que qualquer unidade de Platinum já esteja ligada ao runtime. Cada serviço seguinte (heap, OS, FS, relógio, entrada, gráficos e áudio) precisa de uma análise independente de funções, estado global, endereços e dependências.

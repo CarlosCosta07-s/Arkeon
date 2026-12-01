@@ -39,7 +39,7 @@ Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de 
 
 ## Estado atual
 
-A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 com limite de saída, parser genérico de seções Nitro e leitores NCGR/NCLR com metadados e acesso zero-copy a pixels e cores, expansão de índices 4bpp/8bpp e mapa PMCP. O crate arkeon-ds-sdk-compat reutiliza, com atribuição MIT, primitivas de memória do Eidos usadas repetidamente pela árvore de Platinum (MI_CpuCopy8/16/32, MI_CpuClear8/32 e MI_CpuFill8/32). Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
+A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 com limite de saída, parser genérico de seções Nitro e leitores NCGR/NCLR com metadados e acesso zero-copy a pixels e cores, expansão de índices 4bpp/8bpp e mapa PMCP. O crate arkeon-ds-sdk-compat reutiliza, com atribuição MIT, primitivas MI genéricas do Eidos e fornece implementações próprias para as variantes Fast do SDK. A camada já cobre cópia, preenchimento e limpeza em 8, 16 e 32 bits, além das rotinas rápidas MI_CpuCopyFast/FillFast/ClearFast. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
 
 ## Estrutura
 
@@ -49,7 +49,7 @@ Arkeon/
 ├── assets/branding/             # Ícone vetorial gerado por código
 ├── crates/
 │   ├── engine/                  # Ciclo de vida e runtime inicial
-  │   ├── ds-sdk-compat/          # Primitivas MI de memória, reutilizadas sob MIT
+│   ├── ds-sdk-compat/          # Compatibilidade MI: código MIT e rotinas Fast próprias
 │   ├── ffi-probe/               # Fixture sintética para testar a ABI C/Rust
 │   └── nds-format/              # Cabeçalho NDS, NitroFS/FAT/FNT, NARC, LZ10/LZ11, NCGR e NCLR
 ├── docs/

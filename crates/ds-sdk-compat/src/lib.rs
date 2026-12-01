@@ -1,7 +1,7 @@
 //! Primitivas de memória compatíveis com as funções MI do SDK Nintendo DS.
 //!
-//! O crate mantém os símbolos C originais para futuras unidades C do jogo e
-//! oferece wrappers Rust seguros para testes e código hospedeiro.
+//! O crate mantém os símbolos C internos do SDK para futuras unidades do jogo
+//! e oferece wrappers Rust seguros que verificam tamanho e alinhamento.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -21,21 +21,38 @@ pub enum MiMemoryError {
         /// Comprimento recebido.
         length: usize,
     },
+    /// O comprimento não é múltiplo do tamanho da unidade de transferência.
+    InvalidLengthMultiple {
+        /// Múltiplo exigido em bytes.
+        required_multiple: usize,
+        /// Comprimento efetivamente recebido.
+        actual: usize,
+    },
+    /// O endereço do buffer não satisfaz o alinhamento exigido pelo SDK.
+    MisalignedBuffer {
+        /// Alinhamento obrigatório em bytes.
+        required_alignment: usize,
+    },
 }
 
 impl Display for MiMemoryError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DestinationTooSmall {
-                required,
-                available,
-            } => write!(
+            Self::DestinationTooSmall { required, available } => write!(
                 formatter,
                 "destino insuficiente: necessários {required} bytes, disponíveis {available}"
             ),
             Self::BufferTooLarge { length } => write!(
                 formatter,
                 "buffer de {length} bytes excede o limite de 32 bits da ABI MI"
+            ),
+            Self::InvalidLengthMultiple { required_multiple, actual } => write!(
+                formatter,
+                "comprimento {actual} não é múltiplo de {required_multiple} bytes"
+            ),
+            Self::MisalignedBuffer { required_alignment } => write!(
+                formatter,
+                "endereço do buffer não está alinhado a {required_alignment} bytes"
             ),
         }
     }
@@ -47,10 +64,34 @@ fn sdk_length(length: usize) -> Result<u32, MiMemoryError> {
     u32::try_from(length).map_err(|_| MiMemoryError::BufferTooLarge { length })
 }
 
+fn validate_destination(required: usize, available: usize) -> Result<(), MiMemoryError> {
+    if available < required {
+        return Err(MiMemoryError::DestinationTooSmall { required, available });
+    }
+    Ok(())
+}
+
+fn validate_multiple(length: usize, required_multiple: usize) -> Result<(), MiMemoryError> {
+    if !length.is_multiple_of(required_multiple) {
+        return Err(MiMemoryError::InvalidLengthMultiple {
+            required_multiple,
+            actual: length,
+        });
+    }
+    Ok(())
+}
+
+fn validate_alignment(address: usize, length: usize, required_alignment: usize) -> Result<(), MiMemoryError> {
+    if length != 0 && !address.is_multiple_of(required_alignment) {
+        return Err(MiMemoryError::MisalignedBuffer { required_alignment });
+    }
+    Ok(())
+}
+
 /// Copia bytes usando MI_CpuCopy8.
 ///
-/// A operação reproduz a rotina de cópia do SDK. A API Rust exige buffers
-/// separados e garante que o destino tenha espaço para todos os bytes.
+/// A API Rust exige buffers distintos e garante que o destino tenha espaço
+/// para todos os bytes solicitados.
 pub fn cpu_copy8(source: &[u8], destination: &mut [u8]) -> Result<(), MiMemoryError> {
     validate_destination(source.len(), destination.len())?;
     let size = sdk_length(source.len())?;
@@ -60,28 +101,51 @@ pub fn cpu_copy8(source: &[u8], destination: &mut [u8]) -> Result<(), MiMemoryEr
     Ok(())
 }
 
-/// Copia unidades completas de 16 bits usando MI_CpuCopy16.
+/// Copia unidades completas de 16 bits usando MIi_CpuCopy16.
 ///
-/// Um comprimento ímpar copia apenas os bytes pertencentes a unidades
-/// completas de 16 bits; o byte final do destino permanece inalterado.
+/// O endereço de origem e o de destino devem ser alinhados a 2 bytes, e o
+/// comprimento deve ser múltiplo de 2 bytes.
 pub fn cpu_copy16(source: &[u8], destination: &mut [u8]) -> Result<(), MiMemoryError> {
     validate_destination(source.len(), destination.len())?;
+    validate_multiple(source.len(), 2)?;
+    validate_alignment(source.as_ptr() as usize, source.len(), 2)?;
+    validate_alignment(destination.as_ptr() as usize, source.len(), 2)?;
     let size = sdk_length(source.len())?;
-    if size >= 2 {
+    if size != 0 {
         ffi::copy16(source.as_ptr(), destination.as_mut_ptr(), size);
     }
     Ok(())
 }
 
-/// Copia unidades completas de 32 bits usando MI_CpuCopy32.
+/// Copia unidades completas de 32 bits usando MIi_CpuCopy32.
 ///
-/// Um comprimento que não seja múltiplo de quatro é arredondado para baixo,
-/// conforme a rotina MI utilizada.
+/// O endereço de origem e o de destino devem ser alinhados a 4 bytes, e o
+/// comprimento deve ser múltiplo de 4 bytes.
 pub fn cpu_copy32(source: &[u8], destination: &mut [u8]) -> Result<(), MiMemoryError> {
     validate_destination(source.len(), destination.len())?;
+    validate_multiple(source.len(), 4)?;
+    validate_alignment(source.as_ptr() as usize, source.len(), 4)?;
+    validate_alignment(destination.as_ptr() as usize, source.len(), 4)?;
     let size = sdk_length(source.len())?;
-    if size >= 4 {
+    if size != 0 {
         ffi::copy32(source.as_ptr(), destination.as_mut_ptr(), size);
+    }
+    Ok(())
+}
+
+/// Copia unidades de 32 bits com a rotina rápida MI_CpuCopyFast.
+///
+/// A origem e o destino devem estar alinhados a 4 bytes, e o comprimento
+/// precisa ser múltiplo de 4. Blocos de 32 bytes são processados em lote;
+/// a parte restante é copiada em palavras de 32 bits.
+pub fn cpu_copy_fast(source: &[u8], destination: &mut [u8]) -> Result<(), MiMemoryError> {
+    validate_destination(source.len(), destination.len())?;
+    validate_multiple(source.len(), 4)?;
+    validate_alignment(source.as_ptr() as usize, source.len(), 4)?;
+    validate_alignment(destination.as_ptr() as usize, source.len(), 4)?;
+    let size = sdk_length(source.len())?;
+    if size != 0 {
+        ffi::copy_fast(source.as_ptr(), destination.as_mut_ptr(), size);
     }
     Ok(())
 }
@@ -104,33 +168,77 @@ pub fn cpu_clear8(destination: &mut [u8]) -> Result<(), MiMemoryError> {
     Ok(())
 }
 
-/// Preenche unidades completas de 32 bits usando MI_CpuFill32.
+/// Preenche unidades de 16 bits usando MI_CpuFill16.
 ///
-/// O valor é armazenado em little-endian, como no Nintendo DS. Os últimos
-/// um a três bytes não formam uma unidade completa e permanecem inalterados.
-pub fn cpu_fill32(destination: &mut [u8], value: u32) -> Result<(), MiMemoryError> {
+/// O endereço de destino deve estar alinhado a 2 bytes e o comprimento deve
+/// ser múltiplo de 2 bytes. O valor é armazenado em little-endian.
+pub fn cpu_fill16(destination: &mut [u8], value: u16) -> Result<(), MiMemoryError> {
+    validate_multiple(destination.len(), 2)?;
+    validate_alignment(destination.as_ptr() as usize, destination.len(), 2)?;
     let size = sdk_length(destination.len())?;
-    if size >= 4 {
+    if size != 0 {
+        ffi::fill16(destination.as_mut_ptr(), value, size);
+    }
+    Ok(())
+}
+
+/// Zera unidades de 16 bits usando MI_CpuClear16.
+pub fn cpu_clear16(destination: &mut [u8]) -> Result<(), MiMemoryError> {
+    validate_multiple(destination.len(), 2)?;
+    validate_alignment(destination.as_ptr() as usize, destination.len(), 2)?;
+    let size = sdk_length(destination.len())?;
+    if size != 0 {
+        ffi::clear16(destination.as_mut_ptr(), size);
+    }
+    Ok(())
+}
+
+/// Preenche unidades de 32 bits usando MI_CpuFill32.
+///
+/// O endereço de destino deve estar alinhado a 4 bytes e o comprimento deve
+/// ser múltiplo de 4 bytes. O valor é armazenado em little-endian.
+pub fn cpu_fill32(destination: &mut [u8], value: u32) -> Result<(), MiMemoryError> {
+    validate_multiple(destination.len(), 4)?;
+    validate_alignment(destination.as_ptr() as usize, destination.len(), 4)?;
+    let size = sdk_length(destination.len())?;
+    if size != 0 {
         ffi::fill32(destination.as_mut_ptr(), value, size);
     }
     Ok(())
 }
 
-/// Zera unidades completas de 32 bits usando MI_CpuClear32.
+/// Zera unidades de 32 bits usando MI_CpuClear32.
 pub fn cpu_clear32(destination: &mut [u8]) -> Result<(), MiMemoryError> {
+    validate_multiple(destination.len(), 4)?;
+    validate_alignment(destination.as_ptr() as usize, destination.len(), 4)?;
     let size = sdk_length(destination.len())?;
-    if size >= 4 {
+    if size != 0 {
         ffi::clear32(destination.as_mut_ptr(), size);
     }
     Ok(())
 }
 
-fn validate_destination(required: usize, available: usize) -> Result<(), MiMemoryError> {
-    if available < required {
-        return Err(MiMemoryError::DestinationTooSmall {
-            required,
-            available,
-        });
+/// Preenche unidades de 32 bits com MI_CpuFillFast.
+///
+/// O destino deve estar alinhado a 4 bytes e o comprimento deve ser múltiplo
+/// de 4. A implementação usa lotes de 32 bytes e uma cauda de palavras.
+pub fn cpu_fill_fast(destination: &mut [u8], value: u32) -> Result<(), MiMemoryError> {
+    validate_multiple(destination.len(), 4)?;
+    validate_alignment(destination.as_ptr() as usize, destination.len(), 4)?;
+    let size = sdk_length(destination.len())?;
+    if size != 0 {
+        ffi::fill_fast(destination.as_mut_ptr(), value, size);
+    }
+    Ok(())
+}
+
+/// Zera unidades de 32 bits usando MI_CpuClearFast.
+pub fn cpu_clear_fast(destination: &mut [u8]) -> Result<(), MiMemoryError> {
+    validate_multiple(destination.len(), 4)?;
+    validate_alignment(destination.as_ptr() as usize, destination.len(), 4)?;
+    let size = sdk_length(destination.len())?;
+    if size != 0 {
+        ffi::clear_fast(destination.as_mut_ptr(), size);
     }
     Ok(())
 }
@@ -139,12 +247,16 @@ fn validate_destination(required: usize, available: usize) -> Result<(), MiMemor
 mod ffi {
     unsafe extern "C" {
         fn MI_CpuCopy8(source: *const u8, destination: *mut u8, size: u32);
-        fn MI_CpuCopy16(source: *const u8, destination: *mut u8, size: u32);
-        fn MI_CpuCopy32(source: *const u8, destination: *mut u8, size: u32);
+        fn MIi_CpuCopy16(source: *const u8, destination: *mut u8, size: u32);
+        fn MIi_CpuCopy32(source: *const u8, destination: *mut u8, size: u32);
+        fn MI_CpuCopyFast(source: *const u8, destination: *mut u8, size: u32);
         fn MI_CpuFill8(destination: *mut u8, value: u8, size: u32);
         fn MI_CpuClear8(destination: *mut u8, size: u32);
-        fn MI_CpuFill32(destination: *mut u8, value: u32, size: u32);
-        fn MI_CpuClear32(destination: *mut u8, size: u32);
+        fn MI_CpuFill16(destination: *mut u8, value: u16, size: u32);
+        fn MI_CpuClear16(destination: *mut u8, size: u32);
+        fn MIi_CpuClear32(destination_value: u32, destination: *mut u8, size: u32);
+        fn MI_CpuFillFast(destination: *mut u8, value: u32, size: u32);
+        fn MI_CpuClearFast(destination: *mut u8, size: u32);
     }
 
     pub(super) fn copy8(source: *const u8, destination: *mut u8, size: u32) {
@@ -153,13 +265,18 @@ mod ffi {
     }
 
     pub(super) fn copy16(source: *const u8, destination: *mut u8, size: u32) {
-        // SAFETY: wrappers validam os comprimentos e a cópia é limitada ao size.
-        unsafe { MI_CpuCopy16(source, destination, size) }
+        // SAFETY: o wrapper valida alinhamento, comprimento e capacidade.
+        unsafe { MIi_CpuCopy16(source, destination, size) }
     }
 
     pub(super) fn copy32(source: *const u8, destination: *mut u8, size: u32) {
-        // SAFETY: wrappers validam os comprimentos e a cópia é limitada ao size.
-        unsafe { MI_CpuCopy32(source, destination, size) }
+        // SAFETY: o wrapper valida alinhamento, comprimento e capacidade.
+        unsafe { MIi_CpuCopy32(source, destination, size) }
+    }
+
+    pub(super) fn copy_fast(source: *const u8, destination: *mut u8, size: u32) {
+        // SAFETY: o wrapper valida alinhamento, comprimento e capacidade.
+        unsafe { MI_CpuCopyFast(source, destination, size) }
     }
 
     pub(super) fn fill8(destination: *mut u8, value: u8, size: u32) {
@@ -172,23 +289,46 @@ mod ffi {
         unsafe { MI_CpuClear8(destination, size) }
     }
 
+    pub(super) fn fill16(destination: *mut u8, value: u16, size: u32) {
+        // SAFETY: o wrapper valida alinhamento e múltiplo de 2 bytes.
+        unsafe { MI_CpuFill16(destination, value, size) }
+    }
+
+    pub(super) fn clear16(destination: *mut u8, size: u32) {
+        // SAFETY: o wrapper valida alinhamento e múltiplo de 2 bytes.
+        unsafe { MI_CpuClear16(destination, size) }
+    }
+
     pub(super) fn fill32(destination: *mut u8, value: u32, size: u32) {
-        // SAFETY: o wrapper mantém o slice mutável vivo durante a chamada.
-        unsafe { MI_CpuFill32(destination, value, size) }
+        // SAFETY: o wrapper valida alinhamento e múltiplo de 4 bytes.
+        unsafe { MIi_CpuClear32(value, destination, size) }
     }
 
     pub(super) fn clear32(destination: *mut u8, size: u32) {
-        // SAFETY: o wrapper mantém o slice mutável vivo durante a chamada.
-        unsafe { MI_CpuClear32(destination, size) }
+        // SAFETY: o wrapper valida alinhamento e múltiplo de 4 bytes.
+        unsafe { MIi_CpuClear32(0, destination, size) }
+    }
+
+    pub(super) fn fill_fast(destination: *mut u8, value: u32, size: u32) {
+        // SAFETY: o wrapper valida alinhamento e múltiplo de 4 bytes.
+        unsafe { MI_CpuFillFast(destination, value, size) }
+    }
+
+    pub(super) fn clear_fast(destination: *mut u8, size: u32) {
+        // SAFETY: o wrapper valida alinhamento e múltiplo de 4 bytes.
+        unsafe { MI_CpuClearFast(destination, size) }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        MiMemoryError, cpu_clear8, cpu_clear32, cpu_copy8, cpu_copy16, cpu_copy32, cpu_fill8,
-        cpu_fill32,
+        MiMemoryError, cpu_clear8, cpu_clear16, cpu_clear32, cpu_clear_fast, cpu_copy8, cpu_copy16,
+        cpu_copy32, cpu_copy_fast, cpu_fill8, cpu_fill16, cpu_fill32, cpu_fill_fast,
     };
+
+    #[repr(align(4))]
+    struct AlignedBytes([u8; 64]);
 
     #[test]
     fn copy8_handles_odd_destination_alignment_and_preserves_guards() {
@@ -201,23 +341,41 @@ mod tests {
     }
 
     #[test]
-    fn copy16_rounds_odd_length_down_to_full_halfwords() {
-        let source = [1, 2, 3, 4, 5];
-        let mut destination = [0xCC; 5];
+    fn copy16_uses_aligned_halfwords() {
+        let mut source = AlignedBytes([0; 64]);
+        source.0[..8].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        let mut destination = AlignedBytes([0xCC; 64]);
 
-        cpu_copy16(&source, &mut destination).expect("buffers compatíveis");
+        cpu_copy16(&source.0[..8], &mut destination.0[..8]).expect("buffers alinhados");
 
-        assert_eq!(destination, [1, 2, 3, 4, 0xCC]);
+        assert_eq!(&destination.0[..8], &[1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(destination.0[8], 0xCC);
     }
 
     #[test]
-    fn copy32_rounds_length_down_to_full_words() {
-        let source = [1, 2, 3, 4, 5, 6];
-        let mut destination = [0xCC; 6];
+    fn copy32_uses_aligned_words() {
+        let mut source = AlignedBytes([0; 64]);
+        source.0[..8].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        let mut destination = AlignedBytes([0xCC; 64]);
 
-        cpu_copy32(&source, &mut destination).expect("buffers compatíveis");
+        cpu_copy32(&source.0[..8], &mut destination.0[..8]).expect("buffers alinhados");
 
-        assert_eq!(destination, [1, 2, 3, 4, 0xCC, 0xCC]);
+        assert_eq!(&destination.0[..8], &[1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(destination.0[8], 0xCC);
+    }
+
+    #[test]
+    fn copy_fast_handles_32_byte_batches_and_word_tail() {
+        let mut source = AlignedBytes([0; 64]);
+        for (index, byte) in source.0[..36].iter_mut().enumerate() {
+            *byte = index as u8;
+        }
+        let mut destination = AlignedBytes([0xCC; 64]);
+
+        cpu_copy_fast(&source.0[..36], &mut destination.0[..36]).expect("buffers alinhados");
+
+        assert_eq!(&destination.0[..36], &source.0[..36]);
+        assert_eq!(destination.0[36], 0xCC);
     }
 
     #[test]
@@ -242,21 +400,84 @@ mod tests {
     }
 
     #[test]
-    fn fill32_writes_little_endian_words_and_leaves_tail_untouched() {
-        let mut destination = [0xCC; 7];
+    fn fill16_writes_little_endian_halfwords() {
+        let mut destination = AlignedBytes([0xCC; 64]);
 
-        cpu_fill32(&mut destination, 0xA1B2_C3D4).expect("comprimento suportado");
+        cpu_fill16(&mut destination.0[..8], 0xA1B2).expect("buffer alinhado");
 
-        assert_eq!(destination, [0xD4, 0xC3, 0xB2, 0xA1, 0xCC, 0xCC, 0xCC]);
+        assert_eq!(&destination.0[..8], &[0xB2, 0xA1, 0xB2, 0xA1, 0xB2, 0xA1, 0xB2, 0xA1]);
+        assert_eq!(destination.0[8], 0xCC);
     }
 
     #[test]
-    fn clear32_zeros_only_complete_words() {
-        let mut destination = [0xCC; 6];
+    fn clear16_zeros_complete_halfwords() {
+        let mut destination = AlignedBytes([0xCC; 64]);
 
-        cpu_clear32(&mut destination).expect("comprimento suportado");
+        cpu_clear16(&mut destination.0[..6]).expect("buffer alinhado");
 
-        assert_eq!(destination, [0, 0, 0, 0, 0xCC, 0xCC]);
+        assert_eq!(&destination.0[..6], &[0; 6]);
+        assert_eq!(destination.0[6], 0xCC);
+    }
+
+    #[test]
+    fn fill32_writes_little_endian_words() {
+        let mut destination = AlignedBytes([0xCC; 64]);
+
+        cpu_fill32(&mut destination.0[..8], 0xA1B2_C3D4).expect("buffer alinhado");
+
+        assert_eq!(&destination.0[..8], &[0xD4, 0xC3, 0xB2, 0xA1, 0xD4, 0xC3, 0xB2, 0xA1]);
+        assert_eq!(destination.0[8], 0xCC);
+    }
+
+    #[test]
+    fn clear32_zeros_only_the_requested_words() {
+        let mut destination = AlignedBytes([0xCC; 64]);
+
+        cpu_clear32(&mut destination.0[..8]).expect("buffer alinhado");
+
+        assert_eq!(&destination.0[..8], &[0; 8]);
+        assert_eq!(destination.0[8], 0xCC);
+    }
+
+    #[test]
+    fn fill_fast_handles_batch_and_word_tail() {
+        let mut destination = AlignedBytes([0xCC; 64]);
+
+        cpu_fill_fast(&mut destination.0[..36], 0xA1B2_C3D4).expect("buffer alinhado");
+
+        for word in destination.0[..36].chunks_exact(4) {
+            assert_eq!(word, &[0xD4, 0xC3, 0xB2, 0xA1]);
+        }
+        assert_eq!(destination.0[36], 0xCC);
+    }
+
+    #[test]
+    fn clear_fast_zeros_batch_and_word_tail() {
+        let mut destination = AlignedBytes([0xCC; 64]);
+
+        cpu_clear_fast(&mut destination.0[..36]).expect("buffer alinhado");
+
+        assert_eq!(&destination.0[..36], &[0; 36]);
+        assert_eq!(destination.0[36], 0xCC);
+    }
+
+    #[test]
+    fn rejects_invalid_length_and_alignment() {
+        let source = AlignedBytes([0x11; 64]);
+        let mut destination = AlignedBytes([0xCC; 64]);
+
+        assert_eq!(
+            cpu_copy16(&source.0[..3], &mut destination.0[..3]),
+            Err(MiMemoryError::InvalidLengthMultiple { required_multiple: 2, actual: 3 })
+        );
+        assert_eq!(
+            cpu_fill32(&mut destination.0[..6], 0),
+            Err(MiMemoryError::InvalidLengthMultiple { required_multiple: 4, actual: 6 })
+        );
+        assert_eq!(
+            cpu_copy_fast(&source.0[1..5], &mut destination.0[..4]),
+            Err(MiMemoryError::MisalignedBuffer { required_alignment: 4 })
+        );
     }
 
     #[test]
@@ -266,10 +487,7 @@ mod tests {
 
         assert_eq!(
             cpu_copy8(&source, &mut destination),
-            Err(MiMemoryError::DestinationTooSmall {
-                required: 3,
-                available: 2,
-            })
+            Err(MiMemoryError::DestinationTooSmall { required: 3, available: 2 })
         );
         assert_eq!(destination, [0xCC, 0xCC]);
     }
@@ -280,7 +498,16 @@ mod tests {
         cpu_copy8(&[], &mut destination).expect("cópia vazia válida");
         cpu_clear8(&mut destination).expect("limpeza vazia válida");
         cpu_fill8(&mut destination, 0xFF).expect("preenchimento vazio válido");
-        cpu_fill32(&mut destination, 0x1234_5678).expect("preenchimento vazio válido");
-        assert!(destination.is_empty());
+
+        let mut aligned = AlignedBytes([0; 64]);
+        cpu_copy16(&[], &mut aligned.0[..0]).expect("cópia vazia válida");
+        cpu_copy32(&[], &mut aligned.0[..0]).expect("cópia vazia válida");
+        cpu_copy_fast(&[], &mut aligned.0[..0]).expect("cópia vazia válida");
+        cpu_fill16(&mut aligned.0[..0], 1).expect("preenchimento vazio válido");
+        cpu_clear16(&mut aligned.0[..0]).expect("limpeza vazia válida");
+        cpu_fill32(&mut aligned.0[..0], 1).expect("preenchimento vazio válido");
+        cpu_clear32(&mut aligned.0[..0]).expect("limpeza vazia válida");
+        cpu_fill_fast(&mut aligned.0[..0], 1).expect("preenchimento vazio válido");
+        cpu_clear_fast(&mut aligned.0[..0]).expect("limpeza vazia válida");
     }
 }
