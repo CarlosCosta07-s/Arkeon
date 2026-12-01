@@ -549,7 +549,8 @@ mod tests {
     fn rejects_truncated_section_header() {
         let mut bytes = synthetic_resource(b"RNAN", b"KNBA");
         bytes.truncate(20);
-        write_u32(&mut bytes, 8, bytes.len() as u32);
+        let declared_size = bytes.len() as u32;
+        write_u32(&mut bytes, 8, declared_size);
 
         assert!(matches!(
             NitroResourceFile::parse(&bytes),
