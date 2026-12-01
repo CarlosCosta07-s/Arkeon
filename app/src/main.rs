@@ -12,7 +12,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use arkeon_cartridge::{
-    NarcArchive, NcgrFile, NitroFs, NitroResourceFile, NitroResourceKind, decompress_nintendo_lz,
+    NarcArchive, NcgrFile, NclrFile, NitroFs, NitroResourceFile, NitroResourceKind,
+    decompress_nintendo_lz,
 };
 use arkeon_engine::{EngineLifecycle, EnginePhase};
 
@@ -293,6 +294,43 @@ fn inspect_cartridge(
                     }
                     if let Some(cpos) = ncgr.character_position_section() {
                         println!("  seção CPOS/SOPC: {} bytes", cpos.size());
+                    }
+                } else if resource.kind() == NitroResourceKind::Palette {
+                    let nclr = NclrFile::parse(decoded.bytes())?;
+                    println!("Metadados NCLR:");
+                    println!("  layout: {:?}", nclr.layout());
+                    println!(
+                        "  paletas armazenadas: {} / {}",
+                        nclr.palette_count(),
+                        nclr.maximum_palette_count()
+                    );
+                    println!("  cores por paleta: {}", nclr.colors_per_palette());
+                    println!(
+                        "  lengthDataColor: {} ({:?})",
+                        nclr.declared_color_data_length(),
+                        nclr.length_field_meaning()
+                    );
+                    println!("  bytes físicos de cor: {}", nclr.palette_data().len());
+                    if let Some(marker) = nclr.palette_count_map_marker() {
+                        println!("  marcador PMCP: {marker:#06x}");
+                    }
+                    for storage_index in 0..usize::from(nclr.palette_count()) {
+                        println!(
+                            "  paleta armazenada {storage_index:02} -> slot {}",
+                            nclr.palette_slot(storage_index).unwrap_or(u16::MAX)
+                        );
+                    }
+                    if let Some(palette) = nclr.palette(0) {
+                        let samples = palette.color_count().min(4);
+                        for color_index in 0..samples {
+                            if let Some(color) = palette.color(color_index) {
+                                let rgb = color.to_rgb8();
+                                println!(
+                                    "  cor {color_index:03}: RGB({}, {}, {})",
+                                    rgb[0], rgb[1], rgb[2]
+                                );
+                            }
+                        }
                     }
                 }
             } else {

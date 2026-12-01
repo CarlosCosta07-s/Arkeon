@@ -70,3 +70,13 @@ Não confundir semelhança arquitetural com código compartilhado, nem declarar 
 | [Layout NCGR RAHC — ReverseEngineering.wiki](https://reverseengineering.wiki/index.php/Fact%3ANitro_graphics_files_%28NCGR%2C_NCLR%2C_NSCR%29/struct/NCGR_RAHC_section) | Ordem dos campos, offsets, tamanho da seção, offset/tamanho do buffer de pixels e presença opcional de SOPC. |
 
 Essas páginas são referências de estrutura, não dependências de código. O Arkeon implementa seus leitores em Rust; não incorpora o código-fonte do Tinke nem de outro visualizador.
+
+
+## NCLR, paletas e PMCP
+
+- [NCLR — Nitro Color Runtime](https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/file_nclr/): contêiner RLCN, seção PLTT e seção opcional PMCP.
+- [PLTT — Palette](https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/section_pltt/): dimensões, comprimentos, offsets e palavras de cor RGB5.
+- [PCMP — Palette Compression](https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/section_pcmp/): contador de paletas, offset da lista e índices de destino.
+- [NCLR — DSHack](https://wiki.dshack.org/wiki/NCLR): observação de arquivos produzidos por versões antigas do g2dcvtr que podem armazenar o complemento do tamanho real quando a paleta é comprimida.
+
+O parser do Arkeon mantém separados o tamanho declarado e o tamanho físico calculado a partir dos limites da seção; não assume que todo valor de lengthDataColor é um comprimento direto.

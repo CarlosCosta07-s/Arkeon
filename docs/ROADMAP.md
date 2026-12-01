@@ -46,6 +46,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Parser do cabeçalho Nitro comum e indexação zero-copy de seções para recursos gráficos/animação.
 - [x] Leitor NCGR: seção RAHC, dimensões em tiles, profundidade 4bpp/8bpp, flags e dados de pixels zero-copy; preserva SOPC opcional sem interpretá-la.
 - [x] Expansão linear dos índices de paleta NCGR para 4bpp (nibble baixo primeiro) e 8bpp; não aplica paletas nem layout de tiles.
+- [x] Leitor NCLR: PLTT 16/256 cores, PMCP opcional, slots não sequenciais, BGR555 e reconhecimento de lengthDataColor físico/complementar.
 - [ ] Descompressão RLE e Huffman após validação dos cabeçalhos e formatos presentes na ROM.
 - [ ] Cache local versionado, verificável e fora da árvore Git.
 - [ ] Validação de identidade/revisão antes da preparação dos dados.

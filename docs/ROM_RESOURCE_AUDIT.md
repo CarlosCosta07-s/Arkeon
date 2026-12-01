@@ -65,6 +65,14 @@ Um exemplo concreto da amostra é `/application/custom_ball/data/cb_data.narc`, 
 
 Por isso, a API LZ do Arkeon é explícita: o chamador escolhe executar a descompressão, e o cabeçalho e o fluxo precisam passar pela validação. O limite máximo de saída é obrigatório, e o resultado informa quantos bytes comprimidos foram consumidos e quantos sobraram como padding. O CLI oferece `--inspect-narc-member <caminho> <índice> --decompress-lz` para aplicar a rotina a um membro escolhido; não tenta decodificar todos os membros automaticamente.
 
+## Leitor NCLR no Arkeon
+
+O módulo `nclr.rs` valida `RLCN/TTLP` e o mapa opcional `PMCP`. São suportados os quatro layouts observados: uma paleta de 16 cores (`0x000A0004`), até 16 paletas de 16 cores (`0x3`), uma paleta de 256 cores (`0x4`) e até 16 paletas de 256 cores (`0x100000004`). O bloco físico de cores é delimitado pelo offset e pelo fim do payload PLTT. Quando PMCP está presente, seu contador deve corresponder à quantidade física de paletas, e cada índice de destino precisa ser único e estar dentro do limite do layout.
+
+A ROM contém 4.230 NCLR: 3.748 só com TTLP e 482 com PMCP. Nos 482 casos PMCP, o marcador observado é `0xBEEF`, o offset da lista é 8 e os mapas têm índices válidos e únicos. Em 382 arquivos, `lengthDataColor` contém o complemento da capacidade máxima menos o tamanho físico; em 98 corresponde ao tamanho físico; em 2 os valores coincidem nos dois cálculos. Por isso o leitor preserva o valor bruto e classifica sua interpretação, sem usá-lo sozinho para fatiar o bloco.
+
+As cores são expostas como palavras BGR555 e como componentes RGB5. O bit superior é preservado como dado bruto, sem assumir que representa alpha universalmente. A conversão inicial para RGB8 usa deslocamento de três bits por componente conforme a documentação consultada. <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/file_nclr/> <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/section_pltt/> <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/section_pcmp/>
+
 ## Leitor NCGR no Arkeon
 
 O módulo `ncgr.rs` interpreta o contêiner `RGCN` e a primeira seção `RAHC`. Ele preserva dimensões, profundidade, os dois campos brutos de mapeamento, flags e o intervalo dos pixels. Quando a segunda seção é `SOPC`, ela é exposta como seção opcional bruta, sem tentar interpretar seus campos. Os bytes de pixels são uma fatia zero-copy do recurso descomprimido. `decode_pixel_indices()` expande 4bpp em dois índices por byte (nibble baixo primeiro) e 8bpp em um índice por byte. Ainda não aplica NCLR, não ordena tiles para a tela e não converte para RGBA.

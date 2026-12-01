@@ -9,6 +9,7 @@ use std::fmt::{self, Display, Formatter};
 mod compression;
 mod narc;
 mod ncgr;
+mod nclr;
 mod nitro_resource;
 mod nitrofs;
 
@@ -17,6 +18,7 @@ pub use compression::{
 };
 pub use narc::{NarcArchive, NarcError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
+pub use nclr::{NclrColor, NclrError, NclrFile, NclrLengthFieldMeaning, NclrPalette, NclrPaletteLayout};
 pub use nitro_resource::{
     NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
 };
