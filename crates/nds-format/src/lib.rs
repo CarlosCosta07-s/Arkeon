@@ -8,12 +8,16 @@ use std::fmt::{self, Display, Formatter};
 
 mod compression;
 mod narc;
+mod nitro_resource;
 mod nitrofs;
 
 pub use compression::{
     NintendoLzError, NintendoLzFormat, NintendoLzOutput, decompress_nintendo_lz,
 };
 pub use narc::{NarcArchive, NarcError};
+pub use nitro_resource::{
+    NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
+};
 pub use nitrofs::{NitroFile, NitroFs, NitroFsError};
 
 /// Número mínimo de bytes necessários para ler o cabeçalho e seu CRC16.

@@ -11,7 +11,9 @@ use std::fs::File;
 use std::path::Path;
 use std::process::ExitCode;
 
-use arkeon_cartridge::{NarcArchive, NitroFs, decompress_nintendo_lz};
+use arkeon_cartridge::{
+    NarcArchive, NitroFs, NitroResourceFile, decompress_nintendo_lz,
+};
 use arkeon_engine::{EngineLifecycle, EnginePhase};
 
 const MAX_NITRO_LZ_OUTPUT: usize = 32 * 1024 * 1024;
@@ -224,11 +226,32 @@ fn inspect_cartridge(
                 println!("Tamanho descomprimido: {} bytes", decoded.bytes().len());
                 println!("Bytes comprimidos consumidos: {}", decoded.input_consumed());
                 println!("Bytes finais/padding: {}", decoded.trailing_bytes());
+                let resource = NitroResourceFile::parse(decoded.bytes())?;
                 println!(
                     "Assinatura Nitro descomprimida: {}",
                     String::from_utf8_lossy(signature)
                 );
-                println!("Tipo de recurso: {}", identify_nitro_resource(signature));
+                println!("Tipo de recurso: {}", resource.kind());
+                println!("Versão Nitro: {:#06x}", resource.version());
+                println!("Tamanho declarado: {} bytes", resource.file_size());
+                println!("Seções Nitro: {}", resource.sections().len());
+                for (section_index, section) in resource.sections().iter().enumerate() {
+                    let section_signature = section.signature();
+                    println!(
+                        "  seção {section_index:02}: {} — {} bytes (payload: {})",
+                        String::from_utf8_lossy(&section_signature),
+                        section.size(),
+                        section.payload().len()
+                    );
+                }
+                println!(
+                    "Bytes não associados a seções: {}",
+                    resource.unclaimed_file_bytes()
+                );
+                println!(
+                    "Padding após o tamanho declarado: {}",
+                    resource.input_padding_bytes()
+                );
             } else {
                 println!("Descompressão automática: desativada.");
                 println!(
@@ -247,22 +270,11 @@ fn inspect_cartridge(
     Ok(())
 }
 
-fn identify_nitro_resource(signature: &[u8]) -> &'static str {
-    match signature {
-        b"RGCN" => "NCGR (gráficos/tile data)",
-        b"RCSN" => "NSCR (mapa de tiles)",
-        b"RECN" => "NCER (células/OAM)",
-        b"RNAN" => "NANR (animações)",
-        b"RLCN" => "NCLR (paletas)",
-        _ => "desconhecido ou formato não classificado",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
 
-    use super::{DiagnosticAction, identify_nitro_resource, parse_action};
+    use super::{DiagnosticAction, parse_action};
 
     #[test]
     fn defaults_to_summary_mode() {
@@ -333,21 +345,6 @@ mod tests {
             OsString::from("not-a-number"),
         ];
         assert!(parse_action(arguments.into_iter()).is_err());
-    }
-
-    #[test]
-    fn maps_reversed_nitro_signatures_to_resource_names() {
-        assert_eq!(
-            identify_nitro_resource(b"RGCN"),
-            "NCGR (gráficos/tile data)"
-        );
-        assert_eq!(identify_nitro_resource(b"RCSN"), "NSCR (mapa de tiles)");
-        assert_eq!(identify_nitro_resource(b"RECN"), "NCER (células/OAM)");
-        assert_eq!(identify_nitro_resource(b"RNAN"), "NANR (animações)");
-        assert_eq!(
-            identify_nitro_resource(b"DATA"),
-            "desconhecido ou formato não classificado"
-        );
     }
 
     #[test]

@@ -53,11 +53,13 @@ Um byte isolado pode coincidir com o início de uma estrutura não comprimida. A
 | `RECN` | NCER — células/OAM | 353 |
 | `RNAN` | NANR — animações | 352 |
 
-Os 340 candidatos restantes não passaram pelo decodificador LZ10. As quatro assinaturas usam a forma invertida dos identificadores Nitro G2D. <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/>
+Os 340 candidatos restantes não passaram pelo decodificador LZ10. Todos os 2.462 resultados foram também verificados como contêineres Nitro completos: marcador FF FE, versão, tamanho declarado, cabeçalho de 16 bytes, contador de seções e limites sequenciais de cada seção. As quatro assinaturas usam a forma invertida dos identificadores Nitro G2D. <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/>
 
 Dos 224 membros que começam com `0x11`, 205 foram rejeitados pela validação estrutural. Os 19 restantes produziram somente buffers curtos de zeros quando interpretados como LZ11; são tratados como colisões de assinatura, não como evidência de recursos LZ11 reais no cartucho. A API ainda suporta LZ11 genericamente e possui testes sintéticos, mas nenhum recurso LZ11 real foi confirmado nesta amostra.
 
 Os 72 candidatos `0x30` não passaram pelo decodificador RLE padrão durante a varredura. Os bytes `0x24` (516 membros) e `0x28` (106 membros) continuam sem classificação Huffman confirmada.
+
+Um exemplo concreto da amostra é `/application/custom_ball/data/cb_data.narc`, membro 0: 92 bytes armazenados, 89 consumidos pelo LZ10, 3 bytes de padding, 111 bytes descomprimidos, assinatura `RNAN` e três seções: `KNBA` (60 bytes), `LBAL` (23 bytes) e `TXEU` (12 bytes). O scanner local independente confirmou o tamanho e os limites das seções; o CLI Rust agora oferece o mesmo caminho de inspeção, mas ainda precisa ser executado pelo usuário contra sua ROM local para validar o parser Rust com esse arquivo real.
 
 Por isso, a API LZ do Arkeon é explícita: o chamador escolhe executar a descompressão, e o cabeçalho e o fluxo precisam passar pela validação. O limite máximo de saída é obrigatório, e o resultado informa quantos bytes comprimidos foram consumidos e quantos sobraram como padding. O CLI oferece `--inspect-narc-member <caminho> <índice> --decompress-lz` para aplicar a rotina a um membro escolhido; não tenta decodificar todos os membros automaticamente.
 

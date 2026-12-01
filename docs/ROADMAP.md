@@ -43,6 +43,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Leitor NitroFS/FAT/FNT com validação de limites e leitura sob demanda.
 - [x] Leitor NARC com acesso zero-copy aos membros e inspeção pela linha de comando.
 - [x] Descompressor LZ10/LZ11 com limite explícito de saída, validação de referências e suporte a padding.
+- [x] Parser do cabeçalho Nitro comum e indexação zero-copy de seções para recursos gráficos/animação.
 - [ ] Descompressão RLE e Huffman após validação dos cabeçalhos e formatos presentes na ROM.
 - [ ] Cache local versionado, verificável e fora da árvore Git.
 - [ ] Validação de identidade/revisão antes da preparação dos dados.

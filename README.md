@@ -39,7 +39,7 @@ Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de 
 
 ## Estado atual
 
-A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 com limite de saída e diagnóstico do cartucho. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
+A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 com limite de saída, validação do cabeçalho Nitro e índice zero-copy de seções, além do diagnóstico do cartucho. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
 
 ## Estrutura
 
@@ -84,7 +84,7 @@ cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --inspect-narc-member /
 cargo run -p arkeon-icon-generator -- assets/branding/arkeon.svg
 ```
 
-O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. O crate `arkeon-ffi-probe` compila uma fixture C original e testa sua chamada pelo Rust; ele valida o mecanismo ABI, não contém nem integra lógica do jogo. `--list-files` lista caminhos do NitroFS; `--inspect-narc` lista os membros de um NARC; `--inspect-narc-member` inspeciona um membro específico e, somente com `--decompress-lz`, tenta LZ10/LZ11 com limite de saída de 32 MiB. A descompressão é explícita, pois o primeiro byte isolado não identifica com segurança um fluxo comprimido. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
+O aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. O crate `arkeon-ffi-probe` compila uma fixture C original e testa sua chamada pelo Rust; ele valida o mecanismo ABI, não contém nem integra lógica do jogo. `--list-files` lista caminhos do NitroFS; `--inspect-narc` lista os membros de um NARC; `--inspect-narc-member` inspeciona um membro específico e, somente com `--decompress-lz`, tenta LZ10/LZ11 com limite de saída de 32 MiB; em seguida valida o cabeçalho Nitro e lista as seções do recurso sem copiar seus payloads. A descompressão é explícita, pois o primeiro byte isolado não identifica com segurança um fluxo comprimido. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
 
 ## Política de dados e direitos
 
