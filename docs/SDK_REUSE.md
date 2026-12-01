@@ -43,6 +43,12 @@ Também foram acrescentadas as identidades 2x2/3x3/4x3/4x4, a rotação X 4x3 e 
 
 Não foram importados renderer, projeção, concatenação, multiplicação de vetores, seno, cosseno ou funções trigonométricas.
 
+## Multiplicação fx32
+
+O Arkeon fornece FX_MulFunc, fallback selecionado pela macro FX_Mul quando as unidades do jogo forem compiladas para host. O contrato público usa intermediário assinado de 64 bits, soma 0x800 antes de deslocar 12 bits e converte o resultado para fx32. A implementação do Arkeon reproduz a regra de deslocamento aritmético para operandos negativos e preserva os 32 bits inferiores em overflow, com testes de valores negativos, fracionários e extremos.
+
+Esta implementação foi escrita pelo Arkeon a partir do contrato documentado; não foi copiado código do NitroSDK. A árvore local de pokeplatinum-main.zip contém 304 referências a FX_Mul em 59 arquivos C/H. O uso de FX_Mul32x64c não apareceu na árvore analisada.
+
 ## Trigonometria por índice em ponto fixo
 
 Fonte: Project-Holon/eidos, revisão 5206f0a8fbfbf7aeea1975ebb43c7e030b3fc943; licença MIT. O algoritmo de seno em 2.30 gera uma tabela intercalada de 4096 pares fx16 (sin, cos), e a interface do SDK usa angle >> 4 para indexá-la. A tabela da ROM Platinum USA Rev. 1 foi comparada integralmente: os 8192 valores fx16 correspondem exatamente à geração MIT. O Arkeon gera essas constantes durante o build, sem copiar dados do cartucho.

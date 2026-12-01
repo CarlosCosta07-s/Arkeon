@@ -3,8 +3,10 @@
 //! O crate mantém os símbolos C internos do SDK para futuras unidades do jogo
 //! e oferece wrappers Rust seguros que verificam tamanho e alinhamento.
 
+mod fx_arith;
 mod fx_trig;
 mod mtx;
+pub use fx_arith::fx_mul;
 pub use fx_trig::{fx_cos_idx, fx_sin_idx};
 pub use mtx::{
     MtxFx22, MtxFx33, MtxFx43, MtxFx44, mtx_copy44_to43, mtx_identity22, mtx_identity33,

@@ -50,6 +50,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Expansão linear dos índices de paleta NCGR para 4bpp (nibble baixo primeiro) e 8bpp; não aplica paletas nem layout de tiles.
 - [x] Leitor NCLR: PLTT 16/256 cores, PMCP opcional, slots não sequenciais, BGR555 e reconhecimento de lengthDataColor físico/complementar.
 - [x] Tabela trigonométrica fx16 de 4096 pares e wrappers FX_SinIdx/FX_CosIdx, com verificação integral na ROM USA Rev. 1.
+- [x] Fallback host FX_MulFunc com arredondamento 20.12, overflow modular e testes de extremos.
 - [ ] Descompressão RLE e Huffman após validação dos cabeçalhos e formatos presentes na ROM.
 - [ ] Cache local versionado, verificável e fora da árvore Git.
 - [ ] Validação de identidade/revisão antes da preparação dos dados.

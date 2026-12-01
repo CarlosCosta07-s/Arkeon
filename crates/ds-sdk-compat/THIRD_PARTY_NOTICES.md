@@ -36,3 +36,5 @@ O arquivo src/mtx.c contém as funções genéricas de construção de matrizes 
 Os tipos MtxFx22/MtxFx33/MtxFx43/MtxFx44 foram declarados localmente com o mesmo armazenamento contíguo de fx32 do SDK, sem copiar os headers de terceiros. MTX_Identity22_ e MTX_RotX43_ foram implementadas independentemente pelo Arkeon a partir do layout e das convenções das matrizes relacionadas.
 
 As rotinas MI_CpuCopyFast, MI_CpuFillFast e MI_CpuClearFast foram implementadas independentemente pelo Arkeon com base no contrato público de alinhamento e tamanho da documentação do SDK; não são cópias do NitroSDK.
+
+O arquivo src/fx_arith.c implementa independentemente o fallback host FX_MulFunc a partir da fórmula pública do SDK (intermediário de 64 bits, soma 0x800 e deslocamento de 12 bits). Não foi copiado código-fonte do NitroSDK.
