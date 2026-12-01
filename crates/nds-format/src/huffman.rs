@@ -355,7 +355,7 @@ mod tests {
             0x41, 0x00, // leaf symbol 'A'
             0x42, 0x00, // leaf symbol 'B'
             0x00, 0x00, 0x00, // alignment to the next 32-bit word
-            0x00, 0x00, 0x00, 0xA0, // bits 1,0,1 -> 'A','B'
+            0x00, 0x00, 0x00, 0xB0, // bits 1,0,1,1 -> 'A','B'
         ];
         input
     }
