@@ -342,6 +342,61 @@ impl PlatinumHeapTableState {
         Ok(backing)
     }
 
+    /// Validates that a dynamic heap can be destroyed without changing table state.
+    ///
+    /// Call this before destroying the backend heap. It checks the recorded handle,
+    /// outstanding allocation count and dependent child heaps, returning the opaque
+    /// backing token that will be removed after backend destruction succeeds.
+    pub fn validate_dynamic_heap_destroy(
+        &self,
+        logical_id: u16,
+        child_handle: HeapId,
+    ) -> Result<PlatinumSubheapBacking, PlatinumHeapTableError> {
+        let logical_index = self.logical_index(logical_id)?;
+        let slot = usize::from(self.heap_indices[logical_index]);
+        if slot == usize::from(self.layout.unallocated_heap_index()) {
+            return Err(PlatinumHeapTableError::HeapNotAllocated(logical_id));
+        }
+        let first = usize::from(self.layout.template_count());
+        let usable = usize::from(self.layout.usable_heap_slots());
+        if slot < first || slot >= usable {
+            return Err(PlatinumHeapTableError::NotDynamicHeap(logical_id));
+        }
+
+        let expected = self.heap_handles[slot]
+            .ok_or(PlatinumHeapTableError::TableStateCorrupt)?;
+        if expected != child_handle {
+            return Err(PlatinumHeapTableError::HeapHandleMismatch {
+                expected,
+                actual: child_handle,
+            });
+        }
+        let count = self.allocation_counts[logical_index];
+        if count != 0 {
+            return Err(PlatinumHeapTableError::HeapHasAllocations {
+                heap_id: logical_id,
+                allocations: count,
+            });
+        }
+        if self
+            .parent_heap_handles
+            .iter()
+            .flatten()
+            .any(|parent| *parent == child_handle)
+        {
+            return Err(PlatinumHeapTableError::HeapHasChildren(child_handle));
+        }
+
+        let backing = self.subheap_backings[slot]
+            .ok_or(PlatinumHeapTableError::TableStateCorrupt)?;
+        if backing.child_handle != child_handle
+            || self.parent_heap_handles[slot] != Some(backing.parent_handle)
+        {
+            return Err(PlatinumHeapTableError::TableStateCorrupt);
+        }
+        Ok(backing)
+    }
+
     /// Clears a dynamic mapping after its backend heap was successfully destroyed.
     ///
     /// The backend must release the child reservation before this method runs.

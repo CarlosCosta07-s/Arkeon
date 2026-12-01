@@ -95,15 +95,22 @@ impl From<MemoryError> for PlatinumHeapError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlatinumHeapAllocation {
     owner: HeapId,
+    logical_heap_id: u8,
     backing: HeapAllocation,
     payload_size: usize,
 }
 
 impl PlatinumHeapAllocation {
-    /// Returns the owning game heap.
+    /// Returns the backend heap handle that owns the physical allocation.
     #[must_use]
     pub const fn heap_id(self) -> HeapId {
         self.owner
+    }
+
+    /// Returns the logical game heap ID stored in the 16-byte header.
+    #[must_use]
+    pub const fn logical_heap_id(self) -> u8 {
+        self.logical_heap_id
     }
 
     /// Returns the usable payload length, excluding the 16-byte header.
@@ -212,9 +219,58 @@ impl PlatinumHeapSystem {
         self.allocate_in_direction(heap_id, payload_size, AllocationDirection::High)
     }
 
+    /// Allocates for a logical game heap ID using a separately resolved backend handle.
+    ///
+    /// The physical backend handle owns the memory region; the logical ID is
+    /// the 8-bit game ID written into the allocation header.
+    pub fn allocate_for_logical_heap(
+        &mut self,
+        backend_heap: HeapId,
+        logical_heap_id: u8,
+        payload_size: usize,
+    ) -> Result<PlatinumHeapAllocation, PlatinumHeapError> {
+        self.allocate_with_header(
+            backend_heap,
+            logical_heap_id,
+            payload_size,
+            AllocationDirection::Low,
+        )
+    }
+
+    /// Allocates for a logical game heap ID from the high end.
+    pub fn allocate_at_end_for_logical_heap(
+        &mut self,
+        backend_heap: HeapId,
+        logical_heap_id: u8,
+        payload_size: usize,
+    ) -> Result<PlatinumHeapAllocation, PlatinumHeapError> {
+        self.allocate_with_header(
+            backend_heap,
+            logical_heap_id,
+            payload_size,
+            AllocationDirection::High,
+        )
+    }
+
+    /// Frees an allocation using its logical game ID and resolved backend handle.
+    pub fn free_for_logical_heap(
+        &mut self,
+        logical_heap_id: u8,
+        backend_heap: HeapId,
+        allocation: PlatinumHeapAllocation,
+    ) -> Result<(), PlatinumHeapError> {
+        if logical_heap_id != allocation.logical_heap_id {
+            return Err(PlatinumHeapError::InvalidAllocationHeader {
+                expected: HeapId::new(u16::from(logical_heap_id)),
+                stored: allocation.logical_heap_id,
+            });
+        }
+        self.free_checked(backend_heap, logical_heap_id, allocation)
+    }
+
     /// Frees an allocation using the owner recorded in its private header.
     pub fn free(&mut self, allocation: PlatinumHeapAllocation) -> Result<(), PlatinumHeapError> {
-        self.free_explicit(allocation.owner, allocation)
+        self.free_checked(allocation.owner, allocation.logical_heap_id, allocation)
     }
 
     /// Frees an allocation only when the supplied heap matches both its handle and header.
@@ -223,24 +279,8 @@ impl PlatinumHeapSystem {
         heap_id: HeapId,
         allocation: PlatinumHeapAllocation,
     ) -> Result<(), PlatinumHeapError> {
-        if heap_id != allocation.owner || heap_id != allocation.backing.heap_id() {
-            return Err(PlatinumHeapError::WrongHeap {
-                owner: allocation.owner,
-                supplied: heap_id,
-            });
-        }
-
-        let backing = self.memory.allocation_bytes(allocation.backing)?;
-        let stored = backing[HEAP_ID_HEADER_OFFSET];
-        if stored != heap_id.get() as u8 {
-            return Err(PlatinumHeapError::InvalidAllocationHeader {
-                expected: heap_id,
-                stored,
-            });
-        }
-
-        self.memory.free(allocation.backing)?;
-        Ok(())
+        validate_heap_id(heap_id)?;
+        self.free_checked(heap_id, heap_id.get() as u8, allocation)
     }
 
     /// Borrows only the usable payload bytes of an active allocation.
@@ -288,25 +328,67 @@ impl PlatinumHeapSystem {
         direction: AllocationDirection,
     ) -> Result<PlatinumHeapAllocation, PlatinumHeapError> {
         validate_heap_id(heap_id)?;
+        self.allocate_with_header(heap_id, heap_id.get() as u8, payload_size, direction)
+    }
+
+    fn allocate_with_header(
+        &mut self,
+        backend_heap: HeapId,
+        logical_heap_id: u8,
+        payload_size: usize,
+        direction: AllocationDirection,
+    ) -> Result<PlatinumHeapAllocation, PlatinumHeapError> {
+        validate_heap_id(backend_heap)?;
         if payload_size == 0 {
             return Err(MemoryError::ZeroSize.into());
         }
         let backing_size = payload_size
             .checked_add(PLATINUM_HEAP_BLOCK_HEADER_SIZE)
             .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
-        let backing = self.memory.allocate(heap_id, backing_size, 4, direction)?;
+        let backing = self.memory.allocate(backend_heap, backing_size, 4, direction)?;
         {
             let bytes = self.memory.allocation_bytes_mut(backing)?;
             bytes[..PLATINUM_HEAP_BLOCK_HEADER_SIZE].fill(0);
-            // Platinum stores the 8-bit heap ID in the first byte of the
-            // 32-bit bitfield at byte offset 12 on its little-endian targets.
-            bytes[HEAP_ID_HEADER_OFFSET] = heap_id.get() as u8;
+            bytes[HEAP_ID_HEADER_OFFSET] = logical_heap_id;
         }
         Ok(PlatinumHeapAllocation {
-            owner: heap_id,
+            owner: backend_heap,
+            logical_heap_id,
             backing,
             payload_size,
         })
+    }
+
+    fn free_checked(
+        &mut self,
+        backend_heap: HeapId,
+        logical_heap_id: u8,
+        allocation: PlatinumHeapAllocation,
+    ) -> Result<(), PlatinumHeapError> {
+        if backend_heap != allocation.owner || backend_heap != allocation.backing.heap_id() {
+            return Err(PlatinumHeapError::WrongHeap {
+                owner: allocation.owner,
+                supplied: backend_heap,
+            });
+        }
+        if logical_heap_id != allocation.logical_heap_id {
+            return Err(PlatinumHeapError::InvalidAllocationHeader {
+                expected: HeapId::new(u16::from(logical_heap_id)),
+                stored: allocation.logical_heap_id,
+            });
+        }
+
+        let backing = self.memory.allocation_bytes(allocation.backing)?;
+        let stored = backing[HEAP_ID_HEADER_OFFSET];
+        if stored != logical_heap_id {
+            return Err(PlatinumHeapError::InvalidAllocationHeader {
+                expected: HeapId::new(u16::from(logical_heap_id)),
+                stored,
+            });
+        }
+
+        self.memory.free(allocation.backing)?;
+        Ok(())
     }
 }
 
@@ -424,6 +506,49 @@ mod tests {
                 heap_id: HeapId::new(256),
             })
         );
+    }
+
+    #[test]
+    fn distinguishes_backend_handle_from_logical_header_heap_id() {
+        let mut system = system_with_root(1024);
+        let allocation = system
+            .allocate_for_logical_heap(HeapId::new(1), 7, 32)
+            .expect("allocate through logical heap seven");
+
+        assert_eq!(allocation.heap_id(), HeapId::new(1));
+        assert_eq!(allocation.logical_heap_id(), 7);
+        let header = system.memory.allocation_bytes(allocation.backing).unwrap();
+        assert_eq!(header[HEAP_ID_HEADER_OFFSET], 7);
+
+        assert_eq!(
+            system.free_for_logical_heap(8, HeapId::new(1), allocation),
+            Err(PlatinumHeapError::InvalidAllocationHeader {
+                expected: HeapId::new(8),
+                stored: 7,
+            })
+        );
+        system
+            .free_for_logical_heap(7, HeapId::new(1), allocation)
+            .expect("free by logical ID and backend handle");
+    }
+
+    #[test]
+    fn rejects_backend_owner_mismatch_for_logical_free() {
+        let mut system = system_with_root(1024);
+        let allocation = system
+            .allocate_for_logical_heap(HeapId::new(1), 7, 32)
+            .unwrap();
+
+        assert_eq!(
+            system.free_for_logical_heap(7, HeapId::new(2), allocation),
+            Err(PlatinumHeapError::WrongHeap {
+                owner: HeapId::new(1),
+                supplied: HeapId::new(2),
+            })
+        );
+        system
+            .free_for_logical_heap(7, HeapId::new(1), allocation)
+            .unwrap();
     }
 
     #[test]

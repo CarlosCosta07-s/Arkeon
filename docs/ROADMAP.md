@@ -42,7 +42,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Modelo hospedeiro independente das arenas `Main`/`MainEx`, com backing alinhado, cursores low/high, reservas opacas e liberação LIFO segura.
 - [x] Modelo hospedeiro de ExpHeap: alocação low/high, alinhamento físico, tradução do sinal `+/-` usada pelos chamadores Platinum, liberação arbitrária, coalescência, redução de alocação, estatísticas de fragmentação e destruição segura.
 - [x] Materializar o estado lógico das cinco tabelas de `Heap_InitSystem` como vetores Rust tipados, com handles-raiz, sentinela, índices lógicos, vínculos pai/filho, tokens de backing e contadores por ID lógico.
-- [ ] Conectar transacionalmente o estado das tabelas ao backend `PlatinumHeapSystem`; implementar a semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), validar as diferenças do ExpHeap contra o NNS e materializar o bloco C contíguo antes de expor símbolos C exatos.
+- [x] Coordenar o estado lógico com `PlatinumHeapSystem`: IDs lógicos independentes de handles físicos, contadores em alloc/free, transações de heap filho com rollback e preflight de destruição.
+- [ ] Validar os chamadores C com o runtime coordenado; implementar a semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), validar as diferenças do ExpHeap contra o NNS e materializar o bloco C contíguo antes de expor símbolos C exatos.
 - [x] Relógio do DS dirigido por frames (`arkeon_engine::frame_clock`): tick do OS = clock/64, 8752 ticks + resto por frame sem deriva, leitura `OS_GetTick` que não trava esperas ocupadas, conversões ms/ticks e testes.
 - [ ] Temporizadores/alarmes do OS, scheduler e integração do `FrameClock` ao `GameRuntime`.
 - [ ] Serviços de arquivos e acesso aos dados locais.
