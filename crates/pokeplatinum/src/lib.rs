@@ -355,8 +355,10 @@ impl SaveBlockFooter {
         let rust_footer_layout = SaveDataLayoutInfo::rust_struct_layouts().0;
         if layout.block_footer != rust_footer_layout {
             return Err(SaveBlockFooterError::LayoutMismatch {
-                c_layout: layout.block_footer,
-                rust_layout: rust_footer_layout,
+                c_size: layout.block_footer.size,
+                c_alignment: layout.block_footer.alignment,
+                rust_size: rust_footer_layout.size,
+                rust_alignment: rust_footer_layout.alignment,
             });
         }
 
@@ -475,10 +477,14 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> Option<u32> {
 pub enum SaveBlockFooterError {
     /// O layout C do upstream divergiu da representação Rust.
     LayoutMismatch {
-        /// Layout medido no compilador C.
-        c_layout: SaveBlockFooterLayout,
-        /// Layout da representação Rust.
-        rust_layout: SaveBlockFooterLayout,
+        /// Tamanho medido pelo compilador C.
+        c_size: usize,
+        /// Alinhamento medido pelo compilador C.
+        c_alignment: usize,
+        /// Tamanho da representação Rust.
+        rust_size: usize,
+        /// Alinhamento da representação Rust.
+        rust_alignment: usize,
     },
     /// O buffer não contém nem mesmo o footer completo.
     BlockTooShort {
@@ -535,11 +541,13 @@ impl Display for SaveBlockFooterError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::LayoutMismatch {
-                c_layout,
-                rust_layout,
+                c_size,
+                c_alignment,
+                rust_size,
+                rust_alignment,
             } => write!(
                 formatter,
-                "layout SaveBlockFooter incompatível entre C ({c_layout:?}) e Rust ({rust_layout:?})"
+                "layout SaveBlockFooter incompatível: C size/alignment {c_size}/{c_alignment}, Rust {rust_size}/{rust_alignment}"
             ),
             Self::BlockTooShort { actual, required } => write!(
                 formatter,
