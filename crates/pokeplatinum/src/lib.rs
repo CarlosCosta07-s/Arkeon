@@ -627,8 +627,8 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::{
-        CoinCase, CoinSetError, MAX_COINS, PlayerSaveLayoutInfo, PlayerSaveView,
-        PlayerSaveViewError, player_save_layout,
+        save_data_layout, save_data_layout_matches_rust, CoinCase, CoinSetError, MAX_COINS,
+        PlayerSaveLayoutInfo, PlayerSaveView, PlayerSaveViewError, player_save_layout,
     };
 
     #[test]
