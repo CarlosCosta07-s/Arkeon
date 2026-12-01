@@ -53,7 +53,9 @@ Um byte isolado pode coincidir com o início de uma estrutura não comprimida. A
 | `RECN` | NCER — células/OAM | 353 |
 | `RNAN` | NANR — animações | 352 |
 
-Os 340 candidatos restantes não passaram pelo decodificador LZ10. Todos os 2.462 resultados foram também verificados como contêineres Nitro completos: marcador FF FE, versão, tamanho declarado, cabeçalho de 16 bytes, contador de seções e limites sequenciais de cada seção. As quatro assinaturas usam a forma invertida dos identificadores Nitro G2D. <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/>
+Os 340 candidatos restantes não passaram pelo decodificador LZ10. Todos os 2.462 resultados foram também verificados como contêineres Nitro completos: marcador FF FE, versão, tamanho declarado, cabeçalho de 16 bytes, contador de seções e limites sequenciais de cada seção. As quatro assinaturas usam a forma invertida dos identificadores Nitro G2D.
+
+Entre os 1.291 NCGR (`RGCN`) foram verificados 1.291 blocos `RAHC` válidos, todos com offset de pixels 24 e dados dentro da seção. 1.134 arquivos possuem apenas RAHC; 157 possuem uma segunda seção `SOPC`. A profundidade aparece como 3 (4bpp) em 1.214 arquivos e 4 (8bpp) em 77. Em 963, ambas as dimensões são `0xFFFF` (buffer sem dimensões fixas); os outros 328 declaram dimensões positivas. Para todos os arquivos com dimensões fixas, o tamanho de pixels bate com `largura_tiles × altura_tiles × 32` bytes em 4bpp ou `× 64` em 8bpp. Os valores de mapeamento e flags foram preservados sem inferir significados não confirmados. <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/>
 
 Dos 224 membros que começam com `0x11`, 205 foram rejeitados pela validação estrutural. Os 19 restantes produziram somente buffers curtos de zeros quando interpretados como LZ11; são tratados como colisões de assinatura, não como evidência de recursos LZ11 reais no cartucho. A API ainda suporta LZ11 genericamente e possui testes sintéticos, mas nenhum recurso LZ11 real foi confirmado nesta amostra.
 
@@ -62,6 +64,12 @@ Os 72 candidatos `0x30` não passaram pelo decodificador RLE padrão durante a v
 Um exemplo concreto da amostra é `/application/custom_ball/data/cb_data.narc`, membro 0: 92 bytes armazenados, 89 consumidos pelo LZ10, 3 bytes de padding, 111 bytes descomprimidos, assinatura `RNAN` e três seções: `KNBA` (60 bytes), `LBAL` (23 bytes) e `TXEU` (12 bytes). O scanner local independente confirmou o tamanho e os limites das seções; o CLI Rust agora oferece o mesmo caminho de inspeção, mas ainda precisa ser executado pelo usuário contra sua ROM local para validar o parser Rust com esse arquivo real.
 
 Por isso, a API LZ do Arkeon é explícita: o chamador escolhe executar a descompressão, e o cabeçalho e o fluxo precisam passar pela validação. O limite máximo de saída é obrigatório, e o resultado informa quantos bytes comprimidos foram consumidos e quantos sobraram como padding. O CLI oferece `--inspect-narc-member <caminho> <índice> --decompress-lz` para aplicar a rotina a um membro escolhido; não tenta decodificar todos os membros automaticamente.
+
+## Leitor NCGR no Arkeon
+
+O módulo `ncgr.rs` interpreta o contêiner `RGCN` e a primeira seção `RAHC`. Ele preserva dimensões, profundidade, os dois campos brutos de mapeamento, flags e o intervalo dos pixels. Quando a segunda seção é `SOPC`, ela é exposta como seção opcional bruta, sem tentar interpretar seus campos. Os bytes de pixels são uma fatia zero-copy do recurso descomprimido; não há conversão de tiles ou índices para RGBA nesta etapa.
+
+A especificação consultada descreve `RAHC` como um cabeçalho de 24 bytes com linhas e colunas de tiles, profundidade, campos de mapeamento, flags, tamanho e offset dos pixels. Os códigos observados 3 e 4 representam 4bpp e 8bpp. A regra para dimensões `0xFFFF` e a seção opcional `SOPC` foram conferidas também contra a amostra local. <https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/section_char/> <https://reverseengineering.wiki/index.php/Fact%3ANitro_graphics_files_%28NCGR%2C_NCLR%2C_NSCR%29/struct/NCGR_RAHC_section>
 
 ## Implementação de descompressão no Arkeon
 

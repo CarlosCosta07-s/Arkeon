@@ -59,3 +59,14 @@ Para cada integração e decisão baseada em pesquisa, registrar:
 - testes sintéticos e limitações conhecidas.
 
 Não confundir semelhança arquitetural com código compartilhado, nem declarar compatibilidade sem testes.
+
+
+## Formatos Nitro 2D (referência de estrutura)
+
+| Documento | Escopo observado |
+| --- | --- |
+| [Cabeçalho Nitro e NCGR/NCLR/NSCR — ReverseEngineering.wiki](https://reverseengineering.wiki/index.php/Format%3ANitro_graphics_files_%28NCGR%2C_NCLR%2C_NSCR%29) | Cabeçalho comum de 16 bytes, seções com tags invertidas e visão geral dos formatos de gráficos, paletas e mapas. |
+| [CHAR/RAHC — DS Pokémon Hacking](https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/section_char/) | Campos da seção de caracteres, dados de índice de cor, dimensões em tiles e flags. |
+| [Layout NCGR RAHC — ReverseEngineering.wiki](https://reverseengineering.wiki/index.php/Fact%3ANitro_graphics_files_%28NCGR%2C_NCLR%2C_NSCR%29/struct/NCGR_RAHC_section) | Ordem dos campos, offsets, tamanho da seção, offset/tamanho do buffer de pixels e presença opcional de SOPC. |
+
+Essas páginas são referências de estrutura, não dependências de código. O Arkeon implementa seus leitores em Rust; não incorpora o código-fonte do Tinke nem de outro visualizador.

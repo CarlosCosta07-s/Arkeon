@@ -11,7 +11,10 @@ use std::fs::File;
 use std::path::Path;
 use std::process::ExitCode;
 
-use arkeon_cartridge::{NarcArchive, NitroFs, NitroResourceFile, decompress_nintendo_lz};
+use arkeon_cartridge::{
+    NarcArchive, NcgrFile, NitroFs, NitroResourceFile, NitroResourceKind,
+    decompress_nintendo_lz,
+};
 use arkeon_engine::{EngineLifecycle, EnginePhase};
 
 const MAX_NITRO_LZ_OUTPUT: usize = 32 * 1024 * 1024;
@@ -250,6 +253,37 @@ fn inspect_cartridge(
                     "Padding após o tamanho declarado: {}",
                     resource.input_padding_bytes()
                 );
+
+                if resource.kind() == NitroResourceKind::CharacterGraphic {
+                    let ncgr = NcgrFile::parse(decoded.bytes())?;
+                    println!("Metadados NCGR:");
+                    match ncgr.dimensions() {
+                        Some(dimensions) => println!(
+                            "  dimensões: {} x {} pixels ({} x {} tiles)",
+                            dimensions.pixel_width(),
+                            dimensions.pixel_height(),
+                            dimensions.width,
+                            dimensions.height
+                        ),
+                        None => println!("  dimensões: não fixadas (buffer 1D)"),
+                    }
+                    println!("  formato de pixel: {:?}", ncgr.pixel_format());
+                    println!(
+                        "  mapeamento bruto: {:#06x} / {:#06x}",
+                        ncgr.mapping_type_0(),
+                        ncgr.mapping_type_1()
+                    );
+                    println!("  flags: {:#010x}", ncgr.flags());
+                    println!("  line buffer: {}", ncgr.is_line_buffer());
+                    println!(
+                        "  dados de pixel: {} bytes (offset CHAR {:#x})",
+                        ncgr.pixel_data().len(),
+                        ncgr.data_offset()
+                    );
+                    if let Some(cpos) = ncgr.character_position_section() {
+                        println!("  seção CPOS/SOPC: {} bytes", cpos.size());
+                    }
+                }
             } else {
                 println!("Descompressão automática: desativada.");
                 println!(
