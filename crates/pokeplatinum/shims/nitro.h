@@ -2,14 +2,20 @@
 #define ARKEON_POKEPLATINUM_NITRO_SHIM_H
 
 /*
- * Minimal host contract for pret/pokeplatinum/src/coins.c.
+ * Minimal host contract for the audited Platinum units.
  * This is not a replacement implementation of the NitroSDK.
  */
 #include <stdint.h>
 #include <stdlib.h>
 
+typedef uint8_t u8;
+typedef int8_t s8;
 typedef uint16_t u16;
+typedef int16_t s16;
 typedef uint32_t u32;
+typedef int32_t s32;
+typedef uint64_t u64;
+typedef int64_t s64;
 typedef int BOOL;
 
 #define TRUE 1
@@ -22,8 +28,10 @@ static inline void Arkeon_NitroAssertFail(void)
 
 #define GF_ASSERT(expression) ((expression) ? (void)0 : Arkeon_NitroAssertFail())
 
+_Static_assert(sizeof(u8) == 1, "Nitro u8 must be 8 bits");
 _Static_assert(sizeof(u16) == 2, "Nitro u16 must be 16 bits");
 _Static_assert(sizeof(u32) == 4, "Nitro u32 must be 32 bits");
+_Static_assert(sizeof(u64) == 8, "Nitro u64 must be 64 bits");
 _Static_assert(sizeof(BOOL) == sizeof(int), "Nitro BOOL host ABI must match int");
 
 #endif

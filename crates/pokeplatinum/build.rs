@@ -1,4 +1,4 @@
-//! Compila a primeira unidade C real de pret/pokeplatinum para o host.
+//! Compila as unidades upstream e mede o layout de PlayerSave para o host.
 
 use std::env;
 use std::path::PathBuf;
@@ -11,10 +11,25 @@ fn main() {
     let upstream_root = workspace_root.join("external/pokeplatinum");
     let upstream_source_dir = upstream_root.join("src");
     let upstream_include_dir = upstream_root.join("include");
-    let upstream_source = upstream_source_dir.join("coins.c");
-    let upstream_header = upstream_include_dir.join("coins.h");
 
-    for path in [&upstream_source, &upstream_header] {
+    let upstream_paths = [
+        upstream_source_dir.join("coins.c"),
+        upstream_include_dir.join("coins.h"),
+        upstream_include_dir.join("save_player.h"),
+        upstream_include_dir.join("game_options.h"),
+        upstream_include_dir.join("play_time.h"),
+        upstream_include_dir.join("savedata.h"),
+        upstream_include_dir.join("constants/heap.h"),
+        upstream_include_dir.join("constants/game_options.h"),
+        upstream_include_dir.join("constants/savedata/save_table.h"),
+        upstream_include_dir.join("constants/savedata/savedata.h"),
+        upstream_include_dir.join("trainer_info.h"),
+        upstream_include_dir.join("constants/string.h"),
+        upstream_include_dir.join("string_gf.h"),
+        upstream_include_dir.join("charcode.h"),
+    ];
+
+    for path in &upstream_paths {
         if !path.is_file() {
             panic!(
                 "fonte pret/pokeplatinum ausente: {}. Execute scripts/sync_pokeplatinum.sh antes do build.",
@@ -25,10 +40,12 @@ fn main() {
     }
 
     println!("cargo:rerun-if-changed=src/coins_upstream.c");
+    println!("cargo:rerun-if-changed=src/player_save_layout.c");
     println!("cargo:rerun-if-changed=shims/nitro.h");
 
     cc::Build::new()
         .file("src/coins_upstream.c")
+        .file("src/player_save_layout.c")
         .include("shims")
         .include(upstream_include_dir)
         .include(upstream_source_dir)
@@ -36,5 +53,5 @@ fn main() {
         .warnings(true)
         .extra_warnings(true)
         .flag_if_supported("-Werror")
-        .compile("arkeon_pokeplatinum_coins");
+        .compile("arkeon_pokeplatinum");
 }

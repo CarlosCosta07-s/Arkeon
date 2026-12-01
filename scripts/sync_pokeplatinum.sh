@@ -25,9 +25,23 @@ else
     git -C "$destination" remote add origin "$upstream_url"
 fi
 
-# Checkout esparso: apenas as fontes necessárias à primeira unidade.
+# Sparse checkout: somente os fontes e headers auditados para os pilotos atuais.
 mkdir -p "$destination/.git/info"
-printf '/src/coins.c\n/include/coins.h\n' > "$destination/.git/info/sparse-checkout"
+printf '%s\n' \
+    '/src/coins.c' \
+    '/include/coins.h' \
+    '/include/save_player.h' \
+    '/include/game_options.h' \
+    '/include/play_time.h' \
+    '/include/savedata.h' \
+    '/include/constants/heap.h' \
+    '/include/constants/game_options.h' \
+    '/include/constants/savedata/save_table.h' \
+    '/include/constants/savedata/savedata.h' \
+    '/include/trainer_info.h' \
+    '/include/constants/string.h' \
+    '/include/string_gf.h' \
+    '/include/charcode.h' > "$destination/.git/info/sparse-checkout"
 git -C "$destination" config core.sparseCheckout true
 git -C "$destination" config core.sparseCheckoutCone false
 
@@ -40,8 +54,23 @@ if [[ "$actual_revision" != "$pinned_revision" ]]; then
     exit 1
 fi
 
-test -f "$destination/src/coins.c"
-test -f "$destination/include/coins.h"
+for path in \
+    src/coins.c \
+    include/coins.h \
+    include/save_player.h \
+    include/game_options.h \
+    include/play_time.h \
+    include/savedata.h \
+    include/constants/heap.h \
+    include/constants/game_options.h \
+    include/constants/savedata/save_table.h \
+    include/constants/savedata/savedata.h \
+    include/trainer_info.h \
+    include/constants/string.h \
+    include/string_gf.h \
+    include/charcode.h; do
+    test -f "$destination/$path"
+done
 
 printf 'pret/pokeplatinum sincronizado em %s\n' "$actual_revision"
 printf 'Créditos upstream obrigatórios: https://github.com/pret/pokeplatinum\n'

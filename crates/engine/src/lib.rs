@@ -6,7 +6,9 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use arkeon_pokeplatinum::{CoinCase, CoinSetError};
+use arkeon_pokeplatinum::{
+    CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError,
+};
 
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,6 +213,49 @@ impl GameRuntime {
         Ok(())
     }
 
+    /// Restaura a economia a partir de uma página PlayerSave já isolada.
+    ///
+    /// A fatia precisa começar no primeiro byte da estrutura PlayerSave. O parser
+    /// do arquivo bruto e a validação dos footers/checksums ainda pertencem à
+    /// camada de SaveData, que deve entregar uma página já validada.
+    pub fn load_player_economy_from_player_page(
+        &mut self,
+        player_page: &mut [u8],
+    ) -> Result<(), GameRuntimeError> {
+        if self.phase() != EnginePhase::LoadingGameData {
+            return Err(GameRuntimeError::PlayerEconomyLoadOutsideLoadingPhase {
+                actual: self.phase(),
+            });
+        }
+
+        if self.player_economy.is_some() {
+            return Err(GameRuntimeError::PlayerEconomyAlreadyLoaded);
+        }
+
+        let saved_coins = PlayerSaveView::new(player_page)
+            .map_err(GameRuntimeError::InvalidPlayerSavePage)?
+            .coin_balance();
+        self.load_player_economy(saved_coins)
+    }
+
+    /// Grava o saldo atual na página PlayerSave já isolada.
+    ///
+    /// Este método altera somente os dois bytes do campo coins; não grava setores
+    /// no arquivo de save nem recalcula os checksums dos blocos.
+    pub fn write_player_economy_to_player_page(
+        &self,
+        player_page: &mut [u8],
+    ) -> Result<(), GameRuntimeError> {
+        let economy = self
+            .player_economy
+            .as_ref()
+            .ok_or(GameRuntimeError::PlayerEconomyMissing)?;
+        let mut view = PlayerSaveView::new(player_page)
+            .map_err(GameRuntimeError::InvalidPlayerSavePage)?;
+        view.set_coin_balance(economy.coin_balance())
+            .map_err(GameRuntimeError::InvalidSavedCoinBalance)
+    }
+
     /// Consulta o estado econômico, caso já tenha sido restaurado.
     #[must_use]
     pub const fn player_economy(&self) -> Option<&PlayerEconomy> {
@@ -238,6 +283,8 @@ pub enum GameRuntimeError {
     },
     /// O campo de moedas já foi restaurado nesta sessão.
     PlayerEconomyAlreadyLoaded,
+    /// A página PlayerSave está truncada ou possui layout C/Rust incompatível.
+    InvalidPlayerSavePage(PlayerSaveViewError),
     /// O valor encontrado no save excede o limite definido pelo jogo.
     InvalidSavedCoinBalance(CoinSetError),
 }
@@ -256,6 +303,9 @@ impl Display for GameRuntimeError {
             Self::PlayerEconomyAlreadyLoaded => {
                 formatter.write_str("o estado econômico já foi carregado nesta sessão")
             }
+            Self::InvalidPlayerSavePage(error) => {
+                write!(formatter, "página PlayerSave inválida: {error}")
+            }
             Self::InvalidSavedCoinBalance(error) => {
                 write!(formatter, "campo de moedas do save inválido: {error}")
             }
@@ -267,6 +317,7 @@ impl Error for GameRuntimeError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::InvalidTransition(error) => Some(error),
+            Self::InvalidPlayerSavePage(error) => Some(error),
             Self::InvalidSavedCoinBalance(error) => Some(error),
             _ => None,
         }
@@ -278,6 +329,8 @@ mod tests {
     use super::{
         CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
         InvalidTransition,
+    };
+    use arkeon_pokeplatinum::{PlayerSaveView, player_save_layout};
     };
 
     #[test]
@@ -417,6 +470,51 @@ mod tests {
         assert_eq!(economy.coin_balance(), 4_464);
         assert!(economy.subtract_coins(464));
         assert_eq!(economy.coin_balance(), 4_000);
+    }
+
+
+    #[test]
+    fn runtime_loads_and_writes_coins_through_player_save_layout() {
+        let layout = player_save_layout();
+        let mut page = vec![0_u8; layout.size];
+        {
+            let mut view =
+                PlayerSaveView::new(&mut page).expect("página PlayerSave completa");
+            view.set_coin_balance(1_250).expect("saldo inicial válido");
+        }
+
+        let mut runtime = runtime_in_loading_phase();
+        runtime
+            .load_player_economy_from_player_page(&mut page)
+            .expect("campo PlayerSave válido");
+        runtime
+            .player_economy_mut()
+            .expect("estado econômico presente")
+            .add_coins(300);
+
+        runtime
+            .write_player_economy_to_player_page(&mut page)
+            .expect("grava somente o campo coins na página");
+
+        let view = PlayerSaveView::new(&mut page).expect("página PlayerSave completa");
+        assert_eq!(view.coin_balance(), 1_550);
+    }
+
+    #[test]
+    fn runtime_rejects_truncated_player_save_page_without_loading_state() {
+        let mut runtime = runtime_in_loading_phase();
+        let mut page = [0_u8; 43];
+
+        assert_eq!(
+            runtime.load_player_economy_from_player_page(&mut page),
+            Err(GameRuntimeError::InvalidPlayerSavePage(
+                PlayerSaveViewError::PageTooShort {
+                    actual: 43,
+                    required: 44,
+                }
+            ))
+        );
+        assert!(runtime.player_economy().is_none());
     }
 
     #[test]
