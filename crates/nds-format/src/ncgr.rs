@@ -8,9 +8,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::{
-    NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
-};
+use crate::{NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection};
 
 const CHAR_SECTION_MAGIC: [u8; 4] = *b"RAHC";
 const CPOS_SECTION_MAGIC: [u8; 4] = *b"SOPC";
@@ -133,7 +131,10 @@ impl Display for NcgrError {
             Self::MissingCharacterSection => {
                 formatter.write_str("seção CHAR (RAHC) ausente ou fora da primeira posição")
             }
-            Self::TruncatedCharacterHeader { available, required } => write!(
+            Self::TruncatedCharacterHeader {
+                available,
+                required,
+            } => write!(
                 formatter,
                 "cabeçalho CHAR truncado: {available} bytes disponíveis, {required} necessários"
             ),
@@ -219,12 +220,10 @@ impl<'a> NcgrFile<'a> {
             (-1, _) | (_, -1) => {
                 return Err(NcgrError::InconsistentDimensions { height, width });
             }
-            (height, width) if height > 0 && width > 0 => {
-                Some(NcgrTileDimensions {
-                    width: width as u16,
-                    height: height as u16,
-                })
-            }
+            (height, width) if height > 0 && width > 0 => Some(NcgrTileDimensions {
+                width: width as u16,
+                height: height as u16,
+            }),
             _ => return Err(NcgrError::InvalidDimensions { height, width }),
         };
 
@@ -246,27 +245,26 @@ impl<'a> NcgrFile<'a> {
             });
         }
 
-        let data_start = usize::try_from(data_offset).map_err(|_| {
-            NcgrError::PixelDataOutOfBounds {
+        let data_start =
+            usize::try_from(data_offset).map_err(|_| NcgrError::PixelDataOutOfBounds {
                 offset: data_offset,
                 length: data_length,
                 available: payload.len(),
-            }
-        })?;
-        let data_length_usize = usize::try_from(data_length).map_err(|_| {
-            NcgrError::PixelDataOutOfBounds {
+            })?;
+        let data_length_usize =
+            usize::try_from(data_length).map_err(|_| NcgrError::PixelDataOutOfBounds {
                 offset: data_offset,
                 length: data_length,
                 available: payload.len(),
-            }
-        })?;
-        let data_end = data_start.checked_add(data_length_usize).ok_or(
-            NcgrError::PixelDataOutOfBounds {
-                offset: data_offset,
-                length: data_length,
-                available: payload.len(),
-            },
-        )?;
+            })?;
+        let data_end =
+            data_start
+                .checked_add(data_length_usize)
+                .ok_or(NcgrError::PixelDataOutOfBounds {
+                    offset: data_offset,
+                    length: data_length,
+                    available: payload.len(),
+                })?;
         if data_end > payload.len() {
             return Err(NcgrError::PixelDataOutOfBounds {
                 offset: data_offset,
@@ -410,9 +408,8 @@ mod tests {
         const SOPC_SIZE: usize = 16;
 
         let char_section_size = CHAR_SECTION_HEADER_SIZE + CHAR_HEADER_SIZE + pixels.len();
-        let file_size = FILE_HEADER_SIZE
-            + char_section_size
-            + if with_sopc { SOPC_SIZE } else { 0 };
+        let file_size =
+            FILE_HEADER_SIZE + char_section_size + if with_sopc { SOPC_SIZE } else { 0 };
         let mut bytes = vec![0_u8; file_size];
 
         bytes[..4].copy_from_slice(b"RGCN");

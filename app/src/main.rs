@@ -12,8 +12,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use arkeon_cartridge::{
-    NarcArchive, NcgrFile, NitroFs, NitroResourceFile, NitroResourceKind,
-    decompress_nintendo_lz,
+    NarcArchive, NcgrFile, NitroFs, NitroResourceFile, NitroResourceKind, decompress_nintendo_lz,
 };
 use arkeon_engine::{EngineLifecycle, EnginePhase};
 
