@@ -3,6 +3,8 @@
 //! A máquina de estados é independente da janela, do renderer e da plataforma.
 //! Os sistemas de jogo serão adicionados em módulos próprios conforme o plano.
 
+pub mod frame_clock;
+
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 

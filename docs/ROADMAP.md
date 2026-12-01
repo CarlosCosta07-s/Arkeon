@@ -36,7 +36,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Camada MI ampliada: MIi_CpuCopy/Clear 16/32 e MI_CpuFill/Clear 16, com origem MIT e proveniência preservada.
 - [x] Variantes MI_CpuCopyFast/FillFast/ClearFast implementadas pelo Arkeon conforme o contrato documentado; testes de alinhamento, tamanho e cauda.
 - [ ] Serviços básicos de heap e alocação compatíveis com o caminho de boot.
-- [ ] Relógio, temporizadores, scheduler e ciclo de frames.
+- [x] Relógio do DS dirigido por frames (`arkeon_engine::frame_clock`): tick do OS = clock/64, 8752 ticks + resto por frame sem deriva, leitura `OS_GetTick` que não trava esperas ocupadas, conversões ms/ticks e testes.
+- [ ] Temporizadores/alarmes do OS, scheduler e integração do `FrameClock` ao `GameRuntime`.
 - [ ] Serviços de arquivos e acesso aos dados locais.
 - [ ] Interrupções, IPC e estados necessários para o caminho de boot.
 - [ ] Stubs explícitos para símbolos ainda não integrados; nenhum stub pode simular sucesso.
@@ -46,7 +47,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Mapear a cadeia upstream `SaveData_GetCoins → SaveData_SaveTable → pageInfo → gSaveTable` e registrar os limites em `docs/SAVE_DATA_INTEGRATION_AUDIT.md`.
 - [x] Criar `PlayerSaveView` que valida o layout C/Rust e permite ler/alterar somente `PlayerSave.coins` em uma página já isolada, sem modificar campos vizinhos.
 - [x] Reproduzir em Rust a fórmula de `SaveTableEntry_BodySize` e o cálculo de `pageInfo`/`blockInfo` usando tamanhos fornecidos, com fixtures de offsets, footers, setores e limites.
-- [ ] Obter os valores reais das 38 `sizeFunc` de `gSaveTable` e comparar o mapa completo com o cálculo upstream.
+- [ ] Obter os valores reais das 38 `sizeFunc` de `gSaveTable` e comparar o mapa completo com o cálculo upstream. **Bloqueado:** as structs dependem de `generated/*.h` (metang), `res/text/bank/*.h` (msgenc) e headers NitroSDK/NitroDWC; o SDK não tem licença identificada para uso. Requer decisão do responsável.
 - [x] Validar footer de um bloco Normal/Boxes já reconstruído: layout C/Rust, tamanho, assinatura, ID e CRC16/CCITT do conteúdo anterior ao footer, com fixtures sintéticas.
 - [ ] Ler os setores do arquivo bruto, reconstruir blocos Normal/Boxes e validar contadores; selecionar a cópia primária/backup segundo as regras upstream.
 - [ ] Implementar validação de `SaveCheckFooter` e metadados de save extra, quando esses arquivos entrarem no escopo.
