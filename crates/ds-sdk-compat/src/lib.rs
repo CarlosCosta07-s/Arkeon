@@ -464,7 +464,7 @@ mod tests {
 
         cpu_fill_fast(&mut destination.0[..36], 0xA1B2_C3D4).expect("buffer alinhado");
 
-        for word in destination.0[..36].chunks_exact(4) {
+        for word in destination.0[..36].as_chunks::<4>().0 {
             assert_eq!(word, &[0xD4, 0xC3, 0xB2, 0xA1]);
         }
         assert_eq!(destination.0[36], 0xCC);
