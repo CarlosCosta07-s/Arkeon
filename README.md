@@ -69,6 +69,7 @@ Arkeon/
 │   ├── NATIVE_PORT_MODEL.md
 │   ├── REFERENCES.md
 │   └── ROADMAP.md
+│   └── HUFFMAN_FORMAT.md
 ├── tools/icon-generator/        # Gerador Rust do emblema SVG
 ├── .github/workflows/           # Verificações automáticas
 ├── Cargo.toml
