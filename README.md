@@ -35,11 +35,11 @@ O Arkeon reutiliza seletivamente componentes externos com licença e proveniênc
 | [pret/pokeplatinum](https://github.com/pret/pokeplatinum) | Fonte autorizada do código descompilado do jogo-alvo; revisão fixada por script de sincronização, com créditos upstream obrigatórios. |
 | [OpenPlatinum](https://github.com/shinzarou-eng/OpenPlatinum) | Referência complementar para formatos Nitro, leitura dos dados de Platinum, mapas, renderização e diagnóstico de sistemas. |
 
-Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de cada referência.
+Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de cada referência. A fundação e os limites do serviço de heap estão em [docs/HEAP_SERVICE.md](docs/HEAP_SERVICE.md).
 
 ## Estado atual
 
-A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão limitada de LZ10/LZ11, Huffman 4/8 bits e RLE, parser genérico de seções Nitro e leitores NCGR/NCLR com metadados e acesso zero-copy a pixels e cores, expansão de índices 4bpp/8bpp e mapa PMCP. O crate arkeon-ds-sdk-compat reutiliza, com atribuição MIT, primitivas MI genéricas do Eidos e fornece implementações próprias para as variantes Fast do SDK. A camada também incorpora rotinas genéricas de construção de matrizes fixas 2x2, 3x3, 4x3 e 4x4, além da tabela fx16 FX_SinCosTable_, das consultas FX_SinIdx/FX_CosIdx e da multiplicação fx32 FX_MulFunc, sem trazer o renderer do Eidos. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. A unidade original `src/coins.c` é compilada para o host em um crate isolado. O layout de `PlayerSave` é medido no C upstream por `sizeof`, `_Alignof` e `offsetof` e comparado com uma representação Rust; os testes confirmam 44 bytes de tamanho, alinhamento 4 e o campo `coins` no offset 36 em Linux/Windows. `PlayerSaveView` lê e atualiza somente esse campo em uma página já isolada, e `GameRuntime` aceita essa página na fase de carregamento. O validador de footer/CRC16 de blocos Normal/Boxes já reconstruídos e o construtor Rust do mapa de páginas/blocos a partir de tamanhos brutos fornecidos estão implementados com fixtures sintéticas. Ainda faltam obter os tamanhos das 38 funções `sizeFunc` reais, ler o save bruto, reconstruir setores, selecionar as cópias primária/backup e persistir transacionalmente. **Não existe ainda uma build nativa jogável, renderer completo, áudio ou APK.** Consulte [SAVE_DATA_INTEGRATION_AUDIT.md](docs/SAVE_DATA_INTEGRATION_AUDIT.md).
+O novo crate `arkeon-ds-services` inicia a fundação de memória hospedeira com arenas de capacidade fixa, heaps aninhados, alocação low/high e handles validados; essa base ainda não expõe ponteiros C nem substitui a ABI NitroSDK/NNS. A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão limitada de LZ10/LZ11, Huffman 4/8 bits e RLE, parser genérico de seções Nitro e leitores NCGR/NCLR com metadados e acesso zero-copy a pixels e cores, expansão de índices 4bpp/8bpp e mapa PMCP. O crate arkeon-ds-sdk-compat reutiliza, com atribuição MIT, primitivas MI genéricas do Eidos e fornece implementações próprias para as variantes Fast do SDK. A camada também incorpora rotinas genéricas de construção de matrizes fixas 2x2, 3x3, 4x3 e 4x4, além da tabela fx16 FX_SinCosTable_, das consultas FX_SinIdx/FX_CosIdx e da multiplicação fx32 FX_MulFunc, sem trazer o renderer do Eidos. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. A unidade original `src/coins.c` é compilada para o host em um crate isolado. O layout de `PlayerSave` é medido no C upstream por `sizeof`, `_Alignof` e `offsetof` e comparado com uma representação Rust; os testes confirmam 44 bytes de tamanho, alinhamento 4 e o campo `coins` no offset 36 em Linux/Windows. `PlayerSaveView` lê e atualiza somente esse campo em uma página já isolada, e `GameRuntime` aceita essa página na fase de carregamento. O validador de footer/CRC16 de blocos Normal/Boxes já reconstruídos e o construtor Rust do mapa de páginas/blocos a partir de tamanhos brutos fornecidos estão implementados com fixtures sintéticas. Ainda faltam obter os tamanhos das 38 funções `sizeFunc` reais, ler o save bruto, reconstruir setores, selecionar as cópias primária/backup e persistir transacionalmente. **Não existe ainda uma build nativa jogável, renderer completo, áudio ou APK.** Consulte [SAVE_DATA_INTEGRATION_AUDIT.md](docs/SAVE_DATA_INTEGRATION_AUDIT.md).
 
 ## Estrutura
 
@@ -53,6 +53,7 @@ Arkeon/
 ├── crates/
 │   ├── engine/                  # Ciclo de vida e runtime inicial
 │   ├── ds-sdk-compat/          # Compatibilidade MI e matrizes fixas do NitroSDK
+│   ├── ds-services/             # Arenas e heaps hospedeiros (sem ABI C nesta etapa)
 │   ├── ffi-probe/               # Fixture sintética para testar a ABI C/Rust
 │   ├── pokeplatinum/            # Unidade C upstream compilada para host
 │   ├── renderer/                # Renderer 2D por software: paletas BGR555, BG em modo texto, sprites OBJ e composição por prioridade
@@ -68,8 +69,9 @@ Arkeon/
 │   ├── HOST_C_PROBE.md
 │   ├── NATIVE_PORT_MODEL.md
 │   ├── REFERENCES.md
-│   └── ROADMAP.md
-│   └── HUFFMAN_FORMAT.md
+│   ├── ROADMAP.md
+│   ├── HUFFMAN_FORMAT.md
+│   └── HEAP_SERVICE.md
 ├── tools/icon-generator/        # Gerador Rust do emblema SVG
 ├── .github/workflows/           # Verificações automáticas
 ├── Cargo.toml
