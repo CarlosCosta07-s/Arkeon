@@ -23,12 +23,27 @@ typedef struct {
     int32_t elements[12];
 } MtxFx43;
 
+typedef struct {
+    int32_t elements[16];
+} MtxFx44;
+
 void MTX_Rot22_(MtxFx22 *destination, int32_t sin_value, int32_t cos_value);
 void MTX_RotX33_(MtxFx33 *destination, int32_t sin_value, int32_t cos_value);
 void MTX_RotY33_(MtxFx33 *destination, int32_t sin_value, int32_t cos_value);
 void MTX_RotZ33_(MtxFx33 *destination, int32_t sin_value, int32_t cos_value);
 void MTX_RotY43_(MtxFx43 *destination, int32_t sin_value, int32_t cos_value);
 void MTX_Scale43_(MtxFx43 *destination, int32_t x, int32_t y, int32_t z);
+void MTX_Identity22_(MtxFx22 *destination);
+void MTX_Identity33_(MtxFx33 *destination);
+void MTX_Identity43_(MtxFx43 *destination);
+void MTX_Identity44_(MtxFx44 *destination);
+void MTX_RotX43_(MtxFx43 *destination, int32_t sin_value, int32_t cos_value);
+void MTX_Copy44To43_(const MtxFx44 *source, MtxFx43 *destination);
+
+void func_0207ADC4(void *destination);
+void func_0207B598(void *destination);
+void func_0207BDB4(void *destination);
+void func_0207BDE0(const void *source, void *destination);
 
 #ifdef __cplusplus
 }

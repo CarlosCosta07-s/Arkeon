@@ -26,7 +26,11 @@ O arquivo src/mtx.c contém as funções genéricas de construção de matrizes 
 - sdk/asm/MTX_RotZ33_.c
 - sdk/asm/MTX_RotY43_.c
 - sdk/asm/MTX_Scale43_.c
+- sdk/asm/func_0207ADC4.c
+- sdk/asm/func_0207B598.c
+- sdk/asm/func_0207BDB4.c
+- sdk/asm/func_0207BDE0.c
 
-Os tipos MtxFx22/MtxFx33/MtxFx43 foram declarados localmente com o mesmo armazenamento contíguo de fx32 do SDK, sem copiar os headers de terceiros.
+Os tipos MtxFx22/MtxFx33/MtxFx43/MtxFx44 foram declarados localmente com o mesmo armazenamento contíguo de fx32 do SDK, sem copiar os headers de terceiros. MTX_Identity22_ e MTX_RotX43_ foram implementadas independentemente pelo Arkeon a partir do layout e das convenções das matrizes relacionadas.
 
 As rotinas MI_CpuCopyFast, MI_CpuFillFast e MI_CpuClearFast foram implementadas independentemente pelo Arkeon com base no contrato público de alinhamento e tamanho da documentação do SDK; não são cópias do NitroSDK.

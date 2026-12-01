@@ -20,6 +20,14 @@ pub struct MtxFx33 {
     pub elements: [i32; 9],
 }
 
+/// Matriz 4x4 em ponto fixo 20.12, armazenada em ordem de linhas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct MtxFx44 {
+    /// Dezesseis valores contíguos na ordem das linhas do SDK.
+    pub elements: [i32; 16],
+}
+
 /// Matriz afim 4x3 em ponto fixo 20.12, armazenada em ordem de linhas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
@@ -76,9 +84,58 @@ pub fn mtx_scale43(x: i32, y: i32, z: i32) -> MtxFx43 {
     matrix
 }
 
+
+/// Constrói a matriz identidade 2x2.
+#[must_use]
+pub fn mtx_identity22() -> MtxFx22 {
+    let mut matrix = MtxFx22 { elements: [0; 4] };
+    ffi::identity22(&mut matrix);
+    matrix
+}
+
+/// Constrói a matriz identidade 3x3.
+#[must_use]
+pub fn mtx_identity33() -> MtxFx33 {
+    let mut matrix = MtxFx33 { elements: [0; 9] };
+    ffi::identity33(&mut matrix);
+    matrix
+}
+
+/// Constrói a matriz identidade afim 4x3.
+#[must_use]
+pub fn mtx_identity43() -> MtxFx43 {
+    let mut matrix = MtxFx43 { elements: [0; 12] };
+    ffi::identity43(&mut matrix);
+    matrix
+}
+
+/// Constrói a matriz identidade 4x4.
+#[must_use]
+pub fn mtx_identity44() -> MtxFx44 {
+    let mut matrix = MtxFx44 { elements: [0; 16] };
+    ffi::identity44(&mut matrix);
+    matrix
+}
+
+/// Constrói uma matriz afim 4x3 de rotação ao redor do eixo X.
+#[must_use]
+pub fn mtx_rot_x43(sin_value: i32, cos_value: i32) -> MtxFx43 {
+    let mut matrix = MtxFx43 { elements: [0; 12] };
+    ffi::rot_x43(&mut matrix, sin_value, cos_value);
+    matrix
+}
+
+/// Copia os três primeiros elementos de cada linha de uma matriz 4x4 para 4x3.
+#[must_use]
+pub fn mtx_copy44_to43(source: &MtxFx44) -> MtxFx43 {
+    let mut matrix = MtxFx43 { elements: [0; 12] };
+    ffi::copy44_to43(source, &mut matrix);
+    matrix
+}
+
 #[allow(unsafe_code)]
 mod ffi {
-    use super::{MtxFx22, MtxFx33, MtxFx43};
+    use super::{MtxFx22, MtxFx33, MtxFx43, MtxFx44};
 
     unsafe extern "C" {
         fn MTX_Rot22_(destination: *mut MtxFx22, sin_value: i32, cos_value: i32);
@@ -87,6 +144,42 @@ mod ffi {
         fn MTX_RotZ33_(destination: *mut MtxFx33, sin_value: i32, cos_value: i32);
         fn MTX_RotY43_(destination: *mut MtxFx43, sin_value: i32, cos_value: i32);
         fn MTX_Scale43_(destination: *mut MtxFx43, x: i32, y: i32, z: i32);
+        fn MTX_Identity22_(destination: *mut MtxFx22);
+        fn MTX_Identity33_(destination: *mut MtxFx33);
+        fn MTX_Identity43_(destination: *mut MtxFx43);
+        fn MTX_Identity44_(destination: *mut MtxFx44);
+        fn MTX_RotX43_(destination: *mut MtxFx43, sin_value: i32, cos_value: i32);
+        fn MTX_Copy44To43_(source: *const MtxFx44, destination: *mut MtxFx43);
+    }
+
+    pub(super) fn identity22(destination: &mut MtxFx22) {
+        // SAFETY: destination possui layout repr(C) com quatro fx32 contíguos.
+        unsafe { MTX_Identity22_(destination) }
+    }
+
+    pub(super) fn identity33(destination: &mut MtxFx33) {
+        // SAFETY: destination possui layout repr(C) com nove fx32 contíguos.
+        unsafe { MTX_Identity33_(destination) }
+    }
+
+    pub(super) fn identity43(destination: &mut MtxFx43) {
+        // SAFETY: destination possui layout repr(C) com doze fx32 contíguos.
+        unsafe { MTX_Identity43_(destination) }
+    }
+
+    pub(super) fn identity44(destination: &mut MtxFx44) {
+        // SAFETY: destination possui layout repr(C) com dezesseis fx32 contíguos.
+        unsafe { MTX_Identity44_(destination) }
+    }
+
+    pub(super) fn rot_x43(destination: &mut MtxFx43, sin_value: i32, cos_value: i32) {
+        // SAFETY: destination possui layout repr(C) com doze fx32 contíguos.
+        unsafe { MTX_RotX43_(destination, sin_value, cos_value) }
+    }
+
+    pub(super) fn copy44_to43(source: &MtxFx44, destination: &mut MtxFx43) {
+        // SAFETY: os tipos possuem matrizes fx32 contíguas nos tamanhos declarados.
+        unsafe { MTX_Copy44To43_(source, destination) }
     }
 
     pub(super) fn rot22(destination: &mut MtxFx22, sin_value: i32, cos_value: i32) {
@@ -122,7 +215,11 @@ mod ffi {
 
 #[cfg(test)]
 mod tests {
-    use super::{mtx_rot22, mtx_rot_x33, mtx_rot_y33, mtx_rot_y43, mtx_rot_z33, mtx_scale43};
+    use super::{
+        mtx_copy44_to43, mtx_identity22, mtx_identity33, mtx_identity43, mtx_identity44,
+        mtx_rot22, mtx_rot_x33, mtx_rot_x43, mtx_rot_y33, mtx_rot_y43, mtx_rot_z33, mtx_scale43,
+        MtxFx44,
+    };
 
     const ONE: i32 = 0x1000;
 
@@ -166,6 +263,40 @@ mod tests {
         assert_eq!(
             mtx_rot_y43(0x200, 0x300).elements,
             [0x300, 0, -0x200, 0, ONE, 0, 0x200, 0, 0x300, 0, 0, 0]
+        );
+    }
+
+
+    #[test]
+    fn identity_matrices_use_the_sdk_diagonal_positions() {
+        assert_eq!(mtx_identity22().elements, [ONE, 0, 0, ONE]);
+        assert_eq!(mtx_identity33().elements, [ONE, 0, 0, 0, ONE, 0, 0, 0, ONE]);
+        assert_eq!(
+            mtx_identity43().elements,
+            [ONE, 0, 0, 0, ONE, 0, 0, 0, ONE, 0, 0, 0]
+        );
+        assert_eq!(
+            mtx_identity44().elements,
+            [ONE, 0, 0, 0, 0, ONE, 0, 0, 0, 0, ONE, 0, 0, 0, 0, ONE]
+        );
+    }
+
+    #[test]
+    fn rotation_x43_has_zero_translation() {
+        assert_eq!(
+            mtx_rot_x43(0x200, 0x300).elements,
+            [ONE, 0, 0, 0, 0x300, 0x200, 0, -0x200, 0x300, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn copy44_to43_drops_the_fourth_element_of_each_row() {
+        let source = MtxFx44 {
+            elements: [1, 2, 3, 99, 4, 5, 6, 99, 7, 8, 9, 99, 10, 11, 12, 99],
+        };
+        assert_eq!(
+            mtx_copy44_to43(&source).elements,
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
         );
     }
 

@@ -3,6 +3,13 @@
 //! O crate mantém os símbolos C internos do SDK para futuras unidades do jogo
 //! e oferece wrappers Rust seguros que verificam tamanho e alinhamento.
 
+mod mtx;
+pub use mtx::{
+    mtx_copy44_to43, mtx_identity22, mtx_identity33, mtx_identity43, mtx_identity44, mtx_rot22,
+    mtx_rot_x33, mtx_rot_x43, mtx_rot_y33, mtx_rot_y43, mtx_rot_z33, mtx_scale43, MtxFx22,
+    MtxFx33, MtxFx43, MtxFx44,
+};
+
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 

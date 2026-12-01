@@ -32,8 +32,14 @@ Fonte: Project-Holon/eidos, revisão 5206f0a8fbfbf7aeea1975ebb43c7e030b3fc943; l
 | MTX_RotZ33_ | Matriz 3x3 de rotação no eixo Z |
 | MTX_RotY43_ | Matriz afim 4x3 de rotação no eixo Y |
 | MTX_Scale43_ | Matriz afim 4x3 de escala |
+| MTX_Identity33_ / func_0207ADC4 | Identidade 3x3 |
+| MTX_Identity43_ / func_0207B598 | Identidade afim 4x3 |
+| MTX_Identity44_ / func_0207BDB4 | Identidade 4x4 |
+| MTX_Copy44To43_ / func_0207BDE0 | Conversão 4x4 para 4x3, descartando a quarta coluna |
 
 Os valores são fx32 20.12 e a identidade usa 0x1000. As implementações preservam a negação em aritmética sem sinal, inclusive o caso de INT32_MIN. A inspeção dos headers públicos do NitroSDK confirmou que MTX_Rot22/RotX33/RotY33/RotZ33/RotY43/Scale43 encaminham para estes símbolos com sufixo underscore; portanto, a ligação atende aos nomes internos chamados pelas unidades C do jogo.
+
+Também foram acrescentadas as identidades 2x2/3x3/4x3/4x4, a rotação X 4x3 e a conversão 4x4 para 4x3. Identity33/43/44 e Copy44To43 vêm do Eidos MIT; Identity22 e RotX43 foram escritas pelo Arkeon com base no layout e nas convenções das matrizes relacionadas.
 
 Não foram importados renderer, projeção, concatenação, multiplicação de vetores, seno, cosseno ou funções trigonométricas.
 

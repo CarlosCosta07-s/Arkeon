@@ -109,3 +109,111 @@ void MTX_Scale43_(MtxFx43 *destination, int32_t x, int32_t y, int32_t z)
     matrix[4] = (uint32_t)y;
     matrix[8] = (uint32_t)z;
 }
+
+
+/*
+ * Additional generic matrix operations derived from Project-Holon/eidos:
+ *   sdk/asm/func_0207ADC4.c (MTX_Identity33_)
+ *   sdk/asm/func_0207B598.c (MTX_Identity43_)
+ *   sdk/asm/func_0207BDB4.c (MTX_Identity44_)
+ *   sdk/asm/func_0207BDE0.c (MTX_Copy44To43_)
+ *
+ * Copyright (c) 2026 Oukil Ilias. Used under the MIT License.
+ * Full notice: LICENSES/EIDOS-MIT.txt
+ *
+ * Arkeon-only additions: Identity22 and RotX43 are implemented independently
+ * from the generic matrix layouts and the corresponding SDK axis convention.
+ */
+
+void MTX_Identity22_(MtxFx22 *destination)
+{
+    uint32_t *matrix = (uint32_t *)destination->elements;
+
+    matrix[0] = FX32_ONE;
+    matrix[1] = 0;
+    matrix[2] = 0;
+    matrix[3] = FX32_ONE;
+}
+
+void MTX_Identity33_(MtxFx33 *destination)
+{
+    uint32_t *matrix = (uint32_t *)destination->elements;
+    uint32_t index;
+
+    for (index = 0; index < 9u; index++) {
+        matrix[index] = (index % 4u == 0u) ? FX32_ONE : 0u;
+    }
+}
+
+void MTX_Identity43_(MtxFx43 *destination)
+{
+    uint32_t *matrix = (uint32_t *)destination->elements;
+    uint32_t index;
+
+    for (index = 0; index < 12u; index++) {
+        matrix[index] = (index == 0u || index == 4u || index == 8u)
+            ? FX32_ONE : 0u;
+    }
+}
+
+void MTX_Identity44_(MtxFx44 *destination)
+{
+    uint32_t *matrix = (uint32_t *)destination->elements;
+    uint32_t index;
+
+    for (index = 0; index < 16u; index++) {
+        matrix[index] = (index % 5u == 0u) ? FX32_ONE : 0u;
+    }
+}
+
+void MTX_RotX43_(MtxFx43 *destination, int32_t sin_value, int32_t cos_value)
+{
+    uint32_t *matrix = (uint32_t *)destination->elements;
+
+    matrix[0] = FX32_ONE;
+    matrix[1] = 0;
+    matrix[2] = 0;
+    matrix[3] = 0;
+    matrix[4] = (uint32_t)cos_value;
+    matrix[5] = (uint32_t)sin_value;
+    matrix[6] = 0;
+    matrix[7] = 0u - (uint32_t)sin_value;
+    matrix[8] = (uint32_t)cos_value;
+    matrix[9] = 0;
+    matrix[10] = 0;
+    matrix[11] = 0;
+}
+
+void MTX_Copy44To43_(const MtxFx44 *source, MtxFx43 *destination)
+{
+    const uint32_t *input = (const uint32_t *)source->elements;
+    uint32_t *output = (uint32_t *)destination->elements;
+    uint32_t row;
+    uint32_t column;
+
+    for (row = 0; row < 4u; row++) {
+        for (column = 0; column < 3u; column++) {
+            output[row * 3u + column] = input[row * 4u + column];
+        }
+    }
+}
+
+void func_0207ADC4(void *destination)
+{
+    MTX_Identity33_((MtxFx33 *)destination);
+}
+
+void func_0207B598(void *destination)
+{
+    MTX_Identity43_((MtxFx43 *)destination);
+}
+
+void func_0207BDB4(void *destination)
+{
+    MTX_Identity44_((MtxFx44 *)destination);
+}
+
+void func_0207BDE0(const void *source, void *destination)
+{
+    MTX_Copy44To43_((const MtxFx44 *)source, (MtxFx43 *)destination);
+}
