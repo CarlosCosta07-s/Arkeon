@@ -1,8 +1,8 @@
 //! Deterministic host arenas and nested heaps.
 //!
 //! Handles remain opaque: this layer deliberately does not expose C pointers.
-//! Arena storage has an explicit physical alignment guarantee, but the exact
-//! SDK ABI must be implemented before native game units may call these services.
+//! A later FFI adapter must provide physically aligned backing storage and the
+//! exact SDK ABI before native game units may call these services.
 
 use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
@@ -84,9 +84,8 @@ impl HeapAllocation {
 
     /// Returns the byte offset inside the arena.
     ///
-    /// This is an offset, not a native pointer. The containing arena exposes
-    /// an explicit physical alignment guarantee, and requests are checked
-    /// against it before offsets are assigned.
+    /// This is an offset, not a native pointer. The byte backing store is not
+    /// guaranteed to have the physical alignment required by a future C ABI.
     #[must_use]
     pub const fn offset_in_arena(self) -> usize {
         self.arena_offset
@@ -447,7 +446,8 @@ impl MemoryManager {
         if !alignment.is_power_of_two() {
             return Err(MemoryError::InvalidAlignment(alignment));
         }
-        self.arenas.insert(id, Arena::new(capacity, alignment)?);
+        self.arenas
+            .insert(id, Arena::new(capacity, alignment)?);
         Ok(())
     }
 
@@ -723,7 +723,7 @@ impl MemoryManager {
     pub fn arena_capacity(&self, id: ArenaId) -> Result<usize, MemoryError> {
         self.arenas
             .get(&id)
-            .map(|arena| arena.storage.capacity())
+            .map(|arena| arena.storage.len())
             .ok_or(MemoryError::UnknownArena(id))
     }
 
@@ -893,12 +893,7 @@ mod tests {
         let allocation = manager
             .allocate(HeapId::new(1), 73, 256, AllocationDirection::High)
             .expect("256-byte aligned allocation");
-        let base = manager
-            .arenas
-            .get(&ArenaId::new(0))
-            .unwrap()
-            .storage
-            .address();
+        let base = manager.arenas.get(&ArenaId::new(0)).unwrap().storage.address();
         assert_eq!((base + allocation.offset_in_arena()) % 256, 0);
     }
 

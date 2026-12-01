@@ -52,15 +52,14 @@ O gerenciador exige acesso exclusivo por `&mut self`. A política de sincroniza�
 
 Esta etapa ainda não fornece:
 
-- ponteiros C ou símbolos ABI como `OS_AllocFromHeap`, `OS_FreeToHeap`, `OS_CreateHeap` ou `NNS_FndAllocFromExpHeapEx`;
-- ponteiros C ou símbolos ABI; o backing possui alinhamento físico configurável (64 bytes por padrão), mas isso não define por si só o contrato ABI de cada chamador;
+- ponteiros C ou símbolos ABI como `OS_AllocFromHeap`, `OS_FreeToHeap`, `OS_CreateHeap` ou `NNS_FndAllocFromExpHeapEx`; o backing possui alinhamento físico configurável (64 bytes por padrão), mas isso ainda não define o contrato ABI de cada chamador;
 - equivalência integral com o `MemoryBlock` do upstream: o wrapper modela o comprimento de 16 bytes e o byte do heap ID no offset 12, mas ainda não espelha o bitfield C completo nem expõe o header como ponteiro;
 - equivalência com políticas, coalescência, resizing, allocator callbacks ou estatísticas do NNS ExpHeap;
 - arenas Main/MainEx e cursores OS de alocação baixa/alta;
 - heap atual por arena/thread, desativação de interrupções, IRQ ou scheduler;
 - criação completa da tabela de heaps de Platinum a partir dos parâmetros originais.
 
-A API usa offsets e handles em vez de ponteiros para manter a propriedade verificável e não afirmar alinhamento físico inexistente. A futura ponte C deverá introduzir backing storage explicitamente alinhado, manter o metadado de propriedade compatível com o jogo, validar os contratos de cada símbolo e limitar `unsafe` a uma fronteira privada com testes de ABI.
+A API pública continua usando offsets e handles em vez de ponteiros crus para manter a propriedade verificável. O backing já possui alinhamento físico explícito e endereço estável; a futura ponte C poderá consumi-lo somente dentro de uma fronteira privada, com duração de ponteiros controlada, metadados de propriedade compatíveis com o jogo, contrato exato de cada símbolo e testes de ABI. A existência do backing alinhado não significa que a ABI do NitroSDK/NitroSystem já esteja implementada.
 
 ## Próximos passos
 
