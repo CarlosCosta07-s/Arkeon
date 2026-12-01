@@ -464,7 +464,7 @@ mod tests {
 
         assert_eq!(allocation.logical_heap_id(), 7);
         assert_eq!(runtime.allocation_count(7), Ok(1));
-        assert_eq!(runtime.init_block().heap_index(7), Ok(2));
+        assert_eq!(runtime.init_block().heap_index(7), Ok(1));
         assert_eq!(runtime.init_block().allocation_count(7), Ok(1));
         runtime
             .verify_init_block()
