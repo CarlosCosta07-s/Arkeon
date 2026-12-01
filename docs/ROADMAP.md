@@ -1,64 +1,79 @@
 # Plano de desenvolvimento
 
-O plano prioriza fatias pequenas que possam ser verificadas sem precisar implementar o jogo inteiro antes do primeiro teste.
+A prioridade é seguir o modelo de port nativo orientado por descompilação do Eidos, adaptado para Platinum. Cada etapa deve produzir uma fatia testável sem declarar que o jogo está funcional antes de comprovar isso.
 
 ## Fase 0 — Fundação
 
-- [x] Definir identidade e árvore de diretórios.
+- [x] Definir identidade e estrutura do repositório.
 - [x] Criar workspace Rust.
 - [x] Implementar leitura inicial do cabeçalho NDS e validação CRC16.
-- [x] Identificar códigos `CPUE` e `CPUF`.
-- [x] Criar ciclo de vida testável do motor.
+- [x] Identificar códigos regionais `CPUE` e `CPUF`.
+- [x] Criar ciclo de vida inicial do motor.
 - [x] Gerar emblema vetorial por código.
+- [x] Exibir o emblema na página inicial do GitHub via README.
 - [x] Definir política para ROM e dados extraídos.
+- [x] Adotar oficialmente a arquitetura de port nativo guiado por descompilação.
 
-## Fase 1 — Cartucho e formatos
+## Fase 1 — Viabilidade da integração nativa
 
-- [ ] Leitura de NitroFS por FAT/FNT, com validação de intervalos e limites.
-- [ ] Leitura de arquivos NARC e membros sem extração indiscriminada.
-- [ ] Cache local versionado e verificável, fora do diretório do projeto.
-- [ ] Identificação de revisões por hashes conhecidos e metadados consistentes.
-- [ ] Testes negativos: arquivo truncado, offsets inválidos, sobreposição e tamanhos excessivos.
+- [ ] Fixar a revisão de referência da descompilação e documentar a origem dos arquivos.
+- [ ] Esclarecer licença e permissão de uso antes de integrar fontes externas.
+- [ ] Inventariar os módulos C, assembly, bibliotecas e serviços NitroSDK necessários ao boot.
+- [ ] Separar unidades de código de jogo de chamadas de SO/hardware.
+- [ ] Selecionar uma unidade pequena e sem efeitos colaterais para prova de compilação host.
+- [ ] Definir ABI C/Rust estável e geração/verificação de cabeçalhos.
+- [ ] Registrar incompatibilidades Metrowerks/ARM e soluções na camada hospedeira.
+- [ ] Garantir que a build host não gere ROM Nintendo DS nem utilize toolchain ARM como executável final.
 
-## Fase 2 — Dados visuais e primeira cena
+## Fase 2 — Serviços hospedeiros e boot
 
-- [ ] Decodificação independente de paletas, tiles e mapas 2D.
-- [ ] Decodificação de modelos e texturas 3D necessários à cena inicial.
-- [ ] Câmera, transformações e composição de telas.
-- [ ] Primeira cena reproduzida a partir de dados fornecidos pelo usuário.
-- [ ] Capturas de teste com fixtures sintéticas.
+- [ ] Serviços básicos de memória e heap.
+- [ ] Relógio, temporizadores, scheduler e ciclo de frames.
+- [ ] Serviços de arquivos e acesso aos dados locais.
+- [ ] Interrupções, IPC e estados necessários para o caminho de boot.
+- [ ] Stubs explícitos para símbolos ainda não integrados; nenhum stub pode simular sucesso.
+- [ ] Primeiro executável host com uma unidade real de código de jogo, quando permitido.
+- [ ] Logs de diagnóstico para símbolo/serviço não implementado.
 
-## Fase 3 — Campo e eventos
+## Fase 3 — Cartucho e dados
 
-- [ ] Colisão, alturas e comportamento dos tiles.
-- [ ] Movimento do jogador e transições de mapa.
-- [ ] Objetos, NPCs, diálogos, gatilhos e warps.
-- [ ] VM de scripts própria, documentada e testada por opcode.
-- [ ] Ciclo de tempo e clima.
+- [ ] Leitor NitroFS/FAT/FNT com validação de limites.
+- [ ] Leitor NARC e acesso a membros sob demanda.
+- [ ] Cache local versionado, verificável e fora da árvore Git.
+- [ ] Validação de identidade/revisão antes da preparação dos dados.
+- [ ] Pipeline de extração privada sem assets no Git, CI ou releases.
+- [ ] Testes negativos: truncamento, offsets inválidos, sobreposição e tamanhos excessivos.
 
-## Fase 4 — Sistemas de jogo
+## Fase 4 — Hardware hospedeiro, imagem e áudio
 
-- [ ] Dados de Pokémon, itens, golpes e treinadores.
+- [ ] Camada de memória/registradores necessária aos módulos integrados.
+- [ ] Serviço de composição 2D, sprites, paletas e janelas.
+- [ ] Caminho 3D, geometria, câmeras, modelos e texturas.
+- [ ] Apresentação das duas telas com layout adaptável.
+- [ ] Serviços de áudio e reprodução dos formatos utilizados pelo jogo.
+- [ ] Primeiro boot visual, com captura e logs reproduzíveis.
+
+## Fase 5 — Progressão funcional
+
+- [ ] Carregamento do jogo após o boot inicial.
+- [ ] Campo, colisão, movimento e transições.
+- [ ] Objetos, NPCs, diálogos, gatilhos e eventos.
 - [ ] Menus, equipe, mochila, Pokédex e armazenamento.
-- [ ] Encontros e sistema de batalha.
-- [ ] Salvamento compatível e recuperação de arquivos corrompidos.
+- [ ] Encontros, batalhas e progressão.
+- [ ] Salvamento e recuperação de dados corrompidos.
 
-## Fase 5 — Áudio, interface e acabamento
+A lógica dessas áreas deve vir, sempre que possível, das unidades de código do jogo integradas ao host, e não de uma VM paralela escrita para reproduzir manualmente os scripts.
 
-- [ ] Sequenciador e mixer para os formatos de áudio necessários.
-- [ ] Interface do aplicativo e configurações.
-- [ ] Layout de telas e controles remapeáveis.
-- [ ] Controles táteis, orientação e ciclo de pausa/resume no Android.
-- [ ] Diagnóstico de falhas e logs úteis para o usuário.
+## Fase 6 — Plataforma e distribuição
 
-## Fase 6 — Distribuição multiplataforma
-
+- [ ] Interface nativa de aplicativo e configurações no PC.
+- [ ] Entrada por teclado/controle e mapeamento para as entradas do jogo.
+- [ ] Android arm64: ciclo de vida, toque, pausa/resume, armazenamento e APK.
 - [ ] Build e smoke test Windows x64.
 - [ ] Build e smoke test Linux x64.
 - [ ] Build e smoke test Android arm64 em dispositivo real.
-- [ ] Instaladores/pacotes sem ROM e sem dados do jogo.
-- [ ] Documentação de instalação, compatibilidade e limitações.
+- [ ] Pacotes sem ROM e sem dados extraídos.
 
 ## Critério de conclusão
 
-Um item só passa para concluído quando existe implementação, teste reproduzível e documentação atualizada. Capturas, compilações isoladas ou uma tela de demonstração não comprovam o funcionamento completo de um subsistema.
+Um item só passa para concluído com implementação, testes reproduzíveis e documentação. Uma unidade compilada não representa um jogo funcional; um boot visual não representa progressão completa; uma build sem teste em dispositivo não comprova suporte à plataforma.

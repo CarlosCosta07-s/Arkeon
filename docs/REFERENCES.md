@@ -1,55 +1,61 @@
 # Referências técnicas e limites de utilização
 
-As referências abaixo orientam decisões de arquitetura e pesquisa. Elas não autorizam copiar código, ativos ou dados de jogo para Arkeon. Cada implementação será escrita de forma independente, com documentação de origem para fatos técnicos e testes próprios.
+A hierarquia de referências do Arkeon está definida: **Eidos é a referência principal de arquitetura; pret/pokeplatinum é a fonte técnica candidata do jogo-alvo; OpenPlatinum é uma referência complementar de sistemas e formatos.** Nenhum código do Eidos ou do OpenPlatinum será copiado ou transplantado.
 
-## Project Holon — Eidos
+## Project Holon — Eidos (referência principal)
 
 **Repositório:** https://github.com/Project-Holon/eidos  
-**Tipo:** port nativo de Pokémon Black/White, construído sobre a decompilação Aletheia.
+**Tipo:** port nativo de Pokémon Black/White baseado na descompilação Aletheia.
 
-Pontos úteis para estudar:
+A documentação de arquitetura do Eidos descreve um modelo de integração que combina unidades de código descompiladas compiladas para o host, uma camada própria que ocupa o lugar de serviços do SDK do DS, stubs explícitos para funções ainda não integradas e um engine hospedeiro separado em sistemas 2D, 3D, áudio, frame e plataforma.
 
-- separação entre código de jogo, camada compatível com serviços do DS e hardware gráfico/áudio;
-- distinção entre runtime, frame loop, scheduler, renderização e camada de plataforma;
-- carregamento da ROM fornecida pelo usuário e armazenamento de saves em diretórios próprios do sistema;
-- suporte documentado a Windows, macOS, Linux, Android e iOS;
-- testes headless para partes do runtime.
+É essa direção que Arkeon deseja seguir:
 
-**Limite:** Eidos é de Pokémon Black/White e compila código decompilado correspondente ao jogo original. Arkeon é uma reimplementação independente de Platinum: não copiará seus fontes, shims nem seu mecanismo de compilação de código de jogo.
+- compilar código de jogo compatível para a arquitetura hospedeira, sem executar instruções ARM;
+- manter a origem do código de jogo separada das implementações de plataforma;
+- criar serviços e shims próprios para as APIs e estruturas de hardware necessárias;
+- separar engine, renderer, áudio e integração de plataforma;
+- testar partes do runtime sem janela e sem ROM, sempre que possível;
+- carregar os dados da cópia do jogo fornecida pelo usuário em diretórios privados.
 
-## OpenPlatinum
+**Limite:** Eidos é de Pokémon Black/White. Seu código, shims, ferramentas específicas e assets não serão usados por Arkeon. A arquitetura será adaptada independentemente para Platinum.
 
-**Repositório:** https://github.com/shinzarou-eng/OpenPlatinum  
-**Tipo:** reimplementação nativa de Pokémon Platinum em C++17, SDL3 e OpenGL.
-
-Pontos úteis para estudar:
-
-- reconstrução de um motor a partir dos formatos do cartucho;
-- organização por subsistemas, como mapas, colisão, scripts, textos, modelos, áudio, batalhas e menus;
-- uso de uma VM própria para eventos do jogo;
-- tratamento de dados em tempo de execução a partir da ROM do usuário;
-- documentação do estado e da cobertura funcional por subsistema.
-
-**Limite:** a implementação publicada é C++17 e sua documentação lista builds para Windows e macOS; isso não comprova suporte Android. Arkeon usará Rust e terá camadas de plataforma próprias. Não copiará seu código ou recursos.
-
-## pret — pokeplatinum
+## pret — pokeplatinum (fonte técnica candidata do jogo)
 
 **Repositório:** https://github.com/pret/pokeplatinum  
-**Tipo:** projeto de descompilação de Pokémon Platinum para Nintendo DS.
+**Tipo:** descompilação em andamento de Pokémon Platinum.
 
-O ZIP fornecido durante esta conversa contém documentação técnica sobre formatos e sistemas, além da árvore da descompilação. A referência será usada para entender comportamento, nomes de subsistemas e formatos. O conteúdo da descompilação não será incorporado ao Arkeon.
+O ZIP fornecido nesta conversa contém a árvore de fontes e documentação do projeto. O README a descreve como uma descompilação WIP e informa duas revisões americanas. O sistema de build incluído usa uma toolchain Metrowerks e dependências NitroSDK/NitroSystem/NitroWiFi/NitroDWC para produzir uma ROM DS; não é uma build nativa para PC ou Android.
 
-O README do projeto informa identificadores SHA-1 das revisões americanas Rev. 0 e Rev. 1. O arquivo fornecido pelo usuário foi verificado localmente como `CPUE`, revisão 1, e seu SHA-1 (`0862ec35b24de5c7e2dcb88c9eea0873110d755c`) corresponde ao identificador publicado para a Rev. 1. Esse hash é usado apenas para identificar a amostra fornecida; o arquivo não é armazenado no projeto.
+Essa diferença é central: para seguir o caminho do Eidos, Arkeon precisará de uma configuração hospedeira separada, selecionar unidades que possam ser compiladas para o host e substituir os serviços de hardware/OS necessários por implementações próprias.
 
-**Limite:** o repositório de descompilação não é um motor nativo multiplataforma pronto. Suas fontes e dados não serão copiados. Os documentos técnicos serão tratados como referência de comportamento e formato.
+**Licença:** no momento da inspeção do repositório e do ZIP fornecido, o GitHub não indicava uma licença geral e não havia arquivo LICENSE na raiz do arquivo. Isso não é autorização de uso. Portanto, nenhuma fonte desse projeto será copiada ou incorporada ao Arkeon até que os termos de uso e a permissão para integração estejam esclarecidos.
 
-## Regra de proveniência
+O ZIP fornecido corresponde à árvore de fontes consultada, mas seu conteúdo não será armazenado no repositório Arkeon. A ROM do usuário também não será versionada.
 
-Toda funcionalidade baseada em observação externa deve registrar:
+## OpenPlatinum (referência complementar)
 
-- documento ou especificação consultada;
-- formato, sistema ou comportamento observado;
-- como a implementação Arkeon foi escrita independentemente;
-- testes sintéticos que confirmam a interpretação.
+**Repositório:** https://github.com/shinzarou-eng/OpenPlatinum  
+**Tipo:** engine nativo de Pokémon Platinum em C++17, SDL3 e OpenGL.
 
-Uma semelhança arquitetural não deve ser descrita como código compartilhado ou compatibilidade comprovada.
+Pontos úteis para pesquisa:
+
+- leitura de FAT/FNT, NitroFS e arquivos NARC;
+- estrutura de mapas, colisão, scripts e texto;
+- modelos, texturas e recursos do Nintendo DS;
+- inventário de sistemas de jogo e formas de verificar cobertura funcional;
+- diagnóstico de execução por subsistema.
+
+**Limite:** OpenPlatinum segue uma estratégia de reimplementação própria do engine e não será a arquitetura central do Arkeon. Não serão copiados seu código, ferramentas ou recursos.
+
+## Regras de proveniência
+
+Para cada integração e decisão baseada em pesquisa, registrar:
+
+- URL, revisão ou documento consultado;
+- formato, serviço, símbolo ou comportamento observado;
+- código original escrito pelo Arkeon para o port hospedeiro;
+- origem e licença de qualquer código externo que venha a ser integrado;
+- testes sintéticos e limitações conhecidas.
+
+Não confundir semelhança arquitetural com código compartilhado, nem declarar compatibilidade sem testes.

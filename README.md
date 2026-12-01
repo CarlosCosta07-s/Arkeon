@@ -1,82 +1,92 @@
-# Arkeon
+<p align="center">
+  <img src="assets/branding/arkeon.svg" alt="Emblema original do Arkeon inspirado em Giratina" width="176">
+</p>
 
-**Projeto independente de reimplementação nativa de Pokémon Platinum para PC e Android.**
+<h1 align="center">Arkeon</h1>
 
-Arkeon está sendo desenvolvido em Rust. A proposta é reconstruir os sistemas do jogo como um motor nativo: ler os dados da cópia fornecida pelo próprio usuário, interpretar os formatos do Nintendo DS e executar os sistemas de mapas, eventos, interface, batalhas, áudio e salvamento sem emular uma CPU ARM.
+<p align="center">
+  <strong>Port nativo de Pokémon Platinum para Windows, Linux e Android.</strong><br>
+  Arquitetura orientada por descompilação, seguindo o caminho técnico do Eidos.
+</p>
 
-> **Estado atual: fundação técnica.** O repositório ainda não executa o jogo. A primeira entrega estabelece a organização do código, validação inicial do cabeçalho `.nds`, política de dados e documentação.
+---
 
-## Objetivos
+## Visão do projeto
 
-- Um único núcleo Rust compartilhado entre Windows, Linux e Android.
-- Motor nativo próprio, sem núcleo de emulador e sem interpretação da CPU ARM9/ARM7.
-- Leitura dos dados diretamente de uma ROM fornecida pelo usuário, sem distribuir ROM ou arquivos extraídos.
-- Separação entre formatos de cartucho, sistemas do jogo, renderização, áudio e plataforma.
-- Testes automatizados para leitores de arquivos, formatos, scripts e sistemas de jogo.
-- Interface escalável: teclado/controle no PC e controles táteis no Android.
+Arkeon busca executar Pokémon Platinum como um aplicativo nativo, sem emular uma CPU ARM. A direção principal segue o modelo do [Eidos](https://github.com/Project-Holon/eidos): aproveitar uma base de descompilação do jogo, compilar unidades de código compatíveis para a plataforma hospedeira e construir uma camada própria que substitui os serviços e dispositivos do Nintendo DS.
 
-## Plataformas
+Isso muda a prioridade do projeto: **não vamos reconstruir todo o comportamento do jogo a partir de uma VM de scripts própria quando a descompilação pode fornecer a lógica original recuperada.** Vamos trabalhar com um núcleo de jogo derivado da descompilação, uma camada de compatibilidade original e serviços nativos de plataforma.
 
-| Plataforma | Meta | Estado |
-| --- | --- | --- |
-| Windows x64 | Build nativa | Planejada |
-| Linux x64 | Build nativa | Planejada |
-| Android arm64 | APK nativo | Planejada |
+## Direção técnica
 
-A compatibilidade será marcada como concluída somente depois de builds e testes reais em cada plataforma.
+- **Modelo principal:** port nativo guiado por descompilação, inspirado na arquitetura do Eidos.
+- **Jogo-alvo:** Pokémon Platinum, usando `pret/pokeplatinum` como fonte técnica candidata da descompilação.
+- **Código de Arkeon:** camada de compatibilidade, runtime hospedeiro, renderização, áudio, integração de plataforma e ferramentas serão desenvolvidos especificamente para este projeto.
+- **Sem emulação de CPU:** não executaremos instruções ARM9/ARM7 nem incluiremos um núcleo de emulador.
+- **Plataformas-alvo:** Windows x64, Linux x64 e Android arm64, compartilhando a camada de jogo e os serviços centrais.
 
-## Referências de arquitetura
+O código do Eidos e do OpenPlatinum não será transplantado. A descompilação de Platinum é uma fonte separada: sua integração depende de uma avaliação de compatibilidade e de permissões de uso. O projeto `pret/pokeplatinum` não declara uma licença geral no repositório consultado, portanto nenhum de seus arquivos será copiado, redistribuído ou incorporado ao Arkeon enquanto essa situação não estiver esclarecida. Veja [o modelo de port nativo](docs/NATIVE_PORT_MODEL.md).
 
-As referências são fontes de estudo, não bases de código. **O código de Arkeon será escrito especificamente para este projeto.**
+## Referências
 
-- [Project Holon / Eidos](https://github.com/Project-Holon/eidos): arquitetura multiplataforma, separação de runtime e plataforma, fluxo da ROM do usuário e testes.
-- [OpenPlatinum](https://github.com/shinzarou-eng/OpenPlatinum): reimplementação nativa de Platinum, divisão por subsistemas, leitura dos formatos Nitro e VM de eventos.
-- [pret / pokeplatinum](https://github.com/pret/pokeplatinum): referência documental para comportamento e formatos de Pokémon Platinum.
+| Referência | Papel no Arkeon |
+| --- | --- |
+| [Eidos](https://github.com/Project-Holon/eidos) | **Referência principal de arquitetura:** código descompilado compilado para host, shims próprios para serviços do DS, runtime e plataforma separados. |
+| [pret/pokeplatinum](https://github.com/pret/pokeplatinum) | Descompilação candidata do jogo-alvo; referência de comportamento e fonte externa ainda sujeita à análise de licença e compatibilidade. |
+| [OpenPlatinum](https://github.com/shinzarou-eng/OpenPlatinum) | Referência complementar para formatos Nitro, leitura dos dados de Platinum, mapas, renderização e diagnóstico de sistemas. |
 
-Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para os limites de uso das referências.
+Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de cada referência.
 
-## Estrutura do repositório
+## Estado atual
+
+O repositório está na fase de fundação. Já existem um workspace Rust, validação inicial do cabeçalho NDS, reconhecimento dos códigos regionais `CPUE` e `CPUF`, estado inicial do motor, gerador de ícone vetorial e documentação. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
+
+## Estrutura
 
 ```text
 Arkeon/
-├── app/                         # Aplicação executável e inicialização
-├── assets/
-│   └── branding/                # Identidade vetorial gerada por código
+├── app/                         # Inicialização e aplicativo
+├── assets/branding/             # Ícone vetorial gerado por código
 ├── crates/
-│   ├── engine/                  # Estado e coordenação do motor
-│   └── nds-format/              # Leitura e validação dos formatos do cartucho
-├── docs/                        # Arquitetura, referências, plano e política de dados
-├── tools/
-│   └── icon-generator/          # Gerador Rust do ícone vetorial
+│   ├── engine/                  # Ciclo de vida e runtime inicial
+│   └── nds-format/              # Validação inicial de cartucho
+├── docs/
+│   ├── ARCHITECTURE.md
+│   ├── DATA_POLICY.md
+│   ├── NATIVE_PORT_MODEL.md
+│   ├── REFERENCES.md
+│   └── ROADMAP.md
+├── tools/icon-generator/        # Gerador Rust do emblema SVG
 ├── .github/workflows/           # Verificações automáticas
-├── Cargo.toml                   # Workspace Rust
+├── Cargo.toml
 └── README.md
 ```
 
-Cada módulo tem uma responsabilidade definida. Veja [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+A árvore será expandida por responsabilidade, sem concentrar tudo em um único crate.
 
-## Primeira verificação local
+## Primeiros comandos
 
 Com Rust estável instalado:
 
 ```bash
+cargo fmt --all -- --check
 cargo test --workspace
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds
 cargo run -p arkeon-icon-generator -- assets/branding/arkeon.svg
 ```
 
-O executável atual verifica o cabeçalho e a identidade do cartucho. Ele **não inicia a partida nem extrai os arquivos do jogo** nesta etapa.
+A aplicação atual valida apenas o cabeçalho do cartucho. Ela ainda não inicia o jogo.
 
-## Dados e direitos
+## Política de dados e direitos
 
-O usuário deve selecionar sua própria cópia legalmente obtida. ROMs, dados extraídos, imagens, modelos, músicas, fontes proprietárias, saves e patches do jogo não devem ser enviados ao Git, à CI ou às releases. Consulte [docs/DATA_POLICY.md](docs/DATA_POLICY.md).
+Arkeon não distribui ROM, firmware, assets, dados extraídos, saves ou patches de Pokémon Platinum. O usuário seleciona sua própria cópia local. Dados temporários e caches devem permanecer fora do Git, da CI e das releases. Consulte [docs/DATA_POLICY.md](docs/DATA_POLICY.md).
 
-Arkeon é um projeto de fã independente, sem vínculo ou endosso da Nintendo, The Pokémon Company, Creatures ou GAME FREAK. Pokémon e Pokémon Platinum são marcas e propriedades de seus respectivos titulares.
+Arkeon é um projeto independente de fãs, sem vínculo ou endosso da Nintendo, The Pokémon Company, Creatures ou GAME FREAK. Pokémon e Pokémon Platinum são marcas e propriedades de seus respectivos titulares.
 
 ## Desenvolvimento
 
-O projeto utiliza somente a branch `main`. Não crie branches alternativas. Antes de adicionar um subsistema, documente sua responsabilidade e mantenha as dependências entre módulos explícitas. Veja [CONTRIBUTING.md](CONTRIBUTING.md).
+O desenvolvimento acontece exclusivamente na branch `main`. Não crie branches alternativas. Leia [CONTRIBUTING.md](CONTRIBUTING.md) e [docs/ROADMAP.md](docs/ROADMAP.md) antes de iniciar um novo subsistema.
 
 ---
 
-<sub>Arkeon — desenvolvimento inicial. Recursos anunciados como metas não representam funcionalidades já implementadas.</sub>
+<p align="center"><sub>Arkeon — desenvolvimento inicial. Objetivos planejados não representam funcionalidades já implementadas.</sub></p>

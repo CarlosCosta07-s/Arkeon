@@ -1,81 +1,93 @@
 # Arquitetura do Arkeon
 
-## Princípios
+## Direção principal: port nativo guiado por descompilação
 
-1. **Código original:** a lógica de jogo, leitores de formatos e sistemas de plataforma escritos para Arkeon serão implementações próprias em Rust.
-2. **Sem emulação:** Arkeon não executará instruções ARM9/ARM7 e não incluirá um núcleo de emulador.
-3. **Dados externos:** o usuário fornece o cartucho; o projeto contém apenas código e documentação genérica dos formatos.
-4. **Núcleo portátil:** regras de jogo e leitura de dados não dependem diretamente de APIs do Windows, Android ou de uma janela gráfica.
-5. **Responsabilidade única:** cada crate tem um limite claro e testes próprios.
+Arkeon seguirá o modelo arquitetural do Eidos, adaptado a Pokémon Platinum e às regras deste repositório. A meta não é emular ARM9/ARM7 nem reescrever manualmente cada rotina do jogo em um interpretador. A meta é construir um executável nativo que use unidades de código de jogo recuperadas por descompilação, quando tecnicamente compatíveis e legalmente utilizáveis, e forneça os serviços do Nintendo DS por meio de uma camada hospedeira original.
 
-## Stack planejada
+A arquitetura fica dividida em três grandes partes:
 
-- **Linguagem:** Rust estável, edição 2024.
-- **Janela e eventos de plataforma:** `winit`.
-- **Renderização:** `wgpu`, com backend escolhido conforme o dispositivo.
-- **Interface do aplicativo:** `egui`, separada da interface do jogo.
-- **Áudio:** camada própria de abstração; a biblioteca de saída será escolhida após o protótipo.
-- **Android:** mesma lógica Rust, integração nativa e empacotamento APK/NDK. Controles táteis ficam na camada de entrada.
+1. **Código do jogo:** unidades da descompilação de Platinum, mantidas como fonte externa e nunca misturadas com as implementações de plataforma do Arkeon. A integração está condicionada à verificação de licença, proveniência e compatibilidade de compilação.
+2. **Camada de compatibilidade original:** implementa, em Rust e por interfaces FFI bem definidas quando necessárias, os serviços do sistema operacional e do hardware que o código do jogo espera encontrar.
+3. **Runtime e plataformas Arkeon:** janela, entrada, renderer, áudio, armazenamento local, loop de frames, diagnóstico e empacotamento para PC e Android.
 
-Essas bibliotecas são infraestrutura genérica, não fontes de implementação dos sistemas de Pokémon Platinum. O parser e a lógica do jogo permanecem próprios.
+Nenhum código do Eidos ou OpenPlatinum será transplantado. O Eidos é o modelo de arquitetura; o código do Arkeon é próprio. A descompilação do jogo é uma fonte externa separada e não deve ser descrita como código escrito pelo Arkeon.
 
-## Camadas
+## Situação da descompilação candidata
+
+O arquivo `pokeplatinum-main.zip` fornecido durante o desenvolvimento é uma árvore de trabalho do projeto `pret/pokeplatinum`. Seu README descreve a iniciativa como uma descompilação em andamento.
+
+A configuração de build dessa árvore é voltada a produzir uma ROM Nintendo DS: usa compiladores Metrowerks (`mwccarm`, `mwldarm`, `mwasmarm`), configurações de CPU ARM946E/ARM5TE e dependências NitroSDK, NitroSystem, NitroWiFi e NitroDWC. Portanto, o build atual não é uma configuração pronta para Windows/Linux/Android. O trabalho nativo exigirá uma compilação hospedeira separada e uma camada de substituição para serviços e dispositivos do DS.
+
+O repositório consultado não informa uma licença geral no campo de licença do GitHub e o ZIP fornecido não contém um arquivo LICENSE na raiz. Por isso, o código da descompilação não será copiado, incorporado, redistribuído ou usado em CI pública até que a permissão e os termos de uso estejam esclarecidos. Essa verificação é um gate explícito do projeto, não algo a presumir.
+
+## Camadas de execução
 
 ```text
-Aplicação / interface / seleção de cartucho
-                 |
-Adaptadores de plataforma
-janela · entrada · armazenamento · áudio
-                 |
-Runtime do Arkeon
-frame loop · estados · eventos · scripts
-                 |
-        +--------+---------+
-        |                  |
-Sistemas do jogo       Renderizador
-mapas · jogador        2D · 3D · composição
-batalhas · itens
-menus · salvamento
-        |                  |
-        +--------+---------+
-                 |
-Formatos e dados
-NDS · NitroFS · NARC · gráficos · áudio
+Aplicativo Arkeon
+seleção de cartucho · configurações · interface
+                     |
+Plataforma hospedeira
+Windows · Linux · Android · entrada · áudio · janela
+                     |
+Runtime nativo Arkeon
+frame loop · scheduler · relógio · logs · estado
+                     |
+Camada de compatibilidade original
+OS · FS · heap · IRQ · IPC · memória · serviços DS
+                     |
+Código de jogo descompilado
+unidades C compatíveis, compiladas para o host
+                     |
+Dados locais do usuário
+ROM verificada · NitroFS · arquivos NARC · saves
 ```
 
-## Módulos previstos
+A camada de compatibilidade não emula uma CPU. Ela fornece APIs e comportamento de serviços que o código de jogo chama, além de representar somente os dispositivos e registradores necessários ao conjunto de unidades integrado.
+
+## Organização planejada
 
 | Caminho | Responsabilidade |
 | --- | --- |
-| `app/` | Inicialização, seleção de ROM e composição do aplicativo. |
-| `crates/nds-format/` | Cabeçalho, NitroFS/FAT/FNT, NARC e leitores binários sem dependência de UI. |
-| `crates/engine/` | Estado do motor, ciclo de vida, relógio, eventos e coordenação. |
-| `crates/game-data/` | Decodificação tipada de dados do jogo, sem armazenar conteúdo no repositório. |
-| `crates/game-systems/` | Mapas, colisão, movimento, eventos, batalhas, inventário e progressão. |
-| `crates/renderer/` | Composição 2D/3D, câmeras, materiais, texturas e apresentação. |
-| `crates/audio/` | Leitura e reprodução dos formatos de áudio do jogo. |
-| `crates/platform/` | Janelas, controles, diretórios, arquivos e serviços do SO. |
+| `app/` | Inicialização, seleção do cartucho e composição do aplicativo. |
+| `crates/engine/` | Ciclo de vida, frame loop, scheduler e coordenação do runtime. |
+| `crates/nds-format/` | Cabeçalho NDS, NitroFS/FAT/FNT, NARC e leitores binários. |
+| `crates/ds-abi/` | Tipos estáveis e interfaces de compatibilidade expostas ao código de jogo. |
+| `crates/ds-services/` | Serviços hospedeiros de memória, arquivos, heap, relógio, interrupções e IPC. |
+| `crates/renderer/` | Composição 2D/3D nativa, câmeras, texturas e apresentação. |
+| `crates/audio/` | Decodificação, sequenciamento e mistura de áudio. |
+| `crates/platform/` | Janela, entrada, diretórios, armazenamento e integração por SO. |
 | `tools/` | Ferramentas genéricas e reproduzíveis, como o gerador do ícone. |
+| `external/` | Checkout local e não versionado de fontes externos, somente quando permitido. |
 
-Módulos ainda não criados são destinos de organização, não funcionalidades concluídas.
+Os crates que ainda não existem são destinos planejados, não recursos implementados.
 
-## Fluxo de cartucho
+## Regras de integração de código de jogo
 
-1. O usuário seleciona um arquivo `.nds` local.
-2. O leitor valida tamanho mínimo, cabeçalho, CRC e código de jogo.
-3. O verificador identifica região e revisão quando os dados conhecidos permitirem.
-4. O leitor NitroFS cria uma visão lógica do conteúdo, sem escrever arquivos na árvore Git.
-5. Os dados são lidos sob demanda; caches ficam em diretório privado e reconstruível.
-6. Cada parser possui testes com fixtures sintéticas, nunca ROMs ou dados reais do jogo no Git.
+- Cada unidade integrada deve ter origem, revisão, dependências e símbolos externos documentados.
+- A compilação para o host não deve alterar silenciosamente a semântica da unidade original.
+- Substituições de serviços do DS ficam na camada de compatibilidade, não espalhadas pelo código de jogo.
+- Uma unidade ainda sem implementação de dependências deve falhar explicitamente; não deve receber um stub que simule sucesso.
+- Uma unidade compilada e testada em host não significa que o jogo inteiro já funcione.
+- O checkout externo não será incluído no Git do Arkeon e arquivos da ROM não serão colocados no repositório.
+
+## Fluxo do cartucho
+
+1. O usuário escolhe um arquivo `.nds` local.
+2. O leitor valida cabeçalho, CRC, tamanho e código de jogo.
+3. A identidade regional/revisão é confrontada com os perfis conhecidos.
+4. Os arquivos necessários são lidos ou extraídos para cache privado, verificável e reconstruível.
+5. Os serviços de sistema de arquivos do DS resolvem caminhos para os dados locais.
+6. O jogo e a camada hospedeira acessam os dados por interfaces documentadas.
 
 ## Renderização e sincronização
 
-O desenho não deve ficar acoplado à lógica de mapa ou batalha. O runtime produz estado de cena; o renderer o consome e compõe as camadas. A compatibilidade visual será construída em etapas: geometria, projeção, textura e composição; depois efeitos específicos, transparência, animações e pós-processamento. A cadência do jogo e o relógio de simulação devem ser independentes do VSync da tela.
+A apresentação nativa será separada da lógica do jogo. O runtime controla a cadência de simulação e os limites de frame/vblank; o renderer consome o estado e compõe as duas telas em layout adaptável. A primeira meta visual é uma cena de boot verificável, antes de avançar para mapas e batalhas. Geometria, projeção, textura, transparência, janelas 2D e efeitos devem ser implementados e testados por etapas.
 
 ## Testabilidade
 
-- Parsers: testes unitários com bytes sintéticos e limites malformados.
-- Scripts: testes por opcode, sequência e estado de execução.
-- Runtime: testes sem janela e sem GPU.
-- Renderer: testes de transformação/composição e capturas com dados sintéticos.
-- Plataforma: testes de build e smoke tests separados por sistema operacional.
+- **ABI e serviços:** testes de contrato para parâmetros, memória, retornos e estados.
+- **Formatos:** fixtures sintéticas para cabeçalhos, FAT/FNT, NARC e dados malformados.
+- **Runtime:** testes sem janela e sem GPU.
+- **Renderer:** testes de transformação e capturas com dados sintéticos.
+- **Plataformas:** builds e smoke tests separados para Windows, Linux e Android.
+- **Integração do jogo:** cada grupo de unidades só recebe status concluído com dependências atendidas e teste reproduzível.

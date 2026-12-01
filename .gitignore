@@ -2,6 +2,9 @@
 /target/
 **/target/
 
+# Local decompilation checkout (never vendor it into Arkeon)
+/external/pokeplatinum/
+
 # User-provided game media and generated private data
 *.nds
 *.dsi
@@ -16,6 +19,7 @@
 /local-data/
 /private-cache/
 /extracted-data/
+/native-cache/
 /captures/
 
 # Local development files

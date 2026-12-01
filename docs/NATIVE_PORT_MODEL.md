@@ -1,0 +1,104 @@
+# Modelo de port nativo inspirado no Eidos
+
+Este documento registra como a arquitetura do Eidos será adaptada para Pokémon Platinum. Ele separa o que é intenção do projeto, o que foi observado nas fontes e o que ainda depende de prova técnica.
+
+## O que significa seguir o Eidos
+
+Eidos não é simplesmente um leitor de ROM com uma janela. A arquitetura documentada compila unidades de código de jogo descompiladas para o host e fornece uma implementação hospedeira das APIs do DS e das partes de hardware usadas por essas unidades.
+
+Arkeon adotará a mesma direção:
+
+1. selecionar unidades de código de Platinum que possam ser integradas;
+2. compilar essas unidades para Windows/Linux/Android, sem executar instruções ARM;
+3. implementar os serviços de sistema e dispositivos necessários em camadas próprias;
+4. manter renderer, áudio, frame loop e plataforma separados;
+5. ampliar a cobertura gradualmente, com símbolos faltantes declarados como não implementados.
+
+A estrutura é inspirada no Eidos, mas nenhum arquivo do Eidos será transplantado.
+
+## Fronteira de propriedade do código
+
+| Parte | Origem |
+| --- | --- |
+| Compatibilidade DS, runtime hospedeiro, renderer, áudio e plataforma | Implementações originais do Arkeon |
+| Leitores de formatos e ferramentas do projeto | Implementações originais do Arkeon |
+| Unidades de código recuperadas do jogo | Fonte externa de descompilação, com origem e termos próprios |
+| ROM e dados extraídos | Arquivos locais fornecidos pelo usuário; nunca versionados |
+
+A expressão "código próprio" se aplica ao código de port e às ferramentas criadas neste repositório. Código de jogo proveniente de uma descompilação externa não será apresentado como autoria do Arkeon. A integração deve preservar a origem e só ocorrer após a avaliação dos termos de uso.
+
+## O que o ZIP de pret/pokeplatinum mostra
+
+Na revisão do ZIP `pokeplatinum-main.zip` fornecido nesta conversa:
+
+- O README descreve o projeto como uma descompilação ainda em andamento.
+- O `Makefile` usa Meson/Ninja e gera a ROM `pokeplatinum.us.nds`.
+- A configuração de compilação define `arm946e` e `arm5TE`, com compiladores `mwccarm`, `mwldarm` e `mwasmarm`.
+- O build declara dependências NitroSDK, NitroSystem, NitroWiFi, NitroDWC, libvct e libsyscall.
+- O README documenta revisões americanas Rev. 0 e Rev. 1.
+- Não foi encontrado arquivo LICENSE na raiz do ZIP e o campo de licença do repositório consultado está vazio.
+
+Esses pontos mostram que a árvore atual é uma base de descompilação para reconstruir uma ROM DS, não uma configuração de compilação host pronta. Não basta trocar o compilador ARM por Clang: as chamadas ao SDK, os registradores, o modelo de memória, interrupções, sincronização e formatos de build precisam de uma camada hospedeira.
+
+A ausência de licença identificada não prova, por si só, que o código seja proibido ou permitido. Significa que Arkeon não deve assumir direitos de cópia, integração ou redistribuição sem esclarecer os termos com os responsáveis.
+
+## Plano de integração
+
+### 1. Auditoria de fonte e símbolos
+
+- Fixar a revisão exata da árvore de descompilação usada para análise.
+- Inventariar fontes C, assembly, bibliotecas e arquivos gerados.
+- Identificar símbolos que chamam NitroSDK ou dependem de hardware.
+- Mapear um caminho inicial pequeno: inicialização, relógio, alocação e leitura de arquivos.
+- Registrar a origem de cada observação; não copiar código de Eidos ou OpenPlatinum.
+
+### 2. Prova de compilação host
+
+- Confirmar os termos de integração da fonte de jogo antes de colocá-la como dependência.
+- Escolher uma unidade sem dependências de registradores ou assembly ARM.
+- Compilar essa unidade para uma biblioteca host com ABI documentada.
+- Testar a chamada a partir do runtime Rust.
+- Registrar limitações de ABI, ponteiros, alinhamento, endianness e tipos fixos.
+
+Uma função que compila isoladamente comprova apenas a prova de conceito da unidade; não comprova boot nem compatibilidade do jogo.
+
+### 3. Camada de compatibilidade DS
+
+A implementação própria será dividida por serviços:
+
+| Serviço | Escopo inicial |
+| --- | --- |
+| Tipos e ABI | Inteiros de largura fixa, estruturas compartilhadas, convenções de chamada |
+| Memória e heap | Reservas, arenas e alocadores compatíveis com o contrato necessário |
+| OS e tempo | Threads, mutexes, relógio, alarmes, espera e scheduler |
+| FS | Leitura de arquivos do cartucho e resolução de arquivos/overlays |
+| IRQ e IPC | Eventos e sincronização entre serviços usados pelo caminho integrado |
+| Gráficos | Estado necessário ao código do jogo, com apresentação por renderer host |
+| Áudio | Serviços necessários à inicialização e reprodução de som |
+
+Cada função externa deve ter contrato, parâmetros, retorno, estado e testes. Funções ainda não cobertas falham de forma explícita.
+
+### 4. Dados locais da ROM
+
+O leitor de cartucho e os serviços FS do Arkeon validarão a ROM selecionada pelo usuário e disponibilizarão seus dados em cache privado. NitroFS, FAT/FNT e NARC serão tratados como formatos de arquivo; eles não são uma CPU nem um núcleo de emulador.
+
+Nenhum arquivo extraído do jogo será enviado ao repositório, CI ou releases.
+
+### 5. Renderer, áudio e plataformas
+
+O runtime hospedeiro alimentará a camada gráfica e de áudio, sem acoplar esses serviços à lógica do jogo. A mesma interface interna será usada no PC e no Android, enquanto cada plataforma fornece janela, entrada, ciclo de vida e armazenamento nativos.
+
+## Referência complementar
+
+OpenPlatinum continuará útil para descobrir formatos e comparar comportamentos específicos de Platinum. Porém, sua VM e sua reimplementação do engine não serão a espinha dorsal do Arkeon. A espinha dorsal será a integração nativa do código de jogo com shims hospedeiros, conforme o modelo do Eidos.
+
+## Critérios para marcar a direção como comprovada
+
+- [ ] termos de integração da fonte externa esclarecidos;
+- [ ] primeira unidade de código de jogo compilada para host;
+- [ ] teste C/Rust reproduzível;
+- [ ] primeira chamada de serviço DS resolvida por implementação própria;
+- [ ] loop de frame headless funcional;
+- [ ] carregamento de dados locais validado;
+- [ ] primeiro boot visual reproduzível em desktop;
+- [ ] caminho equivalente validado no Android.
