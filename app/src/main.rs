@@ -98,15 +98,15 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
             .into_string()
             .map_err(|_| "Erro: o índice do membro precisa ser um número.".to_owned())?
             .parse::<usize>()
-            .map_err(|_| "Erro: o índice do membro precisa ser um inteiro não negativo.".to_owned())?;
+            .map_err(|_| {
+                "Erro: o índice do membro precisa ser um inteiro não negativo.".to_owned()
+            })?;
 
         let decompress_lz = match arguments.next() {
             None => false,
             Some(flag) if flag.to_str() == Some("--decompress-lz") => true,
             Some(_) => {
-                return Err(
-                    "Erro: a única opção adicional aceita é --decompress-lz.".to_owned(),
-                );
+                return Err("Erro: a única opção adicional aceita é --decompress-lz.".to_owned());
             }
         };
         if arguments.next().is_some() {
@@ -206,7 +206,10 @@ fn inspect_cartridge(
             println!("Arquivo NARC: {archive_path}");
             println!("Membro: {member_index}");
             println!("Tamanho armazenado: {} bytes", member.len());
-            println!("Primeiro byte: {:#04x}", member.first().copied().unwrap_or(0));
+            println!(
+                "Primeiro byte: {:#04x}",
+                member.first().copied().unwrap_or(0)
+            );
             if let Some(signature) = member.get(..4) {
                 println!(
                     "Assinatura armazenada: {}",
@@ -228,7 +231,9 @@ fn inspect_cartridge(
                 println!("Tipo de recurso: {}", identify_nitro_resource(signature));
             } else {
                 println!("Descompressão automática: desativada.");
-                println!("Use --decompress-lz somente quando o membro tiver sido identificado como LZ10/LZ11.");
+                println!(
+                    "Use --decompress-lz somente quando o membro tiver sido identificado como LZ10/LZ11."
+                );
             }
         }
     }
@@ -332,7 +337,10 @@ mod tests {
 
     #[test]
     fn maps_reversed_nitro_signatures_to_resource_names() {
-        assert_eq!(identify_nitro_resource(b"RGCN"), "NCGR (gráficos/tile data)");
+        assert_eq!(
+            identify_nitro_resource(b"RGCN"),
+            "NCGR (gráficos/tile data)"
+        );
         assert_eq!(identify_nitro_resource(b"RCSN"), "NSCR (mapa de tiles)");
         assert_eq!(identify_nitro_resource(b"RECN"), "NCER (células/OAM)");
         assert_eq!(identify_nitro_resource(b"RNAN"), "NANR (animações)");
