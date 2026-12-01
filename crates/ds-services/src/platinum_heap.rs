@@ -319,7 +319,10 @@ fn validate_heap_id(heap_id: HeapId) -> Result<(), PlatinumHeapError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PLATINUM_HEAP_BLOCK_HEADER_SIZE, PlatinumHeapError, PlatinumHeapSystem};
+    use super::{
+        HEAP_ID_HEADER_OFFSET, PLATINUM_HEAP_BLOCK_HEADER_SIZE, PlatinumHeapError,
+        PlatinumHeapSystem,
+    };
     use crate::memory::{ArenaId, HeapId};
 
     fn system_with_root(capacity: usize) -> PlatinumHeapSystem {
