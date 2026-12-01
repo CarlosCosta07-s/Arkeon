@@ -19,18 +19,22 @@ pub struct PlatinumSubheapBacking {
 }
 
 impl PlatinumSubheapBacking {
+    /// Returns the unique opaque identity of this backing token.
     #[must_use]
     pub const fn token_id(self) -> u64 {
         self.token_id
     }
+    /// Returns the parent heap handle that owns the backing reservation.
     #[must_use]
     pub const fn parent_handle(self) -> HeapId {
         self.parent_handle
     }
+    /// Returns the child heap handle backed by this reservation.
     #[must_use]
     pub const fn child_handle(self) -> HeapId {
         self.child_handle
     }
+    /// Returns the reserved backing size in bytes.
     #[must_use]
     pub const fn size(self) -> usize {
         self.size
@@ -40,22 +44,54 @@ impl PlatinumSubheapBacking {
 /// Errors returned by the typed heap-table state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlatinumHeapTableError {
-    RootHandleCountMismatch { expected: usize, actual: usize },
+    /// Root handle count differs from the root-template count in the layout.
+    RootHandleCountMismatch {
+        /// Number of root handles required by the layout.
+        expected: usize,
+        /// Number of root handles supplied by the caller.
+        actual: usize,
+    },
+    /// A backend heap handle cannot be represented by the 8-bit game heap-ID field.
     HeapHandleOutOfRange(HeapId),
+    /// A backend heap handle is already installed in another slot.
     DuplicateHeapHandle(HeapId),
+    /// A logical heap ID is outside the configured logical table.
     InvalidLogicalHeapId(u16),
+    /// The logical heap ID is valid but currently maps to the unallocated sentinel.
     HeapNotAllocated(u16),
+    /// The logical heap ID already resolves to an allocated slot.
     HeapAlreadyAllocated(u16),
+    /// Every usable dynamic slot is occupied.
     DynamicHeapTableFull,
+    /// A dynamic heap was registered with a zero-sized backing reservation.
     ZeroBackingSize,
+    /// A logical heap ID was supplied as both child and parent.
     HeapCannotParentItself(u16),
+    /// A removal request targets a root slot or the sentinel instead of a dynamic slot.
     NotDynamicHeap(u16),
-    HeapHandleMismatch { expected: HeapId, actual: HeapId },
+    /// The handle supplied for a dynamic child differs from the recorded handle.
+    HeapHandleMismatch {
+        /// Handle stored in the slot.
+        expected: HeapId,
+        /// Handle supplied by the caller.
+        actual: HeapId,
+    },
+    /// Another registered dynamic heap still names this heap as its parent.
     HeapHasChildren(HeapId),
-    HeapHasAllocations { heap_id: u16, allocations: u16 },
+    /// A dynamic heap still has outstanding tracked allocations.
+    HeapHasAllocations {
+        /// Logical heap ID being removed.
+        heap_id: u16,
+        /// Number of outstanding allocations tracked for the heap.
+        allocations: u16,
+    },
+    /// Incrementing the allocation count would exceed u16.
     AllocationCountOverflow(u16),
+    /// Decrementing an already-zero allocation count would underflow.
     AllocationCountUnderflow(u16),
+    /// The monotonically increasing opaque backing-token identity space is exhausted.
     BackingTokenExhausted,
+    /// Parallel table arrays no longer agree about a slot's contents.
     TableStateCorrupt,
 }
 
@@ -169,26 +205,32 @@ impl PlatinumHeapTableState {
         })
     }
 
+    /// Returns the checked layout used to initialize this table state.
     #[must_use]
     pub const fn layout(&self) -> PlatinumHeapInitLayout {
         self.layout
     }
+    /// Returns slot handles, including the extra terminal sentinel slot.
     #[must_use]
     pub fn heap_handles(&self) -> &[Option<HeapId>] {
         &self.heap_handles
     }
+    /// Returns the parent-handle entry for each usable slot.
     #[must_use]
     pub fn parent_heap_handles(&self) -> &[Option<HeapId>] {
         &self.parent_heap_handles
     }
+    /// Returns opaque child-backing tokens for each usable slot.
     #[must_use]
     pub fn subheap_backings(&self) -> &[Option<PlatinumSubheapBacking>] {
         &self.subheap_backings
     }
+    /// Returns outstanding-allocation counters indexed by logical heap ID.
     #[must_use]
     pub fn allocation_counts(&self) -> &[u16] {
         &self.allocation_counts
     }
+    /// Returns logical-ID to slot indices, including unallocated sentinels.
     #[must_use]
     pub fn heap_indices(&self) -> &[u8] {
         &self.heap_indices
