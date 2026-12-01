@@ -15,17 +15,17 @@ name = "arkeon-cartridge"
 version = "0.1.0"
 
 [[package]]
-name = "arkeon-engine"
-version = "0.1.0"
-dependencies = [
- "arkeon-pokeplatinum",
-]
-
-[[package]]
 name = "arkeon-ds-sdk-compat"
 version = "0.1.0"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "arkeon-engine"
+version = "0.1.0"
+dependencies = [
+ "arkeon-pokeplatinum",
 ]
 
 [[package]]
