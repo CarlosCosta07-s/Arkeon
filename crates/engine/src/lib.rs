@@ -107,8 +107,6 @@ impl EngineLifecycle {
     }
 }
 
-
-
 /// Estado econômico mínimo do jogador restaurado a partir do campo de moedas
 /// já decodificado pelo futuro leitor de SaveData.
 #[derive(Debug)]
@@ -196,10 +194,7 @@ impl GameRuntime {
     ///
     /// O valor deve vir de uma etapa de decodificação externa; este coordenador
     /// não interpreta blocos binários nem persiste alterações no save.
-    pub fn load_player_economy(
-        &mut self,
-        saved_coin_field: u16,
-    ) -> Result<(), GameRuntimeError> {
+    pub fn load_player_economy(&mut self, saved_coin_field: u16) -> Result<(), GameRuntimeError> {
         if self.phase() != EnginePhase::LoadingGameData {
             return Err(GameRuntimeError::PlayerEconomyLoadOutsideLoadingPhase {
                 actual: self.phase(),
@@ -315,7 +310,6 @@ mod tests {
         );
     }
 
-
     fn runtime_in_loading_phase() -> GameRuntime {
         let mut runtime = GameRuntime::new();
         runtime
@@ -353,7 +347,9 @@ mod tests {
 
         assert_eq!(runtime.phase(), EnginePhase::Running);
         assert_eq!(
-            runtime.player_economy().map(|economy| economy.coin_balance()),
+            runtime
+                .player_economy()
+                .map(|economy| economy.coin_balance()),
             Some(1_250)
         );
     }
