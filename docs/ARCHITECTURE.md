@@ -51,6 +51,7 @@ A camada de compatibilidade não emula uma CPU. Ela fornece APIs e comportamento
 | `app/` | Inicialização, seleção do cartucho e composição do aplicativo. |
 | `crates/engine/` | Ciclo de vida, coordenação de sessão e estado econômico mínimo do jogador. |
 | `crates/pokeplatinum/` | Wrappers Rust e compilação host de unidades de jogo autorizadas, começando por `src/coins.c`. |
+| `crates/ds-services/` | Serviços hospedeiros sem ABI C ainda: arenas, heaps aninhados e alocação validada; consulte `docs/HEAP_SERVICE.md`. |
 | `crates/nds-format/` | Cabeçalho NDS, NitroFS/FAT/FNT, NARC e leitores binários. |
 | `crates/ffi-probe/` | Fixture C sintética para verificar a chamada C/Rust e layout ABI; não é a ABI do DS nem contém lógica do jogo. |
 | `crates/ds-abi/` | Tipos estáveis e interfaces de compatibilidade expostas ao código de jogo. |
