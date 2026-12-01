@@ -395,7 +395,9 @@ mod tests {
             Err(GameRuntimeError::PlayerEconomyAlreadyLoaded)
         );
         assert_eq!(
-            runtime.player_economy().map(|economy| economy.coin_balance()),
+            runtime
+                .player_economy()
+                .map(|economy| economy.coin_balance()),
             Some(500)
         );
     }
