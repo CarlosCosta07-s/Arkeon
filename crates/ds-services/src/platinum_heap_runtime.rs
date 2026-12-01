@@ -7,9 +7,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::memory::HeapId;
-use crate::os_arena::{
-    OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaStats,
-};
+use crate::os_arena::{OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaStats};
 use crate::platinum_heap::{PlatinumHeapAllocation, PlatinumHeapError, PlatinumHeapSystem};
 use crate::platinum_heap_init_block::{PlatinumHeapInitBlock, PlatinumHeapInitBlockError};
 use crate::platinum_heap_table::{
@@ -215,10 +213,7 @@ impl PlatinumHeapRuntime {
     }
 
     /// Returns a snapshot of one owned OS arena's cursors and free space.
-    pub fn os_arena_stats(
-        &self,
-        arena: OsArenaId,
-    ) -> Result<OsArenaStats, OsArenaError> {
+    pub fn os_arena_stats(&self, arena: OsArenaId) -> Result<OsArenaStats, OsArenaError> {
         self.os_arenas.stats(arena)
     }
 
@@ -588,8 +583,8 @@ mod tests {
         backend
             .create_root_heap(HeapId::new(1), ArenaId::new(0), 16 * 1024)
             .expect("root heap");
-        let layout = PlatinumHeapInitLayout::calculate_for_pointer_size(1, 30, 8, 4)
-            .expect("table layout");
+        let layout =
+            PlatinumHeapInitLayout::calculate_for_pointer_size(1, 30, 8, 4).expect("table layout");
         let tables =
             PlatinumHeapTableState::initialize(layout, &[HeapId::new(1)]).expect("root tables");
 
