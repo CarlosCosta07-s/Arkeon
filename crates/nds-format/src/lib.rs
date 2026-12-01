@@ -18,7 +18,9 @@ pub use compression::{
 };
 pub use narc::{NarcArchive, NarcError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
-pub use nclr::{NclrColor, NclrError, NclrFile, NclrLengthFieldMeaning, NclrPalette, NclrPaletteLayout};
+pub use nclr::{
+    NclrColor, NclrError, NclrFile, NclrLengthFieldMeaning, NclrPalette, NclrPaletteLayout,
+};
 pub use nitro_resource::{
     NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
 };

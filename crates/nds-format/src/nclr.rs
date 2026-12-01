@@ -114,15 +114,31 @@ pub enum NclrError {
     /// O offset de dados se sobrepõe ao cabeçalho PLTT ou excede a seção.
     InvalidPaletteDataOffset { offset: u32, available: usize },
     /// O bloco de cores não contém paletas inteiras.
-    InvalidPaletteDataSize { actual: usize, bytes_per_palette: usize },
+    InvalidPaletteDataSize {
+        actual: usize,
+        bytes_per_palette: usize,
+    },
     /// lengthDataColor não corresponde ao tamanho físico nem ao complemento.
-    PaletteDataLengthMismatch { declared: u32, physical: usize, capacity: usize },
+    PaletteDataLengthMismatch {
+        declared: u32,
+        physical: usize,
+        capacity: usize,
+    },
     /// A seção PMCP não contém seu cabeçalho mínimo.
     TruncatedPaletteCountMap { available: usize, required: usize },
     /// O mapa PMCP descreve quantidade, offset ou tabela inválidos.
-    InvalidPaletteCountMap { count: u16, maximum: u16, offset: u32, available: usize },
+    InvalidPaletteCountMap {
+        count: u16,
+        maximum: u16,
+        offset: u32,
+        available: usize,
+    },
     /// Um índice PMCP ultrapassa o máximo ou duplica outro índice.
-    InvalidPaletteSlot { slot: u16, maximum: u16, storage_index: usize },
+    InvalidPaletteSlot {
+        slot: u16,
+        maximum: u16,
+        storage_index: usize,
+    },
 }
 
 impl Display for NclrError {
@@ -137,7 +153,10 @@ impl Display for NclrError {
             Self::MissingPaletteSection => {
                 formatter.write_str("seção de paleta TTLP ausente ou fora da primeira posição")
             }
-            Self::TruncatedPaletteHeader { available, required } => write!(
+            Self::TruncatedPaletteHeader {
+                available,
+                required,
+            } => write!(
                 formatter,
                 "cabeçalho PLTT truncado: {available} bytes disponíveis, {required} necessários"
             ),
@@ -148,23 +167,42 @@ impl Display for NclrError {
                 formatter,
                 "offset PLTT inválido: {offset:#x}, payload disponível {available}"
             ),
-            Self::InvalidPaletteDataSize { actual, bytes_per_palette } => write!(
+            Self::InvalidPaletteDataSize {
+                actual,
+                bytes_per_palette,
+            } => write!(
                 formatter,
                 "bloco de cores contém {actual} bytes, não divisível por {bytes_per_palette} bytes por paleta"
             ),
-            Self::PaletteDataLengthMismatch { declared, physical, capacity } => write!(
+            Self::PaletteDataLengthMismatch {
+                declared,
+                physical,
+                capacity,
+            } => write!(
                 formatter,
                 "lengthDataColor {declared} não corresponde aos {physical} bytes físicos nem ao complemento da capacidade {capacity}"
             ),
-            Self::TruncatedPaletteCountMap { available, required } => write!(
+            Self::TruncatedPaletteCountMap {
+                available,
+                required,
+            } => write!(
                 formatter,
                 "cabeçalho PMCP truncado: {available} bytes disponíveis, {required} necessários"
             ),
-            Self::InvalidPaletteCountMap { count, maximum, offset, available } => write!(
+            Self::InvalidPaletteCountMap {
+                count,
+                maximum,
+                offset,
+                available,
+            } => write!(
                 formatter,
                 "mapa PMCP inválido: {count} paletas, máximo {maximum}, offset {offset:#x}, payload {available}"
             ),
-            Self::InvalidPaletteSlot { slot, maximum, storage_index } => write!(
+            Self::InvalidPaletteSlot {
+                slot,
+                maximum,
+                storage_index,
+            } => write!(
                 formatter,
                 "slot PMCP inválido {slot} no índice armazenado {storage_index}; máximo {maximum}"
             ),
@@ -263,9 +301,7 @@ impl<'a> NclrFile<'a> {
         else {
             return Err(NclrError::MissingPaletteSection);
         };
-        if sections.len() > 2
-            || (sections.len() == 2 && sections[1].signature() != PMCP_MAGIC)
-        {
+        if sections.len() > 2 || (sections.len() == 2 && sections[1].signature() != PMCP_MAGIC) {
             return Err(NclrError::MissingPaletteSection);
         }
 
@@ -287,12 +323,11 @@ impl<'a> NclrFile<'a> {
         };
         let declared_color_data_length = read_u32_le(payload, 8);
         let data_offset = read_u32_le(payload, 12);
-        let data_start = usize::try_from(data_offset).map_err(|_| {
-            NclrError::InvalidPaletteDataOffset {
+        let data_start =
+            usize::try_from(data_offset).map_err(|_| NclrError::InvalidPaletteDataOffset {
                 offset: data_offset,
                 available: payload.len(),
-            }
-        })?;
+            })?;
         if data_start < PLTT_HEADER_SIZE || data_start > payload.len() {
             return Err(NclrError::InvalidPaletteDataOffset {
                 offset: data_offset,
@@ -321,10 +356,7 @@ impl<'a> NclrFile<'a> {
         let capacity = layout.maximum_color_data_size();
         let physical = palette_data.len();
         let declared = usize::try_from(declared_color_data_length).unwrap_or(usize::MAX);
-        let length_field_meaning = match (
-            declared == physical,
-            declared == capacity - physical,
-        ) {
+        let length_field_meaning = match (declared == physical, declared == capacity - physical) {
             (true, true) => NclrLengthFieldMeaning::AmbiguousPhysicalOrComplement,
             (true, false) => NclrLengthFieldMeaning::PhysicalLength,
             (false, true) => NclrLengthFieldMeaning::ComplementOfCapacity,
@@ -552,7 +584,11 @@ mod tests {
 
         let maximum = usize::from(layout.maximum_palette_count());
         let colors = usize::from(layout.colors_per_palette());
-        let count = if slots.is_empty() { maximum } else { slots.len() };
+        let count = if slots.is_empty() {
+            maximum
+        } else {
+            slots.len()
+        };
         let palette_bytes = count * colors * 2;
         let pltt_payload_size = PLTT_HEADER + palette_bytes;
         let pltt_section_size = SECTION_HEADER + pltt_payload_size;
@@ -612,7 +648,10 @@ mod tests {
         let nclr = NclrFile::parse(&bytes).expect("NCLR de 16 paletas");
         assert_eq!(nclr.palette_count(), 16);
         assert_eq!(nclr.colors_per_palette(), 16);
-        assert_eq!(nclr.length_field_meaning(), NclrLengthFieldMeaning::PhysicalLength);
+        assert_eq!(
+            nclr.length_field_meaning(),
+            NclrLengthFieldMeaning::PhysicalLength
+        );
         assert_eq!(nclr.palette(0).expect("paleta 0").slot(), 0);
         assert_eq!(nclr.palette_data().len(), 512);
     }
