@@ -186,11 +186,14 @@ impl PlatinumHeapRuntime {
             Ok(block) => block,
             Err(block_error) => {
                 if let Some(reservation) = pre_size_reservation {
-                    if let Err(rollback_error) = os_arenas.release(reservation) {
-                        return Err(PlatinumHeapRuntimeError::InitBlockRollbackFailed {
-                            block_error,
-                            rollback_error,
-                        });
+                    match os_arenas.release(reservation) {
+                        Ok(()) => {}
+                        Err(rollback_error) => {
+                            return Err(PlatinumHeapRuntimeError::InitBlockRollbackFailed {
+                                block_error,
+                                rollback_error,
+                            });
+                        }
                     }
                 }
                 return Err(block_error.into());
