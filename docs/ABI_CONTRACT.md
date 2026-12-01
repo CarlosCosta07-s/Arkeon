@@ -26,7 +26,7 @@ A fixture usa uma estrutura de 8 bytes com:
 
 O C aplica uma soma verificada ao acumulador. O wrapper seguro Rust converte o status retornado em `Result`. O C inclui `_Static_assert` para detectar alteração inesperada no layout.
 
-O build usa o crate `cc` como dependência apenas de build. Ele respeita o compilador e o alvo definidos pelo ambiente Cargo. A CI executa a fixture e o Clippy em Linux x64 e Windows x64; para Android arm64, instala o Android NDK LTS r30 (`30.0.16248370`) e usa `cargo test --no-run --target aarch64-linux-android` para compilar e ligar o executável de teste sem executá-lo.
+O build usa o crate `cc` como dependência apenas de build. Ele respeita o compilador e o alvo definidos pelo ambiente Cargo. A CI executa a fixture, os testes do crate de formatos e o Clippy em Linux x64 e Windows x64; para Android arm64, instala o Android NDK LTS r30 (`30.0.16248370`) e executa `cargo test --no-run --locked --target aarch64-linux-android -p arkeon-ffi-probe -p arkeon-cartridge --all-targets`, compilando e ligando os dois conjuntos de testes sem executá-los.
 
 ## Comandos
 
@@ -37,6 +37,6 @@ cargo clippy -p arkeon-ffi-probe --all-targets -- -D warnings
 
 ## Limites
 
-Esta prova confirma que o Arkeon consegue compilar uma unidade C original, chamar uma função C a partir de Rust e comparar o layout dos tipos. Os testes são executados em Linux x64 e Windows x64; o binário de teste também é compilado e ligado para Android arm64, mas não é executado em dispositivo. Ela não valida ABI do NitroSDK, estruturas reais do jogo, convenções de chamada Metrowerks, símbolos externos nem integração de `coins.c`.
+Esta prova confirma que o Arkeon consegue compilar uma unidade C original, chamar uma função C a partir de Rust e comparar o layout dos tipos. Os testes são executados em Linux x64 e Windows x64; os binários de teste do crate ABI e do crate de formatos também são compilados e ligados para Android arm64, mas não são executados em dispositivo. Ela não valida ABI do NitroSDK, estruturas reais do jogo, convenções de chamada Metrowerks, símbolos externos nem integração de `coins.c`.
 
 A unidade real de jogo permanece fora do repositório até que os termos de uso e a permissão de integração estejam esclarecidos.
