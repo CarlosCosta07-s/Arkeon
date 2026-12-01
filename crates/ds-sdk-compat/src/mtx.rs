@@ -84,7 +84,6 @@ pub fn mtx_scale43(x: i32, y: i32, z: i32) -> MtxFx43 {
     matrix
 }
 
-
 /// Constrói a matriz identidade 2x2.
 #[must_use]
 pub fn mtx_identity22() -> MtxFx22 {
@@ -216,9 +215,8 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::{
-        mtx_copy44_to43, mtx_identity22, mtx_identity33, mtx_identity43, mtx_identity44,
-        mtx_rot22, mtx_rot_x33, mtx_rot_x43, mtx_rot_y33, mtx_rot_y43, mtx_rot_z33, mtx_scale43,
-        MtxFx44,
+        MtxFx44, mtx_copy44_to43, mtx_identity22, mtx_identity33, mtx_identity43, mtx_identity44,
+        mtx_rot_x33, mtx_rot_x43, mtx_rot_y33, mtx_rot_y43, mtx_rot_z33, mtx_rot22, mtx_scale43,
     };
 
     const ONE: i32 = 0x1000;
@@ -265,7 +263,6 @@ mod tests {
             [0x300, 0, -0x200, 0, ONE, 0, 0x200, 0, 0x300, 0, 0, 0]
         );
     }
-
 
     #[test]
     fn identity_matrices_use_the_sdk_diagonal_positions() {
