@@ -331,7 +331,6 @@ mod tests {
         InvalidTransition,
     };
     use arkeon_pokeplatinum::{PlayerSaveView, player_save_layout};
-    };
 
     #[test]
     fn follows_the_initialization_path() {

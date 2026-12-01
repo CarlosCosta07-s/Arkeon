@@ -361,14 +361,19 @@ mod tests {
     fn player_save_view_reads_and_writes_only_the_coins_field() {
         let layout = player_save_layout();
         let mut page = vec![0xA5; layout.size];
-        let mut view = PlayerSaveView::new(&mut page).expect("página PlayerSave completa");
+        {
+            let mut view =
+                PlayerSaveView::new(&mut page).expect("página PlayerSave completa");
 
-        assert_eq!(view.coin_balance(), 0xA5A5);
-        view.set_coin_balance(12_345).expect("saldo válido");
-        assert_eq!(view.coin_balance(), 12_345);
-        drop(view);
+            assert_eq!(view.coin_balance(), 0xA5A5);
+            view.set_coin_balance(12_345).expect("saldo válido");
+            assert_eq!(view.coin_balance(), 12_345);
+        }
 
-        assert_eq!(&page[layout.coins_offset..layout.coins_offset + 2], &[0x39, 0x30]);
+        assert_eq!(
+            &page[layout.coins_offset..layout.coins_offset + 2],
+            &[0x39, 0x30]
+        );
         assert_eq!(page[0], 0xA5);
         assert_eq!(page[layout.coins_offset + 2], 0xA5);
     }
@@ -391,7 +396,8 @@ mod tests {
         let mut page = vec![0_u8; layout.size];
         let mut view = PlayerSaveView::new(&mut page).expect("página PlayerSave completa");
 
-        view.set_coin_balance(50_000).expect("saldo máximo permitido");
+        view.set_coin_balance(50_000)
+            .expect("saldo máximo permitido");
         assert_eq!(
             view.set_coin_balance(50_001),
             Err(CoinSetError::AboveMaximum {
