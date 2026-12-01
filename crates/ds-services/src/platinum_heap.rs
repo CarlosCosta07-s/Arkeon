@@ -344,7 +344,8 @@ impl PlatinumHeapSystem {
         let end = PLATINUM_HEAP_BLOCK_HEADER_SIZE
             .checked_add(allocation.payload_size)
             .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
-        Ok(self.memory
+        Ok(self
+            .memory
             .with_allocation_bytes(allocation.backing, |backing| {
                 let payload = backing
                     .get(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
@@ -362,7 +363,8 @@ impl PlatinumHeapSystem {
         let end = PLATINUM_HEAP_BLOCK_HEADER_SIZE
             .checked_add(allocation.payload_size)
             .ok_or(PlatinumHeapError::AllocationSizeOverflow)?;
-        Ok(self.memory
+        Ok(self
+            .memory
             .with_allocation_bytes_mut(allocation.backing, |backing| {
                 let payload = backing
                     .get_mut(PLATINUM_HEAP_BLOCK_HEADER_SIZE..end)
