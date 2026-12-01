@@ -48,14 +48,29 @@ impl Display for PlatinumHeapError {
         match self {
             Self::Memory(error) => Display::fmt(error, f),
             Self::HeapIdOutOfRange { heap_id } => {
-                write!(f, "heap ID {} cannot be represented in Platinum's 8-bit block header", heap_id.get())
+                write!(
+                    f,
+                    "heap ID {} cannot be represented in Platinum's 8-bit block header",
+                    heap_id.get()
+                )
             }
-            Self::AllocationSizeOverflow => f.write_str("payload size plus heap header overflows usize"),
+            Self::AllocationSizeOverflow => {
+                f.write_str("payload size plus heap header overflows usize")
+            }
             Self::InvalidAllocationHeader { expected, stored } => {
-                write!(f, "allocation header records heap {stored}, expected heap {}", expected.get())
+                write!(
+                    f,
+                    "allocation header records heap {stored}, expected heap {}",
+                    expected.get()
+                )
             }
             Self::WrongHeap { owner, supplied } => {
-                write!(f, "allocation belongs to heap {}, not heap {}", owner.get(), supplied.get())
+                write!(
+                    f,
+                    "allocation belongs to heap {}, not heap {}",
+                    owner.get(),
+                    supplied.get()
+                )
             }
         }
     }
@@ -142,13 +157,8 @@ impl PlatinumHeapSystem {
         size: usize,
     ) -> Result<(), PlatinumHeapError> {
         validate_heap_id(heap_id)?;
-        self.memory.create_root_heap(
-            heap_id,
-            arena_id,
-            size,
-            4,
-            AllocationDirection::Low,
-        )?;
+        self.memory
+            .create_root_heap(heap_id, arena_id, size, 4, AllocationDirection::Low)?;
         Ok(())
     }
 
@@ -160,13 +170,8 @@ impl PlatinumHeapSystem {
         size: usize,
     ) -> Result<(), PlatinumHeapError> {
         validate_heap_id(child)?;
-        self.memory.create_subheap(
-            parent,
-            child,
-            size,
-            4,
-            AllocationDirection::Low,
-        )?;
+        self.memory
+            .create_subheap(parent, child, size, 4, AllocationDirection::Low)?;
         Ok(())
     }
 
@@ -178,13 +183,8 @@ impl PlatinumHeapSystem {
         size: usize,
     ) -> Result<(), PlatinumHeapError> {
         validate_heap_id(child)?;
-        self.memory.create_subheap(
-            parent,
-            child,
-            size,
-            4,
-            AllocationDirection::High,
-        )?;
+        self.memory
+            .create_subheap(parent, child, size, 4, AllocationDirection::High)?;
         Ok(())
     }
 
@@ -213,10 +213,7 @@ impl PlatinumHeapSystem {
     }
 
     /// Frees an allocation using the owner recorded in its private header.
-    pub fn free(
-        &mut self,
-        allocation: PlatinumHeapAllocation,
-    ) -> Result<(), PlatinumHeapError> {
+    pub fn free(&mut self, allocation: PlatinumHeapAllocation) -> Result<(), PlatinumHeapError> {
         self.free_explicit(allocation.owner, allocation)
     }
 
@@ -322,22 +319,24 @@ fn validate_heap_id(heap_id: HeapId) -> Result<(), PlatinumHeapError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        PLATINUM_HEAP_BLOCK_HEADER_SIZE, PlatinumHeapError, PlatinumHeapSystem,
-    };
+    use super::{PLATINUM_HEAP_BLOCK_HEADER_SIZE, PlatinumHeapError, PlatinumHeapSystem};
     use crate::memory::{ArenaId, HeapId};
 
     fn system_with_root(capacity: usize) -> PlatinumHeapSystem {
         let mut system = PlatinumHeapSystem::new(16).expect("heap table");
         system.add_arena(ArenaId::new(0), capacity).expect("arena");
-        system.create_root_heap(HeapId::new(1), ArenaId::new(0), capacity).expect("root heap");
+        system
+            .create_root_heap(HeapId::new(1), ArenaId::new(0), capacity)
+            .expect("root heap");
         system
     }
 
     #[test]
     fn user_allocation_keeps_the_private_header_out_of_the_payload() {
         let mut system = system_with_root(1024);
-        let allocation = system.allocate(HeapId::new(1), 24).expect("payload allocation");
+        let allocation = system
+            .allocate(HeapId::new(1), 24)
+            .expect("payload allocation");
         assert_eq!(allocation.size(), 24);
         assert_eq!(
             allocation.payload_offset_in_arena(),
@@ -354,7 +353,10 @@ mod tests {
     fn payload_operations_do_not_expose_or_overwrite_the_header() {
         let mut system = system_with_root(1024);
         let allocation = system.allocate(HeapId::new(3), 8).unwrap();
-        system.payload_bytes_mut(allocation).unwrap().copy_from_slice(b"Arkeon!!");
+        system
+            .payload_bytes_mut(allocation)
+            .unwrap()
+            .copy_from_slice(b"Arkeon!!");
         assert_eq!(system.payload_bytes(allocation).unwrap(), b"Arkeon!!");
         let header = system.memory.allocation_bytes(allocation.backing).unwrap();
         assert_eq!(header.len(), 8 + PLATINUM_HEAP_BLOCK_HEADER_SIZE);
@@ -379,7 +381,10 @@ mod tests {
     fn free_rejects_a_corrupted_owner_header() {
         let mut system = system_with_root(1024);
         let allocation = system.allocate(HeapId::new(1), 16).unwrap();
-        system.memory.allocation_bytes_mut(allocation.backing).unwrap()[HEAP_ID_HEADER_OFFSET] = 2;
+        system
+            .memory
+            .allocation_bytes_mut(allocation.backing)
+            .unwrap()[HEAP_ID_HEADER_OFFSET] = 2;
         assert_eq!(
             system.free(allocation),
             Err(PlatinumHeapError::InvalidAllocationHeader {
@@ -387,7 +392,10 @@ mod tests {
                 stored: 2,
             })
         );
-        system.memory.allocation_bytes_mut(allocation.backing).unwrap()[HEAP_ID_HEADER_OFFSET] = 1;
+        system
+            .memory
+            .allocation_bytes_mut(allocation.backing)
+            .unwrap()[HEAP_ID_HEADER_OFFSET] = 1;
         system.free(allocation).unwrap();
     }
 
