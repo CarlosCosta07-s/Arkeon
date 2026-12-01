@@ -445,7 +445,7 @@ mod tests {
             .unwrap();
         state.record_allocation(7).unwrap();
 
-        let mut block = PlatinumHeapInitBlock::from_tables(&state).expect("block");
+        let block = PlatinumHeapInitBlock::from_tables(&state).expect("block");
         assert_eq!(block.heap_index(7), Ok(2));
         assert_eq!(block.allocation_count(0), Ok(2));
         assert_eq!(block.allocation_count(7), Ok(1));
