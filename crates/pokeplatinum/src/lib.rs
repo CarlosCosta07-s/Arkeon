@@ -362,8 +362,7 @@ mod tests {
         let layout = player_save_layout();
         let mut page = vec![0xA5; layout.size];
         {
-            let mut view =
-                PlayerSaveView::new(&mut page).expect("página PlayerSave completa");
+            let mut view = PlayerSaveView::new(&mut page).expect("página PlayerSave completa");
 
             assert_eq!(view.coin_balance(), 0xA5A5);
             view.set_coin_balance(12_345).expect("saldo válido");

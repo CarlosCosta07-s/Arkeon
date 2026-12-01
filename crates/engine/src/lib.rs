@@ -6,9 +6,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use arkeon_pokeplatinum::{
-    CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError,
-};
+use arkeon_pokeplatinum::{CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError};
 
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,8 +248,8 @@ impl GameRuntime {
             .player_economy
             .as_ref()
             .ok_or(GameRuntimeError::PlayerEconomyMissing)?;
-        let mut view = PlayerSaveView::new(player_page)
-            .map_err(GameRuntimeError::InvalidPlayerSavePage)?;
+        let mut view =
+            PlayerSaveView::new(player_page).map_err(GameRuntimeError::InvalidPlayerSavePage)?;
         view.set_coin_balance(economy.coin_balance())
             .map_err(GameRuntimeError::InvalidSavedCoinBalance)
     }
@@ -477,8 +475,7 @@ mod tests {
         let layout = player_save_layout();
         let mut page = vec![0_u8; layout.size];
         {
-            let mut view =
-                PlayerSaveView::new(&mut page).expect("página PlayerSave completa");
+            let mut view = PlayerSaveView::new(&mut page).expect("página PlayerSave completa");
             view.set_coin_balance(1_250).expect("saldo inicial válido");
         }
 
