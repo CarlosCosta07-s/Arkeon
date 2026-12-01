@@ -36,7 +36,11 @@ pub struct InvalidTransition {
 
 impl Display for InvalidTransition {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        write!(formatter, "transição não permitida: {:?} -> {:?}", self.from, self.to)
+        write!(
+            formatter,
+            "transição não permitida: {:?} -> {:?}",
+            self.from, self.to
+        )
     }
 }
 
@@ -73,9 +77,13 @@ impl EngineLifecycle {
     pub fn transition_to(&mut self, next: EnginePhase) -> Result<(), InvalidTransition> {
         let allowed = matches!(
             (self.phase, next),
-            (EnginePhase::AwaitingCartridge, EnginePhase::CartridgeValidated)
-                | (EnginePhase::CartridgeValidated, EnginePhase::LoadingGameData)
-                | (EnginePhase::LoadingGameData, EnginePhase::Ready)
+            (
+                EnginePhase::AwaitingCartridge,
+                EnginePhase::CartridgeValidated
+            ) | (
+                EnginePhase::CartridgeValidated,
+                EnginePhase::LoadingGameData
+            ) | (EnginePhase::LoadingGameData, EnginePhase::Ready)
                 | (EnginePhase::Ready, EnginePhase::Running)
                 | (EnginePhase::Running, EnginePhase::Paused)
                 | (EnginePhase::Paused, EnginePhase::Running)

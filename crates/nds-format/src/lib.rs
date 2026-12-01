@@ -294,10 +294,19 @@ pub fn crc16_nintendo_ds(bytes: &[u8]) -> u16 {
 }
 
 fn decode_ascii_field(bytes: &[u8]) -> String {
-    let end = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
+    let end = bytes
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(bytes.len());
     bytes[..end]
         .iter()
-        .map(|byte| if byte.is_ascii_graphic() || *byte == b' ' { char::from(*byte) } else { '\u{FFFD}' })
+        .map(|byte| {
+            if byte.is_ascii_graphic() || *byte == b' ' {
+                char::from(*byte)
+            } else {
+                '\u{FFFD}'
+            }
+        })
         .collect()
 }
 
@@ -316,9 +325,7 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        HeaderError, NDS_HEADER_LENGTH, NdsHeader, PlatinumRegion, crc16_nintendo_ds,
-    };
+    use super::{HeaderError, NDS_HEADER_LENGTH, NdsHeader, PlatinumRegion, crc16_nintendo_ds};
 
     fn synthetic_header(game_code: &[u8; 4], revision: u8) -> Vec<u8> {
         let mut bytes = vec![0_u8; NDS_HEADER_LENGTH];

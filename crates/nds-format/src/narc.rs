@@ -145,8 +145,7 @@ impl<'a> NarcArchive<'a> {
             return Err(NarcError::UnsupportedVersion(version));
         }
 
-        let file_size = usize::try_from(read_u32_le(bytes, 8))
-            .unwrap_or(usize::MAX);
+        let file_size = usize::try_from(read_u32_le(bytes, 8)).unwrap_or(usize::MAX);
         if file_size < NARC_HEADER_SIZE || file_size > bytes.len() {
             return Err(NarcError::InvalidFileSize {
                 declared: read_u32_le(bytes, 8),
@@ -169,7 +168,10 @@ impl<'a> NarcArchive<'a> {
         let mut image_range: Option<std::ops::Range<usize>> = None;
 
         for _ in 0..chunk_count {
-            if cursor.checked_add(CHUNK_HEADER_SIZE).map_or(true, |end| end > file_size) {
+            if cursor
+                .checked_add(CHUNK_HEADER_SIZE)
+                .map_or(true, |end| end > file_size)
+            {
                 return Err(NarcError::InvalidChunk {
                     magic: [0; 4],
                     size: 0,
@@ -180,11 +182,9 @@ impl<'a> NarcArchive<'a> {
                 .try_into()
                 .expect("chunk header has four magic bytes");
             let chunk_size = read_u32_le(bytes, cursor + 4);
-            let chunk_size_usize =
-                usize::try_from(chunk_size).unwrap_or(usize::MAX);
+            let chunk_size_usize = usize::try_from(chunk_size).unwrap_or(usize::MAX);
             let chunk_end = cursor.checked_add(chunk_size_usize);
-            if chunk_size_usize < CHUNK_HEADER_SIZE
-                || chunk_end.map_or(true, |end| end > file_size)
+            if chunk_size_usize < CHUNK_HEADER_SIZE || chunk_end.map_or(true, |end| end > file_size)
             {
                 return Err(NarcError::InvalidChunk {
                     magic,
@@ -212,10 +212,7 @@ impl<'a> NarcArchive<'a> {
                     let mut entries = Vec::with_capacity(member_count);
                     for member_index in 0..member_count {
                         let entry = cursor + 12 + member_index * 8;
-                        entries.push((
-                            read_u32_le(bytes, entry),
-                            read_u32_le(bytes, entry + 4),
-                        ));
+                        entries.push((read_u32_le(bytes, entry), read_u32_le(bytes, entry + 4)));
                     }
                     fat_members = Some(entries);
                 }
@@ -373,7 +370,10 @@ mod tests {
         let mut data = synthetic_narc();
         data[..4].copy_from_slice(b"NOPE");
 
-        assert!(matches!(NarcArchive::parse(&data), Err(NarcError::InvalidMagic)));
+        assert!(matches!(
+            NarcArchive::parse(&data),
+            Err(NarcError::InvalidMagic)
+        ));
     }
 
     #[test]

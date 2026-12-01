@@ -119,7 +119,10 @@ impl Display for NitroFsError {
             Self::InvalidDirectoryCount(count) => {
                 write!(formatter, "quantidade de diretórios FNT inválida: {count}")
             }
-            Self::DirectoryTableTooLarge { required, available } => write!(
+            Self::DirectoryTableTooLarge {
+                required,
+                available,
+            } => write!(
                 formatter,
                 "tabela de diretórios precisa de {required} bytes, mas o FNT tem {available}"
             ),
@@ -148,7 +151,10 @@ impl Display for NitroFsError {
                 "diretório {directory_id:#06x} declara pai inválido {parent_id:#06x}"
             ),
             Self::DuplicateDirectory(id) => {
-                write!(formatter, "diretório referenciado mais de uma vez: {id:#06x}")
+                write!(
+                    formatter,
+                    "diretório referenciado mais de uma vez: {id:#06x}"
+                )
             }
             Self::DuplicateFileId(id) => {
                 write!(formatter, "ID de arquivo duplicado na FNT: {id}")
@@ -164,7 +170,10 @@ impl Display for NitroFsError {
                 write!(formatter, "caminho duplicado no FNT: {path}")
             }
             Self::UnterminatedDirectoryTable(id) => {
-                write!(formatter, "subtabela do diretório {id:#06x} não foi terminada")
+                write!(
+                    formatter,
+                    "subtabela do diretório {id:#06x} não foi terminada"
+                )
             }
             Self::InvalidFatEntry {
                 file_id,
@@ -415,9 +424,7 @@ fn validate_table_range(
 ) -> Result<(), NitroFsError> {
     let start = u64::from(offset);
     let end = start.checked_add(u64::from(size));
-    if size == 0
-        || start < NDS_HEADER_LENGTH as u64
-        || end.map_or(true, |value| value > image_size)
+    if size == 0 || start < NDS_HEADER_LENGTH as u64 || end.map_or(true, |value| value > image_size)
     {
         return Err(NitroFsError::InvalidTableRange {
             table,
@@ -492,11 +499,9 @@ fn parse_fnt(
         ));
     }
 
-    let table_size = directory_count
-        .checked_mul(DIRECTORY_ENTRY_SIZE)
-        .ok_or(NitroFsError::InvalidDirectoryCount(
-            u16::try_from(directory_count).unwrap_or(u16::MAX),
-        ))?;
+    let table_size = directory_count.checked_mul(DIRECTORY_ENTRY_SIZE).ok_or(
+        NitroFsError::InvalidDirectoryCount(u16::try_from(directory_count).unwrap_or(u16::MAX)),
+    )?;
     if table_size > bytes.len() {
         return Err(NitroFsError::DirectoryTableTooLarge {
             required: u32::try_from(table_size).unwrap_or(u32::MAX),
@@ -530,8 +535,7 @@ fn parse_fnt(
             });
         }
 
-        if entry.subtable_offset < table_size as u32
-            || entry.subtable_offset >= bytes.len() as u32
+        if entry.subtable_offset < table_size as u32 || entry.subtable_offset >= bytes.len() as u32
         {
             return Err(NitroFsError::InvalidSubtableOffset {
                 directory_id,
@@ -624,10 +628,7 @@ fn parse_fnt(
             cursor += name_length;
 
             if is_directory {
-                if cursor
-                    .checked_add(2)
-                    .map_or(true, |end| end > bytes.len())
-                {
+                if cursor.checked_add(2).map_or(true, |end| end > bytes.len()) {
                     return Err(NitroFsError::InvalidName {
                         directory_id,
                         offset: entry_offset as u32,
@@ -635,9 +636,7 @@ fn parse_fnt(
                 }
                 let child_id = read_u16_le(bytes, cursor);
                 cursor += 2;
-                if child_id < 0xF000
-                    || usize::from(child_id - 0xF000) >= directory_count
-                {
+                if child_id < 0xF000 || usize::from(child_id - 0xF000) >= directory_count {
                     return Err(NitroFsError::InvalidDirectoryId(child_id));
                 }
                 let child_index = usize::from(child_id - 0xF000);
@@ -794,8 +793,14 @@ mod tests {
         let image = synthetic_rom();
         let mut fs = NitroFs::open(Cursor::new(image)).expect("NitroFS sintético válido");
 
-        assert_eq!(fs.read_file("/a.b").expect("leitura"), Some(b"DATA".to_vec()));
-        assert_eq!(fs.read_file("a.b").expect("leitura"), Some(b"DATA".to_vec()));
+        assert_eq!(
+            fs.read_file("/a.b").expect("leitura"),
+            Some(b"DATA".to_vec())
+        );
+        assert_eq!(
+            fs.read_file("a.b").expect("leitura"),
+            Some(b"DATA".to_vec())
+        );
         assert_eq!(fs.read_file("/missing").expect("consulta"), None);
         assert_eq!(fs.read_file("../a.b").expect("caminho inseguro"), None);
     }

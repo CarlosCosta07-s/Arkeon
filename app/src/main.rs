@@ -57,12 +57,17 @@ fn inspect_cartridge(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     println!("Tamanho do cartucho: {} bytes", filesystem.image_size());
     println!("CRC16 do cabeçalho: válido");
     println!("Entradas na FAT: {}", filesystem.file_count());
-    println!("Arquivos nomeados no FNT: {}", filesystem.named_file_count());
+    println!(
+        "Arquivos nomeados no FNT: {}",
+        filesystem.named_file_count()
+    );
     println!("Arquivos NARC identificados: {archive_count}");
     println!("Estado do motor: {:?}", lifecycle.phase());
     println!();
     println!("NitroFS validado. Os arquivos permanecem no cartucho e serão lidos sob demanda.");
-    println!("A integração do código descompilado, o renderer e os serviços DS ainda não estão conectados.");
+    println!(
+        "A integração do código descompilado, o renderer e os serviços DS ainda não estão conectados."
+    );
 
     Ok(())
 }
