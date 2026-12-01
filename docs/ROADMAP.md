@@ -69,7 +69,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Tabela trigonométrica fx16 de 4096 pares e wrappers FX_SinIdx/FX_CosIdx, com verificação integral na ROM USA Rev. 1.
 - [x] Fallback host FX_MulFunc com arredondamento 20.12, overflow modular e testes de extremos.
 - [x] API genérica RLE Nintendo com limite de saída e testes sintéticos; a presença de RLE válido nos recursos auditados de Platinum permanece não confirmada.
-- [ ] Descompressão Huffman após validação dos cabeçalhos e formatos presentes na ROM.
+- [x] Decodificador Huffman genérico 4/8 bits com limite de saída, validação de árvore e testes sintéticos; confirmação de recursos Huffman reais de Platinum permanece pendente.
 - [ ] Cache local versionado, verificável e fora da árvore Git.
 - [ ] Validação de identidade/revisão antes da preparação dos dados.
 - [ ] Pipeline de extração privada sem assets no Git, CI ou releases.
