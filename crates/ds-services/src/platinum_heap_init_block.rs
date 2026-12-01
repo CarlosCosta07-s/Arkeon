@@ -86,10 +86,7 @@ impl Display for PlatinumHeapInitBlockError {
                 )
             }
             Self::AllocationCountOverflow(id) => {
-                write!(
-                    formatter,
-                    "allocation counter for heap {id} would overflow"
-                )
+                write!(formatter, "allocation counter for heap {id} would overflow")
             }
             Self::AllocationCountUnderflow(id) => {
                 write!(
