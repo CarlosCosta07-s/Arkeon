@@ -17,8 +17,10 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 ## Fase 1 — Viabilidade da integração nativa
 
 - [x] Auditar o build de referência: Meson/Ninja, toolchain ARM, pré-cabeçalho e dependências NitroSDK/NitroSystem/NitroWiFi/NitroDWC.
-- [ ] Fixar a revisão de referência da descompilação e documentar a origem dos arquivos.
-- [ ] Esclarecer licença e permissão de uso antes de integrar fontes externas.
+- [x] Fixar a revisão de referência de `pret/pokeplatinum` e documentar sua origem.
+- [x] Receber autorização direta para o uso da fonte upstream, condicionada à preservação dos créditos de pret.
+- [x] Registrar a atribuição, o hash da revisão e as instruções de sincronização em `docs/UPSTREAM_ATTRIBUTION.md`.
+- [ ] Auditar as condições comunicadas para cada tipo de integração e manter os avisos de autoria/licença dos arquivos integrados.
 - [x] Mapear uma unidade de piloto pequena: `src/coins.c`, com dependências limitadas de lógica, mas acoplada ao pré-cabeçalho NitroSDK.
 - [x] Compilar `src/coins.c` localmente para objeto ELF x86-64 com Clang 17 e shim temporário, sem copiar a fonte para Arkeon.
 - [x] Auditar o pré-cabeçalho e os chamadores de `coins.c`, registrando dependências NitroSDK, `GF_ASSERT` e contrato de scripts.
@@ -37,7 +39,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [ ] Serviços de arquivos e acesso aos dados locais.
 - [ ] Interrupções, IPC e estados necessários para o caminho de boot.
 - [ ] Stubs explícitos para símbolos ainda não integrados; nenhum stub pode simular sucesso.
-- [ ] Primeiro executável host com uma unidade real de código de jogo, quando permitido.
+- [ ] Primeiro executável host com uma unidade real de código de jogo, após auditoria e preparação das dependências dessa unidade.
 - [ ] Logs de diagnóstico para símbolo/serviço não implementado.
 
 ## Fase 3 — Cartucho e dados

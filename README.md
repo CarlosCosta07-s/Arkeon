@@ -20,26 +20,26 @@ Isso muda a prioridade do projeto: **não vamos reconstruir todo o comportamento
 ## Direção técnica
 
 - **Modelo principal:** port nativo guiado por descompilação, inspirado na arquitetura do Eidos.
-- **Jogo-alvo:** Pokémon Platinum, usando `pret/pokeplatinum` como fonte técnica candidata da descompilação.
+- **Jogo-alvo:** Pokémon Platinum, usando `pret/pokeplatinum` como fonte autorizada da descompilação, com créditos obrigatórios preservados.
 - **Código de Arkeon:** camada de compatibilidade, runtime hospedeiro, renderização, áudio, integração de plataforma e ferramentas serão desenvolvidos especificamente para este projeto.
 - **Sem emulação de CPU:** não executaremos instruções ARM9/ARM7 nem incluiremos um núcleo de emulador.
 - **Plataformas-alvo:** Windows x64, Linux x64 e Android arm64, compartilhando a camada de jogo e os serviços centrais.
 
-O Arkeon permite reaproveitamento seletivo de componentes MIT quando a função e o contrato são compatíveis. A primeira integração traz primitivas genéricas de memória do Eidos para um crate isolado, com atribuição e licença preservadas; isso não inclui gameplay, renderer ou serviços ARM7 específicos de Black. OpenPlatinum continua como referência, sem código transplantado até aqui. A descompilação de Platinum é uma fonte separada: sua integração depende de uma avaliação de compatibilidade e de permissões de uso. O projeto `pret/pokeplatinum` não declara uma licença geral no repositório consultado, portanto nenhum de seus arquivos será copiado, redistribuído ou incorporado ao Arkeon enquanto essa situação não estiver esclarecida. Veja [o modelo de port nativo](docs/NATIVE_PORT_MODEL.md) e a [prova local de compilação C](docs/HOST_C_PROBE.md).
+O Arkeon reutiliza seletivamente componentes externos com licença e proveniência documentadas. A descompilação `pret/pokeplatinum` passa a ser a fonte autorizada do código do jogo: o responsável pelo Arkeon informa ter recebido autorização direta do responsável pelo repositório, condicionada à preservação dos créditos de pret. A fonte será baixada por um script de sincronização para `external/pokeplatinum`, diretório local ignorado pelo Git, e ficará fixada em uma revisão específica. Não reivindicamos autoria sobre o trabalho upstream e preservaremos os avisos e créditos dos arquivos integrados. O upstream não apresenta uma licença geral na raiz, portanto a autorização específica não será descrita como licença geral do projeto. Veja [atribuição e proveniência do upstream](docs/UPSTREAM_ATTRIBUTION.md), [o modelo de port nativo](docs/NATIVE_PORT_MODEL.md) e a [prova local de compilação C](docs/HOST_C_PROBE.md).
 
 ## Referências
 
 | Referência | Papel no Arkeon |
 | --- | --- |
 | [Eidos](https://github.com/Project-Holon/eidos) | **Referência principal de arquitetura:** código descompilado compilado para host, shims próprios para serviços do DS, runtime e plataforma separados. |
-| [pret/pokeplatinum](https://github.com/pret/pokeplatinum) | Descompilação candidata do jogo-alvo; referência de comportamento e fonte externa ainda sujeita à análise de licença e compatibilidade. |
+| [pret/pokeplatinum](https://github.com/pret/pokeplatinum) | Fonte autorizada do código descompilado do jogo-alvo; revisão fixada por script de sincronização, com créditos upstream obrigatórios. |
 | [OpenPlatinum](https://github.com/shinzarou-eng/OpenPlatinum) | Referência complementar para formatos Nitro, leitura dos dados de Platinum, mapas, renderização e diagnóstico de sistemas. |
 
 Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de cada referência.
 
 ## Estado atual
 
-A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 e RLE genérico com limite de saída, parser genérico de seções Nitro e leitores NCGR/NCLR com metadados e acesso zero-copy a pixels e cores, expansão de índices 4bpp/8bpp e mapa PMCP. O crate arkeon-ds-sdk-compat reutiliza, com atribuição MIT, primitivas MI genéricas do Eidos e fornece implementações próprias para as variantes Fast do SDK. A camada também incorpora rotinas genéricas de construção de matrizes fixas 2x2, 3x3, 4x3 e 4x4, além da tabela fx16 FX_SinCosTable_, das consultas FX_SinIdx/FX_CosIdx e da multiplicação fx32 FX_MulFunc, sem trazer o renderer do Eidos. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável, integração da descompilação, renderer, áudio ou APK.**
+A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC sem cópia dos membros, descompressão LZ10/LZ11 e RLE genérico com limite de saída, parser genérico de seções Nitro e leitores NCGR/NCLR com metadados e acesso zero-copy a pixels e cores, expansão de índices 4bpp/8bpp e mapa PMCP. O crate arkeon-ds-sdk-compat reutiliza, com atribuição MIT, primitivas MI genéricas do Eidos e fornece implementações próprias para as variantes Fast do SDK. A camada também incorpora rotinas genéricas de construção de matrizes fixas 2x2, 3x3, 4x3 e 4x4, além da tabela fx16 FX_SinCosTable_, das consultas FX_SinIdx/FX_CosIdx e da multiplicação fx32 FX_MulFunc, sem trazer o renderer do Eidos. Também existe uma fixture C sintética para exercitar chamadas C/Rust e comparar layout ABI; ela não contém código do jogo. A CI valida formatação, testes, Clippy e integridade do SVG em Linux e Windows, além de compilar e ligar os testes ABI e de formatos para Android arm64. **Ainda não existe uma build nativa jogável nem unidades de código do jogo integradas à compilação host; o upstream está fixado e pode ser obtido pelo script local. Renderer, áudio e APK também permanecem pendentes.**
 
 ## Estrutura
 
@@ -47,12 +47,16 @@ A fundação agora inclui leitura sob demanda de NitroFS (FAT/FNT), parser NARC 
 Arkeon/
 ├── app/                         # Inicialização e aplicativo
 ├── assets/branding/             # Ícone vetorial gerado por código
+├── external/pokeplatinum/     # Checkout local ignorado do upstream
+├── scripts/
+│   └── sync_pokeplatinum.sh
 ├── crates/
 │   ├── engine/                  # Ciclo de vida e runtime inicial
 │   ├── ds-sdk-compat/          # Compatibilidade MI e matrizes fixas do NitroSDK
 │   ├── ffi-probe/               # Fixture sintética para testar a ABI C/Rust
 │   └── nds-format/              # Cabeçalho NDS, NitroFS/FAT/FNT, NARC, LZ10/LZ11, NCGR e NCLR
 ├── docs/
+│   ├── UPSTREAM_ATTRIBUTION.md
 │   ├── ARCHITECTURE.md
 │   ├── DATA_POLICY.md
 │   ├── ABI_CONTRACT.md
@@ -72,9 +76,10 @@ A árvore será expandida por responsabilidade, sem concentrar tudo em um único
 
 ## Primeiros comandos
 
-Com Rust estável instalado:
+Com Git e Rust estável instalados, baixe a revisão upstream fixada e depois execute as verificações:
 
 ```bash
+./scripts/sync_pokeplatinum.sh
 cargo fmt --all -- --check
 cargo test --workspace
 cargo test -p arkeon-ffi-probe --all-targets

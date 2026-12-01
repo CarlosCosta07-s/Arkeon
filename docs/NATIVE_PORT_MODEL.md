@@ -25,7 +25,7 @@ A estrutura é inspirada no Eidos. Componentes genéricos sob MIT podem ser tran
 | Unidades de código recuperadas do jogo | Fonte externa de descompilação, com origem e termos próprios |
 | ROM e dados extraídos | Arquivos locais fornecidos pelo usuário; nunca versionados |
 
-A expressão "código próprio" se aplica ao código de port e às ferramentas criadas neste repositório. Código de jogo proveniente de uma descompilação externa não será apresentado como autoria do Arkeon. A integração deve preservar a origem e só ocorrer após a avaliação dos termos de uso.
+A expressão "código próprio" se aplica ao código de port e às ferramentas criadas neste repositório. Código de jogo proveniente de `pret/pokeplatinum` não será apresentado como autoria do Arkeon. O responsável pelo Arkeon informa ter recebido autorização direta do responsável pelo repositório para utilizar a fonte, sob a condição de manter os créditos de pret. A fonte upstream é obtida por script para `external/pokeplatinum`, uma pasta local ignorada pelo Git, e fica fixada na revisão registrada em `docs/UPSTREAM_ATTRIBUTION.md`. Cada arquivo integrado manterá avisos de autoria existentes; modificações do Arkeon serão identificadas e rastreadas.
 
 ## O que o ZIP de pret/pokeplatinum mostra
 
@@ -36,25 +36,27 @@ Na revisão do ZIP `pokeplatinum-main.zip` fornecido nesta conversa:
 - A configuração de compilação define `arm946e` e `arm5TE`, com compiladores `mwccarm`, `mwldarm` e `mwasmarm`.
 - O build declara dependências NitroSDK, NitroSystem, NitroWiFi, NitroDWC, libvct e libsyscall.
 - O README documenta revisões americanas Rev. 0 e Rev. 1.
-- Não foi encontrado arquivo LICENSE na raiz do ZIP e o campo de licença do repositório consultado está vazio.
+- A raiz do repositório consultado não apresenta arquivo `LICENSE` nem uma licença geral declarada nos metadados do GitHub.
+- Em 1º de dezembro de 2026, a branch `main` aponta para `79f40c44924565dc1e88a498db9728f633dabe01`; essa é a revisão inicial fixada pelo Arkeon.
+- O responsável pelo Arkeon informa ter recebido autorização direta do responsável pelo upstream para utilizar a fonte, com a condição de preservar os créditos de pret.
 
-Esses pontos mostram que a árvore atual é uma base de descompilação para reconstruir uma ROM DS, não uma configuração de compilação host pronta. Não basta trocar o compilador ARM por Clang: as chamadas ao SDK, os registradores, o modelo de memória, interrupções, sincronização e formatos de build precisam de uma camada hospedeira.
+Esses pontos mostram que a árvore upstream é uma base de descompilação para reconstruir uma ROM DS, não uma configuração de compilação host pronta. Não basta trocar o compilador ARM por Clang: as chamadas ao SDK, os registradores, o modelo de memória, interrupções, sincronização e formatos de build precisam de uma camada hospedeira.
 
-A ausência de licença identificada não prova, por si só, que o código seja proibido ou permitido. Significa que Arkeon não deve assumir direitos de cópia, integração ou redistribuição sem esclarecer os termos com os responsáveis.
+A autorização específica para o Arkeon é registrada separadamente e não será descrita como uma licença geral do repositório upstream. O Arkeon preservará créditos, avisos existentes e proveniência por arquivo. A integração de fontes será incremental, com auditoria de dependências e respeito às condições comunicadas pelo responsável do upstream.
 
 ## Plano de integração
 
 ### 1. Auditoria de fonte e símbolos
 
-- Fixar a revisão exata da árvore de descompilação usada para análise.
+- Manter a revisão exata da árvore de descompilação pelo script `scripts/sync_pokeplatinum.sh`; atualizações só entram após revisão e teste.
 - Inventariar fontes C, assembly, bibliotecas e arquivos gerados.
 - Identificar símbolos que chamam NitroSDK ou dependem de hardware.
 - Mapear um caminho inicial pequeno: inicialização, relógio, alocação e leitura de arquivos.
-- Registrar origem e licença de cada implementação integrada; limitar a reutilização externa a arquivos explicitamente licenciados e auditados.
+- Registrar origem, autoria, avisos e condição de uso de cada implementação integrada; preservar os créditos de pret e identificar alterações feitas pelo Arkeon.
 
 ### 2. Prova de compilação host
 
-- Confirmar os termos de integração da fonte de jogo antes de colocá-la como dependência.
+- Trabalhar dentro da autorização direta recebida para uso da fonte, preservando os créditos de pret e registrando cada unidade integrada.
 - Escolher uma unidade sem dependências de registradores ou assembly ARM.
 - Compilar essa unidade para uma biblioteca host com ABI documentada.
 - Testar a chamada a partir do runtime Rust.

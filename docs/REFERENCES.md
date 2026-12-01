@@ -1,6 +1,6 @@
 # Referências técnicas e limites de utilização
 
-A hierarquia de referências do Arkeon está definida: **Eidos é a referência principal de arquitetura; pret/pokeplatinum é a fonte técnica candidata do jogo-alvo; OpenPlatinum é uma referência complementar de sistemas e formatos.** O reaproveitamento de código é seletivo: somente componentes com licença explícita e após auditoria técnica e de dependências.
+A hierarquia de referências do Arkeon está definida: **Eidos é a referência principal de arquitetura; pret/pokeplatinum é a fonte autorizada do código descompilado do jogo-alvo; OpenPlatinum é uma referência complementar de sistemas e formatos.** Toda integração preserva proveniência e créditos. A fonte pret é obtida e fixada pelo script `scripts/sync_pokeplatinum.sh`; veja `docs/UPSTREAM_ATTRIBUTION.md`.
 
 ## Project Holon — Eidos (referência principal)
 
@@ -20,18 +20,19 @@ A documentação de arquitetura do Eidos descreve um modelo de integração que 
 
 **Licença e limite:** o repositório Eidos declara MIT. Arkeon reutiliza apenas um subconjunto genérico das primitivas de memória MI, isolado em crates/ds-sdk-compat e com o aviso MIT preservado. Isso não inclui código de gameplay, assets, renderer ou serviços ARM7 dependentes do modelo de memória de Black. Cada novo arquivo será avaliado individualmente. A revisão exata e os arquivos usados estão em SDK_REUSE.md.
 
-## pret — pokeplatinum (fonte técnica candidata do jogo)
+## pret — pokeplatinum (fonte autorizada do código do jogo)
 
 **Repositório:** https://github.com/pret/pokeplatinum  
-**Tipo:** descompilação em andamento de Pokémon Platinum.
+**Tipo:** descompilação em andamento de Pokémon Platinum.  
+**Revisão inicial fixada:** `79f40c44924565dc1e88a498db9728f633dabe01` (branch `main`, 29/11/2026).
 
 O ZIP fornecido nesta conversa contém a árvore de fontes e documentação do projeto. O README a descreve como uma descompilação WIP e informa duas revisões americanas. O sistema de build incluído usa uma toolchain Metrowerks e dependências NitroSDK/NitroSystem/NitroWiFi/NitroDWC para produzir uma ROM DS; não é uma build nativa para PC ou Android.
 
 Essa diferença é central: para seguir o caminho do Eidos, Arkeon precisará de uma configuração hospedeira separada, selecionar unidades que possam ser compiladas para o host e substituir os serviços de hardware/OS necessários por implementações próprias.
 
-**Licença:** no momento da inspeção do repositório e do ZIP fornecido, o GitHub não indicava uma licença geral e não havia arquivo LICENSE na raiz do arquivo. Isso não é autorização de uso. Portanto, nenhuma fonte desse projeto será copiada ou incorporada ao Arkeon até que os termos de uso e a permissão para integração estejam esclarecidos.
+**Autorização e atribuição:** o responsável pelo Arkeon informa ter recebido autorização direta do responsável pelo repositório para utilizar a fonte no projeto, sob a condição de manter os créditos de pret. A raiz do upstream não apresenta um arquivo `LICENSE` nem uma licença geral declarada; por isso, o Arkeon não apresentará essa autorização específica como uma licença geral. Os arquivos integrados conservarão seus avisos e a atribuição de origem. A revisão fica fixada pelo script `scripts/sync_pokeplatinum.sh`. Consulte [UPSTREAM_ATTRIBUTION.md](UPSTREAM_ATTRIBUTION.md) para os créditos e a política de sincronização.
 
-O ZIP fornecido corresponde à árvore de fontes consultada, mas seu conteúdo não será armazenado no repositório Arkeon. A ROM do usuário também não será versionada.
+O código upstream é baixado para uma pasta local ignorada pelo Git; seu histórico permanece no repositório pret. A ROM do usuário e os dados extraídos também não serão versionados.
 
 ## OpenPlatinum (referência complementar)
 
