@@ -45,6 +45,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/save_table_sizes.c");
     println!("cargo:rerun-if-changed={}", upstream_include_dir.display());
     println!("cargo:rerun-if-changed=shims/nitro.h");
+    println!("cargo:rerun-if-changed=shims/nitro/rtc.h");
 
     cc::Build::new()
         .file("src/coins_upstream.c")
