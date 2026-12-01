@@ -180,7 +180,7 @@ impl Display for ExpHeapError {
             Self::ZeroCapacity => formatter.write_str("expandable heap capacity must be non-zero"),
             Self::ZeroSize => {
                 formatter.write_str("expandable heap allocation size must be non-zero")
-            },
+            }
             Self::InvalidAlignment(alignment) => {
                 write!(formatter, "invalid expandable heap alignment {alignment}")
             }
