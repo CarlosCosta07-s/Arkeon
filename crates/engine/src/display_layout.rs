@@ -235,6 +235,61 @@ impl Layout {
     }
 }
 
+/// Canvas lógico do modo uma tela que preenche a janela.
+///
+/// A altura continua a do DS (192) e a largura cresce com a proporção da
+/// janela, nunca abaixo de 256. É o princípio "o canvas preenche a janela" da
+/// visão unificada, sem manter o 4:3 do DS.
+#[must_use]
+pub fn widescreen_canvas(window_width: u32, window_height: u32) -> Option<(u32, u32)> {
+    if window_width == 0 || window_height == 0 {
+        return None;
+    }
+    let numerator = u64::from(SCREEN_HEIGHT) * u64::from(window_width);
+    let denominator = u64::from(window_height);
+    // Arredonda ao inteiro mais próximo.
+    let width = (numerator + denominator / 2) / denominator;
+    let width = u32::try_from(width).ok()?.max(SCREEN_WIDTH);
+    Some((width, SCREEN_HEIGHT))
+}
+
+/// Fator de alargamento horizontal da projeção 3D em relação ao 4:3 do DS,
+/// como fração `(numerador, denominador)` irredutível e nunca menor que 1.
+///
+/// O 3D do campo e da batalha deve ser renderizado na forma da janela: amplia-se
+/// o campo de visão horizontal e mantém-se o vertical, sem esticar a imagem.
+#[must_use]
+pub fn horizontal_widening(window_width: u32, window_height: u32) -> Option<(u64, u64)> {
+    if window_width == 0 || window_height == 0 {
+        return None;
+    }
+    // (largura/altura) / (4/3) = largura*3 / (altura*4)
+    let numerator = u64::from(window_width) * 3;
+    let denominator = u64::from(window_height) * 4;
+    if numerator <= denominator {
+        return Some((1, 1));
+    }
+    let divisor = gcd(numerator, denominator);
+    Some((numerator / divisor, denominator / divisor))
+}
+
+/// Maior múltiplo inteiro do pixel do DS para a interface, dado quantos pixels
+/// lógicos de altura ela ocupa; no mínimo 1.
+#[must_use]
+pub fn ui_scale(window_height: u32, ui_logical_height: u32) -> u32 {
+    if ui_logical_height == 0 {
+        return 1;
+    }
+    (window_height / ui_logical_height).max(1)
+}
+
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
 /// Posição do estilete no painel de toque (0..256, 0..192).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TouchPoint {
@@ -515,6 +570,57 @@ mod tests {
             Layout::new(256, 192, vec![huge]),
             Err(LayoutError::DestOutOfBounds(0))
         );
+    }
+
+    #[test]
+    fn widescreen_canvas_follows_window_aspect() {
+        assert_eq!(widescreen_canvas(1920, 1080), Some((341, 192)));
+        assert_eq!(widescreen_canvas(1280, 720), Some((341, 192)));
+        assert_eq!(widescreen_canvas(2560, 1080), Some((455, 192)));
+        // 4:3 e janelas mais estreitas não ficam abaixo de 256.
+        assert_eq!(widescreen_canvas(1024, 768), Some((256, 192)));
+        assert_eq!(widescreen_canvas(600, 1000), Some((256, 192)));
+        assert_eq!(widescreen_canvas(0, 720), None);
+        assert_eq!(widescreen_canvas(720, 0), None);
+    }
+
+    #[test]
+    fn widening_is_exact_and_never_narrows() {
+        assert_eq!(horizontal_widening(1920, 1080), Some((4, 3)));
+        assert_eq!(horizontal_widening(2560, 1080), Some((16, 9)));
+        assert_eq!(horizontal_widening(1024, 768), Some((1, 1)));
+        assert_eq!(horizontal_widening(600, 1000), Some((1, 1)));
+        assert_eq!(horizontal_widening(0, 10), None);
+    }
+
+    #[test]
+    fn widescreen_canvas_maps_touch_through_a_recipe() {
+        // Receita: toda a tela inferior (interativa) no canto direito do canvas largo.
+        let (width, height) = widescreen_canvas(1920, 1080).unwrap();
+        let layout = Layout::new(
+            width,
+            height,
+            vec![Placement {
+                screen: Screen::Bottom,
+                source: Rect::FULL_SCREEN,
+                dest: Rect::new(width - SCREEN_WIDTH, 0, SCREEN_WIDTH, SCREEN_HEIGHT),
+                interactive: true,
+            }],
+        )
+        .unwrap();
+        let vp = Viewport::fit(width, height, 1920, 1080, false).unwrap();
+        assert_eq!(vp.window_to_touch(&layout, 10, 10), None);
+        let touch = vp.window_to_touch(&layout, 1917, 1079).unwrap();
+        assert!(touch.x >= 250 && touch.y >= 188);
+    }
+
+    #[test]
+    fn ui_scale_is_whole_multiple() {
+        assert_eq!(ui_scale(720, 192), 3);
+        assert_eq!(ui_scale(1080, 192), 5);
+        assert_eq!(ui_scale(1080, 270), 4);
+        assert_eq!(ui_scale(100, 192), 1);
+        assert_eq!(ui_scale(720, 0), 1);
     }
 
     #[test]

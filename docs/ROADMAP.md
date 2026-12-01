@@ -84,7 +84,9 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Primitivas de construção de matrizes fixas 2x2/3x3/4x3/4x4: identidade, rotações, escala e conversão de layout, com proveniência e testes de contrato.
 - [ ] Caminho 3D completo, geometria, câmeras, modelos e texturas.
 - [x] Matemática de layout de telas (dual, uma tela e receitas unificadas) e mapeamento janela→toque em `arkeon_engine::display_layout`; veja `docs/ONE_SCREEN_MODE.md`.
-- [ ] Apresentação real das telas (depende do compositor 2D) e receitas por cena de Platinum para o modo de uma tela.
+- [x] Canvas widescreen, alargamento horizontal do 3D e escala inteira da interface (matemática) para o modo Remaster.
+- [ ] Apresentação real das telas (depende do compositor 2D) e fallback por cena.
+- [ ] Modo uma tela Remaster: receitas por cena de Platinum, interface refeita e batalhas no mapa real (veja `docs/ONE_SCREEN_MODE.md`).
 - [ ] Serviços de áudio e reprodução dos formatos utilizados pelo jogo.
 - [ ] Primeiro boot visual, com captura e logs reproduzíveis.
 

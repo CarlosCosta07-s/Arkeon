@@ -1,29 +1,43 @@
-# Modo de uma tela (visão unificada)
+# Modo uma tela "Remaster"
 
-Meta do Arkeon: oferecer em Pokémon Platinum o mesmo tipo de experiência do port de Black no Eidos, incluindo o modo de uma tela. Este documento registra o desenho próprio do Arkeon, inspirado no [design de visão unificada do Eidos](https://github.com/Project-Holon/eidos/blob/main/docs/unified-view.md) (MIT). Nenhum código ou inventário de cenas do Eidos foi copiado; as cenas de Black não valem para Platinum.
+Meta do Arkeon: oferecer em Pokémon Platinum o mesmo tipo de modo que o Eidos oferece em Black, chamado lá de **Remaster**: uma visão unificada widescreen no lugar das duas telas do DS, com interface refeita e batalhas dentro do mapa real. Este documento registra o desenho próprio do Arkeon, inspirado na documentação do Eidos (MIT): `unified-view.md`, `unified-view-plan.md` e `battle-backdrop.md`. Nenhum código, receita ou inventário de cenas de Black foi copiado; as cenas e a arte de Platinum são outras e serão inventariadas separadamente.
 
-## Princípios
+## O que o modo Remaster é
 
-- Não existe "tela base". Uma cena é uma **receita**: lista ordenada de camadas, cada uma um recorte de uma das duas telas do DS colocado num canvas lógico.
-- O canvas lógico parte de 256x192 e pode crescer; a apresentação à janela só escala o canvas final, preservando a proporção.
-- Placeholders (tela preta ou sem conteúdo da cena) são omitidos pela receita.
-- A tela inferior é a única com painel de toque; o toque é mapeado de volta pela camada interativa mais ao topo.
+1. **Layout adicional, não substituto.** As duas telas (empilhadas ou lado a lado) permanecem como opção permanente. A uma tela é um terceiro layout.
+2. **Receita por cena.** Não há "tela base". Cada cena escolhe, deliberadamente, quais elementos das duas telas do DS aparecem na visão única: recortes de uma tela, camadas de hardware (BG, OBJ, janela, vista 3D), janelas de texto do jogo ou widgets desenhados pelo port com a fonte e os dados do jogo.
+3. **Fallback por cena.** Cena sem receita mostra o layout de duas telas escalado. Isso é operação normal, não erro. A troca usa o fade do próprio jogo.
+4. **O canvas preenche a janela.** Não mantém o 4:3 do DS. O 3D (campo e batalha) é renderizado na forma da janela: alarga-se o campo de visão horizontal e mantém-se o vertical, sem esticar nem dar zoom.
+5. **Duas escalas.** O gameplay renderiza na resolução total da janela; a interface (arte 2D do jogo) usa uma grade própria em múltiplo inteiro do pixel do DS.
+6. **Arte: cortar, não escalar.** Pixel art não sobrevive a escala fracionária. Painéis encolhem removendo pixels sem informação e reaproximando peças, nunca redimensionando.
+7. **Interface refeita onde a segunda tela tinha conteúdo** (menu, mochila, Pokédex, comandos de batalha, opções, cartão do treinador, PC, salvar), com as cores, a fonte e os ícones do próprio jogo.
+8. **Batalhas Remaster.** A batalha acontece no mapa 3D real onde começou, com a câmera da própria batalha; o cenário padrão do jogo (plataformas, disco, domo do céu) não é desenhado. Exige tabela de pontos de batalha por local, regras de posicionamento (inimigo na direção do olhar, nada removido da vista, chão nivelado) e ajuste das câmeras de introdução.
+9. **Mods caem no fallback**, a menos que tragam uma receita em arquivo de dados.
 
 ## Implementado (`arkeon_engine::display_layout`)
 
-- `Layout::dual` (empilhado ou lado a lado), `Layout::single(Screen)` e `Layout::new` para receitas arbitrárias, com validação de limites.
-- `Viewport::fit`: ajuste com bordas, escala fracionária ou inteira.
-- Mapeamento janela → canvas → painel de toque (0..255, 0..191), inclusive para camadas esticadas, sem estourar o painel.
-- Testes de bordas, camadas sobrepostas, retângulos inválidos e overflow.
+- `Layout::dual`, `Layout::single` e `Layout::new` (receitas arbitrárias, validadas).
+- `widescreen_canvas`: canvas lógico com altura 192 e largura pela proporção da janela (mínimo 256).
+- `horizontal_widening`: fator exato (fração) de alargamento do 3D em relação ao 4:3.
+- `ui_scale`: maior múltiplo inteiro do pixel do DS para a interface.
+- `Viewport::fit` (bordas, escala fracionária ou inteira) e mapeamento janela → canvas → painel de toque, inclusive com camadas esticadas.
+- Testes de bordas, camadas sobrepostas, receitas inválidas, overflow e canvas widescreen.
 
-## Ainda não existe
+## Dependências que ainda não existem
 
-- Compositor 2D que produza as duas telas (depende de registradores/VRAM/OAM do DS).
-- Receitas por cena de Platinum (campo, batalha, menus, Pokétch), que só podem ser desenhadas quando as cenas rodarem e forem inventariadas.
-- Alternância de tela em tempo de execução, interface de configuração e entrada por teclado/toque do SO.
+| Peça do Remaster | Depende de |
+| --- | --- |
+| Compositor de receitas | Compositor 2D que gere camadas separadas (BG/OBJ/janelas) |
+| 3D alargado | Pipeline 3D (geometria, câmeras, modelos, texturas) |
+| Batalha no mapa real | 3D do mapa de Platinum, grade de caminhada, tabela de pontos, ganchos na batalha |
+| Interface refeita | Fonte, ícones e dados do jogo carregados; kit de interface do Arkeon |
+| Todas as receitas | Boot e cenas de Platinum rodando, para poder inventariá-las |
 
 ## Ordem de trabalho
 
 1. Boot e compositor 2D das duas telas (modo dual como referência de correção).
-2. Modo de uma tela simples: alternar entre superior e inferior.
-3. Inventário de cenas de Platinum e receitas unificadas, começando pelo campo e pelos menus.
+2. Pipeline 3D do campo.
+3. Layout uma tela simples com fallback por cena e canvas widescreen.
+4. Inventário das cenas de Platinum e receitas unificadas: campo e menus primeiro.
+5. Interface refeita (kit) para menu, mochila, Pokédex e batalha.
+6. Batalhas Remaster no mapa real, com editor de pontos.
