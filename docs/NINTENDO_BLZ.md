@@ -8,7 +8,7 @@ O trailer fixo tem oito bytes:
 - palavra little-endian com o comprimento do cabeçalho no byte superior e o comprimento comprimido nos 24 bits inferiores;
 - u32 little-endian com a quantidade de bytes extras que a descompressão acrescentará.
 
-Quando o cabeçalho tem mais de oito bytes, o espaço entre a região comprimida e os dois campos do trailer deve conter padding \`0xFF\`. O cabeçalho totaliza o tamanho indicado pelo byte superior.
+Quando o cabeçalho tem mais de oito bytes, o espaço entre a região comprimida e os dois campos do trailer deve conter padding `0xFF`. O cabeçalho totaliza o tamanho indicado pelo byte superior.
 
 O comprimento comprimido inclui o próprio cabeçalho. O trecho inicial que não entra nessa região permanece sem alteração. O fluxo pode também ter dados anexados após o trailer; o leitor procura essa cauda até 28 bytes, em passos de quatro.
 
@@ -22,7 +22,7 @@ A cópia de referências também acontece para trás, byte a byte, permitindo so
 
 ## Implementação original
 
-O decodificador está em \`crates/nds-format/src/blz.rs\` e é exportado por \`arkeon_cartridge::decompress_nintendo_blz\`.
+O decodificador está em `crates/nds-format/src/blz.rs` e é exportado por `arkeon_cartridge::decompress_nintendo_blz`.
 
 Características:
 - procura e valida o trailer, o tamanho do cabeçalho e o padding;
