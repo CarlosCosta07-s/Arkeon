@@ -172,7 +172,10 @@ mod tests {
 
         let deadline = Instant::now() + Duration::from_secs(2);
         while host_irq_clear_wait_call_count(vblank) < previous_waits + 2 {
-            assert!(Instant::now() < deadline, "waiters C de VBlank não iniciaram");
+            assert!(
+                Instant::now() < deadline,
+                "waiters C de VBlank não iniciaram"
+            );
             thread::yield_now();
         }
 
