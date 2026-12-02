@@ -277,8 +277,7 @@ pub fn decompress_nintendo_blz(
             let first = read_reverse_byte(input, &mut read_cursor, compressed_data_start)?;
             let second = read_reverse_byte(input, &mut read_cursor, compressed_data_start)?;
             let length = usize::from(first >> 4) + 3;
-            let encoded_distance =
-                ((usize::from(first & 0x0F) << 8) | usize::from(second)) + 3;
+            let encoded_distance = ((usize::from(first & 0x0F) << 8) | usize::from(second)) + 3;
 
             let distance = if encoded_distance > produced {
                 if produced < 2 {
@@ -402,11 +401,7 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 mod tests {
     use super::{NintendoBlzError, decompress_nintendo_blz};
 
-    fn make_repeat_stream(
-        prefix: &[u8],
-        appended: &[u8],
-        extra_size: u32,
-    ) -> Vec<u8> {
+    fn make_repeat_stream(prefix: &[u8], appended: &[u8], extra_size: u32) -> Vec<u8> {
         let compressed_data = [0x00, 0xF0, b'A', b'A', 0x20];
         let compressed_length = u32::try_from(compressed_data.len() + 8).unwrap();
         let mut bytes = prefix.to_vec();
