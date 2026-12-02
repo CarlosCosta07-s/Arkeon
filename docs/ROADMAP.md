@@ -48,7 +48,9 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Reservar `preSize` (arredondado para múltiplo de quatro) e o bloco físico das cinco tabelas em reservas low sucessivas da mesma arena `Main`, quando fornecida ao runtime; manter a reserva do bloco viva e impedir sua liberação enquanto o C/Rust a acessa.
 - [x] Permitir que `MemoryManager`/`PlatinumHeapSystem` criem arenas e heaps-raiz diretamente sobre reservas OS Main/MainEx, usando o mesmo backing físico e acesso escopado; manter handles de alocação sem ponteiros crus.
 - [x] Coordenar o estado lógico com `PlatinumHeapSystem`: IDs lógicos independentes de handles físicos, contadores em alloc/free, transações de heap filho com rollback e preflight de destruição.
-- [ ] Unificar o backing da arena OS com os heaps-raiz (`MemoryManager`/`PlatinumHeapSystem`) e preencher slots com handles NNS/ponteiros reais; validar leitura/escrita pelos chamadores C. Depois implementar semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), validar ExpHeap contra NNS e expor símbolos C exatos.
+- [x] Inicializar os heaps-raiz diretamente dos templates de `Heap_InitSystem`, na ordem `preSize` Main low → metadados Main low → templates Main low/MainEx high; reservar cada backing uma única vez e criar o heap hospedeiro sobre os mesmos bytes.
+- [ ] Preencher os slots de ponteiro com handles NNS reais e validar leitura/escrita pelos chamadores C; os IDs atuais continuam opacos e os ponteiros do bloco permanecem nulos.
+- [ ] Implementar semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), validar ExpHeap contra NNS e expor símbolos C exatos.
 - [x] Relógio do DS dirigido por frames (`arkeon_engine::frame_clock`): tick do OS = clock/64, 8752 ticks + resto por frame sem deriva, leitura `OS_GetTick` que não trava esperas ocupadas, conversões ms/ticks e testes.
 - [ ] Temporizadores/alarmes do OS, scheduler e integração do `FrameClock` ao `GameRuntime`.
 - [ ] Serviços de arquivos e acesso aos dados locais.

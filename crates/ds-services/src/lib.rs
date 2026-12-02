@@ -41,7 +41,8 @@ pub use platinum_heap_init::{
 pub use platinum_heap_init_block::{PlatinumHeapInitBlock, PlatinumHeapInitBlockError};
 
 pub use platinum_heap_runtime::{
-    PlatinumHeapRuntime, PlatinumHeapRuntimeAllocation, PlatinumHeapRuntimeError,
+    PlatinumHeapRootReservation, PlatinumHeapRootTemplate, PlatinumHeapRuntime,
+    PlatinumHeapRuntimeAllocation, PlatinumHeapRuntimeError,
 };
 pub use platinum_heap_table::{
     PlatinumHeapTableError, PlatinumHeapTableState, PlatinumSubheapBacking,

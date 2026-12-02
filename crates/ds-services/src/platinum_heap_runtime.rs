@@ -6,9 +6,10 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::memory::HeapId;
+use crate::memory::{ArenaId, HeapId};
 use crate::os_arena::{OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaStats};
 use crate::platinum_heap::{PlatinumHeapAllocation, PlatinumHeapError, PlatinumHeapSystem};
+use crate::platinum_heap_init::PlatinumHeapInitLayout;
 use crate::platinum_heap_init_block::{PlatinumHeapInitBlock, PlatinumHeapInitBlockError};
 use crate::platinum_heap_table::{
     PlatinumHeapTableError, PlatinumHeapTableState, PlatinumSubheapBacking,
@@ -140,6 +141,61 @@ impl PlatinumHeapRuntimeAllocation {
     }
 }
 
+/// One root-heap template corresponding to an entry passed to Platinum's Heap_InitSystem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumHeapRootTemplate {
+    arena: OsArenaId,
+    size: usize,
+}
+
+impl PlatinumHeapRootTemplate {
+    /// Creates a root-heap template with a fixed byte size and source OS arena.
+    #[must_use]
+    pub const fn new(arena: OsArenaId, size: usize) -> Self {
+        Self { arena, size }
+    }
+
+    /// Returns the source OS arena selected by this template.
+    #[must_use]
+    pub const fn arena(self) -> OsArenaId {
+        self.arena
+    }
+
+    /// Returns the exact root-heap backing size.
+    #[must_use]
+    pub const fn size(self) -> usize {
+        self.size
+    }
+}
+
+/// Physical OS-arena reservation associated with one initialized root heap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumHeapRootReservation {
+    logical_heap_id: u16,
+    backend_heap_id: HeapId,
+    reservation: OsArenaAllocation,
+}
+
+impl PlatinumHeapRootReservation {
+    /// Returns the logical ID assigned by the template's position.
+    #[must_use]
+    pub const fn logical_heap_id(self) -> u16 {
+        self.logical_heap_id
+    }
+
+    /// Returns the opaque host backend handle for this root heap.
+    #[must_use]
+    pub const fn backend_heap_id(self) -> HeapId {
+        self.backend_heap_id
+    }
+
+    /// Returns the physical OS arena reservation backing this root heap.
+    #[must_use]
+    pub const fn reservation(self) -> OsArenaAllocation {
+        self.reservation
+    }
+}
+
 /// Transactional coordinator for Platinum's logical heap tables and host backend.
 ///
 /// Root heaps must already exist in the backend and be installed in the table
@@ -152,6 +208,7 @@ pub struct PlatinumHeapRuntime {
     os_arenas: OsArenaManager,
     pre_size_reservation: Option<OsArenaAllocation>,
     metadata_reservation: Option<OsArenaAllocation>,
+    root_heap_reservations: Vec<PlatinumHeapRootReservation>,
 }
 
 impl PlatinumHeapRuntime {
@@ -232,6 +289,98 @@ impl PlatinumHeapRuntime {
             os_arenas,
             pre_size_reservation,
             metadata_reservation,
+            root_heap_reservations: Vec::new(),
+        })
+    }
+
+    /// Initializes the OS arena, metadata block and root heaps from Platinum templates.
+    ///
+    /// The allocation order follows Heap_InitSystem: aligned preSize from Main low,
+    /// metadata from Main low, then each template from Main low or MainEx high.
+    /// Root heap backings and the metadata block share the owned OS arena storage;
+    /// heap handles remain opaque host IDs until a verified NNS handle ABI exists.
+    pub fn initialize_from_templates(
+        mut os_arenas: OsArenaManager,
+        templates: &[PlatinumHeapRootTemplate],
+        total_logical_heaps: u32,
+        pre_size: u32,
+    ) -> Result<Self, PlatinumHeapRuntimeError> {
+        let template_count = u32::try_from(templates.len()).map_err(|_| {
+            PlatinumHeapRuntimeError::InitBlock(PlatinumHeapInitBlockError::Layout(
+                crate::platinum_heap_init::PlatinumHeapInitError::ArithmeticOverflow,
+            ))
+        })?;
+        let layout = PlatinumHeapInitLayout::calculate(
+            template_count,
+            total_logical_heaps,
+            pre_size,
+        )
+        .map_err(PlatinumHeapInitBlockError::Layout)?;
+
+        let pre_size_reservation = if layout.pre_size_aligned() == 0 {
+            None
+        } else {
+            Some(os_arenas.allocate_low(
+                OsArenaId::Main,
+                layout.pre_size_aligned() as usize,
+                4,
+            )?)
+        };
+
+        let metadata_reservation = os_arenas.allocate_low(
+            OsArenaId::Main,
+            layout.metadata_size() as usize,
+            usize::from(layout.required_base_alignment()),
+        )?;
+
+        let maximum_heaps = usize::from(layout.usable_heap_slots());
+        let mut backend = PlatinumHeapSystem::new(maximum_heaps)?;
+        let mut root_handles = Vec::with_capacity(templates.len());
+        let mut root_heap_reservations = Vec::with_capacity(templates.len());
+
+        for (slot, template) in templates.iter().copied().enumerate() {
+            let logical_heap_id = u16::try_from(slot).map_err(|_| {
+                PlatinumHeapRuntimeError::InitBlock(PlatinumHeapInitBlockError::Layout(
+                    crate::platinum_heap_init::PlatinumHeapInitError::ArithmeticOverflow,
+                ))
+            })?;
+            let arena_id = ArenaId::new(u8::try_from(logical_heap_id).map_err(|_| {
+                PlatinumHeapRuntimeError::InitBlock(PlatinumHeapInitBlockError::Layout(
+                    crate::platinum_heap_init::PlatinumHeapInitError::ArithmeticOverflow,
+                ))
+            })?);
+            let backend_heap_id = HeapId::new(0x0100 + logical_heap_id);
+            let reservation = match template.arena {
+                OsArenaId::Main => {
+                    os_arenas.allocate_low(OsArenaId::Main, template.size, 4)?
+                }
+                OsArenaId::MainEx => {
+                    os_arenas.allocate_high(OsArenaId::MainEx, template.size, 4)?
+                }
+            };
+
+            backend.add_arena_from_os_reservation(arena_id, &os_arenas, reservation)?;
+            backend.create_root_heap(backend_heap_id, arena_id, template.size)?;
+            root_handles.push(backend_heap_id);
+            root_heap_reservations.push(PlatinumHeapRootReservation {
+                logical_heap_id,
+                backend_heap_id,
+                reservation,
+            });
+        }
+
+        let tables = PlatinumHeapTableState::initialize(layout, &root_handles)?;
+        let metadata_memory = os_arenas.memory_view(metadata_reservation)?;
+        let init_block = PlatinumHeapInitBlock::from_tables_in_os_arena(&tables, metadata_memory)?;
+
+        Ok(Self {
+            backend,
+            tables,
+            init_block,
+            os_arenas,
+            pre_size_reservation,
+            metadata_reservation: Some(metadata_reservation),
+            root_heap_reservations,
         })
     }
 
@@ -245,6 +394,12 @@ impl PlatinumHeapRuntime {
     #[must_use]
     pub const fn metadata_reservation(&self) -> Option<OsArenaAllocation> {
         self.metadata_reservation
+    }
+
+    /// Returns the root-heap reservations created from the original templates.
+    #[must_use]
+    pub fn root_heap_reservations(&self) -> &[PlatinumHeapRootReservation] {
+        &self.root_heap_reservations
     }
 
     /// Returns a snapshot of one owned OS arena's cursors and free space.
@@ -573,7 +728,9 @@ fn logical_heap_id_to_header(logical_heap_id: u16) -> Result<u8, PlatinumHeapRun
 
 #[cfg(test)]
 mod tests {
-    use super::{PlatinumHeapRuntime, PlatinumHeapRuntimeError};
+    use super::{
+        PlatinumHeapRootTemplate, PlatinumHeapRuntime, PlatinumHeapRuntimeError,
+    };
     use crate::memory::{ArenaId, HeapId};
     use crate::os_arena::{OsArenaError, OsArenaId, OsArenaManager};
     use crate::platinum_heap::PlatinumHeapSystem;
@@ -797,6 +954,101 @@ mod tests {
             .verify_init_block()
             .expect("Main metadata still valid");
         runtime.free(allocation).expect("free root payload");
+    }
+
+    #[test]
+    fn initializes_root_templates_in_heap_init_system_order() {
+        let mut os_arenas = OsArenaManager::new();
+        os_arenas
+            .add_arena(OsArenaId::Main, 8192, 256)
+            .expect("Main arena");
+        os_arenas
+            .add_arena(OsArenaId::MainEx, 2048, 256)
+            .expect("MainEx arena");
+
+        let templates = [
+            PlatinumHeapRootTemplate::new(OsArenaId::Main, 256),
+            PlatinumHeapRootTemplate::new(OsArenaId::MainEx, 512),
+            PlatinumHeapRootTemplate::new(OsArenaId::Main, 128),
+        ];
+        let mut runtime =
+            PlatinumHeapRuntime::initialize_from_templates(os_arenas, &templates, 40, 257)
+                .expect("initialize from root templates");
+
+        let pre_size = runtime.pre_size_reservation().expect("preSize");
+        let metadata = runtime.metadata_reservation().expect("metadata");
+        let roots = runtime.root_heap_reservations();
+        assert_eq!(pre_size.arena(), OsArenaId::Main);
+        assert_eq!(pre_size.offset(), 0);
+        assert_eq!(pre_size.size(), 260);
+        assert_eq!(metadata.arena(), OsArenaId::Main);
+        assert_eq!(metadata.side(), crate::os_arena::OsArenaSide::Low);
+        assert!(metadata.offset() >= pre_size.offset() + pre_size.size());
+        assert_eq!(roots.len(), 3);
+
+        assert_eq!(roots[0].logical_heap_id(), 0);
+        assert_eq!(roots[0].backend_heap_id(), HeapId::new(0x0100));
+        assert_eq!(roots[0].reservation().arena(), OsArenaId::Main);
+        assert_eq!(roots[0].reservation().side(), crate::os_arena::OsArenaSide::Low);
+        assert!(
+            roots[0].reservation().offset()
+                >= metadata.offset() + metadata.size()
+        );
+
+        assert_eq!(roots[1].logical_heap_id(), 1);
+        assert_eq!(roots[1].backend_heap_id(), HeapId::new(0x0101));
+        assert_eq!(roots[1].reservation().arena(), OsArenaId::MainEx);
+        assert_eq!(
+            roots[1].reservation().side(),
+            crate::os_arena::OsArenaSide::High
+        );
+        assert_eq!(
+            roots[1].reservation().offset() + roots[1].reservation().size(),
+            2048
+        );
+
+        assert_eq!(roots[2].logical_heap_id(), 2);
+        assert_eq!(roots[2].reservation().arena(), OsArenaId::Main);
+        assert_eq!(
+            roots[2].reservation().offset(),
+            roots[0].reservation().offset() + roots[0].reservation().size()
+        );
+
+        assert_eq!(runtime.tables().resolve(0).unwrap(), HeapId::new(0x0100));
+        assert_eq!(runtime.tables().resolve(1).unwrap(), HeapId::new(0x0101));
+        assert_eq!(runtime.tables().resolve(2).unwrap(), HeapId::new(0x0102));
+        assert_eq!(runtime.init_block().heap_index(0).unwrap(), 0);
+        assert_eq!(runtime.init_block().heap_index(1).unwrap(), 1);
+        runtime.verify_init_block().expect("C verifier");
+
+        let allocation = runtime.allocate(1, 32).expect("allocate in MainEx root");
+        runtime
+            .with_payload_bytes_mut(allocation, |bytes| {
+                bytes.copy_from_slice(b"MainEx root heap is live here");
+            })
+            .expect("write MainEx root payload");
+        assert_eq!(
+            runtime
+                .with_payload_bytes(allocation, <[u8]>::to_vec)
+                .expect("read MainEx root payload"),
+            b"MainEx root heap is live here"
+        );
+        runtime.free(allocation).expect("free root allocation");
+    }
+
+    #[test]
+    fn template_bootstrap_rejects_a_missing_mainex_arena() {
+        let mut os_arenas = OsArenaManager::new();
+        os_arenas
+            .add_arena(OsArenaId::Main, 4096, 256)
+            .expect("Main arena");
+        let templates = [PlatinumHeapRootTemplate::new(OsArenaId::MainEx, 128)];
+
+        assert_eq!(
+            PlatinumHeapRuntime::initialize_from_templates(os_arenas, &templates, 32, 0)
+                .unwrap_err(),
+            PlatinumHeapRuntimeError::OsArena(OsArenaError::UnknownArena(OsArenaId::MainEx))
+        );
     }
 
     #[test]
