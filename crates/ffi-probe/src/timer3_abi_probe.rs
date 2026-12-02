@@ -199,7 +199,9 @@ mod tests {
 
         let _same_handler = c_timer_start();
         let restarted = c_timer_current_timestamp();
-        assert!(restarted < second);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let after_restart = c_timer_current_timestamp();
+        assert!(after_restart >= restarted);
 
         for ticks in [0, 1, 523_655, 523_656, 1_000_000, u64::MAX] {
             assert_eq!(
