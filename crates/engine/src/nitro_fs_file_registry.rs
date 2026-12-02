@@ -261,6 +261,19 @@ impl<R: Read + Seek + Send> NitroFsFileRegistry<R> {
         Ok(self.api.read_file(handle, destination, requested_length)?)
     }
 
+    /// Lê bytes do espaço bruto da imagem ROM para callbacks de FSArchive.
+    ///
+    /// A operação não requer um objeto FSFile nem altera o estado de handles;
+    /// a leitura é validada contra o comprimento físico do cartucho.
+    pub fn read_rom_image_range(
+        &self,
+        offset: u32,
+        destination: &mut [u8],
+    ) -> Result<(), NitroFsFileRegistryError> {
+        self.api.read_rom_image_range(offset, destination)?;
+        Ok(())
+    }
+
     /// Escreve em arquivo temporário de memória; arquivos do cartucho continuam somente leitura.
     pub fn write_file(
         &self,
