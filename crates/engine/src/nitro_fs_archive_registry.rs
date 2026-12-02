@@ -139,7 +139,10 @@ impl Display for FsArchiveRegistryError {
         match self {
             Self::NullGuestToken => formatter.write_str("token guest FSArchive nulo"),
             Self::MisalignedGuestToken(address) => {
-                write!(formatter, "token guest FSArchive desalinhado: {address:#010x}")
+                write!(
+                    formatter,
+                    "token guest FSArchive desalinhado: {address:#010x}"
+                )
             }
             Self::InvalidSessionKey => formatter.write_str("chave de sessão NitroFS inválida"),
             Self::ArchiveAlreadyRegistered => {
@@ -151,9 +154,7 @@ impl Display for FsArchiveRegistryError {
             Self::ArchiveNotRegistered => {
                 formatter.write_str("token guest FSArchive não está registrado")
             }
-            Self::WrongSession => {
-                formatter.write_str("archive FS pertence a outra sessão NitroFS")
-            }
+            Self::WrongSession => formatter.write_str("archive FS pertence a outra sessão NitroFS"),
             Self::ArchiveInUse { active_leases } => write!(
                 formatter,
                 "archive ainda possui {active_leases} consumidor(es) ativo(s)"
@@ -240,10 +241,9 @@ impl FsArchiveTokenRegistry {
             kind: HostArchiveKind::MainRom,
         };
 
-        state.by_guest_token.insert(
-            guest_token,
-            Arc::new(ArchiveRecord { binding }),
-        );
+        state
+            .by_guest_token
+            .insert(guest_token, Arc::new(ArchiveRecord { binding }));
         state.by_session.insert(session_key, guest_token);
 
         Ok(binding)
@@ -348,8 +348,7 @@ impl FsArchiveLease {
 #[cfg(test)]
 mod tests {
     use super::{
-        FsArchiveRegistryError, FsArchiveTokenRegistry, GuestArchiveToken,
-        NitroFsSessionKey,
+        FsArchiveRegistryError, FsArchiveTokenRegistry, GuestArchiveToken, NitroFsSessionKey,
     };
 
     #[test]
