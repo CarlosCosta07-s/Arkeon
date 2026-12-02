@@ -120,8 +120,6 @@ mod tests {
         let mask = IrqMask::new(1 << 28);
         let _ = clear_host_irq_check_flags(mask);
 
-        run_os_irq_c_probe(mask.bits());
-
         let flags_read_from_c = run_os_irq_c_probe(mask.bits());
         assert_ne!(flags_read_from_c & mask.bits(), 0);
         assert!(pending_host_irq_check_flags().intersects(mask));
