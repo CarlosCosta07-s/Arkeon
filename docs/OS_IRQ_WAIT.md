@@ -2,10 +2,12 @@
 
 ## Escopo
 
-`arkeon_engine::os_irq_ffi` exporta dois símbolos C usados pela camada de sistema de Platinum:
+`arkeon_engine::os_irq_ffi` exporta quatro símbolos C do serviço de flags IRQ do NitroSDK:
 
 | Símbolo | Assinatura C | Contrato no host |
 | --- | --- | --- |
+| `OS_GetIrqCheckFlag` | `OSIrqMask OS_GetIrqCheckFlag(void)` | Retorna o conjunto global de flags pendentes |
+| `OS_ClearIrqCheckFlag` | `void OS_ClearIrqCheckFlag(OSIrqMask intr)` | Limpa os bits selecionados |
 | `OS_SetIrqCheckFlag` | `void OS_SetIrqCheckFlag(OSIrqMask intr)` | Marca os bits informados e acorda os waiters compatíveis |
 | `OS_WaitIrq` | `void OS_WaitIrq(BOOL clear, OSIrqMask irqFlags)` | Aguarda qualquer bit da máscara ficar marcado |
 
@@ -13,7 +15,7 @@ A ponte usa `i32` para BOOL e `u32` para OSIrqMask. A referência do header Nitr
 
 ## Semântica implementada
 
-`OS_SetIrqCheckFlag(intr)` combina os bits recebidos com as flags já pendentes e notifica a Condvar global do processo.
+`OS_GetIrqCheckFlag()` lê a máscara global pendente sem consumi-la. `OS_ClearIrqCheckFlag(intr)` apaga apenas os bits selecionados. `OS_SetIrqCheckFlag(intr)` combina os bits recebidos com as flags já pendentes e notifica a Condvar global do processo.
 
 `OS_WaitIrq(clear, irqFlags)` aceita múltiplas fontes e retorna quando qualquer bit selecionado estiver pendente:
 
@@ -48,9 +50,11 @@ Portanto, os símbolos C estão disponíveis para ligação e sincronização em
 
 Na revisão fixada de `pret/pokeplatinum` (`79f40c44924565dc1e88a498db9728f633dabe01`), `src/main.c` espera por VBlank com `OS_WaitIrq(TRUE, OS_IE_V_BLANK)`. Os handlers observados em `src/system.c` e outros módulos sinalizam as flags com `OS_SetIrqCheckFlag(OS_IE_V_BLANK)`.
 
-A fixture em `crates/ffi-probe` chama ambos os símbolos a partir de C e valida a ligação com as exportações Rust. O bit passado pela fixture é um valor opaco de teste, não uma definição de `OS_IE_V_BLANK`. Os testes Rust verificam a limpeza antes da espera, a preservação da flag após acordar e a ausência de perda de sinal entre limpeza e bloqueio.
+A fixture em `crates/ffi-probe` chama os quatro símbolos a partir de C e valida a ligação com as exportações Rust, as larguras BOOL/OSIrqMask, a consulta de bits pendentes, a limpeza seletiva e a semântica de `clear=TRUE`. O bit passado pela fixture é um valor opaco de teste, não uma definição de `OS_IE_V_BLANK`. Os testes Rust verificam a limpeza antes da espera, a preservação da flag após acordar e a ausência de perda de sinal entre limpeza e bloqueio.
 
 Referências do contrato NitroSDK:
+- [OS_GetIrqCheckFlag](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_GetIrqCheckFlag.html)
+- [OS_ClearIrqCheckFlag](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_ClearIrqCheckFlag.html)
 - [OS_WaitIrq](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_WaitIrq.html)
 - [OS_SetIrqCheckFlag](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_SetIrqCheckFlag.html)
 - [Header histórico NitroSDK: typedef OSIrqMask u32](https://git.randommeaningless.com/rvtr/twl_wrapsdk/commit/b3e43b27d966eca6e394e9ff7ed2c8a583187812)
