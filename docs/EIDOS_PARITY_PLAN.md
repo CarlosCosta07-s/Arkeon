@@ -42,7 +42,7 @@ O repositório já contém uma base de formatos e runtime, mas ainda não inicia
 | NARC, LZ10/LZ11, NCGR e NCLR | Leitores e testes iniciais implementados |
 | Dados de save | Layout parcial e validação de alguns componentes; reconstrução completa, seleção de cópias e gravação transacional pendentes |
 | Relógio e ciclo de vida | Fundação implementada; scheduler e boot ainda incompletos |
-| Layout de tela | Cálculos para layouts dual e uma tela e mapeamento de toque implementados |
+| Layout de tela | Matemática dual vertical/horizontal, inversão das telas, gap configurável, layouts de uma tela/receitas e mapeamento de toque implementados; janela, apresentação e UI de configurações ainda pendentes |
 | Renderer 2D | Paletas, BG texto, OBJ e compositor por prioridade parciais |
 | Renderer 3D | Não implementado como pipeline jogável |
 | Áudio | Não implementado |
@@ -523,10 +523,10 @@ Para Arkeon, o critério permanece mais rigoroso: validar blocos, checksums, có
 ## 10. Estado da referência e limites de interpretação
 
 A comparação desta revisão usa:
-- Eidos `main`: `c2722830678e742c6bc1db43b58476196ee89bf4`.
+- Eidos `main` consultada em 02/12/2026: `f3c8433d06c32487f9453d8eac46cad5b27ba314`.
 - Última release publicada consultada: `v0.2.7`, publicada em 26/11/2026.
 - A seção `0.2.8` do changelog de `main` é tratada como trabalho em desenvolvimento, não como release estável.
-- Arkeon `main` no início desta atualização: `c0a475c1c1825eee5a4756fe10482ce6d67b7f22265b3c656101a4b51d89ef80`.
+- Arkeon `main` no início desta rodada de implementação: `1aa91906c7334bdadedcf41a42b6582d46c68887eba0b26a01fc25c24225462b`.
 
 O catálogo da referência foi baseado no README e nas documentações de configurações, temas, entrada, áudio, gráficos, launcher, mods, modos de desafio, multiplayer e changelog. Mudanças futuras do Eidos exigem nova revisão; não serão incorporadas automaticamente.
 
