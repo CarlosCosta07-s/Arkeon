@@ -57,6 +57,8 @@ mod ffi {
         fn arkeon_os_irq_probe_get_vblank_count() -> u32;
         fn arkeon_os_irq_probe_get() -> u32;
         fn arkeon_os_irq_probe_clear(mask: u32);
+        fn arkeon_os_irq_probe_handler_roundtrip(mask: u32) -> i32;
+        fn arkeon_os_irq_probe_init_table(mask: u32) -> i32;
         fn arkeon_os_irq_probe_get_mask() -> u32;
         fn arkeon_os_irq_probe_set_mask(mask: u32) -> u32;
         fn arkeon_os_irq_probe_enable_mask(mask: u32) -> u32;
@@ -103,6 +105,18 @@ mod ffi {
     pub(super) fn clear_irq_flags(mask: u32) {
         // SAFETY: the C fixture forwards one fixed-width mask to the C export.
         unsafe { arkeon_os_irq_probe_clear(mask) }
+    }
+
+    pub(super) fn handler_roundtrip(mask: u32) -> i32 {
+        // SAFETY: the C fixture passes a fixed-width mask and compares function
+        // pointers without invoking or retaining the callback.
+        unsafe { arkeon_os_irq_probe_handler_roundtrip(mask) }
+    }
+
+    pub(super) fn init_irq_table(mask: u32) -> i32 {
+        // SAFETY: the C fixture calls OS_InitIrqTable and inspects only the
+        // resulting handler pointer and fixed-width VBlank counter.
+        unsafe { arkeon_os_irq_probe_init_table(mask) }
     }
 
     pub(super) fn get_irq_mask() -> u32 {
@@ -166,6 +180,16 @@ pub fn clear_os_irq_c_probe(mask: u32) {
     ffi::clear_irq_flags(mask);
 }
 
+/// Stores a C callback and checks that OS_GetIrqFunction returns the same pointer.
+pub fn run_os_irq_handler_c_probe(mask: u32) -> bool {
+    ffi::handler_roundtrip(mask) != 0
+}
+
+/// Initializes the C handler table, then checks its default entry and VBlank reset.
+pub fn run_os_irq_init_table_c_probe(mask: u32) -> bool {
+    ffi::init_irq_table(mask) != 0
+}
+
 /// Runs the mask and IME controls through the C fixture and records prior values.
 pub fn run_os_irq_mask_c_probe(mask: u32) -> OsIrqMaskAbiProbeResult {
     let initial_mask = ffi::get_irq_mask();
@@ -214,6 +238,7 @@ mod tests {
         pending_host_irq_check_flags, signal_host_irq_check_flag,
     };
     use std::sync::mpsc;
+    use std::sync::Mutex;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -260,8 +285,31 @@ mod tests {
         assert!(!pending_host_irq_check_flags().intersects(mask));
     }
 
+    static IRQ_TABLE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn c_handler_table_roundtrips_function_pointers_and_resets_vblank_state() {
+        let _guard = IRQ_TABLE_TEST_LOCK.lock().unwrap();
+        let mask = 1 << 22;
+        assert!(super::run_os_irq_handler_c_probe(mask));
+
+        let runtime = GameRuntime::new();
+        runtime
+            .signal_vblank(IrqMask::new(1 << 27))
+            .expect("sinal VBlank pré-inicialização");
+        assert!(super::ffi::get_vblank_count() > 0);
+
+        assert!(super::run_os_irq_init_table_c_probe(mask));
+        assert_eq!(super::ffi::get_vblank_count(), 0);
+
+        runtime
+            .clear_irq_check_flags(IrqMask::new(OS_IE_V_BLANK | (1 << 27)))
+            .unwrap();
+    }
+
     #[test]
     fn runtime_vblank_signal_releases_only_one_c_waiter_per_frame() {
+        let _guard = IRQ_TABLE_TEST_LOCK.lock().unwrap();
         let vblank = IrqMask::new(OS_IE_V_BLANK);
         let extra = IrqMask::new(1 << 27);
         let _ = clear_host_irq_check_flags(vblank | extra);
