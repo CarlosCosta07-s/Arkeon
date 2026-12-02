@@ -38,7 +38,7 @@ Em 02/12/2026 foi acrescentado `arkeon_engine::nitro_fs_file_runtime::NitroFsFil
 
 A fachada `GuestNitroFsFileBridge` agora lê/grava o objeto FSFile mapeado, lê caminho NUL-terminated, escreve/lê o par FSFileID wire e transfere para o buffer guest após validar seu intervalo. Testes sintéticos cobrem o caminho completo path→ID→open→read→seek→close e garantem que buffer inválido não avance o cursor.
 
-Isso ainda não é a ABI NitroSDK. A ponte consome uma instância explícita de `NitroFsFileRuntime`, não a sessão/registry/lease compartilhados de `NitroFsArchiveSession`; o token ROM é comparado ao configurado e não há resolução de archives arbitrários. Permanecem pendentes a integração com a sessão principal, a FFI C exportada, o `FS_OpenFileDirect` público, escrita, arquivos de memória através do wire e I/O assíncrono/overlays. Nenhum boot ou jogo jogável foi comprovado por esta etapa.
+Isso ainda não é a ABI NitroSDK. A ponte agora pode ser chamada dentro de `NitroFsArchiveSession::with_guest_files`, emprestando o registry e o lease persistentes da sessão principal. O teste integrado garante que um arquivo aberto pela memória guest bloqueia unregister até close. O runtime continua limitado ao archive ROM configurado; não aceita archives arbitrários. Permanecem pendentes a FFI C exportada, o `FS_OpenFileDirect` público, escrita, arquivos de memória através do wire e I/O assíncrono/overlays. Nenhum boot ou jogo jogável foi comprovado por esta etapa.
 
 ## Caminho de overlays
 
@@ -62,7 +62,7 @@ A análise do NitroSDK fixado em Platinum também identificou o ciclo de encerra
 5. Dados: `FS_ReadFile` e `FS_SeekFile`.
 6. Encerramento: `FS_CloseFile`.
 
-O registry Rust já associa identidades numéricas FSFile a handles de sessão; o `FsArchiveTokenRegistry` é compartilhado pelo runtime e pela sessão e protege o ciclo de vida com leases. A sessão carrega FAT/FNT na Main Arena por handle de reserva, com unload LIFO validado. O modelo wire host possui asserts C/CI de tamanho e offsets. Ainda faltam ligar os dois registries à borda C, criar o objeto guest archive `rom`, atualizar os campos inline/status e comparar manualmente o wire model com os headers externos do SDK, conforme `HOST_FILE_SYSTEM_AUDIT.md`.
+O registry Rust já associa identidades numéricas FSFile a handles de sessão; o `FsArchiveTokenRegistry` é compartilhado pelo runtime e pela sessão e protege o ciclo de vida com leases. `with_guest_files` empresta essa mesma tabela à ponte guest, e o lease persistente bloqueia unload/unregister enquanto um arquivo continua aberto. A sessão carrega FAT/FNT na Main Arena por handle de reserva, com unload LIFO validado. O modelo wire host possui asserts C/CI de tamanho e offsets. Ainda faltam ligar os thunks C ao contexto guest, criar o objeto guest archive `rom` no bootstrap do jogo, exportar as funções NitroFS, atualizar os campos inline/status pela ABI e comparar manualmente o wire model com os headers externos do SDK, conforme `HOST_FILE_SYSTEM_AUDIT.md`.
 
 ### Segunda superfície
 
