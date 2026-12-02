@@ -68,6 +68,18 @@ O módulo contém testes para:
 
 Os testes usam uma imagem sintética criada em memória; nenhum cartucho, ROM, dado extraído ou arquivo de jogo é incorporado ao repositório.
 
+## Sessão composta com o registry de arquivos
+
+O módulo `arkeon_engine::nitro_fs_runtime::NitroFsRuntime` reúne as duas representações do mesmo cartucho:
+
+1. `NitroFsTableImage` lê as tabelas FAT/FNT brutas e prepara a cópia alinhada destinada ao buffer de heap fornecido pelo chamador.
+2. `NitroFs` valida o sistema de arquivos e cria o índice usado para resolução de caminhos e leitura sob demanda.
+3. `NitroFsFileRegistry` associa os objetos FSFile do jogo a handles de sessão e usa esse mesmo leitor do cartucho.
+
+A sessão empresta um único leitor `Read + Seek + Send` ao seu tempo de vida; não duplica a abertura de caminho nem mantém duas imagens de ROM. O chamador continua dono do leitor e da memória que representa a Main Arena. A sessão disponibiliza `required_table_size()`, `load_tables_into()` e `files()`.
+
+Três testes sintéticos adicionais cobrem a criação da sessão, a cópia alinhada, abertura/leitura/fechamento de arquivo na mesma sessão, buffer insuficiente sem mutação e propagação do erro de objeto FSFile não inicializado. A sessão não marca o buffer como tabela registrada no NitroSDK: ainda falta o estado do archive `rom`, o ciclo FS_Init/FS_LoadTable em C e a associação de endereços/tokens aos campos inline de FSFile.
+
 ## Limites ainda abertos
 
 Esta etapa **não** implementa ainda o ciclo de vida inteiro do Nitro FS. Permanecem pendentes:
