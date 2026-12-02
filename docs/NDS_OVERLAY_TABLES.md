@@ -73,6 +73,22 @@ O resultado informa:
 
 O campo `compressed_size` controla quantos bytes o serviço lê quando a flag BLZ está ativa; ele não é tratado como tamanho total da extensão FAT. Sem compressão, o tamanho lido é `ram_size`. O Arkeon verifica que o comprimento solicitado cabe na entrada FAT, mas ainda preserva o tamanho real da extensão separadamente. Dados anexados ou trailers podem fazer o tamanho preparado diferir de `ram_size`; nesse caso o indicador de correspondência fica falso.
 
+## Ciclo de vida NitroSDK auditado para Platinum
+
+A revisão do NitroSDK usada pelo build de Platinum está fixada em `eaae40f199c0a8827947afbc33227b6ba2f9d45c`. Os headers e a implementação em `include/nitro/fs/overlay.h` e `libraries/fs/src/fs_overlay.c` mostram a sequência:
+
+1. `FS_LoadOverlayInfo` lê o `FSOverlayInfoHeader` correspondente ao ID e processador, resolve o File ID e guarda a região física de arquivo.
+2. `FS_LoadOverlayImage` ou `FS_LoadOverlayImageAsync` seleciona a quantidade a ler: `compressed_size` quando COMP está ativo, caso contrário `ram_size`. Antes da leitura chama `FS_ClearOverlayImage`, que invalida caches quando aplicável e zera a região BSS após o segmento de imagem.
+3. A variante assíncrona lê para `ram_address` e exige que o chamador aguarde a conclusão do FSFile antes de iniciar o overlay.
+4. `FS_StartOverlay` executa a autenticação HMAC apenas no perfil em que a política MultiBoot exige; em seguida, expande BLZ quando COMP está ativo, faz a manutenção de cache e executa cada ponteiro entre `sinit_init` e `sinit_init_end`.
+5. `FS_EndOverlay` executa a cadeia de destrutores pertencente à região. `FS_UnloadOverlayImage` e `FS_UnloadOverlay` têm responsabilidades próprias de encerramento/descarregamento.
+
+Links para os arquivos do SDK na revisão fixada:
+- [overlay.h](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/fs/overlay.h)
+- [fs_overlay.c](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/libraries/fs/src/fs_overlay.c)
+
+O Arkeon não copia essas implementações. Esses comportamentos definem os contratos que a implementação própria ainda precisa cobrir: autenticação condicional, armazenamento virtual de imagem, BSS, BLZ na região RAM, caches, callbacks estáticos, destrutores e espera assíncrona.
+
 ## Limites desta etapa
 
 A preparação de bytes **não**:
