@@ -48,11 +48,25 @@ pub struct NdsOverlayEntry {
     pub static_init_end: u32,
     /// Índice da entrada FAT que contém o payload do overlay.
     pub file_id: u32,
-    /// Palavra final preservada sem interpretar flags ainda não auditadas.
-    pub reserved: u32,
+    /// Tamanho do payload comprimido, armazenado nos 24 bits inferiores.
+    pub compressed_size: u32,
+    /// Flags armazenadas no byte superior; o bit 0 indica BLZ e o bit 1 verificação de hash.
+    pub flags: u8,
 }
 
 impl NdsOverlayEntry {
+    /// Informa se o payload requer descompressão BLZ.
+    #[must_use]
+    pub const fn is_compressed(self) -> bool {
+        self.flags & 0x01 != 0
+    }
+
+    /// Informa se o payload solicita a verificação de hash.
+    #[must_use]
+    pub const fn verify_hash(self) -> bool {
+        self.flags & 0x02 != 0
+    }
+
     /// Tamanho total da região RAM ocupada após considerar o BSS.
     #[must_use]
     pub const fn total_ram_size(self) -> u64 {
@@ -186,7 +200,8 @@ impl NdsOverlayTable {
                 static_init_start: read_u32_le(raw, 16),
                 static_init_end: read_u32_le(raw, 20),
                 file_id: read_u32_le(raw, 24),
-                reserved: read_u32_le(raw, 28),
+                compressed_size: read_u32_le(raw, 28) & 0x00FF_FFFF,
+                flags: (read_u32_le(raw, 28) >> 24) as u8,
             };
 
             if !ids.insert(entry.id) {
@@ -299,6 +314,21 @@ mod tests {
         assert_eq!(table.by_id(3), None);
         assert_eq!(table.entries()[0].total_ram_size(), 0x120);
         assert_eq!(table.entries()[0].ram_end(), Some(0x0200_0120));
+    }
+
+    #[test]
+    fn decodes_compressed_size_and_overlay_flags() {
+        let mut raw = entry(5, 0x0200_0000, 0x100, 0, 0);
+        write_u32(&mut raw, 28, 0x0301_2345);
+
+        let table = NdsOverlayTable::parse(OverlayProcessor::Arm9, &raw, 1)
+            .expect("metadata comprimido válido");
+        let parsed = table.by_id(5).expect("overlay encontrado");
+
+        assert_eq!(parsed.compressed_size, 0x01_2345);
+        assert_eq!(parsed.flags, 0x03);
+        assert!(parsed.is_compressed());
+        assert!(parsed.verify_hash());
     }
 
     #[test]
