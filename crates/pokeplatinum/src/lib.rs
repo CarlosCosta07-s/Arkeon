@@ -110,18 +110,18 @@ pub struct FsArchiveWire {
     pub list: FsArchiveFileLinkWire,
     /// Base do archive no espaço de imagem.
     pub base: u32,
-    /// Token guest da FAT carregada.
-    pub fat: FsArchivePointerWire,
+    /// Offset FAT na imagem, ou endereço guest da cópia carregada quando TABLE_LOAD está ativo.
+    pub fat: u32,
     /// Comprimento da FAT em bytes.
     pub fat_size: u32,
-    /// Token guest da FNT carregada.
-    pub fnt: FsArchivePointerWire,
+    /// Offset FNT na imagem, ou endereço guest da cópia carregada quando TABLE_LOAD está ativo.
+    pub fnt: u32,
     /// Comprimento da FNT em bytes.
     pub fnt_size: u32,
-    /// Token guest da cópia de backup da FAT.
-    pub fat_bak: FsArchivePointerWire,
-    /// Token guest da cópia de backup da FNT.
-    pub fnt_bak: FsArchivePointerWire,
+    /// Offset original da FAT preservado para unload das tabelas.
+    pub fat_bak: u32,
+    /// Offset original da FNT preservado para unload das tabelas.
+    pub fnt_bak: u32,
     /// Token guest da memória usada no carregamento das tabelas.
     pub load_mem: FsArchivePointerWire,
     /// Token guest do callback de leitura.
