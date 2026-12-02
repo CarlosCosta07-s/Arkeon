@@ -183,6 +183,12 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
         self.lock().host.file_id_by_path(path)
     }
 
+    /// Extensão FAT absoluta de uma entrada do ROM principal.
+    #[must_use]
+    pub fn file_extent_by_id(&self, file_id: u16) -> Option<(u32, u32)> {
+        self.lock().host.file_extent_by_id(file_id)
+    }
+
     /// Abre uma entrada FAT pelo File ID.
     pub fn open_file_id(&self, file_id: u16) -> Result<SessionFileHandle, SessionFileSystemError> {
         let mut state = self.lock();
