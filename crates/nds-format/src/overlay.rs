@@ -406,8 +406,8 @@ impl NdsOverlayStagedImage {
     /// Região inicializada da imagem, sem o BSS.
     #[must_use]
     pub fn image_bytes(&self) -> &[u8] {
-        let end = usize::try_from(self.entry.ram_size)
-            .expect("ram_size cabe no buffer já materializado");
+        let end =
+            usize::try_from(self.entry.ram_size).expect("ram_size cabe no buffer já materializado");
         &self.bytes[..end]
     }
 
@@ -512,12 +512,12 @@ impl<'a> NdsOverlayImagePlan<'a> {
         }
 
         let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(total_size)
-            .map_err(|_| NdsOverlayStagingError::AllocationFailed {
+        bytes.try_reserve_exact(total_size).map_err(|_| {
+            NdsOverlayStagingError::AllocationFailed {
                 overlay_id: self.entry.id,
                 requested_size: total_size,
-            })?;
+            }
+        })?;
         bytes.extend_from_slice(self.image_bytes);
         bytes.resize(total_size, 0);
 
@@ -808,7 +808,10 @@ mod tests {
 
         assert_eq!(staged.image_bytes(), &[0xAA; 8]);
         assert_eq!(staged.bss_bytes(), &[0; 4]);
-        assert_eq!(staged.bytes(), &[0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0, 0, 0, 0]);
+        assert_eq!(
+            staged.bytes(),
+            &[0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0, 0, 0, 0]
+        );
         assert_eq!(staged.bss_offset(), 8..12);
         assert_eq!(staged.static_init_offsets(), Some(4..8));
         assert!(staged.requires_authentication());
