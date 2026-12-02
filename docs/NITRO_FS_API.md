@@ -56,16 +56,32 @@ Os testes sintéticos cobrem:
 4. escrita limitada em memória e recusa de escrita no cartucho;
 5. fechamento e rejeição de handles fechados.
 
+## Associação com objetos FSFile do jogo
+
+O módulo `arkeon_engine::nitro_fs_file_registry` agora mantém a tabela de associação entre:
+- a identidade numérica do objeto FSFile fornecida pela futura borda C;
+- o token `SessionFileHandle` da sessão hospedeira.
+
+A API `NitroFsFileRegistry` oferece:
+- `init_file(address)`: cria o estado lógico equivalente a FS_InitFile e rejeita a reutilização de objeto que ainda tem arquivo aberto;
+- `open_file(address, path)` e `open_rom_file_id(address, file_id)`;
+- `read_file`, `write_file`, `seek_file`, `get_length`, `get_position` e `close_file`;
+- controle de duplicidade, estado inicializado/aberto e contagem de handles.
+
+O endereço do FSFile é convertido para um número e usado somente como chave no HashMap. A camada não o desreferencia, não guarda ponteiro de host dentro da estrutura C e não altera flags/status/posições inline do objeto. A futura borda C terá que refletir os campos observáveis da ABI medida e converter os erros tipados para BOOL/`s32` de acordo com cada função.
+
+Quatro testes sintéticos cobrem endereço nulo/não inicializado, associação/seek/read/close, abertura duplicada/reabertura e múltiplos FSFile independentes. A validação CI desta nova tabela ainda está pendente.
+
 ## Limite de ABI
 
-Este módulo **não** declara FSFile, não escreve bytes em estruturas do jogo e não exporta símbolos C NitroSDK. Os nomes open_file/open_file_fast/open_file_direct representam a semântica que será ligada à ABI depois que o layout verdadeiro de Platinum for medido.
+Os módulos Rust **não** declaram FSFile, não escrevem bytes em estruturas do jogo e não exportam símbolos C NitroSDK. Os nomes open_file/open_file_fast/open_file_direct representam a semântica que será ligada à ABI depois que o layout verdadeiro de Platinum for medido.
 
 O Eidos documenta FSFile 0x48 no build de Black/White. Platinum contém uma estrutura em src/overlay005/bdhc.c com um FSFile seguido pelo campo dummyAC; esse indício não basta para fixar o tamanho. O shim Nitro atual do Arkeon não contém FSFile/OSThreadQueue e o sparse checkout não traz os headers NitroSDK. Consulte HOST_FILE_SYSTEM_AUDIT.md. Nenhuma estrutura FSFile é inventada nesta etapa.
 
 ## Pendências
 
 - medir sizeof/_Alignof/offsetof de FSFile de Platinum usando headers/flags apropriados;
-- definir a memória C de FSFile sem inserir ponteiros de host nela;
+- definir o layout de FSFile/flags/status conforme a medição Platinum, sem inserir ponteiros de host nele;
 - exportar FS_InitFile, FS_OpenFile, FS_OpenFileFast, FS_OpenFileDirect, FS_ReadFile, FS_WriteFile, FS_SeekFile, FS_GetLength, FS_GetPosition e FS_CloseFile;
 - ligar FS_Init(1), FS_GetTableSize e FS_LoadTable à Main Arena de Platinum;
 - implementar o caminho assíncrono usado pelos overlays e sua espera conforme Nitro OS;
