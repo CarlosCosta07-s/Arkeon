@@ -8,6 +8,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
+use std::marker::PhantomData;
 
 use arkeon_cartridge::NitroFs;
 use arkeon_pokeplatinum::{
@@ -19,6 +20,7 @@ use arkeon_pokeplatinum::{
 };
 
 use crate::host_fs::FileSeekOrigin;
+use crate::nitro_fs_archive_registry::GuestArchiveToken;
 use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistry, NitroFsFileRegistryError};
 
 const OPERATION_STATUS_MASK: u32 = FS_FILE_STATUS_BUSY
@@ -136,27 +138,164 @@ impl From<NitroFsFileRegistryError> for NitroFsFileRuntimeError {
 /// As operações atualizam o FsFileWire depois de executar a mesma transição
 /// lógica observável pelo NitroSDK. Archives arbitrários e I/O assíncrono
 /// continuam deliberadamente fora desta primeira superfície.
-pub struct NitroFsFileRuntime<R> {
-    registry: NitroFsFileRegistry<R>,
-    rom_archive_token: u32,
+pub trait NitroFsFileRegistryAccess {
+    fn init_file(&self, address: FsFileAddress) -> Result<(), NitroFsFileRegistryError>;
+    fn file_id_by_path(&self, path: &str) -> Option<u16>;
+    fn file_extent_by_id(&self, file_id: u16) -> Option<(u32, u32)>;
+    fn open_rom_file_id(
+        &self,
+        address: FsFileAddress,
+        file_id: u16,
+    ) -> Result<(), NitroFsFileRegistryError>;
+    fn read_file(
+        &self,
+        address: FsFileAddress,
+        destination: &mut [u8],
+        requested_length: i32,
+    ) -> Result<i32, NitroFsFileRegistryError>;
+    fn seek_file(
+        &self,
+        address: FsFileAddress,
+        offset: i32,
+        origin: FileSeekOrigin,
+    ) -> Result<u32, NitroFsFileRegistryError>;
+    fn close_file(&self, address: FsFileAddress) -> Result<(), NitroFsFileRegistryError>;
+    fn open_file_count(&self) -> usize;
 }
 
-impl<R: Read + Seek + Send> NitroFsFileRuntime<R> {
-    /// Cria a sessão e registra o token guest do archive ROM.
+impl<R: Read + Seek + Send> NitroFsFileRegistryAccess for NitroFsFileRegistry<R> {
+    fn init_file(&self, address: FsFileAddress) -> Result<(), NitroFsFileRegistryError> {
+        NitroFsFileRegistry::init_file(self, address)
+    }
+
+    fn file_id_by_path(&self, path: &str) -> Option<u16> {
+        NitroFsFileRegistry::file_id_by_path(self, path)
+    }
+
+    fn file_extent_by_id(&self, file_id: u16) -> Option<(u32, u32)> {
+        NitroFsFileRegistry::file_extent_by_id(self, file_id)
+    }
+
+    fn open_rom_file_id(
+        &self,
+        address: FsFileAddress,
+        file_id: u16,
+    ) -> Result<(), NitroFsFileRegistryError> {
+        NitroFsFileRegistry::open_rom_file_id(self, address, file_id)
+    }
+
+    fn read_file(
+        &self,
+        address: FsFileAddress,
+        destination: &mut [u8],
+        requested_length: i32,
+    ) -> Result<i32, NitroFsFileRegistryError> {
+        NitroFsFileRegistry::read_file(self, address, destination, requested_length)
+    }
+
+    fn seek_file(
+        &self,
+        address: FsFileAddress,
+        offset: i32,
+        origin: FileSeekOrigin,
+    ) -> Result<u32, NitroFsFileRegistryError> {
+        NitroFsFileRegistry::seek_file(self, address, offset, origin)
+    }
+
+    fn close_file(&self, address: FsFileAddress) -> Result<(), NitroFsFileRegistryError> {
+        NitroFsFileRegistry::close_file(self, address)
+    }
+
+    fn open_file_count(&self) -> usize {
+        NitroFsFileRegistry::open_file_count(self)
+    }
+}
+
+impl<T: NitroFsFileRegistryAccess + ?Sized> NitroFsFileRegistryAccess for &T {
+    fn init_file(&self, address: FsFileAddress) -> Result<(), NitroFsFileRegistryError> {
+        (**self).init_file(address)
+    }
+
+    fn file_id_by_path(&self, path: &str) -> Option<u16> {
+        (**self).file_id_by_path(path)
+    }
+
+    fn file_extent_by_id(&self, file_id: u16) -> Option<(u32, u32)> {
+        (**self).file_extent_by_id(file_id)
+    }
+
+    fn open_rom_file_id(
+        &self,
+        address: FsFileAddress,
+        file_id: u16,
+    ) -> Result<(), NitroFsFileRegistryError> {
+        (**self).open_rom_file_id(address, file_id)
+    }
+
+    fn read_file(
+        &self,
+        address: FsFileAddress,
+        destination: &mut [u8],
+        requested_length: i32,
+    ) -> Result<i32, NitroFsFileRegistryError> {
+        (**self).read_file(address, destination, requested_length)
+    }
+
+    fn seek_file(
+        &self,
+        address: FsFileAddress,
+        offset: i32,
+        origin: FileSeekOrigin,
+    ) -> Result<u32, NitroFsFileRegistryError> {
+        (**self).seek_file(address, offset, origin)
+    }
+
+    fn close_file(&self, address: FsFileAddress) -> Result<(), NitroFsFileRegistryError> {
+        (**self).close_file(address)
+    }
+
+    fn open_file_count(&self) -> usize {
+        (**self).open_file_count()
+    }
+}
+
+/// Runtime NitroFS com estado de arquivo desacoplado da propriedade do registry.
+///
+/// O registry pode ser próprio para testes ou emprestado da sessão de archive.
+/// O segundo tipo genérico é interno à integração; o tipo usual mantém o default
+/// NitroFsFileRegistry<R> para preservar o construtor de conveniência.
+pub struct NitroFsFileRuntime<R, B = NitroFsFileRegistry<R>> {
+    registry: B,
+    rom_archive_token: u32,
+    _reader: PhantomData<fn() -> R>,
+}
+
+impl<R: Read + Seek + Send> NitroFsFileRuntime<R, NitroFsFileRegistry<R>> {
+    /// Cria um runtime isolado sobre NitroFS; útil em testes e ferramentas.
     pub fn new(
         nitrofs: NitroFs<R>,
         rom_archive_token: u32,
     ) -> Result<Self, NitroFsFileRuntimeError> {
-        if rom_archive_token == 0 || !rom_archive_token.is_multiple_of(4) {
-            return Err(NitroFsFileRuntimeError::InvalidRomArchiveToken(
-                rom_archive_token,
-            ));
-        }
+        let token = GuestArchiveToken::new(rom_archive_token).map_err(|_| {
+            NitroFsFileRuntimeError::InvalidRomArchiveToken(rom_archive_token)
+        })?;
+        let registry = NitroFsFileRegistry::new(nitrofs)?;
+        Ok(Self::from_registry(registry, token))
+    }
+}
 
-        Ok(Self {
-            registry: NitroFsFileRegistry::new(nitrofs)?,
-            rom_archive_token,
-        })
+impl<R, B: NitroFsFileRegistryAccess> NitroFsFileRuntime<R, B> {
+    /// Cria uma fachada sobre um registry existente sem assumir sua propriedade.
+    ///
+    /// Usado pela sessão de archive para garantir que os FSFile da memória
+    /// guest usem a mesma tabela de handles e o mesmo ciclo de leases do archive.
+    #[must_use]
+    pub fn from_registry(registry: B, archive_token: GuestArchiveToken) -> Self {
+        Self {
+            registry,
+            rom_archive_token: archive_token.get(),
+            _reader: PhantomData,
+        }
     }
 
     /// Inicializa os campos que FS_InitFile altera no NitroSDK fixado.
