@@ -495,7 +495,10 @@ mod tests {
         assert_eq!((layout.canvas_width(), layout.canvas_height()), (528, 192));
         assert_eq!(layout.placements()[0].dest, Rect::new(272, 0, 256, 192));
         assert_eq!(layout.placements()[1].dest, Rect::new(0, 0, 256, 192));
-        assert_eq!(layout.canvas_to_touch(255, 100), Some(TouchPoint { x: 255, y: 100 }));
+        assert_eq!(
+            layout.canvas_to_touch(255, 100),
+            Some(TouchPoint { x: 255, y: 100 })
+        );
         assert_eq!(layout.canvas_to_touch(256, 100), None);
         assert_eq!(layout.canvas_to_touch(271, 100), None);
         assert_eq!(layout.canvas_to_touch(272, 100), None);
