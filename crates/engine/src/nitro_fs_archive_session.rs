@@ -182,10 +182,10 @@ pub struct NitroFsArchiveSession<'reader, R> {
 }
 
 /// Representação wire de FSFileID: token guest do archive e File ID.
-////
-//// O ABI DS contém dois u32 (8 bytes). `arc` é um token guest, nunca um
-//// ponteiro nativo do processo host. O formato não carrega sessão nem geração;
-//// o identificador Rust `NitroFsArchiveFileId` adiciona essas validações.
+///
+/// O ABI DS contém dois u32 (8 bytes). `arc` é um token guest, nunca um
+/// ponteiro nativo do processo host. O formato não carrega sessão nem geração;
+/// o identificador Rust `NitroFsArchiveFileId` adiciona essas validações.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FsFileIdWire {
