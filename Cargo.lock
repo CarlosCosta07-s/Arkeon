@@ -32,6 +32,7 @@ dependencies = [
 name = "arkeon-engine"
 version = "0.1.0"
 dependencies = [
+ "arkeon-cartridge",
  "arkeon-ds-services",
  "arkeon-pokeplatinum",
 ]
