@@ -595,8 +595,7 @@ mod tests {
 
     use super::{
         CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
-        HostMonotonicClock, InvalidTransition, IrqWaitError, OsTickClockError,
-        Timer3ClockError,
+        HostMonotonicClock, InvalidTransition, IrqWaitError, OsTickClockError, Timer3ClockError,
     };
     use arkeon_pokeplatinum::{PlayerSaveView, PlayerSaveViewError, player_save_layout};
 
