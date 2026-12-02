@@ -10,8 +10,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use arkeon_ds_services::IrqMask;
 
 use crate::os_irq_ffi::{
-    dispatch_host_irq, OS_EnableIrqMask, OS_IE_TIMER3, OS_SetIrqCheckFlag, OS_SetIrqFunction,
-    OsIrqFunction,
+    OS_EnableIrqMask, OS_IE_TIMER3, OS_SetIrqCheckFlag, OS_SetIrqFunction, OsIrqFunction,
+    dispatch_host_irq,
 };
 use crate::os_tick::HostMonotonicClock;
 use crate::timer3::{Timer3Clock, Timer3ClockError, Timer3OverflowTracker};

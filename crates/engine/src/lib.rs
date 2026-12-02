@@ -436,8 +436,8 @@ impl GameRuntime {
     /// first (and publishes the global C flag); on successful delivery, this
     /// session's Rust IRQ waiters receive the same Timer 3 mask.
     pub fn poll_host_timer3_irq(&self) -> Result<bool, GameRuntimeError> {
-        let delivered = timer3_ffi::poll_host_timer3_irq()
-            .map_err(GameRuntimeError::InvalidTimer3Sample)?;
+        let delivered =
+            timer3_ffi::poll_host_timer3_irq().map_err(GameRuntimeError::InvalidTimer3Sample)?;
         if !delivered {
             return Ok(false);
         }
