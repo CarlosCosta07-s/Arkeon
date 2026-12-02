@@ -69,7 +69,7 @@ pub fn run_os_irq_c_probe(mask: u32) {
 
 /// Executes the C OS_WaitIrq wrapper with the requested clear behavior.
 pub fn run_os_irq_c_wait_probe(clear: bool, mask: u32) {
-    ffi::wait_irq(i32::from(clear), mask);
+    ffi::wait_irq(if clear { 1 } else { 0 }, mask);
 }
 
 #[cfg(test)]
