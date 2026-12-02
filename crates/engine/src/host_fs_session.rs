@@ -342,7 +342,7 @@ mod tests {
             second.file_position(first_handle),
             Err(SessionFileSystemError::ForeignSession)
         ));
-        assert_eq!(second.file_position(second_handle), Ok(0));
+        assert_eq!(second.file_position(second_handle).unwrap(), 0);
     }
 
     #[test]
@@ -357,7 +357,7 @@ mod tests {
             session.file_position(first),
             Err(SessionFileSystemError::InvalidHandle)
         ));
-        assert_eq!(session.file_position(second), Ok(0));
+        assert_eq!(session.file_position(second).unwrap(), 0);
     }
 
     #[test]
@@ -365,20 +365,17 @@ mod tests {
         let session = service();
         let cartridge_file = session.open_path("ROM:/A.B").expect("abrir NitroFS");
         let mut prefix = [0; 2];
-        assert_eq!(session.read(cartridge_file, &mut prefix), Ok(2));
+        assert_eq!(session.read(cartridge_file, &mut prefix).unwrap(), 2);
         assert_eq!(&prefix, b"DA");
 
         let memory_file = session
             .open_memory_file(b"temporary".to_vec())
             .expect("abrir memória temporária");
-        assert_eq!(
-            session.write(memory_file, b"change"),
-            Ok(6)
-        );
+        assert_eq!(session.write(memory_file, b"change").unwrap(), 6);
         session.seek(memory_file, 0, crate::host_fs::FileSeekOrigin::Start)
             .expect("voltar ao início");
         let mut bytes = [0; 6];
-        assert_eq!(session.read(memory_file, &mut bytes), Ok(6));
+        assert_eq!(session.read(memory_file, &mut bytes).unwrap(), 6);
         assert_eq!(&bytes, b"change");
     }
 }
