@@ -237,6 +237,19 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
         Ok(state.host.read(host_handle, destination)?)
     }
 
+    /// Lê uma faixa absoluta da imagem ROM sem alterar handles de arquivo.
+    ///
+    /// O acesso é serializado pela sessão e usa a validação de limites do NitroFS.
+    pub fn read_rom_image_range(
+        &self,
+        offset: u32,
+        destination: &mut [u8],
+    ) -> Result<(), SessionFileSystemError> {
+        let state = self.lock();
+        state.host.read_rom_image_range(offset, destination)?;
+        Ok(())
+    }
+
     /// Escreve em arquivo temporário em memória; arquivos do cartucho são somente leitura.
     pub fn write(
         &self,
