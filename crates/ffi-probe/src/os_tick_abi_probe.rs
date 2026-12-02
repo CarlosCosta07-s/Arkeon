@@ -307,8 +307,8 @@ mod tests {
         runtime
             .clear_irq_check_flags(IrqMask::new(OS_IE_V_BLANK | (1 << 27)))
             .unwrap();
-        super::ffi.restore_master_irq(previous_ime);
-        super::ffi.set_irq_mask(previous_mask);
+        super::ffi::restore_master_irq(previous_ime);
+        super::ffi::set_irq_mask(previous_mask);
     }
 
     #[test]
@@ -377,8 +377,8 @@ mod tests {
         second_waiter.join().expect("segundo waiter C");
         assert!(!pending_host_irq_check_flags().intersects(vblank));
         runtime.clear_irq_check_flags(vblank | extra).unwrap();
-        super::ffi.restore_master_irq(previous_ime);
-        super::ffi.set_irq_mask(previous_mask);
+        super::ffi::restore_master_irq(previous_ime);
+        super::ffi::set_irq_mask(previous_mask);
     }
 
     #[test]
