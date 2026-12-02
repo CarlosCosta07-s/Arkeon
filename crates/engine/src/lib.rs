@@ -175,7 +175,7 @@ impl Default for GameRuntime {
 impl GameRuntime {
     /// Cria uma sessão aguardando cartucho e sem estado econômico carregado.
     #[must_use]
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             lifecycle: EngineLifecycle::new(),
             player_economy: None,
