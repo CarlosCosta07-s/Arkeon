@@ -143,7 +143,8 @@ A lógica dessas áreas deve vir, sempre que possível, das unidades de código 
 
 ## Fase 6 — Plataforma e distribuição
 
-- [ ] Interface nativa de aplicativo e configurações no PC.
+- [x] Modelo tipado inicial de preferências do aplicativo em `arkeon_engine::settings`, com validação de versão de esquema, janela, escalas, áudio e conflitos de controles; sem persistência, migração ou UI.
+- [ ] Interface nativa de aplicativo e configurações no PC; persistência versionada e migração das preferências ainda pendentes.
 - [ ] Entrada por teclado/controle e mapeamento para as entradas do jogo.
 - [ ] Android arm64: ciclo de vida, toque, pausa/resume, armazenamento e APK.
 - [ ] Build e smoke test Windows x64.

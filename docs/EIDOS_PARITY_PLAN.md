@@ -42,11 +42,11 @@ O repositório já contém uma base de formatos e runtime, mas ainda não inicia
 | NARC, LZ10/LZ11, NCGR e NCLR | Leitores e testes iniciais implementados |
 | Dados de save | Layout parcial e validação de alguns componentes; reconstrução completa, seleção de cópias e gravação transacional pendentes |
 | Relógio e ciclo de vida | Fundação implementada; scheduler e boot ainda incompletos |
-| Layout de tela | Matemática dual vertical/horizontal, inversão das telas, gap configurável, layouts de uma tela/receitas e mapeamento de toque implementados; janela, apresentação e UI de configurações ainda pendentes |
+| Layout de tela | Matemática dual vertical/horizontal, inversão das telas, gap configurável, layouts de uma tela/receitas e mapeamento de toque implementados; janela e apresentação ainda pendentes |
 | Renderer 2D | Paletas, BG texto, OBJ e compositor por prioridade parciais |
 | Renderer 3D | Não implementado como pipeline jogável |
 | Áudio | Não implementado |
-| Interface de aplicativo | Ainda não é um launcher gráfico completo |
+| Interface de aplicativo | Ainda não é um launcher gráfico completo; modelo tipado de preferências e validação inicial implementados, sem persistência ou UI |
 | Controles e remapeamento | Ainda não integrados a uma sessão jogável |
 | Extração/cache de dados | Pipeline privado completo ainda pendente |
 | Mods | Não implementados |
@@ -526,7 +526,7 @@ A comparação desta revisão usa:
 - Eidos `main` consultada em 02/12/2026: `f3c8433d06c32487f9453d8eac46cad5b27ba314`.
 - Última release publicada consultada: `v0.2.7`, publicada em 26/11/2026.
 - A seção `0.2.8` do changelog de `main` é tratada como trabalho em desenvolvimento, não como release estável.
-- Arkeon `main` no início desta rodada de implementação: `1aa91906c7334bdadedcf41a42b6582d46c68887eba0b26a01fc25c24225462b`.
+- Arkeon `main` antes da implementação do modelo de preferências desta rodada: `2f69df7290ddcff63af5f857493084a0489ac84ff15ef5da9ad2a31afd5632b4`.
 
 O catálogo da referência foi baseado no README e nas documentações de configurações, temas, entrada, áudio, gráficos, launcher, mods, modos de desafio, multiplayer e changelog. Mudanças futuras do Eidos exigem nova revisão; não serão incorporadas automaticamente.
 
