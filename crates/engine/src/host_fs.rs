@@ -199,7 +199,7 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
     /// Cria o serviço e retorna erro se o espaço de IDs de sessão se esgotou.
     pub fn try_new(nitrofs: NitroFs<R>) -> Result<Self, HostFileSystemError> {
         let session_id = NEXT_SESSION_ID
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)
             })
             .map_err(|_| HostFileSystemError::SessionIdExhausted)?;
