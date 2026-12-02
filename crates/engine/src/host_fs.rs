@@ -9,6 +9,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -630,6 +631,53 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
             .iter()
             .filter(|slot| slot.file.is_some())
             .count()
+    }
+
+    /// Monta uma raiz de mod nesta sessão e invalida imagens mescladas para novas aberturas.
+    ///
+    /// Handles já abertos mantêm seus arquivos ou imagens NARC antigos vivos até close.
+    pub fn add_mod_root(&self, root: impl AsRef<Path>) -> Result<(), HostFileSystemError> {
+        let mut state = self.lock();
+        state.vfs.add_mod_root(root)?;
+        state.merged_narc_cache.clear();
+        Ok(())
+    }
+
+    /// Desmonta uma raiz de mod; retorna false quando ela não estava montada.
+    pub fn remove_mod_root(
+        &self,
+        root: impl AsRef<Path>,
+    ) -> Result<bool, HostFileSystemError> {
+        let mut state = self.lock();
+        let removed = state.vfs.remove_mod_root(root)?;
+        if removed {
+            state.merged_narc_cache.clear();
+        }
+        Ok(removed)
+    }
+
+    /// Desmonta todas as raízes de mods e invalida o cache de novas aberturas.
+    pub fn clear_mod_roots(&self) -> usize {
+        let mut state = self.lock();
+        let removed = state.vfs.clear_mod_roots();
+        if removed != 0 {
+            state.merged_narc_cache.clear();
+        }
+        removed
+    }
+
+    /// Substitui a raiz de dados extraídos e invalida o cache das novas aberturas.
+    pub fn set_data_root(&self, root: Option<&Path>) -> Result<(), HostFileSystemError> {
+        let mut state = self.lock();
+        state.vfs.set_data_root(root)?;
+        state.merged_narc_cache.clear();
+        Ok(())
+    }
+
+    /// Quantidade de raízes de mods montadas nesta sessão.
+    #[must_use]
+    pub fn mod_count(&self) -> usize {
+        self.lock().vfs.mod_count()
     }
 
     fn open_merged_narc(
