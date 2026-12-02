@@ -13,8 +13,8 @@ use std::process::ExitCode;
 
 use arkeon_cartridge::{
     CartridgeVerdict, NarcArchive, NcgrFile, NclrFile, NitroFs, NitroResourceFile,
-    NitroResourceKind, assess_platinum_image, decompress_nintendo_huffman,
-    decompress_nintendo_lz, decompress_nintendo_rle,
+    NitroResourceKind, assess_platinum_image, decompress_nintendo_huffman, decompress_nintendo_lz,
+    decompress_nintendo_rle,
 };
 use arkeon_engine::{EngineLifecycle, EnginePhase};
 
