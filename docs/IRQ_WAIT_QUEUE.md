@@ -42,9 +42,12 @@ O `arkeon-engine::GameRuntime` contém uma instância de `IrqWaitQueue` e expõe
 - `pending_irq_check_flags()`: consulta o latch sem consumir;
 - `try_wait_irq(mask, clear)`: consulta sem bloquear e opcionalmente consome;
 - `wait_irq(mask, clear)`: espera bloqueante por qualquer bit da máscara;
-- `clear_irq_check_flags(mask)`: limpa explicitamente os bits selecionados.
+- `clear_irq_check_flags(mask)`: limpa explicitamente os bits selecionados;
+- `signal_vblank(mask)`: avança o `FrameClock` e depois sinaliza a flag fornecida;
+- `wait_for_vblank(mask, clear)`: espera a flag e retorna o contador de frames já atualizado;
+- `completed_frame_count()` e `frame_tick()`: consultam os snapshots do relógio de frames.
 
-O runtime não embute a máscara de VBlank nem escolhe o produtor. O adaptador de plataforma deverá associar o evento VBlank real ao bit `OS_IE_V_BLANK` medido na fronteira C, e chamar `signal_irq_check_flag` após entregar o evento ao scheduler. A espera pode bloquear a thread chamadora; o loop de apresentação e o produtor precisam estar em contextos distintos para que o VBlank continue avançando.
+`signal_vblank` atualiza o contador sob mutex e libera esse lock antes de sinalizar a Condvar. Assim, um waiter acordado já observa o frame concluído, sem executar handler sob lock. O runtime não embute a máscara numérica de VBlank nem escolhe o produtor. O adaptador de plataforma deverá associar o evento VBlank real ao bit `OS_IE_V_BLANK` medido na fronteira C, e chamar `signal_vblank` após entregar o evento ao scheduler. A espera pode bloquear a thread chamadora; o loop de apresentação e o produtor precisam estar em contextos distintos para que o VBlank continue avançando.
 
 ## O que esta etapa não implementa
 
