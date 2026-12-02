@@ -1,0 +1,54 @@
+# Compatibilidade hospedeira de OS_WaitIrq e flags de IRQ
+
+## Escopo
+
+`arkeon_engine::os_irq_ffi` exporta dois símbolos C usados pela camada de sistema de Platinum:
+
+| Símbolo | Assinatura C | Contrato no host |
+| --- | --- | --- |
+| `OS_SetIrqCheckFlag` | `void OS_SetIrqCheckFlag(OSIrqMask intr)` | Marca os bits informados e acorda os waiters compatíveis |
+| `OS_WaitIrq` | `void OS_WaitIrq(BOOL clear, OSIrqMask irqFlags)` | Aguarda qualquer bit da máscara ficar marcado |
+
+A ponte usa `i32` para BOOL e `u32` para OSIrqMask. A referência do header NitroSDK define OSIrqMask como `u32`. A máscara é mantida opaca; esta camada não atribui valores a `OS_IE_*` nem valida se um bit corresponde a uma fonte física do DS.
+
+## Semântica implementada
+
+`OS_SetIrqCheckFlag(intr)` combina os bits recebidos com as flags já pendentes e notifica a Condvar global do processo.
+
+`OS_WaitIrq(clear, irqFlags)` aceita múltiplas fontes e retorna quando qualquer bit selecionado estiver pendente:
+
+- Com `clear != 0`, apaga os bits selecionados **antes** de suspender a thread. Uma sinalização nova entre a limpeza e a suspensão não é perdida.
+- Com `clear == 0`, uma flag correspondente já pendente libera a chamada imediatamente.
+- A flag que libera a espera permanece marcada depois do retorno; a limpeza é uma operação separada ou ocorre na próxima espera com `clear != 0`.
+
+Essa ordem corresponde ao contrato documentado do NitroSDK. Ela é diferente da API Rust local `GameRuntime::wait_irq`, que mantém sua semântica anterior de consumo opcional para os consumidores Rust.
+
+Máscaras vazias são rejeitadas pela ponte host e retornam imediatamente, incrementando `invalid_host_irq_call_count()`. O contrato NitroSDK não define esse fallback; ele existe para evitar bloqueio indefinido por erro de integração.
+
+## Integração com o runtime
+
+`GameRuntime::signal_irq_check_flag` publica o mesmo evento na fila isolada da sessão Rust e na fila global usada pelos símbolos C. Assim, quando o adaptador hospedeiro entregar VBlank ou outro evento pelo runtime, o sinal também pode acordar chamadas C de `OS_WaitIrq`.
+
+A fila global é um latch de flags de processo e usa `Mutex` + `Condvar`. O contador `host_irq_wait_call_count()` existe para instrumentação/testes, não para representar o número de IRQs recebidas.
+
+## Limites conhecidos
+
+Esta entrega **não** implementa:
+
+- Registro de handlers por `OS_SetIrqFunction` ou inicialização da tabela por `OS_InitIrqTable`.
+- Habilitação/desabilitação de fontes em registradores IE/IME ou leitura do hardware.
+- Um produtor físico de VBlank, interrupções de Timer 3, DMA, IPC ou sinais reais do DS.
+- As regras completas de escalonamento e arbitragem do scheduler Nitro. A Condvar bloqueia a thread hospedeira; `notify_all` pode acordar vários waiters que observam a mesma flag latched.
+
+Portanto, os símbolos C estão disponíveis para ligação e sincronização em host, mas isso não significa que a cadeia real de IRQ de Platinum esteja operacional nem que o jogo faça boot.
+
+## Auditoria e validação
+
+Na revisão fixada de `pret/pokeplatinum` (`79f40c44924565dc1e88a498db9728f633dabe01`), `src/main.c` espera por VBlank com `OS_WaitIrq(TRUE, OS_IE_V_BLANK)`. Os handlers observados em `src/system.c` e outros módulos sinalizam as flags com `OS_SetIrqCheckFlag(OS_IE_V_BLANK)`.
+
+A fixture em `crates/ffi-probe` chama ambos os símbolos a partir de C e valida a ligação com as exportações Rust. O bit passado pela fixture é um valor opaco de teste, não uma definição de `OS_IE_V_BLANK`. Os testes Rust verificam a limpeza antes da espera, a preservação da flag após acordar e a ausência de perda de sinal entre limpeza e bloqueio.
+
+Referências do contrato NitroSDK:
+- [OS_WaitIrq](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_WaitIrq.html)
+- [OS_SetIrqCheckFlag](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_SetIrqCheckFlag.html)
+- [Header histórico NitroSDK: typedef OSIrqMask u32](https://git.randommeaningless.com/rvtr/twl_wrapsdk/commit/b3e43b27d966eca6e394e9ff7ed2c8a583187812)
