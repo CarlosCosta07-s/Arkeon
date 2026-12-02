@@ -228,10 +228,7 @@ mod tests {
 
         assert_eq!(result.previous_mask_on_disable, result.initial_mask);
         assert_eq!(result.mask_after_disable, result.initial_mask & !marker);
-        assert_eq!(
-            result.previous_mask_on_enable,
-            result.mask_after_disable
-        );
+        assert_eq!(result.previous_mask_on_enable, result.mask_after_disable);
         assert_eq!(result.mask_after_enable, result.mask_after_disable | marker);
         assert_eq!(result.previous_mask_on_set, result.mask_after_enable);
         assert_eq!(result.final_mask, result.initial_mask);
