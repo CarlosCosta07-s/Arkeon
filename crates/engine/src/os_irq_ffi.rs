@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
 
 static HOST_IRQ_QUEUE: OnceLock<IrqWaitQueue> = OnceLock::new();
-static WAIT_CALLS: AtomicU64 = AtomicU64::new(0);
+static CLEAR_WAIT_CALLS: AtomicU64 = AtomicU64::new(0);
 static INVALID_CALLS: AtomicU64 = AtomicU64::new(0);
 
 fn host_irq_queue() -> &'static IrqWaitQueue {
@@ -46,19 +46,19 @@ pub fn clear_host_irq_check_flags(mask: IrqMask) -> Result<IrqMask, IrqWaitError
 pub fn wait_host_irq(mask: IrqMask, clear: bool) -> Result<IrqMask, IrqWaitError> {
     if clear {
         host_irq_queue().clear(mask)?;
+        CLEAR_WAIT_CALLS.fetch_add(1, Ordering::Release);
     }
 
-    WAIT_CALLS.fetch_add(1, Ordering::Release);
     host_irq_queue().wait_for_any(mask, false)
 }
 
-/// Número de chamadas válidas que chegaram à etapa de espera.
+/// Número de chamadas com limpeza prévia que chegaram à espera.
 ///
 /// Útil para instrumentação e testes de sincronização. Não representa contador
 /// de interrupções geradas.
 #[must_use]
-pub fn host_irq_wait_call_count() -> u64 {
-    WAIT_CALLS.load(Ordering::Acquire)
+pub fn host_irq_clear_wait_call_count() -> u64 {
+    CLEAR_WAIT_CALLS.load(Ordering::Acquire)
 }
 
 /// Número de chamadas C rejeitadas por máscara vazia.
@@ -92,7 +92,7 @@ pub extern "C" fn OS_WaitIrq(clear: i32, irq_flags: u32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        clear_host_irq_check_flags, host_irq_wait_call_count, pending_host_irq_check_flags,
+        clear_host_irq_check_flags, host_irq_clear_wait_call_count, pending_host_irq_check_flags,
         signal_host_irq_check_flag, wait_host_irq,
     };
     use arkeon_ds_services::IrqMask;
@@ -105,11 +105,11 @@ mod tests {
         let _ = clear_host_irq_check_flags(mask);
         signal_host_irq_check_flag(mask).unwrap();
 
-        let previous_wait_calls = host_irq_wait_call_count();
+        let previous_wait_calls = host_irq_clear_wait_call_count();
         let waiter = thread::spawn(move || wait_host_irq(mask, true));
 
         let deadline = Instant::now() + Duration::from_secs(2);
-        while host_irq_wait_call_count() == previous_wait_calls {
+        while host_irq_clear_wait_call_count() == previous_wait_calls {
             assert!(Instant::now() < deadline, "waiter não iniciou a espera");
             thread::yield_now();
         }
