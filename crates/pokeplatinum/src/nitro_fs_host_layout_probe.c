@@ -15,6 +15,9 @@ _Static_assert(sizeof(OSThreadQueue) == 8,
                "thread queue wire size changed");
 _Static_assert(sizeof(FSDirPos) == 12, "FSDirPos wire size changed");
 _Static_assert(sizeof(FSFileID) == 8, "FSFileID wire size changed");
+_Static_assert(_Alignof(FSFileID) == 4, "FSFileID wire alignment changed");
+_Static_assert(offsetof(FSFileID, arc) == 0, "FSFileID.arc offset changed");
+_Static_assert(offsetof(FSFileID, file_id) == 4, "FSFileID.file_id offset changed");
 _Static_assert(sizeof(FSFileProperties) == 16,
                "FSFile properties wire size changed");
 _Static_assert(sizeof(FSFileArguments) == 24,
