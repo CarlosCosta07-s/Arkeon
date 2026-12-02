@@ -1,6 +1,6 @@
 # Diretriz permanente de referência funcional: Eidos
 
-> Este documento é uma regra de desenvolvimento do Arkeon, não uma autorização para reutilizar código, assets ou implementação do Eidos.
+> Este documento é uma regra permanente de desenvolvimento: usar o Eidos como referência de comportamento, mantendo as implementações novas do Arkeon próprias.
 
 ## Princípio central
 
@@ -32,15 +32,17 @@ Se não houver equivalente legítimo em Platinum, registrar a diferença e não 
 
 ## Fronteira de reutilização
 
-O Eidos pode ser consultado como referência de comportamento e capacidade. O Arkeon **não pode copiar**:
+O Eidos pode ser consultado como referência de comportamento, capacidade e princípios técnicos de alto nível. As implementações novas do Arkeon devem ser próprias. Não copiar nem transplantar:
 
-- código-fonte, patches, stubs, módulos, algoritmos ou estruturas internas;
-- assets, ícones, fontes, imagens, temas, layouts visuais ou textos proprietários do projeto;
+- código de gameplay, engine, renderer, áudio, UI, patches, stubs, módulos ou estruturas internas;
+- assets, ícones, fontes, imagens, temas, layouts visuais ou textos do projeto;
 - ferramentas internas, scripts, pipelines, arquivos ou configurações;
 - receitas de câmera, cenas, mapas, dados extraídos, tabelas do jogo ou conteúdo de Pokémon Black/White;
-- dependências ou arquitetura interna apenas para reproduzir a organização do Eidos.
+- dependências ou arquitetura interna apenas para reproduzir a organização específica do Eidos.
 
-O Arkeon deve produzir código, arquitetura, interface, identidade visual, ferramentas e assets próprios. A integração de código autorizado de pret/pokeplatinum segue exclusivamente sua atribuição/licença documentada em `docs/UPSTREAM_ATTRIBUTION.md`; essa exceção não autoriza incorporar código do Eidos.
+**Exceção histórica já existente:** o repositório contém um conjunto limitado de primitivas genéricas MI e rotinas matemáticas de baixo nível licenciadas sob MIT, isoladas em `crates/ds-sdk-compat` e listadas arquivo por arquivo em `docs/SDK_REUSE.md`. Essa exceção é anterior a esta diretriz, tem proveniência e avisos preservados, e não autoriza novas incorporações. Não a amplie. Se o usuário decidir futuramente remover todo código reutilizado do Eidos, primeiro audite os contratos e substitua cada primitiva por uma implementação original em uma etapa separada e testada; não apague o suporte atual às cegas.
+
+A semelhança do modelo geral de port nativo (compilar lógica de jogo descompilada para host e criar serviços hospedeiros próprios) é uma direção conceitual permitida, porque é o próprio objetivo do Arkeon. Não reproduza a organização interna do Eidos. A integração do código autorizado de pret/pokeplatinum segue exclusivamente sua atribuição/licença documentada em `docs/UPSTREAM_ATTRIBUTION.md`; isso não autoriza incorporar código de Black/White.
 
 ## Adaptação de geração: Pokémon Black para Pokémon Platinum
 
