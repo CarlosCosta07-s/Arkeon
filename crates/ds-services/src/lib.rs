@@ -18,8 +18,8 @@ pub mod platinum_heap_runtime;
 pub mod platinum_heap_table;
 
 pub use exp_heap::{
-    DEFAULT_EXP_HEAP_ALIGNMENT, ExpHeapAllocation, ExpHeapError, ExpHeapId, ExpHeapManager,
-    ExpHeapSide, ExpHeapStats,
+    DEFAULT_EXP_HEAP_ALIGNMENT, DEFAULT_EXP_HEAP_GROUP_ID, ExpHeapAllocation, ExpHeapError,
+    ExpHeapGroupId, ExpHeapId, ExpHeapManager, ExpHeapSide, ExpHeapStats,
 };
 
 pub use memory::{

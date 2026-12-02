@@ -13,6 +13,27 @@ use crate::aligned_storage::AlignedStorage;
 /// Default physical base alignment for host-side expandable heaps.
 pub const DEFAULT_EXP_HEAP_ALIGNMENT: usize = 64;
 
+/// Default allocation group for newly created expandable heaps.
+pub const DEFAULT_EXP_HEAP_GROUP_ID: ExpHeapGroupId = ExpHeapGroupId(0);
+
+/// Identifier used to group allocations for inspection and bulk release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ExpHeapGroupId(u32);
+
+impl ExpHeapGroupId {
+    /// Creates a group identifier.
+    #[must_use]
+    pub const fn new(value: u32) -> Self {
+        Self(value)
+    }
+
+    /// Returns the numeric group identifier.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
 /// Opaque identity assigned to one expandable heap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ExpHeapId(u32);
@@ -43,6 +64,7 @@ pub struct ExpHeapAllocation {
     offset: usize,
     size: usize,
     alignment: usize,
+    group_id: ExpHeapGroupId,
 }
 
 impl ExpHeapAllocation {
@@ -74,6 +96,12 @@ impl ExpHeapAllocation {
     #[must_use]
     pub const fn alignment(self) -> usize {
         self.alignment
+    }
+
+    /// Returns the allocation group captured when this block was allocated.
+    #[must_use]
+    pub const fn group_id(self) -> ExpHeapGroupId {
+        self.group_id
     }
 }
 
@@ -252,6 +280,7 @@ struct AllocationRecord {
     offset: usize,
     size: usize,
     alignment: usize,
+    group_id: ExpHeapGroupId,
 }
 
 #[derive(Debug)]
@@ -259,6 +288,7 @@ struct ExpHeap {
     storage: AlignedStorage,
     free_ranges: BTreeMap<usize, usize>,
     active: HashMap<u64, AllocationRecord>,
+    current_group_id: ExpHeapGroupId,
 }
 
 impl ExpHeap {
@@ -277,6 +307,7 @@ impl ExpHeap {
             storage,
             free_ranges,
             active: HashMap::new(),
+            current_group_id: DEFAULT_EXP_HEAP_GROUP_ID,
         })
     }
 
@@ -378,6 +409,7 @@ impl ExpHeap {
                 offset: allocation.offset,
                 size: allocation.size,
                 alignment: allocation.alignment,
+                group_id: allocation.group_id,
             },
         );
         Ok(allocation)
@@ -389,32 +421,46 @@ impl ExpHeap {
         offset: usize,
         size: usize,
     ) -> Result<(), ExpHeapError> {
+        Self::release_range_in(heap, &mut self.free_ranges, offset, size)
+    }
+
+    fn release_range_in(
+        heap: ExpHeapId,
+        free_ranges: &mut BTreeMap<usize, usize>,
+        offset: usize,
+        size: usize,
+    ) -> Result<(), ExpHeapError> {
         let mut start = offset;
         let mut end = offset
             .checked_add(size)
             .ok_or(ExpHeapError::HeapMetadataCorrupt(heap))?;
 
-        if let Some((&previous_start, &previous_size)) = self.free_ranges.range(..start).next_back()
-        {
+        if let Some((&previous_start, &previous_size)) = free_ranges.range(..start).next_back() {
             let previous_end = previous_start
                 .checked_add(previous_size)
                 .ok_or(ExpHeapError::HeapMetadataCorrupt(heap))?;
+            if previous_end > start {
+                return Err(ExpHeapError::HeapMetadataCorrupt(heap));
+            }
             if previous_end == start {
-                self.free_ranges.remove(&previous_start);
+                free_ranges.remove(&previous_start);
                 start = previous_start;
             }
         }
 
-        if let Some((&next_start, &next_size)) = self.free_ranges.range(start..).next()
-            && next_start == end
-        {
-            end = next_start
-                .checked_add(next_size)
-                .ok_or(ExpHeapError::HeapMetadataCorrupt(heap))?;
-            self.free_ranges.remove(&next_start);
+        if let Some((&next_start, &next_size)) = free_ranges.range(start..).next() {
+            if next_start < end {
+                return Err(ExpHeapError::HeapMetadataCorrupt(heap));
+            }
+            if next_start == end {
+                end = next_start
+                    .checked_add(next_size)
+                    .ok_or(ExpHeapError::HeapMetadataCorrupt(heap))?;
+                free_ranges.remove(&next_start);
+            }
         }
 
-        if self.free_ranges.insert(start, end - start).is_some() {
+        if free_ranges.insert(start, end - start).is_some() {
             return Err(ExpHeapError::HeapMetadataCorrupt(heap));
         }
         Ok(())
@@ -457,6 +503,157 @@ impl ExpHeapManager {
         self.heaps.insert(heap_id, heap);
         self.next_heap_id = next_id;
         Ok(heap_id)
+    }
+
+    /// Replaces the group inherited by subsequent allocations and returns the previous group.
+    ///
+    /// Existing allocations retain the group they received when they were created.
+    pub fn set_group_id(
+        &mut self,
+        heap: ExpHeapId,
+        group_id: ExpHeapGroupId,
+    ) -> Result<ExpHeapGroupId, ExpHeapError> {
+        let state = self.heaps.get_mut(&heap).ok_or(ExpHeapError::UnknownHeap(heap))?;
+        let previous = state.current_group_id;
+        state.current_group_id = group_id;
+        Ok(previous)
+    }
+
+    /// Returns the group inherited by subsequent allocations.
+    pub fn current_group_id(&self, heap: ExpHeapId) -> Result<ExpHeapGroupId, ExpHeapError> {
+        self.heaps
+            .get(&heap)
+            .map(|state| state.current_group_id)
+            .ok_or(ExpHeapError::UnknownHeap(heap))
+    }
+
+    /// Counts live allocations tagged with one group identifier.
+    pub fn group_allocation_count(
+        &self,
+        heap: ExpHeapId,
+        group_id: ExpHeapGroupId,
+    ) -> Result<usize, ExpHeapError> {
+        let state = self.heaps.get(&heap).ok_or(ExpHeapError::UnknownHeap(heap))?;
+        Ok(state.active.values().filter(|record| record.group_id == group_id).count())
+    }
+
+    /// Releases every allocation in a group and returns the number of released blocks.
+    ///
+    /// The new free-range map is built and validated before any allocation record
+    /// is removed, so metadata errors leave the heap's active allocations unchanged.
+    pub fn free_group(
+        &mut self,
+        heap: ExpHeapId,
+        group_id: ExpHeapGroupId,
+    ) -> Result<usize, ExpHeapError> {
+        let state = self.heaps.get_mut(&heap).ok_or(ExpHeapError::UnknownHeap(heap))?;
+        let selected: Vec<(u64, AllocationRecord)> = state
+            .active
+            .iter()
+            .filter_map(|(&id, &record)| (record.group_id == group_id).then_some((id, record)))
+            .collect();
+        if selected.is_empty() {
+            return Ok(0);
+        }
+
+        let mut next_free_ranges = state.free_ranges.clone();
+        for (_, record) in &selected {
+            ExpHeap::release_range_in(
+                heap,
+                &mut next_free_ranges,
+                record.offset,
+                record.size,
+            )?;
+        }
+
+        state.free_ranges = next_free_ranges;
+        for (id, _) in &selected {
+            state.active.remove(id);
+        }
+        Ok(selected.len())
+    }
+
+    /// Visits allocations in ascending offset order with an immutable payload view.
+    pub fn visit_allocations(
+        &self,
+        heap: ExpHeapId,
+        mut visitor: impl FnMut(ExpHeapAllocation, &[u8]),
+    ) -> Result<(), ExpHeapError> {
+        let state = self.heaps.get(&heap).ok_or(ExpHeapError::UnknownHeap(heap))?;
+        let mut allocations: Vec<(u64, AllocationRecord)> = state
+            .active
+            .iter()
+            .map(|(&id, &record)| (id, record))
+            .collect();
+        allocations.sort_unstable_by_key(|(_, record)| record.offset);
+
+        for (id, record) in allocations {
+            let end = record
+                .offset
+                .checked_add(record.size)
+                .ok_or(ExpHeapError::HeapMetadataCorrupt(heap))?;
+            let bytes = state
+                .storage
+                .as_slice()
+                .get(record.offset..end)
+                .ok_or(ExpHeapError::HeapMetadataCorrupt(heap))?;
+            visitor(
+                ExpHeapAllocation {
+                    id,
+                    heap,
+                    side: record.side,
+                    offset: record.offset,
+                    size: record.size,
+                    alignment: record.alignment,
+                    group_id: record.group_id,
+                },
+                bytes,
+            );
+        }
+        Ok(())
+    }
+
+    /// Visits allocations in ascending offset order with exclusive payload access.
+    ///
+    /// The callback cannot mutate manager metadata or free allocations while the
+    /// visit is active; it can inspect or update the bytes of each payload.
+    pub fn visit_allocations_mut(
+        &mut self,
+        heap: ExpHeapId,
+        mut visitor: impl FnMut(ExpHeapAllocation, &mut [u8]),
+    ) -> Result<(), ExpHeapError> {
+        let state = self.heaps.get_mut(&heap).ok_or(ExpHeapError::UnknownHeap(heap))?;
+        let mut allocations: Vec<(u64, AllocationRecord)> = state
+            .active
+            .iter()
+            .map(|(&id, &record)| (id, record))
+            .collect();
+        allocations.sort_unstable_by_key(|(_, record)| record.offset);
+
+        for (id, record) in allocations {
+            let end = record
+                .offset
+                .checked_add(record.size)
+                .ok_or(ExpHeapError::HeapMetadataCorrupt(heap))?;
+            let bytes = state
+                .storage
+                .as_mut_slice()
+                .get_mut(record.offset..end)
+                .ok_or(ExpHeapError::HeapMetadataCorrupt(heap))?;
+            visitor(
+                ExpHeapAllocation {
+                    id,
+                    heap,
+                    side: record.side,
+                    offset: record.offset,
+                    size: record.size,
+                    alignment: record.alignment,
+                    group_id: record.group_id,
+                },
+                bytes,
+            );
+        }
+        Ok(())
     }
 
     /// Destroys an empty heap; live allocations prevent destruction.
@@ -536,6 +733,7 @@ impl ExpHeapManager {
             offset: allocation.offset,
             size: allocation.size,
             alignment: allocation.alignment,
+            group_id: allocation.group_id,
         };
         if state.active.get(&allocation.id).copied() != Some(expected) {
             return Err(ExpHeapError::InvalidAllocationHandle);
@@ -568,6 +766,7 @@ impl ExpHeapManager {
                 offset: allocation.offset,
                 size: new_size,
                 alignment: allocation.alignment,
+                group_id: allocation.group_id,
             },
         );
         Ok(resized)
@@ -584,6 +783,7 @@ impl ExpHeapManager {
             offset: allocation.offset,
             size: allocation.size,
             alignment: allocation.alignment,
+            group_id: allocation.group_id,
         };
         if state.active.get(&allocation.id).copied() != Some(expected) {
             return Err(ExpHeapError::InvalidAllocationHandle);
@@ -658,11 +858,14 @@ impl ExpHeapManager {
         size: usize,
         alignment: usize,
     ) -> Result<ExpHeapAllocation, ExpHeapError> {
-        let (range_start, offset) = self
-            .heaps
-            .get(&heap_id)
-            .ok_or(ExpHeapError::UnknownHeap(heap_id))?
-            .plan(heap_id, side, size, alignment)?;
+        let (range_start, offset, group_id) = {
+            let state = self
+                .heaps
+                .get(&heap_id)
+                .ok_or(ExpHeapError::UnknownHeap(heap_id))?;
+            let (range_start, offset) = state.plan(heap_id, side, size, alignment)?;
+            (range_start, offset, state.current_group_id)
+        };
 
         let id = self.next_allocation_id;
         let next_id = id
@@ -675,6 +878,7 @@ impl ExpHeapManager {
             offset,
             size,
             alignment,
+            group_id,
         };
         let allocation = self
             .heaps
@@ -698,6 +902,7 @@ impl ExpHeapManager {
             offset: allocation.offset,
             size: allocation.size,
             alignment: allocation.alignment,
+            group_id: allocation.group_id,
         };
         if state.active.get(&allocation.id).copied() != Some(expected) {
             return Err(ExpHeapError::InvalidAllocationHandle);
@@ -736,6 +941,76 @@ mod tests {
             .create_heap(capacity, DEFAULT_EXP_HEAP_ALIGNMENT)
             .expect("heap created");
         (manager, heap)
+    }
+
+    #[test]
+    fn group_ids_are_captured_and_group_free_releases_only_matching_blocks() {
+        use super::ExpHeapGroupId;
+
+        let (mut manager, heap) = manager_with_heap(1024);
+        let group_a = ExpHeapGroupId::new(7);
+        let group_b = ExpHeapGroupId::new(12);
+
+        assert_eq!(manager.current_group_id(heap), Ok(super::DEFAULT_EXP_HEAP_GROUP_ID));
+        assert_eq!(
+            manager.set_group_id(heap, group_a),
+            Ok(super::DEFAULT_EXP_HEAP_GROUP_ID)
+        );
+        let first = manager.allocate_low(heap, 80, 4).expect("group A low allocation");
+        let second = manager.allocate_high(heap, 96, 8).expect("group A high allocation");
+        assert_eq!(first.group_id(), group_a);
+        assert_eq!(second.group_id(), group_a);
+
+        assert_eq!(manager.set_group_id(heap, group_b), Ok(group_a));
+        let retained = manager.allocate_low(heap, 128, 16).expect("group B allocation");
+        assert_eq!(retained.group_id(), group_b);
+        assert_eq!(manager.group_allocation_count(heap, group_a), Ok(2));
+        assert_eq!(manager.group_allocation_count(heap, group_b), Ok(1));
+
+        assert_eq!(manager.free_group(heap, group_a), Ok(2));
+        assert_eq!(manager.group_allocation_count(heap, group_a), Ok(0));
+        assert_eq!(manager.group_allocation_count(heap, group_b), Ok(1));
+        assert_eq!(
+            manager.allocation_bytes(retained).expect("group B survives"),
+            &[0; 128]
+        );
+        assert_eq!(
+            manager.free(first),
+            Err(ExpHeapError::InvalidAllocationHandle)
+        );
+        assert_eq!(manager.stats(heap).unwrap().allocation_count(), 1);
+
+        manager.free(retained).expect("free remaining group B allocation");
+        assert_eq!(manager.free_group(heap, group_b), Ok(0));
+        assert_eq!(manager.total_free_size(heap), Ok(1024));
+    }
+
+    #[test]
+    fn allocation_visitors_are_ordered_and_mutable_visitors_touch_only_payloads() {
+        use super::ExpHeapGroupId;
+
+        let (mut manager, heap) = manager_with_heap(512);
+        let group = ExpHeapGroupId::new(42);
+        manager.set_group_id(heap, group).unwrap();
+        let high = manager.allocate_high(heap, 32, 4).unwrap();
+        let low = manager.allocate_low(heap, 16, 4).unwrap();
+
+        manager.allocation_bytes_mut(high).unwrap().fill(0xBB);
+        manager.allocation_bytes_mut(low).unwrap().fill(0xAA);
+
+        let mut visited = Vec::new();
+        manager
+            .visit_allocations(heap, |allocation, bytes| {
+                visited.push((allocation.offset(), allocation.group_id(), bytes[0]));
+            })
+            .unwrap();
+        assert_eq!(visited, vec![(low.offset(), group, 0xAA), (high.offset(), group, 0xBB)]);
+
+        manager
+            .visit_allocations_mut(heap, |_, bytes| bytes[0] = 0x5A)
+            .unwrap();
+        assert_eq!(manager.allocation_bytes(low).unwrap()[0], 0x5A);
+        assert_eq!(manager.allocation_bytes(high).unwrap()[0], 0x5A);
     }
 
     #[test]
