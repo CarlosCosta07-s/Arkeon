@@ -16,6 +16,19 @@ O módulo é código original do Arkeon. A referência ao Eidos é arquitetural;
 - Um evento inclui o prazo programado, o tick em que foi despachado, se era periódico, quantos períodos foram coalescidos e o próximo prazo, quando foi possível reagendar.
 - A fila é de uso exclusivo mutável; não oferece sincronização entre threads/IRQs.
 
+## Integração com GameRuntime
+
+`GameRuntime` possui uma fila própria e expõe:
+
+- `schedule_alarm_after` para agendamento único relativo ao tick atual;
+- `schedule_repeating_alarm_after` para agendamento periódico;
+- `cancel_alarm` para cancelamento;
+- `poll_due_alarms` para atualizar o relógio com uma amostra monotônica e devolver os eventos vencidos;
+- `poll_due_alarms_from_host` para obter a amostra diretamente de `HostMonotonicClock`;
+- `pending_alarm_count` para diagnóstico.
+
+O agendamento é recusado com `OsTickNotInitialized` antes da primeira amostra ou inicialização explícita do contador. A fila devolve eventos; o chamador continua responsável por despachar ações em um contexto seguro.
+
 ## Política de alarmes periódicos
 
 A fila mantém a fase original do alarme. Se um período de 10 ticks foi programado para o tick 10 e a próxima consulta ocorrer no tick 35, ela devolve um evento referente ao prazo 10, informa dois períodos perdidos e agenda o próximo prazo para 40.
@@ -46,6 +59,6 @@ Os testes unitários cobrem:
 ## Próximos passos
 
 1. Confirmar a semântica de alarmes esperada pelos chamadores efetivamente usados em Platinum, sem importar headers/implementações de SDK sem licença identificada.
-2. Integrar a fila ao ponto correto do scheduler/FrameClock e definir a política de despacho.
+2. Definir o ponto de despacho no scheduler e a política de cancelamento/reentrância para callbacks que o runtime vier a registrar.
 3. Implementar a fronteira ABI hospedeira somente após medir layouts, assinaturas, alinhamento, cancelamento e reentrância.
 4. Testar callbacks e cancelamentos durante o despacho, incluindo interações de IRQ, quando o scheduler e a infraestrutura correspondente existirem.
