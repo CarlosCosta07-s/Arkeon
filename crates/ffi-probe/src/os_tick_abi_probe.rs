@@ -293,6 +293,8 @@ mod tests {
         let mask = 1 << 22;
         assert!(super::run_os_irq_handler_c_probe(mask));
 
+        let previous_mask = super::ffi::enable_irq_mask(OS_IE_V_BLANK);
+        let previous_ime = super::ffi::enable_master_irq();
         let runtime = GameRuntime::new();
         runtime
             .signal_vblank(IrqMask::new(1 << 27))
@@ -305,6 +307,8 @@ mod tests {
         runtime
             .clear_irq_check_flags(IrqMask::new(OS_IE_V_BLANK | (1 << 27)))
             .unwrap();
+        super::ffi.restore_master_irq(previous_ime);
+        super::ffi.set_irq_mask(previous_mask);
     }
 
     #[test]
@@ -312,6 +316,9 @@ mod tests {
         let _guard = IRQ_TABLE_TEST_LOCK.lock().unwrap();
         let vblank = IrqMask::new(OS_IE_V_BLANK);
         let extra = IrqMask::new(1 << 27);
+        assert!(super::run_os_irq_init_table_c_probe(1 << 22));
+        let previous_mask = super::ffi::enable_irq_mask(OS_IE_V_BLANK);
+        let previous_ime = super::ffi::enable_master_irq();
         let _ = clear_host_irq_check_flags(vblank | extra);
         signal_host_irq_check_flag(vblank).expect("VBlank anterior");
         let previous_waits = host_irq_clear_wait_call_count(vblank);
@@ -370,6 +377,8 @@ mod tests {
         second_waiter.join().expect("segundo waiter C");
         assert!(!pending_host_irq_check_flags().intersects(vblank));
         runtime.clear_irq_check_flags(vblank | extra).unwrap();
+        super::ffi.restore_master_irq(previous_ime);
+        super::ffi.set_irq_mask(previous_mask);
     }
 
     #[test]
