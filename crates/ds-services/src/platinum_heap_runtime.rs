@@ -405,6 +405,67 @@ impl PlatinumHeapRuntime {
         &self.root_heap_reservations
     }
 
+    /// Reserves a range directly from an OS arena's low cursor.
+    ///
+    /// This is the host-side counterpart of `OS_AllocFromMainArenaLo` and
+    /// preserves the same backing region used by root heaps and init metadata.
+    pub fn reserve_os_arena_low(
+        &mut self,
+        arena: OsArenaId,
+        size: usize,
+        alignment: usize,
+    ) -> Result<OsArenaAllocation, PlatinumHeapRuntimeError> {
+        Ok(self.os_arenas.allocate_low(arena, size, alignment)?)
+    }
+
+    /// Reserves a range directly from an OS arena's high cursor.
+    pub fn reserve_os_arena_high(
+        &mut self,
+        arena: OsArenaId,
+        size: usize,
+        alignment: usize,
+    ) -> Result<OsArenaAllocation, PlatinumHeapRuntimeError> {
+        Ok(self.os_arenas.allocate_high(arena, size, alignment)?)
+    }
+
+    /// Releases a direct OS-arena reservation when it is the latest on its side.
+    ///
+    /// Active scoped memory views prevent release. The reservation must belong
+    /// to this runtime's arena manager.
+    pub fn release_os_arena_reservation(
+        &mut self,
+        reservation: OsArenaAllocation,
+    ) -> Result<(), PlatinumHeapRuntimeError> {
+        self.os_arenas.release(reservation)?;
+        Ok(())
+    }
+
+    /// Runs a read-only operation over a direct OS-arena reservation.
+    ///
+    /// The view is scoped to the callback and does not expose or retain a host
+    /// pointer. The reservation stays active after the callback returns.
+    pub fn with_os_arena_reservation<R>(
+        &self,
+        reservation: OsArenaAllocation,
+        operation: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, PlatinumHeapRuntimeError> {
+        let view = self.os_arenas.memory_view(reservation)?;
+        Ok(view.with_bytes(operation)?)
+    }
+
+    /// Runs an exclusive operation over a direct OS-arena reservation.
+    ///
+    /// The mutable slice is valid only during the callback. FAT/FNT can be
+    /// copied into this region without transferring ownership of the arena.
+    pub fn with_os_arena_reservation_mut<R>(
+        &self,
+        reservation: OsArenaAllocation,
+        operation: impl FnOnce(&mut [u8]) -> R,
+    ) -> Result<R, PlatinumHeapRuntimeError> {
+        let view = self.os_arenas.memory_view(reservation)?;
+        Ok(view.with_bytes_mut(operation)?)
+    }
+
     /// Returns a snapshot of one owned OS arena's cursors and free space.
     pub fn os_arena_stats(&self, arena: OsArenaId) -> Result<OsArenaStats, OsArenaError> {
         self.os_arenas.stats(arena)
@@ -804,6 +865,63 @@ mod tests {
         assert_eq!(stats.low_cursor(), metadata.offset() + metadata.size());
         assert_eq!(stats.free_bytes(), 4096 - stats.low_cursor());
         assert_eq!(stats.low_allocation_count(), 2);
+    }
+
+    #[test]
+    fn direct_main_arena_reservations_share_the_platinum_heap_backing() {
+        let mut runtime = runtime_with_pre_size(0);
+        let reservation = runtime
+            .reserve_os_arena_low(OsArenaId::Main, 96, 32)
+            .expect("reserva MainArena para FAT/FNT");
+
+        assert_eq!(reservation.arena(), OsArenaId::Main);
+        assert_eq!(reservation.size(), 96);
+        assert_eq!(reservation.offset() % 32, 0);
+
+        runtime
+            .with_os_arena_reservation_mut(reservation, |bytes| {
+                bytes[..8].copy_from_slice(b"FAT-FNT!");
+            })
+            .expect("escrever no backing Main");
+        let copied = runtime
+            .with_os_arena_reservation(reservation, |bytes| bytes[..8].to_vec())
+            .expect("ler do backing Main");
+        assert_eq!(copied, b"FAT-FNT!");
+
+        runtime
+            .release_os_arena_reservation(reservation)
+            .expect("liberar a reserva mais recente");
+        assert_eq!(
+            runtime
+                .os_arena_stats(OsArenaId::Main)
+                .unwrap()
+                .low_allocation_count(),
+            1
+        );
+    }
+
+    #[test]
+    fn direct_main_arena_reservations_preserve_low_side_lifo_release() {
+        let mut runtime = runtime_with_pre_size(0);
+        let first = runtime
+            .reserve_os_arena_low(OsArenaId::Main, 64, 32)
+            .unwrap();
+        let second = runtime
+            .reserve_os_arena_low(OsArenaId::Main, 32, 16)
+            .unwrap();
+
+        assert!(matches!(
+            runtime.release_os_arena_reservation(first),
+            Err(PlatinumHeapRuntimeError::OsArena(
+                OsArenaError::ReleaseOutOfOrder {
+                    arena: OsArenaId::Main,
+                    side: crate::os_arena::OsArenaSide::Low,
+                }
+            ))
+        ));
+
+        runtime.release_os_arena_reservation(second).unwrap();
+        runtime.release_os_arena_reservation(first).unwrap();
     }
 
     #[test]
