@@ -209,13 +209,13 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         }
         let available = memory.len();
         let required = usize::try_from(self.tables.required_size()).unwrap_or(usize::MAX);
-        let view = self
-            .tables
-            .load_view_into(memory)
-            .ok_or(NitroFsRuntimeError::TableBufferTooSmall {
-                required,
-                available,
-            })?;
+        let view =
+            self.tables
+                .load_view_into(memory)
+                .ok_or(NitroFsRuntimeError::TableBufferTooSmall {
+                    required,
+                    available,
+                })?;
         self.lock_state().loaded_tables = Some(view.layout());
         Ok(view)
     }
