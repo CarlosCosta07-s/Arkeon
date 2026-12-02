@@ -172,8 +172,7 @@ pub extern "C" fn OS_DisableIrq() -> i32 {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_RestoreIrq(enable: i32) -> i32 {
-    HOST_IRQ_MASTER_ENABLED
-        .swap(u32::from(enable != 0), Ordering::AcqRel) as i32
+    HOST_IRQ_MASTER_ENABLED.swap(u32::from(enable != 0), Ordering::AcqRel) as i32
 }
 
 /// Retorna o contador global de VBlank do host.
