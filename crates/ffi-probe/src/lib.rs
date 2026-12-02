@@ -10,6 +10,9 @@ pub mod timer3_abi_probe;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+#[cfg(test)]
+pub(crate) static HOST_IRQ_ABI_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Estrutura de inteiros fixos compartilhada entre Rust e a fixture C.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
