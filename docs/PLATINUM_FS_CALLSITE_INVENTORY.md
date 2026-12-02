@@ -17,7 +17,8 @@
 | `FS_GetTableSize()` | `src/system.c` | Calcula a reserva FAT/FNT. API Rust guardada por FS_Init em `NitroFsRuntime::get_table_size`; a fórmula é `align_up(FAT + FNT + 32, 32)`. |
 | `FS_LoadTable(ptr, size)` | `src/system.c` | Carrega FAT/FNT na Main Arena. `NitroFsArchiveSession::load_tables_from_main_arena` já reserva o bloco no `PlatinumHeapRuntime` e copia com alinhamento 32; `load_table_view_into` mantém lease e `unload_tables_from_main_arena` devolve a reserva em LIFO. Falta a chamada C e ligar o estado ao wire `FSArchive`. |
 | `FS_InitFile(&file)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, `src/game_overlay.c` e outros | Inicializa o objeto FSFile antes do uso. |
-| `FS_OpenFile(&file, path)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, aplicações de mapa, etc. | Abre caminhos do NitroFS. |
+| `FS_OpenFile(&file, path)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, aplicações de mapa, etc. | Abre caminhos do NitroFS; FNT e resolução para File ID estão modeladas em Rust. |
+| `FS_ConvertPathToFileID(&id, path)` | Superfície pública NitroSDK, sem callsite direto adicional confirmado na revisão de Platinum pesquisada. | Sessão Rust converte pela FNT e emite `NitroFsArchiveFileId` vinculado ao token guest, chave de sessão e geração do archive. O símbolo C e o wire FSFileID ainda faltam. |
 | `FS_GetLength(&file)` | `src/system.c` | Tamanho do arquivo, usado para alocação. |
 | `FS_ReadFile(&file, dst, len)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, aplicações de mapa, etc. | Leitura parcial ou integral. |
 | `FS_SeekFile(&file, offset, FS_SEEK_SET)` | `src/pokemon.c`, `src/narc.c` | Posicionamento para leitura de cabeçalhos e membros NARC. |
@@ -42,7 +43,7 @@ A análise do NitroSDK fixado em Platinum também identificou o ciclo de encerra
 
 1. Inicialização/tabelas: sessão Rust já modela `FS_Init`, `FS_GetTableSize`, `FS_LoadTable` e reserva o buffer FAT/FNT na Main Arena do `PlatinumHeapRuntime`; faltam os símbolos C e o objeto guest archive `rom`/ponteiro da tabela no wire `FSArchive`.
 2. Objeto: `FS_InitFile`.
-3. Caminho: `FS_OpenFile`.
+3. Caminho/ID: `FS_OpenFile` e conversão caminho→FAT File ID já modelada em Rust por `convert_path_to_file_id` + `open_main_rom_file_id` para o archive ROM principal; os símbolos C ainda faltam.
 4. Consultas: `FS_GetLength` e, quando o código inline exigir, `FS_GetPosition`.
 5. Dados: `FS_ReadFile` e `FS_SeekFile`.
 6. Encerramento: `FS_CloseFile`.
@@ -51,10 +52,11 @@ O registry Rust já associa identidades numéricas FSFile a handles de sessão; 
 
 ### Segunda superfície
 
-- `NitroFsFileRegistry` já oferece `open_rom_range(start, end)` para uma janela contida em uma entrada FAT e `create_file_from_memory(Vec<u8>)` com propriedade do buffer pelo Arkeon;
-- ainda falta a operação ABI completa `FS_OpenFileDirect(file, archive, top, bottom, file_id)`, incluindo resolução do token `FSFile.arc` e do `FSFileID` completo;
-- `open_rom_file_id` já cobre o File ID da FAT ROM principal, mas não o archive arbitrário de `FS_OpenFileFast`;
-- conversão de caminhos `FS_ConvertPathToFileID`, diretórios e mudança de diretório;
+- `NitroFsFileRegistry` oferece `open_rom_range(start, end)` para uma janela contida em uma entrada FAT e `create_file_from_memory(Vec<u8>)` com propriedade do buffer pelo Arkeon;
+- `NitroFsArchiveSession::convert_path_to_file_id` + `open_main_rom_file_id` modelam `FS_ConvertPathToFileID`/`FS_OpenFileFast` para o archive ROM principal, com token guest, chave de sessão e geração do registro; IDs de sessão/geração errados ou antigos são recusados;
+- ainda faltam os símbolos C e o wire `FSFileID { FSArchive *arc; u32 file_id; }`, bem como abertura por archives arbitrários;
+- ainda falta a operação ABI completa `FS_OpenFileDirect(file, archive, top, bottom, file_id)`; `open_rom_range` é apenas uma janela contida numa única entrada FAT;
+- diretórios e mudança de diretório;
 - leitura/escrita assíncrona, cancelamento e estados busy/result;
 - carregamento de overlays e integração com o dispatcher Nitro OS.
 
