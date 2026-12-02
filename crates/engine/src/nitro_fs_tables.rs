@@ -452,6 +452,41 @@ mod tests {
     }
 
     #[test]
+    fn loader_handles_every_possible_buffer_alignment_without_overrun() {
+        let rom = synthetic_rom();
+        let image = NitroFsTableImage::read_from(Cursor::new(rom.clone())).unwrap();
+        let required = usize::try_from(image.required_size()).unwrap();
+        let mut storage = vec![0xA5; required + 31];
+        let mut tested_alignments = [false; 32];
+
+        for offset in 0..32 {
+            let buffer = &mut storage[offset..offset + required];
+            let loaded = image
+                .load_into(buffer)
+                .expect("o espaço calculado deve comportar qualquer alinhamento");
+            let actual_alignment = buffer.as_ptr() as usize % 32;
+            tested_alignments[actual_alignment] = true;
+
+            assert_eq!(
+                (buffer.as_ptr() as usize + loaded.fat_offset) % 32,
+                0
+            );
+            assert_eq!(loaded.fnt_offset, loaded.fat_offset + loaded.fat_size);
+            assert!(loaded.fnt_offset + loaded.fnt_size <= buffer.len());
+            assert_eq!(
+                &buffer[loaded.fat_range()],
+                &rom[FAT_OFFSET..FAT_OFFSET + 8]
+            );
+            assert_eq!(
+                &buffer[loaded.fnt_range()],
+                &rom[FNT_OFFSET..FNT_OFFSET + 13]
+            );
+        }
+
+        assert!(tested_alignments.into_iter().all(|tested| tested));
+    }
+
+    #[test]
     fn too_small_buffer_is_unchanged_and_reports_failure() {
         let image = NitroFsTableImage::read_from(Cursor::new(synthetic_rom())).unwrap();
         let mut memory = vec![0x5A; 63];
