@@ -385,7 +385,10 @@ mod tests {
 
         assert_eq!(runtime.unload_tables(), Some(loaded));
         assert_eq!(runtime.loaded_tables(), None);
-        assert_eq!(&memory[loaded.fat_range()], &[0x00, 0x02, 0x00, 0x00, 0x04, 0x02, 0x00, 0x00]);
+        assert_eq!(
+            &memory[loaded.fat_range()],
+            &[0x00, 0x02, 0x00, 0x00, 0x04, 0x02, 0x00, 0x00]
+        );
         assert_eq!(&memory[loaded.fnt_range()][..5], &[3, b'a', b'.', b'b', 0]);
     }
 
