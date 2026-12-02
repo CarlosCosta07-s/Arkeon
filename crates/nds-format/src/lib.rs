@@ -18,12 +18,12 @@ mod nitrofs;
 mod overlay;
 mod rle;
 
-pub use cartridge_assessment::{
-    CartridgeAssessment, CartridgeAssessmentError, CartridgeVerdict,
-    KnownImageFingerprint, Sha1Digest, assess_platinum_image,
-};
 pub use blz::{
     MAX_BLZ_APPENDED_DATA, NintendoBlzError, NintendoBlzOutput, decompress_nintendo_blz,
+};
+pub use cartridge_assessment::{
+    CartridgeAssessment, CartridgeAssessmentError, CartridgeVerdict, KnownImageFingerprint,
+    Sha1Digest, assess_platinum_image,
 };
 pub use compression::{
     NintendoLzError, NintendoLzFormat, NintendoLzOutput, decompress_nintendo_lz,
