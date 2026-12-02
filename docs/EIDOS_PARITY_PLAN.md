@@ -12,13 +12,15 @@ A consulta ao Eidos é obrigatória e contínua antes de cada incremento relevan
 
 ## 2. Referência e escopo
 
-A referência funcional foi reconsultada em 02/12/2026 às 13:04:36 UTC. O HEAD observado de Project-Holon/eidos/main foi `c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21`. A release publicada mais recente consultada continua sendo a **v0.2.7**, de 26/11/2026; o changelog de main já contém uma seção 0.2.8 em desenvolvimento, que não deve ser apresentada como release publicada. A documentação de configurações foi lida para mapear separação entre opções do jogo e do port, captura de controles, navegação, restauração/reversão e comportamento das configurações dentro da sessão.
+A referência funcional foi reconsultada em 02/12/2026 às 13:04:36 UTC. O HEAD observado de Project-Holon/eidos/main foi `c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21`. A release publicada mais recente consultada continua sendo a **v0.2.7**, de 26/11/2026; o changelog de main já contém uma seção 0.2.8 em desenvolvimento, que não deve ser apresentada como release publicada. Além de `settings-design.md`, foram conferidos `docs/files.md`, `docs/runtime.md` e `docs/boot.md` para validar o contrato do VFS, arquivos, overlays compilados no host, heaps, scheduler e boot.
 
 A diretriz de consulta contínua, com fronteira explícita contra cópia, está em [docs/EIDOS_REFERENCE_POLICY.md](EIDOS_REFERENCE_POLICY.md).
 
 Referências:
 - Eidos: https://github.com/Project-Holon/eidos
 - Documentação de modos de tela: https://github.com/Project-Holon/eidos/blob/main/docs/unified-view.md
+- VFS, archives, Nitro FS e overlays: https://github.com/Project-Holon/eidos/blob/main/docs/files.md
+- Runtime, heap, scheduler e boot: https://github.com/Project-Holon/eidos/blob/main/docs/runtime.md e https://github.com/Project-Holon/eidos/blob/main/docs/boot.md
 - Temas de interface: https://github.com/Project-Holon/eidos/blob/main/docs/ui-themes.md
 - Configurações: https://github.com/Project-Holon/eidos/blob/main/docs/settings-design.md
 - Áudio: https://github.com/Project-Holon/eidos/blob/main/docs/audio.md
@@ -26,6 +28,16 @@ Referências:
 - Multiplayer: https://github.com/Project-Holon/eidos/blob/main/docs/multiplayer.md
 - Launcher: https://github.com/Project-Holon/eidos/blob/main/docs/launcher.md
 - Releases: https://github.com/Project-Holon/eidos/releases
+
+### VFS, tabelas NitroFS e overlays: observações da revisão atual
+
+A documentação `docs/files.md` da revisão atual do Eidos descreve uma única camada VFS para paths NitroFS, dados extraídos e roots de mods; os mods podem substituir arquivos inteiros e membros individuais de NARC, com ordem determinística e cache de imagens NARC mantido vivo por arquivos abertos. Também documenta o contrato de `FS_LoadArchiveTables`: tamanho `align_up(fat + fnt + 32, 32)`, FAT no primeiro endereço alinhado a 32 bytes e FNT imediatamente depois. A fórmula/tabela Arkeon já corresponde a esse tamanho e a sessão já reserva esse bloco no backing Main Arena do `PlatinumHeapRuntime`.
+
+A mesma documentação esclarece que o Eidos compila o código dos overlays em módulos host e gerencia a carga/descarga das imagens de dados, BSS, relocations e inicializadores. O binário ARM do overlay não é executado como código host. O Arkeon deve seguir o mesmo princípio de port nativo com implementação própria, adaptado ao layout e aos callsites de Platinum: compilar as fontes `src/overlayNNN` para módulos host, associar IDs às unidades compiladas e manter dados/BSS/estado de residência por região. O parser/BLZ do Arkeon continua útil para validar metadados e preparar dados do cartucho, mas não autoriza executar bytes ARM como código nativo.
+
+O commit mais recente de Eidos observado em `main` (HEAD acima) também começou a classificar dumps modificados separadamente de imagens verificadas, danificadas ou incompatíveis. Essa política pertence à etapa de identificação/instalação: Arkeon deverá definir seus próprios critérios para Platinum, sem aceitar automaticamente qualquer imagem modificada nem depender apenas de uma whitelist de hashes.
+
+Essas observações são referências de comportamento e desenho de alto nível. Nenhum arquivo, função, script, estrutura ou implementação do Eidos é copiado para o Arkeon.
 
 ### Plataformas dentro do escopo atual
 
@@ -42,7 +54,7 @@ O repositório já contém uma base de formatos e runtime, mas ainda não inicia
 | Subsistema | Situação confirmada |
 | --- | --- |
 | Workspace Rust e integração C/Rust | Existe; a prova ABI e a unidade upstream Coins têm escopo limitado |
-| Cartucho NDS e NitroFS | FAT/FNT sob demanda, sessão Rust NitroFS com init/tamanho/cópia/visão emprestada/unload lógico, parser e registry FSFile, adaptador síncrono, wire FSFile 0x48 e registry guest de FSArchive com leases. Ainda faltam criar archive `rom`, ligar tokens/leases a FSFile e runtime, símbolos C NitroSDK, ponteiro Main Arena/FSArchive, campos FSFile, HMAC AUTH, RAM virtual, inicializadores, operações assíncronas e ciclo Nitro OS. |
+| Cartucho NDS e NitroFS | FAT/FNT sob demanda; `NitroFsArchiveSession` compartilha runtime/registry FSArchive, reserva FAT/FNT no backing Main Arena do `PlatinumHeapRuntime` com alinhamento 32 e unload LIFO/leases; registry FSFile, wire FSFile 0x48 e parser/BLZ de overlays. Windows/Linux/Android arm64 validados. Ainda faltam archive guest `rom` e wire `FSArchive`, resolução C dos tokens, símbolos C NitroSDK, campos/status FSFile, VFS/mods/NARC merge, AUTH HMAC, RAM/data de overlays, inicializadores nativos e I/O assíncrono Nitro OS. |
 | NARC, LZ10/LZ11, NCGR e NCLR | Leitores e testes iniciais implementados |
 | Dados de save | Layout parcial e validação de alguns componentes; reconstrução completa, seleção de cópias e gravação transacional pendentes |
 | Relógio e ciclo de vida | Relógios DS, Timer 3 e ciclo de vida inicial implementados; pacer DS e driver headless de frame adicionados, com validação CI pendente; fonte VBlank de plataforma, scheduler/threads do jogo e boot ainda incompletos |
