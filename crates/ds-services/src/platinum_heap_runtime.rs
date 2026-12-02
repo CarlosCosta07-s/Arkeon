@@ -198,8 +198,8 @@ impl PlatinumHeapRootReservation {
 
 /// Transactional coordinator for Platinum's logical heap tables and host backend.
 ///
-/// Root heaps must already exist in the backend and be installed in the table
-/// state before this runtime is constructed. Mutating backend access stays private.
+/// Root heaps may be supplied in a preconfigured backend/table pair or initialized
+/// from templates by `initialize_from_templates`. Mutating backend access stays private.
 #[derive(Debug)]
 pub struct PlatinumHeapRuntime {
     backend: PlatinumHeapSystem,
@@ -328,6 +328,18 @@ impl PlatinumHeapRuntime {
 
         let maximum_heaps = usize::from(layout.usable_heap_slots());
         let mut backend = PlatinumHeapSystem::new(maximum_heaps)?;
+        let last_root_offset = u16::try_from(template_count.saturating_sub(1)).map_err(|_| {
+            PlatinumHeapRuntimeError::InitBlock(PlatinumHeapInitBlockError::Layout(
+                crate::platinum_heap_init::PlatinumHeapInitError::ArithmeticOverflow,
+            ))
+        })?;
+        let root_backend_id_base = u16::from(u8::MAX)
+            .checked_sub(last_root_offset)
+            .ok_or(PlatinumHeapRuntimeError::InitBlock(
+                PlatinumHeapInitBlockError::Layout(
+                    crate::platinum_heap_init::PlatinumHeapInitError::ArithmeticOverflow,
+                ),
+            ))?;
         let mut root_handles = Vec::with_capacity(templates.len());
         let mut root_heap_reservations = Vec::with_capacity(templates.len());
 
@@ -342,7 +354,9 @@ impl PlatinumHeapRuntime {
                     crate::platinum_heap_init::PlatinumHeapInitError::ArithmeticOverflow,
                 ))
             })?);
-            let backend_heap_id = HeapId::new(0x0100 + logical_heap_id);
+            // Keep host handles within Platinum's 8-bit allocation-header range.
+            // Assigning from the top of that range keeps them away from low logical IDs.
+            let backend_heap_id = HeapId::new(root_backend_id_base + logical_heap_id);
             let reservation = match template.arena {
                 OsArenaId::Main => os_arenas.allocate_low(OsArenaId::Main, template.size, 4)?,
                 OsArenaId::MainEx => {
@@ -976,7 +990,7 @@ mod tests {
         assert_eq!(roots.len(), 3);
 
         assert_eq!(roots[0].logical_heap_id(), 0);
-        assert_eq!(roots[0].backend_heap_id(), HeapId::new(0x0100));
+        assert_eq!(roots[0].backend_heap_id(), HeapId::new(253));
         assert_eq!(roots[0].reservation().arena(), OsArenaId::Main);
         assert_eq!(
             roots[0].reservation().side(),
@@ -985,7 +999,7 @@ mod tests {
         assert!(roots[0].reservation().offset() >= metadata.offset() + metadata.size());
 
         assert_eq!(roots[1].logical_heap_id(), 1);
-        assert_eq!(roots[1].backend_heap_id(), HeapId::new(0x0101));
+        assert_eq!(roots[1].backend_heap_id(), HeapId::new(254));
         assert_eq!(roots[1].reservation().arena(), OsArenaId::MainEx);
         assert_eq!(
             roots[1].reservation().side(),
@@ -1003,9 +1017,9 @@ mod tests {
             roots[0].reservation().offset() + roots[0].reservation().size()
         );
 
-        assert_eq!(runtime.tables().resolve(0).unwrap(), HeapId::new(0x0100));
-        assert_eq!(runtime.tables().resolve(1).unwrap(), HeapId::new(0x0101));
-        assert_eq!(runtime.tables().resolve(2).unwrap(), HeapId::new(0x0102));
+        assert_eq!(runtime.tables().resolve(0).unwrap(), HeapId::new(253));
+        assert_eq!(runtime.tables().resolve(1).unwrap(), HeapId::new(254));
+        assert_eq!(runtime.tables().resolve(2).unwrap(), HeapId::new(255));
         assert_eq!(runtime.init_block().heap_index(0).unwrap(), 0);
         assert_eq!(runtime.init_block().heap_index(1).unwrap(), 1);
         runtime.verify_init_block().expect("C verifier");
