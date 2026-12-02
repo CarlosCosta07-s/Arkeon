@@ -312,14 +312,6 @@ fn apply_narc_layer(
         let Some(name) = name.to_str() else {
             continue;
         };
-        let Some(index) = parse_narc_member_name(name)? else {
-            continue;
-        };
-        if index >= usize::from(u16::MAX) {
-            return Err(DataVfsError::NarcMemberIndexOutOfRange {
-                path: entry.path(),
-            });
-        }
         let canonical = fs::canonicalize(entry.path())?;
         if !canonical.starts_with(root) {
             return Err(DataVfsError::PathEscapesRoot { path: canonical });
@@ -327,6 +319,14 @@ fn apply_narc_layer(
         let metadata = fs::metadata(&canonical)?;
         if !metadata.is_file() {
             continue;
+        }
+        let Some(index) = parse_narc_member_name(name)? else {
+            continue;
+        };
+        if index >= usize::from(u16::MAX) {
+            return Err(DataVfsError::NarcMemberIndexOutOfRange {
+                path: canonical,
+            });
         }
         if seen.insert(index, canonical.clone()).is_some() {
             return Err(DataVfsError::DuplicateNarcMember {
@@ -756,6 +756,17 @@ mod tests {
             vfs.resolve_narc_layers("a/0/1/6"),
             Err(DataVfsError::DuplicateNarcMember { index: 12, .. })
         ));
+    }
+
+    #[test]
+    fn ignores_numeric_directories_in_narc_member_layers() {
+        let root = TestRoot::new("narc-numeric-dir");
+        fs::create_dir_all(root.path().join("a/0/1/6/65535")).unwrap();
+        let mut vfs = DataVfs::empty();
+        vfs.add_mod_root(root.path()).unwrap();
+
+        let layers = vfs.resolve_narc_layers("a/0/1/6").unwrap();
+        assert!(layers.member_overrides.is_empty());
     }
 
     #[test]
