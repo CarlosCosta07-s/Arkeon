@@ -2,7 +2,7 @@
 //!
 //! Esta ponte implementa somente a área de flags observáveis por
 //! OS_GetIrqCheckFlag/OS_ClearIrqCheckFlag/OS_SetIrqCheckFlag/OS_WaitIrq/
-//! OS_WaitVBlankIntr.
+//! OS_WaitVBlankIntr/OS_GetVBlankCount.
 //! Ela não registra handlers, não habilita IRQs físicas, não acessa
 //! registradores do DS e não reproduz o scheduler Nitro.
 //! A espera usa uma Condvar hospedeira e bloqueia a thread chamadora.
