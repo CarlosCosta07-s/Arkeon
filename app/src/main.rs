@@ -475,6 +475,7 @@ fn inspect_nitro_resource(input: &[u8]) -> Result<(), Box<dyn std::error::Error>
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
+    use std::path::PathBuf;
 
     use super::{DiagnosticAction, parse_action};
 
