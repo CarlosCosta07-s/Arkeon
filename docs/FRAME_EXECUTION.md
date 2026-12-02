@@ -1,0 +1,99 @@
+# Execução de frames e cadência do Nintendo DS
+
+## Referência Eidos consultada
+
+Em 02/12/2026, o HEAD observado de Project-Holon/eidos/main era:
+
+- Repositório: https://github.com/Project-Holon/eidos
+- Revisão: \`f3c8433d06c32487f9453d8eac46cad5b27ba314\`
+- Documento: [docs/runtime.md](https://github.com/Project-Holon/eidos/blob/f3c8433d06c32487f9453d8eac46cad5b27ba314/docs/runtime.md)
+
+A referência distingue duas situações que o Arkeon também precisa distinguir.
+
+### Pipeline controlado pelo host
+
+O esqueleto de frame descrito pelo Eidos segue:
+
+1. executar a lógica do frame;
+2. chegar ao VBlank e confirmar o estado visual pendente;
+3. renderizar a cópia já confirmada.
+
+O motivo é a semântica do hardware: alterações de OAM e registradores de BG são preparadas em cópias/sombras durante o período visível e passam a ser o estado apresentado no limite de VBlank. Renderizar antes desse commit pode mostrar um frame de atraso.
+
+### Boot do jogo real
+
+O Eidos não substitui o loop de inicialização do jogo por um callback artificial. Quando executa o boot real, o NitroMain e o loop de threads do próprio jogo continuam responsáveis pelo fluxo. A plataforma gera o evento VBlank, o OS hospedeiro despacha a interrupção e as threads que aguardam em \`OS_WaitIrq\` são liberadas.
+
+Esse detalhe é obrigatório para Platinum: o futuro boot do Arkeon deverá respeitar o loop de \`pret/pokeplatinum\`, os contratos \`OS_WaitIrq\`/VBlank e o scheduler real do jogo. O \`FrameDriver\` headless descrito abaixo não substitui NitroMain nem deve ser usado para avançar manualmente a lógica de uma sessão já conduzida pelo loop nativo do jogo.
+
+## Cadência exata
+
+A referência usa os fatos de hardware do DS:
+
+- 355 pontos por linha;
+- 263 linhas por frame;
+- 6 ciclos por ponto;
+- 560.190 ciclos de clock por frame;
+- 33.513.982 Hz para o clock do sistema.
+
+A duração nominal de um frame é, portanto, a fração exata:
+
+\[
+\frac{560190 \times 10^9}{33513982}\ \text{nanossegundos}
+\]
+
+O prazo do frame N precisa ser calculado a partir da época monotônica pela razão completa. Somar um período já arredondado a cada iteração acumula erro. A documentação Eidos descreve a reancoragem da cadência quando o host fica mais de quatro frames atrasado (por exemplo, ao retomar de suspensão ou de um breakpoint), em vez de tentar executar todo o backlog numa rajada.
+
+## Implementação original no Arkeon
+
+### \`arkeon_engine::frame_pacer\`
+
+O \`FramePacer\`:
+
+- calcula prazos absolutos com a mesma razão inteira do clock DS;
+- arredonda cada prazo absoluto, sem acumular período arredondado;
+- rejeita amostras monotônicas regressivas;
+- reancora a época quando o atraso passa de quatro períodos;
+- registra quantos prazos foram entregues e quantas reancoragens ocorreram;
+- não dorme, cria threads nem acessa uma janela: o adaptador de plataforma aguarda o prazo.
+
+### \`arkeon_engine::frame_driver\`
+
+O \`FrameDriver\` fornece um pipeline síncrono e headless para testes e para subsistemas cuja atualização é controlada pelo host:
+
+\`step -> VBlank/commit -> render\`
+
+A API separa a lógica, o commit visual e a renderização por callbacks. Se o passo de lógica falhar, nenhum VBlank é sinalizado. Se a renderização falhar, o frame continua contado porque o commit já aconteceu.
+
+O driver rejeita máscara VBlank vazia e detecta quando outro produtor avança o contador fora da sequência esperada. A regra operacional é manter somente um produtor de VBlank por sessão.
+
+### \`GameRuntime::signal_vblank_with_commit\`
+
+O método executa esta ordem:
+
+1. incrementa o contador de frame/tick;
+2. executa o commit visual fornecido pelo compositor;
+3. sinaliza a fila de espera Rust;
+4. despacha o handler C de VBlank.
+
+Assim, o commit fica entre a atualização do relógio e o despertar dos consumidores C/Rust. O método antigo \`signal_vblank\` continua disponível e usa um commit vazio para preservar seu contrato.
+
+## O que ainda não está implementado
+
+- Não existe fonte real de VBlank proveniente de uma janela, compositor ou temporizador de plataforma.
+- O pacer ainda não está ligado a espera/dormência do host, suspensão/retomada ou apresentação de GPU.
+- O driver headless ainda não está conectado ao loop de eventos da aplicação.
+- O boot real de Platinum, NitroMain, o scheduler do jogo e a cadeia de threads/IRQ ainda não estão integrados.
+- A apresentação visual e a confirmação de buffers ainda não possuem renderer/target de janela operacional.
+
+A presença desses módulos não significa que Platinum já executa um frame, que a janela apresente imagens ou que o jogo tenha dado boot.
+
+## Próximas etapas
+
+1. Implementar o adaptador de tempo/espera por plataforma usando prazos de \`FramePacer\`, sem presumir 60 Hz.
+2. Integrar o evento VBlank real ao dispatcher host, aos waiters e ao commit do compositor.
+3. Integrar as threads/OS necessárias para que o loop original de Platinum avance por \`OS_WaitIrq\` sem um segundo loop de gameplay concorrente.
+4. Conectar a apresentação de buffers ao renderer e validar a ordem com testes headless e capturas sintéticas.
+5. Somente então comprovar o primeiro boot visual reproduzível do jogo.
+
+As implementações novas são do Arkeon. Eidos é referência de comportamento e de temporização; nenhum código, asset ou rotina interna dele foi incorporado nesta etapa.
