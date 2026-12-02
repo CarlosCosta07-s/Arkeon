@@ -19,7 +19,9 @@ O módulo `arkeon_engine::guest_memory` contém:
 
 O mapa não converte `GuestAddress` em ponteiro host, não usa `unsafe`, não cria memória guest e não escolhe por conta própria as regiões de Main RAM, MainEx, ITCM, DTCM ou VRAM. O bootstrap futuro precisa registrar backing real do runtime e manter sua sincronização.
 
-Esta entrega é uma primitiva segura e testável para a futura borda C de `FSArchive`/`FSFile`; não conecta ainda a memória do guest ao `NitroFsArchiveSession`, não constrói o objeto archive `rom` e não exporta símbolos NitroSDK. A estrutura e os offsets de `FSArchive` precisam continuar sendo confirmados a partir do perfil de SDK usado por Pokémon Platinum antes de qualquer acesso de campo.
+O módulo `arkeon_engine::guest_archive` usa o mapa para ler/gravar o wire `FsArchiveWire` definido em `arkeon-pokeplatinum`. Ele valida alinhamento de quatro bytes e a extensão inteira de 0x5C bytes antes de acessar a região. A codificação little-endian do wire mantém tokens u32 opacos e rejeita buffers truncados. Os testes usam apenas backing sintético.
+
+Esta entrega é uma primitiva segura e testável para a futura borda C de `FSArchive`/`FSFile`; não conecta ainda a memória do guest ao `NitroFsArchiveSession`, não instancia/registra o archive `rom`, não executa callbacks e não exporta símbolos NitroSDK. A estrutura e os offsets de `FSArchive` foram comparados ao header do perfil SDK fixado no código-fonte; a compilação opcional do probe externo ainda deve ser executada com o checkout local fixado antes de declarar comparação de ABI externa concluída.
 
 ## Testes sintéticos
 
