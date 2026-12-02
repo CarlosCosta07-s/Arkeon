@@ -1015,7 +1015,7 @@ mod tests {
     fn configure_main_rom_wire_image_populates_original_fat_fnt_offsets_without_loading() {
         use arkeon_pokeplatinum::{
             FS_ARCHIVE_FLAG_LOADED, FS_ARCHIVE_FLAG_REGISTER, FS_ARCHIVE_FLAG_TABLE_LOAD,
-            FsArchiveNameWire, FsArchiveWire,
+            FsArchiveNameWire,
         };
 
         use crate::guest_memory::{GuestAddress, GuestMemoryMap};
@@ -1064,6 +1064,8 @@ mod tests {
 
     #[test]
     fn configure_main_rom_wire_image_rejects_unregistered_wire_without_mutation() {
+        use arkeon_pokeplatinum::FsArchiveNameWire;
+
         use crate::guest_memory::{GuestAddress, GuestMemoryMap};
 
         let (mut session, _) = session();
