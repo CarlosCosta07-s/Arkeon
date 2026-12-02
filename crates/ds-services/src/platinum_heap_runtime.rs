@@ -1021,17 +1021,21 @@ mod tests {
         assert_eq!(runtime.init_block().heap_index(1).unwrap(), 1);
         runtime.verify_init_block().expect("C verifier");
 
-        let allocation = runtime.allocate(1, 32).expect("allocate in MainEx root");
+        let expected_payload = b"MainEx root heap is live here";
+        let allocation = runtime
+            .allocate(1, expected_payload.len())
+            .expect("allocate in MainEx root");
         runtime
             .with_payload_bytes_mut(allocation, |bytes| {
-                bytes.copy_from_slice(b"MainEx root heap is live here");
+                bytes.copy_from_slice(expected_payload);
             })
             .expect("write MainEx root payload");
         assert_eq!(
             runtime
                 .with_payload_bytes(allocation, <[u8]>::to_vec)
-                .expect("read MainEx root payload"),
-            b"MainEx root heap is live here"
+                .expect("read MainEx root payload")
+                .as_slice(),
+            expected_payload
         );
         runtime.free(allocation).expect("free root allocation");
     }
