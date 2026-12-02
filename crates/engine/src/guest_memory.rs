@@ -505,6 +505,35 @@ mod tests {
     }
 
     #[test]
+    fn rejects_access_that_crosses_two_adjacent_mapped_regions() {
+        let mut first = [0x11_u8; 8];
+        let mut second = [0x22_u8; 8];
+        let mut memory = GuestMemoryMap::new();
+        memory
+            .map_region(GuestAddress::new(0x0200_0000), &mut first)
+            .expect("mapear primeira metade");
+        memory
+            .map_region(GuestAddress::new(0x0200_0008), &mut second)
+            .expect("mapear segunda metade adjacente");
+
+        let mut output = [0_u8; 4];
+        assert!(matches!(
+            memory.read(GuestAddress::new(0x0200_0006), &mut output),
+            Err(GuestMemoryError::CrossesRegionBoundary { .. })
+        ));
+        assert_eq!(
+            memory.read(GuestAddress::new(0x0200_0008), &mut output),
+            Ok(())
+        );
+        assert_eq!(output, [0x22; 4]);
+
+        assert!(matches!(
+            memory.write(GuestAddress::new(0x0200_0006), &[0xFF; 4]),
+            Err(GuestMemoryError::CrossesRegionBoundary { .. })
+        ));
+    }
+
+    #[test]
     fn rejects_guest_address_overflow_but_allows_the_last_byte_of_u32_space() {
         let mut memory = GuestMemoryMap::new();
         let mut last_bytes = [0_u8; 4];
