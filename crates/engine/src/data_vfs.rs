@@ -93,11 +93,9 @@ impl Display for DataVfsError {
                     path.display()
                 )
             }
-            Self::DuplicateModRoot(path) => write!(
-                formatter,
-                "raiz de mod já está montada: {}",
-                path.display()
-            ),
+            Self::DuplicateModRoot(path) => {
+                write!(formatter, "raiz de mod já está montada: {}", path.display())
+            }
             Self::InvalidManifest { path, line, reason } => write!(
                 formatter,
                 "manifesto {} inválido na linha {line}: {reason}",
@@ -300,7 +298,12 @@ impl DataVfs {
             apply_narc_layer(root, &relative, &mut base_file, &mut member_overrides)?;
         }
         for mount in &self.mods {
-            apply_narc_layer(&mount.root, &relative, &mut base_file, &mut member_overrides)?;
+            apply_narc_layer(
+                &mount.root,
+                &relative,
+                &mut base_file,
+                &mut member_overrides,
+            )?;
         }
 
         Ok(NarcFileLayers {
@@ -358,9 +361,7 @@ fn apply_narc_layer(
             continue;
         };
         if index >= usize::from(u16::MAX) {
-            return Err(DataVfsError::NarcMemberIndexOutOfRange {
-                path: canonical,
-            });
+            return Err(DataVfsError::NarcMemberIndexOutOfRange { path: canonical });
         }
         if seen.insert(index, canonical.clone()).is_some() {
             return Err(DataVfsError::DuplicateNarcMember {
@@ -374,10 +375,11 @@ fn apply_narc_layer(
                 size: metadata.len(),
             });
         }
-        let size = usize::try_from(metadata.len()).map_err(|_| DataVfsError::NarcMemberTooLarge {
-            path: canonical.clone(),
-            size: metadata.len(),
-        })?;
+        let size =
+            usize::try_from(metadata.len()).map_err(|_| DataVfsError::NarcMemberTooLarge {
+                path: canonical.clone(),
+                size: metadata.len(),
+            })?;
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(size)
@@ -401,11 +403,12 @@ fn parse_narc_member_name(name: &str) -> Result<Option<usize>, DataVfsError> {
     if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return Ok(None);
     }
-    digits.parse::<usize>().map(Some).map_err(|_| {
-        DataVfsError::NarcMemberIndexOutOfRange {
+    digits
+        .parse::<usize>()
+        .map(Some)
+        .map_err(|_| DataVfsError::NarcMemberIndexOutOfRange {
             path: PathBuf::from(name),
-        }
-    })
+        })
 }
 
 fn directory_from_root(root: &Path, relative: &str) -> Result<Option<PathBuf>, DataVfsError> {
