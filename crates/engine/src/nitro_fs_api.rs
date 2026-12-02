@@ -118,6 +118,12 @@ impl<R: Read + Seek + Send> NitroFileApi<R> {
         self.files.file_id_by_path(path)
     }
 
+    /// Extensão FAT absoluta de um arquivo nomeado no ROM principal.
+    #[must_use]
+    pub fn file_extent_by_id(&self, file_id: u16) -> Option<(u32, u32)> {
+        self.files.file_extent_by_id(file_id)
+    }
+
     /// Abre uma entrada FAT do ROM principal pelo ID.
     ///
     /// Esta operação não representa ainda o FSFileID completo do NitroSDK,
