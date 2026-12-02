@@ -28,6 +28,7 @@ mod ffi {
         fn arkeon_os_irq_probe_signal(mask: u32);
         fn arkeon_os_irq_probe_wait(clear: i32, mask: u32);
         fn arkeon_os_irq_probe_wait_vblank();
+        fn arkeon_os_irq_probe_get_vblank_count() -> u32;
         fn arkeon_os_irq_probe_get() -> u32;
         fn arkeon_os_irq_probe_clear(mask: u32);
     }
@@ -53,6 +54,11 @@ mod ffi {
     pub(super) fn wait_vblank() {
         // SAFETY: this zero-argument wrapper calls the matching C export.
         unsafe { arkeon_os_irq_probe_wait_vblank() }
+    }
+
+    pub(super) fn get_vblank_count() -> u32 {
+        // SAFETY: the C fixture returns the u32 OS_GetVBlankCount value.
+        unsafe { arkeon_os_irq_probe_get_vblank_count() }
     }
 
     pub(super) fn get_irq_flags() -> u32 {
@@ -157,8 +163,11 @@ mod tests {
         }
 
         assert!(!pending_host_irq_check_flags().intersects(vblank));
+        let before = super::ffi::get_vblank_count();
         let runtime = GameRuntime::new();
         runtime.signal_vblank(extra).expect("sinal VBlank do runtime");
+        let after = super::ffi::get_vblank_count();
+        assert!(after.wrapping_sub(before) >= 1);
         waiter.join().expect("waiter de VBlank C");
 
         assert!(pending_host_irq_check_flags().intersects(vblank));
