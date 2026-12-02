@@ -5,9 +5,9 @@
 Consulta em 02/12/2026:
 
 - Eidos main: https://github.com/Project-Holon/eidos
-- SHA observado: f3c8433d06c32487f9453d8eac46cad5b27ba314
-- Implementação Eidos de FS: https://github.com/Project-Holon/eidos/blob/f3c8433d06c32487f9453d8eac46cad5b27ba314/sdk/fs.c
-- Boot Eidos: https://github.com/Project-Holon/eidos/blob/f3c8433d06c32487f9453d8eac46cad5b27ba314/docs/boot.md
+- SHA observado: c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21
+- Implementação Eidos de FS: https://github.com/Project-Holon/eidos/blob/c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21/sdk/fs.c
+- Boot Eidos: https://github.com/Project-Holon/eidos/blob/c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21/docs/boot.md
 - Contrato NitroSDK de FS_ReadFile: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_ReadFile.html
 - Contrato NitroSDK de FS_SeekFile: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_SeekFile.html
 - Contratos NitroSDK de FS_Init e tabelas: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_Init.html e https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_GetTableSize.html
