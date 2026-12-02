@@ -758,16 +758,17 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
         file_id: u16,
         base_offset: u32,
     ) -> Result<HostFileHandle, HostFileSystemError> {
-        if base_offset == 0 {
-            let path = state.nitrofs.file_path_by_id(file_id).map(str::to_owned);
-            if let Some(path) = path {
-                if let Some(handle) = Self::open_merged_narc(state, &path, file_id)? {
-                    return Ok(handle);
-                }
-                if let Some(handle) = Self::open_local_file(state, &path)? {
-                    return Ok(handle);
-                }
-            }
+        if base_offset == 0
+            && let Some(path) = state.nitrofs.file_path_by_id(file_id).map(str::to_owned)
+            && let Some(handle) = Self::open_merged_narc(state, &path, file_id)?
+        {
+            return Ok(handle);
+        }
+        if base_offset == 0
+            && let Some(path) = state.nitrofs.file_path_by_id(file_id).map(str::to_owned)
+            && let Some(handle) = Self::open_local_file(state, &path)?
+        {
+            return Ok(handle);
         }
         let file_size = state.nitrofs.file_size_by_id(file_id)?;
         if base_offset > file_size {

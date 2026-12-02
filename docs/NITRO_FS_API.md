@@ -35,7 +35,21 @@ O Arkeon agora possui uma implementação própria em `arkeon_engine::data_vfs`:
 
 O serviço hospedeiro tenta VFS antes do FAT/FNT para caminhos e File IDs nomeados. Ao abrir a entrada inteira por `FS_OpenFileDirect`, o override também é utilizado; uma subfaixa ROM estrita continua lendo os bytes físicos do cartucho, preservando seus offsets. Arquivos locais e do cartucho permanecem somente leitura; arquivos temporários em memória mantêm sua escrita limitada.
 
-O VFS pode ser injetado em `SessionHostFileSystem`, `NitroFileApi`, `NitroFsFileRegistry`, `NitroFsRuntime` e `NitroFsArchiveSession`. A configuração de roots é explícita no bootstrap; esta etapa ainda não adiciona UI de gerenciamento de mods, atualização dinâmica de mounts, substituição de membros NARC nem ABI C exportada.
+O VFS pode ser injetado em `SessionHostFileSystem`, `NitroFileApi`, `NitroFsFileRegistry`, `NitroFsRuntime` e `NitroFsArchiveSession`. A configuração de roots é explícita no bootstrap; ainda não existe UI de gerenciamento de mods, montagem/desmontagem dinâmica ou ABI C exportada.
+
+## Overrides de membros NARC
+
+A revisão atual do Eidos (`cdcc39691aa5cbb82cc329162f247b4841106a0f`, `docs/files.md`) confirma dois níveis de substituição: arquivo completo e membro individual de NARC. O Arkeon implementa agora o segundo nível com estruturas próprias:
+
+- O diretório do mod usa o mesmo caminho NitroFS do arquivo NARC, por exemplo `a/0/1/6/`.
+- Arquivos chamados `12` ou `0012.nclr` substituem o membro de índice 12; nomes não numéricos e extensões com mais de um ponto são ignorados.
+- O índice deve caber na tabela BTAF (0 a 65534). Dois arquivos no mesmo mod que apontem ao mesmo índice, inclusive com zeros à esquerda, causam erro explícito.
+- A camada de maior precedência vence por índice. Um arquivo NARC completo colocado em uma camada posterior substitui a base anterior e limpa os overrides de camadas mais antigas; os diretórios de membros das camadas seguintes podem então aplicar novos overrides.
+- Membros que não existiam podem ser acrescentados. Lacunas são representadas como membros vazios, e o tamanho total não pode ultrapassar o limite u16 da tabela BTAF.
+
+`NarcArchive::pack_members` recompõe o contêiner em código original do Arkeon: BTAF refeito, BTNF original preservado quando presente, GMIF refeito e membros alinhados a quatro bytes com padding `0xFF`. O serviço NitroFS entrega a imagem mesclada em aberturas por caminho, FAT File ID e extensão FAT completa. Uma subfaixa ROM estrita continua lendo os bytes físicos originais, preservando a semântica de `FS_OpenFileDirect`.
+
+A imagem mesclada fica em cache fraco por caminho enquanto existir pelo menos um handle aberto; os handles mantêm a referência forte. Como as roots são imutáveis durante uma sessão nesta etapa, ainda não existe invalidação por remount/alteração dinâmica. A UI de mods, atualização dinâmica de roots, hooks de código, API de eventos e ABI C continuam pendentes.
 
 ## Evidência de uso em Platinum
 
@@ -67,7 +81,7 @@ Operações disponíveis no adaptador:
 
 Os comprimentos assinados são validados antes de criar slices Rust. Um comprimento negativo ou maior que a capacidade do slice é um erro explícito, sem leitura/escrita fora dos limites. A leitura preserva a semântica de EOF curto. O seek calcula a posição em i128 e limita o resultado entre zero e o comprimento, evitando overflow aritmético.
 
-O adaptador não afirma paridade C completa com `FS_OpenFileFast`/`FS_OpenFileDirect`: a sessão Rust emite `NitroFsArchiveFileId` com token guest, File ID, chave de sessão e geração do registro do archive, mas ainda só para o archive ROM principal. Não existe ainda estrutura C guest `FSFileID`, `FSArchive` arbitrário, nem resolução de tokens pela borda C. A resolução de caminhos relativos e a mudança do diretório atual também precisam de contrato explícito antes de serem expostas como `FS_OpenFile` geral.
+O adaptador ainda não afirma paridade C completa com `FS_OpenFileFast`/`FS_OpenFileDirect`: a sessão Rust emite `NitroFsArchiveFileId` com token guest, File ID, chave de sessão e geração do registro do archive, mas ainda só para o archive ROM principal. Não existe ainda estrutura C guest `FSFileID`, `FSArchive` arbitrário, nem resolução de tokens pela borda C. A resolução de caminhos relativos e a mudança do diretório atual também precisam de contrato explícito antes de serem expostas como `FS_OpenFile` geral.
 
 Os testes sintéticos cobrem:
 1. leitura maior que o arquivo, leitura curta no EOF e retorno zero depois do EOF;
