@@ -105,8 +105,8 @@ fn validate_file_address(address: GuestAddress) -> Result<(), GuestFileAccessErr
 #[cfg(test)]
 mod tests {
     use arkeon_pokeplatinum::{
-        FsFileArgumentsWire, FsFileLinkWire, FsFilePropertiesWire, FsFileThreadQueueWire,
-        FsFileWire, FS_FILE_STATUS_IS_FILE,
+        FS_FILE_STATUS_IS_FILE, FsFileArgumentsWire, FsFileLinkWire, FsFilePropertiesWire,
+        FsFileThreadQueueWire, FsFileWire,
     };
 
     use crate::guest_memory::{GuestAddress, GuestMemoryError, GuestMemoryMap};
@@ -164,17 +164,11 @@ mod tests {
 
         assert!(matches!(
             read_fs_file(&memory, address),
-            Err(GuestFileAccessError::MisalignedAddress {
-                required: 4,
-                ..
-            })
+            Err(GuestFileAccessError::MisalignedAddress { required: 4, .. })
         ));
         assert!(matches!(
             write_fs_file(&mut memory, address, &sample_file()),
-            Err(GuestFileAccessError::MisalignedAddress {
-                required: 4,
-                ..
-            })
+            Err(GuestFileAccessError::MisalignedAddress { required: 4, .. })
         ));
     }
 
