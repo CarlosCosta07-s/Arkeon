@@ -46,17 +46,28 @@ O módulo testa tokens nulos/desalinhados, chaves inválidas, registro/resoluç�
 
 Nenhum ponteiro C é desreferenciado pelos testes e nenhum dado de ROM é incorporado ao repositório.
 
+## FSFileID vinculado ao archive ROM
+
+A sessão exporta `convert_path_to_file_id(path)` e `open_main_rom_file_id(address, id)`. O tipo `NitroFsArchiveFileId` guarda quatro identificadores, sem ponteiros:
+- `GuestArchiveToken`: token guest correspondente ao campo `FSFileID.arc` do wire;
+- `file_id`: entrada FAT resolvida pelo FNT;
+- `NitroFsSessionKey`: sessão que realizou a conversão;
+- `ArchiveRegistrationId`: geração monotônica do binding do archive.
+
+A abertura verifica sessão, token e geração antes de criar o handle do FSFile. Assim, um ID não pode atravessar sessões nem voltar a ser aceito depois de remover e registrar novamente o mesmo token guest. A operação usa a lease do archive durante a associação do handle, que permanece protegido até o FSFile fechar.
+
+Este é suporte Rust-side para `FS_ConvertPathToFileID` e `FS_OpenFileFast` no archive ROM principal. Ainda não é a estrutura C completa `FSFileID { FSArchive *arc; u32 file_id; }`, nem suporta archives arbitrários ou a assinatura ABI completa de `FS_OpenFileDirect`.
+
 ## O que ainda não está conectado
 
-A tabela é uma fronteira de identidade, não a implementação de `FSArchive`. Ainda faltam:
+O registry está associado ao `NitroFsArchiveSession` e a sessão já emite IDs Rust de caminho/FAT vinculados ao token guest, à chave e à geração do registro. A tabela de tokens continua sendo uma fronteira de identidade, não a estrutura wire nem a implementação C de `FSArchive`. Ainda faltam:
 
-1. Um proprietário do runtime que gere uma `NitroFsSessionKey` e a associe ao `NitroFsRuntime` ativo.
-2. Criar e inicializar a representação host de archive `rom` depois do estado `FS_Init`, associando-a a um token guest válido e ao buffer FAT/FNT ativo.
-3. Ligar `FSFile.arc` e `FSFileID.arc` recebidos na borda C à chamada `acquire(token)`.
-4. Manter um `FsArchiveLease` por arquivo aberto e liberá-lo somente depois de `FS_CloseFile` ou do término/cancelamento de uma operação assíncrona.
-5. Atualizar os campos inline/status do wire FSFile sem expor ponteiros host.
-6. Implementar `FS_OpenFileFast` e `FS_OpenFileDirect` com resolução de archive, e não apenas com a FAT do ROM principal.
-7. Validar chamadas concorrentes de open/read/close/unload e impedir que `FS_UnloadTable` ou `FS_End` ocorra enquanto arquivos/overlays ainda usam o archive.
+1. Construir e inicializar uma representação host/guest de archive `rom` ligada ao FAT/FNT ativo e aos offsets da Main Arena.
+2. Ligar `FSFile.arc` e `FSFileID.arc` recebidos na borda C ao registry/lease; o Rust já modela o token e a geração, mas nenhum símbolo C faz essa resolução ainda.
+3. Refletir os campos inline/status do wire FSFile sem expor ponteiros host.
+4. Implementar `FS_OpenFileFast` e `FS_OpenFileDirect` na ABI C com resolução de archive; o suporte Rust atual é apenas File ID do ROM principal e janela contida numa única entrada FAT.
+5. Manter leases durante operações assíncronas, overlays e NARC/VFS, liberando-as apenas após close/cancel/finish.
+6. Validar chamadas concorrentes de open/read/close/unload e impedir `FS_UnloadTable`/`FS_End` enquanto consumidores ainda usam o archive.
 
 O helper inline do wire model `FS_GetAttachedArchive` ainda produz um valor de ponteiro a partir do token. Esse resultado só pode ser usado como identificador opaco e passado de volta ao registry; não pode ser dereferenciado até existir uma representação host completa do archive.
 
