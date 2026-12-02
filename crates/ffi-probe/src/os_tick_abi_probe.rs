@@ -67,13 +67,21 @@ pub fn run_os_irq_c_probe(mask: u32) {
     ffi::wait_irq(0, mask);
 }
 
+/// Executes the C OS_WaitIrq wrapper with the requested clear behavior.
+pub fn run_os_irq_c_wait_probe(clear: bool, mask: u32) {
+    ffi::wait_irq(i32::from(clear), mask);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{run_os_irq_c_probe, run_os_tick_c_probe};
     use arkeon_ds_services::IrqMask;
     use arkeon_engine::os_irq_ffi::{
-        clear_host_irq_check_flags, pending_host_irq_check_flags,
+        clear_host_irq_check_flags, host_irq_clear_wait_call_count,
+        pending_host_irq_check_flags, signal_host_irq_check_flag,
     };
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn c_calls_the_host_os_tick_symbols_with_the_documented_contract() {
@@ -98,5 +106,30 @@ mod tests {
 
         assert!(pending_host_irq_check_flags().intersects(mask));
         clear_host_irq_check_flags(mask).expect("limpeza da flag de IRQ C");
+    }
+
+    #[test]
+    fn c_wait_irq_clear_true_discards_old_flag_and_keeps_new_one() {
+        let mask = IrqMask::new(1 << 26);
+        let _ = clear_host_irq_check_flags(mask);
+        signal_host_irq_check_flag(mask).expect("flag anterior");
+        let previous_waits = host_irq_clear_wait_call_count();
+
+        let waiter = thread::spawn(move || {
+            super::run_os_irq_c_wait_probe(true, mask.bits());
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while host_irq_clear_wait_call_count() == previous_waits {
+            assert!(Instant::now() < deadline, "OS_WaitIrq C não iniciou");
+            thread::yield_now();
+        }
+
+        assert!(!pending_host_irq_check_flags().intersects(mask));
+        signal_host_irq_check_flag(mask).expect("nova flag");
+        waiter.join().expect("waiter C");
+        assert!(pending_host_irq_check_flags().intersects(mask));
+
+        clear_host_irq_check_flags(mask).expect("limpeza final");
     }
 }
