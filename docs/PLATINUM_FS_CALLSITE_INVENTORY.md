@@ -16,15 +16,27 @@
 | `FS_Init(1)` | `src/system.c` | Inicializa o subsistema com DMA padrão. `NitroFsArchiveSession::init` modela esse estado em Rust; o símbolo C e o objeto guest archive `rom` ainda faltam. |
 | `FS_GetTableSize()` | `src/system.c` | Calcula a reserva FAT/FNT. API Rust guardada por FS_Init em `NitroFsRuntime::get_table_size`; a fórmula é `align_up(FAT + FNT + 32, 32)`. |
 | `FS_LoadTable(ptr, size)` | `src/system.c` | Carrega FAT/FNT na Main Arena. `NitroFsArchiveSession::load_tables_from_main_arena` já reserva o bloco no `PlatinumHeapRuntime` e copia com alinhamento 32; `load_table_view_into` mantém lease e `unload_tables_from_main_arena` devolve a reserva em LIFO. Falta a chamada C e ligar o estado ao wire `FSArchive`. |
-| `FS_InitFile(&file)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, `src/game_overlay.c` e outros | Inicializa o objeto FSFile antes do uso. |
-| `FS_OpenFile(&file, path)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, aplicações de mapa, etc. | Abre caminhos do NitroFS; FNT e resolução para File ID estão modeladas em Rust. |
-| `FS_ConvertPathToFileID(&id, path)` | Superfície pública NitroSDK, sem callsite direto adicional confirmado na revisão de Platinum pesquisada. | Sessão Rust converte pela FNT e emite `NitroFsArchiveFileId` vinculado ao token guest, chave de sessão e geração do archive. O símbolo C e o wire FSFileID ainda faltam. |
-| `FS_GetLength(&file)` | `src/system.c` | Tamanho do arquivo, usado para alocação. |
-| `FS_ReadFile(&file, dst, len)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, aplicações de mapa, etc. | Leitura parcial ou integral. |
-| `FS_SeekFile(&file, offset, FS_SEEK_SET)` | `src/pokemon.c`, `src/narc.c` | Posicionamento para leitura de cabeçalhos e membros NARC. |
-| `FS_CloseFile(&file)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, aplicações de mapa, etc. | Fecha e invalida o arquivo. |
+| `FS_InitFile(&file)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, `src/game_overlay.c` e outros | `NitroFsFileRuntime::init_file` reproduz os campos alterados pelo SDK fixado (links, fila, `arc`, `command`, `stat`) e preserva `error`, `prop` e `arg`. Isso atualiza um `FsFileWire` Rust passado por referência; a FFI que lerá/escreverá o objeto guest real ainda falta. |
+| `FS_OpenFile(&file, path)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, aplicações de mapa, etc. | O runtime Rust liga FNT path→File ID→`FS_OpenFileFast`, mantendo o token ROM configurado e preenchendo os offsets absolutos FAT em `prop.file`; não há símbolo C exportado ainda. |
+| `FS_ConvertPathToFileID(&id, path)` | Superfície pública NitroSDK, sem callsite direto adicional confirmado na revisão de Platinum pesquisada. | `NitroFsFileRuntime::convert_path_to_file_id` emite o par wire `{arc, file_id}` usando o token ROM configurado; a sessão Rust também possui um ID interno com sessão/geração. O símbolo C ainda falta. |
+| `FS_GetLength(&file)` | `src/system.c` | `NitroFsFileRuntime::get_length` aplica `bottom - top` nos campos do `FsFileWire`, como o helper inline do SDK. |
+| `FS_ReadFile(&file, dst, len)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, aplicações de mapa, etc. | `NitroFsFileRuntime::read_file` atualiza args, estados BUSY/SYNC, resultado e cursor absoluto; preserva retorno curto no EOF. Buffer guest ainda precisa ser entregue pela futura FFI. |
+| `FS_SeekFile(&file, offset, FS_SEEK_SET)` | `src/pokemon.c`, `src/narc.c` | `NitroFsFileRuntime::seek_file` aplica SET/CUR/END sobre offsets absolutos e clamp `[top, bottom]`, sem inventar um comando de archive. |
+| `FS_CloseFile(&file)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, aplicações de mapa, etc. | `NitroFsFileRuntime::close_file` remove o handle, limpa `arc`, define `command=INVALID` e limpa IS_FILE/IS_DIR. O símbolo C ainda falta. |
 
 O caminho de boot de `src/boot.c` também consulta o endereço da imagem do arquivo para a operação especial `RebootAndLoadROM`; essa rotina não deve ser confundida com o fluxo normal de abrir recursos NitroFS.
+
+## Estado da ponte síncrona FSFile
+
+Em 02/12/2026 foi acrescentado `arkeon_engine::nitro_fs_file_runtime::NitroFsFileRuntime`. A camada recebe `FsFileWire` por referência Rust e associa as operações ao `NitroFsFileRegistry`:
+
+- cobre init, conversão de caminho, open por caminho/FAST, read, seek, length, position e close;
+- preserva os campos que o NitroSDK não zera em `FS_InitFile`;
+- registra os offsets FAT absolutos em top/bottom/pos;
+- termina o open FAST com o comando interno OPENFILEDIRECT, como a implementação fixada;
+- reproduz BUSY/SYNC/result e leitura curta no EOF.
+
+Isso ainda não é a ABI NitroSDK. A instância recebe o wire Rust diretamente, usa um token ROM configurado e não lê/grava automaticamente a memória guest nem aceita archives arbitrários. Permanecem pendentes a FFI C, os thunks dos buffers guest, o `FS_OpenFileDirect` público, escrita, arquivos de memória através do wire e I/O assíncrono/overlays. Nenhum boot ou jogo jogável foi comprovado por esta etapa.
 
 ## Caminho de overlays
 
