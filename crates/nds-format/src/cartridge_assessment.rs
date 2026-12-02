@@ -48,7 +48,11 @@ impl Sha1Digest {
             return None;
         }
         let mut bytes = [0_u8; 20];
-        for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+        let (pairs, remainder) = value.as_bytes().as_chunks::<2>();
+        if !remainder.is_empty() {
+            return None;
+        }
+        for (index, pair) in pairs.iter().enumerate() {
             let high = hex_nibble(pair[0])?;
             let low = hex_nibble(pair[1])?;
             bytes[index] = (high << 4) | low;
@@ -346,6 +350,12 @@ pub struct Sha1Hasher {
     buffer: [u8; BLOCK],
     buffered: usize,
     length: u64,
+}
+
+impl Default for Sha1Hasher {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Sha1Hasher {
