@@ -1081,7 +1081,12 @@ mod tests {
         let mut altered =
             crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get())).unwrap();
         altered.name = FsArchiveNameWire::default();
-        crate::guest_archive::write_fs_archive(&mut memory, GuestAddress::new(token.get()), &altered).unwrap();
+        crate::guest_archive::write_fs_archive(
+            &mut memory,
+            GuestAddress::new(token.get()),
+            &altered,
+        )
+        .unwrap();
 
         assert!(matches!(
             session.configure_main_rom_wire_image(&mut memory),
@@ -1112,7 +1117,12 @@ mod tests {
         let mut archive =
             crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get())).unwrap();
         archive.flag |= FS_ARCHIVE_FLAG_LOADED;
-        crate::guest_archive::write_fs_archive(&mut memory, GuestAddress::new(token.get()), &archive).unwrap();
+        crate::guest_archive::write_fs_archive(
+            &mut memory,
+            GuestAddress::new(token.get()),
+            &archive,
+        )
+        .unwrap();
 
         assert!(matches!(
             session.configure_main_rom_wire_image(&mut memory),
