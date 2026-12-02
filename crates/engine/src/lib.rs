@@ -247,8 +247,7 @@ impl GameRuntime {
     /// O método Rust preserva o pré-requisito do NitroSDK em vez de devolver
     /// silenciosamente um valor quando o relógio não está disponível.
     pub fn get_os_tick(&self) -> Result<u64, GameRuntimeError> {
-        self.os_tick()
-            .ok_or(GameRuntimeError::OsTickNotInitialized)
+        self.os_tick().ok_or(GameRuntimeError::OsTickNotInitialized)
     }
 
     /// Inicia ou reinicia o Timer 3 a partir de uma amostra monotônica.
