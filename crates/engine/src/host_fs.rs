@@ -6,11 +6,14 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::io::{Read, Seek};
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::{NitroFs, NitroFsError};
+
+use crate::data_vfs::{DataVfs, DataVfsError};
 
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -92,6 +95,12 @@ pub enum HostFileSystemError {
     ReadOnlyFile,
     /// Um erro ocorreu ao consultar ou ler o cartucho.
     NitroFs(NitroFsError),
+    /// A resolução por dados locais ou mods falhou.
+    DataVfs(DataVfsError),
+    /// Um arquivo local excede o limite de comprimento de 32 bits do contrato DS.
+    HostFileTooLarge(u64),
+    /// Uma operação de arquivo local falhou.
+    Io(io::Error),
 }
 
 impl Display for HostFileSystemError {
@@ -135,6 +144,9 @@ impl Display for HostFileSystemError {
             }
             Self::ReadOnlyFile => formatter.write_str("arquivo do cartucho é somente leitura"),
             Self::NitroFs(error) => write!(formatter, "erro NitroFS: {error}"),
+            Self::DataVfs(error) => write!(formatter, "VFS: {error}"),
+            Self::HostFileTooLarge(size) => write!(formatter, "arquivo local excede o limite de 32 bits: {size} bytes"),
+            Self::Io(error) => write!(formatter, "erro de arquivo local: {error}"),
         }
     }
 }
@@ -143,8 +155,22 @@ impl Error for HostFileSystemError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::NitroFs(error) => Some(error),
+            Self::DataVfs(error) => Some(error),
+            Self::Io(error) => Some(error),
             _ => None,
         }
+    }
+}
+
+impl From<DataVfsError> for HostFileSystemError {
+    fn from(error: DataVfsError) -> Self {
+        Self::DataVfs(error)
+    }
+}
+
+impl From<io::Error> for HostFileSystemError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
     }
 }
 
@@ -157,6 +183,7 @@ impl From<NitroFsError> for HostFileSystemError {
 #[derive(Clone)]
 enum FileSource {
     Cartridge { file_id: u16, base_offset: u32 },
+    Host(Arc<Mutex<File>>),
     Memory(Arc<Mutex<Vec<u8>>>),
 }
 
@@ -175,6 +202,7 @@ struct FileSlot {
 struct HostFileSystemState<R> {
     session_id: u64,
     nitrofs: NitroFs<R>,
+    vfs: DataVfs,
     slots: Vec<FileSlot>,
 }
 
@@ -193,11 +221,26 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
     /// do processo. Código que prefira tratar esse limite pode usar `try_new`.
     #[must_use]
     pub fn new(nitrofs: NitroFs<R>) -> Self {
-        Self::try_new(nitrofs).expect("identificadores de sessão do FS disponíveis")
+        Self::new_with_vfs(nitrofs, DataVfs::empty())
+    }
+
+    /// Cria o serviço com raízes locais/mods previamente validadas.
+    #[must_use]
+    pub fn new_with_vfs(nitrofs: NitroFs<R>, vfs: DataVfs) -> Self {
+        Self::try_new_with_vfs(nitrofs, vfs)
+            .expect("identificadores de sessão do FS disponíveis")
     }
 
     /// Cria o serviço e retorna erro se o espaço de IDs de sessão se esgotou.
     pub fn try_new(nitrofs: NitroFs<R>) -> Result<Self, HostFileSystemError> {
+        Self::try_new_with_vfs(nitrofs, DataVfs::empty())
+    }
+
+    /// Variante que recebe explicitamente as camadas do VFS.
+    pub fn try_new_with_vfs(
+        nitrofs: NitroFs<R>,
+        vfs: DataVfs,
+    ) -> Result<Self, HostFileSystemError> {
         let session_id = NEXT_SESSION_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)
@@ -208,6 +251,7 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
             state: Mutex::new(HostFileSystemState {
                 session_id,
                 nitrofs,
+                vfs,
                 slots: Vec::new(),
             }),
         })
@@ -220,6 +264,9 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
     /// Abre um caminho FNT, aceitando prefixo ROM, barra inicial e normalização NitroFS.
     pub fn open_path(&self, path: &str) -> Result<HostFileHandle, HostFileSystemError> {
         let mut state = self.lock();
+        if let Some(handle) = Self::open_local_file(&mut state, path)? {
+            return Ok(handle);
+        }
         let file_id = state
             .nitrofs
             .file_id_by_path(path)
@@ -274,6 +321,10 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
         let Some((file_id, base_offset)) = match_found else {
             return Err(HostFileSystemError::RomRangeNotFound { start, end });
         };
+
+        if base_offset == 0 && state.nitrofs.file_size_by_id(file_id)? == end - start {
+            return Self::open_cartridge_file(&mut state, file_id, 0);
+        }
 
         Self::insert_file(
             &mut state,
@@ -408,6 +459,11 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
                     offset,
                     &mut destination[..bytes_to_read],
                 )?
+            }
+            FileSource::Host(host_file) => {
+                let mut host_file = host_file.lock().unwrap_or_else(PoisonError::into_inner);
+                host_file.seek(SeekFrom::Start(u64::from(position)))?;
+                host_file.read(&mut destination[..bytes_to_read])?
             }
             FileSource::Memory(bytes) => {
                 let memory = bytes.lock().unwrap_or_else(PoisonError::into_inner);
@@ -548,11 +604,40 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
             .count()
     }
 
+    fn open_local_file(
+        state: &mut HostFileSystemState<R>,
+        path: &str,
+    ) -> Result<Option<HostFileHandle>, HostFileSystemError> {
+        let Some(file) = state.vfs.open_file(path)? else {
+            return Ok(None);
+        };
+        let size = file.metadata()?.len();
+        let length =
+            u32::try_from(size).map_err(|_| HostFileSystemError::HostFileTooLarge(size))?;
+        let handle = Self::insert_file(
+            state,
+            OpenFile {
+                source: FileSource::Host(Arc::new(Mutex::new(file))),
+                length,
+                position: 0,
+            },
+        )?;
+        Ok(Some(handle))
+    }
+
     fn open_cartridge_file(
         state: &mut HostFileSystemState<R>,
         file_id: u16,
         base_offset: u32,
     ) -> Result<HostFileHandle, HostFileSystemError> {
+        if base_offset == 0 {
+            let path = state.nitrofs.file_path_by_id(file_id).map(str::to_owned);
+            if let Some(path) = path {
+                if let Some(handle) = Self::open_local_file(state, &path)? {
+                    return Ok(handle);
+                }
+            }
+        }
         let file_size = state.nitrofs.file_size_by_id(file_id)?;
         if base_offset > file_size {
             return Err(HostFileSystemError::InvalidHandle);
