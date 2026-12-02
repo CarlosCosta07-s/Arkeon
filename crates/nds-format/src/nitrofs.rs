@@ -572,8 +572,8 @@ impl<R: Read + Seek> NitroFs<R> {
             });
         }
 
-        let stored_capacity =
-            usize::try_from(stored_size).map_err(|_| NitroFsError::AllocationFailed(stored_size))?;
+        let stored_capacity = usize::try_from(stored_size)
+            .map_err(|_| NitroFsError::AllocationFailed(stored_size))?;
         let mut stored_bytes = Vec::new();
         stored_bytes
             .try_reserve_exact(stored_capacity)
