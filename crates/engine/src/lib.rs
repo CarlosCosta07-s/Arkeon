@@ -10,6 +10,7 @@ pub mod fast_forward;
 pub mod frame_clock;
 pub mod frame_driver;
 pub mod frame_pacer;
+pub mod guest_memory;
 pub mod host_fs;
 pub mod host_fs_session;
 pub mod nitro_fs_api;
