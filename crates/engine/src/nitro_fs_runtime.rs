@@ -12,6 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use arkeon_cartridge::{NitroFs, NitroFsError};
 
 use crate::nitro_fs_file_registry::{NitroFsFileRegistry, NitroFsFileRegistryError};
+use crate::nitro_fs_archive_registry::FsArchiveTokenRegistry;
 use crate::nitro_fs_tables::{
     NitroFsLoadedTables, NitroFsTableError, NitroFsTableImage, NitroFsTableView,
 };
@@ -97,6 +98,7 @@ impl From<NitroFsFileRegistryError> for NitroFsRuntimeError {
 pub struct NitroFsRuntime<'a, R> {
     tables: NitroFsTableImage,
     files: NitroFsFileRegistry<&'a mut R>,
+    archives: FsArchiveTokenRegistry,
     state: Mutex<NitroFsRuntimeState>,
 }
 
@@ -121,6 +123,7 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         Ok(Self {
             tables,
             files,
+            archives: FsArchiveTokenRegistry::new(),
             state: Mutex::new(NitroFsRuntimeState::default()),
         })
     }
@@ -233,6 +236,15 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
     /// devolver/liberar a alocação depois que os consumidores não a utilizarem.
     pub fn unload_tables(&self) -> Option<NitroFsLoadedTables> {
         self.lock_state().loaded_tables.take()
+    }
+
+    /// Acesso ao registry de tokens guest FSArchive desta sessão.
+    ///
+    /// O runtime ainda não registra automaticamente o archive `rom`; a
+    /// integração do binding FAT/FNT com o token permanece etapa explícita.
+    #[must_use]
+    pub fn archive_registry(&self) -> &FsArchiveTokenRegistry {
+        &self.archives
     }
 
     /// Acesso ao registry de objetos FSFile da sessão.
