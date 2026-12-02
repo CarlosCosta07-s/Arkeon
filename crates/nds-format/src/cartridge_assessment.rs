@@ -31,11 +31,15 @@ pub struct Sha1Digest([u8; 20]);
 impl Sha1Digest {
     /// Constrói um digest a partir de vinte bytes.
     #[must_use]
-    pub const fn from_bytes(bytes: [u8; 20]) -> Self { Self(bytes) }
+    pub const fn from_bytes(bytes: [u8; 20]) -> Self {
+        Self(bytes)
+    }
 
     /// Retorna os vinte bytes do digest.
     #[must_use]
-    pub const fn as_bytes(&self) -> &[u8; 20] { &self.0 }
+    pub const fn as_bytes(&self) -> &[u8; 20] {
+        &self.0
+    }
 
     /// Retorna a representação hexadecimal minúscula.
     #[must_use]
@@ -51,7 +55,9 @@ impl Sha1Digest {
 }
 
 impl Display for Sha1Digest {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result { f.write_str(&(*self).to_hex()) }
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(&(*self).to_hex())
+    }
 }
 
 /// Fingerprint aprovado para um código e uma revisão específicos.
@@ -66,20 +72,30 @@ impl KnownImageFingerprint {
     /// Cria uma entrada; a procedência do hash deve ser verificada pelo chamador.
     #[must_use]
     pub const fn new(game_code: [u8; 4], revision: u8, digest: Sha1Digest) -> Self {
-        Self { game_code, revision, digest }
+        Self {
+            game_code,
+            revision,
+            digest,
+        }
     }
 
     /// Código de jogo associado à entrada.
     #[must_use]
-    pub const fn game_code(&self) -> [u8; 4] { self.game_code }
+    pub const fn game_code(&self) -> [u8; 4] {
+        self.game_code
+    }
 
     /// Revisão associada à entrada.
     #[must_use]
-    pub const fn revision(&self) -> u8 { self.revision }
+    pub const fn revision(&self) -> u8 {
+        self.revision
+    }
 
     /// Digest associado à entrada.
     #[must_use]
-    pub const fn digest(&self) -> Sha1Digest { self.digest }
+    pub const fn digest(&self) -> Sha1Digest {
+        self.digest
+    }
 }
 
 /// Informações produzidas pela avaliação.
@@ -102,50 +118,79 @@ impl CartridgeAssessment {
         digest: Option<Sha1Digest>,
         problem: Option<HeaderError>,
     ) -> Self {
-        Self { verdict, image_length, header, identity, digest, problem }
+        Self {
+            verdict,
+            image_length,
+            header,
+            identity,
+            digest,
+            problem,
+        }
     }
 
     /// Classificação final.
     #[must_use]
-    pub const fn verdict(&self) -> CartridgeVerdict { self.verdict }
+    pub const fn verdict(&self) -> CartridgeVerdict {
+        self.verdict
+    }
 
     /// Comprimento físico da imagem.
     #[must_use]
-    pub const fn image_length(&self) -> u64 { self.image_length }
+    pub const fn image_length(&self) -> u64 {
+        self.image_length
+    }
 
     /// Cabeçalho interpretado, quando disponível.
     #[must_use]
-    pub const fn header(&self) -> Option<&NdsHeader> { self.header.as_ref() }
+    pub const fn header(&self) -> Option<&NdsHeader> {
+        self.header.as_ref()
+    }
 
     /// Identidade Platinum, quando suportada.
     #[must_use]
-    pub const fn identity(&self) -> Option<PlatinumIdentity> { self.identity }
+    pub const fn identity(&self) -> Option<PlatinumIdentity> {
+        self.identity
+    }
 
     /// Digest da imagem Platinum estruturalmente válida.
     #[must_use]
-    pub const fn digest(&self) -> Option<Sha1Digest> { self.digest }
+    pub const fn digest(&self) -> Option<Sha1Digest> {
+        self.digest
+    }
 
     /// Motivo de rejeição estrutural, quando aplicável.
     #[must_use]
-    pub const fn problem(&self) -> Option<&HeaderError> { self.problem.as_ref() }
+    pub const fn problem(&self) -> Option<&HeaderError> {
+        self.problem.as_ref()
+    }
 }
 
 /// Erro de leitura ou posicionamento durante a avaliação.
 #[derive(Debug)]
-pub struct CartridgeAssessmentError { source: io::Error }
+pub struct CartridgeAssessmentError {
+    source: io::Error,
+}
 
 impl Display for CartridgeAssessmentError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "não foi possível avaliar a imagem do cartucho: {}", self.source)
+        write!(
+            f,
+            "não foi possível avaliar a imagem do cartucho: {}",
+            self.source
+        )
     }
 }
 
 impl Error for CartridgeAssessmentError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> { Some(&self.source) }
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&self.source)
+    }
 }
 
 impl From<io::Error> for CartridgeAssessmentError {
-    fn from(source: io::Error) -> Self { Self { source } }
+    fn from(source: io::Error) -> Self {
+        Self { source }
+    }
 }
 
 /// Avalia uma imagem Platinum em fluxo e preserva a posição original do leitor.
@@ -176,7 +221,11 @@ fn assess_from_start<R: Read + Seek>(
 
     if length < NDS_HEADER_LENGTH as u64 {
         return Ok(CartridgeAssessment::new(
-            CartridgeVerdict::Damaged, length, None, None, None,
+            CartridgeVerdict::Damaged,
+            length,
+            None,
+            None,
+            None,
             Some(HeaderError::TooShort {
                 actual: usize::try_from(length).unwrap_or(usize::MAX),
                 required: NDS_HEADER_LENGTH,
@@ -188,19 +237,40 @@ fn assess_from_start<R: Read + Seek>(
     reader.read_exact(&mut bytes)?;
     let header = match NdsHeader::parse(&bytes) {
         Ok(header) => header,
-        Err(problem) => return Ok(CartridgeAssessment::new(
-            CartridgeVerdict::Damaged, length, None, None, None, Some(problem),
-        )),
+        Err(problem) => {
+            return Ok(CartridgeAssessment::new(
+                CartridgeVerdict::Damaged,
+                length,
+                None,
+                None,
+                None,
+                Some(problem),
+            ));
+        }
     };
 
     let identity = match header.validate_platinum_image_layout(length) {
         Ok(identity) => identity,
-        Err(problem @ HeaderError::UnsupportedGameCode(_)) => return Ok(CartridgeAssessment::new(
-            CartridgeVerdict::Unsupported, length, Some(header), None, None, Some(problem),
-        )),
-        Err(problem) => return Ok(CartridgeAssessment::new(
-            CartridgeVerdict::Damaged, length, Some(header), None, None, Some(problem),
-        )),
+        Err(problem @ HeaderError::UnsupportedGameCode(_)) => {
+            return Ok(CartridgeAssessment::new(
+                CartridgeVerdict::Unsupported,
+                length,
+                Some(header),
+                None,
+                None,
+                Some(problem),
+            ));
+        }
+        Err(problem) => {
+            return Ok(CartridgeAssessment::new(
+                CartridgeVerdict::Damaged,
+                length,
+                Some(header),
+                None,
+                None,
+                Some(problem),
+            ));
+        }
     };
 
     let digest = sha1_reader(reader, length)?;
@@ -217,7 +287,12 @@ fn assess_from_start<R: Read + Seek>(
     };
 
     Ok(CartridgeAssessment::new(
-        verdict, length, Some(header), Some(identity), Some(digest), None,
+        verdict,
+        length,
+        Some(header),
+        Some(identity),
+        Some(digest),
+        None,
     ))
 }
 
@@ -237,7 +312,8 @@ fn sha1_reader<R: Read + Seek>(
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "a imagem terminou antes do comprimento informado",
-            ).into());
+            )
+            .into());
         }
         state.update(&buffer[..read]);
         remaining -= read as u64;
@@ -314,8 +390,9 @@ fn compress(state: &mut [u32; 5], block: &[u8; BLOCK]) {
         words[index] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
     }
     for index in 16..80 {
-        words[index] = (words[index - 3] ^ words[index - 8]
-            ^ words[index - 14] ^ words[index - 16]).rotate_left(1);
+        words[index] =
+            (words[index - 3] ^ words[index - 8] ^ words[index - 14] ^ words[index - 16])
+                .rotate_left(1);
     }
 
     let [mut a, mut b, mut c, mut d, mut e] = *state;
@@ -326,8 +403,12 @@ fn compress(state: &mut [u32; 5], block: &[u8; BLOCK]) {
             40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC),
             _ => (b ^ c ^ d, 0xCA62C1D6),
         };
-        let t = a.rotate_left(5).wrapping_add(f).wrapping_add(e)
-            .wrapping_add(k).wrapping_add(word);
+        let t = a
+            .rotate_left(5)
+            .wrapping_add(f)
+            .wrapping_add(e)
+            .wrapping_add(k)
+            .wrapping_add(word);
         e = d;
         d = c;
         c = b.rotate_left(30);
@@ -345,8 +426,8 @@ fn compress(state: &mut [u32; 5], block: &[u8; BLOCK]) {
 mod tests {
     use std::io::Cursor;
 
+    use super::{CartridgeVerdict, KnownImageFingerprint, Sha1, Sha1Digest, assess_platinum_image};
     use crate::{NDS_HEADER_LENGTH, crc16_nintendo_ds};
-    use super::{assess_platinum_image, CartridgeVerdict, KnownImageFingerprint, Sha1, Sha1Digest};
 
     fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
         bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
@@ -377,8 +458,14 @@ mod tests {
 
     #[test]
     fn sha1_matches_standard_test_vectors() {
-        assert_eq!(digest(b"").to_hex(), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
-        assert_eq!(digest(b"abc").to_hex(), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(
+            digest(b"").to_hex(),
+            "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+        );
+        assert_eq!(
+            digest(b"abc").to_hex(),
+            "a9993e364706816aba3e25717850c26c9cd0d89d"
+        );
     }
 
     #[test]
@@ -413,7 +500,9 @@ mod tests {
         corrupted[0x30] ^= 0x40;
         let mut reader = Cursor::new(corrupted);
         assert_eq!(
-            assess_platinum_image(&mut reader, &[]).expect("avaliação").verdict(),
+            assess_platinum_image(&mut reader, &[])
+                .expect("avaliação")
+                .verdict(),
             CartridgeVerdict::Damaged
         );
 
