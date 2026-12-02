@@ -88,13 +88,13 @@ Esta etapa **não** equivale ao módulo FS do NitroSDK e não é suficiente para
 3. Ponte C com as grafias reais dos símbolos usados em Platinum; cada objeto `FSFile` precisará mapear para um `SessionFileHandle`, não para um ponteiro interno do host.
 4. Comportamento completo dos arquivos temporários NTR, diretórios, operações assíncronas e callbacks, caso a closure de boot/sessão exija essas APIs.
 5. Resolução de dados locais por perfil/cache privado, com recuperação de erro e caminhos seguros.
-6. Camadas de mods próprias do Arkeon: substituição de arquivo completo e, depois, override de membro NARC compatível com Platinum. O formato de manifesto e a ordenação ainda serão especificados; nada do VFS do Eidos foi copiado.
+6. Override de membros NARC, atualização dinâmica de mounts, invalidação/cache de arquivos mesclados e integração com as tabelas de archives do jogo. A camada de arquivos completos e o manifesto `arkeon.mod` já estão implementados com ordenação própria; nada do VFS do Eidos foi copiado.
 7. Integração com a sequência real de `InitSystem` e execução de chamadores C de Platinum.
 
 ## Verificação e estado
 
 Foram adicionados testes sintéticos para leitura parcial, normalização de caminhos, abertura por FAT ID, janelas ROM, arquivo em memória, escrita limitada, recusa de escrita em arquivos de cartucho, seek, EOF, invalidação após fechamento/reutilização de slot e rejeição de handles entre sessões.
 
-A validação CI desta implementação ainda está pendente: o workflow atual para antes dos testes porque `cargo fmt` detecta diferenças em `frame_driver.rs`, `frame_pacer.rs` e `host_fs_session.rs`, pertencentes a outro trabalho em paralelo. Nosso `host_fs.rs` já não aparece no diff de formatação após os últimos ajustes. Não alteramos os módulos paralelos. Portanto, os testes do novo serviço e da fachada ainda não podem ser declarados aprovados.
+A primeira execução de CI do commit `4aea3bf` falhou em `cargo fmt` nos arquivos `host_fs.rs`, `host_fs_session.rs`, `nitro_fs_api.rs` e `nitro_fs_archive_session.rs`; os testes ainda não chegaram a executar. A correção de formatação e o endurecimento do manifesto foram enviados em seguida. A aprovação dos testes depende de uma nova execução de CI; não se declara compatibilidade concluída sem esse resultado.
 
 O serviço é uma fundação original host-side. **Não existe ainda boot nativo de Pokémon Platinum, ABI FS NTR completa ou execução jogável.**

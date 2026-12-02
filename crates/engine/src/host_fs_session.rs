@@ -104,10 +104,7 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
     }
 
     /// Cria uma sessão com raízes VFS previamente validadas.
-    pub fn new_with_vfs(
-        nitrofs: NitroFs<R>,
-        vfs: DataVfs,
-    ) -> Result<Self, SessionFileSystemError> {
+    pub fn new_with_vfs(nitrofs: NitroFs<R>, vfs: DataVfs) -> Result<Self, SessionFileSystemError> {
         let session_id = NEXT_SESSION_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)

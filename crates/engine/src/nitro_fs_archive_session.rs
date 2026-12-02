@@ -290,11 +290,8 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         archives: Arc<FsArchiveTokenRegistry>,
         vfs: DataVfs,
     ) -> Result<Self, NitroFsArchiveSessionError> {
-        let runtime = NitroFsRuntime::new_with_archive_registry_and_vfs(
-            reader,
-            Arc::clone(&archives),
-            vfs,
-        )?;
+        let runtime =
+            NitroFsRuntime::new_with_archive_registry_and_vfs(reader, Arc::clone(&archives), vfs)?;
         let key = NEXT_RUNTIME_SESSION_KEY
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)
@@ -978,7 +975,9 @@ mod tests {
 
         session.init(1).unwrap();
         session.register_main_rom(token).unwrap();
-        session.with_files(|files| files.init_file(file).unwrap()).unwrap();
+        session
+            .with_files(|files| files.init_file(file).unwrap())
+            .unwrap();
 
         // A full FAT extent opens the complete file rather than retaining a ROM window.
         session
@@ -1009,13 +1008,16 @@ mod tests {
             .unwrap();
 
         // A valid hint is authoritative: a mismatch must not silently search another entry.
-        assert!(session
-            .open_main_rom_direct(file, 0x180, 0x184, 0)
-            .is_err());
-        assert_eq!(session.with_files(|files| files.open_file_count()).unwrap(), 0);
-        assert!(session
-            .open_main_rom_direct(file, 0x204, 0x200, u32::MAX)
-            .is_err());
+        assert!(session.open_main_rom_direct(file, 0x180, 0x184, 0).is_err());
+        assert_eq!(
+            session.with_files(|files| files.open_file_count()).unwrap(),
+            0
+        );
+        assert!(
+            session
+                .open_main_rom_direct(file, 0x204, 0x200, u32::MAX)
+                .is_err()
+        );
 
         session.unregister_main_rom().unwrap();
     }

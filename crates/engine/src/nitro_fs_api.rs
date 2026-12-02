@@ -92,10 +92,7 @@ impl<R: Read + Seek + Send> NitroFileApi<R> {
     }
 
     /// Cria o adaptador com roots locais/mods configuradas no VFS.
-    pub fn new_with_vfs(
-        nitrofs: NitroFs<R>,
-        vfs: DataVfs,
-    ) -> Result<Self, SessionFileSystemError> {
+    pub fn new_with_vfs(nitrofs: NitroFs<R>, vfs: DataVfs) -> Result<Self, SessionFileSystemError> {
         Ok(Self {
             files: SessionHostFileSystem::new_with_vfs(nitrofs, vfs)?,
         })

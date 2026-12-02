@@ -509,4 +509,26 @@ mod tests {
         assert!(vfs.open_file("a/directory-only").unwrap().is_none());
         assert!(vfs.open_file("a/missing.bin").unwrap().is_none());
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_a_manifest_symlink_that_escapes_the_mod_root() {
+        use std::os::unix::fs::symlink;
+
+        let root = TestRoot::new("manifest-link-root");
+        let outside = TestRoot::new("manifest-link-outside");
+        fs::write(outside.path().join("external.txt"), "priority = 99").unwrap();
+        symlink(
+            outside.path().join("external.txt"),
+            root.path().join("arkeon.mod"),
+        )
+        .expect("criar link simbólico do manifesto");
+
+        let mut vfs = DataVfs::empty();
+        assert!(matches!(
+            vfs.add_mod_root(root.path()),
+            Err(DataVfsError::PathEscapesRoot { .. })
+        ));
+    }
+
 }
