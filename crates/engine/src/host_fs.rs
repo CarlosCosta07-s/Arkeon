@@ -1100,6 +1100,7 @@ mod tests {
     fn merges_narc_member_mods_for_path_file_id_and_full_rom_extent() {
         let base = synthetic_narc();
         let root = TestRoot::new();
+        fs::create_dir_all(root.path().join("a.b")).expect("diretório de overrides");
         fs::write(root.path().join("a.b/1.nclr"), b"patched-member")
             .expect("escrever substituição de membro");
         fs::write(root.path().join("a.b/2.dat"), b"new-member").expect("adicionar membro");
