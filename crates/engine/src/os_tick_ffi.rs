@@ -71,6 +71,15 @@ pub extern "C" fn OS_IsTickAvailable() -> i32 {
     if global_state().is_available() { 1 } else { 0 }
 }
 
+/// Retorna os 16 bits inferiores do tick global.
+///
+/// Corresponde ao contrato C de `OS_GetTickLo` observado em Platinum.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetTickLo() -> u16 {
+    u16::try_from(global_state().get_tick() & u64::from(u16::MAX)).unwrap_or_default()
+}
+
 /// Retorna o tick global como inteiro sem sinal de 64 bits.
 ///
 /// O contrato do NitroSDK exige inicialização anterior. Se um chamador violar
@@ -92,7 +101,7 @@ pub fn uninitialized_os_tick_read_count() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{GlobalOsTick, OS_GetTick, OS_InitTick, OS_IsTickAvailable};
+    use super::{GlobalOsTick, OS_GetTick, OS_GetTickLo, OS_InitTick, OS_IsTickAvailable};
 
     #[test]
     fn local_service_models_init_available_and_monotonic_get() {
@@ -114,7 +123,9 @@ mod tests {
 
         let first = OS_GetTick();
         let second = OS_GetTick();
+        let low = OS_GetTickLo();
         assert!(second >= first);
+        assert!(low <= u16::MAX);
     }
 
     #[test]
