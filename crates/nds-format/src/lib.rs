@@ -37,7 +37,7 @@ pub use nitro_resource::{
 pub use nitrofs::{NitroFile, NitroFs, NitroFsError};
 pub use overlay::{
     MAX_NDS_OVERLAY_TABLE_SIZE, NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayTable,
-    NdsOverlayTableError, OverlayProcessor,
+    NdsOverlayPayload, NdsOverlayTableError, OverlayProcessor,
 };
 pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 
