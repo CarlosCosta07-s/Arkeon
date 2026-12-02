@@ -8,6 +8,7 @@ pub mod display_layout;
 pub mod frame_clock;
 pub mod os_tick;
 pub mod os_tick_ffi;
+pub mod os_irq_ffi;
 pub mod timer3;
 
 use std::error::Error;
@@ -397,7 +398,9 @@ impl GameRuntime {
     pub fn signal_irq_check_flag(&self, mask: IrqMask) -> Result<(), GameRuntimeError> {
         self.irq_wait_queue
             .signal(mask)
-            .map_err(GameRuntimeError::IrqWait)
+            .map_err(GameRuntimeError::IrqWait)?;
+        // Publica o mesmo evento na fila global que acorda os módulos C upstream.
+        os_irq_ffi::signal_host_irq_check_flag(mask).map_err(GameRuntimeError::IrqWait)
     }
 
     /// Consulta as flags de IRQ pendentes sem consumi-las.
@@ -408,9 +411,13 @@ impl GameRuntime {
 
     /// Limpa explicitamente flags de IRQ e retorna quais estavam pendentes.
     pub fn clear_irq_check_flags(&self, mask: IrqMask) -> Result<IrqMask, GameRuntimeError> {
-        self.irq_wait_queue
+        let runtime_flags = self
+            .irq_wait_queue
             .clear(mask)
-            .map_err(GameRuntimeError::IrqWait)
+            .map_err(GameRuntimeError::IrqWait)?;
+        let host_flags =
+            os_irq_ffi::clear_host_irq_check_flags(mask).map_err(GameRuntimeError::IrqWait)?;
+        Ok(runtime_flags | host_flags)
     }
 
     /// Consulta flags IRQ sem bloquear, consumindo-as opcionalmente.
@@ -419,9 +426,14 @@ impl GameRuntime {
         mask: IrqMask,
         clear: bool,
     ) -> Result<Option<IrqMask>, GameRuntimeError> {
-        self.irq_wait_queue
+        let observed = self
+            .irq_wait_queue
             .try_wait_for_any(mask, clear)
-            .map_err(GameRuntimeError::IrqWait)
+            .map_err(GameRuntimeError::IrqWait)?;
+        if clear && observed.is_some() {
+            os_irq_ffi::clear_host_irq_check_flags(mask).map_err(GameRuntimeError::IrqWait)?;
+        }
+        Ok(observed)
     }
 
     /// Bloqueia até uma das flags solicitadas ficar pendente.
@@ -429,9 +441,14 @@ impl GameRuntime {
     /// Com `clear=true`, os bits observados são consumidos; com `false`,
     /// permanecem latched. O runtime não executa handlers dentro da espera.
     pub fn wait_irq(&self, mask: IrqMask, clear: bool) -> Result<IrqMask, GameRuntimeError> {
-        self.irq_wait_queue
+        let observed = self
+            .irq_wait_queue
             .wait_for_any(mask, clear)
-            .map_err(GameRuntimeError::IrqWait)
+            .map_err(GameRuntimeError::IrqWait)?;
+        if clear {
+            os_irq_ffi::clear_host_irq_check_flags(mask).map_err(GameRuntimeError::IrqWait)?;
+        }
+        Ok(observed)
     }
 
     /// Solicita uma transição de fase.
