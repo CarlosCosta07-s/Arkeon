@@ -11,6 +11,7 @@ pub mod frame_clock;
 pub mod frame_driver;
 pub mod frame_pacer;
 pub mod guest_archive;
+pub mod guest_file;
 pub mod guest_memory;
 pub mod host_fs;
 pub mod host_fs_session;
