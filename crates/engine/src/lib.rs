@@ -676,7 +676,7 @@ mod tests {
 
     #[test]
     fn runtime_frame_tick_is_independent_from_subframe_os_tick() {
-        let runtime = GameRuntime::new();
+        let mut runtime = GameRuntime::new();
         runtime.signal_vblank(IrqMask::new(1)).unwrap();
         let frame_tick = runtime.frame_tick();
 
