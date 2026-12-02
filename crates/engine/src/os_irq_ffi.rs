@@ -558,6 +558,47 @@ mod tests {
     }
 
     #[test]
+    fn runtime_polls_timer3_overflows_and_retries_masked_pending_irq() {
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let timer3 = IrqMask::new(super::OS_IE_TIMER3);
+        let previous_mask = super::OS_SetIrqMask(0);
+        let previous_ime = super::OS_DisableIrq();
+        let runtime = crate::GameRuntime::new();
+
+        super::OS_InitIrqTable();
+        super::OS_ClearIrqCheckFlag(super::OS_IE_TIMER3);
+        crate::timer3_ffi::Timer_Start();
+
+        assert_eq!(runtime.poll_host_timer3_irq(), Ok(false));
+        std::thread::sleep(Duration::from_millis(140));
+
+        // The elapsed overflow remains latched while IME is disabled.
+        assert_eq!(runtime.poll_host_timer3_irq(), Ok(false));
+        assert!(!runtime.pending_irq_check_flags().intersects(timer3));
+        assert!(!super::get_host_irq_check_flags().intersects(timer3));
+
+        super::OS_EnableIrq();
+        assert_eq!(runtime.poll_host_timer3_irq(), Ok(true));
+        assert!(runtime.pending_irq_check_flags().intersects(timer3));
+        assert!(super::get_host_irq_check_flags().intersects(timer3));
+
+        // A repeated poll does not manufacture a duplicate interrupt.
+        assert_eq!(runtime.poll_host_timer3_irq(), Ok(false));
+        runtime.clear_irq_check_flags(timer3).unwrap();
+
+        // A later 16-bit overflow uses the handler re-registered by the first one.
+        std::thread::sleep(Duration::from_millis(140));
+        assert_eq!(runtime.poll_host_timer3_irq(), Ok(true));
+        assert!(runtime.pending_irq_check_flags().intersects(timer3));
+        assert!(super::get_host_irq_check_flags().intersects(timer3));
+        assert!(super::OS_GetIrqFunction(super::OS_IE_TIMER3).is_some());
+
+        runtime.clear_irq_check_flags(timer3).unwrap();
+        super::OS_RestoreIrq(previous_ime);
+        super::OS_SetIrqMask(previous_mask);
+        super::OS_InitIrqTable();
+    }
+    #[test]
     fn game_runtime_publishes_events_to_the_c_compatibility_queue() {
         let mask = IrqMask::new(1 << 27);
         let _ = clear_host_irq_check_flags(mask);

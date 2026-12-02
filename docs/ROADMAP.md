@@ -73,7 +73,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Implementar a ponte C host de `OS_InitTick`, `OS_IsTickAvailable`, `OS_GetTick` e `OS_GetTickLo`, com origem monotônica global e fixture C/Rust.
 - [x] Exportar a ABI C de `Timer_Start`, `Timer_GetCurrentTimestamp`, `Timer_TicksToMilliSeconds` e `Timer_TicksToSeconds`, usando o epoch monotônico `Timer3Clock`; `Timer_Start` registra o handler Timer 3, habilita a máscara IE e a callback host sinaliza/re-registra após cada dispatch one-shot. Fixture C/Rust valida assinaturas, monotonicidade, reinício, mask e conversões.
 - [x] Expor `GameRuntime::deliver_timer3_overflow` como entrada de overflow confirmado pelo adaptador: aplicar gates IE/IME, despachar a callback C e acordar waiters Rust da sessão; teste cobre bloqueio por IME/IE e re-registro one-shot.
-- [ ] Implementar o produtor temporizado de Timer 3 da plataforma e validar pausa/retomada; ainda não há evento automático nem timer físico.
+- [x] Implementar polling de overflow Timer 3 sobre a mesma origem monotônica da ABI C; manter um evento pendente enquanto IE/IME bloqueiam a entrega e coalescer overflows adicionais.
+- [ ] Integrar o polling ao loop de eventos da janela/plataforma e definir a política de pausa/retomada; ainda não existe uma janela nem um produtor em background.
 - [ ] Definir o ponto de despacho do scheduler, política de callbacks/reentrância e integração com os serviços de mods; não atribuir a fila a uma API do NitroSDK sem uso confirmado.
 - [ ] Serviços de arquivos e acesso aos dados locais.
 - [ ] Interrupções, IPC e estados necessários para o caminho de boot.

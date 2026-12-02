@@ -23,12 +23,13 @@ A rotina `UpdateTimer` incrementa a parte alta, trata a flag de reinício condic
 - `counter_low()` expõe os 16 bits baixos.
 - `overflow_count()` expõe a parte alta, equivalente ao número acumulado de passagens pelo limite de 16 bits.
 - Uma amostra regressiva é rejeitada sem modificar o estado aceito.
+- `Timer3OverflowTracker` observa a parte alta do contador e mantém um único evento pendente até o dispatcher aceitá-lo. Overflows adicionais durante a pendência coalescem, como uma flag IF de hardware.
 - O handler C `UpdateTimer` tem equivalente host: marca `OS_IE_TIMER3` em `OS_SetIrqCheckFlag` e registra novamente seu ponteiro depois que o dispatcher consome o registro one-shot.
 - `GameRuntime::deliver_timer3_overflow` é a entrada do adaptador de plataforma: recebe um overflow já confirmado, passa pelo dispatcher host com gates IE/IME e publica o evento na fila da sessão Rust. O handler C continua sinalizando a fila global e registrando novamente a si mesmo.
 - `Timer_TicksToMilliSeconds(u64)` e `Timer_TicksToSeconds(u64)` estão exportadas em C. As conversões usam a razão `ticks * 64 * unidade / 33.513.982`, divisão inteira para baixo e intermediário de 128 bits; resultados além de `u64` são saturados no host.
 - Amostrar antes de iniciar retorna `NotStarted`; reiniciar zera ambas as partes.
 
-O `GameRuntime` possui uma instância independente desse relógio e expõe `start_timer3`, `sample_timer3_timestamp` e variantes que recebem `HostMonotonicClock`. O epoch do Timer 3 não é compartilhado com o epoch global usado por `OS_GetTick`.
+O `GameRuntime` possui uma instância independente para amostragem direta e expõe `start_timer3`, `sample_timer3_timestamp` e variantes que recebem `HostMonotonicClock`. Para os eventos da ABI C, `GameRuntime::poll_host_timer3_irq` consulta a mesma instância global iniciada por `Timer_Start`, despacha o handler C e publica a interrupção na fila Rust da sessão. O epoch do Timer 3 permanece separado do epoch global usado por `OS_GetTick`.
 
 As conversões seguem a unidade documentada pelo NitroSDK — um tick representa 1/64 do clock do sistema — e são cobertas por chamada C/Rust. O cálculo host usa intermediário de 128 bits e satura para `u64::MAX`, o que evita wraparound em entradas extremas; isso é deliberadamente mais seguro que executar uma macro host de 64 bits suscetível a overflow. A assinatura e a largura da ABI são compatíveis com `include/timer.h`; ainda não foi feita comparação binária com a expansão do macro do compilador de referência.
 
@@ -65,11 +66,11 @@ A suíte cobre:
 
 ## Limites explícitos
 
-O modelo usa tempo monotônico do host para calcular o valor lógico; não cria registradores DS nem programa TM3CNT físico. `Timer_Start` registra uma callback C compatível e habilita a máscara lógica; quando o adaptador detecta um overflow real, ele chama `GameRuntime::deliver_timer3_overflow`; o dispatcher aplica IE/IME, a callback sinaliza `OS_IE_TIMER3` e se registra novamente, e a fila da sessão Rust também é acordada. Ainda não existe um produtor temporizado de plataforma que gere esses eventos automaticamente. A correção de corrida entre registrador baixo e IRQ é representada pelo cálculo monotônico total, não pela leitura real de IF/TM3CNT.
+O modelo usa tempo monotônico do host para calcular o valor lógico; não cria registradores DS nem programa TM3CNT físico. `Timer_Start` registra uma callback C compatível e habilita a máscara lógica. A plataforma pode entregar um overflow confirmado por `GameRuntime::deliver_timer3_overflow` ou consultar a origem C com `GameRuntime::poll_host_timer3_irq`. O polling deriva o overflow do mesmo `Timer3Clock` usado por `Timer_GetCurrentTimestamp`, aplica IE/IME e mantém um único evento pendente enquanto a entrega estiver bloqueada. Depois da entrega, a callback sinaliza `OS_IE_TIMER3` e se registra novamente; a fila da sessão Rust também é acordada. Esse produtor é dirigido por polling: ainda não existe uma janela ou loop de eventos de plataforma que o chame automaticamente. A correção de corrida entre registrador baixo e IRQ é representada pelo cálculo monotônico total, não pela leitura real de IF/TM3CNT.
 
 Ainda faltam:
 
-1. produtor de eventos Timer 3 da plataforma hospedeira, ligado ao dispatcher e ao ciclo de vida (pausa/retomada);
+1. integrar `poll_host_timer3_irq` ao futuro loop de eventos da plataforma e definir a política de pausa/retomada;
 2. comparação com execuções reais/fixtures do hardware, incluindo o momento de overflow e o efeito de pausar/retomar.
 
 Nenhuma ROM, firmware, save ou dado extraído é necessário para estes testes.

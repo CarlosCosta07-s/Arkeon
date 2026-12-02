@@ -430,6 +430,24 @@ impl GameRuntime {
             .map_err(GameRuntimeError::IrqWait)?;
         Ok(true)
     }
+    /// Polls the Timer_Start clock for elapsed Timer 3 overflows.
+    ///
+    /// Call this from the future host event loop. The C handler is dispatched
+    /// first (and publishes the global C flag); on successful delivery, this
+    /// session's Rust IRQ waiters receive the same Timer 3 mask.
+    pub fn poll_host_timer3_irq(&self) -> Result<bool, GameRuntimeError> {
+        let delivered = timer3_ffi::poll_host_timer3_irq()
+            .map_err(GameRuntimeError::InvalidTimer3Sample)?;
+        if !delivered {
+            return Ok(false);
+        }
+
+        self.irq_wait_queue
+            .signal(IrqMask::new(os_irq_ffi::OS_IE_TIMER3))
+            .map_err(GameRuntimeError::IrqWait)?;
+        Ok(true)
+    }
+
     /// Consulta as flags de IRQ pendentes sem consumi-las.
     #[must_use]
     pub fn pending_irq_check_flags(&self) -> IrqMask {

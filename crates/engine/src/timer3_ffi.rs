@@ -7,16 +7,20 @@
 
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
+use arkeon_ds_services::IrqMask;
+
 use crate::os_irq_ffi::{
-    OS_EnableIrqMask, OS_IE_TIMER3, OS_SetIrqCheckFlag, OS_SetIrqFunction, OsIrqFunction,
+    dispatch_host_irq, OS_EnableIrqMask, OS_IE_TIMER3, OS_SetIrqCheckFlag, OS_SetIrqFunction,
+    OsIrqFunction,
 };
 use crate::os_tick::HostMonotonicClock;
-use crate::timer3::Timer3Clock;
+use crate::timer3::{Timer3Clock, Timer3ClockError, Timer3OverflowTracker};
 
 #[derive(Debug, Default)]
 struct GlobalTimer3 {
     source: Option<HostMonotonicClock>,
     clock: Timer3Clock,
+    overflow_tracker: Timer3OverflowTracker,
     uninitialized_reads: u64,
 }
 
@@ -24,6 +28,7 @@ impl GlobalTimer3 {
     fn start(&mut self) {
         let source = HostMonotonicClock::new();
         self.clock.start(source.elapsed_nanos());
+        self.overflow_tracker.reset();
         self.source = Some(source);
     }
 
@@ -39,6 +44,29 @@ impl GlobalTimer3 {
         self.clock
             .sample(elapsed_nanos)
             .unwrap_or_else(|_| self.clock.timestamp().unwrap_or(0))
+    }
+
+    fn poll_irq_at(&mut self, monotonic_nanos: u64) -> Result<bool, Timer3ClockError> {
+        let timestamp = self.clock.sample(monotonic_nanos)?;
+        self.overflow_tracker.observe(timestamp >> 16);
+        if !self.overflow_tracker.is_pending() {
+            return Ok(false);
+        }
+
+        let timer3_mask = IrqMask::new(OS_IE_TIMER3);
+        let delivered = dispatch_host_irq(timer3_mask).intersects(timer3_mask);
+        if delivered {
+            self.overflow_tracker.mark_delivered();
+        }
+        Ok(delivered)
+    }
+
+    fn poll_irq(&mut self) -> Result<bool, Timer3ClockError> {
+        let Some(elapsed_nanos) = self.source.as_ref().map(HostMonotonicClock::elapsed_nanos)
+        else {
+            return Err(Timer3ClockError::NotStarted);
+        };
+        self.poll_irq_at(elapsed_nanos)
     }
 }
 
@@ -69,6 +97,19 @@ pub extern "C" fn Timer_Start() {
     global_state().start();
     OS_SetIrqFunction(OS_IE_TIMER3, Some(timer3_irq_handler as OsIrqFunction));
     OS_EnableIrqMask(OS_IE_TIMER3);
+}
+
+/// Polls the C ABI Timer 3 clock and dispatches an elapsed overflow when enabled.
+///
+/// The platform event loop should call this method regularly. A single pending
+/// event is retained while IE or IME blocks dispatch; repeated overflows while
+/// pending coalesce, matching the hardware interrupt-flag bit.
+///
+/// Returns Ok(true) only when the dispatcher accepts a Timer 3 IRQ, Ok(false)
+/// when no overflow is due or the logical IRQ gates block delivery, and
+/// Err(NotStarted) if Timer_Start has not established the timer epoch.
+pub fn poll_host_timer3_irq() -> Result<bool, Timer3ClockError> {
+    global_state().poll_irq()
 }
 
 /// Retorna o timestamp de 64 bits do Timer 3.

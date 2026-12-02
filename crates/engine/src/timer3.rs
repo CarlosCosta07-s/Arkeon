@@ -154,9 +154,59 @@ impl Timer3Clock {
     }
 }
 
+/// Tracks Timer 3 counter overflows until the host dispatcher accepts one IRQ.
+///
+/// The DS interrupt flag is a bit, not a queue: additional overflows while the
+/// bit is pending coalesce into the same interrupt. The platform poller resets
+/// this tracker whenever Timer_Start establishes a new timer epoch.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Timer3OverflowTracker {
+    observed_overflows: u64,
+    pending: bool,
+}
+
+impl Timer3OverflowTracker {
+    /// Creates a tracker at overflow count zero with no pending interrupt.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            observed_overflows: 0,
+            pending: false,
+        }
+    }
+
+    /// Resets the tracker for a newly started Timer 3 epoch.
+    pub fn reset(&mut self) {
+        *self = Self::new();
+    }
+
+    /// Observes the cumulative overflow count and latches a new pending IRQ.
+    ///
+    /// Returns whether an interrupt is pending. If more than one overflow has
+    /// occurred before delivery, they coalesce as one pending hardware flag.
+    #[must_use]
+    pub fn observe(&mut self, overflow_count: u64) -> bool {
+        if overflow_count > self.observed_overflows {
+            self.observed_overflows = overflow_count;
+            self.pending = true;
+        }
+        self.pending
+    }
+
+    /// Returns whether the most recently observed overflow is still pending.
+    #[must_use]
+    pub const fn is_pending(&self) -> bool {
+        self.pending
+    }
+
+    /// Clears the pending bit after the host dispatcher accepts the IRQ.
+    pub fn mark_delivered(&mut self) {
+        self.pending = false;
+    }
+}
 #[cfg(test)]
 mod tests {
-    use super::{Timer3Clock, Timer3ClockError};
+    use super::{Timer3Clock, Timer3ClockError, Timer3OverflowTracker};
 
     #[test]
     fn timer_must_be_started_before_sampling() {
@@ -243,5 +293,30 @@ mod tests {
         assert_eq!(Timer3Clock::ticks_to_milliseconds(523_656), 1_000);
         assert_eq!(Timer3Clock::ticks_to_seconds(523_655), 0);
         assert_eq!(Timer3Clock::ticks_to_seconds(523_656), 1);
+    }
+    #[test]
+    fn overflow_tracker_coalesces_events_until_dispatch_accepts_one() {
+        let mut tracker = Timer3OverflowTracker::new();
+
+        assert!(!tracker.observe(0));
+        assert!(tracker.observe(1));
+        assert!(tracker.observe(3));
+        assert!(tracker.is_pending());
+
+        tracker.mark_delivered();
+        assert!(!tracker.is_pending());
+        assert!(!tracker.observe(3));
+        assert!(tracker.observe(4));
+    }
+
+    #[test]
+    fn overflow_tracker_resets_for_a_new_timer_epoch() {
+        let mut tracker = Timer3OverflowTracker::new();
+        assert!(tracker.observe(8));
+        tracker.mark_delivered();
+
+        tracker.reset();
+        assert!(!tracker.observe(0));
+        assert!(tracker.observe(1));
     }
 }
