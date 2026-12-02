@@ -10,7 +10,10 @@ use std::fmt::{self, Display, Formatter};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::Range;
 
-use crate::{HeaderError, NDS_HEADER_LENGTH, NdsHeader};
+use crate::{
+    HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE,
+    NdsHeader, NdsOverlayTable, NdsOverlayTableError, OverlayProcessor,
+};
 
 const FAT_ENTRY_SIZE: usize = 8;
 const DIRECTORY_ENTRY_SIZE: usize = 8;
@@ -25,6 +28,22 @@ pub enum NitroFsError {
     Io(io::Error),
     /// O cabeçalho do cartucho não pôde ser validado.
     Header(HeaderError),
+    /// Uma tabela de overlays não possui tamanho múltiplo de 32 ou excede o limite.
+    InvalidOverlayTableSize {
+        /// Processador dono da tabela.
+        processor: OverlayProcessor,
+        /// Tamanho declarado em bytes.
+        size: u32,
+    },
+    /// Duas tabelas declaradas pelo cabeçalho ocupam a mesma região da ROM.
+    OverlappingTables {
+        /// Primeira tabela sobreposta.
+        first: &'static str,
+        /// Segunda tabela sobreposta.
+        second: &'static str,
+    },
+    /// Um registro de overlay é inconsistente com a FAT ou com a RAM.
+    OverlayTable(NdsOverlayTableError),
     /// Uma tabela está fora dos limites da imagem.
     InvalidTableRange {
         /// Nome da tabela inválida.
@@ -105,6 +124,14 @@ impl Display for NitroFsError {
         match self {
             Self::Io(error) => write!(formatter, "erro de I/O do cartucho: {error}"),
             Self::Header(error) => write!(formatter, "cabeçalho NDS inválido: {error}"),
+            Self::InvalidOverlayTableSize { processor, size } => write!(
+                formatter,
+                "tabela de overlays {processor} possui tamanho inválido: {size} bytes"
+            ),
+            Self::OverlappingTables { first, second } => {
+                write!(formatter, "tabelas {first} e {second} se sobrepõem na ROM")
+            }
+            Self::OverlayTable(error) => write!(formatter, "tabela de overlays inválida: {error}"),
             Self::InvalidTableRange {
                 table,
                 offset,
@@ -197,6 +224,7 @@ impl Error for NitroFsError {
         match self {
             Self::Io(error) => Some(error),
             Self::Header(error) => Some(error),
+            Self::OverlayTable(error) => Some(error),
             _ => None,
         }
     }
@@ -211,6 +239,12 @@ impl From<io::Error> for NitroFsError {
 impl From<HeaderError> for NitroFsError {
     fn from(error: HeaderError) -> Self {
         Self::Header(error)
+    }
+}
+
+impl From<NdsOverlayTableError> for NitroFsError {
+    fn from(error: NdsOverlayTableError) -> Self {
+        Self::OverlayTable(error)
     }
 }
 
@@ -283,6 +317,8 @@ pub struct NitroFs<R> {
     header: NdsHeader,
     image_size: u64,
     fat_entries: Vec<FileExtent>,
+    arm9_overlays: NdsOverlayTable,
+    arm7_overlays: NdsOverlayTable,
     files: Vec<NitroFile>,
     by_path: BTreeMap<String, usize>,
     by_id: Vec<Option<usize>>,
@@ -325,18 +361,54 @@ impl<R: Read + Seek> NitroFs<R> {
             ..u64::from(header.fnt_offset()) + u64::from(header.fnt_size());
         let fat_range = u64::from(header.fat_offset())
             ..u64::from(header.fat_offset()) + u64::from(header.fat_size());
-        if ranges_overlap(&fnt_range, &fat_range) {
-            return Err(NitroFsError::InvalidTableRange {
-                table: "FNT/FAT sobrepostas",
-                offset: header.fat_offset(),
-                size: header.fat_size(),
-                image_size,
-            });
+        let arm9_overlay_range = optional_overlay_table_range(
+            OverlayProcessor::Arm9,
+            header.arm9_overlay_offset(),
+            header.arm9_overlay_size(),
+            image_size,
+        )?;
+        let arm7_overlay_range = optional_overlay_table_range(
+            OverlayProcessor::Arm7,
+            header.arm7_overlay_offset(),
+            header.arm7_overlay_size(),
+            image_size,
+        )?;
+
+        let mut table_ranges = vec![("FNT", fnt_range), ("FAT", fat_range)];
+        if let Some(range) = arm9_overlay_range {
+            table_ranges.push(("ARM9 overlays", range));
+        }
+        if let Some(range) = arm7_overlay_range {
+            table_ranges.push(("ARM7 overlays", range));
+        }
+        for first in 0..table_ranges.len() {
+            for second in (first + 1)..table_ranges.len() {
+                if ranges_overlap(&table_ranges[first].1, &table_ranges[second].1) {
+                    return Err(NitroFsError::OverlappingTables {
+                        first: table_ranges[first].0,
+                        second: table_ranges[second].0,
+                    });
+                }
+            }
         }
 
         let fnt = read_region(&mut reader, header.fnt_offset(), header.fnt_size())?;
         let fat = read_region(&mut reader, header.fat_offset(), header.fat_size())?;
         let fat_entries = parse_fat(&fat, image_size)?;
+        let arm9_overlays = read_overlay_table(
+            &mut reader,
+            OverlayProcessor::Arm9,
+            header.arm9_overlay_offset(),
+            header.arm9_overlay_size(),
+            fat_entries.len(),
+        )?;
+        let arm7_overlays = read_overlay_table(
+            &mut reader,
+            OverlayProcessor::Arm7,
+            header.arm7_overlay_offset(),
+            header.arm7_overlay_size(),
+            fat_entries.len(),
+        )?;
         let parsed_fnt = parse_fnt(&fnt, &fat_entries)?;
 
         Ok(Self {
@@ -344,6 +416,8 @@ impl<R: Read + Seek> NitroFs<R> {
             header,
             image_size,
             fat_entries,
+            arm9_overlays,
+            arm7_overlays,
             files: parsed_fnt.files,
             by_path: parsed_fnt.by_path,
             by_id: parsed_fnt.by_id,
@@ -354,6 +428,27 @@ impl<R: Read + Seek> NitroFs<R> {
     #[must_use]
     pub const fn header(&self) -> &NdsHeader {
         &self.header
+    }
+
+    /// Retorna a tabela ARM9 validada sem carregar os payloads dos overlays.
+    #[must_use]
+    pub const fn arm9_overlays(&self) -> &NdsOverlayTable {
+        &self.arm9_overlays
+    }
+
+    /// Retorna a tabela ARM7 validada sem carregar os payloads dos overlays.
+    #[must_use]
+    pub const fn arm7_overlays(&self) -> &NdsOverlayTable {
+        &self.arm7_overlays
+    }
+
+    /// Seleciona a tabela de overlays pelo processador.
+    #[must_use]
+    pub const fn overlays(&self, processor: OverlayProcessor) -> &NdsOverlayTable {
+        match processor {
+            OverlayProcessor::Arm9 => &self.arm9_overlays,
+            OverlayProcessor::Arm7 => &self.arm7_overlays,
+        }
     }
 
     /// Retorna o tamanho real da imagem do cartucho.
