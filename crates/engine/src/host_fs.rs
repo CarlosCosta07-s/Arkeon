@@ -1142,6 +1142,8 @@ mod tests {
         let base = synthetic_narc();
         let first_root = TestRoot::new();
         let second_root = TestRoot::new();
+        fs::create_dir_all(first_root.path().join("a.b")).expect("diretório do primeiro mod");
+        fs::create_dir_all(second_root.path().join("a.b")).expect("diretório do segundo mod");
         fs::write(first_root.path().join("a.b/1.bin"), b"first-member")
             .expect("primeiro override");
         fs::write(second_root.path().join("a.b/1.bin"), b"second-member")
