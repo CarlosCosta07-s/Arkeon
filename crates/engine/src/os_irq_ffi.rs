@@ -71,18 +71,37 @@ pub fn clear_host_irq_check_flags(mask: IrqMask) -> Result<IrqMask, IrqWaitError
 /// A flag que acorda a chamada permanece pendente após o retorno, como no
 /// contrato NitroSDK. O bloqueio é feito pela Condvar do host; não há troca
 /// explícita pelo scheduler Nitro.
+fn record_clear_wait(mask: IrqMask) {
+    let mut bits = mask.bits();
+    while bits != 0 {
+        let bit = bits.trailing_zeros() as usize;
+        CLEAR_WAIT_CALLS[bit].fetch_add(1, Ordering::Release);
+        bits &= bits - 1;
+    }
+}
+
+/// Waits for a matching flag, optionally clearing only the previous flag first.
+///
+/// OS_WaitIrq leaves a newly-set check flag pending after returning, while
+/// OS_WaitVBlankIntr consumes the flag it returns on. The separate helper
+/// below models that single-consumer VBlank behavior.
 pub fn wait_host_irq(mask: IrqMask, clear: bool) -> Result<IrqMask, IrqWaitError> {
     if clear {
         host_irq_queue().clear(mask)?;
-        let mut bits = mask.bits();
-        while bits != 0 {
-            let bit = bits.trailing_zeros() as usize;
-            CLEAR_WAIT_CALLS[bit].fetch_add(1, Ordering::Release);
-            bits &= bits - 1;
-        }
+        record_clear_wait(mask);
     }
 
     host_irq_queue().wait_for_any(mask, false)
+}
+
+/// Waits for a fresh flag and consumes the event that releases this waiter.
+///
+/// This is used by OS_WaitVBlankIntr: one thread consumes one VBlank check flag,
+/// so other concurrent waiters remain blocked until a subsequent VBlank.
+pub fn wait_host_irq_consuming(mask: IrqMask) -> Result<IrqMask, IrqWaitError> {
+    host_irq_queue().clear(mask)?;
+    record_clear_wait(mask);
+    host_irq_queue().wait_for_any(mask, true)
 }
 
 /// Número de chamadas com limpeza prévia para a primeira fonte da máscara.
@@ -146,7 +165,7 @@ pub extern "C" fn OS_SetIrqCheckFlag(intr: u32) {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_WaitVBlankIntr() {
-    if wait_host_irq(IrqMask::new(OS_IE_V_BLANK), true).is_err() {
+    if wait_host_irq_consuming(IrqMask::new(OS_IE_V_BLANK)).is_err() {
         INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
     }
 }
