@@ -387,7 +387,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
             .archives
             .register_main_rom(guest_token, self.session_key)?;
         let archive = FsArchiveWire {
-            name: FsArchiveNameWire { bytes: *b"rom\\0" },
+            name: FsArchiveNameWire { bytes: *b"rom\0" },
             flag: FS_ARCHIVE_FLAG_REGISTER,
             ..FsArchiveWire::default()
         };
@@ -714,7 +714,9 @@ mod tests {
         PlatinumHeapTableState,
     };
 
-    use super::{NitroFsArchiveSession, NitroFsArchiveSessionError};
+    use super::{
+        GuestArchiveAccessError, NitroFsArchiveSession, NitroFsArchiveSessionError,
+    };
 
     fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
         bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
@@ -820,7 +822,9 @@ mod tests {
 
     #[test]
     fn register_main_rom_wire_writes_registered_archive_to_guest_memory() {
-        use arkeon_pokeplatinum::{FS_ARCHIVE_FLAG_REGISTER, FsArchiveWire};
+        use arkeon_pokeplatinum::{
+            FS_ARCHIVE_FLAG_REGISTER, FsArchiveNameWire, FsArchiveWire,
+        };
 
         use crate::guest_memory::{GuestAddress, GuestMemoryMap};
 
@@ -843,7 +847,7 @@ mod tests {
             crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get()))
                 .unwrap(),
             FsArchiveWire {
-                name: FsArchiveNameWire { bytes: *b"rom\\0" },
+                name: FsArchiveNameWire { bytes: *b"rom\0" },
                 flag: FS_ARCHIVE_FLAG_REGISTER,
                 ..FsArchiveWire::default()
             }
