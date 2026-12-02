@@ -127,12 +127,16 @@ impl FramePacer {
                 current_nanos: now_nanos,
             });
         }
-        self.last_observed_nanos = now_nanos;
-
+        let next_issued_frame = self
+            .issued_frames
+            .checked_add(1)
+            .ok_or(FramePacerError::FrameCounterExhausted)?;
         let mut next_epoch_frame = self
             .epoch_frame
             .checked_add(1)
             .ok_or(FramePacerError::FrameCounterExhausted)?;
+
+        self.last_observed_nanos = now_nanos;
         let mut deadline = self.deadline_for_epoch_frame(next_epoch_frame)?;
         let mut resynchronized = false;
 
@@ -152,10 +156,7 @@ impl FramePacer {
         }
 
         self.epoch_frame = next_epoch_frame;
-        self.issued_frames = self
-            .issued_frames
-            .checked_add(1)
-            .ok_or(FramePacerError::FrameCounterExhausted)?;
+        self.issued_frames = next_issued_frame;
 
         Ok(FrameDeadline {
             frame_number: self.issued_frames,
@@ -189,7 +190,7 @@ impl FramePacer {
     }
 }
 
-/// Duração de frame frames, arredondada a partir da fração exata do hardware.
+/// Duração de N frames, arredondada a partir da fração exata do hardware.
 #[must_use]
 pub fn rounded_frame_nanos(frame: u64) -> u128 {
     (u128::from(frame) * PERIOD_NUMERATOR + PERIOD_DENOMINATOR / 2) / PERIOD_DENOMINATOR
