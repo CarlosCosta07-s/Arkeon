@@ -234,6 +234,23 @@ impl GameRuntime {
         self.os_tick_clock.current_tick()
     }
 
+    /// Informa se o relógio OS Tick foi inicializado nesta sessão.
+    ///
+    /// Corresponde ao estado observável de OS_IsTickAvailable.
+    #[must_use]
+    pub const fn os_tick_available(&self) -> bool {
+        self.os_tick_clock.current_tick().is_some()
+    }
+
+    /// Retorna o tick atual ou informa que OS_InitTick ainda não foi chamado.
+    ///
+    /// O método Rust preserva o pré-requisito do NitroSDK em vez de devolver
+    /// silenciosamente um valor quando o relógio não está disponível.
+    pub fn get_os_tick(&self) -> Result<u64, GameRuntimeError> {
+        self.os_tick()
+            .ok_or(GameRuntimeError::OsTickNotInitialized)
+    }
+
     /// Inicia ou reinicia o Timer 3 a partir de uma amostra monotônica.
     ///
     /// A origem é independente da origem global de `OS_GetTick`, como em
@@ -639,6 +656,20 @@ mod tests {
             .transition_to(EnginePhase::LoadingGameData)
             .expect("preparação de dados");
         runtime
+    }
+
+    #[test]
+    fn runtime_exposes_os_tick_availability_and_checked_getter() {
+        let mut runtime = GameRuntime::new();
+        assert!(!runtime.os_tick_available());
+        assert_eq!(
+            runtime.get_os_tick(),
+            Err(GameRuntimeError::OsTickNotInitialized)
+        );
+
+        runtime.sample_os_tick(500).unwrap();
+        assert!(runtime.os_tick_available());
+        assert_eq!(runtime.get_os_tick(), Ok(0));
     }
 
     #[test]
