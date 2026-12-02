@@ -37,9 +37,10 @@ O crate `arkeon-ffi-probe` agora compila uma fixture C independente em `src/time
 - retorno C de timestamp de 64 bits;
 - composição `(high & 0x0000FFFFFFFFFFFF) << 16 | low`;
 - extração C da parte alta e da parte baixa;
+- ajuste da parte alta quando a flag de IRQ está pendente e o bit 15 do contador baixo está limpo, conforme a condição de `CalculateCurrentTimestamp`;
 - igualdade entre a composição C e timestamps amostrados pelo `Timer3Clock`, inclusive depois de cruzar o limite de 16 bits.
 
-A fixture é uma implementação de teste original baseada na expressão visível em `CalculateCurrentTimestamp`; ela não importa headers nem binários do NitroSDK. Ela não verifica o registrador de IRQ pendente, o bloqueio/restauração de interrupções, a instalação do handler ou o ABI oficial de `Timer_Start`/`Timer_GetCurrentTimestamp`.
+A fixture é uma implementação de teste original baseada na expressão visível em `CalculateCurrentTimestamp`; ela não importa headers nem binários do NitroSDK. Ela verifica a lógica booleana da correção para flag pendente, mas não lê o registrador real de IRQ, não bloqueia/restaura interrupções, não instala handlers e não declara o ABI oficial de `Timer_Start`/`Timer_GetCurrentTimestamp`.
 
 As macros do SDK para conversão de ticks são documentadas como macros com cálculo interno de 64 bits nas variantes sem sufixo `32`, mas a fórmula exata/ordem de operações precisa ser confirmada a partir dos headers/compilador de referência antes de substituir as conversões host ou afirmar equivalência binária. Portanto, os métodos host de conversão permanecem aproximações matemáticas documentadas, não um contrato NitroSDK confirmado.
 
@@ -64,7 +65,7 @@ Ainda faltam:
 
 1. probe de referência para a fórmula/ordem de operações e arredondamento das macros de conversão do SDK;
 2. símbolos ABI C de `Timer_Start`, `Timer_GetCurrentTimestamp`, `Timer_TicksToMilliSeconds` e `Timer_TicksToSeconds`;
-3. validação C do ajuste de overflow quando a flag IRQ está pendente, além da integração do produtor real de IRQ Timer 3;
+3. integração do produtor real de IRQ Timer 3 e comparação com execuções reais/fixtures do hardware;
 4. validação da origem e da semântica durante pausa/retomada no ciclo de vida real do jogo.
 
 Nenhuma ROM, firmware, save ou dado extraído é necessário para estes testes.
