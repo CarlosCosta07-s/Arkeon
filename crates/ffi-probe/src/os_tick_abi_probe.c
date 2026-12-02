@@ -109,3 +109,20 @@ int32_t arkeon_os_irq_probe_restore_master(int32_t enable)
 {
     return OS_RestoreIrq(enable);
 }
+
+
+static void arkeon_os_irq_probe_user_handler(void)
+{
+}
+
+int32_t arkeon_os_irq_probe_handler_roundtrip(uint32_t mask)
+{
+    OS_SetIrqFunction(mask, arkeon_os_irq_probe_user_handler);
+    return OS_GetIrqFunction(mask) == arkeon_os_irq_probe_user_handler;
+}
+
+int32_t arkeon_os_irq_probe_init_table(uint32_t mask)
+{
+    OS_InitIrqTable();
+    return OS_GetIrqFunction(mask) != NULL && OS_GetVBlankCount() == 0;
+}
