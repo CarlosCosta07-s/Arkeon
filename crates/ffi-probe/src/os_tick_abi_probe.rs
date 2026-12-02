@@ -19,6 +19,21 @@ pub struct OsTickAbiProbeResult {
     pub low_tick: u16,
 }
 
+/// Result captured by the C test fixture for OS IRQ mask and IME controls.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OsIrqMaskAbiProbeResult {
+    pub initial_mask: u32,
+    pub previous_mask_on_disable: u32,
+    pub mask_after_disable: u32,
+    pub previous_mask_on_enable: u32,
+    pub mask_after_enable: u32,
+    pub previous_mask_on_set: u32,
+    pub final_mask: u32,
+    pub initial_master_enabled: i32,
+    pub previous_master_on_enable: i32,
+    pub previous_master_on_restore: i32,
+}
+
 #[allow(unsafe_code)]
 mod ffi {
     use super::OsTickAbiProbeResult;
@@ -32,6 +47,13 @@ mod ffi {
         fn arkeon_os_irq_probe_get_vblank_count() -> u32;
         fn arkeon_os_irq_probe_get() -> u32;
         fn arkeon_os_irq_probe_clear(mask: u32);
+        fn arkeon_os_irq_probe_get_mask() -> u32;
+        fn arkeon_os_irq_probe_set_mask(mask: u32) -> u32;
+        fn arkeon_os_irq_probe_enable_mask(mask: u32) -> u32;
+        fn arkeon_os_irq_probe_disable_mask(mask: u32) -> u32;
+        fn arkeon_os_irq_probe_enable_master() -> i32;
+        fn arkeon_os_irq_probe_disable_master() -> i32;
+        fn arkeon_os_irq_probe_restore_master(enable: i32) -> i32;
     }
 
     pub(super) fn read(result: &mut OsTickAbiProbeResult) -> i32 {
@@ -72,6 +94,41 @@ mod ffi {
         // SAFETY: the C fixture forwards one fixed-width mask to the C export.
         unsafe { arkeon_os_irq_probe_clear(mask) }
     }
+
+    pub(super) fn get_irq_mask() -> u32 {
+        // SAFETY: the C fixture returns the u32 OS_GetIrqMask value.
+        unsafe { arkeon_os_irq_probe_get_mask() }
+    }
+
+    pub(super) fn set_irq_mask(mask: u32) -> u32 {
+        // SAFETY: the C fixture forwards and returns the fixed-width IRQ mask.
+        unsafe { arkeon_os_irq_probe_set_mask(mask) }
+    }
+
+    pub(super) fn enable_irq_mask(mask: u32) -> u32 {
+        // SAFETY: the C fixture forwards and returns the fixed-width IRQ mask.
+        unsafe { arkeon_os_irq_probe_enable_mask(mask) }
+    }
+
+    pub(super) fn disable_irq_mask(mask: u32) -> u32 {
+        // SAFETY: the C fixture forwards and returns the fixed-width IRQ mask.
+        unsafe { arkeon_os_irq_probe_disable_mask(mask) }
+    }
+
+    pub(super) fn enable_master_irq() -> i32 {
+        // SAFETY: the C fixture returns the BOOL result from OS_EnableIrq.
+        unsafe { arkeon_os_irq_probe_enable_master() }
+    }
+
+    pub(super) fn disable_master_irq() -> i32 {
+        // SAFETY: the C fixture returns the BOOL result from OS_DisableIrq.
+        unsafe { arkeon_os_irq_probe_disable_master() }
+    }
+
+    pub(super) fn restore_master_irq(enable: i32) -> i32 {
+        // SAFETY: the C fixture forwards and returns a 32-bit BOOL.
+        unsafe { arkeon_os_irq_probe_restore_master(enable) }
+    }
 }
 
 /// Runs the C fixture and returns its captured results.
@@ -97,6 +154,34 @@ pub fn run_os_irq_c_probe(mask: u32) -> u32 {
 /// Clears the requested flags by calling OS_ClearIrqCheckFlag from C.
 pub fn clear_os_irq_c_probe(mask: u32) {
     ffi::clear_irq_flags(mask);
+}
+
+/// Runs the mask and IME controls through the C fixture and records prior values.
+pub fn run_os_irq_mask_c_probe(mask: u32) -> OsIrqMaskAbiProbeResult {
+    let initial_mask = ffi::get_irq_mask();
+    let previous_mask_on_disable = ffi::disable_irq_mask(mask);
+    let mask_after_disable = ffi::get_irq_mask();
+    let previous_mask_on_enable = ffi::enable_irq_mask(mask);
+    let mask_after_enable = ffi::get_irq_mask();
+    let previous_mask_on_set = ffi::set_irq_mask(initial_mask);
+    let final_mask = ffi::get_irq_mask();
+
+    let initial_master_enabled = ffi::disable_master_irq();
+    let previous_master_on_enable = ffi::enable_master_irq();
+    let previous_master_on_restore = ffi::restore_master_irq(initial_master_enabled);
+
+    OsIrqMaskAbiProbeResult {
+        initial_mask,
+        previous_mask_on_disable,
+        mask_after_disable,
+        previous_mask_on_enable,
+        mask_after_enable,
+        previous_mask_on_set,
+        final_mask,
+        initial_master_enabled,
+        previous_master_on_enable,
+        previous_master_on_restore,
+    }
 }
 
 /// Executes the C OS_WaitIrq wrapper with the requested clear behavior.
@@ -134,6 +219,25 @@ mod tests {
             std::mem::offset_of!(super::OsTickAbiProbeResult, low_tick),
             24
         );
+    }
+
+    #[test]
+    fn c_mask_and_master_enable_exports_preserve_previous_values() {
+        let marker = 1 << 31;
+        let result = super::run_os_irq_mask_c_probe(marker);
+
+        assert_eq!(result.previous_mask_on_disable, result.initial_mask);
+        assert_eq!(result.mask_after_disable, result.initial_mask & !marker);
+        assert_eq!(
+            result.previous_mask_on_enable,
+            result.mask_after_disable
+        );
+        assert_eq!(result.mask_after_enable, result.mask_after_disable | marker);
+        assert_eq!(result.previous_mask_on_set, result.mask_after_enable);
+        assert_eq!(result.final_mask, result.initial_mask);
+
+        assert_eq!(result.previous_master_on_enable, 0);
+        assert_eq!(result.previous_master_on_restore, 1);
     }
 
     #[test]
