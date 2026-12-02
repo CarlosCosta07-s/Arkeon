@@ -419,7 +419,7 @@ impl NdsHeader {
                 minimum: 8,
             });
         }
-        if self.fat_size % 8 != 0 {
+        if !self.fat_size.is_multiple_of(8) {
             return Err(HeaderError::InvalidImageTableLength {
                 region: "FAT",
                 size: self.fat_size,
@@ -501,7 +501,7 @@ fn validate_optional_image_table(
     if size == 0 {
         return Ok(());
     }
-    if size % entry_size != 0 {
+    if !size.is_multiple_of(entry_size) {
         return Err(HeaderError::InvalidImageTableLength {
             region,
             size,
