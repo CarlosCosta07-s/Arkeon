@@ -407,6 +407,29 @@ impl GameRuntime {
         os_irq_ffi::signal_host_irq_check_flag(mask).map_err(GameRuntimeError::IrqWait)
     }
 
+    /// Entrega um overflow real de Timer 3 produzido pelo adaptador da plataforma.
+    ///
+    /// O adaptador deve chamar este método somente quando sua origem de tempo
+    /// confirmar um overflow. O método não cria um temporizador nem gera eventos
+    /// periódicos; apenas passa o evento pelo dispatcher IE/IME e publica as
+    /// fontes efetivamente entregues na fila IRQ desta sessão. O handler C
+    /// registrado por `Timer_Start` continua responsável pela flag C global.
+    ///
+    /// Retorna `Ok(false)` quando a máscara Timer 3 ou o IME lógico impedem
+    /// a entrega. A origem automática do evento continua sendo responsabilidade
+    /// da camada de plataforma.
+    pub fn deliver_timer3_overflow(&self) -> Result<bool, GameRuntimeError> {
+        let timer3 = IrqMask::new(os_irq_ffi::OS_IE_TIMER3);
+        let delivered = os_irq_ffi::dispatch_host_irq(timer3);
+        if delivered.is_empty() {
+            return Ok(false);
+        }
+
+        self.irq_wait_queue
+            .signal(delivered)
+            .map_err(GameRuntimeError::IrqWait)?;
+        Ok(true)
+    }
     /// Consulta as flags de IRQ pendentes sem consumi-las.
     #[must_use]
     pub fn pending_irq_check_flags(&self) -> IrqMask {
