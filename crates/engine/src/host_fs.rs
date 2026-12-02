@@ -7,13 +7,17 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::{NitroFs, NitroFsError};
 
+static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
+
 /// Handle opaco para um arquivo aberto no host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct HostFileHandle {
+    session_id: u64,
     slot: u32,
     generation: u32,
 }
@@ -80,6 +84,8 @@ pub enum HostFileSystemError {
     },
     /// A tabela de handles atingiu o limite de índices de 32 bits.
     HandleTableExhausted,
+    /// A sequência de identificadores únicos de sessão se esgotou.
+    SessionIdExhausted,
     /// Um arquivo em memória excede o intervalo de 32 bits do contrato DS.
     MemoryFileTooLarge(usize),
     /// Tentativa de gravar em um arquivo originado do cartucho.
@@ -117,6 +123,9 @@ impl Display for HostFileSystemError {
             ),
             Self::HandleTableExhausted => {
                 formatter.write_str("tabela de handles de arquivo esgotada")
+            }
+            Self::SessionIdExhausted => {
+                formatter.write_str("identificadores únicos de sessão de arquivos esgotados")
             }
             Self::MemoryFileTooLarge(size) => {
                 write!(
@@ -159,10 +168,12 @@ struct OpenFile {
 
 struct FileSlot {
     generation: u32,
+    retired: bool,
     file: Option<OpenFile>,
 }
 
 struct HostFileSystemState<R> {
+    session_id: u64,
     nitrofs: NitroFs<R>,
     slots: Vec<FileSlot>,
 }
@@ -178,13 +189,20 @@ pub struct HostFileSystem<R> {
 impl<R: Read + Seek + Send> HostFileSystem<R> {
     /// Cria o serviço sobre um NitroFS que já validou FAT/FNT.
     #[must_use]
-    pub fn new(nitrofs: NitroFs<R>) -> Self {
-        Self {
+    pub fn new(nitrofs: NitroFs<R>) -> Result<Self, HostFileSystemError> {
+        let session_id = NEXT_SESSION_ID
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                current.checked_add(1)
+            })
+            .map_err(|_| HostFileSystemError::SessionIdExhausted)?;
+
+        Ok(Self {
             state: Mutex::new(HostFileSystemState {
+                session_id,
                 nitrofs,
                 slots: Vec::new(),
             }),
-        }
+        })
     }
 
     fn lock(&self) -> MutexGuard<'_, HostFileSystemState<R>> {
@@ -414,15 +432,25 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
     pub fn close(&self, handle: HostFileHandle) -> Result<(), HostFileSystemError> {
         let mut state = self.lock();
         let index = usize::try_from(handle.slot).map_err(|_| HostFileSystemError::InvalidHandle)?;
+        if handle.session_id != state.session_id {
+            return Err(HostFileSystemError::InvalidHandle);
+        }
+
         let Some(slot) = state.slots.get_mut(index) else {
             return Err(HostFileSystemError::InvalidHandle);
         };
-        if slot.generation != handle.generation || slot.file.is_none() {
+        if slot.generation != handle.generation || slot.file.is_none() || slot.retired {
             return Err(HostFileSystemError::InvalidHandle);
         }
 
         slot.file = None;
-        slot.generation = slot.generation.wrapping_add(1).max(1);
+        if let Some(next_generation) = slot.generation.checked_add(1) {
+            slot.generation = next_generation;
+        } else {
+            // Não permita que um handle muito antigo volte a ser válido depois
+            // de wrap-around da geração.
+            slot.retired = true;
+        }
         Ok(())
     }
 
@@ -466,10 +494,11 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
             .slots
             .iter_mut()
             .enumerate()
-            .find(|(_, slot)| slot.file.is_none())
+            .find(|(_, slot)| slot.file.is_none() && !slot.retired)
         {
             slot.file = Some(file);
             return Ok(HostFileHandle {
+                session_id: state.session_id,
                 slot: u32::try_from(index)
                     .map_err(|_| HostFileSystemError::HandleTableExhausted)?,
                 generation: slot.generation,
@@ -480,9 +509,11 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
             .map_err(|_| HostFileSystemError::HandleTableExhausted)?;
         state.slots.push(FileSlot {
             generation: 1,
+            retired: false,
             file: Some(file),
         });
         Ok(HostFileHandle {
+            session_id: state.session_id,
             slot: index,
             generation: 1,
         })
@@ -492,11 +523,14 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
         state: &mut HostFileSystemState<R>,
         handle: HostFileHandle,
     ) -> Result<&mut OpenFile, HostFileSystemError> {
+        if handle.session_id != state.session_id {
+            return Err(HostFileSystemError::InvalidHandle);
+        }
         let index = usize::try_from(handle.slot).map_err(|_| HostFileSystemError::InvalidHandle)?;
         let Some(slot) = state.slots.get_mut(index) else {
             return Err(HostFileSystemError::InvalidHandle);
         };
-        if slot.generation != handle.generation {
+        if slot.generation != handle.generation || slot.retired {
             return Err(HostFileSystemError::InvalidHandle);
         }
         slot.file.as_mut().ok_or(HostFileSystemError::InvalidHandle)
@@ -551,7 +585,7 @@ mod tests {
     fn service() -> HostFileSystem<Cursor<Vec<u8>>> {
         let nitrofs =
             NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
-        HostFileSystem::new(nitrofs)
+        HostFileSystem::new(nitrofs).expect("criar sessão FS")
     }
 
     #[test]
@@ -638,6 +672,26 @@ mod tests {
         assert!(matches!(
             fs.write(handle, b"changed"),
             Err(HostFileSystemError::ReadOnlyFile)
+        ));
+    }
+
+    #[test]
+    fn handles_are_bound_to_the_filesystem_session_that_created_them() {
+        let first_service = service();
+        let second_service = service();
+        let handle = first_service.open_file_id(0).expect("abrir primeiro serviço");
+
+        assert_eq!(
+            first_service.file_length(handle).unwrap(),
+            4
+        );
+        assert!(matches!(
+            second_service.file_length(handle),
+            Err(HostFileSystemError::InvalidHandle)
+        ));
+        assert!(matches!(
+            second_service.close(handle),
+            Err(HostFileSystemError::InvalidHandle)
         ));
     }
 
