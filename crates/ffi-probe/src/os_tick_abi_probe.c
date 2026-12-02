@@ -33,3 +33,18 @@ int32_t arkeon_os_tick_probe_read(ArkeonOsTickProbeResult *result)
 
     return 0;
 }
+
+
+/*
+ * These wrappers deliberately call the exported symbols from C. The mask is
+ * an opaque test value; it does not assign a NitroSDK OS_IE_* numeric value.
+ */
+void arkeon_os_irq_probe_signal(uint32_t mask)
+{
+    OS_SetIrqCheckFlag(mask);
+}
+
+void arkeon_os_irq_probe_wait(int32_t clear, uint32_t mask)
+{
+    OS_WaitIrq(clear, mask);
+}
