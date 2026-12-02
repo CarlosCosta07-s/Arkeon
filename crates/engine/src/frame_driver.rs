@@ -73,7 +73,9 @@ impl<E: Display> Display for FrameDriverError<E> {
                 formatter,
                 "sequência de frames divergente: esperado {expected}, confirmado {actual}"
             ),
-            Self::Render(error) => write!(formatter, "falha ao renderizar frame confirmado: {error}"),
+            Self::Render(error) => {
+                write!(formatter, "falha ao renderizar frame confirmado: {error}")
+            },
         }
     }
 }
