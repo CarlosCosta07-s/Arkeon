@@ -41,6 +41,7 @@ name = "arkeon-ffi-probe"
 version = "0.1.0"
 dependencies = [
  "arkeon-ds-services",
+ "arkeon-engine",
  "cc",
 ]
 
