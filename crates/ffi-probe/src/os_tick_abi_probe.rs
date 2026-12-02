@@ -27,6 +27,7 @@ mod ffi {
         fn arkeon_os_tick_probe_read(result: *mut OsTickAbiProbeResult) -> i32;
         fn arkeon_os_irq_probe_signal(mask: u32);
         fn arkeon_os_irq_probe_wait(clear: i32, mask: u32);
+        fn arkeon_os_irq_probe_wait_vblank();
         fn arkeon_os_irq_probe_get() -> u32;
         fn arkeon_os_irq_probe_clear(mask: u32);
     }
@@ -47,6 +48,11 @@ mod ffi {
         // SAFETY: both arguments match the documented fixed-width host ABI;
         // the fixture calls OS_WaitIrq and retains no references.
         unsafe { arkeon_os_irq_probe_wait(clear, mask) }
+    }
+
+    pub(super) fn wait_vblank() {
+        // SAFETY: this zero-argument wrapper calls the matching C export.
+        unsafe { arkeon_os_irq_probe_wait_vblank() }
     }
 
     pub(super) fn get_irq_flags() -> u32 {
@@ -90,13 +96,18 @@ pub fn run_os_irq_c_wait_probe(clear: bool, mask: u32) {
     ffi::wait_irq(if clear { 1 } else { 0 }, mask);
 }
 
+/// Calls the zero-argument OS_WaitVBlankIntr export through the C fixture.
+pub fn run_os_vblank_c_probe() {
+    ffi::wait_vblank();
+}
+
 #[cfg(test)]
 mod tests {
     use super::{clear_os_irq_c_probe, run_os_irq_c_probe, run_os_tick_c_probe};
     use arkeon_ds_services::IrqMask;
     use arkeon_engine::os_irq_ffi::{
         clear_host_irq_check_flags, host_irq_clear_wait_call_count,
-        pending_host_irq_check_flags, signal_host_irq_check_flag,
+        pending_host_irq_check_flags, signal_host_irq_check_flag, OS_IE_V_BLANK,
     };
     use std::thread;
     use std::time::{Duration, Instant};
@@ -126,6 +137,29 @@ mod tests {
 
         clear_os_irq_c_probe(mask.bits());
         assert!(!pending_host_irq_check_flags().intersects(mask));
+    }
+
+    #[test]
+    fn c_wait_vblank_intr_waits_for_a_fresh_vblank_flag() {
+        let mask = IrqMask::new(OS_IE_V_BLANK);
+        let _ = clear_host_irq_check_flags(mask);
+        signal_host_irq_check_flag(mask).expect("VBlank anterior");
+        let previous_waits = host_irq_clear_wait_call_count();
+
+        let waiter = thread::spawn(super::run_os_vblank_c_probe);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while host_irq_clear_wait_call_count() == previous_waits {
+            assert!(Instant::now() < deadline, "OS_WaitVBlankIntr C não iniciou");
+            thread::yield_now();
+        }
+
+        assert!(!pending_host_irq_check_flags().intersects(mask));
+        signal_host_irq_check_flag(mask).expect("novo VBlank");
+        waiter.join().expect("waiter de VBlank C");
+        assert!(pending_host_irq_check_flags().intersects(mask));
+
+        clear_host_irq_check_flags(mask).expect("limpeza VBlank");
     }
 
     #[test]
