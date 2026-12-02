@@ -11,8 +11,8 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::Range;
 
 use crate::{
-    HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE,
-    NdsHeader, NdsOverlayTable, NdsOverlayTableError, OverlayProcessor,
+    HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE, NdsHeader,
+    NdsOverlayTable, NdsOverlayTableError, OverlayProcessor,
 };
 
 const FAT_ENTRY_SIZE: usize = 8;
