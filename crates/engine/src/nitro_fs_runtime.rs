@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::{NitroFs, NitroFsError};
 
-use crate::nitro_fs_file_registry::{NitroFsFileRegistry, NitroFsFileRegistryError};
 use crate::nitro_fs_archive_registry::FsArchiveTokenRegistry;
+use crate::nitro_fs_file_registry::{NitroFsFileRegistry, NitroFsFileRegistryError};
 use crate::nitro_fs_tables::{
     NitroFsLoadedTables, NitroFsTableError, NitroFsTableImage, NitroFsTableView,
 };
