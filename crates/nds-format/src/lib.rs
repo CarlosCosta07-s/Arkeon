@@ -93,6 +93,15 @@ pub enum HeaderError {
         /// Tamanho exigido para cada entrada.
         entry_size: u32,
     },
+    /// Uma tabela é menor que o seu cabeçalho estrutural mínimo.
+    ImageTableTooSmall {
+        /// Nome da tabela estrutural.
+        region: &'static str,
+        /// Comprimento encontrado em bytes.
+        actual: u32,
+        /// Comprimento mínimo em bytes.
+        minimum: u32,
+    },
     /// A tabela FAT ou FNT necessária está vazia.
     EmptyNitroFsTable(&'static str),
     /// As regiões FAT e FNT ocupam bytes em comum na imagem.
@@ -126,7 +135,7 @@ impl Display for HeaderError {
                 declared,
             } => write!(
                 formatter,
-                "região {region} inválida: offset {offset:#x} + tamanho {size:#x} excede os limites da imagem ({declared:#x})"
+                "região {region} inválida: offset {offset:#x}, tamanho {size:#x}, fora da área de dados declarada ({declared:#x})"
             ),
             Self::InvalidImageTableLength {
                 region,
@@ -135,6 +144,14 @@ impl Display for HeaderError {
             } => write!(
                 formatter,
                 "comprimento da tabela {region} inválido: {size} bytes não é múltiplo de {entry_size}"
+            ),
+            Self::ImageTableTooSmall {
+                region,
+                actual,
+                minimum,
+            } => write!(
+                formatter,
+                "tabela {region} pequena demais: {actual} bytes; mínimo exigido {minimum}"
             ),
             Self::EmptyNitroFsTable(region) => {
                 write!(formatter, "tabela NitroFS {region} vazia")
@@ -396,10 +413,10 @@ impl NdsHeader {
         )?;
 
         if self.fnt_size < 8 {
-            return Err(HeaderError::InvalidImageTableLength {
+            return Err(HeaderError::ImageTableTooSmall {
                 region: "FNT",
-                size: self.fnt_size,
-                entry_size: 8,
+                actual: self.fnt_size,
+                minimum: 8,
             });
         }
         if self.fat_size % 8 != 0 {
@@ -606,6 +623,25 @@ mod tests {
         assert!(matches!(
             header.validate_platinum_image_layout(0x1000),
             Err(HeaderError::InvalidImageRegion { region: "FNT", .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_fnt_smaller_than_its_directory_header() {
+        let mut bytes = synthetic_header(b"CPUE", 0);
+        set_valid_image_layout(&mut bytes);
+        bytes[0x44..0x48].copy_from_slice(&4_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+        let header = NdsHeader::parse(&bytes).expect("CRC válido");
+
+        assert!(matches!(
+            header.validate_platinum_image_layout(0x1000),
+            Err(HeaderError::ImageTableTooSmall {
+                region: "FNT",
+                actual: 4,
+                minimum: 8
+            })
         ));
     }
 
