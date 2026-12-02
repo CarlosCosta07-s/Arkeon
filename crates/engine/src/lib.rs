@@ -7,6 +7,7 @@ pub mod alarm;
 pub mod display_layout;
 pub mod frame_clock;
 pub mod os_tick;
+pub mod timer3;
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -20,6 +21,7 @@ use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
 use crate::frame_clock::FrameClock;
 use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
+use crate::timer3::{Timer3Clock, Timer3ClockError};
 
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,6 +169,7 @@ pub struct GameRuntime {
     lifecycle: EngineLifecycle,
     player_economy: Option<PlayerEconomy>,
     os_tick_clock: OsTickClock,
+    timer3_clock: Timer3Clock,
     alarm_queue: AlarmQueue,
     irq_wait_queue: IrqWaitQueue,
     frame_clock: Mutex<FrameClock>,
@@ -186,6 +189,7 @@ impl GameRuntime {
             lifecycle: EngineLifecycle::new(),
             player_economy: None,
             os_tick_clock: OsTickClock::new(),
+            timer3_clock: Timer3Clock::new(),
             alarm_queue: AlarmQueue::new(),
             irq_wait_queue: IrqWaitQueue::new(),
             frame_clock: Mutex::new(FrameClock::new()),
@@ -227,6 +231,43 @@ impl GameRuntime {
     #[must_use]
     pub const fn os_tick(&self) -> Option<u64> {
         self.os_tick_clock.current_tick()
+    }
+
+    /// Inicia ou reinicia o Timer 3 a partir de uma amostra monotônica.
+    ///
+    /// A origem é independente da origem global de `OS_GetTick`, como em
+    /// `Timer_Start` no código do jogo.
+    pub fn start_timer3(&mut self, monotonic_nanos: u64) {
+        self.timer3_clock.start(monotonic_nanos);
+    }
+
+    /// Inicia o Timer 3 usando a fonte monotônica nativa da plataforma.
+    pub fn start_timer3_from_host(&mut self, source: &HostMonotonicClock) {
+        self.start_timer3(source.elapsed_nanos());
+    }
+
+    /// Atualiza e retorna o timestamp de 64 bits do Timer 3.
+    pub fn sample_timer3_timestamp(
+        &mut self,
+        monotonic_nanos: u64,
+    ) -> Result<u64, GameRuntimeError> {
+        self.timer3_clock
+            .sample(monotonic_nanos)
+            .map_err(GameRuntimeError::InvalidTimer3Sample)
+    }
+
+    /// Atualiza o timestamp do Timer 3 usando a fonte monotônica nativa.
+    pub fn sample_host_timer3_timestamp(
+        &mut self,
+        source: &HostMonotonicClock,
+    ) -> Result<u64, GameRuntimeError> {
+        self.sample_timer3_timestamp(source.elapsed_nanos())
+    }
+
+    /// Retorna o último timestamp do Timer 3, se iniciado.
+    #[must_use]
+    pub const fn timer3_timestamp(&self) -> Option<u64> {
+        self.timer3_clock.timestamp()
     }
 
     /// Agenda um alarme de uso único após a quantidade informada de ticks.
@@ -492,6 +533,8 @@ pub enum GameRuntimeError {
     InvalidSavedCoinBalance(CoinSetError),
     /// A camada hospedeira forneceu uma amostra regressiva do relógio monotônico.
     InvalidOsTickSample(OsTickClockError),
+    /// O modelo Timer 3 recusou a amostra monotônica.
+    InvalidTimer3Sample(Timer3ClockError),
 }
 
 impl Display for GameRuntimeError {
@@ -522,6 +565,9 @@ impl Display for GameRuntimeError {
             Self::InvalidOsTickSample(error) => {
                 write!(formatter, "amostra inválida do relógio monotônico: {error}")
             }
+            Self::InvalidTimer3Sample(error) => {
+                write!(formatter, "amostra inválida do Timer 3: {error}")
+            }
         }
     }
 }
@@ -533,6 +579,7 @@ impl Error for GameRuntimeError {
             Self::InvalidPlayerSavePage(error) => Some(error),
             Self::InvalidSavedCoinBalance(error) => Some(error),
             Self::InvalidOsTickSample(error) => Some(error),
+            Self::InvalidTimer3Sample(error) => Some(error),
             Self::AlarmQueue(error) => Some(error),
             Self::IrqWait(error) => Some(error),
             _ => None,
@@ -549,6 +596,7 @@ mod tests {
     use super::{
         CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
         HostMonotonicClock, InvalidTransition, IrqWaitError, OsTickClockError,
+        Timer3ClockError,
     };
     use arkeon_pokeplatinum::{PlayerSaveView, PlayerSaveViewError, player_save_layout};
 
@@ -620,6 +668,44 @@ mod tests {
             ))
         );
         assert_eq!(runtime.os_tick(), Some(0));
+    }
+
+    #[test]
+    fn runtime_timer3_has_an_independent_start_epoch_and_64_bit_timestamp() {
+        let mut runtime = GameRuntime::new();
+        assert_eq!(
+            runtime.sample_timer3_timestamp(100),
+            Err(GameRuntimeError::InvalidTimer3Sample(
+                Timer3ClockError::NotStarted
+            ))
+        );
+
+        runtime.start_timer3(100);
+        assert_eq!(runtime.timer3_timestamp(), Some(0));
+        let timestamp = runtime.sample_timer3_timestamp(125_200_100).unwrap();
+        assert!(timestamp >= 65_536);
+        assert_eq!(runtime.timer3_timestamp(), Some(timestamp));
+
+        runtime.start_timer3(900_000_000);
+        assert_eq!(runtime.timer3_timestamp(), Some(0));
+    }
+
+    #[test]
+    fn runtime_timer3_rejects_regressing_samples_without_losing_timestamp() {
+        let mut runtime = GameRuntime::new();
+        runtime.start_timer3(100);
+        let accepted = runtime.sample_timer3_timestamp(1_000_000).unwrap();
+
+        assert_eq!(
+            runtime.sample_timer3_timestamp(999_999),
+            Err(GameRuntimeError::InvalidTimer3Sample(
+                Timer3ClockError::MonotonicTimeWentBackwards {
+                    previous_nanos: 1_000_000,
+                    current_nanos: 999_999,
+                }
+            ))
+        );
+        assert_eq!(runtime.timer3_timestamp(), Some(accepted));
     }
 
     #[test]
