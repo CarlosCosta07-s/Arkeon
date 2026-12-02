@@ -67,3 +67,9 @@ void arkeon_os_irq_probe_wait_vblank(void)
 {
     OS_WaitVBlankIntr();
 }
+
+
+uint32_t arkeon_os_irq_probe_get_vblank_count(void)
+{
+    return OS_GetVBlankCount();
+}
