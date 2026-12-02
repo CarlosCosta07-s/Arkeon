@@ -72,7 +72,7 @@ impl GuestAddressRange {
 
     /// Comprimento do intervalo em bytes.
     #[must_use]
-    pub const fn len(self) -> u64 {
+    pub fn len(self) -> u64 {
         self.end_exclusive - u64::from(self.start.0)
     }
 
