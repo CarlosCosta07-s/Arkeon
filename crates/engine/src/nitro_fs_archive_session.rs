@@ -9,7 +9,6 @@ use std::io::{Read, Seek};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use arkeon_cartridge::NitroFs;
 use arkeon_ds_services::{
     OsArenaAllocation, OsArenaId, PlatinumHeapRuntime, PlatinumHeapRuntimeError,
 };
@@ -18,7 +17,7 @@ use crate::nitro_fs_archive_registry::{
     ArchiveBinding, FsArchiveLease, FsArchiveRegistryError, FsArchiveTokenRegistry,
     GuestArchiveToken, NitroFsSessionKey,
 };
-use crate::nitro_fs_file_registry::{NitroFsFileRegistry, NitroFsFileRegistryError};
+use crate::nitro_fs_file_registry::NitroFsFileRegistry;
 use crate::nitro_fs_runtime::{NitroFsRuntime, NitroFsRuntimeError};
 use crate::nitro_fs_tables::{NitroFsLoadedTables, NitroFsTableView};
 
@@ -188,7 +187,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
     ) -> Result<Self, NitroFsArchiveSessionError> {
         let runtime = NitroFsRuntime::new_with_archive_registry(reader, Arc::clone(&archives))?;
         let key = NEXT_RUNTIME_SESSION_KEY
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)
             })
             .map_err(|_| NitroFsArchiveSessionError::SessionKeyExhausted)?;
@@ -452,8 +451,9 @@ mod tests {
     };
     use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistryError};
     use arkeon_ds_services::{
-        ArenaId, HeapId, OsArenaError, OsArenaId, OsArenaManager, PlatinumHeapInitLayout,
-        PlatinumHeapRuntime, PlatinumHeapRuntimeError, PlatinumHeapSystem, PlatinumHeapTableState,
+        ArenaId, HeapId, OsArenaError, OsArenaId, OsArenaManager, OsArenaSide,
+        PlatinumHeapInitLayout, PlatinumHeapRuntime, PlatinumHeapRuntimeError,
+        PlatinumHeapSystem, PlatinumHeapTableState,
     };
 
     use super::{NitroFsArchiveSession, NitroFsArchiveSessionError};
@@ -670,7 +670,7 @@ mod tests {
             .main_arena_table_reservation()
             .expect("reserva Main");
         assert_eq!(reservation.arena(), OsArenaId::Main);
-        assert_eq!(reservation.side(), crate::os_arena::OsArenaSide::Low);
+        assert_eq!(reservation.side(), OsArenaSide::Low);
         assert_eq!(reservation.size(), loaded.required_size);
         assert_eq!(reservation.offset() % 32, 0);
 
@@ -729,7 +729,7 @@ mod tests {
             Err(NitroFsArchiveSessionError::Heap(
                 PlatinumHeapRuntimeError::OsArena(OsArenaError::ReleaseOutOfOrder {
                     arena: OsArenaId::Main,
-                    side: crate::os_arena::OsArenaSide::Low,
+                    side: OsArenaSide::Low,
                 })
             ))
         ));
