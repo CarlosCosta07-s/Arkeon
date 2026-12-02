@@ -1,0 +1,227 @@
+//! Sessão NitroFS que reúne as tabelas FAT/FNT e os handles de arquivo.
+//!
+//! A sessão lê as tabelas brutas e constrói o parser NitroFS a partir do mesmo
+//! leitor do cartucho. A memória do jogo continua fornecida pelo chamador; este
+//! módulo não reserva Main Arena nem simula o registro do archive "rom".
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::io::{Read, Seek};
+
+use arkeon_cartridge::{NitroFs, NitroFsError};
+
+use crate::nitro_fs_file_registry::{
+    NitroFsFileRegistry, NitroFsFileRegistryError,
+};
+use crate::nitro_fs_tables::{
+    NitroFsLoadedTables, NitroFsTableError, NitroFsTableImage,
+};
+
+/// Erros encontrados ao montar a sessão NitroFS hospedeira.
+#[derive(Debug)]
+pub enum NitroFsRuntimeError {
+    /// As tabelas brutas FAT/FNT não puderam ser lidas/validadas.
+    Tables(NitroFsTableError),
+    /// O parser NitroFS não pôde abrir o cartucho.
+    FileSystem(NitroFsError),
+    /// A tabela de handles de arquivo não pôde ser criada.
+    Registry(NitroFsFileRegistryError),
+}
+
+impl Display for NitroFsRuntimeError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tables(error) => write!(formatter, "tabelas NitroFS: {error}"),
+            Self::FileSystem(error) => write!(formatter, "parser NitroFS: {error}"),
+            Self::Registry(error) => write!(formatter, "handles NitroFS: {error}"),
+        }
+    }
+}
+
+impl Error for NitroFsRuntimeError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Tables(error) => Some(error),
+            Self::FileSystem(error) => Some(error),
+            Self::Registry(error) => Some(error),
+        }
+    }
+}
+
+impl From<NitroFsTableError> for NitroFsRuntimeError {
+    fn from(error: NitroFsTableError) -> Self {
+        Self::Tables(error)
+    }
+}
+
+impl From<NitroFsError> for NitroFsRuntimeError {
+    fn from(error: NitroFsError) -> Self {
+        Self::FileSystem(error)
+    }
+}
+
+impl From<NitroFsFileRegistryError> for NitroFsRuntimeError {
+    fn from(error: NitroFsFileRegistryError) -> Self {
+        Self::Registry(error)
+    }
+}
+
+/// Sessão hospedeira de filesystem para um cartucho Nintendo DS.
+///
+/// O chamador mantém posse do leitor e o empresta exclusivamente durante a
+/// vida da sessão. As tabelas e o parser usam esse mesmo leitor, mas mantêm
+/// representações independentes: uma cópia FAT/FNT para o heap do jogo e um
+/// índice validado para resolução/leitura segura no host.
+pub struct NitroFsRuntime<'a, R> {
+    tables: NitroFsTableImage,
+    files: NitroFsFileRegistry<&'a mut R>,
+}
+
+impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
+    /// Cria a sessão e valida o cabeçalho, as tabelas e o parser NitroFS.
+    ///
+    /// Nenhuma memória do jogo é alterada durante a construção. O chamador
+    /// ainda deve reservar a Main Arena e chamar load_tables_into com seu
+    /// buffer, verificando o resultado antes de iniciar o jogo.
+    pub fn new(reader: &'a mut R) -> Result<Self, NitroFsRuntimeError> {
+        let tables = NitroFsTableImage::read_from(&mut *reader)?;
+        let nitrofs = NitroFs::open(&mut *reader)?;
+        let files = NitroFsFileRegistry::new(nitrofs)?;
+
+        Ok(Self { tables, files })
+    }
+
+    /// Tamanho exato que o equivalente a FS_GetTableSize deve reportar.
+    #[must_use]
+    pub const fn required_table_size(&self) -> u32 {
+        self.tables.required_size()
+    }
+
+    /// Tenta preencher o buffer recebido com FAT alinhada seguida da FNT.
+    ///
+    /// Retorna None se a memória for insuficiente. Nenhuma cópia é feita nesse
+    /// caso; o chamador deve devolver FALSE na futura ABI FS_LoadTable.
+    pub fn load_tables_into(&self, memory: &mut [u8]) -> Option<NitroFsLoadedTables> {
+        self.tables.load_into(memory)
+    }
+
+    /// Acesso ao registry de objetos FSFile da sessão.
+    #[must_use]
+    pub const fn files(&self) -> &NitroFsFileRegistry<&'a mut R> {
+        &self.files
+    }
+
+    /// Comprimento da FAT bruta preservada pela sessão.
+    #[must_use]
+    pub fn fat_size(&self) -> usize {
+        self.tables.fat_size()
+    }
+
+    /// Comprimento da FNT bruta preservada pela sessão.
+    #[must_use]
+    pub fn fnt_size(&self) -> usize {
+        self.tables.fnt_size()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use arkeon_cartridge::crc16_nintendo_ds;
+
+    use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistryError};
+
+    use super::NitroFsRuntime;
+
+    fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
+        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn synthetic_rom() -> Vec<u8> {
+        const FNT_OFFSET: usize = 0x180;
+        const FAT_OFFSET: usize = 0x194;
+        const FILE_OFFSET: usize = 0x200;
+        const FILE_END: usize = 0x204;
+
+        let mut image = vec![0_u8; FILE_END];
+        image[..10].copy_from_slice(b"POKEMON PL");
+        image[0x0C..0x10].copy_from_slice(b"CPUE");
+        image[0x10..0x12].copy_from_slice(b"01");
+        write_u32(&mut image, 0x40, FNT_OFFSET as u32);
+        write_u32(&mut image, 0x44, 13);
+        write_u32(&mut image, 0x48, FAT_OFFSET as u32);
+        write_u32(&mut image, 0x4C, 8);
+        write_u32(&mut image, 0x80, FILE_END as u32);
+
+        write_u32(&mut image, FNT_OFFSET, 8);
+        write_u16(&mut image, FNT_OFFSET + 4, 0);
+        write_u16(&mut image, FNT_OFFSET + 6, 1);
+        image[FNT_OFFSET + 8..FNT_OFFSET + 13]
+            .copy_from_slice(&[3, b'a', b'.', b'b', 0]);
+
+        write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
+        write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
+        image[FILE_OFFSET..FILE_END].copy_from_slice(b"DATA");
+
+        let crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(&mut image, 0x15E, crc);
+        image
+    }
+
+    #[test]
+    fn builds_table_copy_and_file_registry_from_one_cartridge_reader() {
+        let mut reader = Cursor::new(synthetic_rom());
+        let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+
+        assert_eq!(runtime.required_table_size(), 64);
+        assert_eq!(runtime.fat_size(), 8);
+        assert_eq!(runtime.fnt_size(), 13);
+
+        let mut table_memory = vec![0_u8; 64];
+        let loaded = runtime
+            .load_tables_into(&mut table_memory)
+            .expect("carregar FAT/FNT no buffer");
+
+        assert_eq!((table_memory.as_ptr() as usize + loaded.fat_offset) % 32, 0);
+        assert_eq!(loaded.fat_size, 8);
+        assert_eq!(loaded.fnt_size, 13);
+
+        let file = FsFileAddress::new(0x1000).expect("objeto FSFile sintético");
+        runtime.files().init_file(file).unwrap();
+        runtime.files().open_file(file, "ROM:/A.B").unwrap();
+        assert_eq!(runtime.files().get_length(file).unwrap(), 4);
+
+        let mut output = [0; 4];
+        assert_eq!(runtime.files().read_file(file, &mut output, 4).unwrap(), 4);
+        assert_eq!(&output, b"DATA");
+        runtime.files().close_file(file).unwrap();
+    }
+
+    #[test]
+    fn insufficient_game_heap_buffer_fails_without_mutating_memory() {
+        let mut reader = Cursor::new(synthetic_rom());
+        let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+        let mut table_memory = vec![0x5A; 63];
+        let before = table_memory.clone();
+
+        assert!(runtime.load_tables_into(&mut table_memory).is_none());
+        assert_eq!(table_memory, before);
+    }
+
+    #[test]
+    fn file_registry_errors_remain_visible_through_the_runtime() {
+        let mut reader = Cursor::new(synthetic_rom());
+        let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+        let file = FsFileAddress::new(0x2000).expect("objeto FSFile sintético");
+
+        assert!(matches!(
+            runtime.files().get_length(file),
+            Err(NitroFsFileRegistryError::FileNotInitialized)
+        ));
+    }
+}
