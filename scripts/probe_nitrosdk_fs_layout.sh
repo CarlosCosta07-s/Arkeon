@@ -4,7 +4,7 @@ set -euo pipefail
 readonly expected_revision="eaae40f199c0a8827947afbc33227b6ba2f9d45c"
 readonly probe_source="crates/pokeplatinum/src/nitro_fs_layout_probe.c"
 
-if [[ -z "\${NITROSDK_ROOT:-}" ]]; then
+if [[ -z "${NITROSDK_ROOT:-}" ]]; then
     printf 'Defina NITROSDK_ROOT para o checkout local do NitroSDK fixado por Platinum.\n' >&2
     exit 2
 fi
