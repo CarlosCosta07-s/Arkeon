@@ -17,6 +17,12 @@ uint64_t arkeon_timer3_probe_compose_timestamp(
     uint16_t counter_low
 );
 
+uint64_t arkeon_timer3_probe_compose_timestamp_with_pending_irq(
+    uint64_t overflow_count,
+    uint16_t counter_low,
+    uint32_t irq_pending
+);
+
 uint64_t arkeon_timer3_probe_overflow_count(uint64_t timestamp);
 uint16_t arkeon_timer3_probe_counter_low(uint64_t timestamp);
 
