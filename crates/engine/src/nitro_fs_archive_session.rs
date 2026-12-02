@@ -392,9 +392,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
     ) -> Result<(), NitroFsArchiveSessionError> {
         let guest_token = GuestArchiveToken::new(wire_id.arc)?;
         let binding = self.main_rom_binding()?;
-        if binding.session_key() != self.session_key
-            || binding.guest_token() != guest_token
-        {
+        if binding.session_key() != self.session_key || binding.guest_token() != guest_token {
             return Err(NitroFsArchiveSessionError::ForeignArchiveFileId);
         }
         let file_id = u16::try_from(wire_id.file_id)
@@ -928,20 +926,18 @@ mod tests {
             .unwrap();
 
         assert!(matches!(
-            session.open_main_rom_wire_file_id(
-                file,
-                super::FsFileIdWire::new(0x0200_2000, 0)
-            ),
+            session.open_main_rom_wire_file_id(file, super::FsFileIdWire::new(0x0200_2000, 0)),
             Err(NitroFsArchiveSessionError::ForeignArchiveFileId)
         ));
         assert!(matches!(
-            session.open_main_rom_wire_file_id(
-                file,
-                super::FsFileIdWire::new(0x0200_1000, 0x1_0000)
-            ),
+            session
+                .open_main_rom_wire_file_id(file, super::FsFileIdWire::new(0x0200_1000, 0x1_0000)),
             Err(NitroFsArchiveSessionError::FileIdOutOfRange(0x1_0000))
         ));
-        assert_eq!(session.with_files(|files| files.open_file_count()).unwrap(), 0);
+        assert_eq!(
+            session.with_files(|files| files.open_file_count()).unwrap(),
+            0
+        );
         session.unregister_main_rom().unwrap();
     }
 
