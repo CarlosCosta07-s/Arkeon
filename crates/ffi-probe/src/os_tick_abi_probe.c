@@ -61,3 +61,9 @@ void arkeon_os_irq_probe_clear(uint32_t mask)
 {
     OS_ClearIrqCheckFlag(mask);
 }
+
+
+void arkeon_os_irq_probe_wait_vblank(void)
+{
+    OS_WaitVBlankIntr();
+}
