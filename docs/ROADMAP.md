@@ -39,7 +39,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Expor sinalização/espera de flags IRQ pelo `GameRuntime`, preservando máscaras fornecidas pelo adaptador e sem executar callbacks sob lock.
 - [x] Integrar o sinal de VBlank ao `FrameClock`: avançar o frame antes de sinalizar o latch e permitir espera que retorna o contador atualizado.
 - [ ] Ligar o evento real de VBlank do compositor/apresentador a `signal_vblank` e definir o ciclo de produtor/consumidor do loop do jogo.
-- [x] Exportar `OS_GetIrqCheckFlag`, `OS_ClearIrqCheckFlag`, `OS_SetIrqCheckFlag`, `OS_WaitIrq(BOOL, OSIrqMask)`, `OS_WaitVBlankIntr()` e `OS_GetVBlankCount()` no host, com fixture C/Rust, limpeza prévia e espera por flags latched. `GameRuntime.signal_vblank` avança o contador antes de publicar VBlank aos waiters C. A fila usa bloqueio hospedeiro; reset por `OS_InitIrqTable`, handlers, habilitação de máscaras físicas e scheduler Nitro permanecem pendentes.
+- [x] Exportar `OS_GetIrqCheckFlag`, `OS_ClearIrqCheckFlag`, `OS_SetIrqCheckFlag`, `OS_WaitIrq(BOOL, OSIrqMask)`, `OS_WaitVBlankIntr()`, `OS_GetVBlankCount()`, `OS_GetIrqMask`/`OS_SetIrqMask`/`OS_EnableIrqMask`/`OS_DisableIrqMask` e `OS_EnableIrq`/`OS_DisableIrq`/`OS_RestoreIrq` no host. Fixtures C/Rust cobrem flags, consumo single-waiter de VBlank, contador e retornos anteriores IE/IME. As máscaras/IME são estado lógico host, não registradores físicos nem filtro de despacho; reset por `OS_InitIrqTable`, tabela de handlers, produtor físico e scheduler Nitro permanecem pendentes.
 
 
 - [x] Camada MI ampliada: MIi_CpuCopy/Clear 16/32 e MI_CpuFill/Clear 16, com origem MIT e proveniência preservada.
