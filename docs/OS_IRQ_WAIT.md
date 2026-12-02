@@ -33,7 +33,7 @@ Uma chamada `OS_WaitIrq` com máscara vazia retorna imediatamente e incrementa `
 
 `GameRuntime::signal_irq_check_flag` publica o mesmo evento na fila isolada da sessão Rust e na fila global usada pelos símbolos C. Assim, quando o adaptador hospedeiro entregar VBlank ou outro evento pelo runtime, o sinal também pode acordar chamadas C de `OS_WaitIrq`.
 
-A fila global é um latch de flags de processo e usa `Mutex` + `Condvar`. O contador `host_irq_clear_wait_call_count()` registra esperas com limpeza prévia para instrumentação/testes; não representa o número de IRQs recebidas.
+A fila global é um latch de flags de processo e usa `Mutex` + `Condvar`. O contador `host_irq_clear_wait_call_count(mask)` registra esperas com limpeza prévia por fonte para instrumentação/testes; não representa o número de IRQs recebidas.
 
 As esperas `GameRuntime::wait_irq` e `try_wait_irq` consultam a fila isolada da sessão e não consomem a cópia global, para que um waiter Rust não apague um evento antes de um waiter C observá-lo. `GameRuntime::clear_irq_check_flags` limpa as duas filas explicitamente.
 
