@@ -21,7 +21,7 @@ impl GuestArchiveToken {
         if address == 0 {
             return Err(FsArchiveRegistryError::NullGuestToken);
         }
-        if address % 4 != 0 {
+        if !address.is_multiple_of(4) {
             return Err(FsArchiveRegistryError::MisalignedGuestToken(address));
         }
         Ok(Self(address))
