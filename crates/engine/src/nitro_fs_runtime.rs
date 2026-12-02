@@ -7,7 +7,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::{NitroFs, NitroFsError};
 
@@ -98,7 +98,7 @@ impl From<NitroFsFileRegistryError> for NitroFsRuntimeError {
 pub struct NitroFsRuntime<'a, R> {
     tables: NitroFsTableImage,
     files: NitroFsFileRegistry<&'a mut R>,
-    archives: FsArchiveTokenRegistry,
+    archives: Arc<FsArchiveTokenRegistry>,
     state: Mutex<NitroFsRuntimeState>,
 }
 
@@ -116,6 +116,14 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
     /// ainda deve reservar a Main Arena e chamar load_tables_into com seu
     /// buffer, verificando o resultado antes de iniciar o jogo.
     pub fn new(reader: &'a mut R) -> Result<Self, NitroFsRuntimeError> {
+        Self::new_with_archive_registry(reader, Arc::new(FsArchiveTokenRegistry::new()))
+    }
+
+    /// Cria a sessão usando um registry de archives compartilhado com o bootstrap.
+    pub fn new_with_archive_registry(
+        reader: &'a mut R,
+        archives: Arc<FsArchiveTokenRegistry>,
+    ) -> Result<Self, NitroFsRuntimeError> {
         let tables = NitroFsTableImage::read_from(&mut *reader)?;
         let nitrofs = NitroFs::open(&mut *reader)?;
         let files = NitroFsFileRegistry::new(nitrofs)?;
@@ -123,7 +131,7 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         Ok(Self {
             tables,
             files,
-            archives: FsArchiveTokenRegistry::new(),
+            archives,
             state: Mutex::new(NitroFsRuntimeState::default()),
         })
     }
@@ -245,6 +253,12 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
     #[must_use]
     pub fn archive_registry(&self) -> &FsArchiveTokenRegistry {
         &self.archives
+    }
+
+    /// Retorna uma referência compartilhada ao mesmo registry de archives.
+    #[must_use]
+    pub fn archive_registry_handle(&self) -> Arc<FsArchiveTokenRegistry> {
+        Arc::clone(&self.archives)
     }
 
     /// Acesso ao registry de objetos FSFile da sessão.
