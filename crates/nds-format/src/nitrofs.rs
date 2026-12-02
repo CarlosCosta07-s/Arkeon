@@ -152,6 +152,15 @@ pub enum NitroFsError {
         /// Comprimento real da ROM.
         image_size: u64,
     },
+    /// Uma leitura absoluta da imagem sai dos limites físicos do cartucho.
+    InvalidImageReadRange {
+        /// Offset absoluto solicitado na imagem NDS.
+        offset: u32,
+        /// Comprimento solicitado em bytes.
+        length: usize,
+        /// Comprimento real da imagem em bytes.
+        image_size: u64,
+    },
     /// Não foi possível reservar memória para o conteúdo solicitado.
     AllocationFailed(u32),
 }
@@ -280,6 +289,14 @@ impl Display for NitroFsError {
             } => write!(
                 formatter,
                 "entrada FAT {file_id} inválida: [{start:#x}, {end:#x}) na ROM de {image_size:#x} bytes"
+            ),
+            Self::InvalidImageReadRange {
+                offset,
+                length,
+                image_size,
+            } => write!(
+                formatter,
+                "leitura absoluta fora da ROM: offset {offset:#x}, tamanho {length:#x}, ROM {image_size:#x} bytes"
             ),
             Self::AllocationFailed(size) => {
                 write!(formatter, "não foi possível reservar {size} bytes")
@@ -609,6 +626,43 @@ impl<R: Read + Seek> NitroFs<R> {
     #[must_use]
     pub const fn image_size(&self) -> u64 {
         self.image_size
+    }
+
+    /// Lê um intervalo absoluto e integralmente contido na imagem do cartucho.
+    ///
+    /// Diferentemente de `read_file_range_by_id`, este acesso não aplica
+    /// limites FAT: ele atende ao backend de leitura do FSArchive ROM, cujos
+    /// callbacks recebem offsets no espaço bruto da imagem. O intervalo inteiro
+    /// é validado antes de mover o cursor ou escrever no destino.
+    pub fn read_image_range(
+        &mut self,
+        offset: u32,
+        destination: &mut [u8],
+    ) -> Result<(), NitroFsError> {
+        let length = u64::try_from(destination.len()).map_err(|_| {
+            NitroFsError::InvalidImageReadRange {
+                offset,
+                length: destination.len(),
+                image_size: self.image_size,
+            }
+        })?;
+        let end = u64::from(offset)
+            .checked_add(length)
+            .filter(|end| *end <= self.image_size)
+            .ok_or(NitroFsError::InvalidImageReadRange {
+                offset,
+                length: destination.len(),
+                image_size: self.image_size,
+            })?;
+
+        if destination.is_empty() {
+            return Ok(());
+        }
+
+        self.reader.seek(SeekFrom::Start(u64::from(offset)))?;
+        self.reader.read_exact(destination)?;
+        debug_assert_eq!(end, u64::from(offset) + length);
+        Ok(())
     }
 
     /// Retorna a quantidade total de entradas na FAT, incluindo arquivos sem nome.
@@ -1190,6 +1244,53 @@ mod tests {
         let crc = crc16_nintendo_ds(&image[..0x15E]);
         write_u16(&mut image, 0x15E, crc);
         image
+    }
+
+    #[test]
+    fn reads_an_absolute_cartridge_image_range_for_archive_callbacks() {
+        let mut fs =
+            NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
+        let mut bytes = [0_u8; 4];
+
+        fs.read_image_range(0x200, &mut bytes)
+            .expect("ler faixa absoluta da imagem");
+
+        assert_eq!(&bytes, b"DATA");
+    }
+
+    #[test]
+    fn rejects_absolute_image_reads_outside_the_cart_and_preserves_destination() {
+        let mut fs =
+            NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
+        let mut bytes = [0xA5_u8; 4];
+
+        assert!(matches!(
+            fs.read_image_range(0x202, &mut bytes),
+            Err(NitroFsError::InvalidImageReadRange {
+                offset: 0x202,
+                length: 4,
+                image_size: 0x204,
+            })
+        ));
+        assert_eq!(bytes, [0xA5; 4]);
+
+        assert!(matches!(
+            fs.read_image_range(0x205, &mut []),
+            Err(NitroFsError::InvalidImageReadRange {
+                offset: 0x205,
+                length: 0,
+                image_size: 0x204,
+            })
+        ));
+    }
+
+    #[test]
+    fn accepts_an_empty_image_read_at_the_exclusive_end() {
+        let mut fs =
+            NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
+
+        fs.read_image_range(0x204, &mut [])
+            .expect("leitura vazia no limite exclusivo");
     }
 
     #[test]
