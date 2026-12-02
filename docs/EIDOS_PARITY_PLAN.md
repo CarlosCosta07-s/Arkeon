@@ -6,11 +6,15 @@
 
 O Arkeon deve oferecer, para Pokémon Platinum, um conjunto de recursos e um nível de acabamento funcional comparáveis aos do Eidos: modos de tela, apresentação widescreen, controles completos, configurações dentro e fora do jogo, renderização acelerada, áudio nativo, gerenciamento de cartuchos e saves, modificação, ferramentas de diagnóstico e recursos online compatíveis com Platinum.
 
-A paridade é de **capacidade**, não de aparência ou implementação. A interface, os componentes, a arquitetura, o código e as ferramentas do Arkeon serão próprios. As telas e os comportamentos de jogo serão os de Pokémon Platinum.
+A paridade é de **capacidade e comportamento observável**, não de aparência ou implementação. A interface, os componentes, a arquitetura, o código e as ferramentas do Arkeon serão próprios. As telas e os comportamentos de jogo serão os de Pokémon Platinum.
+
+A consulta ao Eidos é obrigatória e contínua antes de cada incremento relevante. A regra completa, incluindo a adaptação da quinta para a quarta geração e o checklist de referência/implementação/verificação, está em [docs/EIDOS_REFERENCE_POLICY.md](EIDOS_REFERENCE_POLICY.md).
 
 ## 2. Referência e escopo
 
-A referência funcional foi conferida no repositório Project-Holon/eidos, na documentação de arquitetura, temas, launcher, áudio, mods e multiplayer, e nas notas de versão. A versão publicada mais recente consultada é a **v0.2.7**, de 26/11/2026. O changelog da branch principal já contém uma seção 0.2.8 com recursos adicionais, mas ela não foi tratada como release publicada.
+A referência funcional foi reconsultada em 02/12/2026. O HEAD observado de Project-Holon/eidos/main foi `f3c8433d06c32487f9453d8eac46cad5b27ba314`. A release publicada mais recente consultada continua sendo a **v0.2.7**, de 26/11/2026; o changelog de main já contém uma seção 0.2.8 em desenvolvimento, que não deve ser apresentada como release publicada. A documentação de configurações foi lida para mapear separação entre opções do jogo e do port, captura de controles, navegação, restauração/reversão e comportamento das configurações dentro da sessão.
+
+A diretriz de consulta contínua, com fronteira explícita contra cópia, está em [docs/EIDOS_REFERENCE_POLICY.md](EIDOS_REFERENCE_POLICY.md).
 
 Referências:
 - Eidos: https://github.com/Project-Holon/eidos
@@ -46,7 +50,7 @@ O repositório já contém uma base de formatos e runtime, mas ainda não inicia
 | Renderer 2D | Paletas, BG texto, OBJ e compositor por prioridade parciais |
 | Renderer 3D | Não implementado como pipeline jogável |
 | Áudio | Não implementado |
-| Interface de aplicativo | Ainda não é um launcher gráfico completo; modelo tipado de preferências e validação inicial implementados, sem persistência ou UI |
+| Interface de aplicativo | Ainda não é um launcher gráfico completo; modelo tipado, validação, persistência v1, migração v0 e backup recuperável implementados; sem UI ou integração com janela |
 | Controles e remapeamento | Ainda não integrados a uma sessão jogável |
 | Extração/cache de dados | Pipeline privado completo ainda pendente |
 | Mods | Não implementados |
