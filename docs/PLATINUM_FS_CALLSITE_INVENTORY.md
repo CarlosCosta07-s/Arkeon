@@ -51,11 +51,11 @@ O registry Rust já associa identidades numéricas FSFile a handles de sessão; 
 
 ### Segunda superfície
 
-- registrar/resolver `FSFileID.arc`/`FSFile.arc` pelo `FsArchiveTokenRegistry`, mantendo lease durante o arquivo aberto;
-- abrir por ID completo `FSFileID`/archive e por intervalo `FS_OpenFileDirect`;
-- arquivos temporários `FS_CreateFileFromMemory`/operações de escrita;
-- diretórios e conversão de caminhos;
-- leitura e escrita assíncronas, cancelamento e estado busy/result;
+- `NitroFsFileRegistry` já oferece `open_rom_range(start, end)` para uma janela contida em uma entrada FAT e `create_file_from_memory(Vec<u8>)` com propriedade do buffer pelo Arkeon;
+- ainda falta a operação ABI completa `FS_OpenFileDirect(file, archive, top, bottom, file_id)`, incluindo resolução do token `FSFile.arc` e do `FSFileID` completo;
+- `open_rom_file_id` já cobre o File ID da FAT ROM principal, mas não o archive arbitrário de `FS_OpenFileFast`;
+- conversão de caminhos `FS_ConvertPathToFileID`, diretórios e mudança de diretório;
+- leitura/escrita assíncrona, cancelamento e estados busy/result;
 - carregamento de overlays e integração com o dispatcher Nitro OS.
 
 As buscas nesta revisão não encontraram callsites explícitos para `FS_OpenFileFast`, `FS_WriteFile` ou as funções de diretório. Isso não prova que nunca sejam alcançadas por código inline, bibliotecas ou overlays; elas permanecem necessárias para a paridade mais ampla, mas não devem bloquear a primeira lista se a closure de símbolos mostrar que não são chamadas no boot inicial.
