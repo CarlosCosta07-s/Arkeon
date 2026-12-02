@@ -13,9 +13,9 @@
 
 | API Nitro FS | Evidência no Platinum | Papel |
 | --- | --- | --- |
-| `FS_Init(1)` | `src/system.c` | Inicializa o subsistema com DMA padrão. Modelo de estado/DMA já existe em `NitroFsRuntime::init`; falta o símbolo C e o archive `rom`. |
-| `FS_GetTableSize()` | `src/system.c` | Calcula o espaço necessário para tabelas FAT/FNT/arquivos. API Rust guardada por FS_Init em `NitroFsRuntime::get_table_size`. |
-| `FS_LoadTable(ptr, size)` | `src/system.c` | Carrega as tabelas para a Main Arena. Cópia FAT/FNT alinhada e limitada já existe em `NitroFsRuntime::load_tables_into`; `load_table_view_into` oferece visão emprestada e `unload_tables` invalida só metadados. Falta ligar o ponteiro da Main Arena via ABI C e ao estado do FSArchive. |
+| `FS_Init(1)` | `src/system.c` | Inicializa o subsistema com DMA padrão. `NitroFsArchiveSession::init` modela esse estado em Rust; o símbolo C e o objeto guest archive `rom` ainda faltam. |
+| `FS_GetTableSize()` | `src/system.c` | Calcula a reserva FAT/FNT. API Rust guardada por FS_Init em `NitroFsRuntime::get_table_size`; a fórmula é `align_up(FAT + FNT + 32, 32)`. |
+| `FS_LoadTable(ptr, size)` | `src/system.c` | Carrega FAT/FNT na Main Arena. `NitroFsArchiveSession::load_tables_from_main_arena` já reserva o bloco no `PlatinumHeapRuntime` e copia com alinhamento 32; `load_table_view_into` mantém lease e `unload_tables_from_main_arena` devolve a reserva em LIFO. Falta a chamada C e ligar o estado ao wire `FSArchive`. |
 | `FS_InitFile(&file)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, `src/game_overlay.c` e outros | Inicializa o objeto FSFile antes do uso. |
 | `FS_OpenFile(&file, path)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, aplicações de mapa, etc. | Abre caminhos do NitroFS. |
 | `FS_GetLength(&file)` | `src/system.c` | Tamanho do arquivo, usado para alocação. |
@@ -40,14 +40,14 @@ A análise do NitroSDK fixado em Platinum também identificou o ciclo de encerra
 
 ### Primeira superfície necessária
 
-1. Inicialização/tabelas: modelo Rust para `FS_Init`, `FS_GetTableSize`, `FS_LoadTable` já existe em `NitroFsRuntime`; faltam os símbolos C, archive `rom` e ligação ao buffer Main Arena de Platinum.
+1. Inicialização/tabelas: sessão Rust já modela `FS_Init`, `FS_GetTableSize`, `FS_LoadTable` e reserva o buffer FAT/FNT na Main Arena do `PlatinumHeapRuntime`; faltam os símbolos C e o objeto guest archive `rom`/ponteiro da tabela no wire `FSArchive`.
 2. Objeto: `FS_InitFile`.
 3. Caminho: `FS_OpenFile`.
 4. Consultas: `FS_GetLength` e, quando o código inline exigir, `FS_GetPosition`.
 5. Dados: `FS_ReadFile` e `FS_SeekFile`.
 6. Encerramento: `FS_CloseFile`.
 
-O registry Rust já associa identidades numéricas FSFile a handles de sessão; o novo `FsArchiveTokenRegistry` valida tokens guest e protege o ciclo de vida com leases. O modelo wire host já possui asserts C/CI de tamanho e offsets. Ainda faltam ligar os dois registries ao runtime e à borda C, criar o archive `rom`, atualizar os campos inline/status e comparar manualmente o wire model com os headers externos do SDK, conforme `HOST_FILE_SYSTEM_AUDIT.md`.
+O registry Rust já associa identidades numéricas FSFile a handles de sessão; o `FsArchiveTokenRegistry` é compartilhado pelo runtime e pela sessão e protege o ciclo de vida com leases. A sessão carrega FAT/FNT na Main Arena por handle de reserva, com unload LIFO validado. O modelo wire host possui asserts C/CI de tamanho e offsets. Ainda faltam ligar os dois registries à borda C, criar o objeto guest archive `rom`, atualizar os campos inline/status e comparar manualmente o wire model com os headers externos do SDK, conforme `HOST_FILE_SYSTEM_AUDIT.md`.
 
 ### Segunda superfície
 
@@ -62,4 +62,4 @@ As buscas nesta revisão não encontraram callsites explícitos para `FS_OpenFil
 
 ## Estado
 
-O Arkeon tem um runtime Rust composto que modela FS_Init, tamanho/carregamento FAT/FNT, registry FSFile por sessão, adaptador síncrono e parser de overlays. Não há ainda símbolos C Nitro FS exportados, archive rom ativo, campos FSFile atualizados pela borda, dispatcher assíncrono ou boot real de Platinum. O inventário orienta a ordem, não declara compatibilidade concluída.
+O Arkeon tem uma sessão Rust composta que modela FS_Init, tamanho/carregamento FAT/FNT e reserva a Main Arena através do heap Platinum existente; o registry FSFile e o registry guest FSArchive usam handles/leases. Não há ainda símbolos C Nitro FS exportados, objeto guest archive rom ligado ao wire C, campos FSFile atualizados pela borda, dispatcher assíncrono ou boot real de Platinum. O inventário orienta a ordem, não declara compatibilidade concluída.
