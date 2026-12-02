@@ -101,6 +101,18 @@ O resultado `NdsOverlayImagePlan` contém os bytes de imagem e offsets relativos
 
 Testes sintéticos cobrem tamanho correto/incorreto, BSS, faixa de inicializadores estáticos vazia/válida, endereços fora da imagem e desalinhamento.
 
+## Buffer de staging hospedeiro
+
+Depois do preflight, `NdsOverlayImagePlan::materialize_staging_buffer(maximum_total_size)` pode montar um buffer em memória hospedeira com:
+- os bytes de imagem exatamente no comprimento `ram_size`;
+- os bytes de BSS preenchidos com zero até `ram_size + bss_size`;
+- os offsets dos inicializadores estáticos preservados, sem desreferenciar nem chamar funções;
+- a flag AUTH ainda marcada como exigência, sem alegar HMAC validado.
+
+A reserva verifica o tamanho total antes de alocar e retorna erro quando excede o limite configurado ou quando a reserva falha. O objeto `NdsOverlayStagedImage` oferece fatias separadas para imagem e BSS para testes e integração futura.
+
+Este buffer ainda é apenas memória de dados do host. Ele não tem endereço de memória virtual DS, permissões de execução, manutenção de cache, sincronização de threads ou vínculo com o scheduler Nitro OS.
+
 ## Limites desta etapa
 
 O preflight de layout **não**:
