@@ -7,17 +7,34 @@
 //! registradores do DS e não reproduz o scheduler Nitro.
 //! A espera usa uma Condvar hospedeira e bloqueia a thread chamadora.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
 
 static HOST_IRQ_QUEUE: OnceLock<IrqWaitQueue> = OnceLock::new();
 static CLEAR_WAIT_CALLS: AtomicU64 = AtomicU64::new(0);
+static HOST_VBLANK_COUNT: AtomicU32 = AtomicU32::new(0);
 static INVALID_CALLS: AtomicU64 = AtomicU64::new(0);
 
 /// Máscara NitroSDK do evento VBlank (bit 0 da IE/IF do Nintendo DS).
 pub const OS_IE_V_BLANK: u32 = 1 << 0;
+
+/// Registra um VBlank entregue pelo adaptador de plataforma.
+///
+/// O contador é global ao processo, tem largura u32 e faz wrap como o contador
+/// documentado do NitroSDK.
+pub fn record_host_vblank() -> u32 {
+    HOST_VBLANK_COUNT
+        .fetch_add(1, Ordering::AcqRel)
+        .wrapping_add(1)
+}
+
+/// Retorna o contador global de VBlank do host.
+#[must_use]
+pub fn host_vblank_count() -> u32 {
+    HOST_VBLANK_COUNT.load(Ordering::Acquire)
+}
 
 fn host_irq_queue() -> &'static IrqWaitQueue {
     HOST_IRQ_QUEUE.get_or_init(IrqWaitQueue::new)
@@ -76,6 +93,15 @@ pub fn host_irq_clear_wait_call_count() -> u64 {
 #[must_use]
 pub fn invalid_host_irq_call_count() -> u64 {
     INVALID_CALLS.load(Ordering::Relaxed)
+}
+
+/// Retorna o contador global de VBlank do host.
+///
+/// O valor avança quando o adaptador entrega VBlank por GameRuntime.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetVBlankCount() -> u32 {
+    host_vblank_count()
 }
 
 /// Retorna todas as flags globais de IRQ atualmente pendentes.
