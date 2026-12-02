@@ -434,9 +434,10 @@ where
 fn acquire_cache_lock(path: PathBuf) -> Result<FileLock, CartridgeInstallError> {
     match OpenOptions::new().write(true).create_new(true).open(&path) {
         Ok(mut file) => {
+            let lock = FileLock { path };
             writeln!(file, "pid={}", std::process::id())?;
             file.sync_all()?;
-            Ok(FileLock { path })
+            Ok(lock)
         }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
             Err(CartridgeInstallError::CacheBusy(path))
@@ -720,7 +721,8 @@ fn verify_existing_cache(
 
 fn parse_manifest(text: &str) -> Result<CacheManifest, CartridgeInstallError> {
     let mut lines = text.lines();
-    if lines.next() != Some(&format!("ARKEON_DATA_CACHE\t{CACHE_FORMAT_VERSION}")) {
+    let expected_header = format!("ARKEON_DATA_CACHE\t{CACHE_FORMAT_VERSION}");
+    if lines.next() != Some(expected_header.as_str()) {
         return Err(CartridgeInstallError::InvalidExistingCache(
             "versão do manifesto não suportada".to_owned(),
         ));
