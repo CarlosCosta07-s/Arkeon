@@ -14,8 +14,8 @@ use arkeon_ds_services::{
 };
 
 use crate::nitro_fs_archive_registry::{
-    ArchiveBinding, FsArchiveLease, FsArchiveRegistryError, FsArchiveTokenRegistry,
-    GuestArchiveToken, NitroFsSessionKey,
+    ArchiveBinding, ArchiveRegistrationId, FsArchiveLease, FsArchiveRegistryError,
+    FsArchiveTokenRegistry, GuestArchiveToken, NitroFsSessionKey,
 };
 use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistry, NitroFsFileRegistryError};
 use crate::nitro_fs_runtime::{NitroFsRuntime, NitroFsRuntimeError};
@@ -179,6 +179,7 @@ pub struct NitroFsArchiveSession<'reader, R> {
 pub struct NitroFsArchiveFileId {
     session_key: NitroFsSessionKey,
     archive_token: GuestArchiveToken,
+    registration_id: ArchiveRegistrationId,
     file_id: u16,
 }
 
@@ -187,6 +188,12 @@ impl NitroFsArchiveFileId {
     #[must_use]
     pub const fn archive_token(self) -> GuestArchiveToken {
         self.archive_token
+    }
+
+    /// Geração de registro do archive; muda depois de unregister/re-register.
+    #[must_use]
+    pub const fn registration_id(self) -> ArchiveRegistrationId {
+        self.registration_id
     }
 
     /// Identificador da entrada FAT resolvida pelo FNT.
@@ -319,6 +326,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         Ok(NitroFsArchiveFileId {
             session_key: self.session_key,
             archive_token: binding.guest_token(),
+            registration_id: binding.registration_id(),
             file_id,
         })
     }
@@ -337,7 +345,9 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
             return Err(NitroFsArchiveSessionError::ForeignArchiveFileId);
         }
         let binding = self.main_rom_binding()?;
-        if file_id.archive_token != binding.guest_token() {
+        if file_id.archive_token != binding.guest_token()
+            || file_id.registration_id != binding.registration_id()
+        {
             return Err(NitroFsArchiveSessionError::ForeignArchiveFileId);
         }
         self.with_files(|files| files.open_rom_file_id(address, file_id.file_id))??;
@@ -804,6 +814,33 @@ mod tests {
             second.open_main_rom_file_id(file, id),
             Err(NitroFsArchiveSessionError::ForeignArchiveFileId)
         ));
+    }
+
+    #[test]
+    fn rejects_stale_file_id_after_same_guest_token_is_reregistered() {
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let file = FsFileAddress::new(0x0300_6000).unwrap();
+
+        session.init(1).unwrap();
+        let first_binding = session.register_main_rom(token).unwrap();
+        let stale_id = session.convert_path_to_file_id("A.B").unwrap();
+        session.unregister_main_rom().unwrap();
+
+        let second_binding = session.register_main_rom(token).unwrap();
+        assert_eq!(first_binding.guest_token(), second_binding.guest_token());
+        assert_ne!(first_binding.registration_id(), second_binding.registration_id());
+        assert!(matches!(
+            session
+                .with_files(|files| files.init_file(file))
+                .unwrap(),
+            ()
+        ));
+        assert!(matches!(
+            session.open_main_rom_file_id(file, stale_id),
+            Err(NitroFsArchiveSessionError::ForeignArchiveFileId)
+        ));
+        session.unregister_main_rom().unwrap();
     }
 
     #[test]
