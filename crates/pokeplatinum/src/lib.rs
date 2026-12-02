@@ -301,6 +301,52 @@ pub const FS_FILE_STATUS_IS_DIR: u32 = 0x0000_0020;
 pub const FS_FILE_STATUS_OPERATING: u32 = 0x0000_0040;
 /// Código de sucesso usado pelo NitroSDK em FSFile.error.
 pub const FS_FILE_RESULT_SUCCESS: u32 = 0;
+/// Resultado de falha genérica do Nitro FS.
+pub const FS_FILE_RESULT_FAILURE: u32 = 1;
+/// Resultado de uma operação ainda em andamento.
+pub const FS_FILE_RESULT_BUSY: u32 = 2;
+/// Resultado de uma operação cancelada.
+pub const FS_FILE_RESULT_CANCELED: u32 = 3;
+/// Resultado para operação não suportada pelo archive.
+pub const FS_FILE_RESULT_UNSUPPORTED: u32 = 4;
+/// Resultado de erro de I/O.
+pub const FS_FILE_RESULT_ERROR: u32 = 5;
+
+/// Comando síncrono/assíncrono de leitura.
+pub const FS_COMMAND_READFILE: u32 = 0;
+/// Comando de escrita.
+pub const FS_COMMAND_WRITEFILE: u32 = 1;
+/// Comando de posicionamento de diretório.
+pub const FS_COMMAND_SEEKDIR: u32 = 2;
+/// Comando de leitura de diretório.
+pub const FS_COMMAND_READDIR: u32 = 3;
+/// Comando de resolução de caminho.
+pub const FS_COMMAND_FINDPATH: u32 = 4;
+/// Comando de consulta de nome/caminho.
+pub const FS_COMMAND_GETPATH: u32 = 5;
+/// Comando de abertura por FSFileID.
+pub const FS_COMMAND_OPENFILEFAST: u32 = 6;
+/// Comando de abertura por intervalo de imagem.
+pub const FS_COMMAND_OPENFILEDIRECT: u32 = 7;
+/// Comando de fechamento.
+pub const FS_COMMAND_CLOSEFILE: u32 = 8;
+/// Comando de ativação do archive.
+pub const FS_COMMAND_ACTIVATE: u32 = 9;
+/// Comando de inatividade do archive.
+pub const FS_COMMAND_IDLE: u32 = 10;
+/// Comando de suspensão do archive.
+pub const FS_COMMAND_SUSPEND: u32 = 11;
+/// Comando de retomada do archive.
+pub const FS_COMMAND_RESUME: u32 = 12;
+/// Valor sentinela usado por FS_InitFile e FS_CloseFile.
+pub const FS_COMMAND_INVALID: u32 = 14;
+
+/// Origem de seek a partir do início do arquivo.
+pub const FS_SEEK_SET: u32 = 0;
+/// Origem de seek a partir da posição atual.
+pub const FS_SEEK_CUR: u32 = 1;
+/// Origem de seek a partir do final do arquivo.
+pub const FS_SEEK_END: u32 = 2;
 
 /// Tamanho wire de FSFile no perfil NitroSDK usado por Platinum.
 pub const FS_FILE_WIRE_SIZE: usize = 0x48;
