@@ -1,6 +1,9 @@
 #include "arkeon_timer3_abi_probe.h"
+#include "arkeon_os_tick_abi_probe.h"
 
 #include <stddef.h>
+
+#define ARKEON_OS_IE_TIMER3 (UINT32_C(1) << 6)
 
 _Static_assert(sizeof(uint64_t) == 8,
                "Timer 3 ABI probe requires a 64-bit uint64_t");
@@ -40,4 +43,46 @@ uint64_t arkeon_timer3_probe_overflow_count(uint64_t timestamp)
 uint16_t arkeon_timer3_probe_counter_low(uint64_t timestamp)
 {
     return (uint16_t)(timestamp & UINT64_C(0xFFFF));
+}
+
+
+void arkeon_timer3_probe_start_timer(void)
+{
+    Timer_Start();
+}
+
+uint64_t arkeon_timer3_probe_get_timestamp(void)
+{
+    return Timer_GetCurrentTimestamp();
+}
+
+uint64_t arkeon_timer3_probe_ticks_to_seconds(uint64_t ticks)
+{
+    return Timer_TicksToSeconds(ticks);
+}
+
+uint64_t arkeon_timer3_probe_ticks_to_milliseconds(uint64_t ticks)
+{
+    return Timer_TicksToMilliSeconds(ticks);
+}
+
+uint32_t arkeon_timer3_probe_get_irq_mask(void)
+{
+    return OS_GetIrqMask();
+}
+
+uint32_t arkeon_timer3_probe_restore_irq_mask(uint32_t mask)
+{
+    return OS_SetIrqMask(mask);
+}
+
+int32_t arkeon_timer3_probe_timer3_handler_installed(void)
+{
+    return OS_GetIrqFunction(ARKEON_OS_IE_TIMER3) != NULL;
+}
+
+void arkeon_timer3_probe_cleanup_irq_state(void)
+{
+    OS_ClearIrqCheckFlag(ARKEON_OS_IE_TIMER3);
+    OS_InitIrqTable();
 }
