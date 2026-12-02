@@ -207,12 +207,13 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         if !self.is_initialized() {
             return Err(NitroFsRuntimeError::NotInitialized);
         }
-        let view = self.tables.load_view_into(memory).ok_or(
-            NitroFsRuntimeError::TableBufferTooSmall {
-                required: usize::try_from(self.tables.required_size()).unwrap_or(usize::MAX),
-                available: memory.len(),
-            },
-        )?;
+        let view =
+            self.tables
+                .load_view_into(memory)
+                .ok_or(NitroFsRuntimeError::TableBufferTooSmall {
+                    required: usize::try_from(self.tables.required_size()).unwrap_or(usize::MAX),
+                    available: memory.len(),
+                })?;
         self.lock_state().loaded_tables = Some(view.layout());
         Ok(view)
     }
@@ -354,7 +355,10 @@ mod tests {
             assert_eq!(view.fat().len(), 8);
             assert_eq!(view.fnt().len(), 13);
             assert_eq!(view.layout(), runtime.loaded_tables().unwrap());
-            assert_eq!(view.fat()[..8], [0x00, 0x02, 0x00, 0x00, 0x04, 0x02, 0x00, 0x00]);
+            assert_eq!(
+                view.fat()[..8],
+                [0x00, 0x02, 0x00, 0x00, 0x04, 0x02, 0x00, 0x00]
+            );
         }
 
         assert_eq!(runtime.loaded_tables().unwrap().fat_size, 8);
