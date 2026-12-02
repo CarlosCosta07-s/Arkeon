@@ -17,7 +17,7 @@ use crate::nitro_fs_archive_registry::{
     ArchiveBinding, FsArchiveLease, FsArchiveRegistryError, FsArchiveTokenRegistry,
     GuestArchiveToken, NitroFsSessionKey,
 };
-use crate::nitro_fs_file_registry::NitroFsFileRegistry;
+use crate::nitro_fs_file_registry::{NitroFsFileRegistry, NitroFsFileRegistryError};
 use crate::nitro_fs_runtime::{NitroFsRuntime, NitroFsRuntimeError};
 use crate::nitro_fs_tables::{NitroFsLoadedTables, NitroFsTableView};
 
@@ -32,6 +32,8 @@ pub enum NitroFsArchiveSessionError {
     Archive(FsArchiveRegistryError),
     /// Falha ao reservar, acessar ou liberar a Main Arena de Platinum.
     Heap(PlatinumHeapRuntimeError),
+    /// Falha ao converter um caminho ou operar um FSFile da sessão.
+    FileRegistry(NitroFsFileRegistryError),
     /// O contador de chaves de runtime esgotou sem permitir reutilização.
     SessionKeyExhausted,
     /// A sessão ainda não recebeu FS_Init.
@@ -70,6 +72,7 @@ impl Display for NitroFsArchiveSessionError {
             Self::Runtime(error) => write!(formatter, "{error}"),
             Self::Archive(error) => write!(formatter, "{error}"),
             Self::Heap(error) => write!(formatter, "{error}"),
+            Self::FileRegistry(error) => write!(formatter, "{error}"),
             Self::SessionKeyExhausted => formatter.write_str("chaves de sessão NitroFS esgotadas"),
             Self::NotInitialized => {
                 formatter.write_str("Nitro FS precisa receber FS_Init antes do registro do archive")
@@ -110,6 +113,7 @@ impl Error for NitroFsArchiveSessionError {
             Self::Runtime(error) => Some(error),
             Self::Archive(error) => Some(error),
             Self::Heap(error) => Some(error),
+            Self::FileRegistry(error) => Some(error),
             Self::SessionKeyExhausted
             | Self::NotInitialized
             | Self::MainRomNotRegistered
@@ -141,6 +145,12 @@ impl From<FsArchiveRegistryError> for NitroFsArchiveSessionError {
 impl From<PlatinumHeapRuntimeError> for NitroFsArchiveSessionError {
     fn from(error: PlatinumHeapRuntimeError) -> Self {
         Self::Heap(error)
+    }
+}
+
+impl From<NitroFsFileRegistryError> for NitroFsArchiveSessionError {
+    fn from(error: NitroFsFileRegistryError) -> Self {
+        Self::FileRegistry(error)
     }
 }
 
