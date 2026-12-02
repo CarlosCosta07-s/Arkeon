@@ -31,7 +31,27 @@ O serviço é determinístico para uma sequência de amostras. `GameRuntime` ago
 
 A fonte `HostMonotonicClock` foi adicionada usando `Instant::now` e `Instant::elapsed`, fornecendo `elapsed_nanos()`. `GameRuntime` expõe `initialize_os_tick_clock`, `sample_host_os_tick` e `poll_due_alarms_from_host` para receber essa fonte. Os testes continuam podendo injetar nanossegundos sintéticos por `sample_os_tick`.
 
-Não há ainda símbolos C `OS_InitTick`/`OS_GetTick` nem ponte ABI integrada ao código de Platinum. O modelo host separado do Timer 3 está documentado em [TIMER3_CLOCK.md](TIMER3_CLOCK.md).
+Os símbolos C host `OS_InitTick`, `OS_IsTickAvailable` e `OS_GetTick` estão disponíveis e validados por fixture; a implementação física de timer/IRQ e a ligação do loop C de Platinum ainda estão pendentes. O modelo host separado do Timer 3 está documentado em [TIMER3_CLOCK.md](TIMER3_CLOCK.md).
+
+## Ponte C do OS Tick
+
+O crate engine exporta agora os três símbolos C utilizados pelo caminho global de tempo:
+
+| Símbolo | Assinatura C | Comportamento host |
+| --- | --- | --- |
+| `OS_InitTick` | `void OS_InitTick(void)` | Inicia uma nova origem monotônica e zera o tick |
+| `OS_IsTickAvailable` | `BOOL OS_IsTickAvailable(void)` | Retorna 1 após a inicialização e 0 antes dela |
+| `OS_GetTick` | `OSTick OS_GetTick(void)` | Retorna o contador monotônico de 64 bits |
+
+O contrato público do NitroSDK documenta `OSTick` como `u64`, `OS_IsTickAvailable` como `BOOL` e exige que `OS_InitTick` seja chamado antes de `OS_GetTick`. O host mapeia BOOL para inteiro C de 32 bits e OSTick para `uint64_t`/Rust `u64`. Referências: [OS_InitTick](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/time/OS_InitTick.html), [OS_IsTickAvailable](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/time/OS_IsTickAvailable.html) e [OS_GetTick](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/time/OS_GetTick.html).
+
+A implementação fica em `arkeon_engine::os_tick_ffi`. O estado global é protegido por Mutex e o relógio usa `HostMonotonicClock`; não acessa timer 0, registradores DS ou IRQ física. Chamadas concorrentes a inicialização/leitura são serializadas. Uma nova chamada a `OS_InitTick` reinicia a origem.
+
+O NitroSDK considera `OS_GetTick` inválido antes da inicialização. Como a função C não possui canal de erro, o shim host retorna zero nesse caso e incrementa `uninitialized_os_tick_read_count()` para diagnóstico. O código Rust do Arkeon deve preferir `GameRuntime::get_os_tick`, que retorna `OsTickNotInitialized` em vez de mascarar a precondição. C chamadores devem consultar `OS_IsTickAvailable` e seguir a ordem de inicialização do jogo.
+
+A leitura host não depende de uma interrupção a cada 65536 ticks: `Instant` fornece o tempo monotônico total e a conversão racional calcula diretamente a contagem de 64 bits. Portanto, o aviso do SDK sobre IRQs desabilitadas por mais de um período de overflow aplica-se ao hardware original, não a este contador host. Isso não implementa nem substitui os handlers reais do DS.
+
+O crate `arkeon-ffi-probe` agora contém uma fixture C que chama os três símbolos pelo nome e verifica a transição de disponibilidade, os tipos inteiros e a monotonicidade de duas leituras. A fixture valida a ligação C/Rust do host, não o registrador físico nem a implementação ARM do NitroSDK.
 
 ## Separação dos relógios
 
@@ -87,11 +107,10 @@ A suíte cobre:
 
 Esta etapa implementa a conversão host e os testes; não fornece ainda os símbolos ABI de NitroSDK.
 
-1. Implementar o adaptador de plataforma que fornece amostras monotônicas.
+1. Ligar a origem monotônica global ao ciclo de vida real da plataforma e ao C de Platinum.
 2. Integrar VBlank/FrameClock ao loop de apresentação sem bloquear o tick sub-frame.
 3. Validar por probe C as conversões `OS_TicksToMilliSeconds`/`OS_TicksToSeconds` e os contratos de Timer 3.
-4. Auditar atomicidade e reentrância das leituras feitas por callbacks/IRQs antes de expor símbolos C.
-5. Implementar `OS_InitTick`, `OS_IsTickAvailable`, `OS_GetTick` e ABI de Timer 3 somente com probes C e testes de contrato confirmados.
-6. Mapear `OS_WaitIrq` como serviço de sincronização de eventos, separado do tick.
+4. Integrar Timer 3 ao serviço físico de interrupções e validar atomicidade no produtor de IRQ.
+5. Mapear `OS_WaitIrq` como serviço de sincronização de eventos, separado do tick.
 
 Nenhuma ROM, firmware, save ou dado extraído é necessário para esses testes.
