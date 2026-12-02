@@ -1,0 +1,27 @@
+#include "arkeon_timer3_abi_probe.h"
+
+#include <stddef.h>
+
+_Static_assert(sizeof(uint64_t) == 8,
+               "Timer 3 ABI probe requires a 64-bit uint64_t");
+_Static_assert(sizeof(uint16_t) == 2,
+               "Timer 3 ABI probe requires a 16-bit uint16_t");
+
+uint64_t arkeon_timer3_probe_compose_timestamp(
+    uint64_t overflow_count,
+    uint16_t counter_low
+)
+{
+    const uint64_t high_mask = UINT64_C(0x0000FFFFFFFFFFFF);
+    return ((overflow_count & high_mask) << 16) | (uint64_t)counter_low;
+}
+
+uint64_t arkeon_timer3_probe_overflow_count(uint64_t timestamp)
+{
+    return timestamp >> 16;
+}
+
+uint16_t arkeon_timer3_probe_counter_low(uint64_t timestamp)
+{
+    return (uint16_t)(timestamp & UINT64_C(0xFFFF));
+}
