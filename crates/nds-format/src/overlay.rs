@@ -323,6 +323,131 @@ pub struct NdsOverlayImagePlan<'a> {
     authentication_required: bool,
 }
 
+/// Erros ao materializar um buffer hospedeiro de imagem + BSS.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NdsOverlayStagingError {
+    /// O buffer de imagem/BSS excede o limite configurado.
+    TotalSizeTooLarge {
+        /// ID do overlay.
+        overlay_id: u32,
+        /// Tamanho combinado de imagem e BSS.
+        requested_size: u64,
+        /// Limite fornecido pelo chamador.
+        maximum_size: usize,
+    },
+    /// Não foi possível reservar o buffer de staging.
+    AllocationFailed {
+        /// ID do overlay.
+        overlay_id: u32,
+        /// Tamanho solicitado.
+        requested_size: usize,
+    },
+}
+
+impl Display for NdsOverlayStagingError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TotalSizeTooLarge {
+                overlay_id,
+                requested_size,
+                maximum_size,
+            } => write!(
+                formatter,
+                "buffer de staging do overlay {overlay_id} tem {requested_size} bytes; limite {maximum_size}"
+            ),
+            Self::AllocationFailed {
+                overlay_id,
+                requested_size,
+            } => write!(
+                formatter,
+                "não foi possível reservar {requested_size} bytes para o overlay {overlay_id}"
+            ),
+        }
+    }
+}
+
+impl Error for NdsOverlayStagingError {}
+
+/// Buffer hospedeiro com a imagem expandida e a região BSS zerada.
+///
+/// Este buffer não está associado a um endereço de processador e não contém
+/// ponteiros executados. O runtime ainda precisa autenticar quando necessário,
+/// mapear a região virtual, aplicar a política de cache e só então executar
+/// os inicializadores estáticos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NdsOverlayStagedImage {
+    processor: OverlayProcessor,
+    entry: NdsOverlayEntry,
+    bytes: Vec<u8>,
+    bss_offset: std::ops::Range<u32>,
+    static_init_offsets: Option<std::ops::Range<u32>>,
+    authentication_required: bool,
+}
+
+impl NdsOverlayStagedImage {
+    /// Processador proprietário do overlay.
+    #[must_use]
+    pub const fn processor(&self) -> OverlayProcessor {
+        self.processor
+    }
+
+    /// Metadados originais do overlay.
+    #[must_use]
+    pub const fn entry(&self) -> &NdsOverlayEntry {
+        &self.entry
+    }
+
+    /// Imagem completa seguida da região BSS já preenchida com zero.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Região inicializada da imagem, sem o BSS.
+    #[must_use]
+    pub fn image_bytes(&self) -> &[u8] {
+        let end = usize::try_from(self.entry.ram_size)
+            .expect("ram_size cabe no buffer já materializado");
+        &self.bytes[..end]
+    }
+
+    /// Região BSS materializada, que contém apenas zeros.
+    #[must_use]
+    pub fn bss_bytes(&self) -> &[u8] {
+        let start = usize::try_from(self.bss_offset.start)
+            .expect("offset BSS cabe no buffer já materializado");
+        let end = usize::try_from(self.bss_offset.end)
+            .expect("offset BSS cabe no buffer já materializado");
+        &self.bytes[start..end]
+    }
+
+    /// Offset da região BSS relativa ao início do buffer.
+    #[must_use]
+    pub fn bss_offset(&self) -> std::ops::Range<u32> {
+        self.bss_offset.clone()
+    }
+
+    /// Faixa de inicializadores estáticos relativa ao início da imagem.
+    ///
+    /// Os endereços são preservados como offsets; nenhum callback é executado.
+    #[must_use]
+    pub fn static_init_offsets(&self) -> Option<std::ops::Range<u32>> {
+        self.static_init_offsets.clone()
+    }
+
+    /// Informa se o perfil de runtime ainda precisa aplicar a política AUTH/HMAC.
+    #[must_use]
+    pub const fn requires_authentication(&self) -> bool {
+        self.authentication_required
+    }
+
+    /// Transfere o buffer hospedeiro para o chamador.
+    #[must_use]
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+}
+
 impl<'a> NdsOverlayImagePlan<'a> {
     /// Processador proprietário do overlay.
     #[must_use]
@@ -360,6 +485,50 @@ impl<'a> NdsOverlayImagePlan<'a> {
     #[must_use]
     pub const fn requires_authentication(&self) -> bool {
         self.authentication_required
+    }
+
+    /// Materializa imagem + BSS zero em um buffer hospedeiro limitado.
+    ///
+    /// A operação produz somente bytes de staging; não mapeia memória virtual,
+    /// não faz HMAC, não altera cache e não executa os offsets de inicialização.
+    pub fn materialize_staging_buffer(
+        &self,
+        maximum_total_size: usize,
+    ) -> Result<NdsOverlayStagedImage, NdsOverlayStagingError> {
+        let requested_size = self.entry.total_ram_size();
+        let total_size = usize::try_from(requested_size).map_err(|_| {
+            NdsOverlayStagingError::TotalSizeTooLarge {
+                overlay_id: self.entry.id,
+                requested_size,
+                maximum_size: maximum_total_size,
+            }
+        })?;
+        if total_size > maximum_total_size {
+            return Err(NdsOverlayStagingError::TotalSizeTooLarge {
+                overlay_id: self.entry.id,
+                requested_size,
+                maximum_size: maximum_total_size,
+            });
+        }
+
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(total_size)
+            .map_err(|_| NdsOverlayStagingError::AllocationFailed {
+                overlay_id: self.entry.id,
+                requested_size: total_size,
+            })?;
+        bytes.extend_from_slice(self.image_bytes);
+        bytes.resize(total_size, 0);
+
+        Ok(NdsOverlayStagedImage {
+            processor: self.processor,
+            entry: self.entry,
+            bytes,
+            bss_offset: self.bss_offset.clone(),
+            static_init_offsets: self.static_init_offsets.clone(),
+            authentication_required: self.authentication_required,
+        })
     }
 }
 
@@ -627,6 +796,37 @@ mod tests {
         assert_eq!(plan.bss_offset(), 8..12);
         assert_eq!(plan.static_init_offsets(), Some(4..8));
         assert!(plan.requires_authentication());
+    }
+
+    #[test]
+    fn materializes_image_and_zeroed_bss_with_static_init_offsets() {
+        let payload = test_payload(8, 4, 0x0200_0004, 0x0200_0008, 2, vec![0xAA; 8]);
+        let plan = payload.validate_image_layout().expect("layout válido");
+        let staged = plan
+            .materialize_staging_buffer(12)
+            .expect("buffer hospedeiro");
+
+        assert_eq!(staged.image_bytes(), &[0xAA; 8]);
+        assert_eq!(staged.bss_bytes(), &[0; 4]);
+        assert_eq!(staged.bytes(), &[0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0, 0, 0, 0]);
+        assert_eq!(staged.bss_offset(), 8..12);
+        assert_eq!(staged.static_init_offsets(), Some(4..8));
+        assert!(staged.requires_authentication());
+    }
+
+    #[test]
+    fn rejects_staging_buffers_above_the_configured_limit() {
+        let payload = test_payload(8, 4, 0, 0, 0, vec![0xAA; 8]);
+        let plan = payload.validate_image_layout().expect("layout válido");
+
+        assert_eq!(
+            plan.materialize_staging_buffer(11),
+            Err(super::NdsOverlayStagingError::TotalSizeTooLarge {
+                overlay_id: 11,
+                requested_size: 12,
+                maximum_size: 11,
+            })
+        );
     }
 
     #[test]
