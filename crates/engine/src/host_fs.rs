@@ -188,8 +188,16 @@ pub struct HostFileSystem<R> {
 
 impl<R: Read + Seek + Send> HostFileSystem<R> {
     /// Cria o serviço sobre um NitroFS que já validou FAT/FNT.
+    ///
+    /// O esgotamento de IDs de sessão é impossível durante uma execução normal
+    /// do processo. Código que prefira tratar esse limite pode usar `try_new`.
     #[must_use]
-    pub fn new(nitrofs: NitroFs<R>) -> Result<Self, HostFileSystemError> {
+    pub fn new(nitrofs: NitroFs<R>) -> Self {
+        Self::try_new(nitrofs).expect("identificadores de sessão do FS disponíveis")
+    }
+
+    /// Cria o serviço e retorna erro se o espaço de IDs de sessão se esgotou.
+    pub fn try_new(nitrofs: NitroFs<R>) -> Result<Self, HostFileSystemError> {
         let session_id = NEXT_SESSION_ID
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)
@@ -585,7 +593,7 @@ mod tests {
     fn service() -> HostFileSystem<Cursor<Vec<u8>>> {
         let nitrofs =
             NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
-        HostFileSystem::new(nitrofs).expect("criar sessão FS")
+        HostFileSystem::new(nitrofs)
     }
 
     #[test]
