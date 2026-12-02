@@ -35,5 +35,6 @@ _Static_assert(sizeof(u64) == 8, "Nitro u64 must be 64 bits");
 _Static_assert(sizeof(BOOL) == sizeof(int), "Nitro BOOL host ABI must match int");
 
 #include <nitro/fs/file.h>
+#include <nitro/fs/archive.h>
 
 #endif
