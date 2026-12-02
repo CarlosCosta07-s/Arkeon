@@ -519,11 +519,12 @@ mod tests {
     }
 
     #[test]
-    fn platinum_timer_start_registers_and_rearms_the_host_timer3_handler() {
+    fn runtime_delivers_platform_timer3_overflow_and_rearms_the_c_handler() {
         let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let timer3 = IrqMask::new(super::OS_IE_TIMER3);
         let previous_mask = super::OS_SetIrqMask(0);
         let previous_ime = super::OS_DisableIrq();
+        let runtime = crate::GameRuntime::new();
 
         super::OS_InitIrqTable();
         super::OS_ClearIrqCheckFlag(super::OS_IE_TIMER3);
@@ -531,18 +532,26 @@ mod tests {
 
         assert!(super::OS_GetIrqMask() & super::OS_IE_TIMER3 != 0);
         assert!(super::OS_GetIrqFunction(super::OS_IE_TIMER3).is_some());
+        assert_eq!(runtime.deliver_timer3_overflow(), Ok(false));
+        assert!(!runtime.pending_irq_check_flags().intersects(timer3));
 
         super::OS_EnableIrq();
-        assert_eq!(super::dispatch_host_irq(timer3), timer3);
+        assert_eq!(runtime.deliver_timer3_overflow(), Ok(true));
+        assert!(runtime.pending_irq_check_flags().intersects(timer3));
         assert!(super::get_host_irq_check_flags().intersects(timer3));
         assert!(super::OS_GetIrqFunction(super::OS_IE_TIMER3).is_some());
 
-        super::OS_ClearIrqCheckFlag(super::OS_IE_TIMER3);
-        assert_eq!(super::dispatch_host_irq(timer3), timer3);
+        runtime.clear_irq_check_flags(timer3).unwrap();
+        assert_eq!(runtime.deliver_timer3_overflow(), Ok(true));
+        assert!(runtime.pending_irq_check_flags().intersects(timer3));
         assert!(super::get_host_irq_check_flags().intersects(timer3));
         assert!(super::OS_GetIrqFunction(super::OS_IE_TIMER3).is_some());
 
-        super::OS_ClearIrqCheckFlag(super::OS_IE_TIMER3);
+        super::OS_DisableIrqMask(super::OS_IE_TIMER3);
+        runtime.clear_irq_check_flags(timer3).unwrap();
+        assert_eq!(runtime.deliver_timer3_overflow(), Ok(false));
+        assert!(!runtime.pending_irq_check_flags().intersects(timer3));
+
         super::OS_RestoreIrq(previous_ime);
         super::OS_SetIrqMask(previous_mask);
         super::OS_InitIrqTable();
