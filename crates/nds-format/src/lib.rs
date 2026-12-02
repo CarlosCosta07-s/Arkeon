@@ -12,6 +12,7 @@ mod narc;
 mod ncgr;
 mod nclr;
 mod nitro_resource;
+mod overlay;
 mod nitrofs;
 mod rle;
 
@@ -25,6 +26,10 @@ pub use narc::{NarcArchive, NarcError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
 pub use nclr::{
     NclrColor, NclrError, NclrFile, NclrLengthFieldMeaning, NclrPalette, NclrPaletteLayout,
+};
+pub use overlay::{
+    MAX_NDS_OVERLAY_TABLE_SIZE, NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry,
+    NdsOverlayTable, NdsOverlayTableError, OverlayProcessor,
 };
 pub use nitro_resource::{
     NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
@@ -137,6 +142,10 @@ pub struct NdsHeader {
     fnt_size: u32,
     fat_offset: u32,
     fat_size: u32,
+    arm9_overlay_offset: u32,
+    arm9_overlay_size: u32,
+    arm7_overlay_offset: u32,
+    arm7_overlay_size: u32,
     stored_header_crc: u16,
     calculated_header_crc: u16,
 }
@@ -185,6 +194,10 @@ impl NdsHeader {
             fnt_size: read_u32_le(bytes, 0x44),
             fat_offset: read_u32_le(bytes, 0x48),
             fat_size: read_u32_le(bytes, 0x4C),
+            arm9_overlay_offset: read_u32_le(bytes, 0x50),
+            arm9_overlay_size: read_u32_le(bytes, 0x54),
+            arm7_overlay_offset: read_u32_le(bytes, 0x58),
+            arm7_overlay_size: read_u32_le(bytes, 0x5C),
             stored_header_crc,
             calculated_header_crc,
         })
@@ -254,6 +267,30 @@ impl NdsHeader {
     #[must_use]
     pub const fn fat_size(&self) -> u32 {
         self.fat_size
+    }
+
+    /// Offset absoluto da tabela de overlays ARM9.
+    #[must_use]
+    pub const fn arm9_overlay_offset(&self) -> u32 {
+        self.arm9_overlay_offset
+    }
+
+    /// Tamanho da tabela de overlays ARM9, em bytes.
+    #[must_use]
+    pub const fn arm9_overlay_size(&self) -> u32 {
+        self.arm9_overlay_size
+    }
+
+    /// Offset absoluto da tabela de overlays ARM7.
+    #[must_use]
+    pub const fn arm7_overlay_offset(&self) -> u32 {
+        self.arm7_overlay_offset
+    }
+
+    /// Tamanho da tabela de overlays ARM7, em bytes.
+    #[must_use]
+    pub const fn arm7_overlay_size(&self) -> u32 {
+        self.arm7_overlay_size
     }
 
     /// CRC16 armazenado no cabeçalho.
@@ -376,6 +413,23 @@ mod tests {
         assert_eq!(header.fnt_size(), 0);
         assert_eq!(header.fat_offset(), 0);
         assert_eq!(header.fat_size(), 0);
+    }
+
+    #[test]
+    fn reads_arm9_and_arm7_overlay_table_offsets_and_sizes() {
+        let mut bytes = synthetic_header(b"CPUE", 1);
+        bytes[0x50..0x54].copy_from_slice(&0x300_u32.to_le_bytes());
+        bytes[0x54..0x58].copy_from_slice(&0x40_u32.to_le_bytes());
+        bytes[0x58..0x5C].copy_from_slice(&0x340_u32.to_le_bytes());
+        bytes[0x5C..0x60].copy_from_slice(&0x20_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+
+        let header = NdsHeader::parse(&bytes).expect("cabeçalho com tabelas de overlay");
+        assert_eq!(header.arm9_overlay_offset(), 0x300);
+        assert_eq!(header.arm9_overlay_size(), 0x40);
+        assert_eq!(header.arm7_overlay_offset(), 0x340);
+        assert_eq!(header.arm7_overlay_size(), 0x20);
     }
 
     #[test]
