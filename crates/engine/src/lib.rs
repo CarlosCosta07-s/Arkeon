@@ -10,9 +10,11 @@ pub mod os_tick;
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::num::NonZeroU64;
 
 use arkeon_pokeplatinum::{CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError};
 
+use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
 use crate::os_tick::{OsTickClock, OsTickClockError};
 
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
@@ -161,6 +163,7 @@ pub struct GameRuntime {
     lifecycle: EngineLifecycle,
     player_economy: Option<PlayerEconomy>,
     os_tick_clock: OsTickClock,
+    alarm_queue: AlarmQueue,
 }
 
 impl Default for GameRuntime {
@@ -177,6 +180,7 @@ impl GameRuntime {
             lifecycle: EngineLifecycle::new(),
             player_economy: None,
             os_tick_clock: OsTickClock::new(),
+            alarm_queue: AlarmQueue::new(),
         }
     }
 
@@ -200,6 +204,57 @@ impl GameRuntime {
     #[must_use]
     pub const fn os_tick(&self) -> Option<u64> {
         self.os_tick_clock.current_tick()
+    }
+
+    /// Agenda um alarme de uso único após a quantidade informada de ticks.
+    ///
+    /// Requer que pelo menos uma amostra do relógio DS já tenha sido aceita.
+    pub fn schedule_alarm_after(&mut self, delay_ticks: u64) -> Result<AlarmId, GameRuntimeError> {
+        let now = self
+            .os_tick()
+            .ok_or(GameRuntimeError::OsTickNotInitialized)?;
+        self.alarm_queue
+            .schedule_once_after(now, delay_ticks)
+            .map_err(GameRuntimeError::AlarmQueue)
+    }
+
+    /// Agenda um alarme periódico com atraso inicial e período não nulo.
+    pub fn schedule_repeating_alarm_after(
+        &mut self,
+        first_delay_ticks: u64,
+        period_ticks: NonZeroU64,
+    ) -> Result<AlarmId, GameRuntimeError> {
+        let now = self
+            .os_tick()
+            .ok_or(GameRuntimeError::OsTickNotInitialized)?;
+        self.alarm_queue
+            .schedule_repeating_after(now, first_delay_ticks, period_ticks)
+            .map_err(GameRuntimeError::AlarmQueue)
+    }
+
+    /// Cancela um alarme pendente.
+    ///
+    /// Retorna false quando o ID já venceu, foi cancelado ou não pertence à fila.
+    pub fn cancel_alarm(&mut self, id: AlarmId) -> bool {
+        self.alarm_queue.cancel(id)
+    }
+
+    /// Atualiza o tick monotônico e retira os alarmes vencidos nessa amostra.
+    ///
+    /// Os eventos são devolvidos ao chamador; callbacks não são executados dentro
+    /// do scheduler. Isso permite que o despachante escolha o contexto seguro.
+    pub fn poll_due_alarms(
+        &mut self,
+        monotonic_nanos: u64,
+    ) -> Result<Vec<AlarmEvent>, GameRuntimeError> {
+        let now = self.sample_os_tick(monotonic_nanos)?;
+        Ok(self.alarm_queue.poll_due(now))
+    }
+
+    /// Quantidade de alarmes ativos na fila do runtime.
+    #[must_use]
+    pub fn pending_alarm_count(&self) -> usize {
+        self.alarm_queue.len()
     }
 
     /// Solicita uma transição de fase.
@@ -299,6 +354,10 @@ pub enum GameRuntimeError {
     InvalidTransition(InvalidTransition),
     /// A sessão não pode ficar pronta sem o estado econômico mínimo.
     PlayerEconomyMissing,
+    /// Um alarme foi agendado antes da inicialização do relógio DS.
+    OsTickNotInitialized,
+    /// A fila de alarmes recusou o agendamento.
+    AlarmQueue(AlarmError),
     /// O campo de save só pode ser restaurado durante LoadingGameData.
     PlayerEconomyLoadOutsideLoadingPhase {
         /// Fase observada no momento da tentativa.
@@ -321,6 +380,10 @@ impl Display for GameRuntimeError {
             Self::PlayerEconomyMissing => {
                 formatter.write_str("estado econômico do jogador não foi carregado")
             }
+            Self::OsTickNotInitialized => {
+                formatter.write_str("o relógio de ticks DS ainda não foi inicializado")
+            }
+            Self::AlarmQueue(error) => write!(formatter, "fila de alarmes: {error}"),
             Self::PlayerEconomyLoadOutsideLoadingPhase { actual } => write!(
                 formatter,
                 "o estado econômico só pode ser carregado em LoadingGameData (fase atual: {actual:?})"
@@ -348,6 +411,7 @@ impl Error for GameRuntimeError {
             Self::InvalidPlayerSavePage(error) => Some(error),
             Self::InvalidSavedCoinBalance(error) => Some(error),
             Self::InvalidOsTickSample(error) => Some(error),
+            Self::AlarmQueue(error) => Some(error),
             _ => None,
         }
     }
@@ -429,6 +493,67 @@ mod tests {
             ))
         );
         assert_eq!(runtime.os_tick(), Some(0));
+    }
+
+    #[test]
+    fn runtime_requires_clock_initialization_before_scheduling_alarms() {
+        let mut runtime = GameRuntime::new();
+        assert_eq!(
+            runtime.schedule_alarm_after(10),
+            Err(GameRuntimeError::OsTickNotInitialized)
+        );
+        assert_eq!(runtime.pending_alarm_count(), 0);
+    }
+
+    #[test]
+    fn runtime_dispatches_one_shot_alarm_from_monotonic_ds_ticks() {
+        let mut runtime = GameRuntime::new();
+        runtime.sample_os_tick(1_000_000).unwrap();
+        let id = runtime.schedule_alarm_after(31).unwrap();
+
+        assert!(runtime.poll_due_alarms(1_059_000).unwrap().is_empty());
+        assert_eq!(runtime.pending_alarm_count(), 1);
+
+        let events = runtime.poll_due_alarms(1_060_000).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].id(), id);
+        assert_eq!(events[0].scheduled_tick(), 31);
+        assert_eq!(events[0].fired_at_tick(), 31);
+        assert_eq!(runtime.pending_alarm_count(), 0);
+    }
+
+    #[test]
+    fn runtime_coalesces_late_periodic_alarms_without_callback_bursts() {
+        let mut runtime = GameRuntime::new();
+        runtime.sample_os_tick(0).unwrap();
+        let id = runtime
+            .schedule_repeating_alarm_after(10, NonZeroU64::new(10).unwrap())
+            .unwrap();
+
+        // Um pouco além do instante correspondente ao tick 35.
+        let at_tick_35 = u64::try_from(
+            crate::os_tick::ds_ticks_to_elapsed_nanos(35) + 1
+        ).unwrap();
+        let events = runtime.poll_due_alarms(at_tick_35).unwrap();
+
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].id(), id);
+        assert_eq!(events[0].scheduled_tick(), 10);
+        assert_eq!(events[0].missed_periods(), 2);
+        assert_eq!(events[0].next_deadline(), Some(40));
+        assert_eq!(runtime.pending_alarm_count(), 1);
+    }
+
+    #[test]
+    fn runtime_cancels_alarm_before_it_is_due() {
+        let mut runtime = GameRuntime::new();
+        runtime.sample_os_tick(500).unwrap();
+        let id = runtime.schedule_alarm_after(100).unwrap();
+
+        assert!(runtime.cancel_alarm(id));
+        assert!(!runtime.cancel_alarm(id));
+        assert_eq!(runtime.pending_alarm_count(), 0);
+        assert!(runtime.poll_due_alarms(1_000_000).unwrap().is_empty());
     }
 
     #[test]
