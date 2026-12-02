@@ -110,9 +110,17 @@ A sessão guarda apenas o handle `OsArenaAllocation`, nunca o endereço/pointer 
 
 Esta integração é **Rust-side**. Ela ainda não cria uma estrutura C guest `FSArchive`, não grava seu ponteiro de tabela nem liga os campos `FSFile.arc` à resolução de tokens. Os símbolos C `FS_Init`, `FS_GetTableSize`, `FS_LoadTable` e `FS_UnloadTable` continuam pendentes.
 
+## Wire FSFileID
+
+`FsFileIdWire` é a representação Rust `#[repr(C)]` do par Nintendo DS `{ arc: u32, file_id: u32 }`. A sessão converte caminho FNT para esse par e aceita a abertura pelo archive ROM após validar o token guest e o limite do File ID.
+
+O formato wire não tem campo para chave de sessão ou geração; por isso o adapter C só pode validar o archive que está registrado no momento. O ID Rust interno, que carrega sessão + geração, continua sendo usado em operações que precisam detectar um ID antigo após unregister/re-register.
+
+O probe C confirma `sizeof(FSFileID) == 8`, alinhamento 4, `arc` no offset 0 e `file_id` no offset 4. Isso valida o layout, não a existência dos símbolos `FS_ConvertPathToFileID`/`FS_OpenFileFast`.
+
 ## Limite de ABI
 
-Os módulos Rust **não** declaram nem desreferenciam FSFile; não escrevem bytes na estrutura do jogo e não exportam símbolos C NitroSDK. Existe agora uma declaração C wire original do Arkeon em `crates/pokeplatinum/shims/nitro/fs/file.h`: os campos que no DS são ponteiros usam tokens guest u32, preservando tamanho 0x48 e alinhamento 4 nos hosts x64. O probe C próprio `nitro_fs_host_layout_probe.c` verifica esse modelo por `sizeof`, `_Alignof` e `offsetof` no build host. Isso valida somente a declaração wire do Arkeon, não a equivalência binária com os headers externos do SDK.
+Os módulos Rust **não** desreferenciam FSFile nem escrevem bytes na estrutura do jogo. O wire `FSFileID` de oito bytes tem representação Rust `#[repr(C)]` e declaração C com asserts de tamanho/alinhamento/offsets, mas ainda não há símbolos C NitroSDK que encaminhem conversão de caminho ou abertura por ID. Existe agora uma declaração C wire original do Arkeon em `crates/pokeplatinum/shims/nitro/fs/file.h`: os campos que no DS são ponteiros usam tokens guest u32, preservando tamanho 0x48 e alinhamento 4 nos hosts x64. O probe C próprio `nitro_fs_host_layout_probe.c` verifica esse modelo por `sizeof`, `_Alignof` e `offsetof` no build host. Isso valida somente a declaração wire do Arkeon, não a equivalência binária com os headers externos do SDK.
 
 A revisão NitroSDK fixada pelo build de Platinum declara `FSFile` no header `include/nitro/fs/file.h`; o probe externo `scripts/probe_nitrosdk_fs_layout.sh` existe, mas ainda não foi executado neste ambiente porque não há checkout local validado do SDK. O tamanho 0x48 citado pelo Eidos para Black/White é uma referência auxiliar, não a prova do layout de Platinum. O campo `dummyAC` em `src/overlay005/bdhc.c` também não é usado como prova de tamanho.
 
