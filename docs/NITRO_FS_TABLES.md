@@ -101,11 +101,10 @@ Testes de integração agora cobrem escrita/leitura FAT/FNT no backing compartil
 
 Esta etapa **não** implementa ainda o ciclo de vida inteiro do Nitro FS. Permanecem pendentes:
 
-- criar e registrar o archive `rom` equivalente a `FSi_InitRom`, e ligar o DMA padrão ao backend efetivo;
-- ligar a visão emprestada ao estado de `FSArchive`, determinar quando nenhum consumidor a utiliza mais e validar chamadas repetidas a `FS_LoadTable`;
-- alimentar `FSFile.arc`, `FSFile.prop.file.top/bottom/pos` e as flags/status observáveis no wire object C;
-- exportar os símbolos C `FS_Init`, `FS_GetTableSize` e `FS_LoadTable` e retornar FALSE quando a capacidade for insuficiente ou o archive não estiver disponível;
-- integrar o carregamento de arquivos de overlays e a leitura assíncrona ao dispatcher/threads Nitro OS;
-- validar em CI os testes Rust e as fronteiras C desta etapa.
+- criar e registrar o objeto guest archive `rom` equivalente a `FSi_InitRom`, preenchendo os campos de archive com um token guest resolvido pelo registry;
+- ligar o token a `FSFile.arc`/ `FSFileID.arc` e refletir os campos/status observáveis no wire FSFile C;
+- exportar os símbolos C `FS_Init`, `FS_GetTableSize`, `FS_LoadTable` e `FS_UnloadTable`, encaminhando-os para a sessão Rust;
+- validar chamadas repetidas a `FS_LoadTable`, integrar `FS_OpenFileFast`/`FS_OpenFileDirect` e o serviço de escrita/arquivo temporário;
+- integrar operações assíncronas e o ciclo de vida de overlays ao dispatcher/threads Nitro OS.
 
-A cópia alinhada de FAT/FNT é uma capacidade implementada e isoladamente testável. Ela não significa que `FS_Init`, `FS_LoadTable`, NitroMain ou o boot de Platinum já funcionem de ponta a ponta.
+A sessão Rust reserva FAT/FNT na Main Arena do `PlatinumHeapRuntime`, mantém apenas o handle da alocação e libera-a com guardas de arquivo/lease e ordem LIFO. Os testes e os checks Windows/Linux/Android arm64 desta integração passaram. Isso ainda não significa que os símbolos C `FS_Init`/`FS_LoadTable`, NitroMain ou o boot de Platinum já funcionem de ponta a ponta.
