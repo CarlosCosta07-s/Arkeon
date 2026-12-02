@@ -72,7 +72,12 @@ pub enum SettingsFileError {
     /// Campo não reconhecido pelo esquema atual.
     UnknownField(String),
     /// Valor não pode ser interpretado no campo indicado.
-    InvalidValue { field: &'static str, value: String },
+    InvalidValue {
+        /// Nome do campo que contém o valor inválido.
+        field: &'static str,
+        /// Texto recebido no arquivo.
+        value: String,
+    },
     /// Linha de associação de controle inválida.
     InvalidBinding(String),
     /// Arquivo excede o limite defensivo.
@@ -272,11 +277,11 @@ impl SettingsStore {
         write_new_synced(&temp_path, encoded.as_bytes()).map_err(SettingsStoreError::Io)?;
 
         let backup = self.backup_path();
-        if self.path.exists() {
-            if let Err(error) = preserve_previous_file(&self.path, &backup) {
-                let _ = fs::remove_file(&temp_path);
-                return Err(SettingsStoreError::Io(error));
-            }
+        if self.path.exists()
+            && let Err(error) = preserve_previous_file(&self.path, &backup)
+        {
+            let _ = fs::remove_file(&temp_path);
+            return Err(SettingsStoreError::Io(error));
         }
 
         if self.path.exists()
@@ -1014,7 +1019,11 @@ fn decode_optional_text(value: &str) -> Result<Option<String>, SettingsFileError
     }
 
     let mut bytes = Vec::with_capacity(hex.len() / 2);
-    for pair in hex.as_bytes().chunks_exact(2) {
+    let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(SettingsFileError::InvalidHexText);
+    }
+    for pair in pairs {
         let pair = std::str::from_utf8(pair).map_err(|_| SettingsFileError::InvalidHexText)?;
         bytes.push(u8::from_str_radix(pair, 16).map_err(|_| SettingsFileError::InvalidHexText)?);
     }
