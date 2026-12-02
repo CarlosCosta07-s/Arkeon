@@ -67,6 +67,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Fila hospedeira determinística de alarmes em ticks: alarmes únicos/periódicos, cancelamento, ordenação estável, coalescência de períodos atrasados e proteção contra overflow (`arkeon_engine::alarm`); não executa callbacks nem declara ABI OS.
 - [x] Integrar `AlarmQueue` ao `GameRuntime`, com prazos derivados do `OsTickClock`, cancelamento e retorno dos eventos vencidos sem callbacks dentro da fila.
 - [x] Auditar usos de `OS_InitTick`, `OS_GetTick`, `OS_WaitIrq` e `Timer_Start` na revisão fixada de Platinum; não foram encontradas chamadas a `OS_CreateAlarm`/`OS_SetAlarm`.
+- [x] Modelo host de Timer 3 em `arkeon_engine::timer3`, com epoch próprio, timestamp de 64 bits, parte baixa/overflows, reinício e integração ao `GameRuntime`; sem declarar IRQ física ou ABI C. Ver `docs/TIMER3_CLOCK.md`.
 - [ ] Implementar a ponte C de `OS_InitTick`/`OS_GetTick` e `Timer_Start`/timestamp, incluindo atomicidade e IRQ; manter `OS_WaitIrq` como serviço VBlank separado.
 - [ ] Definir o ponto de despacho do scheduler, política de callbacks/reentrância e integração com os serviços de mods; não atribuir a fila a uma API do NitroSDK sem uso confirmado.
 - [ ] Serviços de arquivos e acesso aos dados locais.
