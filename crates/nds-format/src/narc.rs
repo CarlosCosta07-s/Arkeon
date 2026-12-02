@@ -5,6 +5,7 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::ops::Range;
 
 const NARC_HEADER_SIZE: usize = 0x10;
 const CHUNK_HEADER_SIZE: usize = 8;
@@ -111,6 +112,33 @@ impl Display for NarcError {
 
 impl Error for NarcError {}
 
+/// Erros ao reconstruir um contêiner NARC com membros substituídos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NarcPackError {
+    /// O número de membros ultrapassa o campo u16 da tabela BTAF.
+    TooManyMembers(usize),
+    /// O tamanho de um chunk, offset de membro ou arquivo excede u32.
+    SizeOverflow,
+    /// A reserva de memória para montar o NARC falhou.
+    AllocationFailed,
+}
+
+impl Display for NarcPackError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooManyMembers(count) => write!(
+                formatter,
+                "NARC tem {count} membros; o limite da tabela BTAF é {}",
+                u16::MAX
+            ),
+            Self::SizeOverflow => formatter.write_str("tamanho ou offset NARC excede u32"),
+            Self::AllocationFailed => formatter.write_str("não foi possível reservar memória para reconstruir o NARC"),
+        }
+    }
+}
+
+impl Error for NarcPackError {}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct MemberExtent {
     start: usize,
@@ -123,6 +151,7 @@ pub struct NarcArchive<'a> {
     bytes: &'a [u8],
     file_size: usize,
     members: Vec<MemberExtent>,
+    directory_chunk: Option<Range<usize>>,
 }
 
 impl<'a> NarcArchive<'a> {
@@ -165,7 +194,8 @@ impl<'a> NarcArchive<'a> {
 
         let mut cursor = NARC_HEADER_SIZE;
         let mut fat_members: Option<Vec<(u32, u32)>> = None;
-        let mut image_range: Option<std::ops::Range<usize>> = None;
+        let mut image_range: Option<Range<usize>> = None;
+        let mut directory_chunk: Option<Range<usize>> = None;
 
         for _ in 0..chunk_count {
             if cursor
@@ -221,6 +251,11 @@ impl<'a> NarcArchive<'a> {
                     }
                     image_range = Some(cursor + CHUNK_HEADER_SIZE..chunk_end);
                 }
+                b"BTNF" => {
+                    if directory_chunk.is_none() {
+                        directory_chunk = Some(cursor..chunk_end);
+                    }
+                }
                 _ => {
                     // BTNF e outros chunks não necessários para abrir membros são preservados por offset.
                 }
@@ -261,6 +296,7 @@ impl<'a> NarcArchive<'a> {
             bytes: &bytes[..file_size],
             file_size,
             members,
+            directory_chunk,
         })
     }
 
@@ -289,6 +325,112 @@ impl<'a> NarcArchive<'a> {
             .iter()
             .map(|extent| &self.bytes[extent.start..extent.end])
     }
+
+    /// Retorna os bytes do chunk BTNF original, incluindo seu cabeçalho, se existir.
+    #[must_use]
+    pub fn directory_chunk(&self) -> Option<&'a [u8]> {
+        self.directory_chunk
+            .as_ref()
+            .map(|range| &self.bytes[range.clone()])
+    }
+
+    /// Reconstrói o NARC com uma lista completa de membros e preserva o BTNF original.
+    ///
+    /// `None` representa um slot vazio. Os dados de cada membro são armazenados
+    /// em offsets relativos ao GMIF, com alinhamento de quatro bytes e padding
+    /// `0xFF`. A tabela BTAF recebe os offsets antes do padding do membro.
+    /// Uma lista maior que a quantidade original permite que mods adicionem
+    /// recursos sem alterar o arquivo de base.
+    pub fn pack_members(&self, members: &[Option<&[u8]>]) -> Result<Vec<u8>, NarcPackError> {
+        if members.len() > usize::from(u16::MAX) {
+            return Err(NarcPackError::TooManyMembers(members.len()));
+        }
+
+        let mut image = Vec::new();
+        let mut entries = Vec::new();
+        entries
+            .try_reserve_exact(members.len())
+            .map_err(|_| NarcPackError::AllocationFailed)?;
+
+        for member in members {
+            let start = u32::try_from(image.len()).map_err(|_| NarcPackError::SizeOverflow)?;
+            if let Some(bytes) = member {
+                image
+                    .try_reserve(bytes.len())
+                    .map_err(|_| NarcPackError::AllocationFailed)?;
+                image.extend_from_slice(bytes);
+            }
+            let end = u32::try_from(image.len()).map_err(|_| NarcPackError::SizeOverflow)?;
+            entries.push((start, end));
+
+            let padding = (4 - (image.len() & 3)) & 3;
+            if padding != 0 {
+                image
+                    .try_reserve(padding)
+                    .map_err(|_| NarcPackError::AllocationFailed)?;
+                image.resize(image.len() + padding, 0xFF);
+            }
+        }
+
+        let fat_chunk_size = 12_usize
+            .checked_add(entries.len().checked_mul(8).ok_or(NarcPackError::SizeOverflow)?)
+            .ok_or(NarcPackError::SizeOverflow)?;
+        let image_chunk_size = CHUNK_HEADER_SIZE
+            .checked_add(image.len())
+            .ok_or(NarcPackError::SizeOverflow)?;
+        let directory_size = self.directory_chunk().map_or(0, |chunk| chunk.len());
+        let chunk_count = 2_usize + usize::from(directory_size != 0);
+        let file_size = NARC_HEADER_SIZE
+            .checked_add(fat_chunk_size)
+            .and_then(|size| size.checked_add(directory_size))
+            .and_then(|size| size.checked_add(image_chunk_size))
+            .ok_or(NarcPackError::SizeOverflow)?;
+        let file_size_u32 = u32::try_from(file_size).map_err(|_| NarcPackError::SizeOverflow)?;
+        let fat_chunk_u32 = u32::try_from(fat_chunk_size).map_err(|_| NarcPackError::SizeOverflow)?;
+        let image_chunk_u32 = u32::try_from(image_chunk_size).map_err(|_| NarcPackError::SizeOverflow)?;
+        let _image_size_u32 = u32::try_from(image.len()).map_err(|_| NarcPackError::SizeOverflow)?;
+
+        let mut output = Vec::new();
+        output
+            .try_reserve_exact(file_size)
+            .map_err(|_| NarcPackError::AllocationFailed)?;
+        output.resize(NARC_HEADER_SIZE, 0);
+        output[..4].copy_from_slice(b"NARC");
+        write_u16_le(&mut output, 4, 0xFFFE);
+        write_u16_le(&mut output, 6, 0x0100);
+        write_u32_le(&mut output, 8, file_size_u32);
+        write_u16_le(&mut output, 0x0C, NARC_HEADER_SIZE as u16);
+        write_u16_le(&mut output, 0x0E, u16::try_from(chunk_count).map_err(|_| NarcPackError::SizeOverflow)?);
+
+        let fat_start = output.len();
+        output.extend_from_slice(b"BTAF");
+        output.extend_from_slice(&fat_chunk_u32.to_le_bytes());
+        output.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        output.extend_from_slice(&0_u16.to_le_bytes());
+        for (start, end) in entries {
+            output.extend_from_slice(&start.to_le_bytes());
+            output.extend_from_slice(&end.to_le_bytes());
+        }
+        debug_assert_eq!(output.len() - fat_start, fat_chunk_size);
+
+        if let Some(directory) = self.directory_chunk() {
+            output.extend_from_slice(directory);
+        }
+
+        output.extend_from_slice(b"GMIF");
+        output.extend_from_slice(&image_chunk_u32.to_le_bytes());
+        output.extend_from_slice(&image);
+        debug_assert_eq!(output.len(), file_size);
+        Ok(output)
+    }
+}
+
+fn write_u16_le(bytes: &mut [u8], offset: usize, value: u16) {
+    bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+}
+
+fn write_u32_le(bytes: &mut [u8], offset: usize, value: u32) {
+    bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
 }
 
 fn read_u16_le(bytes: &[u8], offset: usize) -> u16 {
@@ -306,7 +448,7 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{NarcArchive, NarcError};
+    use super::{NarcArchive, NarcError, NarcPackError};
 
     fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
         bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
@@ -362,6 +504,48 @@ mod tests {
         assert_eq!(narc.member(0), Some(&b"AB"[..]));
         assert_eq!(narc.member(1), Some(&b"CDE"[..]));
         assert_eq!(narc.members().count(), 2);
+    }
+
+    #[test]
+    fn rebuilds_replaced_added_and_empty_members_with_aligned_gmif_offsets() {
+        let source = synthetic_narc();
+        let original = NarcArchive::parse(&source).expect("NARC base válido");
+        let original_btnf = original.directory_chunk().expect("BTNF presente").to_vec();
+        let members = [
+            original.member(0).map(Some).unwrap(),
+            Some(&b"replacement"[..]),
+            None,
+            Some(&b"new resource"[..]),
+        ];
+
+        let rebuilt = original
+            .pack_members(&members)
+            .expect("reconstruir NARC com overrides");
+        let parsed = NarcArchive::parse(&rebuilt).expect("NARC reconstruído válido");
+
+        assert_eq!(parsed.member_count(), 4);
+        assert_eq!(parsed.member(0), Some(&b"AB"[..]));
+        assert_eq!(parsed.member(1), Some(&b"replacement"[..]));
+        assert_eq!(parsed.member(2), Some(&b""[..]));
+        assert_eq!(parsed.member(3), Some(&b"new resource"[..]));
+        assert_eq!(parsed.directory_chunk(), Some(original_btnf.as_slice()));
+
+        let first_offset = u32::from_le_bytes(rebuilt[0x1C..0x20].try_into().unwrap());
+        let second_offset = u32::from_le_bytes(rebuilt[0x24..0x28].try_into().unwrap());
+        assert_eq!(first_offset, 0);
+        assert_eq!(second_offset % 4, 0);
+    }
+
+    #[test]
+    fn refuses_member_count_beyond_the_btaf_u16_limit() {
+        let source = synthetic_narc();
+        let original = NarcArchive::parse(&source).expect("NARC base válido");
+        let members = vec![None; usize::from(u16::MAX) + 1];
+
+        assert_eq!(
+            original.pack_members(&members),
+            Err(NarcPackError::TooManyMembers(usize::from(u16::MAX) + 1))
+        );
     }
 
     #[test]
