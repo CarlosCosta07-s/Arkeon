@@ -320,13 +320,6 @@ fn apply_narc_layer(
                 path: entry.path(),
             });
         }
-        if seen.insert(index, entry.path()).is_some() {
-            return Err(DataVfsError::DuplicateNarcMember {
-                directory: directory.clone(),
-                index,
-            });
-        }
-
         let canonical = fs::canonicalize(entry.path())?;
         if !canonical.starts_with(root) {
             return Err(DataVfsError::PathEscapesRoot { path: canonical });
@@ -334,6 +327,12 @@ fn apply_narc_layer(
         let metadata = fs::metadata(&canonical)?;
         if !metadata.is_file() {
             continue;
+        }
+        if seen.insert(index, canonical.clone()).is_some() {
+            return Err(DataVfsError::DuplicateNarcMember {
+                directory: directory.clone(),
+                index,
+            });
         }
         if metadata.len() > u64::from(u32::MAX) {
             return Err(DataVfsError::NarcMemberTooLarge {
