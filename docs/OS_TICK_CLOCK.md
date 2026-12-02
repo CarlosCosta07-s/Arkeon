@@ -89,7 +89,7 @@ Auditoria de código em `pret/pokeplatinum` na revisão `79f40c44924565dc1e88a49
 
 A busca na árvore de código dessa revisão não encontrou chamadas a `OS_CreateAlarm`, `OS_SetAlarm` ou `OS_StartAlarm`. Portanto, a fila genérica `AlarmQueue` é uma primitiva do runtime e de futuros serviços/mods; ela não pode ser apresentada como substituta direta de uma API de alarme já confirmada no código de Platinum.
 
-`OS_WaitIrq` é um caminho distinto: o host precisa bloquear/ceder a execução até que o evento VBlank correspondente seja sinalizado, sem avançar o relógio por contagem de chamadas.
+`OS_WaitIrq` é um caminho distinto do relógio. A ponte C host de `OS_WaitIrq` e `OS_SetIrqCheckFlag` já usa uma fila global de flags, com limpeza prévia quando `clear=TRUE` e espera bloqueante por evento; `GameRuntime::signal_irq_check_flag` publica eventos também nessa fila. Isso ainda não fornece o produtor físico de VBlank nem handlers DS. Veja [OS_IRQ_WAIT.md](OS_IRQ_WAIT.md).
 
 ## Testes
 
@@ -107,12 +107,12 @@ A suíte cobre:
 
 ## Limites e próximos passos
 
-Esta etapa implementa a conversão host e os testes; não fornece ainda os símbolos ABI de NitroSDK.
+A conversão host, os quatro símbolos C do OS Tick e os símbolos C de espera/sinalização de flags IRQ estão implementados e cobertos por fixtures. As exportações host não acessam registradores físicos nem substituem a cadeia de interrupções do DS. A ponte de IRQ está detalhada em [OS_IRQ_WAIT.md](OS_IRQ_WAIT.md).
 
 1. Ligar a origem monotônica global ao ciclo de vida real da plataforma e ao C de Platinum.
 2. Integrar VBlank/FrameClock ao loop de apresentação sem bloquear o tick sub-frame.
 3. Validar por probe C as conversões `OS_TicksToMilliSeconds`/`OS_TicksToSeconds` e os contratos de Timer 3.
 4. Integrar Timer 3 ao serviço físico de interrupções e validar atomicidade no produtor de IRQ.
-5. Mapear `OS_WaitIrq` como serviço de sincronização de eventos, separado do tick.
+5. Ligar o produtor real de VBlank do compositor/apresentador à publicação de eventos do runtime e validar a cadência do loop C de Platinum.
 
 Nenhuma ROM, firmware, save ou dado extraído é necessário para esses testes.
