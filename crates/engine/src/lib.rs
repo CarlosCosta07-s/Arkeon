@@ -4,6 +4,7 @@
 //! Os sistemas de jogo serão adicionados em módulos próprios conforme o plano.
 
 pub mod alarm;
+pub mod cartridge_install;
 pub mod data_vfs;
 pub mod display_layout;
 pub mod fast_forward;
