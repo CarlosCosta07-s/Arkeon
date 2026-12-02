@@ -467,10 +467,7 @@ mod tests {
             let actual_alignment = buffer.as_ptr() as usize % 32;
             tested_alignments[actual_alignment] = true;
 
-            assert_eq!(
-                (buffer.as_ptr() as usize + loaded.fat_offset) % 32,
-                0
-            );
+            assert_eq!((buffer.as_ptr() as usize + loaded.fat_offset) % 32, 0);
             assert_eq!(loaded.fnt_offset, loaded.fat_offset + loaded.fat_size);
             assert!(loaded.fnt_offset + loaded.fnt_size <= buffer.len());
             assert_eq!(
