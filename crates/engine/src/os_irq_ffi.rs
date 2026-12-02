@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
 
 static HOST_IRQ_QUEUE: OnceLock<IrqWaitQueue> = OnceLock::new();
-static CLEAR_WAIT_CALLS: AtomicU64 = AtomicU64::new(0);
+static CLEAR_WAIT_CALLS: [AtomicU64; 32] = [const { AtomicU64::new(0) }; 32];
 static HOST_VBLANK_COUNT: AtomicU32 = AtomicU32::new(0);
 static INVALID_CALLS: AtomicU64 = AtomicU64::new(0);
 
@@ -74,19 +74,29 @@ pub fn clear_host_irq_check_flags(mask: IrqMask) -> Result<IrqMask, IrqWaitError
 pub fn wait_host_irq(mask: IrqMask, clear: bool) -> Result<IrqMask, IrqWaitError> {
     if clear {
         host_irq_queue().clear(mask)?;
-        CLEAR_WAIT_CALLS.fetch_add(1, Ordering::Release);
+        let mut bits = mask.bits();
+        while bits != 0 {
+            let bit = bits.trailing_zeros() as usize;
+            CLEAR_WAIT_CALLS[bit].fetch_add(1, Ordering::Release);
+            bits &= bits - 1;
+        }
     }
 
     host_irq_queue().wait_for_any(mask, false)
 }
 
-/// Número de chamadas com limpeza prévia que chegaram à espera.
+/// Número de chamadas com limpeza prévia para a primeira fonte da máscara.
 ///
-/// Útil para instrumentação e testes de sincronização. Não representa contador
-/// de interrupções geradas.
+/// Útil para instrumentação e testes por fonte. Não representa contador de
+/// interrupções geradas.
 #[must_use]
-pub fn host_irq_clear_wait_call_count() -> u64 {
-    CLEAR_WAIT_CALLS.load(Ordering::Acquire)
+pub fn host_irq_clear_wait_call_count(mask: IrqMask) -> u64 {
+    if mask.is_empty() {
+        return 0;
+    }
+
+    let first_bit = mask.bits().trailing_zeros() as usize;
+    CLEAR_WAIT_CALLS[first_bit].load(Ordering::Acquire)
 }
 
 /// Número de chamadas OS_WaitIrq C rejeitadas por máscara vazia.
@@ -171,11 +181,11 @@ mod tests {
         let _ = clear_host_irq_check_flags(mask);
         signal_host_irq_check_flag(mask).unwrap();
 
-        let previous_wait_calls = host_irq_clear_wait_call_count();
+        let previous_wait_calls = host_irq_clear_wait_call_count(mask);
         let waiter = thread::spawn(move || wait_host_irq(mask, true));
 
         let deadline = Instant::now() + Duration::from_secs(2);
-        while host_irq_clear_wait_call_count() == previous_wait_calls {
+        while host_irq_clear_wait_call_count(mask) == previous_wait_calls {
             assert!(Instant::now() < deadline, "waiter não iniciou a espera");
             thread::yield_now();
         }
@@ -205,12 +215,12 @@ mod tests {
         let mask = IrqMask::new(OS_IE_V_BLANK);
         let _ = clear_host_irq_check_flags(mask);
         signal_host_irq_check_flag(mask).unwrap();
-        let previous_waits = host_irq_clear_wait_call_count();
+        let previous_waits = host_irq_clear_wait_call_count(mask);
 
         let waiter = thread::spawn(move || wait_host_irq(mask, true));
 
         let deadline = Instant::now() + Duration::from_secs(2);
-        while host_irq_clear_wait_call_count() == previous_waits {
+        while host_irq_clear_wait_call_count(mask) == previous_waits {
             assert!(Instant::now() < deadline, "wait VBlank não iniciou");
             thread::yield_now();
         }
