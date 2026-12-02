@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter, Write as FmtWrite};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write as IoWrite};
+use std::io::{self, Read as IoRead, Write as IoWrite};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -292,11 +292,27 @@ fn join_warnings(warnings: Vec<String>) -> Option<String> {
 }
 
 fn read_candidate(path: &Path) -> Result<Option<(ApplicationSettings, bool)>, String> {
-    let content = match fs::read_to_string(path) {
-        Ok(content) => content,
+    let file = match File::open(path) {
+        Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.to_string()),
     };
+
+    let size = file.metadata().map_err(|error| error.to_string())?.len();
+    if size > MAX_SETTINGS_FILE_BYTES as u64 {
+        return Err(SettingsFileError::FileTooLarge(
+            usize::try_from(size).unwrap_or(usize::MAX),
+        )
+        .to_string());
+    }
+
+    let mut content = String::new();
+    file.take(MAX_SETTINGS_FILE_BYTES as u64 + 1)
+        .read_to_string(&mut content)
+        .map_err(|error| error.to_string())?;
+    if content.len() > MAX_SETTINGS_FILE_BYTES {
+        return Err(SettingsFileError::FileTooLarge(content.len()).to_string());
+    }
 
     decode_settings(&content)
         .map(Some)
@@ -322,15 +338,23 @@ fn write_new_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn preserve_previous_file(current: &Path, backup: &Path) -> io::Result<()> {
+    let size = fs::metadata(current)?.len();
+
+    // Não leia nem preserve um arquivo acima do limite defensivo. Um backup
+    // já existente continua intacto e pode conter a última geração válida.
+    if size > MAX_SETTINGS_FILE_BYTES as u64 {
+        return Ok(());
+    }
+
     let current_bytes = fs::read(current)?;
     let current_is_valid = std::str::from_utf8(&current_bytes)
         .ok()
         .and_then(|text| decode_settings(text).ok())
         .is_some();
 
-    // Se o primário está corrompido e já há um backup, não o substitua pela
-    // cópia ruim: a versão recuperável mais antiga tem prioridade.
-    if !current_is_valid && backup.exists() {
+    // O backup guarda somente uma geração que o próprio leitor consegue
+    // validar. Conteúdo corrompido nunca substitui uma recuperação válida.
+    if !current_is_valid {
         return Ok(());
     }
 
@@ -975,6 +999,39 @@ mod tests {
         let current = fs::read_to_string(store.path()).expect("ler migração");
         assert!(current.starts_with("arkeon_settings=1\n"));
         assert!(store.backup_path().exists());
+    }
+
+    #[test]
+    fn refuses_to_read_primary_file_above_the_size_limit() {
+        let directory = TestDirectory::new();
+        let store = SettingsStore::new(directory.file());
+        let oversized = vec![b'x'; MAX_SETTINGS_FILE_BYTES + 1];
+        fs::write(store.path(), oversized).expect("criar arquivo maior que o limite");
+
+        let outcome = store.load_or_default();
+        assert_eq!(outcome.source, SettingsLoadSource::DefaultsAfterCorruption);
+        assert_eq!(outcome.settings, ApplicationSettings::default());
+        assert!(outcome.warning.as_deref().is_some_and(|warning| warning.contains("grande demais")));
+    }
+
+    #[test]
+    fn does_not_replace_a_valid_backup_with_a_corrupt_primary_during_save() {
+        let directory = TestDirectory::new();
+        let store = SettingsStore::new(directory.file());
+
+        let valid = ApplicationSettings::default();
+        store.save(&valid).expect("gravar arquivo válido");
+        fs::write(store.path(), "arquivo corrompido").expect("corromper arquivo principal");
+
+        let mut next = valid.clone();
+        next.audio.master_volume_percent = 45;
+        store.save(&next).expect("gravar nova geração");
+
+        let (backup, _) = decode_settings(
+            &fs::read_to_string(store.backup_path()).expect("ler backup preservado")
+        ).expect("backup ainda válido");
+        assert_eq!(backup, valid);
+        assert_eq!(store.load_or_default().settings, next);
     }
 
     #[test]
