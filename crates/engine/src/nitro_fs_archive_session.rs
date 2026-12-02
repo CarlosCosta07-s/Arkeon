@@ -13,7 +13,11 @@ use arkeon_ds_services::{
     OsArenaAllocation, OsArenaId, PlatinumHeapRuntime, PlatinumHeapRuntimeError,
 };
 
+use arkeon_pokeplatinum::{FS_ARCHIVE_FLAG_REGISTER, FsArchiveNameWire, FsArchiveWire};
+
 use crate::data_vfs::DataVfs;
+use crate::guest_archive::{GuestArchiveAccessError, write_fs_archive};
+use crate::guest_memory::{GuestAddress, GuestMemoryMap};
 use crate::nitro_fs_archive_registry::{
     ArchiveBinding, ArchiveRegistrationId, FsArchiveLease, FsArchiveRegistryError,
     FsArchiveTokenRegistry, GuestArchiveToken, NitroFsSessionKey,
@@ -35,6 +39,8 @@ pub enum NitroFsArchiveSessionError {
     Heap(PlatinumHeapRuntimeError),
     /// Falha ao converter um caminho ou operar um FSFile da sessão.
     FileRegistry(NitroFsFileRegistryError),
+    /// Falha ao acessar a estrutura FSArchive wire na memória guest.
+    GuestArchive(GuestArchiveAccessError),
     /// O contador de chaves de runtime esgotou sem permitir reutilização.
     SessionKeyExhausted,
     /// A sessão ainda não recebeu FS_Init.
@@ -76,6 +82,7 @@ impl Display for NitroFsArchiveSessionError {
             Self::Archive(error) => write!(formatter, "{error}"),
             Self::Heap(error) => write!(formatter, "{error}"),
             Self::FileRegistry(error) => write!(formatter, "{error}"),
+            Self::GuestArchive(error) => write!(formatter, "{error}"),
             Self::SessionKeyExhausted => formatter.write_str("chaves de sessão NitroFS esgotadas"),
             Self::NotInitialized => {
                 formatter.write_str("Nitro FS precisa receber FS_Init antes do registro do archive")
@@ -127,6 +134,7 @@ impl Error for NitroFsArchiveSessionError {
             Self::Archive(error) => Some(error),
             Self::Heap(error) => Some(error),
             Self::FileRegistry(error) => Some(error),
+            Self::GuestArchive(error) => Some(error),
             Self::SessionKeyExhausted
             | Self::NotInitialized
             | Self::MainRomNotRegistered
@@ -165,6 +173,12 @@ impl From<PlatinumHeapRuntimeError> for NitroFsArchiveSessionError {
 impl From<NitroFsFileRegistryError> for NitroFsArchiveSessionError {
     fn from(error: NitroFsFileRegistryError) -> Self {
         Self::FileRegistry(error)
+    }
+}
+
+impl From<GuestArchiveAccessError> for NitroFsArchiveSessionError {
+    fn from(error: GuestArchiveAccessError) -> Self {
+        Self::GuestArchive(error)
     }
 }
 
@@ -345,6 +359,46 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         let binding = self
             .archives
             .register_main_rom(guest_token, self.session_key)?;
+        self.main_rom_token = Some(guest_token);
+        Ok(binding)
+    }
+
+    /// Registra o archive ROM e inicializa seu wire object em memória guest mapeada.
+    ///
+    /// A operação espelha apenas FS_InitArchive + FS_RegisterArchiveName:
+    /// grava o nome "rom", links/filas nulos e a flag REGISTER. Não marca LOADED
+    /// nem cria callbacks; isso exige a próxima etapa do runtime.
+    ///
+    /// Se a escrita do wire falhar, o binding recém-criado é removido antes de
+    /// retornar o erro, evitando deixar um archive lógico sem objeto guest.
+    pub fn register_main_rom_wire(
+        &mut self,
+        guest_token: GuestArchiveToken,
+        memory: &mut GuestMemoryMap<'_>,
+    ) -> Result<ArchiveBinding, NitroFsArchiveSessionError> {
+        if !self.runtime.is_initialized() {
+            return Err(NitroFsArchiveSessionError::NotInitialized);
+        }
+        if self.main_rom_token.is_some() {
+            return Err(NitroFsArchiveSessionError::MainRomAlreadyRegistered);
+        }
+
+        let binding = self
+            .archives
+            .register_main_rom(guest_token, self.session_key)?;
+        let archive = FsArchiveWire {
+            name: FsArchiveNameWire { bytes: *b"rom\\0" },
+            flag: FS_ARCHIVE_FLAG_REGISTER,
+            ..FsArchiveWire::default()
+        };
+        let address = GuestAddress::new(guest_token.get());
+        if let Err(error) = write_fs_archive(memory, address, &archive) {
+            let _ = self
+                .archives
+                .unregister_main_rom(guest_token, self.session_key);
+            return Err(error.into());
+        }
+
         self.main_rom_token = Some(guest_token);
         Ok(binding)
     }
@@ -761,6 +815,67 @@ mod tests {
         assert!(matches!(
             session.register_main_rom(GuestArchiveToken::new(0x0200_2000).unwrap()),
             Err(NitroFsArchiveSessionError::MainRomAlreadyRegistered)
+        ));
+    }
+
+    #[test]
+    fn register_main_rom_wire_writes_registered_archive_to_guest_memory() {
+        use arkeon_pokeplatinum::{FS_ARCHIVE_FLAG_REGISTER, FsArchiveWire};
+
+        use crate::guest_memory::{GuestAddress, GuestMemoryMap};
+
+        let (mut session, registry) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let mut backing = [0xA5_u8; 0x100];
+        let mut memory = GuestMemoryMap::new();
+        memory
+            .map_region(GuestAddress::new(0x0200_1000), &mut backing)
+            .expect("mapear área guest do archive");
+
+        session.init(1).unwrap();
+        let binding = session
+            .register_main_rom_wire(token, &mut memory)
+            .expect("registrar wire ROM");
+
+        assert_eq!(binding.guest_token(), token);
+        assert_eq!(registry.resolve(token).unwrap(), binding);
+        assert_eq!(
+            crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get()))
+                .unwrap(),
+            FsArchiveWire {
+                name: FsArchiveNameWire { bytes: *b"rom\\0" },
+                flag: FS_ARCHIVE_FLAG_REGISTER,
+                ..FsArchiveWire::default()
+            }
+        );
+    }
+
+    #[test]
+    fn register_main_rom_wire_rolls_back_registry_when_guest_range_is_invalid() {
+        use crate::guest_memory::{GuestAddress, GuestMemoryMap};
+
+        let (mut session, registry) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let mut backing = [0_u8; 0x5B];
+        let mut memory = GuestMemoryMap::new();
+        memory
+            .map_region(GuestAddress::new(0x0200_1000), &mut backing)
+            .expect("mapear região truncada");
+
+        session.init(1).unwrap();
+        assert!(matches!(
+            session.register_main_rom_wire(token, &mut memory),
+            Err(NitroFsArchiveSessionError::GuestArchive(
+                GuestArchiveAccessError::GuestMemory(_)
+            ))
+        ));
+        assert!(matches!(
+            registry.resolve(token),
+            Err(FsArchiveRegistryError::ArchiveNotRegistered)
+        ));
+        assert!(matches!(
+            session.main_rom_binding(),
+            Err(NitroFsArchiveSessionError::MainRomNotRegistered)
         ));
     }
 
