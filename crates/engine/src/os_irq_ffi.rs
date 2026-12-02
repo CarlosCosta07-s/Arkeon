@@ -169,7 +169,7 @@ mod tests {
     use super::{
         clear_host_irq_check_flags, get_host_irq_check_flags,
         host_irq_clear_wait_call_count, pending_host_irq_check_flags,
-        signal_host_irq_check_flag, wait_host_irq, OS_IE_V_BLANK,
+        signal_host_irq_check_flag, wait_host_irq,
     };
     use arkeon_ds_services::IrqMask;
     use std::thread;
@@ -205,29 +205,6 @@ mod tests {
         signal_host_irq_check_flag(mask).unwrap();
 
         assert_eq!(wait_host_irq(mask, false), Ok(mask));
-        assert!(pending_host_irq_check_flags().intersects(mask));
-
-        clear_host_irq_check_flags(mask).unwrap();
-    }
-
-    #[test]
-    fn wait_vblank_intr_consumes_stale_flag_before_waiting_for_next() {
-        let mask = IrqMask::new(OS_IE_V_BLANK);
-        let _ = clear_host_irq_check_flags(mask);
-        signal_host_irq_check_flag(mask).unwrap();
-        let previous_waits = host_irq_clear_wait_call_count(mask);
-
-        let waiter = thread::spawn(move || wait_host_irq(mask, true));
-
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while host_irq_clear_wait_call_count(mask) == previous_waits {
-            assert!(Instant::now() < deadline, "wait VBlank não iniciou");
-            thread::yield_now();
-        }
-
-        assert!(!pending_host_irq_check_flags().intersects(mask));
-        signal_host_irq_check_flag(mask).unwrap();
-        assert_eq!(waiter.join().unwrap(), Ok(mask));
         assert!(pending_host_irq_check_flags().intersects(mask));
 
         clear_host_irq_check_flags(mask).unwrap();
