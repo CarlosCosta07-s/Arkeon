@@ -152,12 +152,12 @@ mod tests {
         let extra = IrqMask::new(1 << 27);
         let _ = clear_host_irq_check_flags(vblank | extra);
         signal_host_irq_check_flag(vblank).expect("VBlank anterior");
-        let previous_waits = host_irq_clear_wait_call_count();
+        let previous_waits = host_irq_clear_wait_call_count(mask);
 
         let waiter = thread::spawn(super::run_os_vblank_c_probe);
 
         let deadline = Instant::now() + Duration::from_secs(2);
-        while host_irq_clear_wait_call_count() == previous_waits {
+        while host_irq_clear_wait_call_count(mask) == previous_waits {
             assert!(Instant::now() < deadline, "OS_WaitVBlankIntr C não iniciou");
             thread::yield_now();
         }
