@@ -13,7 +13,7 @@ O módulo `arkeon_engine::guest_memory` contém:
 - `GuestMemoryRegionId`: identidade opaca e monotônica de uma região;
 - `GuestMemoryMap`: mapa ordenado de regiões não sobrepostas, cada uma respaldada por uma fatia mutável emprestada.
 
-`map_region` rejeita backing vazio, overflow do espaço de 32 bits e regiões sobrepostas. `read` e `write` validam o intervalo inteiro antes de copiar bytes; uma operação não pode cruzar a fronteira de uma região, ainda que duas regiões estejam próximas. O backing permanece emprestado enquanto o mapa existir.
+`map_region` rejeita backing vazio, overflow do espaço de 32 bits e regiões sobrepostas. `read` e `write` validam o intervalo inteiro antes de copiar bytes; uma operação não pode cruzar a fronteira de uma região, ainda que duas regiões estejam adjacentes. `read_u16_le`, `read_u32_le`, `write_u16_le` e `write_u32_le` fornecem acesso little-endian para campos wire sem expor referências ou ponteiros ao backing. O mapa não exige alinhamento artificial para a cópia de bytes; a validação de alinhamento de estruturas pertence ao consumidor ABI. O backing permanece emprestado enquanto o mapa existir.
 
 ## Segurança e limites atuais
 
@@ -23,6 +23,6 @@ Esta entrega é uma primitiva segura e testável para a futura borda C de `FSArc
 
 ## Testes sintéticos
 
-Os testes cobrem leitura/escrita em offsets, identidade/intervalo mapeado, rejeição de sobreposição, endereço não mapeado, acesso que cruza o limite de uma região, overflow no topo de u32 e acesso de comprimento zero no limite exclusivo de uma região.
+Os testes cobrem leitura/escrita em offsets, identidade/intervalo mapeado, rejeição de sobreposição, endereço não mapeado, acesso que cruza o limite entre regiões adjacentes, overflow no topo de u32, acesso de comprimento zero no limite exclusivo de uma região e leitura/escrita de palavras little-endian.
 
 Nenhuma ROM, firmware ou dado extraído do jogo é usado.
