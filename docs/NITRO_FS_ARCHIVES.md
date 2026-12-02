@@ -96,7 +96,7 @@ O layout ARM de 32 bits é tamanho `0x5C`, alinhamento 4, com offsets:
 
 A representação C própria está em `crates/pokeplatinum/shims/nitro/fs/archive.h`; a representação Rust `FsArchiveWire` e os tipos de token, fila, lista e nome estão em `crates/pokeplatinum/src/lib.rs`. Todos os campos que representam ponteiros/callbacks no host são tokens u32, enquanto os campos FAT/FNT preservam o valor u32 dual do SDK: offset da imagem antes do carregamento das tabelas e endereço guest da cópia enquanto `FS_ARCHIVE_FLAG_TABLE_LOAD` estiver ativo.
 
-`FsArchiveWire::encode` e `FsArchiveWire::decode` serializam os 0x5C bytes little-endian sem casts de ponteiro ou `unsafe`. A codificação pode ser copiada para uma região validada de `GuestMemoryMap`; a decodificação rejeita buffers menores que o tamanho completo. Os bits de estado de archive do perfil NitroSDK também estão definidos em Rust e no shim C, com asserts de igualdade no probe host.
+`FsArchiveWire::encode` e `FsArchiveWire::decode` serializam os 0x5C bytes little-endian sem casts de ponteiro ou `unsafe`. O adaptador `arkeon_engine::guest_archive` grava e lê essa estrutura via `GuestMemoryMap`, exigindo alinhamento de quatro bytes e uma região única que contenha o objeto inteiro. A decodificação rejeita buffers menores que o tamanho completo. Os bits de estado de archive do perfil NitroSDK também estão definidos em Rust e no shim C, com asserts de igualdade no probe host.
 
 O probe host compilado pela CI verifica tamanho, alinhamento e todos os offsets acima, além dos bits de estado. O probe externo `crates/pokeplatinum/src/nitro_fs_layout_probe.c` agora compara os mesmos campos diretamente com `<nitro/fs.h>` do checkout local fixado; ele permanece manual e ainda não foi executado neste ambiente.
 
