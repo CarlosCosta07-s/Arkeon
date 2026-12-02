@@ -67,22 +67,22 @@ pub fn invalid_host_irq_call_count() -> u64 {
     INVALID_CALLS.load(Ordering::Relaxed)
 }
 
+/// Marca as flags de interrupção solicitadas, conforme OS_SetIrqCheckFlag.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-/// Marca as flags de interrupção solicitadas, conforme OS_SetIrqCheckFlag.
 pub extern "C" fn OS_SetIrqCheckFlag(intr: u32) {
     if signal_host_irq_check_flag(IrqMask::new(intr)).is_err() {
         INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
     }
 }
 
-#[allow(non_snake_case, unsafe_code)]
-#[unsafe(no_mangle)]
 /// Aguarda flags selecionadas, conforme OS_WaitIrq(BOOL, OSIrqMask).
 ///
 /// BOOL é representado por inteiro C de 32 bits e OSIrqMask por u32.
 /// Máscaras vazias são rejeitadas com retorno imediato para evitar deadlock
 /// indefinido em código host; a chamada inválida fica disponível em diagnóstico.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
 pub extern "C" fn OS_WaitIrq(clear: i32, irq_flags: u32) {
     if wait_host_irq(IrqMask::new(irq_flags), clear != 0).is_err() {
         INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
@@ -132,5 +132,17 @@ mod tests {
         assert!(pending_host_irq_check_flags().intersects(mask));
 
         clear_host_irq_check_flags(mask).unwrap();
+    }
+
+    #[test]
+    fn game_runtime_publishes_events_to_the_c_compatibility_queue() {
+        let mask = IrqMask::new(1 << 27);
+        let _ = clear_host_irq_check_flags(mask);
+        let runtime = crate::GameRuntime::new();
+
+        runtime.signal_irq_check_flag(mask).unwrap();
+
+        assert!(pending_host_irq_check_flags().intersects(mask));
+        runtime.clear_irq_check_flags(mask).unwrap();
     }
 }
