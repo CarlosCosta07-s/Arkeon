@@ -49,7 +49,7 @@ macOS, iOS, Nintendo Switch e PlayStation Vita não são adicionados silenciosam
 
 ## 3. Estado verificado do Arkeon
 
-O repositório já contém uma base de formatos e runtime, mas ainda não inicia Pokémon Platinum como jogo nativo jogável. Em 02/12/2026, `NdsHeader::validate_platinum_image_layout` foi acrescentado ao crate `arkeon-nds-format`: valida identidade Platinum reconhecida, tamanho físico declarado, limites e comprimentos de FAT/FNT e tabelas de overlays. A rotina é uma verificação estrutural, não uma prova criptográfica de dump original e ainda não está ligada ao instalador/fluxo de boot.
+O repositório já contém uma base de formatos e runtime, mas ainda não inicia Pokémon Platinum como jogo nativo jogável. Em 02/12/2026, `NdsHeader::validate_platinum_image_layout` foi acrescentado ao crate `arkeon-nds-format` e ligado ao fluxo de abertura/diagnóstico do aplicativo. Valida identidade Platinum reconhecida, tamanho físico declarado, limites e comprimentos de FAT/FNT e tabelas de overlays. É uma verificação estrutural, não uma prova criptográfica de dump original; o instalador, a classificação verified/modified/damaged/unsupported e a extração ainda não usam um fluxo unificado.
 
 | Subsistema | Situação confirmada |
 | --- | --- |
@@ -542,7 +542,7 @@ A comparação desta revisão usa:
 - Eidos `main` consultada em 02/12/2026: `3a1427397ca6de66e07466d2a6e7d52797e23e65` (HEAD observado nesta revisão).
 - Última release publicada consultada: `v0.2.7`, publicada em 26/11/2026.
 - A seção `0.2.8` do changelog de `main` é tratada como trabalho em desenvolvimento, não como release estável.
-- Arkeon `main` nesta atualização: `9f2eddeaa1d502a8e7bc32fbd0527a67b3399936bc7ecb1e77eadc9fb7e7e477` (`feat(cartridge): validate Platinum image table layout`).
+- Arkeon `main` nesta atualização: `dd6bd564c5744802597402fd2befbe746544fe26f428275c4c6281506df510ea` (`style(cartridge): satisfy clippy table alignment checks`).
 
 O catálogo da referência foi baseado no README e nas documentações de configurações, temas, entrada, áudio, gráficos, launcher, mods, modos de desafio, multiplayer e changelog. Mudanças futuras do Eidos exigem nova revisão; não serão incorporadas automaticamente.
 
