@@ -28,10 +28,7 @@ impl GlobalOsTick {
     }
 
     fn get_tick(&mut self) -> u64 {
-        let Some(elapsed_nanos) = self
-            .source
-            .as_ref()
-            .map(HostMonotonicClock::elapsed_nanos)
+        let Some(elapsed_nanos) = self.source.as_ref().map(HostMonotonicClock::elapsed_nanos)
         else {
             self.uninitialized_reads = self.uninitialized_reads.saturating_add(1);
             // O NitroSDK exige OS_InitTick antes de OS_GetTick. Como a ABI C
