@@ -709,6 +709,19 @@ mod tests {
         );
         assert_eq!(session.main_arena_table_reservation(), None);
         assert_eq!(session.loaded_tables(), None);
+        // A Main Arena ainda contém o bloco de metadata de Heap_InitSystem
+        // e a reserva de prefixo criada antes das tabelas NitroFS.
+        assert!(heaps.metadata_reservation().is_some());
+        assert_eq!(
+            heaps
+                .os_arena_stats(OsArenaId::Main)
+                .unwrap()
+                .low_allocation_count(),
+            2
+        );
+        heaps
+            .release_os_arena_reservation(prefix)
+            .expect("liberar reserva anterior de heap");
         assert_eq!(
             heaps
                 .os_arena_stats(OsArenaId::Main)
@@ -716,9 +729,6 @@ mod tests {
                 .low_allocation_count(),
             1
         );
-        heaps
-            .release_os_arena_reservation(prefix)
-            .expect("liberar reserva anterior de heap");
 
         session.unregister_main_rom().unwrap();
     }
