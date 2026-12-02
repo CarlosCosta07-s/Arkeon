@@ -310,21 +310,14 @@ impl PlatinumHeapRuntime {
                 crate::platinum_heap_init::PlatinumHeapInitError::ArithmeticOverflow,
             ))
         })?;
-        let layout = PlatinumHeapInitLayout::calculate(
-            template_count,
-            total_logical_heaps,
-            pre_size,
-        )
-        .map_err(PlatinumHeapInitBlockError::Layout)?;
+        let layout =
+            PlatinumHeapInitLayout::calculate(template_count, total_logical_heaps, pre_size)
+                .map_err(PlatinumHeapInitBlockError::Layout)?;
 
         let pre_size_reservation = if layout.pre_size_aligned() == 0 {
             None
         } else {
-            Some(os_arenas.allocate_low(
-                OsArenaId::Main,
-                layout.pre_size_aligned() as usize,
-                4,
-            )?)
+            Some(os_arenas.allocate_low(OsArenaId::Main, layout.pre_size_aligned() as usize, 4)?)
         };
 
         let metadata_reservation = os_arenas.allocate_low(
@@ -351,9 +344,7 @@ impl PlatinumHeapRuntime {
             })?);
             let backend_heap_id = HeapId::new(0x0100 + logical_heap_id);
             let reservation = match template.arena {
-                OsArenaId::Main => {
-                    os_arenas.allocate_low(OsArenaId::Main, template.size, 4)?
-                }
+                OsArenaId::Main => os_arenas.allocate_low(OsArenaId::Main, template.size, 4)?,
                 OsArenaId::MainEx => {
                     os_arenas.allocate_high(OsArenaId::MainEx, template.size, 4)?
                 }
@@ -728,9 +719,7 @@ fn logical_heap_id_to_header(logical_heap_id: u16) -> Result<u8, PlatinumHeapRun
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        PlatinumHeapRootTemplate, PlatinumHeapRuntime, PlatinumHeapRuntimeError,
-    };
+    use super::{PlatinumHeapRootTemplate, PlatinumHeapRuntime, PlatinumHeapRuntimeError};
     use crate::memory::{ArenaId, HeapId};
     use crate::os_arena::{OsArenaError, OsArenaId, OsArenaManager};
     use crate::platinum_heap::PlatinumHeapSystem;
@@ -989,11 +978,11 @@ mod tests {
         assert_eq!(roots[0].logical_heap_id(), 0);
         assert_eq!(roots[0].backend_heap_id(), HeapId::new(0x0100));
         assert_eq!(roots[0].reservation().arena(), OsArenaId::Main);
-        assert_eq!(roots[0].reservation().side(), crate::os_arena::OsArenaSide::Low);
-        assert!(
-            roots[0].reservation().offset()
-                >= metadata.offset() + metadata.size()
+        assert_eq!(
+            roots[0].reservation().side(),
+            crate::os_arena::OsArenaSide::Low
         );
+        assert!(roots[0].reservation().offset() >= metadata.offset() + metadata.size());
 
         assert_eq!(roots[1].logical_heap_id(), 1);
         assert_eq!(roots[1].backend_heap_id(), HeapId::new(0x0101));
