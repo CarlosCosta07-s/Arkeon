@@ -57,6 +57,13 @@ pub enum NitroFsFileRuntimeError {
     MissingFileExtent(u16),
     /// O cursor absoluto não cabe nos offsets do FSFile.
     PositionOverflow,
+    /// O buffer host/guest não comporta o comprimento efetivamente solicitado.
+    DestinationBufferTooSmall {
+        /// Quantidade mínima de bytes que a operação pode transferir.
+        required: usize,
+        /// Capacidade fornecida pelo chamador.
+        available: usize,
+    },
 }
 
 impl Display for NitroFsFileRuntimeError {
@@ -87,6 +94,13 @@ impl Display for NitroFsFileRuntimeError {
                 )
             }
             Self::PositionOverflow => formatter.write_str("posição absoluta FSFile excedeu u32"),
+            Self::DestinationBufferTooSmall {
+                required,
+                available,
+            } => write!(
+                formatter,
+                "buffer de leitura tem {available} bytes; são necessários {required}"
+            ),
         }
     }
 }
@@ -104,7 +118,8 @@ impl Error for NitroFsFileRuntimeError {
             | Self::NegativeLength(_)
             | Self::InvalidSeekOrigin(_)
             | Self::MissingFileExtent(_)
-            | Self::PositionOverflow => None,
+            | Self::PositionOverflow
+            | Self::DestinationBufferTooSmall { .. } => None,
         }
     }
 }
@@ -279,15 +294,26 @@ impl<R: Read + Seek + Send> NitroFsFileRuntime<R> {
         let requested = u32::try_from(requested_length).unwrap_or(u32::MAX);
         let bounded = requested.min(remaining);
 
+        let bounded_length = usize::try_from(bounded).unwrap_or(usize::MAX);
+        if destination.len() < bounded_length {
+            return Err(NitroFsFileRuntimeError::DestinationBufferTooSmall {
+                required: bounded_length,
+                available: destination.len(),
+            });
+        }
+
         file.arg.words[0] = destination_token;
         file.arg.words[1] = requested;
         file.arg.words[2] = bounded;
         begin_sync_command(file, FS_COMMAND_READFILE);
 
-        match self
-            .registry
-            .read_file(address, destination, requested_length)
-        {
+        let bounded_i32 = i32::try_from(bounded)
+            .map_err(|_| NitroFsFileRuntimeError::NegativeLength(requested_length))?;
+        match self.registry.read_file(
+            address,
+            &mut destination[..bounded_length],
+            bounded_i32,
+        ) {
             Ok(bytes_read) => {
                 let bytes_read = u32::try_from(bytes_read).unwrap_or(0);
                 file.prop.word3 = position
