@@ -75,7 +75,7 @@ impl<E: Display> Display for FrameDriverError<E> {
             ),
             Self::Render(error) => {
                 write!(formatter, "falha ao renderizar frame confirmado: {error}")
-            },
+            }
         }
     }
 }
