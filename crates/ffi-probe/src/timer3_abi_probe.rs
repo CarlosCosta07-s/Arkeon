@@ -40,6 +40,51 @@ pub fn c_counter_low(timestamp: u64) -> u16 {
     ffi::counter_low(timestamp)
 }
 
+/// Starts the Platinum Timer service through the C ABI fixture.
+pub fn c_timer_start() {
+    ffi::start_timer();
+}
+
+/// Reads the Timer_GetCurrentTimestamp value through C.
+#[must_use]
+pub fn c_timer_current_timestamp() -> u64 {
+    ffi::current_timestamp()
+}
+
+/// Converts Timer ticks to seconds through the C ABI fixture.
+#[must_use]
+pub fn c_timer_ticks_to_seconds(ticks: u64) -> u64 {
+    ffi::ticks_to_seconds(ticks)
+}
+
+/// Converts Timer ticks to milliseconds through the C ABI fixture.
+#[must_use]
+pub fn c_timer_ticks_to_milliseconds(ticks: u64) -> u64 {
+    ffi::ticks_to_milliseconds(ticks)
+}
+
+/// Reads the logical host IE mask through the C fixture.
+#[must_use]
+pub fn c_timer_irq_mask() -> u32 {
+    ffi::irq_mask()
+}
+
+/// Restores the logical host IE mask and returns its previous value.
+pub fn c_timer_restore_irq_mask(mask: u32) -> u32 {
+    ffi::restore_irq_mask(mask)
+}
+
+/// Checks whether Timer_Start registered a Timer 3 handler through C.
+#[must_use]
+pub fn c_timer3_handler_installed() -> bool {
+    ffi::timer3_handler_installed()
+}
+
+/// Clears the Timer 3 flag and resets the host handler table for test isolation.
+pub fn c_timer_cleanup_irq_state() {
+    ffi::cleanup_irq_state();
+}
+
 /// Returns the Rust width of u64, for comparison with C's uint64_t.
 #[must_use]
 pub const fn rust_u64_size() -> usize {
@@ -57,6 +102,14 @@ mod ffi {
         ) -> u64;
         fn arkeon_timer3_probe_overflow_count(timestamp: u64) -> u64;
         fn arkeon_timer3_probe_counter_low(timestamp: u64) -> u16;
+        fn arkeon_timer3_probe_start_timer();
+        fn arkeon_timer3_probe_get_timestamp() -> u64;
+        fn arkeon_timer3_probe_ticks_to_seconds(ticks: u64) -> u64;
+        fn arkeon_timer3_probe_ticks_to_milliseconds(ticks: u64) -> u64;
+        fn arkeon_timer3_probe_get_irq_mask() -> u32;
+        fn arkeon_timer3_probe_restore_irq_mask(mask: u32) -> u32;
+        fn arkeon_timer3_probe_timer3_handler_installed() -> i32;
+        fn arkeon_timer3_probe_cleanup_irq_state();
     }
 
     pub(super) fn compose_timestamp(overflow_count: u64, counter_low: u16) -> u64 {
@@ -89,6 +142,46 @@ mod ffi {
         // SAFETY: the fixture accepts and returns fixed-width integer values.
         unsafe { arkeon_timer3_probe_counter_low(timestamp) }
     }
+
+    pub(super) fn start_timer() {
+        // SAFETY: the zero-argument C wrapper calls Timer_Start and retains no data.
+        unsafe { arkeon_timer3_probe_start_timer() }
+    }
+
+    pub(super) fn current_timestamp() -> u64 {
+        // SAFETY: the C wrapper returns the fixed-width u64 Timer timestamp.
+        unsafe { arkeon_timer3_probe_get_timestamp() }
+    }
+
+    pub(super) fn ticks_to_seconds(ticks: u64) -> u64 {
+        // SAFETY: fixed-width integer argument and return match uint64_t.
+        unsafe { arkeon_timer3_probe_ticks_to_seconds(ticks) }
+    }
+
+    pub(super) fn ticks_to_milliseconds(ticks: u64) -> u64 {
+        // SAFETY: fixed-width integer argument and return match uint64_t.
+        unsafe { arkeon_timer3_probe_ticks_to_milliseconds(ticks) }
+    }
+
+    pub(super) fn irq_mask() -> u32 {
+        // SAFETY: the C wrapper returns the fixed-width OSIrqMask.
+        unsafe { arkeon_timer3_probe_get_irq_mask() }
+    }
+
+    pub(super) fn restore_irq_mask(mask: u32) -> u32 {
+        // SAFETY: the C wrapper accepts and returns the fixed-width OSIrqMask.
+        unsafe { arkeon_timer3_probe_restore_irq_mask(mask) }
+    }
+
+    pub(super) fn timer3_handler_installed() -> bool {
+        // SAFETY: the C wrapper returns a fixed-width C int boolean.
+        unsafe { arkeon_timer3_probe_timer3_handler_installed() != 0 }
+    }
+
+    pub(super) fn cleanup_irq_state() {
+        // SAFETY: the C wrapper clears one fixed-width flag and resets host IRQ table.
+        unsafe { arkeon_timer3_probe_cleanup_irq_state() }
+    }
 }
 
 #[cfg(test)]
@@ -98,6 +191,40 @@ mod tests {
         rust_u64_size,
     };
     use arkeon_engine::timer3::Timer3Clock;
+
+    #[test]
+    fn c_timer_exports_start_monotonic_clock_and_convert_ticks() {
+        let _guard = crate::HOST_IRQ_ABI_TEST_LOCK.lock().unwrap();
+        let previous_mask = c_timer_irq_mask();
+
+        c_timer_start();
+        assert_ne!(c_timer_irq_mask() & (1 << 6), 0);
+        assert!(c_timer3_handler_installed());
+
+        let first = c_timer_current_timestamp();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let second = c_timer_current_timestamp();
+        assert!(second >= first);
+        assert!(second > 0);
+
+        c_timer_start();
+        let restarted = c_timer_current_timestamp();
+        assert!(restarted < second);
+
+        for ticks in [0, 1, 523_655, 523_656, 1_000_000, u64::MAX] {
+            assert_eq!(
+                c_timer_ticks_to_milliseconds(ticks),
+                Timer3Clock::ticks_to_milliseconds(ticks)
+            );
+            assert_eq!(
+                c_timer_ticks_to_seconds(ticks),
+                Timer3Clock::ticks_to_seconds(ticks)
+            );
+        }
+
+        c_timer_restore_irq_mask(previous_mask);
+        c_timer_cleanup_irq_state();
+    }
 
     #[test]
     fn c_and_rust_agree_on_fixed_width_integer_sizes() {
