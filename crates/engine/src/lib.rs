@@ -11,12 +11,14 @@ pub mod os_tick;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::num::NonZeroU64;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arkeon_pokeplatinum::{CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError};
 
 use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
+use crate::frame_clock::FrameClock;
 use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
 
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
@@ -167,6 +169,7 @@ pub struct GameRuntime {
     os_tick_clock: OsTickClock,
     alarm_queue: AlarmQueue,
     irq_wait_queue: IrqWaitQueue,
+    frame_clock: Mutex<FrameClock>,
 }
 
 impl Default for GameRuntime {
@@ -185,6 +188,7 @@ impl GameRuntime {
             os_tick_clock: OsTickClock::new(),
             alarm_queue: AlarmQueue::new(),
             irq_wait_queue: IrqWaitQueue::new(),
+            frame_clock: Mutex::new(FrameClock::new()),
         }
     }
 
@@ -282,6 +286,53 @@ impl GameRuntime {
     #[must_use]
     pub fn pending_alarm_count(&self) -> usize {
         self.alarm_queue.len()
+    }
+
+    fn lock_frame_clock(&self) -> MutexGuard<'_, FrameClock> {
+        self.frame_clock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Número de limites de frame/VBlank concluídos pelo runtime.
+    #[must_use]
+    pub fn completed_frame_count(&self) -> u64 {
+        self.lock_frame_clock().frame()
+    }
+
+    /// Tick nominal observado no último limite de frame concluído.
+    #[must_use]
+    pub fn frame_tick(&self) -> u64 {
+        self.lock_frame_clock().tick()
+    }
+
+    /// Publica um VBlank recebido do adaptador hospedeiro.
+    ///
+    /// Avança o FrameClock antes de sinalizar a flag, de modo que um waiter
+    /// acordado possa observar o frame já concluído. A máscara é fornecida pelo
+    /// adaptador C/hospedeiro e não é fixada nesta camada.
+    pub fn signal_vblank(&self, mask: IrqMask) -> Result<u64, GameRuntimeError> {
+        if mask.is_empty() {
+            return Err(GameRuntimeError::IrqWait(IrqWaitError::EmptyMask));
+        }
+
+        let frame = {
+            let mut clock = self.lock_frame_clock();
+            clock.advance_frame();
+            clock.frame()
+        };
+        self.signal_irq_check_flag(mask)?;
+        Ok(frame)
+    }
+
+    /// Espera a flag do VBlank e retorna o contador de frames observado.
+    pub fn wait_for_vblank(
+        &self,
+        mask: IrqMask,
+        clear: bool,
+    ) -> Result<u64, GameRuntimeError> {
+        self.wait_irq(mask, clear)?;
+        Ok(self.completed_frame_count())
     }
 
     /// Sinaliza flags de IRQ observáveis pelo serviço hospedeiro de espera.
@@ -597,6 +648,44 @@ mod tests {
         let events = runtime.poll_due_alarms_from_host(&source).unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].id(), id);
+    }
+
+    #[test]
+    fn runtime_vblank_advances_frame_before_waking_waiters() {
+        let runtime = GameRuntime::new();
+        let vblank = IrqMask::new(0b0001);
+
+        assert_eq!(runtime.completed_frame_count(), 0);
+        let signalled_frame = runtime.signal_vblank(vblank).unwrap();
+        assert_eq!(signalled_frame, 1);
+        assert_eq!(runtime.completed_frame_count(), 1);
+
+        assert_eq!(runtime.wait_for_vblank(vblank, true), Ok(1));
+        assert_eq!(runtime.pending_irq_check_flags(), IrqMask::new(0));
+    }
+
+    #[test]
+    fn runtime_rejects_empty_vblank_mask_without_advancing_frame() {
+        let runtime = GameRuntime::new();
+        assert_eq!(
+            runtime.signal_vblank(IrqMask::new(0)),
+            Err(GameRuntimeError::IrqWait(IrqWaitError::EmptyMask))
+        );
+        assert_eq!(runtime.completed_frame_count(), 0);
+    }
+
+    #[test]
+    fn runtime_frame_tick_is_independent_from_subframe_os_tick() {
+        let runtime = GameRuntime::new();
+        runtime.signal_vblank(IrqMask::new(1)).unwrap();
+        let frame_tick = runtime.frame_tick();
+
+        // Amostrar o relógio sub-frame não avança o FrameClock.
+        runtime.sample_os_tick(1_000_000).unwrap();
+        runtime.sample_os_tick(2_000_000).unwrap();
+
+        assert_eq!(runtime.completed_frame_count(), 1);
+        assert_eq!(runtime.frame_tick(), frame_tick);
     }
 
     #[test]
