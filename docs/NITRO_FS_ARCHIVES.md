@@ -56,16 +56,30 @@ A sessão exporta `convert_path_to_file_id(path)` e `open_main_rom_file_id(addre
 
 A abertura verifica sessão, token e geração antes de criar o handle do FSFile. Assim, um ID não pode atravessar sessões nem voltar a ser aceito depois de remover e registrar novamente o mesmo token guest. A operação usa a lease do archive durante a associação do handle, que permanece protegido até o FSFile fechar.
 
-Este é suporte Rust-side para `FS_ConvertPathToFileID` e `FS_OpenFileFast` no archive ROM principal. Ainda não é a estrutura C completa `FSFileID { FSArchive *arc; u32 file_id; }`, nem suporta archives arbitrários ou a assinatura ABI completa de `FS_OpenFileDirect`.
+Este é suporte Rust-side para `FS_ConvertPathToFileID` e `FS_OpenFileFast` no archive ROM principal. A representação wire C/Rust de oito bytes está declarada e medida; ainda faltam os símbolos C que chamam essas operações, archives arbitrários e a assinatura ABI completa de `FS_OpenFileDirect`.
+
+## Wire FSFileID de oito bytes
+
+O modelo C original do Arkeon define `FSFileID { u32 arc; u32 file_id; }` no header `crates/pokeplatinum/shims/nitro/fs/file.h`. O probe C valida tamanho 8, alinhamento 4, `arc` no offset 0 e `file_id` no offset 4.
+
+No lado Rust, `FsFileIdWire` usa `#[repr(C)]` com os mesmos dois campos. A sessão oferece:
+- `convert_path_to_wire_file_id(path)`: resolve o caminho pelo FNT e devolve o par wire;
+- `open_main_rom_wire_file_id(address, wire)`: valida o token `arc` contra o archive ROM atualmente registrado, valida que o File ID cabe no índice FAT suportado e abre o FSFile sob uma lease.
+
+O endereço guest permanece um token u32. Nunca é convertido para ponteiro nativo nem desreferenciado.
+
+**Limite inerente ao wire Nintendo:** os oito bytes não carregam chave de sessão nem geração do registro. Assim, o adaptador valida o token atualmente registrado, mas não consegue distinguir um wire antigo se o mesmo endereço guest for reutilizado para um novo archive. O identificador Rust interno `NitroFsArchiveFileId` acrescenta sessão e `ArchiveRegistrationId` e rejeita IDs antigos mesmo após reutilização do token. O wire deve ser tratado como válido somente durante a vida do objeto FSArchive que o originou.
+
+Essa fatia fornece a representação e conversão Rust↔wire, não exporta ainda os símbolos C `FS_ConvertPathToFileID` ou `FS_OpenFileFast`.
 
 ## O que ainda não está conectado
 
 O registry está associado ao `NitroFsArchiveSession` e a sessão já emite IDs Rust de caminho/FAT vinculados ao token guest, à chave e à geração do registro. A tabela de tokens continua sendo uma fronteira de identidade, não a estrutura wire nem a implementação C de `FSArchive`. Ainda faltam:
 
 1. Construir e inicializar uma representação host/guest de archive `rom` ligada ao FAT/FNT ativo e aos offsets da Main Arena.
-2. Ligar `FSFile.arc` e `FSFileID.arc` recebidos na borda C ao registry/lease; o Rust já modela o token e a geração, mas nenhum símbolo C faz essa resolução ainda.
+2. Ligar `FSFile.arc` e `FSFileID.arc` recebidos na borda C ao registry/lease; o wire `FSFileID` e a validação Rust do par já existem, mas nenhum símbolo C faz essa resolução ainda.
 3. Refletir os campos inline/status do wire FSFile sem expor ponteiros host.
-4. Implementar `FS_OpenFileFast` e `FS_OpenFileDirect` na ABI C com resolução de archive; o suporte Rust atual é apenas File ID do ROM principal e janela contida numa única entrada FAT.
+4. Exportar `FS_ConvertPathToFileID`/`FS_OpenFileFast` na ABI C usando o wire já definido e implementar `FS_OpenFileDirect` com resolução de archive; o suporte Rust atual é apenas File ID do ROM principal e janela contida numa única entrada FAT.
 5. Manter leases durante operações assíncronas, overlays e NARC/VFS, liberando-as apenas após close/cancel/finish.
 6. Validar chamadas concorrentes de open/read/close/unload e impedir `FS_UnloadTable`/`FS_End` enquanto consumidores ainda usam o archive.
 
