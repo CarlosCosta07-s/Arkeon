@@ -986,12 +986,21 @@ mod tests {
         assert_eq!(&buffer, b"ATA");
 
         let mut short_buffer = [0xCC; 8];
-        assert_eq!(fs.read_file_range_by_id(0, 2, &mut short_buffer).unwrap(), 2);
+        assert_eq!(
+            fs.read_file_range_by_id(0, 2, &mut short_buffer).unwrap(),
+            2
+        );
         assert_eq!(&short_buffer[..2], b"TA");
         assert_eq!(&short_buffer[2..], &[0xCC; 6]);
 
-        assert_eq!(fs.read_file_range_by_id(0, 4, &mut short_buffer).unwrap(), 0);
-        assert_eq!(fs.read_file_range_by_id(0, 5, &mut short_buffer).unwrap(), 0);
+        assert_eq!(
+            fs.read_file_range_by_id(0, 4, &mut short_buffer).unwrap(),
+            0
+        );
+        assert_eq!(
+            fs.read_file_range_by_id(0, 5, &mut short_buffer).unwrap(),
+            0
+        );
         assert_eq!(fs.read_file_range_by_id(0, 0, &mut []).unwrap(), 0);
     }
 
