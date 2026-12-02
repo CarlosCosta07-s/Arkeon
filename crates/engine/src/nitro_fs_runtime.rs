@@ -207,13 +207,15 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         if !self.is_initialized() {
             return Err(NitroFsRuntimeError::NotInitialized);
         }
-        let view =
-            self.tables
-                .load_view_into(memory)
-                .ok_or(NitroFsRuntimeError::TableBufferTooSmall {
-                    required: usize::try_from(self.tables.required_size()).unwrap_or(usize::MAX),
-                    available: memory.len(),
-                })?;
+        let available = memory.len();
+        let required = usize::try_from(self.tables.required_size()).unwrap_or(usize::MAX);
+        let view = self
+            .tables
+            .load_view_into(memory)
+            .ok_or(NitroFsRuntimeError::TableBufferTooSmall {
+                required,
+                available,
+            })?;
         self.lock_state().loaded_tables = Some(view.layout());
         Ok(view)
     }
@@ -260,7 +262,7 @@ mod tests {
 
     use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistryError};
 
-    use super::NitroFsRuntime;
+    use super::{NitroFsRuntime, NitroFsRuntimeError};
 
     fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
         bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
