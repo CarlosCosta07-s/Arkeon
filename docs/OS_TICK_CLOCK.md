@@ -27,7 +27,9 @@ A implementação não usa a frequência arredondada para 523.655 ticks/s na con
 - `start` inicia uma nova origem; `reset` descarta a origem.
 - `elapsed_nanos_to_ds_ticks` e `ds_ticks_to_elapsed_nanos` permitem testes e conversões sem estado.
 
-O serviço é determinístico para uma sequência de amostras. A implementação de plataforma pode alimentar essa sequência com `Instant::elapsed` ou um relógio monotônico equivalente, sempre convertendo para nanossegundos e nunca usando relógio civil que possa saltar.
+O serviço é determinístico para uma sequência de amostras. `GameRuntime` agora possui uma instância de `OsTickClock` e expõe `sample_os_tick(monotonic_nanos)` e `os_tick()`; a amostra regressiva é propagada como erro sem alterar o último valor válido.
+
+A implementação de plataforma ainda precisa alimentar essa API com `Instant::elapsed` ou um relógio monotônico equivalente, sempre convertendo para nanossegundos e nunca usando relógio civil que possa saltar. Não há ainda símbolo C `OS_GetTick` nem adaptador de plataforma integrado.
 
 ## Separação dos relógios
 
