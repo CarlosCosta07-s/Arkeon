@@ -548,9 +548,10 @@ impl<R: Read + Seek> NitroFs<R> {
         }
 
         let stored_bytes = self.read_file_by_id(file_id)?;
-        let was_decompressed = entry.is_compressed();
-        let bytes = if was_decompressed {
-            decompress_nintendo_blz(&stored_bytes, maximum_output_size)?.into_bytes()
+        let (bytes, was_decompressed) = if entry.is_compressed() {
+            let decompressed = decompress_nintendo_blz(&stored_bytes, maximum_output_size)?;
+            let was_decompressed = decompressed.was_compressed();
+            (decompressed.into_bytes(), was_decompressed)
         } else {
             if stored_bytes.len() > maximum_output_size {
                 return Err(NitroFsError::OverlayOutputTooLarge {
@@ -559,7 +560,7 @@ impl<R: Read + Seek> NitroFs<R> {
                     maximum: maximum_output_size,
                 });
             }
-            stored_bytes
+            (stored_bytes, false)
         };
 
         Ok(NdsOverlayPayload::new(
@@ -1078,7 +1079,10 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 mod tests {
     use std::io::Cursor;
 
-    use crate::{NDS_HEADER_LENGTH, NdsOverlayTableError, OverlayProcessor, crc16_nintendo_ds};
+    use crate::{
+        NDS_HEADER_LENGTH, NdsOverlayTableError, NintendoBlzError, OverlayProcessor,
+        crc16_nintendo_ds,
+    };
 
     use super::{NitroFs, NitroFsError};
 
@@ -1200,6 +1204,107 @@ mod tests {
         let crc = crc16_nintendo_ds(&image[..0x15E]);
         write_u16(&mut image, 0x15E, crc);
         image
+    }
+
+    fn update_header_crc(image: &mut [u8]) {
+        let crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(image, 0x15E, crc);
+    }
+
+    fn synthetic_compressed_overlay_rom() -> Vec<u8> {
+        let mut image = synthetic_overlay_rom(0, 0x210, 32);
+        let compressed_data = [0x00, 0xF0, b'A', b'A', 0x20];
+        let compressed_length = u32::try_from(compressed_data.len() + 8).unwrap();
+        let mut stored = compressed_data.to_vec();
+        stored.extend_from_slice(&((8_u32 << 24) | compressed_length).to_le_bytes());
+        stored.extend_from_slice(&7_u32.to_le_bytes());
+
+        image[0x200..0x200 + stored.len()].copy_from_slice(&stored);
+        write_u32(&mut image, 0x198, u32::try_from(0x200 + stored.len()).unwrap());
+        write_u32(&mut image, 0x218, 20);
+        write_u32(&mut image, 0x21C, 0);
+        write_u32(&mut image, 0x22C, 0x0300_000D);
+        update_header_crc(&mut image);
+        image
+    }
+
+    #[test]
+    fn reads_an_uncompressed_overlay_payload_from_its_fat_id() {
+        let mut image = synthetic_overlay_rom(0, 0x210, 32);
+        write_u32(&mut image, 0x218, 4);
+        write_u32(&mut image, 0x21C, 0);
+        write_u32(&mut image, 0x22C, 4);
+        update_header_crc(&mut image);
+
+        let mut fs = NitroFs::open(Cursor::new(image)).expect("cartucho sintético");
+        let payload = fs
+            .read_overlay_payload(OverlayProcessor::Arm9, 5, 16, 16)
+            .expect("payload do overlay");
+
+        assert_eq!(payload.processor(), OverlayProcessor::Arm9);
+        assert_eq!(payload.entry().id, 5);
+        assert_eq!(payload.stored_size(), 4);
+        assert_eq!(payload.bytes(), b"DATA");
+        assert!(!payload.was_decompressed());
+        assert!(payload.matches_declared_ram_size());
+        assert!(!payload.requires_hash_verification());
+    }
+
+    #[test]
+    fn expands_a_compressed_overlay_and_preserves_hash_requirement() {
+        let mut fs = NitroFs::open(Cursor::new(synthetic_compressed_overlay_rom()))
+            .expect("cartucho sintético com overlay BLZ");
+        let payload = fs
+            .read_overlay_payload(OverlayProcessor::Arm9, 5, 16, 24)
+            .expect("expandir payload BLZ");
+
+        assert_eq!(payload.stored_size(), 13);
+        assert_eq!(payload.bytes(), &[b'A'; 20]);
+        assert!(payload.was_decompressed());
+        assert!(payload.matches_declared_ram_size());
+        assert!(payload.requires_hash_verification());
+    }
+
+    #[test]
+    fn enforces_stored_and_expanded_overlay_payload_limits() {
+        let mut uncompressed = synthetic_overlay_rom(0, 0x210, 32);
+        write_u32(&mut uncompressed, 0x218, 4);
+        write_u32(&mut uncompressed, 0x21C, 0);
+        write_u32(&mut uncompressed, 0x22C, 4);
+        update_header_crc(&mut uncompressed);
+        let mut fs = NitroFs::open(Cursor::new(uncompressed)).expect("overlay sem compressão");
+
+        assert!(matches!(
+            fs.read_overlay_payload(OverlayProcessor::Arm9, 5, 3, 16),
+            Err(NitroFsError::OverlayStoredPayloadTooLarge {
+                overlay_id: 5,
+                stored_size: 4,
+                maximum: 3,
+            })
+        ));
+
+        let mut fs = NitroFs::open(Cursor::new(synthetic_compressed_overlay_rom()))
+            .expect("overlay BLZ");
+        assert!(matches!(
+            fs.read_overlay_payload(OverlayProcessor::Arm9, 5, 16, 19),
+            Err(NitroFsError::OverlayBlz(NintendoBlzError::OutputTooLarge {
+                requested: 20,
+                maximum: 19,
+            }))
+        ));
+    }
+
+    #[test]
+    fn rejects_unknown_overlay_ids_before_reading_fat() {
+        let mut fs = NitroFs::open(Cursor::new(synthetic_overlay_rom(0, 0x210, 32)))
+            .expect("cartucho sintético");
+        assert!(matches!(
+            fs.read_overlay_payload(OverlayProcessor::Arm9, 99, 16, 16),
+            Err(NitroFsError::OverlayNotFound {
+                processor: OverlayProcessor::Arm9,
+                overlay_id: 99,
+            })
+        ));
     }
 
     #[test]
