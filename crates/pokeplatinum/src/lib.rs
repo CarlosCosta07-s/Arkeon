@@ -445,9 +445,7 @@ impl FsFileWire {
                 word3: Self::read_u32_at(bytes, 0x2C),
             },
             arg: FsFileArgumentsWire {
-                words: std::array::from_fn(|index| {
-                    Self::read_u32_at(bytes, 0x30 + index * 4)
-                }),
+                words: std::array::from_fn(|index| Self::read_u32_at(bytes, 0x30 + index * 4)),
             },
         })
     }
@@ -2043,8 +2041,8 @@ mod tests {
         use std::mem::{align_of, offset_of, size_of};
 
         use super::{
-            FsFileArgumentsWire, FsFileLinkWire, FsFilePropertiesWire,
-            FsFileThreadQueueWire, FsFileWire, FS_FILE_WIRE_SIZE, fs_file_wire_layout,
+            FS_FILE_WIRE_SIZE, FsFileArgumentsWire, FsFileLinkWire, FsFilePropertiesWire,
+            FsFileThreadQueueWire, FsFileWire, fs_file_wire_layout,
         };
 
         let c = fs_file_wire_layout();
@@ -2078,8 +2076,8 @@ mod tests {
     #[test]
     fn fsfile_wire_encoding_round_trips_guest_tokens_and_file_state() {
         use super::{
-            FsFileArgumentsWire, FsFileLinkWire, FsFilePropertiesWire,
-            FsFileThreadQueueWire, FsFileWire, FS_FILE_STATUS_IS_FILE,
+            FS_FILE_STATUS_IS_FILE, FsFileArgumentsWire, FsFileLinkWire, FsFilePropertiesWire,
+            FsFileThreadQueueWire, FsFileWire,
         };
 
         let wire = FsFileWire {
@@ -2124,7 +2122,7 @@ mod tests {
 
     #[test]
     fn fsfile_wire_decode_rejects_truncated_buffers() {
-        use super::{FsFileWire, FsFileWireError, FS_FILE_WIRE_SIZE};
+        use super::{FS_FILE_WIRE_SIZE, FsFileWire, FsFileWireError};
 
         assert_eq!(
             FsFileWire::decode(&[0_u8; FS_FILE_WIRE_SIZE - 1]),
