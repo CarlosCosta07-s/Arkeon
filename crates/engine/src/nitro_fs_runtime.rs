@@ -224,6 +224,15 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         self.lock_state().loaded_tables
     }
 
+    /// Invalida a referência lógica às tabelas e devolve seus offsets/tamanhos.
+    ///
+    /// O buffer pertence ao chamador (por exemplo, Main Arena) e não é liberado
+    /// nem zerado por este método. O proprietário pode usar os metadados para
+    /// devolver/liberar a alocação depois que os consumidores não a utilizarem.
+    pub fn unload_tables(&self) -> Option<NitroFsLoadedTables> {
+        self.lock_state().loaded_tables.take()
+    }
+
     /// Acesso ao registry de objetos FSFile da sessão.
     #[must_use]
     pub const fn files(&self) -> &NitroFsFileRegistry<&'a mut R> {
@@ -362,6 +371,22 @@ mod tests {
         }
 
         assert_eq!(runtime.loaded_tables().unwrap().fat_size, 8);
+    }
+
+    #[test]
+    fn unload_tables_returns_metadata_without_mutating_the_owned_buffer() {
+        let mut reader = Cursor::new(synthetic_rom());
+        let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+        runtime.init(1).expect("FS_Init");
+        let mut memory = vec![0xEE; 64];
+        let loaded = runtime
+            .load_tables_into(&mut memory)
+            .expect("carregar FAT/FNT");
+
+        assert_eq!(runtime.unload_tables(), Some(loaded));
+        assert_eq!(runtime.loaded_tables(), None);
+        assert_eq!(&memory[loaded.fat_range()], &[0x00, 0x02, 0x00, 0x00, 0x04, 0x02, 0x00, 0x00]);
+        assert_eq!(&memory[loaded.fnt_range()][..5], &[3, b'a', b'.', b'b', 0]);
     }
 
     #[test]
