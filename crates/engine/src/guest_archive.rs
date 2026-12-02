@@ -154,10 +154,8 @@ mod tests {
 
         assert!(matches!(
             read_fs_archive(&memory, GuestAddress::new(0x0200_0001)),
-            Err(GuestArchiveAccessError::MisalignedAddress {
-                address: GuestAddress::new(0x0200_0001),
-                required: 4,
-            })
+            Err(GuestArchiveAccessError::MisalignedAddress { address, required: 4 })
+                if address.get() == 0x0200_0001
         ));
     }
 
