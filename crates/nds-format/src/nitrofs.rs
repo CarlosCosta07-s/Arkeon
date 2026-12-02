@@ -52,6 +52,15 @@ pub enum NitroFsError {
         /// ID solicitado.
         overlay_id: u32,
     },
+    /// O tamanho requerido pelo registro de overlay excede a entrada FAT.
+    OverlayStoredSizeExceedsFat {
+        /// ID do overlay.
+        overlay_id: u32,
+        /// Tamanho que o contrato do overlay pede para ler.
+        requested_size: u32,
+        /// Tamanho real da entrada FAT.
+        fat_size: u32,
+    },
     /// O arquivo FAT do overlay excede o limite de bytes armazenados permitido.
     OverlayStoredPayloadTooLarge {
         /// ID do overlay.
@@ -166,6 +175,14 @@ impl Display for NitroFsError {
             } => write!(
                 formatter,
                 "overlay {overlay_id} não encontrado na tabela {processor}"
+            ),
+            Self::OverlayStoredSizeExceedsFat {
+                overlay_id,
+                requested_size,
+                fat_size,
+            } => write!(
+                formatter,
+                "overlay {overlay_id} pede {requested_size} bytes, mas sua entrada FAT contém {fat_size}"
             ),
             Self::OverlayStoredPayloadTooLarge {
                 overlay_id,
@@ -534,7 +551,19 @@ impl<R: Read + Seek> NitroFs<R> {
             file_id: entry.file_id,
             fat_entries: self.fat_entries.len(),
         })?;
-        let stored_size = self.file_size_by_id(file_id)?;
+        let fat_size = self.file_size_by_id(file_id)?;
+        let stored_size = if entry.is_compressed() {
+            entry.compressed_size
+        } else {
+            entry.ram_size
+        };
+        if stored_size > fat_size {
+            return Err(NitroFsError::OverlayStoredSizeExceedsFat {
+                overlay_id,
+                requested_size: stored_size,
+                fat_size,
+            });
+        }
         if usize::try_from(stored_size).is_ok_and(|size| size > maximum_stored_size) {
             return Err(NitroFsError::OverlayStoredPayloadTooLarge {
                 overlay_id,
@@ -543,7 +572,15 @@ impl<R: Read + Seek> NitroFs<R> {
             });
         }
 
-        let stored_bytes = self.read_file_by_id(file_id)?;
+        let stored_capacity =
+            usize::try_from(stored_size).map_err(|_| NitroFsError::AllocationFailed(stored_size))?;
+        let mut stored_bytes = Vec::new();
+        stored_bytes
+            .try_reserve_exact(stored_capacity)
+            .map_err(|_| NitroFsError::AllocationFailed(stored_size))?;
+        stored_bytes.resize(stored_capacity, 0);
+        self.read_file_range_by_id(file_id, 0, &mut stored_bytes)?;
+
         let (bytes, was_decompressed) = if entry.is_compressed() {
             let decompressed = decompress_nintendo_blz(&stored_bytes, maximum_output_size)?;
             let was_decompressed = decompressed.was_compressed();
