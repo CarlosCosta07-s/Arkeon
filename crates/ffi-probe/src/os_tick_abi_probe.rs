@@ -15,6 +15,8 @@ pub struct OsTickAbiProbeResult {
     pub first_tick: u64,
     /// Second OSTick value read from C.
     pub second_tick: u64,
+    /// Lower 16 bits returned by OS_GetTickLo.
+    pub low_tick: u16,
 }
 
 #[allow(unsafe_code)]
@@ -53,5 +55,6 @@ mod tests {
         assert_eq!(result.available_before, 0);
         assert_eq!(result.available_after, 1);
         assert!(result.first_tick <= result.second_tick);
+        assert!(result.low_tick <= u16::MAX);
     }
 }
