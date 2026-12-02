@@ -46,6 +46,8 @@ pub enum NitroFsArchiveSessionError {
     PathNotFound(String),
     /// O File ID pertence a outro token guest ou outra sessão NitroFS.
     ForeignArchiveFileId,
+    /// O campo u32 de FSFileID não cabe no intervalo de File IDs FAT do NitroFS.
+    FileIdOutOfRange(u32),
     /// Ainda existem objetos FSFile abertos.
     OpenFilesRemain {
         /// Quantidade de FSFile com arquivos abertos.
@@ -89,6 +91,10 @@ impl Display for NitroFsArchiveSessionError {
             Self::ForeignArchiveFileId => {
                 formatter.write_str("FSFileID guest pertence a outro archive ou sessão NitroFS")
             }
+            Self::FileIdOutOfRange(file_id) => write!(
+                formatter,
+                "File ID {file_id} não cabe no intervalo de 16 bits do FNT/FAT NitroFS"
+            ),
             Self::OpenFilesRemain { count } => write!(
                 formatter,
                 "a sessão ainda possui {count} arquivo(s) aberto(s)"
@@ -125,6 +131,7 @@ impl Error for NitroFsArchiveSessionError {
             | Self::MainRomNotRegistered
             | Self::MainRomAlreadyRegistered
             | Self::ForeignArchiveFileId
+            | Self::FileIdOutOfRange(_)
             | Self::PathNotFound(_)
             | Self::OpenFilesRemain { .. }
             | Self::TablesStillLoaded
@@ -174,6 +181,28 @@ pub struct NitroFsArchiveSession<'reader, R> {
     main_arena_table_reservation: Option<OsArenaAllocation>,
 }
 
+/// Representação wire de FSFileID: token guest do archive e File ID.
+////
+//// O ABI DS contém dois u32 (8 bytes). `arc` é um token guest, nunca um
+//// ponteiro nativo do processo host. O formato não carrega sessão nem geração;
+//// o identificador Rust `NitroFsArchiveFileId` adiciona essas validações.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FsFileIdWire {
+    /// Token guest de FSArchive.
+    pub arc: u32,
+    /// Índice da entrada FAT no archive.
+    pub file_id: u32,
+}
+
+impl FsFileIdWire {
+    /// Cria o par de valores wire sem converter o token em ponteiro.
+    #[must_use]
+    pub const fn new(arc: u32, file_id: u32) -> Self {
+        Self { arc, file_id }
+    }
+}
+
 /// FSFileID validado, associado ao archive ROM e à sessão que o resolveu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NitroFsArchiveFileId {
@@ -206,6 +235,15 @@ impl NitroFsArchiveFileId {
     #[must_use]
     pub const fn session_key(self) -> NitroFsSessionKey {
         self.session_key
+    }
+
+    /// Converte para os oito bytes públicos do FSFileID, perdendo a geração Rust.
+    ///
+    /// O valor wire só é válido enquanto o archive guest nessa mesma posição
+    /// continuar registrado. O ABI original não possui um campo de geração.
+    #[must_use]
+    pub const fn to_wire(self) -> FsFileIdWire {
+        FsFileIdWire::new(self.archive_token.get(), self.file_id as u32)
     }
 }
 
@@ -329,6 +367,45 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
             registration_id: binding.registration_id(),
             file_id,
         })
+    }
+
+    /// Converte um caminho FNT diretamente para os oito bytes wire de FSFileID.
+    ///
+    /// A conversão valida o archive ROM e a sessão antes de expor o token guest.
+    pub fn convert_path_to_wire_file_id(
+        &self,
+        path: &str,
+    ) -> Result<FsFileIdWire, NitroFsArchiveSessionError> {
+        Ok(self.convert_path_to_file_id(path)?.to_wire())
+    }
+
+    /// Abre um FSFile usando o par wire `{ arc, file_id }` do NitroSDK.
+    ///
+    /// O token `arc` é comparado com o archive ROM atual e nunca dereferenciado.
+    /// Como o wire FSFileID não carrega sessão/geração, essa validação só pode
+    /// confirmar o archive atualmente registrado; IDs Rust tipados continuam
+    /// usando a geração para rejeitar valores antigos após re-registro.
+    pub fn open_main_rom_wire_file_id(
+        &self,
+        address: FsFileAddress,
+        wire_id: FsFileIdWire,
+    ) -> Result<(), NitroFsArchiveSessionError> {
+        let guest_token = GuestArchiveToken::new(wire_id.arc)?;
+        let binding = self.main_rom_binding()?;
+        if binding.session_key() != self.session_key
+            || binding.guest_token() != guest_token
+        {
+            return Err(NitroFsArchiveSessionError::ForeignArchiveFileId);
+        }
+        let file_id = u16::try_from(wire_id.file_id)
+            .map_err(|_| NitroFsArchiveSessionError::FileIdOutOfRange(wire_id.file_id))?;
+        let validated = NitroFsArchiveFileId {
+            session_key: self.session_key,
+            archive_token: guest_token,
+            registration_id: binding.registration_id(),
+            file_id,
+        };
+        self.open_main_rom_file_id(address, validated)
     }
 
     /// Abre um FSFile já inicializado usando um FSFileID desta sessão.
@@ -793,6 +870,79 @@ mod tests {
             registry.resolve(token),
             Err(FsArchiveRegistryError::ArchiveNotRegistered)
         ));
+    }
+
+    #[test]
+    fn converts_fnt_path_to_the_eight_byte_fsfileid_wire_pair() {
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+
+        let wire = session
+            .convert_path_to_wire_file_id("ROM:/A.B")
+            .expect("FS_ConvertPathToFileID wire");
+
+        assert_eq!(wire, super::FsFileIdWire::new(0x0200_1000, 0));
+        assert_eq!(std::mem::size_of::<super::FsFileIdWire>(), 8);
+        assert_eq!(std::mem::offset_of!(super::FsFileIdWire, arc), 0);
+        assert_eq!(std::mem::offset_of!(super::FsFileIdWire, file_id), 4);
+    }
+
+    #[test]
+    fn opens_file_using_a_validated_fsfileid_wire_pair() {
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let file = FsFileAddress::new(0x0300_4100).unwrap();
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+        let wire = session.convert_path_to_wire_file_id("A.B").unwrap();
+
+        session
+            .with_files(|files| files.init_file(file).unwrap())
+            .unwrap();
+        session
+            .open_main_rom_wire_file_id(file, wire)
+            .expect("FS_OpenFileFast wire");
+
+        session
+            .with_files(|files| {
+                let mut bytes = [0; 4];
+                assert_eq!(files.read_file(file, &mut bytes, 4).unwrap(), 4);
+                assert_eq!(&bytes, b"DATA");
+                files.close_file(file).unwrap();
+            })
+            .unwrap();
+        session.unregister_main_rom().unwrap();
+    }
+
+    #[test]
+    fn rejects_foreign_archive_tokens_and_file_ids_outside_the_fat_id_width() {
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let file = FsFileAddress::new(0x0300_4200).unwrap();
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+        session
+            .with_files(|files| files.init_file(file).unwrap())
+            .unwrap();
+
+        assert!(matches!(
+            session.open_main_rom_wire_file_id(
+                file,
+                super::FsFileIdWire::new(0x0200_2000, 0)
+            ),
+            Err(NitroFsArchiveSessionError::ForeignArchiveFileId)
+        ));
+        assert!(matches!(
+            session.open_main_rom_wire_file_id(
+                file,
+                super::FsFileIdWire::new(0x0200_1000, 0x1_0000)
+            ),
+            Err(NitroFsArchiveSessionError::FileIdOutOfRange(0x1_0000))
+        ));
+        assert_eq!(session.with_files(|files| files.open_file_count()).unwrap(), 0);
+        session.unregister_main_rom().unwrap();
     }
 
     #[test]
