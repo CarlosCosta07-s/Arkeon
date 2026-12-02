@@ -302,10 +302,7 @@ impl GameRuntime {
     }
 
     /// Limpa explicitamente flags de IRQ e retorna quais estavam pendentes.
-    pub fn clear_irq_check_flags(
-        &self,
-        mask: IrqMask,
-    ) -> Result<IrqMask, GameRuntimeError> {
+    pub fn clear_irq_check_flags(&self, mask: IrqMask) -> Result<IrqMask, GameRuntimeError> {
         self.irq_wait_queue
             .clear(mask)
             .map_err(GameRuntimeError::IrqWait)
@@ -326,11 +323,7 @@ impl GameRuntime {
     ///
     /// Com `clear=true`, os bits observados são consumidos; com `false`,
     /// permanecem latched. O runtime não executa handlers dentro da espera.
-    pub fn wait_irq(
-        &self,
-        mask: IrqMask,
-        clear: bool,
-    ) -> Result<IrqMask, GameRuntimeError> {
+    pub fn wait_irq(&self, mask: IrqMask, clear: bool) -> Result<IrqMask, GameRuntimeError> {
         self.irq_wait_queue
             .wait_for_any(mask, clear)
             .map_err(GameRuntimeError::IrqWait)
