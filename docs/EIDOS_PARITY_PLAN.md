@@ -526,7 +526,7 @@ A comparação desta revisão usa:
 - Eidos `main`: `c2722830678e742c6bc1db43b58476196ee89bf4`.
 - Última release publicada consultada: `v0.2.7`, publicada em 26/11/2026.
 - A seção `0.2.8` do changelog de `main` é tratada como trabalho em desenvolvimento, não como release estável.
-- Arkeon `main) no início desta atualização: `c0a475c1c1825eee5a4756fe10482ce6d67b7f22265b3c656101a4b51d89ef80`.
+- Arkeon `main` no início desta atualização: `c0a475c1c1825eee5a4756fe10482ce6d67b7f22265b3c656101a4b51d89ef80`.
 
 O catálogo da referência foi baseado no README e nas documentações de configurações, temas, entrada, áudio, gráficos, launcher, mods, modos de desafio, multiplayer e changelog. Mudanças futuras do Eidos exigem nova revisão; não serão incorporadas automaticamente.
 
