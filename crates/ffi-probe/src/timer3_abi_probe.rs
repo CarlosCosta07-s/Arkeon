@@ -1,8 +1,8 @@
-//! C/Rust ABI probe for the Timer 3 timestamp representation.
+//! C/Rust ABI probe for Platinum Timer 3 functions and timestamp representation.
 //!
-//! This is a synthetic fixture derived from the timestamp composition in the
-//! pinned Platinum source. It validates fixed-width calls and bit layout, not
-//! NitroSDK function availability or hardware interrupt behavior.
+//! The high/low composition helper is synthetic and derived from the pinned
+//! Platinum source. The Timer_Start/timestamp/conversion wrappers call the
+//! Arkeon host ABI; none accesses physical DS timer registers or hardware IRQs.
 
 use std::mem::size_of;
 
