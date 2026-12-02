@@ -788,7 +788,7 @@ mod tests {
     #[test]
     fn rejects_file_ids_from_another_archive_session() {
         let (mut first, _) = session();
-        let (second, _) = session();
+        let (mut second, _) = session();
         let first_token = GuestArchiveToken::new(0x0200_1000).unwrap();
         let second_token = GuestArchiveToken::new(0x0200_2000).unwrap();
         let file = FsFileAddress::new(0x0300_5000).unwrap();
