@@ -92,9 +92,11 @@ impl<E: Error + 'static> Error for FrameDriverError<E> {
 
 /// Executa uma sequência de frame sobre um GameRuntime já inicializado.
 ///
-/// O driver é deliberadamente síncrono: o futuro adaptador de plataforma será
-/// responsável por acordar no prazo calculado por FramePacer, coletar entrada
-/// e chamar este método. Deve existir apenas um produtor de VBlank por sessão.
+/// O driver é deliberadamente síncrono e serve a pipelines controlados pelo host,
+/// testes headless e tarefas de apresentação. O boot real de Platinum deverá
+/// respeitar o loop do jogo e suas chamadas OS_WaitIrq/NitroMain; este driver não
+/// substitui esse loop. O adaptador agenda VBlank com FramePacer e deve manter
+/// somente um produtor de VBlank por sessão.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FrameDriver;
 
@@ -249,7 +251,11 @@ mod tests {
         ));
         assert_eq!(
             callbacks.events,
-            ["step:1", "vblank-commit:1", "render:1"]
+            vec![
+                "step:1".to_owned(),
+                "vblank-commit:1".to_owned(),
+                "render:1".to_owned(),
+            ]
         );
         assert_eq!(runtime.completed_frame_count(), 1);
     }
