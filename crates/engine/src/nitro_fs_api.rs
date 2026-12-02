@@ -134,6 +134,16 @@ impl<R: Read + Seek + Send> NitroFileApi<R> {
         self.files.open_rom_range(start, end)
     }
 
+    /// Abre uma faixa do archive ROM principal com a semântica de FS_OpenFileDirect.
+    pub fn open_rom_direct(
+        &self,
+        start: u32,
+        end: u32,
+        file_id_hint: u32,
+    ) -> Result<SessionFileHandle, SessionFileSystemError> {
+        self.files.open_rom_direct(start, end, file_id_hint)
+    }
+
     /// Abre um arquivo temporário de comprimento fixo em memória.
     pub fn create_file_from_memory(
         &self,

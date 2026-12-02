@@ -194,6 +194,21 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
         self.register(&mut state, handle)
     }
 
+    /// Abre uma faixa do ROM principal com a seleção FAT de FS_OpenFileDirect.
+    ///
+    /// Um hint válido restringe a abertura àquela entrada; um hint fora da FAT
+    /// solicita a busca da primeira entrada que contém a faixa.
+    pub fn open_rom_direct(
+        &self,
+        start: u32,
+        end: u32,
+        file_id_hint: u32,
+    ) -> Result<SessionFileHandle, SessionFileSystemError> {
+        let mut state = self.lock();
+        let handle = state.host.open_rom_direct(start, end, file_id_hint)?;
+        self.register(&mut state, handle)
+    }
+
     /// Cria um arquivo temporário mutável em memória de comprimento fixo.
     pub fn open_memory_file(
         &self,

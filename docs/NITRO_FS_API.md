@@ -40,7 +40,8 @@ Operações disponíveis no adaptador:
 - open_file(path), limitado nesta etapa ao espaço de caminhos do ROM principal;
 - `file_id_by_path(path)`, consulta sem abrir handle na FNT já validada;
 - `open_rom_file_id(file_id)`, somente para a FAT do ROM principal; a abertura de um `NitroFsArchiveFileId` sessão-bound é feita pela sessão de archive.
-- open_rom_range(start, end), janela contida numa única entrada FAT, não a operação ABI FS_OpenFileDirect;
+- `open_rom_range(start, end)`, janela estrita de uma única entrada FAT;
+- `open_rom_direct(start, end, file_id_hint)`, modelo Rust da seleção de arquivo de `FS_OpenFileDirect` para o archive ROM principal;
 - create_file_from_memory(bytes);
 - read_file(handle, destination, requested_length);
 - write_file(handle, source, requested_length), somente para arquivo temporário;
@@ -68,6 +69,7 @@ A API `NitroFsFileRegistry` oferece:
 - `init_file(address)`: cria o estado lógico equivalente a FS_InitFile e rejeita a reutilização de objeto que ainda tem arquivo aberto;
 - `open_file(address, path)` e `open_rom_file_id(address, file_id)`;
 - `open_rom_range(address, start, end)`, uma janela absoluta contida em uma única entrada FAT;
+- `open_rom_direct(address, start, end, file_id_hint)`, com hint autoritativo ou busca FAT quando o hint está fora da tabela;
 - `create_file_from_memory(address, bytes)`, arquivo temporário cujo `Vec<u8>` passa a ser propriedade do Arkeon;
 - `read_file`, `write_file`, `seek_file`, `get_length`, `get_position` e `close_file`;
 - controle de duplicidade, estado inicializado/aberto e contagem de handles.
@@ -109,6 +111,20 @@ O fluxo Rust de tabelas agora é:
 A sessão guarda apenas o handle `OsArenaAllocation`, nunca o endereço/pointer host da Main Arena. O backing continua pertencendo a `PlatinumHeapRuntime`; não existe um alocador paralelo para NitroFS. Testes cobrem conteúdo FAT/FNT no backing, alinhamento, unload, falha LIFO sem perder estado e retenção do lease por uma visão ativa.
 
 Esta integração é **Rust-side**. Ela ainda não cria uma estrutura C guest `FSArchive`, não grava seu ponteiro de tabela nem liga os campos `FSFile.arc` à resolução de tokens. Os símbolos C `FS_Init`, `FS_GetTableSize`, `FS_LoadTable` e `FS_UnloadTable` continuam pendentes.
+
+## Modelo Rust de FS_OpenFileDirect para o ROM principal
+
+A revisão atual do Eidos (`cdcc39691aa5cbb82cc329162f247b4841106a0f`, consultada em 02/12/2026) define a seleção da faixa desta forma. O Arkeon agora reproduz esse comportamento em Rust, por código próprio, limitado ao archive ROM principal:
+
+- Se `end < start`, a operação falha.
+- Se `file_id_hint` aponta para uma entrada FAT existente, essa entrada é obrigatória: a faixa precisa estar inteiramente dentro dela. Um hint válido incompatível falha sem procurar outra entrada.
+- Se o hint está fora do número de entradas FAT (incluindo `u32::MAX`), a sessão percorre a FAT e escolhe a primeira entrada não vazia que contém a faixa.
+- Se a faixa coincide exatamente com a extensão inteira da entrada, o arquivo FAT completo é aberto. Isso evita fixar a extensão ao tamanho original do cartucho e permite que uma futura camada de substituição sirva um arquivo maior ou menor.
+- Uma subfaixa preserva o offset interno e o comprimento solicitado, inclusive faixa vazia quando válida dentro de uma entrada indicada.
+
+A operação está encadeada por `HostFileSystem::open_rom_direct`, `SessionHostFileSystem::open_rom_direct`, `NitroFileApi::open_rom_direct`, `NitroFsFileRegistry::open_rom_direct` e `NitroFsArchiveSession::open_main_rom_direct`. A sessão mantém o lease do archive ROM enquanto o objeto FSFile lógico permanece aberto.
+
+Limites mantidos explicitamente: ainda não há resolução de archives guest arbitrários, símbolo C exportado, escrita dos campos/status inline do FSFile, substituição VFS ou merge de membros NARC. Portanto, isto é paridade comportamental Rust-side desta operação no archive principal, não a ABI NitroSDK completa.
 
 ## Wire FSFileID
 

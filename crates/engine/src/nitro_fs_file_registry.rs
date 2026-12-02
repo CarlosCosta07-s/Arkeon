@@ -200,6 +200,25 @@ impl<R: Read + Seek + Send> NitroFsFileRegistry<R> {
         Ok(())
     }
 
+    /// Abre uma faixa do ROM principal seguindo FS_OpenFileDirect.
+    pub fn open_rom_direct(
+        &self,
+        address: FsFileAddress,
+        start: u32,
+        end: u32,
+        file_id_hint: u32,
+    ) -> Result<(), NitroFsFileRegistryError> {
+        let mut state = self.lock();
+        Self::ensure_initialized(&state, address)?;
+        if state.open_files.contains_key(&address) {
+            return Err(NitroFsFileRegistryError::FileAlreadyOpen);
+        }
+
+        let handle = self.api.open_rom_direct(start, end, file_id_hint)?;
+        state.open_files.insert(address, handle);
+        Ok(())
+    }
+
     /// Cria um arquivo temporário em memória com buffer de propriedade do Arkeon.
     ///
     /// Diferentemente da função C original, a fronteira Rust assume a

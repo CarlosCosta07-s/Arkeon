@@ -288,6 +288,76 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
         )
     }
 
+    /// Abre uma faixa NitroFS seguindo FS_OpenFileDirect para o ROM principal.
+    ///
+    /// Um hint que identifica uma entrada FAT é autoritativo: uma faixa incompatível
+    /// falha sem procurar outra entrada. Um hint fora da FAT (por exemplo, u32::MAX)
+    /// procura a primeira entrada não vazia que contém a faixa. A faixa integral
+    /// abre o arquivo completo, permitindo substituições futuras com outro tamanho.
+    ///
+    /// Este método limita-se ao archive ROM principal; archives arbitrários e a
+    /// ABI C permanecem na etapa de integração.
+    pub fn open_rom_direct(
+        &self,
+        start: u32,
+        end: u32,
+        file_id_hint: u32,
+    ) -> Result<HostFileHandle, HostFileSystemError> {
+        if end < start {
+            return Err(HostFileSystemError::InvalidRomRange { start, end });
+        }
+
+        let mut state = self.lock();
+        let file_count = state.nitrofs.file_count();
+        let selected = if file_id_hint < u32::try_from(file_count).unwrap_or(u32::MAX) {
+            let file_id = u16::try_from(file_id_hint)
+                .map_err(|_| HostFileSystemError::RomRangeNotFound { start, end })?;
+            let extent = state
+                .nitrofs
+                .file_extent_by_id(file_id)
+                .ok_or(HostFileSystemError::RomRangeNotFound { start, end })?;
+            if start < extent.start || end > extent.end {
+                return Err(HostFileSystemError::RomRangeNotFound { start, end });
+            }
+            Some((file_id, extent))
+        } else {
+            let mut found = None;
+            for index in 0..file_count {
+                let Ok(file_id) = u16::try_from(index) else {
+                    break;
+                };
+                let Some(extent) = state.nitrofs.file_extent_by_id(file_id) else {
+                    continue;
+                };
+                if extent.end > extent.start && start >= extent.start && end <= extent.end {
+                    found = Some((file_id, extent));
+                    break;
+                }
+            }
+            found
+        };
+
+        let Some((file_id, extent)) = selected else {
+            return Err(HostFileSystemError::RomRangeNotFound { start, end });
+        };
+
+        if start == extent.start && end == extent.end {
+            return Self::open_cartridge_file(&mut state, file_id, 0);
+        }
+
+        Self::insert_file(
+            &mut state,
+            OpenFile {
+                source: FileSource::Cartridge {
+                    file_id,
+                    base_offset: start - extent.start,
+                },
+                length: end - start,
+                position: 0,
+            },
+        )
+    }
+
     /// Abre um buffer hospedeiro como arquivo temporário de tamanho fixo.
     ///
     /// O buffer é mantido vivo pelo handle e aceita leitura e escrita até o

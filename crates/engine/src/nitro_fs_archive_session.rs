@@ -429,6 +429,21 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         Ok(())
     }
 
+    /// Abre uma faixa do archive ROM principal com a semântica de FS_OpenFileDirect.
+    ///
+    /// O token do archive é resolvido pela sessão; nenhum ponteiro guest é
+    /// convertido em ponteiro nativo. Archives arbitrários ainda não são aceitos.
+    pub fn open_main_rom_direct(
+        &self,
+        address: FsFileAddress,
+        start: u32,
+        end: u32,
+        file_id_hint: u32,
+    ) -> Result<(), NitroFsArchiveSessionError> {
+        self.with_files(|files| files.open_rom_direct(address, start, end, file_id_hint))??;
+        Ok(())
+    }
+
     /// Adquire um lease explícito para uma operação que usa o archive ROM.
     pub fn acquire_main_rom(&self) -> Result<FsArchiveLease, NitroFsArchiveSessionError> {
         let token = self
@@ -938,6 +953,56 @@ mod tests {
             session.with_files(|files| files.open_file_count()).unwrap(),
             0
         );
+        session.unregister_main_rom().unwrap();
+    }
+
+    #[test]
+    fn direct_rom_open_matches_file_hint_fallback_and_full_file_rules() {
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let file = FsFileAddress::new(0x0300_4300).unwrap();
+
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+        session.with_files(|files| files.init_file(file).unwrap()).unwrap();
+
+        // A full FAT extent opens the complete file rather than retaining a ROM window.
+        session
+            .open_main_rom_direct(file, 0x200, 0x204, 0)
+            .expect("faixa completa pelo File ID indicado");
+        session
+            .with_files(|files| {
+                assert_eq!(files.get_length(file).unwrap(), 4);
+                let mut bytes = [0; 4];
+                assert_eq!(files.read_file(file, &mut bytes, 4).unwrap(), 4);
+                assert_eq!(&bytes, b"DATA");
+                files.close_file(file).unwrap();
+            })
+            .unwrap();
+
+        // An out-of-range hint searches the FAT and opens the requested subrange.
+        session
+            .open_main_rom_direct(file, 0x201, 0x204, u32::MAX)
+            .expect("fallback por faixa FAT");
+        session
+            .with_files(|files| {
+                assert_eq!(files.get_length(file).unwrap(), 3);
+                let mut bytes = [0; 3];
+                assert_eq!(files.read_file(file, &mut bytes, 3).unwrap(), 3);
+                assert_eq!(&bytes, b"ATA");
+                files.close_file(file).unwrap();
+            })
+            .unwrap();
+
+        // A valid hint is authoritative: a mismatch must not silently search another entry.
+        assert!(session
+            .open_main_rom_direct(file, 0x180, 0x184, 0)
+            .is_err());
+        assert_eq!(session.with_files(|files| files.open_file_count()).unwrap(), 0);
+        assert!(session
+            .open_main_rom_direct(file, 0x204, 0x200, u32::MAX)
+            .is_err());
+
         session.unregister_main_rom().unwrap();
     }
 

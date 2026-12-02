@@ -55,7 +55,7 @@ O registry Rust já associa identidades numéricas FSFile a handles de sessão; 
 - `NitroFsFileRegistry` oferece `open_rom_range(start, end)` para uma janela contida em uma entrada FAT e `create_file_from_memory(Vec<u8>)` com propriedade do buffer pelo Arkeon;
 - `NitroFsArchiveSession::convert_path_to_file_id` + `open_main_rom_file_id` oferecem IDs Rust vinculados a token guest, sessão e geração; `convert_path_to_wire_file_id` + `open_main_rom_wire_file_id` também cobrem o par `FSFileID { arc: u32, file_id: u32 }` de oito bytes, validado por asserts C/Rust;
 - ainda faltam os símbolos C `FS_ConvertPathToFileID`/`FS_OpenFileFast`, o wire `FSArchive` e abertura por archives arbitrários; o formato wire não carrega geração e só é válido durante a vida do archive de origem;
-- ainda falta a operação ABI completa `FS_OpenFileDirect(file, archive, top, bottom, file_id)`; `open_rom_range` é apenas uma janela contida numa única entrada FAT;
+- `NitroFsArchiveSession::open_main_rom_direct` agora modela em Rust a seleção de faixa de `FS_OpenFileDirect` para o archive ROM principal: hint válido autoritativo, busca pela primeira entrada FAT quando o hint está fora da tabela e abertura do arquivo completo quando a faixa coincide com a extensão FAT. Ainda faltam o parâmetro/registro de archives arbitrários, a borda C e a atualização do wire `FSFile`;
 - diretórios e mudança de diretório;
 - leitura/escrita assíncrona, cancelamento e estados busy/result;
 - carregamento de overlays e integração com o dispatcher Nitro OS.
