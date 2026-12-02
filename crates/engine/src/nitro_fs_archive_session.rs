@@ -317,12 +317,57 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
     pub fn load_table_view_into<'buffer>(
         &self,
         memory: &'buffer mut [u8],
-    ) -> Result<
-        crate::nitro_fs_tables::NitroFsTableView<'buffer>,
-        NitroFsArchiveSessionError,
-    > {
-        let _lease = self.acquire_main_rom()?;
-        Ok(self.runtime.load_table_view_into(memory)?)
+    ) -> Result<NitroFsArchiveTableView<'buffer>, NitroFsArchiveSessionError> {
+        let archive_lease = self.acquire_main_rom()?;
+        let view = self.runtime.load_table_view_into(memory)?;
+        Ok(NitroFsArchiveTableView {
+            view,
+            _archive_lease: archive_lease,
+        })
+    }
+
+    /// Reserva o espaço FAT/FNT diretamente na Main Arena do heap Platinum.
+    ///
+    /// O tamanho vem de FS_GetTableSize e a base é alinhada a 32 bytes. A cópia
+    /// usa uma visão mutável escopada do backing de PlatinumHeapRuntime; a sessão
+    /// mantém apenas o handle opaco da reserva, nunca um ponteiro.
+    pub fn load_tables_from_main_arena(
+        &mut self,
+        heaps: &mut PlatinumHeapRuntime,
+    ) -> Result<NitroFsLoadedTables, NitroFsArchiveSessionError> {
+        if self.main_arena_table_reservation.is_some() {
+            return Err(NitroFsArchiveSessionError::MainArenaTablesAlreadyLoaded);
+        }
+        if self.runtime.loaded_tables().is_some() {
+            return Err(NitroFsArchiveSessionError::TablesStillLoaded);
+        }
+
+        let required = self.get_table_size()? as usize;
+        let reservation = heaps.reserve_os_arena_low(OsArenaId::Main, required, 32)?;
+
+        let load_result = heaps.with_os_arena_reservation_mut(reservation, |memory| {
+            self.load_tables_into(memory)
+        });
+        match load_result {
+            Ok(Ok(loaded)) => {
+                self.main_arena_table_reservation = Some(reservation);
+                Ok(loaded)
+            }
+            Ok(Err(operation_error)) => {
+                heaps.release_os_arena_reservation(reservation)?;
+                Err(operation_error)
+            }
+            Err(heap_error) => {
+                heaps.release_os_arena_reservation(reservation)?;
+                Err(heap_error.into())
+            }
+        }
+    }
+
+    /// Reserva Main Arena atualmente dona das tabelas, se houver.
+    #[must_use]
+    pub const fn main_arena_table_reservation(&self) -> Option<OsArenaAllocation> {
+        self.main_arena_table_reservation
     }
 
     /// Metadados da última cópia FAT/FNT concluída.
@@ -334,49 +379,74 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
     /// Invalida a referência lógica às tabelas sem liberar a memória do chamador.
     ///
     /// Não permite unload enquanto houver FSFile aberto ou lease externo ativo.
-    pub fn unload_tables(
-        &mut self,
-    ) -> Result<Option<NitroFsLoadedTables>, NitroFsArchiveSessionError> {
+    fn ensure_archive_idle(&self) -> Result<(), NitroFsArchiveSessionError> {
         let token = self
             .main_rom_token
             .ok_or(NitroFsArchiveSessionError::MainRomNotRegistered)?;
-
         let open_files = self.runtime.files().open_file_count();
         if open_files != 0 {
             return Err(NitroFsArchiveSessionError::OpenFilesRemain {
                 count: open_files,
             });
         }
+
         let operation_lease = self.archives.acquire(token)?;
         self.sync_file_lifetime_lease(operation_lease);
-
         let leases = self.archives.active_lease_count(token)?;
         if leases != 0 {
             return Err(NitroFsArchiveSessionError::ArchiveLeasesRemain { count: leases });
         }
+        Ok(())
+    }
 
+    /// Invalida o estado lógico de tabelas em buffer pertencente ao chamador.
+    ///
+    /// Para buffers reservados pela Main Arena, use o unload específico abaixo,
+    /// que também devolve a reserva ao cursor low do heap.
+    pub fn unload_tables(
+        &mut self,
+    ) -> Result<Option<NitroFsLoadedTables>, NitroFsArchiveSessionError> {
+        if self.main_arena_table_reservation.is_some() {
+            return Err(NitroFsArchiveSessionError::MainArenaReservationStillActive);
+        }
+        self.ensure_archive_idle()?;
         Ok(self.runtime.unload_tables())
+    }
+
+    /// Libera as tabelas e a reserva correspondente da Main Arena.
+    ///
+    /// A operação primeiro valida que não há FSFile, lease ou visão de tabela
+    /// ativa. Se a reserva não for a última no cursor low, o erro LIFO é
+    /// retornado sem limpar o estado lógico do runtime.
+    pub fn unload_tables_from_main_arena(
+        &mut self,
+        heaps: &mut PlatinumHeapRuntime,
+    ) -> Result<Option<NitroFsLoadedTables>, NitroFsArchiveSessionError> {
+        let reservation = self
+            .main_arena_table_reservation
+            .ok_or(NitroFsArchiveSessionError::MainArenaTablesNotLoaded)?;
+        self.ensure_archive_idle()?;
+
+        heaps.release_os_arena_reservation(reservation)?;
+        let loaded = self.runtime.unload_tables();
+        self.main_arena_table_reservation = None;
+        Ok(loaded)
     }
 
     /// Desregistra o archive ROM após close de arquivos e unload das tabelas.
     pub fn unregister_main_rom(
         &mut self,
     ) -> Result<ArchiveBinding, NitroFsArchiveSessionError> {
-        let token = self
-            .main_rom_token
-            .ok_or(NitroFsArchiveSessionError::MainRomNotRegistered)?;
-
-        let open_files = self.runtime.files().open_file_count();
-        if open_files != 0 {
-            return Err(NitroFsArchiveSessionError::OpenFilesRemain {
-                count: open_files,
-            });
+        self.ensure_archive_idle()?;
+        if self.main_arena_table_reservation.is_some() {
+            return Err(NitroFsArchiveSessionError::MainArenaReservationStillActive);
         }
-        let operation_lease = self.archives.acquire(token)?;
-        self.sync_file_lifetime_lease(operation_lease);
         if self.runtime.loaded_tables().is_some() {
             return Err(NitroFsArchiveSessionError::TablesStillLoaded);
         }
+        let token = self
+            .main_rom_token
+            .ok_or(NitroFsArchiveSessionError::MainRomNotRegistered)?;
 
         let binding = self
             .archives
@@ -384,7 +454,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         self.main_rom_token = None;
         Ok(binding)
     }
-}
+}}
 
 #[cfg(test)]
 mod tests {
