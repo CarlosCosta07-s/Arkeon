@@ -112,6 +112,8 @@ A inspeção dos arquivos `libraries/fs/src/fs_archive.c` e `libraries/fs/src/fs
 4. `FS_LoadArchive` grava base, FAT/FNT e backups, define os callbacks de leitura/escrita/tabelas, zera `load_mem` e marca `FS_ARCHIVE_FLAG_LOADED`.
 5. `FS_LoadArchiveTables` copia FAT/FNT para o buffer fornecido, atualiza os campos FAT/FNT para a cópia em memória, preserva os offsets originais em `fat_bak`/`fnt_bak` e marca `FS_ARCHIVE_FLAG_TABLE_LOAD`.
 
+O parser de tabelas preserva agora os offsets de origem do cabeçalho NDS em `NitroFsTableImage::fat_image_offset()` e `fnt_image_offset()`; `NitroFsRuntime` os expõe com os tamanhos validados. Esses valores apontam para a imagem de cartucho e não devem ser confundidos com `NitroFsLoadedTables::fat_offset/fnt_offset`, que são posições relativas à cópia alinhada na memória do chamador. Essa separação é necessária para iniciar `FS_LoadArchive` e manter `fat_bak`/`fnt_bak` como offsets de origem.
+
 No caminho ROM original, leitura usa o mecanismo assíncrono do cartão e escrita é recusada. O Arkeon não pode copiar o callback de hardware: a próxima etapa precisa substituí-lo por uma resolução hospedeira, mantendo o wire como estado observável e tokens opacos. Essa sequência ainda não está implementada na borda C do Arkeon.
 
 Ainda faltam:
