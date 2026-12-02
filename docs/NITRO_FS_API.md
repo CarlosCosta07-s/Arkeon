@@ -31,7 +31,7 @@ O Arkeon agora possui uma implementação própria em `arkeon_engine::data_vfs`:
 - `arkeon.mod` é o manifesto próprio do Arkeon, opcional, com `name = "Nome"` e `priority = inteiro`; sem manifesto, usa nome do diretório e prioridade zero;
 - prioridade maior vence; em empate, a raiz adicionada por último vence;
 - caminhos usam a normalização NitroFS compartilhada: `rom:`, barras, `.` e `..` sem sair da raiz e comparação ASCII sem distinção de caixa;
-- diretórios não são servidos como arquivos, links simbólicos que resolvam fora de uma raiz são recusados e arquivos locais são abertos como streams, não carregados integralmente em RAM.
+- diretórios não são servidos como arquivos; links simbólicos que resolvam fora da raiz são recusados tanto em arquivos de dados quanto no manifesto `arkeon.mod`; arquivos locais são abertos como streams, não carregados integralmente em RAM.
 
 O serviço hospedeiro tenta VFS antes do FAT/FNT para caminhos e File IDs nomeados. Ao abrir a entrada inteira por `FS_OpenFileDirect`, o override também é utilizado; uma subfaixa ROM estrita continua lendo os bytes físicos do cartucho, preservando seus offsets. Arquivos locais e do cartucho permanecem somente leitura; arquivos temporários em memória mantêm sua escrita limitada.
 
