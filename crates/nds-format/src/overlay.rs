@@ -154,9 +154,7 @@ impl NdsOverlayPayload {
     ///
     /// Retorna faixas relativas à região de imagem/BSS; não aloca RAM virtual,
     /// não limpa BSS, não valida HMAC e não chama ponteiros de inicialização.
-    pub fn validate_image_layout(
-        &self,
-    ) -> Result<NdsOverlayImagePlan<'_>, NdsOverlayImageError> {
+    pub fn validate_image_layout(&self) -> Result<NdsOverlayImagePlan<'_>, NdsOverlayImageError> {
         let actual_size = self.bytes.len();
         if !self.matches_declared_ram_size {
             return Err(NdsOverlayImageError::RamSizeMismatch {
@@ -171,39 +169,35 @@ impl NdsOverlayPayload {
             .ram_address
             .checked_add(self.entry.ram_size)
             .expect("a tabela já validou a soma da imagem e do BSS");
-        let static_init_offsets = if self.entry.static_init_start == 0
-            && self.entry.static_init_end == 0
-        {
-            None
-        } else {
-            let start = self.entry.static_init_start;
-            let end = self.entry.static_init_end;
-            if start == 0
-                || end == 0
-                || start < self.entry.ram_address
-                || end < start
-                || end > image_end
-            {
-                return Err(NdsOverlayImageError::InvalidStaticInitRange {
-                    overlay_id: self.entry.id,
-                    start,
-                    end,
-                    ram_address: self.entry.ram_address,
-                    image_end,
-                });
-            }
-            if !start.is_multiple_of(4) || !end.is_multiple_of(4) {
-                return Err(NdsOverlayImageError::UnalignedStaticInitRange {
-                    overlay_id: self.entry.id,
-                    start,
-                    end,
-                });
-            }
-            Some(
-                (start - self.entry.ram_address)
-                    ..(end - self.entry.ram_address),
-            )
-        };
+        let static_init_offsets =
+            if self.entry.static_init_start == 0 && self.entry.static_init_end == 0 {
+                None
+            } else {
+                let start = self.entry.static_init_start;
+                let end = self.entry.static_init_end;
+                if start == 0
+                    || end == 0
+                    || start < self.entry.ram_address
+                    || end < start
+                    || end > image_end
+                {
+                    return Err(NdsOverlayImageError::InvalidStaticInitRange {
+                        overlay_id: self.entry.id,
+                        start,
+                        end,
+                        ram_address: self.entry.ram_address,
+                        image_end,
+                    });
+                }
+                if !start.is_multiple_of(4) || !end.is_multiple_of(4) {
+                    return Err(NdsOverlayImageError::UnalignedStaticInitRange {
+                        overlay_id: self.entry.id,
+                        start,
+                        end,
+                    });
+                }
+                Some((start - self.entry.ram_address)..(end - self.entry.ram_address))
+            };
 
         let bss_end = self
             .entry
@@ -625,14 +619,7 @@ mod tests {
 
     #[test]
     fn validates_image_size_bss_and_static_init_offsets_without_mapping_memory() {
-        let payload = test_payload(
-            8,
-            4,
-            0x0200_0004,
-            0x0200_0008,
-            2,
-            vec![0xAA; 8],
-        );
+        let payload = test_payload(8, 4, 0x0200_0004, 0x0200_0008, 2, vec![0xAA; 8]);
         let plan = payload.validate_image_layout().expect("layout válido");
 
         assert_eq!(plan.processor(), OverlayProcessor::Arm9);
@@ -645,7 +632,9 @@ mod tests {
     #[test]
     fn treats_zero_static_init_addresses_as_an_empty_list() {
         let payload = test_payload(8, 0, 0, 0, 0, vec![0; 8]);
-        let plan = payload.validate_image_layout().expect("sem inicializadores");
+        let plan = payload
+            .validate_image_layout()
+            .expect("sem inicializadores");
         assert_eq!(plan.static_init_offsets(), None);
     }
 
@@ -667,10 +656,7 @@ mod tests {
         let payload = test_payload(8, 4, 0x0200_0004, 0x0200_000C, 0, vec![0; 8]);
         assert!(matches!(
             payload.validate_image_layout(),
-            Err(super::NdsOverlayImageError::InvalidStaticInitRange {
-                overlay_id: 11,
-                ..
-            })
+            Err(super::NdsOverlayImageError::InvalidStaticInitRange { overlay_id: 11, .. })
         ));
     }
 
@@ -679,10 +665,7 @@ mod tests {
         let payload = test_payload(8, 4, 0x0200_0001, 0x0200_0005, 0, vec![0; 8]);
         assert!(matches!(
             payload.validate_image_layout(),
-            Err(super::NdsOverlayImageError::UnalignedStaticInitRange {
-                overlay_id: 11,
-                ..
-            })
+            Err(super::NdsOverlayImageError::UnalignedStaticInitRange { overlay_id: 11, .. })
         ));
     }
 
