@@ -103,6 +103,14 @@ impl<R: Read + Seek + Send> NitroFileApi<R> {
         self.files.open_path(path)
     }
 
+    /// Resolve um caminho NitroFS para o File ID sem criar um handle.
+    ///
+    /// O resultado é válido somente no archive ROM principal desta sessão.
+    #[must_use]
+    pub fn file_id_by_path(&self, path: &str) -> Option<u16> {
+        self.files.file_id_by_path(path)
+    }
+
     /// Abre uma entrada FAT do ROM principal pelo ID.
     ///
     /// Esta operação não representa ainda o FSFileID completo do NitroSDK,
