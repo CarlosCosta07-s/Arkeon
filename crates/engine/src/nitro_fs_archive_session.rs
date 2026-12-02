@@ -830,12 +830,9 @@ mod tests {
         let second_binding = session.register_main_rom(token).unwrap();
         assert_eq!(first_binding.guest_token(), second_binding.guest_token());
         assert_ne!(first_binding.registration_id(), second_binding.registration_id());
-        assert!(matches!(
-            session
-                .with_files(|files| files.init_file(file))
-                .unwrap(),
-            ()
-        ));
+        session
+            .with_files(|files| files.init_file(file).unwrap())
+            .unwrap();
         assert!(matches!(
             session.open_main_rom_file_id(file, stale_id),
             Err(NitroFsArchiveSessionError::ForeignArchiveFileId)
