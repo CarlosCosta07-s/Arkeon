@@ -177,9 +177,9 @@ mod ffi {
 mod tests {
     use super::{
         c_compose_timestamp, c_compose_timestamp_with_pending_irq, c_counter_low, c_overflow_count,
-        rust_u64_size, c_timer_cleanup_irq_state, c_timer_current_timestamp,
-        c_timer_irq_mask, c_timer_restore_irq_mask, c_timer_start, c_timer_ticks_to_milliseconds,
-        c_timer_ticks_to_seconds,
+        c_timer_cleanup_irq_state, c_timer_current_timestamp, c_timer_irq_mask,
+        c_timer_restore_irq_mask, c_timer_start, c_timer_ticks_to_milliseconds,
+        c_timer_ticks_to_seconds, rust_u64_size,
     };
     use arkeon_engine::timer3::Timer3Clock;
 
@@ -192,7 +192,7 @@ mod tests {
         assert_ne!(c_timer_irq_mask() & (1 << 6), 0);
 
         let first = c_timer_current_timestamp();
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::thread::sleep(std::time::Duration::from_millis(20));
         let second = c_timer_current_timestamp();
         assert!(second >= first);
         assert!(second > 0);
