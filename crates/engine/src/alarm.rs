@@ -348,6 +348,23 @@ mod tests {
     }
 
     #[test]
+    fn cancel_repeating_alarm_after_rearm_prevents_future_events() {
+        let mut queue = AlarmQueue::new();
+        let id = queue
+            .schedule_repeating_at(10, NonZeroU64::new(5).unwrap())
+            .unwrap();
+
+        let events = queue.poll_due(10);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].next_deadline(), Some(15));
+        assert_eq!(queue.next_deadline(), Some(15));
+
+        assert!(queue.cancel(id));
+        assert_eq!(queue.len(), 0);
+        assert!(queue.poll_due(100).is_empty());
+    }
+
+    #[test]
     fn repeating_alarm_keeps_phase_and_coalesces_missed_periods() {
         let mut queue = AlarmQueue::new();
         let period = NonZeroU64::new(10).unwrap();
