@@ -7,6 +7,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
+use std::path::Path;
 
 use arkeon_cartridge::NitroFs;
 
@@ -231,6 +232,35 @@ impl<R: Read + Seek + Send> NitroFileApi<R> {
     /// Fecha o arquivo e invalida o handle.
     pub fn close_file(&self, handle: SessionFileHandle) -> Result<(), SessionFileSystemError> {
         self.files.close(handle)
+    }
+
+    /// Monta um mod nesta sessão; novas aberturas passam a usar a nova precedência.
+    pub fn add_mod_root(&self, root: impl AsRef<Path>) -> Result<(), SessionFileSystemError> {
+        self.files.add_mod_root(root)
+    }
+
+    /// Desmonta um mod pelo caminho canônico; retorna false se não estiver montado.
+    pub fn remove_mod_root(
+        &self,
+        root: impl AsRef<Path>,
+    ) -> Result<bool, SessionFileSystemError> {
+        self.files.remove_mod_root(root)
+    }
+
+    /// Desmonta todos os mods desta sessão.
+    pub fn clear_mod_roots(&self) -> usize {
+        self.files.clear_mod_roots()
+    }
+
+    /// Substitui a raiz de dados extraídos.
+    pub fn set_data_root(&self, root: Option<&Path>) -> Result<(), SessionFileSystemError> {
+        self.files.set_data_root(root)
+    }
+
+    /// Quantidade de raízes de mods montadas.
+    #[must_use]
+    pub fn mod_count(&self) -> usize {
+        self.files.mod_count()
     }
 
     /// Quantidade de arquivos abertos nesta sessão.

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -280,6 +281,39 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
         state.host.close(host_handle)?;
         state.handles.remove(&handle.handle_id);
         Ok(())
+    }
+
+    /// Monta um mod e invalida o cache para novas aberturas.
+    ///
+    /// Handles existentes mantêm seus streams e imagens mescladas até o fechamento.
+    pub fn add_mod_root(&self, root: impl AsRef<Path>) -> Result<(), SessionFileSystemError> {
+        self.lock().host.add_mod_root(root)?;
+        Ok(())
+    }
+
+    /// Desmonta um mod pelo caminho canônico; retorna false se não estiver montado.
+    pub fn remove_mod_root(
+        &self,
+        root: impl AsRef<Path>,
+    ) -> Result<bool, SessionFileSystemError> {
+        Ok(self.lock().host.remove_mod_root(root)?)
+    }
+
+    /// Desmonta todos os mods desta sessão.
+    pub fn clear_mod_roots(&self) -> usize {
+        self.lock().host.clear_mod_roots()
+    }
+
+    /// Substitui a raiz de dados extraídos.
+    pub fn set_data_root(&self, root: Option<&Path>) -> Result<(), SessionFileSystemError> {
+        self.lock().host.set_data_root(root)?;
+        Ok(())
+    }
+
+    /// Quantidade de raízes de mods montadas nesta sessão.
+    #[must_use]
+    pub fn mod_count(&self) -> usize {
+        self.lock().host.mod_count()
     }
 
     /// Número de arquivos abertos nesta sessão.

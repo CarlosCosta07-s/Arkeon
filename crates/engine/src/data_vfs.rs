@@ -688,6 +688,32 @@ mod tests {
     }
 
     #[test]
+    fn mod_roots_can_be_removed_cleared_and_duplicate_mounts_are_rejected() {
+        let first = TestRoot::new("lifecycle-first");
+        let second = TestRoot::new("lifecycle-second");
+        let data = TestRoot::new("lifecycle-data");
+        let mut vfs = DataVfs::new(Some(data.path())).unwrap();
+
+        vfs.add_mod_root(first.path()).unwrap();
+        assert!(matches!(
+            vfs.add_mod_root(first.path()),
+            Err(DataVfsError::DuplicateModRoot(_))
+        ));
+        vfs.add_mod_root(second.path()).unwrap();
+        assert_eq!(vfs.mod_count(), 2);
+
+        assert!(vfs.remove_mod_root(first.path()).unwrap());
+        assert!(!vfs.remove_mod_root(first.path()).unwrap());
+        assert_eq!(vfs.mod_count(), 1);
+        assert_eq!(vfs.clear_mod_roots(), 1);
+        assert_eq!(vfs.clear_mod_roots(), 0);
+        assert_eq!(vfs.mod_count(), 0);
+
+        vfs.set_data_root(None).unwrap();
+        assert!(vfs.set_data_root(Some(data.path())).is_ok());
+    }
+
+    #[test]
     fn later_equal_priority_mod_overrides_earlier_mod() {
         let first = TestRoot::new("equal-first");
         let second = TestRoot::new("equal-second");

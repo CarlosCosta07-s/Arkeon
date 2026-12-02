@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::NitroFs;
@@ -308,6 +309,45 @@ impl<R: Read + Seek + Send> NitroFsFileRegistry<R> {
         self.api.close_file(handle)?;
         state.open_files.remove(&address);
         Ok(())
+    }
+
+    /// Monta um mod nesta sessão. Handles já abertos continuam usando seus bytes antigos.
+    pub fn add_mod_root(
+        &self,
+        root: impl AsRef<Path>,
+    ) -> Result<(), NitroFsFileRegistryError> {
+        let _state = self.lock();
+        self.api.add_mod_root(root)?;
+        Ok(())
+    }
+
+    /// Desmonta um mod pelo caminho canônico.
+    pub fn remove_mod_root(
+        &self,
+        root: impl AsRef<Path>,
+    ) -> Result<bool, NitroFsFileRegistryError> {
+        let _state = self.lock();
+        Ok(self.api.remove_mod_root(root)?)
+    }
+
+    /// Desmonta todos os mods desta sessão.
+    pub fn clear_mod_roots(&self) -> usize {
+        let _state = self.lock();
+        self.api.clear_mod_roots()
+    }
+
+    /// Substitui a raiz de dados extraídos.
+    pub fn set_data_root(&self, root: Option<&Path>) -> Result<(), NitroFsFileRegistryError> {
+        let _state = self.lock();
+        self.api.set_data_root(root)?;
+        Ok(())
+    }
+
+    /// Quantidade de raízes de mods montadas.
+    #[must_use]
+    pub fn mod_count(&self) -> usize {
+        let _state = self.lock();
+        self.api.mod_count()
     }
 
     /// Quantidade de objetos FSFile com arquivos abertos.

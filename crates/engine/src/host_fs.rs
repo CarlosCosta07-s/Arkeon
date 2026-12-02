@@ -1138,6 +1138,58 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_mod_mounts_invalidate_cache_without_changing_existing_open_narcs() {
+        let base = synthetic_narc();
+        let first_root = TestRoot::new();
+        let second_root = TestRoot::new();
+        fs::write(first_root.path().join("a.b/1.bin"), b"first-member")
+            .expect("primeiro override");
+        fs::write(second_root.path().join("a.b/1.bin"), b"second-member")
+            .expect("segundo override");
+
+        let nitrofs = NitroFs::open(Cursor::new(synthetic_rom_with_payload(&base)))
+            .expect("NitroFS sintético");
+        let fs = HostFileSystem::new(nitrofs);
+
+        fs.add_mod_root(first_root.path()).expect("montar primeiro mod");
+        assert_eq!(fs.mod_count(), 1);
+        let old_handle = fs.open_path("ROM:/A.B").expect("abrir NARC do primeiro mod");
+
+        fs.add_mod_root(second_root.path()).expect("montar segundo mod");
+        assert_eq!(fs.mod_count(), 2);
+        let new_handle = fs.open_path("ROM:/A.B").expect("abrir NARC atualizado");
+
+        let read_member_one = |handle| {
+            let length = usize::try_from(fs.file_length(handle).unwrap()).unwrap();
+            let mut bytes = vec![0; length];
+            assert_eq!(fs.read(handle, &mut bytes).unwrap(), length);
+            NarcArchive::parse(&bytes)
+                .expect("NARC mesclado válido")
+                .member(1)
+                .expect("membro modificado")
+                .to_vec()
+        };
+
+        assert_eq!(read_member_one(old_handle).as_slice(), b"first-member");
+        assert_eq!(read_member_one(new_handle).as_slice(), b"second-member");
+
+        fs.close(old_handle).unwrap();
+        fs.close(new_handle).unwrap();
+        assert!(fs.remove_mod_root(second_root.path()).unwrap());
+        assert_eq!(fs.mod_count(), 1);
+
+        let restored = fs.open_path("ROM:/A.B").expect("abrir após remover segundo mod");
+        assert_eq!(read_member_one(restored).as_slice(), b"first-member");
+        fs.close(restored).unwrap();
+
+        assert_eq!(fs.clear_mod_roots(), 1);
+        assert_eq!(fs.mod_count(), 0);
+        let original = fs.open_path("ROM:/A.B").expect("abrir NARC sem mods");
+        assert_eq!(read_member_one(original).as_slice(), b"CDE");
+        fs.close(original).unwrap();
+    }
+
+    #[test]
     fn memory_files_keep_the_buffer_alive_and_have_independent_positions() {
         let fs = service();
         let handle = fs
