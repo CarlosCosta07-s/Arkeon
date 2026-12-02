@@ -13,8 +13,8 @@ pub mod os_arena;
 pub mod platinum_heap;
 pub mod platinum_heap_init;
 pub mod platinum_heap_init_block;
-pub mod platinum_heap_runtime;
 pub mod platinum_heap_profile;
+pub mod platinum_heap_runtime;
 pub mod platinum_heap_table;
 
 pub use exp_heap::{
@@ -42,11 +42,10 @@ pub use platinum_heap_init::{
 pub use platinum_heap_init_block::{PlatinumHeapInitBlock, PlatinumHeapInitBlockError};
 
 pub use platinum_heap_profile::{
+    ORIGINAL_PLATINUM_ROOT_HEAP_TEMPLATES, PLATINUM_APPLICATION_HEAP_SIZE,
+    PLATINUM_DEBUG_HEAP_SIZE, PLATINUM_ROOT_HEAP_COUNT, PLATINUM_SAVE_HEAP_SIZE,
+    PLATINUM_SYSTEM_HEAP_SIZE, PLATINUM_TOTAL_LOGICAL_HEAPS, PlatinumRootHeapKind,
     calculate_original_platinum_pre_size, initialize_original_platinum_runtime,
-    PlatinumRootHeapKind, ORIGINAL_PLATINUM_ROOT_HEAP_TEMPLATES,
-    PLATINUM_APPLICATION_HEAP_SIZE, PLATINUM_DEBUG_HEAP_SIZE,
-    PLATINUM_ROOT_HEAP_COUNT, PLATINUM_SAVE_HEAP_SIZE, PLATINUM_SYSTEM_HEAP_SIZE,
-    PLATINUM_TOTAL_LOGICAL_HEAPS,
 };
 
 pub use platinum_heap_runtime::{

@@ -38,7 +38,12 @@ impl PlatinumRootHeapKind {
     /// Returns the logical heap ID assigned by the template's array position.
     #[must_use]
     pub const fn logical_heap_id(self) -> u16 {
-        self as u16
+        match self {
+            Self::System => 0,
+            Self::Save => 1,
+            Self::Debug => 2,
+            Self::Application => 3,
+        }
     }
 
     /// Returns the exact size of this root heap's upstream template.
@@ -83,11 +88,11 @@ pub const ORIGINAL_PLATINUM_ROOT_HEAP_TEMPLATES: [PlatinumHeapRootTemplate;
 /// the low-entropy input and computing its MD5 digest through a verified host
 /// implementation of those separate services.
 #[must_use]
-pub const fn calculate_original_platinum_pre_size(md5_digest: &[u8; 16]) -> u32 {
+pub fn calculate_original_platinum_pre_size(md5_digest: &[u8; 16]) -> u32 {
     let mut sum = 0_u32;
     let mut index = 0;
     while index < md5_digest.len() {
-        sum += md5_digest[index] as u32;
+        sum += u32::from(md5_digest[index]);
         index += 1;
     }
 
@@ -115,10 +120,10 @@ pub fn initialize_original_platinum_runtime(
 #[cfg(test)]
 mod tests {
     use super::{
-        calculate_original_platinum_pre_size, initialize_original_platinum_runtime,
-        PlatinumRootHeapKind, ORIGINAL_PLATINUM_ROOT_HEAP_TEMPLATES,
-        PLATINUM_APPLICATION_HEAP_SIZE, PLATINUM_DEBUG_HEAP_SIZE,
-        PLATINUM_ROOT_HEAP_COUNT, PLATINUM_SAVE_HEAP_SIZE, PLATINUM_SYSTEM_HEAP_SIZE,
+        ORIGINAL_PLATINUM_ROOT_HEAP_TEMPLATES, PLATINUM_APPLICATION_HEAP_SIZE,
+        PLATINUM_DEBUG_HEAP_SIZE, PLATINUM_ROOT_HEAP_COUNT, PLATINUM_SAVE_HEAP_SIZE,
+        PLATINUM_SYSTEM_HEAP_SIZE, PlatinumRootHeapKind, calculate_original_platinum_pre_size,
+        initialize_original_platinum_runtime,
     };
     use crate::memory::HeapId;
     use crate::os_arena::{OsArenaId, OsArenaManager};
@@ -137,10 +142,11 @@ mod tests {
             PLATINUM_DEBUG_HEAP_SIZE,
             PLATINUM_APPLICATION_HEAP_SIZE,
         ];
-        for (kind, (template, size)) in PlatinumRootHeapKind::ALL
-            .into_iter()
-            .zip(ORIGINAL_PLATINUM_ROOT_HEAP_TEMPLATES.into_iter().zip(expected))
-        {
+        for (kind, (template, size)) in PlatinumRootHeapKind::ALL.into_iter().zip(
+            ORIGINAL_PLATINUM_ROOT_HEAP_TEMPLATES
+                .into_iter()
+                .zip(expected),
+        ) {
             assert_eq!(template.arena(), OsArenaId::Main);
             assert_eq!(template.size(), size);
             assert_eq!(kind.size(), size);
