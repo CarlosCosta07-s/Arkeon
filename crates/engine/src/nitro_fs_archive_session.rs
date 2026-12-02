@@ -471,7 +471,7 @@ mod tests {
     };
     use arkeon_ds_services::{
         ArenaId, HeapId, OsArenaError, OsArenaId, OsArenaManager, PlatinumHeapInitLayout,
-        PlatinumHeapRuntime, PlatinumHeapSystem, PlatinumHeapTableState,
+        PlatinumHeapRuntime, PlatinumHeapRuntimeError, PlatinumHeapSystem, PlatinumHeapTableState,
     };
 
     use super::{NitroFsArchiveSession, NitroFsArchiveSessionError};
