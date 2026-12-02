@@ -24,6 +24,7 @@ A rotina `UpdateTimer` incrementa a parte alta, trata a flag de reinício condic
 - `overflow_count()` expõe a parte alta, equivalente ao número acumulado de passagens pelo limite de 16 bits.
 - Uma amostra regressiva é rejeitada sem modificar o estado aceito.
 - O handler C `UpdateTimer` tem equivalente host: marca `OS_IE_TIMER3` em `OS_SetIrqCheckFlag` e registra novamente seu ponteiro depois que o dispatcher consome o registro one-shot.
+- `GameRuntime::deliver_timer3_overflow` é a entrada do adaptador de plataforma: recebe um overflow já confirmado, passa pelo dispatcher host com gates IE/IME e publica o evento na fila da sessão Rust. O handler C continua sinalizando a fila global e registrando novamente a si mesmo.
 - `Timer_TicksToMilliSeconds(u64)` e `Timer_TicksToSeconds(u64)` estão exportadas em C. As conversões usam a razão `ticks * 64 * unidade / 33.513.982`, divisão inteira para baixo e intermediário de 128 bits; resultados além de `u64` são saturados no host.
 - Amostrar antes de iniciar retorna `NotStarted`; reiniciar zera ambas as partes.
 
@@ -64,7 +65,7 @@ A suíte cobre:
 
 ## Limites explícitos
 
-O modelo usa tempo monotônico do host para calcular o valor lógico; não cria registradores DS nem programa TM3CNT físico. `Timer_Start` registra uma callback C compatível e habilita a máscara lógica; quando o adaptador entrega a fonte Timer 3 a `dispatch_host_irq`, a callback sinaliza `OS_IE_TIMER3` e se registra novamente. Ainda não existe um produtor físico ou temporizador de plataforma que gere esses eventos automaticamente. A correção de corrida entre registrador baixo e IRQ é representada pelo cálculo monotônico total, não pela leitura real de IF/TM3CNT.
+O modelo usa tempo monotônico do host para calcular o valor lógico; não cria registradores DS nem programa TM3CNT físico. `Timer_Start` registra uma callback C compatível e habilita a máscara lógica; quando o adaptador detecta um overflow real, ele chama `GameRuntime::deliver_timer3_overflow`; o dispatcher aplica IE/IME, a callback sinaliza `OS_IE_TIMER3` e se registra novamente, e a fila da sessão Rust também é acordada. Ainda não existe um produtor temporizado de plataforma que gere esses eventos automaticamente. A correção de corrida entre registrador baixo e IRQ é representada pelo cálculo monotônico total, não pela leitura real de IF/TM3CNT.
 
 Ainda faltam:
 
