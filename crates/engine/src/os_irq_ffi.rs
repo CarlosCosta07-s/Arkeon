@@ -7,7 +7,7 @@
 //! registradores do DS e não reproduz o scheduler Nitro.
 //! A espera usa uma Condvar hospedeira e bloqueia a thread chamadora.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
@@ -18,6 +18,23 @@ static HOST_VBLANK_COUNT: AtomicU32 = AtomicU32::new(0);
 static HOST_ENABLED_IRQ_MASK: AtomicU32 = AtomicU32::new(0);
 static HOST_IRQ_MASTER_ENABLED: AtomicU32 = AtomicU32::new(0);
 static INVALID_CALLS: AtomicU64 = AtomicU64::new(0);
+
+/// C-compatible IRQ handler signature used by the NitroSDK.
+pub type OsIrqFunction = extern "C" fn();
+
+static HOST_IRQ_FUNCTIONS: OnceLock<Mutex<[Option<OsIrqFunction>; 32]>> = OnceLock::new();
+
+extern "C" fn host_empty_irq_handler() {}
+
+fn host_irq_functions() -> &'static Mutex<[Option<OsIrqFunction>; 32]> {
+    HOST_IRQ_FUNCTIONS.get_or_init(|| Mutex::new([Some(host_empty_irq_handler); 32]))
+}
+
+fn lock_host_irq_functions() -> std::sync::MutexGuard<'static, [Option<OsIrqFunction>; 32]> {
+    host_irq_functions()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Máscara NitroSDK do evento VBlank (bit 0 da IE/IF do Nintendo DS).
 pub const OS_IE_V_BLANK: u32 = 1 << 0;
@@ -175,6 +192,52 @@ pub extern "C" fn OS_RestoreIrq(enable: i32) -> i32 {
     HOST_IRQ_MASTER_ENABLED.swap(u32::from(enable != 0), Ordering::AcqRel) as i32
 }
 
+/// Initializes the host IRQ handler table and resets the VBlank counter.
+///
+/// The table uses a local no-op handler as its default entry. Nitro's internal
+/// DMA/Timer service handlers and its physical IRQ dispatcher are not provided
+/// by this host compatibility layer.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_InitIrqTable() {
+    lock_host_irq_functions().fill(Some(host_empty_irq_handler));
+    HOST_VBLANK_COUNT.store(0, Ordering::Release);
+}
+
+/// Registers a C handler for every interrupt source selected in the mask.
+///
+/// An empty mask is ignored. Passing None clears the selected host entries.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_SetIrqFunction(
+    intr_bit: u32,
+    function: Option<OsIrqFunction>,
+) {
+    if intr_bit == 0 {
+        return;
+    }
+
+    let mut handlers = lock_host_irq_functions();
+    let mut bits = intr_bit;
+    while bits != 0 {
+        let bit = bits.trailing_zeros() as usize;
+        handlers[bit] = function;
+        bits &= bits - 1;
+    }
+}
+
+/// Returns the handler for one interrupt source, or None for an invalid mask.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetIrqFunction(intr: u32) -> Option<OsIrqFunction> {
+    if intr.count_ones() != 1 {
+        return None;
+    }
+
+    let bit = intr.trailing_zeros() as usize;
+    lock_host_irq_functions()[bit]
+}
+
 /// Retorna o contador global de VBlank do host.
 ///
 /// O valor avança quando o adaptador entrega VBlank por GameRuntime.
@@ -323,6 +386,25 @@ mod tests {
         assert_eq!(super::OS_EnableIrq(), 0);
         assert_eq!(super::OS_DisableIrq(), 1);
         assert_eq!(super::OS_RestoreIrq(initial), 0);
+    }
+
+    extern "C" fn test_irq_handler() {}
+
+    #[test]
+    fn irq_handler_table_stores_each_selected_source_and_supports_clear() {
+        super::OS_InitIrqTable();
+
+        let first = 1 << 20;
+        let second = 1 << 21;
+        super::OS_SetIrqFunction(first | second, Some(test_irq_handler));
+        assert_eq!(super::OS_GetIrqFunction(first), Some(test_irq_handler));
+        assert_eq!(super::OS_GetIrqFunction(second), Some(test_irq_handler));
+        assert_eq!(super::OS_GetIrqFunction(first | second), None);
+
+        super::OS_SetIrqFunction(first, None);
+        assert_eq!(super::OS_GetIrqFunction(first), None);
+        assert_eq!(super::OS_GetIrqFunction(second), Some(test_irq_handler));
+        super::OS_InitIrqTable();
     }
 
     #[test]
