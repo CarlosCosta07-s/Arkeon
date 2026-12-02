@@ -119,10 +119,16 @@ impl Display for NdsOverlayTableError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidTableSize(size) => {
-                write!(formatter, "tamanho de tabela de overlays inválido: {size} bytes")
+                write!(
+                    formatter,
+                    "tamanho de tabela de overlays inválido: {size} bytes"
+                )
             }
             Self::TableTooLarge(size) => {
-                write!(formatter, "tabela de overlays excede o limite: {size} bytes")
+                write!(
+                    formatter,
+                    "tabela de overlays excede o limite: {size} bytes"
+                )
             }
             Self::DuplicateOverlayId(id) => {
                 write!(formatter, "ID de overlay duplicado: {id}")
@@ -145,7 +151,10 @@ impl Display for NdsOverlayTableError {
                 "região RAM do overlay {overlay_id} transborda: base {ram_address:#x}, código {ram_size:#x}, BSS {bss_size:#x}"
             ),
             Self::AllocationFailed(count) => {
-                write!(formatter, "não foi possível reservar {count} registros de overlay")
+                write!(
+                    formatter,
+                    "não foi possível reservar {count} registros de overlay"
+                )
             }
         }
     }
@@ -271,9 +280,7 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, NdsOverlayTableError, OverlayProcessor,
-    };
+    use super::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, NdsOverlayTableError, OverlayProcessor};
 
     fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
         bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
@@ -333,8 +340,7 @@ mod tests {
 
     #[test]
     fn accepts_an_empty_arm7_table() {
-        let table =
-            NdsOverlayTable::parse(OverlayProcessor::Arm7, &[], 0).expect("tabela vazia");
+        let table = NdsOverlayTable::parse(OverlayProcessor::Arm7, &[], 0).expect("tabela vazia");
         assert!(table.is_empty());
         assert_eq!(table.processor(), OverlayProcessor::Arm7);
     }
