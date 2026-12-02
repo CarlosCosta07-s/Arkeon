@@ -497,9 +497,10 @@ mod tests {
         super::OS_EnableIrq();
         assert_eq!(super::dispatch_host_irq(timer3), timer3);
         assert_eq!(TIMER_IRQ_CALLS.load(Ordering::Relaxed), 1);
+        let expected_empty_handler: super::OsIrqFunction = super::host_empty_irq_handler;
         assert!(std::ptr::fn_addr_eq(
             super::OS_GetIrqFunction(TIMER3_MASK).unwrap(),
-            super::host_empty_irq_handler
+            expected_empty_handler
         ));
 
         assert_eq!(super::dispatch_host_irq(timer3), timer3);
