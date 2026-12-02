@@ -152,7 +152,8 @@ impl NdsOverlayPayload {
         bytes: Vec<u8>,
         was_decompressed: bool,
     ) -> Self {
-        let matches_declared_ram_size = u32::try_from(bytes.len()).is_ok_and(|size| size == entry.ram_size);
+        let matches_declared_ram_size =
+            u32::try_from(bytes.len()).is_ok_and(|size| size == entry.ram_size);
         Self {
             processor,
             entry,
