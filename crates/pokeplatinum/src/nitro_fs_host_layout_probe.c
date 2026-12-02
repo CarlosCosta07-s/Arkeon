@@ -41,6 +41,31 @@ _Static_assert(offsetof(FSFile, prop) == 0x20,
 _Static_assert(offsetof(FSFile, arg) == 0x30,
                "FSFile.arg offset changed");
 
+_Static_assert(sizeof(FSArchive) == 0x5C, "FSArchive wire size changed");
+_Static_assert(_Alignof(FSArchive) == 4, "FSArchive wire alignment changed");
+_Static_assert(sizeof(FSArchiveFAT) == 8, "FSArchiveFAT wire size changed");
+_Static_assert(sizeof(FSArchiveFNT) == 8, "FSArchiveFNT wire size changed");
+_Static_assert(offsetof(FSArchive, name) == 0x00, "FSArchive.name offset changed");
+_Static_assert(offsetof(FSArchive, next) == 0x04, "FSArchive.next token offset changed");
+_Static_assert(offsetof(FSArchive, prev) == 0x08, "FSArchive.prev token offset changed");
+_Static_assert(offsetof(FSArchive, sync_q) == 0x0C, "FSArchive.sync_q offset changed");
+_Static_assert(offsetof(FSArchive, stat_q) == 0x14, "FSArchive.stat_q offset changed");
+_Static_assert(offsetof(FSArchive, flag) == 0x1C, "FSArchive.flag offset changed");
+_Static_assert(offsetof(FSArchive, list) == 0x20, "FSArchive.list offset changed");
+_Static_assert(offsetof(FSArchive, base) == 0x28, "FSArchive.base offset changed");
+_Static_assert(offsetof(FSArchive, fat) == 0x2C, "FSArchive.fat token offset changed");
+_Static_assert(offsetof(FSArchive, fat_size) == 0x30, "FSArchive.fat_size offset changed");
+_Static_assert(offsetof(FSArchive, fnt) == 0x34, "FSArchive.fnt token offset changed");
+_Static_assert(offsetof(FSArchive, fnt_size) == 0x38, "FSArchive.fnt_size offset changed");
+_Static_assert(offsetof(FSArchive, fat_bak) == 0x3C, "FSArchive.fat_bak offset changed");
+_Static_assert(offsetof(FSArchive, fnt_bak) == 0x40, "FSArchive.fnt_bak offset changed");
+_Static_assert(offsetof(FSArchive, load_mem) == 0x44, "FSArchive.load_mem token offset changed");
+_Static_assert(offsetof(FSArchive, read_func) == 0x48, "FSArchive.read_func token offset changed");
+_Static_assert(offsetof(FSArchive, write_func) == 0x4C, "FSArchive.write_func token offset changed");
+_Static_assert(offsetof(FSArchive, table_func) == 0x50, "FSArchive.table_func token offset changed");
+_Static_assert(offsetof(FSArchive, proc) == 0x54, "FSArchive.proc token offset changed");
+_Static_assert(offsetof(FSArchive, proc_flag) == 0x58, "FSArchive.proc_flag offset changed");
+
 u32 Arkeon_FSFile_LengthInline(const FSFile *file)
 {
     return FS_GetLength(file);
