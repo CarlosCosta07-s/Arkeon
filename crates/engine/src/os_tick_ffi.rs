@@ -55,7 +55,7 @@ fn global_state() -> MutexGuard<'static, GlobalOsTick> {
 ///
 /// Equivale ao contrato observável de `OS_InitTick`: a primeira leitura após
 /// a inicialização parte de uma nova origem monotônica.
-#[allow(non_snake_case)]
+#[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_InitTick() {
     global_state().initialize();
@@ -65,7 +65,7 @@ pub extern "C" fn OS_InitTick() {
 ///
 /// Retorna 1 para TRUE e 0 para FALSE, usando o retorno inteiro de 32 bits
 /// correspondente ao BOOL do ABI C do NitroSDK.
-#[allow(non_snake_case)]
+#[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_IsTickAvailable() -> i32 {
     if global_state().is_available() { 1 } else { 0 }
@@ -74,7 +74,7 @@ pub extern "C" fn OS_IsTickAvailable() -> i32 {
 /// Retorna os 16 bits inferiores do tick global.
 ///
 /// Corresponde ao contrato C de `OS_GetTickLo` observado em Platinum.
-#[allow(non_snake_case)]
+#[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_GetTickLo() -> u16 {
     u16::try_from(global_state().get_tick() & u64::from(u16::MAX)).unwrap_or_default()
@@ -85,7 +85,7 @@ pub extern "C" fn OS_GetTickLo() -> u16 {
 /// O contrato do NitroSDK exige inicialização anterior. Se um chamador violar
 /// essa precondição, o host retorna zero e incrementa o contador de diagnóstico
 /// consultável por `uninitialized_os_tick_read_count`.
-#[allow(non_snake_case)]
+#[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_GetTick() -> u64 {
     global_state().get_tick()
