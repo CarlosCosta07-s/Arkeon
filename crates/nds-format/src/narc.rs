@@ -132,7 +132,9 @@ impl Display for NarcPackError {
                 u16::MAX
             ),
             Self::SizeOverflow => formatter.write_str("tamanho ou offset NARC excede u32"),
-            Self::AllocationFailed => formatter.write_str("não foi possível reservar memória para reconstruir o NARC"),
+            Self::AllocationFailed => {
+                formatter.write_str("não foi possível reservar memória para reconstruir o NARC")
+            }
         }
     }
 }
@@ -373,7 +375,12 @@ impl<'a> NarcArchive<'a> {
         }
 
         let fat_chunk_size = 12_usize
-            .checked_add(entries.len().checked_mul(8).ok_or(NarcPackError::SizeOverflow)?)
+            .checked_add(
+                entries
+                    .len()
+                    .checked_mul(8)
+                    .ok_or(NarcPackError::SizeOverflow)?,
+            )
             .ok_or(NarcPackError::SizeOverflow)?;
         let image_chunk_size = CHUNK_HEADER_SIZE
             .checked_add(image.len())
@@ -386,9 +393,12 @@ impl<'a> NarcArchive<'a> {
             .and_then(|size| size.checked_add(image_chunk_size))
             .ok_or(NarcPackError::SizeOverflow)?;
         let file_size_u32 = u32::try_from(file_size).map_err(|_| NarcPackError::SizeOverflow)?;
-        let fat_chunk_u32 = u32::try_from(fat_chunk_size).map_err(|_| NarcPackError::SizeOverflow)?;
-        let image_chunk_u32 = u32::try_from(image_chunk_size).map_err(|_| NarcPackError::SizeOverflow)?;
-        let _image_size_u32 = u32::try_from(image.len()).map_err(|_| NarcPackError::SizeOverflow)?;
+        let fat_chunk_u32 =
+            u32::try_from(fat_chunk_size).map_err(|_| NarcPackError::SizeOverflow)?;
+        let image_chunk_u32 =
+            u32::try_from(image_chunk_size).map_err(|_| NarcPackError::SizeOverflow)?;
+        let _image_size_u32 =
+            u32::try_from(image.len()).map_err(|_| NarcPackError::SizeOverflow)?;
 
         let mut output = Vec::new();
         output
@@ -400,7 +410,11 @@ impl<'a> NarcArchive<'a> {
         write_u16_le(&mut output, 6, 0x0100);
         write_u32_le(&mut output, 8, file_size_u32);
         write_u16_le(&mut output, 0x0C, NARC_HEADER_SIZE as u16);
-        write_u16_le(&mut output, 0x0E, u16::try_from(chunk_count).map_err(|_| NarcPackError::SizeOverflow)?);
+        write_u16_le(
+            &mut output,
+            0x0E,
+            u16::try_from(chunk_count).map_err(|_| NarcPackError::SizeOverflow)?,
+        );
 
         let fat_start = output.len();
         output.extend_from_slice(b"BTAF");
