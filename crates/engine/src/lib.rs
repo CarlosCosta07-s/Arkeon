@@ -326,11 +326,7 @@ impl GameRuntime {
     }
 
     /// Espera a flag do VBlank e retorna o contador de frames observado.
-    pub fn wait_for_vblank(
-        &self,
-        mask: IrqMask,
-        clear: bool,
-    ) -> Result<u64, GameRuntimeError> {
+    pub fn wait_for_vblank(&self, mask: IrqMask, clear: bool) -> Result<u64, GameRuntimeError> {
         self.wait_irq(mask, clear)?;
         Ok(self.completed_frame_count())
     }
