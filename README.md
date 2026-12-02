@@ -6,36 +6,36 @@
 
 <p align="center">
   <strong>Port nativo de Pokémon Platinum para Windows, Linux e Android.</strong><br>
-  Arquitetura orientada por descompilação, seguindo o caminho técnico do Eidos.
+  Paridade funcional com Eidos, implementada com código e identidade próprios.
 </p>
 
 ---
 
 ## Visão do projeto
 
-Arkeon busca executar Pokémon Platinum como um aplicativo nativo, sem emular uma CPU ARM. A direção principal segue o modelo do [Eidos](https://github.com/Project-Holon/eidos): aproveitar uma base de descompilação do jogo, compilar unidades de código compatíveis para a plataforma hospedeira e construir uma camada própria que substitui os serviços e dispositivos do Nintendo DS.
+Arkeon busca executar Pokémon Platinum como um aplicativo nativo, sem emular uma CPU ARM. O [Eidos](https://github.com/Project-Holon/eidos) é a referência principal e contínua de comportamento, experiência, funções, modos, opções e qualidade. O Arkeon deve oferecer capacidades equivalentes sempre que fizerem sentido para Platinum, com adaptações reais da quarta geração e implementação própria. O modelo geral de port nativo — compilar lógica descompilada para o host e criar serviços hospedeiros — é uma referência conceitual; os módulos internos, código, assets e ferramentas do Eidos não são modelos para transplante.
 
 Isso muda a prioridade do projeto: **não vamos reconstruir todo o comportamento do jogo a partir de uma VM de scripts própria quando a descompilação pode fornecer a lógica original recuperada.** Vamos trabalhar com um núcleo de jogo derivado da descompilação, uma camada de compatibilidade original e serviços nativos de plataforma.
 
 ## Direção técnica
 
-- **Modelo principal:** port nativo guiado por descompilação, inspirado na arquitetura do Eidos.
+- **Modelo principal:** port nativo guiado por descompilação; o Eidos é a referência de comportamento e de princípios de alto nível, não uma fonte de implementação.
 - **Jogo-alvo:** Pokémon Platinum, usando `pret/pokeplatinum` como fonte autorizada da descompilação, com créditos obrigatórios preservados.
-- **Código de Arkeon:** camada de compatibilidade, runtime hospedeiro, renderização, áudio, integração de plataforma e ferramentas serão desenvolvidos especificamente para este projeto.
+- **Código de Arkeon:** camada de compatibilidade, runtime hospedeiro, renderização, áudio, integração de plataforma, interface e ferramentas serão implementados especificamente para este projeto.
 - **Sem emulação de CPU:** não executaremos instruções ARM9/ARM7 nem incluiremos um núcleo de emulador.
 - **Plataformas-alvo:** Windows x64, Linux x64 e Android arm64, compartilhando a camada de jogo e os serviços centrais.
 
-O Arkeon reutiliza seletivamente componentes externos com licença e proveniência documentadas. A descompilação `pret/pokeplatinum` passa a ser a fonte autorizada do código do jogo: o responsável pelo Arkeon informa ter recebido autorização direta do responsável pelo repositório, condicionada à preservação dos créditos de pret. A fonte será baixada por um script de sincronização para `external/pokeplatinum`, diretório local ignorado pelo Git, e ficará fixada em uma revisão específica. Não reivindicamos autoria sobre o trabalho upstream e preservaremos os avisos e créditos dos arquivos integrados. O upstream não apresenta uma licença geral na raiz, portanto a autorização específica não será descrita como licença geral do projeto. Veja [atribuição e proveniência do upstream](docs/UPSTREAM_ATTRIBUTION.md), [o modelo de port nativo](docs/NATIVE_PORT_MODEL.md) e a [prova local de compilação C](docs/HOST_C_PROBE.md).
+O Arkeon mantém uma exceção histórica e limitada de primitivas de baixo nível sob licença MIT, isolada e descrita em [docs/SDK_REUSE.md](docs/SDK_REUSE.md). Essa exceção não será ampliada; novas funções e subsistemas devem ser implementados pelo próprio Arkeon. A descompilação `pret/pokeplatinum` passa a ser a fonte autorizada do código do jogo: o responsável pelo Arkeon informa ter recebido autorização direta do responsável pelo repositório, condicionada à preservação dos créditos de pret. A fonte será baixada por um script de sincronização para `external/pokeplatinum`, diretório local ignorado pelo Git, e ficará fixada em uma revisão específica. Não reivindicamos autoria sobre o trabalho upstream e preservaremos os avisos e créditos dos arquivos integrados. O upstream não apresenta uma licença geral na raiz, portanto a autorização específica não será descrita como licença geral do projeto. Veja [atribuição e proveniência do upstream](docs/UPSTREAM_ATTRIBUTION.md), [o modelo de port nativo](docs/NATIVE_PORT_MODEL.md) e a [prova local de compilação C](docs/HOST_C_PROBE.md).
 
 ## Referências
 
 | Referência | Papel no Arkeon |
 | --- | --- |
-| [Eidos](https://github.com/Project-Holon/eidos) | **Referência principal de arquitetura:** código descompilado compilado para host, shims próprios para serviços do DS, runtime e plataforma separados. |
+| [Eidos](https://github.com/Project-Holon/eidos) | **Referência principal de comportamento e capacidade funcional:** consultar continuamente seus fluxos, modos, configurações, desempenho, renderer, áudio, saves, mods e ferramentas; implementar soluções próprias e adaptar tudo a Platinum. |
 | [pret/pokeplatinum](https://github.com/pret/pokeplatinum) | Fonte autorizada do código descompilado do jogo-alvo; revisão fixada por script de sincronização, com créditos upstream obrigatórios. |
 | [OpenPlatinum](https://github.com/shinzarou-eng/OpenPlatinum) | Referência complementar para formatos Nitro, leitura dos dados de Platinum, mapas, renderização e diagnóstico de sistemas. |
 
-Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de cada referência, [docs/EIDOS_PARITY_PLAN.md](docs/EIDOS_PARITY_PLAN.md) para a matriz completa de paridade funcional com o Eidos, [docs/ALARM_QUEUE.md](docs/ALARM_QUEUE.md) para o contrato da fila de alarmes, [docs/OS_TICK_CLOCK.md](docs/OS_TICK_CLOCK.md) para o relógio monotônico do DS, [docs/TIMER3_CLOCK.md](docs/TIMER3_CLOCK.md) para o Timer 3 e timestamps do jogo, [docs/IRQ_WAIT_QUEUE.md](docs/IRQ_WAIT_QUEUE.md) para a fila de espera de IRQ, [docs/OS_IRQ_WAIT.md](docs/OS_IRQ_WAIT.md) para a compatibilidade C de flags, VBlank, máscara, IME e tabela de handlers e [docs/HEAP_SERVICE.md](docs/HEAP_SERVICE.md) para a fundação e os limites do serviço de heap.
+Antes de contribuir, leia [AGENTS.md](AGENTS.md), [docs/EIDOS_REFERENCE_POLICY.md](docs/EIDOS_REFERENCE_POLICY.md) e [CONTRIBUTING.md](CONTRIBUTING.md). Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de cada referência, [docs/EIDOS_PARITY_PLAN.md](docs/EIDOS_PARITY_PLAN.md) para a matriz completa de paridade funcional com o Eidos, [docs/SETTINGS_MODEL.md](docs/SETTINGS_MODEL.md) para o modelo de configurações e persistência, [docs/ALARM_QUEUE.md](docs/ALARM_QUEUE.md) para o contrato da fila de alarmes, [docs/OS_TICK_CLOCK.md](docs/OS_TICK_CLOCK.md) para o relógio monotônico do DS, [docs/TIMER3_CLOCK.md](docs/TIMER3_CLOCK.md) para o Timer 3 e timestamps do jogo, [docs/IRQ_WAIT_QUEUE.md](docs/IRQ_WAIT_QUEUE.md) para a fila de espera de IRQ, [docs/OS_IRQ_WAIT.md](docs/OS_IRQ_WAIT.md) para a compatibilidade C de flags, VBlank, máscara, IME e tabela de handlers e [docs/HEAP_SERVICE.md](docs/HEAP_SERVICE.md) para a fundação e os limites do serviço de heap.
 
 ## Estado atual
 
