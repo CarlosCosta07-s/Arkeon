@@ -513,7 +513,10 @@ impl ExpHeapManager {
         heap: ExpHeapId,
         group_id: ExpHeapGroupId,
     ) -> Result<ExpHeapGroupId, ExpHeapError> {
-        let state = self.heaps.get_mut(&heap).ok_or(ExpHeapError::UnknownHeap(heap))?;
+        let state = self
+            .heaps
+            .get_mut(&heap)
+            .ok_or(ExpHeapError::UnknownHeap(heap))?;
         let previous = state.current_group_id;
         state.current_group_id = group_id;
         Ok(previous)
@@ -533,8 +536,15 @@ impl ExpHeapManager {
         heap: ExpHeapId,
         group_id: ExpHeapGroupId,
     ) -> Result<usize, ExpHeapError> {
-        let state = self.heaps.get(&heap).ok_or(ExpHeapError::UnknownHeap(heap))?;
-        Ok(state.active.values().filter(|record| record.group_id == group_id).count())
+        let state = self
+            .heaps
+            .get(&heap)
+            .ok_or(ExpHeapError::UnknownHeap(heap))?;
+        Ok(state
+            .active
+            .values()
+            .filter(|record| record.group_id == group_id)
+            .count())
     }
 
     /// Releases every allocation in a group and returns the number of released blocks.
@@ -546,7 +556,10 @@ impl ExpHeapManager {
         heap: ExpHeapId,
         group_id: ExpHeapGroupId,
     ) -> Result<usize, ExpHeapError> {
-        let state = self.heaps.get_mut(&heap).ok_or(ExpHeapError::UnknownHeap(heap))?;
+        let state = self
+            .heaps
+            .get_mut(&heap)
+            .ok_or(ExpHeapError::UnknownHeap(heap))?;
         let selected: Vec<(u64, AllocationRecord)> = state
             .active
             .iter()
@@ -558,12 +571,7 @@ impl ExpHeapManager {
 
         let mut next_free_ranges = state.free_ranges.clone();
         for (_, record) in &selected {
-            ExpHeap::release_range_in(
-                heap,
-                &mut next_free_ranges,
-                record.offset,
-                record.size,
-            )?;
+            ExpHeap::release_range_in(heap, &mut next_free_ranges, record.offset, record.size)?;
         }
 
         state.free_ranges = next_free_ranges;
@@ -579,7 +587,10 @@ impl ExpHeapManager {
         heap: ExpHeapId,
         mut visitor: impl FnMut(ExpHeapAllocation, &[u8]),
     ) -> Result<(), ExpHeapError> {
-        let state = self.heaps.get(&heap).ok_or(ExpHeapError::UnknownHeap(heap))?;
+        let state = self
+            .heaps
+            .get(&heap)
+            .ok_or(ExpHeapError::UnknownHeap(heap))?;
         let mut allocations: Vec<(u64, AllocationRecord)> = state
             .active
             .iter()
@@ -622,7 +633,10 @@ impl ExpHeapManager {
         heap: ExpHeapId,
         mut visitor: impl FnMut(ExpHeapAllocation, &mut [u8]),
     ) -> Result<(), ExpHeapError> {
-        let state = self.heaps.get_mut(&heap).ok_or(ExpHeapError::UnknownHeap(heap))?;
+        let state = self
+            .heaps
+            .get_mut(&heap)
+            .ok_or(ExpHeapError::UnknownHeap(heap))?;
         let mut allocations: Vec<(u64, AllocationRecord)> = state
             .active
             .iter()
@@ -951,18 +965,27 @@ mod tests {
         let group_a = ExpHeapGroupId::new(7);
         let group_b = ExpHeapGroupId::new(12);
 
-        assert_eq!(manager.current_group_id(heap), Ok(super::DEFAULT_EXP_HEAP_GROUP_ID));
+        assert_eq!(
+            manager.current_group_id(heap),
+            Ok(super::DEFAULT_EXP_HEAP_GROUP_ID)
+        );
         assert_eq!(
             manager.set_group_id(heap, group_a),
             Ok(super::DEFAULT_EXP_HEAP_GROUP_ID)
         );
-        let first = manager.allocate_low(heap, 80, 4).expect("group A low allocation");
-        let second = manager.allocate_high(heap, 96, 8).expect("group A high allocation");
+        let first = manager
+            .allocate_low(heap, 80, 4)
+            .expect("group A low allocation");
+        let second = manager
+            .allocate_high(heap, 96, 8)
+            .expect("group A high allocation");
         assert_eq!(first.group_id(), group_a);
         assert_eq!(second.group_id(), group_a);
 
         assert_eq!(manager.set_group_id(heap, group_b), Ok(group_a));
-        let retained = manager.allocate_low(heap, 128, 16).expect("group B allocation");
+        let retained = manager
+            .allocate_low(heap, 128, 16)
+            .expect("group B allocation");
         assert_eq!(retained.group_id(), group_b);
         assert_eq!(manager.group_allocation_count(heap, group_a), Ok(2));
         assert_eq!(manager.group_allocation_count(heap, group_b), Ok(1));
@@ -971,7 +994,9 @@ mod tests {
         assert_eq!(manager.group_allocation_count(heap, group_a), Ok(0));
         assert_eq!(manager.group_allocation_count(heap, group_b), Ok(1));
         assert_eq!(
-            manager.allocation_bytes(retained).expect("group B survives"),
+            manager
+                .allocation_bytes(retained)
+                .expect("group B survives"),
             &[0; 128]
         );
         assert_eq!(
@@ -980,7 +1005,9 @@ mod tests {
         );
         assert_eq!(manager.stats(heap).unwrap().allocation_count(), 1);
 
-        manager.free(retained).expect("free remaining group B allocation");
+        manager
+            .free(retained)
+            .expect("free remaining group B allocation");
         assert_eq!(manager.free_group(heap, group_b), Ok(0));
         assert_eq!(manager.total_free_size(heap), Ok(1024));
     }
@@ -1004,7 +1031,10 @@ mod tests {
                 visited.push((allocation.offset(), allocation.group_id(), bytes[0]));
             })
             .unwrap();
-        assert_eq!(visited, vec![(low.offset(), group, 0xAA), (high.offset(), group, 0xBB)]);
+        assert_eq!(
+            visited,
+            vec![(low.offset(), group, 0xAA), (high.offset(), group, 0xBB)]
+        );
 
         manager
             .visit_allocations_mut(heap, |_, bytes| bytes[0] = 0x5A)
