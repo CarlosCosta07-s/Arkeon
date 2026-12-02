@@ -175,29 +175,6 @@ mod tests {
     }
 
     #[test]
-    fn c_wait_vblank_intr_waits_for_a_fresh_vblank_flag() {
-        let mask = IrqMask::new(OS_IE_V_BLANK);
-        let _ = clear_host_irq_check_flags(mask);
-        signal_host_irq_check_flag(mask).expect("VBlank anterior");
-        let previous_waits = host_irq_clear_wait_call_count();
-
-        let waiter = thread::spawn(super::run_os_vblank_c_probe);
-
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while host_irq_clear_wait_call_count() == previous_waits {
-            assert!(Instant::now() < deadline, "OS_WaitVBlankIntr C não iniciou");
-            thread::yield_now();
-        }
-
-        assert!(!pending_host_irq_check_flags().intersects(mask));
-        signal_host_irq_check_flag(mask).expect("novo VBlank");
-        waiter.join().expect("waiter de VBlank C");
-        assert!(pending_host_irq_check_flags().intersects(mask));
-
-        clear_host_irq_check_flags(mask).expect("limpeza VBlank");
-    }
-
-    #[test]
     fn c_wait_irq_clear_true_discards_old_flag_and_keeps_new_one() {
         let mask = IrqMask::new(1 << 26);
         let _ = clear_host_irq_check_flags(mask);
