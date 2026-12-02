@@ -41,6 +41,21 @@ impl Sha1Digest {
         &self.0
     }
 
+    /// Decodifica exatamente quarenta dígitos hexadecimais.
+    #[must_use]
+    pub fn from_hex(value: &str) -> Option<Self> {
+        if value.len() != 40 {
+            return None;
+        }
+        let mut bytes = [0_u8; 20];
+        for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+            let high = hex_nibble(pair[0])?;
+            let low = hex_nibble(pair[1])?;
+            bytes[index] = (high << 4) | low;
+        }
+        Some(Self(bytes))
+    }
+
     /// Retorna a representação hexadecimal minúscula.
     #[must_use]
     pub fn to_hex(self) -> String {
@@ -301,7 +316,7 @@ fn sha1_reader<R: Read + Seek>(
     length: u64,
 ) -> Result<Sha1Digest, CartridgeAssessmentError> {
     reader.seek(SeekFrom::Start(0))?;
-    let mut state = Sha1::new();
+    let mut state = Sha1Hasher::new();
     let mut buffer = [0_u8; READ_BUFFER];
     let mut remaining = length;
 
@@ -318,18 +333,23 @@ fn sha1_reader<R: Read + Seek>(
         state.update(&buffer[..read]);
         remaining -= read as u64;
     }
-    Ok(Sha1Digest::from_bytes(state.finish()))
+    Ok(state.finish())
 }
 
-struct Sha1 {
+/// Hasher SHA-1 incremental para leitura e verificação em fluxo.
+///
+/// SHA-1 é mantido como identificador legado de imagens e arquivos; não deve
+/// ser usado como autenticação resistente a colisões.
+#[derive(Debug)]
+pub struct Sha1Hasher {
     state: [u32; 5],
     buffer: [u8; BLOCK],
     buffered: usize,
     length: u64,
 }
 
-impl Sha1 {
-    const fn new() -> Self {
+impl Sha1Hasher {
+    /// Cria um estado SHA-1 vazio.\n    #[must_use]\n    pub const fn new() -> Self {
         Self {
             state: [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0],
             buffer: [0; BLOCK],
@@ -338,7 +358,7 @@ impl Sha1 {
         }
     }
 
-    fn update(&mut self, mut input: &[u8]) {
+    /// Incorpora bytes ao digest sem manter uma cópia do conteúdo.\n    pub fn update(&mut self, mut input: &[u8]) {
         self.length = self.length.wrapping_add(input.len() as u64);
         if self.buffered > 0 {
             let amount = (BLOCK - self.buffered).min(input.len());
@@ -362,7 +382,7 @@ impl Sha1 {
         }
     }
 
-    fn finish(mut self) -> [u8; 20] {
+    /// Finaliza o digest e retorna seus vinte bytes.\n    #[must_use]\n    pub fn finish(mut self) -> Sha1Digest {
         let bit_length = self.length.wrapping_mul(8);
         self.buffer[self.buffered] = 0x80;
         self.buffered += 1;
@@ -428,7 +448,7 @@ fn compress(state: &mut [u32; 5], block: &[u8; BLOCK]) {
 mod tests {
     use std::io::Cursor;
 
-    use super::{CartridgeVerdict, KnownImageFingerprint, Sha1, Sha1Digest, assess_platinum_image};
+    use super::{CartridgeVerdict, KnownImageFingerprint, Sha1Digest, Sha1Hasher, assess_platinum_image};
     use crate::{NDS_HEADER_LENGTH, crc16_nintendo_ds};
 
     fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
@@ -453,9 +473,9 @@ mod tests {
     }
 
     fn digest(bytes: &[u8]) -> Sha1Digest {
-        let mut sha = Sha1::new();
+        let mut sha = Sha1Hasher::new();
         sha.update(bytes);
-        Sha1Digest::from_bytes(sha.finish())
+        sha.finish()
     }
 
     #[test]
