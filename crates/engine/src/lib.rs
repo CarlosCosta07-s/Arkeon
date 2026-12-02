@@ -368,8 +368,8 @@ impl GameRuntime {
     /// Publica um VBlank recebido do adaptador hospedeiro.
     ///
     /// Avança o FrameClock antes de sinalizar a flag, de modo que um waiter
-    /// acordado possa observar o frame já concluído. A máscara é fornecida pelo
-    /// adaptador C/hospedeiro e não é fixada nesta camada.
+    /// acordado possa observar o frame já concluído. A máscara fornecida pelo
+    /// adaptador é preservada e a flag NitroSDK OS_IE_V_BLANK é sempre incluída.
     pub fn signal_vblank(&self, mask: IrqMask) -> Result<u64, GameRuntimeError> {
         if mask.is_empty() {
             return Err(GameRuntimeError::IrqWait(IrqWaitError::EmptyMask));
@@ -380,7 +380,8 @@ impl GameRuntime {
             clock.advance_frame();
             clock.frame()
         };
-        self.signal_irq_check_flag(mask)?;
+        let event_mask = mask | IrqMask::new(os_irq_ffi::OS_IE_V_BLANK);
+        self.signal_irq_check_flag(event_mask)?;
         Ok(frame)
     }
 
