@@ -1386,8 +1386,6 @@ mod tests {
         const CANCEL: u32 = 1 << 1;
         const SYNC: u32 = 1 << 2;
         const IS_FILE: u32 = 1 << 4;
-        const IS_DIR: u32 = 1 << 5;
-
         let state = super::fs_file_inline_state(
             0x0200_1000,
             0x0200_1080,
