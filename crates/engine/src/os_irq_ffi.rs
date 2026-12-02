@@ -32,6 +32,12 @@ pub fn pending_host_irq_check_flags() -> IrqMask {
     host_irq_queue().pending()
 }
 
+/// Consulta todas as flags globais pendentes sem consumi-las.
+#[must_use]
+pub fn get_host_irq_check_flags() -> IrqMask {
+    host_irq_queue().pending()
+}
+
 /// Limpa flags globais e retorna os bits que estavam pendentes.
 pub fn clear_host_irq_check_flags(mask: IrqMask) -> Result<IrqMask, IrqWaitError> {
     host_irq_queue().clear(mask)
@@ -67,6 +73,22 @@ pub fn invalid_host_irq_call_count() -> u64 {
     INVALID_CALLS.load(Ordering::Relaxed)
 }
 
+/// Retorna todas as flags globais de IRQ atualmente pendentes.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetIrqCheckFlag() -> u32 {
+    get_host_irq_check_flags().bits()
+}
+
+/// Limpa as flags de IRQ selecionadas.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_ClearIrqCheckFlag(intr: u32) {
+    if clear_host_irq_check_flags(IrqMask::new(intr)).is_err() {
+        INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// Marca as flags de interrupção solicitadas, conforme OS_SetIrqCheckFlag.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
@@ -92,7 +114,8 @@ pub extern "C" fn OS_WaitIrq(clear: i32, irq_flags: u32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        clear_host_irq_check_flags, host_irq_clear_wait_call_count, pending_host_irq_check_flags,
+        clear_host_irq_check_flags, get_host_irq_check_flags,
+        host_irq_clear_wait_call_count, pending_host_irq_check_flags,
         signal_host_irq_check_flag, wait_host_irq,
     };
     use arkeon_ds_services::IrqMask;
@@ -132,6 +155,20 @@ mod tests {
         assert!(pending_host_irq_check_flags().intersects(mask));
 
         clear_host_irq_check_flags(mask).unwrap();
+    }
+
+    #[test]
+    fn get_and_clear_expose_only_the_requested_pending_bits() {
+        let first = IrqMask::new(1 << 25);
+        let second = IrqMask::new(1 << 24);
+        let _ = clear_host_irq_check_flags(first | second);
+
+        signal_host_irq_check_flag(first | second).unwrap();
+        assert_eq!(get_host_irq_check_flags(), first | second);
+        assert_eq!(clear_host_irq_check_flags(first), Ok(first));
+        assert_eq!(get_host_irq_check_flags(), second);
+
+        clear_host_irq_check_flags(second).unwrap();
     }
 
     #[test]
