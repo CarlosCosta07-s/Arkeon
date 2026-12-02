@@ -111,11 +111,11 @@ pub fn run_os_vblank_c_probe() {
 mod tests {
     use super::{clear_os_irq_c_probe, run_os_irq_c_probe, run_os_tick_c_probe};
     use arkeon_ds_services::IrqMask;
-    use arkeon_engine::os_irq_ffi::{
-        clear_host_irq_check_flags, host_irq_clear_wait_call_count,
-        pending_host_irq_check_flags, signal_host_irq_check_flag, OS_IE_V_BLANK,
-    };
     use arkeon_engine::GameRuntime;
+    use arkeon_engine::os_irq_ffi::{
+        OS_IE_V_BLANK, clear_host_irq_check_flags, host_irq_clear_wait_call_count,
+        pending_host_irq_check_flags, signal_host_irq_check_flag,
+    };
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -165,7 +165,9 @@ mod tests {
         assert!(!pending_host_irq_check_flags().intersects(vblank));
         let before = super::ffi::get_vblank_count();
         let runtime = GameRuntime::new();
-        runtime.signal_vblank(extra).expect("sinal VBlank do runtime");
+        runtime
+            .signal_vblank(extra)
+            .expect("sinal VBlank do runtime");
         let after = super::ffi::get_vblank_count();
         assert!(after.wrapping_sub(before) >= 1);
         waiter.join().expect("waiter de VBlank C");
