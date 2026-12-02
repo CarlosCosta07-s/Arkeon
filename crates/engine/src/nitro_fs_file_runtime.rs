@@ -132,12 +132,7 @@ impl From<NitroFsFileRegistryError> for NitroFsFileRuntimeError {
     }
 }
 
-/// Runtime síncrono para a superfície inicial de FSFile do archive ROM.
-///
-/// A instância mantém a associação de handles e o token guest do archive ROM.
-/// As operações atualizam o FsFileWire depois de executar a mesma transição
-/// lógica observável pelo NitroSDK. Archives arbitrários e I/O assíncrono
-/// continuam deliberadamente fora desta primeira superfície.
+/// Operações de registry exigidas pela camada de compatibilidade FSFile.
 pub trait NitroFsFileRegistryAccess {
     fn init_file(&self, address: FsFileAddress) -> Result<(), NitroFsFileRegistryError>;
     fn file_id_by_path(&self, path: &str) -> Option<u16>;
@@ -264,6 +259,10 @@ impl<T: NitroFsFileRegistryAccess + ?Sized> NitroFsFileRegistryAccess for &T {
 /// O registry pode ser próprio para testes ou emprestado da sessão de archive.
 /// O segundo tipo genérico é interno à integração; o tipo usual mantém o default
 /// NitroFsFileRegistry<R> para preservar o construtor de conveniência.
+/// Runtime síncrono NitroFS sobre um registry próprio ou emprestado.
+///
+/// A instância mantém o token guest do archive ROM. O registry pode pertencer
+/// à sessão principal, preservando a identidade dos handles e seus leases.
 pub struct NitroFsFileRuntime<R, B = NitroFsFileRegistry<R>> {
     registry: B,
     rom_archive_token: u32,
@@ -276,9 +275,8 @@ impl<R: Read + Seek + Send> NitroFsFileRuntime<R, NitroFsFileRegistry<R>> {
         nitrofs: NitroFs<R>,
         rom_archive_token: u32,
     ) -> Result<Self, NitroFsFileRuntimeError> {
-        let token = GuestArchiveToken::new(rom_archive_token).map_err(|_| {
-            NitroFsFileRuntimeError::InvalidRomArchiveToken(rom_archive_token)
-        })?;
+        let token = GuestArchiveToken::new(rom_archive_token)
+            .map_err(|_| NitroFsFileRuntimeError::InvalidRomArchiveToken(rom_archive_token))?;
         let registry = NitroFsFileRegistry::new(nitrofs)?;
         Ok(Self::from_registry(registry, token))
     }
