@@ -25,12 +25,26 @@ mod ffi {
 
     unsafe extern "C" {
         fn arkeon_os_tick_probe_read(result: *mut OsTickAbiProbeResult) -> i32;
+        fn arkeon_os_irq_probe_signal(mask: u32);
+        fn arkeon_os_irq_probe_wait(clear: i32, mask: u32);
     }
 
     pub(super) fn read(result: &mut OsTickAbiProbeResult) -> i32 {
         // SAFETY: the C fixture checks the output pointer and writes only the
         // repr(C) fixed-width result structure passed by this wrapper.
         unsafe { arkeon_os_tick_probe_read(std::ptr::from_mut(result)) }
+    }
+
+    pub(super) fn signal_irq(mask: u32) {
+        // SAFETY: the fixture forwards the fixed-width opaque mask to the
+        // OS_SetIrqCheckFlag C export and does not retain pointers.
+        unsafe { arkeon_os_irq_probe_signal(mask) }
+    }
+
+    pub(super) fn wait_irq(clear: i32, mask: u32) {
+        // SAFETY: both arguments match the documented fixed-width host ABI;
+        // the fixture calls OS_WaitIrq and retains no references.
+        unsafe { arkeon_os_irq_probe_wait(clear, mask) }
     }
 }
 
@@ -44,9 +58,22 @@ pub fn run_os_tick_c_probe() -> Result<OsTickAbiProbeResult, i32> {
     if status == 0 { Ok(result) } else { Err(status) }
 }
 
+/// Runs C wrappers that call OS_SetIrqCheckFlag and OS_WaitIrq.
+///
+/// The mask is opaque test data; this probe validates symbol linkage and
+/// argument widths, not the numeric assignments of Nintendo DS IRQ sources.
+pub fn run_os_irq_c_probe(mask: u32) {
+    ffi::signal_irq(mask);
+    ffi::wait_irq(0, mask);
+}
+
 #[cfg(test)]
 mod tests {
-    use super::run_os_tick_c_probe;
+    use super::{run_os_irq_c_probe, run_os_tick_c_probe};
+    use arkeon_ds_services::IrqMask;
+    use arkeon_engine::os_irq_ffi::{
+        clear_host_irq_check_flags, pending_host_irq_check_flags,
+    };
 
     #[test]
     fn c_calls_the_host_os_tick_symbols_with_the_documented_contract() {
@@ -60,5 +87,16 @@ mod tests {
             std::mem::offset_of!(super::OsTickAbiProbeResult, low_tick),
             24
         );
+    }
+
+    #[test]
+    fn c_calls_the_os_irq_exports_and_preserves_the_check_flag() {
+        let mask = IrqMask::new(1 << 28);
+        let _ = clear_host_irq_check_flags(mask);
+
+        run_os_irq_c_probe(mask.bits());
+
+        assert!(pending_host_irq_check_flags().intersects(mask));
+        clear_host_irq_check_flags(mask).expect("limpeza da flag de IRQ C");
     }
 }
