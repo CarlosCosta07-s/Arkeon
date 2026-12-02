@@ -41,8 +41,8 @@ pub fn c_counter_low(timestamp: u64) -> u16 {
 }
 
 /// Starts the Platinum Timer service through the C ABI fixture.
-pub fn c_timer_start() {
-    ffi::start_timer();
+pub fn c_timer_start() -> bool {
+    ffi::start_timer()
 }
 
 /// Reads the Timer_GetCurrentTimestamp value through C.
@@ -74,12 +74,6 @@ pub fn c_timer_restore_irq_mask(mask: u32) -> u32 {
     ffi::restore_irq_mask(mask)
 }
 
-/// Checks whether Timer_Start registered a Timer 3 handler through C.
-#[must_use]
-pub fn c_timer3_handler_installed() -> bool {
-    ffi::timer3_handler_installed()
-}
-
 /// Clears the Timer 3 flag and resets the host handler table for test isolation.
 pub fn c_timer_cleanup_irq_state() {
     ffi::cleanup_irq_state();
@@ -102,14 +96,13 @@ mod ffi {
         ) -> u64;
         fn arkeon_timer3_probe_overflow_count(timestamp: u64) -> u64;
         fn arkeon_timer3_probe_counter_low(timestamp: u64) -> u16;
-        fn arkeon_timer3_probe_start_timer();
+        fn arkeon_timer3_probe_start_timer() -> i32;
         fn arkeon_timer3_probe_get_timestamp() -> u64;
         fn arkeon_timer3_probe_ticks_to_seconds(ticks: u64) -> u64;
         fn arkeon_timer3_probe_ticks_to_milliseconds(ticks: u64) -> u64;
         fn arkeon_timer3_probe_get_irq_mask() -> u32;
         fn arkeon_timer3_probe_restore_irq_mask(mask: u32) -> u32;
-        fn arkeon_timer3_probe_timer3_handler_installed() -> i32;
-        fn arkeon_timer3_probe_cleanup_irq_state();
+                fn arkeon_timer3_probe_cleanup_irq_state();
     }
 
     pub(super) fn compose_timestamp(overflow_count: u64, counter_low: u16) -> u64 {
@@ -143,9 +136,10 @@ mod ffi {
         unsafe { arkeon_timer3_probe_counter_low(timestamp) }
     }
 
-    pub(super) fn start_timer() {
-        // SAFETY: the zero-argument C wrapper calls Timer_Start and retains no data.
-        unsafe { arkeon_timer3_probe_start_timer() }
+    pub(super) fn start_timer() -> bool {
+        // SAFETY: the C wrapper calls Timer_Start, then compares the handler
+        // pointer before/after using only C function-pointer values.
+        unsafe { arkeon_timer3_probe_start_timer() != 0 }
     }
 
     pub(super) fn current_timestamp() -> u64 {
@@ -173,11 +167,6 @@ mod ffi {
         unsafe { arkeon_timer3_probe_restore_irq_mask(mask) }
     }
 
-    pub(super) fn timer3_handler_installed() -> bool {
-        // SAFETY: the C wrapper returns a fixed-width C int boolean.
-        unsafe { arkeon_timer3_probe_timer3_handler_installed() != 0 }
-    }
-
     pub(super) fn cleanup_irq_state() {
         // SAFETY: the C wrapper clears one fixed-width flag and resets host IRQ table.
         unsafe { arkeon_timer3_probe_cleanup_irq_state() }
@@ -188,7 +177,7 @@ mod ffi {
 mod tests {
     use super::{
         c_compose_timestamp, c_compose_timestamp_with_pending_irq, c_counter_low, c_overflow_count,
-        rust_u64_size, c_timer3_handler_installed, c_timer_cleanup_irq_state, c_timer_current_timestamp,
+        rust_u64_size, c_timer_cleanup_irq_state, c_timer_current_timestamp,
         c_timer_irq_mask, c_timer_restore_irq_mask, c_timer_start, c_timer_ticks_to_milliseconds,
         c_timer_ticks_to_seconds,
     };
@@ -199,9 +188,8 @@ mod tests {
         let _guard = crate::HOST_IRQ_ABI_TEST_LOCK.lock().unwrap();
         let previous_mask = c_timer_irq_mask();
 
-        c_timer_start();
+        assert!(c_timer_start());
         assert_ne!(c_timer_irq_mask() & (1 << 6), 0);
-        assert!(c_timer3_handler_installed());
 
         let first = c_timer_current_timestamp();
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -209,7 +197,7 @@ mod tests {
         assert!(second >= first);
         assert!(second > 0);
 
-        c_timer_start();
+        let _same_handler = c_timer_start();
         let restarted = c_timer_current_timestamp();
         assert!(restarted < second);
 
