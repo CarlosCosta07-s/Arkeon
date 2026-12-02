@@ -58,7 +58,11 @@ impl Display for DataVfsError {
                 write!(formatter, "caminho NitroFS inválido para VFS: {path}")
             }
             Self::InvalidRoot(path) => {
-                write!(formatter, "raiz VFS não é um diretório válido: {}", path.display())
+                write!(
+                    formatter,
+                    "raiz VFS não é um diretório válido: {}",
+                    path.display()
+                )
             }
             Self::InvalidManifest { path, line, reason } => write!(
                 formatter,
@@ -133,14 +137,14 @@ impl DataVfs {
         let manifest_path = root.join(MOD_MANIFEST_FILE);
         let (name, priority) = read_mod_manifest(&root, &manifest_path)?;
         let load_order = self.next_load_order;
-        self.next_load_order = self
-            .next_load_order
-            .checked_add(1)
-            .ok_or_else(|| DataVfsError::InvalidManifest {
-                path: manifest_path,
-                line: 0,
-                reason: "contador de ordem de montagem esgotado".to_owned(),
-            })?;
+        self.next_load_order =
+            self.next_load_order
+                .checked_add(1)
+                .ok_or_else(|| DataVfsError::InvalidManifest {
+                    path: manifest_path,
+                    line: 0,
+                    reason: "contador de ordem de montagem esgotado".to_owned(),
+                })?;
 
         self.mods.push(ModRoot {
             root,
@@ -200,10 +204,7 @@ fn canonical_directory(path: &Path) -> Result<PathBuf, DataVfsError> {
     Ok(canonical)
 }
 
-fn read_mod_manifest(
-    root: &Path,
-    manifest_path: &Path,
-) -> Result<(String, i32), DataVfsError> {
+fn read_mod_manifest(root: &Path, manifest_path: &Path) -> Result<(String, i32), DataVfsError> {
     let fallback_name = root
         .file_name()
         .and_then(|value| value.to_str())
@@ -318,10 +319,7 @@ fn parse_manifest_string(value: &str) -> Option<String> {
             return None;
         }
         Some(inner.to_owned())
-    } else if !value.is_empty()
-        && !value.chars().any(char::is_whitespace)
-        && !value.contains('"')
-    {
+    } else if !value.is_empty() && !value.chars().any(char::is_whitespace) && !value.contains('"') {
         Some(value.to_owned())
     } else {
         None
@@ -375,10 +373,8 @@ mod tests {
     impl TestRoot {
         fn new(label: &str) -> Self {
             let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "arkeon-vfs-{label}-{}-{id}",
-                std::process::id()
-            ));
+            let path = std::env::temp_dir()
+                .join(format!("arkeon-vfs-{label}-{}-{id}", std::process::id()));
             fs::create_dir_all(&path).expect("criar diretório temporário de teste");
             Self(path)
         }
@@ -496,11 +492,7 @@ mod tests {
     #[test]
     fn rejects_a_malformed_or_unknown_manifest_key() {
         let root = TestRoot::new("bad-manifest");
-        fs::write(
-            root.path().join("arkeon.mod"),
-            "priority = not-a-number\n",
-        )
-        .unwrap();
+        fs::write(root.path().join("arkeon.mod"), "priority = not-a-number\n").unwrap();
         let mut vfs = DataVfs::empty();
         assert!(matches!(
             vfs.add_mod_root(root.path()),
@@ -537,5 +529,4 @@ mod tests {
             Err(DataVfsError::PathEscapesRoot { .. })
         ));
     }
-
 }
