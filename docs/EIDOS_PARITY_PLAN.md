@@ -42,7 +42,7 @@ O repositório já contém uma base de formatos e runtime, mas ainda não inicia
 | Subsistema | Situação confirmada |
 | --- | --- |
 | Workspace Rust e integração C/Rust | Existe; a prova ABI e a unidade upstream Coins têm escopo limitado |
-| Cartucho NDS e NitroFS | FAT/FNT, adaptador síncrono Nitro, tabelas ARM9/ARM7, payload FAT/BLZ com limites, preflight de `ram_size`/BSS/`sinit` e buffer hospedeiro de imagem+BSS zerado. Ainda faltam ABI C/FSFile Platinum, FS_Init/tabelas, HMAC AUTH, mapeamento RAM virtual, execução de inicializadores e ciclo de vida Nitro OS. |
+| Cartucho NDS e NitroFS | FAT/FNT sob demanda, adaptador síncrono, registry FSFile, tabela wire 0x48 com probe C, tabelas brutas FAT/FNT alinhadas e buffer de overlays com BLZ/BSS/sinit preflight. Ainda faltam archive `rom`/FS_Init real, ABI C completa de Platinum, status FSFile em runtime, HMAC AUTH, mapeamento RAM virtual, inicializadores, operações assíncronas e ciclo de vida Nitro OS. |
 | NARC, LZ10/LZ11, NCGR e NCLR | Leitores e testes iniciais implementados |
 | Dados de save | Layout parcial e validação de alguns componentes; reconstrução completa, seleção de cópias e gravação transacional pendentes |
 | Relógio e ciclo de vida | Relógios DS, Timer 3 e ciclo de vida inicial implementados; pacer DS e driver headless de frame adicionados, com validação CI pendente; fonte VBlank de plataforma, scheduler/threads do jogo e boot ainda incompletos |
