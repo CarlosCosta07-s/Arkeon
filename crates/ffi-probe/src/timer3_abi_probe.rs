@@ -49,10 +49,7 @@ pub const fn rust_u64_size() -> usize {
 #[allow(unsafe_code)]
 mod ffi {
     unsafe extern "C" {
-        fn arkeon_timer3_probe_compose_timestamp(
-            overflow_count: u64,
-            counter_low: u16,
-        ) -> u64;
+        fn arkeon_timer3_probe_compose_timestamp(overflow_count: u64, counter_low: u16) -> u64;
         fn arkeon_timer3_probe_compose_timestamp_with_pending_irq(
             overflow_count: u64,
             counter_low: u16,
@@ -97,8 +94,8 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::{
-        c_compose_timestamp, c_compose_timestamp_with_pending_irq, c_counter_low,
-        c_overflow_count, rust_u64_size,
+        c_compose_timestamp, c_compose_timestamp_with_pending_irq, c_counter_low, c_overflow_count,
+        rust_u64_size,
     };
     use arkeon_engine::timer3::Timer3Clock;
 
@@ -121,10 +118,7 @@ mod tests {
 
     #[test]
     fn c_composition_masks_the_high_part_to_48_bits() {
-        assert_eq!(
-            c_compose_timestamp(u64::MAX, 0xABCD),
-            0xFFFF_FFFF_FFFF_ABCD
-        );
+        assert_eq!(c_compose_timestamp(u64::MAX, 0xABCD), 0xFFFF_FFFF_FFFF_ABCD);
     }
 
     #[test]
