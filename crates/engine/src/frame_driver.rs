@@ -1,0 +1,269 @@
+//! Coordenação headless da ordem de execução de cada frame.
+//!
+//! A ordem é: lógica do jogo, commit visual no VBlank e renderização da cópia
+//! confirmada. Não há janela, GPU, espera ou thread neste módulo.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use arkeon_ds_services::IrqMask;
+
+use crate::{GameRuntime, GameRuntimeError};
+
+/// Contrato das etapas controladas pelo loop de frames hospedeiro.
+pub trait FrameCallbacks {
+    /// Erro devolvido pela lógica do jogo ou pelo renderer.
+    type Error;
+
+    /// Avança a lógica e prepara o estado visual do próximo frame.
+    ///
+    /// O número recebido é o frame que está sendo construído; o contador de
+    /// VBlank do runtime ainda representa o frame anterior.
+    fn step(&mut self, frame_number: u64) -> Result<(), Self::Error>;
+
+    /// Confirma o estado de apresentação durante a janela lógica de VBlank.
+    ///
+    /// O contador do runtime já avançou para frame_number, mas os waiters C
+    /// e Rust ainda não foram acordados pelo evento VBlank.
+    fn commit_vblank(&mut self, frame_number: u64);
+
+    /// Renderiza somente o estado que foi confirmado no VBlank.
+    fn render(&mut self, frame_number: u64) -> Result<(), Self::Error>;
+}
+
+/// Resultado de um frame concluído pelo driver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameOutcome {
+    /// Número do frame concluído.
+    pub frame_number: u64,
+    /// Tick nominal DS associado ao VBlank que confirmou o frame.
+    pub frame_tick: u64,
+}
+
+/// Falha em uma das etapas do loop de frame.
+#[derive(Debug)]
+pub enum FrameDriverError<E> {
+    /// Máscara VBlank vazia; a lógica não foi executada.
+    EmptyVblankMask,
+    /// O contador de frames não pode avançar.
+    FrameCounterExhausted,
+    /// Falha na lógica do jogo antes do VBlank.
+    Step(E),
+    /// Falha na entrega do evento VBlank.
+    Runtime(GameRuntimeError),
+    /// Outro produtor confirmou um frame fora da sequência esperada.
+    UnexpectedFrame {
+        /// Número que a etapa de lógica preparou.
+        expected: u64,
+        /// Número realmente confirmado pelo runtime.
+        actual: u64,
+    },
+    /// Falha de renderização depois do commit VBlank.
+    Render(E),
+}
+
+impl<E: Display> Display for FrameDriverError<E> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyVblankMask => formatter.write_str("máscara VBlank vazia"),
+            Self::FrameCounterExhausted => formatter.write_str("contador de frames esgotado"),
+            Self::Step(error) => write!(formatter, "falha na lógica do frame: {error}"),
+            Self::Runtime(error) => write!(formatter, "falha no runtime durante VBlank: {error}"),
+            Self::UnexpectedFrame { expected, actual } => write!(
+                formatter,
+                "sequência de frames divergente: esperado {expected}, confirmado {actual}"
+            ),
+            Self::Render(error) => write!(formatter, "falha ao renderizar frame confirmado: {error}"),
+        }
+    }
+}
+
+impl<E: Error + 'static> Error for FrameDriverError<E> {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Step(error) | Self::Render(error) => Some(error),
+            Self::Runtime(error) => Some(error),
+            Self::EmptyVblankMask | Self::FrameCounterExhausted | Self::UnexpectedFrame { .. } => {
+                None
+            }
+        }
+    }
+}
+
+/// Executa uma sequência de frame sobre um GameRuntime já inicializado.
+///
+/// O driver é deliberadamente síncrono: o futuro adaptador de plataforma será
+/// responsável por acordar no prazo calculado por FramePacer, coletar entrada
+/// e chamar este método. Deve existir apenas um produtor de VBlank por sessão.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FrameDriver;
+
+impl FrameDriver {
+    /// Executa step -> VBlank/commit -> render uma única vez.
+    ///
+    /// Se step falhar, nenhum VBlank nem renderização é realizado. Se a
+    /// renderização falhar, o VBlank já foi entregue e o frame continua contado,
+    /// pois o estado do jogo já foi confirmado.
+    pub fn execute<C: FrameCallbacks>(
+        runtime: &GameRuntime,
+        vblank_mask: IrqMask,
+        callbacks: &mut C,
+    ) -> Result<FrameOutcome, FrameDriverError<C::Error>> {
+        if vblank_mask.is_empty() {
+            return Err(FrameDriverError::EmptyVblankMask);
+        }
+
+        let expected_frame = runtime
+            .completed_frame_count()
+            .checked_add(1)
+            .ok_or(FrameDriverError::FrameCounterExhausted)?;
+
+        callbacks
+            .step(expected_frame)
+            .map_err(FrameDriverError::Step)?;
+
+        let committed_frame = runtime
+            .signal_vblank_with_commit(vblank_mask, |frame| {
+                callbacks.commit_vblank(frame);
+            })
+            .map_err(FrameDriverError::Runtime)?;
+
+        if committed_frame != expected_frame {
+            return Err(FrameDriverError::UnexpectedFrame {
+                expected: expected_frame,
+                actual: committed_frame,
+            });
+        }
+
+        callbacks
+            .render(committed_frame)
+            .map_err(FrameDriverError::Render)?;
+
+        Ok(FrameOutcome {
+            frame_number: committed_frame,
+            frame_tick: runtime.frame_tick(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FrameCallbacks, FrameDriver, FrameDriverError};
+    use crate::GameRuntime;
+    use arkeon_ds_services::IrqMask;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum TestError {
+        Step,
+        Render,
+    }
+
+    struct RecordingCallbacks<'a> {
+        runtime: &'a GameRuntime,
+        events: Vec<String>,
+        fail_step: bool,
+        fail_render: bool,
+    }
+
+    impl RecordingCallbacks<'_> {
+        fn new(runtime: &GameRuntime) -> RecordingCallbacks<'_> {
+            RecordingCallbacks {
+                runtime,
+                events: Vec::new(),
+                fail_step: false,
+                fail_render: false,
+            }
+        }
+    }
+
+    impl FrameCallbacks for RecordingCallbacks<'_> {
+        type Error = TestError;
+
+        fn step(&mut self, frame_number: u64) -> Result<(), Self::Error> {
+            assert_eq!(self.runtime.completed_frame_count() + 1, frame_number);
+            self.events.push(format!("step:{frame_number}"));
+            if self.fail_step {
+                return Err(TestError::Step);
+            }
+            Ok(())
+        }
+
+        fn commit_vblank(&mut self, frame_number: u64) {
+            assert_eq!(self.runtime.completed_frame_count(), frame_number);
+            self.events.push(format!("vblank-commit:{frame_number}"));
+        }
+
+        fn render(&mut self, frame_number: u64) -> Result<(), Self::Error> {
+            assert_eq!(self.runtime.completed_frame_count(), frame_number);
+            self.events.push(format!("render:{frame_number}"));
+            if self.fail_render {
+                return Err(TestError::Render);
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn executes_logic_then_vblank_commit_then_render() {
+        let runtime = GameRuntime::new();
+        let mut callbacks = RecordingCallbacks::new(&runtime);
+        let outcome = FrameDriver::execute(
+            &runtime,
+            IrqMask::new(1),
+            &mut callbacks,
+        )
+        .expect("frame completo");
+
+        assert_eq!(
+            callbacks.events,
+            ["step:1", "vblank-commit:1", "render:1"]
+        );
+        assert_eq!(outcome.frame_number, 1);
+        assert_eq!(outcome.frame_tick, runtime.frame_tick());
+        assert_eq!(runtime.completed_frame_count(), 1);
+    }
+
+    #[test]
+    fn failed_step_does_not_advance_vblank_or_render() {
+        let runtime = GameRuntime::new();
+        let mut callbacks = RecordingCallbacks::new(&runtime);
+        callbacks.fail_step = true;
+
+        assert!(matches!(
+            FrameDriver::execute(&runtime, IrqMask::new(1), &mut callbacks),
+            Err(FrameDriverError::Step(TestError::Step))
+        ));
+        assert_eq!(callbacks.events, ["step:1"]);
+        assert_eq!(runtime.completed_frame_count(), 0);
+    }
+
+    #[test]
+    fn failed_render_does_not_rewind_a_committed_frame() {
+        let runtime = GameRuntime::new();
+        let mut callbacks = RecordingCallbacks::new(&runtime);
+        callbacks.fail_render = true;
+
+        assert!(matches!(
+            FrameDriver::execute(&runtime, IrqMask::new(1), &mut callbacks),
+            Err(FrameDriverError::Render(TestError::Render))
+        ));
+        assert_eq!(
+            callbacks.events,
+            ["step:1", "vblank-commit:1", "render:1"]
+        );
+        assert_eq!(runtime.completed_frame_count(), 1);
+    }
+
+    #[test]
+    fn empty_vblank_mask_is_rejected_before_running_game_logic() {
+        let runtime = GameRuntime::new();
+        let mut callbacks = RecordingCallbacks::new(&runtime);
+
+        assert!(matches!(
+            FrameDriver::execute(&runtime, IrqMask::new(0), &mut callbacks),
+            Err(FrameDriverError::EmptyVblankMask)
+        ));
+        assert!(callbacks.events.is_empty());
+        assert_eq!(runtime.completed_frame_count(), 0);
+    }
+}
