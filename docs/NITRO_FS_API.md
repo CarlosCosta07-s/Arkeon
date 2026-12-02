@@ -35,7 +35,7 @@ O Arkeon agora possui uma implementação própria em `arkeon_engine::data_vfs`:
 
 O serviço hospedeiro tenta VFS antes do FAT/FNT para caminhos e File IDs nomeados. Ao abrir a entrada inteira por `FS_OpenFileDirect`, o override também é utilizado; uma subfaixa ROM estrita continua lendo os bytes físicos do cartucho, preservando seus offsets. Arquivos locais e do cartucho permanecem somente leitura; arquivos temporários em memória mantêm sua escrita limitada.
 
-O VFS pode ser injetado em `SessionHostFileSystem`, `NitroFileApi`, `NitroFsFileRegistry`, `NitroFsRuntime` e `NitroFsArchiveSession`. A configuração de roots é explícita no bootstrap; ainda não existe UI de gerenciamento de mods, montagem/desmontagem dinâmica ou ABI C exportada.
+O VFS pode ser injetado em `SessionHostFileSystem`, `NitroFileApi`, `NitroFsFileRegistry`, `NitroFsRuntime` e `NitroFsArchiveSession`. As raízes iniciais são configuradas no bootstrap, e a sessão permite montar, desmontar e limpar mods durante a execução, além de substituir a raiz de dados. Ainda não existe UI de gerenciamento de mods nem ABI C exportada.
 
 ## Overrides de membros NARC
 
@@ -49,7 +49,7 @@ A revisão atual do Eidos (`cdcc39691aa5cbb82cc329162f247b4841106a0f`, `docs/fil
 
 `NarcArchive::pack_members` recompõe o contêiner em código original do Arkeon: BTAF refeito, BTNF original preservado quando presente, GMIF refeito e membros alinhados a quatro bytes com padding `0xFF`. O serviço NitroFS entrega a imagem mesclada em aberturas por caminho, FAT File ID e extensão FAT completa. Uma subfaixa ROM estrita continua lendo os bytes físicos originais, preservando a semântica de `FS_OpenFileDirect`.
 
-A imagem mesclada fica em cache fraco por caminho enquanto existir pelo menos um handle aberto; os handles mantêm a referência forte. Como as roots são imutáveis durante uma sessão nesta etapa, ainda não existe invalidação por remount/alteração dinâmica. A UI de mods, atualização dinâmica de roots, hooks de código, API de eventos e ABI C continuam pendentes.
+A imagem mesclada fica em cache fraco por caminho enquanto existir pelo menos um handle aberto; os handles mantêm a referência forte. `add_mod_root`, `remove_mod_root`, `clear_mod_roots` e `set_data_root` invalidam esse cache para novas aberturas. Um handle que já estava aberto conserva o stream ou a imagem NARC da versão anterior até ser fechado. A UI de mods, instalação/atualização de pacotes, hooks de código, API de eventos e ABI C continuam pendentes.
 
 ## Evidência de uso em Platinum
 
@@ -155,7 +155,7 @@ A revisão atual do Eidos (`cdcc39691aa5cbb82cc329162f247b4841106a0f`, consultad
 
 A operação está encadeada por `HostFileSystem::open_rom_direct`, `SessionHostFileSystem::open_rom_direct`, `NitroFileApi::open_rom_direct`, `NitroFsFileRegistry::open_rom_direct` e `NitroFsArchiveSession::open_main_rom_direct`. A sessão mantém o lease do archive ROM enquanto o objeto FSFile lógico permanece aberto.
 
-Limites mantidos explicitamente: ainda não há resolução de archives guest arbitrários, símbolo C exportado, escrita dos campos/status inline do FSFile, substituição VFS ou merge de membros NARC. Portanto, isto é paridade comportamental Rust-side desta operação no archive principal, não a ABI NitroSDK completa.
+Limites mantidos explicitamente: ainda não há resolução de archives guest arbitrários, símbolo C exportado ou escrita dos campos/status inline do FSFile. A substituição VFS e o merge de membros NARC existem no serviço Rust para o archive principal. Portanto, isto é paridade comportamental Rust-side desta operação, não a ABI NitroSDK completa.
 
 ## Wire FSFileID
 

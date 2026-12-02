@@ -62,7 +62,7 @@ O empacotador:
 
 O serviço entrega o NARC mesclado em aberturas por caminho, File ID e extensão FAT completa. Uma subfaixa ROM estrita continua lendo os bytes físicos originais, para não alterar a semântica de leituras que dependem de offsets da imagem.
 
-As imagens mescladas são mantidas por um cache de referências fracas indexado pelo caminho NitroFS. Cada handle aberto segura uma referência forte; quando todos os handles fecham, a imagem pode ser liberada. Nesta etapa as raízes são imutáveis dentro da sessão: montagem/desmontagem dinâmica e invalidação explícita do cache ainda não estão implementadas.
+As imagens mescladas são mantidas por um cache de referências fracas indexado pelo caminho NitroFS. Cada handle aberto segura uma referência forte; quando todos os handles fecham, a imagem pode ser liberada. A sessão permite adicionar/remover/limpar roots e trocar a raiz de dados; cada mudança limpa o cache para novas aberturas. Handles já abertos mantêm a imagem ou stream anterior até close.
 
 ## Verificação
 
@@ -80,4 +80,4 @@ A CI da etapa anterior do VFS foi aprovada em Linux, Windows e Android arm64. A 
 
 ## Limites restantes
 
-Ainda faltam montagem/desmontagem dinâmica e invalidação do cache, interface de gerenciamento de mods, formatos/conversores legíveis, archive guest arbitrário, integração com a tabela de archives do jogo e ABI C Nitro FS completa. Overrides de dados não equivalem a mods de código, hooks, eventos ou regras de gameplay; esses recursos exigem desenho e fronteiras de segurança próprias.
+Ainda faltam interface de gerenciamento de mods, instalação/atualização de pacotes, formatos/conversores legíveis, archive guest arbitrário, integração completa com a tabela de archives do jogo e ABI C Nitro FS. Overrides de dados não equivalem a mods de código, hooks, eventos ou regras de gameplay; esses recursos exigem desenho e fronteiras de segurança próprias.

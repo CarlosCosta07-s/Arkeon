@@ -152,7 +152,8 @@ impl From<io::Error> for DataVfsError {
 ///
 /// A FAT/FNT e os bytes originais do cartucho não são alterados. Quando nenhuma
 /// camada local fornece um arquivo, o serviço NitroFS do Arkeon continua sendo
-/// a origem de fallback. Roots já montadas são imutáveis nesta primeira etapa.
+/// a origem de fallback. As raízes podem ser alteradas por métodos mutáveis; a
+/// sessão hospedeira sincroniza essas operações e invalida o cache de NARC.
 #[derive(Debug, Default)]
 pub struct DataVfs {
     data_root: Option<PathBuf>,

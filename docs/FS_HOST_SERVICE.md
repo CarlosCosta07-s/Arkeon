@@ -75,11 +75,11 @@ A revisão do Eidos `cdcc39691aa5cbb82cc329162f247b4841106a0f`, em `docs/files.m
 
 O formato de manifesto do Arkeon é `arkeon.mod`, com `name` opcional e `priority` inteira opcional. Mods são ordenados por prioridade crescente e, em empate, pela ordem de montagem; a resolução percorre o resultado de trás para frente. A raiz de dados extraídos é fallback depois dos mods e os bytes do cartucho permanecem como fallback final. A normalização de caminhos é compartilhada com o parser FNT. Links simbólicos que saiam da raiz são recusados e streams de arquivo são mantidos abertos por handle.
 
-O serviço integrado atende abertura por caminho, File ID e extensão FAT completa. NARC com overrides de membros é reconstruído e servido por esses mesmos caminhos; faixas estritas por offset continuam usando os bytes físicos da ROM. A configuração chega até `NitroFsArchiveSession::new_with_vfs`, mas a aplicação ainda precisa escolher e persistir as roots no bootstrap.
+O serviço integrado atende abertura por caminho, File ID e extensão FAT completa. NARC com overrides de membros é reconstruído e servido por esses mesmos caminhos; faixas estritas por offset continuam usando os bytes físicos da ROM. A raiz de dados e os mods iniciais chegam pelo bootstrap, e `NitroFsFileRegistry` expõe operações para montar, desmontar e limpar mods e substituir a raiz de dados durante a sessão.
 
 Os testes sintéticos cobrem precedência por prioridade e ordem de montagem, substituição de arquivo base, substituição e adição de membros NARC, membro duplicado, índice fora do limite BTAF, rejeição de caminhos que escapam da raiz, recusa de manifesto por link simbólico externo em Unix e leitura mesclada por caminho/File ID/faixa FAT completa com preservação de subfaixas físicas da ROM.
 
-**Ainda não implementado:** montagem/desmontagem dinâmica e invalidação do cache após mudança de roots, ferramenta/UI de mods, formatos legíveis/conversores, archive guest arbitrário e ABI C. O cache de NARC atual usa referências fracas enquanto os arquivos permanecem abertos e as roots não mudam dentro de uma sessão.
+**Ainda não implementado:** ferramenta/UI de mods, instalação/atualização de pacotes, formatos legíveis/conversores, archive guest arbitrário, integração completa com as tabelas de archives e ABI C. A montagem/desmontagem dinâmica invalida o cache para novas aberturas; handles antigos mantêm as imagens e streams já abertos.
 
 ## O que ainda não está implementado
 
@@ -90,12 +90,12 @@ Esta etapa **não** equivale ao módulo FS do NitroSDK e não é suficiente para
 3. Ponte C com as grafias reais dos símbolos usados em Platinum; cada objeto `FSFile` precisará mapear para um `SessionFileHandle`, não para um ponteiro interno do host.
 4. Comportamento completo dos arquivos temporários NTR, diretórios, operações assíncronas e callbacks, caso a closure de boot/sessão exija essas APIs.
 5. Resolução de dados locais por perfil/cache privado, com recuperação de erro e caminhos seguros.
-6. Atualização dinâmica de mounts, invalidação/cache de arquivos mesclados após remount e integração com as tabelas de archives do jogo. A camada de arquivos completos e os overrides de membros NARC estão implementados com tipos, manifesto e empacotador próprios; nada do VFS do Eidos foi copiado.
+6. Integração completa com as tabelas de archives do jogo, archive guest arbitrário e ABI C. A camada de arquivos completos, overrides de membros NARC, montagem/desmontagem de roots e invalidação do cache para novas aberturas estão implementados com tipos, manifesto e empacotador próprios; nada do VFS do Eidos foi copiado.
 7. Integração com a sequência real de `InitSystem` e execução de chamadores C de Platinum.
 
 ## Verificação e estado
 
-Foram adicionados testes sintéticos para leitura parcial, normalização de caminhos, abertura por FAT ID, janelas ROM, arquivo em memória, escrita limitada, recusa de escrita em arquivos de cartucho, seek, EOF, invalidação após fechamento/reutilização de slot e rejeição de handles entre sessões. A cobertura NARC também confere preservação de BTNF, padding de GMIF, substituição de membros, lacunas, expansão do número de membros e limites BTAF.
+Foram adicionados testes sintéticos para leitura parcial, normalização de caminhos, abertura por FAT ID, janelas ROM, arquivo em memória, escrita limitada, recusa de escrita em arquivos de cartucho, seek, EOF, invalidação após fechamento/reutilização de slot e rejeição de handles entre sessões. A cobertura NARC também confere preservação de BTNF, padding de GMIF, substituição de membros, lacunas, expansão do número de membros, limites BTAF, montagem/desmontagem dinâmica e preservação de handles antigos durante mudanças de mod.
 
 A CI mais recente da etapa VFS de arquivos completos aprovou Linux, Windows e Android arm64 (run `46942425855`). A implementação nova de NARC foi enviada depois dessa execução; sua validação específica ainda depende da próxima execução de CI. Não se declara compatibilidade concluída apenas pela existência do código e dos testes.
 
