@@ -537,7 +537,10 @@ mod tests {
 
         let view = image.load_view_into(&mut memory).expect("visão carregada");
         let layout = view.layout();
-        assert_eq!((view.buffer().as_ptr() as usize + layout.fat_offset) % 32, 0);
+        assert_eq!(
+            (view.buffer().as_ptr() as usize + layout.fat_offset) % 32,
+            0
+        );
         assert_eq!(view.fat(), &rom[FAT_OFFSET..FAT_OFFSET + 8]);
         assert_eq!(view.fnt(), &rom[FNT_OFFSET..FNT_OFFSET + 13]);
     }
