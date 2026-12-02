@@ -309,11 +309,10 @@ impl<R: Read + Seek + Send> NitroFsFileRuntime<R> {
 
         let bounded_i32 = i32::try_from(bounded)
             .map_err(|_| NitroFsFileRuntimeError::NegativeLength(requested_length))?;
-        match self.registry.read_file(
-            address,
-            &mut destination[..bounded_length],
-            bounded_i32,
-        ) {
+        match self
+            .registry
+            .read_file(address, &mut destination[..bounded_length], bounded_i32)
+        {
             Ok(bytes_read) => {
                 let bytes_read = u32::try_from(bytes_read).unwrap_or(0);
                 file.prop.word3 = position
