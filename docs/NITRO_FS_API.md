@@ -175,11 +175,37 @@ O probe C da declaração wire mede tamanho, alinhamento e offsets principais de
 
 O novo módulo `arkeon_engine::guest_file` fornece `read_fs_file` e `write_fs_file` sobre `GuestMemoryMap`. Ambos exigem alinhamento de quatro bytes e a região inteira de 0x48 bytes; gravação não altera parte de um objeto quando a extensão não cabe. Nenhum token em `arc`, links, filas ou argumentos é desreferenciado ou convertido em ponteiro host.
 
-Continuam pendentes a sincronização desse wire com `NitroFsFileRegistry`, os flags/command/result de cada operação e a ABI C dos símbolos NitroSDK. Este módulo prepara a passagem segura de estado, mas não abre/fecha arquivos por si só.
+O módulo de acesso ao wire não abre nem fecha arquivos sozinho. A sincronização funcional com os handles foi acrescentada em `arkeon_engine::nitro_fs_file_runtime::NitroFsFileRuntime`, descrita a seguir.
+
+## Runtime Rust de FSFile: operações síncronas
+
+Referências de contrato verificadas para esta etapa:
+
+- NitroSDK fixado pelo Platinum: `ntrtwl/NitroSDK@eaae40f199c0a8827947afbc33227b6ba2f9d45c`.
+- Headers: `include/nitro/fs/file.h` e `include/nitro/fs/archive.h`.
+- Implementação oficial consultada: `libraries/fs/src/fs_file.c`, `fs_command.c` e `fs_command_default.c`.
+- Referência de comportamento contínua: Eidos `main@3a1427397ca6de66e07466d2a6e7d52797e23e65`, `docs/files.md`, `docs/boot.md` e a superfície pública de arquivo.
+
+O adaptador próprio `NitroFsFileRuntime` conecta `FsFileWire` a `NitroFsFileRegistry` para o archive ROM principal. A API opera sobre uma instância Rust `&mut FsFileWire`; ela ainda não recebe um ponteiro C ou lê/grava automaticamente a região `GuestMemoryMap`.
+
+Transições já modeladas:
+
+- `init_file`: reproduz `FS_InitFile` do SDK fixado. Limpa links, archive, status, comando e fila; preserva intencionalmente `error`, `prop` e `arg`, campos que a função oficial não zera.
+- `convert_path_to_file_id`: resolve caminho FNT e devolve o par wire `{ arc, file_id }` para o token ROM configurado.
+- `open_file`: fluxo `FS_OpenFile` = resolução do caminho seguida de abertura rápida.
+- `open_file_fast`: abre pelo File ID FAT, registra o handle no registry e popula `prop.file.own_id/top/bottom/pos` com offsets absolutos da imagem. A etapa oficial `OPENFILEFAST` chama internamente `OPENFILEDIRECT`; o comando final que permanece no objeto é portanto `FS_COMMAND_OPENFILEDIRECT`, e os três argumentos refletem top, bottom e índice.
+- `read_file`: reflete `FSReadFileInfo` (token de destino, comprimento original e comprimento limitado), marca operação síncrona, preserva leitura curta no EOF e avança o cursor absoluto.
+- `seek_file`: ajusta diretamente `prop.file.pos`, com base em top, posição atual ou bottom e clamp ao intervalo do arquivo. Como no NitroSDK, não envia um comando nem altera command/stat/error.
+- `get_length/get_position`: consultam os helpers inline sobre os campos absolutos wire.
+- `close_file`: fecha o handle e limpa archive, comando e flags IS_FILE/IS_DIR, preservando a extensão no union prop.
+
+Os resultados e bits de estado são os valores do SDK fixado: SUCCESS, FAILURE e BUSY; BUSY, SYNC, ASYNC, CANCEL, OPERATING, IS_FILE e IS_DIR. Os testes usam apenas ROM sintética e verificam preservação de campos de `FS_InitFile`, path→ID, offsets FAT absolutos, encadeamento FAST→DIRECT, leitura curta/EOF, seek/clamp, fechamento e recusas de estado/archive não suportados.
+
+**Escopo que ainda não está concluído:** não há símbolos C exportados (`FS_InitFile`, `FS_OpenFile`, `FS_OpenFileFast`, `FS_ReadFile`, `FS_SeekFile`, `FS_CloseFile` etc.); o adaptador usa somente um token ROM configurado, não archives arbitrários; `FS_OpenFileDirect` público, escrita, arquivos temporários através do wire, cancelamento, filas/threads e I/O assíncrono ainda não foram ligados. A sincronização com `GuestMemoryMap`/objeto C e a conversão de erros para BOOL/`s32` pertencem à próxima fronteira FFI. Isso não inicializa NitroFS por si só nem comprova um boot de Platinum.
 
 ## Limite de ABI
 
-O registry Rust não desreferencia ponteiros FSFile. A leitura/gravação de seus bytes ocorre somente por `guest_file` e `GuestMemoryMap`, com intervalo e alinhamento validados. O wire `FSFileID` de oito bytes tem representação Rust `#[repr(C)]` e declaração C com asserts de tamanho/alinhamento/offsets. O `FsFileWire` de 0x48 bytes agora tem codec Rust e verificação cruzada de layout contra a declaração wire C do Arkeon. Ainda não há símbolos C NitroSDK que encaminhem conversão de caminho ou abertura por ID. O probe mede apenas o modelo de compatibilidade do Arkeon, não a equivalência binária com os headers externos do SDK.
+O registry Rust não desreferencia ponteiros FSFile. O adaptador `NitroFsFileRuntime` atualiza um valor `FsFileWire` recebido por referência Rust; `guest_file` oferece leitura/gravação separada por `GuestMemoryMap`, com intervalo e alinhamento validados. A conexão entre a região guest, o wire e o runtime ainda não foi automatizada por uma borda C. O wire `FSFileID` de oito bytes tem representação Rust `#[repr(C)]` e declaração C com asserts de tamanho/alinhamento/offsets. O `FsFileWire` de 0x48 bytes tem codec Rust e verificação cruzada de layout contra a declaração wire C própria do Arkeon. Ainda não há símbolos C NitroSDK exportados. O probe C mede o modelo próprio do Arkeon, não substitui a execução do probe externo contra o checkout NitroSDK fixado.
 
 A revisão NitroSDK fixada pelo build de Platinum declara `FSFile` no header `include/nitro/fs/file.h`; o probe externo `scripts/probe_nitrosdk_fs_layout.sh` existe, mas ainda não foi executado neste ambiente porque não há checkout local validado do SDK. O tamanho 0x48 citado pelo Eidos para Black/White é uma referência auxiliar, não a prova do layout de Platinum. O campo `dummyAC` em `src/overlay005/bdhc.c` também não é usado como prova de tamanho.
 
@@ -194,6 +220,9 @@ O helper wire `FS_GetAttachedArchive` atualmente converte o token u32 em ponteir
 - implementar o caminho assíncrono usado pelos overlays e sua espera conforme Nitro OS;
 - conectar o serviço ao VFS privado/mods quando essa camada existir;
 - sincronizar o `FsFileWire` mapeado em memória guest com o `NitroFsFileRegistry` (status, comando, resultado, extensão e cursor) em transições de open/read/seek/close;
-- ligar a sessão Rust aos símbolos C NitroSDK e exportar os adaptadores de arquivo; manter a validação Windows/Linux/Android arm64 verde a cada etapa.
+- ligar automaticamente `FsFileWire` às leituras/gravações da região guest e ao endereço `FSFile` da aplicação, sem dereferenciar tokens guest como ponteiros host;
+- exportar a borda C original para `FS_InitFile`, `FS_OpenFile`, `FS_OpenFileFast`, `FS_ReadFile`, `FS_SeekFile`, `FS_GetLength`, `FS_GetPosition` e `FS_CloseFile`, mapeando `Result` para BOOL/`s32` conforme cada assinatura;
+- implementar `FS_OpenFileDirect` público, escrita/arquivo em memória, estado ocupado/cancelamento, archives arbitrários, filas de comando e I/O assíncrono usado por overlays;
+- manter a validação Windows/Linux/Android arm64 verde a cada etapa.
 
 A implementação nesta etapa é código novo do Arkeon. Eidos é a referência de comportamento, não fonte de código, assets ou subsistemas.
