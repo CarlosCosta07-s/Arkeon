@@ -1252,9 +1252,9 @@ mod tests {
 
         assert!(matches!(
             NitroFs::open(Cursor::new(image)),
-            Err(NitroFsError::InvalidTableRange {
-                table: "FNT/FAT sobrepostas",
-                ..
+            Err(NitroFsError::OverlappingTables {
+                first: "FNT",
+                second: "FAT",
             })
         ));
     }
