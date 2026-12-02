@@ -12,7 +12,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use arkeon_cartridge::{NitroFs, NitroFsError};
 
 use crate::nitro_fs_file_registry::{NitroFsFileRegistry, NitroFsFileRegistryError};
-use crate::nitro_fs_tables::{NitroFsLoadedTables, NitroFsTableError, NitroFsTableImage};
+use crate::nitro_fs_tables::{
+    NitroFsLoadedTables, NitroFsTableError, NitroFsTableImage, NitroFsTableView,
+};
 
 /// Erros encontrados ao montar a sessão NitroFS hospedeira.
 #[derive(Debug)]
@@ -194,6 +196,27 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         Ok(loaded)
     }
 
+    /// Carrega FAT/FNT e devolve uma visão que mantém emprestado o buffer do chamador.
+    ///
+    /// A memória não é retida como ponteiro dentro do runtime. Enquanto a visão
+    /// estiver viva, o borrow impede que o chamador altere o buffer.
+    pub fn load_table_view_into<'b>(
+        &self,
+        memory: &'b mut [u8],
+    ) -> Result<NitroFsTableView<'b>, NitroFsRuntimeError> {
+        if !self.is_initialized() {
+            return Err(NitroFsRuntimeError::NotInitialized);
+        }
+        let view = self.tables.load_view_into(memory).ok_or(
+            NitroFsRuntimeError::TableBufferTooSmall {
+                required: usize::try_from(self.tables.required_size()).unwrap_or(usize::MAX),
+                available: memory.len(),
+            },
+        )?;
+        self.lock_state().loaded_tables = Some(view.layout());
+        Ok(view)
+    }
+
     /// Metadados do último FS_LoadTable concluído nesta sessão.
     #[must_use]
     pub fn loaded_tables(&self) -> Option<NitroFsLoadedTables> {
@@ -315,6 +338,43 @@ mod tests {
             })
         ));
         assert_eq!(table_memory, before);
+    }
+
+    #[test]
+    fn borrowed_table_view_keeps_fat_and_fnt_in_the_caller_buffer() {
+        let mut reader = Cursor::new(synthetic_rom());
+        let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+        runtime.init(1).expect("FS_Init");
+        let mut memory = vec![0xEE; 64];
+
+        {
+            let view = runtime
+                .load_table_view_into(&mut memory)
+                .expect("visão emprestada");
+            assert_eq!(view.fat().len(), 8);
+            assert_eq!(view.fnt().len(), 13);
+            assert_eq!(view.layout(), runtime.loaded_tables().unwrap());
+            assert_eq!(view.fat()[..8], [0x00, 0x02, 0x00, 0x00, 0x04, 0x02, 0x00, 0x00]);
+        }
+
+        assert_eq!(runtime.loaded_tables().unwrap().fat_size, 8);
+    }
+
+    #[test]
+    fn borrowed_table_view_rejects_a_small_buffer_without_mutation() {
+        let mut reader = Cursor::new(synthetic_rom());
+        let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+        runtime.init(1).expect("FS_Init");
+        let mut memory = vec![0x5A; 63];
+
+        assert!(matches!(
+            runtime.load_table_view_into(&mut memory),
+            Err(NitroFsRuntimeError::TableBufferTooSmall {
+                required: 64,
+                available: 63,
+            })
+        ));
+        assert!(memory.iter().all(|byte| *byte == 0x5A));
     }
 
     #[test]
