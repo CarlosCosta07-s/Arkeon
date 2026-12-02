@@ -41,11 +41,9 @@ pub struct GuestAddressRange {
 impl GuestAddressRange {
     /// Cria um intervalo e rejeita qualquer extensão além do espaço guest.
     pub fn new(start: GuestAddress, length: usize) -> Result<Self, GuestMemoryError> {
-        let length = u64::try_from(length).map_err(|_| {
-            GuestMemoryError::AddressRangeOverflow {
-                start,
-                length: u64::MAX,
-            }
+        let length = u64::try_from(length).map_err(|_| GuestMemoryError::AddressRangeOverflow {
+            start,
+            length: u64::MAX,
         })?;
         let end_exclusive = u64::from(start.get())
             .checked_add(length)
@@ -295,19 +293,18 @@ impl<'a> GuestMemoryMap<'a> {
         let range = GuestAddressRange::new(guest_address, destination.len())?;
         let region_index = self.resolve_region(range)?;
         let region = &self.regions[region_index];
-        let offset = usize::try_from(
-            u64::from(guest_address.get()) - u64::from(region.range.start.get()),
-        )
-        .map_err(|_| GuestMemoryError::AddressRangeOverflow {
-            start: guest_address,
-            length: range.len(),
-        })?;
-        let end = offset
-            .checked_add(destination.len())
-            .ok_or(GuestMemoryError::AddressRangeOverflow {
+        let offset =
+            usize::try_from(u64::from(guest_address.get()) - u64::from(region.range.start.get()))
+                .map_err(|_| GuestMemoryError::AddressRangeOverflow {
+                    start: guest_address,
+                    length: range.len(),
+                })?;
+        let end = offset.checked_add(destination.len()).ok_or(
+            GuestMemoryError::AddressRangeOverflow {
                 start: guest_address,
                 length: range.len(),
-            })?;
+            },
+        )?;
         destination.copy_from_slice(&region.bytes[offset..end]);
         Ok(())
     }
@@ -353,19 +350,19 @@ impl<'a> GuestMemoryMap<'a> {
         let range = GuestAddressRange::new(guest_address, source.len())?;
         let region_index = self.resolve_region(range)?;
         let region = &mut self.regions[region_index];
-        let offset = usize::try_from(
-            u64::from(guest_address.get()) - u64::from(region.range.start.get()),
-        )
-        .map_err(|_| GuestMemoryError::AddressRangeOverflow {
-            start: guest_address,
-            length: range.len(),
-        })?;
-        let end = offset
-            .checked_add(source.len())
-            .ok_or(GuestMemoryError::AddressRangeOverflow {
-                start: guest_address,
-                length: range.len(),
-            })?;
+        let offset =
+            usize::try_from(u64::from(guest_address.get()) - u64::from(region.range.start.get()))
+                .map_err(|_| GuestMemoryError::AddressRangeOverflow {
+                    start: guest_address,
+                    length: range.len(),
+                })?;
+        let end =
+            offset
+                .checked_add(source.len())
+                .ok_or(GuestMemoryError::AddressRangeOverflow {
+                    start: guest_address,
+                    length: range.len(),
+                })?;
         region.bytes[offset..end].copy_from_slice(source);
         Ok(())
     }
