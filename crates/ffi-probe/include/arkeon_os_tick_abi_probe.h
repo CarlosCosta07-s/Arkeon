@@ -27,4 +27,10 @@ uint16_t OS_GetTickLo(void);
 
 int32_t arkeon_os_tick_probe_read(ArkeonOsTickProbeResult *result);
 
+/* NitroSDK IRQ check-flag signatures used by the compatibility fixture. */
+void OS_SetIrqCheckFlag(uint32_t intr);
+void OS_WaitIrq(int32_t clear, uint32_t irq_flags);
+void arkeon_os_irq_probe_signal(uint32_t mask);
+void arkeon_os_irq_probe_wait(int32_t clear, uint32_t mask);
+
 #endif
