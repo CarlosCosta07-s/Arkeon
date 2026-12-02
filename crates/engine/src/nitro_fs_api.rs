@@ -176,6 +176,18 @@ impl<R: Read + Seek + Send> NitroFileApi<R> {
         i32::try_from(bytes_read).map_err(|_| NitroFileApiError::TransferCountOverflow(bytes_read))
     }
 
+    /// Lê uma faixa absoluta e validada da imagem ROM.
+    ///
+    /// Este acesso serve ao backend de FSArchive, não a um handle FSFile:
+    /// percorre o espaço bruto do cartucho e não aplica resolução de mods/VFS.
+    pub fn read_rom_image_range(
+        &self,
+        offset: u32,
+        destination: &mut [u8],
+    ) -> Result<(), SessionFileSystemError> {
+        self.files.read_rom_image_range(offset, destination)
+    }
+
     /// Escreve até o limite de um arquivo temporário em memória.
     ///
     /// Arquivos originados do cartucho permanecem somente leitura.
