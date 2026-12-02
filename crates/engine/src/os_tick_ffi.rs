@@ -44,6 +44,10 @@ impl GlobalOsTick {
 
 static GLOBAL_OS_TICK: OnceLock<Mutex<GlobalOsTick>> = OnceLock::new();
 
+fn low_word(tick: u64) -> u16 {
+    u16::try_from(tick & u64::from(u16::MAX)).unwrap_or_default()
+}
+
 fn global_state() -> MutexGuard<'static, GlobalOsTick> {
     GLOBAL_OS_TICK
         .get_or_init(|| Mutex::new(GlobalOsTick::default()))
@@ -77,7 +81,7 @@ pub extern "C" fn OS_IsTickAvailable() -> i32 {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_GetTickLo() -> u16 {
-    u16::try_from(global_state().get_tick() & u64::from(u16::MAX)).unwrap_or_default()
+    low_word(global_state().get_tick())
 }
 
 /// Retorna o tick global como inteiro sem sinal de 64 bits.
@@ -101,7 +105,13 @@ pub fn uninitialized_os_tick_read_count() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{GlobalOsTick, OS_GetTick, OS_GetTickLo, OS_InitTick, OS_IsTickAvailable};
+    use super::{GlobalOsTick, OS_GetTick, OS_GetTickLo, OS_InitTick, OS_IsTickAvailable, low_word};
+
+    #[test]
+    fn low_word_extracts_the_lower_sixteen_bits() {
+        assert_eq!(low_word(0x0123_4567_89AB_CDEF), 0xCDEF);
+        assert_eq!(low_word(u64::MAX), u16::MAX);
+    }
 
     #[test]
     fn local_service_models_init_available_and_monotonic_get() {
@@ -123,9 +133,8 @@ mod tests {
 
         let first = OS_GetTick();
         let second = OS_GetTick();
-        let low = OS_GetTickLo();
+        let _low = OS_GetTickLo();
         assert!(second >= first);
-        assert!(low <= u16::MAX);
     }
 
     #[test]
