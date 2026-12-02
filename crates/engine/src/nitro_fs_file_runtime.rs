@@ -636,8 +636,10 @@ mod tests {
         assert_eq!(file, before);
 
         let uninitialized = FsFileAddress::new(FILE_ADDRESS + 4).unwrap();
-        let mut other = FsFileWire::default();
-        other.command = FS_COMMAND_INVALID;
+        let mut other = FsFileWire {
+            command: FS_COMMAND_INVALID,
+            ..FsFileWire::default()
+        };
         assert!(matches!(
             runtime.open_file_fast(uninitialized, &mut other, ROM_ARCHIVE_TOKEN, 0),
             Err(NitroFsFileRuntimeError::Registry(
