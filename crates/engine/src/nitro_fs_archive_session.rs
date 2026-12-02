@@ -469,6 +469,10 @@ mod tests {
     use crate::nitro_fs_file_registry::{
         FsFileAddress, NitroFsFileRegistryError,
     };
+    use arkeon_ds_services::{
+        ArenaId, HeapId, OsArenaError, OsArenaId, OsArenaManager, PlatinumHeapInitLayout,
+        PlatinumHeapRuntime, PlatinumHeapSystem, PlatinumHeapTableState,
+    };
 
     use super::{NitroFsArchiveSession, NitroFsArchiveSessionError};
 
@@ -520,6 +524,28 @@ mod tests {
         let session =
             NitroFsArchiveSession::new(reader, Arc::clone(&registry)).expect("sessão NitroFS");
         (session, registry)
+    }
+
+    fn platinum_heap_runtime() -> PlatinumHeapRuntime {
+        let mut backend = PlatinumHeapSystem::new(64).expect("backend de heaps");
+        backend
+            .add_arena(ArenaId::new(0), 16 * 1024)
+            .expect("arena do heap raiz");
+        backend
+            .create_root_heap(HeapId::new(1), ArenaId::new(0), 16 * 1024)
+            .expect("heap raiz");
+
+        let layout = PlatinumHeapInitLayout::calculate_for_pointer_size(1, 30, 0, 4)
+            .expect("layout de Heap_InitSystem");
+        let tables = PlatinumHeapTableState::initialize(layout, &[HeapId::new(1)])
+            .expect("tabelas de heaps");
+
+        let mut os_arenas = OsArenaManager::new();
+        os_arenas
+            .add_arena(OsArenaId::Main, 4096, 256)
+            .expect("Main Arena");
+        PlatinumHeapRuntime::new_with_os_arenas(backend, tables, os_arenas)
+            .expect("runtime com Main Arena")
     }
 
     #[test]
@@ -646,6 +672,116 @@ mod tests {
                 FsArchiveRegistryError::ArchiveNotRegistered
             ))
         ));
+    }
+
+    #[test]
+    fn loads_and_unloads_tables_from_the_shared_platinum_main_arena() {
+        let (mut session, _) = session();
+        let mut heaps = platinum_heap_runtime();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+        let loaded = session
+            .load_tables_from_main_arena(&mut heaps)
+            .expect("FAT/FNT na Main Arena");
+        let reservation = session.main_arena_table_reservation().expect("reserva Main");
+        assert_eq!(reservation.arena(), OsArenaId::Main);
+        assert_eq!(reservation.side(), crate::os_arena::OsArenaSide::Low);
+        assert_eq!(reservation.size(), loaded.required_size);
+        assert_eq!(reservation.offset() % 32, 0);
+
+        let (fat, fnt_names) = heaps
+            .with_os_arena_reservation(reservation, |memory| {
+                (
+                    memory[loaded.fat_range()].to_vec(),
+                    memory[loaded.fnt_range()][8..13].to_vec(),
+                )
+            })
+            .expect("ler o backing compartilhado");
+        assert_eq!(fat, [0x00, 0x02, 0x00, 0x00, 0x04, 0x02, 0x00, 0x00]);
+        assert_eq!(fnt_names, [3, b'a', b'.', b'b', 0]);
+
+        assert!(matches!(
+            session.unload_tables(),
+            Err(NitroFsArchiveSessionError::MainArenaReservationStillActive)
+        ));
+        assert_eq!(
+            session
+                .unload_tables_from_main_arena(&mut heaps)
+                .expect("liberar FAT/FNT"),
+            Some(loaded)
+        );
+        assert_eq!(session.main_arena_table_reservation(), None);
+        assert_eq!(session.loaded_tables(), None);
+        assert_eq!(
+            heaps.os_arena_stats(OsArenaId::Main).unwrap().low_allocation_count(),
+            1
+        );
+
+        session.unregister_main_rom().unwrap();
+    }
+
+    #[test]
+    fn failed_lifo_table_unload_preserves_runtime_metadata_and_reservation() {
+        let (mut session, _) = session();
+        let mut heaps = platinum_heap_runtime();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+        let loaded = session
+            .load_tables_from_main_arena(&mut heaps)
+            .expect("FAT/FNT na Main Arena");
+        let table_reservation = session.main_arena_table_reservation().unwrap();
+        let later = heaps
+            .reserve_os_arena_low(OsArenaId::Main, 64, 16)
+            .expect("reserva posterior");
+
+        assert!(matches!(
+            session.unload_tables_from_main_arena(&mut heaps),
+            Err(NitroFsArchiveSessionError::Heap(
+                PlatinumHeapRuntimeError::OsArena(OsArenaError::ReleaseOutOfOrder {
+                    arena: OsArenaId::Main,
+                    side: crate::os_arena::OsArenaSide::Low,
+                })
+            ))
+        ));
+        assert_eq!(session.main_arena_table_reservation(), Some(table_reservation));
+        assert_eq!(session.loaded_tables(), Some(loaded));
+
+        heaps.release_os_arena_reservation(later).unwrap();
+        assert_eq!(
+            session
+                .unload_tables_from_main_arena(&mut heaps)
+                .expect("unload após liberar a reserva posterior"),
+            Some(loaded)
+        );
+        session.unregister_main_rom().unwrap();
+    }
+
+    #[test]
+    fn borrowed_table_view_keeps_archive_lease_until_the_view_is_dropped() {
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+        let mut memory = vec![0xAA; 64];
+        let view = session
+            .load_table_view_into(&mut memory)
+            .expect("visão FAT/FNT com lease");
+
+        assert_eq!(view.fat().len(), 8);
+        assert_eq!(view.fnt().len(), 13);
+        assert!(matches!(
+            session.unload_tables(),
+            Err(NitroFsArchiveSessionError::ArchiveLeasesRemain { count: 1 })
+        ));
+        drop(view);
+
+        session.unload_tables().unwrap();
+        session.unregister_main_rom().unwrap();
     }
 
     #[test]
