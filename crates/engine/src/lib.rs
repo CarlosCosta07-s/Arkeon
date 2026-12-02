@@ -15,7 +15,7 @@ use std::num::NonZeroU64;
 use arkeon_pokeplatinum::{CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError};
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
-use crate::os_tick::{OsTickClock, OsTickClockError};
+use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
 
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,6 +200,21 @@ impl GameRuntime {
             .map_err(GameRuntimeError::InvalidOsTickSample)
     }
 
+    /// Inicializa o contador OS tick usando a origem monotônica do host.
+    ///
+    /// Representa o ponto de inicialização equivalente a `OS_InitTick`.
+    pub fn initialize_os_tick_clock(&mut self, source: &HostMonotonicClock) {
+        self.os_tick_clock.start(source.elapsed_nanos());
+    }
+
+    /// Amostra o contador OS tick usando a fonte monotônica nativa.
+    pub fn sample_host_os_tick(
+        &mut self,
+        source: &HostMonotonicClock,
+    ) -> Result<u64, GameRuntimeError> {
+        self.sample_os_tick(source.elapsed_nanos())
+    }
+
     /// Retorna o último tick DS aceito pelo runtime.
     #[must_use]
     pub const fn os_tick(&self) -> Option<u64> {
@@ -249,6 +264,14 @@ impl GameRuntime {
     ) -> Result<Vec<AlarmEvent>, GameRuntimeError> {
         let now = self.sample_os_tick(monotonic_nanos)?;
         Ok(self.alarm_queue.poll_due(now))
+    }
+
+    /// Atualiza o tick pela fonte monotônica nativa e retira os alarmes vencidos.
+    pub fn poll_due_alarms_from_host(
+        &mut self,
+        source: &HostMonotonicClock,
+    ) -> Result<Vec<AlarmEvent>, GameRuntimeError> {
+        self.poll_due_alarms(source.elapsed_nanos())
     }
 
     /// Quantidade de alarmes ativos na fila do runtime.
@@ -423,7 +446,7 @@ mod tests {
 
     use super::{
         CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
-        InvalidTransition, OsTickClockError,
+        HostMonotonicClock, InvalidTransition, OsTickClockError,
     };
     use arkeon_pokeplatinum::{PlayerSaveView, PlayerSaveViewError, player_save_layout};
 
@@ -495,6 +518,30 @@ mod tests {
             ))
         );
         assert_eq!(runtime.os_tick(), Some(0));
+    }
+
+    #[test]
+    fn runtime_uses_the_native_monotonic_source_for_os_ticks() {
+        let source = HostMonotonicClock::new();
+        let mut runtime = GameRuntime::new();
+
+        runtime.initialize_os_tick_clock(&source);
+        assert_eq!(runtime.os_tick(), Some(0));
+
+        let sampled = runtime.sample_host_os_tick(&source).unwrap();
+        assert!(sampled >= 0);
+    }
+
+    #[test]
+    fn runtime_can_poll_alarms_directly_from_the_host_clock() {
+        let source = HostMonotonicClock::new();
+        let mut runtime = GameRuntime::new();
+        runtime.initialize_os_tick_clock(&source);
+        let id = runtime.schedule_alarm_after(0).unwrap();
+
+        let events = runtime.poll_due_alarms_from_host(&source).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].id(), id);
     }
 
     #[test]
