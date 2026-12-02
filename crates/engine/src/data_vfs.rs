@@ -739,9 +739,9 @@ mod tests {
         assert_eq!(base, b"NEW-BASE");
         assert_eq!(layers.member_overrides.len(), 2);
         assert_eq!(layers.member_overrides[0].index, 1);
-        assert_eq!(layers.member_overrides[0].bytes, b"new-member");
+        assert_eq!(layers.member_overrides[0].bytes.as_slice(), b"new-member");
         assert_eq!(layers.member_overrides[1].index, 2);
-        assert_eq!(layers.member_overrides[1].bytes, b"added-member");
+        assert_eq!(layers.member_overrides[1].bytes.as_slice(), b"added-member");
     }
 
     #[test]
