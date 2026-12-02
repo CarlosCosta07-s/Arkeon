@@ -8,6 +8,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
+use std::path::Path;
 
 use arkeon_pokeplatinum::FS_SEEK_SET;
 
@@ -297,6 +298,55 @@ impl<'reader, 'guest, R: Read + Seek + Send> NitroFsGuestContext<'reader, 'guest
         &mut self.memory
     }
 
+    /// Monta uma raiz de mod para novas aberturas nesta sessão.
+    ///
+    /// Arquivos já abertos mantêm o conteúdo que receberam no momento da abertura.
+    /// O archive ROM precisa estar registrado antes de alterar as raízes do VFS.
+    pub fn add_mod_root(
+        &self,
+        root: impl AsRef<Path>,
+    ) -> Result<(), NitroFsGuestContextError> {
+        self.session
+            .with_files(|files| files.add_mod_root(root))?
+            .map_err(NitroFsArchiveSessionError::from)?;
+        Ok(())
+    }
+
+    /// Desmonta uma raiz de mod e informa se ela estava montada.
+    pub fn remove_mod_root(
+        &self,
+        root: impl AsRef<Path>,
+    ) -> Result<bool, NitroFsGuestContextError> {
+        let removed = self
+            .session
+            .with_files(|files| files.remove_mod_root(root))?
+            .map_err(NitroFsArchiveSessionError::from)?;
+        Ok(removed)
+    }
+
+    /// Desmonta todas as raízes de mod; handles já abertos continuam válidos.
+    pub fn clear_mod_roots(&self) -> Result<usize, NitroFsGuestContextError> {
+        Ok(self
+            .session
+            .with_files(|files| files.clear_mod_roots())?)
+    }
+
+    /// Substitui a raiz de dados extraídos aplicada às próximas aberturas.
+    pub fn set_data_root(
+        &self,
+        root: Option<&Path>,
+    ) -> Result<(), NitroFsGuestContextError> {
+        self.session
+            .with_files(|files| files.set_data_root(root))?
+            .map_err(NitroFsArchiveSessionError::from)?;
+        Ok(())
+    }
+
+    /// Quantidade de raízes de mod montadas na sessão.
+    pub fn mod_count(&self) -> Result<usize, NitroFsGuestContextError> {
+        Ok(self.session.with_files(|files| files.mod_count())?)
+    }
+
     /// Consulta o estado da sessão NitroFS mantida pelo contexto.
     #[must_use]
     pub fn session(&self) -> &NitroFsArchiveSession<'reader, R> {
@@ -306,17 +356,55 @@ impl<'reader, 'guest, R: Read + Seek + Send> NitroFsGuestContext<'reader, 'guest
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::io::Cursor;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     use arkeon_cartridge::crc16_nintendo_ds;
     use arkeon_pokeplatinum::{FS_ARCHIVE_WIRE_SIZE, FS_FILE_WIRE_SIZE, FS_SEEK_SET};
 
     use crate::guest_memory::{GuestAddress, GuestMemoryMap};
+    use crate::data_vfs::DataVfs;
     use crate::nitro_fs_archive_registry::{FsArchiveTokenRegistry, GuestArchiveToken};
     use crate::nitro_fs_archive_session::NitroFsArchiveSession;
 
     use super::NitroFsGuestContext;
+
+    static NEXT_TEST_ROOT_ID: AtomicU64 = AtomicU64::new(1);
+
+    struct TestRoot(PathBuf);
+
+    impl TestRoot {
+        fn new(label: &str) -> Self {
+            let id = NEXT_TEST_ROOT_ID.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "arkeon-guest-context-{label}-{}-{id}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("criar raiz temporária de teste");
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+
+        fn write(&self, relative: &str, bytes: &[u8]) {
+            let path = self.0.join(relative);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).expect("criar diretório temporário");
+            }
+            fs::write(path, bytes).expect("escrever arquivo de teste");
+        }
+    }
+
+    impl Drop for TestRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
         bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
@@ -354,6 +442,173 @@ mod tests {
         let crc = crc16_nintendo_ds(&image[..0x15E]);
         write_u16(&mut image, 0x15E, crc);
         image
+    }
+
+    #[test]
+    fn context_mod_mounts_affect_new_guest_opens_without_changing_open_files() {
+        let first_mod = TestRoot::new("first");
+        first_mod.write("a.b", b"FIRST");
+        let second_mod = TestRoot::new("second");
+        second_mod.write("a.b", b"SECOND");
+
+        let mut vfs = DataVfs::empty();
+        vfs.add_mod_root(first_mod.path())
+            .expect("montar primeiro mod");
+
+        let mut reader = Cursor::new(synthetic_rom());
+        let session = NitroFsArchiveSession::new_with_vfs(
+            &mut reader,
+            Arc::new(FsArchiveTokenRegistry::new()),
+            vfs,
+        )
+        .expect("criar sessão com VFS");
+
+        let archive_address = GuestAddress::new(0x0200_0000);
+        let first_file_address = GuestAddress::new(0x0200_0100);
+        let second_file_address = GuestAddress::new(0x0200_0180);
+        let path_address = GuestAddress::new(0x0200_0300);
+        let buffer_address = GuestAddress::new(0x0200_0400);
+
+        let mut archive_backing = [0_u8; FS_ARCHIVE_WIRE_SIZE];
+        let mut first_file_backing = [0_u8; FS_FILE_WIRE_SIZE];
+        let mut second_file_backing = [0_u8; FS_FILE_WIRE_SIZE];
+        let mut path_backing = *b"ROM:/A.B\\0";
+        let mut buffer_backing = [0_u8; 8];
+
+        let mut memory = GuestMemoryMap::new();
+        memory
+            .map_region(archive_address, &mut archive_backing)
+            .unwrap();
+        memory
+            .map_region(first_file_address, &mut first_file_backing)
+            .unwrap();
+        memory
+            .map_region(second_file_address, &mut second_file_backing)
+            .unwrap();
+        memory.map_region(path_address, &mut path_backing).unwrap();
+        memory
+            .map_region(buffer_address, &mut buffer_backing)
+            .unwrap();
+
+        let token = GuestArchiveToken::new(archive_address.get()).unwrap();
+        let mut context = NitroFsGuestContext::new(session, memory);
+        context.init(1).expect("FS_Init");
+        context
+            .register_main_rom(token)
+            .expect("registrar archive rom");
+
+        assert_eq!(context.mod_count().expect("contar mods"), 1);
+        context
+            .init_file(first_file_address)
+            .expect("inicializar primeiro FSFile");
+        assert!(
+            context
+                .open_file_path(first_file_address, path_address)
+                .expect("abrir arquivo do primeiro mod")
+        );
+
+        context
+            .add_mod_root(second_mod.path())
+            .expect("montar segundo mod");
+        assert_eq!(context.mod_count().expect("contar mods"), 2);
+        context
+            .init_file(second_file_address)
+            .expect("inicializar segundo FSFile");
+        assert!(
+            context
+                .open_file_path(second_file_address, path_address)
+                .expect("abrir arquivo do segundo mod")
+        );
+
+        assert_eq!(
+            context
+                .read_file(first_file_address, buffer_address, 8)
+                .expect("ler handle aberto antes da alteração"),
+            5
+        );
+        let mut observed = [0_u8; 8];
+        context
+            .memory()
+            .read(buffer_address, &mut observed)
+            .expect("ler buffer guest");
+        assert_eq!(&observed[..5], b"FIRST");
+
+        assert_eq!(
+            context
+                .read_file(second_file_address, buffer_address, 8)
+                .expect("ler handle aberto depois da alteração"),
+            6
+        );
+        context
+            .memory()
+            .read(buffer_address, &mut observed)
+            .expect("ler buffer guest atualizado");
+        assert_eq!(&observed[..6], b"SECOND");
+
+        context
+            .close_file(first_file_address)
+            .expect("fechar primeiro FSFile");
+        context
+            .close_file(second_file_address)
+            .expect("fechar segundo FSFile");
+
+        assert!(
+            context
+                .remove_mod_root(second_mod.path())
+                .expect("desmontar segundo mod")
+        );
+        assert_eq!(context.mod_count().expect("contar mods restantes"), 1);
+
+        assert!(
+            context
+                .open_file_direct(first_file_address, token, 0x200, 0x204, 0)
+                .expect("abrir extensão FAT completa com FS_OpenFileDirect")
+        );
+        assert_eq!(
+            context
+                .read_file(first_file_address, buffer_address, 8)
+                .expect("ler override via abertura direta"),
+            5
+        );
+        context
+            .memory()
+            .read(buffer_address, &mut observed)
+            .expect("ler conteúdo do override direto");
+        assert_eq!(&observed[..5], b"FIRST");
+        context
+            .close_file(first_file_address)
+            .expect("fechar abertura direta");
+
+        assert_eq!(
+            context
+                .clear_mod_roots()
+                .expect("limpar raízes de mods"),
+            1
+        );
+        assert_eq!(context.mod_count().expect("confirmar VFS limpo"), 0);
+        assert!(
+            context
+                .open_file_path(second_file_address, path_address)
+                .expect("reabrir arquivo original")
+        );
+        assert_eq!(
+            context
+                .read_file(second_file_address, buffer_address, 8)
+                .expect("ler conteúdo do cartucho"),
+            4
+        );
+        context
+            .memory()
+            .read(buffer_address, &mut observed)
+            .expect("ler conteúdo original");
+        assert_eq!(&observed[..4], b"DATA");
+        context
+            .close_file(second_file_address)
+            .expect("fechar arquivo original");
+
+        context
+            .unregister_main_rom()
+            .expect("desregistrar archive ROM");
     }
 
     #[test]
