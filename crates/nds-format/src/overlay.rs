@@ -82,6 +82,88 @@ impl NdsOverlayEntry {
     }
 }
 
+/// Payload lido da FAT e opcionalmente expandido, sem ser mapeado para RAM.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NdsOverlayPayload {
+    processor: OverlayProcessor,
+    entry: NdsOverlayEntry,
+    stored_size: u32,
+    bytes: Vec<u8>,
+    was_decompressed: bool,
+    matches_declared_ram_size: bool,
+}
+
+impl NdsOverlayPayload {
+    /// Processador dono do overlay.
+    #[must_use]
+    pub const fn processor(&self) -> OverlayProcessor {
+        self.processor
+    }
+
+    /// Metadados originais da entrada de overlay.
+    #[must_use]
+    pub const fn entry(&self) -> &NdsOverlayEntry {
+        &self.entry
+    }
+
+    /// Tamanho real da entrada FAT lida, antes da descompressão.
+    #[must_use]
+    pub const fn stored_size(&self) -> u32 {
+        self.stored_size
+    }
+
+    /// Bytes lidos ou expandidos; ainda não foram copiados para RAM.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Informa se a flag BLZ estava ativa e a expansão foi executada.
+    #[must_use]
+    pub const fn was_decompressed(&self) -> bool {
+        self.was_decompressed
+    }
+
+    /// Indica se os bytes preparados têm exatamente o tamanho de ram_size.
+    ///
+    /// Dados anexados ao fluxo BLZ podem tornar esse valor falso; a camada de
+    /// memória deverá interpretar isso antes de preparar a região executável.
+    #[must_use]
+    pub const fn matches_declared_ram_size(&self) -> bool {
+        self.matches_declared_ram_size
+    }
+
+    /// Informa se a tabela solicita verificação de hash antes da utilização.
+    #[must_use]
+    pub const fn requires_hash_verification(&self) -> bool {
+        self.entry.verify_hash()
+    }
+
+    /// Transfere os bytes preparados para o chamador.
+    #[must_use]
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+
+    pub(crate) fn new(
+        processor: OverlayProcessor,
+        entry: NdsOverlayEntry,
+        stored_size: u32,
+        bytes: Vec<u8>,
+        was_decompressed: bool,
+    ) -> Self {
+        let matches_declared_ram_size = u32::try_from(bytes.len()) == Ok(entry.ram_size);
+        Self {
+            processor,
+            entry,
+            stored_size,
+            bytes,
+            was_decompressed,
+            matches_declared_ram_size,
+        }
+    }
+}
+
 /// Erros de validação das tabelas de overlays.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NdsOverlayTableError {
