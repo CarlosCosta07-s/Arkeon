@@ -32,6 +32,8 @@ uint32_t OS_GetIrqCheckFlag(void);
 void OS_ClearIrqCheckFlag(uint32_t intr);
 void OS_SetIrqCheckFlag(uint32_t intr);
 void OS_WaitIrq(int32_t clear, uint32_t irq_flags);
+void OS_WaitVBlankIntr(void);
+void arkeon_os_irq_probe_wait_vblank(void);
 uint32_t arkeon_os_irq_probe_get(void);
 void arkeon_os_irq_probe_clear(uint32_t mask);
 void arkeon_os_irq_probe_signal(uint32_t mask);
