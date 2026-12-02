@@ -153,6 +153,42 @@ impl NitroFsLoadedTables {
     }
 }
 
+/// Visão somente leitura das tabelas carregadas num buffer emprestado.
+///
+/// O empréstimo mantém a memória viva e impede que o chamador a reutilize ou
+/// modifique enquanto a sessão consulta FAT/FNT por esta visão.
+#[derive(Debug, Clone, Copy)]
+pub struct NitroFsTableView<'a> {
+    memory: &'a [u8],
+    layout: NitroFsLoadedTables,
+}
+
+impl<'a> NitroFsTableView<'a> {
+    /// Metadados de posição, comprimento e tamanho requerido.
+    #[must_use]
+    pub const fn layout(&self) -> NitroFsLoadedTables {
+        self.layout
+    }
+
+    /// Bytes FAT alinhados, preservando todos os offsets originais.
+    #[must_use]
+    pub fn fat(&self) -> &'a [u8] {
+        &self.memory[self.layout.fat_range()]
+    }
+
+    /// Bytes FNT colocados imediatamente após a FAT.
+    #[must_use]
+    pub fn fnt(&self) -> &'a [u8] {
+        &self.memory[self.layout.fnt_range()]
+    }
+
+    /// Buffer completo emprestado, incluindo deslocamento de alinhamento e margem.
+    #[must_use]
+    pub const fn buffer(&self) -> &'a [u8] {
+        self.memory
+    }
+}
+
 /// Cópia imutável das regiões FAT/FNT e tamanho exigido pelo NitroSDK.
 ///
 /// A construção valida limites e interseções das tabelas do cabeçalho, limita
@@ -299,6 +335,16 @@ impl NitroFsTableImage {
             fnt_size: self.fnt.len(),
             required_size,
         })
+    }
+
+    /// Carrega FAT/FNT e devolve uma visão que mantém o buffer emprestado.
+    ///
+    /// A visão impede o chamador de modificar ou liberar a memória enquanto
+    /// estiver lendo as tabelas. Retorna None quando o buffer é insuficiente.
+    pub fn load_view_into<'a>(&self, memory: &'a mut [u8]) -> Option<NitroFsTableView<'a>> {
+        let layout = self.load_into(memory)?;
+        let memory: &'a [u8] = memory;
+        Some(NitroFsTableView { memory, layout })
     }
 }
 
@@ -481,6 +527,19 @@ mod tests {
         }
 
         assert!(tested_alignments.into_iter().all(|tested| tested));
+    }
+
+    #[test]
+    fn read_only_table_view_keeps_the_loaded_memory_borrowed() {
+        let rom = synthetic_rom();
+        let image = NitroFsTableImage::read_from(Cursor::new(rom.clone())).unwrap();
+        let mut memory = vec![0xCC; 64];
+
+        let view = image.load_view_into(&mut memory).expect("visão carregada");
+        let layout = view.layout();
+        assert_eq!((view.buffer().as_ptr() as usize + layout.fat_offset) % 32, 0);
+        assert_eq!(view.fat(), &rom[FAT_OFFSET..FAT_OFFSET + 8]);
+        assert_eq!(view.fnt(), &rom[FNT_OFFSET..FNT_OFFSET + 13]);
     }
 
     #[test]
