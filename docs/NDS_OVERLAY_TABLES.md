@@ -6,8 +6,8 @@ O cabeçalho NDS contém duas regiões opcionais de metadados:
 
 | Processador | Offset do endereço da tabela | Offset do tamanho |
 | --- | ---: | ---: |
-| ARM9 | \`0x50\` | \`0x54\` |
-| ARM7 | \`0x58\` | \`0x5C\` |
+| ARM9 | `0x50` | `0x54` |
+| ARM7 | `0x58` | `0x5C` |
 
 O tamanho é expresso em bytes. Zero significa que aquela tabela está ausente.
 
@@ -17,18 +17,18 @@ Cada registro ocupa exatamente 32 bytes e contém oito palavras little-endian de
 
 | Offset | Campo | Significado |
 | ---: | --- | --- |
-| \`0x00\` | \`id\` | Identificador lógico do overlay |
-| \`0x04\` | \`ram_address\` | Endereço inicial de destino |
-| \`0x08\` | \`ram_size\` | Tamanho do segmento carregado |
-| \`0x0C\` | \`bss_size\` | Tamanho da área BSS a zerar |
-| \`0x10\` | \`static_init_start\` | Início da região de inicialização estática |
-| \`0x14\` | \`static_init_end\` | Fim da região de inicialização estática |
-| \`0x18\` | \`file_id\` | Índice da entrada de payload na FAT |
-| \`0x1C\` | \`compressed_size_and_flags\` | Tamanho comprimido (24 bits inferiores) e flags (byte superior) |
+| `0x00` | `id` | Identificador lógico do overlay |
+| `0x04` | `ram_address` | Endereço inicial de destino |
+| `0x08` | `ram_size` | Tamanho do segmento carregado |
+| `0x0C` | `bss_size` | Tamanho da área BSS a zerar |
+| `0x10` | `static_init_start` | Início da região de inicialização estática |
+| `0x14` | `static_init_end` | Fim da região de inicialização estática |
+| `0x18` | `file_id` | Índice da entrada de payload na FAT |
+| `0x1C` | `compressed_size_and_flags` | Tamanho comprimido (24 bits inferiores) e flags (byte superior) |
 
 No último word:
-- \`compressed_size = word & 0x00FF_FFFF\`;
-- \`flags = word >> 24\`;
+- `compressed_size = word & 0x00FF_FFFF`;
+- `flags = word >> 24`;
 - bit 0 das flags indica payload BLZ comprimido;
 - bit 1 solicita verificação de hash.
 
@@ -36,10 +36,10 @@ Os bits restantes são preservados no byte de flags. Não são reinterpretados s
 
 ## Implementação atual do Arkeon
 
-O parser original do Arkeon está em \`crates/nds-format/src/overlay.rs\`. O leitor \`NitroFs\` lê os quatro campos do cabeçalho, valida as regiões e expõe:
-- \`arm9_overlays()\`;
-- \`arm7_overlays()\`;
-- \`overlays(OverlayProcessor)\`.
+O parser original do Arkeon está em `crates/nds-format/src/overlay.rs`. O leitor `NitroFs` lê os quatro campos do cabeçalho, valida as regiões e expõe:
+- `arm9_overlays()`;
+- `arm7_overlays()`;
+- `overlays(OverlayProcessor)`.
 
 A validação rejeita:
 - tamanhos que não sejam múltiplos de 32 bytes;
@@ -54,17 +54,34 @@ Os registros permanecem na ordem original do cartucho e a consulta por ID não p
 
 Os testes são sintéticos: verificam leitura dos offsets no cabeçalho, decodificação do último word, IDs não contíguos, ARM7 vazio, limites RAM, referências FAT, tamanho inválido e sobreposição. Nenhum payload de overlay ou dado de jogo foi adicionado ao repositório.
 
+## Preparação do payload no Arkeon
+
+`NitroFs::read_overlay_payload(processor, overlay_id, maximum_stored_size, maximum_output_size)`:
+- localiza a entrada pelo processador e ID lógico;
+- consulta o tamanho real da entrada FAT indicada por `file_id`;
+- rejeita payload armazenado acima do limite fornecido;
+- lê os bytes sob demanda;
+- chama o decoder BLZ quando a flag bit 0 está ativa;
+- rejeita saídas expandidas acima do limite;
+- devolve `NdsOverlayPayload` com os metadados originais, o tamanho armazenado, os bytes e indicadores explícitos.
+
+O resultado informa:
+- `was_decompressed`: se o trailer realmente indicou expansão, e não apenas se a flag estava marcada;
+- `matches_declared_ram_size`: se o número de bytes preparados coincide com `ram_size`;
+- `requires_hash_verification`: se a tabela pede verificação de hash antes da utilização.
+
+O campo `compressed_size` da tabela permanece preservado como metadado; o leitor não o usa como substituto do tamanho real da FAT e ainda não impõe igualdade entre os dois. Dados anexados ao fluxo BLZ podem fazer o tamanho final diferir de `ram_size`; nesse caso o indicador de correspondência fica falso.
+
 ## Limites desta etapa
 
-Esta implementação lê apenas os metadados. Ela **não**:
-- lê nem descomprime o payload BLZ;
-- valida hash do payload;
-- copia o segmento para RAM ou limpa BSS;
+A preparação de bytes **não**:
+- verifica o hash quando a flag correspondente está ativa;
+- copia o segmento para RAM nem limpa BSS;
 - aplica as regiões de inicialização estática;
 - registra, inicia, descarrega ou sincroniza overlays;
-- implementa \`FS_LoadOverlayInfo\`, \`FS_LoadOverlayImage\`, \`FS_LoadOverlayImageAsync\`, \`FS_WaitAsync\` ou \`FS_StartOverlay\`.
+- implementa `FS_LoadOverlayInfo`, `FS_LoadOverlayImage`, `FS_LoadOverlayImageAsync`, `FS_WaitAsync` ou `FS_StartOverlay`.
 
-O payload é identificado pelo \`file_id\` e continua disponível para leitura sob demanda pela FAT. O carregador de overlay precisa ser uma etapa posterior, integrada ao contrato real de memória, execução de código e sincronização de Platinum. A simples presença dos metadados não significa que o jogo ou qualquer overlay já possa ser executado.
+O payload devolvido é apenas uma representação de bytes preparada para diagnóstico e validação. Não é uma região de memória executável e não deve ser entregue a um processador virtual enquanto o hash exigido, o tamanho RAM, a política de BSS, os inicializadores estáticos e a sincronização Nitro OS não estiverem tratados.
 
 ## Referência de formato
 
