@@ -13,7 +13,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::NitroFs;
 
-use crate::host_fs::{HostFileHandle, HostFileSystem, HostFileSystemError, FileSeekOrigin};
+use crate::host_fs::{FileSeekOrigin, HostFileHandle, HostFileSystem, HostFileSystemError};
 
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -51,10 +51,14 @@ impl Display for SessionFileSystemError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Host(error) => write!(formatter, "{error}"),
-            Self::ForeignSession => formatter.write_str("handle pertence a outra sessão de arquivos"),
+            Self::ForeignSession => {
+                formatter.write_str("handle pertence a outra sessão de arquivos")
+            },
             Self::InvalidHandle => formatter.write_str("handle de sessão inválido ou fechado"),
             Self::SessionIdExhausted => formatter.write_str("identificadores de sessão esgotados"),
-            Self::HandleIdExhausted => formatter.write_str("identificadores de handle esgotados nesta sessão"),
+            Self::HandleIdExhausted => {
+                formatter.write_str("identificadores de handle esgotados nesta sessão")
+            },
         }
     }
 }
@@ -118,9 +122,7 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
     }
 
     fn lock(&self) -> MutexGuard<'_, SessionState<R>> {
-        self.state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn register(
@@ -162,20 +164,14 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
     }
 
     /// Abre um caminho FNT e cria um handle público pertencente à sessão.
-    pub fn open_path(
-        &self,
-        path: &str,
-    ) -> Result<SessionFileHandle, SessionFileSystemError> {
+    pub fn open_path(&self, path: &str) -> Result<SessionFileHandle, SessionFileSystemError> {
         let mut state = self.lock();
         let handle = state.host.open_path(path)?;
         self.register(&mut state, handle)
     }
 
     /// Abre uma entrada FAT pelo File ID.
-    pub fn open_file_id(
-        &self,
-        file_id: u16,
-    ) -> Result<SessionFileHandle, SessionFileSystemError> {
+    pub fn open_file_id(&self, file_id: u16) -> Result<SessionFileHandle, SessionFileSystemError> {
         let mut state = self.lock();
         let handle = state.host.open_file_id(file_id)?;
         self.register(&mut state, handle)
@@ -237,30 +233,21 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
     }
 
     /// Comprimento do arquivo em bytes.
-    pub fn file_length(
-        &self,
-        handle: SessionFileHandle,
-    ) -> Result<u32, SessionFileSystemError> {
+    pub fn file_length(&self, handle: SessionFileHandle) -> Result<u32, SessionFileSystemError> {
         let state = self.lock();
         let host_handle = self.resolve(&state, handle)?;
         Ok(state.host.file_length(host_handle)?)
     }
 
     /// Posição atual em bytes.
-    pub fn file_position(
-        &self,
-        handle: SessionFileHandle,
-    ) -> Result<u32, SessionFileSystemError> {
+    pub fn file_position(&self, handle: SessionFileHandle) -> Result<u32, SessionFileSystemError> {
         let state = self.lock();
         let host_handle = self.resolve(&state, handle)?;
         Ok(state.host.file_position(host_handle)?)
     }
 
     /// Fecha o arquivo e invalida permanentemente o handle público.
-    pub fn close(
-        &self,
-        handle: SessionFileHandle,
-    ) -> Result<(), SessionFileSystemError> {
+    pub fn close(&self, handle: SessionFileHandle) -> Result<(), SessionFileSystemError> {
         let mut state = self.lock();
         let host_handle = self.resolve(&state, handle)?;
         state.host.close(host_handle)?;
@@ -310,8 +297,7 @@ mod tests {
         write_u32(&mut image, FNT_OFFSET, 8);
         write_u16(&mut image, FNT_OFFSET + 4, 0);
         write_u16(&mut image, FNT_OFFSET + 6, 1);
-        image[FNT_OFFSET + 8..FNT_OFFSET + 13]
-            .copy_from_slice(&[3, b'a', b'.', b'b', 0]);
+        image[FNT_OFFSET + 8..FNT_OFFSET + 13].copy_from_slice(&[3, b'a', b'.', b'b', 0]);
 
         write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
         write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
@@ -372,7 +358,8 @@ mod tests {
             .open_memory_file(b"temporary".to_vec())
             .expect("abrir memória temporária");
         assert_eq!(session.write(memory_file, b"change").unwrap(), 6);
-        session.seek(memory_file, 0, crate::host_fs::FileSeekOrigin::Start)
+        session
+            .seek(memory_file, 0, crate::host_fs::FileSeekOrigin::Start)
             .expect("voltar ao início");
         let mut bytes = [0; 6];
         assert_eq!(session.read(memory_file, &mut bytes).unwrap(), 6);
