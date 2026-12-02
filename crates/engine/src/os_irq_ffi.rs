@@ -1,9 +1,9 @@
 //! Exportações C host para os serviços de flags/espera de IRQ do NitroSDK.
 //!
 //! Esta ponte implementa flags de verificação, espera, registro/consulta de
-//! ponteiros de handler e estado lógico IE/IME no processo hospedeiro.
-//! Ela não despacha handlers, não habilita IRQs físicas, não acessa
-//! registradores do DS e não reproduz o scheduler Nitro.
+//! ponteiros de handler e despacho lógico de eventos no processo hospedeiro.
+//! Ela não implementa o dispatcher físico, não habilita IRQs de hardware, não
+//! acessa registradores do DS e não reproduz o scheduler Nitro.
 //! A espera usa uma Condvar hospedeira e bloqueia a thread chamadora.
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
