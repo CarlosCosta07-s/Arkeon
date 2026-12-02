@@ -34,6 +34,8 @@ pub enum DataVfsError {
     InvalidNitroPath(String),
     /// A raiz escolhida não existe ou não é um diretório.
     InvalidRoot(PathBuf),
+    /// A mesma raiz de mod já está montada nesta sessão.
+    DuplicateModRoot(PathBuf),
     /// Um manifesto possui uma linha, chave ou valor inválido.
     InvalidManifest {
         /// Arquivo de manifesto.
@@ -91,6 +93,11 @@ impl Display for DataVfsError {
                     path.display()
                 )
             }
+            Self::DuplicateModRoot(path) => write!(
+                formatter,
+                "raiz de mod já está montada: {}",
+                path.display()
+            ),
             Self::InvalidManifest { path, line, reason } => write!(
                 formatter,
                 "manifesto {} inválido na linha {line}: {reason}",
@@ -197,6 +204,9 @@ impl DataVfs {
     /// adicionada por último vence.
     pub fn add_mod_root(&mut self, root: impl AsRef<Path>) -> Result<(), DataVfsError> {
         let root = canonical_directory(root.as_ref())?;
+        if self.mods.iter().any(|mount| mount.root == root) {
+            return Err(DataVfsError::DuplicateModRoot(root));
+        }
         let manifest_path = root.join(MOD_MANIFEST_FILE);
         let (name, priority) = read_mod_manifest(&root, &manifest_path)?;
         let load_order = self.next_load_order;
@@ -217,6 +227,29 @@ impl DataVfs {
         });
         self.mods
             .sort_by_key(|mount| (mount.priority, mount.load_order));
+        Ok(())
+    }
+
+    /// Remove uma raiz de mod pelo caminho canônico e retorna se ela estava montada.
+    pub fn remove_mod_root(&mut self, root: impl AsRef<Path>) -> Result<bool, DataVfsError> {
+        let root = canonical_directory(root.as_ref())?;
+        let Some(index) = self.mods.iter().position(|mount| mount.root == root) else {
+            return Ok(false);
+        };
+        self.mods.remove(index);
+        Ok(true)
+    }
+
+    /// Remove todas as raízes de mods e retorna quantas foram desmontadas.
+    pub fn clear_mod_roots(&mut self) -> usize {
+        let count = self.mods.len();
+        self.mods.clear();
+        count
+    }
+
+    /// Substitui a raiz de dados extraídos depois de validar o novo diretório.
+    pub fn set_data_root(&mut self, root: Option<&Path>) -> Result<(), DataVfsError> {
+        self.data_root = root.map(canonical_directory).transpose()?;
         Ok(())
     }
 
