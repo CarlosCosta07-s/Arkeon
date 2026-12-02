@@ -39,11 +39,7 @@ mod ffi {
 pub fn run_os_tick_c_probe() -> Result<OsTickAbiProbeResult, i32> {
     let mut result = OsTickAbiProbeResult::default();
     let status = ffi::read(&mut result);
-    if status == 0 {
-        Ok(result)
-    } else {
-        Err(status)
-    }
+    if status == 0 { Ok(result) } else { Err(status) }
 }
 
 #[cfg(test)]
