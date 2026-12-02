@@ -83,6 +83,12 @@ impl Display for NitroFsArchiveSessionError {
             Self::MainRomAlreadyRegistered => {
                 formatter.write_str("archive ROM principal já registrado nesta sessão")
             }
+            Self::PathNotFound(path) => {
+                write!(formatter, "caminho não encontrado no FNT do ROM: {path}")
+            }
+            Self::ForeignArchiveFileId => {
+                formatter.write_str("FSFileID guest pertence a outro archive ou sessão NitroFS")
+            }
             Self::OpenFilesRemain { count } => write!(
                 formatter,
                 "a sessão ainda possui {count} arquivo(s) aberto(s)"
@@ -749,8 +755,13 @@ mod tests {
         assert_eq!(id.archive_token(), token);
         assert_eq!(id.session_key(), session.session_key());
         assert_eq!(id.file_id(), 0);
-        assert_eq!(session.convert_path_to_file_id("ROM:/MISSING").unwrap_err().to_string(),
-            "caminho não encontrado no FNT do ROM: ROM:/MISSING");
+        assert_eq!(
+            session
+                .convert_path_to_file_id("ROM:/MISSING")
+                .unwrap_err()
+                .to_string(),
+            "caminho não encontrado no FNT do ROM: ROM:/MISSING"
+        );
 
         session
             .with_files(|files| files.init_file(file).unwrap())
