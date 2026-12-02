@@ -1,9 +1,8 @@
 //! Exportações C host para os serviços de flags/espera de IRQ do NitroSDK.
 //!
-//! Esta ponte implementa somente a área de flags observáveis por
-//! OS_GetIrqCheckFlag/OS_ClearIrqCheckFlag/OS_SetIrqCheckFlag/OS_WaitIrq/
-//! OS_WaitVBlankIntr/OS_GetVBlankCount.
-//! Ela não registra handlers, não habilita IRQs físicas, não acessa
+//! Esta ponte implementa flags de verificação, espera, registro/consulta de
+//! ponteiros de handler e estado lógico IE/IME no processo hospedeiro.
+//! Ela não despacha handlers, não habilita IRQs físicas, não acessa
 //! registradores do DS e não reproduz o scheduler Nitro.
 //! A espera usa uma Condvar hospedeira e bloqueia a thread chamadora.
 
@@ -272,7 +271,7 @@ pub extern "C" fn OS_SetIrqCheckFlag(intr: u32) {
 /// Aguarda o próximo VBlank usando a flag oficial OS_IE_V_BLANK.
 ///
 /// Assim como OS_WaitVBlankIntr do NitroSDK, limpa uma flag VBlank antiga
-/// antes de bloquear e retorna quando uma nova flag é publicada.
+/// antes de bloquear e consome a nova flag que libera o waiter.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_WaitVBlankIntr() {
