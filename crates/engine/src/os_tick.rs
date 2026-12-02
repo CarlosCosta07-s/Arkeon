@@ -6,6 +6,7 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::time::Instant;
 
 use crate::frame_clock::{SYSTEM_CLOCK_HZ, TICK_DIVISOR};
 
@@ -56,6 +57,37 @@ impl Display for OsTickClockError {
 
 impl Error for OsTickClockError {}
 
+/// Fonte monotônica da plataforma, com epoch próprio em `Instant`.
+///
+/// A camada hospedeira cria esta fonte uma vez e a compartilha com o runtime.
+/// `Instant` não usa relógio civil e é suportado nos alvos desktop e Android.
+#[derive(Debug, Clone)]
+pub struct HostMonotonicClock {
+    epoch: Instant,
+}
+
+impl Default for HostMonotonicClock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl HostMonotonicClock {
+    /// Captura o instante monotônico de origem.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            epoch: Instant::now(),
+        }
+    }
+
+    /// Tempo decorrido desde a criação, em nanossegundos saturados a u64.
+    #[must_use]
+    pub fn elapsed_nanos(&self) -> u64 {
+        u64::try_from(self.epoch.elapsed().as_nanos()).unwrap_or(u64::MAX)
+    }
+}
+
 /// Converte amostras monotônicas do host para o contador de ticks do DS.
 ///
 /// A primeira amostra define o tick zero. Cada amostra seguinte calcula o tempo
@@ -63,9 +95,9 @@ impl Error for OsTickClockError {}
 /// segundo. Repetir a mesma amostra devolve o mesmo tick; não há avanço por
 /// quantidade de chamadas.
 ///
-/// O módulo não consulta `Instant`, não cria threads e não bloqueia. A camada
-/// de plataforma deve obter o tempo monotônico e passá-lo aqui. Isso torna a
-/// conversão determinística e testável com amostras sintéticas.
+/// O contador não consulta diretamente o relógio: recebe nanossegundos
+/// injetados por quem chama. `HostMonotonicClock` fornece essa origem usando
+/// `Instant`; testes podem continuar usando amostras sintéticas.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OsTickClock {
     epoch_nanos: Option<u64>,
@@ -151,6 +183,14 @@ mod tests {
         OsTickClock, OsTickClockError, ds_ticks_to_elapsed_nanos, elapsed_nanos_to_ds_ticks,
     };
     use crate::frame_clock::{SYSTEM_CLOCK_HZ, TICK_DIVISOR};
+
+    #[test]
+    fn host_monotonic_source_never_regresses() {
+        let source = super::HostMonotonicClock::new();
+        let first = source.elapsed_nanos();
+        let second = source.elapsed_nanos();
+        assert!(second >= first);
+    }
 
     #[test]
     fn first_sample_establishes_zero_without_using_absolute_host_time() {
