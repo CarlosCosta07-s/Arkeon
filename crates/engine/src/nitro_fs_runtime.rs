@@ -326,19 +326,19 @@ mod tests {
         let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
         let mut memory = vec![0; 64];
 
-        assert_eq!(
+        assert!(matches!(
             runtime.get_table_size(),
             Err(super::NitroFsRuntimeError::NotInitialized)
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             runtime.load_tables_into(&mut memory),
             Err(super::NitroFsRuntimeError::NotInitialized)
-        );
+        ));
         runtime.init(1).expect("primeiro FS_Init");
-        assert_eq!(
+        assert!(matches!(
             runtime.init(1),
             Err(super::NitroFsRuntimeError::AlreadyInitialized)
-        );
+        ));
     }
 
     #[test]
