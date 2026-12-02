@@ -47,3 +47,34 @@ u32 Arkeon_FSFile_PositionInline(const FSFile *file)
 {
     return FS_GetPosition(file);
 }
+
+/*
+ * Evaluate the inline FSFile helpers over a local wire object.
+ * The caller receives only scalar results; no host pointer enters the object.
+ */
+void Arkeon_FSFile_ProbeInlineState(
+    u32 top,
+    u32 bottom,
+    u32 position,
+    u32 stat,
+    FSResult error,
+    u32 *results
+)
+{
+    FSFile file = {0};
+    file.prop.file.top = top;
+    file.prop.file.bottom = bottom;
+    file.prop.file.pos = position;
+    file.stat = stat;
+    file.error = error;
+
+    results[0] = FS_GetLength(&file);
+    results[1] = FS_GetPosition(&file);
+    results[2] = (u32)FS_IsBusy(&file);
+    results[3] = (u32)FS_IsCanceling(&file);
+    results[4] = (u32)FS_IsSucceeded(&file);
+    results[5] = (u32)FS_IsFile(&file);
+    results[6] = (u32)FS_IsDir(&file);
+    results[7] = (u32)FS_IsFileSyncMode(&file);
+    results[8] = FS_GetResultCode(&file);
+}
