@@ -115,20 +115,30 @@ impl Display for CartridgeInstallError {
             Self::NitroFs(error) => write!(formatter, "NitroFS: {error}"),
             Self::Io(error) => write!(formatter, "armazenamento local: {error}"),
             Self::UnsafeNitroPath(path) => {
-                write!(formatter, "caminho NitroFS inseguro ou incompatível: {path}")
+                write!(
+                    formatter,
+                    "caminho NitroFS inseguro ou incompatível: {path}"
+                )
             }
             Self::DuplicateOutputPath(path) => {
                 write!(formatter, "mais de uma entrada FAT aponta para {path}")
             }
             Self::CacheBusy(path) => {
-                write!(formatter, "já existe uma instalação em andamento: {}", path.display())
+                write!(
+                    formatter,
+                    "já existe uma instalação em andamento: {}",
+                    path.display()
+                )
             }
             Self::InvalidExistingCache(reason) => {
                 write!(formatter, "cache existente recusado: {reason}")
             }
             Self::Cancelled => formatter.write_str("extração cancelada"),
             Self::TooManyFatEntries(count) => {
-                write!(formatter, "quantidade de entradas FAT fora do limite: {count}")
+                write!(
+                    formatter,
+                    "quantidade de entradas FAT fora do limite: {count}"
+                )
             }
             Self::TotalSizeOverflow => formatter.write_str("tamanho total da extração excede u64"),
         }
@@ -341,8 +351,8 @@ where
             let remaining = item.size - file_offset;
             let chunk_size = usize::try_from(remaining.min(COPY_BUFFER_BYTES as u64))
                 .unwrap_or(COPY_BUFFER_BYTES);
-            let offset = u32::try_from(file_offset)
-                .map_err(|_| CartridgeInstallError::TotalSizeOverflow)?;
+            let offset =
+                u32::try_from(file_offset).map_err(|_| CartridgeInstallError::TotalSizeOverflow)?;
             let read = filesystem.read_file_range_by_id(
                 item.file_id,
                 offset,
@@ -480,8 +490,8 @@ fn build_extraction_plan<R: Read + Seek>(
     let mut items = Vec::with_capacity(file_count);
     let mut paths = BTreeSet::new();
     for index in 0..file_count {
-        let file_id =
-            u16::try_from(index).map_err(|_| CartridgeInstallError::TooManyFatEntries(file_count))?;
+        let file_id = u16::try_from(index)
+            .map_err(|_| CartridgeInstallError::TooManyFatEntries(file_count))?;
         let relative_path = match filesystem.file_path_by_id(file_id) {
             Some(path) => safe_relative_nitro_path(path)?,
             None => format!("_fat/{file_id:05}.bin"),
@@ -568,9 +578,9 @@ fn create_output_file(
             Err(error) => return Err(error.into()),
         }
     }
-    let file_name = segments.last().ok_or_else(|| {
-        CartridgeInstallError::UnsafeNitroPath(relative_path.to_owned())
-    })?;
+    let file_name = segments
+        .last()
+        .ok_or_else(|| CartridgeInstallError::UnsafeNitroPath(relative_path.to_owned()))?;
     current.push(file_name);
     Ok(current)
 }
@@ -582,10 +592,8 @@ fn write_manifest(
     let mut text = String::new();
     writeln!(&mut text, "ARKEON_DATA_CACHE\t{CACHE_FORMAT_VERSION}")
         .expect("String writes are infallible");
-    writeln!(&mut text, "game_code\t{}", manifest.game_code)
-        .expect("String writes are infallible");
-    writeln!(&mut text, "revision\t{}", manifest.revision)
-        .expect("String writes are infallible");
+    writeln!(&mut text, "game_code\t{}", manifest.game_code).expect("String writes are infallible");
+    writeln!(&mut text, "revision\t{}", manifest.revision).expect("String writes are infallible");
     writeln!(&mut text, "image_size\t{}", manifest.image_size)
         .expect("String writes are infallible");
     writeln!(&mut text, "image_sha1\t{}", manifest.image_digest.to_hex())
@@ -676,9 +684,7 @@ fn verify_existing_cache(
     let mut total_bytes = 0_u64;
     for entry in &manifest.entries {
         validate_relative_manifest_path(&entry.relative_path)?;
-        if !expected_paths.insert(entry.relative_path.clone())
-            || !seen_ids.insert(entry.file_id)
-        {
+        if !expected_paths.insert(entry.relative_path.clone()) || !seen_ids.insert(entry.file_id) {
             return Err(CartridgeInstallError::InvalidExistingCache(
                 "manifesto contém IDs ou caminhos duplicados".to_owned(),
             ));
@@ -753,8 +759,10 @@ fn parse_manifest(text: &str) -> Result<CacheManifest, CartridgeInstallError> {
             "file_count excede o limite FAT".to_owned(),
         ));
     }
-    let total_bytes =
-        parse_manifest_number(take_manifest_value(&mut lines, "total_bytes")?, "total_bytes")?;
+    let total_bytes = parse_manifest_number(
+        take_manifest_value(&mut lines, "total_bytes")?,
+        "total_bytes",
+    )?;
 
     let mut entries = Vec::with_capacity(file_count);
     for _ in 0..file_count {
@@ -825,10 +833,7 @@ fn take_manifest_value<'a>(
     Ok(value)
 }
 
-fn parse_manifest_number(
-    value: &str,
-    field: &str,
-) -> Result<u64, CartridgeInstallError> {
+fn parse_manifest_number(value: &str, field: &str) -> Result<u64, CartridgeInstallError> {
     value.parse::<u64>().map_err(|_| {
         CartridgeInstallError::InvalidExistingCache(format!(
             "valor numérico inválido no manifesto: {field}"
@@ -1010,8 +1015,9 @@ mod tests {
         write_u32(&mut image, FNT_OFFSET, 8);
         write_u16(&mut image, FNT_OFFSET + 4, 0);
         write_u16(&mut image, FNT_OFFSET + 6, 1);
-        image[FNT_OFFSET + 8..FNT_OFFSET + 20]
-            .copy_from_slice(&[10, b's', b'a', b'm', b'p', b'l', b'e', b'.', b'b', b'i', b'n', 0]);
+        image[FNT_OFFSET + 8..FNT_OFFSET + 20].copy_from_slice(&[
+            10, b's', b'a', b'm', b'p', b'l', b'e', b'.', b'b', b'i', b'n', 0,
+        ]);
 
         write_u32(&mut image, FAT_OFFSET, DATA_OFFSET as u32);
         write_u32(&mut image, FAT_OFFSET + 4, DATA_END as u32);
@@ -1028,8 +1034,7 @@ mod tests {
 
     impl TestDirectory {
         fn new() -> Self {
-            static NEXT: std::sync::atomic::AtomicU64 =
-                std::sync::atomic::AtomicU64::new(0);
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!(
                 "arkeon-install-test-{}-{sequence}",
@@ -1079,27 +1084,23 @@ mod tests {
             fs::read(report.data_root.join("_fat/00001.bin")).expect("arquivo sem nome"),
             b""
         );
-        assert!(report.cache_directory.join("arkeon-data-cache.tsv").is_file());
+        assert!(
+            report
+                .cache_directory
+                .join("arkeon-data-cache.tsv")
+                .is_file()
+        );
     }
 
     #[test]
     fn reuses_only_a_cache_whose_manifest_and_file_hashes_match() {
         let directory = TestDirectory::new();
         let rom = synthetic_platinum_rom();
-        let first = install_platinum_data(
-            Cursor::new(rom.clone()),
-            directory.path(),
-            &[],
-            |_| true,
-        )
-        .expect("primeira extração");
-        let second = install_platinum_data(
-            Cursor::new(rom),
-            directory.path(),
-            &[],
-            |_| true,
-        )
-        .expect("reutilização da cache");
+        let first =
+            install_platinum_data(Cursor::new(rom.clone()), directory.path(), &[], |_| true)
+                .expect("primeira extração");
+        let second = install_platinum_data(Cursor::new(rom), directory.path(), &[], |_| true)
+            .expect("reutilização da cache");
         assert!(!first.reused_existing_cache);
         assert!(second.reused_existing_cache);
 
@@ -1111,7 +1112,10 @@ mod tests {
             |_| true,
         )
         .expect_err("cache alterada deve ser recusada");
-        assert!(matches!(error, CartridgeInstallError::InvalidExistingCache(_)));
+        assert!(matches!(
+            error,
+            CartridgeInstallError::InvalidExistingCache(_)
+        ));
     }
 
     #[test]
@@ -1138,13 +1142,8 @@ mod tests {
         let directory = TestDirectory::new();
         let mut image = synthetic_platinum_rom();
         image[0x30] ^= 0x80;
-        let error = install_platinum_data(
-            Cursor::new(image),
-            directory.path(),
-            &[],
-            |_| true,
-        )
-        .expect_err("CRC inválido");
+        let error = install_platinum_data(Cursor::new(image), directory.path(), &[], |_| true)
+            .expect_err("CRC inválido");
         assert!(matches!(
             error,
             CartridgeInstallError::InvalidCartridge {
