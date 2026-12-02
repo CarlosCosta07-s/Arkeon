@@ -446,12 +446,20 @@ mod tests {
         let mut bytes = [0; 4];
         assert_eq!(registry.read_file(file, &mut bytes, 4).unwrap(), 4);
         assert_eq!(&bytes, b"TEMP");
-        assert_eq!(registry.seek_file(file, 0, FileSeekOrigin::Start).unwrap(), 0);
+        assert_eq!(
+            registry.seek_file(file, 0, FileSeekOrigin::Start).unwrap(),
+            0
+        );
         assert_eq!(registry.write_file(file, b"TEST", 4).unwrap(), 4);
-        assert_eq!(registry.seek_file(file, 0, FileSeekOrigin::Start).unwrap(), 0);
+        assert_eq!(
+            registry.seek_file(file, 0, FileSeekOrigin::Start).unwrap(),
+            0
+        );
         assert_eq!(registry.read_file(file, &mut bytes, 4).unwrap(), 4);
         assert_eq!(&bytes, b"TEST");
-        registry.close_file(file).expect("fechar arquivo temporário");
+        registry
+            .close_file(file)
+            .expect("fechar arquivo temporário");
     }
 
     #[test]
