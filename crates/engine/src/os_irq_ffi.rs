@@ -350,6 +350,8 @@ mod tests {
         pending_host_irq_check_flags, signal_host_irq_check_flag, wait_host_irq,
     };
     use arkeon_ds_services::IrqMask;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -408,8 +410,12 @@ mod tests {
         clear_host_irq_check_flags(second).unwrap();
     }
 
+    static IRQ_CONTROL_TEST_LOCK: Mutex<()> = Mutex::new(());
+    static TIMER_IRQ_CALLS: AtomicU32 = AtomicU32::new(0);
+
     #[test]
     fn irq_mask_exports_return_previous_values_and_update_selected_bits() {
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let marker = 1 << 31;
         let initial = super::OS_GetIrqMask();
 
@@ -427,6 +433,7 @@ mod tests {
 
     #[test]
     fn irq_master_exports_restore_the_previous_ime_state() {
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let initial = super::OS_DisableIrq();
 
         assert_eq!(super::OS_EnableIrq(), 0);
@@ -438,6 +445,7 @@ mod tests {
 
     #[test]
     fn irq_handler_table_stores_each_selected_source_and_supports_clear() {
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         super::OS_InitIrqTable();
 
         let first = 1 << 20;
@@ -460,6 +468,49 @@ mod tests {
             super::OS_GetIrqFunction(second).unwrap(),
             expected_handler
         ));
+        super::OS_InitIrqTable();
+    }
+
+    extern "C" fn test_timer_irq_handler() {
+        TIMER_IRQ_CALLS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn timer_irq_handler_is_gated_by_ie_ime_and_released_after_first_dispatch() {
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        const TIMER3_MASK: u32 = 1 << 6;
+        let timer3 = IrqMask::new(TIMER3_MASK);
+        let previous_mask = super::OS_SetIrqMask(0);
+        let previous_ime = super::OS_DisableIrq();
+
+        super::OS_InitIrqTable();
+        TIMER_IRQ_CALLS.store(0, Ordering::Relaxed);
+        super::OS_SetIrqFunction(TIMER3_MASK, Some(test_timer_irq_handler));
+
+        assert_eq!(super::dispatch_host_irq(timer3), IrqMask::new(0));
+        assert_eq!(TIMER_IRQ_CALLS.load(Ordering::Relaxed), 0);
+
+        super::OS_SetIrqMask(TIMER3_MASK);
+        assert_eq!(super::dispatch_host_irq(timer3), IrqMask::new(0));
+        assert_eq!(TIMER_IRQ_CALLS.load(Ordering::Relaxed), 0);
+
+        super::OS_EnableIrq();
+        assert_eq!(super::dispatch_host_irq(timer3), timer3);
+        assert_eq!(TIMER_IRQ_CALLS.load(Ordering::Relaxed), 1);
+        assert!(std::ptr::fn_addr_eq(
+            super::OS_GetIrqFunction(TIMER3_MASK).unwrap(),
+            super::host_empty_irq_handler
+        ));
+
+        assert_eq!(super::dispatch_host_irq(timer3), timer3);
+        assert_eq!(TIMER_IRQ_CALLS.load(Ordering::Relaxed), 1);
+
+        super::OS_SetIrqFunction(TIMER3_MASK, Some(test_timer_irq_handler));
+        assert_eq!(super::dispatch_host_irq(timer3), timer3);
+        assert_eq!(TIMER_IRQ_CALLS.load(Ordering::Relaxed), 2);
+
+        super::OS_RestoreIrq(previous_ime);
+        super::OS_SetIrqMask(previous_mask);
         super::OS_InitIrqTable();
     }
 
