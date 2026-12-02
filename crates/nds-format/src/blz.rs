@@ -484,6 +484,98 @@ mod tests {
     }
 
     #[test]
+    fn decodes_header_padding_before_the_eight_byte_footer() {
+        let prefix = b"ROM";
+        let compressed_data = [0x00, 0xF0, b'A', b'A', 0x20];
+        let header_length = 12_u32;
+        let compressed_length = u32::try_from(compressed_data.len()).unwrap() + header_length;
+        let mut input = prefix.to_vec();
+        input.extend_from_slice(&compressed_data);
+        input.extend_from_slice(&[0xFF; 4]);
+        input.extend_from_slice(&((header_length << 24) | compressed_length).to_le_bytes());
+        input.extend_from_slice(&3_u32.to_le_bytes());
+
+        let output = decompress_nintendo_blz(&input, 1024).expect("BLZ com padding de cabeçalho");
+        let mut expected = prefix.to_vec();
+        expected.extend_from_slice(&[b'A'; 20]);
+        assert_eq!(output.bytes(), expected);
+        assert_eq!(output.header_length(), 12);
+    }
+
+    #[test]
+    fn rejects_a_compressed_region_larger_than_the_payload() {
+        let mut input = vec![0_u8; 9];
+        input[..4].copy_from_slice(&((8_u32 << 24) | 10).to_le_bytes());
+        input[4..8].copy_from_slice(&1_u32.to_le_bytes());
+
+        assert_eq!(
+            decompress_nintendo_blz(&input, 1024),
+            Err(NintendoBlzError::CompressedRegionOutOfBounds {
+                compressed_length: 10,
+                payload_length: 9,
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_a_header_larger_than_the_compressed_region() {
+        let mut input = vec![0_u8; 8];
+        input[..4].copy_from_slice(&((8_u32 << 24) | 7).to_le_bytes());
+        input[4..8].copy_from_slice(&1_u32.to_le_bytes());
+
+        assert_eq!(
+            decompress_nintendo_blz(&input, 1024),
+            Err(NintendoBlzError::HeaderLongerThanCompressedRegion {
+                compressed_length: 7,
+                header_length: 8,
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_a_truncated_reverse_stream() {
+        let compressed_data = [0x80];
+        let compressed_length = u32::try_from(compressed_data.len() + 8).unwrap();
+        let mut input = compressed_data.to_vec();
+        input.extend_from_slice(&((8_u32 << 24) | compressed_length).to_le_bytes());
+        input.extend_from_slice(&1_u32.to_le_bytes());
+
+        assert!(matches!(
+            decompress_nintendo_blz(&input, 1024),
+            Err(NintendoBlzError::TruncatedInput { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_a_back_reference_that_would_overrun_the_declared_output() {
+        let compressed_data = [0x00, 0xF0, b'B', b'A', 0x20];
+        let compressed_length = u32::try_from(compressed_data.len() + 8).unwrap();
+        let mut input = compressed_data.to_vec();
+        input.extend_from_slice(&((8_u32 << 24) | compressed_length).to_le_bytes());
+        input.extend_from_slice(&1_u32.to_le_bytes());
+
+        assert!(matches!(
+            decompress_nintendo_blz(&input, 1024),
+            Err(NintendoBlzError::OutputOverrun {
+                length: 18,
+                remaining: 12,
+            })
+        ));
+    }
+
+    #[test]
+    fn enforces_output_limit_for_uncompressed_streams_too() {
+        let input = make_repeat_stream(b"", &[], 0);
+        assert_eq!(
+            decompress_nintendo_blz(&input, input.len() - 1),
+            Err(NintendoBlzError::OutputTooLarge {
+                requested: input.len(),
+                maximum: input.len() - 1,
+            })
+        );
+    }
+
+    #[test]
     fn rejects_an_unrecognized_or_truncated_footer() {
         assert_eq!(
             decompress_nintendo_blz(b"not-blz", 1024),
