@@ -191,7 +191,7 @@ mod tests {
         assert!(matches!(
             write_fs_file(&mut memory, address, &sample_file()),
             Err(GuestFileAccessError::GuestMemory(
-                GuestMemoryError::UnmappedRange { .. }
+                GuestMemoryError::CrossesRegionBoundary { .. }
             ))
         ));
 
