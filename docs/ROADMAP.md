@@ -54,7 +54,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [ ] Preencher os slots de ponteiro com handles NNS reais e validar leitura/escrita pelos chamadores C; os IDs atuais continuam opacos e os ponteiros do bloco permanecem nulos.
 - [ ] Implementar semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), validar ExpHeap contra NNS e expor símbolos C exatos.
 - [x] Relógio do DS dirigido por frames (`arkeon_engine::frame_clock`): tick do OS = clock/64, 8752 ticks + resto por frame sem deriva, leitura `OS_GetTick` que não trava esperas ocupadas, conversões ms/ticks e testes.
-- [ ] Temporizadores/alarmes do OS, scheduler e integração do `FrameClock` ao `GameRuntime`.
+- [x] Fila hospedeira determinística de alarmes em ticks: alarmes únicos/periódicos, cancelamento, ordenação estável, coalescência de períodos atrasados e proteção contra overflow (`arkeon_engine::alarm`); não executa callbacks nem declara ABI OS.
+- [ ] Mapear os contratos reais de temporizadores/alarmes usados por Platinum e integrar a fila ao scheduler/`FrameClock`/`GameRuntime`, com ponte ABI somente após probes C e auditoria de semântica.
 - [ ] Serviços de arquivos e acesso aos dados locais.
 - [ ] Interrupções, IPC e estados necessários para o caminho de boot.
 - [ ] Stubs explícitos para símbolos ainda não integrados; nenhum stub pode simular sucesso.
