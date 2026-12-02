@@ -195,6 +195,8 @@ impl<'a> NitroFsTableView<'a> {
 /// alocações e mantém a ordem FAT-antes-de-FNT usada por FS_LoadArchiveTables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NitroFsTableImage {
+    fat_image_offset: u32,
+    fnt_image_offset: u32,
     fat: Vec<u8>,
     fnt: Vec<u8>,
     required_size: u32,
@@ -279,10 +281,24 @@ impl NitroFsTableImage {
         let required_size = required_table_size(fat_size, fnt_size)?;
 
         Ok(Self {
+            fat_image_offset: fat_offset,
+            fnt_image_offset: fnt_offset,
             fat,
             fnt,
             required_size,
         })
+    }
+
+    /// Offset original da FAT dentro da imagem de cartucho.
+    #[must_use]
+    pub const fn fat_image_offset(&self) -> u32 {
+        self.fat_image_offset
+    }
+
+    /// Offset original da FNT dentro da imagem de cartucho.
+    #[must_use]
+    pub const fn fnt_image_offset(&self) -> u32 {
+        self.fnt_image_offset
     }
 
     /// Tamanho retornado pelo equivalente a FS_GetTableSize/FS_TryLoadTable(NULL, 0).
@@ -479,6 +495,8 @@ mod tests {
         let rom = synthetic_rom();
         let image = NitroFsTableImage::read_from(Cursor::new(rom.clone())).unwrap();
         assert_eq!(image.required_size(), 64);
+        assert_eq!(image.fat_image_offset(), FAT_OFFSET as u32);
+        assert_eq!(image.fnt_image_offset(), FNT_OFFSET as u32);
         assert_eq!(image.fat_size(), 8);
         assert_eq!(image.fnt_size(), 13);
 
