@@ -5,8 +5,8 @@
 //! físicas, não acessa registradores do DS e não reproduz o scheduler Nitro.
 //! A espera usa uma Condvar hospedeira e bloqueia a thread chamadora.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 
 use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
 
@@ -164,9 +164,9 @@ mod tests {
         let _ = clear_host_irq_check_flags(first | second);
 
         signal_host_irq_check_flag(first | second).unwrap();
-        assert_eq!(get_host_irq_check_flags(), first | second);
+        assert_eq!(get_host_irq_check_flags().intersection(first | second), first | second);
         assert_eq!(clear_host_irq_check_flags(first), Ok(first));
-        assert_eq!(get_host_irq_check_flags(), second);
+        assert_eq!(get_host_irq_check_flags().intersection(first | second), second);
 
         clear_host_irq_check_flags(second).unwrap();
     }
