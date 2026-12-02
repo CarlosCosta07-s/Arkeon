@@ -22,15 +22,25 @@ pub struct OsTickAbiProbeResult {
 /// Result captured by the C test fixture for OS IRQ mask and IME controls.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OsIrqMaskAbiProbeResult {
+    /// IE mask observed before any mutation.
     pub initial_mask: u32,
+    /// IE mask returned by OS_DisableIrqMask.
     pub previous_mask_on_disable: u32,
+    /// IE mask read after the requested bits were disabled.
     pub mask_after_disable: u32,
+    /// IE mask returned by OS_EnableIrqMask.
     pub previous_mask_on_enable: u32,
+    /// IE mask read after the requested bits were enabled.
     pub mask_after_enable: u32,
+    /// IE mask returned by OS_SetIrqMask when restoring the initial value.
     pub previous_mask_on_set: u32,
+    /// IE mask read after restoring the initial value.
     pub final_mask: u32,
+    /// IME state returned by the initial OS_DisableIrq call.
     pub initial_master_enabled: i32,
+    /// IME state returned by OS_EnableIrq after the explicit disable.
     pub previous_master_on_enable: i32,
+    /// IME state returned by OS_RestoreIrq while restoring the initial state.
     pub previous_master_on_restore: i32,
 }
 
