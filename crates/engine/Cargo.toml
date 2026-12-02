@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+arkeon-cartridge = { path = "../nds-format" }
 arkeon-pokeplatinum = { path = "../pokeplatinum" }
 arkeon-ds-services = { path = "../ds-services" }
 
