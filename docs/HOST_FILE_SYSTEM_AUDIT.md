@@ -58,13 +58,15 @@ O módulo próprio `arkeon_engine::host_fs` está em `crates/engine/src/host_fs.
 - suporta leituras parciais, posição, tamanho, seek e fechamento;
 - permite escrita limitada em arquivos temporários em memória, com comprimento fixo;
 - recusa escrita em arquivos originados do cartucho;
-- usa handles internos de slot/geração em vez de expor ponteiros de host.
+- usa handles internos de slot/geração/sessão, sem ponteiros de host;
+- compara a identidade da sessão em cada operação;
+- aposenta um slot quando a geração esgota, em vez de permitir wrap e ressuscitar um handle antigo.
 
-A fachada de sessão acrescenta:
-- ID de sessão único no processo;
+A fachada de sessão acrescenta uma segunda fronteira para futuros consumidores C:
 - ID público de handle monotônico e não reutilizado;
-- rejeição explícita de handles recebidos de outra sessão;
-- remoção do ID público na operação de close.
+- rejeição explícita de handles recebidos de outra instância;
+- remoção do ID público na operação de close;
+- acesso ao serviço subjacente apenas por meio do handle encapsulado.
 
 O arquivo `crates/engine/Cargo.toml` depende de `arkeon-cartridge`; `lib.rs` exporta `host_fs` e `host_fs_session`.
 
@@ -73,16 +75,15 @@ Essa composição é uma fundação Rust útil. A ABI C, a inicialização Nitro
 ## Lacunas e riscos que devem ser resolvidos antes da ABI C
 
 1. **ABI `FSFile` de Platinum ainda não medida.** O Eidos documenta 0x48 bytes para seu build de Black/White. O campo `dummyAC` imediatamente posterior ao `FSFile` em `src/overlay005/bdhc.c` é um indício de diferença no layout usado por Platinum. Não declarar `repr(C)`, tamanho 0x48 ou copiar a representação Eidos até executar uma medição `sizeof`, `_Alignof` e `offsetof` com os headers/flags efetivos de Platinum.
-2. **O handle de baixo nível não identifica a sessão.** `HostFileHandle` ainda contém somente slot e geração; duas instâncias do tipo bruto podem coincidir. A nova fachada `SessionHostFileSystem` evita que esse handle interno seja entregue aos chamadores: o handle público inclui ID de sessão e um ID monotônico não reutilizado. A futura ABI/runtime deve usar a fachada, nunca guardar ou expor diretamente o handle interno.
-3. **Geração do handle interno pode dar a volta.** `close` em `HostFileSystem` incrementa com `wrapping_add`; após reutilizações suficientes, um handle interno antigo poderia voltar a coincidir. A fachada protege seus chamadores porque nunca reutiliza o ID público, mas o tipo bruto continua restrito a uso interno. A médio prazo, tornar o tipo bruto privado ou trocar a geração por política sem wrap.
-4. **Seek ainda não representa o contrato NitroSDK.** A API Rust atual rejeita posições além dos limites. O adaptador C do NitroSDK precisa aplicar a semântica de clamp do NitroSDK e devolver BOOL; não deve expor diretamente o erro estrito Rust como se fosse o retorno de `FS_SeekFile`.
+2. **A ABI C ainda precisa encapsular o handle interno.** A camada Rust já vincula handles a uma sessão e aposenta slots quando a geração esgota. A futura ABI não deve escrever a estrutura HostFileHandle dentro da memória do jogo; deve manter a identidade em uma tabela hospedeira e usar a fachada de sessão como token público.
+3. **Seek ainda não representa o contrato NitroSDK.** A API Rust atual rejeita posições além dos limites. O adaptador C do NitroSDK precisa aplicar a semântica de clamp do NitroSDK e devolver BOOL; não deve expor diretamente o erro estrito Rust como se fosse o retorno de `FS_SeekFile`.
 5. **ABI C ainda ausente.** Não há `FSFile` opaco, `FS_InitFile`, `FS_OpenFile`, `FS_OpenFileFast`, `FS_OpenFileDirect`, `FS_ReadFile`, `FS_SeekFile`, `FS_GetLength`, `FS_GetPosition` e `FS_CloseFile` exportados pelo Arkeon.
 6. **Inicialização/tabelas ausentes.** `FS_Init(1)`, `FS_GetTableSize` e `FS_LoadTable` ainda não são conectados ao `GameRuntime` nem ao planejamento de heap Main do jogo.
 7. **Assíncrono/overlay ausentes.** O carregamento de overlay de Platinum usa `FS_LoadOverlayImageAsync` e `FS_WaitAsync`. O HostFileSystem atual é síncrono; não implementa fila assíncrona, estado busy/result, cancelamento, nem ligação com o dispatcher/threads do Nitro OS.
 8. **Concorrência granular.** O estado inteiro do serviço está sob um mutex único, de modo que as operações de leitura de diferentes handles são serializadas. Isso é aceitável para a primeira fundação, mas o comportamento de threads/overlays deverá ser medido no código de Platinum e testado antes de liberar a mesma superfície a tarefas concorrentes.
 9. **Integração do VFS/mods ausente.** O Eidos serve arquivos e NARC mesclados por sua VFS. O Arkeon ainda não tem sistema de mods nem raiz de dados privada aplicada a esse serviço.
 
-A auditoria não altera `host_fs.rs`: o módulo foi introduzido em commits recentes de outro fluxo de trabalho e suas alterações foram preservadas. A fachada de sessão é uma adição separada em `host_fs_session.rs`. Os testes sintéticos para isolamento entre sessões e não reutilização de IDs públicos foram adicionados, mas a validação CI desse incremento ainda está pendente.
+A auditoria não reescreve `host_fs.rs`: os commits que acrescentaram identidade de sessão e aposentadoria de slots foram preservados. A fachada adicional está em `host_fs_session.rs`. Há testes sintéticos para isolamento entre serviços, invalidação após close e IDs públicos não reutilizados; a validação CI dessa sequência ainda precisa ser confirmada.
 
 ## Próxima sequência técnica
 
