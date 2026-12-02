@@ -286,6 +286,32 @@ impl GuestNitroFsFileBridge {
         Ok(operation?)
     }
 
+    /// Abre um intervalo do archive ROM usando a semântica de FS_OpenFileDirect.
+    ///
+    /// archive_token permanece um u32 opaco; não é convertido nem dereferenciado
+    /// como ponteiro host. O objeto FSFile atualizado é gravado no mapa guest.
+    pub fn open_file_direct<R, B: NitroFsFileRegistryAccess>(
+        runtime: &NitroFsFileRuntime<R, B>,
+        memory: &mut GuestMemoryMap<'_>,
+        file_address: GuestAddress,
+        archive_token: u32,
+        image_top: u32,
+        image_bottom: u32,
+        file_index: u32,
+    ) -> Result<bool, GuestNitroFsFileBridgeError> {
+        let (identity, mut file) = load_file(memory, file_address)?;
+        let operation = runtime.open_file_direct(
+            identity,
+            &mut file,
+            archive_token,
+            image_top,
+            image_bottom,
+            file_index,
+        );
+        store_file(memory, file_address, &file)?;
+        Ok(operation?)
+    }
+
     /// Lê para o endereço dst guest do FS_ReadFile.
     ///
     /// O buffer de destino é validado antes de chamar o runtime; assim um
