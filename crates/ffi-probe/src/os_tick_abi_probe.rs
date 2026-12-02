@@ -118,6 +118,7 @@ mod tests {
         OS_IE_V_BLANK, clear_host_irq_check_flags, host_irq_clear_wait_call_count,
         pending_host_irq_check_flags, signal_host_irq_check_flag,
     };
+    use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -149,18 +150,29 @@ mod tests {
     }
 
     #[test]
-    fn runtime_vblank_signal_wakes_the_c_vblank_waiter() {
+    fn runtime_vblank_signal_releases_only_one_c_waiter_per_frame() {
         let vblank = IrqMask::new(OS_IE_V_BLANK);
         let extra = IrqMask::new(1 << 27);
         let _ = clear_host_irq_check_flags(vblank | extra);
         signal_host_irq_check_flag(vblank).expect("VBlank anterior");
         let previous_waits = host_irq_clear_wait_call_count(vblank);
 
-        let waiter = thread::spawn(super::run_os_vblank_c_probe);
+        let (sender, receiver) = mpsc::channel();
+        let first_sender = sender.clone();
+        let first_waiter = thread::spawn(move || {
+            super::run_os_vblank_c_probe();
+            first_sender.send(1).unwrap();
+        });
+        let second_sender = sender.clone();
+        let second_waiter = thread::spawn(move || {
+            super::run_os_vblank_c_probe();
+            second_sender.send(2).unwrap();
+        });
+        drop(sender);
 
         let deadline = Instant::now() + Duration::from_secs(2);
-        while host_irq_clear_wait_call_count(vblank) == previous_waits {
-            assert!(Instant::now() < deadline, "OS_WaitVBlankIntr C não iniciou");
+        while host_irq_clear_wait_call_count(vblank) < previous_waits + 2 {
+            assert!(Instant::now() < deadline, "waiters C de VBlank não iniciaram");
             thread::yield_now();
         }
 
@@ -169,12 +181,32 @@ mod tests {
         let runtime = GameRuntime::new();
         runtime
             .signal_vblank(extra)
-            .expect("sinal VBlank do runtime");
-        let after = super::ffi::get_vblank_count();
-        assert!(after.wrapping_sub(before) >= 1);
-        waiter.join().expect("waiter de VBlank C");
+            .expect("primeiro sinal VBlank do runtime");
+        let after_first = super::ffi::get_vblank_count();
+        assert!(after_first.wrapping_sub(before) >= 1);
 
-        assert!(pending_host_irq_check_flags().intersects(vblank));
+        let first_returned = receiver
+            .recv_timeout(Duration::from_secs(2))
+            .expect("um waiter C deve consumir o primeiro VBlank");
+        assert!(
+            receiver.recv_timeout(Duration::from_millis(40)).is_err(),
+            "um único VBlank não pode liberar dois waiters"
+        );
+        assert!(!pending_host_irq_check_flags().intersects(vblank));
+
+        runtime
+            .signal_vblank(extra)
+            .expect("segundo sinal VBlank do runtime");
+        let after_second = super::ffi::get_vblank_count();
+        assert!(after_second.wrapping_sub(after_first) >= 1);
+        let second_returned = receiver
+            .recv_timeout(Duration::from_secs(2))
+            .expect("o waiter restante deve consumir o segundo VBlank");
+
+        assert_ne!(first_returned, second_returned);
+        first_waiter.join().expect("primeiro waiter C");
+        second_waiter.join().expect("segundo waiter C");
+        assert!(!pending_host_irq_check_flags().intersects(vblank));
         runtime.clear_irq_check_flags(vblank | extra).unwrap();
     }
 
