@@ -2,7 +2,7 @@
 
 ## Escopo
 
-`arkeon_engine::os_irq_ffi` exporta treze símbolos C dos serviços de flags/espera e controle lógico de IRQ do NitroSDK:
+`arkeon_engine::os_irq_ffi` exporta dezesseis símbolos C dos serviços de flags/espera, controle lógico e tabela de IRQ do NitroSDK:
 
 | Símbolo | Assinatura C | Contrato no host |
 | --- | --- | --- |
@@ -19,6 +19,9 @@
 | `OS_EnableIrq` | `BOOL OS_EnableIrq(void)` | Habilita IME e retorna o estado anterior |
 | `OS_DisableIrq` | `BOOL OS_DisableIrq(void)` | Desabilita IME e retorna o estado anterior |
 | `OS_RestoreIrq` | `BOOL OS_RestoreIrq(BOOL enable)` | Define IME e retorna o estado anterior |
+| `OS_InitIrqTable` | `void OS_InitIrqTable(void)` | Reinicia a tabela host e o contador VBlank |
+| `OS_SetIrqFunction` | `void OS_SetIrqFunction(OSIrqMask intrBit, OSIrqFunction function)` | Armazena o callback para cada bit selecionado |
+| `OS_GetIrqFunction` | `OSIrqFunction OS_GetIrqFunction(OSIrqMask intr)` | Consulta o callback de uma única fonte |
 
 A ponte usa `i32` para BOOL e `u32` para OSIrqMask. A referência do header NitroSDK define OSIrqMask como `u32`. As máscaras de IRQ genéricas permanecem opacas; a única constante fixa nesta etapa é `OS_IE_V_BLANK = 1 << 0`, confirmada pelo bit 0 do registrador IE do Nintendo DS. O código não valida se outras máscaras correspondem a fontes físicas.
 
@@ -40,7 +43,7 @@ Uma chamada `OS_WaitIrq` com máscara vazia retorna imediatamente e incrementa `
 
 `GameRuntime::signal_irq_check_flag` publica o mesmo evento na fila isolada da sessão Rust e na fila global usada pelos símbolos C. Assim, quando o adaptador hospedeiro entregar VBlank ou outro evento pelo runtime, o sinal também pode acordar chamadas C de `OS_WaitIrq`.
 
-A fila global é um latch de flags de processo e usa `Mutex` + `Condvar`. Para `OS_WaitIrq`, a flag nova permanece latched após o retorno; `OS_WaitVBlankIntr` consome a flag que o acordou, evitando que o mesmo VBlank libere todos os waiters concorrentes. A máscara IE e o estado mestre IME são armazenados como estado lógico global atômico: enable/disable/set retornam exatamente o estado anterior; `OS_RestoreIrq` restaura o BOOL informado. O contador `host_irq_clear_wait_call_count(mask)` registra esperas com limpeza prévia por fonte para instrumentação/testes; não representa o número de IRQs recebidas.
+A fila global é um latch de flags de processo e usa `Mutex` + `Condvar`. Para `OS_WaitIrq`, a flag nova permanece latched após o retorno; `OS_WaitVBlankIntr` consome a flag que o acordou, evitando que o mesmo VBlank libere todos os waiters concorrentes. A máscara IE e o estado mestre IME são armazenados como estado lógico global atômico: enable/disable/set retornam exatamente o estado anterior; `OS_RestoreIrq` restaura o BOOL informado. A tabela de handlers hospedeira contém 32 entradas de ponteiro C. `OS_SetIrqFunction` armazena o mesmo callback em cada bit da máscara fornecida; `OS_GetIrqFunction` aceita uma única fonte e retorna null para máscara vazia ou múltipla. `OS_InitIrqTable` restaura todas as entradas para um callback no-op e zera `OS_GetVBlankCount`. Os callbacks são apenas registrados/consultados: esta camada não os invoca. O contador `host_irq_clear_wait_call_count(mask)` registra esperas com limpeza prévia por fonte para instrumentação/testes; não representa o número de IRQs recebidas.
 
 As esperas `GameRuntime::wait_irq` e `try_wait_irq` consultam a fila isolada da sessão e não consomem a cópia global, para que um waiter Rust não apague um evento antes de um waiter C observá-lo. `GameRuntime::clear_irq_check_flags` limpa as duas filas explicitamente.
 
@@ -48,7 +51,7 @@ As esperas `GameRuntime::wait_irq` e `try_wait_irq` consultam a fila isolada da 
 
 Esta entrega **não** implementa:
 
-- Registro de handlers por `OS_SetIrqFunction`, consulta por `OS_GetIrqFunction` ou inicialização da tabela por `OS_InitIrqTable`. O contador host inicia em zero por processo; o reset específico executado por `OS_InitIrqTable` ainda não foi mapeado.
+- Despacho/invocação de handlers e os handlers internos de DMA/Timer instalados pelo NitroSDK. A tabela host mantém os callbacks registrados e um no-op padrão, mas não executa callbacks; portanto, ela não implementa a semântica de interrupção one-shot de Timer do SDK.
 - Leitura/escrita dos registradores físicos IE/IME, arbitragem por hardware ou filtragem do despacho de eventos pela configuração host. As funções IE/IME exportadas modelam somente o estado observável da configuração no processo.
 - Um produtor físico de VBlank, interrupções de Timer 3, DMA, IPC ou sinais reais do DS.
 - As regras completas de escalonamento e arbitragem do scheduler Nitro. A Condvar bloqueia a thread hospedeira; `notify_all` pode acordar vários waiters para reavaliar a condição, mas a limpeza atômica em `OS_WaitVBlankIntr` permite que apenas um consuma cada flag VBlank. Em `OS_WaitIrq`, a flag de retorno permanece latched e pode ser observada por mais de um waiter.
@@ -59,9 +62,12 @@ Portanto, os símbolos C estão disponíveis para ligação e sincronização em
 
 Na revisão fixada de `pret/pokeplatinum` (`79f40c44924565dc1e88a498db9728f633dabe01`), `src/main.c` espera por VBlank com `OS_WaitIrq(TRUE, OS_IE_V_BLANK)` e `src/applications/pc_boxes/cursor_graphics.c` usa `OS_WaitVBlankIntr()`. Os handlers observados em `src/system.c` e outros módulos sinalizam as flags com `OS_SetIrqCheckFlag(OS_IE_V_BLANK)`. A máscara VBlank é o bit 0 da IE/IF do DS.
 
-A fixture em `crates/ffi-probe` chama os treze símbolos a partir de C e valida a ligação com as exportações Rust, as larguras BOOL/OSIrqMask, a consulta/limpeza de flags, a semântica de `clear=TRUE`, a espera por VBlank, a leitura do contador e os retornos anteriores das operações IE/IME. O contador é incrementado pelo evento hospedeiro entregue em `GameRuntime`, não por leitura de relógio ou contagem de chamadas. O bit passado pela fixture é um valor opaco de teste, não uma definição de `OS_IE_V_BLANK`. Os testes Rust verificam a limpeza antes da espera, a preservação da flag após acordar e a ausência de perda de sinal entre limpeza e bloqueio.
+A fixture em `crates/ffi-probe` chama os dezesseis símbolos a partir de C e valida a ligação com as exportações Rust, as larguras BOOL/OSIrqMask, a consulta/limpeza de flags, a semântica de `clear=TRUE`, a espera por VBlank, a leitura/reset do contador, os retornos anteriores das operações IE/IME e o round-trip de ponteiro de função. O contador é incrementado pelo evento hospedeiro entregue em `GameRuntime`, não por leitura de relógio ou contagem de chamadas. O bit passado pela fixture é um valor opaco de teste, não uma definição de `OS_IE_V_BLANK`. Os testes Rust verificam a limpeza antes da espera, a preservação da flag após acordar, a ausência de perda de sinal entre limpeza e bloqueio, o consumo de exatamente uma flag por waiter VBlank e o round-trip de ponteiros C.
 
 Referências do contrato NitroSDK e do registrador:
+- [OS_InitIrqTable](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_InitIrqTable.html)
+- [OS_SetIrqFunction](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_SetIrqFunction.html)
+- [OS_GetIrqFunction](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_GetIrqFunction.html)
 - [OS_GetIrqMask](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_GetIrqMask.html)
 - [OS_SetIrqMask](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_SetIrqMask.html)
 - [OS_EnableIrqMask](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_EnableIrqMask.html)
