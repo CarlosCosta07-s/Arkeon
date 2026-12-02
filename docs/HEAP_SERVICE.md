@@ -88,3 +88,12 @@ A API pública continua usando offsets e handles em vez de ponteiros crus para m
 ## Política de dados
 
 Todos os testes deste crate usam regiões sintéticas em memória. Nenhuma ROM, save, firmware, arquivo extraído ou asset de Pokémon Platinum é necessário ou incluído.
+
+## Perfil canônico de inicialização de Pokémon Platinum
+
+`platinum_heap_profile` registra a lista de `sHeapInitParams` de `src/system.c` da revisão fixada de `pret/pokeplatinum` (`79f40c44924565dc1e88a498db9728f633dabe01`): quatro heaps na arena `Main`, na ordem lógica System (0), Save (1), Debug (2) e Application (3). Os tamanhos são respectivamente `0xD200`, `0x20E00`, `0x10` e `0x10D800`; a capacidade de tabela solicitada por `HEAP_ID_MAX` é 128.
+
+`initialize_original_platinum_runtime` aplica esse perfil ao `OsArenaManager` fornecido e recebe o `preSize` já obtido pela camada hospedeira. `calculate_original_platinum_pre_size` reproduz somente a parte determinística observada em `InitHeapSystem`: soma os 16 bytes do digest MD5, calcula módulo 256 e arredonda para o próximo múltiplo de quatro. A coleta de baixa entropia e a implementação de MD5 permanecem serviços separados, ainda não declarados como compatíveis com a ABI do NitroSDK.
+
+O runtime mantém os IDs lógicos 0–3 e associa handles opacos do host. Isso não preenche os ponteiros NNS das tabelas C e não demonstra compatibilidade ABI de `NNS_FndCreateExpHeap`; esses itens continuam pendentes.
+

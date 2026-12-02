@@ -49,6 +49,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Permitir que `MemoryManager`/`PlatinumHeapSystem` criem arenas e heaps-raiz diretamente sobre reservas OS Main/MainEx, usando o mesmo backing físico e acesso escopado; manter handles de alocação sem ponteiros crus.
 - [x] Coordenar o estado lógico com `PlatinumHeapSystem`: IDs lógicos independentes de handles físicos, contadores em alloc/free, transações de heap filho com rollback e preflight de destruição.
 - [x] Inicializar os heaps-raiz diretamente dos templates de `Heap_InitSystem`, na ordem `preSize` Main low → metadados Main low → templates Main low/MainEx high; reservar cada backing uma única vez e criar o heap hospedeiro sobre os mesmos bytes.
+- [x] Expor o perfil canônico dos quatro heaps-raiz de Platinum (System/Save/Debug/Application), com capacidades e IDs auditados em `src/system.c`/ `include/constants/heap.h`; reproduzir a fórmula determinística de alinhamento de `preSize` a partir do digest MD5.
 - [ ] Preencher os slots de ponteiro com handles NNS reais e validar leitura/escrita pelos chamadores C; os IDs atuais continuam opacos e os ponteiros do bloco permanecem nulos.
 - [ ] Implementar semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), validar ExpHeap contra NNS e expor símbolos C exatos.
 - [x] Relógio do DS dirigido por frames (`arkeon_engine::frame_clock`): tick do OS = clock/64, 8752 ticks + resto por frame sem deriva, leitura `OS_GetTick` que não trava esperas ocupadas, conversões ms/ticks e testes.
