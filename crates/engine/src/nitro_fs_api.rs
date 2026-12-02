@@ -10,6 +10,7 @@ use std::io::{Read, Seek};
 
 use arkeon_cartridge::NitroFs;
 
+use crate::data_vfs::DataVfs;
 use crate::host_fs::FileSeekOrigin;
 use crate::host_fs_session::{SessionFileHandle, SessionFileSystemError, SessionHostFileSystem};
 
@@ -87,8 +88,16 @@ pub struct NitroFileApi<R> {
 impl<R: Read + Seek + Send> NitroFileApi<R> {
     /// Cria uma sessão de arquivos sobre um NitroFS já validado.
     pub fn new(nitrofs: NitroFs<R>) -> Result<Self, SessionFileSystemError> {
+        Self::new_with_vfs(nitrofs, DataVfs::empty())
+    }
+
+    /// Cria o adaptador com roots locais/mods configuradas no VFS.
+    pub fn new_with_vfs(
+        nitrofs: NitroFs<R>,
+        vfs: DataVfs,
+    ) -> Result<Self, SessionFileSystemError> {
         Ok(Self {
-            files: SessionHostFileSystem::new(nitrofs)?,
+            files: SessionHostFileSystem::new_with_vfs(nitrofs, vfs)?,
         })
     }
 

@@ -13,6 +13,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::NitroFs;
 
+use crate::data_vfs::DataVfs;
 use crate::host_fs_session::SessionFileSystemError;
 use crate::nitro_fs_api::{NitroFileApi, NitroFileApiError};
 
@@ -114,8 +115,16 @@ pub struct NitroFsFileRegistry<R> {
 impl<R: Read + Seek + Send> NitroFsFileRegistry<R> {
     /// Cria a tabela hospedeira sobre NitroFS já validado.
     pub fn new(nitrofs: NitroFs<R>) -> Result<Self, NitroFsFileRegistryError> {
+        Self::new_with_vfs(nitrofs, DataVfs::empty())
+    }
+
+    /// Cria a tabela de FSFile sobre um VFS já configurado.
+    pub fn new_with_vfs(
+        nitrofs: NitroFs<R>,
+        vfs: DataVfs,
+    ) -> Result<Self, NitroFsFileRegistryError> {
         Ok(Self {
-            api: NitroFileApi::new(nitrofs)?,
+            api: NitroFileApi::new_with_vfs(nitrofs, vfs)?,
             state: Mutex::new(RegistryState::default()),
         })
     }

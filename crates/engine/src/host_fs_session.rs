@@ -13,6 +13,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::NitroFs;
 
+use crate::data_vfs::DataVfs;
 use crate::host_fs::{FileSeekOrigin, HostFileHandle, HostFileSystem, HostFileSystemError};
 
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
@@ -99,6 +100,14 @@ pub struct SessionHostFileSystem<R> {
 impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
     /// Cria uma sessão isolada sobre um NitroFS previamente validado.
     pub fn new(nitrofs: NitroFs<R>) -> Result<Self, SessionFileSystemError> {
+        Self::new_with_vfs(nitrofs, DataVfs::empty())
+    }
+
+    /// Cria uma sessão com raízes VFS previamente validadas.
+    pub fn new_with_vfs(
+        nitrofs: NitroFs<R>,
+        vfs: DataVfs,
+    ) -> Result<Self, SessionFileSystemError> {
         let session_id = NEXT_SESSION_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)
@@ -108,7 +117,7 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
         Ok(Self {
             session_id,
             state: Mutex::new(SessionState {
-                host: HostFileSystem::new(nitrofs),
+                host: HostFileSystem::new_with_vfs(nitrofs, vfs),
                 handles: HashMap::new(),
                 next_handle_id: Some(1),
             }),

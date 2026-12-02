@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::{NitroFs, NitroFsError};
 
+use crate::data_vfs::DataVfs;
 use crate::nitro_fs_archive_registry::FsArchiveTokenRegistry;
 use crate::nitro_fs_file_registry::{NitroFsFileRegistry, NitroFsFileRegistryError};
 use crate::nitro_fs_tables::{
@@ -124,9 +125,18 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         reader: &'a mut R,
         archives: Arc<FsArchiveTokenRegistry>,
     ) -> Result<Self, NitroFsRuntimeError> {
+        Self::new_with_archive_registry_and_vfs(reader, archives, DataVfs::empty())
+    }
+
+    /// Cria a sessão NitroFS com um VFS próprio de dados/mods.
+    pub fn new_with_archive_registry_and_vfs(
+        reader: &'a mut R,
+        archives: Arc<FsArchiveTokenRegistry>,
+        vfs: DataVfs,
+    ) -> Result<Self, NitroFsRuntimeError> {
         let tables = NitroFsTableImage::read_from(&mut *reader)?;
         let nitrofs = NitroFs::open(&mut *reader)?;
-        let files = NitroFsFileRegistry::new(nitrofs)?;
+        let files = NitroFsFileRegistry::new_with_vfs(nitrofs, vfs)?;
 
         Ok(Self {
             tables,

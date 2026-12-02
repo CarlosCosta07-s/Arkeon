@@ -69,6 +69,16 @@ Arquivos:
 - `crates/engine/src/host_fs_session.rs`
 - `crates/engine/src/lib.rs`
 
+## VFS de arquivos completos e raízes locais
+
+A revisão do Eidos `cdcc39691aa5cbb82cc329162f247b4841106a0f`, em `docs/files.md`, documenta a precedência de mods, raiz de dados extraídos e fallback NitroFS, além da substituição de arquivos inteiros e membros NARC. O Arkeon implementa agora a primeira parte dessa camada, em código próprio, no módulo `crates/engine/src/data_vfs.rs`.
+
+O formato de manifesto do Arkeon é `arkeon.mod`, com `name` opcional e `priority` inteira opcional. Mods são ordenados por prioridade crescente e, em empate, pela ordem de montagem; a resolução percorre o resultado de trás para frente. A raiz de dados extraídos é fallback depois dos mods e os bytes do cartucho permanecem como fallback final. A normalização de caminhos é compartilhada com o parser FNT. Links simbólicos que saiam da raiz são recusados e streams de arquivo são mantidos abertos por handle.
+
+O serviço integrado atende abertura por caminho, File ID e extensão FAT completa. Faixas estritas por offset continuam usando os bytes físicos da ROM, como no contrato documentado pelo Eidos. A configuração chega até `NitroFsArchiveSession::new_with_vfs`, mas a aplicação ainda precisa escolher e persistir as roots no bootstrap.
+
+**Ainda não implementado:** override de membros NARC, montagem/desmontagem dinâmica com invalidação de cache, ferramenta/UI de mods, formatos legíveis/conversores, archive guest arbitrário e ABI C. Nenhuma dessas partes deve ser tratada como concluída por existir o VFS de arquivos completos.
+
 ## O que ainda não está implementado
 
 Esta etapa **não** equivale ao módulo FS do NitroSDK e não é suficiente para iniciar o jogo. Permanecem pendentes:

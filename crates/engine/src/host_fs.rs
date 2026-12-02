@@ -624,9 +624,40 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
 #[cfg(test)]
 mod tests {
     use arkeon_cartridge::{NitroFs, crc16_nintendo_ds};
+    use std::fs;
     use std::io::Cursor;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use crate::data_vfs::DataVfs;
 
     use super::{FileSeekOrigin, HostFileSystem, HostFileSystemError};
+
+    static NEXT_TEMP_ROOT: AtomicU64 = AtomicU64::new(1);
+
+    struct TestRoot(PathBuf);
+
+    impl TestRoot {
+        fn new() -> Self {
+            let id = NEXT_TEMP_ROOT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "arkeon-host-fs-vfs-{}-{id}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("criar root temporária");
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
         bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
@@ -717,6 +748,47 @@ mod tests {
             fs.open_rom_range(0x100, 0x110),
             Err(HostFileSystemError::RomRangeNotFound { .. })
         ));
+    }
+
+    #[test]
+    fn local_mod_overrides_paths_and_whole_fat_files_but_not_rom_subranges() {
+        let root = TestRoot::new();
+        fs::write(root.path().join("a.b"), b"MOD").expect("escrever override");
+        let mut vfs = DataVfs::new(None).expect("VFS sem data root");
+        vfs.add_mod_root(root.path()).expect("montar mod");
+
+        let nitrofs =
+            NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
+        let fs = HostFileSystem::new_with_vfs(nitrofs, vfs);
+        let mut output = [0; 4];
+
+        let by_path = fs.open_path("ROM:/A.B").expect("abrir caminho no mod");
+        assert_eq!(fs.file_length(by_path).unwrap(), 3);
+        assert_eq!(fs.read(by_path, &mut output).unwrap(), 3);
+        assert_eq!(&output[..3], b"MOD");
+        fs.close(by_path).unwrap();
+
+        let by_id = fs.open_file_id(0).expect("abrir File ID no mod");
+        assert_eq!(fs.file_length(by_id).unwrap(), 3);
+        assert_eq!(fs.read(by_id, &mut output).unwrap(), 3);
+        assert_eq!(&output[..3], b"MOD");
+        fs.close(by_id).unwrap();
+
+        let whole = fs
+            .open_rom_direct(0x200, 0x204, 0)
+            .expect("faixa FAT completa usa override");
+        assert_eq!(fs.file_length(whole).unwrap(), 3);
+        assert_eq!(fs.read(whole, &mut output).unwrap(), 3);
+        assert_eq!(&output[..3], b"MOD");
+        fs.close(whole).unwrap();
+
+        let subrange = fs
+            .open_rom_direct(0x201, 0x204, u32::MAX)
+            .expect("subfaixa usa os offsets originais do cartucho");
+        assert_eq!(fs.file_length(subrange).unwrap(), 3);
+        assert_eq!(fs.read(subrange, &mut output).unwrap(), 3);
+        assert_eq!(&output[..3], b"ATA");
+        fs.close(subrange).unwrap();
     }
 
     #[test]

@@ -34,7 +34,7 @@ pub use nclr::{
 pub use nitro_resource::{
     NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
 };
-pub use nitrofs::{NitroFile, NitroFs, NitroFsError};
+pub use nitrofs::{NitroFile, NitroFs, NitroFsError, normalize_nitrofs_path};
 pub use overlay::{
     MAX_NDS_OVERLAY_TABLE_SIZE, NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayImageError,
     NdsOverlayImagePlan, NdsOverlayPayload, NdsOverlayStagedImage, NdsOverlayStagingError,

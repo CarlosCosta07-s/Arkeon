@@ -13,6 +13,7 @@ use arkeon_ds_services::{
     OsArenaAllocation, OsArenaId, PlatinumHeapRuntime, PlatinumHeapRuntimeError,
 };
 
+use crate::data_vfs::DataVfs;
 use crate::nitro_fs_archive_registry::{
     ArchiveBinding, ArchiveRegistrationId, FsArchiveLease, FsArchiveRegistryError,
     FsArchiveTokenRegistry, GuestArchiveToken, NitroFsSessionKey,
@@ -280,7 +281,20 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         reader: &'reader mut R,
         archives: Arc<FsArchiveTokenRegistry>,
     ) -> Result<Self, NitroFsArchiveSessionError> {
-        let runtime = NitroFsRuntime::new_with_archive_registry(reader, Arc::clone(&archives))?;
+        Self::new_with_vfs(reader, archives, DataVfs::empty())
+    }
+
+    /// Cria a sessão NitroFS com raiz de dados e mods previamente montados.
+    pub fn new_with_vfs(
+        reader: &'reader mut R,
+        archives: Arc<FsArchiveTokenRegistry>,
+        vfs: DataVfs,
+    ) -> Result<Self, NitroFsArchiveSessionError> {
+        let runtime = NitroFsRuntime::new_with_archive_registry_and_vfs(
+            reader,
+            Arc::clone(&archives),
+            vfs,
+        )?;
         let key = NEXT_RUNTIME_SESSION_KEY
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)

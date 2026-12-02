@@ -20,6 +20,23 @@ A regra de comportamento derivada da referência:
 - FS_OpenFile usa caminho, FS_OpenFileFast usa File ID e FS_OpenFileDirect abre uma região; FS_CreateFileFromMemory abre um arquivo temporário.
 - A assinatura C de FS_ReadFile usa comprimento s32 e devolve -1 em erro. O adaptador mantém Result tipado em Rust; a conversão para -1 pertence exclusivamente à futura borda C.
 
+## VFS de arquivos completos e camadas locais
+
+A consulta contínua ao Eidos em 02/12/2026 (main `cdcc39691aa5cbb82cc329162f247b4841106a0f`, documento `docs/files.md`) confirmou um contrato importante: o arquivo lido pelo jogo pode vir de uma camada local em vez dos bytes originais. A ordem observável é mod de maior prioridade, desempate pelo carregamento mais recente, raiz de dados extraídos e, no Arkeon, por último, os bytes originais do cartucho.
+
+O Arkeon agora possui uma implementação própria em `arkeon_engine::data_vfs`:
+
+- `DataVfs::new(data_root)` monta uma raiz opcional de dados extraídos;
+- `add_mod_root(path)` monta uma raiz de mod e ordena por prioridade;
+- `arkeon.mod` é o manifesto próprio do Arkeon, opcional, com `name = "Nome"` e `priority = inteiro`; sem manifesto, usa nome do diretório e prioridade zero;
+- prioridade maior vence; em empate, a raiz adicionada por último vence;
+- caminhos usam a normalização NitroFS compartilhada: `rom:`, barras, `.` e `..` sem sair da raiz e comparação ASCII sem distinção de caixa;
+- diretórios não são servidos como arquivos, links simbólicos que resolvam fora de uma raiz são recusados e arquivos locais são abertos como streams, não carregados integralmente em RAM.
+
+O serviço hospedeiro tenta VFS antes do FAT/FNT para caminhos e File IDs nomeados. Ao abrir a entrada inteira por `FS_OpenFileDirect`, o override também é utilizado; uma subfaixa ROM estrita continua lendo os bytes físicos do cartucho, preservando seus offsets. Arquivos locais e do cartucho permanecem somente leitura; arquivos temporários em memória mantêm sua escrita limitada.
+
+O VFS pode ser injetado em `SessionHostFileSystem`, `NitroFileApi`, `NitroFsFileRegistry`, `NitroFsRuntime` e `NitroFsArchiveSession`. A configuração de roots é explícita no bootstrap; esta etapa ainda não adiciona UI de gerenciamento de mods, atualização dinâmica de mounts, substituição de membros NARC nem ABI C exportada.
+
 ## Evidência de uso em Platinum
 
 Na revisão de pret/pokeplatinum fixada em 79f40c44924565dc1e88a498db9728f633dabe01:

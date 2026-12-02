@@ -643,7 +643,7 @@ impl<R: Read + Seek> NitroFs<R> {
     /// entre maiúsculas/minúsculas. Diretórios não são retornados como arquivos.
     #[must_use]
     pub fn file_id_by_path(&self, path: &str) -> Option<u16> {
-        let key = normalize_path(path)?;
+        let key = normalize_nitrofs_path(path)?;
         let index = self.by_path.get(&key).copied()?;
         Some(self.files[index].id())
     }
@@ -1055,7 +1055,12 @@ fn parse_fnt(bytes: &[u8], fat_entries: &[FileExtent]) -> Result<ParsedFnt, Nitr
     })
 }
 
-fn normalize_path(path: &str) -> Option<String> {
+/// Normaliza um caminho para comparação com o FNT e com as raízes do VFS.
+///
+/// Aceita prefixo opcional `rom:`, barra inicial, separadores repetidos e
+/// segmentos `.`/`..` sem permitir escapar da raiz. Retorna segmentos em
+/// minúsculas ASCII, sem barra inicial ou final.
+pub fn normalize_nitrofs_path(path: &str) -> Option<String> {
     let path = path.trim();
     let path = if path
         .get(..4)
