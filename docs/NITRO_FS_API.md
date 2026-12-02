@@ -5,10 +5,10 @@
 Consulta em 02/12/2026:
 
 - Eidos main: https://github.com/Project-Holon/eidos
-- SHA observado em 02/12/2026: `3a1427397ca6de66e07466d2a6e7d52797e23e65`
-- Contrato de arquivos/VFS/overlays: https://github.com/Project-Holon/eidos/blob/3a1427397ca6de66e07466d2a6e7d52797e23e65/docs/files.md
-- Implementação de referência de FS: https://github.com/Project-Holon/eidos/blob/3a1427397ca6de66e07466d2a6e7d52797e23e65/sdk/fs.c
-- Boot Eidos: https://github.com/Project-Holon/eidos/blob/3a1427397ca6de66e07466d2a6e7d52797e23e65/docs/boot.md
+- SHA observado em 02/12/2026: `585494cde25dad4a663d2e46ea58448e542034a3`
+- Contrato de arquivos/VFS/overlays: https://github.com/Project-Holon/eidos/blob/585494cde25dad4a663d2e46ea58448e542034a3/docs/files.md
+- Limite de consulta ao Eidos: somente README, documentação pública, changelog, releases e comportamento observável; o código-fonte interno não é consultado nem reutilizado.
+- Boot Eidos: https://github.com/Project-Holon/eidos/blob/585494cde25dad4a663d2e46ea58448e542034a3/docs/boot.md
 - Contrato NitroSDK de FS_ReadFile: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_ReadFile.html
 - Contrato NitroSDK de FS_SeekFile: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_SeekFile.html
 - Contratos NitroSDK de FS_Init e tabelas: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_Init.html e https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_GetTableSize.html
@@ -22,7 +22,7 @@ A regra de comportamento derivada da referência:
 
 ## VFS de arquivos completos e camadas locais
 
-A consulta contínua ao Eidos em 02/12/2026 (main `3a1427397ca6de66e07466d2a6e7d52797e23e65`, documento `docs/files.md`) confirmou um contrato importante: o arquivo lido pelo jogo pode vir de uma camada local em vez dos bytes originais. A ordem observável é mod de maior prioridade, desempate pelo carregamento mais recente, raiz de dados extraídos e, no Arkeon, por último, os bytes originais do cartucho.
+A consulta contínua ao Eidos em 02/12/2026 (main `585494cde25dad4a663d2e46ea58448e542034a3`, documento `docs/files.md`) confirmou um contrato importante: o arquivo lido pelo jogo pode vir de uma camada local em vez dos bytes originais. A ordem observável é mod de maior prioridade, desempate pelo carregamento mais recente, raiz de dados extraídos e, no Arkeon, por último, os bytes originais do cartucho.
 
 O Arkeon agora possui uma implementação própria em `arkeon_engine::data_vfs`:
 
@@ -39,7 +39,7 @@ O VFS pode ser injetado em `SessionHostFileSystem`, `NitroFileApi`, `NitroFsFile
 
 ## Overrides de membros NARC
 
-A revisão atual do Eidos (`3a1427397ca6de66e07466d2a6e7d52797e23e65`, `docs/files.md`) confirma dois níveis de substituição: arquivo completo e membro individual de NARC. O Arkeon implementa agora o segundo nível com estruturas próprias:
+A revisão atual do Eidos (`585494cde25dad4a663d2e46ea58448e542034a3`, `docs/files.md`) confirma dois níveis de substituição: arquivo completo e membro individual de NARC. O Arkeon implementa agora o segundo nível com estruturas próprias:
 
 - O diretório do mod usa o mesmo caminho NitroFS do arquivo NARC, por exemplo `a/0/1/6/`.
 - Arquivos chamados `12` ou `0012.nclr` substituem o membro de índice 12; nomes não numéricos e extensões com mais de um ponto são ignorados.
@@ -145,7 +145,7 @@ Esta integração é **Rust-side**. Ela ainda não cria uma estrutura C guest `F
 
 ## Modelo Rust de FS_OpenFileDirect para o ROM principal
 
-A revisão atual do Eidos (`3a1427397ca6de66e07466d2a6e7d52797e23e65`, consultada em 02/12/2026) define a seleção da faixa desta forma. O Arkeon agora reproduz esse comportamento em Rust, por código próprio, limitado ao archive ROM principal:
+A revisão atual do Eidos (`585494cde25dad4a663d2e46ea58448e542034a3`, consultada em 02/12/2026) define a seleção da faixa desta forma. O Arkeon agora reproduz esse comportamento em Rust, por código próprio, limitado ao archive ROM principal:
 
 - Se `end < start`, a operação falha.
 - Se `file_id_hint` aponta para uma entrada FAT existente, essa entrada é obrigatória: a faixa precisa estar inteiramente dentro dela. Um hint válido incompatível falha sem procurar outra entrada.
@@ -186,7 +186,7 @@ Referências de contrato verificadas para esta etapa:
 - NitroSDK fixado pelo Platinum: `ntrtwl/NitroSDK@eaae40f199c0a8827947afbc33227b6ba2f9d45c`.
 - Headers: `include/nitro/fs/file.h` e `include/nitro/fs/archive.h`.
 - Implementação oficial consultada: `libraries/fs/src/fs_file.c`, `fs_command.c` e `fs_command_default.c`.
-- Referência de comportamento contínua: Eidos `main@3a1427397ca6de66e07466d2a6e7d52797e23e65`, `docs/files.md`, `docs/boot.md` e a superfície pública de arquivo.
+- Referência de comportamento contínua: Eidos `main@585494cde25dad4a663d2e46ea58448e542034a3`, `docs/files.md`, `docs/boot.md` e a superfície pública de arquivo.
 
 O adaptador próprio `NitroFsFileRuntime` conecta `FsFileWire` a `NitroFsFileRegistry` para o archive ROM principal. A API central opera sobre uma instância Rust `&mut FsFileWire`; a fachada `GuestNitroFsFileBridge` agora faz a leitura/gravação real desse wire por `GuestMemoryMap`, mantendo os tokens como endereços guest opacos.
 
