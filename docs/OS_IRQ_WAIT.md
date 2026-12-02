@@ -2,7 +2,7 @@
 
 ## Escopo
 
-`arkeon_engine::os_irq_ffi` exporta quatro símbolos C do serviço de flags IRQ do NitroSDK:
+`arkeon_engine::os_irq_ffi` exporta cinco símbolos C do serviço de flags/espera IRQ do NitroSDK:
 
 | Símbolo | Assinatura C | Contrato no host |
 | --- | --- | --- |
@@ -10,14 +10,15 @@
 | `OS_ClearIrqCheckFlag` | `void OS_ClearIrqCheckFlag(OSIrqMask intr)` | Limpa os bits selecionados |
 | `OS_SetIrqCheckFlag` | `void OS_SetIrqCheckFlag(OSIrqMask intr)` | Marca os bits informados e acorda os waiters compatíveis |
 | `OS_WaitIrq` | `void OS_WaitIrq(BOOL clear, OSIrqMask irqFlags)` | Aguarda qualquer bit da máscara ficar marcado |
+| `OS_WaitVBlankIntr` | `void OS_WaitVBlankIntr(void)` | Aguarda uma nova flag VBlank, limpando a anterior |
 
-A ponte usa `i32` para BOOL e `u32` para OSIrqMask. A referência do header NitroSDK define OSIrqMask como `u32`. A máscara é mantida opaca; esta camada não atribui valores a `OS_IE_*` nem valida se um bit corresponde a uma fonte física do DS.
+A ponte usa `i32` para BOOL e `u32` para OSIrqMask. A referência do header NitroSDK define OSIrqMask como `u32`. As máscaras de IRQ genéricas permanecem opacas; a única constante fixa nesta etapa é `OS_IE_V_BLANK = 1 << 0`, confirmada pelo bit 0 do registrador IE do Nintendo DS. O código não valida se outras máscaras correspondem a fontes físicas.
 
 ## Semântica implementada
 
 `OS_GetIrqCheckFlag()` lê a máscara global pendente sem consumi-la. `OS_ClearIrqCheckFlag(intr)` apaga apenas os bits selecionados. `OS_SetIrqCheckFlag(intr)` combina os bits recebidos com as flags já pendentes e notifica a Condvar global do processo.
 
-`OS_WaitIrq(clear, irqFlags)` aceita múltiplas fontes e retorna quando qualquer bit selecionado estiver pendente:
+`OS_WaitIrq(clear, irqFlags)` aceita múltiplas fontes e retorna quando qualquer bit selecionado estiver pendente. `OS_WaitVBlankIntr()` usa a mesma fila global com a máscara VBlank e limpeza prévia, conforme a semântica documentada do NitroSDK:
 
 - Com `clear != 0`, apaga os bits selecionados **antes** de suspender a thread. Uma sinalização nova entre a limpeza e a suspensão não é perdida.
 - Com `clear == 0`, uma flag correspondente já pendente libera a chamada imediatamente.
@@ -48,11 +49,13 @@ Portanto, os símbolos C estão disponíveis para ligação e sincronização em
 
 ## Auditoria e validação
 
-Na revisão fixada de `pret/pokeplatinum` (`79f40c44924565dc1e88a498db9728f633dabe01`), `src/main.c` espera por VBlank com `OS_WaitIrq(TRUE, OS_IE_V_BLANK)`. Os handlers observados em `src/system.c` e outros módulos sinalizam as flags com `OS_SetIrqCheckFlag(OS_IE_V_BLANK)`.
+Na revisão fixada de `pret/pokeplatinum` (`79f40c44924565dc1e88a498db9728f633dabe01`), `src/main.c` espera por VBlank com `OS_WaitIrq(TRUE, OS_IE_V_BLANK)` e `src/applications/pc_boxes/cursor_graphics.c` usa `OS_WaitVBlankIntr()`. Os handlers observados em `src/system.c` e outros módulos sinalizam as flags com `OS_SetIrqCheckFlag(OS_IE_V_BLANK)`. A máscara VBlank é o bit 0 da IE/IF do DS.
 
-A fixture em `crates/ffi-probe` chama os quatro símbolos a partir de C e valida a ligação com as exportações Rust, as larguras BOOL/OSIrqMask, a consulta de bits pendentes, a limpeza seletiva e a semântica de `clear=TRUE`. O bit passado pela fixture é um valor opaco de teste, não uma definição de `OS_IE_V_BLANK`. Os testes Rust verificam a limpeza antes da espera, a preservação da flag após acordar e a ausência de perda de sinal entre limpeza e bloqueio.
+A fixture em `crates/ffi-probe` chama os cinco símbolos a partir de C e valida a ligação com as exportações Rust, as larguras BOOL/OSIrqMask, a consulta de bits pendentes, a limpeza seletiva, a semântica de `clear=TRUE` e a espera por VBlank. O bit passado pela fixture é um valor opaco de teste, não uma definição de `OS_IE_V_BLANK`. Os testes Rust verificam a limpeza antes da espera, a preservação da flag após acordar e a ausência de perda de sinal entre limpeza e bloqueio.
 
-Referências do contrato NitroSDK:
+Referências do contrato NitroSDK e do registrador:
+- [OS_WaitVBlankIntr](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/system/OS_WaitVBlankIntr.html)
+- [Mapa dos registradores IRQ do DS (VBlank no bit 0)](https://gbadev.net/gbadoc/registers.html)
 - [OS_GetIrqCheckFlag](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_GetIrqCheckFlag.html)
 - [OS_ClearIrqCheckFlag](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_ClearIrqCheckFlag.html)
 - [OS_WaitIrq](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_WaitIrq.html)
