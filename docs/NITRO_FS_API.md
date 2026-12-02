@@ -153,9 +153,11 @@ A revisão atual do Eidos (`3a1427397ca6de66e07466d2a6e7d52797e23e65`, consultad
 - Se a faixa coincide exatamente com a extensão inteira da entrada, o arquivo FAT completo é aberto. Isso evita fixar a extensão ao tamanho original do cartucho e permite que uma futura camada de substituição sirva um arquivo maior ou menor.
 - Uma subfaixa preserva o offset interno e o comprimento solicitado, inclusive faixa vazia quando válida dentro de uma entrada indicada.
 
-A operação está encadeada por `HostFileSystem::open_rom_direct`, `SessionHostFileSystem::open_rom_direct`, `NitroFileApi::open_rom_direct`, `NitroFsFileRegistry::open_rom_direct` e `NitroFsArchiveSession::open_main_rom_direct`. A sessão mantém o lease do archive ROM enquanto o objeto FSFile lógico permanece aberto.
+A operação de baixo nível segue encadeada por `HostFileSystem::open_rom_direct`, `SessionHostFileSystem::open_rom_direct`, `NitroFileApi::open_rom_direct` e `NitroFsFileRegistry::open_rom_direct`. A superfície guest agora chega ao wire completo: `NitroFsFileRuntime::open_file_direct` valida o token do ROM, grava os argumentos `top/bottom/index`, envia o comando `FS_COMMAND_OPENFILEDIRECT` e, quando o registry aceita a faixa, atualiza `prop.file.own_id/top/bottom/pos` e o status IS_FILE. `GuestNitroFsFileBridge::open_file_direct` lê e persiste o FSFile mapeado; `NitroFsGuestContext::open_file_direct` executa a chamada usando o registry e o lease da sessão principal. A sessão mantém a proteção persistente enquanto o FSFile continuar aberto.
 
-Limites mantidos explicitamente: ainda não há resolução de archives guest arbitrários, símbolo C exportado ou escrita dos campos/status inline do FSFile. A substituição VFS e o merge de membros NARC existem no serviço Rust para o archive principal. Portanto, isto é paridade comportamental Rust-side desta operação, não a ABI NitroSDK completa.
+Os testes sintéticos cobrem janela parcial, leitura dos bytes da subfaixa, hint válido incompatível sem fallback, hint fora da FAT com busca pela primeira entrada, token de archive estrangeiro e fechamento/liberação do lease. A matriz CI `46976751356` passou em Linux, Windows e Android arm64.
+
+Limites mantidos explicitamente: o adaptador atende somente o archive ROM principal; não há resolução de archives guest arbitrários nem símbolo C NitroSDK exportado. O parâmetro `FSArchive *` da ABI C ainda precisa ser traduzido pelo contexto/bootstrap sem dereferenciar tokens wire como ponteiros host. A substituição VFS e o merge de membros NARC existem no serviço Rust para o archive principal. Portanto, esta é a operação FS_OpenFileDirect completa na camada Rust guest, não a ABI C NitroSDK completa.
 
 ## Wire FSFileID
 
@@ -194,6 +196,7 @@ Transições já modeladas:
 - `convert_path_to_file_id`: resolve caminho FNT e devolve o par wire `{ arc, file_id }` para o token ROM configurado.
 - `open_file`: fluxo `FS_OpenFile` = resolução do caminho seguida de abertura rápida.
 - `open_file_fast`: abre pelo File ID FAT, registra o handle no registry e popula `prop.file.own_id/top/bottom/pos` com offsets absolutos da imagem. A etapa oficial `OPENFILEFAST` chama internamente `OPENFILEDIRECT`; o comando final que permanece no objeto é portanto `FS_COMMAND_OPENFILEDIRECT`, e os três argumentos refletem top, bottom e índice.
+- `open_file_direct`: aceita o token guest do ROM principal e a faixa `top/bottom/index`, preserva esses argumentos no wire, envia `FS_COMMAND_OPENFILEDIRECT` ao mesmo registry da sessão e atualiza as propriedades absolutas/status do FSFile. O registry mantém a semântica de hint FAT autoritativo ou busca da primeira entrada quando o hint está fora da tabela.
 - `read_file`: reflete `FSReadFileInfo` (token de destino, comprimento original e comprimento limitado), marca operação síncrona, preserva leitura curta no EOF e avança o cursor absoluto.
 - `seek_file`: ajusta diretamente `prop.file.pos`, com base em top, posição atual ou bottom e clamp ao intervalo do arquivo. Como no NitroSDK, não envia um comando nem altera command/stat/error.
 - `get_length/get_position`: consultam os helpers inline sobre os campos absolutos wire.
@@ -210,6 +213,7 @@ O módulo `arkeon_engine::guest_nitro_fs_file::GuestNitroFsFileBridge` compõe o
 - lê caminhos NUL-terminated da memória guest, com limite defensivo de 4096 bytes e validação UTF-8;
 - implementa o fluxo Rust path→FSFileID, grava os dois u32 `{arc, file_id}` no destino guest e lê o mesmo wire de oito bytes para abrir por FAST;
 - para FS_ReadFile, calcula o comprimento máximo dentro de `bottom - pos`, valida a extensão do buffer guest antes de iniciar a leitura e só então grava os bytes e o novo FSFile; buffer nulo, não mapeado ou menor não avança o cursor;
+- para FS_OpenFileDirect, recebe o token archive e os valores escalares da faixa, executa a abertura pelo registry da sessão e grava o wire atualizado; tokens guest continuam opacos e nenhum ponteiro host é derivado deles;
 - consulta comprimento/posição diretamente do FSFile persistido em memória.
 
 Os testes cobrem path guest→FSFileID guest→open FAST→read→seek→close e a rejeição de buffer guest curto sem mover o cursor, sempre com ROM e memória sintéticas.
@@ -221,7 +225,7 @@ O módulo `arkeon_engine::nitro_fs_guest_context::NitroFsGuestContext` compõe u
 
 - inicialização NitroFS e registro/configuração do wire archive `rom`;
 - carga e descarga das tabelas FAT/FNT na Main Arena;
-- `FS_InitFile`, conversão path→FSFileID, abertura por caminho/ID, leitura, seek, consulta de comprimento/posição e close;
+- `FS_InitFile`, conversão path→FSFileID, abertura por caminho/ID ou faixa direta ROM (`FS_OpenFileDirect`), leitura, seek, consulta de comprimento/posição e close;
 - retenção do registry e dos leases da sessão principal em todas as operações de arquivo.
 
 O mapa guarda backings host emprestados, e seu lifetime impede que sejam movidos/liberados enquanto o contexto existir. O contexto não converte um token guest em ponteiro host nem assume a propriedade da RAM do jogo. O teste sintético exercita o ciclo de archive e FSFile através dessa única instância, usando um leitor de cartucho com empréstimo local.
@@ -230,7 +234,7 @@ O mapa guarda backings host emprestados, e seu lifetime impede que sejam movidos
 
 A revisão de código `c493f361ea2c4f107239ae6c006484d1159ca3ff379f618211ee3a5926b417aa` passou integralmente na CI `46974151732`: testes, formatação e Clippy em Linux/Windows, além da compilação runtime/ABI Android arm64.
 
-**Escopo que ainda não está concluído:** não há símbolos C exportados (`FS_InitFile`, `FS_OpenFile`, `FS_OpenFileFast`, `FS_ReadFile`, `FS_SeekFile`, `FS_CloseFile` etc.); o adaptador usa somente um token ROM configurado, não archives arbitrários; `FS_OpenFileDirect` público, escrita, arquivos temporários através do wire, cancelamento, filas/threads e I/O assíncrono ainda não foram ligados. O ponteiro C da aplicação e a conversão final de resultados para BOOL/`s32` pertencem à próxima fronteira FFI. Isso não inicializa NitroFS por si só nem comprova um boot de Platinum.
+**Escopo que ainda não está concluído:** não há símbolos C NitroSDK exportados (`FS_InitFile`, `FS_OpenFile`, `FS_OpenFileFast`, `FS_OpenFileDirect`, `FS_ReadFile`, `FS_SeekFile`, `FS_CloseFile` etc.); a superfície Rust guest usa somente o ROM principal, não archives arbitrários; escrita, arquivos temporários através do wire, cancelamento, filas/threads e I/O assíncrono ainda não foram ligados. A adaptação dos ponteiros C nativos e a conversão final de resultados para BOOL/`s32` pertencem à próxima fronteira FFI. Isso não inicializa NitroFS por si só nem comprova um boot de Platinum.
 
 ## Limite de ABI
 
