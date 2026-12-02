@@ -365,11 +365,11 @@ impl GameRuntime {
         self.lock_frame_clock().tick()
     }
 
-    /// Publica um VBlank recebido do adaptador hospedeiro.
+    /// Publishes a completed host frame and dispatches an enabled VBlank IRQ.
     ///
-    /// Avança o FrameClock antes de sinalizar a flag, de modo que um waiter
-    /// acordado possa observar o frame já concluído. A máscara fornecida pelo
-    /// adaptador é preservada e a flag NitroSDK OS_IE_V_BLANK é sempre incluída.
+    /// The frame clock advances before any waiter or registered C handler runs.
+    /// Session-local waiters receive the supplied mask; the C compatibility
+    /// layer dispatches OS_IE_V_BLANK only when its logical IE and IME are enabled.
     pub fn signal_vblank(&self, mask: IrqMask) -> Result<u64, GameRuntimeError> {
         if mask.is_empty() {
             return Err(GameRuntimeError::IrqWait(IrqWaitError::EmptyMask));
@@ -380,13 +380,10 @@ impl GameRuntime {
             clock.advance_frame();
             clock.frame()
         };
-        let event_mask = mask | IrqMask::new(os_irq_ffi::OS_IE_V_BLANK);
-        // Atualiza o contador antes de acordar o código C que pode consultá-lo.
-        os_irq_ffi::record_host_vblank();
         self.irq_wait_queue
             .signal(mask)
             .map_err(GameRuntimeError::IrqWait)?;
-        os_irq_ffi::signal_host_irq_check_flag(event_mask).map_err(GameRuntimeError::IrqWait)?;
+        os_irq_ffi::dispatch_host_vblank();
         Ok(frame)
     }
 
