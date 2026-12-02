@@ -165,8 +165,8 @@ mod tests {
         fail_render: bool,
     }
 
-    impl RecordingCallbacks<'_> {
-        fn new(runtime: &GameRuntime) -> RecordingCallbacks<'_> {
+    impl<'a> RecordingCallbacks<'a> {
+        fn new(runtime: &'a GameRuntime) -> Self {
             RecordingCallbacks {
                 runtime,
                 events: Vec::new(),
@@ -207,16 +207,16 @@ mod tests {
     fn executes_logic_then_vblank_commit_then_render() {
         let runtime = GameRuntime::new();
         let mut callbacks = RecordingCallbacks::new(&runtime);
-        let outcome = FrameDriver::execute(
-            &runtime,
-            IrqMask::new(1),
-            &mut callbacks,
-        )
-        .expect("frame completo");
+        let outcome = FrameDriver::execute(&runtime, IrqMask::new(1), &mut callbacks)
+            .expect("frame completo");
 
         assert_eq!(
             callbacks.events,
-            ["step:1", "vblank-commit:1", "render:1"]
+            vec![
+                "step:1".to_owned(),
+                "vblank-commit:1".to_owned(),
+                "render:1".to_owned(),
+            ]
         );
         assert_eq!(outcome.frame_number, 1);
         assert_eq!(outcome.frame_tick, runtime.frame_tick());
@@ -233,7 +233,7 @@ mod tests {
             FrameDriver::execute(&runtime, IrqMask::new(1), &mut callbacks),
             Err(FrameDriverError::Step(TestError::Step))
         ));
-        assert_eq!(callbacks.events, ["step:1"]);
+        assert_eq!(callbacks.events, vec!["step:1".to_owned()]);
         assert_eq!(runtime.completed_frame_count(), 0);
     }
 
