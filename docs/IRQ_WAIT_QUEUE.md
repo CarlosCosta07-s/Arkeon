@@ -34,6 +34,18 @@ As chamadas usam `TRUE` ou `1` como primeiro argumento e a máscara VBlank como 
 
 A espera não executa callbacks sob lock. O produtor sinaliza um evento somente depois que o adaptador hospedeiro decidir que o evento VBlank/IRQ correspondente foi entregue.
 
+## Integração com GameRuntime
+
+O `arkeon-engine::GameRuntime` contém uma instância de `IrqWaitQueue` e expõe:
+
+- `signal_irq_check_flag(mask)`: registra uma flag entregue pelo produtor hospedeiro;
+- `pending_irq_check_flags()`: consulta o latch sem consumir;
+- `try_wait_irq(mask, clear)`: consulta sem bloquear e opcionalmente consome;
+- `wait_irq(mask, clear)`: espera bloqueante por qualquer bit da máscara;
+- `clear_irq_check_flags(mask)`: limpa explicitamente os bits selecionados.
+
+O runtime não embute a máscara de VBlank nem escolhe o produtor. O adaptador de plataforma deverá associar o evento VBlank real ao bit `OS_IE_V_BLANK` medido na fronteira C, e chamar `signal_irq_check_flag` após entregar o evento ao scheduler. A espera pode bloquear a thread chamadora; o loop de apresentação e o produtor precisam estar em contextos distintos para que o VBlank continue avançando.
+
 ## O que esta etapa não implementa
 
 - Registro/troca de funções de interrupção, como `OS_SetIrqFunction`.
