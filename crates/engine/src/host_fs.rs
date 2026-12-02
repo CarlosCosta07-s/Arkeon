@@ -13,7 +13,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use arkeon_cartridge::{NarcArchive, NarcError, NarcPackError, NitroFs, NitroFsError, normalize_nitrofs_path};
+use arkeon_cartridge::{
+    NarcArchive, NarcError, NarcPackError, NitroFs, NitroFsError, normalize_nitrofs_path,
+};
 
 use crate::data_vfs::{DataVfs, DataVfsError};
 
@@ -160,7 +162,10 @@ impl Display for HostFileSystemError {
             Self::Io(error) => write!(formatter, "erro de arquivo local: {error}"),
             Self::Narc(error) => write!(formatter, "NARC inválido no VFS: {error}"),
             Self::NarcPack(error) => write!(formatter, "falha ao reconstruir NARC: {error}"),
-            Self::AllocationFailed(size) => write!(formatter, "não foi possível reservar {size} bytes para o NARC mesclado"),
+            Self::AllocationFailed(size) => write!(
+                formatter,
+                "não foi possível reservar {size} bytes para o NARC mesclado"
+            ),
         }
     }
 }
@@ -644,10 +649,7 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
     }
 
     /// Desmonta uma raiz de mod; retorna false quando ela não estava montada.
-    pub fn remove_mod_root(
-        &self,
-        root: impl AsRef<Path>,
-    ) -> Result<bool, HostFileSystemError> {
+    pub fn remove_mod_root(&self, root: impl AsRef<Path>) -> Result<bool, HostFileSystemError> {
         let mut state = self.lock();
         let removed = state.vfs.remove_mod_root(root)?;
         if removed {
@@ -696,10 +698,8 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
             .get(&cache_key)
             .and_then(Weak::upgrade)
         {
-            let length = u32::try_from(
-                image.lock().unwrap_or_else(PoisonError::into_inner).len(),
-            )
-            .map_err(|_| HostFileSystemError::AllocationFailed(usize::MAX))?;
+            let length = u32::try_from(image.lock().unwrap_or_else(PoisonError::into_inner).len())
+                .map_err(|_| HostFileSystemError::AllocationFailed(usize::MAX))?;
             let handle = Self::insert_file(
                 state,
                 OpenFile {
@@ -718,8 +718,8 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
 
         let base_bytes = if let Some(mut base_file) = layers.base_file {
             let size = base_file.metadata()?.len();
-            let length = u32::try_from(size)
-                .map_err(|_| HostFileSystemError::HostFileTooLarge(size))?;
+            let length =
+                u32::try_from(size).map_err(|_| HostFileSystemError::HostFileTooLarge(size))?;
             let mut bytes = Vec::new();
             bytes
                 .try_reserve_exact(length as usize)
@@ -750,9 +750,9 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
             .unwrap_or_else(|| archive.member_count())
             .max(archive.member_count());
         if requested_count > usize::from(u16::MAX) {
-            return Err(HostFileSystemError::NarcPack(NarcPackError::TooManyMembers(
-                requested_count,
-            )));
+            return Err(HostFileSystemError::NarcPack(
+                NarcPackError::TooManyMembers(requested_count),
+            ));
         }
 
         let mut members = Vec::new();
@@ -1102,8 +1102,7 @@ mod tests {
         let root = TestRoot::new();
         fs::write(root.path().join("a.b/1.nclr"), b"patched-member")
             .expect("escrever substituição de membro");
-        fs::write(root.path().join("a.b/2.dat"), b"new-member")
-            .expect("adicionar membro");
+        fs::write(root.path().join("a.b/2.dat"), b"new-member").expect("adicionar membro");
 
         let mut vfs = DataVfs::new(None).expect("VFS sem data root");
         vfs.add_mod_root(root.path()).expect("montar mod");
@@ -1115,7 +1114,8 @@ mod tests {
         for handle in [
             fs.open_path("ROM:/A.B").expect("abrir por caminho"),
             fs.open_file_id(0).expect("abrir por FAT ID"),
-            fs.open_rom_direct(0x200, rom_end, 0).expect("abrir extent FAT completa"),
+            fs.open_rom_direct(0x200, rom_end, 0)
+                .expect("abrir extent FAT completa"),
         ] {
             let length = usize::try_from(fs.file_length(handle).unwrap()).unwrap();
             let mut bytes = vec![0; length];
@@ -1144,8 +1144,7 @@ mod tests {
         let second_root = TestRoot::new();
         fs::create_dir_all(first_root.path().join("a.b")).expect("diretório do primeiro mod");
         fs::create_dir_all(second_root.path().join("a.b")).expect("diretório do segundo mod");
-        fs::write(first_root.path().join("a.b/1.bin"), b"first-member")
-            .expect("primeiro override");
+        fs::write(first_root.path().join("a.b/1.bin"), b"first-member").expect("primeiro override");
         fs::write(second_root.path().join("a.b/1.bin"), b"second-member")
             .expect("segundo override");
 
@@ -1153,11 +1152,15 @@ mod tests {
             .expect("NitroFS sintético");
         let fs = HostFileSystem::new(nitrofs);
 
-        fs.add_mod_root(first_root.path()).expect("montar primeiro mod");
+        fs.add_mod_root(first_root.path())
+            .expect("montar primeiro mod");
         assert_eq!(fs.mod_count(), 1);
-        let old_handle = fs.open_path("ROM:/A.B").expect("abrir NARC do primeiro mod");
+        let old_handle = fs
+            .open_path("ROM:/A.B")
+            .expect("abrir NARC do primeiro mod");
 
-        fs.add_mod_root(second_root.path()).expect("montar segundo mod");
+        fs.add_mod_root(second_root.path())
+            .expect("montar segundo mod");
         assert_eq!(fs.mod_count(), 2);
         let new_handle = fs.open_path("ROM:/A.B").expect("abrir NARC atualizado");
 
@@ -1180,7 +1183,9 @@ mod tests {
         assert!(fs.remove_mod_root(second_root.path()).unwrap());
         assert_eq!(fs.mod_count(), 1);
 
-        let restored = fs.open_path("ROM:/A.B").expect("abrir após remover segundo mod");
+        let restored = fs
+            .open_path("ROM:/A.B")
+            .expect("abrir após remover segundo mod");
         assert_eq!(read_member_one(restored).as_slice(), b"first-member");
         fs.close(restored).unwrap();
 
