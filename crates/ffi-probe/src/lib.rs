@@ -3,8 +3,8 @@
 //! O módulo C compilado por este crate é uma fixture sintética original.
 //! Ele não contém nem substitui código de Pokémon Platinum.
 
-pub mod platinum_heap_init_abi;
 pub mod os_tick_abi_probe;
+pub mod platinum_heap_init_abi;
 pub mod timer3_abi_probe;
 
 use std::error::Error;
