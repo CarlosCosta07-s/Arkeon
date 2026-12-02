@@ -511,7 +511,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         let address = GuestAddress::new(token.get());
         let mut archive = read_fs_archive(memory, address)?;
 
-        if archive.name.bytes != *b"rom\\0" || archive.flag & FS_ARCHIVE_FLAG_REGISTER == 0 {
+        if archive.name.bytes != *b"rom\0" || archive.flag & FS_ARCHIVE_FLAG_REGISTER == 0 {
             return Err(NitroFsArchiveSessionError::MainRomWireNotRegistered);
         }
         if archive.flag & FS_ARCHIVE_FLAG_LOADED != 0 {
@@ -1081,7 +1081,7 @@ mod tests {
         let mut altered =
             crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get())).unwrap();
         altered.name = FsArchiveNameWire::default();
-        write_fs_archive(&mut memory, GuestAddress::new(token.get()), &altered).unwrap();
+        crate::guest_archive::write_fs_archive(&mut memory, GuestAddress::new(token.get()), &altered).unwrap();
 
         assert!(matches!(
             session.configure_main_rom_wire_image(&mut memory),
@@ -1112,7 +1112,7 @@ mod tests {
         let mut archive =
             crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get())).unwrap();
         archive.flag |= FS_ARCHIVE_FLAG_LOADED;
-        write_fs_archive(&mut memory, GuestAddress::new(token.get()), &archive).unwrap();
+        crate::guest_archive::write_fs_archive(&mut memory, GuestAddress::new(token.get()), &archive).unwrap();
 
         assert!(matches!(
             session.configure_main_rom_wire_image(&mut memory),
