@@ -292,10 +292,7 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
     }
 
     /// Desmonta um mod pelo caminho canônico; retorna false se não estiver montado.
-    pub fn remove_mod_root(
-        &self,
-        root: impl AsRef<Path>,
-    ) -> Result<bool, SessionFileSystemError> {
+    pub fn remove_mod_root(&self, root: impl AsRef<Path>) -> Result<bool, SessionFileSystemError> {
         Ok(self.lock().host.remove_mod_root(root)?)
     }
 
