@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(runtime.os_tick(), Some(0));
 
         let sampled = runtime.sample_host_os_tick(&source).unwrap();
-        assert!(sampled >= 0);
+        assert_eq!(runtime.os_tick(), Some(sampled));
     }
 
     #[test]
