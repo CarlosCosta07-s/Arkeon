@@ -312,10 +312,7 @@ impl<R: Read + Seek + Send> NitroFsFileRegistry<R> {
     }
 
     /// Monta um mod nesta sessão. Handles já abertos continuam usando seus bytes antigos.
-    pub fn add_mod_root(
-        &self,
-        root: impl AsRef<Path>,
-    ) -> Result<(), NitroFsFileRegistryError> {
+    pub fn add_mod_root(&self, root: impl AsRef<Path>) -> Result<(), NitroFsFileRegistryError> {
         let _state = self.lock();
         self.api.add_mod_root(root)?;
         Ok(())
