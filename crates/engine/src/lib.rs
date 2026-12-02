@@ -12,6 +12,7 @@ pub mod host_fs;
 pub mod host_fs_session;
 pub mod nitro_fs_api;
 pub mod nitro_fs_file_registry;
+pub mod nitro_fs_tables;
 pub mod os_irq_ffi;
 pub mod os_tick;
 pub mod os_tick_ffi;
