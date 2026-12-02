@@ -137,6 +137,12 @@ impl<R: Read + Seek + Send> NitroFsFileRegistry<R> {
         Ok(())
     }
 
+    /// Resolve um caminho NitroFS para o File ID da FAT, sem abrir FSFile.
+    #[must_use]
+    pub fn file_id_by_path(&self, path: &str) -> Option<u16> {
+        self.api.file_id_by_path(path)
+    }
+
     /// Abre um caminho do ROM principal no objeto FSFile indicado.
     pub fn open_file(
         &self,
@@ -415,6 +421,16 @@ mod tests {
             .open_file(file, "ROM:/A.B")
             .expect("reabrir caminho");
         assert_eq!(registry.open_file_count(), 1);
+    }
+
+    #[test]
+    fn converts_normalized_rom_paths_to_fat_file_ids_without_opening_a_handle() {
+        let registry = registry();
+        assert_eq!(registry.file_id_by_path("a.b"), Some(0));
+        assert_eq!(registry.file_id_by_path("ROM:/A.B"), Some(0));
+        assert_eq!(registry.file_id_by_path("/dir/../A.B"), Some(0));
+        assert_eq!(registry.file_id_by_path("ROM:/MISSING"), None);
+        assert_eq!(registry.open_file_count(), 0);
     }
 
     #[test]
