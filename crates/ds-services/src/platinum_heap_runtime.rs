@@ -333,13 +333,11 @@ impl PlatinumHeapRuntime {
                 crate::platinum_heap_init::PlatinumHeapInitError::ArithmeticOverflow,
             ))
         })?;
-        let root_backend_id_base = u16::from(u8::MAX)
-            .checked_sub(last_root_offset)
-            .ok_or(PlatinumHeapRuntimeError::InitBlock(
-                PlatinumHeapInitBlockError::Layout(
-                    crate::platinum_heap_init::PlatinumHeapInitError::ArithmeticOverflow,
-                ),
-            ))?;
+        let root_backend_id_base = u16::from(u8::MAX).checked_sub(last_root_offset).ok_or(
+            PlatinumHeapRuntimeError::InitBlock(PlatinumHeapInitBlockError::Layout(
+                crate::platinum_heap_init::PlatinumHeapInitError::ArithmeticOverflow,
+            )),
+        )?;
         let mut root_handles = Vec::with_capacity(templates.len());
         let mut root_heap_reservations = Vec::with_capacity(templates.len());
 
