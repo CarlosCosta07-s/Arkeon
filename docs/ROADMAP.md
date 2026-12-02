@@ -62,6 +62,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [ ] Implementar semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), validar ExpHeap contra NNS e expor símbolos C exatos.
 - [x] `FrameClock` para contagem determinística de frames/VBlank, sem avançar tempo por quantidade de leituras.
 - [x] `OsTickClock` para converter amostras monotônicas do host em ticks DS pela razão exata 33.513.982/64, com testes sintéticos de sub-frame, regressão e ausência de deriva; ver `docs/OS_TICK_CLOCK.md`.
+- [x] Símbolos C host `OS_InitTick`, `OS_IsTickAvailable` e `OS_GetTick`, com estado global sincronizado, retorno BOOL/OSTick de largura fixa, fallback diagnóstico antes da inicialização e fixture C/Rust; timer físico/IRQ DS e integração real do loop C continuam pendentes.
 - [x] `HostMonotonicClock` baseado em `Instant`, integrado a `GameRuntime` para inicializar/amostrar ticks e consultar alarmes sem relógio civil.
 - [x] Integrar a amostragem de ticks ao `GameRuntime` com erro explícito para relógio regressivo; o adaptador de tempo monotônico da plataforma e a ABI C continuam pendentes.
 - [x] Fila hospedeira determinística de alarmes em ticks: alarmes únicos/periódicos, cancelamento, ordenação estável, coalescência de períodos atrasados e proteção contra overflow (`arkeon_engine::alarm`); não executa callbacks nem declara ABI OS.
