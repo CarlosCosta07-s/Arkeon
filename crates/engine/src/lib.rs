@@ -430,9 +430,6 @@ impl GameRuntime {
             .irq_wait_queue
             .try_wait_for_any(mask, clear)
             .map_err(GameRuntimeError::IrqWait)?;
-        if clear && observed.is_some() {
-            os_irq_ffi::clear_host_irq_check_flags(mask).map_err(GameRuntimeError::IrqWait)?;
-        }
         Ok(observed)
     }
 
@@ -445,9 +442,8 @@ impl GameRuntime {
             .irq_wait_queue
             .wait_for_any(mask, clear)
             .map_err(GameRuntimeError::IrqWait)?;
-        if clear {
-            os_irq_ffi::clear_host_irq_check_flags(mask).map_err(GameRuntimeError::IrqWait)?;
-        }
+        // A fila global permanece latched para os consumidores C; somente
+        // OS_WaitIrq(clear=TRUE) ou clear_irq_check_flags a limpa.
         Ok(observed)
     }
 
