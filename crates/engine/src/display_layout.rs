@@ -83,6 +83,29 @@ pub enum DualArrangement {
     SideBySide,
 }
 
+/** Opções configuráveis para o layout clássico de duas telas. */
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DualLayoutOptions {
+    /// Orientação das telas.
+    pub arrangement: DualArrangement,
+    /// Coloca a tela inferior antes da superior no canvas.
+    pub swap_screens: bool,
+    /// Espaço em pixels lógicos entre as telas.
+    pub gap: u16,
+}
+
+impl DualLayoutOptions {
+    /// Opções padrão: tela superior primeiro e sem espaço adicional.
+    #[must_use]
+    pub const fn new(arrangement: DualArrangement) -> Self {
+        Self {
+            arrangement,
+            swap_screens: false,
+            gap: 0,
+        }
+    }
+}
+
 /// Erros de uma receita inválida.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutError {
@@ -153,17 +176,42 @@ impl Layout {
         })
     }
 
-    /// Modo clássico com as duas telas.
+    /// Modo clássico com as duas telas e opções padrão.
     #[must_use]
     pub fn dual(arrangement: DualArrangement) -> Self {
-        let (width, height, bottom_at) = match arrangement {
-            DualArrangement::Stacked => (SCREEN_WIDTH, SCREEN_HEIGHT * 2, (0, SCREEN_HEIGHT)),
-            DualArrangement::SideBySide => (SCREEN_WIDTH * 2, SCREEN_HEIGHT, (SCREEN_WIDTH, 0)),
+        Self::dual_with_options(DualLayoutOptions::new(arrangement))
+    }
+
+    /// Modo clássico configurável: orientação, ordem das telas e espaço entre elas.
+    ///
+    /// O toque continua ligado à tela inferior do DS, independentemente de sua
+    /// posição visual. A faixa de espaço entre telas não recebe entrada.
+    #[must_use]
+    pub fn dual_with_options(options: DualLayoutOptions) -> Self {
+        let gap = u32::from(options.gap);
+        let (width, height, first, second) = match options.arrangement {
+            DualArrangement::Stacked => (
+                SCREEN_WIDTH,
+                SCREEN_HEIGHT * 2 + gap,
+                (0, 0),
+                (0, SCREEN_HEIGHT + gap),
+            ),
+            DualArrangement::SideBySide => (
+                SCREEN_WIDTH * 2 + gap,
+                SCREEN_HEIGHT,
+                (0, 0),
+                (SCREEN_WIDTH + gap, 0),
+            ),
+        };
+        let (top_at, bottom_at) = if options.swap_screens {
+            (second, first)
+        } else {
+            (first, second)
         };
         let top = Placement {
             screen: Screen::Top,
             source: Rect::FULL_SCREEN,
-            dest: Rect::new(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT),
+            dest: Rect::new(top_at.0, top_at.1, SCREEN_WIDTH, SCREEN_HEIGHT),
             interactive: false,
         };
         let bottom = Placement {
@@ -398,6 +446,59 @@ mod tests {
             layout.canvas_to_touch(256 + 7, 9),
             Some(TouchPoint { x: 7, y: 9 })
         );
+    }
+
+    #[test]
+    fn dual_options_add_a_gap_without_making_it_interactive() {
+        let layout = Layout::dual_with_options(DualLayoutOptions {
+            arrangement: DualArrangement::Stacked,
+            swap_screens: false,
+            gap: 12,
+        });
+        assert_eq!((layout.canvas_width(), layout.canvas_height()), (256, 396));
+        assert_eq!(layout.placements()[0].dest, Rect::new(0, 0, 256, 192));
+        assert_eq!(layout.placements()[1].dest, Rect::new(0, 204, 256, 192));
+        assert_eq!(layout.canvas_to_touch(8, 191), None);
+        assert_eq!(layout.canvas_to_touch(8, 192), None);
+        assert_eq!(layout.canvas_to_touch(8, 203), None);
+        assert_eq!(
+            layout.canvas_to_touch(8, 204),
+            Some(TouchPoint { x: 8, y: 0 })
+        );
+    }
+
+    #[test]
+    fn dual_options_can_swap_screens_without_swapping_touch_identity() {
+        let layout = Layout::dual_with_options(DualLayoutOptions {
+            arrangement: DualArrangement::Stacked,
+            swap_screens: true,
+            gap: 8,
+        });
+        assert_eq!((layout.canvas_width(), layout.canvas_height()), (256, 392));
+        assert_eq!(layout.placements()[0].dest, Rect::new(0, 200, 256, 192));
+        assert_eq!(layout.placements()[1].dest, Rect::new(0, 0, 256, 192));
+        assert_eq!(
+            layout.canvas_to_touch(10, 20),
+            Some(TouchPoint { x: 10, y: 20 })
+        );
+        assert_eq!(layout.canvas_to_touch(10, 201), None);
+        assert_eq!(layout.canvas_to_touch(10, 199), None);
+    }
+
+    #[test]
+    fn dual_options_support_horizontal_spacing_and_swapping() {
+        let layout = Layout::dual_with_options(DualLayoutOptions {
+            arrangement: DualArrangement::SideBySide,
+            swap_screens: true,
+            gap: 16,
+        });
+        assert_eq!((layout.canvas_width(), layout.canvas_height()), (528, 192));
+        assert_eq!(layout.placements()[0].dest, Rect::new(272, 0, 256, 192));
+        assert_eq!(layout.placements()[1].dest, Rect::new(0, 0, 256, 192));
+        assert_eq!(layout.canvas_to_touch(255, 100), Some(TouchPoint { x: 255, y: 100 }));
+        assert_eq!(layout.canvas_to_touch(256, 100), None);
+        assert_eq!(layout.canvas_to_touch(271, 100), None);
+        assert_eq!(layout.canvas_to_touch(272, 100), None);
     }
 
     #[test]
