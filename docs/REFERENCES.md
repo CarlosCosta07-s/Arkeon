@@ -1,6 +1,6 @@
 # Referências técnicas e limites de utilização
 
-A hierarquia de referências do Arkeon está definida: **Eidos é a referência principal de arquitetura; pret/pokeplatinum é a fonte autorizada do código descompilado do jogo-alvo; OpenPlatinum é uma referência complementar de sistemas e formatos.** Toda integração preserva proveniência e créditos. A fonte pret é obtida e fixada pelo script `scripts/sync_pokeplatinum.sh`; veja `docs/UPSTREAM_ATTRIBUTION.md`.
+A hierarquia de referências do Arkeon está definida: **Eidos é a referência principal e contínua de comportamento, capacidade funcional e experiência do usuário; pret/pokeplatinum é a fonte autorizada do código descompilado do jogo-alvo; OpenPlatinum é uma referência complementar de sistemas e formatos.** O modelo de port nativo do Eidos também pode orientar decisões em nível conceitual, mas as soluções internas do Arkeon devem ser próprias. Toda integração preserva proveniência e créditos. A fonte pret é obtida e fixada pelo script `scripts/sync_pokeplatinum.sh`; veja `docs/UPSTREAM_ATTRIBUTION.md`.
 
 ## Project Holon — Eidos (referência principal)
 
@@ -18,7 +18,7 @@ A documentação de arquitetura do Eidos descreve um modelo de integração que 
 - testar partes do runtime sem janela e sem ROM, sempre que possível;
 - carregar os dados da cópia do jogo fornecida pelo usuário em diretórios privados.
 
-**Licença e limite:** o repositório Eidos declara MIT. Arkeon reutiliza apenas um subconjunto genérico das primitivas de memória MI, isolado em crates/ds-sdk-compat e com o aviso MIT preservado. Isso não inclui código de gameplay, assets, renderer ou serviços ARM7 dependentes do modelo de memória de Black. Cada novo arquivo será avaliado individualmente. A revisão exata e os arquivos usados estão em SDK_REUSE.md.
+**Licença e limite:** o repositório Eidos declara MIT. O repositório Arkeon já contém uma exceção histórica e limitada de primitivas genéricas MI e algumas rotinas matemáticas de baixo nível licenciadas sob MIT, isoladas em `crates/ds-sdk-compat` e registradas em [SDK_REUSE.md](SDK_REUSE.md). Essa exceção existente não é o padrão para desenvolvimento futuro: novas funções de engine, runtime, UI, áudio, renderer, ferramentas e sistemas de jogo devem ser implementadas pelo Arkeon, sem transplantar código do Eidos. Nenhum asset, código de gameplay ou serviço dependente do hardware/modelo de memória de Black foi incorporado. Preserve a proveniência e não amplie a lista sem autorização expressa do usuário.
 
 ## pret — pokeplatinum (fonte autorizada do código do jogo)
 
@@ -47,7 +47,7 @@ Pontos úteis para pesquisa:
 - inventário de sistemas de jogo e formas de verificar cobertura funcional;
 - diagnóstico de execução por subsistema.
 
-**Licença e limite:** o repositório declara MIT, mas ainda não há código do OpenPlatinum transplantado para Arkeon. Ele segue como referência complementar; qualquer reutilização futura será pontual, com licença, dependências e proveniência registradas. A arquitetura central continuará sendo o port nativo baseado na descompilação.
+**Licença e limite:** o repositório declara MIT, mas não há código do OpenPlatinum transplantado para Arkeon. Ele segue como referência complementar de comportamento, formatos e cobertura de sistemas; novas implementações devem ser próprias do Arkeon e não podem transplantar seus módulos ou ferramentas.
 
 ## Regras de proveniência
 
