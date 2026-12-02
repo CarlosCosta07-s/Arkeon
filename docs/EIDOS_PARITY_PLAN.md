@@ -45,7 +45,7 @@ O repositório já contém uma base de formatos e runtime, mas ainda não inicia
 | Cartucho NDS e NitroFS | Leitura e validações iniciais implementadas |
 | NARC, LZ10/LZ11, NCGR e NCLR | Leitores e testes iniciais implementados |
 | Dados de save | Layout parcial e validação de alguns componentes; reconstrução completa, seleção de cópias e gravação transacional pendentes |
-| Relógio e ciclo de vida | Fundação implementada; scheduler e boot ainda incompletos |
+| Relógio e ciclo de vida | Relógios DS, Timer 3 e ciclo de vida inicial implementados; pacer DS e driver headless de frame adicionados, com validação CI pendente; fonte VBlank de plataforma, scheduler/threads do jogo e boot ainda incompletos |
 | Layout de tela | Matemática dual vertical/horizontal, inversão das telas, gap configurável, layouts de uma tela/receitas e mapeamento de toque implementados; janela e apresentação ainda pendentes |
 | Renderer 2D | Paletas, BG texto, OBJ e compositor por prioridade parciais |
 | Renderer 3D | Não implementado como pipeline jogável |
