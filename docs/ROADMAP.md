@@ -1,6 +1,6 @@
 # Plano de desenvolvimento
 
-A prioridade é seguir o modelo de port nativo orientado por descompilação do Eidos, adaptado para Platinum. Cada etapa deve produzir uma fatia testável sem declarar que o jogo está funcional antes de comprovar isso.
+O Eidos é a referência principal e contínua de comportamento e amplitude funcional. Antes de cada incremento relevante, conferir a referência atual, mapear o equivalente real de Platinum e implementar uma solução própria. A regra obrigatória está em `docs/EIDOS_REFERENCE_POLICY.md`. O port continua orientado pelo código nativo de Platinum; não copiar código, assets ou arquitetura interna do Eidos. Cada etapa deve produzir uma fatia testável sem declarar que o jogo está funcional antes de comprovar isso.
 
 ## Fase 0 — Fundação
 
@@ -143,8 +143,9 @@ A lógica dessas áreas deve vir, sempre que possível, das unidades de código 
 
 ## Fase 6 — Plataforma e distribuição
 
-- [x] Modelo tipado inicial de preferências do aplicativo em `arkeon_engine::settings`, com validação de versão de esquema, janela, escalas, áudio e conflitos de controles; sem persistência, migração ou UI.
-- [ ] Interface nativa de aplicativo e configurações no PC; persistência versionada e migração das preferências ainda pendentes.
+- [x] Modelo tipado de preferências do aplicativo em `arkeon_engine::settings`, com validação de versão de esquema, janela, escalas, áudio e conflitos de controles.
+- [x] Persistência v1 em `arkeon_engine::settings_store`: gravação temporária sincronizada, backup da geração anterior, recuperação de arquivo corrompido e migração do esquema legado v0; ainda sem seleção de diretório por plataforma.
+- [ ] Interface nativa de aplicativo e configurações no PC, integrada ao armazenamento e aos adaptadores reais de janela/renderer/áudio/entrada.
 - [ ] Entrada por teclado/controle e mapeamento para as entradas do jogo.
 - [ ] Android arm64: ciclo de vida, toque, pausa/resume, armazenamento e APK.
 - [ ] Build e smoke test Windows x64.
