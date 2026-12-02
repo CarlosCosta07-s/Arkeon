@@ -709,16 +709,13 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
     /// protegidos pelo lease persistente sincronizado por with_files.
     pub fn with_guest_files<T>(
         &self,
-        operation: impl FnOnce(
-            &NitroFsFileRuntime<R, &NitroFsFileRegistry<&'reader mut R>>,
-        ) -> T,
+        operation: impl FnOnce(&NitroFsFileRuntime<R, &NitroFsFileRegistry<&'reader mut R>>) -> T,
     ) -> Result<T, NitroFsArchiveSessionError> {
         let token = self
             .main_rom_token
             .ok_or(NitroFsArchiveSessionError::MainRomNotRegistered)?;
         self.with_files(|files| {
-            let runtime =
-                NitroFsFileRuntime::<R, _>::from_registry(files, token);
+            let runtime = NitroFsFileRuntime::<R, _>::from_registry(files, token);
             operation(&runtime)
         })
     }
@@ -1128,10 +1125,7 @@ mod tests {
             })
             .unwrap()
             .unwrap();
-        assert_eq!(
-            read_fs_file(&memory, file_address).unwrap().arc,
-            0
-        );
+        assert_eq!(read_fs_file(&memory, file_address).unwrap().arc, 0);
         session.unregister_main_rom().unwrap();
         assert_eq!(registry.registered_archive_count(), 0);
     }
