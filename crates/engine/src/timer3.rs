@@ -138,8 +138,7 @@ impl Timer3Clock {
     /// C antes da exportação da ABI.
     #[must_use]
     pub fn ticks_to_milliseconds(ticks: u64) -> u64 {
-        let numerator =
-            u128::from(ticks) * u128::from(TICK_DIVISOR) * 1_000_u128;
+        let numerator = u128::from(ticks) * u128::from(TICK_DIVISOR) * 1_000_u128;
         let milliseconds = numerator / u128::from(SYSTEM_CLOCK_HZ);
         u64::try_from(milliseconds).unwrap_or(u64::MAX)
     }
@@ -150,8 +149,7 @@ impl Timer3Clock {
     /// com `OS_TicksToSeconds` depende de validação por probe C.
     #[must_use]
     pub fn ticks_to_seconds(ticks: u64) -> u64 {
-        let seconds = u128::from(ticks) * u128::from(TICK_DIVISOR)
-            / u128::from(SYSTEM_CLOCK_HZ);
+        let seconds = u128::from(ticks) * u128::from(TICK_DIVISOR) / u128::from(SYSTEM_CLOCK_HZ);
         u64::try_from(seconds).unwrap_or(u64::MAX)
     }
 }
