@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 arkeon-pokeplatinum = { path = "../pokeplatinum" }
+arkeon-ds-services = { path = "../ds-services" }
 
 [lints]
 workspace = true
