@@ -1266,6 +1266,26 @@ mod tests {
     }
 
     #[test]
+    fn reads_only_the_declared_uncompressed_image_from_a_larger_fat_file() {
+        let mut image = synthetic_overlay_rom(0, 0x210, 32);
+        write_u32(&mut image, 0x198, 0x208);
+        image[0x200..0x208].copy_from_slice(b"DATAEXTR");
+        write_u32(&mut image, 0x218, 4);
+        write_u32(&mut image, 0x21C, 0);
+        write_u32(&mut image, 0x22C, 4);
+        update_header_crc(&mut image);
+
+        let mut fs = NitroFs::open(Cursor::new(image)).expect("FAT contém bytes adicionais");
+        let payload = fs
+            .read_overlay_payload(OverlayProcessor::Arm9, 5, 16, 16)
+            .expect("ler apenas a imagem declarada");
+
+        assert_eq!(payload.stored_size(), 4);
+        assert_eq!(payload.bytes(), b"DATA");
+        assert!(payload.matches_declared_ram_size());
+    }
+
+    #[test]
     fn reads_an_uncompressed_overlay_payload_from_its_fat_id() {
         let mut image = synthetic_overlay_rom(0, 0x210, 32);
         write_u32(&mut image, 0x218, 4);
