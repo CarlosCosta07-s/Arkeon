@@ -7,9 +7,12 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use arkeon_cartridge::NitroFs;
+use arkeon_ds_services::{
+    OsArenaAllocation, OsArenaId, PlatinumHeapRuntime, PlatinumHeapRuntimeError,
+};
 
 use crate::nitro_fs_archive_registry::{
     ArchiveBinding, FsArchiveLease, FsArchiveRegistryError, FsArchiveTokenRegistry,
@@ -21,7 +24,7 @@ use crate::nitro_fs_file_registry::{
 use crate::nitro_fs_runtime::{
     NitroFsRuntime, NitroFsRuntimeError,
 };
-use crate::nitro_fs_tables::NitroFsLoadedTables;
+use crate::nitro_fs_tables::{NitroFsLoadedTables, NitroFsTableView};
 
 static NEXT_RUNTIME_SESSION_KEY: AtomicU64 = AtomicU64::new(1);
 
@@ -32,6 +35,8 @@ pub enum NitroFsArchiveSessionError {
     Runtime(NitroFsRuntimeError),
     /// Falha ao registrar, resolver, adquirir ou remover o archive guest.
     Archive(FsArchiveRegistryError),
+    /// Falha ao reservar, acessar ou liberar a Main Arena de Platinum.
+    Heap(PlatinumHeapRuntimeError),
     /// O contador de chaves de runtime esgotou sem permitir reutilização.
     SessionKeyExhausted,
     /// A sessão ainda não recebeu FS_Init.
@@ -52,6 +57,12 @@ pub enum NitroFsArchiveSessionError {
         /// Quantidade de consumidores com lease ativo.
         count: usize,
     },
+    /// As tabelas já possuem uma reserva Main Arena nesta sessão.
+    MainArenaTablesAlreadyLoaded,
+    /// Não existe uma reserva Main Arena de tabelas nesta sessão.
+    MainArenaTablesNotLoaded,
+    /// A tabela foi carregada em Main Arena e deve usar o unload específico do heap.
+    MainArenaReservationStillActive,
 }
 
 impl Display for NitroFsArchiveSessionError {
@@ -59,6 +70,7 @@ impl Display for NitroFsArchiveSessionError {
         match self {
             Self::Runtime(error) => write!(formatter, "{error}"),
             Self::Archive(error) => write!(formatter, "{error}"),
+            Self::Heap(error) => write!(formatter, "{error}"),
             Self::SessionKeyExhausted => {
                 formatter.write_str("chaves de sessão NitroFS esgotadas")
             }
@@ -80,6 +92,15 @@ impl Display for NitroFsArchiveSessionError {
             Self::ArchiveLeasesRemain { count } => {
                 write!(formatter, "a sessão ainda possui {count} lease(s) de archive ativo(s)")
             }
+            Self::MainArenaTablesAlreadyLoaded => {
+                formatter.write_str("as tabelas já ocupam uma reserva da Main Arena")
+            }
+            Self::MainArenaTablesNotLoaded => {
+                formatter.write_str("não existe reserva de tabelas na Main Arena")
+            }
+            Self::MainArenaReservationStillActive => {
+                formatter.write_str("use unload_tables_from_main_arena para liberar a reserva")
+            }
         }
     }
 }
@@ -89,13 +110,17 @@ impl Error for NitroFsArchiveSessionError {
         match self {
             Self::Runtime(error) => Some(error),
             Self::Archive(error) => Some(error),
+            Self::Heap(error) => Some(error),
             Self::SessionKeyExhausted
             | Self::NotInitialized
             | Self::MainRomNotRegistered
             | Self::MainRomAlreadyRegistered
             | Self::OpenFilesRemain { .. }
             | Self::TablesStillLoaded
-            | Self::ArchiveLeasesRemain { .. } => None,
+            | Self::ArchiveLeasesRemain { .. }
+            | Self::MainArenaTablesAlreadyLoaded
+            | Self::MainArenaTablesNotLoaded
+            | Self::MainArenaReservationStillActive => None,
         }
     }
 }
@@ -112,6 +137,12 @@ impl From<FsArchiveRegistryError> for NitroFsArchiveSessionError {
     }
 }
 
+impl From<PlatinumHeapRuntimeError> for NitroFsArchiveSessionError {
+    fn from(error: PlatinumHeapRuntimeError) -> Self {
+        Self::Heap(error)
+    }
+}
+
 /// Sessão dona do runtime NitroFS e da associação de archive principal.
 ///
 /// O runtime e o registry de arquivos ficam encapsulados. Consumidores entram
@@ -123,6 +154,34 @@ pub struct NitroFsArchiveSession<'reader, R> {
     session_key: NitroFsSessionKey,
     main_rom_token: Option<GuestArchiveToken>,
     file_lifetime_lease: Mutex<Option<FsArchiveLease>>,
+    main_arena_table_reservation: Option<OsArenaAllocation>,
+}
+
+/// Visão FAT/FNT que mantém o archive ROM vivo enquanto os slices estiverem em uso.
+#[derive(Debug)]
+pub struct NitroFsArchiveTableView<'buffer> {
+    view: NitroFsTableView<'buffer>,
+    _archive_lease: FsArchiveLease,
+}
+
+impl<'buffer> NitroFsArchiveTableView<'buffer> {
+    /// FAT carregada no buffer emprestado.
+    #[must_use]
+    pub fn fat(&self) -> &'buffer [u8] {
+        self.view.fat()
+    }
+
+    /// FNT carregada no buffer emprestado.
+    #[must_use]
+    pub fn fnt(&self) -> &'buffer [u8] {
+        self.view.fnt()
+    }
+
+    /// Offsets e comprimentos da FAT/FNT dentro do buffer.
+    #[must_use]
+    pub const fn layout(&self) -> NitroFsLoadedTables {
+        self.view.layout()
+    }
 }
 
 impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
@@ -131,7 +190,8 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         reader: &'reader mut R,
         archives: Arc<FsArchiveTokenRegistry>,
     ) -> Result<Self, NitroFsArchiveSessionError> {
-        let runtime = NitroFsRuntime::new(reader)?;
+        let runtime =
+            NitroFsRuntime::new_with_archive_registry(reader, Arc::clone(&archives))?;
         let key = NEXT_RUNTIME_SESSION_KEY
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)
@@ -145,6 +205,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
             session_key,
             main_rom_token: None,
             file_lifetime_lease: Mutex::new(None),
+            main_arena_table_reservation: None,
         })
     }
 
