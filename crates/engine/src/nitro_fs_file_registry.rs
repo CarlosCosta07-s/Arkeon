@@ -153,6 +153,12 @@ impl<R: Read + Seek + Send> NitroFsFileRegistry<R> {
         self.api.file_id_by_path(path)
     }
 
+    /// Extensão FAT absoluta associada ao File ID do ROM principal.
+    #[must_use]
+    pub fn file_extent_by_id(&self, file_id: u16) -> Option<(u32, u32)> {
+        self.api.file_extent_by_id(file_id)
+    }
+
     /// Abre um caminho do ROM principal no objeto FSFile indicado.
     pub fn open_file(
         &self,
