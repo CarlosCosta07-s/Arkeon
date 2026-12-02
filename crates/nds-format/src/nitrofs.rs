@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, Read, Seek, SeekFrom};
+use std::ops::Range;
 
 use crate::{HeaderError, NDS_HEADER_LENGTH, NdsHeader};
 
@@ -386,19 +387,46 @@ impl<R: Read + Seek> NitroFs<R> {
         Some(self.files[*index].path())
     }
 
-    /// Lê um arquivo nomeado. Retorna None quando o caminho não existe.
-    pub fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, NitroFsError> {
-        let Some(key) = normalize_path(path) else {
-            return Ok(None);
-        };
-        let Some(index) = self.by_path.get(&key).copied() else {
-            return Ok(None);
-        };
-        self.read_file_by_id(self.files[index].id()).map(Some)
+    /// Resolve um caminho NitroFS para seu ID FAT.
+    ///
+    /// Aceita prefixo opcional `rom:`, barra inicial, segmentos `.` e `..`
+    /// sem permitir escapar da raiz, separadores repetidos e diferenças ASCII
+    /// entre maiúsculas/minúsculas. Diretórios não são retornados como arquivos.
+    #[must_use]
+    pub fn file_id_by_path(&self, path: &str) -> Option<u16> {
+        let key = normalize_path(path)?;
+        let index = self.by_path.get(&key).copied()?;
+        Some(self.files[index].id())
     }
 
-    /// Lê uma entrada FAT pelo ID, mesmo quando não existe nome no FNT.
-    pub fn read_file_by_id(&mut self, file_id: u16) -> Result<Vec<u8>, NitroFsError> {
+    /// Retorna a região FAT absoluta de um ID, mesmo quando ele não tem nome FNT.
+    #[must_use]
+    pub fn file_extent_by_id(&self, file_id: u16) -> Option<Range<u32>> {
+        let extent = self.fat_entries.get(usize::from(file_id))?;
+        Some(extent.start..extent.end)
+    }
+
+    /// Retorna o tamanho de uma entrada FAT pelo ID.
+    pub fn file_size_by_id(&self, file_id: u16) -> Result<u32, NitroFsError> {
+        let Some(extent) = self.fat_entries.get(usize::from(file_id)) else {
+            return Err(NitroFsError::FileIdOutOfRange {
+                file_id: u32::from(file_id),
+                fat_entries: self.fat_entries.len(),
+            });
+        };
+        Ok(extent.end - extent.start)
+    }
+
+    /// Lê parte de uma entrada FAT sem alocar um buffer para o arquivo inteiro.
+    ///
+    /// A leitura termina no fim do arquivo quando o destino é maior do que os
+    /// bytes restantes. Um offset igual ou posterior ao fim retorna zero.
+    pub fn read_file_range_by_id(
+        &mut self,
+        file_id: u16,
+        offset: u32,
+        destination: &mut [u8],
+    ) -> Result<usize, NitroFsError> {
         let Some(extent) = self.fat_entries.get(usize::from(file_id)).copied() else {
             return Err(NitroFsError::FileIdOutOfRange {
                 file_id: u32::from(file_id),
@@ -406,7 +434,36 @@ impl<R: Read + Seek> NitroFs<R> {
             });
         };
 
-        let size = extent.end - extent.start;
+        let file_size = extent.end - extent.start;
+        if offset >= file_size || destination.is_empty() {
+            return Ok(0);
+        }
+
+        let available = usize::try_from(file_size - offset)
+            .expect("a diferença entre offsets u32 cabe em usize");
+        let bytes_to_read = destination.len().min(available);
+        let absolute_offset = extent
+            .start
+            .checked_add(offset)
+            .expect("o offset permanece dentro da extensão FAT validada");
+
+        self.reader
+            .seek(SeekFrom::Start(u64::from(absolute_offset)))?;
+        self.reader.read_exact(&mut destination[..bytes_to_read])?;
+        Ok(bytes_to_read)
+    }
+
+    /// Lê um arquivo nomeado. Retorna None quando o caminho não existe.
+    pub fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, NitroFsError> {
+        let Some(file_id) = self.file_id_by_path(path) else {
+            return Ok(None);
+        };
+        self.read_file_by_id(file_id).map(Some)
+    }
+
+    /// Lê uma entrada FAT pelo ID, mesmo quando não existe nome no FNT.
+    pub fn read_file_by_id(&mut self, file_id: u16) -> Result<Vec<u8>, NitroFsError> {
+        let size = self.file_size_by_id(file_id)?;
         let capacity = usize::try_from(size).map_err(|_| NitroFsError::AllocationFailed(size))?;
         let mut contents = Vec::new();
         contents
@@ -414,10 +471,7 @@ impl<R: Read + Seek> NitroFs<R> {
             .map_err(|_| NitroFsError::AllocationFailed(size))?;
         contents.resize(capacity, 0);
 
-        if size != 0 {
-            self.reader.seek(SeekFrom::Start(u64::from(extent.start)))?;
-            self.reader.read_exact(&mut contents)?;
-        }
+        self.read_file_range_by_id(file_id, 0, &mut contents)?;
         Ok(contents)
     }
 }
@@ -677,7 +731,7 @@ fn parse_fnt(bytes: &[u8], fat_entries: &[FileExtent]) -> Result<ParsedFnt, Nitr
                 } else {
                     format!("{}/{name}", directory.path)
                 };
-                let path_key = path.trim_start_matches('/').to_owned();
+                let path_key = path.trim_start_matches('/').to_ascii_lowercase();
                 if by_path.contains_key(&path_key) {
                     return Err(NitroFsError::DuplicatePath(path));
                 }
@@ -709,17 +763,43 @@ fn parse_fnt(bytes: &[u8], fat_entries: &[FileExtent]) -> Result<ParsedFnt, Nitr
 }
 
 fn normalize_path(path: &str) -> Option<String> {
-    let path = path.strip_prefix('/').unwrap_or(path);
-    if path.is_empty() {
-        return None;
-    }
-    if path
-        .split('/')
-        .any(|part| part.is_empty() || part == "." || part == ".." || part.contains('\\'))
+    let path = path.trim();
+    let path = if path
+        .get(..4)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("rom:"))
     {
+        &path[4..]
+    } else {
+        path
+    };
+
+    if path.is_empty() || path.ends_with('/') || path.contains('\\') {
         return None;
     }
-    Some(path.to_owned())
+
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop()?;
+            }
+            value if value.chars().any(char::is_control) => return None,
+            value => segments.push(value),
+        }
+    }
+
+    if segments.is_empty() {
+        return None;
+    }
+
+    Some(
+        segments
+            .into_iter()
+            .map(str::to_ascii_lowercase)
+            .collect::<Vec<_>>()
+            .join("/"),
+    )
 }
 
 fn read_u16_le(bytes: &[u8], offset: usize) -> u16 {
@@ -863,6 +943,67 @@ mod tests {
         );
         assert_eq!(fs.read_file("/missing").expect("consulta"), None);
         assert_eq!(fs.read_file("../a.b").expect("caminho inseguro"), None);
+    }
+
+    #[test]
+    fn resolves_nitro_paths_with_rom_prefix_casefold_and_safe_dot_segments() {
+        let image = synthetic_rom();
+        let fs = NitroFs::open(Cursor::new(image)).expect("NitroFS sintético válido");
+
+        for path in [
+            "a.b",
+            "/a.b",
+            "A.B",
+            "rom:/a.b",
+            "ROM:/A.B",
+            "./a.b",
+            "folder/../a.b",
+            "rom:/folder//../A.B",
+        ] {
+            assert_eq!(fs.file_id_by_path(path), Some(0), "path {path}");
+        }
+
+        for path in ["", "/", "rom:/", "../a.b", "a.b/", "a\\b", "missing"] {
+            assert_eq!(fs.file_id_by_path(path), None, "path {path}");
+        }
+    }
+
+    #[test]
+    fn exposes_fat_extents_and_reads_partial_file_ranges() {
+        let image = synthetic_rom();
+        let mut fs = NitroFs::open(Cursor::new(image)).expect("NitroFS sintético válido");
+
+        assert_eq!(fs.file_extent_by_id(0), Some(0x200..0x204));
+        assert_eq!(fs.file_size_by_id(0), Ok(4));
+        assert_eq!(fs.file_extent_by_id(1), None);
+        assert!(matches!(
+            fs.file_size_by_id(1),
+            Err(NitroFsError::FileIdOutOfRange { file_id: 1, .. })
+        ));
+
+        let mut buffer = [0xCC; 3];
+        assert_eq!(fs.read_file_range_by_id(0, 1, &mut buffer), Ok(3));
+        assert_eq!(&buffer, b"ATA");
+
+        let mut short_buffer = [0xCC; 8];
+        assert_eq!(fs.read_file_range_by_id(0, 2, &mut short_buffer), Ok(2));
+        assert_eq!(&short_buffer[..2], b"TA");
+        assert_eq!(&short_buffer[2..], &[0xCC; 6]);
+
+        assert_eq!(fs.read_file_range_by_id(0, 4, &mut short_buffer), Ok(0));
+        assert_eq!(fs.read_file_range_by_id(0, 5, &mut short_buffer), Ok(0));
+        assert_eq!(fs.read_file_range_by_id(0, 0, &mut []), Ok(0));
+    }
+
+    #[test]
+    fn file_reads_accept_case_insensitive_paths_after_normalization() {
+        let image = synthetic_rom();
+        let mut fs = NitroFs::open(Cursor::new(image)).expect("NitroFS sintético válido");
+
+        assert_eq!(
+            fs.read_file("ROM:/A.B").expect("caminho com prefixo"),
+            Some(b"DATA".to_vec())
+        );
     }
 
     #[test]
