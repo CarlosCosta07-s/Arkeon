@@ -102,7 +102,7 @@ mod ffi {
         fn arkeon_timer3_probe_ticks_to_milliseconds(ticks: u64) -> u64;
         fn arkeon_timer3_probe_get_irq_mask() -> u32;
         fn arkeon_timer3_probe_restore_irq_mask(mask: u32) -> u32;
-                fn arkeon_timer3_probe_cleanup_irq_state();
+        fn arkeon_timer3_probe_cleanup_irq_state();
     }
 
     pub(super) fn compose_timestamp(overflow_count: u64, counter_low: u16) -> u64 {
