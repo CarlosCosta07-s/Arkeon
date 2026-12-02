@@ -99,16 +99,22 @@ impl<R: Read + Seek + Send> NitroFileApi<R> {
         self.files.open_path(path)
     }
 
-    /// Abre uma entrada por File ID; corresponde ao comportamento de FS_OpenFileFast.
-    pub fn open_file_fast(
+    /// Abre uma entrada FAT do ROM principal pelo ID.
+    ///
+    /// Esta operação não representa ainda o FSFileID completo do NitroSDK,
+    /// que também carrega uma referência de FSArchive.
+    pub fn open_rom_file_id(
         &self,
         file_id: u16,
     ) -> Result<SessionFileHandle, SessionFileSystemError> {
         self.files.open_file_id(file_id)
     }
 
-    /// Abre uma região absoluta da imagem; corresponde ao conceito FS_OpenFileDirect.
-    pub fn open_file_direct(
+    /// Abre uma janela absoluta contida numa única entrada FAT do ROM.
+    ///
+    /// Esta operação não é ainda a assinatura completa de FS_OpenFileDirect,
+    /// que recebe archive, limites e índice de arquivo.
+    pub fn open_rom_range(
         &self,
         start: u32,
         end: u32,
@@ -295,7 +301,7 @@ mod tests {
     #[test]
     fn seek_clamps_both_before_start_and_after_end() {
         let fs = service();
-        let handle = fs.open_file_fast(0).expect("abrir por file ID");
+        let handle = fs.open_rom_file_id(0).expect("abrir por file ID");
 
         assert_eq!(fs.seek_file(handle, -10, FileSeekOrigin::Start).unwrap(), 0);
         assert_eq!(fs.seek_file(handle, 99, FileSeekOrigin::Start).unwrap(), 4);
