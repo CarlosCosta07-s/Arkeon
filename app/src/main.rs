@@ -8,7 +8,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use arkeon_cartridge::{
@@ -16,6 +16,7 @@ use arkeon_cartridge::{
     NitroResourceKind, assess_platinum_image, decompress_nintendo_huffman, decompress_nintendo_lz,
     decompress_nintendo_rle,
 };
+use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::{EngineLifecycle, EnginePhase};
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
@@ -24,6 +25,7 @@ const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
 enum DiagnosticAction {
     Summary,
     ListFiles,
+    ExtractData(PathBuf),
     InspectNarc(String),
     InspectNarcMember {
         archive_path: String,
@@ -74,6 +76,16 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
             return Err("Erro: --list-files não aceita argumentos adicionais.".to_owned());
         }
         return Ok(DiagnosticAction::ListFiles);
+    }
+
+    if command.to_str() == Some("--extract-data") {
+        let Some(cache_root) = arguments.next() else {
+            return Err("Erro: informe a pasta privada onde os dados extraídos serão armazenados.".to_owned());
+        };
+        if arguments.next().is_some() {
+            return Err("Erro: --extract-data aceita somente a pasta de cache.".to_owned());
+        }
+        return Ok(DiagnosticAction::ExtractData(PathBuf::from(cache_root)));
     }
 
     if command.to_str() == Some("--inspect-narc") {
@@ -138,6 +150,7 @@ fn print_usage(program: &str) {
     println!("Uso:");
     println!("  {program} <arquivo.nds>");
     println!("  {program} <arquivo.nds> --list-files");
+    println!("  {program} <arquivo.nds> --extract-data <cache-root>");
     println!("  {program} <arquivo.nds> --inspect-narc <caminho-interno>");
     println!(
         "  {program} <arquivo.nds> --inspect-narc-member <caminho-interno> <índice> [--decompress-lz|--decompress-rle|--decompress-huffman]"
@@ -148,6 +161,51 @@ fn inspect_cartridge(
     path: &Path,
     action: DiagnosticAction,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    if let DiagnosticAction::ExtractData(cache_root) = &action {
+        let mut last_percentage = None;
+        let report = install_platinum_data(File::open(path)?, cache_root, &[], |progress| {
+            let percentage = if progress.bytes_total == 0 {
+                100
+            } else {
+                progress.bytes_completed.saturating_mul(100) / progress.bytes_total
+            };
+            if last_percentage != Some(percentage) {
+                let current = progress
+                    .current_path
+                    .as_deref()
+                    .unwrap_or("preparando inventário NitroFS");
+                eprintln!(
+                    "Extração: {percentage}% ({}/{} arquivos; {} / {} bytes) — {current}",
+                    progress.files_completed,
+                    progress.files_total,
+                    progress.bytes_completed,
+                    progress.bytes_total
+                );
+                last_percentage = Some(percentage);
+            }
+            true
+        })?;
+
+        println!("Instalação local concluída.");
+        println!("Código: {} | revisão: {}", report.game_code, report.revision);
+        println!("Fingerprint SHA-1: {}", report.image_digest);
+        println!("Arquivos verificados: {}", report.files);
+        println!("Dados extraídos/verificados: {} bytes", report.bytes);
+        println!("Cache: {}", report.cache_directory.display());
+        println!("Raiz NitroFS para o VFS: {}", report.data_root.display());
+        println!(
+            "Cache reutilizado: {}",
+            if report.reused_existing_cache { "sim" } else { "não" }
+        );
+        if report.source_verdict == CartridgeVerdict::ModifiedOrUnknown {
+            println!(
+                "Aviso: o cartucho passou na validação estrutural, mas não corresponde a um fingerprint catalogado."
+            );
+        }
+        println!("Esta etapa prepara dados; ainda não inicia o jogo.");
+        return Ok(());
+    }
+
     // A avaliação calcula o fingerprint em fluxo e preserva o cursor.
     // O catálogo permanece vazio até que hashes oficiais/revisões tenham
     // proveniência independente documentada; nesse caso, imagens Platinum
@@ -426,6 +484,31 @@ mod tests {
             parse_action(Vec::<OsString>::new().into_iter()).expect("ação padrão"),
             DiagnosticAction::Summary
         );
+    }
+
+    #[test]
+    fn accepts_explicit_data_extraction_mode() {
+        let arguments = [
+            OsString::from("--extract-data"),
+            OsString::from("private-cache"),
+        ];
+        assert_eq!(
+            parse_action(arguments.into_iter()).expect("extrair dados"),
+            DiagnosticAction::ExtractData(PathBuf::from("private-cache"))
+        );
+    }
+
+    #[test]
+    fn rejects_data_extraction_without_a_cache_root_or_with_extra_arguments() {
+        let missing = [OsString::from("--extract-data")];
+        assert!(parse_action(missing.into_iter()).is_err());
+
+        let extra = [
+            OsString::from("--extract-data"),
+            OsString::from("private-cache"),
+            OsString::from("unexpected"),
+        ];
+        assert!(parse_action(extra.into_iter()).is_err());
     }
 
     #[test]
