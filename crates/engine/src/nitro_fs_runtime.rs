@@ -277,6 +277,18 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         &self.files
     }
 
+    /// Offset original da FAT dentro da imagem de cartucho.
+    #[must_use]
+    pub const fn fat_image_offset(&self) -> u32 {
+        self.tables.fat_image_offset()
+    }
+
+    /// Offset original da FNT dentro da imagem de cartucho.
+    #[must_use]
+    pub const fn fnt_image_offset(&self) -> u32 {
+        self.tables.fnt_image_offset()
+    }
+
     /// Comprimento da FAT bruta preservada pela sessão.
     #[must_use]
     pub fn fat_size(&self) -> usize {
@@ -346,6 +358,8 @@ mod tests {
 
         assert_eq!(runtime.get_table_size().unwrap(), 64);
         assert_eq!(runtime.default_dma_no().unwrap(), 1);
+        assert_eq!(runtime.fat_image_offset(), 0x194);
+        assert_eq!(runtime.fnt_image_offset(), 0x180);
         assert_eq!(runtime.fat_size(), 8);
         assert_eq!(runtime.fnt_size(), 13);
 
