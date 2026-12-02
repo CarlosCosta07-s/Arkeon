@@ -202,13 +202,7 @@ impl<R: Read + Seek + Send> NitroFsFileRegistryAccess for NitroFsFileRegistry<R>
         image_bottom: u32,
         file_index: u32,
     ) -> Result<(), NitroFsFileRegistryError> {
-        NitroFsFileRegistry::open_rom_direct(
-            self,
-            address,
-            image_top,
-            image_bottom,
-            file_index,
-        )
+        NitroFsFileRegistry::open_rom_direct(self, address, image_top, image_bottom, file_index)
     }
 
     fn read_file(
@@ -476,12 +470,10 @@ impl<R, B: NitroFsFileRegistryAccess> NitroFsFileRuntime<R, B> {
         file.arg.words[2] = file_index;
         begin_sync_command(file, FS_COMMAND_OPENFILEDIRECT);
 
-        if let Err(error) = self.registry.open_rom_direct(
-            address,
-            image_top,
-            image_bottom,
-            file_index,
-        ) {
+        if let Err(error) =
+            self.registry
+                .open_rom_direct(address, image_top, image_bottom, file_index)
+        {
             finish_sync_command(file, FS_FILE_RESULT_FAILURE);
             return match error {
                 error @ NitroFsFileRegistryError::FileNotInitialized
@@ -796,9 +788,18 @@ mod tests {
     #[test]
     fn direct_open_preserves_wire_range_and_reads_the_requested_rom_window() {
         let (runtime, mut file) = initialized_runtime();
-        assert!(runtime
-            .open_file_direct(address(), &mut file, ROM_ARCHIVE_TOKEN, 0x201, 0x204, u32::MAX)
-            .expect("abrir janela ROM por FS_OpenFileDirect"));
+        assert!(
+            runtime
+                .open_file_direct(
+                    address(),
+                    &mut file,
+                    ROM_ARCHIVE_TOKEN,
+                    0x201,
+                    0x204,
+                    u32::MAX
+                )
+                .expect("abrir janela ROM por FS_OpenFileDirect")
+        );
         assert_eq!(file.arc, ROM_ARCHIVE_TOKEN);
         assert_eq!(file.command, FS_COMMAND_OPENFILEDIRECT);
         assert_eq!(file.error, FS_FILE_RESULT_SUCCESS);
@@ -822,16 +823,20 @@ mod tests {
             3
         );
         assert_eq!(&bytes, b"ATA");
-        runtime.close_file(address(), &mut file).expect("fechar janela direta");
+        runtime
+            .close_file(address(), &mut file)
+            .expect("fechar janela direta");
     }
 
     #[test]
     fn direct_open_rejects_wrong_archive_without_mutating_fsfile() {
         let (runtime, mut file) = initialized_runtime();
         let before = file;
-        assert!(!runtime
-            .open_file_direct(address(), &mut file, 0x0200_2004, 0x200, 0x204, 0)
-            .expect("archive estrangeiro deve resultar false"));
+        assert!(
+            !runtime
+                .open_file_direct(address(), &mut file, 0x0200_2004, 0x200, 0x204, 0)
+                .expect("archive estrangeiro deve resultar false")
+        );
         assert_eq!(file, before);
         assert_eq!(runtime.open_file_count(), 0);
     }
@@ -839,9 +844,11 @@ mod tests {
     #[test]
     fn direct_open_with_authoritative_mismatched_hint_fails_without_opening_a_handle() {
         let (runtime, mut file) = initialized_runtime();
-        assert!(!runtime
-            .open_file_direct(address(), &mut file, ROM_ARCHIVE_TOKEN, 0x180, 0x184, 0)
-            .expect("hint válido incompatível deve resultar false"));
+        assert!(
+            !runtime
+                .open_file_direct(address(), &mut file, ROM_ARCHIVE_TOKEN, 0x180, 0x184, 0)
+                .expect("hint válido incompatível deve resultar false")
+        );
         assert_eq!(file.error, FS_FILE_RESULT_FAILURE);
         assert_eq!(file.stat & FS_FILE_STATUS_IS_FILE, 0);
         assert_eq!(runtime.open_file_count(), 0);
