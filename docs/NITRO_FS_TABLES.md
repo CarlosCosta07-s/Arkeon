@@ -54,6 +54,8 @@ Retorna o tamanho de buffer exigido, usando a fórmula do NitroSDK com aritméti
 
 O espaço de margem no tamanho requerido cobre qualquer deslocamento inicial entre zero e 31 bytes. Um teste percorre todos os 32 resíduos de alinhamento, confirma a posição alinhada da FAT, a sequência FAT/FNT e a ausência de escrita além do slice.
 
+A API adicional `NitroFsTableImage::load_view_into(memory)` devolve `NitroFsTableView`, uma visão somente leitura que empresta o buffer original. Os métodos `fat()`, `fnt()`, `layout()` e `buffer()` expõem os slices/offsets sem copiar os dados. Enquanto a visão existir, o borrow checker impede que o chamador reutilize ou modifique o buffer por outra referência mutável. Isso protege o tempo de vida do buffer dentro do Rust; não converte o slice num endereço guest nem registra a tabela num `FSArchive` C.
+
 ## Testes sintéticos
 
 O módulo contém testes para:
@@ -78,13 +80,12 @@ O módulo `arkeon_engine::nitro_fs_runtime::NitroFsRuntime` reúne as duas repre
 
 A sessão empresta um único leitor `Read + Seek + Send` ao seu tempo de vida; não duplica a abertura de caminho nem mantém duas imagens de ROM. O chamador continua dono do leitor e da memória que representa a Main Arena. A sessão exige uma chamada explícita a `init(default_dma_no)`, preserva o valor de DMA e rejeita inicialização repetida. Depois disso `get_table_size()` devolve o tamanho exigido e `load_tables_into()` copia FAT/FNT para o slice fornecido; ela reporta erro tipado antes de mutar o buffer se a capacidade for insuficiente. `loaded_tables()` guarda somente os offsets/tamanhos da última cópia; `files()` fornece o registry sincronizado.
 
-Três testes sintéticos adicionais cobrem a criação da sessão, a cópia alinhada, abertura/leitura/fechamento de arquivo na mesma sessão, buffer insuficiente sem mutação e propagação do erro de objeto FSFile não inicializado. A sessão modela o estado FS_Init/FS_GetTableSize/FS_LoadTable no lado Rust, mas não registra ainda o archive `rom` no NitroSDK nem exporta os símbolos C. Também falta refletir os endereços/tokens nos campos inline de FSFile.
+Quatro testes sintéticos da sessão cobrem a criação, a cópia alinhada, abertura/leitura/fechamento de arquivo na mesma sessão, buffer insuficiente sem mutação, exigência de init e propagação do erro de objeto FSFile não inicializado. A sessão modela o estado FS_Init/FS_GetTableSize/FS_LoadTable no lado Rust, mas não registra ainda o archive `rom` no NitroSDK nem exporta os símbolos C. O seu `load_tables_into()` guarda apenas os offsets/tamanhos da última cópia, não a vida útil do slice recebido. Um consumidor Rust que precise reter a referência pode usar `NitroFsTableImage::load_view_into()`; a integração dessa visão à sessão runtime e à tabela C ainda falta. Também falta refletir os endereços/tokens nos campos inline de FSFile.
 
 ## Limites ainda abertos
 
 Esta etapa **não** implementa ainda o ciclo de vida inteiro do Nitro FS. Permanecem pendentes:
 
-- criar e registrar o archive `rom` equivalente a `FSi_InitRom`;
 - criar e registrar o archive `rom` equivalente a `FSi_InitRom`, e ligar o DMA padrão ao backend efetivo;
 - registrar a origem e o ciclo de vida do buffer FAT/FNT para unload e validar chamadas repetidas a `FS_LoadTable`;
 - alimentar `FSFile.arc`, `FSFile.prop.file.top/bottom/pos` e as flags/status observáveis no wire object C;
