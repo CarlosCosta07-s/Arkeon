@@ -65,14 +65,22 @@ O módulo `arkeon_engine::nitro_fs_file_registry` agora mantém a tabela de asso
 A API `NitroFsFileRegistry` oferece:
 - `init_file(address)`: cria o estado lógico equivalente a FS_InitFile e rejeita a reutilização de objeto que ainda tem arquivo aberto;
 - `open_file(address, path)` e `open_rom_file_id(address, file_id)`;
+- `open_rom_range(address, start, end)`, uma janela absoluta contida em uma única entrada FAT;
+- `create_file_from_memory(address, bytes)`, arquivo temporário cujo `Vec<u8>` passa a ser propriedade do Arkeon;
 - `read_file`, `write_file`, `seek_file`, `get_length`, `get_position` e `close_file`;
 - controle de duplicidade, estado inicializado/aberto e contagem de handles.
 
 O endereço do FSFile é convertido para um número e usado somente como chave no HashMap. A camada não o desreferencia, não guarda ponteiro de host dentro da estrutura C e não altera flags/status/posições inline do objeto. A futura borda C terá que refletir os campos observáveis da ABI medida e converter os erros tipados para BOOL/`s32` de acordo com cada função.
 
-Quatro testes sintéticos cobrem endereço nulo/não inicializado, associação/seek/read/close, abertura duplicada/reabertura e múltiplos FSFile independentes. O módulo e a integração Main Arena passaram nos checks Windows/Linux; o cross-compile Android arm64 também passou na revisão validada.
+Sete testes sintéticos cobrem endereço nulo/não inicializado, associação/seek/read/close, abertura duplicada/reabertura, múltiplos FSFile independentes, janela ROM, arquivo temporário com escrita limitada e rejeição de faixa inválida. Um teste de sessão adicional mantém a lease do archive até o último FSFile fechar. A revisão anterior da Main Arena passou Windows/Linux/Android arm64; esta extensão de ROM range/memory file está em nova validação CI.
 
-## Sessão NitroFS, archive ROM e Main Arena
+## Limites das operações ROM range e memory file
+
+`open_rom_range(start, end)` valida e abre uma janela absoluta contida em uma única entrada FAT; não implementa a assinatura completa de `FS_OpenFileDirect(file, archive, top, bottom, file_id)`, que ainda precisa resolver archive e File ID no token guest.
+
+`create_file_from_memory(bytes)` transfere a propriedade do buffer para o Arkeon. A futura função C `FS_CreateFileFromMemory` recebe um ponteiro do chamador; a ponte deverá copiar os bytes para um arquivo temporário de propriedade do host, ou definir e validar uma política de vida útil equivalente. O endereço C não pode ser guardado como ponteiro em campos wire de `FSFile`.
+
+
 
 A camada de ciclo de vida exportada em `arkeon_engine::nitro_fs_archive_session::NitroFsArchiveSession` compartilha o mesmo `Arc<FsArchiveTokenRegistry>` usado pelo `NitroFsRuntime`. O archive principal é registrado por um token guest opaco e associado à chave de sessão; `FsArchiveLease` impede unregister enquanto uma operação, visão FAT/FNT ou arquivo aberto ainda depender do archive.
 
