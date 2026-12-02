@@ -74,9 +74,31 @@ Essa fatia fornece a representação e conversão Rust↔wire, não exporta aind
 
 ## O que ainda não está conectado
 
-O registry está associado ao `NitroFsArchiveSession` e a sessão já emite IDs Rust de caminho/FAT vinculados ao token guest, à chave e à geração do registro. A tabela de tokens continua sendo uma fronteira de identidade, não a estrutura wire nem a implementação C de `FSArchive`. Ainda faltam:
+O registry está associado ao `NitroFsArchiveSession` e a sessão já emite IDs Rust de caminho/FAT vinculados ao token guest, à chave e à geração do registro. A estrutura wire de `FSArchive` agora está declarada separadamente nos modelos C e Rust do Arkeon. Ela preserva a ordem do perfil NitroSDK fixado, mas mantém ponteiros e callbacks como tokens u32. Essa declaração não instancia nem inicializa um archive e não substitui o registry de identidade.
 
-1. Construir e inicializar uma representação host/guest de archive `rom` ligada ao FAT/FNT ativo e aos offsets da Main Arena.
+### Layout wire de FSArchive no NitroSDK fixado
+
+Fonte: `ntrtwl/NitroSDK`, revisão `eaae40f199c0a8827947afbc33227b6ba2f9d45c`, arquivo `include/nitro/fs/archive.h`. O perfil NitroSDK 4.2 ativa `SDK_THREAD_INFINITY`, portanto cada `OSThreadQueue` tem dois ponteiros de 32 bits. O `FSArchive` dessa revisão contém uma única lista `FSFileLink list`, após as filas de sincronização e status. Isso é importante: documentações públicas de outra variante Nitro/TWL podem mostrar duas listas separadas; o wire de Platinum segue o header exato fixado no projeto.
+
+O layout ARM de 32 bits é tamanho `0x5C`, alinhamento 4, com offsets:
+
+| Campo | Offset |
+| --- | ---: |
+| `name` | `0x00` |
+| `next` / `prev` | `0x04` / `0x08` |
+| `sync_q` / `stat_q` | `0x0C` / `0x14` |
+| `flag` / `list` | `0x1C` / `0x20` |
+| `base` / `fat` / `fat_size` | `0x28` / `0x2C` / `0x30` |
+| `fnt` / `fnt_size` / `fat_bak` | `0x34` / `0x38` / `0x3C` |
+| `fnt_bak` / `load_mem` / `read_func` | `0x40` / `0x44` / `0x48` |
+| `write_func` / `table_func` / `proc` | `0x4C` / `0x50` / `0x54` |
+| `proc_flag` | `0x58` |
+
+A representação C própria está em `crates/pokeplatinum/shims/nitro/fs/archive.h`; a representação Rust `FsArchiveWire` e os tipos de token, fila e lista estão em `crates/pokeplatinum/src/lib.rs`. O probe host compilado pela CI verifica tamanho, alinhamento e todos os offsets acima. O probe externo `crates/pokeplatinum/src/nitro_fs_layout_probe.c` agora compara os mesmos campos diretamente com `<nitro/fs.h>` do checkout local fixado; ele permanece manual e ainda não foi executado neste ambiente.
+
+Ainda faltam:
+
+1. Instanciar e inicializar o archive guest `rom`, escolher seu endereço guest no mapa de memória e ligar FAT/FNT ativos e os offsets da Main Arena aos campos wire corretos.
 2. Ligar `FSFile.arc` e `FSFileID.arc` recebidos na borda C ao registry/lease; o wire `FSFileID` e a validação Rust do par já existem, mas nenhum símbolo C faz essa resolução ainda.
 3. Refletir os campos inline/status do wire FSFile sem expor ponteiros host.
 4. Exportar `FS_ConvertPathToFileID`/`FS_OpenFileFast` na ABI C usando o wire já definido e implementar `FS_OpenFileDirect` com resolução de archive; o suporte Rust atual é apenas File ID do ROM principal e janela contida numa única entrada FAT.
