@@ -132,7 +132,9 @@ fn read_guest_path(
     address: GuestAddress,
 ) -> Result<String, GuestNitroFsFileBridgeError> {
     if address.get() == 0 {
-        return Err(GuestNitroFsFileBridgeError::NullGuestPointer("caminho NitroFS"));
+        return Err(GuestNitroFsFileBridgeError::NullGuestPointer(
+            "caminho NitroFS",
+        ));
     }
 
     let mut bytes = Vec::new();
@@ -141,8 +143,8 @@ fn read_guest_path(
         .map_err(|_| GuestNitroFsFileBridgeError::AllocationFailed)?;
 
     for offset in 0..MAX_GUEST_NITRO_FS_PATH_BYTES {
-        let offset_u32 = u32::try_from(offset)
-            .map_err(|_| GuestNitroFsFileBridgeError::UnterminatedPath {
+        let offset_u32 =
+            u32::try_from(offset).map_err(|_| GuestNitroFsFileBridgeError::UnterminatedPath {
                 address: address.get(),
                 limit: MAX_GUEST_NITRO_FS_PATH_BYTES,
             })?;
@@ -200,7 +202,9 @@ impl GuestNitroFsFileBridge {
         path_address: GuestAddress,
     ) -> Result<bool, GuestNitroFsFileBridgeError> {
         if output_file_id.get() == 0 {
-            return Err(GuestNitroFsFileBridgeError::NullGuestPointer("destino FSFileID"));
+            return Err(GuestNitroFsFileBridgeError::NullGuestPointer(
+                "destino FSFileID",
+            ));
         }
         if !output_file_id.get().is_multiple_of(4) {
             return Err(GuestNitroFsFileBridgeError::MisalignedFileIdPointer(
@@ -465,7 +469,9 @@ mod tests {
         memory.map_region(FILE_ADDRESS, &mut file_bytes).unwrap();
         memory.map_region(PATH_ADDRESS, &mut path_bytes).unwrap();
         memory.map_region(FILE_ID_ADDRESS, &mut id_bytes).unwrap();
-        memory.map_region(BUFFER_ADDRESS, &mut output_bytes).unwrap();
+        memory
+            .map_region(BUFFER_ADDRESS, &mut output_bytes)
+            .unwrap();
 
         write_fs_file(&mut memory, FILE_ADDRESS, &FsFileWire::default()).unwrap();
         GuestNitroFsFileBridge::init_file(&runtime, &mut memory, FILE_ADDRESS).unwrap();
@@ -474,13 +480,15 @@ mod tests {
             FS_COMMAND_INVALID
         );
 
-        assert!(GuestNitroFsFileBridge::convert_path_to_file_id(
-            &runtime,
-            &mut memory,
-            FILE_ID_ADDRESS,
-            PATH_ADDRESS
-        )
-        .unwrap());
+        assert!(
+            GuestNitroFsFileBridge::convert_path_to_file_id(
+                &runtime,
+                &mut memory,
+                FILE_ID_ADDRESS,
+                PATH_ADDRESS
+            )
+            .unwrap()
+        );
         let mut observed_id = [0_u8; 8];
         memory.read(FILE_ID_ADDRESS, &mut observed_id).unwrap();
         assert_eq!(
@@ -489,13 +497,15 @@ mod tests {
         );
         assert_eq!(u32::from_le_bytes(observed_id[4..].try_into().unwrap()), 0);
 
-        assert!(GuestNitroFsFileBridge::open_file_fast_from_guest(
-            &runtime,
-            &mut memory,
-            FILE_ADDRESS,
-            FILE_ID_ADDRESS
-        )
-        .unwrap());
+        assert!(
+            GuestNitroFsFileBridge::open_file_fast_from_guest(
+                &runtime,
+                &mut memory,
+                FILE_ADDRESS,
+                FILE_ID_ADDRESS
+            )
+            .unwrap()
+        );
         let opened = read_fs_file(&memory, FILE_ADDRESS).unwrap();
         assert_eq!(opened.stat, FS_FILE_STATUS_IS_FILE);
         assert_eq!(opened.prop.word1, 0x200);
@@ -517,9 +527,7 @@ mod tests {
             4
         );
         let mut observed_output = [0_u8; 8];
-        memory
-            .read(BUFFER_ADDRESS, &mut observed_output)
-            .unwrap();
+        memory.read(BUFFER_ADDRESS, &mut observed_output).unwrap();
         assert_eq!(&observed_output[..4], b"DATA");
         assert_eq!(
             GuestNitroFsFileBridge::get_position(&memory, FILE_ADDRESS).unwrap(),
@@ -527,14 +535,7 @@ mod tests {
         );
 
         assert_eq!(
-            GuestNitroFsFileBridge::seek_file(
-                &runtime,
-                &mut memory,
-                FILE_ADDRESS,
-                -2,
-                2
-            )
-            .unwrap(),
+            GuestNitroFsFileBridge::seek_file(&runtime, &mut memory, FILE_ADDRESS, -2, 2).unwrap(),
             2
         );
         assert_eq!(
@@ -558,17 +559,14 @@ mod tests {
         let mut memory = GuestMemoryMap::new();
         memory.map_region(FILE_ADDRESS, &mut file_bytes).unwrap();
         memory.map_region(PATH_ADDRESS, &mut path_bytes).unwrap();
-        memory.map_region(BUFFER_ADDRESS, &mut small_buffer).unwrap();
+        memory
+            .map_region(BUFFER_ADDRESS, &mut small_buffer)
+            .unwrap();
 
         write_fs_file(&mut memory, FILE_ADDRESS, &FsFileWire::default()).unwrap();
         GuestNitroFsFileBridge::init_file(&runtime, &mut memory, FILE_ADDRESS).unwrap();
-        GuestNitroFsFileBridge::open_file_path(
-            &runtime,
-            &mut memory,
-            FILE_ADDRESS,
-            PATH_ADDRESS,
-        )
-        .unwrap();
+        GuestNitroFsFileBridge::open_file_path(&runtime, &mut memory, FILE_ADDRESS, PATH_ADDRESS)
+            .unwrap();
 
         assert!(matches!(
             GuestNitroFsFileBridge::read_file(
