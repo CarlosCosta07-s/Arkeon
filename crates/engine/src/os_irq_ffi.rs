@@ -15,6 +15,9 @@ static HOST_IRQ_QUEUE: OnceLock<IrqWaitQueue> = OnceLock::new();
 static CLEAR_WAIT_CALLS: AtomicU64 = AtomicU64::new(0);
 static INVALID_CALLS: AtomicU64 = AtomicU64::new(0);
 
+/// Máscara NitroSDK do evento VBlank (bit 0 da IE/IF do Nintendo DS).
+pub const OS_IE_V_BLANK: u32 = 1 << 0;
+
 fn host_irq_queue() -> &'static IrqWaitQueue {
     HOST_IRQ_QUEUE.get_or_init(IrqWaitQueue::new)
 }
@@ -99,6 +102,18 @@ pub extern "C" fn OS_SetIrqCheckFlag(intr: u32) {
     }
 }
 
+/// Aguarda o próximo VBlank usando a flag oficial OS_IE_V_BLANK.
+///
+/// Assim como OS_WaitVBlankIntr do NitroSDK, limpa uma flag VBlank antiga
+/// antes de bloquear e retorna quando uma nova flag é publicada.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_WaitVBlankIntr() {
+    if wait_host_irq(IrqMask::new(OS_IE_V_BLANK), true).is_err() {
+        INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// Aguarda flags selecionadas, conforme OS_WaitIrq(BOOL, OSIrqMask).
 ///
 /// BOOL é representado por inteiro C de 32 bits e OSIrqMask por u32.
@@ -117,7 +132,7 @@ mod tests {
     use super::{
         clear_host_irq_check_flags, get_host_irq_check_flags,
         host_irq_clear_wait_call_count, pending_host_irq_check_flags,
-        signal_host_irq_check_flag, wait_host_irq,
+        signal_host_irq_check_flag, wait_host_irq, OS_IE_V_BLANK,
     };
     use arkeon_ds_services::IrqMask;
     use std::thread;
@@ -153,6 +168,29 @@ mod tests {
         signal_host_irq_check_flag(mask).unwrap();
 
         assert_eq!(wait_host_irq(mask, false), Ok(mask));
+        assert!(pending_host_irq_check_flags().intersects(mask));
+
+        clear_host_irq_check_flags(mask).unwrap();
+    }
+
+    #[test]
+    fn wait_vblank_intr_consumes_stale_flag_before_waiting_for_next() {
+        let mask = IrqMask::new(OS_IE_V_BLANK);
+        let _ = clear_host_irq_check_flags(mask);
+        signal_host_irq_check_flag(mask).unwrap();
+        let previous_waits = host_irq_clear_wait_call_count();
+
+        let waiter = thread::spawn(move || wait_host_irq(mask, true));
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while host_irq_clear_wait_call_count() == previous_waits {
+            assert!(Instant::now() < deadline, "wait VBlank não iniciou");
+            thread::yield_now();
+        }
+
+        assert!(!pending_host_irq_check_flags().intersects(mask));
+        signal_host_irq_check_flag(mask).unwrap();
+        assert_eq!(waiter.join().unwrap(), Ok(mask));
         assert!(pending_host_irq_check_flags().intersects(mask));
 
         clear_host_irq_check_flags(mask).unwrap();
