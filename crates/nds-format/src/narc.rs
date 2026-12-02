@@ -253,10 +253,8 @@ impl<'a> NarcArchive<'a> {
                     }
                     image_range = Some(cursor + CHUNK_HEADER_SIZE..chunk_end);
                 }
-                b"BTNF" => {
-                    if directory_chunk.is_none() {
-                        directory_chunk = Some(cursor..chunk_end);
-                    }
+                b"BTNF" if directory_chunk.is_none() => {
+                    directory_chunk = Some(cursor..chunk_end);
                 }
                 _ => {
                     // BTNF e outros chunks não necessários para abrir membros são preservados por offset.
