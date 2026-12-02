@@ -1216,7 +1216,11 @@ mod tests {
         stored.extend_from_slice(&7_u32.to_le_bytes());
 
         image[0x200..0x200 + stored.len()].copy_from_slice(&stored);
-        write_u32(&mut image, 0x198, u32::try_from(0x200 + stored.len()).unwrap());
+        write_u32(
+            &mut image,
+            0x198,
+            u32::try_from(0x200 + stored.len()).unwrap(),
+        );
         write_u32(&mut image, 0x218, 20);
         write_u32(&mut image, 0x21C, 0);
         write_u32(&mut image, 0x22C, 0x0300_000D);
@@ -1279,8 +1283,8 @@ mod tests {
             })
         ));
 
-        let mut fs = NitroFs::open(Cursor::new(synthetic_compressed_overlay_rom()))
-            .expect("overlay BLZ");
+        let mut fs =
+            NitroFs::open(Cursor::new(synthetic_compressed_overlay_rom())).expect("overlay BLZ");
         assert!(matches!(
             fs.read_overlay_payload(OverlayProcessor::Arm9, 5, 16, 19),
             Err(NitroFsError::OverlayBlz(NintendoBlzError::OutputTooLarge {
