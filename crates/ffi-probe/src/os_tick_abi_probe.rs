@@ -237,7 +237,6 @@ mod tests {
         OS_IE_V_BLANK, clear_host_irq_check_flags, host_irq_clear_wait_call_count,
         pending_host_irq_check_flags, signal_host_irq_check_flag,
     };
-    use std::sync::Mutex;
     use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
@@ -312,7 +311,7 @@ mod tests {
 
     #[test]
     fn runtime_vblank_signal_releases_only_one_c_waiter_per_frame() {
-        let _guard = IRQ_TABLE_TEST_LOCK.lock().unwrap();
+        let _guard = crate::HOST_IRQ_ABI_TEST_LOCK.lock().unwrap();
         let vblank = IrqMask::new(OS_IE_V_BLANK);
         let extra = IrqMask::new(1 << 27);
         assert!(super::run_os_irq_init_table_c_probe(1 << 22));
