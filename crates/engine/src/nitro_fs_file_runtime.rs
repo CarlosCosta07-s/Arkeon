@@ -140,6 +140,8 @@ pub trait NitroFsFileRegistryAccess {
     fn file_id_by_path(&self, path: &str) -> Option<u16>;
     /// Retorna os limites absolutos FAT da entrada indicada.
     fn file_extent_by_id(&self, file_id: u16) -> Option<(u32, u32)>;
+    /// Retorna o comprimento efetivo do handle associado ao FSFile.
+    fn get_length(&self, address: FsFileAddress) -> Result<u32, NitroFsFileRegistryError>;
     /// Associa um FSFile ao handle da entrada FAT.
     fn open_rom_file_id(
         &self,
@@ -185,6 +187,10 @@ impl<R: Read + Seek + Send> NitroFsFileRegistryAccess for NitroFsFileRegistry<R>
 
     fn file_extent_by_id(&self, file_id: u16) -> Option<(u32, u32)> {
         NitroFsFileRegistry::file_extent_by_id(self, file_id)
+    }
+
+    fn get_length(&self, address: FsFileAddress) -> Result<u32, NitroFsFileRegistryError> {
+        NitroFsFileRegistry::get_length(self, address)
     }
 
     fn open_rom_file_id(
@@ -243,6 +249,10 @@ impl<T: NitroFsFileRegistryAccess + ?Sized> NitroFsFileRegistryAccess for &T {
 
     fn file_extent_by_id(&self, file_id: u16) -> Option<(u32, u32)> {
         (**self).file_extent_by_id(file_id)
+    }
+
+    fn get_length(&self, address: FsFileAddress) -> Result<u32, NitroFsFileRegistryError> {
+        (**self).get_length(address)
     }
 
     fn open_rom_file_id(
@@ -418,12 +428,27 @@ impl<R, B: NitroFsFileRegistryAccess> NitroFsFileRuntime<R, B> {
             };
         }
 
-        let Some((top, bottom)) = self.registry.file_extent_by_id(file_id) else {
+        let Some((top, _)) = self.registry.file_extent_by_id(file_id) else {
             let _ = self.registry.close_file(address);
             finish_sync_command(file, FS_FILE_RESULT_FAILURE);
             return Err(NitroFsFileRuntimeError::MissingFileExtent(file_id));
         };
+        let length = match self.registry.get_length(address) {
+            Ok(length) => length,
+            Err(error) => {
+                let _ = self.registry.close_file(address);
+                finish_sync_command(file, FS_FILE_RESULT_FAILURE);
+                return Err(error.into());
+            }
+        };
+        let Some(bottom) = top.checked_add(length) else {
+            let _ = self.registry.close_file(address);
+            finish_sync_command(file, FS_FILE_RESULT_FAILURE);
+            return Err(NitroFsFileRuntimeError::PositionOverflow);
+        };
 
+        // Um override VFS pode alterar o comprimento do arquivo sem alterar a
+        // FAT física. O wire mantém o top FAT e expõe o comprimento efetivo.
         file.prop.word0 = u32::from(file_id);
         file.prop.word1 = top;
         file.prop.word2 = bottom;
@@ -485,9 +510,27 @@ impl<R, B: NitroFsFileRegistryAccess> NitroFsFileRuntime<R, B> {
             };
         }
 
+        let length = match self.registry.get_length(address) {
+            Ok(length) => length,
+            Err(error) => {
+                let _ = self.registry.close_file(address);
+                finish_sync_command(file, FS_FILE_RESULT_FAILURE);
+                return Err(error.into());
+            }
+        };
+        let Some(logical_bottom) = image_top.checked_add(length) else {
+            let _ = self.registry.close_file(address);
+            finish_sync_command(file, FS_FILE_RESULT_FAILURE);
+            return Err(NitroFsFileRuntimeError::PositionOverflow);
+        };
+
+        // A faixa guest tem o comprimento do arquivo resolvido pelo VFS.
+        // Para uma subfaixa ROM, length == image_bottom - image_top e o limite
+        // permanece idêntico ao solicitado; para a FAT completa, um override
+        // pode fornecer bytes a mais ou a menos que a entrada física.
         file.prop.word0 = file_index;
         file.prop.word1 = image_top;
-        file.prop.word2 = image_bottom;
+        file.prop.word2 = logical_bottom;
         file.prop.word3 = image_top;
         finish_sync_command(file, FS_FILE_RESULT_SUCCESS);
         file.stat |= FS_FILE_STATUS_IS_FILE;
