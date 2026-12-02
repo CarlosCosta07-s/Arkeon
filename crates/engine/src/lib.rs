@@ -381,6 +381,8 @@ impl GameRuntime {
             clock.frame()
         };
         let event_mask = mask | IrqMask::new(os_irq_ffi::OS_IE_V_BLANK);
+        // Atualiza o contador antes de acordar o código C que pode consultá-lo.
+        os_irq_ffi::record_host_vblank();
         self.signal_irq_check_flag(event_mask)?;
         Ok(frame)
     }
