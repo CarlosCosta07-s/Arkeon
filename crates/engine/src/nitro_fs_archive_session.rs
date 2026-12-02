@@ -829,7 +829,10 @@ mod tests {
 
         let second_binding = session.register_main_rom(token).unwrap();
         assert_eq!(first_binding.guest_token(), second_binding.guest_token());
-        assert_ne!(first_binding.registration_id(), second_binding.registration_id());
+        assert_ne!(
+            first_binding.registration_id(),
+            second_binding.registration_id()
+        );
         session
             .with_files(|files| files.init_file(file).unwrap())
             .unwrap();
