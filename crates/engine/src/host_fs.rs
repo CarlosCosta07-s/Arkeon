@@ -314,6 +314,17 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
         self.lock().nitrofs.file_id_by_path(path)
     }
 
+    /// Extensão física da entrada FAT, em offsets absolutos da imagem NDS.
+    ///
+    /// O par retornado é [top, bottom), como FSFile.prop.file espera.
+    #[must_use]
+    pub fn file_extent_by_id(&self, file_id: u16) -> Option<(u32, u32)> {
+        self.lock()
+            .nitrofs
+            .file_extent_by_id(file_id)
+            .map(|extent| (extent.start, extent.end))
+    }
+
     /// Abre diretamente uma entrada FAT, mesmo quando não possui nome no FNT.
     pub fn open_file_id(&self, file_id: u16) -> Result<HostFileHandle, HostFileSystemError> {
         let mut state = self.lock();
