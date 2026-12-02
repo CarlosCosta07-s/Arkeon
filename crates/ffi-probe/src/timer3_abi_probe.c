@@ -46,9 +46,11 @@ uint16_t arkeon_timer3_probe_counter_low(uint64_t timestamp)
 }
 
 
-void arkeon_timer3_probe_start_timer(void)
+int32_t arkeon_timer3_probe_start_timer(void)
 {
+    OSIrqFunction previous = OS_GetIrqFunction(ARKEON_OS_IE_TIMER3);
     Timer_Start();
+    return OS_GetIrqFunction(ARKEON_OS_IE_TIMER3) != previous;
 }
 
 uint64_t arkeon_timer3_probe_get_timestamp(void)
@@ -76,10 +78,6 @@ uint32_t arkeon_timer3_probe_restore_irq_mask(uint32_t mask)
     return OS_SetIrqMask(mask);
 }
 
-int32_t arkeon_timer3_probe_timer3_handler_installed(void)
-{
-    return OS_GetIrqFunction(ARKEON_OS_IE_TIMER3) != NULL;
-}
 
 void arkeon_timer3_probe_cleanup_irq_state(void)
 {
