@@ -76,6 +76,24 @@ _Static_assert(offsetof(FSArchive, table_func) == 0x50, "FSArchive.table_func to
 _Static_assert(offsetof(FSArchive, proc) == 0x54, "FSArchive.proc token offset changed");
 _Static_assert(offsetof(FSArchive, proc_flag) == 0x58, "FSArchive.proc_flag offset changed");
 
+/*
+ * The Rust wire model consumes these offsets rather than assuming a host
+ * pointer width. This probe measures only the Arkeon compatibility header.
+ */
+void Arkeon_FSFile_Layout(size_t *values)
+{
+    values[0] = sizeof(FSFile);
+    values[1] = _Alignof(FSFile);
+    values[2] = offsetof(FSFile, link);
+    values[3] = offsetof(FSFile, arc);
+    values[4] = offsetof(FSFile, stat);
+    values[5] = offsetof(FSFile, command);
+    values[6] = offsetof(FSFile, error);
+    values[7] = offsetof(FSFile, queue);
+    values[8] = offsetof(FSFile, prop);
+    values[9] = offsetof(FSFile, arg);
+}
+
 u32 Arkeon_FSFile_LengthInline(const FSFile *file)
 {
     return FS_GetLength(file);
