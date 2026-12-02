@@ -39,7 +39,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Expor sinalização/espera de flags IRQ pelo `GameRuntime`, preservando máscaras fornecidas pelo adaptador e sem executar callbacks sob lock.
 - [x] Integrar o sinal de VBlank ao `FrameClock`: avançar o frame antes de sinalizar o latch e permitir espera que retorna o contador atualizado.
 - [ ] Ligar o evento real de VBlank do compositor/apresentador a `signal_vblank` e definir o ciclo de produtor/consumidor do loop do jogo.
-- [ ] Auditar e implementar a ABI completa de `OS_WaitIrq`, `OS_SetIrqCheckFlag`, registro/troca de handlers e habilitação de máscaras; os símbolos C continuam ausentes.
+- [x] Exportar `OS_WaitIrq(BOOL, OSIrqMask)` e `OS_SetIrqCheckFlag(OSIrqMask)` no host, com flags latched, limpeza antes da espera, fixture C/Rust e publicação dos eventos de `GameRuntime` para os waiters C. A fila usa bloqueio hospedeiro; handlers, máscaras de hardware e scheduler Nitro permanecem pendentes.
 
 
 - [x] Camada MI ampliada: MIi_CpuCopy/Clear 16/32 e MI_CpuFill/Clear 16, com origem MIT e proveniência preservada.
@@ -70,7 +70,8 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Auditar usos de `OS_InitTick`, `OS_GetTick`, `OS_WaitIrq` e `Timer_Start` na revisão fixada de Platinum; não foram encontradas chamadas a `OS_CreateAlarm`/`OS_SetAlarm`.
 - [x] Modelo host de Timer 3 em `arkeon_engine::timer3`, com epoch próprio, timestamp de 64 bits, parte baixa/overflows, reinício e integração ao `GameRuntime`; sem declarar IRQ física ou ABI C. Ver `docs/TIMER3_CLOCK.md`.
 - [x] Fixture C/Rust original para validar a chamada de `uint64_t`/`u64`, composição high/low do timestamp e comparação com `Timer3Clock`; não representa headers ou ABI oficial do NitroSDK.
-- [ ] Implementar a ponte C de `OS_InitTick`/`OS_GetTick` e `Timer_Start`/timestamp, incluindo atomicidade e IRQ; manter `OS_WaitIrq` como serviço VBlank separado.
+- [x] Implementar a ponte C host de `OS_InitTick`, `OS_IsTickAvailable`, `OS_GetTick` e `OS_GetTickLo`, com origem monotônica global e fixture C/Rust.
+- [ ] Implementar a ABI C de `Timer_Start`/timestamp e sua integração aos eventos de Timer 3 físicos; o modelo host continua separado.
 - [ ] Definir o ponto de despacho do scheduler, política de callbacks/reentrância e integração com os serviços de mods; não atribuir a fila a uma API do NitroSDK sem uso confirmado.
 - [ ] Serviços de arquivos e acesso aos dados locais.
 - [ ] Interrupções, IPC e estados necessários para o caminho de boot.
