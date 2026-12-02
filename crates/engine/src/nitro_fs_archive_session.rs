@@ -593,6 +593,57 @@ mod tests {
     }
 
     #[test]
+    fn direct_rom_windows_and_memory_files_keep_the_archive_leased_until_close() {
+        let (mut session, registry) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let direct = FsFileAddress::new(0x0300_2000).unwrap();
+        let memory = FsFileAddress::new(0x0300_3000).unwrap();
+
+        session.init(1).unwrap();
+        let binding = session.register_main_rom(token).unwrap();
+
+        session
+            .with_files(|files| {
+                files.init_file(direct).unwrap();
+                files.open_rom_range(direct, 0x201, 0x204).unwrap();
+                let mut bytes = [0; 3];
+                assert_eq!(files.read_file(direct, &mut bytes, 3).unwrap(), 3);
+                assert_eq!(&bytes, b"ATA");
+                files.close_file(direct).unwrap();
+
+                files.init_file(memory).unwrap();
+                files
+                    .create_file_from_memory(memory, b"TEMP".to_vec())
+                    .unwrap();
+                assert_eq!(files.get_length(memory).unwrap(), 4);
+
+                let mut bytes = [0; 4];
+                assert_eq!(files.read_file(memory, &mut bytes, 4).unwrap(), 4);
+                assert_eq!(&bytes, b"TEMP");
+                files.seek_file(memory, 0, crate::host_fs::FileSeekOrigin::Start).unwrap();
+                assert_eq!(files.write_file(memory, b"TEST", 4).unwrap(), 4);
+                files.seek_file(memory, 0, crate::host_fs::FileSeekOrigin::Start).unwrap();
+                assert_eq!(files.read_file(memory, &mut bytes, 4).unwrap(), 4);
+                assert_eq!(&bytes, b"TEST");
+            })
+            .unwrap();
+
+        assert!(matches!(
+            session.unregister_main_rom(),
+            Err(NitroFsArchiveSessionError::OpenFilesRemain { count: 1 })
+        ));
+
+        session
+            .with_files(|files| files.close_file(memory).unwrap())
+            .unwrap();
+        assert_eq!(session.unregister_main_rom().unwrap(), binding);
+        assert!(matches!(
+            registry.resolve(token),
+            Err(FsArchiveRegistryError::ArchiveNotRegistered)
+        ));
+    }
+
+    #[test]
     fn table_unload_and_archive_unregister_follow_the_lifetime_order() {
         let (mut session, registry) = session();
         let token = GuestArchiveToken::new(0x0200_1000).unwrap();
