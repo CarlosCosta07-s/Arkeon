@@ -48,6 +48,66 @@ pub fn record_host_vblank() -> u32 {
         .wrapping_add(1)
 }
 
+/// Dispatches enabled host IRQ sources through the registered handler table.
+///
+/// This is a software dispatcher for host-originated events, not a physical DS
+/// interrupt handler. Timer0-Timer3 registrations are one-shot, matching the
+/// NitroSDK handler-table contract.
+pub fn dispatch_host_irq(mask: IrqMask) -> IrqMask {
+    if HOST_IRQ_MASTER_ENABLED.load(Ordering::Acquire) == 0 {
+        return IrqMask::new(0);
+    }
+
+    let active_bits = mask.bits() & HOST_ENABLED_IRQ_MASK.load(Ordering::Acquire);
+    if active_bits == 0 {
+        return IrqMask::new(0);
+    }
+
+    let callbacks = {
+        let mut handlers = lock_host_irq_functions();
+        let mut callbacks = [None; 32];
+        let mut bits = active_bits;
+
+        while bits != 0 {
+            let bit = bits.trailing_zeros() as usize;
+            callbacks[bit] = handlers[bit];
+
+            // NitroSDK releases Timer0-Timer3 handler registrations after the
+            // first interrupt; the handler must register itself again.
+            if (3..=6).contains(&bit) {
+                handlers[bit] = Some(host_empty_irq_handler);
+            }
+
+            bits &= bits - 1;
+        }
+
+        callbacks
+    };
+
+    for callback in callbacks.into_iter().flatten() {
+        callback();
+    }
+
+    IrqMask::new(active_bits)
+}
+
+/// Delivers one VBlank through the logical host IE/IME configuration.
+///
+/// The count advances before the registered VBlank callback runs, allowing
+/// that callback and any waiter it wakes to observe the new count.
+pub fn dispatch_host_vblank() -> bool {
+    let vblank = IrqMask::new(OS_IE_V_BLANK);
+    if HOST_IRQ_MASTER_ENABLED.load(Ordering::Acquire) == 0
+        || HOST_ENABLED_IRQ_MASK.load(Ordering::Acquire) & OS_IE_V_BLANK == 0
+    {
+        return false;
+    }
+
+    HOST_VBLANK_COUNT.fetch_add(1, Ordering::AcqRel);
+    let _ = dispatch_host_irq(vblank);
+    true
+}
+
 /// Retorna o contador global de VBlank do host.
 #[must_use]
 pub fn host_vblank_count() -> u32 {
