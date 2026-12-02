@@ -637,13 +637,12 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
         path: &str,
         file_id: u16,
     ) -> Result<Option<HostFileHandle>, HostFileSystemError> {
-        let layers = state.vfs.resolve_narc_layers(path)?;
-        if layers.member_overrides.is_empty() {
-            return Ok(None);
-        }
         let Some(cache_key) = normalize_nitrofs_path(path) else {
             return Ok(None);
         };
+        state
+            .merged_narc_cache
+            .retain(|_, image| image.strong_count() != 0);
         if let Some(image) = state
             .merged_narc_cache
             .get(&cache_key)
@@ -664,7 +663,12 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
             return Ok(Some(handle));
         }
 
-        let mut base_bytes = if let Some(mut base_file) = layers.base_file {
+        let layers = state.vfs.resolve_narc_layers(path)?;
+        if layers.member_overrides.is_empty() {
+            return Ok(None);
+        }
+
+        let base_bytes = if let Some(mut base_file) = layers.base_file {
             let size = base_file.metadata()?.len();
             let length = u32::try_from(size)
                 .map_err(|_| HostFileSystemError::HostFileTooLarge(size))?;
@@ -728,7 +732,6 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
                 position: 0,
             },
         )?;
-        base_bytes.clear();
         Ok(Some(handle))
     }
 
