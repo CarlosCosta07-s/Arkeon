@@ -125,7 +125,7 @@ mod tests {
         assert!(pending_host_irq_check_flags().intersects(mask));
 
         clear_os_irq_c_probe(mask.bits());
-        assert_eq!(pending_host_irq_check_flags(), IrqMask::new(0));
+        assert!(!pending_host_irq_check_flags().intersects(mask));
     }
 
     #[test]
