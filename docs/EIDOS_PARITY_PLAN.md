@@ -50,7 +50,7 @@ O repositório já contém uma base de formatos e runtime, mas ainda não inicia
 | Renderer 2D | Paletas, BG texto, OBJ e compositor por prioridade parciais |
 | Renderer 3D | Não implementado como pipeline jogável |
 | Áudio | Não implementado |
-| Interface de aplicativo | Ainda não é um launcher gráfico completo; modelo tipado, validação e persistência v1 escritos com migração v0 e backup recuperável; testes adicionados, verificação CI ainda pendente; sem UI ou integração com janela |
+| Interface de aplicativo | Ainda não é um launcher gráfico completo; modelo tipado, validação e persistência v1 com migração v0 e backup recuperável; CI aprovada em Linux/Windows e compilação cruzada Android arm64; sem UI ou integração com janela |
 | Controles e remapeamento | Ainda não integrados a uma sessão jogável |
 | Extração/cache de dados | Pipeline privado completo ainda pendente |
 | Mods | Não implementados |
