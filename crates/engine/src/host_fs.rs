@@ -1,0 +1,607 @@
+//! Serviço hospedeiro de arquivos NitroFS para o runtime de Platinum.
+//!
+//! Esta camada fornece handles opacos, leitura parcial, seek, posição,
+//! comprimento, fechamento e buffers em memória. Ela ainda não define o layout
+//! C de FSFile; a ABI NTR será conectada depois da auditoria dos headers.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::io::{Read, Seek};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use arkeon_cartridge::{NitroFs, NitroFsError};
+
+/// Handle opaco para um arquivo aberto no host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HostFileHandle {
+    slot: u32,
+    generation: u32,
+}
+
+impl HostFileHandle {
+    /// Índice interno do slot, útil somente para diagnóstico.
+    #[must_use]
+    pub const fn slot(self) -> u32 {
+        self.slot
+    }
+
+    /// Geração do slot; muda quando o arquivo é fechado e o slot é reutilizado.
+    #[must_use]
+    pub const fn generation(self) -> u32 {
+        self.generation
+    }
+}
+
+/// Origem usada por uma operação de seek.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileSeekOrigin {
+    /// Offset absoluto a partir do início do arquivo.
+    Start,
+    /// Offset relativo à posição atual.
+    Current,
+    /// Offset relativo ao fim do arquivo.
+    End,
+}
+
+/// Erros da camada de arquivos hospedeira.
+#[derive(Debug)]
+pub enum HostFileSystemError {
+    /// O caminho não corresponde a um arquivo nomeado no FNT.
+    FileNotFound(String),
+    /// O intervalo absoluto não corresponde a uma faixa válida de uma única entrada FAT.
+    RomRangeNotFound {
+        /// Offset absoluto inicial, inclusivo.
+        start: u32,
+        /// Offset absoluto final, exclusivo.
+        end: u32,
+    },
+    /// Mais de uma entrada FAT contém o intervalo solicitado.
+    AmbiguousRomRange {
+        /// Offset absoluto inicial, inclusivo.
+        start: u32,
+        /// Offset absoluto final, exclusivo.
+        end: u32,
+    },
+    /// O fim do intervalo antecede o início ou o intervalo é vazio.
+    InvalidRomRange {
+        /// Offset absoluto inicial, inclusivo.
+        start: u32,
+        /// Offset absoluto final, exclusivo.
+        end: u32,
+    },
+    /// O handle está fechado, foi invalidado ou pertence a outra sessão.
+    InvalidHandle,
+    /// A posição solicitada está fora de zero até o comprimento do arquivo.
+    SeekOutOfBounds {
+        /// Posição calculada após aplicar origem e offset.
+        requested: i128,
+        /// Tamanho do arquivo.
+        file_length: u32,
+    },
+    /// A tabela de handles atingiu o limite de índices de 32 bits.
+    HandleTableExhausted,
+    /// Um arquivo em memória excede o intervalo de 32 bits do contrato DS.
+    MemoryFileTooLarge(usize),
+    /// Um erro ocorreu ao consultar ou ler o cartucho.
+    NitroFs(NitroFsError),
+}
+
+impl Display for HostFileSystemError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::FileNotFound(path) => write!(formatter, "arquivo NitroFS não encontrado: {path}"),
+            Self::RomRangeNotFound { start, end } => {
+                write!(formatter, "intervalo ROM [{start:#x}, {end:#x}) não encontrado na FAT")
+            }
+            Self::AmbiguousRomRange { start, end } => {
+                write!(formatter, "intervalo ROM [{start:#x}, {end:#x}) pertence a mais de uma entrada FAT")
+            }
+            Self::InvalidRomRange { start, end } => {
+                write!(formatter, "intervalo ROM inválido: [{start:#x}, {end:#x})")
+            }
+            Self::InvalidHandle => formatter.write_str("handle de arquivo inválido ou fechado"),
+            Self::SeekOutOfBounds {
+                requested,
+                file_length,
+            } => write!(
+                formatter,
+                "seek para {requested} fora do arquivo de {file_length} bytes"
+            ),
+            Self::HandleTableExhausted => formatter.write_str("tabela de handles de arquivo esgotada"),
+            Self::MemoryFileTooLarge(size) => {
+                write!(formatter, "arquivo em memória excede o limite de 32 bits: {size} bytes")
+            }
+            Self::NitroFs(error) => write!(formatter, "erro NitroFS: {error}"),
+        }
+    }
+}
+
+impl Error for HostFileSystemError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::NitroFs(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<NitroFsError> for HostFileSystemError {
+    fn from(error: NitroFsError) -> Self {
+        Self::NitroFs(error)
+    }
+}
+
+#[derive(Clone)]
+enum FileSource {
+    Cartridge {
+        file_id: u16,
+        base_offset: u32,
+    },
+    Memory(Arc<[u8]>),
+}
+
+struct OpenFile {
+    source: FileSource,
+    length: u32,
+    position: u32,
+}
+
+struct FileSlot {
+    generation: u32,
+    file: Option<OpenFile>,
+}
+
+struct HostFileSystemState<R> {
+    nitrofs: NitroFs<R>,
+    slots: Vec<FileSlot>,
+}
+
+/// Serviço thread-safe de arquivos sobre um cartucho NDS já validado.
+///
+/// Os handles não contêm ponteiros crus nem endereços hospedeiros. Um handle
+/// antigo permanece inválido mesmo depois que seu slot é reutilizado.
+pub struct HostFileSystem<R> {
+    state: Mutex<HostFileSystemState<R>>,
+}
+
+impl<R: Read + Seek + Send> HostFileSystem<R> {
+    /// Cria o serviço sobre um NitroFS que já validou FAT/FNT.
+    #[must_use]
+    pub fn new(nitrofs: NitroFs<R>) -> Self {
+        Self {
+            state: Mutex::new(HostFileSystemState {
+                nitrofs,
+                slots: Vec::new(),
+            }),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HostFileSystemState<R>> {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Abre um caminho FNT, aceitando prefixo ROM, barra inicial e normalização NitroFS.
+    pub fn open_path(&self, path: &str) -> Result<HostFileHandle, HostFileSystemError> {
+        let mut state = self.lock();
+        let file_id = state
+            .nitrofs
+            .file_id_by_path(path)
+            .ok_or_else(|| HostFileSystemError::FileNotFound(path.to_owned()))?;
+        Self::open_cartridge_file(&mut state, file_id, 0)
+    }
+
+    /// Abre diretamente uma entrada FAT, mesmo quando não possui nome no FNT.
+    pub fn open_file_id(&self, file_id: u16) -> Result<HostFileHandle, HostFileSystemError> {
+        let mut state = self.lock();
+        Self::open_cartridge_file(&mut state, file_id, 0)
+    }
+
+    /// Abre uma janela [start, end) dentro de uma entrada FAT.
+    ///
+    /// O intervalo é absoluto em relação à imagem NDS. A faixa precisa caber
+    /// por inteiro em uma única entrada FAT.
+    pub fn open_rom_range(
+        &self,
+        start: u32,
+        end: u32,
+    ) -> Result<HostFileHandle, HostFileSystemError> {
+        if end <= start {
+            return Err(HostFileSystemError::InvalidRomRange { start, end });
+        }
+
+        let mut state = self.lock();
+        let mut match_found = None;
+
+        for index in 0..state.nitrofs.file_count() {
+            let Ok(file_id) = u16::try_from(index) else {
+                break;
+            };
+            let Some(extent) = state.nitrofs.file_extent_by_id(file_id) else {
+                continue;
+            };
+
+            if start >= extent.start && end <= extent.end {
+                if match_found.is_some() {
+                    return Err(HostFileSystemError::AmbiguousRomRange { start, end });
+                }
+                match_found = Some((file_id, start - extent.start));
+            }
+        }
+
+        let Some((file_id, base_offset)) = match_found else {
+            return Err(HostFileSystemError::RomRangeNotFound { start, end });
+        };
+
+        Self::insert_file(
+            &mut state,
+            OpenFile {
+                source: FileSource::Cartridge {
+                    file_id,
+                    base_offset,
+                },
+                length: end - start,
+                position: 0,
+            },
+        )
+    }
+
+    /// Abre um buffer hospedeiro como arquivo somente leitura.
+    ///
+    /// O proprietário do buffer é mantido vivo pelo handle até close.
+    pub fn open_memory_file(
+        &self,
+        bytes: impl Into<Arc<[u8]>>,
+    ) -> Result<HostFileHandle, HostFileSystemError> {
+        let bytes = bytes.into();
+        let length = u32::try_from(bytes.len())
+            .map_err(|_| HostFileSystemError::MemoryFileTooLarge(bytes.len()))?;
+        let mut state = self.lock();
+        Self::insert_file(
+            &mut state,
+            OpenFile {
+                source: FileSource::Memory(bytes),
+                length,
+                position: 0,
+            },
+        )
+    }
+
+    /// Lê até o tamanho do destino, permitindo leitura curta no fim do arquivo.
+    pub fn read(
+        &self,
+        handle: HostFileHandle,
+        destination: &mut [u8],
+    ) -> Result<usize, HostFileSystemError> {
+        let mut state = self.lock();
+        let (source, length, position) = {
+            let file = Self::file_mut(&mut state, handle)?;
+            (file.source.clone(), file.length, file.position)
+        };
+
+        let remaining = length - position;
+        let max_read = usize::try_from(remaining).expect("tamanho u32 cabe em usize");
+        let bytes_to_read = destination.len().min(max_read);
+        if bytes_to_read == 0 {
+            return Ok(0);
+        }
+
+        let read_count = match source {
+            FileSource::Cartridge {
+                file_id,
+                base_offset,
+            } => {
+                let offset = base_offset
+                    .checked_add(position)
+                    .ok_or(HostFileSystemError::InvalidHandle)?;
+                state.nitrofs.read_file_range_by_id(
+                    file_id,
+                    offset,
+                    &mut destination[..bytes_to_read],
+                )?
+            }
+            FileSource::Memory(bytes) => {
+                let start = usize::try_from(position).expect("posição u32 cabe em usize");
+                let end = start + bytes_to_read;
+                destination[..bytes_to_read].copy_from_slice(&bytes[start..end]);
+                bytes_to_read
+            }
+        };
+
+        let file = Self::file_mut(&mut state, handle)?;
+        file.position = file
+            .position
+            .checked_add(
+                u32::try_from(read_count).map_err(|_| HostFileSystemError::InvalidHandle)?,
+            )
+            .ok_or(HostFileSystemError::InvalidHandle)?;
+        Ok(read_count)
+    }
+
+    /// Move o cursor para uma posição válida entre o início e o fim do arquivo.
+    pub fn seek(
+        &self,
+        handle: HostFileHandle,
+        offset: i64,
+        origin: FileSeekOrigin,
+    ) -> Result<u32, HostFileSystemError> {
+        let mut state = self.lock();
+        let file = Self::file_mut(&mut state, handle)?;
+        let base = match origin {
+            FileSeekOrigin::Start => 0_i128,
+            FileSeekOrigin::Current => i128::from(file.position),
+            FileSeekOrigin::End => i128::from(file.length),
+        };
+        let requested = base + i128::from(offset);
+        if !(0..=i128::from(file.length)).contains(&requested) {
+            return Err(HostFileSystemError::SeekOutOfBounds {
+                requested,
+                file_length: file.length,
+            });
+        }
+
+        file.position =
+            u32::try_from(requested).map_err(|_| HostFileSystemError::SeekOutOfBounds {
+                requested,
+                file_length: file.length,
+            })?;
+        Ok(file.position)
+    }
+
+    /// Retorna o comprimento em bytes do arquivo aberto.
+    pub fn file_length(&self, handle: HostFileHandle) -> Result<u32, HostFileSystemError> {
+        let mut state = self.lock();
+        Ok(Self::file_mut(&mut state, handle)?.length)
+    }
+
+    /// Retorna a posição corrente em bytes.
+    pub fn file_position(&self, handle: HostFileHandle) -> Result<u32, HostFileSystemError> {
+        let mut state = self.lock();
+        Ok(Self::file_mut(&mut state, handle)?.position)
+    }
+
+    /// Fecha um handle e invalida sua geração para impedir reutilização acidental.
+    pub fn close(&self, handle: HostFileHandle) -> Result<(), HostFileSystemError> {
+        let mut state = self.lock();
+        let index =
+            usize::try_from(handle.slot).map_err(|_| HostFileSystemError::InvalidHandle)?;
+        let Some(slot) = state.slots.get_mut(index) else {
+            return Err(HostFileSystemError::InvalidHandle);
+        };
+        if slot.generation != handle.generation || slot.file.is_none() {
+            return Err(HostFileSystemError::InvalidHandle);
+        }
+
+        slot.file = None;
+        slot.generation = slot.generation.wrapping_add(1).max(1);
+        Ok(())
+    }
+
+    /// Quantidade de handles abertos nesta sessão.
+    #[must_use]
+    pub fn open_handle_count(&self) -> usize {
+        self.lock()
+            .slots
+            .iter()
+            .filter(|slot| slot.file.is_some())
+            .count()
+    }
+
+    fn open_cartridge_file(
+        state: &mut HostFileSystemState<R>,
+        file_id: u16,
+        base_offset: u32,
+    ) -> Result<HostFileHandle, HostFileSystemError> {
+        let file_size = state.nitrofs.file_size_by_id(file_id)?;
+        if base_offset > file_size {
+            return Err(HostFileSystemError::InvalidHandle);
+        }
+        Self::insert_file(
+            state,
+            OpenFile {
+                source: FileSource::Cartridge {
+                    file_id,
+                    base_offset,
+                },
+                length: file_size - base_offset,
+                position: 0,
+            },
+        )
+    }
+
+    fn insert_file(
+        state: &mut HostFileSystemState<R>,
+        file: OpenFile,
+    ) -> Result<HostFileHandle, HostFileSystemError> {
+        if let Some((index, slot)) = state
+            .slots
+            .iter_mut()
+            .enumerate()
+            .find(|(_, slot)| slot.file.is_none())
+        {
+            slot.file = Some(file);
+            return Ok(HostFileHandle {
+                slot: u32::try_from(index)
+                    .map_err(|_| HostFileSystemError::HandleTableExhausted)?,
+                generation: slot.generation,
+            });
+        }
+
+        let index = u32::try_from(state.slots.len())
+            .map_err(|_| HostFileSystemError::HandleTableExhausted)?;
+        state.slots.push(FileSlot {
+            generation: 1,
+            file: Some(file),
+        });
+        Ok(HostFileHandle {
+            slot: index,
+            generation: 1,
+        })
+    }
+
+    fn file_mut(
+        state: &mut HostFileSystemState<R>,
+        handle: HostFileHandle,
+    ) -> Result<&mut OpenFile, HostFileSystemError> {
+        let index =
+            usize::try_from(handle.slot).map_err(|_| HostFileSystemError::InvalidHandle)?;
+        let Some(slot) = state.slots.get_mut(index) else {
+            return Err(HostFileSystemError::InvalidHandle);
+        };
+        if slot.generation != handle.generation {
+            return Err(HostFileSystemError::InvalidHandle);
+        }
+        slot.file.as_mut().ok_or(HostFileSystemError::InvalidHandle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+    use std::sync::Arc;
+
+    use arkeon_cartridge::{NitroFs, crc16_nintendo_ds};
+
+    use super::{FileSeekOrigin, HostFileSystem, HostFileSystemError};
+
+    fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
+        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn synthetic_rom() -> Vec<u8> {
+        const FNT_OFFSET: usize = 0x180;
+        const FAT_OFFSET: usize = 0x194;
+        const FILE_OFFSET: usize = 0x200;
+        const FILE_END: usize = 0x204;
+
+        let mut image = vec![0_u8; FILE_END];
+        image[..10].copy_from_slice(b"POKEMON PL");
+        image[0x0C..0x10].copy_from_slice(b"CPUE");
+        image[0x10..0x12].copy_from_slice(b"01");
+        write_u32(&mut image, 0x40, FNT_OFFSET as u32);
+        write_u32(&mut image, 0x44, 13);
+        write_u32(&mut image, 0x48, FAT_OFFSET as u32);
+        write_u32(&mut image, 0x4C, 8);
+        write_u32(&mut image, 0x80, FILE_END as u32);
+
+        write_u32(&mut image, FNT_OFFSET, 8);
+        write_u16(&mut image, FNT_OFFSET + 4, 0);
+        write_u16(&mut image, FNT_OFFSET + 6, 1);
+        image[FNT_OFFSET + 8..FNT_OFFSET + 13].copy_from_slice(&[3, b'a', b'.', b'b', 0]);
+
+        write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
+        write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
+        image[FILE_OFFSET..FILE_END].copy_from_slice(b"DATA");
+
+        let crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(&mut image, 0x15E, crc);
+        image
+    }
+
+    fn service() -> HostFileSystem<Cursor<Vec<u8>>> {
+        let nitrofs = NitroFs::open(Cursor::new(synthetic_rom()))
+            .expect("NitroFS sintético válido");
+        HostFileSystem::new(nitrofs)
+    }
+
+    #[test]
+    fn opens_nitro_path_and_supports_partial_reads_and_seek() {
+        let fs = service();
+        let handle = fs.open_path("ROM:/A.B").expect("abrir por caminho");
+        assert_eq!(fs.file_length(handle).unwrap(), 4);
+        assert_eq!(fs.file_position(handle).unwrap(), 0);
+
+        let mut first = [0; 2];
+        assert_eq!(fs.read(handle, &mut first).unwrap(), 2);
+        assert_eq!(&first, b"DA");
+        assert_eq!(fs.file_position(handle).unwrap(), 2);
+
+        assert_eq!(fs.seek(handle, -1, FileSeekOrigin::End).unwrap(), 3);
+        let mut last = [0; 8];
+        assert_eq!(fs.read(handle, &mut last).unwrap(), 1);
+        assert_eq!(&last[..1], b"A");
+        assert_eq!(fs.file_position(handle).unwrap(), 4);
+        assert_eq!(fs.read(handle, &mut last).unwrap(), 0);
+        assert!(matches!(
+            fs.seek(handle, 1, FileSeekOrigin::End),
+            Err(HostFileSystemError::SeekOutOfBounds { .. })
+        ));
+    }
+
+    #[test]
+    fn opens_fat_ids_and_absolute_rom_windows() {
+        let fs = service();
+
+        let by_id = fs.open_file_id(0).expect("abrir por ID FAT");
+        let mut full = [0; 4];
+        assert_eq!(fs.read(by_id, &mut full).unwrap(), 4);
+        assert_eq!(&full, b"DATA");
+
+        let direct = fs.open_rom_range(0x201, 0x204).expect("abrir janela da ROM");
+        assert_eq!(fs.file_length(direct).unwrap(), 3);
+        let mut window = [0; 3];
+        assert_eq!(fs.read(direct, &mut window).unwrap(), 3);
+        assert_eq!(&window, b"ATA");
+
+        assert!(matches!(
+            fs.open_rom_range(0x100, 0x110),
+            Err(HostFileSystemError::RomRangeNotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn memory_files_keep_the_buffer_alive_and_have_independent_positions() {
+        let fs = service();
+        let bytes = Arc::<[u8]>::from(&b"temporary"[..]);
+        let handle = fs
+            .open_memory_file(Arc::clone(&bytes))
+            .expect("abrir buffer");
+        drop(bytes);
+
+        let mut prefix = [0; 4];
+        assert_eq!(fs.read(handle, &mut prefix).unwrap(), 4);
+        assert_eq!(&prefix, b"temp");
+        assert_eq!(fs.file_length(handle).unwrap(), 9);
+    }
+
+    #[test]
+    fn closing_a_handle_invalidates_it_even_after_slot_reuse() {
+        let fs = service();
+        let first = fs.open_file_id(0).expect("primeiro handle");
+        fs.close(first).expect("fechar primeiro");
+        assert_eq!(fs.open_handle_count(), 0);
+        assert!(matches!(
+            fs.file_position(first),
+            Err(HostFileSystemError::InvalidHandle)
+        ));
+
+        let second = fs.open_file_id(0).expect("reutilizar slot");
+        assert_eq!(first.slot(), second.slot());
+        assert_ne!(first.generation(), second.generation());
+        assert!(matches!(
+            fs.close(first),
+            Err(HostFileSystemError::InvalidHandle)
+        ));
+        fs.close(second).expect("fechar segundo");
+        assert_eq!(fs.open_handle_count(), 0);
+    }
+
+    #[test]
+    fn rejects_missing_paths_and_ids_without_creating_handles() {
+        let fs = service();
+        assert!(matches!(
+            fs.open_path("missing.file"),
+            Err(HostFileSystemError::FileNotFound(_))
+        ));
+        assert!(matches!(
+            fs.open_file_id(1),
+            Err(HostFileSystemError::NitroFs(_))
+        ));
+        assert_eq!(fs.open_handle_count(), 0);
+    }
+}
