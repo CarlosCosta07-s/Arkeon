@@ -844,8 +844,7 @@ mod tests {
         assert_eq!(binding.guest_token(), token);
         assert_eq!(registry.resolve(token).unwrap(), binding);
         assert_eq!(
-            crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get()))
-                .unwrap(),
+            crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get())).unwrap(),
             FsArchiveWire {
                 name: FsArchiveNameWire { bytes: *b"rom\0" },
                 flag: FS_ARCHIVE_FLAG_REGISTER,
