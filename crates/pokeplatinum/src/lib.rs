@@ -7,6 +7,56 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::mem::{align_of, offset_of, size_of};
 
+/// Resultados dos helpers inline Nitro FS avaliados pelo probe C do Arkeon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FsFileInlineState {
+    /// Comprimento obtido por bottom - top.
+    pub length: u32,
+    /// Posição relativa obtida por pos - top.
+    pub position: u32,
+    /// Bit BUSY no status.
+    pub busy: bool,
+    /// Bit CANCEL no status.
+    pub canceling: bool,
+    /// O código de resultado é FS_RESULT_SUCCESS.
+    pub succeeded: bool,
+    /// Bit IS_FILE no status.
+    pub is_file: bool,
+    /// Bit IS_DIR no status.
+    pub is_dir: bool,
+    /// Bit SYNC no status.
+    pub sync_mode: bool,
+    /// Código de resultado preservado.
+    pub result_code: u32,
+}
+
+/// Avalia a semântica dos helpers inline FSFile sobre um objeto wire local C.
+///
+/// O probe C constrói um FSFile temporário, escreve os campos escalares e
+/// retorna somente resultados numéricos. Nenhum endereço fornecido pelo
+/// chamador é desreferenciado.
+#[must_use]
+pub fn fs_file_inline_state(
+    top: u32,
+    bottom: u32,
+    position: u32,
+    status: u32,
+    result_code: u32,
+) -> FsFileInlineState {
+    let values = ffi::fs_file_inline_state(top, bottom, position, status, result_code);
+    FsFileInlineState {
+        length: values[0],
+        position: values[1],
+        busy: values[2] != 0,
+        canceling: values[3] != 0,
+        succeeded: values[4] != 0,
+        is_file: values[5] != 0,
+        is_dir: values[6] != 0,
+        sync_mode: values[7] != 0,
+        result_code: values[8],
+    }
+}
+
 /// Limite de moedas definido pelo código original de Platinum.
 pub const MAX_COINS: u16 = 50_000;
 
@@ -1175,6 +1225,38 @@ mod ffi {
         fn Arkeon_PlayerSave_PlayTime_Offset() -> usize;
         fn Arkeon_PlayerSave_TrailingPadding_Offset() -> usize;
         fn Arkeon_SaveData_Layout(values: *mut usize);
+        fn Arkeon_FSFile_ProbeInlineState(
+            top: u32,
+            bottom: u32,
+            position: u32,
+            stat: u32,
+            error: u32,
+            results: *mut u32,
+        );
+    }
+
+    pub(super) fn fs_file_inline_state(
+        top: u32,
+        bottom: u32,
+        position: u32,
+        status: u32,
+        result_code: u32,
+    ) -> [u32; 9] {
+        let mut results = [0_u32; 9];
+
+        // SAFETY: C escreve exatamente nove u32 em um array exclusivo e fixo.
+        unsafe {
+            Arkeon_FSFile_ProbeInlineState(
+                top,
+                bottom,
+                position,
+                status,
+                result_code,
+                results.as_mut_ptr(),
+            )
+        };
+
+        results
     }
 
     pub(super) fn save_data_layout() -> SaveDataLayoutInfo {
@@ -1292,11 +1374,59 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::{
-        CoinCase, CoinSetError, MAX_COINS, PlayerSaveLayoutInfo, PlayerSaveView,
+        CoinCase, CoinSetError, FsFileInlineState, MAX_COINS, PlayerSaveLayoutInfo, PlayerSaveView,
         PlayerSaveViewError, SaveBlockFooter, SaveBlockFooterError, SaveDataBlockRegion,
         SaveDataPageMapError, SaveTableEntrySpec, SaveTablePage, build_save_data_page_map,
         crc16_ccitt, player_save_layout, save_data_layout, save_data_layout_matches_rust,
     };
+
+    #[test]
+    fn fsfile_inline_helpers_calculate_length_position_and_status_bits() {
+        const BUSY: u32 = 1 << 0;
+        const CANCEL: u32 = 1 << 1;
+        const SYNC: u32 = 1 << 2;
+        const IS_FILE: u32 = 1 << 4;
+        const IS_DIR: u32 = 1 << 5;
+
+        let state = super::fs_file_inline_state(
+            0x0200_1000,
+            0x0200_1080,
+            0x0200_1030,
+            BUSY | CANCEL | SYNC | IS_FILE,
+            0x12,
+        );
+
+        assert_eq!(
+            state,
+            FsFileInlineState {
+                length: 0x80,
+                position: 0x30,
+                busy: true,
+                canceling: true,
+                succeeded: false,
+                is_file: true,
+                is_dir: false,
+                sync_mode: true,
+                result_code: 0x12,
+            }
+        );
+    }
+
+    #[test]
+    fn fsfile_inline_helpers_report_success_and_directory_state() {
+        const IS_DIR: u32 = 1 << 5;
+        let state = super::fs_file_inline_state(10, 18, 14, IS_DIR, 0);
+
+        assert_eq!(state.length, 8);
+        assert_eq!(state.position, 4);
+        assert!(!state.busy);
+        assert!(!state.canceling);
+        assert!(state.succeeded);
+        assert!(!state.is_file);
+        assert!(state.is_dir);
+        assert!(!state.sync_mode);
+        assert_eq!(state.result_code, 0);
+    }
 
     #[test]
     fn page_map_matches_upstream_alignment_and_block_layout_formula() {
