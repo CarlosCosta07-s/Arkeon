@@ -279,6 +279,19 @@ impl FsArchiveTokenRegistry {
         Ok(FsArchiveLease { record })
     }
 
+    /// Quantidade de leases ativos além da referência mantida pelo registry.
+    pub fn active_lease_count(
+        &self,
+        guest_token: GuestArchiveToken,
+    ) -> Result<usize, FsArchiveRegistryError> {
+        let state = self.lock();
+        let record = state
+            .by_guest_token
+            .get(&guest_token)
+            .ok_or(FsArchiveRegistryError::ArchiveNotRegistered)?;
+        Ok(Arc::strong_count(record).saturating_sub(1))
+    }
+
     /// Remove o archive ROM depois que todos os consumidores liberarem seus leases.
     pub fn unregister_main_rom(
         &self,
