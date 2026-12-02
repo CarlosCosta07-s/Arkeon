@@ -5,10 +5,10 @@
 Consulta em 02/12/2026:
 
 - Eidos main: https://github.com/Project-Holon/eidos
-- SHA observado em 02/12/2026: `cdcc39691aa5cbb82cc329162f247b4841106a0f`
-- Contrato de arquivos/VFS/overlays: https://github.com/Project-Holon/eidos/blob/cdcc39691aa5cbb82cc329162f247b4841106a0f/docs/files.md
-- Implementação de referência de FS: https://github.com/Project-Holon/eidos/blob/cdcc39691aa5cbb82cc329162f247b4841106a0f/sdk/fs.c
-- Boot Eidos: https://github.com/Project-Holon/eidos/blob/cdcc39691aa5cbb82cc329162f247b4841106a0f/docs/boot.md
+- SHA observado em 02/12/2026: `3a1427397ca6de66e07466d2a6e7d52797e23e65`
+- Contrato de arquivos/VFS/overlays: https://github.com/Project-Holon/eidos/blob/3a1427397ca6de66e07466d2a6e7d52797e23e65/docs/files.md
+- Implementação de referência de FS: https://github.com/Project-Holon/eidos/blob/3a1427397ca6de66e07466d2a6e7d52797e23e65/sdk/fs.c
+- Boot Eidos: https://github.com/Project-Holon/eidos/blob/3a1427397ca6de66e07466d2a6e7d52797e23e65/docs/boot.md
 - Contrato NitroSDK de FS_ReadFile: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_ReadFile.html
 - Contrato NitroSDK de FS_SeekFile: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_SeekFile.html
 - Contratos NitroSDK de FS_Init e tabelas: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_Init.html e https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_GetTableSize.html
@@ -22,7 +22,7 @@ A regra de comportamento derivada da referência:
 
 ## VFS de arquivos completos e camadas locais
 
-A consulta contínua ao Eidos em 02/12/2026 (main `cdcc39691aa5cbb82cc329162f247b4841106a0f`, documento `docs/files.md`) confirmou um contrato importante: o arquivo lido pelo jogo pode vir de uma camada local em vez dos bytes originais. A ordem observável é mod de maior prioridade, desempate pelo carregamento mais recente, raiz de dados extraídos e, no Arkeon, por último, os bytes originais do cartucho.
+A consulta contínua ao Eidos em 02/12/2026 (main `3a1427397ca6de66e07466d2a6e7d52797e23e65`, documento `docs/files.md`) confirmou um contrato importante: o arquivo lido pelo jogo pode vir de uma camada local em vez dos bytes originais. A ordem observável é mod de maior prioridade, desempate pelo carregamento mais recente, raiz de dados extraídos e, no Arkeon, por último, os bytes originais do cartucho.
 
 O Arkeon agora possui uma implementação própria em `arkeon_engine::data_vfs`:
 
@@ -39,7 +39,7 @@ O VFS pode ser injetado em `SessionHostFileSystem`, `NitroFileApi`, `NitroFsFile
 
 ## Overrides de membros NARC
 
-A revisão atual do Eidos (`cdcc39691aa5cbb82cc329162f247b4841106a0f`, `docs/files.md`) confirma dois níveis de substituição: arquivo completo e membro individual de NARC. O Arkeon implementa agora o segundo nível com estruturas próprias:
+A revisão atual do Eidos (`3a1427397ca6de66e07466d2a6e7d52797e23e65`, `docs/files.md`) confirma dois níveis de substituição: arquivo completo e membro individual de NARC. O Arkeon implementa agora o segundo nível com estruturas próprias:
 
 - O diretório do mod usa o mesmo caminho NitroFS do arquivo NARC, por exemplo `a/0/1/6/`.
 - Arquivos chamados `12` ou `0012.nclr` substituem o membro de índice 12; nomes não numéricos e extensões com mais de um ponto são ignorados.
@@ -145,7 +145,7 @@ Esta integração é **Rust-side**. Ela ainda não cria uma estrutura C guest `F
 
 ## Modelo Rust de FS_OpenFileDirect para o ROM principal
 
-A revisão atual do Eidos (`cdcc39691aa5cbb82cc329162f247b4841106a0f`, consultada em 02/12/2026) define a seleção da faixa desta forma. O Arkeon agora reproduz esse comportamento em Rust, por código próprio, limitado ao archive ROM principal:
+A revisão atual do Eidos (`3a1427397ca6de66e07466d2a6e7d52797e23e65`, consultada em 02/12/2026) define a seleção da faixa desta forma. O Arkeon agora reproduz esse comportamento em Rust, por código próprio, limitado ao archive ROM principal:
 
 - Se `end < start`, a operação falha.
 - Se `file_id_hint` aponta para uma entrada FAT existente, essa entrada é obrigatória: a faixa precisa estar inteiramente dentro dela. Um hint válido incompatível falha sem procurar outra entrada.
@@ -165,9 +165,21 @@ O formato wire não tem campo para chave de sessão ou geração; por isso o ada
 
 O probe C confirma `sizeof(FSFileID) == 8`, alinhamento 4, `arc` no offset 0 e `file_id` no offset 4. Isso valida o layout, não a existência dos símbolos `FS_ConvertPathToFileID`/`FS_OpenFileFast`.
 
+## Wire FSFile e memória guest
+
+A revisão atual consultada do Eidos continua tratando FSFile como uma superfície observável completa: inicialização, estado, comprimento/posição, leitura parcial, seek, cancelamento e fechamento são parte do contrato do jogo. No Arkeon, a implementação desta etapa fecha a representação de memória, sem declarar que os símbolos NitroSDK já estão ligados.
+
+O crate `arkeon-pokeplatinum` agora define `FsFileWire`, `FsFileLinkWire`, `FsFileThreadQueueWire`, `FsFilePropertiesWire` e `FsFileArgumentsWire`. O codec little-endian cobre exatamente 0x48 bytes e mantém todo endereço/callback como palavra u32. As propriedades da união são preservadas como quatro palavras; os helpers de comprimento e posição só devem ser usados quando o status indicar arquivo, não diretório.
+
+O probe C da declaração wire mede tamanho, alinhamento e offsets principais de FSFile. O teste Rust compara esses valores com `size_of`, `align_of` e `offset_of`. Isso prova concordância entre o modelo Rust e o header wire próprio do Arkeon, não uma validação contra o checkout externo do NitroSDK.
+
+O novo módulo `arkeon_engine::guest_file` fornece `read_fs_file` e `write_fs_file` sobre `GuestMemoryMap`. Ambos exigem alinhamento de quatro bytes e a região inteira de 0x48 bytes; gravação não altera parte de um objeto quando a extensão não cabe. Nenhum token em `arc`, links, filas ou argumentos é desreferenciado ou convertido em ponteiro host.
+
+Continuam pendentes a sincronização desse wire com `NitroFsFileRegistry`, os flags/command/result de cada operação e a ABI C dos símbolos NitroSDK. Este módulo prepara a passagem segura de estado, mas não abre/fecha arquivos por si só.
+
 ## Limite de ABI
 
-Os módulos Rust **não** desreferenciam FSFile nem escrevem bytes na estrutura do jogo. O wire `FSFileID` de oito bytes tem representação Rust `#[repr(C)]` e declaração C com asserts de tamanho/alinhamento/offsets, mas ainda não há símbolos C NitroSDK que encaminhem conversão de caminho ou abertura por ID. Existe agora uma declaração C wire original do Arkeon em `crates/pokeplatinum/shims/nitro/fs/file.h`: os campos que no DS são ponteiros usam tokens guest u32, preservando tamanho 0x48 e alinhamento 4 nos hosts x64. O probe C próprio `nitro_fs_host_layout_probe.c` verifica esse modelo por `sizeof`, `_Alignof` e `offsetof` no build host. Isso valida somente a declaração wire do Arkeon, não a equivalência binária com os headers externos do SDK.
+O registry Rust não desreferencia ponteiros FSFile. A leitura/gravação de seus bytes ocorre somente por `guest_file` e `GuestMemoryMap`, com intervalo e alinhamento validados. O wire `FSFileID` de oito bytes tem representação Rust `#[repr(C)]` e declaração C com asserts de tamanho/alinhamento/offsets. O `FsFileWire` de 0x48 bytes agora tem codec Rust e verificação cruzada de layout contra a declaração wire C do Arkeon. Ainda não há símbolos C NitroSDK que encaminhem conversão de caminho ou abertura por ID. O probe mede apenas o modelo de compatibilidade do Arkeon, não a equivalência binária com os headers externos do SDK.
 
 A revisão NitroSDK fixada pelo build de Platinum declara `FSFile` no header `include/nitro/fs/file.h`; o probe externo `scripts/probe_nitrosdk_fs_layout.sh` existe, mas ainda não foi executado neste ambiente porque não há checkout local validado do SDK. O tamanho 0x48 citado pelo Eidos para Black/White é uma referência auxiliar, não a prova do layout de Platinum. O campo `dummyAC` em `src/overlay005/bdhc.c` também não é usado como prova de tamanho.
 
@@ -181,6 +193,7 @@ O helper wire `FS_GetAttachedArchive` atualmente converte o token u32 em ponteir
 - criar o objeto guest `FSArchive` do archive `rom`, ligar seus campos FAT/FNT/tabela ao handle Main Arena e resolver os tokens `FSFile.arc`/ `FSFileID.arc`;
 - implementar o caminho assíncrono usado pelos overlays e sua espera conforme Nitro OS;
 - conectar o serviço ao VFS privado/mods quando essa camada existir;
-- ligar a sessão Rust aos símbolos C e atualizar campos de status/posição do wire FSFile; manter a validação Windows/Linux/Android arm64 verde a cada etapa.
+- sincronizar o `FsFileWire` mapeado em memória guest com o `NitroFsFileRegistry` (status, comando, resultado, extensão e cursor) em transições de open/read/seek/close;
+- ligar a sessão Rust aos símbolos C NitroSDK e exportar os adaptadores de arquivo; manter a validação Windows/Linux/Android arm64 verde a cada etapa.
 
 A implementação nesta etapa é código novo do Arkeon. Eidos é a referência de comportamento, não fonte de código, assets ou subsistemas.
