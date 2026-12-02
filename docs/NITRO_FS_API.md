@@ -70,7 +70,23 @@ A API `NitroFsFileRegistry` oferece:
 
 O endereço do FSFile é convertido para um número e usado somente como chave no HashMap. A camada não o desreferencia, não guarda ponteiro de host dentro da estrutura C e não altera flags/status/posições inline do objeto. A futura borda C terá que refletir os campos observáveis da ABI medida e converter os erros tipados para BOOL/`s32` de acordo com cada função.
 
-Quatro testes sintéticos cobrem endereço nulo/não inicializado, associação/seek/read/close, abertura duplicada/reabertura e múltiplos FSFile independentes. A validação CI desta nova tabela ainda está pendente.
+Quatro testes sintéticos cobrem endereço nulo/não inicializado, associação/seek/read/close, abertura duplicada/reabertura e múltiplos FSFile independentes. O módulo e a integração Main Arena passaram nos checks Windows/Linux; o cross-compile Android arm64 também passou na revisão validada.
+
+## Sessão NitroFS, archive ROM e Main Arena
+
+A camada de ciclo de vida exportada em `arkeon_engine::nitro_fs_archive_session::NitroFsArchiveSession` compartilha o mesmo `Arc<FsArchiveTokenRegistry>` usado pelo `NitroFsRuntime`. O archive principal é registrado por um token guest opaco e associado à chave de sessão; `FsArchiveLease` impede unregister enquanto uma operação, visão FAT/FNT ou arquivo aberto ainda depender do archive.
+
+O fluxo Rust de tabelas agora é:
+1. `init(default_dma_no)` modela o estado inicial de `FS_Init`;
+2. `get_table_size()` calcula a reserva da FAT/FNT;
+3. `load_tables_from_main_arena(&mut PlatinumHeapRuntime)` reserva na ponta low de `OsArenaId::Main`, com alinhamento de 32 bytes, e copia FAT/FNT para o backing do heap real de Platinum;
+4. `load_table_view_into` oferece FAT/FNT por uma visão emprestada que mantém um lease do archive;
+5. `unload_tables_from_main_arena` só libera a reserva quando não há arquivos ou leases ativos e respeita a ordem LIFO do allocator;
+6. `unregister_main_rom` só remove o token após close dos arquivos e unload das tabelas.
+
+A sessão guarda apenas o handle `OsArenaAllocation`, nunca o endereço/pointer host da Main Arena. O backing continua pertencendo a `PlatinumHeapRuntime`; não existe um alocador paralelo para NitroFS. Testes cobrem conteúdo FAT/FNT no backing, alinhamento, unload, falha LIFO sem perder estado e retenção do lease por uma visão ativa.
+
+Esta integração é **Rust-side**. Ela ainda não cria uma estrutura C guest `FSArchive`, não grava seu ponteiro de tabela nem liga os campos `FSFile.arc` à resolução de tokens. Os símbolos C `FS_Init`, `FS_GetTableSize`, `FS_LoadTable` e `FS_UnloadTable` continuam pendentes.
 
 ## Limite de ABI
 
@@ -85,9 +101,9 @@ O helper wire `FS_GetAttachedArchive` atualmente converte o token u32 em ponteir
 - executar o probe opcional contra o checkout NitroSDK local na revisão fixada e comparar o modelo wire do Arkeon;
 - adicionar uma tabela de tokens FSArchive e resolver `FSFile.arc`/FSFileID sem casts de token para ponteiros reais;
 - exportar e implementar FS_InitFile, FS_OpenFile, FS_OpenFileFast, FS_OpenFileDirect, FS_ReadFile, FS_WriteFile, FS_SeekFile, FS_GetLength, FS_GetPosition e FS_CloseFile;
-- ligar o estado lógico `NitroFsRuntime::init` e o carregamento FAT/FNT ao archive `rom`, à Main Arena e aos campos wire de FSFile;
+- criar o objeto guest `FSArchive` do archive `rom`, ligar seus campos FAT/FNT/tabela ao handle Main Arena e resolver os tokens `FSFile.arc`/ `FSFileID.arc`;
 - implementar o caminho assíncrono usado pelos overlays e sua espera conforme Nitro OS;
 - conectar o serviço ao VFS privado/mods quando essa camada existir;
-- executar cargo fmt, testes e Clippy; a validação CI deste incremento ainda está pendente.
+- ligar a sessão Rust aos símbolos C e atualizar campos de status/posição do wire FSFile; manter a validação Windows/Linux/Android arm64 verde a cada etapa.
 
 A implementação nesta etapa é código novo do Arkeon. Eidos é a referência de comportamento, não fonte de código, assets ou subsistemas.
