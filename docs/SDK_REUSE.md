@@ -1,10 +1,14 @@
-# Reutilização de código do SDK
+# Reutilização histórica de código do SDK
 
-## Decisão
+> Este documento registra uma exceção preexistente e limitada. Ele não é uma autorização para adicionar mais código do Eidos ao Arkeon.
 
-Arkeon pode reutilizar componentes genéricos quando a licença permite e quando o contrato da função se aplica ao Nintendo DS/Platinum. O crate arkeon-ds-sdk-compat contém uma primeira camada MI, isolada da lógica do jogo.
+## Decisão atual
 
-A regra é seletiva, arquivo a arquivo: código MIT do Eidos é reutilizado com proveniência e avisos legais preservados; funções não disponíveis como código licenciado são implementadas independentemente a partir de seus contratos documentados. A licença de um repositório não torna todos os seus componentes automaticamente adequados ao Arkeon.
+O repositório contém uma pequena camada de primitivas genéricas de baixo nível licenciadas sob MIT e originadas do Eidos, isolada em `arkeon-ds-sdk-compat`. A origem, revisão, símbolos e aviso de licença estão listados abaixo. A integração é mantida por proveniência e compatibilidade documentadas.
+
+A diretriz atual do projeto é implementar novas capacidades com código próprio do Arkeon. Não adicionar novos arquivos, funções, módulos, assets, ferramentas, patches, rotinas de gameplay, renderer, áudio ou interface copiados/transplantados do Eidos. A semelhança de comportamento é a meta; a implementação é nossa.
+
+Essa lista é uma fotografia do que já existe, não uma lista de permissões futuras. Se o usuário decidir que também deseja remover integralmente essa reutilização histórica, a troca deverá ocorrer numa etapa isolada: auditar os contratos NitroSDK, escrever implementações independentes, comparar saídas e comportamento, executar testes e só então remover a origem MIT. Não remover funções antes de todos os chamadores estarem atendidos.
 
 ## Primitivas reutilizadas do Eidos
 
