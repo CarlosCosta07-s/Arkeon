@@ -1,0 +1,511 @@
+//! Proprietário de sessão que liga NitroFsRuntime ao registry de archives.
+//!
+//! Este módulo fornece a associação de sessão que o registry de tokens exige.
+//! Não aloca a estrutura guest FSArchive nem exporta funções C NitroSDK.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::io::{Read, Seek};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use arkeon_cartridge::NitroFs;
+
+use crate::nitro_fs_archive_registry::{
+    ArchiveBinding, FsArchiveLease, FsArchiveRegistryError, FsArchiveTokenRegistry,
+    GuestArchiveToken, NitroFsSessionKey,
+};
+use crate::nitro_fs_file_registry::{
+    NitroFsFileRegistry, NitroFsFileRegistryError,
+};
+use crate::nitro_fs_runtime::{
+    NitroFsRuntime, NitroFsRuntimeError,
+};
+use crate::nitro_fs_tables::NitroFsLoadedTables;
+
+static NEXT_RUNTIME_SESSION_KEY: AtomicU64 = AtomicU64::new(1);
+
+/// Falhas no ciclo de vida da sessão NitroFS com archive ROM.
+#[derive(Debug)]
+pub enum NitroFsArchiveSessionError {
+    /// Falha na montagem ou operação do runtime NitroFS.
+    Runtime(NitroFsRuntimeError),
+    /// Falha ao registrar, resolver, adquirir ou remover o archive guest.
+    Archive(FsArchiveRegistryError),
+    /// O contador de chaves de runtime esgotou sem permitir reutilização.
+    SessionKeyExhausted,
+    /// A sessão ainda não recebeu FS_Init.
+    NotInitialized,
+    /// O archive ROM principal ainda não foi registrado.
+    MainRomNotRegistered,
+    /// O archive ROM já foi registrado nesta sessão.
+    MainRomAlreadyRegistered,
+    /// Ainda existem objetos FSFile abertos.
+    OpenFilesRemain {
+        /// Quantidade de FSFile com arquivos abertos.
+        count: usize,
+    },
+    /// As tabelas FAT/FNT ainda estão marcadas como carregadas.
+    TablesStillLoaded,
+    /// Ainda há leases de archive ativos.
+    ArchiveLeasesRemain {
+        /// Quantidade de consumidores com lease ativo.
+        count: usize,
+    },
+}
+
+impl Display for NitroFsArchiveSessionError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Runtime(error) => write!(formatter, "{error}"),
+            Self::Archive(error) => write!(formatter, "{error}"),
+            Self::SessionKeyExhausted => {
+                formatter.write_str("chaves de sessão NitroFS esgotadas")
+            }
+            Self::NotInitialized => {
+                formatter.write_str("Nitro FS precisa receber FS_Init antes do registro do archive")
+            }
+            Self::MainRomNotRegistered => {
+                formatter.write_str("archive ROM principal não registrado nesta sessão")
+            }
+            Self::MainRomAlreadyRegistered => {
+                formatter.write_str("archive ROM principal já registrado nesta sessão")
+            }
+            Self::OpenFilesRemain { count } => {
+                write!(formatter, "a sessão ainda possui {count} arquivo(s) aberto(s)")
+            }
+            Self::TablesStillLoaded => {
+                formatter.write_str("as tabelas FAT/FNT ainda estão registradas nesta sessão")
+            }
+            Self::ArchiveLeasesRemain { count } => {
+                write!(formatter, "a sessão ainda possui {count} lease(s) de archive ativo(s)")
+            }
+        }
+    }
+}
+
+impl Error for NitroFsArchiveSessionError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Runtime(error) => Some(error),
+            Self::Archive(error) => Some(error),
+            Self::SessionKeyExhausted
+            | Self::NotInitialized
+            | Self::MainRomNotRegistered
+            | Self::MainRomAlreadyRegistered
+            | Self::OpenFilesRemain { .. }
+            | Self::TablesStillLoaded
+            | Self::ArchiveLeasesRemain { .. } => None,
+        }
+    }
+}
+
+impl From<NitroFsRuntimeError> for NitroFsArchiveSessionError {
+    fn from(error: NitroFsRuntimeError) -> Self {
+        Self::Runtime(error)
+    }
+}
+
+impl From<FsArchiveRegistryError> for NitroFsArchiveSessionError {
+    fn from(error: FsArchiveRegistryError) -> Self {
+        Self::Archive(error)
+    }
+}
+
+/// Sessão dona do runtime NitroFS e da associação de archive principal.
+///
+/// O runtime e o registry de arquivos ficam encapsulados. Consumidores entram
+/// pelo método with_files, que mantém um lease do archive durante a operação.
+/// Um FSFile que continuar aberto impede unload/unregister até receber close.
+pub struct NitroFsArchiveSession<'reader, R> {
+    runtime: NitroFsRuntime<'reader, R>,
+    archives: Arc<FsArchiveTokenRegistry>,
+    session_key: NitroFsSessionKey,
+    main_rom_token: Option<GuestArchiveToken>,
+}
+
+impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
+    /// Cria uma sessão sobre um leitor e um registry de archives compartilhado.
+    pub fn new(
+        reader: &'reader mut R,
+        archives: Arc<FsArchiveTokenRegistry>,
+    ) -> Result<Self, NitroFsArchiveSessionError> {
+        let runtime = NitroFsRuntime::new(reader)?;
+        let key = NEXT_RUNTIME_SESSION_KEY
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                current.checked_add(1)
+            })
+            .map_err(|_| NitroFsArchiveSessionError::SessionKeyExhausted)?;
+        let session_key = NitroFsSessionKey::new(key)?;
+
+        Ok(Self {
+            runtime,
+            archives,
+            session_key,
+            main_rom_token: None,
+        })
+    }
+
+    /// Chave única que associa o archive guest ao runtime desta sessão.
+    #[must_use]
+    pub const fn session_key(&self) -> NitroFsSessionKey {
+        self.session_key
+    }
+
+    /// Inicializa o estado lógico equivalente a FS_Init(default_dma_no).
+    pub fn init(&self, default_dma_no: u32) -> Result<(), NitroFsArchiveSessionError> {
+        self.runtime.init(default_dma_no)?;
+        Ok(())
+    }
+
+    /// Informa se o estado lógico Nitro FS foi inicializado.
+    #[must_use]
+    pub fn is_initialized(&self) -> bool {
+        self.runtime.is_initialized()
+    }
+
+    /// Registra o token guest previamente reservado para o archive ROM.
+    ///
+    /// A alocação do objeto guest FSArchive deve pertencer ao planejador de
+    /// memória guest. Esta função só cria a associação segura token -> sessão.
+    pub fn register_main_rom(
+        &mut self,
+        guest_token: GuestArchiveToken,
+    ) -> Result<ArchiveBinding, NitroFsArchiveSessionError> {
+        if !self.runtime.is_initialized() {
+            return Err(NitroFsArchiveSessionError::NotInitialized);
+        }
+        if self.main_rom_token.is_some() {
+            return Err(NitroFsArchiveSessionError::MainRomAlreadyRegistered);
+        }
+
+        let binding = self
+            .archives
+            .register_main_rom(guest_token, self.session_key)?;
+        self.main_rom_token = Some(guest_token);
+        Ok(binding)
+    }
+
+    /// Binding atual do archive ROM, se registrado.
+    pub fn main_rom_binding(
+        &self,
+    ) -> Result<ArchiveBinding, NitroFsArchiveSessionError> {
+        let token = self
+            .main_rom_token
+            .ok_or(NitroFsArchiveSessionError::MainRomNotRegistered)?;
+        Ok(self.archives.resolve(token)?)
+    }
+
+    /// Adquire um lease explícito para uma operação que usa o archive ROM.
+    pub fn acquire_main_rom(
+        &self,
+    ) -> Result<FsArchiveLease, NitroFsArchiveSessionError> {
+        let token = self
+            .main_rom_token
+            .ok_or(NitroFsArchiveSessionError::MainRomNotRegistered)?;
+        Ok(self.archives.acquire(token)?)
+    }
+
+    /// Executa operações de FSFile com um lease vivo durante toda a closure.
+    ///
+    /// O registry de arquivos não é exposto sem essa proteção pela sessão.
+    /// Arquivos que permaneçam abertos depois que a closure retorna continuam
+    /// contabilizados e bloqueiam unload/unregister até close_file.
+    pub fn with_files<T>(
+        &self,
+        operation: impl FnOnce(&NitroFsFileRegistry<&'reader mut R>) -> T,
+    ) -> Result<T, NitroFsArchiveSessionError> {
+        let _lease = self.acquire_main_rom()?;
+        Ok(operation(self.runtime.files()))
+    }
+
+    /// Tamanho equivalente ao retorno de FS_GetTableSize.
+    pub fn get_table_size(&self) -> Result<u32, NitroFsArchiveSessionError> {
+        let _lease = self.acquire_main_rom()?;
+        Ok(self.runtime.get_table_size()?)
+    }
+
+    /// Carrega as tabelas FAT/FNT no buffer fornecido pela Main Arena.
+    pub fn load_tables_into(
+        &self,
+        memory: &mut [u8],
+    ) -> Result<NitroFsLoadedTables, NitroFsArchiveSessionError> {
+        let _lease = self.acquire_main_rom()?;
+        Ok(self.runtime.load_tables_into(memory)?)
+    }
+
+    /// Carrega tabelas e devolve uma visão imutável emprestada do buffer.
+    pub fn load_table_view_into<'buffer>(
+        &self,
+        memory: &'buffer mut [u8],
+    ) -> Result<
+        crate::nitro_fs_tables::NitroFsTableView<'buffer>,
+        NitroFsArchiveSessionError,
+    > {
+        let _lease = self.acquire_main_rom()?;
+        Ok(self.runtime.load_table_view_into(memory)?)
+    }
+
+    /// Metadados da última cópia FAT/FNT concluída.
+    #[must_use]
+    pub fn loaded_tables(&self) -> Option<NitroFsLoadedTables> {
+        self.runtime.loaded_tables()
+    }
+
+    /// Invalida a referência lógica às tabelas sem liberar a memória do chamador.
+    ///
+    /// Não permite unload enquanto houver FSFile aberto ou lease externo ativo.
+    pub fn unload_tables(
+        &mut self,
+    ) -> Result<Option<NitroFsLoadedTables>, NitroFsArchiveSessionError> {
+        let token = self
+            .main_rom_token
+            .ok_or(NitroFsArchiveSessionError::MainRomNotRegistered)?;
+
+        let open_files = self.runtime.files().open_file_count();
+        if open_files != 0 {
+            return Err(NitroFsArchiveSessionError::OpenFilesRemain {
+                count: open_files,
+            });
+        }
+
+        let leases = self.archives.active_lease_count(token)?;
+        if leases != 0 {
+            return Err(NitroFsArchiveSessionError::ArchiveLeasesRemain { count: leases });
+        }
+
+        Ok(self.runtime.unload_tables())
+    }
+
+    /// Desregistra o archive ROM após close de arquivos e unload das tabelas.
+    pub fn unregister_main_rom(
+        &mut self,
+    ) -> Result<ArchiveBinding, NitroFsArchiveSessionError> {
+        let token = self
+            .main_rom_token
+            .ok_or(NitroFsArchiveSessionError::MainRomNotRegistered)?;
+
+        let open_files = self.runtime.files().open_file_count();
+        if open_files != 0 {
+            return Err(NitroFsArchiveSessionError::OpenFilesRemain {
+                count: open_files,
+            });
+        }
+        if self.runtime.loaded_tables().is_some() {
+            return Err(NitroFsArchiveSessionError::TablesStillLoaded);
+        }
+
+        let binding = self
+            .archives
+            .unregister_main_rom(token, self.session_key)?;
+        self.main_rom_token = None;
+        Ok(binding)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+    use std::sync::Arc;
+
+    use arkeon_cartridge::crc16_nintendo_ds;
+
+    use crate::nitro_fs_archive_registry::{
+        FsArchiveRegistryError, FsArchiveTokenRegistry, GuestArchiveToken,
+    };
+    use crate::nitro_fs_file_registry::{
+        FsFileAddress, NitroFsFileRegistryError,
+    };
+
+    use super::{NitroFsArchiveSession, NitroFsArchiveSessionError};
+
+    fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
+        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn synthetic_rom() -> Vec<u8> {
+        const FNT_OFFSET: usize = 0x180;
+        const FAT_OFFSET: usize = 0x194;
+        const FILE_OFFSET: usize = 0x200;
+        const FILE_END: usize = 0x204;
+
+        let mut image = vec![0_u8; FILE_END];
+        image[..10].copy_from_slice(b"POKEMON PL");
+        image[0x0C..0x10].copy_from_slice(b"CPUE");
+        image[0x10..0x12].copy_from_slice(b"01");
+        write_u32(&mut image, 0x40, FNT_OFFSET as u32);
+        write_u32(&mut image, 0x44, 13);
+        write_u32(&mut image, 0x48, FAT_OFFSET as u32);
+        write_u32(&mut image, 0x4C, 8);
+        write_u32(&mut image, 0x80, FILE_END as u32);
+
+        write_u32(&mut image, FNT_OFFSET, 8);
+        write_u16(&mut image, FNT_OFFSET + 4, 0);
+        write_u16(&mut image, FNT_OFFSET + 6, 1);
+        image[FNT_OFFSET + 8..FNT_OFFSET + 13]
+            .copy_from_slice(&[3, b'a', b'.', b'b', 0]);
+
+        write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
+        write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
+        image[FILE_OFFSET..FILE_END].copy_from_slice(b"DATA");
+
+        let crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(&mut image, 0x15E, crc);
+        image
+    }
+
+    fn session() -> (
+        NitroFsArchiveSession<'static, Cursor<Vec<u8>>>,
+        Arc<FsArchiveTokenRegistry>,
+    ) {
+        let registry = Arc::new(FsArchiveTokenRegistry::new());
+        let reader = Box::leak(Box::new(Cursor::new(synthetic_rom())));
+        let session =
+            NitroFsArchiveSession::new(reader, Arc::clone(&registry)).expect("sessão NitroFS");
+        (session, registry)
+    }
+
+    #[test]
+    fn cannot_register_or_use_the_main_archive_before_fs_init() {
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+
+        assert!(matches!(
+            session.register_main_rom(token),
+            Err(NitroFsArchiveSessionError::NotInitialized)
+        ));
+        assert!(matches!(
+            session.main_rom_binding(),
+            Err(NitroFsArchiveSessionError::MainRomNotRegistered)
+        ));
+    }
+
+    #[test]
+    fn registers_main_rom_only_after_init_and_links_it_to_the_runtime_key() {
+        let (mut session, registry) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+
+        session.init(1).unwrap();
+        let binding = session.register_main_rom(token).unwrap();
+
+        assert_eq!(binding.session_key(), session.session_key());
+        assert_eq!(registry.resolve(token).unwrap(), binding);
+        assert!(matches!(
+            session.register_main_rom(GuestArchiveToken::new(0x0200_2000).unwrap()),
+            Err(NitroFsArchiveSessionError::MainRomAlreadyRegistered)
+        ));
+    }
+
+    #[test]
+    fn with_files_holds_a_lease_and_open_fsfile_blocks_unregistration() {
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let address = FsFileAddress::new(0x0300_1000).unwrap();
+
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+
+        session
+            .with_files(|files| {
+                files.init_file(address).unwrap();
+                files.open_file(address, "ROM:/A.B").unwrap();
+            })
+            .unwrap();
+
+        assert!(matches!(
+            session.unregister_main_rom(),
+            Err(NitroFsArchiveSessionError::OpenFilesRemain { count: 1 })
+        ));
+
+        session
+            .with_files(|files| files.close_file(address).unwrap())
+            .unwrap();
+
+        assert!(session.unregister_main_rom().is_err());
+    }
+
+    #[test]
+    fn table_unload_and_archive_unregister_follow_the_lifetime_order() {
+        let (mut session, registry) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+
+        let mut main_arena = vec![0xAA; 64];
+        let loaded = session.load_tables_into(&mut main_arena).unwrap();
+        assert_eq!(session.loaded_tables(), Some(loaded));
+
+        assert!(matches!(
+            session.unregister_main_rom(),
+            Err(NitroFsArchiveSessionError::TablesStillLoaded)
+        ));
+
+        assert_eq!(session.unload_tables().unwrap(), Some(loaded));
+        assert_eq!(session.loaded_tables(), None);
+        assert_eq!(session.unregister_main_rom().unwrap(), registry.resolve(token).unwrap_or_else(|_| {
+            panic!("binding foi removido após unregister")
+        }));
+    }
+
+    #[test]
+    fn active_external_lease_blocks_unload_and_unregister() {
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+        let mut main_arena = vec![0xAA; 64];
+        session.load_tables_into(&mut main_arena).unwrap();
+        let lease = session.acquire_main_rom().unwrap();
+
+        assert!(matches!(
+            session.unload_tables(),
+            Err(NitroFsArchiveSessionError::ArchiveLeasesRemain { count: 1 })
+        ));
+        drop(lease);
+
+        session.unload_tables().unwrap();
+        session.unregister_main_rom().unwrap();
+    }
+
+    #[test]
+    fn registry_errors_remain_typed_when_session_is_removed_elsewhere() {
+        let (mut session, registry) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+        registry
+            .unregister_main_rom(token, session.session_key())
+            .unwrap();
+
+        assert!(matches!(
+            session.main_rom_binding(),
+            Err(NitroFsArchiveSessionError::Archive(
+                FsArchiveRegistryError::ArchiveNotRegistered
+            ))
+        ));
+    }
+
+    #[test]
+    fn file_registry_errors_propagate_through_the_protected_access() {
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let address = FsFileAddress::new(0x0300_1000).unwrap();
+
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+
+        let result = session
+            .with_files(|files| files.open_file(address, "ROM:/A.B"));
+        assert!(matches!(
+            result.unwrap().unwrap_err(),
+            NitroFsFileRegistryError::FileNotInitialized
+        ));
+    }
+}
