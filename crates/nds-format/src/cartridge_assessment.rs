@@ -453,7 +453,9 @@ fn compress(state: &mut [u32; 5], block: &[u8; BLOCK]) {
 mod tests {
     use std::io::Cursor;
 
-    use super::{CartridgeVerdict, KnownImageFingerprint, Sha1Digest, Sha1Hasher, assess_platinum_image};
+    use super::{
+        CartridgeVerdict, KnownImageFingerprint, Sha1Digest, Sha1Hasher, assess_platinum_image,
+    };
     use crate::{NDS_HEADER_LENGTH, crc16_nintendo_ds};
 
     fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
@@ -487,9 +489,15 @@ mod tests {
     fn sha1_digest_hex_codec_is_strict_and_case_insensitive() {
         let expected = "a9993e364706816aba3e25717850c26c9cd0d89d";
         assert_eq!(Sha1Digest::from_hex(expected), Some(digest(b"abc")));
-        assert_eq!(Sha1Digest::from_hex(&expected.to_ascii_uppercase()), Some(digest(b"abc")));
+        assert_eq!(
+            Sha1Digest::from_hex(&expected.to_ascii_uppercase()),
+            Some(digest(b"abc"))
+        );
         assert_eq!(Sha1Digest::from_hex("abc"), None);
-        assert_eq!(Sha1Digest::from_hex("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"), None);
+        assert_eq!(
+            Sha1Digest::from_hex("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"),
+            None
+        );
     }
 
     #[test]
