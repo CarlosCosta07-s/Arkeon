@@ -1,0 +1,28 @@
+#ifndef ARKEON_OS_TICK_ABI_PROBE_H
+#define ARKEON_OS_TICK_ABI_PROBE_H
+
+#include <stdint.h>
+
+/*
+ * Host compatibility signatures from the documented NitroSDK contract:
+ * void OS_InitTick(void);
+ * BOOL OS_IsTickAvailable(void);
+ * OSTick OS_GetTick(void);  // OSTick is u64.
+ *
+ * This probe verifies the host bridge and C calling convention. It does not
+ * access DS timer registers or claim the hardware IRQ implementation.
+ */
+typedef struct ArkeonOsTickProbeResult {
+    int32_t available_before;
+    int32_t available_after;
+    uint64_t first_tick;
+    uint64_t second_tick;
+} ArkeonOsTickProbeResult;
+
+void OS_InitTick(void);
+int32_t OS_IsTickAvailable(void);
+uint64_t OS_GetTick(void);
+
+int32_t arkeon_os_tick_probe_read(ArkeonOsTickProbeResult *result);
+
+#endif
