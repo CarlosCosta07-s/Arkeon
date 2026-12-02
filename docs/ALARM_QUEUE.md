@@ -26,9 +26,9 @@ Se o cálculo do prazo seguinte exceder `u64::MAX`, o evento atual ainda é entr
 
 ## Relação com FrameClock
 
-A unidade temporal é o tick do DS. O runtime deve fornecer um valor coerente de `FrameClock::tick()` e decidir em que ponto do ciclo de frame chamar `poll_due`. O método `FrameClock::read_tick()` existe para reproduzir leituras do jogo dentro de um frame e não deve ser usado como fonte de avanço do scheduler.
+A unidade temporal é o tick do DS. Quando o prazo representa tempo contínuo ou pode vencer entre VBlanks, o runtime deve fornecer o valor de `OsTickClock::sample`; `FrameClock::tick()` só representa o snapshot nominal no limite de frame. O método legado `FrameClock::read_tick()` foi marcado deprecated e não avança com a quantidade de leituras. Consulte `docs/OS_TICK_CLOCK.md` para a distinção entre tempo monotônico, frames e VBlank.
 
-Esta etapa ainda não conecta a fila ao `GameRuntime`, não executa callbacks C/Rust e não declara equivalência com `OS_CreateAlarm`, `OS_SetAlarm`, `OS_CancelAlarm` ou qualquer ABI NitroSDK. A superfície de símbolos e semântica de Platinum precisa ser mapeada e testada antes de uma ponte ABI ser criada.
+Esta etapa ainda não conecta a fila ao `GameRuntime`, não executa callbacks C/Rust e não declara equivalência com `OS_CreateAlarm`, `OS_SetAlarm`, `OS_CancelAlarm` ou qualquer ABI NitroSDK. A busca na revisão fixada de Platinum não encontrou `OS_CreateAlarm`, `OS_SetAlarm` ou `OS_StartAlarm`; portanto, a fila é uma primitiva genérica do Arkeon, não uma substituição direta confirmada. A integração só será feita para consumidores reais identificados.
 
 ## Testes
 
