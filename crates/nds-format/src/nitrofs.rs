@@ -12,8 +12,8 @@ use std::ops::Range;
 
 use crate::{
     HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE, NdsHeader,
-    NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError, NintendoBlzError,
-    OverlayProcessor, decompress_nintendo_blz,
+    NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError, NintendoBlzError, OverlayProcessor,
+    decompress_nintendo_blz,
 };
 
 const FAT_ENTRY_SIZE: usize = 8;
@@ -523,20 +523,16 @@ impl<R: Read + Seek> NitroFs<R> {
         maximum_stored_size: usize,
         maximum_output_size: usize,
     ) -> Result<NdsOverlayPayload, NitroFsError> {
-        let entry = self
-            .overlays(processor)
-            .by_id(overlay_id)
-            .copied()
-            .ok_or(NitroFsError::OverlayNotFound {
+        let entry = self.overlays(processor).by_id(overlay_id).copied().ok_or(
+            NitroFsError::OverlayNotFound {
                 processor,
                 overlay_id,
-            })?;
+            },
+        )?;
 
-        let file_id = u16::try_from(entry.file_id).map_err(|_| {
-            NitroFsError::FileIdOutOfRange {
-                file_id: entry.file_id,
-                fat_entries: self.fat_entries.len(),
-            }
+        let file_id = u16::try_from(entry.file_id).map_err(|_| NitroFsError::FileIdOutOfRange {
+            file_id: entry.file_id,
+            fat_entries: self.fat_entries.len(),
         })?;
         let stored_size = self.file_size_by_id(file_id)?;
         if usize::try_from(stored_size).is_ok_and(|size| size > maximum_stored_size) {
