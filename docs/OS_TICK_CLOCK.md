@@ -42,6 +42,7 @@ O crate engine exporta agora os três símbolos C utilizados pelo caminho global
 | `OS_InitTick` | `void OS_InitTick(void)` | Inicia uma nova origem monotônica e zera o tick |
 | `OS_IsTickAvailable` | `BOOL OS_IsTickAvailable(void)` | Retorna 1 após a inicialização e 0 antes dela |
 | `OS_GetTick` | `OSTick OS_GetTick(void)` | Retorna o contador monotônico de 64 bits |
+| `OS_GetTickLo` | `u16 OS_GetTickLo(void)` | Retorna os 16 bits inferiores do contador |
 
 O contrato público do NitroSDK documenta `OSTick` como `u64`, `OS_IsTickAvailable` como `BOOL` e exige que `OS_InitTick` seja chamado antes de `OS_GetTick`. O host mapeia BOOL para inteiro C de 32 bits e OSTick para `uint64_t`/Rust `u64`. Referências: [OS_InitTick](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/time/OS_InitTick.html), [OS_IsTickAvailable](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/time/OS_IsTickAvailable.html) e [OS_GetTick](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/time/OS_GetTick.html).
 
@@ -51,7 +52,7 @@ O NitroSDK considera `OS_GetTick` inválido antes da inicialização. Como a fun
 
 A leitura host não depende de uma interrupção a cada 65536 ticks: `Instant` fornece o tempo monotônico total e a conversão racional calcula diretamente a contagem de 64 bits. Portanto, o aviso do SDK sobre IRQs desabilitadas por mais de um período de overflow aplica-se ao hardware original, não a este contador host. Isso não implementa nem substitui os handlers reais do DS.
 
-O crate `arkeon-ffi-probe` agora contém uma fixture C que chama os três símbolos pelo nome e verifica a transição de disponibilidade, os tipos inteiros e a monotonicidade de duas leituras. A fixture valida a ligação C/Rust do host, não o registrador físico nem a implementação ARM do NitroSDK.
+O crate `arkeon-ffi-probe` agora contém uma fixture C que chama os quatro símbolos pelo nome e verifica a transição de disponibilidade, os tipos inteiros e a monotonicidade de duas leituras. `OS_GetTickLo` também é exercitado como retorno de 16 bits. A fixture valida a ligação C/Rust do host, não o registrador físico nem a implementação ARM do NitroSDK.
 
 ## Separação dos relógios
 
@@ -78,6 +79,7 @@ Auditoria de código em `pret/pokeplatinum` na revisão `79f40c44924565dc1e88a49
 | Caminho | Uso observado |
 | --- | --- |
 | `src/system.c` | `OS_InitTick` durante a inicialização |
+| `src/main_menu/ranger_link.c` | `OS_GetTickLo() % 54` para variar o timeout do estado de comunicação |
 | `src/main.c` | `OS_WaitIrq(..., OS_IE_V_BLANK)` no loop principal |
 | `src/timer.c` | `Timer_Start` configura Timer 3; leitura composta de timestamp |
 | `lib/gds/src/ov61_0222D498.c` | `OS_IsTickAvailable`, `OS_InitTick`, `OS_GetTick` para timeouts de conexão/envio/recebimento |
