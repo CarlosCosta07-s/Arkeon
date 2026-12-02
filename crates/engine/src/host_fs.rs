@@ -687,12 +687,11 @@ mod tests {
     fn handles_are_bound_to_the_filesystem_session_that_created_them() {
         let first_service = service();
         let second_service = service();
-        let handle = first_service.open_file_id(0).expect("abrir primeiro serviço");
+        let handle = first_service
+            .open_file_id(0)
+            .expect("abrir primeiro serviço");
 
-        assert_eq!(
-            first_service.file_length(handle).unwrap(),
-            4
-        );
+        assert_eq!(first_service.file_length(handle).unwrap(), 4);
         assert!(matches!(
             second_service.file_length(handle),
             Err(HostFileSystemError::InvalidHandle)
