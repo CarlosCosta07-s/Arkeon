@@ -12,16 +12,14 @@ use std::io::{Read, Seek};
 use arkeon_cartridge::NitroFs;
 use arkeon_pokeplatinum::{
     FS_COMMAND_CLOSEFILE, FS_COMMAND_INVALID, FS_COMMAND_OPENFILEFAST, FS_COMMAND_READFILE,
-    FS_FILE_RESULT_BUSY, FS_FILE_RESULT_FAILURE, FS_FILE_RESULT_SUCCESS,
-    FS_FILE_STATUS_ASYNC, FS_FILE_STATUS_BUSY, FS_FILE_STATUS_CANCEL, FS_FILE_STATUS_IS_DIR,
-    FS_FILE_STATUS_IS_FILE, FS_FILE_STATUS_OPERATING, FS_FILE_STATUS_SYNC, FS_SEEK_CUR,
-    FS_SEEK_END, FS_SEEK_SET, FsFileWire,
+    FS_FILE_RESULT_BUSY, FS_FILE_RESULT_FAILURE, FS_FILE_RESULT_SUCCESS, FS_FILE_STATUS_ASYNC,
+    FS_FILE_STATUS_BUSY, FS_FILE_STATUS_CANCEL, FS_FILE_STATUS_IS_DIR, FS_FILE_STATUS_IS_FILE,
+    FS_FILE_STATUS_OPERATING, FS_FILE_STATUS_SYNC, FS_SEEK_CUR, FS_SEEK_END, FS_SEEK_SET,
+    FsFileWire,
 };
 
 use crate::host_fs::FileSeekOrigin;
-use crate::nitro_fs_file_registry::{
-    FsFileAddress, NitroFsFileRegistry, NitroFsFileRegistryError,
-};
+use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistry, NitroFsFileRegistryError};
 
 const OPERATION_STATUS_MASK: u32 = FS_FILE_STATUS_BUSY
     | FS_FILE_STATUS_CANCEL
@@ -45,6 +43,8 @@ pub enum NitroFsFileRuntimeError {
     },
     /// A operação exige um FSFile que represente um arquivo aberto.
     NotOpenFile,
+    /// O FSFile já está associado a um arquivo aberto.
+    FileAlreadyOpen,
     /// O FSFile está ocupado com outra operação.
     Busy,
     /// O chamador forneceu um token nulo para o buffer de transferência.
@@ -71,6 +71,7 @@ impl Display for NitroFsFileRuntimeError {
                 "FSFile usa archive {supplied:#010x}; esta sessão atende {expected:#010x}"
             ),
             Self::NotOpenFile => formatter.write_str("FSFile não representa um arquivo aberto"),
+            Self::FileAlreadyOpen => formatter.write_str("FSFile já representa um arquivo aberto"),
             Self::Busy => formatter.write_str("FSFile está ocupado com outra operação"),
             Self::NullBufferToken => formatter.write_str("token do buffer de transferência é nulo"),
             Self::NegativeLength(length) => {
@@ -80,7 +81,10 @@ impl Display for NitroFsFileRuntimeError {
                 write!(formatter, "origem FS_SeekFile inválida: {origin}")
             }
             Self::MissingFileExtent(file_id) => {
-                write!(formatter, "entrada FAT {file_id} não possui extensão válida")
+                write!(
+                    formatter,
+                    "entrada FAT {file_id} não possui extensão válida"
+                )
             }
             Self::PositionOverflow => formatter.write_str("posição absoluta FSFile excedeu u32"),
         }
@@ -94,6 +98,7 @@ impl Error for NitroFsFileRuntimeError {
             Self::InvalidRomArchiveToken(_)
             | Self::WrongArchive { .. }
             | Self::NotOpenFile
+            | Self::FileAlreadyOpen
             | Self::Busy
             | Self::NullBufferToken
             | Self::NegativeLength(_)
@@ -198,7 +203,7 @@ impl<R: Read + Seek + Send> NitroFsFileRuntime<R> {
     ) -> Result<bool, NitroFsFileRuntimeError> {
         self.ensure_not_busy(file)?;
         if file.stat & FS_FILE_STATUS_IS_FILE != 0 {
-            return Err(NitroFsFileRuntimeError::NotOpenFile);
+            return Err(NitroFsFileRuntimeError::FileAlreadyOpen);
         }
         if archive_token == 0 || archive_token != self.rom_archive_token {
             return Ok(false);
@@ -400,12 +405,11 @@ mod tests {
     use arkeon_pokeplatinum::{
         FS_COMMAND_INVALID, FS_COMMAND_OPENFILEFAST, FS_COMMAND_READFILE, FS_FILE_RESULT_FAILURE,
         FS_FILE_RESULT_SUCCESS, FS_FILE_STATUS_BUSY, FS_FILE_STATUS_IS_DIR, FS_FILE_STATUS_IS_FILE,
-        FsFileArgumentsWire, FsFileLinkWire, FsFilePropertiesWire, FsFileThreadQueueWire, FsFileWire,
+        FsFileArgumentsWire, FsFileLinkWire, FsFilePropertiesWire, FsFileThreadQueueWire,
+        FsFileWire,
     };
 
-    use crate::nitro_fs_file_registry::{
-        FsFileAddress, NitroFsFileRegistryError,
-    };
+    use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistryError};
 
     use super::{NitroFsFileRuntime, NitroFsFileRuntimeError};
 
@@ -469,10 +473,14 @@ mod tests {
                 word2: 0x3333_3333,
                 word3: 0x4444_4444,
             },
-            arg: FsFileArgumentsWire { words: [1, 2, 3, 4, 5, 6] },
+            arg: FsFileArgumentsWire {
+                words: [1, 2, 3, 4, 5, 6],
+            },
             ..FsFileWire::default()
         };
-        runtime.init_file(address(), &mut file).expect("FS_InitFile");
+        runtime
+            .init_file(address(), &mut file)
+            .expect("FS_InitFile");
         (runtime, file)
     }
 
@@ -505,9 +513,11 @@ mod tests {
             runtime.convert_path_to_file_id("ROM:/A.B"),
             Some([ROM_ARCHIVE_TOKEN, 0])
         );
-        assert!(runtime
-            .open_file(address(), &mut file, "ROM:/A.B")
-            .expect("open path"));
+        assert!(
+            runtime
+                .open_file(address(), &mut file, "ROM:/A.B")
+                .expect("open path")
+        );
 
         assert_eq!(file.arc, ROM_ARCHIVE_TOKEN);
         assert_eq!(file.command, FS_COMMAND_OPENFILEFAST);
@@ -524,9 +534,11 @@ mod tests {
     fn missing_path_does_not_mutate_the_target_fsfile() {
         let (runtime, mut file) = initialized_runtime();
         let before = file;
-        assert!(!runtime
-            .open_file(address(), &mut file, "ROM:/MISSING")
-            .expect("missing path is an ordinary false result"));
+        assert!(
+            !runtime
+                .open_file(address(), &mut file, "ROM:/MISSING")
+                .expect("missing path is an ordinary false result")
+        );
         assert_eq!(file, before);
     }
 
@@ -600,7 +612,10 @@ mod tests {
         assert_eq!(file.arc, 0);
         assert_eq!(file.command, FS_COMMAND_INVALID);
         assert_eq!(file.error, FS_FILE_RESULT_SUCCESS);
-        assert_eq!(file.stat & (FS_FILE_STATUS_IS_FILE | FS_FILE_STATUS_IS_DIR), 0);
+        assert_eq!(
+            file.stat & (FS_FILE_STATUS_IS_FILE | FS_FILE_STATUS_IS_DIR),
+            0
+        );
         assert_eq!(file.stat & FS_FILE_STATUS_BUSY, 0);
         assert_eq!(file.prop, extent);
     }
@@ -609,9 +624,11 @@ mod tests {
     fn rejects_wrong_archive_and_uninitialized_objects_without_corrupting_state() {
         let (runtime, mut file) = initialized_runtime();
         let before = file;
-        assert!(!runtime
-            .open_file_fast(address(), &mut file, ROM_ARCHIVE_TOKEN + 4, 0)
-            .unwrap());
+        assert!(
+            !runtime
+                .open_file_fast(address(), &mut file, ROM_ARCHIVE_TOKEN + 4, 0)
+                .unwrap()
+        );
         assert_eq!(file, before);
 
         let uninitialized = FsFileAddress::new(FILE_ADDRESS + 4).unwrap();
