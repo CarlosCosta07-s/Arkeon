@@ -16,6 +16,22 @@ uint64_t arkeon_timer3_probe_compose_timestamp(
     return ((overflow_count & high_mask) << 16) | (uint64_t)counter_low;
 }
 
+uint64_t arkeon_timer3_probe_compose_timestamp_with_pending_irq(
+    uint64_t overflow_count,
+    uint16_t counter_low,
+    uint32_t irq_pending
+)
+{
+    const uint64_t high_mask = UINT64_C(0x0000FFFFFFFFFFFF);
+    uint64_t high = overflow_count & high_mask;
+
+    if (irq_pending != 0U && (counter_low & UINT16_C(0x8000)) == 0U) {
+        high = (high + UINT64_C(1)) & high_mask;
+    }
+
+    return (high << 16) | (uint64_t)counter_low;
+}
+
 uint64_t arkeon_timer3_probe_overflow_count(uint64_t timestamp)
 {
     return timestamp >> 16;
