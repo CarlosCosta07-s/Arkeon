@@ -9,9 +9,7 @@ use std::fmt::{self, Display, Formatter};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::Range;
 
-use arkeon_cartridge::{
-    HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NdsHeader,
-};
+use arkeon_cartridge::{HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NdsHeader};
 
 const TABLE_ALIGNMENT: usize = 32;
 const TABLE_ALIGNMENT_PADDING: u32 = 32;
@@ -83,7 +81,10 @@ impl Display for NitroFsTableError {
                 "tabela {table} tem {size} bytes; limite seguro {maximum}"
             ),
             Self::InvalidFatSize(size) => {
-                write!(formatter, "tamanho FAT inválido para entradas de 8 bytes: {size}")
+                write!(
+                    formatter,
+                    "tamanho FAT inválido para entradas de 8 bytes: {size}"
+                )
             }
             Self::OverlappingTables { first, second } => {
                 write!(formatter, "tabelas {first} e {second} se sobrepõem")
@@ -92,7 +93,10 @@ impl Display for NitroFsTableError {
                 formatter.write_str("tamanho FAT/FNT alinhado excede o limite u32")
             }
             Self::AllocationFailed(size) => {
-                write!(formatter, "não foi possível reservar {size} bytes de tabelas")
+                write!(
+                    formatter,
+                    "não foi possível reservar {size} bytes de tabelas"
+                )
             }
         }
     }
@@ -276,8 +280,8 @@ impl NitroFsTableImage {
         }
 
         let base_address = memory.as_ptr() as usize;
-        let alignment_offset = (TABLE_ALIGNMENT - (base_address % TABLE_ALIGNMENT))
-            % TABLE_ALIGNMENT;
+        let alignment_offset =
+            (TABLE_ALIGNMENT - (base_address % TABLE_ALIGNMENT)) % TABLE_ALIGNMENT;
         let fat_offset = alignment_offset;
         let fnt_offset = fat_offset.checked_add(self.fat.len())?;
         let end_offset = fnt_offset.checked_add(self.fnt.len())?;
@@ -404,8 +408,7 @@ mod tests {
         write_u32(&mut image, FNT_OFFSET, 8);
         write_u16(&mut image, FNT_OFFSET + 4, 0);
         write_u16(&mut image, FNT_OFFSET + 6, 1);
-        image[FNT_OFFSET + 8..FNT_OFFSET + 13]
-            .copy_from_slice(&[3, b'a', b'.', b'b', 0]);
+        image[FNT_OFFSET + 8..FNT_OFFSET + 13].copy_from_slice(&[3, b'a', b'.', b'b', 0]);
 
         write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
         write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
@@ -438,8 +441,14 @@ mod tests {
         let base = memory.as_ptr() as usize;
         assert_eq!((base + loaded.fat_offset) % 32, 0);
         assert_eq!(loaded.fnt_offset, loaded.fat_offset + loaded.fat_size);
-        assert_eq!(&memory[loaded.fat_range()], &rom[FAT_OFFSET..FAT_OFFSET + 8]);
-        assert_eq!(&memory[loaded.fnt_range()], &rom[FNT_OFFSET..FNT_OFFSET + 13]);
+        assert_eq!(
+            &memory[loaded.fat_range()],
+            &rom[FAT_OFFSET..FAT_OFFSET + 8]
+        );
+        assert_eq!(
+            &memory[loaded.fnt_range()],
+            &rom[FNT_OFFSET..FNT_OFFSET + 13]
+        );
     }
 
     #[test]
