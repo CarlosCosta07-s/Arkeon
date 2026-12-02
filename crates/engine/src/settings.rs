@@ -581,7 +581,9 @@ impl Display for SettingsValidationError {
             }
             Self::Invalid2dScale(value) => write!(formatter, "escala 2D inválida: {value}"),
             Self::Invalid3dScale(value) => write!(formatter, "escala 3D inválida: {value}"),
-            Self::InvalidUiScale(value) => write!(formatter, "escala de interface inválida: {value}"),
+            Self::InvalidUiScale(value) => {
+                write!(formatter, "escala de interface inválida: {value}")
+            }
             Self::InvalidMasterVolume(value) => {
                 write!(formatter, "volume principal inválido: {value}")
             }
@@ -615,10 +617,14 @@ impl ApplicationSettings {
         }
 
         if !(MIN_WINDOW_DIMENSION..=MAX_WINDOW_DIMENSION).contains(&self.window.width) {
-            return Err(SettingsValidationError::InvalidWindowWidth(self.window.width));
+            return Err(SettingsValidationError::InvalidWindowWidth(
+                self.window.width,
+            ));
         }
         if !(MIN_WINDOW_DIMENSION..=MAX_WINDOW_DIMENSION).contains(&self.window.height) {
-            return Err(SettingsValidationError::InvalidWindowHeight(self.window.height));
+            return Err(SettingsValidationError::InvalidWindowHeight(
+                self.window.height,
+            ));
         }
         if self.screen.gap > MAX_SCREEN_GAP {
             return Err(SettingsValidationError::ScreenGapTooLarge(self.screen.gap));
@@ -653,9 +659,12 @@ impl ApplicationSettings {
                 self.audio.latency_ms,
             ));
         }
-        if self.audio.output_device_id.as_ref().is_some_and(|id| {
-            id.trim().is_empty() || id.len() > MAX_AUDIO_DEVICE_ID_LENGTH
-        }) {
+        if self
+            .audio
+            .output_device_id
+            .as_ref()
+            .is_some_and(|id| id.trim().is_empty() || id.len() > MAX_AUDIO_DEVICE_ID_LENGTH)
+        {
             return Err(SettingsValidationError::InvalidAudioDeviceId);
         }
 
