@@ -53,9 +53,12 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Expor o perfil canônico dos quatro heaps-raiz de Platinum (System/Save/Debug/Application), com capacidades e IDs auditados em `src/system.c`/ `include/constants/heap.h`; reproduzir a fórmula determinística de alinhamento de `preSize` a partir do digest MD5.
 - [ ] Preencher os slots de ponteiro com handles NNS reais e validar leitura/escrita pelos chamadores C; os IDs atuais continuam opacos e os ponteiros do bloco permanecem nulos.
 - [ ] Implementar semântica/ABI OS completa (`OS_InitAlloc`, `OS_CreateHeap`, cursores e retorno), validar ExpHeap contra NNS e expor símbolos C exatos.
-- [x] Relógio do DS dirigido por frames (`arkeon_engine::frame_clock`): tick do OS = clock/64, 8752 ticks + resto por frame sem deriva, leitura `OS_GetTick` que não trava esperas ocupadas, conversões ms/ticks e testes.
+- [x] `FrameClock` para contagem determinística de frames/VBlank, sem avançar tempo por quantidade de leituras.
+- [x] `OsTickClock` para converter amostras monotônicas do host em ticks DS pela razão exata 33.513.982/64, com testes sintéticos de sub-frame, regressão e ausência de deriva; ver `docs/OS_TICK_CLOCK.md`.
 - [x] Fila hospedeira determinística de alarmes em ticks: alarmes únicos/periódicos, cancelamento, ordenação estável, coalescência de períodos atrasados e proteção contra overflow (`arkeon_engine::alarm`); não executa callbacks nem declara ABI OS.
-- [ ] Mapear os contratos reais de temporizadores/alarmes usados por Platinum e integrar a fila ao scheduler/`FrameClock`/`GameRuntime`, com ponte ABI somente após probes C e auditoria de semântica.
+- [x] Auditar usos de `OS_InitTick`, `OS_GetTick`, `OS_WaitIrq` e `Timer_Start` na revisão fixada de Platinum; não foram encontradas chamadas a `OS_CreateAlarm`/`OS_SetAlarm`.
+- [ ] Implementar o adaptador de relógio monotônico da plataforma e mapear a ponte C de `OS_InitTick`/`OS_GetTick` e `Timer_Start`/timestamp, incluindo atomicidade e IRQ; manter `OS_WaitIrq` como serviço VBlank separado.
+- [ ] Integrar `AlarmQueue` somente a consumidores reais do runtime/mods que precisem de alarmes; não atribuir a fila a uma API do NitroSDK sem uso confirmado.
 - [ ] Serviços de arquivos e acesso aos dados locais.
 - [ ] Interrupções, IPC e estados necessários para o caminho de boot.
 - [ ] Stubs explícitos para símbolos ainda não integrados; nenhum stub pode simular sucesso.
