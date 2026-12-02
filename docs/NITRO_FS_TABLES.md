@@ -1,0 +1,83 @@
+# Tabelas NitroFS do cartucho — preparação para FS_LoadTable
+
+## Referências e comparação contínua
+
+Consulta em 02/12/2026:
+
+- Eidos \`main\` observado: \`c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21\`
+- Implementação Eidos de arquivos: https://github.com/Project-Holon/eidos/blob/c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21/sdk/fs.c
+- Contrato de runtime: https://github.com/Project-Holon/eidos/blob/c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21/docs/runtime.md
+- Fonte NitroSDK fixada pelo build de Platinum: \`ntrtwl/NitroSDK\`, revisão \`eaae40f199c0a8827947afbc33227b6ba2f9d45c\`
+- Contrato declarado pelo SDK: https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/fs/file.h
+- Implementação NitroSDK consultada para o comportamento de tabela: https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/libraries/fs/src/fs_archive.c
+
+O Eidos continua sendo a referência de comportamento e qualidade do sistema hospedeiro de arquivos, handles e launcher. A revisão atual também trata a compatibilidade com dumps modificados separadamente da validação de integridade e mantém as operações de arquivo isoladas em handles do host. Isso não torna o seu código fonte do Arkeon.
+
+Para Platinum, a inicialização real chama \`FS_Init(1)\`, mede o espaço por \`FS_GetTableSize()\` e chama \`FS_LoadTable(ptr, size)\` sobre uma alocação da Main Arena. No NitroSDK fixado, \`FS_GetTableSize\` delega a \`FS_TryLoadTable(NULL, 0)\`, e \`FS_LoadTable\` reporta sucesso quando a capacidade recebida cobre o tamanho exigido.
+
+A rotina do SDK organiza os dados em memória na ordem FAT e depois FNT. O primeiro byte da FAT é alinhado a 32 bytes; o tamanho requerido inclui 32 bytes de margem para esse alinhamento e o total é arredondado para o próximo limite de 32 bytes:
+
+\[
+\operatorname{required} =
+\operatorname{align}_{32}(\operatorname{fat\_size}+\operatorname{fnt\_size}+32)
+\]
+
+A implementação do Arkeon abaixo reproduz esse contrato de buffer, mas usa validação estrita de intervalos, limites de alocação e erro explícito. Ela não copia a implementação NitroSDK nem simula a existência de um archive registrado.
+
+## Implementação Arkeon
+
+Módulo: \`arkeon_engine::nitro_fs_tables\`
+
+### \`NitroFsTableImage::read_from(reader)\`
+
+- Lê e valida o cabeçalho NDS e o tamanho declarado da imagem.
+- Confere os intervalos da FNT, FAT e tabelas de overlays ARM9/ARM7.
+- Rejeita sobreposição entre as regiões validadas.
+- Limita FAT e FNT antes de reservar memória.
+- Exige que o tamanho FAT seja não nulo e múltiplo de oito bytes.
+- Lê os bytes brutos da FAT e da FNT para cópias controladas pelo host.
+- Calcula uma única vez o tamanho que será necessário para carregar as tabelas no heap do jogo.
+
+Os bytes brutos mantêm as posições e referências FAT/FNT originais do cartucho. O parser \`NitroFs\` continua sendo a fonte de metadados seguros para abrir arquivos por caminho e ID; este módulo resolve a necessidade adicional da cópia bruta usada pela inicialização do Nitro FS.
+
+### \`required_size()\`
+
+Retorna o tamanho de buffer exigido, usando a fórmula do NitroSDK com aritmética verificada. Overflow retorna erro durante a construção da imagem, não um tamanho truncado.
+
+### \`load_into(memory)\`
+
+- Recusa um buffer menor do que \`required_size()\` sem modificar um único byte.
+- Calcula o endereço efetivo do slice e encontra o primeiro endereço alinhado a 32 bytes.
+- Copia a FAT a partir desse endereço.
+- Copia a FNT imediatamente após a FAT.
+- Retorna offsets e comprimentos relativos ao slice original, para que a futura ponte C possa manter os tokens/posições de guest sem guardar ponteiros do host dentro do FSFile.
+
+O espaço de margem no tamanho requerido cobre qualquer deslocamento inicial entre zero e 31 bytes. Um teste percorre todos os 32 resíduos de alinhamento, confirma a posição alinhada da FAT, a sequência FAT/FNT e a ausência de escrita além do slice.
+
+## Testes sintéticos
+
+O módulo contém testes para:
+
+1. fórmula de tamanho e overflow;
+2. ordem FAT-antes-de-FNT e endereço FAT alinhado a 32 bytes;
+3. todos os 32 alinhamentos possíveis do buffer, sem ultrapassar os limites;
+4. buffer insuficiente sem mutação;
+5. rejeição de FNT/FAT sobrepostas;
+6. rejeição de regiões fora da imagem;
+7. validação do CRC do cabeçalho antes de carregar tabelas.
+
+Os testes usam uma imagem sintética criada em memória; nenhum cartucho, ROM, dado extraído ou arquivo de jogo é incorporado ao repositório.
+
+## Limites ainda abertos
+
+Esta etapa **não** implementa ainda o ciclo de vida inteiro do Nitro FS. Permanecem pendentes:
+
+- criar e registrar o archive \`rom\` equivalente a \`FSi_InitRom\`;
+- fazer \`FS_Init(1)\` inicializar o serviço e a política de DMA sem declarar sucesso enquanto não houver um backend de leitura válido;
+- guardar o buffer FAT/FNT dentro de uma sessão de runtime, preservar os offsets originais para unload e suportar uma chamada repetida a \`FS_LoadTable\`;
+- alimentar \`FSFile.arc\`, \`FSFile.prop.file.top/bottom/pos\` e as flags/status observáveis no wire object C;
+- exportar os símbolos C \`FS_GetTableSize\` e \`FS_LoadTable\` e retornar FALSE quando a capacidade for insuficiente ou o archive não estiver disponível;
+- integrar o carregamento de arquivos de overlays e a leitura assíncrona ao dispatcher/threads Nitro OS;
+- validar em CI os testes Rust e as fronteiras C desta etapa.
+
+A cópia alinhada de FAT/FNT é uma capacidade implementada e isoladamente testável. Ela não significa que \`FS_Init\`, \`FS_LoadTable\`, NitroMain ou o boot de Platinum já funcionem de ponta a ponta.
