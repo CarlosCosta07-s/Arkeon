@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter, Write as FmtWrite};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -200,13 +200,7 @@ struct CacheManifest {
 }
 
 struct FileLock {
-    path: PathBuf,
-}
-
-impl Drop for FileLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
+    _file: File,
 }
 
 struct StagingDirectory {
@@ -268,7 +262,7 @@ where
         .ok_or(CartridgeInstallError::MissingCartridgeIdentity)?;
     let game_code = header.game_code_text();
     let cache_key = format!(
-        "platinum-{}-r{}-{}",
+        "cache-v{CACHE_FORMAT_VERSION}-platinum-{}-r{}-{}",
         game_code,
         identity.revision,
         digest.to_hex()
@@ -442,17 +436,16 @@ where
 }
 
 fn acquire_cache_lock(path: PathBuf) -> Result<FileLock, CartridgeInstallError> {
-    match OpenOptions::new().write(true).create_new(true).open(&path) {
-        Ok(mut file) => {
-            let lock = FileLock { path };
-            writeln!(file, "pid={}", std::process::id())?;
-            file.sync_all()?;
-            Ok(lock)
-        }
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            Err(CartridgeInstallError::CacheBusy(path))
-        }
-        Err(error) => Err(error.into()),
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(FileLock { _file: file }),
+        Err(TryLockError::WouldBlock) => Err(CartridgeInstallError::CacheBusy(path)),
+        Err(TryLockError::Error(error)) => Err(error.into()),
     }
 }
 
@@ -1129,12 +1122,14 @@ mod tests {
         )
         .expect_err("cancelamento solicitado");
         assert!(matches!(error, CartridgeInstallError::Cancelled));
-        assert_eq!(
-            fs::read_dir(directory.path())
-                .expect("listar raiz de cache")
-                .count(),
-            0
-        );
+        let remaining: Vec<_> = fs::read_dir(directory.path())
+            .expect("listar raiz de cache")
+            .map(|entry| entry.expect("entrada de cache").file_name())
+            .collect();
+        assert!(remaining.iter().all(|name| {
+            !name.to_string_lossy().contains(".partial")
+                && !name.to_string_lossy().starts_with("cache-v")
+        }));
     }
 
     #[test]
