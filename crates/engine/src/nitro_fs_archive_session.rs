@@ -333,7 +333,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         }
 
         let required = self.get_table_size()? as usize;
-        let reservation = heaps.reserve_os_arena_low(OsArenaId::Main, required, 32)?;
+        let reservation = heaps.reserve_os_arena_low(OsArenaId::Main, required, 4)?;
 
         let load_result = heaps
             .with_os_arena_reservation_mut(reservation, |memory| self.load_tables_into(memory));
@@ -667,6 +667,12 @@ mod tests {
 
         session.init(1).unwrap();
         session.register_main_rom(token).unwrap();
+
+        // Platinum pede a reserva Main Arena com alinhamento de palavra (4).
+        // FS_LoadArchiveTables alinha FAT internamente a 32 bytes no bloco.
+        let prefix = heaps
+            .reserve_os_arena_low(OsArenaId::Main, 4, 4)
+            .expect("reserva anterior de heap");
         let loaded = session
             .load_tables_from_main_arena(&mut heaps)
             .expect("FAT/FNT na Main Arena");
@@ -676,16 +682,18 @@ mod tests {
         assert_eq!(reservation.arena(), OsArenaId::Main);
         assert_eq!(reservation.side(), OsArenaSide::Low);
         assert_eq!(reservation.size(), loaded.required_size);
-        assert_eq!(reservation.offset() % 32, 0);
+        assert_eq!(reservation.offset() % 4, 0);
 
-        let (fat, fnt_names) = heaps
+        let (fat, fnt_names, fat_address_alignment) = heaps
             .with_os_arena_reservation(reservation, |memory| {
                 (
                     memory[loaded.fat_range()].to_vec(),
                     memory[loaded.fnt_range()][8..13].to_vec(),
+                    (memory.as_ptr() as usize + loaded.fat_offset) % 32,
                 )
             })
             .expect("ler o backing compartilhado");
+        assert_eq!(fat_address_alignment, 0);
         assert_eq!(fat, [0x00, 0x02, 0x00, 0x00, 0x04, 0x02, 0x00, 0x00]);
         assert_eq!(fnt_names, [3, b'a', b'.', b'b', 0]);
 
@@ -708,6 +716,9 @@ mod tests {
                 .low_allocation_count(),
             1
         );
+        heaps
+            .release_os_arena_reservation(prefix)
+            .expect("liberar reserva anterior de heap");
 
         session.unregister_main_rom().unwrap();
     }
