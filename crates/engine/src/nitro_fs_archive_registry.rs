@@ -167,6 +167,7 @@ impl Display for FsArchiveRegistryError {
 
 impl Error for FsArchiveRegistryError {}
 
+#[derive(Debug)]
 struct ArchiveRecord {
     binding: ArchiveBinding,
 }
@@ -326,7 +327,7 @@ pub struct FsArchiveLease {
 impl FsArchiveLease {
     /// Binding imutável resolvido para este consumidor.
     #[must_use]
-    pub const fn binding(&self) -> ArchiveBinding {
+    pub fn binding(&self) -> ArchiveBinding {
         self.record.binding
     }
 }
