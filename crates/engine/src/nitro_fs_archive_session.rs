@@ -26,9 +26,7 @@ use crate::nitro_fs_archive_registry::{
     FsArchiveTokenRegistry, GuestArchiveToken, NitroFsSessionKey,
 };
 use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistry, NitroFsFileRegistryError};
-use crate::nitro_fs_file_runtime::{
-    NitroFsFileRegistryAccess, NitroFsFileRuntime,
-};
+use crate::nitro_fs_file_runtime::NitroFsFileRuntime;
 use crate::nitro_fs_runtime::{NitroFsRuntime, NitroFsRuntimeError};
 use crate::nitro_fs_tables::{NitroFsLoadedTables, NitroFsTableView};
 
@@ -1064,7 +1062,7 @@ mod tests {
         let path_address = GuestAddress::new(0x0200_0100);
         let buffer_address = GuestAddress::new(0x0200_0200);
         let mut file_bytes = [0_u8; 0x48];
-        let mut path_bytes = *b"ROM:/A.B\\0";
+        let mut path_bytes = *b"ROM:/A.B\0";
         let mut output_bytes = [0_u8; 4];
         let mut memory = GuestMemoryMap::new();
         memory.map_region(file_address, &mut file_bytes).unwrap();
