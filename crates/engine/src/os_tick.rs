@@ -249,7 +249,9 @@ mod tests {
         for ticks in [0, 1, 31, 8_752, 523_655, 1_000_000] {
             let nanos = ds_ticks_to_elapsed_nanos(ticks);
             assert!(nanos <= u128::from(u64::MAX));
-            assert!(elapsed_nanos_to_ds_ticks(u64::try_from(nanos).unwrap()) >= ticks);
+            let recovered = elapsed_nanos_to_ds_ticks(u64::try_from(nanos).unwrap());
+            assert!(recovered <= ticks);
+            assert!(ticks - recovered <= 1);
         }
     }
 }
