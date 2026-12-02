@@ -403,7 +403,10 @@ mod tests {
             &memory[loaded.fat_range()],
             &[0x00, 0x02, 0x00, 0x00, 0x04, 0x02, 0x00, 0x00]
         );
-        assert_eq!(&memory[loaded.fnt_range()][8..13], &[3, b'a', b'.', b'b', 0]);
+        assert_eq!(
+            &memory[loaded.fnt_range()][8..13],
+            &[3, b'a', b'.', b'b', 0]
+        );
     }
 
     #[test]
