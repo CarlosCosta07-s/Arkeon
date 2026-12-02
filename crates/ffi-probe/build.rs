@@ -5,10 +5,13 @@ fn main() {
     println!("cargo:rerun-if-changed=include/arkeon_abi_probe.h");
     println!("cargo:rerun-if-changed=src/platinum_heap_init_abi.c");
     println!("cargo:rerun-if-changed=include/arkeon_platinum_heap_init_abi.h");
+    println!("cargo:rerun-if-changed=src/timer3_abi_probe.c");
+    println!("cargo:rerun-if-changed=include/arkeon_timer3_abi_probe.h");
 
     cc::Build::new()
         .file("src/abi_probe.c")
         .file("src/platinum_heap_init_abi.c")
+        .file("src/timer3_abi_probe.c")
         .include("include")
         .std("c11")
         .warnings(true)
