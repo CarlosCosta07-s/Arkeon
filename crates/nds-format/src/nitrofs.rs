@@ -1299,7 +1299,7 @@ mod tests {
         assert_eq!(payload.bytes(), &[b'A'; 20]);
         assert!(payload.was_decompressed());
         assert!(payload.matches_declared_ram_size());
-        assert!(payload.requires_hash_verification());
+        assert!(payload.requires_authentication());
     }
 
     #[test]
