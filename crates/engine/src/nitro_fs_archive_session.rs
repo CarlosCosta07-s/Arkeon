@@ -196,6 +196,19 @@ pub struct NitroFsArchiveSession<'reader, R> {
     main_arena_table_reservation: Option<OsArenaAllocation>,
 }
 
+/// Offsets e tamanhos originais FAT/FNT do archive ROM dentro da imagem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NitroFsArchiveImageLayout {
+    /// Offset original da FAT na imagem de cartucho.
+    pub fat_image_offset: u32,
+    /// Comprimento original da FAT em bytes.
+    pub fat_size: usize,
+    /// Offset original da FNT na imagem de cartucho.
+    pub fnt_image_offset: u32,
+    /// Comprimento original da FNT em bytes.
+    pub fnt_size: usize,
+}
+
 /// Representação wire de FSFileID: token guest do archive e File ID.
 ///
 /// O ABI DS contém dois u32 (8 bytes). `arc` é um token guest, nunca um
@@ -443,6 +456,23 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
                 Err(error.into())
             }
         }
+    }
+
+    /// Snapshot do layout FAT/FNT original do archive ROM registrado.
+    ///
+    /// A leitura mantém um lease durante a consulta dos metadados. Os offsets
+    /// apontam para a imagem de cartucho; não são as posições da cópia alinhada
+    /// que FS_LoadTable escreve no buffer do jogo.
+    pub fn main_rom_image_layout(
+        &self,
+    ) -> Result<NitroFsArchiveImageLayout, NitroFsArchiveSessionError> {
+        let _lease = self.acquire_main_rom()?;
+        Ok(NitroFsArchiveImageLayout {
+            fat_image_offset: self.runtime.fat_image_offset(),
+            fat_size: self.runtime.fat_size(),
+            fnt_image_offset: self.runtime.fnt_image_offset(),
+            fnt_size: self.runtime.fnt_size(),
+        })
     }
 
     /// Binding atual do archive ROM, se registrado.
@@ -881,6 +911,15 @@ mod tests {
 
         assert_eq!(binding.guest_token(), token);
         assert_eq!(registry.resolve(token).unwrap(), binding);
+        assert_eq!(
+            session.main_rom_image_layout().unwrap(),
+            super::NitroFsArchiveImageLayout {
+                fat_image_offset: 0x194,
+                fat_size: 8,
+                fnt_image_offset: 0x180,
+                fnt_size: 13,
+            }
+        );
         assert_eq!(
             crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get())).unwrap(),
             FsArchiveWire {
