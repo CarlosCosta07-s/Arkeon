@@ -80,7 +80,10 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
 
     if command.to_str() == Some("--extract-data") {
         let Some(cache_root) = arguments.next() else {
-            return Err("Erro: informe a pasta privada onde os dados extraídos serão armazenados.".to_owned());
+            return Err(
+                "Erro: informe a pasta privada onde os dados extraídos serão armazenados."
+                    .to_owned(),
+            );
         };
         if arguments.next().is_some() {
             return Err("Erro: --extract-data aceita somente a pasta de cache.".to_owned());
@@ -187,7 +190,10 @@ fn inspect_cartridge(
         })?;
 
         println!("Instalação local concluída.");
-        println!("Código: {} | revisão: {}", report.game_code, report.revision);
+        println!(
+            "Código: {} | revisão: {}",
+            report.game_code, report.revision
+        );
         println!("Fingerprint SHA-1: {}", report.image_digest);
         println!("Arquivos verificados: {}", report.files);
         println!("Dados extraídos/verificados: {} bytes", report.bytes);
@@ -195,7 +201,11 @@ fn inspect_cartridge(
         println!("Raiz NitroFS para o VFS: {}", report.data_root.display());
         println!(
             "Cache reutilizado: {}",
-            if report.reused_existing_cache { "sim" } else { "não" }
+            if report.reused_existing_cache {
+                "sim"
+            } else {
+                "não"
+            }
         );
         if report.source_verdict == CartridgeVerdict::ModifiedOrUnknown {
             println!(
