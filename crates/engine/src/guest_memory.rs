@@ -296,9 +296,9 @@ impl<'a> GuestMemoryMap<'a> {
         let offset =
             usize::try_from(u64::from(guest_address.get()) - u64::from(region.range.start.get()))
                 .map_err(|_| GuestMemoryError::AddressRangeOverflow {
-                    start: guest_address,
-                    length: range.len(),
-                })?;
+                start: guest_address,
+                length: range.len(),
+            })?;
         let end = offset.checked_add(destination.len()).ok_or(
             GuestMemoryError::AddressRangeOverflow {
                 start: guest_address,
