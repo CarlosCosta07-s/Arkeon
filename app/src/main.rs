@@ -282,6 +282,9 @@ fn inspect_cartridge(
                 println!("{:5} {:10} {}", file.id(), file.size(), file.path());
             }
         }
+        DiagnosticAction::ExtractData(_) => {
+            unreachable!("a extração foi tratada antes do diagnóstico NitroFS")
+        }
         DiagnosticAction::InspectNarc(internal_path) => {
             println!();
             let archive_bytes = filesystem
