@@ -36,7 +36,9 @@ Em 02/12/2026 foi acrescentado `arkeon_engine::nitro_fs_file_runtime::NitroFsFil
 - termina o open FAST com o comando interno OPENFILEDIRECT, como a implementação fixada;
 - reproduz BUSY/SYNC/result e leitura curta no EOF.
 
-Isso ainda não é a ABI NitroSDK. A instância recebe o wire Rust diretamente, usa um token ROM configurado e não lê/grava automaticamente a memória guest nem aceita archives arbitrários. Permanecem pendentes a FFI C, os thunks dos buffers guest, o `FS_OpenFileDirect` público, escrita, arquivos de memória através do wire e I/O assíncrono/overlays. Nenhum boot ou jogo jogável foi comprovado por esta etapa.
+A fachada `GuestNitroFsFileBridge` agora lê/grava o objeto FSFile mapeado, lê caminho NUL-terminated, escreve/lê o par FSFileID wire e transfere para o buffer guest após validar seu intervalo. Testes sintéticos cobrem o caminho completo path→ID→open→read→seek→close e garantem que buffer inválido não avance o cursor.
+
+Isso ainda não é a ABI NitroSDK. A ponte consome uma instância explícita de `NitroFsFileRuntime`, não a sessão/registry/lease compartilhados de `NitroFsArchiveSession`; o token ROM é comparado ao configurado e não há resolução de archives arbitrários. Permanecem pendentes a integração com a sessão principal, a FFI C exportada, o `FS_OpenFileDirect` público, escrita, arquivos de memória através do wire e I/O assíncrono/overlays. Nenhum boot ou jogo jogável foi comprovado por esta etapa.
 
 ## Caminho de overlays
 
