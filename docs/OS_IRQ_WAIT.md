@@ -19,7 +19,7 @@ A ponte usa `i32` para BOOL e `u32` para OSIrqMask. A referência do header Nitr
 
 `OS_GetIrqCheckFlag()` lê a máscara global pendente sem consumi-la. `OS_ClearIrqCheckFlag(intr)` apaga apenas os bits selecionados. `OS_SetIrqCheckFlag(intr)` combina os bits recebidos com as flags já pendentes e notifica a Condvar global do processo.
 
-`OS_WaitIrq(clear, irqFlags)` aceita múltiplas fontes e retorna quando qualquer bit selecionado estiver pendente. `OS_WaitVBlankIntr()` usa a mesma fila global com a máscara VBlank e limpeza prévia, conforme a semântica documentada do NitroSDK. `OS_GetVBlankCount()` lê um contador global `u32` que avança em `GameRuntime::signal_vblank`, antes de os waiters C serem acordados:
+`OS_WaitIrq(clear, irqFlags)` aceita múltiplas fontes e retorna quando qualquer bit selecionado estiver pendente. `OS_WaitVBlankIntr()` usa a máscara VBlank e limpa a flag anterior antes de bloquear. Diferentemente de `OS_WaitIrq`, a flag que libera o waiter é consumida atomicamente ao retornar: com dois threads aguardando, um VBlank libera somente um deles; o outro aguarda o próximo VBlank. `OS_GetVBlankCount()` lê um contador global `u32` que avança em `GameRuntime::signal_vblank`, antes de os waiters C serem acordados:
 
 - Com `clear != 0`, apaga os bits selecionados **antes** de suspender a thread. Uma sinalização nova entre a limpeza e a suspensão não é perdida.
 - Com `clear == 0`, uma flag correspondente já pendente libera a chamada imediatamente.
@@ -33,7 +33,7 @@ Uma chamada `OS_WaitIrq` com máscara vazia retorna imediatamente e incrementa `
 
 `GameRuntime::signal_irq_check_flag` publica o mesmo evento na fila isolada da sessão Rust e na fila global usada pelos símbolos C. Assim, quando o adaptador hospedeiro entregar VBlank ou outro evento pelo runtime, o sinal também pode acordar chamadas C de `OS_WaitIrq`.
 
-A fila global é um latch de flags de processo e usa `Mutex` + `Condvar`. O contador `host_irq_clear_wait_call_count(mask)` registra esperas com limpeza prévia por fonte para instrumentação/testes; não representa o número de IRQs recebidas.
+A fila global é um latch de flags de processo e usa `Mutex` + `Condvar`. Para `OS_WaitIrq`, a flag nova permanece latched após o retorno; `OS_WaitVBlankIntr` consome a flag que o acordou, evitando que o mesmo VBlank libere todos os waiters concorrentes. O contador `host_irq_clear_wait_call_count(mask)` registra esperas com limpeza prévia por fonte para instrumentação/testes; não representa o número de IRQs recebidas.
 
 As esperas `GameRuntime::wait_irq` e `try_wait_irq` consultam a fila isolada da sessão e não consomem a cópia global, para que um waiter Rust não apague um evento antes de um waiter C observá-lo. `GameRuntime::clear_irq_check_flags` limpa as duas filas explicitamente.
 
@@ -44,7 +44,7 @@ Esta entrega **não** implementa:
 - Registro de handlers por `OS_SetIrqFunction`, consulta por `OS_GetIrqFunction` ou inicialização da tabela por `OS_InitIrqTable`. O contador host inicia em zero por processo; o reset específico executado por `OS_InitIrqTable` ainda não foi mapeado.
 - Habilitação/desabilitação de fontes em registradores IE/IME ou leitura do hardware.
 - Um produtor físico de VBlank, interrupções de Timer 3, DMA, IPC ou sinais reais do DS.
-- As regras completas de escalonamento e arbitragem do scheduler Nitro. A Condvar bloqueia a thread hospedeira; `notify_all` pode acordar vários waiters que observam a mesma flag latched.
+- As regras completas de escalonamento e arbitragem do scheduler Nitro. A Condvar bloqueia a thread hospedeira; `notify_all` pode acordar vários waiters para reavaliar a condição, mas a limpeza atômica em `OS_WaitVBlankIntr` permite que apenas um consuma cada flag VBlank. Em `OS_WaitIrq`, a flag de retorno permanece latched e pode ser observada por mais de um waiter.
 
 Portanto, os símbolos C estão disponíveis para ligação e sincronização em host, mas isso não significa que a cadeia real de IRQ de Platinum esteja operacional nem que o jogo faça boot.
 
