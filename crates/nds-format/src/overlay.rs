@@ -200,7 +200,7 @@ impl NdsOverlayTable {
             .map_err(|_| NdsOverlayTableError::AllocationFailed(count))?;
 
         let mut ids = BTreeSet::new();
-        for raw in bytes.chunks_exact(NDS_OVERLAY_ENTRY_SIZE) {
+        for raw in bytes.as_chunks::<NDS_OVERLAY_ENTRY_SIZE>().0 {
             let entry = NdsOverlayEntry {
                 id: read_u32_le(raw, 0),
                 ram_address: read_u32_le(raw, 4),
