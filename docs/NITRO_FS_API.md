@@ -74,16 +74,18 @@ Quatro testes sintéticos cobrem endereço nulo/não inicializado, associação/
 
 ## Limite de ABI
 
-Os módulos Rust **não** declaram FSFile, não escrevem bytes em estruturas do jogo e não exportam símbolos C NitroSDK. Os nomes open_file/open_file_fast/open_file_direct representam a semântica que será ligada à ABI depois que o layout verdadeiro de Platinum for medido.
+Os módulos Rust **não** declaram nem desreferenciam FSFile; não escrevem bytes na estrutura do jogo e não exportam símbolos C NitroSDK. Existe agora uma declaração C wire original do Arkeon em `crates/pokeplatinum/shims/nitro/fs/file.h`: os campos que no DS são ponteiros usam tokens guest u32, preservando tamanho 0x48 e alinhamento 4 nos hosts x64. O probe C próprio `nitro_fs_host_layout_probe.c` verifica esse modelo por `sizeof`, `_Alignof` e `offsetof` no build host. Isso valida somente a declaração wire do Arkeon, não a equivalência binária com os headers externos do SDK.
 
-O Eidos documenta FSFile 0x48 no build de Black/White. Platinum contém uma estrutura em src/overlay005/bdhc.c com um FSFile seguido pelo campo dummyAC; esse indício não basta para fixar o tamanho. O shim Nitro atual do Arkeon não contém FSFile/OSThreadQueue e o sparse checkout não traz os headers NitroSDK. Consulte HOST_FILE_SYSTEM_AUDIT.md. Nenhuma estrutura FSFile é inventada nesta etapa.
+A revisão NitroSDK fixada pelo build de Platinum declara `FSFile` no header `include/nitro/fs/file.h`; o probe externo `scripts/probe_nitrosdk_fs_layout.sh` existe, mas ainda não foi executado neste ambiente porque não há checkout local validado do SDK. O tamanho 0x48 citado pelo Eidos para Black/White é uma referência auxiliar, não a prova do layout de Platinum. O campo `dummyAC` em `src/overlay005/bdhc.c` também não é usado como prova de tamanho.
+
+O helper wire `FS_GetAttachedArchive` atualmente converte o token u32 em ponteiro C por cast; esse ponteiro **não** pode ser dereferenciado enquanto não existir um registry que resolva tokens de archive para objetos hospedeiros válidos. A implementação C também precisa atualizar os campos/flags do wire FSFile ao abrir, ler, fazer seek e fechar.
 
 ## Pendências
 
-- medir sizeof/_Alignof/offsetof de FSFile de Platinum usando headers/flags apropriados;
-- definir o layout de FSFile/flags/status conforme a medição Platinum, sem inserir ponteiros de host nele;
-- exportar FS_InitFile, FS_OpenFile, FS_OpenFileFast, FS_OpenFileDirect, FS_ReadFile, FS_WriteFile, FS_SeekFile, FS_GetLength, FS_GetPosition e FS_CloseFile;
-- ligar FS_Init(1), FS_GetTableSize e FS_LoadTable à Main Arena de Platinum;
+- executar o probe opcional contra o checkout NitroSDK local na revisão fixada e comparar o modelo wire do Arkeon;
+- adicionar uma tabela de tokens FSArchive e resolver `FSFile.arc`/FSFileID sem casts de token para ponteiros reais;
+- exportar e implementar FS_InitFile, FS_OpenFile, FS_OpenFileFast, FS_OpenFileDirect, FS_ReadFile, FS_WriteFile, FS_SeekFile, FS_GetLength, FS_GetPosition e FS_CloseFile;
+- ligar o estado lógico `NitroFsRuntime::init` e o carregamento FAT/FNT ao archive `rom`, à Main Arena e aos campos wire de FSFile;
 - implementar o caminho assíncrono usado pelos overlays e sua espera conforme Nitro OS;
 - conectar o serviço ao VFS privado/mods quando essa camada existir;
 - executar cargo fmt, testes e Clippy; a validação CI deste incremento ainda está pendente.
