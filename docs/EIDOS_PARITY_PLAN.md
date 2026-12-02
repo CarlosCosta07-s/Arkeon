@@ -380,3 +380,163 @@ Um recurso só será considerado implementado e testado quando:
 - não houver dependência de ROM ou dados de jogo nos testes públicos.
 
 Este plano define o alvo funcional do Arkeon. Não altera os critérios técnicos e legais já estabelecidos no README, em `docs/DATA_POLICY.md`, `docs/UPSTREAM_ATTRIBUTION.md`, `docs/SDK_REUSE.md` e `CONTRIBUTING.md`.
+
+
+---
+
+## 9. Inventário detalhado da superfície do Eidos
+
+Esta seção transforma os recursos observáveis do Eidos em requisitos verificáveis para o Arkeon. Os itens são metas, não afirmações de que já estejam implementados. Quando uma opção depender de um recurso específico de Black/White, ela só será portada se houver equivalente funcional em Platinum.
+
+### 9.1 Modos de apresentação
+
+| Modo / opção | Comportamento de referência | Alvo no Arkeon |
+| --- | --- | --- |
+| Dual vertical | Duas telas empilhadas | Preservar as duas telas e a relação espacial original |
+| Dual horizontal | Duas telas lado a lado | Oferecer layout horizontal, redimensionável |
+| Trocar telas | Inverter a posição das telas | Configuração imediata e persistente |
+| Espaço entre telas | Ajustar a separação visual | Controle de gap, inclusive zero |
+| One Screen / Remaster | Canvas único widescreen | Reorganização sem esticar a imagem DS |
+| Fallback por cena | Recuar para duas telas quando uma receita não existe ou falha | Nunca ocultar conteúdo nem deixar tela preta |
+| Temas | Três estilos alternáveis no Eidos | Três temas originais Arkeon; não copiar nomes, paletas, fontes ou formas do Eidos |
+| Cena de batalha | Cenário original ou mapa real no modo de uma tela | Cenário original e, depois, mapa real de Platinum por local |
+| Plataformas de batalha | Mostrar/ocultar os dois níveis de plataforma | Expor somente se a cena Platinum suportar a opção |
+| Cores de golpes | Coloração por tipo em textos de batalha | Mapear aos tipos reais de Platinum |
+| Haze climático | Aplicar névoa do clima à cena remasterizada | Depende de clima, fog e composição 3D comprovados em Platinum |
+
+O canvas unificado deve organizar, com receitas próprias, título, campo, menu de campo, diálogos, batalha, equipe, mochila, Pokédex, PC, lojas, opções, cartão do treinador, salvamento e demais telas identificadas no inventário de Platinum. Elementos de jogo, botões do aplicativo e áreas de toque devem compartilhar a mesma geometria de layout.
+
+### 9.2 Matriz completa de configurações a oferecer ou avaliar
+
+| Grupo | Opções do Eidos | Requisito de paridade do Arkeon |
+| --- | --- | --- |
+| Janela | Janela, tela cheia e sem borda; largura/altura lembradas; restauração de janela maximizada | Três modos de apresentação, lembrança segura da geometria e suporte a DPI |
+| Escala 2D | Automática ou escala inteira de 1× a 10× | Escala nítida configurável; automático sem distorção |
+| Resolução 3D | Automática ou 1× a 6× | Resolução interna separada da escala da interface, limitada pelo hardware |
+| Layout | Vertical, horizontal ou uma tela; inverter telas; ajustar espaço | Dual/Remaster, orientação, ordem, gap e fallback |
+| Som | Volume principal de 0 a 100% | Volume, balanço estéreo, saída, latência e pausa/retomada |
+| Texto | Texto instantâneo; velocidade de texto lenta, média ou rápida | Opção do aplicativo separada da opção nativa de Platinum; preservar esperas/eventos |
+| Batalha | Fundo de mapa ou original; plataformas; cor de golpes | Opções equivalentes somente onde Platinum fornecer os dados e estados |
+| Controle visual | Ícones de botões do controle atual ou família escolhida | Ícones coerentes com o dispositivo realmente ativo |
+| 3D | Contornos desligados ou finos; névoa climática | Expor após testes visuais e com fallback |
+| Transições | Original, rápida ou contínua/seamless | Transições originais, rápidas e fluidas, sem perder eventos ou estado |
+| Renderização 2D | Composição por CPU ou GPU | Alternância apenas entre caminhos equivalentes e testados |
+| Backend gráfico | OpenGL ou backend nativo; no Eidos, D3D12, Metal ou Vulkan conforme a plataforma | Backend apropriado a Windows/Linux/Android; Vulkan/D3D12/OpenGL avaliados por plataforma, sem prometer Metal fora do escopo |
+| Sincronização | VSync ligado/desligado e clock DS quando desligado | Separar cadência de simulação da cadência de apresentação |
+| Avanço rápido | Segurar ou alternar; 2×, 4× ou velocidade máxima do host | Atalho remapeável no teclado e controle, com indicador e limites seguros |
+| Interface | Tema e estilo de ícones | Três temas originais e escala acessível |
+| Rede | Sessão, relay, privacidade e estado da conexão | Offline por padrão; conexão opt-in e status explícito |
+| Mods | Estado, compatibilidade e preferências | Configuração por perfil e por mod, sem permitir acesso implícito a ROM/save |
+| Diagnóstico | Estado de runtime, logs, captura e informações da plataforma | Painel e relatório exportável com dados privados removidos |
+
+### 9.3 Opções originais do jogo e atalhos
+
+O Eidos separa as preferências próprias do port das opções que pertencem ao save. Arkeon deve manter a mesma separação. No Eidos, o conjunto nativo inclui velocidade de texto, cena de batalha, estilo de batalha, som estéreo/mono e uma opção de salvar antes de comunicação por infravermelho. Essa última é específica do fluxo de Black/White e **não deve ser transplantada para Platinum sem equivalente comprovado**.
+
+O contrato de controles que devemos igualar em qualidade inclui:
+- Todos os botões DS necessários ao jogo, mais o atalho de avanço rápido, remapeáveis para teclado e controle.
+- Até quatro vínculos por botão no modelo do Eidos; o Arkeon pode adotar mais ou menos slots se o desenho próprio ficar melhor, desde que não crie acionamentos duplicados involuntários.
+- Regra de conflito explícita: um mesmo controle não deve acionar dois botões acidentalmente.
+- Entrada por teclado, mouse, gamepad e toque; conversão correta do ponteiro para a tela virtual nos layouts Dual e Remaster.
+- Navegação de menus sem mouse, indicação do controle ativo e repetição de direções com atraso consistente.
+- Atalhos reservados do aplicativo e combinações de tela cheia documentados; não roubar teclas silenciosamente.
+- Script de entrada e eventos injetados apenas como ferramenta de teste ou serviço de mod com permissão explícita.
+
+### 9.4 Áudio nativo
+
+A referência cobre o fluxo completo de áudio do Nintendo DS: contêiner SDAT; sequências SSEQ; bancos SBNK; arquivos de onda SWAR/SWAV; PCM8, PCM16 e IMA-ADPCM; loop de amostras; sintetização por canais PCM e PSG; sequenciador por trilha; envelopes, pan, prioridade, temporização e mistura multicanal. O Eidos documenta um mixer de 16 canais e testa notas e buffers de áudio contra uma implementação-oráculo.
+
+Para Platinum, a paridade significa primeiro descobrir os formatos realmente usados, mapear as estruturas e reproduzir a temporização de Platinum. Depois serão adicionados controles de volume, dispositivo de saída, latência, pausa/retomada e testes headless. Não basta tocar um arquivo de música: os efeitos, cries, transições, loops e sincronização com o jogo também precisam funcionar.
+
+### 9.5 Launcher, instalador e perfis
+
+A experiência de launcher a atingir inclui:
+- Página Play com perfil ativo, versão do runtime e ações separadas para Dual e Remaster quando suportadas.
+- Perfis criáveis, renomeáveis, copiáveis e removíveis, com proteção contra exclusão acidental.
+- Versões instaladas, versão mais recente e build local; instalação e remoção sem apagar perfis que ainda dependem da versão.
+- Download retomável, verificação SHA-256, atualização assinada e recuperação segura se download/instalação falharem.
+- Cache de releases com ETag e alternativa de consulta ao feed de releases quando a API principal falhar.
+- Página de saves, backups, jogos/sessões e diretórios de dados por perfil.
+- Página de mods, índice remoto opcional, badges de procedência, status de compatibilidade e nomes/descrições localizados.
+- Configurações globais e individuais por perfil; opção de desativar atualização automática.
+- Build local selecionável, integração opcional com frontends externos e linha de comando documentada.
+- Navegação total por teclado e controle, sem exigir mouse; foco, rolagem, diálogos, dicas e escala responsiva.
+- Links profundos para convites somente quando o protocolo de sessão estiver pronto.
+
+O gerenciador interno também deverá funcionar sem launcher: primeira inicialização, escolha do cartucho, verificação, extração com progresso/cancelamento, gerenciamento básico de mods e acesso às configurações.
+
+### 9.6 Sistema de mods: capacidades completas a avaliar
+
+O Eidos combina camadas de dados, eventos, hooks e serviços. O equivalente do Arkeon deverá ser projetado em camadas independentes:
+
+1. **Pacotes e dados:** manifesto versionado, assets substituíveis, override de arquivo completo e de membro NARC, precedência determinística, integridade, dependências, compatibilidade de revisão, idioma e limite de tamanho.
+2. **Regras declarativas:** linguagem restrita para desafios, condições e modificações suportadas, sem carregar código nativo arbitrário.
+3. **Eventos estáveis:** eventos tipados de mapa/rota, encontro, captura, recebimento, evolução, movimento, batalha, dano, nocaute, uso de item, cura, compra, troca, aprendizado de golpe, progresso, save e carregamento — somente depois de cada ponto ser localizado e testado em Platinum.
+4. **Estado e dados por mod:** armazenamento separado por mod e por slot de save, com versão, migração, checksum e recuperação.
+5. **API de leitura/escrita:** party, caixas, Pokédex, dinheiro, itens, flags, mapa e posição, mas apenas com acessores que preservem invariantes e validem limites.
+6. **Hooks avançados:** interfaces declaradas para pontos que não cabem em eventos; nenhum endereço ou símbolo de Black/White deve ser reutilizado sem nova auditoria de Platinum.
+7. **Serviços do port:** mensagens, perguntas sim/não, configurações, menu próprio, painel de status, relógio, splits, RNG com seed própria, exportação/importação de Pokémon, sessão de pares, avatares, reinício de desafio, handoff de save e entrada externa, conforme as permissões configuradas.
+8. **Gerenciador:** ativar/desativar, instalar de arquivo/pasta/índice, atualizar, remover, ordenar, verificar, mostrar origem e compatibilidade, explicar falhas e manter logs por mod.
+9. **Segurança:** começar com dados e regras; considerar WebAssembly com limites de memória/tempo e permissões explícitas; não executar bibliotecas nativas de terceiros com privilégios do processo por padrão.
+
+O conteúdo avançado documentado no changelog em desenvolvimento do Eidos também entra na análise: espécies e formas adicionais; cries; tipos e tabela de efetividade; TMs e learnsets; categorias de golpes; handlers parametrizados e combinados; efeitos de golpes e habilidades; animações, scripts e sons de golpes; ajustes de Pokémon de treinadores; inventários de lojas; cura de itens/berries; paletas de ícones; bolas de captura; formas selvagens; limites de partículas; strings e textos localizados; prompts e perguntas de mods; exigência de versão mínima do runtime; testes de saves em cópias isoladas.
+
+A adaptação Platinum deve respeitar os dados e limites reais do jogo. Não se deve prometer espécies, tipos, slots, formas ou recursos posteriores à geração-alvo apenas porque a referência implementa extensões para Black/White. Toda extensão precisa declarar como será armazenada, como se comportará com o mod desativado, como será transferida e como evitará corromper saves vanilla.
+
+### 9.7 Modos de jogo e desafios
+
+A referência de mods enumera os seguintes estilos de desafio. Eles são um catálogo de modos possíveis, não uma afirmação de que todos estejam prontos nem de que todos possam ser reproduzidos em Platinum sem novas APIs:
+
+- **Nuzlocke e variantes:** Nuzlocke, Hardcore Nuzlocke, Wedlocke, Egglocke, Wonderlocke, Randomlocke, Genlocke, Trashlocke, Giftlocke, BallLocke, Monolocke, Apocalocke, Uniquelocke, Snaplocke, Routelocke, Loserlocke, NOHKOlocke, Starlocke, Chesslocke, Zombielocke e Sleeplocke.
+- **Cooperativos e competitivos:** Soul Link, Nuzlocke Soul Link, Draftlocke, Taglocke, Race, co-op, Egg/Wonder trade entre jogadores e save handoff.
+- **Restrições de equipe:** Monotype, solo com um Pokémon, starter-only, sem evolução, Little Cup, shiny-only, no máximo três Pokémon, limite de BST e espécies permitidas por lista.
+- **Restrições de batalha e progresso:** Itemless, sem Centro Pokémon/sem cura, sem PC, pacifista/mínimo de batalhas, low-level, hitless, doubles-only, triples-only, level scaling, inverse battles, sem golpes super efetivos, STAB-only, sem golpes de status, sem TMs, sem lojas, sem grinding, catches limitados, mirror match, chaos battles e permadeath.
+- **Modos de informação e controle:** Blind run, Twitch Plays/chat-controlled, Crowd Control, Speedrun com timer/splits, Shiny Hunting, Living Dex, Professor Oak Challenge e Bingo.
+- **Ferramentas de execução:** painel de tentativas, contador por rota, mortes, encontros, limites de nível, timer, splits, seed compartilhável, reinício de run, input assistido e exportação de Pokémon.
+
+A ordem para Arkeon é: API de eventos e estado verificável; modo Nuzlocke local de referência; painel e timer; regras compostas; depois modos cooperativos/online. Cada regra deve ter testes de aceitação e mensagens claras. Nunca aplicar uma regra silenciosamente ou depender apenas de um menu que não esteja conectado aos eventos reais.
+
+### 9.8 Multiplayer e serviços de rede
+
+A paridade de rede do Eidos inclui tela Host/Join, nome de jogador, códigos de sala, lobby e roster, confirmação de compatibilidade entre versões/mods, início pelo host, presença em campo por avatares, eventos compartilhados, mensagens de mods, troca de Pokémon/dados, sessões cooperativas, relay próprio com TLS, pausa coordenada e recuperação após desconexões.
+
+No Arkeon, cada função será mapeada para sistemas realmente existentes em Platinum. As experiências online prioritárias a pesquisar são as funções de comunicação originais do jogo, como sala/Union Room, troca e batalha. O relay independente não substituirá a lógica do jogo: ele transportará sessões, com validação de protocolo, autenticação do convite, limites de tamanho, proteção contra replay e telemetria sem dados privados. O modo offline deve continuar completo e não depender da disponibilidade do relay.
+
+### 9.9 Saves, sessão e integridade
+
+O conjunto de qualidades inclui múltiplos saves sem limite artificial baixo, novo jogo sem sobrescrever save existente, slots por perfil, dados separados para partidas multiplayer, manutenção automática de diretórios, recuperação de partidas interrompidas, backups, preservação de saves antigos e dados de mods isolados por slot. O changelog de desenvolvimento do Eidos descreve slots ilimitados e compactação automática; isso será tratado como referência de qualidade, não como implementação estável já publicada.
+
+Para Arkeon, o critério permanece mais rigoroso: validar blocos, checksums, cópia primária/backup e layout antes de escrever; persistir transacionalmente; conservar a versão anterior até a nova estar validada; e nunca mover/compactar saves sem journal ou plano de recuperação.
+
+### 9.10 Desempenho, robustez e ferramentas
+
+- Pacing consistente com o relógio do jogo; VSync e fast-forward não podem alterar acidentalmente o número de frames de simulação.
+- Se o render atrasar, permitir pular apenas apresentação quando seguro, não atualizar a lógica em velocidade incorreta.
+- Backend GPU com caminho de referência por software e fallback explícito se a inicialização ou a cena falhar.
+- Recuperação de perda de dispositivo, limites de memória e falhas de shader; uma cena 3D que falhar deve voltar ao modo seguro em vez de produzir tela preta.
+- Captura de tela, gravação curta opcional, logs estruturados e diagnóstico da fase de boot.
+- Editor próprio de pontos/câmeras de batalha, inspeção de recursos Nitro e preview local.
+- Testes de imagem com cenas sintéticas e comparação de pixels; testes de áudio por eventos e amostras; testes de entrada com scripts; testes de saves em cópias isoladas.
+- Build e smoke tests separados para Windows x64, Linux x64 e Android arm64; compatibilidade Android exige teste em dispositivo, não apenas linkagem.
+- Acessibilidade operacional: navegação sem mouse, escala de interface, feedback de foco/controle, mensagens claras e opções que não escondam falhas.
+
+## 10. Estado da referência e limites de interpretação
+
+A comparação desta revisão usa:
+- Eidos `main`: `c2722830678e742c6bc1db43b58476196ee89bf4`.
+- Última release publicada consultada: `v0.2.7`, publicada em 26/11/2026.
+- A seção `0.2.8` do changelog de `main` é tratada como trabalho em desenvolvimento, não como release estável.
+- Arkeon `main) no início desta atualização: `c0a475c1c1825eee5a4756fe10482ce6d67b7f22265b3c656101a4b51d89ef80`.
+
+O catálogo da referência foi baseado no README e nas documentações de configurações, temas, entrada, áudio, gráficos, launcher, mods, modos de desafio, multiplayer e changelog. Mudanças futuras do Eidos exigem nova revisão; não serão incorporadas automaticamente.
+
+## 11. Priorização de desenvolvimento no Arkeon
+
+A paridade total não deve inverter a ordem do projeto. As funcionalidades ficam organizadas em quatro níveis:
+
+1. **P0 — Jogo nativo confiável:** serviços ABI do caminho de boot, cache privado do cartucho, save íntegro, runtime/scheduler, cena de boot, 2D/3D, áudio e controles básicos. Sem isso, launcher, mods ou rede seriam apenas telas sem jogo.
+2. **P1 — Experiência de uso:** Dual Screen completo, janela/tela cheia, configurações persistentes, teclado/controle/toque, escalas, áudio, múltiplos perfis/saves e primeira versão de launcher.
+3. **P2 — Paridade avançada:** Remaster por cena, três temas originais, batalhas no mapa, opções visuais avançadas, ferramentas de câmeras e sistema de mods verificável.
+4. **P3 — Ecossistema:** modos de desafio, índice de mods, integrações externas, relay, co-op, trocas/batalhas online e distribuição de eventos.
+
+Cada item deve ser marcado como não iniciado, em desenvolvimento, parcialmente implementado, implementado e testado, experimental ou fora do escopo. Não se deve marcar uma categoria inteira como pronta quando apenas uma parte funciona.
