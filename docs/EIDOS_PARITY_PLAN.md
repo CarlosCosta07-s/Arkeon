@@ -49,7 +49,7 @@ macOS, iOS, Nintendo Switch e PlayStation Vita não são adicionados silenciosam
 
 ## 3. Estado verificado do Arkeon
 
-O repositório já contém uma base de formatos e runtime, mas ainda não inicia Pokémon Platinum como jogo nativo jogável. Em 02/12/2026, `NdsHeader::validate_platinum_image_layout` foi acrescentado ao crate `arkeon-nds-format` e ligado ao fluxo de abertura/diagnóstico do aplicativo. Valida identidade Platinum reconhecida, tamanho físico declarado, limites e comprimentos de FAT/FNT e tabelas de overlays. É uma verificação estrutural, não uma prova criptográfica de dump original; o instalador, a classificação verified/modified/damaged/unsupported e a extração ainda não usam um fluxo unificado.
+O repositório já contém uma base de formatos e runtime, mas ainda não inicia Pokémon Platinum como jogo nativo jogável. Em 02/12/2026, `NdsHeader::validate_platinum_image_layout` foi ligado ao diagnóstico e, em seguida, foi acrescentado `assess_platinum_image` ao crate `arkeon-cartridge`. A avaliação valida CRC/cabeçalho, identidade suportada, tamanho físico, FAT/FNT e tabelas de overlays; calcula SHA-1 em streaming; preserva a posição original do leitor; e retorna `Verified`, `ModifiedOrUnknown`, `Damaged` ou `Unsupported`. O CLI executa essa avaliação antes de abrir NitroFS. **O catálogo oficial de fingerprints permanece vazio**: por isso, uma imagem Platinum estruturalmente válida aparece como `ModifiedOrUnknown` até que um fingerprint tenha procedência e revisão auditadas. Isso não afirma que a ROM do usuário foi modificada. SHA-1 é usado aqui como identificador de arquivo legado, não como mecanismo moderno de autenticação. O fluxo completo de instalação, cópia privada, cache versionado, cancelamento e recuperação ainda está pendente.
 
 | Subsistema | Situação confirmada |
 | --- | --- |
@@ -70,6 +70,18 @@ O repositório já contém uma base de formatos e runtime, mas ainda não inicia
 | Build jogável e APK | Ainda não existem |
 
 Os testes de formatos, ABI e renderer não devem ser apresentados como prova de que o jogo já inicia ou pode ser concluído. O primeiro marco de integração continua sendo um boot visual reproduzível, com diagnósticos quando uma etapa falhar.
+
+### Avaliação estrutural e fingerprint do cartucho
+
+A implementação própria em `arkeon-cartridge::assess_platinum_image` foi adicionada e ligada ao CLI. O cálculo do SHA-1 é feito em fluxo com buffer limitado, sem carregar o cartucho inteiro na RAM; o cursor do leitor é restaurado ao terminar. Os fingerprints conhecidos são dados injetados pelo aplicativo e devem ser catalogados por código de jogo, revisão e digest, com origem verificável.
+
+Estados expostos:
+- `Verified`: código, revisão e digest exatos correspondem a uma entrada catalogada.
+- `ModifiedOrUnknown`: estrutura Platinum válida, mas sem fingerprint correspondente; não significa que a imagem esteja comprovadamente modificada.
+- `Damaged`: cabeçalho/CRC, tamanho ou estrutura NitroFS/overlay inválidos.
+- `Unsupported`: código de jogo não suportado pelo perfil atual.
+
+Não foi adicionado nenhum hash de ROM ao repositório. O catálogo continua vazio até que a procedência de cada fingerprint seja auditada; todos os testes usam imagens sintéticas inventadas. A implementação possui vetores de SHA-1 de bloco único e múltiplos blocos, além de casos para revisão incompatível, cartucho truncado, código não suportado e preservação do cursor. A avaliação não extrai dados, não grava em cache e não inicia o jogo. A próxima etapa do fluxo de instalação ainda deverá implementar consentimento antes da extração, destino privado, progresso, cancelamento, validação de saída e cache reconstruível fora do Git.
 
 ## 4. Catálogo de funcionalidades desejadas
 
