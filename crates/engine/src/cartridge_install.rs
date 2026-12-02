@@ -1118,9 +1118,9 @@ mod tests {
             Cursor::new(synthetic_platinum_rom()),
             directory.path(),
             &[],
-            |_| false,
+            |progress| progress.current_path.is_none(),
         )
-        .expect_err("cancelamento solicitado");
+        .expect_err("cancelamento durante a cópia");
         assert!(matches!(error, CartridgeInstallError::Cancelled));
         let remaining: Vec<_> = fs::read_dir(directory.path())
             .expect("listar raiz de cache")
