@@ -516,6 +516,21 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
         Ok(read_count)
     }
 
+    /// Lê uma faixa absoluta da imagem ROM, sem aplicar limites FAT ou VFS.
+    ///
+    /// A chamada compartilha o mesmo leitor serializado do NitroFS e não altera
+    /// posições de handles abertos; cada leitura de arquivo reposiciona o leitor
+    /// para seu próprio offset antes da transferência.
+    pub fn read_rom_image_range(
+        &self,
+        offset: u32,
+        destination: &mut [u8],
+    ) -> Result<(), HostFileSystemError> {
+        let mut state = self.lock();
+        state.nitrofs.read_image_range(offset, destination)?;
+        Ok(())
+    }
+
     /// Grava até o fim de um arquivo temporário em memória.
     ///
     /// Arquivos de cartucho são somente leitura. Arquivos em memória não podem
