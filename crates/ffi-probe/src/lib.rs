@@ -4,6 +4,7 @@
 //! Ele não contém nem substitui código de Pokémon Platinum.
 
 pub mod platinum_heap_init_abi;
+pub mod timer3_abi_probe;
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
