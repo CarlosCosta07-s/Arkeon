@@ -510,7 +510,9 @@ mod tests {
         truncated.truncate(0x300);
         let mut reader = Cursor::new(truncated);
         assert_eq!(
-            assess_platinum_image(&mut reader, &[]).expect("avaliação").verdict(),
+            assess_platinum_image(&mut reader, &[])
+                .expect("avaliação")
+                .verdict(),
             CartridgeVerdict::Damaged
         );
     }
