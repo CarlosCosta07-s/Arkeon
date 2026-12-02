@@ -191,6 +191,33 @@ impl<'reader, 'guest, R: Read + Seek + Send> NitroFsGuestContext<'reader, 'guest
         })??)
     }
 
+    /// Abre uma faixa ROM no FSFile guest usando FS_OpenFileDirect.
+    ///
+    /// A operação aceita somente o token do archive ROM principal desta sessão.
+    /// O File ID hint continua no wire mesmo quando a busca FAT usa fallback.
+    pub fn open_file_direct(
+        &mut self,
+        file_address: GuestAddress,
+        archive_token: GuestArchiveToken,
+        image_top: u32,
+        image_bottom: u32,
+        file_index: u32,
+    ) -> Result<bool, NitroFsGuestContextError> {
+        let session = &self.session;
+        let memory = &mut self.memory;
+        Ok(session.with_guest_files(|runtime| {
+            GuestNitroFsFileBridge::open_file_direct(
+                runtime,
+                memory,
+                file_address,
+                archive_token.get(),
+                image_top,
+                image_bottom,
+                file_index,
+            )
+        })??)
+    }
+
     /// Lê bytes de um arquivo para uma faixa mapeada no espaço guest.
     pub fn read_file(
         &mut self,
@@ -401,6 +428,24 @@ mod tests {
             4
         );
         context.close_file(file_address).expect("fechar FSFile");
+
+        assert!(context
+            .open_file_direct(file_address, token, 0x201, 0x204, u32::MAX)
+            .expect("abrir janela guest por FS_OpenFileDirect"));
+        assert_eq!(context.get_length(file_address).unwrap(), 3);
+        assert_eq!(context.get_position(file_address).unwrap(), 0);
+        assert_eq!(context.read_file(file_address, buffer_address, 3).unwrap(), 3);
+        let mut direct_bytes = [0_u8; 3];
+        context
+            .memory()
+            .read(buffer_address, &mut direct_bytes)
+            .unwrap();
+        assert_eq!(&direct_bytes, b"ATA");
+        context.close_file(file_address).expect("fechar janela direta");
+
+        assert!(!context
+            .open_file_direct(file_address, GuestArchiveToken::new(0x0200_1004).unwrap(), 0x200, 0x204, 0)
+            .expect("archive diferente deve resultar false"));
         context.unregister_main_rom().expect("desregistrar archive");
     }
 }
