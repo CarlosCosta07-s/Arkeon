@@ -533,9 +533,7 @@ mod tests {
             .unwrap();
 
         // Um pouco além do instante correspondente ao tick 35.
-        let at_tick_35 = u64::try_from(
-            crate::os_tick::ds_ticks_to_elapsed_nanos(35) + 1
-        ).unwrap();
+        let at_tick_35 = u64::try_from(crate::os_tick::ds_ticks_to_elapsed_nanos(35) + 1).unwrap();
         let events = runtime.poll_due_alarms(at_tick_35).unwrap();
 
         assert_eq!(events.len(), 1);
