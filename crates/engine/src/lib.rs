@@ -8,6 +8,7 @@ pub mod display_layout;
 pub mod frame_clock;
 pub mod frame_driver;
 pub mod frame_pacer;
+pub mod host_fs;
 pub mod os_irq_ffi;
 pub mod os_tick;
 pub mod os_tick_ffi;
