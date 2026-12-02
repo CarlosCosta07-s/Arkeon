@@ -73,3 +73,39 @@ uint32_t arkeon_os_irq_probe_get_vblank_count(void)
 {
     return OS_GetVBlankCount();
 }
+
+
+uint32_t arkeon_os_irq_probe_get_mask(void)
+{
+    return OS_GetIrqMask();
+}
+
+uint32_t arkeon_os_irq_probe_set_mask(uint32_t mask)
+{
+    return OS_SetIrqMask(mask);
+}
+
+uint32_t arkeon_os_irq_probe_enable_mask(uint32_t mask)
+{
+    return OS_EnableIrqMask(mask);
+}
+
+uint32_t arkeon_os_irq_probe_disable_mask(uint32_t mask)
+{
+    return OS_DisableIrqMask(mask);
+}
+
+int32_t arkeon_os_irq_probe_enable_master(void)
+{
+    return OS_EnableIrq();
+}
+
+int32_t arkeon_os_irq_probe_disable_master(void)
+{
+    return OS_DisableIrq();
+}
+
+int32_t arkeon_os_irq_probe_restore_master(int32_t enable)
+{
+    return OS_RestoreIrq(enable);
+}
