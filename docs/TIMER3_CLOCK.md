@@ -29,6 +29,20 @@ O `GameRuntime` possui uma instância independente desse relógio e expõe `star
 
 As conversões host `ticks_to_milliseconds` e `ticks_to_seconds` usam aritmética inteira de 128 bits e a razão `33_513_982 / 64`, arredondando para baixo. A equivalência bit a bit com `OS_TicksToMilliSeconds` e `OS_TicksToSeconds` ainda precisa ser confirmada por um probe C; não se declara compatibilidade de ABI nesta etapa.
 
+## Verificação C/Rust
+
+O crate `arkeon-ffi-probe` agora compila uma fixture C independente em `src/timer3_abi_probe.c` e a expõe por `timer3_abi_probe` no lado Rust. Os testes verificam:
+
+- largura dos tipos inteiros fixos usados na chamada (`uint64_t`/`u64` e `uint16_t`/`u16`);
+- retorno C de timestamp de 64 bits;
+- composição `(high & 0x0000FFFFFFFFFFFF) << 16 | low`;
+- extração C da parte alta e da parte baixa;
+- igualdade entre a composição C e timestamps amostrados pelo `Timer3Clock`, inclusive depois de cruzar o limite de 16 bits.
+
+A fixture é uma implementação de teste original baseada na expressão visível em `CalculateCurrentTimestamp`; ela não importa headers nem binários do NitroSDK. Ela não verifica o registrador de IRQ pendente, o bloqueio/restauração de interrupções, a instalação do handler ou o ABI oficial de `Timer_Start`/`Timer_GetCurrentTimestamp`.
+
+As macros do SDK para conversão de ticks são documentadas como macros com cálculo interno de 64 bits nas variantes sem sufixo `32`, mas a fórmula exata/ordem de operações precisa ser confirmada a partir dos headers/compilador de referência antes de substituir as conversões host ou afirmar equivalência binária. Portanto, os métodos host de conversão permanecem aproximações matemáticas documentadas, não um contrato NitroSDK confirmado.
+
 ## Testes
 
 A suíte cobre:
@@ -48,9 +62,9 @@ O modelo usa tempo monotônico do host para calcular o valor lógico; não cria 
 
 Ainda faltam:
 
-1. probe C das assinaturas e do arredondamento das funções de conversão do SDK;
+1. probe de referência para a fórmula/ordem de operações e arredondamento das macros de conversão do SDK;
 2. símbolos ABI C de `Timer_Start`, `Timer_GetCurrentTimestamp`, `Timer_TicksToMilliSeconds` e `Timer_TicksToSeconds`;
-3. integração do produtor real de IRQ Timer 3 com o serviço de interrupções da plataforma;
+3. validação C do ajuste de overflow quando a flag IRQ está pendente, além da integração do produtor real de IRQ Timer 3;
 4. validação da origem e da semântica durante pausa/retomada no ciclo de vida real do jogo.
 
 Nenhuma ROM, firmware, save ou dado extraído é necessário para estes testes.
