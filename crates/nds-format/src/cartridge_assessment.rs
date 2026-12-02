@@ -386,8 +386,10 @@ impl Sha1 {
 
 fn compress(state: &mut [u32; 5], block: &[u8; BLOCK]) {
     let mut words = [0_u32; 80];
-    for (index, chunk) in block.chunks_exact(4).enumerate() {
-        words[index] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    let (chunks, remainder) = block.as_chunks::<4>();
+    debug_assert!(remainder.is_empty());
+    for (index, chunk) in chunks.iter().enumerate() {
+        words[index] = u32::from_be_bytes(*chunk);
     }
     for index in 16..80 {
         words[index] =
@@ -465,6 +467,15 @@ mod tests {
         assert_eq!(
             digest(b"abc").to_hex(),
             "a9993e364706816aba3e25717850c26c9cd0d89d"
+        );
+    }
+
+    #[test]
+    fn sha1_matches_standard_multiblock_test_vector() {
+        let input = vec![b'a'; 1_000_000];
+        assert_eq!(
+            digest(&input).to_hex(),
+            "34aa973cd4c4daa4f61eeb2bdbad27316534016f"
         );
     }
 
