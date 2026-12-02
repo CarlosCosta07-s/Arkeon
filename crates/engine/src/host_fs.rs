@@ -82,6 +82,8 @@ pub enum HostFileSystemError {
     HandleTableExhausted,
     /// Um arquivo em memória excede o intervalo de 32 bits do contrato DS.
     MemoryFileTooLarge(usize),
+    /// Tentativa de gravar em um arquivo originado do cartucho.
+    ReadOnlyFile,
     /// Um erro ocorreu ao consultar ou ler o cartucho.
     NitroFs(NitroFsError),
 }
@@ -111,6 +113,7 @@ impl Display for HostFileSystemError {
             Self::MemoryFileTooLarge(size) => {
                 write!(formatter, "arquivo em memória excede o limite de 32 bits: {size} bytes")
             }
+            Self::ReadOnlyFile => formatter.write_str("arquivo do cartucho é somente leitura"),
             Self::NitroFs(error) => write!(formatter, "erro NitroFS: {error}"),
         }
     }
@@ -137,7 +140,7 @@ enum FileSource {
         file_id: u16,
         base_offset: u32,
     },
-    Memory(Arc<[u8]>),
+    Memory(Arc<Mutex<Vec<u8>>>),
 }
 
 struct OpenFile {
@@ -247,21 +250,21 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
         )
     }
 
-    /// Abre um buffer hospedeiro como arquivo somente leitura.
+    /// Abre um buffer hospedeiro como arquivo temporário de tamanho fixo.
     ///
-    /// O proprietário do buffer é mantido vivo pelo handle até close.
+    /// O buffer é mantido vivo pelo handle e aceita leitura e escrita até o
+    /// tamanho original. Ele é liberado depois que o último handle for fechado.
     pub fn open_memory_file(
         &self,
-        bytes: impl Into<Arc<[u8]>>,
+        bytes: Vec<u8>,
     ) -> Result<HostFileHandle, HostFileSystemError> {
-        let bytes = bytes.into();
         let length = u32::try_from(bytes.len())
             .map_err(|_| HostFileSystemError::MemoryFileTooLarge(bytes.len()))?;
         let mut state = self.lock();
         Self::insert_file(
             &mut state,
             OpenFile {
-                source: FileSource::Memory(bytes),
+                source: FileSource::Memory(Arc::new(Mutex::new(bytes))),
                 length,
                 position: 0,
             },
@@ -302,9 +305,12 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
                 )?
             }
             FileSource::Memory(bytes) => {
+                let memory = bytes
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
                 let start = usize::try_from(position).expect("posição u32 cabe em usize");
                 let end = start + bytes_to_read;
-                destination[..bytes_to_read].copy_from_slice(&bytes[start..end]);
+                destination[..bytes_to_read].copy_from_slice(&memory[start..end]);
                 bytes_to_read
             }
         };
@@ -317,6 +323,53 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
             )
             .ok_or(HostFileSystemError::InvalidHandle)?;
         Ok(read_count)
+    }
+
+    /// Grava até o fim de um arquivo temporário em memória.
+    ///
+    /// Arquivos de cartucho são somente leitura. Arquivos em memória não podem
+    /// crescer: a operação retorna uma gravação curta quando chega ao tamanho
+    /// original do buffer.
+    pub fn write(
+        &self,
+        handle: HostFileHandle,
+        source: &[u8],
+    ) -> Result<usize, HostFileSystemError> {
+        let mut state = self.lock();
+        let (file_source, length, position) = {
+            let file = Self::file_mut(&mut state, handle)?;
+            (file.source.clone(), file.length, file.position)
+        };
+
+        let FileSource::Memory(memory) = file_source else {
+            return Err(HostFileSystemError::ReadOnlyFile);
+        };
+
+        let remaining = length - position;
+        let max_write = usize::try_from(remaining).expect("tamanho u32 cabe em usize");
+        let bytes_to_write = source.len().min(max_write);
+        if bytes_to_write == 0 {
+            return Ok(0);
+        }
+
+        let start = usize::try_from(position).expect("posição u32 cabe em usize");
+        let end = start + bytes_to_write;
+        {
+            let mut memory = memory
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            memory[start..end].copy_from_slice(&source[..bytes_to_write]);
+        }
+
+        let file = Self::file_mut(&mut state, handle)?;
+        file.position = file
+            .position
+            .checked_add(
+                u32::try_from(bytes_to_write)
+                    .map_err(|_| HostFileSystemError::InvalidHandle)?,
+            )
+            .ok_or(HostFileSystemError::InvalidHandle)?;
+        Ok(bytes_to_write)
     }
 
     /// Move o cursor para uma posição válida entre o início e o fim do arquivo.
@@ -557,16 +610,41 @@ mod tests {
     #[test]
     fn memory_files_keep_the_buffer_alive_and_have_independent_positions() {
         let fs = service();
-        let bytes = Arc::<[u8]>::from(&b"temporary"[..]);
         let handle = fs
-            .open_memory_file(Arc::clone(&bytes))
+            .open_memory_file(b"temporary".to_vec())
             .expect("abrir buffer");
-        drop(bytes);
 
         let mut prefix = [0; 4];
         assert_eq!(fs.read(handle, &mut prefix).unwrap(), 4);
         assert_eq!(&prefix, b"temp");
         assert_eq!(fs.file_length(handle).unwrap(), 9);
+    }
+
+    #[test]
+    fn memory_files_accept_bounded_writes_and_keep_a_fixed_length() {
+        let fs = service();
+        let handle = fs
+            .open_memory_file(b"temporary".to_vec())
+            .expect("abrir buffer");
+        assert_eq!(fs.seek(handle, 4, FileSeekOrigin::Start).unwrap(), 4);
+        assert_eq!(fs.write(handle, b"XYZZZ!").unwrap(), 5);
+        assert_eq!(fs.file_position(handle).unwrap(), 9);
+        assert_eq!(fs.file_length(handle).unwrap(), 9);
+
+        assert_eq!(fs.seek(handle, 0, FileSeekOrigin::Start).unwrap(), 0);
+        let mut all = [0; 9];
+        assert_eq!(fs.read(handle, &mut all).unwrap(), 9);
+        assert_eq!(&all, b"tempXYZZZ");
+    }
+
+    #[test]
+    fn cartridge_files_reject_writes() {
+        let fs = service();
+        let handle = fs.open_file_id(0).expect("abrir entrada FAT");
+        assert!(matches!(
+            fs.write(handle, b"changed"),
+            Err(HostFileSystemError::ReadOnlyFile)
+        ));
     }
 
     #[test]
