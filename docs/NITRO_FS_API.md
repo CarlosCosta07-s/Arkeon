@@ -248,14 +248,14 @@ O helper wire `FS_GetAttachedArchive` atualmente converte o token u32 em ponteir
 
 - executar o probe opcional contra o checkout NitroSDK local na revisão fixada e comparar o modelo wire do Arkeon;
 - ligar a FFI nativa a `NitroFsGuestContext`, traduzindo ponteiros C nativos para objetos/slices validados e resolvendo `FSFile.arc`/FSFileID pelo registry sem casts de token para ponteiros reais;
-- exportar e implementar FS_InitFile, FS_OpenFile, FS_OpenFileFast, FS_OpenFileDirect, FS_ReadFile, FS_WriteFile, FS_SeekFile, FS_GetLength, FS_GetPosition e FS_CloseFile;
+- exportar os símbolos C NitroSDK FS_InitFile, FS_OpenFile, FS_OpenFileFast, FS_OpenFileDirect, FS_ReadFile, FS_WriteFile, FS_SeekFile, FS_GetLength, FS_GetPosition e FS_CloseFile; as transições Rust guest de open/read/seek/close já estão implementadas para o ROM principal;
 - criar o objeto guest `FSArchive` do archive `rom`, ligar seus campos FAT/FNT/tabela ao handle Main Arena e resolver os tokens `FSFile.arc`/ `FSFileID.arc`;
 - implementar o caminho assíncrono usado pelos overlays e sua espera conforme Nitro OS;
 - conectar o serviço ao VFS privado/mods quando essa camada existir;
 - sincronizar o `FsFileWire` mapeado em memória guest com o `NitroFsFileRegistry` (status, comando, resultado, extensão e cursor) em transições de open/read/seek/close;
 - criar o contexto C de FS Nitro ligado a uma única `NitroFsArchiveSession`, de modo que os símbolos exportados usem `with_guest_files` e a memória guest viva do runtime;
 - exportar a borda C original para `FS_InitFile`, `FS_OpenFile`, `FS_OpenFileFast`, `FS_ReadFile`, `FS_SeekFile`, `FS_GetLength`, `FS_GetPosition` e `FS_CloseFile`, mapeando `Result` para BOOL/`s32` conforme cada assinatura e preservando tokens guest opacos;
-- implementar `FS_OpenFileDirect` público, escrita/arquivo em memória, estado ocupado/cancelamento, archives arbitrários, filas de comando e I/O assíncrono usado por overlays;
+- implementar escrita/arquivo em memória, estado ocupado/cancelamento, archives arbitrários, filas de comando e I/O assíncrono usado por overlays;
 - manter a validação Windows/Linux/Android arm64 verde a cada etapa.
 
 A implementação nesta etapa é código novo do Arkeon. Eidos é a referência de comportamento, não fonte de código, assets ou subsistemas.
