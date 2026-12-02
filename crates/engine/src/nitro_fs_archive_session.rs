@@ -662,6 +662,21 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         Ok(())
     }
 
+    /// Lê uma faixa absoluta do cartucho enquanto mantém o archive ROM leased.
+    ///
+    /// Este é o backend síncrono candidato aos callbacks de leitura do
+    /// FSArchive ROM. Não escreve tokens/callbacks no wire, não altera cursores
+    /// FSFile e não marca o archive como LOADED.
+    pub fn read_main_rom_image_range(
+        &self,
+        offset: u32,
+        destination: &mut [u8],
+    ) -> Result<(), NitroFsArchiveSessionError> {
+        let _lease = self.acquire_main_rom()?;
+        self.runtime.read_rom_image_range(offset, destination)?;
+        Ok(())
+    }
+
     /// Adquire um lease explícito para uma operação que usa o archive ROM.
     pub fn acquire_main_rom(&self) -> Result<FsArchiveLease, NitroFsArchiveSessionError> {
         let token = self
@@ -1009,6 +1024,55 @@ mod tests {
                 ..FsArchiveWire::default()
             }
         );
+    }
+
+    #[test]
+    fn raw_main_rom_reads_are_leased_and_do_not_disturb_open_file_cursors() {
+        use crate::nitro_fs_file_registry::FsFileAddress;
+
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let file = FsFileAddress::new(0x0300_1000).unwrap();
+
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+        session
+            .with_files(|files| {
+                files.init_file(file).unwrap();
+                files.open_file(file, "ROM:/A.B").unwrap();
+            })
+            .unwrap();
+
+        let mut raw_bytes = [0_u8; 4];
+        session
+            .read_main_rom_image_range(0x200, &mut raw_bytes)
+            .expect("ler payload por offset absoluto");
+        assert_eq!(&raw_bytes, b"DATA");
+
+        let mut file_bytes = [0_u8; 4];
+        session
+            .with_files(|files| {
+                assert_eq!(files.read_file(file, &mut file_bytes, 4).unwrap(), 4);
+            })
+            .unwrap();
+        assert_eq!(&file_bytes, b"DATA");
+
+        let mut invalid = [0xA5_u8; 4];
+        assert!(
+            session
+                .read_main_rom_image_range(0x202, &mut invalid)
+                .is_err()
+        );
+        assert_eq!(invalid, [0xA5; 4]);
+        assert!(matches!(
+            session.unregister_main_rom(),
+            Err(NitroFsArchiveSessionError::OpenFilesRemain { count: 1 })
+        ));
+
+        session
+            .with_files(|files| files.close_file(file).unwrap())
+            .unwrap();
+        session.unregister_main_rom().unwrap();
     }
 
     #[test]
