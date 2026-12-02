@@ -7,8 +7,8 @@
 //! registradores do DS e não reproduz o scheduler Nitro.
 //! A espera usa uma Condvar hospedeira e bloqueia a thread chamadora.
 
-use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
 
@@ -209,10 +209,7 @@ pub extern "C" fn OS_InitIrqTable() {
 /// An empty mask is ignored. Passing None clears the selected host entries.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn OS_SetIrqFunction(
-    intr_bit: u32,
-    function: Option<OsIrqFunction>,
-) {
+pub extern "C" fn OS_SetIrqFunction(intr_bit: u32, function: Option<OsIrqFunction>) {
     if intr_bit == 0 {
         return;
     }
