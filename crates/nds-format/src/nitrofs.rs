@@ -1284,7 +1284,7 @@ mod tests {
         assert_eq!(payload.bytes(), b"DATA");
         assert!(!payload.was_decompressed());
         assert!(payload.matches_declared_ram_size());
-        assert!(!payload.requires_hash_verification());
+        assert!(!payload.requires_authentication());
     }
 
     #[test]
@@ -1328,6 +1328,20 @@ mod tests {
                 requested: 20,
                 maximum: 19,
             }))
+        ));
+    }
+
+    #[test]
+    fn rejects_overlay_read_length_larger_than_the_fat_extent() {
+        let mut fs = NitroFs::open(Cursor::new(synthetic_overlay_rom(0, 0x210, 32)))
+            .expect("cartucho sintético");
+        assert!(matches!(
+            fs.read_overlay_payload(OverlayProcessor::Arm9, 5, 512, 512),
+            Err(NitroFsError::OverlayStoredSizeExceedsFat {
+                overlay_id: 5,
+                requested_size: 0x100,
+                fat_size: 4,
+            })
         ));
     }
 
