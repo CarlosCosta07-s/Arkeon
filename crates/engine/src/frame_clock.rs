@@ -1,14 +1,13 @@
-//! Relógio determinístico do Nintendo DS dirigido pelo ciclo de frames.
+//! Relógio determinístico de frames e limites de VBlank do Nintendo DS.
 //!
-//! O tick do OS do DS é o clock do sistema dividido por 64. Em vez de ler o
-//! relógio do host, o Arkeon avança o tick a cada frame, de modo que a
-//! diferença de ticks medida pelo jogo seja a mesma em uma execução pausada,
-//! acelerada ou sem janela.
+//! Este relógio avança somente quando o runtime confirma a conclusão de um
+//! frame. Ele é apropriado para contar frames e manter o tick nominal nos
+//! limites de VBlank; não substitui o contador monotônico intra-frame de
+//! `OS_GetTick`. Para timeouts, espera ocupada e leitura sub-frame, use
+//! `arkeon_engine::os_tick::OsTickClock`, alimentado pela camada de plataforma.
 //!
 //! Esta implementação foi escrita pelo Arkeon a partir dos fatos de hardware
-//! (clock de sistema e duração do frame). O modelo de "relógio derivado do loop
-//! de frames" segue a arquitetura documentada do Eidos (MIT); nenhum código foi
-//! copiado.
+//! (clock de sistema e duração do frame).
 
 /// Frequência do clock do sistema do DS, em Hz.
 pub const SYSTEM_CLOCK_HZ: u64 = 33_513_982;
@@ -34,7 +33,6 @@ pub struct FrameClock {
     frame: u64,
     tick: u64,
     remainder: u64,
-    reads_this_frame: u64,
 }
 
 impl FrameClock {
@@ -45,7 +43,6 @@ impl FrameClock {
             frame: 0,
             tick: 0,
             remainder: 0,
-            reads_this_frame: 0,
         }
     }
 
@@ -58,7 +55,6 @@ impl FrameClock {
             self.remainder -= TICK_DIVISOR;
             self.tick = self.tick.saturating_add(1);
         }
-        self.reads_this_frame = 0;
     }
 
     /// Frames concluídos desde a criação.
@@ -73,18 +69,16 @@ impl FrameClock {
         self.tick
     }
 
-    /// Lê o tick como o jogo faz em `OS_GetTick`.
+    /// Retorna o snapshot do tick no limite de frame atual.
     ///
-    /// Dentro de um mesmo frame o relógio ficaria parado e uma espera ocupada
-    /// por tempo nunca terminaria. Cada leitura adicional no mesmo frame avança
-    /// um tick, sem nunca alcançar a contagem do frame seguinte. A primeira
-    /// leitura de um frame devolve exatamente a contagem do frame.
-    pub fn read_tick(&mut self) -> u64 {
-        let value = self.tick.saturating_add(self.reads_this_frame);
-        if self.reads_this_frame < WHOLE_TICKS_PER_FRAME - 1 {
-            self.reads_this_frame += 1;
-        }
-        value
+    /// # Nota
+    ///
+    /// Este valor só muda em `advance_frame`. Não o use em loops de espera ou
+    /// timeouts intra-frame; esses caminhos precisam de `OsTickClock`.
+    #[must_use]
+    #[deprecated(note = "use OsTickClock for monotonic intra-frame OS tick samples")]
+    pub const fn read_tick(&self) -> u64 {
+        self.tick
     }
 }
 
@@ -159,51 +153,14 @@ mod tests {
     }
 
     #[test]
-    fn read_tick_first_read_is_frame_count() {
+    fn frame_tick_changes_only_when_a_new_frame_is_advanced() {
         let mut clock = FrameClock::new();
+        assert_eq!(clock.tick(), 0);
         clock.advance_frame();
-        assert_eq!(clock.read_tick(), clock.tick());
-    }
-
-    #[test]
-    fn read_tick_progresses_within_frame_and_never_reaches_next_frame() {
-        let mut clock = FrameClock::new();
+        let frame_tick = clock.tick();
+        assert_eq!(clock.tick(), frame_tick);
         clock.advance_frame();
-        let base = clock.tick();
-        let mut previous = clock.read_tick();
-        for _ in 0..50_000 {
-            let value = clock.read_tick();
-            assert!(value >= previous);
-            previous = value;
-        }
-        let mut next = clock;
-        next.advance_frame();
-        assert!(previous < next.tick());
-        assert_eq!(previous, base + WHOLE_TICKS_PER_FRAME - 1);
-    }
-
-    #[test]
-    fn busy_wait_of_sixty_microseconds_terminates() {
-        // CARD_SPI espera ~60 us (~31 ticks) entre comandos.
-        let mut clock = FrameClock::new();
-        clock.advance_frame();
-        let start = clock.read_tick();
-        let mut reads = 0;
-        while clock.read_tick() - start < 31 {
-            reads += 1;
-            assert!(reads < 1000, "espera ocupada não terminou");
-        }
-    }
-
-    #[test]
-    fn advance_resets_in_frame_reads() {
-        let mut clock = FrameClock::new();
-        clock.advance_frame();
-        for _ in 0..10 {
-            clock.read_tick();
-        }
-        clock.advance_frame();
-        assert_eq!(clock.read_tick(), clock.tick());
+        assert!(clock.tick() > frame_tick);
     }
 
     #[test]
