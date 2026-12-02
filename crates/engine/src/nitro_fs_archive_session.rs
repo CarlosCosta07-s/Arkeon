@@ -482,11 +482,6 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         }
     }
 
-    /// Snapshot do layout FAT/FNT original do archive ROM registrado.
-    ///
-    /// A leitura mantém um lease durante a consulta dos metadados. Os offsets
-    /// apontam para a imagem de cartucho; não são as posições da cópia alinhada
-    /// que FS_LoadTable escreve no buffer do jogo.
     /// Preenche os campos de imagem do FSArchive wire com FAT/FNT do cartucho.
     ///
     /// Espelha somente os campos escalares de FS_LoadArchive: base zero,
@@ -544,6 +539,11 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         Ok(layout)
     }
 
+    /// Snapshot do layout FAT/FNT original do archive ROM registrado.
+    ///
+    /// A leitura mantém um lease durante a consulta dos metadados. Os offsets
+    /// apontam para a imagem de cartucho; não são as posições da cópia alinhada
+    /// que FS_LoadTable escreve no buffer do jogo.
     pub fn main_rom_image_layout(
         &self,
     ) -> Result<NitroFsArchiveImageLayout, NitroFsArchiveSessionError> {
