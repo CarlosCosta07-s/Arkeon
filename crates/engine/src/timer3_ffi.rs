@@ -48,8 +48,7 @@ impl GlobalTimer3 {
 
     fn poll_irq_at(&mut self, monotonic_nanos: u64) -> Result<bool, Timer3ClockError> {
         let timestamp = self.clock.sample(monotonic_nanos)?;
-        self.overflow_tracker.observe(timestamp >> 16);
-        if !self.overflow_tracker.is_pending() {
+        if !self.overflow_tracker.observe(timestamp >> 16) {
             return Ok(false);
         }
 
