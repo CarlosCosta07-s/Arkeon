@@ -15,6 +15,8 @@ use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
 static HOST_IRQ_QUEUE: OnceLock<IrqWaitQueue> = OnceLock::new();
 static CLEAR_WAIT_CALLS: [AtomicU64; 32] = [const { AtomicU64::new(0) }; 32];
 static HOST_VBLANK_COUNT: AtomicU32 = AtomicU32::new(0);
+static HOST_ENABLED_IRQ_MASK: AtomicU32 = AtomicU32::new(0);
+static HOST_IRQ_MASTER_ENABLED: AtomicU32 = AtomicU32::new(0);
 static INVALID_CALLS: AtomicU64 = AtomicU64::new(0);
 
 /// Máscara NitroSDK do evento VBlank (bit 0 da IE/IF do Nintendo DS).
@@ -124,6 +126,56 @@ pub fn invalid_host_irq_call_count() -> u64 {
     INVALID_CALLS.load(Ordering::Relaxed)
 }
 
+/// Obtém a máscara IE habilitada no estado hospedeiro.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetIrqMask() -> u32 {
+    HOST_ENABLED_IRQ_MASK.load(Ordering::Acquire)
+}
+
+/// Substitui a máscara IE inteira e retorna o valor anterior.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_SetIrqMask(intr: u32) -> u32 {
+    HOST_ENABLED_IRQ_MASK.swap(intr, Ordering::AcqRel)
+}
+
+/// Habilita os bits IE solicitados e retorna a máscara anterior.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_EnableIrqMask(intr: u32) -> u32 {
+    HOST_ENABLED_IRQ_MASK.fetch_or(intr, Ordering::AcqRel)
+}
+
+/// Desabilita os bits IE solicitados e retorna a máscara anterior.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_DisableIrqMask(intr: u32) -> u32 {
+    HOST_ENABLED_IRQ_MASK.fetch_and(!intr, Ordering::AcqRel)
+}
+
+/// Habilita o master enable IME e retorna seu estado anterior como BOOL.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_EnableIrq() -> i32 {
+    HOST_IRQ_MASTER_ENABLED.swap(1, Ordering::AcqRel) as i32
+}
+
+/// Desabilita o master enable IME e retorna seu estado anterior como BOOL.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_DisableIrq() -> i32 {
+    HOST_IRQ_MASTER_ENABLED.swap(0, Ordering::AcqRel) as i32
+}
+
+/// Restaura o estado IME solicitado e retorna o estado que estava ativo.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_RestoreIrq(enable: i32) -> i32 {
+    HOST_IRQ_MASTER_ENABLED
+        .swap(u32::from(enable != 0), Ordering::AcqRel) as i32
+}
+
 /// Retorna o contador global de VBlank do host.
 ///
 /// O valor avança quando o adaptador entrega VBlank por GameRuntime.
@@ -188,6 +240,8 @@ mod tests {
     use super::{
         clear_host_irq_check_flags, get_host_irq_check_flags, host_irq_clear_wait_call_count,
         pending_host_irq_check_flags, signal_host_irq_check_flag, wait_host_irq,
+        OS_DisableIrq, OS_DisableIrqMask, OS_EnableIrq, OS_EnableIrqMask, OS_GetIrqMask,
+        OS_RestoreIrq, OS_SetIrqMask,
     };
     use arkeon_ds_services::IrqMask;
     use std::thread;
@@ -246,6 +300,32 @@ mod tests {
         );
 
         clear_host_irq_check_flags(second).unwrap();
+    }
+
+    #[test]
+    fn irq_mask_exports_return_previous_values_and_update_selected_bits() {
+        let marker = 1 << 31;
+        let initial = super::OS_GetIrqMask();
+
+        assert_eq!(super::OS_DisableIrqMask(marker), initial);
+        let after_disable = initial & !marker;
+        assert_eq!(super::OS_GetIrqMask(), after_disable);
+
+        assert_eq!(super::OS_EnableIrqMask(marker), after_disable);
+        let after_enable = after_disable | marker;
+        assert_eq!(super::OS_GetIrqMask(), after_enable);
+
+        assert_eq!(super::OS_SetIrqMask(initial), after_enable);
+        assert_eq!(super::OS_GetIrqMask(), initial);
+    }
+
+    #[test]
+    fn irq_master_exports_restore_the_previous_ime_state() {
+        let initial = super::OS_DisableIrq();
+
+        assert_eq!(super::OS_EnableIrq(), 0);
+        assert_eq!(super::OS_DisableIrq(), 1);
+        assert_eq!(super::OS_RestoreIrq(initial), 0);
     }
 
     #[test]
