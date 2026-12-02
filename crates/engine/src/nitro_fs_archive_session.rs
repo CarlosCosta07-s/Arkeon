@@ -916,7 +916,7 @@ mod tests {
             FS_ARCHIVE_FLAG_REGISTER
         );
 
-        assert_eq!(session.unregister_main_rom_wire(&mut memory), Ok(binding));
+        assert_eq!(session.unregister_main_rom_wire(&mut memory).unwrap(), binding);
         assert!(matches!(
             registry.resolve(token),
             Err(FsArchiveRegistryError::ArchiveNotRegistered)
@@ -932,6 +932,8 @@ mod tests {
 
     #[test]
     fn unregister_main_rom_wire_refuses_to_release_an_open_archive() {
+        use arkeon_pokeplatinum::FS_ARCHIVE_FLAG_REGISTER;
+
         use crate::guest_memory::{GuestAddress, GuestMemoryMap};
 
         let (mut session, _) = session();
