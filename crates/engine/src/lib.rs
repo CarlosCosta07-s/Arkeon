@@ -7,6 +7,7 @@ pub mod alarm;
 pub mod display_layout;
 pub mod frame_clock;
 pub mod os_tick;
+pub mod os_tick_ffi;
 pub mod timer3;
 
 use std::error::Error;
