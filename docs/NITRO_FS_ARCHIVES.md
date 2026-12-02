@@ -28,7 +28,7 @@ Módulo: `arkeon_engine::nitro_fs_archive_registry`.
 
 `unregister_main_rom(token, session_key)` remove o binding lógico apenas quando a chave confere e não existem leases ativos. A chamada não altera memória guest.
 
-Na sessão composta, `register_main_rom_wire(token, memory)` registra o binding e grava em uma região `GuestMemoryMap` um FSArchive zerado com nome `rom` e flag `REGISTER`. Se o intervalo guest for inválido, o binding recém-criado é removido. `unregister_main_rom_wire(memory)` valida a estrutura, exige ausência de arquivos/leases/tabelas em uso, limpa nome/links/flag e remove o binding; se o registry recusar a remoção, restaura o wire anterior. Nenhuma dessas operações reserva Main Arena ou implementa a lista global interna do NitroSDK.
+Na sessão composta, `register_main_rom_wire(token, memory)` registra o binding e grava em uma região `GuestMemoryMap` um FSArchive zerado com nome `rom` e flag `REGISTER`. Se o intervalo guest for inválido, o binding recém-criado é removido. `configure_main_rom_wire_image(memory)` preenche base zero, offsets/tamanhos de origem FAT/FNT e os backups correspondentes a partir do header validado do cartucho. Esse passo não instala callbacks, não marca `LOADED` nem `TABLE_LOAD`, e recusa um wire já carregado ou com tabelas em memória. `unregister_main_rom_wire(memory)` valida a estrutura, exige ausência de arquivos/leases/tabelas em uso, limpa nome/links/flag e remove o binding; se o registry recusar a remoção, restaura o wire anterior. Nenhuma dessas operações reserva Main Arena ou implementa a lista global interna do NitroSDK.
 
 ### Garantias
 
@@ -76,7 +76,7 @@ Essa fatia fornece a representação e conversão Rust↔wire, não exporta aind
 
 ## O que ainda não está conectado
 
-O registry está associado ao `NitroFsArchiveSession` e a sessão já emite IDs Rust de caminho/FAT vinculados ao token guest, à chave e à geração do registro. A estrutura wire de `FSArchive` está declarada separadamente nos modelos C e Rust do Arkeon. Ela preserva a ordem do perfil NitroSDK fixado, mas mantém ponteiros e callbacks como tokens u32. O método `register_main_rom_wire` grava uma representação inicial `rom`/REGISTER em uma região guest previamente mapeada e associa o token ao registry; `unregister_main_rom_wire` limpa esse estado e remove o binding quando não há consumidores ativos.
+O registry está associado ao `NitroFsArchiveSession` e a sessão já emite IDs Rust de caminho/FAT vinculados ao token guest, à chave e à geração do registro. A estrutura wire de `FSArchive` está declarada separadamente nos modelos C e Rust do Arkeon. Ela preserva a ordem do perfil NitroSDK fixado, mas mantém ponteiros e callbacks como tokens u32. `register_main_rom_wire` grava a representação inicial `rom`/REGISTER em memória guest; `configure_main_rom_wire_image` grava os offsets/tamanhos FAT/FNT do header e as cópias de backup, sem ativar `LOADED`; `unregister_main_rom_wire` limpa nome/links/flag e remove o binding após a retirada dos consumidores.
 
 ### Layout wire de FSArchive no NitroSDK fixado
 
@@ -112,13 +112,13 @@ A inspeção dos arquivos `libraries/fs/src/fs_archive.c` e `libraries/fs/src/fs
 4. `FS_LoadArchive` grava base, FAT/FNT e backups, define os callbacks de leitura/escrita/tabelas, zera `load_mem` e marca `FS_ARCHIVE_FLAG_LOADED`.
 5. `FS_LoadArchiveTables` copia FAT/FNT para o buffer fornecido, atualiza os campos FAT/FNT para a cópia em memória, preserva os offsets originais em `fat_bak`/`fnt_bak` e marca `FS_ARCHIVE_FLAG_TABLE_LOAD`.
 
-O parser de tabelas preserva agora os offsets de origem do cabeçalho NDS em `NitroFsTableImage::fat_image_offset()` e `fnt_image_offset()`; `NitroFsRuntime` os expõe com os tamanhos validados. `NitroFsArchiveSession::main_rom_image_layout()` retorna esse snapshot apenas quando o archive está registrado e mantém um lease durante a consulta. Esses valores apontam para a imagem de cartucho e não devem ser confundidos com `NitroFsLoadedTables::fat_offset/fnt_offset`, que são posições relativas à cópia alinhada na memória do chamador. Essa separação é necessária para iniciar `FS_LoadArchive` e manter `fat_bak`/`fnt_bak` como offsets de origem.
+O parser de tabelas preserva os offsets de origem do cabeçalho NDS em `NitroFsTableImage::fat_image_offset()` e `fnt_image_offset()`; `NitroFsRuntime` os expõe com os tamanhos validados. `NitroFsArchiveSession::main_rom_image_layout()` retorna esse snapshot sob lease. `configure_main_rom_wire_image()` grava exatamente esses valores em `fat`/`fnt` e `fat_bak`/`fnt_bak`, com `base = 0), como a chamada ROM de `FS_LoadArchive`. O método deliberadamente não instala `read_func`, `write_func` ou `table_func`, nem marca `FS_ARCHIVE_FLAG_LOADED`; sem o dispatcher host real, o objeto ainda não pode aceitar operações de arquivo. Esses valores apontam para a imagem de cartucho e não devem ser confundidos com `NitroFsLoadedTables::fat_offset/fnt_offset`, que são posições relativas à cópia alinhada na memória do chamador.
 
 No caminho ROM original, leitura usa o mecanismo assíncrono do cartão e escrita é recusada. O Arkeon não pode copiar o callback de hardware: a próxima etapa precisa substituí-lo por uma resolução hospedeira, mantendo o wire como estado observável e tokens opacos. Essa sequência ainda não está implementada na borda C do Arkeon.
 
 Ainda faltam:
 
-1. Ligar a inicialização wire existente à alocação/planejamento de memória guest do runtime e implementar a etapa equivalente a `FS_LoadArchive`: preencher base, offsets/tamanhos FAT/FNT e callbacks hospedeiros reais. O wire atual fica apenas no estado REGISTER, sem LOADED.
+1. Ligar a inicialização wire à alocação/planejamento de memória guest do runtime e completar a etapa equivalente a `FS_LoadArchive`: os campos base/offsets/tamanhos e backups já são escritos por `configure_main_rom_wire_image`, mas faltam callbacks hospedeiros reais, `table_func` e a transição para `LOADED` após validar todas as dependências.
 2. Ligar `FSFile.arc` e `FSFileID.arc` recebidos na borda C ao registry/lease; o wire `FSFileID` e a validação Rust do par já existem, mas nenhum símbolo C faz essa resolução ainda.
 3. Refletir os campos inline/status do wire FSFile sem expor ponteiros host.
 4. Exportar `FS_ConvertPathToFileID`/`FS_OpenFileFast` na ABI C usando o wire já definido e implementar `FS_OpenFileDirect` com resolução de archive; o suporte Rust atual é apenas File ID do ROM principal e janela contida numa única entrada FAT.
