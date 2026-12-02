@@ -427,8 +427,8 @@ impl NdsHeader {
 
         let fnt_end = u64::from(self.fnt_offset) + u64::from(self.fnt_size);
         let fat_end = u64::from(self.fat_offset) + u64::from(self.fat_size);
-        let tables_overlap = u64::from(self.fnt_offset) < fat_end
-            && u64::from(self.fat_offset) < fnt_end;
+        let tables_overlap =
+            u64::from(self.fnt_offset) < fat_end && u64::from(self.fat_offset) < fnt_end;
         if tables_overlap {
             return Err(HeaderError::OverlappingNitroFsTables);
         }
