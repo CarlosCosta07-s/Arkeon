@@ -455,7 +455,14 @@ fn decode_settings(content: &str) -> Result<(ApplicationSettings, bool), Setting
     }
 
     match version {
-        0 => decode_legacy_v0(fields),
+        0 => {
+            if !bindings.is_empty() {
+                return Err(SettingsFileError::InvalidBinding(
+                    "o esquema legado não possui associações de controle".to_owned(),
+                ));
+            }
+            decode_legacy_v0(fields)
+        },
         SETTINGS_FILE_VERSION => decode_v1(fields, bindings).map(|settings| (settings, false)),
         other => Err(SettingsFileError::UnsupportedFileVersion(other)),
     }
@@ -704,8 +711,8 @@ fn decode_optional_text(value: &str) -> Result<Option<String>, SettingsFileError
     }
 
     let mut bytes = Vec::with_capacity(hex.len() / 2);
-    for index in (0..hex.len()).step_by(2) {
-        let pair = &hex[index..index + 2];
+    for pair in hex.as_bytes().chunks_exact(2) {
+        let pair = std::str::from_utf8(pair).map_err(|_| SettingsFileError::InvalidHexText)?;
         bytes.push(u8::from_str_radix(pair, 16).map_err(|_| SettingsFileError::InvalidHexText)?);
     }
 
@@ -929,14 +936,16 @@ mod tests {
     fn recovers_from_a_corrupt_primary_using_the_last_good_backup() {
         let directory = TestDirectory::new();
         let store = SettingsStore::new(directory.file());
-        let mut expected = ApplicationSettings::default();
-        expected.audio.master_volume_percent = 33;
-        store.save(&expected).expect("gravar arquivo válido");
+        let first_generation = ApplicationSettings::default();
+        store.save(&first_generation).expect("gravar primeira geração");
+        let mut second_generation = first_generation.clone();
+        second_generation.audio.master_volume_percent = 33;
+        store.save(&second_generation).expect("gravar segunda geração");
         fs::write(store.path(), "arquivo quebrado").expect("corromper arquivo principal");
 
         let outcome = store.load_or_default();
         assert_eq!(outcome.source, SettingsLoadSource::RecoveryBackup);
-        assert_eq!(outcome.settings, expected);
+        assert_eq!(outcome.settings, first_generation);
         assert!(outcome.warning.is_some());
     }
 
