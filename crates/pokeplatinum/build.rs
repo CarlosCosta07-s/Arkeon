@@ -42,12 +42,15 @@ fn main() {
     println!("cargo:rerun-if-changed=src/coins_upstream.c");
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
     println!("cargo:rerun-if-changed=src/save_data_layout.c");
+    println!("cargo:rerun-if-changed=src/nitro_fs_host_layout_probe.c");
     println!("cargo:rerun-if-changed=shims/nitro.h");
+    println!("cargo:rerun-if-changed=shims/nitro/fs/file.h");
 
     cc::Build::new()
         .file("src/coins_upstream.c")
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
+        .file("src/nitro_fs_host_layout_probe.c")
         .include("shims")
         .include(upstream_include_dir)
         .include(upstream_source_dir)
