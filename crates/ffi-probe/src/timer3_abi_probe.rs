@@ -15,6 +15,19 @@ pub fn c_compose_timestamp(overflow_count: u64, counter_low: u16) -> u64 {
     ffi::compose_timestamp(overflow_count, counter_low)
 }
 
+/// Composes the timestamp with the same pending-overflow correction as Platinum.
+///
+/// The condition increments the high part when the Timer 3 IRQ flag is pending
+/// and bit 15 of the low counter is clear. A nonzero value means IRQ pending.
+#[must_use]
+pub fn c_compose_timestamp_with_pending_irq(
+    overflow_count: u64,
+    counter_low: u16,
+    irq_pending: u32,
+) -> u64 {
+    ffi::compose_timestamp_with_pending_irq(overflow_count, counter_low, irq_pending)
+}
+
 /// Extracts the overflow count from a 64-bit timestamp using C arithmetic.
 #[must_use]
 pub fn c_overflow_count(timestamp: u64) -> u64 {
@@ -40,6 +53,11 @@ mod ffi {
             overflow_count: u64,
             counter_low: u16,
         ) -> u64;
+        fn arkeon_timer3_probe_compose_timestamp_with_pending_irq(
+            overflow_count: u64,
+            counter_low: u16,
+            irq_pending: u32,
+        ) -> u64;
         fn arkeon_timer3_probe_overflow_count(timestamp: u64) -> u64;
         fn arkeon_timer3_probe_counter_low(timestamp: u64) -> u16;
     }
@@ -48,6 +66,21 @@ mod ffi {
         // SAFETY: the fixture accepts only fixed-width integer values and
         // returns uint64_t by value; it does not access pointers or retain state.
         unsafe { arkeon_timer3_probe_compose_timestamp(overflow_count, counter_low) }
+    }
+
+    pub(super) fn compose_timestamp_with_pending_irq(
+        overflow_count: u64,
+        counter_low: u16,
+        irq_pending: u32,
+    ) -> u64 {
+        // SAFETY: the fixture accepts and returns fixed-width integer values.
+        unsafe {
+            arkeon_timer3_probe_compose_timestamp_with_pending_irq(
+                overflow_count,
+                counter_low,
+                irq_pending,
+            )
+        }
     }
 
     pub(super) fn overflow_count(timestamp: u64) -> u64 {
@@ -63,7 +96,10 @@ mod ffi {
 
 #[cfg(test)]
 mod tests {
-    use super::{c_compose_timestamp, c_counter_low, c_overflow_count, rust_u64_size};
+    use super::{
+        c_compose_timestamp, c_compose_timestamp_with_pending_irq, c_counter_low,
+        c_overflow_count, rust_u64_size,
+    };
     use arkeon_engine::timer3::Timer3Clock;
 
     #[test]
@@ -88,6 +124,28 @@ mod tests {
         assert_eq!(
             c_compose_timestamp(u64::MAX, 0xABCD),
             0xFFFF_FFFF_FFFF_ABCD
+        );
+    }
+
+    #[test]
+    fn pending_irq_correction_matches_the_platinum_low_counter_condition() {
+        let overflow_count = 7_u64;
+
+        assert_eq!(
+            c_compose_timestamp_with_pending_irq(overflow_count, 0x0001, 1),
+            c_compose_timestamp(overflow_count + 1, 0x0001)
+        );
+        assert_eq!(
+            c_compose_timestamp_with_pending_irq(overflow_count, 0x7FFF, 1),
+            c_compose_timestamp(overflow_count + 1, 0x7FFF)
+        );
+        assert_eq!(
+            c_compose_timestamp_with_pending_irq(overflow_count, 0x8000, 1),
+            c_compose_timestamp(overflow_count, 0x8000)
+        );
+        assert_eq!(
+            c_compose_timestamp_with_pending_irq(overflow_count, 0x0001, 0),
+            c_compose_timestamp(overflow_count, 0x0001)
         );
     }
 
