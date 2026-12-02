@@ -6,6 +6,8 @@
 pub mod alarm;
 pub mod display_layout;
 pub mod frame_clock;
+pub mod frame_driver;
+pub mod frame_pacer;
 pub mod os_irq_ffi;
 pub mod os_tick;
 pub mod os_tick_ffi;
@@ -374,6 +376,20 @@ impl GameRuntime {
     /// Session-local waiters receive the supplied mask; the C compatibility
     /// layer dispatches OS_IE_V_BLANK only when its logical IE and IME are enabled.
     pub fn signal_vblank(&self, mask: IrqMask) -> Result<u64, GameRuntimeError> {
+        self.signal_vblank_with_commit(mask, |_| {})
+    }
+
+    /// Confirma o limite de VBlank e executa o commit visual antes de acordar waiters.
+    ///
+    /// A sequência é: avançar o contador nominal do frame, executar o commit
+    /// fornecido pelo compositor, sinalizar a fila Rust e então despachar o
+    /// handler C de VBlank. A closure deve ser curta e não bloquear; ela é o
+    /// ponto para trocar buffers/sombras de estado que só podem mudar no VBlank.
+    pub fn signal_vblank_with_commit(
+        &self,
+        mask: IrqMask,
+        commit: impl FnOnce(u64),
+    ) -> Result<u64, GameRuntimeError> {
         if mask.is_empty() {
             return Err(GameRuntimeError::IrqWait(IrqWaitError::EmptyMask));
         }
@@ -383,6 +399,11 @@ impl GameRuntime {
             clock.advance_frame();
             clock.frame()
         };
+
+        // O lock do FrameClock já foi liberado. O estado visual é confirmado
+        // antes que qualquer waiter ou handler C observe a interrupção.
+        commit(frame);
+
         self.irq_wait_queue
             .signal(mask)
             .map_err(GameRuntimeError::IrqWait)?;
