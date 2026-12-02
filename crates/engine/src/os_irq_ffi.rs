@@ -393,14 +393,24 @@ mod tests {
 
         let first = 1 << 20;
         let second = 1 << 21;
-        super::OS_SetIrqFunction(first | second, Some(test_irq_handler));
-        assert_eq!(super::OS_GetIrqFunction(first), Some(test_irq_handler));
-        assert_eq!(super::OS_GetIrqFunction(second), Some(test_irq_handler));
-        assert_eq!(super::OS_GetIrqFunction(first | second), None);
+        let expected_handler: super::OsIrqFunction = test_irq_handler;
+        super::OS_SetIrqFunction(first | second, Some(expected_handler));
+        assert!(std::ptr::fn_addr_eq(
+            super::OS_GetIrqFunction(first).unwrap(),
+            expected_handler
+        ));
+        assert!(std::ptr::fn_addr_eq(
+            super::OS_GetIrqFunction(second).unwrap(),
+            expected_handler
+        ));
+        assert!(super::OS_GetIrqFunction(first | second).is_none());
 
         super::OS_SetIrqFunction(first, None);
-        assert_eq!(super::OS_GetIrqFunction(first), None);
-        assert_eq!(super::OS_GetIrqFunction(second), Some(test_irq_handler));
+        assert!(super::OS_GetIrqFunction(first).is_none());
+        assert!(std::ptr::fn_addr_eq(
+            super::OS_GetIrqFunction(second).unwrap(),
+            expected_handler
+        ));
         super::OS_InitIrqTable();
     }
 
