@@ -788,6 +788,7 @@ mod tests {
 
         assert_eq!(runtime.wait_for_vblank(vblank, true), Ok(1));
         assert_eq!(runtime.pending_irq_check_flags(), IrqMask::new(0));
+        runtime.clear_irq_check_flags(vblank).unwrap();
     }
 
     #[test]
@@ -812,6 +813,7 @@ mod tests {
 
         assert_eq!(runtime.completed_frame_count(), 1);
         assert_eq!(runtime.frame_tick(), frame_tick);
+        runtime.clear_irq_check_flags(IrqMask::new(1)).unwrap();
     }
 
     #[test]
@@ -823,6 +825,7 @@ mod tests {
         assert_eq!(runtime.pending_irq_check_flags(), vblank);
         assert_eq!(runtime.wait_irq(vblank, true), Ok(vblank));
         assert_eq!(runtime.pending_irq_check_flags(), IrqMask::new(0));
+        runtime.clear_irq_check_flags(vblank).unwrap();
     }
 
     #[test]
