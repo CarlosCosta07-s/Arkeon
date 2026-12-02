@@ -77,6 +77,8 @@ O formato de manifesto do Arkeon é `arkeon.mod`, com `name` opcional e `priorit
 
 O serviço integrado atende abertura por caminho, File ID e extensão FAT completa. Faixas estritas por offset continuam usando os bytes físicos da ROM, como no contrato documentado pelo Eidos. A configuração chega até `NitroFsArchiveSession::new_with_vfs`, mas a aplicação ainda precisa escolher e persistir as roots no bootstrap.
 
+Os testes sintéticos cobrem precedência por prioridade e ordem de montagem, fallback da raiz de dados, rejeição de caminhos que escapam da raiz, recusa de manifesto por link simbólico externo em Unix e leitura por caminho/File ID/faixa FAT completa com preservação de subfaixas físicas da ROM.
+
 **Ainda não implementado:** override de membros NARC, montagem/desmontagem dinâmica com invalidação de cache, ferramenta/UI de mods, formatos legíveis/conversores, archive guest arbitrário e ABI C. Nenhuma dessas partes deve ser tratada como concluída por existir o VFS de arquivos completos.
 
 ## O que ainda não está implementado
