@@ -115,6 +115,11 @@ static void arkeon_os_irq_probe_user_handler(void)
 {
 }
 
+static void arkeon_os_irq_probe_vblank_handler(void)
+{
+    OS_SetIrqCheckFlag(1u);
+}
+
 int32_t arkeon_os_irq_probe_handler_roundtrip(uint32_t mask)
 {
     OS_SetIrqFunction(mask, arkeon_os_irq_probe_user_handler);
@@ -124,5 +129,10 @@ int32_t arkeon_os_irq_probe_handler_roundtrip(uint32_t mask)
 int32_t arkeon_os_irq_probe_init_table(uint32_t mask)
 {
     OS_InitIrqTable();
-    return OS_GetIrqFunction(mask) != NULL && OS_GetVBlankCount() == 0;
+    if (OS_GetIrqFunction(mask) == NULL || OS_GetVBlankCount() != 0) {
+        return 0;
+    }
+
+    OS_SetIrqFunction(1u, arkeon_os_irq_probe_vblank_handler);
+    return OS_GetIrqFunction(1u) == arkeon_os_irq_probe_vblank_handler;
 }
