@@ -105,7 +105,9 @@ pub fn uninitialized_os_tick_read_count() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{GlobalOsTick, OS_GetTick, OS_GetTickLo, OS_InitTick, OS_IsTickAvailable, low_word};
+    use super::{
+        GlobalOsTick, OS_GetTick, OS_GetTickLo, OS_InitTick, OS_IsTickAvailable, low_word,
+    };
 
     #[test]
     fn low_word_extracts_the_lower_sixteen_bits() {
