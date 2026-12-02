@@ -29,7 +29,9 @@ A implementação não usa a frequência arredondada para 523.655 ticks/s na con
 
 O serviço é determinístico para uma sequência de amostras. `GameRuntime` agora possui uma instância de `OsTickClock` e expõe `sample_os_tick(monotonic_nanos)` e `os_tick()`; a amostra regressiva é propagada como erro sem alterar o último valor válido.
 
-A implementação de plataforma ainda precisa alimentar essa API com `Instant::elapsed` ou um relógio monotônico equivalente, sempre convertendo para nanossegundos e nunca usando relógio civil que possa saltar. Não há ainda símbolo C `OS_GetTick` nem adaptador de plataforma integrado.
+A fonte `HostMonotonicClock` foi adicionada usando `Instant::now` e `Instant::elapsed`, fornecendo `elapsed_nanos()`. `GameRuntime` expõe `initialize_os_tick_clock`, `sample_host_os_tick` e `poll_due_alarms_from_host` para receber essa fonte. Os testes continuam podendo injetar nanossegundos sintéticos por `sample_os_tick`.
+
+Não há ainda símbolo C `OS_InitTick`/`OS_GetTick`, Timer 3 host ou ponte ABI integrada ao código de Platinum.
 
 ## Separação dos relógios
 
