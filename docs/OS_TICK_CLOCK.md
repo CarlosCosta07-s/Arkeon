@@ -31,7 +31,7 @@ O serviço é determinístico para uma sequência de amostras. `GameRuntime` ago
 
 A fonte `HostMonotonicClock` foi adicionada usando `Instant::now` e `Instant::elapsed`, fornecendo `elapsed_nanos()`. `GameRuntime` expõe `initialize_os_tick_clock`, `sample_host_os_tick` e `poll_due_alarms_from_host` para receber essa fonte. Os testes continuam podendo injetar nanossegundos sintéticos por `sample_os_tick`.
 
-Não há ainda símbolo C `OS_InitTick`/`OS_GetTick`, Timer 3 host ou ponte ABI integrada ao código de Platinum.
+Não há ainda símbolos C `OS_InitTick`/`OS_GetTick` nem ponte ABI integrada ao código de Platinum. O modelo host separado do Timer 3 está documentado em [TIMER3_CLOCK.md](TIMER3_CLOCK.md).
 
 ## Separação dos relógios
 
@@ -49,7 +49,7 @@ O método legado `FrameClock::read_tick` foi preservado temporariamente como sna
 
 A revisão fixada de `src/timer.c` mostra que `Timer_Start` zera e configura Timer 3 com prescaler 64, registra a interrupção Timer 3 e monta um timestamp de 64 bits a partir do contador baixo e do contador alto mantido pela rotina de interrupção.
 
-Esse timer tem sua própria origem, iniciada em `Timer_Start`. A implementação host poderá usar uma instância separada de `OsTickClock` para representar essa origem, mas a ponte C só será feita depois de medir as assinaturas, atomicidade, mascaramento de interrupção e comportamento durante pause/resume.
+O Arkeon agora possui `arkeon_engine::timer3::Timer3Clock`, com epoch separado, timestamp de 64 bits, observação da parte baixa/contagem de overflows e integração inicial ao `GameRuntime`. O modelo deriva o valor de amostras monotônicas totais, de modo que não precisa simular uma IRQ a cada overflow para manter a contagem. Ele ainda não registra handlers, manipula registradores nem fornece símbolos C. Consulte [TIMER3_CLOCK.md](TIMER3_CLOCK.md) para a auditoria e os limites.
 
 ## Chamadas encontradas na revisão de Platinum
 
@@ -89,9 +89,9 @@ Esta etapa implementa a conversão host e os testes; não fornece ainda os símb
 
 1. Implementar o adaptador de plataforma que fornece amostras monotônicas.
 2. Integrar VBlank/FrameClock ao loop de apresentação sem bloquear o tick sub-frame.
-3. Criar instância de relógio com epoch próprio para `Timer_Start`.
+3. Validar por probe C as conversões `OS_TicksToMilliSeconds`/`OS_TicksToSeconds` e os contratos de Timer 3.
 4. Auditar atomicidade e reentrância das leituras feitas por callbacks/IRQs antes de expor símbolos C.
-5. Implementar `OS_InitTick`, `OS_IsTickAvailable`, `OS_GetTick`, conversões e Timer 3 apenas com probes C e testes de contrato confirmados.
+5. Implementar `OS_InitTick`, `OS_IsTickAvailable`, `OS_GetTick` e ABI de Timer 3 somente com probes C e testes de contrato confirmados.
 6. Mapear `OS_WaitIrq` como serviço de sincronização de eventos, separado do tick.
 
 Nenhuma ROM, firmware, save ou dado extraído é necessário para esses testes.
