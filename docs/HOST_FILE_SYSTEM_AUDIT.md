@@ -80,6 +80,8 @@ O módulo novo `arkeon_engine::nitro_fs_api` acrescenta uma camada Rust de compo
 - erros tipados para que a futura ponte C os converta a BOOL/-1 conforme a função.
 A especificação completa está em `docs/NITRO_FS_API.md`.
 
+O módulo `arkeon_engine::nitro_fs_archive_registry` acrescenta um registry original para tokens guest de FSArchive. Ele valida tokens u32 não nulos/alinhados, associa um token ao ID de uma sessão NitroFS, impede dois archives ROM principais por sessão e fornece leases Arc que bloqueiam unregister enquanto houver consumidores. O registry não cria o archive, não escolhe endereço guest e ainda não é chamado pela borda C. Consulte `docs/NITRO_FS_ARCHIVES.md`.
+
 ### Headers oficiais do perfil fixado e probe de layout
 
 O `subprojects/NitroSDK.wrap` de `pret/pokeplatinum` fixa o repositório `ntrtwl/NitroSDK` na revisão `eaae40f199c0a8827947afbc33227b6ba2f9d45c`. O `include/nitro/version.h` dessa revisão declara `SDK_VERSION_MAJOR=4`; `include/nitro/os/common/thread.h` ativa `SDK_THREAD_INFINITY`, fazendo `OSThreadQueue` representar dois ponteiros. A declaração `FSFile` em `include/nitro/fs/file.h`, calculada para o alvo ARM de 32 bits, resulta no layout esperado de 0x48 bytes, alinhamento 4 e offsets verificados pelo probe.
@@ -103,22 +105,24 @@ Execução manual do probe externo: `NITROSDK_ROOT=/caminho/para/NitroSDK bash s
 2. **A borda C ainda não alimenta a tabela hospedeira.** `NitroFsFileRegistry` em `crates/engine/src/nitro_fs_file_registry.rs` já associa a identidade numérica do objeto FSFile a um token de sessão, sem desreferenciar o endereço nem armazenar ponteiros de host no objeto C. A borda C ainda precisa alimentar a tabela e refletir flags/status/campos inline no modelo wire.
 3. **A ABI ainda não representa o contrato C do NitroSDK.** O adaptador Rust já aplica o clamp de seek e os limites de leitura, mas ainda não exporta FS_SeekFile/FS_ReadFile ou as demais funções C. A futura borda deverá mapear Ok para BOOL/contagem e erros de leitura para -1, sem expor Result Rust à ABI.
 4. **Wire model sem implementação ABI.** O cabeçalho C original já declara `FSFile` e os helpers inline, e o probe host valida tamanho 0x48/alinhamento 4/offsets do modelo Arkeon. Ainda não há definições C dos símbolos FS_InitFile/Open/Read/Seek/Close nem atualização dos campos inline/status a partir do registry Rust. A comparação com os headers NitroSDK externos permanece manual.
-5. **Archive/token ainda não ligado.** `NitroFsRuntime` modela init, tamanho/cópia FAT/FNT e visão emprestada no lado Rust, mas ainda não registra `rom` como `FSArchive`, não mantém o buffer na Main Arena através de uma tabela de archive e não exporta `FS_Init`/`FS_GetTableSize`/`FS_LoadTable` em C. O helper wire `FS_GetAttachedArchive` converte `arc` de token u32 diretamente para ponteiro; esse valor não é seguro para dereferenciar até existir um registry que resolva tokens de archive.
-6. **Assíncrono/overlay ausentes.** O carregamento de overlay de Platinum usa `FS_LoadOverlayImageAsync` e `FS_WaitAsync`. O HostFileSystem atual é síncrono; não implementa fila assíncrona, estado busy/result, cancelamento, nem ligação com o dispatcher/threads do Nitro OS.
-7. **Concorrência granular.** O estado inteiro do serviço está sob um mutex único, de modo que as operações de leitura de diferentes handles são serializadas. Isso é aceitável para a primeira fundação, mas o comportamento de threads/overlays deverá ser medido no código de Platinum e testado antes de liberar a mesma superfície a tarefas concorrentes.
-8. **Integração do VFS/mods ausente.** O Eidos serve arquivos e NARC mesclados por sua VFS. O Arkeon ainda não tem sistema de mods nem raiz de dados privada aplicada a esse serviço.
+5. **Registry de tokens ainda não conectado ao runtime.** `FsArchiveTokenRegistry` já associa tokens guest alinhados a uma `NitroFsSessionKey`, protege duplicidade e mantém leases contra unregister concorrente. A chave de sessão ainda é fornecida pelo chamador e o registry não cria nem inicializa uma estrutura `FSArchive`.
+6. **Archive rom/ABI ainda ausentes.** `NitroFsRuntime` não registra o archive `rom`, não liga a FAT/FNT carregada à Main Arena por meio de um `FSArchive` e não exporta `FS_Init`/`FS_GetTableSize`/`FS_LoadTable` em C. O helper wire `FS_GetAttachedArchive` ainda converte `arc` de token u32 para um valor de ponteiro; esse valor só pode ser transportado como identidade opaca e resolvido por `FsArchiveTokenRegistry`, nunca dereferenciado como ponteiro host.
+7. **Assíncrono/overlay ausentes.** O carregamento de overlay de Platinum usa `FS_LoadOverlayImageAsync` e `FS_WaitAsync`. O HostFileSystem atual é síncrono; não implementa fila assíncrona, estado busy/result, cancelamento, nem ligação com o dispatcher/threads do Nitro OS.
+8. **Concorrência granular.** O estado inteiro do serviço está sob um mutex único, de modo que as operações de leitura de diferentes handles são serializadas. Isso é aceitável para a primeira fundação, mas o comportamento de threads/overlays deverá ser medido no código de Platinum e testado antes de liberar a mesma superfície a tarefas concorrentes.
+9. **Integração do VFS/mods ausente.** O Eidos serve arquivos e NARC mesclados por sua VFS. O Arkeon ainda não tem sistema de mods nem raiz de dados privada aplicada a esse serviço.
 
 A auditoria não reescreve `host_fs.rs`: os commits que acrescentaram identidade de sessão e aposentadoria de slots foram preservados. A fachada adicional está em `host_fs_session.rs`; a tabela de identidade FSFile está em `nitro_fs_file_registry.rs`. Os testes das fachadas/tabela e o probe do modelo wire foram incorporados aos checks do workspace; a comparação opcional com os headers externos continua manual.
 
 ## Próxima sequência técnica
 
-1. Confirmar pela CI os testes Rust, o probe do wire model e o estado de inicialização/tabelas da sessão NitroFS.
+1. Confirmar pela CI os testes Rust, o probe do wire model e o novo `FsArchiveTokenRegistry`.
 2. Executar o probe de FSFile com o checkout local NitroSDK na revisão fixada e, em separado, medir a estrutura completa `BDHCLoaderTaskContext` com headers e flags efetivos antes de inferir offsets de seus campos.
-3. Criar registry de `FSArchive` com tokens guest e usar essa resolução nos helpers inline e nas funções `FS_OpenFileFast`/`FS_OpenFileDirect`.
-4. Ligar a camada de comportamento síncrona de `nitro_fs_api` e o registry FSFile à futura ABI C, atualizando comprimento, cursor, flags/status e códigos de retorno.
-5. Ligar a cópia FAT/FNT ao ciclo de vida do archive `rom` e ao buffer real da Main Arena, incluindo unload e chamadas repetidas.
-6. Ligar os arquivos de overlay às entradas corretas da tabela de overlays, com carregamento assíncrono e espera no caminho real do Nitro OS.
-7. Testar leitura curta/EOF, seek fora dos limites, handles entre sessões, concorrência, NARC com vários seeks, inicialização das tabelas e boot headless.
+3. Fazer o runtime emitir uma chave de sessão estável e registrar o token guest do archive principal depois do `FS_Init` lógico.
+4. Criar a representação host do `FSArchive`, ligá-la à cópia FAT/FNT da Main Arena e manter um lease por arquivo/overlay aberto.
+5. Fazer a borda C resolver `FSFile.arc`/`FSFileID.arc` pelo registry, nunca dereferenciar o token como ponteiro host; conectar `FS_OpenFileFast` e `FS_OpenFileDirect` a essa associação.
+6. Ligar a camada de comportamento síncrona de `nitro_fs_api` e o registry FSFile à futura ABI C, atualizando comprimento, cursor, flags/status e códigos de retorno.
+7. Ligar os arquivos de overlay às entradas corretas da tabela de overlays, com carregamento assíncrono e espera no caminho real do Nitro OS.
+8. Testar leitura curta/EOF, seek fora dos limites, handles entre sessões, leases/unregister, concorrência, NARC com vários seeks, inicialização das tabelas e boot headless.
 7. Não iniciar NitroMain até que as funções de FS necessárias por sua closure tenham implementação ou erro explícito, sem sucesso simulado.
 
 A regra permanente continua: consultar Eidos para o comportamento, mapear os contratos de Platinum e escrever o adaptador Arkeon de forma independente. Nenhum código, asset ou implementação interna do Eidos foi incorporado nesta auditoria.
