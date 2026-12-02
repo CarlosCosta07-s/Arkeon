@@ -516,7 +516,11 @@ mod tests {
             .unwrap(),
             4
         );
-        assert_eq!(&output_bytes[..4], b"DATA");
+        let mut observed_output = [0_u8; 8];
+        memory
+            .read(BUFFER_ADDRESS, &mut observed_output)
+            .unwrap();
+        assert_eq!(&observed_output[..4], b"DATA");
         assert_eq!(
             GuestNitroFsFileBridge::get_position(&memory, FILE_ADDRESS).unwrap(),
             4
