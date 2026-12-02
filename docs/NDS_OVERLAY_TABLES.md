@@ -30,9 +30,9 @@ No último word:
 - `compressed_size = word & 0x00FF_FFFF`;
 - `flags = word >> 24`;
 - bit 0 das flags indica payload BLZ comprimido;
-- bit 1 solicita verificação de hash.
+- bit 1 é a flag AUTH do NitroSDK, associada à autenticação do overlay.
 
-Os bits restantes são preservados no byte de flags. Não são reinterpretados sem uma referência específica.
+O código NitroSDK fixado compara um HMAC com uma tabela de digests em determinados perfis MultiBoot; a flag por si só não significa que o Arkeon já verificou o payload. Os bits restantes são preservados no byte de flags.
 
 ## Implementação atual do Arkeon
 
@@ -59,8 +59,9 @@ Os testes são sintéticos: verificam leitura dos offsets no cabeçalho, decodif
 `NitroFs::read_overlay_payload(processor, overlay_id, maximum_stored_size, maximum_output_size)`:
 - localiza a entrada pelo processador e ID lógico;
 - consulta o tamanho real da entrada FAT indicada por `file_id`;
-- rejeita payload armazenado acima do limite fornecido;
-- lê os bytes sob demanda;
+- escolhe o número de bytes a ler conforme o contrato NitroSDK: `compressed_size` quando a flag BLZ está ativa, ou `ram_size` quando não está;
+- rejeita quando esse comprimento ultrapassa a entrada FAT ou o limite fornecido;
+- lê exatamente o trecho requerido, sob demanda;
 - chama o decoder BLZ quando a flag bit 0 está ativa;
 - rejeita saídas expandidas acima do limite;
 - devolve `NdsOverlayPayload` com os metadados originais, o tamanho armazenado, os bytes e indicadores explícitos.
@@ -68,14 +69,14 @@ Os testes são sintéticos: verificam leitura dos offsets no cabeçalho, decodif
 O resultado informa:
 - `was_decompressed`: se o trailer realmente indicou expansão, e não apenas se a flag estava marcada;
 - `matches_declared_ram_size`: se o número de bytes preparados coincide com `ram_size`;
-- `requires_hash_verification`: se a tabela pede verificação de hash antes da utilização.
+- `requires_authentication`: se a flag AUTH está ativa; isso não significa que o HMAC foi calculado ou validado.
 
-O campo `compressed_size` da tabela permanece preservado como metadado; o leitor não o usa como substituto do tamanho real da FAT e ainda não impõe igualdade entre os dois. Dados anexados ao fluxo BLZ podem fazer o tamanho final diferir de `ram_size`; nesse caso o indicador de correspondência fica falso.
+O campo `compressed_size` controla quantos bytes o serviço lê quando a flag BLZ está ativa; ele não é tratado como tamanho total da extensão FAT. Sem compressão, o tamanho lido é `ram_size`. O Arkeon verifica que o comprimento solicitado cabe na entrada FAT, mas ainda preserva o tamanho real da extensão separadamente. Dados anexados ou trailers podem fazer o tamanho preparado diferir de `ram_size`; nesse caso o indicador de correspondência fica falso.
 
 ## Limites desta etapa
 
 A preparação de bytes **não**:
-- verifica o hash quando a flag correspondente está ativa;
+- calcula nem verifica o HMAC exigido pela flag AUTH em perfis MultiBoot;
 - copia o segmento para RAM nem limpa BSS;
 - aplica as regiões de inicialização estática;
 - registra, inicia, descarrega ou sincroniza overlays;
