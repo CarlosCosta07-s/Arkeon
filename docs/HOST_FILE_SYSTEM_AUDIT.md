@@ -95,7 +95,7 @@ Execução manual: `NITROSDK_ROOT=/caminho/para/NitroSDK bash scripts/probe_nitr
 ## Lacunas e riscos que devem ser resolvidos antes da ABI C
 
 1. **Probe de ABI ainda não executado.** O layout esperado para FSFile no perfil NitroSDK fixado é 0x48 bytes, alinhamento 4, com `prop` em 0x20 e `arg` em 0x30; o probe original do Arkeon verifica esses valores. Ele ainda precisa ser executado com o checkout local fixado. O nome `dummyAC` em `bdhc.c` não é usado como prova de tamanho.
-2. **A ABI C ainda precisa encapsular o handle interno.** A camada Rust já vincula handles a uma sessão e aposenta slots quando a geração esgota. A futura ABI não deve escrever a estrutura HostFileHandle dentro da memória do jogo; deve manter a identidade em uma tabela hospedeira e usar a fachada de sessão como token público.
+2. **A tabela hospedeira ainda precisa ser ligada à ABI C.** `NitroFsFileRegistry` em `crates/engine/src/nitro_fs_file_registry.rs` já associa a identidade numérica do objeto FSFile a um token de sessão, sem desreferenciar o endereço nem armazenar ponteiros de host no objeto C. A borda C ainda precisa alimentar essa tabela e refletir flags/status/campos inline conforme o layout medido.
 3. **A ABI ainda não representa o contrato C do NitroSDK.** O adaptador Rust já aplica o clamp de seek e os limites de leitura, mas ainda não exporta FS_SeekFile/FS_ReadFile ou as demais funções C. A futura borda deverá mapear Ok para BOOL/contagem e erros de leitura para -1, sem expor Result Rust à ABI.
 4. **ABI C ainda ausente.** Não há `FSFile` opaco, `FS_InitFile`, `FS_OpenFile`, `FS_OpenFileFast`, `FS_OpenFileDirect`, `FS_ReadFile`, `FS_SeekFile`, `FS_GetLength`, `FS_GetPosition` e `FS_CloseFile` exportados pelo Arkeon.
 5. **Inicialização/tabelas ausentes.** `FS_Init(1)`, `FS_GetTableSize` e `FS_LoadTable` ainda não são conectados ao `GameRuntime` nem ao planejamento de heap Main do jogo.
@@ -107,7 +107,7 @@ A auditoria não reescreve `host_fs.rs`: os commits que acrescentaram identidade
 
 ## Próxima sequência técnica
 
-1. Validar por CI a fachada de sessão e usá-la como única entrada para futuros consumidores do serviço.
+1. Validar por CI a fachada de sessão e a `NitroFsFileRegistry`; usar a tabela como única associação entre objetos FSFile C e handles hospedeiros.
 2. Executar o probe de FSFile com o checkout local NitroSDK na revisão fixada e, em separado, medir a estrutura completa `BDHCLoaderTaskContext` com headers e flags efetivos antes de inferir offsets de seus campos.
 3. Ligar a camada de comportamento síncrona de `nitro_fs_api` à futura ABI C: init, open por caminho/File ID, length, read, seek, close.
 4. Implementar `FS_Init`/cache de FAT-FNT/tabela com o contrato observado em `src/system.c`.
