@@ -571,6 +571,50 @@ impl<R: Read + Seek> NitroFs<R> {
     }
 }
 
+fn optional_overlay_table_range(
+    processor: OverlayProcessor,
+    offset: u32,
+    size: u32,
+    image_size: u64,
+) -> Result<Option<std::ops::Range<u64>>, NitroFsError> {
+    if size == 0 {
+        return Ok(None);
+    }
+    if size > MAX_NDS_OVERLAY_TABLE_SIZE
+        || !usize::try_from(size)
+            .is_ok_and(|table_size| table_size.is_multiple_of(NDS_OVERLAY_ENTRY_SIZE))
+    {
+        return Err(NitroFsError::InvalidOverlayTableSize { processor, size });
+    }
+
+    let table_name = match processor {
+        OverlayProcessor::Arm9 => "ARM9 overlays",
+        OverlayProcessor::Arm7 => "ARM7 overlays",
+    };
+    validate_table_range(table_name, offset, size, image_size)?;
+
+    let start = u64::from(offset);
+    let end = start
+        .checked_add(u64::from(size))
+        .expect("validate_table_range já confirmou a soma");
+    Ok(Some(start..end))
+}
+
+fn read_overlay_table<R: Read + Seek>(
+    reader: &mut R,
+    processor: OverlayProcessor,
+    offset: u32,
+    size: u32,
+    fat_entry_count: usize,
+) -> Result<NdsOverlayTable, NitroFsError> {
+    if size == 0 {
+        return Ok(NdsOverlayTable::empty(processor));
+    }
+
+    let bytes = read_region(reader, offset, size)?;
+    NdsOverlayTable::parse(processor, &bytes, fat_entry_count).map_err(NitroFsError::from)
+}
+
 fn validate_table_range(
     table: &'static str,
     offset: u32,
@@ -914,7 +958,7 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 mod tests {
     use std::io::Cursor;
 
-    use crate::{NDS_HEADER_LENGTH, crc16_nintendo_ds};
+    use crate::{NDS_HEADER_LENGTH, OverlayProcessor, crc16_nintendo_ds};
 
     use super::{NitroFs, NitroFsError};
 
@@ -951,6 +995,35 @@ mod tests {
         write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
         write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
         image[FILE_OFFSET..FILE_END].copy_from_slice(b"DATA");
+
+        let crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(&mut image, 0x15E, crc);
+        image
+    }
+
+    fn synthetic_overlay_rom(file_id: u32, overlay_offset: u32, overlay_size: u32) -> Vec<u8> {
+        const OVERLAY_OFFSET: usize = 0x210;
+        const OVERLAY_SIZE: usize = 32;
+        const FILE_END: usize = OVERLAY_OFFSET + OVERLAY_SIZE;
+
+        let mut image = synthetic_rom();
+        image.resize(FILE_END, 0);
+        write_u32(&mut image, 0x50, overlay_offset);
+        write_u32(&mut image, 0x54, overlay_size);
+        write_u32(&mut image, 0x58, 0);
+        write_u32(&mut image, 0x5C, 0);
+        write_u32(&mut image, 0x80, FILE_END as u32);
+
+        if overlay_offset == OVERLAY_OFFSET as u32 && overlay_size == OVERLAY_SIZE as u32 {
+            write_u32(&mut image, OVERLAY_OFFSET, 5);
+            write_u32(&mut image, OVERLAY_OFFSET + 4, 0x0200_0000);
+            write_u32(&mut image, OVERLAY_OFFSET + 8, 0x100);
+            write_u32(&mut image, OVERLAY_OFFSET + 12, 0x20);
+            write_u32(&mut image, OVERLAY_OFFSET + 16, 0);
+            write_u32(&mut image, OVERLAY_OFFSET + 20, 0);
+            write_u32(&mut image, OVERLAY_OFFSET + 24, file_id);
+            write_u32(&mut image, OVERLAY_OFFSET + 28, 0x0300_0100);
+        }
 
         let crc = crc16_nintendo_ds(&image[..0x15E]);
         write_u16(&mut image, 0x15E, crc);
@@ -1007,6 +1080,64 @@ mod tests {
         let crc = crc16_nintendo_ds(&image[..0x15E]);
         write_u16(&mut image, 0x15E, crc);
         image
+    }
+
+    #[test]
+    fn loads_arm9_overlay_metadata_and_keeps_arm7_empty() {
+        let image = synthetic_overlay_rom(0, 0x210, 32);
+        let fs = NitroFs::open(Cursor::new(image)).expect("cartucho sintético com overlay");
+        let overlay = fs.arm9_overlays().by_id(5).expect("overlay ARM9");
+
+        assert_eq!(fs.arm9_overlays().processor(), OverlayProcessor::Arm9);
+        assert_eq!(fs.arm9_overlays().len(), 1);
+        assert_eq!(overlay.file_id, 0);
+        assert_eq!(overlay.ram_address, 0x0200_0000);
+        assert_eq!(overlay.ram_size, 0x100);
+        assert_eq!(overlay.bss_size, 0x20);
+        assert_eq!(overlay.compressed_size, 0x100);
+        assert_eq!(overlay.flags, 3);
+        assert!(overlay.is_compressed());
+        assert!(overlay.verify_hash());
+        assert!(fs.arm7_overlays().is_empty());
+    }
+
+    #[test]
+    fn rejects_overlay_table_file_ids_outside_the_fat() {
+        let image = synthetic_overlay_rom(1, 0x210, 32);
+        assert!(matches!(
+            NitroFs::open(Cursor::new(image)),
+            Err(NitroFsError::OverlayTable(
+                NdsOverlayTableError::FileIdOutOfRange {
+                    overlay_id: 5,
+                    file_id: 1,
+                    fat_entries: 1,
+                }
+            ))
+        ));
+    }
+
+    #[test]
+    fn rejects_overlay_tables_that_overlap_fnt() {
+        let image = synthetic_overlay_rom(0, 0x180, 32);
+        assert!(matches!(
+            NitroFs::open(Cursor::new(image)),
+            Err(NitroFsError::OverlappingTables {
+                first: "FNT",
+                second: "ARM9 overlays",
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_overlay_table_sizes_not_multiple_of_thirty_two() {
+        let image = synthetic_overlay_rom(0, 0x210, 31);
+        assert!(matches!(
+            NitroFs::open(Cursor::new(image)),
+            Err(NitroFsError::InvalidOverlayTableSize {
+                processor: OverlayProcessor::Arm9,
+                size: 31,
+            })
+        ));
     }
 
     #[test]
