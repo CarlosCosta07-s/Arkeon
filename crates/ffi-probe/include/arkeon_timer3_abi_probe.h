@@ -31,13 +31,12 @@ uint64_t arkeon_timer3_probe_compose_timestamp_with_pending_irq(
 uint64_t arkeon_timer3_probe_overflow_count(uint64_t timestamp);
 uint16_t arkeon_timer3_probe_counter_low(uint64_t timestamp);
 
-void arkeon_timer3_probe_start_timer(void);
+int32_t arkeon_timer3_probe_start_timer(void);
 uint64_t arkeon_timer3_probe_get_timestamp(void);
 uint64_t arkeon_timer3_probe_ticks_to_seconds(uint64_t ticks);
 uint64_t arkeon_timer3_probe_ticks_to_milliseconds(uint64_t ticks);
 uint32_t arkeon_timer3_probe_get_irq_mask(void);
 uint32_t arkeon_timer3_probe_restore_irq_mask(uint32_t mask);
-int32_t arkeon_timer3_probe_timer3_handler_installed(void);
 void arkeon_timer3_probe_cleanup_irq_state(void);
 
 #endif
