@@ -72,10 +72,7 @@ pub struct NitroFsGuestContext<'reader, 'guest, R> {
 impl<'reader, 'guest, R: Read + Seek + Send> NitroFsGuestContext<'reader, 'guest, R> {
     /// Cria o contexto a partir de uma sessão já validada e do mapa guest.
     #[must_use]
-    pub fn new(
-        session: NitroFsArchiveSession<'reader, R>,
-        memory: GuestMemoryMap<'guest>,
-    ) -> Self {
+    pub fn new(session: NitroFsArchiveSession<'reader, R>, memory: GuestMemoryMap<'guest>) -> Self {
         Self { session, memory }
     }
 
@@ -96,14 +93,18 @@ impl<'reader, 'guest, R: Read + Seek + Send> NitroFsGuestContext<'reader, 'guest
         &mut self,
         token: GuestArchiveToken,
     ) -> Result<ArchiveBinding, NitroFsGuestContextError> {
-        Ok(self.session.register_main_rom_wire(token, &mut self.memory)?)
+        Ok(self
+            .session
+            .register_main_rom_wire(token, &mut self.memory)?)
     }
 
     /// Preenche offsets e tamanhos FAT/FNT originais no wire FSArchive.
     pub fn configure_main_rom(
         &mut self,
     ) -> Result<NitroFsArchiveImageLayout, NitroFsGuestContextError> {
-        Ok(self.session.configure_main_rom_wire_image(&mut self.memory)?)
+        Ok(self
+            .session
+            .configure_main_rom_wire_image(&mut self.memory)?)
     }
 
     /// Copia FAT/FNT para a reserva da Main Arena do heap Platinum.
@@ -135,10 +136,9 @@ impl<'reader, 'guest, R: Read + Seek + Send> NitroFsGuestContext<'reader, 'guest
     ) -> Result<(), NitroFsGuestContextError> {
         let session = &self.session;
         let memory = &mut self.memory;
-        session
-            .with_guest_files(|runtime| {
-                GuestNitroFsFileBridge::init_file(runtime, memory, file_address)
-            })??;
+        session.with_guest_files(|runtime| {
+            GuestNitroFsFileBridge::init_file(runtime, memory, file_address)
+        })??;
         Ok(())
     }
 
@@ -169,12 +169,7 @@ impl<'reader, 'guest, R: Read + Seek + Send> NitroFsGuestContext<'reader, 'guest
         let session = &self.session;
         let memory = &mut self.memory;
         Ok(session.with_guest_files(|runtime| {
-            GuestNitroFsFileBridge::open_file_path(
-                runtime,
-                memory,
-                file_address,
-                path_address,
-            )
+            GuestNitroFsFileBridge::open_file_path(runtime, memory, file_address, path_address)
         })??)
     }
 
@@ -206,13 +201,7 @@ impl<'reader, 'guest, R: Read + Seek + Send> NitroFsGuestContext<'reader, 'guest
         let session = &self.session;
         let memory = &mut self.memory;
         Ok(session.with_guest_files(|runtime| {
-            GuestNitroFsFileBridge::read_file(
-                runtime,
-                memory,
-                file_address,
-                destination,
-                length,
-            )
+            GuestNitroFsFileBridge::read_file(runtime, memory, file_address, destination, length)
         })??)
     }
 
@@ -245,18 +234,14 @@ impl<'reader, 'guest, R: Read + Seek + Send> NitroFsGuestContext<'reader, 'guest
     ) -> Result<(), NitroFsGuestContextError> {
         let session = &self.session;
         let memory = &mut self.memory;
-        session
-            .with_guest_files(|runtime| {
-                GuestNitroFsFileBridge::close_file(runtime, memory, file_address)
-            })??;
+        session.with_guest_files(|runtime| {
+            GuestNitroFsFileBridge::close_file(runtime, memory, file_address)
+        })??;
         Ok(())
     }
 
     /// Retorna o comprimento relativo do arquivo no wire FSFile.
-    pub fn get_length(
-        &self,
-        file_address: GuestAddress,
-    ) -> Result<u32, NitroFsGuestContextError> {
+    pub fn get_length(&self, file_address: GuestAddress) -> Result<u32, NitroFsGuestContextError> {
         Ok(GuestNitroFsFileBridge::get_length(
             &self.memory,
             file_address,
@@ -347,11 +332,8 @@ mod tests {
     #[test]
     fn context_runs_archive_and_fsfile_lifecycle_through_one_session() {
         let reader = Box::leak(Box::new(Cursor::new(synthetic_rom())));
-        let session = NitroFsArchiveSession::new(
-            reader,
-            Arc::new(FsArchiveTokenRegistry::new()),
-        )
-        .expect("criar sessão NitroFS");
+        let session = NitroFsArchiveSession::new(reader, Arc::new(FsArchiveTokenRegistry::new()))
+            .expect("criar sessão NitroFS");
 
         let archive_address = GuestAddress::new(0x0200_0000);
         let file_address = GuestAddress::new(0x0200_0100);
@@ -366,18 +348,26 @@ mod tests {
         let mut buffer_backing = [0_u8; 8];
 
         let mut memory = GuestMemoryMap::new();
-        memory.map_region(archive_address, &mut archive_backing).unwrap();
+        memory
+            .map_region(archive_address, &mut archive_backing)
+            .unwrap();
         memory.map_region(file_address, &mut file_backing).unwrap();
-        memory.map_region(file_id_address, &mut file_id_backing).unwrap();
+        memory
+            .map_region(file_id_address, &mut file_id_backing)
+            .unwrap();
         memory.map_region(path_address, &mut path_backing).unwrap();
-        memory.map_region(buffer_address, &mut buffer_backing).unwrap();
+        memory
+            .map_region(buffer_address, &mut buffer_backing)
+            .unwrap();
 
         let token = GuestArchiveToken::new(archive_address.get()).unwrap();
         let mut context = NitroFsGuestContext::new(session, memory);
 
         context.init(1).expect("FS_Init");
         assert!(context.is_initialized());
-        context.register_main_rom(token).expect("registrar archive rom");
+        context
+            .register_main_rom(token)
+            .expect("registrar archive rom");
         let layout = context.configure_main_rom().expect("configurar FSArchive");
         assert_eq!(layout.fat_image_offset, 0x194);
         assert_eq!(layout.fnt_image_offset, 0x180);
@@ -388,20 +378,27 @@ mod tests {
                 .convert_path_to_file_id(file_id_address, path_address)
                 .expect("converter caminho")
         );
-        assert!(context.open_file_fast(file_address, file_id_address).unwrap());
+        assert!(
+            context
+                .open_file_fast(file_address, file_id_address)
+                .unwrap()
+        );
         assert_eq!(context.get_length(file_address).unwrap(), 4);
-        assert_eq!(context.read_file(file_address, buffer_address, 8).unwrap(), 4);
+        assert_eq!(
+            context.read_file(file_address, buffer_address, 8).unwrap(),
+            4
+        );
 
         let mut bytes = [0_u8; 4];
         context.memory().read(buffer_address, &mut bytes).unwrap();
         assert_eq!(&bytes, b"DATA");
         assert_eq!(context.get_position(file_address).unwrap(), 4);
 
+        assert_eq!(context.seek_file(file_address, 0, FS_SEEK_SET).unwrap(), 0);
         assert_eq!(
-            context.seek_file(file_address, 0, FS_SEEK_SET).unwrap(),
-            0
+            context.read_file(file_address, buffer_address, 4).unwrap(),
+            4
         );
-        assert_eq!(context.read_file(file_address, buffer_address, 4).unwrap(), 4);
         context.close_file(file_address).expect("fechar FSFile");
         context.unregister_main_rom().expect("desregistrar archive");
     }
