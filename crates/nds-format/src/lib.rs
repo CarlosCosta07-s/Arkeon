@@ -12,8 +12,8 @@ mod narc;
 mod ncgr;
 mod nclr;
 mod nitro_resource;
-mod overlay;
 mod nitrofs;
+mod overlay;
 mod rle;
 
 pub use compression::{
@@ -27,14 +27,14 @@ pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
 pub use nclr::{
     NclrColor, NclrError, NclrFile, NclrLengthFieldMeaning, NclrPalette, NclrPaletteLayout,
 };
-pub use overlay::{
-    MAX_NDS_OVERLAY_TABLE_SIZE, NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry,
-    NdsOverlayTable, NdsOverlayTableError, OverlayProcessor,
-};
 pub use nitro_resource::{
     NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
 };
 pub use nitrofs::{NitroFile, NitroFs, NitroFsError};
+pub use overlay::{
+    MAX_NDS_OVERLAY_TABLE_SIZE, NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayTable,
+    NdsOverlayTableError, OverlayProcessor,
+};
 pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 
 /// Número mínimo de bytes necessários para ler o cabeçalho e seu CRC16.
