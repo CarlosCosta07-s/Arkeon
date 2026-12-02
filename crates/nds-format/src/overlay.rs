@@ -61,10 +61,19 @@ impl NdsOverlayEntry {
         self.flags & 0x01 != 0
     }
 
-    /// Informa se o payload solicita a verificação de hash.
+    /// Informa se a flag de autenticação está ativa.
+    ///
+    /// O NitroSDK só compara o digest em perfis de execução que habilitam essa
+    /// política (por exemplo, quando o dispositivo é filho de MultiBoot).
+    #[must_use]
+    pub const fn requires_authentication(self) -> bool {
+        self.flags & 0x02 != 0
+    }
+
+    /// Alias descritivo para a flag de autenticação do formato de tabela.
     #[must_use]
     pub const fn verify_hash(self) -> bool {
-        self.flags & 0x02 != 0
+        self.requires_authentication()
     }
 
     /// Tamanho total da região RAM ocupada após considerar o BSS.
@@ -133,10 +142,12 @@ impl NdsOverlayPayload {
         self.matches_declared_ram_size
     }
 
-    /// Informa se a tabela solicita verificação de hash antes da utilização.
+    /// Informa se a flag de autenticação da tabela está ativa.
+    ///
+    /// Este método não indica que um digest foi calculado ou validado.
     #[must_use]
-    pub const fn requires_hash_verification(&self) -> bool {
-        self.entry.verify_hash()
+    pub const fn requires_authentication(&self) -> bool {
+        self.entry.requires_authentication()
     }
 
     /// Transfere os bytes preparados para o chamador.
