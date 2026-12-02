@@ -7,6 +7,119 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::mem::{align_of, offset_of, size_of};
 
+/// Token de 32 bits usado no wire model do NitroSDK para campos que são
+/// ponteiros ou callbacks no Nintendo DS. Nunca é convertido em ponteiro host.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[repr(transparent)]
+pub struct FsArchivePointerWire(u32);
+
+impl FsArchivePointerWire {
+    /// Cria um token guest sem afirmar que ele esteja mapeado.
+    #[must_use]
+    pub const fn new(value: u32) -> Self {
+        Self(value)
+    }
+
+    /// Retorna os 32 bits armazenados no campo wire.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+/// Par de tokens guest head/tail usado por OSThreadQueue.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct FsArchiveThreadQueueWire {
+    /// Endereço guest do primeiro elemento.
+    pub head: FsArchivePointerWire,
+    /// Endereço guest do último elemento.
+    pub tail: FsArchivePointerWire,
+}
+
+/// Links prev/next da lista de FSFile anexados a um archive.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct FsArchiveFileLinkWire {
+    /// Endereço guest do arquivo anterior.
+    pub prev: FsArchivePointerWire,
+    /// Endereço guest do arquivo seguinte.
+    pub next: FsArchivePointerWire,
+}
+
+/// Descrição wire da região FAT usada por um archive NitroFS.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct FsArchiveFatWire {
+    /// Offset inicial no espaço de imagem do archive.
+    pub top: u32,
+    /// Offset final exclusivo no espaço de imagem do archive.
+    pub bottom: u32,
+}
+
+/// Descrição wire da posição FNT usada por um archive NitroFS.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct FsArchiveFntWire {
+    /// Endereço/offset guest do início da FNT.
+    pub start: u32,
+    /// Índice da entrada de diretório.
+    pub index: u16,
+    /// Identificador do diretório pai.
+    pub parent: u16,
+}
+
+/// Layout wire original do Arkeon para FSArchive no perfil NitroSDK fixado.
+///
+/// O campo name preserva os quatro bytes da união nome/pack. Campos de
+/// ponteiro e callbacks são tokens guest u32, nunca ponteiros nativos. A ordem
+/// corresponde ao NitroSDK fixado por Pokémon Platinum em
+/// eaae40f199c0a8827947afbc33227b6ba2f9d45c.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct FsArchiveWire {
+    /// Nome curto do archive ou representação packed de quatro bytes.
+    pub name: [u8; 4],
+    /// Token guest do próximo archive na lista global.
+    pub next: FsArchivePointerWire,
+    /// Token guest do archive anterior na lista global.
+    pub prev: FsArchivePointerWire,
+    /// Fila de espera síncrona.
+    pub sync_q: FsArchiveThreadQueueWire,
+    /// Fila de espera de status.
+    pub stat_q: FsArchiveThreadQueueWire,
+    /// Flags de estado do archive.
+    pub flag: u32,
+    /// Lista de FSFile conectados a este archive.
+    pub list: FsArchiveFileLinkWire,
+    /// Base do archive no espaço de imagem.
+    pub base: u32,
+    /// Token guest da FAT carregada.
+    pub fat: FsArchivePointerWire,
+    /// Comprimento da FAT em bytes.
+    pub fat_size: u32,
+    /// Token guest da FNT carregada.
+    pub fnt: FsArchivePointerWire,
+    /// Comprimento da FNT em bytes.
+    pub fnt_size: u32,
+    /// Token guest da cópia de backup da FAT.
+    pub fat_bak: FsArchivePointerWire,
+    /// Token guest da cópia de backup da FNT.
+    pub fnt_bak: FsArchivePointerWire,
+    /// Token guest da memória usada no carregamento das tabelas.
+    pub load_mem: FsArchivePointerWire,
+    /// Token guest do callback de leitura.
+    pub read_func: FsArchivePointerWire,
+    /// Token guest do callback de escrita.
+    pub write_func: FsArchivePointerWire,
+    /// Token guest do callback de leitura das tabelas.
+    pub table_func: FsArchivePointerWire,
+    /// Token guest do dispatcher de operações.
+    pub proc: FsArchivePointerWire,
+    /// Máscara de operações aceitas pelo dispatcher.
+    pub proc_flag: u32,
+}
+
 /// Resultados dos helpers inline Nitro FS avaliados pelo probe C do Arkeon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FsFileInlineState {
@@ -1379,6 +1492,48 @@ mod tests {
         SaveDataPageMapError, SaveTableEntrySpec, SaveTablePage, build_save_data_page_map,
         crc16_ccitt, player_save_layout, save_data_layout, save_data_layout_matches_rust,
     };
+
+    #[test]
+    fn archive_wire_layout_matches_pinned_nitrosdk_v4_profile() {
+        use std::mem::{align_of, offset_of, size_of};
+
+        use super::{
+            FsArchiveFatWire, FsArchiveFileLinkWire, FsArchiveFntWire, FsArchivePointerWire,
+            FsArchiveThreadQueueWire, FsArchiveWire,
+        };
+
+        assert_eq!(size_of::<FsArchivePointerWire>(), 4);
+        assert_eq!(size_of::<FsArchiveThreadQueueWire>(), 8);
+        assert_eq!(align_of::<FsArchiveThreadQueueWire>(), 4);
+        assert_eq!(size_of::<FsArchiveFileLinkWire>(), 8);
+        assert_eq!(size_of::<FsArchiveFatWire>(), 8);
+        assert_eq!(size_of::<FsArchiveFntWire>(), 8);
+
+        assert_eq!(size_of::<FsArchiveWire>(), 0x5C);
+        assert_eq!(align_of::<FsArchiveWire>(), 4);
+        assert_eq!(offset_of!(FsArchiveWire, name), 0x00);
+        assert_eq!(offset_of!(FsArchiveWire, next), 0x04);
+        assert_eq!(offset_of!(FsArchiveWire, prev), 0x08);
+        assert_eq!(offset_of!(FsArchiveWire, sync_q), 0x0C);
+        assert_eq!(offset_of!(FsArchiveWire, stat_q), 0x14);
+        assert_eq!(offset_of!(FsArchiveWire, flag), 0x1C);
+        assert_eq!(offset_of!(FsArchiveWire, list), 0x20);
+        assert_eq!(offset_of!(FsArchiveWire, base), 0x28);
+        assert_eq!(offset_of!(FsArchiveWire, fat), 0x2C);
+        assert_eq!(offset_of!(FsArchiveWire, fat_size), 0x30);
+        assert_eq!(offset_of!(FsArchiveWire, fnt), 0x34);
+        assert_eq!(offset_of!(FsArchiveWire, fnt_size), 0x38);
+        assert_eq!(offset_of!(FsArchiveWire, fat_bak), 0x3C);
+        assert_eq!(offset_of!(FsArchiveWire, fnt_bak), 0x40);
+        assert_eq!(offset_of!(FsArchiveWire, load_mem), 0x44);
+        assert_eq!(offset_of!(FsArchiveWire, read_func), 0x48);
+        assert_eq!(offset_of!(FsArchiveWire, write_func), 0x4C);
+        assert_eq!(offset_of!(FsArchiveWire, table_func), 0x50);
+        assert_eq!(offset_of!(FsArchiveWire, proc), 0x54);
+        assert_eq!(offset_of!(FsArchiveWire, proc_flag), 0x58);
+
+        assert_eq!(FsArchivePointerWire::new(0x0200_1000).get(), 0x0200_1000);
+    }
 
     #[test]
     fn fsfile_inline_helpers_calculate_length_position_and_status_bits() {
