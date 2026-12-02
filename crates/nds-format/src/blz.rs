@@ -194,8 +194,19 @@ pub fn decompress_nintendo_blz(
 ) -> Result<NintendoBlzOutput, NintendoBlzError> {
     let footer = find_footer(input)?;
     if footer.extra_size == 0 {
+        if input.len() > maximum_output_size {
+            return Err(NintendoBlzError::OutputTooLarge {
+                requested: input.len(),
+                maximum: maximum_output_size,
+            });
+        }
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(input.len())
+            .map_err(|_| NintendoBlzError::AllocationFailed { size: input.len() })?;
+        bytes.extend_from_slice(input);
         return Ok(NintendoBlzOutput {
-            bytes: input.to_vec(),
+            bytes,
             was_compressed: false,
             passthrough_length: input.len(),
             compressed_length: footer.compressed_length,
@@ -255,7 +266,7 @@ pub fn decompress_nintendo_blz(
 
     while produced < decoded_tail_length {
         if mask == 0 {
-            flags = read_reverse_byte(input, &mut read_cursor, compressed_data_start, produced)?;
+            flags = read_reverse_byte(input, &mut read_cursor, compressed_data_start)?;
             mask = 0x80;
         }
 
@@ -263,8 +274,8 @@ pub fn decompress_nintendo_blz(
         mask >>= 1;
 
         if is_reference {
-            let first = read_reverse_byte(input, &mut read_cursor, compressed_data_start, produced)?;
-            let second = read_reverse_byte(input, &mut read_cursor, compressed_data_start, produced)?;
+            let first = read_reverse_byte(input, &mut read_cursor, compressed_data_start)?;
+            let second = read_reverse_byte(input, &mut read_cursor, compressed_data_start)?;
             let length = usize::from(first >> 4) + 3;
             let encoded_distance =
                 ((usize::from(first & 0x0F) << 8) | usize::from(second)) + 3;
@@ -294,8 +305,7 @@ pub fn decompress_nintendo_blz(
                 produced += 1;
             }
         } else {
-            let literal =
-                read_reverse_byte(input, &mut read_cursor, compressed_data_start, produced)?;
+            let literal = read_reverse_byte(input, &mut read_cursor, compressed_data_start)?;
             let destination_index = output_payload_length - 1 - produced;
             output[destination_index] = literal;
             produced += 1;
@@ -331,9 +341,6 @@ fn find_footer(input: &[u8]) -> Result<BlzFooter, NintendoBlzError> {
         if header_length < 8 || header_length > payload_length {
             continue;
         }
-        if compressed_length > payload_length {
-            continue;
-        }
 
         let padding_start = payload_length - header_length;
         if input[padding_start..footer_offset]
@@ -341,6 +348,19 @@ fn find_footer(input: &[u8]) -> Result<BlzFooter, NintendoBlzError> {
             .any(|byte| *byte != 0xFF)
         {
             continue;
+        }
+
+        if compressed_length > payload_length && extra_size != 0 {
+            return Err(NintendoBlzError::CompressedRegionOutOfBounds {
+                compressed_length,
+                payload_length,
+            });
+        }
+        if extra_size != 0 && compressed_length < header_length {
+            return Err(NintendoBlzError::HeaderLongerThanCompressedRegion {
+                compressed_length,
+                header_length,
+            });
         }
 
         return Ok(BlzFooter {
@@ -359,7 +379,6 @@ fn read_reverse_byte(
     input: &[u8],
     cursor: &mut usize,
     lower_bound: usize,
-    produced: usize,
 ) -> Result<u8, NintendoBlzError> {
     if *cursor <= lower_bound {
         return Err(NintendoBlzError::TruncatedInput {
