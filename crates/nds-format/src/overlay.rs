@@ -150,6 +150,77 @@ impl NdsOverlayPayload {
         self.entry.requires_authentication()
     }
 
+    /// Valida o tamanho e os offsets de inicialização estática antes de qualquer mapeamento.
+    ///
+    /// Retorna faixas relativas à região de imagem/BSS; não aloca RAM virtual,
+    /// não limpa BSS, não valida HMAC e não chama ponteiros de inicialização.
+    pub fn validate_image_layout(
+        &self,
+    ) -> Result<NdsOverlayImagePlan<'_>, NdsOverlayImageError> {
+        let actual_size = self.bytes.len();
+        if !self.matches_declared_ram_size {
+            return Err(NdsOverlayImageError::RamSizeMismatch {
+                overlay_id: self.entry.id,
+                declared_size: self.entry.ram_size,
+                actual_size,
+            });
+        }
+
+        let image_end = self
+            .entry
+            .ram_address
+            .checked_add(self.entry.ram_size)
+            .expect("a tabela já validou a soma da imagem e do BSS");
+        let static_init_offsets = if self.entry.static_init_start == 0
+            && self.entry.static_init_end == 0
+        {
+            None
+        } else {
+            let start = self.entry.static_init_start;
+            let end = self.entry.static_init_end;
+            if start == 0
+                || end == 0
+                || start < self.entry.ram_address
+                || end < start
+                || end > image_end
+            {
+                return Err(NdsOverlayImageError::InvalidStaticInitRange {
+                    overlay_id: self.entry.id,
+                    start,
+                    end,
+                    ram_address: self.entry.ram_address,
+                    image_end,
+                });
+            }
+            if start % 4 != 0 || end % 4 != 0 {
+                return Err(NdsOverlayImageError::UnalignedStaticInitRange {
+                    overlay_id: self.entry.id,
+                    start,
+                    end,
+                });
+            }
+            Some(
+                (start - self.entry.ram_address)
+                    ..(end - self.entry.ram_address),
+            )
+        };
+
+        let bss_end = self
+            .entry
+            .ram_size
+            .checked_add(self.entry.bss_size)
+            .expect("a tabela já validou a soma da imagem e do BSS");
+
+        Ok(NdsOverlayImagePlan {
+            processor: self.processor,
+            entry: self.entry,
+            image_bytes: &self.bytes,
+            bss_offset: self.entry.ram_size..bss_end,
+            static_init_offsets,
+            authentication_required: self.entry.requires_authentication(),
+        })
+    }
+
     /// Transfere os bytes preparados para o chamador.
     #[must_use]
     pub fn into_bytes(self) -> Vec<u8> {
@@ -173,6 +244,128 @@ impl NdsOverlayPayload {
             was_decompressed,
             matches_declared_ram_size,
         }
+    }
+}
+
+/// Erros ao validar uma imagem preparada para o layout RAM de um overlay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NdsOverlayImageError {
+    /// A quantidade de bytes preparada difere do tamanho de imagem declarado.
+    RamSizeMismatch {
+        /// ID do overlay.
+        overlay_id: u32,
+        /// Tamanho de imagem declarado pela tabela.
+        declared_size: u32,
+        /// Quantidade de bytes realmente preparada.
+        actual_size: usize,
+    },
+    /// A faixa de inicializadores estáticos não cabe na região de imagem.
+    InvalidStaticInitRange {
+        /// ID do overlay.
+        overlay_id: u32,
+        /// Endereço inicial declarado.
+        start: u32,
+        /// Endereço final declarado.
+        end: u32,
+        /// Base RAM do overlay.
+        ram_address: u32,
+        /// Fim exclusivo da imagem na RAM.
+        image_end: u32,
+    },
+    /// Os endereços de inicialização estática não têm alinhamento de ponteiro.
+    UnalignedStaticInitRange {
+        /// ID do overlay.
+        overlay_id: u32,
+        /// Endereço inicial declarado.
+        start: u32,
+        /// Endereço final declarado.
+        end: u32,
+    },
+}
+
+impl Display for NdsOverlayImageError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RamSizeMismatch {
+                overlay_id,
+                declared_size,
+                actual_size,
+            } => write!(
+                formatter,
+                "overlay {overlay_id} declara {declared_size} bytes de imagem, mas foram preparados {actual_size}"
+            ),
+            Self::InvalidStaticInitRange {
+                overlay_id,
+                start,
+                end,
+                ram_address,
+                image_end,
+            } => write!(
+                formatter,
+                "overlay {overlay_id} tem faixa estática inválida [{start:#x}, {end:#x}) para imagem RAM [{ram_address:#x}, {image_end:#x})"
+            ),
+            Self::UnalignedStaticInitRange {
+                overlay_id,
+                start,
+                end,
+            } => write!(
+                formatter,
+                "overlay {overlay_id} tem faixa estática sem alinhamento de 4 bytes: [{start:#x}, {end:#x})"
+            ),
+        }
+    }
+}
+
+impl Error for NdsOverlayImageError {}
+
+/// Plano de layout para uma imagem de overlay validada, sem mapear memória.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NdsOverlayImagePlan<'a> {
+    processor: OverlayProcessor,
+    entry: NdsOverlayEntry,
+    image_bytes: &'a [u8],
+    bss_offset: std::ops::Range<u32>,
+    static_init_offsets: Option<std::ops::Range<u32>>,
+    authentication_required: bool,
+}
+
+impl<'a> NdsOverlayImagePlan<'a> {
+    /// Processador proprietário do overlay.
+    #[must_use]
+    pub const fn processor(&self) -> OverlayProcessor {
+        self.processor
+    }
+
+    /// Metadados originais do overlay.
+    #[must_use]
+    pub const fn entry(&self) -> &NdsOverlayEntry {
+        &self.entry
+    }
+
+    /// Bytes da imagem que ocupariam a região inicializada em RAM.
+    #[must_use]
+    pub const fn image_bytes(&self) -> &'a [u8] {
+        self.image_bytes
+    }
+
+    /// Faixa de BSS a zerar, expressa como offsets após a imagem inicializada.
+    #[must_use]
+    pub fn bss_offset(&self) -> std::ops::Range<u32> {
+        self.bss_offset.clone()
+    }
+
+    /// Faixa de ponteiros de inicialização estática, como offsets da imagem.
+    ///
+    /// A faixa vazia/ausente é representada por None. Nenhum ponteiro é chamado.
+    #[must_use]
+    pub fn static_init_offsets(&self) -> Option<std::ops::Range<u32>> {
+        self.static_init_offsets.clone()
+    }
+
+    /// Indica se o perfil de execução precisará avaliar a política AUTH/HMAC.
+    #[must_use]
+    pub const fn requires_authentication(&self) -> bool {
+        self.authentication_required
     }
 }
 
@@ -397,6 +590,97 @@ mod tests {
         write_u32(&mut bytes, 24, file_id);
         write_u32(&mut bytes, 28, 0);
         bytes
+    }
+
+    fn test_payload(
+        ram_size: u32,
+        bss_size: u32,
+        static_init_start: u32,
+        static_init_end: u32,
+        flags: u8,
+        bytes: Vec<u8>,
+    ) -> super::NdsOverlayPayload {
+        let entry = NdsOverlayEntry {
+            id: 11,
+            ram_address: 0x0200_0000,
+            ram_size,
+            bss_size,
+            static_init_start,
+            static_init_end,
+            file_id: 0,
+            compressed_size: 0,
+            flags,
+        };
+        super::NdsOverlayPayload::new(
+            OverlayProcessor::Arm9,
+            entry,
+            u32::try_from(bytes.len()).unwrap(),
+            bytes,
+            false,
+        )
+    }
+
+    #[test]
+    fn validates_image_size_bss_and_static_init_offsets_without_mapping_memory() {
+        let payload = test_payload(
+            8,
+            4,
+            0x0200_0004,
+            0x0200_0008,
+            2,
+            vec![0xAA; 8],
+        );
+        let plan = payload.validate_image_layout().expect("layout válido");
+
+        assert_eq!(plan.processor(), OverlayProcessor::Arm9);
+        assert_eq!(plan.image_bytes(), &[0xAA; 8]);
+        assert_eq!(plan.bss_offset(), 8..12);
+        assert_eq!(plan.static_init_offsets(), Some(4..8));
+        assert!(plan.requires_authentication());
+    }
+
+    #[test]
+    fn treats_zero_static_init_addresses_as_an_empty_list() {
+        let payload = test_payload(8, 0, 0, 0, 0, vec![0; 8]);
+        let plan = payload.validate_image_layout().expect("sem inicializadores");
+        assert_eq!(plan.static_init_offsets(), None);
+    }
+
+    #[test]
+    fn rejects_payloads_with_a_size_different_from_ram_size() {
+        let payload = test_payload(8, 4, 0, 0, 0, vec![0; 7]);
+        assert!(matches!(
+            payload.validate_image_layout(),
+            Err(super::NdsOverlayImageError::RamSizeMismatch {
+                overlay_id: 11,
+                declared_size: 8,
+                actual_size: 7,
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_static_init_addresses_outside_the_initialized_image() {
+        let payload = test_payload(8, 4, 0x0200_0004, 0x0200_000C, 0, vec![0; 8]);
+        assert!(matches!(
+            payload.validate_image_layout(),
+            Err(super::NdsOverlayImageError::InvalidStaticInitRange {
+                overlay_id: 11,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_unaligned_static_init_addresses() {
+        let payload = test_payload(8, 4, 0x0200_0001, 0x0200_0005, 0, vec![0; 8]);
+        assert!(matches!(
+            payload.validate_image_layout(),
+            Err(super::NdsOverlayImageError::UnalignedStaticInitRange {
+                overlay_id: 11,
+                ..
+            })
+        ));
     }
 
     #[test]
