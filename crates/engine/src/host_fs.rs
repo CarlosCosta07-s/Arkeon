@@ -634,10 +634,10 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
     ) -> Result<HostFileHandle, HostFileSystemError> {
         if base_offset == 0 {
             let path = state.nitrofs.file_path_by_id(file_id).map(str::to_owned);
-            if let Some(path) = path {
-                if let Some(handle) = Self::open_local_file(state, &path)? {
-                    return Ok(handle);
-                }
+            if let Some(path) = path
+                && let Some(handle) = Self::open_local_file(state, &path)?
+            {
+                return Ok(handle);
             }
         }
         let file_size = state.nitrofs.file_size_by_id(file_id)?;
