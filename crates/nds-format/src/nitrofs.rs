@@ -12,7 +12,8 @@ use std::ops::Range;
 
 use crate::{
     HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE, NdsHeader,
-    NdsOverlayTable, NdsOverlayTableError, OverlayProcessor,
+    NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError, NintendoBlzError,
+    OverlayProcessor, decompress_nintendo_blz,
 };
 
 const FAT_ENTRY_SIZE: usize = 8;
@@ -44,6 +45,33 @@ pub enum NitroFsError {
     },
     /// Um registro de overlay é inconsistente com a FAT ou com a RAM.
     OverlayTable(NdsOverlayTableError),
+    /// O ID não existe na tabela de overlays selecionada.
+    OverlayNotFound {
+        /// Processador proprietário da tabela.
+        processor: OverlayProcessor,
+        /// ID solicitado.
+        overlay_id: u32,
+    },
+    /// O arquivo FAT do overlay excede o limite de bytes armazenados permitido.
+    OverlayStoredPayloadTooLarge {
+        /// ID do overlay.
+        overlay_id: u32,
+        /// Tamanho encontrado na FAT.
+        stored_size: u32,
+        /// Limite configurado pelo chamador.
+        maximum: usize,
+    },
+    /// O payload não comprimido excede o limite de bytes expandidos permitido.
+    OverlayOutputTooLarge {
+        /// ID do overlay.
+        overlay_id: u32,
+        /// Tamanho do payload.
+        output_size: usize,
+        /// Limite configurado pelo chamador.
+        maximum: usize,
+    },
+    /// A descompressão BLZ do payload falhou.
+    OverlayBlz(NintendoBlzError),
     /// Uma tabela está fora dos limites da imagem.
     InvalidTableRange {
         /// Nome da tabela inválida.
@@ -132,6 +160,30 @@ impl Display for NitroFsError {
                 write!(formatter, "tabelas {first} e {second} se sobrepõem na ROM")
             }
             Self::OverlayTable(error) => write!(formatter, "tabela de overlays inválida: {error}"),
+            Self::OverlayNotFound {
+                processor,
+                overlay_id,
+            } => write!(
+                formatter,
+                "overlay {overlay_id} não encontrado na tabela {processor}"
+            ),
+            Self::OverlayStoredPayloadTooLarge {
+                overlay_id,
+                stored_size,
+                maximum,
+            } => write!(
+                formatter,
+                "payload FAT do overlay {overlay_id} tem {stored_size} bytes; limite {maximum}"
+            ),
+            Self::OverlayOutputTooLarge {
+                overlay_id,
+                output_size,
+                maximum,
+            } => write!(
+                formatter,
+                "payload expandido do overlay {overlay_id} tem {output_size} bytes; limite {maximum}"
+            ),
+            Self::OverlayBlz(error) => write!(formatter, "BLZ do overlay inválido: {error}"),
             Self::InvalidTableRange {
                 table,
                 offset,
@@ -225,6 +277,7 @@ impl Error for NitroFsError {
             Self::Io(error) => Some(error),
             Self::Header(error) => Some(error),
             Self::OverlayTable(error) => Some(error),
+            Self::OverlayBlz(error) => Some(error),
             _ => None,
         }
     }
@@ -245,6 +298,12 @@ impl From<HeaderError> for NitroFsError {
 impl From<NdsOverlayTableError> for NitroFsError {
     fn from(error: NdsOverlayTableError) -> Self {
         Self::OverlayTable(error)
+    }
+}
+
+impl From<NintendoBlzError> for NitroFsError {
+    fn from(error: NintendoBlzError) -> Self {
+        Self::OverlayBlz(error)
     }
 }
 
@@ -449,6 +508,67 @@ impl<R: Read + Seek> NitroFs<R> {
             OverlayProcessor::Arm9 => &self.arm9_overlays,
             OverlayProcessor::Arm7 => &self.arm7_overlays,
         }
+    }
+
+    /// Lê o payload FAT de um overlay e expande BLZ quando a flag estiver ativa.
+    ///
+    /// A leitura tem limites separados para bytes armazenados e expandidos. O
+    /// resultado preserva os metadados, informa se o tamanho expandido coincide
+    /// com ram_size e expõe a flag de hash; não verifica hash, limpa BSS, aplica
+    /// inicializadores estáticos, mapeia memória nem inicia o código do overlay.
+    pub fn read_overlay_payload(
+        &mut self,
+        processor: OverlayProcessor,
+        overlay_id: u32,
+        maximum_stored_size: usize,
+        maximum_output_size: usize,
+    ) -> Result<NdsOverlayPayload, NitroFsError> {
+        let entry = self
+            .overlays(processor)
+            .by_id(overlay_id)
+            .copied()
+            .ok_or(NitroFsError::OverlayNotFound {
+                processor,
+                overlay_id,
+            })?;
+
+        let file_id = u16::try_from(entry.file_id).map_err(|_| {
+            NitroFsError::FileIdOutOfRange {
+                file_id: entry.file_id,
+                fat_entries: self.fat_entries.len(),
+            }
+        })?;
+        let stored_size = self.file_size_by_id(file_id)?;
+        if usize::try_from(stored_size).is_ok_and(|size| size > maximum_stored_size) {
+            return Err(NitroFsError::OverlayStoredPayloadTooLarge {
+                overlay_id,
+                stored_size,
+                maximum: maximum_stored_size,
+            });
+        }
+
+        let stored_bytes = self.read_file_by_id(file_id)?;
+        let was_decompressed = entry.is_compressed();
+        let bytes = if was_decompressed {
+            decompress_nintendo_blz(&stored_bytes, maximum_output_size)?.into_bytes()
+        } else {
+            if stored_bytes.len() > maximum_output_size {
+                return Err(NitroFsError::OverlayOutputTooLarge {
+                    overlay_id,
+                    output_size: stored_bytes.len(),
+                    maximum: maximum_output_size,
+                });
+            }
+            stored_bytes
+        };
+
+        Ok(NdsOverlayPayload::new(
+            processor,
+            entry,
+            stored_size,
+            bytes,
+            was_decompressed,
+        ))
     }
 
     /// Retorna o tamanho real da imagem do cartucho.
