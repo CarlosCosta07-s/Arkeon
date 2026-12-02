@@ -7,14 +7,15 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::io::{Read, Seek};
 
 use arkeon_pokeplatinum::{FS_FILE_STATUS_BUSY, FS_FILE_STATUS_IS_FILE, FsFileWire};
 
 use crate::guest_file::{GuestFileAccessError, read_fs_file, write_fs_file};
 use crate::guest_memory::{GuestAddress, GuestMemoryError, GuestMemoryMap};
 use crate::nitro_fs_file_registry::FsFileAddress;
-use crate::nitro_fs_file_runtime::{NitroFsFileRuntime, NitroFsFileRuntimeError};
+use crate::nitro_fs_file_runtime::{
+    NitroFsFileRegistryAccess, NitroFsFileRuntime, NitroFsFileRuntimeError,
+};
 
 /// Limite defensivo para uma string de caminho terminada em NUL na memória guest.
 pub const MAX_GUEST_NITRO_FS_PATH_BYTES: usize = 4096;
@@ -180,8 +181,8 @@ pub struct GuestNitroFsFileBridge;
 
 impl GuestNitroFsFileBridge {
     /// Aplica FS_InitFile no objeto armazenado na região guest.
-    pub fn init_file<R: Read + Seek + Send>(
-        runtime: &NitroFsFileRuntime<R>,
+    pub fn init_file<R, B: NitroFsFileRegistryAccess>(
+        runtime: &NitroFsFileRuntime<R, B>,
         memory: &mut GuestMemoryMap<'_>,
         address: GuestAddress,
     ) -> Result<(), GuestNitroFsFileBridgeError> {
@@ -195,8 +196,8 @@ impl GuestNitroFsFileBridge {
     /// Resolve um caminho NUL-terminated guest e escreve FSFileID {arc,id}.
     ///
     /// Se o caminho não existir, retorna Ok(false) sem escrever no destino.
-    pub fn convert_path_to_file_id<R: Read + Seek + Send>(
-        runtime: &NitroFsFileRuntime<R>,
+    pub fn convert_path_to_file_id<R, B: NitroFsFileRegistryAccess>(
+        runtime: &NitroFsFileRuntime<R, B>,
         memory: &mut GuestMemoryMap<'_>,
         output_file_id: GuestAddress,
         path_address: GuestAddress,
@@ -224,8 +225,8 @@ impl GuestNitroFsFileBridge {
     }
 
     /// Abre FSFile pelo caminho guest NUL-terminated.
-    pub fn open_file_path<R: Read + Seek + Send>(
-        runtime: &NitroFsFileRuntime<R>,
+    pub fn open_file_path<R, B: NitroFsFileRegistryAccess>(
+        runtime: &NitroFsFileRuntime<R, B>,
         memory: &mut GuestMemoryMap<'_>,
         file_address: GuestAddress,
         path_address: GuestAddress,
@@ -235,8 +236,8 @@ impl GuestNitroFsFileBridge {
     }
 
     /// Abre um FSFile pelo caminho Rust já validado pelo chamador.
-    pub fn open_file<R: Read + Seek + Send>(
-        runtime: &NitroFsFileRuntime<R>,
+    pub fn open_file<R, B: NitroFsFileRegistryAccess>(
+        runtime: &NitroFsFileRuntime<R, B>,
         memory: &mut GuestMemoryMap<'_>,
         file_address: GuestAddress,
         path: &str,
@@ -248,8 +249,8 @@ impl GuestNitroFsFileBridge {
     }
 
     /// Abre a partir do FSFileID wire de oito bytes na memória guest.
-    pub fn open_file_fast_from_guest<R: Read + Seek + Send>(
-        runtime: &NitroFsFileRuntime<R>,
+    pub fn open_file_fast_from_guest<R, B: NitroFsFileRegistryAccess>(
+        runtime: &NitroFsFileRuntime<R, B>,
         memory: &mut GuestMemoryMap<'_>,
         file_address: GuestAddress,
         file_id_address: GuestAddress,
@@ -272,8 +273,8 @@ impl GuestNitroFsFileBridge {
     }
 
     /// Abre pelo par {archive_token, file_id} já lido/validado.
-    pub fn open_file_fast<R: Read + Seek + Send>(
-        runtime: &NitroFsFileRuntime<R>,
+    pub fn open_file_fast<R, B: NitroFsFileRegistryAccess>(
+        runtime: &NitroFsFileRuntime<R, B>,
         memory: &mut GuestMemoryMap<'_>,
         file_address: GuestAddress,
         archive_token: u32,
@@ -289,8 +290,8 @@ impl GuestNitroFsFileBridge {
     ///
     /// O buffer de destino é validado antes de chamar o runtime; assim um
     /// ponteiro não mapeado ou um intervalo truncado não avança o cursor FSFile.
-    pub fn read_file<R: Read + Seek + Send>(
-        runtime: &NitroFsFileRuntime<R>,
+    pub fn read_file<R, B: NitroFsFileRegistryAccess>(
+        runtime: &NitroFsFileRuntime<R, B>,
         memory: &mut GuestMemoryMap<'_>,
         file_address: GuestAddress,
         destination_address: GuestAddress,
@@ -351,8 +352,8 @@ impl GuestNitroFsFileBridge {
     }
 
     /// Executa FS_SeekFile e grava a nova posição no FSFile guest.
-    pub fn seek_file<R: Read + Seek + Send>(
-        runtime: &NitroFsFileRuntime<R>,
+    pub fn seek_file<R, B: NitroFsFileRegistryAccess>(
+        runtime: &NitroFsFileRuntime<R, B>,
         memory: &mut GuestMemoryMap<'_>,
         file_address: GuestAddress,
         offset: i32,
@@ -365,8 +366,8 @@ impl GuestNitroFsFileBridge {
     }
 
     /// Fecha o arquivo e persiste o estado FSFile atualizado.
-    pub fn close_file<R: Read + Seek + Send>(
-        runtime: &NitroFsFileRuntime<R>,
+    pub fn close_file<R, B: NitroFsFileRegistryAccess>(
+        runtime: &NitroFsFileRuntime<R, B>,
         memory: &mut GuestMemoryMap<'_>,
         file_address: GuestAddress,
     ) -> Result<(), GuestNitroFsFileBridgeError> {
