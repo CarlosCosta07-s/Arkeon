@@ -39,7 +39,7 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Expor sinalização/espera de flags IRQ pelo `GameRuntime`, preservando máscaras fornecidas pelo adaptador e sem executar callbacks sob lock.
 - [x] Integrar o sinal de VBlank ao `FrameClock`: avançar o frame antes de sinalizar o latch e permitir espera que retorna o contador atualizado.
 - [ ] Ligar o evento real de VBlank do compositor/apresentador a `signal_vblank` e definir o ciclo de produtor/consumidor do loop do jogo.
-- [x] Exportar `OS_WaitIrq(BOOL, OSIrqMask)` e `OS_SetIrqCheckFlag(OSIrqMask)` no host, com flags latched, limpeza antes da espera, fixture C/Rust e publicação dos eventos de `GameRuntime` para os waiters C. A fila usa bloqueio hospedeiro; handlers, máscaras de hardware e scheduler Nitro permanecem pendentes.
+- [x] Exportar `OS_GetIrqCheckFlag`, `OS_ClearIrqCheckFlag`, `OS_SetIrqCheckFlag` e `OS_WaitIrq(BOOL, OSIrqMask)` no host, com fixture C/Rust, limpeza prévia e espera por flags latched. Eventos de `GameRuntime` são publicados também para waiters C. A fila usa bloqueio hospedeiro; handlers, máscaras de hardware e scheduler Nitro permanecem pendentes.
 
 
 - [x] Camada MI ampliada: MIi_CpuCopy/Clear 16/32 e MI_CpuFill/Clear 16, com origem MIT e proveniência preservada.
