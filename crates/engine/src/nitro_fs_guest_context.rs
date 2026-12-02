@@ -359,14 +359,14 @@ mod tests {
     use std::fs;
     use std::io::Cursor;
     use std::path::{Path, PathBuf};
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
 
     use arkeon_cartridge::crc16_nintendo_ds;
     use arkeon_pokeplatinum::{FS_ARCHIVE_WIRE_SIZE, FS_FILE_WIRE_SIZE, FS_SEEK_SET};
 
-    use crate::guest_memory::{GuestAddress, GuestMemoryMap};
     use crate::data_vfs::DataVfs;
+    use crate::guest_memory::{GuestAddress, GuestMemoryMap};
     use crate::nitro_fs_archive_registry::{FsArchiveTokenRegistry, GuestArchiveToken};
     use crate::nitro_fs_archive_session::NitroFsArchiveSession;
 
@@ -472,7 +472,7 @@ mod tests {
         let mut archive_backing = [0_u8; FS_ARCHIVE_WIRE_SIZE];
         let mut first_file_backing = [0_u8; FS_FILE_WIRE_SIZE];
         let mut second_file_backing = [0_u8; FS_FILE_WIRE_SIZE];
-        let mut path_backing = *b"ROM:/A.B\\0";
+        let mut path_backing = *b"ROM:/A.B\0";
         let mut buffer_backing = [0_u8; 8];
 
         let mut memory = GuestMemoryMap::new();
