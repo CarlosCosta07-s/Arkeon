@@ -73,7 +73,7 @@ impl GuestAddressRange {
     /// Comprimento do intervalo em bytes.
     #[must_use]
     pub const fn len(self) -> u64 {
-        self.end_exclusive - self.start.0 as u64
+        self.end_exclusive - u64::from(self.start.0)
     }
 
     /// Informa se o intervalo não contém bytes.
@@ -88,13 +88,8 @@ impl GuestAddressRange {
     }
 
     fn contains(self, other: Self) -> bool {
-        if other.is_empty() {
-            u64::from(other.start.get()) >= u64::from(self.start.get())
-                && other.end_exclusive <= self.end_exclusive
-        } else {
-            u64::from(other.start.get()) >= u64::from(self.start.get())
-                && other.end_exclusive <= self.end_exclusive
-        }
+        u64::from(other.start.get()) >= u64::from(self.start.get())
+            && other.end_exclusive <= self.end_exclusive
     }
 }
 
@@ -215,7 +210,7 @@ pub struct GuestMemoryMap<'a> {
     next_region_id: u64,
 }
 
-impl Default for GuestMemoryMap<'_> {
+impl<'a> Default for GuestMemoryMap<'a> {
     fn default() -> Self {
         Self::new()
     }
