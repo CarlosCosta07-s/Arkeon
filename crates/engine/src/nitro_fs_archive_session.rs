@@ -101,7 +101,7 @@ impl Display for NitroFsArchiveSessionError {
             }
             Self::MainRomAlreadyRegistered => {
                 formatter.write_str("archive ROM principal já registrado nesta sessão")
-            },
+            }
             Self::MainRomWireNotRegistered => {
                 formatter.write_str("wire FSArchive não está registrado como archive rom")
             }
@@ -109,7 +109,10 @@ impl Display for NitroFsArchiveSessionError {
                 formatter.write_str("wire FSArchive já foi marcado como carregado")
             }
             Self::ArchiveTableSizeOverflow(table) => {
-                write!(formatter, "tamanho da tabela {table} não cabe no campo u32 do FSArchive")
+                write!(
+                    formatter,
+                    "tamanho da tabela {table} não cabe no campo u32 do FSArchive"
+                )
             }
             Self::PathNotFound(path) => {
                 write!(formatter, "caminho não encontrado no FNT do ROM: {path}")
@@ -508,9 +511,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         let address = GuestAddress::new(token.get());
         let mut archive = read_fs_archive(memory, address)?;
 
-        if archive.name.bytes != *b"rom\\0"
-            || archive.flag & FS_ARCHIVE_FLAG_REGISTER == 0
-        {
+        if archive.name.bytes != *b"rom\\0" || archive.flag & FS_ARCHIVE_FLAG_REGISTER == 0 {
             return Err(NitroFsArchiveSessionError::MainRomWireNotRegistered);
         }
         if archive.flag & FS_ARCHIVE_FLAG_LOADED != 0 {
@@ -1044,8 +1045,7 @@ mod tests {
         );
 
         let archive =
-            crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get()))
-                .unwrap();
+            crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get())).unwrap();
         assert_eq!(archive.name, FsArchiveNameWire { bytes: *b"rom\0" });
         assert_eq!(archive.base, 0);
         assert_eq!(archive.fat, 0x194);
