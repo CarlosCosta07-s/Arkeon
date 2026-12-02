@@ -113,10 +113,50 @@ impl FrameDriver {
         vblank_mask: IrqMask,
         callbacks: &mut C,
     ) -> Result<FrameOutcome, FrameDriverError<C::Error>> {
+        Self::execute_burst(runtime, vblank_mask, callbacks, |_| false)
+    }
+
+    /// Executa vários frames de jogo e renderiza somente o último.
+    ///
+    /// Cada frame passa por step e VBlank/commit; assim o avanço rápido não pula
+    /// lógica. O primeiro sempre é executado. Depois de cada frame,
+    /// `another_step` recebe a quantidade já concluída e decide se continua
+    /// (ver `FastForwardRate::wants_another_step`). Se um step ou VBlank falhar,
+    /// os frames anteriores continuam contados e nada é renderizado.
+    pub fn execute_burst<C: FrameCallbacks>(
+        runtime: &GameRuntime,
+        vblank_mask: IrqMask,
+        callbacks: &mut C,
+        mut another_step: impl FnMut(u32) -> bool,
+    ) -> Result<FrameOutcome, FrameDriverError<C::Error>> {
         if vblank_mask.is_empty() {
             return Err(FrameDriverError::EmptyVblankMask);
         }
 
+        let mut completed = 0_u32;
+        let committed_frame = loop {
+            let frame = Self::advance(runtime, vblank_mask, callbacks)?;
+            completed = completed.saturating_add(1);
+            if !another_step(completed) {
+                break frame;
+            }
+        };
+
+        callbacks
+            .render(committed_frame)
+            .map_err(FrameDriverError::Render)?;
+
+        Ok(FrameOutcome {
+            frame_number: committed_frame,
+            frame_tick: runtime.frame_tick(),
+        })
+    }
+
+    fn advance<C: FrameCallbacks>(
+        runtime: &GameRuntime,
+        vblank_mask: IrqMask,
+        callbacks: &mut C,
+    ) -> Result<u64, FrameDriverError<C::Error>> {
         let expected_frame = runtime
             .completed_frame_count()
             .checked_add(1)
@@ -139,14 +179,7 @@ impl FrameDriver {
             });
         }
 
-        callbacks
-            .render(committed_frame)
-            .map_err(FrameDriverError::Render)?;
-
-        Ok(FrameOutcome {
-            frame_number: committed_frame,
-            frame_tick: runtime.frame_tick(),
-        })
+        Ok(committed_frame)
     }
 }
 
@@ -154,6 +187,7 @@ impl FrameDriver {
 mod tests {
     use super::{FrameCallbacks, FrameDriver, FrameDriverError};
     use crate::GameRuntime;
+    use crate::fast_forward::FastForwardRate;
     use arkeon_ds_services::IrqMask;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -273,5 +307,29 @@ mod tests {
         ));
         assert!(callbacks.events.is_empty());
         assert_eq!(runtime.completed_frame_count(), 0);
+    }
+
+    #[test]
+    fn burst_runs_every_logic_frame_and_renders_only_the_last() {
+        let runtime = GameRuntime::new();
+        let mut callbacks = RecordingCallbacks::new(&runtime);
+
+        let outcome =
+            FrameDriver::execute_burst(&runtime, IrqMask::new(1), &mut callbacks, |done| {
+                FastForwardRate::TwoX.wants_another_step(done, false)
+            })
+            .expect("rajada completa");
+
+        assert_eq!(
+            callbacks.events,
+            vec![
+                "step:1".to_owned(),
+                "vblank-commit:1".to_owned(),
+                "step:2".to_owned(),
+                "vblank-commit:2".to_owned(),
+                "render:2".to_owned(),
+            ]
+        );
+        assert_eq!(outcome.frame_number, 2);
     }
 }

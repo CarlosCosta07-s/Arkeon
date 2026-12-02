@@ -151,6 +151,8 @@ A lógica dessas áreas deve vir, sempre que possível, das unidades de código 
 - [x] Persistência v1 em `arkeon_engine::settings_store`: gravação temporária sincronizada, backup da geração anterior, recuperação de arquivo corrompido, migração v0 e limites defensivos de leitura; CI aprovada em Linux/Windows e compilação cruzada Android arm64 (run 46878072531). Falta seleção de diretório por plataforma.
 - [ ] Interface nativa de aplicativo e configurações no PC, integrada ao armazenamento e aos adaptadores reais de janela/renderer/áudio/entrada.
 - [ ] Entrada por teclado/controle e mapeamento para as entradas do jogo.
+- [x] Política de avanço rápido (`arkeon_engine::fast_forward`): segurar/alternar, 2×/4×/sem limite, modificadores de teclado, foco, atalhos do sistema e bloqueio; `FrameDriver::execute_burst` executa todos os frames de lógica e renderiza o último. Testes sintéticos. Ver `docs/FAST_FORWARD.md`.
+- [ ] Ligar o avanço rápido a janela/entrada reais: associações padrão (Tab e clique do analógico direito), indicador de velocidade na tela e comportamento do áudio.
 - [ ] Android arm64: ciclo de vida, toque, pausa/resume, armazenamento e APK.
 - [ ] Build e smoke test Windows x64.
 - [ ] Build e smoke test Linux x64.

@@ -5,6 +5,7 @@
 
 pub mod alarm;
 pub mod display_layout;
+pub mod fast_forward;
 pub mod frame_clock;
 pub mod frame_driver;
 pub mod frame_pacer;
