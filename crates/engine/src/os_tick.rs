@@ -25,8 +25,7 @@ pub fn elapsed_nanos_to_ds_ticks(elapsed_nanos: u64) -> u64 {
 /// Converte uma quantidade de ticks DS em nanossegundos, arredondando para baixo.
 #[must_use]
 pub fn ds_ticks_to_elapsed_nanos(ticks: u64) -> u128 {
-    u128::from(ticks) * u128::from(TICK_DIVISOR) * NANOS_PER_SECOND
-        / u128::from(SYSTEM_CLOCK_HZ)
+    u128::from(ticks) * u128::from(TICK_DIVISOR) * NANOS_PER_SECOND / u128::from(SYSTEM_CLOCK_HZ)
 }
 
 /// Erro retornado por uma amostra inválida do relógio monotônico.
@@ -198,8 +197,14 @@ mod tests {
     fn one_second_uses_the_fractional_tick_frequency_without_drift() {
         let mut clock = OsTickClock::new();
         clock.start(0);
-        assert_eq!(clock.sample(1_000_000_000).unwrap(), SYSTEM_CLOCK_HZ / TICK_DIVISOR);
-        assert_eq!(clock.sample(2_000_000_000).unwrap(), 2 * SYSTEM_CLOCK_HZ / TICK_DIVISOR);
+        assert_eq!(
+            clock.sample(1_000_000_000).unwrap(),
+            SYSTEM_CLOCK_HZ / TICK_DIVISOR
+        );
+        assert_eq!(
+            clock.sample(2_000_000_000).unwrap(),
+            2 * SYSTEM_CLOCK_HZ / TICK_DIVISOR
+        );
     }
 
     #[test]
