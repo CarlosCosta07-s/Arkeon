@@ -14,6 +14,8 @@ use std::num::NonZeroU64;
 
 use arkeon_pokeplatinum::{CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError};
 
+use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
+
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
 use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
 
@@ -164,6 +166,7 @@ pub struct GameRuntime {
     player_economy: Option<PlayerEconomy>,
     os_tick_clock: OsTickClock,
     alarm_queue: AlarmQueue,
+    irq_wait_queue: IrqWaitQueue,
 }
 
 impl Default for GameRuntime {
@@ -181,6 +184,7 @@ impl GameRuntime {
             player_economy: None,
             os_tick_clock: OsTickClock::new(),
             alarm_queue: AlarmQueue::new(),
+            irq_wait_queue: IrqWaitQueue::new(),
         }
     }
 
@@ -278,6 +282,58 @@ impl GameRuntime {
     #[must_use]
     pub fn pending_alarm_count(&self) -> usize {
         self.alarm_queue.len()
+    }
+
+    /// Sinaliza flags de IRQ observáveis pelo serviço hospedeiro de espera.
+    ///
+    /// O produtor chama este método quando um evento de IRQ foi entregue pelo
+    /// adaptador de plataforma. A máscara permanece fornecida pelo adaptador;
+    /// este runtime não fixa valores numéricos de OS_IE_*.
+    pub fn signal_irq_check_flag(&self, mask: IrqMask) -> Result<(), GameRuntimeError> {
+        self.irq_wait_queue
+            .signal(mask)
+            .map_err(GameRuntimeError::IrqWait)
+    }
+
+    /// Consulta as flags de IRQ pendentes sem consumi-las.
+    #[must_use]
+    pub fn pending_irq_check_flags(&self) -> IrqMask {
+        self.irq_wait_queue.pending()
+    }
+
+    /// Limpa explicitamente flags de IRQ e retorna quais estavam pendentes.
+    pub fn clear_irq_check_flags(
+        &self,
+        mask: IrqMask,
+    ) -> Result<IrqMask, GameRuntimeError> {
+        self.irq_wait_queue
+            .clear(mask)
+            .map_err(GameRuntimeError::IrqWait)
+    }
+
+    /// Consulta flags IRQ sem bloquear, consumindo-as opcionalmente.
+    pub fn try_wait_irq(
+        &self,
+        mask: IrqMask,
+        clear: bool,
+    ) -> Result<Option<IrqMask>, GameRuntimeError> {
+        self.irq_wait_queue
+            .try_wait_for_any(mask, clear)
+            .map_err(GameRuntimeError::IrqWait)
+    }
+
+    /// Bloqueia até uma das flags solicitadas ficar pendente.
+    ///
+    /// Com `clear=true`, os bits observados são consumidos; com `false`,
+    /// permanecem latched. O runtime não executa handlers dentro da espera.
+    pub fn wait_irq(
+        &self,
+        mask: IrqMask,
+        clear: bool,
+    ) -> Result<IrqMask, GameRuntimeError> {
+        self.irq_wait_queue
+            .wait_for_any(mask, clear)
+            .map_err(GameRuntimeError::IrqWait)
     }
 
     /// Solicita uma transição de fase.
@@ -381,6 +437,8 @@ pub enum GameRuntimeError {
     OsTickNotInitialized,
     /// A fila de alarmes recusou o agendamento.
     AlarmQueue(AlarmError),
+    /// O serviço hospedeiro de espera IRQ recusou a máscara.
+    IrqWait(IrqWaitError),
     /// O campo de save só pode ser restaurado durante LoadingGameData.
     PlayerEconomyLoadOutsideLoadingPhase {
         /// Fase observada no momento da tentativa.
@@ -407,6 +465,7 @@ impl Display for GameRuntimeError {
                 formatter.write_str("o relógio de ticks DS ainda não foi inicializado")
             }
             Self::AlarmQueue(error) => write!(formatter, "fila de alarmes: {error}"),
+            Self::IrqWait(error) => write!(formatter, "espera de IRQ: {error}"),
             Self::PlayerEconomyLoadOutsideLoadingPhase { actual } => write!(
                 formatter,
                 "o estado econômico só pode ser carregado em LoadingGameData (fase atual: {actual:?})"
@@ -435,6 +494,7 @@ impl Error for GameRuntimeError {
             Self::InvalidSavedCoinBalance(error) => Some(error),
             Self::InvalidOsTickSample(error) => Some(error),
             Self::AlarmQueue(error) => Some(error),
+            Self::IrqWait(error) => Some(error),
             _ => None,
         }
     }
@@ -444,9 +504,11 @@ impl Error for GameRuntimeError {
 mod tests {
     use std::num::NonZeroU64;
 
+    use arkeon_ds_services::IrqMask;
+
     use super::{
         CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
-        HostMonotonicClock, InvalidTransition, OsTickClockError,
+        HostMonotonicClock, InvalidTransition, IrqWaitError, OsTickClockError,
     };
     use arkeon_pokeplatinum::{PlayerSaveView, PlayerSaveViewError, player_save_layout};
 
@@ -542,6 +604,38 @@ mod tests {
         let events = runtime.poll_due_alarms_from_host(&source).unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].id(), id);
+    }
+
+    #[test]
+    fn runtime_wait_irq_observes_latched_flag_and_consumes_it() {
+        let runtime = GameRuntime::new();
+        let vblank = IrqMask::new(0b0001);
+
+        runtime.signal_irq_check_flag(vblank).unwrap();
+        assert_eq!(runtime.pending_irq_check_flags(), vblank);
+        assert_eq!(runtime.wait_irq(vblank, true), Ok(vblank));
+        assert_eq!(runtime.pending_irq_check_flags(), IrqMask::new(0));
+    }
+
+    #[test]
+    fn runtime_wait_irq_can_preserve_and_then_clear_flag() {
+        let runtime = GameRuntime::new();
+        let vblank = IrqMask::new(0b0001);
+
+        runtime.signal_irq_check_flag(vblank).unwrap();
+        assert_eq!(runtime.wait_irq(vblank, false), Ok(vblank));
+        assert_eq!(runtime.try_wait_irq(vblank, false), Ok(Some(vblank)));
+        assert_eq!(runtime.clear_irq_check_flags(vblank), Ok(vblank));
+        assert_eq!(runtime.try_wait_irq(vblank, true), Ok(None));
+    }
+
+    #[test]
+    fn runtime_wait_irq_rejects_empty_masks() {
+        let runtime = GameRuntime::new();
+        assert_eq!(
+            runtime.signal_irq_check_flag(IrqMask::new(0)),
+            Err(GameRuntimeError::IrqWait(IrqWaitError::EmptyMask))
+        );
     }
 
     #[test]
