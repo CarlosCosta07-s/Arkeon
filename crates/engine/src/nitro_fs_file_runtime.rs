@@ -134,27 +134,35 @@ impl From<NitroFsFileRegistryError> for NitroFsFileRuntimeError {
 
 /// Operações de registry exigidas pela camada de compatibilidade FSFile.
 pub trait NitroFsFileRegistryAccess {
+    /// Marca um objeto FSFile como inicializado.
     fn init_file(&self, address: FsFileAddress) -> Result<(), NitroFsFileRegistryError>;
+    /// Resolve um caminho NitroFS para File ID sem abrir um handle.
     fn file_id_by_path(&self, path: &str) -> Option<u16>;
+    /// Retorna os limites absolutos FAT da entrada indicada.
     fn file_extent_by_id(&self, file_id: u16) -> Option<(u32, u32)>;
+    /// Associa um FSFile ao handle da entrada FAT.
     fn open_rom_file_id(
         &self,
         address: FsFileAddress,
         file_id: u16,
     ) -> Result<(), NitroFsFileRegistryError>;
+    /// Lê até o comprimento solicitado e retorna a quantidade efetiva.
     fn read_file(
         &self,
         address: FsFileAddress,
         destination: &mut [u8],
         requested_length: i32,
     ) -> Result<i32, NitroFsFileRegistryError>;
+    /// Move o cursor do handle segundo a origem e o offset NitroFS.
     fn seek_file(
         &self,
         address: FsFileAddress,
         offset: i32,
         origin: FileSeekOrigin,
     ) -> Result<u32, NitroFsFileRegistryError>;
+    /// Fecha o handle associado ao objeto FSFile.
     fn close_file(&self, address: FsFileAddress) -> Result<(), NitroFsFileRegistryError>;
+    /// Retorna quantos objetos FSFile possuem handles abertos.
     fn open_file_count(&self) -> usize;
 }
 
