@@ -13,8 +13,8 @@ uint64_t Timer_TicksToMilliSeconds(uint64_t ticks);
  * pret/pokeplatinum/src/timer.c at
  * 79f40c44924565dc1e88a498db9728f633dabe01.
  *
- * It validates fixed-width C/Rust calls and the low/high composition only.
- * It is not an implementation of the NitroSDK or the hardware timer.
+ * It validates the fixed-width Platinum Timer C ABI exported by Arkeon and
+ * the synthetic low/high composition helper. It is not a hardware timer.
  */
 
 uint64_t arkeon_timer3_probe_compose_timestamp(
