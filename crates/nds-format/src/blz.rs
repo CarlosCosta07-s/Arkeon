@@ -505,8 +505,8 @@ mod tests {
     #[test]
     fn rejects_a_compressed_region_larger_than_the_payload() {
         let mut input = vec![0_u8; 9];
-        input[..4].copy_from_slice(&((8_u32 << 24) | 10).to_le_bytes());
-        input[4..8].copy_from_slice(&1_u32.to_le_bytes());
+        input[1..5].copy_from_slice(&((8_u32 << 24) | 10).to_le_bytes());
+        input[5..9].copy_from_slice(&1_u32.to_le_bytes());
 
         assert_eq!(
             decompress_nintendo_blz(&input, 1024),
