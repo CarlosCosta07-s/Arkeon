@@ -53,12 +53,12 @@ impl Display for SessionFileSystemError {
             Self::Host(error) => write!(formatter, "{error}"),
             Self::ForeignSession => {
                 formatter.write_str("handle pertence a outra sessão de arquivos")
-            },
+            }
             Self::InvalidHandle => formatter.write_str("handle de sessão inválido ou fechado"),
             Self::SessionIdExhausted => formatter.write_str("identificadores de sessão esgotados"),
             Self::HandleIdExhausted => {
                 formatter.write_str("identificadores de handle esgotados nesta sessão")
-            },
+            }
         }
     }
 }
