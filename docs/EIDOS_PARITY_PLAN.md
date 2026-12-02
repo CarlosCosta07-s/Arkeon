@@ -12,7 +12,7 @@ A consulta ao Eidos é obrigatória e contínua antes de cada incremento relevan
 
 ## 2. Referência e escopo
 
-A referência funcional foi reconsultada em 02/12/2026; o HEAD observado de `Project-Holon/eidos/main` é `585494cde25dad4a663d2e46ea58448e542034a3` (commit de 02/12/2026 às 23:12:49 UTC). A revisão anterior consultada era `3a1427397ca6de66e07466d2a6e7d52797e23e65`. Foram conferidos `README.md`, `docs/status.md`, `docs/files.md`, `docs/runtime.md`, `docs/boot.md`, `docs/settings-design.md`, `docs/graphics-backends.md`, `docs/input.md` e `sdk/fs.c` para revisar o comportamento atual do port, o ciclo de boot, a camada de arquivos, a entrada, as configurações e o pipeline gráfico. A release publicada mais recente consultada permanece v0.2.7 (26/11/2026); a seção 0.2.8 no changelog de `main` ainda está em desenvolvimento.
+A referência funcional foi reconsultada em 02/12/2026; o HEAD observado de `Project-Holon/eidos/main` é `585494cde25dad4a663d2e46ea58448e542034a3` (commit de 02/12/2026 às 23:12:49 UTC). A revisão anterior consultada era `3a1427397ca6de66e07466d2a6e7d52797e23e65`. Foram conferidos somente materiais públicos de comportamento e produto: `README.md`, `docs/status.md`, `docs/files.md`, `docs/runtime.md`, `docs/boot.md`, `docs/settings-design.md`, `docs/graphics-backends.md`, `docs/input.md`, changelog, releases e comportamento observável. O código-fonte interno do Eidos não é consultado nem reutilizado; a referência é funcional e de alto nível. A release publicada mais recente consultada permanece v0.2.7 (26/11/2026); a seção 0.2.8 no changelog de `main` ainda está em desenvolvimento.
 
 A diretriz de consulta contínua, com fronteira explícita contra cópia, está em [docs/EIDOS_REFERENCE_POLICY.md](EIDOS_REFERENCE_POLICY.md).
 
