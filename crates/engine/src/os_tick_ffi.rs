@@ -71,7 +71,7 @@ pub extern "C" fn OS_InitTick() {
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_IsTickAvailable() -> i32 {
-    i32::from(global_state().is_available())
+    if global_state().is_available() { 1 } else { 0 }
 }
 
 /// Retorna o tick global como inteiro sem sinal de 64 bits.
