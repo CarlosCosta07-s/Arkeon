@@ -7,6 +7,22 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::mem::{align_of, offset_of, size_of};
 
+/// Os quatro bytes alinhados da união nome/valor packed do FSArchive.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C, align(4))]
+pub struct FsArchiveNameWire {
+    /// Bytes do nome do archive ou representação little-endian packed.
+    pub bytes: [u8; 4],
+}
+
+impl FsArchiveNameWire {
+    /// Retorna a visão numérica little-endian da união nome/pack.
+    #[must_use]
+    pub const fn packed(self) -> u32 {
+        u32::from_le_bytes(self.bytes)
+    }
+}
+
 /// Token de 32 bits usado no wire model do NitroSDK para campos que são
 /// ponteiros ou callbacks no Nintendo DS. Nunca é convertido em ponteiro host.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -79,7 +95,7 @@ pub struct FsArchiveFntWire {
 #[repr(C)]
 pub struct FsArchiveWire {
     /// Nome curto do archive ou representação packed de quatro bytes.
-    pub name: [u8; 4],
+    pub name: FsArchiveNameWire,
     /// Token guest do próximo archive na lista global.
     pub next: FsArchivePointerWire,
     /// Token guest do archive anterior na lista global.
@@ -1498,10 +1514,14 @@ mod tests {
         use std::mem::{align_of, offset_of, size_of};
 
         use super::{
-            FsArchiveFatWire, FsArchiveFileLinkWire, FsArchiveFntWire, FsArchivePointerWire,
+            FsArchiveFatWire, FsArchiveFileLinkWire, FsArchiveFntWire, FsArchiveNameWire,
+            FsArchivePointerWire,
             FsArchiveThreadQueueWire, FsArchiveWire,
         };
 
+        assert_eq!(size_of::<FsArchiveNameWire>(), 4);
+        assert_eq!(align_of::<FsArchiveNameWire>(), 4);
+        assert_eq!(FsArchiveNameWire { bytes: *b"rom\\0" }.packed(), 0x006D_6F72);
         assert_eq!(size_of::<FsArchivePointerWire>(), 4);
         assert_eq!(size_of::<FsArchiveThreadQueueWire>(), 8);
         assert_eq!(align_of::<FsArchiveThreadQueueWire>(), 4);
