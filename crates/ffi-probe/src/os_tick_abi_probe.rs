@@ -258,6 +258,7 @@ mod tests {
 
     #[test]
     fn c_mask_and_master_enable_exports_preserve_previous_values() {
+        let _guard = crate::HOST_IRQ_ABI_TEST_LOCK.lock().unwrap();
         let marker = 1 << 31;
         let result = super::run_os_irq_mask_c_probe(marker);
 
@@ -285,11 +286,9 @@ mod tests {
         assert!(!pending_host_irq_check_flags().intersects(mask));
     }
 
-    static IRQ_TABLE_TEST_LOCK: Mutex<()> = Mutex::new(());
-
     #[test]
     fn c_handler_table_roundtrips_function_pointers_and_resets_vblank_state() {
-        let _guard = IRQ_TABLE_TEST_LOCK.lock().unwrap();
+        let _guard = crate::HOST_IRQ_ABI_TEST_LOCK.lock().unwrap();
         let mask = 1 << 22;
         assert!(super::run_os_irq_handler_c_probe(mask));
 
