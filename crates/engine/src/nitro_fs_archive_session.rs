@@ -620,9 +620,13 @@ mod tests {
                 let mut bytes = [0; 4];
                 assert_eq!(files.read_file(memory, &mut bytes, 4).unwrap(), 4);
                 assert_eq!(&bytes, b"TEMP");
-                files.seek_file(memory, 0, crate::host_fs::FileSeekOrigin::Start).unwrap();
+                files
+                    .seek_file(memory, 0, crate::host_fs::FileSeekOrigin::Start)
+                    .unwrap();
                 assert_eq!(files.write_file(memory, b"TEST", 4).unwrap(), 4);
-                files.seek_file(memory, 0, crate::host_fs::FileSeekOrigin::Start).unwrap();
+                files
+                    .seek_file(memory, 0, crate::host_fs::FileSeekOrigin::Start)
+                    .unwrap();
                 assert_eq!(files.read_file(memory, &mut bytes, 4).unwrap(), 4);
                 assert_eq!(&bytes, b"TEST");
             })
