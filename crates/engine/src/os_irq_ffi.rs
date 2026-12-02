@@ -38,6 +38,9 @@ fn lock_host_irq_functions() -> std::sync::MutexGuard<'static, [Option<OsIrqFunc
 /// Máscara NitroSDK do evento VBlank (bit 0 da IE/IF do Nintendo DS).
 pub const OS_IE_V_BLANK: u32 = 1 << 0;
 
+/// Máscara NitroSDK do evento Timer 3 (IE bit 6 no Nintendo DS).
+pub const OS_IE_TIMER3: u32 = 1 << 6;
+
 /// Dispatches enabled host IRQ sources through the registered handler table.
 ///
 /// This is a software dispatcher for host-originated events, not a physical DS
