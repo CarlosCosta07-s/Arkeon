@@ -714,9 +714,7 @@ mod tests {
         PlatinumHeapTableState,
     };
 
-    use super::{
-        GuestArchiveAccessError, NitroFsArchiveSession, NitroFsArchiveSessionError,
-    };
+    use super::{GuestArchiveAccessError, NitroFsArchiveSession, NitroFsArchiveSessionError};
 
     fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
         bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
@@ -822,9 +820,7 @@ mod tests {
 
     #[test]
     fn register_main_rom_wire_writes_registered_archive_to_guest_memory() {
-        use arkeon_pokeplatinum::{
-            FS_ARCHIVE_FLAG_REGISTER, FsArchiveNameWire, FsArchiveWire,
-        };
+        use arkeon_pokeplatinum::{FS_ARCHIVE_FLAG_REGISTER, FsArchiveNameWire, FsArchiveWire};
 
         use crate::guest_memory::{GuestAddress, GuestMemoryMap};
 
