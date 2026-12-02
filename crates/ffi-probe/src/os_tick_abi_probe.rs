@@ -28,6 +28,7 @@ mod ffi {
         fn arkeon_os_irq_probe_signal(mask: u32);
         fn arkeon_os_irq_probe_wait(clear: i32, mask: u32);
         fn arkeon_os_irq_probe_wait_vblank();
+        #[cfg(test)]
         fn arkeon_os_irq_probe_get_vblank_count() -> u32;
         fn arkeon_os_irq_probe_get() -> u32;
         fn arkeon_os_irq_probe_clear(mask: u32);
@@ -56,6 +57,7 @@ mod ffi {
         unsafe { arkeon_os_irq_probe_wait_vblank() }
     }
 
+    #[cfg(test)]
     pub(super) fn get_vblank_count() -> u32 {
         // SAFETY: the C fixture returns the u32 OS_GetVBlankCount value.
         unsafe { arkeon_os_irq_probe_get_vblank_count() }
