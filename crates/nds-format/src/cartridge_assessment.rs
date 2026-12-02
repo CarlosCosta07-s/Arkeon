@@ -484,7 +484,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn sha1_digest_hex_codec_is_strict_and_case_insensitive() {
         let expected = "a9993e364706816aba3e25717850c26c9cd0d89d";
         assert_eq!(Sha1Digest::from_hex(expected), Some(digest(b"abc")));
