@@ -1,9 +1,9 @@
 //! Flags de interrupção hospedeiras e espera bloqueante.
- //!
- //! Esta estrutura modela a parte de sinalização/espera usada por caminhos
- //! como `OS_SetIrqCheckFlag` e `OS_WaitIrq`. Ela não registra handlers,
- //! não habilita IRQs de hardware e não define valores numéricos de máscaras
- //! Nintendo DS. A camada de compatibilidade deve passar máscaras auditadas.
+//!
+//! Esta estrutura modela a parte de sinalização/espera usada por caminhos
+//! como `OS_SetIrqCheckFlag` e `OS_WaitIrq`. Ela não registra handlers,
+//! não habilita IRQs de hardware e não define valores numéricos de máscaras
+//! Nintendo DS. A camada de compatibilidade deve passar máscaras auditadas.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -181,11 +181,7 @@ impl IrqWaitQueue {
     /// uma sinalização entre a checagem e a suspensão na Condvar. Sinalizações
     /// anteriores à espera também são observadas, pois as flags permanecem
     /// latched até serem consumidas/limpas.
-    pub fn wait_for_any(
-        &self,
-        mask: IrqMask,
-        clear: bool,
-    ) -> Result<IrqMask, IrqWaitError> {
+    pub fn wait_for_any(&self, mask: IrqMask, clear: bool) -> Result<IrqMask, IrqWaitError> {
         if mask.is_empty() {
             return Err(IrqWaitError::EmptyMask);
         }
@@ -324,7 +320,10 @@ mod tests {
         assert!(receiver.recv_timeout(Duration::from_millis(30)).is_err());
 
         queue.signal(vblank).unwrap();
-        assert_eq!(receiver.recv_timeout(Duration::from_secs(2)).unwrap(), Ok(vblank));
+        assert_eq!(
+            receiver.recv_timeout(Duration::from_secs(2)).unwrap(),
+            Ok(vblank)
+        );
         worker.join().unwrap();
         assert_eq!(queue.pending(), timer);
     }
