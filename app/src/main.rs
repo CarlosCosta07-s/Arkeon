@@ -151,7 +151,7 @@ fn inspect_cartridge(
     // Os bytes dos arquivos internos são buscados individualmente sob demanda.
     let mut filesystem = NitroFs::open(File::open(path)?)?;
     let header = filesystem.header();
-    let identity = header.pokemon_platinum_identity()?;
+    let identity = header.validate_platinum_image_layout(filesystem.image_size())?;
     let archive_count = filesystem
         .files()
         .iter()
@@ -168,6 +168,7 @@ fn inspect_cartridge(
     println!("Revisão indicada no cabeçalho: {}", identity.revision);
     println!("Tamanho do cartucho: {} bytes", filesystem.image_size());
     println!("CRC16 do cabeçalho: válido");
+    println!("Estrutura FAT/FNT e tabelas de overlays: válida");
     println!("Entradas na FAT: {}", filesystem.file_count());
     println!(
         "Arquivos nomeados no FNT: {}",
