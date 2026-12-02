@@ -339,7 +339,9 @@ mod tests {
         let registry = registry();
         let file = FsFileAddress::new(0x1000).expect("endereço FSFile");
         registry.init_file(file).expect("FS_InitFile lógico");
-        registry.open_file(file, "ROM:/A.B").expect("FS_OpenFile lógico");
+        registry
+            .open_file(file, "ROM:/A.B")
+            .expect("FS_OpenFile lógico");
         assert_eq!(registry.get_length(file).unwrap(), 4);
 
         let mut first = [0; 2];
@@ -368,7 +370,9 @@ mod tests {
         ));
         registry.close_file(file).expect("fechar FAT");
 
-        registry.open_file(file, "ROM:/A.B").expect("reabrir caminho");
+        registry
+            .open_file(file, "ROM:/A.B")
+            .expect("reabrir caminho");
         assert_eq!(registry.open_file_count(), 1);
     }
 
