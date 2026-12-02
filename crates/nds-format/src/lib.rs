@@ -23,7 +23,7 @@ pub use blz::{
 };
 pub use cartridge_assessment::{
     CartridgeAssessment, CartridgeAssessmentError, CartridgeVerdict, KnownImageFingerprint,
-    Sha1Digest, assess_platinum_image,
+    Sha1Digest, Sha1Hasher, assess_platinum_image,
 };
 pub use compression::{
     NintendoLzError, NintendoLzFormat, NintendoLzOutput, decompress_nintendo_lz,
