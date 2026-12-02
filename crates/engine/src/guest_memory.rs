@@ -78,8 +78,8 @@ impl GuestAddressRange {
 
     /// Informa se o intervalo não contém bytes.
     #[must_use]
-    pub const fn is_empty(self) -> bool {
-        self.end_exclusive == self.start.0 as u64
+    pub fn is_empty(self) -> bool {
+        self.end_exclusive == u64::from(self.start.0)
     }
 
     fn overlaps(self, other: Self) -> bool {
@@ -312,6 +312,38 @@ impl<'a> GuestMemoryMap<'a> {
         Ok(())
     }
 
+    /// Lê uma palavra u16 little-endian do espaço guest.
+    pub fn read_u16_le(&self, guest_address: GuestAddress) -> Result<u16, GuestMemoryError> {
+        let mut bytes = [0_u8; 2];
+        self.read(guest_address, &mut bytes)?;
+        Ok(u16::from_le_bytes(bytes))
+    }
+
+    /// Lê uma palavra u32 little-endian do espaço guest.
+    pub fn read_u32_le(&self, guest_address: GuestAddress) -> Result<u32, GuestMemoryError> {
+        let mut bytes = [0_u8; 4];
+        self.read(guest_address, &mut bytes)?;
+        Ok(u32::from_le_bytes(bytes))
+    }
+
+    /// Escreve uma palavra u16 little-endian no espaço guest.
+    pub fn write_u16_le(
+        &mut self,
+        guest_address: GuestAddress,
+        value: u16,
+    ) -> Result<(), GuestMemoryError> {
+        self.write(guest_address, &value.to_le_bytes())
+    }
+
+    /// Escreve uma palavra u32 little-endian no espaço guest.
+    pub fn write_u32_le(
+        &mut self,
+        guest_address: GuestAddress,
+        value: u32,
+    ) -> Result<(), GuestMemoryError> {
+        self.write(guest_address, &value.to_le_bytes())
+    }
+
     /// Copia bytes do chamador para o backing host da região guest.
     pub fn write(
         &mut self,
@@ -396,6 +428,37 @@ mod tests {
             .expect("ler bytes guest");
 
         assert_eq!(output, [0x11, 0x22, 0x33, 0x44]);
+    }
+
+    #[test]
+    fn reads_and_writes_little_endian_wire_words() {
+        let mut backing = [0_u8; 8];
+        let mut memory = GuestMemoryMap::new();
+        memory
+            .map_region(GuestAddress::new(0x0200_2000), &mut backing)
+            .expect("mapear região wire");
+
+        memory
+            .write_u16_le(GuestAddress::new(0x0200_2000), 0x1234)
+            .expect("escrever u16 wire");
+        memory
+            .write_u32_le(GuestAddress::new(0x0200_2002), 0xA1B2_C3D4)
+            .expect("escrever u32 wire");
+
+        assert_eq!(
+            memory.read_u16_le(GuestAddress::new(0x0200_2000)),
+            Ok(0x1234)
+        );
+        assert_eq!(
+            memory.read_u32_le(GuestAddress::new(0x0200_2002)),
+            Ok(0xA1B2_C3D4)
+        );
+
+        let mut bytes = [0_u8; 4];
+        memory
+            .read(GuestAddress::new(0x0200_2002), &mut bytes)
+            .expect("ler representação little-endian");
+        assert_eq!(bytes, [0xD4, 0xC3, 0xB2, 0xA1]);
     }
 
     #[test]
