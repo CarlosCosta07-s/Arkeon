@@ -144,7 +144,7 @@ A lógica dessas áreas deve vir, sempre que possível, das unidades de código 
 ## Fase 6 — Plataforma e distribuição
 
 - [x] Modelo tipado de preferências do aplicativo em `arkeon_engine::settings`, com validação de versão de esquema, janela, escalas, áudio e conflitos de controles.
-- [x] Persistência v1 em `arkeon_engine::settings_store`: gravação temporária sincronizada, backup da geração anterior, recuperação de arquivo corrompido e migração do esquema legado v0; ainda sem seleção de diretório por plataforma.
+- [ ] Persistência v1 implementada em `arkeon_engine::settings_store`: gravação temporária sincronizada, backup da geração anterior, recuperação de arquivo corrompido e migração do esquema legado v0; testes incluídos, mas validação de formatação/testes/Clippy na CI ainda pendente. Também falta seleção de diretório por plataforma.
 - [ ] Interface nativa de aplicativo e configurações no PC, integrada ao armazenamento e aos adaptadores reais de janela/renderer/áudio/entrada.
 - [ ] Entrada por teclado/controle e mapeamento para as entradas do jogo.
 - [ ] Android arm64: ciclo de vida, toque, pausa/resume, armazenamento e APK.
