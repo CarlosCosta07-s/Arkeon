@@ -925,11 +925,8 @@ mod tests {
             session.main_rom_binding(),
             Err(NitroFsArchiveSessionError::MainRomNotRegistered)
         ));
-        let released = crate::guest_archive::read_fs_archive(
-            &memory,
-            GuestAddress::new(token.get()),
-        )
-        .unwrap();
+        let released =
+            crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get())).unwrap();
         assert_eq!(released, FsArchiveWire::default());
     }
 
