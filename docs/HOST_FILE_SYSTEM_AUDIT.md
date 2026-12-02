@@ -72,6 +72,12 @@ O arquivo `crates/engine/Cargo.toml` depende de `arkeon-cartridge`; `lib.rs` exp
 
 Essa composição é uma fundação Rust útil. A ABI C, a inicialização NitroSDK e a execução assíncrona ainda não existem.
 
+### Disponibilidade dos headers para medição ABI
+
+O shim atual em `crates/pokeplatinum/shims/nitro.h` define somente tipos de largura fixa, `BOOL`, macros TRUE/FALSE e `GF_ASSERT`. Ele não declara `FSFile`, `OSThreadQueue`, `FSArchive` ou as funções FS. O script `scripts/sync_pokeplatinum.sh` baixa uma lista esparsa de fontes/headers de save e moedas, sem os headers NitroSDK. Assim, o probe C já usado para `PlayerSave` não pode medir `sizeof(FSFile)` com os headers atuais.
+
+Não se deve preencher essa lacuna com uma estrutura inventada ou com o tamanho citado pelo Eidos. As opções válidas são: obter uma declaração ABI autorizada e verificável para a mesma revisão/toolchain de Platinum; ou documentar uma declaração mínima original a partir de referências públicas e validá-la contra offsets conhecidos do próprio Platinum e uma compilação de referência. Até isso acontecer, a ABI permanece bloqueada.
+
 ## Lacunas e riscos que devem ser resolvidos antes da ABI C
 
 1. **ABI `FSFile` de Platinum ainda não medida.** O Eidos documenta 0x48 bytes para seu build de Black/White. O campo `dummyAC` imediatamente posterior ao `FSFile` em `src/overlay005/bdhc.c` é um indício de diferença no layout usado por Platinum. Não declarar `repr(C)`, tamanho 0x48 ou copiar a representação Eidos até executar uma medição `sizeof`, `_Alignof` e `offsetof` com os headers/flags efetivos de Platinum.
