@@ -540,3 +540,47 @@ A paridade total não deve inverter a ordem do projeto. As funcionalidades ficam
 4. **P3 — Ecossistema:** modos de desafio, índice de mods, integrações externas, relay, co-op, trocas/batalhas online e distribuição de eventos.
 
 Cada item deve ser marcado como não iniciado, em desenvolvimento, parcialmente implementado, implementado e testado, experimental ou fora do escopo. Não se deve marcar uma categoria inteira como pronta quando apenas uma parte funciona.
+
+
+## 12. Incrementos recentes confirmados na referência
+
+Esta seção separa recursos visíveis na última release publicada dos recursos que aparecem no changelog da branch principal do Eidos. Ela complementa as matrizes anteriores e evita que uma funcionalidade em desenvolvimento seja tratada como estável.
+
+### 12.1 Recursos da release publicada v0.2.7
+
+- [ ] **Teclado virtual completo:** entrada de até 64 caracteres, navegação por cursor, alternância entre letras maiúsculas/minúsculas, layout alfabético e símbolos, confirmação/cancelamento e suporte a controles e toque.
+- [ ] **Campos protegidos:** entrada mascarada para senhas e opção explícita de revelar/ocultar o conteúdo.
+- [ ] **Clipboard:** colar códigos de convite e endereços no fluxo de entrada de sessão, com validação antes de conectar. No Arkeon, isso só é habilitado quando o serviço de salas existir.
+- [ ] **Gerenciador de mods dentro do jogo:** listar, ativar/desativar e administrar mods sem depender do launcher.
+- [ ] **Perfil standalone:** permitir usar o jogo sem instalar ou manter o launcher aberto, conservando perfis e preferências compatíveis.
+- [ ] **Seleção por linha de comando:** iniciar um perfil/cartucho específico e selecionar opções de janela/layout sem exigir a interface do launcher.
+- [ ] **Perfis e dados separados:** dados, saves e configurações de cada perfil/cartucho não podem se misturar. Para Platinum, o seletor de versão Black/White é substituído pela seleção de revisão/região/idioma efetivamente validada.
+- [ ] **API de mods versionada:** compatibilidade por versão de API, capacidades declaradas, logs, serviços e campos de retorno de 64 bits testados em Windows/Linux/Android.
+- [ ] **Configurações próprias de mods:** abas, toggles, steppers, opções de texto, campos mascarados, botões de ação e mensagens de estado com validação.
+- [ ] **Rede e serviços de mods:** requests HTTPS, verificação TLS, relógio, hash do jogo, notificações e leitura de estado apenas por interfaces autorizadas.
+- [ ] **Compatibilidade por jogo/perfil:** mod incompatível deve aparecer como indisponível, explicando qual perfil, revisão ou versão do runtime é exigido.
+- [ ] **Lobby e sessão:** exibir nome, código, participantes, compatibilidade e estado de prontidão; nunca deixar uma tentativa de conexão bloquear o loop do jogo.
+
+### 12.2 Recursos registrados no changelog de desenvolvimento v0.2.8
+
+Os pontos abaixo constam da seção 0.2.8 do CHANGELOG.md na branch principal consultada, mas não são classificados aqui como parte da release publicada v0.2.7.
+
+- [ ] **Launcher:** metadados para integração opcional com RecompLauncher, badges de procedência de mods, listagens de mods localizadas e escala proporcional da interface.
+- [ ] **Catálogo avançado de mods:** extensões de espécies, formas e cries; tipos e tabela de efetividade; TMs e learnsets; parâmetros e combinação de handlers; efeitos adicionais de golpes/habilidades; categorias de golpes; animações, scripts, sons e partículas.
+- [ ] **Tabelas de jogo:** configurações para Pokémon de treinadores, lojas, cura de itens/berries, paletas de ícones, Poké Balls e formas de encontros selvagens.
+- [ ] **Localização de mods:** textos por idioma, fallback gramatical, strings próprias, mensagens acentuadas, quebra de linha e perguntas Sim/Não.
+- [ ] **Compatibilidade e testes:** versão mínima de runtime por mod, catálogo de capacidades e teste de saves numa cópia isolada.
+- [ ] **Dados por save:** dados extras por mod e por slot, mantendo o save-base compatível sempre que possível.
+- [ ] **Slots de save ampliados:** quantidade de slots sem limite artificial baixo, diretórios separados para sessões e manutenção/compactação recuperável sem sobrescrever arquivos.
+- [ ] **Configurações localizadas:** textos do Settings e da interface online disponíveis em vários idiomas.
+- [ ] **Desempenho:** pular apresentação de frames atrasados sem pular a lógica do jogo, otimizar o compositor 2D por scanline e reduzir custo do rasterizador 3D sem alterar o resultado visual.
+
+Cada item acima deverá ser adaptado ao código, às estruturas de dados e aos limites de Pokémon Platinum. Extensões de espécie, tipos, formas, golpes e itens exigem um estudo explícito sobre IDs, tamanhos de tabelas, compatibilidade de save, interoperabilidade e comportamento quando o mod for desativado. Não importar estruturas de Gen V como se fossem estruturas de Gen IV.
+
+### 12.3 Critério para manter a matriz atualizada
+
+- Registrar a versão/revisão do Eidos consultada e a data da análise.
+- Classificar cada recurso como release publicada, changelog em desenvolvimento, experimental ou descontinuado.
+- Só adicionar um recurso ao escopo do Arkeon após identificar seu equivalente em Platinum e a dependência técnica.
+- Atualizar o status do Arkeon somente após implementação, integração, teste e evidência por plataforma.
+- Não transformar cada item do Eidos em uma opção de menu vazia: a opção só aparece quando existe comportamento real, e estados não suportados explicam a limitação.
