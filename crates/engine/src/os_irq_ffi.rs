@@ -1,0 +1,136 @@
+//! Exportações C host para os serviços de flags/espera de IRQ do NitroSDK.
+//!
+//! Esta ponte implementa somente a área de flags observáveis por
+//! OS_SetIrqCheckFlag/OS_WaitIrq. Ela não registra handlers, não habilita IRQs
+//! físicas, não acessa registradores do DS e não reproduz o scheduler Nitro.
+//! A espera usa uma Condvar hospedeira e bloqueia a thread chamadora.
+
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
+
+static HOST_IRQ_QUEUE: OnceLock<IrqWaitQueue> = OnceLock::new();
+static WAIT_CALLS: AtomicU64 = AtomicU64::new(0);
+static INVALID_CALLS: AtomicU64 = AtomicU64::new(0);
+
+fn host_irq_queue() -> &'static IrqWaitQueue {
+    HOST_IRQ_QUEUE.get_or_init(IrqWaitQueue::new)
+}
+
+/// Publica flags na fila global utilizada pelas exportações C.
+///
+/// O adaptador de plataforma deve chamar esta função quando entregar um evento
+/// ao runtime que também precise acordar código C upstream.
+pub fn signal_host_irq_check_flag(mask: IrqMask) -> Result<(), IrqWaitError> {
+    host_irq_queue().signal(mask)
+}
+
+/// Retorna as flags globais pendentes sem consumi-las.
+#[must_use]
+pub fn pending_host_irq_check_flags() -> IrqMask {
+    host_irq_queue().pending()
+}
+
+/// Limpa flags globais e retorna os bits que estavam pendentes.
+pub fn clear_host_irq_check_flags(mask: IrqMask) -> Result<IrqMask, IrqWaitError> {
+    host_irq_queue().clear(mask)
+}
+
+/// Espera qualquer flag selecionada usando a semântica de OS_WaitIrq.
+///
+/// Quando `clear` é verdadeiro, as flags antigas são limpas antes da espera.
+/// A flag que acorda a chamada permanece pendente após o retorno, como no
+/// contrato NitroSDK. O bloqueio é feito pela Condvar do host; não há troca
+/// explícita pelo scheduler Nitro.
+pub fn wait_host_irq(mask: IrqMask, clear: bool) -> Result<IrqMask, IrqWaitError> {
+    if clear {
+        host_irq_queue().clear(mask)?;
+    }
+
+    WAIT_CALLS.fetch_add(1, Ordering::Release);
+    host_irq_queue().wait_for_any(mask, false)
+}
+
+/// Número de chamadas válidas que chegaram à etapa de espera.
+///
+/// Útil para instrumentação e testes de sincronização. Não representa contador
+/// de interrupções geradas.
+#[must_use]
+pub fn host_irq_wait_call_count() -> u64 {
+    WAIT_CALLS.load(Ordering::Acquire)
+}
+
+/// Número de chamadas C rejeitadas por máscara vazia.
+#[must_use]
+pub fn invalid_host_irq_call_count() -> u64 {
+    INVALID_CALLS.load(Ordering::Relaxed)
+}
+
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+/// Marca as flags de interrupção solicitadas, conforme OS_SetIrqCheckFlag.
+pub extern "C" fn OS_SetIrqCheckFlag(intr: u32) {
+    if signal_host_irq_check_flag(IrqMask::new(intr)).is_err() {
+        INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+/// Aguarda flags selecionadas, conforme OS_WaitIrq(BOOL, OSIrqMask).
+///
+/// BOOL é representado por inteiro C de 32 bits e OSIrqMask por u32.
+/// Máscaras vazias são rejeitadas com retorno imediato para evitar deadlock
+/// indefinido em código host; a chamada inválida fica disponível em diagnóstico.
+pub extern "C" fn OS_WaitIrq(clear: i32, irq_flags: u32) {
+    if wait_host_irq(IrqMask::new(irq_flags), clear != 0).is_err() {
+        INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        clear_host_irq_check_flags, host_irq_wait_call_count, pending_host_irq_check_flags,
+        signal_host_irq_check_flag, wait_host_irq,
+    };
+    use arkeon_ds_services::IrqMask;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn clear_true_discards_old_flags_and_waits_for_a_new_event() {
+        let mask = IrqMask::new(1 << 30);
+        let _ = clear_host_irq_check_flags(mask);
+        signal_host_irq_check_flag(mask).unwrap();
+
+        let previous_wait_calls = host_irq_wait_call_count();
+        let waiter = thread::spawn(move || wait_host_irq(mask, true));
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while host_irq_wait_call_count() == previous_wait_calls {
+            assert!(Instant::now() < deadline, "waiter não iniciou a espera");
+            thread::yield_now();
+        }
+
+        assert!(!pending_host_irq_check_flags().intersects(mask));
+        signal_host_irq_check_flag(mask).unwrap();
+        assert_eq!(waiter.join().unwrap(), Ok(mask));
+        assert!(pending_host_irq_check_flags().intersects(mask));
+
+        clear_host_irq_check_flags(mask).unwrap();
+    }
+
+    #[test]
+    fn clear_false_returns_for_a_latched_flag_without_consuming_it() {
+        let mask = IrqMask::new(1 << 29);
+        let _ = clear_host_irq_check_flags(mask);
+        signal_host_irq_check_flag(mask).unwrap();
+
+        assert_eq!(wait_host_irq(mask, false), Ok(mask));
+        assert!(pending_host_irq_check_flags().intersects(mask));
+
+        clear_host_irq_check_flags(mask).unwrap();
+    }
+}
