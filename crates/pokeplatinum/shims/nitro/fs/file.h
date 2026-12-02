@@ -19,13 +19,16 @@
 #include <nitro.h>
 #endif
 
-#define FS_FILE_STATUS_BUSY       0x00000001u
-#define FS_FILE_STATUS_CANCEL     0x00000002u
-#define FS_FILE_STATUS_SYNC       0x00000004u
-#define FS_FILE_STATUS_ASYNC      0x00000008u
-#define FS_FILE_STATUS_IS_FILE    0x00000010u
-#define FS_FILE_STATUS_IS_DIR     0x00000020u
-#define FS_FILE_STATUS_OPERATING  0x00000040u
+#define FS_FILE_NAME_MAX 127u
+#define FS_DMA_NOT_USE ((u32)~0u)
+
+#define FS_FILE_STATUS_BUSY      0x00000001u
+#define FS_FILE_STATUS_CANCEL    0x00000002u
+#define FS_FILE_STATUS_SYNC      0x00000004u
+#define FS_FILE_STATUS_ASYNC     0x00000008u
+#define FS_FILE_STATUS_IS_FILE   0x00000010u
+#define FS_FILE_STATUS_IS_DIR    0x00000020u
+#define FS_FILE_STATUS_OPERATING 0x00000040u
 
 #define FS_RESULT_SUCCESS 0u
 
@@ -38,70 +41,31 @@ typedef u32 FSSeekFileMode;
 #define FS_SEEK_END 2u
 
 typedef struct FSArchive FSArchive;
+typedef struct FSDirEntry FSDirEntry;
 
-/* Two guest-link tokens; each occupies one ARM9 pointer-sized word. */
+/* Link members are guest-address tokens, each one ARM9 pointer-sized word. */
 typedef struct {
+    u32 prev;
     u32 next;
-    u32 previous;
 } FSFileLink;
 
-/* One NitroSDK thread queue in the SDK_THREAD_INFINITY profile. */
+/* SDK_THREAD_INFINITY profile uses one queue containing two guest tokens. */
 typedef struct {
     u32 head;
     u32 tail;
-} ArkeonNitroThreadQueue;
+} OSThreadQueue;
 
-/* Pointer fields are guest tokens; the remaining fields preserve SDK widths. */
 typedef struct {
-    u32 archive_token;
+    u32 arc;
     u16 own_id;
     u16 index;
-    u32 position;
+    u32 pos;
 } FSDirPos;
 
 typedef struct {
-    u32 archive_token;
+    u32 arc;
     u32 file_id;
 } FSFileID;
-
-typedef union {
-    struct {
-        u32 own_id;
-        u32 top;
-        u32 bottom;
-        u32 position;
-    } file;
-    struct {
-        FSDirPos position;
-        u32 parent;
-    } directory;
-} FSFileProperties;
-
-/* Largest argument record in the supported FSFile union is six u32 words. */
-typedef union {
-    u32 words[6];
-    struct {
-        u32 destination_token;
-        u32 original_length;
-        u32 length;
-    } read_file;
-    struct {
-        u32 source_token;
-        u32 original_length;
-        u32 length;
-    } write_file;
-} FSFileArguments;
-
-typedef struct FSFile {
-    FSFileLink link;
-    u32 archive_token;
-    u32 status;
-    FSCommandType command;
-    FSResult error;
-    ArkeonNitroThreadQueue queue[1];
-    FSFileProperties prop;
-    FSFileArguments arg;
-} FSFile;
 
 typedef struct {
     u32 top;
@@ -109,62 +73,177 @@ typedef struct {
     u32 index;
 } FSOpenFileDirectInfo;
 
-static inline u32 FS_GetLength(const FSFile *file)
+typedef struct {
+    u32 reserved;
+} FSCloseFileInfo;
+
+typedef struct {
+    u32 dst;
+    u32 len_org;
+    u32 len;
+} FSReadFileInfo;
+
+typedef struct {
+    u32 src;
+    u32 len_org;
+    u32 len;
+} FSWriteFileInfo;
+
+typedef struct {
+    FSDirPos pos;
+} FSSeekDirInfo;
+
+typedef struct {
+    u32 p_entry;
+    BOOL skip_string;
+} FSReadDirInfo;
+
+typedef struct {
+    FSDirPos pos;
+    u32 path;
+    BOOL find_directory;
+    union {
+        u32 file;
+        u32 dir;
+    } result;
+} FSFindPathInfo;
+
+typedef struct {
+    u32 buf;
+    u32 buf_len;
+    u16 total_len;
+    u16 dir_id;
+} FSGetPathInfo;
+
+typedef struct {
+    FSFileID id;
+} FSOpenFileFastInfo;
+
+typedef union {
+    struct {
+        u32 own_id;
+        u32 top;
+        u32 bottom;
+        u32 pos;
+    } file;
+    struct {
+        FSDirPos pos;
+        u32 parent;
+    } dir;
+} FSFileProperties;
+
+typedef union {
+    FSReadFileInfo readfile;
+    FSWriteFileInfo writefile;
+    FSSeekDirInfo seekdir;
+    FSReadDirInfo readdir;
+    FSFindPathInfo findpath;
+    FSGetPathInfo getpath;
+    FSOpenFileFastInfo openfilefast;
+    FSOpenFileDirectInfo openfiledirect;
+    FSCloseFileInfo closefile;
+    u32 words[6];
+} FSFileArguments;
+
+typedef struct FSFile {
+    FSFileLink link;
+    u32 arc;
+    u32 stat;
+    FSCommandType command;
+    FSResult error;
+    OSThreadQueue queue[1];
+    FSFileProperties prop;
+    FSFileArguments arg;
+} FSFile;
+
+static inline u32 FS_GetLength(const FSFile *p_file)
 {
-    return file->prop.file.bottom - file->prop.file.top;
+    return p_file->prop.file.bottom - p_file->prop.file.top;
 }
 
-static inline u32 FS_GetPosition(const FSFile *file)
+static inline u32 FS_GetPosition(const FSFile *p_file)
 {
-    return file->prop.file.position - file->prop.file.top;
+    return p_file->prop.file.pos - p_file->prop.file.top;
 }
 
-static inline u32 FS_GetFileImageTop(const FSFile *file)
+static inline u32 FS_GetFileImageTop(const FSFile *p_file)
 {
-    return file->prop.file.top;
+    return p_file->prop.file.top;
 }
 
-static inline u32 FS_GetFileImageBottom(const FSFile *file)
+static inline u32 FS_GetFileImageBottom(const FSFile *p_file)
 {
-    return file->prop.file.bottom;
+    return p_file->prop.file.bottom;
 }
 
-static inline BOOL FS_IsBusy(const volatile FSFile *file)
+static inline FSArchive *FS_GetAttachedArchive(const FSFile *p_file)
 {
-    return (file->status & FS_FILE_STATUS_BUSY) != 0u ? TRUE : FALSE;
+    return (FSArchive *)(uintptr_t)p_file->arc;
 }
 
-static inline BOOL FS_IsSucceeded(const volatile FSFile *file)
+static inline BOOL FS_IsBusy(volatile const FSFile *p_file)
 {
-    return file->error == FS_RESULT_SUCCESS ? TRUE : FALSE;
+    return (p_file->stat & FS_FILE_STATUS_BUSY) != 0u ? TRUE : FALSE;
 }
 
-static inline FSResult FS_GetResultCode(const volatile FSFile *file)
+static inline BOOL FS_IsCanceling(volatile const FSFile *p_file)
 {
-    return file->error;
+    return (p_file->stat & FS_FILE_STATUS_CANCEL) != 0u ? TRUE : FALSE;
+}
+
+static inline BOOL FS_IsSucceeded(volatile const FSFile *p_file)
+{
+    return p_file->error == FS_RESULT_SUCCESS ? TRUE : FALSE;
+}
+
+static inline BOOL FS_IsFile(volatile const FSFile *p_file)
+{
+    return (p_file->stat & FS_FILE_STATUS_IS_FILE) != 0u ? TRUE : FALSE;
+}
+
+static inline BOOL FS_IsDir(volatile const FSFile *p_file)
+{
+    return (p_file->stat & FS_FILE_STATUS_IS_DIR) != 0u ? TRUE : FALSE;
+}
+
+static inline BOOL FS_IsFileSyncMode(const volatile FSFile *p_file)
+{
+    return (p_file->stat & FS_FILE_STATUS_SYNC) != 0u ? TRUE : FALSE;
+}
+
+static inline FSResult FS_GetResultCode(volatile const FSFile *p_file)
+{
+    return p_file->error;
 }
 
 /* Synchronous entry points used by audited Platinum callsites. */
 void FS_Init(u32 default_dma_no);
-void FS_InitFile(FSFile *file);
-BOOL FS_OpenFile(FSFile *file, const char *path);
-BOOL FS_CloseFile(FSFile *file);
-s32 FS_ReadFile(FSFile *file, void *destination, s32 length);
-BOOL FS_SeekFile(FSFile *file, s32 offset, FSSeekFileMode origin);
-
-/* Table functions called during Platinum system initialization. */
-u32 FS_GetTableSize(void);
-BOOL FS_LoadTable(void *memory, u32 size);
-
-/* Declared for ABI completeness; these ROM-only operations need fuller archive support. */
-BOOL FS_OpenFileFast(FSFile *file, FSFileID file_id);
+void FS_InitFile(FSFile *p_file);
+BOOL FS_OpenFile(FSFile *p_file, const char *path);
+BOOL FS_OpenFileFast(FSFile *p_file, FSFileID file_id);
+BOOL FS_CloseFile(FSFile *p_file);
+s32 FS_GetPathLength(FSFile *p_file);
+s32 FS_ReadFile(FSFile *p_file, void *dst, s32 len);
+s32 FS_WriteFile(FSFile *p_file, const void *src, s32 len);
+BOOL FS_SeekFile(FSFile *p_file, s32 offset, FSSeekFileMode origin);
+BOOL FS_ConvertPathToFileID(FSFileID *p_file_id, const char *path);
 BOOL FS_OpenFileDirect(
-    FSFile *file,
-    FSArchive *archive,
+    FSFile *p_file,
+    FSArchive *p_arc,
     u32 image_top,
     u32 image_bottom,
     u32 file_index
 );
-BOOL FS_CreateFileFromMemory(FSFile *file, void *buffer, u32 size);
+BOOL FS_CreateFileFromRom(FSFile *p_file, u32 offset, u32 size);
+BOOL FS_CreateFileFromMemory(FSFile *p_file, void *buf, u32 size);
+
+/* The table is parsed from the user cartridge by Arkeon's host implementation. */
+void FS_End(void);
+u32 FS_GetTableSize(void);
+BOOL FS_LoadTable(void *p_mem, u32 size);
+s32 FS_ReadFileAsync(FSFile *p_file, void *dst, s32 len);
+s32 FS_WriteFileAsync(FSFile *p_file, const void *src, s32 len);
+BOOL FS_WaitAsync(FSFile *p_file);
+void FS_CancelFile(FSFile *p_file);
 
 #endif
