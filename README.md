@@ -35,7 +35,7 @@ O Arkeon reutiliza seletivamente componentes externos com licença e proveniênc
 | [pret/pokeplatinum](https://github.com/pret/pokeplatinum) | Fonte autorizada do código descompilado do jogo-alvo; revisão fixada por script de sincronização, com créditos upstream obrigatórios. |
 | [OpenPlatinum](https://github.com/shinzarou-eng/OpenPlatinum) | Referência complementar para formatos Nitro, leitura dos dados de Platinum, mapas, renderização e diagnóstico de sistemas. |
 
-Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de cada referência, [docs/EIDOS_PARITY_PLAN.md](docs/EIDOS_PARITY_PLAN.md) para a matriz completa de paridade funcional com o Eidos, [docs/ALARM_QUEUE.md](docs/ALARM_QUEUE.md) para o contrato da fila de alarmes e [docs/HEAP_SERVICE.md](docs/HEAP_SERVICE.md) para a fundação e os limites do serviço de heap.
+Consulte [docs/REFERENCES.md](docs/REFERENCES.md) para o escopo e os limites de cada referência, [docs/EIDOS_PARITY_PLAN.md](docs/EIDOS_PARITY_PLAN.md) para a matriz completa de paridade funcional com o Eidos, [docs/ALARM_QUEUE.md](docs/ALARM_QUEUE.md) para o contrato da fila de alarmes, [docs/OS_TICK_CLOCK.md](docs/OS_TICK_CLOCK.md) para o relógio monotônico do DS e [docs/HEAP_SERVICE.md](docs/HEAP_SERVICE.md) para a fundação e os limites do serviço de heap.
 
 ## Estado atual
 
@@ -71,6 +71,7 @@ Arkeon/
 │   ├── REFERENCES.md
 │   ├── EIDOS_PARITY_PLAN.md
 │   ├── ALARM_QUEUE.md
+│   ├── OS_TICK_CLOCK.md
 │   ├── ROADMAP.md
 │   ├── HUFFMAN_FORMAT.md
 │   └── HEAP_SERVICE.md
