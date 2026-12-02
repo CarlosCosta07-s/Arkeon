@@ -11,7 +11,7 @@
 
 _Static_assert(sizeof(u32) == 4, "guest u32 must be four bytes");
 _Static_assert(sizeof(FSFileLink) == 8, "FSFileLink wire size changed");
-_Static_assert(sizeof(ArkeonNitroThreadQueue) == 8,
+_Static_assert(sizeof(OSThreadQueue) == 8,
                "thread queue wire size changed");
 _Static_assert(sizeof(FSDirPos) == 12, "FSDirPos wire size changed");
 _Static_assert(sizeof(FSFileID) == 8, "FSFileID wire size changed");
@@ -23,9 +23,9 @@ _Static_assert(_Alignof(FSFile) == 4, "FSFile wire alignment changed");
 _Static_assert(sizeof(FSFile) == 0x48, "FSFile wire size changed");
 
 _Static_assert(offsetof(FSFile, link) == 0x00, "FSFile.link offset changed");
-_Static_assert(offsetof(FSFile, archive_token) == 0x08,
+_Static_assert(offsetof(FSFile, arc) == 0x08,
                "FSFile.archive_token offset changed");
-_Static_assert(offsetof(FSFile, status) == 0x0C,
+_Static_assert(offsetof(FSFile, stat) == 0x0C,
                "FSFile.status offset changed");
 _Static_assert(offsetof(FSFile, command) == 0x10,
                "FSFile.command offset changed");
