@@ -188,7 +188,9 @@ mod ffi {
 mod tests {
     use super::{
         c_compose_timestamp, c_compose_timestamp_with_pending_irq, c_counter_low, c_overflow_count,
-        rust_u64_size,
+        rust_u64_size, c_timer3_handler_installed, c_timer_cleanup_irq_state, c_timer_current_timestamp,
+        c_timer_irq_mask, c_timer_restore_irq_mask, c_timer_start, c_timer_ticks_to_milliseconds,
+        c_timer_ticks_to_seconds,
     };
     use arkeon_engine::timer3::Timer3Clock;
 
