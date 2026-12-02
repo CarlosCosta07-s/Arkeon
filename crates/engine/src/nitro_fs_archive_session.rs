@@ -916,7 +916,10 @@ mod tests {
             FS_ARCHIVE_FLAG_REGISTER
         );
 
-        assert_eq!(session.unregister_main_rom_wire(&mut memory).unwrap(), binding);
+        assert_eq!(
+            session.unregister_main_rom_wire(&mut memory).unwrap(),
+            binding
+        );
         assert!(matches!(
             registry.resolve(token),
             Err(FsArchiveRegistryError::ArchiveNotRegistered)
