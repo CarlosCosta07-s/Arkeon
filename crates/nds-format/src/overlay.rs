@@ -567,7 +567,10 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, NdsOverlayTableError, OverlayProcessor};
+    use super::{
+        NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayTable, NdsOverlayTableError,
+        OverlayProcessor,
+    };
 
     fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
         bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
