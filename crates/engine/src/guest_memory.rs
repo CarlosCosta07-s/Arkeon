@@ -1,0 +1,494 @@
+//! Mapeamento seguro entre endereços virtuais guest de 32 bits e backing host.
+//!
+//! O mapa trabalha somente com fatias emprestadas e offsets validados. Ele não
+//! converte endereços guest em ponteiros host nem permite acesso que atravesse
+//! regiões registradas. O proprietário do backing continua responsável pelo
+//! ciclo de vida e pela sincronização da memória.
+//!
+//! Esta camada é a base para a futura borda C de FSArchive/FSFile. Ela ainda
+//! não registra automaticamente regiões do runtime ou implementa a ABI Nitro.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+const GUEST_ADDRESS_SPACE_END: u64 = 1_u64 << 32;
+
+/// Endereço virtual no espaço de 32 bits do Nintendo DS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GuestAddress(u32);
+
+impl GuestAddress {
+    /// Cria um endereço guest sem presumir que ele esteja mapeado.
+    #[must_use]
+    pub const fn new(value: u32) -> Self {
+        Self(value)
+    }
+
+    /// Retorna o valor wire de 32 bits.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+/// Intervalo guest semiaberto, com limite final em u64 para representar 2^32.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuestAddressRange {
+    start: GuestAddress,
+    end_exclusive: u64,
+}
+
+impl GuestAddressRange {
+    /// Cria um intervalo e rejeita qualquer extensão além do espaço guest.
+    pub fn new(start: GuestAddress, length: usize) -> Result<Self, GuestMemoryError> {
+        let length = u64::try_from(length).map_err(|_| {
+            GuestMemoryError::AddressRangeOverflow {
+                start,
+                length: u64::MAX,
+            }
+        })?;
+        let end_exclusive = u64::from(start.get())
+            .checked_add(length)
+            .filter(|end| *end <= GUEST_ADDRESS_SPACE_END)
+            .ok_or(GuestMemoryError::AddressRangeOverflow { start, length })?;
+
+        Ok(Self {
+            start,
+            end_exclusive,
+        })
+    }
+
+    /// Endereço inicial incluído no intervalo.
+    #[must_use]
+    pub const fn start(self) -> GuestAddress {
+        self.start
+    }
+
+    /// Endereço final excluído; pode ser exatamente 2^32.
+    #[must_use]
+    pub const fn end_exclusive(self) -> u64 {
+        self.end_exclusive
+    }
+
+    /// Comprimento do intervalo em bytes.
+    #[must_use]
+    pub const fn len(self) -> u64 {
+        self.end_exclusive - self.start.0 as u64
+    }
+
+    /// Informa se o intervalo não contém bytes.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.end_exclusive == self.start.0 as u64
+    }
+
+    fn overlaps(self, other: Self) -> bool {
+        u64::from(self.start.get()) < other.end_exclusive
+            && u64::from(other.start.get()) < self.end_exclusive
+    }
+
+    fn contains(self, other: Self) -> bool {
+        if other.is_empty() {
+            u64::from(other.start.get()) >= u64::from(self.start.get())
+                && other.end_exclusive <= self.end_exclusive
+        } else {
+            u64::from(other.start.get()) >= u64::from(self.start.get())
+                && other.end_exclusive <= self.end_exclusive
+        }
+    }
+}
+
+impl Display for GuestAddressRange {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "[{:#010x}, {:#x})",
+            self.start.get(),
+            self.end_exclusive
+        )
+    }
+}
+
+/// Identidade monotônica de uma região guest registrada no mapa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GuestMemoryRegionId(u64);
+
+impl GuestMemoryRegionId {
+    /// Número estável desta região enquanto ela estiver mapeada.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+/// Erros de validação e acesso ao espaço de endereços guest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuestMemoryError {
+    /// Regiões de backing vazias não podem ser registradas.
+    EmptyRegion,
+    /// O intervalo solicitado ultrapassa o espaço guest de 32 bits.
+    AddressRangeOverflow {
+        /// Início do intervalo solicitado.
+        start: GuestAddress,
+        /// Comprimento solicitado.
+        length: u64,
+    },
+    /// O intervalo solicitado sobrepõe uma região já registrada.
+    OverlappingRegions {
+        /// Região já presente no mapa.
+        existing: GuestAddressRange,
+        /// Nova região solicitada.
+        requested: GuestAddressRange,
+    },
+    /// Não foi possível reservar espaço para registrar a região.
+    AllocationFailed,
+    /// O identificador monotônico de regiões se esgotou.
+    RegionIdExhausted,
+    /// O endereço/intervalo não pertence a nenhuma região mapeada.
+    UnmappedRange {
+        /// Início do acesso.
+        start: GuestAddress,
+        /// Comprimento do acesso.
+        length: u64,
+    },
+    /// O acesso começa ou termina fora dos limites de uma única região.
+    CrossesRegionBoundary {
+        /// Início do acesso.
+        start: GuestAddress,
+        /// Comprimento do acesso.
+        length: u64,
+    },
+}
+
+impl Display for GuestMemoryError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyRegion => formatter.write_str("região guest vazia não pode ser mapeada"),
+            Self::AddressRangeOverflow { start, length } => write!(
+                formatter,
+                "intervalo guest iniciado em {:#010x} com {length} bytes excede 32 bits",
+                start.get()
+            ),
+            Self::OverlappingRegions {
+                existing,
+                requested,
+            } => write!(
+                formatter,
+                "região guest {requested} sobrepõe região já mapeada {existing}"
+            ),
+            Self::AllocationFailed => {
+                formatter.write_str("não foi possível registrar a região de memória guest")
+            }
+            Self::RegionIdExhausted => {
+                formatter.write_str("identificadores de regiões guest esgotados")
+            }
+            Self::UnmappedRange { start, length } => write!(
+                formatter,
+                "acesso guest não mapeado: {:#010x} ({length} bytes)",
+                start.get()
+            ),
+            Self::CrossesRegionBoundary { start, length } => write!(
+                formatter,
+                "acesso guest em {:#010x} ({length} bytes) cruza o limite de uma região",
+                start.get()
+            ),
+        }
+    }
+}
+
+impl Error for GuestMemoryError {}
+
+struct GuestMemoryRegion<'a> {
+    id: GuestMemoryRegionId,
+    range: GuestAddressRange,
+    bytes: &'a mut [u8],
+}
+
+/// Mapa temporário de endereços guest para backing emprestado do host.
+///
+/// As regiões não assumem uma disposição fixa de RAM, VRAM ou arenas. O
+/// bootstrap registra somente as regiões realmente pertencentes ao processo
+/// guest atual. A mesma região não pode ser registrada duas vezes nem
+/// sobrepor outra; cada acesso precisa caber integralmente em uma região.
+pub struct GuestMemoryMap<'a> {
+    regions: Vec<GuestMemoryRegion<'a>>,
+    next_region_id: u64,
+}
+
+impl Default for GuestMemoryMap<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<'a> GuestMemoryMap<'a> {
+    /// Cria um mapa sem regiões registradas.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            regions: Vec::new(),
+            next_region_id: 1,
+        }
+    }
+
+    /// Associa um intervalo guest a uma fatia host emprestada.
+    ///
+    /// O backing permanece emprestado enquanto o mapa existir. Nenhum ponteiro
+    /// é exposto, e o chamador não consegue acessar a fatia original enquanto
+    /// ela estiver registrada neste mapa.
+    pub fn map_region(
+        &mut self,
+        guest_start: GuestAddress,
+        backing: &'a mut [u8],
+    ) -> Result<GuestMemoryRegionId, GuestMemoryError> {
+        if backing.is_empty() {
+            return Err(GuestMemoryError::EmptyRegion);
+        }
+
+        let range = GuestAddressRange::new(guest_start, backing.len())?;
+        for region in &self.regions {
+            if range.overlaps(region.range) {
+                return Err(GuestMemoryError::OverlappingRegions {
+                    existing: region.range,
+                    requested: range,
+                });
+            }
+        }
+
+        let id = self.next_region_id;
+        let next_region_id = id
+            .checked_add(1)
+            .ok_or(GuestMemoryError::RegionIdExhausted)?;
+        self.regions
+            .try_reserve(1)
+            .map_err(|_| GuestMemoryError::AllocationFailed)?;
+        self.next_region_id = next_region_id;
+
+        let region = GuestMemoryRegion {
+            id: GuestMemoryRegionId(id),
+            range,
+            bytes: backing,
+        };
+        let insertion = self
+            .regions
+            .partition_point(|existing| existing.range.start < guest_start);
+        self.regions.insert(insertion, region);
+        Ok(GuestMemoryRegionId(id))
+    }
+
+    /// Quantidade de regiões atualmente mapeadas.
+    #[must_use]
+    pub fn region_count(&self) -> usize {
+        self.regions.len()
+    }
+
+    /// Retorna o intervalo guest associado à identidade informada.
+    #[must_use]
+    pub fn region_range(&self, id: GuestMemoryRegionId) -> Option<GuestAddressRange> {
+        self.regions
+            .iter()
+            .find(|region| region.id == id)
+            .map(|region| region.range)
+    }
+
+    /// Copia bytes do backing host para o buffer do chamador.
+    pub fn read(
+        &self,
+        guest_address: GuestAddress,
+        destination: &mut [u8],
+    ) -> Result<(), GuestMemoryError> {
+        let range = GuestAddressRange::new(guest_address, destination.len())?;
+        let region_index = self.resolve_region(range)?;
+        let region = &self.regions[region_index];
+        let offset = usize::try_from(
+            u64::from(guest_address.get()) - u64::from(region.range.start.get()),
+        )
+        .map_err(|_| GuestMemoryError::AddressRangeOverflow {
+            start: guest_address,
+            length: range.len(),
+        })?;
+        let end = offset
+            .checked_add(destination.len())
+            .ok_or(GuestMemoryError::AddressRangeOverflow {
+                start: guest_address,
+                length: range.len(),
+            })?;
+        destination.copy_from_slice(&region.bytes[offset..end]);
+        Ok(())
+    }
+
+    /// Copia bytes do chamador para o backing host da região guest.
+    pub fn write(
+        &mut self,
+        guest_address: GuestAddress,
+        source: &[u8],
+    ) -> Result<(), GuestMemoryError> {
+        let range = GuestAddressRange::new(guest_address, source.len())?;
+        let region_index = self.resolve_region(range)?;
+        let region = &mut self.regions[region_index];
+        let offset = usize::try_from(
+            u64::from(guest_address.get()) - u64::from(region.range.start.get()),
+        )
+        .map_err(|_| GuestMemoryError::AddressRangeOverflow {
+            start: guest_address,
+            length: range.len(),
+        })?;
+        let end = offset
+            .checked_add(source.len())
+            .ok_or(GuestMemoryError::AddressRangeOverflow {
+                start: guest_address,
+                length: range.len(),
+            })?;
+        region.bytes[offset..end].copy_from_slice(source);
+        Ok(())
+    }
+
+    /// Resolve um intervalo sem permitir que o acesso atravesse regiões.
+    fn resolve_region(&self, requested: GuestAddressRange) -> Result<usize, GuestMemoryError> {
+        if let Some(index) = self
+            .regions
+            .iter()
+            .position(|region| region.range.contains(requested))
+        {
+            return Ok(index);
+        }
+
+        let overlaps_any = self
+            .regions
+            .iter()
+            .any(|region| requested.overlaps(region.range));
+        if overlaps_any {
+            Err(GuestMemoryError::CrossesRegionBoundary {
+                start: requested.start,
+                length: requested.len(),
+            })
+        } else {
+            Err(GuestMemoryError::UnmappedRange {
+                start: requested.start,
+                length: requested.len(),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GuestAddress, GuestAddressRange, GuestMemoryError, GuestMemoryMap};
+
+    #[test]
+    fn reads_and_writes_only_inside_registered_guest_region() {
+        let mut backing = [0_u8; 16];
+        let mut memory = GuestMemoryMap::new();
+        let id = memory
+            .map_region(GuestAddress::new(0x0200_1000), &mut backing)
+            .expect("mapear Main RAM sintética");
+
+        assert_eq!(memory.region_count(), 1);
+        assert_eq!(
+            memory.region_range(id),
+            Some(
+                GuestAddressRange::new(GuestAddress::new(0x0200_1000), 16)
+                    .expect("intervalo válido")
+            )
+        );
+
+        memory
+            .write(GuestAddress::new(0x0200_1004), &[0x11, 0x22, 0x33, 0x44])
+            .expect("escrever bytes guest");
+        let mut output = [0_u8; 4];
+        memory
+            .read(GuestAddress::new(0x0200_1004), &mut output)
+            .expect("ler bytes guest");
+
+        assert_eq!(output, [0x11, 0x22, 0x33, 0x44]);
+    }
+
+    #[test]
+    fn rejects_overlapping_regions_without_changing_existing_mapping() {
+        let mut first = [0_u8; 16];
+        let mut overlapping = [0_u8; 8];
+        let mut memory = GuestMemoryMap::new();
+        memory
+            .map_region(GuestAddress::new(0x0200_0000), &mut first)
+            .expect("mapear primeira região");
+
+        assert!(matches!(
+            memory.map_region(GuestAddress::new(0x0200_0008), &mut overlapping),
+            Err(GuestMemoryError::OverlappingRegions { .. })
+        ));
+        assert_eq!(memory.region_count(), 1);
+    }
+
+    #[test]
+    fn rejects_unmapped_accesses_and_ranges_crossing_a_region_boundary() {
+        let mut first = [0_u8; 8];
+        let mut second = [0_u8; 8];
+        let mut memory = GuestMemoryMap::new();
+        memory
+            .map_region(GuestAddress::new(0x0200_0000), &mut first)
+            .expect("primeira região");
+        memory
+            .map_region(GuestAddress::new(0x0200_0010), &mut second)
+            .expect("segunda região");
+
+        let mut output = [0_u8; 4];
+        assert!(matches!(
+            memory.read(GuestAddress::new(0x0300_0000), &mut output),
+            Err(GuestMemoryError::UnmappedRange { .. })
+        ));
+        assert!(matches!(
+            memory.read(GuestAddress::new(0x0200_0006), &mut output),
+            Err(GuestMemoryError::CrossesRegionBoundary { .. })
+        ));
+        assert!(matches!(
+            memory.read(GuestAddress::new(0x0200_000C), &mut output),
+            Err(GuestMemoryError::UnmappedRange { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_guest_address_overflow_but_allows_the_last_byte_of_u32_space() {
+        let mut memory = GuestMemoryMap::new();
+        let mut last_bytes = [0_u8; 4];
+        memory
+            .map_region(GuestAddress::new(0xFFFF_FFFC), &mut last_bytes)
+            .expect("região até o fim do espaço guest");
+
+        memory
+            .write(GuestAddress::new(0xFFFF_FFFF), &[0x7A])
+            .expect("último byte guest");
+        let mut last = [0_u8; 1];
+        memory
+            .read(GuestAddress::new(0xFFFF_FFFF), &mut last)
+            .expect("ler último byte guest");
+        assert_eq!(last, [0x7A]);
+
+        assert!(matches!(
+            GuestAddressRange::new(GuestAddress::new(0xFFFF_FFFF), 2),
+            Err(GuestMemoryError::AddressRangeOverflow { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_empty_regions_and_preserves_zero_length_access_validation() {
+        let mut empty = [];
+        let mut backing = [1_u8, 2, 3, 4];
+        let mut memory = GuestMemoryMap::new();
+
+        assert_eq!(
+            memory.map_region(GuestAddress::new(0x0200_0000), &mut empty),
+            Err(GuestMemoryError::EmptyRegion)
+        );
+        memory
+            .map_region(GuestAddress::new(0x0200_0000), &mut backing)
+            .expect("região válida");
+
+        memory
+            .read(GuestAddress::new(0x0200_0004), &mut [])
+            .expect("zero bytes no limite exclusivo");
+        assert!(matches!(
+            memory.read(GuestAddress::new(0x0300_0000), &mut []),
+            Err(GuestMemoryError::UnmappedRange { .. })
+        ));
+    }
+}
