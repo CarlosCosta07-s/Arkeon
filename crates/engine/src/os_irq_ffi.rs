@@ -519,6 +519,36 @@ mod tests {
     }
 
     #[test]
+    fn platinum_timer_start_registers_and_rearms_the_host_timer3_handler() {
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let timer3 = IrqMask::new(super::OS_IE_TIMER3);
+        let previous_mask = super::OS_SetIrqMask(0);
+        let previous_ime = super::OS_DisableIrq();
+
+        super::OS_InitIrqTable();
+        super::OS_ClearIrqCheckFlag(super::OS_IE_TIMER3);
+        crate::timer3_ffi::Timer_Start();
+
+        assert!(super::OS_GetIrqMask() & super::OS_IE_TIMER3 != 0);
+        assert!(super::OS_GetIrqFunction(super::OS_IE_TIMER3).is_some());
+
+        super::OS_EnableIrq();
+        assert_eq!(super::dispatch_host_irq(timer3), timer3);
+        assert!(super::get_host_irq_check_flags().intersects(timer3));
+        assert!(super::OS_GetIrqFunction(super::OS_IE_TIMER3).is_some());
+
+        super::OS_ClearIrqCheckFlag(super::OS_IE_TIMER3);
+        assert_eq!(super::dispatch_host_irq(timer3), timer3);
+        assert!(super::get_host_irq_check_flags().intersects(timer3));
+        assert!(super::OS_GetIrqFunction(super::OS_IE_TIMER3).is_some());
+
+        super::OS_ClearIrqCheckFlag(super::OS_IE_TIMER3);
+        super::OS_RestoreIrq(previous_ime);
+        super::OS_SetIrqMask(previous_mask);
+        super::OS_InitIrqTable();
+    }
+
+    #[test]
     fn game_runtime_publishes_events_to_the_c_compatibility_queue() {
         let mask = IrqMask::new(1 << 27);
         let _ = clear_host_irq_check_flags(mask);
