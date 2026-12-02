@@ -958,9 +958,7 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 mod tests {
     use std::io::Cursor;
 
-    use crate::{
-        NDS_HEADER_LENGTH, NdsOverlayTableError, OverlayProcessor, crc16_nintendo_ds,
-    };
+    use crate::{NDS_HEADER_LENGTH, NdsOverlayTableError, OverlayProcessor, crc16_nintendo_ds};
 
     use super::{NitroFs, NitroFsError};
 
