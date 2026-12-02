@@ -122,6 +122,7 @@ pub struct NitroFsArchiveSession<'reader, R> {
     archives: Arc<FsArchiveTokenRegistry>,
     session_key: NitroFsSessionKey,
     main_rom_token: Option<GuestArchiveToken>,
+    file_lifetime_lease: Mutex<Option<FsArchiveLease>>,
 }
 
 impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
@@ -143,6 +144,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
             archives,
             session_key,
             main_rom_token: None,
+            file_lifetime_lease: Mutex::new(None),
         })
     }
 
@@ -215,8 +217,24 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         &self,
         operation: impl FnOnce(&NitroFsFileRegistry<&'reader mut R>) -> T,
     ) -> Result<T, NitroFsArchiveSessionError> {
-        let _lease = self.acquire_main_rom()?;
-        Ok(operation(self.runtime.files()))
+        let lease = self.acquire_main_rom()?;
+        let result = operation(self.runtime.files());
+        self.sync_file_lifetime_lease(lease);
+        Ok(result)
+    }
+
+    fn sync_file_lifetime_lease(&self, operation_lease: FsArchiveLease) {
+        let open_files = self.runtime.files().open_file_count();
+        let mut persistent = self
+            .file_lifetime_lease
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+
+        if open_files == 0 {
+            persistent.take();
+        } else if persistent.is_none() {
+            *persistent = Some(operation_lease);
+        }
     }
 
     /// Tamanho equivalente ao retorno de FS_GetTableSize.
@@ -268,6 +286,8 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
                 count: open_files,
             });
         }
+        let operation_lease = self.archives.acquire(token)?;
+        self.sync_file_lifetime_lease(operation_lease);
 
         let leases = self.archives.active_lease_count(token)?;
         if leases != 0 {
@@ -291,6 +311,8 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
                 count: open_files,
             });
         }
+        let operation_lease = self.archives.acquire(token)?;
+        self.sync_file_lifetime_lease(operation_lease);
         if self.runtime.loaded_tables().is_some() {
             return Err(NitroFsArchiveSessionError::TablesStillLoaded);
         }
@@ -447,9 +469,12 @@ mod tests {
 
         assert_eq!(session.unload_tables().unwrap(), Some(loaded));
         assert_eq!(session.loaded_tables(), None);
-        assert_eq!(session.unregister_main_rom().unwrap(), registry.resolve(token).unwrap_or_else(|_| {
-            panic!("binding foi removido após unregister")
-        }));
+        let binding = registry.resolve(token).unwrap();
+        assert_eq!(session.unregister_main_rom().unwrap(), binding);
+        assert!(matches!(
+            registry.resolve(token),
+            Err(FsArchiveRegistryError::ArchiveNotRegistered)
+        ));
     }
 
     #[test]
