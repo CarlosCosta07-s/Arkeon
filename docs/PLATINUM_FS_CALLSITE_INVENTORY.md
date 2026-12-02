@@ -47,10 +47,11 @@ A análise do NitroSDK fixado em Platinum também identificou o ciclo de encerra
 5. Dados: `FS_ReadFile` e `FS_SeekFile`.
 6. Encerramento: `FS_CloseFile`.
 
-O registry Rust já associa identidades numéricas FSFile a handles de sessão e o modelo wire host já possui asserts C/CI de tamanho e offsets. Ainda faltam símbolos C, atualização dos campos inline/status do objeto, archive `rom` e comparação manual do wire model com os headers externos do SDK, descrita em `HOST_FILE_SYSTEM_AUDIT.md`.
+O registry Rust já associa identidades numéricas FSFile a handles de sessão; o novo `FsArchiveTokenRegistry` valida tokens guest e protege o ciclo de vida com leases. O modelo wire host já possui asserts C/CI de tamanho e offsets. Ainda faltam ligar os dois registries ao runtime e à borda C, criar o archive `rom`, atualizar os campos inline/status e comparar manualmente o wire model com os headers externos do SDK, conforme `HOST_FILE_SYSTEM_AUDIT.md`.
 
 ### Segunda superfície
 
+- registrar/resolver `FSFileID.arc`/`FSFile.arc` pelo `FsArchiveTokenRegistry`, mantendo lease durante o arquivo aberto;
 - abrir por ID completo `FSFileID`/archive e por intervalo `FS_OpenFileDirect`;
 - arquivos temporários `FS_CreateFileFromMemory`/operações de escrita;
 - diretórios e conversão de caminhos;
