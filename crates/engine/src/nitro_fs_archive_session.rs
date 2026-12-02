@@ -452,8 +452,8 @@ mod tests {
     use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistryError};
     use arkeon_ds_services::{
         ArenaId, HeapId, OsArenaError, OsArenaId, OsArenaManager, OsArenaSide,
-        PlatinumHeapInitLayout, PlatinumHeapRuntime, PlatinumHeapRuntimeError,
-        PlatinumHeapSystem, PlatinumHeapTableState,
+        PlatinumHeapInitLayout, PlatinumHeapRuntime, PlatinumHeapRuntimeError, PlatinumHeapSystem,
+        PlatinumHeapTableState,
     };
 
     use super::{NitroFsArchiveSession, NitroFsArchiveSessionError};
