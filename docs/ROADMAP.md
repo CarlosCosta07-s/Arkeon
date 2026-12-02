@@ -100,9 +100,10 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 ## Fase 3 — Cartucho e dados
 
 - [x] Leitor NitroFS/FAT/FNT com validação de limites e leitura sob demanda.
-- [x] Ler offsets ARM9/ARM7 do cabeçalho NDS e interpretar as tabelas de overlays: IDs, RAM/BSS, File ID, tamanho comprimido e flags; validar limites da ROM, sobreposição de tabelas, referências FAT e overflow de endereço. Só metadados são carregados; payload BLZ, hash, cópia para RAM e ciclo de vida de overlays continuam pendentes. Ver `docs/NDS_OVERLAY_TABLES.md`.
+- [x] Ler offsets ARM9/ARM7 do cabeçalho NDS e interpretar as tabelas de overlays: IDs, RAM/BSS, File ID, tamanho comprimido e flags; validar limites da ROM, sobreposição de tabelas, referências FAT e overflow de endereço. Só metadados são carregados; ligação ao payload, hash, cópia para RAM e ciclo de vida de overlays continuam pendentes. Ver `docs/NDS_OVERLAY_TABLES.md`.
 - [x] Leitor NARC com acesso zero-copy aos membros e inspeção pela linha de comando.
 - [x] Descompressor LZ10/LZ11 com limite explícito de saída, validação de referências e suporte a padding.
+- [x] Descompressor BLZ reverso com trailer/padding validados, prefixo literal, dados anexados, controle de saída e erros para referência/truncamento; ainda não ligado ao carregador de overlays. Ver `docs/NINTENDO_BLZ.md`.
 - [x] Parser do cabeçalho Nitro comum e indexação zero-copy de seções para recursos gráficos/animação.
 - [x] Leitor NCGR: seção RAHC, dimensões em tiles, profundidade 4bpp/8bpp, flags e dados de pixels zero-copy; preserva SOPC opcional sem interpretá-la.
 - [x] Expansão linear dos índices de paleta NCGR para 4bpp (nibble baixo primeiro) e 8bpp; não aplica paletas nem layout de tiles.
