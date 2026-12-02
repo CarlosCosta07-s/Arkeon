@@ -5,9 +5,10 @@
 Consulta em 02/12/2026:
 
 - Eidos main: https://github.com/Project-Holon/eidos
-- SHA observado: c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21
-- Implementação Eidos de FS: https://github.com/Project-Holon/eidos/blob/c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21/sdk/fs.c
-- Boot Eidos: https://github.com/Project-Holon/eidos/blob/c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21/docs/boot.md
+- SHA observado em 02/12/2026: `cdcc39691aa5cbb82cc329162f247b4841106a0f`
+- Contrato de arquivos/VFS/overlays: https://github.com/Project-Holon/eidos/blob/cdcc39691aa5cbb82cc329162f247b4841106a0f/docs/files.md
+- Implementação de referência de FS: https://github.com/Project-Holon/eidos/blob/cdcc39691aa5cbb82cc329162f247b4841106a0f/sdk/fs.c
+- Boot Eidos: https://github.com/Project-Holon/eidos/blob/cdcc39691aa5cbb82cc329162f247b4841106a0f/docs/boot.md
 - Contrato NitroSDK de FS_ReadFile: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_ReadFile.html
 - Contrato NitroSDK de FS_SeekFile: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_SeekFile.html
 - Contratos NitroSDK de FS_Init e tabelas: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_Init.html e https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/file/FS_GetTableSize.html
@@ -37,7 +38,8 @@ O módulo novo arkeon_engine::nitro_fs_api é uma camada própria de comportamen
 
 Operações disponíveis no adaptador:
 - open_file(path), limitado nesta etapa ao espaço de caminhos do ROM principal;
-- open_rom_file_id(file_id), somente para a FAT do ROM principal, sem a referência FSArchive do FSFileID completo;
+- `file_id_by_path(path)`, consulta sem abrir handle na FNT já validada;
+- `open_rom_file_id(file_id)`, somente para a FAT do ROM principal; a abertura de um `NitroFsArchiveFileId` sessão-bound é feita pela sessão de archive.
 - open_rom_range(start, end), janela contida numa única entrada FAT, não a operação ABI FS_OpenFileDirect;
 - create_file_from_memory(bytes);
 - read_file(handle, destination, requested_length);
@@ -47,7 +49,7 @@ Operações disponíveis no adaptador:
 
 Os comprimentos assinados são validados antes de criar slices Rust. Um comprimento negativo ou maior que a capacidade do slice é um erro explícito, sem leitura/escrita fora dos limites. A leitura preserva a semântica de EOF curto. O seek calcula a posição em i128 e limita o resultado entre zero e o comprimento, evitando overflow aritmético.
 
-O adaptador não afirma paridade completa com FS_OpenFileFast/FS_OpenFileDirect: ainda não há múltiplos FSArchive nem um FSFileID com ponteiro de archive/ID. A resolução de caminhos relativos e a mudança do diretório atual também precisam de contrato explícito antes de serem expostas como FS_OpenFile geral.
+O adaptador não afirma paridade C completa com `FS_OpenFileFast`/`FS_OpenFileDirect`: a sessão Rust emite `NitroFsArchiveFileId` com token guest, File ID, chave de sessão e geração do registro do archive, mas ainda só para o archive ROM principal. Não existe ainda estrutura C guest `FSFileID`, `FSArchive` arbitrário, nem resolução de tokens pela borda C. A resolução de caminhos relativos e a mudança do diretório atual também precisam de contrato explícito antes de serem expostas como `FS_OpenFile` geral.
 
 Os testes sintéticos cobrem:
 1. leitura maior que o arquivo, leitura curta no EOF e retorno zero depois do EOF;
@@ -72,7 +74,19 @@ A API `NitroFsFileRegistry` oferece:
 
 O endereço do FSFile é convertido para um número e usado somente como chave no HashMap. A camada não o desreferencia, não guarda ponteiro de host dentro da estrutura C e não altera flags/status/posições inline do objeto. A futura borda C terá que refletir os campos observáveis da ABI medida e converter os erros tipados para BOOL/`s32` de acordo com cada função.
 
-Sete testes sintéticos cobrem endereço nulo/não inicializado, associação/seek/read/close, abertura duplicada/reabertura, múltiplos FSFile independentes, janela ROM, arquivo temporário com escrita limitada e rejeição de faixa inválida. Um teste de sessão adicional mantém a lease do archive até o último FSFile fechar. A revisão anterior da Main Arena passou Windows/Linux/Android arm64; esta extensão de ROM range/memory file está em nova validação CI.
+Oito testes sintéticos do registry cobrem endereço nulo/não inicializado, associação/seek/read/close, abertura duplicada/reabertura, múltiplos FSFile independentes, normalização path→File ID, janela ROM, arquivo temporário com escrita limitada e rejeição de faixa inválida. Testes da sessão cobrem conversão de caminho em File ID, abertura usando o ID, rejeição de IDs de outra sessão e invalidação de IDs antigos após unregister/re-register do mesmo token. A revisão `4d2c1f4` passou Windows, Linux e Android arm64, incluindo testes, ABI C/Rust, Clippy e verificação do ícone.
+
+## FSFileID vinculado à sessão
+
+`NitroFsArchiveSession::convert_path_to_file_id(path)` consulta a FNT já validada e produz `NitroFsArchiveFileId`, contendo:
+- token guest do archive ROM;
+- File ID u16 da FAT;
+- chave da sessão NitroFS;
+- geração monotônica do registro do archive.
+
+`open_main_rom_file_id(address, id)` exige que a chave, o token e a geração ainda correspondam ao archive ROM ativo antes de abrir o arquivo no FSFile lógico. Isso rejeita tanto IDs de outra sessão quanto IDs antigos após unregister/re-register, mesmo quando o mesmo endereço/token guest é reutilizado.
+
+Este é um modelo Rust de `FS_ConvertPathToFileID` + `FS_OpenFileFast` para o archive ROM principal. Ele não cria nem desreferencia um ponteiro de `FSArchive`, e ainda não fornece a ABI C arbitrária do NitroSDK.
 
 ## Limites das operações ROM range e memory file
 
