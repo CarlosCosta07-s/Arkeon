@@ -1667,6 +1667,16 @@ mod tests {
             FsArchivePointerWire, FsArchiveThreadQueueWire, FsArchiveWire,
         };
 
+        assert_eq!(super::FS_ARCHIVE_FLAG_REGISTER, 0x0000_0001);
+        assert_eq!(super::FS_ARCHIVE_FLAG_LOADED, 0x0000_0002);
+        assert_eq!(super::FS_ARCHIVE_FLAG_TABLE_LOAD, 0x0000_0004);
+        assert_eq!(super::FS_ARCHIVE_FLAG_SUSPEND, 0x0000_0008);
+        assert_eq!(super::FS_ARCHIVE_FLAG_RUNNING, 0x0000_0010);
+        assert_eq!(super::FS_ARCHIVE_FLAG_CANCELING, 0x0000_0020);
+        assert_eq!(super::FS_ARCHIVE_FLAG_SUSPENDING, 0x0000_0040);
+        assert_eq!(super::FS_ARCHIVE_FLAG_UNLOADING, 0x0000_0080);
+        assert_eq!(super::FS_ARCHIVE_FLAG_IS_ASYNC, 0x0000_0100);
+        assert_eq!(super::FS_ARCHIVE_FLAG_IS_SYNC, 0x0000_0200);
         assert_eq!(size_of::<FsArchiveNameWire>(), 4);
         assert_eq!(align_of::<FsArchiveNameWire>(), 4);
         assert_eq!(FsArchiveNameWire { bytes: *b"rom\0" }.packed(), 0x006D_6F72);
