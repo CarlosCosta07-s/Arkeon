@@ -512,8 +512,6 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
-    use std::sync::Arc;
-
     use arkeon_cartridge::{NitroFs, crc16_nintendo_ds};
 
     use super::{FileSeekOrigin, HostFileSystem, HostFileSystemError};
