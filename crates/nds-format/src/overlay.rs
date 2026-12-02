@@ -192,7 +192,7 @@ impl NdsOverlayPayload {
                     image_end,
                 });
             }
-            if start % 4 != 0 || end % 4 != 0 {
+            if !start.is_multiple_of(4) || !end.is_multiple_of(4) {
                 return Err(NdsOverlayImageError::UnalignedStaticInitRange {
                     overlay_id: self.entry.id,
                     start,
