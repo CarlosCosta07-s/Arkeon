@@ -639,13 +639,12 @@ impl<R: Read + Seek> NitroFs<R> {
         offset: u32,
         destination: &mut [u8],
     ) -> Result<(), NitroFsError> {
-        let length = u64::try_from(destination.len()).map_err(|_| {
-            NitroFsError::InvalidImageReadRange {
+        let length =
+            u64::try_from(destination.len()).map_err(|_| NitroFsError::InvalidImageReadRange {
                 offset,
                 length: destination.len(),
                 image_size: self.image_size,
-            }
-        })?;
+            })?;
         let end = u64::from(offset)
             .checked_add(length)
             .filter(|end| *end <= self.image_size)
@@ -1248,8 +1247,7 @@ mod tests {
 
     #[test]
     fn reads_an_absolute_cartridge_image_range_for_archive_callbacks() {
-        let mut fs =
-            NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
+        let mut fs = NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
         let mut bytes = [0_u8; 4];
 
         fs.read_image_range(0x200, &mut bytes)
@@ -1260,8 +1258,7 @@ mod tests {
 
     #[test]
     fn rejects_absolute_image_reads_outside_the_cart_and_preserves_destination() {
-        let mut fs =
-            NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
+        let mut fs = NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
         let mut bytes = [0xA5_u8; 4];
 
         assert!(matches!(
@@ -1286,8 +1283,7 @@ mod tests {
 
     #[test]
     fn accepts_an_empty_image_read_at_the_exclusive_end() {
-        let mut fs =
-            NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
+        let mut fs = NitroFs::open(Cursor::new(synthetic_rom())).expect("NitroFS sintético válido");
 
         fs.read_image_range(0x204, &mut [])
             .expect("leitura vazia no limite exclusivo");
