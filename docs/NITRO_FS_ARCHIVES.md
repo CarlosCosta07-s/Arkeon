@@ -94,11 +94,27 @@ O layout ARM de 32 bits é tamanho `0x5C`, alinhamento 4, com offsets:
 | `write_func` / `table_func` / `proc` | `0x4C` / `0x50` / `0x54` |
 | `proc_flag` | `0x58` |
 
-A representação C própria está em `crates/pokeplatinum/shims/nitro/fs/archive.h`; a representação Rust `FsArchiveWire` e os tipos de token, fila e lista estão em `crates/pokeplatinum/src/lib.rs`. O probe host compilado pela CI verifica tamanho, alinhamento e todos os offsets acima. O probe externo `crates/pokeplatinum/src/nitro_fs_layout_probe.c` agora compara os mesmos campos diretamente com `<nitro/fs.h>` do checkout local fixado; ele permanece manual e ainda não foi executado neste ambiente.
+A representação C própria está em `crates/pokeplatinum/shims/nitro/fs/archive.h`; a representação Rust `FsArchiveWire` e os tipos de token, fila, lista e nome estão em `crates/pokeplatinum/src/lib.rs`. Todos os campos que representam ponteiros/callbacks no host são tokens u32, enquanto os campos FAT/FNT preservam o valor u32 dual do SDK: offset da imagem antes do carregamento das tabelas e endereço guest da cópia enquanto `FS_ARCHIVE_FLAG_TABLE_LOAD` estiver ativo.
+
+`FsArchiveWire::encode` e `FsArchiveWire::decode` serializam os 0x5C bytes little-endian sem casts de ponteiro ou `unsafe`. A codificação pode ser copiada para uma região validada de `GuestMemoryMap`; a decodificação rejeita buffers menores que o tamanho completo. Os bits de estado de archive do perfil NitroSDK também estão definidos em Rust e no shim C, com asserts de igualdade no probe host.
+
+O probe host compilado pela CI verifica tamanho, alinhamento e todos os offsets acima, além dos bits de estado. O probe externo `crates/pokeplatinum/src/nitro_fs_layout_probe.c` agora compara os mesmos campos diretamente com `<nitro/fs.h>` do checkout local fixado; ele permanece manual e ainda não foi executado neste ambiente.
+
+### Ordem de inicialização observada no SDK fixado
+
+A inspeção dos arquivos `libraries/fs/src/fs_archive.c` e `libraries/fs/src/fs_rom.c` na mesma revisão mostra a sequência usada pelo próprio NitroSDK:
+
+1. `FS_InitArchive` zera o objeto inteiro e inicializa as filas de sincronização e status.
+2. `FS_RegisterArchiveName` insere a estrutura na lista global, grava o nome packed e marca `FS_ARCHIVE_FLAG_REGISTER`.
+3. `FSi_InitRom` usa o objeto estático da ROM, instala o dispatcher ROM e obtém os offsets/tamanhos FAT/FNT do header do cartucho.
+4. `FS_LoadArchive` grava base, FAT/FNT e backups, define os callbacks de leitura/escrita/tabelas, zera `load_mem` e marca `FS_ARCHIVE_FLAG_LOADED`.
+5. `FS_LoadArchiveTables` copia FAT/FNT para o buffer fornecido, atualiza os campos FAT/FNT para a cópia em memória, preserva os offsets originais em `fat_bak`/`fnt_bak` e marca `FS_ARCHIVE_FLAG_TABLE_LOAD`.
+
+No caminho ROM original, leitura usa o mecanismo assíncrono do cartão e escrita é recusada. O Arkeon não pode copiar o callback de hardware: a próxima etapa precisa substituí-lo por uma resolução hospedeira, mantendo o wire como estado observável e tokens opacos. Essa sequência ainda não está implementada na borda C do Arkeon.
 
 Ainda faltam:
 
-1. Instanciar e inicializar o archive guest `rom`, escolher seu endereço guest no mapa de memória e ligar FAT/FNT ativos e os offsets da Main Arena aos campos wire corretos.
+1. Implementar no runtime a sequência de `FS_InitArchive`/registro/`FS_LoadArchive` para o archive guest `rom`, escolher seu endereço no mapa de memória e preencher FAT/FNT, callbacks hospedeiros e flags sem simular operações concluídas.
 2. Ligar `FSFile.arc` e `FSFileID.arc` recebidos na borda C ao registry/lease; o wire `FSFileID` e a validação Rust do par já existem, mas nenhum símbolo C faz essa resolução ainda.
 3. Refletir os campos inline/status do wire FSFile sem expor ponteiros host.
 4. Exportar `FS_ConvertPathToFileID`/`FS_OpenFileFast` na ABI C usando o wire já definido e implementar `FS_OpenFileDirect` com resolução de archive; o suporte Rust atual é apenas File ID do ROM principal e janela contida numa única entrada FAT.
