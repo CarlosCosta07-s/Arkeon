@@ -100,7 +100,7 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
     /// Cria uma sessão isolada sobre um NitroFS previamente validado.
     pub fn new(nitrofs: NitroFs<R>) -> Result<Self, SessionFileSystemError> {
         let session_id = NEXT_SESSION_ID
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)
             })
             .map_err(|_| SessionFileSystemError::SessionIdExhausted)?;
