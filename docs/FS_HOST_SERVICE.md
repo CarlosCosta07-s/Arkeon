@@ -42,7 +42,9 @@ O mapa interno usa chaves normalizadas, mas o caminho original do arquivo perman
 
 ### `arkeon_engine::host_fs::HostFileSystem`
 
-O serviço hospedeiro mantém uma tabela de handles opacos por sessão. Cada handle contém índice e geração, nunca ponteiro cru. Quando um slot é fechado e reutilizado, a geração muda e o handle antigo continua inválido.
+O serviço base mantém uma tabela de handles opacos. Cada handle contém identidade de sessão, índice e geração, nunca ponteiro cru. Quando um slot é fechado e reutilizado, a geração muda; se a geração se esgotar, o slot é aposentado e nunca reutilizado. Handles criados por outra instância são rejeitados.
+
+A fachada `arkeon_engine::host_fs_session::SessionHostFileSystem`, adicionada depois, é a fronteira recomendada para chamadores do runtime e para a futura ponte C. Ela acrescenta um ID único por sessão e IDs públicos monotônicos que nunca são reutilizados, mantendo internamente a associação com os handles base. Um handle de outra sessão resulta em `ForeignSession`; um handle fechado resulta em `InvalidHandle`.
 
 A API atual oferece:
 
@@ -64,6 +66,7 @@ Arquivos originados no cartucho são somente leitura. Arquivos em memória são 
 Arquivos:
 - `crates/nds-format/src/nitrofs.rs`
 - `crates/engine/src/host_fs.rs`
+- `crates/engine/src/host_fs_session.rs`
 - `crates/engine/src/lib.rs`
 
 ## O que ainda não está implementado
@@ -72,7 +75,7 @@ Esta etapa **não** equivale ao módulo FS do NitroSDK e não é suficiente para
 
 1. `FS_Init`, `FS_IsAvailable`, `FS_GetTableSize` e `FS_LoadTable`, incluindo a fórmula, o alinhamento e o conteúdo exato da tabela que Platinum espera.
 2. Auditoria do header NTR que define `FSFile`, `FSArchive`, `FSDir`, enums de seek, tipos BOOL/S32/U32, assinaturas e símbolos importados pelos chamadores.
-3. Ponte C com as grafias reais dos símbolos usados em Platinum; os handles Rust não são a estrutura `FSFile`.
+3. Ponte C com as grafias reais dos símbolos usados em Platinum; cada objeto `FSFile` precisará mapear para um `SessionFileHandle`, não para um ponteiro interno do host.
 4. Comportamento completo dos arquivos temporários NTR, diretórios, operações assíncronas e callbacks, caso a closure de boot/sessão exija essas APIs.
 5. Resolução de dados locais por perfil/cache privado, com recuperação de erro e caminhos seguros.
 6. Camadas de mods próprias do Arkeon: substituição de arquivo completo e, depois, override de membro NARC compatível com Platinum. O formato de manifesto e a ordenação ainda serão especificados; nada do VFS do Eidos foi copiado.
@@ -80,8 +83,8 @@ Esta etapa **não** equivale ao módulo FS do NitroSDK e não é suficiente para
 
 ## Verificação e estado
 
-Foram adicionados testes sintéticos para leitura parcial, normalização de caminhos, abertura por FAT ID, janelas ROM, arquivo em memória, escrita limitada, recusa de escrita em arquivos de cartucho, seek, EOF e invalidação de handles.
+Foram adicionados testes sintéticos para leitura parcial, normalização de caminhos, abertura por FAT ID, janelas ROM, arquivo em memória, escrita limitada, recusa de escrita em arquivos de cartucho, seek, EOF, invalidação após fechamento/reutilização de slot e rejeição de handles entre sessões.
 
-A validação CI desta implementação ainda está pendente: o workflow atual para antes dos testes porque `cargo fmt` detecta diferenças em `frame_driver.rs` e `frame_pacer.rs`, pertencentes a outro trabalho em paralelo. Os arquivos FS já não aparecem no diff de formatação após os últimos ajustes. Não alteramos esses módulos paralelos. Portanto, os testes do novo serviço ainda não podem ser declarados aprovados.
+A validação CI desta implementação ainda está pendente: o workflow atual para antes dos testes porque `cargo fmt` detecta diferenças em `frame_driver.rs`, `frame_pacer.rs` e `host_fs_session.rs`, pertencentes a outro trabalho em paralelo. Nosso `host_fs.rs` já não aparece no diff de formatação após os últimos ajustes. Não alteramos os módulos paralelos. Portanto, os testes do novo serviço e da fachada ainda não podem ser declarados aprovados.
 
 O serviço é uma fundação original host-side. **Não existe ainda boot nativo de Pokémon Platinum, ABI FS NTR completa ou execução jogável.**
