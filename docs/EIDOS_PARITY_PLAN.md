@@ -12,7 +12,7 @@ A consulta ao Eidos é obrigatória e contínua antes de cada incremento relevan
 
 ## 2. Referência e escopo
 
-A referência funcional foi reconsultada em 02/12/2026. O HEAD observado de Project-Holon/eidos/main foi `f3c8433d06c32487f9453d8eac46cad5b27ba314`. A release publicada mais recente consultada continua sendo a **v0.2.7**, de 26/11/2026; o changelog de main já contém uma seção 0.2.8 em desenvolvimento, que não deve ser apresentada como release publicada. A documentação de configurações foi lida para mapear separação entre opções do jogo e do port, captura de controles, navegação, restauração/reversão e comportamento das configurações dentro da sessão.
+A referência funcional foi reconsultada em 02/12/2026 às 13:04:36 UTC. O HEAD observado de Project-Holon/eidos/main foi `c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21`. A release publicada mais recente consultada continua sendo a **v0.2.7**, de 26/11/2026; o changelog de main já contém uma seção 0.2.8 em desenvolvimento, que não deve ser apresentada como release publicada. A documentação de configurações foi lida para mapear separação entre opções do jogo e do port, captura de controles, navegação, restauração/reversão e comportamento das configurações dentro da sessão.
 
 A diretriz de consulta contínua, com fronteira explícita contra cópia, está em [docs/EIDOS_REFERENCE_POLICY.md](EIDOS_REFERENCE_POLICY.md).
 
@@ -527,7 +527,7 @@ Para Arkeon, o critério permanece mais rigoroso: validar blocos, checksums, có
 ## 10. Estado da referência e limites de interpretação
 
 A comparação desta revisão usa:
-- Eidos `main` consultada em 02/12/2026: `f3c8433d06c32487f9453d8eac46cad5b27ba314`.
+- Eidos `main` consultada em 02/12/2026: `c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21`.
 - Última release publicada consultada: `v0.2.7`, publicada em 26/11/2026.
 - A seção `0.2.8` do changelog de `main` é tratada como trabalho em desenvolvimento, não como release estável.
 - Arkeon `main` antes da implementação do modelo de preferências desta rodada: `2f69df7290ddcff63af5f857493084a0489ac84ff15ef5da9ad2a31afd5632b4`.
