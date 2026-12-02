@@ -240,8 +240,6 @@ mod tests {
     use super::{
         clear_host_irq_check_flags, get_host_irq_check_flags, host_irq_clear_wait_call_count,
         pending_host_irq_check_flags, signal_host_irq_check_flag, wait_host_irq,
-        OS_DisableIrq, OS_DisableIrqMask, OS_EnableIrq, OS_EnableIrqMask, OS_GetIrqMask,
-        OS_RestoreIrq, OS_SetIrqMask,
     };
     use arkeon_ds_services::IrqMask;
     use std::thread;
