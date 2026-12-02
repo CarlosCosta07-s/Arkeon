@@ -8,7 +8,7 @@
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::os_irq_ffi::{
-    OS_IE_TIMER3, OS_EnableIrqMask, OS_SetIrqCheckFlag, OS_SetIrqFunction, OsIrqFunction,
+    OS_EnableIrqMask, OS_IE_TIMER3, OS_SetIrqCheckFlag, OS_SetIrqFunction, OsIrqFunction,
 };
 use crate::os_tick::HostMonotonicClock;
 use crate::timer3::Timer3Clock;
