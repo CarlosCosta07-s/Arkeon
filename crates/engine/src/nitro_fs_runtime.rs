@@ -277,6 +277,22 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         &self.files
     }
 
+    /// Lê uma faixa absoluta da imagem ROM para o backend de FSArchive.
+    ///
+    /// Exige FS_Init e valida o intervalo completo contra o tamanho da imagem.
+    /// Não atualiza FSFile nem interpreta a faixa como uma entrada FAT.
+    pub fn read_rom_image_range(
+        &self,
+        offset: u32,
+        destination: &mut [u8],
+    ) -> Result<(), NitroFsRuntimeError> {
+        if !self.is_initialized() {
+            return Err(NitroFsRuntimeError::NotInitialized);
+        }
+        self.files.read_rom_image_range(offset, destination)?;
+        Ok(())
+    }
+
     /// Offset original da FAT dentro da imagem de cartucho.
     #[must_use]
     pub const fn fat_image_offset(&self) -> u32 {
