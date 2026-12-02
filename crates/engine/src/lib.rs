@@ -6,6 +6,7 @@
 pub mod alarm;
 pub mod display_layout;
 pub mod frame_clock;
+pub mod os_tick;
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
