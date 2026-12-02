@@ -629,20 +629,20 @@ impl ApplicationSettings {
         if self.screen.gap > MAX_SCREEN_GAP {
             return Err(SettingsValidationError::ScreenGapTooLarge(self.screen.gap));
         }
-        if let ResolutionScale::Multiplier(value) = self.graphics.resolution_2d {
-            if !(1..=MAX_2D_SCALE).contains(&value) {
-                return Err(SettingsValidationError::Invalid2dScale(value));
-            }
+        if let ResolutionScale::Multiplier(value) = self.graphics.resolution_2d
+            && !(1..=MAX_2D_SCALE).contains(&value)
+        {
+            return Err(SettingsValidationError::Invalid2dScale(value));
         }
-        if let ResolutionScale::Multiplier(value) = self.graphics.resolution_3d {
-            if !(1..=MAX_3D_SCALE).contains(&value) {
-                return Err(SettingsValidationError::Invalid3dScale(value));
-            }
+        if let ResolutionScale::Multiplier(value) = self.graphics.resolution_3d
+            && !(1..=MAX_3D_SCALE).contains(&value)
+        {
+            return Err(SettingsValidationError::Invalid3dScale(value));
         }
-        if let UiScale::Integer(value) = self.interface.scale {
-            if !(1..=8).contains(&value) {
-                return Err(SettingsValidationError::InvalidUiScale(value));
-            }
+        if let UiScale::Integer(value) = self.interface.scale
+            && !(1..=8).contains(&value)
+        {
+            return Err(SettingsValidationError::InvalidUiScale(value));
         }
         if self.audio.master_volume_percent > MAX_VOLUME_PERCENT {
             return Err(SettingsValidationError::InvalidMasterVolume(
