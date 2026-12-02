@@ -55,6 +55,7 @@ mod tests {
         assert_eq!(result.available_before, 0);
         assert_eq!(result.available_after, 1);
         assert!(result.first_tick <= result.second_tick);
-        assert!(result.low_tick <= u16::MAX);
+        assert_eq!(std::mem::size_of_val(&result.low_tick), 2);
+        assert_eq!(std::mem::offset_of!(super::OsTickAbiProbeResult, low_tick), 24);
     }
 }
