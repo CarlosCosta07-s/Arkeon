@@ -27,7 +27,7 @@ A ponte usa `i32` para BOOL e `u32` para OSIrqMask. A referência do header Nitr
 
 Essa ordem corresponde ao contrato documentado do NitroSDK. Ela é diferente da API Rust local `GameRuntime::wait_irq`, que mantém sua semântica anterior de consumo opcional para os consumidores Rust.
 
-Máscaras vazias são rejeitadas pela ponte host e retornam imediatamente, incrementando `invalid_host_irq_call_count()`. O contrato NitroSDK não define esse fallback; ele existe para evitar bloqueio indefinido por erro de integração.
+Uma chamada `OS_WaitIrq` com máscara vazia retorna imediatamente e incrementa `invalid_host_irq_call_count()`; o contrato NitroSDK não define esse fallback, que existe para evitar bloqueio indefinido. Para `OS_SetIrqCheckFlag(0)` e `OS_ClearIrqCheckFlag(0)`, a ponte trata a máscara vazia como no-op.
 
 ## Integração com o runtime
 
