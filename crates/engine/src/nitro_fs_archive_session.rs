@@ -26,6 +26,9 @@ use crate::nitro_fs_archive_registry::{
     FsArchiveTokenRegistry, GuestArchiveToken, NitroFsSessionKey,
 };
 use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistry, NitroFsFileRegistryError};
+use crate::nitro_fs_file_runtime::{
+    NitroFsFileRegistryAccess, NitroFsFileRuntime,
+};
 use crate::nitro_fs_runtime::{NitroFsRuntime, NitroFsRuntimeError};
 use crate::nitro_fs_tables::{NitroFsLoadedTables, NitroFsTableView};
 
@@ -698,6 +701,28 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         let result = operation(self.runtime.files());
         self.sync_file_lifetime_lease(lease);
         Ok(result)
+    }
+
+    /// Executa operações sobre FSFile guest usando o registry desta sessão.
+    ///
+    /// Diferentemente de criar um NitroFsFileRuntime isolado, esta fachada
+    /// empresta o registry já pertencente ao NitroFsRuntime e mantém o lease do
+    /// archive vivo durante a operação. Handles que permaneçam abertos são
+    /// protegidos pelo lease persistente sincronizado por with_files.
+    pub fn with_guest_files<T>(
+        &self,
+        operation: impl FnOnce(
+            &NitroFsFileRuntime<R, &NitroFsFileRegistry<&'reader mut R>>,
+        ) -> T,
+    ) -> Result<T, NitroFsArchiveSessionError> {
+        let token = self
+            .main_rom_token
+            .ok_or(NitroFsArchiveSessionError::MainRomNotRegistered)?;
+        self.with_files(|files| {
+            let runtime =
+                NitroFsFileRuntime::<R, _>::from_registry(files, token);
+            operation(&runtime)
+        })
     }
 
     fn sync_file_lifetime_lease(&self, operation_lease: FsArchiveLease) {
