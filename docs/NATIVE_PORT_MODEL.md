@@ -14,13 +14,15 @@ Arkeon adotará a mesma direção:
 4. manter renderer, áudio, frame loop e plataforma separados;
 5. ampliar a cobertura gradualmente, com símbolos faltantes declarados como não implementados.
 
-A estrutura é inspirada no Eidos. Componentes genéricos sob MIT podem ser transplantados quando o contrato for compatível; a primeira integração é a família de primitivas MI de memória. Nenhum subsistema completo ou código de gameplay de Black foi incorporado.
+O Eidos é a referência contínua de comportamento, capacidade funcional e princípios de alto nível do port. O código, os serviços, as ferramentas, a arquitetura interna e os assets do Eidos não são fontes de implementação para novas funcionalidades do Arkeon. Novos serviços de compatibilidade, memória, arquivos, OS, entrada, gráficos, áudio e UI serão escritos pelo Arkeon e adaptados aos contratos reais de Platinum.
+
+O repositório já contém uma exceção histórica e limitada de primitivas genéricas MI e algumas rotinas matemáticas de baixo nível sob MIT, isoladas e identificadas em [SDK_REUSE.md](SDK_REUSE.md). Essa exceção não pode ser ampliada. Não copiar nem transplantar novos componentes do Eidos. Nenhum subsistema completo ou código de gameplay de Black foi incorporado.
 
 ## Fronteira de propriedade do código
 
 | Parte | Origem |
 | --- | --- |
-| Compatibilidade DS e serviços específicos de Platinum | Implementações originais do Arkeon, com reutilização seletiva de primitivas genéricas sob MIT |
+| Compatibilidade DS e serviços específicos de Platinum | Implementações originais do Arkeon; somente a exceção MIT já existente em `crates/ds-sdk-compat` permanece isolada e não será ampliada |
 | Leitores de formatos e ferramentas do projeto | Implementações originais do Arkeon |
 | Unidades de código recuperadas do jogo | Fonte externa de descompilação, com origem e termos próprios |
 | ROM e dados extraídos | Arquivos locais fornecidos pelo usuário; nunca versionados |
@@ -84,7 +86,7 @@ Para tornar a fronteira C/Rust reproduzível na CI sem depender de código de jo
 
 ### 3. Camada de compatibilidade DS
 
-A camada de compatibilidade será dividida por serviços. Componentes MIT reutilizados permanecem isolados, com aviso legal e revisão de origem:
+A camada de compatibilidade será dividida por serviços. Novos componentes são implementações originais do Arkeon. A exceção MIT preexistente permanece isolada e documentada; não é um caminho de reutilização para novos serviços:
 
 | Serviço | Escopo inicial |
 | --- | --- |
