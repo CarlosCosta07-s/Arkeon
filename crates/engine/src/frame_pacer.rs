@@ -14,8 +14,7 @@ pub const RESYNC_AFTER_LATE_FRAMES: u64 = 4;
 
 const PERIOD_NUMERATOR: u128 = CLOCKS_PER_FRAME as u128 * 1_000_000_000;
 const PERIOD_DENOMINATOR: u128 = SYSTEM_CLOCK_HZ as u128;
-const RESYNC_THRESHOLD_NUMERATOR: u128 =
-    RESYNC_AFTER_LATE_FRAMES as u128 * PERIOD_NUMERATOR;
+const RESYNC_THRESHOLD_NUMERATOR: u128 = RESYNC_AFTER_LATE_FRAMES as u128 * PERIOD_NUMERATOR;
 
 /// Erros encontrados ao calcular prazos de apresentação.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,10 +116,7 @@ impl FramePacer {
     /// Se o atraso sobre o próximo prazo exceder quatro períodos completos,
     /// reancora o relógio em now_nanos e agenda um único próximo frame. Não
     /// tenta executar em rajada os frames que venceram durante uma pausa longa.
-    pub fn next_deadline(
-        &mut self,
-        now_nanos: u64,
-    ) -> Result<FrameDeadline, FramePacerError> {
+    pub fn next_deadline(&mut self, now_nanos: u64) -> Result<FrameDeadline, FramePacerError> {
         if now_nanos < self.last_observed_nanos {
             return Err(FramePacerError::MonotonicClockRegressed {
                 previous_nanos: self.last_observed_nanos,
@@ -198,9 +194,7 @@ pub fn rounded_frame_nanos(frame: u64) -> u128 {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        FramePacer, FramePacerError, RESYNC_AFTER_LATE_FRAMES, rounded_frame_nanos,
-    };
+    use super::{FramePacer, FramePacerError, RESYNC_AFTER_LATE_FRAMES, rounded_frame_nanos};
     use crate::frame_clock::{CLOCKS_PER_FRAME, SYSTEM_CLOCK_HZ};
 
     #[test]
@@ -226,11 +220,7 @@ mod tests {
             let now = last.unwrap_or(epoch);
             let deadline = pacer.next_deadline(now).unwrap();
             let exact = u128::from(epoch) + rounded_frame_nanos(frame);
-            assert_eq!(
-                u128::from(deadline.deadline_nanos),
-                exact,
-                "frame {frame}"
-            );
+            assert_eq!(u128::from(deadline.deadline_nanos), exact, "frame {frame}");
             last = Some(deadline.deadline_nanos);
         }
 
@@ -245,8 +235,7 @@ mod tests {
         let rational = u128::from(CLOCKS_PER_FRAME) * 1_000_000_000;
         assert_eq!(
             period,
-            (rational + u128::from(SYSTEM_CLOCK_HZ) / 2)
-                / u128::from(SYSTEM_CLOCK_HZ)
+            (rational + u128::from(SYSTEM_CLOCK_HZ) / 2) / u128::from(SYSTEM_CLOCK_HZ)
         );
     }
 
@@ -278,8 +267,8 @@ mod tests {
         let _first = pacer.next_deadline(epoch).unwrap();
 
         let second_deadline = epoch + u64::try_from(rounded_frame_nanos(2)).unwrap();
-        let four_frames_late = second_deadline
-            + u64::try_from(rounded_frame_nanos(RESYNC_AFTER_LATE_FRAMES)).unwrap();
+        let four_frames_late =
+            second_deadline + u64::try_from(rounded_frame_nanos(RESYNC_AFTER_LATE_FRAMES)).unwrap();
         let next = pacer.next_deadline(four_frames_late).unwrap();
 
         assert!(!next.resynchronized);
