@@ -7,10 +7,11 @@
 //! Cada raiz de mod pode conter um manifesto opcional `arkeon.mod` com
 //! `name = "..." ` e `priority = inteiro`. Este formato é próprio do Arkeon.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use arkeon_cartridge::normalize_nitrofs_path;
@@ -47,6 +48,32 @@ pub enum DataVfsError {
         /// Caminho resolvido fora da raiz permitida.
         path: PathBuf,
     },
+    /// Duas entradas do mesmo mod identificam o mesmo membro NARC.
+    DuplicateNarcMember {
+        /// Diretório do archive no mod.
+        directory: PathBuf,
+        /// Índice repetido.
+        index: usize,
+    },
+    /// Um nome numérico identifica um índice fora do limite da tabela BTAF.
+    NarcMemberIndexOutOfRange {
+        /// Arquivo que contém o índice inválido.
+        path: PathBuf,
+    },
+    /// O tamanho de um membro NARC excede o comprimento de 32 bits do formato.
+    NarcMemberTooLarge {
+        /// Arquivo que contém o membro.
+        path: PathBuf,
+        /// Tamanho em bytes.
+        size: u64,
+    },
+    /// Não foi possível reservar memória para ler um membro NARC.
+    AllocationFailed {
+        /// Arquivo que contém o membro.
+        path: PathBuf,
+        /// Tamanho solicitado.
+        size: usize,
+    },
     /// Houve falha de acesso ao sistema de arquivos.
     Io(io::Error),
 }
@@ -72,6 +99,26 @@ impl Display for DataVfsError {
             Self::PathEscapesRoot { path } => write!(
                 formatter,
                 "caminho VFS resolve fora da raiz autorizada: {}",
+                path.display()
+            ),
+            Self::DuplicateNarcMember { directory, index } => write!(
+                formatter,
+                "membro NARC {index} duplicado no mod: {}",
+                directory.display()
+            ),
+            Self::NarcMemberIndexOutOfRange { path } => write!(
+                formatter,
+                "índice de membro NARC fora do limite BTAF: {}",
+                path.display()
+            ),
+            Self::NarcMemberTooLarge { path, size } => write!(
+                formatter,
+                "membro NARC excede u32 ({size} bytes): {}",
+                path.display()
+            ),
+            Self::AllocationFailed { path, size } => write!(
+                formatter,
+                "não foi possível reservar {size} bytes para o membro NARC: {}",
                 path.display()
             ),
             Self::Io(error) => write!(formatter, "erro de I/O no VFS: {error}"),
@@ -104,6 +151,22 @@ pub struct DataVfs {
     data_root: Option<PathBuf>,
     mods: Vec<ModRoot>,
     next_load_order: u64,
+}
+
+/// Substituição de um membro individual de NARC, originada em um mod.
+pub struct NarcMemberOverride {
+    /// Índice de membro, começando em zero.
+    pub index: usize,
+    /// Bytes próprios do membro, sem o cabeçalho do contêiner NARC.
+    pub bytes: Vec<u8>,
+}
+
+/// Camadas já resolvidas para abrir um NARC com overrides de membros.
+pub struct NarcFileLayers {
+    /// Arquivo NARC completo da camada mais recente, se existir.
+    pub base_file: Option<File>,
+    /// Overrides por índice, já mesclados em ordem determinística.
+    pub member_overrides: Vec<NarcMemberOverride>,
 }
 
 impl DataVfs {
@@ -185,6 +248,36 @@ impl DataVfs {
         }
     }
 
+    /// Resolve o arquivo base e os overrides de membros NARC de todas as camadas.
+    ///
+    /// A raiz de dados extraídos é a camada inicial. Os mods são aplicados em
+    /// ordem crescente de prioridade e ordem de montagem: um arquivo completo
+    /// posterior substitui o NARC base e descarta overrides anteriores; os
+    /// diretórios de membros das camadas seguintes são aplicados por índice.
+    pub fn resolve_narc_layers(&self, path: &str) -> Result<NarcFileLayers, DataVfsError> {
+        let Some(relative) = normalize_nitrofs_path(path) else {
+            return Err(DataVfsError::InvalidNitroPath(path.to_owned()));
+        };
+
+        let mut base_file = None;
+        let mut member_overrides = BTreeMap::new();
+
+        if let Some(root) = &self.data_root {
+            apply_narc_layer(root, &relative, &mut base_file, &mut member_overrides)?;
+        }
+        for mount in &self.mods {
+            apply_narc_layer(&mount.root, &relative, &mut base_file, &mut member_overrides)?;
+        }
+
+        Ok(NarcFileLayers {
+            base_file,
+            member_overrides: member_overrides
+                .into_iter()
+                .map(|(index, bytes)| NarcMemberOverride { index, bytes })
+                .collect(),
+        })
+    }
+
     /// Nome/prioridade de um mod montado na ordem de precedência crescente.
     #[must_use]
     pub fn mods_in_load_order(&self) -> Vec<(String, i32)> {
@@ -192,6 +285,114 @@ impl DataVfs {
             .iter()
             .map(|mount| (mount.name.clone(), mount.priority))
             .collect()
+    }
+}
+
+fn apply_narc_layer(
+    root: &Path,
+    relative: &str,
+    base_file: &mut Option<File>,
+    member_overrides: &mut BTreeMap<usize, Vec<u8>>,
+) -> Result<(), DataVfsError> {
+    if let Some(file) = open_from_root(root, relative)? {
+        *base_file = Some(file);
+        member_overrides.clear();
+        return Ok(());
+    }
+
+    let Some(directory) = directory_from_root(root, relative)? else {
+        return Ok(());
+    };
+    let mut entries = fs::read_dir(&directory)?.collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by_key(|entry| entry.file_name().to_string_lossy().to_ascii_lowercase());
+
+    let mut seen = BTreeMap::<usize, PathBuf>::new();
+    for entry in entries {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let Some(index) = parse_narc_member_name(name)? else {
+            continue;
+        };
+        if index >= usize::from(u16::MAX) {
+            return Err(DataVfsError::NarcMemberIndexOutOfRange {
+                path: entry.path(),
+            });
+        }
+        if seen.insert(index, entry.path()).is_some() {
+            return Err(DataVfsError::DuplicateNarcMember {
+                directory: directory.clone(),
+                index,
+            });
+        }
+
+        let canonical = fs::canonicalize(entry.path())?;
+        if !canonical.starts_with(root) {
+            return Err(DataVfsError::PathEscapesRoot { path: canonical });
+        }
+        let metadata = fs::metadata(&canonical)?;
+        if !metadata.is_file() {
+            continue;
+        }
+        if metadata.len() > u64::from(u32::MAX) {
+            return Err(DataVfsError::NarcMemberTooLarge {
+                path: canonical,
+                size: metadata.len(),
+            });
+        }
+        let size = usize::try_from(metadata.len()).map_err(|_| DataVfsError::NarcMemberTooLarge {
+            path: canonical.clone(),
+            size: metadata.len(),
+        })?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(size)
+            .map_err(|_| DataVfsError::AllocationFailed {
+                path: canonical.clone(),
+                size,
+            })?;
+        bytes.resize(size, 0);
+        File::open(&canonical)?.read_exact(&mut bytes)?;
+        member_overrides.insert(index, bytes);
+    }
+    Ok(())
+}
+
+fn parse_narc_member_name(name: &str) -> Result<Option<usize>, DataVfsError> {
+    let digits = match name.split_once('.') {
+        Some((digits, extension)) if !extension.is_empty() && !extension.contains('.') => digits,
+        Some(_) => return Ok(None),
+        None => name,
+    };
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Ok(None);
+    }
+    digits.parse::<usize>().map(Some).map_err(|_| {
+        DataVfsError::NarcMemberIndexOutOfRange {
+            path: PathBuf::from(name),
+        }
+    })
+}
+
+fn directory_from_root(root: &Path, relative: &str) -> Result<Option<PathBuf>, DataVfsError> {
+    let mut candidate = root.to_path_buf();
+    for segment in relative.split('/') {
+        candidate.push(segment);
+    }
+    let canonical = match fs::canonicalize(&candidate) {
+        Ok(path) => path,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::NotADirectory => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if !canonical.starts_with(root) {
+        return Err(DataVfsError::PathEscapesRoot { path: canonical });
+    }
+    if canonical.is_dir() {
+        Ok(Some(canonical))
+    } else {
+        Ok(None)
     }
 }
 
@@ -507,6 +708,68 @@ mod tests {
         let vfs = DataVfs::new(Some(root.path())).unwrap();
         assert!(vfs.open_file("a/directory-only").unwrap().is_none());
         assert!(vfs.open_file("a/missing.bin").unwrap().is_none());
+    }
+
+    #[test]
+    fn narc_layers_apply_later_member_overrides_and_reset_them_on_whole_file_replacement() {
+        let data = TestRoot::new("narc-data");
+        let early = TestRoot::new("narc-early");
+        let replacement = TestRoot::new("narc-replacement");
+        let late = TestRoot::new("narc-late");
+        data.write("a/0/1/6", b"DATA-BASE");
+        early.write("a/0/1/6/0001.bin", b"old-member");
+        early.write("a/0/1/6/README.txt", b"not an override");
+        early.write("a/0/1/6/12.bin.bak", b"not an override");
+        replacement.write("a/0/1/6", b"NEW-BASE");
+        late.write("a/0/1/6/1.nclr", b"new-member");
+        late.write("a/0/1/6/0002.dat", b"added-member");
+
+        let mut vfs = DataVfs::new(Some(data.path())).unwrap();
+        vfs.add_mod_root(early.path()).unwrap();
+        vfs.add_mod_root(replacement.path()).unwrap();
+        vfs.add_mod_root(late.path()).unwrap();
+        let mut layers = vfs.resolve_narc_layers("ROM:/A/0/1/6").unwrap();
+
+        let mut base = Vec::new();
+        layers
+            .base_file
+            .as_mut()
+            .unwrap()
+            .read_to_end(&mut base)
+            .unwrap();
+        assert_eq!(base, b"NEW-BASE");
+        assert_eq!(layers.member_overrides.len(), 2);
+        assert_eq!(layers.member_overrides[0].index, 1);
+        assert_eq!(layers.member_overrides[0].bytes, b"new-member");
+        assert_eq!(layers.member_overrides[1].index, 2);
+        assert_eq!(layers.member_overrides[1].bytes, b"added-member");
+    }
+
+    #[test]
+    fn rejects_duplicate_narc_member_names_in_one_mod_layer() {
+        let root = TestRoot::new("narc-duplicate");
+        root.write("a/0/1/6/12", b"first");
+        root.write("a/0/1/6/0012.bin", b"second");
+        let mut vfs = DataVfs::empty();
+        vfs.add_mod_root(root.path()).unwrap();
+
+        assert!(matches!(
+            vfs.resolve_narc_layers("a/0/1/6"),
+            Err(DataVfsError::DuplicateNarcMember { index: 12, .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_narc_member_indexes_outside_the_btaf_limit() {
+        let root = TestRoot::new("narc-index-limit");
+        root.write("a/0/1/6/65535.bin", b"too high");
+        let mut vfs = DataVfs::empty();
+        vfs.add_mod_root(root.path()).unwrap();
+
+        assert!(matches!(
+            vfs.resolve_narc_layers("a/0/1/6"),
+            Err(DataVfsError::NarcMemberIndexOutOfRange { .. })
+        ));
     }
 
     #[cfg(unix)]

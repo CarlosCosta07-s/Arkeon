@@ -4,14 +4,15 @@
 //! comprimento, fechamento e buffers em memória. Ela ainda não define o layout
 //! C de FSFile; a ABI NTR será conectada depois da auditoria dos headers.
 
+use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use arkeon_cartridge::{NitroFs, NitroFsError};
+use arkeon_cartridge::{NarcArchive, NarcError, NarcPackError, NitroFs, NitroFsError, normalize_nitrofs_path};
 
 use crate::data_vfs::{DataVfs, DataVfsError};
 
@@ -101,6 +102,12 @@ pub enum HostFileSystemError {
     HostFileTooLarge(u64),
     /// Uma operação de arquivo local falhou.
     Io(io::Error),
+    /// O arquivo-base ou um membro não contém um NARC válido.
+    Narc(NarcError),
+    /// A reconstrução do NARC excedeu os limites do formato ou da memória.
+    NarcPack(NarcPackError),
+    /// Não foi possível reservar o buffer para materializar um NARC.
+    AllocationFailed(usize),
 }
 
 impl Display for HostFileSystemError {
@@ -150,6 +157,9 @@ impl Display for HostFileSystemError {
                 "arquivo local excede o limite de 32 bits: {size} bytes"
             ),
             Self::Io(error) => write!(formatter, "erro de arquivo local: {error}"),
+            Self::Narc(error) => write!(formatter, "NARC inválido no VFS: {error}"),
+            Self::NarcPack(error) => write!(formatter, "falha ao reconstruir NARC: {error}"),
+            Self::AllocationFailed(size) => write!(formatter, "não foi possível reservar {size} bytes para o NARC mesclado"),
         }
     }
 }
@@ -160,6 +170,8 @@ impl Error for HostFileSystemError {
             Self::NitroFs(error) => Some(error),
             Self::DataVfs(error) => Some(error),
             Self::Io(error) => Some(error),
+            Self::Narc(error) => Some(error),
+            Self::NarcPack(error) => Some(error),
             _ => None,
         }
     }
@@ -168,6 +180,18 @@ impl Error for HostFileSystemError {
 impl From<DataVfsError> for HostFileSystemError {
     fn from(error: DataVfsError) -> Self {
         Self::DataVfs(error)
+    }
+}
+
+impl From<NarcError> for HostFileSystemError {
+    fn from(error: NarcError) -> Self {
+        Self::Narc(error)
+    }
+}
+
+impl From<NarcPackError> for HostFileSystemError {
+    fn from(error: NarcPackError) -> Self {
+        Self::NarcPack(error)
     }
 }
 
@@ -187,6 +211,7 @@ impl From<NitroFsError> for HostFileSystemError {
 enum FileSource {
     Cartridge { file_id: u16, base_offset: u32 },
     Host(Arc<Mutex<File>>),
+    MergedNarc(Arc<Mutex<Vec<u8>>>),
     Memory(Arc<Mutex<Vec<u8>>>),
 }
 
@@ -206,6 +231,7 @@ struct HostFileSystemState<R> {
     session_id: u64,
     nitrofs: NitroFs<R>,
     vfs: DataVfs,
+    merged_narc_cache: HashMap<String, Weak<Mutex<Vec<u8>>>>,
     slots: Vec<FileSlot>,
 }
 
@@ -254,6 +280,7 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
                 session_id,
                 nitrofs,
                 vfs,
+                merged_narc_cache: HashMap::new(),
                 slots: Vec::new(),
             }),
         })
@@ -266,13 +293,12 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
     /// Abre um caminho FNT, aceitando prefixo ROM, barra inicial e normalização NitroFS.
     pub fn open_path(&self, path: &str) -> Result<HostFileHandle, HostFileSystemError> {
         let mut state = self.lock();
-        if let Some(handle) = Self::open_local_file(&mut state, path)? {
-            return Ok(handle);
-        }
-        let file_id = state
-            .nitrofs
-            .file_id_by_path(path)
-            .ok_or_else(|| HostFileSystemError::FileNotFound(path.to_owned()))?;
+        let Some(file_id) = state.nitrofs.file_id_by_path(path) else {
+            if let Some(handle) = Self::open_local_file(&mut state, path)? {
+                return Ok(handle);
+            }
+            return Err(HostFileSystemError::FileNotFound(path.to_owned()));
+        };
         Self::open_cartridge_file(&mut state, file_id, 0)
     }
 
@@ -467,7 +493,7 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
                 host_file.seek(SeekFrom::Start(u64::from(position)))?;
                 host_file.read(&mut destination[..bytes_to_read])?
             }
-            FileSource::Memory(bytes) => {
+            FileSource::MergedNarc(bytes) | FileSource::Memory(bytes) => {
                 let memory = bytes.lock().unwrap_or_else(PoisonError::into_inner);
                 let start = usize::try_from(position).expect("posição u32 cabe em usize");
                 let end = start + bytes_to_read;
@@ -606,6 +632,106 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
             .count()
     }
 
+    fn open_merged_narc(
+        state: &mut HostFileSystemState<R>,
+        path: &str,
+        file_id: u16,
+    ) -> Result<Option<HostFileHandle>, HostFileSystemError> {
+        let layers = state.vfs.resolve_narc_layers(path)?;
+        if layers.member_overrides.is_empty() {
+            return Ok(None);
+        }
+        let Some(cache_key) = normalize_nitrofs_path(path) else {
+            return Ok(None);
+        };
+        if let Some(image) = state
+            .merged_narc_cache
+            .get(&cache_key)
+            .and_then(Weak::upgrade)
+        {
+            let length = u32::try_from(
+                image.lock().unwrap_or_else(PoisonError::into_inner).len(),
+            )
+            .map_err(|_| HostFileSystemError::AllocationFailed(usize::MAX))?;
+            let handle = Self::insert_file(
+                state,
+                OpenFile {
+                    source: FileSource::MergedNarc(image),
+                    length,
+                    position: 0,
+                },
+            )?;
+            return Ok(Some(handle));
+        }
+
+        let mut base_bytes = if let Some(mut base_file) = layers.base_file {
+            let size = base_file.metadata()?.len();
+            let length = u32::try_from(size)
+                .map_err(|_| HostFileSystemError::HostFileTooLarge(size))?;
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(length as usize)
+                .map_err(|_| HostFileSystemError::AllocationFailed(length as usize))?;
+            bytes.resize(length as usize, 0);
+            base_file.read_exact(&mut bytes)?;
+            bytes
+        } else {
+            let size = state.nitrofs.file_size_by_id(file_id)?;
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(size as usize)
+                .map_err(|_| HostFileSystemError::AllocationFailed(size as usize))?;
+            bytes.resize(size as usize, 0);
+            let read = state
+                .nitrofs
+                .read_file_range_by_id(file_id, 0, &mut bytes)?;
+            bytes.truncate(read);
+            bytes
+        };
+
+        let archive = NarcArchive::parse(&base_bytes)?;
+        let requested_count = layers
+            .member_overrides
+            .iter()
+            .map(|member| member.index + 1)
+            .max()
+            .unwrap_or_else(|| archive.member_count())
+            .max(archive.member_count());
+        if requested_count > usize::from(u16::MAX) {
+            return Err(HostFileSystemError::NarcPack(NarcPackError::TooManyMembers(
+                requested_count,
+            )));
+        }
+
+        let mut members = Vec::new();
+        members
+            .try_reserve_exact(requested_count)
+            .map_err(|_| HostFileSystemError::AllocationFailed(requested_count))?;
+        members.extend(archive.members().map(Some));
+        members.resize(requested_count, None);
+        for override_member in &layers.member_overrides {
+            members[override_member.index] = Some(&override_member.bytes);
+        }
+
+        let merged = archive.pack_members(&members)?;
+        let length = u32::try_from(merged.len())
+            .map_err(|_| HostFileSystemError::AllocationFailed(merged.len()))?;
+        let image = Arc::new(Mutex::new(merged));
+        state
+            .merged_narc_cache
+            .insert(cache_key, Arc::downgrade(&image));
+        let handle = Self::insert_file(
+            state,
+            OpenFile {
+                source: FileSource::MergedNarc(image),
+                length,
+                position: 0,
+            },
+        )?;
+        base_bytes.clear();
+        Ok(Some(handle))
+    }
+
     fn open_local_file(
         state: &mut HostFileSystemState<R>,
         path: &str,
@@ -634,10 +760,13 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
     ) -> Result<HostFileHandle, HostFileSystemError> {
         if base_offset == 0 {
             let path = state.nitrofs.file_path_by_id(file_id).map(str::to_owned);
-            if let Some(path) = path
-                && let Some(handle) = Self::open_local_file(state, &path)?
-            {
-                return Ok(handle);
+            if let Some(path) = path {
+                if let Some(handle) = Self::open_merged_narc(state, &path, file_id)? {
+                    return Ok(handle);
+                }
+                if let Some(handle) = Self::open_local_file(state, &path)? {
+                    return Ok(handle);
+                }
             }
         }
         let file_size = state.nitrofs.file_size_by_id(file_id)?;
@@ -710,7 +839,7 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
 
 #[cfg(test)]
 mod tests {
-    use arkeon_cartridge::{NitroFs, crc16_nintendo_ds};
+    use arkeon_cartridge::{NarcArchive, NitroFs, crc16_nintendo_ds};
     use std::fs;
     use std::io::Cursor;
     use std::path::{Path, PathBuf};
@@ -753,12 +882,16 @@ mod tests {
     }
 
     fn synthetic_rom() -> Vec<u8> {
+        synthetic_rom_with_payload(b"DATA")
+    }
+
+    fn synthetic_rom_with_payload(payload: &[u8]) -> Vec<u8> {
         const FNT_OFFSET: usize = 0x180;
         const FAT_OFFSET: usize = 0x194;
         const FILE_OFFSET: usize = 0x200;
-        const FILE_END: usize = 0x204;
+        let file_end = FILE_OFFSET + payload.len();
 
-        let mut image = vec![0_u8; FILE_END];
+        let mut image = vec![0_u8; file_end];
         image[..10].copy_from_slice(b"POKEMON PL");
         image[0x0C..0x10].copy_from_slice(b"CPUE");
         image[0x10..0x12].copy_from_slice(b"01");
@@ -766,7 +899,7 @@ mod tests {
         write_u32(&mut image, 0x44, 13);
         write_u32(&mut image, 0x48, FAT_OFFSET as u32);
         write_u32(&mut image, 0x4C, 8);
-        write_u32(&mut image, 0x80, FILE_END as u32);
+        write_u32(&mut image, 0x80, file_end as u32);
 
         write_u32(&mut image, FNT_OFFSET, 8);
         write_u16(&mut image, FNT_OFFSET + 4, 0);
@@ -774,12 +907,47 @@ mod tests {
         image[FNT_OFFSET + 8..FNT_OFFSET + 13].copy_from_slice(&[3, b'a', b'.', b'b', 0]);
 
         write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
-        write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
-        image[FILE_OFFSET..FILE_END].copy_from_slice(b"DATA");
+        write_u32(&mut image, FAT_OFFSET + 4, file_end as u32);
+        image[FILE_OFFSET..file_end].copy_from_slice(payload);
 
         let crc = crc16_nintendo_ds(&image[..0x15E]);
         write_u16(&mut image, 0x15E, crc);
         image
+    }
+
+    fn synthetic_narc() -> Vec<u8> {
+        let members = b"ABCDE";
+        let fat_chunk_size = 12 + 2 * 8;
+        let btnf_chunk_size = 8;
+        let gmif_chunk_size = 8 + members.len();
+        let file_size = 0x10 + fat_chunk_size + btnf_chunk_size + gmif_chunk_size;
+        let mut narc = vec![0_u8; file_size];
+
+        narc[..4].copy_from_slice(b"NARC");
+        write_u16(&mut narc, 4, 0xFFFE);
+        write_u16(&mut narc, 6, 0x0100);
+        write_u32(&mut narc, 8, file_size as u32);
+        write_u16(&mut narc, 0x0C, 0x10);
+        write_u16(&mut narc, 0x0E, 3);
+
+        let fat = 0x10;
+        narc[fat..fat + 4].copy_from_slice(b"BTAF");
+        write_u32(&mut narc, fat + 4, fat_chunk_size as u32);
+        write_u16(&mut narc, fat + 8, 2);
+        write_u32(&mut narc, fat + 12, 0);
+        write_u32(&mut narc, fat + 16, 2);
+        write_u32(&mut narc, fat + 20, 2);
+        write_u32(&mut narc, fat + 24, 5);
+
+        let btnf = fat + fat_chunk_size;
+        narc[btnf..btnf + 4].copy_from_slice(b"BTNF");
+        write_u32(&mut narc, btnf + 4, btnf_chunk_size as u32);
+
+        let gmif = btnf + btnf_chunk_size;
+        narc[gmif..gmif + 4].copy_from_slice(b"GMIF");
+        write_u32(&mut narc, gmif + 4, gmif_chunk_size as u32);
+        narc[gmif + 8..].copy_from_slice(members);
+        narc
     }
 
     fn service() -> HostFileSystem<Cursor<Vec<u8>>> {
@@ -874,6 +1042,47 @@ mod tests {
         assert_eq!(fs.read(subrange, &mut output).unwrap(), 3);
         assert_eq!(&output[..3], b"ATA");
         fs.close(subrange).unwrap();
+    }
+
+    #[test]
+    fn merges_narc_member_mods_for_path_file_id_and_full_rom_extent() {
+        let base = synthetic_narc();
+        let root = TestRoot::new();
+        fs::write(root.path().join("a.b/1.nclr"), b"patched-member")
+            .expect("escrever substituição de membro");
+        fs::write(root.path().join("a.b/2.dat"), b"new-member")
+            .expect("adicionar membro");
+
+        let mut vfs = DataVfs::new(None).expect("VFS sem data root");
+        vfs.add_mod_root(root.path()).expect("montar mod");
+        let nitrofs = NitroFs::open(Cursor::new(synthetic_rom_with_payload(&base)))
+            .expect("NitroFS com NARC sintético");
+        let fs = HostFileSystem::new_with_vfs(nitrofs, vfs);
+        let rom_end = 0x200 + u32::try_from(base.len()).unwrap();
+
+        for handle in [
+            fs.open_path("ROM:/A.B").expect("abrir por caminho"),
+            fs.open_file_id(0).expect("abrir por FAT ID"),
+            fs.open_rom_direct(0x200, rom_end, 0).expect("abrir extent FAT completa"),
+        ] {
+            let length = usize::try_from(fs.file_length(handle).unwrap()).unwrap();
+            let mut bytes = vec![0; length];
+            assert_eq!(fs.read(handle, &mut bytes).unwrap(), length);
+            let merged = NarcArchive::parse(&bytes).expect("NARC mesclado válido");
+            assert_eq!(merged.member_count(), 3);
+            assert_eq!(merged.member(0), Some(&b"AB"[..]));
+            assert_eq!(merged.member(1), Some(&b"patched-member"[..]));
+            assert_eq!(merged.member(2), Some(&b"new-member"[..]));
+            fs.close(handle).unwrap();
+        }
+
+        let strict_subrange = fs
+            .open_rom_direct(0x201, rom_end, u32::MAX)
+            .expect("subfaixa direta permanece ligada à ROM física");
+        let mut prefix = [0; 4];
+        assert_eq!(fs.read(strict_subrange, &mut prefix).unwrap(), 4);
+        assert_eq!(&prefix, &base[1..5]);
+        fs.close(strict_subrange).unwrap();
     }
 
     #[test]
