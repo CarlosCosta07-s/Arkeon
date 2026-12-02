@@ -7,8 +7,8 @@
 //! registradores do DS e não reproduz o scheduler Nitro.
 //! A espera usa uma Condvar hospedeira e bloqueia a thread chamadora.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
 
@@ -167,9 +167,8 @@ pub extern "C" fn OS_WaitIrq(clear: i32, irq_flags: u32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        clear_host_irq_check_flags, get_host_irq_check_flags,
-        host_irq_clear_wait_call_count, pending_host_irq_check_flags,
-        signal_host_irq_check_flag, wait_host_irq,
+        clear_host_irq_check_flags, get_host_irq_check_flags, host_irq_clear_wait_call_count,
+        pending_host_irq_check_flags, signal_host_irq_check_flag, wait_host_irq,
     };
     use arkeon_ds_services::IrqMask;
     use std::thread;
@@ -217,9 +216,15 @@ mod tests {
         let _ = clear_host_irq_check_flags(first | second);
 
         signal_host_irq_check_flag(first | second).unwrap();
-        assert_eq!(get_host_irq_check_flags().intersection(first | second), first | second);
+        assert_eq!(
+            get_host_irq_check_flags().intersection(first | second),
+            first | second
+        );
         assert_eq!(clear_host_irq_check_flags(first), Ok(first));
-        assert_eq!(get_host_irq_check_flags().intersection(first | second), second);
+        assert_eq!(
+            get_host_irq_check_flags().intersection(first | second),
+            second
+        );
 
         clear_host_irq_check_flags(second).unwrap();
     }
