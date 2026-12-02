@@ -562,12 +562,12 @@ mod tests {
 
     #[test]
     fn with_files_holds_a_lease_and_open_fsfile_blocks_unregistration() {
-        let (mut session, _) = session();
+        let (mut session, registry) = session();
         let token = GuestArchiveToken::new(0x0200_1000).unwrap();
         let address = FsFileAddress::new(0x0300_1000).unwrap();
 
         session.init(1).unwrap();
-        session.register_main_rom(token).unwrap();
+        let expected_binding = session.register_main_rom(token).unwrap();
 
         session
             .with_files(|files| {
@@ -585,7 +585,11 @@ mod tests {
             .with_files(|files| files.close_file(address).unwrap())
             .unwrap();
 
-        assert!(session.unregister_main_rom().is_err());
+        assert_eq!(session.unregister_main_rom().unwrap(), expected_binding);
+        assert!(matches!(
+            registry.resolve(token),
+            Err(FsArchiveRegistryError::ArchiveNotRegistered)
+        ));
     }
 
     #[test]
