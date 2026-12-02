@@ -12,8 +12,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use arkeon_cartridge::{
-    NarcArchive, NcgrFile, NclrFile, NitroFs, NitroResourceFile, NitroResourceKind,
-    decompress_nintendo_huffman, decompress_nintendo_lz, decompress_nintendo_rle,
+    CartridgeVerdict, NarcArchive, NcgrFile, NclrFile, NitroFs, NitroResourceFile,
+    NitroResourceKind, assess_platinum_image, decompress_nintendo_huffman,
+    decompress_nintendo_lz, decompress_nintendo_rle,
 };
 use arkeon_engine::{EngineLifecycle, EnginePhase};
 
@@ -147,11 +148,38 @@ fn inspect_cartridge(
     path: &Path,
     action: DiagnosticAction,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // NitroFs lê apenas o cabeçalho e as tabelas FAT/FNT na abertura.
-    // Os bytes dos arquivos internos são buscados individualmente sob demanda.
-    let mut filesystem = NitroFs::open(File::open(path)?)?;
+    // A avaliação calcula o fingerprint em fluxo e preserva o cursor.
+    // O catálogo permanece vazio até que hashes oficiais/revisões tenham
+    // proveniência independente documentada; nesse caso, imagens Platinum
+    // estruturalmente válidas aparecem como não verificadas, não como originais.
+    let mut cartridge = File::open(path)?;
+    let assessment = assess_platinum_image(&mut cartridge, &[])?;
+    match assessment.verdict() {
+        CartridgeVerdict::Damaged | CartridgeVerdict::Unsupported => {
+            let reason = assessment
+                .problem()
+                .map(ToString::to_string)
+                .unwrap_or_else(|| "imagem não reconhecida como Platinum válido".to_owned());
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, reason).into());
+        }
+        CartridgeVerdict::Verified => {
+            println!("Fingerprint SHA-1 reconhecido no catálogo.");
+        }
+        CartridgeVerdict::ModifiedOrUnknown => {
+            println!("Platinum reconhecido estruturalmente; fingerprint não catalogado.");
+            println!("A imagem pode ser original ainda não catalogada ou modificada.");
+        }
+    }
+    if let Some(digest) = assessment.digest() {
+        println!("SHA-1 da imagem: {digest}");
+    }
+
+    // NitroFs lê as tabelas e mantém os arquivos do cartucho sob demanda.
+    let mut filesystem = NitroFs::open(cartridge)?;
     let header = filesystem.header();
-    let identity = header.validate_platinum_image_layout(filesystem.image_size())?;
+    let identity = assessment
+        .identity()
+        .ok_or_else(|| std::io::Error::other("identidade Platinum ausente após a avaliação"))?;
     let archive_count = filesystem
         .files()
         .iter()
