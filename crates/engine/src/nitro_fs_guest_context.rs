@@ -332,11 +332,9 @@ mod tests {
     #[test]
     fn context_runs_archive_and_fsfile_lifecycle_through_one_session() {
         let mut reader = Cursor::new(synthetic_rom());
-        let session = NitroFsArchiveSession::new(
-            &mut reader,
-            Arc::new(FsArchiveTokenRegistry::new()),
-        )
-        .expect("criar sessão NitroFS");
+        let session =
+            NitroFsArchiveSession::new(&mut reader, Arc::new(FsArchiveTokenRegistry::new()))
+                .expect("criar sessão NitroFS");
 
         let archive_address = GuestAddress::new(0x0200_0000);
         let file_address = GuestAddress::new(0x0200_0100);
