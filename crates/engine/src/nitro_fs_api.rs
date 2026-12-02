@@ -11,9 +11,7 @@ use std::io::{Read, Seek};
 use arkeon_cartridge::NitroFs;
 
 use crate::host_fs::FileSeekOrigin;
-use crate::host_fs_session::{
-    SessionFileHandle, SessionFileSystemError, SessionHostFileSystem,
-};
+use crate::host_fs_session::{SessionFileHandle, SessionFileSystemError, SessionHostFileSystem};
 
 /// Erros encontrados ao aplicar os limites da API síncrona Nitro FS.
 #[derive(Debug)]
@@ -38,7 +36,10 @@ impl Display for NitroFileApiError {
         match self {
             Self::Session(error) => write!(formatter, "{error}"),
             Self::NegativeLength(length) => {
-                write!(formatter, "comprimento negativo na operação Nitro FS: {length}")
+                write!(
+                    formatter,
+                    "comprimento negativo na operação Nitro FS: {length}"
+                )
             }
             Self::BufferTooSmall {
                 requested,
@@ -48,7 +49,10 @@ impl Display for NitroFileApiError {
                 "buffer Nitro FS insuficiente: solicitados {requested} bytes, disponíveis {available}"
             ),
             Self::TransferCountOverflow(count) => {
-                write!(formatter, "contagem de transferência não cabe em s32: {count}")
+                write!(
+                    formatter,
+                    "contagem de transferência não cabe em s32: {count}"
+                )
             }
         }
     }
@@ -187,9 +191,7 @@ impl<R: Read + Seek + Send> NitroFileApi<R> {
         let absolute = i64::try_from(clamped)
             .map_err(|_| NitroFileApiError::TransferCountOverflow(usize::MAX))?;
 
-        Ok(self
-            .files
-            .seek(handle, absolute, FileSeekOrigin::Start)?)
+        Ok(self.files.seek(handle, absolute, FileSeekOrigin::Start)?)
     }
 
     /// Comprimento atual do arquivo.
@@ -198,10 +200,7 @@ impl<R: Read + Seek + Send> NitroFileApi<R> {
     }
 
     /// Cursor atual do arquivo.
-    pub fn get_position(
-        &self,
-        handle: SessionFileHandle,
-    ) -> Result<u32, SessionFileSystemError> {
+    pub fn get_position(&self, handle: SessionFileHandle) -> Result<u32, SessionFileSystemError> {
         self.files.file_position(handle)
     }
 
@@ -268,8 +267,7 @@ mod tests {
         write_u32(&mut image, FNT_OFFSET, 8);
         write_u16(&mut image, FNT_OFFSET + 4, 0);
         write_u16(&mut image, FNT_OFFSET + 6, 1);
-        image[FNT_OFFSET + 8..FNT_OFFSET + 13]
-            .copy_from_slice(&[3, b'a', b'.', b'b', 0]);
+        image[FNT_OFFSET + 8..FNT_OFFSET + 13].copy_from_slice(&[3, b'a', b'.', b'b', 0]);
 
         write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
         write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
@@ -306,7 +304,10 @@ mod tests {
         assert_eq!(fs.seek_file(handle, -10, FileSeekOrigin::Start).unwrap(), 0);
         assert_eq!(fs.seek_file(handle, 99, FileSeekOrigin::Start).unwrap(), 4);
         assert_eq!(fs.seek_file(handle, -99, FileSeekOrigin::End).unwrap(), 0);
-        assert_eq!(fs.seek_file(handle, 99, FileSeekOrigin::Current).unwrap(), 4);
+        assert_eq!(
+            fs.seek_file(handle, 99, FileSeekOrigin::Current).unwrap(),
+            4
+        );
         assert_eq!(fs.get_position(handle).unwrap(), 4);
     }
 
