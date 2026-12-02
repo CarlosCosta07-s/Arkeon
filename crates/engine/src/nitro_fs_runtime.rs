@@ -11,12 +11,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::{NitroFs, NitroFsError};
 
-use crate::nitro_fs_file_registry::{
-    NitroFsFileRegistry, NitroFsFileRegistryError,
-};
-use crate::nitro_fs_tables::{
-    NitroFsLoadedTables, NitroFsTableError, NitroFsTableImage,
-};
+use crate::nitro_fs_file_registry::{NitroFsFileRegistry, NitroFsFileRegistryError};
+use crate::nitro_fs_tables::{NitroFsLoadedTables, NitroFsTableError, NitroFsTableImage};
 
 /// Erros encontrados ao montar a sessão NitroFS hospedeira.
 #[derive(Debug)]
@@ -48,7 +44,10 @@ impl Display for NitroFsRuntimeError {
             Self::Registry(error) => write!(formatter, "handles NitroFS: {error}"),
             Self::NotInitialized => formatter.write_str("FS_Init ainda não foi chamado"),
             Self::AlreadyInitialized => formatter.write_str("FS_Init já foi chamado nesta sessão"),
-            Self::TableBufferTooSmall { required, available } => write!(
+            Self::TableBufferTooSmall {
+                required,
+                available,
+            } => write!(
                 formatter,
                 "FS_LoadTable recebeu {available} bytes; são necessários {required}"
             ),
@@ -62,9 +61,9 @@ impl Error for NitroFsRuntimeError {
             Self::Tables(error) => Some(error),
             Self::FileSystem(error) => Some(error),
             Self::Registry(error) => Some(error),
-            Self::NotInitialized
-            | Self::AlreadyInitialized
-            | Self::TableBufferTooSmall { .. } => None,
+            Self::NotInitialized | Self::AlreadyInitialized | Self::TableBufferTooSmall { .. } => {
+                None
+            }
         }
     }
 }
@@ -125,9 +124,7 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
     }
 
     fn lock_state(&self) -> MutexGuard<'_, NitroFsRuntimeState> {
-        self.state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Inicializa a sessão NitroFS; representa o estado de FS_Init(default_dma_no).
@@ -186,12 +183,13 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         if !self.is_initialized() {
             return Err(NitroFsRuntimeError::NotInitialized);
         }
-        let loaded = self.tables.load_into(memory).ok_or(
-            NitroFsRuntimeError::TableBufferTooSmall {
-                required: usize::try_from(self.tables.required_size()).unwrap_or(usize::MAX),
-                available: memory.len(),
-            },
-        )?;
+        let loaded =
+            self.tables
+                .load_into(memory)
+                .ok_or(NitroFsRuntimeError::TableBufferTooSmall {
+                    required: usize::try_from(self.tables.required_size()).unwrap_or(usize::MAX),
+                    available: memory.len(),
+                })?;
         self.lock_state().loaded_tables = Some(loaded);
         Ok(loaded)
     }
@@ -258,8 +256,7 @@ mod tests {
         write_u32(&mut image, FNT_OFFSET, 8);
         write_u16(&mut image, FNT_OFFSET + 4, 0);
         write_u16(&mut image, FNT_OFFSET + 6, 1);
-        image[FNT_OFFSET + 8..FNT_OFFSET + 13]
-            .copy_from_slice(&[3, b'a', b'.', b'b', 0]);
+        image[FNT_OFFSET + 8..FNT_OFFSET + 13].copy_from_slice(&[3, b'a', b'.', b'b', 0]);
 
         write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
         write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
