@@ -373,7 +373,7 @@ fn read_region<R: Read + Seek>(
 mod tests {
     use std::io::Cursor;
 
-    use arkeon_cartridge::{NDS_HEADER_LENGTH, crc16_nintendo_ds};
+    use arkeon_cartridge::crc16_nintendo_ds;
 
     use super::{NitroFsTableError, NitroFsTableImage, required_table_size};
 
@@ -419,12 +419,16 @@ mod tests {
     #[test]
     fn size_matches_nitro_sdk_alignment_rule() {
         assert_eq!(required_table_size(8, 13).unwrap(), 64);
-        assert_eq!(required_table_size(u32::MAX, 1), Err(NitroFsTableError::RequiredSizeOverflow));
+        assert!(matches!(
+            required_table_size(u32::MAX, 1),
+            Err(NitroFsTableError::RequiredSizeOverflow)
+        ));
     }
 
     #[test]
     fn loads_fat_then_fnt_at_a_32_byte_aligned_address() {
-        let image = NitroFsTableImage::read_from(Cursor::new(synthetic_rom())).unwrap();
+        let rom = synthetic_rom();
+        let image = NitroFsTableImage::read_from(Cursor::new(rom.clone())).unwrap();
         assert_eq!(image.required_size(), 64);
         assert_eq!(image.fat_size(), 8);
         assert_eq!(image.fnt_size(), 13);
@@ -434,8 +438,8 @@ mod tests {
         let base = memory.as_ptr() as usize;
         assert_eq!((base + loaded.fat_offset) % 32, 0);
         assert_eq!(loaded.fnt_offset, loaded.fat_offset + loaded.fat_size);
-        assert_eq!(&memory[loaded.fat_range()], &memory[FAT_OFFSET..FAT_OFFSET + 8].to_vec()[..]);
-        assert_eq!(&memory[loaded.fnt_range()], &memory[FNT_OFFSET..FNT_OFFSET + 13].to_vec()[..]);
+        assert_eq!(&memory[loaded.fat_range()], &rom[FAT_OFFSET..FAT_OFFSET + 8]);
+        assert_eq!(&memory[loaded.fnt_range()], &rom[FNT_OFFSET..FNT_OFFSET + 13]);
     }
 
     #[test]
