@@ -6,6 +6,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+mod blz;
 mod compression;
 mod huffman;
 mod narc;
@@ -16,6 +17,9 @@ mod nitrofs;
 mod overlay;
 mod rle;
 
+pub use blz::{
+    MAX_BLZ_APPENDED_DATA, NintendoBlzError, NintendoBlzOutput, decompress_nintendo_blz,
+};
 pub use compression::{
     NintendoLzError, NintendoLzFormat, NintendoLzOutput, decompress_nintendo_lz,
 };
