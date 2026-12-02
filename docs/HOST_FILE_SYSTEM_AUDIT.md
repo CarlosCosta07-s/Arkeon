@@ -84,18 +84,21 @@ A especificação completa está em `docs/NITRO_FS_API.md`.
 
 O `subprojects/NitroSDK.wrap` de `pret/pokeplatinum` fixa o repositório `ntrtwl/NitroSDK` na revisão `eaae40f199c0a8827947afbc33227b6ba2f9d45c`. O `include/nitro/version.h` dessa revisão declara `SDK_VERSION_MAJOR=4`; `include/nitro/os/common/thread.h` ativa `SDK_THREAD_INFINITY`, fazendo `OSThreadQueue` representar dois ponteiros. A declaração `FSFile` em `include/nitro/fs/file.h`, calculada para o alvo ARM de 32 bits, resulta no layout esperado de 0x48 bytes, alinhamento 4 e offsets verificados pelo probe.
 
-O Arkeon **não copia nem distribui** esses headers. A API do GitHub informa `license: null` para o repositório NitroSDK e não foi encontrado arquivo LICENSE na raiz da revisão consultada. Portanto, o probe só inclui uma instalação local já existente, fixada ao SHA exato; o Arkeon não faz download automático, não adiciona o SDK ao Git e não o incorpora à CI.
+O modelo host original do Arkeon está separado desses headers em `crates/pokeplatinum/shims/nitro/fs/file.h`. Campos que representam ponteiros no DS são tokens u32, não ponteiros nativos do host. O probe `crates/pokeplatinum/src/nitro_fs_host_layout_probe.c` mede por `sizeof`, `_Alignof` e `offsetof` o próprio modelo wire do Arkeon (72 bytes, alinhamento 4, offsets link/arc/stat/command/error/queue/prop/arg), e é compilado no build de `arkeon-pokeplatinum` para Linux e Windows. Essa CI valida somente a declaração própria do Arkeon; não prova identidade automática com a declaração do SDK externo.
+
+O Arkeon **não copia nem distribui** esses headers. A API do GitHub informa `license: null` para o repositório NitroSDK e não foi encontrado arquivo LICENSE na raiz da revisão consultada. Portanto, o probe externo só inclui uma instalação local já existente, fixada ao SHA exato; o Arkeon não faz download automático, não adiciona o SDK ao Git e não o incorpora à CI.
 
 Foram adicionados:
-- `crates/pokeplatinum/src/nitro_fs_layout_probe.c`: probe C original, contendo apenas verificações `_Static_assert` sobre a declaração local de FSFile;
-- `scripts/probe_nitrosdk_fs_layout.sh`: verifica o SHA local e compila o probe com Clang para `arm-none-eabi`.
+- `crates/pokeplatinum/shims/nitro/fs/file.h`: wire model original host-side, com tokens u32 em campos que no DS são ponteiros;
+- `crates/pokeplatinum/src/nitro_fs_host_layout_probe.c`: probe C original que valida o layout wire Arkeon e é compilado pela CI;
+- `crates/pokeplatinum/src/nitro_fs_layout_probe.c` e `scripts/probe_nitrosdk_fs_layout.sh`: probe opcional separado que compara propriedades com o SDK fixado em checkout local e compila para `arm-none-eabi`.
 
-Execução manual: `NITROSDK_ROOT=/caminho/para/NitroSDK bash scripts/probe_nitrosdk_fs_layout.sh`. O probe foi adicionado, mas **ainda não foi executado neste ambiente**, pois não há um checkout local verificado do SDK. Até a execução retornar sucesso, 0x48 e os offsets são o layout esperado derivado dos headers fixados, não uma medição de CI concluída.
+Execução manual do probe externo: `NITROSDK_ROOT=/caminho/para/NitroSDK bash scripts/probe_nitrosdk_fs_layout.sh`. Ele foi adicionado, mas **ainda não foi executado neste ambiente**, pois não há um checkout local verificado do SDK. O layout 0x48/offsets está validado pela CI para o modelo wire do Arkeon; a comparação direta com os headers externos permanece pendente até executar o probe manual.
 
 ## Lacunas e riscos que devem ser resolvidos antes da ABI C
 
-1. **Probe de ABI ainda não executado.** O layout esperado para FSFile no perfil NitroSDK fixado é 0x48 bytes, alinhamento 4, com `prop` em 0x20 e `arg` em 0x30; o probe original do Arkeon verifica esses valores. Ele ainda precisa ser executado com o checkout local fixado. O nome `dummyAC` em `bdhc.c` não é usado como prova de tamanho.
-2. **A tabela hospedeira ainda precisa ser ligada à ABI C.** `NitroFsFileRegistry` em `crates/engine/src/nitro_fs_file_registry.rs` já associa a identidade numérica do objeto FSFile a um token de sessão, sem desreferenciar o endereço nem armazenar ponteiros de host no objeto C. A borda C ainda precisa alimentar essa tabela e refletir flags/status/campos inline conforme o layout medido.
+1. **Comparação ABI externa ainda não executada.** O probe host do Arkeon já valida o modelo wire próprio (0x48 bytes, alinhamento 4, offsets até `arg`) pela CI Linux/Windows. Ainda falta executar o probe opcional com o checkout NitroSDK externo fixado para comparar a declaração do SDK. O nome `dummyAC` em `bdhc.c` não é usado como prova de tamanho.
+2. **A borda C ainda não alimenta a tabela hospedeira.** `NitroFsFileRegistry` em `crates/engine/src/nitro_fs_file_registry.rs` já associa a identidade numérica do objeto FSFile a um token de sessão, sem desreferenciar o endereço nem armazenar ponteiros de host no objeto C. A borda C ainda precisa alimentar a tabela e refletir flags/status/campos inline no modelo wire.
 3. **A ABI ainda não representa o contrato C do NitroSDK.** O adaptador Rust já aplica o clamp de seek e os limites de leitura, mas ainda não exporta FS_SeekFile/FS_ReadFile ou as demais funções C. A futura borda deverá mapear Ok para BOOL/contagem e erros de leitura para -1, sem expor Result Rust à ABI.
 4. **ABI C ainda ausente.** Não há `FSFile` opaco, `FS_InitFile`, `FS_OpenFile`, `FS_OpenFileFast`, `FS_OpenFileDirect`, `FS_ReadFile`, `FS_SeekFile`, `FS_GetLength`, `FS_GetPosition` e `FS_CloseFile` exportados pelo Arkeon.
 5. **Inicialização/tabelas ausentes.** `FS_Init(1)`, `FS_GetTableSize` e `FS_LoadTable` ainda não são conectados ao `GameRuntime` nem ao planejamento de heap Main do jogo.
@@ -103,7 +106,7 @@ Execução manual: `NITROSDK_ROOT=/caminho/para/NitroSDK bash scripts/probe_nitr
 7. **Concorrência granular.** O estado inteiro do serviço está sob um mutex único, de modo que as operações de leitura de diferentes handles são serializadas. Isso é aceitável para a primeira fundação, mas o comportamento de threads/overlays deverá ser medido no código de Platinum e testado antes de liberar a mesma superfície a tarefas concorrentes.
 8. **Integração do VFS/mods ausente.** O Eidos serve arquivos e NARC mesclados por sua VFS. O Arkeon ainda não tem sistema de mods nem raiz de dados privada aplicada a esse serviço.
 
-A auditoria não reescreve `host_fs.rs`: os commits que acrescentaram identidade de sessão e aposentadoria de slots foram preservados. A fachada adicional está em `host_fs_session.rs`. Há testes sintéticos para isolamento entre serviços, invalidação após close e IDs públicos não reutilizados; a validação CI dessa sequência ainda precisa ser confirmada.
+A auditoria não reescreve `host_fs.rs`: os commits que acrescentaram identidade de sessão e aposentadoria de slots foram preservados. A fachada adicional está em `host_fs_session.rs`; a tabela de identidade FSFile está em `nitro_fs_file_registry.rs`. Os testes das fachadas/tabela e o probe do modelo wire foram incorporados aos checks do workspace; a comparação opcional com os headers externos continua manual.
 
 ## Próxima sequência técnica
 
