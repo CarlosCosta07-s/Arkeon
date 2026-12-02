@@ -215,13 +215,26 @@ O módulo `arkeon_engine::guest_nitro_fs_file::GuestNitroFsFileBridge` compõe o
 Os testes cobrem path guest→FSFileID guest→open FAST→read→seek→close e a rejeição de buffer guest curto sem mover o cursor, sempre com ROM e memória sintéticas.
 
 **Integração com a sessão principal:** `NitroFsFileRuntime` agora é uma fachada genérica sobre um registry próprio ou emprestado. `NitroFsArchiveSession::with_guest_files` empresta o `NitroFsFileRegistry` que pertence ao `NitroFsRuntime` da sessão, usando o token do archive ROM já registrado; portanto open/read/seek/close usam os mesmos handles da sessão, sem criar uma segunda tabela. A operação fica dentro de `with_files`: cada chamada retém um lease temporário e, enquanto houver FSFile aberto, a sessão mantém um lease persistente que bloqueia unregister/unload até o último close. Um teste de integração cobre esse ciclo completo por memória guest. A fachada ainda está limitada ao archive ROM principal. A string guest é decodificada como UTF-8; a FFI final deverá confirmar e aplicar a convenção de bytes dos callsites reais de Platinum.
-A revisão de código `153e0a6d68b3ad8e035314a6aa221328a630326bc1d61e335cfa99f0224cb808` passou na matriz CI `46971636844`: testes, formatação e Clippy em Linux/Windows, além da compilação runtime/ABI Android arm64. A revisão atual pode conter commits posteriores apenas documentais.
+## Contexto de execução guest
+
+O módulo `arkeon_engine::nitro_fs_guest_context::NitroFsGuestContext` compõe uma única `NitroFsArchiveSession` com o `GuestMemoryMap` que contém os objetos guest. O contexto centraliza:
+
+- inicialização NitroFS e registro/configuração do wire archive `rom`;
+- carga e descarga das tabelas FAT/FNT na Main Arena;
+- `FS_InitFile`, conversão path→FSFileID, abertura por caminho/ID, leitura, seek, consulta de comprimento/posição e close;
+- retenção do registry e dos leases da sessão principal em todas as operações de arquivo.
+
+O mapa guarda backings host emprestados, e seu lifetime impede que sejam movidos/liberados enquanto o contexto existir. O contexto não converte um token guest em ponteiro host nem assume a propriedade da RAM do jogo. O teste sintético exercita o ciclo de archive e FSFile através dessa única instância, usando um leitor de cartucho com empréstimo local.
+
+**Limite importante para a FFI:** esse contexto é uma API Rust tipada, não um objeto C exportado. As funções C de Platinum recebem ponteiros nativos do processo (`FSFile *`, `const char *`, buffers), enquanto os campos pointer-like dentro dos objetos wire permanecem tokens guest u32. A futura borda C precisa adaptar esses ponteiros nativos para os valores/slices Rust com uma fronteira estreita e auditada; não pode converter `FSFile.arc`, `FSFileID.arc` ou outros tokens u32 em ponteiros host. O bootstrap ainda não constrói esse contexto com a RAM real do jogo, e nenhum símbolo C NitroFS foi exportado.
+
+A revisão de código `c493f361ea2c4f107239ae6c006484d1159ca3ff379f618211ee3a5926b417aa` passou na matriz CI `46974151732`: testes, formatação e Clippy em Linux/Windows, além da compilação runtime/ABI Android arm64. A revisão atual pode conter commits posteriores apenas documentais.
 
 **Escopo que ainda não está concluído:** não há símbolos C exportados (`FS_InitFile`, `FS_OpenFile`, `FS_OpenFileFast`, `FS_ReadFile`, `FS_SeekFile`, `FS_CloseFile` etc.); o adaptador usa somente um token ROM configurado, não archives arbitrários; `FS_OpenFileDirect` público, escrita, arquivos temporários através do wire, cancelamento, filas/threads e I/O assíncrono ainda não foram ligados. O ponteiro C da aplicação e a conversão final de resultados para BOOL/`s32` pertencem à próxima fronteira FFI. Isso não inicializa NitroFS por si só nem comprova um boot de Platinum.
 
 ## Limite de ABI
 
-O registry Rust não desreferencia ponteiros FSFile. `GuestNitroFsFileBridge` lê e grava o wire `FsFileWire` pela `GuestMemoryMap` e pode operar por `NitroFsArchiveSession::with_guest_files`, que empresta o registry e mantém os leases da sessão. Também valida buffers e strings guest antes de utilizá-los. A ligação ao ponteiro C da aplicação, a exportação dos símbolos C e a resolução de archives fora do ROM principal ainda faltam. O wire `FSFileID` de oito bytes tem representação Rust `#[repr(C)]` e declaração C com asserts de tamanho/alinhamento/offsets. O `FsFileWire` de 0x48 bytes tem codec Rust e verificação cruzada de layout contra a declaração wire C própria do Arkeon. Ainda não há símbolos C NitroSDK exportados. O probe C mede o modelo próprio do Arkeon, não substitui a execução do probe externo contra o checkout NitroSDK fixado.
+O registry Rust não desreferencia ponteiros FSFile. `GuestNitroFsFileBridge` lê e grava o wire `FsFileWire` pela `GuestMemoryMap` e pode operar através de `NitroFsGuestContext`, que compõe o mapa com a sessão/registry/leases compartilhados. Também valida buffers e strings guest antes de utilizá-los. O bootstrap da aplicação ainda não constrói o contexto sobre a memória real do jogo; a adaptação de ponteiros nativos C para objetos/slices Rust, a exportação dos símbolos C e a resolução de archives fora do ROM principal continuam pendentes. O wire `FSFileID` de oito bytes tem representação Rust `#[repr(C)]` e declaração C com asserts de tamanho/alinhamento/offsets. O `FsFileWire` de 0x48 bytes tem codec Rust e verificação cruzada de layout contra a declaração wire C própria do Arkeon. Ainda não há símbolos C NitroSDK exportados. O probe C mede o modelo próprio do Arkeon, não substitui a execução do probe externo contra o checkout NitroSDK fixado.
 
 A revisão NitroSDK fixada pelo build de Platinum declara `FSFile` no header `include/nitro/fs/file.h`; o probe externo `scripts/probe_nitrosdk_fs_layout.sh` existe, mas ainda não foi executado neste ambiente porque não há checkout local validado do SDK. O tamanho 0x48 citado pelo Eidos para Black/White é uma referência auxiliar, não a prova do layout de Platinum. O campo `dummyAC` em `src/overlay005/bdhc.c` também não é usado como prova de tamanho.
 
@@ -230,7 +243,7 @@ O helper wire `FS_GetAttachedArchive` atualmente converte o token u32 em ponteir
 ## Pendências
 
 - executar o probe opcional contra o checkout NitroSDK local na revisão fixada e comparar o modelo wire do Arkeon;
-- adicionar uma tabela de tokens FSArchive e resolver `FSFile.arc`/FSFileID sem casts de token para ponteiros reais;
+- ligar a FFI nativa a `NitroFsGuestContext`, traduzindo ponteiros C nativos para objetos/slices validados e resolvendo `FSFile.arc`/FSFileID pelo registry sem casts de token para ponteiros reais;
 - exportar e implementar FS_InitFile, FS_OpenFile, FS_OpenFileFast, FS_OpenFileDirect, FS_ReadFile, FS_WriteFile, FS_SeekFile, FS_GetLength, FS_GetPosition e FS_CloseFile;
 - criar o objeto guest `FSArchive` do archive `rom`, ligar seus campos FAT/FNT/tabela ao handle Main Arena e resolver os tokens `FSFile.arc`/ `FSFileID.arc`;
 - implementar o caminho assíncrono usado pelos overlays e sua espera conforme Nitro OS;
