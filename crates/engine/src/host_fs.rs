@@ -227,6 +227,12 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
         Self::open_cartridge_file(&mut state, file_id, 0)
     }
 
+    /// Resolve um caminho NitroFS para o File ID da FAT, sem abrir o arquivo.
+    #[must_use]
+    pub fn file_id_by_path(&self, path: &str) -> Option<u16> {
+        self.lock().nitrofs.file_id_by_path(path)
+    }
+
     /// Abre diretamente uma entrada FAT, mesmo quando não possui nome no FNT.
     pub fn open_file_id(&self, file_id: u16) -> Result<HostFileHandle, HostFileSystemError> {
         let mut state = self.lock();
