@@ -38,15 +38,6 @@ fn lock_host_irq_functions() -> std::sync::MutexGuard<'static, [Option<OsIrqFunc
 /// Máscara NitroSDK do evento VBlank (bit 0 da IE/IF do Nintendo DS).
 pub const OS_IE_V_BLANK: u32 = 1 << 0;
 
-/// Registra um VBlank entregue pelo adaptador de plataforma.
-///
-/// O contador é global ao processo, tem largura u32 e faz wrap como o contador
-/// documentado do NitroSDK.
-pub fn record_host_vblank() -> u32 {
-    HOST_VBLANK_COUNT
-        .fetch_add(1, Ordering::AcqRel)
-        .wrapping_add(1)
-}
 
 /// Dispatches enabled host IRQ sources through the registered handler table.
 ///
