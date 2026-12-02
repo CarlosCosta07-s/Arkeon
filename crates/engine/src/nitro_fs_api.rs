@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn rejects_negative_lengths_and_slices_smaller_than_requested() {
         let fs = service();
-        let handle = fs.open_file_fast(0).expect("abrir arquivo");
+        let handle = fs.open_rom_file_id(0).expect("abrir arquivo");
 
         assert!(matches!(
             fs.read_file(handle, &mut [0; 4], -1),
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(fs.read_file(memory, &mut output, 6).unwrap(), 6);
         assert_eq!(&output, b"123456");
 
-        let cartridge = fs.open_file_fast(0).expect("abrir arquivo de cartucho");
+        let cartridge = fs.open_rom_file_id(0).expect("abrir arquivo de cartucho");
         assert!(matches!(
             fs.write_file(cartridge, b"x", 1),
             Err(NitroFileApiError::Session(_))
