@@ -13,7 +13,10 @@ use arkeon_ds_services::{
     OsArenaAllocation, OsArenaId, PlatinumHeapRuntime, PlatinumHeapRuntimeError,
 };
 
-use arkeon_pokeplatinum::{FS_ARCHIVE_FLAG_REGISTER, FsArchiveNameWire, FsArchiveWire};
+use arkeon_pokeplatinum::{
+    FS_ARCHIVE_FLAG_LOADED, FS_ARCHIVE_FLAG_REGISTER, FS_ARCHIVE_FLAG_TABLE_LOAD,
+    FsArchiveNameWire, FsArchiveWire,
+};
 
 use crate::data_vfs::DataVfs;
 use crate::guest_archive::{GuestArchiveAccessError, read_fs_archive, write_fs_archive};
@@ -49,6 +52,12 @@ pub enum NitroFsArchiveSessionError {
     MainRomNotRegistered,
     /// O archive ROM já foi registrado nesta sessão.
     MainRomAlreadyRegistered,
+    /// O objeto guest não contém o nome/flag de registro do archive ROM.
+    MainRomWireNotRegistered,
+    /// O FSArchive wire já foi marcado como carregado.
+    ArchiveWireAlreadyLoaded,
+    /// O tamanho da tabela original não cabe no campo u32 do FSArchive.
+    ArchiveTableSizeOverflow(&'static str),
     /// O caminho FNT não existe no archive ROM principal.
     PathNotFound(String),
     /// O File ID pertence a outro token guest ou outra sessão NitroFS.
@@ -92,6 +101,15 @@ impl Display for NitroFsArchiveSessionError {
             }
             Self::MainRomAlreadyRegistered => {
                 formatter.write_str("archive ROM principal já registrado nesta sessão")
+            },
+            Self::MainRomWireNotRegistered => {
+                formatter.write_str("wire FSArchive não está registrado como archive rom")
+            }
+            Self::ArchiveWireAlreadyLoaded => {
+                formatter.write_str("wire FSArchive já foi marcado como carregado")
+            }
+            Self::ArchiveTableSizeOverflow(table) => {
+                write!(formatter, "tamanho da tabela {table} não cabe no campo u32 do FSArchive")
             }
             Self::PathNotFound(path) => {
                 write!(formatter, "caminho não encontrado no FNT do ROM: {path}")
@@ -139,6 +157,9 @@ impl Error for NitroFsArchiveSessionError {
             | Self::NotInitialized
             | Self::MainRomNotRegistered
             | Self::MainRomAlreadyRegistered
+            | Self::MainRomWireNotRegistered
+            | Self::ArchiveWireAlreadyLoaded
+            | Self::ArchiveTableSizeOverflow(_)
             | Self::ForeignArchiveFileId
             | Self::FileIdOutOfRange(_)
             | Self::PathNotFound(_)
@@ -463,6 +484,65 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
     /// A leitura mantém um lease durante a consulta dos metadados. Os offsets
     /// apontam para a imagem de cartucho; não são as posições da cópia alinhada
     /// que FS_LoadTable escreve no buffer do jogo.
+    /// Preenche os campos de imagem do FSArchive wire com FAT/FNT do cartucho.
+    ///
+    /// Espelha somente os campos escalares de FS_LoadArchive: base zero,
+    /// offsets/tamanhos de origem e backups FAT/FNT. Os callbacks permanecem
+    /// inalterados e a flag LOADED não é ativada, pois a resolução de leitura
+    /// host ainda não está ligada à ABI C.
+    ///
+    /// Recusa wire não registrado, archive já carregado ou tabelas que já
+    /// tenham sido copiadas para uma reserva/buffer do runtime.
+    pub fn configure_main_rom_wire_image(
+        &self,
+        memory: &mut GuestMemoryMap<'_>,
+    ) -> Result<NitroFsArchiveImageLayout, NitroFsArchiveSessionError> {
+        let _lease = self.acquire_main_rom()?;
+        if self.runtime.loaded_tables().is_some() {
+            return Err(NitroFsArchiveSessionError::TablesStillLoaded);
+        }
+
+        let token = self
+            .main_rom_token
+            .ok_or(NitroFsArchiveSessionError::MainRomNotRegistered)?;
+        let address = GuestAddress::new(token.get());
+        let mut archive = read_fs_archive(memory, address)?;
+
+        if archive.name.bytes != *b"rom\\0"
+            || archive.flag & FS_ARCHIVE_FLAG_REGISTER == 0
+        {
+            return Err(NitroFsArchiveSessionError::MainRomWireNotRegistered);
+        }
+        if archive.flag & FS_ARCHIVE_FLAG_LOADED != 0 {
+            return Err(NitroFsArchiveSessionError::ArchiveWireAlreadyLoaded);
+        }
+        if archive.flag & FS_ARCHIVE_FLAG_TABLE_LOAD != 0 {
+            return Err(NitroFsArchiveSessionError::TablesStillLoaded);
+        }
+
+        let layout = NitroFsArchiveImageLayout {
+            fat_image_offset: self.runtime.fat_image_offset(),
+            fat_size: self.runtime.fat_size(),
+            fnt_image_offset: self.runtime.fnt_image_offset(),
+            fnt_size: self.runtime.fnt_size(),
+        };
+        let fat_size = u32::try_from(layout.fat_size)
+            .map_err(|_| NitroFsArchiveSessionError::ArchiveTableSizeOverflow("FAT"))?;
+        let fnt_size = u32::try_from(layout.fnt_size)
+            .map_err(|_| NitroFsArchiveSessionError::ArchiveTableSizeOverflow("FNT"))?;
+
+        archive.base = 0;
+        archive.fat = layout.fat_image_offset;
+        archive.fat_size = fat_size;
+        archive.fnt = layout.fnt_image_offset;
+        archive.fnt_size = fnt_size;
+        archive.fat_bak = layout.fat_image_offset;
+        archive.fnt_bak = layout.fnt_image_offset;
+
+        write_fs_archive(memory, address, &archive)?;
+        Ok(layout)
+    }
+
     pub fn main_rom_image_layout(
         &self,
     ) -> Result<NitroFsArchiveImageLayout, NitroFsArchiveSessionError> {
@@ -928,6 +1008,114 @@ mod tests {
                 ..FsArchiveWire::default()
             }
         );
+    }
+
+    #[test]
+    fn configure_main_rom_wire_image_populates_original_fat_fnt_offsets_without_loading() {
+        use arkeon_pokeplatinum::{
+            FS_ARCHIVE_FLAG_LOADED, FS_ARCHIVE_FLAG_REGISTER, FS_ARCHIVE_FLAG_TABLE_LOAD,
+            FsArchiveNameWire, FsArchiveWire,
+        };
+
+        use crate::guest_memory::{GuestAddress, GuestMemoryMap};
+
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let mut backing = [0_u8; 0x100];
+        let mut memory = GuestMemoryMap::new();
+        memory
+            .map_region(GuestAddress::new(token.get()), &mut backing)
+            .expect("mapear memória do archive");
+
+        session.init(1).unwrap();
+        session.register_main_rom_wire(token, &mut memory).unwrap();
+
+        let layout = session
+            .configure_main_rom_wire_image(&mut memory)
+            .expect("preparar campos FAT/FNT do wire");
+        assert_eq!(
+            layout,
+            super::NitroFsArchiveImageLayout {
+                fat_image_offset: 0x194,
+                fat_size: 8,
+                fnt_image_offset: 0x180,
+                fnt_size: 13,
+            }
+        );
+
+        let archive =
+            crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get()))
+                .unwrap();
+        assert_eq!(archive.name, FsArchiveNameWire { bytes: *b"rom\0" });
+        assert_eq!(archive.base, 0);
+        assert_eq!(archive.fat, 0x194);
+        assert_eq!(archive.fat_size, 8);
+        assert_eq!(archive.fnt, 0x180);
+        assert_eq!(archive.fnt_size, 13);
+        assert_eq!(archive.fat_bak, 0x194);
+        assert_eq!(archive.fnt_bak, 0x180);
+        assert_eq!(archive.flag, FS_ARCHIVE_FLAG_REGISTER);
+        assert_eq!(archive.flag & FS_ARCHIVE_FLAG_LOADED, 0);
+        assert_eq!(archive.flag & FS_ARCHIVE_FLAG_TABLE_LOAD, 0);
+        assert_eq!(archive.read_func.get(), 0);
+        assert_eq!(archive.write_func.get(), 0);
+        assert_eq!(archive.table_func.get(), 0);
+    }
+
+    #[test]
+    fn configure_main_rom_wire_image_rejects_unregistered_wire_without_mutation() {
+        use crate::guest_memory::{GuestAddress, GuestMemoryMap};
+
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let mut backing = [0xA5_u8; 0x100];
+        let mut memory = GuestMemoryMap::new();
+        memory
+            .map_region(GuestAddress::new(token.get()), &mut backing)
+            .expect("mapear memória guest");
+
+        session.init(1).unwrap();
+        session.register_main_rom_wire(token, &mut memory).unwrap();
+        let mut altered =
+            crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get())).unwrap();
+        altered.name = FsArchiveNameWire::default();
+        write_fs_archive(&mut memory, GuestAddress::new(token.get()), &altered).unwrap();
+
+        assert!(matches!(
+            session.configure_main_rom_wire_image(&mut memory),
+            Err(NitroFsArchiveSessionError::MainRomWireNotRegistered)
+        ));
+        assert_eq!(
+            crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get())).unwrap(),
+            altered
+        );
+    }
+
+    #[test]
+    fn configure_main_rom_wire_image_refuses_already_loaded_archive() {
+        use arkeon_pokeplatinum::FS_ARCHIVE_FLAG_LOADED;
+
+        use crate::guest_memory::{GuestAddress, GuestMemoryMap};
+
+        let (mut session, _) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let mut backing = [0_u8; 0x100];
+        let mut memory = GuestMemoryMap::new();
+        memory
+            .map_region(GuestAddress::new(token.get()), &mut backing)
+            .expect("mapear memória guest");
+
+        session.init(1).unwrap();
+        session.register_main_rom_wire(token, &mut memory).unwrap();
+        let mut archive =
+            crate::guest_archive::read_fs_archive(&memory, GuestAddress::new(token.get())).unwrap();
+        archive.flag |= FS_ARCHIVE_FLAG_LOADED;
+        write_fs_archive(&mut memory, GuestAddress::new(token.get()), &archive).unwrap();
+
+        assert!(matches!(
+            session.configure_main_rom_wire_image(&mut memory),
+            Err(NitroFsArchiveSessionError::ArchiveWireAlreadyLoaded)
+        ));
     }
 
     #[test]
