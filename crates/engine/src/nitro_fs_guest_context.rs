@@ -429,23 +429,38 @@ mod tests {
         );
         context.close_file(file_address).expect("fechar FSFile");
 
-        assert!(context
-            .open_file_direct(file_address, token, 0x201, 0x204, u32::MAX)
-            .expect("abrir janela guest por FS_OpenFileDirect"));
+        assert!(
+            context
+                .open_file_direct(file_address, token, 0x201, 0x204, u32::MAX)
+                .expect("abrir janela guest por FS_OpenFileDirect")
+        );
         assert_eq!(context.get_length(file_address).unwrap(), 3);
         assert_eq!(context.get_position(file_address).unwrap(), 0);
-        assert_eq!(context.read_file(file_address, buffer_address, 3).unwrap(), 3);
+        assert_eq!(
+            context.read_file(file_address, buffer_address, 3).unwrap(),
+            3
+        );
         let mut direct_bytes = [0_u8; 3];
         context
             .memory()
             .read(buffer_address, &mut direct_bytes)
             .unwrap();
         assert_eq!(&direct_bytes, b"ATA");
-        context.close_file(file_address).expect("fechar janela direta");
+        context
+            .close_file(file_address)
+            .expect("fechar janela direta");
 
-        assert!(!context
-            .open_file_direct(file_address, GuestArchiveToken::new(0x0200_1004).unwrap(), 0x200, 0x204, 0)
-            .expect("archive diferente deve resultar false"));
+        assert!(
+            !context
+                .open_file_direct(
+                    file_address,
+                    GuestArchiveToken::new(0x0200_1004).unwrap(),
+                    0x200,
+                    0x204,
+                    0
+                )
+                .expect("archive diferente deve resultar false")
+        );
         context.unregister_main_rom().expect("desregistrar archive");
     }
 }
