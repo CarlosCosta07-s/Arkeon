@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | `FS_Init(1)` | `src/system.c` | Inicializa o subsistema com DMA padrão. Modelo de estado/DMA já existe em `NitroFsRuntime::init`; falta o símbolo C e o archive `rom`. |
 | `FS_GetTableSize()` | `src/system.c` | Calcula o espaço necessário para tabelas FAT/FNT/arquivos. API Rust guardada por FS_Init em `NitroFsRuntime::get_table_size`. |
-| `FS_LoadTable(ptr, size)` | `src/system.c` | Carrega as tabelas para a Main Arena. Cópia FAT/FNT alinhada e limitada já existe em `NitroFsRuntime::load_tables_into`; falta ligar o ponteiro da Main Arena via ABI C. |
+| `FS_LoadTable(ptr, size)` | `src/system.c` | Carrega as tabelas para a Main Arena. Cópia FAT/FNT alinhada e limitada já existe em `NitroFsRuntime::load_tables_into`; `load_table_view_into` oferece visão emprestada e `unload_tables` invalida só metadados. Falta ligar o ponteiro da Main Arena via ABI C e ao estado do FSArchive. |
 | `FS_InitFile(&file)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, `src/game_overlay.c` e outros | Inicializa o objeto FSFile antes do uso. |
 | `FS_OpenFile(&file, path)` | `src/system.c`, `src/pokemon.c`, `src/narc.c`, aplicações de mapa, etc. | Abre caminhos do NitroFS. |
 | `FS_GetLength(&file)` | `src/system.c` | Tamanho do arquivo, usado para alocação. |
