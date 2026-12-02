@@ -974,7 +974,7 @@ mod tests {
         let mut fs = NitroFs::open(Cursor::new(image)).expect("NitroFS sintético válido");
 
         assert_eq!(fs.file_extent_by_id(0), Some(0x200..0x204));
-        assert_eq!(fs.file_size_by_id(0), Ok(4));
+        assert_eq!(fs.file_size_by_id(0).unwrap(), 4);
         assert_eq!(fs.file_extent_by_id(1), None);
         assert!(matches!(
             fs.file_size_by_id(1),
@@ -982,17 +982,17 @@ mod tests {
         ));
 
         let mut buffer = [0xCC; 3];
-        assert_eq!(fs.read_file_range_by_id(0, 1, &mut buffer), Ok(3));
+        assert_eq!(fs.read_file_range_by_id(0, 1, &mut buffer).unwrap(), 3);
         assert_eq!(&buffer, b"ATA");
 
         let mut short_buffer = [0xCC; 8];
-        assert_eq!(fs.read_file_range_by_id(0, 2, &mut short_buffer), Ok(2));
+        assert_eq!(fs.read_file_range_by_id(0, 2, &mut short_buffer).unwrap(), 2);
         assert_eq!(&short_buffer[..2], b"TA");
         assert_eq!(&short_buffer[2..], &[0xCC; 6]);
 
-        assert_eq!(fs.read_file_range_by_id(0, 4, &mut short_buffer), Ok(0));
-        assert_eq!(fs.read_file_range_by_id(0, 5, &mut short_buffer), Ok(0));
-        assert_eq!(fs.read_file_range_by_id(0, 0, &mut []), Ok(0));
+        assert_eq!(fs.read_file_range_by_id(0, 4, &mut short_buffer).unwrap(), 0);
+        assert_eq!(fs.read_file_range_by_id(0, 5, &mut short_buffer).unwrap(), 0);
+        assert_eq!(fs.read_file_range_by_id(0, 0, &mut []).unwrap(), 0);
     }
 
     #[test]
