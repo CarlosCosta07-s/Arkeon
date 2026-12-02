@@ -41,6 +41,16 @@ _Static_assert(offsetof(FSFile, prop) == 0x20,
 _Static_assert(offsetof(FSFile, arg) == 0x30,
                "FSFile.arg offset changed");
 
+_Static_assert(FS_ARCHIVE_FLAG_REGISTER == 0x00000001u, "FSArchive register flag changed");
+_Static_assert(FS_ARCHIVE_FLAG_LOADED == 0x00000002u, "FSArchive loaded flag changed");
+_Static_assert(FS_ARCHIVE_FLAG_TABLE_LOAD == 0x00000004u, "FSArchive table-load flag changed");
+_Static_assert(FS_ARCHIVE_FLAG_SUSPEND == 0x00000008u, "FSArchive suspend flag changed");
+_Static_assert(FS_ARCHIVE_FLAG_RUNNING == 0x00000010u, "FSArchive running flag changed");
+_Static_assert(FS_ARCHIVE_FLAG_CANCELING == 0x00000020u, "FSArchive cancel flag changed");
+_Static_assert(FS_ARCHIVE_FLAG_SUSPENDING == 0x00000040u, "FSArchive suspending flag changed");
+_Static_assert(FS_ARCHIVE_FLAG_UNLOADING == 0x00000080u, "FSArchive unloading flag changed");
+_Static_assert(FS_ARCHIVE_FLAG_IS_ASYNC == 0x00000100u, "FSArchive async flag changed");
+_Static_assert(FS_ARCHIVE_FLAG_IS_SYNC == 0x00000200u, "FSArchive sync flag changed");
 _Static_assert(sizeof(FSArchive) == 0x5C, "FSArchive wire size changed");
 _Static_assert(_Alignof(FSArchive) == 4, "FSArchive wire alignment changed");
 _Static_assert(sizeof(FSArchiveFAT) == 8, "FSArchiveFAT wire size changed");
