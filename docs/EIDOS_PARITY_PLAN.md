@@ -12,7 +12,7 @@ A consulta ao Eidos é obrigatória e contínua antes de cada incremento relevan
 
 ## 2. Referência e escopo
 
-A referência funcional foi reconsultada em 02/12/2026; o HEAD observado de Project-Holon/eidos/main é `cdcc39691aa5cbb82cc329162f247b4841106a0f`. Foram conferidos `docs/files.md`, `docs/runtime.md`, `docs/boot.md`, `sdk/fs.c` e `sdk/overlay.c` para validar VFS, path→File ID, FSFileID, janelas ROM, arquivos temporários, ciclo de vida de arquivos/archives e boot. A release publicada mais recente consultada permanece v0.2.7; a seção 0.2.8 no changelog de main ainda está em desenvolvimento.
+A referência funcional foi reconsultada em 02/12/2026; o HEAD observado de `Project-Holon/eidos/main` é `3a1427397ca6de66e07466d2a6e7d52797e23e65`. Foram conferidos `README.md`, `docs/status.md`, `docs/files.md`, `docs/runtime.md`, `docs/boot.md`, `docs/settings-design.md`, `docs/graphics-backends.md`, `docs/input.md` e `sdk/fs.c` para revisar o comportamento atual do port, o ciclo de boot, a camada de arquivos, a entrada, as configurações e o pipeline gráfico. A release publicada mais recente consultada permanece v0.2.7 (26/11/2026); a seção 0.2.8 no changelog de `main` ainda está em desenvolvimento.
 
 A diretriz de consulta contínua, com fronteira explícita contra cópia, está em [docs/EIDOS_REFERENCE_POLICY.md](EIDOS_REFERENCE_POLICY.md).
 
@@ -49,7 +49,7 @@ macOS, iOS, Nintendo Switch e PlayStation Vita não são adicionados silenciosam
 
 ## 3. Estado verificado do Arkeon
 
-O repositório já contém uma base de formatos e runtime, mas ainda não inicia Pokémon Platinum como jogo nativo jogável.
+O repositório já contém uma base de formatos e runtime, mas ainda não inicia Pokémon Platinum como jogo nativo jogável. Em 02/12/2026, `NdsHeader::validate_platinum_image_layout` foi acrescentado ao crate `arkeon-nds-format`: valida identidade Platinum reconhecida, tamanho físico declarado, limites e comprimentos de FAT/FNT e tabelas de overlays. A rotina é uma verificação estrutural, não uma prova criptográfica de dump original e ainda não está ligada ao instalador/fluxo de boot.
 
 | Subsistema | Situação confirmada |
 | --- | --- |
@@ -539,10 +539,10 @@ Para Arkeon, o critério permanece mais rigoroso: validar blocos, checksums, có
 ## 10. Estado da referência e limites de interpretação
 
 A comparação desta revisão usa:
-- Eidos `main` consultada em 02/12/2026: `c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21`.
+- Eidos `main` consultada em 02/12/2026: `3a1427397ca6de66e07466d2a6e7d52797e23e65` (HEAD observado nesta revisão).
 - Última release publicada consultada: `v0.2.7`, publicada em 26/11/2026.
 - A seção `0.2.8` do changelog de `main` é tratada como trabalho em desenvolvimento, não como release estável.
-- Arkeon `main` antes da implementação do modelo de preferências desta rodada: `2f69df7290ddcff63af5f857493084a0489ac84ff15ef5da9ad2a31afd5632b4`.
+- Arkeon `main` nesta atualização: `9f2eddeaa1d502a8e7bc32fbd0527a67b3399936bc7ecb1e77eadc9fb7e7e477` (`feat(cartridge): validate Platinum image table layout`).
 
 O catálogo da referência foi baseado no README e nas documentações de configurações, temas, entrada, áudio, gráficos, launcher, mods, modos de desafio, multiplayer e changelog. Mudanças futuras do Eidos exigem nova revisão; não serão incorporadas automaticamente.
 
@@ -600,3 +600,15 @@ Cada item acima deverá ser adaptado ao código, às estruturas de dados e aos l
 - Só adicionar um recurso ao escopo do Arkeon após identificar seu equivalente em Platinum e a dependência técnica.
 - Atualizar o status do Arkeon somente após implementação, integração, teste e evidência por plataforma.
 - Não transformar cada item do Eidos em uma opção de menu vazia: a opção só aparece quando existe comportamento real, e estados não suportados explicam a limitação.
+
+### 12.4 Atualização da referência em 02/12/2026 — HEAD 3a142739
+
+A revisão mais recente consultada contém incrementos que devem orientar a qualidade do Arkeon, sem transplante de código:
+
+- **Renderização OpenGL e amostragem de textura:** `3a142739` corrige o vazamento de coordenadas de textura em pixels de borda sob multisampling, mantendo a consulta dentro da faixa que pertence ao polígono. Para Platinum, a meta equivalente é impedir sangramento entre regiões/atlas e validar bordas com amostras sintéticas e imagens-oráculo quando o renderer 3D do Arkeon existir. Não copiar o shader nem a implementação.
+- **Dumps modificados:** `c78a975` separa imagens verificadas, modificadas, danificadas e incompatíveis. O Eidos permite jogar um dump modificado quando o jogo/idioma é suportado, o CRC do cabeçalho está correto e a imagem não está truncada; a instalação, a verificação dos dados extraídos e o launcher compartilham essa decisão. No Arkeon, `validate_platinum_image_layout` é apenas uma etapa estrutural adicional. Ainda faltam hashes/revisões conhecidas, classificação explícita verified/modified/damaged/unsupported e integração ao instalador. Nunca tratar CRC válido isoladamente como autenticidade nem declarar a imagem jogável por causa dessa rotina.
+- **Fidelidade das interfaces próprias do jogo:** `cdcc396` mantém a animação original de obtenção de insígnias antes de apresentar o cartão no modo de uma tela. `61b0a9` corrige cursor e busca da Pokédex e a tela de esquecer golpes. A adaptação Platinum deve preservar os estados e animações reais de Platinum; telas, dados e fluxos exclusivos de Black/White não devem ser copiados.
+- **Recursos exclusivos de Black/White:** `f3c843` implementa Tag Log e ajuda do C-Gear no modo de uma tela. Não há equivalência direta em Platinum; esses recursos não entram no Arkeon com os mesmos nomes ou comportamento. Só se avaliam interfaces próprias para sistemas reais de Platinum, como Pokétch, Underground, Union Room e Contests, depois de auditar seus callsites e dados.
+- **Qualidade de falha e fallback:** a referência recente continua privilegiando o comportamento do próprio jogo quando uma cena ou recurso avançado não pode ser produzido. No Arkeon, um Remaster sem receita, mapa, modelo ou memória suficiente deve recuar de forma explícita para a apresentação Dual/original e registrar o motivo, nunca fabricar uma cena ou deixar uma tela preta.
+
+O inventário funcional das seções 4 e 9 continua sendo a meta de paridade: modos Dual/uma tela, três temas originais, renderer 2D/3D, áudio, controles, configurações, saves, launcher/instalador, mods, ferramentas e recursos online que tenham equivalente real em Platinum. O catálogo completo não significa que esses recursos já estejam implementados nem autoriza ativar opções sem integração e testes.
