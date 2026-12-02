@@ -38,7 +38,9 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Latch hospedeiro de flags IRQ em `arkeon-ds-services::irq`: sinalização, espera bloqueante por máscara, consumo opcional, consulta e limpeza, com testes concorrentes.
 - [x] Expor sinalização/espera de flags IRQ pelo `GameRuntime`, preservando máscaras fornecidas pelo adaptador e sem executar callbacks sob lock.
 - [x] Integrar o sinal de VBlank ao `FrameClock`: avançar o frame antes de sinalizar o latch e permitir espera que retorna o contador atualizado.
-- [ ] Ligar o evento real de VBlank do compositor/apresentador a `signal_vblank` e definir o ciclo de produtor/consumidor do loop do jogo.
+- [ ] Ponto de commit visual no VBlank (`signal_vblank_with_commit`): implementação e testes adicionados; validação CI ainda pendente.
+- [ ] Pacer DS em prazos absolutos e driver headless `step -> VBlank/commit -> render`: código e testes adicionados; falta validar CI e integrar o adaptador de tempo/espera da plataforma. O driver não substitui NitroMain/OS_WaitIrq no boot real de Platinum. Ver `docs/FRAME_EXECUTION.md`.
+- [ ] Ligar o evento real de VBlank do compositor/apresentador ao runtime e definir o ciclo de produtor/consumidor do loop original do jogo.
 - [x] Exportar os serviços host de flags, espera e contador (`OS_GetIrqCheckFlag`, `OS_ClearIrqCheckFlag`, `OS_SetIrqCheckFlag`, `OS_WaitIrq`, `OS_WaitVBlankIntr`, `OS_GetVBlankCount`), controle lógico IE/IME (`OS_GetIrqMask`, `OS_SetIrqMask`, `OS_EnableIrqMask`, `OS_DisableIrqMask`, `OS_EnableIrq`, `OS_DisableIrq`, `OS_RestoreIrq`) e tabela de ponteiros (`OS_InitIrqTable`, `OS_SetIrqFunction`, `OS_GetIrqFunction`). Fixtures C/Rust cobrem flags, consumo single-waiter de VBlank, contador/reset, retornos anteriores IE/IME e round-trip de ponteiro de função. As máscaras/IME são estado lógico host; o dispatcher chama callbacks registrados somente para fontes habilitadas e modela Timer0–Timer3 como one-shot. Os handlers internos DMA/Timer não estão presentes. Registradores físicos, dispatcher de hardware, produtor físico e scheduler Nitro permanecem pendentes.
 
 
