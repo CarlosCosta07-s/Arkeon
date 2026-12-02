@@ -68,10 +68,11 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 - [x] Fila hospedeira determinística de alarmes em ticks: alarmes únicos/periódicos, cancelamento, ordenação estável, coalescência de períodos atrasados e proteção contra overflow (`arkeon_engine::alarm`); não executa callbacks nem declara ABI OS.
 - [x] Integrar `AlarmQueue` ao `GameRuntime`, com prazos derivados do `OsTickClock`, cancelamento e retorno dos eventos vencidos sem callbacks dentro da fila.
 - [x] Auditar usos de `OS_InitTick`, `OS_GetTick`, `OS_WaitIrq` e `Timer_Start` na revisão fixada de Platinum; não foram encontradas chamadas a `OS_CreateAlarm`/`OS_SetAlarm`.
-- [x] Modelo host de Timer 3 em `arkeon_engine::timer3`, com epoch próprio, timestamp de 64 bits, parte baixa/overflows, reinício e integração ao `GameRuntime`; sem declarar IRQ física ou ABI C. Ver `docs/TIMER3_CLOCK.md`.
-- [x] Fixture C/Rust original para validar a chamada de `uint64_t`/`u64`, composição high/low do timestamp e comparação com `Timer3Clock`; não representa headers ou ABI oficial do NitroSDK.
+- [x] Modelo host de Timer 3 em `arkeon_engine::timer3`, com epoch próprio, timestamp de 64 bits, parte baixa/overflows, reinício e integração ao `GameRuntime`; sem declarar IRQ física. Ver `docs/TIMER3_CLOCK.md`.
+- [x] Fixture C/Rust para as assinaturas de `Timer_Start`/timestamp/conversões declaradas em `include/timer.h`, além da composição high/low do timestamp; valida ABI de aplicação Platinum sem importar headers ou binários NitroSDK.
 - [x] Implementar a ponte C host de `OS_InitTick`, `OS_IsTickAvailable`, `OS_GetTick` e `OS_GetTickLo`, com origem monotônica global e fixture C/Rust.
-- [ ] Implementar a ABI C de `Timer_Start`/timestamp e sua integração aos eventos de Timer 3 físicos; o modelo host continua separado.
+- [x] Exportar a ABI C de `Timer_Start`, `Timer_GetCurrentTimestamp`, `Timer_TicksToMilliSeconds` e `Timer_TicksToSeconds`, usando o epoch monotônico `Timer3Clock`; `Timer_Start` registra o handler Timer 3, habilita a máscara IE e a callback host sinaliza/re-registra após cada dispatch one-shot. Fixture C/Rust valida assinaturas, monotonicidade, reinício, mask e conversões.
+- [ ] Ligar o produtor de eventos Timer 3 da plataforma ao dispatcher host e validar pausa/retomada; ainda não há timer físico nem evento automático.
 - [ ] Definir o ponto de despacho do scheduler, política de callbacks/reentrância e integração com os serviços de mods; não atribuir a fila a uma API do NitroSDK sem uso confirmado.
 - [ ] Serviços de arquivos e acesso aos dados locais.
 - [ ] Interrupções, IPC e estados necessários para o caminho de boot.
