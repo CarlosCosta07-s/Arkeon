@@ -1052,6 +1052,93 @@ mod tests {
     }
 
     #[test]
+    fn guest_fsfile_bridge_uses_the_session_registry_and_persistent_archive_lease() {
+        use crate::guest_file::{read_fs_file, write_fs_file};
+        use crate::guest_memory::{GuestAddress, GuestMemoryMap};
+        use crate::guest_nitro_fs_file::GuestNitroFsFileBridge;
+        use arkeon_pokeplatinum::FsFileWire;
+
+        let (mut session, registry) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let file_address = GuestAddress::new(0x0200_0000);
+        let path_address = GuestAddress::new(0x0200_0100);
+        let buffer_address = GuestAddress::new(0x0200_0200);
+        let mut file_bytes = [0_u8; 0x48];
+        let mut path_bytes = *b"ROM:/A.B\\0";
+        let mut output_bytes = [0_u8; 4];
+        let mut memory = GuestMemoryMap::new();
+        memory.map_region(file_address, &mut file_bytes).unwrap();
+        memory.map_region(path_address, &mut path_bytes).unwrap();
+        memory
+            .map_region(buffer_address, &mut output_bytes)
+            .unwrap();
+
+        session.init(1).unwrap();
+        session.register_main_rom(token).unwrap();
+        write_fs_file(&mut memory, file_address, &FsFileWire::default()).unwrap();
+
+        session
+            .with_guest_files(|runtime| {
+                GuestNitroFsFileBridge::init_file(runtime, &mut memory, file_address)
+            })
+            .unwrap()
+            .unwrap();
+        session
+            .with_guest_files(|runtime| {
+                GuestNitroFsFileBridge::open_file_path(
+                    runtime,
+                    &mut memory,
+                    file_address,
+                    path_address,
+                )
+            })
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(registry.resolve(token).unwrap().guest_token(), token);
+        assert!(matches!(
+            session.unregister_main_rom(),
+            Err(NitroFsArchiveSessionError::OpenFilesRemain { count: 1 })
+        ));
+
+        session
+            .with_guest_files(|runtime| {
+                GuestNitroFsFileBridge::read_file(
+                    runtime,
+                    &mut memory,
+                    file_address,
+                    buffer_address,
+                    4,
+                )
+            })
+            .unwrap()
+            .unwrap();
+        let mut observed = [0_u8; 4];
+        memory.read(buffer_address, &mut observed).unwrap();
+        assert_eq!(&observed, b"DATA");
+        assert_eq!(
+            read_fs_file(&memory, file_address)
+                .unwrap()
+                .prop
+                .file_position(),
+            4
+        );
+
+        session
+            .with_guest_files(|runtime| {
+                GuestNitroFsFileBridge::close_file(runtime, &mut memory, file_address)
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            read_fs_file(&memory, file_address).unwrap().arc,
+            0
+        );
+        session.unregister_main_rom().unwrap();
+        assert_eq!(registry.registered_archive_count(), 0);
+    }
+
+    #[test]
     fn raw_main_rom_reads_are_leased_and_do_not_disturb_open_file_cursors() {
         use crate::nitro_fs_file_registry::FsFileAddress;
 
