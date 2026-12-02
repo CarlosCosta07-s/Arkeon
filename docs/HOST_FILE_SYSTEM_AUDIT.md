@@ -5,9 +5,9 @@
 Consulta em 02/12/2026:
 
 - Repositório Eidos: https://github.com/Project-Holon/eidos
-- HEAD de `main`: `f3c8433d06c32487f9453d8eac46cad5b27ba314`
-- `sdk/fs.c`: https://github.com/Project-Holon/eidos/blob/f3c8433d06c32487f9453d8eac46cad5b27ba314/sdk/fs.c
-- `docs/boot.md`: https://github.com/Project-Holon/eidos/blob/f3c8433d06c32487f9453d8eac46cad5b27ba314/docs/boot.md
+- HEAD de `main`: `c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21`
+- `sdk/fs.c`: https://github.com/Project-Holon/eidos/blob/c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21/sdk/fs.c
+- `docs/boot.md`: https://github.com/Project-Holon/eidos/blob/c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21/docs/boot.md
 
 O Eidos conserva a superfície e os resultados observáveis da API de arquivos do SDK, mas substitui a fonte de bytes do cartucho por arquivos hospedeiros. Seu comentário de projeto identifica o objeto `FSFile` de Black/White como 0x48 bytes, com alinhamento limitado a quatro bytes; a representação hospedeira guarda um índice de slot, não um ponteiro de host dentro da estrutura do jogo. O serviço também distingue arquivo completo, janela de uma entrada FAT, arquivo em memória e NARC com membros mesclados por VFS/mod.
 
