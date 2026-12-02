@@ -17,11 +17,13 @@ typedef struct ArkeonOsTickProbeResult {
     int32_t available_after;
     uint64_t first_tick;
     uint64_t second_tick;
+    uint16_t low_tick;
 } ArkeonOsTickProbeResult;
 
 void OS_InitTick(void);
 int32_t OS_IsTickAvailable(void);
 uint64_t OS_GetTick(void);
+uint16_t OS_GetTickLo(void);
 
 int32_t arkeon_os_tick_probe_read(ArkeonOsTickProbeResult *result);
 
