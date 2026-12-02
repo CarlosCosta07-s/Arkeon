@@ -145,7 +145,10 @@ impl Display for HostFileSystemError {
             Self::ReadOnlyFile => formatter.write_str("arquivo do cartucho é somente leitura"),
             Self::NitroFs(error) => write!(formatter, "erro NitroFS: {error}"),
             Self::DataVfs(error) => write!(formatter, "VFS: {error}"),
-            Self::HostFileTooLarge(size) => write!(formatter, "arquivo local excede o limite de 32 bits: {size} bytes"),
+            Self::HostFileTooLarge(size) => write!(
+                formatter,
+                "arquivo local excede o limite de 32 bits: {size} bytes"
+            ),
             Self::Io(error) => write!(formatter, "erro de arquivo local: {error}"),
         }
     }
@@ -227,8 +230,7 @@ impl<R: Read + Seek + Send> HostFileSystem<R> {
     /// Cria o serviço com raízes locais/mods previamente validadas.
     #[must_use]
     pub fn new_with_vfs(nitrofs: NitroFs<R>, vfs: DataVfs) -> Self {
-        Self::try_new_with_vfs(nitrofs, vfs)
-            .expect("identificadores de sessão do FS disponíveis")
+        Self::try_new_with_vfs(nitrofs, vfs).expect("identificadores de sessão do FS disponíveis")
     }
 
     /// Cria o serviço e retorna erro se o espaço de IDs de sessão se esgotou.
