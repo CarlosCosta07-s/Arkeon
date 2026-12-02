@@ -73,6 +73,30 @@ pub enum HeaderError {
         /// Comprimento indicado pelo cabeçalho.
         declared: u32,
     },
+    /// Uma região declarada no cabeçalho ultrapassa a imagem ou invade o cabeçalho.
+    InvalidImageRegion {
+        /// Nome da região estrutural.
+        region: &'static str,
+        /// Offset absoluto na imagem.
+        offset: u32,
+        /// Comprimento em bytes.
+        size: u32,
+        /// Comprimento declarado para a imagem.
+        declared: u32,
+    },
+    /// Uma tabela possui comprimento incompatível com o tamanho de suas entradas.
+    InvalidImageTableLength {
+        /// Nome da tabela estrutural.
+        region: &'static str,
+        /// Comprimento em bytes.
+        size: u32,
+        /// Tamanho exigido para cada entrada.
+        entry_size: u32,
+    },
+    /// A tabela FAT ou FNT necessária está vazia.
+    EmptyNitroFsTable(&'static str),
+    /// As regiões FAT e FNT ocupam bytes em comum na imagem.
+    OverlappingNitroFsTables,
     /// O código de jogo não pertence a uma edição de Pokémon Platinum suportada.
     UnsupportedGameCode([u8; 4]),
 }
@@ -95,6 +119,29 @@ impl Display for HeaderError {
                 formatter,
                 "arquivo truncado: {actual} bytes disponíveis, mas o cabeçalho declara {declared}"
             ),
+            Self::InvalidImageRegion {
+                region,
+                offset,
+                size,
+                declared,
+            } => write!(
+                formatter,
+                "região {region} inválida: offset {offset:#x} + tamanho {size:#x} excede os limites da imagem ({declared:#x})"
+            ),
+            Self::InvalidImageTableLength {
+                region,
+                size,
+                entry_size,
+            } => write!(
+                formatter,
+                "comprimento da tabela {region} inválido: {size} bytes não é múltiplo de {entry_size}"
+            ),
+            Self::EmptyNitroFsTable(region) => {
+                write!(formatter, "tabela NitroFS {region} vazia")
+            }
+            Self::OverlappingNitroFsTables => {
+                formatter.write_str("as tabelas FAT e FNT se sobrepõem na imagem")
+            }
             Self::UnsupportedGameCode(code) => write!(
                 formatter,
                 "código de jogo não suportado: {}",
@@ -321,6 +368,74 @@ impl NdsHeader {
         Ok(())
     }
 
+    /// Valida a estrutura mínima do cartucho antes da extração ou do boot.
+    ///
+    /// A validação verifica a identidade Platinum, o comprimento físico,
+    /// os limites FAT/FNT e os limites/alinhamento das tabelas de overlays.
+    /// Ela não calcula hash do conteúdo nem prova que a imagem é original:
+    /// um dump modificado com cabeçalho válido pode passar nesta etapa e
+    /// ainda precisa ser tratado como não verificado pelo instalador.
+    pub fn validate_platinum_image_layout(
+        &self,
+        actual_length: u64,
+    ) -> Result<PlatinumIdentity, HeaderError> {
+        self.validate_image_length(actual_length)?;
+        let identity = self.pokemon_platinum_identity()?;
+
+        validate_nonempty_image_region(
+            "FNT",
+            self.fnt_offset,
+            self.fnt_size,
+            self.declared_rom_size,
+        )?;
+        validate_nonempty_image_region(
+            "FAT",
+            self.fat_offset,
+            self.fat_size,
+            self.declared_rom_size,
+        )?;
+
+        if self.fnt_size < 8 {
+            return Err(HeaderError::InvalidImageTableLength {
+                region: "FNT",
+                size: self.fnt_size,
+                entry_size: 8,
+            });
+        }
+        if self.fat_size % 8 != 0 {
+            return Err(HeaderError::InvalidImageTableLength {
+                region: "FAT",
+                size: self.fat_size,
+                entry_size: 8,
+            });
+        }
+
+        validate_optional_image_table(
+            "ARM9 overlay",
+            self.arm9_overlay_offset,
+            self.arm9_overlay_size,
+            self.declared_rom_size,
+            32,
+        )?;
+        validate_optional_image_table(
+            "ARM7 overlay",
+            self.arm7_overlay_offset,
+            self.arm7_overlay_size,
+            self.declared_rom_size,
+            32,
+        )?;
+
+        let fnt_end = u64::from(self.fnt_offset) + u64::from(self.fnt_size);
+        let fat_end = u64::from(self.fat_offset) + u64::from(self.fat_size);
+        let tables_overlap = u64::from(self.fnt_offset) < fat_end
+            && u64::from(self.fat_offset) < fnt_end;
+        if tables_overlap {
+            return Err(HeaderError::OverlappingNitroFsTables);
+        }
+
+        Ok(identity)
+    }
+
     /// Reconhece as regiões inicialmente contempladas pelo projeto.
     pub fn pokemon_platinum_identity(&self) -> Result<PlatinumIdentity, HeaderError> {
         let region = if self.game_code == *b"CPUE" {
@@ -336,6 +451,56 @@ impl NdsHeader {
             revision: self.revision,
         })
     }
+}
+
+fn validate_nonempty_image_region(
+    region: &'static str,
+    offset: u32,
+    size: u32,
+    declared_rom_size: u32,
+) -> Result<(), HeaderError> {
+    if size == 0 {
+        return Err(HeaderError::EmptyNitroFsTable(region));
+    }
+    let end = u64::from(offset) + u64::from(size);
+    if offset < NDS_HEADER_LENGTH as u32 || end > u64::from(declared_rom_size) {
+        return Err(HeaderError::InvalidImageRegion {
+            region,
+            offset,
+            size,
+            declared: declared_rom_size,
+        });
+    }
+    Ok(())
+}
+
+fn validate_optional_image_table(
+    region: &'static str,
+    offset: u32,
+    size: u32,
+    declared_rom_size: u32,
+    entry_size: u32,
+) -> Result<(), HeaderError> {
+    if size == 0 {
+        return Ok(());
+    }
+    if size % entry_size != 0 {
+        return Err(HeaderError::InvalidImageTableLength {
+            region,
+            size,
+            entry_size,
+        });
+    }
+    let end = u64::from(offset) + u64::from(size);
+    if offset < NDS_HEADER_LENGTH as u32 || end > u64::from(declared_rom_size) {
+        return Err(HeaderError::InvalidImageRegion {
+            region,
+            offset,
+            size,
+            declared: declared_rom_size,
+        });
+    }
+    Ok(())
 }
 
 /// Calcula o CRC16 usado na região de cabeçalho do Nintendo DS.
@@ -400,6 +565,90 @@ mod tests {
         let crc = crc16_nintendo_ds(&bytes[..0x15E]);
         bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
         bytes
+    }
+
+    fn set_valid_image_layout(bytes: &mut [u8]) {
+        bytes[0x40..0x44].copy_from_slice(&0x200_u32.to_le_bytes());
+        bytes[0x44..0x48].copy_from_slice(&0x10_u32.to_le_bytes());
+        bytes[0x48..0x4C].copy_from_slice(&0x210_u32.to_le_bytes());
+        bytes[0x4C..0x50].copy_from_slice(&0x10_u32.to_le_bytes());
+        bytes[0x50..0x54].copy_from_slice(&0x300_u32.to_le_bytes());
+        bytes[0x54..0x58].copy_from_slice(&0x20_u32.to_le_bytes());
+        bytes[0x58..0x5C].copy_from_slice(&0x320_u32.to_le_bytes());
+        bytes[0x5C..0x60].copy_from_slice(&0x20_u32.to_le_bytes());
+        bytes[0x80..0x84].copy_from_slice(&0x1000_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+    }
+
+    #[test]
+    fn validates_platinum_image_tables_and_overlay_ranges() {
+        let mut bytes = synthetic_header(b"CPUE", 1);
+        set_valid_image_layout(&mut bytes);
+        let header = NdsHeader::parse(&bytes).expect("cabeçalho válido");
+        let identity = header
+            .validate_platinum_image_layout(0x1000)
+            .expect("estrutura NitroFS/overlays válida");
+
+        assert_eq!(identity.region, PlatinumRegion::UnitedStates);
+        assert_eq!(identity.revision, 1);
+    }
+
+    #[test]
+    fn rejects_platinum_fnt_outside_declared_image() {
+        let mut bytes = synthetic_header(b"CPUE", 0);
+        set_valid_image_layout(&mut bytes);
+        bytes[0x40..0x44].copy_from_slice(&0xFF8_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+
+        let header = NdsHeader::parse(&bytes).expect("CRC válido");
+        assert!(matches!(
+            header.validate_platinum_image_layout(0x1000),
+            Err(HeaderError::InvalidImageRegion { region: "FNT", .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_misaligned_fat_and_overlay_tables() {
+        let mut bytes = synthetic_header(b"CPUE", 0);
+        set_valid_image_layout(&mut bytes);
+        bytes[0x4C..0x50].copy_from_slice(&0x11_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+        let header = NdsHeader::parse(&bytes).expect("CRC válido");
+        assert!(matches!(
+            header.validate_platinum_image_layout(0x1000),
+            Err(HeaderError::InvalidImageTableLength { region: "FAT", .. })
+        ));
+
+        let mut bytes = synthetic_header(b"CPUE", 0);
+        set_valid_image_layout(&mut bytes);
+        bytes[0x54..0x58].copy_from_slice(&0x21_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+        let header = NdsHeader::parse(&bytes).expect("CRC válido");
+        assert!(matches!(
+            header.validate_platinum_image_layout(0x1000),
+            Err(HeaderError::InvalidImageTableLength {
+                region: "ARM9 overlay",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_overlapping_nitrofs_tables() {
+        let mut bytes = synthetic_header(b"CPUE", 0);
+        set_valid_image_layout(&mut bytes);
+        bytes[0x48..0x4C].copy_from_slice(&0x208_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+        let header = NdsHeader::parse(&bytes).expect("CRC válido");
+        assert_eq!(
+            header.validate_platinum_image_layout(0x1000),
+            Err(HeaderError::OverlappingNitroFsTables)
+        );
     }
 
     #[test]
