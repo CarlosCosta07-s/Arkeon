@@ -89,7 +89,7 @@ pub fn host_irq_clear_wait_call_count() -> u64 {
     CLEAR_WAIT_CALLS.load(Ordering::Acquire)
 }
 
-/// Número de chamadas C rejeitadas por máscara vazia.
+/// Número de chamadas OS_WaitIrq C rejeitadas por máscara vazia.
 #[must_use]
 pub fn invalid_host_irq_call_count() -> u64 {
     INVALID_CALLS.load(Ordering::Relaxed)
@@ -115,7 +115,7 @@ pub extern "C" fn OS_GetIrqCheckFlag() -> u32 {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_ClearIrqCheckFlag(intr: u32) {
-    if clear_host_irq_check_flags(IrqMask::new(intr)).is_err() {
+    if intr != 0 && clear_host_irq_check_flags(IrqMask::new(intr)).is_err() {
         INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -124,7 +124,7 @@ pub extern "C" fn OS_ClearIrqCheckFlag(intr: u32) {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_SetIrqCheckFlag(intr: u32) {
-    if signal_host_irq_check_flag(IrqMask::new(intr)).is_err() {
+    if intr != 0 && signal_host_irq_check_flag(IrqMask::new(intr)).is_err() {
         INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
     }
 }
