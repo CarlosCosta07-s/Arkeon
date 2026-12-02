@@ -3,7 +3,9 @@
 #include <stddef.h>
 
 _Static_assert(sizeof(int32_t) == 4,
-               "OS_IsTickAvailable BOOL bridge must be 32 bits");
+               "BOOL bridge must be 32 bits");
+_Static_assert(sizeof(uint32_t) == 4,
+               "OSIrqMask bridge must be 32 bits");
 _Static_assert(sizeof(uint64_t) == 8,
                "OSTick bridge must be 64 bits");
 _Static_assert(offsetof(ArkeonOsTickProbeResult, first_tick) == 8,
