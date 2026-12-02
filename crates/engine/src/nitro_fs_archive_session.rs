@@ -17,7 +17,7 @@ use crate::nitro_fs_archive_registry::{
     ArchiveBinding, FsArchiveLease, FsArchiveRegistryError, FsArchiveTokenRegistry,
     GuestArchiveToken, NitroFsSessionKey,
 };
-use crate::nitro_fs_file_registry::{NitroFsFileRegistry, NitroFsFileRegistryError};
+use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistry, NitroFsFileRegistryError};
 use crate::nitro_fs_runtime::{NitroFsRuntime, NitroFsRuntimeError};
 use crate::nitro_fs_tables::{NitroFsLoadedTables, NitroFsTableView};
 
