@@ -72,6 +72,14 @@ O arquivo `crates/engine/Cargo.toml` depende de `arkeon-cartridge`; `lib.rs` exp
 
 Essa composição é uma fundação Rust útil. A ABI C, a inicialização NitroSDK e a execução assíncrona ainda não existem.
 
+O módulo novo `arkeon_engine::nitro_fs_api` acrescenta uma camada Rust de comportamento síncrono, sem declarar layouts C:
+- leitura com retorno curto no EOF e zero quando chamada após EOF;
+- seek com clamp NitroSDK a zero/comprimento nos três modos;
+- validação de comprimentos s32 negativos e capacidade de buffers;
+- operações correspondentes a open por caminho, File ID, região ROM e arquivo temporário em memória;
+- erros tipados para que a futura ponte C os converta a BOOL/-1 conforme a função.
+A especificação completa está em `docs/NITRO_FS_API.md`.
+
 ### Disponibilidade dos headers para medição ABI
 
 O shim atual em `crates/pokeplatinum/shims/nitro.h` define somente tipos de largura fixa, `BOOL`, macros TRUE/FALSE e `GF_ASSERT`. Ele não declara `FSFile`, `OSThreadQueue`, `FSArchive` ou as funções FS. O script `scripts/sync_pokeplatinum.sh` baixa uma lista esparsa de fontes/headers de save e moedas, sem os headers NitroSDK. Assim, o probe C já usado para `PlayerSave` não pode medir `sizeof(FSFile)` com os headers atuais.
@@ -82,7 +90,7 @@ Não se deve preencher essa lacuna com uma estrutura inventada ou com o tamanho 
 
 1. **ABI `FSFile` de Platinum ainda não medida.** O Eidos documenta 0x48 bytes para seu build de Black/White. O campo `dummyAC` imediatamente posterior ao `FSFile` em `src/overlay005/bdhc.c` é um indício de diferença no layout usado por Platinum. Não declarar `repr(C)`, tamanho 0x48 ou copiar a representação Eidos até executar uma medição `sizeof`, `_Alignof` e `offsetof` com os headers/flags efetivos de Platinum.
 2. **A ABI C ainda precisa encapsular o handle interno.** A camada Rust já vincula handles a uma sessão e aposenta slots quando a geração esgota. A futura ABI não deve escrever a estrutura HostFileHandle dentro da memória do jogo; deve manter a identidade em uma tabela hospedeira e usar a fachada de sessão como token público.
-3. **Seek ainda não representa o contrato NitroSDK.** A API Rust atual rejeita posições além dos limites. O adaptador C do NitroSDK precisa aplicar a semântica de clamp do NitroSDK e devolver BOOL; não deve expor diretamente o erro estrito Rust como se fosse o retorno de `FS_SeekFile`.
+3. **A ABI ainda não representa o contrato C do NitroSDK.** O adaptador Rust já aplica o clamp de seek e os limites de leitura, mas ainda não exporta FS_SeekFile/FS_ReadFile ou as demais funções C. A futura borda deverá mapear Ok para BOOL/contagem e erros de leitura para -1, sem expor Result Rust à ABI.
 5. **ABI C ainda ausente.** Não há `FSFile` opaco, `FS_InitFile`, `FS_OpenFile`, `FS_OpenFileFast`, `FS_OpenFileDirect`, `FS_ReadFile`, `FS_SeekFile`, `FS_GetLength`, `FS_GetPosition` e `FS_CloseFile` exportados pelo Arkeon.
 6. **Inicialização/tabelas ausentes.** `FS_Init(1)`, `FS_GetTableSize` e `FS_LoadTable` ainda não são conectados ao `GameRuntime` nem ao planejamento de heap Main do jogo.
 7. **Assíncrono/overlay ausentes.** O carregamento de overlay de Platinum usa `FS_LoadOverlayImageAsync` e `FS_WaitAsync`. O HostFileSystem atual é síncrono; não implementa fila assíncrona, estado busy/result, cancelamento, nem ligação com o dispatcher/threads do Nitro OS.
@@ -95,7 +103,7 @@ A auditoria não reescreve `host_fs.rs`: os commits que acrescentaram identidade
 
 1. Validar por CI a fachada de sessão e usá-la como única entrada para futuros consumidores do serviço.
 2. Medir o layout de `FSFile`/estruturas auxiliares com a configuração C usada pelo build host de Platinum; comparar o offset observado `dummyAC` com o layout do compilador.
-3. Implementar a superfície síncrona realmente necessária nos chamadores auditados: init, open por caminho, length, read, seek, close.
+3. Ligar a camada de comportamento síncrona de `nitro_fs_api` à futura ABI C: init, open por caminho/File ID, length, read, seek, close.
 4. Implementar `FS_Init`/cache de FAT-FNT/tabela com o contrato observado em `src/system.c`.
 5. Ligar os arquivos de overlay às entradas corretas da tabela de overlays, com carregamento assíncrono e espera no caminho real do Nitro OS.
 6. Testar leitura curta/EOF, seek fora dos limites, handles entre sessões, concorrência, NARC com vários seeks, inicialização das tabelas e boot headless.
