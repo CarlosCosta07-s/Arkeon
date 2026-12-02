@@ -36,7 +36,9 @@ O módulo novo arkeon_engine::nitro_fs_api é uma camada própria de comportamen
 - arkeon_engine::host_fs_session: identidade da sessão, validação de handle e IDs públicos não reutilizados.
 
 Operações disponíveis no adaptador:
-- open_file(path), open_file_fast(file_id), open_file_direct(start, end);
+- open_file(path), limitado nesta etapa ao espaço de caminhos do ROM principal;
+- open_rom_file_id(file_id), somente para a FAT do ROM principal, sem a referência FSArchive do FSFileID completo;
+- open_rom_range(start, end), janela contida numa única entrada FAT, não a operação ABI FS_OpenFileDirect;
 - create_file_from_memory(bytes);
 - read_file(handle, destination, requested_length);
 - write_file(handle, source, requested_length), somente para arquivo temporário;
@@ -44,6 +46,8 @@ Operações disponíveis no adaptador:
 - get_length, get_position, close_file e contagem de arquivos abertos.
 
 Os comprimentos assinados são validados antes de criar slices Rust. Um comprimento negativo ou maior que a capacidade do slice é um erro explícito, sem leitura/escrita fora dos limites. A leitura preserva a semântica de EOF curto. O seek calcula a posição em i128 e limita o resultado entre zero e o comprimento, evitando overflow aritmético.
+
+O adaptador não afirma paridade completa com FS_OpenFileFast/FS_OpenFileDirect: ainda não há múltiplos FSArchive nem um FSFileID com ponteiro de archive/ID. A resolução de caminhos relativos e a mudança do diretório atual também precisam de contrato explícito antes de serem expostas como FS_OpenFile geral.
 
 Os testes sintéticos cobrem:
 1. leitura maior que o arquivo, leitura curta no EOF e retorno zero depois do EOF;
