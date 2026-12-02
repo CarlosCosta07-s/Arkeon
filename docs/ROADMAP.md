@@ -100,7 +100,7 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 ## Fase 3 — Cartucho e dados
 
 - [x] Leitor NitroFS/FAT/FNT com validação de limites e leitura sob demanda.
-- [x] Ler offsets ARM9/ARM7 do cabeçalho NDS e interpretar as tabelas de overlays: IDs, RAM/BSS, File ID, tamanho comprimido e flags; validar limites da ROM, sobreposição, FAT e overflow de RAM. `NitroFs::read_overlay_payload` lê o File ID sob demanda e expande BLZ com limites; reporta tamanho vs. `ram_size` e exigência de hash. Hash, cópia para RAM/BSS, inicializadores e ciclo de vida Nitro OS continuam pendentes. Ver `docs/NDS_OVERLAY_TABLES.md`.
+- [x] Ler offsets ARM9/ARM7 e validar tabelas de overlays; `NitroFs::read_overlay_payload` escolhe `compressed_size` (BLZ) ou `ram_size` (sem compressão), valida o limite FAT e prepara bytes com teto de expansão. Expõe correspondência com `ram_size` e flag AUTH; HMAC MultiBoot, cópia para RAM/BSS, inicializadores e ciclo de vida Nitro OS continuam pendentes. Ver `docs/NDS_OVERLAY_TABLES.md`.
 - [x] Leitor NARC com acesso zero-copy aos membros e inspeção pela linha de comando.
 - [x] Descompressor LZ10/LZ11 com limite explícito de saída, validação de referências e suporte a padding.
 - [x] Descompressor BLZ reverso com trailer/padding validados, prefixo literal, dados anexados, limites de saída e erros de referência/truncamento; ligado à preparação de payload dos overlays, mas não ao mapeamento de memória/execução. Ver `docs/NINTENDO_BLZ.md`.
