@@ -13,6 +13,8 @@ use std::fmt::{self, Display, Formatter};
 
 use arkeon_pokeplatinum::{CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError};
 
+use crate::os_tick::{OsTickClock, OsTickClockError};
+
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnginePhase {
@@ -158,6 +160,7 @@ impl PlayerEconomy {
 pub struct GameRuntime {
     lifecycle: EngineLifecycle,
     player_economy: Option<PlayerEconomy>,
+    os_tick_clock: OsTickClock,
 }
 
 impl Default for GameRuntime {
@@ -173,6 +176,7 @@ impl GameRuntime {
         Self {
             lifecycle: EngineLifecycle::new(),
             player_economy: None,
+            os_tick_clock: OsTickClock::new(),
         }
     }
 
@@ -180,6 +184,22 @@ impl GameRuntime {
     #[must_use]
     pub const fn phase(&self) -> EnginePhase {
         self.lifecycle.phase()
+    }
+
+    /// Atualiza o tick DS a partir de uma amostra monotônica do host.
+    ///
+    /// A primeira amostra estabelece o epoch do sistema. A origem é separada
+    /// da origem de timers iniciados pelo jogo, como `Timer_Start`.
+    pub fn sample_os_tick(&mut self, monotonic_nanos: u64) -> Result<u64, GameRuntimeError> {
+        self.os_tick_clock
+            .sample(monotonic_nanos)
+            .map_err(GameRuntimeError::InvalidOsTickSample)
+    }
+
+    /// Retorna o último tick DS aceito pelo runtime.
+    #[must_use]
+    pub const fn os_tick(&self) -> Option<u64> {
+        self.os_tick_clock.current_tick()
     }
 
     /// Solicita uma transição de fase.
@@ -290,6 +310,8 @@ pub enum GameRuntimeError {
     InvalidPlayerSavePage(PlayerSaveViewError),
     /// O valor encontrado no save excede o limite definido pelo jogo.
     InvalidSavedCoinBalance(CoinSetError),
+    /// A camada hospedeira forneceu uma amostra regressiva do relógio monotônico.
+    InvalidOsTickSample(OsTickClockError),
 }
 
 impl Display for GameRuntimeError {
@@ -312,6 +334,9 @@ impl Display for GameRuntimeError {
             Self::InvalidSavedCoinBalance(error) => {
                 write!(formatter, "campo de moedas do save inválido: {error}")
             }
+            Self::InvalidOsTickSample(error) => {
+                write!(formatter, "amostra inválida do relógio monotônico: {error}")
+            }
         }
     }
 }
@@ -322,6 +347,7 @@ impl Error for GameRuntimeError {
             Self::InvalidTransition(error) => Some(error),
             Self::InvalidPlayerSavePage(error) => Some(error),
             Self::InvalidSavedCoinBalance(error) => Some(error),
+            Self::InvalidOsTickSample(error) => Some(error),
             _ => None,
         }
     }
@@ -332,6 +358,7 @@ mod tests {
     use super::{
         CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
         InvalidTransition,
+        OsTickClockError,
     };
     use arkeon_pokeplatinum::{PlayerSaveView, PlayerSaveViewError, player_save_layout};
 
@@ -374,6 +401,35 @@ mod tests {
             .transition_to(EnginePhase::LoadingGameData)
             .expect("preparação de dados");
         runtime
+    }
+
+    #[test]
+    fn runtime_samples_monotonic_ds_ticks_without_call_count_drift() {
+        let mut runtime = GameRuntime::new();
+        assert_eq!(runtime.os_tick(), None);
+
+        assert_eq!(runtime.sample_os_tick(1_000_000).unwrap(), 0);
+        assert_eq!(runtime.sample_os_tick(1_060_000).unwrap(), 31);
+        assert_eq!(runtime.os_tick(), Some(31));
+        assert_eq!(runtime.sample_os_tick(1_060_000).unwrap(), 31);
+    }
+
+    #[test]
+    fn runtime_rejects_regressing_monotonic_tick_samples() {
+        let mut runtime = GameRuntime::new();
+        runtime.sample_os_tick(100).unwrap();
+        runtime.sample_os_tick(200).unwrap();
+
+        assert_eq!(
+            runtime.sample_os_tick(199),
+            Err(GameRuntimeError::InvalidOsTickSample(
+                OsTickClockError::MonotonicTimeWentBackwards {
+                    previous_nanos: 200,
+                    current_nanos: 199,
+                }
+            ))
+        );
+        assert_eq!(runtime.os_tick(), Some(0));
     }
 
     #[test]
