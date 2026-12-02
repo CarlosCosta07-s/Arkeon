@@ -40,6 +40,10 @@ pub enum NitroFsArchiveSessionError {
     MainRomNotRegistered,
     /// O archive ROM já foi registrado nesta sessão.
     MainRomAlreadyRegistered,
+    /// O caminho FNT não existe no archive ROM principal.
+    PathNotFound(String),
+    /// O File ID pertence a outro token guest ou outra sessão NitroFS.
+    ForeignArchiveFileId,
     /// Ainda existem objetos FSFile abertos.
     OpenFilesRemain {
         /// Quantidade de FSFile com arquivos abertos.
@@ -110,6 +114,8 @@ impl Error for NitroFsArchiveSessionError {
             | Self::NotInitialized
             | Self::MainRomNotRegistered
             | Self::MainRomAlreadyRegistered
+            | Self::ForeignArchiveFileId
+            | Self::PathNotFound(_)
             | Self::OpenFilesRemain { .. }
             | Self::TablesStillLoaded
             | Self::ArchiveLeasesRemain { .. }
@@ -150,6 +156,34 @@ pub struct NitroFsArchiveSession<'reader, R> {
     main_rom_token: Option<GuestArchiveToken>,
     file_lifetime_lease: Mutex<Option<FsArchiveLease>>,
     main_arena_table_reservation: Option<OsArenaAllocation>,
+}
+
+/// FSFileID validado, associado ao archive ROM e à sessão que o resolveu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NitroFsArchiveFileId {
+    session_key: NitroFsSessionKey,
+    archive_token: GuestArchiveToken,
+    file_id: u16,
+}
+
+impl NitroFsArchiveFileId {
+    /// Token guest FSArchive que o wire FSFileID deve carregar.
+    #[must_use]
+    pub const fn archive_token(self) -> GuestArchiveToken {
+        self.archive_token
+    }
+
+    /// Identificador da entrada FAT resolvida pelo FNT.
+    #[must_use]
+    pub const fn file_id(self) -> u16 {
+        self.file_id
+    }
+
+    /// Chave da sessão que emitiu este identificador.
+    #[must_use]
+    pub const fn session_key(self) -> NitroFsSessionKey {
+        self.session_key
+    }
 }
 
 /// Visão FAT/FNT que mantém o archive ROM vivo enquanto os slices estiverem em uso.
@@ -249,6 +283,49 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
             .main_rom_token
             .ok_or(NitroFsArchiveSessionError::MainRomNotRegistered)?;
         Ok(self.archives.resolve(token)?)
+    }
+
+    /// Converte caminho NitroFS em um FSFileID associado ao archive ROM desta sessão.
+    ///
+    /// A consulta usa a tabela FNT já validada. O identificador resultante
+    /// carrega token guest e chave de sessão; não contém ponteiro hospedeiro.
+    pub fn convert_path_to_file_id(
+        &self,
+        path: &str,
+    ) -> Result<NitroFsArchiveFileId, NitroFsArchiveSessionError> {
+        let lease = self.acquire_main_rom()?;
+        let binding = lease.binding();
+        let file_id = self
+            .runtime
+            .files()
+            .file_id_by_path(path)
+            .ok_or_else(|| NitroFsArchiveSessionError::PathNotFound(path.to_owned()))?;
+        Ok(NitroFsArchiveFileId {
+            session_key: self.session_key,
+            archive_token: binding.guest_token(),
+            file_id,
+        })
+    }
+
+    /// Abre um FSFile já inicializado usando um FSFileID desta sessão.
+    ///
+    /// Rejeita IDs criados por outra sessão ou associados a outro archive antes
+    /// de adquirir o handle de arquivo. A closure mantém a lease enquanto a
+    /// operação associa o handle persistente ao FSFile.
+    pub fn open_main_rom_file_id(
+        &self,
+        address: FsFileAddress,
+        file_id: NitroFsArchiveFileId,
+    ) -> Result<(), NitroFsArchiveSessionError> {
+        if file_id.session_key != self.session_key {
+            return Err(NitroFsArchiveSessionError::ForeignArchiveFileId);
+        }
+        let binding = self.main_rom_binding()?;
+        if file_id.archive_token != binding.guest_token() {
+            return Err(NitroFsArchiveSessionError::ForeignArchiveFileId);
+        }
+        self.with_files(|files| files.open_rom_file_id(address, file_id.file_id))??;
+        Ok(())
     }
 
     /// Adquire um lease explícito para uma operação que usa o archive ROM.
@@ -644,6 +721,67 @@ mod tests {
         assert!(matches!(
             registry.resolve(token),
             Err(FsArchiveRegistryError::ArchiveNotRegistered)
+        ));
+    }
+
+    #[test]
+    fn converts_path_to_session_bound_file_id_and_opens_that_id() {
+        let (mut session, registry) = session();
+        let token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let file = FsFileAddress::new(0x0300_4000).unwrap();
+
+        session.init(1).unwrap();
+        let binding = session.register_main_rom(token).unwrap();
+        let id = session
+            .convert_path_to_file_id("ROM:/A.B")
+            .expect("converter caminho pelo FNT");
+
+        assert_eq!(id.archive_token(), token);
+        assert_eq!(id.session_key(), session.session_key());
+        assert_eq!(id.file_id(), 0);
+        assert_eq!(session.convert_path_to_file_id("ROM:/MISSING").unwrap_err().to_string(),
+            "caminho não encontrado no FNT do ROM: ROM:/MISSING");
+
+        session
+            .with_files(|files| files.init_file(file).unwrap())
+            .unwrap();
+        session
+            .open_main_rom_file_id(file, id)
+            .expect("abrir pelo FSFileID validado");
+        session
+            .with_files(|files| {
+                let mut bytes = [0; 4];
+                assert_eq!(files.read_file(file, &mut bytes, 4).unwrap(), 4);
+                assert_eq!(&bytes, b"DATA");
+                files.close_file(file).unwrap();
+            })
+            .unwrap();
+
+        assert_eq!(session.unregister_main_rom().unwrap(), binding);
+        assert!(matches!(
+            registry.resolve(token),
+            Err(FsArchiveRegistryError::ArchiveNotRegistered)
+        ));
+    }
+
+    #[test]
+    fn rejects_file_ids_from_another_archive_session() {
+        let (mut first, _) = session();
+        let (second, _) = session();
+        let first_token = GuestArchiveToken::new(0x0200_1000).unwrap();
+        let second_token = GuestArchiveToken::new(0x0200_2000).unwrap();
+        let file = FsFileAddress::new(0x0300_5000).unwrap();
+
+        first.init(1).unwrap();
+        first.register_main_rom(first_token).unwrap();
+        let id = first.convert_path_to_file_id("A.B").unwrap();
+
+        second.init(1).unwrap();
+        second.register_main_rom(second_token).unwrap();
+
+        assert!(matches!(
+            second.open_main_rom_file_id(file, id),
+            Err(NitroFsArchiveSessionError::ForeignArchiveFileId)
         ));
     }
 
