@@ -26,7 +26,9 @@ Módulo: `arkeon_engine::nitro_fs_archive_registry`.
 
 `acquire(token)` devolve um lease. A futura ponte C/runtime deve manter esse lease durante a vida de cada arquivo aberto ou operação que dependa do archive.
 
-`unregister_main_rom(token, session_key)` remove o binding apenas quando a chave confere e não existem leases ativos. A chamada não libera Main Arena, não fecha arquivos automaticamente e não destrói o backend NitroFS.
+`unregister_main_rom(token, session_key)` remove o binding lógico apenas quando a chave confere e não existem leases ativos. A chamada não altera memória guest.
+
+Na sessão composta, `register_main_rom_wire(token, memory)` registra o binding e grava em uma região `GuestMemoryMap` um FSArchive zerado com nome `rom` e flag `REGISTER`. Se o intervalo guest for inválido, o binding recém-criado é removido. `unregister_main_rom_wire(memory)` valida a estrutura, exige ausência de arquivos/leases/tabelas em uso, limpa nome/links/flag e remove o binding; se o registry recusar a remoção, restaura o wire anterior. Nenhuma dessas operações reserva Main Arena ou implementa a lista global interna do NitroSDK.
 
 ### Garantias
 
@@ -74,7 +76,7 @@ Essa fatia fornece a representação e conversão Rust↔wire, não exporta aind
 
 ## O que ainda não está conectado
 
-O registry está associado ao `NitroFsArchiveSession` e a sessão já emite IDs Rust de caminho/FAT vinculados ao token guest, à chave e à geração do registro. A estrutura wire de `FSArchive` agora está declarada separadamente nos modelos C e Rust do Arkeon. Ela preserva a ordem do perfil NitroSDK fixado, mas mantém ponteiros e callbacks como tokens u32. Essa declaração não instancia nem inicializa um archive e não substitui o registry de identidade.
+O registry está associado ao `NitroFsArchiveSession` e a sessão já emite IDs Rust de caminho/FAT vinculados ao token guest, à chave e à geração do registro. A estrutura wire de `FSArchive` está declarada separadamente nos modelos C e Rust do Arkeon. Ela preserva a ordem do perfil NitroSDK fixado, mas mantém ponteiros e callbacks como tokens u32. O método `register_main_rom_wire` grava uma representação inicial `rom`/REGISTER em uma região guest previamente mapeada e associa o token ao registry; `unregister_main_rom_wire` limpa esse estado e remove o binding quando não há consumidores ativos.
 
 ### Layout wire de FSArchive no NitroSDK fixado
 
@@ -114,7 +116,7 @@ No caminho ROM original, leitura usa o mecanismo assíncrono do cartão e escrit
 
 Ainda faltam:
 
-1. Implementar no runtime a sequência de `FS_InitArchive`/registro/`FS_LoadArchive` para o archive guest `rom`, escolher seu endereço no mapa de memória e preencher FAT/FNT, callbacks hospedeiros e flags sem simular operações concluídas.
+1. Ligar a inicialização wire existente à alocação/planejamento de memória guest do runtime e implementar a etapa equivalente a `FS_LoadArchive`: preencher base, offsets/tamanhos FAT/FNT e callbacks hospedeiros reais. O wire atual fica apenas no estado REGISTER, sem LOADED.
 2. Ligar `FSFile.arc` e `FSFileID.arc` recebidos na borda C ao registry/lease; o wire `FSFileID` e a validação Rust do par já existem, mas nenhum símbolo C faz essa resolução ainda.
 3. Refletir os campos inline/status do wire FSFile sem expor ponteiros host.
 4. Exportar `FS_ConvertPathToFileID`/`FS_OpenFileFast` na ABI C usando o wire já definido e implementar `FS_OpenFileDirect` com resolução de archive; o suporte Rust atual é apenas File ID do ROM principal e janela contida numa única entrada FAT.
