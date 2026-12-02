@@ -91,9 +91,7 @@ impl Display for AlarmError {
             Self::DeadlineOverflow => {
                 formatter.write_str("alarm deadline exceeds the u64 tick range")
             }
-            Self::IdentifierExhausted => {
-                formatter.write_str("alarm identifiers are exhausted")
-            }
+            Self::IdentifierExhausted => formatter.write_str("alarm identifiers are exhausted"),
         }
     }
 }
@@ -149,11 +147,7 @@ impl AlarmQueue {
     ///
     /// Um atraso zero é permitido e vence na próxima consulta feita no mesmo
     /// tick ou em um tick posterior.
-    pub fn schedule_once_after(
-        &mut self,
-        now: u64,
-        delay: u64,
-    ) -> Result<AlarmId, AlarmError> {
+    pub fn schedule_once_after(&mut self, now: u64, delay: u64) -> Result<AlarmId, AlarmError> {
         let deadline = now.checked_add(delay).ok_or(AlarmError::DeadlineOverflow)?;
         self.schedule_once_at(deadline)
     }
@@ -184,11 +178,7 @@ impl AlarmQueue {
         self.schedule_repeating_at(first_deadline, period)
     }
 
-    fn insert(
-        &mut self,
-        deadline: u64,
-        period: Option<NonZeroU64>,
-    ) -> Result<AlarmId, AlarmError> {
+    fn insert(&mut self, deadline: u64, period: Option<NonZeroU64>) -> Result<AlarmId, AlarmError> {
         let id = AlarmId(self.next_id);
         let next_id = self
             .next_id
@@ -396,11 +386,7 @@ mod tests {
         );
         assert_eq!(queue.len(), 0);
         assert_eq!(
-            queue.schedule_repeating_after(
-                u64::MAX - 1,
-                2,
-                NonZeroU64::new(1).unwrap()
-            ),
+            queue.schedule_repeating_after(u64::MAX - 1, 2, NonZeroU64::new(1).unwrap()),
             Err(AlarmError::DeadlineOverflow)
         );
         assert_eq!(queue.len(), 0);
