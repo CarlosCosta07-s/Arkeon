@@ -89,9 +89,21 @@ Links para os arquivos do SDK na revisão fixada:
 
 O Arkeon não copia essas implementações. Esses comportamentos definem os contratos que a implementação própria ainda precisa cobrir: autenticação condicional, armazenamento virtual de imagem, BSS, BLZ na região RAM, caches, callbacks estáticos, destrutores e espera assíncrona.
 
+## Preflight do layout de imagem
+
+Depois de ler/expandir o payload, `NdsOverlayPayload::validate_image_layout()` verifica:
+- a quantidade de bytes é exatamente `ram_size`;
+- `sinit_init` e `sinit_init_end` são ambos zero (lista vazia) ou ambos formam uma faixa ordenada dentro da imagem inicializada;
+- os endereços da faixa estática têm alinhamento de quatro bytes;
+- a faixa BSS é calculada como offsets `ram_size..ram_size+bss_size`.
+
+O resultado `NdsOverlayImagePlan` contém os bytes de imagem e offsets relativos para BSS e inicializadores. É apenas um plano de preflight: nenhum endereço é desreferenciado, nenhuma RAM é alocada, nenhum BSS é limpo e nenhum callback é invocado. A flag `requires_authentication` é propagada ao plano para que a camada de runtime possa aplicar a política AUTH/HMAC apropriada antes da utilização.
+
+Testes sintéticos cobrem tamanho correto/incorreto, BSS, faixa de inicializadores estáticos vazia/válida, endereços fora da imagem e desalinhamento.
+
 ## Limites desta etapa
 
-A preparação de bytes **não**:
+O preflight de layout **não**:
 - calcula nem verifica o HMAC exigido pela flag AUTH em perfis MultiBoot;
 - copia o segmento para RAM nem limpa BSS;
 - aplica as regiões de inicialização estática;
