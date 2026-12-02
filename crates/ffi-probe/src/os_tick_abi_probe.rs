@@ -237,8 +237,8 @@ mod tests {
         OS_IE_V_BLANK, clear_host_irq_check_flags, host_irq_clear_wait_call_count,
         pending_host_irq_check_flags, signal_host_irq_check_flag,
     };
-    use std::sync::mpsc;
     use std::sync::Mutex;
+    use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
 
