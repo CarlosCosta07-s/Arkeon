@@ -1019,19 +1019,24 @@ mod tests {
         let directory = TestDirectory::new();
         let store = SettingsStore::new(directory.file());
 
-        let valid = ApplicationSettings::default();
-        store.save(&valid).expect("gravar arquivo válido");
+        let first_generation = ApplicationSettings::default();
+        store.save(&first_generation).expect("gravar primeira geração");
+
+        let mut second_generation = first_generation.clone();
+        second_generation.audio.master_volume_percent = 65;
+        store.save(&second_generation).expect("gravar segunda geração");
+
         fs::write(store.path(), "arquivo corrompido").expect("corromper arquivo principal");
 
-        let mut next = valid.clone();
-        next.audio.master_volume_percent = 45;
-        store.save(&next).expect("gravar nova geração");
+        let mut third_generation = second_generation.clone();
+        third_generation.audio.master_volume_percent = 45;
+        store.save(&third_generation).expect("gravar terceira geração");
 
         let (backup, _) = decode_settings(
             &fs::read_to_string(store.backup_path()).expect("ler backup preservado")
         ).expect("backup ainda válido");
-        assert_eq!(backup, valid);
-        assert_eq!(store.load_or_default().settings, next);
+        assert_eq!(backup, first_generation);
+        assert_eq!(store.load_or_default().settings, third_generation);
     }
 
     #[test]
