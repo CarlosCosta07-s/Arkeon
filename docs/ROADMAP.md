@@ -78,7 +78,7 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Implementar polling de overflow Timer 3 sobre a mesma origem monotônica da ABI C; manter um evento pendente enquanto IE/IME bloqueiam a entrega e coalescer overflows adicionais.
 - [ ] Integrar o polling ao loop de eventos da janela/plataforma e definir a política de pausa/retomada; ainda não existe uma janela nem um produtor em background.
 - [ ] Definir o ponto de despacho do scheduler, política de callbacks/reentrância e integração com os serviços de mods; não atribuir a fila a uma API do NitroSDK sem uso confirmado.
-- [ ] Serviços de arquivos e acesso aos dados locais.
+- [ ] Serviço de arquivos hospedeiro (`arkeon_engine::host_fs`) adicionado sobre NitroFS com caminho/FAT/intervalo, leitura parcial, seek e arquivos em memória; escrita limitada a buffer temporário. **Ainda não é o FS do NitroSDK:** ABI `FSFile`, medição do layout Platinum, `FS_Init`/tabelas, semântica Nitro de seek, handles isolados por sessão, assíncrono/overlays e integração ao loop/heap continuam pendentes. Ver `docs/HOST_FILE_SYSTEM_AUDIT.md`.
 - [ ] Interrupções, IPC e estados necessários para o caminho de boot.
 - [ ] Stubs explícitos para símbolos ainda não integrados; nenhum stub pode simular sucesso.
 - [x] Compilar e testar `src/coins.c` do upstream no host, isolado em crate Rust/C com shim Nitro mínima.
