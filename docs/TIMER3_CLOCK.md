@@ -44,9 +44,9 @@ O crate `arkeon-ffi-probe` compila a fixture C independente em `src/timer3_abi_p
 - registro do handler Timer 3 e habilitação da máscara IE pelo `Timer_Start` C;
 - avanço monotônico do timestamp retornado por C, reinício do epoch e igualdade das conversões C com os métodos Rust para valores comuns e extremos.
 
-A composição high/low continua sendo uma fixture sintética original baseada na expressão visível em `CalculateCurrentTimestamp`; ela não importa headers nem binários do NitroSDK. A ponte `timer3_ffi`, por sua vez, expõe as assinaturas de `include/timer.h` e registra o callback Timer 3 na tabela de IRQ host. A fixture confirma a ligação C/Rust e seus efeitos lógicos, mas não lê registradores reais nem instala IRQ física.
+A composição high/low continua sendo uma fixture sintética original baseada na expressão visível em `CalculateCurrentTimestamp`; ela não importa headers nem binários do NitroSDK. A ponte `timer3_ffi` expõe as assinaturas de `include/timer.h` e registra a callback Timer 3 na tabela de IRQ host. A fixture confirma a ligação C/Rust e seus efeitos lógicos, mas não lê registradores reais nem instala IRQ física.
 
-As macros do SDK para conversão de ticks são documentadas como macros com cálculo interno de 64 bits nas variantes sem sufixo `32`, mas a fórmula exata/ordem de operações precisa ser confirmada a partir dos headers/compilador de referência antes de substituir as conversões host ou afirmar equivalência binária. Portanto, os métodos host de conversão permanecem aproximações matemáticas documentadas, não um contrato NitroSDK confirmado.
+O NitroSDK documenta as variantes sem sufixo `32` como operações com cálculo interno de 64 bits. O host usa intermediário de 128 bits e saturação, portanto não promete o mesmo comportamento de overflow em entradas extremas; para valores dentro da faixa normal, a conversão segue a razão documentada do clock e é verificada entre C e Rust.
 
 ## Testes
 
@@ -59,7 +59,8 @@ A suíte cobre:
 - reinício que zera low e high;
 - rejeição de amostra regressiva sem perder o timestamp anterior;
 - reset que exige novo início;
-- limites de conversão próximos de um segundo.
+- limites de conversão próximos de um segundo;
+- ABI C para início, leitura de timestamp e conversões, com monotonicidade, reinício e registro de handler verificados pela fixture.
 
 ## Limites explícitos
 
@@ -67,9 +68,7 @@ O modelo usa tempo monotônico do host para calcular o valor lógico; não cria 
 
 Ainda faltam:
 
-1. probe de referência para a fórmula/ordem de operações e arredondamento das macros de conversão do SDK;
-2. produtor de eventos Timer 3 da plataforma hospedeira, ligado ao dispatcher e ao ciclo de vida (pausa/retomada);
-3. integração do produtor real de IRQ Timer 3 e comparação com execuções reais/fixtures do hardware;
-4. validação da origem e da semântica durante pausa/retomada no ciclo de vida real do jogo.
+1. produtor de eventos Timer 3 da plataforma hospedeira, ligado ao dispatcher e ao ciclo de vida (pausa/retomada);
+2. comparação com execuções reais/fixtures do hardware, incluindo o momento de overflow e o efeito de pausar/retomar.
 
 Nenhuma ROM, firmware, save ou dado extraído é necessário para estes testes.
