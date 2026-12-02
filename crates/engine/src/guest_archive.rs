@@ -108,8 +108,8 @@ fn validate_archive_address(address: GuestAddress) -> Result<(), GuestArchiveAcc
 #[cfg(test)]
 mod tests {
     use arkeon_pokeplatinum::{
-        FS_ARCHIVE_FLAG_LOADED, FS_ARCHIVE_FLAG_REGISTER, FsArchiveNameWire,
-        FsArchivePointerWire, FsArchiveWire,
+        FS_ARCHIVE_FLAG_LOADED, FS_ARCHIVE_FLAG_REGISTER, FsArchiveNameWire, FsArchivePointerWire,
+        FsArchiveWire,
     };
 
     use crate::guest_memory::{GuestAddress, GuestMemoryError, GuestMemoryMap};
