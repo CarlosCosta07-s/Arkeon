@@ -357,8 +357,7 @@ impl Error for GameRuntimeError {
 mod tests {
     use super::{
         CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
-        InvalidTransition,
-        OsTickClockError,
+        InvalidTransition, OsTickClockError,
     };
     use arkeon_pokeplatinum::{PlayerSaveView, PlayerSaveViewError, player_save_layout};
 
