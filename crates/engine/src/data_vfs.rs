@@ -4,8 +4,8 @@
 //! camadas de mods em ordem de prioridade (a última vence), depois a raiz de
 //! dados extraídos. O chamador mantém o NitroFS original como fallback.
 //!
-//! Cada raiz de mod pode conter um manifesto opcional \`arkeon.mod\` com
-//! \`name = "..." \` e \`priority = inteiro\`. Este formato é próprio do Arkeon.
+//! Cada raiz de mod pode conter um manifesto opcional `arkeon.mod` com
+//! `name = "..." ` e `priority = inteiro`. Este formato é próprio do Arkeon.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -125,7 +125,7 @@ impl DataVfs {
 
     /// Adiciona uma raiz de mod. A ordem de montagem é preservada em empates.
     ///
-    /// O manifesto \`arkeon.mod\` é opcional. Sem ele, o nome vem do diretório e
+    /// O manifesto `arkeon.mod` é opcional. Sem ele, o nome vem do diretório e
     /// a prioridade é zero. Prioridade maior vence; em igualdade, a raiz
     /// adicionada por último vence.
     pub fn add_mod_root(&mut self, root: impl AsRef<Path>) -> Result<(), DataVfsError> {
@@ -162,8 +162,8 @@ impl DataVfs {
     /// Abre um arquivo na camada de maior precedência, se existir.
     ///
     /// Diretórios não são tratados como arquivos. O caminho é normalizado com
-    /// as mesmas regras usadas pelo FNT NitroFS: prefixo opcional \`rom:\`,
-    /// segmentos \`.\` e \`..\` sem escape da raiz e comparação ASCII sem caixa.
+    /// as mesmas regras usadas pelo FNT NitroFS: prefixo opcional `rom:`,
+    /// segmentos `.` e `..` sem escape da raiz e comparação ASCII sem caixa.
     pub fn open_file(&self, path: &str) -> Result<Option<File>, DataVfsError> {
         let Some(relative) = normalize_nitrofs_path(path) else {
             return Err(DataVfsError::InvalidNitroPath(path.to_owned()));
@@ -211,13 +211,20 @@ fn read_mod_manifest(
         .unwrap_or("mod")
         .to_owned();
 
-    let text = match fs::read_to_string(manifest_path) {
-        Ok(text) => text,
+    let canonical_manifest = match fs::canonicalize(manifest_path) {
+        Ok(path) => path,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok((fallback_name, 0));
         }
         Err(error) => return Err(error.into()),
     };
+    if !canonical_manifest.starts_with(root) {
+        return Err(DataVfsError::PathEscapesRoot {
+            path: canonical_manifest,
+        });
+    }
+
+    let text = fs::read_to_string(canonical_manifest)?;
 
     let mut name = None;
     let mut priority = None;
