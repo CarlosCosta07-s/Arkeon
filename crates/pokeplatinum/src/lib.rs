@@ -285,6 +285,258 @@ impl FsArchiveWire {
     }
 }
 
+/// Bit de estado BUSY do FSFile.
+pub const FS_FILE_STATUS_BUSY: u32 = 0x0000_0001;
+/// Bit de cancelamento pendente do FSFile.
+pub const FS_FILE_STATUS_CANCEL: u32 = 0x0000_0002;
+/// Bit que indica execução síncrona.
+pub const FS_FILE_STATUS_SYNC: u32 = 0x0000_0004;
+/// Bit que indica execução assíncrona.
+pub const FS_FILE_STATUS_ASYNC: u32 = 0x0000_0008;
+/// Bit que identifica um arquivo aberto.
+pub const FS_FILE_STATUS_IS_FILE: u32 = 0x0000_0010;
+/// Bit que identifica um diretório aberto.
+pub const FS_FILE_STATUS_IS_DIR: u32 = 0x0000_0020;
+/// Bit que indica uma operação em andamento.
+pub const FS_FILE_STATUS_OPERATING: u32 = 0x0000_0040;
+/// Código de sucesso usado pelo NitroSDK em FSFile.error.
+pub const FS_FILE_RESULT_SUCCESS: u32 = 0;
+
+/// Tamanho wire de FSFile no perfil NitroSDK usado por Platinum.
+pub const FS_FILE_WIRE_SIZE: usize = 0x48;
+
+/// Links guest prev/next que encadeiam um FSFile ao archive.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct FsFileLinkWire {
+    /// Token guest do arquivo anterior.
+    pub prev: u32,
+    /// Token guest do arquivo seguinte.
+    pub next: u32,
+}
+
+/// Fila guest de threads associada ao FSFile.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct FsFileThreadQueueWire {
+    /// Token guest do primeiro elemento da fila.
+    pub head: u32,
+    /// Token guest do último elemento da fila.
+    pub tail: u32,
+}
+
+/// Quatro palavras que ocupam a união de propriedades do FSFile.
+///
+/// Para arquivos, as palavras são own_id, top, bottom e position.
+/// Para diretórios, os mesmos bytes pertencem ao modelo FSDirPos + parent;
+/// mantenha-os opacos enquanto o status não indicar um arquivo.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct FsFilePropertiesWire {
+    /// Primeira palavra da união (own_id para arquivos).
+    pub word0: u32,
+    /// Segunda palavra da união (top para arquivos).
+    pub word1: u32,
+    /// Terceira palavra da união (bottom para arquivos).
+    pub word2: u32,
+    /// Quarta palavra da união (position para arquivos).
+    pub word3: u32,
+}
+
+impl FsFilePropertiesWire {
+    /// Comprimento do arquivo calculado pelo helper inline do NitroSDK.
+    #[must_use]
+    pub const fn file_length(self) -> u32 {
+        self.word2.wrapping_sub(self.word1)
+    }
+
+    /// Posição relativa ao início do arquivo, conforme FS_GetPosition.
+    #[must_use]
+    pub const fn file_position(self) -> u32 {
+        self.word3.wrapping_sub(self.word1)
+    }
+}
+
+/// Seis palavras que ocupam a união de argumentos de comando do FSFile.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct FsFileArgumentsWire {
+    /// Argumentos e tokens guest preservados sem interpretação.
+    pub words: [u32; 6],
+}
+
+/// Modelo wire de 0x48 bytes do FSFile original de Platinum.
+///
+/// Todos os campos que representam ponteiros, callbacks ou endereços guest
+/// permanecem u32. Este tipo não converte nem desreferencia tokens host.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct FsFileWire {
+    /// Links na lista de arquivos do archive.
+    pub link: FsFileLinkWire,
+    /// Token guest do FSArchive anexado.
+    pub arc: u32,
+    /// Flags de estado do arquivo.
+    pub stat: u32,
+    /// Tipo de comando atual.
+    pub command: u32,
+    /// Código de resultado da última operação.
+    pub error: u32,
+    /// Fila de espera do objeto.
+    pub queue: FsFileThreadQueueWire,
+    /// Propriedades de arquivo ou diretório.
+    pub prop: FsFilePropertiesWire,
+    /// Argumentos do comando em andamento.
+    pub arg: FsFileArgumentsWire,
+}
+
+impl FsFileWire {
+    /// Codifica os 0x48 bytes do objeto em little-endian.
+    #[must_use]
+    pub fn encode(&self) -> [u8; FS_FILE_WIRE_SIZE] {
+        let mut bytes = [0_u8; FS_FILE_WIRE_SIZE];
+        Self::write_u32_at(&mut bytes, 0x00, self.link.prev);
+        Self::write_u32_at(&mut bytes, 0x04, self.link.next);
+        Self::write_u32_at(&mut bytes, 0x08, self.arc);
+        Self::write_u32_at(&mut bytes, 0x0C, self.stat);
+        Self::write_u32_at(&mut bytes, 0x10, self.command);
+        Self::write_u32_at(&mut bytes, 0x14, self.error);
+        Self::write_u32_at(&mut bytes, 0x18, self.queue.head);
+        Self::write_u32_at(&mut bytes, 0x1C, self.queue.tail);
+        Self::write_u32_at(&mut bytes, 0x20, self.prop.word0);
+        Self::write_u32_at(&mut bytes, 0x24, self.prop.word1);
+        Self::write_u32_at(&mut bytes, 0x28, self.prop.word2);
+        Self::write_u32_at(&mut bytes, 0x2C, self.prop.word3);
+        for (index, value) in self.arg.words.iter().copied().enumerate() {
+            Self::write_u32_at(&mut bytes, 0x30 + index * 4, value);
+        }
+        bytes
+    }
+
+    /// Decodifica os primeiros 0x48 bytes de uma região wire.
+    ///
+    /// Bytes adicionais são ignorados. Endereços e callbacks permanecem
+    /// valores u32 e nunca são reinterpretados como ponteiros host.
+    pub fn decode(bytes: &[u8]) -> Result<Self, FsFileWireError> {
+        if bytes.len() < FS_FILE_WIRE_SIZE {
+            return Err(FsFileWireError::BufferTooSmall {
+                required: FS_FILE_WIRE_SIZE,
+                available: bytes.len(),
+            });
+        }
+
+        Ok(Self {
+            link: FsFileLinkWire {
+                prev: Self::read_u32_at(bytes, 0x00),
+                next: Self::read_u32_at(bytes, 0x04),
+            },
+            arc: Self::read_u32_at(bytes, 0x08),
+            stat: Self::read_u32_at(bytes, 0x0C),
+            command: Self::read_u32_at(bytes, 0x10),
+            error: Self::read_u32_at(bytes, 0x14),
+            queue: FsFileThreadQueueWire {
+                head: Self::read_u32_at(bytes, 0x18),
+                tail: Self::read_u32_at(bytes, 0x1C),
+            },
+            prop: FsFilePropertiesWire {
+                word0: Self::read_u32_at(bytes, 0x20),
+                word1: Self::read_u32_at(bytes, 0x24),
+                word2: Self::read_u32_at(bytes, 0x28),
+                word3: Self::read_u32_at(bytes, 0x2C),
+            },
+            arg: FsFileArgumentsWire {
+                words: std::array::from_fn(|index| {
+                    Self::read_u32_at(bytes, 0x30 + index * 4)
+                }),
+            },
+        })
+    }
+
+    fn write_u32_at(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn read_u32_at(bytes: &[u8], offset: usize) -> u32 {
+        u32::from_le_bytes([
+            bytes[offset],
+            bytes[offset + 1],
+            bytes[offset + 2],
+            bytes[offset + 3],
+        ])
+    }
+}
+
+/// Falhas ao decodificar um objeto FSFile incompleto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FsFileWireError {
+    /// O buffer não contém o objeto wire completo.
+    BufferTooSmall {
+        /// Quantidade mínima necessária.
+        required: usize,
+        /// Capacidade fornecida.
+        available: usize,
+    },
+}
+
+impl Display for FsFileWireError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BufferTooSmall {
+                required,
+                available,
+            } => write!(
+                formatter,
+                "buffer FSFile tem {available} bytes; são necessários {required}"
+            ),
+        }
+    }
+}
+
+impl Error for FsFileWireError {}
+
+/// Offsets e dimensões do FSFile medidos pelo compilador C da fixture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FsFileWireLayoutInfo {
+    /// Tamanho da estrutura em bytes.
+    pub size: usize,
+    /// Alinhamento da estrutura em bytes.
+    pub alignment: usize,
+    /// Offset dos links prev/next.
+    pub link_offset: usize,
+    /// Offset do token FSArchive.
+    pub archive_offset: usize,
+    /// Offset das flags de estado.
+    pub status_offset: usize,
+    /// Offset do comando.
+    pub command_offset: usize,
+    /// Offset do resultado.
+    pub result_offset: usize,
+    /// Offset da fila de espera.
+    pub queue_offset: usize,
+    /// Offset da união de propriedades.
+    pub properties_offset: usize,
+    /// Offset da união de argumentos.
+    pub arguments_offset: usize,
+}
+
+/// Consulta o layout wire de FSFile medido em C, sem receber ponteiros guest.
+#[must_use]
+pub fn fs_file_wire_layout() -> FsFileWireLayoutInfo {
+    let values = ffi::fs_file_wire_layout();
+    FsFileWireLayoutInfo {
+        size: values[0],
+        alignment: values[1],
+        link_offset: values[2],
+        archive_offset: values[3],
+        status_offset: values[4],
+        command_offset: values[5],
+        result_offset: values[6],
+        queue_offset: values[7],
+        properties_offset: values[8],
+        arguments_offset: values[9],
+    }
+}
+
 /// Resultados dos helpers inline Nitro FS avaliados pelo probe C do Arkeon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FsFileInlineState {
@@ -1511,6 +1763,17 @@ mod ffi {
             error: u32,
             results: *mut u32,
         );
+        fn Arkeon_FSFile_Layout(values: *mut usize);
+    }
+
+    pub(super) fn fs_file_wire_layout() -> [usize; 10] {
+        let mut values = [0_usize; 10];
+
+        // SAFETY: a fixture C grava exatamente dez valores size_t no array
+        // exclusivo fornecido; não recebe nem desreferencia endereços guest.
+        unsafe { Arkeon_FSFile_Layout(values.as_mut_ptr()) };
+
+        values
     }
 
     pub(super) fn fs_file_inline_state(
@@ -1771,6 +2034,103 @@ mod tests {
             Err(FsArchiveWireError::BufferTooSmall {
                 required: FS_ARCHIVE_WIRE_SIZE,
                 available: FS_ARCHIVE_WIRE_SIZE - 1,
+            })
+        );
+    }
+
+    #[test]
+    fn fsfile_wire_layout_matches_the_c_host_probe() {
+        use std::mem::{align_of, offset_of, size_of};
+
+        use super::{
+            FsFileArgumentsWire, FsFileLinkWire, FsFilePropertiesWire,
+            FsFileThreadQueueWire, FsFileWire, FS_FILE_WIRE_SIZE, fs_file_wire_layout,
+        };
+
+        let c = fs_file_wire_layout();
+        assert_eq!(c.size, size_of::<FsFileWire>());
+        assert_eq!(c.alignment, align_of::<FsFileWire>());
+        assert_eq!(c.link_offset, offset_of!(FsFileWire, link));
+        assert_eq!(c.archive_offset, offset_of!(FsFileWire, arc));
+        assert_eq!(c.status_offset, offset_of!(FsFileWire, stat));
+        assert_eq!(c.command_offset, offset_of!(FsFileWire, command));
+        assert_eq!(c.result_offset, offset_of!(FsFileWire, error));
+        assert_eq!(c.queue_offset, offset_of!(FsFileWire, queue));
+        assert_eq!(c.properties_offset, offset_of!(FsFileWire, prop));
+        assert_eq!(c.arguments_offset, offset_of!(FsFileWire, arg));
+
+        assert_eq!(size_of::<FsFileLinkWire>(), 8);
+        assert_eq!(size_of::<FsFileThreadQueueWire>(), 8);
+        assert_eq!(size_of::<FsFilePropertiesWire>(), 16);
+        assert_eq!(size_of::<FsFileArgumentsWire>(), 24);
+        assert_eq!(size_of::<FsFileWire>(), FS_FILE_WIRE_SIZE);
+        assert_eq!(align_of::<FsFileWire>(), 4);
+        assert_eq!(offset_of!(FsFileWire, link), 0x00);
+        assert_eq!(offset_of!(FsFileWire, arc), 0x08);
+        assert_eq!(offset_of!(FsFileWire, stat), 0x0C);
+        assert_eq!(offset_of!(FsFileWire, command), 0x10);
+        assert_eq!(offset_of!(FsFileWire, error), 0x14);
+        assert_eq!(offset_of!(FsFileWire, queue), 0x18);
+        assert_eq!(offset_of!(FsFileWire, prop), 0x20);
+        assert_eq!(offset_of!(FsFileWire, arg), 0x30);
+    }
+
+    #[test]
+    fn fsfile_wire_encoding_round_trips_guest_tokens_and_file_state() {
+        use super::{
+            FsFileArgumentsWire, FsFileLinkWire, FsFilePropertiesWire,
+            FsFileThreadQueueWire, FsFileWire, FS_FILE_STATUS_IS_FILE,
+        };
+
+        let wire = FsFileWire {
+            link: FsFileLinkWire {
+                prev: 0x0200_1000,
+                next: 0x0200_2000,
+            },
+            arc: 0x0200_3000,
+            stat: FS_FILE_STATUS_IS_FILE,
+            command: 7,
+            error: super::FS_FILE_RESULT_SUCCESS,
+            queue: FsFileThreadQueueWire {
+                head: 0x0200_4000,
+                tail: 0x0200_5000,
+            },
+            prop: FsFilePropertiesWire {
+                word0: 42,
+                word1: 0x0200_6000,
+                word2: 0x0200_6100,
+                word3: 0x0200_6020,
+            },
+            arg: FsFileArgumentsWire {
+                words: [0x0200_7000, 16, 16, 0, 0, 0xA5A5_5A5A],
+            },
+        };
+
+        let bytes = wire.encode();
+        assert_eq!(bytes.len(), super::FS_FILE_WIRE_SIZE);
+        assert_eq!(
+            u32::from_le_bytes(bytes[0x08..0x0C].try_into().unwrap()),
+            0x0200_3000
+        );
+        assert_eq!(
+            u32::from_le_bytes(bytes[0x30..0x34].try_into().unwrap()),
+            0x0200_7000
+        );
+        let decoded = FsFileWire::decode(&bytes).expect("FSFile wire completo");
+        assert_eq!(decoded, wire);
+        assert_eq!(decoded.prop.file_length(), 0x100);
+        assert_eq!(decoded.prop.file_position(), 0x20);
+    }
+
+    #[test]
+    fn fsfile_wire_decode_rejects_truncated_buffers() {
+        use super::{FsFileWire, FsFileWireError, FS_FILE_WIRE_SIZE};
+
+        assert_eq!(
+            FsFileWire::decode(&[0_u8; FS_FILE_WIRE_SIZE - 1]),
+            Err(FsFileWireError::BufferTooSmall {
+                required: FS_FILE_WIRE_SIZE,
+                available: FS_FILE_WIRE_SIZE - 1,
             })
         );
     }
