@@ -454,7 +454,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
         self.main_rom_token = None;
         Ok(binding)
     }
-}}
+}
 
 #[cfg(test)]
 mod tests {
