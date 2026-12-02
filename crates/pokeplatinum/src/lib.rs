@@ -136,6 +136,155 @@ pub struct FsArchiveWire {
     pub proc_flag: u32,
 }
 
+/// Máscara de estado de registro do FSArchive no perfil NitroSDK fixado.
+pub const FS_ARCHIVE_FLAG_REGISTER: u32 = 0x0000_0001;
+/// Máscara que indica que os metadados do archive estão carregados.
+pub const FS_ARCHIVE_FLAG_LOADED: u32 = 0x0000_0002;
+/// Máscara que indica que FAT/FNT foram copiadas para memória.
+pub const FS_ARCHIVE_FLAG_TABLE_LOAD: u32 = 0x0000_0004;
+/// Máscara de archive suspenso.
+pub const FS_ARCHIVE_FLAG_SUSPEND: u32 = 0x0000_0008;
+/// Máscara de processamento ativo.
+pub const FS_ARCHIVE_FLAG_RUNNING: u32 = 0x0000_0010;
+/// Máscara de cancelamento pendente.
+pub const FS_ARCHIVE_FLAG_CANCELING: u32 = 0x0000_0020;
+/// Máscara de suspensão em andamento.
+pub const FS_ARCHIVE_FLAG_SUSPENDING: u32 = 0x0000_0040;
+/// Máscara de descarregamento em andamento.
+pub const FS_ARCHIVE_FLAG_UNLOADING: u32 = 0x0000_0080;
+/// Máscara de operação assíncrona ativa.
+pub const FS_ARCHIVE_FLAG_IS_ASYNC: u32 = 0x0000_0100;
+/// Máscara de operação síncrona ativa.
+pub const FS_ARCHIVE_FLAG_IS_SYNC: u32 = 0x0000_0200;
+
+/// Tamanho wire fixo de FSArchive no perfil NitroSDK de Platinum.
+pub const FS_ARCHIVE_WIRE_SIZE: usize = 0x5C;
+
+/// Falhas ao ler ou codificar bytes do wire model FSArchive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FsArchiveWireError {
+    /// O buffer recebido não contém a estrutura completa.
+    BufferTooSmall {
+        /// Tamanho necessário em bytes.
+        required: usize,
+        /// Capacidade disponível no buffer.
+        available: usize,
+    },
+}
+
+impl Display for FsArchiveWireError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BufferTooSmall {
+                required,
+                available,
+            } => write!(
+                formatter,
+                "buffer FSArchive tem {available} bytes; são necessários {required}"
+            ),
+        }
+    }
+}
+
+impl Error for FsArchiveWireError {}
+
+impl FsArchiveWire {
+    /// Codifica a estrutura em seus 0x5C bytes wire little-endian.
+    ///
+    /// Endereços e callbacks permanecem tokens u32; nenhum ponteiro é
+    /// reinterpretado ou desreferenciado durante a codificação.
+    #[must_use]
+    pub fn encode(&self) -> [u8; FS_ARCHIVE_WIRE_SIZE] {
+        let mut bytes = [0_u8; FS_ARCHIVE_WIRE_SIZE];
+        bytes[..4].copy_from_slice(&self.name.bytes);
+
+        Self::write_u32_at(&mut bytes, 0x04, self.next.get());
+        Self::write_u32_at(&mut bytes, 0x08, self.prev.get());
+        Self::write_u32_at(&mut bytes, 0x0C, self.sync_q.head.get());
+        Self::write_u32_at(&mut bytes, 0x10, self.sync_q.tail.get());
+        Self::write_u32_at(&mut bytes, 0x14, self.stat_q.head.get());
+        Self::write_u32_at(&mut bytes, 0x18, self.stat_q.tail.get());
+        Self::write_u32_at(&mut bytes, 0x1C, self.flag);
+        Self::write_u32_at(&mut bytes, 0x20, self.list.prev.get());
+        Self::write_u32_at(&mut bytes, 0x24, self.list.next.get());
+        Self::write_u32_at(&mut bytes, 0x28, self.base);
+        Self::write_u32_at(&mut bytes, 0x2C, self.fat);
+        Self::write_u32_at(&mut bytes, 0x30, self.fat_size);
+        Self::write_u32_at(&mut bytes, 0x34, self.fnt);
+        Self::write_u32_at(&mut bytes, 0x38, self.fnt_size);
+        Self::write_u32_at(&mut bytes, 0x3C, self.fat_bak);
+        Self::write_u32_at(&mut bytes, 0x40, self.fnt_bak);
+        Self::write_u32_at(&mut bytes, 0x44, self.load_mem.get());
+        Self::write_u32_at(&mut bytes, 0x48, self.read_func.get());
+        Self::write_u32_at(&mut bytes, 0x4C, self.write_func.get());
+        Self::write_u32_at(&mut bytes, 0x50, self.table_func.get());
+        Self::write_u32_at(&mut bytes, 0x54, self.proc.get());
+        Self::write_u32_at(&mut bytes, 0x58, self.proc_flag);
+        bytes
+    }
+
+    /// Decodifica os primeiros 0x5C bytes de um buffer wire little-endian.
+    ///
+    /// Bytes adicionais são ignorados. A função valida o tamanho antes de
+    /// acessar qualquer campo e não interpreta tokens como ponteiros.
+    pub fn decode(bytes: &[u8]) -> Result<Self, FsArchiveWireError> {
+        if bytes.len() < FS_ARCHIVE_WIRE_SIZE {
+            return Err(FsArchiveWireError::BufferTooSmall {
+                required: FS_ARCHIVE_WIRE_SIZE,
+                available: bytes.len(),
+            });
+        }
+
+        let pointer = |offset| FsArchivePointerWire::new(Self::read_u32_at(bytes, offset));
+        Ok(Self {
+            name: FsArchiveNameWire {
+                bytes: [bytes[0], bytes[1], bytes[2], bytes[3]],
+            },
+            next: pointer(0x04),
+            prev: pointer(0x08),
+            sync_q: FsArchiveThreadQueueWire {
+                head: pointer(0x0C),
+                tail: pointer(0x10),
+            },
+            stat_q: FsArchiveThreadQueueWire {
+                head: pointer(0x14),
+                tail: pointer(0x18),
+            },
+            flag: Self::read_u32_at(bytes, 0x1C),
+            list: FsArchiveFileLinkWire {
+                prev: pointer(0x20),
+                next: pointer(0x24),
+            },
+            base: Self::read_u32_at(bytes, 0x28),
+            fat: Self::read_u32_at(bytes, 0x2C),
+            fat_size: Self::read_u32_at(bytes, 0x30),
+            fnt: Self::read_u32_at(bytes, 0x34),
+            fnt_size: Self::read_u32_at(bytes, 0x38),
+            fat_bak: Self::read_u32_at(bytes, 0x3C),
+            fnt_bak: Self::read_u32_at(bytes, 0x40),
+            load_mem: pointer(0x44),
+            read_func: pointer(0x48),
+            write_func: pointer(0x4C),
+            table_func: pointer(0x50),
+            proc: pointer(0x54),
+            proc_flag: Self::read_u32_at(bytes, 0x58),
+        })
+    }
+
+    fn write_u32_at(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn read_u32_at(bytes: &[u8], offset: usize) -> u32 {
+        u32::from_le_bytes([
+            bytes[offset],
+            bytes[offset + 1],
+            bytes[offset + 2],
+            bytes[offset + 3],
+        ])
+    }
+}
+
 /// Resultados dos helpers inline Nitro FS avaliados pelo probe C do Arkeon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FsFileInlineState {
@@ -1552,6 +1701,65 @@ mod tests {
         assert_eq!(offset_of!(FsArchiveWire, proc_flag), 0x58);
 
         assert_eq!(FsArchivePointerWire::new(0x0200_1000).get(), 0x0200_1000);
+    }
+
+    #[test]
+    fn fsarchive_wire_encoding_round_trips_without_pointer_casts() {
+        use super::{
+            FS_ARCHIVE_FLAG_LOADED, FS_ARCHIVE_FLAG_REGISTER, FsArchiveFileLinkWire,
+            FsArchiveNameWire, FsArchivePointerWire, FsArchiveThreadQueueWire, FsArchiveWire,
+        };
+
+        let wire = FsArchiveWire {
+            name: FsArchiveNameWire { bytes: *b"rom\\0" },
+            next: FsArchivePointerWire::new(0x0200_0004),
+            prev: FsArchivePointerWire::new(0x0200_0008),
+            sync_q: FsArchiveThreadQueueWire {
+                head: FsArchivePointerWire::new(0x0200_0010),
+                tail: FsArchivePointerWire::new(0x0200_0014),
+            },
+            stat_q: FsArchiveThreadQueueWire {
+                head: FsArchivePointerWire::new(0x0200_0018),
+                tail: FsArchivePointerWire::new(0x0200_001C),
+            },
+            flag: FS_ARCHIVE_FLAG_REGISTER | FS_ARCHIVE_FLAG_LOADED,
+            list: FsArchiveFileLinkWire {
+                prev: FsArchivePointerWire::new(0x0200_0020),
+                next: FsArchivePointerWire::new(0x0200_0024),
+            },
+            base: 0,
+            fat: 0x1000,
+            fat_size: 0x80,
+            fnt: 0x2000,
+            fnt_size: 0x40,
+            fat_bak: 0x1000,
+            fnt_bak: 0x2000,
+            load_mem: FsArchivePointerWire::new(0),
+            read_func: FsArchivePointerWire::new(0x0200_0100),
+            write_func: FsArchivePointerWire::new(0x0200_0104),
+            table_func: FsArchivePointerWire::new(0x0200_0108),
+            proc: FsArchivePointerWire::new(0x0200_010C),
+            proc_flag: 0xA5A5_0003,
+        };
+
+        let bytes = wire.encode();
+        assert_eq!(bytes.len(), super::FS_ARCHIVE_WIRE_SIZE);
+        assert_eq!(&bytes[..4], b"rom\\0");
+        assert_eq!(u32::from_le_bytes(bytes[0x2C..0x30].try_into().unwrap()), 0x1000);
+        assert_eq!(FsArchiveWire::decode(&bytes), Ok(wire));
+    }
+
+    #[test]
+    fn fsarchive_wire_decode_rejects_truncated_buffers() {
+        use super::{FS_ARCHIVE_WIRE_SIZE, FsArchiveWire, FsArchiveWireError};
+
+        assert_eq!(
+            FsArchiveWire::decode(&[0_u8; FS_ARCHIVE_WIRE_SIZE - 1]),
+            Err(FsArchiveWireError::BufferTooSmall {
+                required: FS_ARCHIVE_WIRE_SIZE,
+                available: FS_ARCHIVE_WIRE_SIZE - 1,
+            })
+        );
     }
 
     #[test]
