@@ -302,10 +302,7 @@ impl<'reader, 'guest, R: Read + Seek + Send> NitroFsGuestContext<'reader, 'guest
     ///
     /// Arquivos já abertos mantêm o conteúdo que receberam no momento da abertura.
     /// O archive ROM precisa estar registrado antes de alterar as raízes do VFS.
-    pub fn add_mod_root(
-        &self,
-        root: impl AsRef<Path>,
-    ) -> Result<(), NitroFsGuestContextError> {
+    pub fn add_mod_root(&self, root: impl AsRef<Path>) -> Result<(), NitroFsGuestContextError> {
         self.session
             .with_files(|files| files.add_mod_root(root))?
             .map_err(NitroFsArchiveSessionError::from)?;
@@ -326,16 +323,11 @@ impl<'reader, 'guest, R: Read + Seek + Send> NitroFsGuestContext<'reader, 'guest
 
     /// Desmonta todas as raízes de mod; handles já abertos continuam válidos.
     pub fn clear_mod_roots(&self) -> Result<usize, NitroFsGuestContextError> {
-        Ok(self
-            .session
-            .with_files(|files| files.clear_mod_roots())?)
+        Ok(self.session.with_files(|files| files.clear_mod_roots())?)
     }
 
     /// Substitui a raiz de dados extraídos aplicada às próximas aberturas.
-    pub fn set_data_root(
-        &self,
-        root: Option<&Path>,
-    ) -> Result<(), NitroFsGuestContextError> {
+    pub fn set_data_root(&self, root: Option<&Path>) -> Result<(), NitroFsGuestContextError> {
         self.session
             .with_files(|files| files.set_data_root(root))?
             .map_err(NitroFsArchiveSessionError::from)?;
@@ -359,8 +351,8 @@ mod tests {
     use std::fs;
     use std::io::Cursor;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     use arkeon_cartridge::crc16_nintendo_ds;
     use arkeon_pokeplatinum::{FS_ARCHIVE_WIRE_SIZE, FS_FILE_WIRE_SIZE, FS_SEEK_SET};
@@ -579,12 +571,7 @@ mod tests {
             .close_file(first_file_address)
             .expect("fechar abertura direta");
 
-        assert_eq!(
-            context
-                .clear_mod_roots()
-                .expect("limpar raízes de mods"),
-            1
-        );
+        assert_eq!(context.clear_mod_roots().expect("limpar raízes de mods"), 1);
         assert_eq!(context.mod_count().expect("confirmar VFS limpo"), 0);
         assert!(
             context
