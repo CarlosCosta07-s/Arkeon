@@ -8,6 +8,7 @@
 mod aligned_storage;
 
 pub mod exp_heap;
+pub mod irq;
 pub mod memory;
 pub mod os_arena;
 pub mod platinum_heap;
@@ -21,6 +22,8 @@ pub use exp_heap::{
     DEFAULT_EXP_HEAP_ALIGNMENT, DEFAULT_EXP_HEAP_GROUP_ID, ExpHeapAllocation, ExpHeapError,
     ExpHeapGroupId, ExpHeapId, ExpHeapManager, ExpHeapSide, ExpHeapStats,
 };
+
+pub use irq::{IrqMask, IrqWaitError, IrqWaitQueue};
 
 pub use memory::{
     AllocationDirection, ArenaId, DEFAULT_ARENA_ALIGNMENT, HeapAllocation, HeapId, MemoryError,
