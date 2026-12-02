@@ -82,6 +82,21 @@ A sessão empresta um único leitor `Read + Seek + Send` ao seu tempo de vida; n
 
 Testes sintéticos da sessão cobrem a criação, cópia alinhada, visão emprestada FAT/FNT, buffer insuficiente sem mutação, unload lógico que preserva a memória do chamador, exigência de init, inicialização única e abertura/leitura/fechamento de arquivo na mesma sessão. A sessão modela o estado lógico FS_Init/FS_GetTableSize/FS_LoadTable no lado Rust, mas não registra ainda o archive `rom` no NitroSDK nem exporta os símbolos C. O valor DMA é preservado para a futura ABI, mas o backend hospedeiro lê o cartucho por I/O normal e não usa DMA de hardware. A visão emprestada mantém o slice vivo dentro do Rust, porém ainda não liga esse buffer ao estado de `FSArchive` nem aos campos inline do wire FSFile.
 
+## Reserva FAT/FNT pela Main Arena de Platinum
+
+A sessão de alto nível está em `arkeon_engine::nitro_fs_archive_session::NitroFsArchiveSession`. Ela compartilha o mesmo `FsArchiveTokenRegistry` com `NitroFsRuntime` e liga o carregamento das tabelas ao heap já existente de Platinum:
+
+- `load_tables_from_main_arena(&mut PlatinumHeapRuntime)` consulta `FS_GetTableSize`, reserva o tamanho calculado na ponta low de `OsArenaId::Main`, com alinhamento de 32 bytes, e preenche a região por uma closure escopada do próprio `PlatinumHeapRuntime`;
+- a sessão guarda somente `OsArenaAllocation`, um handle opaco; nunca mantém um ponteiro host para a Main Arena;
+- `load_table_view_into` devolve `NitroFsArchiveTableView`, que mantém um lease do archive ROM enquanto FAT/FNT forem emprestadas;
+- `unload_tables_from_main_arena` exige zero arquivos abertos e zero leases externos, depois libera a reserva pelo allocator de Platinum e só então limpa o estado lógico;
+- a liberação respeita LIFO. Se outra alocação low vier depois da FAT/FNT, o unload falha sem apagar os metadados nem perder o handle; o chamador pode remover a alocação posterior e repetir;
+- `unload_tables()` comum recusa uma tabela que ainda pertença à reserva Main Arena, evitando liberar a referência sem devolver a alocação.
+
+A memória é a mesma gerenciada por `OsArenaManager` e `PlatinumHeapRuntime`; não existe um segundo alocador ou buffer paralelo para NitroFS. O proprietário do heap continua responsável pelo tempo de vida da Main Arena.
+
+Testes de integração agora cobrem escrita/leitura FAT/FNT no backing compartilhado, alinhamento e tamanho da reserva, bloqueio de unload enquanto a reserva está ativa, rollback LIFO sem perder estado, lease de visão emprestada e unregister somente depois do unload. Os workflows Windows, Linux e Android arm64 passaram na revisão validada.
+
 ## Limites ainda abertos
 
 Esta etapa **não** implementa ainda o ciclo de vida inteiro do Nitro FS. Permanecem pendentes:
