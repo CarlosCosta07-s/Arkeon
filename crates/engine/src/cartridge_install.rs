@@ -945,8 +945,14 @@ fn decode_hex(value: &str) -> Result<Vec<u8>, CartridgeInstallError> {
             "caminho hexadecimal com comprimento ímpar".to_owned(),
         ));
     }
-    let mut output = Vec::with_capacity(value.len() / 2);
-    for pair in value.as_bytes().chunks_exact(2) {
+    let (pairs, remainder) = value.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(CartridgeInstallError::InvalidExistingCache(
+            "caminho hexadecimal com comprimento ímpar".to_owned(),
+        ));
+    }
+    let mut output = Vec::with_capacity(pairs.len());
+    for pair in pairs {
         let high = decode_hex_nibble(pair[0]).ok_or_else(|| {
             CartridgeInstallError::InvalidExistingCache("caminho hexadecimal inválido".to_owned())
         })?;
