@@ -173,6 +173,47 @@ impl<R: Read + Seek + Send> NitroFsFileRegistry<R> {
         Ok(())
     }
 
+    /// Abre uma janela ROM contida em uma única entrada FAT.
+    ///
+    /// A janela usa offsets absolutos do cartucho. Ela não implementa ainda
+    /// FS_OpenFileDirect(archive, top, bottom, file_id) por FSArchive completo.
+    pub fn open_rom_range(
+        &self,
+        address: FsFileAddress,
+        start: u32,
+        end: u32,
+    ) -> Result<(), NitroFsFileRegistryError> {
+        let mut state = self.lock();
+        Self::ensure_initialized(&state, address)?;
+        if state.open_files.contains_key(&address) {
+            return Err(NitroFsFileRegistryError::FileAlreadyOpen);
+        }
+
+        let handle = self.api.open_rom_range(start, end)?;
+        state.open_files.insert(address, handle);
+        Ok(())
+    }
+
+    /// Cria um arquivo temporário em memória com buffer de propriedade do Arkeon.
+    ///
+    /// Diferentemente da função C original, a fronteira Rust assume a
+    /// propriedade dos bytes para evitar manter um ponteiro externo vivo.
+    pub fn create_file_from_memory(
+        &self,
+        address: FsFileAddress,
+        bytes: Vec<u8>,
+    ) -> Result<(), NitroFsFileRegistryError> {
+        let mut state = self.lock();
+        Self::ensure_initialized(&state, address)?;
+        if state.open_files.contains_key(&address) {
+            return Err(NitroFsFileRegistryError::FileAlreadyOpen);
+        }
+
+        let handle = self.api.create_file_from_memory(bytes)?;
+        state.open_files.insert(address, handle);
+        Ok(())
+    }
+
     /// Lê até o comprimento s32 pedido; preserva leitura curta no EOF.
     pub fn read_file(
         &self,
@@ -374,6 +415,56 @@ mod tests {
             .open_file(file, "ROM:/A.B")
             .expect("reabrir caminho");
         assert_eq!(registry.open_file_count(), 1);
+    }
+
+    #[test]
+    fn opens_rom_range_and_reads_only_the_selected_window() {
+        let registry = registry();
+        let file = FsFileAddress::new(0x2800).expect("FSFile de janela ROM");
+        registry.init_file(file).expect("FS_InitFile");
+        registry
+            .open_rom_range(file, 0x201, 0x204)
+            .expect("FS_OpenFileDirect por janela");
+
+        assert_eq!(registry.get_length(file).unwrap(), 3);
+        let mut bytes = [0; 4];
+        assert_eq!(registry.read_file(file, &mut bytes, 4).unwrap(), 3);
+        assert_eq!(&bytes[..3], b"ATA");
+        assert_eq!(registry.get_position(file).unwrap(), 3);
+        registry.close_file(file).expect("fechar janela ROM");
+    }
+
+    #[test]
+    fn creates_owned_memory_file_and_allows_bounded_writes() {
+        let registry = registry();
+        let file = FsFileAddress::new(0x2900).expect("FSFile de memória");
+        registry.init_file(file).expect("FS_InitFile");
+        registry
+            .create_file_from_memory(file, b"TEMP".to_vec())
+            .expect("FS_CreateFileFromMemory");
+
+        let mut bytes = [0; 4];
+        assert_eq!(registry.read_file(file, &mut bytes, 4).unwrap(), 4);
+        assert_eq!(&bytes, b"TEMP");
+        assert_eq!(registry.seek_file(file, 0, FileSeekOrigin::Start).unwrap(), 0);
+        assert_eq!(registry.write_file(file, b"TEST", 4).unwrap(), 4);
+        assert_eq!(registry.seek_file(file, 0, FileSeekOrigin::Start).unwrap(), 0);
+        assert_eq!(registry.read_file(file, &mut bytes, 4).unwrap(), 4);
+        assert_eq!(&bytes, b"TEST");
+        registry.close_file(file).expect("fechar arquivo temporário");
+    }
+
+    #[test]
+    fn rejects_invalid_rom_ranges_without_opening_the_fsfile() {
+        let registry = registry();
+        let file = FsFileAddress::new(0x2A00).expect("FSFile de janela");
+        registry.init_file(file).unwrap();
+
+        assert!(registry.open_rom_range(file, 0x204, 0x200).is_err());
+        assert!(matches!(
+            registry.get_length(file),
+            Err(NitroFsFileRegistryError::FileNotOpen)
+        ));
     }
 
     #[test]
