@@ -1755,7 +1755,10 @@ mod tests {
         let bytes = wire.encode();
         assert_eq!(bytes.len(), super::FS_ARCHIVE_WIRE_SIZE);
         assert_eq!(&bytes[..4], b"rom\0");
-        assert_eq!(u32::from_le_bytes(bytes[0x2C..0x30].try_into().unwrap()), 0x1000);
+        assert_eq!(
+            u32::from_le_bytes(bytes[0x2C..0x30].try_into().unwrap()),
+            0x1000
+        );
         assert_eq!(FsArchiveWire::decode(&bytes), Ok(wire));
     }
 
