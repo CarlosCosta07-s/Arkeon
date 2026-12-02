@@ -170,6 +170,12 @@ impl<R: Read + Seek + Send> SessionHostFileSystem<R> {
         self.register(&mut state, handle)
     }
 
+    /// Resolve um caminho NitroFS para o File ID validado na FAT.
+    #[must_use]
+    pub fn file_id_by_path(&self, path: &str) -> Option<u16> {
+        self.lock().host.file_id_by_path(path)
+    }
+
     /// Abre uma entrada FAT pelo File ID.
     pub fn open_file_id(&self, file_id: u16) -> Result<SessionFileHandle, SessionFileSystemError> {
         let mut state = self.lock();
