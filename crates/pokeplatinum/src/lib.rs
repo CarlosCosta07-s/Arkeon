@@ -1520,10 +1520,7 @@ mod tests {
 
         assert_eq!(size_of::<FsArchiveNameWire>(), 4);
         assert_eq!(align_of::<FsArchiveNameWire>(), 4);
-        assert_eq!(
-            FsArchiveNameWire { bytes: *b"rom\0" }.packed(),
-            0x006D_6F72
-        );
+        assert_eq!(FsArchiveNameWire { bytes: *b"rom\0" }.packed(), 0x006D_6F72);
         assert_eq!(size_of::<FsArchivePointerWire>(), 4);
         assert_eq!(size_of::<FsArchiveThreadQueueWire>(), 8);
         assert_eq!(align_of::<FsArchiveThreadQueueWire>(), 4);
