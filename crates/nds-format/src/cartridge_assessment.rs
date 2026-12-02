@@ -349,7 +349,9 @@ pub struct Sha1Hasher {
 }
 
 impl Sha1Hasher {
-    /// Cria um estado SHA-1 vazio.\n    #[must_use]\n    pub const fn new() -> Self {
+    /// Cria um estado SHA-1 vazio.
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             state: [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0],
             buffer: [0; BLOCK],
@@ -358,7 +360,8 @@ impl Sha1Hasher {
         }
     }
 
-    /// Incorpora bytes ao digest sem manter uma cópia do conteúdo.\n    pub fn update(&mut self, mut input: &[u8]) {
+    /// Incorpora bytes ao digest sem manter uma cópia do conteúdo.
+    pub fn update(&mut self, mut input: &[u8]) {
         self.length = self.length.wrapping_add(input.len() as u64);
         if self.buffered > 0 {
             let amount = (BLOCK - self.buffered).min(input.len());
@@ -382,7 +385,9 @@ impl Sha1Hasher {
         }
     }
 
-    /// Finaliza o digest e retorna seus vinte bytes.\n    #[must_use]\n    pub fn finish(mut self) -> Sha1Digest {
+    /// Finaliza o digest e retorna seus vinte bytes.
+    #[must_use]
+    pub fn finish(mut self) -> Sha1Digest {
         let bit_length = self.length.wrapping_mul(8);
         self.buffer[self.buffered] = 0x80;
         self.buffered += 1;
@@ -400,7 +405,7 @@ impl Sha1Hasher {
         for (index, word) in self.state.iter().enumerate() {
             digest[index * 4..index * 4 + 4].copy_from_slice(&word.to_be_bytes());
         }
-        digest
+        Sha1Digest::from_bytes(digest)
     }
 }
 
@@ -476,6 +481,16 @@ mod tests {
         let mut sha = Sha1Hasher::new();
         sha.update(bytes);
         sha.finish()
+    }
+
+    #[test]
+    #[test]
+    fn sha1_digest_hex_codec_is_strict_and_case_insensitive() {
+        let expected = "a9993e364706816aba3e25717850c26c9cd0d89d";
+        assert_eq!(Sha1Digest::from_hex(expected), Some(digest(b"abc")));
+        assert_eq!(Sha1Digest::from_hex(&expected.to_ascii_uppercase()), Some(digest(b"abc")));
+        assert_eq!(Sha1Digest::from_hex("abc"), None);
+        assert_eq!(Sha1Digest::from_hex("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"), None);
     }
 
     #[test]
