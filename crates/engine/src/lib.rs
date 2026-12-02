@@ -10,6 +10,7 @@ pub mod os_irq_ffi;
 pub mod os_tick;
 pub mod os_tick_ffi;
 pub mod timer3;
+pub mod timer3_ffi;
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
