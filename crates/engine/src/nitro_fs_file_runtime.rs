@@ -11,7 +11,8 @@ use std::io::{Read, Seek};
 
 use arkeon_cartridge::NitroFs;
 use arkeon_pokeplatinum::{
-    FS_COMMAND_CLOSEFILE, FS_COMMAND_INVALID, FS_COMMAND_OPENFILEFAST, FS_COMMAND_READFILE,
+    FS_COMMAND_CLOSEFILE, FS_COMMAND_INVALID, FS_COMMAND_OPENFILEDIRECT, FS_COMMAND_OPENFILEFAST,
+    FS_COMMAND_READFILE,
     FS_FILE_RESULT_BUSY, FS_FILE_RESULT_FAILURE, FS_FILE_RESULT_SUCCESS, FS_FILE_STATUS_ASYNC,
     FS_FILE_STATUS_BUSY, FS_FILE_STATUS_CANCEL, FS_FILE_STATUS_IS_DIR, FS_FILE_STATUS_IS_FILE,
     FS_FILE_STATUS_OPERATING, FS_FILE_STATUS_SYNC, FS_SEEK_CUR, FS_SEEK_END, FS_SEEK_SET,
@@ -244,6 +245,9 @@ impl<R: Read + Seek + Send> NitroFsFileRuntime<R> {
         file.arg.words[0] = top;
         file.arg.words[1] = bottom;
         file.arg.words[2] = u32::from(file_id);
+        // FSi_OpenFileFastCommand encadeia OPENFILEDIRECT sem restaurar
+        // command, então o objeto termina refletindo o comando interno.
+        file.command = FS_COMMAND_OPENFILEDIRECT;
         finish_sync_command(file, FS_FILE_RESULT_SUCCESS);
         file.stat |= FS_FILE_STATUS_IS_FILE;
         file.stat &= !FS_FILE_STATUS_IS_DIR;
@@ -403,7 +407,7 @@ mod tests {
 
     use arkeon_cartridge::{NitroFs, crc16_nintendo_ds};
     use arkeon_pokeplatinum::{
-        FS_COMMAND_INVALID, FS_COMMAND_OPENFILEFAST, FS_COMMAND_READFILE, FS_FILE_RESULT_FAILURE,
+        FS_COMMAND_INVALID, FS_COMMAND_OPENFILEDIRECT, FS_COMMAND_READFILE, FS_FILE_RESULT_FAILURE,
         FS_FILE_RESULT_SUCCESS, FS_FILE_STATUS_BUSY, FS_FILE_STATUS_IS_DIR, FS_FILE_STATUS_IS_FILE,
         FsFileArgumentsWire, FsFileLinkWire, FsFilePropertiesWire, FsFileThreadQueueWire,
         FsFileWire,
@@ -520,7 +524,7 @@ mod tests {
         );
 
         assert_eq!(file.arc, ROM_ARCHIVE_TOKEN);
-        assert_eq!(file.command, FS_COMMAND_OPENFILEFAST);
+        assert_eq!(file.command, FS_COMMAND_OPENFILEDIRECT);
         assert_eq!(file.error, FS_FILE_RESULT_SUCCESS);
         assert_eq!(file.stat, FS_FILE_STATUS_IS_FILE);
         assert_eq!(file.prop.word0, 0);
