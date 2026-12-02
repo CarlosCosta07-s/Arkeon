@@ -499,7 +499,9 @@ mod tests {
                 .expect("abrir arquivo do primeiro mod")
         );
         assert_eq!(
-            context.get_length(first_file_address).expect("comprimento do primeiro mod"),
+            context
+                .get_length(first_file_address)
+                .expect("comprimento do primeiro mod"),
             5
         );
 
@@ -561,7 +563,9 @@ mod tests {
                 .expect("abrir extensão FAT completa com FS_OpenFileDirect")
         );
         assert_eq!(
-            context.get_length(first_file_address).expect("comprimento da abertura direta"),
+            context
+                .get_length(first_file_address)
+                .expect("comprimento da abertura direta"),
             5
         );
         assert_eq!(
