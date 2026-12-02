@@ -25,6 +25,8 @@ if ! command -v clang >/dev/null 2>&1; then
     exit 2
 fi
 
+test -f "$NITROSDK_ROOT/include/nitro/fs.h"
+test -f "$NITROSDK_ROOT/include/nitro/fs/archive.h"
 test -f "$NITROSDK_ROOT/include/nitro/fs/file.h"
 test -f "$NITROSDK_ROOT/include/nitro/version.h"
 
@@ -36,4 +38,4 @@ clang \
     -I "$NITROSDK_ROOT/include" \
     "$probe_source"
 
-printf 'ABI FSFile do NitroSDK %s validada para arm-none-eabi.\n' "$expected_revision"
+printf 'ABI FSFile/FSArchive do NitroSDK %s validada para arm-none-eabi.\n' "$expected_revision"
