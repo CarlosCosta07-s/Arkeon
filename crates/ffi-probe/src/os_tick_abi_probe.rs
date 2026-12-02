@@ -109,6 +109,7 @@ mod tests {
         clear_host_irq_check_flags, host_irq_clear_wait_call_count,
         pending_host_irq_check_flags, signal_host_irq_check_flag, OS_IE_V_BLANK,
     };
+    use arkeon_engine::GameRuntime;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -137,6 +138,31 @@ mod tests {
 
         clear_os_irq_c_probe(mask.bits());
         assert!(!pending_host_irq_check_flags().intersects(mask));
+    }
+
+    #[test]
+    fn runtime_vblank_signal_wakes_the_c_vblank_waiter() {
+        let vblank = IrqMask::new(OS_IE_V_BLANK);
+        let extra = IrqMask::new(1 << 27);
+        let _ = clear_host_irq_check_flags(vblank | extra);
+        signal_host_irq_check_flag(vblank).expect("VBlank anterior");
+        let previous_waits = host_irq_clear_wait_call_count();
+
+        let waiter = thread::spawn(super::run_os_vblank_c_probe);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while host_irq_clear_wait_call_count() == previous_waits {
+            assert!(Instant::now() < deadline, "OS_WaitVBlankIntr C não iniciou");
+            thread::yield_now();
+        }
+
+        assert!(!pending_host_irq_check_flags().intersects(vblank));
+        let runtime = GameRuntime::new();
+        runtime.signal_vblank(extra).expect("sinal VBlank do runtime");
+        waiter.join().expect("waiter de VBlank C");
+
+        assert!(pending_host_irq_check_flags().intersects(vblank));
+        runtime.clear_irq_check_flags(vblank | extra).unwrap();
     }
 
     #[test]
