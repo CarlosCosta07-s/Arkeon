@@ -5,8 +5,8 @@
 Em 02/12/2026, o HEAD observado de Project-Holon/eidos/main era:
 
 - Repositório: https://github.com/Project-Holon/eidos
-- Revisão: \`f3c8433d06c32487f9453d8eac46cad5b27ba314\`
-- Documento: [docs/runtime.md](https://github.com/Project-Holon/eidos/blob/f3c8433d06c32487f9453d8eac46cad5b27ba314/docs/runtime.md)
+- Revisão: \`c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21\`
+- Documento: [docs/runtime.md](https://github.com/Project-Holon/eidos/blob/c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21/docs/runtime.md)
 
 A referência distingue duas situações que o Arkeon também precisa distinguir.
 
