@@ -36,8 +36,9 @@ A prioridade é seguir o modelo de port nativo orientado por descompilação do 
 ## Fase 2 — Serviços hospedeiros e boot
 
 - [x] Latch hospedeiro de flags IRQ em `arkeon-ds-services::irq`: sinalização, espera bloqueante por máscara, consumo opcional, consulta e limpeza, com testes concorrentes.
-- [x] Expor espera de flags IRQ pelo `GameRuntime`, preservando máscaras fornecidas pelo adaptador e sem executar callbacks sob lock.
-- [ ] Ligar a fonte de VBlank do compositor/apresentador ao latch IRQ e definir o ciclo de produtor/consumidor do loop do jogo.
+- [x] Expor sinalização/espera de flags IRQ pelo `GameRuntime`, preservando máscaras fornecidas pelo adaptador e sem executar callbacks sob lock.
+- [x] Integrar o sinal de VBlank ao `FrameClock`: avançar o frame antes de sinalizar o latch e permitir espera que retorna o contador atualizado.
+- [ ] Ligar o evento real de VBlank do compositor/apresentador a `signal_vblank` e definir o ciclo de produtor/consumidor do loop do jogo.
 - [ ] Auditar e implementar a ABI completa de `OS_WaitIrq`, `OS_SetIrqCheckFlag`, registro/troca de handlers e habilitação de máscaras; os símbolos C continuam ausentes.
 
 
