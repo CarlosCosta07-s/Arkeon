@@ -7,6 +7,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::{NitroFs, NitroFsError};
 
@@ -26,6 +27,17 @@ pub enum NitroFsRuntimeError {
     FileSystem(NitroFsError),
     /// A tabela de handles de arquivo não pôde ser criada.
     Registry(NitroFsFileRegistryError),
+    /// FS_Init ainda não foi chamado para esta sessão.
+    NotInitialized,
+    /// FS_Init foi chamado mais de uma vez.
+    AlreadyInitialized,
+    /// O buffer do jogo é menor que o tamanho solicitado por FS_GetTableSize.
+    TableBufferTooSmall {
+        /// Tamanho mínimo exigido.
+        required: usize,
+        /// Capacidade fornecida.
+        available: usize,
+    },
 }
 
 impl Display for NitroFsRuntimeError {
@@ -34,6 +46,12 @@ impl Display for NitroFsRuntimeError {
             Self::Tables(error) => write!(formatter, "tabelas NitroFS: {error}"),
             Self::FileSystem(error) => write!(formatter, "parser NitroFS: {error}"),
             Self::Registry(error) => write!(formatter, "handles NitroFS: {error}"),
+            Self::NotInitialized => formatter.write_str("FS_Init ainda não foi chamado"),
+            Self::AlreadyInitialized => formatter.write_str("FS_Init já foi chamado nesta sessão"),
+            Self::TableBufferTooSmall { required, available } => write!(
+                formatter,
+                "FS_LoadTable recebeu {available} bytes; são necessários {required}"
+            ),
         }
     }
 }
@@ -44,6 +62,9 @@ impl Error for NitroFsRuntimeError {
             Self::Tables(error) => Some(error),
             Self::FileSystem(error) => Some(error),
             Self::Registry(error) => Some(error),
+            Self::NotInitialized
+            | Self::AlreadyInitialized
+            | Self::TableBufferTooSmall { .. } => None,
         }
     }
 }
@@ -75,6 +96,14 @@ impl From<NitroFsFileRegistryError> for NitroFsRuntimeError {
 pub struct NitroFsRuntime<'a, R> {
     tables: NitroFsTableImage,
     files: NitroFsFileRegistry<&'a mut R>,
+    state: Mutex<NitroFsRuntimeState>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct NitroFsRuntimeState {
+    initialized: bool,
+    default_dma_no: u32,
+    loaded_tables: Option<NitroFsLoadedTables>,
 }
 
 impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
@@ -88,21 +117,89 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         let nitrofs = NitroFs::open(&mut *reader)?;
         let files = NitroFsFileRegistry::new(nitrofs)?;
 
-        Ok(Self { tables, files })
+        Ok(Self {
+            tables,
+            files,
+            state: Mutex::new(NitroFsRuntimeState::default()),
+        })
+    }
+
+    fn lock_state(&self) -> MutexGuard<'_, NitroFsRuntimeState> {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Inicializa a sessão NitroFS; representa o estado de FS_Init(default_dma_no).
+    ///
+    /// O valor DMA é preservado para a futura ABI. O backend hospedeiro lê
+    /// diretamente do cartucho e não usa DMA de hardware.
+    pub fn init(&self, default_dma_no: u32) -> Result<(), NitroFsRuntimeError> {
+        let mut state = self.lock_state();
+        if state.initialized {
+            return Err(NitroFsRuntimeError::AlreadyInitialized);
+        }
+        state.initialized = true;
+        state.default_dma_no = default_dma_no;
+        Ok(())
+    }
+
+    /// Informa se FS_Init já foi chamado para esta sessão.
+    #[must_use]
+    pub fn is_initialized(&self) -> bool {
+        self.lock_state().initialized
+    }
+
+    /// DMA padrão configurado por FS_Init.
+    pub fn default_dma_no(&self) -> Result<u32, NitroFsRuntimeError> {
+        let state = self.lock_state();
+        if !state.initialized {
+            return Err(NitroFsRuntimeError::NotInitialized);
+        }
+        Ok(state.default_dma_no)
     }
 
     /// Tamanho exato que o equivalente a FS_GetTableSize deve reportar.
+    ///
+    /// Como no NitroSDK, a consulta exige que FS_Init já tenha sido chamado.
+    pub fn get_table_size(&self) -> Result<u32, NitroFsRuntimeError> {
+        if !self.is_initialized() {
+            return Err(NitroFsRuntimeError::NotInitialized);
+        }
+        Ok(self.tables.required_size())
+    }
+
+    /// Tamanho bruto exigido pela imagem; disponível para diagnóstico pré-init.
     #[must_use]
     pub const fn required_table_size(&self) -> u32 {
         self.tables.required_size()
     }
 
-    /// Tenta preencher o buffer recebido com FAT alinhada seguida da FNT.
+    /// Preenche o buffer recebido com FAT alinhada seguida da FNT.
     ///
-    /// Retorna None se a memória for insuficiente. Nenhuma cópia é feita nesse
-    /// caso; o chamador deve devolver FALSE na futura ABI FS_LoadTable.
-    pub fn load_tables_into(&self, memory: &mut [u8]) -> Option<NitroFsLoadedTables> {
-        self.tables.load_into(memory)
+    /// O método exige FS_Init e devolve o erro de capacidade sem alterar o
+    /// buffer. O endereço do heap não é armazenado, apenas offsets/tamanhos.
+    pub fn load_tables_into(
+        &self,
+        memory: &mut [u8],
+    ) -> Result<NitroFsLoadedTables, NitroFsRuntimeError> {
+        if !self.is_initialized() {
+            return Err(NitroFsRuntimeError::NotInitialized);
+        }
+        let loaded = self.tables.load_into(memory).ok_or(
+            NitroFsRuntimeError::TableBufferTooSmall {
+                required: usize::try_from(self.tables.required_size()).unwrap_or(usize::MAX),
+                available: memory.len(),
+            },
+        )?;
+        self.lock_state().loaded_tables = Some(loaded);
+        Ok(loaded)
+    }
+
+    /// Metadados do último FS_LoadTable concluído nesta sessão.
+    #[must_use]
+    pub fn loaded_tables(&self) -> Option<NitroFsLoadedTables> {
+        self.lock_state().loaded_tables
     }
 
     /// Acesso ao registry de objetos FSFile da sessão.
@@ -177,8 +274,10 @@ mod tests {
     fn builds_table_copy_and_file_registry_from_one_cartridge_reader() {
         let mut reader = Cursor::new(synthetic_rom());
         let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+        runtime.init(1).expect("FS_Init");
 
-        assert_eq!(runtime.required_table_size(), 64);
+        assert_eq!(runtime.get_table_size().unwrap(), 64);
+        assert_eq!(runtime.default_dma_no().unwrap(), 1);
         assert_eq!(runtime.fat_size(), 8);
         assert_eq!(runtime.fnt_size(), 13);
 
@@ -190,6 +289,7 @@ mod tests {
         assert_eq!((table_memory.as_ptr() as usize + loaded.fat_offset) % 32, 0);
         assert_eq!(loaded.fat_size, 8);
         assert_eq!(loaded.fnt_size, 13);
+        assert_eq!(runtime.loaded_tables(), Some(loaded));
 
         let file = FsFileAddress::new(0x1000).expect("objeto FSFile sintético");
         runtime.files().init_file(file).unwrap();
@@ -206,17 +306,46 @@ mod tests {
     fn insufficient_game_heap_buffer_fails_without_mutating_memory() {
         let mut reader = Cursor::new(synthetic_rom());
         let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+        runtime.init(1).expect("FS_Init");
         let mut table_memory = vec![0x5A; 63];
         let before = table_memory.clone();
 
-        assert!(runtime.load_tables_into(&mut table_memory).is_none());
+        assert!(matches!(
+            runtime.load_tables_into(&mut table_memory),
+            Err(super::NitroFsRuntimeError::TableBufferTooSmall {
+                required: 64,
+                available: 63,
+            })
+        ));
         assert_eq!(table_memory, before);
+    }
+
+    #[test]
+    fn table_calls_require_fs_init_and_initialization_is_single_use() {
+        let mut reader = Cursor::new(synthetic_rom());
+        let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+        let mut memory = vec![0; 64];
+
+        assert_eq!(
+            runtime.get_table_size(),
+            Err(super::NitroFsRuntimeError::NotInitialized)
+        );
+        assert_eq!(
+            runtime.load_tables_into(&mut memory),
+            Err(super::NitroFsRuntimeError::NotInitialized)
+        );
+        runtime.init(1).expect("primeiro FS_Init");
+        assert_eq!(
+            runtime.init(1),
+            Err(super::NitroFsRuntimeError::AlreadyInitialized)
+        );
     }
 
     #[test]
     fn file_registry_errors_remain_visible_through_the_runtime() {
         let mut reader = Cursor::new(synthetic_rom());
         let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+        runtime.init(1).expect("FS_Init");
         let file = FsFileAddress::new(0x2000).expect("objeto FSFile sintético");
 
         assert!(matches!(
