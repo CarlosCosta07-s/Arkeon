@@ -36,7 +36,7 @@ As raízes precisam continuar acessíveis até serem removidas. A remoção rece
 
 A lista de roots e o cache são protegidos pelo mutex da sessão hospedeira. A API de arquivo serializa as mudanças com as operações de abertura. O NitroFsFileRegistry também mantém sua própria trava enquanto encaminha uma alteração de roots, preservando a ordem de acesso usada pelos chamadores Nitro FS.
 
-Cada raiz é canonicalizada; arquivos e manifestos que resolvam por link simbólico para fora da raiz são recusados. Caminhos NitroFS são normalizados e não podem escapar da raiz por meio de ... Arquivos extraídos, ROMs e saves não são modificados pela montagem de mods.
+Cada raiz é canonicalizada; arquivos e manifestos que resolvam por link simbólico para fora da raiz são recusados. Caminhos NitroFS são normalizados e segmentos de subida não podem escapar da raiz. Arquivos extraídos, ROMs e saves não são modificados pela montagem de mods.
 
 ## Verificação sintética
 
