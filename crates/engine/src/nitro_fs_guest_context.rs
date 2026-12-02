@@ -498,6 +498,10 @@ mod tests {
                 .open_file_path(first_file_address, path_address)
                 .expect("abrir arquivo do primeiro mod")
         );
+        assert_eq!(
+            context.get_length(first_file_address).expect("comprimento do primeiro mod"),
+            5
+        );
 
         context
             .add_mod_root(second_mod.path())
@@ -555,6 +559,10 @@ mod tests {
             context
                 .open_file_direct(first_file_address, token, 0x200, 0x204, 0)
                 .expect("abrir extensão FAT completa com FS_OpenFileDirect")
+        );
+        assert_eq!(
+            context.get_length(first_file_address).expect("comprimento da abertura direta"),
+            5
         );
         assert_eq!(
             context
