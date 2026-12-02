@@ -50,3 +50,14 @@ void arkeon_os_irq_probe_wait(int32_t clear, uint32_t mask)
 {
     OS_WaitIrq(clear, mask);
 }
+
+
+uint32_t arkeon_os_irq_probe_get(void)
+{
+    return OS_GetIrqCheckFlag();
+}
+
+void arkeon_os_irq_probe_clear(uint32_t mask)
+{
+    OS_ClearIrqCheckFlag(mask);
+}
