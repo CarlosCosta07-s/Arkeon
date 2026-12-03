@@ -396,7 +396,7 @@ impl SbnkInstrument {
     pub fn note_for_key(&self, key: u8) -> Option<SbnkNoteInfo> {
         match self {
             Self::Empty => None,
-            Self::SingleNote { note, .. } => Some(*note),
+            Self::SingleNote { note, .. } => (key <= 127).then_some(*note),
             Self::Range { regions, .. } | Self::Regional { regions, .. } => regions
                 .iter()
                 .find(|region| (region.lower_key..=region.upper_key).contains(&key))
@@ -627,6 +627,7 @@ impl SbnkFile {
                         index,
                         offset,
                         limit,
+                        section_end,
                         NOTE_INFO_SIZE,
                     )?;
                     SbnkInstrument::SingleNote {
@@ -652,7 +653,6 @@ impl SbnkFile {
                         section_end,
                     )?
                 }
-                SbnkInstrumentType::Empty => unreachable!("empty slots are handled above"),
             };
 
             instruments.push(SbnkInstrumentEntry {
@@ -730,12 +730,13 @@ fn checked_instrument_slice<'a>(
     index: usize,
     offset: usize,
     limit: usize,
+    section_end: usize,
     required: usize,
 ) -> Result<&'a [u8], SbnkError> {
     let available = limit.saturating_sub(offset);
     if available < required {
         let offset_u16 = u16::try_from(offset).unwrap_or(u16::MAX);
-        return if limit < input.len() {
+        return if limit < section_end {
             Err(SbnkError::InstrumentDataOverlapsNext {
                 index,
                 offset: offset_u16,
@@ -771,7 +772,7 @@ fn parse_range_instrument(
     section_end: usize,
 ) -> Result<SbnkInstrument, SbnkError> {
     let limit = next_record_limit(record_starts, offset, section_end)?;
-    let header = checked_instrument_slice(input, index, offset, limit, 2)?;
+    let header = checked_instrument_slice(input, index, offset, limit, section_end, 2)?;
     let lower_key = header[0];
     let upper_key = header[1];
     if lower_key > upper_key || upper_key > 127 {
@@ -792,7 +793,7 @@ fn parse_range_instrument(
             required: usize::MAX,
             available: limit.saturating_sub(offset),
         })?;
-    let data = checked_instrument_slice(input, index, offset, limit, required)?;
+    let data = checked_instrument_slice(input, index, offset, limit, section_end, required)?;
     let mut regions = Vec::new();
     regions
         .try_reserve_exact(region_count)
@@ -828,7 +829,7 @@ fn parse_regional_instrument(
     section_end: usize,
 ) -> Result<SbnkInstrument, SbnkError> {
     let limit = next_record_limit(record_starts, offset, section_end)?;
-    let header = checked_instrument_slice(input, index, offset, limit, 8)?;
+    let header = checked_instrument_slice(input, index, offset, limit, section_end, 8)?;
     let boundaries: [u8; 8] = header.try_into().expect("eight-byte slice");
     let region_count = if boundaries.iter().all(|boundary| *boundary == 0) {
         0
