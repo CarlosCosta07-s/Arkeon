@@ -915,7 +915,7 @@ mod tests {
         offset
     }
 
-    fn add_symbol_table(block: &mut Vec<u8>, kind: SdatRecordKind, names: &[Option<&[u8>]>) {
+    fn add_symbol_table(block: &mut Vec<u8>, kind: SdatRecordKind, names: &[Option<&[u8]>]) {
         align4(block);
         let table_offset = block.len();
         put_u32(
