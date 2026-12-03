@@ -7,9 +7,14 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-/// Limite superior do clock de canal derivado do clock DS dividido por dois.
-pub const MAX_PSG_CHANNEL_TIMER_RATE_HZ: f64 = 16_756_991.0;
+/// Clock efetivo do timer de som DS (clock de sistema dividido por dois).
+pub const DS_SOUND_TIMER_CLOCK_HZ: u32 = 16_756_991;
 
+/// Limite superior da taxa dos clocks do canal PSG.
+pub const MAX_PSG_CHANNEL_TIMER_RATE_HZ: f64 = DS_SOUND_TIMER_CLOCK_HZ as f64;
+
+const MIN_DS_SOUND_TIMER_TICKS: u32 = 0x10;
+const MAX_DS_SOUND_TIMER_TICKS: u32 = u16::MAX as u32;
 const MAX_PSG_TICKS_PER_OUTPUT_FRAME: f64 = 4_096.0;
 const PSG_HIGH_LEVEL: f64 = 32_767.0;
 const PSG_LOW_LEVEL: f64 = -32_767.0;
@@ -25,6 +30,15 @@ pub enum PsgVoiceError {
     InvalidChannelTimerRate,
     /// A quantidade de clocks por frame excederia o limite de custo do host.
     TimerRateExceedsOutputBudget,
+    /// Tecla fora do domínio MIDI/SSEQ suportado.
+    MidiNoteOutOfRange(i16),
+    /// O período calculado não cabe no timer de som de 16 bits.
+    TimerPeriodOutOfRange {
+        /// Tecla usada no cálculo.
+        midi_note: i16,
+        /// Ticks calculados por amostra antes da conversão.
+        ticks: u32,
+    },
     /// Duty selector não representável pelo campo de três bits do DS.
     InvalidDutySelector(u16),
 }
@@ -42,6 +56,13 @@ impl Display for PsgVoiceError {
             Self::TimerRateExceedsOutputBudget => {
                 formatter.write_str("a taxa do timer PSG excede 4096 clocks por frame de saída")
             }
+            Self::MidiNoteOutOfRange(note) => {
+                write!(formatter, "nota MIDI fora de 0..=127: {note}")
+            }
+            Self::TimerPeriodOutOfRange { midi_note, ticks } => write!(
+                formatter,
+                "nota MIDI {midi_note} exige {ticks} ticks por amostra; o timer DS aceita 0x10..=0xFFFF"
+            ),
             Self::InvalidDutySelector(value) => write!(
                 formatter,
                 "duty selector PSG inválido: {value} (esperado 0..=7)"
@@ -51,6 +72,101 @@ impl Display for PsgVoiceError {
 }
 
 impl Error for PsgVoiceError {}
+
+/// Timer de canal DS quantizado para uma nota musical.
+///
+/// O timer do canal avança a 16.756.991 ticks/s. A frequência-alvo de amostra
+/// é oito vezes a frequência musical; no quadrado, o gerador percorre oito
+/// posições por ciclo, enquanto o canal de ruído usa a mesma taxa de clock
+/// diretamente. O período inteiro é arredondado ao tick mais próximo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PsgChannelTimer {
+    midi_note: u8,
+    ticks_per_sample: u16,
+    register_reload: u16,
+    channel_rate_hz: f64,
+    fundamental_frequency_hz: f64,
+}
+
+impl PsgChannelTimer {
+    /// Calcula o timer a partir de uma nota MIDI/SSEQ em temperamento igual.
+    ///
+    /// A referência é A4 (nota 69) = 440 Hz. O registrador de hardware recebe
+    /// o complemento de dois do período positivo em ticks; ticks_per_sample
+    /// mantém também o período que a API de som do SDK descreve.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro quando a nota não está em 0..=127 ou quando seu período
+    /// calculado não cabe no timer de 16 bits (0x10..=0xFFFF).
+    pub fn for_midi_note(midi_note: i16) -> Result<Self, PsgVoiceError> {
+        if !(0..=127).contains(&midi_note) {
+            return Err(PsgVoiceError::MidiNoteOutOfRange(midi_note));
+        }
+
+        let fundamental_frequency_hz =
+            440.0 * 2.0_f64.powf(f64::from(midi_note - 69) / 12.0);
+        let requested_channel_rate_hz = fundamental_frequency_hz * 8.0;
+        let requested_ticks = (f64::from(DS_SOUND_TIMER_CLOCK_HZ)
+            / requested_channel_rate_hz)
+            .round();
+
+        if !requested_ticks.is_finite()
+            || requested_ticks < f64::from(MIN_DS_SOUND_TIMER_TICKS)
+            || requested_ticks > f64::from(MAX_DS_SOUND_TIMER_TICKS)
+        {
+            let ticks = if requested_ticks.is_finite() && requested_ticks > 0.0 {
+                requested_ticks.min(f64::from(u32::MAX)) as u32
+            } else {
+                0
+            };
+            return Err(PsgVoiceError::TimerPeriodOutOfRange { midi_note, ticks });
+        }
+
+        let ticks_per_sample = requested_ticks as u16;
+        let register_reload = 0_u16.wrapping_sub(ticks_per_sample);
+        let channel_rate_hz =
+            f64::from(DS_SOUND_TIMER_CLOCK_HZ) / f64::from(ticks_per_sample);
+
+        Ok(Self {
+            midi_note: midi_note as u8,
+            ticks_per_sample,
+            register_reload,
+            channel_rate_hz,
+            fundamental_frequency_hz: channel_rate_hz / 8.0,
+        })
+    }
+
+    /// Nota MIDI usada na quantização.
+    #[must_use]
+    pub const fn midi_note(self) -> u8 {
+        self.midi_note
+    }
+
+    /// Período positivo do timer, em ticks por amostra.
+    #[must_use]
+    pub const fn ticks_per_sample(self) -> u16 {
+        self.ticks_per_sample
+    }
+
+    /// Valor de recarga de 16 bits escrito no registrador SOUNDxTMR.
+    #[must_use]
+    pub const fn register_reload(self) -> u16 {
+        self.register_reload
+    }
+
+    /// Taxa real do timer depois da quantização inteira.
+    #[must_use]
+    pub const fn channel_rate_hz(self) -> f64 {
+        self.channel_rate_hz
+    }
+
+    /// Frequência fundamental obtida após a quantização.
+    #[must_use]
+    pub const fn fundamental_frequency_hz(self) -> f64 {
+        self.fundamental_frequency_hz
+    }
+}
 
 /// Acumulador fracionário do timer, preservado entre blocos.
 #[derive(Debug, Clone)]
@@ -130,6 +246,19 @@ impl PsgSquareVoice {
         })
     }
 
+    /// Cria uma voz quadrada diretamente a partir da nota SSEQ/MIDI.
+    ///
+    /// O cálculo converte a nota em frequência musical e quantiza o timer de
+    /// canal para o valor de 16 bits usado pelo hardware DS.
+    pub fn for_midi_note(
+        output_sample_rate: u32,
+        midi_note: i16,
+        duty_selector: u16,
+    ) -> Result<Self, PsgVoiceError> {
+        let timer = PsgChannelTimer::for_midi_note(midi_note)?;
+        Self::new(output_sample_rate, timer.channel_rate_hz(), duty_selector)
+    }
+
     /// Retorna o duty selector no intervalo 0..=7.
     #[must_use]
     pub const fn duty_selector(&self) -> u8 {
@@ -197,6 +326,18 @@ impl PsgNoiseVoice {
         })
     }
 
+    /// Cria uma voz de ruído diretamente a partir da nota SSEQ/MIDI.
+    ///
+    /// Usa o mesmo timer quantizado do SDK para a nota; ao contrário do
+    /// quadrado, o ruído muda de estado a cada clock do canal.
+    pub fn for_midi_note(
+        output_sample_rate: u32,
+        midi_note: i16,
+    ) -> Result<Self, PsgVoiceError> {
+        let timer = PsgChannelTimer::for_midi_note(midi_note)?;
+        Self::new(output_sample_rate, timer.channel_rate_hz())
+    }
+
     /// Retorna o estado atual de 15 bits, útil para diagnóstico e persistência.
     #[must_use]
     pub const fn lfsr_state(&self) -> u16 {
@@ -240,6 +381,41 @@ impl PsgNoiseVoice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn midi_note_timer_uses_a4_reference_and_hardware_reload_encoding() {
+        let timer = PsgChannelTimer::for_midi_note(69).unwrap();
+
+        assert_eq!(timer.midi_note(), 69);
+        assert_eq!(timer.ticks_per_sample(), 4_761);
+        assert_eq!(timer.register_reload(), 0xED67);
+        assert!((timer.fundamental_frequency_hz() - 440.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn midi_note_timer_rejects_values_outside_midi_and_hardware_ranges() {
+        assert_eq!(
+            PsgChannelTimer::for_midi_note(-1),
+            Err(PsgVoiceError::MidiNoteOutOfRange(-1))
+        );
+        assert_eq!(
+            PsgChannelTimer::for_midi_note(128),
+            Err(PsgVoiceError::MidiNoteOutOfRange(128))
+        );
+        assert!(matches!(
+            PsgChannelTimer::for_midi_note(0),
+            Err(PsgVoiceError::TimerPeriodOutOfRange { midi_note: 0, .. })
+        ));
+    }
+
+    #[test]
+    fn psg_voices_can_be_created_from_sseq_notes() {
+        let square = PsgSquareVoice::for_midi_note(32_768, 69, 3).unwrap();
+        let noise = PsgNoiseVoice::for_midi_note(32_768, 69).unwrap();
+
+        assert!((square.frequency_hz() - 440.0).abs() < 0.1);
+        assert_eq!(noise.lfsr_state(), 0x7FFF);
+    }
 
     #[test]
     fn square_duty_zero_starts_low_and_has_one_high_step() {
