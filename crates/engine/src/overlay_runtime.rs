@@ -469,6 +469,13 @@ pub enum OverlayRuntimeError {
         /// ID que o wrapper resolvido declara.
         overlay_id: u32,
     },
+    /// O overlay novo pertence a outro processador que o vínculo residente.
+    StagedProcessorMismatch {
+        /// Processador da região residente.
+        binding_processor: OverlayProcessor,
+        /// Processador do estágio que se tentou instalar.
+        staged_processor: OverlayProcessor,
+    },
     /// O registro não existe mais ou não corresponde ao vínculo.
     RegionNotMapped {
         /// Processador proprietário do overlay.
@@ -526,6 +533,13 @@ impl Display for OverlayRuntimeError {
             Self::StagedIdentityMismatch { overlay_id } => write!(
                 formatter,
                 "overlay #{overlay_id}: identidade do estágio resolvido não corresponde à imagem"
+            ),
+            Self::StagedProcessorMismatch {
+                binding_processor,
+                staged_processor,
+            } => write!(
+                formatter,
+                "overlay residente pertence a {binding_processor}, mas o novo estágio pertence a {staged_processor}"
             ),
             Self::RegionNotMapped {
                 processor,
@@ -715,6 +729,57 @@ pub fn map_resolved_cartridge_overlay_in_session(
     Ok(binding)
 }
 
+/// Substitui atomicamente os bytes de um overlay resolvido já residente.
+///
+/// A região guest mantém seu ID, mas pode receber novo endereço e tamanho.
+/// A identidade simbólica e os metadados do vínculo só mudam depois que o
+/// novo backing foi validado, reservado e aceito pelo mapa. Em qualquer falha,
+/// o overlay anterior continua mapeado e legível.
+pub fn replace_resolved_cartridge_overlay_in_session(
+    memory: &mut GuestMemorySession,
+    binding: &mut OverlayMemoryBinding,
+    staged: StagedCartridgeOverlay,
+) -> Result<(), OverlayRuntimeError> {
+    if staged.processor != staged.staged_image.processor()
+        || staged.overlay_id != staged.staged_image.entry().id
+    {
+        return Err(OverlayRuntimeError::StagedIdentityMismatch {
+            overlay_id: staged.overlay_id,
+        });
+    }
+    if staged.processor != binding.processor {
+        return Err(OverlayRuntimeError::StagedProcessorMismatch {
+            binding_processor: binding.processor,
+            staged_processor: staged.processor,
+        });
+    }
+
+    let domain = guest_memory_domain(binding.processor);
+    if memory.region_range(domain, binding.region_id) != Some(binding.guest_range) {
+        return Err(OverlayRuntimeError::RegionNotMapped {
+            processor: binding.processor,
+            overlay_id: binding.overlay_id,
+        });
+    }
+
+    let prepared = PreparedOverlay {
+        processor: staged.processor,
+        entry: *staged.staged_image.entry(),
+        bytes: staged.staged_image.bytes(),
+        bss_offset: staged.staged_image.bss_offset(),
+        static_init_offsets: staged.staged_image.static_init_offsets(),
+        authentication_required: staged.staged_image.requires_authentication(),
+    };
+    let (guest_start, guest_range, _) = validate_prepared_overlay(&prepared)?;
+    memory.replace_region(domain, binding.region_id, guest_start, prepared.bytes)?;
+
+    binding.overlay_id = staged.overlay_id;
+    binding.guest_range = guest_range;
+    binding.static_init_offsets = prepared.static_init_offsets;
+    binding.linker_name = Some(staged.linker_name);
+    Ok(())
+}
+
 fn validate_prepared_overlay(
     prepared: &PreparedOverlay<'_>,
 ) -> Result<(GuestAddress, GuestAddressRange, usize), OverlayRuntimeError> {
@@ -830,7 +895,8 @@ mod tests {
         OverlayPreparationError, OverlayPreparationLimits, OverlayRuntimeError,
         OverlaySourceResolutionError, PreparedOverlay, map_prepared_overlay,
         map_prepared_overlay_in_session, map_resolved_cartridge_overlay_in_session,
-        resolve_overlay_sources, stage_resolved_cartridge_overlay,
+        replace_resolved_cartridge_overlay_in_session, resolve_overlay_sources,
+        stage_resolved_cartridge_overlay,
     };
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryMap, GuestMemorySession,
@@ -984,7 +1050,7 @@ mod tests {
         assert_eq!(staged.staged_image().bss_bytes(), &[0, 0, 0, 0]);
 
         let mut memory = GuestMemorySession::new(8, 8);
-        let binding = map_resolved_cartridge_overlay_in_session(&mut memory, staged)
+        let mut binding = map_resolved_cartridge_overlay_in_session(&mut memory, staged)
             .expect("mapear payload resolvido como dados guest");
         assert_eq!(binding.processor(), OverlayProcessor::Arm9);
         assert_eq!(binding.overlay_id(), 5);
@@ -999,6 +1065,46 @@ mod tests {
             .expect("ler dados guest");
         assert_eq!(&guest_bytes[..4], b"DATA");
         assert_eq!(&guest_bytes[4..], &[0, 0, 0, 0]);
+
+        let mut replacement_rom = synthetic_overlay_rom();
+        write_u32(&mut replacement_rom, 0x210, 32);
+        let replacement_crc = crc16_nintendo_ds(&replacement_rom[..0x15E]);
+        write_u16(&mut replacement_rom, 0x15E, replacement_crc);
+        let mut replacement_fs =
+            NitroFs::open(Cursor::new(replacement_rom)).expect("NitroFS do overlay substituto");
+        let replacement_resolution =
+            resolve_overlay_sources(&catalog, &map, replacement_fs.arm9_overlays())
+                .expect("resolver símbolo do overlay substituto");
+        let replacement_staged = stage_resolved_cartridge_overlay(
+            &mut replacement_fs,
+            &replacement_resolution.overlays()[0],
+            OverlayPreparationLimits::new(16, 16, 8),
+        )
+        .expect("preparar overlay substituto");
+        assert_eq!(replacement_staged.overlay_id(), 32);
+        assert_eq!(replacement_staged.linker_name(), "beta");
+
+        let resident_region_id = binding.region_id();
+        replace_resolved_cartridge_overlay_in_session(
+            &mut memory,
+            &mut binding,
+            replacement_staged,
+        )
+        .expect("substituir overlay sem desmontar a região");
+        assert_eq!(binding.region_id(), resident_region_id);
+        assert_eq!(binding.overlay_id(), 32);
+        assert_eq!(binding.linker_name(), Some("beta"));
+        let mut replacement_bytes = [0_u8; 8];
+        memory
+            .read(
+                crate::guest_memory::GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_0000),
+                &mut replacement_bytes,
+            )
+            .expect("ler overlay substituto");
+        assert_eq!(&replacement_bytes[..4], b"DATA");
+        assert_eq!(&replacement_bytes[4..], &[0, 0, 0, 0]);
+
         let returned = binding
             .unmap_from_session(&mut memory)
             .expect("descarregar overlay resolvido");

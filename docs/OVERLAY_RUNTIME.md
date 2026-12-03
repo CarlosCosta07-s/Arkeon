@@ -12,7 +12,7 @@ OverlaySourceCatalog valida o inventário simbólico ARM9 da revisão fixada. Ov
 
 NdsOverlayImagePlan valida a imagem descomprimida, o tamanho RAM, o BSS e os offsets de inicialização estática. map_staged_overlay continua disponível para backings emprestados e registra a imagem + BSS no GuestMemoryMap.
 
-GuestMemorySession mantém domínios ARM9 e ARM7 separados, compartilhando limites de capacidade da sessão. map_staged_overlay_in_session seleciona o mapa a partir do processador do overlay, valida o estágio antes de alocar, cria uma região zerada no endereço guest declarado, copia os bytes preparados e devolve OverlayMemoryBinding. O vínculo guarda o processador e só pode liberar a região no domínio correspondente. A memória permanece em armazenamento de dados e não executa código ARM.
+GuestMemorySession mantém domínios ARM9 e ARM7 separados, compartilhando limites de capacidade da sessão. map_staged_overlay_in_session seleciona o mapa a partir do processador do overlay, valida o estágio antes de alocar, cria uma região zerada no endereço guest declarado, copia os bytes preparados e devolve OverlayMemoryBinding. O vínculo guarda o processador e só pode liberar a região no domínio correspondente. replace_resolved_cartridge_overlay_in_session substitui o backing de uma região residente sem trocar seu ID: valida identidade, processador, layout, AUTH, limites, capacidade e sobreposição, reserva o novo armazenamento e só então troca os bytes e atualiza o vínculo. Se qualquer validação falhar, a região antiga permanece intacta. A memória permanece em armazenamento de dados e não executa código ARM.
 
 Ambos os caminhos compartilham a mesma validação:
 - recusam a flag AUTH enquanto o verificador HMAC exigido pelo perfil não existir;
@@ -20,7 +20,8 @@ Ambos os caminhos compartilham a mesma validação:
 - validam a faixa BSS e exigem que ela contenha somente zeros;
 - validam os offsets estáticos dentro da imagem inicializada e alinhados a quatro bytes;
 - validam o endereço guest e rejeitam sobreposição no mapa do processador;
-- no caminho de sessão, aplicam limites de memória antes da alocação.
+- no caminho de sessão, aplicam limites de memória antes da alocação;
+- na substituição residente, mantém o mapeamento anterior até que a nova imagem seja validada e reservada.
 
 ## Associação da tabela do cartucho ao catálogo de fontes
 
@@ -34,11 +35,11 @@ ResolvedOverlaySource agora mantém uma cópia do registro de 32 bytes da tabela
 
 stage_resolved_cartridge_overlay lê a entrada FAT pelo processador e ID resolvidos, aplica limites separados para payload armazenado, imagem expandida e imagem + BSS, compara novamente todos os campos do registro NitroFS com a cópia previamente resolvida, valida o layout e materializa o staging. O resultado preserva o nome simbólico e o payload de cartucho; pode ser entregue a map_staged_overlay_in_session, que continua mantendo os bytes como dados guest não executáveis.
 
-A suíte sintética agora cobre o fluxo inteiro: tabela NitroFS → resolução de símbolo → leitura FAT → staging de imagem/BSS → mapeamento em memória guest. Um segundo teste troca os metadados da tabela entre resolução e leitura e confirma a recusa antes do staging. O caminho preferencial `map_resolved_cartridge_overlay_in_session` consome o estágio resolvido, verifica sua identidade interna, transfere o símbolo de linker para `OverlayMemoryBinding` e libera o buffer temporário depois da cópia. O vínculo preserva processador, ID, faixa guest e símbolo até o descarregamento; o caminho genérico de estágio continua retornando `None` para a identidade simbólica.
+A suíte sintética agora cobre o fluxo inteiro: tabela NitroFS → resolução de símbolo → leitura FAT → staging de imagem/BSS → mapeamento em memória guest. Um segundo teste troca os metadados da tabela entre resolução e leitura e confirma a recusa antes do staging. O caminho preferencial `map_resolved_cartridge_overlay_in_session` consome o estágio resolvido, verifica sua identidade interna, transfere o símbolo de linker para `OverlayMemoryBinding` e libera o buffer temporário depois da cópia. O caminho `replace_resolved_cartridge_overlay_in_session` mantém o ID de região residente e faz a substituição depois de todas as verificações e da reserva de memória; os testes cobrem a troca do overlay sintético `alpha` pelo `beta` e preservam os bytes antigos quando uma troca falha por sobreposição. O vínculo preserva processador, ID, faixa guest e símbolo até o descarregamento; o caminho genérico de estágio continua retornando `None` para a identidade simbólica.
 
 ## Limites explícitos
 
-Esta etapa é propriedade e residência de dados por sessão, não um loader executável. Ela ainda não:
+A substituição implementada é somente de dados residentes. Ela não executa hooks nem chama inicializadores antes/depois da troca; por isso não deve ser confundida com o ciclo completo de carga do jogo. Esta etapa é propriedade e residência de dados por sessão, não um loader executável. Ela ainda não:
 - escolhe o mapa físico completo ou as capacidades de Main RAM/MainEx de cada processador;
 - compila as unidades C de overlays de Platinum para o host nem liga um mapa real de IDs aos módulos resultantes; OverlayIdMap valida apenas o formato de importação;
 - executa ARM9/ARM7 ou interpreta instruções;

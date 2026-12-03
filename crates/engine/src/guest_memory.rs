@@ -165,6 +165,11 @@ pub enum GuestMemoryError {
         /// Identificador que não foi encontrado.
         region_id: u64,
     },
+    /// A região existe, mas seu backing não pertence ao mapa.
+    RegionNotOwned {
+        /// Identificador da região com backing emprestado.
+        region_id: u64,
+    },
     /// O identificador monotônico de regiões se esgotou.
     RegionIdExhausted,
     /// O endereço/intervalo não pertence a nenhuma região mapeada.
@@ -217,6 +222,10 @@ impl Display for GuestMemoryError {
             Self::UnknownRegionId { region_id } => {
                 write!(formatter, "ID de região guest desconhecido: {region_id}")
             }
+            Self::RegionNotOwned { region_id } => write!(
+                formatter,
+                "região guest {region_id} não possui backing de propriedade do mapa"
+            ),
             Self::RegionIdExhausted => {
                 formatter.write_str("identificadores de regiões guest esgotados")
             }
@@ -366,6 +375,55 @@ impl<'a> GuestMemoryMap<'a> {
         match self.regions.remove(index).bytes {
             GuestMemoryBacking::Owned(bytes) => Some(bytes),
             GuestMemoryBacking::Borrowed(_) => None,
+        }
+    }
+
+    /// Substitui o backing de uma região própria sem alterar sua identidade.
+    ///
+    /// O intervalo novo é validado contra todas as demais regiões antes da
+    /// substituição. Em caso de erro, o backing e o intervalo anteriores ficam
+    /// intactos. O mapa não executa os bytes substituídos.
+    pub fn replace_owned_region(
+        &mut self,
+        id: GuestMemoryRegionId,
+        guest_start: GuestAddress,
+        backing: Vec<u8>,
+    ) -> Result<Vec<u8>, GuestMemoryError> {
+        if backing.is_empty() {
+            return Err(GuestMemoryError::EmptyRegion);
+        }
+        let range = GuestAddressRange::new(guest_start, backing.len())?;
+        let index = self
+            .regions
+            .iter()
+            .position(|region| region.id == id)
+            .ok_or(GuestMemoryError::UnknownRegionId {
+                region_id: id.get(),
+            })?;
+        if !matches!(&self.regions[index].bytes, GuestMemoryBacking::Owned(_)) {
+            return Err(GuestMemoryError::RegionNotOwned {
+                region_id: id.get(),
+            });
+        }
+        for (other_index, region) in self.regions.iter().enumerate() {
+            if other_index != index && range.overlaps(region.range) {
+                return Err(GuestMemoryError::OverlappingRegions {
+                    existing: region.range,
+                    requested: range,
+                });
+            }
+        }
+
+        let previous = std::mem::replace(
+            &mut self.regions[index].bytes,
+            GuestMemoryBacking::Owned(backing),
+        );
+        self.regions[index].range = range;
+        self.regions
+            .sort_unstable_by_key(|region| region.range.start);
+        match previous {
+            GuestMemoryBacking::Owned(bytes) => Ok(bytes),
+            GuestMemoryBacking::Borrowed(_) => unreachable!("ownership validada antes da troca"),
         }
     }
 
@@ -626,6 +684,72 @@ impl GuestMemorySession {
         Ok(backing)
     }
 
+    /// Substitui o backing de uma região da sessão sem liberar sua identidade.
+    ///
+    /// Os limites de memória, o novo intervalo e possíveis sobreposições são
+    /// verificados antes de alterar os bytes residentes. Falhas preservam a
+    /// região e o conteúdo antigos.
+    pub fn replace_region(
+        &mut self,
+        domain: GuestMemoryDomain,
+        region_id: GuestMemoryRegionId,
+        guest_start: GuestAddress,
+        source: &[u8],
+    ) -> Result<(), GuestMemoryError> {
+        if source.is_empty() {
+            return Err(GuestMemoryError::EmptyRegion);
+        }
+        if source.len() > self.maximum_region_bytes {
+            return Err(GuestMemoryError::RegionTooLarge {
+                requested: source.len(),
+                maximum: self.maximum_region_bytes,
+            });
+        }
+        let old_range = self
+            .memory_for_domain(domain)
+            .region_range(region_id)
+            .ok_or(GuestMemoryError::UnknownRegionId {
+                region_id: region_id.get(),
+            })?;
+        let old_size = usize::try_from(old_range.len()).map_err(|_| {
+            GuestMemoryError::AddressRangeOverflow {
+                start: old_range.start(),
+                length: old_range.len(),
+            }
+        })?;
+        let allocated_without_old = self
+            .allocated_bytes
+            .checked_sub(old_size)
+            .ok_or(GuestMemoryError::AllocationFailed)?;
+        let next_total = allocated_without_old.checked_add(source.len()).ok_or(
+            GuestMemoryError::SessionCapacityExceeded {
+                requested: source.len(),
+                allocated: allocated_without_old,
+                maximum: self.maximum_total_bytes,
+            },
+        )?;
+        if next_total > self.maximum_total_bytes {
+            return Err(GuestMemoryError::SessionCapacityExceeded {
+                requested: source.len(),
+                allocated: allocated_without_old,
+                maximum: self.maximum_total_bytes,
+            });
+        }
+
+        let mut replacement = Vec::new();
+        replacement
+            .try_reserve_exact(source.len())
+            .map_err(|_| GuestMemoryError::AllocationFailed)?;
+        replacement.extend_from_slice(source);
+
+        let previous = self
+            .memory_for_domain_mut(domain)
+            .replace_owned_region(region_id, guest_start, replacement)?;
+        drop(previous);
+        self.allocated_bytes = next_total;
+        Ok(())
+    }
+
     /// Copia bytes de uma região guest da sessão para o chamador.
     pub fn read(
         &self,
@@ -789,6 +913,72 @@ mod tests {
         assert_eq!(&backing[4..8], &[0xD4, 0xC3, 0xB2, 0xA1]);
         assert_eq!(session.region_count(), 0);
         assert_eq!(session.allocated_bytes(), 0);
+    }
+
+    #[test]
+    fn session_replaces_owned_region_without_changing_its_identity() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let id = session
+            .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_1000), 8)
+            .expect("alocar região original");
+        session
+            .write(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_1000), &[0x11; 8])
+            .expect("preencher região original");
+
+        session
+            .replace_region(
+                GuestMemoryDomain::Arm9,
+                id,
+                GuestAddress::new(0x0200_1000),
+                &[0x22; 12],
+            )
+            .expect("substituir backing na mesma janela");
+
+        assert_eq!(session.region_count(), 1);
+        assert_eq!(session.allocated_bytes(), 12);
+        assert_eq!(
+            session.region_range(GuestMemoryDomain::Arm9, id).map(GuestAddressRange::len),
+            Some(12)
+        );
+        let mut bytes = [0_u8; 12];
+        session
+            .read(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_1000), &mut bytes)
+            .expect("ler novo backing");
+        assert_eq!(bytes, [0x22; 12]);
+    }
+
+    #[test]
+    fn failed_region_replacement_preserves_the_resident_mapping_and_bytes() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let resident = session
+            .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_1000), 8)
+            .expect("alocar overlay residente");
+        let _neighbor = session
+            .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_2000), 8)
+            .expect("alocar região vizinha");
+        session
+            .write(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_1000), &[0x11; 8])
+            .expect("preencher overlay residente");
+
+        assert!(matches!(
+            session.replace_region(
+                GuestMemoryDomain::Arm9,
+                resident,
+                GuestAddress::new(0x0200_1FFC),
+                &[0x22; 8],
+            ),
+            Err(GuestMemoryError::OverlappingRegions { .. })
+        ));
+        assert_eq!(
+            session.region_range(GuestMemoryDomain::Arm9, resident).map(GuestAddressRange::len),
+            Some(8)
+        );
+        assert_eq!(session.allocated_bytes(), 16);
+        let mut bytes = [0_u8; 8];
+        session
+            .read(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_1000), &mut bytes)
+            .expect("overlay anterior continua residente");
+        assert_eq!(bytes, [0x11; 8]);
     }
 
     #[test]
