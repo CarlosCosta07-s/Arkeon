@@ -1206,7 +1206,7 @@ mod tests {
 
     fn staged_synthetic_overlay(overlay_id: u32) -> super::StagedCartridgeOverlay {
         let catalog = overlay_catalog();
-        let map_text = "ARKEON_OVERLAY_ID_MAP\\t1\\nupstream\\tpret/pokeplatinum\\nrevision\\t0000000000000000000000000000000000000000\\nprocessor\\tARM9\\nbinding\\t5\\talpha\\nbinding\\t32\\tbeta";
+        let map_text = "ARKEON_OVERLAY_ID_MAP\t1\nupstream\tpret/pokeplatinum\nrevision\t0000000000000000000000000000000000000000\nprocessor\tARM9\nbinding\t5\talpha\nbinding\t32\tbeta";
         let map = OverlayIdMap::parse(map_text, &catalog).expect("mapa sintético válido");
 
         let mut rom = synthetic_overlay_rom();
