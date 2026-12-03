@@ -58,9 +58,7 @@ pub use overlay::{
     NdsOverlayTable, NdsOverlayTableError, OverlayProcessor,
 };
 pub use pcm_envelope::{PcmAdsrConfig, PcmAdsrEnvelope, PcmAdsrError};
-pub use psg_voice::{
-    MAX_PSG_CHANNEL_TIMER_RATE_HZ, PsgNoiseVoice, PsgSquareVoice, PsgVoiceError,
-};
+pub use psg_voice::{MAX_PSG_CHANNEL_TIMER_RATE_HZ, PsgNoiseVoice, PsgSquareVoice, PsgVoiceError};
 pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 pub use sbnk::{
     MAX_SBNK_INSTRUMENTS, SbnkError, SbnkFile, SbnkInstrument, SbnkInstrumentEntry,
