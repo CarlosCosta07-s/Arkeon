@@ -167,11 +167,11 @@ fn inspect_cartridge(
     if let DiagnosticAction::ExtractData(cache_root) = &action {
         let mut last_percentage = None;
         let report = install_platinum_data(File::open(path)?, cache_root, &[], |progress| {
-            let percentage = if progress.bytes_total == 0 {
-                100
-            } else {
-                progress.bytes_completed.saturating_mul(100) / progress.bytes_total
-            };
+            let percentage = progress
+                .bytes_completed
+                .saturating_mul(100)
+                .checked_div(progress.bytes_total)
+                .unwrap_or(100);
             if last_percentage != Some(percentage) {
                 let current = progress
                     .current_path
