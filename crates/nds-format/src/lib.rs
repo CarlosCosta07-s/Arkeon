@@ -18,6 +18,7 @@ mod nitrofs;
 mod overlay;
 mod rle;
 mod sdat;
+mod sdat_metadata;
 mod swar;
 mod swav;
 
@@ -50,6 +51,10 @@ pub use overlay::{
 };
 pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, SdatResourceKind};
+pub use sdat_metadata::{
+    SdatInfo, SdatInfoEntry, SdatInfoTable, SdatMetadataError, SdatRecordKind, SdatSequenceArchiveSymbol,
+    SdatSymbolEntry, SdatSymbolTable, SdatSymbols,
+};
 pub use swar::{MAX_SWAR_SAMPLES, SwarArchive, SwarError, SwarSampleEntry};
 pub use swav::{
     MAX_SWAV_DECODED_SAMPLES, SwavEncoding, SwavError, SwavFile, SwavPlaybackCursor, SwavSample,
