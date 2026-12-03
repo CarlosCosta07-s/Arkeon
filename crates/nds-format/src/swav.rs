@@ -280,8 +280,7 @@ impl<'a> SwavSample<'a> {
             // ADPCM loop offsets count the four-byte predictor header as word 0.
             // Word 0 is not a sample-data position; the final encoded word is valid.
             SwavEncoding::ImaAdpcm => {
-                loop_offset_words != 0
-                    && u32::from(loop_offset_words) <= non_loop_length_words
+                loop_offset_words != 0 && u32::from(loop_offset_words) <= non_loop_length_words
             }
         };
         if looping && !valid_loop_offset {
@@ -376,9 +375,7 @@ impl<'a> SwavSample<'a> {
         let sample_count = self.decoded_sample_count()?;
         let loop_start_sample_index = self.loop_start_sample_index();
 
-        if self.looping
-            && loop_start_sample_index.is_none_or(|index| index >= sample_count)
-        {
+        if self.looping && loop_start_sample_index.is_none_or(|index| index >= sample_count) {
             return Err(SwavError::LoopOffsetOutOfRange {
                 loop_offset_words: self.loop_offset_words,
                 non_loop_length_words: self.non_loop_length_words,
@@ -582,7 +579,9 @@ impl SwavPlaybackCursor<'_> {
                 } else {
                     byte >> 4
                 };
-                self.adpcm_state.as_mut().map(|state| state.decode_nibble(nibble))
+                self.adpcm_state
+                    .as_mut()
+                    .map(|state| state.decode_nibble(nibble))
             }
         }
     }
@@ -1061,27 +1060,13 @@ mod tests {
     }
     #[test]
     fn rejects_adpcm_loop_offsets_that_point_into_the_state_header_or_past_data() {
-        let zero_offset = make_sample_info(
-            SwavEncoding::ImaAdpcm,
-            1,
-            22_050,
-            0,
-            1,
-            &[0; 8],
-        );
+        let zero_offset = make_sample_info(SwavEncoding::ImaAdpcm, 1, 22_050, 0, 1, &[0; 8]);
         assert!(matches!(
             SwavSample::parse(&zero_offset),
             Err(SwavError::LoopOffsetOutOfRange { .. })
         ));
 
-        let past_end = make_sample_info(
-            SwavEncoding::ImaAdpcm,
-            1,
-            22_050,
-            2,
-            1,
-            &[0; 8],
-        );
+        let past_end = make_sample_info(SwavEncoding::ImaAdpcm, 1, 22_050, 2, 1, &[0; 8]);
         assert!(matches!(
             SwavSample::parse(&past_end),
             Err(SwavError::LoopOffsetOutOfRange { .. })
@@ -1100,22 +1085,19 @@ mod tests {
         assert_eq!(cursor.render(&mut output[6..]), 6);
         assert_eq!(
             output,
-            [0, 256, 512, 768, 1024, 1280, 1536, 1792, 1024, 1280, 1536, 1792]
+            [
+                0, 256, 512, 768, 1024, 1280, 1536, 1792, 1024, 1280, 1536, 1792
+            ]
         );
         assert!(!cursor.is_finished());
     }
 
     #[test]
     fn adpcm_loop_restores_predictor_and_step_index_at_the_loop_point() {
-        let data = [0xE8, 0x03, 0x00, 0x00, 0x10, 0x32, 0x54, 0x76, 0x10, 0x32, 0x54, 0x76];
-        let sample_bytes = make_sample_info(
-            SwavEncoding::ImaAdpcm,
-            1,
-            22_050,
-            1,
-            2,
-            &data,
-        );
+        let data = [
+            0xE8, 0x03, 0x00, 0x00, 0x10, 0x32, 0x54, 0x76, 0x10, 0x32, 0x54, 0x76,
+        ];
+        let sample_bytes = make_sample_info(SwavEncoding::ImaAdpcm, 1, 22_050, 1, 2, &data);
         let sample = SwavSample::parse(&sample_bytes).unwrap();
         let pass = sample.decode().unwrap();
         let mut expected = pass.clone();
@@ -1131,15 +1113,10 @@ mod tests {
     fn playback_cursor_output_is_identical_for_whole_and_split_render_calls() {
         let pcm_data = [0, 3, 9, 15, 24, 32, 48, 63];
         let pcm_bytes = make_sample_info(SwavEncoding::Pcm8, 1, 22_050, 1, 2, &pcm_data);
-        let adpcm_data = [0xE8, 0x03, 0x00, 0x00, 0x10, 0x32, 0x54, 0x76, 0x10, 0x32, 0x54, 0x76];
-        let adpcm_bytes = make_sample_info(
-            SwavEncoding::ImaAdpcm,
-            1,
-            22_050,
-            1,
-            2,
-            &adpcm_data,
-        );
+        let adpcm_data = [
+            0xE8, 0x03, 0x00, 0x00, 0x10, 0x32, 0x54, 0x76, 0x10, 0x32, 0x54, 0x76,
+        ];
+        let adpcm_bytes = make_sample_info(SwavEncoding::ImaAdpcm, 1, 22_050, 1, 2, &adpcm_data);
 
         for bytes in [&pcm_bytes, &adpcm_bytes] {
             let sample = SwavSample::parse(bytes).unwrap();
@@ -1173,6 +1150,4 @@ mod tests {
         assert_eq!(&output[4..], &[0x1234; 3]);
         assert_eq!(cursor.render(&mut output), 0);
     }
-
-
 }
