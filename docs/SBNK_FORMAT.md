@@ -2,13 +2,15 @@
 
 ## Referência e objetivo
 
-O SBNK armazena os instrumentos usados pelas sequências SSEQ. O Eidos continua sendo a referência pública de comportamento do Arkeon; o HEAD consultado para este incremento é `Project-Holon/eidos/main`, commit `134d32405bdf7a125411a8a7e46dd433836989f3` (03/12/2026, 11:32:28 UTC). A documentação de áudio do Eidos descreve a cadeia SEQ → BANK → instrumento/região → WAVEARC → SWAR → SWAV, os quatro slots WAVEARC de cada BANK e os tipos de instrumento com seleção por tecla. O Arkeon implementa seu leitor em Rust de forma independente, sem copiar o engine, parser, ferramentas ou estruturas internas do Eidos.
+O SBNK armazena os instrumentos usados pelas sequências SSEQ. O Eidos continua sendo a referência pública de comportamento do Arkeon; o HEAD consultado para este incremento é `Project-Holon/eidos/main`, commit `9fcbf493db60036eca5cf2b565e33ed0f887b15a` (03/12/2026, 12:36:49 UTC). A documentação de áudio do Eidos descreve a cadeia SEQ → BANK → instrumento/região → WAVEARC → SWAR → SWAV, os quatro slots WAVEARC de cada BANK e os tipos de instrumento com seleção por tecla. O Arkeon implementa seu leitor em Rust de forma independente, sem copiar o engine, parser, ferramentas ou estruturas internas do Eidos.
 
 Referências públicas do formato:
 - [NitroStudio2 — Banks / SBNK](https://gota7.github.io/NitroStudio2/specs/banks.html)
 - [Feshrine — Nintendo DS Sound Data](https://www.feshrine.net/hacking/doc/nds-sdat.html)
 - [ndspy — instrument classes](https://ndspy.readthedocs.io/en/latest/api/soundBank.html)
 - [TWL SDK — SNDInstData](https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSDK/snd/SNDInstData.html), intervalo e direção semântica dos campos ADSR e sentinela `SND_BANK_DISABLE_RELEASE`.
+- [GBATEK — DS Sound](https://mgba-emu.github.io/gbatek/), registradores de timer, duty e gerador de ruído;
+- [DSTek — Nintendo DS Sound](https://nakardo.github.io/emu-docs/Nintendo%20DS/General/dstek2.html), canais PSG, duty e timer;
 - [Eidos — Audio](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md)
 
 As descrições comunitárias são referências técnicas secundárias, não uma especificação oficial da Nintendo. A compatibilidade com bancos extraídos de Pokémon Platinum ainda precisa de confirmação com recursos selecionados localmente pelo usuário.
@@ -79,10 +81,11 @@ O módulo `arkeon-cartridge::sbnk` exporta:
 - `SbnkInstrumentEntry`: preserva índice, tipo, offset absoluto e byte reservado;
 - `SbnkNoteInfo`: expõe os campos da definição de nota;
 - `SbnkInstrument::note_for_key()`: escolhe a definição associada à tecla;
+- `PsgSquareVoice` e `PsgNoiseVoice`: geradores incrementais independentes com fase/estado persistentes entre blocos;
 - `SbnkNoteRegion`: preserva limites inclusivos, prefixo de tipo bruto e NoteInfo;
 - `MAX_SBNK_INSTRUMENTS`: limite defensivo para a tabela.
 
-A implementação indexa os campos de instrumento e as regiões sem copiar dados de áudio. O núcleo PcmAdsrEnvelope já aplica uma curva incremental quando recebe tempos em frames, mas a conversão dos bytes brutos SBNK para esses tempos e para o nível linear de sustain permanece pendente. Não há decodificação SWAV nesta crate, resolução de File IDs por este módulo, mistura PCM/PSG, mixer de 16 canais, driver ou integração sonora no jogo.
+A implementação indexa os campos de instrumento e as regiões sem copiar dados de áudio. PcmAdsrEnvelope aplica uma curva incremental quando recebe tempos em frames, mas a conversão dos bytes brutos SBNK para esses tempos e para o nível linear de sustain permanece pendente. O módulo `psg_voice` oferece `PsgSquareVoice` e `PsgNoiseVoice` como osciladores host independentes: recebe a taxa efetiva do timer do canal, mantém a fase entre blocos e escreve áudio mono bipolar em escala PCM16 sem alocar durante `render`. A onda quadrada percorre oito posições por ciclo; o ruído avança um LFSR de 15 bits somente nos clocks do canal e mantém o nível entre clocks. A taxa do timer ainda precisa ser calculada a partir da nota SSEQ/SBNK pela camada de voz. Os geradores não aplicam ADSR, volume, pan, clipping nem somam canais; ainda não há mixer de 16 canais, driver de dispositivo ou integração sonora no jogo.
 
 ## Testes sintéticos
 
@@ -96,17 +99,15 @@ As fixtures geradas pelos testes cobrem:
 - limites de cada registro pelo próximo offset;
 - assinatura, versão, DATA, contagem e tabela truncadas;
 - offsets em cabeçalho/fora de DATA, contagem excessiva e tipos desconhecidos;
-- limites inválidos de teclado e de regiões.
+- limites inválidos de teclado e de regiões;
+- padrões de duty quadrado, início na fase baixa e renderização equivalente em blocos;
+- avanço do LFSR de ruído de 15 bits, sample-and-hold, alternância de níveis e continuidade entre blocos;
+- rejeição de taxa de timer fora dos limites e de duty selector inválido.
 
 Nenhuma ROM, banco SBNK extraído, sample de Pokémon Platinum ou outro dado protegido é usado.
 
 ## Próximo passo
 
-Com SDAT INFO/SYMB e SBNK indexados, a próxima etapa é compor a resolução entre:
-1. índice BANK direto do registro SEQ;
-2. registro BANK e seus quatro IDs WAVEARC;
-3. slot WAVEARC local de NoteInfo;
-4. File ID da entrada WAVEARC na FAT;
-5. índice de sample SWAR indicado pelo NoteInfo.
+A resolução INFO→BANK→SBNK→WAVEARC→SWAR/SWAV e os descritores PSG já estão implementados. Com PCM, envelope explícito e os dois geradores PSG disponíveis em camadas separadas, a próxima etapa é calcular a taxa do timer a partir da nota e compor um mixer host: temporização das vozes, ADSR aplicado, ganho, pan, clipping e soma ordenada. Depois disso vêm a arbitragem dos 16 canais de hardware, a saída por callback/dispositivo e a integração do driver de som chamado pelo jogo.
 
-A resolução deve distinguir instrumentos PCM de PSG, validar índices ausentes e só devolver samples PCM quando a cadeia completa for coerente. O SBNK atual seleciona a definição de nota por tecla, mas ainda não resolve essa cadeia nem reproduz som.
+**Observação de formato:** as referências secundárias consultadas divergem quanto ao duty selector 7. GBATEK o descreve como duty de 0% (nível baixo constante), enquanto uma cópia do DSTek o classifica como reservado/proibido. O Arkeon representa atualmente esse seletor como nível baixo constante; a decisão deverá ser confirmada com bancos selecionados localmente pelo usuário.
