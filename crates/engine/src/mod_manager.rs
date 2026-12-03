@@ -61,6 +61,22 @@ pub enum ModRemovalResult {
     },
 }
 
+/// Resultado da substituição de uma versão local de mod.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModUpdateResult {
+    /// A nova versão foi instalada e a versão anterior foi apagada.
+    Updated(InstalledMod),
+    /// A nova versão está ativa, mas a pasta anterior aguarda limpeza.
+    CleanupPending {
+        /// Mod atualmente instalado após a atualização.
+        installed: InstalledMod,
+        /// Pasta isolada que contém a versão anterior.
+        previous_version_path: PathBuf,
+        /// Motivo informado pelo sistema de arquivos.
+        reason: String,
+    },
+}
+
 /// Erros do catálogo e do armazenamento de mods.
 #[derive(Debug)]
 pub enum ModManagerError {
@@ -359,6 +375,204 @@ impl ModManager {
             }
             fs::remove_dir_all(&canonical).map_err(|error| {
                 io_error("limpar quarentena de desinstalação", &canonical, error)
+            })?;
+            cleaned += 1;
+        }
+        Ok(cleaned)
+    }
+
+    /// Importa o conteúdo de uma pasta para o perfil, inicialmente desativado.
+    /// Substitui a versão instalada por uma pasta local validada.
+    ///
+    /// A nova árvore é copiada e verificada em staging antes de tocar na versão
+    /// atual. A versão anterior é então renomeada para um backup no mesmo
+    /// armazenamento, a nova pasta ocupa o caminho original e, se o mod já
+    /// estava montado, o DataVfs recebe a nova camada. Qualquer falha antes da
+    /// conclusão tenta restaurar a versão anterior e seu estado de montagem.
+    ///
+    /// Uma pasta de backup que não puder ser apagada não desfaz a atualização:
+    /// retorna CleanupPending e pode ser removida por cleanup_pending_updates.
+    /// Esta operação não baixa nem autentica pacotes remotos.
+    pub fn update_from_folder(
+        &self,
+        source: impl AsRef<Path>,
+        id: &str,
+        vfs: &mut DataVfs,
+    ) -> Result<ModUpdateResult, ModManagerError> {
+        validate_mod_id(id)?;
+        let source_requested = source.as_ref();
+        let source = fs::canonicalize(source_requested)
+            .map_err(|error| io_error("localizar pasta da atualização", source_requested, error))?;
+        if !source.is_dir() {
+            return Err(ModManagerError::InvalidStoreRoot(source));
+        }
+        if source.starts_with(&self.root) || self.root.starts_with(&source) {
+            return Err(ModManagerError::SourceOverlapsStore(source));
+        }
+
+        let installed = self
+            .scan()?
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| ModManagerError::ModNotFound(id.to_owned()))?;
+        let destination = installed.path.clone();
+
+        let (staging, backup) = loop {
+            let sequence = NEXT_STAGING_ID.fetch_add(1, Ordering::Relaxed);
+            let suffix = format!("{}-{sequence}", std::process::id());
+            let staging = self
+                .staging_root
+                .join(format!("update-stage-{id}-{suffix}"));
+            let backup = self
+                .staging_root
+                .join(format!("update-backup-{id}-{suffix}"));
+
+            match fs::create_dir(&staging) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => {
+                    return Err(io_error("criar staging da atualização", &staging, error));
+                }
+            }
+
+            match fs::symlink_metadata(&backup) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    break (staging, backup);
+                }
+                Ok(_) => {
+                    let _ = fs::remove_dir_all(&staging);
+                }
+                Err(error) => {
+                    let _ = fs::remove_dir_all(&staging);
+                    return Err(io_error("verificar backup da atualização", &backup, error));
+                }
+            }
+        };
+
+        let staged_mod = (|| {
+            copy_directory_contents(&source, &staging)?;
+            if !directories_match(&source, &staging)? {
+                return Err(ModManagerError::VerificationFailed(staging.clone()));
+            }
+            inspect_mod(id, &staging, installed.enabled)
+        })();
+        let mut staged_mod = match staged_mod {
+            Ok(mod_info) => mod_info,
+            Err(error) => {
+                let _ = fs::remove_dir_all(&staging);
+                return Err(error);
+            }
+        };
+
+        let was_mounted = if installed.enabled {
+            vfs.remove_mod_root(&destination)?
+        } else {
+            false
+        };
+
+        if let Err(primary) = fs::rename(&destination, &backup) {
+            if was_mounted && let Err(rollback) = vfs.add_mod_root(&destination) {
+                let _ = fs::remove_dir_all(&staging);
+                return Err(ModManagerError::RollbackFailed {
+                    operation: "atualizar mod",
+                    path: destination,
+                    primary: primary.to_string(),
+                    rollback: rollback.to_string(),
+                });
+            }
+            let _ = fs::remove_dir_all(&staging);
+            return Err(io_error("isolar versão anterior do mod", &backup, primary));
+        }
+
+        if let Err(primary) = fs::rename(&staging, &destination) {
+            if let Err(rollback) = fs::rename(&backup, &destination) {
+                return Err(ModManagerError::RollbackFailed {
+                    operation: "restaurar versão anterior do mod",
+                    path: backup,
+                    primary: primary.to_string(),
+                    rollback: rollback.to_string(),
+                });
+            }
+            if was_mounted && let Err(rollback) = vfs.add_mod_root(&destination) {
+                return Err(ModManagerError::RollbackFailed {
+                    operation: "remontar versão anterior do mod",
+                    path: destination,
+                    primary: primary.to_string(),
+                    rollback: rollback.to_string(),
+                });
+            }
+            let _ = fs::remove_dir_all(&staging);
+            return Err(io_error("instalar nova versão do mod", &destination, primary));
+        }
+
+        if was_mounted {
+            if let Err(primary) = vfs.add_mod_root(&destination) {
+                if let Err(rollback) = fs::rename(&destination, &staging) {
+                    return Err(ModManagerError::RollbackFailed {
+                        operation: "isolar versão nova após falha de montagem",
+                        path: destination,
+                        primary: primary.to_string(),
+                        rollback: rollback.to_string(),
+                    });
+                }
+                if let Err(rollback) = fs::rename(&backup, &destination) {
+                    return Err(ModManagerError::RollbackFailed {
+                        operation: "restaurar versão anterior após falha de montagem",
+                        path: backup,
+                        primary: primary.to_string(),
+                        rollback: rollback.to_string(),
+                    });
+                }
+                if let Err(rollback) = vfs.add_mod_root(&destination) {
+                    return Err(ModManagerError::RollbackFailed {
+                        operation: "remontar versão anterior após falha de montagem",
+                        path: destination,
+                        primary: primary.to_string(),
+                        rollback: rollback.to_string(),
+                    });
+                }
+                let _ = fs::remove_dir_all(&staging);
+                return Err(ModManagerError::DataVfs(primary));
+            }
+        }
+
+        staged_mod.path = destination;
+        match fs::remove_dir_all(&backup) {
+            Ok(()) => Ok(ModUpdateResult::Updated(staged_mod)),
+            Err(error) => Ok(ModUpdateResult::CleanupPending {
+                installed: staged_mod,
+                previous_version_path: backup,
+                reason: error.to_string(),
+            }),
+        }
+    }
+
+    /// Limpa backups deixados por atualizações concluídas.
+    ///
+    /// Somente diretórios de primeiro nível com o prefixo reservado
+    /// "update-backup-" são removidos; novos pacotes em "update-stage-" não
+    /// são confundidos com versões anteriores.
+    pub fn cleanup_pending_updates(&self) -> Result<usize, ModManagerError> {
+        let mut cleaned = 0;
+        for entry in read_sorted_entries(&self.staging_root)? {
+            let name = entry.file_name();
+            if !name.to_string_lossy().starts_with("update-backup-") {
+                continue;
+            }
+            let path = entry.path();
+            let file_type = entry
+                .file_type()
+                .map_err(|error| io_error("inspecionar backup de atualização", &path, error))?;
+            if file_type.is_symlink() || !file_type.is_dir() {
+                return Err(ModManagerError::UnsafeEntry(path));
+            }
+            let canonical = fs::canonicalize(&path)
+                .map_err(|error| io_error("canonicalizar backup", &path, error))?;
+            if !canonical.starts_with(&self.staging_root) || !canonical.is_dir() {
+                return Err(ModManagerError::UnsafeEntry(canonical));
+            }
+            fs::remove_dir_all(&canonical).map_err(|error| {
+                io_error("limpar versão anterior do mod", &canonical, error)
             })?;
             cleaned += 1;
         }
@@ -691,6 +905,7 @@ mod tests {
 
     use super::{
         DISABLED_MODS_DIRECTORY, ModManager, ModManagerError, ModRemovalResult, ModToggleResult,
+        ModUpdateResult,
     };
     use crate::data_vfs::{DataVfs, DataVfsError};
 
@@ -839,6 +1054,129 @@ mod tests {
 
         assert_eq!(manager.cleanup_pending_removals().unwrap(), 1);
         assert!(!pending.exists());
+        assert!(unrelated.exists());
+    }
+
+    #[test]
+    fn repeated_state_requests_are_idempotent_and_duplicate_ids_are_rejected() {
+    #[test]
+    fn update_replaces_an_enabled_mod_and_keeps_the_new_version_mounted() {
+        let profile = TestRoot::new("profile-update-enabled");
+        let initial_source = TestRoot::new("source-update-initial");
+        let next_source = TestRoot::new("source-update-next");
+        initial_source.write("arkeon.mod", b"name = Initial\\npriority = 1\\n");
+        initial_source.write("a/0/0/0", b"old-override");
+        next_source.write("arkeon.mod", b"name = Updated\\npriority = 9\\n");
+        next_source.write("a/0/0/0", b"new-override");
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let mut vfs = DataVfs::empty();
+        manager
+            .install_from_folder(initial_source.path(), "sample")
+            .unwrap();
+        manager.set_enabled("sample", true, &mut vfs).unwrap();
+
+        let updated = manager
+            .update_from_folder(next_source.path(), "sample", &mut vfs)
+            .unwrap();
+        let installed = match updated {
+            ModUpdateResult::Updated(installed) => installed,
+            ModUpdateResult::CleanupPending { .. } => {
+                panic!("a versão anterior deveria ter sido removida")
+            }
+        };
+        assert_eq!(installed.name, "Updated");
+        assert_eq!(installed.priority, 9);
+        assert!(installed.enabled);
+        assert_eq!(
+            read_all(vfs.open_file("a/0/0/0").unwrap().unwrap()),
+            b"new-override"
+        );
+        assert_eq!(vfs.mods_in_load_order(), vec![("Updated".to_owned(), 9)]);
+        let catalog = manager.scan().unwrap();
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0], installed);
+        assert_eq!(manager.cleanup_pending_updates().unwrap(), 0);
+    }
+
+    #[test]
+    fn invalid_update_keeps_the_installed_version_and_mount_unchanged() {
+        let profile = TestRoot::new("profile-update-invalid");
+        let initial_source = TestRoot::new("source-update-valid");
+        let invalid_source = TestRoot::new("source-update-invalid");
+        initial_source.write("arkeon.mod", b"name = Stable\\npriority = 3\\n");
+        initial_source.write("a/0/0/0", b"stable-override");
+        invalid_source.write("arkeon.mod", b"priority = not-an-integer\\n");
+        invalid_source.write("a/0/0/0", b"invalid-override");
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let mut vfs = DataVfs::empty();
+        manager
+            .install_from_folder(initial_source.path(), "stable")
+            .unwrap();
+        manager.set_enabled("stable", true, &mut vfs).unwrap();
+        let previous = manager.scan().unwrap()[0].clone();
+
+        assert!(matches!(
+            manager.update_from_folder(invalid_source.path(), "stable", &mut vfs),
+            Err(ModManagerError::InvalidMod { .. })
+        ));
+        assert_eq!(manager.scan().unwrap(), vec![previous]);
+        assert_eq!(vfs.mod_count(), 1);
+        assert_eq!(
+            read_all(vfs.open_file("a/0/0/0").unwrap().unwrap()),
+            b"stable-override"
+        );
+    }
+
+    #[test]
+    fn update_of_a_disabled_mod_keeps_it_disabled_and_does_not_mount_it() {
+        let profile = TestRoot::new("profile-update-disabled");
+        let initial_source = TestRoot::new("source-update-disabled-old");
+        let next_source = TestRoot::new("source-update-disabled-new");
+        initial_source.write("arkeon.mod", b"name = Old\\n");
+        next_source.write("arkeon.mod", b"name = New\\npriority = -2\\n");
+        next_source.write("a/0/0/0", b"disabled-override");
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let mut vfs = DataVfs::empty();
+        manager
+            .install_from_folder(initial_source.path(), "disabled")
+            .unwrap();
+        let result = manager
+            .update_from_folder(next_source.path(), "disabled", &mut vfs)
+            .unwrap();
+
+        let installed = match result {
+            ModUpdateResult::Updated(installed) => installed,
+            ModUpdateResult::CleanupPending { .. } => {
+                panic!("a versão anterior deveria ter sido removida")
+            }
+        };
+        assert_eq!(installed.name, "New");
+        assert_eq!(installed.priority, -2);
+        assert!(!installed.enabled);
+        assert_eq!(vfs.mod_count(), 0);
+        assert!(vfs.open_file("a/0/0/0").unwrap().is_none());
+    }
+
+    #[test]
+    fn update_cleanup_only_removes_previous_version_backups() {
+        let profile = TestRoot::new("profile-update-cleanup");
+        let manager = ModManager::open(profile.path()).unwrap();
+        let backup = manager.staging_root.join("update-backup-old-1");
+        let staged = manager.staging_root.join("update-stage-new-2");
+        let unrelated = manager.staging_root.join("install-old-3");
+        fs::create_dir_all(&backup).unwrap();
+        fs::create_dir_all(&staged).unwrap();
+        fs::create_dir_all(&unrelated).unwrap();
+        fs::write(backup.join("old.bin"), b"old").unwrap();
+        fs::write(staged.join("new.bin"), b"new").unwrap();
+        fs::write(unrelated.join("partial.bin"), b"keep").unwrap();
+
+        assert_eq!(manager.cleanup_pending_updates().unwrap(), 1);
+        assert!(!backup.exists());
+        assert!(staged.exists());
         assert!(unrelated.exists());
     }
 
