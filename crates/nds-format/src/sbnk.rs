@@ -635,24 +635,20 @@ impl SbnkFile {
                         note: parse_note_info(data),
                     }
                 }
-                SbnkInstrumentType::Range => {
-                    parse_range_instrument(
-                        input,
-                        index,
-                        usize::from(offset),
-                        &record_starts,
-                        section_end,
-                    )?
-                }
-                SbnkInstrumentType::Regional => {
-                    parse_regional_instrument(
-                        input,
-                        index,
-                        usize::from(offset),
-                        &record_starts,
-                        section_end,
-                    )?
-                }
+                SbnkInstrumentType::Range => parse_range_instrument(
+                    input,
+                    index,
+                    usize::from(offset),
+                    &record_starts,
+                    section_end,
+                )?,
+                SbnkInstrumentType::Regional => parse_regional_instrument(
+                    input,
+                    index,
+                    usize::from(offset),
+                    &record_starts,
+                    section_end,
+                )?,
             };
 
             instruments.push(SbnkInstrumentEntry {
@@ -714,15 +710,19 @@ fn next_record_limit(
     offset: usize,
     section_end: usize,
 ) -> Result<usize, SbnkError> {
-    let position = record_starts
-        .binary_search(&offset)
-        .map_err(|_| SbnkError::InvalidInstrumentOffset {
-            index: 0,
-            offset: u16::try_from(offset).unwrap_or(u16::MAX),
-            minimum: 0,
-            section_end,
-        })?;
-    Ok(record_starts.get(position + 1).copied().unwrap_or(section_end))
+    let position =
+        record_starts
+            .binary_search(&offset)
+            .map_err(|_| SbnkError::InvalidInstrumentOffset {
+                index: 0,
+                offset: u16::try_from(offset).unwrap_or(u16::MAX),
+                minimum: 0,
+                section_end,
+            })?;
+    Ok(record_starts
+        .get(position + 1)
+        .copied()
+        .unwrap_or(section_end))
 }
 
 fn checked_instrument_slice<'a>(
@@ -921,8 +921,18 @@ mod tests {
     }
 
     fn note_info(wave: u16, archive: u16, base_note: u8) -> Vec<u8> {
-        vec![wave as u8, (wave >> 8) as u8, archive as u8, (archive >> 8) as u8,
-            base_note, 100, 80, 64, 50, 64]
+        vec![
+            wave as u8,
+            (wave >> 8) as u8,
+            archive as u8,
+            (archive >> 8) as u8,
+            base_note,
+            100,
+            80,
+            64,
+            50,
+            64,
+        ]
     }
 
     fn region_note(prefix: u16, wave: u16, archive: u16, base_note: u8) -> Vec<u8> {
@@ -945,9 +955,8 @@ mod tests {
             while !record_data.len().is_multiple_of(4) {
                 record_data.push(0);
             }
-            offsets.push(
-                u16::try_from(SBNK_HEADER_SIZE + 8 + table_end + record_data.len()).unwrap(),
-            );
+            offsets
+                .push(u16::try_from(SBNK_HEADER_SIZE + 8 + table_end + record_data.len()).unwrap());
             record_data.extend_from_slice(data);
         }
 
@@ -1014,9 +1023,23 @@ mod tests {
         let bank = SbnkFile::parse(&bytes).unwrap();
 
         assert_eq!(bank.entry(0).unwrap().type_code(), 2);
-        assert_eq!(bank.entry(0).unwrap().note_for_key(64).unwrap().wave_id_or_duty(), 3);
+        assert_eq!(
+            bank.entry(0)
+                .unwrap()
+                .note_for_key(64)
+                .unwrap()
+                .wave_id_or_duty(),
+            3
+        );
         assert_eq!(bank.entry(1).unwrap().type_code(), 3);
-        assert_eq!(bank.entry(1).unwrap().note_for_key(64).unwrap().wave_id_or_duty(), 0);
+        assert_eq!(
+            bank.entry(1)
+                .unwrap()
+                .note_for_key(64)
+                .unwrap()
+                .wave_id_or_duty(),
+            0
+        );
     }
 
     #[test]
@@ -1074,12 +1097,27 @@ mod tests {
     fn permits_shared_offsets_for_identical_instrument_types() {
         let mut bytes = make_sbnk(&[(1, note_info(4, 0, 60)), (1, note_info(5, 0, 61))]);
         let first_offset = read_u16_le(&bytes, SBNK_HEADER_SIZE + 8 + DATA_FIXED_PAYLOAD_SIZE + 1);
-        let second_entry_offset = SBNK_HEADER_SIZE + 8 + DATA_FIXED_PAYLOAD_SIZE + INSTRUMENT_ENTRY_SIZE;
+        let second_entry_offset =
+            SBNK_HEADER_SIZE + 8 + DATA_FIXED_PAYLOAD_SIZE + INSTRUMENT_ENTRY_SIZE;
         put_u16(&mut bytes, second_entry_offset + 1, first_offset);
         let bank = SbnkFile::parse(&bytes).unwrap();
 
-        assert_eq!(bank.entry(0).unwrap().note_for_key(60).unwrap().wave_id_or_duty(), 4);
-        assert_eq!(bank.entry(1).unwrap().note_for_key(60).unwrap().wave_id_or_duty(), 4);
+        assert_eq!(
+            bank.entry(0)
+                .unwrap()
+                .note_for_key(60)
+                .unwrap()
+                .wave_id_or_duty(),
+            4
+        );
+        assert_eq!(
+            bank.entry(1)
+                .unwrap()
+                .note_for_key(60)
+                .unwrap()
+                .wave_id_or_duty(),
+            4
+        );
     }
 
     #[test]
@@ -1153,11 +1191,7 @@ mod tests {
         ));
 
         let mut bytes = make_sbnk(&[]);
-        put_u32(
-            &mut bytes,
-            SBNK_HEADER_SIZE + 8 + DATA_RESERVED_SIZE,
-            1,
-        );
+        put_u32(&mut bytes, SBNK_HEADER_SIZE + 8 + DATA_RESERVED_SIZE, 1);
         assert!(matches!(
             SbnkFile::parse(&bytes),
             Err(SbnkError::TruncatedInstrumentTable { .. })
