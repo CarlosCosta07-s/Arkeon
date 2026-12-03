@@ -920,7 +920,7 @@ mod tests {
             &catalog,
         )
         .expect("mapa válido");
-        let mut nitro_fs =
+        let nitro_fs =
             NitroFs::open(Cursor::new(synthetic_overlay_rom())).expect("NitroFS sintético");
 
         let resolution = resolve_overlay_sources(&catalog, &map, nitro_fs.arm9_overlays())
