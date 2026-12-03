@@ -375,11 +375,7 @@ mod tests {
             .push_voice_with_envelope_and_handle(constant_low_voice(), parameters, Some(envelope()))
             .unwrap();
         let second = mixer
-            .push_voice_with_envelope_and_handle(
-                constant_low_voice(),
-                parameters,
-                Some(envelope()),
-            )
+            .push_voice_with_envelope_and_handle(constant_low_voice(), parameters, Some(envelope()))
             .unwrap();
 
         assert_ne!(first, second);
