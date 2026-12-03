@@ -317,14 +317,14 @@ impl<'a> SwarArchive<'a> {
                     section_end,
                 });
             }
-            if let Some(previous) = offsets.last().copied() {
-                if absolute <= previous {
-                    return Err(SwarError::NonIncreasingSampleOffsets {
-                        index,
-                        previous: u32::try_from(previous).unwrap_or(u32::MAX),
-                        current: offset,
-                    });
-                }
+            if let Some(previous) = offsets.last().copied()
+                && absolute <= previous
+            {
+                return Err(SwarError::NonIncreasingSampleOffsets {
+                    index,
+                    previous: u32::try_from(previous).unwrap_or(u32::MAX),
+                    current: offset,
+                });
             }
             offsets.push(absolute);
         }
