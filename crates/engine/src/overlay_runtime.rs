@@ -177,11 +177,11 @@ pub fn resolve_overlay_sources<'a>(
     }
 
     let mut overlays = Vec::new();
-    overlays
-        .try_reserve_exact(table.len())
-        .map_err(|_| OverlaySourceResolutionError::AllocationFailed {
+    overlays.try_reserve_exact(table.len()).map_err(|_| {
+        OverlaySourceResolutionError::AllocationFailed {
             requested: table.len(),
-        })?;
+        }
+    })?;
     for entry in table.entries() {
         let linker_name = id_map.linker_name_for_id(entry.id).ok_or(
             OverlaySourceResolutionError::MissingLinkerBinding {
@@ -589,8 +589,8 @@ fn map_prepared_overlay_in_session(
 #[cfg(test)]
 mod tests {
     use super::{
-        OverlayRuntimeError, OverlaySourceResolutionError, PreparedOverlay,
-        map_prepared_overlay, map_prepared_overlay_in_session, resolve_overlay_sources,
+        OverlayRuntimeError, OverlaySourceResolutionError, PreparedOverlay, map_prepared_overlay,
+        map_prepared_overlay_in_session, resolve_overlay_sources,
     };
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryMap, GuestMemorySession,
@@ -678,14 +678,11 @@ mod tests {
         let map = overlay_id_map(&catalog);
         let table = overlay_table(&[(32, 0)], OverlayProcessor::Arm9);
 
-        let resolved = resolve_overlay_sources(&catalog, &map, &table)
-            .expect("resolver tabela parcial");
+        let resolved =
+            resolve_overlay_sources(&catalog, &map, &table).expect("resolver tabela parcial");
         assert_eq!(resolved.overlays().len(), 1);
         assert_eq!(resolved.linker_only_sections().len(), 1);
-        assert_eq!(
-            resolved.linker_only_sections()[0].linker_name(),
-            "alpha"
-        );
+        assert_eq!(resolved.linker_only_sections()[0].linker_name(), "alpha");
     }
 
     #[test]
