@@ -44,23 +44,33 @@ impl SdatAdsrParameters {
 
     /// Attack Rate efetivo.
     #[must_use]
-    pub const fn attack_rate(self) -> u8 { self.attack_rate }
+    pub const fn attack_rate(self) -> u8 {
+        self.attack_rate
+    }
 
     /// Decay Rate efetivo.
     #[must_use]
-    pub const fn decay_rate(self) -> u8 { self.decay_rate }
+    pub const fn decay_rate(self) -> u8 {
+        self.decay_rate
+    }
 
     /// Sustain Level efetivo.
     #[must_use]
-    pub const fn sustain_level(self) -> u8 { self.sustain_level }
+    pub const fn sustain_level(self) -> u8 {
+        self.sustain_level
+    }
 
     /// Release Rate bruto; 255 representa SND_BANK_DISABLE_RELEASE.
     #[must_use]
-    pub const fn release_rate(self) -> u8 { self.release_rate }
+    pub const fn release_rate(self) -> u8 {
+        self.release_rate
+    }
 
     /// Indica o sentinela oficial SND_BANK_DISABLE_RELEASE (255).
     #[must_use]
-    pub const fn release_disabled(self) -> bool { self.release_rate == 255 }
+    pub const fn release_disabled(self) -> bool {
+        self.release_rate == 255
+    }
 
     /// Verifica os domínios documentados 0..127 e o sentinela 255 de Release.
     #[must_use]
@@ -1197,8 +1207,7 @@ mod tests {
             0xD0, 0x0C, // attack override 12
             0xD2, 0x21, // sustain override 33
             0xD3, 0xFF, // disable release
-            0x3C, 0x64, 0x05,
-            0xFF,
+            0x3C, 0x64, 0x05, 0xFF,
         ]);
         let notes = archive.resolve_timeline_notes(&info, 0, &timeline).unwrap();
         let SdatResolvedNote::Pcm { adsr, .. } = notes[0].resolved else {
@@ -1215,8 +1224,7 @@ mod tests {
 
     #[test]
     fn preserves_sbnk_disable_release_when_track_has_no_override() {
-        let bytes =
-            make_sdat_with_note_parameters(1, 0, 0, true, [60, 100, 80, 64, 255, 64]);
+        let bytes = make_sdat_with_note_parameters(1, 0, 0, true, [60, 100, 80, 64, 255, 64]);
         let archive = SdatArchive::parse(&bytes).unwrap();
         let info = archive.parse_info().unwrap();
         let timeline = run_timeline(&[0x3C, 0x64, 0x05, 0xFF]);
@@ -1229,5 +1237,4 @@ mod tests {
         assert_eq!(adsr.release_rate(), 255);
         assert!(adsr.values_within_documented_range());
     }
-
 }

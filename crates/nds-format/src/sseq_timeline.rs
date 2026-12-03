@@ -160,19 +160,27 @@ pub struct SseqAdsrOverrides {
 impl SseqAdsrOverrides {
     /// Override de Attack Rate (SSEQ D0).
     #[must_use]
-    pub const fn attack_rate(self) -> Option<u8> { self.attack_rate }
+    pub const fn attack_rate(self) -> Option<u8> {
+        self.attack_rate
+    }
 
     /// Override de Decay Rate (SSEQ D1).
     #[must_use]
-    pub const fn decay_rate(self) -> Option<u8> { self.decay_rate }
+    pub const fn decay_rate(self) -> Option<u8> {
+        self.decay_rate
+    }
 
     /// Override de Sustain Level (SSEQ D2).
     #[must_use]
-    pub const fn sustain_level(self) -> Option<u8> { self.sustain_level }
+    pub const fn sustain_level(self) -> Option<u8> {
+        self.sustain_level
+    }
 
     /// Override de Release Rate (SSEQ D3); 255 preserva o sentinela sem release.
     #[must_use]
-    pub const fn release_rate(self) -> Option<u8> { self.release_rate }
+    pub const fn release_rate(self) -> Option<u8> {
+        self.release_rate
+    }
 }
 
 pub enum SseqTimelineEvent {
@@ -444,10 +452,18 @@ impl SseqTimeline {
                         SseqParameter::MainVolume => track.main_volume = value,
                         SseqParameter::Transpose => track.transpose = value,
                         SseqParameter::NoteWait => track.note_wait = value != 0,
-                        SseqParameter::Attack => track.adsr_overrides.attack_rate = u8::try_from(value).ok(),
-                        SseqParameter::Decay => track.adsr_overrides.decay_rate = u8::try_from(value).ok(),
-                        SseqParameter::Sustain => track.adsr_overrides.sustain_level = u8::try_from(value).ok(),
-                        SseqParameter::Release => track.adsr_overrides.release_rate = u8::try_from(value).ok(),
+                        SseqParameter::Attack => {
+                            track.adsr_overrides.attack_rate = u8::try_from(value).ok();
+                        }
+                        SseqParameter::Decay => {
+                            track.adsr_overrides.decay_rate = u8::try_from(value).ok();
+                        }
+                        SseqParameter::Sustain => {
+                            track.adsr_overrides.sustain_level = u8::try_from(value).ok();
+                        }
+                        SseqParameter::Release => {
+                            track.adsr_overrides.release_rate = u8::try_from(value).ok();
+                        }
                         _ => {}
                     }
                     events.push(SseqTimelineEvent::Parameter {
@@ -831,8 +847,7 @@ mod tests {
             0xD1, 0x40, // decay 64
             0xD2, 0x20, // sustain 32
             0xD3, 0xFF, // disable release sentinel
-            0x3C, 0x64, 0x01,
-            0xFF,
+            0x3C, 0x64, 0x01, 0xFF,
         ])
         .expect("overrides ADSR válidos");
 
@@ -850,5 +865,4 @@ mod tests {
         };
         assert_eq!(adsr_overrides, SseqAdsrOverrides::default());
     }
-
 }

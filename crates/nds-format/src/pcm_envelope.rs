@@ -187,7 +187,10 @@ impl PcmAdsrEnvelope {
                 start_level,
                 elapsed,
             } => {
-                let release_frames = self.config.release_frames.expect("release stage requires a duration");
+                let release_frames = self
+                    .config
+                    .release_frames
+                    .expect("release stage requires a duration");
                 let next = elapsed.saturating_add(1).min(release_frames);
                 let remaining = 1.0 - next as f64 / release_frames as f64;
                 self.current_level = start_level * remaining;
@@ -364,5 +367,4 @@ mod tests {
         assert!(!envelope.is_finished());
         assert_eq!(envelope.current_level(), 0.625);
     }
-
 }
