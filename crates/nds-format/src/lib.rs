@@ -82,7 +82,7 @@ pub use sseq::{
     SseqFile, SseqParameter, SseqVariableOperation,
 };
 pub use sseq_frames::{SseqFrameError, SseqFrameEvent, SseqFrameTimeline};
-pub use sdat_voice::{SdatAudioVoice, SdatVoiceError};
+pub use sdat_voice::{SdatAudioVoice, SdatAudioVoiceKind, SdatVoiceError};
 pub use sseq_timeline::{
     SSEQ_TRACK_COUNT, SseqAdsrOverrides, SseqRunLimits, SseqTimeline, SseqTimelineError,
     SseqTimelineEvent,
