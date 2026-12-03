@@ -415,6 +415,223 @@ impl OverlaySourceCatalog {
     }
 }
 
+
+/// Associação auditável entre símbolos de linker e IDs numéricos FSOverlayID.
+///
+/// Os valores são importados de um artefato de link; nunca são inferidos da
+/// ordem das seções LSF. A revisão e o processador precisam coincidir com o
+/// catálogo de fontes ao qual o mapa será associado.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlayIdBinding {
+    id: u32,
+    linker_name: String,
+}
+
+impl OverlayIdBinding {
+    /// Valor FSOverlayID produzido pelo processo de link.
+    #[must_use]
+    pub const fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// Nome simbólico da seção LSF correspondente.
+    #[must_use]
+    pub fn linker_name(&self) -> &str {
+        &self.linker_name
+    }
+}
+
+/// Mapa completo de IDs numéricos para um catálogo e processador específicos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlayIdMap {
+    upstream_repository: String,
+    upstream_revision: String,
+    processor: String,
+    bindings: Vec<OverlayIdBinding>,
+}
+
+impl OverlayIdMap {
+    /// Interpreta um mapa TSV e valida sua proveniência contra o catálogo.
+    ///
+    /// Formato:
+    ///
+    /// ARKEON_OVERLAY_ID_MAP<TAB>1
+    /// upstream<TAB>pret/pokeplatinum
+    /// revision<TAB><40 caracteres hexadecimais>
+    /// processor<TAB>ARM9
+    /// binding<TAB><u32 decimal><TAB><nome simbólico LSF>
+    ///
+    /// Deve existir exatamente uma associação para cada seção do catálogo.
+    /// IDs e nomes precisam ser únicos. O arquivo precisa vir de evidência de
+    /// link da mesma revisão; este parser não gera nem autentica o artefato.
+    pub fn parse(
+        input: &str,
+        catalog: &OverlaySourceCatalog,
+    ) -> Result<Self, OverlaySourceCatalogError> {
+        const HEADER: &str = "ARKEON_OVERLAY_ID_MAP\t1";
+        const MAX_MAP_BYTES: usize = 1024 * 1024;
+
+        if input.len() > MAX_MAP_BYTES {
+            return Err(OverlaySourceCatalogError::header(
+                "mapa de IDs excede o limite de tamanho permitido",
+            ));
+        }
+        let lines: Vec<_> = input.lines().collect();
+        if lines.first().copied() != Some(HEADER) {
+            return Err(OverlaySourceCatalogError::header(
+                "cabeçalho ou versão de mapa de IDs não suportada",
+            ));
+        }
+
+        let upstream_repository = parse_metadata(&lines, 1, "upstream")?.to_owned();
+        let upstream_revision = parse_metadata(&lines, 2, "revision")?.to_owned();
+        let processor = parse_metadata(&lines, 3, "processor")?.to_owned();
+
+        if upstream_repository != catalog.upstream_repository {
+            return Err(OverlaySourceCatalogError::at_line(
+                2,
+                "repositório do mapa não corresponde ao catálogo",
+            ));
+        }
+        if upstream_revision != catalog.upstream_revision {
+            return Err(OverlaySourceCatalogError::at_line(
+                3,
+                "revisão do mapa não corresponde ao catálogo",
+            ));
+        }
+        if processor != catalog.processor {
+            return Err(OverlaySourceCatalogError::at_line(
+                4,
+                "processador do mapa não corresponde ao catálogo",
+            ));
+        }
+
+        let mut ids = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        let mut ids_by_name = std::collections::BTreeMap::new();
+
+        for (line_index, line) in lines.iter().enumerate().skip(4) {
+            let line_number = line_index + 1;
+            if line.is_empty() {
+                return Err(OverlaySourceCatalogError::at_line(
+                    line_number,
+                    "linha vazia não permitida no mapa de IDs",
+                ));
+            }
+            let fields: Vec<_> = line.split('\t').collect();
+            if fields.len() != 3 || fields[0] != "binding" {
+                return Err(OverlaySourceCatalogError::at_line(
+                    line_number,
+                    "registro esperado: binding, ID numérico e nome simbólico",
+                ));
+            }
+
+            let id = parse_u32(fields[1], line_number, "overlay_id")?;
+            let linker_name = fields[2];
+            if catalog.section_by_linker_name(linker_name).is_none() {
+                return Err(OverlaySourceCatalogError::at_line(
+                    line_number,
+                    "nome simbólico não existe no catálogo de fontes",
+                ));
+            }
+            if !ids.insert(id) {
+                return Err(OverlaySourceCatalogError::at_line(
+                    line_number,
+                    "ID numérico duplicado no mapa",
+                ));
+            }
+            if !names.insert(linker_name.to_owned()) {
+                return Err(OverlaySourceCatalogError::at_line(
+                    line_number,
+                    "nome simbólico duplicado no mapa",
+                ));
+            }
+            ids_by_name.insert(linker_name.to_owned(), id);
+        }
+
+        if names.len() != catalog.sections.len() {
+            let missing = catalog
+                .sections
+                .iter()
+                .find(|section| !names.contains(section.linker_name()))
+                .map(OverlaySourceSection::linker_name)
+                .unwrap_or("<desconhecido>");
+            return Err(OverlaySourceCatalogError::header(format!(
+                "mapa incompleto: falta associação para {missing}"
+            )));
+        }
+
+        let bindings = catalog
+            .sections
+            .iter()
+            .map(|section| {
+                let id = ids_by_name
+                    .get(section.linker_name())
+                    .copied()
+                    .ok_or_else(|| {
+                        OverlaySourceCatalogError::header(format!(
+                            "mapa incompleto: falta associação para {}",
+                            section.linker_name()
+                        ))
+                    })?;
+                Ok(OverlayIdBinding {
+                    id,
+                    linker_name: section.linker_name().to_owned(),
+                })
+            })
+            .collect::<Result<Vec<_>, OverlaySourceCatalogError>>()?;
+
+        Ok(Self {
+            upstream_repository,
+            upstream_revision,
+            processor,
+            bindings,
+        })
+    }
+
+    /// Repositório de origem do mapa.
+    #[must_use]
+    pub fn upstream_repository(&self) -> &str {
+        &self.upstream_repository
+    }
+
+    /// Revisão de origem do mapa.
+    #[must_use]
+    pub fn upstream_revision(&self) -> &str {
+        &self.upstream_revision
+    }
+
+    /// Processador coberto pelo mapa.
+    #[must_use]
+    pub fn processor(&self) -> &str {
+        &self.processor
+    }
+
+    /// Associações em ordem de declaração LSF do catálogo.
+    #[must_use]
+    pub fn bindings(&self) -> &[OverlayIdBinding] {
+        &self.bindings
+    }
+
+    /// Busca o ID numérico de um símbolo de linker.
+    #[must_use]
+    pub fn id_for_linker_name(&self, linker_name: &str) -> Option<u32> {
+        self.bindings
+            .iter()
+            .find(|binding| binding.linker_name == linker_name)
+            .map(OverlayIdBinding::id)
+    }
+
+    /// Busca o nome simbólico correspondente a um ID numérico.
+    #[must_use]
+    pub fn linker_name_for_id(&self, id: u32) -> Option<&str> {
+        self.bindings
+            .iter()
+            .find(|binding| binding.id == id)
+            .map(OverlayIdBinding::linker_name)
+    }
+}
+
 fn parse_metadata<'a>(
     lines: &'a [&str],
     index: usize,
@@ -431,6 +648,12 @@ fn parse_metadata<'a>(
         ));
     }
     Ok(fields[1])
+}
+
+fn parse_u32(value: &str, line: usize, field: &str) -> Result<u32, OverlaySourceCatalogError> {
+    value.parse::<u32>().map_err(|_| {
+        OverlaySourceCatalogError::at_line(line, format!("valor inválido para {field}"))
+    })
 }
 
 fn parse_u16(value: &str, line: usize, field: &str) -> Result<u16, OverlaySourceCatalogError> {
@@ -542,6 +765,86 @@ mod tests {
         let altered = original.replace("src/dummy/dummy.c", "../dummy.c");
         assert_ne!(original, altered);
         assert!(OverlaySourceCatalog::parse(&altered).is_err());
+    }
+
+    fn synthetic_catalog() -> OverlaySourceCatalog {
+        OverlaySourceCatalog::parse(
+            "ARKEON_OVERLAY_SOURCE_CATALOG\t1\n\
+             upstream\tpret/pokeplatinum\n\
+             revision\t0000000000000000000000000000000000000000\n\
+             processor\tARM9\n\
+             section\t0\talpha\t0\n\
+             section\t1\tbeta\t0",
+        )
+        .expect("catálogo sintético válido")
+    }
+
+    fn synthetic_map(bindings: &str) -> String {
+        format!(
+            "ARKEON_OVERLAY_ID_MAP\t1\n\
+             upstream\tpret/pokeplatinum\n\
+             revision\t0000000000000000000000000000000000000000\n\
+             processor\tARM9\n\
+             {bindings}"
+        )
+    }
+
+    #[test]
+    fn imports_nonsequential_ids_without_using_lsf_order_as_numeric_id() {
+        let catalog = synthetic_catalog();
+        let map = synthetic_map(
+            "binding\t33554468\tbeta\n\
+             binding\t33554464\talpha",
+        );
+        let parsed = OverlayIdMap::parse(&map, &catalog).expect("mapa completo válido");
+
+        assert_eq!(parsed.bindings().len(), 2);
+        assert_eq!(parsed.bindings()[0].linker_name(), "alpha");
+        assert_eq!(parsed.id_for_linker_name("alpha"), Some(0x0200_0020));
+        assert_eq!(parsed.id_for_linker_name("beta"), Some(0x0200_0024));
+        assert_eq!(parsed.linker_name_for_id(0x0200_0020), Some("alpha"));
+        assert_eq!(parsed.linker_name_for_id(0x0200_0024), Some("beta"));
+    }
+
+    #[test]
+    fn rejects_an_id_map_from_a_different_upstream_revision() {
+        let catalog = synthetic_catalog();
+        let map = synthetic_map(
+            "binding\t33554464\talpha\n\
+             binding\t33554468\tbeta",
+        )
+        .replace("0000000000000000000000000000000000000000", "1111111111111111111111111111111111111111");
+
+        assert!(OverlayIdMap::parse(&map, &catalog).is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_numeric_ids_and_duplicate_symbols() {
+        let catalog = synthetic_catalog();
+        let duplicate_id = synthetic_map(
+            "binding\t33554464\talpha\n\
+             binding\t33554464\tbeta",
+        );
+        let duplicate_name = synthetic_map(
+            "binding\t33554464\talpha\n\
+             binding\t33554468\talpha",
+        );
+
+        assert!(OverlayIdMap::parse(&duplicate_id, &catalog).is_err());
+        assert!(OverlayIdMap::parse(&duplicate_name, &catalog).is_err());
+    }
+
+    #[test]
+    fn rejects_incomplete_or_unknown_overlay_id_mappings() {
+        let catalog = synthetic_catalog();
+        let incomplete = synthetic_map("binding\t33554464\talpha");
+        let unknown = synthetic_map(
+            "binding\t33554464\talpha\n\
+             binding\t33554468\tgamma",
+        );
+
+        assert!(OverlayIdMap::parse(&incomplete, &catalog).is_err());
+        assert!(OverlayIdMap::parse(&unknown, &catalog).is_err());
     }
 
     #[test]

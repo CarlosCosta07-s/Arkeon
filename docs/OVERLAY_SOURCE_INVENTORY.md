@@ -202,3 +202,17 @@ Referências técnicas do NitroSDK: [formato LSF e seções Overlay](https://twl
 `OverlaySourceCatalog` em `arkeon-pokeplatinum` carrega e valida o TSV versionado. Durante o build, `build.rs` também compara seção por seção e objeto por objeto o TSV com `platinum.us/main.lsf.in` do checkout fixado, confere os nomes com `sbins_shared.sha1`/listas revisionais e exige as referências `main_defs.sbin`/`main_table.sbin` em `rom_rev1.ini`. A API permite pesquisar por nome simbólico ou pela posição LSF e inspecionar cada caminho de objeto. Ela não associa IDs numéricos de uma ROM a módulos host e não compila esses fontes.
 
 A próxima etapa de implementação deve obter a correspondência simbólico→numérico dos artefatos de link apropriados, definir a fronteira de dependências por grupo e compilar um primeiro grupo real para o host. O atual build host de Arkeon ainda compila somente a unidade piloto `coins.c` e probes ABI; os 662 objetos de overlay ainda não fazem parte da build nativa.
+
+## Importação do mapa numérico de IDs
+
+O FSOverlayID do NitroSDK é um u32, mas seu valor não é a posição no LSF: FS_OVERLAY_ID(nome) usa o endereço do símbolo SDK_OVERLAY_<nome>_ID, gerado durante o link por makerom. O rom_rev1.ini de Platinum configura main_defs.sbin e main_table.sbin como saídas do build. Referências do contrato: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/fs_overlay_id_types.html, https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/tools/makelcf.html e https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/tools/makerom.html.
+
+O OverlayIdMap do Arkeon importa um manifesto TSV com o cabeçalho ARKEON_OVERLAY_ID_MAP<TAB>1, metadados upstream, revision e processor, seguido de registros binding<TAB><ID decimal><TAB><nome LSF>. O parser exige:
+- mesma origem, revisão e processador do OverlaySourceCatalog;
+- exatamente uma associação para cada seção catalogada;
+- nomes simbólicos e IDs numéricos sem duplicidade;
+- nenhum símbolo que não exista no catálogo.
+
+As associações retornadas são organizadas na ordem do catálogo para inspeção, mas a consulta de IDs usa exclusivamente o valor importado. O parser não tenta gerar os IDs a partir de LSF order, endereços RAM, File IDs ou ordem da tabela.
+
+**Limite atual:** o repositório ainda não inclui um mapa real produzido a partir dos artefatos de link da revisão fixada. Os valores usados nos testes são sintéticos. A nova API estabelece uma fronteira validada para importar a evidência quando ela estiver disponível; não declara a correspondência real Platinum→símbolo concluída nem habilita carga de overlays nativos.
