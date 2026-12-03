@@ -371,8 +371,8 @@ impl StagedCartridgeOverlay {
 /// compara novamente toda a entrada recebida com a entrada resolvida. Nenhum
 /// byte é tornado executável; a flag AUTH continua preservada para a política
 /// do runtime, que poderá recusar o mapeamento até validar HMAC.
-pub fn stage_resolved_cartridge_overlay(
-    nitro_fs: &mut NitroFs,
+pub fn stage_resolved_cartridge_overlay<R: std::io::Read + std::io::Seek>(
+    nitro_fs: &mut NitroFs<R>,
     resolved: &ResolvedOverlaySource<'_>,
     limits: OverlayPreparationLimits,
 ) -> Result<StagedCartridgeOverlay, OverlayPreparationError> {
