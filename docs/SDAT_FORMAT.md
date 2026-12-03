@@ -26,10 +26,10 @@ A API expõe blocos, entradas FAT, fatias dos recursos, classificação das assi
 
 Este incremento **não reproduz áudio** e não declara suporte funcional de áudio no jogo. Ainda faltam:
 
-- validar os registros internos dos recursos ainda não cobertos: SBNK, SSEQ, SSAR e STRM;
+- validar os registros internos dos recursos ainda não cobertos: SSEQ, SSAR e STRM;
 - interpretar comandos e trilhas SSEQ;
 - integrar o cursor SWAV ao motor de vozes, reamostrar e aplicar limites de região durante a reprodução;
-- implementar instrumentos, envelopes, pan, prioridade, PSG, canais, temporização e mixer;
+- resolver os slots WAVEARC de BANK até os File IDs FAT e samples SWAR/SWAV; implementar envelopes, pan, prioridade, PSG, canais, temporização e mixer;
 - integrar o buffer de áudio à saída de Windows, Linux e Android;
 - verificar recursos e sequências reais de Platinum com dados selecionados localmente pelo usuário.
 
@@ -39,4 +39,4 @@ O parser standalone SWAV e o registro reutilizável SWAVINFO estão descritos em
 
 ## Próxima etapa
 
-Depois de validar a cadeia SDAT/SWAR e os offsets INFO/SYMB contra arquivos de Platinum escolhidos localmente, implementar o parser SBNK e a resolução de suas regiões para os slots WAVEARC. Em seguida, avançar para SSEQ/SSAR e o mixer, mantendo o comportamento observável e a cobertura de recursos do Eidos como referência.
+O parser SBNK agora valida os tipos de instrumento 1–4/6–15, tipo 16 por tecla e tipo 17 por regiões, expondo NoteInfo e seleção por tecla. Ele ainda não resolve o índice WAVEARC local até o arquivo SWAR e o sample. Depois de validar a cadeia SDAT/SWAR/INFO contra arquivos de Platinum escolhidos localmente, implementar esse resolvedor e avançar para SSEQ/SSAR e o mixer, mantendo o comportamento observável e a cobertura de recursos do Eidos como referência.
