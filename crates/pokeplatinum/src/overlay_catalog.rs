@@ -793,17 +793,17 @@ mod tests {
     fn imports_nonsequential_ids_without_using_lsf_order_as_numeric_id() {
         let catalog = synthetic_catalog();
         let map = synthetic_map(
-            "binding\t33554468\tbeta\n\
-             binding\t33554464\talpha",
+            "binding\t33554464\tbeta\n\
+             binding\t33554528\talpha",
         );
         let parsed = OverlayIdMap::parse(&map, &catalog).expect("mapa completo válido");
 
         assert_eq!(parsed.bindings().len(), 2);
         assert_eq!(parsed.bindings()[0].linker_name(), "alpha");
-        assert_eq!(parsed.id_for_linker_name("alpha"), Some(0x0200_0020));
-        assert_eq!(parsed.id_for_linker_name("beta"), Some(0x0200_0024));
-        assert_eq!(parsed.linker_name_for_id(0x0200_0020), Some("alpha"));
-        assert_eq!(parsed.linker_name_for_id(0x0200_0024), Some("beta"));
+        assert_eq!(parsed.id_for_linker_name("alpha"), Some(0x0200_0060));
+        assert_eq!(parsed.id_for_linker_name("beta"), Some(0x0200_0020));
+        assert_eq!(parsed.linker_name_for_id(0x0200_0060), Some("alpha"));
+        assert_eq!(parsed.linker_name_for_id(0x0200_0020), Some("beta"));
     }
 
     #[test]
