@@ -104,12 +104,10 @@ impl PsgChannelTimer {
             return Err(PsgVoiceError::MidiNoteOutOfRange(midi_note));
         }
 
-        let fundamental_frequency_hz =
-            440.0 * 2.0_f64.powf(f64::from(midi_note - 69) / 12.0);
+        let fundamental_frequency_hz = 440.0 * 2.0_f64.powf(f64::from(midi_note - 69) / 12.0);
         let requested_channel_rate_hz = fundamental_frequency_hz * 8.0;
-        let requested_ticks = (f64::from(DS_SOUND_TIMER_CLOCK_HZ)
-            / requested_channel_rate_hz)
-            .round();
+        let requested_ticks =
+            (f64::from(DS_SOUND_TIMER_CLOCK_HZ) / requested_channel_rate_hz).round();
 
         if !requested_ticks.is_finite()
             || requested_ticks < f64::from(MIN_DS_SOUND_TIMER_TICKS)
@@ -125,8 +123,7 @@ impl PsgChannelTimer {
 
         let ticks_per_sample = requested_ticks as u16;
         let register_reload = 0_u16.wrapping_sub(ticks_per_sample);
-        let channel_rate_hz =
-            f64::from(DS_SOUND_TIMER_CLOCK_HZ) / f64::from(ticks_per_sample);
+        let channel_rate_hz = f64::from(DS_SOUND_TIMER_CLOCK_HZ) / f64::from(ticks_per_sample);
 
         Ok(Self {
             midi_note: midi_note as u8,
@@ -330,10 +327,7 @@ impl PsgNoiseVoice {
     ///
     /// Usa o mesmo timer quantizado do SDK para a nota; ao contrário do
     /// quadrado, o ruído muda de estado a cada clock do canal.
-    pub fn for_midi_note(
-        output_sample_rate: u32,
-        midi_note: i16,
-    ) -> Result<Self, PsgVoiceError> {
+    pub fn for_midi_note(output_sample_rate: u32, midi_note: i16) -> Result<Self, PsgVoiceError> {
         let timer = PsgChannelTimer::for_midi_note(midi_note)?;
         Self::new(output_sample_rate, timer.channel_rate_hz())
     }
