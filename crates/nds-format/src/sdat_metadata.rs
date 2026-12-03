@@ -375,7 +375,7 @@ impl<'a> SdatInfo<'a> {
         let block_size = block.content_size();
         let mut tables = std::array::from_fn(|_| None);
 
-        for kind_index in 0..INFO_TABLE_COUNT {
+        for (kind_index, table_slot) in tables.iter_mut().enumerate() {
             let kind = record_kind(kind_index);
             let table_offset = read_u32_le(bytes, 8 + kind_index * 4);
             if table_offset == 0 {
@@ -434,7 +434,7 @@ impl<'a> SdatInfo<'a> {
                 }));
             }
 
-            tables[kind_index] = Some(SdatInfoTable { kind, entries });
+            *table_slot = Some(SdatInfoTable { kind, entries });
         }
 
         Ok(Self { tables })
@@ -550,7 +550,7 @@ impl<'a> SdatSymbols<'a> {
         let mut tables = std::array::from_fn(|_| None);
         let mut sequence_archives = Vec::new();
 
-        for kind_index in 0..INFO_TABLE_COUNT {
+        for (kind_index, table_slot) in tables.iter_mut().enumerate() {
             let kind = record_kind(kind_index);
             let table_offset = read_u32_le(bytes, 8 + kind_index * 4);
             if table_offset == 0 {
@@ -561,8 +561,7 @@ impl<'a> SdatSymbols<'a> {
             if kind == SdatRecordKind::SequenceArchive {
                 sequence_archives = parse_sequence_archive_symbols(bytes, block_size, offset)?;
             } else {
-                tables[kind_index] =
-                    Some(parse_simple_symbol_table(bytes, block_size, kind, offset)?);
+                *table_slot = Some(parse_simple_symbol_table(bytes, block_size, kind, offset)?);
             }
         }
 
@@ -809,13 +808,13 @@ fn parse_sequence_archive_symbols<'a>(
     Ok(entries)
 }
 
-fn parse_symbol_name<'a>(
-    bytes: &'a [u8],
+fn parse_symbol_name(
+    bytes: &[u8],
     block_size: usize,
     record: SdatRecordKind,
     index: usize,
     offset: u32,
-) -> Result<&'a [u8], SdatMetadataError> {
+) -> Result<&[u8], SdatMetadataError> {
     let start = validate_entry_offset(record, index, offset, block_size)?;
     let tail = &bytes[start..block_size];
     let Some(end) = tail.iter().position(|byte| *byte == 0) else {
