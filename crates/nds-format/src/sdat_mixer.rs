@@ -221,9 +221,7 @@ mod tests {
     use crate::{PcmAdsrConfig, PsgSquareVoice};
 
     fn constant_low_voice() -> SdatAudioVoice<'static> {
-        SdatAudioVoice::Square(
-            PsgSquareVoice::new(32_768, 440.0 * 8.0, 7).expect("PSG válido"),
-        )
+        SdatAudioVoice::Square(PsgSquareVoice::new(32_768, 440.0 * 8.0, 7).expect("PSG válido"))
     }
 
     #[test]
