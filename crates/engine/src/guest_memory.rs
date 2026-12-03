@@ -742,9 +742,11 @@ impl GuestMemorySession {
             .map_err(|_| GuestMemoryError::AllocationFailed)?;
         replacement.extend_from_slice(source);
 
-        let previous = self
-            .memory_for_domain_mut(domain)
-            .replace_owned_region(region_id, guest_start, replacement)?;
+        let previous = self.memory_for_domain_mut(domain).replace_owned_region(
+            region_id,
+            guest_start,
+            replacement,
+        )?;
         drop(previous);
         self.allocated_bytes = next_total;
         Ok(())
@@ -922,7 +924,11 @@ mod tests {
             .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_1000), 8)
             .expect("alocar região original");
         session
-            .write(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_1000), &[0x11; 8])
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_1000),
+                &[0x11; 8],
+            )
             .expect("preencher região original");
 
         session
@@ -937,12 +943,18 @@ mod tests {
         assert_eq!(session.region_count(), 1);
         assert_eq!(session.allocated_bytes(), 12);
         assert_eq!(
-            session.region_range(GuestMemoryDomain::Arm9, id).map(GuestAddressRange::len),
+            session
+                .region_range(GuestMemoryDomain::Arm9, id)
+                .map(GuestAddressRange::len),
             Some(12)
         );
         let mut bytes = [0_u8; 12];
         session
-            .read(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_1000), &mut bytes)
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_1000),
+                &mut bytes,
+            )
             .expect("ler novo backing");
         assert_eq!(bytes, [0x22; 12]);
     }
@@ -957,7 +969,11 @@ mod tests {
             .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_2000), 8)
             .expect("alocar região vizinha");
         session
-            .write(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_1000), &[0x11; 8])
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_1000),
+                &[0x11; 8],
+            )
             .expect("preencher overlay residente");
 
         assert!(matches!(
@@ -970,13 +986,19 @@ mod tests {
             Err(GuestMemoryError::OverlappingRegions { .. })
         ));
         assert_eq!(
-            session.region_range(GuestMemoryDomain::Arm9, resident).map(GuestAddressRange::len),
+            session
+                .region_range(GuestMemoryDomain::Arm9, resident)
+                .map(GuestAddressRange::len),
             Some(8)
         );
         assert_eq!(session.allocated_bytes(), 16);
         let mut bytes = [0_u8; 8];
         session
-            .read(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_1000), &mut bytes)
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_1000),
+                &mut bytes,
+            )
             .expect("overlay anterior continua residente");
         assert_eq!(bytes, [0x11; 8]);
     }
