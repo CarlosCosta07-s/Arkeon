@@ -2,7 +2,7 @@
 
 ## Referência e objetivo
 
-O SBNK armazena os instrumentos usados pelas sequências SSEQ. O Eidos continua sendo a referência pública de comportamento do Arkeon; o HEAD consultado para este incremento é `Project-Holon/eidos/main`, commit `c70abfea17399b942b2bc61799309fe85099a904` (03/12/2026, 11:32:28 UTC). A documentação de áudio do Eidos descreve a cadeia SEQ → BANK → instrumento/região → WAVEARC → SWAR → SWAV, os quatro slots WAVEARC de cada BANK e os tipos de instrumento com seleção por tecla. O Arkeon implementa seu leitor em Rust de forma independente, sem copiar o engine, parser, ferramentas ou estruturas internas do Eidos.
+O SBNK armazena os instrumentos usados pelas sequências SSEQ. O Eidos continua sendo a referência pública de comportamento do Arkeon; o HEAD consultado para este incremento é `Project-Holon/eidos/main`, commit `134d32405bdf7a125411a8a7e46dd433836989f3` (03/12/2026, 11:32:28 UTC). A documentação de áudio do Eidos descreve a cadeia SEQ → BANK → instrumento/região → WAVEARC → SWAR → SWAV, os quatro slots WAVEARC de cada BANK e os tipos de instrumento com seleção por tecla. O Arkeon implementa seu leitor em Rust de forma independente, sem copiar o engine, parser, ferramentas ou estruturas internas do Eidos.
 
 Referências públicas do formato:
 - [NitroStudio2 — Banks / SBNK](https://gota7.github.io/NitroStudio2/specs/banks.html)

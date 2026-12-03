@@ -12,7 +12,7 @@ A consulta ao Eidos é obrigatória e contínua antes de cada incremento relevan
 
 ## 2. Referência e escopo
 
-A referência funcional foi reconsultada em 03/12/2026; o HEAD observado de `Project-Holon/eidos/main` é `c70abfea17399b942b2bc61799309fe85099a904` (commit de 03/12/2026 às 11:32:28 UTC, 08:32:28 no horário de Belém). Foram conferidos somente materiais públicos de comportamento e produto: README, `docs/audio.md`, `docs/status.md`, changelog e releases. A documentação de áudio desta revisão mantém a referência de 32768 Hz, mixer host de 16 canais, mapeamento de andamento e separação entre o engine host e o driver chamado pelo jogo. O commit HEAD mais recente trata do comportamento de erro da camada DWC/Wi-Fi e não altera `docs/audio.md`. O código-fonte interno do Eidos não é consultado nem reutilizado; a referência é funcional e de alto nível.
+A referência funcional foi reconsultada em 03/12/2026; o HEAD observado de `Project-Holon/eidos/main` é `134d32405bdf7a125411a8a7e46dd433836989f3` (commit de 03/12/2026 às 11:32:28 UTC, 08:32:28 no horário de Belém). Foram conferidos somente materiais públicos de comportamento e produto: README, `docs/audio.md`, `docs/status.md`, changelog e releases. A documentação de áudio desta revisão mantém a referência de 32768 Hz, mixer host de 16 canais, mapeamento de andamento e separação entre o engine host e o driver chamado pelo jogo. O commit HEAD mais recente trata do comportamento de erro da camada DWC/Wi-Fi e não altera `docs/audio.md`. O código-fonte interno do Eidos não é consultado nem reutilizado; a referência é funcional e de alto nível.
 
 A diretriz de consulta contínua, com fronteira explícita contra cópia, está em [docs/EIDOS_REFERENCE_POLICY.md](EIDOS_REFERENCE_POLICY.md).
 
@@ -660,9 +660,9 @@ A referência pública foi atualizada para Project-Holon/eidos/main em 9b9a9dab4
 **Limites:** não há envelope ADSR, gates de duração SSEQ convertidos em frames, PSG, mixer/arbitragem dos 16 canais, callback/dispositivo de áudio ou integração com o driver ARM7 chamado pelo jogo. O avanço baseado em sampleRate não reinterpreta o campo de timer SWAV. A compatibilidade do cálculo de pitch e temporização ainda precisa ser comparada com o comportamento de Pokémon Platinum usando dados locais do usuário e referências documentais do SDK, sem incorporar samples protegidos no repositório.
 
 
-### 12.8 Conversão temporal SSEQ em 03/12/2026 — Eidos HEAD c70abfe
+### 12.8 Conversão temporal SSEQ em 03/12/2026 — Eidos HEAD 134d324
 
-A consulta contínua foi atualizada para Project-Holon/eidos/main em `c70abfea17399b942b2bc61799309fe85099a904`, commit de 03/12/2026 às 11:32:28 UTC. A documentação pública `docs/audio.md` mantém a expectativa de um motor host com mapa de andamento, eventos posicionados numa taxa de saída explícita e estado de voz independente do callback/dispositivo. Ela também diferencia esse engine host do driver ARM7 chamado pelo jogo. Nenhum código, arquivo, estrutura ou implementação interna do Eidos foi consultado ou copiado.
+A consulta contínua foi atualizada para Project-Holon/eidos/main em `134d32405bdf7a125411a8a7e46dd433836989f3`, commit de 03/12/2026 às 11:32:28 UTC. A documentação pública `docs/audio.md` mantém a expectativa de um motor host com mapa de andamento, eventos posicionados numa taxa de saída explícita e estado de voz independente do callback/dispositivo. Ela também diferencia esse engine host do driver ARM7 chamado pelo jogo. Nenhum código, arquivo, estrutura ou implementação interna do Eidos foi consultado ou copiado.
 
 **Incremento próprio do Arkeon:** `SseqFrameTimeline` converte os eventos da linha do tempo, ainda expressos em ticks, para frames absolutos. Usa 48 ticks por semínima, andamento inicial de 120 BPM e mudanças globais `0xE1`, aceitando explicitamente 1..=240 BPM conforme a documentação técnica pública de SSEQ. O acumulador Q32.32 preserva frações de frame entre segmentos de andamento e arredonda cada instante absoluto com empate para o inteiro par. Cada nota expõe o frame de início e o frame de key-off calculado a partir da sua duração; key-off não encerra a leitura da amostra one-shot.
 
@@ -671,9 +671,9 @@ A consulta contínua foi atualizada para Project-Holon/eidos/main em `c70abfea17
 **Limites:** não há ainda envelope ADSR aplicado à voz, PSG, mixer/arbitragem de 16 canais, callback/dispositivo ou integração com o driver ARM7. A conversão do byte SBNK e dos overrides SSEQ para taxas/curvas do envelope continua pendente de validação específica do SDK e dos recursos Platinum selecionados pelo usuário.
 
 
-### 12.9 Núcleo ADSR PCM em 03/12/2026 — Eidos HEAD c70abfe
+### 12.9 Núcleo ADSR PCM em 03/12/2026 — Eidos HEAD 134d324
 
-A consulta contínua voltou a conferir Project-Holon/eidos/main, HEAD `c70abfea17399b942b2bc61799309fe85099a904` (03/12/2026 às 11:32:28 UTC). O commit mais recente é de UI/Wi-Fi e não altera `docs/audio.md`. A documentação pública do áudio descreve a forma de envelope linear usada no mixer host e, separadamente, o driver ARM7 que recebe as chamadas do jogo. A referência é funcional e documental; nenhum código interno do Eidos foi consultado ou reutilizado.
+A consulta contínua voltou a conferir Project-Holon/eidos/main, HEAD `134d32405bdf7a125411a8a7e46dd433836989f3` (03/12/2026 às 11:32:28 UTC). O HEAD atual é `134d32405bdf7a125411a8a7e46dd433836989f3` (03/12/2026 às 11:42:04 UTC; 08:42:04 em Belém); o commit mais recente ajusta a tela do Pokédex e altera apenas `engine/ui/assets_icons.c`, `engine/ui/kit.h` e `engine/ui/recipe_dex.c`, sem mudar `docs/audio.md`. A documentação pública do áudio descreve a forma de envelope linear usada no mixer host e, separadamente, o driver ARM7 que recebe as chamadas do jogo. A referência é funcional e documental; nenhum código interno do Eidos foi consultado ou reutilizado.
 
 **Pesquisa técnica:** as descrições Nitro consultadas documentam os campos SBNK Attack, Decay, Sustain e Release no intervalo 0..127, com os três primeiros sendo taxas/nível conforme o campo e valores maiores acelerando Attack/Decay/Release. SSEQ também possui overrides por trilha nos comandos 0xD0 a 0xD3. As fontes abertas confirmam os sentidos gerais, mas a página comunitária de articulação referencia uma tabela de transformação cujo link está indisponível. Não foi encontrada evidência primária suficiente para mapear diretamente esses bytes a milissegundos/frames. A conversão bruta permanece deliberadamente não implementada.
 
