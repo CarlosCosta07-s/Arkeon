@@ -696,7 +696,7 @@ fn validate_source_path(
 
 #[cfg(test)]
 mod tests {
-    use super::{OverlaySourceCatalog, OverlaySourceObjectKind};
+    use super::{OverlayIdMap, OverlaySourceCatalog, OverlaySourceObjectKind};
 
     #[test]
     fn bundled_catalog_matches_the_pinned_arm9_linker_inventory() {
