@@ -333,12 +333,7 @@ mod tests {
     fn rejects_changed_json_bytes_even_when_json_semantics_are_unchanged() {
         let key_pair = key_pair(0x42);
         let trust_store = trust_store(&key_pair, KEY_ID);
-        let signature = sign_document(
-            &key_pair,
-            KEY_ID,
-            CATALOG_SIGNATURE_CONTEXT,
-            VALID_DOCUMENT,
-        );
+        let signature = sign_document(&key_pair, KEY_ID, CATALOG_SIGNATURE_CONTEXT, VALID_DOCUMENT);
         let reformatted = br#"{ "schema_version": 1, "catalog_id": "community", "entries": [] }"#;
 
         assert_eq!(
@@ -447,12 +442,7 @@ mod tests {
     fn rejects_documents_above_the_catalog_size_limit_before_verification() {
         let key_pair = key_pair(0x42);
         let trust_store = trust_store(&key_pair, KEY_ID);
-        let signature = sign_document(
-            &key_pair,
-            KEY_ID,
-            CATALOG_SIGNATURE_CONTEXT,
-            VALID_DOCUMENT,
-        );
+        let signature = sign_document(&key_pair, KEY_ID, CATALOG_SIGNATURE_CONTEXT, VALID_DOCUMENT);
         let oversized = vec![b' '; crate::mod_catalog::MOD_CATALOG_MAX_JSON_BYTES + 1];
 
         assert!(matches!(
