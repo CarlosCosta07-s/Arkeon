@@ -157,6 +157,14 @@ pub struct SdatTimelineNote<'a> {
     pub pan: i16,
     /// Transposição atual em semitons.
     pub transpose: i16,
+    /// Prioridade de canal da sequência, preservada do campo CPR de INFO SEQ.
+    pub sequence_channel_priority: u8,
+    /// Prioridade do player da sequência, preservada do campo PPR de INFO SEQ.
+    pub sequence_player_priority: u8,
+    /// Player associado à sequência, preservado do campo PLY de INFO SEQ.
+    pub sequence_player_id: u8,
+    /// Prioridade explícita desta trilha definida por SSEQ 0xC6.
+    pub track_priority: Option<u8>,
     /// Sample PCM ou descritor de voz PSG validado.
     pub resolved: SdatResolvedNote<'a>,
 }
@@ -657,6 +665,34 @@ impl<'a> SdatArchive<'a> {
         sequence_index: usize,
         timeline: &SseqTimeline,
     ) -> Result<Vec<SdatTimelineNote<'a>>, SdatAudioError> {
+        let sequence_info = info.entry(SdatRecordKind::Sequence, sequence_index).ok_or(
+            SdatAudioError::MissingInfoEntry {
+                record: SdatRecordKind::Sequence,
+                index: sequence_index,
+            },
+        )?;
+        let sequence_channel_priority = sequence_info.sequence_channel_priority().ok_or(
+            SdatAudioError::MissingInfoField {
+                record: SdatRecordKind::Sequence,
+                index: sequence_index,
+                field: "channel priority",
+            },
+        )?;
+        let sequence_player_priority = sequence_info.sequence_player_priority().ok_or(
+            SdatAudioError::MissingInfoField {
+                record: SdatRecordKind::Sequence,
+                index: sequence_index,
+                field: "player priority",
+            },
+        )?;
+        let sequence_player_id = sequence_info.sequence_player_id().ok_or(
+            SdatAudioError::MissingInfoField {
+                record: SdatRecordKind::Sequence,
+                index: sequence_index,
+                field: "player ID",
+            },
+        )?;
+
         let mut resolver = SdatSequenceAudioResolver::new(self, info, sequence_index)?;
         let mut resolved_notes = Vec::new();
 
@@ -674,6 +710,7 @@ impl<'a> SdatArchive<'a> {
                 pan,
                 transpose,
                 adsr_overrides,
+                track_priority,
             } = event
             else {
                 continue;
@@ -703,6 +740,10 @@ impl<'a> SdatArchive<'a> {
                 main_volume: *main_volume,
                 pan: *pan,
                 transpose: *transpose,
+                sequence_channel_priority,
+                sequence_player_priority,
+                sequence_player_id,
+                track_priority: *track_priority,
                 resolved,
             });
         }
@@ -904,6 +945,9 @@ mod tests {
         put_u16(&mut sequence, 0, 2);
         put_u16(&mut sequence, 4, 0);
         sequence[6] = 100;
+        sequence[7] = 64;
+        sequence[8] = 32;
+        sequence[9] = 3;
         add_info_table(&mut info, SdatRecordKind::Sequence, sequence);
 
         let mut bank = vec![0; 12];
@@ -996,7 +1040,7 @@ mod tests {
 
         for commands in [
             &[0x3C, 0x64, 0x05, 0xFF][..],
-            &[0x81, 0x00, 0x3C, 0x64, 0x05, 0xFF][..],
+            &[0xC6, 0x70, 0x81, 0x00, 0x3C, 0x64, 0x05, 0xFF][..],
         ] {
             let timeline = run_timeline(commands);
             let notes = archive
@@ -1014,6 +1058,13 @@ mod tests {
             assert_eq!(note.main_volume, 127);
             assert_eq!(note.pan, 64);
             assert_eq!(note.transpose, 0);
+            assert_eq!(note.sequence_channel_priority, 64);
+            assert_eq!(note.sequence_player_priority, 32);
+            assert_eq!(note.sequence_player_id, 3);
+            assert_eq!(
+                note.track_priority,
+                (commands[0] == 0xC6).then_some(0x70)
+            );
 
             let SdatResolvedNote::Pcm {
                 bank_index,
