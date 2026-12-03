@@ -178,7 +178,7 @@ impl<'a> SdatStereoMixer<'a> {
     ///
     /// Retorna erro se o buffer tiver comprimento ímpar.
     pub fn render(&mut self, output_stereo: &mut [f64]) -> Result<usize, SdatMixerError> {
-        if output_stereo.len() % 2 != 0 {
+        if !output_stereo.len().is_multiple_of(2) {
             return Err(SdatMixerError::OddStereoBufferLength);
         }
 
