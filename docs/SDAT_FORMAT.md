@@ -36,6 +36,8 @@ Este incremento **não reproduz áudio** e não declara suporte funcional de áu
 
 Os testes atuais usam apenas buffers sintéticos criados pelo próprio teste. Não dependem de ROM, SDAT extraído, firmware, amostras ou outros dados protegidos.
 
+O parser standalone SWAV e o registro reutilizável SWAVINFO foram adicionados em [docs/SWAV_FORMAT.md](SWAV_FORMAT.md). Eles validam PCM8, PCM16 e a extensão física IMA-ADPCM, mas ainda não decodificam nem reproduzem os samples. O parser SWAR permanece pendente até que a base dos offsets e os limites de sample sejam comprovados especificamente para Platinum.
+
 ## Próxima etapa
 
 Depois de validar o parser contra um SDAT de Platinum escolhido localmente, implementar os leitores internos de SWAR/SWAV e SBNK com testes sintéticos e limites defensivos. Em seguida, avançar para SSEQ e o mixer, mantendo o comportamento observável e a cobertura de recursos do Eidos como referência.
