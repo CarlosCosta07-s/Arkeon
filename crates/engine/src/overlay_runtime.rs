@@ -785,8 +785,7 @@ mod tests {
     use super::{
         OverlayPreparationError, OverlayPreparationLimits, OverlayRuntimeError,
         OverlaySourceResolutionError, PreparedOverlay, map_prepared_overlay,
-        map_prepared_overlay_in_session, resolve_overlay_sources,
-        stage_resolved_cartridge_overlay,
+        map_prepared_overlay_in_session, resolve_overlay_sources, stage_resolved_cartridge_overlay,
     };
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryMap, GuestMemorySession,
@@ -831,8 +830,7 @@ mod tests {
         write_u32(&mut image, FNT_OFFSET, 8);
         write_u16(&mut image, FNT_OFFSET + 4, 0);
         write_u16(&mut image, FNT_OFFSET + 6, 1);
-        image[FNT_OFFSET + 8..FNT_OFFSET + 13]
-            .copy_from_slice(&[3, b'a', b'.', b'b', 0]);
+        image[FNT_OFFSET + 8..FNT_OFFSET + 13].copy_from_slice(&[3, b'a', b'.', b'b', 0]);
 
         write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
         write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
