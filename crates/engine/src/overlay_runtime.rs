@@ -8,12 +8,218 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
-use arkeon_cartridge::{NdsOverlayEntry, NdsOverlayStagedImage, OverlayProcessor};
+use arkeon_cartridge::{NdsOverlayEntry, NdsOverlayStagedImage, NdsOverlayTable, OverlayProcessor};
+use arkeon_pokeplatinum::overlay_catalog::{
+    OverlayIdMap, OverlaySourceCatalog, OverlaySourceSection,
+};
 
 use crate::guest_memory::{
     GuestAddress, GuestAddressRange, GuestMemoryDomain, GuestMemoryError, GuestMemoryMap,
     GuestMemoryRegionId, GuestMemorySession,
 };
+
+/// Falhas ao associar a tabela Nitro de um cartucho ao catálogo de fontes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OverlaySourceResolutionError {
+    /// O catálogo e o mapa não pertencem ao processador da tabela do cartucho.
+    ProcessorMismatch {
+        /// Processador da tabela lida do cartucho.
+        table_processor: OverlayProcessor,
+        /// Processador declarado pelo catálogo de fontes.
+        catalog_processor: String,
+        /// Processador declarado pelo manifesto de IDs.
+        map_processor: String,
+    },
+    /// O manifesto de IDs foi criado para outra origem ou revisão de fontes.
+    ProvenanceMismatch {
+        /// Repositório esperado pelo catálogo.
+        expected_repository: String,
+        /// Repositório declarado no mapa.
+        map_repository: String,
+        /// Revisão esperada pelo catálogo.
+        expected_revision: String,
+        /// Revisão declarada no mapa.
+        map_revision: String,
+    },
+    /// A tabela do cartucho contém um ID sem símbolo correspondente no mapa.
+    MissingLinkerBinding {
+        /// ID numérico sem associação simbólica.
+        overlay_id: u32,
+    },
+    /// O símbolo informado pelo mapa não existe no catálogo de fontes.
+    UnknownLinkerSymbol {
+        /// Nome simbólico não encontrado.
+        linker_name: String,
+    },
+    /// Não foi possível reservar a capacidade dos resultados.
+    AllocationFailed {
+        /// Quantidade de entradas que se tentou reservar.
+        requested: usize,
+    },
+}
+
+impl Display for OverlaySourceResolutionError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ProcessorMismatch {
+                table_processor,
+                catalog_processor,
+                map_processor,
+            } => write!(
+                formatter,
+                "processador incompatível: tabela {table_processor}, catálogo {catalog_processor}, mapa {map_processor}"
+            ),
+            Self::ProvenanceMismatch {
+                expected_repository,
+                map_repository,
+                expected_revision,
+                map_revision,
+            } => write!(
+                formatter,
+                "proveniência do mapa incompatível: esperado {expected_repository}@{expected_revision}, recebido {map_repository}@{map_revision}"
+            ),
+            Self::MissingLinkerBinding { overlay_id } => write!(
+                formatter,
+                "overlay ID {overlay_id} da tabela do cartucho não possui símbolo de linker"
+            ),
+            Self::UnknownLinkerSymbol { linker_name } => write!(
+                formatter,
+                "símbolo de linker {linker_name} não existe no catálogo de fontes"
+            ),
+            Self::AllocationFailed { requested } => write!(
+                formatter,
+                "não foi possível reservar espaço para {requested} vínculos de overlay"
+            ),
+        }
+    }
+}
+
+impl Error for OverlaySourceResolutionError {}
+
+/// Associação entre uma entrada da tabela do cartucho e sua seção de fontes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolvedOverlaySource<'a> {
+    table_entry: &'a NdsOverlayEntry,
+    source_section: &'a OverlaySourceSection,
+}
+
+impl<'a> ResolvedOverlaySource<'a> {
+    /// Entrada original do cartucho, preservando ID, File ID e endereço RAM.
+    #[must_use]
+    pub const fn table_entry(&self) -> &'a NdsOverlayEntry {
+        self.table_entry
+    }
+
+    /// Seção simbólica e objetos de fonte associados ao ID do cartucho.
+    #[must_use]
+    pub const fn source_section(&self) -> &'a OverlaySourceSection {
+        self.source_section
+    }
+}
+
+/// Resultado do cruzamento entre tabela Nitro, mapa de IDs e catálogo de fontes.
+///
+/// Seções presentes no manifesto de linker, mas ausentes da tabela do cartucho,
+/// são mantidas em linker_only_sections: isso permite representar placeholders
+/// ou saídas que não fazem parte da imagem sem fabricar registros de overlay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlaySourceResolution<'a> {
+    overlays: Vec<ResolvedOverlaySource<'a>>,
+    linker_only_sections: Vec<&'a OverlaySourceSection>,
+}
+
+impl<'a> OverlaySourceResolution<'a> {
+    /// Vínculos ordenados conforme a tabela de overlays do cartucho.
+    #[must_use]
+    pub fn overlays(&self) -> &[ResolvedOverlaySource<'a>] {
+        &self.overlays
+    }
+
+    /// Seções com ID no mapa de linker, mas sem entrada na tabela do cartucho.
+    #[must_use]
+    pub fn linker_only_sections(&self) -> &[&'a OverlaySourceSection] {
+        &self.linker_only_sections
+    }
+}
+
+/// Cruza os IDs reais da tabela do cartucho com nomes simbólicos de linker.
+///
+/// A tabela do cartucho define quais overlays existem na imagem; o sidecar
+/// define os IDs numéricos produzidos pelo link; o catálogo fornece as unidades
+/// de fonte. As três proveniências e o processador precisam coincidir. Entradas
+/// sem símbolo são recusadas. Símbolos do manifesto sem entrada no cartucho
+/// são expostos separadamente, sem serem transformados em overlays carregáveis.
+pub fn resolve_overlay_sources<'a>(
+    catalog: &'a OverlaySourceCatalog,
+    id_map: &OverlayIdMap,
+    table: &'a NdsOverlayTable,
+) -> Result<OverlaySourceResolution<'a>, OverlaySourceResolutionError> {
+    let expected_processor = match table.processor() {
+        OverlayProcessor::Arm9 => "ARM9",
+        OverlayProcessor::Arm7 => "ARM7",
+    };
+    if catalog.processor() != expected_processor || id_map.processor() != expected_processor {
+        return Err(OverlaySourceResolutionError::ProcessorMismatch {
+            table_processor: table.processor(),
+            catalog_processor: catalog.processor().to_owned(),
+            map_processor: id_map.processor().to_owned(),
+        });
+    }
+    if catalog.upstream_repository() != id_map.upstream_repository()
+        || catalog.upstream_revision() != id_map.upstream_revision()
+    {
+        return Err(OverlaySourceResolutionError::ProvenanceMismatch {
+            expected_repository: catalog.upstream_repository().to_owned(),
+            map_repository: id_map.upstream_repository().to_owned(),
+            expected_revision: catalog.upstream_revision().to_owned(),
+            map_revision: id_map.upstream_revision().to_owned(),
+        });
+    }
+
+    let mut overlays = Vec::new();
+    overlays
+        .try_reserve_exact(table.len())
+        .map_err(|_| OverlaySourceResolutionError::AllocationFailed {
+            requested: table.len(),
+        })?;
+    for entry in table.entries() {
+        let linker_name = id_map.linker_name_for_id(entry.id).ok_or(
+            OverlaySourceResolutionError::MissingLinkerBinding {
+                overlay_id: entry.id,
+            },
+        )?;
+        let source_section = catalog.section_by_linker_name(linker_name).ok_or_else(|| {
+            OverlaySourceResolutionError::UnknownLinkerSymbol {
+                linker_name: linker_name.to_owned(),
+            }
+        })?;
+        overlays.push(ResolvedOverlaySource {
+            table_entry: entry,
+            source_section,
+        });
+    }
+
+    let requested = id_map.bindings().len().saturating_sub(table.len());
+    let mut linker_only_sections = Vec::new();
+    linker_only_sections
+        .try_reserve_exact(requested)
+        .map_err(|_| OverlaySourceResolutionError::AllocationFailed { requested })?;
+    for binding in id_map.bindings() {
+        if table.by_id(binding.id()).is_none() {
+            let section = catalog
+                .section_by_linker_name(binding.linker_name())
+                .ok_or_else(|| OverlaySourceResolutionError::UnknownLinkerSymbol {
+                    linker_name: binding.linker_name().to_owned(),
+                })?;
+            linker_only_sections.push(section);
+        }
+    }
+
+    Ok(OverlaySourceResolution {
+        overlays,
+        linker_only_sections,
+    })
+}
 
 /// Falhas ao ligar uma imagem de overlay ao backing de memória guest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -383,12 +589,131 @@ fn map_prepared_overlay_in_session(
 #[cfg(test)]
 mod tests {
     use super::{
-        OverlayRuntimeError, PreparedOverlay, map_prepared_overlay, map_prepared_overlay_in_session,
+        OverlayRuntimeError, OverlaySourceResolutionError, PreparedOverlay,
+        map_prepared_overlay, map_prepared_overlay_in_session, resolve_overlay_sources,
     };
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryMap, GuestMemorySession,
     };
-    use arkeon_cartridge::{NdsOverlayEntry, OverlayProcessor};
+    use arkeon_cartridge::{
+        NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayTable, OverlayProcessor,
+    };
+    use arkeon_pokeplatinum::overlay_catalog::{OverlayIdMap, OverlaySourceCatalog};
+
+    fn overlay_catalog() -> OverlaySourceCatalog {
+        OverlaySourceCatalog::parse(
+            "ARKEON_OVERLAY_SOURCE_CATALOG\t1\n\
+             upstream\tpret/pokeplatinum\n\
+             revision\t0000000000000000000000000000000000000000\n\
+             processor\tARM9\n\
+             section\t0\talpha\t0\n\
+             section\t1\tbeta\t0",
+        )
+        .expect("catálogo sintético válido")
+    }
+
+    fn overlay_id_map(catalog: &OverlaySourceCatalog) -> OverlayIdMap {
+        OverlayIdMap::parse(
+            "ARKEON_OVERLAY_ID_MAP\t1\n\
+             upstream\tpret/pokeplatinum\n\
+             revision\t0000000000000000000000000000000000000000\n\
+             processor\tARM9\n\
+             binding\t96\talpha\n\
+             binding\t32\tbeta",
+            catalog,
+        )
+        .expect("mapa sintético válido")
+    }
+
+    fn table_entry(id: u32, file_id: u32) -> [u8; NDS_OVERLAY_ENTRY_SIZE] {
+        let mut bytes = [0_u8; NDS_OVERLAY_ENTRY_SIZE];
+        for (offset, value) in [
+            (0, id),
+            (4, 0x0200_1000),
+            (8, 4),
+            (12, 4),
+            (16, 0),
+            (20, 0),
+            (24, file_id),
+            (28, 0),
+        ] {
+            bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        bytes
+    }
+
+    fn overlay_table(ids: &[(u32, u32)], processor: OverlayProcessor) -> NdsOverlayTable {
+        let mut bytes = Vec::with_capacity(ids.len() * NDS_OVERLAY_ENTRY_SIZE);
+        for (id, file_id) in ids {
+            bytes.extend_from_slice(&table_entry(*id, *file_id));
+        }
+        NdsOverlayTable::parse(processor, &bytes, ids.len()).expect("tabela sintética válida")
+    }
+
+    #[test]
+    fn resolves_cart_overlay_ids_to_catalog_sections_without_using_lsf_order() {
+        let catalog = overlay_catalog();
+        let map = overlay_id_map(&catalog);
+        let table = overlay_table(&[(32, 0), (96, 1)], OverlayProcessor::Arm9);
+
+        let resolved = resolve_overlay_sources(&catalog, &map, &table)
+            .expect("resolver símbolos para tabela sintética");
+        assert_eq!(resolved.overlays().len(), 2);
+        assert_eq!(resolved.linker_only_sections().len(), 0);
+        assert_eq!(resolved.overlays()[0].table_entry().id, 32);
+        assert_eq!(
+            resolved.overlays()[0].source_section().linker_name(),
+            "beta"
+        );
+        assert_eq!(resolved.overlays()[1].table_entry().id, 96);
+        assert_eq!(
+            resolved.overlays()[1].source_section().linker_name(),
+            "alpha"
+        );
+    }
+
+    #[test]
+    fn keeps_linker_symbols_without_cart_entries_as_non_loadable_metadata() {
+        let catalog = overlay_catalog();
+        let map = overlay_id_map(&catalog);
+        let table = overlay_table(&[(32, 0)], OverlayProcessor::Arm9);
+
+        let resolved = resolve_overlay_sources(&catalog, &map, &table)
+            .expect("resolver tabela parcial");
+        assert_eq!(resolved.overlays().len(), 1);
+        assert_eq!(resolved.linker_only_sections().len(), 1);
+        assert_eq!(
+            resolved.linker_only_sections()[0].linker_name(),
+            "alpha"
+        );
+    }
+
+    #[test]
+    fn rejects_cart_overlay_ids_without_a_linker_symbol() {
+        let catalog = overlay_catalog();
+        let map = overlay_id_map(&catalog);
+        let table = overlay_table(&[(112, 0)], OverlayProcessor::Arm9);
+
+        assert!(matches!(
+            resolve_overlay_sources(&catalog, &map, &table),
+            Err(OverlaySourceResolutionError::MissingLinkerBinding { overlay_id: 112 })
+        ));
+    }
+
+    #[test]
+    fn rejects_overlay_id_maps_for_a_different_processor() {
+        let catalog = overlay_catalog();
+        let map = overlay_id_map(&catalog);
+        let table = overlay_table(&[(32, 0)], OverlayProcessor::Arm7);
+
+        assert!(matches!(
+            resolve_overlay_sources(&catalog, &map, &table),
+            Err(OverlaySourceResolutionError::ProcessorMismatch {
+                table_processor: OverlayProcessor::Arm7,
+                ..
+            })
+        ));
+    }
 
     fn entry(flags: u8) -> NdsOverlayEntry {
         NdsOverlayEntry {

@@ -22,6 +22,12 @@ Ambos os caminhos compartilham a mesma validação:
 - validam o endereço guest e rejeitam sobreposição no mapa do processador;
 - no caminho de sessão, aplicam limites de memória antes da alocação.
 
+## Associação da tabela do cartucho ao catálogo de fontes
+
+`resolve_overlay_sources` cruza a tabela Nitro já extraída do cartucho com `OverlayIdMap` e `OverlaySourceCatalog`. Para cada entrada real da tabela, resolve ID numérico → símbolo de linker → seção de fontes e preserva o `NdsOverlayEntry` original. Processador, repositório e revisão precisam coincidir; um ID de cartucho sem símbolo é recusado.
+
+Símbolos presentes no mapa de linker mas ausentes da tabela do cartucho são listados separadamente em `linker_only_sections`. Eles permanecem metadados e não viram overlays carregáveis. Isso permite representar placeholders ou diferenças de composição sem inferir entradas inexistentes. Os testes usam IDs e tabelas sintéticos; ainda não validam o mapa real de Platinum nem o carregamento de módulos nativos.
+
 ## Limites explícitos
 
 Esta etapa é propriedade e residência de dados por sessão, não um loader executável. Ela ainda não:
