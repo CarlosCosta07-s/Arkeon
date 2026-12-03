@@ -646,9 +646,7 @@ impl<'a> SdatArchive<'a> {
     }
 
     /// Interpreta e indexa as oito tabelas INFO, sem copiar seus registros.
-    pub fn parse_info(
-        &self,
-    ) -> Result<crate::SdatInfo<'a>, crate::SdatMetadataError> {
+    pub fn parse_info(&self) -> Result<crate::SdatInfo<'a>, crate::SdatMetadataError> {
         crate::SdatInfo::parse(self.information)
     }
 
@@ -656,9 +654,7 @@ impl<'a> SdatArchive<'a> {
     pub fn parse_symbols(
         &self,
     ) -> Result<Option<crate::SdatSymbols<'a>>, crate::SdatMetadataError> {
-        self.symbols
-            .map(crate::SdatSymbols::parse)
-            .transpose()
+        self.symbols.map(crate::SdatSymbols::parse).transpose()
     }
 
     /// Identifica a assinatura do recurso, sem interpretar seu conteúdo.
