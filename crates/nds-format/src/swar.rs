@@ -104,7 +104,10 @@ impl Display for SwarError {
                 write!(formatter, "versão SWAR não suportada: {version:#06x}")
             }
             Self::InvalidHeaderSize(size) => {
-                write!(formatter, "cabeçalho SWAR deve ter 0x10 bytes, recebeu {size:#x}")
+                write!(
+                    formatter,
+                    "cabeçalho SWAR deve ter 0x10 bytes, recebeu {size:#x}"
+                )
             }
             Self::InvalidBlockCount(count) => {
                 write!(formatter, "SWAR deve conter um bloco DATA, recebeu {count}")
@@ -115,7 +118,10 @@ impl Display for SwarError {
                 "assinatura do bloco SWAR inválida: {}",
                 String::from_utf8_lossy(signature)
             ),
-            Self::TruncatedDataHeader { available, required } => write!(
+            Self::TruncatedDataHeader {
+                available,
+                required,
+            } => write!(
                 formatter,
                 "cabeçalho DATA de SWAR truncado: {available} bytes disponíveis, {required} necessários"
             ),
@@ -123,15 +129,27 @@ impl Display for SwarError {
                 formatter,
                 "SWAR declara {declared} amostras; limite de segurança é {maximum}"
             ),
-            Self::TruncatedOffsetTable { declared, available } => write!(
+            Self::TruncatedOffsetTable {
+                declared,
+                available,
+            } => write!(
                 formatter,
                 "tabela SWAR declara {declared} offsets, mas só cabem {available} entradas"
             ),
-            Self::InvalidSampleOffset { index, offset, minimum, section_end } => write!(
+            Self::InvalidSampleOffset {
+                index,
+                offset,
+                minimum,
+                section_end,
+            } => write!(
                 formatter,
                 "offset SWAR #{index} inválido: {offset:#x}; a região de amostras é [{minimum:#x}, {section_end:#x})"
             ),
-            Self::NonIncreasingSampleOffsets { index, previous, current } => write!(
+            Self::NonIncreasingSampleOffsets {
+                index,
+                previous,
+                current,
+            } => write!(
                 formatter,
                 "offsets SWAR fora de ordem na entrada {index}: {current:#x} não sucede {previous:#x}"
             ),
@@ -215,7 +233,10 @@ impl<'a> SwarArchive<'a> {
             ));
         }
 
-        let section = resource.sections().first().ok_or(SwarError::MissingDataBlock)?;
+        let section = resource
+            .sections()
+            .first()
+            .ok_or(SwarError::MissingDataBlock)?;
         if section.signature() != DATA_SIGNATURE {
             return Err(SwarError::WrongDataSignature(section.signature()));
         }
@@ -242,20 +263,21 @@ impl<'a> SwarArchive<'a> {
             });
         }
 
-        let table_bytes = count
-            .checked_mul(OFFSET_ENTRY_SIZE)
-            .ok_or(SwarError::TruncatedOffsetTable {
+        let table_bytes =
+            count
+                .checked_mul(OFFSET_ENTRY_SIZE)
+                .ok_or(SwarError::TruncatedOffsetTable {
+                    declared: declared_count,
+                    available: payload.len().saturating_sub(DATA_FIXED_PAYLOAD_SIZE)
+                        / OFFSET_ENTRY_SIZE,
+                })?;
+        let table_end = DATA_FIXED_PAYLOAD_SIZE.checked_add(table_bytes).ok_or(
+            SwarError::TruncatedOffsetTable {
                 declared: declared_count,
                 available: payload.len().saturating_sub(DATA_FIXED_PAYLOAD_SIZE)
                     / OFFSET_ENTRY_SIZE,
-            })?;
-        let table_end = DATA_FIXED_PAYLOAD_SIZE
-            .checked_add(table_bytes)
-            .ok_or(SwarError::TruncatedOffsetTable {
-                declared: declared_count,
-                available: payload.len().saturating_sub(DATA_FIXED_PAYLOAD_SIZE)
-                    / OFFSET_ENTRY_SIZE,
-            })?;
+            },
+        )?;
         if table_end > payload.len() {
             return Err(SwarError::TruncatedOffsetTable {
                 declared: declared_count,
@@ -304,12 +326,14 @@ impl<'a> SwarArchive<'a> {
 
         for (index, offset) in offsets.iter().copied().enumerate() {
             let end = offsets.get(index + 1).copied().unwrap_or(section_end);
-            let bytes = input.get(offset..end).ok_or(SwarError::InvalidSampleOffset {
-                index,
-                offset: u32::try_from(offset).unwrap_or(u32::MAX),
-                minimum: minimum_sample_offset,
-                section_end,
-            })?;
+            let bytes = input
+                .get(offset..end)
+                .ok_or(SwarError::InvalidSampleOffset {
+                    index,
+                    offset: u32::try_from(offset).unwrap_or(u32::MAX),
+                    minimum: minimum_sample_offset,
+                    section_end,
+                })?;
             let sample = SwavSample::parse(bytes)
                 .map_err(|source| SwarError::InvalidSample { index, source })?;
             samples.push(SwarSampleEntry { offset, sample });
@@ -388,7 +412,9 @@ mod tests {
     fn make_swar(samples: &[Vec<u8>]) -> Vec<u8> {
         let count = samples.len();
         let sample_start = 0x10 + 8 + DATA_FIXED_PAYLOAD_SIZE + count * OFFSET_ENTRY_SIZE;
-        let data_size = 8 + DATA_FIXED_PAYLOAD_SIZE + count * OFFSET_ENTRY_SIZE
+        let data_size = 8
+            + DATA_FIXED_PAYLOAD_SIZE
+            + count * OFFSET_ENTRY_SIZE
             + samples.iter().map(Vec::len).sum::<usize>();
         let file_size = 0x10 + data_size;
         let mut bytes = vec![0; file_size];
@@ -555,7 +581,11 @@ mod tests {
         let table = 0x10 + 8 + DATA_FIXED_PAYLOAD_SIZE;
         let second_offset = read_u32_le(&bytes, table + OFFSET_ENTRY_SIZE);
         // Make the first sample claim more data than fits before the next one.
-        put_u32(&mut bytes, 0x10 + 8 + DATA_FIXED_PAYLOAD_SIZE, second_offset - 1);
+        put_u32(
+            &mut bytes,
+            0x10 + 8 + DATA_FIXED_PAYLOAD_SIZE,
+            second_offset - 1,
+        );
         assert!(matches!(
             SwarArchive::parse(&bytes),
             Err(SwarError::InvalidSample { index: 0, .. })
