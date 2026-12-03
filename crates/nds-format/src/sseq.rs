@@ -302,8 +302,10 @@ pub enum SseqCommandKind {
     },
     /// Seleciona um instrumento do banco SBNK.
     Program {
-        /// Valor VL bruto que codifica banco e programa.
-        value: u32,
+        /// Índice do banco de instrumentos.
+        bank_id: u32,
+        /// Índice do instrumento no banco.
+        instrument_id: u8,
     },
     /// Cria/abre outra trilha na posição indicada.
     OpenTrack {
@@ -537,8 +539,12 @@ impl<'a> SseqFile<'a> {
             0x80 => SseqCommandKind::Wait {
                 duration: reader.read_variable_length()?,
             },
-            0x81 => SseqCommandKind::Program {
-                value: reader.read_variable_length()?,
+            0x81 => {
+                let value = reader.read_variable_length()?;
+                SseqCommandKind::Program {
+                    bank_id: value >> 7,
+                    instrument_id: (value & 0x7F) as u8,
+                }
             },
             0x93 => {
                 let track = reader.read_u8()?;
@@ -829,7 +835,10 @@ mod tests {
 
         assert_eq!(
             sequence.decode_command(3).unwrap().kind(),
-            SseqCommandKind::Program { value: 0x12A }
+            SseqCommandKind::Program {
+                bank_id: 2,
+                instrument_id: 0x2A,
+            }
         );
     }
 
@@ -963,7 +972,7 @@ mod tests {
             })
         ));
 
-        let bytes = make_sseq(&[0x80, 0x80, 0x80, 0x80, 0x00]);
+        let bytes = make_sseq(&[0x80, 0x80, 0x80, 0x80, 0x80, 0x00]);
         let sequence = SseqFile::parse(&bytes).unwrap();
         assert_eq!(
             sequence.decode_command(0),
