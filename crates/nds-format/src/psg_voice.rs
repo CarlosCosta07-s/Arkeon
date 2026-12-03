@@ -41,7 +41,7 @@ impl Display for PsgVoiceError {
             ),
             Self::TimerRateExceedsOutputBudget => {
                 formatter.write_str("a taxa do timer PSG excede 4096 clocks por frame de saída")
-            },
+            }
             Self::InvalidDutySelector(value) => write!(
                 formatter,
                 "duty selector PSG inválido: {value} (esperado 0..=7)"
