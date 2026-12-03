@@ -1473,7 +1473,7 @@ mod tests {
         let initial_source = TestRoot::new("source-update-archive-disabled");
         let package = TestRoot::new("zip-update-archive-disabled");
         let archive_path = package.path().join("updated.zip");
-        initial_source.write("arkeon.mod", b"name = Old disabled\n");
+        initial_source.write("arkeon.mod", b"name = \"Old disabled\"\n");
         write_zip(
             &archive_path,
             &[
