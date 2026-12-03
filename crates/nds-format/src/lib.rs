@@ -26,6 +26,7 @@ mod sdat_metadata;
 mod sseq;
 mod sseq_frames;
 mod sseq_timeline;
+mod sdat_voice;
 mod swar;
 mod swav;
 mod swav_voice;
@@ -58,7 +59,10 @@ pub use overlay::{
     NdsOverlayTable, NdsOverlayTableError, OverlayProcessor,
 };
 pub use pcm_envelope::{PcmAdsrConfig, PcmAdsrEnvelope, PcmAdsrError};
-pub use psg_voice::{MAX_PSG_CHANNEL_TIMER_RATE_HZ, PsgNoiseVoice, PsgSquareVoice, PsgVoiceError};
+pub use psg_voice::{
+    DS_SOUND_TIMER_CLOCK_HZ, MAX_PSG_CHANNEL_TIMER_RATE_HZ, PsgChannelTimer, PsgNoiseVoice,
+    PsgSquareVoice, PsgVoiceError,
+};
 pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 pub use sbnk::{
     MAX_SBNK_INSTRUMENTS, SbnkError, SbnkFile, SbnkInstrument, SbnkInstrumentEntry,
@@ -78,6 +82,7 @@ pub use sseq::{
     SseqFile, SseqParameter, SseqVariableOperation,
 };
 pub use sseq_frames::{SseqFrameError, SseqFrameEvent, SseqFrameTimeline};
+pub use sdat_voice::{SdatAudioVoice, SdatVoiceError};
 pub use sseq_timeline::{
     SSEQ_TRACK_COUNT, SseqAdsrOverrides, SseqRunLimits, SseqTimeline, SseqTimelineError,
     SseqTimelineEvent,
