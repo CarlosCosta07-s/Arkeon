@@ -28,9 +28,8 @@ impl Display for SwavVoiceError {
             Self::ZeroOutputSampleRate => {
                 formatter.write_str("a taxa de saída PCM precisa ser maior que zero")
             }
-            Self::SourceStepOutOfRange => formatter.write_str(
-                "o avanço de fonte por frame está fora do limite seguro da voz SWAV",
-            ),
+            Self::SourceStepOutOfRange => formatter
+                .write_str("o avanço de fonte por frame está fora do limite seguro da voz SWAV"),
             Self::Sample(error) => write!(formatter, "sample SWAV inválido para voz PCM: {error}"),
         }
     }
@@ -146,10 +145,7 @@ impl<'a> SwavPcmVoice<'a> {
         written
     }
 
-    fn with_source_step(
-        sample: SwavSample<'a>,
-        source_step: f64,
-    ) -> Result<Self, SwavVoiceError> {
+    fn with_source_step(sample: SwavSample<'a>, source_step: f64) -> Result<Self, SwavVoiceError> {
         if !source_step.is_finite()
             || source_step <= 0.0
             || source_step > MAX_SWAV_VOICE_SOURCE_STEP
@@ -318,7 +314,9 @@ mod tests {
         assert_eq!(voice.render(&mut output), output.len());
         assert_eq!(
             &output[..8],
-            &[0.0, 500.0, 1_000.0, 1_500.0, 2_000.0, 2_500.0, 3_000.0, 2_500.0]
+            &[
+                0.0, 500.0, 1_000.0, 1_500.0, 2_000.0, 2_500.0, 3_000.0, 2_500.0
+            ]
         );
         assert!(!voice.is_finished());
     }
