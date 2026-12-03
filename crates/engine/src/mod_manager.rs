@@ -643,9 +643,8 @@ impl ModManager {
             ));
         }
 
-        if was_mounted {
-            if let Err(primary) = vfs.add_mod_root(&destination) {
-                if let Err(rollback) = fs::rename(&destination, &staging) {
+        if was_mounted && let Err(primary) = vfs.add_mod_root(&destination) {
+            if let Err(rollback) = fs::rename(&destination, &staging) {
                     return Err(ModManagerError::RollbackFailed {
                         operation: "isolar versão nova após falha de montagem",
                         path: destination,
@@ -669,9 +668,8 @@ impl ModManager {
                         rollback: rollback.to_string(),
                     });
                 }
-                let _ = fs::remove_dir_all(&staging);
-                return Err(ModManagerError::DataVfs(primary));
-            }
+            let _ = fs::remove_dir_all(&staging);
+            return Err(ModManagerError::DataVfs(primary));
         }
 
         staged_mod.path = destination;
@@ -908,10 +906,8 @@ fn parse_update_backup_name(name: &str) -> Option<(bool, String, String, String)
     let remainder = name.strip_prefix("update-backup-")?;
     let (enabled, remainder) = if let Some(remainder) = remainder.strip_prefix("enabled-") {
         (true, remainder)
-    } else if let Some(remainder) = remainder.strip_prefix("disabled-") {
-        (false, remainder)
     } else {
-        return None;
+        (false, remainder.strip_prefix("disabled-")?)
     };
     let (remainder, sequence) = remainder.rsplit_once('-')?;
     let (id, process_id) = remainder.rsplit_once('-')?;
