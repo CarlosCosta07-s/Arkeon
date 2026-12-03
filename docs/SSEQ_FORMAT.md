@@ -8,7 +8,8 @@ Referências públicas de formato consultadas:
 
 - [NitroStudio2 — Sequences (.sseq)](https://gota7.github.io/NitroStudio2/specs/sequence.html), tabela de comandos e parâmetros.
 - [GBATEK — DS Sound Files (SSEQ)](https://archive.ph/Ws1cO), estrutura de eventos, valor banco/programa e offsets.
-- [Feshrine — Nintendo DS sound data](https://www.feshrine.net/hacking/doc/nds-sdat.php), notas, VL, controle de fluxo e offsets.
+- [Feshrine — Nintendo DS sound data](https://www.feshrine.net/hacking/doc/nds-sdat.php), notas, VL, controle de fluxo, offsets e temporização SSEQ (48 ticks por semínima; padrão de 120 BPM; faixa documentada de 1 a 240 BPM).
+- [GBATEK — DS sound files](https://archive.ph/Ws1cO), temporização do player SSEQ e relógio baseado no timer ARM7.
 - [ndspy — soundSequence](https://ndspy.readthedocs.io/en/stable/_modules/ndspy/soundSequence.html), documentação da codificação VL, do comando 0x81 e do contêiner standalone.
 - [Eidos — Audio: the engine and the ARM7 sound driver](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md), revisão pública consultada em 03/12/2026, commit `acb9442b010298088b07dd46198e82e943a1cab2`.
 
@@ -74,11 +75,24 @@ Os comandos `0xB0–0xB6` e `0xB8–0xBD` são reconhecidos estruturalmente e ex
 - `SseqCommand::kind()`: fornece a variante tipada com os parâmetros brutos ou decomposição semântica segura.
 - `SseqTimeline::run(sequence, limits)`: agenda trilhas e produz eventos tipados, com limites de execução.
 - `SseqTimeline::events()`, `command_steps()`, `tracks_started()` e `duration_ticks()`: expõem o resultado e as métricas da execução.
+- `SseqFrameTimeline::new(&timeline, output_sample_rate)`: converte os ticks em frames absolutos, aplica mudanças globais de andamento e informa o frame de key-off de cada nota.
 - `SdatArchive::resolve_timeline_notes(info, sequence_index, timeline)`: converte eventos Note em notas PCM/PSG validadas, mantendo seu tick e parâmetros; usa o banco INFO associado a SEQ para seleção MIDI ausente/zero e recusa seleção não zero ainda não mapeada.
 
 O parser estrutural continua sem executar comandos. A camada `SseqTimeline::run` agora inicia a trilha zero e produz eventos tipados para notas, seleção banco/programa e parâmetros. Ela mantém estado independente por trilha (tick, programa, volume, volume principal, pan, transpose e NoteWait), agenda até 16 trilhas pelo menor tick e usa o identificador da trilha como desempate. `OpenTrack` respeita a máscara `AllocateTracks`; saltos para frente são incondicionais, cada destino de salto para trás é seguido uma vez por trilha, e `Call`/`Return` usam uma pilha com profundidade limitada. Notas avançam o relógio pela duração quando NoteWait está ativo; `Wait` sempre avança. O limite de comandos e o limite de eventos são configuráveis por `SseqRunLimits`.
 
 A linha do tempo **não é ainda um mixer nem saída de áudio**. Ela trabalha em ticks, não em frames, mas as notas agora podem ser resolvidas pela API `SdatArchive::resolve_timeline_notes`: eventos sem seleção de banco explícita ou com seleção MIDI zero usam o BANK associado ao registro INFO SEQ e percorrem SBNK→WAVEARC→SWAR→SWAV; instrumentos PSG retornam descritores próprios. Seleções MIDI não zero são recusadas com erro explícito porque seu mapeamento para a tabela INFO BANK ainda não foi confirmado. A API preserva tick, trilha, velocidade, duração e parâmetros básicos para a futura criação de vozes. Operações/comparações de variáveis, LoopStart/LoopEnd, os opcodes 0xA0–0xA2, envelopes, Tie, modulação, portamento, seleção de canais por prioridade, SSAR e STRM ainda não são executados.
+
+## Conversão de ticks em frames de áudio
+
+A linha do tempo mantém os eventos em ticks, mas o host mixer precisa posicioná-los numa taxa de amostragem explícita. A API própria `SseqFrameTimeline::new(&timeline, output_sample_rate)` executa essa conversão sem depender de um dispositivo de áudio.
+
+A referência documental consultada descreve 48 ticks por semínima, andamento inicial de 120 BPM e valores usuais entre 1 e 240 BPM. Assim, a duração musical de um tick é `60 / (BPM * 48)` segundos e o avanço em frames é `output_sample_rate * 60 / (BPM * 48)`. O comando SSEQ `0xE1` atualiza o andamento global a partir do tick do próprio evento; alterações de andamento feitas por qualquer trilha afetam as notas das demais trilhas. Eventos no mesmo tick preservam a ordem produzida pelo sequenciador.
+
+O cálculo usa um acumulador fixo Q32.32 por segmento de andamento e arredonda o instante absoluto uma vez, com empate para o inteiro par. Isso evita arredondar cada tick individualmente e acumular deriva. A taxa 32768 Hz é uma referência nominal, não um valor codificado na API. Andamentos fora de 1..=240, taxa zero, eventos fora de ordem e overflow retornam erros explícitos.
+
+Cada nota recebe `frame` (início) e `note_end_frame` (fim do gate, ou key-off). `duration_frames()` informa a diferença. O frame de key-off não corta a amostra SWAV: ele deverá iniciar o release do envelope quando essa etapa for implementada. Uma amostra one-shot continua sujeita ao seu próprio comprimento natural.
+
+**Limite de sincronização:** este conversor representa a grade musical contínua usada para posicionar eventos do engine host. Ele não simula a quantização do driver ARM7 pelas interrupções periódicas do timer (~5,2 ms), nem o agendamento de comandos do SDK em tempo real. Essa temporização pertence à futura integração do driver, separada do mixer host. O envelope ADSR ainda não foi implementado.
 
 ## Verificação sintética
 
@@ -99,4 +113,4 @@ Os testes do sequenciador cobrem seleção de banco/programa, agendamento de dua
 
 ## Próximas etapas
 
-A voz PCM mono com reamostragem linear já existe em SwavPcmVoice, com teste de equivalência entre blocos e suporte aos codecs encaminhados pelo cursor SWAV. Próximas etapas: envelopes e duração em frames após consolidar a conversão de ticks/tempo; PSG square/noise; mixer de 16 canais com arbitragem/prioridade compatível com o DS; interface de saída headless; e integração separada com as chamadas ARM9/SND/ARM7 do jogo. Ainda será necessário confirmar as semânticas ausentes de variáveis/condicionais/loops e o mapeamento de seleções MIDI não zero. SSAR e STRM também permanecem pendentes.
+A voz PCM mono com reamostragem linear já existe em SwavPcmVoice, e SseqFrameTimeline agora posiciona eventos e gates em frames sob um mapa global de andamento. Próximas etapas: consumir esses gates num envelope ADSR após validar as conversões dos parâmetros do SDK; implementar PSG square/noise; mixer de 16 canais com arbitragem/prioridade compatível com o DS; interface de saída headless; e integração separada com as chamadas ARM9/SND/ARM7 do jogo. Ainda será necessário confirmar as semânticas ausentes de variáveis/condicionais/loops e o mapeamento de seleções MIDI não zero. SSAR e STRM também permanecem pendentes.
