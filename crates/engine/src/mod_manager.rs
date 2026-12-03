@@ -1092,8 +1092,8 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{
-        DISABLED_MODS_DIRECTORY, ModManager, ModManagerError, ModRemovalResult, ModToggleResult,
-        ModUpdateResult,
+        DISABLED_MODS_DIRECTORY, MOD_STAGING_DIRECTORY, ModManager, ModManagerError,
+        ModRemovalResult, ModToggleResult, ModUpdateResult,
     };
     use crate::data_vfs::{DataVfs, DataVfsError};
 
