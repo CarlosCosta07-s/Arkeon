@@ -1386,9 +1386,9 @@ mod tests {
             .join("update-backup-enabled-finish-me-456-8");
         fs::create_dir_all(&destination).unwrap();
         fs::create_dir_all(&old_backup).unwrap();
-        fs::write(destination.join("arkeon.mod"), b"name = New Version\n").unwrap();
+        fs::write(destination.join("arkeon.mod"), b"name = \"New Version\"\n").unwrap();
         fs::write(destination.join("current.bin"), b"new").unwrap();
-        fs::write(old_backup.join("arkeon.mod"), b"name = Old Version\n").unwrap();
+        fs::write(old_backup.join("arkeon.mod"), b"name = \"Old Version\"\n").unwrap();
         fs::write(old_backup.join("old.bin"), b"old").unwrap();
 
         let manager = ModManager::open(profile.path()).unwrap();
@@ -1451,7 +1451,7 @@ mod tests {
 
         assert_eq!(manager.cleanup_pending_updates().unwrap(), 1);
         assert!(!backup.exists());
-        assert!(!staged.exists());
+        assert!(staged.exists());
         assert!(unrelated.exists());
         assert_eq!(manager.scan().unwrap()[0].name, "New");
     }
