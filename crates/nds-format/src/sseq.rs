@@ -108,7 +108,10 @@ impl Display for SseqError {
                 write!(formatter, "versão SSEQ não suportada: {version:#06x}")
             }
             Self::InvalidHeaderSize(size) => {
-                write!(formatter, "cabeçalho SSEQ deve ter 0x10 bytes, recebeu {size:#x}")
+                write!(
+                    formatter,
+                    "cabeçalho SSEQ deve ter 0x10 bytes, recebeu {size:#x}"
+                )
             }
             Self::InvalidBlockCount(count) => {
                 write!(formatter, "SSEQ deve conter um bloco DATA, recebeu {count}")
@@ -437,35 +440,33 @@ impl<'a> SseqFile<'a> {
         }
 
         let data_offset = read_u32_le(payload, 0);
-        let payload_file_offset = data
-            .offset()
-            .checked_add(DATA_HEADER_SIZE)
-            .ok_or(SseqError::InvalidSequenceDataOffset {
+        let payload_file_offset = data.offset().checked_add(DATA_HEADER_SIZE).ok_or(
+            SseqError::InvalidSequenceDataOffset {
                 declared: data_offset,
                 minimum: usize::MAX,
                 end: usize::MAX,
-            })?;
-        let minimum_offset = payload_file_offset
-            .checked_add(DATA_PREFIX_SIZE)
-            .ok_or(SseqError::InvalidSequenceDataOffset {
+            },
+        )?;
+        let minimum_offset = payload_file_offset.checked_add(DATA_PREFIX_SIZE).ok_or(
+            SseqError::InvalidSequenceDataOffset {
                 declared: data_offset,
                 minimum: usize::MAX,
                 end: usize::MAX,
-            })?;
-        let end_offset = payload_file_offset
-            .checked_add(payload.len())
-            .ok_or(SseqError::InvalidSequenceDataOffset {
-                declared: data_offset,
-                minimum: minimum_offset,
-                end: usize::MAX,
-            })?;
-        let absolute_offset = usize::try_from(data_offset).map_err(|_| {
+            },
+        )?;
+        let end_offset = payload_file_offset.checked_add(payload.len()).ok_or(
             SseqError::InvalidSequenceDataOffset {
                 declared: data_offset,
                 minimum: minimum_offset,
+                end: usize::MAX,
+            },
+        )?;
+        let absolute_offset =
+            usize::try_from(data_offset).map_err(|_| SseqError::InvalidSequenceDataOffset {
+                declared: data_offset,
+                minimum: minimum_offset,
                 end: end_offset,
-            }
-        })?;
+            })?;
         if absolute_offset < minimum_offset || absolute_offset >= end_offset {
             return Err(SseqError::InvalidSequenceDataOffset {
                 declared: data_offset,
@@ -619,10 +620,7 @@ impl<'a> SseqFile<'a> {
             },
             0xFF => SseqCommandKind::End,
             _ => {
-                return Err(SseqError::UnsupportedOpcode {
-                    offset,
-                    opcode,
-                });
+                return Err(SseqError::UnsupportedOpcode { offset, opcode });
             }
         };
 
@@ -774,7 +772,11 @@ mod tests {
         bytes[0..4].copy_from_slice(&SSEQ_SIGNATURE);
         bytes[4..6].copy_from_slice(&[0xFF, 0xFE]);
         put_u16(&mut bytes, 6, SSEQ_VERSION);
-        put_u32(&mut bytes, 8, u32::try_from(file_size).expect("arquivo pequeno"));
+        put_u32(
+            &mut bytes,
+            8,
+            u32::try_from(file_size).expect("arquivo pequeno"),
+        );
         put_u16(&mut bytes, 0x0C, SSEQ_HEADER_SIZE as u16);
         put_u16(&mut bytes, 0x0E, 1);
 
