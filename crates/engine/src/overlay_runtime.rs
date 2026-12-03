@@ -19,35 +19,55 @@ use crate::guest_memory::{
 pub enum OverlayRuntimeError {
     /// A flag AUTH está ativa, mas a política HMAC do perfil ainda não existe.
     AuthenticationRequired {
+        /// Processador proprietário do overlay.
         processor: OverlayProcessor,
+        /// ID do overlay na tabela do cartucho.
         overlay_id: u32,
     },
     /// O buffer preparado não contém exatamente imagem + BSS declarados.
     StagedSizeMismatch {
+        /// ID do overlay.
         overlay_id: u32,
+        /// Quantidade de bytes esperada.
         expected: usize,
+        /// Quantidade de bytes recebida.
         actual: usize,
     },
     /// O backing fornecido pelo runtime tem tamanho diferente do estágio.
     BackingSizeMismatch {
+        /// ID do overlay.
         overlay_id: u32,
+        /// Capacidade necessária para o estágio.
         expected: usize,
+        /// Capacidade do backing fornecido.
         actual: usize,
     },
     /// A faixa BSS não corresponde ao layout de imagem + BSS declarado.
-    InvalidImageLayout { overlay_id: u32 },
+    InvalidImageLayout {
+        /// ID do overlay.
+        overlay_id: u32,
+    },
     /// A região BSS do estágio contém bytes diferentes de zero.
-    NonZeroBss { overlay_id: u32 },
+    NonZeroBss {
+        /// ID do overlay.
+        overlay_id: u32,
+    },
     /// A faixa estática foi solicitada fora da imagem inicializada.
     InvalidStaticInitRange {
+        /// ID do overlay.
         overlay_id: u32,
+        /// Início relativo à imagem.
         start: u32,
+        /// Fim exclusivo relativo à imagem.
         end: u32,
+        /// Tamanho da imagem inicializada.
         image_size: u32,
     },
     /// O registro não existe mais ou não corresponde ao vínculo.
     RegionNotMapped {
+        /// Processador proprietário do overlay.
         processor: OverlayProcessor,
+        /// ID do overlay.
         overlay_id: u32,
     },
     /// Falha validada pelo mapa genérico de memória guest.
@@ -351,8 +371,7 @@ mod tests {
 
     #[test]
     fn authentication_flag_fails_closed_without_mutating_backing() {
-        let mut flagged = entry(0x02);
-        flagged.flags = 0x02;
+        let flagged = entry(0x02);
         let prepared = PreparedOverlay {
             processor: OverlayProcessor::Arm9,
             entry: flagged,
@@ -362,16 +381,18 @@ mod tests {
             authentication_required: true,
         };
         let mut backing = [0xAA_u8; 8];
-        let mut memory = GuestMemoryMap::new();
-        assert!(matches!(
-            map_prepared_overlay(&mut memory, &mut backing, prepared),
-            Err(OverlayRuntimeError::AuthenticationRequired {
-                processor: OverlayProcessor::Arm9,
-                overlay_id: 17
-            })
-        ));
+        {
+            let mut memory = GuestMemoryMap::new();
+            assert!(matches!(
+                map_prepared_overlay(&mut memory, &mut backing, prepared),
+                Err(OverlayRuntimeError::AuthenticationRequired {
+                    processor: OverlayProcessor::Arm9,
+                    overlay_id: 17
+                })
+            ));
+            assert_eq!(memory.region_count(), 0);
+        }
         assert_eq!(backing, [0xAA; 8]);
-        assert_eq!(memory.region_count(), 0);
     }
 
     #[test]
@@ -427,22 +448,24 @@ mod tests {
     fn overlapping_guest_memory_does_not_modify_the_overlay_backing() {
         let mut existing = [0_u8; 4];
         let mut backing = [0xAA_u8; 8];
-        let mut memory = GuestMemoryMap::new();
-        memory
-            .map_region(GuestAddress::new(0x0200_1004), &mut existing)
-            .expect("mapear região que sobrepõe o overlay");
-        assert!(matches!(
-            map_prepared_overlay(
-                &mut memory,
-                &mut backing,
-                prepared(&[1, 2, 3, 4, 0, 0, 0, 0], None, false)
-            ),
-            Err(OverlayRuntimeError::GuestMemory(
-                crate::guest_memory::GuestMemoryError::OverlappingRegions { .. }
-            ))
-        ));
+        {
+            let mut memory = GuestMemoryMap::new();
+            memory
+                .map_region(GuestAddress::new(0x0200_1004), &mut existing)
+                .expect("mapear região que sobrepõe o overlay");
+            assert!(matches!(
+                map_prepared_overlay(
+                    &mut memory,
+                    &mut backing,
+                    prepared(&[1, 2, 3, 4, 0, 0, 0, 0], None, false)
+                ),
+                Err(OverlayRuntimeError::GuestMemory(
+                    crate::guest_memory::GuestMemoryError::OverlappingRegions { .. }
+                ))
+            ));
+            assert_eq!(memory.region_count(), 1);
+        }
         assert_eq!(backing, [0xAA; 8]);
-        assert_eq!(memory.region_count(), 1);
     }
 
     #[test]
