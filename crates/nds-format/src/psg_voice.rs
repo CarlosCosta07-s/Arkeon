@@ -39,9 +39,9 @@ impl Display for PsgVoiceError {
                 formatter,
                 "a taxa do timer PSG deve estar entre 0 e {MAX_PSG_CHANNEL_TIMER_RATE_HZ} Hz"
             ),
-            Self::TimerRateExceedsOutputBudget => formatter.write_str(
-                "a taxa do timer PSG excede 4096 clocks por frame de saída",
-            ),
+            Self::TimerRateExceedsOutputBudget => {
+                formatter.write_str("a taxa do timer PSG excede 4096 clocks por frame de saída")
+            },
             Self::InvalidDutySelector(value) => write!(
                 formatter,
                 "duty selector PSG inválido: {value} (esperado 0..=7)"
@@ -61,10 +61,7 @@ struct PsgTimer {
 }
 
 impl PsgTimer {
-    fn new(
-        output_sample_rate: u32,
-        channel_rate_hz: f64,
-    ) -> Result<Self, PsgVoiceError> {
+    fn new(output_sample_rate: u32, channel_rate_hz: f64) -> Result<Self, PsgVoiceError> {
         if output_sample_rate == 0 {
             return Err(PsgVoiceError::ZeroOutputSampleRate);
         }
@@ -192,10 +189,7 @@ impl PsgNoiseVoice {
     ///
     /// Retorna erro para taxa inválida ou custo de clock acima do limite por
     /// frame.
-    pub fn new(
-        output_sample_rate: u32,
-        channel_timer_rate_hz: f64,
-    ) -> Result<Self, PsgVoiceError> {
+    pub fn new(output_sample_rate: u32, channel_timer_rate_hz: f64) -> Result<Self, PsgVoiceError> {
         Ok(Self {
             timer: PsgTimer::new(output_sample_rate, channel_timer_rate_hz)?,
             lfsr: NOISE_INITIAL_LFSR,
