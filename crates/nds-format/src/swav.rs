@@ -329,6 +329,16 @@ pub struct SwavFile<'a> {
 impl<'a> SwavFile<'a> {
     /// Valida um arquivo SWAV standalone com um único bloco DATA.
     pub fn parse(input: &'a [u8]) -> Result<Self, SwavError> {
+        if input.len() >= SWAV_HEADER_SIZE
+            && input[..4] == SWAV_SIGNATURE
+            && input[4..6] == [0xFF, 0xFE]
+        {
+            let declared_blocks = read_u16_le(input, 0x0E);
+            if declared_blocks != 1 {
+                return Err(SwavError::InvalidBlockCount(declared_blocks));
+            }
+        }
+
         let resource = NitroResourceFile::parse(input)?;
         let signature = resource.signature();
         if signature != SWAV_SIGNATURE {
