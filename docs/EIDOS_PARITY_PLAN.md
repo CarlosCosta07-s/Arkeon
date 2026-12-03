@@ -723,3 +723,15 @@ Referências de contrato:
 - https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSDK/snd/SNDInstData.html
 - https://mgba-emu.github.io/gbatek/#nds-sound-control-registers
 - https://git.randommeaninglesscharacters.com/rvtr/twl_wrapsdk/commit/e342d61547499c3720ca42166e37fc8bb9569671
+
+
+### 12.13 Mixer estéreo host de 16 vozes em 03/12/2026 — Eidos HEAD 9fcbf49
+
+A revisão contínua consultou Project-Holon/eidos/main no HEAD `9fcbf493db60036eca5cf2b565e33ed0f887b15a` (03/12/2026 às 12:36:49 UTC). Foi relida a documentação pública `docs/audio.md`, que descreve um mixer host estéreo de 16 canais, com renderização incremental, pan, ADSR, clipping e geradores PCM/PSG. O documento também deixa claro que o mixer host e o driver ARM7 chamado pelo jogo são camadas distintas. Nenhum código, arquivo, estrutura ou ferramenta interna do Eidos foi copiado.
+
+**Incremento original do Arkeon:** `SdatStereoMixer` recebe até 16 vozes PCM/PSG já criadas, soma-as em ordem de inserção, aplica ganho linear e pan host explícitos, aceita uma envelope ADSR em frames para qualquer tipo de voz, gera saída estéreo intercalada e limita a amplitude ao intervalo PCM16. O buffer é limpo antes da mistura; o render não aloca memória. Vozes PCM one-shot são removidas depois de seu último frame. `note_off_all` encaminha key-off às envelopes ativas.
+
+**Verificação sintética:** testes cobrem pan totalmente esquerdo/direito, envelope aplicada a PSG, continuidade de estado entre blocos, rejeição de buffer ímpar e parâmetros inválidos, limite de 16 vozes e clipping da soma.
+
+**Limites importantes:** os controles do mixer são normalizados do host e não convertem automaticamente os campos Nitro de volume, pan, velocidade ou ADSR. A tabela numérica de conversão ADSR continua pendente de confirmação; o sequenciador ainda precisa dividir os blocos nos frames de key-off e encaminhar os eventos. O limite fixo de 16 vozes não implementa ainda a arbitragem/roubo por prioridade do driver DS. Não existe callback/dispositivo de áudio nem integração com as chamadas de som do jogo. Portanto, esta etapa fornece um mixer host testável, não reprodução de áudio em Pokémon Platinum.
+
