@@ -549,7 +549,13 @@ impl ModManager {
         };
 
         let was_mounted = if installed.enabled {
-            vfs.remove_mod_root(&destination)?
+            match vfs.remove_mod_root(&destination) {
+                Ok(was_mounted) => was_mounted,
+                Err(error) => {
+                    let _ = fs::remove_dir_all(&staging);
+                    return Err(ModManagerError::DataVfs(error));
+                }
+            }
         } else {
             false
         };
@@ -631,36 +637,13 @@ impl ModManager {
         }
     }
 
-    /// Limpa backups deixados por atualizações concluídas.
+    /// Resolve backups de atualizações pendentes com a mesma regra da abertura.
     ///
-    /// Somente diretórios de primeiro nível com o prefixo reservado
-    /// "update-backup-" são removidos; novos pacotes em "update-stage-" não
-    /// são confundidos com versões anteriores.
-    pub fn cleanup_pending_updates(&self) -> Result<usize, ModManagerError> {
-        let mut cleaned = 0;
-        for entry in read_sorted_entries(&self.staging_root)? {
-            let name = entry.file_name();
-            if !name.to_string_lossy().starts_with("update-backup-") {
-                continue;
-            }
-            let path = entry.path();
-            let file_type = entry
-                .file_type()
-                .map_err(|error| io_error("inspecionar backup de atualização", &path, error))?;
-            if file_type.is_symlink() || !file_type.is_dir() {
-                return Err(ModManagerError::UnsafeEntry(path));
-            }
-            let canonical = fs::canonicalize(&path)
-                .map_err(|error| io_error("canonicalizar backup", &path, error))?;
-            if !canonical.starts_with(&self.staging_root) || !canonical.is_dir() {
-                return Err(ModManagerError::UnsafeEntry(canonical));
-            }
-            fs::remove_dir_all(&canonical).map_err(|error| {
-                io_error("limpar versão anterior do mod", &canonical, error)
-            })?;
-            cleaned += 1;
-        }
-        Ok(cleaned)
+    /// Se o destino já contém a nova versão, remove o backup antigo. Se o
+    /// destino está ausente, restaura a versão anterior e descarta o staging.
+    /// Essa distinção impede apagar a única cópia antiga após uma interrupção.
+    pub fn recover_pending_updates(&self) -> Result<usize, ModManagerError> {
+        self.recover_interrupted_updates()
     }
 
     /// Importa o conteúdo de uma pasta para o perfil, inicialmente desativado.
@@ -1202,7 +1185,7 @@ mod tests {
         let catalog = manager.scan().unwrap();
         assert_eq!(catalog.len(), 1);
         assert_eq!(catalog[0], installed);
-        assert_eq!(manager.cleanup_pending_updates().unwrap(), 0);
+        assert_eq!(manager.recover_pending_updates().unwrap(), 0);
     }
 
     #[test]
@@ -1325,20 +1308,26 @@ mod tests {
     fn update_cleanup_only_removes_previous_version_backups() {
         let profile = TestRoot::new("profile-update-cleanup");
         let manager = ModManager::open(profile.path()).unwrap();
-        let backup = manager.staging_root.join("update-backup-old-1");
-        let staged = manager.staging_root.join("update-stage-new-2");
+        let destination = manager.enabled_root.join("sample");
+        let backup = manager
+            .staging_root
+            .join("update-backup-enabled-sample-456-1");
+        let staged = manager.staging_root.join("update-stage-sample-456-1");
         let unrelated = manager.staging_root.join("install-old-3");
+        fs::create_dir_all(&destination).unwrap();
         fs::create_dir_all(&backup).unwrap();
         fs::create_dir_all(&staged).unwrap();
         fs::create_dir_all(&unrelated).unwrap();
-        fs::write(backup.join("old.bin"), b"old").unwrap();
-        fs::write(staged.join("new.bin"), b"new").unwrap();
+        fs::write(destination.join("arkeon.mod"), b"name = New\\n").unwrap();
+        fs::write(backup.join("arkeon.mod"), b"name = Old\\n").unwrap();
+        fs::write(staged.join("new.bin"), b"staged").unwrap();
         fs::write(unrelated.join("partial.bin"), b"keep").unwrap();
 
-        assert_eq!(manager.cleanup_pending_updates().unwrap(), 1);
+        assert_eq!(manager.recover_pending_updates().unwrap(), 1);
         assert!(!backup.exists());
-        assert!(staged.exists());
+        assert!(!staged.exists());
         assert!(unrelated.exists());
+        assert_eq!(manager.scan().unwrap()[0].name, "New");
     }
 
     #[test]
