@@ -852,7 +852,7 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SdatArchive;
+    use crate::{SdatArchive, SdatError};
 
     fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
         bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
@@ -1131,12 +1131,13 @@ mod tests {
         let mut info = new_block(b"INFO");
         info.truncate(0x3F);
         finish_block(&mut info);
-        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
         assert!(matches!(
-            archive.parse_info(),
-            Err(SdatMetadataError::TruncatedHeader {
-                available: 0x3F,
-                required: 0x40
+            SdatArchive::parse(&make_sdat(info, None)),
+            Err(SdatError::InvalidBlockSize {
+                kind: SdatBlockKind::Information,
+                declared: 0x3F,
+                minimum: 0x40,
+                ..
             })
         ));
 
@@ -1145,16 +1146,13 @@ mod tests {
         let mut symbols = new_block(b"SYMB");
         symbols.truncate(0x3F);
         finish_block(&mut symbols);
-        // SDAT header extents may be larger than their actual symbol contents.
-        let mut bytes = make_sdat(info, Some(symbols));
-        let symb_offset = read_u32_le(&bytes, 0x10) as usize;
-        put_u32(&mut bytes, symb_offset + 4, 0x3F);
-        let archive = SdatArchive::parse(&bytes).unwrap();
         assert!(matches!(
-            archive.parse_symbols(),
-            Err(SdatMetadataError::TruncatedHeader {
-                available: 0x3F,
-                required: 0x40
+            SdatArchive::parse(&make_sdat(info, Some(symbols))),
+            Err(SdatError::InvalidBlockSize {
+                kind: SdatBlockKind::Symbols,
+                declared: 0x3F,
+                minimum: 0x40,
+                ..
             })
         ));
     }
