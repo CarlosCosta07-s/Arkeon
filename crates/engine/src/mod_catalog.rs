@@ -182,7 +182,6 @@ pub struct ValidatedModCatalog<'a> {
 }
 
 impl ModCatalog {
-
     /// Lê um catálogo JSON no formato canônico Arkeon v1 e valida seus metadados.
     ///
     /// O parser rejeita chaves duplicadas/desconhecidas, números fora do tipo,
@@ -496,7 +495,6 @@ fn is_lowercase_sha256(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-
 #[derive(Debug)]
 enum JsonValue {
     Object(BTreeMap<String, JsonValue>),
@@ -515,7 +513,11 @@ struct JsonParser<'a> {
 
 impl<'a> JsonParser<'a> {
     fn new(source: &'a str) -> Self {
-        Self { source, cursor: 0, nodes: 0 }
+        Self {
+            source,
+            cursor: 0,
+            nodes: 0,
+        }
     }
 
     fn parse(mut self) -> Result<JsonValue, ModCatalogError> {
@@ -614,7 +616,9 @@ impl<'a> JsonParser<'a> {
                 }
                 b'\\' => {
                     self.cursor += 1;
-                    let escape = self.peek_byte().ok_or_else(|| self.error("escape incompleto"))?;
+                    let escape = self
+                        .peek_byte()
+                        .ok_or_else(|| self.error("escape incompleto"))?;
                     self.cursor += 1;
                     match escape {
                         b'"' => output.push('"'),
@@ -719,9 +723,15 @@ impl<'a> JsonParser<'a> {
                 self.cursor += 1;
             }
         }
-        if self.peek_byte().is_some_and(|byte| byte == b'e' || byte == b'E') {
+        if self
+            .peek_byte()
+            .is_some_and(|byte| byte == b'e' || byte == b'E')
+        {
             self.cursor += 1;
-            if self.peek_byte().is_some_and(|byte| byte == b'+' || byte == b'-') {
+            if self
+                .peek_byte()
+                .is_some_and(|byte| byte == b'+' || byte == b'-')
+            {
                 self.cursor += 1;
             }
             if !self.peek_byte().is_some_and(|byte| byte.is_ascii_digit()) {
@@ -744,7 +754,10 @@ impl<'a> JsonParser<'a> {
     }
 
     fn skip_whitespace(&mut self) {
-        while self.peek_byte().is_some_and(|byte| matches!(byte, b' ' | b'\n' | b'\r' | b'\t')) {
+        while self
+            .peek_byte()
+            .is_some_and(|byte| matches!(byte, b' ' | b'\n' | b'\r' | b'\t'))
+        {
             self.cursor += 1;
         }
     }
@@ -771,7 +784,10 @@ impl<'a> JsonParser<'a> {
     }
 
     fn error(&self, reason: &'static str) -> ModCatalogError {
-        ModCatalogError::InvalidJson { offset: self.cursor, reason }
+        ModCatalogError::InvalidJson {
+            offset: self.cursor,
+            reason,
+        }
     }
 }
 
