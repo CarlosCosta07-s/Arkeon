@@ -97,6 +97,8 @@ pub enum ModManagerError {
         /// Motivo retornado pelo validador do DataVfs.
         reason: String,
     },
+    /// Há um backup de atualização sem destino instalado; requer recuperação no próximo open.
+    UpdateRecoveryRequired(PathBuf),
     /// A origem da importação sobrepõe a própria árvore do armazenamento.
     SourceOverlapsStore(PathBuf),
     /// A cópia importada não corresponde à árvore de origem.
@@ -149,6 +151,11 @@ impl Display for ModManagerError {
             Self::InvalidMod { id, reason } => {
                 write!(formatter, "mod {id} recusado pelo DataVfs: {reason}")
             }
+            Self::UpdateRecoveryRequired(path) => write!(
+                formatter,
+                "atualização interrompida precisa ser recuperada ao reabrir o perfil: {}",
+                path.display()
+            ),
             Self::SourceOverlapsStore(path) => write!(
                 formatter,
                 "a origem da importação sobrepõe a árvore do perfil: {}",
@@ -277,6 +284,9 @@ impl ModManager {
                 &self.disabled_root
             };
             let destination = bucket.join(&id);
+            let staging = self.staging_root.join(format!(
+                "update-stage-{id}-{process_id}-{sequence}"
+            ));
             match fs::symlink_metadata(&destination) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     fs::rename(&backup, &destination).map_err(|error| {
@@ -287,18 +297,47 @@ impl ModManager {
                     return Err(ModManagerError::UnsafeEntry(destination));
                 }
                 Ok(_) => {
-                    fs::remove_dir_all(&backup).map_err(|error| {
-                        io_error("finalizar backup de atualização", &backup, error)
-                    })?;
+                    if inspect_mod(&id, &destination, enabled).is_ok() {
+                        fs::remove_dir_all(&backup).map_err(|error| {
+                            io_error("finalizar backup de atualização", &backup, error)
+                        })?;
+                    } else {
+                        match fs::symlink_metadata(&staging) {
+                            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                            Ok(_) => return Err(ModManagerError::UnsafeEntry(staging)),
+                            Err(error) => {
+                                return Err(io_error(
+                                    "verificar staging para recuperação",
+                                    &staging,
+                                    error,
+                                ));
+                            }
+                        }
+                        fs::rename(&destination, &staging).map_err(|error| {
+                            io_error("isolar versão inválida da atualização", &staging, error)
+                        })?;
+                        if let Err(primary) = fs::rename(&backup, &destination) {
+                            if let Err(rollback) = fs::rename(&staging, &destination) {
+                                return Err(ModManagerError::RollbackFailed {
+                                    operation: "restaurar atualização inválida",
+                                    path: destination,
+                                    primary: primary.to_string(),
+                                    rollback: rollback.to_string(),
+                                });
+                            }
+                            return Err(io_error(
+                                "restaurar versão anterior após falha de validação",
+                                &destination,
+                                primary,
+                            ));
+                        }
+                        let _ = fs::remove_dir_all(&staging);
+                    }
                 }
                 Err(error) => {
                     return Err(io_error("verificar destino da atualização", &destination, error));
                 }
             }
-
-            let staging = self.staging_root.join(format!(
-                "update-stage-{id}-{process_id}-{sequence}"
-            ));
             match fs::symlink_metadata(&staging) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
@@ -637,13 +676,59 @@ impl ModManager {
         }
     }
 
-    /// Resolve backups de atualizações pendentes com a mesma regra da abertura.
+    /// Remove backups de atualizações já concluídas.
     ///
-    /// Se o destino já contém a nova versão, remove o backup antigo. Se o
-    /// destino está ausente, restaura a versão anterior e descarta o staging.
-    /// Essa distinção impede apagar a única cópia antiga após uma interrupção.
-    pub fn recover_pending_updates(&self) -> Result<usize, ModManagerError> {
-        self.recover_interrupted_updates()
+    /// O destino precisa existir e passar novamente pela validação do DataVfs.
+    /// Se estiver ausente, o método preserva o backup e informa que a
+    /// recuperação deve ocorrer reabrindo o perfil.
+    pub fn cleanup_pending_updates(&self) -> Result<usize, ModManagerError> {
+        let mut cleaned = 0;
+        for entry in read_sorted_entries(&self.staging_root)? {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let Some((enabled, id, _, _)) = parse_update_backup_name(name) else {
+                continue;
+            };
+            let path = entry.path();
+            let file_type = entry
+                .file_type()
+                .map_err(|error| io_error("inspecionar backup de atualização", &path, error))?;
+            if file_type.is_symlink() || !file_type.is_dir() {
+                return Err(ModManagerError::UnsafeEntry(path));
+            }
+            let backup = fs::canonicalize(&path)
+                .map_err(|error| io_error("canonicalizar backup", &path, error))?;
+            if !backup.starts_with(&self.staging_root) || !backup.is_dir() {
+                return Err(ModManagerError::UnsafeEntry(backup));
+            }
+            let bucket = if enabled {
+                &self.enabled_root
+            } else {
+                &self.disabled_root
+            };
+            let destination = bucket.join(&id);
+            match fs::symlink_metadata(&destination) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return Err(ModManagerError::UpdateRecoveryRequired(backup));
+                }
+                Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+                    return Err(ModManagerError::UnsafeEntry(destination));
+                }
+                Ok(_) => {
+                    inspect_mod(&id, &destination, enabled)?;
+                    fs::remove_dir_all(&backup).map_err(|error| {
+                        io_error("limpar versão anterior do mod", &backup, error)
+                    })?;
+                    cleaned += 1;
+                }
+                Err(error) => {
+                    return Err(io_error("verificar destino do backup", &destination, error));
+                }
+            }
+        }
+        Ok(cleaned)
     }
 
     /// Importa o conteúdo de uma pasta para o perfil, inicialmente desativado.
@@ -1185,7 +1270,7 @@ mod tests {
         let catalog = manager.scan().unwrap();
         assert_eq!(catalog.len(), 1);
         assert_eq!(catalog[0], installed);
-        assert_eq!(manager.recover_pending_updates().unwrap(), 0);
+        assert_eq!(manager.cleanup_pending_updates().unwrap(), 0);
     }
 
     #[test]
@@ -1318,12 +1403,12 @@ mod tests {
         fs::create_dir_all(&backup).unwrap();
         fs::create_dir_all(&staged).unwrap();
         fs::create_dir_all(&unrelated).unwrap();
-        fs::write(destination.join("arkeon.mod"), b"name = New\\n").unwrap();
-        fs::write(backup.join("arkeon.mod"), b"name = Old\\n").unwrap();
+        fs::write(destination.join("arkeon.mod"), b"name = New\n").unwrap();
+        fs::write(backup.join("arkeon.mod"), b"name = Old\n").unwrap();
         fs::write(staged.join("new.bin"), b"staged").unwrap();
         fs::write(unrelated.join("partial.bin"), b"keep").unwrap();
 
-        assert_eq!(manager.recover_pending_updates().unwrap(), 1);
+        assert_eq!(manager.cleanup_pending_updates().unwrap(), 1);
         assert!(!backup.exists());
         assert!(!staged.exists());
         assert!(unrelated.exists());
