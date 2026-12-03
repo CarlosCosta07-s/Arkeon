@@ -1086,6 +1086,7 @@ mod tests {
             wave_archive_file_id,
             wave_id,
             sample,
+            ..
         } = resolved
         else {
             panic!("expected PCM sample resolution");
