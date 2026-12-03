@@ -38,8 +38,8 @@ impl SbnkInstrumentType {
     /// Converte o byte do registro SBNK em seu tipo estrutural.
     pub const fn from_raw(value: u8) -> Result<Self, SbnkError> {
         match value {
-            0 => Ok(Self::Empty),
-            1..=15 => Ok(Self::SingleNote(value)),
+            0 | 5 => Ok(Self::Empty),
+            1..=4 | 6..=15 => Ok(Self::SingleNote(value)),
             16 => Ok(Self::Range),
             17 => Ok(Self::Regional),
             other => Err(SbnkError::UnsupportedInstrumentType(other)),
@@ -984,7 +984,7 @@ mod tests {
         let mut offsets = Vec::new();
 
         for (type_code, data) in records {
-            if *type_code == 0 {
+            if *type_code == 0 || *type_code == 5 {
                 offsets.push(0u16);
                 continue;
             }
@@ -1116,6 +1116,15 @@ mod tests {
         assert_eq!(instrument.note_for_key(90).unwrap().wave_id_or_duty(), 23);
         assert_eq!(instrument.note_for_key(91).unwrap().wave_id_or_duty(), 24);
         assert_eq!(instrument.note_for_key(127).unwrap().wave_archive_slot(), 4);
+    }
+
+    #[test]
+    fn preserves_type_five_null_instrument_as_an_empty_slot() {
+        let bank = SbnkFile::parse(&make_sbnk(&[(5, Vec::new())])).unwrap();
+        assert_eq!(bank.instrument_count(), 1);
+        assert_eq!(bank.entry(0).unwrap().type_code(), 5);
+        assert_eq!(bank.entry(0).unwrap().offset(), 0);
+        assert_eq!(bank.entry(0).unwrap().instrument(), &SbnkInstrument::Empty);
     }
 
     #[test]
