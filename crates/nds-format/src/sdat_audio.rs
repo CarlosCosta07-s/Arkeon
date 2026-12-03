@@ -431,3 +431,311 @@ impl<'a> SdatArchive<'a> {
         })
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{SbnkEncodingDummy, SbnkInstrumentType};
+
+    fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
+        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn put_u32(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn align4(bytes: &mut Vec<u8>) {
+        while !bytes.len().is_multiple_of(4) {
+            bytes.push(0);
+        }
+    }
+
+    fn new_info() -> Vec<u8> {
+        let mut bytes = vec![0; 0x40];
+        bytes[..4].copy_from_slice(b"INFO");
+        bytes
+    }
+
+    fn add_info_table(block: &mut Vec<u8>, kind: SdatRecordKind, record: Vec<u8>) {
+        align4(block);
+        let table_offset = block.len();
+        put_u32(
+            block,
+            8 + kind.index() * 4,
+            u32::try_from(table_offset).unwrap(),
+        );
+        block.extend_from_slice(&1u32.to_le_bytes());
+        let record_pointer_offset = block.len();
+        block.extend_from_slice(&0u32.to_le_bytes());
+        align4(block);
+        let record_offset = block.len();
+        put_u32(
+            block,
+            record_pointer_offset,
+            u32::try_from(record_offset).unwrap(),
+        );
+        block.extend_from_slice(&record);
+    }
+
+    fn finish_info(block: &mut [u8]) {
+        let size = u32::try_from(block.len()).unwrap();
+        put_u32(block, 4, size);
+    }
+
+    fn make_sbnk(instrument_type: u8, wave_id: u16, wave_archive_slot: u16) -> Vec<u8> {
+        let record_offset = 0x40usize;
+        let data_size = 8 + 0x24 + 4 + 10;
+        let file_size = 0x10 + data_size;
+        let mut bytes = vec![0; file_size];
+        bytes[..4].copy_from_slice(b"SBNK");
+        put_u16(&mut bytes, 4, 0xFEFF);
+        put_u16(&mut bytes, 6, 0x0100);
+        put_u32(&mut bytes, 8, u32::try_from(file_size).unwrap());
+        put_u16(&mut bytes, 0x0C, 0x10);
+        put_u16(&mut bytes, 0x0E, 1);
+        bytes[0x10..0x14].copy_from_slice(b"DATA");
+        put_u32(&mut bytes, 0x14, u32::try_from(data_size).unwrap());
+        put_u32(&mut bytes, 0x10 + 8 + 0x20, 1);
+        let entry = 0x10 + 8 + 0x24;
+        bytes[entry] = instrument_type;
+        put_u16(
+            &mut bytes,
+            entry + 1,
+            if instrument_type == 0 || instrument_type == 5 {
+                0
+            } else {
+                u16::try_from(record_offset).unwrap()
+            },
+        );
+        bytes[entry + 3] = 0;
+        put_u16(&mut bytes, record_offset, wave_id);
+        put_u16(&mut bytes, record_offset + 2, wave_archive_slot);
+        bytes[record_offset + 4..record_offset + 10]
+            .copy_from_slice(&[60, 100, 80, 64, 50, 64]);
+        bytes
+    }
+
+    fn make_swar() -> Vec<u8> {
+        let sample_data = [0x80, 0xFF, 0x00, 0x7F];
+        let sample_offset = 0x40usize;
+        let data_size = 8 + 0x24 + 4 + 12 + sample_data.len();
+        let file_size = 0x10 + data_size;
+        let mut bytes = vec![0; file_size];
+
+        bytes[..4].copy_from_slice(b"SWAR");
+        put_u16(&mut bytes, 4, 0xFEFF);
+        put_u16(&mut bytes, 6, 0x0100);
+        put_u32(&mut bytes, 8, u32::try_from(file_size).unwrap());
+        put_u16(&mut bytes, 0x0C, 0x10);
+        put_u16(&mut bytes, 0x0E, 1);
+        bytes[0x10..0x14].copy_from_slice(b"DATA");
+        put_u32(&mut bytes, 0x14, u32::try_from(data_size).unwrap());
+        put_u32(&mut bytes, 0x10 + 8 + 0x20, 1);
+        put_u32(
+            &mut bytes,
+            0x10 + 8 + 0x24,
+            u32::try_from(sample_offset).unwrap(),
+        );
+        bytes[sample_offset] = 0;
+        bytes[sample_offset + 1] = 0;
+        put_u16(&mut bytes, sample_offset + 2, 22_050);
+        put_u16(&mut bytes, sample_offset + 4, 760);
+        put_u16(&mut bytes, sample_offset + 6, 0);
+        put_u32(&mut bytes, sample_offset + 8, 1);
+        bytes[sample_offset + 12..].copy_from_slice(&sample_data);
+        bytes
+    }
+
+    fn make_sdat(instrument_type: u8, wave_id: u16, local_slot: u16, with_wave_table: bool) -> Vec<u8> {
+        let mut info = new_info();
+        let mut sequence = vec![0; 12];
+        put_u16(&mut sequence, 0, 2);
+        put_u16(&mut sequence, 4, 0);
+        sequence[6] = 100;
+        add_info_table(&mut info, SdatRecordKind::Sequence, sequence);
+
+        let mut bank = vec![0; 12];
+        put_u16(&mut bank, 0, 0);
+        put_u16(&mut bank, 4, if with_wave_table { 0 } else { u16::MAX });
+        put_u16(&mut bank, 6, u16::MAX);
+        put_u16(&mut bank, 8, u16::MAX);
+        put_u16(&mut bank, 10, u16::MAX);
+        add_info_table(&mut info, SdatRecordKind::Bank, bank);
+
+        if with_wave_table {
+            let mut wave_archive = vec![0; 4];
+            put_u16(&mut wave_archive, 0, 1);
+            add_info_table(&mut info, SdatRecordKind::WaveArchive, wave_archive);
+        }
+        finish_info(&mut info);
+
+        let bank_bytes = make_sbnk(instrument_type, wave_id, local_slot);
+        let wave_bytes = make_swar();
+        let dummy_sequence = vec![0; 4];
+        let resources = if with_wave_table {
+            vec![bank_bytes, wave_bytes, dummy_sequence]
+        } else {
+            vec![bank_bytes, dummy_sequence]
+        };
+
+        let symbol_offset = 0usize;
+        let info_offset = 0x40usize;
+        let fat_offset = info_offset + info.len();
+        let fat_size = 12 + resources.len() * 16;
+        let files_offset = fat_offset + fat_size;
+        let files_data_size = resources.iter().map(Vec::len).sum::<usize>();
+        let files_size = 12 + files_data_size;
+        let file_size = files_offset + files_size;
+        let mut bytes = vec![0; file_size];
+
+        bytes[..4].copy_from_slice(b"SDAT");
+        put_u16(&mut bytes, 4, 0xFEFF);
+        put_u16(&mut bytes, 6, 0x0100);
+        put_u32(&mut bytes, 8, u32::try_from(file_size).unwrap());
+        put_u16(&mut bytes, 0x0C, 0x40);
+        put_u16(&mut bytes, 0x0E, 3);
+        put_u32(&mut bytes, 0x18, u32::try_from(info_offset).unwrap());
+        put_u32(&mut bytes, 0x1C, u32::try_from(info.len()).unwrap());
+        bytes[info_offset..info_offset + info.len()].copy_from_slice(&info);
+
+        put_u32(&mut bytes, 0x20, u32::try_from(fat_offset).unwrap());
+        put_u32(&mut bytes, 0x24, u32::try_from(fat_size).unwrap());
+        bytes[fat_offset..fat_offset + 4].copy_from_slice(b"FAT ");
+        put_u32(&mut bytes, fat_offset + 4, u32::try_from(fat_size).unwrap());
+        put_u32(&mut bytes, fat_offset + 8, u32::try_from(resources.len()).unwrap());
+
+        put_u32(&mut bytes, 0x28, u32::try_from(files_offset).unwrap());
+        put_u32(&mut bytes, 0x2C, u32::try_from(files_size).unwrap());
+        bytes[files_offset..files_offset + 4].copy_from_slice(b"FILE");
+        put_u32(&mut bytes, files_offset + 4, u32::try_from(files_size).unwrap());
+        put_u32(&mut bytes, files_offset + 8, u32::try_from(resources.len()).unwrap());
+
+        let mut file_cursor = files_offset + 12;
+        for (index, resource) in resources.iter().enumerate() {
+            let fat_entry = fat_offset + 12 + index * 16;
+            put_u32(&mut bytes, fat_entry, u32::try_from(file_cursor).unwrap());
+            put_u32(&mut bytes, fat_entry + 4, u32::try_from(resource.len()).unwrap());
+            bytes[file_cursor..file_cursor + resource.len()].copy_from_slice(resource);
+            file_cursor += resource.len();
+        }
+
+        let _ = symbol_offset;
+        bytes
+    }
+
+    fn parse_info(bytes: &[u8]) -> (SdatArchive<'_>, SdatInfo<'_>) {
+        // This helper cannot return references to a temporary buffer; tests
+        // keep the source Vec alive at their call site and parse inline instead.
+        let archive = SdatArchive::parse(bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+        (archive, info)
+    }
+
+    #[test]
+    fn resolves_pcm_sequence_bank_wave_archive_and_sample_zero_copy() {
+        let bytes = make_sdat(1, 0, 0, true);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+
+        let resolved = archive.resolve_sequence_note(&info, 0, 0, 60).unwrap();
+        let SdatResolvedNote::Pcm {
+            sequence_index,
+            bank_index,
+            bank_file_id,
+            instrument_index,
+            key,
+            selection,
+            wave_archive_index,
+            wave_archive_file_id,
+            wave_id,
+            sample,
+        } = resolved else {
+            panic!("expected PCM sample resolution");
+        };
+
+        assert_eq!(sequence_index, 0);
+        assert_eq!(bank_index, 0);
+        assert_eq!(bank_file_id, 0);
+        assert_eq!(instrument_index, 0);
+        assert_eq!(key, 60);
+        assert_eq!(selection.type_code(), 1);
+        assert_eq!(wave_archive_index, 0);
+        assert_eq!(wave_archive_file_id, 1);
+        assert_eq!(wave_id, 0);
+        assert_eq!(sample.data(), &[0x80, 0xFF, 0x00, 0x7F]);
+    }
+
+    #[test]
+    fn returns_psg_square_and_noise_without_resolving_wave_archive() {
+        for (instrument_type, expected_kind, expected_duty) in [
+            (2, SdatPsgKind::Square, Some(3)),
+            (3, SdatPsgKind::Noise, None),
+        ] {
+            let bytes = make_sdat(instrument_type, 3, u16::MAX, false);
+            let archive = SdatArchive::parse(&bytes).unwrap();
+            let info = archive.parse_info().unwrap();
+
+            let resolved = archive.resolve_sequence_note(&info, 0, 0, 64).unwrap();
+            let SdatResolvedNote::Psg { kind, duty, .. } = resolved else {
+                panic!("expected PSG resolution");
+            };
+            assert_eq!(kind, expected_kind);
+            assert_eq!(duty, expected_duty);
+        }
+    }
+
+    #[test]
+    fn reports_empty_wave_archive_slot_for_pcm_notes() {
+        let bytes = make_sdat(1, 0, 0, false);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+
+        assert!(matches!(
+            archive.resolve_sequence_note(&info, 0, 0, 60),
+            Err(SdatAudioError::EmptyWaveArchiveSlot {
+                bank_index: 0,
+                local_slot: 0
+            })
+        ));
+    }
+
+    #[test]
+    fn reports_missing_swav_index_without_falling_back_to_another_sample() {
+        let bytes = make_sdat(1, 1, 0, true);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+
+        assert!(matches!(
+            archive.resolve_sequence_note(&info, 0, 0, 60),
+            Err(SdatAudioError::MissingWaveSample {
+                wave_archive_index: 0,
+                file_id: 1,
+                wave_id: 1
+            })
+        ));
+    }
+
+    #[test]
+    fn reports_missing_sequence_bank_or_instrument_entries() {
+        let bytes = make_sdat(1, 0, 0, true);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+
+        assert!(matches!(
+            archive.resolve_sequence_note(&info, 4, 0, 60),
+            Err(SdatAudioError::MissingInfoEntry {
+                record: SdatRecordKind::Sequence,
+                index: 4
+            })
+        ));
+        assert!(matches!(
+            archive.resolve_sequence_note(&info, 0, 3, 60),
+            Err(SdatAudioError::MissingInstrument {
+                bank_index: 0,
+                instrument_index: 3
+            })
+        ));
+    }
+}
