@@ -7,6 +7,7 @@ edition.workspace = true
 arkeon-cartridge = { path = "../nds-format" }
 arkeon-pokeplatinum = { path = "../pokeplatinum" }
 arkeon-ds-services = { path = "../ds-services" }
+zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true

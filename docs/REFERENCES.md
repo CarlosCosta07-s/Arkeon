@@ -93,3 +93,9 @@ O parser do Arkeon mantém separados o tamanho declarado e o tamanho físico cal
 - [Eidos — audio architecture](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md): referência principal para separar mixer host, vozes independentes e arbitragem dos 16 canais físicos do driver.
 
 Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preservados pelo Arkeon como metadados distintos. A preservação não presume uma fórmula de combinação entre as prioridades nem substitui o algoritmo de alocação do driver. A arbitragem/roubo de canais só será implementada após validar a comparação dos níveis de prioridade, os canais reservados/permitidos e o tratamento das vozes em Release. Não foi reutilizado código, ferramenta, asset ou dado de jogo dessas referências.
+
+
+## Biblioteca genérica de leitura ZIP
+
+- [zip 9.9.0 — docs.rs](https://docs.rs/zip/9.9.0/zip/): biblioteca Rust genérica para leitura e escrita ZIP; a versão 9.9.0 declara MSRV 1.89 e licença MIT.
+- Uso no Arkeon: somente leitura de pacotes de mods de dados; dependência fixada em 9.9.0, \`default-features = false\`, feature \`deflate\` habilitada. O Arkeon implementa manualmente os controles de caminho, limites, extração para staging e validação de manifesto. Não há código de Eidos/OpenPlatinum incorporado.

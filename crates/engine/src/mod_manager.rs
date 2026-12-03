@@ -112,6 +112,13 @@ pub enum ModManagerError {
         /// Erro original do sistema de arquivos.
         source: io::Error,
     },
+    /// O arquivo ZIP ou uma das entradas foi recusado pelo importador seguro.
+    Archive {
+        /// Caminho do arquivo de origem.
+        path: PathBuf,
+        /// Motivo legível da recusa ou falha de leitura.
+        reason: String,
+    },
     /// O DataVfs recusou a montagem ou desmontagem.
     DataVfs(DataVfsError),
     /// Uma operação falhou e também não foi possível restaurar o estado anterior.
@@ -175,6 +182,7 @@ impl Display for ModManagerError {
                 "{operation} em {} falhou: {source}",
                 path.display()
             ),
+            Self::Archive { path, reason } => write!(formatter, "pacote ZIP recusado em {}: {reason}", path.display()),
             Self::DataVfs(error) => write!(formatter, "DataVfs: {error}"),
             Self::RollbackFailed {
                 operation,
@@ -502,6 +510,67 @@ impl ModManager {
             cleaned += 1;
         }
         Ok(cleaned)
+    }
+
+    /// Importa um pacote ZIP comum, inicialmente desativado, sem executar código.
+    ///
+    /// O arquivo é extraído manualmente para .staging, submetido aos mesmos
+    /// controles de estrutura e manifesto de uma pasta local e movido para
+    /// disabled/<id> somente após a validação completa. O ZIP precisa conter a
+    /// raiz do mod diretamente, não uma pasta externa envolvendo todo o pacote.
+    pub fn install_from_archive(
+        &self,
+        source: impl AsRef<Path>,
+        id: &str,
+    ) -> Result<InstalledMod, ModManagerError> {
+        validate_mod_id(id)?;
+        let source_requested = source.as_ref();
+        let metadata = fs::symlink_metadata(source_requested)
+            .map_err(|error| io_error("localizar arquivo ZIP", source_requested, error))?;
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err(ModManagerError::UnsafeEntry(source_requested.to_path_buf()));
+        }
+        let source = fs::canonicalize(source_requested)
+            .map_err(|error| io_error("canonicalizar arquivo ZIP", source_requested, error))?;
+        if source.starts_with(&self.root) {
+            return Err(ModManagerError::SourceOverlapsStore(source));
+        }
+        if self.scan()?.iter().any(|installed| installed.id == id) {
+            return Err(ModManagerError::DuplicateModId(id.to_owned()));
+        }
+
+        let staging_id = NEXT_STAGING_ID.fetch_add(1, Ordering::Relaxed);
+        let staging = self
+            .staging_root
+            .join(format!("install-{}-{staging_id}", std::process::id()));
+        fs::create_dir(&staging)
+            .map_err(|error| io_error("criar staging para pacote ZIP", &staging, error))?;
+
+        let destination = self.disabled_root.join(id);
+        let result = (|| {
+            crate::mod_archive::extract_zip_archive(&source, &staging).map_err(|error| {
+                ModManagerError::Archive {
+                    path: source.clone(),
+                    reason: error.to_string(),
+                }
+            })?;
+            inspect_mod(id, &staging, false)?;
+            match fs::symlink_metadata(&destination) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Ok(_) => return Err(ModManagerError::DuplicateModId(id.to_owned())),
+                Err(error) => {
+                    return Err(io_error("verificar destino da importação ZIP", &destination, error));
+                }
+            }
+            fs::rename(&staging, &destination)
+                .map_err(|error| io_error("finalizar importação ZIP", &destination, error))?;
+            inspect_mod(id, &destination, false)
+        })();
+
+        if staging.exists() {
+            let _ = fs::remove_dir_all(&staging);
+        }
+        result
     }
 
     /// Importa o conteúdo de uma pasta para o perfil, inicialmente desativado.
@@ -1542,6 +1611,69 @@ mod tests {
             partially_preloaded_vfs.mods_in_load_order(),
             vec![("Second".to_owned(), 0)]
         );
+    }
+
+    #[test]
+    fn imports_a_zip_package_into_disabled_catalog_and_only_mounts_when_enabled() {
+        use std::io::{Cursor, Write};
+        use zip::write::SimpleFileOptions;
+        use zip::{CompressionMethod, ZipWriter};
+
+        let profile = TestRoot::new("profile-archive-install");
+        let package = TestRoot::new("source-archive-install");
+        let archive_path = package.path().join("mod.zip");
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        let options =
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        writer.start_file("arkeon.mod", options).unwrap();
+        writer.write_all(b"name = \"Archive mod\"\npriority = 4\n").unwrap();
+        writer.start_file("a/0/0/0", options).unwrap();
+        writer.write_all(b"zip-override").unwrap();
+        fs::write(&archive_path, writer.finish().unwrap().into_inner()).unwrap();
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let mut vfs = DataVfs::empty();
+        let installed = manager
+            .install_from_archive(&archive_path, "archive-mod")
+            .unwrap();
+        assert_eq!(installed.name, "Archive mod");
+        assert_eq!(installed.priority, 4);
+        assert!(!installed.enabled);
+        assert_eq!(vfs.mod_count(), 0);
+        assert!(vfs.open_file("a/0/0/0").unwrap().is_none());
+
+        manager
+            .set_enabled("archive-mod", true, &mut vfs)
+            .unwrap();
+        assert_eq!(
+            read_all(vfs.open_file("a/0/0/0").unwrap().unwrap()),
+            b"zip-override"
+        );
+        assert_eq!(manager.scan().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn invalid_zip_import_does_not_leave_a_partial_catalog_entry() {
+        use std::io::{Cursor, Write};
+        use zip::write::SimpleFileOptions;
+        use zip::ZipWriter;
+
+        let profile = TestRoot::new("profile-archive-invalid");
+        let package = TestRoot::new("source-archive-invalid");
+        let archive_path = package.path().join("invalid.zip");
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        writer
+            .start_file("arkeon.mod", SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"priority = not-an-integer\n").unwrap();
+        fs::write(&archive_path, writer.finish().unwrap().into_inner()).unwrap();
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        assert!(matches!(
+            manager.install_from_archive(&archive_path, "invalid-archive"),
+            Err(ModManagerError::InvalidMod { .. })
+        ));
+        assert!(manager.scan().unwrap().is_empty());
     }
 
     #[test]

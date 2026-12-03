@@ -17,6 +17,7 @@ pub mod guest_memory;
 pub mod guest_nitro_fs_file;
 pub mod host_fs;
 pub mod host_fs_session;
+mod mod_archive;
 pub mod mod_manager;
 pub mod nitro_fs_api;
 pub mod nitro_fs_archive_registry;
