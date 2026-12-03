@@ -464,6 +464,11 @@ pub enum OverlayRuntimeError {
         /// Tamanho da imagem inicializada.
         image_size: u32,
     },
+    /// O estágio resolvido não corresponde ao processador ou ID de sua imagem.
+    StagedIdentityMismatch {
+        /// ID que o wrapper resolvido declara.
+        overlay_id: u32,
+    },
     /// O registro não existe mais ou não corresponde ao vínculo.
     RegionNotMapped {
         /// Processador proprietário do overlay.
@@ -518,6 +523,10 @@ impl Display for OverlayRuntimeError {
                 formatter,
                 "overlay #{overlay_id}: faixa estática [{start:#x}, {end:#x}) fora da imagem de {image_size:#x} bytes"
             ),
+            Self::StagedIdentityMismatch { overlay_id } => write!(
+                formatter,
+                "overlay #{overlay_id}: identidade do estágio resolvido não corresponde à imagem"
+            ),
             Self::RegionNotMapped {
                 processor,
                 overlay_id,
@@ -556,6 +565,7 @@ pub struct OverlayMemoryBinding {
     guest_range: GuestAddressRange,
     region_id: GuestMemoryRegionId,
     static_init_offsets: Option<Range<u32>>,
+    linker_name: Option<String>,
 }
 
 impl OverlayMemoryBinding {
@@ -579,6 +589,14 @@ impl OverlayMemoryBinding {
     pub const fn region_id(&self) -> GuestMemoryRegionId {
         self.region_id
     }
+    /// Nome de linker preservado quando a região veio de um overlay resolvido.
+    ///
+    /// Retorna None para backings mapeados sem catálogo simbólico.
+    #[must_use]
+    pub fn linker_name(&self) -> Option<&str> {
+        self.linker_name.as_deref()
+    }
+
     /// Faixa relativa dos inicializadores estáticos, sem chamar os ponteiros.
     #[must_use]
     pub fn static_init_offsets(&self) -> Option<Range<u32>> {
@@ -675,6 +693,28 @@ pub fn map_staged_overlay_in_session(
     map_prepared_overlay_in_session(memory, prepared)
 }
 
+/// Mapeia um payload resolvido e transfere sua identidade simbólica ao vínculo.
+///
+/// O payload é consumido para que o buffer temporário de staging seja liberado
+/// ao concluir a cópia para a memória própria da sessão. A associação com o
+/// símbolo de linker permanece acessível até o descarregamento do overlay.
+pub fn map_resolved_cartridge_overlay_in_session(
+    memory: &mut GuestMemorySession,
+    staged: StagedCartridgeOverlay,
+) -> Result<OverlayMemoryBinding, OverlayRuntimeError> {
+    if staged.processor != staged.staged_image.processor()
+        || staged.overlay_id != staged.staged_image.entry().id
+    {
+        return Err(OverlayRuntimeError::StagedIdentityMismatch {
+            overlay_id: staged.overlay_id,
+        });
+    }
+
+    let mut binding = map_staged_overlay_in_session(memory, &staged.staged_image)?;
+    binding.linker_name = Some(staged.linker_name);
+    Ok(binding)
+}
+
 fn validate_prepared_overlay(
     prepared: &PreparedOverlay<'_>,
 ) -> Result<(GuestAddress, GuestAddressRange, usize), OverlayRuntimeError> {
@@ -757,6 +797,7 @@ fn map_prepared_overlay<'a>(
         guest_range,
         region_id,
         static_init_offsets: prepared.static_init_offsets,
+        linker_name: None,
     })
 }
 
@@ -777,6 +818,7 @@ fn map_prepared_overlay_in_session(
         guest_range,
         region_id,
         static_init_offsets: prepared.static_init_offsets,
+        linker_name: None,
     })
 }
 
@@ -787,8 +829,8 @@ mod tests {
     use super::{
         OverlayPreparationError, OverlayPreparationLimits, OverlayRuntimeError,
         OverlaySourceResolutionError, PreparedOverlay, map_prepared_overlay,
-        map_prepared_overlay_in_session, map_staged_overlay_in_session, resolve_overlay_sources,
-        stage_resolved_cartridge_overlay,
+        map_prepared_overlay_in_session, map_resolved_cartridge_overlay_in_session,
+        map_staged_overlay_in_session, resolve_overlay_sources, stage_resolved_cartridge_overlay,
     };
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryMap, GuestMemorySession,
@@ -942,8 +984,11 @@ mod tests {
         assert_eq!(staged.staged_image().bss_bytes(), &[0, 0, 0, 0]);
 
         let mut memory = GuestMemorySession::new(8, 8);
-        map_staged_overlay_in_session(&mut memory, staged.staged_image())
-            .expect("mapear payload como dados guest");
+        let binding = map_resolved_cartridge_overlay_in_session(&mut memory, staged)
+            .expect("mapear payload resolvido como dados guest");
+        assert_eq!(binding.processor(), OverlayProcessor::Arm9);
+        assert_eq!(binding.overlay_id(), 5);
+        assert_eq!(binding.linker_name(), Some("alpha"));
         let mut guest_bytes = [0_u8; 8];
         memory
             .read(
@@ -954,6 +999,11 @@ mod tests {
             .expect("ler dados guest");
         assert_eq!(&guest_bytes[..4], b"DATA");
         assert_eq!(&guest_bytes[4..], &[0, 0, 0, 0]);
+        let returned = binding
+            .unmap_from_session(&mut memory)
+            .expect("descarregar overlay resolvido");
+        assert_eq!(returned, b"DATA\0\0\0\0");
+        assert_eq!(memory.allocated_bytes(), 0);
     }
 
     #[test]
@@ -1098,6 +1148,7 @@ mod tests {
         assert_eq!(binding.guest_range().start().get(), 0x0200_1000);
         assert_eq!(binding.guest_range().len(), 8);
         assert_eq!(binding.static_init_offsets(), Some(0..4));
+        assert_eq!(binding.linker_name(), None);
         let mut observed = [0_u8; 8];
         memory
             .read(GuestAddress::new(0x0200_1000), &mut observed)

@@ -34,7 +34,7 @@ ResolvedOverlaySource agora mantém uma cópia do registro de 32 bytes da tabela
 
 stage_resolved_cartridge_overlay lê a entrada FAT pelo processador e ID resolvidos, aplica limites separados para payload armazenado, imagem expandida e imagem + BSS, compara novamente todos os campos do registro NitroFS com a cópia previamente resolvida, valida o layout e materializa o staging. O resultado preserva o nome simbólico e o payload de cartucho; pode ser entregue a map_staged_overlay_in_session, que continua mantendo os bytes como dados guest não executáveis.
 
-A suíte sintética agora cobre o fluxo inteiro: tabela NitroFS → resolução de símbolo → leitura FAT → staging de imagem/BSS → mapeamento em memória guest. Um segundo teste troca os metadados da tabela entre resolução e leitura e confirma a recusa antes do staging.
+A suíte sintética agora cobre o fluxo inteiro: tabela NitroFS → resolução de símbolo → leitura FAT → staging de imagem/BSS → mapeamento em memória guest. Um segundo teste troca os metadados da tabela entre resolução e leitura e confirma a recusa antes do staging. O caminho preferencial `map_resolved_cartridge_overlay_in_session` consome o estágio resolvido, verifica sua identidade interna, transfere o símbolo de linker para `OverlayMemoryBinding` e libera o buffer temporário depois da cópia. O vínculo preserva processador, ID, faixa guest e símbolo até o descarregamento; o caminho genérico de estágio continua retornando `None` para a identidade simbólica.
 
 ## Limites explícitos
 
