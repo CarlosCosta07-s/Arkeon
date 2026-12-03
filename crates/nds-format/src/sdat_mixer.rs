@@ -9,8 +9,11 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::{PcmAdsrEnvelope, SdatAudioVoice};
 
-/// Quantidade máxima de vozes simultâneas mantidas pelo mixer host.
-pub const SDAT_MIXER_MAX_VOICES: usize = 16;
+/// Capacidade inicial reservada para vozes do mixer host.
+///
+/// Não é um limite de polifonia: o driver DS possui 16 canais físicos,
+/// mas o mixer host mantém uma voz por nota e pode ultrapassar esse número.
+pub const SDAT_MIXER_INITIAL_VOICE_CAPACITY: usize = 16;
 
 /// Erros de configuração e renderização do mixer SDAT.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,8 +24,10 @@ pub enum SdatMixerError {
     PanOutOfRange(u8),
     /// A saída estéreo intercalada precisa conter pares de amostras.
     OddStereoBufferLength,
-    /// O mixer já contém o limite de vozes.
-    VoiceCapacityReached,
+    /// Não foi possível reservar espaço para uma nova voz.
+    VoiceStorageAllocationFailed,
+    /// O contador monotônico de handles esgotou seu domínio.
+    VoiceHandleExhausted,
 }
 
 impl Display for SdatMixerError {
@@ -35,8 +40,11 @@ impl Display for SdatMixerError {
             Self::OddStereoBufferLength => {
                 formatter.write_str("o buffer estéreo deve conter pares de amostras")
             }
-            Self::VoiceCapacityReached => {
-                write!(formatter, "o mixer atingiu {SDAT_MIXER_MAX_VOICES} vozes")
+            Self::VoiceStorageAllocationFailed => {
+                formatter.write_str("não foi possível reservar espaço para uma nova voz")
+            }
+            Self::VoiceHandleExhausted => {
+                formatter.write_str("o contador de handles de voz foi esgotado")
             }
         }
     }
@@ -83,32 +91,61 @@ impl SdatMixParameters {
     }
 }
 
+/// Identificador opaco e estável de uma voz enquanto ela pertence ao mixer.
+///
+/// Os identificadores são monotônicos e não são reutilizados durante a vida
+/// do mixer. Um handle deixa de localizar uma voz depois que ela termina.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SdatVoiceHandle(u64);
+
 #[derive(Debug, Clone)]
 struct MixerVoice<'a> {
+    handle: SdatVoiceHandle,
     source: SdatAudioVoice<'a>,
     parameters: SdatMixParameters,
     envelope: Option<PcmAdsrEnvelope>,
 }
 
-/// Mixer estéreo incremental de até 16 vozes PCM/PSG.
+impl MixerVoice<'_> {
+    fn is_finished(&self) -> bool {
+        self.source.is_finished()
+            || self
+                .envelope
+                .as_ref()
+                .is_some_and(PcmAdsrEnvelope::is_finished)
+    }
+}
+
+/// Mixer estéreo incremental de polifonia host expansível para vozes PCM/PSG.
 ///
 /// O buffer de saída é intercalado L/R em escala PCM16 representada por f64.
 /// O mixer soma as vozes em ordem de inserção e limita o resultado ao domínio
 /// PCM16. Não aloca durante render; a alocação de capacidade ocorre ao inserir
 /// uma voz. A arbitragem por prioridade do driver Nitro ainda é uma etapa
 /// separada: quando cheio, este mixer rejeita novas vozes explicitamente.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SdatStereoMixer<'a> {
     voices: Vec<MixerVoice<'a>>,
+    next_voice_id: u64,
+}
+
+impl Default for SdatStereoMixer<'_> {
+    fn default() -> Self {
+        Self {
+            voices: Vec::with_capacity(SDAT_MIXER_INITIAL_VOICE_CAPACITY),
+            next_voice_id: 1,
+        }
+    }
 }
 
 impl<'a> SdatStereoMixer<'a> {
-    /// Cria um mixer vazio.
+    /// Cria um mixer vazio com capacidade inicial reservada para 16 vozes.
+    ///
+    /// O vetor cresce sob demanda; 16 é a quantidade de canais físicos do
+    /// hardware DS, não um teto para a polifonia do mixer host.
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            voices: Vec::with_capacity(SDAT_MIXER_MAX_VOICES),
-        }
+        Self::default()
     }
 
     /// Quantidade atual de vozes ativas.
@@ -119,41 +156,90 @@ impl<'a> SdatStereoMixer<'a> {
 
     /// Insere uma voz com controles host explícitos e sem envelope.
     ///
+    /// Retorna apenas o resultado da inserção; use push_voice_with_handle
+    /// quando o sequenciador precisar endereçar o key-off individualmente.
+    ///
     /// # Errors
     ///
-    /// Retorna erro quando o limite de 16 vozes foi atingido.
+    /// Retorna erro se a reserva de memória falhar ou os handles se esgotarem.
     pub fn push_voice(
         &mut self,
         source: SdatAudioVoice<'a>,
         parameters: SdatMixParameters,
     ) -> Result<(), SdatMixerError> {
-        self.push_voice_with_envelope(source, parameters, None)
+        self.push_voice_with_handle(source, parameters).map(|_| ())
     }
 
-    /// Insere uma voz com envelope host opcional.
+    /// Insere uma voz e devolve seu handle estável.
+    ///
+    /// A voz não recebe envelope; seu fim natural depende da fonte.
+    pub fn push_voice_with_handle(
+        &mut self,
+        source: SdatAudioVoice<'a>,
+        parameters: SdatMixParameters,
+    ) -> Result<SdatVoiceHandle, SdatMixerError> {
+        self.push_voice_with_envelope_and_handle(source, parameters, None)
+    }
+
+    /// Insere uma voz com envelope host opcional, sem expor seu handle.
     ///
     /// A envelope é aplicada igualmente a PCM e PSG. Ela deve ser criada a
     /// partir de tempos já convertidos para frames; os bytes ADSR Nitro brutos
     /// não são convertidos automaticamente por esta API.
-    ///
-    /// # Errors
-    ///
-    /// Retorna erro quando o limite de 16 vozes foi atingido.
     pub fn push_voice_with_envelope(
         &mut self,
         source: SdatAudioVoice<'a>,
         parameters: SdatMixParameters,
         envelope: Option<PcmAdsrEnvelope>,
     ) -> Result<(), SdatMixerError> {
-        if self.voices.len() == SDAT_MIXER_MAX_VOICES {
-            return Err(SdatMixerError::VoiceCapacityReached);
-        }
+        self.push_voice_with_envelope_and_handle(source, parameters, envelope)
+            .map(|_| ())
+    }
+
+    /// Insere uma voz com envelope e devolve o handle para controlar seu key-off.
+    ///
+    /// A reserva de memória acontece somente durante a inserção, nunca no render.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se a reserva de memória falhar ou os handles se esgotarem.
+    pub fn push_voice_with_envelope_and_handle(
+        &mut self,
+        source: SdatAudioVoice<'a>,
+        parameters: SdatMixParameters,
+        envelope: Option<PcmAdsrEnvelope>,
+    ) -> Result<SdatVoiceHandle, SdatMixerError> {
+        self.voices
+            .try_reserve(1)
+            .map_err(|_| SdatMixerError::VoiceStorageAllocationFailed)?;
+        let next_voice_id = self
+            .next_voice_id
+            .checked_add(1)
+            .ok_or(SdatMixerError::VoiceHandleExhausted)?;
+        let handle = SdatVoiceHandle(self.next_voice_id);
+        self.next_voice_id = next_voice_id;
         self.voices.push(MixerVoice {
+            handle,
             source,
             parameters,
             envelope,
         });
-        Ok(())
+        Ok(handle)
+    }
+
+    /// Envia key-off somente à envelope da voz identificada.
+    ///
+    /// Retorna false quando o handle já terminou ou não pertence a este mixer.
+    /// Uma voz sem envelope permanece contínua; o chamador precisa criar a
+    /// envelope quando deseja controlar sua liberação.
+    pub fn note_off(&mut self, handle: SdatVoiceHandle) -> bool {
+        let Some(voice) = self.voices.iter_mut().find(|voice| voice.handle == handle) else {
+            return false;
+        };
+        if let Some(envelope) = &mut voice.envelope {
+            envelope.note_off();
+        }
+        true
     }
 
     /// Envia key-off a todas as envelopes das vozes ativas.
@@ -182,6 +268,7 @@ impl<'a> SdatStereoMixer<'a> {
             return Err(SdatMixerError::OddStereoBufferLength);
         }
 
+        self.voices.retain(|voice| !voice.is_finished());
         output_stereo.fill(0.0);
         let frames = output_stereo.len() / 2;
         let mut mono = [0.0_f64; 1];
@@ -200,17 +287,24 @@ impl<'a> SdatStereoMixer<'a> {
                     .envelope
                     .as_mut()
                     .map_or(1.0, PcmAdsrEnvelope::next_gain);
+                // Mesmo em silêncio, a fonte e a envelope avançam para que
+                // o relógio da voz permaneça sincronizado com o sequenciador.
+                if voice.parameters.gain == 0.0 || envelope_gain == 0.0 {
+                    continue;
+                }
                 let sample = mono[0] * voice.parameters.gain * envelope_gain;
-                let pan = f64::from(voice.parameters.pan) / 127.0;
-                left += sample * (1.0 - pan);
-                right += sample * pan;
+                if sample != 0.0 {
+                    let pan = f64::from(voice.parameters.pan) / 127.0;
+                    left += sample * (1.0 - pan);
+                    right += sample * pan;
+                }
             }
 
             output_stereo[frame * 2] = left.clamp(-32_768.0, 32_767.0);
             output_stereo[frame * 2 + 1] = right.clamp(-32_768.0, 32_767.0);
-            self.voices.retain(|voice| !voice.source.is_finished());
         }
 
+        self.voices.retain(|voice| !voice.is_finished());
         Ok(frames)
     }
 }
@@ -268,11 +362,50 @@ mod tests {
         let mut second = [0.0; 4];
         mixer.render(&mut second).unwrap();
         assert_eq!(second, [-8_191.75, 0.0, 0.0, 0.0]);
-        assert_eq!(mixer.voice_count(), 1);
+        assert_eq!(mixer.voice_count(), 0);
     }
 
     #[test]
-    fn rejects_odd_buffers_invalid_parameters_and_more_than_sixteen_voices() {
+    fn key_off_targets_one_voice_and_finished_envelopes_release_their_slots() {
+        let envelope = || {
+            PcmAdsrEnvelope::new(PcmAdsrConfig::new(0, 0, 1.0, 1).expect("ADSR válida"))
+        };
+        let mut mixer = SdatStereoMixer::new();
+        let parameters = SdatMixParameters::new(1.0, 0).unwrap();
+        let first = mixer
+            .push_voice_with_envelope_and_handle(
+                constant_low_voice(),
+                parameters,
+                Some(envelope()),
+            )
+            .unwrap();
+        let second = mixer
+            .push_voice_with_envelope_and_handle(
+                constant_low_voice(),
+                parameters,
+                Some(envelope()),
+            )
+            .unwrap();
+
+        assert_ne!(first, second);
+        assert!(mixer.note_off(first));
+        assert!(!mixer.note_off(SdatVoiceHandle(u64::MAX)));
+
+        let mut first_frame = [0.0; 2];
+        mixer.render(&mut first_frame).unwrap();
+        assert_eq!(first_frame, [-32_767.0, 0.0]);
+        assert_eq!(mixer.voice_count(), 1);
+        assert!(!mixer.note_off(first));
+        assert!(mixer.note_off(second));
+
+        let mut second_frame = [1.0; 2];
+        mixer.render(&mut second_frame).unwrap();
+        assert_eq!(second_frame, [0.0, 0.0]);
+        assert_eq!(mixer.voice_count(), 0);
+    }
+
+    #[test]
+    fn rejects_odd_buffers_and_invalid_parameters_but_allows_more_than_sixteen_voices() {
         assert_eq!(
             SdatMixParameters::new(f64::NAN, 64),
             Err(SdatMixerError::GainOutOfRange)
@@ -290,7 +423,7 @@ mod tests {
         );
         assert_eq!(odd, [99.0; 3]);
 
-        for _ in 0..SDAT_MIXER_MAX_VOICES {
+        for _ in 0..19 {
             mixer
                 .push_voice(
                     constant_low_voice(),
@@ -298,13 +431,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        assert_eq!(
-            mixer.push_voice(
-                constant_low_voice(),
-                SdatMixParameters::new(1.0, 64).unwrap()
-            ),
-            Err(SdatMixerError::VoiceCapacityReached)
-        );
+        assert_eq!(mixer.voice_count(), 19);
     }
 
     #[test]
