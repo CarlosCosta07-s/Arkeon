@@ -47,6 +47,20 @@ pub enum ModToggleResult {
     Unchanged,
 }
 
+/// Resultado da desinstalação de um pacote local.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModRemovalResult {
+    /// O pacote foi removido e a quarentena temporária foi apagada.
+    Removed,
+    /// O pacote saiu do catálogo, mas a limpeza da quarentena precisa ser repetida.
+    CleanupPending {
+        /// Pasta isolada que pode ser removida em uma tentativa posterior.
+        quarantine_path: PathBuf,
+        /// Motivo informado pelo sistema de arquivos.
+        reason: String,
+    },
+}
+
 /// Erros do catálogo e do armazenamento de mods.
 #[derive(Debug)]
 pub enum ModManagerError {
@@ -253,6 +267,97 @@ impl ModManager {
         }
 
         Ok(mounted.len())
+    }
+
+    /// Desinstala um pacote do perfil sem deixar uma camada ativa no DataVfs.
+    ///
+    /// O pacote é primeiro desmontado (quando habilitado) e movido atomicamente
+    /// para .staging. Só então a árvore em quarentena é apagada. Se a exclusão
+    /// falhar, o pacote já não aparece no catálogo e o caminho é retornado para
+    /// que cleanup_pending_removals possa repetir a limpeza com segurança.
+    pub fn uninstall(
+        &self,
+        id: &str,
+        vfs: &mut DataVfs,
+    ) -> Result<ModRemovalResult, ModManagerError> {
+        validate_mod_id(id)?;
+        let installed = self
+            .scan()?
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| ModManagerError::ModNotFound(id.to_owned()))?;
+
+        let quarantine = loop {
+            let staging_id = NEXT_STAGING_ID.fetch_add(1, Ordering::Relaxed);
+            let candidate = self.staging_root.join(format!(
+                "uninstall-{id}-{}-{staging_id}",
+                std::process::id()
+            ));
+            match fs::symlink_metadata(&candidate) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => break candidate,
+                Ok(_) => continue,
+                Err(error) => {
+                    return Err(io_error("verificar pasta de quarentena", &candidate, error));
+                }
+            }
+        };
+
+        let was_mounted = if installed.enabled {
+            vfs.remove_mod_root(&installed.path)?
+        } else {
+            false
+        };
+
+        if let Err(primary) = fs::rename(&installed.path, &quarantine) {
+            if was_mounted && let Err(rollback) = vfs.add_mod_root(&installed.path) {
+                return Err(ModManagerError::RollbackFailed {
+                    operation: "desinstalar mod",
+                    path: installed.path,
+                    primary: primary.to_string(),
+                    rollback: rollback.to_string(),
+                });
+            }
+            return Err(io_error("isolar pacote para desinstalação", &quarantine, primary));
+        }
+
+        match fs::remove_dir_all(&quarantine) {
+            Ok(()) => Ok(ModRemovalResult::Removed),
+            Err(error) => Ok(ModRemovalResult::CleanupPending {
+                quarantine_path: quarantine,
+                reason: error.to_string(),
+            }),
+        }
+    }
+
+    /// Repete a remoção de pastas deixadas em quarentena por desinstalações.
+    ///
+    /// Somente entradas de primeiro nível com o prefixo reservado
+    /// "uninstall-" são consideradas. Pastas de importação incompleta não são
+    /// tocadas por este método.
+    pub fn cleanup_pending_removals(&self) -> Result<usize, ModManagerError> {
+        let mut cleaned = 0;
+        for entry in read_sorted_entries(&self.staging_root)? {
+            let name = entry.file_name();
+            if !name.to_string_lossy().starts_with("uninstall-") {
+                continue;
+            }
+            let path = entry.path();
+            let file_type = entry
+                .file_type()
+                .map_err(|error| io_error("inspecionar quarentena", &path, error))?;
+            if file_type.is_symlink() || !file_type.is_dir() {
+                return Err(ModManagerError::UnsafeEntry(path));
+            }
+            let canonical = fs::canonicalize(&path)
+                .map_err(|error| io_error("canonicalizar quarentena", &path, error))?;
+            if !canonical.starts_with(&self.staging_root) || !canonical.is_dir() {
+                return Err(ModManagerError::UnsafeEntry(canonical));
+            }
+            fs::remove_dir_all(&canonical)
+                .map_err(|error| io_error("limpar quarentena de desinstalação", &canonical, error))?;
+            cleaned += 1;
+        }
+        Ok(cleaned)
     }
 
     /// Importa o conteúdo de uma pasta para o perfil, inicialmente desativado.
@@ -579,7 +684,9 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use super::{DISABLED_MODS_DIRECTORY, ModManager, ModManagerError, ModToggleResult};
+    use super::{
+        DISABLED_MODS_DIRECTORY, ModManager, ModManagerError, ModRemovalResult, ModToggleResult,
+    };
     use crate::data_vfs::{DataVfs, DataVfsError};
 
     static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
@@ -656,6 +763,76 @@ mod tests {
         );
         assert!(vfs.open_file("a/0/0/0").unwrap().is_none());
         assert!(!manager.scan().unwrap()[0].enabled);
+    }
+
+    #[test]
+    fn uninstalling_an_enabled_mod_unmounts_it_before_removing_the_package() {
+        let profile = TestRoot::new("profile-uninstall-enabled");
+        let source = TestRoot::new("source-uninstall-enabled");
+        source.write("arkeon.mod", b"name = Temporary\n");
+        source.write("a/0/0/0", b"temporary-override");
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let mut vfs = DataVfs::empty();
+        manager
+            .install_from_folder(source.path(), "temporary")
+            .unwrap();
+        manager.set_enabled("temporary", true, &mut vfs).unwrap();
+        assert_eq!(vfs.mod_count(), 1);
+        assert_eq!(
+            read_all(vfs.open_file("a/0/0/0").unwrap().unwrap()),
+            b"temporary-override"
+        );
+
+        assert_eq!(
+            manager.uninstall("temporary", &mut vfs).unwrap(),
+            ModRemovalResult::Removed
+        );
+        assert!(manager.scan().unwrap().is_empty());
+        assert_eq!(vfs.mod_count(), 0);
+        assert!(vfs.open_file("a/0/0/0").unwrap().is_none());
+        assert!(!manager
+            .root()
+            .join(super::ENABLED_MODS_DIRECTORY)
+            .join("temporary")
+            .exists());
+    }
+
+    #[test]
+    fn uninstalling_a_disabled_mod_removes_it_without_changing_the_vfs() {
+        let profile = TestRoot::new("profile-uninstall-disabled");
+        let source = TestRoot::new("source-uninstall-disabled");
+        source.write("arkeon.mod", b"name = Disabled\n");
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let mut vfs = DataVfs::empty();
+        manager
+            .install_from_folder(source.path(), "disabled-mod")
+            .unwrap();
+        assert_eq!(vfs.mod_count(), 0);
+
+        assert_eq!(
+            manager.uninstall("disabled-mod", &mut vfs).unwrap(),
+            ModRemovalResult::Removed
+        );
+        assert!(manager.scan().unwrap().is_empty());
+        assert_eq!(vfs.mod_count(), 0);
+    }
+
+    #[test]
+    fn cleanup_retries_only_quarantined_uninstalls() {
+        let profile = TestRoot::new("profile-uninstall-cleanup");
+        let manager = ModManager::open(profile.path()).unwrap();
+        let pending = manager.staging_root.join("uninstall-old-123-1");
+        let unrelated = manager.staging_root.join("install-old-123-2");
+        fs::create_dir_all(&pending).unwrap();
+        fs::create_dir_all(&unrelated).unwrap();
+        fs::write(pending.join("partial.bin"), b"partial").unwrap();
+        fs::write(unrelated.join("partial.bin"), b"keep").unwrap();
+
+        assert_eq!(manager.cleanup_pending_removals().unwrap(), 1);
+        assert!(!pending.exists());
+        assert!(unrelated.exists());
     }
 
     #[test]
