@@ -8,8 +8,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    PcmAdsrEnvelope, PsgNoiseVoice, PsgSquareVoice, PsgVoiceError, SdatPsgKind,
-    SdatResolvedNote, SdatTimelineNote, SwavPcmVoice, SwavVoiceError,
+    PcmAdsrEnvelope, PsgNoiseVoice, PsgSquareVoice, PsgVoiceError, SdatPsgKind, SdatResolvedNote,
+    SdatTimelineNote, SwavPcmVoice, SwavVoiceError,
 };
 
 /// Tipo de fonte da voz criada para uma nota SDAT.
@@ -201,8 +201,7 @@ impl<'a> SdatTimelineNote<'a> {
                     Ok(SdatAudioVoice::Square(voice))
                 }
                 SdatPsgKind::Noise => {
-                    let voice =
-                        PsgNoiseVoice::for_midi_note(output_sample_rate, effective_key)?;
+                    let voice = PsgNoiseVoice::for_midi_note(output_sample_rate, effective_key)?;
                     Ok(SdatAudioVoice::Noise(voice))
                 }
             },
