@@ -645,6 +645,22 @@ impl<'a> SdatArchive<'a> {
             .get(entry.offset - self.files.offset..end - self.files.offset)
     }
 
+    /// Interpreta e indexa as oito tabelas INFO, sem copiar seus registros.
+    pub fn parse_info(
+        &self,
+    ) -> Result<crate::SdatInfo<'a>, crate::SdatMetadataError> {
+        crate::SdatInfo::parse(self.information)
+    }
+
+    /// Interpreta as listas de nomes SYMB, quando o bloco opcional existe.
+    pub fn parse_symbols(
+        &self,
+    ) -> Result<Option<crate::SdatSymbols<'a>>, crate::SdatMetadataError> {
+        self.symbols
+            .map(crate::SdatSymbols::parse)
+            .transpose()
+    }
+
     /// Identifica a assinatura do recurso, sem interpretar seu conteúdo.
     #[must_use]
     pub fn resource_kind(&self, index: usize) -> Option<SdatResourceKind> {
