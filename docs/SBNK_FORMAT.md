@@ -82,10 +82,13 @@ O módulo `arkeon-cartridge::sbnk` exporta:
 - `SbnkNoteInfo`: expõe os campos da definição de nota;
 - `SbnkInstrument::note_for_key()`: escolhe a definição associada à tecla;
 - `PsgSquareVoice` e `PsgNoiseVoice`: geradores incrementais independentes com fase/estado persistentes entre blocos;
+- `PsgChannelTimer::for_midi_note`: calcula o período de canal quantizado e o valor de recarga do registrador DS;
+- `SdatTimelineNote::create_voice`: liga a nota resolvida à voz PCM ou PSG apropriada;
+- `SdatAudioVoice`: renderiza fontes PCM/Square/Noise por uma interface mono comum;
 - `SbnkNoteRegion`: preserva limites inclusivos, prefixo de tipo bruto e NoteInfo;
 - `MAX_SBNK_INSTRUMENTS`: limite defensivo para a tabela.
 
-A implementação indexa os campos de instrumento e as regiões sem copiar dados de áudio. PcmAdsrEnvelope aplica uma curva incremental quando recebe tempos em frames, mas a conversão dos bytes brutos SBNK para esses tempos e para o nível linear de sustain permanece pendente. O módulo `psg_voice` oferece `PsgSquareVoice` e `PsgNoiseVoice` como osciladores host independentes: recebe a taxa efetiva do timer do canal, mantém a fase entre blocos e escreve áudio mono bipolar em escala PCM16 sem alocar durante `render`. A onda quadrada percorre oito posições por ciclo; o ruído avança um LFSR de 15 bits somente nos clocks do canal e mantém o nível entre clocks. A taxa do timer ainda precisa ser calculada a partir da nota SSEQ/SBNK pela camada de voz. Os geradores não aplicam ADSR, volume, pan, clipping nem somam canais; ainda não há mixer de 16 canais, driver de dispositivo ou integração sonora no jogo.
+A implementação indexa os campos de instrumento e as regiões sem copiar dados de áudio. PcmAdsrEnvelope aplica uma curva incremental quando recebe tempos em frames, mas a conversão dos bytes brutos SBNK para esses tempos e para o nível linear de sustain permanece pendente. O módulo `psg_voice` oferece `PsgSquareVoice` e `PsgNoiseVoice` como osciladores host independentes: recebe a taxa efetiva do timer do canal, mantém a fase entre blocos e escreve áudio mono bipolar em escala PCM16 sem alocar durante `render`. `PsgChannelTimer::for_midi_note` converte a nota efetiva em taxa-alvo (oito vezes a frequência musical A4=440 Hz como referência), arredonda o período para ticks inteiros e expõe tanto o período positivo quanto o valor de recarga de 16 bits. A API valida o intervalo de timer 0x10..=0xFFFF antes de criar a voz. `SdatTimelineNote::create_voice` conecta as notas resolvidas às fontes PCM/Square/Noise; aplica transpose antes de criar a fonte, usa original_key SBNK para a raiz PCM e aplica os três bits inferiores do duty selector para Square. Os geradores não aplicam volume/pan, clipping, soma de canais nem conversão automática dos parâmetros ADSR brutos; ainda não há mixer de 16 canais, driver de dispositivo ou integração sonora no jogo.
 
 ## Testes sintéticos
 
@@ -102,12 +105,14 @@ As fixtures geradas pelos testes cobrem:
 - limites inválidos de teclado e de regiões;
 - padrões de duty quadrado, início na fase baixa e renderização equivalente em blocos;
 - avanço do LFSR de ruído de 15 bits, sample-and-hold, alternância de níveis e continuidade entre blocos;
-- rejeição de taxa de timer fora dos limites e de duty selector inválido.
+- rejeição de taxa de timer fora dos limites e de duty selector inválido;
+- conversão da nota A4 para ticks inteiros e codificação de recarga do registrador;
+- ligação de notas resolvidas em SDAT às vozes PCM, Square e Noise, incluindo transposição e erro fora da faixa.
 
 Nenhuma ROM, banco SBNK extraído, sample de Pokémon Platinum ou outro dado protegido é usado.
 
 ## Próximo passo
 
-A resolução INFO→BANK→SBNK→WAVEARC→SWAR/SWAV e os descritores PSG já estão implementados. Com PCM, envelope explícito e os dois geradores PSG disponíveis em camadas separadas, a próxima etapa é calcular a taxa do timer a partir da nota e compor um mixer host: temporização das vozes, ADSR aplicado, ganho, pan, clipping e soma ordenada. Depois disso vêm a arbitragem dos 16 canais de hardware, a saída por callback/dispositivo e a integração do driver de som chamado pelo jogo.
+A resolução INFO→BANK→SBNK→WAVEARC→SWAR/SWAV, os descritores PSG, a quantização de timer por nota e a criação de fontes PCM/PSG já estão implementados em camadas separadas. A próxima etapa é compor um mixer host estéreo: aplicar envelope/ganho, volume da trilha e principal, velocity, pan e clipping, somar vozes em ordem determinística e encerrar os gates no frame de key-off. Depois disso vêm a arbitragem dos 16 canais de hardware, a saída por callback/dispositivo e a integração do driver de som chamado pelo jogo.
 
 **Observação de formato:** as referências secundárias consultadas divergem quanto ao duty selector 7. GBATEK o descreve como duty de 0% (nível baixo constante), enquanto uma cópia do DSTek o classifica como reservado/proibido. O Arkeon representa atualmente esse seletor como nível baixo constante; a decisão deverá ser confirmada com bancos selecionados localmente pelo usuário.
