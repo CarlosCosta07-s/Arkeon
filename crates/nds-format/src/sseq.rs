@@ -841,7 +841,8 @@ mod tests {
             0x95, 0x00, 0x00, 0x00, // Call -> offset 0
             0xFF, 0x00,
         ];
-        let sequence = SseqFile::parse(&make_sseq(&commands)).unwrap();
+        let bytes = make_sseq(&commands);
+        let sequence = SseqFile::parse(&bytes).unwrap();
 
         assert_eq!(
             sequence.decode_command(0).unwrap().kind(),
@@ -867,7 +868,8 @@ mod tests {
             0xC3, 0xFE, // transpose -2
             0xE1, 0x78, 0x00, // tempo 120
         ];
-        let sequence = SseqFile::parse(&make_sseq(&commands)).unwrap();
+        let bytes = make_sseq(&commands);
+        let sequence = SseqFile::parse(&bytes).unwrap();
 
         assert_eq!(
             sequence.decode_command(0).unwrap().kind(),
@@ -896,7 +898,8 @@ mod tests {
     #[test]
     fn decodes_end_return_loop_and_track_mask_commands() {
         let commands = [0xD4, 0x03, 0xFC, 0xFD, 0xFE, 0x34, 0x12, 0xFF];
-        let sequence = SseqFile::parse(&make_sseq(&commands)).unwrap();
+        let bytes = make_sseq(&commands);
+        let sequence = SseqFile::parse(&bytes).unwrap();
 
         assert_eq!(
             sequence.decode_command(0).unwrap().kind(),
@@ -948,7 +951,8 @@ mod tests {
 
     #[test]
     fn rejects_truncated_commands_and_invalid_variable_lengths() {
-        let sequence = SseqFile::parse(&make_sseq(&[0x3C, 0x64])).unwrap();
+        let bytes = make_sseq(&[0x3C, 0x64]);
+        let sequence = SseqFile::parse(&bytes).unwrap();
         assert!(matches!(
             sequence.decode_command(0),
             Err(SseqError::TruncatedCommand {
@@ -959,7 +963,8 @@ mod tests {
             })
         ));
 
-        let sequence = SseqFile::parse(&make_sseq(&[0x80, 0x80, 0x80, 0x80, 0x00])).unwrap();
+        let bytes = make_sseq(&[0x80, 0x80, 0x80, 0x80, 0x00]);
+        let sequence = SseqFile::parse(&bytes).unwrap();
         assert_eq!(
             sequence.decode_command(0),
             Err(SseqError::VariableLengthTooLong {
@@ -971,7 +976,8 @@ mod tests {
 
     #[test]
     fn rejects_invalid_flow_targets_and_command_offsets() {
-        let sequence = SseqFile::parse(&make_sseq(&[0x94, 0xFF, 0x00, 0x00])).unwrap();
+        let bytes = make_sseq(&[0x94, 0xFF, 0x00, 0x00]);
+        let sequence = SseqFile::parse(&bytes).unwrap();
         assert_eq!(
             sequence.decode_command(0),
             Err(SseqError::InvalidControlFlowTarget {
