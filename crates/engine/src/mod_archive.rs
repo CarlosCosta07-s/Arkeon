@@ -39,7 +39,9 @@ impl Display for ArchiveError {
             Self::InvalidEntry { name, reason } => {
                 write!(formatter, "entrada ZIP {name:?} recusada: {reason}")
             }
-            Self::LimitExceeded(limit) => write!(formatter, "limite de segurança excedido: {limit}"),
+            Self::LimitExceeded(limit) => {
+                write!(formatter, "limite de segurança excedido: {limit}")
+            }
             Self::InvalidDestination(path) => write!(
                 formatter,
                 "destino temporário de extração inválido ou inseguro: {}",
@@ -130,11 +132,15 @@ pub(crate) fn extract_zip_archive(
         }
         if !plan.is_directory {
             if plan.uncompressed_size > MAX_FILE_BYTES {
-                return Err(ArchiveError::LimitExceeded("arquivo descompactado maior que 64 MiB"));
+                return Err(ArchiveError::LimitExceeded(
+                    "arquivo descompactado maior que 64 MiB",
+                ));
             }
             total_uncompressed = total_uncompressed
                 .checked_add(plan.uncompressed_size)
-                .ok_or(ArchiveError::LimitExceeded("soma de tamanhos descompactados"))?;
+                .ok_or(ArchiveError::LimitExceeded(
+                    "soma de tamanhos descompactados",
+                ))?;
             if total_uncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES {
                 return Err(ArchiveError::LimitExceeded(
                     "conteúdo total descompactado maior que 256 MiB",
@@ -198,7 +204,9 @@ fn plan_entry<R: Read + Seek>(
 ) -> Result<EntryPlan, ArchiveError> {
     let raw_name = entry.name()?.into_owned();
     if raw_name.len() > MAX_PATH_BYTES {
-        return Err(ArchiveError::LimitExceeded("caminho ZIP maior que 1024 bytes"));
+        return Err(ArchiveError::LimitExceeded(
+            "caminho ZIP maior que 1024 bytes",
+        ));
     }
     if raw_name.is_empty()
         || raw_name.starts_with('/')
@@ -207,22 +215,36 @@ fn plan_entry<R: Read + Seek>(
         || raw_name.contains(':')
         || raw_name.chars().any(char::is_control)
     {
-        return Err(invalid_entry(raw_name, "caminho absoluto ou caractere proibido"));
+        return Err(invalid_entry(
+            raw_name,
+            "caminho absoluto ou caractere proibido",
+        ));
     }
     if entry.encrypted() {
-        return Err(invalid_entry(raw_name, "arquivos criptografados não são aceitos"));
+        return Err(invalid_entry(
+            raw_name,
+            "arquivos criptografados não são aceitos",
+        ));
     }
     if entry.is_symlink() {
         return Err(invalid_entry(raw_name, "links simbólicos não são aceitos"));
     }
     match entry.compression() {
         CompressionMethod::Stored | CompressionMethod::Deflated => {}
-        _ => return Err(invalid_entry(raw_name, "método de compressão não suportado")),
+        _ => {
+            return Err(invalid_entry(
+                raw_name,
+                "método de compressão não suportado",
+            ));
+        }
     }
 
     let is_directory = entry.is_dir();
     if !is_directory && !entry.is_file() {
-        return Err(invalid_entry(raw_name, "tipo de arquivo especial não é aceito"));
+        return Err(invalid_entry(
+            raw_name,
+            "tipo de arquivo especial não é aceito",
+        ));
     }
     if let Some(mode) = entry.unix_mode() {
         let file_type = mode & 0o170000;
@@ -238,22 +260,36 @@ fn plan_entry<R: Read + Seek>(
         raw_name.as_str()
     };
     if relative_name.is_empty() {
-        return Err(invalid_entry(raw_name, "raiz do arquivo não pode ser extraída"));
+        return Err(invalid_entry(
+            raw_name,
+            "raiz do arquivo não pode ser extraída",
+        ));
     }
     let mut relative_path = PathBuf::new();
     let mut portable_components = Vec::new();
     for component in relative_name.split('/') {
         if component.is_empty() || component == "." || component == ".." {
-            return Err(invalid_entry(raw_name, "segmento de caminho vazio ou relativo"));
+            return Err(invalid_entry(
+                raw_name,
+                "segmento de caminho vazio ou relativo",
+            ));
         }
         if component.len() > MAX_COMPONENT_BYTES {
-            return Err(ArchiveError::LimitExceeded("componente de caminho maior que 255 bytes"));
+            return Err(ArchiveError::LimitExceeded(
+                "componente de caminho maior que 255 bytes",
+            ));
         }
         if component.ends_with('.') || component.ends_with(' ') {
             return Err(invalid_entry(raw_name, "nome incompatível com Windows"));
         }
-        if component.chars().any(|character| "<>\"|?*".contains(character)) {
-            return Err(invalid_entry(raw_name, "caractere incompatível com Windows"));
+        if component
+            .chars()
+            .any(|character| "<>\"|?*".contains(character))
+        {
+            return Err(invalid_entry(
+                raw_name,
+                "caractere incompatível com Windows",
+            ));
         }
         if is_reserved_windows_name(component) {
             return Err(invalid_entry(raw_name, "nome de dispositivo reservado"));
@@ -262,13 +298,18 @@ fn plan_entry<R: Read + Seek>(
         portable_components.push(component.to_lowercase());
     }
     if portable_components.len() > MAX_PATH_DEPTH {
-        return Err(ArchiveError::LimitExceeded("profundidade do caminho maior que 32"));
+        return Err(ArchiveError::LimitExceeded(
+            "profundidade do caminho maior que 32",
+        ));
     }
     let enclosed = entry
         .enclosed_name()
         .ok_or_else(|| invalid_entry(raw_name.clone(), "caminho sai da pasta de destino"))?;
     if enclosed != relative_path {
-        return Err(invalid_entry(raw_name, "caminho não possui representação relativa estável"));
+        return Err(invalid_entry(
+            raw_name,
+            "caminho não possui representação relativa estável",
+        ));
     }
     Ok(EntryPlan {
         index,
@@ -288,7 +329,10 @@ fn validate_path_collisions(names: &BTreeMap<String, bool>) -> Result<(), Archiv
                 parent.push('/');
             }
             parent.push_str(component);
-            if names.get(&parent).is_some_and(|parent_is_directory| !parent_is_directory) {
+            if names
+                .get(&parent)
+                .is_some_and(|parent_is_directory| !parent_is_directory)
+            {
                 return Err(invalid_entry(
                     path.clone(),
                     "um arquivo do pacote também é usado como diretório pai",
@@ -310,7 +354,11 @@ fn validate_path_collisions(names: &BTreeMap<String, bool>) -> Result<(), Archiv
 }
 
 fn is_reserved_windows_name(component: &str) -> bool {
-    let stem = component.split('.').next().unwrap_or(component).to_ascii_uppercase();
+    let stem = component
+        .split('.')
+        .next()
+        .unwrap_or(component)
+        .to_ascii_uppercase();
     matches!(
         stem.as_str(),
         "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
@@ -365,8 +413,7 @@ mod tests {
 
     fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        let options =
-            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         for (name, content) in entries {
             writer.start_file(*name, options).unwrap();
             writer.write_all(content).unwrap();
@@ -390,7 +437,10 @@ mod tests {
         fs::create_dir(&output).unwrap();
 
         extract_zip_archive(&archive, &output).unwrap();
-        assert_eq!(fs::read(output.join("arkeon.mod")).unwrap(), b"name = Test\n");
+        assert_eq!(
+            fs::read(output.join("arkeon.mod")).unwrap(),
+            b"name = Test\n"
+        );
         assert_eq!(fs::read(output.join("data/asset.bin")).unwrap(), b"payload");
     }
 

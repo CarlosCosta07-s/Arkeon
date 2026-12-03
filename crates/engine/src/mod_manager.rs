@@ -182,7 +182,11 @@ impl Display for ModManagerError {
                 "{operation} em {} falhou: {source}",
                 path.display()
             ),
-            Self::Archive { path, reason } => write!(formatter, "pacote ZIP recusado em {}: {reason}", path.display()),
+            Self::Archive { path, reason } => write!(
+                formatter,
+                "pacote ZIP recusado em {}: {reason}",
+                path.display()
+            ),
             Self::DataVfs(error) => write!(formatter, "DataVfs: {error}"),
             Self::RollbackFailed {
                 operation,
@@ -559,7 +563,11 @@ impl ModManager {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Ok(_) => return Err(ModManagerError::DuplicateModId(id.to_owned())),
                 Err(error) => {
-                    return Err(io_error("verificar destino da importação ZIP", &destination, error));
+                    return Err(io_error(
+                        "verificar destino da importação ZIP",
+                        &destination,
+                        error,
+                    ));
                 }
             }
             fs::rename(&staging, &destination)
@@ -1623,10 +1631,11 @@ mod tests {
         let package = TestRoot::new("source-archive-install");
         let archive_path = package.path().join("mod.zip");
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        let options =
-            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         writer.start_file("arkeon.mod", options).unwrap();
-        writer.write_all(b"name = \"Archive mod\"\npriority = 4\n").unwrap();
+        writer
+            .write_all(b"name = \"Archive mod\"\npriority = 4\n")
+            .unwrap();
         writer.start_file("a/0/0/0", options).unwrap();
         writer.write_all(b"zip-override").unwrap();
         fs::write(&archive_path, writer.finish().unwrap().into_inner()).unwrap();
@@ -1642,9 +1651,7 @@ mod tests {
         assert_eq!(vfs.mod_count(), 0);
         assert!(vfs.open_file("a/0/0/0").unwrap().is_none());
 
-        manager
-            .set_enabled("archive-mod", true, &mut vfs)
-            .unwrap();
+        manager.set_enabled("archive-mod", true, &mut vfs).unwrap();
         assert_eq!(
             read_all(vfs.open_file("a/0/0/0").unwrap().unwrap()),
             b"zip-override"
@@ -1655,8 +1662,8 @@ mod tests {
     #[test]
     fn invalid_zip_import_does_not_leave_a_partial_catalog_entry() {
         use std::io::{Cursor, Write};
-        use zip::write::SimpleFileOptions;
         use zip::ZipWriter;
+        use zip::write::SimpleFileOptions;
 
         let profile = TestRoot::new("profile-archive-invalid");
         let package = TestRoot::new("source-archive-invalid");
