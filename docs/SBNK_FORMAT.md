@@ -27,7 +27,7 @@ SBNK é um contêiner Nitro com cabeçalho de 16 bytes, versão 1.0 e uma seçã
 
 Os offsets de instrumento são absolutos a partir do início do arquivo SBNK. O parser rejeita ponteiros que caiam no cabeçalho, na seção estrutural ou fora de DATA. Os registros são delimitados pelo próximo offset distinto; isso impede que um instrumento leia bytes do registro seguinte. Offsets compartilhados são aceitos quando os tipos são iguais e rejeitados quando os tipos divergem.
 
-O leitor limita a tabela a 65.536 slots. Os tipos 0 e 5 são preservados como slots sem instrumento e exigem offset zero. Os códigos 1–4 e 6–15 são lidos como uma definição de nota; 16 representa um conjunto de notas por tecla e 17 representa regiões de teclado.
+O leitor limita a tabela a 65.536 slots. Os tipos 0 e 5 são preservados como slots sem instrumento e exigem offset zero. Os códigos 1–4 são lidos estruturalmente como uma definição de nota; o código 4 é descrito como direct PCM não utilizado em referências públicas. Os tipos 0 e 5 são slots nulos. Os códigos 16 e 17 representam, respectivamente, notas por tecla e regiões de teclado. Outros códigos são rejeitados.
 
 ## NoteInfo
 
@@ -59,7 +59,7 @@ Os tipos 2 e 3 são mantidos como tipos próprios no byte bruto. Seus campos de 
 ### Conjunto por tecla (tipo 16)
 
 O registro começa com duas teclas: limite inferior e limite superior, ambos inclusivos. Em seguida há uma definição para cada tecla do intervalo. Cada definição contém:
-- um prefixo bruto de dois bytes, preservado sem atribuir significado não comprovado;
+- um prefixo de tipo de 16 bits, preservado em seu valor bruto;
 - um NoteInfo de dez bytes.
 
 O número de regiões é calculado a partir do intervalo inclusivo. O leitor rejeita limites invertidos e intervalos que ultrapassem a tecla MIDI 127. `note_for_key()` seleciona a definição correspondente sem executar pitch, envelope, volume ou síntese.
@@ -68,7 +68,7 @@ O número de regiões é calculado a partir do intervalo inclusivo. O leitor rej
 
 O registro começa com oito limites superiores de tecla. Os limites usados devem ser estritamente crescentes e o conjunto precisa terminar em 127. A primeira ocorrência de 127 determina a quantidade de regiões; o restante do array é preservado como padding de limite.
 
-Cada região contém o mesmo par de dados observado no tipo 16: prefixo bruto de dois bytes e NoteInfo de dez bytes. As regiões cobrem o teclado de 0 a 127, com início de cada região imediatamente após o limite superior anterior. `note_for_key()` localiza a região adequada.
+Cada região contém um prefixo de tipo de 16 bits seguido por NoteInfo de dez bytes. O parser preserva o prefixo bruto; a classificação do sub-tipo de cada região e sua interpretação sonora ainda ficam para a etapa de resolução. As regiões cobrem o teclado de 0 a 127, com início de cada região imediatamente após o limite superior anterior. `note_for_key()` localiza a região adequada.
 
 ## API do Arkeon
 
@@ -78,7 +78,7 @@ O módulo `arkeon-cartridge::sbnk` exporta:
 - `SbnkInstrumentEntry`: preserva índice, tipo, offset absoluto e byte reservado;
 - `SbnkNoteInfo`: expõe os campos da definição de nota;
 - `SbnkInstrument::note_for_key()`: escolhe a definição associada à tecla;
-- `SbnkNoteRegion`: preserva limites inclusivos, prefixo bruto e NoteInfo;
+- `SbnkNoteRegion`: preserva limites inclusivos, prefixo de tipo bruto e NoteInfo;
 - `MAX_SBNK_INSTRUMENTS`: limite defensivo para a tabela.
 
 A implementação indexa os campos de instrumento e as regiões sem copiar dados de áudio. Não há decodificação SWAV, resolução de File IDs, reamostragem, envelopes, pitch, mistura PCM/PSG, mixer, driver ou integração sonora no jogo.
