@@ -269,6 +269,18 @@ impl<'a> GuestMemoryMap<'a> {
         Ok(GuestMemoryRegionId(id))
     }
 
+    /// Remove uma região e devolve o backing ao proprietário.
+    ///
+    /// O ID precisa pertencer a este mapa. A fatia retornada mantém o mesmo
+    /// lifetime emprestado usado em map_region, permitindo reutilizar ou
+    /// liberar o armazenamento sem expor ponteiros guest.
+    pub fn unmap_region(
+        &mut self,
+        id: GuestMemoryRegionId,
+    ) -> Option<&'a mut [u8]> {
+        let index = self.regions.iter().position(|region| region.id == id)?;
+        Some(self.regions.remove(index).bytes)
+    }
     /// Quantidade de regiões atualmente mapeadas.
     #[must_use]
     pub fn region_count(&self) -> usize {
