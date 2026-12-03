@@ -1429,7 +1429,7 @@ mod tests {
         write_zip(
             &archive_path,
             &[
-                ("arkeon.mod", b"name = Updated ZIP\npriority = 12\n"),
+                ("arkeon.mod", b"name = \"Updated ZIP\"\npriority = 12\n"),
                 ("a/0/0/0", b"new-zip-override"),
             ],
         );
@@ -1477,7 +1477,7 @@ mod tests {
         write_zip(
             &archive_path,
             &[
-                ("arkeon.mod", b"name = New disabled\npriority = -3\n"),
+                ("arkeon.mod", b"name = \"New disabled\"\npriority = -3\n"),
                 ("a/0/0/0", b"not-mounted"),
             ],
         );
@@ -1510,7 +1510,7 @@ mod tests {
         let initial_source = TestRoot::new("source-update-archive-stable");
         let package = TestRoot::new("zip-update-archive-invalid");
         let archive_path = package.path().join("invalid.zip");
-        initial_source.write("arkeon.mod", b"name = Stable ZIP\npriority = 5\n");
+        initial_source.write("arkeon.mod", b"name = \"Stable ZIP\"\npriority = 5\n");
         initial_source.write("a/0/0/0", b"previous-zip-override");
         write_zip(
             &archive_path,
