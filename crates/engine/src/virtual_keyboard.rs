@@ -10,9 +10,9 @@ use std::fmt::{self, Display, Formatter};
 /// Limite máximo de caracteres aceito por um campo do teclado virtual.
 pub const MAX_VIRTUAL_KEYBOARD_CHARACTERS: usize = 64;
 
-const QWERTY_LOWER_ROWS: [&str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
-const QWERTY_UPPER_ROWS: [&str; 3] = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
-const SYMBOL_ROWS: [&str; 3] = ["1234567890", "@#$%&*-+()", "!?'\":;_.,/"];
+static QWERTY_LOWER_ROWS: [&str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+static QWERTY_UPPER_ROWS: [&str; 3] = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+static SYMBOL_ROWS: [&str; 3] = ["1234567890", "@#$%&*-+()", "!?'\":;_.,/"];
 
 /// Tipo do campo que está recebendo entrada.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +101,8 @@ pub enum VirtualKeyboardError {
     InitialTextExceedsLimit { actual: usize, maximum: usize },
     /// A entrada contém caractere de controle.
     ControlCharacter,
+    /// Posição solicitada para o cursor ultrapassa o fim do texto.
+    CursorOutOfBounds { requested: usize, length: usize },
     /// O teclado já foi confirmado ou cancelado.
     Closed,
 }
@@ -118,6 +120,10 @@ impl Display for VirtualKeyboardError {
             Self::ControlCharacter => {
                 write!(formatter, "entrada contém caractere de controle")
             }
+            Self::CursorOutOfBounds { requested, length } => write!(
+                formatter,
+                "posição do cursor {requested} excede o tamanho do texto {length}"
+            ),
             Self::Closed => write!(formatter, "teclado virtual já foi encerrado"),
         }
     }
@@ -202,6 +208,26 @@ impl VirtualKeyboard {
     #[must_use]
     pub const fn cursor(&self) -> usize {
         self.cursor
+    }
+
+    /// Move o cursor para uma posição de caractere, por exemplo após toque no campo.
+    pub fn set_cursor(
+        &mut self,
+        position: usize,
+    ) -> Result<VirtualKeyboardUpdate, VirtualKeyboardError> {
+        self.ensure_open()?;
+        if position > self.characters.len() {
+            return Err(VirtualKeyboardError::CursorOutOfBounds {
+                requested: position,
+                length: self.characters.len(),
+            });
+        }
+        if self.cursor == position {
+            Ok(VirtualKeyboardUpdate::Unchanged)
+        } else {
+            self.cursor = position;
+            Ok(VirtualKeyboardUpdate::Updated)
+        }
     }
 
     /// Limite máximo configurado para o campo.
@@ -449,6 +475,22 @@ mod tests {
 
         keyboard.press_key(VirtualKeyboardKey::Delete).unwrap();
         assert_eq!(keyboard.text(), "a");
+    }
+
+    #[test]
+    fn cursor_can_be_placed_by_character_index_for_pointer_input() {
+        let mut keyboard = keyboard("abc", 64, VirtualKeyboardField::Text);
+        assert_eq!(keyboard.set_cursor(1).unwrap(), VirtualKeyboardUpdate::Updated);
+        keyboard.press_key(VirtualKeyboardKey::Character('X')).unwrap();
+        assert_eq!(keyboard.text(), "aXbc");
+        assert_eq!(keyboard.cursor(), 2);
+        assert_eq!(
+            keyboard.set_cursor(5),
+            Err(VirtualKeyboardError::CursorOutOfBounds {
+                requested: 5,
+                length: 4,
+            })
+        );
     }
 
     #[test]
