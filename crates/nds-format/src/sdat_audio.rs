@@ -1057,9 +1057,7 @@ mod tests {
         let archive = SdatArchive::parse(&bytes).unwrap();
         let info = archive.parse_info().unwrap();
         let timeline = run_timeline(&[0x3C, 0x64, 0x05, 0xFF]);
-        let mut note = archive
-            .resolve_timeline_notes(&info, 0, &timeline)
-            .unwrap()[0];
+        let mut note = archive.resolve_timeline_notes(&info, 0, &timeline).unwrap()[0];
         note.transpose = 12;
 
         let mut voice = note.create_voice(32_768).unwrap();
@@ -1087,9 +1085,7 @@ mod tests {
             let archive = SdatArchive::parse(&bytes).unwrap();
             let info = archive.parse_info().unwrap();
             let timeline = run_timeline(&[0x45, 0x64, 0x04, 0xFF]);
-            let note = archive
-                .resolve_timeline_notes(&info, 0, &timeline)
-                .unwrap()[0];
+            let note = archive.resolve_timeline_notes(&info, 0, &timeline).unwrap()[0];
             let mut voice = note.create_voice(32_768).unwrap();
 
             assert_eq!(voice.kind(), expected_kind);
