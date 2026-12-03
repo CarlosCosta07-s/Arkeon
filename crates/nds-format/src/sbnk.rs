@@ -174,7 +174,10 @@ impl Display for SbnkError {
                 write!(formatter, "versão SBNK não suportada: {version:#06x}")
             }
             Self::InvalidHeaderSize(size) => {
-                write!(formatter, "cabeçalho SBNK deve ter 0x10 bytes, recebeu {size:#x}")
+                write!(
+                    formatter,
+                    "cabeçalho SBNK deve ter 0x10 bytes, recebeu {size:#x}"
+                )
             }
             Self::InvalidBlockCount(count) => {
                 write!(formatter, "SBNK deve conter um bloco DATA, recebeu {count}")
@@ -185,7 +188,10 @@ impl Display for SbnkError {
                 "assinatura do bloco SBNK inválida: {}",
                 String::from_utf8_lossy(signature)
             ),
-            Self::TruncatedDataHeader { available, required } => write!(
+            Self::TruncatedDataHeader {
+                available,
+                required,
+            } => write!(
                 formatter,
                 "cabeçalho DATA de SBNK truncado: {available} bytes disponíveis, {required} necessários"
             ),
@@ -193,7 +199,10 @@ impl Display for SbnkError {
                 formatter,
                 "SBNK declara {declared} instrumentos; limite de segurança é {maximum}"
             ),
-            Self::TruncatedInstrumentTable { declared, available } => write!(
+            Self::TruncatedInstrumentTable {
+                declared,
+                available,
+            } => write!(
                 formatter,
                 "tabela SBNK declara {declared} instrumentos, mas só cabem {available}"
             ),
@@ -201,26 +210,50 @@ impl Display for SbnkError {
                 formatter,
                 "instrumento SBNK vazio #{index} possui offset não nulo {offset:#06x}"
             ),
-            Self::InvalidInstrumentOffset { index, offset, minimum, section_end } => write!(
+            Self::InvalidInstrumentOffset {
+                index,
+                offset,
+                minimum,
+                section_end,
+            } => write!(
                 formatter,
                 "offset SBNK #{index} inválido: {offset:#06x}; dados válidos em [{minimum:#x}, {section_end:#x})"
             ),
             Self::UnsupportedInstrumentType(value) => {
                 write!(formatter, "tipo de instrumento SBNK não suportado: {value}")
             }
-            Self::ConflictingSharedOffset { offset, first_type, second_type } => write!(
+            Self::ConflictingSharedOffset {
+                offset,
+                first_type,
+                second_type,
+            } => write!(
                 formatter,
                 "offset SBNK {offset:#06x} é compartilhado por tipos incompatíveis {first_type} e {second_type}"
             ),
-            Self::InstrumentDataOverlapsNext { index, offset, next_offset, required, available } => write!(
+            Self::InstrumentDataOverlapsNext {
+                index,
+                offset,
+                next_offset,
+                required,
+                available,
+            } => write!(
                 formatter,
                 "registro SBNK #{index} em {offset:#06x} exige {required} bytes, mas só há {available} antes do próximo registro em {next_offset:#x}"
             ),
-            Self::TruncatedInstrumentData { index, offset, required, available } => write!(
+            Self::TruncatedInstrumentData {
+                index,
+                offset,
+                required,
+                available,
+            } => write!(
                 formatter,
                 "registro SBNK #{index} em {offset:#06x} truncado: {available} bytes disponíveis, {required} necessários"
             ),
-            Self::InvalidKeyRange { index, lower, upper } => write!(
+            Self::InvalidKeyRange {
+                index,
+                lower,
+                upper,
+            } => write!(
                 formatter,
                 "intervalo de teclas SBNK #{index} inválido: {lower}..={upper}"
             ),
@@ -229,7 +262,10 @@ impl Display for SbnkError {
                 "limites de regiões SBNK #{index} inválidos: {boundaries:?}"
             ),
             Self::AllocationFailed { count } => {
-                write!(formatter, "não foi possível indexar {count} instrumentos SBNK")
+                write!(
+                    formatter,
+                    "não foi possível indexar {count} instrumentos SBNK"
+                )
             }
         }
     }
@@ -528,20 +564,20 @@ impl SbnkFile {
             });
         }
 
-        let table_size = count
-            .checked_mul(INSTRUMENT_ENTRY_SIZE)
-            .ok_or(SbnkError::TruncatedInstrumentTable {
+        let table_size = count.checked_mul(INSTRUMENT_ENTRY_SIZE).ok_or(
+            SbnkError::TruncatedInstrumentTable {
                 declared: declared_count,
                 available: payload.len().saturating_sub(DATA_FIXED_PAYLOAD_SIZE)
                     / INSTRUMENT_ENTRY_SIZE,
-            })?;
-        let table_end = DATA_FIXED_PAYLOAD_SIZE
-            .checked_add(table_size)
-            .ok_or(SbnkError::TruncatedInstrumentTable {
+            },
+        )?;
+        let table_end = DATA_FIXED_PAYLOAD_SIZE.checked_add(table_size).ok_or(
+            SbnkError::TruncatedInstrumentTable {
                 declared: declared_count,
                 available: payload.len().saturating_sub(DATA_FIXED_PAYLOAD_SIZE)
                     / INSTRUMENT_ENTRY_SIZE,
-            })?;
+            },
+        )?;
         if table_end > payload.len() {
             return Err(SbnkError::TruncatedInstrumentTable {
                 declared: declared_count,
@@ -1124,7 +1160,8 @@ mod tests {
     fn rejects_different_types_that_share_an_instrument_offset() {
         let mut bytes = make_sbnk(&[(1, note_info(4, 0, 60)), (2, note_info(5, 0, 61))]);
         let first_offset = read_u16_le(&bytes, SBNK_HEADER_SIZE + 8 + DATA_FIXED_PAYLOAD_SIZE + 1);
-        let second_entry_offset = SBNK_HEADER_SIZE + 8 + DATA_FIXED_PAYLOAD_SIZE + INSTRUMENT_ENTRY_SIZE;
+        let second_entry_offset =
+            SBNK_HEADER_SIZE + 8 + DATA_FIXED_PAYLOAD_SIZE + INSTRUMENT_ENTRY_SIZE;
         put_u16(&mut bytes, second_entry_offset + 1, first_offset);
 
         assert!(matches!(
@@ -1137,7 +1174,8 @@ mod tests {
     fn rejects_records_that_overlap_the_next_instrument() {
         let mut bytes = make_sbnk(&[(1, note_info(4, 0, 60)), (1, note_info(5, 0, 61))]);
         let first_offset = read_u16_le(&bytes, SBNK_HEADER_SIZE + 8 + DATA_FIXED_PAYLOAD_SIZE + 1);
-        let second_entry_offset = SBNK_HEADER_SIZE + 8 + DATA_FIXED_PAYLOAD_SIZE + INSTRUMENT_ENTRY_SIZE;
+        let second_entry_offset =
+            SBNK_HEADER_SIZE + 8 + DATA_FIXED_PAYLOAD_SIZE + INSTRUMENT_ENTRY_SIZE;
         put_u16(&mut bytes, second_entry_offset + 1, first_offset + 5);
 
         assert!(matches!(
