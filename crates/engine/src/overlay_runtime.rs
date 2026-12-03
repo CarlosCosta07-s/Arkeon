@@ -1452,18 +1452,12 @@ mod tests {
         );
         assert_eq!(
             manager
-                .resident_at(
-                    OverlayProcessor::Arm9,
-                    GuestAddress::new(0x0200_0007),
-                )
+                .resident_at(OverlayProcessor::Arm9, GuestAddress::new(0x0200_0007),)
                 .map(|binding| binding.overlay_id()),
             Some(5)
         );
         assert_eq!(
-            manager.resident_at(
-                OverlayProcessor::Arm9,
-                GuestAddress::new(0x0200_0008),
-            ),
+            manager.resident_at(OverlayProcessor::Arm9, GuestAddress::new(0x0200_0008),),
             None
         );
         assert_eq!(
