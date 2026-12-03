@@ -481,10 +481,10 @@ mod tests {
         arm7.processor = OverlayProcessor::Arm7;
 
         let mut session = GuestMemorySession::new(32, 16);
-        let arm9_binding = map_prepared_overlay_in_session(&mut session, arm9)
-            .expect("mapear overlay ARM9");
-        let arm7_binding = map_prepared_overlay_in_session(&mut session, arm7)
-            .expect("mapear overlay ARM7");
+        let arm9_binding =
+            map_prepared_overlay_in_session(&mut session, arm9).expect("mapear overlay ARM9");
+        let arm7_binding =
+            map_prepared_overlay_in_session(&mut session, arm7).expect("mapear overlay ARM7");
 
         assert_eq!(arm9_binding.guest_range(), arm7_binding.guest_range());
         assert_eq!(arm9_binding.region_id(), arm7_binding.region_id());
