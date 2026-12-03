@@ -798,7 +798,9 @@ fn parse_sequence_archive_symbols<'a>(
             None
         } else {
             let sub_offset = validate_table_offset(record, sub_table_offset, block_size)?;
-            Some(parse_simple_symbol_table(bytes, block_size, record, sub_offset)?)
+            Some(parse_simple_symbol_table(
+                bytes, block_size, record, sub_offset,
+            )?)
         };
 
         entries.push(Some(SdatSequenceArchiveSymbol { name, sequences }));
@@ -944,7 +946,11 @@ mod tests {
         let kind = SdatRecordKind::SequenceArchive;
         align4(block);
         let table_offset = block.len();
-        put_u32(block, 8 + kind.index() * 4, u32::try_from(table_offset).unwrap());
+        put_u32(
+            block,
+            8 + kind.index() * 4,
+            u32::try_from(table_offset).unwrap(),
+        );
         block.extend_from_slice(&1u32.to_le_bytes());
         let pair_offset = block.len();
         block.extend_from_slice(&[0; 8]);
