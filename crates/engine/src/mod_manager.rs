@@ -233,7 +233,7 @@ impl ModManager {
             .into_iter()
             .filter(|installed| installed.enabled)
             .collect::<Vec<_>>();
-        let mut mounted = Vec::new();
+        let mut mounted: Vec<PathBuf> = Vec::new();
 
         for installed in enabled {
             if let Err(primary) = vfs.add_mod_root(&installed.path) {
