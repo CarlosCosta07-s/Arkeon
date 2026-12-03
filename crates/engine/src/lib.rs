@@ -30,6 +30,7 @@ pub mod os_tick;
 pub mod os_tick_ffi;
 pub mod settings;
 pub mod settings_store;
+pub mod virtual_keyboard;
 pub mod timer3;
 pub mod timer3_ffi;
 
