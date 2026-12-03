@@ -58,6 +58,8 @@ Esta etapa fornece a API de runtime para as raízes, não uma interface gráfica
 
 ## Catálogo por perfil e importação local
 
+O método `mount_enabled(&mut DataVfs)` restaura as camadas persistidas como habilitadas quando um perfil é reaberto. A operação valida o catálogo inteiro antes de montar a primeira raiz; se uma montagem falhar, remove apenas as raízes adicionadas por essa chamada, em ordem inversa, e mantém intocadas as raízes que já existiam no VFS. A ordem inicial do catálogo é determinística por ID; a ordenação por prioridade do manifesto continua sob responsabilidade do DataVfs.
+
 A revisão funcional de Project-Holon/eidos/main em 03/12/2026 (HEAD 1263a35) confirma que o fluxo de gerenciamento separa mods habilitados/desabilitados por perfil, permite adicionar uma pasta ou pacote e não exige um índice remoto configurado para listar o estado local. A interface do Eidos também distingue as falhas de instalação do estado atual, preservando a instalação existente quando uma operação não termina.
 
 O Arkeon adiciona o módulo original Rust `arkeon_engine::mod_manager`:
