@@ -645,29 +645,29 @@ impl ModManager {
 
         if was_mounted && let Err(primary) = vfs.add_mod_root(&destination) {
             if let Err(rollback) = fs::rename(&destination, &staging) {
-                    return Err(ModManagerError::RollbackFailed {
-                        operation: "isolar versão nova após falha de montagem",
-                        path: destination,
-                        primary: primary.to_string(),
-                        rollback: rollback.to_string(),
-                    });
-                }
-                if let Err(rollback) = fs::rename(&backup, &destination) {
-                    return Err(ModManagerError::RollbackFailed {
-                        operation: "restaurar versão anterior após falha de montagem",
-                        path: backup,
-                        primary: primary.to_string(),
-                        rollback: rollback.to_string(),
-                    });
-                }
-                if let Err(rollback) = vfs.add_mod_root(&destination) {
-                    return Err(ModManagerError::RollbackFailed {
-                        operation: "remontar versão anterior após falha de montagem",
-                        path: destination,
-                        primary: primary.to_string(),
-                        rollback: rollback.to_string(),
-                    });
-                }
+                return Err(ModManagerError::RollbackFailed {
+                    operation: "isolar versão nova após falha de montagem",
+                    path: destination,
+                    primary: primary.to_string(),
+                    rollback: rollback.to_string(),
+                });
+            }
+            if let Err(rollback) = fs::rename(&backup, &destination) {
+                return Err(ModManagerError::RollbackFailed {
+                    operation: "restaurar versão anterior após falha de montagem",
+                    path: backup,
+                    primary: primary.to_string(),
+                    rollback: rollback.to_string(),
+                });
+            }
+            if let Err(rollback) = vfs.add_mod_root(&destination) {
+                return Err(ModManagerError::RollbackFailed {
+                    operation: "remontar versão anterior após falha de montagem",
+                    path: destination,
+                    primary: primary.to_string(),
+                    rollback: rollback.to_string(),
+                });
+            }
             let _ = fs::remove_dir_all(&staging);
             return Err(ModManagerError::DataVfs(primary));
         }
