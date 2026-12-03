@@ -121,8 +121,8 @@ impl MixerVoice<'_> {
 /// O buffer de saída é intercalado L/R em escala PCM16 representada por f64.
 /// O mixer soma as vozes em ordem de inserção e limita o resultado ao domínio
 /// PCM16. Não aloca durante render; a alocação de capacidade ocorre ao inserir
-/// uma voz. A arbitragem por prioridade do driver Nitro ainda é uma etapa
-/// separada: quando cheio, este mixer rejeita novas vozes explicitamente.
+/// uma voz. A arbitragem por prioridade do driver Nitro é separada e pertence
+/// ao alocador dos canais físicos, não a este mixer host.
 #[derive(Debug, Clone)]
 pub struct SdatStereoMixer<'a> {
     voices: Vec<MixerVoice<'a>>,
@@ -367,17 +367,12 @@ mod tests {
 
     #[test]
     fn key_off_targets_one_voice_and_finished_envelopes_release_their_slots() {
-        let envelope = || {
-            PcmAdsrEnvelope::new(PcmAdsrConfig::new(0, 0, 1.0, 1).expect("ADSR válida"))
-        };
+        let envelope =
+            || PcmAdsrEnvelope::new(PcmAdsrConfig::new(0, 0, 1.0, 1).expect("ADSR válida"));
         let mut mixer = SdatStereoMixer::new();
         let parameters = SdatMixParameters::new(1.0, 0).unwrap();
         let first = mixer
-            .push_voice_with_envelope_and_handle(
-                constant_low_voice(),
-                parameters,
-                Some(envelope()),
-            )
+            .push_voice_with_envelope_and_handle(constant_low_voice(), parameters, Some(envelope()))
             .unwrap();
         let second = mixer
             .push_voice_with_envelope_and_handle(
