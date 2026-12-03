@@ -130,7 +130,10 @@ impl Display for SwavError {
                 write!(formatter, "versão SWAV não suportada: {version:#06x}")
             }
             Self::InvalidHeaderSize(size) => {
-                write!(formatter, "cabeçalho SWAV deve ter 0x10 bytes, recebeu {size:#x}")
+                write!(
+                    formatter,
+                    "cabeçalho SWAV deve ter 0x10 bytes, recebeu {size:#x}"
+                )
             }
             Self::InvalidBlockCount(count) => {
                 write!(formatter, "SWAV deve conter um bloco DATA, recebeu {count}")
@@ -141,7 +144,10 @@ impl Display for SwavError {
                 "assinatura de bloco SWAV inválida: {}",
                 String::from_utf8_lossy(signature)
             ),
-            Self::TruncatedSampleInfo { available, required } => write!(
+            Self::TruncatedSampleInfo {
+                available,
+                required,
+            } => write!(
                 formatter,
                 "SWAVINFO truncado: {available} bytes disponíveis, {required} necessários"
             ),
@@ -162,7 +168,10 @@ impl Display for SwavError {
             Self::SampleDataSizeOverflow => {
                 formatter.write_str("tamanho de dados SWAV excede o limite do host")
             }
-            Self::TruncatedSampleData { required, available } => write!(
+            Self::TruncatedSampleData {
+                required,
+                available,
+            } => write!(
                 formatter,
                 "dados SWAV truncados: {available} bytes disponíveis, {required} necessários"
             ),
