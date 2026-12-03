@@ -545,7 +545,7 @@ impl<'a> SseqFile<'a> {
                     bank_id: value >> 7,
                     instrument_id: (value & 0x7F) as u8,
                 }
-            },
+            }
             0x93 => {
                 let track = reader.read_u8()?;
                 let target = reader.read_u24()?;
