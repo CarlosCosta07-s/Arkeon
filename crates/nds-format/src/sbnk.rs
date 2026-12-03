@@ -460,15 +460,13 @@ impl SbnkInstrument {
                 type_code: u16::from(*type_code),
                 note: *note,
             }),
-            Self::Range { regions, .. } | Self::Regional { regions, .. } => {
-                regions
-                    .iter()
-                    .find(|region| (region.lower_key..=region.upper_key).contains(&key))
-                    .map(|region| SbnkNoteSelection {
-                        type_code: region.prefix,
-                        note: region.note,
-                    })
-            }
+            Self::Range { regions, .. } | Self::Regional { regions, .. } => regions
+                .iter()
+                .find(|region| (region.lower_key..=region.upper_key).contains(&key))
+                .map(|region| SbnkNoteSelection {
+                    type_code: region.prefix,
+                    note: region.note,
+                }),
         }
     }
 
