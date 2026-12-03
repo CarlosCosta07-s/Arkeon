@@ -502,8 +502,7 @@ mod tests {
         let archive = root.path().join("corrupt.zip");
         let output = root.path().join("out");
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        let options =
-            SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         writer.start_file("payload.bin", options).unwrap();
         writer.write_all(b"unique-payload-for-crc").unwrap();
         let mut bytes = writer.finish().unwrap().into_inner();
