@@ -11,8 +11,8 @@ use std::ops::Range;
 use arkeon_cartridge::{NdsOverlayEntry, NdsOverlayStagedImage, OverlayProcessor};
 
 use crate::guest_memory::{
-    GuestAddress, GuestAddressRange, GuestMemoryError, GuestMemoryMap, GuestMemoryRegionId,
-    GuestMemorySession,
+    GuestAddress, GuestAddressRange, GuestMemoryDomain, GuestMemoryError, GuestMemoryMap,
+    GuestMemoryRegionId, GuestMemorySession,
 };
 
 /// Falhas ao ligar uma imagem de overlay ao backing de memória guest.
@@ -208,15 +208,23 @@ impl OverlayMemoryBinding {
         self,
         memory: &mut GuestMemorySession,
     ) -> Result<Vec<u8>, OverlayRuntimeError> {
-        if memory.region_range(self.region_id) != Some(self.guest_range) {
+        let domain = guest_memory_domain(self.processor);
+        if memory.region_range(domain, self.region_id) != Some(self.guest_range) {
             return Err(OverlayRuntimeError::RegionNotMapped {
                 processor: self.processor,
                 overlay_id: self.overlay_id,
             });
         }
         memory
-            .release_region(self.region_id)
+            .release_region(domain, self.region_id)
             .map_err(OverlayRuntimeError::GuestMemory)
+    }
+}
+
+fn guest_memory_domain(processor: OverlayProcessor) -> GuestMemoryDomain {
+    match processor {
+        OverlayProcessor::Arm9 => GuestMemoryDomain::Arm9,
+        OverlayProcessor::Arm7 => GuestMemoryDomain::Arm7,
     }
 }
 
@@ -357,8 +365,9 @@ fn map_prepared_overlay_in_session(
     prepared: PreparedOverlay<'_>,
 ) -> Result<OverlayMemoryBinding, OverlayRuntimeError> {
     let (guest_start, guest_range, total_size) = validate_prepared_overlay(&prepared)?;
-    let region_id = memory.allocate_region(guest_start, total_size)?;
-    if let Err(error) = memory.write(guest_start, prepared.bytes) {
+    let domain = guest_memory_domain(prepared.processor);
+    let region_id = memory.allocate_region(domain, guest_start, total_size)?;
+    if let Err(error) = memory.write(domain, guest_start, prepared.bytes) {
         let _ = memory.release_region(region_id);
         return Err(OverlayRuntimeError::GuestMemory(error));
     }
@@ -376,7 +385,9 @@ mod tests {
     use super::{
         OverlayRuntimeError, PreparedOverlay, map_prepared_overlay, map_prepared_overlay_in_session,
     };
-    use crate::guest_memory::{GuestAddress, GuestMemoryMap, GuestMemorySession};
+    use crate::guest_memory::{
+        GuestAddress, GuestMemoryDomain, GuestMemoryMap, GuestMemorySession,
+    };
     use arkeon_cartridge::{NdsOverlayEntry, OverlayProcessor};
 
     fn entry(flags: u8) -> NdsOverlayEntry {
@@ -425,7 +436,11 @@ mod tests {
         assert_eq!(binding.static_init_offsets(), Some(0..4));
         let mut observed = [0_u8; 8];
         memory
-            .read(GuestAddress::new(0x0200_1000), &mut observed)
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_1000),
+                &mut observed,
+            )
             .expect("ler imagem mapeada");
         assert_eq!(observed, expected);
         let returned = binding.unmap(&mut memory).expect("desmapear overlay");

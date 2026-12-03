@@ -10,20 +10,20 @@ A documentação descreve o boot real por NitroMain, o espaço de endereços DS,
 
 NdsOverlayImagePlan valida a imagem descomprimida, o tamanho RAM, o BSS e os offsets de inicialização estática. map_staged_overlay continua disponível para backings emprestados e registra a imagem + BSS no GuestMemoryMap.
 
-GuestMemorySession agora mantém backings próprios por região, com limite total e limite por alocação configurados pelo host. map_staged_overlay_in_session valida o estágio antes de alocar, cria uma região zerada no endereço guest declarado, copia os bytes preparados e devolve OverlayMemoryBinding. O vínculo pode ser consumido por unmap_from_session, que libera a região e devolve o vetor ao proprietário. A memória permanece em armazenamento de dados e não executa código ARM.
+GuestMemorySession mantém domínios ARM9 e ARM7 separados, compartilhando limites de capacidade da sessão. map_staged_overlay_in_session seleciona o mapa a partir do processador do overlay, valida o estágio antes de alocar, cria uma região zerada no endereço guest declarado, copia os bytes preparados e devolve OverlayMemoryBinding. O vínculo guarda o processador e só pode liberar a região no domínio correspondente. A memória permanece em armazenamento de dados e não executa código ARM.
 
 Ambos os caminhos compartilham a mesma validação:
 - recusam a flag AUTH enquanto o verificador HMAC exigido pelo perfil não existir;
 - conferem o tamanho exato de imagem + BSS;
 - validam a faixa BSS e exigem que ela contenha somente zeros;
 - validam os offsets estáticos dentro da imagem inicializada e alinhados a quatro bytes;
-- validam o endereço guest e rejeitam sobreposição;
+- validam o endereço guest e rejeitam sobreposição no mapa do processador;
 - no caminho de sessão, aplicam limites de memória antes da alocação.
 
 ## Limites explícitos
 
 Esta etapa é propriedade e residência de dados por sessão, não um loader executável. Ela ainda não:
-- escolhe um mapa físico completo ou as capacidades de Main RAM/MainEx;
+- escolhe o mapa físico completo ou as capacidades de Main RAM/MainEx de cada processador;
 - compila as unidades C de overlays de Platinum para o host nem associa IDs de tabela aos módulos resultantes;
 - executa ARM9/ARM7 ou interpreta instruções;
 - verifica HMAC de overlays AUTH;

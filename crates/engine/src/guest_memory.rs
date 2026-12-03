@@ -114,6 +114,15 @@ impl GuestMemoryRegionId {
     }
 }
 
+/// Espaço de endereços do processador que possui uma região guest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GuestMemoryDomain {
+    /// Espaço de endereços do ARM9.
+    Arm9,
+    /// Espaço de endereços do ARM7.
+    Arm7,
+}
+
 /// Erros de validação e acesso ao espaço de endereços guest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuestMemoryError {
@@ -527,7 +536,8 @@ impl<'a> GuestMemoryMap<'a> {
 
 /// Limites explícitos de uma memória guest pertencente a uma sessão.
 pub struct GuestMemorySession {
-    memory: GuestMemoryMap<'static>,
+    arm9_memory: GuestMemoryMap<'static>,
+    arm7_memory: GuestMemoryMap<'static>,
     allocated_bytes: usize,
     maximum_total_bytes: usize,
     maximum_region_bytes: usize,
@@ -542,7 +552,8 @@ impl GuestMemorySession {
     #[must_use]
     pub const fn new(maximum_total_bytes: usize, maximum_region_bytes: usize) -> Self {
         Self {
-            memory: GuestMemoryMap::new(),
+            arm9_memory: GuestMemoryMap::new(),
+            arm7_memory: GuestMemoryMap::new(),
             allocated_bytes: 0,
             maximum_total_bytes,
             maximum_region_bytes,
@@ -552,6 +563,7 @@ impl GuestMemorySession {
     /// Aloca uma região guest própria, zerada e pertencente a esta sessão.
     pub fn allocate_region(
         &mut self,
+        domain: GuestMemoryDomain,
         guest_start: GuestAddress,
         length: usize,
     ) -> Result<GuestMemoryRegionId, GuestMemoryError> {
@@ -579,7 +591,9 @@ impl GuestMemorySession {
             });
         }
 
-        let region_id = self.memory.allocate_owned_region(guest_start, length)?;
+        let region_id = self
+            .memory_for_domain_mut(domain)
+            .allocate_owned_region(guest_start, length)?;
         self.allocated_bytes = next_total;
         Ok(region_id)
     }
@@ -587,25 +601,27 @@ impl GuestMemorySession {
     /// Remove uma região pertencente à sessão e devolve seu armazenamento.
     pub fn release_region(
         &mut self,
+        domain: GuestMemoryDomain,
         region_id: GuestMemoryRegionId,
     ) -> Result<Vec<u8>, GuestMemoryError> {
-        let range =
-            self.memory
-                .region_range(region_id)
-                .ok_or(GuestMemoryError::UnknownRegionId {
-                    region_id: region_id.get(),
-                })?;
-        let size =
-            usize::try_from(range.len()).map_err(|_| GuestMemoryError::AddressRangeOverflow {
+        let range = self
+            .memory_for_domain(domain)
+            .region_range(region_id)
+            .ok_or(GuestMemoryError::UnknownRegionId {
+                region_id: region_id.get(),
+            })?;
+        let size = usize::try_from(range.len()).map_err(|_| {
+            GuestMemoryError::AddressRangeOverflow {
                 start: range.start(),
                 length: range.len(),
+            }
+        })?;
+        let backing = self
+            .memory_for_domain_mut(domain)
+            .unmap_owned_region(region_id)
+            .ok_or(GuestMemoryError::UnknownRegionId {
+                region_id: region_id.get(),
             })?;
-        let backing =
-            self.memory
-                .unmap_owned_region(region_id)
-                .ok_or(GuestMemoryError::UnknownRegionId {
-                    region_id: region_id.get(),
-                })?;
         debug_assert!(self.allocated_bytes >= size);
         self.allocated_bytes -= size;
         Ok(backing)
@@ -614,59 +630,92 @@ impl GuestMemorySession {
     /// Copia bytes de uma região guest da sessão para o chamador.
     pub fn read(
         &self,
+        domain: GuestMemoryDomain,
         guest_address: GuestAddress,
         destination: &mut [u8],
     ) -> Result<(), GuestMemoryError> {
-        self.memory.read(guest_address, destination)
+        self.memory_for_domain(domain).read(guest_address, destination)
     }
 
     /// Copia bytes do chamador para uma região guest da sessão.
     pub fn write(
         &mut self,
+        domain: GuestMemoryDomain,
         guest_address: GuestAddress,
         source: &[u8],
     ) -> Result<(), GuestMemoryError> {
-        self.memory.write(guest_address, source)
+        self.memory_for_domain_mut(domain).write(guest_address, source)
     }
 
     /// Lê uma palavra little-endian de 16 bits.
-    pub fn read_u16_le(&self, guest_address: GuestAddress) -> Result<u16, GuestMemoryError> {
-        self.memory.read_u16_le(guest_address)
+    pub fn read_u16_le(
+        &self,
+        domain: GuestMemoryDomain,
+        guest_address: GuestAddress,
+    ) -> Result<u16, GuestMemoryError> {
+        self.memory_for_domain(domain).read_u16_le(guest_address)
     }
 
     /// Lê uma palavra little-endian de 32 bits.
-    pub fn read_u32_le(&self, guest_address: GuestAddress) -> Result<u32, GuestMemoryError> {
-        self.memory.read_u32_le(guest_address)
+    pub fn read_u32_le(
+        &self,
+        domain: GuestMemoryDomain,
+        guest_address: GuestAddress,
+    ) -> Result<u32, GuestMemoryError> {
+        self.memory_for_domain(domain).read_u32_le(guest_address)
     }
 
     /// Escreve uma palavra little-endian de 16 bits.
     pub fn write_u16_le(
         &mut self,
+        domain: GuestMemoryDomain,
         guest_address: GuestAddress,
         value: u16,
     ) -> Result<(), GuestMemoryError> {
-        self.memory.write_u16_le(guest_address, value)
+        self.memory_for_domain_mut(domain).write_u16_le(guest_address, value)
     }
 
     /// Escreve uma palavra little-endian de 32 bits.
     pub fn write_u32_le(
         &mut self,
+        domain: GuestMemoryDomain,
         guest_address: GuestAddress,
         value: u32,
     ) -> Result<(), GuestMemoryError> {
-        self.memory.write_u32_le(guest_address, value)
+        self.memory_for_domain_mut(domain).write_u32_le(guest_address, value)
     }
 
     /// Retorna o intervalo guest da região informada.
     #[must_use]
-    pub fn region_range(&self, region_id: GuestMemoryRegionId) -> Option<GuestAddressRange> {
-        self.memory.region_range(region_id)
+    pub fn region_range(
+        &self,
+        domain: GuestMemoryDomain,
+        region_id: GuestMemoryRegionId,
+    ) -> Option<GuestAddressRange> {
+        self.memory_for_domain(domain).region_range(region_id)
     }
 
-    /// Quantidade de regiões guest alocadas nesta sessão.
+    /// Quantidade total de regiões ARM9 e ARM7 alocadas nesta sessão.
     #[must_use]
     pub fn region_count(&self) -> usize {
-        self.memory.region_count()
+        self.arm9_memory.region_count() + self.arm7_memory.region_count()
+    }
+
+    fn memory_for_domain(&self, domain: GuestMemoryDomain) -> &GuestMemoryMap<'static> {
+        match domain {
+            GuestMemoryDomain::Arm9 => &self.arm9_memory,
+            GuestMemoryDomain::Arm7 => &self.arm7_memory,
+        }
+    }
+
+    fn memory_for_domain_mut(
+        &mut self,
+        domain: GuestMemoryDomain,
+    ) -> &mut GuestMemoryMap<'static> {
+        match domain {
+            GuestMemoryDomain::Arm9 => &mut self.arm9_memory,
+            GuestMemoryDomain::Arm7 => &mut self.arm7_memory,
+        }
     }
 
     /// Quantidade atual de bytes reservados pela sessão.
@@ -691,39 +740,39 @@ impl GuestMemorySession {
 #[cfg(test)]
 mod tests {
     use super::{
-        GuestAddress, GuestAddressRange, GuestMemoryError, GuestMemoryMap, GuestMemoryRegionId,
-        GuestMemorySession,
+        GuestAddress, GuestAddressRange, GuestMemoryDomain, GuestMemoryError, GuestMemoryMap,
+        GuestMemoryRegionId, GuestMemorySession,
     };
 
     #[test]
     fn session_owns_zeroed_regions_and_tracks_release_capacity() {
         let mut session = GuestMemorySession::new(32, 16);
         let id = session
-            .allocate_region(GuestAddress::new(0x0200_3000), 12)
+            .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_3000), 12)
             .expect("alocar região própria");
 
         assert_eq!(session.region_count(), 1);
         assert_eq!(session.allocated_bytes(), 12);
         assert_eq!(
-            session.region_range(id).map(GuestAddressRange::len),
+            session.region_range(GuestMemoryDomain::Arm9, id).map(GuestAddressRange::len),
             Some(12)
         );
 
         let mut zeroed = [0xFF_u8; 12];
         session
-            .read(GuestAddress::new(0x0200_3000), &mut zeroed)
+            .read(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_3000), &mut zeroed)
             .expect("ler região zerada");
         assert_eq!(zeroed, [0; 12]);
 
         session
-            .write_u32_le(GuestAddress::new(0x0200_3004), 0xA1B2_C3D4)
+            .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_3004), 0xA1B2_C3D4)
             .expect("escrever palavra na sessão");
         assert_eq!(
-            session.read_u32_le(GuestAddress::new(0x0200_3004)),
+            session.read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_3004)),
             Ok(0xA1B2_C3D4)
         );
 
-        let backing = session.release_region(id).expect("liberar região");
+        let backing = session.release_region(GuestMemoryDomain::Arm9, id).expect("liberar região");
         assert_eq!(backing.len(), 12);
         assert_eq!(&backing[4..8], &[0xD4, 0xC3, 0xB2, 0xA1]);
         assert_eq!(session.region_count(), 0);
@@ -734,7 +783,7 @@ mod tests {
     fn session_enforces_per_region_and_total_memory_limits() {
         let mut session = GuestMemorySession::new(12, 8);
         assert_eq!(
-            session.allocate_region(GuestAddress::new(0x0200_4000), 9),
+            session.allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_4000), 9),
             Err(GuestMemoryError::RegionTooLarge {
                 requested: 9,
                 maximum: 8,
@@ -742,10 +791,10 @@ mod tests {
         );
 
         let _first = session
-            .allocate_region(GuestAddress::new(0x0200_4000), 8)
+            .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_4000), 8)
             .expect("alocar dentro do limite");
         assert_eq!(
-            session.allocate_region(GuestAddress::new(0x0200_4010), 8),
+            session.allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_4010), 8),
             Err(GuestMemoryError::SessionCapacityExceeded {
                 requested: 8,
                 allocated: 8,
@@ -760,14 +809,14 @@ mod tests {
     fn session_rejects_overlap_and_unknown_release_without_changing_accounting() {
         let mut session = GuestMemorySession::new(32, 16);
         let id = session
-            .allocate_region(GuestAddress::new(0x0200_5000), 8)
+            .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_5000), 8)
             .expect("alocar primeira região");
         assert!(matches!(
-            session.allocate_region(GuestAddress::new(0x0200_5004), 8),
+            session.allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_5004), 8),
             Err(GuestMemoryError::OverlappingRegions { .. })
         ));
         assert_eq!(
-            session.release_region(GuestMemoryRegionId(u64::MAX)),
+            session.release_region(GuestMemoryDomain::Arm9, GuestMemoryRegionId(u64::MAX)),
             Err(GuestMemoryError::UnknownRegionId {
                 region_id: u64::MAX
             })
@@ -777,6 +826,46 @@ mod tests {
         let _ = session
             .release_region(id)
             .expect("liberar região conhecida");
+    }
+
+    #[test]
+    fn arm9_and_arm7_keep_identical_numeric_addresses_in_separate_spaces() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let arm9_id = session
+            .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_0000), 4)
+            .expect("alocar região ARM9");
+        let arm7_id = session
+            .allocate_region(GuestMemoryDomain::Arm7, GuestAddress::new(0x0200_0000), 4)
+            .expect("alocar região ARM7");
+
+        session
+            .write(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_0000), &[0xA9; 4])
+            .expect("escrever no espaço ARM9");
+        session
+            .write(GuestMemoryDomain::Arm7, GuestAddress::new(0x0200_0000), &[0xA7; 4])
+            .expect("escrever no espaço ARM7");
+
+        let mut arm9 = [0_u8; 4];
+        let mut arm7 = [0_u8; 4];
+        session
+            .read(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_0000), &mut arm9)
+            .expect("ler espaço ARM9");
+        session
+            .read(GuestMemoryDomain::Arm7, GuestAddress::new(0x0200_0000), &mut arm7)
+            .expect("ler espaço ARM7");
+
+        assert_eq!(arm9, [0xA9; 4]);
+        assert_eq!(arm7, [0xA7; 4]);
+        assert_eq!(session.allocated_bytes(), 8);
+        assert_eq!(session.region_count(), 2);
+        assert_eq!(
+            session.region_range(GuestMemoryDomain::Arm9, arm9_id).map(GuestAddressRange::len),
+            Some(4)
+        );
+        assert_eq!(
+            session.region_range(GuestMemoryDomain::Arm7, arm7_id).map(GuestAddressRange::len),
+            Some(4)
+        );
     }
 
     #[test]
