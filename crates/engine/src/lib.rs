@@ -25,6 +25,7 @@ pub mod nitro_fs_file_runtime;
 pub mod nitro_fs_guest_context;
 pub mod nitro_fs_runtime;
 pub mod nitro_fs_tables;
+pub mod mod_manager;
 pub mod os_irq_ffi;
 pub mod os_tick;
 pub mod os_tick_ffi;
