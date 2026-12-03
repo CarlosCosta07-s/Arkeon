@@ -836,7 +836,7 @@ mod tests {
         assert_eq!(session.allocated_bytes(), 8);
         assert_eq!(session.region_count(), 1);
         let _ = session
-            .release_region(id)
+            .release_region(GuestMemoryDomain::Arm9, id)
             .expect("liberar região conhecida");
     }
 

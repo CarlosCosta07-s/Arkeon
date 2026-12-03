@@ -368,7 +368,7 @@ fn map_prepared_overlay_in_session(
     let domain = guest_memory_domain(prepared.processor);
     let region_id = memory.allocate_region(domain, guest_start, total_size)?;
     if let Err(error) = memory.write(domain, guest_start, prepared.bytes) {
-        let _ = memory.release_region(region_id);
+        let _ = memory.release_region(domain, region_id);
         return Err(OverlayRuntimeError::GuestMemory(error));
     }
     Ok(OverlayMemoryBinding {
@@ -436,11 +436,7 @@ mod tests {
         assert_eq!(binding.static_init_offsets(), Some(0..4));
         let mut observed = [0_u8; 8];
         memory
-            .read(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(0x0200_1000),
-                &mut observed,
-            )
+            .read(GuestAddress::new(0x0200_1000), &mut observed)
             .expect("ler imagem mapeada");
         assert_eq!(observed, expected);
         let returned = binding.unmap(&mut memory).expect("desmapear overlay");
@@ -460,7 +456,11 @@ mod tests {
         assert_eq!(session.region_count(), 1);
         let mut observed = [0_u8; 8];
         session
-            .read(GuestAddress::new(0x0200_1000), &mut observed)
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_1000),
+                &mut observed,
+            )
             .expect("ler overlay residente");
         assert_eq!(observed, expected);
 
