@@ -29,14 +29,14 @@ Este incremento **não reproduz áudio** e não declara suporte funcional de áu
 - interpretar as tabelas INFO e os nomes SYMB;
 - validar cabeçalhos e dados internos de SSEQ, SSAR, SBNK, SWAR, SWAV e STRM;
 - interpretar comandos e trilhas SSEQ;
-- decodificar PCM8, PCM16 e IMA-ADPCM, incluindo loops e regiões de amostra;
+- aplicar repetição de loops, reamostragem e limites de regiões de sample durante a reprodução;
 - implementar instrumentos, envelopes, pan, prioridade, PSG, canais, temporização e mixer;
 - integrar o buffer de áudio à saída de Windows, Linux e Android;
 - verificar recursos e sequências reais de Platinum com dados selecionados localmente pelo usuário.
 
 Os testes atuais usam apenas buffers sintéticos criados pelo próprio teste. Não dependem de ROM, SDAT extraído, firmware, amostras ou outros dados protegidos.
 
-O parser standalone SWAV e o registro reutilizável SWAVINFO foram adicionados em [docs/SWAV_FORMAT.md](SWAV_FORMAT.md). Eles validam PCM8, PCM16 e a extensão física IMA-ADPCM, mas ainda não decodificam nem reproduzem os samples. O parser SWAR permanece pendente até que a base dos offsets e os limites de sample sejam comprovados especificamente para Platinum.
+O parser standalone SWAV e o registro reutilizável SWAVINFO foram adicionados em [docs/SWAV_FORMAT.md](SWAV_FORMAT.md). Eles validam PCM8, PCM16 e IMA-ADPCM, e agora decodificam esses três formatos para uma passagem PCM16 com limite defensivo de amostras. A saída não aplica loops, reamostragem, mistura ou reprodução. O parser SWAR permanece pendente até que a base dos offsets e os limites de sample sejam comprovados especificamente para Platinum.
 
 ## Próxima etapa
 
