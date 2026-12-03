@@ -1103,9 +1103,7 @@ mod tests {
         let archive = SdatArchive::parse(&bytes).unwrap();
         let info = archive.parse_info().unwrap();
         let timeline = run_timeline(&[0x3C, 0x64, 0x05, 0xFF]);
-        let mut note = archive
-            .resolve_timeline_notes(&info, 0, &timeline)
-            .unwrap()[0];
+        let mut note = archive.resolve_timeline_notes(&info, 0, &timeline).unwrap()[0];
         note.transpose = 68;
 
         assert!(matches!(
