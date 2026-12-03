@@ -671,27 +671,30 @@ impl<'a> SdatArchive<'a> {
                 index: sequence_index,
             },
         )?;
-        let sequence_channel_priority = sequence_info.sequence_channel_priority().ok_or(
-            SdatAudioError::MissingInfoField {
-                record: SdatRecordKind::Sequence,
-                index: sequence_index,
-                field: "channel priority",
-            },
-        )?;
-        let sequence_player_priority = sequence_info.sequence_player_priority().ok_or(
-            SdatAudioError::MissingInfoField {
-                record: SdatRecordKind::Sequence,
-                index: sequence_index,
-                field: "player priority",
-            },
-        )?;
-        let sequence_player_id = sequence_info.sequence_player_id().ok_or(
-            SdatAudioError::MissingInfoField {
-                record: SdatRecordKind::Sequence,
-                index: sequence_index,
-                field: "player ID",
-            },
-        )?;
+        let sequence_channel_priority =
+            sequence_info
+                .sequence_channel_priority()
+                .ok_or(SdatAudioError::MissingInfoField {
+                    record: SdatRecordKind::Sequence,
+                    index: sequence_index,
+                    field: "channel priority",
+                })?;
+        let sequence_player_priority =
+            sequence_info
+                .sequence_player_priority()
+                .ok_or(SdatAudioError::MissingInfoField {
+                    record: SdatRecordKind::Sequence,
+                    index: sequence_index,
+                    field: "player priority",
+                })?;
+        let sequence_player_id =
+            sequence_info
+                .sequence_player_id()
+                .ok_or(SdatAudioError::MissingInfoField {
+                    record: SdatRecordKind::Sequence,
+                    index: sequence_index,
+                    field: "player ID",
+                })?;
 
         let mut resolver = SdatSequenceAudioResolver::new(self, info, sequence_index)?;
         let mut resolved_notes = Vec::new();
@@ -1061,10 +1064,7 @@ mod tests {
             assert_eq!(note.sequence_channel_priority, 64);
             assert_eq!(note.sequence_player_priority, 32);
             assert_eq!(note.sequence_player_id, 3);
-            assert_eq!(
-                note.track_priority,
-                (commands[0] == 0xC6).then_some(0x70)
-            );
+            assert_eq!(note.track_priority, (commands[0] == 0xC6).then_some(0x70));
 
             let SdatResolvedNote::Pcm {
                 bank_index,
