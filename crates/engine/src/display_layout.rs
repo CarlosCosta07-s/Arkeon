@@ -760,11 +760,7 @@ mod tests {
     }
     #[test]
     fn remaster_ui_uses_the_reference_integer_scale_at_standard_resolutions() {
-        for (width, height, scale) in [
-            (1280, 720, 2),
-            (1920, 1080, 3),
-            (2560, 1440, 4),
-        ] {
+        for (width, height, scale) in [(1280, 720, 2), (1920, 1080, 3), (2560, 1440, 4)] {
             let viewport = remaster_ui_viewport(width, height).unwrap();
             assert_eq!(
                 viewport.dest,
@@ -796,5 +792,4 @@ mod tests {
         assert_eq!(small.dest, Rect::new(0, 0, 320, 180));
         assert_eq!(small.window_to_canvas(160, 90), Some((320, 180)));
     }
-
 }
