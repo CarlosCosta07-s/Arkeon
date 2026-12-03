@@ -81,3 +81,15 @@ Essas páginas são referências de estrutura, não dependências de código. O 
 - [NCLR — DSHack](https://wiki.dshack.org/wiki/NCLR): observação de arquivos produzidos por versões antigas do g2dcvtr que podem armazenar o complemento do tamanho real quando a paleta é comprimida.
 
 O parser do Arkeon mantém separados o tamanho declarado e o tamanho físico calculado a partir dos limites da seção; não assume que todo valor de lengthDataColor é um comprimento direto.
+
+
+## SDAT/SSEQ — prioridades de reprodução e alocação de canais
+
+- [NitroStudio2 — Sound Data (.sdat)](https://gota7.github.io/NitroStudio2/specs/soundData.html): offsets do registro INFO SEQ para File ID, BANK, volume, prioridade de canal (CPR), prioridade do player (PPR) e player (PLY).
+- [OpenKh — SDAT Info Block](https://openkh.dev/khds/common/file/type/sdat.html): estrutura do registro de sequência com campos CPR/PPR/PLY separados.
+- [GBATEK — SDAT INFO entries](https://mgba-emu.github.io/gbatek/#nds-sound-data-sdat): referência complementar dos campos CPR/PPR/PLY nos registros INFO.
+- [NitroStudio2 — SSEQ commands](https://github.com/Gota7/NitroStudio2/blob/master/docs/specs/sequence.md): comando Priority (0xC6), que define a prioridade da trilha.
+- [TWL SDK — NITRO Composer sound API](https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSystem/snd/list_snd.html): distingue prioridade de player e prioridade de canal e documenta o ajuste de prioridade e canais alocáveis por trilha.
+- [Eidos — audio architecture](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md): referência principal para separar mixer host, vozes independentes e arbitragem dos 16 canais físicos do driver.
+
+Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preservados pelo Arkeon como metadados distintos. A preservação não presume uma fórmula de combinação entre as prioridades nem substitui o algoritmo de alocação do driver. A arbitragem/roubo de canais só será implementada após validar a comparação dos níveis de prioridade, os canais reservados/permitidos e o tratamento das vozes em Release. Não foi reutilizado código, ferramenta, asset ou dado de jogo dessas referências.
