@@ -1259,8 +1259,8 @@ mod tests {
         write_u32(&mut image, FAT_OFFSET, DATA_OFFSET as u32);
         write_u32(&mut image, FAT_OFFSET + 4, (DATA_OFFSET + 4) as u32);
         write_u32(&mut image, FAT_OFFSET + 8, (DATA_OFFSET + 4) as u32);
-        write_u32(&mut image, FAT_OFFSET + 12, (DATA_OFFSET + 8) as u32);
-        write_u32(&mut image, FAT_OFFSET + 16, (DATA_OFFSET + 8) as u32);
+        write_u32(&mut image, FAT_OFFSET + 12, (DATA_OFFSET + 4) as u32);
+        write_u32(&mut image, FAT_OFFSET + 16, (DATA_OFFSET + 4) as u32);
         write_u32(&mut image, FAT_OFFSET + 20, (DATA_OFFSET + 8) as u32);
         write_u32(&mut image, FAT_OFFSET + 24, (DATA_OFFSET + 8) as u32);
         write_u32(&mut image, FAT_OFFSET + 28, DATA_END as u32);
