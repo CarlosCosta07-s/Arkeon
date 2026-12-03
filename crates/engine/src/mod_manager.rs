@@ -105,7 +105,10 @@ impl Display for ModManagerError {
             ),
             Self::InvalidModId(id) => write!(formatter, "identificador de mod inválido: {id}"),
             Self::DuplicateModId(id) => {
-                write!(formatter, "já existe um mod instalado com o identificador {id}")
+                write!(
+                    formatter,
+                    "já existe um mod instalado com o identificador {id}"
+                )
             }
             Self::ModNotFound(id) => write!(formatter, "mod instalado não encontrado: {id}"),
             Self::UnsafeEntry(path) => write!(
@@ -126,13 +129,22 @@ impl Display for ModManagerError {
                 "a cópia importada não corresponde à origem: {}",
                 path.display()
             ),
-            Self::Io { operation, path, source } => write!(
+            Self::Io {
+                operation,
+                path,
+                source,
+            } => write!(
                 formatter,
                 "{operation} em {} falhou: {source}",
                 path.display()
             ),
             Self::DataVfs(error) => write!(formatter, "DataVfs: {error}"),
-            Self::RollbackFailed { operation, path, primary, rollback } => write!(
+            Self::RollbackFailed {
+                operation,
+                path,
+                primary,
+                rollback,
+            } => write!(
                 formatter,
                 "{operation} em {} falhou ({primary}) e a restauração também falhou ({rollback})",
                 path.display()
@@ -181,7 +193,12 @@ impl ModManager {
         let enabled_root = create_store_directory(&root, ENABLED_MODS_DIRECTORY)?;
         let disabled_root = create_store_directory(&root, DISABLED_MODS_DIRECTORY)?;
         let staging_root = create_store_directory(&root, MOD_STAGING_DIRECTORY)?;
-        Ok(Self { root, enabled_root, disabled_root, staging_root })
+        Ok(Self {
+            root,
+            enabled_root,
+            disabled_root,
+            staging_root,
+        })
     }
 
     /// Caminho canônico da raiz de mods do perfil.
@@ -228,10 +245,9 @@ impl ModManager {
         }
 
         let staging_id = NEXT_STAGING_ID.fetch_add(1, Ordering::Relaxed);
-        let staging = self.staging_root.join(format!(
-            "install-{}-{staging_id}",
-            std::process::id()
-        ));
+        let staging = self
+            .staging_root
+            .join(format!("install-{}-{staging_id}", std::process::id()));
         fs::create_dir(&staging)
             .map_err(|error| io_error("criar pasta temporária", &staging, error))?;
 
@@ -269,14 +285,20 @@ impl ModManager {
         vfs: &mut DataVfs,
     ) -> Result<ModToggleResult, ModManagerError> {
         validate_mod_id(id)?;
-        let installed = self.scan()?.into_iter()
+        let installed = self
+            .scan()?
+            .into_iter()
             .find(|entry| entry.id == id)
             .ok_or_else(|| ModManagerError::ModNotFound(id.to_owned()))?;
         if installed.enabled == enabled {
             return Ok(ModToggleResult::Unchanged);
         }
 
-        let destination_root = if enabled { &self.enabled_root } else { &self.disabled_root };
+        let destination_root = if enabled {
+            &self.enabled_root
+        } else {
+            &self.disabled_root
+        };
         let destination = destination_root.join(id);
         if destination.exists() {
             return Err(ModManagerError::DuplicateModId(id.to_owned()));
@@ -326,7 +348,8 @@ impl ModManager {
     ) -> Result<(), ModManagerError> {
         for entry in read_sorted_entries(bucket)? {
             let path = entry.path();
-            let file_type = entry.file_type()
+            let file_type = entry
+                .file_type()
                 .map_err(|error| io_error("inspecionar entrada", &path, error))?;
             if file_type.is_symlink() {
                 return Err(ModManagerError::UnsafeEntry(path));
@@ -334,9 +357,10 @@ impl ModManager {
             if !file_type.is_dir() {
                 continue;
             }
-            let id = entry.file_name().into_string().map_err(|_| {
-                ModManagerError::InvalidModId(path.to_string_lossy().into_owned())
-            })?;
+            let id = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| ModManagerError::InvalidModId(path.to_string_lossy().into_owned()))?;
             validate_mod_id(&id)?;
             if !ids.insert(id.clone()) {
                 return Err(ModManagerError::DuplicateModId(id));
@@ -366,7 +390,8 @@ fn create_store_directory(root: &Path, name: &str) -> Result<PathBuf, ModManager
 
 fn validate_mod_id(id: &str) -> Result<(), ModManagerError> {
     let bytes = id.as_bytes();
-    let valid_first = bytes.first()
+    let valid_first = bytes
+        .first()
         .is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit());
     let valid_rest = bytes.iter().all(|byte| {
         byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-' || *byte == b'_'
@@ -377,28 +402,32 @@ fn validate_mod_id(id: &str) -> Result<(), ModManagerError> {
     Ok(())
 }
 
-fn inspect_mod(
-    id: &str,
-    path: &Path,
-    enabled: bool,
-) -> Result<InstalledMod, ModManagerError> {
+fn inspect_mod(id: &str, path: &Path, enabled: bool) -> Result<InstalledMod, ModManagerError> {
     let mut validator = DataVfs::empty();
-    validator.add_mod_root(path).map_err(|error| ModManagerError::InvalidMod {
-        id: id.to_owned(),
-        reason: error.to_string(),
-    })?;
+    validator
+        .add_mod_root(path)
+        .map_err(|error| ModManagerError::InvalidMod {
+            id: id.to_owned(),
+            reason: error.to_string(),
+        })?;
     let Some((name, priority)) = validator.mods_in_load_order().into_iter().next() else {
         return Err(ModManagerError::InvalidMod {
             id: id.to_owned(),
             reason: "DataVfs não registrou a raiz validada".to_owned(),
         });
     };
-    Ok(InstalledMod { id: id.to_owned(), name, priority, enabled, path: path.to_path_buf() })
+    Ok(InstalledMod {
+        id: id.to_owned(),
+        name,
+        priority,
+        enabled,
+        path: path.to_path_buf(),
+    })
 }
 
 fn read_sorted_entries(directory: &Path) -> Result<Vec<DirEntry>, ModManagerError> {
-    let entries = fs::read_dir(directory)
-        .map_err(|error| io_error("listar diretório", directory, error))?;
+    let entries =
+        fs::read_dir(directory).map_err(|error| io_error("listar diretório", directory, error))?;
     let mut entries = entries
         .map(|entry| entry.map_err(|error| io_error("ler entrada", directory, error)))
         .collect::<Result<Vec<_>, _>>()?;
@@ -409,7 +438,8 @@ fn read_sorted_entries(directory: &Path) -> Result<Vec<DirEntry>, ModManagerErro
 fn copy_directory_contents(source: &Path, destination: &Path) -> Result<(), ModManagerError> {
     for entry in read_sorted_entries(source)? {
         let source_path = entry.path();
-        let file_type = entry.file_type()
+        let file_type = entry
+            .file_type()
             .map_err(|error| io_error("inspecionar arquivo de origem", &source_path, error))?;
         if file_type.is_symlink() {
             return Err(ModManagerError::UnsafeEntry(source_path));
@@ -417,12 +447,20 @@ fn copy_directory_contents(source: &Path, destination: &Path) -> Result<(), ModM
         let destination_path = destination.join(entry.file_name());
         if file_type.is_dir() {
             fs::create_dir(&destination_path).map_err(|error| {
-                io_error("criar diretório durante a importação", &destination_path, error)
+                io_error(
+                    "criar diretório durante a importação",
+                    &destination_path,
+                    error,
+                )
             })?;
             copy_directory_contents(&source_path, &destination_path)?;
         } else if file_type.is_file() {
             fs::copy(&source_path, &destination_path).map_err(|error| {
-                io_error("copiar arquivo durante a importação", &destination_path, error)
+                io_error(
+                    "copiar arquivo durante a importação",
+                    &destination_path,
+                    error,
+                )
             })?;
         } else {
             return Err(ModManagerError::UnsafeEntry(source_path));
@@ -443,9 +481,11 @@ fn directories_match(source: &Path, copied: &Path) -> Result<bool, ModManagerErr
         }
         let source_path = source_entry.path();
         let copied_path = copied_entry.path();
-        let source_type = source_entry.file_type()
-            .map_err(|error| io_error("inspecionar origem para verificação", &source_path, error))?;
-        let copied_type = copied_entry.file_type()
+        let source_type = source_entry.file_type().map_err(|error| {
+            io_error("inspecionar origem para verificação", &source_path, error)
+        })?;
+        let copied_type = copied_entry
+            .file_type()
             .map_err(|error| io_error("inspecionar cópia para verificação", &copied_path, error))?;
         if source_type.is_symlink() || copied_type.is_symlink() {
             return Err(ModManagerError::UnsafeEntry(source_path));
@@ -471,16 +511,18 @@ fn directories_match(source: &Path, copied: &Path) -> Result<bool, ModManagerErr
 }
 
 fn files_match(left: &Path, right: &Path) -> Result<bool, ModManagerError> {
-    let mut left_file = File::open(left)
-        .map_err(|error| io_error("abrir origem para verificação", left, error))?;
+    let mut left_file =
+        File::open(left).map_err(|error| io_error("abrir origem para verificação", left, error))?;
     let mut right_file = File::open(right)
         .map_err(|error| io_error("abrir cópia para verificação", right, error))?;
     let mut left_buffer = [0_u8; 16 * 1024];
     let mut right_buffer = [0_u8; 16 * 1024];
     loop {
-        let left_count = left_file.read(&mut left_buffer)
+        let left_count = left_file
+            .read(&mut left_buffer)
             .map_err(|error| io_error("ler origem para verificação", left, error))?;
-        let right_count = right_file.read(&mut right_buffer)
+        let right_count = right_file
+            .read(&mut right_buffer)
             .map_err(|error| io_error("ler cópia para verificação", right, error))?;
         if left_count != right_count || left_buffer[..left_count] != right_buffer[..right_count] {
             return Ok(false);
@@ -492,7 +534,11 @@ fn files_match(left: &Path, right: &Path) -> Result<bool, ModManagerError> {
 }
 
 fn io_error(operation: &'static str, path: &Path, source: io::Error) -> ModManagerError {
-    ModManagerError::Io { operation, path: path.to_path_buf(), source }
+    ModManagerError::Io {
+        operation,
+        path: path.to_path_buf(),
+        source,
+    }
 }
 
 #[cfg(test)]
@@ -503,7 +549,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use crate::data_vfs::DataVfs;
-    use super::{ModManager, ModManagerError, ModToggleResult, DISABLED_MODS_DIRECTORY};
+    use super::{DISABLED_MODS_DIRECTORY, ModManager, ModManagerError, ModToggleResult};
 
     static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -550,11 +596,17 @@ mod tests {
         let manager = ModManager::open(profile.path()).unwrap();
         let mut vfs = DataVfs::empty();
 
-        let installed = manager.install_from_folder(source.path(), "ui-polish").unwrap();
+        let installed = manager
+            .install_from_folder(source.path(), "ui-polish")
+            .unwrap();
         assert_eq!(installed.name, "UI polish");
         assert_eq!(installed.priority, 7);
         assert!(!installed.enabled);
-        assert!(installed.path.starts_with(manager.root().join(DISABLED_MODS_DIRECTORY)));
+        assert!(
+            installed
+                .path
+                .starts_with(manager.root().join(DISABLED_MODS_DIRECTORY))
+        );
         assert!(vfs.open_file("a/0/0/0").unwrap().is_none());
 
         assert_eq!(
@@ -582,7 +634,9 @@ mod tests {
         source.write("arkeon.mod", "name = Existing\n");
         let manager = ModManager::open(profile.path()).unwrap();
         let mut vfs = DataVfs::empty();
-        manager.install_from_folder(source.path(), "existing").unwrap();
+        manager
+            .install_from_folder(source.path(), "existing")
+            .unwrap();
 
         assert!(matches!(
             manager.install_from_folder(source.path(), "existing"),
@@ -638,7 +692,11 @@ mod tests {
         let external = TestRoot::new("outside-symlink");
         source.write("arkeon.mod", "name = Test\n");
         external.write("private.bin", b"outside");
-        symlink(external.path().join("private.bin"), source.path().join("external.bin")).unwrap();
+        symlink(
+            external.path().join("private.bin"),
+            source.path().join("external.bin"),
+        )
+        .unwrap();
 
         let manager = ModManager::open(profile.path()).unwrap();
         assert!(matches!(
