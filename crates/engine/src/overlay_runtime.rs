@@ -750,6 +750,26 @@ impl OverlayResidencyManager {
         self.resident(processor, overlay_id).is_some()
     }
 
+    /// Consulta qual overlay ocupa um endereço guest no processador informado.
+    ///
+    /// A consulta usa o intervalo semiaberto da imagem + BSS:
+    /// [ram_address, ram_address + ram_size + bss_size). ARM9 e ARM7 são
+    /// consultados separadamente, mesmo quando usam o mesmo endereço numérico.
+    /// Retorna None para endereços fora de qualquer overlay residente.
+    #[must_use]
+    pub fn resident_at(
+        &self,
+        processor: OverlayProcessor,
+        address: GuestAddress,
+    ) -> Option<&OverlayMemoryBinding> {
+        let address = u64::from(address.get());
+        self.residents.iter().find(|binding| {
+            binding.processor == processor
+                && address >= u64::from(binding.guest_range.start().get())
+                && address < binding.guest_range.end_exclusive()
+        })
+    }
+
     /// Instala um overlay com identidade simbólica de linker validada.
     ///
     /// Esse caminho representa as seções ARM9 cobertas pelo catálogo de fontes
@@ -1424,6 +1444,30 @@ mod tests {
             .resident(OverlayProcessor::Arm9, 5)
             .expect("primeiro overlay residente")
             .region_id();
+        assert_eq!(
+            manager
+                .resident_at(OverlayProcessor::Arm9, GuestAddress::new(0x0200_0000))
+                .map(|binding| binding.overlay_id()),
+            Some(5)
+        );
+        assert_eq!(
+            manager.resident_at(
+                OverlayProcessor::Arm9,
+                GuestAddress::new(0x0200_0007)
+            ).map(|binding| binding.overlay_id()),
+            Some(5)
+        );
+        assert_eq!(
+            manager.resident_at(
+                OverlayProcessor::Arm9,
+                GuestAddress::new(0x0200_0008)
+            ),
+            None
+        );
+        assert_eq!(
+            manager.resident_at(OverlayProcessor::Arm7, GuestAddress::new(0x0200_0000)),
+            None
+        );
 
         let second = staged_synthetic_overlay(32);
         assert_eq!(
@@ -1441,6 +1485,12 @@ mod tests {
             .expect("segundo overlay residente");
         assert_eq!(resident.region_id(), original_region);
         assert_eq!(resident.linker_name(), Some("beta"));
+        assert_eq!(
+            manager
+                .resident_at(OverlayProcessor::Arm9, GuestAddress::new(0x0200_0004))
+                .map(|binding| binding.overlay_id()),
+            Some(32)
+        );
         assert_eq!(memory.allocated_bytes(), 8);
 
         let mut bytes = [0_u8; 8];
@@ -1495,6 +1545,18 @@ mod tests {
         assert_eq!(
             manager
                 .resident(OverlayProcessor::Arm7, 5)
+                .and_then(|binding| binding.linker_name()),
+            None
+        );
+        assert_eq!(
+            manager
+                .resident_at(OverlayProcessor::Arm9, GuestAddress::new(0x0200_0000))
+                .and_then(|binding| binding.linker_name()),
+            Some("alpha")
+        );
+        assert_eq!(
+            manager
+                .resident_at(OverlayProcessor::Arm7, GuestAddress::new(0x0200_0000))
                 .and_then(|binding| binding.linker_name()),
             None
         );
