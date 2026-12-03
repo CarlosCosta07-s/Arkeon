@@ -2,7 +2,7 @@
 
 ## Referência funcional
 
-A referência consultada é Project-Holon/eidos/main, SHA cdcc39691aa5cbb82cc329162f247b4841106a0f, em especial docs/files.md. O Eidos permite adicionar e limpar roots de mods durante o processo e descarta o cache de NARC quando a lista de roots muda.
+A referência consultada é Project-Holon/eidos/main, HEAD `1263a35b4541e4342e60b5a81a1e67b05e07ec47` (03/12/2026). `docs/files.md` e `docs/mods.md` descrevem a resolução em camadas e a invalidação de cache; `docs/launcher.md` documenta o ciclo local de instalar, ativar/desativar e remover por perfil; `docs/mod-state.md` define que remover um mod não apaga automaticamente o estado persistente pertencente a ele. O Eidos é usado somente como referência observável e documental.
 
 O Arkeon implementa o mesmo resultado observável em Rust, sem reproduzir a API nem o formato interno do Eidos.
 
@@ -50,7 +50,7 @@ Os testes cobrem:
 - remoção do segundo mod e retorno à primeira versão;
 - limpeza dos mods e retorno ao NARC físico do cartucho.
 
-Esses testes usam diretórios temporários e ROM/NARC sintéticos. A execução da CI para a implementação de membros NARC e para o novo ciclo de vida ainda está pendente; não marcar como validado até obter resultados atuais para Linux, Windows e Android arm64.
+Esses testes usam diretórios temporários, buffers sintéticos e NARC sintético. A CI valida formatação, testes, ABI C/Rust e Clippy em Linux/Windows, além da compilação de runtime e ABI para Android arm64; cada mudança deve ser revalidada no run correspondente ao SHA publicado.
 
 ## Limites restantes
 
@@ -73,4 +73,14 @@ O Arkeon adiciona o módulo original Rust `arkeon_engine::mod_manager`:
 
 **Testes sintéticos:** importação verificada e inativa por padrão; ativação que passa a fornecer um override ao VFS; desativação que remove o override; chamadas idempotentes; duplicidade de ID; manifesto inválido sem instalação parcial; caminhos de ID maliciosos; origem que sobrepõe o armazenamento; link simbólico recusado.
 
-**Limites:** esta etapa cobre catálogo local, importação por pasta e alternância de estado, não a tela in-game. Ainda faltam desinstalação com recuperação de falha, substituição/atualização de um pacote existente, importação de arquivo compactado, índice remoto configurável, download, SHA-256 autenticado, declaração de jogo/revisão/API no manifesto, ordenação manual persistida e permissões por mod. A comparação byte a byte desta cópia local protege contra uma cópia incompleta, mas não autentica a origem nem substitui uma assinatura/hash publicada pelo distribuidor. Não declarar paridade completa do gerenciador antes dessas etapas.
+## Desinstalação local e recuperação de limpeza
+
+`uninstall(id, vfs)` remove o pacote do catálogo do perfil. Para um mod habilitado, primeiro tenta desmontar sua raiz do `DataVfs`; em seguida renomeia atomicamente a pasta para uma entrada `uninstall-*` dentro de `.staging`, no mesmo armazenamento, e só então apaga a quarentena. Se a renomeação falhar após a desmontagem, tenta remontar a raiz original e informa explicitamente falha dupla se a restauração também falhar.
+
+Quando a exclusão da quarentena falha, o pacote já está fora das pastas `enabled/` e `disabled/`, portanto não reaparece em `scan()`. O resultado `ModRemovalResult::CleanupPending` preserva o caminho e o motivo; `cleanup_pending_removals()` permite repetir a limpeza e atua somente em entradas de primeiro nível com o prefixo reservado `uninstall-`, sem apagar estágios `install-*` de importações incompletas. O teste dessa rotina usa uma quarentena sintética e confirma que outros estágios permanecem intactos.
+
+A documentação do Eidos (`docs/mod-state.md`, seção “Removal”) deixa os dados persistentes próprios do mod no disco quando o pacote é removido, para permitir reativação sem apagar o progresso que o mod armazenou. O Arkeon ainda não implementa armazenamento de estado por mod; esta desinstalação apaga somente a pasta do pacote e não tenta apagar dados de save. Quando o estado por mod for desenvolvido, ele deverá ter namespace separado e política explícita de retenção/limpeza.
+
+**Verificação sintética desta etapa:** remover pacote habilitado e confirmar que a camada deixa de aparecer no `DataVfs`; remover pacote desabilitado sem alterar o VFS; varrer e limpar quarentena pendente sem tocar em outros estágios.
+
+**Limites restantes:** ainda não existe UI in-game, substituição/atualização atômica, importação de arquivo compactado, índice remoto configurável, download verificado, SHA-256/assinatura autenticada, declaração de Platinum/revisão/API no manifesto, ordenação manual persistida ou permissões por mod. A comparação byte a byte da importação local protege contra cópia incompleta, mas não autentica a origem. Mods de código continuam sem suporte e nenhum código nativo é executado.
