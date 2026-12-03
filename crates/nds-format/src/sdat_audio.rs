@@ -6,7 +6,9 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::{SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind, SwarArchive, SwarError, SwavSample};
+use crate::{
+    SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind, SwarArchive, SwarError, SwavSample,
+};
 
 /// Tipo de voz PSG conhecido em uma definição SBNK.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,12 +272,12 @@ impl<'a> SdatArchive<'a> {
         instrument_index: usize,
         key: u8,
     ) -> Result<SdatResolvedNote<'a>, SdatAudioError> {
-        let sequence = info
-            .entry(SdatRecordKind::Sequence, sequence_index)
-            .ok_or(SdatAudioError::MissingInfoEntry {
+        let sequence = info.entry(SdatRecordKind::Sequence, sequence_index).ok_or(
+            SdatAudioError::MissingInfoEntry {
                 record: SdatRecordKind::Sequence,
                 index: sequence_index,
-            })?;
+            },
+        )?;
         let bank_index_u16 =
             sequence
                 .sequence_bank_index()
@@ -286,17 +288,19 @@ impl<'a> SdatArchive<'a> {
                 })?;
         let bank_index = usize::from(bank_index_u16);
 
-        let bank_info = info
-            .entry(SdatRecordKind::Bank, bank_index)
-            .ok_or(SdatAudioError::MissingInfoEntry {
+        let bank_info = info.entry(SdatRecordKind::Bank, bank_index).ok_or(
+            SdatAudioError::MissingInfoEntry {
                 record: SdatRecordKind::Bank,
                 index: bank_index,
+            },
+        )?;
+        let bank_file_id = bank_info
+            .file_id()
+            .ok_or(SdatAudioError::MissingInfoField {
+                record: SdatRecordKind::Bank,
+                index: bank_index,
+                field: "File ID",
             })?;
-        let bank_file_id = bank_info.file_id().ok_or(SdatAudioError::MissingInfoField {
-            record: SdatRecordKind::Bank,
-            index: bank_index,
-            field: "File ID",
-        })?;
         let bank_bytes =
             self.file(usize::from(bank_file_id))
                 .ok_or(SdatAudioError::MissingResourceFile {
@@ -309,12 +313,12 @@ impl<'a> SdatArchive<'a> {
             source,
         })?;
 
-        let instrument =
-            bank.entry(instrument_index)
-                .ok_or(SdatAudioError::MissingInstrument {
-                    bank_index,
-                    instrument_index,
-                })?;
+        let instrument = bank
+            .entry(instrument_index)
+            .ok_or(SdatAudioError::MissingInstrument {
+                bank_index,
+                instrument_index,
+            })?;
         let selection =
             instrument
                 .note_selection_for_key(key)
@@ -366,13 +370,12 @@ impl<'a> SdatArchive<'a> {
                 local_slot,
             });
         }
-        let wave_archive_index =
-            bank_info
-                .bank_wave_archive_index(usize::from(local_slot))
-                .ok_or(SdatAudioError::InvalidWaveArchiveSlot {
-                    bank_index,
-                    local_slot,
-                })?;
+        let wave_archive_index = bank_info
+            .bank_wave_archive_index(usize::from(local_slot))
+            .ok_or(SdatAudioError::InvalidWaveArchiveSlot {
+                bank_index,
+                local_slot,
+            })?;
         let wave_archive_index =
             wave_archive_index.ok_or(SdatAudioError::EmptyWaveArchiveSlot {
                 bank_index,
@@ -381,9 +384,7 @@ impl<'a> SdatArchive<'a> {
 
         let wave_archive_info = info
             .entry(SdatRecordKind::WaveArchive, usize::from(wave_archive_index))
-            .ok_or(SdatAudioError::MissingWaveArchiveEntry {
-                wave_archive_index,
-            })?;
+            .ok_or(SdatAudioError::MissingWaveArchiveEntry { wave_archive_index })?;
         let wave_archive_file_id =
             wave_archive_info
                 .file_id()
@@ -392,13 +393,13 @@ impl<'a> SdatArchive<'a> {
                     index: usize::from(wave_archive_index),
                     field: "File ID",
                 })?;
-        let wave_archive_bytes =
-            self.file(usize::from(wave_archive_file_id))
-                .ok_or(SdatAudioError::MissingResourceFile {
-                    record: SdatRecordKind::WaveArchive,
-                    index: usize::from(wave_archive_index),
-                    file_id: wave_archive_file_id,
-                })?;
+        let wave_archive_bytes = self.file(usize::from(wave_archive_file_id)).ok_or(
+            SdatAudioError::MissingResourceFile {
+                record: SdatRecordKind::WaveArchive,
+                index: usize::from(wave_archive_index),
+                file_id: wave_archive_file_id,
+            },
+        )?;
         let wave_archive = SwarArchive::parse(wave_archive_bytes).map_err(|source| {
             SdatAudioError::InvalidWaveArchive {
                 wave_archive_index,
@@ -432,11 +433,9 @@ impl<'a> SdatArchive<'a> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
         bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
@@ -512,8 +511,7 @@ mod tests {
         bytes[entry + 3] = 0;
         put_u16(&mut bytes, record_offset, wave_id);
         put_u16(&mut bytes, record_offset + 2, wave_archive_slot);
-        bytes[record_offset + 4..record_offset + 10]
-            .copy_from_slice(&[60, 100, 80, 64, 50, 64]);
+        bytes[record_offset + 4..record_offset + 10].copy_from_slice(&[60, 100, 80, 64, 50, 64]);
         bytes
     }
 
@@ -548,7 +546,12 @@ mod tests {
         bytes
     }
 
-    fn make_sdat(instrument_type: u8, wave_id: u16, local_slot: u16, with_wave_table: bool) -> Vec<u8> {
+    fn make_sdat(
+        instrument_type: u8,
+        wave_id: u16,
+        local_slot: u16,
+        with_wave_table: bool,
+    ) -> Vec<u8> {
         let mut info = new_info();
         let mut sequence = vec![0; 12];
         put_u16(&mut sequence, 0, 2);
@@ -603,19 +606,35 @@ mod tests {
         put_u32(&mut bytes, 0x24, u32::try_from(fat_size).unwrap());
         bytes[fat_offset..fat_offset + 4].copy_from_slice(b"FAT ");
         put_u32(&mut bytes, fat_offset + 4, u32::try_from(fat_size).unwrap());
-        put_u32(&mut bytes, fat_offset + 8, u32::try_from(resources.len()).unwrap());
+        put_u32(
+            &mut bytes,
+            fat_offset + 8,
+            u32::try_from(resources.len()).unwrap(),
+        );
 
         put_u32(&mut bytes, 0x28, u32::try_from(files_offset).unwrap());
         put_u32(&mut bytes, 0x2C, u32::try_from(files_size).unwrap());
         bytes[files_offset..files_offset + 4].copy_from_slice(b"FILE");
-        put_u32(&mut bytes, files_offset + 4, u32::try_from(files_size).unwrap());
-        put_u32(&mut bytes, files_offset + 8, u32::try_from(resources.len()).unwrap());
+        put_u32(
+            &mut bytes,
+            files_offset + 4,
+            u32::try_from(files_size).unwrap(),
+        );
+        put_u32(
+            &mut bytes,
+            files_offset + 8,
+            u32::try_from(resources.len()).unwrap(),
+        );
 
         let mut file_cursor = files_offset + 12;
         for (index, resource) in resources.iter().enumerate() {
             let fat_entry = fat_offset + 12 + index * 16;
             put_u32(&mut bytes, fat_entry, u32::try_from(file_cursor).unwrap());
-            put_u32(&mut bytes, fat_entry + 4, u32::try_from(resource.len()).unwrap());
+            put_u32(
+                &mut bytes,
+                fat_entry + 4,
+                u32::try_from(resource.len()).unwrap(),
+            );
             bytes[file_cursor..file_cursor + resource.len()].copy_from_slice(resource);
             file_cursor += resource.len();
         }
@@ -640,7 +659,8 @@ mod tests {
             wave_archive_file_id,
             wave_id,
             sample,
-        } = resolved else {
+        } = resolved
+        else {
             panic!("expected PCM sample resolution");
         };
 
