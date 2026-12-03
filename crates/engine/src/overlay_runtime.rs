@@ -1209,11 +1209,7 @@ mod tests {
     ) -> super::StagedCartridgeOverlay {
         let catalog = overlay_catalog();
         let map_text = format!(
-            "ARKEON_OVERLAY_ID_MAP\\t1\\n\\
-             upstream\\tpret/pokeplatinum\\n\\
-             revision\\t0000000000000000000000000000000000000000\\n\\
-             processor\\tARM9\\n\\
-             binding\\t{overlay_id}\\t{linker_name}"
+            "ARKEON_OVERLAY_ID_MAP\t1\nupstream\tpret/pokeplatinum\nrevision\t0000000000000000000000000000000000000000\nprocessor\tARM9\nbinding\t{overlay_id}\t{linker_name}"
         );
         let map = OverlayIdMap::parse(&map_text, &catalog).expect("mapa sintético válido");
 
@@ -1497,13 +1493,13 @@ mod tests {
         assert_eq!(
             manager
                 .resident(OverlayProcessor::Arm9, 5)
-                .and_then(OverlayMemoryBinding::linker_name),
+                .and_then(|binding| binding.linker_name()),
             Some("alpha")
         );
         assert_eq!(
             manager
                 .resident(OverlayProcessor::Arm7, 5)
-                .and_then(OverlayMemoryBinding::linker_name),
+                .and_then(|binding| binding.linker_name()),
             None
         );
         assert_eq!(memory.region_count(), 2);
