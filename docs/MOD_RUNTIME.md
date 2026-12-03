@@ -84,3 +84,22 @@ A documentação do Eidos (`docs/mod-state.md`, seção “Removal”) deixa os 
 **Verificação sintética desta etapa:** remover pacote habilitado e confirmar que a camada deixa de aparecer no `DataVfs`; remover pacote desabilitado sem alterar o VFS; varrer e limpar quarentena pendente sem tocar em outros estágios.
 
 **Limites restantes:** ainda não existe UI in-game, substituição/atualização atômica, importação de arquivo compactado, índice remoto configurável, download verificado, SHA-256/assinatura autenticada, declaração de Platinum/revisão/API no manifesto, ordenação manual persistida ou permissões por mod. A comparação byte a byte da importação local protege contra cópia incompleta, mas não autentica a origem. Mods de código continuam sem suporte e nenhum código nativo é executado.
+
+
+## Atualização local transacional e recuperação
+
+A revisão pública do Eidos em 03/12/2026 (HEAD `1263a35b4541e4342e60b5a81a1e67b05e07ec47`) documenta na página do launcher os comandos Install/Update para mods do índice `katalogos` e, no changelog, a verificação do download antes da extração. O Eidos também mantém as listas de mods associadas ao perfil. Essa referência descreve o fluxo remoto do Eidos; não implica que Arkeon já tenha índice, rede ou autenticação de pacotes.
+
+**Implementação original do Arkeon:** `update_from_folder(source, id, vfs)` substitui uma instalação existente usando uma pasta local:
+
+1. Copia os arquivos para `.staging/update-stage-*`, recusa links simbólicos/arquivos especiais, compara recursivamente nomes, tipos e bytes com a origem e valida o manifesto pelo DataVfs. A versão ativa não é tocada durante esta fase.
+2. Preserva o bucket original (`enabled/` ou `disabled/`) e o estado real de montagem. Se estava montada, remove a raiz antiga do VFS antes da troca.
+3. Renomeia a versão anterior para `.staging/update-backup-*` no mesmo armazenamento e coloca a pasta validada no caminho original. Se a raiz anterior estava montada, monta a nova versão e aplica o novo manifesto/prioridade.
+4. Falhas de renomeação ou montagem tentam restaurar os diretórios e a montagem anteriores. Falha dupla retorna `RollbackFailed`, sem esconder o caminho que precisa de recuperação.
+5. Se a exclusão do backup anterior falhar depois da ativação, retorna `ModUpdateResult::CleanupPending`. `cleanup_pending_updates()` só apaga o backup se o novo destino existir e passar novamente por `inspect_mod`; se o destino estiver ausente, retorna `UpdateRecoveryRequired` e preserva a cópia antiga.
+
+**Recuperação após encerramento inesperado:** `ModManager::open()` examina os backups com nome e bucket válidos. Se o destino ainda não existe, restaura a versão anterior e descarta o staging correspondente. Se o destino existe e é válido, mantém a nova versão e deixa o backup isolado para limpeza explícita. Se o destino existe, mas não passa na validação, move-o para staging e tenta restaurar a versão anterior. Assim, uma interrupção entre as duas renomeações não apaga a única cópia anterior. A recuperação não toca em diretórios `install-*` nem em dados fora da raiz privada do perfil.
+
+**Testes sintéticos adicionados:** atualização de mod habilitado com nova prioridade e override visível no VFS; atualização de mod desabilitado sem montagem; manifesto inválido mantendo versão e montagem anteriores; recuperação de backup quando o destino está ausente; manutenção da nova versão quando a troca terminou antes da interrupção; limpeza de backup concluído; recusa de limpar um backup quando falta o destino e restauração ao reabrir o perfil.
+
+**Limites:** a entrada desta API é uma pasta local. Ainda não há índice remoto, download, extração de pacote compactado, SHA-256/assinatura autenticada, política de compatibilidade por revisão/região/idioma de Pokémon Platinum, ordenação manual persistida, permissões, logs por mod ou interface gráfica. A comparação de bytes verifica a cópia local, mas não autentica o distribuidor. Nenhum código nativo é carregado ou executado.
