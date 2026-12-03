@@ -519,7 +519,8 @@ fn decode_ima_adpcm(data: &[u8], output: &mut Vec<i16>) -> Result<(), SwavError>
     }
 
     for byte in &data[ADPCM_PREDICTOR_HEADER_SIZE..] {
-        for nibble in [byte & 0x0F, byte >> 4] {
+        let value = *byte;
+        for nibble in [value & 0x0F, value >> 4] {
             let step = IMA_STEP_TABLE[usize::from(step_index)];
             let mut difference = step >> 3;
             if nibble & 0x01 != 0 {
