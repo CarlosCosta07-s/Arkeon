@@ -55,3 +55,20 @@ Esses testes usam diretórios temporários e ROM/NARC sintéticos. A execução 
 ## Limites restantes
 
 Esta etapa fornece a API de runtime para as raízes, não uma interface gráfica. Ainda faltam UI para instalar/ativar/desativar/remover mods, gerenciador de pacotes, atualização de mods por índice, dependências e compatibilidade declarada, permissões por mod, logs por mod, formatos legíveis/conversores, hooks de código, API de eventos e ABI C Nitro FS completa.
+
+## Catálogo por perfil e importação local
+
+A revisão funcional de Project-Holon/eidos/main em 03/12/2026 (HEAD 1263a35) confirma que o fluxo de gerenciamento separa mods habilitados/desabilitados por perfil, permite adicionar uma pasta ou pacote e não exige um índice remoto configurado para listar o estado local. A interface do Eidos também distingue as falhas de instalação do estado atual, preservando a instalação existente quando uma operação não termina.
+
+O Arkeon adiciona o módulo original Rust `arkeon_engine::mod_manager`:
+
+- Cada perfil usa uma raiz própria com subpastas `enabled/`, `disabled/` e `.staging/`.
+- `scan()` enumera os dois estados, detecta IDs duplicados, recusa links simbólicos e valida cada raiz com o parser existente do DataVfs. Nome e prioridade continuam vindo de `arkeon.mod`; o formato não foi expandido nesta etapa.
+- `install_from_folder(source, id)` importa uma pasta para a área temporária, compara recursivamente nomes, tipos e bytes de todos os arquivos e só depois renomeia o conteúdo validado para `disabled/<id>`. A importação não ativa o pacote automaticamente.
+- `set_enabled(id, enabled, vfs)` move a pasta entre os diretórios e monta/desmonta a raiz no DataVfs. Se a montagem falhar, tenta retornar o pacote para a pasta de origem; se a restauração também falhar, retorna um erro explícito que contém as duas falhas.
+- O ID usa somente letras ASCII minúsculas, dígitos, hífen e sublinhado, com limite de 64 bytes, para impedir separadores e ambiguidades de nome entre plataformas.
+- O importador recusa links simbólicos e arquivos especiais. Ele copia arquivos comuns; não executa código nativo de mods.
+
+**Testes sintéticos:** importação verificada e inativa por padrão; ativação que passa a fornecer um override ao VFS; desativação que remove o override; chamadas idempotentes; duplicidade de ID; manifesto inválido sem instalação parcial; caminhos de ID maliciosos; origem que sobrepõe o armazenamento; link simbólico recusado.
+
+**Limites:** esta etapa cobre catálogo local, importação por pasta e alternância de estado, não a tela in-game. Ainda faltam desinstalação com recuperação de falha, substituição/atualização de um pacote existente, importação de arquivo compactado, índice remoto configurável, download, SHA-256 autenticado, declaração de jogo/revisão/API no manifesto, ordenação manual persistida e permissões por mod. A comparação byte a byte desta cópia local protege contra uma cópia incompleta, mas não autentica a origem nem substitui uma assinatura/hash publicada pelo distribuidor. Não declarar paridade completa do gerenciador antes dessas etapas.
