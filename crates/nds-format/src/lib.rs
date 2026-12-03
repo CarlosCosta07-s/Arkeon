@@ -17,9 +17,9 @@ mod nitro_resource;
 mod nitrofs;
 mod overlay;
 mod rle;
+mod sbnk;
 mod sdat;
 mod sdat_metadata;
-mod sbnk;
 mod swar;
 mod swav;
 
