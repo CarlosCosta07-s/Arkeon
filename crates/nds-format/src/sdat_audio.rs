@@ -417,13 +417,13 @@ impl<'archive, 'info, 'data> SdatSequenceAudioResolver<'archive, 'info, 'data> {
         instrument_index: usize,
         key: u8,
     ) -> Result<SdatResolvedNote<'data>, SdatAudioError> {
-        let instrument = self
-            .bank
-            .entry(instrument_index)
-            .ok_or(SdatAudioError::MissingInstrument {
-                bank_index: self.bank_index,
-                instrument_index,
-            })?;
+        let instrument =
+            self.bank
+                .entry(instrument_index)
+                .ok_or(SdatAudioError::MissingInstrument {
+                    bank_index: self.bank_index,
+                    instrument_index,
+                })?;
         let selection =
             instrument
                 .note_selection_for_key(key)
@@ -500,14 +500,13 @@ impl<'archive, 'info, 'data> SdatSequenceAudioResolver<'archive, 'info, 'data> {
                         index: usize::from(wave_archive_index),
                         field: "File ID",
                     })?;
-            let wave_archive_bytes = self
-                .archive
-                .file(usize::from(wave_archive_file_id))
-                .ok_or(SdatAudioError::MissingResourceFile {
+            let wave_archive_bytes = self.archive.file(usize::from(wave_archive_file_id)).ok_or(
+                SdatAudioError::MissingResourceFile {
                     record: SdatRecordKind::WaveArchive,
                     index: usize::from(wave_archive_index),
                     file_id: wave_archive_file_id,
-                })?;
+                },
+            )?;
             let parsed = SwarArchive::parse(wave_archive_bytes).map_err(|source| {
                 SdatAudioError::InvalidWaveArchive {
                     wave_archive_index,
@@ -530,14 +529,13 @@ impl<'archive, 'info, 'data> SdatSequenceAudioResolver<'archive, 'info, 'data> {
             .as_ref()
             .expect("WAVEARC cache slot is initialized above");
         let wave_id = note.wave_id_or_duty();
-        let sample = cached
-            .archive
-            .sample(usize::from(wave_id))
-            .ok_or(SdatAudioError::MissingWaveSample {
+        let sample = cached.archive.sample(usize::from(wave_id)).ok_or(
+            SdatAudioError::MissingWaveSample {
                 wave_archive_index: cached.wave_archive_index,
                 file_id: cached.file_id,
                 wave_id,
-            })?;
+            },
+        )?;
 
         Ok(SdatResolvedNote::Pcm {
             sequence_index: self.sequence_index,
@@ -1093,6 +1091,4 @@ mod tests {
         assert_eq!(wave_archive_index, 0);
         assert_eq!(sample.data(), &[0x80, 0xFF, 0x00, 0x7F]);
     }
-
-
 }
