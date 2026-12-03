@@ -778,8 +778,10 @@ impl<'a> JsonParser<'a> {
 fn decode_catalog(value: JsonValue) -> Result<ModCatalog, ModCatalogError> {
     let mut root = expect_object(value, "$")?;
     reject_unknown_fields(&root, "$", &["schema_version", "catalog_id", "entries"])?;
-    let schema_version =
-        expect_u64(take_required(&mut root, "schema_version")?, "schema_version")?;
+    let schema_version = expect_u64(
+        take_required(&mut root, "schema_version")?,
+        "schema_version",
+    )?;
     let schema_version = u16::try_from(schema_version)
         .map_err(|_| invalid_document_field("schema_version", "o valor precisa caber em u16"))?;
     let catalog_id = expect_string(take_required(&mut root, "catalog_id")?, "catalog_id")?;
@@ -794,7 +796,11 @@ fn decode_catalog(value: JsonValue) -> Result<ModCatalog, ModCatalogError> {
     for value in entries {
         decoded_entries.push(decode_catalog_entry(value)?);
     }
-    Ok(ModCatalog { schema_version, catalog_id, entries: decoded_entries })
+    Ok(ModCatalog {
+        schema_version,
+        catalog_id,
+        entries: decoded_entries,
+    })
 }
 
 fn decode_catalog_entry(value: JsonValue) -> Result<ModCatalogEntry, ModCatalogError> {
@@ -802,7 +808,14 @@ fn decode_catalog_entry(value: JsonValue) -> Result<ModCatalogEntry, ModCatalogE
     reject_unknown_fields(
         &object,
         "entries[]",
-        &["id", "name", "version", "description", "compatibility", "archive"],
+        &[
+            "id",
+            "name",
+            "version",
+            "description",
+            "compatibility",
+            "archive",
+        ],
     )?;
     let id = expect_string(take_required(&mut object, "id")?, "entries[].id")?;
     let name = expect_string(take_required(&mut object, "name")?, "entries[].name")?;
@@ -813,7 +826,14 @@ fn decode_catalog_entry(value: JsonValue) -> Result<ModCatalogEntry, ModCatalogE
     };
     let compatibility = decode_compatibility(take_required(&mut object, "compatibility")?)?;
     let archive = decode_archive(take_required(&mut object, "archive")?)?;
-    Ok(ModCatalogEntry { id, name, version, description, compatibility, archive })
+    Ok(ModCatalogEntry {
+        id,
+        name,
+        version,
+        description,
+        compatibility,
+        archive,
+    })
 }
 
 fn decode_compatibility(value: JsonValue) -> Result<PlatinumModCompatibility, ModCatalogError> {
@@ -863,12 +883,18 @@ fn decode_compatibility(value: JsonValue) -> Result<PlatinumModCompatibility, Mo
         })?;
         decoded_builds.push(PlatinumBuild { region, revision });
     }
-    Ok(PlatinumModCompatibility { builds: decoded_builds })
+    Ok(PlatinumModCompatibility {
+        builds: decoded_builds,
+    })
 }
 
 fn decode_archive(value: JsonValue) -> Result<ModArchiveDescriptor, ModCatalogError> {
     let mut object = expect_object(value, "entries[].archive")?;
-    reject_unknown_fields(&object, "entries[].archive", &["url", "size_bytes", "sha256"])?;
+    reject_unknown_fields(
+        &object,
+        "entries[].archive",
+        &["url", "size_bytes", "sha256"],
+    )?;
     let url = expect_string(take_required(&mut object, "url")?, "entries[].archive.url")?;
     let size_bytes = expect_u64(
         take_required(&mut object, "size_bytes")?,
@@ -878,16 +904,20 @@ fn decode_archive(value: JsonValue) -> Result<ModArchiveDescriptor, ModCatalogEr
         take_required(&mut object, "sha256")?,
         "entries[].archive.sha256",
     )?;
-    Ok(ModArchiveDescriptor { url, size_bytes, sha256 })
+    Ok(ModArchiveDescriptor {
+        url,
+        size_bytes,
+        sha256,
+    })
 }
 
 fn take_required(
     object: &mut BTreeMap<String, JsonValue>,
     field: &'static str,
 ) -> Result<JsonValue, ModCatalogError> {
-    object.remove(field).ok_or_else(|| {
-        invalid_document_field(field, "campo obrigatório ausente")
-    })
+    object
+        .remove(field)
+        .ok_or_else(|| invalid_document_field(field, "campo obrigatório ausente"))
 }
 
 fn expect_object(
@@ -900,10 +930,7 @@ fn expect_object(
     }
 }
 
-fn expect_array(
-    value: JsonValue,
-    field: &'static str,
-) -> Result<Vec<JsonValue>, ModCatalogError> {
+fn expect_array(value: JsonValue, field: &'static str) -> Result<Vec<JsonValue>, ModCatalogError> {
     match value {
         JsonValue::Array(values) => Ok(values),
         _ => Err(invalid_document_field(field, "era esperado um array")),
@@ -922,7 +949,10 @@ fn expect_u64(value: JsonValue, field: &'static str) -> Result<u64, ModCatalogEr
         JsonValue::Number(number) => number.parse::<u64>().map_err(|_| {
             invalid_document_field(field, "era esperado um inteiro não negativo em u64")
         }),
-        _ => Err(invalid_document_field(field, "era esperado um inteiro não negativo")),
+        _ => Err(invalid_document_field(
+            field,
+            "era esperado um inteiro não negativo",
+        )),
     }
 }
 
@@ -931,8 +961,14 @@ fn reject_unknown_fields(
     field: &'static str,
     allowed: &[&str],
 ) -> Result<(), ModCatalogError> {
-    if object.keys().any(|key| !allowed.iter().any(|allowed| key == allowed)) {
-        return Err(invalid_document_field(field, "o objeto contém um campo desconhecido"));
+    if object
+        .keys()
+        .any(|key| !allowed.iter().any(|allowed| key == allowed))
+    {
+        return Err(invalid_document_field(
+            field,
+            "o objeto contém um campo desconhecido",
+        ));
     }
     Ok(())
 }
@@ -967,7 +1003,6 @@ mod tests {
             },
         }
     }
-
 
     fn json_catalog() -> String {
         format!(
@@ -1022,7 +1057,10 @@ mod tests {
             );
         let parsed = ModCatalog::from_json(document.as_bytes()).expect("escapes válidos");
         assert_eq!(parsed.entries[0].name, "Pokémon 🚀");
-        assert_eq!(parsed.entries[0].description.as_deref(), Some("Linha 1\nLinha 2\tOK"));
+        assert_eq!(
+            parsed.entries[0].description.as_deref(),
+            Some("Linha 1\nLinha 2\tOK")
+        );
     }
 
     #[test]
@@ -1061,8 +1099,8 @@ mod tests {
                 reason: "campo obrigatório ausente"
             })
         ));
-        let fractional_size = json_catalog()
-            .replace(r#""size_bytes": 4096"#, r#""size_bytes": 4096.0"#);
+        let fractional_size =
+            json_catalog().replace(r#""size_bytes": 4096"#, r#""size_bytes": 4096.0"#);
         assert!(matches!(
             ModCatalog::from_json(fractional_size.as_bytes()),
             Err(ModCatalogError::InvalidDocumentField {
