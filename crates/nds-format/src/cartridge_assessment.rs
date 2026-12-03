@@ -488,6 +488,14 @@ mod tests {
         image[0x10..0x12].copy_from_slice(b"01");
         image[0x14] = 10;
         image[0x1E] = 1;
+        write_u32(&mut image, 0x20, 0x160);
+        write_u32(&mut image, 0x24, 0x0200_0000);
+        write_u32(&mut image, 0x28, 0x0200_0000);
+        write_u32(&mut image, 0x2C, 0x20);
+        write_u32(&mut image, 0x30, 0x180);
+        write_u32(&mut image, 0x34, 0x0238_0000);
+        write_u32(&mut image, 0x38, 0x0238_0000);
+        write_u32(&mut image, 0x3C, 0x20);
         write_u32(&mut image, 0x40, 0x200);
         write_u32(&mut image, 0x44, 0x10);
         write_u32(&mut image, 0x48, 0x210);

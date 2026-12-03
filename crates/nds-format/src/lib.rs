@@ -113,6 +113,26 @@ pub enum HeaderError {
     OverlappingNitroFsTables,
     /// O código de jogo não pertence a uma edição de Pokémon Platinum suportada.
     UnsupportedGameCode([u8; 4]),
+    /// A imagem principal ARM9/ARM7 está vazia.
+    EmptyProgramRegion(&'static str),
+    /// A região carregada em memória pelo programa ARM9/ARM7 excede o espaço de endereçamento.
+    ProgramAddressRangeOverflow {
+        region: &'static str,
+        load_address: u32,
+        size: u32,
+    },
+    /// O ponto de entrada não pertence à imagem carregada pelo respectivo processador.
+    InvalidProgramEntryPoint {
+        region: &'static str,
+        entry_address: u32,
+        load_address: u32,
+        size: u32,
+    },
+    /// Duas regiões físicas distintas do cartucho ocupam os mesmos bytes.
+    OverlappingImageRegions {
+        first: &'static str,
+        second: &'static str,
+    },
 }
 
 impl Display for HeaderError {
@@ -169,6 +189,30 @@ impl Display for HeaderError {
                 "código de jogo não suportado: {}",
                 String::from_utf8_lossy(code)
             ),
+            Self::EmptyProgramRegion(region) => {
+                write!(formatter, "região de programa {region} vazia")
+            }
+            Self::ProgramAddressRangeOverflow {
+                region,
+                load_address,
+                size,
+            } => write!(
+                formatter,
+                "região {region} excede o espaço de endereçamento: base {load_address:#x}, tamanho {size:#x}"
+            ),
+            Self::InvalidProgramEntryPoint {
+                region,
+                entry_address,
+                load_address,
+                size,
+            } => write!(
+                formatter,
+                "ponto de entrada {entry_address:#x} de {region} não pertence à imagem carregada em {load_address:#x} com {size:#x} bytes"
+            ),
+            Self::OverlappingImageRegions { first, second } => write!(
+                formatter,
+                "regiões do cartucho se sobrepõem: {first} e {second}"
+            ),
         }
     }
 }
@@ -202,6 +246,81 @@ pub struct PlatinumIdentity {
     pub revision: u8,
 }
 
+/// Região de programa declarada no cabeçalho Nintendo DS.
+///
+/// Os bytes continuam sendo dados ARM da imagem original; este descritor não
+/// os interpreta como instruções host nem autoriza sua execução pelo Arkeon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NdsProgramRegion {
+    rom_offset: u32,
+    entry_address: u32,
+    load_address: u32,
+    size: u32,
+}
+
+impl NdsProgramRegion {
+    /// Offset absoluto da imagem do programa dentro do cartucho.
+    #[must_use]
+    pub const fn rom_offset(self) -> u32 {
+        self.rom_offset
+    }
+
+    /// Endereço de entrada ARM/Thumb indicado pelo cabeçalho.
+    #[must_use]
+    pub const fn entry_address(self) -> u32 {
+        self.entry_address
+    }
+
+    /// Endereço de memória no qual o programa declara ser carregado.
+    #[must_use]
+    pub const fn load_address(self) -> u32 {
+        self.load_address
+    }
+
+    /// Tamanho da imagem inicializada, em bytes.
+    #[must_use]
+    pub const fn size(self) -> u32 {
+        self.size
+    }
+
+    fn validate(
+        self,
+        region: &'static str,
+        declared_rom_size: u32,
+    ) -> Result<(), HeaderError> {
+        if self.size == 0 {
+            return Err(HeaderError::EmptyProgramRegion(region));
+        }
+        validate_nonempty_image_region(
+            region,
+            self.rom_offset,
+            self.size,
+            declared_rom_size,
+        )?;
+
+        let memory_end = self.load_address.checked_add(self.size).ok_or(
+            HeaderError::ProgramAddressRangeOverflow {
+                region,
+                load_address: self.load_address,
+                size: self.size,
+            },
+        )?;
+        let entry_address = self.entry_address & !1;
+        if self.entry_address == 0
+            || entry_address < self.load_address
+            || entry_address >= memory_end
+        {
+            return Err(HeaderError::InvalidProgramEntryPoint {
+                region,
+                entry_address: self.entry_address,
+                load_address: self.load_address,
+                size: self.size,
+            });
+        }
+        Ok(())
+    }
+}
+
 /// Campos do cabeçalho Nintendo DS necessários à identificação inicial.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NdsHeader {
@@ -212,6 +331,8 @@ pub struct NdsHeader {
     device_capacity: u8,
     revision: u8,
     declared_rom_size: u32,
+    arm9_program: NdsProgramRegion,
+    arm7_program: NdsProgramRegion,
     fnt_offset: u32,
     fnt_size: u32,
     fat_offset: u32,
@@ -264,6 +385,18 @@ impl NdsHeader {
             device_capacity: bytes[0x14],
             revision: bytes[0x1E],
             declared_rom_size,
+            arm9_program: NdsProgramRegion {
+                rom_offset: read_u32_le(bytes, 0x20),
+                entry_address: read_u32_le(bytes, 0x24),
+                load_address: read_u32_le(bytes, 0x28),
+                size: read_u32_le(bytes, 0x2C),
+            },
+            arm7_program: NdsProgramRegion {
+                rom_offset: read_u32_le(bytes, 0x30),
+                entry_address: read_u32_le(bytes, 0x34),
+                load_address: read_u32_le(bytes, 0x38),
+                size: read_u32_le(bytes, 0x3C),
+            },
             fnt_offset: read_u32_le(bytes, 0x40),
             fnt_size: read_u32_le(bytes, 0x44),
             fat_offset: read_u32_le(bytes, 0x48),
@@ -317,6 +450,18 @@ impl NdsHeader {
     #[must_use]
     pub fn declared_rom_size(&self) -> u32 {
         self.declared_rom_size
+    }
+
+    /// Região de programa principal do processador ARM9.
+    #[must_use]
+    pub const fn arm9_program(&self) -> NdsProgramRegion {
+        self.arm9_program
+    }
+
+    /// Região de programa principal do processador ARM7.
+    #[must_use]
+    pub const fn arm7_program(&self) -> NdsProgramRegion {
+        self.arm7_program
     }
 
     /// Offset absoluto da tabela de nomes de arquivo (FNT).
@@ -403,6 +548,10 @@ impl NdsHeader {
     ) -> Result<PlatinumIdentity, HeaderError> {
         self.validate_image_length(actual_length)?;
         let identity = self.pokemon_platinum_identity()?;
+        self.arm9_program
+            .validate("ARM9 program", self.declared_rom_size)?;
+        self.arm7_program
+            .validate("ARM7 program", self.declared_rom_size)?;
 
         validate_nonempty_image_region(
             "FNT",
@@ -447,12 +596,36 @@ impl NdsHeader {
             32,
         )?;
 
-        let fnt_end = u64::from(self.fnt_offset) + u64::from(self.fnt_size);
-        let fat_end = u64::from(self.fat_offset) + u64::from(self.fat_size);
-        let tables_overlap =
-            u64::from(self.fnt_offset) < fat_end && u64::from(self.fat_offset) < fnt_end;
-        if tables_overlap {
-            return Err(HeaderError::OverlappingNitroFsTables);
+        let regions = [
+            ("ARM9 program", self.arm9_program.rom_offset, self.arm9_program.size),
+            ("ARM7 program", self.arm7_program.rom_offset, self.arm7_program.size),
+            ("FNT", self.fnt_offset, self.fnt_size),
+            ("FAT", self.fat_offset, self.fat_size),
+            ("ARM9 overlay", self.arm9_overlay_offset, self.arm9_overlay_size),
+            ("ARM7 overlay", self.arm7_overlay_offset, self.arm7_overlay_size),
+        ];
+        for (first_index, (first_name, first_offset, first_size)) in regions.iter().enumerate() {
+            if *first_size == 0 {
+                continue;
+            }
+            for (second_name, second_offset, second_size) in regions.iter().skip(first_index + 1) {
+                if *second_size == 0 {
+                    continue;
+                }
+                let first_end = u64::from(*first_offset) + u64::from(*first_size);
+                let second_end = u64::from(*second_offset) + u64::from(*second_size);
+                if u64::from(*first_offset) < second_end
+                    && u64::from(*second_offset) < first_end
+                {
+                    if *first_name == "FNT" && *second_name == "FAT" {
+                        return Err(HeaderError::OverlappingNitroFsTables);
+                    }
+                    return Err(HeaderError::OverlappingImageRegions {
+                        first: first_name,
+                        second: second_name,
+                    });
+                }
+            }
         }
 
         Ok(identity)
@@ -590,6 +763,14 @@ mod tests {
     }
 
     fn set_valid_image_layout(bytes: &mut [u8]) {
+        bytes[0x20..0x24].copy_from_slice(&0x160_u32.to_le_bytes());
+        bytes[0x24..0x28].copy_from_slice(&0x0200_0000_u32.to_le_bytes());
+        bytes[0x28..0x2C].copy_from_slice(&0x0200_0000_u32.to_le_bytes());
+        bytes[0x2C..0x30].copy_from_slice(&0x20_u32.to_le_bytes());
+        bytes[0x30..0x34].copy_from_slice(&0x180_u32.to_le_bytes());
+        bytes[0x34..0x38].copy_from_slice(&0x0238_0000_u32.to_le_bytes());
+        bytes[0x38..0x3C].copy_from_slice(&0x0238_0000_u32.to_le_bytes());
+        bytes[0x3C..0x40].copy_from_slice(&0x20_u32.to_le_bytes());
         bytes[0x40..0x44].copy_from_slice(&0x200_u32.to_le_bytes());
         bytes[0x44..0x48].copy_from_slice(&0x10_u32.to_le_bytes());
         bytes[0x48..0x4C].copy_from_slice(&0x210_u32.to_le_bytes());
@@ -614,6 +795,92 @@ mod tests {
 
         assert_eq!(identity.region, PlatinumRegion::UnitedStates);
         assert_eq!(identity.revision, 1);
+    }
+
+    #[test]
+    fn exposes_main_program_regions_from_the_header() {
+        let mut bytes = synthetic_header(b"CPUE", 1);
+        set_valid_image_layout(&mut bytes);
+        let header = NdsHeader::parse(&bytes).expect("cabeçalho com programas");
+
+        assert_eq!(header.arm9_program().rom_offset(), 0x160);
+        assert_eq!(header.arm9_program().entry_address(), 0x0200_0000);
+        assert_eq!(header.arm9_program().load_address(), 0x0200_0000);
+        assert_eq!(header.arm9_program().size(), 0x20);
+        assert_eq!(header.arm7_program().rom_offset(), 0x180);
+        assert_eq!(header.arm7_program().entry_address(), 0x0238_0000);
+        assert_eq!(header.arm7_program().load_address(), 0x0238_0000);
+        assert_eq!(header.arm7_program().size(), 0x20);
+    }
+
+    #[test]
+    fn rejects_empty_main_program_regions() {
+        let mut bytes = synthetic_header(b"CPUE", 1);
+        set_valid_image_layout(&mut bytes);
+        bytes[0x2C..0x30].copy_from_slice(&0_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+        let header = NdsHeader::parse(&bytes).expect("CRC válido");
+
+        assert_eq!(
+            header.validate_platinum_image_layout(0x1000),
+            Err(HeaderError::EmptyProgramRegion("ARM9 program"))
+        );
+    }
+
+    #[test]
+    fn rejects_program_entry_points_outside_the_loaded_image() {
+        let mut bytes = synthetic_header(b"CPUE", 1);
+        set_valid_image_layout(&mut bytes);
+        bytes[0x24..0x28].copy_from_slice(&0x0200_0040_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+        let header = NdsHeader::parse(&bytes).expect("CRC válido");
+
+        assert!(matches!(
+            header.validate_platinum_image_layout(0x1000),
+            Err(HeaderError::InvalidProgramEntryPoint {
+                region: "ARM9 program",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_program_address_ranges_that_overflow() {
+        let mut bytes = synthetic_header(b"CPUE", 1);
+        set_valid_image_layout(&mut bytes);
+        bytes[0x24..0x28].copy_from_slice(&0xFFFF_FFF0_u32.to_le_bytes());
+        bytes[0x28..0x2C].copy_from_slice(&0xFFFF_FFF0_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+        let header = NdsHeader::parse(&bytes).expect("CRC válido");
+
+        assert!(matches!(
+            header.validate_platinum_image_layout(0x1000),
+            Err(HeaderError::ProgramAddressRangeOverflow {
+                region: "ARM9 program",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_program_regions_that_overlap_filesystem_tables() {
+        let mut bytes = synthetic_header(b"CPUE", 1);
+        set_valid_image_layout(&mut bytes);
+        bytes[0x20..0x24].copy_from_slice(&0x200_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+        let header = NdsHeader::parse(&bytes).expect("CRC válido");
+
+        assert!(matches!(
+            header.validate_platinum_image_layout(0x1000),
+            Err(HeaderError::OverlappingImageRegions {
+                first: "ARM9 program",
+                second: "FNT"
+            })
+        ));
     }
 
     #[test]

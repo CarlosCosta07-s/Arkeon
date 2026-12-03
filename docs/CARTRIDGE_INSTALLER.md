@@ -60,11 +60,13 @@ O comando apenas prepara os dados. Não inicializa ARM9, não compila overlays, 
 
 ## Limites conhecidos e próximas etapas
 
-Ainda não estão extraídos:
-- imagens ARM9/ARM7 e seus dados auxiliares;
-- tabelas e payloads de overlays como artefatos próprios da instalação;
+A avaliação do cabeçalho agora valida as regiões físicas ARM9/ARM7, os endereços de carga e os pontos de entrada antes de aceitar o cartucho para instalação. Esses descritores são metadados de boot; o instalador não copia os executáveis ARM para a cache nem os executa no host. O código do jogo deve ser compilado como módulo nativo a partir da fonte de Pokémon Platinum autorizada, conforme a política de integração.
+
+Ainda não estão integrados ao cache:
+- inventário persistente das tabelas e dos payloads de overlays como entradas verificadas da instalação;
 - banner, áreas DSi e outras regiões opcionais do cartucho;
-- dados derivados BLZ que sejam necessários ao runtime nativo.
+- dados derivados BLZ necessários a algum subsistema nativo;
+- associação verificável entre IDs de overlays do cartucho e unidades de código host compiladas.
 
 Também permanecem pendentes um assistente gráfico, seleção por descritor/content URI no Android, estimativa de espaço livre, política de retenção/remoção de instalações, movimentação de cache entre volumes, reparo assistido e conexão automática da raiz extraída ao bootstrap.
 
