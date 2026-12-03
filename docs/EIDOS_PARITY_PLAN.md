@@ -647,3 +647,14 @@ A revisão pública contínua consultou Project-Holon/eidos/main em 1800ae6d2b64
 
 **Estado e limites:** esta etapa reduz parsing repetido e prepara a vida útil das fontes de voz, mas ainda não reproduz som. Não há cursor PCM por voz, reamostragem/pitch, envelope, duração convertida para frames, gerador PSG, mixer, arbitragem de 16 canais, saída por dispositivo ou integração com o driver de som chamado pelo jogo. A separação do engine host e do driver ARM7 permanece obrigatória para as próximas etapas.
 
+
+
+### 12.7 Incremento de voz PCM em 03/12/2026 — Eidos HEAD 9b9a9da
+
+A referência pública foi atualizada para Project-Holon/eidos/main em 9b9a9dab4b3326059058c8a42c0ac4cc0aaa9875. O docs/audio.md dessa revisão continua descrevendo o engine do host como camada própria de áudio, com vozes reamostradas linearmente, estado de amostra e fase preservado entre chamadas em blocos, loop no intervalo declarado e saída nominal de 32768 Hz. O commit HEAD muda a apresentação 3D em uma tela e não altera a documentação de áudio consultada. A referência serve apenas para comportamento esperado; nenhum código, arquivo ou estrutura interna foi copiado.
+
+**Incremento próprio do Arkeon:** SwavPcmVoice usa o cursor SWAV incremental já existente e calcula sampleRate / outputRate * 2^((playedNote - baseNote)/12). O estado atual/próxima amostra e a fase fracionária persistem no objeto de voz. A interpolação linear cruza a fronteira de loop com o próximo valor entregue pelo cursor, incluindo o estado restaurado de IMA-ADPCM. render não aloca memória, produz mono em escala PCM16 representada por f64 e deixa ganho, envelope, pan, clipping e soma de canais para o futuro mixer. A taxa de saída é parâmetro explícito; 32768 Hz é a referência nominal, não uma constante imposta à API.
+
+**Verificação sintética:** testes cobrem meia taxa de fonte, pitch de uma oitava, interpolação no loop, igualdade bit a bit de renders em blocos diferentes, entrada IMA-ADPCM, fim natural one-shot, sample vazio e rejeição de taxa/passo extremos.
+
+**Limites:** não há envelope ADSR, gates de duração SSEQ convertidos em frames, PSG, mixer/arbitragem dos 16 canais, callback/dispositivo de áudio ou integração com o driver ARM7 chamado pelo jogo. O avanço baseado em sampleRate não reinterpreta o campo de timer SWAV. A compatibilidade do cálculo de pitch e temporização ainda precisa ser comparada com o comportamento de Pokémon Platinum usando dados locais do usuário e referências documentais do SDK, sem incorporar samples protegidos no repositório.

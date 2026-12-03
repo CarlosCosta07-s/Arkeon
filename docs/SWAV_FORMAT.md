@@ -2,7 +2,7 @@
 
 ## Referência funcional
 
-O Eidos oferece leitura de SWAV e SWAR como parte da cadeia de áudio: bancos SBNK selecionam instrumentos e regiões, cada região aponta para um sample em um SWAR, e o mixer consome PCM8, PCM16 ou IMA-ADPCM com pontos de loop. A revisão consultada foi a branch `main`, HEAD `b0351fa16507e3d140b31fb245798ee5d51f2b24`, em [docs/audio.md](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md) e [docs/status.md](https://github.com/Project-Holon/eidos/blob/main/docs/status.md). O Eidos documenta mixer de 16 canais a 32768 Hz, loop de voz, reamostragem linear e estado de voz preservado entre blocos; seus testes públicos comparam três sequências com um oráculo sem divergência. O status também declara pendente a ligação das chamadas de som ARM9/SND/ARM7 do jogo ao port. A release publicada mais recente consultada permanece v0.2.7 (26/11/2026); a seção 0.2.8 aparece no changelog de `main`, ainda sem release publicada correspondente.
+O Eidos oferece leitura de SWAV e SWAR como parte da cadeia de áudio: bancos SBNK selecionam instrumentos e regiões, cada região aponta para um sample em um SWAR, e o mixer consome PCM8, PCM16 ou IMA-ADPCM com pontos de loop. A revisão consultada foi a branch `main`, HEAD `9b9a9dab4b3326059058c8a42c0ac4cc0aaa9875`, em [docs/audio.md](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md) e [docs/status.md](https://github.com/Project-Holon/eidos/blob/main/docs/status.md). O Eidos documenta mixer de 16 canais a 32768 Hz, loop de voz, reamostragem linear e estado de voz preservado entre blocos; seus testes públicos comparam três sequências com um oráculo sem divergência. O status também declara pendente a ligação das chamadas de som ARM9/SND/ARM7 do jogo ao port. A release publicada mais recente consultada permanece v0.2.7 (26/11/2026); a seção 0.2.8 aparece no changelog de `main`, ainda sem release publicada correspondente.
 
 O Arkeon não copia leitor, mixer, sequenciador, estruturas nem ferramentas do Eidos. O parser, o decodificador e o cursor abaixo são implementações próprias, baseadas em descrições públicas do formato Nintendo DS.
 
@@ -49,7 +49,7 @@ Em ADPCM, a palavra zero é o cabeçalho de estado de quatro bytes. O endereço 
 
 No ADPCM, o cursor captura o preditor e o índice da tabela exatamente quando alcança o ponto de loop. Ao terminar a passagem, restaura esse estado e retorna ao nibble correspondente; não reinicia o decodificador pelo cabeçalho. O estado do cursor persiste entre chamadas, então dividir a mesma saída em blocos diferentes produz os mesmos valores PCM16.
 
-O cursor é uma camada de reprodução de uma amostra mono. Ainda não faz reamostragem, alteração de pitch, volume, pan, envelopes, mistura de vozes, PSG ou saída para dispositivo. Também não interpreta sequências SSEQ nem resolve instrumentos SBNK/SWAR.
+O cursor é uma camada de reprodução sequencial de uma amostra mono. A nova `SwavPcmVoice` cria a camada seguinte: calcula o avanço fracionário com sampleRate do SWAV, nota-base SBNK e tecla tocada; interpola linearmente entre as amostras atual e seguinte; preserva a fase entre blocos; e cruza o ponto de loop usando o cursor já existente. A saída é mono em escala PCM16 representada como `f64`, sem normalização, clipping, envelope, volume, pan ou mistura. A taxa de saída é fornecida pelo chamador (o alvo nominal DS documentado pelo Eidos é 32768 Hz).
 
 ## Implementação e testes
 
@@ -62,7 +62,7 @@ O módulo `arkeon-cartridge::swav` exporta:
 - `SwavPlaybackCursor::position` e `is_finished`: consultam a posição e o término de samples one-shot.
 - `SwavEncoding` e `MAX_SWAV_DECODED_SAMPLES`: descrevem os codecs e o limite padrão de decodificação.
 
-As 20 fixtures sintéticas cobrem leitura zero-copy, metadados e conversão de loop por codec, offset ADPCM dentro do cabeçalho ou além dos dados, PCM8 assinado, PCM16 little-endian, ordem low-nibble-first, estado inicial e saturação ADPCM, repetição PCM, restauração do preditor/índice, renderização em blocos com resultado invariável, parada one-shot, padding, truncamento, codecs e índices inválidos, e limite de alocação. Nenhuma ROM, extração SDAT/SWAV/SWAR ou sample real de Pokémon Platinum é usada.
+As fixtures sintéticas existentes cobrem leitura zero-copy, metadados e conversão de loop por codec, offset ADPCM dentro do cabeçalho ou além dos dados, PCM8 assinado, PCM16 little-endian, ordem low-nibble-first, estado inicial e saturação ADPCM, repetição PCM, restauração do preditor/índice, renderização em blocos com resultado invariável, parada one-shot, padding, truncamento, codecs e índices inválidos, e limite de alocação. As novas fixtures da voz cobrem interpolação a meia taxa, pitch de uma oitava, continuidade no ponto de loop, equivalência bit a bit entre blocos, cursor ADPCM, fim one-shot, sample vazio e limites de passo/taxa. Nenhuma ROM, extração SDAT/SWAV/SWAR ou sample real de Pokémon Platinum é usada.
 
 Referências públicas:
 - [GBATEK — Nintendo DS sound files / sound channels](https://archive.ph/Ws1cO)
@@ -72,4 +72,4 @@ Referências públicas:
 
 ## Limites e próximo passo
 
-O cursor agora executa loops no nível de uma amostra SWAV e preserva o estado ADPCM entre blocos. Isso **não é ainda reprodução de áudio dentro do jogo**: o parser SWAR continua pendente até validar a base dos offsets e os limites de cada sample em dados locais de Platinum; INFO/SYMB, SBNK, SSEQ, mixer, integração do driver e saída nos dispositivos Windows, Linux e Android também faltam. Nenhum dado protegido foi adicionado ao repositório, à CI ou às releases.
+O cursor SWAV e `SwavPcmVoice` agora fornecem uma fonte PCM mono reamostrada e incremental, incluindo PCM8, PCM16 e IMA-ADPCM por meio do mesmo cursor. Isso **não é ainda reprodução de áudio dentro do jogo**: o parser SWAR continua pendente até validar a base dos offsets e os limites de cada sample em dados locais de Platinum; INFO/SYMB, semânticas completas do SSEQ, envelopes, PSG, mixer de 16 canais/arbitragem, integração do driver e saída nos dispositivos Windows, Linux e Android também faltam. Nenhum dado protegido foi adicionado ao repositório, à CI ou às releases.

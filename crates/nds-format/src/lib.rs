@@ -25,6 +25,7 @@ mod sseq;
 mod sseq_timeline;
 mod swar;
 mod swav;
+mod swav_voice;
 
 pub use blz::{
     MAX_BLZ_APPENDED_DATA, NintendoBlzError, NintendoBlzOutput, decompress_nintendo_blz,
@@ -77,6 +78,7 @@ pub use swar::{MAX_SWAR_SAMPLES, SwarArchive, SwarError, SwarSampleEntry};
 pub use swav::{
     MAX_SWAV_DECODED_SAMPLES, SwavEncoding, SwavError, SwavFile, SwavPlaybackCursor, SwavSample,
 };
+pub use swav_voice::{MAX_SWAV_VOICE_SOURCE_STEP, SwavPcmVoice, SwavVoiceError};
 
 /// Número mínimo de bytes necessários para ler o cabeçalho e seu CRC16.
 pub const NDS_HEADER_LENGTH: usize = 0x160;
