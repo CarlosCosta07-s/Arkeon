@@ -285,9 +285,9 @@ impl ModManager {
                 &self.disabled_root
             };
             let destination = bucket.join(&id);
-            let staging = self.staging_root.join(format!(
-                "update-stage-{id}-{process_id}-{sequence}"
-            ));
+            let staging = self
+                .staging_root
+                .join(format!("update-stage-{id}-{process_id}-{sequence}"));
             match fs::symlink_metadata(&destination) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     fs::rename(&backup, &destination).map_err(|error| {
@@ -335,7 +335,11 @@ impl ModManager {
                     }
                 }
                 Err(error) => {
-                    return Err(io_error("verificar destino da atualização", &destination, error));
+                    return Err(io_error(
+                        "verificar destino da atualização",
+                        &destination,
+                        error,
+                    ));
                 }
             }
             match fs::symlink_metadata(&staging) {
@@ -543,12 +547,14 @@ impl ModManager {
             let staging = self
                 .staging_root
                 .join(format!("update-stage-{id}-{suffix}"));
-            let backup = self
-                .staging_root
-                .join(format!(
-                    "update-backup-{}-{id}-{suffix}",
-                    if installed.enabled { "enabled" } else { "disabled" }
-                ));
+            let backup = self.staging_root.join(format!(
+                "update-backup-{}-{id}-{suffix}",
+                if installed.enabled {
+                    "enabled"
+                } else {
+                    "disabled"
+                }
+            ));
 
             match fs::create_dir(&staging) {
                 Ok(()) => {}
@@ -610,11 +616,7 @@ impl ModManager {
                 });
             }
             let _ = fs::remove_dir_all(&staging);
-            return Err(io_error(
-                "isolar versão anterior do mod",
-                &backup,
-                primary,
-            ));
+            return Err(io_error("isolar versão anterior do mod", &backup, primary));
         }
 
         if let Err(primary) = fs::rename(&staging, &destination) {
