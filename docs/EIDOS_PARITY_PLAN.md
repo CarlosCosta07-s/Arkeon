@@ -695,3 +695,14 @@ A referência contínua foi atualizada para Eidos `726b7523dc2fef80977cf24cb0950
 **Verificação sintética:** testes asseguram que os overrides são carregados para a nota, o default SBNK sobrevive quando não há override, os overrides não configurados permanecem ausentes, o sentinela 255 passa pela resolução e a envelope permanece em sustain mesmo após key-off.
 
 **Limites:** a tabela numérica de transformação para Attack/Decay/Release e a representação de ganho da escala interna Nitro ainda não estão suficientemente confirmadas para produzir frames equivalentes ao driver. O mixer e a integração ARM7 permanecem etapas separadas.
+
+
+### 12.11 Geradores PSG square e noise em 03/12/2026 — Eidos HEAD 9fcbf49
+
+A revisão funcional contínua consultou Project-Holon/eidos/main em `9fcbf493db60036eca5cf2b565e33ed0f887b15a` (03/12/2026 às 12:36:49 UTC). O commit mais recente altera somente a interface do Pokédex; `docs/audio.md` permanece sem mudanças desde a revisão anterior de áudio. O documento público descreve a diferença entre onda quadrada e ruído, a persistência de fase/estado entre blocos e o papel do timer de canal. Para o contrato do hardware, foram consultados GBATEK e DSTek: os canais PSG retangulares e de ruído usam clocks de canal, o duty percorre oito posições e o ruído é um sinal digital retido entre clocks. Nenhum código, arquivo, asset ou estrutura interna do Eidos foi copiado.
+
+**Incremento próprio do Arkeon:** o novo módulo `psg_voice` implementa `PsgSquareVoice` e `PsgNoiseVoice`. A voz quadrada começa na fase baixa e avança uma das oito posições de duty a cada clock do canal. A voz de ruído mantém um registrador Galois de 15 bits, inicializado em `0x7FFF`, com feedback `0x6000`; o nível digital é retido entre clocks do timer, sem interpolação. Ambas acumulam a fração de clocks entre frames, preservam estado entre blocos, produzem mono bipolar em escala PCM16 por `f64` e não alocam durante `render`. A taxa máxima e o orçamento de clocks por frame são validados antes da criação da voz.
+
+**Verificação sintética:** os testes cobrem os oito seletores de duty, começo no período baixo, sequência inicial de estados LFSR, sample-and-hold, presença dos níveis alto e baixo, render idêntico em blocos diferentes e rejeição de configurações inválidas.
+
+**Limites:** a seleção do gerador já está registrada em `SdatResolvedNote`, mas ainda não há criação automática de vozes a partir de `SdatTimelineNote`, conversão de tecla/transposição/base note em timer, aplicação integrada de ADSR, volume e pan, clipping, soma de canais, arbitragem dos 16 canais, callback/dispositivo ou ligação com o driver ARM7 chamado pelo jogo. O duty selector 7 diverge em referências secundárias: GBATEK o lista como saída de 0%, enquanto uma cópia do DSTek o classifica como reservado/proibido; o Arkeon o representa como nível sempre baixo, pendente de confirmação com bancos Platinum selecionados localmente.
