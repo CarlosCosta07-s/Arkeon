@@ -138,7 +138,11 @@ impl OverlaySourceCatalogError {
 impl Display for OverlaySourceCatalogError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         if let Some(line) = self.line {
-            write!(formatter, "catálogo de overlays na linha {line}: {}", self.message)
+            write!(
+                formatter,
+                "catálogo de overlays na linha {line}: {}",
+                self.message
+            )
         } else {
             write!(formatter, "catálogo de overlays: {}", self.message)
         }
@@ -175,7 +179,9 @@ impl OverlaySourceCatalog {
         let processor = parse_metadata(&lines, 3, "processor")?.to_owned();
 
         if upstream_revision.len() != 40
-            || !upstream_revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || !upstream_revision
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
         {
             return Err(OverlaySourceCatalogError::at_line(
                 3,
@@ -392,7 +398,10 @@ impl OverlaySourceCatalog {
     /// Soma de todas as entradas Object das seções.
     #[must_use]
     pub fn object_count(&self) -> usize {
-        self.sections.iter().map(OverlaySourceSection::object_count).sum()
+        self.sections
+            .iter()
+            .map(OverlaySourceSection::object_count)
+            .sum()
     }
 
     /// Conta objetos de um tipo específico.
@@ -424,21 +433,13 @@ fn parse_metadata<'a>(
     Ok(fields[1])
 }
 
-fn parse_u16(
-    value: &str,
-    line: usize,
-    field: &str,
-) -> Result<u16, OverlaySourceCatalogError> {
+fn parse_u16(value: &str, line: usize, field: &str) -> Result<u16, OverlaySourceCatalogError> {
     value.parse::<u16>().map_err(|_| {
         OverlaySourceCatalogError::at_line(line, format!("valor inválido para {field}"))
     })
 }
 
-fn parse_usize(
-    value: &str,
-    line: usize,
-    field: &str,
-) -> Result<usize, OverlaySourceCatalogError> {
+fn parse_usize(value: &str, line: usize, field: &str) -> Result<usize, OverlaySourceCatalogError> {
     value.parse::<usize>().map_err(|_| {
         OverlaySourceCatalogError::at_line(line, format!("valor inválido para {field}"))
     })
@@ -510,7 +511,10 @@ mod tests {
 
         assert_eq!(gym_features.lsf_order(), 8);
         assert_eq!(gym_features.object_count(), 1);
-        assert_eq!(gym_features.objects()[0].path(), "src/overlay008/gym_features.c");
+        assert_eq!(
+            gym_features.objects()[0].path(),
+            "src/overlay008/gym_features.c"
+        );
         assert!(catalog.section_by_linker_name("overlay8").is_none());
     }
 
