@@ -854,7 +854,7 @@ fn parse_regional_instrument(
             required: usize::MAX,
             available: limit.saturating_sub(offset),
         })?;
-    let data = checked_instrument_slice(input, index, offset, limit, required)?;
+    let data = checked_instrument_slice(input, index, offset, limit, section_end, required)?;
     let mut regions = Vec::new();
     regions
         .try_reserve_exact(region_count)
