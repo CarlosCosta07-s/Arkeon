@@ -611,7 +611,7 @@ mod tests {
 
     #[test]
     fn rejects_a_sample_with_truncated_info_or_encoded_data() {
-        let mut bytes = make_swar(&[vec![0; 11]]);
+        let bytes = make_swar(&[vec![0; 11]]);
         assert!(matches!(
             SwarArchive::parse(&bytes),
             Err(SwarError::InvalidSample {
