@@ -1088,7 +1088,9 @@ mod tests {
         assert_eq!(entry.type_code(), 1);
         assert_eq!(entry.offset(), 0x40);
         assert_eq!(entry.reserved(), 0xA5);
-        let note = entry.note_for_key(60).unwrap();
+        let selection = entry.note_selection_for_key(60).unwrap();
+        assert_eq!(selection.type_code(), 1);
+        let note = selection.note();
         assert_eq!(note.wave_id_or_duty(), 7);
         assert_eq!(note.wave_archive_slot(), 2);
         assert_eq!(note.base_note(), 60);
@@ -1145,9 +1147,10 @@ mod tests {
     #[test]
     fn parses_regional_instrument_and_selects_by_last_pitch_boundaries() {
         let mut regional = vec![40, 57, 60, 90, 127, 0, 0, 0];
+        let region_types = [1u16, 2, 3, 1, 1];
         for index in 0..5 {
             regional.extend_from_slice(&region_note(
-                1,
+                region_types[usize::from(index)],
                 20 + index,
                 index,
                 36 + u8::try_from(index).unwrap(),
@@ -1164,6 +1167,14 @@ mod tests {
         assert_eq!(instrument.instrument().region_count(), 5);
         assert_eq!(instrument.note_for_key(0).unwrap().wave_id_or_duty(), 20);
         assert_eq!(instrument.note_for_key(41).unwrap().wave_id_or_duty(), 21);
+        assert_eq!(
+            instrument.note_selection_for_key(41).unwrap().type_code(),
+            2
+        );
+        assert_eq!(
+            instrument.note_selection_for_key(60).unwrap().type_code(),
+            3
+        );
         assert_eq!(instrument.note_for_key(90).unwrap().wave_id_or_duty(), 23);
         assert_eq!(instrument.note_for_key(91).unwrap().wave_id_or_duty(), 24);
         assert_eq!(instrument.note_for_key(127).unwrap().wave_archive_slot(), 4);
@@ -1338,6 +1349,12 @@ mod tests {
 
         let mut bytes = make_sbnk(&[(1, note_info(4, 0, 60))]);
         let entry_table = SBNK_HEADER_SIZE + 8 + DATA_FIXED_PAYLOAD_SIZE;
+        bytes[entry_table] = 6;
+        assert!(matches!(
+            SbnkFile::parse(&bytes),
+            Err(SbnkError::UnsupportedInstrumentType(6))
+        ));
+
         bytes[entry_table] = 18;
         assert!(matches!(
             SbnkFile::parse(&bytes),
