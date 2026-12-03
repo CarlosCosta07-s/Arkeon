@@ -476,6 +476,18 @@ pub enum OverlayRuntimeError {
         /// Processador do estágio que se tentou instalar.
         staged_processor: OverlayProcessor,
     },
+    /// Não foi possível registrar a residência depois de validar a imagem.
+    ResidencyAllocationFailed {
+        /// Quantidade de vínculos que a lista precisou comportar.
+        requested: usize,
+    },
+    /// O identificador não consta no registro de overlays residentes.
+    OverlayNotResident {
+        /// Processador proprietário.
+        processor: OverlayProcessor,
+        /// ID do overlay não residente.
+        overlay_id: u32,
+    },
     /// O registro não existe mais ou não corresponde ao vínculo.
     RegionNotMapped {
         /// Processador proprietário do overlay.
@@ -540,6 +552,17 @@ impl Display for OverlayRuntimeError {
             } => write!(
                 formatter,
                 "overlay residente pertence a {binding_processor}, mas o novo estágio pertence a {staged_processor}"
+            ),
+            Self::ResidencyAllocationFailed { requested } => write!(
+                formatter,
+                "não foi possível reservar espaço para {requested} vínculos residentes"
+            ),
+            Self::OverlayNotResident {
+                processor,
+                overlay_id,
+            } => write!(
+                formatter,
+                "overlay {processor} #{overlay_id} não consta como residente"
             ),
             Self::RegionNotMapped {
                 processor,
@@ -658,6 +681,181 @@ fn guest_memory_domain(processor: OverlayProcessor) -> GuestMemoryDomain {
         OverlayProcessor::Arm9 => GuestMemoryDomain::Arm9,
         OverlayProcessor::Arm7 => GuestMemoryDomain::Arm7,
     }
+}
+
+/// Resultado de uma atualização do conjunto de overlays residentes.
+///
+/// A residência representa somente dados em memória guest. Ela não habilita
+/// execução, inicializadores, relocations ou callbacks do NitroSDK.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayResidencyChange {
+    /// Uma nova região foi adicionada sem expulsar outro overlay.
+    Added {
+        /// Processador proprietário.
+        processor: OverlayProcessor,
+        /// Identidade numérica adicionada.
+        overlay_id: u32,
+    },
+    /// Um overlay foi substituído em uma janela já ocupada.
+    Replaced {
+        /// Processador proprietário.
+        processor: OverlayProcessor,
+        /// ID que deixou de ocupar a janela.
+        previous_overlay_id: u32,
+        /// ID que passou a ocupar a janela.
+        overlay_id: u32,
+    },
+}
+
+/// Registro dos overlays de dados atualmente residentes numa sessão.
+///
+/// O registro garante que overlays do mesmo processador não ocupem intervalos
+/// guest sobrepostos simultaneamente. ARM9 e ARM7 permanecem domínios distintos
+/// e podem usar os mesmos endereços numéricos.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct OverlayResidencyManager {
+    residents: Vec<OverlayMemoryBinding>,
+}
+
+impl OverlayResidencyManager {
+    /// Cria um registro sem overlays residentes.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            residents: Vec::new(),
+        }
+    }
+
+    /// Quantidade de overlays de dados atualmente registrados.
+    #[must_use]
+    pub fn resident_count(&self) -> usize {
+        self.residents.len()
+    }
+
+    /// Consulta um overlay por processador e ID da tabela Nitro.
+    #[must_use]
+    pub fn resident(
+        &self,
+        processor: OverlayProcessor,
+        overlay_id: u32,
+    ) -> Option<&OverlayMemoryBinding> {
+        self.residents
+            .iter()
+            .find(|binding| binding.processor == processor && binding.overlay_id == overlay_id)
+    }
+
+    /// Informa se o overlay está presente no registro de residência.
+    #[must_use]
+    pub fn contains(&self, processor: OverlayProcessor, overlay_id: u32) -> bool {
+        self.resident(processor, overlay_id).is_some()
+    }
+
+    /// Instala dados de overlay ou substitui o residente que ocupa sua janela.
+    ///
+    /// A imagem inteira é validada antes de modificar o registro. Se o mesmo
+    /// ID já estiver residente, ele é atualizado. Caso contrário, um overlay
+    /// do mesmo processador com intervalo sobreposto é substituído. Falhas de
+    /// validação, capacidade, alocação ou sobreposição preservam a residência
+    /// anterior. Nenhum código guest é executado.
+    pub fn reside(
+        &mut self,
+        memory: &mut GuestMemorySession,
+        staged: StagedCartridgeOverlay,
+    ) -> Result<OverlayResidencyChange, OverlayRuntimeError> {
+        if staged.processor != staged.staged_image.processor()
+            || staged.overlay_id != staged.staged_image.entry().id
+        {
+            return Err(OverlayRuntimeError::StagedIdentityMismatch {
+                overlay_id: staged.overlay_id,
+            });
+        }
+
+        let prepared = PreparedOverlay {
+            processor: staged.processor,
+            entry: *staged.staged_image.entry(),
+            bytes: staged.staged_image.bytes(),
+            bss_offset: staged.staged_image.bss_offset(),
+            static_init_offsets: staged.staged_image.static_init_offsets(),
+            authentication_required: staged.staged_image.requires_authentication(),
+        };
+        let (_, requested_range, _) = validate_prepared_overlay(&prepared)?;
+        let processor = staged.processor;
+        let overlay_id = staged.overlay_id;
+
+        let same_id_index = self.residents.iter().position(|binding| {
+            binding.processor == processor && binding.overlay_id == overlay_id
+        });
+        let overlapping_index = self.residents.iter().position(|binding| {
+            binding.processor == processor
+                && guest_ranges_overlap(binding.guest_range, requested_range)
+        });
+        let replacement_index = same_id_index.or(overlapping_index);
+
+        if let Some(index) = replacement_index {
+            let previous_overlay_id = self.residents[index].overlay_id;
+            replace_resolved_cartridge_overlay_in_session(
+                memory,
+                &mut self.residents[index],
+                staged,
+            )?;
+            return Ok(OverlayResidencyChange::Replaced {
+                processor,
+                previous_overlay_id,
+                overlay_id,
+            });
+        }
+
+        let requested = self.residents.len().saturating_add(1);
+        self.residents
+            .try_reserve(1)
+            .map_err(|_| OverlayRuntimeError::ResidencyAllocationFailed { requested })?;
+        let binding = map_resolved_cartridge_overlay_in_session(memory, staged)?;
+        self.residents.push(binding);
+        Ok(OverlayResidencyChange::Added {
+            processor,
+            overlay_id,
+        })
+    }
+
+    /// Descarrega os dados residentes sem executar destrutores ou callbacks.
+    ///
+    /// A memória é validada antes de remover a entrada do registro, de modo que
+    /// um ID desconhecido ou uma região externa já liberada não alterem a lista.
+    pub fn unload(
+        &mut self,
+        memory: &mut GuestMemorySession,
+        processor: OverlayProcessor,
+        overlay_id: u32,
+    ) -> Result<(), OverlayRuntimeError> {
+        let index = self
+            .residents
+            .iter()
+            .position(|binding| binding.processor == processor && binding.overlay_id == overlay_id)
+            .ok_or(OverlayRuntimeError::OverlayNotResident {
+                processor,
+                overlay_id,
+            })?;
+        let binding = &self.residents[index];
+        let domain = guest_memory_domain(processor);
+        if memory.region_range(domain, binding.region_id) != Some(binding.guest_range) {
+            return Err(OverlayRuntimeError::RegionNotMapped {
+                processor,
+                overlay_id,
+            });
+        }
+
+        let backing = memory
+            .release_region(domain, binding.region_id)
+            .map_err(OverlayRuntimeError::GuestMemory)?;
+        drop(backing);
+        self.residents.remove(index);
+        Ok(())
+    }
+}
+
+fn guest_ranges_overlap(left: GuestAddressRange, right: GuestAddressRange) -> bool {
+    u64::from(left.start().get()) < right.end_exclusive()
+        && u64::from(right.start().get()) < left.end_exclusive()
 }
 
 struct PreparedOverlay<'a> {
@@ -892,11 +1090,11 @@ mod tests {
     use std::io::Cursor;
 
     use super::{
-        OverlayPreparationError, OverlayPreparationLimits, OverlayRuntimeError,
-        OverlaySourceResolutionError, PreparedOverlay, map_prepared_overlay,
-        map_prepared_overlay_in_session, map_resolved_cartridge_overlay_in_session,
-        replace_resolved_cartridge_overlay_in_session, resolve_overlay_sources,
-        stage_resolved_cartridge_overlay,
+        OverlayPreparationError, OverlayPreparationLimits, OverlayResidencyChange,
+        OverlayResidencyManager, OverlayRuntimeError, OverlaySourceResolutionError,
+        PreparedOverlay, map_prepared_overlay, map_prepared_overlay_in_session,
+        map_resolved_cartridge_overlay_in_session, replace_resolved_cartridge_overlay_in_session,
+        resolve_overlay_sources, stage_resolved_cartridge_overlay,
     };
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryMap, GuestMemorySession,
@@ -963,6 +1161,69 @@ mod tests {
         let header_crc = crc16_nintendo_ds(&image[..0x15E]);
         write_u16(&mut image, 0x15E, header_crc);
         image
+    }
+
+    fn staged_synthetic_overlay(
+        processor: OverlayProcessor,
+        overlay_id: u32,
+        linker_name: &str,
+    ) -> super::StagedCartridgeOverlay {
+        let processor_name = match processor {
+            OverlayProcessor::Arm9 => "ARM9",
+            OverlayProcessor::Arm7 => "ARM7",
+        };
+        let catalog_text = format!(
+            "ARKEON_OVERLAY_SOURCE_CATALOG\\t1\\n\\
+             upstream\\tpret/pokeplatinum\\n\\
+             revision\\t0000000000000000000000000000000000000000\\n\\
+             processor\\t{processor_name}\\n\\
+             section\\t0\\talpha\\t0\\n\\
+             section\\t1\\tbeta\\t0"
+        );
+        let catalog =
+            OverlaySourceCatalog::parse(&catalog_text).expect("catálogo sintético válido");
+        let map_text = format!(
+            "ARKEON_OVERLAY_ID_MAP\\t1\\n\\
+             upstream\\tpret/pokeplatinum\\n\\
+             revision\\t0000000000000000000000000000000000000000\\n\\
+             processor\\t{processor_name}\\n\\
+             binding\\t{overlay_id}\\t{linker_name}"
+        );
+        let map = OverlayIdMap::parse(&map_text, &catalog).expect("mapa sintético válido");
+
+        let mut rom = synthetic_overlay_rom();
+        write_u32(&mut rom, 0x210, overlay_id);
+        match processor {
+            OverlayProcessor::Arm9 => {
+                write_u32(&mut rom, 0x50, 0x210);
+                write_u32(&mut rom, 0x54, NDS_OVERLAY_ENTRY_SIZE as u32);
+                write_u32(&mut rom, 0x58, 0);
+                write_u32(&mut rom, 0x5C, 0);
+            }
+            OverlayProcessor::Arm7 => {
+                write_u32(&mut rom, 0x50, 0);
+                write_u32(&mut rom, 0x54, 0);
+                write_u32(&mut rom, 0x58, 0x210);
+                write_u32(&mut rom, 0x5C, NDS_OVERLAY_ENTRY_SIZE as u32);
+            }
+        }
+        let header_crc = crc16_nintendo_ds(&rom[..0x15E]);
+        write_u16(&mut rom, 0x15E, header_crc);
+
+        let mut nitro_fs = NitroFs::open(Cursor::new(rom)).expect("NitroFS sintético");
+        let table = match processor {
+            OverlayProcessor::Arm9 => nitro_fs.arm9_overlays(),
+            OverlayProcessor::Arm7 => nitro_fs.arm7_overlays(),
+        };
+        let resolution =
+            resolve_overlay_sources(&catalog, &map, table).expect("resolver tabela sintética");
+        let resolved = *resolution.overlays().first().expect("overlay resolvido");
+        stage_resolved_cartridge_overlay(
+            &mut nitro_fs,
+            &resolved,
+            OverlayPreparationLimits::new(16, 16, 8),
+        )
+        .expect("preparar overlay sintético")
     }
 
     fn overlay_catalog() -> OverlaySourceCatalog {
@@ -1109,6 +1370,108 @@ mod tests {
             .unmap_from_session(&mut memory)
             .expect("descarregar overlay resolvido");
         assert_eq!(returned, b"DATA\0\0\0\0");
+        assert_eq!(memory.allocated_bytes(), 0);
+    }
+
+    #[test]
+    fn residency_manager_replaces_overlays_sharing_a_processor_window() {
+        let mut manager = OverlayResidencyManager::new();
+        let mut memory = GuestMemorySession::new(16, 8);
+        let first = staged_synthetic_overlay(OverlayProcessor::Arm9, 5, "alpha");
+
+        assert_eq!(
+            manager.reside(&mut memory, first),
+            Ok(OverlayResidencyChange::Added {
+                processor: OverlayProcessor::Arm9,
+                overlay_id: 5,
+            })
+        );
+        let original_region = manager
+            .resident(OverlayProcessor::Arm9, 5)
+            .expect("primeiro overlay residente")
+            .region_id();
+
+        let second = staged_synthetic_overlay(OverlayProcessor::Arm9, 32, "beta");
+        assert_eq!(
+            manager.reside(&mut memory, second),
+            Ok(OverlayResidencyChange::Replaced {
+                processor: OverlayProcessor::Arm9,
+                previous_overlay_id: 5,
+                overlay_id: 32,
+            })
+        );
+        assert_eq!(manager.resident_count(), 1);
+        assert!(!manager.contains(OverlayProcessor::Arm9, 5));
+        let resident = manager
+            .resident(OverlayProcessor::Arm9, 32)
+            .expect("segundo overlay residente");
+        assert_eq!(resident.region_id(), original_region);
+        assert_eq!(resident.linker_name(), Some("beta"));
+        assert_eq!(memory.allocated_bytes(), 8);
+
+        let mut bytes = [0_u8; 8];
+        memory
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_0000),
+                &mut bytes,
+            )
+            .expect("ler conteúdo da janela residente");
+        assert_eq!(&bytes[..4], b"DATA");
+        assert_eq!(&bytes[4..], &[0; 4]);
+
+        manager
+            .unload(&mut memory, OverlayProcessor::Arm9, 32)
+            .expect("descarregar residente");
+        assert_eq!(manager.resident_count(), 0);
+        assert_eq!(memory.allocated_bytes(), 0);
+        assert_eq!(
+            manager.unload(&mut memory, OverlayProcessor::Arm9, 32),
+            Err(OverlayRuntimeError::OverlayNotResident {
+                processor: OverlayProcessor::Arm9,
+                overlay_id: 32,
+            })
+        );
+    }
+
+    #[test]
+    fn residency_manager_keeps_arm9_and_arm7_address_spaces_independent() {
+        let mut manager = OverlayResidencyManager::new();
+        let mut memory = GuestMemorySession::new(16, 8);
+
+        assert!(matches!(
+            manager.reside(
+                &mut memory,
+                staged_synthetic_overlay(OverlayProcessor::Arm9, 5, "alpha"),
+            ),
+            Ok(OverlayResidencyChange::Added { .. })
+        ));
+        assert!(matches!(
+            manager.reside(
+                &mut memory,
+                staged_synthetic_overlay(OverlayProcessor::Arm7, 5, "alpha"),
+            ),
+            Ok(OverlayResidencyChange::Added { .. })
+        ));
+
+        assert_eq!(manager.resident_count(), 2);
+        assert!(manager.contains(OverlayProcessor::Arm9, 5));
+        assert!(manager.contains(OverlayProcessor::Arm7, 5));
+        assert_eq!(memory.region_count(), 2);
+        assert_eq!(memory.allocated_bytes(), 16);
+
+        manager
+            .unload(&mut memory, OverlayProcessor::Arm9, 5)
+            .expect("liberar domínio ARM9");
+        assert!(!manager.contains(OverlayProcessor::Arm9, 5));
+        assert!(manager.contains(OverlayProcessor::Arm7, 5));
+        assert_eq!(memory.region_count(), 1);
+        assert_eq!(memory.allocated_bytes(), 8);
+
+        manager
+            .unload(&mut memory, OverlayProcessor::Arm7, 5)
+            .expect("liberar domínio ARM7");
+        assert_eq!(manager.resident_count(), 0);
         assert_eq!(memory.allocated_bytes(), 0);
     }
 
