@@ -610,12 +610,11 @@ impl GuestMemorySession {
             .ok_or(GuestMemoryError::UnknownRegionId {
                 region_id: region_id.get(),
             })?;
-        let size = usize::try_from(range.len()).map_err(|_| {
-            GuestMemoryError::AddressRangeOverflow {
+        let size =
+            usize::try_from(range.len()).map_err(|_| GuestMemoryError::AddressRangeOverflow {
                 start: range.start(),
                 length: range.len(),
-            }
-        })?;
+            })?;
         let backing = self
             .memory_for_domain_mut(domain)
             .unmap_owned_region(region_id)
@@ -634,7 +633,8 @@ impl GuestMemorySession {
         guest_address: GuestAddress,
         destination: &mut [u8],
     ) -> Result<(), GuestMemoryError> {
-        self.memory_for_domain(domain).read(guest_address, destination)
+        self.memory_for_domain(domain)
+            .read(guest_address, destination)
     }
 
     /// Copia bytes do chamador para uma região guest da sessão.
@@ -644,7 +644,8 @@ impl GuestMemorySession {
         guest_address: GuestAddress,
         source: &[u8],
     ) -> Result<(), GuestMemoryError> {
-        self.memory_for_domain_mut(domain).write(guest_address, source)
+        self.memory_for_domain_mut(domain)
+            .write(guest_address, source)
     }
 
     /// Lê uma palavra little-endian de 16 bits.
@@ -672,7 +673,8 @@ impl GuestMemorySession {
         guest_address: GuestAddress,
         value: u16,
     ) -> Result<(), GuestMemoryError> {
-        self.memory_for_domain_mut(domain).write_u16_le(guest_address, value)
+        self.memory_for_domain_mut(domain)
+            .write_u16_le(guest_address, value)
     }
 
     /// Escreve uma palavra little-endian de 32 bits.
@@ -682,7 +684,8 @@ impl GuestMemorySession {
         guest_address: GuestAddress,
         value: u32,
     ) -> Result<(), GuestMemoryError> {
-        self.memory_for_domain_mut(domain).write_u32_le(guest_address, value)
+        self.memory_for_domain_mut(domain)
+            .write_u32_le(guest_address, value)
     }
 
     /// Retorna o intervalo guest da região informada.
@@ -708,10 +711,7 @@ impl GuestMemorySession {
         }
     }
 
-    fn memory_for_domain_mut(
-        &mut self,
-        domain: GuestMemoryDomain,
-    ) -> &mut GuestMemoryMap<'static> {
+    fn memory_for_domain_mut(&mut self, domain: GuestMemoryDomain) -> &mut GuestMemoryMap<'static> {
         match domain {
             GuestMemoryDomain::Arm9 => &mut self.arm9_memory,
             GuestMemoryDomain::Arm7 => &mut self.arm7_memory,
@@ -754,25 +754,37 @@ mod tests {
         assert_eq!(session.region_count(), 1);
         assert_eq!(session.allocated_bytes(), 12);
         assert_eq!(
-            session.region_range(GuestMemoryDomain::Arm9, id).map(GuestAddressRange::len),
+            session
+                .region_range(GuestMemoryDomain::Arm9, id)
+                .map(GuestAddressRange::len),
             Some(12)
         );
 
         let mut zeroed = [0xFF_u8; 12];
         session
-            .read(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_3000), &mut zeroed)
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_3000),
+                &mut zeroed,
+            )
             .expect("ler região zerada");
         assert_eq!(zeroed, [0; 12]);
 
         session
-            .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_3004), 0xA1B2_C3D4)
+            .write_u32_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_3004),
+                0xA1B2_C3D4,
+            )
             .expect("escrever palavra na sessão");
         assert_eq!(
             session.read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_3004)),
             Ok(0xA1B2_C3D4)
         );
 
-        let backing = session.release_region(GuestMemoryDomain::Arm9, id).expect("liberar região");
+        let backing = session
+            .release_region(GuestMemoryDomain::Arm9, id)
+            .expect("liberar região");
         assert_eq!(backing.len(), 12);
         assert_eq!(&backing[4..8], &[0xD4, 0xC3, 0xB2, 0xA1]);
         assert_eq!(session.region_count(), 0);
@@ -839,19 +851,35 @@ mod tests {
             .expect("alocar região ARM7");
 
         session
-            .write(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_0000), &[0xA9; 4])
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_0000),
+                &[0xA9; 4],
+            )
             .expect("escrever no espaço ARM9");
         session
-            .write(GuestMemoryDomain::Arm7, GuestAddress::new(0x0200_0000), &[0xA7; 4])
+            .write(
+                GuestMemoryDomain::Arm7,
+                GuestAddress::new(0x0200_0000),
+                &[0xA7; 4],
+            )
             .expect("escrever no espaço ARM7");
 
         let mut arm9 = [0_u8; 4];
         let mut arm7 = [0_u8; 4];
         session
-            .read(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_0000), &mut arm9)
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_0000),
+                &mut arm9,
+            )
             .expect("ler espaço ARM9");
         session
-            .read(GuestMemoryDomain::Arm7, GuestAddress::new(0x0200_0000), &mut arm7)
+            .read(
+                GuestMemoryDomain::Arm7,
+                GuestAddress::new(0x0200_0000),
+                &mut arm7,
+            )
             .expect("ler espaço ARM7");
 
         assert_eq!(arm9, [0xA9; 4]);
@@ -859,11 +887,15 @@ mod tests {
         assert_eq!(session.allocated_bytes(), 8);
         assert_eq!(session.region_count(), 2);
         assert_eq!(
-            session.region_range(GuestMemoryDomain::Arm9, arm9_id).map(GuestAddressRange::len),
+            session
+                .region_range(GuestMemoryDomain::Arm9, arm9_id)
+                .map(GuestAddressRange::len),
             Some(4)
         );
         assert_eq!(
-            session.region_range(GuestMemoryDomain::Arm7, arm7_id).map(GuestAddressRange::len),
+            session
+                .region_range(GuestMemoryDomain::Arm7, arm7_id)
+                .map(GuestAddressRange::len),
             Some(4)
         );
     }
