@@ -1173,21 +1173,21 @@ mod tests {
             OverlayProcessor::Arm7 => "ARM7",
         };
         let catalog_text = format!(
-            "ARKEON_OVERLAY_SOURCE_CATALOG\\t1\\n\\
-             upstream\\tpret/pokeplatinum\\n\\
-             revision\\t0000000000000000000000000000000000000000\\n\\
-             processor\\t{processor_name}\\n\\
-             section\\t0\\talpha\\t0\\n\\
-             section\\t1\\tbeta\\t0"
+            "ARKEON_OVERLAY_SOURCE_CATALOG\t1\n\\
+             upstream\tpret/pokeplatinum\n\\
+             revision\t0000000000000000000000000000000000000000\n\\
+             processor\t{processor_name}\n\\
+             section\t0\talpha\t0\n\\
+             section\t1\tbeta\t0"
         );
         let catalog =
             OverlaySourceCatalog::parse(&catalog_text).expect("catálogo sintético válido");
         let map_text = format!(
-            "ARKEON_OVERLAY_ID_MAP\\t1\\n\\
-             upstream\\tpret/pokeplatinum\\n\\
-             revision\\t0000000000000000000000000000000000000000\\n\\
-             processor\\t{processor_name}\\n\\
-             binding\\t{overlay_id}\\t{linker_name}"
+            "ARKEON_OVERLAY_ID_MAP\t1\n\\
+             upstream\tpret/pokeplatinum\n\\
+             revision\t0000000000000000000000000000000000000000\n\\
+             processor\t{processor_name}\n\\
+             binding\t{overlay_id}\t{linker_name}"
         );
         let map = OverlayIdMap::parse(&map_text, &catalog).expect("mapa sintético válido");
 
