@@ -23,7 +23,6 @@ pub const MOD_STAGING_DIRECTORY: &str = ".staging";
 
 static NEXT_STAGING_ID: AtomicU64 = AtomicU64::new(1);
 
-
 /// Diretório temporário do sistema usado somente para preparar um ZIP antes
 /// de delegar a troca à rotina transacional de atualização por pasta.
 struct TemporaryArchiveDirectory(PathBuf);
@@ -640,10 +639,15 @@ impl ModManager {
         if metadata.file_type().is_symlink() || !metadata.is_file() {
             return Err(ModManagerError::UnsafeEntry(source_requested.to_path_buf()));
         }
-        let source = fs::canonicalize(source_requested)
-            .map_err(|error| io_error("canonicalizar ZIP da atualização", source_requested, error))?;
+        let source = fs::canonicalize(source_requested).map_err(|error| {
+            io_error("canonicalizar ZIP da atualização", source_requested, error)
+        })?;
         if source.starts_with(&self.root) {
             return Err(ModManagerError::SourceOverlapsStore(source));
+        }
+
+        if !self.scan()?.iter().any(|installed| installed.id == id) {
+            return Err(ModManagerError::ModNotFound(id.to_owned()));
         }
 
         let temporary = TemporaryArchiveDirectory::create().map_err(|error| {
@@ -1406,8 +1410,7 @@ mod tests {
 
         let file = fs::File::create(path).unwrap();
         let mut writer = ZipWriter::new(file);
-        let options =
-            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         for (name, bytes) in entries {
             writer.start_file(*name, options).unwrap();
             writer.write_all(bytes).unwrap();
@@ -1509,7 +1512,10 @@ mod tests {
         let archive_path = package.path().join("invalid.zip");
         initial_source.write("arkeon.mod", b"name = Stable ZIP\npriority = 5\n");
         initial_source.write("a/0/0/0", b"previous-zip-override");
-        write_zip(&archive_path, &[("arkeon.mod", b"priority = not-an-integer\n")]);
+        write_zip(
+            &archive_path,
+            &[("arkeon.mod", b"priority = not-an-integer\n")],
+        );
 
         let manager = ModManager::open(profile.path()).unwrap();
         let mut vfs = DataVfs::empty();
