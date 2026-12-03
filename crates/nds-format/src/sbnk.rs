@@ -1142,7 +1142,7 @@ mod tests {
     #[test]
     fn rejects_truncated_data_header_table_and_excessive_count() {
         let mut bytes = make_sbnk(&[]);
-        bytes.truncate(SBNK_HEADER_SIZE + 8 + DATA_RESERVED_SIZE + 3);
+        bytes.truncate(SBNK_HEADER_SIZE + 8 + DATA_FIXED_PAYLOAD_SIZE - 1);
         let file_size = u32::try_from(bytes.len()).unwrap();
         let section_size = u32::try_from(bytes.len() - SBNK_HEADER_SIZE).unwrap();
         put_u32(&mut bytes, 8, file_size);
