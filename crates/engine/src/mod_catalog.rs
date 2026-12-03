@@ -501,7 +501,8 @@ mod tests {
             region: PlatinumRegion::France,
             revision: 0,
         });
-        let validated = catalog(vec![item]).validate().expect("contrato válido");
+        let source = catalog(vec![item]);
+        let validated = source.validate().expect("contrato válido");
 
         let unsupported_pair = PlatinumIdentity {
             region: PlatinumRegion::UnitedStates,
