@@ -188,19 +188,18 @@ impl ModCatalog {
                     "use uma versão SemVer válida no formato major.minor.patch",
                 ));
             }
-            if let Some(description) = &entry.description {
-                if description.is_empty()
+            if let Some(description) = &entry.description
+                && (description.is_empty()
                     || description.chars().count() > 512
                     || description.chars().any(|character| {
                         character.is_control() && character != '\n' && character != '\t'
-                    })
-                {
-                    return Err(invalid_field(
-                        &entry.id,
-                        "description",
-                        "a descrição deve ter de 1 a 512 caracteres sem controles",
-                    ));
-                }
+                    }))
+            {
+                return Err(invalid_field(
+                    &entry.id,
+                    "description",
+                    "a descrição deve ter de 1 a 512 caracteres sem controles",
+                ));
             }
             if entry.compatibility.builds.is_empty() {
                 return Err(invalid_field(
@@ -324,10 +323,10 @@ fn is_valid_semver(value: &str) -> bool {
         None => (value, None),
     };
 
-    if let Some(build) = build {
-        if !is_valid_identifier_list(build, false) {
-            return false;
-        }
+    if let Some(build) = build
+        && !is_valid_identifier_list(build, false)
+    {
+        return false;
     }
 
     let (core, prerelease) = match version.split_once('-') {
