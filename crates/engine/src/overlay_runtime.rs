@@ -374,8 +374,7 @@ fn map_prepared_overlay_in_session(
 #[cfg(test)]
 mod tests {
     use super::{
-        OverlayRuntimeError, PreparedOverlay, map_prepared_overlay,
-        map_prepared_overlay_in_session,
+        OverlayRuntimeError, PreparedOverlay, map_prepared_overlay, map_prepared_overlay_in_session,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryMap, GuestMemorySession};
     use arkeon_cartridge::{NdsOverlayEntry, OverlayProcessor};
@@ -438,11 +437,9 @@ mod tests {
     fn session_mapping_owns_overlay_bytes_until_binding_is_released() {
         let expected = [1_u8, 2, 3, 4, 0, 0, 0, 0];
         let mut session = GuestMemorySession::new(32, 16);
-        let binding = map_prepared_overlay_in_session(
-            &mut session,
-            prepared(&expected, Some(0..4), false),
-        )
-        .expect("mapear overlay na memória da sessão");
+        let binding =
+            map_prepared_overlay_in_session(&mut session, prepared(&expected, Some(0..4), false))
+                .expect("mapear overlay na memória da sessão");
 
         assert_eq!(session.allocated_bytes(), expected.len());
         assert_eq!(session.region_count(), 1);
@@ -465,10 +462,7 @@ mod tests {
         let expected = [1_u8, 2, 3, 4, 0, 0, 0, 0];
         let mut session = GuestMemorySession::new(4, 4);
         assert!(matches!(
-            map_prepared_overlay_in_session(
-                &mut session,
-                prepared(&expected, None, false),
-            ),
+            map_prepared_overlay_in_session(&mut session, prepared(&expected, None, false),),
             Err(OverlayRuntimeError::GuestMemory(
                 crate::guest_memory::GuestMemoryError::RegionTooLarge {
                     requested: 8,

@@ -193,10 +193,7 @@ impl Display for GuestMemoryError {
             Self::AllocationFailed => {
                 formatter.write_str("não foi possível reservar memória guest")
             }
-            Self::RegionTooLarge {
-                requested,
-                maximum,
-            } => write!(
+            Self::RegionTooLarge { requested, maximum } => write!(
                 formatter,
                 "região guest solicita {requested} bytes; limite por região {maximum}"
             ),
@@ -528,7 +525,6 @@ impl<'a> GuestMemoryMap<'a> {
     }
 }
 
-
 /// Limites explícitos de uma memória guest pertencente a uma sessão.
 pub struct GuestMemorySession {
     memory: GuestMemoryMap<'static>,
@@ -568,14 +564,13 @@ impl GuestMemorySession {
                 maximum: self.maximum_region_bytes,
             });
         }
-        let next_total = self
-            .allocated_bytes
-            .checked_add(length)
-            .ok_or(GuestMemoryError::SessionCapacityExceeded {
+        let next_total = self.allocated_bytes.checked_add(length).ok_or(
+            GuestMemoryError::SessionCapacityExceeded {
                 requested: length,
                 allocated: self.allocated_bytes,
                 maximum: self.maximum_total_bytes,
-            })?;
+            },
+        )?;
         if next_total > self.maximum_total_bytes {
             return Err(GuestMemoryError::SessionCapacityExceeded {
                 requested: length,
@@ -594,24 +589,23 @@ impl GuestMemorySession {
         &mut self,
         region_id: GuestMemoryRegionId,
     ) -> Result<Vec<u8>, GuestMemoryError> {
-        let range = self
-            .memory
-            .region_range(region_id)
-            .ok_or(GuestMemoryError::UnknownRegionId {
-                region_id: region_id.get(),
-            })?;
-        let size = usize::try_from(range.len()).map_err(|_| {
-            GuestMemoryError::AddressRangeOverflow {
+        let range =
+            self.memory
+                .region_range(region_id)
+                .ok_or(GuestMemoryError::UnknownRegionId {
+                    region_id: region_id.get(),
+                })?;
+        let size =
+            usize::try_from(range.len()).map_err(|_| GuestMemoryError::AddressRangeOverflow {
                 start: range.start(),
                 length: range.len(),
-            }
-        })?;
-        let backing = self
-            .memory
-            .unmap_owned_region(region_id)
-            .ok_or(GuestMemoryError::UnknownRegionId {
-                region_id: region_id.get(),
             })?;
+        let backing =
+            self.memory
+                .unmap_owned_region(region_id)
+                .ok_or(GuestMemoryError::UnknownRegionId {
+                    region_id: region_id.get(),
+                })?;
         debug_assert!(self.allocated_bytes >= size);
         self.allocated_bytes -= size;
         Ok(backing)
@@ -774,11 +768,15 @@ mod tests {
         ));
         assert_eq!(
             session.release_region(GuestMemoryRegionId(u64::MAX)),
-            Err(GuestMemoryError::UnknownRegionId { region_id: u64::MAX })
+            Err(GuestMemoryError::UnknownRegionId {
+                region_id: u64::MAX
+            })
         );
         assert_eq!(session.allocated_bytes(), 8);
         assert_eq!(session.region_count(), 1);
-        let _ = session.release_region(id).expect("liberar região conhecida");
+        let _ = session
+            .release_region(id)
+            .expect("liberar região conhecida");
     }
 
     #[test]
