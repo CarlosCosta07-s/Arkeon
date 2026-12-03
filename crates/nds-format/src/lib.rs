@@ -19,6 +19,7 @@ mod overlay;
 mod rle;
 mod sdat;
 mod sdat_metadata;
+mod sbnk;
 mod swar;
 mod swav;
 
@@ -51,6 +52,10 @@ pub use overlay::{
 };
 pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, SdatResourceKind};
+pub use sbnk::{
+    MAX_SBNK_INSTRUMENTS, SbnkError, SbnkFile, SbnkInstrument, SbnkInstrumentEntry,
+    SbnkInstrumentType, SbnkNoteInfo, SbnkNoteRegion,
+};
 pub use sdat_metadata::{
     SdatInfo, SdatInfoEntry, SdatInfoTable, SdatMetadataError, SdatRecordKind,
     SdatSequenceArchiveSymbol, SdatSymbolEntry, SdatSymbolTable, SdatSymbols,
