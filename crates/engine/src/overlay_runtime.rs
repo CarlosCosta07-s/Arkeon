@@ -1204,15 +1204,10 @@ mod tests {
         image
     }
 
-    fn staged_synthetic_overlay(
-        overlay_id: u32,
-        linker_name: &str,
-    ) -> super::StagedCartridgeOverlay {
+    fn staged_synthetic_overlay(overlay_id: u32) -> super::StagedCartridgeOverlay {
         let catalog = overlay_catalog();
-        let map_text = format!(
-            "ARKEON_OVERLAY_ID_MAP\t1\nupstream\tpret/pokeplatinum\nrevision\t0000000000000000000000000000000000000000\nprocessor\tARM9\nbinding\t{overlay_id}\t{linker_name}"
-        );
-        let map = OverlayIdMap::parse(&map_text, &catalog).expect("mapa sintético válido");
+        let map_text = "ARKEON_OVERLAY_ID_MAP\\t1\\nupstream\\tpret/pokeplatinum\\nrevision\\t0000000000000000000000000000000000000000\\nprocessor\\tARM9\\nbinding\\t5\\talpha\\nbinding\\t32\\tbeta";
+        let map = OverlayIdMap::parse(map_text, &catalog).expect("mapa sintético válido");
 
         let mut rom = synthetic_overlay_rom();
         write_u32(&mut rom, 0x210, overlay_id);
@@ -1416,7 +1411,7 @@ mod tests {
     fn residency_manager_replaces_overlays_sharing_a_processor_window() {
         let mut manager = OverlayResidencyManager::new();
         let mut memory = GuestMemorySession::new(16, 8);
-        let first = staged_synthetic_overlay(5, "alpha");
+        let first = staged_synthetic_overlay(5);
 
         assert_eq!(
             manager.reside(&mut memory, first),
@@ -1430,7 +1425,7 @@ mod tests {
             .expect("primeiro overlay residente")
             .region_id();
 
-        let second = staged_synthetic_overlay(32, "beta");
+        let second = staged_synthetic_overlay(32);
         assert_eq!(
             manager.reside(&mut memory, second),
             Ok(OverlayResidencyChange::Replaced {
@@ -1479,7 +1474,7 @@ mod tests {
         let mut memory = GuestMemorySession::new(16, 8);
 
         assert!(matches!(
-            manager.reside(&mut memory, staged_synthetic_overlay(5, "alpha")),
+            manager.reside(&mut memory, staged_synthetic_overlay(5)),
             Ok(OverlayResidencyChange::Added { .. })
         ));
         let arm7_staged = staged_synthetic_image(OverlayProcessor::Arm7, 5);
