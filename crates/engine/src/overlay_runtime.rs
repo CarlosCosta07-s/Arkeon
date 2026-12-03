@@ -1451,16 +1451,18 @@ mod tests {
             Some(5)
         );
         assert_eq!(
-            manager.resident_at(
-                OverlayProcessor::Arm9,
-                GuestAddress::new(0x0200_0007)
-            ).map(|binding| binding.overlay_id()),
+            manager
+                .resident_at(
+                    OverlayProcessor::Arm9,
+                    GuestAddress::new(0x0200_0007),
+                )
+                .map(|binding| binding.overlay_id()),
             Some(5)
         );
         assert_eq!(
             manager.resident_at(
                 OverlayProcessor::Arm9,
-                GuestAddress::new(0x0200_0008)
+                GuestAddress::new(0x0200_0008),
             ),
             None
         );
