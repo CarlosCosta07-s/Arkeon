@@ -1090,14 +1090,7 @@ fn parse_update_backup_name(name: &str) -> Option<(bool, String, String, String)
 }
 
 fn validate_mod_id(id: &str) -> Result<(), ModManagerError> {
-    let bytes = id.as_bytes();
-    let valid_first = bytes
-        .first()
-        .is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit());
-    let valid_rest = bytes.iter().all(|byte| {
-        byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-' || *byte == b'_'
-    });
-    if bytes.is_empty() || bytes.len() > 64 || !valid_first || !valid_rest {
+    if !crate::mod_catalog::is_valid_mod_id(id) {
         return Err(ModManagerError::InvalidModId(id.to_owned()));
     }
     Ok(())

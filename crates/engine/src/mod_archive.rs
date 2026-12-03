@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use zip::read::ZipFile;
 use zip::{CompressionMethod, ZipArchive};
 
-const MAX_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_ENTRIES: usize = 8_192;
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
