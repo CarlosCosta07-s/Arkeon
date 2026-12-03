@@ -40,7 +40,7 @@ impl SdatBlockKind {
 
     const fn minimum_size(self) -> usize {
         match self {
-            Self::Symbols | Self::Information => 0x28,
+            Self::Symbols | Self::Information => 0x40,
             Self::FileAllocation | Self::Files => FAT_HEADER_SIZE,
         }
     }
@@ -768,10 +768,10 @@ mod tests {
     }
 
     fn make_sdat(with_symbols: bool) -> Vec<u8> {
-        let symbol_size = if with_symbols { 0x28 } else { 0 };
+        let symbol_size = if with_symbols { 0x40 } else { 0 };
         let symbol_offset = if with_symbols { SDAT_HEADER_SIZE } else { 0 };
         let info_offset = SDAT_HEADER_SIZE + symbol_size;
-        let info_size = 0x28;
+        let info_size = 0x40;
         let fat_offset = info_offset + info_size;
         let fat_size = FAT_HEADER_SIZE + 2 * FAT_ENTRY_SIZE;
         let files_offset = fat_offset + fat_size;
