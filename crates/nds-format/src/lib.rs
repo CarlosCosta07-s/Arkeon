@@ -117,20 +117,29 @@ pub enum HeaderError {
     EmptyProgramRegion(&'static str),
     /// A região carregada em memória pelo programa ARM9/ARM7 excede o espaço de endereçamento.
     ProgramAddressRangeOverflow {
+        /// Identifica qual programa declarou a região inválida.
         region: &'static str,
+        /// Endereço inicial declarado para a região carregada.
         load_address: u32,
+        /// Comprimento da região em bytes.
         size: u32,
     },
     /// O ponto de entrada não pertence à imagem carregada pelo respectivo processador.
     InvalidProgramEntryPoint {
+        /// Identifica qual programa declarou o ponto de entrada.
         region: &'static str,
+        /// Endereço de entrada ARM/Thumb declarado no cabeçalho.
         entry_address: u32,
+        /// Endereço inicial declarado para a imagem carregada.
         load_address: u32,
+        /// Comprimento da imagem carregada em bytes.
         size: u32,
     },
     /// Duas regiões físicas distintas do cartucho ocupam os mesmos bytes.
     OverlappingImageRegions {
+        /// Nome da primeira região física sobreposta.
         first: &'static str,
+        /// Nome da segunda região física sobreposta.
         second: &'static str,
     },
 }
