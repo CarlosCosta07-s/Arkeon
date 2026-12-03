@@ -1,0 +1,747 @@
+//! Execução inicial de SSEQ em uma linha do tempo determinística.
+//!
+//! O módulo transforma os comandos estruturais já validados em eventos por
+//! trilha. Não sintetiza samples nem substitui o driver de som do Nintendo DS.
+//! Comandos cuja semântica ainda não foi confirmada são recusados explicitamente.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use crate::{
+    SseqCommandKind, SseqError, SseqFile, SseqParameter, SseqVariableOperation,
+};
+
+/// Quantidade de identificadores de trilha disponíveis no formato suportado.
+pub const SSEQ_TRACK_COUNT: usize = 16;
+
+/// Limites defensivos para a execução de uma sequência SSEQ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SseqRunLimits {
+    /// Máximo de comandos executados entre todas as trilhas.
+    pub max_command_steps: usize,
+    /// Máximo de eventos de saída (notas, programas e parâmetros).
+    pub max_events: usize,
+    /// Profundidade máxima da pilha de chamadas por trilha.
+    pub max_call_depth: usize,
+}
+
+impl Default for SseqRunLimits {
+    fn default() -> Self {
+        Self {
+            max_command_steps: 1_000_000,
+            max_events: 100_000,
+            max_call_depth: 64,
+        }
+    }
+}
+
+/// Erro encontrado durante a execução de uma sequência SSEQ.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SseqTimelineError {
+    /// Um comando da trilha não pôde ser decodificado.
+    Decode {
+        /// Identificador da trilha que continha o comando.
+        track: u8,
+        /// Erro retornado pelo decodificador estrutural.
+        source: SseqError,
+    },
+    /// A sequência excedeu o limite global de comandos.
+    CommandLimitExceeded {
+        /// Limite configurado.
+        limit: usize,
+    },
+    /// A sequência excedeu o limite de eventos.
+    EventLimitExceeded {
+        /// Limite configurado.
+        limit: usize,
+    },
+    /// Uma trilha excedeu a profundidade máxima de chamadas.
+    CallStackLimitExceeded {
+        /// Identificador da trilha.
+        track: u8,
+        /// Profundidade máxima configurada.
+        limit: usize,
+    },
+    /// O comando OpenTrack informou um identificador fora de 0 a 15.
+    InvalidTrackId {
+        /// Identificador informado no comando.
+        track: u8,
+    },
+    /// OpenTrack tentou iniciar novamente uma trilha que ainda está ativa.
+    TrackAlreadyActive {
+        /// Identificador da trilha.
+        track: u8,
+    },
+    /// O incremento do relógio da trilha excederia u64.
+    TickOverflow {
+        /// Identificador da trilha.
+        track: u8,
+    },
+    /// O comando exige semântica ainda não implementada/confirmada.
+    UnsupportedCommand {
+        /// Identificador da trilha.
+        track: u8,
+        /// Offset relativo do comando.
+        offset: usize,
+        /// Nome do comando que não pode ser executado com segurança.
+        command: &'static str,
+    },
+}
+
+impl Display for SseqTimelineError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Decode { track, source } => {
+                write!(formatter, "falha ao decodificar SSEQ na trilha {track}: {source}")
+            }
+            Self::CommandLimitExceeded { limit } => {
+                write!(formatter, "execução SSEQ excedeu o limite de {limit} comandos")
+            }
+            Self::EventLimitExceeded { limit } => {
+                write!(formatter, "execução SSEQ excedeu o limite de {limit} eventos")
+            }
+            Self::CallStackLimitExceeded { track, limit } => write!(
+                formatter,
+                "pilha de chamadas da trilha {track} excedeu a profundidade {limit}"
+            ),
+            Self::InvalidTrackId { track } => {
+                write!(formatter, "identificador de trilha SSEQ inválido: {track}")
+            }
+            Self::TrackAlreadyActive { track } => {
+                write!(formatter, "trilha SSEQ {track} já está ativa")
+            }
+            Self::TickOverflow { track } => {
+                write!(formatter, "relógio da trilha SSEQ {track} excedeu u64")
+            }
+            Self::UnsupportedCommand {
+                track,
+                offset,
+                command,
+            } => write!(
+                formatter,
+                "comando SSEQ {command} na trilha {track}, offset {offset:#x}, ainda não pode ser executado"
+            ),
+        }
+    }
+}
+
+impl Error for SseqTimelineError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Decode { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
+/// Evento ordenado produzido pela execução de uma sequência.
+///
+/// Os tempos são ticks SSEQ, não frames de áudio ou milissegundos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SseqTimelineEvent {
+    /// Nota iniciada por uma trilha.
+    Note {
+        /// Tick em que a nota começa.
+        tick: u64,
+        /// Trilha que iniciou a nota.
+        track: u8,
+        /// Tecla MIDI original (0–127).
+        key: u8,
+        /// Velocidade original da nota.
+        velocity: u8,
+        /// Duração codificada no comando, em ticks.
+        duration: u32,
+        /// Banco selecionado pelo último comando Program.
+        bank_id: u32,
+        /// Instrumento selecionado pelo último comando Program.
+        instrument_id: u8,
+        /// Volume atual da trilha.
+        volume: i16,
+        /// Volume principal atual.
+        main_volume: i16,
+        /// Pan atual da trilha.
+        pan: i16,
+        /// Transposição atual em semitons.
+        transpose: i16,
+    },
+    /// Mudança de banco/programa.
+    Program {
+        /// Tick da mudança.
+        tick: u64,
+        /// Trilha que selecionou o programa.
+        track: u8,
+        /// Banco selecionado.
+        bank_id: u32,
+        /// Instrumento selecionado.
+        instrument_id: u8,
+    },
+    /// Mudança de parâmetro preservada para o mixer ou serviço seguinte.
+    Parameter {
+        /// Tick da mudança.
+        tick: u64,
+        /// Trilha que alterou o parâmetro.
+        track: u8,
+        /// Parâmetro SSEQ alterado.
+        parameter: SseqParameter,
+        /// Valor bruto decodificado.
+        value: i16,
+    },
+}
+
+/// Linha do tempo produzida a partir de uma sequência SSEQ.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SseqTimeline {
+    events: Vec<SseqTimelineEvent>,
+    command_steps: usize,
+    tracks_started: u8,
+    duration_ticks: u64,
+}
+
+impl SseqTimeline {
+    /// Executa a sequência a partir da trilha zero e produz eventos em ordem temporal.
+    ///
+    /// Trilhas independentes são agendadas pelo menor tick atual; empates são
+    /// resolvidos pelo identificador da trilha. Saltos para frente são
+    /// incondicionais. Cada destino de salto para trás é executado uma vez por
+    /// trilha, e Call/Return usam uma pilha de retorno limitada.
+    ///
+    /// Notas avançam o relógio pelo comprimento informado quando NoteWait está
+    /// ativo (o padrão); Wait sempre avança. O limite global de comandos protege
+    /// contra sequências com saltos sem progresso temporal.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro para comandos truncados/desconhecidos, limites excedidos,
+    /// trilhas inválidas ou comandos cuja semântica de execução ainda não foi
+    /// confirmada. Variáveis/comparações e loops permanecem fora desta etapa.
+    pub fn run(
+        sequence: SseqFile<'_>,
+        limits: SseqRunLimits,
+    ) -> Result<Self, SseqTimelineError> {
+        let mut tracks: [Option<TrackState>; SSEQ_TRACK_COUNT] =
+            std::array::from_fn(|_| None);
+        tracks[0] = Some(TrackState::new(0));
+        let mut allocated_tracks = u16::MAX;
+        let mut events = Vec::new();
+        let mut command_steps = 0_usize;
+        let mut tracks_started = 1_u8;
+
+        loop {
+            let next_track = tracks
+                .iter()
+                .enumerate()
+                .filter_map(|(track_id, state)| {
+                    state
+                        .as_ref()
+                        .filter(|track| track.active)
+                        .map(|track| (track.tick, track_id))
+                })
+                .min()
+                .map(|(_, track_id)| track_id);
+
+            let Some(track_index) = next_track else {
+                break;
+            };
+
+            if command_steps >= limits.max_command_steps {
+                return Err(SseqTimelineError::CommandLimitExceeded {
+                    limit: limits.max_command_steps,
+                });
+            }
+
+            let track_id = track_index as u8;
+            let command = {
+                let Some(track) = tracks[track_index].as_mut() else {
+                    continue;
+                };
+                let command = sequence
+                    .decode_command(track.offset)
+                    .map_err(|source| SseqTimelineError::Decode {
+                        track: track_id,
+                        source,
+                    })?;
+                track.offset = command.next_offset();
+                command
+            };
+            command_steps += 1;
+
+            match command.kind() {
+                SseqCommandKind::Note {
+                    key,
+                    velocity,
+                    duration,
+                } => {
+                    if events.len() >= limits.max_events {
+                        return Err(SseqTimelineError::EventLimitExceeded {
+                            limit: limits.max_events,
+                        });
+                    }
+                    let Some(track) = tracks[track_index].as_mut() else {
+                        continue;
+                    };
+                    events.push(SseqTimelineEvent::Note {
+                        tick: track.tick,
+                        track: track_id,
+                        key,
+                        velocity,
+                        duration,
+                        bank_id: track.bank_id,
+                        instrument_id: track.instrument_id,
+                        volume: track.volume,
+                        main_volume: track.main_volume,
+                        pan: track.pan,
+                        transpose: track.transpose,
+                    });
+                    if track.note_wait {
+                        track.tick = track.tick.checked_add(u64::from(duration)).ok_or(
+                            SseqTimelineError::TickOverflow { track: track_id },
+                        )?;
+                    }
+                }
+                SseqCommandKind::Wait { duration } => {
+                    let Some(track) = tracks[track_index].as_mut() else {
+                        continue;
+                    };
+                    track.tick = track.tick.checked_add(u64::from(duration)).ok_or(
+                        SseqTimelineError::TickOverflow { track: track_id },
+                    )?;
+                }
+                SseqCommandKind::Program {
+                    bank_id,
+                    instrument_id,
+                } => {
+                    if events.len() >= limits.max_events {
+                        return Err(SseqTimelineError::EventLimitExceeded {
+                            limit: limits.max_events,
+                        });
+                    }
+                    let Some(track) = tracks[track_index].as_mut() else {
+                        continue;
+                    };
+                    track.bank_id = bank_id;
+                    track.instrument_id = instrument_id;
+                    events.push(SseqTimelineEvent::Program {
+                        tick: track.tick,
+                        track: track_id,
+                        bank_id,
+                        instrument_id,
+                    });
+                }
+                SseqCommandKind::OpenTrack { track, target } => {
+                    let child_index = usize::from(track);
+                    if child_index >= SSEQ_TRACK_COUNT {
+                        return Err(SseqTimelineError::InvalidTrackId { track });
+                    }
+                    if allocated_tracks & (1_u16 << child_index) != 0 {
+                        if tracks[child_index]
+                            .as_ref()
+                            .is_some_and(|child| child.active)
+                        {
+                            return Err(SseqTimelineError::TrackAlreadyActive { track });
+                        }
+                        tracks[child_index] = Some(TrackState::new(target as usize));
+                        tracks_started = tracks_started.saturating_add(1);
+                    }
+                }
+                SseqCommandKind::Jump { target } => {
+                    let Some(track) = tracks[track_index].as_mut() else {
+                        continue;
+                    };
+                    let target_offset = target as usize;
+                    if target_offset < command.offset()
+                        && !track.backward_jumps.contains(&target_offset)
+                    {
+                        track.backward_jumps.push(target_offset);
+                        track.offset = target_offset;
+                    } else if target_offset >= command.offset() {
+                        track.offset = target_offset;
+                    }
+                }
+                SseqCommandKind::Call { target } => {
+                    let Some(track) = tracks[track_index].as_mut() else {
+                        continue;
+                    };
+                    if track.call_stack.len() >= limits.max_call_depth {
+                        return Err(SseqTimelineError::CallStackLimitExceeded {
+                            track: track_id,
+                            limit: limits.max_call_depth,
+                        });
+                    }
+                    track.call_stack.push(command.next_offset());
+                    track.offset = target as usize;
+                }
+                SseqCommandKind::Return => {
+                    let Some(track) = tracks[track_index].as_mut() else {
+                        continue;
+                    };
+                    if let Some(return_offset) = track.call_stack.pop() {
+                        track.offset = return_offset;
+                    } else {
+                        track.active = false;
+                    }
+                }
+                SseqCommandKind::Parameter { parameter, value } => {
+                    if parameter == SseqParameter::LoopStart {
+                        return Err(SseqTimelineError::UnsupportedCommand {
+                            track: track_id,
+                            offset: command.offset(),
+                            command: "LoopStart",
+                        });
+                    }
+                    if events.len() >= limits.max_events {
+                        return Err(SseqTimelineError::EventLimitExceeded {
+                            limit: limits.max_events,
+                        });
+                    }
+                    let Some(track) = tracks[track_index].as_mut() else {
+                        continue;
+                    };
+                    match parameter {
+                        SseqParameter::Pan => track.pan = value,
+                        SseqParameter::Volume => track.volume = value,
+                        SseqParameter::MainVolume => track.main_volume = value,
+                        SseqParameter::Transpose => track.transpose = value,
+                        SseqParameter::NoteWait => track.note_wait = value != 0,
+                        _ => {}
+                    }
+                    events.push(SseqTimelineEvent::Parameter {
+                        tick: track.tick,
+                        track: track_id,
+                        parameter,
+                        value,
+                    });
+                }
+                SseqCommandKind::AllocateTracks { mask } => {
+                    allocated_tracks = mask;
+                }
+                SseqCommandKind::End => {
+                    if let Some(track) = tracks[track_index].as_mut() {
+                        track.active = false;
+                    }
+                }
+                SseqCommandKind::Variable {
+                    operation,
+                    variable: _,
+                    value: _,
+                } => {
+                    let command_name = match operation {
+                        SseqVariableOperation::Random => "RandomVariable",
+                        _ => "Variable",
+                    };
+                    return Err(SseqTimelineError::UnsupportedCommand {
+                        track: track_id,
+                        offset: command.offset(),
+                        command: command_name,
+                    });
+                }
+                SseqCommandKind::Compare { .. } => {
+                    return Err(SseqTimelineError::UnsupportedCommand {
+                        track: track_id,
+                        offset: command.offset(),
+                        command: "Compare",
+                    });
+                }
+                SseqCommandKind::LoopEnd => {
+                    return Err(SseqTimelineError::UnsupportedCommand {
+                        track: track_id,
+                        offset: command.offset(),
+                        command: "LoopEnd",
+                    });
+                }
+            }
+        }
+
+        let track_duration = tracks
+            .iter()
+            .filter_map(Option::as_ref)
+            .map(|track| track.tick)
+            .max()
+            .unwrap_or(0);
+        let note_duration = events
+            .iter()
+            .filter_map(|event| match event {
+                SseqTimelineEvent::Note {
+                    tick, duration, ..
+                } => tick.checked_add(u64::from(*duration)),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+
+        Ok(Self {
+            events,
+            command_steps,
+            tracks_started,
+            duration_ticks: track_duration.max(note_duration),
+        })
+    }
+
+    /// Eventos produzidos pela execução.
+    #[must_use]
+    pub fn events(&self) -> &[SseqTimelineEvent] {
+        &self.events
+    }
+
+    /// Total de comandos decodificados e executados em todas as trilhas.
+    #[must_use]
+    pub const fn command_steps(&self) -> usize {
+        self.command_steps
+    }
+
+    /// Total de trilhas iniciadas, incluindo a trilha zero.
+    #[must_use]
+    pub const fn tracks_started(&self) -> u8 {
+        self.tracks_started
+    }
+
+    /// Maior duração observada, em ticks SSEQ.
+    #[must_use]
+    pub const fn duration_ticks(&self) -> u64 {
+        self.duration_ticks
+    }
+}
+
+struct TrackState {
+    active: bool,
+    offset: usize,
+    tick: u64,
+    bank_id: u32,
+    instrument_id: u8,
+    volume: i16,
+    main_volume: i16,
+    pan: i16,
+    transpose: i16,
+    note_wait: bool,
+    call_stack: Vec<usize>,
+    backward_jumps: Vec<usize>,
+}
+
+impl TrackState {
+    fn new(offset: usize) -> Self {
+        Self {
+            active: true,
+            offset,
+            tick: 0,
+            bank_id: 0,
+            instrument_id: 0,
+            volume: 127,
+            main_volume: 127,
+            pan: 64,
+            transpose: 0,
+            note_wait: true,
+            call_stack: Vec::new(),
+            backward_jumps: Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
+        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn put_u32(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn make_sseq(commands: &[u8]) -> Vec<u8> {
+        let file_size = 0x1C + commands.len();
+        let mut bytes = vec![0; file_size];
+        bytes[0..4].copy_from_slice(b"SSEQ");
+        bytes[4..6].copy_from_slice(&[0xFF, 0xFE]);
+        put_u16(&mut bytes, 6, 0x0100);
+        put_u32(&mut bytes, 8, file_size as u32);
+        put_u16(&mut bytes, 0x0C, 0x10);
+        put_u16(&mut bytes, 0x0E, 1);
+        bytes[0x10..0x14].copy_from_slice(b"DATA");
+        put_u32(&mut bytes, 0x14, (0x0C + commands.len()) as u32);
+        put_u32(&mut bytes, 0x18, 0x1C);
+        bytes[0x1C..].copy_from_slice(commands);
+        bytes
+    }
+
+    fn run(commands: &[u8]) -> Result<SseqTimeline, SseqTimelineError> {
+        let bytes = make_sseq(commands);
+        let sequence = SseqFile::parse(&bytes).expect("SSEQ sintético válido");
+        SseqTimeline::run(sequence, SseqRunLimits::default())
+    }
+
+    #[test]
+    fn emits_program_and_notes_on_the_track_clock() {
+        let timeline = run(&[
+            0x81, 0x82, 0x2A, // bank 2, instrument 42
+            0x3C, 0x64, 0x05, // note C4, five ticks
+            0x80, 0x02, // wait two more ticks
+            0x40, 0x70, 0x03, // note E4
+            0xFF,
+        ])
+        .expect("sequência executável");
+
+        assert_eq!(timeline.tracks_started(), 1);
+        assert_eq!(timeline.duration_ticks(), 10);
+        assert!(matches!(
+            timeline.events()[0],
+            SseqTimelineEvent::Program {
+                tick: 0,
+                track: 0,
+                bank_id: 2,
+                instrument_id: 42,
+            }
+        ));
+        assert!(matches!(
+            timeline.events()[1],
+            SseqTimelineEvent::Note {
+                tick: 0,
+                key: 0x3C,
+                duration: 5,
+                bank_id: 2,
+                instrument_id: 42,
+                ..
+            }
+        ));
+        assert!(matches!(
+            timeline.events()[2],
+            SseqTimelineEvent::Note {
+                tick: 7,
+                key: 0x40,
+                duration: 3,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn opens_tracks_and_schedules_them_by_tick_then_track_id() {
+        let timeline = run(&[
+            0x93, 0x01, 0x09, 0x00, 0x00, // track 1 starts at offset 9
+            0x3C, 0x64, 0x02, // track 0 note at tick 0
+            0xFF,
+            0x40, 0x50, 0x03, // track 1 note at tick 0
+            0xFF,
+        ])
+        .expect("sequência com duas trilhas");
+
+        assert_eq!(timeline.tracks_started(), 2);
+        assert!(matches!(
+            timeline.events()[0],
+            SseqTimelineEvent::Note {
+                track: 0,
+                tick: 0,
+                key: 0x3C,
+                ..
+            }
+        ));
+        assert!(matches!(
+            timeline.events()[1],
+            SseqTimelineEvent::Note {
+                track: 1,
+                tick: 0,
+                key: 0x40,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn calls_return_and_takes_each_backward_jump_once() {
+        let called = run(&[
+            0x95, 0x08, 0x00, 0x00, // call offset 8
+            0x3C, 0x64, 0x01, // return here
+            0xFF,
+            0x40, 0x64, 0x02, // subroutine
+            0xFD,
+        ])
+        .expect("chamada e retorno válidos");
+        assert!(matches!(
+            called.events()[0],
+            SseqTimelineEvent::Note {
+                tick: 0,
+                key: 0x40,
+                ..
+            }
+        ));
+        assert!(matches!(
+            called.events()[1],
+            SseqTimelineEvent::Note {
+                tick: 2,
+                key: 0x3C,
+                ..
+            }
+        ));
+
+        let jumped = run(&[
+            0x3C, 0x64, 0x01, // first note
+            0x94, 0x00, 0x00, 0x00, // jump back once
+            0x40, 0x64, 0x01, // second note
+            0xFF,
+        ])
+        .expect("salto para trás executado uma vez");
+        let note_ticks: Vec<u64> = jumped
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                SseqTimelineEvent::Note { tick, .. } => Some(*tick),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(note_ticks, [0, 1, 2]);
+    }
+
+    #[test]
+    fn allocation_mask_skips_unallocated_tracks() {
+        let timeline = run(&[
+            0xFE, 0x00, 0x00, // allocate no child tracks
+            0x93, 0x01, 0x0C, 0x00, 0x00, // track 1 is not allocated
+            0x3C, 0x64, 0x01,
+            0xFF,
+            0x40, 0x64, 0x01,
+            0xFF,
+        ])
+        .expect("máscara de trilhas válida");
+
+        assert_eq!(timeline.tracks_started(), 1);
+        assert_eq!(timeline.events().len(), 1);
+    }
+
+    #[test]
+    fn refuses_unconfirmed_variable_and_loop_semantics() {
+        let variable = run(&[0xB0, 0x00, 0x01, 0x00, 0xFF]);
+        assert!(matches!(
+            variable,
+            Err(SseqTimelineError::UnsupportedCommand {
+                command: "Variable",
+                ..
+            })
+        ));
+
+        let loop_end = run(&[0xFC, 0xFF]);
+        assert!(matches!(
+            loop_end,
+            Err(SseqTimelineError::UnsupportedCommand {
+                command: "LoopEnd",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn command_budget_stops_zero_time_control_flow() {
+        let bytes = make_sseq(&[0x94, 0x00, 0x00, 0x00]);
+        let sequence = SseqFile::parse(&bytes).expect("SSEQ sintético válido");
+        let result = SseqTimeline::run(
+            sequence,
+            SseqRunLimits {
+                max_command_steps: 3,
+                ..SseqRunLimits::default()
+            },
+        );
+
+        assert_eq!(
+            result,
+            Err(SseqTimelineError::CommandLimitExceeded { limit: 3 })
+        );
+    }
+}

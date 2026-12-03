@@ -22,6 +22,7 @@ mod sdat;
 mod sdat_audio;
 mod sdat_metadata;
 mod sseq;
+mod sseq_timeline;
 mod swar;
 mod swav;
 
@@ -66,6 +67,9 @@ pub use sdat_metadata::{
 pub use sseq::{
     MAX_SSEQ_VARIABLE_LENGTH_BYTES, SseqCommand, SseqCommandKind, SseqComparison, SseqError,
     SseqFile, SseqParameter, SseqVariableOperation,
+};
+pub use sseq_timeline::{
+    SSEQ_TRACK_COUNT, SseqRunLimits, SseqTimeline, SseqTimelineError, SseqTimelineEvent,
 };
 pub use swar::{MAX_SWAR_SAMPLES, SwarArchive, SwarError, SwarSampleEntry};
 pub use swav::{

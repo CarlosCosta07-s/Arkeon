@@ -2,7 +2,7 @@
 
 ## Escopo e referências
 
-Este documento descreve o parser standalone e o decodificador de comandos SSEQ, implementados em Rust no módulo `arkeon-nds-format::sseq`. O código é próprio do Arkeon e não reutiliza implementação, ferramentas, testes-oráculo ou estruturas do Eidos, ndspy, NitroStudio2 ou outros projetos.
+Este documento descreve o parser standalone e o decodificador de comandos SSEQ, implementados em Rust no módulo `arkeon-nds-format::sseq`, além da execução inicial de linhas do tempo no módulo `sseq_timeline`. O código é próprio do Arkeon e não reutiliza implementação, ferramentas, testes-oráculo ou estruturas do Eidos, ndspy, NitroStudio2 ou outros projetos.
 
 Referências públicas de formato consultadas:
 
@@ -72,12 +72,16 @@ Os comandos `0xB0–0xB6` e `0xB8–0xBD` são reconhecidos estruturalmente e ex
 - `SseqFile::decode_command(offset)`: decodifica apenas um comando e informa o offset seguinte.
 - `SseqCommand::offset()` e `next_offset()`: preservam a posição relativa do comando.
 - `SseqCommand::kind()`: fornece a variante tipada com os parâmetros brutos ou decomposição semântica segura.
+- `SseqTimeline::run(sequence, limits)`: agenda trilhas e produz eventos tipados, com limites de execução.
+- `SseqTimeline::events()`, `command_steps()`, `tracks_started()` e `duration_ticks()`: expõem o resultado e as métricas da execução.
 
-O parser não percorre a sequência até `End`, não cria o conjunto de trilhas, não executa destinos de fluxo, não mantém pilha de chamadas/loops, relógio, estado de notas ou variáveis e não emite eventos de áudio.
+O parser estrutural continua sem executar comandos. A camada `SseqTimeline::run` agora inicia a trilha zero e produz eventos tipados para notas, seleção banco/programa e parâmetros. Ela mantém estado independente por trilha (tick, programa, volume, volume principal, pan, transpose e NoteWait), agenda até 16 trilhas pelo menor tick e usa o identificador da trilha como desempate. `OpenTrack` respeita a máscara `AllocateTracks`; saltos para frente são incondicionais, cada destino de salto para trás é seguido uma vez por trilha, e `Call`/`Return` usam uma pilha com profundidade limitada. Notas avançam o relógio pela duração quando NoteWait está ativo; `Wait` sempre avança. O limite de comandos e o limite de eventos são configuráveis por `SseqRunLimits`.
+
+A linha do tempo **não é ainda um mixer nem saída de áudio**. Ela trabalha em ticks, não em frames; não resolve bancos por INFO nem converte eventos em vozes PCM/PSG. Operações/comparações de variáveis, LoopStart/LoopEnd, os opcodes 0xA0–0xA2, envelopes, Tie, modulação, portamento, seleção de canais por prioridade, SSAR e STRM ainda não são executados. Quando um comando depende de semântica não confirmada, a execução retorna erro em vez de continuar com uma aproximação silenciosa.
 
 ## Verificação sintética
 
-Os testes geram arquivos SSEQ artificiais em memória. Eles cobrem:
+Os testes geram arquivos SSEQ artificiais em memória. Os testes do parser cobrem:
 
 - cabeçalho Nitro, assinatura e bloco DATA;
 - offset absoluto inicial padrão e offset alternativo;
@@ -90,6 +94,8 @@ Os testes geram arquivos SSEQ artificiais em memória. Eles cobrem:
 
 Nenhum teste utiliza ROM, SDAT, SSEQ, firmware, sample, save ou dado extraído de Pokémon Platinum.
 
+Os testes do sequenciador cobrem seleção de banco/programa, agendamento de duas trilhas por tick e ID, máscara de alocação, Call/Return, salto para trás executado uma vez, recusa de variáveis/loops não implementados e limite de comandos para fluxo sem progresso.
+
 ## Próximas etapas
 
-A próxima etapa é um interpretador por trilha com estado independente, relógio/ticks, seleção de programa, volume, expressão, pan, transpose e controle de fluxo. Depois será necessário relacionar os comandos de programa aos bancos resolvidos por INFO, integrar as notas ao cursor SWAV e às vozes PSG, implementar temporização/reamostragem/mixer e por fim ligar a saída às plataformas. SSAR e STRM permanecem fora do escopo deste parser.
+A próxima etapa é confirmar as semânticas ausentes de variáveis, condicionais e loops, então integrar eventos de nota à resolução INFO→SBNK→SWAR/SWAV. Depois serão necessários voices PCM e PSG, reamostragem, envelopes, mixer de 16 canais com arbitragem/prioridade compatível com o DS e uma interface de saída de áudio headless testável antes da integração com dispositivos. O runtime de som chamado pelo jogo (equivalente ao driver ARM7) permanece uma etapa separada; SSAR e STRM também permanecem pendentes.
