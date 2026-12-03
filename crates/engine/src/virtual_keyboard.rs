@@ -244,12 +244,8 @@ impl VirtualKeyboard {
     #[must_use]
     pub const fn character_rows(&self) -> &'static [&'static str; 3] {
         match (self.layout, self.letter_case) {
-            (VirtualKeyboardLayout::Qwerty, VirtualKeyboardCase::Lowercase) => {
-                &QWERTY_LOWER_ROWS
-            }
-            (VirtualKeyboardLayout::Qwerty, VirtualKeyboardCase::Uppercase) => {
-                &QWERTY_UPPER_ROWS
-            }
+            (VirtualKeyboardLayout::Qwerty, VirtualKeyboardCase::Lowercase) => &QWERTY_LOWER_ROWS,
+            (VirtualKeyboardLayout::Qwerty, VirtualKeyboardCase::Uppercase) => &QWERTY_UPPER_ROWS,
             (VirtualKeyboardLayout::Symbols, _) => &SYMBOL_ROWS,
         }
     }
@@ -395,8 +391,10 @@ impl VirtualKeyboard {
             return Ok(VirtualKeyboardUpdate::LimitReached);
         }
         let inserted = characters.len().min(remaining);
-        self.characters
-            .splice(self.cursor..self.cursor, characters[..inserted].iter().copied());
+        self.characters.splice(
+            self.cursor..self.cursor,
+            characters[..inserted].iter().copied(),
+        );
         self.cursor += inserted;
         Ok(if inserted == characters.len() {
             VirtualKeyboardUpdate::Updated
@@ -410,11 +408,7 @@ impl VirtualKeyboard {
 mod tests {
     use super::*;
 
-    fn keyboard(
-        initial: &str,
-        maximum: usize,
-        field: VirtualKeyboardField,
-    ) -> VirtualKeyboard {
+    fn keyboard(initial: &str, maximum: usize, field: VirtualKeyboardField) -> VirtualKeyboard {
         VirtualKeyboard::new(initial, maximum, field).unwrap()
     }
 
@@ -425,10 +419,14 @@ mod tests {
 
         keyboard.press_key(VirtualKeyboardKey::ToggleCase).unwrap();
         assert_eq!(keyboard.character_rows(), &QWERTY_UPPER_ROWS);
-        keyboard.press_key(VirtualKeyboardKey::Character('a')).unwrap();
+        keyboard
+            .press_key(VirtualKeyboardKey::Character('a'))
+            .unwrap();
         assert_eq!(keyboard.text(), "A");
 
-        keyboard.press_key(VirtualKeyboardKey::ToggleLayout).unwrap();
+        keyboard
+            .press_key(VirtualKeyboardKey::ToggleLayout)
+            .unwrap();
         assert_eq!(keyboard.layout(), VirtualKeyboardLayout::Symbols);
         assert_eq!(keyboard.character_rows(), &SYMBOL_ROWS);
         keyboard.press_key(VirtualKeyboardKey::ToggleLayout).unwrap();
@@ -439,7 +437,9 @@ mod tests {
     fn cursor_inserts_and_deletes_at_the_selected_position() {
         let mut keyboard = keyboard("ac", 64, VirtualKeyboardField::Text);
         keyboard.press_key(VirtualKeyboardKey::CursorLeft).unwrap();
-        keyboard.press_key(VirtualKeyboardKey::Character('b')).unwrap();
+        keyboard
+            .press_key(VirtualKeyboardKey::Character('b'))
+            .unwrap();
         assert_eq!(keyboard.text(), "abc");
         assert_eq!(keyboard.cursor(), 2);
 
@@ -482,7 +482,9 @@ mod tests {
         );
         assert_eq!(keyboard.len(), 64);
         assert_eq!(
-            keyboard.press_key(VirtualKeyboardKey::Character('x')).unwrap(),
+            keyboard
+                .press_key(VirtualKeyboardKey::Character('x'))
+                .unwrap(),
             VirtualKeyboardUpdate::LimitReached
         );
         assert_eq!(keyboard.len(), 64);
