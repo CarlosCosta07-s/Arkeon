@@ -220,7 +220,7 @@ impl SseqTimeline {
     ) -> Result<Self, SseqTimelineError> {
         let mut tracks: [Option<TrackState>; SSEQ_TRACK_COUNT] =
             std::array::from_fn(|_| None);
-        tracks[0] = Some(TrackState::new(0));
+        tracks[0] = Some(TrackState::new(0, 0));
         let mut allocated_tracks = u16::MAX;
         let mut events = Vec::new();
         let mut command_steps = 0_usize;
@@ -339,7 +339,11 @@ impl SseqTimeline {
                         {
                             return Err(SseqTimelineError::TrackAlreadyActive { track });
                         }
-                        tracks[child_index] = Some(TrackState::new(target as usize));
+                        let start_tick = tracks[track_index]
+                            .as_ref()
+                            .map_or(0, |parent| parent.tick);
+                        tracks[child_index] =
+                            Some(TrackState::new(target as usize, start_tick));
                         tracks_started = tracks_started.saturating_add(1);
                     }
                 }
@@ -517,11 +521,11 @@ struct TrackState {
 }
 
 impl TrackState {
-    fn new(offset: usize) -> Self {
+    fn new(offset: usize, tick: u64) -> Self {
         Self {
             active: true,
             offset,
-            tick: 0,
+            tick,
             bank_id: 0,
             instrument_id: 0,
             volume: 127,
@@ -688,6 +692,29 @@ mod tests {
             })
             .collect();
         assert_eq!(note_ticks, [0, 1, 2]);
+    }
+
+    #[test]
+    fn newly_opened_track_inherits_the_parent_tick() {
+        let timeline = run(&[
+            0x80, 0x05, // root waits until tick 5
+            0x93, 0x01, 0x0B, 0x00, 0x00, // track 1 opens at tick 5
+            0x3C, 0x64, 0x01, // root note at tick 5
+            0xFF,
+            0x40, 0x50, 0x02, // child note at tick 5
+            0xFF,
+        ])
+        .expect("trilha filha herda o tick de abertura");
+
+        assert!(timeline.events().iter().any(|event| matches!(
+            event,
+            SseqTimelineEvent::Note {
+                track: 1,
+                tick: 5,
+                key: 0x40,
+                ..
+            }
+        )));
     }
 
     #[test]
