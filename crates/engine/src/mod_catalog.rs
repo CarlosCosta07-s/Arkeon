@@ -1015,10 +1015,10 @@ mod tests {
     #[test]
     fn parses_unicode_escapes_and_nullable_description() {
         let document = json_catalog()
-            .replace("Mod us-r1", "Pok\\u00e9mon \\ud83d\\ude80")
+            .replace("Mod us-r1", r#"Pok\u00e9mon \ud83d\ude80"#)
             .replace(
-                "\\"description\\": null",
-                "\\"description\\": \\"Linha 1\\\\nLinha 2\\\\tOK\\"",
+                r#""description": null"#,
+                r#""description": "Linha 1\nLinha 2\tOK""#,
             );
         let parsed = ModCatalog::from_json(document.as_bytes()).expect("escapes válidos");
         assert_eq!(parsed.entries[0].name, "Pokémon 🚀");
@@ -1028,8 +1028,8 @@ mod tests {
     #[test]
     fn rejects_duplicate_keys_and_unknown_fields() {
         let duplicate = json_catalog().replace(
-            "\\"schema_version\\": 1,",
-            "\\"schema_version\\": 1, \\"schema_version\\": 1,",
+            r#""schema_version": 1,"#,
+            r#""schema_version": 1, "schema_version": 1,"#,
         );
         assert!(matches!(
             ModCatalog::from_json(duplicate.as_bytes()),
@@ -1039,8 +1039,8 @@ mod tests {
             })
         ));
         let unknown = json_catalog().replace(
-            "\\"catalog_id\\": \\"community\\",",
-            "\\"catalog_id\\": \\"community\\", \\"future_field\\": true,",
+            r#""catalog_id": "community","#,
+            r#""catalog_id": "community", "future_field": true,"#,
         );
         assert!(matches!(
             ModCatalog::from_json(unknown.as_bytes()),
@@ -1053,7 +1053,7 @@ mod tests {
 
     #[test]
     fn rejects_missing_fields_wrong_types_and_unknown_regions() {
-        let missing = json_catalog().replace("\\"schema_version\\": 1,", "");
+        let missing = json_catalog().replace(r#""schema_version": 1,"#, "");
         assert!(matches!(
             ModCatalog::from_json(missing.as_bytes()),
             Err(ModCatalogError::InvalidDocumentField {
@@ -1061,8 +1061,8 @@ mod tests {
                 reason: "campo obrigatório ausente"
             })
         ));
-        let fractional_size =
-            json_catalog().replace("\\"size_bytes\\": 4096", "\\"size_bytes\\": 4096.0");
+        let fractional_size = json_catalog()
+            .replace(r#""size_bytes": 4096"#, r#""size_bytes": 4096.0"#);
         assert!(matches!(
             ModCatalog::from_json(fractional_size.as_bytes()),
             Err(ModCatalogError::InvalidDocumentField {
