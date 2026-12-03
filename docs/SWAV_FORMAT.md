@@ -1,10 +1,10 @@
-# Leitor e decodificador SWAV do Arkeon
+# Leitor, decodificador e cursor SWAV do Arkeon
 
 ## Referência funcional
 
-O Eidos oferece leitura de SWAV e SWAR como parte da cadeia de áudio: bancos SBNK selecionam instrumentos e regiões, cada região aponta para um sample em um SWAR, e o mixer consome PCM8, PCM16 ou IMA-ADPCM com pontos de loop. A revisão consultada foi a branch `main` em 02/12/2026, HEAD `b0351fa16507e3d140b31fb245798ee5d51f2b24`, em [docs/audio.md](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md) e [docs/status.md](https://github.com/Project-Holon/eidos/blob/main/docs/status.md). O documento descreve um engine host de 16 canais a 32768 Hz, com loop de voz no intervalo `[loop_start, total_len)`, reamostragem linear e estado de voz preservado entre blocos de saída; os testes públicos comparam três sequências contra um oráculo com diferença zero. Isso não significa que as chamadas de som do jogo já estejam ligadas ao port: o próprio status do Eidos ainda marca a integração das chamadas ARM9/SND/ARM7 como pendente. A release publicada mais recente consultada permanece v0.2.7 (26/11/2026); a seção 0.2.8 aparece no changelog de `main`, mas ainda não está identificada como release publicada.
+O Eidos oferece leitura de SWAV e SWAR como parte da cadeia de áudio: bancos SBNK selecionam instrumentos e regiões, cada região aponta para um sample em um SWAR, e o mixer consome PCM8, PCM16 ou IMA-ADPCM com pontos de loop. A revisão consultada foi a branch `main`, HEAD `b0351fa16507e3d140b31fb245798ee5d51f2b24`, em [docs/audio.md](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md) e [docs/status.md](https://github.com/Project-Holon/eidos/blob/main/docs/status.md). O Eidos documenta mixer de 16 canais a 32768 Hz, loop de voz, reamostragem linear e estado de voz preservado entre blocos; seus testes públicos comparam três sequências com um oráculo sem divergência. O status também declara pendente a ligação das chamadas de som ARM9/SND/ARM7 do jogo ao port. A release publicada mais recente consultada permanece v0.2.7 (26/11/2026); a seção 0.2.8 aparece no changelog de `main`, ainda sem release publicada correspondente.
 
-O Arkeon não copia leitor, mixer, sequenciador ou estruturas do Eidos. O parser e o decodificador deste módulo são implementações próprias, derivadas de descrições públicas do formato Nintendo DS.
+O Arkeon não copia leitor, mixer, sequenciador, estruturas nem ferramentas do Eidos. O parser, o decodificador e o cursor abaixo são implementações próprias, baseadas em descrições públicas do formato Nintendo DS.
 
 ## Estrutura SWAV
 
@@ -19,7 +19,7 @@ Um SWAV standalone usa cabeçalho Nitro de 16 bytes e um bloco DATA. O payload D
 | 0x06 | loopOffset | Posição de loop em palavras de 32 bits |
 | 0x08 | nonLoopLength | Comprimento declarado em palavras de 32 bits |
 
-PCM8 e PCM16 ocupam quatro bytes por palavra declarada. Para IMA-ADPCM, os quatro bytes de estado inicial ficam antes dos dados codificados e não entram em nonLoopLength.
+PCM8 e PCM16 armazenam quatro bytes por palavra declarada. Em IMA-ADPCM, os quatro bytes de estado inicial precedem os dados codificados e não entram em `nonLoopLength`. O estado contém preditor assinado little-endian de 16 bits, índice da tabela (0–88) e um byte reservado. O preditor inicial é estado do decodificador, não uma amostra PCM emitida.
 
 ## Decodificação para PCM16
 
@@ -27,33 +27,49 @@ PCM8 e PCM16 ocupam quatro bytes por palavra declarada. Para IMA-ADPCM, os quatr
 
 - PCM8: cada byte é interpretado como inteiro assinado de 8 bits e expandido por 256.
 - PCM16: cada par de bytes é interpretado como inteiro assinado little-endian.
-- IMA-ADPCM: o cabeçalho de quatro bytes contém o preditor inicial little-endian (16 bits assinados), índice da tabela de passos (0 a 88) no terceiro byte e um byte reservado. Os dados seguintes são decodificados low-nibble-first; cada nibble gera um valor PCM16, mas o preditor inicial é estado e não é emitido como amostra.
+- IMA-ADPCM: os nibbles são decodificados low-nibble-first; cada nibble produz um valor PCM16.
 
-O decodificador aplica as tabelas IMA e a atualização de índice usadas pelo formato DS. A atualização positiva satura em +0x7FFF e a negativa em -0x7FFF; o estado inicial -0x8000 pode permanecer enquanto uma atualização positiva não o altera, conforme a nota de comportamento do hardware em GBATEK. O byte reservado do cabeçalho não é interpretado.
+O decodificador aplica as tabelas IMA e a atualização de índice usadas pelo formato DS. A atualização positiva satura em +0x7FFF e a negativa em -0x7FFF; o estado inicial -0x8000 pode permanecer enquanto uma atualização positiva não o altera. O byte reservado do cabeçalho não é interpretado.
 
-A API oferece `decoded_sample_count`, `decode`, `decode_with_limit` e `loop_start_sample_index`. O último converte o `loopOffset` de palavras de 32 bits para o índice de amostra PCM16: quatro amostras por palavra em PCM8, duas em PCM16 e oito em IMA-ADPCM; para samples sem loop, retorna `None`. Isso é apenas a conversão do metadado, não executa a repetição. A chamada padrão limita a saída a `MAX_SWAV_DECODED_SAMPLES` (16 Mi amostras) e usa reserva de memória fallible; o chamador pode impor um limite menor ou maior explicitamente. Isso protege o host contra alocações acidentais muito grandes causadas por arquivos não confiáveis.
+A API oferece `decoded_sample_count`, `decode` e `decode_with_limit`. A chamada padrão limita a saída a `MAX_SWAV_DECODED_SAMPLES` (16 Mi amostras) e usa reserva de memória fallible; o chamador pode impor um limite próprio. Isso evita alocações acidentais excessivas causadas por arquivos não confiáveis.
 
-A saída representa uma única passagem. O decodificador ainda não aplica repetição de loop, reamostragem, volume, pan, envelopes, mistura de vozes ou saída por dispositivo.
+## Ponto de loop e cursor em blocos
 
-Referências públicas de formato e codec:
-- [GBATEK — Nintendo DS sound files / IMA-ADPCM](https://archive.ph/Ws1cO)
-- [NitroStudio2 — SWAV](https://gota7.github.io/NitroStudio2/specs/wave.html)
-- [NdsForge.NET — Nitro codecs](https://github.com/JuliusJacobsohn/NdsForge.NET/blob/main/docs/nitro-codecs.md)
-- [OpenKh — SWAV](https://openkh.dev/khds/common/file/type/swav.html)
+`loop_start_sample_index` converte o `loopOffset` para o índice PCM16 correto:
+
+| Codificação | Conversão do offset |
+|---|---:|
+| PCM8 | `loopOffset × 4` |
+| PCM16 | `loopOffset × 2` |
+| IMA-ADPCM | `loopOffset × 8 − 7` |
+
+Em ADPCM, a palavra zero é o cabeçalho de estado de quatro bytes. O endereço de loop não pode apontar para esse cabeçalho: offsets ADPCM válidos começam na palavra 1 e podem alcançar a última palavra de dados. A subtração de 7 compensa a palavra reservada ao estado inicial. Essa particularidade é documentada em referências de áudio Nintendo DS; tratá-la como `loopOffset × 8` desloca o retorno e pode causar descontinuidade audível.
+
+`SwavSample::playback_cursor` cria um `SwavPlaybackCursor` sem alocar um buffer PCM. O método `render(&mut [i16])` escreve até o tamanho do bloco fornecido e retorna a quantidade escrita. Em samples sem loop, para no fim e não altera o restante do buffer. Em samples com loop, repete a região configurada, inclusive quando o fim ocorre no meio de uma chamada.
+
+No ADPCM, o cursor captura o preditor e o índice da tabela exatamente quando alcança o ponto de loop. Ao terminar a passagem, restaura esse estado e retorna ao nibble correspondente; não reinicia o decodificador pelo cabeçalho. O estado do cursor persiste entre chamadas, então dividir a mesma saída em blocos diferentes produz os mesmos valores PCM16.
+
+O cursor é uma camada de reprodução de uma amostra mono. Ainda não faz reamostragem, alteração de pitch, volume, pan, envelopes, mistura de vozes, PSG ou saída para dispositivo. Também não interpreta sequências SSEQ nem resolve instrumentos SBNK/SWAR.
 
 ## Implementação e testes
 
 O módulo `arkeon-cartridge::swav` exporta:
 - `SwavFile::parse`: valida o cabeçalho Nitro, versão, bloco DATA e sample standalone.
 - `SwavSample::parse`: interpreta SWAVINFO e empresta os bytes codificados sem cópia.
-- `SwavSample::decode`: decodifica PCM8, PCM16 ou IMA-ADPCM para PCM16.
-- `SwavSample::decode_with_limit`: oferece controle explícito sobre o número máximo de amostras produzidas.
-- `SwavEncoding` e `MAX_SWAV_DECODED_SAMPLES`: descrevem os codecs e o limite padrão.
+- `SwavSample::decode` e `decode_with_limit`: decodificam PCM8, PCM16 e IMA-ADPCM para PCM16.
+- `SwavSample::playback_cursor`: cria o cursor de reprodução em blocos.
+- `SwavPlaybackCursor::render`: gera blocos PCM16, repetindo o loop e restaurando o estado ADPCM.
+- `SwavPlaybackCursor::position` e `is_finished`: consultam a posição e o término de samples one-shot.
+- `SwavEncoding` e `MAX_SWAV_DECODED_SAMPLES`: descrevem os codecs e o limite padrão de decodificação.
 
-As fixtures sintéticas cobrem leitura zero-copy, metadados de loop, padding, dados truncados, codecs inválidos, PCM8 assinado, PCM16 little-endian, ordem low-nibble-first do ADPCM, estado inicial, faixa de saturação, índice ADPCM inválido e limite de alocação. Nenhum conteúdo extraído de Pokémon Platinum é usado nos testes.
+As 20 fixtures sintéticas cobrem leitura zero-copy, metadados e conversão de loop por codec, offset ADPCM dentro do cabeçalho ou além dos dados, PCM8 assinado, PCM16 little-endian, ordem low-nibble-first, estado inicial e saturação ADPCM, repetição PCM, restauração do preditor/índice, renderização em blocos com resultado invariável, parada one-shot, padding, truncamento, codecs e índices inválidos, e limite de alocação. Nenhuma ROM, extração SDAT/SWAV/SWAR ou sample real de Pokémon Platinum é usada.
+
+Referências públicas:
+- [GBATEK — Nintendo DS sound files / sound channels](https://archive.ph/Ws1cO)
+- [DS+ audio format — conversão de loop ADPCM e cadeia de reprodução](https://github.com/Nobbie248/RPG-Maker-DS-Toolkit/blob/upgrade/docs/DS_PLUS_AUDIO_FORMAT.md)
+- [NdsForge.NET — codec Nitro; estado inicial ADPCM e PCM16](https://github.com/JuliusJacobsohn/NdsForge.NET/blob/main/docs/nitro-codecs.md)
+- [GBATEV forum archive — ponto de loop ADPCM começa na área de dados, não no cabeçalho](https://gbadev.net/forum-archive/thread/18/7153.html)
 
 ## Limites e próximo passo
 
-O parser SWAR ainda não está implementado. Antes de seguir os offsets da tabela SWAR, será necessário demonstrar a base desses offsets e delimitar cada registro de sample usando uma amostra de teste local e privada do usuário. Não assumiremos que offsets documentados para outros jogos necessariamente resolvem o arquivo de Platinum.
-
-Este módulo não reproduz áudio por si só. Ainda faltam integração com SWAR/SBNK/SSEQ, resolução de instrumentos, loops em tempo de reprodução, mixer, driver/temporização e integração com os dispositivos de Windows, Linux e Android. Nenhum SDAT, SWAV, SWAR, ROM, firmware ou sample extraído foi adicionado ao repositório, à CI ou às releases.
+O cursor agora executa loops no nível de uma amostra SWAV e preserva o estado ADPCM entre blocos. Isso **não é ainda reprodução de áudio dentro do jogo**: o parser SWAR continua pendente até validar a base dos offsets e os limites de cada sample em dados locais de Platinum; INFO/SYMB, SBNK, SSEQ, mixer, integração do driver e saída nos dispositivos Windows, Linux e Android também faltam. Nenhum dado protegido foi adicionado ao repositório, à CI ou às releases.
