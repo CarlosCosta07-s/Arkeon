@@ -610,7 +610,11 @@ impl ModManager {
                 });
             }
             let _ = fs::remove_dir_all(&staging);
-            return Err(io_error("isolar versão anterior do mod", &backup, primary));
+            return Err(io_error(
+                "isolar versão anterior do mod",
+                &backup,
+                primary,
+            ));
         }
 
         if let Err(primary) = fs::rename(&staging, &destination) {
@@ -631,7 +635,11 @@ impl ModManager {
                 });
             }
             let _ = fs::remove_dir_all(&staging);
-            return Err(io_error("instalar nova versão do mod", &destination, primary));
+            return Err(io_error(
+                "instalar nova versão do mod",
+                &destination,
+                primary,
+            ));
         }
 
         if was_mounted {
@@ -895,7 +903,6 @@ fn create_store_directory(root: &Path, name: &str) -> Result<PathBuf, ModManager
     Ok(canonical)
 }
 
-
 fn parse_update_backup_name(name: &str) -> Option<(bool, String, String, String)> {
     let remainder = name.strip_prefix("update-backup-")?;
     let (enabled, remainder) = if let Some(remainder) = remainder.strip_prefix("enabled-") {
@@ -915,7 +922,12 @@ fn parse_update_backup_name(name: &str) -> Option<(bool, String, String, String)
     {
         return None;
     }
-    Some((enabled, id.to_owned(), process_id.to_owned(), sequence.to_owned()))
+    Some((
+        enabled,
+        id.to_owned(),
+        process_id.to_owned(),
+        sequence.to_owned(),
+    ))
 }
 
 fn validate_mod_id(id: &str) -> Result<(), ModManagerError> {
@@ -1232,7 +1244,6 @@ mod tests {
         assert!(unrelated.exists());
     }
 
-
     #[test]
     fn update_replaces_an_enabled_mod_and_keeps_the_new_version_mounted() {
         let profile = TestRoot::new("profile-update-enabled");
@@ -1334,7 +1345,6 @@ mod tests {
         assert!(vfs.open_file("a/0/0/0").unwrap().is_none());
     }
 
-
     #[test]
     fn reopening_profile_restores_old_version_if_update_crashed_before_swap() {
         let profile = TestRoot::new("profile-update-recovery-rollback");
@@ -1390,7 +1400,6 @@ mod tests {
         assert_eq!(manager.cleanup_pending_updates().unwrap(), 1);
         assert!(!old_backup.exists());
     }
-
 
     #[test]
     fn cleanup_preserves_missing_destination_backup_until_profile_reopens() {
