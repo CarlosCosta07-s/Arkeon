@@ -499,7 +499,8 @@ mod tests {
     fn rejects_a_truncated_count_or_offset_table() {
         let mut bytes = make_swar(&[]);
         bytes.truncate(0x10 + 8 + DATA_RESERVED_SIZE + 3);
-        put_u32(&mut bytes, 8, u32::try_from(bytes.len()).unwrap());
+        let truncated_file_size = u32::try_from(bytes.len()).unwrap();
+        put_u32(&mut bytes, 8, truncated_file_size);
         put_u32(&mut bytes, 0x10 + 8 + DATA_RESERVED_SIZE, 1);
         put_u32(&mut bytes, 0x14, u32::try_from(bytes.len() - 0x10).unwrap());
         assert!(matches!(
