@@ -8,7 +8,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
-use arkeon_cartridge::{NdsOverlayEntry, NdsOverlayStagedImage, NdsOverlayTable, OverlayProcessor};
+use arkeon_cartridge::{
+    NdsOverlayEntry, NdsOverlayStagedImage, NdsOverlayTable, NitroFs, OverlayProcessor,
+};
 use arkeon_pokeplatinum::overlay_catalog::{
     OverlayIdMap, OverlaySourceCatalog, OverlaySourceSection,
 };
@@ -785,7 +787,8 @@ mod tests {
     use super::{
         OverlayPreparationError, OverlayPreparationLimits, OverlayRuntimeError,
         OverlaySourceResolutionError, PreparedOverlay, map_prepared_overlay,
-        map_prepared_overlay_in_session, resolve_overlay_sources, stage_resolved_cartridge_overlay,
+        map_prepared_overlay_in_session, map_staged_overlay_in_session, resolve_overlay_sources,
+        stage_resolved_cartridge_overlay,
     };
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryMap, GuestMemorySession,
