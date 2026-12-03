@@ -212,6 +212,11 @@ pub enum SseqTimelineEvent {
         transpose: i16,
         /// Overrides ADSR atualmente ativos nesta trilha.
         adsr_overrides: SseqAdsrOverrides,
+        /// Prioridade explícita da trilha definida por SSEQ 0xC6.
+        ///
+        /// None preserva o estado não definido pela sequência sem inventar
+        /// um valor padrão; a prioridade de canal vem separada do INFO SEQ.
+        track_priority: Option<u8>,
     },
     /// Mudança de banco/programa.
     Program {
@@ -337,6 +342,7 @@ impl SseqTimeline {
                         pan: track.pan,
                         transpose: track.transpose,
                         adsr_overrides: track.adsr_overrides,
+                        track_priority: track.priority,
                     });
                     if track.note_wait {
                         track.tick = track
@@ -451,6 +457,7 @@ impl SseqTimeline {
                         SseqParameter::Volume => track.volume = value,
                         SseqParameter::MainVolume => track.main_volume = value,
                         SseqParameter::Transpose => track.transpose = value,
+                        SseqParameter::Priority => track.priority = u8::try_from(value).ok(),
                         SseqParameter::NoteWait => track.note_wait = value != 0,
                         SseqParameter::Attack => {
                             track.adsr_overrides.attack_rate = u8::try_from(value).ok();
@@ -573,6 +580,7 @@ struct TrackState {
     main_volume: i16,
     pan: i16,
     transpose: i16,
+    priority: Option<u8>,
     note_wait: bool,
     adsr_overrides: SseqAdsrOverrides,
     call_stack: Vec<usize>,
@@ -591,6 +599,7 @@ impl TrackState {
             main_volume: 127,
             pan: 64,
             transpose: 0,
+            priority: None,
             note_wait: true,
             adsr_overrides: SseqAdsrOverrides::default(),
             call_stack: Vec::new(),
@@ -840,6 +849,31 @@ mod tests {
             Err(SseqTimelineError::CommandLimitExceeded { limit: 3 })
         );
     }
+    #[test]
+    fn carries_explicit_track_priority_into_notes_without_inventing_a_default() {
+        let timeline = run(&[0xC6, 0x73, 0x3C, 0x64, 0x01, 0xFF])
+            .expect("prioridade de trilha válida");
+
+        let Some(SseqTimelineEvent::Note { track_priority, .. }) = timeline
+            .events()
+            .iter()
+            .find(|event| matches!(event, SseqTimelineEvent::Note { .. }))
+        else {
+            panic!("esperava uma nota após o comando Priority");
+        };
+        assert_eq!(*track_priority, Some(0x73));
+
+        let default_timeline = run(&[0x3C, 0x64, 0x01, 0xFF]).unwrap();
+        let Some(SseqTimelineEvent::Note { track_priority, .. }) = default_timeline
+            .events()
+            .iter()
+            .find(|event| matches!(event, SseqTimelineEvent::Note { .. }))
+        else {
+            panic!("esperava nota sem prioridade explícita");
+        };
+        assert_eq!(*track_priority, None);
+    }
+
     #[test]
     fn carries_adsr_overrides_into_notes() {
         let timeline = run(&[
