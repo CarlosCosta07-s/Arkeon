@@ -591,7 +591,7 @@ mod tests {
     fn imports_a_folder_verified_and_disabled_then_enables_and_disables_it() {
         let profile = TestRoot::new("profile");
         let source = TestRoot::new("source");
-        source.write("arkeon.mod", "name = \"UI polish\"\npriority = 7\n");
+        source.write("arkeon.mod", b"name = \"UI polish\"\npriority = 7\n");
         source.write("a/0/0/0", b"override-data");
         let manager = ModManager::open(profile.path()).unwrap();
         let mut vfs = DataVfs::empty();
@@ -631,7 +631,7 @@ mod tests {
     fn repeated_state_requests_are_idempotent_and_duplicate_ids_are_rejected() {
         let profile = TestRoot::new("profile-idempotent");
         let source = TestRoot::new("source-idempotent");
-        source.write("arkeon.mod", "name = Existing\n");
+        source.write("arkeon.mod", b"name = Existing\n");
         let manager = ModManager::open(profile.path()).unwrap();
         let mut vfs = DataVfs::empty();
         manager
@@ -656,7 +656,7 @@ mod tests {
     fn invalid_manifest_does_not_leave_a_partial_install() {
         let profile = TestRoot::new("profile-invalid");
         let source = TestRoot::new("source-invalid");
-        source.write("arkeon.mod", "priority = not-an-integer\n");
+        source.write("arkeon.mod", b"priority = not-an-integer\n");
         source.write("a/data.bin", b"ignored");
         let manager = ModManager::open(profile.path()).unwrap();
         assert!(matches!(
@@ -670,7 +670,7 @@ mod tests {
     fn invalid_ids_and_store_overlapping_sources_are_rejected() {
         let profile = TestRoot::new("profile-paths");
         let source = TestRoot::new("source-paths");
-        source.write("arkeon.mod", "name = Test\n");
+        source.write("arkeon.mod", b"name = Test\n");
         let manager = ModManager::open(profile.path()).unwrap();
 
         assert!(matches!(
@@ -690,7 +690,7 @@ mod tests {
         let profile = TestRoot::new("profile-symlink");
         let source = TestRoot::new("source-symlink");
         let external = TestRoot::new("outside-symlink");
-        source.write("arkeon.mod", "name = Test\n");
+        source.write("arkeon.mod", b"name = Test\n");
         external.write("private.bin", b"outside");
         symlink(
             external.path().join("private.bin"),
