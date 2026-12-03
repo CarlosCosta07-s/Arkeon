@@ -832,14 +832,7 @@ mod tests {
     fn converts_loop_word_offsets_to_pcm_sample_indices_per_encoding() {
         let pcm8 = make_sample_info(SwavEncoding::Pcm8, 1, 22_050, 1, 2, &[0; 8]);
         let pcm16 = make_sample_info(SwavEncoding::Pcm16, 1, 22_050, 1, 2, &[0; 8]);
-        let adpcm = make_sample_info(
-            SwavEncoding::ImaAdpcm,
-            1,
-            22_050,
-            1,
-            2,
-            &[0; 12],
-        );
+        let adpcm = make_sample_info(SwavEncoding::ImaAdpcm, 1, 22_050, 1, 2, &[0; 12]);
 
         assert_eq!(
             SwavSample::parse(&pcm8).unwrap().loop_start_sample_index(),
@@ -856,7 +849,9 @@ mod tests {
 
         let one_shot = make_sample_info(SwavEncoding::Pcm8, 0, 22_050, 0, 1, &[0; 4]);
         assert_eq!(
-            SwavSample::parse(&one_shot).unwrap().loop_start_sample_index(),
+            SwavSample::parse(&one_shot)
+                .unwrap()
+                .loop_start_sample_index(),
             None
         );
     }
