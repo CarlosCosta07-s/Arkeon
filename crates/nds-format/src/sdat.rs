@@ -231,7 +231,10 @@ impl Display for SdatError {
                 "tamanho SDAT inválido: declarado {declared}, disponível {available}"
             ),
             Self::InvalidHeaderSize(value) => {
-                write!(formatter, "cabeçalho SDAT deve ter 0x40 bytes, recebeu {value:#x}")
+                write!(
+                    formatter,
+                    "cabeçalho SDAT deve ter 0x40 bytes, recebeu {value:#x}"
+                )
             }
             Self::InvalidBlockCount { declared, expected } => write!(
                 formatter,
@@ -498,10 +501,8 @@ impl<'a> SdatArchive<'a> {
         let table_bytes = fat_count_usize.checked_mul(FAT_ENTRY_SIZE);
         let required_table_size = table_bytes.and_then(|size| size.checked_add(FAT_HEADER_SIZE));
         if required_table_size.is_none_or(|size| size > file_allocation.content_size) {
-            let available = file_allocation
-                .content_size
-                .saturating_sub(FAT_HEADER_SIZE)
-                / FAT_ENTRY_SIZE;
+            let available =
+                file_allocation.content_size.saturating_sub(FAT_HEADER_SIZE) / FAT_ENTRY_SIZE;
             return Err(SdatError::InvalidFatTable {
                 declared: fat_count,
                 available,
@@ -516,24 +517,26 @@ impl<'a> SdatArchive<'a> {
             });
         }
 
-        let file_data_start = files
-            .offset
-            .checked_add(FAT_HEADER_SIZE)
-            .ok_or(SdatError::InvalidBlockExtent {
-                kind: SdatBlockKind::Files,
-                offset: u32::try_from(files.offset).unwrap_or(u32::MAX),
-                size: u32::try_from(files.extent_size).unwrap_or(u32::MAX),
-                file_size,
-            })?;
-        let file_data_end = files
-            .offset
-            .checked_add(files.content_size)
-            .ok_or(SdatError::InvalidBlockExtent {
-                kind: SdatBlockKind::Files,
-                offset: u32::try_from(files.offset).unwrap_or(u32::MAX),
-                size: u32::try_from(files.extent_size).unwrap_or(u32::MAX),
-                file_size,
-            })?;
+        let file_data_start =
+            files
+                .offset
+                .checked_add(FAT_HEADER_SIZE)
+                .ok_or(SdatError::InvalidBlockExtent {
+                    kind: SdatBlockKind::Files,
+                    offset: u32::try_from(files.offset).unwrap_or(u32::MAX),
+                    size: u32::try_from(files.extent_size).unwrap_or(u32::MAX),
+                    file_size,
+                })?;
+        let file_data_end =
+            files
+                .offset
+                .checked_add(files.content_size)
+                .ok_or(SdatError::InvalidBlockExtent {
+                    kind: SdatBlockKind::Files,
+                    offset: u32::try_from(files.offset).unwrap_or(u32::MAX),
+                    size: u32::try_from(files.extent_size).unwrap_or(u32::MAX),
+                    file_size,
+                })?;
 
         let mut entries = Vec::new();
         entries
@@ -551,9 +554,7 @@ impl<'a> SdatArchive<'a> {
             let size = usize::try_from(size_u32).unwrap_or(usize::MAX);
             let end = offset.checked_add(size);
 
-            if size > 0
-                && (offset < file_data_start || end.is_none_or(|end| end > file_data_end))
-            {
+            if size > 0 && (offset < file_data_start || end.is_none_or(|end| end > file_data_end)) {
                 return Err(SdatError::InvalidFileExtent {
                     index,
                     offset: offset_u32,
@@ -768,11 +769,7 @@ mod tests {
 
     fn make_sdat(with_symbols: bool) -> Vec<u8> {
         let symbol_size = if with_symbols { 0x28 } else { 0 };
-        let symbol_offset = if with_symbols {
-            SDAT_HEADER_SIZE
-        } else {
-            0
-        };
+        let symbol_offset = if with_symbols { SDAT_HEADER_SIZE } else { 0 };
         let info_offset = SDAT_HEADER_SIZE + symbol_size;
         let info_size = 0x28;
         let fat_offset = info_offset + info_size;
@@ -845,10 +842,7 @@ mod tests {
         assert_eq!(archive.file_count(), 2);
         assert_eq!(archive.file(0).unwrap(), b"SSEQDATA");
         assert_eq!(archive.file(1).unwrap(), b"SBNKDATA");
-        assert_eq!(
-            archive.resource_kind(0),
-            Some(SdatResourceKind::Sequence)
-        );
+        assert_eq!(archive.resource_kind(0), Some(SdatResourceKind::Sequence));
         assert_eq!(archive.resource_kind(1), Some(SdatResourceKind::Bank));
     }
 
