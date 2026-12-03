@@ -23,13 +23,15 @@ fn parse_linker_sections(input: &str) -> Result<Vec<LinkerSection>, String> {
         let Some(header) = header_code.strip_prefix("Overlay ") else {
             continue;
         };
-        let name = header
-            .split_whitespace()
-            .next()
-            .ok_or_else(|| format!("nome de Overlay ausente na linha {}", header_line_number + 1))?;
+        let name = header.split_whitespace().next().ok_or_else(|| {
+            format!(
+                "nome de Overlay ausente na linha {}",
+                header_line_number + 1
+            )
+        })?;
 
-        let mut depth = header_code.matches('{').count() as isize
-            - header_code.matches('}').count() as isize;
+        let mut depth =
+            header_code.matches('{').count() as isize - header_code.matches('}').count() as isize;
         let mut started = depth > 0;
         let mut closed = false;
         let mut objects = Vec::new();
@@ -149,13 +151,17 @@ fn parse_catalog_sections(input: &str) -> Result<Vec<LinkerSection>, String> {
                         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
                     || !seen_names.insert(name.to_owned())
                 {
-                    return Err(format!("nome de seção inválido/duplicado na linha {line_number}"));
+                    return Err(format!(
+                        "nome de seção inválido/duplicado na linha {line_number}"
+                    ));
                 }
                 let count = fields[3]
                     .parse::<usize>()
                     .map_err(|_| format!("contagem Object inválida na linha {line_number}"))?;
                 if count > 65_536 {
-                    return Err(format!("contagem Object excede o limite na linha {line_number}"));
+                    return Err(format!(
+                        "contagem Object excede o limite na linha {line_number}"
+                    ));
                 }
                 expected_counts.push(count);
                 sections.push(LinkerSection {
@@ -178,7 +184,9 @@ fn parse_catalog_sections(input: &str) -> Result<Vec<LinkerSection>, String> {
                     .get_mut(order)
                     .ok_or_else(|| format!("seção inexistente na linha {line_number}"))?;
                 if object_index != section.objects.len() {
-                    return Err(format!("índice de objeto não contíguo na linha {line_number}"));
+                    return Err(format!(
+                        "índice de objeto não contíguo na linha {line_number}"
+                    ));
                 }
                 let path = fields[4];
                 let extension_matches = match fields[3] {
@@ -192,9 +200,9 @@ fn parse_catalog_sections(input: &str) -> Result<Vec<LinkerSection>, String> {
                     && !path.contains('\\')
                     && !path.contains(':')
                     && !path.chars().any(char::is_control)
-                    && !path.split('/').any(|part| {
-                        part.is_empty() || part == "." || part == ".."
-                    });
+                    && !path
+                        .split('/')
+                        .any(|part| part.is_empty() || part == "." || part == "..");
                 if !extension_matches || !path_is_safe || !seen_paths.insert(path.to_owned()) {
                     return Err(format!(
                         "tipo/caminho de Object inválido ou duplicado na linha {line_number}"
@@ -203,7 +211,9 @@ fn parse_catalog_sections(input: &str) -> Result<Vec<LinkerSection>, String> {
                 section.objects.push(path.to_owned());
             }
             _ => {
-                return Err(format!("tipo de registro desconhecido na linha {line_number}"));
+                return Err(format!(
+                    "tipo de registro desconhecido na linha {line_number}"
+                ));
             }
         }
     }
@@ -237,7 +247,11 @@ fn parse_sbin_names(path: &Path) -> Result<BTreeSet<String>, String> {
             .ok_or_else(|| format!("linha {} inválida em {}", index + 1, path.display()))?;
         let file_name = file_name.trim();
         let name = file_name.strip_suffix(".sbin").ok_or_else(|| {
-            format!("arquivo sem extensão .sbin na linha {} de {}", index + 1, path.display())
+            format!(
+                "arquivo sem extensão .sbin na linha {} de {}",
+                index + 1,
+                path.display()
+            )
         })?;
         if name.is_empty() || !names.insert(name.to_owned()) {
             return Err(format!("nome .sbin vazio/duplicado em {}", path.display()));
@@ -272,9 +286,7 @@ fn validate_overlay_source_catalog(
         if source.name != catalog.name || source.objects != catalog.objects {
             return Err(format!(
                 "seção LSF {} difere do catálogo: fonte {}, catálogo {}",
-                section_index,
-                source.name,
-                catalog.name
+                section_index, source.name, catalog.name
             ));
         }
     }
@@ -286,7 +298,10 @@ fn validate_overlay_source_catalog(
     linked_names.extend(parse_sbin_names(rev0_hashes_path)?);
     linked_names.extend(parse_sbin_names(rev1_hashes_path)?);
 
-    let lsf_names: BTreeSet<_> = expected.iter().map(|section| section.name.clone()).collect();
+    let lsf_names: BTreeSet<_> = expected
+        .iter()
+        .map(|section| section.name.clone())
+        .collect();
     if lsf_names != linked_names {
         return Err(format!(
             "nomes de seção LSF divergem dos outputs sbin (LSF {}, outputs {})",
@@ -306,7 +321,10 @@ fn validate_overlay_source_catalog(
     println!(
         "cargo:warning=catálogo ARM9 validado: {} seções, {} objetos; revisão {}",
         actual.len(),
-        actual.iter().map(|section| section.objects.len()).sum::<usize>(),
+        actual
+            .iter()
+            .map(|section| section.objects.len())
+            .sum::<usize>(),
         PINNED_UPSTREAM_REVISION
     );
     Ok(())
@@ -367,10 +385,7 @@ fn main() {
 
     let catalog_path = manifest_dir.join("overlay_sources.tsv");
     if !catalog_path.is_file() {
-        panic!(
-            "catálogo de overlays ausente: {}",
-            catalog_path.display()
-        );
+        panic!("catálogo de overlays ausente: {}", catalog_path.display());
     }
     println!("cargo:rerun-if-changed={}", catalog_path.display());
 
