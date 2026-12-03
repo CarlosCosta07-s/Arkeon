@@ -335,6 +335,26 @@ impl<'a> SwavSample<'a> {
         self.loop_offset_words
     }
 
+    /// Posição inicial do loop como índice da primeira amostra PCM16 decodificada.
+    ///
+    /// A unidade SWAV é uma palavra de 32 bits: PCM8 contém quatro amostras,
+    /// PCM16 contém duas e IMA-ADPCM contém oito nibbles/amostras por palavra.
+    /// Retorna `None` quando a amostra não está marcada para repetição.
+    #[must_use]
+    pub fn loop_start_sample_index(self) -> Option<usize> {
+        if !self.looping {
+            return None;
+        }
+
+        let samples_per_word = match self.encoding {
+            SwavEncoding::Pcm8 => 4,
+            SwavEncoding::Pcm16 => 2,
+            SwavEncoding::ImaAdpcm => 8,
+        };
+
+        Some(usize::from(self.loop_offset_words) * samples_per_word)
+    }
+
     /// Comprimento declarado em palavras de 32 bits, sem o cabeçalho ADPCM.
     #[must_use]
     pub const fn non_loop_length_words(self) -> u32 {
@@ -805,6 +825,39 @@ mod tests {
         assert_eq!(
             SwavSample::parse(&pcm16).unwrap().decode().unwrap(),
             [-32_768, 32_767]
+        );
+    }
+
+    #[test]
+    fn converts_loop_word_offsets_to_pcm_sample_indices_per_encoding() {
+        let pcm8 = make_sample_info(SwavEncoding::Pcm8, 1, 22_050, 1, 2, &[0; 8]);
+        let pcm16 = make_sample_info(SwavEncoding::Pcm16, 1, 22_050, 1, 2, &[0; 8]);
+        let adpcm = make_sample_info(
+            SwavEncoding::ImaAdpcm,
+            1,
+            22_050,
+            1,
+            2,
+            &[0; 12],
+        );
+
+        assert_eq!(
+            SwavSample::parse(&pcm8).unwrap().loop_start_sample_index(),
+            Some(4)
+        );
+        assert_eq!(
+            SwavSample::parse(&pcm16).unwrap().loop_start_sample_index(),
+            Some(2)
+        );
+        assert_eq!(
+            SwavSample::parse(&adpcm).unwrap().loop_start_sample_index(),
+            Some(8)
+        );
+
+        let one_shot = make_sample_info(SwavEncoding::Pcm8, 0, 22_050, 0, 1, &[0; 4]);
+        assert_eq!(
+            SwavSample::parse(&one_shot).unwrap().loop_start_sample_index(),
+            None
         );
     }
 
