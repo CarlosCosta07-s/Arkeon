@@ -7,9 +7,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::{
-    SseqCommandKind, SseqError, SseqFile, SseqParameter, SseqVariableOperation,
-};
+use crate::{SseqCommandKind, SseqError, SseqFile, SseqParameter, SseqVariableOperation};
 
 /// Quantidade de identificadores de trilha disponíveis no formato suportado.
 pub const SSEQ_TRACK_COUNT: usize = 16;
@@ -92,13 +90,22 @@ impl Display for SseqTimelineError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Decode { track, source } => {
-                write!(formatter, "falha ao decodificar SSEQ na trilha {track}: {source}")
+                write!(
+                    formatter,
+                    "falha ao decodificar SSEQ na trilha {track}: {source}"
+                )
             }
             Self::CommandLimitExceeded { limit } => {
-                write!(formatter, "execução SSEQ excedeu o limite de {limit} comandos")
+                write!(
+                    formatter,
+                    "execução SSEQ excedeu o limite de {limit} comandos"
+                )
             }
             Self::EventLimitExceeded { limit } => {
-                write!(formatter, "execução SSEQ excedeu o limite de {limit} eventos")
+                write!(
+                    formatter,
+                    "execução SSEQ excedeu o limite de {limit} eventos"
+                )
             }
             Self::CallStackLimitExceeded { track, limit } => write!(
                 formatter,
@@ -214,12 +221,8 @@ impl SseqTimeline {
     /// Retorna erro para comandos truncados/desconhecidos, limites excedidos,
     /// trilhas inválidas ou comandos cuja semântica de execução ainda não foi
     /// confirmada. Variáveis/comparações e loops permanecem fora desta etapa.
-    pub fn run(
-        sequence: SseqFile<'_>,
-        limits: SseqRunLimits,
-    ) -> Result<Self, SseqTimelineError> {
-        let mut tracks: [Option<TrackState>; SSEQ_TRACK_COUNT] =
-            std::array::from_fn(|_| None);
+    pub fn run(sequence: SseqFile<'_>, limits: SseqRunLimits) -> Result<Self, SseqTimelineError> {
+        let mut tracks: [Option<TrackState>; SSEQ_TRACK_COUNT] = std::array::from_fn(|_| None);
         tracks[0] = Some(TrackState::new(0, 0));
         let mut allocated_tracks = u16::MAX;
         let mut events = Vec::new();
@@ -254,12 +257,12 @@ impl SseqTimeline {
                 let Some(track) = tracks[track_index].as_mut() else {
                     continue;
                 };
-                let command = sequence
-                    .decode_command(track.offset)
-                    .map_err(|source| SseqTimelineError::Decode {
+                let command = sequence.decode_command(track.offset).map_err(|source| {
+                    SseqTimelineError::Decode {
                         track: track_id,
                         source,
-                    })?;
+                    }
+                })?;
                 track.offset = command.next_offset();
                 command
             };
@@ -293,18 +296,20 @@ impl SseqTimeline {
                         transpose: track.transpose,
                     });
                     if track.note_wait {
-                        track.tick = track.tick.checked_add(u64::from(duration)).ok_or(
-                            SseqTimelineError::TickOverflow { track: track_id },
-                        )?;
+                        track.tick = track
+                            .tick
+                            .checked_add(u64::from(duration))
+                            .ok_or(SseqTimelineError::TickOverflow { track: track_id })?;
                     }
                 }
                 SseqCommandKind::Wait { duration } => {
                     let Some(track) = tracks[track_index].as_mut() else {
                         continue;
                     };
-                    track.tick = track.tick.checked_add(u64::from(duration)).ok_or(
-                        SseqTimelineError::TickOverflow { track: track_id },
-                    )?;
+                    track.tick = track
+                        .tick
+                        .checked_add(u64::from(duration))
+                        .ok_or(SseqTimelineError::TickOverflow { track: track_id })?;
                 }
                 SseqCommandKind::Program {
                     bank_id,
@@ -339,11 +344,9 @@ impl SseqTimeline {
                         {
                             return Err(SseqTimelineError::TrackAlreadyActive { track });
                         }
-                        let start_tick = tracks[track_index]
-                            .as_ref()
-                            .map_or(0, |parent| parent.tick);
-                        tracks[child_index] =
-                            Some(TrackState::new(target as usize, start_tick));
+                        let start_tick =
+                            tracks[track_index].as_ref().map_or(0, |parent| parent.tick);
+                        tracks[child_index] = Some(TrackState::new(target as usize, start_tick));
                         tracks_started = tracks_started.saturating_add(1);
                     }
                 }
@@ -464,9 +467,9 @@ impl SseqTimeline {
         let note_duration = events
             .iter()
             .filter_map(|event| match event {
-                SseqTimelineEvent::Note {
-                    tick, duration, ..
-                } => tick.checked_add(u64::from(*duration)),
+                SseqTimelineEvent::Note { tick, duration, .. } => {
+                    tick.checked_add(u64::from(*duration))
+                }
                 _ => None,
             })
             .max()
@@ -622,8 +625,7 @@ mod tests {
         let timeline = run(&[
             0x93, 0x01, 0x09, 0x00, 0x00, // track 1 starts at offset 9
             0x3C, 0x64, 0x02, // track 0 note at tick 0
-            0xFF,
-            0x40, 0x50, 0x03, // track 1 note at tick 0
+            0xFF, 0x40, 0x50, 0x03, // track 1 note at tick 0
             0xFF,
         ])
         .expect("sequência com duas trilhas");
@@ -654,8 +656,7 @@ mod tests {
         let called = run(&[
             0x95, 0x08, 0x00, 0x00, // call offset 8
             0x3C, 0x64, 0x01, // return here
-            0xFF,
-            0x40, 0x64, 0x02, // subroutine
+            0xFF, 0x40, 0x64, 0x02, // subroutine
             0xFD,
         ])
         .expect("chamada e retorno válidos");
@@ -700,8 +701,7 @@ mod tests {
             0x80, 0x05, // root waits until tick 5
             0x93, 0x01, 0x0B, 0x00, 0x00, // track 1 opens at tick 5
             0x3C, 0x64, 0x01, // root note at tick 5
-            0xFF,
-            0x40, 0x50, 0x02, // child note at tick 5
+            0xFF, 0x40, 0x50, 0x02, // child note at tick 5
             0xFF,
         ])
         .expect("trilha filha herda o tick de abertura");
@@ -722,10 +722,7 @@ mod tests {
         let timeline = run(&[
             0xFE, 0x00, 0x00, // allocate no child tracks
             0x93, 0x01, 0x0C, 0x00, 0x00, // track 1 is not allocated
-            0x3C, 0x64, 0x01,
-            0xFF,
-            0x40, 0x64, 0x01,
-            0xFF,
+            0x3C, 0x64, 0x01, 0xFF, 0x40, 0x64, 0x01, 0xFF,
         ])
         .expect("máscara de trilhas válida");
 
