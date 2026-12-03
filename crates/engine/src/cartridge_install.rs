@@ -14,14 +14,17 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arkeon_cartridge::{
-    CartridgeAssessmentError, CartridgeVerdict, KnownImageFingerprint, NitroFs, NitroFsError,
+    CartridgeAssessmentError, CartridgeVerdict, KnownImageFingerprint, NDS_OVERLAY_ENTRY_SIZE,
+    MAX_NDS_OVERLAY_TABLE_SIZE, NdsOverlayEntry, NitroFs, NitroFsError, OverlayProcessor,
     Sha1Digest, Sha1Hasher, assess_platinum_image,
 };
 
-const CACHE_FORMAT_VERSION: u32 = 1;
+const CACHE_FORMAT_VERSION: u32 = 2;
 const MANIFEST_FILE_NAME: &str = "arkeon-data-cache.tsv";
-const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CACHE_ENTRIES: usize = u16::MAX as usize + 1;
+const MAX_OVERLAY_ENTRIES: usize =
+    2 * (MAX_NDS_OVERLAY_TABLE_SIZE as usize / NDS_OVERLAY_ENTRY_SIZE);
 const COPY_BUFFER_BYTES: usize = 64 * 1024;
 
 static TEMPORARY_DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -60,6 +63,8 @@ pub struct CartridgeInstallReport {
     pub files: usize,
     /// Quantidade total de bytes extraídos ou verificados.
     pub bytes: u64,
+    /// Quantidade de registros ARM9/ARM7 catalogados a partir do cartucho.
+    pub overlays: usize,
     /// Informa se a instalação existente foi reutilizada.
     pub reused_existing_cache: bool,
 }
@@ -94,6 +99,8 @@ pub enum CartridgeInstallError {
     Cancelled,
     /// Quantidade de entradas excede a capacidade do identificador FAT.
     TooManyFatEntries(usize),
+    /// O catálogo e as entradas FAT excedem o limite do manifesto versionado.
+    ManifestTooLarge(usize),
     /// Soma de tamanhos ultrapassou o intervalo suportado.
     TotalSizeOverflow,
 }
@@ -139,6 +146,9 @@ impl Display for CartridgeInstallError {
                     formatter,
                     "quantidade de entradas FAT fora do limite: {count}"
                 )
+            }
+            Self::ManifestTooLarge(size) => {
+                write!(formatter, "manifesto com {size} bytes excede o limite de {MAX_MANIFEST_BYTES} bytes")
             }
             Self::TotalSizeOverflow => formatter.write_str("tamanho total da extração excede u64"),
         }
@@ -189,6 +199,12 @@ struct ManifestEntry {
     relative_path: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OverlayInventoryEntry {
+    processor: OverlayProcessor,
+    entry: NdsOverlayEntry,
+}
+
 #[derive(Debug)]
 struct CacheManifest {
     game_code: String,
@@ -197,6 +213,7 @@ struct CacheManifest {
     image_digest: Sha1Digest,
     total_bytes: u64,
     entries: Vec<ManifestEntry>,
+    overlays: Vec<OverlayInventoryEntry>,
 }
 
 struct FileLock {
@@ -268,6 +285,17 @@ where
         digest.to_hex()
     );
 
+    let mut filesystem = NitroFs::open(reader)?;
+    let items = build_extraction_plan(&filesystem)?;
+    let overlays = build_overlay_inventory(&filesystem)?;
+    let total_bytes = items.iter().try_fold(0_u64, |total, item| {
+        total
+            .checked_add(item.size)
+            .ok_or(CartridgeInstallError::TotalSizeOverflow)
+    })?;
+    let files_total = items.len();
+    let overlays_total = overlays.len();
+
     let cache_root = cache_root.as_ref();
     fs::create_dir_all(cache_root)?;
     let lock_path = cache_root.join(format!(".{cache_key}.lock"));
@@ -277,12 +305,13 @@ where
 
     match fs::symlink_metadata(&cache_directory) {
         Ok(_) => {
-            let (files, bytes) = verify_existing_cache(
+            let (files, bytes, verified_overlays) = verify_existing_cache(
                 &cache_directory,
                 &game_code,
                 identity.revision,
                 assessment.image_length(),
                 digest,
+                &overlays,
             )?;
             return Ok(CartridgeInstallReport {
                 cache_directory,
@@ -293,21 +322,13 @@ where
                 source_verdict: assessment.verdict(),
                 files,
                 bytes,
+                overlays: verified_overlays,
                 reused_existing_cache: true,
             });
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
-
-    let mut filesystem = NitroFs::open(reader)?;
-    let items = build_extraction_plan(&filesystem)?;
-    let total_bytes = items.iter().try_fold(0_u64, |total, item| {
-        total
-            .checked_add(item.size)
-            .ok_or(CartridgeInstallError::TotalSizeOverflow)
-    })?;
-    let files_total = items.len();
 
     let initial_progress = CartridgeInstallProgress {
         files_completed: 0,
@@ -411,6 +432,7 @@ where
         image_digest: digest,
         total_bytes,
         entries,
+        overlays,
     };
     write_manifest(&staging.path, &manifest)?;
 
@@ -431,6 +453,7 @@ where
         source_verdict: assessment.verdict(),
         files: files_total,
         bytes: total_bytes,
+        overlays: overlays_total,
         reused_existing_cache: false,
     })
 }
@@ -470,6 +493,50 @@ fn create_staging_directory(
         "não foi possível reservar um diretório temporário exclusivo",
     )
     .into())
+}
+
+fn build_overlay_inventory<R: Read + Seek>(
+    filesystem: &NitroFs<R>,
+) -> Result<Vec<OverlayInventoryEntry>, CartridgeInstallError> {
+    let mut overlays = Vec::new();
+    for (processor, table) in [
+        (OverlayProcessor::Arm9, filesystem.arm9_overlays()),
+        (OverlayProcessor::Arm7, filesystem.arm7_overlays()),
+    ] {
+        for entry in table.entries() {
+            let file_id = u16::try_from(entry.file_id).map_err(|_| {
+                CartridgeInstallError::NitroFs(NitroFsError::FileIdOutOfRange {
+                    file_id: entry.file_id,
+                    fat_entries: filesystem.file_count(),
+                })
+            })?;
+            let fat_size = filesystem.file_size_by_id(file_id)?;
+            let required_size = if entry.is_compressed() {
+                entry.compressed_size
+            } else {
+                entry.ram_size
+            };
+            if required_size > fat_size {
+                return Err(CartridgeInstallError::NitroFs(
+                    NitroFsError::OverlayStoredSizeExceedsFat {
+                        overlay_id: entry.id,
+                        requested_size: required_size,
+                        fat_size,
+                    },
+                ));
+            }
+            overlays.push(OverlayInventoryEntry {
+                processor,
+                entry: *entry,
+            });
+        }
+    }
+    if overlays.len() > MAX_OVERLAY_ENTRIES {
+        return Err(CartridgeInstallError::InvalidExistingCache(
+            "quantidade de overlays excede o limite das tabelas NDS".to_owned(),
+        ));
+    }
+    Ok(overlays)
 }
 
 fn build_extraction_plan<R: Read + Seek>(
@@ -596,6 +663,9 @@ fn write_manifest(
     writeln!(&mut text, "total_bytes\t{}", manifest.total_bytes)
         .expect("String writes are infallible");
 
+    writeln!(&mut text, "overlay_count\t{}", manifest.overlays.len())
+        .expect("String writes are infallible");
+
     for entry in &manifest.entries {
         writeln!(
             &mut text,
@@ -606,6 +676,28 @@ fn write_manifest(
             encode_hex(entry.relative_path.as_bytes())
         )
         .expect("String writes are infallible");
+    }
+
+    for overlay in &manifest.overlays {
+        let entry = overlay.entry;
+        writeln!(
+            &mut text,
+            "overlay\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            overlay.processor,
+            entry.id,
+            entry.ram_address,
+            entry.ram_size,
+            entry.bss_size,
+            entry.static_init_start,
+            entry.static_init_end,
+            entry.file_id,
+            entry.compressed_size,
+            entry.flags
+        )
+        .expect("String writes are infallible");
+    }
+    if u64::try_from(text.len()).map_or(true, |size| size > MAX_MANIFEST_BYTES) {
+        return Err(CartridgeInstallError::ManifestTooLarge(text.len()));
     }
 
     let manifest_path = staging_directory.join(MANIFEST_FILE_NAME);
@@ -624,7 +716,8 @@ fn verify_existing_cache(
     revision: u8,
     image_size: u64,
     image_digest: Sha1Digest,
-) -> Result<(usize, u64), CartridgeInstallError> {
+    expected_overlays: &[OverlayInventoryEntry],
+) -> Result<(usize, u64, usize), CartridgeInstallError> {
     let root_metadata = fs::symlink_metadata(cache_directory)?;
     if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
         return Err(CartridgeInstallError::InvalidExistingCache(
@@ -659,6 +752,11 @@ fn verify_existing_cache(
     {
         return Err(CartridgeInstallError::InvalidExistingCache(
             "identidade da imagem não corresponde ao cache".to_owned(),
+        ));
+    }
+    if manifest.overlays != expected_overlays {
+        return Err(CartridgeInstallError::InvalidExistingCache(
+            "o catálogo de overlays difere das tabelas do cartucho selecionado".to_owned(),
         ));
     }
 
@@ -715,7 +813,7 @@ fn verify_existing_cache(
         ));
     }
 
-    Ok((manifest.entries.len(), total_bytes))
+    Ok((manifest.entries.len(), total_bytes, manifest.overlays.len()))
 }
 
 fn parse_manifest(text: &str) -> Result<CacheManifest, CartridgeInstallError> {
@@ -756,6 +854,18 @@ fn parse_manifest(text: &str) -> Result<CacheManifest, CartridgeInstallError> {
         take_manifest_value(&mut lines, "total_bytes")?,
         "total_bytes",
     )?;
+    let overlay_count = parse_manifest_number(
+        take_manifest_value(&mut lines, "overlay_count")?,
+        "overlay_count",
+    )?;
+    let overlay_count = usize::try_from(overlay_count).map_err(|_| {
+        CartridgeInstallError::InvalidExistingCache("overlay_count fora do limite".to_owned())
+    })?;
+    if overlay_count > MAX_OVERLAY_ENTRIES {
+        return Err(CartridgeInstallError::InvalidExistingCache(
+            "overlay_count excede o limite de tabelas NDS".to_owned(),
+        ));
+    }
 
     let mut entries = Vec::with_capacity(file_count);
     for _ in 0..file_count {
@@ -790,6 +900,97 @@ fn parse_manifest(text: &str) -> Result<CacheManifest, CartridgeInstallError> {
         });
     }
 
+    let mut overlays = Vec::with_capacity(overlay_count);
+    let mut seen_overlay_ids = BTreeSet::new();
+    for _ in 0..overlay_count {
+        let line = lines.next().ok_or_else(|| {
+            CartridgeInstallError::InvalidExistingCache(
+                "manifesto termina antes dos overlays declarados".to_owned(),
+            )
+        })?;
+        let fields: Vec<_> = line.split('\t').collect();
+        if fields.len() != 11 || fields[0] != "overlay" {
+            return Err(CartridgeInstallError::InvalidExistingCache(
+                "linha de overlay malformada".to_owned(),
+            ));
+        }
+        let processor = match fields[1] {
+            "ARM9" => OverlayProcessor::Arm9,
+            "ARM7" => OverlayProcessor::Arm7,
+            _ => {
+                return Err(CartridgeInstallError::InvalidExistingCache(
+                    "processador de overlay inválido".to_owned(),
+                ));
+            }
+        };
+        let parse_u32 = |field_index: usize, field_name: &str| {
+            let parsed = parse_manifest_number(fields[field_index], field_name)?;
+            u32::try_from(parsed).map_err(|_| {
+                CartridgeInstallError::InvalidExistingCache(format!(
+                    "{field_name} excede u32 no catálogo de overlays"
+                ))
+            })
+        };
+        let id = parse_u32(2, "overlay_id")?;
+        let ram_address = parse_u32(3, "ram_address")?;
+        let ram_size = parse_u32(4, "ram_size")?;
+        let bss_size = parse_u32(5, "bss_size")?;
+        let static_init_start = parse_u32(6, "static_init_start")?;
+        let static_init_end = parse_u32(7, "static_init_end")?;
+        let file_id = parse_u32(8, "file_id")?;
+        let compressed_size = parse_u32(9, "compressed_size")?;
+        let flags = u8::try_from(parse_manifest_number(fields[10], "overlay_flags")?)
+            .map_err(|_| {
+                CartridgeInstallError::InvalidExistingCache(
+                    "flags fora do intervalo de byte no catálogo de overlays".to_owned(),
+                )
+            })?;
+        let processor_key = match processor {
+            OverlayProcessor::Arm9 => 0_u8,
+            OverlayProcessor::Arm7 => 1_u8,
+        };
+        if !seen_overlay_ids.insert((processor_key, id)) {
+            return Err(CartridgeInstallError::InvalidExistingCache(
+                "ID de overlay duplicado para o mesmo processador".to_owned(),
+            ));
+        }
+        let entry = NdsOverlayEntry {
+            id,
+            ram_address,
+            ram_size,
+            bss_size,
+            static_init_start,
+            static_init_end,
+            file_id,
+            compressed_size,
+            flags,
+        };
+        if entry.ram_end().is_none() {
+            return Err(CartridgeInstallError::InvalidExistingCache(
+                "região RAM de overlay transborda u32".to_owned(),
+            ));
+        }
+        let file_entry = entries
+            .iter()
+            .find(|file| u32::from(file.file_id) == file_id)
+            .ok_or_else(|| {
+                CartridgeInstallError::InvalidExistingCache(
+                    "overlay referencia File ID ausente no manifesto FAT".to_owned(),
+                )
+            })?;
+        let stored_size = if entry.is_compressed() {
+            entry.compressed_size
+        } else {
+            entry.ram_size
+        };
+        if u64::from(stored_size) > file_entry.size {
+            return Err(CartridgeInstallError::InvalidExistingCache(
+                "payload de overlay excede o arquivo FAT catalogado".to_owned(),
+            ));
+        }
+        overlays.push(OverlayInventoryEntry { processor, entry });
+    }
+
     if lines.next().is_some() {
         return Err(CartridgeInstallError::InvalidExistingCache(
             "manifesto contém linhas extras".to_owned(),
@@ -803,6 +1004,7 @@ fn parse_manifest(text: &str) -> Result<CacheManifest, CartridgeInstallError> {
         image_digest,
         total_bytes,
         entries,
+        overlays,
     })
 }
 
@@ -990,13 +1192,34 @@ mod tests {
         bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
 
+    fn write_overlay_entry(
+        image: &mut [u8],
+        offset: usize,
+        id: u32,
+        ram_address: u32,
+        ram_size: u32,
+        bss_size: u32,
+        file_id: u32,
+    ) {
+        write_u32(image, offset, id);
+        write_u32(image, offset + 4, ram_address);
+        write_u32(image, offset + 8, ram_size);
+        write_u32(image, offset + 12, bss_size);
+        write_u32(image, offset + 16, 0);
+        write_u32(image, offset + 20, 0);
+        write_u32(image, offset + 24, file_id);
+        write_u32(image, offset + 28, 0);
+    }
+
     fn synthetic_platinum_rom() -> Vec<u8> {
         const FNT_OFFSET: usize = 0x200;
         const FNT_SIZE: usize = 20;
         const FAT_OFFSET: usize = 0x214;
-        const FAT_SIZE: usize = 16;
-        const DATA_OFFSET: usize = 0x230;
-        const DATA_END: usize = 0x234;
+        const FAT_SIZE: usize = 32;
+        const ARM9_OVERLAY_TABLE: usize = 0x240;
+        const ARM7_OVERLAY_TABLE: usize = 0x260;
+        const DATA_OFFSET: usize = 0x280;
+        const DATA_END: usize = 0x28C;
 
         let mut image = vec![0_u8; DATA_END];
         image[..10].copy_from_slice(b"POKEMON PL");
@@ -1016,9 +1239,13 @@ mod tests {
         write_u32(&mut image, 0x44, FNT_SIZE as u32);
         write_u32(&mut image, 0x48, FAT_OFFSET as u32);
         write_u32(&mut image, 0x4C, FAT_SIZE as u32);
+        write_u32(&mut image, 0x50, ARM9_OVERLAY_TABLE as u32);
+        write_u32(&mut image, 0x54, 32);
+        write_u32(&mut image, 0x58, ARM7_OVERLAY_TABLE as u32);
+        write_u32(&mut image, 0x5C, 32);
         write_u32(&mut image, 0x80, DATA_END as u32);
 
-        // Diretório raiz com um arquivo; o segundo ID FAT fica sem nome.
+        // Diretório raiz com um arquivo; os demais IDs FAT ficam sem nome.
         write_u32(&mut image, FNT_OFFSET, 8);
         write_u16(&mut image, FNT_OFFSET + 4, 0);
         write_u16(&mut image, FNT_OFFSET + 6, 1);
@@ -1027,10 +1254,19 @@ mod tests {
         ]);
 
         write_u32(&mut image, FAT_OFFSET, DATA_OFFSET as u32);
-        write_u32(&mut image, FAT_OFFSET + 4, DATA_END as u32);
-        write_u32(&mut image, FAT_OFFSET + 8, DATA_END as u32);
-        write_u32(&mut image, FAT_OFFSET + 12, DATA_END as u32);
-        image[DATA_OFFSET..DATA_END].copy_from_slice(b"DATA");
+        write_u32(&mut image, FAT_OFFSET + 4, (DATA_OFFSET + 4) as u32);
+        write_u32(&mut image, FAT_OFFSET + 8, (DATA_OFFSET + 4) as u32);
+        write_u32(&mut image, FAT_OFFSET + 12, (DATA_OFFSET + 8) as u32);
+        write_u32(&mut image, FAT_OFFSET + 16, (DATA_OFFSET + 8) as u32);
+        write_u32(&mut image, FAT_OFFSET + 20, (DATA_OFFSET + 8) as u32);
+        write_u32(&mut image, FAT_OFFSET + 24, (DATA_OFFSET + 8) as u32);
+        write_u32(&mut image, FAT_OFFSET + 28, DATA_END as u32);
+        image[DATA_OFFSET..DATA_OFFSET + 4].copy_from_slice(b"DATA");
+        image[DATA_OFFSET + 4..DATA_OFFSET + 8].copy_from_slice(b"OVL9");
+        image[DATA_OFFSET + 8..DATA_END].copy_from_slice(b"OVL7");
+
+        write_overlay_entry(&mut image, ARM9_OVERLAY_TABLE, 5, 0x0220_0000, 4, 4, 2);
+        write_overlay_entry(&mut image, ARM7_OVERLAY_TABLE, 9, 0x0238_0000, 4, 0, 3);
 
         let crc = crc16_nintendo_ds(&image[..0x15E]);
         write_u16(&mut image, 0x15E, crc);
@@ -1079,8 +1315,9 @@ mod tests {
 
         assert_eq!(report.game_code, "CPUE");
         assert_eq!(report.revision, 1);
-        assert_eq!(report.files, 2);
-        assert_eq!(report.bytes, 4);
+        assert_eq!(report.files, 4);
+        assert_eq!(report.bytes, 12);
+        assert_eq!(report.overlays, 2);
         assert!(!report.reused_existing_cache);
         assert!(progress_events >= 3);
         assert_eq!(
@@ -1088,15 +1325,23 @@ mod tests {
             b"DATA"
         );
         assert_eq!(
-            fs::read(report.data_root.join("_fat/00001.bin")).expect("arquivo sem nome"),
+            fs::read(report.data_root.join("_fat/00001.bin")).expect("arquivo vazio"),
             b""
         );
-        assert!(
-            report
-                .cache_directory
-                .join("arkeon-data-cache.tsv")
-                .is_file()
+        assert_eq!(
+            fs::read(report.data_root.join("_fat/00002.bin")).expect("payload ARM9 preservado"),
+            b"OVL9"
         );
+        assert_eq!(
+            fs::read(report.data_root.join("_fat/00003.bin")).expect("payload ARM7 preservado"),
+            b"OVL7"
+        );
+        let manifest = fs::read_to_string(
+            report.cache_directory.join("arkeon-data-cache.tsv")
+        ).expect("manifesto com catálogo");
+        assert!(manifest.contains("overlay_count\t2"));
+        assert!(manifest.contains("overlay\tARM9\t5\t35651584\t4\t4\t0\t0\t2\t0\t0"));
+        assert!(manifest.contains("overlay\tARM7\t9\t37224448\t4\t0\t0\t0\t3\t0\t0"));
     }
 
     #[test]
@@ -1119,6 +1364,38 @@ mod tests {
             |_| true,
         )
         .expect_err("cache alterada deve ser recusada");
+        assert!(matches!(
+            error,
+            CartridgeInstallError::InvalidExistingCache(_)
+        ));
+    }
+
+    #[test]
+    fn refuses_a_cache_when_the_overlay_catalog_is_changed() {
+        let directory = TestDirectory::new();
+        let first = install_platinum_data(
+            Cursor::new(synthetic_platinum_rom()),
+            directory.path(),
+            &[],
+            |_| true,
+        )
+        .expect("primeira extração");
+        let manifest_path = first.cache_directory.join("arkeon-data-cache.tsv");
+        let manifest = fs::read_to_string(&manifest_path).expect("manifesto");
+        let changed = manifest.replace(
+            "overlay\tARM9\t5\t35651584",
+            "overlay\tARM9\t6\t35651584",
+        );
+        assert_ne!(manifest, changed);
+        fs::write(&manifest_path, changed).expect("alterar catálogo");
+
+        let error = install_platinum_data(
+            Cursor::new(synthetic_platinum_rom()),
+            directory.path(),
+            &[],
+            |_| true,
+        )
+        .expect_err("catálogo incompatível não deve ser reutilizado");
         assert!(matches!(
             error,
             CartridgeInstallError::InvalidExistingCache(_)

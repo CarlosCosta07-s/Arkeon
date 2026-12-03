@@ -26,7 +26,7 @@ O diretório temporário é removido automaticamente em erro ou cancelamento. O 
 
 ## Cache e recuperação
 
-O nome da instalação contém a versão do formato, código de jogo, revisão e fingerprint da imagem. O manifesto `arkeon-data-cache.tsv` contém identidade da imagem, quantidade e tamanho total dos arquivos e, para cada entrada, File ID, tamanho, SHA-1 e caminho codificado em hexadecimal.
+O nome da instalação contém a versão do formato, código de jogo, revisão e fingerprint da imagem. O manifesto `arkeon-data-cache.tsv` contém identidade da imagem, quantidade e tamanho total dos arquivos e, para cada entrada FAT, File ID, tamanho, SHA-1 e caminho codificado em hexadecimal. A versão 2 também registra `overlay_count` e uma linha para cada overlay ARM9/ARM7: processador, ID, endereço/tamanho RAM, BSS, limites dos inicializadores estáticos, File ID, tamanho comprimido e flags. O File ID liga o registro do overlay à entrada FAT e ao SHA-1 já registrado para o payload extraído; nenhum binário ARM é convertido ou executado como módulo host.
 
 Ao encontrar a mesma cache, o serviço confere:
 - tipo do diretório e do manifesto, recusando links simbólicos;
@@ -84,3 +84,12 @@ A CI usa cartuchos sintéticos criados nos testes. Eles exercitam:
 - recusa de CRC inválido antes da publicação.
 
 Nenhuma ROM real, asset extraído ou hash de ROM é enviado à CI.
+
+
+## Catálogo de overlays
+
+A versão 2 do manifesto conserva os metadados das tabelas ARM9 e ARM7. A ordem das linhas segue primeiro a tabela ARM9 e depois a ARM7, preservando a ordem original de cada tabela. O identificador do overlay é tratado como chave junto ao processador, não como índice sequencial. Cada registro liga o seu `file_id` à entrada FAT correspondente, que por sua vez possui caminho e SHA-1 no manifesto normal de arquivos.
+
+Os payloads continuam sendo arquivos de dados extraídos por FAT. O catálogo não os carrega para RAM nem executa instruções ARM. Também não afirma que um overlay já tenha sido ligado a uma unidade host. Essa associação exige uma etapa separada que inventarie os fontes de overlay presentes na revisão autorizada de `pret/pokeplatinum`, fixe a correspondência entre IDs e módulos compilados e verifique os símbolos/relocações necessários no build host.
+
+Caches da versão anterior não são modificadas. A mudança de formato cria uma chave `cache-v2`; versões anteriores permanecem intactas para remoção ou migração explícita em etapa futura.

@@ -196,6 +196,7 @@ fn inspect_cartridge(
         );
         println!("Fingerprint SHA-1: {}", report.image_digest);
         println!("Arquivos verificados: {}", report.files);
+        println!("Overlays ARM9/ARM7 catalogados: {}", report.overlays);
         println!("Dados extraídos/verificados: {} bytes", report.bytes);
         println!("Cache: {}", report.cache_directory.display());
         println!("Raiz NitroFS para o VFS: {}", report.data_root.display());
