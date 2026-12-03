@@ -283,20 +283,11 @@ impl NdsProgramRegion {
         self.size
     }
 
-    fn validate(
-        self,
-        region: &'static str,
-        declared_rom_size: u32,
-    ) -> Result<(), HeaderError> {
+    fn validate(self, region: &'static str, declared_rom_size: u32) -> Result<(), HeaderError> {
         if self.size == 0 {
             return Err(HeaderError::EmptyProgramRegion(region));
         }
-        validate_nonempty_image_region(
-            region,
-            self.rom_offset,
-            self.size,
-            declared_rom_size,
-        )?;
+        validate_nonempty_image_region(region, self.rom_offset, self.size, declared_rom_size)?;
 
         let memory_end = self.load_address.checked_add(self.size).ok_or(
             HeaderError::ProgramAddressRangeOverflow {
@@ -597,12 +588,28 @@ impl NdsHeader {
         )?;
 
         let regions = [
-            ("ARM9 program", self.arm9_program.rom_offset, self.arm9_program.size),
-            ("ARM7 program", self.arm7_program.rom_offset, self.arm7_program.size),
+            (
+                "ARM9 program",
+                self.arm9_program.rom_offset,
+                self.arm9_program.size,
+            ),
+            (
+                "ARM7 program",
+                self.arm7_program.rom_offset,
+                self.arm7_program.size,
+            ),
             ("FNT", self.fnt_offset, self.fnt_size),
             ("FAT", self.fat_offset, self.fat_size),
-            ("ARM9 overlay", self.arm9_overlay_offset, self.arm9_overlay_size),
-            ("ARM7 overlay", self.arm7_overlay_offset, self.arm7_overlay_size),
+            (
+                "ARM9 overlay",
+                self.arm9_overlay_offset,
+                self.arm9_overlay_size,
+            ),
+            (
+                "ARM7 overlay",
+                self.arm7_overlay_offset,
+                self.arm7_overlay_size,
+            ),
         ];
         for (first_index, (first_name, first_offset, first_size)) in regions.iter().enumerate() {
             if *first_size == 0 {
@@ -614,9 +621,7 @@ impl NdsHeader {
                 }
                 let first_end = u64::from(*first_offset) + u64::from(*first_size);
                 let second_end = u64::from(*second_offset) + u64::from(*second_size);
-                if u64::from(*first_offset) < second_end
-                    && u64::from(*second_offset) < first_end
-                {
+                if u64::from(*first_offset) < second_end && u64::from(*second_offset) < first_end {
                     if *first_name == "FNT" && *second_name == "FAT" {
                         return Err(HeaderError::OverlappingNitroFsTables);
                     }
