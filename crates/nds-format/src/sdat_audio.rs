@@ -7,8 +7,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind, SseqTimeline,
-    SseqTimelineEvent, SwarArchive, SwarError, SwavSample,
+    SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind, SseqTimeline, SseqTimelineEvent,
+    SwarArchive, SwarError, SwavSample,
 };
 
 /// Tipo de voz PSG conhecido em uma definição SBNK.

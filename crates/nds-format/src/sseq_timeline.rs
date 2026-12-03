@@ -624,8 +624,7 @@ mod tests {
 
     #[test]
     fn notes_without_program_keep_the_sequence_default_bank_unselected() {
-        let timeline = run(&[0x3C, 0x64, 0x01, 0xFF])
-            .expect("nota sem comando Program");
+        let timeline = run(&[0x3C, 0x64, 0x01, 0xFF]).expect("nota sem comando Program");
 
         assert!(matches!(
             timeline.events()[0],
