@@ -17,6 +17,21 @@ const SWAV_INFO_SIZE: usize = 0x0C;
 const ADPCM_PREDICTOR_HEADER_SIZE: usize = 4;
 const SAMPLE_WORD_SIZE: usize = 4;
 
+/// Limite padrão de amostras PCM decodificadas por chamada.
+pub const MAX_SWAV_DECODED_SAMPLES: usize = 16 * 1024 * 1024;
+
+const IMA_STEP_TABLE: [i32; 89] = [
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55,
+    60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+    337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411,
+    1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+    5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500,
+    20350, 22385, 24623, 27086, 29794, 32767,
+];
+const IMA_INDEX_TABLE: [i8; 16] = [
+    -1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8,
+];
+
 /// Codificação de uma amostra mono Nintendo DS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwavEncoding {
@@ -115,6 +130,17 @@ pub enum SwavError {
         /// Quantidade de bytes disponíveis.
         available: usize,
     },
+    /// O índice inicial da tabela ADPCM excede o índice máximo 88.
+    InvalidAdpcmStepIndex(u8),
+    /// A amostra decodificada excede o limite solicitado.
+    DecodedSampleLimitExceeded {
+        /// Amostras que seriam produzidas.
+        sample_count: usize,
+        /// Limite máximo permitido.
+        maximum: usize,
+    },
+    /// O host não conseguiu reservar memória para a saída PCM.
+    SampleDecodeAllocationFailed,
 }
 
 impl Display for SwavError {
@@ -175,6 +201,17 @@ impl Display for SwavError {
                 formatter,
                 "dados SWAV truncados: {available} bytes disponíveis, {required} necessários"
             ),
+            Self::InvalidAdpcmStepIndex(index) => write!(
+                formatter,
+                "índice inicial da tabela IMA-ADPCM inválido: {index} (máximo 88)"
+            ),
+            Self::DecodedSampleLimitExceeded { sample_count, maximum } => write!(
+                formatter,
+                "decodificação SWAV produziria {sample_count} amostras, acima do limite {maximum}"
+            ),
+            Self::SampleDecodeAllocationFailed => {
+                formatter.write_str("não foi possível reservar memória para a saída PCM SWAV")
+            }
         }
     }
 }
@@ -315,6 +352,67 @@ impl<'a> SwavSample<'a> {
     pub const fn padding(self) -> &'a [u8] {
         self.padding
     }
+
+    /// Quantidade de amostras PCM16 que uma passagem decodificada produzirá.
+    ///
+    /// O estado inicial ADPCM não é emitido como uma amostra; cada nibble
+    /// codificado produz exatamente um valor PCM16.
+    pub fn decoded_sample_count(self) -> Result<usize, SwavError> {
+        match self.encoding {
+            SwavEncoding::Pcm8 => Ok(self.data.len()),
+            SwavEncoding::Pcm16 => Ok(self.data.len() / 2),
+            SwavEncoding::ImaAdpcm => self
+                .data
+                .len()
+                .checked_sub(ADPCM_PREDICTOR_HEADER_SIZE)
+                .and_then(|length| length.checked_mul(2))
+                .ok_or(SwavError::SampleDataSizeOverflow),
+        }
+    }
+
+    /// Decodifica uma passagem da amostra para PCM16 assinado.
+    ///
+    /// A saída não repete o ponto de loop nem faz reamostragem. A chamada usa
+    /// MAX_SWAV_DECODED_SAMPLES como limite defensivo de alocação.
+    pub fn decode(self) -> Result<Vec<i16>, SwavError> {
+        self.decode_with_limit(MAX_SWAV_DECODED_SAMPLES)
+    }
+
+    /// Decodifica uma passagem com limite explícito de amostras PCM16.
+    ///
+    /// PCM8 assinado é expandido por 256, PCM16 é lido em little-endian e
+    /// IMA-ADPCM usa o estado de quatro bytes seguido por nibbles low-first.
+    /// O estado preditor inicial não é incluído na saída.
+    pub fn decode_with_limit(self, maximum_samples: usize) -> Result<Vec<i16>, SwavError> {
+        let sample_count = self.decoded_sample_count()?;
+        if sample_count > maximum_samples {
+            return Err(SwavError::DecodedSampleLimitExceeded {
+                sample_count,
+                maximum: maximum_samples,
+            });
+        }
+
+        let mut output = Vec::new();
+        output
+            .try_reserve_exact(sample_count)
+            .map_err(|_| SwavError::SampleDecodeAllocationFailed)?;
+
+        match self.encoding {
+            SwavEncoding::Pcm8 => {
+                output.extend(self.data.iter().map(|sample| i16::from(*sample as i8) * 256));
+            }
+            SwavEncoding::Pcm16 => {
+                output.extend(
+                    self.data
+                        .chunks_exact(2)
+                        .map(|sample| i16::from_le_bytes([sample[0], sample[1]])),
+                );
+            }
+            SwavEncoding::ImaAdpcm => decode_ima_adpcm(self.data, &mut output)?,
+        }
+
+        Ok(output)
+    }
 }
 
 /// Arquivo SWAV standalone validado, com acesso zero-copy à amostra.
@@ -404,6 +502,51 @@ impl<'a> SwavFile<'a> {
     pub const fn sample(self) -> SwavSample<'a> {
         self.sample
     }
+}
+
+fn decode_ima_adpcm(data: &[u8], output: &mut Vec<i16>) -> Result<(), SwavError> {
+    if data.len() < ADPCM_PREDICTOR_HEADER_SIZE {
+        return Err(SwavError::TruncatedSampleData {
+            required: ADPCM_PREDICTOR_HEADER_SIZE,
+            available: data.len(),
+        });
+    }
+
+    let mut predictor = i32::from(i16::from_le_bytes([data[0], data[1]]));
+    let mut step_index = data[2];
+    if usize::from(step_index) >= IMA_STEP_TABLE.len() {
+        return Err(SwavError::InvalidAdpcmStepIndex(step_index));
+    }
+
+    for byte in &data[ADPCM_PREDICTOR_HEADER_SIZE..] {
+        for nibble in [byte & 0x0F, byte >> 4] {
+            let step = IMA_STEP_TABLE[usize::from(step_index)];
+            let mut difference = step >> 3;
+            if nibble & 0x01 != 0 {
+                difference += step >> 2;
+            }
+            if nibble & 0x02 != 0 {
+                difference += step >> 1;
+            }
+            if nibble & 0x04 != 0 {
+                difference += step;
+            }
+
+            if nibble & 0x08 != 0 {
+                // A subtração satura em -0x7FFF; o estado inicial -0x8000
+                // permanece possível até que uma operação negativa o alcance.
+                predictor = (predictor - difference).max(-0x7FFF);
+            } else {
+                predictor = (predictor + difference).min(0x7FFF);
+            }
+            output.push(predictor as i16);
+
+            let adjustment = i16::from(IMA_INDEX_TABLE[usize::from(nibble)]);
+            step_index = (i16::from(step_index) + adjustment).clamp(0, 88) as u8;
+        }
+    }
+
+    Ok(())
 }
 
 fn read_u16_le(bytes: &[u8], offset: usize) -> u16 {
@@ -628,4 +771,74 @@ mod tests {
         let file = SwavFile::parse(&bytes).unwrap();
         assert_eq!(file.input_padding_bytes(), 2);
     }
+
+    #[test]
+    fn decodes_signed_pcm8_and_little_endian_pcm16() {
+        let pcm8 = make_sample_info(
+            SwavEncoding::Pcm8,
+            0,
+            22_050,
+            0,
+            1,
+            &[0x80, 0xFF, 0x00, 0x7F],
+        );
+        assert_eq!(
+            SwavSample::parse(&pcm8).unwrap().decode().unwrap(),
+            [-32_768, -256, 0, 32_512]
+        );
+
+        let pcm16 = make_sample_info(
+            SwavEncoding::Pcm16,
+            0,
+            22_050,
+            0,
+            1,
+            &[0x00, 0x80, 0xFF, 0x7F],
+        );
+        assert_eq!(
+            SwavSample::parse(&pcm16).unwrap().decode().unwrap(),
+            [-32_768, 32_767]
+        );
+    }
+
+    #[test]
+    fn decodes_ima_adpcm_low_nibble_first_without_emitting_initial_state() {
+        let data = [0xE8, 0x03, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00];
+        let sample = make_sample_info(SwavEncoding::ImaAdpcm, 0, 22_050, 0, 1, &data);
+        let decoded = SwavSample::parse(&sample).unwrap().decode().unwrap();
+
+        assert_eq!(decoded.len(), 8);
+        assert_eq!(&decoded[..2], &[1_000, 1_001]);
+        assert!(decoded[2..].iter().all(|value| *value == 1_001));
+    }
+
+    #[test]
+    fn adpcm_preserves_initial_negative_full_scale_until_negative_saturation() {
+        let data = [0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+        let sample = make_sample_info(SwavEncoding::ImaAdpcm, 0, 22_050, 0, 1, &data);
+        assert_eq!(
+            SwavSample::parse(&sample).unwrap().decode().unwrap(),
+            [-32_768; 8]
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_adpcm_step_index_and_excessive_decode_size() {
+        let data = [0x00, 0x00, 89, 0x00, 0x00, 0x00, 0x00, 0x00];
+        let sample = make_sample_info(SwavEncoding::ImaAdpcm, 0, 22_050, 0, 1, &data);
+        assert!(matches!(
+            SwavSample::parse(&sample).unwrap().decode(),
+            Err(SwavError::InvalidAdpcmStepIndex(89))
+        ));
+
+        let pcm8 = make_sample_info(SwavEncoding::Pcm8, 0, 22_050, 0, 1, &[0, 1, 2, 3]);
+        assert!(matches!(
+            SwavSample::parse(&pcm8).unwrap().decode_with_limit(3),
+            Err(SwavError::DecodedSampleLimitExceeded {
+                sample_count: 4,
+                maximum: 3
+            })
+        ));
+    }
+
 }
