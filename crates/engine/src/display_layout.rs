@@ -14,6 +14,11 @@ pub const SCREEN_WIDTH: u32 = 256;
 /// Altura de uma tela do DS em pixels.
 pub const SCREEN_HEIGHT: u32 = 192;
 
+/// Largura lógica do canvas de interface redesenhada no modo Remaster.
+pub const REMASTER_UI_LOGICAL_WIDTH: u32 = 640;
+/// Altura lógica do canvas de interface redesenhada no modo Remaster.
+pub const REMASTER_UI_LOGICAL_HEIGHT: u32 = 360;
+
 /// Tela de origem de uma camada.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -329,6 +334,27 @@ pub fn ui_scale(window_height: u32, ui_logical_height: u32) -> u32 {
         return 1;
     }
     (window_height / ui_logical_height).max(1)
+}
+
+/// Ajusta a interface redesenhada do Remaster à janela usando escala inteira.
+///
+/// O canvas de referência é 640×360: isso produz 2× em 1280×720, 3× em
+/// 1920×1080 e 4× em 2560×1440. Em janelas com outra proporção, o maior
+/// múltiplo inteiro que cabe é centralizado; em janelas menores que o canvas,
+/// Viewport::fit usa escala fracionária para manter a interface acessível.
+///
+/// A viewport também é a transformação única para converter ponteiros da
+/// janela de volta às coordenadas lógicas da interface. Esta função não altera
+/// a escala de camadas 2D originais de Pokémon Platinum.
+#[must_use]
+pub fn remaster_ui_viewport(window_width: u32, window_height: u32) -> Option<Viewport> {
+    Viewport::fit(
+        REMASTER_UI_LOGICAL_WIDTH,
+        REMASTER_UI_LOGICAL_HEIGHT,
+        window_width,
+        window_height,
+        true,
+    )
 }
 
 fn gcd(mut a: u64, mut b: u64) -> u64 {
@@ -732,4 +758,43 @@ mod tests {
         assert!(Viewport::fit(0, 192, 100, 100, false).is_none());
         assert!(Viewport::fit(256, 192, 0, 100, false).is_none());
     }
+    #[test]
+    fn remaster_ui_uses_the_reference_integer_scale_at_standard_resolutions() {
+        for (width, height, scale) in [
+            (1280, 720, 2),
+            (1920, 1080, 3),
+            (2560, 1440, 4),
+        ] {
+            let viewport = remaster_ui_viewport(width, height).unwrap();
+            assert_eq!(
+                viewport.dest,
+                Rect::new(
+                    0,
+                    0,
+                    REMASTER_UI_LOGICAL_WIDTH * scale,
+                    REMASTER_UI_LOGICAL_HEIGHT * scale,
+                )
+            );
+            assert_eq!(
+                viewport.window_to_canvas((width / 2) as i32, (height / 2) as i32),
+                Some((
+                    REMASTER_UI_LOGICAL_WIDTH / 2,
+                    REMASTER_UI_LOGICAL_HEIGHT / 2,
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn remaster_ui_letterboxes_without_changing_its_design_scale() {
+        let wide = remaster_ui_viewport(1920, 1200).unwrap();
+        assert_eq!(wide.dest, Rect::new(0, 60, 1920, 1080));
+        assert_eq!(wide.window_to_canvas(960, 59), None);
+        assert_eq!(wide.window_to_canvas(960, 60), Some((320, 0)));
+
+        let small = remaster_ui_viewport(320, 180).unwrap();
+        assert_eq!(small.dest, Rect::new(0, 0, 320, 180));
+        assert_eq!(small.window_to_canvas(160, 90), Some((320, 180)));
+    }
+
 }
