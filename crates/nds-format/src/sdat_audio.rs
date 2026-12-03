@@ -436,7 +436,7 @@ impl<'a> SdatArchive<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{SbnkEncodingDummy, SbnkInstrumentType};
+
 
     fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
         bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
@@ -580,7 +580,6 @@ mod tests {
             vec![bank_bytes, dummy_sequence]
         };
 
-        let symbol_offset = 0usize;
         let info_offset = 0x40usize;
         let fat_offset = info_offset + info.len();
         let fat_size = 12 + resources.len() * 16;
@@ -620,17 +619,7 @@ mod tests {
             bytes[file_cursor..file_cursor + resource.len()].copy_from_slice(resource);
             file_cursor += resource.len();
         }
-
-        let _ = symbol_offset;
         bytes
-    }
-
-    fn parse_info(bytes: &[u8]) -> (SdatArchive<'_>, SdatInfo<'_>) {
-        // This helper cannot return references to a temporary buffer; tests
-        // keep the source Vec alive at their call site and parse inline instead.
-        let archive = SdatArchive::parse(bytes).unwrap();
-        let info = archive.parse_info().unwrap();
-        (archive, info)
     }
 
     #[test]
