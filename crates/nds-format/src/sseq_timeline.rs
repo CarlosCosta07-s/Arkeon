@@ -144,7 +144,6 @@ impl Error for SseqTimelineError {
 /// Evento ordenado produzido pela execução de uma sequência.
 ///
 /// Os tempos são ticks SSEQ, não frames de áudio ou milissegundos.
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// Overrides ADSR definidos pelos comandos SSEQ D0–D3 da trilha.
 ///
 /// None indica que a nota deve usar o valor correspondente do NoteInfo SBNK.
@@ -183,6 +182,7 @@ impl SseqAdsrOverrides {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SseqTimelineEvent {
     /// Nota iniciada por uma trilha.
     Note {

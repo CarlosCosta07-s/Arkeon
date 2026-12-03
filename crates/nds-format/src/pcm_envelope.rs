@@ -227,7 +227,7 @@ impl PcmAdsrEnvelope {
         }
 
         self.skip_empty_stages();
-        if self.current_level <= 0.0 || self.config.release_frames == 0 {
+        if self.current_level <= 0.0 || self.config.release_frames == Some(0) {
             self.current_level = 0.0;
             self.stage = EnvelopeStage::Finished;
         } else {
