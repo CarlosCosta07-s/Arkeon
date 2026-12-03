@@ -199,6 +199,6 @@ Referências técnicas do NitroSDK: [formato LSF e seções Overlay](https://twl
 
 ## Estado no Arkeon
 
-`OverlaySourceCatalog` em `arkeon-pokeplatinum` carrega e valida o TSV versionado. A API permite pesquisar por nome simbólico ou pela posição LSF e inspecionar cada caminho de objeto. Ela não associa IDs numéricos de uma ROM a módulos host e não compila esses fontes.
+`OverlaySourceCatalog` em `arkeon-pokeplatinum` carrega e valida o TSV versionado. Durante o build, `build.rs` também compara seção por seção e objeto por objeto o TSV com `platinum.us/main.lsf.in` do checkout fixado, confere os nomes com `sbins_shared.sha1`/listas revisionais e exige as referências `main_defs.sbin`/`main_table.sbin` em `rom_rev1.ini`. A API permite pesquisar por nome simbólico ou pela posição LSF e inspecionar cada caminho de objeto. Ela não associa IDs numéricos de uma ROM a módulos host e não compila esses fontes.
 
 A próxima etapa de implementação deve obter a correspondência simbólico→numérico dos artefatos de link apropriados, definir a fronteira de dependências por grupo e compilar um primeiro grupo real para o host. O atual build host de Arkeon ainda compila somente a unidade piloto `coins.c` e probes ABI; os 662 objetos de overlay ainda não fazem parte da build nativa.

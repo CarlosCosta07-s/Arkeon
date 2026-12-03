@@ -25,7 +25,7 @@ else
     git -C "$destination" remote add origin "$upstream_url"
 fi
 
-# Sparse checkout: somente os fontes e headers auditados para os pilotos atuais.
+# Sparse checkout: fontes/headers dos pilotos e metadados LSF/SBIN auditados; nenhum binário de jogo.
 mkdir -p "$destination/.git/info"
 printf '%s\n' \
     '/src/coins.c' \
@@ -41,7 +41,12 @@ printf '%s\n' \
     '/include/trainer_info.h' \
     '/include/constants/string.h' \
     '/include/string_gf.h' \
-    '/include/charcode.h' > "$destination/.git/info/sparse-checkout"
+    '/include/charcode.h' \
+    '/platinum.us/main.lsf.in' \
+    '/platinum.us/sbins_shared.sha1' \
+    '/platinum.us/sbins_rev0.sha1' \
+    '/platinum.us/sbins_rev1.sha1' \
+    '/platinum.us/rom_rev1.ini' > "$destination/.git/info/sparse-checkout"
 git -C "$destination" config core.sparseCheckout true
 git -C "$destination" config core.sparseCheckoutCone false
 
@@ -68,7 +73,12 @@ for path in \
     include/trainer_info.h \
     include/constants/string.h \
     include/string_gf.h \
-    include/charcode.h; do
+    include/charcode.h \
+    platinum.us/main.lsf.in \
+    platinum.us/sbins_shared.sha1 \
+    platinum.us/sbins_rev0.sha1 \
+    platinum.us/sbins_rev1.sha1 \
+    platinum.us/rom_rev1.ini; do
     test -f "$destination/$path"
 done
 
