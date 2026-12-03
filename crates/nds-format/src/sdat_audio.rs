@@ -351,13 +351,13 @@ impl<'a> SdatArchive<'a> {
                 continue;
             };
 
-            if let Some(bank_select) = *bank_id {
-                if bank_select != 0 {
-                    return Err(SdatAudioError::UnsupportedSequenceBankSelect {
-                        sequence_index,
-                        bank_select,
-                    });
-                }
+            if let Some(bank_select) = *bank_id
+                && bank_select != 0
+            {
+                return Err(SdatAudioError::UnsupportedSequenceBankSelect {
+                    sequence_index,
+                    bank_select,
+                });
             }
 
             let resolved = self.resolve_sequence_note(
