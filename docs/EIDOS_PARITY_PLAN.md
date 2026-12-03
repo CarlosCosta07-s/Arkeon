@@ -748,3 +748,22 @@ A revisão contínua consultou Project-Holon/eidos/main no HEAD `a5ca8ba56baa9ea
 **Verificação sintética:** teste adiciona 19 vozes simultâneas ao mixer host; testes adicionais validam handles distintos, key-off direcionado a uma única nota, rejeição de handles expirados e liberação de uma voz PSG após o fim da envelope. O teste de continuidade confirma que uma envelope concluída deixa de ocupar uma entrada ativa. Linux e Windows continuam sendo as plataformas de teste nativo; Android arm64 é validado por compilação cruzada no pipeline CI.
 
 **Limites:** a arbitragem dos 16 canais físicos, o algoritmo completo de prioridade/roubo, a reserva de canais PSG específicos, os grupos de jogadores, o mapeamento de mutes e flags do driver ainda não foram implementados. A conversão dos parâmetros Nitro de volume/pan/velocidade/ADSR permanece pendente de validação quantitativa. Ainda não há callback/dispositivo nem integração com o driver ARM7 e as chamadas de som do jogo; o incremento não comprova reprodução de áudio no Pokémon Platinum.
+
+
+### 12.15 Prioridade de sequência e de trilha preservadas em 03/12/2026 — Eidos HEAD a5ca8ba
+
+A referência principal foi revista em Project-Holon/eidos/main no HEAD `a5ca8ba56baa9ea02b2311879887f8717c3259f8` (03/12/2026 às 13:13:39 UTC; 10:13:39 em Belém). A documentação pública de áudio do Eidos mantém a separação entre as vozes do mixer host e a arbitragem do conjunto de 16 canais físicos no driver. Para os parâmetros de prioridade do formato, foram consultadas as especificações públicas NitroStudio2 Sound Data/SSEQ, OpenKh SDAT e GBATEK, além da lista de APIs NITRO Composer do TWL SDK. Essas referências identificam, no registro INFO SEQ, os campos Channel Priority (CPR), Player Priority (PPR) e Player ID (PLY); o comando SSEQ `0xC6` altera a prioridade da trilha. Nenhuma implementação interna ou recurso do Eidos foi copiado.
+
+**Incremento original do Arkeon:** `SdatInfoEntry` agora expõe `sequence_channel_priority()`, `sequence_player_priority()` e `sequence_player_id()` para entradas SEQ. `TrackState` preserva a prioridade explícita definida por `SSEQ Priority (0xC6)`; cada `SseqTimelineEvent::Note` captura esse valor. `SdatArchive::resolve_timeline_notes` transfere CPR, PPR, PLY e a prioridade da trilha separadamente para `SdatTimelineNote`. Quando a trilha ainda não executou C6, `track_priority` permanece `None`, sem atribuir um default não confirmado. A prioridade da sequência não é combinada automaticamente com a prioridade da trilha.
+
+**Verificação sintética:** o parser INFO verifica CPR/PPR/PLY em offsets distintos; o sequenciador verifica C6 aplicado antes de uma nota e preserva None sem C6; a resolução completa SSEQ→INFO→SBNK→SWAR→SWAV verifica que os quatro metadados chegam à nota PCM sem alterar a seleção de banco ou os parâmetros de pitch/volume.
+
+**Limites:** esta etapa só preserva os metadados necessários à arbitragem futura. O algoritmo de comparação e roubo de canais, ordem em caso de empate, relação exata entre prioridade CPR e C6, prioridade de player, limites de polifonia por player/trilha, máscaras de canais alocáveis, reservas de hardware, prioridade especial de vozes em Release e política de descarte ainda não foram implementados nem inferidos. O próximo alocador deverá tratar separadamente a prioridade do player, a prioridade da sequência/trilha e os estados das vozes; os 16 canais são uma restrição do driver/hardware, não do mixer host. O incremento não adiciona saída por dispositivo nem prova reprodução real de áudio em Pokémon Platinum.
+
+Referências consultadas:
+- https://gota7.github.io/NitroStudio2/specs/soundData.html
+- https://openkh.dev/khds/common/file/type/sdat.html
+- https://mgba-emu.github.io/gbatek/#nds-sound-data-sdat
+- https://github.com/Gota7/NitroStudio2/blob/master/docs/specs/sequence.md
+- https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSystem/snd/list_snd.html
+- https://github.com/Project-Holon/eidos/blob/main/docs/audio.md
