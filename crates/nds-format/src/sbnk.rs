@@ -371,9 +371,9 @@ impl SbnkNoteRegion {
         self.upper_key
     }
 
-    /// Prefixo original de 16 bits presente nas regiões tipo 16 e 17.
+    /// Prefixo de tipo de 16 bits presente nas regiões tipo 16 e 17.
     ///
-    /// O parser não atribui significado não comprovado a esse campo.
+    /// O valor bruto é preservado; a resolução do sub-tipo da região é uma etapa posterior.
     #[must_use]
     pub const fn prefix(self) -> u16 {
         self.prefix
