@@ -298,9 +298,8 @@ impl ModManager {
                 }
                 Ok(_) => {
                     if inspect_mod(&id, &destination, enabled).is_ok() {
-                        fs::remove_dir_all(&backup).map_err(|error| {
-                            io_error("finalizar backup de atualização", &backup, error)
-                        })?;
+                        // O pacote novo está válido. O backup permanece isolado até
+                        // cleanup_pending_updates conseguir apagá-lo com segurança.
                     } else {
                         match fs::symlink_metadata(&staging) {
                             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -344,9 +343,9 @@ impl ModManager {
                     return Err(ModManagerError::UnsafeEntry(staging));
                 }
                 Ok(_) => {
-                    fs::remove_dir_all(&staging).map_err(|error| {
-                        io_error("descartar staging interrompido", &staging, error)
-                    })?;
+                    // Staging de uma atualização interrompida é descartável.
+                    // Uma falha de limpeza não pode impedir a abertura do perfil.
+                    let _ = fs::remove_dir_all(&staging);
                 }
                 Err(error) => {
                     return Err(io_error("verificar staging interrompido", &staging, error));
@@ -1385,8 +1384,10 @@ mod tests {
         assert_eq!(catalog.len(), 1);
         assert_eq!(catalog[0].name, "New Version");
         assert!(catalog[0].enabled);
-        assert!(!old_backup.exists());
+        assert!(old_backup.exists());
         assert_eq!(fs::read(destination.join("current.bin")).unwrap(), b"new");
+        assert_eq!(manager.cleanup_pending_updates().unwrap(), 1);
+        assert!(!old_backup.exists());
     }
 
     #[test]
