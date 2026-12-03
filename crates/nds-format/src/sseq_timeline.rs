@@ -851,8 +851,8 @@ mod tests {
     }
     #[test]
     fn carries_explicit_track_priority_into_notes_without_inventing_a_default() {
-        let timeline = run(&[0xC6, 0x73, 0x3C, 0x64, 0x01, 0xFF])
-            .expect("prioridade de trilha válida");
+        let timeline =
+            run(&[0xC6, 0x73, 0x3C, 0x64, 0x01, 0xFF]).expect("prioridade de trilha válida");
 
         let Some(SseqTimelineEvent::Note { track_priority, .. }) = timeline
             .events()
