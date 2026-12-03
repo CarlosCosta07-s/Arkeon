@@ -246,7 +246,6 @@ impl ModManager {
         &self.root
     }
 
-
     /// Recupera transações de atualização interrompidas antes da abertura do perfil.
     ///
     /// Se o backup existe e o caminho original está vazio, a nova versão ainda
