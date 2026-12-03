@@ -53,7 +53,7 @@ pub use overlay::{
 pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 pub use sbnk::{
     MAX_SBNK_INSTRUMENTS, SbnkError, SbnkFile, SbnkInstrument, SbnkInstrumentEntry,
-    SbnkInstrumentType, SbnkNoteInfo, SbnkNoteRegion,
+    SbnkInstrumentType, SbnkNoteInfo, SbnkNoteRegion, SbnkNoteSelection,
 };
 pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, SdatResourceKind};
 pub use sdat_metadata::{
