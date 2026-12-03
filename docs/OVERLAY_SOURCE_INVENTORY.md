@@ -199,9 +199,11 @@ Referências técnicas do NitroSDK: [formato LSF e seções Overlay](https://twl
 
 ## Estado no Arkeon
 
-`OverlaySourceCatalog` em `arkeon-pokeplatinum` carrega e valida o TSV versionado. Durante o build, `build.rs` também compara seção por seção e objeto por objeto o TSV com `platinum.us/main.lsf.in` do checkout fixado, confere os nomes com `sbins_shared.sha1`/listas revisionais e exige as referências `main_defs.sbin`/`main_table.sbin` em `rom_rev1.ini`. A API permite pesquisar por nome simbólico ou pela posição LSF e inspecionar cada caminho de objeto. Ela não associa IDs numéricos de uma ROM a módulos host e não compila esses fontes.
+`OverlaySourceCatalog` em `arkeon-pokeplatinum` carrega e valida o TSV versionado. Durante o build, `build.rs` também compara seção por seção e objeto por objeto o TSV com `platinum.us/main.lsf.in` do checkout fixado, confere os nomes com `sbins_shared.sha1`/listas revisionais e exige as referências `main_defs.sbin`/`main_table.sbin` em `rom_rev1.ini`. A API permite pesquisar por nome simbólico ou pela posição LSF e inspecionar cada caminho de objeto. `OverlayIdMap` valida um manifesto externo que liga cada símbolo do catálogo a um valor numérico FSOverlayID; não inventa valores nem compila os fontes em módulos host.
 
 A próxima etapa de implementação deve obter a correspondência simbólico→numérico dos artefatos de link apropriados, definir a fronteira de dependências por grupo e compilar um primeiro grupo real para o host. O atual build host de Arkeon ainda compila somente a unidade piloto `coins.c` e probes ABI; os 662 objetos de overlay ainda não fazem parte da build nativa.
+
+Na árvore Git da revisão upstream fixada, `main_defs.sbin` e `main_table.sbin` não estão versionados: `rom_rev1.ini` apenas os declara como saídas do build. Por isso, o Arkeon ainda não possui os valores reais de FSOverlayID para os 122 símbolos. O mapa só poderá ser preenchido a partir de evidência de link da mesma revisão, não por uma conversão de `lsf_order`.
 
 ## Importação do mapa numérico de IDs
 

@@ -2,11 +2,13 @@
 
 ## Referência funcional consultada
 
-Em 03/12/2026, o HEAD observado de Project-Holon/eidos/main era 6221f66a49f0d913c3367f2fb8fb079c5deea1c2. Foram consultados somente os contratos públicos descritos em docs/boot.md, docs/runtime.md e docs/files.md.
+Em 03/12/2026, o HEAD observado de Project-Holon/eidos/main era b0038b993a1e2d64ff01796bb6674c3201c92bb0. Foram consultados somente os contratos públicos descritos em docs/files.md, docs/runtime.md e docs/boot.md.
 
-A documentação descreve o boot real por NitroMain, o espaço de endereços DS, os serviços de sistema host e a gestão de overlays compilados para o host, com carga de imagem/BSS, substituição de regiões residentes e inicializadores. Arkeon adapta os princípios ao layout e aos callsites de Pokémon Platinum com implementação própria; nenhum código, ferramenta, asset ou estrutura interna do Eidos foi reutilizado.
+A revisão atual de files.md descreve overlays compilados para o host e um registro gerado no build a partir do inventário de símbolos/funções e das unidades incluídas na compilação. A documentação também especifica diagnóstico explícito para símbolos ausentes, restauração da imagem e BSS por um hook de carga, execução dos inicializadores e residência com substituição de overlays que compartilham RAM. Arkeon usa esses comportamentos como referência, mas adapta os contratos ao layout e aos callsites de Pokémon Platinum com arquitetura, código e formato de manifesto próprios; nenhum código, ferramenta, asset ou estrutura interna do Eidos foi reutilizado.
 
 ## Implementação do Arkeon
+
+OverlaySourceCatalog valida o inventário simbólico ARM9 da revisão fixada. OverlayIdMap agora importa um manifesto sidecar e valida a correspondência completa entre símbolos LSF e IDs FSOverlayID, exigindo a mesma origem, revisão e processador e rejeitando duplicidades ou símbolos desconhecidos. Ainda não existe um manifesto real produzido pelo link de Platinum; os IDs usados nos testes são sintéticos e não são consumidos pelo runtime.
 
 NdsOverlayImagePlan valida a imagem descomprimida, o tamanho RAM, o BSS e os offsets de inicialização estática. map_staged_overlay continua disponível para backings emprestados e registra a imagem + BSS no GuestMemoryMap.
 
@@ -24,7 +26,7 @@ Ambos os caminhos compartilham a mesma validação:
 
 Esta etapa é propriedade e residência de dados por sessão, não um loader executável. Ela ainda não:
 - escolhe o mapa físico completo ou as capacidades de Main RAM/MainEx de cada processador;
-- compila as unidades C de overlays de Platinum para o host nem associa IDs de tabela aos módulos resultantes;
+- compila as unidades C de overlays de Platinum para o host nem liga um mapa real de IDs aos módulos resultantes; OverlayIdMap valida apenas o formato de importação;
 - executa ARM9/ARM7 ou interpreta instruções;
 - verifica HMAC de overlays AUTH;
 - chama inicializadores ou destrutores estáticos;
