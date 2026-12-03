@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn noise_is_sample_and_held_between_channel_timer_clocks() {
-        let mut voice = PsgNoiseVoice::new(2_000, 1_000.0).unwrap();
+        let mut voice = PsgNoiseVoice::new(2_000, 500.0).unwrap();
         let mut output = [0.0; 4];
 
         voice.render(&mut output);
