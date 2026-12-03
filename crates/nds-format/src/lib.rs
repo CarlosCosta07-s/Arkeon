@@ -23,6 +23,7 @@ mod sbnk;
 mod sdat;
 mod sdat_audio;
 mod sdat_metadata;
+mod sdat_mixer;
 mod sdat_voice;
 mod sseq;
 mod sseq_frames;
@@ -72,6 +73,9 @@ pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, 
 pub use sdat_audio::{
     SdatAdsrParameters, SdatAudioError, SdatPsgKind, SdatResolvedNote, SdatSequenceAudioResolver,
     SdatTimelineNote,
+};
+pub use sdat_mixer::{
+    SDAT_MIXER_MAX_VOICES, SdatMixParameters, SdatMixerError, SdatStereoMixer,
 };
 pub use sdat_metadata::{
     SdatInfo, SdatInfoEntry, SdatInfoTable, SdatMetadataError, SdatRecordKind,
