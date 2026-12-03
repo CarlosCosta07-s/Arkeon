@@ -28,6 +28,14 @@ Ambos os caminhos compartilham a mesma validação:
 
 Símbolos presentes no mapa de linker mas ausentes da tabela do cartucho são listados separadamente em `linker_only_sections`. Eles permanecem metadados e não viram overlays carregáveis. Isso permite representar placeholders ou diferenças de composição sem inferir entradas inexistentes. Os testes usam IDs e tabelas sintéticos; ainda não validam o mapa real de Platinum nem o carregamento de módulos nativos.
 
+## Leitura e staging de um overlay resolvido
+
+ResolvedOverlaySource agora mantém uma cópia do registro de 32 bytes da tabela e uma referência à seção do catálogo. Isso libera a tabela emprestada do NitroFs para operações mutáveis de leitura, sem perder a identidade que foi validada.
+
+stage_resolved_cartridge_overlay lê a entrada FAT pelo processador e ID resolvidos, aplica limites separados para payload armazenado, imagem expandida e imagem + BSS, compara novamente todos os campos do registro NitroFS com a cópia previamente resolvida, valida o layout e materializa o staging. O resultado preserva o nome simbólico e o payload de cartucho; pode ser entregue a map_staged_overlay_in_session, que continua mantendo os bytes como dados guest não executáveis.
+
+A suíte sintética agora cobre o fluxo inteiro: tabela NitroFS → resolução de símbolo → leitura FAT → staging de imagem/BSS → mapeamento em memória guest. Um segundo teste troca os metadados da tabela entre resolução e leitura e confirma a recusa antes do staging.
+
 ## Limites explícitos
 
 Esta etapa é propriedade e residência de dados por sessão, não um loader executável. Ela ainda não:

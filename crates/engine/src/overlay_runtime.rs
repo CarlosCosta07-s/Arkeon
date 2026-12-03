@@ -99,15 +99,22 @@ impl Error for OverlaySourceResolutionError {}
 /// Associação entre uma entrada da tabela do cartucho e sua seção de fontes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolvedOverlaySource<'a> {
-    table_entry: &'a NdsOverlayEntry,
+    processor: OverlayProcessor,
+    table_entry: NdsOverlayEntry,
     source_section: &'a OverlaySourceSection,
 }
 
 impl<'a> ResolvedOverlaySource<'a> {
-    /// Entrada original do cartucho, preservando ID, File ID e endereço RAM.
+    /// Processador proprietário do registro.
     #[must_use]
-    pub const fn table_entry(&self) -> &'a NdsOverlayEntry {
-        self.table_entry
+    pub const fn processor(&self) -> OverlayProcessor {
+        self.processor
+    }
+
+    /// Cópia dos metadados originais do cartucho, sem reter o borrow da tabela.
+    #[must_use]
+    pub const fn table_entry(&self) -> &NdsOverlayEntry {
+        &self.table_entry
     }
 
     /// Seção simbólica e objetos de fonte associados ao ID do cartucho.
@@ -152,7 +159,7 @@ impl<'a> OverlaySourceResolution<'a> {
 pub fn resolve_overlay_sources<'a>(
     catalog: &'a OverlaySourceCatalog,
     id_map: &OverlayIdMap,
-    table: &'a NdsOverlayTable,
+    table: &NdsOverlayTable,
 ) -> Result<OverlaySourceResolution<'a>, OverlaySourceResolutionError> {
     let expected_processor = match table.processor() {
         OverlayProcessor::Arm9 => "ARM9",
@@ -194,7 +201,8 @@ pub fn resolve_overlay_sources<'a>(
             }
         })?;
         overlays.push(ResolvedOverlaySource {
-            table_entry: entry,
+            processor: table.processor(),
+            table_entry: *entry,
             source_section,
         });
     }
@@ -218,6 +226,190 @@ pub fn resolve_overlay_sources<'a>(
     Ok(OverlaySourceResolution {
         overlays,
         linker_only_sections,
+    })
+}
+
+/// Limites independentes para ler e materializar um payload de overlay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverlayPreparationLimits {
+    maximum_stored_size: usize,
+    maximum_image_size: usize,
+    maximum_total_ram_size: usize,
+}
+
+impl OverlayPreparationLimits {
+    /// Cria limites para bytes FAT, imagem expandida e imagem + BSS.
+    #[must_use]
+    pub const fn new(
+        maximum_stored_size: usize,
+        maximum_image_size: usize,
+        maximum_total_ram_size: usize,
+    ) -> Self {
+        Self {
+            maximum_stored_size,
+            maximum_image_size,
+            maximum_total_ram_size,
+        }
+    }
+
+    /// Máximo de bytes lidos da entrada FAT.
+    #[must_use]
+    pub const fn maximum_stored_size(self) -> usize {
+        self.maximum_stored_size
+    }
+
+    /// Máximo de bytes depois de expandir BLZ.
+    #[must_use]
+    pub const fn maximum_image_size(self) -> usize {
+        self.maximum_image_size
+    }
+
+    /// Máximo de bytes ao materializar imagem + BSS.
+    #[must_use]
+    pub const fn maximum_total_ram_size(self) -> usize {
+        self.maximum_total_ram_size
+    }
+}
+
+/// Falhas ao ler e preparar o payload de um overlay resolvido.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OverlayPreparationError {
+    /// A leitura FAT ou a expansão BLZ foi recusada pelo NitroFS.
+    PayloadReadFailed {
+        /// ID numérico do overlay.
+        overlay_id: u32,
+        /// Diagnóstico do leitor de cartucho.
+        reason: String,
+    },
+    /// O NitroFS forneceu metadados diferentes dos que foram resolvidos.
+    TableEntryMismatch {
+        /// ID numérico do overlay.
+        overlay_id: u32,
+    },
+    /// O layout da imagem ou os offsets estáticos são inválidos.
+    InvalidImageLayout {
+        /// ID numérico do overlay.
+        overlay_id: u32,
+        /// Diagnóstico da validação de imagem.
+        reason: String,
+    },
+    /// A imagem + BSS ultrapassaram o limite ou não puderam ser alocados.
+    StagingRejected {
+        /// ID numérico do overlay.
+        overlay_id: u32,
+        /// Diagnóstico da materialização.
+        reason: String,
+    },
+}
+
+impl Display for OverlayPreparationError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PayloadReadFailed { overlay_id, reason } => write!(
+                formatter,
+                "overlay #{overlay_id}: falha ao ler payload NitroFS: {reason}"
+            ),
+            Self::TableEntryMismatch { overlay_id } => write!(
+                formatter,
+                "overlay #{overlay_id}: entrada da tabela mudou entre resolução e leitura"
+            ),
+            Self::InvalidImageLayout { overlay_id, reason } => write!(
+                formatter,
+                "overlay #{overlay_id}: layout da imagem recusado: {reason}"
+            ),
+            Self::StagingRejected { overlay_id, reason } => write!(
+                formatter,
+                "overlay #{overlay_id}: staging recusado: {reason}"
+            ),
+        }
+    }
+}
+
+impl Error for OverlayPreparationError {}
+
+/// Payload de cartucho lido e materializado, ainda sem executar código.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagedCartridgeOverlay {
+    processor: OverlayProcessor,
+    overlay_id: u32,
+    linker_name: String,
+    staged_image: NdsOverlayStagedImage,
+}
+
+impl StagedCartridgeOverlay {
+    /// Processador proprietário do overlay.
+    #[must_use]
+    pub const fn processor(&self) -> OverlayProcessor {
+        self.processor
+    }
+
+    /// ID numérico preservado da tabela do cartucho.
+    #[must_use]
+    pub const fn overlay_id(&self) -> u32 {
+        self.overlay_id
+    }
+
+    /// Nome simbólico associado no catálogo de fontes.
+    #[must_use]
+    pub fn linker_name(&self) -> &str {
+        &self.linker_name
+    }
+
+    /// Imagem + BSS prontas para validação e mapeamento de dados guest.
+    #[must_use]
+    pub const fn staged_image(&self) -> &NdsOverlayStagedImage {
+        &self.staged_image
+    }
+}
+
+/// Lê o payload NitroFS e o materializa usando uma resolução previamente validada.
+///
+/// A resolução mantém uma cópia dos metadados da tabela, liberando o borrow de
+/// NitroFS para a leitura mutável. Antes de aceitar o conteúdo, esta função
+/// compara novamente toda a entrada recebida com a entrada resolvida. Nenhum
+/// byte é tornado executável; a flag AUTH continua preservada para a política
+/// do runtime, que poderá recusar o mapeamento até validar HMAC.
+pub fn stage_resolved_cartridge_overlay(
+    nitro_fs: &mut NitroFs,
+    resolved: &ResolvedOverlaySource<'_>,
+    limits: OverlayPreparationLimits,
+) -> Result<StagedCartridgeOverlay, OverlayPreparationError> {
+    let expected_entry = resolved.table_entry;
+    let overlay_id = expected_entry.id;
+    let payload = nitro_fs
+        .read_overlay_payload(
+            resolved.processor,
+            overlay_id,
+            limits.maximum_stored_size,
+            limits.maximum_image_size,
+        )
+        .map_err(|error| OverlayPreparationError::PayloadReadFailed {
+            overlay_id,
+            reason: error.to_string(),
+        })?;
+
+    if payload.processor() != resolved.processor || payload.entry() != &expected_entry {
+        return Err(OverlayPreparationError::TableEntryMismatch { overlay_id });
+    }
+
+    let plan = payload.validate_image_layout().map_err(|error| {
+        OverlayPreparationError::InvalidImageLayout {
+            overlay_id,
+            reason: error.to_string(),
+        }
+    })?;
+    let staged_image = plan
+        .materialize_staging_buffer(limits.maximum_total_ram_size)
+        .map_err(|error| OverlayPreparationError::StagingRejected {
+            overlay_id,
+            reason: error.to_string(),
+        })?;
+
+    Ok(StagedCartridgeOverlay {
+        processor: resolved.processor,
+        overlay_id,
+        linker_name: resolved.source_section.linker_name().to_owned(),
+        staged_image,
     })
 }
 
@@ -588,17 +780,81 @@ fn map_prepared_overlay_in_session(
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use super::{
-        OverlayRuntimeError, OverlaySourceResolutionError, PreparedOverlay, map_prepared_overlay,
+        OverlayPreparationError, OverlayPreparationLimits, OverlayRuntimeError,
+        OverlaySourceResolutionError, PreparedOverlay, map_prepared_overlay,
         map_prepared_overlay_in_session, resolve_overlay_sources,
+        stage_resolved_cartridge_overlay,
     };
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryMap, GuestMemorySession,
     };
     use arkeon_cartridge::{
-        NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayTable, OverlayProcessor,
+        NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayTable, NitroFs, OverlayProcessor,
+        crc16_nintendo_ds,
     };
     use arkeon_pokeplatinum::overlay_catalog::{OverlayIdMap, OverlaySourceCatalog};
+
+    fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
+        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn synthetic_overlay_rom() -> Vec<u8> {
+        const FNT_OFFSET: usize = 0x180;
+        const FAT_OFFSET: usize = 0x194;
+        const FILE_OFFSET: usize = 0x200;
+        const FILE_END: usize = 0x204;
+        const OVERLAY_TABLE_OFFSET: usize = 0x210;
+        const OVERLAY_TABLE_SIZE: usize = NDS_OVERLAY_ENTRY_SIZE;
+        const IMAGE_END: usize = OVERLAY_TABLE_OFFSET + OVERLAY_TABLE_SIZE;
+
+        let mut image = vec![0_u8; IMAGE_END];
+        image[..10].copy_from_slice(b"POKEMON PL");
+        image[0x0C..0x10].copy_from_slice(b"CPUE");
+        image[0x10..0x12].copy_from_slice(b"01");
+        write_u32(&mut image, 0x40, FNT_OFFSET as u32);
+        write_u32(&mut image, 0x44, 13);
+        write_u32(&mut image, 0x48, FAT_OFFSET as u32);
+        write_u32(&mut image, 0x4C, 8);
+        write_u32(&mut image, 0x50, OVERLAY_TABLE_OFFSET as u32);
+        write_u32(&mut image, 0x54, OVERLAY_TABLE_SIZE as u32);
+        write_u32(&mut image, 0x58, 0);
+        write_u32(&mut image, 0x5C, 0);
+        write_u32(&mut image, 0x80, IMAGE_END as u32);
+
+        write_u32(&mut image, FNT_OFFSET, 8);
+        write_u16(&mut image, FNT_OFFSET + 4, 0);
+        write_u16(&mut image, FNT_OFFSET + 6, 1);
+        image[FNT_OFFSET + 8..FNT_OFFSET + 13]
+            .copy_from_slice(&[3, b'a', b'.', b'b', 0]);
+
+        write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
+        write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
+        image[FILE_OFFSET..FILE_END].copy_from_slice(b"DATA");
+
+        for (offset, value) in [
+            (0, 5_u32),
+            (4, 0x0200_0000),
+            (8, 4),
+            (12, 4),
+            (16, 0),
+            (20, 0),
+            (24, 0),
+            (28, 4),
+        ] {
+            write_u32(&mut image, OVERLAY_TABLE_OFFSET + offset, value);
+        }
+
+        let header_crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(&mut image, 0x15E, header_crc);
+        image
+    }
 
     fn overlay_catalog() -> OverlaySourceCatalog {
         OverlaySourceCatalog::parse(
@@ -648,6 +904,92 @@ mod tests {
             bytes.extend_from_slice(&table_entry(*id, *file_id));
         }
         NdsOverlayTable::parse(processor, &bytes, ids.len()).expect("tabela sintética válida")
+    }
+
+    #[test]
+    fn resolves_and_stages_a_cart_overlay_through_nitrofs() {
+        let catalog = overlay_catalog();
+        let map = OverlayIdMap::parse(
+            "ARKEON_OVERLAY_ID_MAP\t1\n\
+             upstream\tpret/pokeplatinum\n\
+             revision\t0000000000000000000000000000000000000000\n\
+             processor\tARM9\n\
+             binding\t5\talpha\n\
+             binding\t32\tbeta",
+            &catalog,
+        )
+        .expect("mapa válido");
+        let mut nitro_fs =
+            NitroFs::open(Cursor::new(synthetic_overlay_rom())).expect("NitroFS sintético");
+
+        let resolution = resolve_overlay_sources(&catalog, &map, nitro_fs.arm9_overlays())
+            .expect("resolver tabela NitroFS");
+        let resolved = resolution.overlays()[0];
+        assert_eq!(resolved.table_entry().id, 5);
+        assert_eq!(resolved.source_section().linker_name(), "alpha");
+
+        let staged = stage_resolved_cartridge_overlay(
+            &mut nitro_fs,
+            &resolved,
+            OverlayPreparationLimits::new(16, 16, 8),
+        )
+        .expect("ler, validar e materializar o overlay");
+        assert_eq!(staged.processor(), OverlayProcessor::Arm9);
+        assert_eq!(staged.overlay_id(), 5);
+        assert_eq!(staged.linker_name(), "alpha");
+        assert_eq!(staged.staged_image().image_bytes(), b"DATA");
+        assert_eq!(staged.staged_image().bss_bytes(), &[0, 0, 0, 0]);
+
+        let mut memory = GuestMemorySession::new(8, 8);
+        map_staged_overlay_in_session(&mut memory, staged.staged_image())
+            .expect("mapear payload como dados guest");
+        let mut guest_bytes = [0_u8; 8];
+        memory
+            .read(
+                crate::guest_memory::GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_0000),
+                &mut guest_bytes,
+            )
+            .expect("ler dados guest");
+        assert_eq!(&guest_bytes[..4], b"DATA");
+        assert_eq!(&guest_bytes[4..], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn rejects_cart_table_changes_between_resolution_and_payload_read() {
+        let catalog = overlay_catalog();
+        let map = OverlayIdMap::parse(
+            "ARKEON_OVERLAY_ID_MAP\t1\n\
+             upstream\tpret/pokeplatinum\n\
+             revision\t0000000000000000000000000000000000000000\n\
+             processor\tARM9\n\
+             binding\t5\talpha\n\
+             binding\t32\tbeta",
+            &catalog,
+        )
+        .expect("mapa válido");
+        let mut nitro_fs =
+            NitroFs::open(Cursor::new(synthetic_overlay_rom())).expect("NitroFS sintético");
+        let resolution = resolve_overlay_sources(&catalog, &map, nitro_fs.arm9_overlays())
+            .expect("resolver tabela NitroFS");
+        let resolved = resolution.overlays()[0];
+
+        let mut different_rom = synthetic_overlay_rom();
+        write_u32(&mut different_rom, 0x218, 8);
+        write_u32(&mut different_rom, 0x224, 8);
+        let new_crc = crc16_nintendo_ds(&different_rom[..0x15E]);
+        write_u16(&mut different_rom, 0x15E, new_crc);
+        let mut other_nitro_fs =
+            NitroFs::open(Cursor::new(different_rom)).expect("segunda tabela NitroFS");
+
+        assert!(matches!(
+            stage_resolved_cartridge_overlay(
+                &mut other_nitro_fs,
+                &resolved,
+                OverlayPreparationLimits::new(16, 16, 16)
+            ),
+            Err(OverlayPreparationError::TableEntryMismatch { overlay_id: 5 })
+        ));
     }
 
     #[test]
