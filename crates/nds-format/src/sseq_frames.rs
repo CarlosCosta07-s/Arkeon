@@ -69,7 +69,9 @@ impl Display for SseqFrameError {
                 formatter,
                 "tick final da nota no evento #{event_index} excedeu o limite"
             ),
-            Self::FrameOverflow => formatter.write_str("a conversão SSEQ excedeu o limite de frames"),
+            Self::FrameOverflow => {
+                formatter.write_str("a conversão SSEQ excedeu o limite de frames")
+            }
         }
     }
 }
@@ -144,10 +146,7 @@ impl SseqFrameTimeline {
     /// Retorna erro se a taxa de saída for zero, se o andamento estiver fora
     /// de 1..=240 BPM, se os eventos não estiverem ordenados ou se o cálculo
     /// exceder os limites numéricos.
-    pub fn new(
-        timeline: &SseqTimeline,
-        output_sample_rate: u32,
-    ) -> Result<Self, SseqFrameError> {
+    pub fn new(timeline: &SseqTimeline, output_sample_rate: u32) -> Result<Self, SseqFrameError> {
         if output_sample_rate == 0 {
             return Err(SseqFrameError::ZeroOutputSampleRate);
         }
@@ -184,8 +183,7 @@ impl SseqFrameTimeline {
                     });
                 }
 
-                let start_frame_fixed =
-                    frame_at_tick_fixed(&segments, tick, output_sample_rate)?;
+                let start_frame_fixed = frame_at_tick_fixed(&segments, tick, output_sample_rate)?;
                 segments.push(TempoSegment {
                     start_tick: tick,
                     start_frame_fixed,
@@ -202,9 +200,7 @@ impl SseqFrameTimeline {
             let tick = event_tick(event);
             let frame = frame_at_tick(&segments, tick, output_sample_rate)?;
             let note_end_frame = match event {
-                SseqTimelineEvent::Note {
-                    tick, duration, ..
-                } => {
+                SseqTimelineEvent::Note { tick, duration, .. } => {
                     let end_tick = tick.checked_add(u64::from(*duration)).ok_or(
                         SseqFrameError::NoteEndTickOverflow {
                             event_index: source_event_index,
@@ -288,11 +284,7 @@ fn frame_at_tick_fixed(
     let delta_ticks = tick
         .checked_sub(segment.start_tick)
         .ok_or(SseqFrameError::FrameOverflow)?;
-    let frame_delta = fixed_frames_for_ticks(
-        delta_ticks,
-        output_sample_rate,
-        segment.tempo_bpm,
-    )?;
+    let frame_delta = fixed_frames_for_ticks(delta_ticks, output_sample_rate, segment.tempo_bpm)?;
 
     segment
         .start_frame_fixed
@@ -348,7 +340,11 @@ mod tests {
         bytes[0..4].copy_from_slice(b"SSEQ");
         bytes[4..6].copy_from_slice(&[0xFF, 0xFE]);
         put_u16(&mut bytes, 6, 0x0100);
-        put_u32(&mut bytes, 8, u32::try_from(file_size).expect("fixture size fits u32"));
+        put_u32(
+            &mut bytes,
+            8,
+            u32::try_from(file_size).expect("fixture size fits u32"),
+        );
         put_u16(&mut bytes, 0x0C, 0x10);
         put_u16(&mut bytes, 0x0E, 1);
         bytes[0x10..0x14].copy_from_slice(b"DATA");
@@ -371,8 +367,7 @@ mod tests {
     #[test]
     fn default_tempo_maps_a_quarter_note_to_half_a_second() {
         let timeline = run(&[0x3C, 0x64, 0x30, 0xFF]);
-        let frames =
-            SseqFrameTimeline::new(&timeline, 32_768).expect("conversão em 32.768 Hz");
+        let frames = SseqFrameTimeline::new(&timeline, 32_768).expect("conversão em 32.768 Hz");
 
         assert_eq!(frames.output_sample_rate(), 32_768);
         assert_eq!(frames.duration_frames(), 16_384);
