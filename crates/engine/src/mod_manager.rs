@@ -310,31 +310,27 @@ impl ModManager {
         };
 
         if let Err(primary) = fs::rename(&installed.path, &destination) {
-            if was_mounted {
-                if let Err(rollback) = vfs.add_mod_root(&installed.path) {
-                    return Err(ModManagerError::RollbackFailed {
-                        operation: "desativar mod",
-                        path: installed.path,
-                        primary: primary.to_string(),
-                        rollback: rollback.to_string(),
-                    });
-                }
+            if was_mounted && let Err(rollback) = vfs.add_mod_root(&installed.path) {
+                return Err(ModManagerError::RollbackFailed {
+                    operation: "desativar mod",
+                    path: installed.path,
+                    primary: primary.to_string(),
+                    rollback: rollback.to_string(),
+                });
             }
             return Err(io_error("mover mod entre estados", &destination, primary));
         }
 
-        if enabled {
-            if let Err(primary) = vfs.add_mod_root(&destination) {
-                if let Err(rollback) = fs::rename(&destination, &installed.path) {
-                    return Err(ModManagerError::RollbackFailed {
-                        operation: "ativar mod",
-                        path: destination,
-                        primary: primary.to_string(),
-                        rollback: rollback.to_string(),
-                    });
-                }
-                return Err(ModManagerError::DataVfs(primary));
+        if enabled && let Err(primary) = vfs.add_mod_root(&destination) {
+            if let Err(rollback) = fs::rename(&destination, &installed.path) {
+                return Err(ModManagerError::RollbackFailed {
+                    operation: "ativar mod",
+                    path: destination,
+                    primary: primary.to_string(),
+                    rollback: rollback.to_string(),
+                });
             }
+            return Err(ModManagerError::DataVfs(primary));
         }
         Ok(ModToggleResult::Changed)
     }
