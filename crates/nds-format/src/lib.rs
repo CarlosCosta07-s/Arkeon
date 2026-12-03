@@ -21,6 +21,7 @@ mod sbnk;
 mod sdat;
 mod sdat_audio;
 mod sdat_metadata;
+mod sseq;
 mod swar;
 mod swav;
 
@@ -61,6 +62,10 @@ pub use sdat_audio::{SdatAudioError, SdatPsgKind, SdatResolvedNote};
 pub use sdat_metadata::{
     SdatInfo, SdatInfoEntry, SdatInfoTable, SdatMetadataError, SdatRecordKind,
     SdatSequenceArchiveSymbol, SdatSymbolEntry, SdatSymbolTable, SdatSymbols,
+};
+pub use sseq::{
+    MAX_SSEQ_VARIABLE_LENGTH_BYTES, SseqCommand, SseqCommandKind, SseqComparison, SseqError,
+    SseqFile, SseqParameter, SseqVariableOperation,
 };
 pub use swar::{MAX_SWAR_SAMPLES, SwarArchive, SwarError, SwarSampleEntry};
 pub use swav::{
