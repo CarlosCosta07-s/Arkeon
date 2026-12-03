@@ -1052,6 +1052,76 @@ mod tests {
     }
 
     #[test]
+    fn creates_pcm_voice_from_a_resolved_note_and_applies_track_transpose() {
+        let bytes = make_sdat(1, 0, 0, true);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+        let timeline = run_timeline(&[0x3C, 0x64, 0x05, 0xFF]);
+        let mut note = archive
+            .resolve_timeline_notes(&info, 0, &timeline)
+            .unwrap()[0];
+        note.transpose = 12;
+
+        let mut voice = note.create_voice(32_768).unwrap();
+        assert_eq!(voice.kind(), crate::SdatAudioVoiceKind::Pcm);
+
+        let crate::SdatAudioVoice::Pcm(pcm_voice) = &voice else {
+            panic!("a nota resolvida PCM deve criar uma voz PCM");
+        };
+        assert!((pcm_voice.source_step() - 1.3458251953125).abs() < 0.0001);
+
+        let mut output = [f64::NAN; 8];
+        assert_eq!(voice.render(&mut output), 3);
+        assert!(output[..3].iter().all(|value| value.is_finite()));
+        assert!(output[3..].iter().all(|value| value.is_nan()));
+        assert!(voice.is_finished());
+    }
+
+    #[test]
+    fn creates_square_and_noise_voices_from_resolved_sseq_notes() {
+        for (instrument_type, expected_kind) in [
+            (2, crate::SdatAudioVoiceKind::PsgSquare),
+            (3, crate::SdatAudioVoiceKind::PsgNoise),
+        ] {
+            let bytes = make_sdat(instrument_type, 3, u16::MAX, false);
+            let archive = SdatArchive::parse(&bytes).unwrap();
+            let info = archive.parse_info().unwrap();
+            let timeline = run_timeline(&[0x45, 0x64, 0x04, 0xFF]);
+            let note = archive
+                .resolve_timeline_notes(&info, 0, &timeline)
+                .unwrap()[0];
+            let mut voice = note.create_voice(32_768).unwrap();
+
+            assert_eq!(voice.kind(), expected_kind);
+            assert!(!voice.is_finished());
+
+            let mut output = [f64::NAN; 128];
+            assert_eq!(voice.render(&mut output), output.len());
+            assert!(output.iter().all(|value| value.is_finite()));
+        }
+    }
+
+    #[test]
+    fn rejects_voice_creation_when_track_transpose_moves_key_out_of_range() {
+        let bytes = make_sdat(1, 0, 0, true);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+        let timeline = run_timeline(&[0x3C, 0x64, 0x05, 0xFF]);
+        let mut note = archive
+            .resolve_timeline_notes(&info, 0, &timeline)
+            .unwrap()[0];
+        note.transpose = 68;
+
+        assert!(matches!(
+            note.create_voice(32_768),
+            Err(crate::SdatVoiceError::EffectiveKeyOutOfRange {
+                key: 60,
+                transpose: 68,
+            })
+        ));
+    }
+
+    #[test]
     fn refuses_non_zero_sseq_bank_select_without_a_verified_info_mapping() {
         let bytes = make_sdat(1, 0, 0, true);
         let archive = SdatArchive::parse(&bytes).unwrap();
