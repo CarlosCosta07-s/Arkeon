@@ -421,7 +421,7 @@ impl<'a> SdatInfo<'a> {
                     return Err(SdatMetadataError::TruncatedEntry {
                         record: kind,
                         index,
-                        offset: entry_offset_u32 as usize,
+                        offset: entry_offset_u32,
                         required,
                         available,
                     });
@@ -684,7 +684,7 @@ fn info_entry_size(
         return Err(SdatMetadataError::TruncatedEntry {
             record,
             index,
-            offset,
+            offset: u32::try_from(offset).unwrap_or(u32::MAX),
             required: 4,
             available,
         });
@@ -697,7 +697,7 @@ fn info_entry_size(
         .ok_or(SdatMetadataError::TruncatedEntry {
             record,
             index,
-            offset,
+            offset: u32::try_from(offset).unwrap_or(u32::MAX),
             required: usize::MAX,
             available,
         })
@@ -979,7 +979,7 @@ mod tests {
 
     fn make_sdat(info: Vec<u8>, symbols: Option<Vec<u8>>) -> Vec<u8> {
         let symbol_size = symbols.as_ref().map_or(0, Vec::len);
-        let symbol_offset = if symbols.is_some() { 0x40 } else { 0 };
+        let symbol_offset = if symbols.is_some() { 0x40usize } else { 0 };
         let info_offset = 0x40 + symbol_size;
         let fat_offset = info_offset + info.len();
         let files_offset = fat_offset + 12;
@@ -994,7 +994,7 @@ mod tests {
         put_u16(&mut bytes, 0x0E, if symbols.is_some() { 4 } else { 3 });
 
         if let Some(symbols) = symbols {
-            put_u32(&mut bytes, 0x10, symbol_offset);
+            put_u32(&mut bytes, 0x10, u32::try_from(symbol_offset).unwrap());
             put_u32(&mut bytes, 0x14, u32::try_from(symbol_size).unwrap());
             bytes[symbol_offset..symbol_offset + symbol_size].copy_from_slice(&symbols);
         }
@@ -1046,7 +1046,8 @@ mod tests {
         add_info_table(&mut info, SdatRecordKind::Bank, &[Some(bank)]);
         finish_block(&mut info);
 
-        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        let sdat_bytes = make_sdat(info, None);
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         let parsed = archive.parse_info().unwrap();
 
         let sequence_table = parsed.table(SdatRecordKind::Sequence).unwrap();
@@ -1077,7 +1078,8 @@ mod tests {
         add_info_table(&mut info, SdatRecordKind::Group, &[Some(group)]);
         finish_block(&mut info);
 
-        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        let sdat_bytes = make_sdat(info, None);
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         let parsed = archive.parse_info().unwrap();
         let group = parsed.entry(SdatRecordKind::Group, 0).unwrap();
         assert_eq!(group.group_member_count(), Some(2));
@@ -1104,7 +1106,8 @@ mod tests {
         );
         finish_block(&mut symbols);
 
-        let archive = SdatArchive::parse(&make_sdat(info, Some(symbols))).unwrap();
+        let sdat_bytes = make_sdat(info, Some(symbols));
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         let parsed = archive.parse_symbols().unwrap().unwrap();
 
         let sequences = parsed.table(SdatRecordKind::Sequence).unwrap();
@@ -1128,7 +1131,8 @@ mod tests {
     fn returns_no_symbol_index_when_the_optional_block_is_absent() {
         let mut info = new_block(b"INFO");
         finish_block(&mut info);
-        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        let sdat_bytes = make_sdat(info, None);
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         assert!(archive.parse_symbols().unwrap().is_none());
     }
 
@@ -1168,7 +1172,8 @@ mod tests {
         let mut info = new_block(b"INFO");
         put_u32(&mut info, 8, 0x20);
         finish_block(&mut info);
-        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        let sdat_bytes = make_sdat(info, None);
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         assert!(matches!(
             archive.parse_info(),
             Err(SdatMetadataError::InvalidTableOffset {
@@ -1182,7 +1187,8 @@ mod tests {
         finish_block(&mut symbols);
         let mut info = new_block(b"INFO");
         finish_block(&mut info);
-        let archive = SdatArchive::parse(&make_sdat(info, Some(symbols))).unwrap();
+        let sdat_bytes = make_sdat(info, Some(symbols));
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         assert!(matches!(
             archive.parse_symbols(),
             Err(SdatMetadataError::InvalidTableOffset {
@@ -1200,7 +1206,8 @@ mod tests {
         info.extend_from_slice(&2u32.to_le_bytes());
         info.extend_from_slice(&0x50u32.to_le_bytes());
         finish_block(&mut info);
-        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        let sdat_bytes = make_sdat(info, None);
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         assert!(matches!(
             archive.parse_info(),
             Err(SdatMetadataError::TruncatedTable {
@@ -1215,7 +1222,8 @@ mod tests {
         put_u32(&mut info, 8, u32::try_from(table_offset).unwrap());
         info.extend_from_slice(&u32::MAX.to_le_bytes());
         finish_block(&mut info);
-        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        let sdat_bytes = make_sdat(info, None);
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         assert!(matches!(
             archive.parse_info(),
             Err(SdatMetadataError::TooManyEntries {
@@ -1233,7 +1241,8 @@ mod tests {
         let table_offset = read_u32_le(&info, 8) as usize;
         put_u32(&mut info, table_offset + 4, 0x20);
         finish_block(&mut info);
-        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        let sdat_bytes = make_sdat(info, None);
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         assert!(matches!(
             archive.parse_info(),
             Err(SdatMetadataError::InvalidEntryOffset {
@@ -1246,7 +1255,8 @@ mod tests {
         let mut info = new_block(b"INFO");
         add_info_table(&mut info, SdatRecordKind::Sequence, &[Some(vec![0; 4])]);
         finish_block(&mut info);
-        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        let sdat_bytes = make_sdat(info, None);
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         assert!(matches!(
             archive.parse_info(),
             Err(SdatMetadataError::TruncatedEntry {
@@ -1277,7 +1287,8 @@ mod tests {
             u32::try_from(name_offset).unwrap(),
         );
         finish_block(&mut symbols);
-        let archive = SdatArchive::parse(&make_sdat(info.clone(), Some(symbols))).unwrap();
+        let sdat_bytes = make_sdat(info.clone(), Some(symbols));
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         assert!(matches!(
             archive.parse_symbols(),
             Err(SdatMetadataError::UnterminatedSymbol { .. })
@@ -1293,7 +1304,8 @@ mod tests {
             u32::try_from(MAX_METADATA_ENTRIES + 1).unwrap(),
         );
         finish_block(&mut symbols);
-        let archive = SdatArchive::parse(&make_sdat(info, Some(symbols))).unwrap();
+        let sdat_bytes = make_sdat(info, Some(symbols));
+        let archive = SdatArchive::parse(&sdat_bytes).unwrap();
         assert!(matches!(
             archive.parse_symbols(),
             Err(SdatMetadataError::TooManyEntries {
