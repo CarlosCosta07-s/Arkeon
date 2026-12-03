@@ -9,7 +9,7 @@ use std::fmt::{self, Display, Formatter};
 
 use ed25519_compact::{PublicKey, Signature};
 
-use crate::mod_catalog::{ModCatalog, ModCatalogError, MOD_CATALOG_MAX_JSON_BYTES};
+use crate::mod_catalog::{MOD_CATALOG_MAX_JSON_BYTES, ModCatalog, ModCatalogError};
 
 /// Contexto de domínio assinado antes dos bytes exatos do documento JSON.
 pub const CATALOG_SIGNATURE_CONTEXT: &[u8] = b"ARKEON\0MOD-CATALOG\0V1\0";
@@ -46,8 +46,12 @@ impl Display for CatalogTrustError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidKeyId(id) => write!(formatter, "ID de chave inválido: {id:?}"),
-            Self::InvalidPublicKey => formatter.write_str("chave pública Ed25519 inválida ou fraca"),
-            Self::EmptyTrustStore => formatter.write_str("o conjunto de chaves confiáveis está vazio"),
+            Self::InvalidPublicKey => {
+                formatter.write_str("chave pública Ed25519 inválida ou fraca")
+            }
+            Self::EmptyTrustStore => {
+                formatter.write_str("o conjunto de chaves confiáveis está vazio")
+            }
             Self::DuplicateKeyId(id) => write!(formatter, "ID de chave confiável duplicado: {id}"),
             Self::InvalidSignatureLength { actual, expected } => write!(
                 formatter,
@@ -93,8 +97,8 @@ impl TrustedCatalogKey {
         let key_id = key_id.into();
         validate_key_id(&key_id)?;
 
-        let public_key =
-            PublicKey::from_slice(public_key_bytes).map_err(|_| CatalogTrustError::InvalidPublicKey)?;
+        let public_key = PublicKey::from_slice(public_key_bytes)
+            .map_err(|_| CatalogTrustError::InvalidPublicKey)?;
         public_key
             .validate()
             .map_err(|_| CatalogTrustError::InvalidPublicKey)?;
@@ -237,8 +241,8 @@ pub fn verify_catalog_json(
     let public_key = trust_store
         .get(&signature.key_id)
         .ok_or_else(|| CatalogTrustError::UnknownSigningKey(signature.key_id.clone()))?;
-    let parsed_signature = Signature::from_slice(&signature.bytes)
-        .map_err(|_| CatalogTrustError::InvalidSignature)?;
+    let parsed_signature =
+        Signature::from_slice(&signature.bytes).map_err(|_| CatalogTrustError::InvalidSignature)?;
 
     let mut verifier = public_key
         .verify_incremental(&parsed_signature)
@@ -249,8 +253,7 @@ pub fn verify_catalog_json(
         .verify()
         .map_err(|_| CatalogTrustError::InvalidSignature)?;
 
-    let catalog =
-        ModCatalog::from_json(document).map_err(CatalogTrustError::InvalidCatalog)?;
+    let catalog = ModCatalog::from_json(document).map_err(CatalogTrustError::InvalidCatalog)?;
 
     Ok(VerifiedModCatalog {
         catalog,
@@ -277,14 +280,13 @@ mod tests {
     use ed25519_compact::{KeyPair, Seed};
 
     use super::{
-        CatalogSignature, CatalogTrustError, CatalogTrustStore, CATALOG_SIGNATURE_CONTEXT,
+        CATALOG_SIGNATURE_CONTEXT, CatalogSignature, CatalogTrustError, CatalogTrustStore,
         TrustedCatalogKey, verify_catalog_json,
     };
     use crate::mod_catalog::ModCatalogError;
 
     const KEY_ID: &str = "test-root";
-    const VALID_DOCUMENT: &[u8] =
-        br#"{"schema_version":1,"catalog_id":"community","entries":[]}"#;
+    const VALID_DOCUMENT: &[u8] = br#"{"schema_version":1,"catalog_id":"community","entries":[]}"#;
 
     fn key_pair(seed_byte: u8) -> KeyPair {
         KeyPair::try_from_seed(Seed::new([seed_byte; Seed::BYTES]))
@@ -317,15 +319,10 @@ mod tests {
     fn verifies_signed_json_and_returns_authenticated_catalog() {
         let key_pair = key_pair(0x42);
         let trust_store = trust_store(&key_pair, KEY_ID);
-        let signature = sign_document(
-            &key_pair,
-            KEY_ID,
-            CATALOG_SIGNATURE_CONTEXT,
-            VALID_DOCUMENT,
-        );
+        let signature = sign_document(&key_pair, KEY_ID, CATALOG_SIGNATURE_CONTEXT, VALID_DOCUMENT);
 
-        let verified =
-            verify_catalog_json(VALID_DOCUMENT, &signature, &trust_store).expect("assinatura válida");
+        let verified = verify_catalog_json(VALID_DOCUMENT, &signature, &trust_store)
+            .expect("assinatura válida");
 
         assert_eq!(verified.signer_key_id(), KEY_ID);
         assert_eq!(verified.catalog().catalog_id, "community");
@@ -386,12 +383,7 @@ mod tests {
         let signer = key_pair(0x42);
         let other = key_pair(0x24);
         let trust_store = trust_store(&other, KEY_ID);
-        let signature = sign_document(
-            &signer,
-            KEY_ID,
-            CATALOG_SIGNATURE_CONTEXT,
-            VALID_DOCUMENT,
-        );
+        let signature = sign_document(&signer, KEY_ID, CATALOG_SIGNATURE_CONTEXT, VALID_DOCUMENT);
 
         assert_eq!(
             verify_catalog_json(VALID_DOCUMENT, &signature, &trust_store),
@@ -443,12 +435,7 @@ mod tests {
         let key_pair = key_pair(0x42);
         let trust_store = trust_store(&key_pair, KEY_ID);
         let malformed = b"{";
-        let signature = sign_document(
-            &key_pair,
-            KEY_ID,
-            CATALOG_SIGNATURE_CONTEXT,
-            malformed,
-        );
+        let signature = sign_document(&key_pair, KEY_ID, CATALOG_SIGNATURE_CONTEXT, malformed);
 
         assert!(matches!(
             verify_catalog_json(malformed, &signature, &trust_store),
