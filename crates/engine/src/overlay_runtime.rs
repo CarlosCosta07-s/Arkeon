@@ -750,13 +750,10 @@ impl OverlayResidencyManager {
         self.resident(processor, overlay_id).is_some()
     }
 
-    /// Instala dados de overlay ou substitui o residente que ocupa sua janela.
+    /// Instala um overlay com identidade simbólica de linker validada.
     ///
-    /// A imagem inteira é validada antes de modificar o registro. Se o mesmo
-    /// ID já estiver residente, ele é atualizado. Caso contrário, um overlay
-    /// do mesmo processador com intervalo sobreposto é substituído. Falhas de
-    /// validação, capacidade, alocação ou sobreposição preservam a residência
-    /// anterior. Nenhum código guest é executado.
+    /// Esse caminho representa as seções ARM9 cobertas pelo catálogo de fontes
+    /// Platinum. Overlays sem catálogo simbólico usam o método genérico abaixo.
     pub fn reside(
         &mut self,
         memory: &mut GuestMemorySession,
@@ -770,17 +767,36 @@ impl OverlayResidencyManager {
             });
         }
 
-        let prepared = PreparedOverlay {
-            processor: staged.processor,
-            entry: *staged.staged_image.entry(),
-            bytes: staged.staged_image.bytes(),
-            bss_offset: staged.staged_image.bss_offset(),
-            static_init_offsets: staged.staged_image.static_init_offsets(),
-            authentication_required: staged.staged_image.requires_authentication(),
-        };
+        let StagedCartridgeOverlay {
+            linker_name,
+            staged_image,
+            ..
+        } = staged;
+        self.reside_prepared(memory, prepared_overlay(&staged_image), Some(linker_name))
+    }
+
+    /// Instala dados Nitro validados sem exigir um símbolo de linker.
+    ///
+    /// Esse caminho permite administrar overlays ARM7 e outros dados Nitro
+    /// ainda não cobertos pelo catálogo simbólico. O vínculo mantém
+    /// linker_name = None em vez de fabricar uma identidade de fonte.
+    pub fn reside_staged_overlay_in_session(
+        &mut self,
+        memory: &mut GuestMemorySession,
+        staged: &NdsOverlayStagedImage,
+    ) -> Result<OverlayResidencyChange, OverlayRuntimeError> {
+        self.reside_prepared(memory, prepared_overlay(staged), None)
+    }
+
+    fn reside_prepared(
+        &mut self,
+        memory: &mut GuestMemorySession,
+        prepared: PreparedOverlay<'_>,
+        linker_name: Option<String>,
+    ) -> Result<OverlayResidencyChange, OverlayRuntimeError> {
         let (_, requested_range, _) = validate_prepared_overlay(&prepared)?;
-        let processor = staged.processor;
-        let overlay_id = staged.overlay_id;
+        let processor = prepared.processor;
+        let overlay_id = prepared.entry.id;
 
         let same_id_index = self.residents.iter().position(|binding| {
             binding.processor == processor && binding.overlay_id == overlay_id
@@ -793,10 +809,11 @@ impl OverlayResidencyManager {
 
         if let Some(index) = replacement_index {
             let previous_overlay_id = self.residents[index].overlay_id;
-            replace_resolved_cartridge_overlay_in_session(
+            replace_prepared_overlay_in_session(
                 memory,
                 &mut self.residents[index],
-                staged,
+                prepared,
+                linker_name,
             )?;
             return Ok(OverlayResidencyChange::Replaced {
                 processor,
@@ -809,7 +826,8 @@ impl OverlayResidencyManager {
         self.residents
             .try_reserve(1)
             .map_err(|_| OverlayRuntimeError::ResidencyAllocationFailed { requested })?;
-        let binding = map_resolved_cartridge_overlay_in_session(memory, staged)?;
+        let mut binding = map_prepared_overlay_in_session(memory, prepared)?;
+        binding.linker_name = linker_name;
         self.residents.push(binding);
         Ok(OverlayResidencyChange::Added {
             processor,
@@ -867,6 +885,17 @@ struct PreparedOverlay<'a> {
     authentication_required: bool,
 }
 
+fn prepared_overlay(staged: &NdsOverlayStagedImage) -> PreparedOverlay<'_> {
+    PreparedOverlay {
+        processor: staged.processor(),
+        entry: *staged.entry(),
+        bytes: staged.bytes(),
+        bss_offset: staged.bss_offset(),
+        static_init_offsets: staged.static_init_offsets(),
+        authentication_required: staged.requires_authentication(),
+    }
+}
+
 /// Associa imagem + BSS já preparados ao endereço RAM declarado na tabela.
 ///
 /// O chamador fornece o backing com o lifetime da sessão. A função valida os
@@ -894,15 +923,7 @@ pub fn map_staged_overlay_in_session(
     memory: &mut GuestMemorySession,
     staged: &NdsOverlayStagedImage,
 ) -> Result<OverlayMemoryBinding, OverlayRuntimeError> {
-    let prepared = PreparedOverlay {
-        processor: staged.processor(),
-        entry: *staged.entry(),
-        bytes: staged.bytes(),
-        bss_offset: staged.bss_offset(),
-        static_init_offsets: staged.static_init_offsets(),
-        authentication_required: staged.requires_authentication(),
-    };
-    map_prepared_overlay_in_session(memory, prepared)
+    map_prepared_overlay_in_session(memory, prepared_overlay(staged))
 }
 
 /// Mapeia um payload resolvido e transfere sua identidade simbólica ao vínculo.
@@ -938,17 +959,43 @@ pub fn replace_resolved_cartridge_overlay_in_session(
     binding: &mut OverlayMemoryBinding,
     staged: StagedCartridgeOverlay,
 ) -> Result<(), OverlayRuntimeError> {
-    if staged.processor != staged.staged_image.processor()
-        || staged.overlay_id != staged.staged_image.entry().id
-    {
-        return Err(OverlayRuntimeError::StagedIdentityMismatch {
-            overlay_id: staged.overlay_id,
-        });
+    let StagedCartridgeOverlay {
+        processor,
+        overlay_id,
+        linker_name,
+        staged_image,
+    } = staged;
+    if processor != staged_image.processor() || overlay_id != staged_image.entry().id {
+        return Err(OverlayRuntimeError::StagedIdentityMismatch { overlay_id });
     }
-    if staged.processor != binding.processor {
+
+    replace_prepared_overlay_in_session(
+        memory,
+        binding,
+        prepared_overlay(&staged_image),
+        Some(linker_name),
+    )
+}
+
+/// Substitui dados Nitro preparados sem atribuir um símbolo de linker.
+pub fn replace_staged_overlay_in_session(
+    memory: &mut GuestMemorySession,
+    binding: &mut OverlayMemoryBinding,
+    staged: &NdsOverlayStagedImage,
+) -> Result<(), OverlayRuntimeError> {
+    replace_prepared_overlay_in_session(memory, binding, prepared_overlay(staged), None)
+}
+
+fn replace_prepared_overlay_in_session(
+    memory: &mut GuestMemorySession,
+    binding: &mut OverlayMemoryBinding,
+    prepared: PreparedOverlay<'_>,
+    linker_name: Option<String>,
+) -> Result<(), OverlayRuntimeError> {
+    if prepared.processor != binding.processor {
         return Err(OverlayRuntimeError::StagedProcessorMismatch {
             binding_processor: binding.processor,
-            staged_processor: staged.processor,
+            staged_processor: prepared.processor,
         });
     }
 
@@ -960,21 +1007,14 @@ pub fn replace_resolved_cartridge_overlay_in_session(
         });
     }
 
-    let prepared = PreparedOverlay {
-        processor: staged.processor,
-        entry: *staged.staged_image.entry(),
-        bytes: staged.staged_image.bytes(),
-        bss_offset: staged.staged_image.bss_offset(),
-        static_init_offsets: staged.staged_image.static_init_offsets(),
-        authentication_required: staged.staged_image.requires_authentication(),
-    };
+    let overlay_id = prepared.entry.id;
     let (guest_start, guest_range, _) = validate_prepared_overlay(&prepared)?;
     memory.replace_region(domain, binding.region_id, guest_start, prepared.bytes)?;
 
-    binding.overlay_id = staged.overlay_id;
+    binding.overlay_id = overlay_id;
     binding.guest_range = guest_range;
     binding.static_init_offsets = prepared.static_init_offsets;
-    binding.linker_name = Some(staged.linker_name);
+    binding.linker_name = linker_name;
     Ok(())
 }
 
@@ -1100,8 +1140,8 @@ mod tests {
         GuestAddress, GuestMemoryDomain, GuestMemoryMap, GuestMemorySession,
     };
     use arkeon_cartridge::{
-        NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayTable, NitroFs, OverlayProcessor,
-        crc16_nintendo_ds,
+        NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayStagedImage, NdsOverlayTable, NitroFs,
+        OverlayProcessor, crc16_nintendo_ds,
     };
     use arkeon_pokeplatinum::overlay_catalog::{OverlayIdMap, OverlaySourceCatalog};
 
@@ -1164,33 +1204,40 @@ mod tests {
     }
 
     fn staged_synthetic_overlay(
-        processor: OverlayProcessor,
         overlay_id: u32,
         linker_name: &str,
     ) -> super::StagedCartridgeOverlay {
-        let processor_name = match processor {
-            OverlayProcessor::Arm9 => "ARM9",
-            OverlayProcessor::Arm7 => "ARM7",
-        };
-        let catalog_text = format!(
-            "ARKEON_OVERLAY_SOURCE_CATALOG\t1\n\\
-             upstream\tpret/pokeplatinum\n\\
-             revision\t0000000000000000000000000000000000000000\n\\
-             processor\t{processor_name}\n\\
-             section\t0\talpha\t0\n\\
-             section\t1\tbeta\t0"
-        );
-        let catalog =
-            OverlaySourceCatalog::parse(&catalog_text).expect("catálogo sintético válido");
+        let catalog = overlay_catalog();
         let map_text = format!(
-            "ARKEON_OVERLAY_ID_MAP\t1\n\\
-             upstream\tpret/pokeplatinum\n\\
-             revision\t0000000000000000000000000000000000000000\n\\
-             processor\t{processor_name}\n\\
-             binding\t{overlay_id}\t{linker_name}"
+            "ARKEON_OVERLAY_ID_MAP\\t1\\n\\
+             upstream\\tpret/pokeplatinum\\n\\
+             revision\\t0000000000000000000000000000000000000000\\n\\
+             processor\\tARM9\\n\\
+             binding\\t{overlay_id}\\t{linker_name}"
         );
         let map = OverlayIdMap::parse(&map_text, &catalog).expect("mapa sintético válido");
 
+        let mut rom = synthetic_overlay_rom();
+        write_u32(&mut rom, 0x210, overlay_id);
+        let header_crc = crc16_nintendo_ds(&rom[..0x15E]);
+        write_u16(&mut rom, 0x15E, header_crc);
+
+        let mut nitro_fs = NitroFs::open(Cursor::new(rom)).expect("NitroFS sintético");
+        let resolution = resolve_overlay_sources(&catalog, &map, nitro_fs.arm9_overlays())
+            .expect("resolver tabela ARM9 sintética");
+        let resolved = *resolution.overlays().first().expect("overlay resolvido");
+        stage_resolved_cartridge_overlay(
+            &mut nitro_fs,
+            &resolved,
+            OverlayPreparationLimits::new(16, 16, 8),
+        )
+        .expect("preparar overlay sintético")
+    }
+
+    fn staged_synthetic_image(
+        processor: OverlayProcessor,
+        overlay_id: u32,
+    ) -> NdsOverlayStagedImage {
         let mut rom = synthetic_overlay_rom();
         write_u32(&mut rom, 0x210, overlay_id);
         match processor {
@@ -1211,19 +1258,14 @@ mod tests {
         write_u16(&mut rom, 0x15E, header_crc);
 
         let mut nitro_fs = NitroFs::open(Cursor::new(rom)).expect("NitroFS sintético");
-        let table = match processor {
-            OverlayProcessor::Arm9 => nitro_fs.arm9_overlays(),
-            OverlayProcessor::Arm7 => nitro_fs.arm7_overlays(),
-        };
-        let resolution =
-            resolve_overlay_sources(&catalog, &map, table).expect("resolver tabela sintética");
-        let resolved = *resolution.overlays().first().expect("overlay resolvido");
-        stage_resolved_cartridge_overlay(
-            &mut nitro_fs,
-            &resolved,
-            OverlayPreparationLimits::new(16, 16, 8),
-        )
-        .expect("preparar overlay sintético")
+        let payload = nitro_fs
+            .read_overlay_payload(processor, overlay_id, 16, 16)
+            .expect("ler payload Nitro sintético");
+        payload
+            .validate_image_layout()
+            .expect("validar layout sintético")
+            .materialize_staging_buffer(8)
+            .expect("materializar imagem sintética")
     }
 
     fn overlay_catalog() -> OverlaySourceCatalog {
@@ -1377,7 +1419,7 @@ mod tests {
     fn residency_manager_replaces_overlays_sharing_a_processor_window() {
         let mut manager = OverlayResidencyManager::new();
         let mut memory = GuestMemorySession::new(16, 8);
-        let first = staged_synthetic_overlay(OverlayProcessor::Arm9, 5, "alpha");
+        let first = staged_synthetic_overlay(5, "alpha");
 
         assert_eq!(
             manager.reside(&mut memory, first),
@@ -1391,7 +1433,7 @@ mod tests {
             .expect("primeiro overlay residente")
             .region_id();
 
-        let second = staged_synthetic_overlay(OverlayProcessor::Arm9, 32, "beta");
+        let second = staged_synthetic_overlay(32, "beta");
         assert_eq!(
             manager.reside(&mut memory, second),
             Ok(OverlayResidencyChange::Replaced {
@@ -1440,23 +1482,30 @@ mod tests {
         let mut memory = GuestMemorySession::new(16, 8);
 
         assert!(matches!(
-            manager.reside(
-                &mut memory,
-                staged_synthetic_overlay(OverlayProcessor::Arm9, 5, "alpha"),
-            ),
+            manager.reside(&mut memory, staged_synthetic_overlay(5, "alpha")),
             Ok(OverlayResidencyChange::Added { .. })
         ));
+        let arm7_staged = staged_synthetic_image(OverlayProcessor::Arm7, 5);
         assert!(matches!(
-            manager.reside(
-                &mut memory,
-                staged_synthetic_overlay(OverlayProcessor::Arm7, 5, "alpha"),
-            ),
+            manager.reside_staged_overlay_in_session(&mut memory, &arm7_staged),
             Ok(OverlayResidencyChange::Added { .. })
         ));
 
         assert_eq!(manager.resident_count(), 2);
         assert!(manager.contains(OverlayProcessor::Arm9, 5));
         assert!(manager.contains(OverlayProcessor::Arm7, 5));
+        assert_eq!(
+            manager
+                .resident(OverlayProcessor::Arm9, 5)
+                .and_then(OverlayMemoryBinding::linker_name),
+            Some("alpha")
+        );
+        assert_eq!(
+            manager
+                .resident(OverlayProcessor::Arm7, 5)
+                .and_then(OverlayMemoryBinding::linker_name),
+            None
+        );
         assert_eq!(memory.region_count(), 2);
         assert_eq!(memory.allocated_bytes(), 16);
 
