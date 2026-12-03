@@ -7,8 +7,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind, SseqTimeline, SseqTimelineEvent,
-    SwarArchive, SwarError, SwavSample,
+    SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind, SseqAdsrOverrides, SseqTimeline,
+    SseqTimelineEvent, SwarArchive, SwarError, SwavSample,
 };
 
 /// Tipo de voz PSG conhecido em uma definição SBNK.
@@ -18,6 +18,58 @@ pub enum SdatPsgKind {
     Square,
     /// O tipo 3 do SBNK, que não referencia um SWAV.
     Noise,
+}
+
+/// Parâmetros ADSR efetivos de uma nota, preservados na escala bruta Nitro.
+///
+/// Attack/Decay/Release são taxas, Sustain é nível. Estes valores não são
+/// tempos em frames nem ganhos lineares normalizados.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SdatAdsrParameters {
+    attack_rate: u8,
+    decay_rate: u8,
+    sustain_level: u8,
+    release_rate: u8,
+}
+
+impl SdatAdsrParameters {
+    fn from_note(note: crate::SbnkNoteInfo, overrides: SseqAdsrOverrides) -> Self {
+        Self {
+            attack_rate: overrides.attack_rate().unwrap_or(note.attack()),
+            decay_rate: overrides.decay_rate().unwrap_or(note.decay()),
+            sustain_level: overrides.sustain_level().unwrap_or(note.sustain()),
+            release_rate: overrides.release_rate().unwrap_or(note.release()),
+        }
+    }
+
+    /// Attack Rate efetivo.
+    #[must_use]
+    pub const fn attack_rate(self) -> u8 { self.attack_rate }
+
+    /// Decay Rate efetivo.
+    #[must_use]
+    pub const fn decay_rate(self) -> u8 { self.decay_rate }
+
+    /// Sustain Level efetivo.
+    #[must_use]
+    pub const fn sustain_level(self) -> u8 { self.sustain_level }
+
+    /// Release Rate bruto; 255 representa SND_BANK_DISABLE_RELEASE.
+    #[must_use]
+    pub const fn release_rate(self) -> u8 { self.release_rate }
+
+    /// Indica o sentinela oficial SND_BANK_DISABLE_RELEASE (255).
+    #[must_use]
+    pub const fn release_disabled(self) -> bool { self.release_rate == 255 }
+
+    /// Verifica os domínios documentados 0..127 e o sentinela 255 de Release.
+    #[must_use]
+    pub const fn values_within_documented_range(self) -> bool {
+        self.attack_rate <= 127
+            && self.decay_rate <= 127
+            && self.sustain_level <= 127
+            && (self.release_rate <= 127 || self.release_rate == 255)
+    }
 }
 
 /// Nota resolvida a partir de um registro SEQ até seu instrumento e recurso WAV.
@@ -35,6 +87,8 @@ pub enum SdatResolvedNote<'a> {
         instrument_index: usize,
         /// Tecla MIDI selecionada.
         key: u8,
+        /// ADSR bruto efetivo após combinar SBNK e overrides SSEQ.
+        adsr: SdatAdsrParameters,
         /// NoteInfo e tipo da região efetivamente selecionada.
         selection: crate::SbnkNoteSelection,
         /// Índice global da entrada WAVEARC na tabela INFO.
@@ -58,6 +112,8 @@ pub enum SdatResolvedNote<'a> {
         instrument_index: usize,
         /// Tecla MIDI selecionada.
         key: u8,
+        /// ADSR bruto efetivo após combinar SBNK e overrides SSEQ.
+        adsr: SdatAdsrParameters,
         /// Definição de nota preservada.
         note: crate::SbnkNoteInfo,
         /// Gerador PSG associado ao tipo local 2 ou 3.
@@ -417,6 +473,16 @@ impl<'archive, 'info, 'data> SdatSequenceAudioResolver<'archive, 'info, 'data> {
         instrument_index: usize,
         key: u8,
     ) -> Result<SdatResolvedNote<'data>, SdatAudioError> {
+        self.resolve_note_with_overrides(instrument_index, key, SseqAdsrOverrides::default())
+    }
+
+    /// Resolve a nota e combina o NoteInfo com os overrides ADSR da trilha.
+    pub fn resolve_note_with_overrides(
+        &mut self,
+        instrument_index: usize,
+        key: u8,
+        overrides: SseqAdsrOverrides,
+    ) -> Result<SdatResolvedNote<'data>, SdatAudioError> {
         let instrument =
             self.bank
                 .entry(instrument_index)
@@ -433,6 +499,8 @@ impl<'archive, 'info, 'data> SdatSequenceAudioResolver<'archive, 'info, 'data> {
                     key,
                 })?;
 
+        let adsr = SdatAdsrParameters::from_note(selection.note(), overrides);
+
         match selection.type_code() {
             2 => {
                 return Ok(SdatResolvedNote::Psg {
@@ -441,6 +509,7 @@ impl<'archive, 'info, 'data> SdatSequenceAudioResolver<'archive, 'info, 'data> {
                     bank_file_id: self.bank_file_id,
                     instrument_index,
                     key,
+                    adsr,
                     note: selection.note(),
                     kind: SdatPsgKind::Square,
                     duty: Some(selection.note().wave_id_or_duty()),
@@ -453,6 +522,7 @@ impl<'archive, 'info, 'data> SdatSequenceAudioResolver<'archive, 'info, 'data> {
                     bank_file_id: self.bank_file_id,
                     instrument_index,
                     key,
+                    adsr,
                     note: selection.note(),
                     kind: SdatPsgKind::Noise,
                     duty: None,
@@ -543,6 +613,7 @@ impl<'archive, 'info, 'data> SdatSequenceAudioResolver<'archive, 'info, 'data> {
             bank_file_id: self.bank_file_id,
             instrument_index,
             key,
+            adsr,
             selection,
             wave_archive_index: cached.wave_archive_index,
             wave_archive_file_id: cached.file_id,
@@ -592,6 +663,7 @@ impl<'a> SdatArchive<'a> {
                 main_volume,
                 pan,
                 transpose,
+                adsr_overrides,
             } = event
             else {
                 continue;
@@ -606,7 +678,11 @@ impl<'a> SdatArchive<'a> {
                 });
             }
 
-            let resolved = resolver.resolve_note(usize::from(*instrument_id), *key)?;
+            let resolved = resolver.resolve_note_with_overrides(
+                usize::from(*instrument_id),
+                *key,
+                *adsr_overrides,
+            )?;
             resolved_notes.push(SdatTimelineNote {
                 tick: *tick,
                 track: *track,
@@ -723,7 +799,12 @@ mod tests {
         put_u32(block, 4, size);
     }
 
-    fn make_sbnk(instrument_type: u8, wave_id: u16, wave_archive_slot: u16) -> Vec<u8> {
+    fn make_sbnk(
+        instrument_type: u8,
+        wave_id: u16,
+        wave_archive_slot: u16,
+        note_parameters: [u8; 6],
+    ) -> Vec<u8> {
         let record_offset = 0x40usize;
         let data_size = 8 + 0x24 + 4 + 10;
         let file_size = 0x10 + data_size;
@@ -751,7 +832,7 @@ mod tests {
         bytes[entry + 3] = 0;
         put_u16(&mut bytes, record_offset, wave_id);
         put_u16(&mut bytes, record_offset + 2, wave_archive_slot);
-        bytes[record_offset + 4..record_offset + 10].copy_from_slice(&[60, 100, 80, 64, 50, 64]);
+        bytes[record_offset + 4..record_offset + 10].copy_from_slice(&note_parameters);
         bytes
     }
 
@@ -792,6 +873,22 @@ mod tests {
         local_slot: u16,
         with_wave_table: bool,
     ) -> Vec<u8> {
+        make_sdat_with_note_parameters(
+            instrument_type,
+            wave_id,
+            local_slot,
+            with_wave_table,
+            [60, 100, 80, 64, 50, 64],
+        )
+    }
+
+    fn make_sdat_with_note_parameters(
+        instrument_type: u8,
+        wave_id: u16,
+        local_slot: u16,
+        with_wave_table: bool,
+        note_parameters: [u8; 6],
+    ) -> Vec<u8> {
         let mut info = new_info();
         let mut sequence = vec![0; 12];
         put_u16(&mut sequence, 0, 2);
@@ -814,7 +911,7 @@ mod tests {
         }
         finish_info(&mut info);
 
-        let bank_bytes = make_sbnk(instrument_type, wave_id, local_slot);
+        let bank_bytes = make_sbnk(instrument_type, wave_id, local_slot, note_parameters);
         let wave_bytes = make_swar();
         let dummy_sequence = vec![0; 4];
         let resources = if with_wave_table {
@@ -1091,4 +1188,46 @@ mod tests {
         assert_eq!(wave_archive_index, 0);
         assert_eq!(sample.data(), &[0x80, 0xFF, 0x00, 0x7F]);
     }
+    #[test]
+    fn merges_sseq_adsr_overrides_with_sbnk_and_preserves_disable_release() {
+        let bytes = make_sdat(1, 0, 0, true);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+        let timeline = run_timeline(&[
+            0xD0, 0x0C, // attack override 12
+            0xD2, 0x21, // sustain override 33
+            0xD3, 0xFF, // disable release
+            0x3C, 0x64, 0x05,
+            0xFF,
+        ]);
+        let notes = archive.resolve_timeline_notes(&info, 0, &timeline).unwrap();
+        let SdatResolvedNote::Pcm { adsr, .. } = notes[0].resolved else {
+            panic!("esperava nota PCM");
+        };
+
+        assert_eq!(adsr.attack_rate(), 12);
+        assert_eq!(adsr.decay_rate(), 80);
+        assert_eq!(adsr.sustain_level(), 33);
+        assert_eq!(adsr.release_rate(), 255);
+        assert!(adsr.release_disabled());
+        assert!(adsr.values_within_documented_range());
+    }
+
+    #[test]
+    fn preserves_sbnk_disable_release_when_track_has_no_override() {
+        let bytes =
+            make_sdat_with_note_parameters(1, 0, 0, true, [60, 100, 80, 64, 255, 64]);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+        let timeline = run_timeline(&[0x3C, 0x64, 0x05, 0xFF]);
+        let notes = archive.resolve_timeline_notes(&info, 0, &timeline).unwrap();
+        let SdatResolvedNote::Pcm { adsr, .. } = notes[0].resolved else {
+            panic!("esperava nota PCM");
+        };
+
+        assert!(adsr.release_disabled());
+        assert_eq!(adsr.release_rate(), 255);
+        assert!(adsr.values_within_documented_range());
+    }
+
 }

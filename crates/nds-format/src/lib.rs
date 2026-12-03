@@ -64,7 +64,8 @@ pub use sbnk::{
 };
 pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, SdatResourceKind};
 pub use sdat_audio::{
-    SdatAudioError, SdatPsgKind, SdatResolvedNote, SdatSequenceAudioResolver, SdatTimelineNote,
+    SdatAdsrParameters, SdatAudioError, SdatPsgKind, SdatResolvedNote,
+    SdatSequenceAudioResolver, SdatTimelineNote,
 };
 pub use sdat_metadata::{
     SdatInfo, SdatInfoEntry, SdatInfoTable, SdatMetadataError, SdatRecordKind,
@@ -76,7 +77,8 @@ pub use sseq::{
 };
 pub use sseq_frames::{SseqFrameError, SseqFrameEvent, SseqFrameTimeline};
 pub use sseq_timeline::{
-    SSEQ_TRACK_COUNT, SseqRunLimits, SseqTimeline, SseqTimelineError, SseqTimelineEvent,
+    SSEQ_TRACK_COUNT, SseqAdsrOverrides, SseqRunLimits, SseqTimeline, SseqTimelineError,
+    SseqTimelineEvent,
 };
 pub use swar::{MAX_SWAR_SAMPLES, SwarArchive, SwarError, SwarSampleEntry};
 pub use swav::{

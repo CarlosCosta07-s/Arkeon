@@ -32,7 +32,7 @@ pub struct PcmAdsrConfig {
     attack_frames: u64,
     decay_frames: u64,
     sustain_level: f64,
-    release_frames: u64,
+    release_frames: Option<u64>,
 }
 
 impl PcmAdsrConfig {
@@ -58,7 +58,24 @@ impl PcmAdsrConfig {
             attack_frames,
             decay_frames,
             sustain_level,
-            release_frames,
+            release_frames: Some(release_frames),
+        })
+    }
+
+    /// Cria uma envelope que não inicia release após key-off.
+    pub fn without_release(
+        attack_frames: u64,
+        decay_frames: u64,
+        sustain_level: f64,
+    ) -> Result<Self, PcmAdsrError> {
+        if !sustain_level.is_finite() || !(0.0..=1.0).contains(&sustain_level) {
+            return Err(PcmAdsrError::SustainLevelOutOfRange);
+        }
+        Ok(Self {
+            attack_frames,
+            decay_frames,
+            sustain_level,
+            release_frames: None,
         })
     }
 
@@ -82,7 +99,7 @@ impl PcmAdsrConfig {
 
     /// Quantidade de frames da fase de liberação após key-off.
     #[must_use]
-    pub const fn release_frames(self) -> u64 {
+    pub const fn release_frames(self) -> Option<u64> {
         self.release_frames
     }
 }
@@ -170,10 +187,11 @@ impl PcmAdsrEnvelope {
                 start_level,
                 elapsed,
             } => {
-                let next = elapsed.saturating_add(1).min(self.config.release_frames);
-                let remaining = 1.0 - next as f64 / self.config.release_frames as f64;
+                let release_frames = self.config.release_frames.expect("release stage requires a duration");
+                let next = elapsed.saturating_add(1).min(release_frames);
+                let remaining = 1.0 - next as f64 / release_frames as f64;
                 self.current_level = start_level * remaining;
-                self.stage = if next == self.config.release_frames {
+                self.stage = if next == release_frames {
                     self.current_level = 0.0;
                     EnvelopeStage::Finished
                 } else {
@@ -196,10 +214,12 @@ impl PcmAdsrEnvelope {
     /// Deve ser chamado no frame de key-off calculado pela linha do tempo SSEQ.
     /// Chamadas repetidas não reiniciam nem prolongam a fase de release.
     pub fn note_off(&mut self) {
-        if matches!(
-            self.stage,
-            EnvelopeStage::Release { .. } | EnvelopeStage::Finished
-        ) {
+        if self.config.release_frames.is_none()
+            || matches!(
+                self.stage,
+                EnvelopeStage::Release { .. } | EnvelopeStage::Finished
+            )
+        {
             return;
         }
 
@@ -233,7 +253,7 @@ impl PcmAdsrEnvelope {
                     self.current_level = self.config.sustain_level;
                     self.stage = EnvelopeStage::Sustain;
                 }
-                EnvelopeStage::Release { .. } if self.config.release_frames == 0 => {
+                EnvelopeStage::Release { .. } if self.config.release_frames == Some(0) => {
                     self.current_level = 0.0;
                     self.stage = EnvelopeStage::Finished;
                 }
@@ -330,4 +350,19 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn disabled_release_keeps_the_envelope_at_its_current_sustain_level() {
+        let configuration = PcmAdsrConfig::without_release(0, 0, 0.625).unwrap();
+        assert_eq!(configuration.release_frames(), None);
+
+        let mut envelope = PcmAdsrEnvelope::new(configuration);
+        assert_eq!(envelope.next_gain(), 0.625);
+        envelope.note_off();
+
+        let gains: Vec<f64> = (0..8).map(|_| envelope.next_gain()).collect();
+        assert_eq!(gains, [0.625; 8]);
+        assert!(!envelope.is_finished());
+        assert_eq!(envelope.current_level(), 0.625);
+    }
+
 }

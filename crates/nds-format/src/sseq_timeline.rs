@@ -145,6 +145,36 @@ impl Error for SseqTimelineError {
 ///
 /// Os tempos são ticks SSEQ, não frames de áudio ou milissegundos.
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// Overrides ADSR definidos pelos comandos SSEQ D0–D3 da trilha.
+///
+/// None indica que a nota deve usar o valor correspondente do NoteInfo SBNK.
+/// Os bytes são preservados sem conversão para tempo ou amplitude.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SseqAdsrOverrides {
+    attack_rate: Option<u8>,
+    decay_rate: Option<u8>,
+    sustain_level: Option<u8>,
+    release_rate: Option<u8>,
+}
+
+impl SseqAdsrOverrides {
+    /// Override de Attack Rate (SSEQ D0).
+    #[must_use]
+    pub const fn attack_rate(self) -> Option<u8> { self.attack_rate }
+
+    /// Override de Decay Rate (SSEQ D1).
+    #[must_use]
+    pub const fn decay_rate(self) -> Option<u8> { self.decay_rate }
+
+    /// Override de Sustain Level (SSEQ D2).
+    #[must_use]
+    pub const fn sustain_level(self) -> Option<u8> { self.sustain_level }
+
+    /// Override de Release Rate (SSEQ D3); 255 preserva o sentinela sem release.
+    #[must_use]
+    pub const fn release_rate(self) -> Option<u8> { self.release_rate }
+}
+
 pub enum SseqTimelineEvent {
     /// Nota iniciada por uma trilha.
     Note {
@@ -172,6 +202,8 @@ pub enum SseqTimelineEvent {
         pan: i16,
         /// Transposição atual em semitons.
         transpose: i16,
+        /// Overrides ADSR atualmente ativos nesta trilha.
+        adsr_overrides: SseqAdsrOverrides,
     },
     /// Mudança de banco/programa.
     Program {
@@ -296,6 +328,7 @@ impl SseqTimeline {
                         main_volume: track.main_volume,
                         pan: track.pan,
                         transpose: track.transpose,
+                        adsr_overrides: track.adsr_overrides,
                     });
                     if track.note_wait {
                         track.tick = track
@@ -411,6 +444,10 @@ impl SseqTimeline {
                         SseqParameter::MainVolume => track.main_volume = value,
                         SseqParameter::Transpose => track.transpose = value,
                         SseqParameter::NoteWait => track.note_wait = value != 0,
+                        SseqParameter::Attack => track.adsr_overrides.attack_rate = u8::try_from(value).ok(),
+                        SseqParameter::Decay => track.adsr_overrides.decay_rate = u8::try_from(value).ok(),
+                        SseqParameter::Sustain => track.adsr_overrides.sustain_level = u8::try_from(value).ok(),
+                        SseqParameter::Release => track.adsr_overrides.release_rate = u8::try_from(value).ok(),
                         _ => {}
                     }
                     events.push(SseqTimelineEvent::Parameter {
@@ -521,6 +558,7 @@ struct TrackState {
     pan: i16,
     transpose: i16,
     note_wait: bool,
+    adsr_overrides: SseqAdsrOverrides,
     call_stack: Vec<usize>,
     backward_jumps: Vec<usize>,
 }
@@ -538,6 +576,7 @@ impl TrackState {
             pan: 64,
             transpose: 0,
             note_wait: true,
+            adsr_overrides: SseqAdsrOverrides::default(),
             call_stack: Vec::new(),
             backward_jumps: Vec::new(),
         }
@@ -785,4 +824,31 @@ mod tests {
             Err(SseqTimelineError::CommandLimitExceeded { limit: 3 })
         );
     }
+    #[test]
+    fn carries_adsr_overrides_into_notes() {
+        let timeline = run(&[
+            0xD0, 0x50, // attack 80
+            0xD1, 0x40, // decay 64
+            0xD2, 0x20, // sustain 32
+            0xD3, 0xFF, // disable release sentinel
+            0x3C, 0x64, 0x01,
+            0xFF,
+        ])
+        .expect("overrides ADSR válidos");
+
+        let SseqTimelineEvent::Note { adsr_overrides, .. } = timeline.events()[4] else {
+            panic!("esperava nota após os overrides ADSR");
+        };
+        assert_eq!(adsr_overrides.attack_rate(), Some(80));
+        assert_eq!(adsr_overrides.decay_rate(), Some(64));
+        assert_eq!(adsr_overrides.sustain_level(), Some(32));
+        assert_eq!(adsr_overrides.release_rate(), Some(255));
+
+        let default_timeline = run(&[0x3C, 0x64, 0x01, 0xFF]).unwrap();
+        let SseqTimelineEvent::Note { adsr_overrides, .. } = default_timeline.events()[0] else {
+            panic!("esperava nota");
+        };
+        assert_eq!(adsr_overrides, SseqAdsrOverrides::default());
+    }
+
 }
