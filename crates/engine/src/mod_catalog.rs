@@ -64,9 +64,9 @@ impl PlatinumModCompatibility {
     /// Informa se o pacote declara suporte à identidade exata do cartucho.
     #[must_use]
     pub fn supports(&self, identity: &PlatinumIdentity) -> bool {
-        self.builds.iter().any(|build| {
-            build.region == identity.region && build.revision == identity.revision
-        })
+        self.builds
+            .iter()
+            .any(|build| build.region == identity.region && build.revision == identity.revision)
     }
 }
 
@@ -151,9 +151,7 @@ impl ModCatalog {
             ));
         }
         if !is_valid_portable_id(&self.catalog_id) {
-            return Err(ModCatalogError::InvalidCatalogId(
-                self.catalog_id.clone(),
-            ));
+            return Err(ModCatalogError::InvalidCatalogId(self.catalog_id.clone()));
         }
         if self.entries.len() > MOD_CATALOG_MAX_ENTRIES {
             return Err(ModCatalogError::TooManyEntries {
@@ -231,9 +229,7 @@ impl ModCatalog {
                     "use um endereço HTTPS público, com host DNS e caminho de arquivo",
                 ));
             }
-            if entry.archive.size_bytes == 0
-                || entry.archive.size_bytes > MAX_ARCHIVE_BYTES
-            {
+            if entry.archive.size_bytes == 0 || entry.archive.size_bytes > MAX_ARCHIVE_BYTES {
                 return Err(invalid_field(
                     &entry.id,
                     "archive.size_bytes",
@@ -289,11 +285,7 @@ impl<'a> ValidatedModCatalog<'a> {
     }
 }
 
-fn invalid_field(
-    id: &str,
-    field: &'static str,
-    reason: &'static str,
-) -> ModCatalogError {
+fn invalid_field(id: &str, field: &'static str, reason: &'static str) -> ModCatalogError {
     ModCatalogError::InvalidEntryField {
         id: id.to_owned(),
         field,
@@ -408,9 +400,7 @@ fn is_valid_https_archive_url(value: &str) -> bool {
             if host.contains(':')
                 || port.is_empty()
                 || !port.bytes().all(|byte| byte.is_ascii_digit())
-                || !port
-                    .parse::<u16>()
-                    .is_ok_and(|parsed| parsed != 0)
+                || !port.parse::<u16>().is_ok_and(|parsed| parsed != 0)
             {
                 return false;
             }
@@ -419,9 +409,7 @@ fn is_valid_https_archive_url(value: &str) -> bool {
         None => authority,
     };
 
-    if host.eq_ignore_ascii_case("localhost")
-        || host.to_ascii_lowercase().ends_with(".localhost")
-    {
+    if host.eq_ignore_ascii_case("localhost") || host.to_ascii_lowercase().ends_with(".localhost") {
         return false;
     }
 
@@ -451,9 +439,8 @@ mod tests {
     use arkeon_cartridge::{PlatinumIdentity, PlatinumRegion};
 
     use super::{
-        MOD_CATALOG_MAX_ENTRIES, MOD_CATALOG_SCHEMA_VERSION, ModArchiveDescriptor,
-        ModCatalog, ModCatalogEntry, ModCatalogError, PlatinumBuild,
-        PlatinumModCompatibility,
+        MOD_CATALOG_MAX_ENTRIES, MOD_CATALOG_SCHEMA_VERSION, ModArchiveDescriptor, ModCatalog,
+        ModCatalogEntry, ModCatalogError, PlatinumBuild, PlatinumModCompatibility,
     };
 
     fn entry(id: &str, region: PlatinumRegion, revision: u8) -> ModCatalogEntry {
@@ -501,7 +488,10 @@ mod tests {
 
         assert_eq!(validated.catalog_id(), "community");
         assert_eq!(compatible, ["us-r1"]);
-        assert_eq!(validated.find("fr-r0").map(|item| item.version.as_str()), Some("1.2.3"));
+        assert_eq!(
+            validated.find("fr-r0").map(|item| item.version.as_str()),
+            Some("1.2.3")
+        );
     }
 
     #[test]
@@ -517,10 +507,7 @@ mod tests {
             region: PlatinumRegion::UnitedStates,
             revision: 0,
         };
-        assert_eq!(
-            validated.compatible_entries(&unsupported_pair).count(),
-            0
-        );
+        assert_eq!(validated.compatible_entries(&unsupported_pair).count(), 0);
     }
 
     #[test]
@@ -538,11 +525,7 @@ mod tests {
 
     #[test]
     fn rejects_nonportable_catalog_and_mod_ids() {
-        let mut source = catalog(vec![entry(
-            "../escape",
-            PlatinumRegion::UnitedStates,
-            0,
-        )]);
+        let mut source = catalog(vec![entry("../escape", PlatinumRegion::UnitedStates, 0)]);
         assert!(matches!(
             source.validate(),
             Err(ModCatalogError::InvalidEntryField { field: "id", .. })
