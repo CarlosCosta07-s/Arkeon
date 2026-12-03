@@ -830,7 +830,7 @@ mod tests {
         OverlayPreparationError, OverlayPreparationLimits, OverlayRuntimeError,
         OverlaySourceResolutionError, PreparedOverlay, map_prepared_overlay,
         map_prepared_overlay_in_session, map_resolved_cartridge_overlay_in_session,
-        map_staged_overlay_in_session, resolve_overlay_sources, stage_resolved_cartridge_overlay,
+        resolve_overlay_sources, stage_resolved_cartridge_overlay,
     };
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryMap, GuestMemorySession,
