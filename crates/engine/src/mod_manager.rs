@@ -251,9 +251,10 @@ impl ModManager {
     ///
     /// Se o backup existe e o caminho original está vazio, a nova versão ainda
     /// não havia sido instalada: restaura o backup e descarta o staging novo.
-    /// Se o caminho original existe, a troca já foi concluída: mantém a nova
-    /// versão e remove o backup antigo. O bucket (enabled/disabled) faz parte
-    /// do nome do backup para que a recuperação preserve o estado anterior.
+    /// Se o caminho original existe e passa na validação, a troca foi concluída:
+    /// mantém a nova versão e deixa o backup isolado para limpeza explícita.
+    /// Se a validação falhar, restaura o backup anterior. O bucket
+    /// (enabled/disabled) faz parte do nome para preservar o estado anterior.
     fn recover_interrupted_updates(&self) -> Result<usize, ModManagerError> {
         let mut recovered = 0;
         for entry in read_sorted_entries(&self.staging_root)? {
@@ -1388,6 +1389,35 @@ mod tests {
         assert_eq!(fs::read(destination.join("current.bin")).unwrap(), b"new");
         assert_eq!(manager.cleanup_pending_updates().unwrap(), 1);
         assert!(!old_backup.exists());
+    }
+
+
+    #[test]
+    fn cleanup_preserves_missing_destination_backup_until_profile_reopens() {
+        let profile = TestRoot::new("profile-update-recovery-missing");
+        let manager = ModManager::open(profile.path()).unwrap();
+        let backup = manager
+            .staging_root
+            .join("update-backup-disabled-previous-123-9");
+        let staging = manager.staging_root.join("update-stage-previous-123-9");
+        fs::create_dir_all(&backup).unwrap();
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(backup.join("arkeon.mod"), b"name = Previous\n").unwrap();
+
+        assert!(matches!(
+            manager.cleanup_pending_updates(),
+            Err(ModManagerError::UpdateRecoveryRequired(_))
+        ));
+        assert!(backup.exists());
+
+        let reopened = ModManager::open(profile.path()).unwrap();
+        let catalog = reopened.scan().unwrap();
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0].id, "previous");
+        assert_eq!(catalog[0].name, "Previous");
+        assert!(!catalog[0].enabled);
+        assert!(!backup.exists());
+        assert!(!staging.exists());
     }
 
     #[test]
