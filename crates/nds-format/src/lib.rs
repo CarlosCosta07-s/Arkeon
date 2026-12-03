@@ -49,9 +49,7 @@ pub use overlay::{
 };
 pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, SdatResourceKind};
-pub use swav::{
-    MAX_SWAV_DECODED_SAMPLES, SwavEncoding, SwavError, SwavFile, SwavSample,
-};
+pub use swav::{MAX_SWAV_DECODED_SAMPLES, SwavEncoding, SwavError, SwavFile, SwavSample};
 
 /// Número mínimo de bytes necessários para ler o cabeçalho e seu CRC16.
 pub const NDS_HEADER_LENGTH: usize = 0x160;
