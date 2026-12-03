@@ -265,6 +265,21 @@ impl Error for SdatAudioError {
 /// entrada WAVEARC global fornece o File ID FAT do SWAR e o wave ID seleciona
 /// o SWAV. Tipos 2 e 3 retornam PSG sem tocar na cadeia de WAVEARC.
 impl<'a> SdatArchive<'a> {
+    /// Resolve uma nota de SSEQ até um sample PCM ou uma voz PSG.
+    ///
+    /// O banco é selecionado pelo índice BANK direto no registro SEQ; o
+    /// instrumento é selecionado pelo índice usado pelo comando de programa
+    /// do sequenciador; e a tecla MIDI escolhe o NoteInfo/region correspondente.
+    /// Para tipos PCM suportados, segue o slot WAVEARC local até o SWAR e o
+    /// índice SWAV. Os tipos PSG retornam sem consultar WAVEARC.
+    ///
+    /// Esta função não interpreta comandos SSEQ nem aplica pitch, envelopes,
+    /// volume, pan, reamostragem ou mistura.
+    ///
+    /// # Errors
+    ///
+    /// Retorna SdatAudioError quando uma tabela, entrada FAT, instrumento,
+    /// slot WAVEARC, arquivo SWAR ou sample SWAV está ausente ou inválido.
     pub fn resolve_sequence_note(
         &self,
         info: &SdatInfo<'a>,
