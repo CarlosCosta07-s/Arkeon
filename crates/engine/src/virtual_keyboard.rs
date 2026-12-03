@@ -455,7 +455,9 @@ mod tests {
             .unwrap();
         assert_eq!(keyboard.layout(), VirtualKeyboardLayout::Symbols);
         assert_eq!(keyboard.character_rows(), &SYMBOL_ROWS);
-        keyboard.press_key(VirtualKeyboardKey::ToggleLayout).unwrap();
+        keyboard
+            .press_key(VirtualKeyboardKey::ToggleLayout)
+            .unwrap();
         assert_eq!(keyboard.layout(), VirtualKeyboardLayout::Qwerty);
     }
 
@@ -480,8 +482,13 @@ mod tests {
     #[test]
     fn cursor_can_be_placed_by_character_index_for_pointer_input() {
         let mut keyboard = keyboard("abc", 64, VirtualKeyboardField::Text);
-        assert_eq!(keyboard.set_cursor(1).unwrap(), VirtualKeyboardUpdate::Updated);
-        keyboard.press_key(VirtualKeyboardKey::Character('X')).unwrap();
+        assert_eq!(
+            keyboard.set_cursor(1).unwrap(),
+            VirtualKeyboardUpdate::Updated
+        );
+        keyboard
+            .press_key(VirtualKeyboardKey::Character('X'))
+            .unwrap();
         assert_eq!(keyboard.text(), "aXbc");
         assert_eq!(keyboard.cursor(), 2);
         assert_eq!(
