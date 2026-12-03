@@ -352,6 +352,27 @@ impl<'a> SdatInfoEntry<'a> {
             _ => None,
         }
     }
+
+    /// Prioridade de canal da sequência (campo CPR do registro INFO SEQ).
+    ///
+    /// Esta prioridade é metadado da sequência, diferente do comando SSEQ
+    /// 0xC6, que pode alterar a prioridade de uma trilha individual.
+    #[must_use]
+    pub fn sequence_channel_priority(self) -> Option<u8> {
+        (self.kind == SdatRecordKind::Sequence).then(|| self.bytes[7])
+    }
+
+    /// Prioridade do player da sequência (campo PPR do registro INFO SEQ).
+    #[must_use]
+    pub fn sequence_player_priority(self) -> Option<u8> {
+        (self.kind == SdatRecordKind::Sequence).then(|| self.bytes[8])
+    }
+
+    /// Identificador do player associado à sequência (campo PLY do INFO SEQ).
+    #[must_use]
+    pub fn sequence_player_id(self) -> Option<u8> {
+        (self.kind == SdatRecordKind::Sequence).then(|| self.bytes[9])
+    }
 }
 
 /// Índice das oito tabelas do bloco INFO.
@@ -1056,6 +1077,9 @@ mod tests {
         assert_eq!(sequence.file_id(), Some(5));
         assert_eq!(sequence.sequence_bank_index(), Some(1));
         assert_eq!(sequence.volume(), Some(100));
+        assert_eq!(sequence.sequence_channel_priority(), Some(64));
+        assert_eq!(sequence.sequence_player_priority(), Some(32));
+        assert_eq!(sequence.sequence_player_id(), Some(3));
 
         let bank = parsed.entry(SdatRecordKind::Bank, 0).unwrap();
         assert_eq!(bank.file_id(), Some(9));
