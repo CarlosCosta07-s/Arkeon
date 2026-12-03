@@ -26,7 +26,7 @@ mod sdat_metadata;
 mod sdat_voice;
 mod sseq;
 mod sseq_frames;
-mod sdat_timeline;
+mod sseq_timeline;
 mod swar;
 mod swav;
 mod swav_voice;
