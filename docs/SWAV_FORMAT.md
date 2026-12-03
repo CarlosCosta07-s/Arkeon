@@ -2,7 +2,7 @@
 
 ## Referência funcional
 
-O Eidos oferece leitura de SWAV e SWAR como parte da cadeia de áudio: bancos SBNK selecionam instrumentos e regiões, cada região aponta para um sample em um SWAR, e o mixer consome PCM8, PCM16 ou IMA-ADPCM com pontos de loop. A revisão consultada foi a branch `main` em 02/12/2026, HEAD `585494cde25dad4a663d2e46ea58448e542034a3`, em [docs/audio.md do Eidos](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md). O status publicado consultado é v0.2.7 (26/11/2026); a seção 0.2.8 já aparece no changelog de `main`, mas ainda não está identificada como release publicada.
+O Eidos oferece leitura de SWAV e SWAR como parte da cadeia de áudio: bancos SBNK selecionam instrumentos e regiões, cada região aponta para um sample em um SWAR, e o mixer consome PCM8, PCM16 ou IMA-ADPCM com pontos de loop. A revisão consultada foi a branch `main` em 02/12/2026, HEAD `b0351fa16507e3d140b31fb245798ee5d51f2b24`, em [docs/audio.md](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md) e [docs/status.md](https://github.com/Project-Holon/eidos/blob/main/docs/status.md). O documento descreve um engine host de 16 canais a 32768 Hz, com loop de voz no intervalo `[loop_start, total_len)`, reamostragem linear e estado de voz preservado entre blocos de saída; os testes públicos comparam três sequências contra um oráculo com diferença zero. Isso não significa que as chamadas de som do jogo já estejam ligadas ao port: o próprio status do Eidos ainda marca a integração das chamadas ARM9/SND/ARM7 como pendente. A release publicada mais recente consultada permanece v0.2.7 (26/11/2026); a seção 0.2.8 aparece no changelog de `main`, mas ainda não está identificada como release publicada.
 
 O Arkeon não copia leitor, mixer, sequenciador ou estruturas do Eidos. O parser e o decodificador deste módulo são implementações próprias, derivadas de descrições públicas do formato Nintendo DS.
 
@@ -31,7 +31,7 @@ PCM8 e PCM16 ocupam quatro bytes por palavra declarada. Para IMA-ADPCM, os quatr
 
 O decodificador aplica as tabelas IMA e a atualização de índice usadas pelo formato DS. A atualização positiva satura em +0x7FFF e a negativa em -0x7FFF; o estado inicial -0x8000 pode permanecer enquanto uma atualização positiva não o altera, conforme a nota de comportamento do hardware em GBATEK. O byte reservado do cabeçalho não é interpretado.
 
-A API oferece `decoded_sample_count`, `decode` e `decode_with_limit`. A chamada padrão limita a saída a `MAX_SWAV_DECODED_SAMPLES` (16 Mi amostras) e usa reserva de memória fallible; o chamador pode impor um limite menor ou maior explicitamente. Isso protege o host contra alocações acidentais muito grandes causadas por arquivos não confiáveis.
+A API oferece `decoded_sample_count`, `decode`, `decode_with_limit` e `loop_start_sample_index`. O último converte o `loopOffset` de palavras de 32 bits para o índice de amostra PCM16: quatro amostras por palavra em PCM8, duas em PCM16 e oito em IMA-ADPCM; para samples sem loop, retorna `None`. Isso é apenas a conversão do metadado, não executa a repetição. A chamada padrão limita a saída a `MAX_SWAV_DECODED_SAMPLES` (16 Mi amostras) e usa reserva de memória fallible; o chamador pode impor um limite menor ou maior explicitamente. Isso protege o host contra alocações acidentais muito grandes causadas por arquivos não confiáveis.
 
 A saída representa uma única passagem. O decodificador ainda não aplica repetição de loop, reamostragem, volume, pan, envelopes, mistura de vozes ou saída por dispositivo.
 
