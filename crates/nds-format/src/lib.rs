@@ -78,7 +78,10 @@ pub use sdat_metadata::{
     SdatInfo, SdatInfoEntry, SdatInfoTable, SdatMetadataError, SdatRecordKind,
     SdatSequenceArchiveSymbol, SdatSymbolEntry, SdatSymbolTable, SdatSymbols,
 };
-pub use sdat_mixer::{SDAT_MIXER_MAX_VOICES, SdatMixParameters, SdatMixerError, SdatStereoMixer};
+pub use sdat_mixer::{
+    SDAT_MIXER_INITIAL_VOICE_CAPACITY, SdatMixParameters, SdatMixerError, SdatStereoMixer,
+    SdatVoiceHandle,
+};
 pub use sdat_voice::{SdatAudioVoice, SdatAudioVoiceKind, SdatVoiceError};
 pub use sseq::{
     MAX_SSEQ_VARIABLE_LENGTH_BYTES, SseqCommand, SseqCommandKind, SseqComparison, SseqError,
