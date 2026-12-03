@@ -580,7 +580,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{DISABLED_MODS_DIRECTORY, ModManager, ModManagerError, ModToggleResult};
-    use crate::data_vfs::DataVfs;
+    use crate::data_vfs::{DataVfs, DataVfsError};
 
     static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
 
