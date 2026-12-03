@@ -19,6 +19,7 @@ pub mod host_fs;
 pub mod host_fs_session;
 mod mod_archive;
 pub mod mod_catalog;
+pub mod mod_catalog_trust;
 pub mod mod_manager;
 pub mod nitro_fs_api;
 pub mod nitro_fs_archive_registry;

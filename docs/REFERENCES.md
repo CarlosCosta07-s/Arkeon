@@ -99,3 +99,11 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 
 - [zip 9.9.0 — docs.rs](https://docs.rs/zip/9.9.0/zip/): biblioteca Rust genérica para leitura e escrita ZIP; a versão 9.9.0 declara MSRV 1.89 e licença MIT.
 - Uso no Arkeon: somente leitura de pacotes de mods de dados; dependência fixada em 9.9.0, \`default-features = false\`, feature \`deflate\` habilitada. O Arkeon implementa manualmente os controles de caminho, limites, extração para staging e validação de manifesto. Não há código de Eidos/OpenPlatinum incorporado.
+
+
+## Verificação de assinatura de catálogo
+
+- [ed25519-compact 2.6.1 — docs.rs](https://docs.rs/ed25519-compact/2.6.1/ed25519_compact/): biblioteca Rust para Ed25519, com API incremental e compatibilidade no_std. Licença MIT.
+- Uso no Arkeon: verificação Ed25519 de assinatura destacada sobre os bytes JSON originais e um contexto de domínio fixo. Dependência fixada em =2.6.1, com default-features = false; não habilitar random, std, x25519, pem, traits ou blind-keys. O caminho de produção não gera chaves nem assina documentos; somente verifica com chaves públicas fornecidas pelo aplicativo. A chave privada só aparece como fixture determinística em testes unitários, nunca é embutida, persistida ou publicada.
+- A validação da chave pública chama PublicKey::validate() antes de registrá-la, para recusar codificações não canônicas e pontos de ordem fraca. O conjunto de confiança é independente do JSON recebido; um catálogo não pode incluir nem substituir sua própria chave de confiança.
+- Limites atuais: não há chave de produção configurada, rotação/revogação persistida, cliente de rede, download, nem cálculo SHA-256 sobre bytes ZIP. A assinatura autentica apenas o documento JSON exato; o digest do pacote só será considerado comprovado depois de calculado e comparado após o download.
