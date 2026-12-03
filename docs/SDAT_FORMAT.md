@@ -4,13 +4,13 @@
 
 O Eidos trata áudio como um subsistema completo: lê SDAT e os recursos SSEQ, SBNK, SWAR/SWAV e STRM, interpreta sequências, sintetiza amostras e mistura canais antes de entregar o buffer ao dispositivo. O Arkeon deve alcançar capacidade equivalente para os formatos efetivamente usados por Pokémon Platinum, mas com parsers, sequenciador, mixer, API e integração de plataforma próprios.
 
-Referência de comportamento consultada: [Eidos — Audio: the engine and the ARM7 sound driver](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md), HEAD consultado em 03/12/2026: `b0351fa16507e3d140b31fb245798ee5d51f2b24`.
+Referência de comportamento consultada: [Eidos — Audio: the engine and the ARM7 sound driver](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md), HEAD consultado em 03/12/2026: `a65066c9e97d18bc051ad3227cacecb2413d6760`.
 
 O contêiner SDAT possui cabeçalho de 0x40 bytes e até quatro blocos: SYMB, INFO, FAT e FILE. SYMB pode estar ausente; INFO, FAT e FILE são necessários para localizar recursos. A FAT usa offsets absolutos em relação ao início do arquivo SDAT e cada entrada ocupa 16 bytes. Referências estruturais: [ReverseEngineering.wiki — SDAT](https://reverseengineering.wiki/index.php/Format%3ASDAT_%28Nitro_sound_archive%29), [NitroStudio2 — Sound Data](https://gota7.github.io/NitroStudio2/specs/soundData.html) e [GBATEK — DS sound files](https://archive.ph/Ws1cO).
 
 ## Implementação existente
 
-O módulo Rust `arkeon_nds_format::sdat` fornece `SdatArchive::parse` e mantém os bytes de entrada emprestados, sem copiar os recursos.
+O módulo Rust `arkeon_nds_format::sdat` fornece `SdatArchive::parse` e mantém os bytes de entrada emprestados, sem copiar os recursos. `SdatArchive::parse_info()` indexa as oito listas INFO; `parse_symbols()` indexa as listas de nomes SYMB e a lista aninhada de SSAR, quando SYMB está presente. O contrato e os campos expostos estão em [docs/SDAT_METADATA.md](SDAT_METADATA.md).
 
 O leitor valida:
 
@@ -20,14 +20,13 @@ O leitor valida:
 - contagem de entradas, tamanho da tabela FAT e correspondência com a contagem declarada em FILE;
 - offsets e tamanhos absolutos de cada recurso dentro da área de dados de FILE.
 
-A API expõe blocos, entradas FAT, fatias dos recursos e uma classificação inicial das assinaturas SSEQ, SSAR, SBNK, SWAR e STRM. O parser preserva entradas FAT vazias e aceita padding externo ao tamanho interno de um bloco. O módulo `arkeon-nds-format::swar` agora valida o contêiner SWAR, a tabela de offsets absolutos e os registros SWAVINFO delimitados pelo próximo offset; os bytes codificados continuam emprestados do arquivo.
+A API expõe blocos, entradas FAT, fatias dos recursos, classificação das assinaturas SSEQ/SSAR/SBNK/SWAR/STRM e metadados INFO/SYMB. O parser preserva entradas FAT vazias e aceita padding externo ao tamanho interno de um bloco. INFO e SYMB exigem cabeçalho fixo de 0x40 bytes; os offsets das oito listas são relativos ao início do bloco. O módulo `arkeon-nds-format::swar` valida o contêiner SWAR, a tabela de offsets absolutos e os registros SWAVINFO delimitados pelo próximo offset; os bytes codificados continuam emprestados do arquivo.
 
 ## Limites explícitos
 
 Este incremento **não reproduz áudio** e não declara suporte funcional de áudio no jogo. Ainda faltam:
 
-- interpretar as tabelas INFO e os nomes SYMB;
-- interpretar tabelas INFO/SYMB e validar os recursos internos ainda não cobertos: SSEQ, SSAR, SBNK e STRM;
+- validar os registros internos dos recursos ainda não cobertos: SBNK, SSEQ, SSAR e STRM;
 - interpretar comandos e trilhas SSEQ;
 - integrar o cursor SWAV ao motor de vozes, reamostrar e aplicar limites de região durante a reprodução;
 - implementar instrumentos, envelopes, pan, prioridade, PSG, canais, temporização e mixer;
@@ -40,4 +39,4 @@ O parser standalone SWAV e o registro reutilizável SWAVINFO estão descritos em
 
 ## Próxima etapa
 
-Depois de validar a cadeia SDAT/SWAR contra arquivos de Platinum escolhidos localmente, implementar INFO/SYMB e SBNK com testes sintéticos e limites defensivos. Em seguida, avançar para SSEQ/SSAR e o mixer, mantendo o comportamento observável e a cobertura de recursos do Eidos como referência.
+Depois de validar a cadeia SDAT/SWAR e os offsets INFO/SYMB contra arquivos de Platinum escolhidos localmente, implementar o parser SBNK e a resolução de suas regiões para os slots WAVEARC. Em seguida, avançar para SSEQ/SSAR e o mixer, mantendo o comportamento observável e a cobertura de recursos do Eidos como referência.
