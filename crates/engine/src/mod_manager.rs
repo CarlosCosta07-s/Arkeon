@@ -727,9 +727,7 @@ mod tests {
         manager
             .install_from_folder(second_source.path(), "b-second")
             .unwrap();
-        manager
-            .set_enabled("a-first", true, &mut seed_vfs)
-            .unwrap();
+        manager.set_enabled("a-first", true, &mut seed_vfs).unwrap();
         manager
             .set_enabled("b-second", true, &mut seed_vfs)
             .unwrap();
@@ -738,9 +736,7 @@ mod tests {
         let enabled = manager.scan().unwrap();
         let second = enabled.iter().find(|item| item.id == "b-second").unwrap();
         let mut partially_preloaded_vfs = DataVfs::empty();
-        partially_preloaded_vfs
-            .add_mod_root(&second.path)
-            .unwrap();
+        partially_preloaded_vfs.add_mod_root(&second.path).unwrap();
 
         assert!(matches!(
             manager.mount_enabled(&mut partially_preloaded_vfs),
