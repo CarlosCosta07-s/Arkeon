@@ -214,6 +214,16 @@ impl<'a> SwarArchive<'a> {
     /// Cada registro é limitado pelo offset seguinte; o último termina no fim
     /// da seção DATA. Assim, uma amostra truncada não pode consumir a próxima.
     pub fn parse(input: &'a [u8]) -> Result<Self, SwarError> {
+        if input.len() >= SWAR_HEADER_SIZE
+            && input[..4] == SWAR_SIGNATURE
+            && input[4..6] == [0xFF, 0xFE]
+        {
+            let declared_blocks = read_u16_le(input, 0x0E);
+            if declared_blocks != 1 {
+                return Err(SwarError::InvalidBlockCount(declared_blocks));
+            }
+        }
+
         let resource = NitroResourceFile::parse(input)?;
         let signature = resource.signature();
         if signature != SWAR_SIGNATURE {
@@ -376,6 +386,10 @@ impl<'a> SwarArchive<'a> {
     }
 }
 
+fn read_u16_le(bytes: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
+}
+
 fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes([
         bytes[offset],
@@ -497,6 +511,9 @@ mod tests {
         ));
 
         let mut bytes = make_swar(&[]);
+        bytes.splice(0x10..0x10, [0; 8]);
+        let shifted_file_size = u32::try_from(bytes.len()).unwrap();
+        put_u32(&mut bytes, 8, shifted_file_size);
         put_u16(&mut bytes, 0x0C, 0x18);
         assert!(matches!(
             SwarArchive::parse(&bytes),
