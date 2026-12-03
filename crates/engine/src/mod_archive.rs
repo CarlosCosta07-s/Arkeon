@@ -501,7 +501,12 @@ mod tests {
         let root = TestRoot::new("crc");
         let archive = root.path().join("corrupt.zip");
         let output = root.path().join("out");
-        let mut bytes = zip_bytes(&[("payload.bin", b"unique-payload-for-crc")]);
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        let options =
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        writer.start_file("payload.bin", options).unwrap();
+        writer.write_all(b"unique-payload-for-crc").unwrap();
+        let mut bytes = writer.finish().unwrap().into_inner();
         let payload = b"unique-payload-for-crc";
         let index = bytes
             .windows(payload.len())
@@ -521,10 +526,19 @@ mod tests {
         let archive = root.path().join("symlink.zip");
         let output = root.path().join("out");
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        let options = SimpleFileOptions::default().unix_permissions(0o120777);
-        writer.start_file("external-link", options).unwrap();
+        writer
+            .start_file("external-link", SimpleFileOptions::default())
+            .unwrap();
         writer.write_all(b"../../outside").unwrap();
-        fs::write(&archive, writer.finish().unwrap().into_inner()).unwrap();
+        let mut bytes = writer.finish().unwrap().into_inner();
+        let central_header = bytes
+            .windows(4)
+            .position(|window| window == b"PK\x01\x02")
+            .unwrap();
+        bytes[central_header + 5] = 3; // Unix creator system in "version made by".
+        bytes[central_header + 38..central_header + 42]
+            .copy_from_slice(&(0o120777_u32 << 16).to_le_bytes());
+        fs::write(&archive, bytes).unwrap();
         fs::create_dir(&output).unwrap();
 
         assert!(matches!(
