@@ -317,7 +317,11 @@ impl ModManager {
                     rollback: rollback.to_string(),
                 });
             }
-            return Err(io_error("isolar pacote para desinstalação", &quarantine, primary));
+            return Err(io_error(
+                "isolar pacote para desinstalação",
+                &quarantine,
+                primary,
+            ));
         }
 
         match fs::remove_dir_all(&quarantine) {
@@ -353,8 +357,9 @@ impl ModManager {
             if !canonical.starts_with(&self.staging_root) || !canonical.is_dir() {
                 return Err(ModManagerError::UnsafeEntry(canonical));
             }
-            fs::remove_dir_all(&canonical)
-                .map_err(|error| io_error("limpar quarentena de desinstalação", &canonical, error))?;
+            fs::remove_dir_all(&canonical).map_err(|error| {
+                io_error("limpar quarentena de desinstalação", &canonical, error)
+            })?;
             cleaned += 1;
         }
         Ok(cleaned)
@@ -791,11 +796,13 @@ mod tests {
         assert!(manager.scan().unwrap().is_empty());
         assert_eq!(vfs.mod_count(), 0);
         assert!(vfs.open_file("a/0/0/0").unwrap().is_none());
-        assert!(!manager
-            .root()
-            .join(super::ENABLED_MODS_DIRECTORY)
-            .join("temporary")
-            .exists());
+        assert!(
+            !manager
+                .root()
+                .join(super::ENABLED_MODS_DIRECTORY)
+                .join("temporary")
+                .exists()
+        );
     }
 
     #[test]
