@@ -466,14 +466,19 @@ mod tests {
         let mut envelope = PcmAdsrEnvelope::new(configuration);
         let mut output = [f64::NAN; 6];
 
-        assert_eq!(voice.render_with_envelope(&mut output[..2], &mut envelope), 2);
+        assert_eq!(
+            voice.render_with_envelope(&mut output[..2], &mut envelope),
+            2
+        );
         assert_eq!(&output[..2], &[500.0, 2_000.0]);
         envelope.note_off();
-        assert_eq!(voice.render_with_envelope(&mut output[2..], &mut envelope), 2);
+        assert_eq!(
+            voice.render_with_envelope(&mut output[2..], &mut envelope),
+            2
+        );
         assert_eq!(&output[..4], &[500.0, 2_000.0, 1_500.0, 0.0]);
         assert!(output[4..].iter().all(|value| value.is_nan()));
         assert!(envelope.is_finished());
         assert!(voice.is_finished());
     }
-
 }

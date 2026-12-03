@@ -15,8 +15,8 @@ mod ncgr;
 mod nclr;
 mod nitro_resource;
 mod nitrofs;
-mod pcm_envelope;
 mod overlay;
+mod pcm_envelope;
 mod rle;
 mod sbnk;
 mod sdat;
@@ -51,12 +51,12 @@ pub use nitro_resource::{
     NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
 };
 pub use nitrofs::{NitroFile, NitroFs, NitroFsError, normalize_nitrofs_path};
-pub use pcm_envelope::{PcmAdsrConfig, PcmAdsrEnvelope, PcmAdsrError};
 pub use overlay::{
     MAX_NDS_OVERLAY_TABLE_SIZE, NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayImageError,
     NdsOverlayImagePlan, NdsOverlayPayload, NdsOverlayStagedImage, NdsOverlayStagingError,
     NdsOverlayTable, NdsOverlayTableError, OverlayProcessor,
 };
+pub use pcm_envelope::{PcmAdsrConfig, PcmAdsrEnvelope, PcmAdsrError};
 pub use rle::{NintendoRleError, NintendoRleOutput, decompress_nintendo_rle};
 pub use sbnk::{
     MAX_SBNK_INSTRUMENTS, SbnkError, SbnkFile, SbnkInstrument, SbnkInstrumentEntry,

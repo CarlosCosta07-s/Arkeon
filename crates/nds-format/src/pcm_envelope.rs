@@ -155,8 +155,7 @@ impl PcmAdsrEnvelope {
             EnvelopeStage::Decay { elapsed } => {
                 let next = elapsed.saturating_add(1).min(self.config.decay_frames);
                 let progress = next as f64 / self.config.decay_frames as f64;
-                self.current_level =
-                    1.0 + (self.config.sustain_level - 1.0) * progress;
+                self.current_level = 1.0 + (self.config.sustain_level - 1.0) * progress;
                 self.stage = if next == self.config.decay_frames {
                     self.current_level = self.config.sustain_level;
                     EnvelopeStage::Sustain
