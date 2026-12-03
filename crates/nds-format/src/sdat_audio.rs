@@ -308,14 +308,261 @@ impl Error for SdatAudioError {
 /// o slot WAVEARC local do NoteInfo seleciona um dos quatro IDs no BANK; a
 /// entrada WAVEARC global fornece o File ID FAT do SWAR e o wave ID seleciona
 /// o SWAV. Tipos 2 e 3 retornam PSG sem tocar na cadeia de WAVEARC.
+#[derive(Debug)]
+struct CachedWaveArchive<'a> {
+    wave_archive_index: u16,
+    file_id: u16,
+    archive: SwarArchive<'a>,
+}
+
+/// Resolvedor reutilizável de recursos de áudio de uma sequência SDAT.
+///
+/// O SBNK associado à sequência é interpretado uma única vez. Os arquivos
+/// SWAR são carregados sob demanda e mantidos em cache por slot local WAVEARC
+/// (no máximo quatro por banco). As amostras continuam emprestadas do SDAT.
+pub struct SdatSequenceAudioResolver<'archive, 'info, 'data> {
+    archive: &'archive SdatArchive<'data>,
+    info: &'info SdatInfo<'data>,
+    sequence_index: usize,
+    bank_index: usize,
+    bank_file_id: u16,
+    bank_info: crate::SdatInfoEntry<'data>,
+    bank: SbnkFile,
+    wave_archives: [Option<CachedWaveArchive<'data>>; 4],
+    #[cfg(test)]
+    wave_archive_parse_count: usize,
+}
+
+impl<'archive, 'info, 'data> SdatSequenceAudioResolver<'archive, 'info, 'data> {
+    /// Cria o contexto de resolução e valida o SEQ, BANK e SBNK associados.
+    ///
+    /// Use a mesma instância para resolver todas as notas de uma sequência.
+    /// Os SWAR só serão interpretados quando uma nota PCM utilizar seu slot.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se os registros INFO SEQ/BANK ou o recurso SBNK estiverem
+    /// ausentes ou inválidos.
+    pub fn new(
+        archive: &'archive SdatArchive<'data>,
+        info: &'info SdatInfo<'data>,
+        sequence_index: usize,
+    ) -> Result<Self, SdatAudioError> {
+        let sequence = info.entry(SdatRecordKind::Sequence, sequence_index).ok_or(
+            SdatAudioError::MissingInfoEntry {
+                record: SdatRecordKind::Sequence,
+                index: sequence_index,
+            },
+        )?;
+        let bank_index_u16 =
+            sequence
+                .sequence_bank_index()
+                .ok_or(SdatAudioError::MissingInfoField {
+                    record: SdatRecordKind::Sequence,
+                    index: sequence_index,
+                    field: "bank index",
+                })?;
+        let bank_index = usize::from(bank_index_u16);
+        let bank_info = info.entry(SdatRecordKind::Bank, bank_index).ok_or(
+            SdatAudioError::MissingInfoEntry {
+                record: SdatRecordKind::Bank,
+                index: bank_index,
+            },
+        )?;
+        let bank_file_id = bank_info
+            .file_id()
+            .ok_or(SdatAudioError::MissingInfoField {
+                record: SdatRecordKind::Bank,
+                index: bank_index,
+                field: "File ID",
+            })?;
+        let bank_bytes =
+            archive
+                .file(usize::from(bank_file_id))
+                .ok_or(SdatAudioError::MissingResourceFile {
+                    record: SdatRecordKind::Bank,
+                    index: bank_index,
+                    file_id: bank_file_id,
+                })?;
+        let bank = SbnkFile::parse(bank_bytes).map_err(|source| SdatAudioError::InvalidBank {
+            file_id: bank_file_id,
+            source,
+        })?;
+
+        Ok(Self {
+            archive,
+            info,
+            sequence_index,
+            bank_index,
+            bank_file_id,
+            bank_info,
+            bank,
+            wave_archives: std::array::from_fn(|_| None),
+            #[cfg(test)]
+            wave_archive_parse_count: 0,
+        })
+    }
+
+    /// Resolve um instrumento e uma tecla em PCM/SWAV ou em um descritor PSG.
+    ///
+    /// O cache de SWAR é específico desta sequência/banco. Tipos PSG não
+    /// inicializam entradas WAVEARC. A função não cria voz nem mistura áudio.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro para instrumentos, regiões, slots, arquivos ou samples
+    /// ausentes, inválidos ou ainda não suportados.
+    pub fn resolve_note(
+        &mut self,
+        instrument_index: usize,
+        key: u8,
+    ) -> Result<SdatResolvedNote<'data>, SdatAudioError> {
+        let instrument = self
+            .bank
+            .entry(instrument_index)
+            .ok_or(SdatAudioError::MissingInstrument {
+                bank_index: self.bank_index,
+                instrument_index,
+            })?;
+        let selection =
+            instrument
+                .note_selection_for_key(key)
+                .ok_or(SdatAudioError::NoNoteForKey {
+                    bank_index: self.bank_index,
+                    instrument_index,
+                    key,
+                })?;
+
+        match selection.type_code() {
+            2 => {
+                return Ok(SdatResolvedNote::Psg {
+                    sequence_index: self.sequence_index,
+                    bank_index: self.bank_index,
+                    bank_file_id: self.bank_file_id,
+                    instrument_index,
+                    key,
+                    note: selection.note(),
+                    kind: SdatPsgKind::Square,
+                    duty: Some(selection.note().wave_id_or_duty()),
+                });
+            }
+            3 => {
+                return Ok(SdatResolvedNote::Psg {
+                    sequence_index: self.sequence_index,
+                    bank_index: self.bank_index,
+                    bank_file_id: self.bank_file_id,
+                    instrument_index,
+                    key,
+                    note: selection.note(),
+                    kind: SdatPsgKind::Noise,
+                    duty: None,
+                });
+            }
+            1 => {}
+            type_code => {
+                return Err(SdatAudioError::UnsupportedNoteType {
+                    type_code,
+                    instrument_index,
+                });
+            }
+        }
+
+        let note = selection.note();
+        let local_slot = usize::from(note.wave_archive_slot());
+        if local_slot >= self.wave_archives.len() {
+            return Err(SdatAudioError::InvalidWaveArchiveSlot {
+                bank_index: self.bank_index,
+                local_slot: note.wave_archive_slot(),
+            });
+        }
+        let wave_archive_index = self
+            .bank_info
+            .bank_wave_archive_index(local_slot)
+            .ok_or(SdatAudioError::InvalidWaveArchiveSlot {
+                bank_index: self.bank_index,
+                local_slot: note.wave_archive_slot(),
+            })?
+            .ok_or(SdatAudioError::EmptyWaveArchiveSlot {
+                bank_index: self.bank_index,
+                local_slot: note.wave_archive_slot(),
+            })?;
+
+        if self.wave_archives[local_slot].is_none() {
+            let wave_archive_info = self
+                .info
+                .entry(SdatRecordKind::WaveArchive, usize::from(wave_archive_index))
+                .ok_or(SdatAudioError::MissingWaveArchiveEntry { wave_archive_index })?;
+            let wave_archive_file_id =
+                wave_archive_info
+                    .file_id()
+                    .ok_or(SdatAudioError::MissingInfoField {
+                        record: SdatRecordKind::WaveArchive,
+                        index: usize::from(wave_archive_index),
+                        field: "File ID",
+                    })?;
+            let wave_archive_bytes = self
+                .archive
+                .file(usize::from(wave_archive_file_id))
+                .ok_or(SdatAudioError::MissingResourceFile {
+                    record: SdatRecordKind::WaveArchive,
+                    index: usize::from(wave_archive_index),
+                    file_id: wave_archive_file_id,
+                })?;
+            let parsed = SwarArchive::parse(wave_archive_bytes).map_err(|source| {
+                SdatAudioError::InvalidWaveArchive {
+                    wave_archive_index,
+                    file_id: wave_archive_file_id,
+                    source,
+                }
+            })?;
+            self.wave_archives[local_slot] = Some(CachedWaveArchive {
+                wave_archive_index,
+                file_id: wave_archive_file_id,
+                archive: parsed,
+            });
+            #[cfg(test)]
+            {
+                self.wave_archive_parse_count += 1;
+            }
+        }
+
+        let cached = self.wave_archives[local_slot]
+            .as_ref()
+            .expect("WAVEARC cache slot is initialized above");
+        let wave_id = note.wave_id_or_duty();
+        let sample = cached
+            .archive
+            .sample(usize::from(wave_id))
+            .ok_or(SdatAudioError::MissingWaveSample {
+                wave_archive_index: cached.wave_archive_index,
+                file_id: cached.file_id,
+                wave_id,
+            })?;
+
+        Ok(SdatResolvedNote::Pcm {
+            sequence_index: self.sequence_index,
+            bank_index: self.bank_index,
+            bank_file_id: self.bank_file_id,
+            instrument_index,
+            key,
+            selection,
+            wave_archive_index: cached.wave_archive_index,
+            wave_archive_file_id: cached.file_id,
+            wave_id,
+            sample,
+        })
+    }
+}
+
 impl<'a> SdatArchive<'a> {
     /// Resolve todas as notas de uma linha do tempo SSEQ até PCM/SWAV ou PSG.
     ///
+    /// Um único resolvedor é reutilizado durante toda a linha do tempo: SBNK
+    /// é interpretado uma vez e os SWAR usados são mantidos em cache por slot.
     /// O banco INFO associado ao registro SEQ é usado quando a trilha não
     /// emitiu seleção de banco ou quando o comando SSEQ 0x81 selecionou banco
     /// MIDI zero. Seleções MIDI não zero são recusadas até que seu mapeamento
-    /// para a tabela INFO BANK seja confirmado; não são tratadas como índices
-    /// diretos dessa tabela.
+    /// para a tabela INFO BANK seja confirmado.
     ///
     /// Eventos que não são notas são ignorados. A ordem temporal e a ordem de
     /// desempate já produzidas pela linha do tempo são preservadas.
@@ -331,6 +578,7 @@ impl<'a> SdatArchive<'a> {
         sequence_index: usize,
         timeline: &SseqTimeline,
     ) -> Result<Vec<SdatTimelineNote<'a>>, SdatAudioError> {
+        let mut resolver = SdatSequenceAudioResolver::new(self, info, sequence_index)?;
         let mut resolved_notes = Vec::new();
 
         for event in timeline.events() {
@@ -360,13 +608,7 @@ impl<'a> SdatArchive<'a> {
                 });
             }
 
-            let resolved = self.resolve_sequence_note(
-                info,
-                sequence_index,
-                usize::from(*instrument_id),
-                *key,
-            )?;
-
+            let resolved = resolver.resolve_note(usize::from(*instrument_id), *key)?;
             resolved_notes.push(SdatTimelineNote {
                 tick: *tick,
                 track: *track,
@@ -386,14 +628,9 @@ impl<'a> SdatArchive<'a> {
 
     /// Resolve uma nota de SSEQ até um sample PCM ou uma voz PSG.
     ///
-    /// O banco é selecionado pelo índice BANK direto no registro SEQ; o
-    /// instrumento é selecionado pelo índice usado pelo comando de programa
-    /// do sequenciador; e a tecla MIDI escolhe o NoteInfo/region correspondente.
-    /// Para tipos PCM suportados, segue o slot WAVEARC local até o SWAR e o
-    /// índice SWAV. Os tipos PSG retornam sem consultar WAVEARC.
-    ///
-    /// Esta função não interpreta comandos SSEQ nem aplica pitch, envelopes,
-    /// volume, pan, reamostragem ou mistura.
+    /// Este atalho cria um resolvedor temporário. Para resolver várias notas
+    /// da mesma sequência com cache de SBNK e SWAR, reutilize
+    /// SdatSequenceAudioResolver diretamente.
     ///
     /// # Errors
     ///
@@ -406,164 +643,8 @@ impl<'a> SdatArchive<'a> {
         instrument_index: usize,
         key: u8,
     ) -> Result<SdatResolvedNote<'a>, SdatAudioError> {
-        let sequence = info.entry(SdatRecordKind::Sequence, sequence_index).ok_or(
-            SdatAudioError::MissingInfoEntry {
-                record: SdatRecordKind::Sequence,
-                index: sequence_index,
-            },
-        )?;
-        let bank_index_u16 =
-            sequence
-                .sequence_bank_index()
-                .ok_or(SdatAudioError::MissingInfoField {
-                    record: SdatRecordKind::Sequence,
-                    index: sequence_index,
-                    field: "bank index",
-                })?;
-        let bank_index = usize::from(bank_index_u16);
-
-        let bank_info = info.entry(SdatRecordKind::Bank, bank_index).ok_or(
-            SdatAudioError::MissingInfoEntry {
-                record: SdatRecordKind::Bank,
-                index: bank_index,
-            },
-        )?;
-        let bank_file_id = bank_info
-            .file_id()
-            .ok_or(SdatAudioError::MissingInfoField {
-                record: SdatRecordKind::Bank,
-                index: bank_index,
-                field: "File ID",
-            })?;
-        let bank_bytes =
-            self.file(usize::from(bank_file_id))
-                .ok_or(SdatAudioError::MissingResourceFile {
-                    record: SdatRecordKind::Bank,
-                    index: bank_index,
-                    file_id: bank_file_id,
-                })?;
-        let bank = SbnkFile::parse(bank_bytes).map_err(|source| SdatAudioError::InvalidBank {
-            file_id: bank_file_id,
-            source,
-        })?;
-
-        let instrument = bank
-            .entry(instrument_index)
-            .ok_or(SdatAudioError::MissingInstrument {
-                bank_index,
-                instrument_index,
-            })?;
-        let selection =
-            instrument
-                .note_selection_for_key(key)
-                .ok_or(SdatAudioError::NoNoteForKey {
-                    bank_index,
-                    instrument_index,
-                    key,
-                })?;
-
-        match selection.type_code() {
-            2 => {
-                return Ok(SdatResolvedNote::Psg {
-                    sequence_index,
-                    bank_index,
-                    bank_file_id,
-                    instrument_index,
-                    key,
-                    note: selection.note(),
-                    kind: SdatPsgKind::Square,
-                    duty: Some(selection.note().wave_id_or_duty()),
-                });
-            }
-            3 => {
-                return Ok(SdatResolvedNote::Psg {
-                    sequence_index,
-                    bank_index,
-                    bank_file_id,
-                    instrument_index,
-                    key,
-                    note: selection.note(),
-                    kind: SdatPsgKind::Noise,
-                    duty: None,
-                });
-            }
-            1 => {}
-            type_code => {
-                return Err(SdatAudioError::UnsupportedNoteType {
-                    type_code,
-                    instrument_index,
-                });
-            }
-        }
-
-        let note = selection.note();
-        let local_slot = note.wave_archive_slot();
-        if local_slot >= 4 {
-            return Err(SdatAudioError::InvalidWaveArchiveSlot {
-                bank_index,
-                local_slot,
-            });
-        }
-        let wave_archive_index = bank_info
-            .bank_wave_archive_index(usize::from(local_slot))
-            .ok_or(SdatAudioError::InvalidWaveArchiveSlot {
-                bank_index,
-                local_slot,
-            })?;
-        let wave_archive_index =
-            wave_archive_index.ok_or(SdatAudioError::EmptyWaveArchiveSlot {
-                bank_index,
-                local_slot,
-            })?;
-
-        let wave_archive_info = info
-            .entry(SdatRecordKind::WaveArchive, usize::from(wave_archive_index))
-            .ok_or(SdatAudioError::MissingWaveArchiveEntry { wave_archive_index })?;
-        let wave_archive_file_id =
-            wave_archive_info
-                .file_id()
-                .ok_or(SdatAudioError::MissingInfoField {
-                    record: SdatRecordKind::WaveArchive,
-                    index: usize::from(wave_archive_index),
-                    field: "File ID",
-                })?;
-        let wave_archive_bytes = self.file(usize::from(wave_archive_file_id)).ok_or(
-            SdatAudioError::MissingResourceFile {
-                record: SdatRecordKind::WaveArchive,
-                index: usize::from(wave_archive_index),
-                file_id: wave_archive_file_id,
-            },
-        )?;
-        let wave_archive = SwarArchive::parse(wave_archive_bytes).map_err(|source| {
-            SdatAudioError::InvalidWaveArchive {
-                wave_archive_index,
-                file_id: wave_archive_file_id,
-                source,
-            }
-        })?;
-
-        let wave_id = note.wave_id_or_duty();
-        let sample =
-            wave_archive
-                .sample(usize::from(wave_id))
-                .ok_or(SdatAudioError::MissingWaveSample {
-                    wave_archive_index,
-                    file_id: wave_archive_file_id,
-                    wave_id,
-                })?;
-
-        Ok(SdatResolvedNote::Pcm {
-            sequence_index,
-            bank_index,
-            bank_file_id,
-            instrument_index,
-            key,
-            selection,
-            wave_archive_index,
-            wave_archive_file_id,
-            wave_id,
-            sample,
-        })
+        SdatSequenceAudioResolver::new(self, info, sequence_index)?
+            .resolve_note(instrument_index, key)
     }
 }
 
@@ -988,4 +1069,30 @@ mod tests {
             })
         ));
     }
+    #[test]
+    fn reuses_parsed_wave_archive_for_multiple_notes_in_one_sequence() {
+        let bytes = make_sdat(1, 0, 0, true);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+        let mut resolver = SdatSequenceAudioResolver::new(&archive, &info, 0).unwrap();
+
+        let first = resolver.resolve_note(0, 60).unwrap();
+        assert_eq!(resolver.wave_archive_parse_count, 1);
+        assert!(matches!(first, SdatResolvedNote::Pcm { .. }));
+
+        let second = resolver.resolve_note(0, 61).unwrap();
+        assert_eq!(resolver.wave_archive_parse_count, 1);
+        let SdatResolvedNote::Pcm {
+            wave_archive_index,
+            sample,
+            ..
+        } = second
+        else {
+            panic!("esperava uma segunda nota PCM");
+        };
+        assert_eq!(wave_archive_index, 0);
+        assert_eq!(sample.data(), &[0x80, 0xFF, 0x00, 0x7F]);
+    }
+
+
 }
