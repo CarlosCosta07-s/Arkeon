@@ -854,3 +854,16 @@ A revisão atual de Project-Holon/eidos/main foi consultada em \`3ecaebbcffd05b0
 **Testes sintéticos:** extração Deflate em subdiretório; recusa de traversal \`../\`, caminho de unidade Windows, barra invertida, dispositivo reservado e colisão sem distinção de caixa; recusa de link simbólico em Unix; falha ao alterar bytes protegidos pelo CRC; instalação desativada via ZIP e ativação posterior no DataVfs; manifesto inválido sem entrada parcial no catálogo.
 
 **Limites:** CRC-32 não autentica a procedência e não é assinatura criptográfica. Ainda faltam índice remoto, download com hash obtido de canal confiável e assinatura validada por chave pública, atualização transacional a partir de ZIP, compatibilidade explícita com revisões/regiões/idiomas Platinum, prioridade manual persistida, estado por mod, permissões, logs e UI. O importador suporta apenas substituições de dados: não carrega biblioteca ou código nativo.
+
+
+### 12.22 Atualização transacional por ZIP em 03/12/2026 — Eidos HEAD 3ecaebb
+
+A revisão atual de Project-Holon/eidos/main foi conferida em `3ecaebbcffd05b0c4014fdaeb488019a2ed9d99a` (03/12/2026). Foram revisitados `docs/mods.md` (blob `aae24188e65ed982db555702996a9b1dc73f9a58`), `docs/launcher.md` (blob `57471d7ae826d48d3631b34212d841a4af595fd0`) e `docs/mod-state.md` (blob `4e85470378ac37bc6621c7db99a6d8d969fcb1e2`), além do changelog `0.2.8` (blob `2d6afa739446aaacde480295e1179786f6c3651e`). O Eidos documenta mods por perfil, importação de pacote/pasta, índice opcional e fluxo de instalação/atualização pelo catálogo. O formato `.bw` e a implementação do Eidos permanecem fora do Arkeon.
+
+**Implementação original do Arkeon:** `ModManager::update_from_archive(source, id, vfs)` aceita ZIP padrão local. O arquivo é validado e extraído manualmente para um diretório temporário exclusivo do sistema, usando os mesmos limites e recusas de `mod_archive`. A árvore resultante é encaminhada à atualização local por pasta, que compara bytes e estrutura no staging do perfil, valida o manifesto, isola a versão anterior, coloca a nova no bucket original e atualiza o DataVfs quando ela estava montada. O diretório temporário de entrada é removido no fim da operação. O processo não abre uma conexão remota nem autentica a procedência do pacote.
+
+**Adaptação Platinum:** a operação somente troca conteúdo de dados aceito pelo DataVfs/manifesto `arkeon.mod`. Mantém o estado habilitado/desabilitado do perfil, sem inventar variantes de Black/White, sem afetar save e sem carregar código nativo.
+
+**Verificação sintética:** atualização ZIP de mod habilitado mantendo o novo override e a prioridade; atualização ZIP de mod desabilitado sem ativar a raiz; ZIP válido estruturalmente com manifesto inválido preservando o pacote e a montagem anteriores. Os testes usam arquivos inventados e não incorporam ROM, NARC ou recursos de Platinum.
+
+**Limites restantes:** índice remoto e interface de catálogo, downloads com verificação de hash por canal confiável e assinatura autenticada por chave pública, declaração de compatibilidade com revisões/regiões/idiomas Platinum, ordenação manual, permissões, logs e estado persistente isolado por mod. O CRC do ZIP detecta corrupção, mas não autentica editor ou origem; a nova API não carrega bibliotecas nem executa regras/código de mods.

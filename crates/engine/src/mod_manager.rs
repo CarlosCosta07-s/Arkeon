@@ -23,6 +23,41 @@ pub const MOD_STAGING_DIRECTORY: &str = ".staging";
 
 static NEXT_STAGING_ID: AtomicU64 = AtomicU64::new(1);
 
+
+/// Diretório temporário do sistema usado somente para preparar um ZIP antes
+/// de delegar a troca à rotina transacional de atualização por pasta.
+struct TemporaryArchiveDirectory(PathBuf);
+
+impl TemporaryArchiveDirectory {
+    fn create() -> io::Result<Self> {
+        let parent = fs::canonicalize(std::env::temp_dir())?;
+        loop {
+            let sequence = NEXT_STAGING_ID.fetch_add(1, Ordering::Relaxed);
+            let path = parent.join(format!(
+                "arkeon-mod-update-{}-{sequence}",
+                std::process::id()
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TemporaryArchiveDirectory {
+    fn drop(&mut self) {
+        // A pasta contém apenas a extração temporária do pacote recebido.
+        // A atualização persistente já foi copiada para o staging do perfil.
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Descrição validada de um mod de dados instalado no perfil.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledMod {
@@ -582,6 +617,52 @@ impl ModManager {
     }
 
     /// Importa o conteúdo de uma pasta para o perfil, inicialmente desativado.
+    /// Atualiza um mod instalado a partir de um pacote ZIP comum.
+    ///
+    /// A extração ocorre primeiro em um diretório temporário isolado do sistema.
+    /// Em seguida, a árvore é entregue a update_from_folder, que faz a cópia
+    /// verificada para o staging do perfil e executa a mesma troca transacional,
+    /// preservando o estado enabled/disabled e o mount atual do DataVfs.
+    /// O diretório temporário é removido quando a operação termina.
+    ///
+    /// O CRC do ZIP detecta corrupção durante a leitura, mas não autentica o
+    /// autor nem a origem do pacote. Não há download nem execução de código.
+    pub fn update_from_archive(
+        &self,
+        source: impl AsRef<Path>,
+        id: &str,
+        vfs: &mut DataVfs,
+    ) -> Result<ModUpdateResult, ModManagerError> {
+        validate_mod_id(id)?;
+        let source_requested = source.as_ref();
+        let metadata = fs::symlink_metadata(source_requested)
+            .map_err(|error| io_error("localizar ZIP da atualização", source_requested, error))?;
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err(ModManagerError::UnsafeEntry(source_requested.to_path_buf()));
+        }
+        let source = fs::canonicalize(source_requested)
+            .map_err(|error| io_error("canonicalizar ZIP da atualização", source_requested, error))?;
+        if source.starts_with(&self.root) {
+            return Err(ModManagerError::SourceOverlapsStore(source));
+        }
+
+        let temporary = TemporaryArchiveDirectory::create().map_err(|error| {
+            io_error(
+                "criar diretório temporário da atualização ZIP",
+                &std::env::temp_dir(),
+                error,
+            )
+        })?;
+        crate::mod_archive::extract_zip_archive(&source, temporary.path()).map_err(|error| {
+            ModManagerError::Archive {
+                path: source.clone(),
+                reason: error.to_string(),
+            }
+        })?;
+
+        self.update_from_folder(temporary.path(), id, vfs)
+    }
+
     /// Substitui a versão instalada por uma pasta local validada.
     ///
     /// A nova árvore é copiada e verificada em staging antes de tocar na versão
@@ -1316,6 +1397,140 @@ mod tests {
         assert_eq!(manager.cleanup_pending_removals().unwrap(), 1);
         assert!(!pending.exists());
         assert!(unrelated.exists());
+    }
+
+    fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        use zip::{CompressionMethod, ZipWriter};
+
+        let file = fs::File::create(path).unwrap();
+        let mut writer = ZipWriter::new(file);
+        let options =
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        for (name, bytes) in entries {
+            writer.start_file(*name, options).unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn update_from_archive_replaces_an_enabled_mod_without_losing_its_mount() {
+        let profile = TestRoot::new("profile-update-archive-enabled");
+        let initial_source = TestRoot::new("source-update-archive-enabled");
+        let package = TestRoot::new("zip-update-archive-enabled");
+        let archive_path = package.path().join("updated.zip");
+        initial_source.write("arkeon.mod", b"name = Initial\npriority = 1\n");
+        initial_source.write("a/0/0/0", b"old-zip-override");
+        write_zip(
+            &archive_path,
+            &[
+                ("arkeon.mod", b"name = Updated ZIP\npriority = 12\n"),
+                ("a/0/0/0", b"new-zip-override"),
+            ],
+        );
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let mut vfs = DataVfs::empty();
+        manager
+            .install_from_folder(initial_source.path(), "archive-update")
+            .unwrap();
+        manager
+            .set_enabled("archive-update", true, &mut vfs)
+            .unwrap();
+
+        let result = manager
+            .update_from_archive(&archive_path, "archive-update", &mut vfs)
+            .unwrap();
+        let installed = match result {
+            ModUpdateResult::Updated(installed) => installed,
+            ModUpdateResult::CleanupPending { .. } => {
+                panic!("o backup da versão anterior deveria ter sido removido")
+            }
+        };
+        assert_eq!(installed.name, "Updated ZIP");
+        assert_eq!(installed.priority, 12);
+        assert!(installed.enabled);
+        assert_eq!(
+            read_all(vfs.open_file("a/0/0/0").unwrap().unwrap()),
+            b"new-zip-override"
+        );
+        assert_eq!(
+            vfs.mods_in_load_order(),
+            vec![("Updated ZIP".to_owned(), 12)]
+        );
+        assert_eq!(manager.scan().unwrap(), vec![installed]);
+        assert_eq!(manager.cleanup_pending_updates().unwrap(), 0);
+    }
+
+    #[test]
+    fn update_from_archive_preserves_disabled_state() {
+        let profile = TestRoot::new("profile-update-archive-disabled");
+        let initial_source = TestRoot::new("source-update-archive-disabled");
+        let package = TestRoot::new("zip-update-archive-disabled");
+        let archive_path = package.path().join("updated.zip");
+        initial_source.write("arkeon.mod", b"name = Old disabled\n");
+        write_zip(
+            &archive_path,
+            &[
+                ("arkeon.mod", b"name = New disabled\npriority = -3\n"),
+                ("a/0/0/0", b"not-mounted"),
+            ],
+        );
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let mut vfs = DataVfs::empty();
+        manager
+            .install_from_folder(initial_source.path(), "disabled-archive")
+            .unwrap();
+
+        let result = manager
+            .update_from_archive(&archive_path, "disabled-archive", &mut vfs)
+            .unwrap();
+        let installed = match result {
+            ModUpdateResult::Updated(installed) => installed,
+            ModUpdateResult::CleanupPending { .. } => {
+                panic!("o backup da versão anterior deveria ter sido removido")
+            }
+        };
+        assert_eq!(installed.name, "New disabled");
+        assert_eq!(installed.priority, -3);
+        assert!(!installed.enabled);
+        assert_eq!(vfs.mod_count(), 0);
+        assert!(vfs.open_file("a/0/0/0").unwrap().is_none());
+    }
+
+    #[test]
+    fn invalid_zip_update_keeps_the_previous_package_and_vfs_mount() {
+        let profile = TestRoot::new("profile-update-archive-invalid");
+        let initial_source = TestRoot::new("source-update-archive-stable");
+        let package = TestRoot::new("zip-update-archive-invalid");
+        let archive_path = package.path().join("invalid.zip");
+        initial_source.write("arkeon.mod", b"name = Stable ZIP\npriority = 5\n");
+        initial_source.write("a/0/0/0", b"previous-zip-override");
+        write_zip(&archive_path, &[("arkeon.mod", b"priority = not-an-integer\n")]);
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let mut vfs = DataVfs::empty();
+        manager
+            .install_from_folder(initial_source.path(), "stable-archive")
+            .unwrap();
+        manager
+            .set_enabled("stable-archive", true, &mut vfs)
+            .unwrap();
+        let previous = manager.scan().unwrap();
+
+        assert!(matches!(
+            manager.update_from_archive(&archive_path, "stable-archive", &mut vfs),
+            Err(ModManagerError::InvalidMod { .. })
+        ));
+        assert_eq!(manager.scan().unwrap(), previous);
+        assert_eq!(vfs.mod_count(), 1);
+        assert_eq!(
+            read_all(vfs.open_file("a/0/0/0").unwrap().unwrap()),
+            b"previous-zip-override"
+        );
     }
 
     #[test]

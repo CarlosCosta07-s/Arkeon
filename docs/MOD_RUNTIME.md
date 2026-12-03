@@ -112,3 +112,14 @@ O método \`ModManager::install_from_archive(source, id)\` aceita um ZIP comum c
 A extração é feita pelo leitor próprio do Arkeon em \`mod_archive\`, sem usar a extração automática da biblioteca. O importador valida a tabela inteira antes de gravar: recusa caminhos absolutos, \`..\`, segmentos vazios, barras invertidas, nomes reservados do Windows, colisões sem distinção de maiúsculas/minúsculas, links simbólicos, criptografia e tipos POSIX especiais. Somente métodos Stored e Deflate são aceitos. Os limites atuais são 128 MiB por arquivo ZIP, 8192 entradas, 64 MiB por arquivo extraído, 256 MiB no total, razão de compressão máxima de 1000:1, caminhos de até 1024 bytes/32 níveis e componentes de até 255 bytes. A leitura até o fim de cada entrada valida o CRC-32 do ZIP. A extração vai para \`.staging\`, valida o manifesto e só então renomeia atomicamente para \`disabled/<id>\`; o mod não é ativado automaticamente nem executa código.
 
 CRC-32 detecta corrupção acidental, mas não autentica editor, autor ou origem. Não há ainda assinatura digital, hash confiável de catálogo, índice remoto, download, atualização por ZIP ou interface para selecionar pacotes. A verificação de origem e distribuição confiável exige um modelo futuro de chaves públicas e assinatura do índice/artefato; não é substituída pelo CRC do contêiner.
+
+
+## Atualização transacional a partir de ZIP
+
+O método `ModManager::update_from_archive(source, id, vfs)` atualiza um mod já instalado a partir de ZIP padrão. O arquivo de origem precisa ser regular e estar fora do armazenamento do perfil. O importador limita a extração pelos mesmos critérios de `install_from_archive` e valida CRC ao ler as entradas. O pacote deve ter a árvore do mod diretamente na raiz.
+
+A extração inicial ocorre em uma pasta temporária exclusiva do sistema; depois `update_from_folder` copia e compara a árvore para o staging privado do perfil, valida `arkeon.mod` e executa a troca transacional já existente. Assim, a versão habilitada continua habilitada e é remontada no DataVfs; a versão desabilitada continua fora do VFS. Falha na extração ou na validação não altera a instalação atual. A pasta temporária de entrada é removida ao sair da chamada, inclusive em retornos de erro.
+
+**Testes sintéticos:** atualização ZIP de mod habilitado com verificação de novo override/prioridade e mount; atualização ZIP de mod desabilitado sem montagem; manifesto inválido em ZIP preservando pacote e mount anteriores. Os testes não usam dados reais de Platinum.
+
+**Limites:** a API é local e recebe um ZIP já disponível no dispositivo. Não existe índice remoto, download, autenticação de editor, hash de catálogo confiável, assinatura digital, confirmação/UI ou atualização em segundo plano. CRC-32 indica corrupção acidental, não procedência. O suporte continua limitado a substituições de dados aceitas por DataVfs, sem execução de código nativo.
