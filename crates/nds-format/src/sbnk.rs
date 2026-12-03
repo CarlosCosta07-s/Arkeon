@@ -26,7 +26,7 @@ pub const MAX_SBNK_INSTRUMENTS: usize = 65_536;
 pub enum SbnkInstrumentType {
     /// Slot vazio, sem registro de instrumento.
     Empty,
-    /// Definição única de nota para todo o teclado (tipos 1 a 15).
+    /// Definição única de nota para todo o teclado (tipos 1 a 4).
     SingleNote(u8),
     /// Definição independente para cada tecla do intervalo (tipo 16).
     Range,
@@ -39,7 +39,7 @@ impl SbnkInstrumentType {
     pub const fn from_raw(value: u8) -> Result<Self, SbnkError> {
         match value {
             0 | 5 => Ok(Self::Empty),
-            1..=4 | 6..=15 => Ok(Self::SingleNote(value)),
+            1..=4 => Ok(Self::SingleNote(value)),
             16 => Ok(Self::Range),
             17 => Ok(Self::Regional),
             other => Err(SbnkError::UnsupportedInstrumentType(other)),
@@ -386,6 +386,30 @@ impl SbnkNoteRegion {
     }
 }
 
+/// Seleção de nota para uma tecla, incluindo o tipo local da região.
+///
+/// Para instrumentos de nota única, o tipo vem da entrada SBNK. Em tipos 16
+/// e 17, o tipo vem do prefixo de 16 bits que precede cada NoteInfo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SbnkNoteSelection {
+    type_code: u16,
+    note: SbnkNoteInfo,
+}
+
+impl SbnkNoteSelection {
+    /// Tipo bruto da definição selecionada (u8 promovido ou prefixo u16).
+    #[must_use]
+    pub const fn type_code(self) -> u16 {
+        self.type_code
+    }
+
+    /// NoteInfo selecionado.
+    #[must_use]
+    pub const fn note(self) -> SbnkNoteInfo {
+        self.note
+    }
+}
+
 /// Conteúdo interpretado de um instrumento SBNK.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SbnkInstrument {
@@ -427,17 +451,32 @@ impl SbnkInstrument {
         }
     }
 
-    /// Seleciona a definição de nota para uma tecla MIDI, sem resolver SWAR/SWAV.
+    /// Seleciona a nota e seu tipo para uma tecla MIDI, sem resolver SWAR/SWAV.
     #[must_use]
-    pub fn note_for_key(&self, key: u8) -> Option<SbnkNoteInfo> {
+    pub fn note_selection_for_key(&self, key: u8) -> Option<SbnkNoteSelection> {
         match self {
             Self::Empty => None,
-            Self::SingleNote { note, .. } => (key <= 127).then_some(*note),
-            Self::Range { regions, .. } | Self::Regional { regions, .. } => regions
-                .iter()
-                .find(|region| (region.lower_key..=region.upper_key).contains(&key))
-                .map(|region| region.note),
+            Self::SingleNote { type_code, note } => (key <= 127).then_some(SbnkNoteSelection {
+                type_code: u16::from(*type_code),
+                note: *note,
+            }),
+            Self::Range { regions, .. } | Self::Regional { regions, .. } => {
+                regions
+                    .iter()
+                    .find(|region| (region.lower_key..=region.upper_key).contains(&key))
+                    .map(|region| SbnkNoteSelection {
+                        type_code: region.prefix,
+                        note: region.note,
+                    })
+            }
         }
+    }
+
+    /// Seleciona apenas o NoteInfo para uma tecla MIDI.
+    #[must_use]
+    pub fn note_for_key(&self, key: u8) -> Option<SbnkNoteInfo> {
+        self.note_selection_for_key(key)
+            .map(SbnkNoteSelection::note)
     }
 
     /// Limites brutos de teclado para instrumentos tipo 17.
@@ -491,10 +530,17 @@ impl SbnkInstrumentEntry {
         &self.instrument
     }
 
-    /// Retorna a nota usada para a tecla indicada.
+    /// Retorna a seleção de nota e o tipo local para a tecla indicada.
+    #[must_use]
+    pub fn note_selection_for_key(&self, key: u8) -> Option<SbnkNoteSelection> {
+        self.instrument.note_selection_for_key(key)
+    }
+
+    /// Retorna apenas a nota usada para a tecla indicada.
     #[must_use]
     pub fn note_for_key(&self, key: u8) -> Option<SbnkNoteInfo> {
-        self.instrument.note_for_key(key)
+        self.note_selection_for_key(key)
+            .map(SbnkNoteSelection::note)
     }
 }
 
