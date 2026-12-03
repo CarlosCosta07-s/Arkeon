@@ -706,3 +706,20 @@ A revisão funcional contínua consultou Project-Holon/eidos/main em `9fcbf493db
 **Verificação sintética:** os testes cobrem os oito seletores de duty, começo no período baixo, sequência inicial de estados LFSR, sample-and-hold, presença dos níveis alto e baixo, render idêntico em blocos diferentes e rejeição de configurações inválidas.
 
 **Limites:** a seleção do gerador já está registrada em `SdatResolvedNote`, mas ainda não há criação automática de vozes a partir de `SdatTimelineNote`, conversão de tecla/transposição/base note em timer, aplicação integrada de ADSR, volume e pan, clipping, soma de canais, arbitragem dos 16 canais, callback/dispositivo ou ligação com o driver ARM7 chamado pelo jogo. O duty selector 7 diverge em referências secundárias: GBATEK o lista como saída de 0%, enquanto uma cópia do DSTek o classifica como reservado/proibido; o Arkeon o representa como nível sempre baixo, pendente de confirmação com bancos Platinum selecionados localmente.
+
+
+### 12.12 Timer PSG e criação de vozes a partir de notas SDAT em 03/12/2026 — Eidos HEAD 9fcbf49
+
+A referência funcional consultada foi Project-Holon/eidos/main, HEAD `9fcbf493db60036eca5cf2b565e33ed0f887b15a` (03/12/2026 às 12:36:49 UTC; 09:36:49 em Belém). O último commit altera a apresentação do Pokédex, sem mudanças na documentação pública de áudio. Foram lidos os contratos de alto nível em `docs/audio.md` e verificados os detalhes públicos do timer de som no TWL SDK `SND_SetChannelTimer`, na definição `SNDInstData` e em GBATEK. A amostra pública do SDK calcula o timer da nota a partir de A4=440 Hz e de um fator de oito para os canais PSG. Nenhum código, estrutura interna, script ou asset do Eidos foi copiado.
+
+**Incremento próprio do Arkeon:** `PsgChannelTimer::for_midi_note` converte a nota SSEQ/MIDI em taxa-alvo, quantiza o período para ticks inteiros usando o clock DS de 16.756.991 Hz e expõe o período positivo e o valor de recarga de 16 bits. A conversão recusa notas fora do domínio MIDI e períodos fora de `0x10..=0xFFFF`. `SdatTimelineNote::create_voice` cria uma `SwavPcmVoice` com a raiz SBNK e tecla efetiva `key + transpose`, ou cria PSG Square/Noise usando o timer calculado. O duty Square é limitado ao campo de três bits. `SdatAudioVoice` fornece render mono por um método comum e mantém as fontes/estados incrementais separados.
+
+**Verificação sintética:** testes cobrem A4→timer 4761 ticks, recarga `0xED67`, erro para nota e período fora de faixa, criação de voz PCM com transpose, criação de PSG Square e Noise e rejeição de tecla efetiva fora do intervalo 0..=127. Os testes de renderização por blocos dos osciladores continuam aplicáveis.
+
+**Limites:** o `PsgChannelTimer` modela a quantização ideal por ticks inteiros com referência de nota de temperamento igual; sua igualdade numérica exata com a tabela interna de `SND_CalcTimer` ainda não foi comparada com o driver usando recursos Platinum locais. As vozes retornam mono bruto e ainda não aplicam ADSR convertido, velocidade, volume, pan, clipping, soma estéreo ou gates no frame. Mixer/arbitragem de 16 canais, saída por dispositivo e integração de chamadas ARM9/SND/ARM7 permanecem pendentes. Notas que demandam timer fora da faixa do hardware falham explicitamente, sem wrap.
+
+Referências de contrato:
+- https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSDK/snd/SND_SetChannelTimer.html
+- https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSDK/snd/SNDInstData.html
+- https://mgba-emu.github.io/gbatek/#nds-sound-control-registers
+- https://git.randommeaninglesscharacters.com/rvtr/twl_wrapsdk/commit/e342d61547499c3720ca42166e37fc8bb9569671
