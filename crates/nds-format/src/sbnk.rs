@@ -1100,7 +1100,12 @@ mod tests {
     fn parses_regional_instrument_and_selects_by_last_pitch_boundaries() {
         let mut regional = vec![40, 57, 60, 90, 127, 0, 0, 0];
         for index in 0..5 {
-            regional.extend_from_slice(&region_note(1, 20 + index, index, 36 + index));
+            regional.extend_from_slice(&region_note(
+                1,
+                20 + index,
+                index,
+                36 + u8::try_from(index).unwrap(),
+            ));
         }
         let bytes = make_sbnk(&[(17, regional)]);
         let bank = SbnkFile::parse(&bytes).unwrap();
