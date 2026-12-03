@@ -415,7 +415,6 @@ impl OverlaySourceCatalog {
     }
 }
 
-
 /// Associação auditável entre símbolos de linker e IDs numéricos FSOverlayID.
 ///
 /// Os valores são importados de um artefato de link; nunca são inferidos da
@@ -813,7 +812,10 @@ mod tests {
             "binding\t33554464\talpha\n\
              binding\t33554468\tbeta",
         )
-        .replace("0000000000000000000000000000000000000000", "1111111111111111111111111111111111111111");
+        .replace(
+            "0000000000000000000000000000000000000000",
+            "1111111111111111111111111111111111111111",
+        );
 
         assert!(OverlayIdMap::parse(&map, &catalog).is_err());
     }
