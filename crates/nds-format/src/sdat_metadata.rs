@@ -625,7 +625,11 @@ fn validate_table_offset(
     block_size: usize,
 ) -> Result<usize, SdatMetadataError> {
     let offset_usize = usize::try_from(offset).unwrap_or(usize::MAX);
-    if offset_usize < SDAT_METADATA_HEADER_SIZE || offset_usize >= block_size {
+    if offset_usize < SDAT_METADATA_HEADER_SIZE
+        || offset_usize
+            .checked_add(4)
+            .is_none_or(|end| end > block_size)
+    {
         return Err(SdatMetadataError::InvalidTableOffset { record, offset });
     }
     Ok(offset_usize)
