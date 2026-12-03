@@ -840,3 +840,448 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
         bytes[offset + 3],
     ])
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SdatArchive;
+
+    fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
+        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn put_u32(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn align4(bytes: &mut Vec<u8>) {
+        while bytes.len() % 4 != 0 {
+            bytes.push(0);
+        }
+    }
+
+    fn new_block(signature: &[u8; 4]) -> Vec<u8> {
+        let mut block = vec![0; SDAT_METADATA_HEADER_SIZE];
+        block[..4].copy_from_slice(signature);
+        put_u32(&mut block, 4, SDAT_METADATA_HEADER_SIZE as u32);
+        block
+    }
+
+    fn finish_block(block: &mut [u8]) {
+        let size = u32::try_from(block.len()).unwrap();
+        put_u32(block, 4, size);
+    }
+
+    fn add_info_table(
+        block: &mut Vec<u8>,
+        kind: SdatRecordKind,
+        records: &[Option<Vec<u8>>],
+    ) {
+        align4(block);
+        let table_offset = block.len();
+        put_u32(block, 8 + kind.index() * 4, u32::try_from(table_offset).unwrap());
+        block.extend_from_slice(&u32::try_from(records.len()).unwrap().to_le_bytes());
+        let entries_start = block.len();
+        block.resize(entries_start + records.len() * 4, 0);
+
+        for (index, record) in records.iter().enumerate() {
+            if let Some(record) = record {
+                align4(block);
+                let record_offset = block.len();
+                put_u32(
+                    block,
+                    entries_start + index * 4,
+                    u32::try_from(record_offset).unwrap(),
+                );
+                block.extend_from_slice(record);
+            }
+        }
+        finish_block(block);
+    }
+
+    fn append_symbol_name(block: &mut Vec<u8>, name: &[u8]) -> u32 {
+        align4(block);
+        let offset = u32::try_from(block.len()).unwrap();
+        block.extend_from_slice(name);
+        block.push(0);
+        offset
+    }
+
+    fn add_symbol_table(
+        block: &mut Vec<u8>,
+        kind: SdatRecordKind,
+        names: &[Option<&[u8]>],
+    ) {
+        align4(block);
+        let table_offset = block.len();
+        put_u32(block, 8 + kind.index() * 4, u32::try_from(table_offset).unwrap());
+        block.extend_from_slice(&u32::try_from(names.len()).unwrap().to_le_bytes());
+        let entries_start = block.len();
+        block.resize(entries_start + names.len() * 4, 0);
+
+        for (index, name) in names.iter().enumerate() {
+            if let Some(name) = name {
+                let name_offset = append_symbol_name(block, name);
+                put_u32(block, entries_start + index * 4, name_offset);
+            }
+        }
+        finish_block(block);
+    }
+
+    fn add_sequence_archive_symbols(
+        block: &mut Vec<u8>,
+        archive_name: &[u8],
+        sequence_names: &[Option<&[u8]>],
+    ) {
+        let kind = SdatRecordKind::SequenceArchive;
+        align4(block);
+        let table_offset = block.len();
+        put_u32(block, 8 + kind.index() * 4, u32::try_from(table_offset).unwrap());
+        block.extend_from_slice(&1u32.to_le_bytes());
+        let pair_offset = block.len();
+        block.extend_from_slice(&[0; 8]);
+
+        let name_offset = append_symbol_name(block, archive_name);
+        align4(block);
+        let sub_table_offset = block.len();
+        block.extend_from_slice(&u32::try_from(sequence_names.len()).unwrap().to_le_bytes());
+        let names_offset_table = block.len();
+        block.resize(names_offset_table + sequence_names.len() * 4, 0);
+        for (index, name) in sequence_names.iter().enumerate() {
+            if let Some(name) = name {
+                let offset = append_symbol_name(block, name);
+                put_u32(block, names_offset_table + index * 4, offset);
+            }
+        }
+
+        put_u32(block, pair_offset, name_offset);
+        put_u32(
+            block,
+            pair_offset + 4,
+            u32::try_from(sub_table_offset).unwrap(),
+        );
+        finish_block(block);
+    }
+
+    fn make_sdat(info: Vec<u8>, symbols: Option<Vec<u8>>) -> Vec<u8> {
+        let symbol_size = symbols.as_ref().map_or(0, Vec::len);
+        let symbol_offset = if symbols.is_some() { 0x40 } else { 0 };
+        let info_offset = 0x40 + symbol_size;
+        let fat_offset = info_offset + info.len();
+        let files_offset = fat_offset + 12;
+        let total_size = files_offset + 12;
+        let mut bytes = vec![0; total_size];
+
+        bytes[..4].copy_from_slice(b"SDAT");
+        put_u16(&mut bytes, 4, 0xFEFF);
+        put_u16(&mut bytes, 6, 0x0100);
+        put_u32(&mut bytes, 8, u32::try_from(total_size).unwrap());
+        put_u16(&mut bytes, 0x0C, 0x40);
+        put_u16(&mut bytes, 0x0E, if symbols.is_some() { 4 } else { 3 });
+
+        if let Some(symbols) = symbols {
+            put_u32(&mut bytes, 0x10, symbol_offset);
+            put_u32(&mut bytes, 0x14, u32::try_from(symbol_size).unwrap());
+            bytes[symbol_offset..symbol_offset + symbol_size].copy_from_slice(&symbols);
+        }
+
+        put_u32(&mut bytes, 0x18, u32::try_from(info_offset).unwrap());
+        put_u32(&mut bytes, 0x1C, u32::try_from(info.len()).unwrap());
+        bytes[info_offset..info_offset + info.len()].copy_from_slice(&info);
+
+        put_u32(&mut bytes, 0x20, u32::try_from(fat_offset).unwrap());
+        put_u32(&mut bytes, 0x24, 12);
+        bytes[fat_offset..fat_offset + 4].copy_from_slice(b"FAT ");
+        put_u32(&mut bytes, fat_offset + 4, 12);
+
+        put_u32(&mut bytes, 0x28, u32::try_from(files_offset).unwrap());
+        put_u32(&mut bytes, 0x2C, 12);
+        bytes[files_offset..files_offset + 4].copy_from_slice(b"FILE");
+        put_u32(&mut bytes, files_offset + 4, 12);
+        bytes
+    }
+
+    #[test]
+    fn parses_sequence_and_bank_info_and_preserves_empty_slots() {
+        let mut info = new_block(b"INFO");
+        let sequence = vec![
+            5, 0, // fileID
+            0, 0, // reserved
+            1, 0, // direct BANK table index
+            100, 64, 32, 3, // volume and player parameters
+            0, 0, // reserved
+        ];
+        add_info_table(
+            &mut info,
+            SdatRecordKind::Sequence,
+            &[Some(sequence), None, Some(vec![6, 0, 0, 0, 0, 0, 90, 0, 1, 2, 0, 0])],
+        );
+
+        let bank = vec![
+            9, 0, // FAT file ID
+            0, 0, // reserved
+            2, 0, // WAVEARC slot 0
+            0xFF, 0xFF, // unused
+            0, 0, // WAVEARC slot 2
+            4, 0, // WAVEARC slot 3
+        ];
+        add_info_table(&mut info, SdatRecordKind::Bank, &[Some(bank)]);
+        finish_block(&mut info);
+
+        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        let parsed = archive.parse_info().unwrap();
+
+        let sequence_table = parsed.table(SdatRecordKind::Sequence).unwrap();
+        assert_eq!(sequence_table.slot_count(), 3);
+        assert!(sequence_table.is_slot_empty(1));
+        let sequence = sequence_table.entry(0).unwrap();
+        assert_eq!(sequence.file_id(), Some(5));
+        assert_eq!(sequence.sequence_bank_index(), Some(1));
+        assert_eq!(sequence.volume(), Some(100));
+
+        let bank = parsed.entry(SdatRecordKind::Bank, 0).unwrap();
+        assert_eq!(bank.file_id(), Some(9));
+        assert_eq!(bank.bank_wave_archive_index(0), Some(Some(2)));
+        assert_eq!(bank.bank_wave_archive_index(1), Some(None));
+        assert_eq!(bank.bank_wave_archive_index(2), Some(Some(0)));
+        assert_eq!(bank.bank_wave_archive_index(4), None);
+    }
+
+    #[test]
+    fn parses_variable_length_group_members() {
+        let mut info = new_block(b"INFO");
+        let mut group = Vec::new();
+        group.extend_from_slice(&2u32.to_le_bytes());
+        group.extend_from_slice(&0x0700u32.to_le_bytes());
+        group.extend_from_slice(&4u32.to_le_bytes());
+        group.extend_from_slice(&0x0601u32.to_le_bytes());
+        group.extend_from_slice(&2u32.to_le_bytes());
+        add_info_table(&mut info, SdatRecordKind::Group, &[Some(group)]);
+        finish_block(&mut info);
+
+        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        let parsed = archive.parse_info().unwrap();
+        let group = parsed.entry(SdatRecordKind::Group, 0).unwrap();
+        assert_eq!(group.group_member_count(), Some(2));
+        assert_eq!(group.group_member(0), Some((0x0700, 4)));
+        assert_eq!(group.group_member(1), Some((0x0601, 2)));
+        assert_eq!(group.group_member(2), None);
+    }
+
+    #[test]
+    fn parses_simple_symbols_and_nested_sequence_archive_names() {
+        let mut info = new_block(b"INFO");
+        finish_block(&mut info);
+        let mut symbols = new_block(b"SYMB");
+        add_symbol_table(
+            &mut symbols,
+            SdatRecordKind::Sequence,
+            &[Some(b"opening.sseq"), None, Some(b"battle.sseq")],
+        );
+        add_symbol_table(
+            &mut symbols,
+            SdatRecordKind::Bank,
+            &[Some(b"platinum.bnk")],
+        );
+        add_sequence_archive_symbols(
+            &mut symbols,
+            b"effects.ssar",
+            &[Some(b"confirm"), None, Some(b"cancel")],
+        );
+        finish_block(&mut symbols);
+
+        let archive = SdatArchive::parse(&make_sdat(info, Some(symbols))).unwrap();
+        let parsed = archive.parse_symbols().unwrap().unwrap();
+
+        let sequences = parsed.table(SdatRecordKind::Sequence).unwrap();
+        assert_eq!(sequences.slot_count(), 3);
+        assert_eq!(sequences.entry(0).unwrap().name(), Some("opening.sseq"));
+        assert!(sequences.is_slot_empty(1));
+        assert_eq!(parsed.entry(SdatRecordKind::Bank, 0).unwrap().name(), Some("platinum.bnk"));
+
+        let archive_symbol = parsed.sequence_archive(0).unwrap();
+        assert_eq!(archive_symbol.name().unwrap().name(), Some("effects.ssar"));
+        let archived_sequences = archive_symbol.sequences().unwrap();
+        assert_eq!(archived_sequences.entry(0).unwrap().name(), Some("confirm"));
+        assert!(archived_sequences.is_slot_empty(1));
+        assert_eq!(archived_sequences.entry(2).unwrap().name(), Some("cancel"));
+    }
+
+    #[test]
+    fn returns_no_symbol_index_when_the_optional_block_is_absent() {
+        let mut info = new_block(b"INFO");
+        finish_block(&mut info);
+        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        assert!(archive.parse_symbols().unwrap().is_none());
+    }
+
+    #[test]
+    fn rejects_info_and_symbol_blocks_smaller_than_the_fixed_header() {
+        let mut info = new_block(b"INFO");
+        info.truncate(0x3F);
+        finish_block(&mut info);
+        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        assert!(matches!(
+            archive.parse_info(),
+            Err(SdatMetadataError::TruncatedHeader {
+                available: 0x3F,
+                required: 0x40
+            })
+        ));
+
+        let mut info = new_block(b"INFO");
+        finish_block(&mut info);
+        let mut symbols = new_block(b"SYMB");
+        symbols.truncate(0x3F);
+        finish_block(&mut symbols);
+        // SDAT header extents may be larger than their actual symbol contents.
+        let mut bytes = make_sdat(info, Some(symbols));
+        let symb_offset = read_u32_le(&bytes, 0x10) as usize;
+        put_u32(&mut bytes, symb_offset + 4, 0x3F);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        assert!(matches!(
+            archive.parse_symbols(),
+            Err(SdatMetadataError::TruncatedHeader {
+                available: 0x3F,
+                required: 0x40
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_table_offsets_in_the_header_or_past_the_block() {
+        let mut info = new_block(b"INFO");
+        put_u32(&mut info, 8, 0x20);
+        finish_block(&mut info);
+        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        assert!(matches!(
+            archive.parse_info(),
+            Err(SdatMetadataError::InvalidTableOffset {
+                record: SdatRecordKind::Sequence,
+                ..
+            })
+        ));
+
+        let mut symbols = new_block(b"SYMB");
+        put_u32(&mut symbols, 8, 0xFFFF_FFF0);
+        finish_block(&mut symbols);
+        let mut info = new_block(b"INFO");
+        finish_block(&mut info);
+        let archive = SdatArchive::parse(&make_sdat(info, Some(symbols))).unwrap();
+        assert!(matches!(
+            archive.parse_symbols(),
+            Err(SdatMetadataError::InvalidTableOffset {
+                record: SdatRecordKind::Sequence,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_truncated_tables_and_excessive_counts() {
+        let mut info = new_block(b"INFO");
+        let table_offset = info.len();
+        put_u32(&mut info, 8, u32::try_from(table_offset).unwrap());
+        info.extend_from_slice(&2u32.to_le_bytes());
+        info.extend_from_slice(&0x50u32.to_le_bytes());
+        finish_block(&mut info);
+        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        assert!(matches!(
+            archive.parse_info(),
+            Err(SdatMetadataError::TruncatedTable {
+                record: SdatRecordKind::Sequence,
+                declared: 2,
+                ..
+            })
+        ));
+
+        let mut info = new_block(b"INFO");
+        let table_offset = info.len();
+        put_u32(&mut info, 8, u32::try_from(table_offset).unwrap());
+        info.extend_from_slice(&u32::MAX.to_le_bytes());
+        finish_block(&mut info);
+        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        assert!(matches!(
+            archive.parse_info(),
+            Err(SdatMetadataError::TooManyEntries {
+                record: SdatRecordKind::Sequence,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_entry_offsets_and_truncated_fixed_records() {
+        let mut info = new_block(b"INFO");
+        add_info_table(&mut info, SdatRecordKind::Sequence, &[None]);
+        // Replace the empty slot with an offset into the INFO fixed header.
+        let table_offset = read_u32_le(&info, 8) as usize;
+        put_u32(&mut info, table_offset + 4, 0x20);
+        finish_block(&mut info);
+        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        assert!(matches!(
+            archive.parse_info(),
+            Err(SdatMetadataError::InvalidEntryOffset {
+                record: SdatRecordKind::Sequence,
+                index: 0,
+                ..
+            })
+        ));
+
+        let mut info = new_block(b"INFO");
+        add_info_table(&mut info, SdatRecordKind::Sequence, &[Some(vec![0; 4])]);
+        finish_block(&mut info);
+        let archive = SdatArchive::parse(&make_sdat(info, None)).unwrap();
+        assert!(matches!(
+            archive.parse_info(),
+            Err(SdatMetadataError::TruncatedEntry {
+                record: SdatRecordKind::Sequence,
+                index: 0,
+                required: 12,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_unterminated_symbol_names_and_truncated_nested_tables() {
+        let mut info = new_block(b"INFO");
+        finish_block(&mut info);
+        let mut symbols = new_block(b"SYMB");
+        let table_offset = symbols.len();
+        put_u32(&mut symbols, 8, u32::try_from(table_offset).unwrap());
+        symbols.extend_from_slice(&1u32.to_le_bytes());
+        let name_pointer = symbols.len();
+        symbols.extend_from_slice(&0u32.to_le_bytes());
+        align4(&mut symbols);
+        let name_offset = symbols.len();
+        symbols.extend_from_slice(b"missing-terminator");
+        put_u32(&mut symbols, name_pointer, u32::try_from(name_offset).unwrap());
+        finish_block(&mut symbols);
+        let archive = SdatArchive::parse(&make_sdat(info.clone(), Some(symbols))).unwrap();
+        assert!(matches!(
+            archive.parse_symbols(),
+            Err(SdatMetadataError::UnterminatedSymbol { .. })
+        ));
+
+        let mut symbols = new_block(b"SYMB");
+        add_sequence_archive_symbols(&mut symbols, b"effects", &[Some(b"ok")]);
+        let seqarc_table = read_u32_le(&symbols, 12) as usize;
+        let sub_table_offset = read_u32_le(&symbols, seqarc_table + 8) as usize;
+        put_u32(
+            &mut symbols,
+            sub_table_offset,
+            u32::try_from(MAX_METADATA_ENTRIES + 1).unwrap(),
+        );
+        finish_block(&mut symbols);
+        let archive = SdatArchive::parse(&make_sdat(info, Some(symbols))).unwrap();
+        assert!(matches!(
+            archive.parse_symbols(),
+            Err(SdatMetadataError::TooManyEntries {
+                record: SdatRecordKind::SequenceArchive,
+                ..
+            })
+        ));
+    }
+}
