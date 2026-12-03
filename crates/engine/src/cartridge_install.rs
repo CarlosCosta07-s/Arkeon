@@ -14,9 +14,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arkeon_cartridge::{
-    CartridgeAssessmentError, CartridgeVerdict, KnownImageFingerprint, NDS_OVERLAY_ENTRY_SIZE,
-    MAX_NDS_OVERLAY_TABLE_SIZE, NdsOverlayEntry, NitroFs, NitroFsError, OverlayProcessor,
-    Sha1Digest, Sha1Hasher, assess_platinum_image,
+    CartridgeAssessmentError, CartridgeVerdict, KnownImageFingerprint, MAX_NDS_OVERLAY_TABLE_SIZE,
+    NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NitroFs, NitroFsError, OverlayProcessor, Sha1Digest,
+    Sha1Hasher, assess_platinum_image,
 };
 
 const CACHE_FORMAT_VERSION: u32 = 2;
@@ -148,7 +148,10 @@ impl Display for CartridgeInstallError {
                 )
             }
             Self::ManifestTooLarge(size) => {
-                write!(formatter, "manifesto com {size} bytes excede o limite de {MAX_MANIFEST_BYTES} bytes")
+                write!(
+                    formatter,
+                    "manifesto com {size} bytes excede o limite de {MAX_MANIFEST_BYTES} bytes"
+                )
             }
             Self::TotalSizeOverflow => formatter.write_str("tamanho total da extração excede u64"),
         }
@@ -939,8 +942,8 @@ fn parse_manifest(text: &str) -> Result<CacheManifest, CartridgeInstallError> {
         let static_init_end = parse_u32(7, "static_init_end")?;
         let file_id = parse_u32(8, "file_id")?;
         let compressed_size = parse_u32(9, "compressed_size")?;
-        let flags = u8::try_from(parse_manifest_number(fields[10], "overlay_flags")?)
-            .map_err(|_| {
+        let flags =
+            u8::try_from(parse_manifest_number(fields[10], "overlay_flags")?).map_err(|_| {
                 CartridgeInstallError::InvalidExistingCache(
                     "flags fora do intervalo de byte no catálogo de overlays".to_owned(),
                 )
@@ -1336,9 +1339,8 @@ mod tests {
             fs::read(report.data_root.join("_fat/00003.bin")).expect("payload ARM7 preservado"),
             b"OVL7"
         );
-        let manifest = fs::read_to_string(
-            report.cache_directory.join("arkeon-data-cache.tsv")
-        ).expect("manifesto com catálogo");
+        let manifest = fs::read_to_string(report.cache_directory.join("arkeon-data-cache.tsv"))
+            .expect("manifesto com catálogo");
         assert!(manifest.contains("overlay_count\t2"));
         assert!(manifest.contains("overlay\tARM9\t5\t35651584\t4\t4\t0\t0\t2\t0\t0"));
         assert!(manifest.contains("overlay\tARM7\t9\t37224448\t4\t0\t0\t0\t3\t0\t0"));
@@ -1382,10 +1384,7 @@ mod tests {
         .expect("primeira extração");
         let manifest_path = first.cache_directory.join("arkeon-data-cache.tsv");
         let manifest = fs::read_to_string(&manifest_path).expect("manifesto");
-        let changed = manifest.replace(
-            "overlay\tARM9\t5\t35651584",
-            "overlay\tARM9\t6\t35651584",
-        );
+        let changed = manifest.replace("overlay\tARM9\t5\t35651584", "overlay\tARM9\t6\t35651584");
         assert_ne!(manifest, changed);
         fs::write(&manifest_path, changed).expect("alterar catálogo");
 
