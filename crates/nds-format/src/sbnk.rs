@@ -761,14 +761,14 @@ fn next_record_limit(
         .unwrap_or(section_end))
 }
 
-fn checked_instrument_slice<'a>(
-    input: &'a [u8],
+fn checked_instrument_slice(
+    input: &[u8],
     index: usize,
     offset: usize,
     limit: usize,
     section_end: usize,
     required: usize,
-) -> Result<&'a [u8], SbnkError> {
+) -> Result<&[u8], SbnkError> {
     let available = limit.saturating_sub(offset);
     if available < required {
         let offset_u16 = u16::try_from(offset).unwrap_or(u16::MAX);
