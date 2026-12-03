@@ -220,6 +220,41 @@ impl ModManager {
         Ok(mods)
     }
 
+    /// Monta no DataVfs todos os mods que permanecem habilitados no perfil.
+    ///
+    /// A varredura valida todas as entradas antes da primeira montagem. Se uma
+    /// raiz não puder ser montada, as raízes adicionadas por esta chamada são
+    /// removidas em ordem inversa, preservando as camadas que já estavam no VFS.
+    /// A ordem inicial é determinística pelo ID; a prioridade do manifesto
+    /// continua sendo aplicada pelo próprio DataVfs.
+    pub fn mount_enabled(&self, vfs: &mut DataVfs) -> Result<usize, ModManagerError> {
+        let enabled = self
+            .scan()?
+            .into_iter()
+            .filter(|installed| installed.enabled)
+            .collect::<Vec<_>>();
+        let mut mounted = Vec::new();
+
+        for installed in enabled {
+            if let Err(primary) = vfs.add_mod_root(&installed.path) {
+                for path in mounted.iter().rev() {
+                    if let Err(rollback) = vfs.remove_mod_root(path) {
+                        return Err(ModManagerError::RollbackFailed {
+                            operation: "restaurar montagem dos mods do perfil",
+                            path: path.clone(),
+                            primary: primary.to_string(),
+                            rollback: rollback.to_string(),
+                        });
+                    }
+                }
+                return Err(ModManagerError::DataVfs(primary));
+            }
+            mounted.push(installed.path);
+        }
+
+        Ok(mounted.len())
+    }
+
     /// Importa o conteúdo de uma pasta para o perfil, inicialmente desativado.
     ///
     /// A pasta é copiada para .staging, comparada recursivamente com a origem,
@@ -646,6 +681,77 @@ mod tests {
             manager.set_enabled("missing", true, &mut vfs),
             Err(ModManagerError::ModNotFound(_))
         ));
+    }
+
+    #[test]
+    fn reopens_profile_and_mounts_mods_that_remained_enabled() {
+        let profile = TestRoot::new("profile-reopen");
+        let source = TestRoot::new("source-reopen");
+        source.write("arkeon.mod", b"name = Persistent\n");
+        source.write("a/0/0/0", b"persisted-override");
+
+        {
+            let manager = ModManager::open(profile.path()).unwrap();
+            let mut initial_vfs = DataVfs::empty();
+            manager
+                .install_from_folder(source.path(), "persistent")
+                .unwrap();
+            manager
+                .set_enabled("persistent", true, &mut initial_vfs)
+                .unwrap();
+        }
+
+        let reopened = ModManager::open(profile.path()).unwrap();
+        let mut new_vfs = DataVfs::empty();
+        assert_eq!(reopened.mount_enabled(&mut new_vfs).unwrap(), 1);
+        assert_eq!(
+            read_all(new_vfs.open_file("a/0/0/0").unwrap().unwrap()),
+            b"persisted-override"
+        );
+        assert!(reopened.scan().unwrap()[0].enabled);
+    }
+
+    #[test]
+    fn enabled_mount_rolls_back_only_roots_added_by_a_failed_call() {
+        let profile = TestRoot::new("profile-mount-rollback");
+        let first_source = TestRoot::new("source-mount-first");
+        let second_source = TestRoot::new("source-mount-second");
+        first_source.write("arkeon.mod", b"name = First\n");
+        second_source.write("arkeon.mod", b"name = Second\n");
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let mut seed_vfs = DataVfs::empty();
+        manager
+            .install_from_folder(first_source.path(), "a-first")
+            .unwrap();
+        manager
+            .install_from_folder(second_source.path(), "b-second")
+            .unwrap();
+        manager
+            .set_enabled("a-first", true, &mut seed_vfs)
+            .unwrap();
+        manager
+            .set_enabled("b-second", true, &mut seed_vfs)
+            .unwrap();
+        drop(seed_vfs);
+
+        let enabled = manager.scan().unwrap();
+        let second = enabled.iter().find(|item| item.id == "b-second").unwrap();
+        let mut partially_preloaded_vfs = DataVfs::empty();
+        partially_preloaded_vfs
+            .add_mod_root(&second.path)
+            .unwrap();
+
+        assert!(matches!(
+            manager.mount_enabled(&mut partially_preloaded_vfs),
+            Err(ModManagerError::DataVfs(DataVfsError::DuplicateModRoot(_)))
+        ));
+        // "a-first" was rolled back; the pre-existing "b-second" stays mounted.
+        assert_eq!(partially_preloaded_vfs.mod_count(), 1);
+        assert_eq!(
+            partially_preloaded_vfs.mods_in_load_order(),
+            vec![("Second".to_owned(), 0)]
+        );
     }
 
     #[test]
