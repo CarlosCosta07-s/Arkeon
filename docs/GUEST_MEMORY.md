@@ -1,30 +1,33 @@
-# Guest memory map
+# Memória guest e propriedade por sessão
 
 ## Objetivo
 
-O Arkeon executa componentes do jogo em um processo host de 64 bits, mas várias estruturas NitroSDK carregam endereços guest de 32 bits. Esses valores não podem ser reinterpretados como ponteiros nativos. O mapa guest fornece uma tradução delimitada entre um endereço do jogo e um backing host emprestado, sem expor ponteiros.
+O Arkeon representa endereços de 32 bits do Nintendo DS sem reinterpretá-los como ponteiros host. O mapa traduz intervalos guest para backing de bytes validado, sem expor endereços nativos e sem permitir leituras/escritas que atravessem limites de região.
 
-## Implementação
+## Mapa de regiões
 
-O módulo `arkeon_engine::guest_memory` contém:
+O módulo arkeon_engine::guest_memory contém:
 
-- `GuestAddress`: valor de endereço guest u32;
-- `GuestAddressRange`: intervalo semiaberto validado, cujo limite final pode ser exatamente `0x1_0000_0000`;
-- `GuestMemoryRegionId`: identidade opaca e monotônica de uma região;
-- `GuestMemoryMap`: mapa ordenado de regiões não sobrepostas, cada uma respaldada por uma fatia mutável emprestada.
+- GuestAddress: endereço guest u32;
+- GuestAddressRange: intervalo semiaberto validado, podendo terminar exatamente em 2^32;
+- GuestMemoryRegionId: identidade opaca e monotônica;
+- GuestMemoryMap: mapa ordenado de regiões não sobrepostas, com backings emprestados ou próprios;
+- GuestMemorySession: memória pertencente a uma sessão, com backings próprios, alocação zerada e limites explícitos.
 
-`map_region` rejeita backing vazio, overflow do espaço de 32 bits e regiões sobrepostas. `read` e `write` validam o intervalo inteiro antes de copiar bytes; uma operação não pode cruzar a fronteira de uma região, ainda que duas regiões estejam adjacentes. `read_u16_le`, `read_u32_le`, `write_u16_le` e `write_u32_le` fornecem acesso little-endian para campos wire sem expor referências ou ponteiros ao backing. O mapa não exige alinhamento artificial para a cópia de bytes; a validação de alinhamento de estruturas pertence ao consumidor ABI. O backing permanece emprestado enquanto o mapa existir.
+map_region mantém o contrato de empréstimo anterior. map_owned_region transfere um Vec para o mapa; allocate_owned_region cria um backing zerado. unmap_region devolve somente backings emprestados, enquanto unmap_owned_region devolve somente vetores próprios. Isso evita confundir lifetimes de slices emprestadas com propriedade de memória da sessão.
 
-## Segurança e limites atuais
+GuestMemorySession exige limites de bytes totais e por região na construção. allocate_region valida o endereço guest, rejeita regiões sobrepostas, aplica os dois limites e só atualiza o contador depois que a alocação e o registro terminam. release_region devolve o vetor e atualiza a contabilidade. Ao descartar a sessão, todos os vetores que ainda estiverem mapeados são liberados pelo Rust.
 
-O mapa não converte `GuestAddress` em ponteiro host, não usa `unsafe`, não cria memória guest e não escolhe por conta própria as regiões de Main RAM, MainEx, ITCM, DTCM ou VRAM. O bootstrap futuro precisa registrar backing real do runtime e manter sua sincronização.
+As leituras e escritas de bytes e palavras little-endian são feitas sobre a mesma memória tanto para backings próprios quanto emprestados. Cada acesso precisa caber integralmente em uma região; mesmo regiões adjacentes não são fundidas implicitamente.
 
-O módulo `arkeon_engine::guest_archive` usa o mapa para ler/gravar o wire `FsArchiveWire` definido em `arkeon-pokeplatinum`. Ele valida alinhamento de quatro bytes e a extensão inteira de 0x5C bytes antes de acessar a região. A codificação little-endian do wire mantém tokens u32 opacos e rejeita buffers truncados. Os testes usam apenas backing sintético.
+## Limites e segurança
 
-Esta entrega é uma primitiva segura e testável para a futura borda C de `FSArchive`/`FSFile`; não conecta ainda a memória do guest ao `NitroFsArchiveSession`, não instancia/registra o archive `rom`, não executa callbacks e não exporta símbolos NitroSDK. A estrutura e os offsets de `FSArchive` foram comparados ao header do perfil SDK fixado no código-fonte; a compilação opcional do probe externo ainda deve ser executada com o checkout local fixado antes de declarar comparação de ABI externa concluída.
+A sessão não escolhe um mapa físico completo do DS. Ainda não define capacidades de Main RAM/MainEx, ITCM/DTCM, WRAM, VRAM, paleta, OAM ou registradores. Esses intervalos só deverão ser declarados quando o perfil de memória de Platinum e os callsites integrados estiverem auditados.
+
+A memória própria é backing de dados, não uma região executável. O mapa não converte endereços guest em ponteiros host, não executa bytes ARM, não invoca callbacks e não implementa cache de instruções ou DMA. Nenhuma permissão de execução é concedida.
+
+O módulo guest_archive usa o mapa para acessar o wire FsArchiveWire; o NitroFsGuestContext também compõe a sessão NitroFS e o mapa guest emprestado existente. O novo GuestMemorySession oferece o armazenamento com propriedade para a futura memória persistente do jogo e para overlays de dados, mas ainda não substitui o bootstrap NitroSDK nem o wire ABI C.
 
 ## Testes sintéticos
 
-Os testes cobrem leitura/escrita em offsets, identidade/intervalo mapeado, rejeição de sobreposição, endereço não mapeado, acesso que cruza o limite entre regiões adjacentes, overflow no topo de u32, acesso de comprimento zero no limite exclusivo de uma região e leitura/escrita de palavras little-endian.
-
-Nenhuma ROM, firmware ou dado extraído do jogo é usado.
+Os testes cobrem limites de leitura/escrita, little-endian, regiões adjacentes, overflow de u32, backings emprestados e próprios, inicialização zerada, limites por região/totais, sobreposição, liberação e contabilização. Nenhuma ROM, firmware ou dado extraído é necessário.

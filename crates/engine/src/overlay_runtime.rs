@@ -12,6 +12,7 @@ use arkeon_cartridge::{NdsOverlayEntry, NdsOverlayStagedImage, OverlayProcessor}
 
 use crate::guest_memory::{
     GuestAddress, GuestAddressRange, GuestMemoryError, GuestMemoryMap, GuestMemoryRegionId,
+    GuestMemorySession,
 };
 
 /// Falhas ao ligar uma imagem de overlay ao backing de memória guest.
@@ -183,7 +184,7 @@ impl OverlayMemoryBinding {
     pub fn static_init_offsets(&self) -> Option<Range<u32>> {
         self.static_init_offsets.clone()
     }
-    /// Desmapeia a região e devolve o backing ao proprietário.
+    /// Desmapeia um backing emprestado e o devolve ao proprietário.
     pub fn unmap<'a>(
         self,
         memory: &mut GuestMemoryMap<'a>,
@@ -200,6 +201,22 @@ impl OverlayMemoryBinding {
                 processor: self.processor,
                 overlay_id: self.overlay_id,
             })
+    }
+
+    /// Libera um backing próprio de sessão e devolve o vetor ao chamador.
+    pub fn unmap_from_session(
+        self,
+        memory: &mut GuestMemorySession,
+    ) -> Result<Vec<u8>, OverlayRuntimeError> {
+        if memory.region_range(self.region_id) != Some(self.guest_range) {
+            return Err(OverlayRuntimeError::RegionNotMapped {
+                processor: self.processor,
+                overlay_id: self.overlay_id,
+            });
+        }
+        memory
+            .release_region(self.region_id)
+            .map_err(OverlayRuntimeError::GuestMemory)
     }
 }
 
@@ -234,11 +251,25 @@ pub fn map_staged_overlay<'a>(
     map_prepared_overlay(memory, backing, prepared)
 }
 
-fn map_prepared_overlay<'a>(
-    memory: &mut GuestMemoryMap<'a>,
-    backing: &'a mut [u8],
-    prepared: PreparedOverlay<'_>,
+/// Mapeia imagem + BSS usando armazenamento próprio e limites de uma sessão.
+pub fn map_staged_overlay_in_session(
+    memory: &mut GuestMemorySession,
+    staged: &NdsOverlayStagedImage,
 ) -> Result<OverlayMemoryBinding, OverlayRuntimeError> {
+    let prepared = PreparedOverlay {
+        processor: staged.processor(),
+        entry: *staged.entry(),
+        bytes: staged.bytes(),
+        bss_offset: staged.bss_offset(),
+        static_init_offsets: staged.static_init_offsets(),
+        authentication_required: staged.requires_authentication(),
+    };
+    map_prepared_overlay_in_session(memory, prepared)
+}
+
+fn validate_prepared_overlay(
+    prepared: &PreparedOverlay<'_>,
+) -> Result<(GuestAddress, GuestAddressRange, usize), OverlayRuntimeError> {
     let overlay_id = prepared.entry.id;
     if prepared.authentication_required || prepared.entry.requires_authentication() {
         return Err(OverlayRuntimeError::AuthenticationRequired {
@@ -253,13 +284,6 @@ fn map_prepared_overlay<'a>(
             overlay_id,
             expected: total_size,
             actual: prepared.bytes.len(),
-        });
-    }
-    if backing.len() != total_size {
-        return Err(OverlayRuntimeError::BackingSizeMismatch {
-            overlay_id,
-            expected: total_size,
-            actual: backing.len(),
         });
     }
     let total_size_u32 = u32::try_from(total_size)
@@ -297,6 +321,23 @@ fn map_prepared_overlay<'a>(
     }
     let guest_start = GuestAddress::new(prepared.entry.ram_address);
     let guest_range = GuestAddressRange::new(guest_start, total_size)?;
+    Ok((guest_start, guest_range, total_size))
+}
+
+fn map_prepared_overlay<'a>(
+    memory: &mut GuestMemoryMap<'a>,
+    backing: &'a mut [u8],
+    prepared: PreparedOverlay<'_>,
+) -> Result<OverlayMemoryBinding, OverlayRuntimeError> {
+    let overlay_id = prepared.entry.id;
+    let (guest_start, guest_range, total_size) = validate_prepared_overlay(&prepared)?;
+    if backing.len() != total_size {
+        return Err(OverlayRuntimeError::BackingSizeMismatch {
+            overlay_id,
+            expected: total_size,
+            actual: backing.len(),
+        });
+    }
     let region_id = memory.map_region(guest_start, backing)?;
     if let Err(error) = memory.write(guest_start, prepared.bytes) {
         let _ = memory.unmap_region(region_id);
@@ -311,10 +352,32 @@ fn map_prepared_overlay<'a>(
     })
 }
 
+fn map_prepared_overlay_in_session(
+    memory: &mut GuestMemorySession,
+    prepared: PreparedOverlay<'_>,
+) -> Result<OverlayMemoryBinding, OverlayRuntimeError> {
+    let (guest_start, guest_range, total_size) = validate_prepared_overlay(&prepared)?;
+    let region_id = memory.allocate_region(guest_start, total_size)?;
+    if let Err(error) = memory.write(guest_start, prepared.bytes) {
+        let _ = memory.release_region(region_id);
+        return Err(OverlayRuntimeError::GuestMemory(error));
+    }
+    Ok(OverlayMemoryBinding {
+        processor: prepared.processor,
+        overlay_id: prepared.entry.id,
+        guest_range,
+        region_id,
+        static_init_offsets: prepared.static_init_offsets,
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{OverlayRuntimeError, PreparedOverlay, map_prepared_overlay};
-    use crate::guest_memory::{GuestAddress, GuestMemoryMap};
+    use super::{
+        OverlayRuntimeError, PreparedOverlay, map_prepared_overlay,
+        map_prepared_overlay_in_session,
+    };
+    use crate::guest_memory::{GuestAddress, GuestMemoryMap, GuestMemorySession};
     use arkeon_cartridge::{NdsOverlayEntry, OverlayProcessor};
 
     fn entry(flags: u8) -> NdsOverlayEntry {
@@ -369,6 +432,52 @@ mod tests {
         let returned = binding.unmap(&mut memory).expect("desmapear overlay");
         assert_eq!(returned, expected);
         assert_eq!(memory.region_count(), 0);
+    }
+
+    #[test]
+    fn session_mapping_owns_overlay_bytes_until_binding_is_released() {
+        let expected = [1_u8, 2, 3, 4, 0, 0, 0, 0];
+        let mut session = GuestMemorySession::new(32, 16);
+        let binding = map_prepared_overlay_in_session(
+            &mut session,
+            prepared(&expected, Some(0..4), false),
+        )
+        .expect("mapear overlay na memória da sessão");
+
+        assert_eq!(session.allocated_bytes(), expected.len());
+        assert_eq!(session.region_count(), 1);
+        let mut observed = [0_u8; 8];
+        session
+            .read(GuestAddress::new(0x0200_1000), &mut observed)
+            .expect("ler overlay residente");
+        assert_eq!(observed, expected);
+
+        let returned = binding
+            .unmap_from_session(&mut session)
+            .expect("liberar overlay da sessão");
+        assert_eq!(returned, expected);
+        assert_eq!(session.allocated_bytes(), 0);
+        assert_eq!(session.region_count(), 0);
+    }
+
+    #[test]
+    fn session_limits_reject_overlay_before_allocating_any_bytes() {
+        let expected = [1_u8, 2, 3, 4, 0, 0, 0, 0];
+        let mut session = GuestMemorySession::new(4, 4);
+        assert!(matches!(
+            map_prepared_overlay_in_session(
+                &mut session,
+                prepared(&expected, None, false),
+            ),
+            Err(OverlayRuntimeError::GuestMemory(
+                crate::guest_memory::GuestMemoryError::RegionTooLarge {
+                    requested: 8,
+                    maximum: 4
+                }
+            ))
+        ));
+        assert_eq!(session.allocated_bytes(), 0);
+        assert_eq!(session.region_count(), 0);
     }
 
     #[test]

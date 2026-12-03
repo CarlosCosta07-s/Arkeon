@@ -133,8 +133,29 @@ pub enum GuestMemoryError {
         /// Nova região solicitada.
         requested: GuestAddressRange,
     },
-    /// Não foi possível reservar espaço para registrar a região.
+    /// Não foi possível reservar espaço para registrar a região ou seu backing.
     AllocationFailed,
+    /// A região solicitada excede o limite por-região da sessão.
+    RegionTooLarge {
+        /// Quantidade de bytes solicitada.
+        requested: usize,
+        /// Limite máximo para uma única região.
+        maximum: usize,
+    },
+    /// A sessão não possui capacidade livre suficiente.
+    SessionCapacityExceeded {
+        /// Quantidade de bytes da nova região.
+        requested: usize,
+        /// Quantidade de bytes já alocada.
+        allocated: usize,
+        /// Capacidade total da sessão.
+        maximum: usize,
+    },
+    /// O identificador de região não existe nesta memória.
+    UnknownRegionId {
+        /// Identificador que não foi encontrado.
+        region_id: u64,
+    },
     /// O identificador monotônico de regiões se esgotou.
     RegionIdExhausted,
     /// O endereço/intervalo não pertence a nenhuma região mapeada.
@@ -170,7 +191,25 @@ impl Display for GuestMemoryError {
                 "região guest {requested} sobrepõe região já mapeada {existing}"
             ),
             Self::AllocationFailed => {
-                formatter.write_str("não foi possível registrar a região de memória guest")
+                formatter.write_str("não foi possível reservar memória guest")
+            }
+            Self::RegionTooLarge {
+                requested,
+                maximum,
+            } => write!(
+                formatter,
+                "região guest solicita {requested} bytes; limite por região {maximum}"
+            ),
+            Self::SessionCapacityExceeded {
+                requested,
+                allocated,
+                maximum,
+            } => write!(
+                formatter,
+                "sessão guest solicita mais {requested} bytes com {allocated}/{maximum} já alocados"
+            ),
+            Self::UnknownRegionId { region_id } => {
+                write!(formatter, "ID de região guest desconhecido: {region_id}")
             }
             Self::RegionIdExhausted => {
                 formatter.write_str("identificadores de regiões guest esgotados")
@@ -191,13 +230,42 @@ impl Display for GuestMemoryError {
 
 impl Error for GuestMemoryError {}
 
+enum GuestMemoryBacking<'a> {
+    Borrowed(&'a mut [u8]),
+    Owned(Vec<u8>),
+}
+
+impl GuestMemoryBacking<'_> {
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Borrowed(bytes) => bytes,
+            Self::Owned(bytes) => bytes,
+        }
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [u8] {
+        match self {
+            Self::Borrowed(bytes) => bytes,
+            Self::Owned(bytes) => bytes,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.as_slice().len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.as_slice().is_empty()
+    }
+}
+
 struct GuestMemoryRegion<'a> {
     id: GuestMemoryRegionId,
     range: GuestAddressRange,
-    bytes: &'a mut [u8],
+    bytes: GuestMemoryBacking<'a>,
 }
 
-/// Mapa temporário de endereços guest para backing emprestado do host.
+/// Mapa de endereços guest com backings emprestados ou de propriedade do mapa.
 ///
 /// As regiões não assumem uma disposição fixa de RAM, VRAM ou arenas. O
 /// bootstrap registra somente as regiões realmente pertencentes ao processo
@@ -234,6 +302,72 @@ impl<'a> GuestMemoryMap<'a> {
         guest_start: GuestAddress,
         backing: &'a mut [u8],
     ) -> Result<GuestMemoryRegionId, GuestMemoryError> {
+        self.insert_region(guest_start, GuestMemoryBacking::Borrowed(backing))
+    }
+
+    /// Associa uma região cujo armazenamento pertence ao próprio mapa.
+    ///
+    /// A região permanece alocada até unmap_owned_region ou o descarte do mapa.
+    /// O vetor é mantido como dados, sem expor ponteiros nativos ao chamador.
+    pub fn map_owned_region(
+        &mut self,
+        guest_start: GuestAddress,
+        backing: Vec<u8>,
+    ) -> Result<GuestMemoryRegionId, GuestMemoryError> {
+        self.insert_region(guest_start, GuestMemoryBacking::Owned(backing))
+    }
+
+    /// Aloca uma região própria zerada no endereço guest informado.
+    pub fn allocate_owned_region(
+        &mut self,
+        guest_start: GuestAddress,
+        length: usize,
+    ) -> Result<GuestMemoryRegionId, GuestMemoryError> {
+        if length == 0 {
+            return Err(GuestMemoryError::EmptyRegion);
+        }
+        let _ = GuestAddressRange::new(guest_start, length)?;
+        let mut backing = Vec::new();
+        backing
+            .try_reserve_exact(length)
+            .map_err(|_| GuestMemoryError::AllocationFailed)?;
+        backing.resize(length, 0);
+        self.map_owned_region(guest_start, backing)
+    }
+
+    /// Remove uma região emprestada e devolve o backing ao proprietário.
+    ///
+    /// Retorna None se o ID não existir ou identificar uma região própria.
+    pub fn unmap_region(&mut self, id: GuestMemoryRegionId) -> Option<&'a mut [u8]> {
+        let index = self.regions.iter().position(|region| region.id == id)?;
+        if !matches!(&self.regions[index].bytes, GuestMemoryBacking::Borrowed(_)) {
+            return None;
+        }
+        match self.regions.remove(index).bytes {
+            GuestMemoryBacking::Borrowed(bytes) => Some(bytes),
+            GuestMemoryBacking::Owned(_) => None,
+        }
+    }
+
+    /// Remove uma região própria e devolve seu vetor ao proprietário.
+    ///
+    /// Retorna None se o ID não existir ou identificar uma região emprestada.
+    pub fn unmap_owned_region(&mut self, id: GuestMemoryRegionId) -> Option<Vec<u8>> {
+        let index = self.regions.iter().position(|region| region.id == id)?;
+        if !matches!(&self.regions[index].bytes, GuestMemoryBacking::Owned(_)) {
+            return None;
+        }
+        match self.regions.remove(index).bytes {
+            GuestMemoryBacking::Owned(bytes) => Some(bytes),
+            GuestMemoryBacking::Borrowed(_) => None,
+        }
+    }
+
+    fn insert_region(
+        &mut self,
+        guest_start: GuestAddress,
+        backing: GuestMemoryBacking<'a>,
+    ) -> Result<GuestMemoryRegionId, GuestMemoryError> {
         if backing.is_empty() {
             return Err(GuestMemoryError::EmptyRegion);
         }
@@ -267,16 +401,6 @@ impl<'a> GuestMemoryMap<'a> {
             .partition_point(|existing| existing.range.start < guest_start);
         self.regions.insert(insertion, region);
         Ok(GuestMemoryRegionId(id))
-    }
-
-    /// Remove uma região e devolve o backing ao proprietário.
-    ///
-    /// O ID precisa pertencer a este mapa. A fatia retornada mantém o mesmo
-    /// lifetime emprestado usado em map_region, permitindo reutilizar ou
-    /// liberar o armazenamento sem expor ponteiros guest.
-    pub fn unmap_region(&mut self, id: GuestMemoryRegionId) -> Option<&'a mut [u8]> {
-        let index = self.regions.iter().position(|region| region.id == id)?;
-        Some(self.regions.remove(index).bytes)
     }
     /// Quantidade de regiões atualmente mapeadas.
     #[must_use]
@@ -314,7 +438,7 @@ impl<'a> GuestMemoryMap<'a> {
                 length: range.len(),
             },
         )?;
-        destination.copy_from_slice(&region.bytes[offset..end]);
+        destination.copy_from_slice(&region.bytes.as_slice()[offset..end]);
         Ok(())
     }
 
@@ -372,7 +496,7 @@ impl<'a> GuestMemoryMap<'a> {
                     start: guest_address,
                     length: range.len(),
                 })?;
-        region.bytes[offset..end].copy_from_slice(source);
+        region.bytes.as_mut_slice()[offset..end].copy_from_slice(source);
         Ok(())
     }
 
@@ -404,9 +528,258 @@ impl<'a> GuestMemoryMap<'a> {
     }
 }
 
+
+/// Limites explícitos de uma memória guest pertencente a uma sessão.
+pub struct GuestMemorySession {
+    memory: GuestMemoryMap<'static>,
+    allocated_bytes: usize,
+    maximum_total_bytes: usize,
+    maximum_region_bytes: usize,
+}
+
+impl GuestMemorySession {
+    /// Cria uma sessão vazia com limites totais e por região definidos pelo host.
+    ///
+    /// Os limites são obrigatórios para que uma imagem de cartucho ou metadado
+    /// malformado não possa provocar alocação sem teto. Nenhum mapa físico fixo
+    /// de Main RAM, MainEx, VRAM ou registradores é presumido aqui.
+    #[must_use]
+    pub const fn new(maximum_total_bytes: usize, maximum_region_bytes: usize) -> Self {
+        Self {
+            memory: GuestMemoryMap::new(),
+            allocated_bytes: 0,
+            maximum_total_bytes,
+            maximum_region_bytes,
+        }
+    }
+
+    /// Aloca uma região guest própria, zerada e pertencente a esta sessão.
+    pub fn allocate_region(
+        &mut self,
+        guest_start: GuestAddress,
+        length: usize,
+    ) -> Result<GuestMemoryRegionId, GuestMemoryError> {
+        if length == 0 {
+            return Err(GuestMemoryError::EmptyRegion);
+        }
+        if length > self.maximum_region_bytes {
+            return Err(GuestMemoryError::RegionTooLarge {
+                requested: length,
+                maximum: self.maximum_region_bytes,
+            });
+        }
+        let next_total = self
+            .allocated_bytes
+            .checked_add(length)
+            .ok_or(GuestMemoryError::SessionCapacityExceeded {
+                requested: length,
+                allocated: self.allocated_bytes,
+                maximum: self.maximum_total_bytes,
+            })?;
+        if next_total > self.maximum_total_bytes {
+            return Err(GuestMemoryError::SessionCapacityExceeded {
+                requested: length,
+                allocated: self.allocated_bytes,
+                maximum: self.maximum_total_bytes,
+            });
+        }
+
+        let region_id = self.memory.allocate_owned_region(guest_start, length)?;
+        self.allocated_bytes = next_total;
+        Ok(region_id)
+    }
+
+    /// Remove uma região pertencente à sessão e devolve seu armazenamento.
+    pub fn release_region(
+        &mut self,
+        region_id: GuestMemoryRegionId,
+    ) -> Result<Vec<u8>, GuestMemoryError> {
+        let range = self
+            .memory
+            .region_range(region_id)
+            .ok_or(GuestMemoryError::UnknownRegionId {
+                region_id: region_id.get(),
+            })?;
+        let size = usize::try_from(range.len()).map_err(|_| {
+            GuestMemoryError::AddressRangeOverflow {
+                start: range.start(),
+                length: range.len(),
+            }
+        })?;
+        let backing = self
+            .memory
+            .unmap_owned_region(region_id)
+            .ok_or(GuestMemoryError::UnknownRegionId {
+                region_id: region_id.get(),
+            })?;
+        debug_assert!(self.allocated_bytes >= size);
+        self.allocated_bytes -= size;
+        Ok(backing)
+    }
+
+    /// Copia bytes de uma região guest da sessão para o chamador.
+    pub fn read(
+        &self,
+        guest_address: GuestAddress,
+        destination: &mut [u8],
+    ) -> Result<(), GuestMemoryError> {
+        self.memory.read(guest_address, destination)
+    }
+
+    /// Copia bytes do chamador para uma região guest da sessão.
+    pub fn write(
+        &mut self,
+        guest_address: GuestAddress,
+        source: &[u8],
+    ) -> Result<(), GuestMemoryError> {
+        self.memory.write(guest_address, source)
+    }
+
+    /// Lê uma palavra little-endian de 16 bits.
+    pub fn read_u16_le(&self, guest_address: GuestAddress) -> Result<u16, GuestMemoryError> {
+        self.memory.read_u16_le(guest_address)
+    }
+
+    /// Lê uma palavra little-endian de 32 bits.
+    pub fn read_u32_le(&self, guest_address: GuestAddress) -> Result<u32, GuestMemoryError> {
+        self.memory.read_u32_le(guest_address)
+    }
+
+    /// Escreve uma palavra little-endian de 16 bits.
+    pub fn write_u16_le(
+        &mut self,
+        guest_address: GuestAddress,
+        value: u16,
+    ) -> Result<(), GuestMemoryError> {
+        self.memory.write_u16_le(guest_address, value)
+    }
+
+    /// Escreve uma palavra little-endian de 32 bits.
+    pub fn write_u32_le(
+        &mut self,
+        guest_address: GuestAddress,
+        value: u32,
+    ) -> Result<(), GuestMemoryError> {
+        self.memory.write_u32_le(guest_address, value)
+    }
+
+    /// Retorna o intervalo guest da região informada.
+    #[must_use]
+    pub fn region_range(&self, region_id: GuestMemoryRegionId) -> Option<GuestAddressRange> {
+        self.memory.region_range(region_id)
+    }
+
+    /// Quantidade de regiões guest alocadas nesta sessão.
+    #[must_use]
+    pub fn region_count(&self) -> usize {
+        self.memory.region_count()
+    }
+
+    /// Quantidade atual de bytes reservados pela sessão.
+    #[must_use]
+    pub const fn allocated_bytes(&self) -> usize {
+        self.allocated_bytes
+    }
+
+    /// Capacidade total configurada para a sessão.
+    #[must_use]
+    pub const fn maximum_total_bytes(&self) -> usize {
+        self.maximum_total_bytes
+    }
+
+    /// Capacidade máxima configurada para uma única região.
+    #[must_use]
+    pub const fn maximum_region_bytes(&self) -> usize {
+        self.maximum_region_bytes
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{GuestAddress, GuestAddressRange, GuestMemoryError, GuestMemoryMap};
+    use super::{
+        GuestAddress, GuestAddressRange, GuestMemoryError, GuestMemoryMap, GuestMemoryRegionId,
+        GuestMemorySession,
+    };
+
+    #[test]
+    fn session_owns_zeroed_regions_and_tracks_release_capacity() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let id = session
+            .allocate_region(GuestAddress::new(0x0200_3000), 12)
+            .expect("alocar região própria");
+
+        assert_eq!(session.region_count(), 1);
+        assert_eq!(session.allocated_bytes(), 12);
+        assert_eq!(
+            session.region_range(id).map(GuestAddressRange::len),
+            Some(12)
+        );
+
+        let mut zeroed = [0xFF_u8; 12];
+        session
+            .read(GuestAddress::new(0x0200_3000), &mut zeroed)
+            .expect("ler região zerada");
+        assert_eq!(zeroed, [0; 12]);
+
+        session
+            .write_u32_le(GuestAddress::new(0x0200_3004), 0xA1B2_C3D4)
+            .expect("escrever palavra na sessão");
+        assert_eq!(
+            session.read_u32_le(GuestAddress::new(0x0200_3004)),
+            Ok(0xA1B2_C3D4)
+        );
+
+        let backing = session.release_region(id).expect("liberar região");
+        assert_eq!(backing.len(), 12);
+        assert_eq!(&backing[4..8], &[0xD4, 0xC3, 0xB2, 0xA1]);
+        assert_eq!(session.region_count(), 0);
+        assert_eq!(session.allocated_bytes(), 0);
+    }
+
+    #[test]
+    fn session_enforces_per_region_and_total_memory_limits() {
+        let mut session = GuestMemorySession::new(12, 8);
+        assert_eq!(
+            session.allocate_region(GuestAddress::new(0x0200_4000), 9),
+            Err(GuestMemoryError::RegionTooLarge {
+                requested: 9,
+                maximum: 8,
+            })
+        );
+
+        let _first = session
+            .allocate_region(GuestAddress::new(0x0200_4000), 8)
+            .expect("alocar dentro do limite");
+        assert_eq!(
+            session.allocate_region(GuestAddress::new(0x0200_4010), 8),
+            Err(GuestMemoryError::SessionCapacityExceeded {
+                requested: 8,
+                allocated: 8,
+                maximum: 12,
+            })
+        );
+        assert_eq!(session.allocated_bytes(), 8);
+        assert_eq!(session.region_count(), 1);
+    }
+
+    #[test]
+    fn session_rejects_overlap_and_unknown_release_without_changing_accounting() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let id = session
+            .allocate_region(GuestAddress::new(0x0200_5000), 8)
+            .expect("alocar primeira região");
+        assert!(matches!(
+            session.allocate_region(GuestAddress::new(0x0200_5004), 8),
+            Err(GuestMemoryError::OverlappingRegions { .. })
+        ));
+        assert_eq!(
+            session.release_region(GuestMemoryRegionId(u64::MAX)),
+            Err(GuestMemoryError::UnknownRegionId { region_id: u64::MAX })
+        );
+        assert_eq!(session.allocated_bytes(), 8);
+        assert_eq!(session.region_count(), 1);
+        let _ = session.release_region(id).expect("liberar região conhecida");
+    }
 
     #[test]
     fn reads_and_writes_only_inside_registered_guest_region() {
