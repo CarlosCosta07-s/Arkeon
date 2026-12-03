@@ -473,6 +473,62 @@ mod tests {
     }
 
     #[test]
+    fn session_keeps_arm9_and_arm7_overlays_isolated_at_same_address() {
+        let arm9_bytes = [1_u8, 2, 3, 4, 0, 0, 0, 0];
+        let arm7_bytes = [5_u8, 6, 7, 8, 0, 0, 0, 0];
+        let arm9 = prepared(&arm9_bytes, None, false);
+        let mut arm7 = prepared(&arm7_bytes, None, false);
+        arm7.processor = OverlayProcessor::Arm7;
+
+        let mut session = GuestMemorySession::new(32, 16);
+        let arm9_binding = map_prepared_overlay_in_session(&mut session, arm9)
+            .expect("mapear overlay ARM9");
+        let arm7_binding = map_prepared_overlay_in_session(&mut session, arm7)
+            .expect("mapear overlay ARM7");
+
+        assert_eq!(arm9_binding.guest_range(), arm7_binding.guest_range());
+        assert_eq!(arm9_binding.region_id(), arm7_binding.region_id());
+        assert_eq!(session.allocated_bytes(), 16);
+        assert_eq!(session.region_count(), 2);
+
+        let address = GuestAddress::new(0x0200_1000);
+        let mut observed_arm9 = [0_u8; 8];
+        let mut observed_arm7 = [0_u8; 8];
+        session
+            .read(GuestMemoryDomain::Arm9, address, &mut observed_arm9)
+            .expect("ler overlay ARM9");
+        session
+            .read(GuestMemoryDomain::Arm7, address, &mut observed_arm7)
+            .expect("ler overlay ARM7");
+        assert_eq!(observed_arm9, arm9_bytes);
+        assert_eq!(observed_arm7, arm7_bytes);
+
+        let returned_arm7 = arm7_binding
+            .unmap_from_session(&mut session)
+            .expect("liberar overlay ARM7");
+        assert_eq!(returned_arm7, arm7_bytes);
+        assert_eq!(session.allocated_bytes(), 8);
+        assert_eq!(session.region_count(), 1);
+
+        let mut remaining_arm9 = [0_u8; 8];
+        session
+            .read(GuestMemoryDomain::Arm9, address, &mut remaining_arm9)
+            .expect("ARM9 permanece residente após liberar ARM7");
+        assert_eq!(remaining_arm9, arm9_bytes);
+        assert!(matches!(
+            session.read(GuestMemoryDomain::Arm7, address, &mut observed_arm7),
+            Err(crate::guest_memory::GuestMemoryError::UnmappedRange { .. })
+        ));
+
+        let returned_arm9 = arm9_binding
+            .unmap_from_session(&mut session)
+            .expect("liberar overlay ARM9");
+        assert_eq!(returned_arm9, arm9_bytes);
+        assert_eq!(session.allocated_bytes(), 0);
+        assert_eq!(session.region_count(), 0);
+    }
+
+    #[test]
     fn session_limits_reject_overlay_before_allocating_any_bytes() {
         let expected = [1_u8, 2, 3, 4, 0, 0, 0, 0];
         let mut session = GuestMemorySession::new(4, 4);

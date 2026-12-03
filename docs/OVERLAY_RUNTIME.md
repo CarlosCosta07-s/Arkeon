@@ -31,4 +31,6 @@ Esta etapa é propriedade e residência de dados por sessão, não um loader exe
 - aplica relocations, permissões de execução, cache de instruções/dados, DMA ou sincronização de código;
 - implementa callbacks FS de carga/descarga, NitroMain, scheduler ou produtor de VBlank da plataforma.
 
+A suíte sintética também comprova a residência simultânea de overlays ARM9 e ARM7 no mesmo endereço numérico: ambos podem compartilhar o mesmo ID local de região, conservar bytes distintos e ser liberados independentemente sem afetar o outro processador.
+
 A presença de uma região de dados residente não significa que o overlay possa ser chamado. O próximo marco depende do perfil de memória Platinum auditado, da integração das fontes autorizadas de overlay compiladas para host e do ciclo de vida Nitro completo. O boot só será considerado iniciado depois que o fluxo real de NitroMain avançar por chamadas nativas verificadas e serviços host testados.
