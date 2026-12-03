@@ -98,11 +98,21 @@ pub enum VirtualKeyboardError {
     /// Limite precisa estar entre 1 e 64 caracteres.
     InvalidCharacterLimit(usize),
     /// O texto inicial excede o limite solicitado.
-    InitialTextExceedsLimit { actual: usize, maximum: usize },
+    InitialTextExceedsLimit {
+        /// Quantidade de caracteres do texto inicial.
+        actual: usize,
+        /// Limite máximo configurado para o campo.
+        maximum: usize,
+    },
     /// A entrada contém caractere de controle.
     ControlCharacter,
     /// Posição solicitada para o cursor ultrapassa o fim do texto.
-    CursorOutOfBounds { requested: usize, length: usize },
+    CursorOutOfBounds {
+        /// Posição solicitada em caracteres Unicode.
+        requested: usize,
+        /// Comprimento atual do texto em caracteres Unicode.
+        length: usize,
+    },
     /// O teclado já foi confirmado ou cancelado.
     Closed,
 }
