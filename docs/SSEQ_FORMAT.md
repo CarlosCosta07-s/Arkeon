@@ -8,7 +8,7 @@ Referências públicas de formato consultadas:
 
 - [NitroStudio2 — Sequences (.sseq)](https://gota7.github.io/NitroStudio2/specs/sequence.html), tabela de comandos e parâmetros.
 - [GBATEK — DS Sound Files (SSEQ)](https://archive.ph/Ws1cO), estrutura de eventos, valor banco/programa e offsets.
-- [Feshrine — Nintendo DS sound data](https://www.feshrine.net/hacking/doc/nds-sdat.php), notas, VL, controle de fluxo, offsets e temporização SSEQ (48 ticks por semínima; padrão de 120 BPM; faixa documentada de 1 a 240 BPM).
+- [Feshrine — Nintendo DS sound data](https://www.feshrine.net/hacking/doc/nds-sdat.php), notas, VL, controle de fluxo, parâmetros de envelope (0xD0–0xD3) e temporização SSEQ (48 ticks por semínima; padrão de 120 BPM; faixa documentada de 1 a 240 BPM).
 - [GBATEK — DS sound files](https://archive.ph/Ws1cO), temporização do player SSEQ e relógio baseado no timer ARM7.
 - [ndspy — soundSequence](https://ndspy.readthedocs.io/en/stable/_modules/ndspy/soundSequence.html), documentação da codificação VL, do comando 0x81 e do contêiner standalone.
 - [Eidos — Audio: the engine and the ARM7 sound driver](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md), revisão pública consultada em 03/12/2026, commit `acb9442b010298088b07dd46198e82e943a1cab2`.
@@ -52,7 +52,7 @@ Os destinos de `OpenTrack`, `Jump` e `Call` são mantidos como offsets de 24 bit
 | `0xFE` | máscara u16 | AllocateTracks |
 | `0xFF` | nenhum | End |
 
-A API preserva valores de parâmetros como números brutos e não aplica seus efeitos. O byte de velocidade das notas também é preservado integralmente; a interpretação de seus bits será consolidada com os requisitos do sequenciador.
+A API preserva valores de parâmetros como números brutos e não aplica seus efeitos na linha do tempo. Os campos Attack, Decay, Sustain e Release (0xD0–0xD3) são overrides de envelope por trilha; seus valores são armazenados nos eventos e não devem ser interpretados como frames ou milissegundos sem a tabela de conversão do driver. O byte de velocidade das notas também é preservado integralmente; a interpretação de seus bits será consolidada com os requisitos do sequenciador.
 
 ## Valores VL e limites
 
@@ -80,7 +80,7 @@ Os comandos `0xB0–0xB6` e `0xB8–0xBD` são reconhecidos estruturalmente e ex
 
 O parser estrutural continua sem executar comandos. A camada `SseqTimeline::run` agora inicia a trilha zero e produz eventos tipados para notas, seleção banco/programa e parâmetros. Ela mantém estado independente por trilha (tick, programa, volume, volume principal, pan, transpose e NoteWait), agenda até 16 trilhas pelo menor tick e usa o identificador da trilha como desempate. `OpenTrack` respeita a máscara `AllocateTracks`; saltos para frente são incondicionais, cada destino de salto para trás é seguido uma vez por trilha, e `Call`/`Return` usam uma pilha com profundidade limitada. Notas avançam o relógio pela duração quando NoteWait está ativo; `Wait` sempre avança. O limite de comandos e o limite de eventos são configuráveis por `SseqRunLimits`.
 
-A linha do tempo **não é ainda um mixer nem saída de áudio**. Ela trabalha em ticks, não em frames, mas as notas agora podem ser resolvidas pela API `SdatArchive::resolve_timeline_notes`: eventos sem seleção de banco explícita ou com seleção MIDI zero usam o BANK associado ao registro INFO SEQ e percorrem SBNK→WAVEARC→SWAR→SWAV; instrumentos PSG retornam descritores próprios. Seleções MIDI não zero são recusadas com erro explícito porque seu mapeamento para a tabela INFO BANK ainda não foi confirmado. A API preserva tick, trilha, velocidade, duração e parâmetros básicos para a futura criação de vozes. Operações/comparações de variáveis, LoopStart/LoopEnd, os opcodes 0xA0–0xA2, envelopes, Tie, modulação, portamento, seleção de canais por prioridade, SSAR e STRM ainda não são executados.
+A linha do tempo **não é ainda um mixer nem saída de áudio**. Ela trabalha em ticks, não em frames, mas as notas agora podem ser resolvidas pela API `SdatArchive::resolve_timeline_notes`: eventos sem seleção de banco explícita ou com seleção MIDI zero usam o BANK associado ao registro INFO SEQ e percorrem SBNK→WAVEARC→SWAR→SWAV; instrumentos PSG retornam descritores próprios. Seleções MIDI não zero são recusadas com erro explícito porque seu mapeamento para a tabela INFO BANK ainda não foi confirmado. A API preserva tick, trilha, velocidade, duração e parâmetros básicos para a futura criação de vozes. Operações/comparações de variáveis, LoopStart/LoopEnd, os opcodes 0xA0–0xA2, aplicação de overrides ADSR por trilha, Tie, modulação, portamento, seleção de canais por prioridade, SSAR e STRM ainda não são executados.
 
 ## Conversão de ticks em frames de áudio
 
@@ -113,4 +113,4 @@ Os testes do sequenciador cobrem seleção de banco/programa, agendamento de dua
 
 ## Próximas etapas
 
-A voz PCM mono com reamostragem linear já existe em SwavPcmVoice, e SseqFrameTimeline agora posiciona eventos e gates em frames sob um mapa global de andamento. Próximas etapas: consumir esses gates num envelope ADSR após validar as conversões dos parâmetros do SDK; implementar PSG square/noise; mixer de 16 canais com arbitragem/prioridade compatível com o DS; interface de saída headless; e integração separada com as chamadas ARM9/SND/ARM7 do jogo. Ainda será necessário confirmar as semânticas ausentes de variáveis/condicionais/loops e o mapeamento de seleções MIDI não zero. SSAR e STRM também permanecem pendentes.
+A voz PCM mono com reamostragem linear já existe em SwavPcmVoice; SseqFrameTimeline posiciona notas e key-offs em frames; e PcmAdsrEnvelope implementa um núcleo de envelope incremental com tempos em frames já resolvidos. Próximas etapas: derivar e validar a conversão dos parâmetros SBNK e dos overrides SSEQ por trilha; implementar PSG square/noise; mixer de 16 canais com arbitragem/prioridade compatível com o DS; interface de saída headless; e integração separada com as chamadas ARM9/SND/ARM7 do jogo. Ainda será necessário confirmar as semânticas ausentes de variáveis/condicionais/loops e o mapeamento de seleções MIDI não zero. SSAR e STRM também permanecem pendentes.

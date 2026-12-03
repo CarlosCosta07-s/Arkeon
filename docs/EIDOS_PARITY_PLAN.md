@@ -669,3 +669,16 @@ A consulta contínua foi atualizada para Project-Holon/eidos/main em `c70abfea17
 **Verificação sintética:** os testes cobrem o andamento padrão, mudança de tempo numa trilha enquanto outra nota está ativa, mudanças múltiplas no mesmo tick, arredondamento absoluto sem deriva por tick, rejeição de andamento inválido e taxa de saída zero. A fórmula representa a grade musical contínua do host mixer; não pretende imitar a cadência aproximada de interrupção do timer ARM7 (~5,2 ms).
 
 **Limites:** não há ainda envelope ADSR aplicado à voz, PSG, mixer/arbitragem de 16 canais, callback/dispositivo ou integração com o driver ARM7. A conversão do byte SBNK e dos overrides SSEQ para taxas/curvas do envelope continua pendente de validação específica do SDK e dos recursos Platinum selecionados pelo usuário.
+
+
+### 12.9 Núcleo ADSR PCM em 03/12/2026 — Eidos HEAD c70abfe
+
+A consulta contínua voltou a conferir Project-Holon/eidos/main, HEAD `c70abfea17399b942b2bc61799309fe85099a904` (03/12/2026 às 11:32:28 UTC). O commit mais recente é de UI/Wi-Fi e não altera `docs/audio.md`. A documentação pública do áudio descreve a forma de envelope linear usada no mixer host e, separadamente, o driver ARM7 que recebe as chamadas do jogo. A referência é funcional e documental; nenhum código interno do Eidos foi consultado ou reutilizado.
+
+**Pesquisa técnica:** as descrições Nitro consultadas documentam os campos SBNK Attack, Decay, Sustain e Release no intervalo 0..127, com os três primeiros sendo taxas/nível conforme o campo e valores maiores acelerando Attack/Decay/Release. SSEQ também possui overrides por trilha nos comandos 0xD0 a 0xD3. As fontes abertas confirmam os sentidos gerais, mas a página comunitária de articulação referencia uma tabela de transformação cujo link está indisponível. Não foi encontrada evidência primária suficiente para mapear diretamente esses bytes a milissegundos/frames. A conversão bruta permanece deliberadamente não implementada.
+
+**Incremento próprio do Arkeon:** PcmAdsrConfig descreve tempos de Attack/Decay/Release já expressos em frames e sustain como fração linear. PcmAdsrEnvelope mantém a máquina de estados entre blocos, suporta tempos zero, key-off durante o ataque, release a partir do nível atual e key-off idempotente. SwavPcmVoice::render_with_envelope multiplica somente as amostras efetivamente escritas pela fonte; o chamador separa os blocos no frame de key-off calculado por SseqFrameTimeline. O módulo não aloca memória no caminho por frame.
+
+**Verificação sintética:** os testes cobrem as quatro fases, nível intermediário de release, fases instantâneas, key-off durante Attack, chamadas repetidas de key-off, continuidade entre blocos, rejeição de sustain inválido e aplicação do envelope sobre uma voz PCM one-shot.
+
+**Limites:** esta é a máquina de envelope do host com tempos explícitos, não a conversão final do protocolo NitroSDK. O Arkeon ainda não liga automaticamente os valores SBNK nem os overrides SSEQ ao envelope; PSG, mixer/arbitragem de 16 canais, saída de dispositivo e integração com chamadas de som ARM9/SND/ARM7 também permanecem pendentes.

@@ -2,12 +2,13 @@
 
 ## Referência e objetivo
 
-O SBNK armazena os instrumentos usados pelas sequências SSEQ. O Eidos continua sendo a referência pública de comportamento do Arkeon; o HEAD consultado para este incremento é `Project-Holon/eidos/main`, commit `a65066c9e97d18bc051ad3227cacecb2413d6760` (03/12/2026, 05:03:12 UTC). A documentação de áudio do Eidos descreve a cadeia SEQ → BANK → instrumento/região → WAVEARC → SWAR → SWAV, os quatro slots WAVEARC de cada BANK e os tipos de instrumento com seleção por tecla. O Arkeon implementa seu leitor em Rust de forma independente, sem copiar o engine, parser, ferramentas ou estruturas internas do Eidos.
+O SBNK armazena os instrumentos usados pelas sequências SSEQ. O Eidos continua sendo a referência pública de comportamento do Arkeon; o HEAD consultado para este incremento é `Project-Holon/eidos/main`, commit `c70abfea17399b942b2bc61799309fe85099a904` (03/12/2026, 11:32:28 UTC). A documentação de áudio do Eidos descreve a cadeia SEQ → BANK → instrumento/região → WAVEARC → SWAR → SWAV, os quatro slots WAVEARC de cada BANK e os tipos de instrumento com seleção por tecla. O Arkeon implementa seu leitor em Rust de forma independente, sem copiar o engine, parser, ferramentas ou estruturas internas do Eidos.
 
 Referências públicas do formato:
 - [NitroStudio2 — Banks / SBNK](https://gota7.github.io/NitroStudio2/specs/banks.html)
 - [Feshrine — Nintendo DS Sound Data](https://www.feshrine.net/hacking/doc/nds-sdat.html)
 - [ndspy — instrument classes](https://ndspy.readthedocs.io/en/latest/api/soundBank.html)
+- [TWL SDK — SNDInstData](https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSDK/snd/SNDInstData.html), intervalo e direção semântica dos campos ADSR.
 - [Eidos — Audio](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md)
 
 As descrições comunitárias são referências técnicas secundárias, não uma especificação oficial da Nintendo. A compatibilidade com bancos extraídos de Pokémon Platinum ainda precisa de confirmação com recursos selecionados localmente pelo usuário.
@@ -44,7 +45,7 @@ A definição direta de nota possui dez bytes:
 | +8 | Release | 1 |
 | +9 | Pan | 1 |
 
-O Arkeon preserva os campos numéricos sem converter os parâmetros ADSR em tempos de envelope. Para os tipos PSG, o primeiro campo pode representar duty em vez de ID SWAV; portanto, o leitor não presume que toda definição de nota aponte para uma amostra PCM.
+O Arkeon preserva os campos numéricos sem converter os parâmetros ADSR em tempos de envelope. As referências Nitro descrevem Attack/Decay/Release como taxas (valor maior acelera a transição) e Sustain como nível; isso não equivale a uma duração linear direta. As conversões do driver envolvem escalas de nível e intervalos de atualização próprios, portanto a implementação de envelope só recebe frames já convertidos até que as tabelas correspondentes sejam validadas. Para os tipos PSG, o primeiro campo pode representar duty em vez de ID SWAV; portanto, o leitor não presume que toda definição de nota aponte para uma amostra PCM.
 
 O índice WAVEARC contido em NoteInfo é local ao BANK e corresponde a um dos quatro slots declarados pelo registro INFO BANK. Ele ainda não é um File ID FAT nem um índice global da lista WAVEARC.
 
@@ -81,7 +82,7 @@ O módulo `arkeon-cartridge::sbnk` exporta:
 - `SbnkNoteRegion`: preserva limites inclusivos, prefixo de tipo bruto e NoteInfo;
 - `MAX_SBNK_INSTRUMENTS`: limite defensivo para a tabela.
 
-A implementação indexa os campos de instrumento e as regiões sem copiar dados de áudio. Não há decodificação SWAV, resolução de File IDs, reamostragem, envelopes, pitch, mistura PCM/PSG, mixer, driver ou integração sonora no jogo.
+A implementação indexa os campos de instrumento e as regiões sem copiar dados de áudio. O núcleo PcmAdsrEnvelope já aplica uma curva incremental quando recebe tempos em frames, mas a conversão dos bytes brutos SBNK para esses tempos e para o nível linear de sustain permanece pendente. Não há decodificação SWAV nesta crate, resolução de File IDs por este módulo, mistura PCM/PSG, mixer de 16 canais, driver ou integração sonora no jogo.
 
 ## Testes sintéticos
 

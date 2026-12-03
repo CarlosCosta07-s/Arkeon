@@ -6,7 +6,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::{SwavError, SwavPlaybackCursor, SwavSample};
+use crate::{PcmAdsrEnvelope, SwavError, SwavPlaybackCursor, SwavSample};
 
 /// Limite defensivo de avanço da fonte por frame de saída.
 pub const MAX_SWAV_VOICE_SOURCE_STEP: f64 = 65_536.0;
@@ -142,6 +142,21 @@ impl<'a> SwavPcmVoice<'a> {
             }
         }
 
+        written
+    }
+
+    /// Renderiza a fonte e aplica uma envelope ADSR incremental ao trecho escrito.
+    ///
+    /// O chamador deve dividir a renderização no frame de key-off e chamar
+    /// PcmAdsrEnvelope::note_off antes de renderizar o bloco seguinte.
+    /// O restante do buffer, depois do último frame escrito, não é alterado.
+    pub fn render_with_envelope(
+        &mut self,
+        output: &mut [f64],
+        envelope: &mut PcmAdsrEnvelope,
+    ) -> usize {
+        let written = self.render(output);
+        envelope.apply(&mut output[..written]);
         written
     }
 
@@ -435,4 +450,30 @@ mod tests {
         assert_eq!(voice.render(&mut output), 0);
         assert_eq!(output, [42.0; 4]);
     }
+    #[test]
+    fn pcm_voice_applies_envelope_and_observes_key_off_between_chunks() {
+        let bytes = make_sample(
+            SwavEncoding::Pcm16,
+            false,
+            48_000,
+            0,
+            2,
+            &[0xE8, 0x03, 0xD0, 0x07, 0xB8, 0x0B, 0xA0, 0x0F],
+        );
+        let sample = SwavSample::parse(&bytes).unwrap();
+        let mut voice = SwavPcmVoice::new(sample, 60, 60, 48_000).unwrap();
+        let configuration = crate::PcmAdsrConfig::new(2, 0, 0.5, 2).unwrap();
+        let mut envelope = PcmAdsrEnvelope::new(configuration);
+        let mut output = [f64::NAN; 6];
+
+        assert_eq!(voice.render_with_envelope(&mut output[..2], &mut envelope), 2);
+        assert_eq!(&output[..2], &[500.0, 2_000.0]);
+        envelope.note_off();
+        assert_eq!(voice.render_with_envelope(&mut output[2..], &mut envelope), 2);
+        assert_eq!(&output[..4], &[500.0, 2_000.0, 1_500.0, 0.0]);
+        assert!(output[4..].iter().all(|value| value.is_nan()));
+        assert!(envelope.is_finished());
+        assert!(voice.is_finished());
+    }
+
 }
