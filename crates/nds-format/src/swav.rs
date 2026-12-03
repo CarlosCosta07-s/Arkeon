@@ -1,7 +1,7 @@
 //! Leitores zero-copy de amostras SWAV do áudio Nintendo DS.
 //!
-//! O parser trata a amostra como metadados de codec mais uma faixa emprestada
-//! de bytes. Ele não decodifica PCM nem IMA-ADPCM e não abre dispositivos.
+//! O parser mantém os bytes codificados emprestados; o decodificador produz PCM16
+//! e o cursor reproduz uma amostra em blocos sem depender de dispositivo de áudio.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -273,7 +273,18 @@ impl<'a> SwavSample<'a> {
         let loop_offset_words = read_u16_le(bytes, 6);
         let non_loop_length_words = read_u32_le(bytes, 8);
 
-        if looping && u32::from(loop_offset_words) >= non_loop_length_words {
+        let valid_loop_offset = match encoding {
+            SwavEncoding::Pcm8 | SwavEncoding::Pcm16 => {
+                u32::from(loop_offset_words) < non_loop_length_words
+            }
+            // ADPCM loop offsets count the four-byte predictor header as word 0.
+            // Word 0 is not a sample-data position; the final encoded word is valid.
+            SwavEncoding::ImaAdpcm => {
+                loop_offset_words != 0
+                    && u32::from(loop_offset_words) <= non_loop_length_words
+            }
+        };
+        if looping && !valid_loop_offset {
             return Err(SwavError::LoopOffsetOutOfRange {
                 loop_offset_words,
                 non_loop_length_words,
@@ -337,8 +348,9 @@ impl<'a> SwavSample<'a> {
 
     /// Posição inicial do loop como índice da primeira amostra PCM16 decodificada.
     ///
-    /// A unidade SWAV é uma palavra de 32 bits: PCM8 contém quatro amostras,
-    /// PCM16 contém duas e IMA-ADPCM contém oito nibbles/amostras por palavra.
+    /// PCM8 e PCM16 contam palavras de dados diretamente. Em IMA-ADPCM, a
+    /// palavra zero é o cabeçalho de estado de quatro bytes; por isso o ponto
+    /// decodificado é `loop_offset_words * 8 - 7`.
     /// Retorna `None` quando a amostra não está marcada para repetição.
     #[must_use]
     pub fn loop_start_sample_index(self) -> Option<usize> {
@@ -346,13 +358,48 @@ impl<'a> SwavSample<'a> {
             return None;
         }
 
-        let samples_per_word = match self.encoding {
-            SwavEncoding::Pcm8 => 4,
-            SwavEncoding::Pcm16 => 2,
-            SwavEncoding::ImaAdpcm => 8,
+        match self.encoding {
+            SwavEncoding::Pcm8 => Some(usize::from(self.loop_offset_words) * 4),
+            SwavEncoding::Pcm16 => Some(usize::from(self.loop_offset_words) * 2),
+            SwavEncoding::ImaAdpcm => usize::from(self.loop_offset_words)
+                .checked_mul(8)
+                .and_then(|offset| offset.checked_sub(7)),
+        }
+    }
+
+    /// Cria um cursor sem alocação para reproduzir a amostra em blocos PCM16.
+    ///
+    /// O cursor mantém o estado do decodificador entre chamadas. Em samples
+    /// ADPCM com loop, captura o preditor e o índice no ponto de repetição e
+    /// restaura esse estado ao alcançar o fim da amostra.
+    pub fn playback_cursor(self) -> Result<SwavPlaybackCursor<'a>, SwavError> {
+        let sample_count = self.decoded_sample_count()?;
+        let loop_start_sample_index = self.loop_start_sample_index();
+
+        if self.looping
+            && loop_start_sample_index.is_none_or(|index| index >= sample_count)
+        {
+            return Err(SwavError::LoopOffsetOutOfRange {
+                loop_offset_words: self.loop_offset_words,
+                non_loop_length_words: self.non_loop_length_words,
+            });
+        }
+
+        let adpcm_state = if self.encoding == SwavEncoding::ImaAdpcm {
+            Some(ImaAdpcmState::from_sample_data(self.data)?)
+        } else {
+            None
         };
 
-        Some(usize::from(self.loop_offset_words) * samples_per_word)
+        Ok(SwavPlaybackCursor {
+            sample: self,
+            sample_count,
+            position: 0,
+            loop_start_sample_index,
+            adpcm_state,
+            loop_adpcm_state: None,
+            finished: sample_count == 0,
+        })
     }
 
     /// Comprimento declarado em palavras de 32 bits, sem o cabeçalho ADPCM.
@@ -438,6 +485,159 @@ impl<'a> SwavSample<'a> {
         }
 
         Ok(output)
+    }
+}
+
+/// Cursor de reprodução SWAV que produz PCM16 em blocos sem alocar buffers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SwavPlaybackCursor<'a> {
+    sample: SwavSample<'a>,
+    sample_count: usize,
+    position: usize,
+    loop_start_sample_index: Option<usize>,
+    adpcm_state: Option<ImaAdpcmState>,
+    loop_adpcm_state: Option<ImaAdpcmState>,
+    finished: bool,
+}
+
+impl SwavPlaybackCursor<'_> {
+    /// Escreve até `output.len()` amostras PCM16 e retorna quantas foram escritas.
+    ///
+    /// Samples sem loop param no fim e deixam o restante do buffer inalterado.
+    /// Samples com loop repetem a região declarada, inclusive quando o fim
+    /// ocorre no meio de uma chamada. O estado do ADPCM é mantido entre blocos.
+    pub fn render(&mut self, output: &mut [i16]) -> usize {
+        let mut written = 0;
+
+        while written < output.len() && !self.finished {
+            if self.position >= self.sample_count {
+                let Some(loop_start) = self.loop_start_sample_index else {
+                    self.finished = true;
+                    break;
+                };
+
+                self.position = loop_start;
+                if self.sample.encoding == SwavEncoding::ImaAdpcm {
+                    let Some(loop_state) = self.loop_adpcm_state else {
+                        // A loop state must have been captured while decoding
+                        // the intro. Stop safely rather than restart from a
+                        // different ADPCM predictor and click at the boundary.
+                        self.finished = true;
+                        break;
+                    };
+                    self.adpcm_state = Some(loop_state);
+                }
+            }
+
+            let Some(value) = self.next_sample() else {
+                self.finished = true;
+                break;
+            };
+            output[written] = value;
+            written += 1;
+            self.position += 1;
+
+            if self.loop_start_sample_index == Some(self.position)
+                && self.sample.encoding == SwavEncoding::ImaAdpcm
+            {
+                self.loop_adpcm_state = self.adpcm_state;
+            }
+
+            if self.position >= self.sample_count && self.loop_start_sample_index.is_none() {
+                self.finished = true;
+            }
+        }
+
+        written
+    }
+
+    /// Índice PCM16 da próxima amostra a ser emitida.
+    #[must_use]
+    pub const fn position(&self) -> usize {
+        self.position
+    }
+
+    /// Indica que um sample sem loop já foi inteiramente emitido.
+    #[must_use]
+    pub const fn is_finished(&self) -> bool {
+        self.finished
+    }
+
+    fn next_sample(&mut self) -> Option<i16> {
+        match self.sample.encoding {
+            SwavEncoding::Pcm8 => {
+                let value = *self.sample.data.get(self.position)?;
+                Some(i16::from(value as i8) * 256)
+            }
+            SwavEncoding::Pcm16 => {
+                let offset = self.position.checked_mul(2)?;
+                let bytes = self.sample.data.get(offset..offset + 2)?;
+                Some(i16::from_le_bytes([bytes[0], bytes[1]]))
+            }
+            SwavEncoding::ImaAdpcm => {
+                let encoded = self.sample.data.get(ADPCM_PREDICTOR_HEADER_SIZE..)?;
+                let byte = *encoded.get(self.position / 2)?;
+                let nibble = if self.position & 1 == 0 {
+                    byte & 0x0F
+                } else {
+                    byte >> 4
+                };
+                self.adpcm_state.as_mut().map(|state| state.decode_nibble(nibble))
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ImaAdpcmState {
+    predictor: i32,
+    step_index: u8,
+}
+
+impl ImaAdpcmState {
+    fn from_sample_data(data: &[u8]) -> Result<Self, SwavError> {
+        if data.len() < ADPCM_PREDICTOR_HEADER_SIZE {
+            return Err(SwavError::TruncatedSampleData {
+                required: ADPCM_PREDICTOR_HEADER_SIZE,
+                available: data.len(),
+            });
+        }
+
+        let step_index = data[2];
+        if usize::from(step_index) >= IMA_STEP_TABLE.len() {
+            return Err(SwavError::InvalidAdpcmStepIndex(step_index));
+        }
+
+        Ok(Self {
+            predictor: i32::from(i16::from_le_bytes([data[0], data[1]])),
+            step_index,
+        })
+    }
+
+    fn decode_nibble(&mut self, nibble: u8) -> i16 {
+        let step = IMA_STEP_TABLE[usize::from(self.step_index)];
+        let mut difference = step >> 3;
+        if nibble & 0x01 != 0 {
+            difference += step >> 2;
+        }
+        if nibble & 0x02 != 0 {
+            difference += step >> 1;
+        }
+        if nibble & 0x04 != 0 {
+            difference += step;
+        }
+
+        if nibble & 0x08 != 0 {
+            // A subtraction saturates at -0x7FFF; an initial -0x8000
+            // remains possible until a negative difference is applied.
+            self.predictor = (self.predictor - difference).max(-0x7FFF);
+        } else {
+            self.predictor = (self.predictor + difference).min(0x7FFF);
+        }
+
+        let adjustment = i16::from(IMA_INDEX_TABLE[usize::from(nibble)]);
+        self.step_index = (i16::from(self.step_index) + adjustment).clamp(0, 88) as u8;
+        self.predictor as i16
     }
 }
 
@@ -531,48 +731,12 @@ impl<'a> SwavFile<'a> {
 }
 
 fn decode_ima_adpcm(data: &[u8], output: &mut Vec<i16>) -> Result<(), SwavError> {
-    if data.len() < ADPCM_PREDICTOR_HEADER_SIZE {
-        return Err(SwavError::TruncatedSampleData {
-            required: ADPCM_PREDICTOR_HEADER_SIZE,
-            available: data.len(),
-        });
-    }
-
-    let mut predictor = i32::from(i16::from_le_bytes([data[0], data[1]]));
-    let mut step_index = data[2];
-    if usize::from(step_index) >= IMA_STEP_TABLE.len() {
-        return Err(SwavError::InvalidAdpcmStepIndex(step_index));
-    }
-
+    let mut state = ImaAdpcmState::from_sample_data(data)?;
     for byte in &data[ADPCM_PREDICTOR_HEADER_SIZE..] {
         let value = *byte;
-        for nibble in [value & 0x0F, value >> 4] {
-            let step = IMA_STEP_TABLE[usize::from(step_index)];
-            let mut difference = step >> 3;
-            if nibble & 0x01 != 0 {
-                difference += step >> 2;
-            }
-            if nibble & 0x02 != 0 {
-                difference += step >> 1;
-            }
-            if nibble & 0x04 != 0 {
-                difference += step;
-            }
-
-            if nibble & 0x08 != 0 {
-                // A subtração satura em -0x7FFF; o estado inicial -0x8000
-                // permanece possível até que uma operação negativa o alcance.
-                predictor = (predictor - difference).max(-0x7FFF);
-            } else {
-                predictor = (predictor + difference).min(0x7FFF);
-            }
-            output.push(predictor as i16);
-
-            let adjustment = i16::from(IMA_INDEX_TABLE[usize::from(nibble)]);
-            step_index = (i16::from(step_index) + adjustment).clamp(0, 88) as u8;
-        }
+        output.push(state.decode_nibble(value & 0x0F));
+        output.push(state.decode_nibble(value >> 4));
     }
-
     Ok(())
 }
 
@@ -832,7 +996,7 @@ mod tests {
     fn converts_loop_word_offsets_to_pcm_sample_indices_per_encoding() {
         let pcm8 = make_sample_info(SwavEncoding::Pcm8, 1, 22_050, 1, 2, &[0; 8]);
         let pcm16 = make_sample_info(SwavEncoding::Pcm16, 1, 22_050, 1, 2, &[0; 8]);
-        let adpcm = make_sample_info(SwavEncoding::ImaAdpcm, 1, 22_050, 1, 2, &[0; 12]);
+        let adpcm = make_sample_info(SwavEncoding::ImaAdpcm, 1, 22_050, 2, 2, &[0; 12]);
 
         assert_eq!(
             SwavSample::parse(&pcm8).unwrap().loop_start_sample_index(),
@@ -844,7 +1008,7 @@ mod tests {
         );
         assert_eq!(
             SwavSample::parse(&adpcm).unwrap().loop_start_sample_index(),
-            Some(8)
+            Some(9)
         );
 
         let one_shot = make_sample_info(SwavEncoding::Pcm8, 0, 22_050, 0, 1, &[0; 4]);
@@ -895,4 +1059,120 @@ mod tests {
             })
         ));
     }
+    #[test]
+    fn rejects_adpcm_loop_offsets_that_point_into_the_state_header_or_past_data() {
+        let zero_offset = make_sample_info(
+            SwavEncoding::ImaAdpcm,
+            1,
+            22_050,
+            0,
+            1,
+            &[0; 8],
+        );
+        assert!(matches!(
+            SwavSample::parse(&zero_offset),
+            Err(SwavError::LoopOffsetOutOfRange { .. })
+        ));
+
+        let past_end = make_sample_info(
+            SwavEncoding::ImaAdpcm,
+            1,
+            22_050,
+            2,
+            1,
+            &[0; 8],
+        );
+        assert!(matches!(
+            SwavSample::parse(&past_end),
+            Err(SwavError::LoopOffsetOutOfRange { .. })
+        ));
+    }
+
+    #[test]
+    fn pcm_playback_cursor_repeats_only_the_declared_region_across_chunks() {
+        let data = [0, 1, 2, 3, 4, 5, 6, 7];
+        let sample_bytes = make_sample_info(SwavEncoding::Pcm8, 1, 22_050, 1, 2, &data);
+        let sample = SwavSample::parse(&sample_bytes).unwrap();
+        let mut cursor = sample.playback_cursor().unwrap();
+        let mut output = [i16::MIN; 12];
+
+        assert_eq!(cursor.render(&mut output[..6]), 6);
+        assert_eq!(cursor.render(&mut output[6..]), 6);
+        assert_eq!(
+            output,
+            [0, 256, 512, 768, 1024, 1280, 1536, 1792, 1024, 1280, 1536, 1792]
+        );
+        assert!(!cursor.is_finished());
+    }
+
+    #[test]
+    fn adpcm_loop_restores_predictor_and_step_index_at_the_loop_point() {
+        let data = [0xE8, 0x03, 0x00, 0x00, 0x10, 0x32, 0x54, 0x76, 0x10, 0x32, 0x54, 0x76];
+        let sample_bytes = make_sample_info(
+            SwavEncoding::ImaAdpcm,
+            1,
+            22_050,
+            1,
+            2,
+            &data,
+        );
+        let sample = SwavSample::parse(&sample_bytes).unwrap();
+        let pass = sample.decode().unwrap();
+        let mut expected = pass.clone();
+        expected.extend_from_slice(&pass[1..5]);
+
+        let mut cursor = sample.playback_cursor().unwrap();
+        let mut actual = [0_i16; 20];
+        assert_eq!(cursor.render(&mut actual), actual.len());
+        assert_eq!(actual.as_slice(), expected.as_slice());
+    }
+
+    #[test]
+    fn playback_cursor_output_is_identical_for_whole_and_split_render_calls() {
+        let pcm_data = [0, 3, 9, 15, 24, 32, 48, 63];
+        let pcm_bytes = make_sample_info(SwavEncoding::Pcm8, 1, 22_050, 1, 2, &pcm_data);
+        let adpcm_data = [0xE8, 0x03, 0x00, 0x00, 0x10, 0x32, 0x54, 0x76, 0x10, 0x32, 0x54, 0x76];
+        let adpcm_bytes = make_sample_info(
+            SwavEncoding::ImaAdpcm,
+            1,
+            22_050,
+            1,
+            2,
+            &adpcm_data,
+        );
+
+        for bytes in [&pcm_bytes, &adpcm_bytes] {
+            let sample = SwavSample::parse(bytes).unwrap();
+            let mut whole_cursor = sample.playback_cursor().unwrap();
+            let mut split_cursor = sample.playback_cursor().unwrap();
+            let mut whole = [0_i16; 29];
+            let mut split = [0_i16; 29];
+
+            assert_eq!(whole_cursor.render(&mut whole), whole.len());
+            let mut written = 0;
+            for length in [1, 2, 5, 3, 7, 11] {
+                written += split_cursor.render(&mut split[written..written + length]);
+            }
+
+            assert_eq!(written, split.len());
+            assert_eq!(split, whole);
+        }
+    }
+
+    #[test]
+    fn one_shot_playback_cursor_stops_and_leaves_unwritten_output_untouched() {
+        let data = [0x10, 0x20, 0x30, 0x40];
+        let sample_bytes = make_sample_info(SwavEncoding::Pcm8, 0, 22_050, 0, 1, &data);
+        let sample = SwavSample::parse(&sample_bytes).unwrap();
+        let mut cursor = sample.playback_cursor().unwrap();
+        let mut output = [0x1234_i16; 7];
+
+        assert_eq!(cursor.render(&mut output), 4);
+        assert!(cursor.is_finished());
+        assert_eq!(&output[..4], &[4096, 8192, 12_288, 16_384]);
+        assert_eq!(&output[4..], &[0x1234; 3]);
+        assert_eq!(cursor.render(&mut output), 0);
+    }
+
+
 }
