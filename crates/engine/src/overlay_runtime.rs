@@ -975,8 +975,7 @@ mod tests {
         let resolved = resolution.overlays()[0];
 
         let mut different_rom = synthetic_overlay_rom();
-        write_u32(&mut different_rom, 0x218, 8);
-        write_u32(&mut different_rom, 0x224, 8);
+        write_u32(&mut different_rom, 0x21C, 8);
         let new_crc = crc16_nintendo_ds(&different_rom[..0x15E]);
         write_u16(&mut different_rom, 0x15E, new_crc);
         let mut other_nitro_fs =
