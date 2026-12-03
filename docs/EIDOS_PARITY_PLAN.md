@@ -682,3 +682,16 @@ A consulta contínua voltou a conferir Project-Holon/eidos/main, HEAD `134d32405
 **Verificação sintética:** os testes cobrem as quatro fases, nível intermediário de release, fases instantâneas, key-off durante Attack, chamadas repetidas de key-off, continuidade entre blocos, rejeição de sustain inválido e aplicação do envelope sobre uma voz PCM one-shot.
 
 **Limites:** esta é a máquina de envelope do host com tempos explícitos, não a conversão final do protocolo NitroSDK. O Arkeon ainda não liga automaticamente os valores SBNK nem os overrides SSEQ ao envelope; PSG, mixer/arbitragem de 16 canais, saída de dispositivo e integração com chamadas de som ARM9/SND/ARM7 também permanecem pendentes.
+
+
+### 12.10 Overrides ADSR por trilha e release desabilitado em 03/12/2026 — Eidos HEAD 726b752
+
+A referência contínua foi atualizada para Eidos `726b7523dc2fef80977cf24cb0950349df897b0c` (03/12/2026 às 12:24:15 UTC; 09:24:15 em Belém). O último commit público altera o fluxo de criação do nome do jogador e testes de UI, sem modificar `docs/audio.md`; o escopo de áudio host/driver continua o mesmo.
+
+**Confirmação técnica:** a documentação pública `SNDInstData` do TWL SDK estabelece os campos Attack/Decay/Sustain/Release e reserva o valor 255 de Release para `SND_BANK_DISABLE_RELEASE`. O comportamento documentado é não iniciar release mesmo após key-off. As descrições públicas de SSEQ confirmam D0 Attack, D1 Decay, D2 Sustain e D3 Release. A documentação comunitária de articulação expõe o sentido de rates/nível e o algoritmo do acumulador do player, mas sua tabela de transformação para cada byte está indisponível; nenhuma equivalência de rate para milissegundos/frames foi inventada.
+
+**Incremento do Arkeon:** `SseqAdsrOverrides` guarda os quatro overrides por trilha e inclui um snapshot em cada evento Note. `SdatAdsrParameters` combina os valores presentes com os bytes do NoteInfo selecionado e preserva o valor bruto 255. `PcmAdsrConfig::without_release` e a máquina `PcmAdsrEnvelope` agora mantêm a fase Sustain após key-off quando o release está desabilitado. Os parâmetros ainda não são traduzidos automaticamente em tempos/ganhos.
+
+**Verificação sintética:** testes asseguram que os overrides são carregados para a nota, o default SBNK sobrevive quando não há override, os overrides não configurados permanecem ausentes, o sentinela 255 passa pela resolução e a envelope permanece em sustain mesmo após key-off.
+
+**Limites:** a tabela numérica de transformação para Attack/Decay/Release e a representação de ganho da escala interna Nitro ainda não estão suficientemente confirmadas para produzir frames equivalentes ao driver. O mixer e a integração ARM7 permanecem etapas separadas.

@@ -52,7 +52,7 @@ Os destinos de `OpenTrack`, `Jump` e `Call` são mantidos como offsets de 24 bit
 | `0xFE` | máscara u16 | AllocateTracks |
 | `0xFF` | nenhum | End |
 
-A API preserva valores de parâmetros como números brutos e não aplica seus efeitos na linha do tempo. Os campos Attack, Decay, Sustain e Release (0xD0–0xD3) são overrides de envelope por trilha; seus valores são armazenados nos eventos e não devem ser interpretados como frames ou milissegundos sem a tabela de conversão do driver. O byte de velocidade das notas também é preservado integralmente; a interpretação de seus bits será consolidada com os requisitos do sequenciador.
+A API preserva valores de parâmetros como números brutos e não aplica seus efeitos na linha do tempo. Os campos Attack, Decay, Sustain e Release (0xD0–0xD3) são overrides de envelope por trilha. A linha do tempo captura os quatro valores no estado da trilha e anexa esse snapshot a cada nota. A resolução SDAT combina cada override presente com o valor correspondente do NoteInfo SBNK; Release 255 preserva o sentinela SND_BANK_DISABLE_RELEASE. Os valores não devem ser interpretados como frames ou milissegundos sem a tabela de conversão do driver. O byte de velocidade das notas também é preservado integralmente; a interpretação de seus bits será consolidada com os requisitos do sequenciador.
 
 ## Valores VL e limites
 
@@ -113,4 +113,4 @@ Os testes do sequenciador cobrem seleção de banco/programa, agendamento de dua
 
 ## Próximas etapas
 
-A voz PCM mono com reamostragem linear já existe em SwavPcmVoice; SseqFrameTimeline posiciona notas e key-offs em frames; e PcmAdsrEnvelope implementa um núcleo de envelope incremental com tempos em frames já resolvidos. Próximas etapas: derivar e validar a conversão dos parâmetros SBNK e dos overrides SSEQ por trilha; implementar PSG square/noise; mixer de 16 canais com arbitragem/prioridade compatível com o DS; interface de saída headless; e integração separada com as chamadas ARM9/SND/ARM7 do jogo. Ainda será necessário confirmar as semânticas ausentes de variáveis/condicionais/loops e o mapeamento de seleções MIDI não zero. SSAR e STRM também permanecem pendentes.
+A voz PCM mono com reamostragem linear já existe em SwavPcmVoice; SseqFrameTimeline posiciona notas e key-offs em frames; PcmAdsrEnvelope implementa um núcleo de envelope incremental; e a cadeia SSEQ→SDAT mescla os overrides ADSR por trilha com NoteInfo SBNK, incluindo release-disabled. Próximas etapas: derivar e validar a conversão numérica dos rates SBNK/SSEQ para frames e níveis; implementar PSG square/noise; mixer de 16 canais com arbitragem/prioridade compatível com o DS; interface de saída headless; e integração separada com as chamadas ARM9/SND/ARM7 do jogo. Ainda será necessário confirmar as semânticas ausentes de variáveis/condicionais/loops e o mapeamento de seleções MIDI não zero. SSAR e STRM também permanecem pendentes.

@@ -8,7 +8,7 @@ Referências públicas do formato:
 - [NitroStudio2 — Banks / SBNK](https://gota7.github.io/NitroStudio2/specs/banks.html)
 - [Feshrine — Nintendo DS Sound Data](https://www.feshrine.net/hacking/doc/nds-sdat.html)
 - [ndspy — instrument classes](https://ndspy.readthedocs.io/en/latest/api/soundBank.html)
-- [TWL SDK — SNDInstData](https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSDK/snd/SNDInstData.html), intervalo e direção semântica dos campos ADSR.
+- [TWL SDK — SNDInstData](https://twlsdk.randommeaninglesscharacters.com/docs/twl/TwlSDK/snd/SNDInstData.html), intervalo e direção semântica dos campos ADSR e sentinela `SND_BANK_DISABLE_RELEASE`.
 - [Eidos — Audio](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md)
 
 As descrições comunitárias são referências técnicas secundárias, não uma especificação oficial da Nintendo. A compatibilidade com bancos extraídos de Pokémon Platinum ainda precisa de confirmação com recursos selecionados localmente pelo usuário.
@@ -45,7 +45,7 @@ A definição direta de nota possui dez bytes:
 | +8 | Release | 1 |
 | +9 | Pan | 1 |
 
-O Arkeon preserva os campos numéricos sem converter os parâmetros ADSR em tempos de envelope. As referências Nitro descrevem Attack/Decay/Release como taxas (valor maior acelera a transição) e Sustain como nível; isso não equivale a uma duração linear direta. As conversões do driver envolvem escalas de nível e intervalos de atualização próprios, portanto a implementação de envelope só recebe frames já convertidos até que as tabelas correspondentes sejam validadas. Para os tipos PSG, o primeiro campo pode representar duty em vez de ID SWAV; portanto, o leitor não presume que toda definição de nota aponte para uma amostra PCM.
+O Arkeon preserva os campos numéricos sem converter os parâmetros ADSR em tempos de envelope. O `SNDInstData` público do TWL SDK documenta `release = 255` como `SND_BANK_DISABLE_RELEASE`: o driver não inicia a fase de release mesmo após key-off. As referências Nitro descrevem Attack/Decay/Release como taxas (valor maior acelera a transição) e Sustain como nível; isso não equivale a uma duração linear direta. As conversões do driver envolvem escalas de nível e intervalos de atualização próprios, portanto a implementação de envelope só recebe frames já convertidos até que as tabelas correspondentes sejam validadas. Para os tipos PSG, o primeiro campo pode representar duty em vez de ID SWAV; portanto, o leitor não presume que toda definição de nota aponte para uma amostra PCM.
 
 O índice WAVEARC contido em NoteInfo é local ao BANK e corresponde a um dos quatro slots declarados pelo registro INFO BANK. Ele ainda não é um File ID FAT nem um índice global da lista WAVEARC.
 
