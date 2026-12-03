@@ -157,33 +157,60 @@ impl Display for SdatMetadataError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::WrongBlockKind { expected, actual } => {
-                write!(formatter, "parser SDAT esperava {expected}, recebeu {actual}")
+                write!(
+                    formatter,
+                    "parser SDAT esperava {expected}, recebeu {actual}"
+                )
             }
-            Self::TruncatedHeader { available, required } => write!(
+            Self::TruncatedHeader {
+                available,
+                required,
+            } => write!(
                 formatter,
                 "cabeçalho INFO/SYMB truncado: {available} bytes disponíveis, {required} necessários"
             ),
-            Self::InvalidTableOffset { record, offset } => write!(
-                formatter,
-                "offset da tabela {record} inválido: {offset:#x}"
-            ),
-            Self::TooManyEntries { record, declared, maximum } => write!(
+            Self::InvalidTableOffset { record, offset } => {
+                write!(formatter, "offset da tabela {record} inválido: {offset:#x}")
+            }
+            Self::TooManyEntries {
+                record,
+                declared,
+                maximum,
+            } => write!(
                 formatter,
                 "tabela {record} declara {declared} entradas; limite de segurança é {maximum}"
             ),
-            Self::TruncatedTable { record, declared, available } => write!(
+            Self::TruncatedTable {
+                record,
+                declared,
+                available,
+            } => write!(
                 formatter,
                 "tabela {record} declara {declared} entradas, mas só cabem {available}"
             ),
-            Self::InvalidEntryOffset { record, index, offset } => write!(
+            Self::InvalidEntryOffset {
+                record,
+                index,
+                offset,
+            } => write!(
                 formatter,
                 "offset da entrada {record} #{index} inválido: {offset:#x}"
             ),
-            Self::TruncatedEntry { record, index, offset, required, available } => write!(
+            Self::TruncatedEntry {
+                record,
+                index,
+                offset,
+                required,
+                available,
+            } => write!(
                 formatter,
                 "registro {record} #{index} truncado em {offset:#x}: {available} bytes disponíveis, {required} necessários"
             ),
-            Self::UnterminatedSymbol { record, index, offset } => write!(
+            Self::UnterminatedSymbol {
+                record,
+                index,
+                offset,
+            } => write!(
                 formatter,
                 "nome SYMB {record} #{index} em {offset:#x} não termina em NUL"
             ),
@@ -534,12 +561,8 @@ impl<'a> SdatSymbols<'a> {
             if kind == SdatRecordKind::SequenceArchive {
                 sequence_archives = parse_sequence_archive_symbols(bytes, block_size, offset)?;
             } else {
-                tables[kind_index] = Some(parse_simple_symbol_table(
-                    bytes,
-                    block_size,
-                    kind,
-                    offset,
-                )?);
+                tables[kind_index] =
+                    Some(parse_simple_symbol_table(bytes, block_size, kind, offset)?);
             }
         }
 
@@ -560,11 +583,7 @@ impl<'a> SdatSymbols<'a> {
 
     /// Entrada da lista simples por índice.
     #[must_use]
-    pub fn entry(
-        &self,
-        kind: SdatRecordKind,
-        index: usize,
-    ) -> Option<SdatSymbolEntry<'a>> {
+    pub fn entry(&self, kind: SdatRecordKind, index: usize) -> Option<SdatSymbolEntry<'a>> {
         self.table(kind)?.entry(index)
     }
 
@@ -604,10 +623,7 @@ fn record_kind(index: usize) -> SdatRecordKind {
     }
 }
 
-fn checked_entry_count(
-    record: SdatRecordKind,
-    count: u32,
-) -> Result<usize, SdatMetadataError> {
+fn checked_entry_count(record: SdatRecordKind, count: u32) -> Result<usize, SdatMetadataError> {
     let count_usize = usize::try_from(count).unwrap_or(usize::MAX);
     if count_usize > MAX_METADATA_ENTRIES {
         return Err(SdatMetadataError::TooManyEntries {
@@ -725,7 +741,10 @@ fn parse_simple_symbol_table<'a>(
         entries.push(Some(SdatSymbolEntry { bytes: name }));
     }
 
-    Ok(SdatSymbolTable { kind: record, entries })
+    Ok(SdatSymbolTable {
+        kind: record,
+        entries,
+    })
 }
 
 fn parse_sequence_archive_symbols<'a>(
@@ -778,14 +797,8 @@ fn parse_sequence_archive_symbols<'a>(
         let sequences = if sub_table_offset == 0 {
             None
         } else {
-            let sub_offset =
-                validate_table_offset(record, sub_table_offset, block_size)?;
-            Some(parse_simple_symbol_table(
-                bytes,
-                block_size,
-                record,
-                sub_offset,
-            )?)
+            let sub_offset = validate_table_offset(record, sub_table_offset, block_size)?;
+            Some(parse_simple_symbol_table(bytes, block_size, record, sub_offset)?)
         };
 
         entries.push(Some(SdatSequenceArchiveSymbol { name, sequences }));
@@ -813,12 +826,7 @@ fn parse_symbol_name<'a>(
     Ok(&tail[..end])
 }
 
-fn ensure_range(
-    bytes: &[u8],
-    block_size: usize,
-    offset: usize,
-    size: usize,
-) -> Result<(), usize> {
+fn ensure_range(bytes: &[u8], block_size: usize, offset: usize, size: usize) -> Result<(), usize> {
     let Some(end) = offset.checked_add(size) else {
         return Err(block_size.saturating_sub(offset));
     };
@@ -840,7 +848,6 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
         bytes[offset + 3],
     ])
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -873,14 +880,14 @@ mod tests {
         put_u32(block, 4, size);
     }
 
-    fn add_info_table(
-        block: &mut Vec<u8>,
-        kind: SdatRecordKind,
-        records: &[Option<Vec<u8>>],
-    ) {
+    fn add_info_table(block: &mut Vec<u8>, kind: SdatRecordKind, records: &[Option<Vec<u8>>]) {
         align4(block);
         let table_offset = block.len();
-        put_u32(block, 8 + kind.index() * 4, u32::try_from(table_offset).unwrap());
+        put_u32(
+            block,
+            8 + kind.index() * 4,
+            u32::try_from(table_offset).unwrap(),
+        );
         block.extend_from_slice(&u32::try_from(records.len()).unwrap().to_le_bytes());
         let entries_start = block.len();
         block.resize(entries_start + records.len() * 4, 0);
@@ -908,14 +915,14 @@ mod tests {
         offset
     }
 
-    fn add_symbol_table(
-        block: &mut Vec<u8>,
-        kind: SdatRecordKind,
-        names: &[Option<&[u8]>],
-    ) {
+    fn add_symbol_table(block: &mut Vec<u8>, kind: SdatRecordKind, names: &[Option<&[u8>]>) {
         align4(block);
         let table_offset = block.len();
-        put_u32(block, 8 + kind.index() * 4, u32::try_from(table_offset).unwrap());
+        put_u32(
+            block,
+            8 + kind.index() * 4,
+            u32::try_from(table_offset).unwrap(),
+        );
         block.extend_from_slice(&u32::try_from(names.len()).unwrap().to_le_bytes());
         let entries_start = block.len();
         block.resize(entries_start + names.len() * 4, 0);
@@ -1015,7 +1022,11 @@ mod tests {
         add_info_table(
             &mut info,
             SdatRecordKind::Sequence,
-            &[Some(sequence), None, Some(vec![6, 0, 0, 0, 0, 0, 90, 0, 1, 2, 0, 0])],
+            &[
+                Some(sequence),
+                None,
+                Some(vec![6, 0, 0, 0, 0, 0, 90, 0, 1, 2, 0, 0]),
+            ],
         );
 
         let bank = vec![
@@ -1079,11 +1090,7 @@ mod tests {
             SdatRecordKind::Sequence,
             &[Some(b"opening.sseq"), None, Some(b"battle.sseq")],
         );
-        add_symbol_table(
-            &mut symbols,
-            SdatRecordKind::Bank,
-            &[Some(b"platinum.bnk")],
-        );
+        add_symbol_table(&mut symbols, SdatRecordKind::Bank, &[Some(b"platinum.bnk")]);
         add_sequence_archive_symbols(
             &mut symbols,
             b"effects.ssar",
@@ -1098,7 +1105,10 @@ mod tests {
         assert_eq!(sequences.slot_count(), 3);
         assert_eq!(sequences.entry(0).unwrap().name(), Some("opening.sseq"));
         assert!(sequences.is_slot_empty(1));
-        assert_eq!(parsed.entry(SdatRecordKind::Bank, 0).unwrap().name(), Some("platinum.bnk"));
+        assert_eq!(
+            parsed.entry(SdatRecordKind::Bank, 0).unwrap().name(),
+            Some("platinum.bnk")
+        );
 
         let archive_symbol = parsed.sequence_archive(0).unwrap();
         assert_eq!(archive_symbol.name().unwrap().name(), Some("effects.ssar"));
@@ -1257,7 +1267,11 @@ mod tests {
         align4(&mut symbols);
         let name_offset = symbols.len();
         symbols.extend_from_slice(b"missing-terminator");
-        put_u32(&mut symbols, name_pointer, u32::try_from(name_offset).unwrap());
+        put_u32(
+            &mut symbols,
+            name_pointer,
+            u32::try_from(name_offset).unwrap(),
+        );
         finish_block(&mut symbols);
         let archive = SdatArchive::parse(&make_sdat(info.clone(), Some(symbols))).unwrap();
         assert!(matches!(
