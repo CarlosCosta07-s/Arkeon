@@ -298,9 +298,9 @@ impl Display for SdatError {
             } => write!(
                 formatter,
                 "arquivo SDAT {index} inválido: [{offset:#x}, {:#x}) fora de [{file_start:#x}, {file_end:#x})",
-                usize::try_from(offset)
+                usize::try_from(*offset)
                     .unwrap_or(usize::MAX)
-                    .saturating_add(usize::try_from(size).unwrap_or(usize::MAX))
+                    .saturating_add(usize::try_from(*size).unwrap_or(usize::MAX))
             ),
             Self::AllocationFailed { count } => {
                 write!(formatter, "não foi possível indexar {count} arquivos SDAT")
