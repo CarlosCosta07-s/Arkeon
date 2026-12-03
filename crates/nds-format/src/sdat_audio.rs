@@ -7,7 +7,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind, SwarArchive, SwarError, SwavSample,
+    SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind, SseqTimeline,
+    SseqTimelineEvent, SwarArchive, SwarError, SwavSample,
 };
 
 /// Tipo de voz PSG conhecido em uma definição SBNK.
@@ -66,9 +67,45 @@ pub enum SdatResolvedNote<'a> {
     },
 }
 
+/// Nota de uma linha do tempo SSEQ com seu recurso de áudio resolvido.
+///
+/// Os tempos permanecem em ticks SSEQ. A resolução preserva os parâmetros
+/// necessários para a etapa posterior de criação de vozes e mistura.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SdatTimelineNote<'a> {
+    /// Tick em que a nota começa.
+    pub tick: u64,
+    /// Trilha que iniciou a nota.
+    pub track: u8,
+    /// Tecla MIDI original.
+    pub key: u8,
+    /// Velocidade original.
+    pub velocity: u8,
+    /// Duração em ticks.
+    pub duration: u32,
+    /// Volume atual da trilha.
+    pub volume: i16,
+    /// Volume principal atual.
+    pub main_volume: i16,
+    /// Pan atual da trilha.
+    pub pan: i16,
+    /// Transposição atual em semitons.
+    pub transpose: i16,
+    /// Sample PCM ou descritor de voz PSG validado.
+    pub resolved: SdatResolvedNote<'a>,
+}
+
 /// Erro ao seguir uma referência de áudio entre as tabelas e os arquivos SDAT.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SdatAudioError {
+    /// Um comando SSEQ selecionou um banco MIDI não zero sem mapeamento confirmado
+    /// para a tabela INFO BANK do SDAT.
+    UnsupportedSequenceBankSelect {
+        /// Índice da sequência INFO que contém a nota.
+        sequence_index: usize,
+        /// Seleção MIDI codificada pelo comando SSEQ 0x81.
+        bank_select: u32,
+    },
     /// A tabela INFO não contém a entrada solicitada.
     MissingInfoEntry {
         /// Tabela INFO consultada.
@@ -166,6 +203,13 @@ pub enum SdatAudioError {
 impl Display for SdatAudioError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::UnsupportedSequenceBankSelect {
+                sequence_index,
+                bank_select,
+            } => write!(
+                formatter,
+                "seleção MIDI de banco {bank_select} da sequência #{sequence_index} ainda não tem mapeamento confirmado para INFO BANK"
+            ),
             Self::MissingInfoEntry { record, index } => {
                 write!(formatter, "entrada INFO {record} #{index} ausente")
             }
@@ -265,6 +309,81 @@ impl Error for SdatAudioError {
 /// entrada WAVEARC global fornece o File ID FAT do SWAR e o wave ID seleciona
 /// o SWAV. Tipos 2 e 3 retornam PSG sem tocar na cadeia de WAVEARC.
 impl<'a> SdatArchive<'a> {
+    /// Resolve todas as notas de uma linha do tempo SSEQ até PCM/SWAV ou PSG.
+    ///
+    /// O banco INFO associado ao registro SEQ é usado quando a trilha não
+    /// emitiu seleção de banco ou quando o comando SSEQ 0x81 selecionou banco
+    /// MIDI zero. Seleções MIDI não zero são recusadas até que seu mapeamento
+    /// para a tabela INFO BANK seja confirmado; não são tratadas como índices
+    /// diretos dessa tabela.
+    ///
+    /// Eventos que não são notas são ignorados. A ordem temporal e a ordem de
+    /// desempate já produzidas pela linha do tempo são preservadas.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se uma nota selecionar banco MIDI não zero ainda não
+    /// suportado ou se sua cadeia INFO/BANK/WAVEARC/SWAR/SWAV estiver ausente
+    /// ou inválida.
+    pub fn resolve_timeline_notes(
+        &self,
+        info: &SdatInfo<'a>,
+        sequence_index: usize,
+        timeline: &SseqTimeline,
+    ) -> Result<Vec<SdatTimelineNote<'a>>, SdatAudioError> {
+        let mut resolved_notes = Vec::new();
+
+        for event in timeline.events() {
+            let SseqTimelineEvent::Note {
+                tick,
+                track,
+                key,
+                velocity,
+                duration,
+                bank_id,
+                instrument_id,
+                volume,
+                main_volume,
+                pan,
+                transpose,
+            } = event
+            else {
+                continue;
+            };
+
+            if let Some(bank_select) = *bank_id {
+                if bank_select != 0 {
+                    return Err(SdatAudioError::UnsupportedSequenceBankSelect {
+                        sequence_index,
+                        bank_select,
+                    });
+                }
+            }
+
+            let resolved = self.resolve_sequence_note(
+                info,
+                sequence_index,
+                usize::from(*instrument_id),
+                *key,
+            )?;
+
+            resolved_notes.push(SdatTimelineNote {
+                tick: *tick,
+                track: *track,
+                key: *key,
+                velocity: *velocity,
+                duration: *duration,
+                volume: *volume,
+                main_volume: *main_volume,
+                pan: *pan,
+                transpose: *transpose,
+                resolved,
+            });
+        }
+
+        Ok(resolved_notes)
+    }
+
     /// Resolve uma nota de SSEQ até um sample PCM ou uma voz PSG.
     ///
     /// O banco é selecionado pelo índice BANK direto no registro SEQ; o
@@ -466,6 +585,33 @@ mod tests {
         }
     }
 
+    fn make_sseq(commands: &[u8]) -> Vec<u8> {
+        let file_size = 0x1C + commands.len();
+        let mut bytes = vec![0; file_size];
+        bytes[..4].copy_from_slice(b"SSEQ");
+        put_u16(&mut bytes, 4, 0xFEFF);
+        put_u16(&mut bytes, 6, 0x0100);
+        put_u32(&mut bytes, 8, u32::try_from(file_size).unwrap());
+        put_u16(&mut bytes, 0x0C, 0x10);
+        put_u16(&mut bytes, 0x0E, 1);
+        bytes[0x10..0x14].copy_from_slice(b"DATA");
+        put_u32(
+            &mut bytes,
+            0x14,
+            u32::try_from(0x0C + commands.len()).unwrap(),
+        );
+        put_u32(&mut bytes, 0x18, 0x1C);
+        bytes[0x1C..].copy_from_slice(commands);
+        bytes
+    }
+
+    fn run_timeline(commands: &[u8]) -> SseqTimeline {
+        let bytes = make_sseq(commands);
+        let sequence = crate::SseqFile::parse(&bytes).expect("SSEQ sintético válido");
+        SseqTimeline::run(sequence, crate::SseqRunLimits::default())
+            .expect("linha do tempo SSEQ válida")
+    }
+
     fn new_info() -> Vec<u8> {
         let mut bytes = vec![0; 0x40];
         bytes[..4].copy_from_slice(b"INFO");
@@ -654,6 +800,86 @@ mod tests {
             file_cursor += resource.len();
         }
         bytes
+    }
+
+    #[test]
+    fn resolves_timeline_notes_to_pcm_and_preserves_track_parameters() {
+        let bytes = make_sdat(1, 0, 0, true);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+
+        for commands in [
+            &[0x3C, 0x64, 0x05, 0xFF][..],
+            &[0x81, 0x00, 0x3C, 0x64, 0x05, 0xFF][..],
+        ] {
+            let timeline = run_timeline(commands);
+            let notes = archive
+                .resolve_timeline_notes(&info, 0, &timeline)
+                .expect("nota usa o BANK associado à sequência");
+
+            assert_eq!(notes.len(), 1);
+            let note = notes[0];
+            assert_eq!(note.tick, 0);
+            assert_eq!(note.track, 0);
+            assert_eq!(note.key, 0x3C);
+            assert_eq!(note.velocity, 0x64);
+            assert_eq!(note.duration, 5);
+            assert_eq!(note.volume, 127);
+            assert_eq!(note.main_volume, 127);
+            assert_eq!(note.pan, 64);
+            assert_eq!(note.transpose, 0);
+
+            let SdatResolvedNote::Pcm {
+                bank_index,
+                instrument_index,
+                sample,
+                ..
+            } = note.resolved
+            else {
+                panic!("esperava sample PCM resolvido");
+            };
+            assert_eq!(bank_index, 0);
+            assert_eq!(instrument_index, 0);
+            assert_eq!(sample.data(), &[0x80, 0xFF, 0x00, 0x7F]);
+        }
+    }
+
+    #[test]
+    fn resolves_timeline_psg_notes_without_a_wave_archive() {
+        let bytes = make_sdat(2, 3, u16::MAX, false);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+        let timeline = run_timeline(&[0x3C, 0x64, 0x01, 0xFF]);
+
+        let notes = archive
+            .resolve_timeline_notes(&info, 0, &timeline)
+            .expect("nota PSG resolve sem WAVEARC");
+        assert_eq!(notes.len(), 1);
+        assert!(matches!(
+            notes[0].resolved,
+            SdatResolvedNote::Psg {
+                kind: SdatPsgKind::Square,
+                duty: Some(3),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn refuses_non_zero_sseq_bank_select_without_a_verified_info_mapping() {
+        let bytes = make_sdat(1, 0, 0, true);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+        // VL 128: MIDI bank selector 1, instrument 0.
+        let timeline = run_timeline(&[0x81, 0x81, 0x00, 0x3C, 0x64, 0x01, 0xFF]);
+
+        assert!(matches!(
+            archive.resolve_timeline_notes(&info, 0, &timeline),
+            Err(SdatAudioError::UnsupportedSequenceBankSelect {
+                sequence_index: 0,
+                bank_select: 1,
+            })
+        ));
     }
 
     #[test]

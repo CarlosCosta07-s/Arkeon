@@ -302,7 +302,7 @@ pub enum SseqCommandKind {
     },
     /// Seleciona um instrumento do banco SBNK.
     Program {
-        /// Índice do banco de instrumentos.
+        /// Seleção de banco MIDI codificada no comando 0x81.
         bank_id: u32,
         /// Índice do instrumento no banco.
         instrument_id: u8,

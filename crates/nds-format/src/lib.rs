@@ -59,7 +59,7 @@ pub use sbnk::{
     SbnkInstrumentType, SbnkNoteInfo, SbnkNoteRegion, SbnkNoteSelection,
 };
 pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, SdatResourceKind};
-pub use sdat_audio::{SdatAudioError, SdatPsgKind, SdatResolvedNote};
+pub use sdat_audio::{SdatAudioError, SdatPsgKind, SdatResolvedNote, SdatTimelineNote};
 pub use sdat_metadata::{
     SdatInfo, SdatInfoEntry, SdatInfoTable, SdatMetadataError, SdatRecordKind,
     SdatSequenceArchiveSymbol, SdatSymbolEntry, SdatSymbolTable, SdatSymbols,

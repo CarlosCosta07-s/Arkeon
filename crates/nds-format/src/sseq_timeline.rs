@@ -158,8 +158,10 @@ pub enum SseqTimelineEvent {
         velocity: u8,
         /// Duração codificada no comando, em ticks.
         duration: u32,
-        /// Banco selecionado pelo último comando Program.
-        bank_id: u32,
+        /// Seleção de banco MIDI explicitada pelo último comando Program.
+        ///
+        /// None significa que a sequência ainda usa o banco associado pelo INFO SEQ.
+        bank_id: Option<u32>,
         /// Instrumento selecionado pelo último comando Program.
         instrument_id: u8,
         /// Volume atual da trilha.
@@ -323,7 +325,7 @@ impl SseqTimeline {
                     let Some(track) = tracks[track_index].as_mut() else {
                         continue;
                     };
-                    track.bank_id = bank_id;
+                    track.bank_id = Some(bank_id);
                     track.instrument_id = instrument_id;
                     events.push(SseqTimelineEvent::Program {
                         tick: track.tick,
@@ -512,7 +514,7 @@ struct TrackState {
     active: bool,
     offset: usize,
     tick: u64,
-    bank_id: u32,
+    bank_id: Option<u32>,
     instrument_id: u8,
     volume: i16,
     main_volume: i16,
@@ -529,7 +531,7 @@ impl TrackState {
             active: true,
             offset,
             tick,
-            bank_id: 0,
+            bank_id: None,
             instrument_id: 0,
             volume: 127,
             main_volume: 127,
@@ -604,7 +606,7 @@ mod tests {
                 tick: 0,
                 key: 0x3C,
                 duration: 5,
-                bank_id: 2,
+                bank_id: Some(2),
                 instrument_id: 42,
                 ..
             }
@@ -615,6 +617,22 @@ mod tests {
                 tick: 7,
                 key: 0x40,
                 duration: 3,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn notes_without_program_keep_the_sequence_default_bank_unselected() {
+        let timeline = run(&[0x3C, 0x64, 0x01, 0xFF])
+            .expect("nota sem comando Program");
+
+        assert!(matches!(
+            timeline.events()[0],
+            SseqTimelineEvent::Note {
+                bank_id: None,
+                instrument_id: 0,
+                key: 0x3C,
                 ..
             }
         ));

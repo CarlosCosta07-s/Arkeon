@@ -37,7 +37,7 @@ Os destinos de `OpenTrack`, `Jump` e `Call` são mantidos como offsets de 24 bit
 |---|---|---|
 | `0x00–0x7F` | velocity u8 + duração VL | Nota; a própria faixa do opcode é a tecla |
 | `0x80` | duração VL | Espera |
-| `0x81` | valor VL empacotado | Banco (`value >> 7`) e instrumento (`value & 0x7F`) |
+| `0x81` | valor VL empacotado | Seleção de banco MIDI (`value >> 7`) e instrumento (`value & 0x7F`) |
 | `0x93` | track u8 + destino u24 | OpenTrack |
 | `0x94` | destino u24 | Jump |
 | `0x95` | destino u24 | Call |
@@ -57,7 +57,7 @@ A API preserva valores de parâmetros como números brutos e não aplica seus ef
 
 Os inteiros VL usam grupos de sete bits, com o bit mais significativo indicando continuação. O parser limita cada valor a `MAX_SSEQ_VARIABLE_LENGTH_BYTES` (quatro bytes) como limite defensivo da API e retorna erro explícito quando o limite é excedido ou os bytes terminadores estão ausentes. Esse limite é uma política do Arkeon, não uma afirmação de limite máximo universal do formato.
 
-O comando `0x81` contém um valor empacotado: os sete bits inferiores identificam o instrumento e os bits superiores identificam o banco. A API retorna os campos separados para evitar que o chamador confunda o valor completo com um índice de instrumento.
+O comando `0x81` contém um valor MIDI empacotado: os sete bits inferiores identificam o programa/instrumento e os bits superiores identificam a seleção de banco. Essa seleção não deve ser confundida automaticamente com o índice da tabela INFO BANK. A linha do tempo guarda `None` quando ainda não ocorreu `Program` e `Some(bank_id)` depois do comando; o valor zero continua sendo uma seleção explícita de banco MIDI zero.
 
 ## Comandos ainda não suportados
 
@@ -74,10 +74,11 @@ Os comandos `0xB0–0xB6` e `0xB8–0xBD` são reconhecidos estruturalmente e ex
 - `SseqCommand::kind()`: fornece a variante tipada com os parâmetros brutos ou decomposição semântica segura.
 - `SseqTimeline::run(sequence, limits)`: agenda trilhas e produz eventos tipados, com limites de execução.
 - `SseqTimeline::events()`, `command_steps()`, `tracks_started()` e `duration_ticks()`: expõem o resultado e as métricas da execução.
+- `SdatArchive::resolve_timeline_notes(info, sequence_index, timeline)`: converte eventos Note em notas PCM/PSG validadas, mantendo seu tick e parâmetros; usa o banco INFO associado a SEQ para seleção MIDI ausente/zero e recusa seleção não zero ainda não mapeada.
 
 O parser estrutural continua sem executar comandos. A camada `SseqTimeline::run` agora inicia a trilha zero e produz eventos tipados para notas, seleção banco/programa e parâmetros. Ela mantém estado independente por trilha (tick, programa, volume, volume principal, pan, transpose e NoteWait), agenda até 16 trilhas pelo menor tick e usa o identificador da trilha como desempate. `OpenTrack` respeita a máscara `AllocateTracks`; saltos para frente são incondicionais, cada destino de salto para trás é seguido uma vez por trilha, e `Call`/`Return` usam uma pilha com profundidade limitada. Notas avançam o relógio pela duração quando NoteWait está ativo; `Wait` sempre avança. O limite de comandos e o limite de eventos são configuráveis por `SseqRunLimits`.
 
-A linha do tempo **não é ainda um mixer nem saída de áudio**. Ela trabalha em ticks, não em frames; não resolve bancos por INFO nem converte eventos em vozes PCM/PSG. Operações/comparações de variáveis, LoopStart/LoopEnd, os opcodes 0xA0–0xA2, envelopes, Tie, modulação, portamento, seleção de canais por prioridade, SSAR e STRM ainda não são executados. Quando um comando depende de semântica não confirmada, a execução retorna erro em vez de continuar com uma aproximação silenciosa.
+A linha do tempo **não é ainda um mixer nem saída de áudio**. Ela trabalha em ticks, não em frames, mas as notas agora podem ser resolvidas pela API `SdatArchive::resolve_timeline_notes`: eventos sem seleção de banco explícita ou com seleção MIDI zero usam o BANK associado ao registro INFO SEQ e percorrem SBNK→WAVEARC→SWAR→SWAV; instrumentos PSG retornam descritores próprios. Seleções MIDI não zero são recusadas com erro explícito porque seu mapeamento para a tabela INFO BANK ainda não foi confirmado. A API preserva tick, trilha, velocidade, duração e parâmetros básicos para a futura criação de vozes. Operações/comparações de variáveis, LoopStart/LoopEnd, os opcodes 0xA0–0xA2, envelopes, Tie, modulação, portamento, seleção de canais por prioridade, SSAR e STRM ainda não são executados.
 
 ## Verificação sintética
 
@@ -94,8 +95,8 @@ Os testes geram arquivos SSEQ artificiais em memória. Os testes do parser cobre
 
 Nenhum teste utiliza ROM, SDAT, SSEQ, firmware, sample, save ou dado extraído de Pokémon Platinum.
 
-Os testes do sequenciador cobrem seleção de banco/programa, agendamento de duas trilhas por tick e ID, máscara de alocação, Call/Return, salto para trás executado uma vez, recusa de variáveis/loops não implementados e limite de comandos para fluxo sem progresso.
+Os testes do sequenciador cobrem seleção de banco/programa, agendamento de duas trilhas por tick e ID, máscara de alocação, Call/Return, salto para trás executado uma vez, recusa de variáveis/loops não implementados e limite de comandos para fluxo sem progresso. Os testes SDAT também percorrem uma fixture SSEQ→linha do tempo→BANK padrão→instrumento PCM→WAVEARC→SWAR→SWAV e verificam uma nota PSG e que seleção MIDI não zero falha sem um mapeamento confirmado.
 
 ## Próximas etapas
 
-A próxima etapa é confirmar as semânticas ausentes de variáveis, condicionais e loops, então integrar eventos de nota à resolução INFO→SBNK→SWAR/SWAV. Depois serão necessários voices PCM e PSG, reamostragem, envelopes, mixer de 16 canais com arbitragem/prioridade compatível com o DS e uma interface de saída de áudio headless testável antes da integração com dispositivos. O runtime de som chamado pelo jogo (equivalente ao driver ARM7) permanece uma etapa separada; SSAR e STRM também permanecem pendentes.
+A próxima etapa é confirmar as semânticas ausentes de variáveis, condicionais e loops e o mapeamento de seleções MIDI não zero para bancos SDAT. Depois serão necessários voices PCM e PSG, reamostragem, envelopes, mixer de 16 canais com arbitragem/prioridade compatível com o DS e uma interface de saída de áudio headless testável antes da integração com dispositivos. O runtime de som chamado pelo jogo (equivalente ao driver ARM7) permanece uma etapa separada; SSAR e STRM também permanecem pendentes.
