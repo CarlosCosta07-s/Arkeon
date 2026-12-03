@@ -497,12 +497,12 @@ mod tests {
 
     #[test]
     fn rejects_a_truncated_count_or_offset_table() {
-        let mut bytes = make_swar(&[]);
-        bytes.truncate(0x10 + 8 + DATA_RESERVED_SIZE + 3);
+        let mut bytes = make_swar(&[sample_info(&[1, 2, 3, 4])]);
+        bytes.truncate(0x10 + 8 + DATA_FIXED_PAYLOAD_SIZE + OFFSET_ENTRY_SIZE - 1);
         let truncated_file_size = u32::try_from(bytes.len()).unwrap();
+        let truncated_section_size = u32::try_from(bytes.len() - 0x10).unwrap();
         put_u32(&mut bytes, 8, truncated_file_size);
-        put_u32(&mut bytes, 0x10 + 8 + DATA_RESERVED_SIZE, 1);
-        put_u32(&mut bytes, 0x14, u32::try_from(bytes.len() - 0x10).unwrap());
+        put_u32(&mut bytes, 0x14, truncated_section_size);
         assert!(matches!(
             SwarArchive::parse(&bytes),
             Err(SwarError::TruncatedOffsetTable { .. })
