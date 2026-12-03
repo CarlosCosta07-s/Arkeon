@@ -798,9 +798,10 @@ impl OverlayResidencyManager {
         let processor = prepared.processor;
         let overlay_id = prepared.entry.id;
 
-        let same_id_index = self.residents.iter().position(|binding| {
-            binding.processor == processor && binding.overlay_id == overlay_id
-        });
+        let same_id_index = self
+            .residents
+            .iter()
+            .position(|binding| binding.processor == processor && binding.overlay_id == overlay_id);
         let overlapping_index = self.residents.iter().position(|binding| {
             binding.processor == processor
                 && guest_ranges_overlap(binding.guest_range, requested_range)
