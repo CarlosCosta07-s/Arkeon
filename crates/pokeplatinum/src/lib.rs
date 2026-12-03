@@ -3,6 +3,8 @@
 //! O C upstream permanece na cópia local ignorada pelo Git. Este crate fornece
 //! fronteiras Rust seguras para as funções originais e para páginas PlayerSave.
 
+pub mod overlay_catalog;
+
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::mem::{align_of, offset_of, size_of};

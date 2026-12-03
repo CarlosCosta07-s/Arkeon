@@ -93,3 +93,8 @@ A versão 2 do manifesto conserva os metadados das tabelas ARM9 e ARM7. A ordem 
 Os payloads continuam sendo arquivos de dados extraídos por FAT. O catálogo não os carrega para RAM nem executa instruções ARM. Também não afirma que um overlay já tenha sido ligado a uma unidade host. Essa associação exige uma etapa separada que inventarie os fontes de overlay presentes na revisão autorizada de `pret/pokeplatinum`, fixe a correspondência entre IDs e módulos compilados e verifique os símbolos/relocações necessários no build host.
 
 Caches da versão anterior não são modificadas. A mudança de formato cria uma chave `cache-v2`; versões anteriores permanecem intactas para remoção ou migração explícita em etapa futura.
+
+
+## Fontes para módulos host
+
+A relação simbólica entre seções de linker e unidades-fonte da revisão Platinum fixada está inventariada em [docs/OVERLAY_SOURCE_INVENTORY.md](OVERLAY_SOURCE_INVENTORY.md) e carregável por `arkeon_pokeplatinum::overlay_catalog::OverlaySourceCatalog`. O catálogo é baseado no LSF ARM9; ele mantém nomes simbólicos e posição LSF, não IDs numéricos presumidos. A associação com os IDs da tabela extraída continua pendente até que os artefatos de link apropriados sejam auditados. Nenhum dos fontes de overlay está sendo compilado para o host nesta etapa.
