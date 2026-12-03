@@ -223,18 +223,99 @@ impl ModManager {
         let enabled_root = create_store_directory(&root, ENABLED_MODS_DIRECTORY)?;
         let disabled_root = create_store_directory(&root, DISABLED_MODS_DIRECTORY)?;
         let staging_root = create_store_directory(&root, MOD_STAGING_DIRECTORY)?;
-        Ok(Self {
+        let manager = Self {
             root,
             enabled_root,
             disabled_root,
             staging_root,
-        })
+        };
+        manager.recover_interrupted_updates()?;
+        Ok(manager)
     }
 
     /// Caminho canônico da raiz de mods do perfil.
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+
+    /// Recupera transações de atualização interrompidas antes da abertura do perfil.
+    ///
+    /// Se o backup existe e o caminho original está vazio, a nova versão ainda
+    /// não havia sido instalada: restaura o backup e descarta o staging novo.
+    /// Se o caminho original existe, a troca já foi concluída: mantém a nova
+    /// versão e remove o backup antigo. O bucket (enabled/disabled) faz parte
+    /// do nome do backup para que a recuperação preserve o estado anterior.
+    fn recover_interrupted_updates(&self) -> Result<usize, ModManagerError> {
+        let mut recovered = 0;
+        for entry in read_sorted_entries(&self.staging_root)? {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let Some((enabled, id, process_id, sequence)) = parse_update_backup_name(name) else {
+                continue;
+            };
+
+            let backup_path = entry.path();
+            let file_type = entry
+                .file_type()
+                .map_err(|error| io_error("inspecionar backup pendente", &backup_path, error))?;
+            if file_type.is_symlink() || !file_type.is_dir() {
+                return Err(ModManagerError::UnsafeEntry(backup_path));
+            }
+            let backup = fs::canonicalize(&backup_path)
+                .map_err(|error| io_error("canonicalizar backup pendente", &backup_path, error))?;
+            if !backup.starts_with(&self.staging_root) || !backup.is_dir() {
+                return Err(ModManagerError::UnsafeEntry(backup));
+            }
+
+            let bucket = if enabled {
+                &self.enabled_root
+            } else {
+                &self.disabled_root
+            };
+            let destination = bucket.join(&id);
+            match fs::symlink_metadata(&destination) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    fs::rename(&backup, &destination).map_err(|error| {
+                        io_error("restaurar versão interrompida", &destination, error)
+                    })?;
+                }
+                Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+                    return Err(ModManagerError::UnsafeEntry(destination));
+                }
+                Ok(_) => {
+                    fs::remove_dir_all(&backup).map_err(|error| {
+                        io_error("finalizar backup de atualização", &backup, error)
+                    })?;
+                }
+                Err(error) => {
+                    return Err(io_error("verificar destino da atualização", &destination, error));
+                }
+            }
+
+            let staging = self.staging_root.join(format!(
+                "update-stage-{id}-{process_id}-{sequence}"
+            ));
+            match fs::symlink_metadata(&staging) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+                    return Err(ModManagerError::UnsafeEntry(staging));
+                }
+                Ok(_) => {
+                    fs::remove_dir_all(&staging).map_err(|error| {
+                        io_error("descartar staging interrompido", &staging, error)
+                    })?;
+                }
+                Err(error) => {
+                    return Err(io_error("verificar staging interrompido", &staging, error));
+                }
+            }
+            recovered += 1;
+        }
+        Ok(recovered)
     }
 
     /// Examina as árvores habilitada/desabilitada e valida todos os manifestos.
@@ -425,7 +506,10 @@ impl ModManager {
                 .join(format!("update-stage-{id}-{suffix}"));
             let backup = self
                 .staging_root
-                .join(format!("update-backup-{id}-{suffix}"));
+                .join(format!(
+                    "update-backup-{}-{id}-{suffix}",
+                    if installed.enabled { "enabled" } else { "disabled" }
+                ));
 
             match fs::create_dir(&staging) {
                 Ok(()) => {}
@@ -743,6 +827,29 @@ fn create_store_directory(root: &Path, name: &str) -> Result<PathBuf, ModManager
     Ok(canonical)
 }
 
+
+fn parse_update_backup_name(name: &str) -> Option<(bool, String, String, String)> {
+    let remainder = name.strip_prefix("update-backup-")?;
+    let (enabled, remainder) = if let Some(remainder) = remainder.strip_prefix("enabled-") {
+        (true, remainder)
+    } else if let Some(remainder) = remainder.strip_prefix("disabled-") {
+        (false, remainder)
+    } else {
+        return None;
+    };
+    let (remainder, sequence) = remainder.rsplit_once('-')?;
+    let (id, process_id) = remainder.rsplit_once('-')?;
+    validate_mod_id(id).ok()?;
+    if process_id.is_empty()
+        || sequence.is_empty()
+        || !process_id.bytes().all(|byte| byte.is_ascii_digit())
+        || !sequence.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((enabled, id.to_owned(), process_id.to_owned(), sequence.to_owned()))
+}
+
 fn validate_mod_id(id: &str) -> Result<(), ModManagerError> {
     let bytes = id.as_bytes();
     let valid_first = bytes
@@ -1057,16 +1164,15 @@ mod tests {
         assert!(unrelated.exists());
     }
 
-    #[test]
-    fn repeated_state_requests_are_idempotent_and_duplicate_ids_are_rejected() {
+
     #[test]
     fn update_replaces_an_enabled_mod_and_keeps_the_new_version_mounted() {
         let profile = TestRoot::new("profile-update-enabled");
         let initial_source = TestRoot::new("source-update-initial");
         let next_source = TestRoot::new("source-update-next");
-        initial_source.write("arkeon.mod", b"name = Initial\\npriority = 1\\n");
+        initial_source.write("arkeon.mod", b"name = Initial\npriority = 1\n");
         initial_source.write("a/0/0/0", b"old-override");
-        next_source.write("arkeon.mod", b"name = Updated\\npriority = 9\\n");
+        next_source.write("arkeon.mod", b"name = Updated\npriority = 9\n");
         next_source.write("a/0/0/0", b"new-override");
 
         let manager = ModManager::open(profile.path()).unwrap();
@@ -1104,9 +1210,9 @@ mod tests {
         let profile = TestRoot::new("profile-update-invalid");
         let initial_source = TestRoot::new("source-update-valid");
         let invalid_source = TestRoot::new("source-update-invalid");
-        initial_source.write("arkeon.mod", b"name = Stable\\npriority = 3\\n");
+        initial_source.write("arkeon.mod", b"name = Stable\npriority = 3\n");
         initial_source.write("a/0/0/0", b"stable-override");
-        invalid_source.write("arkeon.mod", b"priority = not-an-integer\\n");
+        invalid_source.write("arkeon.mod", b"priority = not-an-integer\n");
         invalid_source.write("a/0/0/0", b"invalid-override");
 
         let manager = ModManager::open(profile.path()).unwrap();
@@ -1134,8 +1240,8 @@ mod tests {
         let profile = TestRoot::new("profile-update-disabled");
         let initial_source = TestRoot::new("source-update-disabled-old");
         let next_source = TestRoot::new("source-update-disabled-new");
-        initial_source.write("arkeon.mod", b"name = Old\\n");
-        next_source.write("arkeon.mod", b"name = New\\npriority = -2\\n");
+        initial_source.write("arkeon.mod", b"name = Old\n");
+        next_source.write("arkeon.mod", b"name = New\npriority = -2\n");
         next_source.write("a/0/0/0", b"disabled-override");
 
         let manager = ModManager::open(profile.path()).unwrap();
@@ -1158,6 +1264,61 @@ mod tests {
         assert!(!installed.enabled);
         assert_eq!(vfs.mod_count(), 0);
         assert!(vfs.open_file("a/0/0/0").unwrap().is_none());
+    }
+
+
+    #[test]
+    fn reopening_profile_restores_old_version_if_update_crashed_before_swap() {
+        let profile = TestRoot::new("profile-update-recovery-rollback");
+        let old_backup = profile
+            .path()
+            .join(MOD_STAGING_DIRECTORY)
+            .join("update-backup-enabled-restore-me-123-7");
+        let new_staging = profile
+            .path()
+            .join(MOD_STAGING_DIRECTORY)
+            .join("update-stage-restore-me-123-7");
+        fs::create_dir_all(&old_backup).unwrap();
+        fs::create_dir_all(&new_staging).unwrap();
+        fs::write(old_backup.join("arkeon.mod"), b"name = Previous\n").unwrap();
+        fs::write(old_backup.join("a.bin"), b"old").unwrap();
+        fs::write(new_staging.join("arkeon.mod"), b"name = Next\n").unwrap();
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let catalog = manager.scan().unwrap();
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0].id, "restore-me");
+        assert_eq!(catalog[0].name, "Previous");
+        assert!(catalog[0].enabled);
+        assert!(!old_backup.exists());
+        assert!(!new_staging.exists());
+    }
+
+    #[test]
+    fn reopening_profile_keeps_new_version_if_swap_finished_before_crash() {
+        let profile = TestRoot::new("profile-update-recovery-commit");
+        let destination = profile
+            .path()
+            .join(super::ENABLED_MODS_DIRECTORY)
+            .join("finish-me");
+        let old_backup = profile
+            .path()
+            .join(MOD_STAGING_DIRECTORY)
+            .join("update-backup-enabled-finish-me-456-8");
+        fs::create_dir_all(&destination).unwrap();
+        fs::create_dir_all(&old_backup).unwrap();
+        fs::write(destination.join("arkeon.mod"), b"name = New Version\n").unwrap();
+        fs::write(destination.join("current.bin"), b"new").unwrap();
+        fs::write(old_backup.join("arkeon.mod"), b"name = Old Version\n").unwrap();
+        fs::write(old_backup.join("old.bin"), b"old").unwrap();
+
+        let manager = ModManager::open(profile.path()).unwrap();
+        let catalog = manager.scan().unwrap();
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0].name, "New Version");
+        assert!(catalog[0].enabled);
+        assert!(!old_backup.exists());
+        assert_eq!(fs::read(destination.join("current.bin")).unwrap(), b"new");
     }
 
     #[test]
