@@ -51,7 +51,7 @@ O Arkeon preserva os registros por empréstimo do buffer SDAT e valida seus tama
 
 Nos slots WAVEARC, `0xFFFF` é exposto como slot não utilizado. Os pares GROUP são preservados como valores brutos; os tipos conhecidos incluem SEQ (`0x0700`), SEQARC (`0x0803`), BANK (`0x0601`) e WAVEARC (`0x0402`). Contagens e extensões variáveis usam limite defensivo.
 
-A interpretação de SEQ → BANK no Arkeon devolve o índice direto da tabela BANK. Ela não trata esse campo como dois bytes independentes, ID FAT ou referência a PLAYER. O vínculo BANK → WAVEARC expõe os quatro slots locais; ainda não existe resolvedor completo de instrumentos SBNK nem a seleção do WAVEARC/SWAR pela região de instrumento.
+A interpretação de SEQ → BANK no Arkeon devolve o índice direto da tabela BANK. Ela não trata esse campo como dois bytes independentes, ID FAT ou referência a PLAYER. O vínculo BANK → WAVEARC expõe os quatro slots locais. O parser SBNK já interpreta NoteInfo e seus tipos de regiões; o campo WAVEARC local é preservado, mas a resolução dessa região até o arquivo SWAR e seu sample ainda não foi integrada.
 
 ## Nomes SYMB
 
@@ -78,4 +78,4 @@ O leitor impõe um máximo de 65.536 slots por lista e rejeita cabeçalhos, matr
 
 As fixtures sintéticas cobrem leitura de SEQ/BANK, índice BANK direto, quatro slots WAVEARC, slots vazios, membros GROUP, listas de nomes, nomes aninhados de SSAR, ausência do bloco SYMB, offsets inválidos, contagens excessivas, tabelas/entradas truncadas e strings sem terminador. Não usam ROM, SDAT extraído, recursos do jogo ou arquivos de áudio protegidos.
 
-Este incremento não implementa SBNK, regiões de instrumentos, SSEQ/SSAR interpreter, STRM playback, mixer, driver nem integração sonora no jogo. Também não confirma a estrutura contra um SDAT real de Platinum. O próximo marco deve usar estes metadados para resolver SBNK e depois implementar os registros/regiões do banco com validação sintética.
+O leitor INFO/SYMB e o parser SBNK já indexam os metadados e as definições de nota, inclusive instrumentos tipo 16 e 17; a relação de IDs WAVEARC com File IDs FAT e a seleção de SWAV ainda não estão resolvidas ponta a ponta. Também faltam SSEQ/SSAR interpreter, STRM playback, mixer, driver e integração sonora no jogo. A estrutura ainda precisa ser confirmada contra um SDAT real de Platinum, escolhido localmente pelo usuário. O próximo marco é conectar SEQ→BANK→WAVEARC→SWAR→SWAV com erros explícitos para slots vazios ou índices inválidos.
