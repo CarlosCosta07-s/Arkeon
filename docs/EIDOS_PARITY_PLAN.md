@@ -61,7 +61,7 @@ O repositório já contém uma base de formatos e runtime, mas ainda não inicia
 | Layout de tela | Matemática dual vertical/horizontal, inversão das telas, gap configurável, layouts de uma tela/receitas e mapeamento de toque implementados; janela e apresentação ainda pendentes |
 | Renderer 2D | Paletas, BG texto, OBJ e compositor por prioridade parciais |
 | Renderer 3D | Não implementado como pipeline jogável |
-| Áudio | Leitor zero-copy do contêiner SDAT e validação da FAT implementados com fixtures sintéticas; INFO/SYMB internos, SSEQ/SBNK/SWAR/SWAV/STRM, mixer, driver e reprodução ainda não implementados |
+| Áudio | Leitor zero-copy SDAT/FAT e parser standalone SWAV/SWAVINFO para PCM8, PCM16 e IMA-ADPCM com fixtures sintéticas; INFO/SYMB internos, parser SWAR, SSEQ/SBNK/STRM, decodificação de samples, mixer, driver e reprodução ainda não implementados |
 | Interface de aplicativo | Ainda não é um launcher gráfico completo; modelo tipado, validação e persistência v1 com migração v0 e backup recuperável; CI aprovada em Linux/Windows e compilação cruzada Android arm64; sem UI ou integração com janela |
 | Controles e remapeamento | Ainda não integrados a uma sessão jogável |
 | Extração/cache de dados | Cache NitroFS em fluxo com manifesto v2; catálogo de overlays ARM9/ARM7 ligado às entradas FAT e validado na reutilização. A revisão `79f40c44924565dc1e88a498db9728f633dabe01` foi auditada: 122 seções Overlay ARM9, 662 entradas Object (661 C + 1 objeto auxiliar), catalogadas em TSV versionado e API Rust `OverlaySourceCatalog`. A API conserva nome simbólico e ordem LSF, sem inventar ID numérico. Ainda faltam obter a tabela de símbolos/IDs gerada pelo linker, compilar grupos de fontes para host e associar IDs do cartucho a módulos nativos; banner/DSi e integração automática com bootstrap também pendem. Não inicia o jogo. |
@@ -139,13 +139,13 @@ A ordem continua sendo: composição 2D correta, boot visual, 3D de campo, cenas
 
 ### 4.4 Áudio
 
-O primeiro incremento de infraestrutura foi implementado em `arkeon-nds-format::sdat` e documentado em [docs/SDAT_FORMAT.md](SDAT_FORMAT.md): leitura zero-copy do contêiner SDAT, validação dos blocos SYMB opcional/INFO/FAT/FILE, verificação da tabela FAT e limites dos recursos internos. Os testes são sintéticos. **Isso não é reprodução de áudio:** INFO/SYMB ainda não são interpretados, os formatos internos não têm parsers completos e não existe mixer ou integração com dispositivo.
+O primeiro incremento de infraestrutura foi implementado em `arkeon-nds-format::sdat` e documentado em [docs/SDAT_FORMAT.md](SDAT_FORMAT.md): leitura zero-copy do contêiner SDAT, validação dos blocos SYMB opcional/INFO/FAT/FILE, verificação da tabela FAT e limites dos recursos internos. Os testes são sintéticos. **Isso não é reprodução de áudio:** INFO/SYMB ainda não são interpretados, SSEQ/SBNK/SWAR/STRM ainda não têm parsers, IMA-ADPCM/PCM não são decodificados e não existe mixer ou integração com dispositivo. O leitor SWAV standalone e o registro reutilizável SWAVINFO estão documentados em [docs/SWAV_FORMAT.md](SWAV_FORMAT.md).
 
 O subsistema de áudio deverá reproduzir os formatos e a temporização utilizados por Platinum:
 
-- Leitura dos contêineres e tabelas de áudio necessários.
+- Leitura dos contêineres e tabelas de áudio necessários (SDAT/FAT já parciais; SWAV standalone e SWAVINFO já parciais).
 - Sequenciador de música e efeitos.
-- Instrumentos, bancos, arquivos de ondas e vozes.
+- Instrumentos, bancos SBNK, arquivos de ondas SWAR/SWAV e vozes.
 - PCM8, PCM16 e ADPCM, incluindo pontos de loop.
 - Canais PSG e demais comportamentos efetivamente usados pelo jogo.
 - Mistura, volume principal, balanço estéreo, envelopes, prioridades e temporização.
