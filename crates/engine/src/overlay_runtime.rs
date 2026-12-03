@@ -269,11 +269,12 @@ fn map_prepared_overlay<'a>(
     {
         return Err(OverlayRuntimeError::InvalidImageLayout { overlay_id });
     }
-    if let Some(range) = &prepared.static_init_offsets {
-        if range.start > range.end
-            || range.end > prepared.entry.ram_size
-            || !range.start.is_multiple_of(4)
-            || !range.end.is_multiple_of(4)
+    match &prepared.static_init_offsets {
+        Some(range)
+            if range.start > range.end
+                || range.end > prepared.entry.ram_size
+                || !range.start.is_multiple_of(4)
+                || !range.end.is_multiple_of(4) =>
         {
             return Err(OverlayRuntimeError::InvalidStaticInitRange {
                 overlay_id,
@@ -282,6 +283,7 @@ fn map_prepared_overlay<'a>(
                 image_size: prepared.entry.ram_size,
             });
         }
+        _ => {}
     }
     let bss_start = usize::try_from(prepared.bss_offset.start)
         .map_err(|_| OverlayRuntimeError::InvalidImageLayout { overlay_id })?;
