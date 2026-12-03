@@ -136,3 +136,38 @@ A compatibilidade fica vinculada aos tipos PlatinumIdentity e PlatinumRegion já
 A validação também limita o catálogo a 2.048 entradas, recusa IDs duplicados, valida texto de apresentação, SemVer, endereços HTTPS com host DNS e caminho, SHA-256 em 64 caracteres hexadecimais minúsculos, tamanho não nulo e combinações Platinum repetidas. A visão ValidatedModCatalog fornece consulta somente leitura e filtragem por identidade já validada.
 
 **Limite deliberado desta etapa:** o módulo é um contrato de domínio em memória, não define ainda um formato JSON/TOML de transporte, parser, cliente HTTP ou download. Não foi adicionada dependência de serialização sem o registro e a aprovação exigidos pelo CONTRIBUTING.md. A forma hexadecimal e o tamanho do SHA-256 são validados, mas os bytes do ZIP ainda não são calculados nem comparados. Um hash publicado pelo mesmo catálogo não autentica o catálogo; assinatura do documento e do artefato, chave pública confiável, download seguro, cache ETag, UI e integração com update_from_archive continuam pendentes. Nenhuma entrada é apresentada como confiável ou instalável apenas por passar nesta validação.
+
+
+## Formato JSON de catálogo Arkeon v1
+
+O leitor `ModCatalog::from_json(&[u8])` recebe um documento UTF-8 JSON e valida o contrato inteiro antes de devolver o modelo. A forma canônica usa os campos `schema_version`, `catalog_id` e `entries`; cada entrada contém `id`, `name`, `version`, `description` (string ou null, opcional), `compatibility.builds` e `archive` (`url`, `size_bytes`, `sha256`). Região é declarada como `united_states` ou `france`, com revisão numérica explícita.
+
+Exemplo de documento sintético:
+
+```json
+{
+  "schema_version": 1,
+  "catalog_id": "community",
+  "entries": [{
+    "id": "sample-mod",
+    "name": "Sample Mod",
+    "version": "1.0.0",
+    "description": null,
+    "compatibility": {
+      "builds": [
+        { "region": "united_states", "revision": 0 },
+        { "region": "united_states", "revision": 1 }
+      ]
+    },
+    "archive": {
+      "url": "https://mods.example.org/sample-mod.zip",
+      "size_bytes": 4096,
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+  }]
+}
+```
+
+O parser próprio não adiciona dependências: limita o documento a 1 MiB, profundidade a 32 níveis e 50.000 valores JSON; recusa chaves duplicadas/desconhecidas, campos ausentes, tipos incorretos, números não inteiros, regiões ainda não reconhecidas, escapes/surrogates inválidos, UTF-8 inválido e conteúdo após o valor raiz. A validação de domínio permanece separada e verifica IDs, SemVer, URL HTTPS, tamanho ZIP, digest hexadecimal e compatibilidade.
+
+**Limites de segurança:** a leitura do JSON não autentica o catálogo nem verifica o SHA-256 contra bytes de arquivo. O endereço é apenas metadado; não há requisição, redirecionamento, resolução DNS, download, armazenamento em cache ou instalação automática. O catálogo não deve ser tratado como confiável até existir assinatura digital com chave pública confiável e política de rotação/revogação. O módulo continua restrito a mods de substituição de dados.
