@@ -110,7 +110,7 @@ pub(crate) fn extract_zip_archive(
 
     let file = File::open(archive_path)?;
     let mut archive = ZipArchive::new(file)?;
-    if archive.len() == 0 {
+    if archive.is_empty() {
         return Err(ArchiveError::LimitExceeded("o ZIP não contém entradas"));
     }
     if archive.len() > MAX_ENTRIES {
