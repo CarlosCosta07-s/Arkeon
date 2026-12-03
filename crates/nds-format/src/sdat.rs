@@ -635,6 +635,9 @@ impl<'a> SdatArchive<'a> {
     #[must_use]
     pub fn file(&self, index: usize) -> Option<&'a [u8]> {
         let entry = self.entries.get(index)?;
+        if entry.size == 0 {
+            return Some(&[]);
+        }
         let end = entry.offset.checked_add(entry.size)?;
         self.files
             .bytes
@@ -919,8 +922,8 @@ mod tests {
     #[test]
     fn rejects_overlapping_blocks() {
         let mut bytes = make_sdat(false);
-        let info_offset = read_u32_le(&bytes, 0x18);
-        put_u32(&mut bytes, 0x20, info_offset);
+        let info_size = read_u32_le(&bytes, 0x1C);
+        put_u32(&mut bytes, 0x1C, info_size + 4);
         assert!(matches!(
             SdatArchive::parse(&bytes),
             Err(SdatError::OverlappingBlocks { .. })
