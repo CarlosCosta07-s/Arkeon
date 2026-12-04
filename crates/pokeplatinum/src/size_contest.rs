@@ -2070,12 +2070,14 @@ mod tests {
             1
         );
 
+        {
         let functions = SizeContestNativeFunctions::with_upstream_party_functions();
         let save_data = unsafe { SaveDataRef::from_raw(save_bytes.cast()) }
             .expect("SaveData sintético alinhado conforme o layout C");
         let mut native_api =
             unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
                 .expect("SaveData_GetParty original deve resolver a Party pelo pageInfo");
+
 
         assert_eq!(native_api.party_get_current_count(), Ok(1));
         assert_eq!(native_api.party_get_capacity(), Ok(6));
@@ -2104,7 +2106,7 @@ mod tests {
             assert_eq!(vars_flags.size_contest_record(), 0x4321);
             vars_flags.set_size_contest_record(0xBEEF);
         }
-        drop(native_api);
+        }
 
         let saved_vars_flags =
             unsafe { std::slice::from_raw_parts(vars_flags_bytes, vars_flags_layout.page_size) };
