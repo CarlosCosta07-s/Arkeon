@@ -30,6 +30,7 @@ mkdir -p "$destination/.git/info"
 printf '%s\n' \
     '/src/coins.c' \
     '/generated/vars_flags.txt' \
+    '/generated/pokemon_data_params.txt' \
     '/src/vars_flags.c' \
     '/src/system_vars.c' \
     '/include/coins.h' \
@@ -68,6 +69,7 @@ fi
 for path in \
     src/coins.c \
     generated/vars_flags.txt \
+    generated/pokemon_data_params.txt \
     src/vars_flags.c \
     src/system_vars.c \
     include/coins.h \
