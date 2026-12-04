@@ -164,11 +164,7 @@ impl<'a> AffineBg<'a> {
     ///
     /// Cada byte do mapa seleciona um tile 8bpp de 64 bytes. O buffer de tiles
     /// pode conter até 256 tiles, pois a entrada de mapa tem 8 bits.
-    pub fn new(
-        size: AffineBgSize,
-        map: &'a [u8],
-        tiles: &'a [u8],
-    ) -> Result<Self, AffineBgError> {
+    pub fn new(size: AffineBgSize, map: &'a [u8], tiles: &'a [u8]) -> Result<Self, AffineBgError> {
         let expected = size.map_bytes();
         if map.len() != expected {
             return Err(AffineBgError::MapSizeMismatch {
@@ -264,11 +260,7 @@ impl<'a> AffineBg<'a> {
     }
 
     /// Renderiza uma região da tela para pixels indexados.
-    pub fn render(
-        &self,
-        width: u32,
-        height: u32,
-    ) -> Result<Vec<IndexedPixel>, AffineBgError> {
+    pub fn render(&self, width: u32, height: u32) -> Result<Vec<IndexedPixel>, AffineBgError> {
         let count = usize::try_from(width)
             .ok()
             .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
@@ -315,13 +307,19 @@ impl Display for AffineBgError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::MapSizeMismatch { expected, actual } => {
-                write!(formatter, "mapa affine com {actual} bytes; esperado {expected}")
+                write!(
+                    formatter,
+                    "mapa affine com {actual} bytes; esperado {expected}"
+                )
             }
             Self::TileOutOfRange { tile } => {
                 write!(formatter, "tile affine {tile} fora do buffer de tiles")
             }
             Self::PaletteTooSmall { actual } => {
-                write!(formatter, "paleta affine com {actual} entradas; esperado 256")
+                write!(
+                    formatter,
+                    "paleta affine com {actual} entradas; esperado 256"
+                )
             }
             Self::AllocationFailed => {
                 formatter.write_str("não foi possível reservar o framebuffer affine")
@@ -396,8 +394,14 @@ mod tests {
 
     #[test]
     fn register_references_are_sign_extended_from_28_bits() {
-        assert_eq!(AffineBgTransform::sign_extend_reference(0x07FF_FFFF), 0x07FF_FFFF);
-        assert_eq!(AffineBgTransform::sign_extend_reference(0x0800_0000), -0x0800_0000);
+        assert_eq!(
+            AffineBgTransform::sign_extend_reference(0x07FF_FFFF),
+            0x07FF_FFFF
+        );
+        assert_eq!(
+            AffineBgTransform::sign_extend_reference(0x0800_0000),
+            -0x0800_0000
+        );
         assert_eq!(AffineBgTransform::sign_extend_reference(0x0FFF_FF00), -256);
         let transform = AffineBgTransform::from_registers(256, 0, 0, 256, 0x0FFF_FF00, 0);
         assert_eq!(transform.reference_x, -256);
