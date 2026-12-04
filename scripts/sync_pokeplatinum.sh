@@ -67,6 +67,7 @@ printf '%s\n' \
     '/generated/text_banks.txt' \
     '/generated/movement_actions.txt' \
     '/generated/berry_growth_stages.txt' \
+    '/generated/roaming_slots.txt' \
     '/generated/battle_actions.txt' \
     '/generated/battle_boot_states.txt' \
     '/generated/battle_context_params.txt' \
@@ -211,6 +212,7 @@ for path in \
     generated/text_banks.txt \
     generated/movement_actions.txt \
     generated/berry_growth_stages.txt \
+    generated/roaming_slots.txt \
     generated/battle_actions.txt \
     generated/battle_boot_states.txt \
     generated/battle_context_params.txt \
