@@ -577,7 +577,8 @@ mod tests {
         // Global vertical period is four: rows 0..3 share source row 0.
         assert_eq!(out[2 * 16 + 2].pixel.index, 2);
         assert_eq!(out[3 * 16 + 2].pixel.index, 2);
-        assert_eq!(out[4 * 16 + 2].pixel.index, 2);
+        assert_eq!(out[4 * 16 + 2].pixel.index, 0);
+        assert!(!out[4 * 16 + 2].pixel.is_opaque());
     }
 
     #[test]
