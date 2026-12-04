@@ -34,6 +34,7 @@ printf '%s\n' \
     '/src/math_util.c' \
     '/generated/vars_flags.txt' \
     '/generated/pokemon_data_params.txt' \
+    '/generated/species.txt' \
     '/generated/seals.txt' \
     '/generated/pokemon_stats.txt' \
     '/generated/pokemon_types.txt' \
@@ -92,6 +93,7 @@ for path in \
     src/math_util.c \
     generated/vars_flags.txt \
     generated/pokemon_data_params.txt \
+    generated/species.txt \
     generated/seals.txt \
     generated/pokemon_stats.txt \
     generated/pokemon_types.txt \
