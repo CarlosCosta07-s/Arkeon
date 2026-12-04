@@ -35,6 +35,12 @@ O Arkeon agora implementa uma fatia incremental própria de `SaveData_SaveBlock`
 
 **Limites restantes:** a implementação não cobre o caminho de save inicial `fullSaveRequired` de um jogo novo, nem coordena numa única transação os extras de `gExtraSaveTable` e as chaves de `MiscSaveBlock`. Não há lock interprocesso: a comparação do snapshot detecta alterações externas concluídas antes da checagem, mas o host ainda deve garantir um único escritor por caminho para excluir uma corrida entre a checagem e a troca. A sessão permanece headless, não está conectada ao bootstrap/FieldSystem e não comprova uma partida real. Perfis, slots e organização visual de saves continuam na camada futura do aplicativo. Nenhum código, estrutura, asset ou ferramenta interna do Eidos foi copiado.
 
+Na revisão de 04/12/2026 às 12:27 no horário de Belém, o HEAD observado de Project-Holon/eidos/main permaneceu em 44ce859d5039dd8f17afd01de1aa5b829b4a0331. A separação continua a mesma: semântica de persistência do formato do jogo, armazenamento atômico do arquivo e gerenciamento de perfis/slots são responsabilidades distintas. No lado Platinum, o upstream de referência continua sendo pret/pokeplatinum na revisão 79f40c44924565dc1e88a498db9728f633dabe01.
+
+Além da gravação de um único bloco, o Arkeon agora tem stage_full_save_recovery_image e SaveDataFileSession::persist_full_save_recovery. Para um save existente cujo leitor retornou Ok ou Corrupt e ainda conseguiu reconstruir ambos os blocos, o estágio incrementa o contador global e os contadores Normal/Boxes, escreve ambos nas cópias inativas, recalcula footers/CRC16 e exige que a releitura retorne Ok antes da substituição atômica. Os testes sintéticos simulam um save interrompido após a gravação de Normal e confirmam a reconciliação de ambos os blocos. CI 1675 passou em Linux e Windows: testes, SaveTable, ABI C/Rust, Clippy e SVG; Android arm64 ainda estava em execução nesta nota.
+
+**Limite restante:** um jogo novo sem cópias válidas (Empty) continua fora desse estágio. O upstream chama cada uma das 38 initFunc de gSaveTable para inicializar o corpo SaveData antes do primeiro fullSaveRequired; o Arkeon ainda não compila/executa essa tabela de inicialização. Também faltam transação conjunta dos saves extras, lock interprocesso e integração com bootstrap/FieldSystem. Nenhum código, estrutura, asset ou ferramenta interna do Eidos foi copiado.
+
 A diretriz de consulta contínua, com fronteira explícita contra cópia, está em [docs/EIDOS_REFERENCE_POLICY.md](EIDOS_REFERENCE_POLICY.md).
 
 Referências:
