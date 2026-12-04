@@ -2240,7 +2240,12 @@ fn main() {
             "ARKEON_GENERATED_MOVE_CLASSES_H",
         ),
         ("moves.txt", "moves.h", "Move", "ARKEON_GENERATED_MOVES_H"),
-        ("vars_flags.txt", "vars_flags.h", "VarFlag", "ARKEON_GENERATED_VARS_FLAGS_H"),
+        (
+            "vars_flags.txt",
+            "vars_flags.h",
+            "VarFlag",
+            "ARKEON_GENERATED_VARS_FLAGS_H",
+        ),
         (
             "pokemon_contest_types.txt",
             "pokemon_contest_types.h",
