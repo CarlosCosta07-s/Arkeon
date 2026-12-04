@@ -182,7 +182,6 @@ impl<'a> SdatStereoMixer<'a> {
         self.voices.iter().any(|voice| voice.handle == handle)
     }
 
-
     /// Reserva antecipadamente espaço para vozes que serão iniciadas no render.
     ///
     /// O sequenciador chama este método durante a preparação da faixa, evitando
