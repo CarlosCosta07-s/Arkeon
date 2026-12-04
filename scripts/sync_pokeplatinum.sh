@@ -54,6 +54,9 @@ printf '%s\n' \
     '/generated/sphere_types.txt' \
     '/generated/traps.txt' \
     '/generated/pokemon_contest_ranks.txt' \
+    '/generated/item_ai_categories.txt' \
+    '/generated/item_battle_categories.txt' \
+    '/generated/item_hold_effects.txt' \
     '/src/vars_flags.c' \
     '/src/system_vars.c' \
     '/include/' \
@@ -174,6 +177,9 @@ for path in \
     generated/sphere_types.txt \
     generated/traps.txt \
     generated/pokemon_contest_ranks.txt \
+    generated/item_ai_categories.txt \
+    generated/item_battle_categories.txt \
+    generated/item_hold_effects.txt \
     src/vars_flags.c \
     src/system_vars.c \
     src/savedata/save_table.c \
