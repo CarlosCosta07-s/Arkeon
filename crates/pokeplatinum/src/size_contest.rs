@@ -310,12 +310,12 @@ pub mod native_ffi {
             if pointer.is_null() {
                 return Err(NativePartyApiError::NullSaveData);
             }
-            if (pointer as usize) % 4 != 0 {
+            if !pointer.is_aligned() {
                 return Err(NativePartyApiError::MisalignedSaveData);
             }
 
-            // SAFETY: nulidade foi verificada acima; validade/alinhamento/lifetime são pré-condições do chamador.
-            let pointer = unsafe { NonNull::new_unchecked(pointer.cast::<c_void>()) };
+            let pointer = NonNull::new(pointer.cast::<c_void>())
+                .ok_or(NativePartyApiError::NullSaveData)?;
             Ok(Self {
                 pointer,
                 _exclusive_borrow: PhantomData,
