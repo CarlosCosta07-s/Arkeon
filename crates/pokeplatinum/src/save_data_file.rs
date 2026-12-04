@@ -698,7 +698,10 @@ mod tests {
 
         let loaded = load_save_copies(&primary, &backup, &map).expect("leitura");
         assert_eq!(loaded.report.result, SaveDataLoadResult::Ok);
-        assert_eq!(loaded.report.normal.selected_copy, Some(SaveCopyId::Primary));
+        assert_eq!(
+            loaded.report.normal.selected_copy,
+            Some(SaveCopyId::Primary)
+        );
         assert_eq!(loaded.report.boxes.selected_copy, Some(SaveCopyId::Primary));
         assert_eq!(loaded.body.as_ref().expect("corpo")[0], 0x11);
         assert_eq!(loaded.page_checksums.as_ref().expect("checksums").len(), 2);
@@ -712,7 +715,10 @@ mod tests {
 
         let loaded = load_save_copies(&primary, &backup, &map).expect("leitura");
         assert_eq!(loaded.report.result, SaveDataLoadResult::Corrupt);
-        assert_eq!(loaded.report.normal.selected_copy, Some(SaveCopyId::Primary));
+        assert_eq!(
+            loaded.report.normal.selected_copy,
+            Some(SaveCopyId::Primary)
+        );
         assert_eq!(loaded.report.boxes.selected_copy, Some(SaveCopyId::Backup));
         let body = loaded.body.expect("corpo recuperável");
         assert_eq!(body[0], 0x11);
@@ -782,7 +788,10 @@ mod tests {
 
         let loaded = load_save_image(&raw, &map).expect("imagem bruta");
         assert_eq!(loaded.report.result, SaveDataLoadResult::Ok);
-        assert_eq!(loaded.report.normal.selected_copy, Some(SaveCopyId::Primary));
+        assert_eq!(
+            loaded.report.normal.selected_copy,
+            Some(SaveCopyId::Primary)
+        );
         assert_eq!(loaded.body.expect("corpo")[0], 0x51);
     }
 }
