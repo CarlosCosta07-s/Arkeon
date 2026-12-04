@@ -20,6 +20,21 @@ pub struct BgInput<'a> {
     pub priority: u8,
 }
 
+/// Camada BG já rasterizada em RGBA8, por exemplo um bitmap direct-color affine.
+///
+/// `bg_index` é o número real BG0..BG3. Diferentemente de `BgInput`, que
+/// mantém a convenção histórica de BGs contíguos começando em BG0, esta forma
+/// permite misturar camadas indexadas e camadas RGBA sem perder a ordem de BG.
+#[derive(Debug, Clone, Copy)]
+pub struct RgbaBgInput<'a> {
+    /// Pixels RGBA8 `largura x altura`, linha a linha; alpha zero é transparente.
+    pub pixels: &'a [[u8; 4]],
+    /// Prioridade 0-3 do BGnCNT.
+    pub priority: u8,
+    /// Índice real do background (0..=3).
+    pub bg_index: u8,
+}
+
 /// Erros de composição.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ComposeError {
@@ -31,6 +46,12 @@ pub enum ComposeError {
     BadPriority,
     /// Mais de quatro camadas de fundo foram fornecidas.
     TooManyBackgrounds,
+    /// O índice do BG RGBA não está em 0..=3.
+    BadBackgroundIndex(u8),
+    /// Duas camadas tentam ocupar o mesmo BG0..BG3.
+    DuplicateBackgroundIndex(u8),
+    /// Não foi possível reservar a memória do quadro composto.
+    AllocationFailed,
 }
 
 impl std::fmt::Display for ComposeError {
@@ -40,6 +61,9 @@ impl std::fmt::Display for ComposeError {
             Self::PaletteTooSmall => "paleta com menos de 256 entradas",
             Self::BadPriority => "prioridade fora de 0-3",
             Self::TooManyBackgrounds => "o compositor DS aceita até quatro camadas BG",
+            Self::BadBackgroundIndex(_) => "índice de BG RGBA fora de 0..=3",
+            Self::DuplicateBackgroundIndex(_) => "duas camadas usam o mesmo índice BG",
+            Self::AllocationFailed => "não foi possível reservar o quadro composto",
         };
         formatter.write_str(text)
     }
@@ -97,6 +121,110 @@ pub fn compose_rgba(
         out.push(color);
     }
     Ok(out)
+}
+
+/// Compõe BGs indexados e BGs RGBA na mesma ordenação de prioridade DS.
+///
+/// `bgs` mantém a convenção legada de posições contíguas BG0, BG1...
+/// `rgba_bgs` permite indicar explicitamente o número do BG para camadas
+/// produzidas por bitmap affine ou outros rasterizadores direct-color.
+/// OBJ vence BG no empate de prioridade; entre BGs, vence o menor índice.
+///
+/// # Errors
+///
+/// Retorna erro quando os buffers não correspondem ao tamanho do quadro,
+/// quando existem prioridades/índices inválidos ou quando há mais de quatro BGs.
+pub fn compose_rgba_with_rasters(
+    width: u32,
+    height: u32,
+    bgs: &[BgInput<'_>],
+    rgba_bgs: &[RgbaBgInput<'_>],
+    objs: Option<&[ObjPixel]>,
+    bg_palette: &[u16],
+    obj_palette: &[u16],
+) -> Result<Vec<[u8; 4]>, ComposeError> {
+    if bgs.len() + rgba_bgs.len() > 4 {
+        return Err(ComposeError::TooManyBackgrounds);
+    }
+    let count = usize::try_from(width)
+        .ok()
+        .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+        .ok_or(ComposeError::LayerSizeMismatch)?;
+    if bgs.iter().any(|bg| bg.pixels.len() != count)
+        || rgba_bgs.iter().any(|bg| bg.pixels.len() != count)
+        || objs.is_some_and(|layer| layer.len() != count)
+    {
+        return Err(ComposeError::LayerSizeMismatch);
+    }
+    if bg_palette.len() < 256 || obj_palette.len() < 256 {
+        return Err(ComposeError::PaletteTooSmall);
+    }
+    if bgs.iter().any(|bg| bg.priority > 3)
+        || rgba_bgs.iter().any(|bg| bg.priority > 3)
+        || objs.is_some_and(|layer| layer.iter().any(|pixel| pixel.priority > 3))
+    {
+        return Err(ComposeError::BadPriority);
+    }
+
+    let mut bg_present = [false; 4];
+    for index in 0..bgs.len() {
+        bg_present[index] = true;
+    }
+    for bg in rgba_bgs {
+        if bg.bg_index >= 4 {
+            return Err(ComposeError::BadBackgroundIndex(bg.bg_index));
+        }
+        let slot = usize::from(bg.bg_index);
+        if bg_present[slot] {
+            return Err(ComposeError::DuplicateBackgroundIndex(bg.bg_index));
+        }
+        bg_present[slot] = true;
+    }
+
+    let palette_slot =
+        |pixel: IndexedPixel| usize::from(pixel.bank) * 16 + usize::from(pixel.index);
+    let backdrop = bgr555_to_rgba(bg_palette[0]);
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(count)
+        .map_err(|_| ComposeError::AllocationFailed)?;
+
+    for position in 0..count {
+        let mut color = backdrop;
+        'priorities: for priority in 0..4_u8 {
+            if let Some(layer) = objs {
+                let sprite = layer[position];
+                if sprite.pixel.is_opaque() && sprite.priority == priority {
+                    color = bgr555_to_rgba(obj_palette[palette_slot(sprite.pixel)]);
+                    break 'priorities;
+                }
+            }
+
+            for bg_index in 0..4 {
+                if bg_index < bgs.len() {
+                    let bg = bgs[bg_index];
+                    let pixel = bg.pixels[position];
+                    if bg.priority == priority && pixel.is_opaque() {
+                        color = bgr555_to_rgba(bg_palette[palette_slot(pixel)]);
+                        break 'priorities;
+                    }
+                    continue;
+                }
+
+                if let Some(bg) = rgba_bgs.iter().find(|bg| usize::from(bg.bg_index) == bg_index)
+                    && bg.priority == priority
+                {
+                    let rgba = bg.pixels[position];
+                    if rgba[3] != 0 {
+                        color = rgba;
+                        break 'priorities;
+                    }
+                }
+            }
+        }
+        output.push(color);
+    }
+    Ok(output)
 }
 
 #[cfg(test)]
@@ -263,6 +391,154 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out[0], RED);
+    }
+
+    #[test]
+    fn rgba_bitmap_layers_compete_with_indexed_bgs_and_keep_transparency() {
+        let (bg_palette, obj_palette) = palettes();
+        let base = [px(1), px(1), px(1)];
+        let rgba = [
+            [0, 0, 0, 0],
+            [0, 255, 0, 255],
+            [0, 255, 0, 255],
+        ];
+        let output = compose_rgba_with_rasters(
+            3,
+            1,
+            &[BgInput {
+                pixels: &base,
+                priority: 2,
+            }],
+            &[RgbaBgInput {
+                pixels: &rgba,
+                priority: 0,
+                bg_index: 1,
+            }],
+            None,
+            &bg_palette,
+            &obj_palette,
+        )
+        .unwrap();
+        assert_eq!(output[0], RED); // alpha zero revela o BG indexado
+        assert_eq!(output[1], [0, 255, 0, 255]); // BG RGBA de prioridade 0 vence
+        assert_eq!(output[2], [0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn obj_wins_rgba_bg_ties_and_lower_bg_number_wins_bg_ties() {
+        let (bg_palette, obj_palette) = palettes();
+        let indexed = [px(1)];
+        let rgba = [[0, 255, 0, 255]];
+        let tied_bgs = compose_rgba_with_rasters(
+            1,
+            1,
+            &[BgInput {
+                pixels: &indexed,
+                priority: 1,
+            }],
+            &[RgbaBgInput {
+                pixels: &rgba,
+                priority: 1,
+                bg_index: 2,
+            }],
+            None,
+            &bg_palette,
+            &obj_palette,
+        )
+        .unwrap();
+        assert_eq!(tied_bgs[0], RED);
+
+        let sprite = [ObjPixel {
+            pixel: px(1),
+            priority: 1,
+        }];
+        let tied_obj = compose_rgba_with_rasters(
+            1,
+            1,
+            &[BgInput {
+                pixels: &indexed,
+                priority: 1,
+            }],
+            &[RgbaBgInput {
+                pixels: &rgba,
+                priority: 1,
+                bg_index: 2,
+            }],
+            Some(&sprite),
+            &bg_palette,
+            &obj_palette,
+        )
+        .unwrap();
+        assert_eq!(tied_obj[0], WHITE);
+    }
+
+    #[test]
+    fn rgba_compositor_rejects_duplicate_indices_bad_priorities_and_sizes() {
+        let (bg_palette, obj_palette) = palettes();
+        let indexed = [px(1)];
+        let rgba = [[0, 255, 0, 255]];
+        let duplicate = compose_rgba_with_rasters(
+            1,
+            1,
+            &[BgInput {
+                pixels: &indexed,
+                priority: 1,
+            }],
+            &[RgbaBgInput {
+                pixels: &rgba,
+                priority: 1,
+                bg_index: 0,
+            }],
+            None,
+            &bg_palette,
+            &obj_palette,
+        );
+        assert_eq!(duplicate, Err(ComposeError::DuplicateBackgroundIndex(0)));
+
+        let invalid = compose_rgba_with_rasters(
+            1,
+            1,
+            &[],
+            &[RgbaBgInput {
+                pixels: &rgba,
+                priority: 0,
+                bg_index: 4,
+            }],
+            None,
+            &bg_palette,
+            &obj_palette,
+        );
+        assert_eq!(invalid, Err(ComposeError::BadBackgroundIndex(4)));
+
+        let bad_priority = compose_rgba_with_rasters(
+            1,
+            1,
+            &[],
+            &[RgbaBgInput {
+                pixels: &rgba,
+                priority: 4,
+                bg_index: 0,
+            }],
+            None,
+            &bg_palette,
+            &obj_palette,
+        );
+        assert_eq!(bad_priority, Err(ComposeError::BadPriority));
+
+        let wrong_size = compose_rgba_with_rasters(
+            1,
+            1,
+            &[],
+            &[RgbaBgInput {
+                pixels: &[],
+                priority: 0,
+                bg_index: 0,
+            }],
+            None,
+            &bg_palette,
+            &obj_palette,
+        );
+        assert_eq!(wrong_size, Err(ComposeError::LayerSizeMismatch));
     }
 
     #[test]
