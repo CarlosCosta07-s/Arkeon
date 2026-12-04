@@ -1984,6 +1984,8 @@ fn main() {
         upstream_root.join("generated/move_ranges.txt"),
         upstream_root.join("generated/evolution_methods.txt"),
         upstream_root.join("generated/time_of_day.txt"),
+        upstream_root.join("generated/abilities.txt"),
+        upstream_root.join("generated/genders.txt"),
         upstream_root.join("generated/battle_actions.txt"),
         upstream_root.join("generated/battle_boot_states.txt"),
         upstream_root.join("generated/battle_context_params.txt"),
@@ -2271,6 +2273,18 @@ fn main() {
             "time_of_day.h",
             "TimeOfDay",
             "ARKEON_GENERATED_TIME_OF_DAY_H",
+        ),
+        (
+            "abilities.txt",
+            "abilities.h",
+            "Ability",
+            "ARKEON_GENERATED_ABILITIES_H",
+        ),
+        (
+            "genders.txt",
+            "genders.h",
+            "Gender",
+            "ARKEON_GENERATED_GENDERS_H",
         ),
         (
             "battle_actions.txt",
