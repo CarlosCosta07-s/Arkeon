@@ -1309,22 +1309,22 @@ fn write_upstream_extra_save_table_size_probe(
     }
 
     let mut generated_c = String::from(
-        "/* Tamanhos das sizeFunc originais de gExtraSaveTable. */\\n#include <stddef.h>\\n",
+        "/* Tamanhos das sizeFunc originais de gExtraSaveTable. */\n#include <stddef.h>\n",
     );
     for index in 0..EXTRA_SAVE_TABLE_SIZE_SOURCES.len() {
         generated_c.push_str(&format!(
-            "size_t Arkeon_ExtraSaveTable_RawSize_{index:02}(void);\\n"
+            "size_t Arkeon_ExtraSaveTable_RawSize_{index:02}(void);\n"
         ));
     }
     generated_c.push_str(
-        "\\nvoid Arkeon_ExtraSaveTable_RawSizes(size_t *values)\\n{\\n    if (values == NULL) return;\\n",
+        "\nvoid Arkeon_ExtraSaveTable_RawSizes(size_t *values)\n{\n    if (values == NULL) return;\n",
     );
     for index in 0..EXTRA_SAVE_TABLE_SIZE_SOURCES.len() {
         generated_c.push_str(&format!(
-            "    values[{index}] = Arkeon_ExtraSaveTable_RawSize_{index:02}();\\n"
+            "    values[{index}] = Arkeon_ExtraSaveTable_RawSize_{index:02}();\n"
         ));
     }
-    generated_c.push_str("}\\n");
+    generated_c.push_str("}\n");
 
     for (index, (function_name, source_name)) in EXTRA_SAVE_TABLE_SIZE_SOURCES.iter().enumerate() {
         let path = source_dir.join(source_name);
@@ -1339,7 +1339,7 @@ fn write_upstream_extra_save_table_size_probe(
             .lines()
             .find_map(|line| {
                 let line = line.trim();
-                line.strip_prefix("#include \\"")
+                line.strip_prefix("#include \"")
                     .and_then(|include| include.strip_suffix('"'))
             })
             .ok_or_else(|| {
@@ -1350,12 +1350,12 @@ fn write_upstream_extra_save_table_size_probe(
             })?;
 
         let mut generated_unit = String::from(
-            "/* sizeFunc extra original isolada. */\\n#include <nitro.h>\\n#include <stddef.h>\\n",
+            "/* sizeFunc extra original isolada. */\n#include <nitro.h>\n#include <stddef.h>\n",
         );
-        generated_unit.push_str(&format!("#include \\"{primary_header}\\"\\n\\n"));
+        generated_unit.push_str(&format!("#include \"{primary_header}\"\n\n"));
         generated_unit.push_str(&extract_c_function_named(&source, function_name)?);
         generated_unit.push_str(&format!(
-            "\\nsize_t Arkeon_ExtraSaveTable_RawSize_{index:02}(void)\\n{{\\n    return (size_t){function_name}();\\n}}\\n"
+            "\nsize_t Arkeon_ExtraSaveTable_RawSize_{index:02}(void)\n{{\n    return (size_t){function_name}();\n}}\n"
         ));
 
         let unit_path = out_dir.join(format!("extra_save_table_size_{index:02}.c"));
@@ -1365,17 +1365,17 @@ fn write_upstream_extra_save_table_size_probe(
     }
 
     let mut generated_rust = format!(
-        "pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT: usize = {expected_count};\\n\\
-         pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_SIZE_FUNCTION_COUNT: usize = {};\\n\\
-         pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_METADATA: [(u16, u32, usize, &str); {expected_count}] = [\\n",
+        "pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT: usize = {expected_count};\n\
+         pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_SIZE_FUNCTION_COUNT: usize = {};\n\
+         pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_METADATA: [(u16, u32, usize, &str); {expected_count}] = [\n",
         EXTRA_SAVE_TABLE_SIZE_SOURCES.len()
     );
     for (data_id, sector, size_index, function_name) in &metadata {
         generated_rust.push_str(&format!(
-            "    ({data_id}, {sector}, {size_index}, {function_name:?}),\\n"
+            "    ({data_id}, {sector}, {size_index}, {function_name:?}),\n"
         ));
     }
-    generated_rust.push_str("];\\n");
+    generated_rust.push_str("];\n");
 
     fs::create_dir_all(out_dir)
         .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
