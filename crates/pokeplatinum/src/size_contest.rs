@@ -410,6 +410,36 @@ pub mod native_ffi {
         pub body_data_size: usize,
         pub page_info_size_offset: usize,
         pub vars_flags_table_entry: usize,
+        pub tv_broadcast_table_entry: usize,
+    }
+
+    #[cfg(test)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) struct UpstreamFieldSystemLayout {
+        pub size: usize,
+        pub alignment: usize,
+        pub save_data_offset: usize,
+    }
+
+    #[cfg(test)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) struct UpstreamTvBroadcastLayout {
+        pub size: usize,
+        pub alignment: usize,
+        pub records_program_offset: usize,
+        pub segment_instance_size: usize,
+        pub segment_id_offset: usize,
+        pub times_played_offset: usize,
+        pub timestamp_offset: usize,
+        pub segment_bytes_offset: usize,
+        pub pokemon_size_size: usize,
+        pub pokemon_size_alignment: usize,
+        pub species_offset: usize,
+        pub gender_offset: usize,
+        pub language_offset: usize,
+        pub met_game_offset: usize,
+        pub millimeters_offset: usize,
+        pub table_entry: usize,
     }
 
     #[cfg(test)]
@@ -451,13 +481,15 @@ pub mod native_ffi {
     #[cfg(test)]
     unsafe extern "C" {
         fn Arkeon_Pokeplatinum_SaveDataLayout(values: *mut usize);
+        fn Arkeon_Pokeplatinum_FieldSystemLayout(values: *mut usize);
+        fn Arkeon_Pokeplatinum_TvBroadcastLayout(values: *mut usize);
     }
 
     /// Recupera o layout de SaveData e da entrada Party medido nos headers C upstream.
     #[cfg(test)]
     pub(super) fn upstream_save_data_layout() -> UpstreamSaveDataLayout {
-        let mut values = [0_usize; 10];
-        // SAFETY: o helper C escreve exatamente dez size_t no buffer fornecido.
+        let mut values = [0_usize; 11];
+        // SAFETY: o helper C escreve exatamente onze size_t no buffer fornecido.
         unsafe { Arkeon_Pokeplatinum_SaveDataLayout(values.as_mut_ptr()) };
         UpstreamSaveDataLayout {
             total_size: values[0],
@@ -470,6 +502,46 @@ pub mod native_ffi {
             body_data_size: values[7],
             page_info_size_offset: values[8],
             vars_flags_table_entry: values[9],
+            tv_broadcast_table_entry: values[10],
+        }
+    }
+
+    /// Recupera o layout de FieldSystem medido pelo header C upstream.
+    #[cfg(test)]
+    pub(super) fn upstream_field_system_layout() -> UpstreamFieldSystemLayout {
+        let mut values = [0_usize; 3];
+        // SAFETY: o helper C escreve exatamente três size_t no buffer recebido.
+        unsafe { Arkeon_Pokeplatinum_FieldSystemLayout(values.as_mut_ptr()) };
+        UpstreamFieldSystemLayout {
+            size: values[0],
+            alignment: values[1],
+            save_data_offset: values[2],
+        }
+    }
+
+    /// Recupera o layout TVBroadcast/TVSegment medido pelos headers upstream.
+    #[cfg(test)]
+    pub(super) fn upstream_tv_broadcast_layout() -> UpstreamTvBroadcastLayout {
+        let mut values = [0_usize; 16];
+        // SAFETY: o helper C escreve exatamente dezesseis size_t no buffer recebido.
+        unsafe { Arkeon_Pokeplatinum_TvBroadcastLayout(values.as_mut_ptr()) };
+        UpstreamTvBroadcastLayout {
+            size: values[0],
+            alignment: values[1],
+            records_program_offset: values[2],
+            segment_instance_size: values[3],
+            segment_id_offset: values[4],
+            times_played_offset: values[5],
+            timestamp_offset: values[6],
+            segment_bytes_offset: values[7],
+            pokemon_size_size: values[8],
+            pokemon_size_alignment: values[9],
+            species_offset: values[10],
+            gender_offset: values[11],
+            language_offset: values[12],
+            met_game_offset: values[13],
+            millimeters_offset: values[14],
+            table_entry: values[15],
         }
     }
 
