@@ -801,9 +801,9 @@ mod tests {
         HostMonotonicClock, InvalidTransition, IrqWaitError, OsTickClockError, Timer3ClockError,
     };
     use arkeon_pokeplatinum::{
-        PlayerSaveView, PlayerSaveViewError, ReconstructedSaveData, SaveBlockDecision,
-        SaveCopyId, SaveDataLoadReport, SaveDataLoadResult, SaveSectorComparison, SaveTablePage,
-        SAVE_TABLE_ENTRY_PLAYER, crc16_ccitt, player_save_layout,
+        PlayerSaveView, PlayerSaveViewError, ReconstructedSaveData, SAVE_TABLE_ENTRY_PLAYER,
+        SaveBlockDecision, SaveCopyId, SaveDataLoadReport, SaveDataLoadResult,
+        SaveSectorComparison, SaveTablePage, crc16_ccitt, player_save_layout,
     };
 
     #[test]
@@ -885,7 +885,6 @@ mod tests {
             page_checksums: Some(vec![checksum]),
         }
     }
-
 
     #[test]
     fn runtime_exposes_os_tick_availability_and_checked_getter() {
