@@ -613,7 +613,6 @@ impl<'a> SdatSequencePlayer<'a> {
     }
 }
 
-
 fn minimum_psg_gate_frames(output_sample_rate: u32) -> u64 {
     let sample_rate = u64::from(output_sample_rate);
     let whole = sample_rate / 20;
