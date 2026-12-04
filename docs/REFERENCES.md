@@ -38,6 +38,12 @@ O código upstream é baixado para uma pasta local ignorada pelo Git; seu histó
 
 - Eidos HEAD consultado em 04/12/2026: `0f99c7bb08a60269dc50f7076207021c08abaa59`, arquivo `sdk/arm7/rtc.c`. Consultado apenas para o comportamento observável do relógio civil e dos registradores; Arkeon mantém implementação Rust própria. Ver `docs/RTC_SERVICE.md`.
 
+## Referência de comportamento da persistência de saves
+
+- Eidos HEAD consultado em 04/12/2026: `44ce859d5039dd8f17afd01de1aa5b829b4a0331`. Arquivos observados: `sdk/save.h`, `sdk/plat_save.h`, `sdk/plat_save.c` e `sdk/save.c`.
+- Contrato observado: o conteúdo completo é escrito em um temporário irmão e sincronizado antes de uma substituição única; POSIX usa `rename`, Windows usa `MoveFileEx` com substituição e write-through. A seleção de perfil/slot e a organização de arquivos são responsabilidades separadas.
+- Arkeon implementa essa propriedade de segurança observável com código Rust próprio em `arkeon_engine::save_file_store`. A referência informa o comportamento desejado, não autoriza copiar a implementação. Veja [SAVE_FILE_PERSISTENCE.md](SAVE_FILE_PERSISTENCE.md).
+
 ## OpenPlatinum (referência complementar)
 
 **Repositório:** https://github.com/shinzarou-eng/OpenPlatinum  
