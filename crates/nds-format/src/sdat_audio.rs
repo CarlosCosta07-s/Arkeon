@@ -1354,6 +1354,58 @@ mod tests {
     }
 
     #[test]
+    fn scheduled_player_reuses_the_lowest_channel_after_a_voice_stops() {
+        let bytes = make_sdat(2, 3, u16::MAX, false);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+
+        let mut commands = vec![
+            0xD0, 0x00, // ataque instantâneo
+            0xD1, 0x00, // decaimento instantâneo
+            0xD2, 0x7F, // sustain máximo
+            0xD3, 0xFF, // release desativado
+            0xC7, 0x00, // notas sem espera
+        ];
+        for _ in 0..16 {
+            commands.extend_from_slice(&[0x3C, 0x7F, 0x01]);
+        }
+        commands.extend_from_slice(&[
+            0x80, 0x01, // espera um tick depois das primeiras 16 notas
+            0x3C, 0x7F, 0x01, // a 17ª nota começa quando os canais são liberados
+            0xFF,
+        ]);
+        let timeline = run_timeline(&commands);
+        let frame_timeline = crate::SseqFrameTimeline::new(&timeline, 32_768).unwrap();
+        let notes = archive.resolve_timeline_notes(&info, 0, &timeline).unwrap();
+        assert_eq!(notes.len(), 17);
+
+        let mut player =
+            crate::SdatSequencePlayer::new(&timeline, &frame_timeline, notes, 32_768).unwrap();
+        let mut initial_frame = [0.0; 2];
+        player.render(&mut initial_frame).unwrap();
+        assert_eq!(player.active_channel_mask(), u16::MAX);
+        assert_eq!(player.voice_overflows(), 0);
+
+        let first_key_off = frame_timeline
+            .events()
+            .iter()
+            .find_map(|event| event.note_end_frame())
+            .unwrap();
+        assert!(first_key_off > 1);
+        let mut until_release = vec![0.0; (first_key_off as usize - 1) * 2];
+        player.render(&mut until_release).unwrap();
+        assert_eq!(player.current_frame(), first_key_off);
+        assert_eq!(player.occupied_channel_count(), 16);
+
+        let mut next_frame = [0.0; 2];
+        player.render(&mut next_frame).unwrap();
+        assert_eq!(player.active_voice_count(), 1);
+        assert_eq!(player.occupied_channel_count(), 1);
+        assert_eq!(player.active_channel_mask(), 1);
+        assert_eq!(player.voice_overflows(), 0);
+    }
+
+    #[test]
     fn resolves_timeline_psg_notes_without_a_wave_archive() {
         let bytes = make_sdat(2, 3, u16::MAX, false);
         let archive = SdatArchive::parse(&bytes).unwrap();
