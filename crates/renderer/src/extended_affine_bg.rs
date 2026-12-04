@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn affine_reference_and_wrap_are_shared_with_regular_affine_bgs() {
-        let mut map = map_128(&[(15, 1)]);
+        let map = map_128(&[(15, 1)]);
         let tiles = gradient_tile();
         let bg = ExtendedAffineBg::new(AffineBgSize::S128x128, &map, &tiles)
             .unwrap()
