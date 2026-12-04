@@ -10,9 +10,10 @@ pub mod size_contest;
 pub mod vars_flags;
 
 pub use save_data_file::{
-    ReconstructedSaveData, SaveBlockCopyDiagnostic, SaveBlockDecision, SaveCheckFooter,
-    SaveCheckFooterError, SaveCopyId, SaveDataFileError, SaveDataLoadReport, SaveDataLoadResult,
-    SaveSectorComparison,
+    ReconstructedExtraSave, ReconstructedSaveData, SaveBlockCopyDiagnostic, SaveBlockDecision,
+    SaveCheckFooter, SaveCheckFooterError, SaveCopyId, SaveDataFileError, SaveDataLoadReport,
+    SaveDataLoadResult, SaveExtraCopyDiagnostic, SaveExtraFileError, SaveExtraLoadReport,
+    SaveExtraLoadResult, SaveSectorComparison, load_save_extra_copies, load_save_extra_image,
 };
 
 /// ID original de `SAVE_TABLE_ENTRY_PLAYER` em `gSaveTable` de Platinum.
