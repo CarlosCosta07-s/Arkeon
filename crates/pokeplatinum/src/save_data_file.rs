@@ -2060,6 +2060,253 @@ pub fn stage_save_data_block_image(
     })
 }
 
+/// Resultado de uma gravação completa de recuperação dos blocos Normal e Boxes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagedFullSaveImage {
+    /// Imagem completa com os dois blocos regravados em suas cópias inativas.
+    pub image: Vec<u8>,
+    /// Contador global comum gravado nos dois footers.
+    pub global_counter: u32,
+    /// Cópias selecionadas antes da recuperação, na ordem Normal/Boxes.
+    pub source_copies: [SaveCopyId; 2],
+    /// Cópias que recebem a geração reconciliada, na ordem Normal/Boxes.
+    pub target_copies: [SaveCopyId; 2],
+    /// Footers recalculados, na ordem Normal/Boxes.
+    pub footers: [SaveBlockFooter; 2],
+}
+
+/// Prepara o caminho de gravação completa usado quando Platinum exige
+/// fullSaveRequired para um save existente que ainda pode ser reconstruído.
+///
+/// Reproduz a parte de SaveDataState_Init/SaveDataState_Main que incrementa
+/// o contador global e os dois contadores de bloco, grava Normal e Boxes nas
+/// cópias opostas às selecionadas e recalcula ambos os footers. Aceita apenas
+/// reconstruções Ok ou Corrupt que ainda tenham os dois blocos selecionados
+/// e um corpo recuperável. O caso Empty de um jogo realmente novo exige as
+/// initFunc originais de cada uma das 38 entradas e não é tratado por esta API.
+///
+/// A imagem candidata é relida com load_save_image; ela só é devolvida se
+/// Normal e Boxes forem selecionados novamente com o mesmo novo contador global.
+/// A origem nunca é modificada.
+pub fn stage_full_save_recovery_image(
+    raw_image: &[u8],
+    map: &SaveDataPageMap,
+    reconstructed: &ReconstructedSaveData,
+) -> Result<StagedFullSaveImage, SaveDataFileError> {
+    let layout = save_data_layout();
+    let capacity = layout
+        .constants
+        .sector_size
+        .checked_mul(layout.constants.page_max)
+        .ok_or(SaveDataFileError::CapacityOverflow)?;
+    validate_map(map, capacity)?;
+
+    if !matches!(
+        reconstructed.report.result,
+        SaveDataLoadResult::Ok | SaveDataLoadResult::Corrupt
+    ) {
+        return Err(SaveDataFileError::SourceNotHealthy {
+            result: reconstructed.report.result,
+        });
+    }
+    let body = reconstructed
+        .body
+        .as_ref()
+        .ok_or(SaveDataFileError::MissingBody)?;
+
+    // Confirma que o diagnóstico e as cópias selecionadas ainda pertencem
+    // exatamente à imagem recebida para staging.
+    let current = load_save_image(raw_image, map)?;
+    if current.report.result != reconstructed.report.result
+        || current.report.global_counter != reconstructed.report.global_counter
+        || current.report.normal != reconstructed.report.normal
+        || current.report.boxes != reconstructed.report.boxes
+    {
+        return Err(SaveDataFileError::SourceSnapshotMismatch);
+    }
+    if reconstructed.pages.len() != map.pages.len()
+        || !reconstructed
+            .pages
+            .iter()
+            .zip(&map.pages)
+            .all(|(page, mapped)| {
+                page.page_id == mapped.page_id
+                    && page.size == mapped.size
+                    && page.location == mapped.location
+                    && page.block_id == mapped.block_id
+            })
+    {
+        return Err(SaveDataFileError::SourceSnapshotMismatch);
+    }
+
+    let previous_global_counter = current
+        .report
+        .global_counter
+        .ok_or(SaveDataFileError::SourceSnapshotMismatch)?;
+    let global_counter = previous_global_counter.wrapping_add(1);
+    let mut image = raw_image.to_vec();
+    let mut source_copies = [SaveCopyId::Primary; 2];
+    let mut target_copies = [SaveCopyId::Backup; 2];
+    let mut footers = [
+        SaveBlockFooter {
+            save_counter: 0,
+            block_counter: 0,
+            size: 0,
+            signature: 0,
+            save_block_id: 0,
+            checksum: 0,
+        };
+        2
+    ];
+    let mut next_block_counters = [0_u32; 2];
+
+    for block in &map.blocks {
+        let block_id = block.block_id;
+        let index = usize::from(block_id);
+        let decision = match block_id {
+            0 => current.report.normal,
+            1 => current.report.boxes,
+            _ => return Err(SaveDataFileError::UnknownBlockId { block_id }),
+        };
+        let source_copy = decision
+            .selected_copy
+            .ok_or(SaveDataFileError::SourceSnapshotMismatch)?;
+        let previous_footer = decision
+            .footer
+            .ok_or(SaveDataFileError::SourceSnapshotMismatch)?;
+        let next_block_counter = previous_footer.block_counter.wrapping_add(1);
+
+        let block_start = usize::try_from(block.offset)
+            .map_err(|_| SaveDataFileError::InvalidBlockRange { block_id })?;
+        let block_size = usize::try_from(block.size)
+            .map_err(|_| SaveDataFileError::InvalidBlockRange { block_id })?;
+        let block_end = block_start
+            .checked_add(block_size)
+            .ok_or(SaveDataFileError::InvalidBlockRange { block_id })?;
+        let mut block_bytes = body
+            .get(block_start..block_end)
+            .ok_or(SaveDataFileError::InvalidBlockRange { block_id })?
+            .to_vec();
+
+        let footer_layout = layout.block_footer;
+        if block_size < footer_layout.size {
+            return Err(SaveDataFileError::FooterFieldOutOfBounds {
+                offset: 0,
+                width: footer_layout.size,
+            });
+        }
+        let footer_start = block_size - footer_layout.size;
+        let checksum = crc16_ccitt(&block_bytes[..footer_start]);
+        let footer = &mut block_bytes[footer_start..];
+
+        write_save_footer_field(
+            footer,
+            footer_layout.save_counter_offset,
+            &global_counter.to_le_bytes(),
+        )?;
+        write_save_footer_field(
+            footer,
+            footer_layout.block_counter_offset,
+            &next_block_counter.to_le_bytes(),
+        )?;
+        write_save_footer_field(footer, footer_layout.size_offset, &block.size.to_le_bytes())?;
+        write_save_footer_field(
+            footer,
+            footer_layout.signature_offset,
+            &layout.constants.sector_signature.to_le_bytes(),
+        )?;
+        write_save_footer_field(footer, footer_layout.save_block_id_offset, &[block_id])?;
+        write_save_footer_field(
+            footer,
+            footer_layout.checksum_offset,
+            &checksum.to_le_bytes(),
+        )?;
+
+        let footer =
+            SaveBlockFooter::parse(&block_bytes, block_id).map_err(SaveDataFileError::Footer)?;
+        let target_copy = source_copy.other();
+        let copy_base_sector = match target_copy {
+            SaveCopyId::Primary => layout.constants.primary_sector_start,
+            SaveCopyId::Backup => layout.constants.backup_sector_start,
+        };
+        let copy_base = copy_base_sector
+            .checked_mul(layout.constants.sector_size)
+            .ok_or(SaveDataFileError::CapacityOverflow)?;
+        let target_start = copy_base
+            .checked_add(block_start)
+            .ok_or(SaveDataFileError::CapacityOverflow)?;
+        let target_end = target_start
+            .checked_add(block_size)
+            .ok_or(SaveDataFileError::CapacityOverflow)?;
+        if target_end > image.len() {
+            return Err(SaveDataFileError::RawImageTooShort {
+                actual: image.len(),
+                required: target_end,
+            });
+        }
+        image[target_start..target_end].copy_from_slice(&block_bytes);
+
+        source_copies[index] = source_copy;
+        target_copies[index] = target_copy;
+        footers[index] = footer;
+        next_block_counters[index] = next_block_counter;
+    }
+
+    // O leitor original deve escolher os dois blocos novos e confirmar
+    // uma geração completa coerente antes da imagem chegar ao armazenamento.
+    let verified = load_save_image(&image, map)?;
+    if verified.report.result != SaveDataLoadResult::Ok
+        || verified.report.global_counter != Some(global_counter)
+    {
+        return Err(SaveDataFileError::SourceSnapshotMismatch);
+    }
+    for block_id in 0..2 {
+        let decision = if block_id == 0 {
+            verified.report.normal
+        } else {
+            verified.report.boxes
+        };
+        if decision.selected_copy != Some(target_copies[block_id])
+            || decision.footer != Some(footers[block_id])
+            || decision.footer.map(|footer| footer.block_counter)
+                != Some(next_block_counters[block_id])
+        {
+            return Err(SaveDataFileError::SourceSnapshotMismatch);
+        }
+    }
+
+    let verified_body = verified
+        .body
+        .as_ref()
+        .ok_or(SaveDataFileError::MissingBody)?;
+    for page in &map.pages {
+        let start = usize::try_from(page.location)
+            .map_err(|_| SaveDataFileError::InvalidPageRange {
+                page_id: page.page_id,
+            })?;
+        let size =
+            usize::try_from(page.size).map_err(|_| SaveDataFileError::InvalidPageRange {
+                page_id: page.page_id,
+            })?;
+        let end = start
+            .checked_add(size)
+            .ok_or(SaveDataFileError::InvalidPageRange {
+                page_id: page.page_id,
+            })?;
+        if verified_body.get(start..end) != body.get(start..end) {
+            return Err(SaveDataFileError::SourceSnapshotMismatch);
+        }
+    }
+
+    Ok(StagedFullSaveImage {
+        image,
+        global_counter,
+        source_copies,
+        target_copies,
+        footers,
+    })
+}
+
 fn write_save_footer_field(
     footer: &mut [u8],
     offset: usize,
