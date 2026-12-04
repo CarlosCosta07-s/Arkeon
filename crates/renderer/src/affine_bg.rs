@@ -138,6 +138,18 @@ impl AffineBgTransform {
     pub const fn sign_extend_reference(value: u32) -> i32 {
         sign_extend_28(value)
     }
+
+    /// Retorna X/Y normalizados ao domínio assinado de 28 bits dos registradores.
+    ///
+    /// Também protege as camadas contra valores preenchidos diretamente nos
+    /// campos públicos em vez de usar `from_registers`.
+    #[must_use]
+    pub const fn normalized_reference(self) -> (i32, i32) {
+        (
+            sign_extend_28(self.reference_x as u32),
+            sign_extend_28(self.reference_y as u32),
+        )
+    }
 }
 
 const fn sign_extend_28(value: u32) -> i32 {
@@ -220,10 +232,11 @@ impl<'a> AffineBg<'a> {
         let (width, height) = self.size.dimensions();
         let x = i64::from(screen_x);
         let y = i64::from(screen_y);
-        let source_x_fixed = i64::from(self.transform.reference_x)
+        let (reference_x, reference_y) = self.transform.normalized_reference();
+        let source_x_fixed = i64::from(reference_x)
             + i64::from(self.transform.pa) * x
             + i64::from(self.transform.pb) * y;
-        let source_y_fixed = i64::from(self.transform.reference_y)
+        let source_y_fixed = i64::from(reference_y)
             + i64::from(self.transform.pc) * x
             + i64::from(self.transform.pd) * y;
 
@@ -289,17 +302,25 @@ impl<'a> AffineBg<'a> {
                 actual: palette.len(),
             });
         }
-        Ok(self
-            .render(width, height)?
-            .into_iter()
-            .map(|pixel| {
-                if !pixel.is_opaque() {
-                    [0, 0, 0, 0]
-                } else {
+        let count = usize::try_from(width)
+            .ok()
+            .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+            .ok_or(AffineBgError::OutputSizeOverflow)?;
+        let mut output = Vec::new();
+        output
+            .try_reserve_exact(count)
+            .map_err(|_| AffineBgError::AllocationFailed)?;
+        for y in 0..height {
+            for x in 0..width {
+                let pixel = self.pixel(x, y)?;
+                output.push(if pixel.is_opaque() {
                     bgr555_to_rgba(palette[usize::from(pixel.index)])
-                }
-            })
-            .collect())
+                } else {
+                    [0, 0, 0, 0]
+                });
+            }
+        }
+        Ok(output)
     }
 }
 
