@@ -18,6 +18,8 @@ O módulo `arkeon_ds_services::rtc` oferece:
 - Codificação BCD dos registradores de data e hora do DS, incluindo o bit PM do modo de 24 horas.
 - `tv_record_timestamp()`: compactação ano/mês/dia/semana usada pelo caminho `Date_Encode` do segmento TV Records de Platinum.
 
+O campo de ano do RTC do DS é relativo a 2000: a data civil Rust guarda o ano completo (por exemplo, 2026), mas o valor entregue ao formato `Date_Encode` é 26 (`0x1A`). Isso acompanha o contrato `RTCDate` de Platinum, que usa anos `00` a `99`; a rotina `Date_EncodeParams` empacota o valor recebido sem somar ou subtrair a época. Referência upstream fixada: [include/inlines.h](https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/include/inlines.h) e [src/rtc.c](https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/src/rtc.c).
+
 O offset UTC é explícito e validado entre -14:00 e +14:00. A plataforma precisa atualizá-lo quando o offset local mudar, por exemplo em uma transição de horário de verão. Isso evita confundir horário UTC com horário local ou presumir que o offset de Belém vale em todas as plataformas.
 
 ## Verificação
