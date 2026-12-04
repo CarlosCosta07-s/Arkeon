@@ -62,6 +62,7 @@ void Arkeon_Pokeplatinum_SaveDataLayout(size_t *values)
     values[4] = sizeof(SavePageInfo);
     values[5] = offsetof(SavePageInfo, location);
     values[6] = SAVE_TABLE_ENTRY_PARTY;
+    values[7] = sizeof(SaveDataBody);
 }
 
 /*
