@@ -314,8 +314,8 @@ pub mod native_ffi {
                 return Err(NativePartyApiError::MisalignedSaveData);
             }
 
-            let pointer = NonNull::new(pointer.cast::<c_void>())
-                .ok_or(NativePartyApiError::NullSaveData)?;
+            let pointer =
+                NonNull::new(pointer.cast::<c_void>()).ok_or(NativePartyApiError::NullSaveData)?;
             Ok(Self {
                 pointer,
                 _exclusive_borrow: PhantomData,
