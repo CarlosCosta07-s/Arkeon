@@ -278,7 +278,7 @@ impl<'a> SdatStereoMixer<'a> {
             .ok_or(SdatMixerError::VoiceHandleExhausted)?;
         let handle = SdatVoiceHandle(self.next_voice_id);
         self.next_voice_id = next_voice_id;
-        let hold_pcm_tail = matches!(&source, SdatAudioVoice::Pcm(_)) && envelope.is_some();
+        let hold_pcm_tail = source.natural_duration_frames().is_some() && envelope.is_some();
         self.voices.push(MixerVoice {
             handle,
             source,
