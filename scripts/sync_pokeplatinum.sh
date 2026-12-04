@@ -47,6 +47,7 @@ printf '%s\n' \
     '/generated/moves.txt' \
     '/generated/items.txt' \
     '/generated/poketch_apps.txt' \
+    '/generated/trainer_classes.txt' \
     '/src/vars_flags.c' \
     '/src/system_vars.c' \
     '/include/' \
@@ -160,6 +161,7 @@ for path in \
     generated/moves.txt \
     generated/items.txt \
     generated/poketch_apps.txt \
+    generated/trainer_classes.txt \
     src/vars_flags.c \
     src/system_vars.c \
     src/savedata/save_table.c \
