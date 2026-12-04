@@ -1240,7 +1240,6 @@ fn write_upstream_size_contest_box_accessors(
     Ok(())
 }
 
-
 fn replace_upstream_once(
     source: &mut String,
     expected: &str,
@@ -1262,9 +1261,8 @@ fn write_upstream_tv_size_segment_accessor(
     tv_segment_source_path: &Path,
     out_dir: &Path,
 ) -> Result<(), String> {
-    let tv_source = fs::read_to_string(tv_source_path).map_err(|error| {
-        format!("não foi possível ler {}: {error}", tv_source_path.display())
-    })?;
+    let tv_source = fs::read_to_string(tv_source_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", tv_source_path.display()))?;
     let tv_segment_source = fs::read_to_string(tv_segment_source_path).map_err(|error| {
         format!(
             "não foi possível ler {}: {error}",
@@ -1287,10 +1285,8 @@ fn write_upstream_tv_size_segment_accessor(
         &tv_source,
         "static TVSegmentInstance *sub_0202E4DC(TVBroadcast *broadcast, int param1)",
     )?;
-    let mut pokemon_size_type = extract_c_function(
-        &tv_segment_source,
-        "typedef struct TVSegment_PokemonSize",
-    )?;
+    let mut pokemon_size_type =
+        extract_c_function(&tv_segment_source, "typedef struct TVSegment_PokemonSize")?;
 
     replace_upstream_once(
         &mut write_segment,
@@ -1328,7 +1324,8 @@ fn write_upstream_tv_size_segment_accessor(
         "TV program segment resolver call",
     )?;
     let original_write_call = "sub_0202E3F4(&v1[i], param2, param3);";
-    let replacement_write_call = "Arkeon_TVSegmentWrite(&v1[i], param2, param3, saveData, context, timestamp, setChecksum);";
+    let replacement_write_call =
+        "Arkeon_TVSegmentWrite(&v1[i], param2, param3, saveData, context, timestamp, setChecksum);";
     let write_call_count = save_segment.matches(original_write_call).count();
     if write_call_count != 3 {
         return Err(format!(
