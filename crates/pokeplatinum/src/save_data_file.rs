@@ -1601,7 +1601,7 @@ mod tests {
             load_save_extra_copies(&invalid_primary, &valid_backup, 40, 2).expect("recuperação");
         assert_eq!(recovered.report.result, SaveExtraLoadResult::Ok);
         assert_eq!(recovered.report.selected_copy, Some(SaveCopyId::Backup));
-        assert_eq!(recovered.payload, Some(backup_payload));
+        assert_eq!(recovered.payload.as_deref(), Some(backup_payload.as_slice()));
 
         let wrapped_primary =
             SaveCheckFooter::seal(&primary_payload, u32::MAX, 2).expect("footer wrap primário");
@@ -1610,7 +1610,7 @@ mod tests {
         let wrapped =
             load_save_extra_copies(&wrapped_primary, &wrapped_backup, 40, 2).expect("wrap");
         assert_eq!(wrapped.report.selected_copy, Some(SaveCopyId::Backup));
-        assert_eq!(wrapped.payload, Some(backup_payload));
+        assert_eq!(wrapped.payload.as_deref(), Some(backup_payload.as_slice()));
     }
 
     #[test]
@@ -1647,8 +1647,7 @@ mod tests {
         let backup = SaveCheckFooter::seal(&backup_payload, 10, extra_id).expect("footer backup");
         let layout = save_data_layout();
         let entry_size = payload_size + layout.check_footer.size;
-        let block_index =
-            usize::try_from(block_id).map_err(|_| SaveExtraFileError::CapacityOverflow)?;
+        let block_index = usize::try_from(block_id).expect("offset do setor cabe em usize");
         let primary_start =
             (layout.constants.primary_sector_start + block_index) * layout.constants.sector_size;
         let backup_start =
