@@ -1980,6 +1980,8 @@ fn main() {
         upstream_root.join("generated/item_battle_categories.txt"),
         upstream_root.join("generated/item_hold_effects.txt"),
         upstream_root.join("generated/object_events_gfx.txt"),
+        upstream_root.join("generated/move_flags.txt"),
+        upstream_root.join("generated/move_ranges.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
@@ -2232,6 +2234,18 @@ fn main() {
             "object_events_gfx.h",
             "ObjectEventGfx",
             "ARKEON_GENERATED_OBJECT_EVENTS_GFX_H",
+        ),
+        (
+            "move_flags.txt",
+            "move_flags.h",
+            "MoveFlag",
+            "ARKEON_GENERATED_MOVE_FLAGS_H",
+        ),
+        (
+            "move_ranges.txt",
+            "move_ranges.h",
+            "MoveRange",
+            "ARKEON_GENERATED_MOVE_RANGES_H",
         ),
     ] {
         write_c_enum_header(
