@@ -1060,6 +1060,10 @@ fn write_upstream_size_contest_box_accessors(
         .replace(
             ORIGINAL_INTERNAL_CALL,
             "Arkeon_BoxPokemon_GetDataInternal(boxMon, param)",
+        )
+        .replace(
+            "static u32 Arkeon_BoxPokemon_GetValue(BoxPokemon *boxMon, enum PokemonDataParam param, void *dest)\\n{",
+            "static u32 Arkeon_BoxPokemon_GetValue(BoxPokemon *boxMon, enum PokemonDataParam param, void *dest)\\n{\\n    (void)dest;",
         );
 
     let mut generated = String::from(
@@ -1068,6 +1072,7 @@ fn write_upstream_size_contest_box_accessors(
          #include \"party.h\"\n\
          #include \"generated/pokemon_data_params.h\"\n\n",
     );
+    generated.push_str("#include \"generated/species.h\"\n");
     generated.push_str(&lcrng_multiplier);
     generated.push('\n');
     generated.push_str(&lcrng_increment);
@@ -1188,6 +1193,7 @@ fn main() {
     let upstream_paths = [
         upstream_root.join("generated/vars_flags.txt"),
         upstream_root.join("generated/pokemon_data_params.txt"),
+        upstream_root.join("generated/species.txt"),
         upstream_root.join("generated/seals.txt"),
         upstream_root.join("generated/pokemon_stats.txt"),
         upstream_root.join("generated/pokemon_types.txt"),
@@ -1296,6 +1302,14 @@ fn main() {
     .unwrap_or_else(|error| panic!("acessor BoxPokemon upstream não pôde ser extraído: {error}"));
     write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
+    write_c_enum_header(
+        &upstream_root.join("generated/species.txt"),
+        &out_dir,
+        "species.h",
+        "Species",
+        "ARKEON_GENERATED_SPECIES_H",
+    )
+    .unwrap_or_else(|error| panic!("enum C de espécies upstream não pôde ser gerado: {error}"));
     for (source, header, enum_name, guard) in [
         (
             "pokemon_stats.txt",
