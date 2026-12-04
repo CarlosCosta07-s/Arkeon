@@ -700,12 +700,12 @@ fn write_c_enum_header(
     }
 
     let mut generated = format!(
-        "/* Gerado do upstream fixado; não editar manualmente. */\\n#ifndef {header_guard}\\n#define {header_guard}\\nenum {enum_name} {{\\n"
+        "/* Gerado do upstream fixado; não editar manualmente. */\n#ifndef {header_guard}\n#define {header_guard}\nenum {enum_name} {{\n"
     );
     for (name, value) in values {
-        generated.push_str(&format!("    {name} = {value},\\n"));
+        generated.push_str(&format!("    {name} = {value},\n"));
     }
-    generated.push_str("};\\n#endif\\n");
+    generated.push_str("};\n#endif\n");
 
     let generated_dir = out_dir.join("generated");
     fs::create_dir_all(&generated_dir)
