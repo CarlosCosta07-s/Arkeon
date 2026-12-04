@@ -92,13 +92,13 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Criar `PlayerSaveView` que valida o layout C/Rust e permite ler/alterar somente `PlayerSave.coins` em uma página já isolada, sem modificar campos vizinhos.
 - [x] Reproduzir em Rust a fórmula de `SaveTableEntry_BodySize` e o cálculo de `pageInfo`/`blockInfo` usando tamanhos fornecidos, com fixtures de offsets, footers, setores e limites.
 - [x] Medir as 38 `sizeFunc` originais de `gSaveTable` em unidades C isoladas e gerar o mapa completo de páginas/blocos com tamanhos e offsets reais; CI Linux x64 e Windows x64 passou com valores idênticos. O resultado é uma medição host x64 e ainda não substitui a verificação de ABI ARM32 do formato DS. Ver `docs/SAVE_DATA_INTEGRATION_AUDIT.md`.
-- [ ] Executar `SavePageInfo_Init` e `SaveBlockInfo_Init` originais num harness C e comparar cada página, footer, offset e metadado com o mapa Rust; verificar também layouts sob ABI ARM32 compatível com Nintendo DS.
-- [ ] Implementar leitura do arquivo .sav bruto, reconstrução de blocos Normal/Boxes e seleção/validação das cópias primária e backup.
+- [x] Executar `SavePageInfo_Init` e `SaveBlockInfo_Init` originais num harness C e comparar os 200 campos de página/bloco com o mapa Rust; Linux x64 e Windows x64 passaram. O layout ARM32 do DS continua pendente.
+- [x] Implementar `load_save_image` para ler as regiões primária/backup do .sav, validar footers Normal/Boxes e reconstruir o corpo SaveData com mapa derivado das 38 funções originais.
 - [x] Validar footer de um bloco Normal/Boxes já reconstruído: layout C/Rust, tamanho, assinatura, ID e CRC16/CCITT do conteúdo anterior ao footer, com fixtures sintéticas.
-- [ ] Ler os setores do arquivo bruto, reconstruir blocos Normal/Boxes e validar contadores; selecionar a cópia primária/backup segundo as regras upstream.
+- [x] Reproduzir a seleção de cópias do `SaveData_LoadCheck`, incluindo wrap de contadores, estados inválidos/parciais/válidos e seleção de pares recuperáveis; cobertura com fixtures sintéticas.
 - [ ] Implementar validação de `SaveCheckFooter` e metadados de save extra, quando esses arquivos entrarem no escopo.
 - [x] Conectar `PlayerSaveView` ao `GameRuntime`: restaurar moedas de uma página PlayerSave previamente isolada e gravar o saldo de volta no mesmo campo.
-- [ ] Alimentar o construtor com os tamanhos reais de cada `sizeFunc` e conferir `pageInfo`/ `blockInfo` completos contra o upstream.
+- [x] Alimentar o construtor com as 38 `sizeFunc` compiladas do upstream e conferir `pageInfo`/`blockInfo` contra os inicializadores C originais. Verificação Linux/Windows; ABI ARM32 continua pendente.
 - [ ] Extrair a página Player do bloco Normal validado usando o mapa real.
 - [ ] Persistir alterações com footer/checksum e cópia primária/backup consistentes, somente depois que a reconstrução e seleção de blocos estiverem validadas.
 - [ ] Logs de diagnóstico para símbolo/serviço não implementado.
