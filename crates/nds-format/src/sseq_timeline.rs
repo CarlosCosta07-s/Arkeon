@@ -21,6 +21,8 @@ pub struct SseqRunLimits {
     pub max_events: usize,
     /// Profundidade máxima da pilha de chamadas por trilha.
     pub max_call_depth: usize,
+    /// Profundidade máxima de loops aninhados por trilha.
+    pub max_loop_depth: usize,
 }
 
 impl Default for SseqRunLimits {
@@ -29,6 +31,7 @@ impl Default for SseqRunLimits {
             max_command_steps: 1_000_000,
             max_events: 100_000,
             max_call_depth: 64,
+            max_loop_depth: 64,
         }
     }
 }
@@ -55,6 +58,13 @@ pub enum SseqTimelineError {
     },
     /// Uma trilha excedeu a profundidade máxima de chamadas.
     CallStackLimitExceeded {
+        /// Identificador da trilha.
+        track: u8,
+        /// Profundidade máxima configurada.
+        limit: usize,
+    },
+    /// Uma trilha excedeu a profundidade máxima de loops aninhados.
+    LoopStackLimitExceeded {
         /// Identificador da trilha.
         track: u8,
         /// Profundidade máxima configurada.
@@ -110,6 +120,10 @@ impl Display for SseqTimelineError {
             Self::CallStackLimitExceeded { track, limit } => write!(
                 formatter,
                 "pilha de chamadas da trilha {track} excedeu a profundidade {limit}"
+            ),
+            Self::LoopStackLimitExceeded { track, limit } => write!(
+                formatter,
+                "pilha de loops da trilha {track} excedeu a profundidade {limit}"
             ),
             Self::InvalidTrackId { track } => {
                 write!(formatter, "identificador de trilha SSEQ inválido: {track}")
@@ -441,11 +455,27 @@ impl SseqTimeline {
                 }
                 SseqCommandKind::Parameter { parameter, value } => {
                     if parameter == SseqParameter::LoopStart {
-                        return Err(SseqTimelineError::UnsupportedCommand {
-                            track: track_id,
-                            offset: command.offset(),
-                            command: "LoopStart",
+                        let Some(track) = tracks[track_index].as_mut() else {
+                            continue;
+                        };
+                        if track.loop_stack.len() >= limits.max_loop_depth {
+                            return Err(SseqTimelineError::LoopStackLimitExceeded {
+                                track: track_id,
+                                limit: limits.max_loop_depth,
+                            });
+                        }
+                        let remaining = u8::try_from(value).map_err(|_| {
+                            SseqTimelineError::UnsupportedCommand {
+                                track: track_id,
+                                offset: command.offset(),
+                                command: "LoopStartCount",
+                            }
+                        })?;
+                        track.loop_stack.push(TrackLoop {
+                            body_offset: command.next_offset(),
+                            remaining,
                         });
+                        continue;
                     }
                     if events.len() >= limits.max_events {
                         return Err(SseqTimelineError::EventLimitExceeded {
@@ -515,11 +545,19 @@ impl SseqTimeline {
                     });
                 }
                 SseqCommandKind::LoopEnd => {
-                    return Err(SseqTimelineError::UnsupportedCommand {
-                        track: track_id,
-                        offset: command.offset(),
-                        command: "LoopEnd",
-                    });
+                    let Some(track) = tracks[track_index].as_mut() else {
+                        continue;
+                    };
+                    if let Some(loop_state) = track.loop_stack.last_mut() {
+                        if loop_state.remaining == 0 {
+                            track.offset = loop_state.body_offset;
+                        } else if loop_state.remaining > 1 {
+                            loop_state.remaining -= 1;
+                            track.offset = loop_state.body_offset;
+                        } else {
+                            track.loop_stack.pop();
+                        }
+                    }
                 }
             }
         }
@@ -574,6 +612,12 @@ impl SseqTimeline {
     }
 }
 
+struct TrackLoop {
+    body_offset: usize,
+    /// Zero representa repetição sem limite, protegida pelo orçamento global.
+    remaining: u8,
+}
+
 struct TrackState {
     active: bool,
     offset: usize,
@@ -589,6 +633,7 @@ struct TrackState {
     note_wait: bool,
     adsr_overrides: SseqAdsrOverrides,
     call_stack: Vec<usize>,
+    loop_stack: Vec<TrackLoop>,
     backward_jumps: Vec<usize>,
 }
 
@@ -609,6 +654,7 @@ impl TrackState {
             note_wait: true,
             adsr_overrides: SseqAdsrOverrides::default(),
             call_stack: Vec::new(),
+            loop_stack: Vec::new(),
             backward_jumps: Vec::new(),
         }
     }
@@ -818,7 +864,7 @@ mod tests {
     }
 
     #[test]
-    fn refuses_unconfirmed_variable_and_loop_semantics() {
+    fn still_refuses_unconfirmed_variable_semantics_and_ignores_unmatched_loop_end() {
         let variable = run(&[0xB0, 0x00, 0x01, 0x00, 0xFF]);
         assert!(matches!(
             variable,
@@ -828,14 +874,98 @@ mod tests {
             })
         ));
 
-        let loop_end = run(&[0xFC, 0xFF]);
-        assert!(matches!(
-            loop_end,
-            Err(SseqTimelineError::UnsupportedCommand {
-                command: "LoopEnd",
-                ..
+        let unmatched_loop_end = run(&[0xFC, 0xFF]).expect("FC sem D4 não repete a trilha");
+        assert!(unmatched_loop_end.events().is_empty());
+    }
+
+    #[test]
+    fn executes_a_finite_counted_loop_exactly_the_requested_number_of_times() {
+        let timeline = run(&[
+            0xD4, 0x03, // loop body three times
+            0x3C, 0x64, 0x01, // C4, one tick
+            0xFC, // loop end
+            0xFF,
+        ])
+        .expect("loop finito");
+
+        let note_ticks: Vec<u64> = timeline
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                SseqTimelineEvent::Note { tick, .. } => Some(*tick),
+                _ => None,
             })
-        ));
+            .collect();
+        assert_eq!(note_ticks, [0, 1, 2]);
+        assert_eq!(timeline.duration_ticks(), 3);
+    }
+
+    #[test]
+    fn executes_nested_counted_loops_with_independent_counters() {
+        let timeline = run(&[
+            0xD4, 0x02, // outer loop twice
+            0xD4, 0x02, // inner loop twice
+            0x3C, 0x64, 0x01, // one note per inner iteration
+            0xFC, // inner loop end
+            0xFC, // outer loop end
+            0xFF,
+        ])
+        .expect("loops aninhados");
+
+        let note_ticks: Vec<u64> = timeline
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                SseqTimelineEvent::Note { tick, .. } => Some(*tick),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(note_ticks, [0, 1, 2, 3]);
+        assert_eq!(timeline.duration_ticks(), 4);
+    }
+
+    #[test]
+    fn infinite_loop_is_stopped_by_the_global_command_budget() {
+        let bytes = make_sseq(&[
+            0xD4, 0x00, // infinite loop
+            0x3C, 0x64, 0x01,
+            0xFC,
+        ]);
+        let sequence = SseqFile::parse(&bytes).expect("SSEQ sintético válido");
+        let result = SseqTimeline::run(
+            sequence,
+            SseqRunLimits {
+                max_command_steps: 10,
+                max_events: 100,
+                ..SseqRunLimits::default()
+            },
+        );
+
+        assert_eq!(
+            result,
+            Err(SseqTimelineError::CommandLimitExceeded { limit: 10 })
+        );
+    }
+
+    #[test]
+    fn loop_nesting_obeys_its_own_configured_limit() {
+        let bytes = make_sseq(&[0xD4, 0x02, 0xFC, 0xFF]);
+        let sequence = SseqFile::parse(&bytes).expect("SSEQ sintético válido");
+        let result = SseqTimeline::run(
+            sequence,
+            SseqRunLimits {
+                max_loop_depth: 0,
+                ..SseqRunLimits::default()
+            },
+        );
+
+        assert_eq!(
+            result,
+            Err(SseqTimelineError::LoopStackLimitExceeded {
+                track: 0,
+                limit: 0,
+            })
+        );
     }
 
     #[test]
