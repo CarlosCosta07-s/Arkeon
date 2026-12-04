@@ -144,7 +144,6 @@ impl<'a> SwavPcmVoice<'a> {
         }
     }
 
-
     /// Renderiza até output.len() frames mono e retorna quantos foram escritos.
     ///
     /// Usa interpolação linear entre a amostra atual e a seguinte. No último
