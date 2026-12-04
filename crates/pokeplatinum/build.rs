@@ -330,7 +330,6 @@ fn validate_overlay_source_catalog(
     Ok(())
 }
 
-
 #[derive(Debug, Clone, Copy)]
 struct VarsFlagsSaveLayout {
     vars_start: u16,
@@ -341,7 +340,10 @@ struct VarsFlagsSaveLayout {
 
 fn parse_enum_integer(input: &str) -> Option<u32> {
     let value = input.trim();
-    if let Some(hex) = value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")) {
+    if let Some(hex) = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))
+    {
         u32::from_str_radix(hex, 16).ok()
     } else {
         value.parse::<u32>().ok()
@@ -359,7 +361,10 @@ fn parse_vars_flags_save_layout(
     const EXPECTED_STRUCT: &str =
         "typedefstructVarsFlags{u16vars[NUM_VARS];u8flags[NUM_FLAGS/8];}VarsFlags;";
     if !compact_header.contains(EXPECTED_STRUCT) {
-        return Err("layout VarsFlags mudou em relação ao contrato vars[NUM_VARS]/flags[NUM_FLAGS / 8]".to_owned());
+        return Err(
+            "layout VarsFlags mudou em relação ao contrato vars[NUM_VARS]/flags[NUM_FLAGS / 8]"
+                .to_owned(),
+        );
     }
 
     let num_flags = vars_flags_header
@@ -433,10 +438,16 @@ fn parse_vars_flags_save_layout(
         };
 
         if value > u32::from(u16::MAX) {
-            return Err(format!("valor de {name} excede u16 na linha {}", line_index + 1));
+            return Err(format!(
+                "valor de {name} excede u16 na linha {}",
+                line_index + 1
+            ));
         }
         if values.insert(name.to_owned(), value).is_some() {
-            return Err(format!("identificador duplicado {name} na linha {}", line_index + 1));
+            return Err(format!(
+                "identificador duplicado {name} na linha {}",
+                line_index + 1
+            ));
         }
         current = Some(value);
         if name == "VAR_SIZE_CONTEST_RECORD" {
@@ -444,12 +455,15 @@ fn parse_vars_flags_save_layout(
         }
     }
 
-    let vars_start = vars_start.ok_or_else(|| "VARS_START ausente em generated/vars_flags.txt".to_owned())?;
-    let vars_end = vars_end.ok_or_else(|| "VARS_END ausente em generated/vars_flags.txt".to_owned())?;
+    let vars_start =
+        vars_start.ok_or_else(|| "VARS_START ausente em generated/vars_flags.txt".to_owned())?;
+    let vars_end =
+        vars_end.ok_or_else(|| "VARS_END ausente em generated/vars_flags.txt".to_owned())?;
     let size_contest_record = size_contest_record
         .ok_or_else(|| "VAR_SIZE_CONTEST_RECORD ausente em generated/vars_flags.txt".to_owned())?;
 
-    if vars_end <= vars_start || size_contest_record < vars_start || size_contest_record >= vars_end {
+    if vars_end <= vars_start || size_contest_record < vars_start || size_contest_record >= vars_end
+    {
         return Err("intervalo de variáveis ou VAR_SIZE_CONTEST_RECORD inválido".to_owned());
     }
 
@@ -466,10 +480,18 @@ fn write_size_contest_save_layout(
     vars_flags_header_path: &Path,
     out_dir: &Path,
 ) -> Result<(), String> {
-    let generated_vars = fs::read_to_string(generated_vars_path)
-        .map_err(|error| format!("não foi possível ler {}: {error}", generated_vars_path.display()))?;
-    let vars_flags_header = fs::read_to_string(vars_flags_header_path)
-        .map_err(|error| format!("não foi possível ler {}: {error}", vars_flags_header_path.display()))?;
+    let generated_vars = fs::read_to_string(generated_vars_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            generated_vars_path.display()
+        )
+    })?;
+    let vars_flags_header = fs::read_to_string(vars_flags_header_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            vars_flags_header_path.display()
+        )
+    })?;
     let layout = parse_vars_flags_save_layout(&generated_vars, &vars_flags_header)?;
 
     let variable_count = usize::from(layout.vars_end - layout.vars_start);
@@ -590,11 +612,12 @@ fn main() {
 
     let generated_vars_path = upstream_root.join("generated/vars_flags.txt");
     let vars_flags_header_path = upstream_include_dir.join("vars_flags.h");
-    let out_dir = PathBuf::from(
-        env::var_os("OUT_DIR").expect("OUT_DIR deve estar definido pelo Cargo"),
-    );
+    let out_dir =
+        PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR deve estar definido pelo Cargo"));
     write_size_contest_save_layout(&generated_vars_path, &vars_flags_header_path, &out_dir)
-        .unwrap_or_else(|error| panic!("layout VarsFlags do concurso não pôde ser gerado: {error}"));
+        .unwrap_or_else(|error| {
+            panic!("layout VarsFlags do concurso não pôde ser gerado: {error}")
+        });
 
     println!("cargo:rerun-if-changed=src/coins_upstream.c");
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
