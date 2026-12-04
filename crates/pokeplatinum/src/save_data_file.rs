@@ -1085,6 +1085,100 @@ pub fn load_save_extra_mirror_image(
     )
 }
 
+/// Prepara SaveDataExtra_SaveMirror em memória, atualizando somente a cópia inativa.
+///
+/// O contrato original deriva a nova chave de ARNG_Next(currKey), grava essa
+/// chave no início do payload, salva uma cópia e alterna keyFlag. O arquivo
+/// original permanece intacto e o estado atualizado do MiscSaveBlock é
+/// devolvido ao chamador para persistência coordenada.
+pub fn stage_save_extra_mirror_image(
+    raw_image: &[u8],
+    block_id: u32,
+    payload: &[u8],
+    current_save_counter: u32,
+    key_state: ExtraSaveMirrorKeyState,
+    expected_id: u16,
+) -> Result<StagedMirrorExtraSaveImage, SaveExtraFileError> {
+    if !(1..=5).contains(&expected_id) {
+        return Err(SaveExtraFileError::InvalidMirrorEntryId {
+            actual: expected_id,
+        });
+    }
+    if payload.len() < 4 {
+        return Err(SaveExtraFileError::MirrorPayloadTooShort {
+            actual: payload.len(),
+            required: 4,
+        });
+    }
+    u32::try_from(payload.len()).map_err(|_| SaveExtraFileError::PayloadTooLarge {
+        actual: payload.len(),
+    })?;
+
+    let mut new_key = key_state.current_key;
+    loop {
+        new_key = new_key.wrapping_mul(1_812_433_253).wrapping_add(1);
+        if new_key != u32::MAX {
+            break;
+        }
+    }
+
+    let mut next_payload = payload.to_vec();
+    next_payload[..4].copy_from_slice(&new_key.to_le_bytes());
+    let sealed = SaveCheckFooter::seal(
+        &next_payload,
+        current_save_counter.wrapping_add(1),
+        expected_id,
+    )
+    .map_err(SaveExtraFileError::Footer)?;
+    let footer =
+        SaveCheckFooter::parse(&sealed, expected_id).map_err(SaveExtraFileError::Footer)?;
+
+    let layout = save_data_layout();
+    let block_index =
+        usize::try_from(block_id).map_err(|_| SaveExtraFileError::CapacityOverflow)?;
+    let entry_size = sealed.len();
+    let target_copy = if key_state.key_flag == 1 {
+        SaveCopyId::Primary
+    } else {
+        SaveCopyId::Backup
+    };
+    let target_sector = match target_copy {
+        SaveCopyId::Primary => layout.constants.primary_sector_start,
+        SaveCopyId::Backup => layout.constants.backup_sector_start,
+    }
+    .checked_add(block_index)
+    .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let target_start = target_sector
+        .checked_mul(layout.constants.sector_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let target_end = target_start
+        .checked_add(entry_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+
+    if raw_image.len() < target_end {
+        return Err(SaveExtraFileError::RawImageTooShort {
+            actual: raw_image.len(),
+            required: target_end,
+        });
+    }
+
+    let key_state = ExtraSaveMirrorKeyState {
+        current_key: new_key,
+        old_key: key_state.current_key,
+        key_flag: key_state.key_flag ^ 1,
+    };
+    let mut image = raw_image.to_vec();
+    image[target_start..target_end].copy_from_slice(&sealed);
+
+    Ok(StagedMirrorExtraSaveImage {
+        image,
+        footer,
+        new_key,
+        key_state,
+        target_copy,
+    })
+}
+
 /// Resultado em memória da preparação de uma gravação SaveData extra.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StagedExtraSaveImage {
@@ -2295,6 +2389,104 @@ mod tests {
                 actual: 3,
                 required: 4
             })
+        ));
+    }
+
+    #[test]
+    fn stages_mirror_save_with_arng_key_on_the_inactive_copy() {
+        let payload_size = 48;
+        let extra_id = 2;
+        let block_id = 36_u32;
+        let payload = vec![0x6B; payload_size];
+        let key_state = initial_mirror_key_state(0x1234_5678, 0x8765_4321, 0);
+        let layout = save_data_layout();
+        let entry_size = payload_size + layout.check_footer.size;
+        let block_index = usize::try_from(block_id).expect("setor extra");
+        let primary_start =
+            (layout.constants.primary_sector_start + block_index) * layout.constants.sector_size;
+        let backup_start =
+            (layout.constants.backup_sector_start + block_index) * layout.constants.sector_size;
+        let required = (primary_start + entry_size).max(backup_start + entry_size);
+        let original = vec![0xE7; required];
+
+        let staged = stage_save_extra_mirror_image(
+            &original,
+            block_id,
+            &payload,
+            19,
+            key_state,
+            extra_id,
+        )
+        .expect("estágio mirror");
+        let expected_key = 0x1234_5678_u32
+            .wrapping_mul(1_812_433_253)
+            .wrapping_add(1);
+
+        assert_eq!(staged.new_key, expected_key);
+        assert_eq!(staged.target_copy, SaveCopyId::Backup);
+        assert_eq!(
+            staged.key_state,
+            initial_mirror_key_state(expected_key, 0x1234_5678, 1)
+        );
+        assert_eq!(staged.footer.save_counter, 20);
+        assert_eq!(staged.footer.id, extra_id);
+        assert_eq!(original[backup_start], 0xE7);
+        assert_eq!(
+            read_u32_le(&staged.image[backup_start..backup_start + entry_size], 0),
+            Some(expected_key)
+        );
+        assert_eq!(staged.image[primary_start], 0xE7);
+        let parsed = SaveCheckFooter::parse(
+            &staged.image[backup_start..backup_start + entry_size],
+            extra_id,
+        )
+        .expect("footer válido");
+        assert_eq!(parsed, staged.footer);
+    }
+
+    #[test]
+    fn stages_mirror_save_to_primary_when_previous_key_flag_is_one() {
+        let payload = vec![0x7C; 40];
+        let key_state = initial_mirror_key_state(0x0BAD_F00D, 0xCAFE_BABE, 1);
+        let layout = save_data_layout();
+        let block_id = 38_u32;
+        let entry_size = payload.len() + layout.check_footer.size;
+        let block_index = usize::try_from(block_id).expect("setor extra");
+        let primary_start =
+            (layout.constants.primary_sector_start + block_index) * layout.constants.sector_size;
+        let backup_start =
+            (layout.constants.backup_sector_start + block_index) * layout.constants.sector_size;
+        let required = (primary_start + entry_size).max(backup_start + entry_size);
+        let original = vec![0xD4; required];
+
+        let staged = stage_save_extra_mirror_image(
+            &original,
+            block_id,
+            &payload,
+            u32::MAX,
+            key_state,
+            3,
+        )
+        .expect("estágio mirror na primária");
+
+        assert_eq!(staged.target_copy, SaveCopyId::Primary);
+        assert_eq!(staged.footer.save_counter, 0);
+        assert_eq!(staged.key_state.old_key, key_state.current_key);
+        assert_eq!(staged.key_state.key_flag, 0);
+        assert_eq!(staged.image[backup_start], 0xD4);
+        assert_eq!(original[primary_start], 0xD4);
+    }
+
+    #[test]
+    fn mirror_stage_rejects_invalid_ids_and_payloads_without_keys() {
+        let key_state = initial_mirror_key_state(0, 0, 0);
+        assert!(matches!(
+            stage_save_extra_mirror_image(&[], 36, &[1, 2, 3], 0, key_state, 1),
+            Err(SaveExtraFileError::MirrorPayloadTooShort { .. })
+        ));
+        assert!(matches!(
+            stage_save_extra_mirror_image(&[], 36, &[1, 2, 3, 4], 0, key_state, 0),
+            Err(SaveExtraFileError::InvalidMirrorEntryId { actual: 0 })
         ));
     }
 
