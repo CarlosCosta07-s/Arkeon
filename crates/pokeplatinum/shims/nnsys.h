@@ -16,6 +16,9 @@ typedef enum OSArenaId {
     OS_ARENA_SUB = 1
 } OSArenaId;
 
+/* FND allocator is passed by pointer in heap declarations only. */
+typedef struct NNSFndAllocator NNSFndAllocator;
+
 typedef struct { uint32_t opaque[4]; } NNSG2dImageProxy;
 typedef struct { uint32_t opaque[4]; } NNSG2dImagePaletteProxy;
 typedef struct { uint32_t opaque[4]; } NNSG2dCharacterData;
