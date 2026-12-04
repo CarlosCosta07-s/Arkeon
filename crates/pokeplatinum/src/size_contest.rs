@@ -2071,41 +2071,40 @@ mod tests {
         );
 
         {
-        let functions = SizeContestNativeFunctions::with_upstream_party_functions();
-        let save_data = unsafe { SaveDataRef::from_raw(save_bytes.cast()) }
-            .expect("SaveData sintético alinhado conforme o layout C");
-        let mut native_api =
-            unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
-                .expect("SaveData_GetParty original deve resolver a Party pelo pageInfo");
+            let functions = SizeContestNativeFunctions::with_upstream_party_functions();
+            let save_data = unsafe { SaveDataRef::from_raw(save_bytes.cast()) }
+                .expect("SaveData sintético alinhado conforme o layout C");
+            let mut native_api =
+                unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
+                    .expect("SaveData_GetParty original deve resolver a Party pelo pageInfo");
 
-
-        assert_eq!(native_api.party_get_current_count(), Ok(1));
-        assert_eq!(native_api.party_get_capacity(), Ok(6));
-        let data = {
-            let mut reader = super::PartySizeContestReader::new(&mut native_api);
-            super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 0)
-                .expect("BoxPokemon descriptografado pelo getter upstream")
-        };
-        assert_eq!(data.species_id, 25);
-        assert_eq!(
-            data.attributes,
-            super::SizeContestAttributes {
-                personality,
-                hp_iv: 1,
-                attack_iv: 2,
-                defense_iv: 3,
-                speed_iv: 4,
-                special_attack_iv: 5,
-                special_defense_iv: 6,
+            assert_eq!(native_api.party_get_current_count(), Ok(1));
+            assert_eq!(native_api.party_get_capacity(), Ok(6));
+            let data = {
+                let mut reader = super::PartySizeContestReader::new(&mut native_api);
+                super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 0)
+                    .expect("BoxPokemon descriptografado pelo getter upstream")
+            };
+            assert_eq!(data.species_id, 25);
+            assert_eq!(
+                data.attributes,
+                super::SizeContestAttributes {
+                    personality,
+                    hp_iv: 1,
+                    attack_iv: 2,
+                    defense_iv: 3,
+                    speed_iv: 4,
+                    special_attack_iv: 5,
+                    special_defense_iv: 6,
+                }
+            );
+            {
+                let mut vars_flags = native_api
+                    .vars_flags_mut()
+                    .expect("VarsFlags resolvida pelo pageInfo do SaveData original");
+                assert_eq!(vars_flags.size_contest_record(), 0x4321);
+                vars_flags.set_size_contest_record(0xBEEF);
             }
-        );
-        {
-            let mut vars_flags = native_api
-                .vars_flags_mut()
-                .expect("VarsFlags resolvida pelo pageInfo do SaveData original");
-            assert_eq!(vars_flags.size_contest_record(), 0x4321);
-            vars_flags.set_size_contest_record(0xBEEF);
-        }
         }
 
         let saved_vars_flags =
