@@ -134,7 +134,9 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Renderer 2D, parte 3a: operações BGR555 de alpha blend, brighten e darken, coeficientes 0..16, máscaras de primeiro/segundo alvo e composição com a segunda camada visível.
 - [x] Renderer 2D, parte 3b1: BG afim tiled regular (mapa 8-bit row-major, tiles 8bpp, tamanhos 128/256/512/1024, matriz 8.8, referência 20.8 assinada e wrap/recorte).
 - [x] Renderer 2D, parte 3b2: bitmap affine 8bpp indexado e 16bpp direct-color com bit 15 alpha, quatro tamanhos padrão e large bitmap 8bpp do engine A (modo 6) como extensão de hardware além do Eidos; CI 1761 aprovada em Linux, Windows e Android arm64 cross-compile.
-- [ ] Renderer 2D, parte 3b3: extended affine com mapa de 16 bits, janelas WIN0/WIN1/OBJ, mosaico, paletas estendidas, regras de composição raster e integração ao estado VRAM/registradores e Remaster.
+- [x] Renderer 2D, parte 3b3a: janelas WIN0/WIN1/OBJ-mask/outside, prioridade por região, filtros BG/OBJ por pixel e bit EFFECT aplicado antes dos efeitos BGR555 (veja `docs/2D_WINDOWS_MOSAIC.md`; CI 1785 passou em Linux/Windows/Android arm64 cross-compile).
+- [ ] Renderer 2D, parte 3b3b: extended affine com mapa de 16 bits, paletas estendidas, OBJ mode 2 para gerar OBJ window automaticamente e integração dos registradores/VRAM/Remaster.
+- [ ] Renderer 2D, parte 3b4: completar a validação CI e a integração do MOSAIC; APIs host para BG indexado/RGBA e OBJ com attr0 bit 12 já estão implementadas.
 - [x] Primitivas de construção de matrizes fixas 2x2/3x3/4x3/4x4: identidade, rotações, escala e conversão de layout, com proveniência e testes de contrato.
 - [x] Renderer 3D, estágio 1: matrizes 4x4 fx32, transformação de posição, projeção homogênea inicial e rasterização de triângulos por software com interpolação RGBA e depth buffer.
 - [ ] Caminho 3D completo: comandos/display lists GX, clipping de volume, NSBMD/NSBTX, texturas, câmeras, iluminação, fog, edge marking, sincronização e backend GPU.
