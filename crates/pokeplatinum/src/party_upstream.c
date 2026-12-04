@@ -56,4 +56,17 @@ void Arkeon_Pokeplatinum_PartyLayout(size_t *values)
  * unrelated upstream Party routines and their dependencies out of this TU.
  */
 #include "party_accessors.c"
+
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4018)
+#else
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#endif
 #include "size_contest_box_accessors.c"
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#else
+#pragma GCC diagnostic pop
+#endif
