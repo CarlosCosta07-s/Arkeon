@@ -323,19 +323,85 @@ pub mod native_ffi {
         }
     }
 
+    #[repr(C)]
+    struct UpstreamPartyFunctionTable {
+        party_get_current_count: PartyGetCurrentCountFn,
+        party_get_capacity: PartyGetCapacityFn,
+        party_get_pokemon_by_slot_index: PartyGetPokemonBySlotIndexFn,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) struct UpstreamPartyLayout {
+        pub size: usize,
+        pub alignment: usize,
+        pub capacity_offset: usize,
+        pub current_count_offset: usize,
+        pub pokemon_offset: usize,
+        pub pokemon_size: usize,
+        pub pokemon_alignment: usize,
+    }
+
+    unsafe extern "C" {
+        fn Arkeon_Pokeplatinum_PartyFunctions(functions: *mut UpstreamPartyFunctionTable);
+        fn Arkeon_Pokeplatinum_PartyLayout(values: *mut usize);
+    }
+
+    /// Recupera medições e offsets da estrutura Party declarada pelo upstream.
+    pub(super) fn upstream_party_layout() -> UpstreamPartyLayout {
+        let mut values = [0_usize; 7];
+        // SAFETY: o helper compilado escreve exatamente sete size_t no buffer recebido.
+        unsafe { Arkeon_Pokeplatinum_PartyLayout(values.as_mut_ptr()) };
+        UpstreamPartyLayout {
+            size: values[0],
+            alignment: values[1],
+            capacity_offset: values[2],
+            current_count_offset: values[3],
+            pokemon_offset: values[4],
+            pokemon_size: values[5],
+            pokemon_alignment: values[6],
+        }
+    }
+
     /// Tabela de funções fornecida pelo runtime host que compila o código de Platinum.
     #[derive(Clone, Copy)]
     pub struct SizeContestNativeFunctions {
-        /// Função original `SaveData_GetParty`.
+        /// Função `SaveData_GetParty` fornecida pelo runtime da sessão.
         pub save_data_get_party: SaveDataGetPartyFn,
-        /// Função original `Party_GetCurrentCount`.
+        /// Função original `Party_GetCurrentCount` da revisão compilada.
         pub party_get_current_count: PartyGetCurrentCountFn,
-        /// Função original `Party_GetCapacity`.
+        /// Função original `Party_GetCapacity` da revisão compilada.
         pub party_get_capacity: PartyGetCapacityFn,
-        /// Função original `Party_GetPokemonBySlotIndex`.
+        /// Função original `Party_GetPokemonBySlotIndex` da revisão compilada.
         pub party_get_pokemon_by_slot_index: PartyGetPokemonBySlotIndexFn,
-        /// Função original `Pokemon_GetValue`.
+        /// Função `Pokemon_GetValue` fornecida pelo runtime da sessão.
         pub pokemon_get_value: PokemonGetValueFn,
+    }
+
+    impl SizeContestNativeFunctions {
+        /// Cria a tabela usando os três acessores Party compilados do upstream.
+        ///
+        /// `save_data_get_party` e `pokemon_get_value` continuam vindo do
+        /// runtime host; este construtor não afirma que SaveData/Pokemon já
+        /// estejam ligados ao executável do jogo.
+        #[must_use]
+        pub fn with_upstream_party_functions(
+            save_data_get_party: SaveDataGetPartyFn,
+            pokemon_get_value: PokemonGetValueFn,
+        ) -> Self {
+            let mut upstream = std::mem::MaybeUninit::<UpstreamPartyFunctionTable>::uninit();
+            // SAFETY: a função C vinculada preenche os três ponteiros do struct com wrappers estáticos que chamam Party_* originais.
+            unsafe { Arkeon_Pokeplatinum_PartyFunctions(upstream.as_mut_ptr()) };
+            // SAFETY: o helper acima escreve todos os campos antes de retornar.
+            let upstream = unsafe { upstream.assume_init() };
+
+            Self {
+                save_data_get_party,
+                party_get_current_count: upstream.party_get_current_count,
+                party_get_capacity: upstream.party_get_capacity,
+                party_get_pokemon_by_slot_index: upstream.party_get_pokemon_by_slot_index,
+                pokemon_get_value,
+            }
+        }
     }
 
     /// Adaptador que mantém a Party resolvida a partir de um SaveData nativo.
@@ -1756,6 +1822,87 @@ mod tests {
             unsafe { SaveDataRef::from_raw(misaligned) },
             Err(NativePartyApiError::MisalignedSaveData)
         ));
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn linked_upstream_party_functions_use_the_real_party_layout() {
+        use std::ffi::c_void;
+        use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+
+        use super::SizeContestPokemonField as Field;
+        use super::SizeContestPartyApi;
+        use super::native_ffi::{NativeSizeContestPartyApi, SaveDataRef, SizeContestNativeFunctions};
+
+        static PARTY_POINTER: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+        static EXPECTED_POKEMON_POINTER: AtomicPtr<c_void> =
+            AtomicPtr::new(std::ptr::null_mut());
+        static WRONG_POKEMON_POINTER: AtomicBool = AtomicBool::new(false);
+
+        unsafe extern "C" fn save_data_get_party(_: *mut c_void) -> *mut c_void {
+            PARTY_POINTER.load(Ordering::SeqCst)
+        }
+
+        unsafe extern "C" fn pokemon_get_value(
+            pokemon: *mut c_void,
+            parameter: i32,
+            _: *mut c_void,
+        ) -> u32 {
+            if pokemon != EXPECTED_POKEMON_POINTER.load(Ordering::SeqCst) {
+                WRONG_POKEMON_POINTER.store(true, Ordering::SeqCst);
+            }
+            if parameter == 5 { 25 } else { 0 }
+        }
+
+        let layout = super::native_ffi::upstream_party_layout();
+        assert!(layout.size > 0);
+        assert!(layout.alignment.is_power_of_two());
+        assert_eq!(layout.capacity_offset + std::mem::size_of::<i32>(), 4);
+        assert_eq!(layout.current_count_offset + std::mem::size_of::<i32>(), 8);
+        assert!(layout.pokemon_offset < layout.size);
+        assert!(layout.pokemon_size > 0);
+        assert!(layout.pokemon_alignment.is_power_of_two());
+
+        let word_count = layout.size.div_ceil(std::mem::size_of::<u64>());
+        let mut party_storage = vec![0_u64; word_count];
+        let party_bytes = party_storage.as_mut_ptr().cast::<u8>();
+        // SAFETY: a alocação tem pelo menos sizeof(Party), alinhamento suficiente e os offsets vieram do probe C upstream.
+        unsafe {
+            party_bytes
+                .add(layout.capacity_offset)
+                .cast::<i32>()
+                .write(6);
+            party_bytes
+                .add(layout.current_count_offset)
+                .cast::<i32>()
+                .write(1);
+        }
+
+        let expected_pokemon = unsafe { party_bytes.add(layout.pokemon_offset).cast::<c_void>() };
+        PARTY_POINTER.store(party_bytes.cast(), Ordering::SeqCst);
+        EXPECTED_POKEMON_POINTER.store(expected_pokemon, Ordering::SeqCst);
+        WRONG_POKEMON_POINTER.store(false, Ordering::SeqCst);
+
+        let functions = SizeContestNativeFunctions::with_upstream_party_functions(
+            save_data_get_party,
+            pokemon_get_value,
+        );
+        let mut save_data_storage = 0_u32;
+        let save_data = unsafe {
+            SaveDataRef::from_raw(std::ptr::from_mut(&mut save_data_storage).cast())
+        }
+        .expect("SaveData sentinela alinhado");
+        let mut native_api =
+            unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
+                .expect("Party real do fixture resolvida");
+
+        assert_eq!(native_api.party_get_current_count(), Ok(1));
+        assert_eq!(native_api.party_get_capacity(), Ok(6));
+        assert_eq!(native_api.pokemon_get_value(0, Field::Species), Ok(25));
+        assert!(!WRONG_POKEMON_POINTER.load(Ordering::SeqCst));
+
+        PARTY_POINTER.store(std::ptr::null_mut(), Ordering::SeqCst);
+        EXPECTED_POKEMON_POINTER.store(std::ptr::null_mut(), Ordering::SeqCst);
     }
 
     #[test]
