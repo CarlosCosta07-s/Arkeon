@@ -141,6 +141,159 @@ pub trait SizeContestPokemonReader {
         &mut self,
         party_slot: u16,
     ) -> Result<SizeContestPokemonData, Self::Error>;
+
+    /// Lê somente personalidade e IVs quando a espécie não é necessária.
+    ///
+    /// A implementação padrão preserva compatibilidade com leitores
+    /// existentes. Adaptadores ligados à API do jogo devem sobrescrevê-la
+    /// para evitar a consulta de MON_DATA_SPECIES durante a atualização do
+    /// recorde, como faz SizeContest_UpdateRecordFromPartyMon.
+    fn read_size_contest_attributes(
+        &mut self,
+        party_slot: u16,
+    ) -> Result<SizeContestAttributes, Self::Error> {
+        self.read_size_contest_pokemon(party_slot)
+            .map(|pokemon| pokemon.attributes)
+    }
+}
+
+/// Campo consultado por Pokemon_GetValue na rotina de concurso de tamanho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SizeContestPokemonField {
+    /// Espécie (MON_DATA_SPECIES).
+    Species,
+    /// Personalidade (MON_DATA_PERSONALITY).
+    Personality,
+    /// IV de HP (MON_DATA_HP_IV).
+    HpIv,
+    /// IV de Ataque (MON_DATA_ATK_IV).
+    AttackIv,
+    /// IV de Defesa (MON_DATA_DEF_IV).
+    DefenseIv,
+    /// IV de Velocidade (MON_DATA_SPEED_IV).
+    SpeedIv,
+    /// IV de Ataque Especial (MON_DATA_SPATK_IV).
+    SpecialAttackIv,
+    /// IV de Defesa Especial (MON_DATA_SPDEF_IV).
+    SpecialDefenseIv,
+}
+
+/// Superfície mínima que a ponte hospedeira precisa fornecer para ler a Party.
+///
+/// A implementação ligada ao jogo deve encaminhar a resolução do slot para
+/// Party_GetPokemonBySlotIndex e cada campo para Pokemon_GetValue. Não deve
+/// interpretar diretamente os blocos criptografados de Pokemon: a função
+/// original gerencia o contexto de descriptografia e restaura a criptografia.
+pub trait SizeContestPartyApi {
+    /// Handle opaco da Party já resolvida a partir do estado do jogo.
+    type PartyHandle: Copy;
+    /// Handle opaco do Pokémon retornado pela Party.
+    type PokemonHandle: Copy;
+    /// Erro da ponte hospedeira/ABI.
+    type Error;
+
+    /// Resolve um slot da Party usando a função original do jogo.
+    fn party_get_pokemon_by_slot_index(
+        &mut self,
+        party: Self::PartyHandle,
+        party_slot: u16,
+    ) -> Result<Self::PokemonHandle, Self::Error>;
+
+    /// Lê um campo sem expor a estrutura interna ou os blocos criptografados.
+    fn pokemon_get_value(
+        &mut self,
+        pokemon: Self::PokemonHandle,
+        field: SizeContestPokemonField,
+    ) -> Result<u32, Self::Error>;
+}
+
+/// Adaptador tipado entre a API de Party/Pokemon e o leitor do concurso.
+pub struct PartySizeContestReader<'a, A> {
+    api: &'a mut A,
+    party: A::PartyHandle,
+}
+
+impl<'a, A: SizeContestPartyApi> PartySizeContestReader<'a, A> {
+    /// Cria um leitor para a Party já resolvida pelo runtime.
+    pub fn new(api: &'a mut A, party: A::PartyHandle) -> Self {
+        Self { api, party }
+    }
+
+    fn read_attributes(
+        &mut self,
+        pokemon: A::PokemonHandle,
+    ) -> Result<SizeContestAttributes, A::Error> {
+        let personality = self
+            .api
+            .pokemon_get_value(pokemon, SizeContestPokemonField::Personality)?;
+        let hp_iv = self
+            .api
+            .pokemon_get_value(pokemon, SizeContestPokemonField::HpIv)?
+            & 0x0F;
+        let attack_iv = self
+            .api
+            .pokemon_get_value(pokemon, SizeContestPokemonField::AttackIv)?
+            & 0x0F;
+        let defense_iv = self
+            .api
+            .pokemon_get_value(pokemon, SizeContestPokemonField::DefenseIv)?
+            & 0x0F;
+        let speed_iv = self
+            .api
+            .pokemon_get_value(pokemon, SizeContestPokemonField::SpeedIv)?
+            & 0x0F;
+        let special_attack_iv = self
+            .api
+            .pokemon_get_value(pokemon, SizeContestPokemonField::SpecialAttackIv)?
+            & 0x0F;
+        let special_defense_iv = self
+            .api
+            .pokemon_get_value(pokemon, SizeContestPokemonField::SpecialDefenseIv)?
+            & 0x0F;
+
+        Ok(SizeContestAttributes {
+            personality,
+            hp_iv: hp_iv as u8,
+            attack_iv: attack_iv as u8,
+            defense_iv: defense_iv as u8,
+            speed_iv: speed_iv as u8,
+            special_attack_iv: special_attack_iv as u8,
+            special_defense_iv: special_defense_iv as u8,
+        })
+    }
+}
+
+impl<A: SizeContestPartyApi> SizeContestPokemonReader for PartySizeContestReader<'_, A> {
+    type Error = A::Error;
+
+    fn read_size_contest_pokemon(
+        &mut self,
+        party_slot: u16,
+    ) -> Result<SizeContestPokemonData, Self::Error> {
+        let pokemon = self
+            .api
+            .party_get_pokemon_by_slot_index(self.party, party_slot)?;
+        let species_id = self
+            .api
+            .pokemon_get_value(pokemon, SizeContestPokemonField::Species)?
+            as u16;
+        let attributes = self.read_attributes(pokemon)?;
+
+        Ok(SizeContestPokemonData {
+            species_id,
+            attributes,
+        })
+    }
+
+    fn read_size_contest_attributes(
+        &mut self,
+        party_slot: u16,
+    ) -> Result<SizeContestAttributes, Self::Error> {
+        let pokemon = self
+            .api
+            .party_get_pokemon_by_slot_index(self.party, party_slot)?;
+        self.read_attributes(pokemon)
+    }
 }
 
 /// Erros ao combinar dados do Pokémon com a tabela de alturas da Pokédex.
@@ -376,10 +529,10 @@ pub fn update_size_contest_record_for_party_slot<R: SizeContestPokemonReader>(
     party_slot: u16,
     vars_flags: &mut VarsFlagsView<'_>,
 ) -> Result<u16, R::Error> {
-    let pokemon = reader.read_size_contest_pokemon(party_slot)?;
+    let attributes = reader.read_size_contest_attributes(party_slot)?;
     Ok(update_size_contest_record_from_attributes(
         vars_flags,
-        pokemon.attributes,
+        attributes,
     ))
 }
 
@@ -797,4 +950,180 @@ mod tests {
         assert_eq!(stored_factor, 358);
         assert_eq!(vars_flags.size_contest_record(), 358);
     }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum PartyApiTestError {
+        PokemonField(super::SizeContestPokemonField),
+    }
+
+    struct RecordingPartyApi {
+        requested_party_slots: Vec<(u32, u16)>,
+        requested_fields: Vec<super::SizeContestPokemonField>,
+        fail_field: Option<super::SizeContestPokemonField>,
+    }
+
+    impl RecordingPartyApi {
+        fn new() -> Self {
+            Self {
+                requested_party_slots: Vec::new(),
+                requested_fields: Vec::new(),
+                fail_field: None,
+            }
+        }
+    }
+
+    impl super::SizeContestPartyApi for RecordingPartyApi {
+        type PartyHandle = u32;
+        type PokemonHandle = u32;
+        type Error = PartyApiTestError;
+
+        fn party_get_pokemon_by_slot_index(
+            &mut self,
+            party: Self::PartyHandle,
+            party_slot: u16,
+        ) -> Result<Self::PokemonHandle, Self::Error> {
+            self.requested_party_slots.push((party, party_slot));
+            Ok(0xC0DE)
+        }
+
+        fn pokemon_get_value(
+            &mut self,
+            _pokemon: Self::PokemonHandle,
+            field: super::SizeContestPokemonField,
+        ) -> Result<u32, Self::Error> {
+            self.requested_fields.push(field);
+            if self.fail_field == Some(field) {
+                return Err(PartyApiTestError::PokemonField(field));
+            }
+
+            Ok(match field {
+                super::SizeContestPokemonField::Species => 25,
+                super::SizeContestPokemonField::Personality => 0x1_1234,
+                super::SizeContestPokemonField::HpIv => 0xF2,
+                super::SizeContestPokemonField::AttackIv => 0xF5,
+                super::SizeContestPokemonField::DefenseIv => 0xF3,
+                super::SizeContestPokemonField::SpeedIv => 0xF9,
+                super::SizeContestPokemonField::SpecialAttackIv => 0xF8,
+                super::SizeContestPokemonField::SpecialDefenseIv => 0xF7,
+            })
+        }
+    }
+
+    #[test]
+    fn party_api_adapter_reads_species_then_the_exact_size_attributes() {
+        use super::SizeContestPokemonField as Field;
+
+        let mut api = RecordingPartyApi::new();
+        let data = {
+            let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+            super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 4)
+                .expect("dados do Pokémon")
+        };
+
+        assert_eq!(api.requested_party_slots, [(77, 4)]);
+        assert_eq!(
+            api.requested_fields,
+            [
+                Field::Species,
+                Field::Personality,
+                Field::HpIv,
+                Field::AttackIv,
+                Field::DefenseIv,
+                Field::SpeedIv,
+                Field::SpecialAttackIv,
+                Field::SpecialDefenseIv,
+            ]
+        );
+        assert_eq!(data.species_id, 25);
+        assert_eq!(
+            data.attributes,
+            super::SizeContestAttributes {
+                personality: 0x1_1234,
+                hp_iv: 2,
+                attack_iv: 5,
+                defense_iv: 3,
+                speed_iv: 9,
+                special_attack_iv: 8,
+                special_defense_iv: 7,
+            }
+        );
+    }
+
+    #[test]
+    fn party_record_update_does_not_read_species() {
+        use super::SizeContestPokemonField as Field;
+
+        let mut api = RecordingPartyApi::new();
+        api.fail_field = Some(Field::Species);
+        let layout = crate::vars_flags::vars_flags_layout();
+        let mut page = vec![0_u8; layout.page_size];
+        let mut vars_flags =
+            crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
+        let stored_factor = {
+            let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+            super::update_size_contest_record_for_party_slot(
+                &mut reader,
+                3,
+                &mut vars_flags,
+            )
+            .expect("a rotina de atualização não consulta a espécie")
+        };
+
+        assert_eq!(api.requested_party_slots, [(77, 3)]);
+        assert_eq!(
+            api.requested_fields,
+            [
+                Field::Personality,
+                Field::HpIv,
+                Field::AttackIv,
+                Field::DefenseIv,
+                Field::SpeedIv,
+                Field::SpecialAttackIv,
+                Field::SpecialDefenseIv,
+            ]
+        );
+        assert_eq!(stored_factor, super::calc_size_factor(super::SizeContestAttributes {
+            personality: 0x1_1234,
+            hp_iv: 2,
+            attack_iv: 5,
+            defense_iv: 3,
+            speed_iv: 9,
+            special_attack_iv: 8,
+            special_defense_iv: 7,
+        }));
+        assert_eq!(vars_flags.size_contest_record(), stored_factor);
+    }
+
+    #[test]
+    fn party_api_errors_stop_reads_and_leave_the_saved_record_unchanged() {
+        use super::SizeContestPokemonField as Field;
+
+        let mut api = RecordingPartyApi::new();
+        api.fail_field = Some(Field::DefenseIv);
+        let layout = crate::vars_flags::vars_flags_layout();
+        let mut page = vec![0_u8; layout.page_size];
+        let mut vars_flags =
+            crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
+        vars_flags.set_size_contest_record(0xBEEF);
+        let result = {
+            let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+            super::update_size_contest_record_for_party_slot(
+                &mut reader,
+                1,
+                &mut vars_flags,
+            )
+        };
+
+        assert_eq!(result, Err(PartyApiTestError::PokemonField(Field::DefenseIv)));
+        assert_eq!(vars_flags.size_contest_record(), 0xBEEF);
+        assert_eq!(
+            api.requested_fields,
+            [
+                Field::Personality,
+                Field::HpIv,
+                Field::AttackIv,
+                Field::DefenseIv,
+            ]
+        );
+    }
+
 }
