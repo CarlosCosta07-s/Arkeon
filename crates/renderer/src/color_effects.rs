@@ -68,22 +68,36 @@ impl ColorEffectConfig {
                 return Err(ColorEffectError::CoefficientOutOfRange { name, value });
             }
         }
-        Ok(Self { mode, first_targets, second_targets })
+        Ok(Self {
+            mode,
+            first_targets,
+            second_targets,
+        })
     }
 
     #[must_use]
     pub const fn none() -> Self {
-        Self { mode: ColorEffectMode::None, first_targets: 0, second_targets: 0 }
+        Self {
+            mode: ColorEffectMode::None,
+            first_targets: 0,
+            second_targets: 0,
+        }
     }
 
     #[must_use]
-    pub const fn mode(self) -> ColorEffectMode { self.mode }
+    pub const fn mode(self) -> ColorEffectMode {
+        self.mode
+    }
 
     #[must_use]
-    pub const fn first_targets(self) -> u8 { self.first_targets }
+    pub const fn first_targets(self) -> u8 {
+        self.first_targets
+    }
 
     #[must_use]
-    pub const fn second_targets(self) -> u8 { self.second_targets }
+    pub const fn second_targets(self) -> u8 {
+        self.second_targets
+    }
 
     /// Aplica a operação às cores BGR555 selecionadas pelo compositor.
     #[must_use]
@@ -173,20 +187,26 @@ mod tests {
 
     #[test]
     fn target_masks_gate_effect_application() {
-        let effect = ColorEffectConfig::new(
-            ColorEffectMode::Brighten { evy: 16 },
-            TARGET_BG0,
-            0,
-        ).unwrap();
-        assert_eq!(effect.apply_bgr555(0x001F, 0, TARGET_BG0, TARGET_BACKDROP), 0x7FFF);
-        assert_eq!(effect.apply_bgr555(0x001F, 0, TARGET_BG1, TARGET_BACKDROP), 0x001F);
+        let effect =
+            ColorEffectConfig::new(ColorEffectMode::Brighten { evy: 16 }, TARGET_BG0, 0).unwrap();
+        assert_eq!(
+            effect.apply_bgr555(0x001F, 0, TARGET_BG0, TARGET_BACKDROP),
+            0x7FFF
+        );
+        assert_eq!(
+            effect.apply_bgr555(0x001F, 0, TARGET_BG1, TARGET_BACKDROP),
+            0x001F
+        );
     }
 
     #[test]
     fn rejects_coefficients_above_sixteen() {
         assert_eq!(
             ColorEffectConfig::new(ColorEffectMode::AlphaBlend { eva: 17, evb: 0 }, 1, 2),
-            Err(ColorEffectError::CoefficientOutOfRange { name: "EVA", value: 17 })
+            Err(ColorEffectError::CoefficientOutOfRange {
+                name: "EVA",
+                value: 17
+            })
         );
     }
 }
