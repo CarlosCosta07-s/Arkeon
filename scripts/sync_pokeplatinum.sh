@@ -25,7 +25,7 @@ else
     git -C "$destination" remote add origin "$upstream_url"
 fi
 
-# Sparse checkout: fontes/headers dos pilotos e metadados LSF/SBIN auditados; nenhum binário de jogo.
+# Sparse checkout: fontes/headers dos pilotos e da SaveTable; nenhum binário ou dado de jogo.
 mkdir -p "$destination/.git/info"
 printf '%s\n' \
     '/src/coins.c' \
