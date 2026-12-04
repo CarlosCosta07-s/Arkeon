@@ -1455,6 +1455,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(unsafe_code)]
     fn native_party_api_calls_the_pinned_upstream_function_table() {
         use std::ffi::c_void;
         use std::sync::Mutex;
@@ -1561,6 +1562,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(unsafe_code)]
     fn native_party_api_rejects_null_save_data_and_null_party() {
         use std::ffi::c_void;
 
