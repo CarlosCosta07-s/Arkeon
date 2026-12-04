@@ -312,10 +312,10 @@ impl<'a> SdatSequencePlayer<'a> {
             }
 
             let start_frame = frame_event.frame();
-            let off_frame = frame_event
+            let gate_off_frame = frame_event
                 .note_end_frame()
                 .ok_or(SdatPlayerError::ResolvedNoteMismatch { note_index })?;
-            if start_frame < previous_start_frame || off_frame < start_frame {
+            if start_frame < previous_start_frame || gate_off_frame < start_frame {
                 return Err(SdatPlayerError::ResolvedNoteMismatch { note_index });
             }
             previous_start_frame = start_frame;
@@ -351,6 +351,19 @@ impl<'a> SdatSequencePlayer<'a> {
             let stop_on_off = envelope_config.release_frames().is_none();
             let envelope = PcmAdsrEnvelope::new(envelope_config);
             let source = note.create_voice(output_sample_rate)?;
+            let requested_gate_frames = gate_off_frame - start_frame;
+            let minimum_gate_frames = if source.is_psg() {
+                minimum_psg_gate_frames(output_sample_rate)
+            } else {
+                0
+            };
+            let natural_frames = source.natural_duration_frames().unwrap_or(0);
+            let effective_gate_frames = requested_gate_frames
+                .max(minimum_gate_frames)
+                .max(natural_frames);
+            let off_frame = start_frame
+                .checked_add(effective_gate_frames)
+                .ok_or(SdatPlayerError::FrameCounterOverflow)?;
 
             scheduled.push(ScheduledVoice {
                 start_frame,
@@ -597,6 +610,20 @@ impl<'a> SdatSequencePlayer<'a> {
                 active_index += 1;
             }
         }
+    }
+}
+
+
+fn minimum_psg_gate_frames(output_sample_rate: u32) -> u64 {
+    let sample_rate = u64::from(output_sample_rate);
+    let whole = sample_rate / 20;
+    let remainder = sample_rate % 20;
+    if remainder < 10 {
+        whole
+    } else if remainder > 10 || !whole.is_multiple_of(2) {
+        whole.saturating_add(1)
+    } else {
+        whole
     }
 }
 
