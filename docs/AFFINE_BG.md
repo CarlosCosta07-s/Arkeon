@@ -50,4 +50,4 @@ Nenhum teste utiliza ROM, NARC, NCGR/NCLR, SDAT ou dados extraídos de Pokémon 
 
 As duas APIs são host-side e headless. Recebem mapas, tiles e buffers já lineares e não leem DISPCNT, BGxCNT, BGxX/BGxY a partir de memória de registradores nem resolvem bancos de VRAM. O resultado do BG affine tiled é indexado; o bitmap produz RGBA. Ainda não há uma abstração comum de raster RGBA integrada à ordenação de prioridade e aos efeitos de cor do compositor.
 
-Permanecem pendentes o extended affine com entradas de mapa de 16 bits e paletas estendidas, janelas WIN0/WIN1/OBJ, mosaico, composição unificada das camadas RGBA, sprites afins e leitura do estado completo de hardware/VRAM. Portanto, esta etapa não deve ser descrita como renderer 2D completo nem como primeiro boot visual.
+Permanecem pendentes o extended affine com entradas de mapa de 16 bits e paletas estendidas, janelas WIN0/WIN1/OBJ, mosaico, composição unificada das camadas RGBA e leitura do estado completo de hardware/VRAM. O caminho OBJ afim foi implementado separadamente em `docs/OBJ_AFFINE.md`. Portanto, esta etapa não deve ser descrita como renderer 2D completo nem como primeiro boot visual.
