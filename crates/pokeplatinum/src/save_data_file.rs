@@ -2147,17 +2147,14 @@ pub fn stage_full_save_recovery_image(
     let mut image = raw_image.to_vec();
     let mut source_copies = [SaveCopyId::Primary; 2];
     let mut target_copies = [SaveCopyId::Backup; 2];
-    let mut footers = [
-        SaveBlockFooter {
-            save_counter: 0,
-            block_counter: 0,
-            size: 0,
-            signature: 0,
-            save_block_id: 0,
-            checksum: 0,
-        };
-        2
-    ];
+    let mut footers = [SaveBlockFooter {
+        save_counter: 0,
+        block_counter: 0,
+        size: 0,
+        signature: 0,
+        save_block_id: 0,
+        checksum: 0,
+    }; 2];
     let mut next_block_counters = [0_u32; 2];
 
     for block in &map.blocks {
@@ -2280,14 +2277,13 @@ pub fn stage_full_save_recovery_image(
         .as_ref()
         .ok_or(SaveDataFileError::MissingBody)?;
     for page in &map.pages {
-        let start = usize::try_from(page.location)
-            .map_err(|_| SaveDataFileError::InvalidPageRange {
+        let start =
+            usize::try_from(page.location).map_err(|_| SaveDataFileError::InvalidPageRange {
                 page_id: page.page_id,
             })?;
-        let size =
-            usize::try_from(page.size).map_err(|_| SaveDataFileError::InvalidPageRange {
-                page_id: page.page_id,
-            })?;
+        let size = usize::try_from(page.size).map_err(|_| SaveDataFileError::InvalidPageRange {
+            page_id: page.page_id,
+        })?;
         let end = start
             .checked_add(size)
             .ok_or(SaveDataFileError::InvalidPageRange {
@@ -2442,8 +2438,14 @@ mod tests {
         let verified = load_save_image(&staged.image, &map).expect("reler full save");
         assert_eq!(verified.report.result, SaveDataLoadResult::Ok);
         assert_eq!(verified.report.global_counter, Some(13));
-        assert_eq!(verified.report.normal.selected_copy, Some(SaveCopyId::Backup));
-        assert_eq!(verified.report.boxes.selected_copy, Some(SaveCopyId::Backup));
+        assert_eq!(
+            verified.report.normal.selected_copy,
+            Some(SaveCopyId::Backup)
+        );
+        assert_eq!(
+            verified.report.boxes.selected_copy,
+            Some(SaveCopyId::Backup)
+        );
         let body = verified.body.expect("corpo após recuperação");
         assert_eq!(body[map.pages[0].location as usize], 0xA5);
         assert_eq!(body[map.pages[1].location as usize], 0xB6);
@@ -2456,8 +2458,7 @@ mod tests {
         let capacity = layout.constants.sector_size * layout.constants.page_max;
         let empty_copy = vec![0_u8; capacity];
         let raw = {
-            let backup_start =
-                layout.constants.backup_sector_start * layout.constants.sector_size;
+            let backup_start = layout.constants.backup_sector_start * layout.constants.sector_size;
             let mut image = vec![0_u8; backup_start + capacity];
             image[..capacity].copy_from_slice(&empty_copy);
             image[backup_start..backup_start + capacity].copy_from_slice(&empty_copy);
