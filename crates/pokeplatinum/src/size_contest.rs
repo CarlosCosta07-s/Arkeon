@@ -213,30 +213,22 @@ pub const SIZE_CONTEST_PARTY_MAX_CAPACITY: i32 = 6;
 
 /// Superfície tipada das funções de Party e Pokemon do jogo.
 pub trait SizeContestPartyApi {
-    /// Handle opaco da Party já resolvida a partir do estado do jogo.
-    type PartyHandle: Copy;
-    /// Handle opaco do Pokémon retornado pela Party.
-    type PokemonHandle: Copy;
     /// Erro da ponte hospedeira/ABI.
     type Error;
 
     /// Lê `Party_GetCurrentCount`; o resultado original é um `int` C.
-    fn party_get_current_count(&mut self, party: Self::PartyHandle) -> Result<i32, Self::Error>;
+    fn party_get_current_count(&mut self) -> Result<i32, Self::Error>;
 
     /// Lê `Party_GetCapacity`; o resultado original é um `int` C.
-    fn party_get_capacity(&mut self, party: Self::PartyHandle) -> Result<i32, Self::Error>;
+    fn party_get_capacity(&mut self) -> Result<i32, Self::Error>;
 
-    /// Resolve um slot da Party usando a função original do jogo.
-    fn party_get_pokemon_by_slot_index(
-        &mut self,
-        party: Self::PartyHandle,
-        party_slot: u16,
-    ) -> Result<Self::PokemonHandle, Self::Error>;
-
-    /// Lê um campo sem expor a estrutura interna ou os blocos criptografados.
+    /// Lê um campo do Pokémon resolvido para o slot informado.
+    ///
+    /// A implementação deve resolver o slot por `Party_GetPokemonBySlotIndex`
+    /// e consultar o campo por `Pokemon_GetValue` sem retornar ponteiros nativos.
     fn pokemon_get_value(
         &mut self,
-        pokemon: Self::PokemonHandle,
+        party_slot: u16,
         field: SizeContestPokemonField,
     ) -> Result<u32, Self::Error>;
 }
@@ -271,7 +263,7 @@ pub mod native_ffi {
     use std::marker::PhantomData;
     use std::ptr::NonNull;
 
-    use super::{NativePartyApiError, SizeContestPartyApi, SizeContestPokemonField};
+    use super::{NativePartyApiError, SIZE_CONTEST_PARTY_MAX_CAPACITY, SizeContestPartyApi, SizeContestPokemonField};
 
     /// Assinatura C de `SaveData_GetParty` na revisão upstream fixada.
     pub type SaveDataGetPartyFn = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
@@ -300,6 +292,9 @@ pub mod native_ffi {
     }
 
     /// Adaptador que mantém a Party resolvida a partir de um SaveData nativo.
+    ///
+    /// Nenhum ponteiro de Party/Pokemon é retornado ao chamador: cada leitura
+    /// resolve o slot e consome o ponteiro dentro desta fronteira ABI.
     pub struct NativeSizeContestPartyApi<'a> {
         functions: SizeContestNativeFunctions,
         party: NonNull<c_void>,
@@ -311,17 +306,18 @@ pub mod native_ffi {
         ///
         /// # Safety
         ///
-        /// `save_data` deve apontar para um `SaveData` válido e alinhado da
-        /// revisão upstream fixada, permanecer vivo e não ser acessado
-        /// concorrentemente de forma incompatível durante `'a`. Todas as
-        /// funções devem apontar para rotinas C com as assinaturas declaradas,
-        /// permanecer executáveis durante `'a` e respeitar os contratos do jogo.
+        /// `save_data` deve ser uma referência exclusiva a um `SaveData`
+        /// válido e alinhado da revisão upstream fixada. A estrutura deve
+        /// permanecer viva e não ser acessada concorrentemente de forma
+        /// incompatível durante `'a`. Todas as funções devem apontar para
+        /// rotinas C com as assinaturas declaradas, permanecer executáveis
+        /// durante `'a` e respeitar os contratos do jogo.
         pub unsafe fn from_save_data(
-            save_data: *mut c_void,
+            save_data: &'a mut c_void,
             functions: SizeContestNativeFunctions,
         ) -> Result<Self, NativePartyApiError> {
-            let save_data = NonNull::new(save_data).ok_or(NativePartyApiError::NullSaveData)?;
-            // SAFETY: o chamador garante que o ponteiro e a função correspondem ao ABI C fixado.
+            let save_data = NonNull::from(save_data);
+            // SAFETY: o chamador garante que a referência e a função correspondem ao ABI C fixado.
             let party = unsafe { (functions.save_data_get_party)(save_data.as_ptr()) };
             let party = NonNull::new(party).ok_or(NativePartyApiError::NullParty)?;
 
@@ -332,52 +328,65 @@ pub mod native_ffi {
             })
         }
 
-        /// Retorna o handle opaco da Party para compor `PartySizeContestReader`.
-        #[must_use]
-        pub const fn party_handle(&self) -> NonNull<c_void> {
-            self.party
-        }
-    }
-
-    impl SizeContestPartyApi for NativeSizeContestPartyApi<'_> {
-        type PartyHandle = NonNull<c_void>;
-        type PokemonHandle = NonNull<c_void>;
-        type Error = NativePartyApiError;
-
-        fn party_get_current_count(
+        fn resolve_pokemon(
             &mut self,
-            party: Self::PartyHandle,
-        ) -> Result<i32, Self::Error> {
-            // SAFETY: a Party foi obtida por SaveData_GetParty e é mantida viva pelo contrato do construtor.
-            Ok(unsafe { (self.functions.party_get_current_count)(party.as_ptr()) })
-        }
-
-        fn party_get_capacity(&mut self, party: Self::PartyHandle) -> Result<i32, Self::Error> {
-            // SAFETY: a Party foi obtida por SaveData_GetParty e é mantida viva pelo contrato do construtor.
-            Ok(unsafe { (self.functions.party_get_capacity)(party.as_ptr()) })
-        }
-
-        fn party_get_pokemon_by_slot_index(
-            &mut self,
-            party: Self::PartyHandle,
             party_slot: u16,
-        ) -> Result<Self::PokemonHandle, Self::Error> {
-            // SAFETY: PartySizeContestReader valida a contagem/capacidade e o slot antes desta chamada.
+        ) -> Result<NonNull<c_void>, NativePartyApiError> {
+            // SAFETY: party veio de SaveData_GetParty e o empréstimo exclusivo de SaveData continua ativo.
+            let current_count =
+                unsafe { (self.functions.party_get_current_count)(self.party.as_ptr()) };
+            // SAFETY: mesmo contrato de validade da Party mantida em self.
+            let capacity = unsafe { (self.functions.party_get_capacity)(self.party.as_ptr()) };
+
+            if current_count < 0
+                || capacity < 0
+                || current_count > capacity
+                || capacity > SIZE_CONTEST_PARTY_MAX_CAPACITY
+            {
+                return Err(NativePartyApiError::InvalidPartyState {
+                    current_count,
+                    capacity,
+                });
+            }
+            if i32::from(party_slot) >= current_count {
+                return Err(NativePartyApiError::SlotOutOfRange {
+                    slot: party_slot,
+                    current_count,
+                    capacity,
+                });
+            }
+
+            // SAFETY: o slot foi validado contra current_count/capacity antes da chamada original.
             let pokemon = unsafe {
                 (self.functions.party_get_pokemon_by_slot_index)(
-                    party.as_ptr(),
+                    self.party.as_ptr(),
                     i32::from(party_slot),
                 )
             };
             NonNull::new(pokemon).ok_or(NativePartyApiError::NullPokemon { slot: party_slot })
         }
+    }
+
+    impl SizeContestPartyApi for NativeSizeContestPartyApi<'_> {
+        type Error = NativePartyApiError;
+
+        fn party_get_current_count(&mut self) -> Result<i32, Self::Error> {
+            // SAFETY: party veio de SaveData_GetParty e o empréstimo exclusivo de SaveData continua ativo.
+            Ok(unsafe { (self.functions.party_get_current_count)(self.party.as_ptr()) })
+        }
+
+        fn party_get_capacity(&mut self) -> Result<i32, Self::Error> {
+            // SAFETY: mesmo contrato de validade da Party mantida em self.
+            Ok(unsafe { (self.functions.party_get_capacity)(self.party.as_ptr()) })
+        }
 
         fn pokemon_get_value(
             &mut self,
-            pokemon: Self::PokemonHandle,
+            party_slot: u16,
             field: SizeContestPokemonField,
         ) -> Result<u32, Self::Error> {
-            // SAFETY: Pokemon veio da Party original; o parâmetro foi gerado da enumeração upstream.
+            let pokemon = self.resolve_pokemon(party_slot)?;
+            // SAFETY: pokemon foi resolvido pela função original para um slot validado e o discriminante veio da enumeração upstream.
             Ok(unsafe {
                 (self.functions.pokemon_get_value)(
                     pokemon.as_ptr(),
@@ -392,10 +401,24 @@ pub mod native_ffi {
 /// Erros detectáveis pela ponte ABI nativa da Party.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativePartyApiError {
-    /// O endereço de SaveData recebido era nulo.
-    NullSaveData,
     /// SaveData_GetParty retornou um ponteiro nulo.
     NullParty,
+    /// A estrutura Party possui contagem/capacidade impossível para Platinum.
+    InvalidPartyState {
+        /// Quantidade de Pokémon registrada na Party.
+        current_count: i32,
+        /// Capacidade registrada na Party.
+        capacity: i32,
+    },
+    /// O slot solicitado não está ocupado na Party atual.
+    SlotOutOfRange {
+        /// Slot solicitado pelo chamador.
+        slot: u16,
+        /// Quantidade atual de Pokémon.
+        current_count: i32,
+        /// Capacidade da Party.
+        capacity: i32,
+    },
     /// Party_GetPokemonBySlotIndex retornou um ponteiro nulo.
     NullPokemon {
         /// Slot solicitado na Party.
@@ -406,13 +429,12 @@ pub enum NativePartyApiError {
 /// Adaptador tipado entre a API de Party/Pokemon e o leitor do concurso.
 pub struct PartySizeContestReader<'a, A: SizeContestPartyApi> {
     api: &'a mut A,
-    party: A::PartyHandle,
 }
 
 impl<'a, A: SizeContestPartyApi> PartySizeContestReader<'a, A> {
-    /// Cria um leitor para a Party já resolvida pelo runtime.
-    pub fn new(api: &'a mut A, party: A::PartyHandle) -> Self {
-        Self { api, party }
+    /// Cria um leitor ligado à API da Party sem expor handles de ponteiros.
+    pub fn new(api: &'a mut A) -> Self {
+        Self { api }
     }
 
     fn resolve_party_slot(
@@ -421,11 +443,11 @@ impl<'a, A: SizeContestPartyApi> PartySizeContestReader<'a, A> {
     ) -> Result<A::PokemonHandle, PartySizeContestReaderError<A::Error>> {
         let current_count = self
             .api
-            .party_get_current_count(self.party)
+.party_get_current_count()
             .map_err(PartySizeContestReaderError::Api)?;
         let capacity = self
             .api
-            .party_get_capacity(self.party)
+.party_get_capacity()
             .map_err(PartySizeContestReaderError::Api)?;
 
         if current_count < 0
@@ -447,47 +469,45 @@ impl<'a, A: SizeContestPartyApi> PartySizeContestReader<'a, A> {
             });
         }
 
-        self.api
-            .party_get_pokemon_by_slot_index(self.party, party_slot)
-            .map_err(PartySizeContestReaderError::Api)
+        Ok(())
     }
 
     fn read_attributes(
         &mut self,
-        pokemon: A::PokemonHandle,
+        party_slot: u16,
     ) -> Result<SizeContestAttributes, PartySizeContestReaderError<A::Error>> {
         let personality = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::Personality)
+            .pokemon_get_value(party_slot, SizeContestPokemonField::Personality)
             .map_err(PartySizeContestReaderError::Api)?;
         let hp_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::HpIv)
+            .pokemon_get_value(party_slot, SizeContestPokemonField::HpIv)
             .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
         let attack_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::AttackIv)
+            .pokemon_get_value(party_slot, SizeContestPokemonField::AttackIv)
             .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
         let defense_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::DefenseIv)
+            .pokemon_get_value(party_slot, SizeContestPokemonField::DefenseIv)
             .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
         let speed_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::SpeedIv)
+            .pokemon_get_value(party_slot, SizeContestPokemonField::SpeedIv)
             .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
         let special_attack_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::SpecialAttackIv)
+            .pokemon_get_value(party_slot, SizeContestPokemonField::SpecialAttackIv)
             .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
         let special_defense_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::SpecialDefenseIv)
+            .pokemon_get_value(party_slot, SizeContestPokemonField::SpecialDefenseIv)
             .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
 
@@ -510,12 +530,12 @@ impl<A: SizeContestPartyApi> SizeContestPokemonReader for PartySizeContestReader
         &mut self,
         party_slot: u16,
     ) -> Result<SizeContestPokemonData, Self::Error> {
-        let pokemon = self.resolve_party_slot(party_slot)?;
+        self.resolve_party_slot(party_slot)?;
         let species_id = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::Species)
+            .pokemon_get_value(party_slot, SizeContestPokemonField::Species)
             .map_err(PartySizeContestReaderError::Api)? as u16;
-        let attributes = self.read_attributes(pokemon)?;
+        let attributes = self.read_attributes(party_slot)?;
 
         Ok(SizeContestPokemonData {
             species_id,
@@ -527,8 +547,8 @@ impl<A: SizeContestPartyApi> SizeContestPokemonReader for PartySizeContestReader
         &mut self,
         party_slot: u16,
     ) -> Result<SizeContestAttributes, Self::Error> {
-        let pokemon = self.resolve_party_slot(party_slot)?;
-        self.read_attributes(pokemon)
+        self.resolve_party_slot(party_slot)?;
+        self.read_attributes(party_slot)
     }
 }
 
