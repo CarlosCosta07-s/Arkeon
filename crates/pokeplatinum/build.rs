@@ -1166,6 +1166,7 @@ fn parse_save_table_rows(source: &str) -> Result<Vec<(String, String, String)>, 
 fn write_upstream_save_table_size_probe(
     save_table_source_path: &Path,
     save_table_header_path: &Path,
+    save_table_types_header_path: &Path,
     source_dir: &Path,
     out_dir: &Path,
 ) -> Result<(), String> {
@@ -1180,8 +1181,18 @@ fn write_upstream_save_table_size_probe(
             "não foi possível ler {}: {error}",
             save_table_header_path.display()
         )
-    })?;
-    if save_table_source.len() > 128 * 1024 || save_table_header.len() > 32 * 1024 {
+    })?;    let save_table_types_header = fs::read_to_string(save_table_types_header_path)
+        .map_err(|error| {
+            format!(
+                "não foi possível ler {}: {error}",
+                save_table_types_header_path.display()
+            )
+        })?;
+
+    if save_table_source.len() > 128 * 1024
+        || save_table_header.len() > 32 * 1024
+        || save_table_types_header.len() > 32 * 1024
+    {
         return Err("fontes SaveTable excedem o limite de auditoria".to_owned());
     }
 
@@ -1314,9 +1325,102 @@ fn write_upstream_save_table_size_probe(
         println!("cargo:rerun-if-changed={}", unit_path.display());
     }
 
-    let mut generated_rust = String::from(
-        "pub(crate) const UPSTREAM_SAVE_TABLE_ENTRY_COUNT: usize = 38;\n\
-         pub(crate) const UPSTREAM_SAVE_TABLE_METADATA: [(u32, u8, &str); 38] = [\n",
+    let savedata_source_path = source_dir.join("savedata.c");
+    let savedata_source = fs::read_to_string(&savedata_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            savedata_source_path.display()
+        )
+    })?;
+    if savedata_source.len() > 512 * 1024 {
+        return Err("savedata.c excede o limite do harness C de layout".to_owned());
+    }
+    println!("cargo:rerun-if-changed={}", savedata_source_path.display());
+
+    let entry_type_start = save_table_types_header
+        .find("typedef int (*SaveEntrySizeFunc)(void);")
+        .ok_or_else(|| "typedef SaveEntrySizeFunc ausente no header upstream".to_owned())?;
+    let entry_type_end_marker = "} SaveTableEntry;";
+    let entry_type_end = save_table_types_header[entry_type_start..]
+        .find(entry_type_end_marker)
+        .map(|offset| entry_type_start + offset + entry_type_end_marker.len())
+        .ok_or_else(|| "tipo SaveTableEntry incompleto no header upstream".to_owned())?;
+    let save_table_entry_type = &save_table_types_header[entry_type_start..entry_type_end];
+
+    let mut layout_c = String::from(
+        "/* Harness C: executa SavePageInfo_Init e SaveBlockInfo_Init originais. */\n\
+         #include <nitro.h>\n\
+         #include <stddef.h>\n\
+         #include \"savedata.h\"\n\n",
+    );
+    layout_c.push_str(save_table_entry_type);
+    layout_c.push_str("\n\n");
+
+    for (function_name, _) in SAVE_TABLE_SIZE_SOURCES {
+        layout_c.push_str(&format!("extern int {function_name}(void);\n"));
+    }
+    layout_c.push_str("\nconst SaveTableEntry gSaveTable[] = {\n");
+    for (data_id, block_id, function_name) in &metadata {
+        layout_c.push_str(&format!(
+            "    {{ {data_id}, {block_id}, (SaveEntrySizeFunc){function_name}, NULL }},\n"
+        ));
+    }
+    layout_c.push_str("};\n");
+    layout_c.push_str(&format!(
+        "const int gSaveTableSize = {expected_count};\n\n"
+    ));
+
+    // Platinum disables GF_ASSERT in ordinary builds. This C oracle follows
+    // that default and exposes the debug assertion separately in Rust.
+    layout_c.push_str("#undef GF_ASSERT\n#define GF_ASSERT(...) ((void)0)\n\n");
+    for function_name in [
+        "SaveTableEntry_BodySize",
+        "SavePageInfo_Init",
+        "SaveBlockInfo_Init",
+    ] {
+        layout_c.push_str(&extract_c_function_named(&savedata_source, function_name)?);
+        layout_c.push_str("\n\n");
+    }
+
+    // A zero sentinel mirrors the zeroed storage immediately following
+    // SaveData.pageInfo in SaveData_Init; the upstream block loop reads this
+    // entry before checking page < gSaveTableSize.
+    layout_c.push_str(
+        "void Arkeon_SaveTable_OriginalLayout(size_t *values)\n\
+         {\n\
+             if (values == NULL) return;\n\
+             SavePageInfo pages[SAVE_TABLE_ENTRY_MAX + 1] = { 0 };\n\
+             SaveBlockInfo blocks[SAVE_BLOCK_ID_MAX] = { 0 };\n\
+             size_t cursor = 0;\n\
+             int i;\n\
+             SavePageInfo_Init(pages);\n\
+             SaveBlockInfo_Init(blocks, pages);\n\
+             for (i = 0; i < SAVE_TABLE_ENTRY_MAX; i++) {\n\
+                 values[cursor++] = (size_t)pages[i].pageID;\n\
+                 values[cursor++] = (size_t)pages[i].size;\n\
+                 values[cursor++] = (size_t)pages[i].location;\n\
+                 values[cursor++] = (size_t)pages[i].checksum;\n\
+                 values[cursor++] = (size_t)pages[i].blockID;\n\
+             }\n\
+             for (i = 0; i < SAVE_BLOCK_ID_MAX; i++) {\n\
+                 values[cursor++] = (size_t)blocks[i].saveBlockID;\n\
+                 values[cursor++] = (size_t)blocks[i].sectorStartPos;\n\
+                 values[cursor++] = (size_t)blocks[i].sectorsInUse;\n\
+                 values[cursor++] = (size_t)blocks[i].offset;\n\
+                 values[cursor++] = (size_t)blocks[i].size;\n\
+             }\n\
+         }\n",
+    );
+
+    let layout_value_count = expected_count
+        .checked_mul(5)
+        .and_then(|pages| pages.checked_add(block_count as usize * 5))
+        .ok_or_else(|| "quantidade de campos SaveTable excede usize".to_owned())?;
+
+    let mut generated_rust = format!(
+        "pub(crate) const UPSTREAM_SAVE_TABLE_ENTRY_COUNT: usize = {expected_count};\n\
+         pub(crate) const UPSTREAM_SAVE_TABLE_LAYOUT_VALUE_COUNT: usize = {layout_value_count};\n\
+         pub(crate) const UPSTREAM_SAVE_TABLE_METADATA: [(u32, u8, &str); {expected_count}] = [\n"
     );
     for (data_id, block_id, function_name) in &metadata {
         generated_rust.push_str(&format!(
@@ -1327,6 +1431,8 @@ fn write_upstream_save_table_size_probe(
 
     fs::create_dir_all(out_dir)
         .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
+    fs::write(out_dir.join("save_table_layout_probe.c"), layout_c)
+        .map_err(|error| format!("não foi possível gerar harness SaveTable C: {error}"))?;
     fs::write(out_dir.join("save_table_size_probe.c"), generated_c)
         .map_err(|error| format!("não foi possível gerar probe SaveTable: {error}"))?;
     fs::write(out_dir.join("save_table_manifest.rs"), generated_rust)
@@ -2049,6 +2155,7 @@ fn main() {
         upstream_source_dir.join("savedata.c"),
         upstream_source_dir.join("savedata/save_table.c"),
         upstream_include_dir.join("constants/savedata/save_table.h"),
+        upstream_include_dir.join("savedata/save_table.h"),
         upstream_source_dir.join("pokemon.c"),
         upstream_source_dir.join("unk_0202E2CC.c"),
         upstream_source_dir.join("tv_segment.c"),
@@ -2202,6 +2309,7 @@ fn main() {
     write_upstream_save_table_size_probe(
         &upstream_source_dir.join("savedata/save_table.c"),
         &upstream_include_dir.join("constants/savedata/save_table.h"),
+        &upstream_include_dir.join("savedata/save_table.h"),
         &upstream_source_dir,
         &out_dir,
     )
@@ -2473,6 +2581,7 @@ fn main() {
     let mut save_table_probe_build = cc::Build::new();
     save_table_probe_build
         .file(out_dir.join("save_table_size_probe.c"))
+        .file(out_dir.join("save_table_layout_probe.c"))
         .include("shims")
         .include(&out_dir)
         .include(&upstream_include_dir)
