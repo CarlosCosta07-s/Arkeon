@@ -10,8 +10,8 @@ use std::fmt::{self, Display, Formatter};
 use std::path::{Path, PathBuf};
 
 use arkeon_pokeplatinum::{
-    ReconstructedSaveData, SaveDataFileError, SaveDataLoadResult,
-    UpstreamSaveDataPageMapError, build_upstream_save_data_page_map, load_save_image,
+    ReconstructedSaveData, SaveDataFileError, SaveDataLoadResult, UpstreamSaveDataPageMapError,
+    build_upstream_save_data_page_map, load_save_image,
 };
 
 use crate::save_file_store::{SaveFileStore, SaveFileStoreError};
@@ -40,7 +40,9 @@ impl Display for SaveDataFileSessionError {
             Self::Storage(error) => Display::fmt(error, formatter),
             Self::MissingSaveFile => formatter.write_str("arquivo de save não encontrado"),
             Self::PageMap(error) => write!(formatter, "não foi possível montar SaveTable: {error}"),
-            Self::SaveData(error) => write!(formatter, "não foi possível reconstruir SaveData: {error}"),
+            Self::SaveData(error) => {
+                write!(formatter, "não foi possível reconstruir SaveData: {error}")
+            }
             Self::CandidateNotHealthy(result) => write!(
                 formatter,
                 "imagem candidata recusada: resultado de SaveData é {result:?}, não Ok"
@@ -158,8 +160,7 @@ impl SaveDataFileSession {
 }
 
 fn decode_save_image(raw_image: &[u8]) -> Result<ReconstructedSaveData, SaveDataFileSessionError> {
-    let map = build_upstream_save_data_page_map()
-        .map_err(SaveDataFileSessionError::PageMap)?;
+    let map = build_upstream_save_data_page_map().map_err(SaveDataFileSessionError::PageMap)?;
     load_save_image(raw_image, &map).map_err(SaveDataFileSessionError::SaveData)
 }
 
@@ -231,8 +232,16 @@ mod tests {
 
                 let footer = layout.block_footer;
                 let footer_start = block_bytes.len() - footer.size;
-                write_u32(&mut block_bytes, footer_start + footer.save_counter_offset, 12);
-                write_u32(&mut block_bytes, footer_start + footer.block_counter_offset, 3);
+                write_u32(
+                    &mut block_bytes,
+                    footer_start + footer.save_counter_offset,
+                    12,
+                );
+                write_u32(
+                    &mut block_bytes,
+                    footer_start + footer.block_counter_offset,
+                    3,
+                );
                 write_u32(
                     &mut block_bytes,
                     footer_start + footer.size_offset,
@@ -245,7 +254,8 @@ mod tests {
                 );
                 block_bytes[footer_start + footer.save_block_id_offset] = block.block_id;
                 let checksum = crc16_ccitt(&block_bytes[..footer_start]);
-                block_bytes[footer_start + footer.checksum_offset..footer_start + footer.checksum_offset + 2]
+                block_bytes[footer_start + footer.checksum_offset
+                    ..footer_start + footer.checksum_offset + 2]
                     .copy_from_slice(&checksum.to_le_bytes());
 
                 let start = block.offset as usize;
@@ -312,7 +322,9 @@ mod tests {
             .expect("restaurar Coins da página Player");
 
         assert_eq!(
-            runtime.player_economy().map(|economy| economy.coin_balance()),
+            runtime
+                .player_economy()
+                .map(|economy| economy.coin_balance()),
             Some(4_321)
         );
     }
@@ -330,10 +342,7 @@ mod tests {
         assert!(matches!(
             SaveDataFileSession::open_with_limit(&path, 128),
             Err(SaveDataFileSessionError::Storage(
-                crate::save_file_store::SaveFileStoreError::FileTooLarge {
-                    maximum: 128,
-                    ..
-                }
+                crate::save_file_store::SaveFileStoreError::FileTooLarge { maximum: 128, .. }
             ))
         ));
     }
@@ -372,7 +381,8 @@ mod tests {
         let empty_candidate = vec![
             0_u8;
             layout.constants.sector_size
-                * (layout.constants.backup_sector_start + layout.constants.page_max)
+                * (layout.constants.backup_sector_start
+                    + layout.constants.page_max)
         ];
 
         assert!(matches!(
