@@ -627,8 +627,12 @@ fn write_size_contest_pokemon_data_params(
     }
     c_header.push_str("};\\n#endif\\n");
     let generated_dir = out_dir.join("generated");
-    fs::create_dir_all(&generated_dir)
-        .map_err(|error| format!("não foi possível criar {}: {error}", generated_dir.display()))?;
+    fs::create_dir_all(&generated_dir).map_err(|error| {
+        format!(
+            "não foi possível criar {}: {error}",
+            generated_dir.display()
+        )
+    })?;
     fs::write(generated_dir.join("pokemon_data_params.h"), c_header)
         .map_err(|error| format!("não foi possível gerar enum C PokemonDataParam: {error}"))?;
     Ok(())
@@ -659,7 +663,9 @@ fn write_seal_id_header(seals_path: &Path, out_dir: &Path) -> Result<(), String>
                 .bytes()
                 .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
         {
-            return Err(format!("identificador inválido em seals.txt na linha {line_number}"));
+            return Err(format!(
+                "identificador inválido em seals.txt na linha {line_number}"
+            ));
         }
         if !names.insert((*name).to_owned()) {
             return Err(format!("identificador duplicado {name} em seals.txt"));
@@ -676,14 +682,17 @@ fn write_seal_id_header(seals_path: &Path, out_dir: &Path) -> Result<(), String>
             .ok_or_else(|| "enum SealID excede u32".to_owned())?;
     }
 
-    let seal_id_max =
-        seal_id_max.ok_or_else(|| "SEAL_ID_MAX ausente em seals.txt".to_owned())?;
+    let seal_id_max = seal_id_max.ok_or_else(|| "SEAL_ID_MAX ausente em seals.txt".to_owned())?;
     let generated = format!(
         "/* Gerado do upstream fixado; não editar manualmente. */\\n#ifndef ARKEON_GENERATED_SEALS_H\\n#define ARKEON_GENERATED_SEALS_H\\nenum {{ SEAL_ID_MAX = {seal_id_max} }};\\n#endif\\n"
     );
     let generated_dir = out_dir.join("generated");
-    fs::create_dir_all(&generated_dir)
-        .map_err(|error| format!("não foi possível criar {}: {error}", generated_dir.display()))?;
+    fs::create_dir_all(&generated_dir).map_err(|error| {
+        format!(
+            "não foi possível criar {}: {error}",
+            generated_dir.display()
+        )
+    })?;
     fs::write(generated_dir.join("seals.h"), generated)
         .map_err(|error| format!("não foi possível gerar enum C de seals: {error}"))?;
     Ok(())
@@ -793,7 +802,10 @@ fn main() {
 
     println!("cargo:rerun-if-changed=src/coins_upstream.c");
     println!("cargo:rerun-if-changed=src/party_upstream.c");
-    println!("cargo:rerun-if-changed={}", upstream_source_dir.join("party.c").display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        upstream_source_dir.join("party.c").display()
+    );
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
     println!("cargo:rerun-if-changed=src/save_data_layout.c");
     println!("cargo:rerun-if-changed=src/nitro_fs_host_layout_probe.c");
