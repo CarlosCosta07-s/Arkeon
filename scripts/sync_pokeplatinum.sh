@@ -64,6 +64,7 @@ printf '%s\n' \
     '/generated/time_of_day.txt' \
     '/generated/abilities.txt' \
     '/generated/genders.txt' \
+    '/generated/text_banks.txt' \
     '/generated/battle_actions.txt' \
     '/generated/battle_boot_states.txt' \
     '/generated/battle_context_params.txt' \
@@ -205,6 +206,7 @@ for path in \
     generated/time_of_day.txt \
     generated/abilities.txt \
     generated/genders.txt \
+    generated/text_banks.txt \
     generated/battle_actions.txt \
     generated/battle_boot_states.txt \
     generated/battle_context_params.txt \
