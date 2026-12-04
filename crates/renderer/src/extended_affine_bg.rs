@@ -57,13 +57,19 @@ impl Display for ExtendedAffineError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::MapSizeMismatch { expected, actual } => {
-                write!(formatter, "mapa extended affine com {actual} bytes; esperado {expected}")
+                write!(
+                    formatter,
+                    "mapa extended affine com {actual} bytes; esperado {expected}"
+                )
             }
             Self::TileOutOfRange { tile } => {
                 write!(formatter, "tile extended affine {tile} fora do buffer")
             }
             Self::BasePaletteTooSmall { actual } => {
-                write!(formatter, "paleta BG normal com {actual} cores; esperado 256")
+                write!(
+                    formatter,
+                    "paleta BG normal com {actual} cores; esperado 256"
+                )
             }
             Self::ExtendedPaletteTooSmall { actual } => write!(
                 formatter,
@@ -372,7 +378,12 @@ mod tests {
         let bg = ExtendedAffineBg::new(AffineBgSize::S128x128, &map, &tiles)
             .unwrap()
             .with_transform(AffineBgTransform::from_registers(
-                0x0100, 0, 0, 0x0100, (-8_i32 * 256) as u32, 0,
+                0x0100,
+                0,
+                0,
+                0x0100,
+                (-8_i32 * 256) as u32,
+                0,
             ));
         assert_eq!(bg.pixel(0, 0).unwrap(), ExtendedAffinePixel::Transparent);
         assert_eq!(
