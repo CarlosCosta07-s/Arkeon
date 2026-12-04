@@ -176,6 +176,13 @@ impl<'a> SdatStereoMixer<'a> {
         self.voices.len()
     }
 
+    /// Indica se um handle ainda está presente no mixer, inclusive durante release.
+    #[must_use]
+    pub fn contains_voice(&self, handle: SdatVoiceHandle) -> bool {
+        self.voices.iter().any(|voice| voice.handle == handle)
+    }
+
+
     /// Reserva antecipadamente espaço para vozes que serão iniciadas no render.
     ///
     /// O sequenciador chama este método durante a preparação da faixa, evitando
