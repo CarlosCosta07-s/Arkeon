@@ -1418,6 +1418,7 @@ fn write_upstream_save_table_size_probe(
 
     let mut generated_rust = format!(
         "pub(crate) const UPSTREAM_SAVE_TABLE_ENTRY_COUNT: usize = {expected_count};\n\
+         #[cfg(test)]\n\
          pub(crate) const UPSTREAM_SAVE_TABLE_LAYOUT_VALUE_COUNT: usize = {layout_value_count};\n\
          pub(crate) const UPSTREAM_SAVE_TABLE_METADATA: [(u32, u8, &str); {expected_count}] = [\n"
     );
