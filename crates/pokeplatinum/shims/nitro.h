@@ -21,6 +21,11 @@ typedef int BOOL;
 #define TRUE 1
 #define FALSE 0
 
+/* Nitro alignment helper used by data-only upstream structure headers. */
+#ifndef ALIGN_4
+#define ALIGN_4 __attribute__((aligned(4)))
+#endif
+
 static inline void Arkeon_NitroAssertFail(void)
 {
     abort();
