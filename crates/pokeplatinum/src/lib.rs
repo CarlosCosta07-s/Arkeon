@@ -23,6 +23,7 @@ pub use save_data_file::{
 pub const SAVE_TABLE_ENTRY_PLAYER: u32 = 1;
 
 include!(concat!(env!("OUT_DIR"), "/save_table_manifest.rs"));
+include!(concat!(env!("OUT_DIR"), "/extra_save_table_manifest.rs"));
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -977,6 +978,89 @@ pub struct UpstreamSaveTableEntry {
     pub raw_size: u32,
 }
 
+/// Entrada persistida na tabela extra original de Platinum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpstreamExtraSaveTableEntry {
+    /// ID da entrada em ExtraSaveTableEntryID, também gravado no footer extra.
+    pub data_id: u16,
+    /// Offset de setor relativo ao início da região primária/backup, como gExtraSaveTable.blockID.
+    pub sector_offset: u32,
+    /// Nome da função sizeFunc original.
+    pub size_function: &'static str,
+    /// Payload em bytes, medido chamando a sizeFunc original no host.
+    pub raw_size: u32,
+}
+
+/// Erro ao medir ou interpretar uma entrada da tabela extra original.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpstreamExtraSaveTableError {
+    /// Uma função sizeFunc retornou mais bytes do que o tipo do mapa representa.
+    SizeDoesNotFitU32 {
+        /// ID da entrada da tabela extra.
+        data_id: u16,
+        /// Tamanho retornado por C.
+        raw_size: usize,
+    },
+    /// O manifesto gerado apontou para uma sizeFunc inexistente no probe C.
+    SizeFunctionIndexOutOfRange {
+        /// ID da entrada da tabela extra.
+        data_id: u16,
+        /// Índice de sizeFunc solicitado.
+        size_index: usize,
+        /// Quantidade de sizeFunc compiladas.
+        available: usize,
+    },
+}
+
+impl Display for UpstreamExtraSaveTableError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SizeDoesNotFitU32 { data_id, raw_size } => write!(
+                formatter,
+                "sizeFunc da entrada extra {data_id} retornou {raw_size} bytes, acima de u32"
+            ),
+            Self::SizeFunctionIndexOutOfRange {
+                data_id,
+                size_index,
+                available,
+            } => write!(
+                formatter,
+                "entrada extra {data_id} referencia sizeFunc {size_index}, mas só há {available} medidas"
+            ),
+        }
+    }
+}
+
+impl Error for UpstreamExtraSaveTableError {}
+
+/// Erro ao localizar ou carregar uma entrada extra usando o manifesto medido.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpstreamExtraSaveLoadError {
+    /// Falha na medição das funções sizeFunc originais.
+    Metadata(UpstreamExtraSaveTableError),
+    /// O ID solicitado não existe em gExtraSaveTable.
+    UnknownEntryId {
+        /// ID solicitado.
+        requested: u16,
+    },
+    /// Falha de tamanho, offset ou integridade ao ler as cópias.
+    File(SaveExtraFileError),
+}
+
+impl Display for UpstreamExtraSaveLoadError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Metadata(error) => Display::fmt(error, formatter),
+            Self::UnknownEntryId { requested } => {
+                write!(formatter, "ID {requested} não existe em gExtraSaveTable")
+            }
+            Self::File(error) => Display::fmt(error, formatter),
+        }
+    }
+}
+
+impl Error for UpstreamExtraSaveLoadError {}
+
 /// Falha ao converter um tamanho retornado pelo upstream para o tipo usado pelo mapa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpstreamSaveTableError {
@@ -1030,6 +1114,61 @@ pub fn upstream_save_table_entries() -> Result<Vec<UpstreamSaveTableEntry>, Upst
     }
 
     Ok(entries)
+}
+
+/// Executa as três sizeFunc distintas usadas pelas seis entradas de gExtraSaveTable.
+pub fn upstream_extra_save_table_entries(
+) -> Result<Vec<UpstreamExtraSaveTableEntry>, UpstreamExtraSaveTableError> {
+    let raw_sizes = ffi::extra_save_table_raw_sizes();
+    let mut entries = Vec::with_capacity(UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT);
+
+    for (data_id, sector_offset, size_index, size_function) in
+        UPSTREAM_EXTRA_SAVE_TABLE_METADATA.iter().copied()
+    {
+        let raw_size = raw_sizes.get(size_index).copied().ok_or(
+            UpstreamExtraSaveTableError::SizeFunctionIndexOutOfRange {
+                data_id,
+                size_index,
+                available: raw_sizes.len(),
+            },
+        )?;
+        let raw_size = u32::try_from(raw_size)
+            .map_err(|_| UpstreamExtraSaveTableError::SizeDoesNotFitU32 { data_id, raw_size })?;
+        entries.push(UpstreamExtraSaveTableEntry {
+            data_id,
+            sector_offset,
+            size_function,
+            raw_size,
+        });
+    }
+
+    Ok(entries)
+}
+
+/// Carrega uma entrada extra pelo ID, medindo tamanho e setor da gExtraSaveTable.
+///
+/// O leitor escolhe a cópia primária/backup e valida o footer original. O
+/// arquivo permanece somente em memória; esta função não persiste alterações.
+pub fn load_upstream_extra_save_image(
+    raw_image: &[u8],
+    extra_save_id: u16,
+) -> Result<ReconstructedExtraSave, UpstreamExtraSaveLoadError> {
+    let entries = upstream_extra_save_table_entries()
+        .map_err(UpstreamExtraSaveLoadError::Metadata)?;
+    let entry = entries
+        .into_iter()
+        .find(|entry| entry.data_id == extra_save_id)
+        .ok_or(UpstreamExtraSaveLoadError::UnknownEntryId {
+            requested: extra_save_id,
+        })?;
+
+    load_save_extra_image(
+        raw_image,
+        entry.sector_offset,
+        entry.raw_size as usize,
+        entry.data_id,
+    )
+    .map_err(UpstreamExtraSaveLoadError::File)
 }
 
 /// Constrói o mapa completo de páginas usando os tamanhos das sizeFunc originais.
@@ -1946,6 +2085,7 @@ mod ffi {
         fn Arkeon_PlayerSave_TrailingPadding_Offset() -> usize;
         fn Arkeon_SaveData_Layout(values: *mut usize);
         fn Arkeon_SaveTable_RawSizes(values: *mut usize);
+        fn Arkeon_ExtraSaveTable_RawSizes(values: *mut usize);
         #[cfg(test)]
         fn Arkeon_SaveTable_OriginalLayout(values: *mut usize);
         fn Arkeon_FSFile_ProbeInlineState(
@@ -1999,6 +2139,17 @@ mod ffi {
         // SAFETY: o probe C escreve exatamente 38 size_t, um para cada sizeFunc
         // original validada contra gSaveTable da revisão upstream fixada.
         unsafe { Arkeon_SaveTable_RawSizes(values.as_mut_ptr()) };
+
+        values
+    }
+
+    pub(super) fn extra_save_table_raw_sizes()
+    -> [usize; super::UPSTREAM_EXTRA_SAVE_TABLE_SIZE_FUNCTION_COUNT] {
+        let mut values = [0_usize; super::UPSTREAM_EXTRA_SAVE_TABLE_SIZE_FUNCTION_COUNT];
+
+        // SAFETY: o probe C escreve exatamente três size_t, um por sizeFunc
+        // original distinta validada contra as seis entradas de gExtraSaveTable.
+        unsafe { Arkeon_ExtraSaveTable_RawSizes(values.as_mut_ptr()) };
 
         values
     }
@@ -2813,6 +2964,78 @@ mod tests {
         assert_eq!(coins.balance(), 700);
         assert!(coins.subtract(200));
         assert_eq!(coins.balance(), 500);
+    }
+}
+
+#[cfg(test)]
+mod upstream_extra_save_table_tests {
+    use super::{
+        SaveCheckFooter, UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT, load_upstream_extra_save_image,
+        save_data_layout, upstream_extra_save_table_entries,
+    };
+
+    #[test]
+    fn measures_and_maps_all_six_original_extra_save_entries() {
+        let entries = upstream_extra_save_table_entries().expect("três sizeFunc originais");
+        let expected = [
+            (0_u16, 32_u32, "HallOfFame_SaveSize"),
+            (1, 35, "BattleHallWinRecords_SaveSize"),
+            (2, 36, "BattleRecording_SaveSize"),
+            (3, 38, "BattleRecording_SaveSize"),
+            (4, 40, "BattleRecording_SaveSize"),
+            (5, 42, "BattleRecording_SaveSize"),
+        ];
+
+        assert_eq!(UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT, expected.len());
+        assert_eq!(entries.len(), expected.len());
+        for (entry, (data_id, sector_offset, function_name)) in entries.iter().zip(expected) {
+            assert_eq!(entry.data_id, data_id);
+            assert_eq!(entry.sector_offset, sector_offset);
+            assert_eq!(entry.size_function, function_name);
+            assert!(entry.raw_size > 0, "{function_name} retornou tamanho vazio");
+        }
+    }
+
+    #[test]
+    fn reads_an_extra_save_using_measured_size_and_upstream_sector_offsets() {
+        let entry = upstream_extra_save_table_entries()
+            .expect("sizeFunc originais")
+            .into_iter()
+            .next()
+            .expect("Hall of Fame extra");
+        let payload = vec![0x5A; entry.raw_size as usize];
+        let primary = SaveCheckFooter::seal(&payload, 17, entry.data_id)
+            .expect("footer primário");
+        let backup = SaveCheckFooter::seal(&payload, 16, entry.data_id)
+            .expect("footer backup");
+
+        let layout = save_data_layout();
+        let entry_size = payload.len() + layout.check_footer.size;
+        let sector_size = layout.constants.sector_size;
+        let primary_start =
+            (layout.constants.primary_sector_start + entry.sector_offset as usize) * sector_size;
+        let backup_start =
+            (layout.constants.backup_sector_start + entry.sector_offset as usize) * sector_size;
+        let required = (primary_start + entry_size).max(backup_start + entry_size);
+        let mut raw = vec![0_u8; required];
+        raw[primary_start..primary_start + entry_size].copy_from_slice(&primary);
+        raw[backup_start..backup_start + entry_size].copy_from_slice(&backup);
+
+        let loaded =
+            load_upstream_extra_save_image(&raw, entry.data_id).expect("ler entrada extra");
+        assert_eq!(loaded.report.selected_copy, Some(super::SaveCopyId::Primary));
+        assert_eq!(loaded.report.footer.map(|footer| footer.save_counter), Some(17));
+        assert_eq!(loaded.payload, Some(payload));
+    }
+
+    #[test]
+    fn rejects_unknown_extra_save_ids_before_accessing_the_image() {
+        assert!(matches!(
+            load_upstream_extra_save_image(&[], u16::MAX),
+            Err(super::UpstreamExtraSaveLoadError::UnknownEntryId {
+                requested: u16::MAX
+            })
+        ));
     }
 }
 
