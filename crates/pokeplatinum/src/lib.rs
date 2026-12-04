@@ -1932,6 +1932,7 @@ mod ffi {
         fn Arkeon_PlayerSave_TrailingPadding_Offset() -> usize;
         fn Arkeon_SaveData_Layout(values: *mut usize);
         fn Arkeon_SaveTable_RawSizes(values: *mut usize);
+        #[cfg(test)]
         fn Arkeon_SaveTable_OriginalLayout(values: *mut usize);
         fn Arkeon_FSFile_ProbeInlineState(
             top: u32,
@@ -1988,6 +1989,7 @@ mod ffi {
         values
     }
 
+    #[cfg(test)]
     pub(super) fn save_table_original_layout()
     -> [usize; super::UPSTREAM_SAVE_TABLE_LAYOUT_VALUE_COUNT] {
         let mut values = [0_usize; super::UPSTREAM_SAVE_TABLE_LAYOUT_VALUE_COUNT];
