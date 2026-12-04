@@ -596,6 +596,8 @@ fn write_size_contest_pokemon_data_params(
         "MON_DATA_SPEED_IV",
         "MON_DATA_SPATK_IV",
         "MON_DATA_SPDEF_IV",
+        "MON_DATA_LANGUAGE",
+        "MON_DATA_MET_GAME",
     ];
 
     let mut generated = String::from(
@@ -1151,6 +1153,7 @@ fn write_upstream_size_contest_box_accessors(
              u32 result = 0;\n\
              PokemonDataBlockA *monDataBlockA = BoxPokemon_GetDataBlock(boxMon, boxMon->personality, DATA_BLOCK_A);\n\
              PokemonDataBlockB *monDataBlockB = BoxPokemon_GetDataBlock(boxMon, boxMon->personality, DATA_BLOCK_B);\n\
+             PokemonDataBlockC *monDataBlockC = BoxPokemon_GetDataBlock(boxMon, boxMon->personality, DATA_BLOCK_C);\n\
              switch (param) {\n",
     );
     for selected_case in selected_cases {
@@ -1235,6 +1238,213 @@ fn write_upstream_size_contest_box_accessors(
     Ok(())
 }
 
+
+fn replace_upstream_once(
+    source: &mut String,
+    expected: &str,
+    replacement: &str,
+    label: &str,
+) -> Result<(), String> {
+    let count = source.matches(expected).count();
+    if count != 1 {
+        return Err(format!(
+            "transformação {label} deveria ocorrer uma vez no upstream; encontradas {count}"
+        ));
+    }
+    *source = source.replacen(expected, replacement, 1);
+    Ok(())
+}
+
+fn write_upstream_tv_size_segment_accessor(
+    tv_source_path: &Path,
+    tv_segment_source_path: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let tv_source = fs::read_to_string(tv_source_path).map_err(|error| {
+        format!("não foi possível ler {}: {error}", tv_source_path.display())
+    })?;
+    let tv_segment_source = fs::read_to_string(tv_segment_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            tv_segment_source_path.display()
+        )
+    })?;
+    if tv_source.len() > 1024 * 1024 || tv_segment_source.len() > 3 * 1024 * 1024 {
+        return Err("fontes de TV excedem o limite do extrator".to_owned());
+    }
+
+    let mut write_segment = extract_c_function(
+        &tv_source,
+        "static void sub_0202E3F4(TVSegmentInstance *param0, int segmentID, const u8 *param2)",
+    )?;
+    let mut save_segment = extract_c_function(
+        &tv_source,
+        "BOOL TVBroadcast_SaveSegmentData(TVBroadcast *broadcast, int param1, int param2, const u8 *param3)",
+    )?;
+    let mut resolve_program = extract_c_function(
+        &tv_source,
+        "static TVSegmentInstance *sub_0202E4DC(TVBroadcast *broadcast, int param1)",
+    )?;
+    let mut pokemon_size_type = extract_c_function(
+        &tv_segment_source,
+        "typedef struct TVSegment_PokemonSize",
+    )?;
+
+    replace_upstream_once(
+        &mut write_segment,
+        "static void sub_0202E3F4(TVSegmentInstance *param0, int segmentID, const u8 *param2)",
+        "static void Arkeon_TVSegmentWrite(TVSegmentInstance *param0, int segmentID, const u8 *param2, void *saveData, void *context, u32 (*timestamp)(void *), void (*setChecksum)(void *, int, void *))",
+        "TVSegment writer signature",
+    )?;
+    replace_upstream_once(
+        &mut write_segment,
+        "    RTCDate time;\n    GetCurrentDate(&time);\n\n    param0->timestamp = Date_Encode(&time);",
+        "    param0->timestamp = timestamp(context);",
+        "timestamp adapter",
+    )?;
+    replace_upstream_once(
+        &mut write_segment,
+        "    SaveData_SetChecksum(SAVE_TABLE_ENTRY_TV_BROADCAST);",
+        "    setChecksum(saveData, SAVE_TABLE_ENTRY_TV_BROADCAST, context);",
+        "TV save checksum adapter",
+    )?;
+
+    replace_upstream_once(
+        &mut resolve_program,
+        "static TVSegmentInstance *sub_0202E4DC(",
+        "static TVSegmentInstance *Arkeon_TVSegmentGetProgramInstances(",
+        "TV program segment resolver rename",
+    )?;
+    save_segment = save_segment.replace(
+        "BOOL TVBroadcast_SaveSegmentData(",
+        "static BOOL Arkeon_TVBroadcast_SaveSegmentData(",
+    );
+    replace_upstream_once(
+        &mut save_segment,
+        "TVSegmentInstance *v1 = sub_0202E4DC(broadcast, param1);",
+        "TVSegmentInstance *v1 = Arkeon_TVSegmentGetProgramInstances(broadcast, param1);",
+        "TV program segment resolver call",
+    )?;
+    let original_write_call = "sub_0202E3F4(&v1[i], param2, param3);";
+    let replacement_write_call = "Arkeon_TVSegmentWrite(&v1[i], param2, param3, saveData, context, timestamp, setChecksum);";
+    let write_call_count = save_segment.matches(original_write_call).count();
+    if write_call_count != 3 {
+        return Err(format!(
+            "TVBroadcast_SaveSegmentData deveria chamar o writer em três pontos; encontrados {write_call_count}"
+        ));
+    }
+    save_segment = save_segment.replace(original_write_call, replacement_write_call);
+    replace_upstream_once(
+        &mut save_segment,
+        "    SaveData_SetChecksum(SAVE_TABLE_ENTRY_TV_BROADCAST);",
+        "    setChecksum(saveData, SAVE_TABLE_ENTRY_TV_BROADCAST, context);",
+        "checksum when no slot is reusable",
+    )?;
+    replace_upstream_once(
+        &mut save_segment,
+        "BOOL Arkeon_TVBroadcast_SaveSegmentData(TVBroadcast *broadcast, int param1, int param2, const u8 *param3)",
+        "BOOL Arkeon_TVBroadcast_SaveSegmentData(TVBroadcast *broadcast, int param1, int param2, const u8 *param3, void *saveData, void *context, u32 (*timestamp)(void *), void (*setChecksum)(void *, int, void *))",
+        "TVBroadcast writer callback signature",
+    )?;
+
+    let mut generated = String::from(
+        "/* Política de gravação Records extraída de pret/pokeplatinum na revisão fixada. */\n\
+         #include <nitro.h>\n\
+         #include \"party.h\"\n\
+         #include \"savedata.h\"\n\
+         #include \"constants/savedata/save_table.h\"\n\
+         #include \"constants/tv_broadcast.h\"\n\
+         #include \"struct_defs/tv.h\"\n\n\
+         typedef u32 (*Arkeon_TvTimestampFn)(void *context);\n\
+         typedef int (*Arkeon_TvValidateChecksumFn)(void *saveData, int entry, void *context);\n\
+         typedef void (*Arkeon_TvSetChecksumFn)(void *saveData, int entry, void *context);\n\
+         typedef u32 (*Arkeon_PokemonGenderFn)(void *pokemon, void *context);\n\n",
+    );
+    generated.push_str(&pokemon_size_type);
+    generated.push_str(";\n\n");
+    generated.push_str(&resolve_program);
+    generated.push_str("\n\n");
+    generated.push_str(&write_segment);
+    generated.push_str("\n\n");
+    generated.push_str(&save_segment);
+    generated.push_str(
+        "\n\nint Arkeon_Pokeplatinum_SaveRecordsPokemonSize(\n\
+         \    void *saveDataPointer,\n\
+         \    void *pokemonPointer,\n\
+         \    u32 millimeters,\n\
+         \    void *context,\n\
+         \    Arkeon_TvTimestampFn timestamp,\n\
+         \    Arkeon_TvValidateChecksumFn validateChecksum,\n\
+         \    Arkeon_TvSetChecksumFn setChecksum,\n\
+         \    Arkeon_PokemonGenderFn getPokemonGender)\n\
+         {\n\
+             SaveData *saveData = (SaveData *)saveDataPointer;\n\
+             Pokemon *pokemon = (Pokemon *)pokemonPointer;\n\
+             size_t bodySize;\n\
+             size_t location;\n\
+             size_t pageSize;\n\
+             u8 segmentBytes[40] = { 0 };\n\
+             TVSegment_PokemonSize *segment = (TVSegment_PokemonSize *)segmentBytes;\n\
+             TVBroadcast *broadcast;\n\
+             if (saveData == NULL || pokemon == NULL || timestamp == NULL || validateChecksum == NULL || setChecksum == NULL || getPokemonGender == NULL) {\n\
+                 return -1;\n\
+             }\n\
+             bodySize = sizeof(saveData->body.data);\n\
+             location = saveData->pageInfo[SAVE_TABLE_ENTRY_TV_BROADCAST].location;\n\
+             pageSize = saveData->pageInfo[SAVE_TABLE_ENTRY_TV_BROADCAST].size;\n\
+             if (location > bodySize || sizeof(TVBroadcast) > bodySize - location || pageSize < sizeof(TVBroadcast)) {\n\
+                 return -1;\n\
+             }\n\
+             if (validateChecksum(saveData, SAVE_TABLE_ENTRY_TV_BROADCAST, context) == 0) {\n\
+                 return -2;\n\
+             }\n\
+             broadcast = (TVBroadcast *)SaveData_SaveTable(saveData, SAVE_TABLE_ENTRY_TV_BROADCAST);\n\
+             if (broadcast == NULL) {\n\
+                 return -1;\n\
+             }\n\
+             segment->species = (u16)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_SPECIES, NULL);\n\
+             segment->gender = (u8)getPokemonGender(pokemonPointer, context);\n\
+             segment->language = (u8)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_LANGUAGE, NULL);\n\
+             segment->metGame = (u8)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_MET_GAME, NULL);\n\
+             segment->millimeters = millimeters;\n\
+             return Arkeon_TVBroadcast_SaveSegmentData(\n\
+                 broadcast,\n\
+                 TV_PROGRAM_TYPE_RECORDS,\n\
+                 3,\n\
+                 segmentBytes,\n\
+                 saveData,\n\
+                 context,\n\
+                 timestamp,\n\
+                 setChecksum\n\
+             );\n\
+         }\n\n\
+         void Arkeon_Pokeplatinum_TvBroadcastLayout(size_t *values)\n\
+         {\n\
+             values[0] = sizeof(TVBroadcast);\n\
+             values[1] = _Alignof(TVBroadcast);\n\
+             values[2] = offsetof(TVBroadcast, unk_C4);\n\
+             values[3] = sizeof(TVSegmentInstance);\n\
+             values[4] = offsetof(TVSegmentInstance, segmentID);\n\
+             values[5] = offsetof(TVSegmentInstance, timesPlayed);\n\
+             values[6] = offsetof(TVSegmentInstance, timestamp);\n\
+             values[7] = offsetof(TVSegmentInstance, segment);\n\
+             values[8] = sizeof(TVSegment_PokemonSize);\n\
+             values[9] = _Alignof(TVSegment_PokemonSize);\n\
+             values[10] = offsetof(TVSegment_PokemonSize, species);\n\
+             values[11] = offsetof(TVSegment_PokemonSize, gender);\n\
+             values[12] = offsetof(TVSegment_PokemonSize, language);\n\
+             values[13] = offsetof(TVSegment_PokemonSize, metGame);\n\
+             values[14] = offsetof(TVSegment_PokemonSize, millimeters);\n\
+         }\n",
+    );
+
+    fs::create_dir_all(out_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
+    fs::write(out_dir.join("size_contest_tv_accessors.c"), generated)
+        .map_err(|error| format!("não foi possível gerar acessor TV Records: {error}"))?;
+    Ok(())
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR deve estar definido"),
@@ -1264,6 +1474,8 @@ fn main() {
         upstream_source_dir.join("party.c"),
         upstream_source_dir.join("savedata.c"),
         upstream_source_dir.join("pokemon.c"),
+        upstream_source_dir.join("unk_0202E2CC.c"),
+        upstream_source_dir.join("tv_segment.c"),
         upstream_source_dir.join("math_util.c"),
         upstream_include_dir.join("math_util.h"),
         upstream_include_dir.join("party.h"),
@@ -1279,6 +1491,18 @@ fn main() {
         upstream_include_dir.join("game_options.h"),
         upstream_include_dir.join("play_time.h"),
         upstream_include_dir.join("savedata.h"),
+        upstream_include_dir.join("constants/tv_broadcast.h"),
+        upstream_include_dir.join("struct_defs/tv.h"),
+        upstream_include_dir.join("struct_defs/struct_0202E7E4.h"),
+        upstream_include_dir.join("struct_defs/struct_0202E7F0.h"),
+        upstream_include_dir.join("struct_defs/struct_0202E7FC.h"),
+        upstream_include_dir.join("struct_defs/struct_0202E808.h"),
+        upstream_include_dir.join("struct_defs/struct_0202E810.h"),
+        upstream_include_dir.join("struct_defs/struct_0202E81C.h"),
+        upstream_include_dir.join("struct_defs/struct_0202E828.h"),
+        upstream_include_dir.join("struct_defs/struct_0202E834.h"),
+        upstream_include_dir.join("struct_defs/tv_segment_contest_hall_showcased_pokemon.h"),
+        upstream_include_dir.join("charcode.h"),
         upstream_include_dir.join("constants/heap.h"),
         upstream_include_dir.join("constants/game_options.h"),
         upstream_include_dir.join("constants/savedata/save_table.h"),
@@ -1363,6 +1587,12 @@ fn main() {
         &out_dir,
     )
     .unwrap_or_else(|error| panic!("acessor BoxPokemon upstream não pôde ser extraído: {error}"));
+    write_upstream_tv_size_segment_accessor(
+        &upstream_source_dir.join("unk_0202E2CC.c"),
+        &upstream_source_dir.join("tv_segment.c"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("acessor TV Records upstream não pôde ser extraído: {error}"));
     write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
     write_c_enum_header(
