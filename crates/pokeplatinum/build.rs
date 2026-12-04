@@ -1964,6 +1964,7 @@ fn main() {
         upstream_root.join("generated/moves.txt"),
         upstream_root.join("generated/items.txt"),
         upstream_root.join("generated/poketch_apps.txt"),
+        upstream_root.join("generated/trainer_classes.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
@@ -2073,6 +2074,14 @@ fn main() {
     .unwrap_or_else(|error| panic!("parâmetros PokemonDataParam não puderam ser gerados: {error}"));
     write_poketch_apps_header(&upstream_root.join("generated/poketch_apps.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum PoketchAppID upstream não pôde ser gerado: {error}"));
+    write_c_enum_header(
+        &upstream_root.join("generated/trainer_classes.txt"),
+        &out_dir,
+        "trainer_classes.h",
+        "TrainerClass",
+        "ARKEON_GENERATED_TRAINER_CLASSES_H",
+    )
+    .unwrap_or_else(|error| panic!("enum TrainerClass upstream não pôde ser gerado: {error}"));
     write_c_enum_header(
         &upstream_root.join("generated/items.txt"),
         &out_dir,
