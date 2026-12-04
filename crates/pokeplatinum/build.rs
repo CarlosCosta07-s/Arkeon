@@ -967,5 +967,6 @@ fn main() {
         .flag_if_supported("-Werror")
         .flag_if_supported("-ffunction-sections")
         .flag_if_supported("-fdata-sections")
+        .flag_if_supported("/Gy")
         .compile("arkeon_pokeplatinum");
 }
