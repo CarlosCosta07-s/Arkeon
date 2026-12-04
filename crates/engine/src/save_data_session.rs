@@ -1,0 +1,386 @@
+//! Sessão que conecta o arquivo privado ao leitor real de SaveData de Platinum.
+//!
+//! Esta camada reúne o armazenamento genérico, o mapa medido das 38 sizeFunc
+//! originais e o decodificador Normal/Boxes. Não inventa offsets nem trata um
+//! arquivo estruturalmente legível como um save saudável: o relatório original
+//! de SaveData permanece disponível ao chamador.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::path::{Path, PathBuf};
+
+use arkeon_pokeplatinum::{
+    ReconstructedSaveData, SaveDataFileError, SaveDataLoadResult,
+    UpstreamSaveDataPageMapError, build_upstream_save_data_page_map, load_save_image,
+};
+
+use crate::save_file_store::{SaveFileStore, SaveFileStoreError};
+
+/// Limite defensivo padrão para um arquivo de save local.
+pub const DEFAULT_MAX_SAVE_FILE_BYTES: usize = 1024 * 1024;
+
+/// Erros ao abrir, validar ou persistir uma sessão de SaveData.
+#[derive(Debug)]
+pub enum SaveDataFileSessionError {
+    /// Erro na fronteira de arquivo.
+    Storage(SaveFileStoreError),
+    /// Não existe arquivo no caminho escolhido.
+    MissingSaveFile,
+    /// Falha ao medir as sizeFunc ou construir o mapa original de Platinum.
+    PageMap(UpstreamSaveDataPageMapError),
+    /// A imagem não pôde ser reconstruída pelo leitor de SaveData.
+    SaveData(SaveDataFileError),
+    /// A imagem candidata não contém um par Normal/Boxes coerente e válido.
+    CandidateNotHealthy(SaveDataLoadResult),
+}
+
+impl Display for SaveDataFileSessionError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Storage(error) => Display::fmt(error, formatter),
+            Self::MissingSaveFile => formatter.write_str("arquivo de save não encontrado"),
+            Self::PageMap(error) => write!(formatter, "não foi possível montar SaveTable: {error}"),
+            Self::SaveData(error) => write!(formatter, "não foi possível reconstruir SaveData: {error}"),
+            Self::CandidateNotHealthy(result) => write!(
+                formatter,
+                "imagem candidata recusada: resultado de SaveData é {result:?}, não Ok"
+            ),
+        }
+    }
+}
+
+impl Error for SaveDataFileSessionError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Storage(error) => Some(error),
+            Self::PageMap(error) => Some(error),
+            Self::SaveData(error) => Some(error),
+            Self::MissingSaveFile | Self::CandidateNotHealthy(_) => None,
+        }
+    }
+}
+
+/// Arquivo de save aberto e decodificado usando os metadados originais de Platinum.
+///
+/// A sessão mantém a imagem bruta original para diagnósticos e para que uma
+/// futura etapa de staging possa produzir uma imagem completa de substituição.
+/// A mutação de páginas reconstruídas é deliberadamente transferida por
+/// into_save_data; ela ainda não é serializada automaticamente de volta ao
+/// arquivo.
+#[derive(Debug)]
+pub struct SaveDataFileSession {
+    store: SaveFileStore,
+    raw_image: Vec<u8>,
+    save_data: ReconstructedSaveData,
+}
+
+impl SaveDataFileSession {
+    /// Abre o caminho usando o limite padrão de 1 MiB.
+    pub fn open(path: impl Into<PathBuf>) -> Result<Self, SaveDataFileSessionError> {
+        Self::open_with_limit(path, DEFAULT_MAX_SAVE_FILE_BYTES)
+    }
+
+    /// Abre um arquivo com limite explícito, mede a SaveTable original e reconstrói Normal/Boxes.
+    ///
+    /// As 38 sizeFunc são executadas pela fonte C fixada de pret/pokeplatinum.
+    /// Um arquivo inexistente ou acima do limite é recusado antes da decodificação.
+    pub fn open_with_limit(
+        path: impl Into<PathBuf>,
+        maximum_bytes: usize,
+    ) -> Result<Self, SaveDataFileSessionError> {
+        let store = SaveFileStore::new(path);
+        let raw_image = store
+            .read(maximum_bytes)
+            .map_err(SaveDataFileSessionError::Storage)?
+            .ok_or(SaveDataFileSessionError::MissingSaveFile)?;
+        let save_data = decode_save_image(&raw_image)?;
+
+        Ok(Self {
+            store,
+            raw_image,
+            save_data,
+        })
+    }
+
+    /// Caminho privado do arquivo que originou a sessão.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        self.store.path()
+    }
+
+    /// Bytes originais lidos do arquivo, sem reconstrução ou modificação.
+    #[must_use]
+    pub fn raw_image(&self) -> &[u8] {
+        &self.raw_image
+    }
+
+    /// Resultado e páginas reconstruídas pelo leitor SaveData.
+    #[must_use]
+    pub fn save_data(&self) -> &ReconstructedSaveData {
+        &self.save_data
+    }
+
+    /// Transfere o estado reconstruído para integração com GameRuntime.
+    ///
+    /// Alterações feitas depois da transferência permanecem em memória até que
+    /// uma camada de staging de Normal/Boxes produza uma imagem completa.
+    #[must_use]
+    pub fn into_save_data(self) -> ReconstructedSaveData {
+        self.save_data
+    }
+
+    /// Valida e persiste uma imagem completa preparada por uma camada de staging.
+    ///
+    /// A imagem é decodificada novamente e só é gravada quando os blocos
+    /// Normal/Boxes têm footers válidos e contadores coerentes (Ok). A
+    /// substituição física é atômica. Esta função não gera os footers nem
+    /// serializa páginas modificadas; a imagem candidata precisa vir de um
+    /// estágio de escrita específico do formato Platinum.
+    pub fn persist_validated_image(
+        &mut self,
+        candidate: Vec<u8>,
+    ) -> Result<(), SaveDataFileSessionError> {
+        let reconstructed = decode_save_image(&candidate)?;
+        if reconstructed.report.result != SaveDataLoadResult::Ok {
+            return Err(SaveDataFileSessionError::CandidateNotHealthy(
+                reconstructed.report.result,
+            ));
+        }
+
+        self.store
+            .write_atomic(&candidate)
+            .map_err(SaveDataFileSessionError::Storage)?;
+
+        self.raw_image = candidate;
+        self.save_data = reconstructed;
+        Ok(())
+    }
+}
+
+fn decode_save_image(raw_image: &[u8]) -> Result<ReconstructedSaveData, SaveDataFileSessionError> {
+    let map = build_upstream_save_data_page_map()
+        .map_err(SaveDataFileSessionError::PageMap)?;
+    load_save_image(raw_image, &map).map_err(SaveDataFileSessionError::SaveData)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SaveDataFileSession, SaveDataFileSessionError};
+    use arkeon_pokeplatinum::{
+        PlayerSaveView, SaveDataLoadResult, build_upstream_save_data_page_map, crc16_ccitt,
+        save_data_layout,
+    };
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+    struct TestDirectory(PathBuf);
+
+    impl TestDirectory {
+        fn new() -> Self {
+            let sequence = TEST_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "arkeon-save-session-test-{}-{sequence}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("criar diretório temporário");
+            Self(path)
+        }
+
+        fn file(&self) -> PathBuf {
+            self.0.join("platinum.sav")
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn synthetic_save_image(coins: u16) -> Vec<u8> {
+        let map = build_upstream_save_data_page_map().expect("mapa de SaveTable medido");
+        let layout = save_data_layout();
+        let sector_size = layout.constants.sector_size;
+        let copy_size = sector_size * layout.constants.page_max;
+        let primary_base = layout.constants.primary_sector_start * sector_size;
+        let backup_base = layout.constants.backup_sector_start * sector_size;
+        let mut image = vec![0_u8; backup_base + copy_size];
+
+        for copy_base in [primary_base, backup_base] {
+            let mut copy = vec![0_u8; copy_size];
+            for block in &map.blocks {
+                let mut block_bytes = vec![0x5A; block.size as usize];
+                let player = map
+                    .pages
+                    .iter()
+                    .find(|page| page.page_id == 1)
+                    .expect("página Player original");
+                if player.block_id == block.block_id {
+                    let coin_start = usize::try_from(player.location - block.offset)
+                        .expect("offset de Coins no bloco");
+                    let coin_end = coin_start + 2;
+                    block_bytes[coin_start..coin_end].copy_from_slice(&coins.to_le_bytes());
+                }
+
+                let footer = layout.block_footer;
+                let footer_start = block_bytes.len() - footer.size;
+                write_u32(&mut block_bytes, footer_start + footer.save_counter_offset, 12);
+                write_u32(&mut block_bytes, footer_start + footer.block_counter_offset, 3);
+                write_u32(
+                    &mut block_bytes,
+                    footer_start + footer.size_offset,
+                    block.size,
+                );
+                write_u32(
+                    &mut block_bytes,
+                    footer_start + footer.signature_offset,
+                    layout.constants.sector_signature,
+                );
+                block_bytes[footer_start + footer.save_block_id_offset] = block.block_id;
+                let checksum = crc16_ccitt(&block_bytes[..footer_start]);
+                block_bytes[footer_start + footer.checksum_offset..footer_start + footer.checksum_offset + 2]
+                    .copy_from_slice(&checksum.to_le_bytes());
+
+                let start = block.offset as usize;
+                let end = start + block.size as usize;
+                copy[start..end].copy_from_slice(&block_bytes);
+            }
+
+            image[copy_base..copy_base + copy_size].copy_from_slice(&copy);
+        }
+
+        image
+    }
+
+    fn coins_from_session(session: &SaveDataFileSession) -> u16 {
+        let mut data = session.save_data().clone();
+        let mut coins = None;
+        data.with_page_mut(1, |page| {
+            coins = Some(
+                PlayerSaveView::new(page)
+                    .expect("página Player válida")
+                    .coin_balance(),
+            );
+        })
+        .expect("página Player presente");
+        coins.expect("saldo lido")
+    }
+
+    fn assert_same_file(path: &Path, expected: &[u8]) {
+        assert_eq!(fs::read(path).expect("ler arquivo atual"), expected);
+    }
+
+    #[test]
+    fn opens_file_and_reconstructs_original_platinum_save_table() {
+        let directory = TestDirectory::new();
+        let path = directory.file();
+        let image = synthetic_save_image(1_234);
+        fs::write(&path, &image).expect("criar imagem sintética");
+
+        let session = SaveDataFileSession::open(&path).expect("abrir sessão SaveData");
+        assert_eq!(session.raw_image(), image);
+        assert_eq!(session.save_data().report.result, SaveDataLoadResult::Ok);
+        assert_eq!(coins_from_session(&session), 1_234);
+    }
+
+    #[test]
+    fn transfers_reconstructed_page_to_game_runtime() {
+        use crate::{EnginePhase, GameRuntime};
+
+        let directory = TestDirectory::new();
+        let path = directory.file();
+        fs::write(&path, synthetic_save_image(4_321)).expect("criar imagem sintética");
+        let session = SaveDataFileSession::open(&path).expect("abrir sessão");
+        let mut save_data = session.into_save_data();
+
+        let mut runtime = GameRuntime::new();
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("cartucho validado");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("preparar dados");
+        runtime
+            .load_player_economy_from_save_data(&mut save_data)
+            .expect("restaurar Coins da página Player");
+
+        assert_eq!(
+            runtime.player_economy().map(|economy| economy.coin_balance()),
+            Some(4_321)
+        );
+    }
+
+    #[test]
+    fn refuses_missing_and_oversized_files_before_decoding() {
+        let directory = TestDirectory::new();
+        let path = directory.file();
+        assert!(matches!(
+            SaveDataFileSession::open(&path),
+            Err(SaveDataFileSessionError::MissingSaveFile)
+        ));
+
+        fs::write(&path, synthetic_save_image(10)).expect("criar imagem sintética");
+        assert!(matches!(
+            SaveDataFileSession::open_with_limit(&path, 128),
+            Err(SaveDataFileSessionError::Storage(
+                crate::save_file_store::SaveFileStoreError::FileTooLarge {
+                    maximum: 128,
+                    ..
+                }
+            ))
+        ));
+    }
+
+    #[test]
+    fn only_persists_a_candidate_with_coherent_normal_and_boxes_copies() {
+        let directory = TestDirectory::new();
+        let path = directory.file();
+        let original = synthetic_save_image(222);
+        fs::write(&path, &original).expect("criar imagem original");
+        let mut session = SaveDataFileSession::open(&path).expect("abrir sessão");
+
+        assert!(matches!(
+            session.persist_validated_image(vec![0; 64]),
+            Err(SaveDataFileSessionError::SaveData(_))
+        ));
+        assert_same_file(&path, &original);
+
+        let replacement = synthetic_save_image(999);
+        session
+            .persist_validated_image(replacement.clone())
+            .expect("persistir imagem completa validada");
+        assert_same_file(&path, &replacement);
+        assert_eq!(session.raw_image(), replacement);
+        assert_eq!(coins_from_session(&session), 999);
+    }
+
+    #[test]
+    fn rejects_empty_save_candidates_without_replacing_the_previous_file() {
+        let directory = TestDirectory::new();
+        let path = directory.file();
+        let original = synthetic_save_image(888);
+        fs::write(&path, &original).expect("criar imagem original");
+        let mut session = SaveDataFileSession::open(&path).expect("abrir sessão");
+        let layout = save_data_layout();
+        let empty_candidate = vec![
+            0_u8;
+            layout.constants.sector_size
+                * (layout.constants.backup_sector_start + layout.constants.page_max)
+        ];
+
+        assert!(matches!(
+            session.persist_validated_image(empty_candidate),
+            Err(SaveDataFileSessionError::CandidateNotHealthy(
+                SaveDataLoadResult::Empty
+            ))
+        ));
+        assert_same_file(&path, &original);
+    }
+}
