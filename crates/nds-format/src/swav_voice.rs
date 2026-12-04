@@ -116,6 +116,35 @@ impl<'a> SwavPcmVoice<'a> {
         self.finished
     }
 
+    /// Duração natural de uma amostra one-shot em frames de saída.
+    ///
+    /// Samples com loop não têm término natural e retornam None. A duração
+    /// usa o mesmo arredondamento half-to-even do player de referência.
+    #[must_use]
+    pub fn natural_duration_frames(&self) -> Option<u64> {
+        if self.looping {
+            None
+        } else {
+            Some(round_frames_half_to_even(
+                self.sample_count as f64 / self.source_step,
+            ))
+        }
+    }
+
+    /// Última amostra de saída, disponível depois do término one-shot.
+    ///
+    /// O mixer usa esse valor para sustentar o último ponto até o gate e o
+    /// release terminarem, em vez de cortar a voz quando o cursor acaba.
+    #[must_use]
+    pub const fn last_sample_value(&self) -> Option<f64> {
+        if self.finished && self.sample_count > 0 {
+            Some(self.current_sample as f64)
+        } else {
+            None
+        }
+    }
+
+
     /// Renderiza até output.len() frames mono e retorna quantos foram escritos.
     ///
     /// Usa interpolação linear entre a amostra atual e a seguinte. No último
@@ -226,6 +255,21 @@ impl<'a> SwavPcmVoice<'a> {
         } else {
             self.next_sample = self.current_sample;
         }
+    }
+}
+
+
+/// Arredonda frames fracionários para o inteiro par mais próximo.
+fn round_frames_half_to_even(value: f64) -> u64 {
+    let lower = value.floor();
+    let fraction = value - lower;
+    let lower_integer = lower as u64;
+    if fraction < 0.5 {
+        lower_integer
+    } else if fraction > 0.5 || !lower_integer.is_multiple_of(2) {
+        lower_integer.saturating_add(1)
+    } else {
+        lower_integer
     }
 }
 
