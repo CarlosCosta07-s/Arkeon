@@ -951,7 +951,8 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro/fs/file.h");
     println!("cargo:rerun-if-changed=shims/nitro/fs/archive.h");
 
-    cc::Build::new()
+    let mut native_build = cc::Build::new();
+    native_build
         .file("src/coins_upstream.c")
         .file("src/party_upstream.c")
         .file("src/player_save_layout.c")
@@ -966,7 +967,13 @@ fn main() {
         .extra_warnings(true)
         .flag_if_supported("-Werror")
         .flag_if_supported("-ffunction-sections")
-        .flag_if_supported("-fdata-sections")
-        .flag_if_supported("/Gy")
-        .compile("arkeon_pokeplatinum");
+        .flag_if_supported("-fdata-sections");
+
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // /Gy is required so /OPT:REF can discard unused Party.c functions
+        // without forcing unrelated SaveData/Heap/Pokemon modules into this crate.
+        native_build.flag("/Gy");
+    }
+
+    native_build.compile("arkeon_pokeplatinum");
 }
