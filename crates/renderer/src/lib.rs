@@ -6,6 +6,7 @@
 //! separadas. A implementação é própria do Arkeon, escrita a partir dos fatos
 //! documentados do hardware; o Eidos é a referência de arquitetura.
 
+pub mod affine_bg;
 pub mod bg_text;
 pub mod color_effects;
 pub mod compose;
