@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use arkeon_pokeplatinum::save_data_file::load_save_image;
 use arkeon_pokeplatinum::{
     ReconstructedSaveData, SaveDataFileError, SaveDataLoadResult, UpstreamSaveDataPageMapError,
-    build_upstream_save_data_page_map,
+    build_upstream_save_data_page_map, stage_save_data_block_image,
 };
 
 use crate::save_file_store::{SaveFileStore, SaveFileStoreError};
@@ -67,9 +67,9 @@ impl Error for SaveDataFileSessionError {
 ///
 /// A sessão mantém a imagem bruta original para diagnósticos e para que uma
 /// futura etapa de staging possa produzir uma imagem completa de substituição.
-/// A mutação de páginas reconstruídas é deliberadamente transferida por
-/// into_save_data; ela ainda não é serializada automaticamente de volta ao
-/// arquivo.
+/// Páginas reconstruídas podem ser transferidas por into_save_data e gravadas
+/// em um bloco existente com persist_block. O save inicial de um jogo novo
+/// (fullSaveRequired) ainda exige um fluxo separado.
 #[derive(Debug)]
 pub struct SaveDataFileSession {
     store: SaveFileStore,
@@ -130,6 +130,31 @@ impl SaveDataFileSession {
     #[must_use]
     pub fn into_save_data(self) -> ReconstructedSaveData {
         self.save_data
+    }
+
+    /// Prepara e persiste um bloco Normal/Boxes já existente a partir de um corpo modificado.
+    ///
+    /// Reproduz a gravação incremental de SaveData_SaveBlock: preserva o contador
+    /// global, incrementa o contador do bloco, escreve na cópia inativa, recalcula
+    /// o footer/CRC16 e relê o candidato antes da substituição atômica. O arquivo
+    /// original é protegido por verificação do snapshot de origem. Não cobre a
+    /// gravação inicial de um novo jogo (fullSaveRequired) nem saves extras.
+    pub fn persist_block(
+        &mut self,
+        reconstructed: &ReconstructedSaveData,
+        block_id: u8,
+    ) -> Result<(), SaveDataFileSessionError> {
+        let map = build_upstream_save_data_page_map()
+            .map_err(SaveDataFileSessionError::PageMap)?;
+        let staged = stage_save_data_block_image(
+            &self.raw_image,
+            &map,
+            reconstructed,
+            block_id,
+        )
+        .map_err(SaveDataFileSessionError::SaveData)?;
+
+        self.persist_validated_image(staged.image)
     }
 
     /// Valida e persiste uma imagem completa preparada por uma camada de staging.
@@ -349,6 +374,74 @@ mod tests {
                 crate::save_file_store::SaveFileStoreError::FileTooLarge { maximum: 128, .. }
             ))
         ));
+    }
+
+    #[test]
+    fn persists_mutated_player_coins_by_staging_the_measured_normal_block() {
+        let directory = TestDirectory::new();
+        let path = directory.file();
+        fs::write(&path, synthetic_save_image(888)).expect("criar imagem sintética");
+        let mut session = SaveDataFileSession::open(&path).expect("abrir sessão");
+
+        let mut updated = session.save_data().clone();
+        let player_block = updated
+            .pages
+            .iter()
+            .find(|page| page.page_id == 1)
+            .expect("página Player medida")
+            .block_id;
+        updated
+            .with_page_mut(1, |page| {
+                PlayerSaveView::new(page)
+                    .expect("PlayerSave medido")
+                    .set_coin_balance(9_876)
+                    .expect("saldo válido");
+            })
+            .expect("atualizar Coins");
+
+        session
+            .persist_block(&updated, player_block)
+            .expect("estagiar e persistir bloco Player");
+        assert_eq!(session.save_data().report.result, SaveDataLoadResult::Ok);
+        assert_eq!(coins_from_session(&session), 9_876);
+        assert_eq!(
+            fs::read(&path).expect("arquivo atualizado"),
+            session.raw_image()
+        );
+    }
+
+    #[test]
+    fn refuses_to_stage_a_reconstruction_after_the_file_snapshot_changes() {
+        let directory = TestDirectory::new();
+        let path = directory.file();
+        fs::write(&path, synthetic_save_image(321)).expect("criar imagem original");
+        let mut session = SaveDataFileSession::open(&path).expect("abrir sessão");
+        let mut stale = session.save_data().clone();
+        stale
+            .with_page_mut(1, |page| {
+                PlayerSaveView::new(page)
+                    .expect("PlayerSave medido")
+                    .set_coin_balance(654)
+                    .expect("saldo válido");
+            })
+            .expect("alterar snapshot");
+
+        fs::write(&path, synthetic_save_image(987)).expect("simular outra gravação completa");
+        let before = fs::read(&path).expect("ler imagem externa atual");
+        let player_block = stale
+            .pages
+            .iter()
+            .find(|page| page.page_id == 1)
+            .expect("página Player")
+            .block_id;
+
+        assert!(matches!(
+            session.persist_block(&stale, player_block),
+            Err(SaveDataFileSessionError::SaveData(
+                arkeon_pokeplatinum::SaveDataFileError::SourceSnapshotMismatch
+            ))
+        ));
+        assert_eq!(fs::read(&path).expect("imagem preservada"), before);
     }
 
     #[test]
