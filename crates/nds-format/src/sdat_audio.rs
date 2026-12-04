@@ -1370,7 +1370,7 @@ mod tests {
             commands.extend_from_slice(&[0x3C, 0x7F, 0x01]);
         }
         commands.extend_from_slice(&[
-            0x80, 0x01, // espera um tick depois das primeiras 16 notas
+            0x80, 0x05, // espera cinco ticks, depois do gate mínimo PSG
             0x3C, 0x7F, 0x01, // a 17ª nota começa quando os canais são liberados
             0xFF,
         ]);
@@ -1391,12 +1391,33 @@ mod tests {
             .iter()
             .find_map(|event| event.note_end_frame())
             .unwrap();
-        assert!(first_key_off > 1);
-        let mut until_release = vec![0.0; (first_key_off as usize - 1) * 2];
+        let effective_key_off = first_key_off.max(1_638);
+        let later_note_start = frame_timeline
+            .events()
+            .iter()
+            .zip(timeline.events())
+            .filter_map(|(frame, event)| {
+                matches!(event, crate::SseqTimelineEvent::Note { .. }).then_some(frame.frame())
+            })
+            .nth(16)
+            .unwrap();
+        assert!(later_note_start > effective_key_off);
+
+        let frames_until_gate = effective_key_off as usize - player.current_frame() as usize;
+        let mut until_release = vec![0.0; frames_until_gate * 2];
         player.render(&mut until_release).unwrap();
-        assert_eq!(player.current_frame(), first_key_off);
+        assert_eq!(player.current_frame(), effective_key_off);
         assert_eq!(player.occupied_channel_count(), 16);
 
+        let mut released_frame = [0.0; 2];
+        player.render(&mut released_frame).unwrap();
+        assert_eq!(player.active_voice_count(), 0);
+        assert_eq!(player.occupied_channel_count(), 0);
+        assert_eq!(player.active_channel_mask(), 0);
+
+        let frames_until_next_note = later_note_start as usize - player.current_frame() as usize;
+        let mut gap = vec![0.0; frames_until_next_note * 2];
+        player.render(&mut gap).unwrap();
         let mut next_frame = [0.0; 2];
         player.render(&mut next_frame).unwrap();
         assert_eq!(player.active_voice_count(), 1);
