@@ -268,6 +268,15 @@ pub enum NativeSaveDataPageError {
         /// Comprimento mínimo exigido pelo layout upstream.
         required: usize,
     },
+    /// A faixa global de variáveis fornecida pelo layout não é válida.
+    VarsFlagsVariableOutOfRange {
+        /// Identificador solicitado.
+        variable_id: u16,
+        /// Primeiro identificador aceito.
+        vars_start: u16,
+        /// Limite exclusivo da faixa aceita.
+        vars_end: u16,
+    },
 }
 
 /// Ponte ABI com as funções nativas de SaveData, Party e Pokemon.
@@ -554,6 +563,15 @@ pub mod native_ffi {
                 Err(VarsFlagsViewError::PageTooShort { actual, required }) => {
                     Err(NativeSaveDataPageError::VarsFlagsPageTooShort { actual, required })
                 }
+                Err(VarsFlagsViewError::VariableOutOfRange {
+                    variable_id,
+                    vars_start,
+                    vars_end,
+                }) => Err(NativeSaveDataPageError::VarsFlagsVariableOutOfRange {
+                    variable_id,
+                    vars_start,
+                    vars_end,
+                }),
             }
         }
 
