@@ -1830,13 +1830,14 @@ mod tests {
         use std::ffi::c_void;
         use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
-        use super::SizeContestPokemonField as Field;
         use super::SizeContestPartyApi;
-        use super::native_ffi::{NativeSizeContestPartyApi, SaveDataRef, SizeContestNativeFunctions};
+        use super::SizeContestPokemonField as Field;
+        use super::native_ffi::{
+            NativeSizeContestPartyApi, SaveDataRef, SizeContestNativeFunctions,
+        };
 
         static PARTY_POINTER: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-        static EXPECTED_POKEMON_POINTER: AtomicPtr<c_void> =
-            AtomicPtr::new(std::ptr::null_mut());
+        static EXPECTED_POKEMON_POINTER: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
         static WRONG_POKEMON_POINTER: AtomicBool = AtomicBool::new(false);
 
         unsafe extern "C" fn save_data_get_party(_: *mut c_void) -> *mut c_void {
@@ -1888,10 +1889,9 @@ mod tests {
             pokemon_get_value,
         );
         let mut save_data_storage = 0_u32;
-        let save_data = unsafe {
-            SaveDataRef::from_raw(std::ptr::from_mut(&mut save_data_storage).cast())
-        }
-        .expect("SaveData sentinela alinhado");
+        let save_data =
+            unsafe { SaveDataRef::from_raw(std::ptr::from_mut(&mut save_data_storage).cast()) }
+                .expect("SaveData sentinela alinhado");
         let mut native_api =
             unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
                 .expect("Party real do fixture resolvida");
