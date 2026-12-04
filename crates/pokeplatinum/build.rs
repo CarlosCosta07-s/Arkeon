@@ -1101,6 +1101,32 @@ fn write_upstream_size_contest_box_accessors(
              Pokemon *mon = (Pokemon *)pokemon;\n\
              return Arkeon_BoxPokemon_GetValue(&mon->box, (enum PokemonDataParam)param, dest);\n\
          }\n\n\
+         static void Arkeon_InitializeContestTestPokemon(Pokemon *mon, u32 personality)
+         {
+             *mon = (Pokemon){ 0 };
+             mon->box.personality = personality;
+             PokemonDataBlockA *block_a = (PokemonDataBlockA *)BoxPokemon_GetDataBlock(&mon->box, personality, DATA_BLOCK_A);
+             PokemonDataBlockB *block_b = (PokemonDataBlockB *)BoxPokemon_GetDataBlock(&mon->box, personality, DATA_BLOCK_B);
+             block_a->species = 25;
+             block_b->hpIV = 1;
+             block_b->atkIV = 2;
+             block_b->defIV = 3;
+             block_b->speedIV = 4;
+             block_b->spAtkIV = 5;
+             block_b->spDefIV = 6;
+             mon->box.checksum = Pokemon_GetDataChecksum(mon->box.dataBlocks, sizeof(PokemonDataBlock) * 4);
+             Pokemon_EncryptData(mon->box.dataBlocks, sizeof(PokemonDataBlock) * 4, mon->box.checksum);
+         }
+
+         int Arkeon_Pokeplatinum_InitializeSizeContestPokemon(void *pokemon, u32 personality)
+         {
+             if (pokemon == NULL) {
+                 return 0;
+             }
+             Arkeon_InitializeContestTestPokemon((Pokemon *)pokemon, personality);
+             return 1;
+         }
+
          int Arkeon_Pokeplatinum_TestBoxPokemonContestFields(u32 personality, u32 *values)\n\
          {\n\
              if (values == NULL) {\n\
