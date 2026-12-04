@@ -936,6 +936,203 @@ fn write_upstream_party_accessors(source_path: &Path, out_dir: &Path) -> Result<
     Ok(())
 }
 
+
+fn extract_c_switch_case(function_source: &str, label: &str) -> Result<String, String> {
+    let expected = if label == "default" {
+        "default:".to_owned()
+    } else {
+        format!("case {label}:")
+    };
+    if !function_source.contains("switch (param)") {
+        return Err("switch (param) não encontrado no getter BoxPokemon upstream".to_owned());
+    }
+
+    let lines: Vec<_> = function_source.lines().collect();
+    let matches: Vec<_> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| (line.trim() == expected).then_some(index))
+        .collect();
+    if matches.len() != 1 {
+        return Err(format!(
+            "arm {expected} deveria aparecer uma vez no getter upstream; encontrados {}",
+            matches.len()
+        ));
+    }
+
+    let start = matches[0];
+    let end = (start + 1..lines.len())
+        .find(|index| {
+            let candidate = lines[*index].trim();
+            candidate == "default:"
+                || (candidate.starts_with("case ") && candidate.ends_with(':'))
+        })
+        .unwrap_or(lines.len());
+    Ok(lines[start..end].join("\n").trim().to_owned())
+}
+
+fn write_upstream_size_contest_box_accessors(
+    pokemon_source_path: &Path,
+    math_source_path: &Path,
+    math_header_path: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let pokemon_source = fs::read_to_string(pokemon_source_path).map_err(|error| {
+        format!("não foi possível ler {}: {error}", pokemon_source_path.display())
+    })?;
+    let math_source = fs::read_to_string(math_source_path).map_err(|error| {
+        format!("não foi possível ler {}: {error}", math_source_path.display())
+    })?;
+    let math_header = fs::read_to_string(math_header_path).map_err(|error| {
+        format!("não foi possível ler {}: {error}", math_header_path.display())
+    })?;
+    if pokemon_source.len() > 2 * 1024 * 1024 || math_source.len() > 512 * 1024 {
+        return Err("fontes upstream excedem o limite do extrator BoxPokemon".to_owned());
+    }
+
+    let block_enum = extract_c_function(&pokemon_source, "enum PokemonDataBlockID")?;
+    let shuffle_macro = extract_c_macro(&pokemon_source, "DATA_BLOCK_SHUFFLE_CASE")?;
+    let lcrng_multiplier = extract_c_macro(&math_header, "LCRNG_MULTIPLIER")?;
+    let lcrng_increment = extract_c_macro(&math_header, "LCRNG_INCREMENT")?;
+
+    let pokemon_helpers = [
+        "static void Pokemon_EncryptData(void *data, u32 bytes, u32 seed)",
+        "static void Pokemon_DecryptData(void *data, u32 bytes, u32 seed)",
+        "static u16 Pokemon_GetDataChecksum(void *data, u32 bytes)",
+        "static void *BoxPokemon_GetDataBlock(BoxPokemon *boxMon, u32 personality, enum PokemonDataBlockID dataBlockID)",
+    ];
+    let math_helpers = [
+        "static u16 LCRNG_NextFrom(u32 *seed)",
+        "void EncodeData(void *data, u32 size, u32 seed)",
+        "void DecodeData(void *data, u32 size, u32 seed)",
+    ];
+
+    let internal = extract_c_function(
+        &pokemon_source,
+        "static u32 BoxPokemon_GetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam param, void *dest)",
+    )?;
+    let required_cases = [
+        "MON_DATA_PERSONALITY",
+        "MON_DATA_SPECIES",
+        "MON_DATA_HP_IV",
+        "MON_DATA_ATK_IV",
+        "MON_DATA_DEF_IV",
+        "MON_DATA_SPEED_IV",
+        "MON_DATA_SPATK_IV",
+        "MON_DATA_SPDEF_IV",
+    ];
+    let mut selected_cases = Vec::new();
+    selected_cases.push(extract_c_switch_case(&internal, "default")?);
+    for case_name in required_cases {
+        selected_cases.push(extract_c_switch_case(&internal, case_name)?);
+    }
+
+    let mut box_get_value = extract_c_function(
+        &pokemon_source,
+        "u32 BoxPokemon_GetValue(BoxPokemon *boxMon, enum PokemonDataParam param, void *dest)",
+    )?;
+    const ORIGINAL_INTERNAL_CALL: &str = "BoxPokemon_GetDataInternal(boxMon, param, dest)";
+    if box_get_value.matches(ORIGINAL_INTERNAL_CALL).count() != 1 {
+        return Err("BoxPokemon_GetValue não contém exatamente uma chamada ao getter interno esperado".to_owned());
+    }
+    box_get_value = box_get_value
+        .replace(
+            "u32 BoxPokemon_GetValue(",
+            "static u32 Arkeon_BoxPokemon_GetValue(",
+        )
+        .replace(
+            ORIGINAL_INTERNAL_CALL,
+            "Arkeon_BoxPokemon_GetDataInternal(boxMon, param)",
+        );
+
+    let mut generated = String::from(
+        "/* Adaptador derivado de pret/pokeplatinum na revisão fixada. */\n\
+         #include <nitro.h>\n\
+         #include \"party.h\"\n\
+         #include \"generated/pokemon_data_params.h\"\n\n",
+    );
+    generated.push_str(&lcrng_multiplier);
+    generated.push('\n');
+    generated.push_str(&lcrng_increment);
+    generated.push_str("\n\n");
+    generated.push_str(&block_enum);
+    generated.push_str(";\n\n");
+    generated.push_str(&shuffle_macro);
+    generated.push_str("\n\n");
+
+    for signature in math_helpers {
+        generated.push_str(&extract_c_function(&math_source, signature)?);
+        generated.push_str("\n\n");
+    }
+    for signature in &pokemon_helpers {
+        generated.push_str(&extract_c_function(&pokemon_source, signature)?);
+        generated.push_str("\n\n");
+    }
+
+    generated.push_str(
+        "static u32 Arkeon_BoxPokemon_GetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam param)\n\
+         {\n\
+             u32 result = 0;\n\
+             PokemonDataBlockA *monDataBlockA = BoxPokemon_GetDataBlock(boxMon, boxMon->personality, DATA_BLOCK_A);\n\
+             PokemonDataBlockB *monDataBlockB = BoxPokemon_GetDataBlock(boxMon, boxMon->personality, DATA_BLOCK_B);\n\
+             switch (param) {\n",
+    );
+    for selected_case in selected_cases {
+        generated.push_str(&selected_case);
+        generated.push('\n');
+    }
+    generated.push_str(
+        "    }\n\
+             return result;\n\
+         }\n\n",
+    );
+    generated.push_str(&box_get_value);
+    generated.push_str("\n\n");
+    generated.push_str(
+        "u32 Arkeon_Pokeplatinum_BoxPokemonGetValue(void *pokemon, int param, void *dest)\n\
+         {\n\
+             Pokemon *mon = (Pokemon *)pokemon;\n\
+             return Arkeon_BoxPokemon_GetValue(&mon->box, (enum PokemonDataParam)param, dest);\n\
+         }\n\n\
+         int Arkeon_Pokeplatinum_TestBoxPokemonContestFields(u32 personality, u32 *values)\n\
+         {\n\
+             if (values == NULL) {\n\
+                 return 0;\n\
+             }\n\
+             Pokemon mon = { 0 };\n\
+             mon.box.personality = personality;\n\
+             PokemonDataBlockA *block_a = (PokemonDataBlockA *)BoxPokemon_GetDataBlock(&mon.box, personality, DATA_BLOCK_A);\n\
+             PokemonDataBlockB *block_b = (PokemonDataBlockB *)BoxPokemon_GetDataBlock(&mon.box, personality, DATA_BLOCK_B);\n\
+             block_a->species = 25;\n\
+             block_b->hpIV = 1;\n\
+             block_b->atkIV = 2;\n\
+             block_b->defIV = 3;\n\
+             block_b->speedIV = 4;\n\
+             block_b->spAtkIV = 5;\n\
+             block_b->spDefIV = 6;\n\
+             mon.box.checksum = Pokemon_GetDataChecksum(mon.box.dataBlocks, sizeof(PokemonDataBlock) * 4);\n\
+             Pokemon_EncryptData(mon.box.dataBlocks, sizeof(PokemonDataBlock) * 4, mon.box.checksum);\n\
+             values[0] = Arkeon_BoxPokemon_GetValue(&mon.box, MON_DATA_PERSONALITY, NULL);\n\
+             values[1] = Arkeon_BoxPokemon_GetValue(&mon.box, MON_DATA_SPECIES, NULL);\n\
+             values[2] = Arkeon_BoxPokemon_GetValue(&mon.box, MON_DATA_HP_IV, NULL);\n\
+             values[3] = Arkeon_BoxPokemon_GetValue(&mon.box, MON_DATA_ATK_IV, NULL);\n\
+             values[4] = Arkeon_BoxPokemon_GetValue(&mon.box, MON_DATA_DEF_IV, NULL);\n\
+             values[5] = Arkeon_BoxPokemon_GetValue(&mon.box, MON_DATA_SPEED_IV, NULL);\n\
+             values[6] = Arkeon_BoxPokemon_GetValue(&mon.box, MON_DATA_SPATK_IV, NULL);\n\
+             values[7] = Arkeon_BoxPokemon_GetValue(&mon.box, MON_DATA_SPDEF_IV, NULL);\n\
+             values[8] = mon.box.checksumFailed;\n\
+             values[9] = mon.box.boxDecrypted;\n\
+             return 1;\n\
+         }\n",
+    );
+
+    fs::create_dir_all(out_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
+    fs::write(out_dir.join("size_contest_box_accessors.c"), generated)
+        .map_err(|error| format!("não foi possível gerar acessor BoxPokemon: {error}"))?;
+    Ok(())
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR deve estar definido"),
@@ -962,6 +1159,9 @@ fn main() {
         upstream_include_dir.join("constants/savedata/vars_flags.h"),
         upstream_source_dir.join("coins.c"),
         upstream_source_dir.join("party.c"),
+        upstream_source_dir.join("pokemon.c"),
+        upstream_source_dir.join("math_util.c"),
+        upstream_include_dir.join("math_util.h"),
         upstream_include_dir.join("party.h"),
         upstream_include_dir.join("struct_defs/pokemon.h"),
         upstream_include_dir.join("struct_defs/seal_case.h"),
@@ -1044,6 +1244,13 @@ fn main() {
     write_upstream_party_accessors(&upstream_source_dir.join("party.c"), &out_dir).unwrap_or_else(
         |error| panic!("acessores Party upstream não puderam ser extraídos: {error}"),
     );
+    write_upstream_size_contest_box_accessors(
+        &upstream_source_dir.join("pokemon.c"),
+        &upstream_source_dir.join("math_util.c"),
+        &upstream_include_dir.join("math_util.h"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("acessor BoxPokemon upstream não pôde ser extraído: {error}"));
     write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
     for (source, header, enum_name, guard) in [
@@ -1091,6 +1298,9 @@ fn main() {
 
     println!("cargo:rerun-if-changed=src/coins_upstream.c");
     println!("cargo:rerun-if-changed=src/party_upstream.c");
+    println!("cargo:rerun-if-changed={}", upstream_source_dir.join("pokemon.c").display());
+    println!("cargo:rerun-if-changed={}", upstream_source_dir.join("math_util.c").display());
+    println!("cargo:rerun-if-changed={}", upstream_include_dir.join("math_util.h").display());
     println!(
         "cargo:rerun-if-changed={}",
         upstream_source_dir.join("party.c").display()
