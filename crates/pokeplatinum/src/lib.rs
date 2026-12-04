@@ -3645,7 +3645,7 @@ mod upstream_extra_save_table_tests {
             loaded
                 .payload
                 .as_deref()
-                .map(|bytes| read_u32_from_payload(bytes)),
+                .map(read_u32_from_payload),
             Some(staged.new_key)
         );
         assert_eq!(loaded.report.key_state, staged.key_state);
