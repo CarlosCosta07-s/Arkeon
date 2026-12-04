@@ -928,8 +928,7 @@ mod tests {
     fn infinite_loop_is_stopped_by_the_global_command_budget() {
         let bytes = make_sseq(&[
             0xD4, 0x00, // infinite loop
-            0x3C, 0x64, 0x01,
-            0xFC,
+            0x3C, 0x64, 0x01, 0xFC,
         ]);
         let sequence = SseqFile::parse(&bytes).expect("SSEQ sintético válido");
         let result = SseqTimeline::run(
@@ -961,10 +960,7 @@ mod tests {
 
         assert_eq!(
             result,
-            Err(SseqTimelineError::LoopStackLimitExceeded {
-                track: 0,
-                limit: 0,
-            })
+            Err(SseqTimelineError::LoopStackLimitExceeded { track: 0, limit: 0 })
         );
     }
 
