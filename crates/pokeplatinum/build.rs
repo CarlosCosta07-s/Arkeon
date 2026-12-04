@@ -2185,11 +2185,26 @@ fn main() {
             "ARKEON_GENERATED_MOVE_CLASSES_H",
         ),
         ("moves.txt", "moves.h", "Move", "ARKEON_GENERATED_MOVES_H"),
-        ("pokemon_contest_types.txt", "pokemon_contest_types.h", "PokemonContestType", "ARKEON_GENERATED_POKEMON_CONTEST_TYPES_H"),
+        (
+            "pokemon_contest_types.txt",
+            "pokemon_contest_types.h",
+            "PokemonContestType",
+            "ARKEON_GENERATED_POKEMON_CONTEST_TYPES_H",
+        ),
         ("goods.txt", "goods.h", "Good", "ARKEON_GENERATED_GOODS_H"),
-        ("sphere_types.txt", "sphere_types.h", "SphereType", "ARKEON_GENERATED_SPHERE_TYPES_H"),
+        (
+            "sphere_types.txt",
+            "sphere_types.h",
+            "SphereType",
+            "ARKEON_GENERATED_SPHERE_TYPES_H",
+        ),
         ("traps.txt", "traps.h", "Trap", "ARKEON_GENERATED_TRAPS_H"),
-        ("pokemon_contest_ranks.txt", "pokemon_contest_ranks.h", "PokemonContestRank", "ARKEON_GENERATED_POKEMON_CONTEST_RANKS_H"),
+        (
+            "pokemon_contest_ranks.txt",
+            "pokemon_contest_ranks.h",
+            "PokemonContestRank",
+            "ARKEON_GENERATED_POKEMON_CONTEST_RANKS_H",
+        ),
     ] {
         write_c_enum_header(
             &upstream_root.join("generated").join(source),
