@@ -45,6 +45,9 @@ typedef struct NNSG3dResTex NNSG3dResTex;
 typedef struct NNSG3dResFileHeader NNSG3dResFileHeader;
 typedef struct NNSG3dResMdl NNSG3dResMdl;
 typedef struct NNSG3dResMdlSet NNSG3dResMdlSet;
+typedef struct NNSG3dAnmObj NNSG3dAnmObj;
+typedef struct NNSG2dScreenData NNSG2dScreenData;
+typedef struct NNSG2dAnimBankData NNSG2dAnimBankData;
 
 /*
  * Parse-only storage placeholder for an NNS render object embedded in the
