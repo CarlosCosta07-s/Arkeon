@@ -162,6 +162,29 @@ pub fn calc_multiplier_from_size_factor(size_factor: u16) -> u64 {
     base.wrapping_add(offset / divisor)
 }
 
+/// Calcula a medida em milímetros a partir da altura da Pokédex e do fator.
+///
+/// A altura recebida usa a unidade armazenada pela tabela da Pokédex. O
+/// resultado reproduz `height * size_multiplier / 10`, com produto intermediário
+/// de 64 bits e conversão final para u32 como no código original.
+#[must_use]
+pub fn calc_millimeter_size(pokedex_height: u32, size_factor: u16) -> u32 {
+    let size_multiplier = calc_multiplier_from_size_factor(size_factor);
+    let millimeter_size = (u64::from(pokedex_height) * size_multiplier) / 10;
+
+    millimeter_size as u32
+}
+
+/// Converte milímetros em décimos de polegada, com o arredondamento do jogo.
+///
+/// A multiplicação e a soma usam wrap-around u32 para preservar a semântica
+/// inteira da macro `MM_TO_TENTH_OF_INCH`.
+#[must_use]
+pub fn millimeters_to_tenth_of_inches(length_mm: u32) -> u32 {
+    let scaled = length_mm.wrapping_mul(1_000) / 254;
+    scaled.wrapping_add(5) / 10
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -267,6 +290,21 @@ mod tests {
                 "fator {size_factor}"
             );
         }
+    }
+
+    #[test]
+    fn millimeter_size_preserves_the_pokedex_height_scale_and_u64_product() {
+        assert_eq!(super::calc_millimeter_size(17, 0), 493);
+        assert_eq!(super::calc_millimeter_size(17, 32_710), 1_700);
+        assert_eq!(super::calc_millimeter_size(17, u16::MAX), 2_932);
+    }
+
+    #[test]
+    fn inch_conversion_matches_the_games_tenth_inch_rounding() {
+        assert_eq!(super::millimeters_to_tenth_of_inches(0), 0);
+        assert_eq!(super::millimeters_to_tenth_of_inches(25), 10);
+        assert_eq!(super::millimeters_to_tenth_of_inches(254), 100);
+        assert_eq!(super::millimeters_to_tenth_of_inches(1_700), 669);
     }
 
     #[test]
