@@ -1564,9 +1564,8 @@ mod tests {
     fn native_party_api_rejects_null_save_data_and_null_party() {
         use std::ffi::c_void;
 
-        use super::native_ffi::{
-            NativePartyApiError, NativeSizeContestPartyApi, SizeContestNativeFunctions,
-        };
+        use super::NativePartyApiError;
+        use super::native_ffi::{NativeSizeContestPartyApi, SizeContestNativeFunctions};
 
         unsafe extern "C" fn null_party(_: *mut c_void) -> *mut c_void {
             std::ptr::null_mut()
