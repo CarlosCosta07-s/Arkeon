@@ -8,6 +8,48 @@ use std::path::{Path, PathBuf};
 const PINNED_UPSTREAM_REVISION: &str = "79f40c44924565dc1e88a498db9728f633dabe01";
 const PINNED_UPSTREAM_REPOSITORY: &str = "pret/pokeplatinum";
 
+const SAVE_TABLE_SIZE_SOURCES: [(&str, &str); 38] = [
+    ("SystemData_SaveSize", "system_data.c"),
+    ("Player_SaveSize", "save_player.c"),
+    ("Party_SaveSize", "party.c"),
+    ("Bag_SaveSize", "bag.c"),
+    ("VarsFlags_SaveSize", "vars_flags.c"),
+    ("Poketch_SaveSize", "poketch.c"),
+    ("FieldOverworldState_Size", "field_overworld_state.c"),
+    ("Pokedex_SaveSize", "pokedex.c"),
+    ("Daycare_SaveSize", "daycare_save.c"),
+    ("PalPad_SaveSize", "pal_pad.c"),
+    ("MiscSaveBlock_SaveSize", "savedata_misc.c"),
+    ("FieldOverworldSave_Size", "field_overworld_state.c"),
+    ("Underground_SaveSize", "underground.c"),
+    ("BattleRegulation_SaveSize", "battle_regulation.c"),
+    ("ImageClips_SaveSize", "unk_020298BC.c"),
+    ("Mailbox_SaveSize", "mail.c"),
+    ("PoffinCase_SaveSize", "poffin.c"),
+    ("RecordMixedRNG_SaveSize", "record_mixed_rng.c"),
+    ("Journal_SaveSize", "journal.c"),
+    ("TrainerCaseSaveData_Size", "trainer_case_save_data.c"),
+    ("GameRecords_SaveSize", "game_records.c"),
+    ("SealCase_SaveSize", "ball_seal_info.c"),
+    ("ChatotCry_SaveSize", "chatot_cry.c"),
+    ("BattleFrontierSave_Size", "battle_frontier_save.c"),
+    ("Ribbons_SaveSize", "ribbon_save_data.c"),
+    ("SpecialEncounter_SaveSize", "special_encounter.c"),
+    ("GlobalTrade_SaveSize", "global_trade.c"),
+    ("TVBroadcast_SaveSize", "unk_0202E2CC.c"),
+    ("Rankings_SaveSize", "rankings.c"),
+    ("WiFiList_SaveSize", "wifi_list.c"),
+    ("WiFiHistory_SaveSize", "wifi_history_save_data.c"),
+    ("MysteryGift_SaveSize", "mystery_gift.c"),
+    ("MigratedPokemon_SaveSize", "pal_park_transfers.c"),
+    ("LinkContestRecords_SaveSize", "link_contest_records.c"),
+    ("UnlockedEasyChatWords_SaveSize", "easy_chat_words.c"),
+    ("Email_SaveSize", "unk_02030CE8.c"),
+    ("WiFiPlazaQuestion_SaveSize", "wifi_plaza_question_data.c"),
+    ("PCBoxes_SaveSize", "pc_boxes.c"),
+];
+
+
 #[derive(Debug)]
 struct LinkerSection {
     name: String,
@@ -911,6 +953,297 @@ fn extract_c_function(source: &str, signature: &str) -> Result<String, String> {
     Err(format!("fim de arquivo antes do fechamento de {signature}"))
 }
 
+fn extract_c_function_named(source: &str, name: &str) -> Result<String, String> {
+    let marker = format!("{name}(");
+    let mut definitions = Vec::new();
+
+    for (index, _) in source.match_indices(&marker) {
+        let open = index + name.len();
+        let mut depth = 0_i32;
+        let mut close = None;
+        for (offset, byte) in source.as_bytes()[open..].iter().copied().enumerate() {
+            match byte {
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(open + offset);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else {
+            continue;
+        };
+        let mut after = close + 1;
+        while source
+            .as_bytes()
+            .get(after)
+            .is_some_and(u8::is_ascii_whitespace)
+        {
+            after += 1;
+        }
+        if source.as_bytes().get(after) != Some(&b'{') {
+            continue;
+        }
+
+        let start = source[..index]
+            .rfind('\n')
+            .map_or(0, |line_start| line_start + 1);
+        let signature = source[start..=close].trim();
+        definitions.push(extract_c_function(source, signature)?);
+    }
+
+    if definitions.len() != 1 {
+        return Err(format!(
+            "definição de {name} deveria aparecer uma vez no upstream; encontradas {}",
+            definitions.len()
+        ));
+    }
+    Ok(definitions.remove(0))
+}
+
+fn parse_c_enum_values(source: &str, enum_name: &str) -> Result<BTreeMap<String, u32>, String> {
+    let marker = format!("enum {enum_name}");
+    let enum_start = source
+        .find(&marker)
+        .ok_or_else(|| format!("enum {enum_name} não encontrado"))?;
+    let open = enum_start
+        + source[enum_start..]
+            .find('{')
+            .ok_or_else(|| format!("enum {enum_name} sem abertura"))?
+        ;
+    let close = open
+        + source[open..]
+            .find('}')
+            .ok_or_else(|| format!("enum {enum_name} sem fechamento"))?;
+    let mut values = BTreeMap::new();
+    let mut next = 0_u32;
+
+    for raw in source[open + 1..close].split(',') {
+        let line = raw.split("//").next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (name, value) = match line.split_once('=') {
+            Some((name, value)) => (
+                name.trim(),
+                parse_enum_integer(value)
+                    .ok_or_else(|| format!("valor inválido para {name} no enum {enum_name}"))?,
+            ),
+            None => (line, next),
+        };
+        if name.is_empty() || values.insert(name.to_owned(), value).is_some() {
+            return Err(format!("membro vazio/duplicado no enum {enum_name}"));
+        }
+        next = value
+            .checked_add(1)
+            .ok_or_else(|| format!("enum {enum_name} excede u32"))?;
+    }
+    Ok(values)
+}
+
+fn parse_save_table_rows(source: &str) -> Result<Vec<(String, String, String)>, String> {
+    const MARKER: &str = "const SaveTableEntry gSaveTable[] =";
+    let declaration = source
+        .find(MARKER)
+        .ok_or_else(|| "gSaveTable não encontrado em savedata/save_table.c".to_owned())?;
+    let open = declaration
+        + source[declaration..]
+            .find('{')
+            .ok_or_else(|| "gSaveTable sem abertura".to_owned())?
+        ;
+    let close = open
+        + source[open..]
+            .find("};")
+            .ok_or_else(|| "gSaveTable sem fechamento".to_owned())?;
+    let mut rows = Vec::new();
+
+    for raw_line in source[open + 1..close].lines() {
+        let line = raw_line.trim();
+        if !line.starts_with('{') {
+            continue;
+        }
+        let body = line
+            .strip_prefix('{')
+            .and_then(|value| value.strip_suffix("},"))
+            .ok_or_else(|| format!("linha gSaveTable inválida: {line}"))?;
+        let fields: Vec<_> = body.split(',').map(str::trim).collect();
+        if fields.len() != 4 {
+            return Err(format!(
+                "entrada gSaveTable deveria ter quatro campos: {line}"
+            ));
+        }
+        let size_function = fields[2]
+            .rsplit(')')
+            .next()
+            .unwrap_or("")
+            .trim();
+        if size_function.is_empty() {
+            return Err(format!("sizeFunc ausente em gSaveTable: {line}"));
+        }
+        rows.push((
+            fields[0].to_owned(),
+            fields[1].to_owned(),
+            size_function.to_owned(),
+        ));
+    }
+    Ok(rows)
+}
+
+fn write_upstream_save_table_size_probe(
+    save_table_source_path: &Path,
+    save_table_header_path: &Path,
+    savedata_constants_header_path: &Path,
+    source_dir: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let save_table_source = fs::read_to_string(save_table_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            save_table_source_path.display()
+        )
+    })?;
+    let save_table_header = fs::read_to_string(save_table_header_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            save_table_header_path.display()
+        )
+    })?;
+    let savedata_constants = fs::read_to_string(savedata_constants_header_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            savedata_constants_header_path.display()
+        )
+    })?;
+    if save_table_source.len() > 128 * 1024
+        || save_table_header.len() > 32 * 1024
+        || savedata_constants.len() > 32 * 1024
+    {
+        return Err("fontes SaveTable excedem o limite de auditoria".to_owned());
+    }
+
+    let entry_ids = parse_c_enum_values(&save_table_header, "SaveTableEntryID")?;
+    let block_ids = parse_c_enum_values(&save_table_header, "SaveBlockID")?;
+    let save_constants = parse_c_enum_values(&savedata_constants, "SaveSectorID")?;
+    let _ = save_constants;
+
+    let expected_count = *entry_ids
+        .get("SAVE_TABLE_ENTRY_MAX")
+        .ok_or_else(|| "SAVE_TABLE_ENTRY_MAX ausente".to_owned())? as usize;
+    let block_count = *block_ids
+        .get("SAVE_BLOCK_ID_MAX")
+        .ok_or_else(|| "SAVE_BLOCK_ID_MAX ausente".to_owned())?;
+    if expected_count != SAVE_TABLE_SIZE_SOURCES.len() {
+        return Err(format!(
+            "SAVE_TABLE_ENTRY_MAX mudou: upstream {expected_count}, probe {}",
+            SAVE_TABLE_SIZE_SOURCES.len()
+        ));
+    }
+    if block_count != 2
+        || block_ids.get("SAVE_BLOCK_ID_NORMAL") != Some(&0)
+        || block_ids.get("SAVE_BLOCK_ID_BOXES") != Some(&1)
+    {
+        return Err("enum SaveBlockID mudou em relação aos dois blocos esperados".to_owned());
+    }
+
+    let rows = parse_save_table_rows(&save_table_source)?;
+    if rows.len() != expected_count {
+        return Err(format!(
+            "gSaveTable tem {} entradas, mas SAVE_TABLE_ENTRY_MAX declara {expected_count}",
+            rows.len()
+        ));
+    }
+
+    let mut metadata = Vec::with_capacity(rows.len());
+    for (index, ((data_id_name, block_name, size_function), (expected_function, _))) in rows
+        .iter()
+        .zip(SAVE_TABLE_SIZE_SOURCES)
+        .enumerate()
+    {
+        let data_id = *entry_ids
+            .get(data_id_name)
+            .ok_or_else(|| format!("ID {data_id_name} ausente no enum SaveTableEntryID"))?;
+        if data_id as usize != index {
+            return Err(format!(
+                "gSaveTable[{index}] usa {data_id_name}={data_id}, fora da ordem sequencial"
+            ));
+        }
+        let block_id = *block_ids
+            .get(block_name)
+            .ok_or_else(|| format!("bloco {block_name} ausente no enum SaveBlockID"))?;
+        if size_function != expected_function {
+            return Err(format!(
+                "gSaveTable[{index}] usa {size_function}, esperado {expected_function}"
+            ));
+        }
+        metadata.push((data_id, block_id as u8, size_function.clone()));
+    }
+
+    let mut generated_c = String::from(
+        "/* Tamanhos medidos chamando as sizeFunc originais de pret/pokeplatinum. */\n",
+    );
+    for line in save_table_source.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("#include ") {
+            generated_c.push_str(trimmed);
+            generated_c.push('\n');
+        }
+        if trimmed.starts_with("const SaveTableEntry gSaveTable[]") {
+            break;
+        }
+    }
+    generated_c.push('\n');
+
+    for (function_name, source_name) in SAVE_TABLE_SIZE_SOURCES {
+        let path = source_dir.join(source_name);
+        let source = fs::read_to_string(&path)
+            .map_err(|error| format!("não foi possível ler {}: {error}", path.display()))?;
+        if source.len() > 512 * 1024 {
+            return Err(format!("fonte {} excede o limite de auditoria", path.display()));
+        }
+        println!("cargo:rerun-if-changed={}", path.display());
+        generated_c.push_str(&extract_c_function_named(&source, function_name)?);
+        generated_c.push_str("\n\n");
+    }
+
+    generated_c.push_str("void Arkeon_SaveTable_RawSizes(size_t *values)\n{\n");
+    generated_c.push_str("    if (values == NULL) return;\n");
+    for (index, (function_name, _)) in SAVE_TABLE_SIZE_SOURCES.iter().enumerate() {
+        generated_c.push_str(&format!(
+            "    values[{index}] = (size_t){function_name}();\n"
+        ));
+    }
+    generated_c.push_str("}\n");
+
+    let mut generated_rust = String::from(
+        "pub(crate) const UPSTREAM_SAVE_TABLE_ENTRY_COUNT: usize = 38;\n\
+         pub(crate) const UPSTREAM_SAVE_TABLE_METADATA: [(u32, u8, &str); 38] = [\n",
+    );
+    for (data_id, block_id, function_name) in &metadata {
+        generated_rust.push_str(&format!(
+            "    ({data_id}, {block_id}, {function_name:?}),\n"
+        ));
+    }
+    generated_rust.push_str("];\n");
+
+    fs::create_dir_all(out_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
+    fs::write(out_dir.join("save_table_size_probe.c"), generated_c)
+        .map_err(|error| format!("não foi possível gerar probe SaveTable: {error}"))?;
+    fs::write(out_dir.join("save_table_manifest.rs"), generated_rust)
+        .map_err(|error| format!("não foi possível gerar manifesto SaveTable: {error}"))?;
+
+    println!(
+        "cargo:warning=SaveTable Platinum validada: {} entradas em {} blocos; sizeFunc originais compiladas",
+        metadata.len(),
+        block_count
+    );
+    Ok(())
+}
+
 fn write_upstream_party_accessors(source_path: &Path, out_dir: &Path) -> Result<(), String> {
     let source = fs::read_to_string(source_path)
         .map_err(|error| format!("não foi possível ler {}: {error}", source_path.display()))?;
@@ -1583,6 +1916,8 @@ fn main() {
         upstream_source_dir.join("coins.c"),
         upstream_source_dir.join("party.c"),
         upstream_source_dir.join("savedata.c"),
+        upstream_source_dir.join("savedata/save_table.c"),
+        upstream_include_dir.join("constants/savedata/save_table.h"),
         upstream_source_dir.join("pokemon.c"),
         upstream_source_dir.join("unk_0202E2CC.c"),
         upstream_source_dir.join("tv_segment.c"),
@@ -1705,6 +2040,14 @@ fn main() {
         &out_dir,
     )
     .unwrap_or_else(|error| panic!("acessor TV Records upstream não pôde ser extraído: {error}"));
+    write_upstream_save_table_size_probe(
+        &upstream_source_dir.join("savedata/save_table.c"),
+        &upstream_include_dir.join("constants/savedata/save_table.h"),
+        &upstream_include_dir.join("constants/savedata/savedata.h"),
+        &upstream_source_dir,
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("tamanhos reais da SaveTable não puderam ser medidos: {error}"));
     write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
     write_c_enum_header(
@@ -1793,6 +2136,7 @@ fn main() {
         .file("src/party_upstream.c")
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
+        .file(out_dir.join("save_table_size_probe.c"))
         .file("src/nitro_fs_host_layout_probe.c")
         .include("shims")
         .include(&out_dir)
