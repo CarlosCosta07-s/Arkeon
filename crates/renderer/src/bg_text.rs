@@ -107,6 +107,17 @@ pub enum BgError {
     OutputTooSmall,
     /// A paleta tem menos entradas que o necessário.
     PaletteTooSmall,
+    /// Paleta estendida BG só pode ser aplicada ao formato tiled 8bpp.
+    ExtendedPaletteRequires8Bpp,
+    /// Um slot BG estendido precisa de 16 linhas de 256 cores BGR555.
+    ExtendedPaletteTooSmall {
+        /// Quantidade de entradas fornecida.
+        actual: usize,
+    },
+    /// Dimensões do framebuffer excedem a faixa de índices do host.
+    OutputSizeOverflow,
+    /// Não foi possível reservar memória para o framebuffer.
+    AllocationFailed,
 }
 
 impl Display for BgError {
@@ -118,6 +129,15 @@ impl Display for BgError {
             Self::TileOutOfRange { tile } => write!(formatter, "tile {tile} fora do buffer"),
             Self::OutputTooSmall => write!(formatter, "buffer de saída pequeno demais"),
             Self::PaletteTooSmall => write!(formatter, "paleta pequena demais"),
+            Self::ExtendedPaletteRequires8Bpp => {
+                write!(formatter, "paleta estendida BG requer tiles 8bpp")
+            }
+            Self::ExtendedPaletteTooSmall { actual } => write!(
+                formatter,
+                "paleta BG estendida com {actual} entradas; esperado 4096"
+            ),
+            Self::OutputSizeOverflow => write!(formatter, "dimensões BG excedem o limite do host"),
+            Self::AllocationFailed => write!(formatter, "não foi possível reservar o framebuffer BG"),
         }
     }
 }
@@ -183,8 +203,7 @@ impl<'a> TextBg<'a> {
         u16::from_le_bytes([self.map[offset], self.map[offset + 1]])
     }
 
-    /// Pixel da camada na posição de tela `(x, y)`, já com a rolagem aplicada.
-    pub fn pixel(&self, x: u32, y: u32) -> Result<IndexedPixel, BgError> {
+    fn pixel_and_entry(&self, x: u32, y: u32) -> Result<(IndexedPixel, u16), BgError> {
         let (width, height) = self.size.dimensions();
         let wx = (x + u32::from(self.scroll_x)) % width;
         let wy = (y + u32::from(self.scroll_y)) % height;
@@ -220,7 +239,12 @@ impl<'a> TextBg<'a> {
             ColorDepth::Bpp4 => (entry >> 12) as u8,
             ColorDepth::Bpp8 => 0,
         };
-        Ok(IndexedPixel { bank, index })
+        Ok((IndexedPixel { bank, index }, entry))
+    }
+
+    /// Pixel da camada na posição de tela `(x, y)`, já com a rolagem aplicada.
+    pub fn pixel(&self, x: u32, y: u32) -> Result<IndexedPixel, BgError> {
+        self.pixel_and_entry(x, y).map(|(pixel, _entry)| pixel)
     }
 
     /// Renderiza `width` x `height` pixels indexados a partir da origem da tela.
@@ -264,6 +288,54 @@ impl<'a> TextBg<'a> {
                 bgr555_to_rgba(palette[slot])
             })
             .collect())
+    }
+
+    /// Renderiza texto BG 8bpp com um slot de paleta estendida (16 x 256 cores).
+    ///
+    /// O chamador escolhe o slot BG apropriado conforme BGnCNT e o mapeamento
+    /// de paletas do engine. Os bits 12..15 da entrada de mapa escolhem uma
+    /// linha de 256 cores; o índice de tile em si continua sendo 8bpp. Índice
+    /// zero mantém transparência.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se a camada não for 8bpp, o slot tiver menos de 4096
+    /// cores, algum tile não existir ou a saída não puder ser alocada.
+    pub fn render_rgba_with_extended_palette(
+        &self,
+        extended_palette: &[u16],
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<[u8; 4]>, BgError> {
+        if self.depth != ColorDepth::Bpp8 {
+            return Err(BgError::ExtendedPaletteRequires8Bpp);
+        }
+        if extended_palette.len() < 16 * 256 {
+            return Err(BgError::ExtendedPaletteTooSmall {
+                actual: extended_palette.len(),
+            });
+        }
+        let count = usize::try_from(width)
+            .ok()
+            .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+            .ok_or(BgError::OutputSizeOverflow)?;
+        let mut output = Vec::new();
+        output
+            .try_reserve_exact(count)
+            .map_err(|_| BgError::AllocationFailed)?;
+        for y in 0..height {
+            for x in 0..width {
+                let (pixel, entry) = self.pixel_and_entry(x, y)?;
+                if !pixel.is_opaque() {
+                    output.push([0, 0, 0, 0]);
+                } else {
+                    let palette_row = usize::from((entry >> 12) & 0x0F);
+                    let palette_index = palette_row * 256 + usize::from(pixel.index);
+                    output.push(bgr555_to_rgba(extended_palette[palette_index]));
+                }
+            }
+        }
+        Ok(output)
     }
 }
 
@@ -355,6 +427,38 @@ mod tests {
                 bank: 0,
                 index: 200
             }
+        );
+    }
+
+    #[test]
+    fn eight_bpp_text_uses_extended_palette_row_from_map_entry() {
+        let map = map_256(&[(0, 1 | (3 << 12))]);
+        let mut tiles = vec![0_u8; 128];
+        tiles[64] = 7;
+        let bg = TextBg::new(BgSize::S256x256, ColorDepth::Bpp8, &map, &tiles).unwrap();
+
+        let mut palette = vec![0_u16; 16 * 256];
+        palette[3 * 256 + 7] = 0x03E0;
+        palette[7] = 0x001F;
+        let output = bg
+            .render_rgba_with_extended_palette(&palette, 1, 1)
+            .unwrap();
+        assert_eq!(output[0], bgr555_to_rgba(0x03E0));
+    }
+
+    #[test]
+    fn extended_text_palette_requires_8bpp_and_full_slot() {
+        let map = map_256(&[(0, 0)]);
+        let bg4 = TextBg::new(BgSize::S256x256, ColorDepth::Bpp4, &map, &[0; 32]).unwrap();
+        assert_eq!(
+            bg4.render_rgba_with_extended_palette(&[0; 4096], 1, 1),
+            Err(BgError::ExtendedPaletteRequires8Bpp)
+        );
+
+        let bg8 = TextBg::new(BgSize::S256x256, ColorDepth::Bpp8, &map, &[0; 64]).unwrap();
+        assert_eq!(
+            bg8.render_rgba_with_extended_palette(&[0; 256], 1, 1),
+            Err(BgError::ExtendedPaletteTooSmall { actual: 256 })
         );
     }
 
