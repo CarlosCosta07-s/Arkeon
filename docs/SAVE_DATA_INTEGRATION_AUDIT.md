@@ -63,6 +63,16 @@ Valores confirmados nos testes host:
 
 Essa visualização não identifica a página Player no arquivo bruto nem reconstrói setores ou blocos; não deve ser usada diretamente sobre o início de um arquivo .sav. A validação do footer de bloco é um componente separado e só aceita uma fatia que já represente exatamente um bloco lógico reconstruído.
 
+## Página VarsFlags e recorde do concurso de tamanho
+
+A revisão upstream fixada declara `VarsFlags` como dois arrays consecutivos: `u16 vars[NUM_VARS]` e `u8 flags[NUM_FLAGS / 8]`. O recorde do concurso não pertence a `PlayerSave`: `SizeContest_CalcResultForPartyMon` lê `VAR_SIZE_CONTEST_RECORD` por `SystemVars_GetSizeContestRecord`, enquanto `SizeContest_UpdateRecordFromPartyMon` o grava por `SystemVars_SetSizeContestRecord`. Esses acessores usam `VarsFlags_GetVarAddress`, que calcula o índice como `varID - VARS_START`.
+
+O Arkeon agora sincroniza os headers e os enums gerados relevantes da revisão upstream. Durante o build, `crates/pokeplatinum/build.rs` confere a declaração de `VarsFlags`, lê `NUM_FLAGS`, resolve a faixa `VARS_START..VARS_END` e localiza o identificador real `VAR_SIZE_CONTEST_RECORD`. O layout calculado é escrito em `OUT_DIR/size_contest_save_layout.rs`; nenhum ID ou offset é preenchido manualmente.
+
+O módulo Rust `arkeon_pokeplatinum::vars_flags` expõe `vars_flags_layout` e `VarsFlagsView`. A visualização exige uma fatia de pelo menos o tamanho derivado para a página, lê e escreve variáveis de 16 bits em little-endian e rejeita IDs fora da faixa global. `size_contest_record` e `set_size_contest_record` acessam especificamente o mesmo slot usado pelo código original. Os testes cobrem o cálculo do índice/offset, truncamento, leitura e escrita do recorde e preservação dos bytes de flags e de outras áreas.
+
+**Limite importante:** `VarsFlagsView` só trabalha sobre os bytes de uma página VarsFlags que o chamador já tenha isolado corretamente. O Arkeon ainda não localiza essa página no arquivo bruto nem calcula sua posição real em `SaveData`; o leitor precisa reconstruir a tabela de páginas e entregar a fatia correspondente antes que essa API seja usada em uma partida real.
+
 ## Construtor de mapa SaveTable implementado
 
 Foi adicionado `build_save_data_page_map` em Rust. Ele recebe uma lista ordenada de `SaveTableEntrySpec`, contendo o ID da entrada, seu bloco e o tamanho bruto retornado pela respectiva `sizeFunc`. Para cada entrada, reproduz a fórmula observada em `SaveTableEntry_BodySize`:
