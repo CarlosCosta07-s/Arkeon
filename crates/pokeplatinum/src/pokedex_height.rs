@@ -91,10 +91,7 @@ impl<'a> PokedexHeightTableView<'a> {
     ///
     /// O valor mantém a unidade inteira original da tabela; a conversão para
     /// milímetros é feita posteriormente pela fórmula do concurso de tamanho.
-    pub fn height_for_species(
-        &self,
-        species_id: u16,
-    ) -> Result<u32, PokedexHeightTableError> {
+    pub fn height_for_species(&self, species_id: u16) -> Result<u32, PokedexHeightTableError> {
         let index = usize::from(species_id);
         if index >= self.entry_count {
             return Err(PokedexHeightTableError::SpeciesOutOfRange {
