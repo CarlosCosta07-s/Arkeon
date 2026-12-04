@@ -20,7 +20,7 @@ O módulo `arkeon_ds_services::rtc` oferece:
 
 O campo de ano do RTC do DS é relativo a 2000: a data civil Rust guarda o ano completo (por exemplo, 2026), mas o valor entregue ao formato `Date_Encode` é 26 (`0x1A`). Isso acompanha o contrato `RTCDate` de Platinum, que usa anos `00` a `99`; a rotina `Date_EncodeParams` empacota o valor recebido sem somar ou subtrair a época. Referência upstream fixada: [include/inlines.h](https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/include/inlines.h) e [src/rtc.c](https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/src/rtc.c).
 
-O offset UTC é explícito e validado entre -14:00 e +14:00. A plataforma precisa atualizá-lo quando o offset local mudar, por exemplo em uma transição de horário de verão. Isso evita confundir horário UTC com horário local ou presumir que o offset de Belém vale em todas as plataformas.
+O offset UTC é explícito e validado entre -14:00 e +14:00. A plataforma precisa atualizá-lo quando o offset local mudar, por exemplo em uma transição de horário de verão. Isso evita confundir horário UTC com horário local ou presumir que o offset de Belém vale em todas as plataformas. O `GameRuntime` mantém uma única instância opcional de `HostRtcClock`, exposta por `host_rtc_clock()` e configurada com `configure_host_rtc(offset)`. Ela não existe até o adaptador fornecer um offset válido; alterações posteriores atualizam a mesma instância e preservam um relógio fixo de teste.
 
 ## Verificação
 
@@ -38,7 +38,7 @@ Os testes cobrem:
 
 A integração do runtime agora expõe `arkeon_engine::tv_records::evaluate_native_size_contest_and_save_tv_if_larger_with_host_rtc`. Ela compõe a avaliação nativa já existente com o timestamp de `HostRtcClock` e adapta os callbacks de checksum fornecidos pelo host. O contexto C fica em uma variável local válida durante a chamada síncrona de TV Records; não é guardado em estado global nem em ponteiro temporário após o retorno. Os testes da ponte verificam a codificação da data e o encaminhamento de argumentos dos callbacks.
 
-Ainda não existe o serviço RTC/PXI completo, dispatcher ARM7/PXI, integração com o bootstrap real de Platinum, nem ligação automática do offset local à API de fuso horário de cada plataforma. O chamador ainda precisa fornecer um `HostRtcClock` com offset atualizado e callbacks de checksum associados a um `SaveData` inicializado.
+Ainda não existe o serviço RTC/PXI completo, dispatcher ARM7/PXI, integração com o bootstrap real de Platinum, nem ligação automática do offset local à API de fuso horário de cada plataforma. O adaptador ainda precisa obter e atualizar esse offset e construir os callbacks de checksum associados a um `SaveData` inicializado.
 
 A presença deste módulo não significa que o jogo já esteja em boot ou que TV Records tenha sido exercitado com uma sessão real. Os testes da ponte usam contexto sintético e ainda não criam um `FieldSystem` real.
 
