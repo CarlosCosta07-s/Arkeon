@@ -397,7 +397,7 @@ pub fn compose_rgba_with_rasters_and_effects(
 /// Uma máscara que esconde uma camada remove-a antes da escolha do pixel
 /// superior; portanto a camada logo abaixo passa a ser a visível.
 ///
-//// Pixels com alpha zero nas camadas RGBA não participam da pilha.
+/// Pixels com alpha zero nas camadas RGBA não participam da pilha.
 pub fn compose_rgba_with_windows(
     width: u32,
     height: u32,
