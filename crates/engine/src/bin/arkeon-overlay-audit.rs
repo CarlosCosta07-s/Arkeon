@@ -5,7 +5,7 @@
 
 use std::env;
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -84,36 +84,42 @@ fn audit_files(paths: &[PathBuf]) -> Result<AuditReport, String> {
 }
 
 fn read_bounded_text(path: &Path, max_bytes: usize, description: &str) -> Result<String, String> {
+    if path.as_os_str().to_str() == Some("-") {
+        return read_bounded_reader(io::stdin().lock(), max_bytes, "entrada padrão", description);
+    }
+
     let file = File::open(path).map_err(|error| {
         format!(
             "não foi possível abrir {} ({description}): {error}",
             path.display()
         )
     })?;
+    read_bounded_reader(file, max_bytes, &path.display().to_string(), description)
+}
+
+fn read_bounded_reader(
+    reader: impl Read,
+    max_bytes: usize,
+    source: &str,
+    description: &str,
+) -> Result<String, String> {
     let limit = u64::try_from(max_bytes)
         .unwrap_or(u64::MAX)
         .saturating_add(1);
     let mut bytes = Vec::new();
-    file.take(limit).read_to_end(&mut bytes).map_err(|error| {
-        format!(
-            "não foi possível ler {} ({description}): {error}",
-            path.display()
-        )
-    })?;
+    reader
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("não foi possível ler {source} ({description}): {error}"))?;
 
     if bytes.len() > max_bytes {
         return Err(format!(
-            "{} ({description}) excede o limite de {max_bytes} bytes",
-            path.display()
+            "{source} ({description}) excede o limite de {max_bytes} bytes"
         ));
     }
 
-    String::from_utf8(bytes).map_err(|error| {
-        format!(
-            "{} ({description}) não é UTF-8 válido: {error}",
-            path.display()
-        )
-    })
+    String::from_utf8(bytes)
+        .map_err(|error| format!("{source} ({description}) não é UTF-8 válido: {error}"))
 }
 
 fn audit_contents(
@@ -149,7 +155,9 @@ mod tests {
 
     use arkeon_pokeplatinum::overlay_catalog::OverlaySourceCatalog;
 
-    use super::audit_contents;
+    use std::io::Cursor;
+
+    use super::{audit_contents, read_bounded_reader};
 
     fn synthetic_inputs() -> (String, String, String) {
         let catalog = OverlaySourceCatalog::bundled().expect("catálogo versionado válido");
@@ -186,6 +194,30 @@ mod tests {
         let symbols = String::from("arkeon_overlay_audit_fixture T 1000 20\n");
 
         (id_map, manifest, symbols)
+    }
+
+    #[test]
+    fn bounded_reader_accepts_input_at_the_exact_limit() {
+        let text = read_bounded_reader(Cursor::new(b"abc"), 3, "fixture", "teste")
+            .expect("entrada dentro do limite");
+
+        assert_eq!(text, "abc");
+    }
+
+    #[test]
+    fn bounded_reader_rejects_input_over_the_limit() {
+        let error = read_bounded_reader(Cursor::new(b"abcd"), 3, "fixture", "teste")
+            .expect_err("entrada maior que o limite deve ser recusada");
+
+        assert!(error.contains("excede o limite de 3 bytes"));
+    }
+
+    #[test]
+    fn bounded_reader_rejects_non_utf8_input() {
+        let error = read_bounded_reader(Cursor::new([0xFF, 0xFE]), 2, "fixture", "teste")
+            .expect_err("entrada não UTF-8 deve ser recusada");
+
+        assert!(error.contains("não é UTF-8 válido"));
     }
 
     #[test]
