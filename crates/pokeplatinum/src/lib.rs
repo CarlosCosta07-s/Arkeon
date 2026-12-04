@@ -8,6 +8,8 @@ pub mod pokedex_height;
 pub mod size_contest;
 pub mod vars_flags;
 
+include!(concat!(env!("OUT_DIR"), "/save_table_manifest.rs"));
+
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::mem::{align_of, offset_of, size_of};
@@ -948,6 +950,143 @@ pub struct SaveTableEntrySpec {
     pub raw_size: u32,
 }
 
+
+/// Entrada de SaveTable cuja função de tamanho original foi chamada no host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpstreamSaveTableEntry {
+    /// ID definido pelo enum original SaveTableEntryID.
+    pub data_id: u32,
+    /// Bloco definido pelo enum original SaveBlockID.
+    pub block_id: u8,
+    /// Nome da função original sizeFunc.
+    pub size_function: &'static str,
+    /// Tamanho retornado pela sizeFunc original compilada para o host.
+    pub raw_size: u32,
+}
+
+/// Falha ao converter um tamanho retornado pelo upstream para o tipo usado pelo mapa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpstreamSaveTableError {
+    /// Uma sizeFunc retornou um tamanho maior do que o mapa u32 pode representar.
+    SizeDoesNotFitU32 {
+        /// ID da entrada da tabela.
+        data_id: u32,
+        /// Tamanho retornado em size_t.
+        raw_size: usize,
+    },
+}
+
+impl Display for UpstreamSaveTableError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SizeDoesNotFitU32 { data_id, raw_size } => write!(
+                formatter,
+                "sizeFunc da entrada {data_id} retornou {raw_size} bytes, acima de u32"
+            ),
+        }
+    }
+}
+
+impl Error for UpstreamSaveTableError {}
+
+/// Chama as 38 funções sizeFunc originais compiladas para a arquitetura host.
+///
+/// IDs, ordem, blocos e nomes vêm de gSaveTable e dos enums da revisão
+/// fixada de pret/pokeplatinum. Os tamanhos são medidos em execução por C
+/// usando as funções originais, não copiados de uma tabela calculada à mão.
+pub fn upstream_save_table_entries(
+) -> Result<Vec<UpstreamSaveTableEntry>, UpstreamSaveTableError> {
+    let raw_sizes = ffi::save_table_raw_sizes();
+    let mut entries = Vec::with_capacity(UPSTREAM_SAVE_TABLE_ENTRY_COUNT);
+
+    for (index, ((data_id, block_id, size_function), raw_size)) in
+        UPSTREAM_SAVE_TABLE_METADATA.iter().copied().zip(raw_sizes).enumerate()
+    {
+        let raw_size = u32::try_from(raw_size).map_err(|_| {
+            UpstreamSaveTableError::SizeDoesNotFitU32 {
+                data_id: data_id as u32,
+                raw_size,
+            }
+        })?;
+        entries.push(UpstreamSaveTableEntry {
+            data_id: data_id as u32,
+            block_id,
+            size_function,
+            raw_size,
+        });
+        debug_assert_eq!(data_id as usize, index);
+    }
+
+    Ok(entries)
+}
+
+/// Constrói o mapa completo de páginas usando os tamanhos das sizeFunc originais.
+pub fn build_upstream_save_data_page_map(
+) -> Result<SaveDataPageMap, UpstreamSaveDataPageMapError> {
+    let entries = upstream_save_table_entries().map_err(UpstreamSaveDataPageMapError::Size)?;
+    let layout = save_data_layout();
+    let specs: Vec<_> = entries
+        .iter()
+        .map(|entry| SaveTableEntrySpec {
+            data_id: entry.data_id,
+            block_id: entry.block_id,
+            raw_size: entry.raw_size,
+        })
+        .collect();
+
+    let block_id_count = u8::try_from(layout.constants.block_id_max)
+        .map_err(|_| UpstreamSaveDataPageMapError::InvalidConstants)?;
+    let sector_size = u32::try_from(layout.constants.sector_size)
+        .map_err(|_| UpstreamSaveDataPageMapError::InvalidConstants)?;
+    let page_max = u32::try_from(layout.constants.page_max)
+        .map_err(|_| UpstreamSaveDataPageMapError::InvalidConstants)?;
+    let footer_size = u32::try_from(layout.block_footer.size)
+        .map_err(|_| UpstreamSaveDataPageMapError::InvalidConstants)?;
+
+    build_save_data_page_map(
+        &specs,
+        block_id_count,
+        sector_size,
+        page_max,
+        footer_size,
+    )
+    .map_err(UpstreamSaveDataPageMapError::Map)
+}
+
+/// Falhas ao medir a SaveTable real ou calcular seu mapa de páginas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpstreamSaveDataPageMapError {
+    /// Uma função sizeFunc não pôde ser representada.
+    Size(UpstreamSaveTableError),
+    /// Um valor de configuração C medido não cabe no tipo esperado.
+    InvalidConstants,
+    /// O mapa retornou um erro de validação ou capacidade.
+    Map(SaveDataPageMapError),
+}
+
+impl Display for UpstreamSaveDataPageMapError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Size(error) => Display::fmt(error, formatter),
+            Self::InvalidConstants => {
+                formatter.write_str("constantes SaveData medidas fora do intervalo esperado")
+            }
+            Self::Map(error) => Display::fmt(error, formatter),
+        }
+    }
+}
+
+impl Error for UpstreamSaveDataPageMapError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Size(error) => Some(error),
+            Self::Map(error) => Some(error),
+            Self::InvalidConstants => None,
+        }
+    }
+}
+
+
 /// Página com localização relativa ao corpo SaveData em memória.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SaveTablePage {
@@ -1804,6 +1943,7 @@ mod ffi {
         fn Arkeon_PlayerSave_PlayTime_Offset() -> usize;
         fn Arkeon_PlayerSave_TrailingPadding_Offset() -> usize;
         fn Arkeon_SaveData_Layout(values: *mut usize);
+        fn Arkeon_SaveTable_RawSizes(values: *mut usize);
         fn Arkeon_FSFile_ProbeInlineState(
             top: u32,
             bottom: u32,
@@ -1847,6 +1987,16 @@ mod ffi {
         };
 
         results
+    }
+
+    pub(super) fn save_table_raw_sizes() -> [usize; super::UPSTREAM_SAVE_TABLE_ENTRY_COUNT] {
+        let mut values = [0_usize; super::UPSTREAM_SAVE_TABLE_ENTRY_COUNT];
+
+        // SAFETY: o probe C escreve exatamente 38 size_t, um para cada sizeFunc
+        // original validada contra gSaveTable da revisão upstream fixada.
+        unsafe { Arkeon_SaveTable_RawSizes(values.as_mut_ptr()) };
+
+        values
     }
 
     pub(super) fn save_data_layout() -> SaveDataLayoutInfo {
@@ -2647,5 +2797,67 @@ mod tests {
         assert_eq!(coins.balance(), 700);
         assert!(coins.subtract(200));
         assert_eq!(coins.balance(), 500);
+    }
+}
+
+
+#[cfg(test)]
+mod upstream_save_table_tests {
+    use super::{
+        UPSTREAM_SAVE_TABLE_ENTRY_COUNT, build_upstream_save_data_page_map,
+        save_data_layout, save_data_layout_matches_rust, upstream_save_table_entries,
+    };
+
+    #[test]
+    fn every_original_save_table_size_function_is_measured_and_mapped() {
+        let layout = save_data_layout();
+        assert!(save_data_layout_matches_rust(&layout));
+
+        let entries = upstream_save_table_entries().expect("38 sizeFunc originais");
+        assert_eq!(UPSTREAM_SAVE_TABLE_ENTRY_COUNT, 38);
+        assert_eq!(entries.len(), layout.constants.table_entry_max);
+        assert_eq!(entries.len(), 38);
+
+        for (index, entry) in entries.iter().enumerate() {
+            assert_eq!(entry.data_id as usize, index);
+            assert!(!entry.size_function.is_empty());
+            assert!(entry.raw_size > 0, "{} retornou tamanho vazio", entry.size_function);
+            if index < 37 {
+                assert_eq!(entry.block_id, 0, "bloco da entrada {index}");
+            } else {
+                assert_eq!(entry.block_id, 1, "PCBoxes deve ser o bloco Boxes");
+            }
+        }
+
+        let map = build_upstream_save_data_page_map().expect("mapa real da SaveTable");
+        assert_eq!(map.pages.len(), 38);
+        assert_eq!(map.blocks.len(), 2);
+        assert_eq!(map.pages[37].page_id, 37);
+        assert_eq!(map.pages[37].block_id, 1);
+        assert!(map.total_sectors <= layout.constants.page_max as u32);
+
+        println!("SaveTable Platinum: {} entradas, {} setores, {} bytes lógicos",
+            entries.len(), map.total_sectors, map.total_size);
+        for (entry, page) in entries.iter().zip(&map.pages) {
+            println!(
+                "save[{:02}] block={} {:32} raw={:6} page={:6} offset={:6}",
+                entry.data_id,
+                entry.block_id,
+                entry.size_function,
+                entry.raw_size,
+                page.size,
+                page.location
+            );
+        }
+        for block in &map.blocks {
+            println!(
+                "block[{}] offset={} size={} sectors={} start={}",
+                block.block_id,
+                block.offset,
+                block.size,
+                block.sectors_in_use,
+                block.sector_start_pos
+            );
+        }
     }
 }
