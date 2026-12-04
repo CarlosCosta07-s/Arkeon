@@ -262,7 +262,8 @@ impl Display for OverlayFunctionRegistryError {
                 address,
             } => write!(
                 formatter,
-                "endereço {address:#010x} pertence ao BSS, não à imagem executável do overlay #{overlay_id}"
+                "endereço {address:#010x} pertence ao BSS, não à imagem executável \
+do overlay #{overlay_id}"
             ),
             Self::NativeFunctionNotRegistered {
                 processor,
@@ -544,7 +545,8 @@ impl Display for OverlayFunctionManifestError {
                 actual,
             } => write!(
                 formatter,
-                "manifesto de funções na linha {line}: ID #{overlay_id} pertence a {expected}, não a {actual}"
+                "manifesto de funções na linha {line}: ID #{overlay_id} pertence a {expected}, \
+não a {actual}"
             ),
             Self::TooManyFunctions { line, limit } => write!(
                 formatter,
@@ -946,7 +948,10 @@ mod manifest_tests {
         let wrong_revision = manifest(
             "function\t42\talpha\t02001001\tarkeon_overlay_alpha_init",
         )
-        .replace("0000000000000000000000000000000000000000", "1111111111111111111111111111111111111111");
+        .replace(
+            "0000000000000000000000000000000000000000",
+            "1111111111111111111111111111111111111111",
+        );
         assert!(matches!(
             OverlayFunctionManifest::parse(&wrong_revision, &catalog, &id_map),
             Err(OverlayFunctionManifestError::ProvenanceMismatch {
