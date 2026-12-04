@@ -1,8 +1,8 @@
 //! Rotinas matemáticas do concurso de tamanho do Pokémon Platinum.
 //!
-//! Esta unidade porta a aproximação inteira usada por
+//! Esta unidade porta helpers matemáticos de `CalcSizeFactor` e
 //! `CalcMultFromSizeFactor` em `overlay005/size_contest.c`. Ela é independente
-//! do estado do jogo e preserva o uso de aritmética intermediária de 64 bits.
+//! do estado do jogo e preserva a aritmética inteira de largura fixa do original.
 
 #[derive(Debug, Clone, Copy)]
 struct NormalApproxInterval {
