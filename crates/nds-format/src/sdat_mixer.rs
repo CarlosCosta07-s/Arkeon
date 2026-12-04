@@ -80,7 +80,12 @@ impl SdatMixParameters {
         let pan_offset = (f64::from(pan) - 64.0) / 64.0;
         let left_gain = (1.0 - pan_offset).clamp(0.0, 1.0);
         let right_gain = (1.0 + pan_offset).clamp(0.0, 1.0);
-        Ok(Self { gain, pan, left_gain, right_gain })
+        Ok(Self {
+            gain,
+            pan,
+            left_gain,
+            right_gain,
+        })
     }
 
     /// Ganho linear validado.
@@ -469,9 +474,7 @@ mod centered_pan_tests {
         assert_eq!(parameters.left_gain(), 1.0);
         assert_eq!(parameters.right_gain(), 1.0);
 
-        let source = SdatAudioVoice::Square(
-            PsgSquareVoice::new(32_768, 440.0 * 8.0, 7).unwrap(),
-        );
+        let source = SdatAudioVoice::Square(PsgSquareVoice::new(32_768, 440.0 * 8.0, 7).unwrap());
         let mut mixer = SdatStereoMixer::new();
         mixer.push_voice(source, parameters).unwrap();
         let mut output = [0.0; 2];
