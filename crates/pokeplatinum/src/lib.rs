@@ -10,11 +10,14 @@ pub mod size_contest;
 pub mod vars_flags;
 
 pub use save_data_file::{
-    ReconstructedExtraSave, ReconstructedSaveData, SaveBlockCopyDiagnostic, SaveBlockDecision,
-    SaveCheckFooter, SaveCheckFooterError, SaveCopyId, SaveDataFileError, SaveDataLoadReport,
-    SaveDataLoadResult, SaveExtraCopyDiagnostic, SaveExtraFileError, SaveExtraLoadReport,
-    SaveExtraLoadResult, SaveSectorComparison, StagedExtraSaveImage, load_save_extra_copies,
-    load_save_extra_image, stage_save_extra_image,
+    ReconstructedExtraSave, ReconstructedMirrorExtraSave, ReconstructedSaveData,
+    SaveBlockCopyDiagnostic, SaveBlockDecision, SaveCheckFooter, SaveCheckFooterError,
+    SaveCopyId, SaveDataFileError, SaveDataLoadReport, SaveDataLoadResult,
+    SaveExtraCopyDiagnostic, SaveExtraFileError, SaveExtraLoadReport, SaveExtraLoadResult,
+    SaveExtraMirrorLoadReport, SaveSectorComparison, StagedExtraSaveImage,
+    StagedMirrorExtraSaveImage, load_save_extra_copies, load_save_extra_image,
+    load_save_extra_mirror_copies, load_save_extra_mirror_image, stage_save_extra_image,
+    stage_save_extra_mirror_image,
 };
 
 /// ID original de `SAVE_TABLE_ENTRY_PLAYER` em `gSaveTable` de Platinum.
@@ -1304,6 +1307,8 @@ pub enum UpstreamExtraSaveLoadError {
     },
     /// Falha de tamanho, offset ou integridade ao ler as cópias.
     File(SaveExtraFileError),
+    /// Falha ao acessar o vetor ExtraSaveKey do MiscSaveBlock.
+    MiscKey(MiscSaveExtraKeyError),
 }
 
 impl Display for UpstreamExtraSaveLoadError {
@@ -1314,6 +1319,7 @@ impl Display for UpstreamExtraSaveLoadError {
                 write!(formatter, "ID {requested} não existe em gExtraSaveTable")
             }
             Self::File(error) => Display::fmt(error, formatter),
+            Self::MiscKey(error) => Display::fmt(error, formatter),
         }
     }
 }
@@ -1428,6 +1434,96 @@ pub fn load_upstream_extra_save_image(
         entry.data_id,
     )
     .map_err(UpstreamExtraSaveLoadError::File)
+}
+
+/// Carrega uma entrada espelhada e aplica a recuperação das chaves no MiscSaveBlock.
+///
+/// Os offsets, o tamanho da entrada e o ID vêm do manifesto gerado a partir de
+/// gExtraSaveTable e das sizeFunc C originais. Quando o upstream recupera a
+/// cópia antiga ou invalida as chaves, a mesma atualização é aplicada à página
+/// MiscSaveBlock fornecida. Nenhum arquivo é gravado.
+pub fn load_upstream_extra_save_mirror_image(
+    raw_image: &[u8],
+    extra_save_id: u16,
+    misc_save_page: &mut [u8],
+) -> Result<ReconstructedMirrorExtraSave, UpstreamExtraSaveLoadError> {
+    let entries =
+        upstream_extra_save_table_entries().map_err(UpstreamExtraSaveLoadError::Metadata)?;
+    let entry = entries
+        .into_iter()
+        .find(|entry| entry.data_id == extra_save_id)
+        .ok_or(UpstreamExtraSaveLoadError::UnknownEntryId {
+            requested: extra_save_id,
+        })?;
+
+    let key_state = MiscSaveExtraKeyView::new(misc_save_page)
+        .and_then(|view| view.get(extra_save_id))
+        .map_err(UpstreamExtraSaveLoadError::MiscKey)?;
+    let loaded = load_save_extra_mirror_image(
+        raw_image,
+        entry.sector_offset,
+        entry.raw_size as usize,
+        entry.data_id,
+        key_state,
+    )
+    .map_err(UpstreamExtraSaveLoadError::File)?;
+
+    MiscSaveExtraKeyView::new(misc_save_page)
+        .and_then(|mut view| view.set(extra_save_id, loaded.report.key_state))
+        .map_err(UpstreamExtraSaveLoadError::MiscKey)?;
+
+    Ok(loaded)
+}
+
+/// Prepara uma gravação espelhada usando setor e tamanho medidos de gExtraSaveTable.
+///
+/// O payload precisa ter o tamanho retornado pela sizeFunc C original. A chave
+/// nova e o keyFlag são atualizados na página MiscSaveBlock e a imagem retornada
+/// contém somente a cópia de destino. A camada de arquivo ainda deve persistir
+/// o buffer de forma transacional.
+pub fn stage_upstream_extra_save_mirror_image(
+    raw_image: &[u8],
+    extra_save_id: u16,
+    payload: &[u8],
+    current_save_counter: u32,
+    misc_save_page: &mut [u8],
+) -> Result<StagedMirrorExtraSaveImage, UpstreamExtraSaveLoadError> {
+    let entries =
+        upstream_extra_save_table_entries().map_err(UpstreamExtraSaveLoadError::Metadata)?;
+    let entry = entries
+        .into_iter()
+        .find(|entry| entry.data_id == extra_save_id)
+        .ok_or(UpstreamExtraSaveLoadError::UnknownEntryId {
+            requested: extra_save_id,
+        })?;
+    let expected_size = entry.raw_size as usize;
+    if payload.len() != expected_size {
+        return Err(UpstreamExtraSaveLoadError::File(
+            SaveExtraFileError::PayloadSizeMismatch {
+                actual: payload.len(),
+                expected: expected_size,
+            },
+        ));
+    }
+
+    let key_state = MiscSaveExtraKeyView::new(misc_save_page)
+        .and_then(|view| view.get(extra_save_id))
+        .map_err(UpstreamExtraSaveLoadError::MiscKey)?;
+    let staged = stage_save_extra_mirror_image(
+        raw_image,
+        entry.sector_offset,
+        payload,
+        current_save_counter,
+        key_state,
+        entry.data_id,
+    )
+    .map_err(UpstreamExtraSaveLoadError::File)?;
+
+    MiscSaveExtraKeyView::new(misc_save_page)
+        .and_then(|mut view| view.set(extra_save_id, staged.key_state))
+        .map_err(UpstreamExtraSaveLoadError::MiscKey)?;
+
+    Ok(staged)
 }
 
 /// Prepara uma entrada extra usando setor e tamanho medidos de gExtraSaveTable.
@@ -3280,6 +3376,11 @@ mod tests {
 }
 
 #[cfg(test)]
+fn read_u32_from_payload(payload: &[u8]) -> u32 {
+    u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]])
+}
+
+#[cfg(test)]
 mod misc_save_extra_key_tests {
     use super::{
         ExtraSaveMirrorKeyState, MiscSaveExtraKeyError, MiscSaveExtraKeyView,
@@ -3481,6 +3582,82 @@ mod upstream_extra_save_table_tests {
         assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Primary));
         assert_eq!(loaded.report.footer, Some(staged.footer));
         assert_eq!(loaded.payload, Some(payload));
+    }
+
+    #[test]
+    fn mirrors_extra_save_end_to_end_using_measured_table_and_misc_keys() {
+        let entry = upstream_extra_save_table_entries()
+            .expect("sizeFunc originais")
+            .into_iter()
+            .find(|entry| entry.data_id == 2)
+            .expect("entrada My Recordings");
+        let layout = save_data_layout();
+        let misc_layout = misc_save_extra_key_layout();
+        let payload = vec![0x6D; entry.raw_size as usize];
+        let entry_size = payload.len() + layout.check_footer.size;
+        let block_index = entry.sector_offset as usize;
+        let primary_start =
+            (layout.constants.primary_sector_start + block_index) * layout.constants.sector_size;
+        let backup_start =
+            (layout.constants.backup_sector_start + block_index) * layout.constants.sector_size;
+        let required = (primary_start + entry_size).max(backup_start + entry_size);
+        let original = vec![0xE9; required];
+        let mut misc_page = vec![0_u8; misc_layout.misc_save_block_size];
+        let initial_keys = ExtraSaveMirrorKeyState {
+            current_key: 0x1357_2468,
+            old_key: 0x2468_1357,
+            key_flag: 0,
+        };
+        MiscSaveExtraKeyView::new(&mut misc_page)
+            .expect("MiscSaveBlock")
+            .set(entry.data_id, initial_keys)
+            .expect("definir chave inicial");
+
+        let staged = stage_upstream_extra_save_mirror_image(
+            &original,
+            entry.data_id,
+            &payload,
+            77,
+            &mut misc_page,
+        )
+        .expect("stage mirror");
+        assert_eq!(staged.target_copy, SaveCopyId::Backup);
+        assert_eq!(staged.footer.save_counter, 78);
+        assert_eq!(staged.footer.id, entry.data_id);
+        assert_eq!(original[backup_start], 0xE9);
+        assert_eq!(
+            MiscSaveExtraKeyView::new(&mut misc_page)
+                .expect("MiscSaveBlock atualizado")
+                .get(entry.data_id)
+                .expect("chaves atualizadas"),
+            staged.key_state
+        );
+
+        let loaded = load_upstream_extra_save_mirror_image(
+            &staged.image,
+            entry.data_id,
+            &mut misc_page,
+        )
+        .expect("load mirror após staging");
+        assert_eq!(loaded.report.result, SaveExtraLoadResult::Ok);
+        assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Backup));
+        assert!(!loaded.report.is_old);
+        assert_eq!(loaded.payload.as_deref().map(|bytes| read_u32_from_payload(bytes)), Some(staged.new_key));
+        assert_eq!(loaded.report.key_state, staged.key_state);
+    }
+
+    #[test]
+    fn mirror_bridge_rejects_hall_of_fame_and_keeps_misc_page_unchanged_on_size_error() {
+        let misc_layout = misc_save_extra_key_layout();
+        let mut misc_page = vec![0xA3; misc_layout.misc_save_block_size];
+        let before = misc_page.clone();
+        assert!(matches!(
+            load_upstream_extra_save_mirror_image(&[], 0, &mut misc_page),
+            Err(UpstreamExtraSaveLoadError::MiscKey(
+                MiscSaveExtraKeyError::InvalidExtraSaveId { actual: 0 }
+            ))
+        ));
+        assert_eq!(misc_page, before);
     }
 
     #[test]
