@@ -1062,7 +1062,7 @@ fn write_upstream_size_contest_box_accessors(
             "Arkeon_BoxPokemon_GetDataInternal(boxMon, param)",
         )
         .replace(
-            "static u32 Arkeon_BoxPokemon_GetValue(BoxPokemon *boxMon, enum PokemonDataParam param, void *dest)\\n{",
+            "static u32 Arkeon_BoxPokemon_GetValue(BoxPokemon *boxMon, enum PokemonDataParam param, void *dest)\n{",
             "static u32 Arkeon_BoxPokemon_GetValue(BoxPokemon *boxMon, enum PokemonDataParam param, void *dest)\n{\n    (void)dest;",
         );
 
