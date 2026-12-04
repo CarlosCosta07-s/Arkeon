@@ -535,6 +535,87 @@ fn write_size_contest_save_layout(
     Ok(())
 }
 
+fn write_size_contest_pokemon_data_params(
+    params_path: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let source = fs::read_to_string(params_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", params_path.display()))?;
+    if source.len() > 1024 * 1024 {
+        return Err("pokemon_data_params.txt excede o limite de tamanho".to_owned());
+    }
+
+    let mut values = BTreeMap::<String, u32>::new();
+    let mut next_value = 0_u32;
+    for (line_index, raw_line) in source.lines().enumerate() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+
+        let (name, assigned_value) = match line.split_once('=') {
+            Some((name, value)) => (name.trim(), Some(value.trim())),
+            None => (line, None),
+        };
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+        {
+            return Err(format!(
+                "identificador inválido em pokemon_data_params.txt na linha {}",
+                line_index + 1
+            ));
+        }
+
+        let value = match assigned_value {
+            Some(value) => parse_enum_integer(value).ok_or_else(|| {
+                format!(
+                    "valor explícito inválido para {name} na linha {}",
+                    line_index + 1
+                )
+            })?,
+            None => next_value,
+        };
+        if values.insert(name.to_owned(), value).is_some() {
+            return Err(format!("identificador duplicado {name} em pokemon_data_params.txt"));
+        }
+        next_value = value
+            .checked_add(1)
+            .ok_or_else(|| "enum PokemonDataParam excede u32".to_owned())?;
+    }
+
+    const REQUIRED: [&str; 8] = [
+        "MON_DATA_SPECIES",
+        "MON_DATA_PERSONALITY",
+        "MON_DATA_HP_IV",
+        "MON_DATA_ATK_IV",
+        "MON_DATA_DEF_IV",
+        "MON_DATA_SPEED_IV",
+        "MON_DATA_SPATK_IV",
+        "MON_DATA_SPDEF_IV",
+    ];
+
+    let mut generated = String::from(
+        "// Gerado a partir de generated/pokemon_data_params.txt do upstream fixado.\n",
+    );
+    for name in REQUIRED {
+        let value = values
+            .get(name)
+            .ok_or_else(|| format!("{name} ausente em pokemon_data_params.txt"))?;
+        generated.push_str(&format!("pub(super) const {name}: i32 = {value};\n"));
+    }
+
+    fs::create_dir_all(out_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
+    fs::write(
+        out_dir.join("size_contest_pokemon_data_params.rs"),
+        generated,
+    )
+    .map_err(|error| format!("não foi possível gerar parâmetros PokemonDataParam: {error}"))?;
+    Ok(())
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR deve estar definido"),
@@ -546,6 +627,7 @@ fn main() {
 
     let upstream_paths = [
         upstream_root.join("generated/vars_flags.txt"),
+        upstream_root.join("generated/pokemon_data_params.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
@@ -618,6 +700,13 @@ fn main() {
         .unwrap_or_else(|error| {
             panic!("layout VarsFlags do concurso não pôde ser gerado: {error}")
         });
+    write_size_contest_pokemon_data_params(
+        &upstream_root.join("generated/pokemon_data_params.txt"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| {
+        panic!("parâmetros PokemonDataParam não puderam ser gerados: {error}")
+    });
 
     println!("cargo:rerun-if-changed=src/coins_upstream.c");
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
