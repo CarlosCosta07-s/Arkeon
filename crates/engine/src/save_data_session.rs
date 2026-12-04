@@ -270,6 +270,40 @@ mod tests {
         bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
 
+    fn rewrite_block_footer_counters(
+        image: &mut [u8],
+        copy_base: usize,
+        block_id: u8,
+        save_counter: u32,
+        block_counter: u32,
+    ) {
+        let map = build_upstream_save_data_page_map().expect("mapa de SaveTable medido");
+        let block = map
+            .blocks
+            .get(usize::from(block_id))
+            .expect("bloco Normal/Boxes medido");
+        let block_start = copy_base + block.offset as usize;
+        let block_end = block_start + block.size as usize;
+        let block_bytes = &mut image[block_start..block_end];
+        let footer_layout = save_data_layout().block_footer;
+        let footer_start = block_bytes.len() - footer_layout.size;
+
+        write_u32(
+            block_bytes,
+            footer_start + footer_layout.save_counter_offset,
+            save_counter,
+        );
+        write_u32(
+            block_bytes,
+            footer_start + footer_layout.block_counter_offset,
+            block_counter,
+        );
+        let checksum = crc16_ccitt(&block_bytes[..footer_start]);
+        let checksum_start = footer_start + footer_layout.checksum_offset;
+        block_bytes[checksum_start..checksum_start + 2]
+            .copy_from_slice(&checksum.to_le_bytes());
+    }
+
     fn synthetic_save_image(coins: u16) -> Vec<u8> {
         let map = build_upstream_save_data_page_map().expect("mapa de SaveTable medido");
         let layout = save_data_layout();
@@ -413,6 +447,53 @@ mod tests {
                 crate::save_file_store::SaveFileStoreError::FileTooLarge { maximum: 128, .. }
             ))
         ));
+    }
+
+    #[test]
+    fn persists_full_save_recovery_after_a_single_block_save_was_interrupted() {
+        let directory = TestDirectory::new();
+        let path = directory.file();
+        let mut image = synthetic_save_image(1_234);
+        let layout = save_data_layout();
+        let backup_base = layout.constants.backup_sector_start * layout.constants.sector_size;
+        rewrite_block_footer_counters(&mut image, backup_base, 0, 13, 4);
+        fs::write(&path, &image).expect("criar imagem parcialmente salva");
+
+        let mut session = SaveDataFileSession::open(&path).expect("abrir sessão recuperável");
+        assert_eq!(session.save_data().report.result, SaveDataLoadResult::Corrupt);
+        assert_eq!(
+            session.save_data().report.normal.selected_copy,
+            Some(arkeon_pokeplatinum::SaveCopyId::Primary)
+        );
+
+        let mut updated = session.save_data().clone();
+        updated
+            .with_page_mut(1, |page| {
+                PlayerSaveView::new(page)
+                    .expect("PlayerSave medido")
+                    .set_coin_balance(9_876)
+                    .expect("saldo válido");
+            })
+            .expect("atualizar Coins");
+
+        session
+            .persist_full_save_recovery(&updated)
+            .expect("reconciliar os dois blocos");
+        assert_eq!(session.save_data().report.result, SaveDataLoadResult::Ok);
+        assert_eq!(session.save_data().report.global_counter, Some(13));
+        assert_eq!(
+            session.save_data().report.normal.selected_copy,
+            Some(arkeon_pokeplatinum::SaveCopyId::Backup)
+        );
+        assert_eq!(
+            session.save_data().report.boxes.selected_copy,
+            Some(arkeon_pokeplatinum::SaveCopyId::Backup)
+        );
+        assert_eq!(coins_from_session(&session), 9_876);
+        assert_eq!(
+            fs::read(&path).expect("arquivo recuperado"),
+            session.raw_image()
+        );
     }
 
     #[test]
