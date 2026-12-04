@@ -205,6 +205,12 @@ A próxima etapa de implementação deve obter a correspondência simbólico→n
 
 Na árvore Git da revisão upstream fixada, `main_defs.sbin` e `main_table.sbin` não estão versionados: `rom_rev1.ini` apenas os declara como saídas do build. Por isso, o Arkeon ainda não possui os valores reais de FSOverlayID para os 122 símbolos. O mapa só poderá ser preenchido a partir de evidência de link da mesma revisão, não por uma conversão de `lsf_order`.
 
+## Manifesto de entradas de funções nativas
+
+O motor também define o schema `ARKEON_OVERLAY_FUNCTION_MANIFEST\t1` para importar entradas de funções vinculadas ao host. Cada linha associa um `FSOverlayID` decimal, o nome LSF, um endereço wire de oito dígitos hexadecimais e um símbolo host. O importador compara repositório, revisão e processador com o catálogo e o `OverlayIdMap`, e rejeita IDs ausentes, pares ID/nome inconsistentes, endereços inválidos e duplicidades.
+
+O schema é apenas uma fronteira de validação. Não há arquivo de manifesto real no repositório, porque os artefatos de link da revisão fixada ainda não foram produzidos/auditados; os endereços e símbolos usados pela suíte são fixtures sintéticas. A importação atualmente cobre ARM9, que é o processador para o qual o inventário LSF está disponível.
+
 ## Importação do mapa numérico de IDs
 
 O FSOverlayID do NitroSDK é um u32, mas seu valor não é a posição no LSF: FS_OVERLAY_ID(nome) usa o endereço do símbolo SDK_OVERLAY_<nome>_ID, gerado durante o link por makerom. O rom_rev1.ini de Platinum configura main_defs.sbin e main_table.sbin como saídas do build. Referências do contrato: https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/fs/fs_overlay_id_types.html, https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/tools/makelcf.html e https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/tools/makerom.html.
