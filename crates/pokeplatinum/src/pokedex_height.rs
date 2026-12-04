@@ -345,10 +345,8 @@ mod tests {
         image[FNT_OFFSET + 9..FNT_OFFSET + 9 + name.len()].copy_from_slice(name);
         image[FNT_OFFSET + 9 + name.len()] = 0;
 
-        image[FAT_OFFSET..FAT_OFFSET + 4]
-            .copy_from_slice(&(FILE_OFFSET as u32).to_le_bytes());
-        image[FAT_OFFSET + 4..FAT_OFFSET + 8]
-            .copy_from_slice(&(file_end as u32).to_le_bytes());
+        image[FAT_OFFSET..FAT_OFFSET + 4].copy_from_slice(&(FILE_OFFSET as u32).to_le_bytes());
+        image[FAT_OFFSET + 4..FAT_OFFSET + 8].copy_from_slice(&(file_end as u32).to_le_bytes());
         image[FILE_OFFSET..file_end].copy_from_slice(payload);
 
         let header_crc = crc16_nintendo_ds(&image[..0x15E]);
