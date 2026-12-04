@@ -1982,6 +1982,7 @@ fn main() {
         upstream_root.join("generated/object_events_gfx.txt"),
         upstream_root.join("generated/move_flags.txt"),
         upstream_root.join("generated/move_ranges.txt"),
+        upstream_root.join("generated/evolution_methods.txt"),
         upstream_root.join("generated/battle_actions.txt"),
         upstream_root.join("generated/battle_boot_states.txt"),
         upstream_root.join("generated/battle_context_params.txt"),
@@ -2257,6 +2258,12 @@ fn main() {
             "move_ranges.h",
             "MoveRange",
             "ARKEON_GENERATED_MOVE_RANGES_H",
+        ),
+        (
+            "evolution_methods.txt",
+            "evolution_methods.h",
+            "EvolutionMethod",
+            "ARKEON_GENERATED_EVOLUTION_METHODS_H",
         ),
         (
             "battle_actions.txt",
