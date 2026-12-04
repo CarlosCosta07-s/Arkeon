@@ -167,8 +167,8 @@ pub fn compose_rgba_with_rasters(
     }
 
     let mut bg_present = [false; 4];
-    for index in 0..bgs.len() {
-        bg_present[index] = true;
+    for present in bg_present.iter_mut().take(bgs.len()) {
+        *present = true;
     }
     for bg in rgba_bgs {
         if bg.bg_index >= 4 {
