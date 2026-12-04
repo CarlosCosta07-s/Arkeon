@@ -950,7 +950,6 @@ pub struct SaveTableEntrySpec {
     pub raw_size: u32,
 }
 
-
 /// Entrada de SaveTable cuja função de tamanho original foi chamada no host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UpstreamSaveTableEntry {
@@ -994,20 +993,22 @@ impl Error for UpstreamSaveTableError {}
 /// IDs, ordem, blocos e nomes vêm de gSaveTable e dos enums da revisão
 /// fixada de pret/pokeplatinum. Os tamanhos são medidos em execução por C
 /// usando as funções originais, não copiados de uma tabela calculada à mão.
-pub fn upstream_save_table_entries(
-) -> Result<Vec<UpstreamSaveTableEntry>, UpstreamSaveTableError> {
+pub fn upstream_save_table_entries() -> Result<Vec<UpstreamSaveTableEntry>, UpstreamSaveTableError>
+{
     let raw_sizes = ffi::save_table_raw_sizes();
     let mut entries = Vec::with_capacity(UPSTREAM_SAVE_TABLE_ENTRY_COUNT);
 
-    for (index, ((data_id, block_id, size_function), raw_size)) in
-        UPSTREAM_SAVE_TABLE_METADATA.iter().copied().zip(raw_sizes).enumerate()
+    for (index, ((data_id, block_id, size_function), raw_size)) in UPSTREAM_SAVE_TABLE_METADATA
+        .iter()
+        .copied()
+        .zip(raw_sizes)
+        .enumerate()
     {
-        let raw_size = u32::try_from(raw_size).map_err(|_| {
-            UpstreamSaveTableError::SizeDoesNotFitU32 {
+        let raw_size =
+            u32::try_from(raw_size).map_err(|_| UpstreamSaveTableError::SizeDoesNotFitU32 {
                 data_id: data_id as u32,
                 raw_size,
-            }
-        })?;
+            })?;
         entries.push(UpstreamSaveTableEntry {
             data_id: data_id as u32,
             block_id,
@@ -1021,8 +1022,8 @@ pub fn upstream_save_table_entries(
 }
 
 /// Constrói o mapa completo de páginas usando os tamanhos das sizeFunc originais.
-pub fn build_upstream_save_data_page_map(
-) -> Result<SaveDataPageMap, UpstreamSaveDataPageMapError> {
+pub fn build_upstream_save_data_page_map() -> Result<SaveDataPageMap, UpstreamSaveDataPageMapError>
+{
     let entries = upstream_save_table_entries().map_err(UpstreamSaveDataPageMapError::Size)?;
     let layout = save_data_layout();
     let specs: Vec<_> = entries
@@ -1043,14 +1044,8 @@ pub fn build_upstream_save_data_page_map(
     let footer_size = u32::try_from(layout.block_footer.size)
         .map_err(|_| UpstreamSaveDataPageMapError::InvalidConstants)?;
 
-    build_save_data_page_map(
-        &specs,
-        block_id_count,
-        sector_size,
-        page_max,
-        footer_size,
-    )
-    .map_err(UpstreamSaveDataPageMapError::Map)
+    build_save_data_page_map(&specs, block_id_count, sector_size, page_max, footer_size)
+        .map_err(UpstreamSaveDataPageMapError::Map)
 }
 
 /// Falhas ao medir a SaveTable real ou calcular seu mapa de páginas.
@@ -1085,7 +1080,6 @@ impl Error for UpstreamSaveDataPageMapError {
         }
     }
 }
-
 
 /// Página com localização relativa ao corpo SaveData em memória.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2800,12 +2794,11 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod upstream_save_table_tests {
     use super::{
-        UPSTREAM_SAVE_TABLE_ENTRY_COUNT, build_upstream_save_data_page_map,
-        save_data_layout, save_data_layout_matches_rust, upstream_save_table_entries,
+        UPSTREAM_SAVE_TABLE_ENTRY_COUNT, build_upstream_save_data_page_map, save_data_layout,
+        save_data_layout_matches_rust, upstream_save_table_entries,
     };
 
     #[test]
@@ -2821,7 +2814,11 @@ mod upstream_save_table_tests {
         for (index, entry) in entries.iter().enumerate() {
             assert_eq!(entry.data_id as usize, index);
             assert!(!entry.size_function.is_empty());
-            assert!(entry.raw_size > 0, "{} retornou tamanho vazio", entry.size_function);
+            assert!(
+                entry.raw_size > 0,
+                "{} retornou tamanho vazio",
+                entry.size_function
+            );
             if index < 37 {
                 assert_eq!(entry.block_id, 0, "bloco da entrada {index}");
             } else {
@@ -2836,8 +2833,12 @@ mod upstream_save_table_tests {
         assert_eq!(map.pages[37].block_id, 1);
         assert!(map.total_sectors <= layout.constants.page_max as u32);
 
-        println!("SaveTable Platinum: {} entradas, {} setores, {} bytes lógicos",
-            entries.len(), map.total_sectors, map.total_size);
+        println!(
+            "SaveTable Platinum: {} entradas, {} setores, {} bytes lógicos",
+            entries.len(),
+            map.total_sectors,
+            map.total_size
+        );
         for (entry, page) in entries.iter().zip(&map.pages) {
             println!(
                 "save[{:02}] block={} {:32} raw={:6} page={:6} offset={:6}",
