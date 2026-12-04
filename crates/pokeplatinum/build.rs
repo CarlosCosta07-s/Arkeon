@@ -1995,6 +1995,7 @@ fn main() {
         upstream_root.join("generated/text_banks.txt"),
         upstream_root.join("generated/movement_actions.txt"),
         upstream_root.join("generated/berry_growth_stages.txt"),
+        upstream_root.join("generated/roaming_slots.txt"),
         upstream_root.join("generated/battle_actions.txt"),
         upstream_root.join("generated/battle_boot_states.txt"),
         upstream_root.join("generated/battle_context_params.txt"),
@@ -2312,6 +2313,12 @@ fn main() {
             "berry_growth_stages.h",
             "BerryGrowthStage",
             "ARKEON_GENERATED_BERRY_GROWTH_STAGES_H",
+        ),
+        (
+            "roaming_slots.txt",
+            "roaming_slots.h",
+            "RoamingSlot",
+            "ARKEON_GENERATED_ROAMING_SLOTS_H",
         ),
         (
             "battle_actions.txt",
