@@ -208,7 +208,7 @@ pub trait SizeContestPartyApi {
 }
 
 /// Adaptador tipado entre a API de Party/Pokemon e o leitor do concurso.
-pub struct PartySizeContestReader<'a, A> {
+pub struct PartySizeContestReader<'a, A: SizeContestPartyApi> {
     api: &'a mut A,
     party: A::PartyHandle,
 }
