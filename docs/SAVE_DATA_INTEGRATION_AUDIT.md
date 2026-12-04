@@ -73,6 +73,8 @@ O módulo Rust `arkeon_pokeplatinum::vars_flags` expõe `vars_flags_layout` e `V
 
 **Limite importante:** `VarsFlagsView` só trabalha sobre os bytes de uma página VarsFlags que o chamador já tenha isolado corretamente. O Arkeon ainda não localiza essa página no arquivo bruto nem calcula sua posição real em `SaveData`; o leitor precisa reconstruir a tabela de páginas e entregar a fatia correspondente antes que essa API seja usada em uma partida real.
 
+Os helpers `evaluate_size_contest_from_vars_flags` e `update_size_contest_record_from_attributes` conectam a regra matemática já portada à página validada: o primeiro lê o recorde salvo e avalia os atributos recebidos; o segundo calcula o fator e o grava no slot oficial. Eles ainda recebem explicitamente os atributos do Pokémon e a altura da Pokédex: não chamam `Pokemon_GetValue`, `Party_GetPokemonBySlotIndex`, `Pokedex_HeightWeightData` nem os efeitos colaterais do segmento de TV. Essa fronteira permanece pendente da integração com os dados reais do Pokémon e com a tabela de alturas.
+
 ## Construtor de mapa SaveTable implementado
 
 Foi adicionado `build_save_data_page_map` em Rust. Ele recebe uma lista ordenada de `SaveTableEntrySpec`, contendo o ID da entrada, seu bloco e o tamanho bruto retornado pela respectiva `sizeFunc`. Para cada entrada, reproduz a fórmula observada em `SaveTableEntry_BodySize`:
