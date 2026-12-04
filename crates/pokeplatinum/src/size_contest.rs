@@ -95,6 +95,45 @@ const NORMAL_APPROX_INTERVALS: [NormalApproxInterval; 16] = [
     },
 ];
 
+/// Dados de personalidade e IVs usados pelo concurso de tamanho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SizeContestAttributes {
+    /// Valor de personalidade; somente os 16 bits inferiores são usados.
+    pub personality: u32,
+    /// IV de HP; somente os quatro bits inferiores são usados.
+    pub hp_iv: u8,
+    /// IV de Ataque; somente os quatro bits inferiores são usados.
+    pub attack_iv: u8,
+    /// IV de Defesa; somente os quatro bits inferiores são usados.
+    pub defense_iv: u8,
+    /// IV de Velocidade; somente os quatro bits inferiores são usados.
+    pub speed_iv: u8,
+    /// IV de Ataque Especial; somente os quatro bits inferiores são usados.
+    pub special_attack_iv: u8,
+    /// IV de Defesa Especial; somente os quatro bits inferiores são usados.
+    pub special_defense_iv: u8,
+}
+
+/// Calcula o fator uniforme de 16 bits a partir da personalidade e dos IVs.
+///
+/// A fórmula preserva as operações XOR, as multiplicações inteiras e as
+/// máscaras de quatro bits da rotina `CalcSizeFactor` do jogo.
+#[must_use]
+pub fn calc_size_factor(attributes: SizeContestAttributes) -> u16 {
+    let personality = attributes.personality as u16;
+    let hp = u16::from(attributes.hp_iv & 0x0F);
+    let attack = u16::from(attributes.attack_iv & 0x0F);
+    let defense = u16::from(attributes.defense_iv & 0x0F);
+    let speed = u16::from(attributes.speed_iv & 0x0F);
+    let special_attack = u16::from(attributes.special_attack_iv & 0x0F);
+    let special_defense = u16::from(attributes.special_defense_iv & 0x0F);
+
+    let high = ((attack ^ defense) * hp) ^ (personality & 0x00FF);
+    let low = ((special_attack ^ special_defense) * speed) ^ (personality >> 8);
+
+    (high << 8) | low
+}
+
 fn approximate_interval_index(size_factor: u16) -> usize {
     let mut index = 1;
 
@@ -127,6 +166,48 @@ mod tests {
     use super::{
         NORMAL_APPROX_INTERVALS, approximate_interval_index, calc_multiplier_from_size_factor,
     };
+
+    #[test]
+    fn size_factor_matches_the_original_personality_and_iv_formula() {
+        let attributes = super::SizeContestAttributes {
+            personality: 0xDEAD_1234,
+            hp_iv: 15,
+            attack_iv: 5,
+            defense_iv: 3,
+            speed_iv: 9,
+            special_attack_iv: 8,
+            special_defense_iv: 7,
+        };
+
+        assert_eq!(super::calc_size_factor(attributes), 0x6E95);
+    }
+
+    #[test]
+    fn size_factor_ignores_upper_personality_bits_and_iv_nibbles() {
+        let baseline = super::SizeContestAttributes {
+            personality: 0x0000_1234,
+            hp_iv: 15,
+            attack_iv: 5,
+            defense_iv: 3,
+            speed_iv: 9,
+            special_attack_iv: 8,
+            special_defense_iv: 7,
+        };
+        let decorated = super::SizeContestAttributes {
+            personality: 0xABCD_1234,
+            hp_iv: 0xFF,
+            attack_iv: 0xF5,
+            defense_iv: 0xF3,
+            speed_iv: 0xF9,
+            special_attack_iv: 0xF8,
+            special_defense_iv: 0xF7,
+        };
+
+        assert_eq!(
+            super::calc_size_factor(baseline),
+            super::calc_size_factor(decorated)
+        );
+    }
 
     #[test]
     fn interval_switches_at_each_declared_boundary() {
