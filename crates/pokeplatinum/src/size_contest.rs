@@ -2140,7 +2140,7 @@ mod tests {
             1
         );
 
-        {
+        let updated_factor = {
             let functions = SizeContestNativeFunctions::with_upstream_party_functions();
             let save_data = unsafe { SaveDataRef::from_raw(save_bytes.cast()) }
                 .expect("SaveData sintético alinhado conforme o layout C");
@@ -2168,21 +2168,49 @@ mod tests {
                     special_defense_iv: 6,
                 }
             );
+            let mut pokedex_height_member_zero = vec![0_u8; 26 * 4];
+            let height_offset = 25 * 4;
+            pokedex_height_member_zero[height_offset..height_offset + 4]
+                .copy_from_slice(&17_u32.to_le_bytes());
+
+            let evaluation = super::evaluate_native_size_contest_for_party_slot(
+                &mut native_api,
+                0,
+                &pokedex_height_member_zero,
+            )
+            .expect("Party, VarsFlags e tabela de alturas conectados");
+            assert_eq!(evaluation.record_size_factor, 0x4321);
+            assert_eq!(
+                evaluation.candidate_size_factor,
+                super::calc_size_factor(data.attributes)
+            );
+            assert_eq!(
+                evaluation.candidate_millimeters,
+                super::calc_millimeter_size(17, evaluation.candidate_size_factor)
+            );
+
+            let updated_factor =
+                super::update_native_size_contest_record_for_party_slot(&mut native_api, 0)
+                    .expect("recorde atualizado a partir dos dados reais da Party");
+            assert_eq!(
+                updated_factor,
+                super::calc_size_factor(data.attributes)
+            );
             {
-                let mut vars_flags = native_api
+                let vars_flags = native_api
                     .vars_flags_mut()
-                    .expect("VarsFlags resolvida pelo pageInfo do SaveData original");
-                assert_eq!(vars_flags.size_contest_record(), 0x4321);
-                vars_flags.set_size_contest_record(0xBEEF);
+                    .expect("VarsFlags continua resolvida pelo pageInfo do SaveData original");
+                assert_eq!(vars_flags.size_contest_record(), updated_factor);
             }
-        }
+            updated_factor
+        };
 
         let saved_vars_flags =
             unsafe { std::slice::from_raw_parts(vars_flags_bytes, vars_flags_layout.page_size) };
         let record_offset = vars_flags_layout.size_contest_record_offset;
         assert_eq!(
             &saved_vars_flags[record_offset..record_offset + 2],
-            &0xBEEF_u16.to_le_bytes()
+            &updated_factor.to_le_bytes()
         );
     }
 
