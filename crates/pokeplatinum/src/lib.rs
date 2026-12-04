@@ -9,6 +9,12 @@ pub mod save_data_file;
 pub mod size_contest;
 pub mod vars_flags;
 
+/// ID original de `SAVE_TABLE_ENTRY_PLAYER` em `gSaveTable` de Platinum.
+///
+/// O valor vem da revisão de `pret/pokeplatinum` fixada em
+/// `docs/UPSTREAM_ATTRIBUTION.md`; a entrada Player é o ID 1.
+pub const SAVE_TABLE_ENTRY_PLAYER: u32 = 1;
+
 include!(concat!(env!("OUT_DIR"), "/save_table_manifest.rs"));
 
 use std::error::Error;
