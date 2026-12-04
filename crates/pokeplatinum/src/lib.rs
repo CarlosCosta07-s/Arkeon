@@ -831,6 +831,90 @@ pub struct SaveDataConstants {
     pub backup_sector_start: usize,
 }
 
+/// Layout C medido do MiscSaveBlock e do subcampo ExtraSaveKey.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MiscSaveExtraKeyLayout {
+    /// Tamanho em bytes do MiscSaveBlock completo.
+    pub misc_save_block_size: usize,
+    /// Alinhamento do MiscSaveBlock.
+    pub misc_save_block_alignment: usize,
+    /// Offset de ExtraSaveKey dentro de MiscSaveBlock.
+    pub extra_key_offset: usize,
+    /// Tamanho em bytes da estrutura ExtraSaveKey.
+    pub extra_key_size: usize,
+    /// Alinhamento da estrutura ExtraSaveKey.
+    pub extra_key_alignment: usize,
+    /// Offset de keys dentro de ExtraSaveKey.
+    pub keys_offset: usize,
+    /// Offset de oldKeys dentro de ExtraSaveKey.
+    pub old_keys_offset: usize,
+    /// Offset de keyFlags dentro de ExtraSaveKey.
+    pub key_flags_offset: usize,
+    /// Offset do padding final de ExtraSaveKey.
+    pub padding_offset: usize,
+    /// Quantidade de chaves corrente (IDs extras 1 a 5).
+    pub key_count: usize,
+    /// Quantidade de chaves anteriores (IDs extras 1 a 5).
+    pub old_key_count: usize,
+    /// Quantidade de sinalizadores (IDs extras 1 a 5).
+    pub key_flag_count: usize,
+}
+
+/// Estado corrente/anterior usado pelo fluxo SaveDataExtra_Mirror.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtraSaveMirrorKeyState {
+    /// Chave associada à cópia ativa.
+    pub current_key: u32,
+    /// Chave da cópia anterior, usada para recuperação.
+    pub old_key: u32,
+    /// Sinalizador de qual cópia contém a versão corrente.
+    pub key_flag: u8,
+}
+
+/// Erros ao acessar o vetor de chaves no MiscSaveBlock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MiscSaveExtraKeyError {
+    /// O layout medido dos headers upstream diverge do layout Rust.
+    LayoutMismatch,
+    /// A página recebida não contém o MiscSaveBlock inteiro.
+    PageTooShort {
+        /// Bytes recebidos.
+        actual: usize,
+        /// Bytes necessários.
+        required: usize,
+    },
+    /// SaveDataExtra_Mirror só aceita IDs de 1 a 5; a entrada 0 é Hall of Fame.
+    InvalidExtraSaveId {
+        /// ID fornecido.
+        actual: u16,
+    },
+    /// Um offset calculado ultrapassou a página recebida.
+    FieldOutOfBounds,
+}
+
+impl Display for MiscSaveExtraKeyError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LayoutMismatch => formatter.write_str(
+                "layout Rust de ExtraSaveKey diverge da medição C do Platinum"
+            ),
+            Self::PageTooShort { actual, required } => write!(
+                formatter,
+                "página MiscSaveBlock contém {actual} bytes; são necessários {required}"
+            ),
+            Self::InvalidExtraSaveId { actual } => write!(
+                formatter,
+                "ID {actual} não pertence às entradas espelhadas de gExtraSaveTable (1..=5)"
+            ),
+            Self::FieldOutOfBounds => {
+                formatter.write_str("campo ExtraSaveKey ultrapassa os limites do MiscSaveBlock")
+            }
+        }
+    }
+}
+
+impl Error for MiscSaveExtraKeyError {}
+
 /// Layouts e constantes de SaveData medidos por código C que inclui os headers upstream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SaveDataLayoutInfo {
@@ -887,6 +971,14 @@ struct SaveCheckFooterAbi {
     checksum: u16,
 }
 
+#[repr(C)]
+struct ExtraSaveKeyAbi {
+    keys: [u32; 5],
+    old_keys: [u32; 5],
+    key_flags: [u8; 5],
+    padding: [u8; 3],
+}
+
 impl SaveDataLayoutInfo {
     fn rust_struct_layouts() -> (
         SaveBlockFooterLayout,
@@ -940,6 +1032,172 @@ impl SaveDataLayoutInfo {
 #[must_use]
 pub fn save_data_layout() -> SaveDataLayoutInfo {
     ffi::save_data_layout()
+}
+
+/// Retorna o layout de MiscSaveBlock/ExtraSaveKey medido pelos headers originais.
+#[must_use]
+pub fn misc_save_extra_key_layout() -> MiscSaveExtraKeyLayout {
+    let values = ffi::misc_save_extra_key_layout();
+    MiscSaveExtraKeyLayout {
+        misc_save_block_size: values[0],
+        misc_save_block_alignment: values[1],
+        extra_key_offset: values[2],
+        extra_key_size: values[3],
+        extra_key_alignment: values[4],
+        keys_offset: values[5],
+        old_keys_offset: values[6],
+        key_flags_offset: values[7],
+        padding_offset: values[8],
+        key_count: values[9],
+        old_key_count: values[10],
+        key_flag_count: values[11],
+    }
+}
+
+/// Confere os campos de ExtraSaveKey medidos em C contra sua representação Rust.
+#[must_use]
+pub fn misc_save_extra_key_layout_matches_rust(layout: &MiscSaveExtraKeyLayout) -> bool {
+    layout.extra_key_size == size_of::<ExtraSaveKeyAbi>()
+        && layout.extra_key_alignment == align_of::<ExtraSaveKeyAbi>()
+        && layout.keys_offset == offset_of!(ExtraSaveKeyAbi, keys)
+        && layout.old_keys_offset == offset_of!(ExtraSaveKeyAbi, old_keys)
+        && layout.key_flags_offset == offset_of!(ExtraSaveKeyAbi, key_flags)
+        && layout.padding_offset == offset_of!(ExtraSaveKeyAbi, padding)
+        && layout.key_count == 5
+        && layout.old_key_count == 5
+        && layout.key_flag_count == 5
+}
+
+/// Visão Rust delimitada do vetor ExtraSaveKey dentro da página MiscSaveBlock.
+pub struct MiscSaveExtraKeyView<'a> {
+    page: &'a mut [u8],
+    layout: MiscSaveExtraKeyLayout,
+}
+
+impl<'a> MiscSaveExtraKeyView<'a> {
+    /// Cria uma visão depois de validar o layout C/Rust e o tamanho da página.
+    pub fn new(page: &'a mut [u8]) -> Result<Self, MiscSaveExtraKeyError> {
+        let layout = misc_save_extra_key_layout();
+        if !misc_save_extra_key_layout_matches_rust(&layout) {
+            return Err(MiscSaveExtraKeyError::LayoutMismatch);
+        }
+        if page.len() < layout.misc_save_block_size {
+            return Err(MiscSaveExtraKeyError::PageTooShort {
+                actual: page.len(),
+                required: layout.misc_save_block_size,
+            });
+        }
+        let extra_key_end = layout
+            .extra_key_offset
+            .checked_add(layout.extra_key_size)
+            .ok_or(MiscSaveExtraKeyError::FieldOutOfBounds)?;
+        if extra_key_end > page.len() {
+            return Err(MiscSaveExtraKeyError::FieldOutOfBounds);
+        }
+
+        Ok(Self { page, layout })
+    }
+
+    /// Lê as chaves e o sinalizador para um ID espelhado (1 a 5).
+    pub fn get(
+        &self,
+        extra_save_id: u16,
+    ) -> Result<ExtraSaveMirrorKeyState, MiscSaveExtraKeyError> {
+        let index = mirror_extra_save_index(extra_save_id)?;
+        let current_key = self.read_u32_field(self.layout.keys_offset, index)?;
+        let old_key = self.read_u32_field(self.layout.old_keys_offset, index)?;
+        let flag_offset = self
+            .layout
+            .extra_key_offset
+            .checked_add(self.layout.key_flags_offset)
+            .and_then(|offset| offset.checked_add(index))
+            .ok_or(MiscSaveExtraKeyError::FieldOutOfBounds)?;
+        let key_flag = *self
+            .page
+            .get(flag_offset)
+            .ok_or(MiscSaveExtraKeyError::FieldOutOfBounds)?;
+
+        Ok(ExtraSaveMirrorKeyState {
+            current_key,
+            old_key,
+            key_flag,
+        })
+    }
+
+    /// Atualiza as chaves e o sinalizador para um ID espelhado (1 a 5).
+    pub fn set(
+        &mut self,
+        extra_save_id: u16,
+        state: ExtraSaveMirrorKeyState,
+    ) -> Result<(), MiscSaveExtraKeyError> {
+        let index = mirror_extra_save_index(extra_save_id)?;
+        self.write_u32_field(self.layout.keys_offset, index, state.current_key)?;
+        self.write_u32_field(self.layout.old_keys_offset, index, state.old_key)?;
+        let flag_offset = self
+            .layout
+            .extra_key_offset
+            .checked_add(self.layout.key_flags_offset)
+            .and_then(|offset| offset.checked_add(index))
+            .ok_or(MiscSaveExtraKeyError::FieldOutOfBounds)?;
+        *self
+            .page
+            .get_mut(flag_offset)
+            .ok_or(MiscSaveExtraKeyError::FieldOutOfBounds)? = state.key_flag;
+        Ok(())
+    }
+
+    fn read_u32_field(
+        &self,
+        field_offset: usize,
+        index: usize,
+    ) -> Result<u32, MiscSaveExtraKeyError> {
+        let offset = self
+            .layout
+            .extra_key_offset
+            .checked_add(field_offset)
+            .and_then(|value| value.checked_add(index.checked_mul(4)?))
+            .ok_or(MiscSaveExtraKeyError::FieldOutOfBounds)?;
+        let end = offset
+            .checked_add(4)
+            .ok_or(MiscSaveExtraKeyError::FieldOutOfBounds)?;
+        let field = self
+            .page
+            .get(offset..end)
+            .ok_or(MiscSaveExtraKeyError::FieldOutOfBounds)?;
+        Ok(u32::from_le_bytes([field[0], field[1], field[2], field[3]]))
+    }
+
+    fn write_u32_field(
+        &mut self,
+        field_offset: usize,
+        index: usize,
+        value: u32,
+    ) -> Result<(), MiscSaveExtraKeyError> {
+        let offset = self
+            .layout
+            .extra_key_offset
+            .checked_add(field_offset)
+            .and_then(|value_offset| value_offset.checked_add(index.checked_mul(4)?))
+            .ok_or(MiscSaveExtraKeyError::FieldOutOfBounds)?;
+        let end = offset
+            .checked_add(4)
+            .ok_or(MiscSaveExtraKeyError::FieldOutOfBounds)?;
+        let field = self
+            .page
+            .get_mut(offset..end)
+            .ok_or(MiscSaveExtraKeyError::FieldOutOfBounds)?;
+        field.copy_from_slice(&value.to_le_bytes());
+        Ok(())
+    }
+}
+
+fn mirror_extra_save_index(extra_save_id: u16) -> Result<usize, MiscSaveExtraKeyError> {
+    if !(1..=5).contains(&extra_save_id) {
+        return Err(MiscSaveExtraKeyError::InvalidExtraSaveId {
+            actual: extra_save_id,
+        });
+    }
+    Ok(usize::from(extra_save_id - 1))
 }
 
 /// Confere se os layouts C medidos coincidem com as estruturas Rust.
@@ -2127,6 +2385,7 @@ mod ffi {
         fn Arkeon_PlayerSave_PlayTime_Offset() -> usize;
         fn Arkeon_PlayerSave_TrailingPadding_Offset() -> usize;
         fn Arkeon_SaveData_Layout(values: *mut usize);
+        fn Arkeon_MiscSaveExtraKey_Layout(values: *mut usize);
         fn Arkeon_SaveTable_RawSizes(values: *mut usize);
         fn Arkeon_ExtraSaveTable_RawSizes(values: *mut usize);
         #[cfg(test)]
@@ -2205,6 +2464,17 @@ mod ffi {
         // SAFETY: o harness C escreve 38 registros pageInfo e dois blockInfo,
         // cinco campos size_t por registro, no buffer exclusivo fornecido.
         unsafe { Arkeon_SaveTable_OriginalLayout(values.as_mut_ptr()) };
+
+        values
+    }
+
+
+    pub(super) fn misc_save_extra_key_layout() -> [usize; 12] {
+        let mut values = [0_usize; 12];
+
+        // SAFETY: o harness C escreve exatamente 12 size_t de tamanho/offset
+        // nos campos medidos a partir de MiscSaveBlock e ExtraSaveKey originais.
+        unsafe { Arkeon_MiscSaveExtraKey_Layout(values.as_mut_ptr()) };
 
         values
     }
