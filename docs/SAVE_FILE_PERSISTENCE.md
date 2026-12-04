@@ -28,6 +28,16 @@ O serviço de arquivo não interpreta bytes como SaveData. A camada `arkeon_engi
 
 `persist_validated_image(candidate)` decodifica novamente a imagem candidata e só chama a substituição atômica quando o resultado de Normal/Boxes é `SaveDataLoadResult::Ok`. Uma imagem ausente, truncada, vazia, parcialmente válida ou incoerente não substitui o arquivo anterior.
 
+`persist_block(reconstructed, block_id)` implementa a gravação incremental de um bloco Normal (0) ou Boxes (1) já existente e íntegro, conforme `SaveData_SaveBlock` do upstream:
+
+- relê o arquivo no disco e compara byte a byte com a imagem capturada na abertura da sessão; se o arquivo já mudou, recusa a gravação;
+- preserva `saveCounter` global e incrementa somente `blockCounter` do bloco solicitado, com wrap u32;
+- recalcula o footer e o CRC16 do bloco modificado;
+- escreve apenas esse bloco na cópia inativa (a oposta à cópia selecionada na abertura), mantendo o outro bloco e os saves extras inalterados;
+- relê a imagem candidata com o mesmo `load_save_image` e exige resultado `Ok`, com o bloco alterado selecionado, antes da substituição atômica.
+
+Esse caminho destina-se a saves já existentes. Ele não representa a gravação completa de um save novo (`fullSaveRequired`), nem uma transação conjunta de múltiplos blocos ou dos arquivos extras.
+
 ## Referência de comportamento
 
 Na revisão de 04/12/2026, Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, foram consultados `sdk/save.h`, `sdk/plat_save.h`, `sdk/plat_save.c` e `sdk/save.c`. O comportamento observado é a gravação do arquivo inteiro em um temporário irmão, sincronização e substituição em uma única operação, com implementação de troca específica por sistema operacional.
@@ -36,11 +46,11 @@ O Arkeon implementa essa propriedade com Rust e uma chamada Win32 mínima isolad
 
 ## Limites atuais
 
-- A sessão de arquivo já entrega uma estrutura `ReconstructedSaveData` ao `GameRuntime`, mas isso ainda é headless e testado com dados sintéticos; não há sessão real do jogo/FieldSystem.
+- A sessão e o staging incremental são headless e testados com imagens/blocos sintéticos; não foram confrontados com um `.sav` real nem com uma sessão real do jogo/`FieldSystem`.
+- O fluxo implementado cobre `SaveData_SaveBlock` para Normal ou Boxes num save existente e saudável. O fluxo inicial de jogo novo (`fullSaveRequired`), que inicializa/grava ambos os blocos e coordena os contadores globais, ainda não foi implementado.
+- Os saves extras de `gExtraSaveTable` ainda não são incluídos na mesma transação de arquivo com o bloco principal e o `MiscSaveBlock`; a gravação espelhada ainda exige coordenação própria das chaves e cópias.
+- A comparação byte a byte detecta alterações que já ocorreram antes da checagem, mas ainda não há lock interprocesso. O host deve garantir um único escritor por caminho; uma escrita concorrente que aconteça entre a checagem e a troca atômica requer uma camada de coordenação.
 - A seleção do caminho, diretório privado e perfil é responsabilidade do futuro adaptador de plataforma/launcher.
-- A API não serializa escritores entre processos. Até existir um serviço de sessão/lock, o host deve garantir um único escritor por caminho; duas gravações concorrentes continuam sendo imagens completas, mas a última troca vence.
-- A sessão ainda não serializa de volta o corpo `ReconstructedSaveData` depois que páginas são alteradas. Não há um estágio completo para reconstruir footers/checksums de Normal/Boxes a partir da memória modificada.
-- `persist_validated_image` aceita somente uma imagem completa já preparada por um estágio específico do formato Platinum; ainda não existe esse estágio para mutações do corpo principal.
 - A API ainda não está ligada ao bootstrap do jogo, ao `FieldSystem` ou a um ciclo automático de carregamento/gravação durante gameplay.
 - Não há ainda gerenciador visual de perfis, slots, backups, importação ou organização dos saves.
 
