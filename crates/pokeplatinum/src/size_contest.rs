@@ -8,7 +8,10 @@ use crate::pokedex_height::{PokedexHeightTableError, PokedexHeightTableView};
 use crate::vars_flags::VarsFlagsView;
 
 mod generated_pokemon_data_params {
-    include!(concat!(env!("OUT_DIR"), "/size_contest_pokemon_data_params.rs"));
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/size_contest_pokemon_data_params.rs"
+    ));
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -268,9 +271,7 @@ pub mod native_ffi {
     use std::marker::PhantomData;
     use std::ptr::NonNull;
 
-    use super::{
-        SizeContestPartyApi, SizeContestPokemonField, NativePartyApiError,
-    };
+    use super::{NativePartyApiError, SizeContestPartyApi, SizeContestPokemonField};
 
     /// Assinatura C de `SaveData_GetParty` na revisão upstream fixada.
     pub type SaveDataGetPartyFn = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
@@ -279,8 +280,7 @@ pub mod native_ffi {
     /// Assinatura C de `Party_GetCapacity`.
     pub type PartyGetCapacityFn = unsafe extern "C" fn(*const c_void) -> i32;
     /// Assinatura C de `Party_GetPokemonBySlotIndex`.
-    pub type PartyGetPokemonBySlotIndexFn =
-        unsafe extern "C" fn(*const c_void, i32) -> *mut c_void;
+    pub type PartyGetPokemonBySlotIndexFn = unsafe extern "C" fn(*const c_void, i32) -> *mut c_void;
     /// Assinatura C de `Pokemon_GetValue`.
     pub type PokemonGetValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut c_void) -> u32;
 
@@ -352,10 +352,7 @@ pub mod native_ffi {
             Ok(unsafe { (self.functions.party_get_current_count)(party.as_ptr()) })
         }
 
-        fn party_get_capacity(
-            &mut self,
-            party: Self::PartyHandle,
-        ) -> Result<i32, Self::Error> {
+        fn party_get_capacity(&mut self, party: Self::PartyHandle) -> Result<i32, Self::Error> {
             // SAFETY: a Party foi obtida por SaveData_GetParty e é mantida viva pelo contrato do construtor.
             Ok(unsafe { (self.functions.party_get_capacity)(party.as_ptr()) })
         }
@@ -405,7 +402,6 @@ pub enum NativePartyApiError {
         slot: u16,
     },
 }
-
 
 /// Adaptador tipado entre a API de Party/Pokemon e o leitor do concurso.
 pub struct PartySizeContestReader<'a, A: SizeContestPartyApi> {
@@ -1463,10 +1459,8 @@ mod tests {
         use std::ffi::c_void;
         use std::sync::Mutex;
 
-        use super::native_ffi::{
-            NativeSizeContestPartyApi, SizeContestNativeFunctions,
-        };
         use super::SizeContestPokemonField as Field;
+        use super::native_ffi::{NativeSizeContestPartyApi, SizeContestNativeFunctions};
 
         static REQUESTED_PARAMS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
         static PARTY_SENTINEL: u8 = 0;
@@ -1571,7 +1565,7 @@ mod tests {
         use std::ffi::c_void;
 
         use super::native_ffi::{
-            NativeSizeContestPartyApi, NativePartyApiError, SizeContestNativeFunctions,
+            NativePartyApiError, NativeSizeContestPartyApi, SizeContestNativeFunctions,
         };
 
         unsafe extern "C" fn null_party(_: *mut c_void) -> *mut c_void {
