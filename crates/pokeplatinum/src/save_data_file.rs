@@ -609,6 +609,8 @@ pub enum SaveExtraFileError {
         /// Tamanho do payload recebido.
         actual: usize,
     },
+    /// O footer não pôde ser construído com o layout medido.
+    Footer(SaveCheckFooterError),
 }
 
 impl Display for SaveExtraFileError {
@@ -635,6 +637,7 @@ impl Display for SaveExtraFileError {
                     "payload SaveData extra excede u32: {actual} bytes"
                 )
             }
+            Self::Footer(error) => Display::fmt(error, formatter),
         }
     }
 }
@@ -788,6 +791,103 @@ pub fn load_save_extra_image(
         payload_size,
         expected_id,
     )
+}
+
+/// Resultado em memória da preparação de uma gravação SaveData extra.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagedExtraSaveImage {
+    /// Imagem completa com as duas cópias do extra atualizadas.
+    ///
+    /// Este buffer ainda não foi persistido. A camada de arquivo deverá
+    /// gravá-lo por substituição transacional, sem sobrescrever o original.
+    pub image: Vec<u8>,
+    /// Footer idêntico colocado nas duas cópias.
+    pub footer: SaveCheckFooter,
+    /// Ordem de escrita exigida por SaveDataExtra_Save: cópia antiga primeiro,
+    /// cópia ativa por último.
+    pub write_order: [SaveCopyId; 2],
+}
+
+/// Prepara uma gravação extra em memória, preservando a ordem de SaveDataExtra_Save.
+///
+/// block_id é o setor relativo de gExtraSaveTable, current_save_counter é
+/// SaveData.sectorCounter, e active_copy corresponde a sectorSwitch. O
+/// contador gravado é o próximo contador u32 com wrap natural. O footer é
+/// gerado uma única vez e os mesmos bytes são aplicados à cópia antiga e à
+/// ativa. A função não grava disco nem altera a imagem recebida.
+pub fn stage_save_extra_image(
+    raw_image: &[u8],
+    block_id: u32,
+    payload: &[u8],
+    current_save_counter: u32,
+    active_copy: SaveCopyId,
+    expected_id: u16,
+) -> Result<StagedExtraSaveImage, SaveExtraFileError> {
+    let payload_size = u32::try_from(payload.len())
+        .map_err(|_| SaveExtraFileError::PayloadTooLarge {
+            actual: payload.len(),
+        })?;
+    let layout = save_data_layout();
+    let footer_size = layout.check_footer.size;
+    let entry_size = payload
+        .len()
+        .checked_add(footer_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let block_index =
+        usize::try_from(block_id).map_err(|_| SaveExtraFileError::CapacityOverflow)?;
+    let primary_sector = layout
+        .constants
+        .primary_sector_start
+        .checked_add(block_index)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let backup_sector = layout
+        .constants
+        .backup_sector_start
+        .checked_add(block_index)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let primary_start = primary_sector
+        .checked_mul(layout.constants.sector_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let backup_start = backup_sector
+        .checked_mul(layout.constants.sector_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let primary_end = primary_start
+        .checked_add(entry_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let backup_end = backup_start
+        .checked_add(entry_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let required = primary_end.max(backup_end);
+
+    if raw_image.len() < required {
+        return Err(SaveExtraFileError::RawImageTooShort {
+            actual: raw_image.len(),
+            required,
+        });
+    }
+
+    let sealed = SaveCheckFooter::seal(
+        payload,
+        current_save_counter.wrapping_add(1),
+        expected_id,
+    )
+    .map_err(SaveExtraFileError::Footer)?;
+    let footer = SaveCheckFooter::parse(&sealed, expected_id)
+        .map_err(SaveExtraFileError::Footer)?;
+    let mut image = raw_image.to_vec();
+    image[primary_start..primary_end].copy_from_slice(&sealed);
+    image[backup_start..backup_end].copy_from_slice(&sealed);
+    let write_order = match active_copy {
+        SaveCopyId::Primary => [SaveCopyId::Backup, SaveCopyId::Primary],
+        SaveCopyId::Backup => [SaveCopyId::Primary, SaveCopyId::Backup],
+    };
+
+    let _ = payload_size;
+    Ok(StagedExtraSaveImage {
+        image,
+        footer,
+        write_order,
+    })
 }
 
 /// Erros de estrutura ao ler o contêiner bruto de SaveData.
@@ -1665,6 +1765,95 @@ mod tests {
         assert_eq!(loaded.report.result, SaveExtraLoadResult::Ok);
         assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Primary));
         assert_eq!(loaded.payload, Some(primary_payload));
+    }
+
+    #[test]
+    fn stages_extra_save_copies_with_upstream_counter_and_write_order() {
+        let payload = vec![0xC7; 48];
+        let block_id = 35_u32;
+        let extra_id = 1_u16;
+        let layout = save_data_layout();
+        let entry_size = payload.len() + layout.check_footer.size;
+        let block_index = usize::try_from(block_id).expect("índice de setor");
+        let primary_start =
+            (layout.constants.primary_sector_start + block_index) * layout.constants.sector_size;
+        let backup_start =
+            (layout.constants.backup_sector_start + block_index) * layout.constants.sector_size;
+        let required = (primary_start + entry_size).max(backup_start + entry_size);
+        let original = vec![0xEE; required];
+
+        let staged = stage_save_extra_image(
+            &original,
+            block_id,
+            &payload,
+            41,
+            SaveCopyId::Backup,
+            extra_id,
+        )
+        .expect("estágio de gravação extra");
+
+        assert_eq!(staged.write_order, [SaveCopyId::Primary, SaveCopyId::Backup]);
+        assert_eq!(staged.footer.save_counter, 42);
+        assert_eq!(staged.footer.id, extra_id);
+        assert_eq!(original[primary_start], 0xEE);
+        assert_eq!(original[backup_start], 0xEE);
+        assert_eq!(
+            &staged.image[primary_start..primary_start + payload.len()],
+            payload.as_slice()
+        );
+        assert_eq!(
+            &staged.image[backup_start..backup_start + payload.len()],
+            payload.as_slice()
+        );
+        let primary = SaveCheckFooter::parse(
+            &staged.image[primary_start..primary_start + entry_size],
+            extra_id,
+        )
+        .expect("cópia primária após estágio");
+        let backup = SaveCheckFooter::parse(
+            &staged.image[backup_start..backup_start + entry_size],
+            extra_id,
+        )
+        .expect("cópia backup após estágio");
+        assert_eq!(primary, backup);
+        assert_eq!(primary, staged.footer);
+    }
+
+    #[test]
+    fn stages_active_primary_last_and_wraps_the_save_counter() {
+        let payload = vec![0xD8; 16];
+        let block_id = 32_u32;
+        let extra_id = 0_u16;
+        let layout = save_data_layout();
+        let entry_size = payload.len() + layout.check_footer.size;
+        let block_index = usize::try_from(block_id).expect("índice de setor");
+        let primary_start =
+            (layout.constants.primary_sector_start + block_index) * layout.constants.sector_size;
+        let backup_start =
+            (layout.constants.backup_sector_start + block_index) * layout.constants.sector_size;
+        let required = (primary_start + entry_size).max(backup_start + entry_size);
+        let original = vec![0xAB; required];
+
+        let staged = stage_save_extra_image(
+            &original,
+            block_id,
+            &payload,
+            u32::MAX,
+            SaveCopyId::Primary,
+            extra_id,
+        )
+        .expect("estágio com wrap");
+        assert_eq!(staged.write_order, [SaveCopyId::Backup, SaveCopyId::Primary]);
+        assert_eq!(staged.footer.save_counter, 0);
+    }
+
+    #[test]
+    fn staging_rejects_images_that_cannot_hold_both_extra_copies() {
+        let payload = vec![0xF1; 24];
+        assert!(matches!(
+            stage_save_extra_image(&[], 32, &payload, 0, SaveCopyId::Primary, 0),
+            Err(SaveExtraFileError::RawImageTooShort { .. })
+        ));
     }
 
     #[test]
