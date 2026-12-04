@@ -2633,14 +2633,15 @@ mod tests {
                     segment.add(tv_layout.species_offset + 1).read(),
                 ])
             };
-            let segment_u32 = unsafe {
+            let read_segment_u32 = |offset: usize| unsafe {
                 u32::from_le_bytes([
-                    segment.add(tv_layout.millimeters_offset).read(),
-                    segment.add(tv_layout.millimeters_offset + 1).read(),
-                    segment.add(tv_layout.millimeters_offset + 2).read(),
-                    segment.add(tv_layout.millimeters_offset + 3).read(),
+                    segment.add(offset).read(),
+                    segment.add(offset + 1).read(),
+                    segment.add(offset + 2).read(),
+                    segment.add(offset + 3).read(),
                 ])
             };
+            let segment_u32 = read_segment_u32(tv_layout.millimeters_offset);
             assert_eq!(segment_u16, data.species_id);
             assert_eq!(segment_u32, evaluation.candidate_millimeters);
 
@@ -2682,7 +2683,10 @@ mod tests {
             assert_eq!(callback_state.validate_calls, 3);
             assert_eq!(callback_state.set_calls, 2);
             assert_eq!(read_u8(tv_layout.times_played_offset), 0);
-            assert_eq!(segment_u32, evaluation.candidate_millimeters + 40);
+            assert_eq!(
+                read_segment_u32(tv_layout.millimeters_offset),
+                evaluation.candidate_millimeters + 40
+            );
 
             let updated_factor =
                 super::update_native_size_contest_record_for_party_slot(&mut native_api, 0)
