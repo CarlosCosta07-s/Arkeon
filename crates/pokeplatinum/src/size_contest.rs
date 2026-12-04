@@ -273,10 +273,9 @@ impl<A: SizeContestPartyApi> SizeContestPokemonReader for PartySizeContestReader
         let pokemon = self
             .api
             .party_get_pokemon_by_slot_index(self.party, party_slot)?;
-        let species_id = self
-            .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::Species)?
-            as u16;
+        let species_id =
+            self.api
+                .pokemon_get_value(pokemon, SizeContestPokemonField::Species)? as u16;
         let attributes = self.read_attributes(pokemon)?;
 
         Ok(SizeContestPokemonData {
@@ -531,8 +530,7 @@ pub fn update_size_contest_record_for_party_slot<R: SizeContestPokemonReader>(
 ) -> Result<u16, R::Error> {
     let attributes = reader.read_size_contest_attributes(party_slot)?;
     Ok(update_size_contest_record_from_attributes(
-        vars_flags,
-        attributes,
+        vars_flags, attributes,
     ))
 }
 
@@ -1060,12 +1058,8 @@ mod tests {
             crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
         let stored_factor = {
             let mut reader = super::PartySizeContestReader::new(&mut api, 77);
-            super::update_size_contest_record_for_party_slot(
-                &mut reader,
-                3,
-                &mut vars_flags,
-            )
-            .expect("a rotina de atualização não consulta a espécie")
+            super::update_size_contest_record_for_party_slot(&mut reader, 3, &mut vars_flags)
+                .expect("a rotina de atualização não consulta a espécie")
         };
 
         assert_eq!(api.requested_party_slots, [(77, 3)]);
@@ -1081,15 +1075,18 @@ mod tests {
                 Field::SpecialDefenseIv,
             ]
         );
-        assert_eq!(stored_factor, super::calc_size_factor(super::SizeContestAttributes {
-            personality: 0x1_1234,
-            hp_iv: 2,
-            attack_iv: 5,
-            defense_iv: 3,
-            speed_iv: 9,
-            special_attack_iv: 8,
-            special_defense_iv: 7,
-        }));
+        assert_eq!(
+            stored_factor,
+            super::calc_size_factor(super::SizeContestAttributes {
+                personality: 0x1_1234,
+                hp_iv: 2,
+                attack_iv: 5,
+                defense_iv: 3,
+                speed_iv: 9,
+                special_attack_iv: 8,
+                special_defense_iv: 7,
+            })
+        );
         assert_eq!(vars_flags.size_contest_record(), stored_factor);
     }
 
@@ -1106,14 +1103,13 @@ mod tests {
         vars_flags.set_size_contest_record(0xBEEF);
         let result = {
             let mut reader = super::PartySizeContestReader::new(&mut api, 77);
-            super::update_size_contest_record_for_party_slot(
-                &mut reader,
-                1,
-                &mut vars_flags,
-            )
+            super::update_size_contest_record_for_party_slot(&mut reader, 1, &mut vars_flags)
         };
 
-        assert_eq!(result, Err(PartyApiTestError::PokemonField(Field::DefenseIv)));
+        assert_eq!(
+            result,
+            Err(PartyApiTestError::PokemonField(Field::DefenseIv))
+        );
         assert_eq!(vars_flags.size_contest_record(), 0xBEEF);
         assert_eq!(
             api.requested_fields,
