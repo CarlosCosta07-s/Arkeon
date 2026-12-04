@@ -941,6 +941,61 @@ fn write_upstream_party_accessors(source_path: &Path, out_dir: &Path) -> Result<
     Ok(())
 }
 
+
+fn write_upstream_save_data_party_accessors(
+    party_source_path: &Path,
+    savedata_source_path: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let party_source = fs::read_to_string(party_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            party_source_path.display()
+        )
+    })?;
+    let savedata_source = fs::read_to_string(savedata_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            savedata_source_path.display()
+        )
+    })?;
+    if party_source.len() > 256 * 1024 || savedata_source.len() > 512 * 1024 {
+        return Err("fontes Party/SaveData excedem o limite do extrator".to_owned());
+    }
+
+    let save_table = extract_c_function(
+        &savedata_source,
+        "void *SaveData_SaveTable(SaveData *saveData, int saveTableID)",
+    )?;
+    let save_party = extract_c_function(
+        &party_source,
+        "Party *SaveData_GetParty(SaveData *saveData)",
+    )?;
+
+    let mut generated = String::from(
+        "/* Extraído sem alterações de pret/pokeplatinum na revisão fixada. */\n\
+         #include <nitro.h>\n\
+         #include \"party.h\"\n\
+         #include \"savedata.h\"\n\
+         #include \"constants/savedata/save_table.h\"\n\n",
+    );
+    generated.push_str(&save_table);
+    generated.push_str("\n\n");
+    generated.push_str(&save_party);
+    generated.push_str(
+        "\n\nvoid *Arkeon_Pokeplatinum_SaveDataGetParty(void *saveData)\n\
+         {\n\
+             return SaveData_GetParty((SaveData *)saveData);\n\
+         }\n",
+    );
+
+    fs::create_dir_all(out_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
+    fs::write(out_dir.join("save_data_party_accessors.c"), generated)
+        .map_err(|error| format!("não foi possível gerar SaveData Party accessor C: {error}"))?;
+    Ok(())
+}
+
 fn extract_c_switch_case(function_source: &str, label: &str) -> Result<String, String> {
     let expected = if label == "default" {
         "default:".to_owned()
@@ -1208,6 +1263,7 @@ fn main() {
         upstream_include_dir.join("constants/savedata/vars_flags.h"),
         upstream_source_dir.join("coins.c"),
         upstream_source_dir.join("party.c"),
+        upstream_source_dir.join("savedata.c"),
         upstream_source_dir.join("pokemon.c"),
         upstream_source_dir.join("math_util.c"),
         upstream_include_dir.join("math_util.h"),
@@ -1293,6 +1349,12 @@ fn main() {
     write_upstream_party_accessors(&upstream_source_dir.join("party.c"), &out_dir).unwrap_or_else(
         |error| panic!("acessores Party upstream não puderam ser extraídos: {error}"),
     );
+    write_upstream_save_data_party_accessors(
+        &upstream_source_dir.join("party.c"),
+        &upstream_source_dir.join("savedata.c"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("acessor SaveData/Party upstream não pôde ser extraído: {error}"));
     write_upstream_size_contest_box_accessors(
         &upstream_source_dir.join("pokemon.c"),
         &upstream_source_dir.join("math_util.c"),
@@ -1355,6 +1417,10 @@ fn main() {
 
     println!("cargo:rerun-if-changed=src/coins_upstream.c");
     println!("cargo:rerun-if-changed=src/party_upstream.c");
+    println!(
+        "cargo:rerun-if-changed={}",
+        upstream_source_dir.join("savedata.c").display()
+    );
     println!(
         "cargo:rerun-if-changed={}",
         upstream_source_dir.join("pokemon.c").display()
