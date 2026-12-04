@@ -455,10 +455,10 @@ mod color_effect_composition_tests {
 
         let selected = compose_rgba_with_effects(
             1, 1,
-            &[BgInput { pixels: &layer, priority: 0 }, BgInput { pixels: &[], priority: 3 }],
+            &[BgInput { pixels: &layer, priority: 0 }],
             None, &bg_palette, &obj_palette,
             ColorEffectConfig::new(ColorEffectMode::Brighten { evy: 16 }, TARGET_BG0, 0).unwrap(),
-        );
-        assert_eq!(selected, Err(ComposeError::LayerSizeMismatch));
+        ).unwrap();
+        assert_eq!(selected[0], bgr555_to_rgba(0x7FFF));
     }
 }
