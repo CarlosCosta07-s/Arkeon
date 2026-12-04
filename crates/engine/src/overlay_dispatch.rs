@@ -446,8 +446,6 @@ impl ResolvedOverlayFunction<'_> {
     }
 }
 
-
-
 const MAX_FUNCTION_MANIFEST_BYTES: usize = 8 * 1024 * 1024;
 const MAX_FUNCTION_MANIFEST_ENTRIES: usize = 131_072;
 
@@ -602,9 +600,7 @@ impl OverlayFunctionManifest {
         const HEADER: &str = "ARKEON_OVERLAY_FUNCTION_MANIFEST\t1";
 
         if input.len() > MAX_FUNCTION_MANIFEST_BYTES {
-            return Err(OverlayFunctionManifestError::ManifestTooLarge {
-                size: input.len(),
-            });
+            return Err(OverlayFunctionManifestError::ManifestTooLarge { size: input.len() });
         }
 
         let lines: Vec<_> = input.lines().collect();
@@ -619,24 +615,18 @@ impl OverlayFunctionManifest {
         if upstream_repository != catalog.upstream_repository()
             || upstream_repository != id_map.upstream_repository()
         {
-            return Err(OverlayFunctionManifestError::ProvenanceMismatch {
-                field: "upstream",
-            });
+            return Err(OverlayFunctionManifestError::ProvenanceMismatch { field: "upstream" });
         }
         if upstream_revision != catalog.upstream_revision()
             || upstream_revision != id_map.upstream_revision()
         {
-            return Err(OverlayFunctionManifestError::ProvenanceMismatch {
-                field: "revision",
-            });
+            return Err(OverlayFunctionManifestError::ProvenanceMismatch { field: "revision" });
         }
         if processor_name != catalog.processor()
             || processor_name != id_map.processor()
             || processor_name != "ARM9"
         {
-            return Err(OverlayFunctionManifestError::ProvenanceMismatch {
-                field: "processor",
-            });
+            return Err(OverlayFunctionManifestError::ProvenanceMismatch { field: "processor" });
         }
 
         let mut registry = OverlayFunctionRegistry::new();
@@ -679,12 +669,12 @@ impl OverlayFunctionManifest {
                 }
             })?;
 
-            let expected_linker_name = id_map
-                .linker_name_for_id(overlay_id)
-                .ok_or(OverlayFunctionManifestError::OverlayIdNotMapped {
+            let expected_linker_name = id_map.linker_name_for_id(overlay_id).ok_or(
+                OverlayFunctionManifestError::OverlayIdNotMapped {
                     line: line_number,
                     overlay_id,
-                })?;
+                },
+            )?;
             let linker_name = fields[2];
             if linker_name != expected_linker_name
                 || catalog.section_by_linker_name(linker_name).is_none()
@@ -698,9 +688,7 @@ impl OverlayFunctionManifest {
             }
 
             let entry_text = fields[3];
-            if entry_text.len() != 8
-                || !entry_text.bytes().all(|byte| byte.is_ascii_hexdigit())
-            {
+            if entry_text.len() != 8 || !entry_text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return Err(OverlayFunctionManifestError::InvalidRecord {
                     line: line_number,
                     reason: "entrada wire deve conter exatamente oito dígitos hexadecimais",
@@ -797,7 +785,6 @@ fn is_identifier(value: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
-
 #[cfg(test)]
 mod manifest_tests {
     use super::{
@@ -872,19 +859,13 @@ mod manifest_tests {
         let unknown_id = manifest("function\t99\talpha\t02001001\tarkeon_overlay_alpha_init");
         assert!(matches!(
             OverlayFunctionManifest::parse(&unknown_id, &catalog, &id_map),
-            Err(OverlayFunctionManifestError::OverlayIdNotMapped {
-                overlay_id: 99,
-                ..
-            })
+            Err(OverlayFunctionManifestError::OverlayIdNotMapped { overlay_id: 99, .. })
         ));
 
         let wrong_name = manifest("function\t42\tbeta\t02001001\tarkeon_overlay_alpha_init");
         assert!(matches!(
             OverlayFunctionManifest::parse(&wrong_name, &catalog, &id_map),
-            Err(OverlayFunctionManifestError::LinkerNameMismatch {
-                overlay_id: 42,
-                ..
-            })
+            Err(OverlayFunctionManifestError::LinkerNameMismatch { overlay_id: 42, .. })
         ));
     }
 
@@ -931,9 +912,8 @@ mod manifest_tests {
             Err(OverlayFunctionManifestError::InvalidRecord { .. })
         ));
 
-        let extra_column = manifest(
-            "function\t42\talpha\t02001001\tarkeon_overlay_alpha_init\textra",
-        );
+        let extra_column =
+            manifest("function\t42\talpha\t02001001\tarkeon_overlay_alpha_init\textra");
         assert!(matches!(
             OverlayFunctionManifest::parse(&extra_column, &catalog, &id_map),
             Err(OverlayFunctionManifestError::InvalidRecord { .. })
@@ -943,18 +923,14 @@ mod manifest_tests {
     #[test]
     fn rejects_wrong_provenance_and_empty_manifests() {
         let (catalog, id_map) = synthetic_catalog_and_map();
-        let wrong_revision = manifest(
-            "function\t42\talpha\t02001001\tarkeon_overlay_alpha_init",
-        )
-        .replace(
-            "0000000000000000000000000000000000000000",
-            "1111111111111111111111111111111111111111",
-        );
+        let wrong_revision = manifest("function\t42\talpha\t02001001\tarkeon_overlay_alpha_init")
+            .replace(
+                "0000000000000000000000000000000000000000",
+                "1111111111111111111111111111111111111111",
+            );
         assert!(matches!(
             OverlayFunctionManifest::parse(&wrong_revision, &catalog, &id_map),
-            Err(OverlayFunctionManifestError::ProvenanceMismatch {
-                field: "revision"
-            })
+            Err(OverlayFunctionManifestError::ProvenanceMismatch { field: "revision" })
         ));
 
         let empty = manifest("");
