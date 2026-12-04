@@ -45,9 +45,14 @@ pub enum WindowError {
 impl Display for WindowError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EmptyTarget => formatter.write_str("alvo de janelas precisa ter dimensões positivas"),
+            Self::EmptyTarget => {
+                formatter.write_str("alvo de janelas precisa ter dimensões positivas")
+            }
             Self::ObjMaskSizeMismatch { expected, actual } => {
-                write!(formatter, "máscara OBJ com {actual} bytes; esperado {expected}")
+                write!(
+                    formatter,
+                    "máscara OBJ com {actual} bytes; esperado {expected}"
+                )
             }
             Self::TargetSizeOverflow => {
                 formatter.write_str("dimensões do alvo de janelas excedem o limite de memória")
@@ -338,15 +343,8 @@ mod tests {
     #[test]
     fn window_edges_are_half_open_and_wrap_to_screen_edge_when_invalid() {
         let window = RectWindow::new(2, 0, 1, 0, WINDOW_BG1);
-        let windows = WindowSystem::new(
-            4,
-            4,
-            window,
-            RectWindow::disabled(),
-            None,
-            WINDOW_BG0,
-        )
-        .unwrap();
+        let windows =
+            WindowSystem::new(4, 4, window, RectWindow::disabled(), None, WINDOW_BG0).unwrap();
         assert_eq!(windows.mask_at(2, 1).layers, WINDOW_BG1);
         assert_eq!(windows.mask_at(3, 3).layers, WINDOW_BG1);
         assert_eq!(windows.mask_at(1, 1).layers, WINDOW_BG0);
@@ -357,8 +355,15 @@ mod tests {
     #[test]
     fn validates_empty_targets_and_obj_mask_dimensions() {
         assert_eq!(
-            WindowSystem::new(0, 4, RectWindow::disabled(), RectWindow::disabled(), None, ALL)
-                .unwrap_err(),
+            WindowSystem::new(
+                0,
+                4,
+                RectWindow::disabled(),
+                RectWindow::disabled(),
+                None,
+                ALL
+            )
+            .unwrap_err(),
             WindowError::EmptyTarget
         );
         assert_eq!(
