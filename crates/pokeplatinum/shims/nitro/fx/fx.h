@@ -8,6 +8,7 @@
  */
 #include <stdint.h>
 
+typedef float f32;
 typedef int32_t fx32;
 
 typedef struct VecFx32 {
