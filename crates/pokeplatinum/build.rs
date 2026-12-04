@@ -1976,6 +1976,9 @@ fn main() {
         upstream_root.join("generated/sphere_types.txt"),
         upstream_root.join("generated/traps.txt"),
         upstream_root.join("generated/pokemon_contest_ranks.txt"),
+        upstream_root.join("generated/item_ai_categories.txt"),
+        upstream_root.join("generated/item_battle_categories.txt"),
+        upstream_root.join("generated/item_hold_effects.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
@@ -2204,6 +2207,24 @@ fn main() {
             "pokemon_contest_ranks.h",
             "PokemonContestRank",
             "ARKEON_GENERATED_POKEMON_CONTEST_RANKS_H",
+        ),
+        (
+            "item_ai_categories.txt",
+            "item_ai_categories.h",
+            "ItemAiCategory",
+            "ARKEON_GENERATED_ITEM_AI_CATEGORIES_H",
+        ),
+        (
+            "item_battle_categories.txt",
+            "item_battle_categories.h",
+            "ItemBattleCategory",
+            "ARKEON_GENERATED_ITEM_BATTLE_CATEGORIES_H",
+        ),
+        (
+            "item_hold_effects.txt",
+            "item_hold_effects.h",
+            "ItemHoldEffect",
+            "ARKEON_GENERATED_ITEM_HOLD_EFFECTS_H",
         ),
     ] {
         write_c_enum_header(
