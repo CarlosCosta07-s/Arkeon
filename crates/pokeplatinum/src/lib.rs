@@ -1122,6 +1122,11 @@ pub struct SaveDataPageMap {
     pub total_size: u32,
     /// Total de setores ocupados arredondando cada bloco separadamente.
     pub total_sectors: u32,
+    /// Limite usado pela asserção de depuração do upstream.
+    pub debug_sector_assertion_limit: u32,
+    /// Verdadeiro quando total_sectors excede o limite de GF_ASSERT em builds
+    /// com PM_KEEP_ASSERTS. O corpo lógico ainda precisa caber em 32 setores.
+    pub debug_sector_assertion_exceeded: bool,
 }
 
 /// Constrói `pageInfo` e `blockInfo` seguindo as fórmulas upstream.
@@ -1285,18 +1290,21 @@ pub fn build_save_data_page_map(
         });
     }
 
-    if total_sectors > page_max {
-        return Err(SaveDataPageMapError::SectorCapacityExceeded {
-            required: total_sectors,
-            capacity: page_max,
-        });
-    }
+    // SaveBlockInfo_Init computes this sector total and checks it with
+    // GF_ASSERT(totalSectors <= SAVE_PAGE_MAX). Upstream global/assert.h
+    // compiles GF_ASSERT out unless PM_KEEP_ASSERTS is defined. Keep the
+    // diagnostic visible without rejecting the release layout: actual
+    // contiguous block bytes are already bounded by SAVE_SECTOR_SIZE * page_max
+    // through LayoutExceedsCapacity above.
+    let debug_sector_assertion_exceeded = total_sectors > page_max;
 
     Ok(SaveDataPageMap {
         pages,
         blocks,
         total_size,
         total_sectors,
+        debug_sector_assertion_limit: page_max,
+        debug_sector_assertion_exceeded,
     })
 }
 
@@ -1359,13 +1367,6 @@ pub enum SaveDataPageMapError {
         block_id: u8,
         /// Quantidade calculada.
         sector_count: u32,
-    },
-    /// O total de setores excede SAVE_PAGE_MAX.
-    SectorCapacityExceeded {
-        /// Total calculado.
-        required: u32,
-        /// Capacidade máxima.
-        capacity: u32,
     },
     /// A soma dos blocos não corresponde às páginas e footers.
     InternalLayoutMismatch {
@@ -1430,10 +1431,6 @@ impl Display for SaveDataPageMapError {
             } => write!(
                 formatter,
                 "quantidade de setores do bloco {block_id} excede u8: {sector_count}"
-            ),
-            Self::SectorCapacityExceeded { required, capacity } => write!(
-                formatter,
-                "mapa SaveData requer {required} setores, capacidade {capacity}"
             ),
             Self::InternalLayoutMismatch {
                 pages_and_footers_size,
@@ -2862,13 +2859,23 @@ mod upstream_save_table_tests {
         assert_eq!(map.blocks.len(), 2);
         assert_eq!(map.pages[37].page_id, 37);
         assert_eq!(map.pages[37].block_id, 1);
-        assert!(map.total_sectors <= layout.constants.page_max as u32);
+        assert!(map.total_size <= layout.constants.sector_size as u32
+            * layout.constants.page_max as u32);
+        assert_eq!(map.total_sectors, 33);
+        assert_eq!(map.blocks[0].sectors_in_use, 14);
+        assert_eq!(map.blocks[1].sectors_in_use, 19);
+        assert!(map.debug_sector_assertion_exceeded);
+        assert_eq!(
+            map.debug_sector_assertion_limit,
+            layout.constants.page_max as u32
+        );
 
         println!(
-            "SaveTable Platinum: {} entradas, {} setores, {} bytes lógicos",
+            "SaveTable Platinum: {} entradas, {} setores físicos por bloco, {} bytes lógicos; GF_ASSERT sector limit exceeded={} (PM_KEEP_ASSERTS only)",
             entries.len(),
             map.total_sectors,
-            map.total_size
+            map.total_size,
+            map.debug_sector_assertion_exceeded
         );
         for (entry, page) in entries.iter().zip(&map.pages) {
             println!(
