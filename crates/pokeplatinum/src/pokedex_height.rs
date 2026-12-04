@@ -245,7 +245,10 @@ impl<'a> PokedexHeightTableView<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PokedexHeightTableError, PokedexHeightTableView};
+    use super::{
+        PokedexHeightData, PokedexHeightResourceError, PokedexHeightTableError,
+        PokedexHeightTableView,
+    };
 
     fn encode_heights(heights: &[u32]) -> Vec<u8> {
         heights
@@ -290,10 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_height_by_species_id_as_little_endian_u32() {    #[test]
     fn extracts_height_member_zero_from_narc_without_changing_species_indexing() {
-        use super::{PokedexHeightData, PokedexHeightResourceError};
-
         let height_member = encode_heights(&[0, 7, 12, 17, 25]);
         let narc = synthetic_narc(&[&height_member, b"other pokedex data"]);
         let data = PokedexHeightData::from_narc_bytes(&narc).expect("NARC válido");
@@ -307,8 +307,6 @@ mod tests {
 
     #[test]
     fn rejects_narc_without_height_member_zero() {
-        use super::{PokedexHeightData, PokedexHeightResourceError};
-
         let narc = synthetic_narc(&[]);
         assert!(matches!(
             PokedexHeightData::from_narc_bytes(&narc),
@@ -318,8 +316,6 @@ mod tests {
 
     #[test]
     fn rejects_invalid_narc_before_accessing_height_member() {
-        use super::{PokedexHeightData, PokedexHeightResourceError};
-
         assert!(matches!(
             PokedexHeightData::from_narc_bytes(b"not a NARC"),
             Err(PokedexHeightResourceError::Narc(_))
@@ -328,8 +324,6 @@ mod tests {
 
     #[test]
     fn rejects_invalid_height_member_inside_valid_narc() {
-        use super::{PokedexHeightData, PokedexHeightResourceError};
-
         let narc = synthetic_narc(&[&[0x01, 0x02, 0x03]]);
         assert!(matches!(
             PokedexHeightData::from_narc_bytes(&narc),
@@ -339,7 +333,8 @@ mod tests {
         ));
     }
 
-
+    #[test]
+    fn reads_height_by_species_id_as_little_endian_u32() {
         let member = encode_heights(&[0, 7, 12, 17, 25]);
         let table = PokedexHeightTableView::new(&member).expect("membro alinhado");
 
