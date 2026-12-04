@@ -144,15 +144,9 @@ impl SaveDataFileSession {
         reconstructed: &ReconstructedSaveData,
         block_id: u8,
     ) -> Result<(), SaveDataFileSessionError> {
-        let map = build_upstream_save_data_page_map()
-            .map_err(SaveDataFileSessionError::PageMap)?;
-        let staged = stage_save_data_block_image(
-            &self.raw_image,
-            &map,
-            reconstructed,
-            block_id,
-        )
-        .map_err(SaveDataFileSessionError::SaveData)?;
+        let map = build_upstream_save_data_page_map().map_err(SaveDataFileSessionError::PageMap)?;
+        let staged = stage_save_data_block_image(&self.raw_image, &map, reconstructed, block_id)
+            .map_err(SaveDataFileSessionError::SaveData)?;
 
         self.persist_validated_image(staged.image)
     }
