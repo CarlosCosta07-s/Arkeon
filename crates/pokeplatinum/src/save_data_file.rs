@@ -873,14 +873,10 @@ pub fn stage_save_extra_image(
         });
     }
 
-    let sealed = SaveCheckFooter::seal(
-        payload,
-        current_save_counter.wrapping_add(1),
-        expected_id,
-    )
-    .map_err(SaveExtraFileError::Footer)?;
-    let footer = SaveCheckFooter::parse(&sealed, expected_id)
+    let sealed = SaveCheckFooter::seal(payload, current_save_counter.wrapping_add(1), expected_id)
         .map_err(SaveExtraFileError::Footer)?;
+    let footer =
+        SaveCheckFooter::parse(&sealed, expected_id).map_err(SaveExtraFileError::Footer)?;
     let mut image = raw_image.to_vec();
     image[primary_start..primary_end].copy_from_slice(&sealed);
     image[backup_start..backup_end].copy_from_slice(&sealed);
@@ -1798,7 +1794,10 @@ mod tests {
         )
         .expect("estágio de gravação extra");
 
-        assert_eq!(staged.write_order, [SaveCopyId::Primary, SaveCopyId::Backup]);
+        assert_eq!(
+            staged.write_order,
+            [SaveCopyId::Primary, SaveCopyId::Backup]
+        );
         assert_eq!(staged.footer.save_counter, 42);
         assert_eq!(staged.footer.id, extra_id);
         assert_eq!(original[primary_start], 0xEE);
@@ -1849,7 +1848,10 @@ mod tests {
             extra_id,
         )
         .expect("estágio com wrap");
-        assert_eq!(staged.write_order, [SaveCopyId::Backup, SaveCopyId::Primary]);
+        assert_eq!(
+            staged.write_order,
+            [SaveCopyId::Backup, SaveCopyId::Primary]
+        );
         assert_eq!(staged.footer.save_counter, 0);
     }
 
