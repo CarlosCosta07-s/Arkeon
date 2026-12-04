@@ -4,6 +4,7 @@
 //! fronteiras Rust seguras para as funções originais e para páginas PlayerSave.
 
 pub mod overlay_catalog;
+pub mod pokedex_height;
 pub mod size_contest;
 pub mod vars_flags;
 
