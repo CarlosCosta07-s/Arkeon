@@ -39,6 +39,8 @@ jobs:
 
       - name: Run tests
         run: cargo test --workspace --all-targets
+      - name: Report measured Platinum SaveTable
+        run: cargo test -p arkeon-pokeplatinum upstream_save_table_tests -- --nocapture
 
       - name: Verify C/Rust ABI boundary
         run: cargo test -p arkeon-ffi-probe --all-targets
