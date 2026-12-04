@@ -30,6 +30,8 @@ mkdir -p "$destination/.git/info"
 printf '%s\n' \
     '/src/coins.c' \
     '/src/party.c' \
+    '/src/pokemon.c' \
+    '/src/math_util.c' \
     '/generated/vars_flags.txt' \
     '/generated/pokemon_data_params.txt' \
     '/generated/seals.txt' \
@@ -50,6 +52,7 @@ printf '%s\n' \
     '/include/play_time.h' \
     '/include/savedata.h' \
     '/include/party.h' \
+    '/include/math_util.h' \
     '/include/struct_defs/pokemon.h' \
     '/include/struct_defs/seal_case.h' \
     '/include/constants/pokemon.h' \
@@ -85,6 +88,8 @@ fi
 for path in \
     src/coins.c \
     src/party.c \
+    src/pokemon.c \
+    src/math_util.c \
     generated/vars_flags.txt \
     generated/pokemon_data_params.txt \
     generated/seals.txt \
@@ -105,6 +110,7 @@ for path in \
     include/play_time.h \
     include/savedata.h \
     include/party.h \
+    include/math_util.h \
     include/struct_defs/pokemon.h \
     include/struct_defs/seal_case.h \
     include/constants/pokemon.h \
