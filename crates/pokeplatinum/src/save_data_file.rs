@@ -241,9 +241,10 @@ impl Display for SaveCheckFooterError {
                 formatter,
                 "SaveCheckFooter truncado: {actual} bytes disponíveis, {required} necessários"
             ),
-            Self::PayloadTooLarge { actual } => {
-                write!(formatter, "payload SaveData extra excede u32: {actual} bytes")
-            }
+            Self::PayloadTooLarge { actual } => write!(
+                formatter,
+                "payload SaveData extra excede u32: {actual} bytes"
+            ),
             Self::SizeMismatch { declared, actual } => write!(
                 formatter,
                 "tamanho SaveCheckFooter divergente: declarado {declared}, recebido {actual}"
@@ -281,10 +282,7 @@ impl SaveCheckFooter {
     /// bytes. O checksum segue `SaveCheckFooter_Validate` de Platinum:
     /// CRC16 sobre o payload e os primeiros 14 bytes do footer, sem o campo
     /// checksum final. Nenhum arquivo é aberto ou alterado.
-    pub fn parse(
-        extra_save_bytes: &[u8],
-        expected_id: u16,
-    ) -> Result<Self, SaveCheckFooterError> {
+    pub fn parse(extra_save_bytes: &[u8], expected_id: u16) -> Result<Self, SaveCheckFooterError> {
         let layout = save_data_layout();
         let rust_layout = crate::SaveDataLayoutInfo::rust_struct_layouts().3;
         if layout.check_footer != rust_layout {
@@ -305,25 +303,17 @@ impl SaveCheckFooter {
         }
 
         let footer_start = extra_save_bytes.len() - footer_size;
-        let actual_size = u32::try_from(footer_start).map_err(|_| {
-            SaveCheckFooterError::PayloadTooLarge {
+        let actual_size =
+            u32::try_from(footer_start).map_err(|_| SaveCheckFooterError::PayloadTooLarge {
                 actual: footer_start,
-            }
-        })?;
+            })?;
         let footer = &extra_save_bytes[footer_start..];
 
-        let signature = read_footer_u32(
-            footer,
-            layout.check_footer.signature_offset,
-            footer_size,
-        )?;
-        let save_counter = read_footer_u32(
-            footer,
-            layout.check_footer.save_counter_offset,
-            footer_size,
-        )?;
-        let declared_size =
-            read_footer_u32(footer, layout.check_footer.size_offset, footer_size)?;
+        let signature =
+            read_footer_u32(footer, layout.check_footer.signature_offset, footer_size)?;
+        let save_counter =
+            read_footer_u32(footer, layout.check_footer.save_counter_offset, footer_size)?;
+        let declared_size = read_footer_u32(footer, layout.check_footer.size_offset, footer_size)?;
         let id = read_footer_u16(footer, layout.check_footer.id_offset, footer_size)?;
         let checksum = read_footer_u16(footer, layout.check_footer.checksum_offset, footer_size)?;
 
@@ -397,42 +387,42 @@ impl SaveCheckFooter {
             });
         }
 
-        let payload_size = u32::try_from(payload.len()).map_err(|_| {
-            SaveCheckFooterError::PayloadTooLarge {
-                actual: payload.len(),
-            }
-        })?;
-        let footer_size = layout.check_footer.size;
-        let total_size = payload
-            .len()
-            .checked_add(footer_size)
-            .ok_or(SaveCheckFooterError::PayloadTooLarge {
+        let payload_size =
+            u32::try_from(payload.len()).map_err(|_| SaveCheckFooterError::PayloadTooLarge {
                 actual: payload.len(),
             })?;
+        let footer_size = layout.check_footer.size;
+        let total_size = payload.len().checked_add(footer_size).ok_or(
+            SaveCheckFooterError::PayloadTooLarge {
+                actual: payload.len(),
+            },
+        )?;
         let mut bytes = vec![0_u8; total_size];
         bytes[..payload.len()].copy_from_slice(payload);
         let footer_start = payload.len();
-        let footer = &mut bytes[footer_start..];
 
-        write_footer_u32(
-            footer,
-            layout.check_footer.signature_offset,
-            layout.constants.sector_signature,
-            footer_size,
-        )?;
-        write_footer_u32(
-            footer,
-            layout.check_footer.save_counter_offset,
-            save_counter,
-            footer_size,
-        )?;
-        write_footer_u32(
-            footer,
-            layout.check_footer.size_offset,
-            payload_size,
-            footer_size,
-        )?;
-        write_footer_u16(footer, layout.check_footer.id_offset, id, footer_size)?;
+        {
+            let footer = &mut bytes[footer_start..];
+            write_footer_u32(
+                footer,
+                layout.check_footer.signature_offset,
+                layout.constants.sector_signature,
+                footer_size,
+            )?;
+            write_footer_u32(
+                footer,
+                layout.check_footer.save_counter_offset,
+                save_counter,
+                footer_size,
+            )?;
+            write_footer_u32(
+                footer,
+                layout.check_footer.size_offset,
+                payload_size,
+                footer_size,
+            )?;
+            write_footer_u16(footer, layout.check_footer.id_offset, id, footer_size)?;
+        }
 
         let checksum_start = footer_start
             .checked_add(layout.check_footer.checksum_offset)
@@ -449,7 +439,12 @@ impl SaveCheckFooter {
             });
         }
         let checksum = crc16_ccitt(&bytes[..checksum_start]);
-        write_footer_u16(footer, layout.check_footer.checksum_offset, checksum, footer_size)?;
+        write_footer_u16(
+            &mut bytes[footer_start..],
+            layout.check_footer.checksum_offset,
+            checksum,
+            footer_size,
+        )?;
 
         Ok(bytes)
     }
@@ -460,16 +455,20 @@ fn read_footer_u16(
     offset: usize,
     footer_size: usize,
 ) -> Result<u16, SaveCheckFooterError> {
-    let end = offset.checked_add(2).ok_or(SaveCheckFooterError::InvalidFieldOffset {
-        offset,
-        width: 2,
-        footer_size,
-    })?;
-    let field = footer.get(offset..end).ok_or(SaveCheckFooterError::InvalidFieldOffset {
-        offset,
-        width: 2,
-        footer_size,
-    })?;
+    let end = offset
+        .checked_add(2)
+        .ok_or(SaveCheckFooterError::InvalidFieldOffset {
+            offset,
+            width: 2,
+            footer_size,
+        })?;
+    let field = footer
+        .get(offset..end)
+        .ok_or(SaveCheckFooterError::InvalidFieldOffset {
+            offset,
+            width: 2,
+            footer_size,
+        })?;
     Ok(u16::from_le_bytes([field[0], field[1]]))
 }
 
@@ -478,16 +477,20 @@ fn read_footer_u32(
     offset: usize,
     footer_size: usize,
 ) -> Result<u32, SaveCheckFooterError> {
-    let end = offset.checked_add(4).ok_or(SaveCheckFooterError::InvalidFieldOffset {
-        offset,
-        width: 4,
-        footer_size,
-    })?;
-    let field = footer.get(offset..end).ok_or(SaveCheckFooterError::InvalidFieldOffset {
-        offset,
-        width: 4,
-        footer_size,
-    })?;
+    let end = offset
+        .checked_add(4)
+        .ok_or(SaveCheckFooterError::InvalidFieldOffset {
+            offset,
+            width: 4,
+            footer_size,
+        })?;
+    let field = footer
+        .get(offset..end)
+        .ok_or(SaveCheckFooterError::InvalidFieldOffset {
+            offset,
+            width: 4,
+            footer_size,
+        })?;
     Ok(u32::from_le_bytes([field[0], field[1], field[2], field[3]]))
 }
 
@@ -497,16 +500,20 @@ fn write_footer_u16(
     value: u16,
     footer_size: usize,
 ) -> Result<(), SaveCheckFooterError> {
-    let end = offset.checked_add(2).ok_or(SaveCheckFooterError::InvalidFieldOffset {
-        offset,
-        width: 2,
-        footer_size,
-    })?;
-    let field = footer.get_mut(offset..end).ok_or(SaveCheckFooterError::InvalidFieldOffset {
-        offset,
-        width: 2,
-        footer_size,
-    })?;
+    let end = offset
+        .checked_add(2)
+        .ok_or(SaveCheckFooterError::InvalidFieldOffset {
+            offset,
+            width: 2,
+            footer_size,
+        })?;
+    let field = footer
+        .get_mut(offset..end)
+        .ok_or(SaveCheckFooterError::InvalidFieldOffset {
+            offset,
+            width: 2,
+            footer_size,
+        })?;
     field.copy_from_slice(&value.to_le_bytes());
     Ok(())
 }
@@ -517,16 +524,20 @@ fn write_footer_u32(
     value: u32,
     footer_size: usize,
 ) -> Result<(), SaveCheckFooterError> {
-    let end = offset.checked_add(4).ok_or(SaveCheckFooterError::InvalidFieldOffset {
-        offset,
-        width: 4,
-        footer_size,
-    })?;
-    let field = footer.get_mut(offset..end).ok_or(SaveCheckFooterError::InvalidFieldOffset {
-        offset,
-        width: 4,
-        footer_size,
-    })?;
+    let end = offset
+        .checked_add(4)
+        .ok_or(SaveCheckFooterError::InvalidFieldOffset {
+            offset,
+            width: 4,
+            footer_size,
+        })?;
+    let field = footer
+        .get_mut(offset..end)
+        .ok_or(SaveCheckFooterError::InvalidFieldOffset {
+            offset,
+            width: 4,
+            footer_size,
+        })?;
     field.copy_from_slice(&value.to_le_bytes());
     Ok(())
 }
@@ -1252,14 +1263,14 @@ mod tests {
         let sealed = SaveCheckFooter::seal(payload, 0x1234_5678, 3).expect("footer sintético");
         let parsed = SaveCheckFooter::parse(&sealed, 3).expect("footer válido");
 
-        assert_eq!(parsed.signature, save_data_layout().constants.sector_signature);
+        assert_eq!(
+            parsed.signature,
+            save_data_layout().constants.sector_signature
+        );
         assert_eq!(parsed.save_counter, 0x1234_5678);
         assert_eq!(parsed.size as usize, payload.len());
         assert_eq!(parsed.id, 3);
-        assert_eq!(
-            parsed.checksum,
-            crc16_ccitt(&sealed[..sealed.len() - 2])
-        );
+        assert_eq!(parsed.checksum, crc16_ccitt(&sealed[..sealed.len() - 2]));
         assert_eq!(&sealed[..payload.len()], payload);
     }
 
@@ -1269,7 +1280,10 @@ mod tests {
         let sealed = SaveCheckFooter::seal(payload, 8, 2).expect("footer sintético");
         assert!(matches!(
             SaveCheckFooter::parse(&sealed, 4),
-            Err(SaveCheckFooterError::IdMismatch { found: 2, expected: 4 })
+            Err(SaveCheckFooterError::IdMismatch {
+                found: 2,
+                expected: 4
+            })
         ));
 
         let layout = save_data_layout();
