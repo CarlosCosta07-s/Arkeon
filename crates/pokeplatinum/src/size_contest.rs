@@ -1,0 +1,177 @@
+//! Rotinas matemáticas do concurso de tamanho do Pokémon Platinum.
+//!
+//! Esta unidade porta a aproximação inteira usada por
+//! `CalcMultFromSizeFactor` em `overlay005/size_contest.c`. Ela é independente
+//! do estado do jogo e preserva o uso de aritmética intermediária de 64 bits.
+
+#[derive(Debug, Clone, Copy)]
+struct NormalApproxInterval {
+    base: u16,
+    divisor: u16,
+    interval_start: u16,
+}
+
+// Valores e limites da tabela sUniformToNormalIntervals do código fixado.
+const NORMAL_APPROX_INTERVALS: [NormalApproxInterval; 16] = [
+    NormalApproxInterval {
+        base: 290,
+        divisor: 1,
+        interval_start: 0,
+    },
+    NormalApproxInterval {
+        base: 300,
+        divisor: 1,
+        interval_start: 10,
+    },
+    NormalApproxInterval {
+        base: 400,
+        divisor: 2,
+        interval_start: 110,
+    },
+    NormalApproxInterval {
+        base: 500,
+        divisor: 4,
+        interval_start: 310,
+    },
+    NormalApproxInterval {
+        base: 600,
+        divisor: 20,
+        interval_start: 710,
+    },
+    NormalApproxInterval {
+        base: 700,
+        divisor: 50,
+        interval_start: 2_710,
+    },
+    NormalApproxInterval {
+        base: 800,
+        divisor: 100,
+        interval_start: 7_710,
+    },
+    NormalApproxInterval {
+        base: 900,
+        divisor: 150,
+        interval_start: 17_710,
+    },
+    NormalApproxInterval {
+        base: 1_000,
+        divisor: 150,
+        interval_start: 32_710,
+    },
+    NormalApproxInterval {
+        base: 1_100,
+        divisor: 100,
+        interval_start: 47_710,
+    },
+    NormalApproxInterval {
+        base: 1_200,
+        divisor: 50,
+        interval_start: 57_710,
+    },
+    NormalApproxInterval {
+        base: 1_300,
+        divisor: 20,
+        interval_start: 62_710,
+    },
+    NormalApproxInterval {
+        base: 1_400,
+        divisor: 5,
+        interval_start: 64_710,
+    },
+    NormalApproxInterval {
+        base: 1_500,
+        divisor: 2,
+        interval_start: 65_210,
+    },
+    NormalApproxInterval {
+        base: 1_600,
+        divisor: 1,
+        interval_start: 65_410,
+    },
+    NormalApproxInterval {
+        base: 1_700,
+        divisor: 1,
+        interval_start: 65_510,
+    },
+];
+
+fn approximate_interval_index(size_factor: u16) -> usize {
+    let mut index = 1;
+
+    while index < NORMAL_APPROX_INTERVALS.len() - 1 {
+        if size_factor < NORMAL_APPROX_INTERVALS[index].interval_start {
+            return index - 1;
+        }
+        index += 1;
+    }
+
+    index
+}
+
+/// Converte o fator uniforme de 16 bits no multiplicador inteiro de tamanho.
+///
+/// A implementação mantém a divisão truncada e a aritmética intermediária de
+/// 64 bits da rotina original. O resultado varia de 290 a 1725.
+#[must_use]
+pub fn calc_multiplier_from_size_factor(size_factor: u16) -> u64 {
+    let interval = NORMAL_APPROX_INTERVALS[approximate_interval_index(size_factor)];
+    let base = u64::from(interval.base);
+    let divisor = u64::from(interval.divisor);
+    let start = u64::from(interval.interval_start);
+
+    base + (u64::from(size_factor) - start) / divisor
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NORMAL_APPROX_INTERVALS, approximate_interval_index, calc_multiplier_from_size_factor};
+
+    #[test]
+    fn interval_switches_at_each_declared_boundary() {
+        assert_eq!(approximate_interval_index(0), 0);
+
+        for index in 1..NORMAL_APPROX_INTERVALS.len() {
+            let boundary = NORMAL_APPROX_INTERVALS[index].interval_start;
+            assert_eq!(approximate_interval_index(boundary - 1), index - 1);
+            assert_eq!(approximate_interval_index(boundary), index);
+        }
+
+        assert_eq!(approximate_interval_index(u16::MAX), 15);
+    }
+
+    #[test]
+    fn every_interval_start_returns_its_declared_base() {
+        for interval in NORMAL_APPROX_INTERVALS {
+            assert_eq!(
+                calc_multiplier_from_size_factor(interval.interval_start),
+                u64::from(interval.base)
+            );
+        }
+    }
+
+    #[test]
+    fn matches_the_piecewise_reference_for_the_complete_u16_domain() {
+        for size_factor in u16::MIN..=u16::MAX {
+            let interval = NORMAL_APPROX_INTERVALS
+                .iter()
+                .rev()
+                .find(|interval| size_factor >= interval.interval_start)
+                .expect("a primeira faixa começa em zero");
+            let expected = u64::from(interval.base)
+                + (u64::from(size_factor) - u64::from(interval.interval_start))
+                    / u64::from(interval.divisor);
+
+            assert_eq!(
+                calc_multiplier_from_size_factor(size_factor),
+                expected,
+                "fator {size_factor}"
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_the_original_minimum_and_maximum_outputs() {
+        assert_eq!(calc_multiplier_from_size_factor(0), 290);
+        assert_eq!(calc_multiplier_from_size_factor(u16::MAX), 1_725);
+    }
+}
