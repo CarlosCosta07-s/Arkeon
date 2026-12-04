@@ -225,10 +225,13 @@ mod tests {
                     .find(|page| page.page_id == 1)
                     .expect("página Player original");
                 if player.block_id == block.block_id {
-                    let coin_start = usize::try_from(player.location - block.offset)
-                        .expect("offset de Coins no bloco");
-                    let coin_end = coin_start + 2;
-                    block_bytes[coin_start..coin_end].copy_from_slice(&coins.to_le_bytes());
+                    let player_start = usize::try_from(player.location - block.offset)
+                        .expect("offset da página Player no bloco");
+                    let player_end = player_start + player.size as usize;
+                    PlayerSaveView::new(&mut block_bytes[player_start..player_end])
+                        .expect("layout PlayerSave medido")
+                        .set_coin_balance(coins)
+                        .expect("saldo sintético dentro do limite");
                 }
 
                 let footer = layout.block_footer;
