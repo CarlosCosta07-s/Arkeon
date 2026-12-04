@@ -116,29 +116,52 @@ pub struct ReconstructedSaveData {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveDataFileError {
     /// O mapa precisa conter exatamente Normal e Boxes, na ordem de IDs 0 e 1.
-    InvalidBlockCount { actual: usize },
+    InvalidBlockCount {
+        /// Quantidade de regiões encontrada.
+        actual: usize,
+    },
     /// O ID do bloco não corresponde à posição esperada no mapa.
     InvalidBlockId {
+        /// Índice da região no vetor de blocos.
         index: usize,
+        /// ID encontrado.
         actual: u8,
+        /// ID exigido para essa posição.
         expected: u8,
     },
     /// O intervalo de um bloco ultrapassa a capacidade ou sofre overflow.
-    InvalidBlockRange { block_id: u8 },
+    InvalidBlockRange {
+        /// ID do bloco com intervalo inválido.
+        block_id: u8,
+    },
     /// Os intervalos de bloco não são crescentes e não se sobrepõem.
-    OverlappingBlocks { block_id: u8 },
+    OverlappingBlocks {
+        /// ID do bloco que se sobrepõe ao anterior.
+        block_id: u8,
+    },
     /// Uma página não cabe no corpo definido por SaveData.
-    InvalidPageRange { page_id: u32 },
+    InvalidPageRange {
+        /// ID da página SaveTable com intervalo inválido.
+        page_id: u32,
+    },
     /// A capacidade sector_size * page_max excedeu o intervalo representável.
     CapacityOverflow,
     /// Uma das cópias fornecidas não contém todos os bytes da região SaveData.
     CopyTooShort {
+        /// Cópia que está incompleta.
         copy: SaveCopyId,
+        /// Quantidade de bytes recebida.
         actual: usize,
+        /// Quantidade mínima de bytes necessária.
         required: usize,
     },
     /// A imagem não contém a região primária ou a região de backup completa.
-    RawImageTooShort { actual: usize, required: usize },
+    RawImageTooShort {
+        /// Comprimento total da imagem recebida.
+        actual: usize,
+        /// Comprimento mínimo necessário para ler ambas as cópias.
+        required: usize,
+    },
 }
 
 impl Display for SaveDataFileError {
