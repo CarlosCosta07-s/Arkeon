@@ -38,6 +38,8 @@ pub mod settings;
 pub mod settings_store;
 pub mod timer3;
 pub mod timer3_ffi;
+#[allow(unsafe_code)]
+pub mod tv_records;
 pub mod virtual_keyboard;
 
 use std::error::Error;
