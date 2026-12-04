@@ -10,6 +10,12 @@
  */
 #include <stdint.h>
 
+/* Nitro OS arena selector used by heap declarations; not a live OS API. */
+typedef enum OSArenaId {
+    OS_ARENA_MAIN = 0,
+    OS_ARENA_SUB = 1
+} OSArenaId;
+
 typedef struct { uint32_t opaque[4]; } NNSG2dImageProxy;
 typedef struct { uint32_t opaque[4]; } NNSG2dImagePaletteProxy;
 typedef struct { uint32_t opaque[4]; } NNSG2dCharacterData;
