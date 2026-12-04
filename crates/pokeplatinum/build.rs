@@ -1979,6 +1979,7 @@ fn main() {
         upstream_root.join("generated/item_ai_categories.txt"),
         upstream_root.join("generated/item_battle_categories.txt"),
         upstream_root.join("generated/item_hold_effects.txt"),
+        upstream_root.join("generated/object_events_gfx.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
@@ -2225,6 +2226,12 @@ fn main() {
             "item_hold_effects.h",
             "ItemHoldEffect",
             "ARKEON_GENERATED_ITEM_HOLD_EFFECTS_H",
+        ),
+        (
+            "object_events_gfx.txt",
+            "object_events_gfx.h",
+            "ObjectEventGfx",
+            "ARKEON_GENERATED_OBJECT_EVENTS_GFX_H",
         ),
     ] {
         write_c_enum_header(
