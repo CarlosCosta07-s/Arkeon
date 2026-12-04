@@ -1988,8 +1988,8 @@ mod ffi {
         values
     }
 
-    pub(super) fn save_table_original_layout(
-    ) -> [usize; super::UPSTREAM_SAVE_TABLE_LAYOUT_VALUE_COUNT] {
+    pub(super) fn save_table_original_layout()
+    -> [usize; super::UPSTREAM_SAVE_TABLE_LAYOUT_VALUE_COUNT] {
         let mut values = [0_usize; super::UPSTREAM_SAVE_TABLE_LAYOUT_VALUE_COUNT];
 
         // SAFETY: o harness C escreve 38 registros pageInfo e dois blockInfo,
