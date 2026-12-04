@@ -2324,7 +2324,13 @@ mod tests {
         );
         assert!(tv_layout.size > 0);
         assert!(tv_layout.alignment.is_power_of_two());
-        assert_eq!(tv_layout.pokemon_size_size, 8);
+        assert_eq!(tv_layout.pokemon_size_size, 12);
+        assert_eq!(tv_layout.pokemon_size_alignment, 4);
+        assert_eq!(tv_layout.species_offset, 0);
+        assert_eq!(tv_layout.gender_offset, 2);
+        assert_eq!(tv_layout.language_offset, 3);
+        assert_eq!(tv_layout.met_game_offset, 4);
+        assert_eq!(tv_layout.millimeters_offset, 8);
         assert!(tv_layout.segment_bytes_offset + 40 <= tv_layout.segment_instance_size);
         assert!(save_layout.tv_broadcast_table_entry > 0);
         assert_eq!(tv_layout.table_entry, save_layout.tv_broadcast_table_entry);
