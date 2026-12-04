@@ -22,15 +22,21 @@ O leitor valida:
 
 A API expõe blocos, entradas FAT, fatias dos recursos, classificação das assinaturas SSEQ/SSAR/SBNK/SWAR/STRM e metadados INFO/SYMB. O parser preserva entradas FAT vazias e aceita padding externo ao tamanho interno de um bloco. INFO e SYMB exigem cabeçalho fixo de 0x40 bytes; os offsets das oito listas são relativos ao início do bloco. O módulo `arkeon-nds-format::swar` valida o contêiner SWAR, a tabela de offsets absolutos e os registros SWAVINFO delimitados pelo próximo offset; os bytes codificados continuam emprestados do arquivo.
 
+## Mixer host e envelope por nota
+
+O crate agora possui SdatStereoMixer, que soma vozes PCM/PSG incrementais em estéreo, aplica pan e envelope opcional, remove vozes concluídas e satura o resultado no intervalo PCM16. O pan usa a curva centralizada em 64: no centro, os dois canais preservam o nível; nos extremos a voz é deslocada. SdatAdsrParameters::to_envelope_config converte os bytes ADSR para frames do mixer, preservando o sentinela 255 de release desativado. A conversão usa o perfil empírico descrito na referência pública de áudio do Eidos (ataque máximo de 150 ms, decaimento de 300 ms, liberação de 400 ms com piso de 20 ms e sustain linear); isso é uma escolha explícita de compatibilidade, não uma especificação oficial Nintendo, e ainda precisa ser confrontada com sequências e recursos Platinum locais.
+
+As APIs de mixer e envelope são headless e possuem testes sintéticos. Ainda não existe a ponte que agenda cada evento de SseqFrameTimeline, cria e encerra vozes automaticamente no instante correto, aplica todo o conjunto de volume/expressão/velocity/prioridade, arbitra os 16 canais físicos nem escreve o callback de áudio das plataformas.
+
 ## Limites explícitos
 
-Este incremento **não reproduz áudio** e não declara suporte funcional de áudio no jogo. O parser SSEQ valida o contêiner e decodifica comandos individuais conhecidos, mas não executa trilhas. Ainda faltam:
+Este incremento **ainda não reproduz áudio dentro do jogo** e não declara suporte funcional de áudio durante uma partida. A base de vozes e mixer host agora existe, mas o parser/sequenciador, a criação de vozes e o dispositivo ainda não formam um player integrado. Ainda faltam:
 
 - validar os recursos SSAR e STRM, além de conferir SSEQ/SBNK/SWAR/SWAV reais de Platinum com dados selecionados localmente pelo usuário;
-- implementar o interpretador por trilha SSEQ: estado, relógio/ticks, execução de OpenTrack/Jump/Call/Return/loops e sincronização das trilhas; os comandos condicionais 0xA0–0xA2 continuam explicitamente não suportados até que seus argumentos sejam confirmados;
-- integrar o cursor SWAV ao motor de vozes, reamostrar, aplicar pitch e limites de região durante a reprodução;
-- completar a síntese de vozes: envelopes, pan, prioridade, canais PSG (hoje apenas identificados como descritores), temporização, mistura e controle de volume;
-- integrar o buffer de áudio à saída de Windows, Linux e Android;
+- completar o interpretador por trilha SSEQ: operações e comparações de variáveis, loops e condicionais 0xA0–0xA2 continuam explicitamente não suportados até que seus argumentos sejam confirmados;
+- ligar a linha do tempo SSEQ convertida em frames ao mixer, criando as vozes no início da nota e aplicando key-off no frame correto; a voz SWAV e os geradores PSG já podem ser construídos e renderizados independentemente;
+- completar a síntese/controle de vozes com toda a conversão de volume/expressão/velocity, envelopes ligados automaticamente aos bytes do jogo, prioridade e arbitragem dos 16 canais DS; o host mixer, pan e conversão ADSR de perfil já existem;
+- integrar o buffer de áudio à saída de Windows, Linux e Android com pausa/resume, seleção de dispositivo, latência e callback sem alocação;
 - validar o caminho de áudio com recursos e sequências reais de Platinum fornecidos localmente.
 
 Os testes atuais usam apenas buffers sintéticos criados pelo próprio teste. Não dependem de ROM, SDAT extraído, firmware, amostras ou outros dados protegidos.
