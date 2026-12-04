@@ -857,10 +857,10 @@ mod manifest_tests {
     #[test]
     fn preserves_instruction_set_as_part_of_guest_entry_identity() {
         let (catalog, id_map) = synthetic_catalog_and_map();
-        let input = manifest(
-            "function\t42\talpha\t02001000\tarkeon_overlay_alpha_arm\n\\
-             function\t42\talpha\t02001001\tarkeon_overlay_alpha_thumb",
-        );
+        let input = manifest(concat!(
+            "function\t42\talpha\t02001000\tarkeon_overlay_alpha_arm\n",
+            "function\t42\talpha\t02001001\tarkeon_overlay_alpha_thumb",
+        ));
 
         let parsed = OverlayFunctionManifest::parse(&input, &catalog, &id_map)
             .expect("entradas ARM e Thumb distintas");
