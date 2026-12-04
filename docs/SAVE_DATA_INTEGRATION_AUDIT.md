@@ -63,6 +63,16 @@ Valores confirmados nos testes host:
 
 Essa visualização não identifica a página Player no arquivo bruto nem reconstrói setores ou blocos; não deve ser usada diretamente sobre o início de um arquivo .sav. A validação do footer de bloco é um componente separado e só aceita uma fatia que já represente exatamente um bloco lógico reconstruído.
 
+## Tabela de alturas da Pokédex
+
+Na revisão upstream fixada, `Pokedex_Height_Array` carrega o membro 0 do NARC de dados da Pokédex e o interpreta como `int *`. `Pokedex_HeightWeightData_Height` retorna `height[species]`, usando diretamente o ID da espécie como índice. A rotina de concurso transforma esse valor pela multiplicação com o fator de tamanho e divisão inteira por dez.
+
+O módulo `arkeon_pokeplatinum::pokedex_height` agora fornece `PokedexHeightTableView` para os bytes já extraídos desse membro. Ele valida que a tabela não está vazia e que o comprimento é múltiplo de quatro, interpreta cada entrada como inteiro little-endian de 32 bits e verifica o índice de espécie antes de ler. Não fixa uma quantidade de espécies ou um ID máximo artificial: o limite é derivado do comprimento real do membro.
+
+`evaluate_size_contest_from_pokedex_member_zero` compõe essa leitura com os atributos do Pokémon e o recorde lido por `VarsFlagsView`. Portanto, o chamador pode fornecer o membro extraído pelo leitor NARC e a página VarsFlags já isolada pelo leitor de SaveData para executar a comparação do concurso.
+
+**Limite importante:** esta API não abre o NARC, não identifica a entrada de arquivo do NARC dentro da ROM e não extrai automaticamente o membro 0. Também não chama `Pokemon_GetValue` nem busca o Pokémon na Party; personalidade e IVs continuam sendo fornecidos explicitamente pelo chamador. A leitura da tabela é validada e testável, mas a integração do runtime com NARC/Party ainda é pendente.
+
 ## Página VarsFlags e recorde do concurso de tamanho
 
 A revisão upstream fixada declara `VarsFlags` como dois arrays consecutivos: `u16 vars[NUM_VARS]` e `u8 flags[NUM_FLAGS / 8]`. O recorde do concurso não pertence a `PlayerSave`: `SizeContest_CalcResultForPartyMon` lê `VAR_SIZE_CONTEST_RECORD` por `SystemVars_GetSizeContestRecord`, enquanto `SizeContest_UpdateRecordFromPartyMon` o grava por `SystemVars_SetSizeContestRecord`. Esses acessores usam `VarsFlags_GetVarAddress`, que calcula o índice como `varID - VARS_START`.
