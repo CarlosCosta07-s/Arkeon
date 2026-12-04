@@ -63,9 +63,9 @@ impl Error for SaveDataFileSessionError {
             Self::Storage(error) => Some(error),
             Self::PageMap(error) => Some(error),
             Self::SaveData(error) => Some(error),
-            Self::MissingSaveFile
-            | Self::CandidateNotHealthy(_)
-            | Self::SourceSnapshotMismatch => None,
+            Self::MissingSaveFile | Self::CandidateNotHealthy(_) | Self::SourceSnapshotMismatch => {
+                None
+            }
         }
     }
 }
@@ -160,8 +160,7 @@ impl SaveDataFileSession {
             return Err(SaveDataFileSessionError::SourceSnapshotMismatch);
         }
 
-        let map = build_upstream_save_data_page_map()
-            .map_err(SaveDataFileSessionError::PageMap)?;
+        let map = build_upstream_save_data_page_map().map_err(SaveDataFileSessionError::PageMap)?;
         let staged = stage_save_data_block_image(&self.raw_image, &map, reconstructed, block_id)
             .map_err(SaveDataFileSessionError::SaveData)?;
 
