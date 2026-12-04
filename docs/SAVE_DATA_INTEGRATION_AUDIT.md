@@ -114,19 +114,76 @@ O teste integrado usa `FieldSystem`, `SaveData`, Party, VarsFlags, TVBroadcast, 
 
 **Integração ainda pendente no runtime real:** `TvRecordsCallbacks` recebe os serviços de timestamp, validação e atualização de checksum. O timestamp precisa ser o valor de `Date_Encode(&RTCDate)` — ano nos bits 24-31, mês 16-23, dia 8-15 e weekday nos bits baixos; `encode_tv_record_date` implementa somente essa compactação. `FrameClock` não fornece data civil, portanto o runtime ainda precisa conectar um RTC/relógio de host. Os callbacks de checksum devem usar o `SaveData *` recebido, calcular CRC16 sobre `SaveTableEntry_BodySize(entry) - 4` bytes e ler/escrever o u16 no final da página, de forma equivalente a `SaveData_Checksum`/`SaveData_SetChecksum` sem recorrer ao global `SaveData_Ptr()`. O upstream fornece `SaveData_CalculateChecksum`; seu caminho CRC usa a tabela inicializada por `InitCRC16Table` durante `System_Init`. O `arkeon-engine::GameRuntime` atual continua headless: ele não cria nem possui um `FieldSystem` C ativo, e ainda não há um bootstrap de campo/overlay que entregue esse objeto à API nativa. Ainda falta ligar os serviços de RTC/checksum ao runtime hospedeiro, criar a sessão de campo e chamar a composição a partir do fluxo/script original do concurso. Não há boot jogável nem teste com sessão/ROM real.
 
-## Construtor de mapa SaveTable implementado
+## Mapa real de gSaveTable medido e construído
 
-Foi adicionado `build_save_data_page_map` em Rust. Ele recebe uma lista ordenada de `SaveTableEntrySpec`, contendo o ID da entrada, seu bloco e o tamanho bruto retornado pela respectiva `sizeFunc`. Para cada entrada, reproduz a fórmula observada em `SaveTableEntry_BodySize`:
+O Arkeon agora valida a tabela original e chama as 38 funções sizeFunc de pret/pokeplatinum, em vez de usar tamanhos estimados. A revisão é fixada em 79f40c44924565dc1e88a498db9728f633dabe01. O build.rs lê gSaveTable, verifica 38 IDs sequenciais, os dois blocos e a ordem de cada função; em seguida compila cada função original em uma unidade C isolada e a chama por uma ponte agregadora C/Rust. Os headers transitivos que não fazem parte do layout salvo são atendidos por shims de parsing específicos; os tipos efetivamente embutidos em WiFiList (NITRO-DWC) têm tamanho/alinhamento verificados por static_assert.
 
-```text
-page_size = raw_size + (4 - raw_size % 4) + 4
-```
+As mesmas 38 medições foram obtidas em Linux x64 e Windows x64. A CI #1548 passou em ambas as plataformas: formatação, testes do workspace, relatório dedicado da SaveTable, verificação da fronteira C/Rust, Clippy e geração do ícone.
 
-A reserva de alinhamento é aplicada até quando o tamanho já é múltiplo de quatro. O construtor gera `SaveTablePage` com location cumulativo; adiciona o tamanho do footer quando termina um grupo de bloco; e gera `SaveDataBlockRegion` com offset cumulativo, tamanho incluindo footer, primeiro setor e quantidade de setores arredondada por `SAVE_SECTOR_SIZE`.
+| ID | Bloco | Função sizeFunc original | Bruto | Página | Offset lógico |
+|---:|---|---|---:|---:|---:|
+| 0 | Normal | SystemData_SaveSize | 104 | 112 | 0 |
+| 1 | Normal | Player_SaveSize | 44 | 52 | 112 |
+| 2 | Normal | Party_SaveSize | 1.448 | 1.456 | 164 |
+| 3 | Normal | Bag_SaveSize | 1.908 | 1.916 | 1.620 |
+| 4 | Normal | VarsFlags_SaveSize | 940 | 948 | 3.536 |
+| 5 | Normal | Poketch_SaveSize | 280 | 288 | 4.484 |
+| 6 | Normal | FieldOverworldState_Size | 160 | 168 | 4.772 |
+| 7 | Normal | Pokedex_SaveSize | 804 | 812 | 4.940 |
+| 8 | Normal | Daycare_SaveSize | 488 | 496 | 5.752 |
+| 9 | Normal | PalPad_SaveSize | 2.176 | 2.184 | 6.248 |
+| 10 | Normal | MiscSaveBlock_SaveSize | 1.932 | 1.940 | 8.432 |
+| 11 | Normal | FieldOverworldSave_Size | 5.120 | 5.128 | 10.372 |
+| 12 | Normal | Underground_SaveSize | 2.484 | 2.492 | 15.500 |
+| 13 | Normal | BattleRegulation_SaveSize | 32 | 40 | 17.992 |
+| 14 | Normal | ImageClips_SaveSize | 2.100 | 2.108 | 18.032 |
+| 15 | Normal | Mailbox_SaveSize | 1.120 | 1.128 | 20.140 |
+| 16 | Normal | PoffinCase_SaveSize | 800 | 808 | 21.268 |
+| 17 | Normal | RecordMixedRNG_SaveSize | 264 | 272 | 22.076 |
+| 18 | Normal | Journal_SaveSize | 1.120 | 1.128 | 22.348 |
+| 19 | Normal | TrainerCaseSaveData_Size | 1.568 | 1.576 | 23.476 |
+| 20 | Normal | GameRecords_SaveSize | 444 | 452 | 25.052 |
+| 21 | Normal | SealCase_SaveSize | 368 | 376 | 25.504 |
+| 22 | Normal | ChatotCry_SaveSize | 1.004 | 1.012 | 25.880 |
+| 23 | Normal | BattleFrontierSave_Size | 5.672 | 5.680 | 26.892 |
+| 24 | Normal | Ribbons_SaveSize | 14 | 20 | 32.572 |
+| 25 | Normal | SpecialEncounter_SaveSize | 340 | 348 | 32.592 |
+| 26 | Normal | GlobalTrade_SaveSize | 252 | 260 | 32.940 |
+| 27 | Normal | TVBroadcast_SaveSize | 3.016 | 3.024 | 33.200 |
+| 28 | Normal | Rankings_SaveSize | 3.744 | 3.752 | 36.224 |
+| 29 | Normal | WiFiList_SaveSize | 2.240 | 2.248 | 39.976 |
+| 30 | Normal | WiFiHistory_SaveSize | 4.088 | 4.096 | 42.224 |
+| 31 | Normal | MysteryGift_SaveSize | 5.048 | 5.056 | 46.320 |
+| 32 | Normal | MigratedPokemon_SaveSize | 1.696 | 1.704 | 51.376 |
+| 33 | Normal | LinkContestRecords_SaveSize | 40 | 48 | 53.080 |
+| 34 | Normal | UnlockedEasyChatWords_SaveSize | 8 | 16 | 53.128 |
+| 35 | Normal | Email_SaveSize | 64 | 72 | 53.144 |
+| 36 | Normal | WiFiPlazaQuestion_SaveSize | 8 | 16 | 53.216 |
+| 37 | Boxes | PCBoxes_SaveSize | 74.192 | 74.200 | 53.252 |
 
-Uma fixture sintética com tamanhos brutos 1, 4 e 5 bytes produz páginas de 8, 12 e 12 bytes, localizadas em 0, 8 e 40. Com footer de 20 bytes, os blocos resultam em 40 e 32 bytes, offsets 0 e 40, um setor cada, total lógico 72 bytes. Os testes também rejeitam IDs inconsistentes, ordem de blocos regressiva, bloco sem entradas, overflow e layouts que excedem a capacidade.
+A fórmula aplicada é a original de SaveTableEntry_BodySize:
 
-**Limite importante:** o construtor ainda não recebe os tamanhos efetivos de `sizeFunc` das 38 entradas reais de `gSaveTable`. Portanto, ele reproduz e testa o algoritmo, mas ainda não gera o mapa real de PlayerSave. Obter e verificar esses tamanhos é a próxima etapa antes de usá-lo para abrir um save.
+\[
+\text{pageSize} = \text{rawSize} + (4 - (\text{rawSize} \bmod 4)) + 4
+\]
+
+O alinhamento adiciona quatro bytes também quando o tamanho bruto já é múltiplo de quatro. O footer de cada bloco mede 20 bytes.
+
+| Região | Soma bruta | Soma das páginas | Footer | Bytes lógicos | Setores arredondados |
+|---|---:|---:|---:|---:|---:|
+| Normal | 52.938 | 53.232 | 20 | 53.252 | 14 |
+| Boxes | 74.192 | 74.200 | 20 | 74.220 | 19 |
+| **Total** | **127.130** | **127.432** | **40** | **127.472** | **33** |
+
+O corpo declarado por Platinum é SAVE_SECTOR_SIZE * SAVE_PAGE_MAX = 0x1000 * 32 = 131.072 bytes. Portanto, os 127.472 bytes lógicos cabem com 3.600 bytes de margem.
+
+**Importante — 33 setores não é o tamanho do corpo:** SaveBlockInfo_Init calcula sectorsInUse arredondando cada bloco separadamente e atribui sectorStartPos cumulativamente. Porém, SaveData_SaveOffset calcula o endereço de escrita a partir de blockInfo.offset (bytes lógicos), somado ao início da cópia primária ou backup; não usa sectorStartPos para inserir padding entre os blocos. A busca da revisão fixada não encontrou outros usos de sectorStartPos/sectorsInUse além da inicialização e da asserção de consistência.
+
+A condição original GF_ASSERT(totalSectors <= SAVE_PAGE_MAX) seria acionada pelo total 33 quando PM_KEEP_ASSERTS está habilitado. Em include/global/assert.h, GF_ASSERT é compilado como no-op por padrão e só faz a chamada de falha com PM_KEEP_ASSERTS. O Arkeon preserva esse caso como debug_sector_assertion_exceeded = true, mas não rejeita o corpo lógico que cabe no buffer. Não reduz tamanhos nem altera a capacidade. A configuração de depuração upstream com PM_KEEP_ASSERTS continua apontando uma inconsistência que merece ser registrada e investigada separadamente.
+
+**Escopo da medição:** estes números vêm das funções C originais compiladas e chamadas no ABI host x64, com resultados idênticos em Linux e Windows. Isso não substitui uma verificação de layout ARM32/ABI do hardware DS para cada tipo persistido, nem comprova a leitura de um save de usuário. A CI Android arm64 é uma cross-compilação de compatibilidade; ela não executa o teste em dispositivo nem representa o ABI ARM9 do Nintendo DS.
+
+**Próxima verificação necessária:** comparar diretamente cada entrada e offset do mapa Rust com SavePageInfo_Init/SaveBlockInfo_Init executados em um harness C isolado, e verificar os tamanhos/offsets das estruturas persistidas sob o ABI de destino compatível com o formato DS.
 
 ## Validador do footer de bloco já reconstruído
 
