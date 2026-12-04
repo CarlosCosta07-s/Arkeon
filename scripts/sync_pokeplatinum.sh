@@ -60,6 +60,7 @@ printf '%s\n' \
     '/generated/object_events_gfx.txt' \
     '/generated/move_flags.txt' \
     '/generated/move_ranges.txt' \
+    '/generated/evolution_methods.txt' \
     '/generated/battle_actions.txt' \
     '/generated/battle_boot_states.txt' \
     '/generated/battle_context_params.txt' \
@@ -197,6 +198,7 @@ for path in \
     generated/object_events_gfx.txt \
     generated/move_flags.txt \
     generated/move_ranges.txt \
+    generated/evolution_methods.txt \
     generated/battle_actions.txt \
     generated/battle_boot_states.txt \
     generated/battle_context_params.txt \
