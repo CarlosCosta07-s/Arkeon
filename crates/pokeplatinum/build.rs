@@ -1288,6 +1288,12 @@ fn write_upstream_save_table_size_probe(
              #include <nitro.h>\n\
              #include <stddef.h>\n",
         );
+        if *function_name == "SpecialEncounter_SaveSize" {
+            // Select the isolated field-system shim first and define the exact
+            // upstream guard, preventing transient field/overlay declarations
+            // from entering this save-layout-only translation unit.
+            generated_unit.push_str("#include \"field/field_system.h\"\n");
+        }
         generated_unit.push_str(&format!("#include \"{primary_header}\"\n"));
 
         // WiFiList is forward-declared by wifi_list.h. Its concrete persisted
