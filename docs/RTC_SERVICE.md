@@ -34,13 +34,15 @@ Os testes cobrem:
 
 ## Limites atuais
 
-Esta etapa implementa a primitiva de relógio civil, não o serviço RTC/PXI completo. Ainda não existe integração com o bootstrap real de Platinum, dispatcher ARM7/PXI, leitura/escrita das demais opções de registradores, nem ligação automática do offset local à API de fuso horário de cada plataforma. O callback de timestamp de `TvRecordsCallbacks` ainda precisa receber este serviço por um contexto de runtime com vida útil garantida.
+A integração do runtime agora expõe `arkeon_engine::tv_records::evaluate_native_size_contest_and_save_tv_if_larger_with_host_rtc`. Ela compõe a avaliação nativa já existente com o timestamp de `HostRtcClock` e adapta os callbacks de checksum fornecidos pelo host. O contexto C fica em uma variável local válida durante a chamada síncrona de TV Records; não é guardado em estado global nem em ponteiro temporário após o retorno. Os testes da ponte verificam a codificação da data e o encaminhamento de argumentos dos callbacks.
 
-A presença deste módulo não significa que o jogo já esteja em boot ou que TV Records tenha sido exercitado com uma sessão real.
+Ainda não existe o serviço RTC/PXI completo, dispatcher ARM7/PXI, integração com o bootstrap real de Platinum, nem ligação automática do offset local à API de fuso horário de cada plataforma. O chamador ainda precisa fornecer um `HostRtcClock` com offset atualizado e callbacks de checksum associados a um `SaveData` inicializado.
+
+A presença deste módulo não significa que o jogo já esteja em boot ou que TV Records tenha sido exercitado com uma sessão real. Os testes da ponte usam contexto sintético e ainda não criam um `FieldSystem` real.
 
 ## Próximas etapas
 
 1. Ligar a obtenção/atualização do offset local aos adaptadores Windows, Linux e Android.
-2. Fornecer o timestamp civil ao contexto de callbacks TV Records sem ponteiros temporários ou estado global.
+2. Construir o contexto de checksum sobre o `SaveData` da sessão real e chamar a nova API a partir do fluxo de gameplay original.
 3. Identificar e implementar somente os comandos RTC/NitroSDK realmente chamados pelo fluxo de Platinum.
 4. Integrar RTC, SaveData e FieldSystem no bootstrap nativo do jogo.
