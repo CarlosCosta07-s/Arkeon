@@ -276,6 +276,15 @@ pub mod native_ffi {
     /// Assinatura C de `Pokemon_GetValue`.
     pub type PokemonGetValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut c_void) -> u32;
 
+    /// Referência opaca a uma estrutura `SaveData` viva na memória nativa.
+    ///
+    /// O runtime deve converter o ponteiro C real para esta referência dentro
+    /// de um bloco unsafe, mantendo o empréstimo exclusivo durante o uso da API.
+    #[repr(C)]
+    pub struct SaveDataOpaque {
+        _alignment: [u32; 0],
+    }
+
     /// Tabela de funções fornecida pelo runtime host que compila o código de Platinum.
     #[derive(Clone, Copy)]
     pub struct SizeContestNativeFunctions {
@@ -313,11 +322,11 @@ pub mod native_ffi {
         /// rotinas C com as assinaturas declaradas, permanecer executáveis
         /// durante `'a` e respeitar os contratos do jogo.
         pub unsafe fn from_save_data(
-            save_data: &'a mut c_void,
+            save_data: &'a mut SaveDataOpaque,
             functions: SizeContestNativeFunctions,
         ) -> Result<Self, NativePartyApiError> {
-            let save_data = NonNull::from(save_data);
-            // SAFETY: o chamador garante que a referência e a função correspondem ao ABI C fixado.
+            let save_data = NonNull::from(save_data).cast::<c_void>();
+            // SAFETY: o chamador garante que a referência opaca representa um SaveData real e que a função corresponde ao ABI C fixado.
             let party = unsafe { (functions.save_data_get_party)(save_data.as_ptr()) };
             let party = NonNull::new(party).ok_or(NativePartyApiError::NullParty)?;
 
@@ -1523,9 +1532,9 @@ mod tests {
             party_get_pokemon_by_slot_index,
             pokemon_get_value,
         };
-        let mut save_data = 0_u8;
+        let mut save_data = 0_u32;
         let save_data = unsafe {
-            &mut *std::ptr::from_mut(&mut save_data).cast::<c_void>()
+            &mut *std::ptr::from_mut(&mut save_data).cast::<super::native_ffi::SaveDataOpaque>()
         };
         let mut native_api = unsafe {
             NativeSizeContestPartyApi::from_save_data(save_data, functions)
@@ -1599,9 +1608,9 @@ mod tests {
             pokemon_get_value: unused_value,
         };
 
-        let mut save_data = 0_u8;
+        let mut save_data = 0_u32;
         let save_data = unsafe {
-            &mut *std::ptr::from_mut(&mut save_data).cast::<c_void>()
+            &mut *std::ptr::from_mut(&mut save_data).cast::<super::native_ffi::SaveDataOpaque>()
         };
         assert!(matches!(
             unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) },
