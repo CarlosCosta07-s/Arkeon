@@ -21,6 +21,26 @@ use crate::palette::bgr555_to_rgba;
 /// Bytes de um bloco de mapa (32x32 entradas de 2 bytes).
 pub const SCREEN_BLOCK_BYTES: usize = 32 * 32 * 2;
 
+/// Resolve o slot de paleta estendida do engine para um BG texto.
+///
+/// O engine possui quatro slots: BG0/BG1 selecionam os slots 0/1 por padrão;
+/// com BGxCNT bit 13 ativo, eles passam a usar 2/3. BG2/BG3 continuam usando
+/// seus próprios slots 2/3. DISPCNT bit 30 ainda precisa habilitar globalmente
+/// a paleta estendida; esta função resolve somente a escolha do slot.
+///
+/// Retorna None para um índice BG fora de 0..=3.
+#[must_use]
+pub const fn text_extended_palette_slot(bg_index: u8, alternate_bg0_bg1: bool) -> Option<u8> {
+    if bg_index >= 4 {
+        None
+    } else if bg_index < 2 && alternate_bg0_bg1 {
+        Some(bg_index + 2)
+    } else {
+        Some(bg_index)
+    }
+}
+
+
 /// Profundidade de cor dos tiles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColorDepth {
@@ -446,6 +466,17 @@ mod tests {
             .render_rgba_with_extended_palette(&palette, 1, 1)
             .unwrap();
         assert_eq!(output[0], bgr555_to_rgba(0x03E0));
+    }
+
+    #[test]
+    fn text_bg_extended_palette_slot_matches_bg0_bg1_alternate_selection() {
+        assert_eq!(text_extended_palette_slot(0, false), Some(0));
+        assert_eq!(text_extended_palette_slot(1, false), Some(1));
+        assert_eq!(text_extended_palette_slot(0, true), Some(2));
+        assert_eq!(text_extended_palette_slot(1, true), Some(3));
+        assert_eq!(text_extended_palette_slot(2, true), Some(2));
+        assert_eq!(text_extended_palette_slot(3, true), Some(3));
+        assert_eq!(text_extended_palette_slot(4, true), None);
     }
 
     #[test]
