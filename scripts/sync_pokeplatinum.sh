@@ -32,6 +32,8 @@ printf '%s\n' \
     '/src/party.c' \
     '/src/savedata.c' \
     '/src/pokemon.c' \
+    '/src/unk_0202E2CC.c' \
+    '/src/tv_segment.c' \
     '/src/math_util.c' \
     '/generated/vars_flags.txt' \
     '/generated/pokemon_data_params.txt' \
@@ -53,6 +55,18 @@ printf '%s\n' \
     '/include/game_options.h' \
     '/include/play_time.h' \
     '/include/savedata.h' \
+    '/include/constants/tv_broadcast.h' \
+    '/include/struct_defs/tv.h' \
+    '/include/struct_defs/struct_0202E7E4.h' \
+    '/include/struct_defs/struct_0202E7F0.h' \
+    '/include/struct_defs/struct_0202E7FC.h' \
+    '/include/struct_defs/struct_0202E808.h' \
+    '/include/struct_defs/struct_0202E810.h' \
+    '/include/struct_defs/struct_0202E81C.h' \
+    '/include/struct_defs/struct_0202E828.h' \
+    '/include/struct_defs/struct_0202E834.h' \
+    '/include/struct_defs/tv_segment_contest_hall_showcased_pokemon.h' \
+    '/include/charcode.h' \
     '/include/party.h' \
     '/include/math_util.h' \
     '/include/struct_defs/pokemon.h' \
@@ -92,6 +106,8 @@ for path in \
     src/party.c \
     src/savedata.c \
     src/pokemon.c \
+    src/unk_0202E2CC.c \
+    src/tv_segment.c \
     src/math_util.c \
     generated/vars_flags.txt \
     generated/pokemon_data_params.txt \
@@ -113,6 +129,18 @@ for path in \
     include/game_options.h \
     include/play_time.h \
     include/savedata.h \
+    include/constants/tv_broadcast.h \
+    include/struct_defs/tv.h \
+    include/struct_defs/struct_0202E7E4.h \
+    include/struct_defs/struct_0202E7F0.h \
+    include/struct_defs/struct_0202E7FC.h \
+    include/struct_defs/struct_0202E808.h \
+    include/struct_defs/struct_0202E810.h \
+    include/struct_defs/struct_0202E81C.h \
+    include/struct_defs/struct_0202E828.h \
+    include/struct_defs/struct_0202E834.h \
+    include/struct_defs/tv_segment_contest_hall_showcased_pokemon.h \
+    include/charcode.h \
     include/party.h \
     include/math_util.h \
     include/struct_defs/pokemon.h \
