@@ -300,8 +300,7 @@ mod tests {
         );
         let checksum = crc16_ccitt(&block_bytes[..footer_start]);
         let checksum_start = footer_start + footer_layout.checksum_offset;
-        block_bytes[checksum_start..checksum_start + 2]
-            .copy_from_slice(&checksum.to_le_bytes());
+        block_bytes[checksum_start..checksum_start + 2].copy_from_slice(&checksum.to_le_bytes());
     }
 
     fn synthetic_save_image(coins: u16) -> Vec<u8> {
@@ -460,7 +459,10 @@ mod tests {
         fs::write(&path, &image).expect("criar imagem parcialmente salva");
 
         let mut session = SaveDataFileSession::open(&path).expect("abrir sessão recuperável");
-        assert_eq!(session.save_data().report.result, SaveDataLoadResult::Corrupt);
+        assert_eq!(
+            session.save_data().report.result,
+            SaveDataLoadResult::Corrupt
+        );
         assert_eq!(
             session.save_data().report.normal.selected_copy,
             Some(arkeon_pokeplatinum::SaveCopyId::Primary)
