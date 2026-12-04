@@ -2192,10 +2192,7 @@ mod tests {
             let updated_factor =
                 super::update_native_size_contest_record_for_party_slot(&mut native_api, 0)
                     .expect("recorde atualizado a partir dos dados reais da Party");
-            assert_eq!(
-                updated_factor,
-                super::calc_size_factor(data.attributes)
-            );
+            assert_eq!(updated_factor, super::calc_size_factor(data.attributes));
             {
                 let vars_flags = native_api
                     .vars_flags_mut()
