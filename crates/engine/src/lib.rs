@@ -847,9 +847,10 @@ mod tests {
     fn synthetic_reconstructed_player_save(coins: u16) -> ReconstructedSaveData {
         let layout = player_save_layout();
         let mut body = vec![0_u8; layout.size];
-        let mut view = PlayerSaveView::new(&mut body).expect("layout PlayerSave");
-        view.set_coin_balance(coins).expect("saldo sintético");
-        drop(view);
+        {
+            let mut view = PlayerSaveView::new(&mut body).expect("layout PlayerSave");
+            view.set_coin_balance(coins).expect("saldo sintético");
+        }
 
         let checksum = crc16_ccitt(&body);
         ReconstructedSaveData {
