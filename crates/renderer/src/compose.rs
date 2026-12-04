@@ -328,8 +328,10 @@ pub fn compose_rgba_with_rasters_and_effects(
                     let bg = bgs[bg_index];
                     let pixel = bg.pixels[position];
                     if bg.priority == priority && pixel.is_opaque() {
-                        candidates[candidate_count] =
-                            (palettes.background[palette_slot(pixel)], bg_targets[bg_index]);
+                        candidates[candidate_count] = (
+                            palettes.background[palette_slot(pixel)],
+                            bg_targets[bg_index],
+                        );
                         candidate_count += 1;
                     }
                     continue;
