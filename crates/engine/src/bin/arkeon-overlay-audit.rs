@@ -9,9 +9,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use arkeon_engine::overlay_dispatch::{
-    OverlayFunctionManifest, OverlayHostSymbolTable,
-};
+use arkeon_engine::overlay_dispatch::{OverlayFunctionManifest, OverlayHostSymbolTable};
 use arkeon_pokeplatinum::overlay_catalog::{OverlayIdMap, OverlaySourceCatalog};
 
 const MAX_ID_MAP_BYTES: usize = 1024 * 1024;
@@ -86,15 +84,22 @@ fn audit_files(paths: &[PathBuf]) -> Result<AuditReport, String> {
 }
 
 fn read_bounded_text(path: &Path, max_bytes: usize, description: &str) -> Result<String, String> {
-    let file = File::open(path)
-        .map_err(|error| format!("não foi possível abrir {} ({description}): {error}", path.display()))?;
+    let file = File::open(path).map_err(|error| {
+        format!(
+            "não foi possível abrir {} ({description}): {error}",
+            path.display()
+        )
+    })?;
     let limit = u64::try_from(max_bytes)
         .unwrap_or(u64::MAX)
         .saturating_add(1);
     let mut bytes = Vec::new();
-    file.take(limit)
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("não foi possível ler {} ({description}): {error}", path.display()))?;
+    file.take(limit).read_to_end(&mut bytes).map_err(|error| {
+        format!(
+            "não foi possível ler {} ({description}): {error}",
+            path.display()
+        )
+    })?;
 
     if bytes.len() > max_bytes {
         return Err(format!(
@@ -103,8 +108,12 @@ fn read_bounded_text(path: &Path, max_bytes: usize, description: &str) -> Result
         ));
     }
 
-    String::from_utf8(bytes)
-        .map_err(|error| format!("{} ({description}) não é UTF-8 válido: {error}", path.display()))
+    String::from_utf8(bytes).map_err(|error| {
+        format!(
+            "{} ({description}) não é UTF-8 válido: {error}",
+            path.display()
+        )
+    })
 }
 
 fn audit_contents(
@@ -208,8 +217,8 @@ mod tests {
     fn rejects_a_manifest_symbol_missing_from_the_host_inventory() {
         let (id_map, manifest, _) = synthetic_inputs();
 
-        let error = audit_contents(&id_map, &manifest, "")
-            .expect_err("símbolo ausente deve ser recusado");
+        let error =
+            audit_contents(&id_map, &manifest, "").expect_err("símbolo ausente deve ser recusado");
 
         assert!(error.contains("não encontrado no artefato host"));
     }
