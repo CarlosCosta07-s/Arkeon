@@ -57,7 +57,10 @@ impl Display for RtcError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidUtcOffset(value) => {
-                write!(formatter, "deslocamento UTC local inválido: {value} minutos")
+                write!(
+                    formatter,
+                    "deslocamento UTC local inválido: {value} minutos"
+                )
             }
             Self::SystemClockBeforeUnixEpoch => {
                 formatter.write_str("relógio do sistema anterior à época Unix")
@@ -70,7 +73,10 @@ impl Display for RtcError {
             }
             Self::InvalidMonth(month) => write!(formatter, "mês RTC inválido: {month}"),
             Self::InvalidDay { year, month, day } => {
-                write!(formatter, "data RTC inválida: {year:04}-{month:02}-{day:02}")
+                write!(
+                    formatter,
+                    "data RTC inválida: {year:04}-{month:02}-{day:02}"
+                )
             }
             Self::InvalidHour(hour) => write!(formatter, "hora RTC inválida: {hour}"),
             Self::InvalidMinute(minute) => write!(formatter, "minuto RTC inválido: {minute}"),
@@ -286,9 +292,7 @@ impl HostRtcClock {
 }
 
 const fn validate_utc_offset(offset_minutes: i16) -> Result<(), RtcError> {
-    if offset_minutes < -RTC_MAX_UTC_OFFSET_MINUTES
-        || offset_minutes > RTC_MAX_UTC_OFFSET_MINUTES
-    {
+    if offset_minutes < -RTC_MAX_UTC_OFFSET_MINUTES || offset_minutes > RTC_MAX_UTC_OFFSET_MINUTES {
         Err(RtcError::InvalidUtcOffset(offset_minutes))
     } else {
         Ok(())
