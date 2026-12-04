@@ -1845,6 +1845,7 @@ mod tests {
         use std::ffi::c_void;
         use std::sync::atomic::{AtomicPtr, Ordering};
 
+        use super::SizeContestPartyApi;
         use super::native_ffi::{
             NativeSizeContestPartyApi, SaveDataRef, SizeContestNativeFunctions,
         };
