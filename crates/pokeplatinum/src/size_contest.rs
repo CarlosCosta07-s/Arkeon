@@ -1580,6 +1580,120 @@ mod tests {
 
     #[test]
     #[allow(unsafe_code)]
+    fn native_party_api_rejects_invalid_slot_before_party_lookup() {
+        use std::ffi::c_void;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use super::NativePartyApiError;
+        use super::SizeContestPokemonField as Field;
+        use super::SizeContestPartyApi;
+        use super::native_ffi::{NativeSizeContestPartyApi, SaveDataOpaque, SizeContestNativeFunctions};
+
+        static PARTY_LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+        static PARTY_SENTINEL: u8 = 0;
+
+        unsafe extern "C" fn save_data_get_party(_: *mut c_void) -> *mut c_void {
+            (&PARTY_SENTINEL as *const u8).cast_mut().cast()
+        }
+        unsafe extern "C" fn current_count(_: *const c_void) -> i32 {
+            2
+        }
+        unsafe extern "C" fn capacity(_: *const c_void) -> i32 {
+            6
+        }
+        unsafe extern "C" fn party_lookup(_: *const c_void, _: i32) -> *mut c_void {
+            PARTY_LOOKUPS.fetch_add(1, Ordering::SeqCst);
+            std::ptr::null_mut()
+        }
+        unsafe extern "C" fn pokemon_get_value(_: *mut c_void, _: i32, _: *mut c_void) -> u32 {
+            0
+        }
+
+        let functions = SizeContestNativeFunctions {
+            save_data_get_party,
+            party_get_current_count: current_count,
+            party_get_capacity: capacity,
+            party_get_pokemon_by_slot_index: party_lookup,
+            pokemon_get_value,
+        };
+        let mut save_data = 0_u32;
+        let save_data = unsafe {
+            &mut *std::ptr::from_mut(&mut save_data).cast::<SaveDataOpaque>()
+        };
+        let mut native_api = unsafe {
+            NativeSizeContestPartyApi::from_save_data(save_data, functions)
+        }
+        .expect("Party válida");
+        PARTY_LOOKUPS.store(0, Ordering::SeqCst);
+
+        assert_eq!(
+            native_api.pokemon_get_value(2, Field::Species),
+            Err(NativePartyApiError::SlotOutOfRange {
+                slot: 2,
+                current_count: 2,
+                capacity: 6,
+            })
+        );
+        assert_eq!(PARTY_LOOKUPS.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn native_party_api_rejects_null_pokemon_before_get_value() {
+        use std::ffi::c_void;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use super::NativePartyApiError;
+        use super::SizeContestPokemonField as Field;
+        use super::SizeContestPartyApi;
+        use super::native_ffi::{NativeSizeContestPartyApi, SaveDataOpaque, SizeContestNativeFunctions};
+
+        static GET_VALUE_CALLS: AtomicUsize = AtomicUsize::new(0);
+        static PARTY_SENTINEL: u8 = 0;
+
+        unsafe extern "C" fn save_data_get_party(_: *mut c_void) -> *mut c_void {
+            (&PARTY_SENTINEL as *const u8).cast_mut().cast()
+        }
+        unsafe extern "C" fn current_count(_: *const c_void) -> i32 {
+            1
+        }
+        unsafe extern "C" fn capacity(_: *const c_void) -> i32 {
+            6
+        }
+        unsafe extern "C" fn party_lookup(_: *const c_void, _: i32) -> *mut c_void {
+            std::ptr::null_mut()
+        }
+        unsafe extern "C" fn pokemon_get_value(_: *mut c_void, _: i32, _: *mut c_void) -> u32 {
+            GET_VALUE_CALLS.fetch_add(1, Ordering::SeqCst);
+            0
+        }
+
+        let functions = SizeContestNativeFunctions {
+            save_data_get_party,
+            party_get_current_count: current_count,
+            party_get_capacity: capacity,
+            party_get_pokemon_by_slot_index: party_lookup,
+            pokemon_get_value,
+        };
+        let mut save_data = 0_u32;
+        let save_data = unsafe {
+            &mut *std::ptr::from_mut(&mut save_data).cast::<SaveDataOpaque>()
+        };
+        let mut native_api = unsafe {
+            NativeSizeContestPartyApi::from_save_data(save_data, functions)
+        }
+        .expect("Party válida");
+        GET_VALUE_CALLS.store(0, Ordering::SeqCst);
+
+        assert_eq!(
+            native_api.pokemon_get_value(0, Field::Species),
+            Err(NativePartyApiError::NullPokemon { slot: 0 })
+        );
+        assert_eq!(GET_VALUE_CALLS.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
     fn native_party_api_rejects_a_null_party() {
         use std::ffi::c_void;
 
