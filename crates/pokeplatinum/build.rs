@@ -1181,8 +1181,9 @@ fn write_upstream_save_table_size_probe(
             "não foi possível ler {}: {error}",
             save_table_header_path.display()
         )
-    })?;    let save_table_types_header = fs::read_to_string(save_table_types_header_path)
-        .map_err(|error| {
+    })?;
+    let save_table_types_header =
+        fs::read_to_string(save_table_types_header_path).map_err(|error| {
             format!(
                 "não foi possível ler {}: {error}",
                 save_table_types_header_path.display()
@@ -1366,9 +1367,7 @@ fn write_upstream_save_table_size_probe(
         ));
     }
     layout_c.push_str("};\n");
-    layout_c.push_str(&format!(
-        "const int gSaveTableSize = {expected_count};\n\n"
-    ));
+    layout_c.push_str(&format!("const int gSaveTableSize = {expected_count};\n\n"));
 
     // Platinum disables GF_ASSERT in ordinary builds. This C oracle follows
     // that default and exposes the debug assertion separately in Rust.
