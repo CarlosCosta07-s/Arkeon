@@ -2549,12 +2549,6 @@ mod tests {
                 tv_broadcast_bytes.add(tv_layout.records_program_offset)
             };
             let read_u8 = |offset: usize| unsafe { records_slot.add(offset).read() };
-            let read_u16 = |offset: usize| unsafe {
-                u16::from_le_bytes([
-                    records_slot.add(offset).read(),
-                    records_slot.add(offset + 1).read(),
-                ])
-            };
             let read_u32 = |offset: usize| unsafe {
                 u32::from_le_bytes([
                     records_slot.add(offset).read(),
