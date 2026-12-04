@@ -2311,8 +2311,10 @@ mod tests {
         let tv_layout = super::native_ffi::upstream_tv_broadcast_layout();
         assert!(field_system_layout.size > 0);
         assert!(field_system_layout.alignment.is_power_of_two());
-        assert!(field_system_layout.save_data_offset + std::mem::size_of::<*mut c_void>()
-            <= field_system_layout.size);
+        assert!(
+            field_system_layout.save_data_offset + std::mem::size_of::<*mut c_void>()
+                <= field_system_layout.size
+        );
         assert!(tv_layout.size > 0);
         assert!(tv_layout.alignment.is_power_of_two());
         assert_eq!(tv_layout.pokemon_size_size, 8);
@@ -2414,12 +2416,15 @@ mod tests {
             let vars_flags_page =
                 std::slice::from_raw_parts_mut(vars_flags_bytes, vars_flags_layout.page_size);
             let record_offset = vars_flags_layout.size_contest_record_offset;
-            vars_flags_page[record_offset..record_offset + 2]
-                .copy_from_slice(&0_u16.to_le_bytes());
+            vars_flags_page[record_offset..record_offset + 2].copy_from_slice(&0_u16.to_le_bytes());
         }
 
-        let mut field_system_storage =
-            vec![0_u64; field_system_layout.size.div_ceil(std::mem::size_of::<u64>())];
+        let mut field_system_storage = vec![
+            0_u64;
+            field_system_layout
+                .size
+                .div_ceil(std::mem::size_of::<u64>())
+        ];
         let field_system_bytes = field_system_storage.as_mut_ptr().cast::<u8>();
         unsafe {
             field_system_bytes
@@ -2444,10 +2449,9 @@ mod tests {
         let updated_factor = {
             let functions = SizeContestNativeFunctions::with_upstream_party_functions();
             // SAFETY: a fixture escreve o ponteiro SaveData no offset medido de FieldSystem.
-            let field_system = unsafe {
-                FieldSystemRef::from_raw(field_system_bytes.cast::<c_void>())
-            }
-            .expect("FieldSystem sintético alinhado conforme o layout C");
+            let field_system =
+                unsafe { FieldSystemRef::from_raw(field_system_bytes.cast::<c_void>()) }
+                    .expect("FieldSystem sintético alinhado conforme o layout C");
             let mut native_api =
                 unsafe { NativeSizeContestPartyApi::from_field_system(field_system, functions) }
                     .expect("FieldSystem deve resolver seu SaveData e Party originais");
@@ -2545,9 +2549,7 @@ mod tests {
             assert_eq!(callback_state.set_calls, 1);
             assert_eq!(callback_state.last_set_entry, callback_state.expected_entry);
 
-            let records_slot = unsafe {
-                tv_broadcast_bytes.add(tv_layout.records_program_offset)
-            };
+            let records_slot = unsafe { tv_broadcast_bytes.add(tv_layout.records_program_offset) };
             let read_u8 = |offset: usize| unsafe { records_slot.add(offset).read() };
             let read_u32 = |offset: usize| unsafe {
                 u32::from_le_bytes([
@@ -2562,8 +2564,10 @@ mod tests {
             assert_eq!(read_u32(tv_layout.timestamp_offset), 0x1234_5678);
             let segment = unsafe { records_slot.add(tv_layout.segment_bytes_offset) };
             let segment_u16 = unsafe {
-                u16::from_le_bytes([segment.add(tv_layout.species_offset).read(),
-                    segment.add(tv_layout.species_offset + 1).read()])
+                u16::from_le_bytes([
+                    segment.add(tv_layout.species_offset).read(),
+                    segment.add(tv_layout.species_offset + 1).read(),
+                ])
             };
             let segment_u32 = unsafe {
                 u32::from_le_bytes([
@@ -2590,7 +2594,10 @@ mod tests {
         };
 
         let saved_tv = unsafe { std::slice::from_raw_parts(tv_broadcast_bytes, tv_layout.size) };
-        assert_eq!(saved_tv[tv_layout.records_program_offset + tv_layout.segment_id_offset], 3);
+        assert_eq!(
+            saved_tv[tv_layout.records_program_offset + tv_layout.segment_id_offset],
+            3
+        );
         let saved_vars_flags =
             unsafe { std::slice::from_raw_parts(vars_flags_bytes, vars_flags_layout.page_size) };
         let record_offset = vars_flags_layout.size_contest_record_offset;
