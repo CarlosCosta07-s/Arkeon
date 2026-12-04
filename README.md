@@ -56,7 +56,7 @@ Arkeon/
 │   ├── ds-services/             # Arenas e heaps hospedeiros (sem ABI C nesta etapa)
 │   ├── ffi-probe/               # Fixture sintética para testar a ABI C/Rust
 │   ├── pokeplatinum/            # Unidade C upstream compilada para host
-│   ├── renderer/                # Renderer 2D: BG texto/affine/bitmap, OBJ affine/window, janelas, mosaico e composição
+│   ├── renderer/                # Renderer 2D: BG texto/affine/extended-affine/bitmap, OBJ affine/window, janelas, mosaico e composição
 │   └── nds-format/              # Cabeçalho NDS, NitroFS/FAT/FNT, NARC, LZ10/LZ11, NCGR, NCLR, SDAT/INFO/SYMB, SBNK, SWAR e SWAV
 ├── docs/
 │   ├── UPSTREAM_ATTRIBUTION.md
