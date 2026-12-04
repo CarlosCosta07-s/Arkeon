@@ -1,0 +1,530 @@
+//! Player incremental de uma sequência SDAT/SSEQ em frames de áudio.
+//!
+//! A preparação resolve todas as notas e reserva os buffers antes do callback.
+//! Durante a reprodução, os eventos são ativados no frame inicial, recebem
+//! key-off no frame final calculado pelo mapa de tempo e são somados pelo mixer.
+//! A arbitragem dos 16 canais físicos e o dispositivo de áudio continuam sendo
+//! serviços separados desta camada host.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use crate::{
+    PcmAdsrEnvelope, SdatAdsrError, SdatAudioVoice, SdatMixParameters, SdatMixerError,
+    SdatStereoMixer, SdatTimelineNote, SdatVoiceError, SdatVoiceHandle, SseqFrameTimeline,
+    SseqTimeline, SseqTimelineEvent,
+};
+
+/// Erros de preparação, agendamento ou renderização de uma sequência.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SdatPlayerError {
+    /// A taxa de saída precisa ser maior que zero.
+    ZeroOutputSampleRate,
+    /// A linha do tempo de frames foi criada para outra taxa de amostragem.
+    FrameRateMismatch {
+        /// Taxa usada para preparar os frames.
+        frame_rate: u32,
+        /// Taxa solicitada pelo player.
+        output_sample_rate: u32,
+    },
+    /// A linha do tempo de frames não possui um evento para cada evento SSEQ.
+    FrameTimelineLengthMismatch {
+        /// Quantidade de eventos SSEQ.
+        timeline_events: usize,
+        /// Quantidade de eventos com frame.
+        frame_events: usize,
+    },
+    /// A quantidade de notas resolvidas difere da quantidade de notas SSEQ.
+    ResolvedNoteCountMismatch {
+        /// Quantidade de notas SSEQ.
+        timeline_notes: usize,
+        /// Quantidade de notas resolvidas pelo SDAT.
+        resolved_notes: usize,
+    },
+    /// O índice de origem de um evento de frame não corresponde à posição SSEQ.
+    FrameEventIndexMismatch {
+        /// Índice esperado na linha do tempo.
+        expected: usize,
+        /// Índice armazenado no evento de frame.
+        actual: usize,
+    },
+    /// Uma nota resolvida não corresponde ao evento SSEQ que deveria representar.
+    ResolvedNoteMismatch {
+        /// Índice da nota na ordem de eventos SSEQ.
+        note_index: usize,
+    },
+    /// Um parâmetro bruto necessário para a voz está fora do domínio do player.
+    InvalidNoteParameter {
+        /// Índice da nota na ordem de eventos SSEQ.
+        note_index: usize,
+        /// Nome do parâmetro inválido.
+        parameter: &'static str,
+        /// Valor recebido.
+        value: i16,
+    },
+    /// O volume da sequência excedeu o domínio de 7 bits.
+    InvalidSequenceVolume {
+        /// Índice da nota na ordem de eventos SSEQ.
+        note_index: usize,
+        /// Volume bruto do registro INFO SEQ.
+        value: u8,
+    },
+    /// Falha ao criar uma fonte PCM/PSG.
+    Voice(SdatVoiceError),
+    /// Falha ao converter ADSR Nitro para a envelope host.
+    Envelope(SdatAdsrError),
+    /// Falha ao reservar ou inserir vozes no mixer.
+    Mixer(SdatMixerError),
+    /// Não foi possível reservar a agenda/coleção de vozes.
+    AllocationFailed,
+    /// O contador absoluto de frames excedeu u64.
+    FrameCounterOverflow,
+    /// Estado interno de uma voz agendada inconsistente.
+    InvalidScheduledVoiceState,
+}
+
+impl Display for SdatPlayerError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZeroOutputSampleRate => {
+                formatter.write_str("a taxa de saída do player deve ser maior que zero")
+            }
+            Self::FrameRateMismatch {
+                frame_rate,
+                output_sample_rate,
+            } => write!(
+                formatter,
+                "mapa de frames usa {frame_rate} Hz, mas o player recebeu {output_sample_rate} Hz"
+            ),
+            Self::FrameTimelineLengthMismatch {
+                timeline_events,
+                frame_events,
+            } => write!(
+                formatter,
+                "linha do tempo SSEQ tem {timeline_events} eventos, mapa de frames tem {frame_events}"
+            ),
+            Self::ResolvedNoteCountMismatch {
+                timeline_notes,
+                resolved_notes,
+            } => write!(
+                formatter,
+                "sequência possui {timeline_notes} notas, mas o SDAT resolveu {resolved_notes}"
+            ),
+            Self::FrameEventIndexMismatch { expected, actual } => write!(
+                formatter,
+                "evento de frame aponta para o índice {actual}, esperado {expected}"
+            ),
+            Self::ResolvedNoteMismatch { note_index } => write!(
+                formatter,
+                "nota resolvida #{note_index} não corresponde ao evento SSEQ"
+            ),
+            Self::InvalidNoteParameter {
+                note_index,
+                parameter,
+                value,
+            } => write!(
+                formatter,
+                "parâmetro {parameter}={value} inválido na nota #{note_index}"
+            ),
+            Self::InvalidSequenceVolume { note_index, value } => write!(
+                formatter,
+                "volume INFO SEQ {value} fora de 0..=127 na nota #{note_index}"
+            ),
+            Self::Voice(error) => write!(formatter, "falha ao criar voz SDAT: {error}"),
+            Self::Envelope(error) => write!(formatter, "falha ao criar envelope ADSR: {error}"),
+            Self::Mixer(error) => write!(formatter, "falha no mixer SDAT: {error}"),
+            Self::AllocationFailed => {
+                formatter.write_str("não foi possível reservar a memória do player SDAT")
+            }
+            Self::FrameCounterOverflow => {
+                formatter.write_str("o contador absoluto de frames do player excedeu u64")
+            }
+            Self::InvalidScheduledVoiceState => {
+                formatter.write_str("a voz agendada já havia sido consumida")
+            }
+        }
+    }
+}
+
+impl Error for SdatPlayerError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Voice(error) => Some(error),
+            Self::Envelope(error) => Some(error),
+            Self::Mixer(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<SdatVoiceError> for SdatPlayerError {
+    fn from(error: SdatVoiceError) -> Self {
+        Self::Voice(error)
+    }
+}
+
+impl From<SdatAdsrError> for SdatPlayerError {
+    fn from(error: SdatAdsrError) -> Self {
+        Self::Envelope(error)
+    }
+}
+
+impl From<SdatMixerError> for SdatPlayerError {
+    fn from(error: SdatMixerError) -> Self {
+        Self::Mixer(error)
+    }
+}
+
+#[derive(Debug)]
+struct ScheduledVoice<'a> {
+    start_frame: u64,
+    off_frame: u64,
+    source: Option<SdatAudioVoice<'a>>,
+    parameters: SdatMixParameters,
+    envelope: Option<PcmAdsrEnvelope>,
+    stop_on_off: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ActiveVoice {
+    handle: SdatVoiceHandle,
+    off_frame: u64,
+    stop_on_off: bool,
+}
+
+/// Player host de uma sequência resolvida do SDAT, com clock absoluto em frames.
+///
+/// As notas são preparadas na mesma ordem da linha do tempo SSEQ. Antes de
+/// qualquer renderização, o player reserva a capacidade necessária para todas
+/// as vozes; ativar uma nota não precisa aumentar os vetores internos.
+///
+/// O ganho de nota acompanha o perfil observado no Eidos:
+/// sequência × volume da trilha × expression × velocity, cada fator dividido
+/// por 127. O pan vem do estado da trilha. main_volume, prioridades e os
+/// demais controladores permanecem preservados na nota resolvida, mas ainda
+/// não alteram vozes já iniciadas nesta primeira etapa de agendamento.
+#[derive(Debug)]
+pub struct SdatSequencePlayer<'a> {
+    scheduled: Vec<ScheduledVoice<'a>>,
+    next_note: usize,
+    active: Vec<ActiveVoice>,
+    mixer: SdatStereoMixer<'a>,
+    output_sample_rate: u32,
+    current_frame: u64,
+    duration_frames: u64,
+}
+
+impl<'a> SdatSequencePlayer<'a> {
+    /// Prepara um player a partir da linha do tempo, dos frames e das notas SDAT.
+    ///
+    /// resolved_notes deve ser o resultado de
+    /// SdatArchive::resolve_timeline_notes para o mesmo timeline.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro quando as linhas do tempo não correspondem, quando um
+    /// parâmetro da nota é inválido, quando a resolução da voz falha ou quando
+    /// não é possível reservar previamente a memória necessária.
+    pub fn new(
+        timeline: &SseqTimeline,
+        frame_timeline: &SseqFrameTimeline,
+        resolved_notes: Vec<SdatTimelineNote<'a>>,
+        output_sample_rate: u32,
+    ) -> Result<Self, SdatPlayerError> {
+        if output_sample_rate == 0 {
+            return Err(SdatPlayerError::ZeroOutputSampleRate);
+        }
+        if frame_timeline.output_sample_rate() != output_sample_rate {
+            return Err(SdatPlayerError::FrameRateMismatch {
+                frame_rate: frame_timeline.output_sample_rate(),
+                output_sample_rate,
+            });
+        }
+        if timeline.events().len() != frame_timeline.events().len() {
+            return Err(SdatPlayerError::FrameTimelineLengthMismatch {
+                timeline_events: timeline.events().len(),
+                frame_events: frame_timeline.events().len(),
+            });
+        }
+
+        let expected_notes = timeline
+            .events()
+            .iter()
+            .filter(|event| matches!(event, SseqTimelineEvent::Note { .. }))
+            .count();
+        if expected_notes != resolved_notes.len() {
+            return Err(SdatPlayerError::ResolvedNoteCountMismatch {
+                timeline_notes: expected_notes,
+                resolved_notes: resolved_notes.len(),
+            });
+        }
+
+        let mut scheduled = Vec::new();
+        scheduled
+            .try_reserve_exact(expected_notes)
+            .map_err(|_| SdatPlayerError::AllocationFailed)?;
+        let mut note_iter = resolved_notes.into_iter();
+        let mut previous_start_frame = 0_u64;
+
+        for (source_event_index, event) in timeline.events().iter().enumerate() {
+            let frame_event = frame_timeline.events()[source_event_index];
+            if frame_event.source_event_index() != source_event_index {
+                return Err(SdatPlayerError::FrameEventIndexMismatch {
+                    expected: source_event_index,
+                    actual: frame_event.source_event_index(),
+                });
+            }
+
+            let SseqTimelineEvent::Note {
+                tick,
+                track,
+                key,
+                velocity,
+                duration,
+                ..
+            } = event
+            else {
+                continue;
+            };
+
+            let note_index = scheduled.len();
+            let note = note_iter
+                .next()
+                .ok_or(SdatPlayerError::ResolvedNoteCountMismatch {
+                    timeline_notes: expected_notes,
+                    resolved_notes: note_index,
+                })?;
+            if note.tick != *tick
+                || note.track != *track
+                || note.key != *key
+                || note.velocity != *velocity
+                || note.duration != *duration
+            {
+                return Err(SdatPlayerError::ResolvedNoteMismatch { note_index });
+            }
+
+            let start_frame = frame_event.frame();
+            let off_frame = frame_event
+                .note_end_frame()
+                .ok_or(SdatPlayerError::ResolvedNoteMismatch { note_index })?;
+            if start_frame < previous_start_frame || off_frame < start_frame {
+                return Err(SdatPlayerError::ResolvedNoteMismatch { note_index });
+            }
+            previous_start_frame = start_frame;
+
+            if note.sequence_volume > 127 {
+                return Err(SdatPlayerError::InvalidSequenceVolume {
+                    note_index,
+                    value: note.sequence_volume,
+                });
+            }
+            let volume = validate_7_bit("volume", note.volume, note_index)?;
+            let expression = validate_7_bit("expression", note.expression, note_index)?;
+            let pan = validate_7_bit("pan", note.pan, note_index)?;
+            if note.velocity > 127 {
+                return Err(SdatPlayerError::InvalidNoteParameter {
+                    note_index,
+                    parameter: "velocity",
+                    value: i16::from(note.velocity),
+                });
+            }
+
+            let denominator = 127.0_f64.powi(4);
+            let gain = (f64::from(note.sequence_volume)
+                * f64::from(volume)
+                * f64::from(expression)
+                * f64::from(note.velocity))
+                / denominator;
+            let parameters = SdatMixParameters::new(gain, pan)?;
+            let envelope_config = note
+                .resolved
+                .adsr_parameters()
+                .to_envelope_config(output_sample_rate)?;
+            let stop_on_off = envelope_config.release_frames().is_none();
+            let envelope = PcmAdsrEnvelope::new(envelope_config);
+            let source = note.create_voice(output_sample_rate)?;
+
+            scheduled.push(ScheduledVoice {
+                start_frame,
+                off_frame,
+                source: Some(source),
+                parameters,
+                envelope: Some(envelope),
+                stop_on_off,
+            });
+        }
+
+        if note_iter.next().is_some() {
+            return Err(SdatPlayerError::ResolvedNoteCountMismatch {
+                timeline_notes: expected_notes,
+                resolved_notes: expected_notes.saturating_add(1),
+            });
+        }
+
+        let mut mixer = SdatStereoMixer::new();
+        mixer.reserve_additional_voices(scheduled.len())?;
+        let mut active = Vec::new();
+        active
+            .try_reserve_exact(scheduled.len())
+            .map_err(|_| SdatPlayerError::AllocationFailed)?;
+
+        Ok(Self {
+            scheduled,
+            next_note: 0,
+            active,
+            mixer,
+            output_sample_rate,
+            current_frame: 0,
+            duration_frames: frame_timeline.duration_frames(),
+        })
+    }
+
+    /// Taxa de saída usada para criar as fontes e envelopes.
+    #[must_use]
+    pub const fn output_sample_rate(&self) -> u32 {
+        self.output_sample_rate
+    }
+
+    /// Posição absoluta atual do player em frames.
+    #[must_use]
+    pub const fn current_frame(&self) -> u64 {
+        self.current_frame
+    }
+
+    /// Quantidade de vozes atualmente inseridas no mixer, incluindo releases.
+    #[must_use]
+    pub fn active_voice_count(&self) -> usize {
+        self.mixer.voice_count()
+    }
+
+    /// Indica que a sequência terminou e todas as vozes/release tails foram encerradas.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.current_frame >= self.duration_frames
+            && self.next_note == self.scheduled.len()
+            && self.active.is_empty()
+            && self.mixer.voice_count() == 0
+    }
+
+    /// Renderiza frames estéreo intercalados na escala PCM16 representada por f64.
+    ///
+    /// Os eventos de início e key-off dentro do bloco dividem a renderização em
+    /// trechos, preservando o frame exato. A função não aloca memória.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se o buffer estéreo tiver comprimento ímpar ou se ocorrer
+    /// uma falha interna do mixer/contador.
+    pub fn render(&mut self, output_stereo: &mut [f64]) -> Result<usize, SdatPlayerError> {
+        if !output_stereo.len().is_multiple_of(2) {
+            return Err(SdatMixerError::OddStereoBufferLength.into());
+        }
+        let requested_frames = output_stereo.len() / 2;
+        if requested_frames == 0 {
+            return Ok(0);
+        }
+        let requested_u64 = u64::try_from(requested_frames)
+            .map_err(|_| SdatPlayerError::FrameCounterOverflow)?;
+        self.current_frame
+            .checked_add(requested_u64)
+            .ok_or(SdatPlayerError::FrameCounterOverflow)?;
+
+        let mut rendered_frames = 0_usize;
+        while rendered_frames < requested_frames {
+            self.process_due_events()?;
+
+            let remaining = requested_frames - rendered_frames;
+            let remaining_u64 =
+                u64::try_from(remaining).map_err(|_| SdatPlayerError::FrameCounterOverflow)?;
+            let block_end = self
+                .current_frame
+                .checked_add(remaining_u64)
+                .ok_or(SdatPlayerError::FrameCounterOverflow)?;
+            let mut next_boundary = block_end;
+
+            if let Some(next) = self.scheduled.get(self.next_note) {
+                next_boundary = next_boundary.min(next.start_frame);
+            }
+            for active in &self.active {
+                next_boundary = next_boundary.min(active.off_frame);
+            }
+
+            if next_boundary <= self.current_frame {
+                return Err(SdatPlayerError::InvalidScheduledVoiceState);
+            }
+
+            let segment_frames = usize::try_from(next_boundary - self.current_frame)
+                .map_err(|_| SdatPlayerError::FrameCounterOverflow)?;
+            let start_sample = rendered_frames * 2;
+            let end_sample = start_sample + segment_frames * 2;
+            self.mixer
+                .render(&mut output_stereo[start_sample..end_sample])?;
+            self.current_frame = next_boundary;
+            rendered_frames += segment_frames;
+        }
+
+        Ok(requested_frames)
+    }
+
+    fn process_due_events(&mut self) -> Result<(), SdatPlayerError> {
+        loop {
+            let mut progressed = false;
+            let mut active_index = 0;
+            while active_index < self.active.len() {
+                if self.active[active_index].off_frame <= self.current_frame {
+                    let active = self.active.swap_remove(active_index);
+                    if active.stop_on_off {
+                        self.mixer.stop_voice(active.handle);
+                    } else {
+                        self.mixer.note_off(active.handle);
+                    }
+                    progressed = true;
+                } else {
+                    active_index += 1;
+                }
+            }
+
+            while let Some(scheduled) = self.scheduled.get_mut(self.next_note) {
+                if scheduled.start_frame > self.current_frame {
+                    break;
+                }
+                let source = scheduled
+                    .source
+                    .take()
+                    .ok_or(SdatPlayerError::InvalidScheduledVoiceState)?;
+                let handle = self.mixer.push_voice_with_envelope_and_handle(
+                    source,
+                    scheduled.parameters,
+                    scheduled.envelope.take(),
+                )?;
+                self.active.push(ActiveVoice {
+                    handle,
+                    off_frame: scheduled.off_frame,
+                    stop_on_off: scheduled.stop_on_off,
+                });
+                self.next_note += 1;
+                progressed = true;
+            }
+
+            if !progressed {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn validate_7_bit(
+    parameter: &'static str,
+    value: i16,
+    note_index: usize,
+) -> Result<u8, SdatPlayerError> {
+    u8::try_from(value)
+        .ok()
+        .filter(|value| *value <= 127)
+        .ok_or(SdatPlayerError::InvalidNoteParameter {
+            note_index,
+            parameter,
+            value,
+        })
+}
