@@ -325,7 +325,7 @@ impl OverlayFunctionRegistry {
         if self.functions.iter().any(|existing| {
             existing.processor == function.processor
                 && existing.overlay_id == function.overlay_id
-                && existing.entry.address == function.entry.address
+                && existing.entry == function.entry
         }) {
             return Err(OverlayFunctionRegistryError::DuplicateGuestEntry {
                 processor: function.processor,
@@ -850,6 +850,32 @@ mod manifest_tests {
         assert_eq!(
             parsed.registry().functions()[1].host_symbol(),
             "arkeon_overlay_beta_init"
+        );
+    }
+
+    #[test]
+    fn preserves_instruction_set_as_part_of_guest_entry_identity() {
+        let (catalog, id_map) = synthetic_catalog_and_map();
+        let input = manifest(
+            "function\t42\talpha\t02001000\tarkeon_overlay_alpha_arm\n\\
+             function\t42\talpha\t02001001\tarkeon_overlay_alpha_thumb",
+        );
+
+        let parsed = OverlayFunctionManifest::parse(&input, &catalog, &id_map)
+            .expect("entradas ARM e Thumb distintas");
+
+        assert_eq!(parsed.function_count(), 2);
+        assert_eq!(
+            parsed.registry().functions()[0].entry().instruction_set().to_string(),
+            "Arm"
+        );
+        assert_eq!(
+            parsed.registry().functions()[1].entry().instruction_set().to_string(),
+            "Thumb"
+        );
+        assert_eq!(
+            parsed.registry().functions()[0].entry().address(),
+            parsed.registry().functions()[1].entry().address()
         );
     }
 
