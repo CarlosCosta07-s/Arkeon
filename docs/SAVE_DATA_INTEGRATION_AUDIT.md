@@ -187,7 +187,7 @@ A condição original GF_ASSERT(totalSectors <= SAVE_PAGE_MAX) seria acionada pe
 
 ## Validador do footer de bloco já reconstruído
 
-O crate `arkeon-pokeplatinum` agora expõe `SaveBlockFooter::parse`. Ele recebe uma fatia que começa no primeiro byte do bloco Normal/Boxes e termina no último byte lógico do footer, sem bytes de padding de setor. Antes de interpretar os campos, compara o layout C medido do upstream com o layout Rust.
+O crate `arkeon-pokeplatinum` expõe `SaveBlockFooter::parse`. Ele recebe uma fatia que começa no primeiro byte do bloco Normal/Boxes e termina no último byte lógico do footer, sem bytes de padding de setor. Antes de interpretar os campos, compara o layout C medido do upstream com o layout Rust.
 
 O parser valida:
 - tamanho da fatia contra o campo `size` do footer;
@@ -198,29 +198,29 @@ O parser valida:
 
 O CRC segue o contrato `MATH_CalcCRC16CCITT` do NitroSDK: polinômio `0x1021`, estado inicial `0xFFFF`, processamento MSB-first, sem reflexão e sem XOR final. O vetor padrão `123456789` resulta em `0x29B1`.
 
-Os testes sintéticos exercitam footer válido, footer truncado, tamanho incorreto, assinatura e ID divergentes e checksum adulterado. A CI passou em Linux x64 e Windows x64 com testes/Clippy; o crate também foi compilado e ligado para Android arm64. Android não executou os testes em dispositivo.
+## Leitor da imagem bruta e seleção de cópias
 
-**Limite importante:** esse parser não procura blocos no arquivo bruto, não reconstrói setores de 0x1000 bytes, não decide entre as cópias primária/backup, não interpreta `SaveCheckFooter` e não escreve arquivos. Essas funções continuam pendentes.
+O módulo `arkeon_pokeplatinum::save_data_file` agora implementa `load_save_image` e `load_save_copies`. A API recebe bytes fornecidos pelo chamador e um `SaveDataPageMap` construído com os tamanhos das 38 `sizeFunc` originais; não abre caminhos, não modifica o arquivo recebido e não precisa de ROM ou save real na CI.
 
-## Limites atuais da integração
+A leitura usa os parâmetros medidos em C para `SAVE_SECTOR_SIZE`, `SAVE_PAGE_MAX`, `PRIMARY_SECTOR_START` e `BACKUP_SECTOR_START`. Ela separa as duas regiões de 32 setores, valida os footers dos blocos Normal e Boxes no offset/tamanho do mapa e registra o motivo de cada cópia rejeitada.
 
-`arkeon-pokeplatinum` compila a unidade original `src/coins.c`. `arkeon-engine::GameRuntime` aceita uma página PlayerSave já isolada durante `LoadingGameData`, restaura o saldo a partir do campo coins e pode atualizá-lo na mesma página antes que a camada SaveData conclua a serialização.
+A seleção reproduz o comportamento de `SaveCheckInfo_CompareCounters`, `SaveCheckInfo_CompareSectors` e `SaveData_LoadCheck` da revisão upstream fixada:
+- considera o wrap de `0xFFFFFFFF` para zero nos contadores;
+- compara os contadores global e de bloco para distinguir a cópia atual da obsoleta;
+- trata pares inválidos, parciais e válidos separadamente;
+- mantém os resultados equivalentes a `LOAD_RESULT_EMPTY`, `OK`, `CORRUPT` e `ERROR`.
 
-Ainda não existe:
-- parser do arquivo bruto de save ou reconstrutor de setores/blocos Normal/Boxes;
-- seleção da cópia primária/backup e validação dos contadores entre versões;
-- cálculo do offset de Player a partir da tabela completa `gSaveTable` e de `pageInfo`;
-- validação do `SaveCheckFooter` usado pelos saves adicionais;
-- serialização transacional da página para o arquivo de save;
-- integração dos chamadores de scripts, inicialização do campo, boot ou jogabilidade.
+Quando existe uma combinação selecionável, os bytes dos blocos escolhidos são copiados para um corpo SaveData de capacidade medida. A API também calcula o CRC16 de cada página da `gSaveTable` e retorna um relatório com a cópia escolhida e os diagnósticos por bloco/cópia. O mapa é validado antes da leitura para impedir IDs, offsets, intervalos sobrepostos ou páginas fora da capacidade.
+
+Os testes usam exclusivamente blocos artificiais e verificam seleção primária em empate, recuperação com Normal obsoleto e Boxes atual, wrap de contador, combinação inválida, save vazio e offsets primário/backup dentro de uma imagem sintética. A CI Linux e Windows passou para esse incremento; a compilação/ligação Android arm64 é acompanhada separadamente no workflow.
+
+**Limites atuais:** o leitor ainda não interpreta `SaveCheckFooter` e os saves extras, não grava nem atualiza transacionalmente as cópias, não extrai automaticamente a página Player para o `GameRuntime` e ainda não foi confrontado com um arquivo de save real. Nenhum arquivo de save ou dado extraído foi colocado no repositório.
 
 ## Próximos passos de implementação
 
-1. Obter os 38 valores reais das funções `sizeFunc` de `gSaveTable`, mantendo a revisão upstream fixada e verificando os tamanhos do lado C.
-2. Comparar o mapa completo produzido por `build_save_data_page_map` com `SavePageInfo_Init`/`SaveBlockInfo_Init` do upstream.
-3. Implementar leitura das regiões primária/backup do arquivo bruto, reconstrução lógica dos blocos e validação dos contadores/checksums.
-4. Validar seleção entre cópias primária e backup e rejeitar setores truncados, sobrepostos, fora dos limites ou inconsistentes.
-5. Extrair a página Player pelo mapa real e passar a fatia validada ao `GameRuntime`.
-6. Adicionar escrita transacional e recalcular footers/checksums somente depois que o caminho de SaveData e suas regras forem reproduzidos.
+1. Extrair a página Player usando o ID e o intervalo medidos na tabela real, e conectá-la ao fluxo `GameRuntime` que já aceita `PlayerSaveView`.
+2. Implementar a validação de `SaveCheckFooter` e dos metadados dos saves extras quando esse escopo entrar na integração.
+3. Implementar gravação transacional: reconstruir o corpo atualizado, recalcular footers/checksums e manter as cópias primária/backup consistentes.
+4. Conectar a leitura e a gravação ao bootstrap nativo de Platinum, com erros e recuperação explícitos antes da primeira cena jogável.
 
 ROMs, saves reais e dados extraídos permanecem fora do Git, CI e releases. Testes usam buffers sintéticos que não reproduzem dados proprietários de uma partida.
