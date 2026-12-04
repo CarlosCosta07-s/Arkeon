@@ -1018,3 +1018,14 @@ A referência foi conferida no Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0
 
 
 **Atualização OBJ mode 2 — 04/12/2026:** `ObjMode` agora distingue Normal, SemiTransparent, Window e Bitmap. `decode` aceita Window e continua rejeitando modo semitransparente/bitmap ativo; `ObjRenderResult` traz `pixels` e `obj_window_mask` em buffers separados. `render_frame_with_mosaic` une os pixels não transparentes de todos os OBJ Window, com affine/double-size/mosaic pelo mesmo caminho de amostragem. O consumidor conecta esse buffer ao `ObjWindowMask` do `WindowSystem`. Teste sintético verifica pixel transparente versus opaco e confirma que o OBJ window não pinta a imagem de cor. CI 1800 está executando após esse incremento; não registrar como verde antes do término.
+
+
+### 12.32 Extended affine e BG extended palettes — 04/12/2026
+
+Referência revista em Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, particularmente `engine/g2d/hwcompose.c`, `engine/g2d/g2d.h`, `engine/g2d/bg.c` e `tests/test_hwcompose.c`. Nenhum código ou asset foi copiado.
+
+**Extended affine:** Arkeon adiciona `ExtendedAffineBg` em Rust. O mapa é de entradas 16-bit row-major; tile bits 0..9, Hflip bit10, Vflip bit11, palette row bits12..15. Tiles são 8bpp, 8x8, 64 bytes. Tamanhos 128/256/512/1024, matriz 8.8, referência 20.8 sign-extended de 28 bits, wrap e transparência de índice zero. A paleta estendida opcional tem 16 linhas x 256 cores BGR555; sem ela, usa-se a paleta base de 256 entradas e o campo row é ignorado.
+
+**BG texto 8bpp estendido:** `TextBg::render_rgba_with_extended_palette` usa a linha 0..15 da entrada de mapa e indexa 256 cores por linha. O helper `text_extended_palette_slot` reproduz a seleção de slot: BG0/1 ficam nos slots 0/1 por padrão e mudam para 2/3 com o seletor alternativo; BG2/3 permanecem em 2/3. DISPCNT bit30 e o mapeamento físico dos bancos extended palette ainda são responsabilidade do chamador, não lidos pelo módulo host.
+
+**CI:** run 1814 passou integralmente em Linux/Windows e Android arm64 cross-compile/link para os módulos extended affine/text ext palette. O helper de seleção de slot entrou depois; CI 1816 está validando esse commit. A etapa permanece parcial até a integração com registradores, VRAM e o compositor de hardware.
