@@ -12,8 +12,7 @@ use std::path::{Path, PathBuf};
 use arkeon_pokeplatinum::save_data_file::load_save_image;
 use arkeon_pokeplatinum::{
     ReconstructedSaveData, SaveDataFileError, SaveDataLoadResult, UpstreamSaveDataPageMapError,
-    build_upstream_save_data_page_map, stage_full_save_recovery_image,
-    stage_save_data_block_image,
+    build_upstream_save_data_page_map, stage_full_save_recovery_image, stage_save_data_block_image,
 };
 
 use crate::save_file_store::{SaveFileStore, SaveFileStoreError};
@@ -188,8 +187,7 @@ impl SaveDataFileSession {
             return Err(SaveDataFileSessionError::SourceSnapshotMismatch);
         }
 
-        let map = build_upstream_save_data_page_map()
-            .map_err(SaveDataFileSessionError::PageMap)?;
+        let map = build_upstream_save_data_page_map().map_err(SaveDataFileSessionError::PageMap)?;
         let staged = stage_full_save_recovery_image(&self.raw_image, &map, reconstructed)
             .map_err(SaveDataFileSessionError::SaveData)?;
 
