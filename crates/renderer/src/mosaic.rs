@@ -155,7 +155,8 @@ impl MosaicSize {
         for y in 0..height {
             for x in 0..width {
                 let (source_x, source_y) = self.source_position(x, y);
-                output.push(pixels[(source_y * width + source_x) as usize]);
+                let source_index = source_y as usize * width as usize + source_x as usize;
+                output.push(pixels[source_index]);
             }
         }
         Ok(output)
@@ -187,7 +188,8 @@ impl MosaicSize {
         for y in 0..height {
             for x in 0..width {
                 let (source_x, source_y) = self.source_position(x, y);
-                output.push(pixels[(source_y * width + source_x) as usize]);
+                let source_index = source_y as usize * width as usize + source_x as usize;
+                output.push(pixels[source_index]);
             }
         }
         Ok(output)
