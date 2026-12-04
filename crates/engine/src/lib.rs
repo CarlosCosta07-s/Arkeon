@@ -797,7 +797,11 @@ mod tests {
         CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
         HostMonotonicClock, InvalidTransition, IrqWaitError, OsTickClockError, Timer3ClockError,
     };
-    use arkeon_pokeplatinum::{PlayerSaveView, PlayerSaveViewError, player_save_layout};
+    use arkeon_pokeplatinum::{
+        PlayerSaveView, PlayerSaveViewError, ReconstructedSaveData, SaveBlockDecision,
+        SaveCopyId, SaveDataLoadReport, SaveDataLoadResult, SaveSectorComparison, SaveTablePage,
+        SAVE_TABLE_ENTRY_PLAYER, crc16_ccitt, player_save_layout,
+    };
 
     #[test]
     fn follows_the_initialization_path() {
@@ -839,6 +843,45 @@ mod tests {
             .expect("preparação de dados");
         runtime
     }
+
+    fn synthetic_reconstructed_player_save(coins: u16) -> ReconstructedSaveData {
+        let layout = player_save_layout();
+        let mut body = vec![0_u8; layout.size];
+        let mut view = PlayerSaveView::new(&mut body).expect("layout PlayerSave");
+        view.set_coin_balance(coins).expect("saldo sintético");
+        drop(view);
+
+        let checksum = crc16_ccitt(&body);
+        ReconstructedSaveData {
+            report: SaveDataLoadReport {
+                result: SaveDataLoadResult::Ok,
+                global_counter: Some(1),
+                normal: SaveBlockDecision {
+                    block_id: 0,
+                    comparison: SaveSectorComparison::Valid,
+                    selected_copy: Some(SaveCopyId::Primary),
+                    footer: None,
+                },
+                boxes: SaveBlockDecision {
+                    block_id: 1,
+                    comparison: SaveSectorComparison::Valid,
+                    selected_copy: Some(SaveCopyId::Primary),
+                    footer: None,
+                },
+                diagnostics: Vec::new(),
+            },
+            body: Some(body),
+            pages: vec![SaveTablePage {
+                page_id: SAVE_TABLE_ENTRY_PLAYER,
+                size: u32::try_from(layout.size).expect("PlayerSave cabe em u32"),
+                location: 0,
+                checksum,
+                block_id: 0,
+            }],
+            page_checksums: Some(vec![checksum]),
+        }
+    }
+
 
     #[test]
     fn runtime_exposes_os_tick_availability_and_checked_getter() {
@@ -1108,6 +1151,54 @@ mod tests {
                 .map(|economy| economy.coin_balance()),
             Some(1_250)
         );
+    }
+
+    #[test]
+    fn runtime_loads_and_writes_coins_through_reconstructed_platinum_save() {
+        let mut runtime = runtime_in_loading_phase();
+        let mut save_data = synthetic_reconstructed_player_save(1_250);
+
+        runtime
+            .load_player_economy_from_save_data(&mut save_data)
+            .expect("restaurar página Player do SaveData");
+        assert_eq!(
+            runtime.player_economy().map(|state| state.coin_balance()),
+            Some(1_250)
+        );
+
+        assert!(
+            runtime
+                .player_economy_mut()
+                .expect("estado econômico")
+                .add_coins(250)
+        );
+        runtime
+            .write_player_economy_to_save_data(&mut save_data)
+            .expect("gravar página Player no corpo reconstruído");
+
+        let body = save_data.body.as_ref().expect("corpo reconstruído");
+        let mut player_page = body.clone();
+        let view = PlayerSaveView::new(&mut player_page).expect("página Player");
+        assert_eq!(view.coin_balance(), 1_500);
+        assert_eq!(
+            save_data.page_checksums.as_ref().expect("CRC da página")[0],
+            crc16_ccitt(&body[..player_page.len()])
+        );
+    }
+
+    #[test]
+    fn runtime_reports_missing_player_page_in_reconstructed_save() {
+        let mut runtime = runtime_in_loading_phase();
+        let mut save_data = synthetic_reconstructed_player_save(400);
+        save_data.pages[0].page_id = 0;
+
+        assert_eq!(
+            runtime.load_player_economy_from_save_data(&mut save_data),
+            Err(GameRuntimeError::SaveDataPageUnavailable {
+                page_id: SAVE_TABLE_ENTRY_PLAYER,
+            })
+        );
+        assert!(runtime.player_economy().is_none());
     }
 
     #[test]
