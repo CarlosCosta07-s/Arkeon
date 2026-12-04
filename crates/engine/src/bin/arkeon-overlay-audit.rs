@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn bounded_reader_rejects_non_utf8_input() {
-        let error = read_bounded_reader(Cursor::new([0xFF, 0xFE]), 2, "fixture", "teste")
+        let error = read_bounded_reader(Cursor::new([0xFF_u8, 0xFE]), 2, "fixture", "teste")
             .expect_err("entrada não UTF-8 deve ser recusada");
 
         assert!(error.contains("não é UTF-8 válido"));
