@@ -62,6 +62,8 @@ printf '%s\n' \
     '/generated/move_ranges.txt' \
     '/generated/evolution_methods.txt' \
     '/generated/time_of_day.txt' \
+    '/generated/abilities.txt' \
+    '/generated/genders.txt' \
     '/generated/battle_actions.txt' \
     '/generated/battle_boot_states.txt' \
     '/generated/battle_context_params.txt' \
@@ -201,6 +203,8 @@ for path in \
     generated/move_ranges.txt \
     generated/evolution_methods.txt \
     generated/time_of_day.txt \
+    generated/abilities.txt \
+    generated/genders.txt \
     generated/battle_actions.txt \
     generated/battle_boot_states.txt \
     generated/battle_context_params.txt \
