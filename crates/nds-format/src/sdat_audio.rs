@@ -188,6 +188,16 @@ pub enum SdatResolvedNote<'a> {
     },
 }
 
+impl SdatResolvedNote<'_> {
+    /// Retorna os parâmetros ADSR efetivos associados à nota resolvida.
+    #[must_use]
+    pub const fn adsr_parameters(&self) -> SdatAdsrParameters {
+        match self {
+            Self::Pcm { adsr, .. } | Self::Psg { adsr, .. } => *adsr,
+        }
+    }
+}
+
 /// Nota de uma linha do tempo SSEQ com seu recurso de áudio resolvido.
 ///
 /// Os tempos permanecem em ticks SSEQ. A resolução preserva os parâmetros
@@ -204,8 +214,12 @@ pub struct SdatTimelineNote<'a> {
     pub velocity: u8,
     /// Duração em ticks.
     pub duration: u32,
+    /// Volume do registro INFO SEQ (0..=127).
+    pub sequence_volume: u8,
     /// Volume atual da trilha.
     pub volume: i16,
+    /// Segundo volume da trilha (expression).
+    pub expression: i16,
     /// Volume principal atual.
     pub main_volume: i16,
     /// Pan atual da trilha.
@@ -750,6 +764,13 @@ impl<'a> SdatArchive<'a> {
                     index: sequence_index,
                     field: "player ID",
                 })?;
+        let sequence_volume = sequence_info
+            .volume()
+            .ok_or(SdatAudioError::MissingInfoField {
+                record: SdatRecordKind::Sequence,
+                index: sequence_index,
+                field: "sequence volume",
+            })?;
 
         let mut resolver = SdatSequenceAudioResolver::new(self, info, sequence_index)?;
         let mut resolved_notes = Vec::new();
@@ -764,6 +785,7 @@ impl<'a> SdatArchive<'a> {
                 bank_id,
                 instrument_id,
                 volume,
+                expression,
                 main_volume,
                 pan,
                 transpose,
@@ -794,7 +816,9 @@ impl<'a> SdatArchive<'a> {
                 key: *key,
                 velocity: *velocity,
                 duration: *duration,
+                sequence_volume,
                 volume: *volume,
+                expression: *expression,
                 main_volume: *main_volume,
                 pan: *pan,
                 transpose: *transpose,
