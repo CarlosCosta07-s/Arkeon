@@ -7,10 +7,13 @@
 
 #include "party.h"
 
+u32 Arkeon_Pokeplatinum_BoxPokemonGetValue(void *pokemon, int param, void *dest);
+
 typedef struct ArkeonPartyFunctionTable {
     int (*party_get_current_count)(const void *party);
     int (*party_get_capacity)(const void *party);
     void *(*party_get_pokemon_by_slot_index)(const void *party, int slot);
+    u32 (*pokemon_get_value)(void *pokemon, int param, void *dest);
 } ArkeonPartyFunctionTable;
 
 static int Arkeon_Party_GetCurrentCount(const void *party)
@@ -33,6 +36,7 @@ void Arkeon_Pokeplatinum_PartyFunctions(ArkeonPartyFunctionTable *functions)
     functions->party_get_current_count = Arkeon_Party_GetCurrentCount;
     functions->party_get_capacity = Arkeon_Party_GetCapacity;
     functions->party_get_pokemon_by_slot_index = Arkeon_Party_GetPokemonBySlotIndex;
+    functions->pokemon_get_value = Arkeon_Pokeplatinum_BoxPokemonGetValue;
 }
 
 void Arkeon_Pokeplatinum_PartyLayout(size_t *values)
@@ -52,3 +56,4 @@ void Arkeon_Pokeplatinum_PartyLayout(size_t *values)
  * unrelated upstream Party routines and their dependencies out of this TU.
  */
 #include "party_accessors.c"
+#include "size_contest_box_accessors.c"
