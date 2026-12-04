@@ -941,7 +941,6 @@ fn write_upstream_party_accessors(source_path: &Path, out_dir: &Path) -> Result<
     Ok(())
 }
 
-
 fn extract_c_switch_case(function_source: &str, label: &str) -> Result<String, String> {
     let expected = if label == "default" {
         "default:".to_owned()
@@ -969,8 +968,7 @@ fn extract_c_switch_case(function_source: &str, label: &str) -> Result<String, S
     let end = (start + 1..lines.len())
         .find(|index| {
             let candidate = lines[*index].trim();
-            candidate == "default:"
-                || (candidate.starts_with("case ") && candidate.ends_with(':'))
+            candidate == "default:" || (candidate.starts_with("case ") && candidate.ends_with(':'))
         })
         .unwrap_or(lines.len());
     Ok(lines[start..end].join("\n").trim().to_owned())
@@ -983,13 +981,22 @@ fn write_upstream_size_contest_box_accessors(
     out_dir: &Path,
 ) -> Result<(), String> {
     let pokemon_source = fs::read_to_string(pokemon_source_path).map_err(|error| {
-        format!("não foi possível ler {}: {error}", pokemon_source_path.display())
+        format!(
+            "não foi possível ler {}: {error}",
+            pokemon_source_path.display()
+        )
     })?;
     let math_source = fs::read_to_string(math_source_path).map_err(|error| {
-        format!("não foi possível ler {}: {error}", math_source_path.display())
+        format!(
+            "não foi possível ler {}: {error}",
+            math_source_path.display()
+        )
     })?;
     let math_header = fs::read_to_string(math_header_path).map_err(|error| {
-        format!("não foi possível ler {}: {error}", math_header_path.display())
+        format!(
+            "não foi possível ler {}: {error}",
+            math_header_path.display()
+        )
     })?;
     if pokemon_source.len() > 2 * 1024 * 1024 || math_source.len() > 512 * 1024 {
         return Err("fontes upstream excedem o limite do extrator BoxPokemon".to_owned());
@@ -1040,7 +1047,10 @@ fn write_upstream_size_contest_box_accessors(
     )?;
     const ORIGINAL_INTERNAL_CALL: &str = "BoxPokemon_GetDataInternal(boxMon, param, dest)";
     if box_get_value.matches(ORIGINAL_INTERNAL_CALL).count() != 1 {
-        return Err("BoxPokemon_GetValue não contém exatamente uma chamada ao getter interno esperado".to_owned());
+        return Err(
+            "BoxPokemon_GetValue não contém exatamente uma chamada ao getter interno esperado"
+                .to_owned(),
+        );
     }
     box_get_value = box_get_value
         .replace(
@@ -1331,9 +1341,18 @@ fn main() {
 
     println!("cargo:rerun-if-changed=src/coins_upstream.c");
     println!("cargo:rerun-if-changed=src/party_upstream.c");
-    println!("cargo:rerun-if-changed={}", upstream_source_dir.join("pokemon.c").display());
-    println!("cargo:rerun-if-changed={}", upstream_source_dir.join("math_util.c").display());
-    println!("cargo:rerun-if-changed={}", upstream_include_dir.join("math_util.h").display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        upstream_source_dir.join("pokemon.c").display()
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        upstream_source_dir.join("math_util.c").display()
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        upstream_include_dir.join("math_util.h").display()
+    );
     println!(
         "cargo:rerun-if-changed={}",
         upstream_source_dir.join("party.c").display()
