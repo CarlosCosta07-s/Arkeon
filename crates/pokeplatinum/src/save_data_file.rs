@@ -1851,7 +1851,6 @@ pub fn load_save_copies(
     })
 }
 
-
 /// Resultado em memória de uma atualização incremental de Normal ou Boxes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StagedSaveDataBlockImage {
