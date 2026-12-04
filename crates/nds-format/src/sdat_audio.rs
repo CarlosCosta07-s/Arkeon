@@ -1190,14 +1190,15 @@ mod tests {
             .find_map(|event| event.note_end_frame())
             .unwrap();
         assert_eq!(note_off_frame, 683);
+        let effective_note_off_frame = 1_638; // gate mínimo PSG de 50 ms em 32768 Hz
 
-        let mut before_key_off = vec![0.0; note_off_frame as usize * 2];
+        let mut before_key_off = vec![0.0; effective_note_off_frame * 2];
         assert_eq!(
             player.render(&mut before_key_off).unwrap(),
-            note_off_frame as usize
+            effective_note_off_frame
         );
         assert!(before_key_off.iter().any(|sample| *sample != 0.0));
-        assert_eq!(player.current_frame(), note_off_frame);
+        assert_eq!(player.current_frame(), effective_note_off_frame as u64);
         assert_eq!(player.active_voice_count(), 1);
         assert_eq!(player.occupied_channel_count(), 1);
         assert_eq!(player.active_channel_mask(), 1);
@@ -1234,7 +1235,8 @@ mod tests {
             .events()
             .iter()
             .find_map(|event| event.note_end_frame())
-            .unwrap();
+            .unwrap()
+            .max(1_638);
         let mut before_key_off = vec![0.0; note_off_frame as usize * 2];
         player.render(&mut before_key_off).unwrap();
         assert_eq!(player.active_voice_count(), 1);
@@ -1245,6 +1247,53 @@ mod tests {
         assert_eq!(player.active_voice_count(), 0);
         assert_eq!(player.occupied_channel_count(), 0);
         assert_eq!(player.voice_overflows(), 0);
+        assert!(player.is_finished());
+    }
+
+    #[test]
+    fn scheduled_player_holds_one_shot_pcm_until_gate_and_release_finish() {
+        let bytes = make_sdat(1, 0, 0, true);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+        let timeline = run_timeline(&[
+            0xD0, 0x00, // ataque instantâneo
+            0xD1, 0x00, // decaimento instantâneo
+            0xD2, 0x7F, // sustain máximo
+            0xD3, 0x00, // release mínimo
+            0xC7, 0x00, // não esperar pela duração da nota
+            0x3C, 0x7F, 0x0A, // C4, velocidade máxima, gate de dez ticks
+            0xFF,
+        ]);
+        let frame_timeline = crate::SseqFrameTimeline::new(&timeline, 32_768).unwrap();
+        let notes = archive.resolve_timeline_notes(&info, 0, &timeline).unwrap();
+        let mut player =
+            crate::SdatSequencePlayer::new(&timeline, &frame_timeline, notes, 32_768).unwrap();
+
+        let note_off_frame = frame_timeline
+            .events()
+            .iter()
+            .find_map(|event| event.note_end_frame())
+            .unwrap();
+        assert!(note_off_frame > 3_000);
+
+        let mut through_gate = vec![0.0; note_off_frame as usize * 2];
+        player.render(&mut through_gate).unwrap();
+        let final_left = through_gate[through_gate.len() - 2];
+        let final_right = through_gate[through_gate.len() - 1];
+        assert!(final_left > 20_000.0);
+        assert!(final_right > 20_000.0);
+        assert_eq!(player.current_frame(), note_off_frame);
+
+        let mut first_release_frame = [0.0; 2];
+        player.render(&mut first_release_frame).unwrap();
+        assert!(first_release_frame[0] > 0.0);
+        assert!(first_release_frame[1] > 0.0);
+        assert_eq!(player.occupied_channel_count(), 1);
+
+        let mut release_tail = vec![0.0; 700 * 2];
+        player.render(&mut release_tail).unwrap();
+        assert_eq!(player.active_voice_count(), 0);
+        assert_eq!(player.occupied_channel_count(), 0);
         assert!(player.is_finished());
     }
 
