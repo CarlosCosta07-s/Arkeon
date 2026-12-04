@@ -543,8 +543,8 @@ impl<'a> SdatSequencePlayer<'a> {
                 }
 
                 let Some(channel_index) = self.channels.iter().position(Option::is_none) else {
-                    drop(scheduled.source.take());
-                    drop(scheduled.envelope.take());
+                    scheduled.source = None;
+                    scheduled.envelope = None;
                     self.voice_overflows = self.voice_overflows.saturating_add(1);
                     self.next_note += 1;
                     progressed = true;
