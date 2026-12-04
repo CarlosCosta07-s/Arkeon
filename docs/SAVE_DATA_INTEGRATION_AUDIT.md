@@ -220,11 +220,29 @@ A integração com `arkeon-engine::GameRuntime` agora usa o ID original `SAVE_TA
 
 **Limites atuais:** a integração ainda é headless e usa buffers sintéticos; não foi confrontada com um arquivo .sav real nem está ligada ao bootstrap que inicializa o `SaveData`, `FieldSystem` e a primeira cena do jogo. Também não interpreta `SaveCheckFooter` e saves extras, não grava o arquivo bruto e ainda não atualiza os footers dos blocos Normal/Boxes depois da mutação. Nenhum arquivo de save ou dado extraído foi colocado no repositório.
 
+## SaveCheckFooter e gExtraSaveTable
+
+A revisão fixada de Platinum também persiste seis entradas fora da tabela principal, por meio de `gExtraSaveTable`. O build agora extrai a tabela e o enum original, confere a ordem sequencial e resolve os setores relativos à região primária/backup. Os setores medidos a partir de `SAVE_PAGE_MAX = 32` são 32, 35, 36, 38, 40 e 42.
+
+As seis entradas usam três funções de tamanho únicas, compiladas diretamente das fontes da revisão upstream: `HallOfFame_SaveSize`, `BattleHallWinRecords_SaveSize` e `BattleRecording_SaveSize`. O teste consulta essas funções C no host; não mantém tamanhos estimados ou copiados manualmente. O manifesto gerado liga cada ID à função e ao setor correspondentes.
+
+O parser `SaveCheckFooter` valida o layout C/Rust medido do footer de 16 bytes, assinatura, tamanho do payload, ID extra e CRC16 sobre o payload mais os primeiros 14 bytes do footer. O construtor sintético usa a mesma cobertura de checksum. Os testes exercitam round-trip, payload vazio, truncamento e adulterações de campos.
+
+`load_save_extra_copies` e `load_upstream_extra_save_image` inspecionam as cópias primária/backup, reportam a validade de cada uma e escolhem a cópia válida com o contador mais recente, incluindo o wrap de `0xFFFFFFFF` para zero. A API de nível upstream aceita somente o ID e obtém setor/tamanho das funções e metadados medidos no build.
+
+`stage_save_extra_image` e `stage_upstream_extra_save_image` preparam a atualização em uma cópia da imagem fornecida, sem modificar a origem nem gravar em disco. Elas verificam que o payload tem exatamente o tamanho retornado pela `sizeFunc`, avançam o contador com wrap u32, criam um footer válido e colocam os mesmos bytes nas duas cópias. O plano inclui a ordem observada em `SaveDataExtra_Save`: se a cópia ativa é Backup, Primary é gravada antes de Backup; se a ativa é Primary, Backup vem primeiro. A escrita física e a substituição transacional do arquivo ainda não fazem parte desta API.
+
+**Limite explícito:** `SaveDataExtra_SaveMirror` ainda não está implementado. Ele depende das chaves `currKey`, `oldKey` e `keyFlag` mantidas pelo `MiscSaveBlock`, da sequência `ARNG_Next` e de uma política distinta de gravação de uma única cópia. A lógica de `SaveDataExtra_Mirror` também precisa ser reproduzida antes de anunciar suporte completo a Battle Recordings ou a qualquer fluxo que use o espelho. Estas APIs não substituem a gravação dos blocos Normal/Boxes nem conectam ainda o save ao bootstrap jogável.
+
+Todos os novos casos usam somente buffers inventados e tamanhos medidos das funções originais; não foi adicionado ROM, save real, firmware, NARC extraído ou asset ao repositório.
+
 ## Próximos passos de implementação
 
-1. Implementar a validação de `SaveCheckFooter` e dos metadados dos saves extras quando esse escopo entrar na integração.
-2. Implementar gravação transacional: reconstruir o corpo atualizado, recalcular footers/checksums e manter as cópias primária/backup consistentes.
-3. Conectar a leitura e a gravação ao bootstrap nativo de Platinum, entregando o `SaveData` validado à inicialização do jogo e mantendo erros/recuperação explícitos antes da primeira cena jogável.
-4. Validar layouts persistidos sob ABI ARM32 compatível com Nintendo DS; a CI Android arm64 não substitui essa verificação.
+1. Concluir a CI Linux/Windows para os leitores e o estágio de saves extras e acompanhar a validação de ABI/cross-compilação Android arm64.
+2. Implementar a persistência transacional do buffer preparado, com arquivo temporário, sincronização, backup verificável, substituição e recuperação após interrupção.
+3. Reproduzir separadamente os fluxos de `SaveDataExtra_SaveMirror`/`SaveDataExtra_Mirror`, incluindo o contrato de chaves do `MiscSaveBlock`.
+4. Reconstruir e persistir novamente os footers/checksums dos blocos Normal/Boxes depois das mutações do corpo SaveData.
+5. Conectar a leitura e a gravação ao bootstrap nativo de Platinum, entregando o `SaveData` validado à inicialização do jogo e mantendo erros/recuperação explícitos antes da primeira cena jogável.
+6. Validar layouts persistidos sob ABI ARM32 compatível com Nintendo DS; a CI Android arm64 não substitui essa verificação.
 
 ROMs, saves reais e dados extraídos permanecem fora do Git, CI e releases. Testes usam buffers sintéticos que não reproduzem dados proprietários de uma partida.
