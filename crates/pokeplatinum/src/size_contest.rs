@@ -440,14 +440,14 @@ impl<'a, A: SizeContestPartyApi> PartySizeContestReader<'a, A> {
     fn resolve_party_slot(
         &mut self,
         party_slot: u16,
-    ) -> Result<A::PokemonHandle, PartySizeContestReaderError<A::Error>> {
+    ) -> Result<(), PartySizeContestReaderError<A::Error>> {
         let current_count = self
             .api
-.party_get_current_count()
+            .party_get_current_count()
             .map_err(PartySizeContestReaderError::Api)?;
         let capacity = self
             .api
-.party_get_capacity()
+            .party_get_capacity()
             .map_err(PartySizeContestReaderError::Api)?;
 
         if current_count < 0
@@ -1211,7 +1211,7 @@ mod tests {
     }
 
     struct RecordingPartyApi {
-        requested_party_slots: Vec<(u32, u16)>,
+        requested_slots: Vec<u16>,
         requested_fields: Vec<super::SizeContestPokemonField>,
         fail_field: Option<super::SizeContestPokemonField>,
         current_count: i32,
@@ -1221,7 +1221,7 @@ mod tests {
     impl RecordingPartyApi {
         fn new() -> Self {
             Self {
-                requested_party_slots: Vec::new(),
+                requested_slots: Vec::new(),
                 requested_fields: Vec::new(),
                 fail_field: None,
                 current_count: 6,
@@ -1231,35 +1231,22 @@ mod tests {
     }
 
     impl super::SizeContestPartyApi for RecordingPartyApi {
-        type PartyHandle = u32;
-        type PokemonHandle = u32;
         type Error = PartyApiTestError;
 
-        fn party_get_current_count(
-            &mut self,
-            _party: Self::PartyHandle,
-        ) -> Result<i32, Self::Error> {
+        fn party_get_current_count(&mut self) -> Result<i32, Self::Error> {
             Ok(self.current_count)
         }
 
-        fn party_get_capacity(&mut self, _party: Self::PartyHandle) -> Result<i32, Self::Error> {
+        fn party_get_capacity(&mut self) -> Result<i32, Self::Error> {
             Ok(self.capacity)
-        }
-
-        fn party_get_pokemon_by_slot_index(
-            &mut self,
-            party: Self::PartyHandle,
-            party_slot: u16,
-        ) -> Result<Self::PokemonHandle, Self::Error> {
-            self.requested_party_slots.push((party, party_slot));
-            Ok(0xC0DE)
         }
 
         fn pokemon_get_value(
             &mut self,
-            _pokemon: Self::PokemonHandle,
+            party_slot: u16,
             field: super::SizeContestPokemonField,
         ) -> Result<u32, Self::Error> {
+            self.requested_slots.push(party_slot);
             self.requested_fields.push(field);
             if self.fail_field == Some(field) {
                 return Err(PartyApiTestError::PokemonField(field));
@@ -1284,12 +1271,12 @@ mod tests {
 
         let mut api = RecordingPartyApi::new();
         let data = {
-            let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+            let mut reader = super::PartySizeContestReader::new(&mut api);
             super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 4)
                 .expect("dados do Pokémon")
         };
 
-        assert_eq!(api.requested_party_slots, [(77, 4)]);
+        assert_eq!(api.requested_slots, [4; 8]);
         assert_eq!(
             api.requested_fields,
             [
@@ -1329,12 +1316,12 @@ mod tests {
         let mut vars_flags =
             crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
         let stored_factor = {
-            let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+            let mut reader = super::PartySizeContestReader::new(&mut api);
             super::update_size_contest_record_for_party_slot(&mut reader, 3, &mut vars_flags)
                 .expect("a rotina de atualização não consulta a espécie")
         };
 
-        assert_eq!(api.requested_party_slots, [(77, 3)]);
+        assert_eq!(api.requested_slots, [3; 7]);
         assert_eq!(
             api.requested_fields,
             [
@@ -1374,7 +1361,7 @@ mod tests {
             crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
         vars_flags.set_size_contest_record(0xBEEF);
         let result = {
-            let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+            let mut reader = super::PartySizeContestReader::new(&mut api);
             super::update_size_contest_record_for_party_slot(&mut reader, 1, &mut vars_flags)
         };
 
@@ -1401,7 +1388,7 @@ mod tests {
         api.current_count = 2;
         api.capacity = 6;
         let result = {
-            let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+            let mut reader = super::PartySizeContestReader::new(&mut api);
             super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 2)
         };
 
@@ -1413,7 +1400,7 @@ mod tests {
                 capacity: 6,
             })
         );
-        assert!(api.requested_party_slots.is_empty());
+        assert!(api.requested_slots.is_empty());
         assert!(api.requested_fields.is_empty());
     }
 
@@ -1423,7 +1410,7 @@ mod tests {
         api.current_count = 7;
         api.capacity = 7;
         let result = {
-            let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+            let mut reader = super::PartySizeContestReader::new(&mut api);
             super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 0)
         };
 
@@ -1445,7 +1432,7 @@ mod tests {
             api.current_count = current_count;
             api.capacity = capacity;
             let result = {
-                let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+                let mut reader = super::PartySizeContestReader::new(&mut api);
                 super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 0)
             };
 
@@ -1537,18 +1524,17 @@ mod tests {
             pokemon_get_value,
         };
         let mut save_data = 0_u8;
+        let save_data = unsafe {
+            &mut *std::ptr::from_mut(&mut save_data).cast::<c_void>()
+        };
         let mut native_api = unsafe {
-            NativeSizeContestPartyApi::from_save_data(
-                std::ptr::from_mut(&mut save_data).cast(),
-                functions,
-            )
+            NativeSizeContestPartyApi::from_save_data(save_data, functions)
         }
         .expect("Party nativa resolvida");
-        let party = native_api.party_handle();
         REQUESTED_PARAMS.lock().expect("registro").clear();
 
         let data = {
-            let mut reader = super::PartySizeContestReader::new(&mut native_api, party);
+            let mut reader = super::PartySizeContestReader::new(&mut native_api);
             super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 4)
                 .expect("dados nativos do Pokémon")
         };
@@ -1583,7 +1569,7 @@ mod tests {
 
     #[test]
     #[allow(unsafe_code)]
-    fn native_party_api_rejects_null_save_data_and_null_party() {
+    fn native_party_api_rejects_a_null_party() {
         use std::ffi::c_void;
 
         use super::NativePartyApiError;
@@ -1613,19 +1599,12 @@ mod tests {
             pokemon_get_value: unused_value,
         };
 
-        assert!(matches!(
-            unsafe { NativeSizeContestPartyApi::from_save_data(std::ptr::null_mut(), functions) },
-            Err(NativePartyApiError::NullSaveData)
-        ));
-
         let mut save_data = 0_u8;
+        let save_data = unsafe {
+            &mut *std::ptr::from_mut(&mut save_data).cast::<c_void>()
+        };
         assert!(matches!(
-            unsafe {
-                NativeSizeContestPartyApi::from_save_data(
-                    std::ptr::from_mut(&mut save_data).cast(),
-                    functions,
-                )
-            },
+            unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) },
             Err(NativePartyApiError::NullParty)
         ));
     }
