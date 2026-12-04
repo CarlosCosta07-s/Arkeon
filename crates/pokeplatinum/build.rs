@@ -769,6 +769,74 @@ fn write_c_enum_header(
     Ok(())
 }
 
+fn write_poketch_apps_header(source_path: &Path, out_dir: &Path) -> Result<(), String> {
+    let source = fs::read_to_string(source_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", source_path.display()))?;
+    if source.len() > 32 * 1024 {
+        return Err("poketch_apps.txt excede o limite de tamanho".to_owned());
+    }
+
+    let mut values = Vec::<(String, i32)>::new();
+    let mut seen = BTreeSet::new();
+    let mut next_value = 0_i32;
+    for (line_index, raw_line) in source.lines().enumerate() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (name, assigned) = match line.split_once('=') {
+            Some((name, value)) => (name.trim(), Some(value.trim())),
+            None => (line, None),
+        };
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+            || !seen.insert(name.to_owned())
+        {
+            return Err(format!(
+                "identificador Poketch inválido/duplicado na linha {}",
+                line_index + 1
+            ));
+        }
+
+        let value = match assigned {
+            Some("-1") => -1,
+            Some(value) => i32::try_from(
+                parse_enum_integer(value)
+                    .ok_or_else(|| format!("valor inválido para {name} na linha {}", line_index + 1))?,
+            )
+            .map_err(|_| format!("valor fora de i32 para {name}"))?,
+            None => next_value,
+        };
+        values.push((name.to_owned(), value));
+        next_value = value
+            .checked_add(1)
+            .ok_or_else(|| "enum PoketchAppID excede i32".to_owned())?;
+    }
+    if values.is_empty() {
+        return Err("poketch_apps.txt não contém identificadores".to_owned());
+    }
+
+    let mut generated = String::from(
+        "/* Gerado do upstream fixado; não editar manualmente. */\n\
+         #ifndef ARKEON_GENERATED_POKETCH_APPS_H\n\
+         #define ARKEON_GENERATED_POKETCH_APPS_H\n\
+         enum PoketchAppID {\n",
+    );
+    for (name, value) in values {
+        generated.push_str(&format!("    {name} = {value},\n"));
+    }
+    generated.push_str("};\n#endif\n");
+
+    let generated_dir = out_dir.join("generated");
+    fs::create_dir_all(&generated_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", generated_dir.display()))?;
+    fs::write(generated_dir.join("poketch_apps.h"), generated)
+        .map_err(|error| format!("não foi possível gerar poketch_apps.h: {error}"))?;
+    Ok(())
+}
+
 fn write_seal_id_header(seals_path: &Path, out_dir: &Path) -> Result<(), String> {
     let source = fs::read_to_string(seals_path)
         .map_err(|error| format!("não foi possível ler {}: {error}", seals_path.display()))?;
@@ -1892,6 +1960,7 @@ fn main() {
         upstream_root.join("generated/move_classes.txt"),
         upstream_root.join("generated/moves.txt"),
         upstream_root.join("generated/items.txt"),
+        upstream_root.join("generated/poketch_apps.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
@@ -1999,6 +2068,8 @@ fn main() {
         &out_dir,
     )
     .unwrap_or_else(|error| panic!("parâmetros PokemonDataParam não puderam ser gerados: {error}"));
+    write_poketch_apps_header(&upstream_root.join("generated/poketch_apps.txt"), &out_dir)
+        .unwrap_or_else(|error| panic!("enum PoketchAppID upstream não pôde ser gerado: {error}"));
     write_c_enum_header(
         &upstream_root.join("generated/items.txt"),
         &out_dir,
