@@ -1199,15 +1199,20 @@ mod tests {
         assert!(before_key_off.iter().any(|sample| *sample != 0.0));
         assert_eq!(player.current_frame(), note_off_frame);
         assert_eq!(player.active_voice_count(), 1);
+        assert_eq!(player.occupied_channel_count(), 1);
+        assert_eq!(player.active_channel_mask(), 1);
 
         let mut first_release_frame = [0.0; 2];
         assert_eq!(player.render(&mut first_release_frame).unwrap(), 1);
         assert!(first_release_frame.iter().any(|sample| *sample != 0.0));
         assert_eq!(player.active_voice_count(), 1);
+        assert_eq!(player.occupied_channel_count(), 1);
 
         let mut release_tail = vec![0.0; 700 * 2];
         assert_eq!(player.render(&mut release_tail).unwrap(), 700);
         assert_eq!(player.active_voice_count(), 0);
+        assert_eq!(player.occupied_channel_count(), 0);
+        assert_eq!(player.active_channel_mask(), 0);
         assert!(player.is_finished());
     }
 
@@ -1238,6 +1243,54 @@ mod tests {
         player.render(&mut after_key_off).unwrap();
         assert_eq!(after_key_off, [0.0, 0.0]);
         assert_eq!(player.active_voice_count(), 0);
+        assert_eq!(player.occupied_channel_count(), 0);
+        assert_eq!(player.voice_overflows(), 0);
+        assert!(player.is_finished());
+    }
+
+    #[test]
+    fn scheduled_player_uses_sixteen_channels_and_counts_dropped_notes() {
+        let bytes = make_sdat(2, 3, u16::MAX, false);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+
+        let mut commands = vec![0xC7, 0x00]; // notas sem espera: mesmo frame inicial
+        for _ in 0..17 {
+            commands.extend_from_slice(&[0x3C, 0x7F, 0x0A]); // C4, velocity 127, dez ticks
+        }
+        commands.extend_from_slice(&[0xFF]);
+        let timeline = run_timeline(&commands);
+        let frame_timeline = crate::SseqFrameTimeline::new(&timeline, 32_768).unwrap();
+        let notes = archive.resolve_timeline_notes(&info, 0, &timeline).unwrap();
+        assert_eq!(notes.len(), 17);
+
+        let mut player =
+            crate::SdatSequencePlayer::new(&timeline, &frame_timeline, notes, 32_768).unwrap();
+        let mut first_frame = [0.0; 2];
+        assert_eq!(player.render(&mut first_frame).unwrap(), 1);
+        assert_eq!(player.occupied_channel_count(), 16);
+        assert_eq!(player.active_voice_count(), 16);
+        assert_eq!(player.active_channel_mask(), u16::MAX);
+        assert_eq!(player.voice_overflows(), 1);
+
+        let note_off_frame = frame_timeline.events()[0].note_end_frame().unwrap();
+        assert!(note_off_frame > 1);
+        let frames_until_key_off = note_off_frame as usize - 1;
+        let mut before_key_off = vec![0.0; frames_until_key_off * 2];
+        player.render(&mut before_key_off).unwrap();
+        assert_eq!(player.current_frame(), note_off_frame);
+        assert_eq!(player.occupied_channel_count(), 16);
+
+        let mut release_frame = [0.0; 2];
+        player.render(&mut release_frame).unwrap();
+        assert_eq!(player.occupied_channel_count(), 16);
+        assert_eq!(player.active_channel_mask(), u16::MAX);
+
+        let mut release_tail = vec![0.0; 700 * 2];
+        player.render(&mut release_tail).unwrap();
+        assert_eq!(player.occupied_channel_count(), 0);
+        assert_eq!(player.active_channel_mask(), 0);
+        assert_eq!(player.voice_overflows(), 1);
         assert!(player.is_finished());
     }
 
