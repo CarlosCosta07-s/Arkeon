@@ -2859,8 +2859,10 @@ mod upstream_save_table_tests {
         assert_eq!(map.blocks.len(), 2);
         assert_eq!(map.pages[37].page_id, 37);
         assert_eq!(map.pages[37].block_id, 1);
-        assert!(map.total_size <= layout.constants.sector_size as u32
-            * layout.constants.page_max as u32);
+        assert!(
+            map.total_size
+                <= layout.constants.sector_size as u32 * layout.constants.page_max as u32
+        );
         assert_eq!(map.total_sectors, 33);
         assert_eq!(map.blocks[0].sectors_in_use, 14);
         assert_eq!(map.blocks[1].sectors_in_use, 19);
