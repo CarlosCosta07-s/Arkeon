@@ -176,6 +176,35 @@ impl<'a> SdatStereoMixer<'a> {
         self.voices.len()
     }
 
+    /// Reserva antecipadamente espaço para vozes que serão iniciadas no render.
+    ///
+    /// O sequenciador chama este método durante a preparação da faixa, evitando
+    /// alocações quando eventos SSEQ ativarem novas vozes no callback de áudio.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se a reserva de memória falhar.
+    pub fn reserve_additional_voices(
+        &mut self,
+        additional: usize,
+    ) -> Result<(), SdatMixerError> {
+        self.voices
+            .try_reserve(additional)
+            .map_err(|_| SdatMixerError::VoiceStorageAllocationFailed)
+    }
+
+    /// Interrompe imediatamente uma voz, sem iniciar a fase ADSR de release.
+    ///
+    /// É usado por notas cujo NoteInfo desabilita release e por desligamentos
+    /// explícitos do player. Retorna false se o handle já não estiver ativo.
+    pub fn stop_voice(&mut self, handle: SdatVoiceHandle) -> bool {
+        let Some(index) = self.voices.iter().position(|voice| voice.handle == handle) else {
+            return false;
+        };
+        self.voices.remove(index);
+        true
+    }
+
     /// Insere uma voz com controles host explícitos e sem envelope.
     ///
     /// Retorna apenas o resultado da inserção; use push_voice_with_handle
