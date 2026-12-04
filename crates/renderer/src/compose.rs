@@ -165,7 +165,7 @@ pub fn compose_rgba_with_rasters(
     {
         return Err(ComposeError::LayerSizeMismatch);
     }
-    if palettes.background.len() < 256 || palettes.objects.len() < 256 {
+    if bg_palette.len() < 256 || obj_palette.len() < 256 {
         return Err(ComposeError::PaletteTooSmall);
     }
     if bgs.iter().any(|bg| bg.priority > 3)
