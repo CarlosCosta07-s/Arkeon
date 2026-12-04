@@ -2022,16 +2022,12 @@ pub fn stage_save_data_block_image(
     let copy_base = copy_base_sector
         .checked_mul(layout.constants.sector_size)
         .ok_or(SaveDataFileError::CapacityOverflow)?;
-    let target_start = copy_base
-        .checked_add(block.offset)
+    let target_start_usize = copy_base
+        .checked_add(block_start)
         .ok_or(SaveDataFileError::CapacityOverflow)?;
-    let target_end = target_start
-        .checked_add(block.size)
+    let target_end_usize = target_start_usize
+        .checked_add(block_size)
         .ok_or(SaveDataFileError::CapacityOverflow)?;
-    let target_start_usize =
-        usize::try_from(target_start).map_err(|_| SaveDataFileError::CapacityOverflow)?;
-    let target_end_usize =
-        usize::try_from(target_end).map_err(|_| SaveDataFileError::CapacityOverflow)?;
     if target_end_usize > raw_image.len() {
         return Err(SaveDataFileError::RawImageTooShort {
             actual: raw_image.len(),
