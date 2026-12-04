@@ -788,6 +788,148 @@ fn write_seal_id_header(seals_path: &Path, out_dir: &Path) -> Result<(), String>
     Ok(())
 }
 
+fn extract_c_macro(source: &str, name: &str) -> Result<String, String> {
+    let marker = format!("#define {name}");
+    let positions: Vec<_> = source.match_indices(&marker).map(|(index, _)| index).collect();
+    if positions.len() != 1 {
+        return Err(format!(
+            "macro {name} deveria aparecer uma vez em party.c; encontrados {}",
+            positions.len()
+        ));
+    }
+
+    let start = source[..positions[0]]
+        .rfind('\n')
+        .map_or(0, |index| index + 1);
+    let mut cursor = start;
+    loop {
+        let end = source[cursor..]
+            .find('\n')
+            .map_or(source.len(), |index| cursor + index);
+        let line = source[cursor..end].trim_end();
+        if !line.ends_with('\\') {
+            return Ok(source[start..end].to_owned());
+        }
+        if end == source.len() {
+            return Err(format!("macro {name} termina com continuação incompleta"));
+        }
+        cursor = end + 1;
+    }
+}
+
+fn extract_c_function(source: &str, signature: &str) -> Result<String, String> {
+    let positions: Vec<_> = source.match_indices(signature).map(|(index, _)| index).collect();
+    if positions.len() != 1 {
+        return Err(format!(
+            "assinatura {signature} deveria aparecer uma vez em party.c; encontrados {}",
+            positions.len()
+        ));
+    }
+
+    let start = positions[0];
+    let brace_start = start
+        + source[start + signature.len()..]
+            .find('{')
+            .ok_or_else(|| format!("corpo de {signature} não encontrado"))?
+        + signature.len();
+    let bytes = source.as_bytes();
+    let mut cursor = brace_start;
+    let mut depth = 0_i32;
+    let mut state = 0_u8;
+    let mut escaped = false;
+
+    while cursor < bytes.len() {
+        let byte = bytes[cursor];
+        let next = bytes.get(cursor + 1).copied();
+
+        match state {
+            0 => match (byte, next) {
+                (b'/', Some(b'/')) => {
+                    state = 1;
+                    cursor += 1;
+                }
+                (b'/', Some(b'*')) => {
+                    state = 2;
+                    cursor += 1;
+                }
+                (b'"', _) => {
+                    state = 3;
+                    escaped = false;
+                }
+                (b'\'', _) => {
+                    state = 4;
+                    escaped = false;
+                }
+                (b'{', _) => depth += 1,
+                (b'}', _) => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Ok(source[start..=cursor].trim().to_owned());
+                    }
+                    if depth < 0 {
+                        return Err(format!("chaves desbalanceadas em {signature}"));
+                    }
+                }
+                _ => {}
+            },
+            1 => {
+                if byte == b'\n' {
+                    state = 0;
+                }
+            }
+            2 => {
+                if byte == b'*' && next == Some(b'/') {
+                    state = 0;
+                    cursor += 1;
+                }
+            }
+            3 | 4 => {
+                if escaped {
+                    escaped = false;
+                } else if byte == b'\\' {
+                    escaped = true;
+                } else if (state == 3 && byte == b'"') || (state == 4 && byte == b'\'') {
+                    state = 0;
+                }
+            }
+            _ => return Err("estado inválido no extrator de C".to_owned()),
+        }
+        cursor += 1;
+    }
+
+    Err(format!("fim de arquivo antes do fechamento de {signature}"))
+}
+
+fn write_upstream_party_accessors(source_path: &Path, out_dir: &Path) -> Result<(), String> {
+    let source = fs::read_to_string(source_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", source_path.display()))?;
+    if source.len() > 256 * 1024 {
+        return Err("party.c excede o limite de tamanho do extrator".to_owned());
+    }
+
+    let slot_assert = extract_c_macro(&source, "PARTY_ASSERT_SLOT")?;
+    let functions = [
+        "int Party_GetCapacity(const Party *party)",
+        "int Party_GetCurrentCount(const Party *party)",
+        "Pokemon *Party_GetPokemonBySlotIndex(const Party *party, int slot)",
+    ];
+    let mut generated = String::from(
+        "/* Extraído sem alterações de pret/pokeplatinum/src/party.c na revisão fixada. */\n#include <nitro.h>\n#include \"party.h\"\n\n",
+    );
+    generated.push_str(&slot_assert);
+    generated.push_str("\n\n");
+    for signature in functions {
+        generated.push_str(&extract_c_function(&source, signature)?);
+        generated.push_str("\n\n");
+    }
+
+    fs::create_dir_all(out_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
+    fs::write(out_dir.join("party_accessors.c"), generated)
+        .map_err(|error| format!("não foi possível gerar Party accessors C: {error}"))?;
+    Ok(())
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR deve estar definido"),
@@ -893,6 +1035,8 @@ fn main() {
         &out_dir,
     )
     .unwrap_or_else(|error| panic!("parâmetros PokemonDataParam não puderam ser gerados: {error}"));
+    write_upstream_party_accessors(&upstream_source_dir.join("party.c"), &out_dir)
+        .unwrap_or_else(|error| panic!("acessores Party upstream não puderam ser extraídos: {error}"));
     write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
     for (source, header, enum_name, guard) in [
@@ -966,14 +1110,7 @@ fn main() {
         .warnings(true)
         .extra_warnings(true)
         .flag_if_supported("-Werror")
-        .flag_if_supported("-ffunction-sections")
         .flag_if_supported("-fdata-sections");
-
-    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-        // /Gy is required so /OPT:REF can discard unused Party.c functions
-        // without forcing unrelated SaveData/Heap/Pokemon modules into this crate.
-        native_build.flag("/Gy");
-    }
 
     native_build.compile("arkeon_pokeplatinum");
 }
