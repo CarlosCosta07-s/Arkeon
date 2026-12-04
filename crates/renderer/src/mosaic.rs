@@ -118,8 +118,8 @@ impl MosaicSize {
     #[must_use]
     pub const fn source_position(self, x: u32, y: u32) -> (u32, u32) {
         (
-            x - x % u32::from(self.horizontal),
-            y - y % u32::from(self.vertical),
+            x - x % self.horizontal as u32,
+            y - y % self.vertical as u32,
         )
     }
 
