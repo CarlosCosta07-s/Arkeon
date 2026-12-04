@@ -353,9 +353,8 @@ pub fn compose_rgba_with_effects(
     }
 
     let bg_targets = [TARGET_BG0, TARGET_BG1, TARGET_BG2, TARGET_BG3];
-    let palette_slot = |pixel: IndexedPixel| {
-        usize::from(pixel.bank) * 16 + usize::from(pixel.index)
-    };
+    let palette_slot =
+        |pixel: IndexedPixel| usize::from(pixel.bank) * 16 + usize::from(pixel.index);
     let mut output = Vec::with_capacity(count);
     for position in 0..count {
         let mut candidates = [(0_u16, 0_u8); 6];
@@ -365,20 +364,16 @@ pub fn compose_rgba_with_effects(
             if let Some(layer) = objs {
                 let sprite = layer[position];
                 if sprite.pixel.is_opaque() && sprite.priority == priority {
-                    candidates[candidate_count] = (
-                        obj_palette[palette_slot(sprite.pixel)],
-                        TARGET_OBJ,
-                    );
+                    candidates[candidate_count] =
+                        (obj_palette[palette_slot(sprite.pixel)], TARGET_OBJ);
                     candidate_count += 1;
                 }
             }
             for (bg_index, bg) in bgs.iter().enumerate() {
                 let pixel = bg.pixels[position];
                 if bg.priority == priority && pixel.is_opaque() {
-                    candidates[candidate_count] = (
-                        bg_palette[palette_slot(pixel)],
-                        bg_targets[bg_index],
-                    );
+                    candidates[candidate_count] =
+                        (bg_palette[palette_slot(pixel)], bg_targets[bg_index]);
                     candidate_count += 1;
                 }
             }
@@ -388,12 +383,7 @@ pub fn compose_rgba_with_effects(
         candidate_count += 1;
         let (first_color, first_target) = candidates[0];
         let (second_color, second_target) = candidates[1.min(candidate_count - 1)];
-        let color = effects.apply_bgr555(
-            first_color,
-            second_color,
-            first_target,
-            second_target,
-        );
+        let color = effects.apply_bgr555(first_color, second_color, first_target, second_target);
         output.push(bgr555_to_rgba(color));
     }
     Ok(output)
@@ -417,20 +407,28 @@ mod color_effect_composition_tests {
             ColorEffectMode::AlphaBlend { eva: 8, evb: 8 },
             TARGET_BG0,
             TARGET_BG1,
-        ).unwrap();
+        )
+        .unwrap();
 
         let output = compose_rgba_with_effects(
             1,
             1,
             &[
-                BgInput { pixels: &bg0, priority: 0 },
-                BgInput { pixels: &bg1, priority: 1 },
+                BgInput {
+                    pixels: &bg0,
+                    priority: 0,
+                },
+                BgInput {
+                    pixels: &bg1,
+                    priority: 1,
+                },
             ],
             None,
             &bg_palette,
             &obj_palette,
             effect,
-        ).unwrap();
+        )
+        .unwrap();
 
         assert_eq!(output[0], bgr555_to_rgba(0x01EF));
     }
@@ -440,25 +438,37 @@ mod color_effect_composition_tests {
         let bg_palette = [0x001F_u16; 256];
         let obj_palette = [0_u16; 256];
         let layer = [IndexedPixel { bank: 0, index: 1 }];
-        let effect = ColorEffectConfig::new(
-            ColorEffectMode::Brighten { evy: 16 },
-            TARGET_BG1,
-            0,
-        ).unwrap();
+        let effect =
+            ColorEffectConfig::new(ColorEffectMode::Brighten { evy: 16 }, TARGET_BG1, 0).unwrap();
 
         let not_selected = compose_rgba_with_effects(
-            1, 1,
-            &[BgInput { pixels: &layer, priority: 0 }],
-            None, &bg_palette, &obj_palette, effect,
-        ).unwrap();
+            1,
+            1,
+            &[BgInput {
+                pixels: &layer,
+                priority: 0,
+            }],
+            None,
+            &bg_palette,
+            &obj_palette,
+            effect,
+        )
+        .unwrap();
         assert_eq!(not_selected[0], bgr555_to_rgba(0x001F));
 
         let selected = compose_rgba_with_effects(
-            1, 1,
-            &[BgInput { pixels: &layer, priority: 0 }],
-            None, &bg_palette, &obj_palette,
+            1,
+            1,
+            &[BgInput {
+                pixels: &layer,
+                priority: 0,
+            }],
+            None,
+            &bg_palette,
+            &obj_palette,
             ColorEffectConfig::new(ColorEffectMode::Brighten { evy: 16 }, TARGET_BG0, 0).unwrap(),
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(selected[0], bgr555_to_rgba(0x7FFF));
     }
 }
