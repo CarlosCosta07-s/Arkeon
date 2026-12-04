@@ -282,10 +282,10 @@ impl<'a> ExtendedAffineBg<'a> {
                         } else {
                             usize::from(index)
                         };
-                        let color = extended_palette.map_or(
-                            base_palette[palette_index],
-                            |palette| palette[palette_index],
-                        );
+                        let color = match extended_palette {
+                            Some(palette) => palette[palette_index],
+                            None => base_palette[usize::from(index)],
+                        };
                         bgr555_to_rgba(color)
                     }
                 };
