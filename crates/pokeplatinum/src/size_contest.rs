@@ -1430,7 +1430,7 @@ mod tests {
                 capacity: 7,
             })
         );
-        assert!(api.requested_party_slots.is_empty());
+        assert!(api.requested_slots.is_empty());
         assert!(api.requested_fields.is_empty());
     }
 
@@ -1452,7 +1452,7 @@ mod tests {
                     capacity,
                 })
             );
-            assert!(api.requested_party_slots.is_empty());
+            assert!(api.requested_slots.is_empty());
             assert!(api.requested_fields.is_empty());
         }
     }
