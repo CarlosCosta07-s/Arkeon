@@ -244,10 +244,8 @@ impl<'a> AffineBitmapBg<'a> {
             }
             AffineBitmapFormat::DirectColor16 => {
                 let byte_offset = pixel_index * 2;
-                let raw = u16::from_le_bytes([
-                    self.pixels[byte_offset],
-                    self.pixels[byte_offset + 1],
-                ]);
+                let raw =
+                    u16::from_le_bytes([self.pixels[byte_offset], self.pixels[byte_offset + 1]]);
                 if raw & 0x8000 == 0 {
                     AffineBitmapPixel::Transparent
                 } else {
@@ -423,13 +421,15 @@ mod tests {
             .unwrap_err(),
             AffineBitmapError::LargeBitmapRequiresIndexed8
         );
-        assert!(AffineBitmapBg::new(
-            AffineBitmapSize::Large1024x512,
-            AffineBitmapFormat::Indexed8,
-            AffineBitmapEngine::Main,
-            &pixels,
-        )
-        .is_ok());
+        assert!(
+            AffineBitmapBg::new(
+                AffineBitmapSize::Large1024x512,
+                AffineBitmapFormat::Indexed8,
+                AffineBitmapEngine::Main,
+                &pixels,
+            )
+            .is_ok()
+        );
     }
 
     #[test]
