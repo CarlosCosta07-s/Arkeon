@@ -1983,6 +1983,7 @@ fn main() {
         upstream_root.join("generated/move_flags.txt"),
         upstream_root.join("generated/move_ranges.txt"),
         upstream_root.join("generated/evolution_methods.txt"),
+        upstream_root.join("generated/time_of_day.txt"),
         upstream_root.join("generated/battle_actions.txt"),
         upstream_root.join("generated/battle_boot_states.txt"),
         upstream_root.join("generated/battle_context_params.txt"),
@@ -2264,6 +2265,12 @@ fn main() {
             "evolution_methods.h",
             "EvolutionMethod",
             "ARKEON_GENERATED_EVOLUTION_METHODS_H",
+        ),
+        (
+            "time_of_day.txt",
+            "time_of_day.h",
+            "TimeOfDay",
+            "ARKEON_GENERATED_TIME_OF_DAY_H",
         ),
         (
             "battle_actions.txt",
