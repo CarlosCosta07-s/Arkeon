@@ -1239,27 +1239,24 @@ fn write_upstream_save_table_size_probe(
     }
 
     let mut generated_c = String::from(
-        "/* Tamanhos medidos chamando as sizeFunc originais de pret/pokeplatinum. */\n#include <nitro.h>\n#include <stddef.h>\n",
+        "/* Agregador de tamanhos das sizeFunc originais de pret/pokeplatinum. */\n#include <stddef.h>\n",
     );
-    for line in save_table_source.lines() {
-        let trimmed = line.trim();
-        if trimmed == "#include \"poffin.h\"" {
-            generated_c.push_str("#if defined(__GNUC__)\n#pragma GCC diagnostic push\n#pragma GCC diagnostic ignored \"-Wpedantic\"\n#pragma GCC diagnostic ignored \"-Wextra\"\n#endif\n");
-            generated_c.push_str(trimmed);
-            generated_c.push('\n');
-            generated_c.push_str("#if defined(__GNUC__)\n#pragma GCC diagnostic pop\n#endif\n");
-        } else if trimmed.starts_with("#include ") {
-            generated_c.push_str(trimmed);
-            generated_c.push('\n');
-        }
-        if trimmed.starts_with("const SaveTableEntry gSaveTable[]") {
-            break;
-        }
+    for (index, (function_name, _)) in SAVE_TABLE_SIZE_SOURCES.iter().enumerate() {
+        generated_c.push_str(&format!(
+            "size_t Arkeon_SaveTable_RawSize_{index:02}(void);\n"
+        ));
+        let _ = function_name;
     }
-    generated_c.push('\n');
-    generated_c.push_str("#include \"struct_defs/wi_fi_list.h\"\n\n");
+    generated_c.push_str("\nvoid Arkeon_SaveTable_RawSizes(size_t *values)\n{\n");
+    generated_c.push_str("    if (values == NULL) return;\n");
+    for (index, _) in SAVE_TABLE_SIZE_SOURCES.iter().enumerate() {
+        generated_c.push_str(&format!(
+            "    values[{index}] = Arkeon_SaveTable_RawSize_{index:02}();\n"
+        ));
+    }
+    generated_c.push_str("}\n");
 
-    for (function_name, source_name) in SAVE_TABLE_SIZE_SOURCES {
+    for (index, (function_name, source_name)) in SAVE_TABLE_SIZE_SOURCES.iter().enumerate() {
         let path = source_dir.join(source_name);
         let source = fs::read_to_string(&path)
             .map_err(|error| format!("não foi possível ler {}: {error}", path.display()))?;
@@ -1270,18 +1267,44 @@ fn write_upstream_save_table_size_probe(
             ));
         }
         println!("cargo:rerun-if-changed={}", path.display());
-        generated_c.push_str(&extract_c_function_named(&source, function_name)?);
-        generated_c.push_str("\n\n");
-    }
 
-    generated_c.push_str("void Arkeon_SaveTable_RawSizes(size_t *values)\n{\n");
-    generated_c.push_str("    if (values == NULL) return;\n");
-    for (index, (function_name, _)) in SAVE_TABLE_SIZE_SOURCES.iter().enumerate() {
-        generated_c.push_str(&format!(
-            "    values[{index}] = (size_t){function_name}();\n"
+        let primary_header = source
+            .lines()
+            .find_map(|line| {
+                let line = line.trim();
+                line.strip_prefix("#include \"")
+                    .and_then(|include| include.strip_suffix('"'))
+            })
+            .ok_or_else(|| format!(
+                "fonte {} não declara um header principal para {function_name}",
+                path.display()
+            ))?;
+
+        let mut generated_unit = String::from(
+            "/* sizeFunc original isolada; não incluir fontes de gameplay. */\n\
+             #include <nitro.h>\n\
+             #include <stddef.h>\n",
+        );
+        generated_unit.push_str(&format!("#include \"{primary_header}\"\n"));
+
+        // WiFiList is forward-declared by wifi_list.h. Its concrete persisted
+        // definition and NITRO-DWC storage types are required for sizeof.
+        if *function_name == "WiFiList_SaveSize" {
+            generated_unit.push_str("#include \"struct_defs/wi_fi_list.h\"\n");
+        }
+
+        generated_unit.push('\n');
+        generated_unit.push_str(&extract_c_function_named(&source, function_name)?);
+        generated_unit.push_str(&format!(
+            "\nsize_t Arkeon_SaveTable_RawSize_{index:02}(void)\n{{\n    return (size_t){function_name}();\n}}\n"
         ));
+
+        let unit_path = out_dir.join(format!("save_table_size_{index:02}.c"));
+        fs::write(&unit_path, generated_unit).map_err(|error| {
+            format!("não foi possível gerar {}: {error}", unit_path.display())
+        })?;
+        println!("cargo:rerun-if-changed={}", unit_path.display());
     }
-    generated_c.push_str("}\n");
 
     let mut generated_rust = String::from(
         "pub(crate) const UPSTREAM_SAVE_TABLE_ENTRY_COUNT: usize = 38;\n\
@@ -2426,13 +2449,28 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro/fs/file.h");
     println!("cargo:rerun-if-changed=shims/nitro/fs/archive.h");
 
+    let mut save_table_probe_build = cc::Build::new();
+    save_table_probe_build
+        .file(out_dir.join("save_table_size_probe.c"))
+        .include("shims")
+        .include(&out_dir)
+        .include(upstream_include_dir)
+        .include(upstream_source_dir)
+        .std("c11")
+        .warnings(false);
+    for index in 0..SAVE_TABLE_SIZE_SOURCES.len() {
+        save_table_probe_build.file(
+            out_dir.join(format!("save_table_size_{index:02}.c"))
+        );
+    }
+    save_table_probe_build.compile("arkeon_save_table_probe");
+
     let mut native_build = cc::Build::new();
     native_build
         .file("src/coins_upstream.c")
         .file("src/party_upstream.c")
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
-        .file(out_dir.join("save_table_size_probe.c"))
         .file("src/nitro_fs_host_layout_probe.c")
         .include("shims")
         .include(&out_dir)
