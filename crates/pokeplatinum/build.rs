@@ -804,6 +804,9 @@ fn main() {
         upstream_root.join("generated/pokemon_stats.txt"),
         upstream_root.join("generated/pokemon_types.txt"),
         upstream_root.join("generated/species_data_params.txt"),
+        upstream_root.join("generated/move_attributes.txt"),
+        upstream_root.join("generated/move_classes.txt"),
+        upstream_root.join("generated/moves.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
@@ -910,6 +913,24 @@ fn main() {
             "species_data_params.h",
             "SpeciesDataParam",
             "ARKEON_GENERATED_SPECIES_DATA_PARAMS_H",
+        ),
+        (
+            "move_attributes.txt",
+            "move_attributes.h",
+            "MoveAttribute",
+            "ARKEON_GENERATED_MOVE_ATTRIBUTES_H",
+        ),
+        (
+            "move_classes.txt",
+            "move_classes.h",
+            "MoveClass",
+            "ARKEON_GENERATED_MOVE_CLASSES_H",
+        ),
+        (
+            "moves.txt",
+            "moves.h",
+            "Move",
+            "ARKEON_GENERATED_MOVES_H",
         ),
     ] {
         write_c_enum_header(
