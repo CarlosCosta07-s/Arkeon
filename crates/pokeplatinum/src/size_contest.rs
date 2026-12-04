@@ -342,6 +342,7 @@ pub mod native_ffi {
         pub page_info_size: usize,
         pub page_info_location_offset: usize,
         pub party_table_entry: usize,
+        pub body_data_size: usize,
     }
 
     #[cfg(test)]
@@ -373,8 +374,8 @@ pub mod native_ffi {
     /// Recupera o layout de SaveData e da entrada Party medido nos headers C upstream.
     #[cfg(test)]
     pub(super) fn upstream_save_data_layout() -> UpstreamSaveDataLayout {
-        let mut values = [0_usize; 7];
-        // SAFETY: o helper C escreve exatamente sete size_t no buffer fornecido.
+        let mut values = [0_usize; 8];
+        // SAFETY: o helper C escreve exatamente oito size_t no buffer fornecido.
         unsafe { Arkeon_Pokeplatinum_SaveDataLayout(values.as_mut_ptr()) };
         UpstreamSaveDataLayout {
             total_size: values[0],
@@ -384,6 +385,7 @@ pub mod native_ffi {
             page_info_size: values[4],
             page_info_location_offset: values[5],
             party_table_entry: values[6],
+            body_data_size: values[7],
         }
     }
 
@@ -1893,6 +1895,8 @@ mod tests {
         assert!(save_layout.total_size > 0);
         assert!(save_layout.alignment.is_power_of_two());
         assert!(save_layout.body_data_offset < save_layout.total_size);
+        assert!(save_layout.body_data_size > 0);
+        assert!(save_layout.body_data_offset + save_layout.body_data_size <= save_layout.total_size);
         assert!(save_layout.page_info_offset < save_layout.total_size);
         assert!(save_layout.page_info_size > 0);
         assert!(
@@ -1920,10 +1924,15 @@ mod tests {
             + save_layout.page_info_location_offset;
         assert!(party_location_field + std::mem::size_of::<u32>() <= save_layout.total_size);
 
-        let party_bytes = unsafe { save_bytes.add(save_layout.body_data_offset) };
-        // A pageInfo aponta para o início da área body.data nesta fixture sintética.
+        let party_location = 0x100_usize;
+        assert!(party_location + party_layout.size <= save_layout.body_data_size);
+        let party_bytes = unsafe { save_bytes.add(save_layout.body_data_offset + party_location) };
+        // A pageInfo aponta para uma posição não zero dentro de body.data nesta fixture sintética.
         unsafe {
-            save_bytes.add(party_location_field).cast::<u32>().write(0);
+            save_bytes
+                .add(party_location_field)
+                .cast::<u32>()
+                .write(u32::try_from(party_location).expect("location cabe em u32"));
             party_bytes
                 .add(party_layout.capacity_offset)
                 .cast::<i32>()
