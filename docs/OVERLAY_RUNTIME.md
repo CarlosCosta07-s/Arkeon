@@ -6,6 +6,12 @@ Em 03/12/2026, o HEAD observado de Project-Holon/eidos/main era b0038b993a1e2d64
 
 A revisão atual de files.md descreve overlays compilados para o host e um registro gerado no build a partir do inventário de símbolos/funções e das unidades incluídas na compilação. A documentação também especifica diagnóstico explícito para símbolos ausentes, restauração da imagem e BSS por um hook de carga, execução dos inicializadores e residência com substituição de overlays que compartilham RAM. Arkeon usa esses comportamentos como referência, mas adapta os contratos ao layout e aos callsites de Pokémon Platinum com arquitetura, código e formato de manifesto próprios; nenhum código, ferramenta, asset ou estrutura interna do Eidos foi reutilizado.
 
+## Primeiro algoritmo de overlay portado para Rust
+
+O módulo `arkeon_pokeplatinum::size_contest` agora contém a rotina isolável de conversão do fator de tamanho para o multiplicador inteiro aproximado usado pelo concurso de tamanho. A implementação Rust preserva as 16 faixas, os pontos de transição, a divisão inteira truncada e a aritmética intermediária de 64 bits da rotina `CalcMultFromSizeFactor` em `src/overlay005/size_contest.c` na revisão fixada.
+
+Os testes verificam cada fronteira e cada base da tabela e comparam a rotina com uma referência por busca reversa em todo o domínio de 16 bits (65.536 entradas). Isso valida somente esse helper matemático: não significa que `overlay005` esteja portado por completo, nem que os callsites do FieldSystem, dados de altura, save ou fluxo visual do concurso já estejam integrados ao runtime Rust.
+
 ## Implementação do Arkeon
 
 OverlaySourceCatalog valida o inventário simbólico ARM9 da revisão fixada. OverlayIdMap agora importa um manifesto sidecar e valida a correspondência completa entre símbolos LSF e IDs FSOverlayID, exigindo a mesma origem, revisão e processador e rejeitando duplicidades ou símbolos desconhecidos. Ainda não existe um manifesto real produzido pelo link de Platinum; os IDs usados nos testes são sintéticos e não são consumidos pelo runtime.
