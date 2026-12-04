@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 
 use arkeon_pokeplatinum::{
     ReconstructedSaveData, SaveDataFileError, SaveDataLoadResult, UpstreamSaveDataPageMapError,
-    build_upstream_save_data_page_map, load_save_image,
+    build_upstream_save_data_page_map,
 };
+use arkeon_pokeplatinum::save_data_file::load_save_image;
 
 use crate::save_file_store::{SaveFileStore, SaveFileStoreError};
 
