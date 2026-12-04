@@ -7,6 +7,10 @@
 use crate::pokedex_height::{PokedexHeightTableError, PokedexHeightTableView};
 use crate::vars_flags::VarsFlagsView;
 
+mod generated_pokemon_data_params {
+    include!(concat!(env!("OUT_DIR"), "/size_contest_pokemon_data_params.rs"));
+}
+
 #[derive(Debug, Clone, Copy)]
 struct NormalApproxInterval {
     base: u16,
@@ -178,6 +182,23 @@ pub enum SizeContestPokemonField {
     SpecialDefenseIv,
 }
 
+impl SizeContestPokemonField {
+    /// Retorna o discriminante `PokemonDataParam` gerado da revisão upstream fixada.
+    #[must_use]
+    pub const fn upstream_data_param_id(self) -> i32 {
+        match self {
+            Self::Species => generated_pokemon_data_params::MON_DATA_SPECIES,
+            Self::Personality => generated_pokemon_data_params::MON_DATA_PERSONALITY,
+            Self::HpIv => generated_pokemon_data_params::MON_DATA_HP_IV,
+            Self::AttackIv => generated_pokemon_data_params::MON_DATA_ATK_IV,
+            Self::DefenseIv => generated_pokemon_data_params::MON_DATA_DEF_IV,
+            Self::SpeedIv => generated_pokemon_data_params::MON_DATA_SPEED_IV,
+            Self::SpecialAttackIv => generated_pokemon_data_params::MON_DATA_SPATK_IV,
+            Self::SpecialDefenseIv => generated_pokemon_data_params::MON_DATA_SPDEF_IV,
+        }
+    }
+}
+
 /// Superfície mínima que a ponte hospedeira precisa fornecer para ler a Party.
 ///
 /// A implementação ligada ao jogo deve encaminhar a resolução do slot para
@@ -239,6 +260,152 @@ pub enum PartySizeContestReaderError<E> {
         capacity: i32,
     },
 }
+
+/// Ponte ABI com as funções nativas de SaveData, Party e Pokemon.
+#[allow(unsafe_code)]
+pub mod native_ffi {
+    use std::ffi::c_void;
+    use std::marker::PhantomData;
+    use std::ptr::NonNull;
+
+    use super::{
+        SizeContestPartyApi, SizeContestPokemonField, NativePartyApiError,
+    };
+
+    /// Assinatura C de `SaveData_GetParty` na revisão upstream fixada.
+    pub type SaveDataGetPartyFn = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+    /// Assinatura C de `Party_GetCurrentCount`.
+    pub type PartyGetCurrentCountFn = unsafe extern "C" fn(*const c_void) -> i32;
+    /// Assinatura C de `Party_GetCapacity`.
+    pub type PartyGetCapacityFn = unsafe extern "C" fn(*const c_void) -> i32;
+    /// Assinatura C de `Party_GetPokemonBySlotIndex`.
+    pub type PartyGetPokemonBySlotIndexFn =
+        unsafe extern "C" fn(*const c_void, i32) -> *mut c_void;
+    /// Assinatura C de `Pokemon_GetValue`.
+    pub type PokemonGetValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut c_void) -> u32;
+
+    /// Tabela de funções fornecida pelo runtime host que compila o código de Platinum.
+    #[derive(Clone, Copy)]
+    pub struct SizeContestNativeFunctions {
+        /// Função original `SaveData_GetParty`.
+        pub save_data_get_party: SaveDataGetPartyFn,
+        /// Função original `Party_GetCurrentCount`.
+        pub party_get_current_count: PartyGetCurrentCountFn,
+        /// Função original `Party_GetCapacity`.
+        pub party_get_capacity: PartyGetCapacityFn,
+        /// Função original `Party_GetPokemonBySlotIndex`.
+        pub party_get_pokemon_by_slot_index: PartyGetPokemonBySlotIndexFn,
+        /// Função original `Pokemon_GetValue`.
+        pub pokemon_get_value: PokemonGetValueFn,
+    }
+
+    /// Adaptador que mantém a Party resolvida a partir de um SaveData nativo.
+    pub struct NativeSizeContestPartyApi<'a> {
+        functions: SizeContestNativeFunctions,
+        party: NonNull<c_void>,
+        _save_data_lifetime: PhantomData<&'a mut c_void>,
+    }
+
+    impl<'a> NativeSizeContestPartyApi<'a> {
+        /// Resolve a Party com a função original `SaveData_GetParty`.
+        ///
+        /// # Safety
+        ///
+        /// `save_data` deve apontar para um `SaveData` válido e alinhado da
+        /// revisão upstream fixada, permanecer vivo e não ser acessado
+        /// concorrentemente de forma incompatível durante `'a`. Todas as
+        /// funções devem apontar para rotinas C com as assinaturas declaradas,
+        /// permanecer executáveis durante `'a` e respeitar os contratos do jogo.
+        pub unsafe fn from_save_data(
+            save_data: *mut c_void,
+            functions: SizeContestNativeFunctions,
+        ) -> Result<Self, NativePartyApiError> {
+            let save_data = NonNull::new(save_data).ok_or(NativePartyApiError::NullSaveData)?;
+            // SAFETY: o chamador garante que o ponteiro e a função correspondem ao ABI C fixado.
+            let party = unsafe { (functions.save_data_get_party)(save_data.as_ptr()) };
+            let party = NonNull::new(party).ok_or(NativePartyApiError::NullParty)?;
+
+            Ok(Self {
+                functions,
+                party,
+                _save_data_lifetime: PhantomData,
+            })
+        }
+
+        /// Retorna o handle opaco da Party para compor `PartySizeContestReader`.
+        #[must_use]
+        pub const fn party_handle(&self) -> NonNull<c_void> {
+            self.party
+        }
+    }
+
+    impl SizeContestPartyApi for NativeSizeContestPartyApi<'_> {
+        type PartyHandle = NonNull<c_void>;
+        type PokemonHandle = NonNull<c_void>;
+        type Error = NativePartyApiError;
+
+        fn party_get_current_count(
+            &mut self,
+            party: Self::PartyHandle,
+        ) -> Result<i32, Self::Error> {
+            // SAFETY: a Party foi obtida por SaveData_GetParty e é mantida viva pelo contrato do construtor.
+            Ok(unsafe { (self.functions.party_get_current_count)(party.as_ptr()) })
+        }
+
+        fn party_get_capacity(
+            &mut self,
+            party: Self::PartyHandle,
+        ) -> Result<i32, Self::Error> {
+            // SAFETY: a Party foi obtida por SaveData_GetParty e é mantida viva pelo contrato do construtor.
+            Ok(unsafe { (self.functions.party_get_capacity)(party.as_ptr()) })
+        }
+
+        fn party_get_pokemon_by_slot_index(
+            &mut self,
+            party: Self::PartyHandle,
+            party_slot: u16,
+        ) -> Result<Self::PokemonHandle, Self::Error> {
+            // SAFETY: PartySizeContestReader valida a contagem/capacidade e o slot antes desta chamada.
+            let pokemon = unsafe {
+                (self.functions.party_get_pokemon_by_slot_index)(
+                    party.as_ptr(),
+                    i32::from(party_slot),
+                )
+            };
+            NonNull::new(pokemon).ok_or(NativePartyApiError::NullPokemon { slot: party_slot })
+        }
+
+        fn pokemon_get_value(
+            &mut self,
+            pokemon: Self::PokemonHandle,
+            field: SizeContestPokemonField,
+        ) -> Result<u32, Self::Error> {
+            // SAFETY: Pokemon veio da Party original; o parâmetro foi gerado da enumeração upstream.
+            Ok(unsafe {
+                (self.functions.pokemon_get_value)(
+                    pokemon.as_ptr(),
+                    field.upstream_data_param_id(),
+                    std::ptr::null_mut(),
+                )
+            })
+        }
+    }
+}
+
+/// Erros detectáveis pela ponte ABI nativa da Party.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativePartyApiError {
+    /// O endereço de SaveData recebido era nulo.
+    NullSaveData,
+    /// SaveData_GetParty retornou um ponteiro nulo.
+    NullParty,
+    /// Party_GetPokemonBySlotIndex retornou um ponteiro nulo.
+    NullPokemon {
+        /// Slot solicitado na Party.
+        slot: u16,
+    },
+}
+
 
 /// Adaptador tipado entre a API de Party/Pokemon e o leitor do concurso.
 pub struct PartySizeContestReader<'a, A: SizeContestPartyApi> {
@@ -1277,4 +1444,177 @@ mod tests {
             assert!(api.requested_fields.is_empty());
         }
     }
+    #[test]
+    fn contest_fields_use_generated_pokemon_data_param_ids() {
+        use super::SizeContestPokemonField as Field;
+
+        assert_eq!(Field::Personality.upstream_data_param_id(), 0);
+        assert_eq!(Field::Species.upstream_data_param_id(), 5);
+        assert_eq!(Field::HpIv.upstream_data_param_id(), 70);
+        assert_eq!(Field::AttackIv.upstream_data_param_id(), 71);
+        assert_eq!(Field::DefenseIv.upstream_data_param_id(), 72);
+        assert_eq!(Field::SpeedIv.upstream_data_param_id(), 73);
+        assert_eq!(Field::SpecialAttackIv.upstream_data_param_id(), 74);
+        assert_eq!(Field::SpecialDefenseIv.upstream_data_param_id(), 75);
+    }
+
+    #[test]
+    fn native_party_api_calls_the_pinned_upstream_function_table() {
+        use std::ffi::c_void;
+        use std::sync::Mutex;
+
+        use super::native_ffi::{
+            NativeSizeContestPartyApi, SizeContestNativeFunctions,
+        };
+        use super::SizeContestPokemonField as Field;
+
+        static REQUESTED_PARAMS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+        static PARTY_SENTINEL: u8 = 0;
+        static POKEMON_SENTINEL: u8 = 0;
+
+        unsafe extern "C" fn save_data_get_party(_: *mut c_void) -> *mut c_void {
+            (&PARTY_SENTINEL as *const u8).cast_mut().cast()
+        }
+
+        unsafe extern "C" fn party_get_current_count(_: *const c_void) -> i32 {
+            6
+        }
+
+        unsafe extern "C" fn party_get_capacity(_: *const c_void) -> i32 {
+            6
+        }
+
+        unsafe extern "C" fn party_get_pokemon_by_slot_index(
+            _: *const c_void,
+            slot: i32,
+        ) -> *mut c_void {
+            assert_eq!(slot, 4);
+            (&POKEMON_SENTINEL as *const u8).cast_mut().cast()
+        }
+
+        unsafe extern "C" fn pokemon_get_value(
+            _: *mut c_void,
+            parameter: i32,
+            _: *mut c_void,
+        ) -> u32 {
+            REQUESTED_PARAMS
+                .lock()
+                .expect("registro de parâmetros")
+                .push(parameter);
+            match parameter {
+                5 => 25,
+                0 => 0x1_1234,
+                70 => 0xF2,
+                71 => 0xF5,
+                72 => 0xF3,
+                73 => 0xF9,
+                74 => 0xF8,
+                75 => 0xF7,
+                _ => 0,
+            }
+        }
+
+        let functions = SizeContestNativeFunctions {
+            save_data_get_party,
+            party_get_current_count,
+            party_get_capacity,
+            party_get_pokemon_by_slot_index,
+            pokemon_get_value,
+        };
+        let mut save_data = 0_u8;
+        let mut native_api = unsafe {
+            NativeSizeContestPartyApi::from_save_data(
+                std::ptr::from_mut(&mut save_data).cast(),
+                functions,
+            )
+        }
+        .expect("Party nativa resolvida");
+        let party = native_api.party_handle();
+        REQUESTED_PARAMS.lock().expect("registro").clear();
+
+        let data = {
+            let mut reader = super::PartySizeContestReader::new(&mut native_api, party);
+            super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 4)
+                .expect("dados nativos do Pokémon")
+        };
+
+        assert_eq!(data.species_id, 25);
+        assert_eq!(
+            data.attributes,
+            super::SizeContestAttributes {
+                personality: 0x1_1234,
+                hp_iv: 2,
+                attack_iv: 5,
+                defense_iv: 3,
+                speed_iv: 9,
+                special_attack_iv: 8,
+                special_defense_iv: 7,
+            }
+        );
+        assert_eq!(
+            *REQUESTED_PARAMS.lock().expect("registro"),
+            [
+                Field::Species.upstream_data_param_id(),
+                Field::Personality.upstream_data_param_id(),
+                Field::HpIv.upstream_data_param_id(),
+                Field::AttackIv.upstream_data_param_id(),
+                Field::DefenseIv.upstream_data_param_id(),
+                Field::SpeedIv.upstream_data_param_id(),
+                Field::SpecialAttackIv.upstream_data_param_id(),
+                Field::SpecialDefenseIv.upstream_data_param_id(),
+            ]
+        );
+    }
+
+    #[test]
+    fn native_party_api_rejects_null_save_data_and_null_party() {
+        use std::ffi::c_void;
+
+        use super::native_ffi::{
+            NativeSizeContestPartyApi, NativePartyApiError, SizeContestNativeFunctions,
+        };
+
+        unsafe extern "C" fn null_party(_: *mut c_void) -> *mut c_void {
+            std::ptr::null_mut()
+        }
+        unsafe extern "C" fn unused_count(_: *const c_void) -> i32 {
+            0
+        }
+        unsafe extern "C" fn unused_capacity(_: *const c_void) -> i32 {
+            0
+        }
+        unsafe extern "C" fn unused_mon(_: *const c_void, _: i32) -> *mut c_void {
+            std::ptr::null_mut()
+        }
+        unsafe extern "C" fn unused_value(_: *mut c_void, _: i32, _: *mut c_void) -> u32 {
+            0
+        }
+
+        let functions = SizeContestNativeFunctions {
+            save_data_get_party: null_party,
+            party_get_current_count: unused_count,
+            party_get_capacity: unused_capacity,
+            party_get_pokemon_by_slot_index: unused_mon,
+            pokemon_get_value: unused_value,
+        };
+
+        assert_eq!(
+            unsafe {
+                NativeSizeContestPartyApi::from_save_data(std::ptr::null_mut(), functions)
+            },
+            Err(NativePartyApiError::NullSaveData)
+        );
+
+        let mut save_data = 0_u8;
+        assert!(matches!(
+            unsafe {
+                NativeSizeContestPartyApi::from_save_data(
+                    std::ptr::from_mut(&mut save_data).cast(),
+                    functions,
+                )
+            },
+            Err(NativePartyApiError::NullParty)
+        ));
+    }
+
 }
