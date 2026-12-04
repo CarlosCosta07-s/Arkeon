@@ -3480,11 +3480,11 @@ mod misc_save_extra_key_tests {
 mod upstream_extra_save_table_tests {
     use super::{
         ExtraSaveMirrorKeyState, MiscSaveExtraKeyError, MiscSaveExtraKeyView, SaveCheckFooter,
-        SaveCopyId, SaveExtraFileError, UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT,
+        SaveCopyId, SaveExtraFileError, SaveExtraLoadResult, UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT,
         UpstreamExtraSaveLoadError, load_upstream_extra_save_image,
         load_upstream_extra_save_mirror_image, misc_save_extra_key_layout, read_u32_from_payload,
-        save_data_layout, stage_upstream_extra_save_image,
-        stage_upstream_extra_save_mirror_image, upstream_extra_save_table_entries,
+        save_data_layout, stage_upstream_extra_save_image, stage_upstream_extra_save_mirror_image,
+        upstream_extra_save_table_entries,
     };
 
     #[test]
