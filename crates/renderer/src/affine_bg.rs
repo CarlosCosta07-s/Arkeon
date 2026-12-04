@@ -429,6 +429,16 @@ mod tests {
     }
 
     #[test]
+    fn public_reference_fields_are_normalized_to_signed_28_bit_registers() {
+        let transform = AffineBgTransform {
+            reference_x: 0x0800_0000,
+            reference_y: 0x0FFF_FF00,
+            ..AffineBgTransform::identity()
+        };
+        assert_eq!(transform.normalized_reference(), (-0x0800_0000, -256));
+    }
+
+    #[test]
     fn rejects_short_maps_tiles_and_palettes() {
         assert_eq!(
             AffineBg::new(AffineBgSize::S128x128, &[0; 255], &[]).unwrap_err(),
