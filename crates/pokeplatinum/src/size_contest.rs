@@ -237,8 +237,13 @@ mod tests {
     fn interval_switches_at_each_declared_boundary() {
         assert_eq!(approximate_interval_index(0), 0);
 
-        for index in 1..NORMAL_APPROX_INTERVALS.len() - 2 {
-            let boundary = NORMAL_APPROX_INTERVALS[index].interval_start;
+        for (index, interval) in NORMAL_APPROX_INTERVALS
+            .iter()
+            .enumerate()
+            .skip(1)
+            .take(NORMAL_APPROX_INTERVALS.len() - 3)
+        {
+            let boundary = interval.interval_start;
             assert_eq!(approximate_interval_index(boundary - 1), index - 1);
             assert_eq!(approximate_interval_index(boundary), index);
         }
