@@ -116,7 +116,9 @@ impl SdatAdsrParameters {
 /// Erro ao converter parâmetros ADSR Nitro para a envelope do mixer host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SdatAdsrError {
+    /// Taxa de amostragem de saída igual a zero.
     ZeroSampleRate,
+    /// Campos ADSR Nitro fora dos domínios aceitos para síntese.
     InvalidNitroParameters,
 }
 
@@ -1414,7 +1416,7 @@ fn seconds_to_frames(sample_rate: u32, seconds: f64) -> u64 {
     let fraction = exact_frames - lower;
     let rounded = if fraction < 0.5 {
         lower
-    } else if fraction > 0.5 || (lower as u64) % 2 != 0 {
+    } else if fraction > 0.5 || !(lower as u64).is_multiple_of(2) {
         lower + 1.0
     } else {
         lower
