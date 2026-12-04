@@ -802,10 +802,9 @@ fn write_poketch_apps_header(source_path: &Path, out_dir: &Path) -> Result<(), S
 
         let value = match assigned {
             Some("-1") => -1,
-            Some(value) => i32::try_from(
-                parse_enum_integer(value)
-                    .ok_or_else(|| format!("valor inválido para {name} na linha {}", line_index + 1))?,
-            )
+            Some(value) => i32::try_from(parse_enum_integer(value).ok_or_else(|| {
+                format!("valor inválido para {name} na linha {}", line_index + 1)
+            })?)
             .map_err(|_| format!("valor fora de i32 para {name}"))?,
             None => next_value,
         };
@@ -830,8 +829,12 @@ fn write_poketch_apps_header(source_path: &Path, out_dir: &Path) -> Result<(), S
     generated.push_str("};\n#endif\n");
 
     let generated_dir = out_dir.join("generated");
-    fs::create_dir_all(&generated_dir)
-        .map_err(|error| format!("não foi possível criar {}: {error}", generated_dir.display()))?;
+    fs::create_dir_all(&generated_dir).map_err(|error| {
+        format!(
+            "não foi possível criar {}: {error}",
+            generated_dir.display()
+        )
+    })?;
     fs::write(generated_dir.join("poketch_apps.h"), generated)
         .map_err(|error| format!("não foi possível gerar poketch_apps.h: {error}"))?;
     Ok(())
