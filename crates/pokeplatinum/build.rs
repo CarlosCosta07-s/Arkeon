@@ -49,7 +49,6 @@ const SAVE_TABLE_SIZE_SOURCES: [(&str, &str); 38] = [
     ("PCBoxes_SaveSize", "pc_boxes.c"),
 ];
 
-
 #[derive(Debug)]
 struct LinkerSection {
     name: String,
