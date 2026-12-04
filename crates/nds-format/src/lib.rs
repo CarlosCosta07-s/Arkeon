@@ -72,8 +72,7 @@ pub use sbnk::{
 pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, SdatResourceKind};
 pub use sdat_audio::{
     SdatAdsrError, SdatAdsrParameters, SdatAudioError, SdatPsgKind, SdatResolvedNote,
-    SdatSequenceAudioResolver,
-    SdatTimelineNote,
+    SdatSequenceAudioResolver, SdatTimelineNote,
 };
 pub use sdat_metadata::{
     SdatInfo, SdatInfoEntry, SdatInfoTable, SdatMetadataError, SdatRecordKind,
