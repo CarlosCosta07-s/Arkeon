@@ -124,11 +124,7 @@ impl<'a> VarsFlagsView<'a> {
     }
 
     /// Atualiza uma variável global sem modificar qualquer outro campo.
-    pub fn set_var(
-        &mut self,
-        variable_id: u16,
-        value: u16,
-    ) -> Result<(), VarsFlagsViewError> {
+    pub fn set_var(&mut self, variable_id: u16, value: u16) -> Result<(), VarsFlagsViewError> {
         let offset = variable_offset(variable_id)?;
         self.write_u16(offset, value);
         Ok(())
@@ -188,7 +184,10 @@ mod tests {
         );
         assert_eq!(layout.variables_bytes, layout.variable_count * 2);
         assert_eq!(layout.flags_bytes, layout.flags_count / 8);
-        assert_eq!(layout.page_size, layout.variables_bytes + layout.flags_bytes);
+        assert_eq!(
+            layout.page_size,
+            layout.variables_bytes + layout.flags_bytes
+        );
         assert!(layout.size_contest_record_offset + 2 <= layout.variables_bytes);
     }
 
