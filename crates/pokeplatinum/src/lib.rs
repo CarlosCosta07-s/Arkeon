@@ -1117,8 +1117,8 @@ pub fn upstream_save_table_entries() -> Result<Vec<UpstreamSaveTableEntry>, Upst
 }
 
 /// Executa as três sizeFunc distintas usadas pelas seis entradas de gExtraSaveTable.
-pub fn upstream_extra_save_table_entries(
-) -> Result<Vec<UpstreamExtraSaveTableEntry>, UpstreamExtraSaveTableError> {
+pub fn upstream_extra_save_table_entries()
+-> Result<Vec<UpstreamExtraSaveTableEntry>, UpstreamExtraSaveTableError> {
     let raw_sizes = ffi::extra_save_table_raw_sizes();
     let mut entries = Vec::with_capacity(UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT);
 
@@ -1153,8 +1153,8 @@ pub fn load_upstream_extra_save_image(
     raw_image: &[u8],
     extra_save_id: u16,
 ) -> Result<ReconstructedExtraSave, UpstreamExtraSaveLoadError> {
-    let entries = upstream_extra_save_table_entries()
-        .map_err(UpstreamExtraSaveLoadError::Metadata)?;
+    let entries =
+        upstream_extra_save_table_entries().map_err(UpstreamExtraSaveLoadError::Metadata)?;
     let entry = entries
         .into_iter()
         .find(|entry| entry.data_id == extra_save_id)
@@ -3004,10 +3004,8 @@ mod upstream_extra_save_table_tests {
             .next()
             .expect("Hall of Fame extra");
         let payload = vec![0x5A; entry.raw_size as usize];
-        let primary = SaveCheckFooter::seal(&payload, 17, entry.data_id)
-            .expect("footer primário");
-        let backup = SaveCheckFooter::seal(&payload, 16, entry.data_id)
-            .expect("footer backup");
+        let primary = SaveCheckFooter::seal(&payload, 17, entry.data_id).expect("footer primário");
+        let backup = SaveCheckFooter::seal(&payload, 16, entry.data_id).expect("footer backup");
 
         let layout = save_data_layout();
         let entry_size = payload.len() + layout.check_footer.size;
@@ -3023,8 +3021,14 @@ mod upstream_extra_save_table_tests {
 
         let loaded =
             load_upstream_extra_save_image(&raw, entry.data_id).expect("ler entrada extra");
-        assert_eq!(loaded.report.selected_copy, Some(super::SaveCopyId::Primary));
-        assert_eq!(loaded.report.footer.map(|footer| footer.save_counter), Some(17));
+        assert_eq!(
+            loaded.report.selected_copy,
+            Some(super::SaveCopyId::Primary)
+        );
+        assert_eq!(
+            loaded.report.footer.map(|footer| footer.save_counter),
+            Some(17)
+        );
         assert_eq!(loaded.payload, Some(payload));
     }
 
