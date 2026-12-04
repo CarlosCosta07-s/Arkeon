@@ -257,7 +257,6 @@ impl<'a> SwavPcmVoice<'a> {
     }
 }
 
-
 /// Arredonda frames fracionários para o inteiro par mais próximo.
 fn round_frames_half_to_even(value: f64) -> u64 {
     let lower = value.floor();
