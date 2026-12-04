@@ -199,9 +199,12 @@ fn write_synced_temporary(target: &Path, image: &[u8]) -> io::Result<TemporaryFi
         let temporary = TemporaryFile {
             path: temporary_path,
         };
-        file.write_all(image)?;
-        file.sync_all()?;
+        let write_result = file.write_all(image).and_then(|()| file.sync_all());
         drop(file);
+        if let Err(error) = write_result {
+            drop(temporary);
+            return Err(error);
+        }
         return Ok(temporary);
     }
 
