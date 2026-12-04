@@ -1746,9 +1746,10 @@ mod tests {
             Err(NativePartyApiError::NullSaveData)
         ));
 
-        let mut storage = [0_u8; 8];
+        let mut storage = [0_u32; 2];
         let misaligned = storage
             .as_mut_ptr()
+            .cast::<u8>()
             .wrapping_add(1)
             .cast::<SaveDataOpaque>();
         assert!(matches!(
