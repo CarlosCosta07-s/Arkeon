@@ -117,6 +117,41 @@ pub struct SizeContestAttributes {
     pub special_defense_iv: u8,
 }
 
+/// Dados do Pokémon necessários para o concurso, já obtidos pelo leitor de Party.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SizeContestPokemonData {
+    /// ID da espécie usado para indexar a altura da Pokédex.
+    pub species_id: u16,
+    /// Personalidade e IVs usados no cálculo do fator de tamanho.
+    pub attributes: SizeContestAttributes,
+}
+
+/// Contrato para obter dados do Pokémon por um slot da Party.
+///
+/// A implementação de runtime deve resolver o slot com
+/// `Party_GetPokemonBySlotIndex` e ler os campos por `Pokemon_GetValue`.
+/// Essa função do upstream cuida dos contextos de descriptografia e
+/// criptografia; não se deve ler diretamente os blocos cifrados do Pokémon.
+pub trait SizeContestPokemonReader {
+    /// Tipo de erro da implementação que acessa a Party.
+    type Error;
+
+    /// Lê espécie, personalidade e os seis IVs do slot solicitado.
+    fn read_size_contest_pokemon(
+        &mut self,
+        party_slot: u16,
+    ) -> Result<SizeContestPokemonData, Self::Error>;
+}
+
+/// Erros ao combinar dados do Pokémon com a tabela de alturas da Pokédex.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SizeContestPartySlotError<E> {
+    /// A implementação do leitor não conseguiu ler o slot da Party.
+    PokemonData(E),
+    /// A tabela de alturas não continha uma entrada válida para a espécie.
+    PokedexData(PokedexHeightTableError),
+}
+
 /// Calcula o fator uniforme de 16 bits a partir da personalidade e dos IVs.
 ///
 /// A fórmula preserva as operações XOR, as multiplicações inteiras e as
@@ -305,6 +340,46 @@ pub fn evaluate_size_contest_from_pokedex_member_zero(
         pokedex_height,
         candidate_attributes,
         vars_flags,
+    ))
+}
+
+/// Avalia o slot da Party usando um leitor de Pokémon fornecido pelo runtime.
+///
+/// O leitor é responsável pelo acesso original à Party e a `Pokemon_GetValue`;
+/// esta função compõe os dados retornados com o membro 0 da Pokédex e o
+/// recorde já isolado na página VarsFlags.
+pub fn evaluate_size_contest_for_party_slot<R: SizeContestPokemonReader>(
+    reader: &mut R,
+    party_slot: u16,
+    pokedex_height_member_zero: &[u8],
+    vars_flags: &VarsFlagsView<'_>,
+) -> Result<SizeContestEvaluation, SizeContestPartySlotError<R::Error>> {
+    let pokemon = reader
+        .read_size_contest_pokemon(party_slot)
+        .map_err(SizeContestPartySlotError::PokemonData)?;
+
+    evaluate_size_contest_from_pokedex_member_zero(
+        pokedex_height_member_zero,
+        pokemon.species_id,
+        pokemon.attributes,
+        vars_flags,
+    )
+    .map_err(SizeContestPartySlotError::PokedexData)
+}
+
+/// Atualiza o fator salvo usando os atributos lidos de um slot da Party.
+///
+/// Mantém a operação de gravação separada da comparação, como
+/// `SizeContest_UpdateRecordFromPartyMon` no código original.
+pub fn update_size_contest_record_for_party_slot<R: SizeContestPokemonReader>(
+    reader: &mut R,
+    party_slot: u16,
+    vars_flags: &mut VarsFlagsView<'_>,
+) -> Result<u16, R::Error> {
+    let pokemon = reader.read_size_contest_pokemon(party_slot)?;
+    Ok(update_size_contest_record_from_attributes(
+        vars_flags,
+        pokemon.attributes,
     ))
 }
 
@@ -626,5 +701,108 @@ mod tests {
                 }
             )
         );
+    }
+
+    #[test]
+    fn party_slot_reader_connects_species_height_and_saved_record() {
+        struct FixtureReader {
+            data: super::SizeContestPokemonData,
+            requested_slot: Option<u16>,
+        }
+
+        impl super::SizeContestPokemonReader for FixtureReader {
+            type Error = ();
+
+            fn read_size_contest_pokemon(
+                &mut self,
+                party_slot: u16,
+            ) -> Result<super::SizeContestPokemonData, Self::Error> {
+                self.requested_slot = Some(party_slot);
+                Ok(self.data)
+            }
+        }
+
+        let layout = crate::vars_flags::vars_flags_layout();
+        let mut page = vec![0_u8; layout.page_size];
+        let height_member = [0_u32, 5, 5, 5]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>();
+        let mut reader = FixtureReader {
+            data: super::SizeContestPokemonData {
+                species_id: 3,
+                attributes: super::SizeContestAttributes {
+                    personality: 0x6601,
+                    hp_iv: 0,
+                    attack_iv: 0,
+                    defense_iv: 0,
+                    speed_iv: 0,
+                    special_attack_iv: 0,
+                    special_defense_iv: 0,
+                },
+            },
+            requested_slot: None,
+        };
+
+        let evaluation = {
+            let mut vars_flags =
+                crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
+            vars_flags.set_size_contest_record(342);
+            super::evaluate_size_contest_for_party_slot(
+                &mut reader,
+                2,
+                &height_member,
+                &vars_flags,
+            )
+            .expect("slot, espécie e recorde válidos")
+        };
+
+        assert_eq!(reader.requested_slot, Some(2));
+        assert_eq!(evaluation.candidate_size_factor, 358);
+        assert_eq!(evaluation.record_size_factor, 342);
+        assert_eq!(evaluation.result, super::SizeContestResult::Larger);
+    }
+
+    #[test]
+    fn party_slot_record_update_uses_the_read_attributes() {
+        struct FixtureReader(super::SizeContestPokemonData);
+
+        impl super::SizeContestPokemonReader for FixtureReader {
+            type Error = ();
+
+            fn read_size_contest_pokemon(
+                &mut self,
+                _party_slot: u16,
+            ) -> Result<super::SizeContestPokemonData, Self::Error> {
+                Ok(self.0)
+            }
+        }
+
+        let layout = crate::vars_flags::vars_flags_layout();
+        let mut page = vec![0_u8; layout.page_size];
+        let mut reader = FixtureReader(super::SizeContestPokemonData {
+            species_id: 3,
+            attributes: super::SizeContestAttributes {
+                personality: 0x6601,
+                hp_iv: 0,
+                attack_iv: 0,
+                defense_iv: 0,
+                speed_iv: 0,
+                special_attack_iv: 0,
+                special_defense_iv: 0,
+            },
+        });
+        let mut vars_flags =
+            crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
+
+        let stored_factor = super::update_size_contest_record_for_party_slot(
+            &mut reader,
+            2,
+            &mut vars_flags,
+        )
+        .expect("slot válido");
+
+        assert_eq!(stored_factor, 358);
+        assert_eq!(vars_flags.size_contest_record(), 358);
     }
 }
