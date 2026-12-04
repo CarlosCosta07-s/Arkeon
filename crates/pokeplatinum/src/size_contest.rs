@@ -1598,12 +1598,12 @@ mod tests {
             pokemon_get_value: unused_value,
         };
 
-        assert_eq!(
+        assert!(matches!(
             unsafe {
                 NativeSizeContestPartyApi::from_save_data(std::ptr::null_mut(), functions)
             },
             Err(NativePartyApiError::NullSaveData)
-        );
+        ));
 
         let mut save_data = 0_u8;
         assert!(matches!(
@@ -1616,5 +1616,4 @@ mod tests {
             Err(NativePartyApiError::NullParty)
         ));
     }
-
 }
