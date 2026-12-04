@@ -60,6 +60,17 @@ printf '%s\n' \
     '/generated/object_events_gfx.txt' \
     '/generated/move_flags.txt' \
     '/generated/move_ranges.txt' \
+    '/generated/battle_actions.txt' \
+    '/generated/battle_boot_states.txt' \
+    '/generated/battle_context_params.txt' \
+    '/generated/battle_message_tags.txt' \
+    '/generated/battle_mon_params.txt' \
+    '/generated/battle_move_subscript_ptrs.txt' \
+    '/generated/battle_side_effect_types.txt' \
+    '/generated/battle_stats.txt' \
+    '/generated/battle_sub_animations.txt' \
+    '/generated/battle_terrains.txt' \
+    '/generated/move_battle_effects.txt' \
     '/src/vars_flags.c' \
     '/src/system_vars.c' \
     '/include/' \
@@ -186,6 +197,17 @@ for path in \
     generated/object_events_gfx.txt \
     generated/move_flags.txt \
     generated/move_ranges.txt \
+    generated/battle_actions.txt \
+    generated/battle_boot_states.txt \
+    generated/battle_context_params.txt \
+    generated/battle_message_tags.txt \
+    generated/battle_mon_params.txt \
+    generated/battle_move_subscript_ptrs.txt \
+    generated/battle_side_effect_types.txt \
+    generated/battle_stats.txt \
+    generated/battle_sub_animations.txt \
+    generated/battle_terrains.txt \
+    generated/move_battle_effects.txt \
     src/vars_flags.c \
     src/system_vars.c \
     src/savedata/save_table.c \
