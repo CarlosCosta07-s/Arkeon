@@ -941,7 +941,6 @@ fn write_upstream_party_accessors(source_path: &Path, out_dir: &Path) -> Result<
     Ok(())
 }
 
-
 fn write_upstream_save_data_party_accessors(
     party_source_path: &Path,
     savedata_source_path: &Path,
@@ -1354,7 +1353,9 @@ fn main() {
         &upstream_source_dir.join("savedata.c"),
         &out_dir,
     )
-    .unwrap_or_else(|error| panic!("acessor SaveData/Party upstream não pôde ser extraído: {error}"));
+    .unwrap_or_else(|error| {
+        panic!("acessor SaveData/Party upstream não pôde ser extraído: {error}")
+    });
     write_upstream_size_contest_box_accessors(
         &upstream_source_dir.join("pokemon.c"),
         &upstream_source_dir.join("math_util.c"),
