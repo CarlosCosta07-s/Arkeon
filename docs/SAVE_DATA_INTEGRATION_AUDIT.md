@@ -214,13 +214,17 @@ Quando existe uma combinação selecionável, os bytes dos blocos escolhidos sã
 
 Os testes usam exclusivamente blocos artificiais e verificam seleção primária em empate, recuperação com Normal obsoleto e Boxes atual, wrap de contador, combinação inválida, save vazio e offsets primário/backup dentro de uma imagem sintética. A CI Linux e Windows passou para esse incremento; a compilação/ligação Android arm64 é acompanhada separadamente no workflow.
 
-**Limites atuais:** o leitor ainda não interpreta `SaveCheckFooter` e os saves extras, não grava nem atualiza transacionalmente as cópias, não extrai automaticamente a página Player para o `GameRuntime` e ainda não foi confrontado com um arquivo de save real. Nenhum arquivo de save ou dado extraído foi colocado no repositório.
+O tipo `ReconstructedSaveData` preserva as páginas originais de `gSaveTable` (ID, tamanho, offset, bloco e checksum). Seu método `with_page_mut` oferece uma faixa delimitada pelo ID da tabela e recalcula tanto `page_checksums[index]` quanto `pages[index].checksum` depois do callback, mantendo os metadados sincronizados.
+
+A integração com `arkeon-engine::GameRuntime` agora usa o ID original `SAVE_TABLE_ENTRY_PLAYER = 1`: `load_player_economy_from_save_data` passa a página reconstruída para `PlayerSaveView` e restaura Coins; `write_player_economy_to_save_data` devolve o saldo à mesma página e deixa o CRC16 atualizado. Testes de integração com páginas sintéticas verificam ida e volta do saldo, limite de Coins e recusa de uma entrada Player ausente.
+
+**Limites atuais:** a integração ainda é headless e usa buffers sintéticos; não foi confrontada com um arquivo .sav real nem está ligada ao bootstrap que inicializa o `SaveData`, `FieldSystem` e a primeira cena do jogo. Também não interpreta `SaveCheckFooter` e saves extras, não grava o arquivo bruto e ainda não atualiza os footers dos blocos Normal/Boxes depois da mutação. Nenhum arquivo de save ou dado extraído foi colocado no repositório.
 
 ## Próximos passos de implementação
 
-1. Extrair a página Player usando o ID e o intervalo medidos na tabela real, e conectá-la ao fluxo `GameRuntime` que já aceita `PlayerSaveView`.
-2. Implementar a validação de `SaveCheckFooter` e dos metadados dos saves extras quando esse escopo entrar na integração.
-3. Implementar gravação transacional: reconstruir o corpo atualizado, recalcular footers/checksums e manter as cópias primária/backup consistentes.
-4. Conectar a leitura e a gravação ao bootstrap nativo de Platinum, com erros e recuperação explícitos antes da primeira cena jogável.
+1. Implementar a validação de `SaveCheckFooter` e dos metadados dos saves extras quando esse escopo entrar na integração.
+2. Implementar gravação transacional: reconstruir o corpo atualizado, recalcular footers/checksums e manter as cópias primária/backup consistentes.
+3. Conectar a leitura e a gravação ao bootstrap nativo de Platinum, entregando o `SaveData` validado à inicialização do jogo e mantendo erros/recuperação explícitos antes da primeira cena jogável.
+4. Validar layouts persistidos sob ABI ARM32 compatível com Nintendo DS; a CI Android arm64 não substitui essa verificação.
 
 ROMs, saves reais e dados extraídos permanecem fora do Git, CI e releases. Testes usam buffers sintéticos que não reproduzem dados proprietários de uma partida.
