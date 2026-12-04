@@ -1175,19 +1175,12 @@ mod tests {
             0xFF,
         ]);
         let frame_timeline = crate::SseqFrameTimeline::new(&timeline, 32_768).unwrap();
-        let notes = archive
-            .resolve_timeline_notes(&info, 0, &timeline)
-            .unwrap();
+        let notes = archive.resolve_timeline_notes(&info, 0, &timeline).unwrap();
         assert_eq!(notes[0].sequence_volume, 100);
         assert_eq!(notes[0].expression, 64);
 
-        let mut player = crate::SdatSequencePlayer::new(
-            &timeline,
-            &frame_timeline,
-            notes,
-            32_768,
-        )
-        .unwrap();
+        let mut player =
+            crate::SdatSequencePlayer::new(&timeline, &frame_timeline, notes, 32_768).unwrap();
         assert_eq!(player.current_frame(), 0);
         assert_eq!(player.active_voice_count(), 0);
 
@@ -1199,7 +1192,10 @@ mod tests {
         assert_eq!(note_off_frame, 683);
 
         let mut before_key_off = vec![0.0; note_off_frame as usize * 2];
-        assert_eq!(player.render(&mut before_key_off).unwrap(), note_off_frame as usize);
+        assert_eq!(
+            player.render(&mut before_key_off).unwrap(),
+            note_off_frame as usize
+        );
         assert!(before_key_off.iter().any(|sample| *sample != 0.0));
         assert_eq!(player.current_frame(), note_off_frame);
         assert_eq!(player.active_voice_count(), 1);
@@ -1221,24 +1217,13 @@ mod tests {
         let archive = SdatArchive::parse(&bytes).unwrap();
         let info = archive.parse_info().unwrap();
         let timeline = run_timeline(&[
-            0xD0, 0x00,
-            0xD1, 0x00,
-            0xD2, 0x7F,
-            0xD3, 0xFF, // SND_BANK_DISABLE_RELEASE
-            0x3C, 0x7F, 0x01,
-            0xFF,
+            0xD0, 0x00, 0xD1, 0x00, 0xD2, 0x7F, 0xD3, 0xFF, // SND_BANK_DISABLE_RELEASE
+            0x3C, 0x7F, 0x01, 0xFF,
         ]);
         let frame_timeline = crate::SseqFrameTimeline::new(&timeline, 32_768).unwrap();
-        let notes = archive
-            .resolve_timeline_notes(&info, 0, &timeline)
-            .unwrap();
-        let mut player = crate::SdatSequencePlayer::new(
-            &timeline,
-            &frame_timeline,
-            notes,
-            32_768,
-        )
-        .unwrap();
+        let notes = archive.resolve_timeline_notes(&info, 0, &timeline).unwrap();
+        let mut player =
+            crate::SdatSequencePlayer::new(&timeline, &frame_timeline, notes, 32_768).unwrap();
 
         let note_off_frame = frame_timeline
             .events()
