@@ -40,7 +40,6 @@ pub const fn text_extended_palette_slot(bg_index: u8, alternate_bg0_bg1: bool) -
     }
 }
 
-
 /// Profundidade de cor dos tiles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColorDepth {
