@@ -1972,10 +1972,8 @@ pub fn stage_save_data_block_image(
         .ok_or(SaveDataFileError::InvalidBlockRange { block_id })?
         .to_vec();
 
-    // Validar primeiro o footer herdado também comprova que o layout C/Rust
-    // medido corresponde ao formato que será escrito.
-    SaveBlockFooter::parse(&block_bytes, block_id).map_err(SaveDataFileError::Footer)?;
-
+    // O footer original já foi validado pelo leitor sobre a imagem em disco.
+    // Como o corpo pode ter sido modificado em memória, não valide seu CRC antigo.
     let footer_layout = layout.block_footer;
     if block_size < footer_layout.size {
         return Err(SaveDataFileError::FooterFieldOutOfBounds {
