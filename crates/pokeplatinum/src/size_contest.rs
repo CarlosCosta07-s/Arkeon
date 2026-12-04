@@ -184,6 +184,10 @@ pub enum SizeContestPokemonField {
 /// Party_GetPokemonBySlotIndex e cada campo para Pokemon_GetValue. Não deve
 /// interpretar diretamente os blocos criptografados de Pokemon: a função
 /// original gerencia o contexto de descriptografia e restaura a criptografia.
+/// Capacidade máxima de slots declarada por `MAX_PARTY_SIZE` em Platinum.
+pub const SIZE_CONTEST_PARTY_MAX_CAPACITY: i32 = 6;
+
+/// Superfície tipada das funções de Party e Pokemon do jogo.
 pub trait SizeContestPartyApi {
     /// Handle opaco da Party já resolvida a partir do estado do jogo.
     type PartyHandle: Copy;
@@ -191,6 +195,18 @@ pub trait SizeContestPartyApi {
     type PokemonHandle: Copy;
     /// Erro da ponte hospedeira/ABI.
     type Error;
+
+    /// Lê `Party_GetCurrentCount`; o resultado original é um `int` C.
+    fn party_get_current_count(
+        &mut self,
+        party: Self::PartyHandle,
+    ) -> Result<i32, Self::Error>;
+
+    /// Lê `Party_GetCapacity`; o resultado original é um `int` C.
+    fn party_get_capacity(
+        &mut self,
+        party: Self::PartyHandle,
+    ) -> Result<i32, Self::Error>;
 
     /// Resolve um slot da Party usando a função original do jogo.
     fn party_get_pokemon_by_slot_index(
@@ -207,6 +223,29 @@ pub trait SizeContestPartyApi {
     ) -> Result<u32, Self::Error>;
 }
 
+/// Erros da validação de slots e da ponte para as funções originais da Party.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartySizeContestReaderError<E> {
+    /// A consulta de metadados ou de dados do Pokémon falhou.
+    Api(E),
+    /// A estrutura Party possui contagem/capacidade impossível para Platinum.
+    InvalidPartyState {
+        /// Quantidade de Pokémon registrada na Party.
+        current_count: i32,
+        /// Capacidade registrada na Party.
+        capacity: i32,
+    },
+    /// O slot solicitado não está ocupado na Party atual.
+    SlotOutOfRange {
+        /// Slot solicitado pelo chamador.
+        slot: u16,
+        /// Quantidade atual de Pokémon.
+        current_count: i32,
+        /// Capacidade da Party.
+        capacity: i32,
+    },
+}
+
 /// Adaptador tipado entre a API de Party/Pokemon e o leitor do concurso.
 pub struct PartySizeContestReader<'a, A: SizeContestPartyApi> {
     api: &'a mut A,
@@ -219,36 +258,80 @@ impl<'a, A: SizeContestPartyApi> PartySizeContestReader<'a, A> {
         Self { api, party }
     }
 
+    fn resolve_party_slot(
+        &mut self,
+        party_slot: u16,
+    ) -> Result<A::PokemonHandle, PartySizeContestReaderError<A::Error>> {
+        let current_count = self
+            .api
+            .party_get_current_count(self.party)
+            .map_err(PartySizeContestReaderError::Api)?;
+        let capacity = self
+            .api
+            .party_get_capacity(self.party)
+            .map_err(PartySizeContestReaderError::Api)?;
+
+        if current_count < 0
+            || capacity < 0
+            || current_count > capacity
+            || capacity > SIZE_CONTEST_PARTY_MAX_CAPACITY
+        {
+            return Err(PartySizeContestReaderError::InvalidPartyState {
+                current_count,
+                capacity,
+            });
+        }
+
+        if i32::from(party_slot) >= current_count {
+            return Err(PartySizeContestReaderError::SlotOutOfRange {
+                slot: party_slot,
+                current_count,
+                capacity,
+            });
+        }
+
+        self.api
+            .party_get_pokemon_by_slot_index(self.party, party_slot)
+            .map_err(PartySizeContestReaderError::Api)
+    }
+
     fn read_attributes(
         &mut self,
         pokemon: A::PokemonHandle,
-    ) -> Result<SizeContestAttributes, A::Error> {
+    ) -> Result<SizeContestAttributes, PartySizeContestReaderError<A::Error>> {
         let personality = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::Personality)?;
+            .pokemon_get_value(pokemon, SizeContestPokemonField::Personality)
+            .map_err(PartySizeContestReaderError::Api)?;
         let hp_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::HpIv)?
+            .pokemon_get_value(pokemon, SizeContestPokemonField::HpIv)
+            .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
         let attack_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::AttackIv)?
+            .pokemon_get_value(pokemon, SizeContestPokemonField::AttackIv)
+            .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
         let defense_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::DefenseIv)?
+            .pokemon_get_value(pokemon, SizeContestPokemonField::DefenseIv)
+            .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
         let speed_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::SpeedIv)?
+            .pokemon_get_value(pokemon, SizeContestPokemonField::SpeedIv)
+            .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
         let special_attack_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::SpecialAttackIv)?
+            .pokemon_get_value(pokemon, SizeContestPokemonField::SpecialAttackIv)
+            .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
         let special_defense_iv = self
             .api
-            .pokemon_get_value(pokemon, SizeContestPokemonField::SpecialDefenseIv)?
+            .pokemon_get_value(pokemon, SizeContestPokemonField::SpecialDefenseIv)
+            .map_err(PartySizeContestReaderError::Api)?
             & 0x0F;
 
         Ok(SizeContestAttributes {
@@ -264,18 +347,17 @@ impl<'a, A: SizeContestPartyApi> PartySizeContestReader<'a, A> {
 }
 
 impl<A: SizeContestPartyApi> SizeContestPokemonReader for PartySizeContestReader<'_, A> {
-    type Error = A::Error;
+    type Error = PartySizeContestReaderError<A::Error>;
 
     fn read_size_contest_pokemon(
         &mut self,
         party_slot: u16,
     ) -> Result<SizeContestPokemonData, Self::Error> {
-        let pokemon = self
+        let pokemon = self.resolve_party_slot(party_slot)?;
+        let species_id = self
             .api
-            .party_get_pokemon_by_slot_index(self.party, party_slot)?;
-        let species_id =
-            self.api
-                .pokemon_get_value(pokemon, SizeContestPokemonField::Species)? as u16;
+            .pokemon_get_value(pokemon, SizeContestPokemonField::Species)
+            .map_err(PartySizeContestReaderError::Api)? as u16;
         let attributes = self.read_attributes(pokemon)?;
 
         Ok(SizeContestPokemonData {
@@ -288,9 +370,7 @@ impl<A: SizeContestPartyApi> SizeContestPokemonReader for PartySizeContestReader
         &mut self,
         party_slot: u16,
     ) -> Result<SizeContestAttributes, Self::Error> {
-        let pokemon = self
-            .api
-            .party_get_pokemon_by_slot_index(self.party, party_slot)?;
+        let pokemon = self.resolve_party_slot(party_slot)?;
         self.read_attributes(pokemon)
     }
 }
@@ -957,6 +1037,8 @@ mod tests {
         requested_party_slots: Vec<(u32, u16)>,
         requested_fields: Vec<super::SizeContestPokemonField>,
         fail_field: Option<super::SizeContestPokemonField>,
+        current_count: i32,
+        capacity: i32,
     }
 
     impl RecordingPartyApi {
@@ -965,6 +1047,8 @@ mod tests {
                 requested_party_slots: Vec::new(),
                 requested_fields: Vec::new(),
                 fail_field: None,
+                current_count: 6,
+                capacity: 6,
             }
         }
     }
@@ -973,6 +1057,20 @@ mod tests {
         type PartyHandle = u32;
         type PokemonHandle = u32;
         type Error = PartyApiTestError;
+
+        fn party_get_current_count(
+            &mut self,
+            _party: Self::PartyHandle,
+        ) -> Result<i32, Self::Error> {
+            Ok(self.current_count)
+        }
+
+        fn party_get_capacity(
+            &mut self,
+            _party: Self::PartyHandle,
+        ) -> Result<i32, Self::Error> {
+            Ok(self.capacity)
+        }
 
         fn party_get_pokemon_by_slot_index(
             &mut self,
@@ -1108,7 +1206,9 @@ mod tests {
 
         assert_eq!(
             result,
-            Err(PartyApiTestError::PokemonField(Field::DefenseIv))
+            Err(super::PartySizeContestReaderError::Api(
+                PartyApiTestError::PokemonField(Field::DefenseIv)
+            ))
         );
         assert_eq!(vars_flags.size_contest_record(), 0xBEEF);
         assert_eq!(
@@ -1121,4 +1221,70 @@ mod tests {
             ]
         );
     }
+    #[test]
+    fn party_adapter_rejects_an_empty_or_out_of_range_slot_before_resolving_it() {
+        let mut api = RecordingPartyApi::new();
+        api.current_count = 2;
+        api.capacity = 6;
+        let result = {
+            let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+            super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 2)
+        };
+
+        assert_eq!(
+            result,
+            Err(super::PartySizeContestReaderError::SlotOutOfRange {
+                slot: 2,
+                current_count: 2,
+                capacity: 6,
+            })
+        );
+        assert!(api.requested_party_slots.is_empty());
+        assert!(api.requested_fields.is_empty());
+    }
+
+    #[test]
+    fn party_adapter_rejects_impossible_party_metadata_before_reading_a_slot() {
+        let mut api = RecordingPartyApi::new();
+        api.current_count = 7;
+        api.capacity = 7;
+        let result = {
+            let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+            super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 0)
+        };
+
+        assert_eq!(
+            result,
+            Err(super::PartySizeContestReaderError::InvalidPartyState {
+                current_count: 7,
+                capacity: 7,
+            })
+        );
+        assert!(api.requested_party_slots.is_empty());
+        assert!(api.requested_fields.is_empty());
+    }
+
+    #[test]
+    fn party_adapter_rejects_negative_or_inconsistent_counts() {
+        for (current_count, capacity) in [(-1, 6), (2, -1), (3, 2)] {
+            let mut api = RecordingPartyApi::new();
+            api.current_count = current_count;
+            api.capacity = capacity;
+            let result = {
+                let mut reader = super::PartySizeContestReader::new(&mut api, 77);
+                super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 0)
+            };
+
+            assert_eq!(
+                result,
+                Err(super::PartySizeContestReaderError::InvalidPartyState {
+                    current_count,
+                    capacity,
+                })
+            );
+            assert!(api.requested_party_slots.is_empty());
+            assert!(api.requested_fields.is_empty());
+        }
+    }
+
 }
