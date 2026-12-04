@@ -17,4 +17,17 @@ typedef struct VecFx32 {
     fx32 z;
 } VecFx32;
 
+/* NitroSDK MtxFx33: a row-major 3x3 matrix of fx32 elements. */
+typedef struct MtxFx33 {
+    fx32 _00;
+    fx32 _01;
+    fx32 _02;
+    fx32 _10;
+    fx32 _11;
+    fx32 _12;
+    fx32 _20;
+    fx32 _21;
+    fx32 _22;
+} MtxFx33;
+
 #endif
