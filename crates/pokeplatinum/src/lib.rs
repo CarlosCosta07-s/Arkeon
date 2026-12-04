@@ -4,6 +4,7 @@
 //! fronteiras Rust seguras para as funções originais e para páginas PlayerSave.
 
 pub mod overlay_catalog;
+pub mod size_contest;
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
