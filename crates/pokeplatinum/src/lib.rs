@@ -1185,8 +1185,8 @@ pub fn stage_upstream_extra_save_image(
     current_save_counter: u32,
     active_copy: SaveCopyId,
 ) -> Result<StagedExtraSaveImage, UpstreamExtraSaveLoadError> {
-    let entries = upstream_extra_save_table_entries()
-        .map_err(UpstreamExtraSaveLoadError::Metadata)?;
+    let entries =
+        upstream_extra_save_table_entries().map_err(UpstreamExtraSaveLoadError::Metadata)?;
     let entry = entries
         .into_iter()
         .find(|entry| entry.data_id == extra_save_id)
@@ -3086,12 +3086,10 @@ mod upstream_extra_save_table_tests {
         let payload = vec![0x73; entry.raw_size as usize];
         let layout = save_data_layout();
         let entry_size = payload.len() + layout.check_footer.size;
-        let primary_start =
-            (layout.constants.primary_sector_start + entry.sector_offset as usize)
-                * layout.constants.sector_size;
-        let backup_start =
-            (layout.constants.backup_sector_start + entry.sector_offset as usize)
-                * layout.constants.sector_size;
+        let primary_start = (layout.constants.primary_sector_start + entry.sector_offset as usize)
+            * layout.constants.sector_size;
+        let backup_start = (layout.constants.backup_sector_start + entry.sector_offset as usize)
+            * layout.constants.sector_size;
         let required = (primary_start + entry_size).max(backup_start + entry_size);
         let original = vec![0xE1; required];
 
@@ -3104,7 +3102,10 @@ mod upstream_extra_save_table_tests {
         )
         .expect("estágio da entrada extra");
 
-        assert_eq!(staged.write_order, [SaveCopyId::Backup, SaveCopyId::Primary]);
+        assert_eq!(
+            staged.write_order,
+            [SaveCopyId::Backup, SaveCopyId::Primary]
+        );
         assert_eq!(staged.footer.save_counter, 100);
         assert_eq!(staged.footer.id, entry.data_id);
         assert_eq!(original[primary_start], 0xE1);
