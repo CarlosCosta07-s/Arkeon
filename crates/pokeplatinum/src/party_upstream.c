@@ -89,6 +89,8 @@ void Arkeon_Pokeplatinum_SaveDataLayout(size_t *values)
 #pragma GCC diagnostic pop
 #endif
 
+#include "size_contest_tv_accessors.c"
+
 /*
  * Resolve the real VarsFlags page through the upstream SaveData page table.
  * The range check is kept at this C boundary before exposing a host slice.
