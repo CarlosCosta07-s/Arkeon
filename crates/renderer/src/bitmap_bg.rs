@@ -433,6 +433,28 @@ mod tests {
     }
 
     #[test]
+    fn reports_standard_and_large_bitmap_sizes_and_storage_requirements() {
+        assert_eq!(AffineBitmapSize::S128x128.dimensions(), (128, 128));
+        assert_eq!(AffineBitmapSize::S256x256.dimensions(), (256, 256));
+        assert_eq!(AffineBitmapSize::S512x256.dimensions(), (512, 256));
+        assert_eq!(AffineBitmapSize::S512x512.dimensions(), (512, 512));
+        assert_eq!(AffineBitmapSize::Large512x1024.dimensions(), (512, 1024));
+        assert_eq!(AffineBitmapSize::Large1024x512.dimensions(), (1024, 512));
+        assert_eq!(
+            AffineBitmapSize::S512x256.required_bytes(AffineBitmapFormat::Indexed8),
+            512 * 256
+        );
+        assert_eq!(
+            AffineBitmapSize::S512x512.required_bytes(AffineBitmapFormat::DirectColor16),
+            512 * 512 * 2
+        );
+        assert_eq!(
+            AffineBitmapSize::Large1024x512.required_bytes(AffineBitmapFormat::Indexed8),
+            1024 * 512
+        );
+    }
+
+    #[test]
     fn validates_minimum_source_buffer_and_palette_sizes() {
         assert_eq!(
             AffineBitmapBg::new(
