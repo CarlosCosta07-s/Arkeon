@@ -423,8 +423,8 @@ impl<'a> SdatSequencePlayer<'a> {
         if requested_frames == 0 {
             return Ok(0);
         }
-        let requested_u64 = u64::try_from(requested_frames)
-            .map_err(|_| SdatPlayerError::FrameCounterOverflow)?;
+        let requested_u64 =
+            u64::try_from(requested_frames).map_err(|_| SdatPlayerError::FrameCounterOverflow)?;
         self.current_frame
             .checked_add(requested_u64)
             .ok_or(SdatPlayerError::FrameCounterOverflow)?;
