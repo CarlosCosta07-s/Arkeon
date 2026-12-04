@@ -82,7 +82,7 @@ printf '%s\n' \
     '/src/easy_chat_words.c' \
     '/src/unk_02030CE8.c' \
     '/src/wifi_plaza_question_data.c' \
-    '/src/pc_boxes.c'
+    '/src/pc_boxes.c' \
     '/include/coins.h' \
     '/include/vars_flags.h' \
     '/include/system_vars.h' \
@@ -158,41 +158,41 @@ for path in \
     generated/moves.txt \
     src/vars_flags.c \
     src/system_vars.c \
-    /src/savedata/save_table.c \
-    /src/system_data.c \
-    /src/save_player.c \
-    /src/bag.c \
-    /src/poketch.c \
-    /src/field_overworld_state.c \
-    /src/pokedex.c \
-    /src/daycare_save.c \
-    /src/pal_pad.c \
-    /src/savedata_misc.c \
-    /src/underground.c \
-    /src/battle_regulation.c \
-    /src/unk_020298BC.c \
-    /src/mail.c \
-    /src/poffin.c \
-    /src/record_mixed_rng.c \
-    /src/journal.c \
-    /src/trainer_case_save_data.c \
-    /src/game_records.c \
-    /src/ball_seal_info.c \
-    /src/chatot_cry.c \
-    /src/battle_frontier_save.c \
-    /src/ribbon_save_data.c \
-    /src/special_encounter.c \
-    /src/global_trade.c \
-    /src/rankings.c \
-    /src/wifi_list.c \
-    /src/wifi_history_save_data.c \
-    /src/mystery_gift.c \
-    /src/pal_park_transfers.c \
-    /src/link_contest_records.c \
-    /src/easy_chat_words.c \
-    /src/unk_02030CE8.c \
-    /src/wifi_plaza_question_data.c \
-    /src/pc_boxes.c \
+    src/savedata/save_table.c \
+    src/system_data.c \
+    src/save_player.c \
+    src/bag.c \
+    src/poketch.c \
+    src/field_overworld_state.c \
+    src/pokedex.c \
+    src/daycare_save.c \
+    src/pal_pad.c \
+    src/savedata_misc.c \
+    src/underground.c \
+    src/battle_regulation.c \
+    src/unk_020298BC.c \
+    src/mail.c \
+    src/poffin.c \
+    src/record_mixed_rng.c \
+    src/journal.c \
+    src/trainer_case_save_data.c \
+    src/game_records.c \
+    src/ball_seal_info.c \
+    src/chatot_cry.c \
+    src/battle_frontier_save.c \
+    src/ribbon_save_data.c \
+    src/special_encounter.c \
+    src/global_trade.c \
+    src/rankings.c \
+    src/wifi_list.c \
+    src/wifi_history_save_data.c \
+    src/mystery_gift.c \
+    src/pal_park_transfers.c \
+    src/link_contest_records.c \
+    src/easy_chat_words.c \
+    src/unk_02030CE8.c \
+    src/wifi_plaza_question_data.c \
+    src/pc_boxes.c \
     include/coins.h \
     include/vars_flags.h \
     include/system_vars.h \
