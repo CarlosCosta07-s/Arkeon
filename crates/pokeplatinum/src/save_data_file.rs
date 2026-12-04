@@ -1647,12 +1647,12 @@ mod tests {
         let backup = SaveCheckFooter::seal(&backup_payload, 10, extra_id).expect("footer backup");
         let layout = save_data_layout();
         let entry_size = payload_size + layout.check_footer.size;
-        let block_index = usize::try_from(block_id)
-            .map_err(|_| SaveExtraFileError::CapacityOverflow)?;
-        let primary_start = (layout.constants.primary_sector_start + block_index)
-            * layout.constants.sector_size;
-        let backup_start = (layout.constants.backup_sector_start + block_index)
-            * layout.constants.sector_size;
+        let block_index =
+            usize::try_from(block_id).map_err(|_| SaveExtraFileError::CapacityOverflow)?;
+        let primary_start =
+            (layout.constants.primary_sector_start + block_index) * layout.constants.sector_size;
+        let backup_start =
+            (layout.constants.backup_sector_start + block_index) * layout.constants.sector_size;
         let required = (primary_start + entry_size).max(backup_start + entry_size);
         let mut raw = vec![0_u8; required];
         raw[primary_start..primary_start + entry_size].copy_from_slice(&primary);
