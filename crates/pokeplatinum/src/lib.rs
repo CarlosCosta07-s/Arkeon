@@ -2826,6 +2826,41 @@ mod upstream_save_table_tests {
             }
         }
 
+        let mut raw_block_bytes = [0_u64; 2];
+        let mut page_block_bytes = [0_u64; 2];
+        println!(
+            "SaveTable raw measurements (host ABI): {} entries",
+            entries.len()
+        );
+        for entry in &entries {
+            let raw = u64::from(entry.raw_size);
+            let page = raw + (4 - raw % 4) + 4;
+            let block = usize::from(entry.block_id);
+            raw_block_bytes[block] += raw;
+            page_block_bytes[block] += page;
+            println!(
+                "raw[{:02}] block={} {:32} raw={:6} page={:6}",
+                entry.data_id,
+                entry.block_id,
+                entry.size_function,
+                raw,
+                page
+            );
+        }
+        for block_id in 0..2 {
+            let block_bytes = page_block_bytes[block_id] + layout.block_footer.size as u64;
+            let sectors = block_bytes.div_ceil(layout.constants.sector_size as u64);
+            println!(
+                "raw-block[{}] raw={} pages={} footer={} total={} sectors={}",
+                block_id,
+                raw_block_bytes[block_id],
+                page_block_bytes[block_id],
+                layout.block_footer.size,
+                block_bytes,
+                sectors
+            );
+        }
+
         let map = build_upstream_save_data_page_map().expect("mapa real da SaveTable");
         assert_eq!(map.pages.len(), 38);
         assert_eq!(map.blocks.len(), 2);
