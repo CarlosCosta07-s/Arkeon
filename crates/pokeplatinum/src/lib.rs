@@ -3281,6 +3281,104 @@ mod tests {
 }
 
 #[cfg(test)]
+mod misc_save_extra_key_tests {
+    use super::{
+        ExtraSaveMirrorKeyState, MiscSaveExtraKeyError, MiscSaveExtraKeyView,
+        misc_save_extra_key_layout, misc_save_extra_key_layout_matches_rust,
+        upstream_save_table_entries,
+    };
+
+    #[test]
+    fn measures_extra_save_key_layout_against_the_original_misc_save_entry() {
+        let layout = misc_save_extra_key_layout();
+        assert!(misc_save_extra_key_layout_matches_rust(&layout));
+        assert_eq!(layout.key_count, 5);
+        assert_eq!(layout.old_key_count, 5);
+        assert_eq!(layout.key_flag_count, 5);
+
+        let misc_entry = upstream_save_table_entries()
+            .expect("gSaveTable medida")
+            .into_iter()
+            .find(|entry| entry.data_id == 10)
+            .expect("SAVE_TABLE_ENTRY_MISC");
+        assert_eq!(misc_entry.size_function, "MiscSaveBlock_SaveSize");
+        assert_eq!(misc_entry.raw_size as usize, layout.misc_save_block_size);
+    }
+
+    #[test]
+    fn reads_and_writes_only_the_five_mirrored_extra_key_slots() {
+        let layout = misc_save_extra_key_layout();
+        let mut page = vec![0xA5; layout.misc_save_block_size];
+        let prefix_before = page[..layout.extra_key_offset].to_vec();
+        let extra_key_end = layout.extra_key_offset + layout.extra_key_size;
+        let suffix_before = page[extra_key_end..].to_vec();
+
+        {
+            let mut view =
+                MiscSaveExtraKeyView::new(&mut page).expect("visão do MiscSaveBlock");
+            for extra_save_id in 1..=5 {
+                assert_eq!(
+                    view.get(extra_save_id).expect("slot espelhado"),
+                    ExtraSaveMirrorKeyState {
+                        current_key: 0xA5A5_A5A5,
+                        old_key: 0xA5A5_A5A5,
+                        key_flag: 0xA5,
+                    }
+                );
+            }
+
+            let new_state = ExtraSaveMirrorKeyState {
+                current_key: 0x1234_5678,
+                old_key: 0x8765_4321,
+                key_flag: 1,
+            };
+            view.set(3, new_state).expect("atualizar ID extra 3");
+            assert_eq!(view.get(3).expect("ler ID extra 3"), new_state);
+            assert_eq!(
+                view.get(2).expect("ID extra 2 preservado"),
+                ExtraSaveMirrorKeyState {
+                    current_key: 0xA5A5_A5A5,
+                    old_key: 0xA5A5_A5A5,
+                    key_flag: 0xA5,
+                }
+            );
+            assert_eq!(
+                view.get(4).expect("ID extra 4 preservado"),
+                ExtraSaveMirrorKeyState {
+                    current_key: 0xA5A5_A5A5,
+                    old_key: 0xA5A5_A5A5,
+                    key_flag: 0xA5,
+                }
+            );
+        }
+
+        assert_eq!(&page[..layout.extra_key_offset], prefix_before.as_slice());
+        assert_eq!(&page[extra_key_end..], suffix_before.as_slice());
+    }
+
+    #[test]
+    fn rejects_hall_of_fame_non_mirror_ids_and_truncated_misc_pages() {
+        let layout = misc_save_extra_key_layout();
+        let mut page = vec![0_u8; layout.misc_save_block_size];
+        let view = MiscSaveExtraKeyView::new(&mut page).expect("MiscSaveBlock completo");
+        assert!(matches!(
+            view.get(0),
+            Err(MiscSaveExtraKeyError::InvalidExtraSaveId { actual: 0 })
+        ));
+        assert!(matches!(
+            view.get(6),
+            Err(MiscSaveExtraKeyError::InvalidExtraSaveId { actual: 6 })
+        ));
+
+        let mut short = vec![0_u8; layout.misc_save_block_size - 1];
+        assert!(matches!(
+            MiscSaveExtraKeyView::new(&mut short),
+            Err(MiscSaveExtraKeyError::PageTooShort { .. })
+        ));
+    }
+}
+
+#[cfg(test)]
 mod upstream_extra_save_table_tests {
     use super::{
         SaveCheckFooter, SaveCopyId, SaveExtraFileError, UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT,
