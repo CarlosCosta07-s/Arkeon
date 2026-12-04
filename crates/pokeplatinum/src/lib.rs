@@ -1172,6 +1172,48 @@ pub fn load_upstream_extra_save_image(
     .map_err(UpstreamExtraSaveLoadError::File)
 }
 
+/// Prepara uma entrada extra usando setor e tamanho medidos de gExtraSaveTable.
+///
+/// O payload precisa ter exatamente o tamanho retornado pela sizeFunc original.
+/// A função devolve uma imagem em memória e a ordem de cópias que a camada de
+/// arquivo deverá persistir. Ela não altera o arquivo original nem escreve em
+/// disco.
+pub fn stage_upstream_extra_save_image(
+    raw_image: &[u8],
+    extra_save_id: u16,
+    payload: &[u8],
+    current_save_counter: u32,
+    active_copy: SaveCopyId,
+) -> Result<StagedExtraSaveImage, UpstreamExtraSaveLoadError> {
+    let entries = upstream_extra_save_table_entries()
+        .map_err(UpstreamExtraSaveLoadError::Metadata)?;
+    let entry = entries
+        .into_iter()
+        .find(|entry| entry.data_id == extra_save_id)
+        .ok_or(UpstreamExtraSaveLoadError::UnknownEntryId {
+            requested: extra_save_id,
+        })?;
+    let expected_size = entry.raw_size as usize;
+    if payload.len() != expected_size {
+        return Err(UpstreamExtraSaveLoadError::File(
+            SaveExtraFileError::PayloadSizeMismatch {
+                actual: payload.len(),
+                expected: expected_size,
+            },
+        ));
+    }
+
+    stage_save_extra_image(
+        raw_image,
+        entry.sector_offset,
+        payload,
+        current_save_counter,
+        active_copy,
+        entry.data_id,
+    )
+    .map_err(UpstreamExtraSaveLoadError::File)
+}
+
 /// Constrói o mapa completo de páginas usando os tamanhos das sizeFunc originais.
 pub fn build_upstream_save_data_page_map() -> Result<SaveDataPageMap, UpstreamSaveDataPageMapError>
 {
@@ -2971,8 +3013,9 @@ mod tests {
 #[cfg(test)]
 mod upstream_extra_save_table_tests {
     use super::{
-        SaveCheckFooter, UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT, load_upstream_extra_save_image,
-        save_data_layout, upstream_extra_save_table_entries,
+        SaveCheckFooter, SaveCopyId, SaveExtraFileError, UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT,
+        load_upstream_extra_save_image, save_data_layout, stage_upstream_extra_save_image,
+        upstream_extra_save_table_entries,
     };
 
     #[test]
@@ -3031,6 +3074,70 @@ mod upstream_extra_save_table_tests {
             Some(17)
         );
         assert_eq!(loaded.payload, Some(payload));
+    }
+
+    #[test]
+    fn stages_extra_save_with_the_measured_original_size_and_sector() {
+        let entry = upstream_extra_save_table_entries()
+            .expect("sizeFunc originais")
+            .into_iter()
+            .next()
+            .expect("Hall of Fame extra");
+        let payload = vec![0x73; entry.raw_size as usize];
+        let layout = save_data_layout();
+        let entry_size = payload.len() + layout.check_footer.size;
+        let primary_start =
+            (layout.constants.primary_sector_start + entry.sector_offset as usize)
+                * layout.constants.sector_size;
+        let backup_start =
+            (layout.constants.backup_sector_start + entry.sector_offset as usize)
+                * layout.constants.sector_size;
+        let required = (primary_start + entry_size).max(backup_start + entry_size);
+        let original = vec![0xE1; required];
+
+        let staged = stage_upstream_extra_save_image(
+            &original,
+            entry.data_id,
+            &payload,
+            99,
+            SaveCopyId::Primary,
+        )
+        .expect("estágio da entrada extra");
+
+        assert_eq!(staged.write_order, [SaveCopyId::Backup, SaveCopyId::Primary]);
+        assert_eq!(staged.footer.save_counter, 100);
+        assert_eq!(staged.footer.id, entry.data_id);
+        assert_eq!(original[primary_start], 0xE1);
+        assert_eq!(original[backup_start], 0xE1);
+        let loaded = load_upstream_extra_save_image(&staged.image, entry.data_id)
+            .expect("validar ambas as cópias");
+        assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Primary));
+        assert_eq!(loaded.report.footer, Some(staged.footer));
+        assert_eq!(loaded.payload, Some(payload));
+    }
+
+    #[test]
+    fn refuses_payloads_that_disagree_with_the_original_size_function() {
+        let entry = upstream_extra_save_table_entries()
+            .expect("sizeFunc originais")
+            .into_iter()
+            .next()
+            .expect("Hall of Fame extra");
+        assert!(matches!(
+            stage_upstream_extra_save_image(
+                &[],
+                entry.data_id,
+                &[],
+                10,
+                SaveCopyId::Primary
+            ),
+            Err(super::UpstreamExtraSaveLoadError::File(
+                SaveExtraFileError::PayloadSizeMismatch {
+                    actual: 0,
+                    expected
+                }
+            )) if expected == entry.raw_size as usize
+        ));
     }
 
     #[test]
