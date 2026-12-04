@@ -1001,6 +1001,6 @@ A referência contínua foi revisada em Eidos HEAD `44ce859d5039dd8f17afd01de1aa
 
 **Verificação sintética:** teste decodifica o índice e double-size, lê PA/PB/PC/PD em quatro slots OAM, verifica a amostra central e os dois eixos numa rotação de quarto de volta e testa o canvas double-size. Os testes anteriores de sprites normais permanecem no mesmo módulo.
 
-**CI:** run 1763 validou a suíte Linux (formatação, workspace tests, SaveTable, ABI C/Rust, Clippy e SVG); o Windows passou pela formatação e testes e ainda estava completando os passos finais no momento desta atualização. A verificação de execução Android arm64 deve ser confirmada na nova rodada após o Windows. Nenhum teste usa ROM, NCGR/NCLR, NARC ou dados extraídos de Pokémon Platinum.
+**CI:** run 1763 passou integralmente em Linux e Windows (formatação, workspace tests, relatório SaveTable, ABI C/Rust, Clippy e SVG) e em Android arm64 (cross-compilação/link do runtime e crates ABI). Android arm64 não foi executado em dispositivo. Nenhum teste usa ROM, NCGR/NCLR, NARC ou dados extraídos de Pokémon Platinum.
 
 **Limites:** OBJ semitransparente, OBJ window, bitmap OBJ e mosaic continuam rejeitados; os BG windows, extended affine, composição integrada de todas as camadas e leitura de OAM/param buffers diretamente da VRAM/registradores também pendem. Esta etapa não representa o renderer 2D completo.
