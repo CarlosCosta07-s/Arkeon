@@ -1243,7 +1243,12 @@ fn write_upstream_save_table_size_probe(
     );
     for line in save_table_source.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("#include ") {
+        if trimmed == "#include \"poffin.h\"" {
+            generated_c.push_str("#if defined(__GNUC__)\n#pragma GCC diagnostic push\n#pragma GCC diagnostic ignored \"-Wpedantic\"\n#pragma GCC diagnostic ignored \"-Wextra\"\n#endif\n");
+            generated_c.push_str(trimmed);
+            generated_c.push('\n');
+            generated_c.push_str("#if defined(__GNUC__)\n#pragma GCC diagnostic pop\n#endif\n");
+        } else if trimmed.starts_with("#include ") {
             generated_c.push_str(trimmed);
             generated_c.push('\n');
         }
@@ -1989,6 +1994,7 @@ fn main() {
         upstream_root.join("generated/genders.txt"),
         upstream_root.join("generated/text_banks.txt"),
         upstream_root.join("generated/movement_actions.txt"),
+        upstream_root.join("generated/berry_growth_stages.txt"),
         upstream_root.join("generated/battle_actions.txt"),
         upstream_root.join("generated/battle_boot_states.txt"),
         upstream_root.join("generated/battle_context_params.txt"),
@@ -2300,6 +2306,12 @@ fn main() {
             "movement_actions.h",
             "MovementAction",
             "ARKEON_GENERATED_MOVEMENT_ACTIONS_H",
+        ),
+        (
+            "berry_growth_stages.txt",
+            "berry_growth_stages.h",
+            "BerryGrowthStage",
+            "ARKEON_GENERATED_BERRY_GROWTH_STAGES_H",
         ),
         (
             "battle_actions.txt",
