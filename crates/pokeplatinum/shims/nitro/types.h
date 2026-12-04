@@ -17,5 +17,11 @@ typedef int32_t s32;
 typedef uint64_t u64;
 typedef int64_t s64;
 typedef int BOOL;
+typedef volatile u8 vu8;
+typedef volatile s8 vs8;
+typedef volatile u16 vu16;
+typedef volatile s16 vs16;
+typedef volatile u32 vu32;
+typedef volatile s32 vs32;
 
 #endif
