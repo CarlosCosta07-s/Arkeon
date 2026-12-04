@@ -287,8 +287,9 @@ pub mod native_ffi {
     use std::ptr::NonNull;
 
     use super::{
-        NativePartyApiError, NativeSaveDataPageError, SIZE_CONTEST_PARTY_MAX_CAPACITY,
-        SizeContestPartyApi, SizeContestPokemonField, VarsFlagsView,
+        NativePartyApiError, NativeSaveDataPageError, NativeTvRecordSaveError,
+        SIZE_CONTEST_PARTY_MAX_CAPACITY, SizeContestPartyApi, SizeContestPokemonField,
+        VarsFlagsView,
     };
     use crate::vars_flags::VarsFlagsViewError;
 
