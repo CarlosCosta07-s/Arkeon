@@ -447,17 +447,9 @@ fn compose_windowed_scene(
             actual: windows.dimensions(),
         });
     }
-    if scene
-        .indexed_bgs
-        .iter()
-        .any(|bg| bg.pixels.len() != count)
-        || scene
-            .rgba_bgs
-            .iter()
-            .any(|bg| bg.pixels.len() != count)
-        || scene
-            .objects
-            .is_some_and(|layer| layer.len() != count)
+    if scene.indexed_bgs.iter().any(|bg| bg.pixels.len() != count)
+        || scene.rgba_bgs.iter().any(|bg| bg.pixels.len() != count)
+        || scene.objects.is_some_and(|layer| layer.len() != count)
     {
         return Err(ComposeError::LayerSizeMismatch);
     }
@@ -531,8 +523,7 @@ fn compose_windowed_scene(
                         let bg = scene.indexed_bgs[bg_index];
                         let pixel = bg.pixels[(y * width + x) as usize];
                         if bg.priority == priority && pixel.is_opaque() {
-                            let color =
-                                scene.palettes.background[palette_slot(pixel)] & 0x7FFF;
+                            let color = scene.palettes.background[palette_slot(pixel)] & 0x7FFF;
                             candidates[candidate_count] = ComposeCandidate {
                                 color_bgr555: color,
                                 rgba: bgr555_to_rgba(color),
@@ -615,7 +606,7 @@ mod tests {
 
     #[test]
     fn win0_hides_upper_bg_and_reveals_the_layer_below() {
-        use crate::windows::{RectWindow, WINDOW_BG1, WINDOW_ALL, WindowSystem};
+        use crate::windows::{RectWindow, WINDOW_ALL, WINDOW_BG1, WindowSystem};
 
         let (bg_palette, obj_palette) = palettes();
         let bg0 = [px(1)];
@@ -654,7 +645,7 @@ mod tests {
     #[test]
     fn window_effect_bit_gates_alpha_blending_for_that_pixel() {
         use crate::color_effects::{ColorEffectConfig, ColorEffectMode, TARGET_BG0, TARGET_BG1};
-        use crate::windows::{RectWindow, WINDOW_BG0, WINDOW_BG1, WINDOW_ALL, WindowSystem};
+        use crate::windows::{RectWindow, WINDOW_ALL, WINDOW_BG0, WINDOW_BG1, WindowSystem};
 
         let (bg_palette, obj_palette) = palettes();
         let bg0 = [px(1)];
