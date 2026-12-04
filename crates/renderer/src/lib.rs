@@ -13,5 +13,6 @@ pub mod color_effects;
 pub mod compose;
 pub mod g3d;
 pub mod obj;
+pub mod mosaic;
 pub mod palette;
 pub mod windows;
