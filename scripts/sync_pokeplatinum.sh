@@ -29,8 +29,10 @@ fi
 mkdir -p "$destination/.git/info"
 printf '%s\n' \
     '/src/coins.c' \
+    '/src/party.c' \
     '/generated/vars_flags.txt' \
     '/generated/pokemon_data_params.txt' \
+    '/generated/seals.txt' \
     '/src/vars_flags.c' \
     '/src/system_vars.c' \
     '/include/coins.h' \
@@ -41,6 +43,14 @@ printf '%s\n' \
     '/include/game_options.h' \
     '/include/play_time.h' \
     '/include/savedata.h' \
+    '/include/party.h' \
+    '/include/struct_defs/pokemon.h' \
+    '/include/struct_defs/seal_case.h' \
+    '/include/constants/pokemon.h' \
+    '/include/constants/moves.h' \
+    '/include/constants/ball_capsule.h' \
+    '/include/mail.h' \
+    '/include/easy_chat_sentence.h' \
     '/include/constants/heap.h' \
     '/include/constants/game_options.h' \
     '/include/constants/savedata/save_table.h' \
@@ -68,8 +78,10 @@ fi
 
 for path in \
     src/coins.c \
+    src/party.c \
     generated/vars_flags.txt \
     generated/pokemon_data_params.txt \
+    generated/seals.txt \
     src/vars_flags.c \
     src/system_vars.c \
     include/coins.h \
@@ -80,6 +92,14 @@ for path in \
     include/game_options.h \
     include/play_time.h \
     include/savedata.h \
+    include/party.h \
+    include/struct_defs/pokemon.h \
+    include/struct_defs/seal_case.h \
+    include/constants/pokemon.h \
+    include/constants/moves.h \
+    include/constants/ball_capsule.h \
+    include/mail.h \
+    include/easy_chat_sentence.h \
     include/constants/heap.h \
     include/constants/game_options.h \
     include/constants/savedata/save_table.h \
