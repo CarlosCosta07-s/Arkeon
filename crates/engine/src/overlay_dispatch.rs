@@ -917,7 +917,7 @@ mod manifest_tests {
     #[test]
     fn rejects_invalid_addresses_and_noncanonical_rows() {
         let (catalog, id_map) = synthetic_catalog_and_map();
-        let misaligned = manifest("function\t42\talpha\t02001003\tarkeon_overlay_alpha_init");
+        let misaligned = manifest("function\t42\talpha\t02001002\tarkeon_overlay_alpha_init");
         assert!(matches!(
             OverlayFunctionManifest::parse(&misaligned, &catalog, &id_map),
             Err(OverlayFunctionManifestError::Registry(
