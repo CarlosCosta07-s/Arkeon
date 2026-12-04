@@ -1988,6 +1988,7 @@ fn main() {
         upstream_root.join("generated/abilities.txt"),
         upstream_root.join("generated/genders.txt"),
         upstream_root.join("generated/text_banks.txt"),
+        upstream_root.join("generated/movement_actions.txt"),
         upstream_root.join("generated/battle_actions.txt"),
         upstream_root.join("generated/battle_boot_states.txt"),
         upstream_root.join("generated/battle_context_params.txt"),
@@ -2293,6 +2294,12 @@ fn main() {
             "text_banks.h",
             "TextBank",
             "ARKEON_GENERATED_TEXT_BANKS_H",
+        ),
+        (
+            "movement_actions.txt",
+            "movement_actions.h",
+            "MovementAction",
+            "ARKEON_GENERATED_MOVEMENT_ACTIONS_H",
         ),
         (
             "battle_actions.txt",
