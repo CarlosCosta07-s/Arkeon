@@ -1088,6 +1088,8 @@ fn write_upstream_size_contest_box_accessors(
         "MON_DATA_SPEED_IV",
         "MON_DATA_SPATK_IV",
         "MON_DATA_SPDEF_IV",
+        "MON_DATA_LANGUAGE",
+        "MON_DATA_MET_GAME",
     ];
     if !internal.contains("default:\n        result = 0;\n        break;") {
         return Err("o caso default do getter BoxPokemon mudou no upstream".to_owned());
@@ -1348,17 +1350,20 @@ fn write_upstream_tv_size_segment_accessor(
     )?;
 
     let mut generated = String::from(
-        "/* Política de gravação Records extraída de pret/pokeplatinum na revisão fixada. */\n\
-         #include <nitro.h>\n\
-         #include \"party.h\"\n\
-         #include \"savedata.h\"\n\
-         #include \"constants/savedata/save_table.h\"\n\
-         #include \"constants/tv_broadcast.h\"\n\
-         #include \"struct_defs/tv.h\"\n\n\
-         typedef u32 (*Arkeon_TvTimestampFn)(void *context);\n\
-         typedef int (*Arkeon_TvValidateChecksumFn)(void *saveData, int entry, void *context);\n\
-         typedef void (*Arkeon_TvSetChecksumFn)(void *saveData, int entry, void *context);\n\
-         typedef u32 (*Arkeon_PokemonGenderFn)(void *pokemon, void *context);\n\n",
+        r#"/* Política de gravação Records extraída de pret/pokeplatinum na revisão fixada. */
+#include <nitro.h>
+#include "party.h"
+#include "savedata.h"
+#include "constants/savedata/save_table.h"
+#include "constants/tv_broadcast.h"
+#include "struct_defs/tv.h"
+
+typedef u32 (*Arkeon_TvTimestampFn)(void *context);
+typedef int (*Arkeon_TvValidateChecksumFn)(void *saveData, int entry, void *context);
+typedef void (*Arkeon_TvSetChecksumFn)(void *saveData, int entry, void *context);
+typedef u32 (*Arkeon_PokemonGenderFn)(void *pokemon, void *context);
+
+"#,
     );
     generated.push_str(&pokemon_size_type);
     generated.push_str(";\n\n");
@@ -1368,74 +1373,86 @@ fn write_upstream_tv_size_segment_accessor(
     generated.push_str("\n\n");
     generated.push_str(&save_segment);
     generated.push_str(
-        "\n\nint Arkeon_Pokeplatinum_SaveRecordsPokemonSize(\n\
-         \    void *saveDataPointer,\n\
-         \    void *pokemonPointer,\n\
-         \    u32 millimeters,\n\
-         \    void *context,\n\
-         \    Arkeon_TvTimestampFn timestamp,\n\
-         \    Arkeon_TvValidateChecksumFn validateChecksum,\n\
-         \    Arkeon_TvSetChecksumFn setChecksum,\n\
-         \    Arkeon_PokemonGenderFn getPokemonGender)\n\
-         {\n\
-             SaveData *saveData = (SaveData *)saveDataPointer;\n\
-             Pokemon *pokemon = (Pokemon *)pokemonPointer;\n\
-             size_t bodySize;\n\
-             size_t location;\n\
-             size_t pageSize;\n\
-             u8 segmentBytes[40] = { 0 };\n\
-             TVSegment_PokemonSize *segment = (TVSegment_PokemonSize *)segmentBytes;\n\
-             TVBroadcast *broadcast;\n\
-             if (saveData == NULL || pokemon == NULL || timestamp == NULL || validateChecksum == NULL || setChecksum == NULL || getPokemonGender == NULL) {\n\
-                 return -1;\n\
-             }\n\
-             bodySize = sizeof(saveData->body.data);\n\
-             location = saveData->pageInfo[SAVE_TABLE_ENTRY_TV_BROADCAST].location;\n\
-             pageSize = saveData->pageInfo[SAVE_TABLE_ENTRY_TV_BROADCAST].size;\n\
-             if (location > bodySize || sizeof(TVBroadcast) > bodySize - location || pageSize < sizeof(TVBroadcast)) {\n\
-                 return -1;\n\
-             }\n\
-             if (validateChecksum(saveData, SAVE_TABLE_ENTRY_TV_BROADCAST, context) == 0) {\n\
-                 return -2;\n\
-             }\n\
-             broadcast = (TVBroadcast *)SaveData_SaveTable(saveData, SAVE_TABLE_ENTRY_TV_BROADCAST);\n\
-             if (broadcast == NULL) {\n\
-                 return -1;\n\
-             }\n\
-             segment->species = (u16)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_SPECIES, NULL);\n\
-             segment->gender = (u8)getPokemonGender(pokemonPointer, context);\n\
-             segment->language = (u8)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_LANGUAGE, NULL);\n\
-             segment->metGame = (u8)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_MET_GAME, NULL);\n\
-             segment->millimeters = millimeters;\n\
-             return Arkeon_TVBroadcast_SaveSegmentData(\n\
-                 broadcast,\n\
-                 TV_PROGRAM_TYPE_RECORDS,\n\
-                 3,\n\
-                 segmentBytes,\n\
-                 saveData,\n\
-                 context,\n\
-                 timestamp,\n\
-                 setChecksum\n\
-             );\n\
-         }\n\n\
-         void Arkeon_Pokeplatinum_TvBroadcastLayout(size_t *values)\n\
-         {\n\
-             values[0] = sizeof(TVBroadcast);\n\
-             values[1] = _Alignof(TVBroadcast);\n\
-             values[2] = offsetof(TVBroadcast, unk_C4);\n\
-             values[3] = sizeof(TVSegmentInstance);\n\
-             values[4] = offsetof(TVSegmentInstance, segmentID);\n\
-             values[5] = offsetof(TVSegmentInstance, timesPlayed);\n\
-             values[6] = offsetof(TVSegmentInstance, timestamp);\n\
-             values[7] = offsetof(TVSegmentInstance, segment);\n\
-             values[8] = sizeof(TVSegment_PokemonSize);\n\
-             values[9] = _Alignof(TVSegment_PokemonSize);\n\
-             values[10] = offsetof(TVSegment_PokemonSize, species);\n\
-             values[11] = offsetof(TVSegment_PokemonSize, gender);\n\
-             values[12] = offsetof(TVSegment_PokemonSize, language);\n\
-             values[13] = offsetof(TVSegment_PokemonSize, metGame);\n\
-             values[14] = offsetof(TVSegment_PokemonSize, millimeters);\n\
-         }\n",
+        r#"
+
+int Arkeon_Pokeplatinum_SaveRecordsPokemonSize(
+    void *saveDataPointer,
+    void *pokemonPointer,
+    u32 millimeters,
+    void *context,
+    Arkeon_TvTimestampFn timestamp,
+    Arkeon_TvValidateChecksumFn validateChecksum,
+    Arkeon_TvSetChecksumFn setChecksum,
+    Arkeon_PokemonGenderFn getPokemonGender)
+{
+    SaveData *saveData = (SaveData *)saveDataPointer;
+    Pokemon *pokemon = (Pokemon *)pokemonPointer;
+    size_t bodySize;
+    size_t location;
+    size_t pageSize;
+    u8 segmentBytes[40] = { 0 };
+    TVSegment_PokemonSize *segment = (TVSegment_PokemonSize *)segmentBytes;
+    TVBroadcast *broadcast;
+
+    if (saveData == NULL || pokemon == NULL || timestamp == NULL
+        || validateChecksum == NULL || setChecksum == NULL || getPokemonGender == NULL) {
+        return -1;
+    }
+
+    bodySize = sizeof(saveData->body.data);
+    location = saveData->pageInfo[SAVE_TABLE_ENTRY_TV_BROADCAST].location;
+    pageSize = saveData->pageInfo[SAVE_TABLE_ENTRY_TV_BROADCAST].size;
+    if (location > bodySize || sizeof(TVBroadcast) > bodySize - location
+        || pageSize < sizeof(TVBroadcast)) {
+        return -1;
+    }
+
+    if (validateChecksum(saveData, SAVE_TABLE_ENTRY_TV_BROADCAST, context) == 0) {
+        return -2;
+    }
+
+    broadcast = (TVBroadcast *)SaveData_SaveTable(saveData, SAVE_TABLE_ENTRY_TV_BROADCAST);
+    if (broadcast == NULL) {
+        return -1;
+    }
+
+    segment->species = (u16)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_SPECIES, NULL);
+    segment->gender = (u8)getPokemonGender(pokemonPointer, context);
+    segment->language = (u8)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_LANGUAGE, NULL);
+    segment->metGame = (u8)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_MET_GAME, NULL);
+    segment->millimeters = millimeters;
+
+    return Arkeon_TVBroadcast_SaveSegmentData(
+        broadcast,
+        TV_PROGRAM_TYPE_RECORDS,
+        3,
+        segmentBytes,
+        saveData,
+        context,
+        timestamp,
+        setChecksum
+    );
+}
+
+void Arkeon_Pokeplatinum_TvBroadcastLayout(size_t *values)
+{
+    values[0] = sizeof(TVBroadcast);
+    values[1] = _Alignof(TVBroadcast);
+    values[2] = offsetof(TVBroadcast, unk_C4);
+    values[3] = sizeof(TVSegmentInstance);
+    values[4] = offsetof(TVSegmentInstance, segmentID);
+    values[5] = offsetof(TVSegmentInstance, timesPlayed);
+    values[6] = offsetof(TVSegmentInstance, timestamp);
+    values[7] = offsetof(TVSegmentInstance, segment);
+    values[8] = sizeof(TVSegment_PokemonSize);
+    values[9] = _Alignof(TVSegment_PokemonSize);
+    values[10] = offsetof(TVSegment_PokemonSize, species);
+    values[11] = offsetof(TVSegment_PokemonSize, gender);
+    values[12] = offsetof(TVSegment_PokemonSize, language);
+    values[13] = offsetof(TVSegment_PokemonSize, metGame);
+    values[14] = offsetof(TVSegment_PokemonSize, millimeters);
+}
+"#,
     );
 
     fs::create_dir_all(out_dir)
