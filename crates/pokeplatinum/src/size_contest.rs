@@ -256,6 +256,20 @@ pub enum PartySizeContestReaderError<E> {
     },
 }
 
+/// Erros ao resolver a página VarsFlags dentro de um SaveData nativo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeSaveDataPageError {
+    /// O pageInfo da página VarsFlags aponta para fora do buffer de SaveData.
+    InvalidVarsFlagsPageMetadata,
+    /// A página encontrada é menor que o layout VarsFlags da revisão upstream.
+    VarsFlagsPageTooShort {
+        /// Comprimento disponibilizado pelo SaveData.
+        actual: usize,
+        /// Comprimento mínimo exigido pelo layout upstream.
+        required: usize,
+    },
+}
+
 /// Ponte ABI com as funções nativas de SaveData, Party e Pokemon.
 #[allow(unsafe_code)]
 pub mod native_ffi {
@@ -264,9 +278,10 @@ pub mod native_ffi {
     use std::ptr::NonNull;
 
     use super::{
-        NativePartyApiError, SIZE_CONTEST_PARTY_MAX_CAPACITY, SizeContestPartyApi,
-        SizeContestPokemonField,
+        NativePartyApiError, NativeSaveDataPageError, SIZE_CONTEST_PARTY_MAX_CAPACITY,
+        SizeContestPartyApi, SizeContestPokemonField, VarsFlagsView,
     };
+    use crate::vars_flags::VarsFlagsViewError;
 
     /// Assinatura C de `SaveData_GetParty` na revisão upstream fixada.
     pub type SaveDataGetPartyFn = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
@@ -343,6 +358,8 @@ pub mod native_ffi {
         pub page_info_location_offset: usize,
         pub party_table_entry: usize,
         pub body_data_size: usize,
+        pub page_info_size_offset: usize,
+        pub vars_flags_table_entry: usize,
     }
 
     #[cfg(test)]
@@ -359,6 +376,11 @@ pub mod native_ffi {
 
     unsafe extern "C" {
         fn Arkeon_Pokeplatinum_PartyFunctions(functions: *mut UpstreamPartyFunctionTable);
+        fn Arkeon_Pokeplatinum_SaveDataGetVarsFlags(
+            save_data: *mut c_void,
+            page_out: *mut *mut c_void,
+            page_size_out: *mut usize,
+        ) -> i32;
     }
 
     #[cfg(test)]
@@ -374,8 +396,8 @@ pub mod native_ffi {
     /// Recupera o layout de SaveData e da entrada Party medido nos headers C upstream.
     #[cfg(test)]
     pub(super) fn upstream_save_data_layout() -> UpstreamSaveDataLayout {
-        let mut values = [0_usize; 8];
-        // SAFETY: o helper C escreve exatamente oito size_t no buffer fornecido.
+        let mut values = [0_usize; 10];
+        // SAFETY: o helper C escreve exatamente dez size_t no buffer fornecido.
         unsafe { Arkeon_Pokeplatinum_SaveDataLayout(values.as_mut_ptr()) };
         UpstreamSaveDataLayout {
             total_size: values[0],
@@ -386,6 +408,8 @@ pub mod native_ffi {
             page_info_location_offset: values[5],
             party_table_entry: values[6],
             body_data_size: values[7],
+            page_info_size_offset: values[8],
+            vars_flags_table_entry: values[9],
         }
     }
 
@@ -462,6 +486,7 @@ pub mod native_ffi {
     /// resolve o slot e consome o ponteiro dentro desta fronteira ABI.
     pub struct NativeSizeContestPartyApi<'a> {
         functions: SizeContestNativeFunctions,
+        save_data: NonNull<c_void>,
         party: NonNull<c_void>,
         _save_data_lifetime: PhantomData<&'a mut c_void>,
     }
@@ -481,12 +506,16 @@ pub mod native_ffi {
             save_data: SaveDataRef<'a>,
             functions: SizeContestNativeFunctions,
         ) -> Result<Self, NativePartyApiError> {
+            let save_data_pointer = save_data.pointer;
             // SAFETY: a validade e a exclusividade do ponteiro foram garantidas na criação de SaveDataRef e são mantidas durante 'a.
-            let party = unsafe { (functions.save_data_get_party)(save_data.pointer.as_ptr()) };
+            let party = unsafe {
+                (functions.save_data_get_party)(save_data_pointer.as_ptr())
+            };
             let party = NonNull::new(party).ok_or(NativePartyApiError::NullParty)?;
 
             Ok(Self {
                 functions,
+                save_data: save_data_pointer,
                 party,
                 _save_data_lifetime: PhantomData,
             })
