@@ -1592,7 +1592,6 @@ mod tests {
         assert_eq!(memory.allocated_bytes(), 0);
     }
 
-
     #[test]
     fn native_function_registry_resolves_only_the_current_resident_overlay() {
         use crate::overlay_dispatch::{
@@ -1828,8 +1827,6 @@ mod tests {
         assert_eq!(arm9.linker_name(), Some("alpha"));
         assert_eq!(arm7.linker_name(), None);
     }
-
-
 
     #[test]
     fn native_function_registry_rejects_wrong_linker_identity() {
