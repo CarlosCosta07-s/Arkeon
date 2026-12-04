@@ -38,8 +38,9 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Latch hospedeiro de flags IRQ em `arkeon-ds-services::irq`: sinalização, espera bloqueante por máscara, consumo opcional, consulta e limpeza, com testes concorrentes.
 - [x] Expor sinalização/espera de flags IRQ pelo `GameRuntime`, preservando máscaras fornecidas pelo adaptador e sem executar callbacks sob lock.
 - [x] Integrar o sinal de VBlank ao `FrameClock`: avançar o frame antes de sinalizar o latch e permitir espera que retorna o contador atualizado.
-- [x] Adicionar `arkeon-ds-services::rtc`: data/hora civil local derivada de timestamp Unix + offset fornecido pela plataforma, data fixa para testes, dia da semana, registradores BCD do DS e compactação de data para TV Records. Os testes foram adicionados; a validação CI e a ligação ao runtime ainda estão pendentes. Ver `docs/RTC_SERVICE.md`.
-- [ ] Ligar a atualização do offset UTC local aos adaptadores Windows/Linux/Android e fornecer o timestamp ao contexto `TvRecordsCallbacks` com vida útil segura.
+- [x] Adicionar `arkeon-ds-services::rtc`: data/hora civil local derivada de timestamp Unix + offset fornecido pela plataforma, data fixa para testes, dia da semana, registradores BCD do DS e compactação de data para TV Records. Ver `docs/RTC_SERVICE.md`.
+- [x] Integrar `HostRtcClock` ao caminho de TV Records em `arkeon-engine::tv_records`: avaliar a Party original e, somente quando superar o recorde, fornecer timestamp e callbacks de checksum por um contexto C local que vive durante a chamada síncrona. A ponte possui testes sintéticos; não representa uma sessão real de Platinum.
+- [ ] Ligar a atualização do offset UTC local aos adaptadores Windows/Linux/Android e construir os callbacks de checksum sobre o `SaveData` da sessão real.
 - [ ] Ponto de commit visual no VBlank (`signal_vblank_with_commit`): implementação e testes adicionados; validação CI ainda pendente.
 - [ ] Pacer DS em prazos absolutos e driver headless `step -> VBlank/commit -> render`: código e testes adicionados; falta validar CI e integrar o adaptador de tempo/espera da plataforma. O driver não substitui NitroMain/OS_WaitIrq no boot real de Platinum. Ver `docs/FRAME_EXECUTION.md`.
 - [ ] Ligar o evento real de VBlank do compositor/apresentador ao runtime e definir o ciclo de produtor/consumidor do loop original do jogo.
