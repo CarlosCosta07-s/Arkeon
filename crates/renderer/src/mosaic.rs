@@ -41,8 +41,13 @@ pub enum MosaicError {
 impl Display for MosaicError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EmptyTarget => formatter.write_str("alvo de mosaico precisa ter dimensões positivas"),
-            Self::InvalidSize { horizontal, vertical } => write!(
+            Self::EmptyTarget => {
+                formatter.write_str("alvo de mosaico precisa ter dimensões positivas")
+            }
+            Self::InvalidSize {
+                horizontal,
+                vertical,
+            } => write!(
                 formatter,
                 "tamanho de mosaico inválido: {horizontal}x{vertical}; esperado 1..=16"
             ),
@@ -50,8 +55,12 @@ impl Display for MosaicError {
                 formatter,
                 "buffer de mosaico com {actual} pixels; esperado {expected}"
             ),
-            Self::TargetSizeOverflow => formatter.write_str("dimensões do mosaico excedem o limite de memória"),
-            Self::AllocationFailed => formatter.write_str("não foi possível reservar o buffer de mosaico"),
+            Self::TargetSizeOverflow => {
+                formatter.write_str("dimensões do mosaico excedem o limite de memória")
+            }
+            Self::AllocationFailed => {
+                formatter.write_str("não foi possível reservar o buffer de mosaico")
+            }
         }
     }
 }
@@ -117,10 +126,7 @@ impl MosaicSize {
     /// Retorna o primeiro pixel da célula que contém a coordenada de tela.
     #[must_use]
     pub const fn source_position(self, x: u32, y: u32) -> (u32, u32) {
-        (
-            x - x % self.horizontal as u32,
-            y - y % self.vertical as u32,
-        )
+        (x - x % self.horizontal as u32, y - y % self.vertical as u32)
     }
 
     /// Aplica a grade ao buffer indexado, preservando transparência e banco.
