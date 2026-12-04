@@ -1,8 +1,8 @@
 //! Mixer estéreo host para vozes SDAT PCM e PSG.
 //!
-//! Os controles recebidos são valores normalizados do host. A conversão dos
-//! bytes de volume/pan/ADSR Nitro para esses controles permanece separada e
-//! não é inferida aqui sem uma tabela de compatibilidade validada.
+//! O pan usa a curva linear centralizada em 64 do perfil de compatibilidade
+//! DS: o centro preserva o nível nos dois canais e os extremos deslocam a voz.
+//! A conversão do volume e dos bytes ADSR Nitro pertence à camada SDAT.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -57,6 +57,8 @@ impl Error for SdatMixerError {}
 pub struct SdatMixParameters {
     gain: f64,
     pan: u8,
+    left_gain: f64,
+    right_gain: f64,
 }
 
 impl SdatMixParameters {
@@ -75,7 +77,10 @@ impl SdatMixParameters {
         if pan > 127 {
             return Err(SdatMixerError::PanOutOfRange(pan));
         }
-        Ok(Self { gain, pan })
+        let pan_offset = (f64::from(pan) - 64.0) / 64.0;
+        let left_gain = (1.0 - pan_offset).clamp(0.0, 1.0);
+        let right_gain = (1.0 + pan_offset).clamp(0.0, 1.0);
+        Ok(Self { gain, pan, left_gain, right_gain })
     }
 
     /// Ganho linear validado.
@@ -88,6 +93,18 @@ impl SdatMixParameters {
     #[must_use]
     pub const fn pan(self) -> u8 {
         self.pan
+    }
+
+    /// Ganho do canal esquerdo derivado do pan centralizado.
+    #[must_use]
+    pub const fn left_gain(self) -> f64 {
+        self.left_gain
+    }
+
+    /// Ganho do canal direito derivado do pan centralizado.
+    #[must_use]
+    pub const fn right_gain(self) -> f64 {
+        self.right_gain
     }
 }
 
@@ -294,9 +311,8 @@ impl<'a> SdatStereoMixer<'a> {
                 }
                 let sample = mono[0] * voice.parameters.gain * envelope_gain;
                 if sample != 0.0 {
-                    let pan = f64::from(voice.parameters.pan) / 127.0;
-                    left += sample * (1.0 - pan);
-                    right += sample * pan;
+                    left += sample * voice.parameters.left_gain;
+                    right += sample * voice.parameters.right_gain;
                 }
             }
 
@@ -339,7 +355,7 @@ mod tests {
             .unwrap();
         let mut right_output = [0.0; 2];
         right.render(&mut right_output).unwrap();
-        assert_eq!(right_output, [0.0, -32_767.0]);
+        assert_eq!(right_output, [-32_767.0 / 64.0, -32_767.0]);
     }
 
     #[test]
@@ -439,5 +455,37 @@ mod tests {
         let mut output = [0.0; 2];
         mixer.render(&mut output).unwrap();
         assert_eq!(output, [-32_768.0, 0.0]);
+    }
+}
+
+#[cfg(test)]
+mod centered_pan_tests {
+    use super::*;
+    use crate::PsgSquareVoice;
+
+    #[test]
+    fn center_pan_preserves_full_level_on_both_channels() {
+        let parameters = SdatMixParameters::new(1.0, 64).unwrap();
+        assert_eq!(parameters.left_gain(), 1.0);
+        assert_eq!(parameters.right_gain(), 1.0);
+
+        let source = SdatAudioVoice::Square(
+            PsgSquareVoice::new(32_768, 440.0 * 8.0, 7).unwrap(),
+        );
+        let mut mixer = SdatStereoMixer::new();
+        mixer.push_voice(source, parameters).unwrap();
+        let mut output = [0.0; 2];
+        mixer.render(&mut output).unwrap();
+        assert_eq!(output, [-32_767.0, -32_767.0]);
+    }
+
+    #[test]
+    fn pan_extremes_follow_centered_hardware_curve() {
+        let left = SdatMixParameters::new(1.0, 0).unwrap();
+        let center = SdatMixParameters::new(1.0, 64).unwrap();
+        let right = SdatMixParameters::new(1.0, 127).unwrap();
+        assert_eq!((left.left_gain(), left.right_gain()), (1.0, 0.0));
+        assert_eq!((center.left_gain(), center.right_gain()), (1.0, 1.0));
+        assert_eq!((right.left_gain(), right.right_gain()), (1.0 / 64.0, 1.0));
     }
 }
