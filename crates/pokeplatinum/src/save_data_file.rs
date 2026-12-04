@@ -1601,7 +1601,10 @@ mod tests {
             load_save_extra_copies(&invalid_primary, &valid_backup, 40, 2).expect("recuperação");
         assert_eq!(recovered.report.result, SaveExtraLoadResult::Ok);
         assert_eq!(recovered.report.selected_copy, Some(SaveCopyId::Backup));
-        assert_eq!(recovered.payload.as_deref(), Some(backup_payload.as_slice()));
+        assert_eq!(
+            recovered.payload.as_deref(),
+            Some(backup_payload.as_slice())
+        );
 
         let wrapped_primary =
             SaveCheckFooter::seal(&primary_payload, u32::MAX, 2).expect("footer wrap primário");
