@@ -615,6 +615,77 @@ fn write_size_contest_pokemon_data_params(
         generated,
     )
     .map_err(|error| format!("não foi possível gerar parâmetros PokemonDataParam: {error}"))?;
+
+    let mut c_header = String::from(
+        "/* Gerado do upstream fixado; não editar manualmente. */\\n#ifndef ARKEON_GENERATED_POKEMON_DATA_PARAMS_H\\n#define ARKEON_GENERATED_POKEMON_DATA_PARAMS_H\\nenum PokemonDataParam {\\n",
+    );
+    for (name, value) in &values {
+        if *value > i32::MAX as u32 {
+            return Err(format!("{name} não cabe em enum C int"));
+        }
+        c_header.push_str(&format!("    {name} = {value},\\n"));
+    }
+    c_header.push_str("};\\n#endif\\n");
+    let generated_dir = out_dir.join("generated");
+    fs::create_dir_all(&generated_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", generated_dir.display()))?;
+    fs::write(generated_dir.join("pokemon_data_params.h"), c_header)
+        .map_err(|error| format!("não foi possível gerar enum C PokemonDataParam: {error}"))?;
+    Ok(())
+}
+
+fn write_seal_id_header(seals_path: &Path, out_dir: &Path) -> Result<(), String> {
+    let source = fs::read_to_string(seals_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", seals_path.display()))?;
+    if source.len() > 1024 * 1024 {
+        return Err("seals.txt excede o limite de tamanho".to_owned());
+    }
+
+    let mut next_value = 0_u32;
+    let mut seal_id_max = None;
+    let mut names = BTreeSet::new();
+    let identifiers: Vec<_> = source
+        .lines()
+        .enumerate()
+        .filter_map(|(line_index, raw_line)| {
+            let name = raw_line.split('#').next().unwrap_or("").trim();
+            (!name.is_empty()).then_some((line_index + 1, name))
+        })
+        .collect();
+
+    for (position, (line_number, name)) in identifiers.iter().enumerate() {
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+        {
+            return Err(format!("identificador inválido em seals.txt na linha {line_number}"));
+        }
+        if !names.insert((*name).to_owned()) {
+            return Err(format!("identificador duplicado {name} em seals.txt"));
+        }
+        if *name == "SEAL_ID_MAX" {
+            if position + 1 != identifiers.len() {
+                return Err("SEAL_ID_MAX deve ser o último identificador em seals.txt".to_owned());
+            }
+            seal_id_max = Some(next_value);
+            break;
+        }
+        next_value = next_value
+            .checked_add(1)
+            .ok_or_else(|| "enum SealID excede u32".to_owned())?;
+    }
+
+    let seal_id_max =
+        seal_id_max.ok_or_else(|| "SEAL_ID_MAX ausente em seals.txt".to_owned())?;
+    let generated = format!(
+        "/* Gerado do upstream fixado; não editar manualmente. */\\n#ifndef ARKEON_GENERATED_SEALS_H\\n#define ARKEON_GENERATED_SEALS_H\\nenum {{ SEAL_ID_MAX = {seal_id_max} }};\\n#endif\\n"
+    );
+    let generated_dir = out_dir.join("generated");
+    fs::create_dir_all(&generated_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", generated_dir.display()))?;
+    fs::write(generated_dir.join("seals.h"), generated)
+        .map_err(|error| format!("não foi possível gerar enum C de seals: {error}"))?;
     Ok(())
 }
 
@@ -630,12 +701,22 @@ fn main() {
     let upstream_paths = [
         upstream_root.join("generated/vars_flags.txt"),
         upstream_root.join("generated/pokemon_data_params.txt"),
+        upstream_root.join("generated/seals.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
         upstream_include_dir.join("system_vars.h"),
         upstream_include_dir.join("constants/savedata/vars_flags.h"),
         upstream_source_dir.join("coins.c"),
+        upstream_source_dir.join("party.c"),
+        upstream_include_dir.join("party.h"),
+        upstream_include_dir.join("struct_defs/pokemon.h"),
+        upstream_include_dir.join("struct_defs/seal_case.h"),
+        upstream_include_dir.join("constants/pokemon.h"),
+        upstream_include_dir.join("constants/moves.h"),
+        upstream_include_dir.join("constants/ball_capsule.h"),
+        upstream_include_dir.join("mail.h"),
+        upstream_include_dir.join("easy_chat_sentence.h"),
         upstream_include_dir.join("coins.h"),
         upstream_include_dir.join("save_player.h"),
         upstream_include_dir.join("game_options.h"),
@@ -707,8 +788,12 @@ fn main() {
         &out_dir,
     )
     .unwrap_or_else(|error| panic!("parâmetros PokemonDataParam não puderam ser gerados: {error}"));
+    write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
+        .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
 
     println!("cargo:rerun-if-changed=src/coins_upstream.c");
+    println!("cargo:rerun-if-changed=src/party_upstream.c");
+    println!("cargo:rerun-if-changed={}", upstream_source_dir.join("party.c").display());
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
     println!("cargo:rerun-if-changed=src/save_data_layout.c");
     println!("cargo:rerun-if-changed=src/nitro_fs_host_layout_probe.c");
@@ -718,15 +803,19 @@ fn main() {
 
     cc::Build::new()
         .file("src/coins_upstream.c")
+        .file("src/party_upstream.c")
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
         .include("shims")
+        .include(&out_dir)
         .include(upstream_include_dir)
         .include(upstream_source_dir)
         .std("c11")
         .warnings(true)
         .extra_warnings(true)
         .flag_if_supported("-Werror")
+        .flag_if_supported("-ffunction-sections")
+        .flag_if_supported("-fdata-sections")
         .compile("arkeon_pokeplatinum");
 }
