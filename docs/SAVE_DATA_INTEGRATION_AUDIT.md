@@ -71,7 +71,12 @@ O módulo `arkeon_pokeplatinum::pokedex_height` agora fornece `PokedexHeightTabl
 
 `evaluate_size_contest_from_pokedex_member_zero` compõe essa leitura com os atributos do Pokémon e o recorde lido por `VarsFlagsView`. Portanto, o chamador pode fornecer o membro extraído pelo leitor NARC e a página VarsFlags já isolada pelo leitor de SaveData para executar a comparação do concurso.
 
-**Limite importante:** esta API não abre o NARC, não identifica a entrada de arquivo do NARC dentro da ROM e não extrai automaticamente o membro 0. Também não chama `Pokemon_GetValue` nem busca o Pokémon na Party; personalidade e IVs continuam sendo fornecidos explicitamente pelo chamador. A leitura da tabela é validada e testável, mas a integração do runtime com NARC/Party ainda é pendente.
+**Limite importante:** esta API não abre o NARC, não identifica a entrada de arquivo do NARC dentro da ROM e não extrai automaticamente o membro 0. Personalidade e IVs ainda precisam ser fornecidos por uma implementação de runtime.
+
+O contrato `SizeContestPokemonReader` já define a fronteira por slot da Party. A implementação concreta deverá usar `Party_GetPokemonBySlotIndex` para resolver o slot e `Pokemon_GetValue` para obter espécie, personalidade e IVs. No código upstream, `Pokemon_GetValue` abre e fecha o contexto de descriptografia internamente; a nova interface evita exigir acesso direto à estrutura cifrada ou offsets manuais. Os helpers `evaluate_size_contest_for_party_slot` e `update_size_contest_record_for_party_slot` compõem esse leitor com a tabela da Pokédex e a página VarsFlags.
+
+**Ainda pendente:** não existe uma implementação concreta de `SizeContestPokemonReader` ligada às funções originais do runtime. A interface e os testes usam leitores sintéticos; a chamada real de Party/Pokemon_GetValue e a extração de membro NARC permanecem tarefas de integração.
+
 
 ## Página VarsFlags e recorde do concurso de tamanho
 
