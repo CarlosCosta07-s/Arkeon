@@ -47,6 +47,20 @@ O importador `OverlayFunctionManifest::parse` estabelece o formato `ARKEON_OVERL
 
 A presença dos símbolos também pode ser conferida com `OverlayHostSymbolTable::parse_posix_nm` e `OverlayFunctionManifest::verify_host_symbols`. O primeiro importa a saída POSIX de `nm` ou `llvm-nm` (nome, tipo, valor e tamanho opcional); o segundo exige que cada nome do manifesto esteja definido com tipo `T`, indicando código/texto. Registros malformados, nomes duplicados, símbolos ausentes e símbolos de dados são recusados. Essa checagem não prova assinatura, convenção de chamada, layout de argumentos, retorno, semântica ou compatibilidade ABI, e ainda não está ligada automaticamente ao build do jogo porque os módulos Platinum correspondentes não foram compilados para host.
 
+A ferramenta `arkeon-overlay-audit` integra essas etapas em uma única execução. Ela recebe, nessa ordem, o mapa de IDs, o manifesto de funções e o inventário POSIX extraído do artefato host. O catálogo ARM9 fixado é carregado do próprio crate, e a ferramenta confere a proveniência completa, a cobertura do mapa, as associações do manifesto e a presença de cada símbolo como código global. Os arquivos são lidos com limites de tamanho antes da análise.
+
+Exemplo para um artefato que já contenha as funções nativas portadas:
+
+```sh
+nm --extern-only --defined-only --format=posix caminho/do/artefato-host > host-symbols.nm
+cargo run -p arkeon-engine --bin arkeon-overlay-audit -- \
+  overlay-id-map.tsv overlay-function-manifest.tsv host-symbols.nm
+```
+
+O `llvm-nm` da toolchain LLVM pode ser usado no lugar de `nm` quando produzir o mesmo formato POSIX aceito pelo parser. A ferramenta retorna código de saída diferente de zero para entradas ausentes, incompatíveis ou malformadas. Os testes da ferramenta constroem mapas e manifestos temporários a partir do catálogo fixado; eles não são dados reais de Platinum. Ainda não há um mapa de IDs nem um manifesto de funções real extraído do link do jogo, então a auditoria só poderá validar um build real depois que esses artefatos e os módulos correspondentes existirem.
+
+
+
 O registro ainda não guarda ponteiros de função nem chama o símbolo do host. host_symbol é o nome esperado do link nativo, para permitir que uma etapa futura valide o símbolo real e implemente um trampoline com assinatura/ABI conhecida. Chamadas com assinatura desconhecida não são convertidas em fn() genérico. Também não há execução de bytes ARM, alteração de permissões de memória ou conversão de endereço guest em ponteiro do host. Os nomes host usados nos testes são fixtures sintéticas; ainda não existe um manifesto de entradas de função real gerado pelo link de Platinum nem uma checagem de que esses símbolos já existem no executável.
 
 ## Limites explícitos
