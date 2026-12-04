@@ -36,6 +36,9 @@ printf '%s\n' \
     '/generated/pokemon_stats.txt' \
     '/generated/pokemon_types.txt' \
     '/generated/species_data_params.txt' \
+    '/generated/move_attributes.txt' \
+    '/generated/move_classes.txt' \
+    '/generated/moves.txt' \
     '/src/vars_flags.c' \
     '/src/system_vars.c' \
     '/include/coins.h' \
@@ -88,6 +91,9 @@ for path in \
     generated/pokemon_stats.txt \
     generated/pokemon_types.txt \
     generated/species_data_params.txt \
+    generated/move_attributes.txt \
+    generated/move_classes.txt \
+    generated/moves.txt \
     src/vars_flags.c \
     src/system_vars.c \
     include/coins.h \
