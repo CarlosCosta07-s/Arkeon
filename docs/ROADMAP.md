@@ -130,14 +130,17 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [ ] Camada de memória/registradores necessária aos módulos integrados.
 - [x] Renderer 2D, parte 1 (`crates/renderer`): conversão BGR555→RGBA e camada BG em modo texto (4/8 bpp, 4 tamanhos de mapa, espelhamento, banco de paleta, rolagem com wrap, erro explícito para tile ausente).
 - [x] Renderer 2D, parte 2: sprites OBJ da OAM (formas/tamanhos, Y com wrap, X com sinal, 4/8 bpp, espelhos, mapeamento 1D/2D, prioridade e empate por índice) e compositor por prioridade com cor de fundo (`obj`, `compose`). Sprites afins, modos especiais e mosaico retornam erro explícito.
-- [ ] Renderer 2D, parte 3: BG afim e bitmap, sprites afins, janelas, mosaico, mistura alfa/brilho e paletas estendidas; camadas separadas para o modo Remaster.
+- [x] Renderer 2D, parte 3a: operações BGR555 de alpha blend, brighten e darken, coeficientes 0..16, máscaras de primeiro/segundo alvo e composição com a segunda camada visível.
+- [ ] Renderer 2D, parte 3b: BG afim e bitmap, sprites afins, janelas, mosaico, paletas estendidas e camadas separadas/integradas ao modo Remaster.
 - [x] Primitivas de construção de matrizes fixas 2x2/3x3/4x3/4x4: identidade, rotações, escala e conversão de layout, com proveniência e testes de contrato.
-- [ ] Caminho 3D completo, geometria, câmeras, modelos e texturas.
+- [x] Renderer 3D, estágio 1: matrizes 4x4 fx32, transformação de posição, projeção homogênea inicial e rasterização de triângulos por software com interpolação RGBA e depth buffer.
+- [ ] Caminho 3D completo: comandos/display lists GX, clipping de volume, NSBMD/NSBTX, texturas, câmeras, iluminação, fog, edge marking, sincronização e backend GPU.
 - [x] Matemática de layout de telas (dual, uma tela e receitas unificadas) e mapeamento janela→toque em `arkeon_engine::display_layout`; veja `docs/ONE_SCREEN_MODE.md`.
 - [x] Canvas widescreen, alargamento horizontal do 3D e escala inteira da interface (matemática) para o modo Remaster.
 - [ ] Apresentação real das telas (depende do compositor 2D) e fallback por cena.
 - [ ] Modo uma tela Remaster: receitas por cena de Platinum, interface refeita e batalhas no mapa real (veja `docs/ONE_SCREEN_MODE.md`).
-- [ ] Serviços de áudio e reprodução dos formatos utilizados pelo jogo.
+- [x] Base do mixer host PCM/PSG: vozes incrementais, pan centralizado, envelope ADSR configurável, soma estéreo e saturação PCM16; parâmetros Nitro agora têm conversão de perfil para frames.
+- [ ] Áudio integrado: completar interpretador SSEQ, mapear bancos MIDI, arbitragem dos 16 canais, SSAR/STRM, conectar linha do tempo às vozes e entregar buffers a dispositivos Windows/Linux/Android.
 - [ ] Primeiro boot visual, com captura e logs reproduzíveis.
 
 ## Fase 5 — Progressão funcional
