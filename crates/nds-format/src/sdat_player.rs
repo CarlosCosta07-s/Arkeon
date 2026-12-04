@@ -410,7 +410,10 @@ impl<'a> SdatSequencePlayer<'a> {
     /// Quantidade de slots físicos ocupados, incluindo vozes em release.
     #[must_use]
     pub fn occupied_channel_count(&self) -> usize {
-        self.channels.iter().filter(|handle| handle.is_some()).count()
+        self.channels
+            .iter()
+            .filter(|handle| handle.is_some())
+            .count()
     }
 
     /// Máscara de 16 bits dos canais físicos ocupados.
