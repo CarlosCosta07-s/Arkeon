@@ -1878,7 +1878,9 @@ mod tests {
     #[allow(unsafe_code)]
     fn linked_upstream_savedata_party_and_boxpokemon_functions_read_encrypted_fields() {
         use super::SizeContestPartyApi;
-        use super::native_ffi::{NativeSizeContestPartyApi, SaveDataRef, SizeContestNativeFunctions};
+        use super::native_ffi::{
+            NativeSizeContestPartyApi, SaveDataRef, SizeContestNativeFunctions,
+        };
 
         unsafe extern "C" {
             fn Arkeon_Pokeplatinum_InitializeSizeContestPokemon(
@@ -1893,13 +1895,19 @@ mod tests {
         assert!(save_layout.body_data_offset < save_layout.total_size);
         assert!(save_layout.page_info_offset < save_layout.total_size);
         assert!(save_layout.page_info_size > 0);
-        assert!(save_layout.page_info_location_offset + std::mem::size_of::<u32>() <= save_layout.page_info_size);
+        assert!(
+            save_layout.page_info_location_offset + std::mem::size_of::<u32>()
+                <= save_layout.page_info_size
+        );
 
         let party_layout = super::native_ffi::upstream_party_layout();
         assert!(party_layout.size > 0);
         assert!(party_layout.alignment.is_power_of_two());
         assert_eq!(party_layout.capacity_offset + std::mem::size_of::<i32>(), 4);
-        assert_eq!(party_layout.current_count_offset + std::mem::size_of::<i32>(), 8);
+        assert_eq!(
+            party_layout.current_count_offset + std::mem::size_of::<i32>(),
+            8
+        );
         assert!(party_layout.pokemon_offset < party_layout.size);
         assert!(party_layout.pokemon_size > 0);
         assert!(party_layout.pokemon_alignment.is_power_of_two());
@@ -1915,10 +1923,7 @@ mod tests {
         let party_bytes = unsafe { save_bytes.add(save_layout.body_data_offset) };
         // A pageInfo aponta para o início da área body.data nesta fixture sintética.
         unsafe {
-            save_bytes
-                .add(party_location_field)
-                .cast::<u32>()
-                .write(0);
+            save_bytes.add(party_location_field).cast::<u32>().write(0);
             party_bytes
                 .add(party_layout.capacity_offset)
                 .cast::<i32>()
