@@ -38,7 +38,7 @@ struct AuditReport {
 fn main() -> ExitCode {
     let args: Vec<PathBuf> = env::args_os().skip(1).map(PathBuf::from).collect();
 
-    if args.len() == 1 && args[0].as_os_str() == "--help" {
+    if args.len() == 1 && args[0].as_os_str().to_str() == Some("--help") {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
