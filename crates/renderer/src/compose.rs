@@ -20,6 +20,15 @@ pub struct BgInput<'a> {
     pub priority: u8,
 }
 
+/// Par de paletas usadas pelo compositor para BG indexado e OBJ indexado.
+#[derive(Debug, Clone, Copy)]
+pub struct ComposePalettes<'a> {
+    /// Paleta BG em BGR555 (mínimo de 256 entradas).
+    pub background: &'a [u16],
+    /// Paleta OBJ em BGR555 (mínimo de 256 entradas).
+    pub objects: &'a [u16],
+}
+
 /// Camada BG já rasterizada em RGBA8, por exemplo um bitmap direct-color affine.
 ///
 /// `bg_index` é o número real BG0..BG3. Diferentemente de `BgInput`, que
@@ -156,7 +165,7 @@ pub fn compose_rgba_with_rasters(
     {
         return Err(ComposeError::LayerSizeMismatch);
     }
-    if bg_palette.len() < 256 || obj_palette.len() < 256 {
+    if palettes.background.len() < 256 || palettes.objects.len() < 256 {
         return Err(ComposeError::PaletteTooSmall);
     }
     if bgs.iter().any(|bg| bg.priority > 3)
@@ -246,8 +255,7 @@ pub fn compose_rgba_with_rasters_and_effects(
     bgs: &[BgInput<'_>],
     rgba_bgs: &[RgbaBgInput<'_>],
     objs: Option<&[ObjPixel]>,
-    bg_palette: &[u16],
-    obj_palette: &[u16],
+    palettes: ComposePalettes<'_>,
     effects: crate::color_effects::ColorEffectConfig,
 ) -> Result<Vec<[u8; 4]>, ComposeError> {
     use crate::color_effects::{
@@ -310,7 +318,7 @@ pub fn compose_rgba_with_rasters_and_effects(
                 let sprite = layer[position];
                 if sprite.pixel.is_opaque() && sprite.priority == priority {
                     candidates[candidate_count] =
-                        (obj_palette[palette_slot(sprite.pixel)], TARGET_OBJ);
+                        (palettes.objects[palette_slot(sprite.pixel)], TARGET_OBJ);
                     candidate_count += 1;
                 }
             }
@@ -321,7 +329,7 @@ pub fn compose_rgba_with_rasters_and_effects(
                     let pixel = bg.pixels[position];
                     if bg.priority == priority && pixel.is_opaque() {
                         candidates[candidate_count] =
-                            (bg_palette[palette_slot(pixel)], bg_targets[bg_index]);
+                            (palettes.background[palette_slot(pixel)], bg_targets[bg_index]);
                         candidate_count += 1;
                     }
                     continue;
@@ -341,7 +349,7 @@ pub fn compose_rgba_with_rasters_and_effects(
             }
         }
 
-        candidates[candidate_count] = (bg_palette[0], TARGET_BACKDROP);
+        candidates[candidate_count] = (palettes.background[0], TARGET_BACKDROP);
         candidate_count += 1;
         let (first, first_target) = candidates[0];
         let (second, second_target) = candidates[1.min(candidate_count - 1)];
@@ -619,8 +627,10 @@ mod tests {
                 bg_index: 2,
             }],
             None,
-            &bg_palette,
-            &obj_palette,
+            ComposePalettes {
+                background: &bg_palette,
+                objects: &obj_palette,
+            },
             effect,
         )
         .unwrap();
@@ -645,8 +655,10 @@ mod tests {
             &[],
             &layer,
             None,
-            &bg_palette,
-            &obj_palette,
+            ComposePalettes {
+                background: &bg_palette,
+                objects: &obj_palette,
+            },
             ColorEffectConfig::new(ColorEffectMode::Brighten { evy: 16 }, TARGET_BG1, 0).unwrap(),
         )
         .unwrap();
@@ -658,8 +670,10 @@ mod tests {
             &[],
             &layer,
             None,
-            &bg_palette,
-            &obj_palette,
+            ComposePalettes {
+                background: &bg_palette,
+                objects: &obj_palette,
+            },
             ColorEffectConfig::new(ColorEffectMode::Darken { evy: 16 }, TARGET_BG1, 0).unwrap(),
         )
         .unwrap();
