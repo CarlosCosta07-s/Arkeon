@@ -99,9 +99,7 @@ unsafe extern "C" fn validate_checksum_callback(
     // SAFETY: o contexto local permanece vivo até a chamada C síncrona retornar.
     let checksum = unsafe { context.as_ref().checksum };
     // SAFETY: os argumentos são encaminhados sem alteração ao callback fornecido pelo host.
-    unsafe {
-        (checksum.validate_checksum)(save_data, entry, checksum.context.as_ptr())
-    }
+    unsafe { (checksum.validate_checksum)(save_data, entry, checksum.context.as_ptr()) }
 }
 
 unsafe extern "C" fn set_checksum_callback(
@@ -156,11 +154,7 @@ pub fn evaluate_native_size_contest_and_save_tv_if_larger_with_host_rtc(
         };
         Some(
             native_api
-                .save_records_pokemon_size(
-                    party_slot,
-                    evaluation.candidate_millimeters,
-                    callbacks,
-                )
+                .save_records_pokemon_size(party_slot, evaluation.candidate_millimeters, callbacks)
                 .map_err(TvRecordsRuntimeError::Save)?,
         )
     } else {
