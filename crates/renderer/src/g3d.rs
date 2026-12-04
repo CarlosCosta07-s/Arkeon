@@ -85,7 +85,11 @@ impl G3dMatrix4 {
     /// Retorna uma linha da matriz, ou None quando o índice não existe.
     #[must_use]
     pub const fn row(self, index: usize) -> Option<[i32; 4]> {
-        if index < 4 { Some(self.rows[index]) } else { None }
+        if index < 4 {
+            Some(self.rows[index])
+        } else {
+            None
+        }
     }
 
     /// Multiplica duas matrizes com acumulação larga e resultado fx32.
@@ -114,8 +118,8 @@ impl G3dMatrix4 {
             for (column, value) in input.iter().enumerate() {
                 accumulator += i128::from(self.rows[row_index][column]) * i128::from(*value);
             }
-            *result = i32::try_from(accumulator >> FX32_SHIFT)
-                .map_err(|_| G3dError::MatrixOverflow)?;
+            *result =
+                i32::try_from(accumulator >> FX32_SHIFT).map_err(|_| G3dError::MatrixOverflow)?;
         }
         Ok(output)
     }
@@ -139,13 +143,11 @@ impl G3dMatrix4 {
         let ndc_x = (i128::from(clip[0]) << FX32_SHIFT) / w;
         let ndc_y = (i128::from(clip[1]) << FX32_SHIFT) / w;
         let ndc_z = (i128::from(clip[2]) << FX32_SHIFT) / w;
-        let x_q4 = ((ndc_x + i128::from(FX32_ONE)) * i128::from(width) * 8)
-            / i128::from(FX32_ONE);
-        let y_q4 = ((i128::from(FX32_ONE) - ndc_y) * i128::from(height) * 8)
-            / i128::from(FX32_ONE);
+        let x_q4 = ((ndc_x + i128::from(FX32_ONE)) * i128::from(width) * 8) / i128::from(FX32_ONE);
+        let y_q4 = ((i128::from(FX32_ONE) - ndc_y) * i128::from(height) * 8) / i128::from(FX32_ONE);
         let z = ndc_z.clamp(-i128::from(FX32_ONE), i128::from(FX32_ONE));
-        let depth = ((z + i128::from(FX32_ONE)) * i128::from(u32::MAX))
-            / (i128::from(FX32_ONE) * 2);
+        let depth =
+            ((z + i128::from(FX32_ONE)) * i128::from(u32::MAX)) / (i128::from(FX32_ONE) * 2);
         Ok(G3dScreenVertex {
             x_q4: i32::try_from(x_q4).map_err(|_| G3dError::ScreenCoordinateOverflow)?,
             y_q4: i32::try_from(y_q4).map_err(|_| G3dError::ScreenCoordinateOverflow)?,
@@ -205,28 +207,45 @@ impl G3dFrameBuffer {
             .ok_or(G3dError::TargetSizeOverflow)?;
         let mut color = Vec::new();
         let mut depth = Vec::new();
-        color.try_reserve_exact(count).map_err(|_| G3dError::AllocationFailed)?;
-        depth.try_reserve_exact(count).map_err(|_| G3dError::AllocationFailed)?;
+        color
+            .try_reserve_exact(count)
+            .map_err(|_| G3dError::AllocationFailed)?;
+        depth
+            .try_reserve_exact(count)
+            .map_err(|_| G3dError::AllocationFailed)?;
         color.resize(count, [0, 0, 0, 0]);
         depth.resize(count, u32::MAX);
-        Ok(Self { width, height, color, depth })
+        Ok(Self {
+            width,
+            height,
+            color,
+            depth,
+        })
     }
 
     /// Largura em pixels.
     #[must_use]
-    pub const fn width(&self) -> u32 { self.width }
+    pub const fn width(&self) -> u32 {
+        self.width
+    }
 
     /// Altura em pixels.
     #[must_use]
-    pub const fn height(&self) -> u32 { self.height }
+    pub const fn height(&self) -> u32 {
+        self.height
+    }
 
     /// Pixels RGBA8 em ordem de linha.
     #[must_use]
-    pub fn color(&self) -> &[[u8; 4]] { &self.color }
+    pub fn color(&self) -> &[[u8; 4]] {
+        &self.color
+    }
 
     /// Profundidade de cada pixel em ordem de linha.
     #[must_use]
-    pub fn depth(&self) -> &[u32] { &self.depth }
+    pub fn depth(&self) -> &[u32] {
+        &self.depth
+    }
 
     /// Limpa cor e profundidade.
     pub fn clear(&mut self, color: [u8; 4], depth: u32) {
@@ -253,10 +272,26 @@ impl G3dFrameBuffer {
             area = -area;
         }
 
-        let min_x = a.x_q4.min(b.x_q4).min(c.x_q4).div_euclid(G3D_SUBPIXEL_SCALE);
-        let max_x = a.x_q4.max(b.x_q4).max(c.x_q4).div_euclid(G3D_SUBPIXEL_SCALE);
-        let min_y = a.y_q4.min(b.y_q4).min(c.y_q4).div_euclid(G3D_SUBPIXEL_SCALE);
-        let max_y = a.y_q4.max(b.y_q4).max(c.y_q4).div_euclid(G3D_SUBPIXEL_SCALE);
+        let min_x = a
+            .x_q4
+            .min(b.x_q4)
+            .min(c.x_q4)
+            .div_euclid(G3D_SUBPIXEL_SCALE);
+        let max_x = a
+            .x_q4
+            .max(b.x_q4)
+            .max(c.x_q4)
+            .div_euclid(G3D_SUBPIXEL_SCALE);
+        let min_y = a
+            .y_q4
+            .min(b.y_q4)
+            .min(c.y_q4)
+            .div_euclid(G3D_SUBPIXEL_SCALE);
+        let max_y = a
+            .y_q4
+            .max(b.y_q4)
+            .max(c.y_q4)
+            .div_euclid(G3D_SUBPIXEL_SCALE);
         let min_x = min_x.max(0).min(self.width as i32 - 1);
         let max_x = max_x.max(0).min(self.width as i32 - 1);
         let min_y = min_y.max(0).min(self.height as i32 - 1);
@@ -285,7 +320,13 @@ impl G3dFrameBuffer {
                 self.depth[index] = z;
                 for channel in 0..4 {
                     self.color[index][channel] = interpolate_u8(
-                        w0, a.color[channel], w1, b.color[channel], w2, c.color[channel], area,
+                        w0,
+                        a.color[channel],
+                        w1,
+                        b.color[channel],
+                        w2,
+                        c.color[channel],
+                        area,
                     );
                 }
                 written += 1;
@@ -296,22 +337,16 @@ impl G3dFrameBuffer {
 }
 
 fn orient(a: G3dScreenVertex, b: G3dScreenVertex, x: i32, y: i32) -> i128 {
-    (i128::from(b.x_q4) - i128::from(a.x_q4))
-        * (i128::from(y) - i128::from(a.y_q4))
-        - (i128::from(b.y_q4) - i128::from(a.y_q4))
-        * (i128::from(x) - i128::from(a.x_q4))
+    (i128::from(b.x_q4) - i128::from(a.x_q4)) * (i128::from(y) - i128::from(a.y_q4))
+        - (i128::from(b.y_q4) - i128::from(a.y_q4)) * (i128::from(x) - i128::from(a.x_q4))
 }
 
-fn interpolate_u32(
-    w0: i128, v0: u32, w1: i128, v1: u32, w2: i128, v2: u32, area: i128,
-) -> u32 {
+fn interpolate_u32(w0: i128, v0: u32, w1: i128, v1: u32, w2: i128, v2: u32, area: i128) -> u32 {
     let value = (w0 * i128::from(v0) + w1 * i128::from(v1) + w2 * i128::from(v2)) / area;
     value.clamp(0, i128::from(u32::MAX)) as u32
 }
 
-fn interpolate_u8(
-    w0: i128, v0: u8, w1: i128, v1: u8, w2: i128, v2: u8, area: i128,
-) -> u8 {
+fn interpolate_u8(w0: i128, v0: u8, w1: i128, v1: u8, w2: i128, v2: u8, area: i128) -> u8 {
     let value = (w0 * i128::from(v0) + w1 * i128::from(v1) + w2 * i128::from(v2)) / area;
     value.clamp(0, 255) as u8
 }
@@ -331,8 +366,7 @@ mod tests {
             Ok([position[0], position[1], position[2], FX32_ONE])
         );
         assert_eq!(
-            G3dMatrix4::translation(FX32_ONE, 2 * FX32_ONE, 0)
-                .transform_position(position),
+            G3dMatrix4::translation(FX32_ONE, 2 * FX32_ONE, 0).transform_position(position),
             Ok([13 * FX32_ONE, -FX32_ONE, 7 * FX32_ONE, FX32_ONE])
         );
     }
@@ -369,11 +403,13 @@ mod tests {
     #[test]
     fn nearer_triangle_occludes_farther_geometry() {
         let mut target = G3dFrameBuffer::new(2, 2).unwrap();
-        let triangle = |depth, color| [
-            G3dScreenVertex::at_pixel(0, 0, depth, color),
-            G3dScreenVertex::at_pixel(2, 0, depth, color),
-            G3dScreenVertex::at_pixel(0, 2, depth, color),
-        ];
+        let triangle = |depth, color| {
+            [
+                G3dScreenVertex::at_pixel(0, 0, depth, color),
+                G3dScreenVertex::at_pixel(2, 0, depth, color),
+                G3dScreenVertex::at_pixel(0, 2, depth, color),
+            ]
+        };
         let far = triangle(500, RED);
         let near = triangle(100, GREEN);
         target.draw_triangle(far[0], far[1], far[2]);
@@ -385,7 +421,10 @@ mod tests {
 
     #[test]
     fn rejects_empty_targets_and_invalid_projection_w() {
-        assert_eq!(G3dFrameBuffer::new(0, 1).unwrap_err(), G3dError::EmptyTarget);
+        assert_eq!(
+            G3dFrameBuffer::new(0, 1).unwrap_err(),
+            G3dError::EmptyTarget
+        );
         assert_eq!(
             G3dMatrix4::project([0, 0, 0, 0], RED, 256, 192),
             Err(G3dError::InvalidClipW)
