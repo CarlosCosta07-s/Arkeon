@@ -24,6 +24,7 @@ mod sdat;
 mod sdat_audio;
 mod sdat_metadata;
 mod sdat_mixer;
+mod sdat_player;
 mod sdat_voice;
 mod sseq;
 mod sseq_frames;
@@ -82,6 +83,7 @@ pub use sdat_mixer::{
     SDAT_MIXER_INITIAL_VOICE_CAPACITY, SdatMixParameters, SdatMixerError, SdatStereoMixer,
     SdatVoiceHandle,
 };
+pub use sdat_player::{SdatPlayerError, SdatSequencePlayer};
 pub use sdat_voice::{SdatAudioVoice, SdatAudioVoiceKind, SdatVoiceError};
 pub use sseq::{
     MAX_SSEQ_VARIABLE_LENGTH_BYTES, SseqCommand, SseqCommandKind, SseqComparison, SseqError,
