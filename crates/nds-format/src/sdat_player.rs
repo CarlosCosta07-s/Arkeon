@@ -9,14 +9,14 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-/// Quantidade de canais de voz físicos do Nintendo DS.
-pub const SDAT_HARDWARE_CHANNEL_COUNT: usize = 16;
-
 use crate::{
     PcmAdsrEnvelope, SdatAdsrError, SdatAudioVoice, SdatMixParameters, SdatMixerError,
     SdatStereoMixer, SdatTimelineNote, SdatVoiceError, SdatVoiceHandle, SseqFrameTimeline,
     SseqTimeline, SseqTimelineEvent,
 };
+
+/// Quantidade de canais de voz físicos do Nintendo DS.
+pub const SDAT_HARDWARE_CHANNEL_COUNT: usize = 16;
 
 /// Erros de preparação, agendamento ou renderização de uma sequência.
 #[derive(Debug, Clone, PartialEq, Eq)]
