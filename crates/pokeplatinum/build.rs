@@ -1267,8 +1267,29 @@ fn write_upstream_tv_size_segment_accessor(
             tv_segment_source_path.display()
         )
     })?;
-    if tv_source.len() > 1024 * 1024 || tv_segment_source.len() > 3 * 1024 * 1024 {
-        return Err("fontes de TV excedem o limite do extrator".to_owned());
+    let field_system_header = fs::read_to_string(field_system_header_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            field_system_header_path.display()
+        )
+    })?;
+    if tv_source.len() > 1024 * 1024
+        || tv_segment_source.len() > 3 * 1024 * 1024
+        || field_system_header.len() > 256 * 1024
+    {
+        return Err("fontes TV/FieldSystem excedem o limite do extrator".to_owned());
+    }
+
+    let required_field_system_prefix = concat!(
+        "FieldProcessManager *processManager;\n",
+        "    FieldSystem_sub2 *unk_04;\n",
+        "    BgConfig *bgConfig;\n",
+        "    SaveData *saveData;"
+    );
+    if !field_system_header.contains(required_field_system_prefix) {
+        return Err(
+            "o prefixo FieldSystem até saveData divergiu do ABI upstream esperado".to_owned()
+        );
     }
 
     let mut write_segment = extract_c_function(
@@ -1362,11 +1383,16 @@ fn write_upstream_tv_size_segment_accessor(
 #include <string.h>
 #include "party.h"
 #include "savedata.h"
-#include "field/field_system.h"
-#include "field_system.h"
 #include "constants/savedata/save_table.h"
 #include "constants/tv_broadcast.h"
 #include "struct_defs/tv.h"
+
+typedef struct Arkeon_FieldSystemSaveDataPrefix {
+    void *processManager;
+    void *unk_04;
+    void *bgConfig;
+    SaveData *saveData;
+} Arkeon_FieldSystemSaveDataPrefix;
 
 typedef u32 (*Arkeon_TvTimestampFn)(void *context);
 typedef int (*Arkeon_TvValidateChecksumFn)(void *saveData, int entry, void *context);
@@ -1453,7 +1479,8 @@ int Arkeon_Pokeplatinum_FieldSystemSaveRecordsPokemonSize(
     Arkeon_TvValidateChecksumFn validateChecksum,
     Arkeon_TvSetChecksumFn setChecksum)
 {
-    FieldSystem *fieldSystem = (FieldSystem *)fieldSystemPointer;
+    Arkeon_FieldSystemSaveDataPrefix *fieldSystem =
+        (Arkeon_FieldSystemSaveDataPrefix *)fieldSystemPointer;
     SaveData *saveData;
     Party *party;
     Pokemon *pokemon;
@@ -1486,14 +1513,15 @@ int Arkeon_Pokeplatinum_FieldSystemSaveRecordsPokemonSize(
 
 void Arkeon_Pokeplatinum_FieldSystemLayout(size_t *values)
 {
-    values[0] = sizeof(FieldSystem);
-    values[1] = _Alignof(FieldSystem);
-    values[2] = offsetof(FieldSystem, saveData);
+    values[0] = sizeof(Arkeon_FieldSystemSaveDataPrefix);
+    values[1] = _Alignof(Arkeon_FieldSystemSaveDataPrefix);
+    values[2] = offsetof(Arkeon_FieldSystemSaveDataPrefix, saveData);
 }
 
 void *Arkeon_Pokeplatinum_FieldSystemGetSaveData(void *fieldSystemPointer)
 {
-    FieldSystem *fieldSystem = (FieldSystem *)fieldSystemPointer;
+    Arkeon_FieldSystemSaveDataPrefix *fieldSystem =
+        (Arkeon_FieldSystemSaveDataPrefix *)fieldSystemPointer;
     return fieldSystem != NULL ? fieldSystem->saveData : NULL;
 }
 
@@ -1575,7 +1603,6 @@ fn main() {
         upstream_include_dir.join("constants/tv_broadcast.h"),
         upstream_include_dir.join("struct_defs/tv.h"),
         upstream_include_dir.join("field/field_system.h"),
-        upstream_include_dir.join("field_system.h"),
         upstream_include_dir.join("struct_defs/struct_0202E7E4.h"),
         upstream_include_dir.join("struct_defs/struct_0202E7F0.h"),
         upstream_include_dir.join("struct_defs/struct_0202E7FC.h"),
@@ -1673,6 +1700,7 @@ fn main() {
     write_upstream_tv_size_segment_accessor(
         &upstream_source_dir.join("unk_0202E2CC.c"),
         &upstream_source_dir.join("tv_segment.c"),
+        &upstream_include_dir.join("field/field_system.h"),
         &out_dir,
     )
     .unwrap_or_else(|error| panic!("acessor TV Records upstream não pôde ser extraído: {error}"));
