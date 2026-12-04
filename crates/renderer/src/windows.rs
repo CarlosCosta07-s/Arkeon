@@ -208,13 +208,13 @@ impl<'a> WindowSystem<'a> {
             .ok()
             .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
             .ok_or(WindowError::TargetSizeOverflow)?;
-        if let Some(mask) = obj_window {
-            if mask.width != width || mask.height != height || mask.pixels.len() != count {
-                return Err(WindowError::ObjMaskSizeMismatch {
-                    expected: count,
-                    actual: mask.pixels.len(),
-                });
-            }
+        if let Some(mask) = obj_window
+            && (mask.width != width || mask.height != height || mask.pixels.len() != count)
+        {
+            return Err(WindowError::ObjMaskSizeMismatch {
+                expected: count,
+                actual: mask.pixels.len(),
+            });
         }
         Ok(Self {
             width,
