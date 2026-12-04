@@ -823,11 +823,16 @@ fn extract_c_macro(source: &str, name: &str) -> Result<String, String> {
 fn extract_c_function(source: &str, signature: &str) -> Result<String, String> {
     let positions: Vec<_> = source
         .match_indices(signature)
-        .map(|(index, _)| index)
+        .filter_map(|(index, _)| {
+            source[index + signature.len()..]
+                .trim_start()
+                .starts_with('{')
+                .then_some(index)
+        })
         .collect();
     if positions.len() != 1 {
         return Err(format!(
-            "assinatura {signature} deveria aparecer uma vez em party.c; encontrados {}",
+            "definição {signature} deveria aparecer uma vez no upstream; encontrados {}",
             positions.len()
         ));
     }
@@ -1021,8 +1026,10 @@ fn write_upstream_size_contest_box_accessors(
         "MON_DATA_SPATK_IV",
         "MON_DATA_SPDEF_IV",
     ];
-    let mut selected_cases = Vec::new();
-    selected_cases.push(extract_c_switch_case(&internal, "default")?);
+    if !internal.contains("default:\n        result = 0;\n        break;") {
+        return Err("o caso default do getter BoxPokemon mudou no upstream".to_owned());
+    }
+    let mut selected_cases = vec!["default:\n        result = 0;\n        break;".to_owned()];
     for case_name in required_cases {
         selected_cases.push(extract_c_switch_case(&internal, case_name)?);
     }
