@@ -2214,13 +2214,12 @@ mod tests {
                 crate::pokedex_height::PokedexHeightData::from_narc_bytes(&pokedex_narc)
                     .expect("NARC da Pokédex sintético e válido");
 
-            let evaluation =
-                super::evaluate_native_size_contest_for_party_slot_with_pokedex_data(
-                    &mut native_api,
-                    0,
-                    &pokedex_height_data,
-                )
-                .expect("Party, VarsFlags e NARC da Pokédex conectados");
+            let evaluation = super::evaluate_native_size_contest_for_party_slot_with_pokedex_data(
+                &mut native_api,
+                0,
+                &pokedex_height_data,
+            )
+            .expect("Party, VarsFlags e NARC da Pokédex conectados");
             assert_eq!(evaluation.record_size_factor, 0x4321);
             assert_eq!(
                 evaluation.candidate_size_factor,
