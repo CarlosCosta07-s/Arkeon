@@ -243,23 +243,18 @@ mod tests {
         let layout = vars_flags_layout();
         let mut page = vec![0xA5; layout.page_size];
         let before = page.clone();
-        let mut view = VarsFlagsView::new(&mut page).expect("página VarsFlags completa");
-        let invalid_id = layout.vars_end;
-
-        assert_eq!(
-            view.set_var(invalid_id, 1),
-            Err(VarsFlagsViewError::VariableOutOfRange {
+        {
+            let mut view = VarsFlagsView::new(&mut page).expect("página VarsFlags completa");
+            let invalid_id = layout.vars_end;
+            let expected_error = VarsFlagsViewError::VariableOutOfRange {
                 variable_id: invalid_id,
                 vars_start: layout.vars_start,
                 vars_end: layout.vars_end,
-            })
-        );
-        assert_eq!(view.get_var(invalid_id), Err(VarsFlagsViewError::VariableOutOfRange {
-            variable_id: invalid_id,
-            vars_start: layout.vars_start,
-            vars_end: layout.vars_end,
-        }));
-        drop(view);
+            };
+
+            assert_eq!(view.set_var(invalid_id, 1), Err(expected_error));
+            assert_eq!(view.get_var(invalid_id), Err(expected_error));
+        }
         assert_eq!(page, before);
     }
 }
