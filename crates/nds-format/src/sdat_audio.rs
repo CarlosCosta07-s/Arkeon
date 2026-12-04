@@ -1161,6 +1161,98 @@ mod tests {
     }
 
     #[test]
+    fn scheduled_player_starts_notes_and_applies_key_off_at_the_exact_frame() {
+        let bytes = make_sdat(2, 3, u16::MAX, false);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+        let timeline = run_timeline(&[
+            0xD0, 0x00, // zero attack
+            0xD1, 0x00, // zero decay
+            0xD2, 0x7F, // full sustain
+            0xD3, 0x00, // minimum release rate
+            0xD5, 0x40, // expression 64
+            0x3C, 0x7F, 0x02, // C4, velocity 127, two ticks
+            0xFF,
+        ]);
+        let frame_timeline = crate::SseqFrameTimeline::new(&timeline, 32_768).unwrap();
+        let notes = archive
+            .resolve_timeline_notes(&info, 0, &timeline)
+            .unwrap();
+        assert_eq!(notes[0].sequence_volume, 100);
+        assert_eq!(notes[0].expression, 64);
+
+        let mut player = crate::SdatSequencePlayer::new(
+            &timeline,
+            &frame_timeline,
+            notes,
+            32_768,
+        )
+        .unwrap();
+        assert_eq!(player.current_frame(), 0);
+        assert_eq!(player.active_voice_count(), 0);
+
+        let note_off_frame = frame_timeline
+            .events()
+            .iter()
+            .find_map(|event| event.note_end_frame())
+            .unwrap();
+        assert_eq!(note_off_frame, 683);
+
+        let mut before_key_off = vec![0.0; note_off_frame as usize * 2];
+        assert_eq!(player.render(&mut before_key_off).unwrap(), note_off_frame as usize);
+        assert!(before_key_off.iter().any(|sample| *sample != 0.0));
+        assert_eq!(player.current_frame(), note_off_frame);
+        assert_eq!(player.active_voice_count(), 1);
+
+        let mut first_release_frame = [0.0; 2];
+        assert_eq!(player.render(&mut first_release_frame).unwrap(), 1);
+        assert!(first_release_frame.iter().any(|sample| *sample != 0.0));
+        assert_eq!(player.active_voice_count(), 1);
+
+        let mut release_tail = vec![0.0; 700 * 2];
+        assert_eq!(player.render(&mut release_tail).unwrap(), 700);
+        assert_eq!(player.active_voice_count(), 0);
+        assert!(player.is_finished());
+    }
+
+    #[test]
+    fn disabled_release_stops_a_continuous_psg_voice_at_key_off() {
+        let bytes = make_sdat(2, 3, u16::MAX, false);
+        let archive = SdatArchive::parse(&bytes).unwrap();
+        let info = archive.parse_info().unwrap();
+        let timeline = run_timeline(&[
+            0xD0, 0x00,
+            0xD1, 0x00,
+            0xD2, 0x7F,
+            0xD3, 0xFF, // SND_BANK_DISABLE_RELEASE
+            0x3C, 0x7F, 0x01,
+            0xFF,
+        ]);
+        let frame_timeline = crate::SseqFrameTimeline::new(&timeline, 32_768).unwrap();
+        let notes = archive
+            .resolve_timeline_notes(&info, 0, &timeline)
+            .unwrap();
+        let mut player = crate::SdatSequencePlayer::new(
+            &timeline,
+            &frame_timeline,
+            notes,
+            32_768,
+        )
+        .unwrap();
+
+        let note_off_frame = frame_timeline.events()[0].note_end_frame().unwrap();
+        let mut before_key_off = vec![0.0; note_off_frame as usize * 2];
+        player.render(&mut before_key_off).unwrap();
+        assert_eq!(player.active_voice_count(), 1);
+
+        let mut after_key_off = [1.0; 2];
+        player.render(&mut after_key_off).unwrap();
+        assert_eq!(after_key_off, [0.0, 0.0]);
+        assert_eq!(player.active_voice_count(), 0);
+        assert!(player.is_finished());
+    }
+
+    #[test]
     fn resolves_timeline_psg_notes_without_a_wave_archive() {
         let bytes = make_sdat(2, 3, u16::MAX, false);
         let archive = SdatArchive::parse(&bytes).unwrap();
