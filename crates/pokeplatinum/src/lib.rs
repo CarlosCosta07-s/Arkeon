@@ -5,6 +5,7 @@
 
 pub mod overlay_catalog;
 pub mod size_contest;
+pub mod vars_flags;
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
