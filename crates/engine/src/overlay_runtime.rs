@@ -600,6 +600,7 @@ pub struct OverlayMemoryBinding {
     processor: OverlayProcessor,
     overlay_id: u32,
     guest_range: GuestAddressRange,
+    image_size: u32,
     region_id: GuestMemoryRegionId,
     static_init_offsets: Option<Range<u32>>,
     linker_name: Option<String>,
@@ -620,6 +621,20 @@ impl OverlayMemoryBinding {
     #[must_use]
     pub const fn guest_range(&self) -> GuestAddressRange {
         self.guest_range
+    }
+    /// Tamanho da imagem inicializada, sem incluir BSS.
+    #[must_use]
+    pub const fn image_size(&self) -> u32 {
+        self.image_size
+    }
+    /// Informa se um endereço pertence aos bytes inicializados da imagem.
+    ///
+    /// A região BSS faz parte de guest_range, mas não pode conter entrada de código.
+    #[must_use]
+    pub fn contains_image_address(&self, address: GuestAddress) -> bool {
+        let address = u64::from(address.get());
+        let start = u64::from(self.guest_range.start().get());
+        address >= start && address < start + u64::from(self.image_size)
     }
     /// Identidade opaca da região no mapa guest.
     #[must_use]
@@ -1034,6 +1049,7 @@ fn replace_prepared_overlay_in_session(
 
     binding.overlay_id = overlay_id;
     binding.guest_range = guest_range;
+    binding.image_size = prepared.entry.ram_size;
     binding.static_init_offsets = prepared.static_init_offsets;
     binding.linker_name = linker_name;
     Ok(())
@@ -1119,6 +1135,7 @@ fn map_prepared_overlay<'a>(
         processor: prepared.processor,
         overlay_id,
         guest_range,
+        image_size: prepared.entry.ram_size,
         region_id,
         static_init_offsets: prepared.static_init_offsets,
         linker_name: None,
@@ -1140,6 +1157,7 @@ fn map_prepared_overlay_in_session(
         processor: prepared.processor,
         overlay_id: prepared.entry.id,
         guest_range,
+        image_size: prepared.entry.ram_size,
         region_id,
         static_init_offsets: prepared.static_init_offsets,
         linker_name: None,
@@ -1573,6 +1591,244 @@ mod tests {
         assert_eq!(manager.resident_count(), 0);
         assert_eq!(memory.allocated_bytes(), 0);
     }
+
+
+    #[test]
+    fn native_function_registry_resolves_only_the_current_resident_overlay() {
+        use crate::overlay_dispatch::{
+            OverlayFunctionRegistry, OverlayInstructionSet, OverlayNativeFunction,
+        };
+
+        let mut residency = OverlayResidencyManager::new();
+        let mut memory = GuestMemorySession::new(16, 8);
+        residency
+            .reside(&mut memory, staged_synthetic_overlay(5))
+            .expect("residir alpha");
+
+        let mut registry = OverlayFunctionRegistry::new();
+        registry
+            .register(
+                OverlayNativeFunction::new(
+                    OverlayProcessor::Arm9,
+                    5,
+                    Some("alpha"),
+                    0x0200_0001,
+                    "ov005_func_02000000",
+                )
+                .expect("descritor alpha"),
+            )
+            .expect("registrar alpha");
+        registry
+            .register(
+                OverlayNativeFunction::new(
+                    OverlayProcessor::Arm9,
+                    32,
+                    Some("beta"),
+                    0x0200_0001,
+                    "ov032_func_02000000",
+                )
+                .expect("descritor beta"),
+            )
+            .expect("registrar beta");
+
+        let alpha = registry
+            .resolve(&residency, OverlayProcessor::Arm9, 0x0200_0001)
+            .expect("resolver função alpha");
+        assert_eq!(alpha.overlay_id(), 5);
+        assert_eq!(alpha.linker_name(), Some("alpha"));
+        assert_eq!(alpha.host_symbol(), "ov005_func_02000000");
+        assert_eq!(alpha.entry().instruction_set(), OverlayInstructionSet::Thumb);
+        assert_eq!(alpha.entry().wire_value(), 0x0200_0001);
+
+        residency
+            .reside(&mut memory, staged_synthetic_overlay(32))
+            .expect("substituir alpha por beta");
+        let beta = registry
+            .resolve(&residency, OverlayProcessor::Arm9, 0x0200_0001)
+            .expect("resolver função beta depois da troca");
+        assert_eq!(beta.overlay_id(), 32);
+        assert_eq!(beta.linker_name(), Some("beta"));
+        assert_eq!(beta.host_symbol(), "ov032_func_02000000");
+    }
+
+    #[test]
+    fn native_function_registry_rejects_missing_resident_symbols_and_bss_entries() {
+        use crate::overlay_dispatch::{
+            OverlayFunctionRegistry, OverlayFunctionRegistryError, OverlayNativeFunction,
+        };
+
+        let mut residency = OverlayResidencyManager::new();
+        let mut memory = GuestMemorySession::new(8, 8);
+        residency
+            .reside(&mut memory, staged_synthetic_overlay(5))
+            .expect("residir alpha");
+
+        let mut registry = OverlayFunctionRegistry::new();
+        registry
+            .register(
+                OverlayNativeFunction::new(
+                    OverlayProcessor::Arm9,
+                    5,
+                    Some("alpha"),
+                    0x0200_0001,
+                    "ov005_func_02000000",
+                )
+                .expect("descritor válido"),
+            )
+            .expect("registrar entrada");
+
+        assert_eq!(
+            registry.resolve(&residency, OverlayProcessor::Arm9, 0x0200_0005),
+            Err(OverlayFunctionRegistryError::AddressOutsideOverlayImage {
+                overlay_id: 5,
+                address: 0x0200_0004,
+            })
+        );
+        assert_eq!(
+            registry.resolve(&residency, OverlayProcessor::Arm9, 0x0200_0009),
+            Err(OverlayFunctionRegistryError::NoResidentOverlay {
+                processor: OverlayProcessor::Arm9,
+                address: 0x0200_0008,
+            })
+        );
+        assert_eq!(
+            registry.resolve(&residency, OverlayProcessor::Arm9, 0x0200_0003),
+            Err(OverlayFunctionRegistryError::NativeFunctionNotRegistered {
+                processor: OverlayProcessor::Arm9,
+                overlay_id: 5,
+                address: 0x0200_0002,
+            })
+        );
+    }
+
+    #[test]
+    fn native_function_registry_rejects_duplicate_and_misaligned_entries() {
+        use crate::overlay_dispatch::{
+            OverlayFunctionRegistry, OverlayFunctionRegistryError, OverlayNativeFunction,
+        };
+
+        assert_eq!(
+            OverlayNativeFunction::new(
+                OverlayProcessor::Arm9,
+                5,
+                Some("alpha"),
+                0x0200_0002,
+                "ov005_bad_alignment",
+            ),
+            Err(OverlayFunctionRegistryError::InvalidGuestFunctionAddress {
+                raw_address: 0x0200_0002,
+            })
+        );
+        assert!(matches!(
+            OverlayNativeFunction::new(
+                OverlayProcessor::Arm9,
+                5,
+                Some("alpha"),
+                0x0200_0001,
+                "not a C symbol",
+            ),
+            Err(OverlayFunctionRegistryError::InvalidHostSymbol { .. })
+        ));
+
+        let mut registry = OverlayFunctionRegistry::new();
+        registry
+            .register(
+                OverlayNativeFunction::new(
+                    OverlayProcessor::Arm9,
+                    5,
+                    Some("alpha"),
+                    0x0200_0001,
+                    "ov005_func",
+                )
+                .expect("primeira entrada"),
+            )
+            .expect("registrar primeira entrada");
+        assert_eq!(
+            registry.register(
+                OverlayNativeFunction::new(
+                    OverlayProcessor::Arm9,
+                    5,
+                    Some("alpha"),
+                    0x0200_0001,
+                    "ov005_func_duplicate",
+                )
+                .expect("entrada duplicada"),
+            ),
+            Err(OverlayFunctionRegistryError::DuplicateGuestEntry {
+                processor: OverlayProcessor::Arm9,
+                overlay_id: 5,
+                address: 0x0200_0000,
+            })
+        );
+        assert_eq!(
+            registry.register(
+                OverlayNativeFunction::new(
+                    OverlayProcessor::Arm7,
+                    5,
+                    None,
+                    0x0200_0001,
+                    "ov005_func",
+                )
+                .expect("símbolo host já usado"),
+            ),
+            Err(OverlayFunctionRegistryError::DuplicateHostSymbol {
+                host_symbol: "ov005_func".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn native_function_registry_keeps_arm7_identity_without_fabricating_linker_names() {
+        use crate::overlay_dispatch::{OverlayFunctionRegistry, OverlayNativeFunction};
+
+        let mut residency = OverlayResidencyManager::new();
+        let mut memory = GuestMemorySession::new(16, 8);
+        residency
+            .reside(&mut memory, staged_synthetic_overlay(5))
+            .expect("residir ARM9");
+        let arm7_image = staged_synthetic_image(OverlayProcessor::Arm7, 5);
+        residency
+            .reside_staged_overlay_in_session(&mut memory, &arm7_image)
+            .expect("residir ARM7");
+
+        let mut registry = OverlayFunctionRegistry::new();
+        registry
+            .register(
+                OverlayNativeFunction::new(
+                    OverlayProcessor::Arm9,
+                    5,
+                    Some("alpha"),
+                    0x0200_0001,
+                    "arm9_ov005_func",
+                )
+                .expect("descritor ARM9"),
+            )
+            .expect("registrar ARM9");
+        registry
+            .register(
+                OverlayNativeFunction::new(
+                    OverlayProcessor::Arm7,
+                    5,
+                    None,
+                    0x0200_0001,
+                    "arm7_ov005_func",
+                )
+                .expect("descritor ARM7"),
+            )
+            .expect("registrar ARM7");
+
+        let arm9 = registry
+            .resolve(&residency, OverlayProcessor::Arm9, 0x0200_0001)
+            .expect("resolver ARM9");
+        let arm7 = registry
+            .resolve(&residency, OverlayProcessor::Arm7, 0x0200_0001)
+            .expect("resolver ARM7");
+        assert_eq!(arm9.host_symbol(), "arm9_ov005_func");
+        assert_eq!(arm7.host_symbol(), "arm7_ov005_func");
+        assert_eq!(arm9.linker_name(), Some("alpha"));
+        assert_eq!(arm7.linker_name(), None);
+    }
+
 
     #[test]
     fn rejects_cart_table_changes_between_resolution_and_payload_read() {
