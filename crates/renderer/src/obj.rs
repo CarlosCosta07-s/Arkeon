@@ -132,10 +132,8 @@ pub fn decode(index: usize, attr0: u16, attr1: u16, attr2: u16) -> Result<ObjAtt
     // Sprites desabilitados não são renderizados; os demais recursos só são
     // validados quando o sprite está ativo. Em OBJ afim, attr1[13:9] seleciona
     // a matriz e attr0 bit 9 significa double-size, não disable.
-    if !disabled {
-        if mode != 0 {
-            return Err(ObjError::ModeUnsupported(index));
-        }
+    if !disabled && mode != 0 {
+        return Err(ObjError::ModeUnsupported(index));
     }
     let (width, height) = match (shape, size) {
         (0, s) => {
@@ -408,21 +406,13 @@ impl<'a> ObjLayer<'a> {
 
                     let sample_canvas_x = if sprite.mosaic {
                         let phase = screen_x as u32 % u32::from(mosaic.horizontal());
-                        if canvas_x < phase {
-                            0
-                        } else {
-                            canvas_x - phase
-                        }
+                        canvas_x.saturating_sub(phase)
                     } else {
                         canvas_x
                     };
                     let sample_canvas_y = if sprite.mosaic {
                         let phase = line % u32::from(mosaic.vertical());
-                        if canvas_y < phase {
-                            0
-                        } else {
-                            canvas_y - phase
-                        }
+                        canvas_y.saturating_sub(phase)
                     } else {
                         canvas_y
                     };
