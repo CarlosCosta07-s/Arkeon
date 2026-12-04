@@ -27,6 +27,30 @@ typedef enum GXOamMode {
     GX_OAM_MODE_HOST_PLACEHOLDER = 0
 } GXOamMode;
 
+typedef enum GXBGMode {
+    GX_BGMODE_0 = 0,
+    GX_BGMODE_1 = 1,
+    GX_BGMODE_2 = 2,
+    GX_BGMODE_3 = 3,
+    GX_BGMODE_4 = 4,
+    GX_BGMODE_5 = 5,
+    GX_BGMODE_6 = 6
+} GXBGMode;
+
+typedef enum GXBG0As {
+    GX_BG0_AS_2D = 0,
+    GX_BG0_AS_3D = 1
+} GXBG0As;
+
+typedef enum GXDispMode {
+    GX_DISPMODE_GRAPHICS = 0x01,
+    GX_DISPMODE_VRAM_A = 0x02,
+    GX_DISPMODE_VRAM_B = 0x06,
+    GX_DISPMODE_VRAM_C = 0x0A,
+    GX_DISPMODE_VRAM_D = 0x0E,
+    GX_DISPMODE_MMEM = 0x03
+} GXDispMode;
+
 typedef enum GXOBJVRamModeChar {
     GX_OBJ_VRAM_MODE_CHAR_HOST_PLACEHOLDER = 0
 } GXOBJVRamModeChar;
