@@ -14,9 +14,9 @@ pub use save_data_file::{
     SaveBlockCopyDiagnostic, SaveBlockDecision, SaveCheckFooter, SaveCheckFooterError, SaveCopyId,
     SaveDataFileError, SaveDataLoadReport, SaveDataLoadResult, SaveExtraCopyDiagnostic,
     SaveExtraFileError, SaveExtraLoadReport, SaveExtraLoadResult, SaveExtraMirrorLoadReport,
-    SaveSectorComparison, StagedExtraSaveImage, StagedMirrorExtraSaveImage,
-    load_save_extra_copies, load_save_extra_image, load_save_extra_mirror_copies,
-    load_save_extra_mirror_image, stage_save_extra_image, stage_save_extra_mirror_image,
+    SaveSectorComparison, StagedExtraSaveImage, StagedMirrorExtraSaveImage, load_save_extra_copies,
+    load_save_extra_image, load_save_extra_mirror_copies, load_save_extra_mirror_image,
+    stage_save_extra_image, stage_save_extra_mirror_image,
 };
 
 /// ID original de `SAVE_TABLE_ENTRY_PLAYER` em `gSaveTable` de Platinum.
