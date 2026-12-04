@@ -15,7 +15,7 @@ A implementação segue o comportamento documentado no Eidos HEAD `44ce859d5039d
 
 Os retângulos são semiabertos `[x1, x2) × [y1, y2)`. Se o limite direito/inferior ultrapassar o quadro ou ficar antes do início correspondente, ele é tratado como a borda da tela. Quando WIN0, WIN1 e OBJ window estão desativadas, todas as camadas e o efeito de cor ficam liberados, independentemente da máscara outside.
 
-Cada região mantém os seis bits: BG0..BG3, OBJ e EFFECT. `ObjWindowMask` recebe um byte por pixel; é a saída esperada do estágio OBJ que futuramente rasterizará os sprites em modo OAM 2. A construção automática dessa máscara a partir da OAM ainda não foi integrada.
+Cada região mantém os seis bits: BG0..BG3, OBJ e EFFECT. `ObjWindowMask` recebe um byte por pixel. `ObjLayer::render_frame_with_mosaic` agora retorna `ObjRenderResult`, separando o buffer de cor do OBJ e a máscara união dos sprites mode OAM 2. Pixels de índice zero ficam transparentes; pixels não-zero marcam a máscara sem entrar no buffer de cor. Passe `frame.obj_window_mask` a `WindowSystem::new` como `ObjWindowMask.pixels`.
 
 ## Composição com janelas
 
@@ -39,8 +39,8 @@ Para OBJ, attr0 bit 12 agora é decodificado como `mosaic`, sem rejeitar o sprit
 
 Os testes cobrem prioridade das regiões, retângulos semiabertos e limites que representam a borda da tela, ausência total de janelas, dimensão de máscara OBJ inválida, filtragem de BG e efeito por pixel, decode dos quatro tamanhos MOSAIC, amostragem de buffers indexados/RGBA e grade global de OBJ em x=1 (quando a primeira célula começa antes do sprite).
 
-A validação CI 1785 passou em Linux e Windows (formatação, workspace tests, SaveTable, ABI C/Rust, Clippy e SVG) e em Android arm64 (cross-compilação/link de runtime e crates ABI). A etapa de mosaico foi acrescentada depois; CI 1794 está verificando esse incremento. Nenhum teste usa ROM, NARC, NCGR/NCLR ou dado de jogo de Pokémon Platinum.
+A validação CI 1785 passou em Linux e Windows (formatação, workspace tests, SaveTable, ABI C/Rust, Clippy e SVG) e em Android arm64 (cross-compilação/link de runtime e crates ABI). A implementação de MOSAIC passou integralmente na CI 1799 em Linux/Windows e no cross-compile Android arm64. A geração OBJ mode 2 foi acrescentada depois; CI 1800 está verificando esse último incremento. Nenhum teste usa ROM, NARC, NCGR/NCLR ou dado de jogo de Pokémon Platinum.
 
 ## Limites
 
-As APIs são host-side e headless. Ainda não leem WIN0H/WIN0V, WIN1H/WIN1V, WININ/WINOUT, MOSAIC ou DISPCNT da memória de registradores/VRAM do jogo. A máscara OBJ window precisa ser fornecida pelo chamador, porque OBJ mode 2 ainda não é rasterizado. Também permanecem pendentes OBJ semitransparente, bitmap OBJ, extended affine BG com mapa de 16 bits, paletas estendidas e o caminho integrado de estado VRAM → compositor → apresentação. Portanto, windows/mosaic por APIs não significam renderer 2D completo nem primeiro boot visual.
+As APIs são host-side e headless. Ainda não leem WIN0H/WIN0V, WIN1H/WIN1V, WININ/WINOUT, MOSAIC ou DISPCNT da memória de registradores/VRAM do jogo. A máscara OBJ window é gerada por `ObjLayer::render_frame_with_mosaic`; o chamador só conecta o buffer retornado ao `WindowSystem`. Também permanecem pendentes OBJ semitransparente, bitmap OBJ, extended affine BG com mapa de 16 bits, paletas estendidas e o caminho integrado de estado VRAM → compositor → apresentação. Portanto, windows/mosaic por APIs não significam renderer 2D completo nem primeiro boot visual.
