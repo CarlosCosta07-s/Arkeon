@@ -67,4 +67,4 @@ O Arkeon implementa essa propriedade com Rust e uma chamada Win32 mínima isolad
 
 ## Verificação
 
-Os testes sintéticos cobrem arquivo ausente, arquivo vazio, leitura dentro/fora do limite, duas substituições consecutivas, preservação do destino quando a troca falha e remoção do temporário. A CI run 1675 passou em Linux e Windows: formatação, testes do workspace (incluindo recuperação full-save), SaveTable, ABI C/Rust, Clippy e SVG. A compilação cruzada Android arm64 desta revisão está em execução. Nenhuma ROM, save real ou dado extraído é usado como fixture.
+Os testes sintéticos cobrem arquivo ausente, arquivo vazio, leitura dentro/fora do limite, duas substituições consecutivas, preservação do destino quando a troca falha e remoção do temporário. A CI run 1675 passou integralmente: Linux e Windows validaram formatação, testes do workspace (incluindo recuperação full-save), SaveTable, ABI C/Rust, Clippy e SVG; Android arm64 passou na configuração do NDK e na compilação cruzada do runtime e dos crates de compatibilidade. Nenhuma ROM, save real ou dado extraído é usado como fixture.
