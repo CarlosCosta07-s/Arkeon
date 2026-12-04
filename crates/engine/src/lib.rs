@@ -49,7 +49,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arkeon_pokeplatinum::{CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError};
 
-use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
+use arkeon_ds_services::{HostRtcClock, IrqMask, IrqWaitError, IrqWaitQueue, RtcError};
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
 use crate::frame_clock::FrameClock;
@@ -205,6 +205,7 @@ pub struct GameRuntime {
     timer3_clock: Timer3Clock,
     alarm_queue: AlarmQueue,
     irq_wait_queue: IrqWaitQueue,
+    host_rtc_clock: Option<HostRtcClock>,
     frame_clock: Mutex<FrameClock>,
 }
 
@@ -225,6 +226,7 @@ impl GameRuntime {
             timer3_clock: Timer3Clock::new(),
             alarm_queue: AlarmQueue::new(),
             irq_wait_queue: IrqWaitQueue::new(),
+            host_rtc_clock: None,
             frame_clock: Mutex::new(FrameClock::new()),
         }
     }
@@ -233,6 +235,33 @@ impl GameRuntime {
     #[must_use]
     pub const fn phase(&self) -> EnginePhase {
         self.lifecycle.phase()
+    }
+
+    /// Configura ou atualiza o RTC civil a partir do offset UTC local da plataforma.
+    ///
+    /// O adaptador de plataforma deve fornecer o offset local atual em minutos
+    /// (por exemplo, -180 para UTC-03:00) e atualizá-lo quando o fuso efetivo mudar.
+    /// O RTC permanece ausente até que a plataforma configure esse valor, evitando
+    /// tratar UTC como horário civil local por padrão.
+    pub fn configure_host_rtc(&mut self, local_utc_offset_minutes: i16) -> Result<(), RtcError> {
+        match self.host_rtc_clock.as_mut() {
+            Some(clock) => clock.set_local_utc_offset_minutes(local_utc_offset_minutes),
+            None => {
+                self.host_rtc_clock = Some(HostRtcClock::new(local_utc_offset_minutes)?);
+                Ok(())
+            }
+        }
+    }
+
+    /// Retorna o relógio civil configurado pela plataforma, se disponível.
+    #[must_use]
+    pub const fn host_rtc_clock(&self) -> Option<&HostRtcClock> {
+        self.host_rtc_clock.as_ref()
+    }
+
+    /// Retorna acesso mutável ao RTC para relógio fixo de testes ou ajustes de plataforma.
+    pub fn host_rtc_clock_mut(&mut self) -> Option<&mut HostRtcClock> {
+        self.host_rtc_clock.as_mut()
     }
 
     /// Atualiza o tick DS a partir de uma amostra monotônica do host.
@@ -1157,5 +1186,49 @@ mod tests {
             engine.transition_to(phase).expect("transição válida");
         }
         assert_eq!(engine.phase(), EnginePhase::Stopped);
+    }
+}
+
+
+#[cfg(test)]
+mod host_rtc_runtime_tests {
+    use arkeon_ds_services::{RtcDateTime, RtcError};
+
+    use super::GameRuntime;
+
+    #[test]
+    fn platform_configures_and_updates_the_runtime_rtc() {
+        let mut runtime = GameRuntime::new();
+        assert!(runtime.host_rtc_clock().is_none());
+
+        runtime.configure_host_rtc(-180).unwrap();
+        let expected = RtcDateTime::new(2026, 12, 4, 8, 30, 0).unwrap();
+        runtime
+            .host_rtc_clock_mut()
+            .unwrap()
+            .set_fixed_time(expected);
+
+        assert_eq!(runtime.host_rtc_clock().unwrap().now(), Ok(expected));
+
+        runtime.configure_host_rtc(-240).unwrap();
+        assert_eq!(
+            runtime
+                .host_rtc_clock()
+                .unwrap()
+                .local_utc_offset_minutes(),
+            -240
+        );
+        assert_eq!(runtime.host_rtc_clock().unwrap().now(), Ok(expected));
+    }
+
+    #[test]
+    fn invalid_platform_offset_does_not_create_an_rtc() {
+        let mut runtime = GameRuntime::new();
+
+        assert_eq!(
+            runtime.configure_host_rtc(841),
+            Err(RtcError::InvalidUtcOffset(841))
+        );
+        assert!(runtime.host_rtc_clock().is_none());
     }
 }
