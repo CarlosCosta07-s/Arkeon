@@ -1585,9 +1585,11 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         use super::NativePartyApiError;
-        use super::SizeContestPokemonField as Field;
         use super::SizeContestPartyApi;
-        use super::native_ffi::{NativeSizeContestPartyApi, SaveDataOpaque, SizeContestNativeFunctions};
+        use super::SizeContestPokemonField as Field;
+        use super::native_ffi::{
+            NativeSizeContestPartyApi, SaveDataOpaque, SizeContestNativeFunctions,
+        };
 
         static PARTY_LOOKUPS: AtomicUsize = AtomicUsize::new(0);
         static PARTY_SENTINEL: u8 = 0;
@@ -1617,13 +1619,11 @@ mod tests {
             pokemon_get_value,
         };
         let mut save_data = 0_u32;
-        let save_data = unsafe {
-            &mut *std::ptr::from_mut(&mut save_data).cast::<SaveDataOpaque>()
-        };
-        let mut native_api = unsafe {
-            NativeSizeContestPartyApi::from_save_data(save_data, functions)
-        }
-        .expect("Party válida");
+        let save_data =
+            unsafe { &mut *std::ptr::from_mut(&mut save_data).cast::<SaveDataOpaque>() };
+        let mut native_api =
+            unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
+                .expect("Party válida");
         PARTY_LOOKUPS.store(0, Ordering::SeqCst);
 
         assert_eq!(
