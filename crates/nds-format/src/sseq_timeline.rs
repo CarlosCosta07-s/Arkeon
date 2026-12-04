@@ -204,6 +204,8 @@ pub enum SseqTimelineEvent {
         instrument_id: u8,
         /// Volume atual da trilha.
         volume: i16,
+        /// Segundo volume da trilha, usado como expressão do canal.
+        expression: i16,
         /// Volume principal atual.
         main_volume: i16,
         /// Pan atual da trilha.
@@ -338,6 +340,7 @@ impl SseqTimeline {
                         bank_id: track.bank_id,
                         instrument_id: track.instrument_id,
                         volume: track.volume,
+                        expression: track.expression,
                         main_volume: track.main_volume,
                         pan: track.pan,
                         transpose: track.transpose,
@@ -459,6 +462,7 @@ impl SseqTimeline {
                         SseqParameter::Transpose => track.transpose = value,
                         SseqParameter::Priority => track.priority = u8::try_from(value).ok(),
                         SseqParameter::NoteWait => track.note_wait = value != 0,
+                        SseqParameter::Volume2 => track.expression = value,
                         SseqParameter::Attack => {
                             track.adsr_overrides.attack_rate = u8::try_from(value).ok();
                         }
@@ -577,6 +581,7 @@ struct TrackState {
     bank_id: Option<u32>,
     instrument_id: u8,
     volume: i16,
+    expression: i16,
     main_volume: i16,
     pan: i16,
     transpose: i16,
@@ -596,6 +601,7 @@ impl TrackState {
             bank_id: None,
             instrument_id: 0,
             volume: 127,
+            expression: 127,
             main_volume: 127,
             pan: 64,
             transpose: 0,
