@@ -7,7 +7,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind, SseqAdsrOverrides, SseqTimeline,
+    PcmAdsrConfig, SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind,
+    SseqAdsrOverrides, SseqTimeline,
     SseqTimelineEvent, SwarArchive, SwarError, SwavSample,
 };
 
@@ -80,7 +81,56 @@ impl SdatAdsrParameters {
             && self.sustain_level <= 127
             && (self.release_rate <= 127 || self.release_rate == 255)
     }
+
+    /// Converte os bytes Nitro para uma envelope de frames no perfil de síntese
+    /// compatível com a referência comportamental do Eidos.
+    ///
+    /// O perfil usa Attack máximo de 150 ms, Decay de 300 ms, Release de 400 ms
+    /// e um piso de 20 ms; Sustain é o nível linear raw/127. O valor 255 em
+    /// Release desativa a liberação. Esta curva é um perfil empírico de
+    /// compatibilidade e ainda deve ser validada com recursos locais de Platinum.
+    pub fn to_envelope_config(self, sample_rate: u32) -> Result<PcmAdsrConfig, SdatAdsrError> {
+        if sample_rate == 0 {
+            return Err(SdatAdsrError::ZeroSampleRate);
+        }
+        if !self.values_within_documented_range() {
+            return Err(SdatAdsrError::InvalidNitroParameters);
+        }
+
+        let attack_frames = seconds_to_frames(sample_rate, f64::from(self.attack_rate) / 127.0 * 0.150);
+        let decay_frames = seconds_to_frames(sample_rate, f64::from(self.decay_rate) / 127.0 * 0.300);
+        let sustain = f64::from(self.sustain_level) / 127.0;
+        if self.release_disabled() {
+            PcmAdsrConfig::without_release(attack_frames, decay_frames, sustain)
+                .map_err(|_| SdatAdsrError::InvalidNitroParameters)
+        } else {
+            let release_seconds = (f64::from(self.release_rate) / 127.0 * 0.400).max(0.020);
+            let release_frames = seconds_to_frames(sample_rate, release_seconds);
+            PcmAdsrConfig::new(attack_frames, decay_frames, sustain, release_frames)
+                .map_err(|_| SdatAdsrError::InvalidNitroParameters)
+        }
+    }
+
 }
+
+
+/// Erro ao converter parâmetros ADSR Nitro para a envelope do mixer host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SdatAdsrError {
+    ZeroSampleRate,
+    InvalidNitroParameters,
+}
+
+impl Display for SdatAdsrError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZeroSampleRate => formatter.write_str("a taxa de amostragem precisa ser positiva"),
+            Self::InvalidNitroParameters => formatter.write_str("parâmetros ADSR Nitro fora do domínio suportado"),
+        }
+    }
+}
+
+impl Error for SdatAdsrError {}
 
 /// Nota resolvida a partir de um registro SEQ até seu instrumento e recurso WAV.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1352,5 +1402,76 @@ mod tests {
         assert!(adsr.release_disabled());
         assert_eq!(adsr.release_rate(), 255);
         assert!(adsr.values_within_documented_range());
+    }
+}
+
+
+fn seconds_to_frames(sample_rate: u32, seconds: f64) -> u64 {
+    let exact_frames = f64::from(sample_rate) * seconds;
+    let lower = exact_frames.floor();
+    let fraction = exact_frames - lower;
+    let rounded = if fraction < 0.5 {
+        lower
+    } else if fraction > 0.5 || (lower as u64) % 2 != 0 {
+        lower + 1.0
+    } else {
+        lower
+    };
+    rounded as u64
+}
+
+#[cfg(test)]
+mod adsr_conversion_tests {
+    use super::*;
+
+    fn parameters(attack: u8, decay: u8, sustain: u8, release: u8) -> SdatAdsrParameters {
+        SdatAdsrParameters {
+            attack_rate: attack,
+            decay_rate: decay,
+            sustain_level: sustain,
+            release_rate: release,
+        }
+    }
+
+    #[test]
+    fn maps_full_scale_rates_to_expected_frames() {
+        let config = parameters(127, 127, 127, 127)
+            .to_envelope_config(44_100)
+            .unwrap();
+        assert_eq!(config.attack_frames(), 6_615);
+        assert_eq!(config.decay_frames(), 13_230);
+        assert_eq!(config.sustain_level(), 1.0);
+        assert_eq!(config.release_frames(), Some(17_640));
+    }
+
+    #[test]
+    fn zero_release_rate_observes_the_twenty_millisecond_floor() {
+        let config = parameters(0, 0, 64, 0)
+            .to_envelope_config(32_768)
+            .unwrap();
+        assert_eq!(config.attack_frames(), 0);
+        assert_eq!(config.decay_frames(), 0);
+        assert_eq!(config.release_frames(), Some(655));
+        assert!((config.sustain_level() - 64.0 / 127.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn release_sentinel_disables_the_release_stage() {
+        let config = parameters(127, 127, 127, 255)
+            .to_envelope_config(32_768)
+            .unwrap();
+        assert_eq!(config.release_frames(), None);
+    }
+
+    #[test]
+    fn rejects_zero_rate_and_invalid_nitro_fields() {
+        assert_eq!(
+            parameters(0, 0, 0, 0).to_envelope_config(0),
+            Err(SdatAdsrError::ZeroSampleRate)
+        );
+        assert_eq!(
+            parameters(128, 0, 0, 0).to_envelope_config(32_768),
+            Err(SdatAdsrError::InvalidNitroParameters)
+        );
     }
 }
