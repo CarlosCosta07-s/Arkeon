@@ -754,7 +754,10 @@ impl Display for GameRuntimeError {
                 formatter.write_str("o estado econômico já foi carregado nesta sessão")
             }
             Self::SaveDataPageUnavailable { page_id } => {
-                write!(formatter, "página SaveTable {page_id} não encontrada no save reconstruído")
+                write!(
+                    formatter,
+                    "página SaveTable {page_id} não encontrada no save reconstruído"
+                )
             }
             Self::InvalidPlayerSavePage(error) => {
                 write!(formatter, "página PlayerSave inválida: {error}")
