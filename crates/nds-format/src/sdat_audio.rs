@@ -1240,7 +1240,11 @@ mod tests {
         )
         .unwrap();
 
-        let note_off_frame = frame_timeline.events()[0].note_end_frame().unwrap();
+        let note_off_frame = frame_timeline
+            .events()
+            .iter()
+            .find_map(|event| event.note_end_frame())
+            .unwrap();
         let mut before_key_off = vec![0.0; note_off_frame as usize * 2];
         player.render(&mut before_key_off).unwrap();
         assert_eq!(player.active_voice_count(), 1);
