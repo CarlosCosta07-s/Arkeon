@@ -391,9 +391,7 @@ pub mod native_ffi {
         /// da espécie, personalidade e IVs usa o adaptador nativo baseado nos
         /// corpos originais de BoxPokemon e nas rotinas de criptografia do jogo.
         #[must_use]
-        pub fn with_upstream_party_functions(
-            save_data_get_party: SaveDataGetPartyFn,
-        ) -> Self {
+        pub fn with_upstream_party_functions(save_data_get_party: SaveDataGetPartyFn) -> Self {
             let mut upstream = std::mem::MaybeUninit::<UpstreamPartyFunctionTable>::uninit();
             // SAFETY: a função C vinculada preenche os três ponteiros Party e o getter BoxPokemon.
             unsafe { Arkeon_Pokeplatinum_PartyFunctions(upstream.as_mut_ptr()) };
@@ -1898,7 +1896,8 @@ mod tests {
         );
         PARTY_POINTER.store(party_bytes.cast(), Ordering::SeqCst);
 
-        let functions = SizeContestNativeFunctions::with_upstream_party_functions(save_data_get_party);
+        let functions =
+            SizeContestNativeFunctions::with_upstream_party_functions(save_data_get_party);
         let mut save_data_storage = 0_u32;
         let save_data =
             unsafe { SaveDataRef::from_raw(std::ptr::from_mut(&mut save_data_storage).cast()) }
