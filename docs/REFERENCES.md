@@ -34,6 +34,10 @@ Essa diferença é central: para seguir o caminho do Eidos, Arkeon precisará de
 
 O código upstream é baixado para uma pasta local ignorada pelo Git; seu histórico permanece no repositório pret. A ROM do usuário e os dados extraídos também não serão versionados.
 
+## Referência de comportamento do RTC
+
+- Eidos HEAD consultado em 04/12/2026: `0f99c7bb08a60269dc50f7076207021c08abaa59`, arquivo `sdk/arm7/rtc.c`. Consultado apenas para o comportamento observável do relógio civil e dos registradores; Arkeon mantém implementação Rust própria. Ver `docs/RTC_SERVICE.md`.
+
 ## OpenPlatinum (referência complementar)
 
 **Repositório:** https://github.com/shinzarou-eng/OpenPlatinum  
