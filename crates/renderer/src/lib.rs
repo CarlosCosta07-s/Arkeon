@@ -10,6 +10,7 @@ pub mod affine_bg;
 pub mod bg_text;
 pub mod bitmap_bg;
 pub mod color_effects;
+pub mod extended_affine_bg;
 pub mod compose;
 pub mod g3d;
 pub mod mosaic;
