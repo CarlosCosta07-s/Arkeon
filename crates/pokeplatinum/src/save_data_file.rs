@@ -309,8 +309,7 @@ impl SaveCheckFooter {
             })?;
         let footer = &extra_save_bytes[footer_start..];
 
-        let signature =
-            read_footer_u32(footer, layout.check_footer.signature_offset, footer_size)?;
+        let signature = read_footer_u32(footer, layout.check_footer.signature_offset, footer_size)?;
         let save_counter =
             read_footer_u32(footer, layout.check_footer.save_counter_offset, footer_size)?;
         let declared_size = read_footer_u32(footer, layout.check_footer.size_offset, footer_size)?;
