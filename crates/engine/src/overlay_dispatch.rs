@@ -831,10 +831,10 @@ pub struct OverlayHostSymbolTable {
 impl OverlayHostSymbolTable {
     /// Interpreta uma saída POSIX de nm/llvm-nm.
     ///
-    /// Símbolos globais e locais são preservados pelo tipo retornado pelo
-    /// utilitário. A validação posterior aceita somente tipo T, que denota
-    /// símbolo definido na seção de código/texto. Símbolos de dados, absolutos
-    /// ou indefinidos não satisfazem uma entrada de função nativa.
+    /// Os tipos retornados pelo utilitário são preservados. A validação
+    /// posterior aceita somente tipo T, que denota símbolo definido na seção
+    /// de código/texto. Símbolos de dados, absolutos ou indefinidos não
+    /// satisfazem uma entrada de função nativa.
     pub fn parse_posix_nm(input: &str) -> Result<Self, OverlayHostSymbolTableError> {
         if input.len() > MAX_HOST_SYMBOL_INVENTORY_BYTES {
             return Err(OverlayHostSymbolTableError::InventoryTooLarge {
