@@ -648,7 +648,10 @@ fn write_c_enum_header(
     let source = fs::read_to_string(source_path)
         .map_err(|error| format!("não foi possível ler {}: {error}", source_path.display()))?;
     if source.len() > 1024 * 1024 {
-        return Err(format!("{} excede o limite de tamanho", source_path.display()));
+        return Err(format!(
+            "{} excede o limite de tamanho",
+            source_path.display()
+        ));
     }
 
     let mut values = Vec::<(String, u32)>::new();
@@ -675,7 +678,10 @@ fn write_c_enum_header(
             ));
         }
         if !seen.insert(name.to_owned()) {
-            return Err(format!("identificador duplicado {name} em {}", source_path.display()));
+            return Err(format!(
+                "identificador duplicado {name} em {}",
+                source_path.display()
+            ));
         }
         let value = match assigned_value {
             Some(value) => parse_enum_integer(value).ok_or_else(|| {
@@ -696,7 +702,10 @@ fn write_c_enum_header(
             .ok_or_else(|| format!("enum {enum_name} excede u32"))?;
     }
     if values.is_empty() {
-        return Err(format!("{} não contém identificadores", source_path.display()));
+        return Err(format!(
+            "{} não contém identificadores",
+            source_path.display()
+        ));
     }
 
     let mut generated = format!(
@@ -708,8 +717,12 @@ fn write_c_enum_header(
     generated.push_str("};\n#endif\n");
 
     let generated_dir = out_dir.join("generated");
-    fs::create_dir_all(&generated_dir)
-        .map_err(|error| format!("não foi possível criar {}: {error}", generated_dir.display()))?;
+    fs::create_dir_all(&generated_dir).map_err(|error| {
+        format!(
+            "não foi possível criar {}: {error}",
+            generated_dir.display()
+        )
+    })?;
     fs::write(generated_dir.join(header_file), generated)
         .map_err(|error| format!("não foi possível gerar {}: {error}", header_file))?;
     Ok(())
@@ -880,9 +893,24 @@ fn main() {
     write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
     for (source, header, enum_name, guard) in [
-        ("pokemon_stats.txt", "pokemon_stats.h", "PokemonStat", "ARKEON_GENERATED_POKEMON_STATS_H"),
-        ("pokemon_types.txt", "pokemon_types.h", "PokemonType", "ARKEON_GENERATED_POKEMON_TYPES_H"),
-        ("species_data_params.txt", "species_data_params.h", "SpeciesDataParam", "ARKEON_GENERATED_SPECIES_DATA_PARAMS_H"),
+        (
+            "pokemon_stats.txt",
+            "pokemon_stats.h",
+            "PokemonStat",
+            "ARKEON_GENERATED_POKEMON_STATS_H",
+        ),
+        (
+            "pokemon_types.txt",
+            "pokemon_types.h",
+            "PokemonType",
+            "ARKEON_GENERATED_POKEMON_TYPES_H",
+        ),
+        (
+            "species_data_params.txt",
+            "species_data_params.h",
+            "SpeciesDataParam",
+            "ARKEON_GENERATED_SPECIES_DATA_PARAMS_H",
+        ),
     ] {
         write_c_enum_header(
             &upstream_root.join("generated").join(source),
