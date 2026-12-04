@@ -328,6 +328,7 @@ pub mod native_ffi {
         party_get_current_count: PartyGetCurrentCountFn,
         party_get_capacity: PartyGetCapacityFn,
         party_get_pokemon_by_slot_index: PartyGetPokemonBySlotIndexFn,
+        pokemon_get_value: PokemonGetValueFn,
     }
 
     #[cfg(test)]
@@ -379,23 +380,22 @@ pub mod native_ffi {
         pub party_get_capacity: PartyGetCapacityFn,
         /// Função original `Party_GetPokemonBySlotIndex` da revisão compilada.
         pub party_get_pokemon_by_slot_index: PartyGetPokemonBySlotIndexFn,
-        /// Função `Pokemon_GetValue` fornecida pelo runtime da sessão.
+        /// Leitor nativo dos campos BoxPokemon usados pelo concurso, com descriptografia e checksum upstream.
         pub pokemon_get_value: PokemonGetValueFn,
     }
 
     impl SizeContestNativeFunctions {
-        /// Cria a tabela usando os três acessores Party compilados do upstream.
+        /// Cria a tabela usando os acessores Party e BoxPokemon compilados do upstream.
         ///
-        /// `save_data_get_party` e `pokemon_get_value` continuam vindo do
-        /// runtime host; este construtor não afirma que SaveData/Pokemon já
-        /// estejam ligados ao executável do jogo.
+        /// `save_data_get_party` ainda é fornecida pelo runtime host. A leitura
+        /// da espécie, personalidade e IVs usa o adaptador nativo baseado nos
+        /// corpos originais de BoxPokemon e nas rotinas de criptografia do jogo.
         #[must_use]
         pub fn with_upstream_party_functions(
             save_data_get_party: SaveDataGetPartyFn,
-            pokemon_get_value: PokemonGetValueFn,
         ) -> Self {
             let mut upstream = std::mem::MaybeUninit::<UpstreamPartyFunctionTable>::uninit();
-            // SAFETY: a função C vinculada preenche os três ponteiros do struct com wrappers estáticos que chamam Party_* originais.
+            // SAFETY: a função C vinculada preenche os três ponteiros Party e o getter BoxPokemon.
             unsafe { Arkeon_Pokeplatinum_PartyFunctions(upstream.as_mut_ptr()) };
             // SAFETY: o helper acima escreve todos os campos antes de retornar.
             let upstream = unsafe { upstream.assume_init() };
@@ -405,8 +405,19 @@ pub mod native_ffi {
                 party_get_current_count: upstream.party_get_current_count,
                 party_get_capacity: upstream.party_get_capacity,
                 party_get_pokemon_by_slot_index: upstream.party_get_pokemon_by_slot_index,
-                pokemon_get_value,
+                pokemon_get_value: upstream.pokemon_get_value,
             }
+        }
+
+        /// Permite substituir o getter BoxPokemon quando o host fornece uma implementação própria.
+        #[must_use]
+        pub fn with_custom_pokemon_get_value(
+            save_data_get_party: SaveDataGetPartyFn,
+            pokemon_get_value: PokemonGetValueFn,
+        ) -> Self {
+            let mut functions = Self::with_upstream_party_functions(save_data_get_party);
+            functions.pokemon_get_value = pokemon_get_value;
+            functions
         }
     }
 
@@ -1832,33 +1843,25 @@ mod tests {
 
     #[test]
     #[allow(unsafe_code)]
-    fn linked_upstream_party_functions_use_the_real_party_layout() {
+    fn linked_upstream_party_and_boxpokemon_functions_read_real_layout_and_encrypted_fields() {
         use std::ffi::c_void;
-        use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+        use std::sync::atomic::{AtomicPtr, Ordering};
 
-        use super::SizeContestPartyApi;
-        use super::SizeContestPokemonField as Field;
         use super::native_ffi::{
             NativeSizeContestPartyApi, SaveDataRef, SizeContestNativeFunctions,
         };
 
         static PARTY_POINTER: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-        static EXPECTED_POKEMON_POINTER: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-        static WRONG_POKEMON_POINTER: AtomicBool = AtomicBool::new(false);
+
+        unsafe extern "C" {
+            fn Arkeon_Pokeplatinum_InitializeSizeContestPokemon(
+                pokemon: *mut c_void,
+                personality: u32,
+            ) -> i32;
+        }
 
         unsafe extern "C" fn save_data_get_party(_: *mut c_void) -> *mut c_void {
             PARTY_POINTER.load(Ordering::SeqCst)
-        }
-
-        unsafe extern "C" fn pokemon_get_value(
-            pokemon: *mut c_void,
-            parameter: i32,
-            _: *mut c_void,
-        ) -> u32 {
-            if pokemon != EXPECTED_POKEMON_POINTER.load(Ordering::SeqCst) {
-                WRONG_POKEMON_POINTER.store(true, Ordering::SeqCst);
-            }
-            if parameter == 5 { 25 } else { 0 }
         }
 
         let layout = super::native_ffi::upstream_party_layout();
@@ -1886,14 +1889,16 @@ mod tests {
         }
 
         let expected_pokemon = unsafe { party_bytes.add(layout.pokemon_offset).cast::<c_void>() };
-        PARTY_POINTER.store(party_bytes.cast(), Ordering::SeqCst);
-        EXPECTED_POKEMON_POINTER.store(expected_pokemon, Ordering::SeqCst);
-        WRONG_POKEMON_POINTER.store(false, Ordering::SeqCst);
-
-        let functions = SizeContestNativeFunctions::with_upstream_party_functions(
-            save_data_get_party,
-            pokemon_get_value,
+        let personality = 12_u32 << 13;
+        assert_eq!(
+            unsafe {
+                Arkeon_Pokeplatinum_InitializeSizeContestPokemon(expected_pokemon, personality)
+            },
+            1
         );
+        PARTY_POINTER.store(party_bytes.cast(), Ordering::SeqCst);
+
+        let functions = SizeContestNativeFunctions::with_upstream_party_functions(save_data_get_party);
         let mut save_data_storage = 0_u32;
         let save_data =
             unsafe { SaveDataRef::from_raw(std::ptr::from_mut(&mut save_data_storage).cast()) }
@@ -1904,11 +1909,57 @@ mod tests {
 
         assert_eq!(native_api.party_get_current_count(), Ok(1));
         assert_eq!(native_api.party_get_capacity(), Ok(6));
-        assert_eq!(native_api.pokemon_get_value(0, Field::Species), Ok(25));
-        assert!(!WRONG_POKEMON_POINTER.load(Ordering::SeqCst));
+        let data = {
+            let mut reader = super::PartySizeContestReader::new(&mut native_api);
+            super::SizeContestPokemonReader::read_size_contest_pokemon(&mut reader, 0)
+                .expect("BoxPokemon descriptografado pelo getter upstream")
+        };
+        assert_eq!(data.species_id, 25);
+        assert_eq!(
+            data.attributes,
+            super::SizeContestAttributes {
+                personality,
+                hp_iv: 1,
+                attack_iv: 2,
+                defense_iv: 3,
+                speed_iv: 4,
+                special_attack_iv: 5,
+                special_defense_iv: 6,
+            }
+        );
 
         PARTY_POINTER.store(std::ptr::null_mut(), Ordering::SeqCst);
-        EXPECTED_POKEMON_POINTER.store(std::ptr::null_mut(), Ordering::SeqCst);
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn upstream_boxpokemon_accessor_preserves_all_32_block_shuffle_orders() {
+        unsafe extern "C" {
+            fn Arkeon_Pokeplatinum_TestBoxPokemonContestFields(
+                personality: u32,
+                values: *mut u32,
+            ) -> i32;
+        }
+
+        for shuffle in 0_u32..32 {
+            let personality = shuffle << 13;
+            let mut values = [0_u32; 10];
+            // SAFETY: o helper C escreve exatamente dez u32 no buffer fornecido.
+            assert_eq!(
+                unsafe {
+                    Arkeon_Pokeplatinum_TestBoxPokemonContestFields(
+                        personality,
+                        values.as_mut_ptr(),
+                    )
+                },
+                1
+            );
+            assert_eq!(
+                values,
+                [personality, 25, 1, 2, 3, 4, 5, 6, 0, 0],
+                "falha na ordem de blocos selecionada pela personalidade {shuffle}"
+            );
+        }
     }
 
     #[test]
