@@ -211,10 +211,11 @@ impl<'a> AffineBitmapBg<'a> {
         let (width, height) = self.size.dimensions();
         let x = i64::from(screen_x);
         let y = i64::from(screen_y);
-        let source_x_fixed = i64::from(self.transform.reference_x)
+        let (reference_x, reference_y) = self.transform.normalized_reference();
+        let source_x_fixed = i64::from(reference_x)
             + i64::from(self.transform.pa) * x
             + i64::from(self.transform.pb) * y;
-        let source_y_fixed = i64::from(self.transform.reference_y)
+        let source_y_fixed = i64::from(reference_y)
             + i64::from(self.transform.pc) * x
             + i64::from(self.transform.pd) * y;
         let mut source_x = source_x_fixed >> 8;
