@@ -49,6 +49,13 @@ const SAVE_TABLE_SIZE_SOURCES: [(&str, &str); 38] = [
     ("PCBoxes_SaveSize", "pc_boxes.c"),
 ];
 
+/// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
+const EXTRA_SAVE_TABLE_SIZE_SOURCES: [(&str, &str); 3] = [
+    ("HallOfFame_SaveSize", "hall_of_fame_entries.c"),
+    ("BattleHallWinRecords_SaveSize", "battle_hall_win_records.c"),
+    ("BattleRecording_SaveSize", "unk_0202F1D4.c"),
+];
+
 #[derive(Debug)]
 struct LinkerSection {
     name: String,
@@ -1163,6 +1170,228 @@ fn parse_save_table_rows(source: &str) -> Result<Vec<(String, String, String)>, 
     Ok(rows)
 }
 
+fn parse_c_define_integer(source: &str, define_name: &str) -> Result<u32, String> {
+    for line in source.lines() {
+        let mut fields = line.split_whitespace();
+        if fields.next() == Some("#define") && fields.next() == Some(define_name) {
+            return fields
+                .next()
+                .and_then(parse_enum_integer)
+                .ok_or_else(|| format!("#define {define_name} não contém inteiro válido"));
+        }
+    }
+    Err(format!("#define {define_name} ausente"))
+}
+
+fn parse_extra_save_table_rows(source: &str) -> Result<Vec<(String, String, String)>, String> {
+    const MARKER: &str = "const SaveTableEntry gExtraSaveTable[] =";
+    let declaration = source
+        .find(MARKER)
+        .ok_or_else(|| "gExtraSaveTable não encontrado em savedata/save_table.c".to_owned())?;
+    let open = declaration
+        + source[declaration..]
+            .find('{')
+            .ok_or_else(|| "gExtraSaveTable sem abertura".to_owned())?;
+    let close = open
+        + source[open..]
+            .find("};")
+            .ok_or_else(|| "gExtraSaveTable sem fechamento".to_owned())?;
+    let mut rows = Vec::new();
+
+    for raw_line in source[open + 1..close].lines() {
+        let line = raw_line.trim();
+        if !line.starts_with('{') {
+            continue;
+        }
+        let body = line
+            .strip_prefix('{')
+            .and_then(|value| value.strip_suffix("},"))
+            .ok_or_else(|| format!("linha gExtraSaveTable inválida: {line}"))?;
+        let fields: Vec<_> = body.split(',').map(str::trim).collect();
+        if fields.len() != 4 {
+            return Err(format!(
+                "entrada gExtraSaveTable deveria ter quatro campos: {line}"
+            ));
+        }
+        let size_function = fields[2].rsplit(')').next().unwrap_or("").trim();
+        if size_function.is_empty() {
+            return Err(format!("sizeFunc ausente em gExtraSaveTable: {line}"));
+        }
+        rows.push((
+            fields[0].to_owned(),
+            fields[1].to_owned(),
+            size_function.to_owned(),
+        ));
+    }
+    Ok(rows)
+}
+
+fn parse_extra_save_sector(expression: &str, save_page_max: u32) -> Result<u32, String> {
+    let mut pieces = expression.split('+').map(str::trim);
+    let base = pieces
+        .next()
+        .ok_or_else(|| "expressão de setor extra vazia".to_owned())?;
+    let mut value = if base == "SAVE_PAGE_MAX" {
+        save_page_max
+    } else {
+        parse_enum_integer(base)
+            .ok_or_else(|| format!("base de setor extra não suportada: {base}"))?
+    };
+
+    for piece in pieces {
+        let increment = parse_enum_integer(piece)
+            .ok_or_else(|| format!("incremento de setor extra inválido: {piece}"))?;
+        value = value
+            .checked_add(increment)
+            .ok_or_else(|| format!("setor extra excede u32: {expression}"))?;
+    }
+    Ok(value)
+}
+
+fn write_upstream_extra_save_table_size_probe(
+    save_table_source_path: &Path,
+    save_table_header_path: &Path,
+    source_dir: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let save_table_source = fs::read_to_string(save_table_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            save_table_source_path.display()
+        )
+    })?;
+    let save_table_header = fs::read_to_string(save_table_header_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            save_table_header_path.display()
+        )
+    })?;
+    if save_table_source.len() > 128 * 1024 || save_table_header.len() > 32 * 1024 {
+        return Err("fontes da tabela extra excedem o limite de auditoria".to_owned());
+    }
+
+    let entry_ids = parse_c_enum_values(&save_table_header, "ExtraSaveTableEntryID")?;
+    let expected_count = *entry_ids
+        .get("EXTRA_SAVE_TABLE_ENTRY_MAX")
+        .ok_or_else(|| "EXTRA_SAVE_TABLE_ENTRY_MAX ausente".to_owned())? as usize;
+    if expected_count != 6 {
+        return Err(format!(
+            "EXTRA_SAVE_TABLE_ENTRY_MAX mudou: esperado 6, recebido {expected_count}"
+        ));
+    }
+    let save_page_max = parse_c_define_integer(&save_table_header, "SAVE_PAGE_MAX")?;
+    let rows = parse_extra_save_table_rows(&save_table_source)?;
+    if rows.len() != expected_count {
+        return Err(format!(
+            "gExtraSaveTable tem {} entradas, mas EXTRA_SAVE_TABLE_ENTRY_MAX declara {expected_count}",
+            rows.len()
+        ));
+    }
+
+    let mut metadata = Vec::with_capacity(rows.len());
+    for (index, (data_id_name, sector_expression, size_function)) in rows.iter().enumerate() {
+        let data_id = *entry_ids
+            .get(data_id_name)
+            .ok_or_else(|| format!("ID {data_id_name} ausente no enum ExtraSaveTableEntryID"))?;
+        if data_id as usize != index {
+            return Err(format!(
+                "gExtraSaveTable[{index}] usa {data_id_name}={data_id}, fora da ordem sequencial"
+            ));
+        }
+        let size_index = EXTRA_SAVE_TABLE_SIZE_SOURCES
+            .iter()
+            .position(|(expected_function, _)| expected_function == size_function)
+            .ok_or_else(|| format!("sizeFunc extra não auditada: {size_function}"))?;
+        let sector = parse_extra_save_sector(sector_expression, save_page_max)?;
+        let data_id = u16::try_from(data_id)
+            .map_err(|_| format!("ID extra {data_id} não cabe no footer u16"))?;
+        metadata.push((data_id, sector, size_index, size_function.clone()));
+    }
+
+    let mut generated_c = String::from(
+        "/* Tamanhos das sizeFunc originais de gExtraSaveTable. */\\n#include <stddef.h>\\n",
+    );
+    for index in 0..EXTRA_SAVE_TABLE_SIZE_SOURCES.len() {
+        generated_c.push_str(&format!(
+            "size_t Arkeon_ExtraSaveTable_RawSize_{index:02}(void);\\n"
+        ));
+    }
+    generated_c.push_str(
+        "\\nvoid Arkeon_ExtraSaveTable_RawSizes(size_t *values)\\n{\\n    if (values == NULL) return;\\n",
+    );
+    for index in 0..EXTRA_SAVE_TABLE_SIZE_SOURCES.len() {
+        generated_c.push_str(&format!(
+            "    values[{index}] = Arkeon_ExtraSaveTable_RawSize_{index:02}();\\n"
+        ));
+    }
+    generated_c.push_str("}\\n");
+
+    for (index, (function_name, source_name)) in EXTRA_SAVE_TABLE_SIZE_SOURCES.iter().enumerate() {
+        let path = source_dir.join(source_name);
+        let source = fs::read_to_string(&path)
+            .map_err(|error| format!("não foi possível ler {}: {error}", path.display()))?;
+        if source.len() > 512 * 1024 {
+            return Err(format!("fonte {} excede o limite de auditoria", path.display()));
+        }
+        println!("cargo:rerun-if-changed={}", path.display());
+
+        let primary_header = source
+            .lines()
+            .find_map(|line| {
+                let line = line.trim();
+                line.strip_prefix("#include \\"")
+                    .and_then(|include| include.strip_suffix('"'))
+            })
+            .ok_or_else(|| {
+                format!(
+                    "fonte {} não declara um header principal para {function_name}",
+                    path.display()
+                )
+            })?;
+
+        let mut generated_unit = String::from(
+            "/* sizeFunc extra original isolada. */\\n#include <nitro.h>\\n#include <stddef.h>\\n",
+        );
+        generated_unit.push_str(&format!("#include \\"{primary_header}\\"\\n\\n"));
+        generated_unit.push_str(&extract_c_function_named(&source, function_name)?);
+        generated_unit.push_str(&format!(
+            "\\nsize_t Arkeon_ExtraSaveTable_RawSize_{index:02}(void)\\n{{\\n    return (size_t){function_name}();\\n}}\\n"
+        ));
+
+        let unit_path = out_dir.join(format!("extra_save_table_size_{index:02}.c"));
+        fs::write(&unit_path, generated_unit)
+            .map_err(|error| format!("não foi possível gerar {}: {error}", unit_path.display()))?;
+        println!("cargo:rerun-if-changed={}", unit_path.display());
+    }
+
+    let mut generated_rust = format!(
+        "pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT: usize = {expected_count};\\n\\
+         pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_SIZE_FUNCTION_COUNT: usize = {};\\n\\
+         pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_METADATA: [(u16, u32, usize, &str); {expected_count}] = [\\n",
+        EXTRA_SAVE_TABLE_SIZE_SOURCES.len()
+    );
+    for (data_id, sector, size_index, function_name) in &metadata {
+        generated_rust.push_str(&format!(
+            "    ({data_id}, {sector}, {size_index}, {function_name:?}),\\n"
+        ));
+    }
+    generated_rust.push_str("];\\n");
+
+    fs::create_dir_all(out_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
+    fs::write(out_dir.join("extra_save_table_sizes.c"), generated_c)
+        .map_err(|error| format!("não foi possível gerar probe SaveTable extra: {error}"))?;
+    fs::write(out_dir.join("extra_save_table_manifest.rs"), generated_rust)
+        .map_err(|error| format!("não foi possível gerar manifesto SaveTable extra: {error}"))?;
+
+    println!(
+        "cargo:warning=gExtraSaveTable Platinum validada: {} entradas, {} sizeFunc originais compiladas",
+        metadata.len(),
+        EXTRA_SAVE_TABLE_SIZE_SOURCES.len()
+    );
+    Ok(())
+}
+
 fn write_upstream_save_table_size_probe(
     save_table_source_path: &Path,
     save_table_header_path: &Path,
@@ -2154,7 +2383,14 @@ fn main() {
         upstream_source_dir.join("party.c"),
         upstream_source_dir.join("savedata.c"),
         upstream_source_dir.join("savedata/save_table.c"),
+        upstream_source_dir.join("hall_of_fame_entries.c"),
+        upstream_source_dir.join("battle_hall_win_records.c"),
+        upstream_source_dir.join("unk_0202F1D4.c"),
         upstream_include_dir.join("constants/savedata/save_table.h"),
+        upstream_include_dir.join("hall_of_fame_entries.h"),
+        upstream_include_dir.join("battle_hall_win_records.h"),
+        upstream_include_dir.join("unk_0202F1D4.h"),
+        upstream_include_dir.join("struct_defs/battle_recording.h"),
         upstream_include_dir.join("savedata/save_table.h"),
         upstream_source_dir.join("pokemon.c"),
         upstream_source_dir.join("unk_0202E2CC.c"),
@@ -2314,6 +2550,13 @@ fn main() {
         &out_dir,
     )
     .unwrap_or_else(|error| panic!("tamanhos reais da SaveTable não puderam ser medidos: {error}"));
+    write_upstream_extra_save_table_size_probe(
+        &upstream_source_dir.join("savedata/save_table.c"),
+        &upstream_include_dir.join("constants/savedata/save_table.h"),
+        &upstream_source_dir,
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("tamanhos reais da gExtraSaveTable não puderam ser medidos: {error}"));
     write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
     write_c_enum_header(
@@ -2582,6 +2825,7 @@ fn main() {
     save_table_probe_build
         .file(out_dir.join("save_table_size_probe.c"))
         .file(out_dir.join("save_table_layout_probe.c"))
+        .file(out_dir.join("extra_save_table_sizes.c"))
         .include("shims")
         .include(&out_dir)
         .include(&upstream_include_dir)
@@ -2590,6 +2834,9 @@ fn main() {
         .warnings(false);
     for index in 0..SAVE_TABLE_SIZE_SOURCES.len() {
         save_table_probe_build.file(out_dir.join(format!("save_table_size_{index:02}.c")));
+    }
+    for index in 0..EXTRA_SAVE_TABLE_SIZE_SOURCES.len() {
+        save_table_probe_build.file(out_dir.join(format!("extra_save_table_size_{index:02}.c")));
     }
     save_table_probe_build.compile("arkeon_save_table_probe");
 
