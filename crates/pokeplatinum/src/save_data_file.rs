@@ -9,8 +9,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    SaveBlockFooter, SaveBlockFooterError, SaveDataBlockRegion, SaveDataPageMap, crc16_ccitt,
-    save_data_layout,
+    ExtraSaveMirrorKeyState, SaveBlockFooter, SaveBlockFooterError, SaveDataBlockRegion,
+    SaveDataPageMap, crc16_ccitt, save_data_layout,
 };
 
 /// Qual cópia do bloco foi escolhida pelo SaveData_LoadCheck original.
@@ -583,6 +583,49 @@ pub struct ReconstructedExtraSave {
     pub payload: Option<Vec<u8>>,
 }
 
+/// Relatório da seleção de uma entrada que usa SaveDataExtra_Mirror.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveExtraMirrorLoadReport {
+    /// Resultado LOAD_RESULT_OK ou LOAD_RESULT_CORRUPT.
+    pub result: SaveExtraLoadResult,
+    /// Cópia escolhida por chave, ou None quando nenhuma corresponde.
+    pub selected_copy: Option<SaveCopyId>,
+    /// Indica se a seleção recuperou a versão anterior indicada por oldKey.
+    pub is_old: bool,
+    /// Chaves persistidas após aplicar as regras de recuperação originais.
+    pub key_state: ExtraSaveMirrorKeyState,
+    /// Chave lida do início do payload primário, somente quando o footer é válido.
+    pub primary_key: Option<u32>,
+    /// Chave lida do início do payload backup, somente quando o footer é válido.
+    pub backup_key: Option<u32>,
+    /// Diagnóstico da validação de ambas as cópias.
+    pub diagnostics: Vec<SaveExtraCopyDiagnostic>,
+}
+
+/// Payload espelhado escolhido, incluindo seus quatro bytes iniciais de chave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReconstructedMirrorExtraSave {
+    /// Resultado, decisão e estado pós-recuperação.
+    pub report: SaveExtraMirrorLoadReport,
+    /// Payload inteiro da cópia escolhida, ausente quando nenhuma corresponde.
+    pub payload: Option<Vec<u8>>,
+}
+
+/// Resultado em memória de uma atualização de SaveDataExtra_SaveMirror.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagedMirrorExtraSaveImage {
+    /// Imagem completa com somente a cópia-alvo atualizada.
+    pub image: Vec<u8>,
+    /// Footer validado que será persistido junto com o payload.
+    pub footer: SaveCheckFooter,
+    /// Nova chave escrita nos primeiros quatro bytes do payload.
+    pub new_key: u32,
+    /// Novas chaves que o MiscSaveBlock deverá persistir.
+    pub key_state: ExtraSaveMirrorKeyState,
+    /// SaveDataExtra_SaveMirror escreve uma só cópia, determinada pelo keyFlag anterior.
+    pub target_copy: SaveCopyId,
+}
+
 /// Erros de faixa ao localizar uma entrada extra na imagem bruta.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveExtraFileError {
@@ -608,6 +651,18 @@ pub enum SaveExtraFileError {
     PayloadTooLarge {
         /// Tamanho do payload recebido.
         actual: usize,
+    },
+    /// SaveDataExtra_Mirror só aceita IDs de 1 a 5; ID 0 é Hall of Fame.
+    InvalidMirrorEntryId {
+        /// ID recebido.
+        actual: u16,
+    },
+    /// O payload espelhado precisa iniciar com um u32 de chave.
+    MirrorPayloadTooShort {
+        /// Tamanho recebido.
+        actual: usize,
+        /// Tamanho mínimo.
+        required: usize,
     },
     /// O payload fornecido não corresponde ao tamanho da sizeFunc original.
     PayloadSizeMismatch {
@@ -647,6 +702,14 @@ impl Display for SaveExtraFileError {
             Self::PayloadSizeMismatch { actual, expected } => write!(
                 formatter,
                 "payload SaveData extra contém {actual} bytes; sizeFunc original exige {expected}"
+            ),
+            Self::InvalidMirrorEntryId { actual } => write!(
+                formatter,
+                "ID extra {actual} não é uma entrada espelhada válida (1..=5)"
+            ),
+            Self::MirrorPayloadTooShort { actual, required } => write!(
+                formatter,
+                "payload espelhado contém {actual} bytes; são necessários ao menos {required}"
             ),
             Self::Footer(error) => Display::fmt(error, formatter),
         }
@@ -801,6 +864,224 @@ pub fn load_save_extra_image(
         &raw_image[backup_start..backup_end],
         payload_size,
         expected_id,
+    )
+}
+
+/// Seleciona uma cópia segundo o protocolo de chaves de SaveDataExtra_Mirror.
+///
+/// Diferente de SaveDataExtra_Get, este caminho não compara saveCounter.
+/// Ele compara o u32 que inicia cada payload com currKey/oldKey e considera
+/// keyFlag para identificar a cópia ativa. IDs aceitos são 1..=5.
+pub fn load_save_extra_mirror_copies(
+    primary_copy: &[u8],
+    backup_copy: &[u8],
+    payload_size: usize,
+    expected_id: u16,
+    key_state: ExtraSaveMirrorKeyState,
+) -> Result<ReconstructedMirrorExtraSave, SaveExtraFileError> {
+    if !(1..=5).contains(&expected_id) {
+        return Err(SaveExtraFileError::InvalidMirrorEntryId {
+            actual: expected_id,
+        });
+    }
+    if payload_size < 4 {
+        return Err(SaveExtraFileError::MirrorPayloadTooShort {
+            actual: payload_size,
+            required: 4,
+        });
+    }
+    u32::try_from(payload_size).map_err(|_| SaveExtraFileError::PayloadTooLarge {
+        actual: payload_size,
+    })?;
+
+    let footer_size = save_data_layout().check_footer.size;
+    let required = payload_size
+        .checked_add(footer_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    for (copy, bytes) in [
+        (SaveCopyId::Primary, primary_copy),
+        (SaveCopyId::Backup, backup_copy),
+    ] {
+        if bytes.len() < required {
+            return Err(SaveExtraFileError::CopyTooShort {
+                copy,
+                actual: bytes.len(),
+                required,
+            });
+        }
+    }
+
+    let primary_bytes = &primary_copy[..required];
+    let backup_bytes = &backup_copy[..required];
+    let primary_result = SaveCheckFooter::parse(primary_bytes, expected_id);
+    let backup_result = SaveCheckFooter::parse(backup_bytes, expected_id);
+    let primary_footer = primary_result.as_ref().ok().copied();
+    let backup_footer = backup_result.as_ref().ok().copied();
+    let primary_key = primary_footer.and_then(|_| read_u32_le(primary_bytes, 0));
+    let backup_key = backup_footer.and_then(|_| read_u32_le(backup_bytes, 0));
+    let diagnostics = vec![
+        SaveExtraCopyDiagnostic {
+            copy: SaveCopyId::Primary,
+            footer: primary_footer,
+            error: primary_result.err(),
+        },
+        SaveExtraCopyDiagnostic {
+            copy: SaveCopyId::Backup,
+            footer: backup_footer,
+            error: backup_result.err(),
+        },
+    ];
+
+    let invalid_state = ExtraSaveMirrorKeyState {
+        current_key: u32::MAX,
+        old_key: u32::MAX,
+        key_flag: 0,
+    };
+    let mut post_key_state = key_state;
+    let mut selected_copy = None;
+    let mut is_old = false;
+
+    match (primary_key, backup_key) {
+        (Some(primary_key), None) if key_state.current_key == primary_key => {
+            selected_copy = Some(SaveCopyId::Primary);
+            if key_state.key_flag == 1 {
+                post_key_state = ExtraSaveMirrorKeyState {
+                    current_key: key_state.old_key,
+                    old_key: key_state.old_key,
+                    key_flag: 0,
+                };
+                is_old = true;
+            }
+        }
+        (None, Some(backup_key)) if key_state.current_key == backup_key => {
+            selected_copy = Some(SaveCopyId::Backup);
+            if key_state.key_flag == 0 {
+                post_key_state = ExtraSaveMirrorKeyState {
+                    current_key: key_state.old_key,
+                    old_key: key_state.old_key,
+                    key_flag: 1,
+                };
+                is_old = true;
+            }
+        }
+        (Some(primary_key), Some(backup_key)) => {
+            if key_state.key_flag == 0 {
+                if key_state.current_key == primary_key {
+                    selected_copy = Some(SaveCopyId::Primary);
+                } else if key_state.old_key == backup_key {
+                    selected_copy = Some(SaveCopyId::Backup);
+                    post_key_state = ExtraSaveMirrorKeyState {
+                        current_key: key_state.old_key,
+                        old_key: key_state.old_key,
+                        key_flag: key_state.key_flag ^ 1,
+                    };
+                    is_old = true;
+                }
+            } else if key_state.current_key == backup_key {
+                selected_copy = Some(SaveCopyId::Backup);
+            } else if key_state.old_key == primary_key {
+                selected_copy = Some(SaveCopyId::Primary);
+                post_key_state = ExtraSaveMirrorKeyState {
+                    current_key: key_state.old_key,
+                    old_key: key_state.old_key,
+                    key_flag: key_state.key_flag ^ 1,
+                };
+                is_old = true;
+            }
+        }
+        (None, None) | (Some(_), None) | (None, Some(_)) => {}
+    }
+
+    let (result, payload) = match selected_copy {
+        Some(SaveCopyId::Primary) => (
+            SaveExtraLoadResult::Ok,
+            Some(primary_bytes[..payload_size].to_vec()),
+        ),
+        Some(SaveCopyId::Backup) => (
+            SaveExtraLoadResult::Ok,
+            Some(backup_bytes[..payload_size].to_vec()),
+        ),
+        None => {
+            post_key_state = invalid_state;
+            (SaveExtraLoadResult::Corrupt, None)
+        }
+    };
+
+    Ok(ReconstructedMirrorExtraSave {
+        report: SaveExtraMirrorLoadReport {
+            result,
+            selected_copy,
+            is_old,
+            key_state: post_key_state,
+            primary_key,
+            backup_key,
+            diagnostics,
+        },
+        payload,
+    })
+}
+
+/// Lê uma entrada espelhada dos setores calculados a partir de gExtraSaveTable.
+pub fn load_save_extra_mirror_image(
+    raw_image: &[u8],
+    block_id: u32,
+    payload_size: usize,
+    expected_id: u16,
+    key_state: ExtraSaveMirrorKeyState,
+) -> Result<ReconstructedMirrorExtraSave, SaveExtraFileError> {
+    if !(1..=5).contains(&expected_id) {
+        return Err(SaveExtraFileError::InvalidMirrorEntryId {
+            actual: expected_id,
+        });
+    }
+    if payload_size < 4 {
+        return Err(SaveExtraFileError::MirrorPayloadTooShort {
+            actual: payload_size,
+            required: 4,
+        });
+    }
+    let layout = save_data_layout();
+    let entry_size = payload_size
+        .checked_add(layout.check_footer.size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let block_index =
+        usize::try_from(block_id).map_err(|_| SaveExtraFileError::CapacityOverflow)?;
+    let primary_sector = layout
+        .constants
+        .primary_sector_start
+        .checked_add(block_index)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let backup_sector = layout
+        .constants
+        .backup_sector_start
+        .checked_add(block_index)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let primary_start = primary_sector
+        .checked_mul(layout.constants.sector_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let backup_start = backup_sector
+        .checked_mul(layout.constants.sector_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let primary_end = primary_start
+        .checked_add(entry_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let backup_end = backup_start
+        .checked_add(entry_size)
+        .ok_or(SaveExtraFileError::CapacityOverflow)?;
+    let required = primary_end.max(backup_end);
+    if raw_image.len() < required {
+        return Err(SaveExtraFileError::RawImageTooShort {
+            actual: raw_image.len(),
+            required,
+        });
+    }
+
+    load_save_extra_mirror_copies(
+        &raw_image[primary_start..primary_end],
+        &raw_image[backup_start..backup_end],
+        payload_size,
+        expected_id,
+        key_state,
     )
 }
 
