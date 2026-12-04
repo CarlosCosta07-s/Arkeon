@@ -19,11 +19,17 @@ pub const G3D_SUBPIXEL_SCALE: i32 = 16;
 /// Erro de configuração, transformação ou rasterização 3D.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum G3dError {
+    /// A largura ou altura do framebuffer é zero.
     EmptyTarget,
+    /// As dimensões não cabem nos índices suportados.
     TargetSizeOverflow,
+    /// Não foi possível reservar a memória dos buffers.
     AllocationFailed,
+    /// Uma operação matricial excedeu o intervalo de fx32.
     MatrixOverflow,
+    /// O vértice tem W zero ou está atrás da câmera.
     InvalidClipW,
+    /// A projeção excedeu o intervalo das coordenadas de tela.
     ScreenCoordinateOverflow,
 }
 
