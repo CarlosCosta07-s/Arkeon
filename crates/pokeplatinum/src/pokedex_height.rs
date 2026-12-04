@@ -2,14 +2,25 @@
 //!
 //! Na revisão upstream fixada, `Pokedex_Height_Array` carrega o membro 0 do
 //! NARC da Pokédex e o interpreta como um array de `int`; a consulta de altura
-//! usa diretamente o ID da espécie como índice. Esta view recebe os bytes
-//! desse membro já extraído pelo leitor NARC do chamador.
+//! usa diretamente o ID da espécie como índice. O módulo pode extrair o
+//! membro zero diretamente de um NARC lido pelo NitroFS.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
 
 use arkeon_cartridge::{NarcArchive, NarcError, NitroFs, NitroFsError};
+
+/// Caminho NitroFS padrão de `NARC_INDEX_APPLICATION__ZUKANLIST__ZKN_DATA__ZUKAN_DATA`.
+///
+/// O caminho corresponde à tabela de arquivos de `src/narc.c` na revisão
+/// upstream fixada de Pokémon Platinum.
+pub const POKEDEX_DATA_NARC_PATH: &str =
+    "application/zukanlist/zkn_data/zukan_data.narc";
+
+/// Caminho NitroFS da variante selecionada por `Pokedex_SetupGiratina(0)`.
+pub const POKEDEX_GIRATINA_DATA_NARC_PATH: &str =
+    "application/zukanlist/zkn_data/zukan_data_gira.narc";
 
 /// Tamanho, em bytes, de um elemento `int` na tabela upstream do Nintendo DS.
 pub const POKEDEX_HEIGHT_ENTRY_SIZE: usize = 4;
@@ -150,6 +161,20 @@ impl PokedexHeightData {
         Self::from_narc_bytes(&archive_bytes)
     }
 
+    /// Carrega a tabela de alturas padrão de Pokémon Platinum pelo NitroFS.
+    pub fn from_platinum_nitrofs<R: Read + Seek>(
+        nitrofs: &mut NitroFs<R>,
+    ) -> Result<Self, PokedexHeightResourceError> {
+        Self::from_nitrofs(nitrofs, POKEDEX_DATA_NARC_PATH)
+    }
+
+    /// Carrega a tabela de alturas da variante de Giratina pelo NitroFS.
+    pub fn from_giratina_nitrofs<R: Read + Seek>(
+        nitrofs: &mut NitroFs<R>,
+    ) -> Result<Self, PokedexHeightResourceError> {
+        Self::from_nitrofs(nitrofs, POKEDEX_GIRATINA_DATA_NARC_PATH)
+    }
+
     /// Extrai e valida o membro zero de um NARC já lido.
     pub fn from_narc_bytes(narc_bytes: &[u8]) -> Result<Self, PokedexHeightResourceError> {
         let archive = NarcArchive::parse(narc_bytes)?;
@@ -245,8 +270,8 @@ impl<'a> PokedexHeightTableView<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        PokedexHeightData, PokedexHeightResourceError, PokedexHeightTableError,
-        PokedexHeightTableView,
+        POKEDEX_DATA_NARC_PATH, POKEDEX_GIRATINA_DATA_NARC_PATH, PokedexHeightData,
+        PokedexHeightResourceError, PokedexHeightTableError, PokedexHeightTableView,
     };
 
     fn encode_heights(heights: &[u32]) -> Vec<u8> {
@@ -330,6 +355,18 @@ mod tests {
                 PokedexHeightTableError::MisalignedLength { actual_bytes: 3 }
             ))
         ));
+    }
+
+    #[test]
+    fn platinum_archive_paths_match_the_upstream_narc_registry() {
+        assert_eq!(
+            POKEDEX_DATA_NARC_PATH,
+            "application/zukanlist/zkn_data/zukan_data.narc"
+        );
+        assert_eq!(
+            POKEDEX_GIRATINA_DATA_NARC_PATH,
+            "application/zukanlist/zkn_data/zukan_data_gira.narc"
+        );
     }
 
     #[test]
