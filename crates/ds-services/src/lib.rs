@@ -17,6 +17,7 @@ pub mod platinum_heap_init_block;
 pub mod platinum_heap_profile;
 pub mod platinum_heap_runtime;
 pub mod platinum_heap_table;
+pub mod rtc;
 
 pub use exp_heap::{
     DEFAULT_EXP_HEAP_ALIGNMENT, DEFAULT_EXP_HEAP_GROUP_ID, ExpHeapAllocation, ExpHeapError,
@@ -24,6 +25,10 @@ pub use exp_heap::{
 };
 
 pub use irq::{IrqMask, IrqWaitError, IrqWaitQueue};
+
+pub use rtc::{
+    HostRtcClock, RTC_MAX_YEAR, RTC_MAX_UTC_OFFSET_MINUTES, RTC_MIN_YEAR, RtcDateTime, RtcError,
+};
 
 pub use memory::{
     AllocationDirection, ArenaId, DEFAULT_ARENA_ALIGNMENT, HeapAllocation, HeapId, MemoryError,
