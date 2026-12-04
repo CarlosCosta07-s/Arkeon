@@ -2389,6 +2389,92 @@ mod tests {
     }
 
     #[test]
+    fn stages_full_save_recovery_after_a_single_block_save_was_interrupted() {
+        let map = test_map();
+        let layout = save_data_layout();
+        let sector_size = layout.constants.sector_size;
+        let page_max = layout.constants.page_max;
+        let copy_size = sector_size * page_max;
+        let primary = make_copy(&map, [(12, 3, 0x11), (12, 3, 0x22)]);
+        let backup = make_copy(&map, [(13, 4, 0x33), (12, 3, 0x44)]);
+        let required = (layout.constants.backup_sector_start + page_max) * sector_size;
+        let mut raw = vec![0_u8; required];
+        let primary_start = layout.constants.primary_sector_start * sector_size;
+        let backup_start = layout.constants.backup_sector_start * sector_size;
+        raw[primary_start..primary_start + copy_size].copy_from_slice(&primary);
+        raw[backup_start..backup_start + copy_size].copy_from_slice(&backup);
+
+        let mut reconstructed = load_save_image(&raw, &map).expect("imagem parcialmente salva");
+        assert_eq!(reconstructed.report.result, SaveDataLoadResult::Corrupt);
+        assert_eq!(
+            reconstructed.report.normal.selected_copy,
+            Some(SaveCopyId::Primary),
+            "a recuperação seleciona a cópia Normal anterior à operação interrompida"
+        );
+        assert_eq!(
+            reconstructed.report.boxes.selected_copy,
+            Some(SaveCopyId::Primary)
+        );
+
+        reconstructed
+            .with_page_mut(0, |page| page[0] = 0xA5)
+            .expect("alterar página Normal");
+        reconstructed
+            .with_page_mut(1, |page| page[0] = 0xB6)
+            .expect("alterar página Boxes");
+
+        let staged = stage_full_save_recovery_image(&raw, &map, &reconstructed)
+            .expect("preparar recuperação fullSaveRequired");
+        assert_eq!(staged.global_counter, 13);
+        assert_eq!(staged.source_copies, [SaveCopyId::Primary; 2]);
+        assert_eq!(staged.target_copies, [SaveCopyId::Backup; 2]);
+        assert_eq!(staged.footers[0].save_counter, 13);
+        assert_eq!(staged.footers[1].save_counter, 13);
+        assert_eq!(staged.footers[0].block_counter, 4);
+        assert_eq!(staged.footers[1].block_counter, 4);
+        assert_ne!(staged.image, raw);
+        assert_eq!(
+            &raw[backup_start..backup_start + copy_size],
+            backup.as_slice(),
+            "a imagem de origem não pode ser modificada"
+        );
+
+        let verified = load_save_image(&staged.image, &map).expect("reler full save");
+        assert_eq!(verified.report.result, SaveDataLoadResult::Ok);
+        assert_eq!(verified.report.global_counter, Some(13));
+        assert_eq!(verified.report.normal.selected_copy, Some(SaveCopyId::Backup));
+        assert_eq!(verified.report.boxes.selected_copy, Some(SaveCopyId::Backup));
+        let body = verified.body.expect("corpo após recuperação");
+        assert_eq!(body[map.pages[0].location as usize], 0xA5);
+        assert_eq!(body[map.pages[1].location as usize], 0xB6);
+    }
+
+    #[test]
+    fn full_save_recovery_rejects_empty_images_without_a_reconstructed_body() {
+        let map = test_map();
+        let layout = save_data_layout();
+        let capacity = layout.constants.sector_size * layout.constants.page_max;
+        let empty_copy = vec![0_u8; capacity];
+        let raw = {
+            let backup_start =
+                layout.constants.backup_sector_start * layout.constants.sector_size;
+            let mut image = vec![0_u8; backup_start + capacity];
+            image[..capacity].copy_from_slice(&empty_copy);
+            image[backup_start..backup_start + capacity].copy_from_slice(&empty_copy);
+            image
+        };
+        let reconstructed = load_save_image(&raw, &map).expect("inspecionar imagem vazia");
+
+        assert_eq!(reconstructed.report.result, SaveDataLoadResult::Empty);
+        assert!(matches!(
+            stage_full_save_recovery_image(&raw, &map, &reconstructed),
+            Err(SaveDataFileError::SourceNotHealthy {
+                result: SaveDataLoadResult::Empty
+            })
+        ));
+    }
+
+    #[test]
     fn stages_one_modified_block_into_its_inactive_copy_and_reloads_it() {
         let map = test_map();
         let layout = save_data_layout();
