@@ -1275,10 +1275,12 @@ fn write_upstream_save_table_size_probe(
                 line.strip_prefix("#include \"")
                     .and_then(|include| include.strip_suffix('"'))
             })
-            .ok_or_else(|| format!(
-                "fonte {} não declara um header principal para {function_name}",
-                path.display()
-            ))?;
+            .ok_or_else(|| {
+                format!(
+                    "fonte {} não declara um header principal para {function_name}",
+                    path.display()
+                )
+            })?;
 
         let mut generated_unit = String::from(
             "/* sizeFunc original isolada; não incluir fontes de gameplay. */\n\
@@ -1300,9 +1302,8 @@ fn write_upstream_save_table_size_probe(
         ));
 
         let unit_path = out_dir.join(format!("save_table_size_{index:02}.c"));
-        fs::write(&unit_path, generated_unit).map_err(|error| {
-            format!("não foi possível gerar {}: {error}", unit_path.display())
-        })?;
+        fs::write(&unit_path, generated_unit)
+            .map_err(|error| format!("não foi possível gerar {}: {error}", unit_path.display()))?;
         println!("cargo:rerun-if-changed={}", unit_path.display());
     }
 
@@ -2459,9 +2460,7 @@ fn main() {
         .std("c11")
         .warnings(false);
     for index in 0..SAVE_TABLE_SIZE_SOURCES.len() {
-        save_table_probe_build.file(
-            out_dir.join(format!("save_table_size_{index:02}.c"))
-        );
+        save_table_probe_build.file(out_dir.join(format!("save_table_size_{index:02}.c")));
     }
     save_table_probe_build.compile("arkeon_save_table_probe");
 
