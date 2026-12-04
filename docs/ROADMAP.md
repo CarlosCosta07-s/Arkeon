@@ -99,7 +99,7 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [ ] Implementar validação de `SaveCheckFooter` e metadados de save extra, quando esses arquivos entrarem no escopo.
 - [x] Conectar `PlayerSaveView` ao `GameRuntime`: restaurar moedas de uma página PlayerSave previamente isolada e gravar o saldo de volta no mesmo campo.
 - [x] Alimentar o construtor com as 38 `sizeFunc` compiladas do upstream e conferir `pageInfo`/`blockInfo` contra os inicializadores C originais. Verificação Linux/Windows; ABI ARM32 continua pendente.
-- [ ] Extrair a página Player do bloco Normal validado usando o mapa real.
+- [x] Extrair a página Player reconstruída pelo ID `SAVE_TABLE_ENTRY_PLAYER = 1` e conectar a leitura/escrita de Coins ao `GameRuntime`; testar ida/volta com buffer sintético e atualizar o CRC16 da página. O boot ainda não inicializa um SaveData real.
 - [ ] Persistir alterações com footer/checksum e cópia primária/backup consistentes, somente depois que a reconstrução e seleção de blocos estiverem validadas.
 - [ ] Logs de diagnóstico para símbolo/serviço não implementado.
 
