@@ -895,9 +895,9 @@ pub enum MiscSaveExtraKeyError {
 impl Display for MiscSaveExtraKeyError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::LayoutMismatch => formatter.write_str(
-                "layout Rust de ExtraSaveKey diverge da medição C do Platinum"
-            ),
+            Self::LayoutMismatch => {
+                formatter.write_str("layout Rust de ExtraSaveKey diverge da medição C do Platinum")
+            }
             Self::PageTooShort { actual, required } => write!(
                 formatter,
                 "página MiscSaveBlock contém {actual} bytes; são necessários {required}"
@@ -2468,7 +2468,6 @@ mod ffi {
         values
     }
 
-
     pub(super) fn misc_save_extra_key_layout() -> [usize; 12] {
         let mut values = [0_usize; 12];
 
@@ -3314,8 +3313,7 @@ mod misc_save_extra_key_tests {
         let suffix_before = page[extra_key_end..].to_vec();
 
         {
-            let mut view =
-                MiscSaveExtraKeyView::new(&mut page).expect("visão do MiscSaveBlock");
+            let mut view = MiscSaveExtraKeyView::new(&mut page).expect("visão do MiscSaveBlock");
             for extra_save_id in 1..=5 {
                 assert_eq!(
                     view.get(extra_save_id).expect("slot espelhado"),
