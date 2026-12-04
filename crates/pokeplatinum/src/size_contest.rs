@@ -1593,9 +1593,7 @@ mod tests {
         };
 
         assert!(matches!(
-            unsafe {
-                NativeSizeContestPartyApi::from_save_data(std::ptr::null_mut(), functions)
-            },
+            unsafe { NativeSizeContestPartyApi::from_save_data(std::ptr::null_mut(), functions) },
             Err(NativePartyApiError::NullSaveData)
         ));
 
