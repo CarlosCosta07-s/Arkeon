@@ -2,65 +2,27 @@
 #define ARKEON_POKEPLATINUM_DWC_LAYOUT_SHIM_H
 
 /*
- * Data-only NITRO-DWC account declarations required to measure Platinum's
- * persisted WiFiList structure. This file supplies storage layouts, not DWC
- * runtime functions or online services.
+ * Opaque NITRO-DWC storage contracts needed only to measure Platinum's
+ * persisted WiFiList size. The probe does not compile DWC behavior or access
+ * the inner record fields.
  *
- * Layout source: ntrtwl/NitroDWC, include/base/dwc_account.h
- * (DWCAccUserData and DWCAccFriendData). The pinned SDK definitions contain
- * three-word login/friend records, a 12-byte friend-data union and a
- * DWCAccUserData object with a 64-byte size. All fields are 32-bit aligned.
+ * Independently cross-checked sizes: DWCUserData=0x40, DWCFriendData=0x0C,
+ * both word-aligned. Arkeon declares only opaque 32-bit words here; no
+ * third-party implementation code or field definitions are copied.
  */
 #include <stdint.h>
 
-typedef struct DWCstAccLoginId {
-    uint32_t id_data;
-    uint32_t userid_lo32;
-    uint32_t playerid;
-} DWCAccLoginId;
+typedef struct DWCUserData {
+    uint32_t opaque_words[16];
+} DWCUserData;
 
-typedef struct DWCstAccFlag {
-    uint32_t flags;
-    uint32_t reserved;
-    uint32_t reserved1;
-} DWCAccFlag;
+typedef struct DWCFriendData {
+    uint32_t opaque_words[3];
+} DWCFriendData;
 
-typedef struct DWCstAccFriendKey {
-    uint32_t id_data;
-    uint32_t friendkey_lo32;
-    uint32_t friendkey_hi32;
-} DWCAccFriendKey;
-
-typedef struct DWCstAccGsProfileId {
-    uint32_t id_data;
-    int32_t id;
-    uint32_t reserved;
-} DWCAccGsProfileId;
-
-typedef union DWCstAccFriendData {
-    DWCAccFlag flags;
-    DWCAccLoginId login_id;
-    DWCAccFriendKey friend_key;
-    DWCAccGsProfileId gs_profile_id;
-} DWCAccFriendData;
-
-typedef struct DWCstAccUserData {
-    int32_t size;
-    DWCAccLoginId pseudo;
-    DWCAccLoginId authentic;
-    int32_t gs_profile_id;
-    int32_t flag;
-    uint32_t gamecode;
-    int32_t reserved[5];
-    uint32_t crc32;
-} DWCAccUserData;
-
-typedef DWCAccUserData DWCUserData;
-typedef DWCAccFriendData DWCFriendData;
-
-_Static_assert(sizeof(DWCUserData) == 0x40, "NITRO-DWC DWCUserData must be 64 bytes");
-_Static_assert(_Alignof(DWCUserData) == 4, "NITRO-DWC DWCUserData must align to 4 bytes");
-_Static_assert(sizeof(DWCFriendData) == 0x0C, "NITRO-DWC DWCFriendData must be 12 bytes");
-_Static_assert(_Alignof(DWCFriendData) == 4, "NITRO-DWC DWCFriendData must align to 4 bytes");
+_Static_assert(sizeof(DWCUserData) == 0x40, "DWCUserData must be 64 bytes");
+_Static_assert(_Alignof(DWCUserData) == 4, "DWCUserData must align to 4 bytes");
+_Static_assert(sizeof(DWCFriendData) == 0x0C, "DWCFriendData must be 12 bytes");
+_Static_assert(_Alignof(DWCFriendData) == 4, "DWCFriendData must align to 4 bytes");
 
 #endif
