@@ -23,7 +23,11 @@ typedef int BOOL;
 
 /* Nitro alignment helper used by data-only upstream structure headers. */
 #ifndef ALIGN_4
+#if defined(_MSC_VER)
+#define ALIGN_4 __declspec(align(4))
+#else
 #define ALIGN_4 __attribute__((aligned(4)))
+#endif
 #endif
 
 static inline void Arkeon_NitroAssertFail(void)
