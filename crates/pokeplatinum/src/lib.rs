@@ -11,13 +11,12 @@ pub mod vars_flags;
 
 pub use save_data_file::{
     ReconstructedExtraSave, ReconstructedMirrorExtraSave, ReconstructedSaveData,
-    SaveBlockCopyDiagnostic, SaveBlockDecision, SaveCheckFooter, SaveCheckFooterError,
-    SaveCopyId, SaveDataFileError, SaveDataLoadReport, SaveDataLoadResult,
-    SaveExtraCopyDiagnostic, SaveExtraFileError, SaveExtraLoadReport, SaveExtraLoadResult,
-    SaveExtraMirrorLoadReport, SaveSectorComparison, StagedExtraSaveImage,
-    StagedMirrorExtraSaveImage, load_save_extra_copies, load_save_extra_image,
-    load_save_extra_mirror_copies, load_save_extra_mirror_image, stage_save_extra_image,
-    stage_save_extra_mirror_image,
+    SaveBlockCopyDiagnostic, SaveBlockDecision, SaveCheckFooter, SaveCheckFooterError, SaveCopyId,
+    SaveDataFileError, SaveDataLoadReport, SaveDataLoadResult, SaveExtraCopyDiagnostic,
+    SaveExtraFileError, SaveExtraLoadReport, SaveExtraLoadResult, SaveExtraMirrorLoadReport,
+    SaveSectorComparison, StagedExtraSaveImage, StagedMirrorExtraSaveImage,
+    load_save_extra_copies, load_save_extra_image, load_save_extra_mirror_copies,
+    load_save_extra_mirror_image, stage_save_extra_image, stage_save_extra_mirror_image,
 };
 
 /// ID original de `SAVE_TABLE_ENTRY_PLAYER` em `gSaveTable` de Platinum.
@@ -3633,16 +3632,19 @@ mod upstream_extra_save_table_tests {
             staged.key_state
         );
 
-        let loaded = load_upstream_extra_save_mirror_image(
-            &staged.image,
-            entry.data_id,
-            &mut misc_page,
-        )
-        .expect("load mirror após staging");
+        let loaded =
+            load_upstream_extra_save_mirror_image(&staged.image, entry.data_id, &mut misc_page)
+                .expect("load mirror após staging");
         assert_eq!(loaded.report.result, SaveExtraLoadResult::Ok);
         assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Backup));
         assert!(!loaded.report.is_old);
-        assert_eq!(loaded.payload.as_deref().map(|bytes| read_u32_from_payload(bytes)), Some(staged.new_key));
+        assert_eq!(
+            loaded
+                .payload
+                .as_deref()
+                .map(|bytes| read_u32_from_payload(bytes)),
+            Some(staged.new_key)
+        );
         assert_eq!(loaded.report.key_state, staged.key_state);
     }
 
