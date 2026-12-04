@@ -1257,6 +1257,7 @@ fn replace_upstream_once(
 fn write_upstream_tv_size_segment_accessor(
     tv_source_path: &Path,
     tv_segment_source_path: &Path,
+    field_system_header_path: &Path,
     out_dir: &Path,
 ) -> Result<(), String> {
     let tv_source = fs::read_to_string(tv_source_path)
