@@ -1254,7 +1254,13 @@ mod tests {
         let archive = SdatArchive::parse(&bytes).unwrap();
         let info = archive.parse_info().unwrap();
 
-        let mut commands = vec![0xC7, 0x00]; // notas sem espera: mesmo frame inicial
+        let mut commands = vec![
+            0xD0, 0x00, // ataque instantâneo
+            0xD1, 0x00, // decaimento instantâneo
+            0xD2, 0x7F, // sustain máximo
+            0xD3, 0x00, // release mínimo
+            0xC7, 0x00, // notas sem espera: mesmo frame inicial
+        ];
         for _ in 0..17 {
             commands.extend_from_slice(&[0x3C, 0x7F, 0x0A]); // C4, velocity 127, dez ticks
         }
@@ -1273,7 +1279,11 @@ mod tests {
         assert_eq!(player.active_channel_mask(), u16::MAX);
         assert_eq!(player.voice_overflows(), 1);
 
-        let note_off_frame = frame_timeline.events()[0].note_end_frame().unwrap();
+        let note_off_frame = frame_timeline
+            .events()
+            .iter()
+            .find_map(|event| event.note_end_frame())
+            .unwrap();
         assert!(note_off_frame > 1);
         let frames_until_key_off = note_off_frame as usize - 1;
         let mut before_key_off = vec![0.0; frames_until_key_off * 2];
