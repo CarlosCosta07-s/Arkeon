@@ -5,6 +5,7 @@
 //! endereços guest em ponteiros e não executa código ARM. O despacho/ABI real
 //! permanece responsabilidade de uma camada posterior e tipada.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
@@ -758,6 +759,256 @@ impl OverlayFunctionManifest {
     }
 }
 
+
+const MAX_HOST_SYMBOL_INVENTORY_BYTES: usize = 16 * 1024 * 1024;
+const MAX_HOST_SYMBOL_INVENTORY_ENTRIES: usize = 262_144;
+
+/// Falhas ao interpretar a lista de símbolos POSIX produzida por nm/llvm-nm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OverlayHostSymbolTableError {
+    /// A saída do linker excedeu o limite defensivo de tamanho.
+    InventoryTooLarge {
+        /// Número de bytes recebido.
+        size: usize,
+    },
+    /// Uma linha não corresponde ao formato POSIX esperado.
+    InvalidRecord {
+        /// Linha rejeitada.
+        line: usize,
+        /// Motivo da recusa.
+        reason: &'static str,
+    },
+    /// Um símbolo aparece mais de uma vez na mesma saída.
+    DuplicateSymbol {
+        /// Linha da duplicidade.
+        line: usize,
+        /// Nome repetido.
+        symbol: String,
+    },
+    /// A saída excedeu a quantidade máxima de símbolos permitida.
+    TooManySymbols {
+        /// Linha que ultrapassou o limite.
+        line: usize,
+        /// Limite configurado.
+        limit: usize,
+    },
+}
+
+impl Display for OverlayHostSymbolTableError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InventoryTooLarge { size } => write!(
+                formatter,
+                "inventário de símbolos do host excede o limite: {size} bytes"
+            ),
+            Self::InvalidRecord { line, reason } => {
+                write!(formatter, "inventário de símbolos na linha {line}: {reason}")
+            }
+            Self::DuplicateSymbol { line, symbol } => write!(
+                formatter,
+                "inventário de símbolos na linha {line}: símbolo duplicado {symbol}"
+            ),
+            Self::TooManySymbols { line, limit } => write!(
+                formatter,
+                "inventário de símbolos na linha {line}: limite de {limit} símbolos excedido"
+            ),
+        }
+    }
+}
+
+impl Error for OverlayHostSymbolTableError {}
+
+/// Índice dos símbolos definidos no executável ou objeto nativo do host.
+///
+/// A entrada é o formato POSIX de nm/llvm-nm: nome, tipo, valor e tamanho opcional.
+/// O inventário deve ser gerado apenas para um artefato do próprio build Arkeon,
+/// usando --extern-only --defined-only --format=posix.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OverlayHostSymbolTable {
+    symbol_kinds: BTreeMap<String, char>,
+}
+
+impl OverlayHostSymbolTable {
+    /// Interpreta uma saída POSIX de nm/llvm-nm.
+    ///
+    /// Símbolos globais e locais são preservados pelo tipo retornado pelo
+    /// utilitário. A validação posterior aceita somente tipo T, que denota
+    /// símbolo definido na seção de código/texto. Símbolos de dados, absolutos
+    /// ou indefinidos não satisfazem uma entrada de função nativa.
+    pub fn parse_posix_nm(input: &str) -> Result<Self, OverlayHostSymbolTableError> {
+        if input.len() > MAX_HOST_SYMBOL_INVENTORY_BYTES {
+            return Err(OverlayHostSymbolTableError::InventoryTooLarge {
+                size: input.len(),
+            });
+        }
+
+        let mut symbol_kinds = BTreeMap::new();
+        for (line_index, line) in input.lines().enumerate() {
+            let line_number = line_index + 1;
+            if line.trim().is_empty() {
+                continue;
+            }
+
+            let fields: Vec<_> = line.split_whitespace().collect();
+            if !(fields.len() == 3 || fields.len() == 4) {
+                return Err(OverlayHostSymbolTableError::InvalidRecord {
+                    line: line_number,
+                    reason: "registro esperado: nome, tipo, valor e tamanho opcional",
+                });
+            }
+
+            let name = fields[0];
+            let kind = fields[1];
+            if name.is_empty()
+                || name.chars().any(char::is_control)
+                || kind.len() != 1
+                || !kind.as_bytes()[0].is_ascii_alphabetic()
+            {
+                return Err(OverlayHostSymbolTableError::InvalidRecord {
+                    line: line_number,
+                    reason: "nome ou tipo de símbolo inválido",
+                });
+            }
+
+            if fields[2].is_empty()
+                || !fields[2].bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(OverlayHostSymbolTableError::InvalidRecord {
+                    line: line_number,
+                    reason: "valor do símbolo deve ser hexadecimal",
+                });
+            }
+            if fields.len() == 4
+                && (fields[3].is_empty()
+                    || !fields[3].bytes().all(|byte| byte.is_ascii_hexdigit()))
+            {
+                return Err(OverlayHostSymbolTableError::InvalidRecord {
+                    line: line_number,
+                    reason: "tamanho do símbolo deve ser hexadecimal",
+                });
+            }
+
+            if symbol_kinds.contains_key(name) {
+                return Err(OverlayHostSymbolTableError::DuplicateSymbol {
+                    line: line_number,
+                    symbol: name.to_owned(),
+                });
+            }
+            if symbol_kinds.len() >= MAX_HOST_SYMBOL_INVENTORY_ENTRIES {
+                return Err(OverlayHostSymbolTableError::TooManySymbols {
+                    line: line_number,
+                    limit: MAX_HOST_SYMBOL_INVENTORY_ENTRIES,
+                });
+            }
+
+            symbol_kinds.insert(name.to_owned(), kind.as_bytes()[0] as char);
+        }
+
+        Ok(Self { symbol_kinds })
+    }
+
+    /// Número de símbolos únicos encontrados.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.symbol_kinds.len()
+    }
+
+    /// Informa se o inventário não contém símbolos.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.symbol_kinds.is_empty()
+    }
+
+    /// Retorna o tipo POSIX registrado para um nome exato.
+    #[must_use]
+    pub fn symbol_kind(&self, name: &str) -> Option<char> {
+        self.symbol_kinds.get(name).copied()
+    }
+}
+
+/// Falha ao comparar as entradas do manifesto com os símbolos do host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OverlayFunctionSymbolValidationError {
+    /// O manifesto referencia um símbolo ausente no artefato host.
+    MissingHostSymbol {
+        /// Nome esperado pelo manifesto.
+        host_symbol: String,
+    },
+    /// O símbolo existe, mas não é uma definição de código/texto global.
+    HostSymbolIsNotText {
+        /// Nome encontrado.
+        host_symbol: String,
+        /// Tipo informado por nm/llvm-nm.
+        actual_kind: char,
+    },
+}
+
+impl Display for OverlayFunctionSymbolValidationError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingHostSymbol { host_symbol } => write!(
+                formatter,
+                "símbolo nativo não encontrado no artefato host: {host_symbol}"
+            ),
+            Self::HostSymbolIsNotText {
+                host_symbol,
+                actual_kind,
+            } => write!(
+                formatter,
+                "símbolo nativo {host_symbol} não é código/texto (tipo nm: {actual_kind})"
+            ),
+        }
+    }
+}
+
+impl Error for OverlayFunctionSymbolValidationError {}
+
+/// Relatório da verificação estática dos símbolos do host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverlayFunctionSymbolValidation {
+    function_count: usize,
+}
+
+impl OverlayFunctionSymbolValidation {
+    /// Quantidade de associações do manifesto confirmadas no inventário host.
+    #[must_use]
+    pub const fn function_count(self) -> usize {
+        self.function_count
+    }
+}
+
+impl OverlayFunctionManifest {
+    /// Confere se cada símbolo do manifesto existe como função global no host.
+    ///
+    /// A verificação exige o tipo POSIX T. Ela prova presença em código/texto,
+    /// mas não verifica a assinatura, convenção de chamada, layout de dados ou
+    /// compatibilidade semântica da função.
+    pub fn verify_host_symbols(
+        &self,
+        symbols: &OverlayHostSymbolTable,
+    ) -> Result<OverlayFunctionSymbolValidation, OverlayFunctionSymbolValidationError> {
+        for function in self.registry.functions() {
+            let host_symbol = function.host_symbol();
+            let actual_kind = symbols.symbol_kind(host_symbol).ok_or_else(|| {
+                OverlayFunctionSymbolValidationError::MissingHostSymbol {
+                    host_symbol: host_symbol.to_owned(),
+                }
+            })?;
+            if actual_kind != 'T' {
+                return Err(OverlayFunctionSymbolValidationError::HostSymbolIsNotText {
+                    host_symbol: host_symbol.to_owned(),
+                    actual_kind,
+                });
+            }
+        }
+
+        Ok(OverlayFunctionSymbolValidation {
+            function_count: self.registry.len(),
+        })
+    }
+}
+
+
 fn parse_function_manifest_metadata<'a>(
     lines: &[&'a str],
     index: usize,
@@ -944,6 +1195,82 @@ mod manifest_tests {
         assert!(matches!(
             OverlayFunctionManifest::parse(&extra_column, &catalog, &id_map),
             Err(OverlayFunctionManifestError::InvalidRecord { .. })
+        ));
+    }
+
+    #[test]
+    fn verifies_manifest_symbols_against_posix_nm_text_symbols() {
+        let (catalog, id_map) = synthetic_catalog_and_map();
+        let input = manifest(
+            "function\t42\talpha\t02001001\tarkeon_overlay_alpha_init\n\
+             function\t79\tbeta\t02002000\tarkeon_overlay_beta_init",
+        );
+        let parsed = OverlayFunctionManifest::parse(&input, &catalog, &id_map)
+            .expect("manifesto sintético válido");
+        let symbols = super::OverlayHostSymbolTable::parse_posix_nm(
+            "arkeon_overlay_alpha_init T 0000000000001010 0000000000000020\n\
+             arkeon_overlay_beta_init T 0000000000002050 0000000000000018\n\
+             some_global_data B 0000000000004000 0000000000000008",
+        )
+        .expect("inventário nm sintético válido");
+
+        let report = parsed
+            .verify_host_symbols(&symbols)
+            .expect("todos os símbolos do manifesto são funções host");
+
+        assert_eq!(symbols.len(), 3);
+        assert_eq!(symbols.symbol_kind("some_global_data"), Some('B'));
+        assert_eq!(report.function_count(), 2);
+    }
+
+    #[test]
+    fn rejects_missing_or_non_text_host_symbols() {
+        let (catalog, id_map) = synthetic_catalog_and_map();
+        let input = manifest("function\t42\talpha\t02001001\tarkeon_overlay_alpha_init");
+        let parsed = OverlayFunctionManifest::parse(&input, &catalog, &id_map)
+            .expect("manifesto sintético válido");
+
+        let missing = super::OverlayHostSymbolTable::parse_posix_nm(
+            "some_other_function T 0000000000001010 0000000000000020",
+        )
+        .expect("inventário sem a função");
+        assert!(matches!(
+            parsed.verify_host_symbols(&missing),
+            Err(super::OverlayFunctionSymbolValidationError::MissingHostSymbol {
+                host_symbol
+            }) if host_symbol == "arkeon_overlay_alpha_init"
+        ));
+
+        let data_symbol = super::OverlayHostSymbolTable::parse_posix_nm(
+            "arkeon_overlay_alpha_init B 0000000000001010 0000000000000020",
+        )
+        .expect("inventário com símbolo de dados");
+        assert!(matches!(
+            parsed.verify_host_symbols(&data_symbol),
+            Err(super::OverlayFunctionSymbolValidationError::HostSymbolIsNotText {
+                actual_kind: 'B',
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_duplicate_or_malformed_posix_nm_records() {
+        let duplicate = super::OverlayHostSymbolTable::parse_posix_nm(
+            "arkeon_overlay_alpha_init T 00001000 20\n\
+             arkeon_overlay_alpha_init T 00002000 20",
+        );
+        assert!(matches!(
+            duplicate,
+            Err(super::OverlayHostSymbolTableError::DuplicateSymbol { .. })
+        ));
+
+        let malformed = super::OverlayHostSymbolTable::parse_posix_nm(
+            "arkeon_overlay_alpha_init T not-hex 20",
+        );
+        assert!(matches!(
+            malformed,
+            Err(super::OverlayHostSymbolTableError::InvalidRecord { .. })
         ));
     }
 
