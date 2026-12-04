@@ -13,7 +13,8 @@ pub use save_data_file::{
     ReconstructedExtraSave, ReconstructedSaveData, SaveBlockCopyDiagnostic, SaveBlockDecision,
     SaveCheckFooter, SaveCheckFooterError, SaveCopyId, SaveDataFileError, SaveDataLoadReport,
     SaveDataLoadResult, SaveExtraCopyDiagnostic, SaveExtraFileError, SaveExtraLoadReport,
-    SaveExtraLoadResult, SaveSectorComparison, load_save_extra_copies, load_save_extra_image,
+    SaveExtraLoadResult, SaveSectorComparison, StagedExtraSaveImage, load_save_extra_copies,
+    load_save_extra_image, stage_save_extra_image,
 };
 
 /// ID original de `SAVE_TABLE_ENTRY_PLAYER` em `gSaveTable` de Platinum.
