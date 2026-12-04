@@ -609,6 +609,13 @@ pub enum SaveExtraFileError {
         /// Tamanho do payload recebido.
         actual: usize,
     },
+    /// O payload fornecido não corresponde ao tamanho da sizeFunc original.
+    PayloadSizeMismatch {
+        /// Tamanho do payload fornecido.
+        actual: usize,
+        /// Tamanho medido pela sizeFunc original.
+        expected: usize,
+    },
     /// O footer não pôde ser construído com o layout medido.
     Footer(SaveCheckFooterError),
 }
@@ -637,6 +644,10 @@ impl Display for SaveExtraFileError {
                     "payload SaveData extra excede u32: {actual} bytes"
                 )
             }
+            Self::PayloadSizeMismatch { actual, expected } => write!(
+                formatter,
+                "payload SaveData extra contém {actual} bytes; sizeFunc original exige {expected}"
+            ),
             Self::Footer(error) => Display::fmt(error, formatter),
         }
     }
@@ -823,10 +834,6 @@ pub fn stage_save_extra_image(
     active_copy: SaveCopyId,
     expected_id: u16,
 ) -> Result<StagedExtraSaveImage, SaveExtraFileError> {
-    let payload_size = u32::try_from(payload.len())
-        .map_err(|_| SaveExtraFileError::PayloadTooLarge {
-            actual: payload.len(),
-        })?;
     let layout = save_data_layout();
     let footer_size = layout.check_footer.size;
     let entry_size = payload
@@ -882,7 +889,6 @@ pub fn stage_save_extra_image(
         SaveCopyId::Backup => [SaveCopyId::Primary, SaveCopyId::Backup],
     };
 
-    let _ = payload_size;
     Ok(StagedExtraSaveImage {
         image,
         footer,
