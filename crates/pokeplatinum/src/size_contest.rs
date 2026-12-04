@@ -1978,6 +1978,10 @@ mod tests {
             save_layout.page_info_location_offset + std::mem::size_of::<u32>()
                 <= save_layout.page_info_size
         );
+        assert!(
+            save_layout.page_info_size_offset + std::mem::size_of::<u32>()
+                <= save_layout.page_info_size
+        );
 
         let party_layout = super::native_ffi::upstream_party_layout();
         assert!(party_layout.size > 0);
@@ -1994,20 +1998,48 @@ mod tests {
         let word_count = save_layout.total_size.div_ceil(std::mem::size_of::<u64>());
         let mut save_storage = vec![0_u64; word_count];
         let save_bytes = save_storage.as_mut_ptr().cast::<u8>();
-        let party_location_field = save_layout.page_info_offset
-            + save_layout.party_table_entry * save_layout.page_info_size
-            + save_layout.page_info_location_offset;
-        assert!(party_location_field + std::mem::size_of::<u32>() <= save_layout.total_size);
-
+        let party_entry_offset = save_layout.page_info_offset
+            + save_layout.party_table_entry * save_layout.page_info_size;
+        let party_location_field =
+            party_entry_offset + save_layout.page_info_location_offset;
+        let vars_flags_layout = crate::vars_flags::vars_flags_layout();
         let party_location = 0x100_usize;
+        let vars_flags_location = (party_location + party_layout.size + 3) & !3;
+        let vars_flags_entry_offset = save_layout.page_info_offset
+            + save_layout.vars_flags_table_entry * save_layout.page_info_size;
+        let vars_flags_location_field =
+            vars_flags_entry_offset + save_layout.page_info_location_offset;
+        let vars_flags_size_field =
+            vars_flags_entry_offset + save_layout.page_info_size_offset;
+
         assert!(party_location + party_layout.size <= save_layout.body_data_size);
-        let party_bytes = unsafe { save_bytes.add(save_layout.body_data_offset + party_location) };
-        // A pageInfo aponta para uma posição não zero dentro de body.data nesta fixture sintética.
+        assert!(
+            vars_flags_location + vars_flags_layout.page_size <= save_layout.body_data_size
+        );
+        assert!(party_location_field + std::mem::size_of::<u32>() <= save_layout.total_size);
+        assert!(vars_flags_location_field + std::mem::size_of::<u32>() <= save_layout.total_size);
+        assert!(vars_flags_size_field + std::mem::size_of::<u32>() <= save_layout.total_size);
+
+        let body_data = unsafe { save_bytes.add(save_layout.body_data_offset) };
+        let party_bytes = unsafe { body_data.add(party_location) };
+        let vars_flags_bytes = unsafe { body_data.add(vars_flags_location) };
+        // O pageInfo aponta para páginas distintas em posições não zero de body.data.
         unsafe {
             save_bytes
                 .add(party_location_field)
                 .cast::<u32>()
                 .write(u32::try_from(party_location).expect("location cabe em u32"));
+            save_bytes
+                .add(vars_flags_location_field)
+                .cast::<u32>()
+                .write(u32::try_from(vars_flags_location).expect("location cabe em u32"));
+            save_bytes
+                .add(vars_flags_size_field)
+                .cast::<u32>()
+                .write(
+                    u32::try_from(vars_flags_layout.page_size)
+                        .expect("página VarsFlags cabe em u32"),
+                );
             party_bytes
                 .add(party_layout.capacity_offset)
                 .cast::<i32>()
@@ -2016,6 +2048,13 @@ mod tests {
                 .add(party_layout.current_count_offset)
                 .cast::<i32>()
                 .write(1);
+            let vars_flags_page = std::slice::from_raw_parts_mut(
+                vars_flags_bytes,
+                vars_flags_layout.page_size,
+            );
+            let record_offset = vars_flags_layout.size_contest_record_offset;
+            vars_flags_page[record_offset..record_offset + 2]
+                .copy_from_slice(&0x4321_u16.to_le_bytes());
         }
 
         let expected_pokemon = unsafe {
@@ -2057,6 +2096,23 @@ mod tests {
                 special_attack_iv: 5,
                 special_defense_iv: 6,
             }
+        );
+        {
+            let mut vars_flags = native_api
+                .vars_flags_mut()
+                .expect("VarsFlags resolvida pelo pageInfo do SaveData original");
+            assert_eq!(vars_flags.size_contest_record(), 0x4321);
+            vars_flags.set_size_contest_record(0xBEEF);
+        }
+        drop(native_api);
+
+        let saved_vars_flags = unsafe {
+            std::slice::from_raw_parts(vars_flags_bytes, vars_flags_layout.page_size)
+        };
+        let record_offset = vars_flags_layout.size_contest_record_offset;
+        assert_eq!(
+            &saved_vars_flags[record_offset..record_offset + 2],
+            &0xBEEF_u16.to_le_bytes()
         );
     }
 
