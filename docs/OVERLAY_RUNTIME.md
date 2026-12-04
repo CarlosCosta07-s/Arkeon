@@ -43,7 +43,7 @@ A suíte sintética agora cobre o fluxo inteiro: tabela NitroFS → resolução 
 
 OverlayFunctionRegistry associa entradas de código guest a nomes de símbolos do executável nativo. A entrada wire separa o bit Thumb do endereço; entradas ARM precisam de alinhamento de quatro bytes. A resolução cruza processador, overlay atualmente residente, ID, endereço, estado ARM/Thumb e identidade de linker. Endereços localizados no BSS são recusados como entradas de código, e endereços residentes sem associação nativa retornam um erro identificável.
 
-O registro ainda não guarda ponteiros de função nem chama o símbolo do host. host_symbol é o nome esperado do link nativo, para permitir que uma etapa futura valide o símbolo real e implemente um trampoline com assinatura/ABI conhecida. Chamadas com assinatura desconhecida não são convertidas em fn() genérico. Também não há execução de bytes ARM, alteração de permissões de memória ou conversão de endereço guest em ponteiro do host.
+O registro ainda não guarda ponteiros de função nem chama o símbolo do host. host_symbol é o nome esperado do link nativo, para permitir que uma etapa futura valide o símbolo real e implemente um trampoline com assinatura/ABI conhecida. Chamadas com assinatura desconhecida não são convertidas em fn() genérico. Também não há execução de bytes ARM, alteração de permissões de memória ou conversão de endereço guest em ponteiro do host. Os nomes host usados nos testes são fixtures sintéticas; ainda não existe um manifesto de entradas de função real gerado pelo link de Platinum nem uma checagem de que esses símbolos já existem no executável.
 
 ## Limites explícitos
 
