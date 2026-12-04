@@ -712,8 +712,7 @@ fn write_c_enum_header(
         let valid_identifier = identifier_bytes
             .next()
             .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
-            && identifier_bytes
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+            && identifier_bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
         if !valid_identifier {
             return Err(format!(
                 "identificador inválido em {} na linha {}",
