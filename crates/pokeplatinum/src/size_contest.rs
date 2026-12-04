@@ -306,9 +306,7 @@ pub mod native_ffi {
         /// fornecidas a `NativeSizeContestPartyApi::from_save_data` devem
         /// respeitar o ABI C da revisão upstream fixada. Um callback de teste
         /// que não dereferencia o ponteiro pode usar uma alocação sentinela.
-        pub unsafe fn from_raw(
-            pointer: *mut SaveDataOpaque,
-        ) -> Result<Self, NativePartyApiError> {
+        pub unsafe fn from_raw(pointer: *mut SaveDataOpaque) -> Result<Self, NativePartyApiError> {
             if pointer.is_null() {
                 return Err(NativePartyApiError::NullSaveData);
             }
@@ -1662,10 +1660,9 @@ mod tests {
             pokemon_get_value,
         };
         let mut save_data_storage = 0_u32;
-        let save_data = unsafe {
-            SaveDataRef::from_raw(std::ptr::from_mut(&mut save_data_storage).cast())
-        }
-        .expect("ponteiro sentinela alinhado");
+        let save_data =
+            unsafe { SaveDataRef::from_raw(std::ptr::from_mut(&mut save_data_storage).cast()) }
+                .expect("ponteiro sentinela alinhado");
         let mut native_api =
             unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
                 .expect("Party válida");
@@ -1723,10 +1720,9 @@ mod tests {
             pokemon_get_value,
         };
         let mut save_data_storage = 0_u32;
-        let save_data = unsafe {
-            SaveDataRef::from_raw(std::ptr::from_mut(&mut save_data_storage).cast())
-        }
-        .expect("ponteiro sentinela alinhado");
+        let save_data =
+            unsafe { SaveDataRef::from_raw(std::ptr::from_mut(&mut save_data_storage).cast()) }
+                .expect("ponteiro sentinela alinhado");
         let mut native_api =
             unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
                 .expect("Party válida");
@@ -1751,7 +1747,10 @@ mod tests {
         ));
 
         let mut storage = [0_u8; 8];
-        let misaligned = storage.as_mut_ptr().wrapping_add(1).cast::<SaveDataOpaque>();
+        let misaligned = storage
+            .as_mut_ptr()
+            .wrapping_add(1)
+            .cast::<SaveDataOpaque>();
         assert!(matches!(
             unsafe { SaveDataRef::from_raw(misaligned) },
             Err(NativePartyApiError::MisalignedSaveData)
