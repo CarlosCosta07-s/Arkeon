@@ -553,7 +553,7 @@ mod tests {
         let oam = oam_with(&[(0, 0x1000, 1, 0)]);
         let mut tiles = vec![0_u8; 32];
         for x in 0..8 {
-            let value = x + 1;
+            let value = u8::try_from(x + 1).unwrap();
             let byte = x / 2;
             if x % 2 == 0 {
                 tiles[byte] = value;
