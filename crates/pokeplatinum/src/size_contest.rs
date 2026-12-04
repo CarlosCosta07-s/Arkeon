@@ -263,7 +263,10 @@ pub mod native_ffi {
     use std::marker::PhantomData;
     use std::ptr::NonNull;
 
-    use super::{NativePartyApiError, SIZE_CONTEST_PARTY_MAX_CAPACITY, SizeContestPartyApi, SizeContestPokemonField};
+    use super::{
+        NativePartyApiError, SIZE_CONTEST_PARTY_MAX_CAPACITY, SizeContestPartyApi,
+        SizeContestPokemonField,
+    };
 
     /// Assinatura C de `SaveData_GetParty` na revisão upstream fixada.
     pub type SaveDataGetPartyFn = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
@@ -280,9 +283,9 @@ pub mod native_ffi {
     ///
     /// O runtime deve converter o ponteiro C real para esta referência dentro
     /// de um bloco unsafe, mantendo o empréstimo exclusivo durante o uso da API.
-    #[repr(C)]
+    #[repr(C, align(4))]
     pub struct SaveDataOpaque {
-        _alignment: [u32; 0],
+        _reserved: [u8; 4],
     }
 
     /// Tabela de funções fornecida pelo runtime host que compila o código de Platinum.
@@ -1533,13 +1536,11 @@ mod tests {
             pokemon_get_value,
         };
         let mut save_data = 0_u32;
-        let save_data = unsafe {
-            &mut *std::ptr::from_mut(&mut save_data).cast::<super::native_ffi::SaveDataOpaque>()
-        };
-        let mut native_api = unsafe {
-            NativeSizeContestPartyApi::from_save_data(save_data, functions)
-        }
-        .expect("Party nativa resolvida");
+        let save_data =
+            unsafe { &mut *std::ptr::from_mut(&mut save_data).cast::<super::native_ffi::SaveDataOpaque>() };
+        let mut native_api =
+            unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
+                .expect("Party nativa resolvida");
         REQUESTED_PARAMS.lock().expect("registro").clear();
 
         let data = {
