@@ -523,9 +523,7 @@ pub mod native_ffi {
         ///
         /// O wrapper C valida location + size em SaveDataBody.data antes que
         /// Rust crie a fatia mutável.
-        pub fn vars_flags_mut(
-            &mut self,
-        ) -> Result<VarsFlagsView<'_>, NativeSaveDataPageError> {
+        pub fn vars_flags_mut(&mut self) -> Result<VarsFlagsView<'_>, NativeSaveDataPageError> {
             let mut page = std::ptr::null_mut::<c_void>();
             let mut page_size = 0_usize;
             // SAFETY: save_data permanece vivo e exclusivamente emprestado por 'a.
@@ -550,15 +548,11 @@ pub mod native_ffi {
 
             // SAFETY: o wrapper C confirmou que a página está dentro de body.data
             // e que o intervalo inteiro cabe no buffer nativo de SaveData.
-            let bytes =
-                unsafe { std::slice::from_raw_parts_mut(page.cast::<u8>(), page_size) };
+            let bytes = unsafe { std::slice::from_raw_parts_mut(page.cast::<u8>(), page_size) };
             match VarsFlagsView::new(bytes) {
                 Ok(view) => Ok(view),
                 Err(VarsFlagsViewError::PageTooShort { actual, required }) => {
-                    Err(NativeSaveDataPageError::VarsFlagsPageTooShort {
-                        actual,
-                        required,
-                    })
+                    Err(NativeSaveDataPageError::VarsFlagsPageTooShort { actual, required })
                 }
             }
         }
@@ -1998,8 +1992,7 @@ mod tests {
         let save_bytes = save_storage.as_mut_ptr().cast::<u8>();
         let party_entry_offset = save_layout.page_info_offset
             + save_layout.party_table_entry * save_layout.page_info_size;
-        let party_location_field =
-            party_entry_offset + save_layout.page_info_location_offset;
+        let party_location_field = party_entry_offset + save_layout.page_info_location_offset;
         let vars_flags_layout = crate::vars_flags::vars_flags_layout();
         let party_location = 0x100_usize;
         let vars_flags_location = (party_location + party_layout.size + 3) & !3;
@@ -2007,13 +2000,10 @@ mod tests {
             + save_layout.vars_flags_table_entry * save_layout.page_info_size;
         let vars_flags_location_field =
             vars_flags_entry_offset + save_layout.page_info_location_offset;
-        let vars_flags_size_field =
-            vars_flags_entry_offset + save_layout.page_info_size_offset;
+        let vars_flags_size_field = vars_flags_entry_offset + save_layout.page_info_size_offset;
 
         assert!(party_location + party_layout.size <= save_layout.body_data_size);
-        assert!(
-            vars_flags_location + vars_flags_layout.page_size <= save_layout.body_data_size
-        );
+        assert!(vars_flags_location + vars_flags_layout.page_size <= save_layout.body_data_size);
         assert!(party_location_field + std::mem::size_of::<u32>() <= save_layout.total_size);
         assert!(vars_flags_location_field + std::mem::size_of::<u32>() <= save_layout.total_size);
         assert!(vars_flags_size_field + std::mem::size_of::<u32>() <= save_layout.total_size);
@@ -2031,13 +2021,9 @@ mod tests {
                 .add(vars_flags_location_field)
                 .cast::<u32>()
                 .write(u32::try_from(vars_flags_location).expect("location cabe em u32"));
-            save_bytes
-                .add(vars_flags_size_field)
-                .cast::<u32>()
-                .write(
-                    u32::try_from(vars_flags_layout.page_size)
-                        .expect("página VarsFlags cabe em u32"),
-                );
+            save_bytes.add(vars_flags_size_field).cast::<u32>().write(
+                u32::try_from(vars_flags_layout.page_size).expect("página VarsFlags cabe em u32"),
+            );
             party_bytes
                 .add(party_layout.capacity_offset)
                 .cast::<i32>()
@@ -2046,10 +2032,8 @@ mod tests {
                 .add(party_layout.current_count_offset)
                 .cast::<i32>()
                 .write(1);
-            let vars_flags_page = std::slice::from_raw_parts_mut(
-                vars_flags_bytes,
-                vars_flags_layout.page_size,
-            );
+            let vars_flags_page =
+                std::slice::from_raw_parts_mut(vars_flags_bytes, vars_flags_layout.page_size);
             let record_offset = vars_flags_layout.size_contest_record_offset;
             vars_flags_page[record_offset..record_offset + 2]
                 .copy_from_slice(&0x4321_u16.to_le_bytes());
@@ -2104,9 +2088,8 @@ mod tests {
         }
         drop(native_api);
 
-        let saved_vars_flags = unsafe {
-            std::slice::from_raw_parts(vars_flags_bytes, vars_flags_layout.page_size)
-        };
+        let saved_vars_flags =
+            unsafe { std::slice::from_raw_parts(vars_flags_bytes, vars_flags_layout.page_size) };
         let record_offset = vars_flags_layout.size_contest_record_offset;
         assert_eq!(
             &saved_vars_flags[record_offset..record_offset + 2],
