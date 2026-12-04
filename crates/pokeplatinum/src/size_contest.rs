@@ -898,6 +898,25 @@ pub enum NativeTvRecordSaveError {
     UnexpectedNativeResult(i32),
 }
 
+/// Erros ao executar a comparação do concurso e seu efeito TV condicional.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeSizeContestGameplayError {
+    /// Falha ao ler Party/Pokémon, VarsFlags ou a altura da Pokédex.
+    Evaluation(NativeSizeContestEvaluationError),
+    /// Falha ao validar ou gravar o segmento Records no TVBroadcast.
+    TvRecord(NativeTvRecordSaveError),
+}
+
+/// Resultado da comparação original e da tentativa condicional de gravar TV Records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NativeSizeContestGameplayOutcome {
+    /// Resultado integral da avaliação original em tamanho arredondado.
+    pub evaluation: SizeContestEvaluation,
+    /// `None` quando não superou o recorde; `Some(false)` quando a política TV preservou
+    /// o segmento atual; `Some(true)` quando um slot Records foi atualizado.
+    pub tv_segment_written: Option<bool>,
+}
+
 /// Erros ao atualizar o recorde nativo a partir de um slot da Party.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeSizeContestRecordUpdateError {
@@ -1309,6 +1328,41 @@ pub fn evaluate_native_size_contest_for_party_slot_with_pokedex_data(
         party_slot,
         pokedex_height_data.member_zero(),
     )
+}
+
+/// Avalia um slot nativo e grava TV Records somente quando o tamanho supera o recorde.
+pub fn evaluate_native_size_contest_and_save_tv_if_larger(
+    native_api: &mut native_ffi::NativeSizeContestPartyApi<'_>,
+    party_slot: u16,
+    pokedex_height_data: &crate::pokedex_height::PokedexHeightData,
+    callbacks: native_ffi::TvRecordsCallbacks,
+) -> Result<NativeSizeContestGameplayOutcome, NativeSizeContestGameplayError> {
+    let evaluation =
+        evaluate_native_size_contest_for_party_slot_with_pokedex_data(
+            native_api,
+            party_slot,
+            pokedex_height_data,
+        )
+        .map_err(NativeSizeContestGameplayError::Evaluation)?;
+
+    let tv_segment_written = if evaluation.result == SizeContestResult::Larger {
+        Some(
+            native_api
+                .save_records_pokemon_size(
+                    party_slot,
+                    evaluation.candidate_millimeters,
+                    callbacks,
+                )
+                .map_err(NativeSizeContestGameplayError::TvRecord)?,
+        )
+    } else {
+        None
+    };
+
+    Ok(NativeSizeContestGameplayOutcome {
+        evaluation,
+        tv_segment_written,
+    })
 }
 
 /// Atualiza o recorde VarsFlags usando os atributos de um Pokémon da Party nativa.
@@ -2522,12 +2576,29 @@ mod tests {
                 crate::pokedex_height::PokedexHeightData::from_narc_bytes(&pokedex_narc)
                     .expect("NARC da Pokédex sintético e válido");
 
-            let evaluation = super::evaluate_native_size_contest_for_party_slot_with_pokedex_data(
-                &mut native_api,
-                0,
-                &pokedex_height_data,
-            )
-            .expect("Party, VarsFlags e NARC da Pokédex conectados");
+            let mut callback_state = TvRecordCallbackState {
+                expected_entry: i32::try_from(tv_layout.table_entry)
+                    .expect("ID TVBroadcast cabe em int C"),
+                validate_calls: 0,
+                set_calls: 0,
+                last_set_entry: -1,
+            };
+            let gameplay =
+                super::evaluate_native_size_contest_and_save_tv_if_larger(
+                    &mut native_api,
+                    0,
+                    &pokedex_height_data,
+                    TvRecordsCallbacks {
+                        context: (&mut callback_state as *mut TvRecordCallbackState).cast(),
+                        timestamp: test_tv_timestamp,
+                        validate_checksum: test_tv_validate_checksum,
+                        set_checksum: test_tv_set_checksum,
+                    },
+                )
+                .expect("a avaliação deve aplicar o efeito TV quando o candidato for maior");
+            let evaluation = gameplay.evaluation;
+            assert_eq!(gameplay.tv_segment_written, Some(true));
+            assert_eq!(evaluation.result, super::SizeContestResult::Larger);
             assert_eq!(evaluation.record_size_factor, 0);
             assert_eq!(
                 evaluation.candidate_size_factor,
@@ -2538,26 +2609,6 @@ mod tests {
                 super::calc_millimeter_size(17, evaluation.candidate_size_factor)
             );
 
-            let mut callback_state = TvRecordCallbackState {
-                expected_entry: i32::try_from(tv_layout.table_entry)
-                    .expect("ID TVBroadcast cabe em int C"),
-                validate_calls: 0,
-                set_calls: 0,
-                last_set_entry: -1,
-            };
-            let recorded = native_api
-                .save_records_pokemon_size(
-                    0,
-                    evaluation.candidate_millimeters,
-                    TvRecordsCallbacks {
-                        context: (&mut callback_state as *mut TvRecordCallbackState).cast(),
-                        timestamp: test_tv_timestamp,
-                        validate_checksum: test_tv_validate_checksum,
-                        set_checksum: test_tv_set_checksum,
-                    },
-                )
-                .expect("TVSegment_Save_RecordsPokemonSize deve gravar pelo FieldSystem");
-            assert!(recorded, "o slot vazio do programa Records deve ser usado");
             assert_eq!(callback_state.validate_calls, 1);
             assert_eq!(callback_state.set_calls, 1);
             assert_eq!(callback_state.last_set_entry, callback_state.expected_entry);
@@ -2593,16 +2644,75 @@ mod tests {
             assert_eq!(segment_u16, data.species_id);
             assert_eq!(segment_u32, evaluation.candidate_millimeters);
 
+            // O jogo preserva um segmento idêntico enquanto ele ainda não foi exibido três vezes.
+            unsafe { records_slot.add(tv_layout.times_played_offset).write(2) };
+            let preserved = native_api
+                .save_records_pokemon_size(
+                    0,
+                    evaluation.candidate_millimeters + 20,
+                    TvRecordsCallbacks {
+                        context: (&mut callback_state as *mut TvRecordCallbackState).cast(),
+                        timestamp: test_tv_timestamp,
+                        validate_checksum: test_tv_validate_checksum,
+                        set_checksum: test_tv_set_checksum,
+                    },
+                )
+                .expect("TVBroadcast deve preservar o segmento ainda não exibido três vezes");
+            assert!(!preserved);
+            assert_eq!(callback_state.validate_calls, 2);
+            assert_eq!(callback_state.set_calls, 1);
+            assert_eq!(read_u32(tv_layout.timestamp_offset), 0x1234_5678);
+            assert_eq!(segment_u32, evaluation.candidate_millimeters);
+
+            // Depois da terceira exibição, o mesmo segmento pode ser substituído.
+            unsafe { records_slot.add(tv_layout.times_played_offset).write(3) };
+            let replaced = native_api
+                .save_records_pokemon_size(
+                    0,
+                    evaluation.candidate_millimeters + 40,
+                    TvRecordsCallbacks {
+                        context: (&mut callback_state as *mut TvRecordCallbackState).cast(),
+                        timestamp: test_tv_timestamp,
+                        validate_checksum: test_tv_validate_checksum,
+                        set_checksum: test_tv_set_checksum,
+                    },
+                )
+                .expect("TVBroadcast deve substituir um segmento já exibido três vezes");
+            assert!(replaced);
+            assert_eq!(callback_state.validate_calls, 3);
+            assert_eq!(callback_state.set_calls, 2);
+            assert_eq!(read_u8(tv_layout.times_played_offset), 0);
+            assert_eq!(segment_u32, evaluation.candidate_millimeters + 40);
+
             let updated_factor =
                 super::update_native_size_contest_record_for_party_slot(&mut native_api, 0)
                     .expect("recorde atualizado a partir dos dados reais da Party");
             assert_eq!(updated_factor, super::calc_size_factor(data.attributes));
             {
-                let vars_flags = native_api
+                let mut vars_flags = native_api
                     .vars_flags_mut()
                     .expect("VarsFlags continua resolvida pelo pageInfo do SaveData original");
                 assert_eq!(vars_flags.size_contest_record(), updated_factor);
+                vars_flags.set_size_contest_record(u16::MAX);
             }
+
+            let smaller_gameplay =
+                super::evaluate_native_size_contest_and_save_tv_if_larger(
+                    &mut native_api,
+                    0,
+                    &pokedex_height_data,
+                    TvRecordsCallbacks {
+                        context: (&mut callback_state as *mut TvRecordCallbackState).cast(),
+                        timestamp: test_tv_timestamp,
+                        validate_checksum: test_tv_validate_checksum,
+                        set_checksum: test_tv_set_checksum,
+                    },
+                )
+                .expect("um Pokémon menor não deve criar um segmento Records");
+            assert_eq!(smaller_gameplay.evaluation.result, super::SizeContestResult::Smaller);
+            assert_eq!(smaller_gameplay.tv_segment_written, None);
+            assert_eq!(callback_state.validate_calls, 3);
+            assert_eq!(callback_state.set_calls, 2);
             updated_factor
         };
 
@@ -2616,8 +2726,9 @@ mod tests {
         let record_offset = vars_flags_layout.size_contest_record_offset;
         assert_eq!(
             &saved_vars_flags[record_offset..record_offset + 2],
-            &updated_factor.to_le_bytes()
+            &u16::MAX.to_le_bytes()
         );
+        assert_ne!(updated_factor, u16::MAX);
     }
 
     #[test]
