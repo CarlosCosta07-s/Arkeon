@@ -52,12 +52,12 @@ A ferramenta `arkeon-overlay-audit` integra essas etapas em uma única execuçã
 Exemplo para um artefato que já contenha as funções nativas portadas:
 
 ```sh
-nm --extern-only --defined-only --format=posix caminho/do/artefato-host > host-symbols.nm
-cargo run -p arkeon-engine --bin arkeon-overlay-audit -- \
-  overlay-id-map.tsv overlay-function-manifest.tsv host-symbols.nm
+nm --extern-only --defined-only --format=posix caminho/do/artefato-host |
+  cargo run -p arkeon-engine --bin arkeon-overlay-audit -- \
+    overlay-id-map.tsv overlay-function-manifest.tsv -
 ```
 
-O `llvm-nm` da toolchain LLVM pode ser usado no lugar de `nm` quando produzir o mesmo formato POSIX aceito pelo parser. A ferramenta retorna código de saída diferente de zero para entradas ausentes, incompatíveis ou malformadas. Os testes da ferramenta constroem mapas e manifestos temporários a partir do catálogo fixado; eles não são dados reais de Platinum. Ainda não há um mapa de IDs nem um manifesto de funções real extraído do link do jogo, então a auditoria só poderá validar um build real depois que esses artefatos e os módulos correspondentes existirem.
+O terceiro argumento aceita `-` para ler o inventário POSIX diretamente da entrada padrão, sem arquivo intermediário. Os dois primeiros argumentos continuam sendo caminhos para o mapa de IDs e o manifesto de funções. O `llvm-nm` da toolchain LLVM pode ser usado no lugar de `nm` quando produzir o mesmo formato POSIX aceito pelo parser. A ferramenta retorna código de saída diferente de zero para entradas ausentes, incompatíveis ou malformadas e limita os bytes lidos mesmo quando usa um pipe. Os testes da ferramenta constroem mapas e manifestos temporários a partir do catálogo fixado; eles não são dados reais de Platinum. Ainda não há um mapa de IDs nem um manifesto de funções real extraído do link do jogo, então a auditoria só poderá validar um build real depois que esses artefatos e os módulos correspondentes existirem.
 
 
 
