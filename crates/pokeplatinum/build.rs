@@ -708,11 +708,13 @@ fn write_c_enum_header(
             Some((name, value)) => (name.trim(), Some(value.trim())),
             None => (line, None),
         };
-        if name.is_empty()
-            || !name
-                .bytes()
-                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
-        {
+        let mut identifier_bytes = name.bytes();
+        let valid_identifier = identifier_bytes
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+            && identifier_bytes
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+        if !valid_identifier {
             return Err(format!(
                 "identificador inválido em {} na linha {}",
                 source_path.display(),
