@@ -7,9 +7,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    PcmAdsrConfig, SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind,
-    SseqAdsrOverrides, SseqTimeline,
-    SseqTimelineEvent, SwarArchive, SwarError, SwavSample,
+    PcmAdsrConfig, SbnkError, SbnkFile, SdatArchive, SdatInfo, SdatRecordKind, SseqAdsrOverrides,
+    SseqTimeline, SseqTimelineEvent, SwarArchive, SwarError, SwavSample,
 };
 
 /// Tipo de voz PSG conhecido em uma definição SBNK.
@@ -97,8 +96,10 @@ impl SdatAdsrParameters {
             return Err(SdatAdsrError::InvalidNitroParameters);
         }
 
-        let attack_frames = seconds_to_frames(sample_rate, f64::from(self.attack_rate) / 127.0 * 0.150);
-        let decay_frames = seconds_to_frames(sample_rate, f64::from(self.decay_rate) / 127.0 * 0.300);
+        let attack_frames =
+            seconds_to_frames(sample_rate, f64::from(self.attack_rate) / 127.0 * 0.150);
+        let decay_frames =
+            seconds_to_frames(sample_rate, f64::from(self.decay_rate) / 127.0 * 0.300);
         let sustain = f64::from(self.sustain_level) / 127.0;
         if self.release_disabled() {
             PcmAdsrConfig::without_release(attack_frames, decay_frames, sustain)
@@ -110,9 +111,7 @@ impl SdatAdsrParameters {
                 .map_err(|_| SdatAdsrError::InvalidNitroParameters)
         }
     }
-
 }
-
 
 /// Erro ao converter parâmetros ADSR Nitro para a envelope do mixer host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,8 +123,12 @@ pub enum SdatAdsrError {
 impl Display for SdatAdsrError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ZeroSampleRate => formatter.write_str("a taxa de amostragem precisa ser positiva"),
-            Self::InvalidNitroParameters => formatter.write_str("parâmetros ADSR Nitro fora do domínio suportado"),
+            Self::ZeroSampleRate => {
+                formatter.write_str("a taxa de amostragem precisa ser positiva")
+            }
+            Self::InvalidNitroParameters => {
+                formatter.write_str("parâmetros ADSR Nitro fora do domínio suportado")
+            }
         }
     }
 }
@@ -1405,7 +1408,6 @@ mod tests {
     }
 }
 
-
 fn seconds_to_frames(sample_rate: u32, seconds: f64) -> u64 {
     let exact_frames = f64::from(sample_rate) * seconds;
     let lower = exact_frames.floor();
@@ -1446,9 +1448,7 @@ mod adsr_conversion_tests {
 
     #[test]
     fn zero_release_rate_observes_the_twenty_millisecond_floor() {
-        let config = parameters(0, 0, 64, 0)
-            .to_envelope_config(32_768)
-            .unwrap();
+        let config = parameters(0, 0, 64, 0).to_envelope_config(32_768).unwrap();
         assert_eq!(config.attack_frames(), 0);
         assert_eq!(config.decay_frames(), 0);
         assert_eq!(config.release_frames(), Some(655));
