@@ -185,6 +185,66 @@ pub fn millimeters_to_tenth_of_inches(length_mm: u32) -> u32 {
     scaled.wrapping_add(5) / 10
 }
 
+/// Resultado da comparação do concurso após arredondar para décimos de polegada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SizeContestResult {
+    /// A medida exibida é igual ao recorde armazenado.
+    SameSize,
+    /// A medida exibida supera o recorde armazenado.
+    Larger,
+    /// A medida exibida é menor que o recorde armazenado.
+    Smaller,
+}
+
+/// Medidas intermediárias e resultado da avaliação do concurso.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SizeContestEvaluation {
+    /// Medida candidata em milímetros.
+    pub candidate_millimeters: u32,
+    /// Medida do recorde em milímetros.
+    pub record_millimeters: u32,
+    /// Medida candidata arredondada em décimos de polegada.
+    pub candidate_tenth_inches: u32,
+    /// Medida do recorde arredondada em décimos de polegada.
+    pub record_tenth_inches: u32,
+    /// Resultado da comparação feita pelo jogo.
+    pub result: SizeContestResult,
+}
+
+/// Avalia uma medida candidata contra o fator de recorde salvo.
+///
+/// Reproduz a comparação de `SizeContest_CalcResultForPartyMon`: as medidas
+/// são calculadas em milímetros, convertidas para décimos de polegada e só
+/// então comparadas. O chamador fornece a altura da Pokédex e o fator de
+/// recorde obtido do save; esta função não lê nem altera o save.
+#[must_use]
+pub fn evaluate_size_contest(
+    pokedex_height: u32,
+    candidate_size_factor: u16,
+    record_size_factor: u16,
+) -> SizeContestEvaluation {
+    let candidate_millimeters = calc_millimeter_size(pokedex_height, candidate_size_factor);
+    let record_millimeters = calc_millimeter_size(pokedex_height, record_size_factor);
+    let candidate_tenth_inches = millimeters_to_tenth_of_inches(candidate_millimeters);
+    let record_tenth_inches = millimeters_to_tenth_of_inches(record_millimeters);
+
+    let result = if candidate_tenth_inches == record_tenth_inches {
+        SizeContestResult::SameSize
+    } else if candidate_tenth_inches > record_tenth_inches {
+        SizeContestResult::Larger
+    } else {
+        SizeContestResult::Smaller
+    };
+
+    SizeContestEvaluation {
+        candidate_millimeters,
+        record_millimeters,
+        candidate_tenth_inches,
+        record_tenth_inches,
+        result,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -310,6 +370,37 @@ mod tests {
         assert_eq!(super::millimeters_to_tenth_of_inches(25), 10);
         assert_eq!(super::millimeters_to_tenth_of_inches(254), 100);
         assert_eq!(super::millimeters_to_tenth_of_inches(1_700), 669);
+    }
+
+    #[test]
+    fn contest_compares_the_rounded_tenth_inch_measurement() {
+        let evaluation = super::evaluate_size_contest(5, 330, 326);
+
+        assert_eq!(evaluation.candidate_millimeters, 255);
+        assert_eq!(evaluation.record_millimeters, 254);
+        assert_eq!(evaluation.candidate_tenth_inches, 100);
+        assert_eq!(evaluation.record_tenth_inches, 100);
+        assert_eq!(evaluation.result, super::SizeContestResult::SameSize);
+    }
+
+    #[test]
+    fn contest_reports_a_larger_measurement_after_rounding() {
+        let evaluation = super::evaluate_size_contest(5, 334, 326);
+
+        assert_eq!(evaluation.candidate_millimeters, 256);
+        assert_eq!(evaluation.record_millimeters, 254);
+        assert_eq!(evaluation.candidate_tenth_inches, 101);
+        assert_eq!(evaluation.record_tenth_inches, 100);
+        assert_eq!(evaluation.result, super::SizeContestResult::Larger);
+    }
+
+    #[test]
+    fn contest_reports_a_smaller_measurement_after_rounding() {
+        let evaluation = super::evaluate_size_contest(5, 326, 334);
+
+        assert_eq!(evaluation.candidate_tenth_inches, 100);
+        assert_eq!(evaluation.record_tenth_inches, 101);
+        assert_eq!(evaluation.result, super::SizeContestResult::Smaller);
     }
 
     #[test]
