@@ -1536,8 +1536,9 @@ mod tests {
             pokemon_get_value,
         };
         let mut save_data = 0_u32;
-        let save_data =
-            unsafe { &mut *std::ptr::from_mut(&mut save_data).cast::<super::native_ffi::SaveDataOpaque>() };
+        let save_data = unsafe {
+            &mut *std::ptr::from_mut(&mut save_data).cast::<super::native_ffi::SaveDataOpaque>()
+        };
         let mut native_api =
             unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
                 .expect("Party nativa resolvida");
