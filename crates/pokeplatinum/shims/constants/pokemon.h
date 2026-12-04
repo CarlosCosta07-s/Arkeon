@@ -1,0 +1,9 @@
+#ifndef ARKEON_POKEPLATINUM_POKEMON_CONSTANTS_SHIM_H
+#define ARKEON_POKEPLATINUM_POKEMON_CONSTANTS_SHIM_H
+
+#include "generated/pokemon_data_params.h"
+
+#define MAX_PARTY_SIZE 6
+#define PARTY_SLOT_NONE 0xFF
+
+#endif
