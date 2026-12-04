@@ -1171,7 +1171,7 @@ fn write_upstream_save_table_size_probe(
     }
 
     let mut generated_c = String::from(
-        "/* Tamanhos medidos chamando as sizeFunc originais de pret/pokeplatinum. */\n",
+        "/* Tamanhos medidos chamando as sizeFunc originais de pret/pokeplatinum. */\n#include <stddef.h>\n",
     );
     for line in save_table_source.lines() {
         let trimmed = line.trim();
