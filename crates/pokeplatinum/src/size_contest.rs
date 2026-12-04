@@ -302,6 +302,13 @@ pub mod native_ffi {
     pub type PartyGetPokemonBySlotIndexFn = unsafe extern "C" fn(*const c_void, i32) -> *mut c_void;
     /// Assinatura C de `Pokemon_GetValue`.
     pub type PokemonGetValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut c_void) -> u32;
+    /// Callback do runtime para obter o timestamp codificado de um segmento de TV.
+    pub type TvTimestampCallback = unsafe extern "C" fn(*mut c_void) -> u32;
+    /// Callback do runtime para validar o checksum de uma entrada de save.
+    pub type TvValidateChecksumCallback =
+        unsafe extern "C" fn(*mut c_void, i32, *mut c_void) -> i32;
+    /// Callback do runtime para atualizar o checksum de uma entrada de save.
+    pub type TvSetChecksumCallback = unsafe extern "C" fn(*mut c_void, i32, *mut c_void);
 
     /// Marcador opaco para o tipo C `SaveData` da revisão upstream fixada.
     ///
@@ -315,6 +322,40 @@ pub mod native_ffi {
 
     /// Empréstimo exclusivo de um `SaveData` nativo sem criar uma referência
     /// Rust com tamanho/layout fictícios.
+    /// Empréstimo exclusivo de um FieldSystem C sem materializar seu layout em Rust.
+    pub struct FieldSystemRef<'a> {
+        pointer: NonNull<c_void>,
+        _exclusive_borrow: PhantomData<&'a mut c_void>,
+    }
+
+    impl<'a> FieldSystemRef<'a> {
+        /// Cria um empréstimo do ponteiro de FieldSystem fornecido pelo runtime.
+        ///
+        /// # Safety
+        /// O ponteiro deve apontar para um FieldSystem real, alinhado, vivo e
+        /// exclusivo durante 'a, usando a revisão upstream compilada no crate.
+        pub unsafe fn from_raw(pointer: *mut c_void) -> Result<Self, NativePartyApiError> {
+            let pointer = NonNull::new(pointer).ok_or(NativePartyApiError::NullFieldSystem)?;
+            Ok(Self {
+                pointer,
+                _exclusive_borrow: PhantomData,
+            })
+        }
+    }
+
+    /// Serviços do runtime necessários para gravar a notícia Records no save.
+    #[derive(Clone, Copy)]
+    pub struct TvRecordsCallbacks {
+        /// Contexto opaco pertencente ao runtime.
+        pub context: *mut c_void,
+        /// Timestamp com semântica equivalente a RTC + Date_Encode.
+        pub timestamp: TvTimestampCallback,
+        /// Validação do checksum da página SaveData recebida.
+        pub validate_checksum: TvValidateChecksumCallback,
+        /// Atualização do checksum da página SaveData recebida.
+        pub set_checksum: TvSetChecksumCallback,
+    }
+
     pub struct SaveDataRef<'a> {
         pointer: NonNull<c_void>,
         _exclusive_borrow: PhantomData<&'a mut c_void>,
@@ -389,6 +430,16 @@ pub mod native_ffi {
             save_data: *mut c_void,
             page_out: *mut *mut c_void,
             page_size_out: *mut usize,
+        ) -> i32;
+        fn Arkeon_Pokeplatinum_FieldSystemGetSaveData(field_system: *mut c_void) -> *mut c_void;
+        fn Arkeon_Pokeplatinum_FieldSystemSaveRecordsPokemonSize(
+            field_system: *mut c_void,
+            party_slot: u16,
+            millimeters: u32,
+            context: *mut c_void,
+            timestamp: TvTimestampCallback,
+            validate_checksum: TvValidateChecksumCallback,
+            set_checksum: TvSetChecksumCallback,
         ) -> i32;
     }
 
@@ -497,6 +548,7 @@ pub mod native_ffi {
         functions: SizeContestNativeFunctions,
         save_data: NonNull<c_void>,
         party: NonNull<c_void>,
+        field_system: Option<NonNull<c_void>>,
         _save_data_lifetime: PhantomData<&'a mut c_void>,
     }
 
@@ -524,8 +576,68 @@ pub mod native_ffi {
                 functions,
                 save_data: save_data_pointer,
                 party,
+                field_system: None,
                 _save_data_lifetime: PhantomData,
             })
+        }
+
+        /// Cria o adaptador a partir de um FieldSystem real do runtime.
+        ///
+        /// # Safety
+        /// O FieldSystem precisa permanecer vivo e exclusivo durante 'a; seus
+        /// SaveData/Party devem usar o ABI da revisão upstream fixada.
+        pub unsafe fn from_field_system(
+            field_system: FieldSystemRef<'a>,
+            functions: SizeContestNativeFunctions,
+        ) -> Result<Self, NativePartyApiError> {
+            let field_system_pointer = field_system.pointer;
+            // SAFETY: o ponteiro foi validado pelo construtor de FieldSystemRef.
+            let save_data_pointer = unsafe {
+                Arkeon_Pokeplatinum_FieldSystemGetSaveData(field_system_pointer.as_ptr())
+            };
+            if save_data_pointer.is_null() {
+                return Err(NativePartyApiError::NullFieldSystemSaveData);
+            }
+            // SAFETY: o FieldSystem mantém o SaveData vivo e exclusivo pelo mesmo 'a.
+            let save_data = unsafe { SaveDataRef::from_raw(save_data_pointer.cast()) }?;
+            let mut api = unsafe { Self::from_save_data(save_data, functions) }?;
+            api.field_system = Some(field_system_pointer);
+            Ok(api)
+        }
+
+        /// Grava o efeito Records através do FieldSystem e do slot original da Party.
+        ///
+        /// `Ok(true)` significa que um slot TVBroadcast foi atualizado.
+        /// `Ok(false)` significa que a política original preservou um segmento ainda não exibido.
+        pub fn save_records_pokemon_size(
+            &mut self,
+            party_slot: u16,
+            millimeters: u32,
+            callbacks: TvRecordsCallbacks,
+        ) -> Result<bool, NativeTvRecordSaveError> {
+            let field_system = self
+                .field_system
+                .ok_or(NativeTvRecordSaveError::MissingFieldSystem)?;
+            // SAFETY: o empréstimo exclusivo do FieldSystem permanece ativo durante 'a.
+            let result = unsafe {
+                Arkeon_Pokeplatinum_FieldSystemSaveRecordsPokemonSize(
+                    field_system.as_ptr(),
+                    party_slot,
+                    millimeters,
+                    callbacks.context,
+                    callbacks.timestamp,
+                    callbacks.validate_checksum,
+                    callbacks.set_checksum,
+                )
+            };
+            match result {
+                1 => Ok(true),
+                0 => Ok(false),
+                -1 => Err(NativeTvRecordSaveError::InvalidTvBroadcastPage),
+                -2 => Err(NativeTvRecordSaveError::InvalidTvBroadcastChecksum),
+                -3 => Err(NativeTvRecordSaveError::PartySlotUnavailable { slot: party_slot }),
+                other => Err(NativeTvRecordSaveError::UnexpectedNativeResult(other)),
+            }
         }
 
         /// Abre a página VarsFlags indicada pelo pageInfo do SaveData original.
@@ -648,6 +760,10 @@ pub mod native_ffi {
 /// Erros detectáveis pela ponte ABI nativa da Party.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativePartyApiError {
+    /// O runtime não forneceu um ponteiro FieldSystem.
+    NullFieldSystem,
+    /// O FieldSystem não possui SaveData associado.
+    NullFieldSystemSaveData,
     /// O runtime não forneceu um ponteiro SaveData.
     NullSaveData,
     /// O ponteiro SaveData não está alinhado a quatro bytes.
@@ -686,6 +802,24 @@ pub enum NativeSizeContestEvaluationError {
     SaveData(NativeSaveDataPageError),
     /// A tabela de altura da Pokédex não pôde ser consultada.
     Pokedex(PokedexHeightTableError),
+}
+
+/// Resultado de erro ao persistir o segmento Records de tamanho no TVBroadcast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeTvRecordSaveError {
+    /// O adaptador foi criado a partir de SaveData isolado, não de FieldSystem.
+    MissingFieldSystem,
+    /// A entrada TVBroadcast não tem metadados/range compatíveis no SaveData.
+    InvalidTvBroadcastPage,
+    /// O checksum original da página TVBroadcast falhou.
+    InvalidTvBroadcastChecksum,
+    /// O slot não existe na Party atual.
+    PartySlotUnavailable {
+        /// Slot solicitado pelo runtime.
+        slot: u16,
+    },
+    /// A ponte C retornou um código não documentado.
+    UnexpectedNativeResult(i32),
 }
 
 /// Erros ao atualizar o recorde nativo a partir de um slot da Party.
