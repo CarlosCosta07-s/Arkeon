@@ -1636,7 +1636,10 @@ mod tests {
         assert_eq!(alpha.overlay_id(), 5);
         assert_eq!(alpha.linker_name(), Some("alpha"));
         assert_eq!(alpha.host_symbol(), "ov005_func_02000000");
-        assert_eq!(alpha.entry().instruction_set(), OverlayInstructionSet::Thumb);
+        assert_eq!(
+            alpha.entry().instruction_set(),
+            OverlayInstructionSet::Thumb
+        );
         assert_eq!(alpha.entry().wire_value(), 0x0200_0001);
 
         residency
