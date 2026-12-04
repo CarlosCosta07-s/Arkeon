@@ -238,7 +238,7 @@ Todos os novos casos usam somente buffers inventados e tamanhos medidos das fun�
 
 ## Próximos passos de implementação
 
-1. Concluir a CI 1656: Linux e Windows passaram por formatação, testes, SaveTable, ABI C/Rust, Clippy e SVG; confirmar a compilação cruzada Android arm64.
+1. CI 1656 concluída: Linux e Windows passaram por formatação, testes, SaveTable, ABI C/Rust, Clippy e SVG; Android arm64 passou na configuração do NDK e na compilação cruzada dos crates de runtime/compatibilidade.
 2. Implementar o fluxo de save inicial `fullSaveRequired` para um jogo novo, incluindo a preparação inicial dos dois blocos, seus footers/checksums e contadores.
 3. Coordenar a persistência dos extras de `gExtraSaveTable` com o bloco principal e o estado de chaves do `MiscSaveBlock`, incluindo os casos espelhados.
 4. Definir um lock de sessão/caminho para impedir escritores concorrentes entre a verificação do snapshot e a troca atômica.
