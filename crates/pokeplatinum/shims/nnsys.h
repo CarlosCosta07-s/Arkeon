@@ -43,6 +43,18 @@ typedef uint32_t NNSGfdTexKey;
 typedef uint32_t NNSGfdPlttKey;
 typedef struct NNSG3dResTex NNSG3dResTex;
 typedef struct NNSG3dResFileHeader NNSG3dResFileHeader;
+typedef struct NNSG3dResMdl NNSG3dResMdl;
+typedef struct NNSG3dResMdlSet NNSG3dResMdlSet;
+
+/*
+ * Parse-only storage placeholder for an NNS render object embedded in the
+ * transient Billboard type. No SaveTable persisted structure stores a
+ * Billboard/NNS render object; this type must never be used in ABI/layout
+ * measurements or runtime code.
+ */
+typedef struct NNSG3dRenderObj {
+    uint32_t save_probe_placeholder;
+} NNSG3dRenderObj;
 
 typedef enum NNS_G2D_VRAM_TYPE {
     NNS_G2D_VRAM_TYPE_HOST_PLACEHOLDER = 0
