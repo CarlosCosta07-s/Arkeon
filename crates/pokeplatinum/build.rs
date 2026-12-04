@@ -1096,7 +1096,6 @@ fn parse_save_table_rows(source: &str) -> Result<Vec<(String, String, String)>, 
 fn write_upstream_save_table_size_probe(
     save_table_source_path: &Path,
     save_table_header_path: &Path,
-    savedata_constants_header_path: &Path,
     source_dir: &Path,
     out_dir: &Path,
 ) -> Result<(), String> {
@@ -1112,23 +1111,12 @@ fn write_upstream_save_table_size_probe(
             save_table_header_path.display()
         )
     })?;
-    let savedata_constants = fs::read_to_string(savedata_constants_header_path).map_err(|error| {
-        format!(
-            "não foi possível ler {}: {error}",
-            savedata_constants_header_path.display()
-        )
-    })?;
-    if save_table_source.len() > 128 * 1024
-        || save_table_header.len() > 32 * 1024
-        || savedata_constants.len() > 32 * 1024
-    {
+    if save_table_source.len() > 128 * 1024 || save_table_header.len() > 32 * 1024 {
         return Err("fontes SaveTable excedem o limite de auditoria".to_owned());
     }
 
     let entry_ids = parse_c_enum_values(&save_table_header, "SaveTableEntryID")?;
     let block_ids = parse_c_enum_values(&save_table_header, "SaveBlockID")?;
-    let save_constants = parse_c_enum_values(&savedata_constants, "SaveSectorID")?;
-    let _ = save_constants;
 
     let expected_count = *entry_ids
         .get("SAVE_TABLE_ENTRY_MAX")
@@ -2043,7 +2031,6 @@ fn main() {
     write_upstream_save_table_size_probe(
         &upstream_source_dir.join("savedata/save_table.c"),
         &upstream_include_dir.join("constants/savedata/save_table.h"),
-        &upstream_include_dir.join("constants/savedata/savedata.h"),
         &upstream_source_dir,
         &out_dir,
     )
