@@ -65,6 +65,7 @@ void Arkeon_Pokeplatinum_SaveDataLayout(size_t *values)
     values[7] = sizeof(SaveDataBody);
     values[8] = offsetof(SavePageInfo, size);
     values[9] = SAVE_TABLE_ENTRY_VARS_FLAGS;
+    values[10] = SAVE_TABLE_ENTRY_TV_BROADCAST;
 }
 
 /*
