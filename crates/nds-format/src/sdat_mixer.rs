@@ -126,15 +126,21 @@ struct MixerVoice<'a> {
     source: SdatAudioVoice<'a>,
     parameters: SdatMixParameters,
     envelope: Option<PcmAdsrEnvelope>,
+    hold_pcm_tail: bool,
 }
 
 impl MixerVoice<'_> {
     fn is_finished(&self) -> bool {
-        self.source.is_finished()
-            || self
-                .envelope
-                .as_ref()
-                .is_some_and(PcmAdsrEnvelope::is_finished)
+        let source_finished = self.source.is_finished();
+        let envelope_finished = self
+            .envelope
+            .as_ref()
+            .is_some_and(PcmAdsrEnvelope::is_finished);
+        if self.hold_pcm_tail {
+            source_finished && envelope_finished
+        } else {
+            source_finished || envelope_finished
+        }
     }
 }
 
@@ -272,11 +278,13 @@ impl<'a> SdatStereoMixer<'a> {
             .ok_or(SdatMixerError::VoiceHandleExhausted)?;
         let handle = SdatVoiceHandle(self.next_voice_id);
         self.next_voice_id = next_voice_id;
+        let hold_pcm_tail = matches!(&source, SdatAudioVoice::Pcm(_)) && envelope.is_some();
         self.voices.push(MixerVoice {
             handle,
             source,
             parameters,
             envelope,
+            hold_pcm_tail,
         });
         Ok(handle)
     }
@@ -334,7 +342,10 @@ impl<'a> SdatStereoMixer<'a> {
             for voice in &mut self.voices {
                 mono[0] = 0.0;
                 if voice.source.render(&mut mono) == 0 {
-                    continue;
+                    if !voice.hold_pcm_tail {
+                        continue;
+                    }
+                    mono[0] = voice.source.last_sample_value().unwrap_or(0.0);
                 }
 
                 let envelope_gain = voice
