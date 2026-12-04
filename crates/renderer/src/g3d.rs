@@ -30,12 +30,20 @@ pub enum G3dError {
 impl Display for G3dError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EmptyTarget => formatter.write_str("alvo 3D precisa ter largura e altura positivas"),
-            Self::TargetSizeOverflow => formatter.write_str("dimensões do alvo 3D excedem os limites suportados"),
-            Self::AllocationFailed => formatter.write_str("não foi possível reservar os buffers 3D"),
+            Self::EmptyTarget => {
+                formatter.write_str("alvo 3D precisa ter largura e altura positivas")
+            }
+            Self::TargetSizeOverflow => {
+                formatter.write_str("dimensões do alvo 3D excedem os limites suportados")
+            }
+            Self::AllocationFailed => {
+                formatter.write_str("não foi possível reservar os buffers 3D")
+            }
             Self::MatrixOverflow => formatter.write_str("resultado matricial não cabe em fx32"),
             Self::InvalidClipW => formatter.write_str("vértice com W nulo ou atrás da câmera"),
-            Self::ScreenCoordinateOverflow => formatter.write_str("coordenada projetada excede o formato de tela"),
+            Self::ScreenCoordinateOverflow => {
+                formatter.write_str("coordenada projetada excede o formato de tela")
+            }
         }
     }
 }
