@@ -108,8 +108,12 @@ impl Display for ObjError {
             Self::MosaicUnsupported(i) => write!(formatter, "sprite {i}: mosaico não suportado"),
             Self::TileOutOfRange(i) => write!(formatter, "sprite {i}: tile fora do buffer"),
             Self::BadBoundary(b) => write!(formatter, "granularidade 1D inválida: {b}"),
-            Self::OutputSizeOverflow => formatter.write_str("dimensões OBJ excedem o limite de memória"),
-            Self::AllocationFailed => formatter.write_str("não foi possível reservar o framebuffer OBJ"),
+            Self::OutputSizeOverflow => {
+                formatter.write_str("dimensões OBJ excedem o limite de memória")
+            }
+            Self::AllocationFailed => {
+                formatter.write_str("não foi possível reservar o framebuffer OBJ")
+            }
         }
     }
 }
@@ -172,7 +176,11 @@ pub fn decode(index: usize, attr0: u16, attr1: u16, attr2: u16) -> Result<ObjAtt
         disabled,
         affine,
         double_size: affine && disable_or_double,
-        affine_index: if affine { ((attr1 >> 9) & 0x1F) as u8 } else { 0 },
+        affine_index: if affine {
+            ((attr1 >> 9) & 0x1F) as u8
+        } else {
+            0
+        },
     })
 }
 
@@ -276,7 +284,6 @@ impl<'a> ObjLayer<'a> {
             pd: parameter(first_oam + 3),
         })
     }
-
 
     fn sprite_pixel(
         &self,
@@ -524,10 +531,7 @@ mod tests {
                 pd: 0,
             }
         );
-        assert_eq!(
-            layer.affine_matrix(32),
-            Err(ObjError::BadAffineIndex(32))
-        );
+        assert_eq!(layer.affine_matrix(32), Err(ObjError::BadAffineIndex(32)));
     }
 
     #[test]
