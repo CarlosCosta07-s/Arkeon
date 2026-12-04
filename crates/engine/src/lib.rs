@@ -36,6 +36,7 @@ pub mod overlay_dispatch;
 pub mod overlay_runtime;
 pub mod settings;
 pub mod settings_store;
+pub mod save_file_store;
 pub mod timer3;
 pub mod timer3_ffi;
 #[allow(unsafe_code)]
