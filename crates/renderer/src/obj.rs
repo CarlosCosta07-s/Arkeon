@@ -11,10 +11,11 @@
 //! - mapeamento de tiles 2D (32 tiles por linha) ou 1D (com granularidade);
 //! - sprites afins com matriz 8.8 compartilhada pelos quatro campos de parâmetro
 //!   da OAM, inverse-map ao redor do centro e canvas double-size;
+//! - modo OBJ window: união dos pixels não-transparentes das sprites OAM 2;
 //! - prioridade 0-3: menor número vence; em empate vence a menor posição na OAM.
 //!
-//! Não implementado e rejeitado com erro explícito: modos semitransparente,
-//! janela de OBJ e bitmap OBJ. O mosaico de OBJ usa a grade global da tela.
+//! Não implementado e rejeitado com erro explícito: modos semitransparente e
+//! bitmap OBJ. O mosaico de OBJ usa a grade global da tela.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -40,6 +41,19 @@ pub enum ObjMapping {
     TwoDimensional,
 }
 
+/// Modo de composição selecionado pelos bits 10..11 de attr0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjMode {
+    /// Sprite colorida normal.
+    Normal,
+    /// Sprite semitransparente (ainda não integrada ao blend OBJ).
+    SemiTransparent,
+    /// Sprite que contribui para a máscara OBJ window, não para a cor final.
+    Window,
+    /// Sprite bitmap direct-color (ainda não suportada no OBJ renderer).
+    Bitmap,
+}
+
 /// Atributos decodificados de um sprite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ObjAttributes {
@@ -53,6 +67,8 @@ pub struct ObjAttributes {
     pub height: u32,
     /// Profundidade de cor.
     pub depth: ColorDepth,
+    /// Modo OAM dos bits 10..11 de attr0.
+    pub mode: ObjMode,
     /// Número do tile inicial (unidades de 32 bytes em 2D).
     pub tile: u16,
     /// Prioridade 0-3.
@@ -84,7 +100,7 @@ pub enum ObjError {
     ProhibitedShape(usize),
     /// Índice de matriz afim fora da faixa de 0..=31.
     BadAffineIndex(u8),
-    /// Modo de sprite ainda não suportado (semitransparente, janela, bitmap).
+    /// Modo de sprite ainda não suportado (semitransparente ou bitmap).
     ModeUnsupported(usize),
     /// O sprite referencia tiles fora do buffer.
     TileOutOfRange(usize),
@@ -123,7 +139,13 @@ impl Error for ObjError {}
 pub fn decode(index: usize, attr0: u16, attr1: u16, attr2: u16) -> Result<ObjAttributes, ObjError> {
     let affine = attr0 & 0x0100 != 0;
     let disable_or_double = attr0 & 0x0200 != 0;
-    let mode = (attr0 >> 10) & 3;
+    let mode_bits = (attr0 >> 10) & 3;
+    let mode = match mode_bits {
+        0 => ObjMode::Normal,
+        1 => ObjMode::SemiTransparent,
+        2 => ObjMode::Window,
+        _ => ObjMode::Bitmap,
+    };
     let mosaic = attr0 & 0x1000 != 0;
     let shape = (attr0 >> 14) & 3;
     let size = (attr1 >> 14) & 3;
@@ -132,7 +154,7 @@ pub fn decode(index: usize, attr0: u16, attr1: u16, attr2: u16) -> Result<ObjAtt
     // Sprites desabilitados não são renderizados; os demais recursos só são
     // validados quando o sprite está ativo. Em OBJ afim, attr1[13:9] seleciona
     // a matriz e attr0 bit 9 significa double-size, não disable.
-    if !disabled && mode != 0 {
+    if !disabled && matches!(mode, ObjMode::SemiTransparent | ObjMode::Bitmap) {
         return Err(ObjError::ModeUnsupported(index));
     }
     let (width, height) = match (shape, size) {
@@ -157,6 +179,7 @@ pub fn decode(index: usize, attr0: u16, attr1: u16, attr2: u16) -> Result<ObjAtt
         x,
         width,
         height,
+        mode,
         depth: if attr0 & 0x2000 != 0 {
             ColorDepth::Bpp8
         } else {
@@ -222,6 +245,15 @@ pub struct ObjPixel {
     pub pixel: IndexedPixel,
     /// Prioridade do sprite vencedor.
     pub priority: u8,
+}
+
+/// Resultado da etapa OBJ: pixels de cor e máscara OBJ window separados.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjRenderResult {
+    /// Buffer de cor OBJ; sprites em modo Window nunca aparecem neste buffer.
+    pub pixels: Vec<ObjPixel>,
+    /// Máscara por pixel: valor não-zero indica que algum OBJ mode 2 cobre a posição.
+    pub obj_window_mask: Vec<u8>,
 }
 
 /// Conjunto de sprites sobre uma OAM e uma memória de tiles.
@@ -351,14 +383,35 @@ impl<'a> ObjLayer<'a> {
         height: u32,
         mosaic: crate::mosaic::MosaicSize,
     ) -> Result<Vec<ObjPixel>, ObjError> {
+        self.render_frame_with_mosaic(width, height, mosaic)
+            .map(|frame| frame.pixels)
+    }
+
+    /// Renderiza a pilha OBJ e a união de máscaras das sprites em modo OAM 2.
+    ///
+    /// OBJ window não usa a cor nem a prioridade para mesclar com outras
+    /// sprites: todo pixel não-transparente de uma sprite Window liga o byte
+    /// correspondente da máscara. A máscara pronta pode ser passada a
+    /// `WindowSystem::new` como `ObjWindowMask`.
+    pub fn render_frame_with_mosaic(
+        &self,
+        width: u32,
+        height: u32,
+        mosaic: crate::mosaic::MosaicSize,
+    ) -> Result<ObjRenderResult, ObjError> {
         let pixel_count = usize::try_from(width)
             .ok()
             .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
             .ok_or(ObjError::OutputSizeOverflow)?;
         let mut out = Vec::new();
+        let mut obj_window_mask = Vec::new();
         out.try_reserve_exact(pixel_count)
             .map_err(|_| ObjError::AllocationFailed)?;
+        obj_window_mask
+            .try_reserve_exact(pixel_count)
+            .map_err(|_| ObjError::AllocationFailed)?;
         out.resize(pixel_count, ObjPixel::default());
+        obj_window_mask.resize(pixel_count, 0_u8);
 
         for index in 0..OBJ_COUNT {
             let sprite = self.attributes(index)?;
@@ -444,7 +497,12 @@ impl<'a> ObjLayer<'a> {
                     if color == 0 {
                         continue;
                     }
-                    let slot = &mut out[(line * width) as usize + screen_x as usize];
+                    let position = (line * width) as usize + screen_x as usize;
+                    if sprite.mode == ObjMode::Window {
+                        obj_window_mask[position] = 1;
+                        continue;
+                    }
+                    let slot = &mut out[position];
                     // Menor número de prioridade vence; empate mantém o menor índice na OAM.
                     if !slot.pixel.is_opaque() || sprite.priority < slot.priority {
                         *slot = ObjPixel {
@@ -461,7 +519,10 @@ impl<'a> ObjLayer<'a> {
                 }
             }
         }
-        Ok(out)
+        Ok(ObjRenderResult {
+            pixels: out,
+            obj_window_mask,
+        })
     }
 }
 
@@ -531,8 +592,27 @@ mod tests {
         let doubled = decode(1, 0x0300, 0, 0).unwrap();
         assert!(doubled.affine && doubled.double_size);
         assert_eq!(decode(2, 0x0400, 0, 0), Err(ObjError::ModeUnsupported(2)));
+        assert_eq!(decode(2, 0x0800, 0, 0).unwrap().mode, ObjMode::Window);
+        assert_eq!(decode(2, 0x0C00, 0, 0), Err(ObjError::ModeUnsupported(2)));
         assert!(decode(3, 0x1000, 0, 0).unwrap().mosaic);
         assert!(decode(4, 0x0200 | 0x0400 | 0x1000, 0, 0).unwrap().disabled);
+    }
+
+    #[test]
+    fn obj_window_mode_builds_a_mask_without_painting_color_pixels() {
+        // A window OBJ at x=1: first source pixel is transparent, second is 1.
+        let oam = oam_with(&[(0, 0x0800, 1, 0)]);
+        let mut tiles = vec![0_u8; 32];
+        tiles[0] = 0x10;
+        let layer = ObjLayer::new(&oam, &tiles, ObjMapping::TwoDimensional).unwrap();
+        let frame = layer
+            .render_frame_with_mosaic(8, 8, crate::mosaic::MosaicSize::one())
+            .unwrap();
+
+        assert_eq!(frame.obj_window_mask[1], 0);
+        assert_eq!(frame.obj_window_mask[2], 1);
+        assert_eq!(frame.obj_window_mask[3], 0);
+        assert!(!frame.pixels[2].pixel.is_opaque());
     }
 
     #[test]
