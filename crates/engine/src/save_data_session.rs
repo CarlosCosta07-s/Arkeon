@@ -33,6 +33,8 @@ pub enum SaveDataFileSessionError {
     SaveData(SaveDataFileError),
     /// A imagem candidata não contém um par Normal/Boxes coerente e válido.
     CandidateNotHealthy(SaveDataLoadResult),
+    /// O arquivo mudou desde que a sessão foi aberta.
+    SourceSnapshotMismatch,
 }
 
 impl Display for SaveDataFileSessionError {
@@ -48,6 +50,9 @@ impl Display for SaveDataFileSessionError {
                 formatter,
                 "imagem candidata recusada: resultado de SaveData é {result:?}, não Ok"
             ),
+            Self::SourceSnapshotMismatch => {
+                formatter.write_str("o arquivo de save mudou desde a abertura da sessão")
+            }
         }
     }
 }
@@ -58,7 +63,9 @@ impl Error for SaveDataFileSessionError {
             Self::Storage(error) => Some(error),
             Self::PageMap(error) => Some(error),
             Self::SaveData(error) => Some(error),
-            Self::MissingSaveFile | Self::CandidateNotHealthy(_) => None,
+            Self::MissingSaveFile
+            | Self::CandidateNotHealthy(_)
+            | Self::SourceSnapshotMismatch => None,
         }
     }
 }
@@ -144,7 +151,17 @@ impl SaveDataFileSession {
         reconstructed: &ReconstructedSaveData,
         block_id: u8,
     ) -> Result<(), SaveDataFileSessionError> {
-        let map = build_upstream_save_data_page_map().map_err(SaveDataFileSessionError::PageMap)?;
+        let current_image = self
+            .store
+            .read(DEFAULT_MAX_SAVE_FILE_BYTES)
+            .map_err(SaveDataFileSessionError::Storage)?
+            .ok_or(SaveDataFileSessionError::MissingSaveFile)?;
+        if current_image != self.raw_image {
+            return Err(SaveDataFileSessionError::SourceSnapshotMismatch);
+        }
+
+        let map = build_upstream_save_data_page_map()
+            .map_err(SaveDataFileSessionError::PageMap)?;
         let staged = stage_save_data_block_image(&self.raw_image, &map, reconstructed, block_id)
             .map_err(SaveDataFileSessionError::SaveData)?;
 
@@ -431,9 +448,7 @@ mod tests {
 
         assert!(matches!(
             session.persist_block(&stale, player_block),
-            Err(SaveDataFileSessionError::SaveData(
-                arkeon_pokeplatinum::SaveDataFileError::SourceSnapshotMismatch
-            ))
+            Err(SaveDataFileSessionError::SourceSnapshotMismatch)
         ));
         assert_eq!(fs::read(&path).expect("imagem preservada"), before);
     }
