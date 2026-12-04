@@ -1965,6 +1965,7 @@ fn main() {
         upstream_root.join("generated/items.txt"),
         upstream_root.join("generated/poketch_apps.txt"),
         upstream_root.join("generated/trainer_classes.txt"),
+        upstream_root.join("generated/pokemon_sprite_attributes.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
@@ -2082,6 +2083,14 @@ fn main() {
         "ARKEON_GENERATED_TRAINER_CLASSES_H",
     )
     .unwrap_or_else(|error| panic!("enum TrainerClass upstream não pôde ser gerado: {error}"));
+    write_c_enum_header(
+        &upstream_root.join("generated/pokemon_sprite_attributes.txt"),
+        &out_dir,
+        "pokemon_sprite_attributes.h",
+        "PokemonSpriteAttribute",
+        "ARKEON_GENERATED_POKEMON_SPRITE_ATTRIBUTES_H",
+    )
+    .unwrap_or_else(|error| panic!("enum PokemonSpriteAttribute upstream não pôde ser gerado: {error}"));
     write_c_enum_header(
         &upstream_root.join("generated/items.txt"),
         &out_dir,
