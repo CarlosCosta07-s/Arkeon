@@ -106,10 +106,41 @@ pub struct ReconstructedSaveData {
     /// O buffer tem SAVE_SECTOR_SIZE * SAVE_PAGE_MAX bytes; páginas e blocos
     /// ocupam apenas os intervalos descritos pelo mapa.
     pub body: Option<Vec<u8>>,
-    /// CRC16 de cada página SaveTable, na ordem do mapa.
+    /// Páginas da tabela original, preservando ID, tamanho, offset e bloco.
+    pub pages: Vec<crate::SaveTablePage>,
+    /// CRC16 de cada página SaveTable, na ordem de `pages`.
     ///
     /// Os valores são calculados somente quando existe um corpo reconstruído.
     pub page_checksums: Option<Vec<u16>>,
+}
+
+impl ReconstructedSaveData {
+    /// Acessa uma página pelo ID original de `gSaveTable` e atualiza seu CRC16.
+    ///
+    /// Retorna None quando não há corpo/checksums reconstruídos ou quando o ID
+    /// não existe. O callback recebe exatamente os bytes da página, sem footer
+    /// do bloco. Depois que ele retorna, o checksum correspondente é recalculado.
+    ///
+    /// Esta fronteira permite passar a página Player ao `GameRuntime` sem
+    /// duplicar offsets ou permitir que chamadores calculem CRCs manualmente.
+    pub fn with_page_mut<R>(
+        &mut self,
+        page_id: u32,
+        update: impl FnOnce(&mut [u8]) -> R,
+    ) -> Option<R> {
+        let index = self.pages.iter().position(|page| page.page_id == page_id)?;
+        let page = self.pages[index];
+        let checksum_slot = self.page_checksums.as_mut()?.get_mut(index)?;
+        let body = self.body.as_mut()?;
+        let start = usize::try_from(page.location).ok()?;
+        let size = usize::try_from(page.size).ok()?;
+        let end = start.checked_add(size)?;
+        let bytes = body.get_mut(start..end)?;
+
+        let result = update(bytes);
+        *checksum_slot = crc16_ccitt(bytes);
+        Some(result)
+    }
 }
 
 /// Erros de estrutura ao ler o contêiner bruto de SaveData.
@@ -624,6 +655,7 @@ pub fn load_save_copies(
         return Ok(ReconstructedSaveData {
             report,
             body: None,
+            pages: map.pages.clone(),
             page_checksums: None,
         });
     };
@@ -649,6 +681,7 @@ pub fn load_save_copies(
     Ok(ReconstructedSaveData {
         report,
         body: Some(body),
+        pages: map.pages.clone(),
         page_checksums: Some(page_checksums),
     })
 }
@@ -791,6 +824,33 @@ mod tests {
             load_save_image(&vec![0_u8; required - 1], &map),
             Err(SaveDataFileError::RawImageTooShort { .. })
         ));
+    }
+
+    #[test]
+    fn page_access_uses_table_id_and_refreshes_its_checksum() {
+        let map = test_map();
+        let primary = make_copy(&map, [(7, 3, 0x11), (7, 3, 0x22)]);
+        let backup = make_copy(&map, [(7, 3, 0x33), (7, 3, 0x44)]);
+        let mut loaded = load_save_copies(&primary, &backup, &map).expect("leitura");
+        let expected_len = map.pages[0].size as usize;
+
+        let modified_len = loaded
+            .with_page_mut(0, |page| {
+                assert_eq!(page.len(), expected_len);
+                page[0] = 0xA5;
+                page.len()
+            })
+            .expect("página 0 disponível");
+
+        assert_eq!(modified_len, expected_len);
+        let body = loaded.body.as_ref().expect("corpo reconstruído");
+        let page = &body[..expected_len];
+        assert_eq!(page[0], 0xA5);
+        assert_eq!(
+            loaded.page_checksums.as_ref().expect("checksums")[0],
+            crc16_ccitt(page)
+        );
+        assert!(loaded.with_page_mut(99, |_| ()).is_none());
     }
 
     #[test]
