@@ -27,6 +27,14 @@ typedef struct { uint32_t opaque[4]; } NNSG2dRenderSurface;
 typedef struct { uint32_t opaque[4]; } NNSG2dViewRect;
 typedef struct { uint32_t opaque[4]; } NNSG2dOamManagerInstance;
 
+/* Opaque resource handles used by declarations in resource_collection.h.
+ * Only the integer handles are complete values in this probe; 3D resources
+ * are pointer-only declarations here. */
+typedef uint32_t NNSGfdTexKey;
+typedef uint32_t NNSGfdPlttKey;
+typedef struct NNSG3dResTex NNSG3dResTex;
+typedef struct NNSG3dResFileHeader NNSG3dResFileHeader;
+
 typedef enum NNS_G2D_VRAM_TYPE {
     NNS_G2D_VRAM_TYPE_HOST_PLACEHOLDER = 0
 } NNS_G2D_VRAM_TYPE;
