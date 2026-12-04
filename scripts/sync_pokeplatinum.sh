@@ -29,7 +29,13 @@ fi
 mkdir -p "$destination/.git/info"
 printf '%s\n' \
     '/src/coins.c' \
+    '/generated/vars_flags.txt' \
+    '/src/vars_flags.c' \
+    '/src/system_vars.c' \
     '/include/coins.h' \
+    '/include/vars_flags.h' \
+    '/include/system_vars.h' \
+    '/include/constants/savedata/vars_flags.h' \
     '/include/save_player.h' \
     '/include/game_options.h' \
     '/include/play_time.h' \
@@ -61,7 +67,13 @@ fi
 
 for path in \
     src/coins.c \
+    generated/vars_flags.txt \
+    src/vars_flags.c \
+    src/system_vars.c \
     include/coins.h \
+    include/vars_flags.h \
+    include/system_vars.h \
+    include/constants/savedata/vars_flags.h \
     include/save_player.h \
     include/game_options.h \
     include/play_time.h \
