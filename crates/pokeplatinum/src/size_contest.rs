@@ -596,7 +596,10 @@ mod tests {
     fn evaluation_rejects_species_missing_from_pokedex_member_zero() {
         let layout = crate::vars_flags::vars_flags_layout();
         let mut page = vec![0_u8; layout.page_size];
-        let height_member = [0_u32, 5].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+        let height_member = [0_u32, 5]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>();
         let attributes = super::SizeContestAttributes {
             personality: 0,
             hp_iv: 0,
@@ -616,10 +619,12 @@ mod tests {
                 attributes,
                 &vars_flags,
             ),
-            Err(crate::pokedex_height::PokedexHeightTableError::SpeciesOutOfRange {
-                species_id: 2,
-                entry_count: 2,
-            })
+            Err(
+                crate::pokedex_height::PokedexHeightTableError::SpeciesOutOfRange {
+                    species_id: 2,
+                    entry_count: 2,
+                }
+            )
         );
     }
 }
