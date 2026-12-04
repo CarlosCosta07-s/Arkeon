@@ -398,3 +398,67 @@ pub fn compose_rgba_with_effects(
     }
     Ok(output)
 }
+
+#[cfg(test)]
+mod color_effect_composition_tests {
+    use super::*;
+    use crate::color_effects::{ColorEffectConfig, ColorEffectMode, TARGET_BG0, TARGET_BG1};
+
+    #[test]
+    fn alpha_blend_uses_the_next_visible_background_layer() {
+        let mut bg_palette = vec![0_u16; 256];
+        let obj_palette = vec![0_u16; 256];
+        bg_palette[0] = 0x7C00;
+        bg_palette[1] = 0x001F;
+        bg_palette[2] = 0x03E0;
+        let bg0 = [IndexedPixel { bank: 0, index: 1 }];
+        let bg1 = [IndexedPixel { bank: 0, index: 2 }];
+        let effect = ColorEffectConfig::new(
+            ColorEffectMode::AlphaBlend { eva: 8, evb: 8 },
+            TARGET_BG0,
+            TARGET_BG1,
+        ).unwrap();
+
+        let output = compose_rgba_with_effects(
+            1,
+            1,
+            &[
+                BgInput { pixels: &bg0, priority: 0 },
+                BgInput { pixels: &bg1, priority: 1 },
+            ],
+            None,
+            &bg_palette,
+            &obj_palette,
+            effect,
+        ).unwrap();
+
+        assert_eq!(output[0], bgr555_to_rgba(0x01EF));
+    }
+
+    #[test]
+    fn brighten_effect_changes_only_selected_target_layers() {
+        let bg_palette = [0x001F_u16; 256];
+        let obj_palette = [0_u16; 256];
+        let layer = [IndexedPixel { bank: 0, index: 1 }];
+        let effect = ColorEffectConfig::new(
+            ColorEffectMode::Brighten { evy: 16 },
+            TARGET_BG1,
+            0,
+        ).unwrap();
+
+        let not_selected = compose_rgba_with_effects(
+            1, 1,
+            &[BgInput { pixels: &layer, priority: 0 }],
+            None, &bg_palette, &obj_palette, effect,
+        ).unwrap();
+        assert_eq!(not_selected[0], bgr555_to_rgba(0x001F));
+
+        let selected = compose_rgba_with_effects(
+            1, 1,
+            &[BgInput { pixels: &layer, priority: 0 }, BgInput { pixels: &[], priority: 3 }],
+            None, &bg_palette, &obj_palette,
+            ColorEffectConfig::new(ColorEffectMode::Brighten { evy: 16 }, TARGET_BG0, 0).unwrap(),
+        );
+        assert_eq!(selected, Err(ComposeError::LayerSizeMismatch));
+    }
+}
