@@ -197,16 +197,10 @@ pub trait SizeContestPartyApi {
     type Error;
 
     /// Lê `Party_GetCurrentCount`; o resultado original é um `int` C.
-    fn party_get_current_count(
-        &mut self,
-        party: Self::PartyHandle,
-    ) -> Result<i32, Self::Error>;
+    fn party_get_current_count(&mut self, party: Self::PartyHandle) -> Result<i32, Self::Error>;
 
     /// Lê `Party_GetCapacity`; o resultado original é um `int` C.
-    fn party_get_capacity(
-        &mut self,
-        party: Self::PartyHandle,
-    ) -> Result<i32, Self::Error>;
+    fn party_get_capacity(&mut self, party: Self::PartyHandle) -> Result<i32, Self::Error>;
 
     /// Resolve um slot da Party usando a função original do jogo.
     fn party_get_pokemon_by_slot_index(
@@ -1065,10 +1059,7 @@ mod tests {
             Ok(self.current_count)
         }
 
-        fn party_get_capacity(
-            &mut self,
-            _party: Self::PartyHandle,
-        ) -> Result<i32, Self::Error> {
+        fn party_get_capacity(&mut self, _party: Self::PartyHandle) -> Result<i32, Self::Error> {
             Ok(self.capacity)
         }
 
@@ -1286,5 +1277,4 @@ mod tests {
             assert!(api.requested_fields.is_empty());
         }
     }
-
 }
