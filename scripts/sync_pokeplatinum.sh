@@ -84,6 +84,9 @@ printf '%s\n' \
     '/src/system_vars.c' \
     '/include/' \
     '/src/savedata/save_table.c' \
+    '/src/hall_of_fame_entries.c' \
+    '/src/battle_hall_win_records.c' \
+    '/src/unk_0202F1D4.c' \
     '/src/system_data.c' \
     '/src/save_player.c' \
     '/src/bag.c' \
@@ -229,6 +232,9 @@ for path in \
     src/vars_flags.c \
     src/system_vars.c \
     src/savedata/save_table.c \
+    src/hall_of_fame_entries.c \
+    src/battle_hall_win_records.c \
+    src/unk_0202F1D4.c \
     src/system_data.c \
     src/save_player.c \
     src/bag.c \
