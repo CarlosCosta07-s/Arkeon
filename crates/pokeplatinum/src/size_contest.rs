@@ -508,9 +508,7 @@ pub mod native_ffi {
         ) -> Result<Self, NativePartyApiError> {
             let save_data_pointer = save_data.pointer;
             // SAFETY: a validade e a exclusividade do ponteiro foram garantidas na criação de SaveDataRef e são mantidas durante 'a.
-            let party = unsafe {
-                (functions.save_data_get_party)(save_data_pointer.as_ptr())
-            };
+            let party = unsafe { (functions.save_data_get_party)(save_data_pointer.as_ptr()) };
             let party = NonNull::new(party).ok_or(NativePartyApiError::NullParty)?;
 
             Ok(Self {
