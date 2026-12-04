@@ -587,7 +587,7 @@ fn write_size_contest_pokemon_data_params(
             .ok_or_else(|| "enum PokemonDataParam excede u32".to_owned())?;
     }
 
-    const REQUIRED: [&str; 10] = [
+    const REQUIRED: [&str; 8] = [
         "MON_DATA_SPECIES",
         "MON_DATA_PERSONALITY",
         "MON_DATA_HP_IV",
@@ -596,8 +596,6 @@ fn write_size_contest_pokemon_data_params(
         "MON_DATA_SPEED_IV",
         "MON_DATA_SPATK_IV",
         "MON_DATA_SPDEF_IV",
-        "MON_DATA_LANGUAGE",
-        "MON_DATA_MET_GAME",
     ];
 
     let mut generated = String::from(
@@ -1364,6 +1362,8 @@ fn write_upstream_tv_size_segment_accessor(
 #include <string.h>
 #include "party.h"
 #include "savedata.h"
+#include "field/field_system.h"
+#include "field_system.h"
 #include "constants/savedata/save_table.h"
 #include "constants/tv_broadcast.h"
 #include "struct_defs/tv.h"
@@ -1371,7 +1371,6 @@ fn write_upstream_tv_size_segment_accessor(
 typedef u32 (*Arkeon_TvTimestampFn)(void *context);
 typedef int (*Arkeon_TvValidateChecksumFn)(void *saveData, int entry, void *context);
 typedef void (*Arkeon_TvSetChecksumFn)(void *saveData, int entry, void *context);
-typedef u32 (*Arkeon_PokemonGenderFn)(void *pokemon, void *context);
 
 "#,
     );
@@ -1392,8 +1391,7 @@ int Arkeon_Pokeplatinum_SaveRecordsPokemonSize(
     void *context,
     Arkeon_TvTimestampFn timestamp,
     Arkeon_TvValidateChecksumFn validateChecksum,
-    Arkeon_TvSetChecksumFn setChecksum,
-    Arkeon_PokemonGenderFn getPokemonGender)
+    Arkeon_TvSetChecksumFn setChecksum)
 {
     SaveData *saveData = (SaveData *)saveDataPointer;
     Pokemon *pokemon = (Pokemon *)pokemonPointer;
@@ -1405,7 +1403,7 @@ int Arkeon_Pokeplatinum_SaveRecordsPokemonSize(
     TVBroadcast *broadcast;
 
     if (saveData == NULL || pokemon == NULL || timestamp == NULL
-        || validateChecksum == NULL || setChecksum == NULL || getPokemonGender == NULL) {
+        || validateChecksum == NULL || setChecksum == NULL) {
         return -1;
     }
 
@@ -1427,7 +1425,7 @@ int Arkeon_Pokeplatinum_SaveRecordsPokemonSize(
     }
 
     segment->species = (u16)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_SPECIES, NULL);
-    segment->gender = (u8)getPokemonGender(pokemonPointer, context);
+    segment->gender = (u8)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_GENDER, NULL);
     segment->language = (u8)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_LANGUAGE, NULL);
     segment->metGame = (u8)Arkeon_BoxPokemon_GetValue(&pokemon->box, MON_DATA_MET_GAME, NULL);
     segment->millimeters = millimeters;
@@ -1442,6 +1440,61 @@ int Arkeon_Pokeplatinum_SaveRecordsPokemonSize(
         timestamp,
         setChecksum
     );
+}
+
+
+
+int Arkeon_Pokeplatinum_FieldSystemSaveRecordsPokemonSize(
+    void *fieldSystemPointer,
+    u16 partySlot,
+    u32 millimeters,
+    void *context,
+    Arkeon_TvTimestampFn timestamp,
+    Arkeon_TvValidateChecksumFn validateChecksum,
+    Arkeon_TvSetChecksumFn setChecksum)
+{
+    FieldSystem *fieldSystem = (FieldSystem *)fieldSystemPointer;
+    SaveData *saveData;
+    Party *party;
+    Pokemon *pokemon;
+
+    if (fieldSystem == NULL || fieldSystem->saveData == NULL) {
+        return -1;
+    }
+
+    saveData = fieldSystem->saveData;
+    party = SaveData_GetParty(saveData);
+    if (party == NULL || (int)partySlot >= Party_GetCurrentCount(party)) {
+        return -3;
+    }
+
+    pokemon = Party_GetPokemonBySlotIndex(party, (int)partySlot);
+    if (pokemon == NULL) {
+        return -3;
+    }
+
+    return Arkeon_Pokeplatinum_SaveRecordsPokemonSize(
+        saveData,
+        pokemon,
+        millimeters,
+        context,
+        timestamp,
+        validateChecksum,
+        setChecksum
+    );
+}
+
+void Arkeon_Pokeplatinum_FieldSystemLayout(size_t *values)
+{
+    values[0] = sizeof(FieldSystem);
+    values[1] = _Alignof(FieldSystem);
+    values[2] = offsetof(FieldSystem, saveData);
+}
+
+void *Arkeon_Pokeplatinum_FieldSystemGetSaveData(void *fieldSystemPointer)
+{
+    FieldSystem *fieldSystem = (FieldSystem *)fieldSystemPointer;
+    return fieldSystem != NULL ? fieldSystem->saveData : NULL;
 }
 
 void Arkeon_Pokeplatinum_TvBroadcastLayout(size_t *values)
@@ -1461,6 +1514,7 @@ void Arkeon_Pokeplatinum_TvBroadcastLayout(size_t *values)
     values[12] = offsetof(struct TVSegment_PokemonSize, language);
     values[13] = offsetof(struct TVSegment_PokemonSize, metGame);
     values[14] = offsetof(struct TVSegment_PokemonSize, millimeters);
+    values[15] = SAVE_TABLE_ENTRY_TV_BROADCAST;
 }
 "#,
     );
@@ -1520,6 +1574,8 @@ fn main() {
         upstream_include_dir.join("savedata.h"),
         upstream_include_dir.join("constants/tv_broadcast.h"),
         upstream_include_dir.join("struct_defs/tv.h"),
+        upstream_include_dir.join("field/field_system.h"),
+        upstream_include_dir.join("field_system.h"),
         upstream_include_dir.join("struct_defs/struct_0202E7E4.h"),
         upstream_include_dir.join("struct_defs/struct_0202E7F0.h"),
         upstream_include_dir.join("struct_defs/struct_0202E7FC.h"),
