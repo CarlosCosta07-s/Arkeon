@@ -357,6 +357,9 @@ pub mod native_ffi {
         pub set_checksum: TvSetChecksumCallback,
     }
 
+    /// Empréstimo exclusivo de um `SaveData` nativo sem materializar seu layout em Rust.
+    ///
+    /// O ponteiro é opaco; todo acesso aos campos acontece nas funções C upstream.
     pub struct SaveDataRef<'a> {
         pointer: NonNull<c_void>,
         _exclusive_borrow: PhantomData<&'a mut c_void>,
@@ -1361,10 +1364,12 @@ mod tests {
         last_set_entry: i32,
     }
 
+    #[allow(unsafe_code)]
     unsafe extern "C" fn test_tv_timestamp(_context: *mut c_void) -> u32 {
         0x1234_5678
     }
 
+    #[allow(unsafe_code)]
     unsafe extern "C" fn test_tv_validate_checksum(
         save_data: *mut c_void,
         entry: i32,
@@ -1379,6 +1384,7 @@ mod tests {
         i32::from(entry == state.expected_entry)
     }
 
+    #[allow(unsafe_code)]
     unsafe extern "C" fn test_tv_set_checksum(
         save_data: *mut c_void,
         entry: i32,
