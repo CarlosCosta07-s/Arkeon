@@ -64,6 +64,7 @@ printf '%s\n' \
     '/generated/time_of_day.txt' \
     '/generated/abilities.txt' \
     '/generated/genders.txt' \
+    '/generated/badges.txt' \
     '/generated/text_banks.txt' \
     '/generated/movement_actions.txt' \
     '/generated/berry_growth_stages.txt' \
@@ -209,6 +210,7 @@ for path in \
     generated/time_of_day.txt \
     generated/abilities.txt \
     generated/genders.txt \
+    generated/badges.txt \
     generated/text_banks.txt \
     generated/movement_actions.txt \
     generated/berry_growth_stages.txt \
