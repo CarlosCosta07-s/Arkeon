@@ -120,6 +120,32 @@ impl SdatAudioVoice<'_> {
         }
     }
 
+    /// Indica se a fonte é um dos geradores PSG contínuos.
+    #[must_use]
+    pub const fn is_psg(&self) -> bool {
+        matches!(self, Self::Square(_) | Self::Noise(_))
+    }
+
+    /// Duração natural em frames de saída para um sample PCM one-shot.
+    ///
+    /// PSG e PCM com loop não têm duração natural finita para este cálculo.
+    #[must_use]
+    pub fn natural_duration_frames(&self) -> Option<u64> {
+        match self {
+            Self::Pcm(voice) => voice.natural_duration_frames(),
+            Self::Square(_) | Self::Noise(_) => None,
+        }
+    }
+
+    /// Última amostra PCM depois que o cursor one-shot termina.
+    #[must_use]
+    pub const fn last_sample_value(&self) -> Option<f64> {
+        match self {
+            Self::Pcm(voice) => voice.last_sample_value(),
+            Self::Square(_) | Self::Noise(_) => None,
+        }
+    }
+
     /// Renderiza frames mono na escala PCM16 representada por f64.
     ///
     /// O buffer não é limpo nem alterado depois do último frame one-shot PCM.
