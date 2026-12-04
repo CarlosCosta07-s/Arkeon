@@ -926,12 +926,7 @@ fn main() {
             "MoveClass",
             "ARKEON_GENERATED_MOVE_CLASSES_H",
         ),
-        (
-            "moves.txt",
-            "moves.h",
-            "Move",
-            "ARKEON_GENERATED_MOVES_H",
-        ),
+        ("moves.txt", "moves.h", "Move", "ARKEON_GENERATED_MOVES_H"),
     ] {
         write_c_enum_header(
             &upstream_root.join("generated").join(source),
