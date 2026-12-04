@@ -697,6 +697,7 @@ fn write_c_enum_header(
 
     let mut values = Vec::<(String, u32)>::new();
     let mut seen = BTreeSet::new();
+    let mut values_by_name = BTreeMap::<String, u32>::new();
     let mut next_value = 0_u32;
     for (line_index, raw_line) in source.lines().enumerate() {
         let line = raw_line.split('#').next().unwrap_or("").trim();
@@ -725,18 +726,22 @@ fn write_c_enum_header(
             ));
         }
         let value = match assigned_value {
-            Some(value) => parse_enum_integer(value).ok_or_else(|| {
-                format!(
-                    "valor explícito inválido para {name} em {} na linha {}",
-                    source_path.display(),
-                    line_index + 1
-                )
-            })?,
+            Some(value) => match parse_enum_integer(value) {
+                Some(value) => value,
+                None => *values_by_name.get(value).ok_or_else(|| {
+                    format!(
+                        "alias {value} não resolvido para {name} em {} na linha {}",
+                        source_path.display(),
+                        line_index + 1
+                    )
+                })?,
+            },
             None => next_value,
         };
         if value > i32::MAX as u32 {
             return Err(format!("{name} não cabe em enum C int"));
         }
+        values_by_name.insert(name.to_owned(), value);
         values.push((name.to_owned(), value));
         next_value = value
             .checked_add(1)
@@ -1966,6 +1971,11 @@ fn main() {
         upstream_root.join("generated/poketch_apps.txt"),
         upstream_root.join("generated/trainer_classes.txt"),
         upstream_root.join("generated/pokemon_sprite_attributes.txt"),
+        upstream_root.join("generated/pokemon_contest_types.txt"),
+        upstream_root.join("generated/goods.txt"),
+        upstream_root.join("generated/sphere_types.txt"),
+        upstream_root.join("generated/traps.txt"),
+        upstream_root.join("generated/pokemon_contest_ranks.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
@@ -2175,6 +2185,11 @@ fn main() {
             "ARKEON_GENERATED_MOVE_CLASSES_H",
         ),
         ("moves.txt", "moves.h", "Move", "ARKEON_GENERATED_MOVES_H"),
+        ("pokemon_contest_types.txt", "pokemon_contest_types.h", "PokemonContestType", "ARKEON_GENERATED_POKEMON_CONTEST_TYPES_H"),
+        ("goods.txt", "goods.h", "Good", "ARKEON_GENERATED_GOODS_H"),
+        ("sphere_types.txt", "sphere_types.h", "SphereType", "ARKEON_GENERATED_SPHERE_TYPES_H"),
+        ("traps.txt", "traps.h", "Trap", "ARKEON_GENERATED_TRAPS_H"),
+        ("pokemon_contest_ranks.txt", "pokemon_contest_ranks.h", "PokemonContestRank", "ARKEON_GENERATED_POKEMON_CONTEST_RANKS_H"),
     ] {
         write_c_enum_header(
             &upstream_root.join("generated").join(source),
