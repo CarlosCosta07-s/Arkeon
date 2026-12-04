@@ -1088,6 +1088,19 @@ pub fn evaluate_native_size_contest_for_party_slot(
     .map_err(NativeSizeContestEvaluationError::Pokedex)
 }
 
+/// Avalia um slot da Party nativa usando a tabela de alturas carregada do NARC.
+pub fn evaluate_native_size_contest_for_party_slot_with_pokedex_data(
+    native_api: &mut native_ffi::NativeSizeContestPartyApi<'_>,
+    party_slot: u16,
+    pokedex_height_data: &crate::pokedex_height::PokedexHeightData,
+) -> Result<SizeContestEvaluation, NativeSizeContestEvaluationError> {
+    evaluate_native_size_contest_for_party_slot(
+        native_api,
+        party_slot,
+        pokedex_height_data.member_zero(),
+    )
+}
+
 /// Atualiza o recorde VarsFlags usando os atributos de um Pokémon da Party nativa.
 ///
 /// Corresponde à operação de `SizeContest_UpdateRecordFromPartyMon`; não
