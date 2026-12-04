@@ -2145,6 +2145,159 @@ mod tests {
         ));
     }
 
+    fn mirror_copy(key: u32, payload_size: usize, extra_id: u16, counter: u32) -> Vec<u8> {
+        let mut payload = vec![0x5A; payload_size];
+        payload[..4].copy_from_slice(&key.to_le_bytes());
+        SaveCheckFooter::seal(&payload, counter, extra_id).expect("footer espelhado")
+    }
+
+    fn initial_mirror_key_state(
+        current_key: u32,
+        old_key: u32,
+        key_flag: u8,
+    ) -> ExtraSaveMirrorKeyState {
+        ExtraSaveMirrorKeyState {
+            current_key,
+            old_key,
+            key_flag,
+        }
+    }
+
+    #[test]
+    fn mirror_load_recovers_primary_only_copy_when_backup_is_invalid() {
+        let payload_size = 32;
+        let primary = mirror_copy(0x1111_2222, payload_size, 2, 8);
+        let backup = vec![0_u8; primary.len()];
+        let keys = initial_mirror_key_state(0x1111_2222, 0x3333_4444, 1);
+
+        let loaded =
+            load_save_extra_mirror_copies(&primary, &backup, payload_size, 2, keys)
+                .expect("seleção mirror primária");
+
+        assert_eq!(loaded.report.result, SaveExtraLoadResult::Ok);
+        assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Primary));
+        assert!(loaded.report.is_old);
+        assert_eq!(
+            loaded.report.key_state,
+            initial_mirror_key_state(0x3333_4444, 0x3333_4444, 0)
+        );
+        assert_eq!(
+            loaded.payload.as_deref().map(|bytes| read_u32_le(bytes, 0)),
+            Some(Some(0x1111_2222))
+        );
+    }
+
+    #[test]
+    fn mirror_load_recovers_backup_only_copy_when_primary_is_invalid() {
+        let payload_size = 32;
+        let primary = vec![0_u8; payload_size + save_data_layout().check_footer.size];
+        let backup = mirror_copy(0xAAAA_BBBB, payload_size, 3, 4);
+        let keys = initial_mirror_key_state(0xAAAA_BBBB, 0xCCCC_DDDD, 0);
+
+        let loaded =
+            load_save_extra_mirror_copies(&primary, &backup, payload_size, 3, keys)
+                .expect("seleção mirror backup");
+
+        assert_eq!(loaded.report.result, SaveExtraLoadResult::Ok);
+        assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Backup));
+        assert!(loaded.report.is_old);
+        assert_eq!(
+            loaded.report.key_state,
+            initial_mirror_key_state(0xCCCC_DDDD, 0xCCCC_DDDD, 1)
+        );
+    }
+
+    #[test]
+    fn mirror_load_prefers_current_key_when_both_copies_are_valid() {
+        let payload_size = 32;
+        let primary = mirror_copy(0x0102_0304, payload_size, 1, 2);
+        let backup = mirror_copy(0x0506_0708, payload_size, 1, 99);
+        let keys = initial_mirror_key_state(0x0102_0304, 0x0506_0708, 0);
+
+        let loaded =
+            load_save_extra_mirror_copies(&primary, &backup, payload_size, 1, keys)
+                .expect("seleção pela chave corrente");
+
+        assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Primary));
+        assert!(!loaded.report.is_old);
+        assert_eq!(loaded.report.key_state, keys);
+    }
+
+    #[test]
+    fn mirror_load_uses_old_key_on_backup_and_flips_the_key_flag() {
+        let payload_size = 32;
+        let primary = mirror_copy(0x1111_0000, payload_size, 4, 100);
+        let backup = mirror_copy(0x2222_0000, payload_size, 4, 1);
+        let keys = initial_mirror_key_state(0x3333_0000, 0x2222_0000, 0);
+
+        let loaded =
+            load_save_extra_mirror_copies(&primary, &backup, payload_size, 4, keys)
+                .expect("recuperação da chave anterior no backup");
+
+        assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Backup));
+        assert!(loaded.report.is_old);
+        assert_eq!(
+            loaded.report.key_state,
+            initial_mirror_key_state(0x2222_0000, 0x2222_0000, 1)
+        );
+    }
+
+    #[test]
+    fn mirror_load_uses_old_key_on_primary_when_key_flag_is_set() {
+        let payload_size = 32;
+        let primary = mirror_copy(0x4444_0000, payload_size, 5, 1);
+        let backup = mirror_copy(0x5555_0000, payload_size, 5, 100);
+        let keys = initial_mirror_key_state(0x6666_0000, 0x4444_0000, 1);
+
+        let loaded =
+            load_save_extra_mirror_copies(&primary, &backup, payload_size, 5, keys)
+                .expect("recuperação da chave anterior na primária");
+
+        assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Primary));
+        assert!(loaded.report.is_old);
+        assert_eq!(
+            loaded.report.key_state,
+            initial_mirror_key_state(0x4444_0000, 0x4444_0000, 0)
+        );
+    }
+
+    #[test]
+    fn mirror_load_rejects_unmatched_keys_and_resets_misc_key_state() {
+        let payload_size = 32;
+        let primary = mirror_copy(0x1111_1111, payload_size, 1, 10);
+        let backup = mirror_copy(0x2222_2222, payload_size, 1, 11);
+        let keys = initial_mirror_key_state(0x3333_3333, 0x4444_4444, 0);
+
+        let loaded =
+            load_save_extra_mirror_copies(&primary, &backup, payload_size, 1, keys)
+                .expect("diagnóstico de chaves divergentes");
+
+        assert_eq!(loaded.report.result, SaveExtraLoadResult::Corrupt);
+        assert_eq!(loaded.report.selected_copy, None);
+        assert!(!loaded.report.is_old);
+        assert!(loaded.payload.is_none());
+        assert_eq!(
+            loaded.report.key_state,
+            initial_mirror_key_state(u32::MAX, u32::MAX, 0)
+        );
+    }
+
+    #[test]
+    fn mirror_loader_rejects_hall_of_fame_and_payloads_without_a_key() {
+        let keys = initial_mirror_key_state(1, 2, 0);
+        assert!(matches!(
+            load_save_extra_mirror_copies(&[], &[], 32, 0, keys),
+            Err(SaveExtraFileError::InvalidMirrorEntryId { actual: 0 })
+        ));
+        assert!(matches!(
+            load_save_extra_mirror_copies(&[], &[], 3, 1, keys),
+            Err(SaveExtraFileError::MirrorPayloadTooShort {
+                actual: 3,
+                required: 4
+            })
+        ));
+    }
+
     #[test]
     fn extra_save_rejects_short_buffers_and_overflowing_payloads() {
         assert!(matches!(
