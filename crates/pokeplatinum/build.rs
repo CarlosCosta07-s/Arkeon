@@ -1273,7 +1273,8 @@ fn write_upstream_extra_save_table_size_probe(
     let entry_ids = parse_c_enum_values(&save_table_header, "ExtraSaveTableEntryID")?;
     let expected_count = *entry_ids
         .get("EXTRA_SAVE_TABLE_ENTRY_MAX")
-        .ok_or_else(|| "EXTRA_SAVE_TABLE_ENTRY_MAX ausente".to_owned())? as usize;
+        .ok_or_else(|| "EXTRA_SAVE_TABLE_ENTRY_MAX ausente".to_owned())?
+        as usize;
     if expected_count != 6 {
         return Err(format!(
             "EXTRA_SAVE_TABLE_ENTRY_MAX mudou: esperado 6, recebido {expected_count}"
@@ -1331,7 +1332,10 @@ fn write_upstream_extra_save_table_size_probe(
         let source = fs::read_to_string(&path)
             .map_err(|error| format!("não foi possível ler {}: {error}", path.display()))?;
         if source.len() > 512 * 1024 {
-            return Err(format!("fonte {} excede o limite de auditoria", path.display()));
+            return Err(format!(
+                "fonte {} excede o limite de auditoria",
+                path.display()
+            ));
         }
         println!("cargo:rerun-if-changed={}", path.display());
 
@@ -2556,7 +2560,9 @@ fn main() {
         &upstream_source_dir,
         &out_dir,
     )
-    .unwrap_or_else(|error| panic!("tamanhos reais da gExtraSaveTable não puderam ser medidos: {error}"));
+    .unwrap_or_else(|error| {
+        panic!("tamanhos reais da gExtraSaveTable não puderam ser medidos: {error}")
+    });
     write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
     write_c_enum_header(
