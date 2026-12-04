@@ -4,6 +4,8 @@
 //! `CalcMultFromSizeFactor` em `overlay005/size_contest.c`. Ela é independente
 //! do estado do jogo e preserva a aritmética inteira de largura fixa do original.
 
+use crate::vars_flags::VarsFlagsView;
+
 #[derive(Debug, Clone, Copy)]
 struct NormalApproxInterval {
     base: u16,
@@ -266,6 +268,36 @@ pub fn evaluate_size_contest_for_attributes(
     evaluate_size_contest(pokedex_height, candidate_size_factor, record_size_factor)
 }
 
+/// Avalia um Pokémon candidato usando o recorde presente na página VarsFlags.
+///
+/// A página precisa ter sido isolada e validada pelo leitor de SaveData antes
+/// de ser entregue a `VarsFlagsView`. A função não procura nem carrega a página.
+#[must_use]
+pub fn evaluate_size_contest_from_vars_flags(
+    pokedex_height: u32,
+    candidate_attributes: SizeContestAttributes,
+    vars_flags: &VarsFlagsView<'_>,
+) -> SizeContestEvaluation {
+    evaluate_size_contest_for_attributes(
+        pokedex_height,
+        candidate_attributes,
+        vars_flags.size_contest_record(),
+    )
+}
+
+/// Calcula e grava o recorde do concurso a partir dos atributos de um Pokémon.
+///
+/// Reproduz a operação central de `SizeContest_UpdateRecordFromPartyMon`.
+/// Retorna o fator gravado para que o chamador possa confirmar a atualização.
+pub fn update_size_contest_record_from_attributes(
+    vars_flags: &mut VarsFlagsView<'_>,
+    attributes: SizeContestAttributes,
+) -> u16 {
+    let size_factor = calc_size_factor(attributes);
+    vars_flags.set_size_contest_record(size_factor);
+    size_factor
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -446,5 +478,56 @@ mod tests {
     fn keeps_the_original_minimum_and_maximum_outputs() {
         assert_eq!(calc_multiplier_from_size_factor(0), 290);
         assert_eq!(calc_multiplier_from_size_factor(u16::MAX), 1_725);
+    }
+
+    #[test]
+    fn evaluation_reads_the_record_from_the_validated_vars_flags_page() {
+        let layout = crate::vars_flags::vars_flags_layout();
+        let mut page = vec![0_u8; layout.page_size];
+        let attributes = super::SizeContestAttributes {
+            personality: 0x6601,
+            hp_iv: 0,
+            attack_iv: 0,
+            defense_iv: 0,
+            speed_iv: 0,
+            special_attack_iv: 0,
+            special_defense_iv: 0,
+        };
+
+        let evaluation = {
+            let mut vars_flags =
+                crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
+            vars_flags.set_size_contest_record(342);
+            super::evaluate_size_contest_from_vars_flags(5, attributes, &vars_flags)
+        };
+
+        assert_eq!(evaluation.candidate_size_factor, 358);
+        assert_eq!(evaluation.record_size_factor, 342);
+        assert_eq!(evaluation.candidate_millimeters, 256);
+        assert_eq!(evaluation.record_millimeters, 254);
+        assert_eq!(evaluation.result, super::SizeContestResult::Larger);
+    }
+
+    #[test]
+    fn record_update_writes_the_factor_calculated_from_attributes() {
+        let layout = crate::vars_flags::vars_flags_layout();
+        let mut page = vec![0_u8; layout.page_size];
+        let attributes = super::SizeContestAttributes {
+            personality: 0x6601,
+            hp_iv: 0,
+            attack_iv: 0,
+            defense_iv: 0,
+            speed_iv: 0,
+            special_attack_iv: 0,
+            special_defense_iv: 0,
+        };
+        let mut vars_flags =
+            crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
+
+        let stored_factor =
+            super::update_size_contest_record_from_attributes(&mut vars_flags, attributes);
+
+        assert_eq!(stored_factor, 358);
+        assert_eq!(vars_flags.size_contest_record(), stored_factor);
     }
 }
