@@ -46,5 +46,29 @@ void Arkeon_Pokeplatinum_PartyLayout(size_t *values)
     values[6] = _Alignof(Pokemon);
 }
 
-/* Compile, do not copy, the actual upstream Party implementation. */
+/*
+ * Compile, do not copy, the actual upstream Party implementation.
+ * The pinned C source has one sign-compare warning in an unused helper
+ * (Party_HasSpecies). Keep the strict warning policy for all Arkeon bridge
+ * code while narrowly tolerating that upstream-only diagnostic.
+ */
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable: 4018)
+#elif defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wsign-compare"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#endif
+
 #include "party.c"
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#elif defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
