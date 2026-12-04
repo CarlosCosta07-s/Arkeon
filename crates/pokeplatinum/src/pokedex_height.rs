@@ -15,8 +15,7 @@ use arkeon_cartridge::{NarcArchive, NarcError, NitroFs, NitroFsError};
 ///
 /// O caminho corresponde à tabela de arquivos de `src/narc.c` na revisão
 /// upstream fixada de Pokémon Platinum.
-pub const POKEDEX_DATA_NARC_PATH: &str =
-    "application/zukanlist/zkn_data/zukan_data.narc";
+pub const POKEDEX_DATA_NARC_PATH: &str = "application/zukanlist/zkn_data/zukan_data.narc";
 
 /// Caminho NitroFS da variante selecionada por `Pokedex_SetupGiratina(0)`.
 pub const POKEDEX_GIRATINA_DATA_NARC_PATH: &str =
