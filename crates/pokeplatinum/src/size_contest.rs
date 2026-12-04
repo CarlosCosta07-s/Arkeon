@@ -413,7 +413,7 @@ mod tests {
 
     #[test]
     fn contest_compares_the_rounded_tenth_inch_measurement() {
-        let evaluation = super::evaluate_size_contest(5, 330, 326);
+        let evaluation = super::evaluate_size_contest(5, 350, 342);
 
         assert_eq!(evaluation.candidate_millimeters, 255);
         assert_eq!(evaluation.record_millimeters, 254);
@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn contest_reports_a_larger_measurement_after_rounding() {
-        let evaluation = super::evaluate_size_contest(5, 334, 326);
+        let evaluation = super::evaluate_size_contest(5, 358, 342);
 
         assert_eq!(evaluation.candidate_millimeters, 256);
         assert_eq!(evaluation.record_millimeters, 254);
@@ -435,7 +435,7 @@ mod tests {
 
     #[test]
     fn contest_reports_a_smaller_measurement_after_rounding() {
-        let evaluation = super::evaluate_size_contest(5, 326, 334);
+        let evaluation = super::evaluate_size_contest(5, 342, 358);
 
         assert_eq!(evaluation.candidate_tenth_inches, 100);
         assert_eq!(evaluation.record_tenth_inches, 101);
