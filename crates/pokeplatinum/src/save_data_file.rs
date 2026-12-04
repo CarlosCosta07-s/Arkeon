@@ -1984,6 +1984,7 @@ pub fn stage_save_data_block_image(
         });
     }
     let footer_start = block_size - footer_layout.size;
+    let checksum = crc16_ccitt(&block_bytes[..footer_start]);
     let footer = &mut block_bytes[footer_start..];
 
     write_save_footer_field(
@@ -2004,7 +2005,6 @@ pub fn stage_save_data_block_image(
         &layout.constants.sector_signature.to_le_bytes(),
     )?;
     write_save_footer_field(footer, footer_layout.save_block_id_offset, &[block_id])?;
-    let checksum = crc16_ccitt(&block_bytes[..footer_start]);
     write_save_footer_field(
         footer,
         footer_layout.checksum_offset,
