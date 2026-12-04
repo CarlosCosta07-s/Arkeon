@@ -184,10 +184,7 @@ impl<'a> SdatStereoMixer<'a> {
     /// # Errors
     ///
     /// Retorna erro se a reserva de memória falhar.
-    pub fn reserve_additional_voices(
-        &mut self,
-        additional: usize,
-    ) -> Result<(), SdatMixerError> {
+    pub fn reserve_additional_voices(&mut self, additional: usize) -> Result<(), SdatMixerError> {
         self.voices
             .try_reserve(additional)
             .map_err(|_| SdatMixerError::VoiceStorageAllocationFailed)
