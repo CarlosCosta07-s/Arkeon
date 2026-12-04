@@ -218,7 +218,7 @@ O tipo `ReconstructedSaveData` preserva as páginas originais de `gSaveTable` (I
 
 A integração com `arkeon-engine::GameRuntime` agora usa o ID original `SAVE_TABLE_ENTRY_PLAYER = 1`: `load_player_economy_from_save_data` passa a página reconstruída para `PlayerSaveView` e restaura Coins; `write_player_economy_to_save_data` devolve o saldo à mesma página e deixa o CRC16 atualizado. Testes de integração com páginas sintéticas verificam ida e volta do saldo, limite de Coins e recusa de uma entrada Player ausente.
 
-**Limites atuais:** a integração continua headless e usa buffers sintéticos; não foi confrontada com um arquivo `.sav` real nem está ligada ao bootstrap que inicializa `SaveData`, `FieldSystem` e a primeira cena do jogo. `SaveCheckFooter`, leitura/staging de extras e a gravação incremental de um bloco Normal/Boxes em save existente já possuem implementação. O fluxo inicial de um jogo novo (`fullSaveRequired`) ainda não está coberto, e os saves extras/espelhados ainda não são coordenados em uma única transação com o bloco principal e `MiscSaveBlock`. O adaptador ainda não recebe uma sessão real do jogo. Nenhum arquivo de save ou dado extraído foi colocado no repositório.
+**Limites atuais:** a integração continua headless e usa buffers sintéticos; não foi confrontada com um arquivo `.sav` real nem está ligada ao bootstrap que inicializa `SaveData`, `FieldSystem` e a primeira cena do jogo. `SaveCheckFooter`, leitura/staging de extras, gravação incremental de um bloco Normal/Boxes e recuperação full-save de estados existentes `Ok`/`Corrupt` já possuem implementação. O fluxo inicial de um jogo novo (`Empty`/`fullSaveRequired`) ainda não está coberto: as 38 `initFunc` originais de `gSaveTable` precisam ser executadas para construir o corpo antes da primeira gravação. Os saves extras/espelhados ainda não são coordenados em uma única transação com o bloco principal e `MiscSaveBlock`. O adaptador ainda não recebe uma sessão real do jogo. Nenhum arquivo de save ou dado extraído foi colocado no repositório.
 
 ## SaveCheckFooter e gExtraSaveTable
 
@@ -238,8 +238,8 @@ Todos os novos casos usam somente buffers inventados e tamanhos medidos das fun�
 
 ## Próximos passos de implementação
 
-1. CI 1656 concluída: Linux e Windows passaram por formatação, testes, SaveTable, ABI C/Rust, Clippy e SVG; Android arm64 passou na configuração do NDK e na compilação cruzada dos crates de runtime/compatibilidade.
-2. Implementar o fluxo de save inicial `fullSaveRequired` para um jogo novo, incluindo a preparação inicial dos dois blocos, seus footers/checksums e contadores.
+1. Concluir a CI 1675: Linux e Windows passaram por formatação, testes, SaveTable, ABI C/Rust, Clippy e SVG; confirmar a compilação cruzada Android arm64.
+2. Construir a ponte C/Rust para as 38 `initFunc` originais de `gSaveTable`, sem replicar manualmente os valores iniciais, e usar esse corpo para implementar o primeiro save `Empty`/`fullSaveRequired`.
 3. Coordenar a persistência dos extras de `gExtraSaveTable` com o bloco principal e o estado de chaves do `MiscSaveBlock`, incluindo os casos espelhados.
 4. Definir um lock de sessão/caminho para impedir escritores concorrentes entre a verificação do snapshot e a troca atômica.
 5. Conectar carregamento e gravação ao bootstrap nativo de Platinum, entregando o `SaveData` validado ao `FieldSystem` antes da primeira cena jogável.
