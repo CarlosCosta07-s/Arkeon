@@ -321,8 +321,6 @@ pub mod native_ffi {
         _opaque: [u8; 0],
     }
 
-    /// Empréstimo exclusivo de um `SaveData` nativo sem criar uma referência
-    /// Rust com tamanho/layout fictícios.
     /// Empréstimo exclusivo de um FieldSystem C sem materializar seu layout em Rust.
     pub struct FieldSystemRef<'a> {
         pointer: NonNull<c_void>,
@@ -349,11 +347,20 @@ pub mod native_ffi {
     pub struct TvRecordsCallbacks {
         /// Contexto opaco pertencente ao runtime.
         pub context: *mut c_void,
-        /// Timestamp com semântica equivalente a RTC + Date_Encode.
+        /// Retorna o valor compactado por `Date_Encode(&RTCDate)`: ano nos bits 24-31,
+        /// mês nos bits 16-23, dia nos bits 8-15 e dia da semana nos bits baixos.
+        /// Deve vir de um relógio civil/RTC do runtime; FrameClock mede frames, não datas.
         pub timestamp: TvTimestampCallback,
-        /// Validação do checksum da página SaveData recebida.
+        /// Valida o checksum da entrada usando este SaveData e a página TVBroadcast.
+        ///
+        /// Deve reproduzir `SaveData_Checksum` sem depender do global `SaveData_Ptr`:
+        /// CRC16 sobre `SaveTableEntry_BodySize(entry) - 4` bytes e comparação do
+        /// u16 armazenado no offset desse comprimento.
         pub validate_checksum: TvValidateChecksumCallback,
-        /// Atualização do checksum da página SaveData recebida.
+        /// Recalcula e grava o u16 de checksum no final da página TVBroadcast.
+        ///
+        /// Deve usar o SaveData recebido e a mesma faixa usada na validação,
+        /// correspondendo a `SaveData_SetChecksum` sem acessar estado global.
         pub set_checksum: TvSetChecksumCallback,
     }
 
@@ -1132,6 +1139,15 @@ pub fn millimeters_to_tenth_of_inches(length_mm: u32) -> u32 {
     scaled.wrapping_add(5) / 10
 }
 
+/// Compacta uma data RTC no mesmo formato de `Date_EncodeParams` de Platinum.
+///
+/// Os campos ano, mês, dia e dia da semana correspondem a `RTCDate`. A função
+/// não lê o relógio: o runtime continua responsável por fornecer uma data civil válida.
+#[must_use]
+pub const fn encode_tv_record_date(year: u32, month: u32, day: u32, weekday: u32) -> u32 {
+    (year << 24) | ((month & 0xff) << 16) | ((day & 0xff) << 8) | weekday
+}
+
 /// Resultado da comparação do concurso após arredondar para décimos de polegada.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SizeContestResult {
@@ -1567,6 +1583,12 @@ mod tests {
         assert_eq!(super::millimeters_to_tenth_of_inches(25), 10);
         assert_eq!(super::millimeters_to_tenth_of_inches(254), 100);
         assert_eq!(super::millimeters_to_tenth_of_inches(1_700), 669);
+    }
+
+    #[test]
+    fn tv_record_date_encoding_matches_upstream_date_encode_params() {
+        assert_eq!(super::encode_tv_record_date(24, 12, 4, 2), 0x180C_0402);
+        assert_eq!(super::encode_tv_record_date(0, 1, 1, 0), 0x0001_0100);
     }
 
     #[test]
