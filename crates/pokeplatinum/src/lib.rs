@@ -2840,11 +2840,7 @@ mod upstream_save_table_tests {
             page_block_bytes[block] += page;
             println!(
                 "raw[{:02}] block={} {:32} raw={:6} page={:6}",
-                entry.data_id,
-                entry.block_id,
-                entry.size_function,
-                raw,
-                page
+                entry.data_id, entry.block_id, entry.size_function, raw, page
             );
         }
         for block_id in 0..2 {
