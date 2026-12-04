@@ -1830,6 +1830,42 @@ mod tests {
     }
 
 
+
+    #[test]
+    fn native_function_registry_rejects_wrong_linker_identity() {
+        use crate::overlay_dispatch::{
+            OverlayFunctionRegistry, OverlayFunctionRegistryError, OverlayNativeFunction,
+        };
+
+        let mut residency = OverlayResidencyManager::new();
+        let mut memory = GuestMemorySession::new(8, 8);
+        residency
+            .reside(&mut memory, staged_synthetic_overlay(5))
+            .expect("residir alpha");
+
+        let mut registry = OverlayFunctionRegistry::new();
+        registry
+            .register(
+                OverlayNativeFunction::new(
+                    OverlayProcessor::Arm9,
+                    5,
+                    Some("beta"),
+                    0x0200_0001,
+                    "ov005_wrong_section",
+                )
+                .expect("descritor com identidade divergente"),
+            )
+            .expect("registrar entrada");
+
+        assert_eq!(
+            registry.resolve(&residency, OverlayProcessor::Arm9, 0x0200_0001),
+            Err(OverlayFunctionRegistryError::LinkerIdentityMismatch {
+                processor: OverlayProcessor::Arm9,
+                overlay_id: 5,
+            })
+        );
+    }
+
     #[test]
     fn rejects_cart_table_changes_between_resolution_and_payload_read() {
         let catalog = overlay_catalog();

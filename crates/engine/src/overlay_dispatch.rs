@@ -396,7 +396,7 @@ impl OverlayFunctionRegistry {
 }
 
 /// Resultado emprestado de uma resolução de função nativa.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolvedOverlayFunction<'a> {
     function: &'a OverlayNativeFunction,
     resident: &'a OverlayMemoryBinding,
