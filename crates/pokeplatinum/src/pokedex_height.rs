@@ -54,7 +54,6 @@ impl Display for PokedexHeightTableError {
 
 impl Error for PokedexHeightTableError {}
 
-
 /// Erros ao localizar o NARC de alturas no NitroFS e extrair seu membro zero.
 #[derive(Debug)]
 pub enum PokedexHeightResourceError {
@@ -76,9 +75,10 @@ impl Display for PokedexHeightResourceError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::NitroFs(error) => write!(formatter, "falha ao ler NARC da Pokédex: {error}"),
-            Self::ArchiveNotFound(path) => {
-                write!(formatter, "NARC da Pokédex não encontrado no NitroFS: {path}")
-            }
+            Self::ArchiveNotFound(path) => write!(
+                formatter,
+                "NARC da Pokédex não encontrado no NitroFS: {path}"
+            ),
             Self::Narc(error) => write!(formatter, "NARC da Pokédex inválido: {error}"),
             Self::MissingHeightMemberZero => {
                 formatter.write_str("NARC da Pokédex não contém o membro zero de alturas")
@@ -86,9 +86,10 @@ impl Display for PokedexHeightResourceError {
             Self::HeightTable(error) => {
                 write!(formatter, "membro zero de alturas inválido: {error}")
             }
-            Self::AllocationFailed(size) => {
-                write!(formatter, "não foi possível reservar {size} bytes para alturas")
-            }
+            Self::AllocationFailed(size) => write!(
+                formatter,
+                "não foi possível reservar {size} bytes para alturas"
+            ),
         }
     }
 }
@@ -150,9 +151,7 @@ impl PokedexHeightData {
     }
 
     /// Extrai e valida o membro zero de um NARC já lido.
-    pub fn from_narc_bytes(
-        narc_bytes: &[u8],
-    ) -> Result<Self, PokedexHeightResourceError> {
+    pub fn from_narc_bytes(narc_bytes: &[u8]) -> Result<Self, PokedexHeightResourceError> {
         let archive = NarcArchive::parse(narc_bytes)?;
         let member = archive
             .member(0)
