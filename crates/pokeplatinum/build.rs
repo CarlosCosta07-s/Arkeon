@@ -1285,8 +1285,14 @@ fn write_upstream_tv_size_segment_accessor(
         &tv_source,
         "static TVSegmentInstance *sub_0202E4DC(TVBroadcast *broadcast, int param1)",
     )?;
-    let pokemon_size_type =
+    let mut pokemon_size_type =
         extract_c_function(&tv_segment_source, "typedef struct TVSegment_PokemonSize")?;
+    replace_upstream_once(
+        &mut pokemon_size_type,
+        "typedef struct TVSegment_PokemonSize",
+        "struct TVSegment_PokemonSize",
+        "TV Pokémon Size struct tag",
+    )?;
 
     replace_upstream_once(
         &mut write_segment,
@@ -1305,6 +1311,12 @@ fn write_upstream_tv_size_segment_accessor(
         "    SaveData_SetChecksum(SAVE_TABLE_ENTRY_TV_BROADCAST);",
         "    setChecksum(saveData, SAVE_TABLE_ENTRY_TV_BROADCAST, context);",
         "TV save checksum adapter",
+    )?;
+    replace_upstream_once(
+        &mut write_segment,
+        "    MI_CpuCopyFast(param2, param0->segment, 40);",
+        "    memcpy(param0->segment, param2, 40);",
+        "host TV segment byte copy",
     )?;
 
     replace_upstream_once(
@@ -1349,6 +1361,7 @@ fn write_upstream_tv_size_segment_accessor(
     let mut generated = String::from(
         r#"/* Política de gravação Records extraída de pret/pokeplatinum na revisão fixada. */
 #include <nitro.h>
+#include <string.h>
 #include "party.h"
 #include "savedata.h"
 #include "constants/savedata/save_table.h"
@@ -1388,7 +1401,7 @@ int Arkeon_Pokeplatinum_SaveRecordsPokemonSize(
     size_t location;
     size_t pageSize;
     u8 segmentBytes[40] = { 0 };
-    TVSegment_PokemonSize *segment = (TVSegment_PokemonSize *)segmentBytes;
+    struct TVSegment_PokemonSize *segment = (struct TVSegment_PokemonSize *)segmentBytes;
     TVBroadcast *broadcast;
 
     if (saveData == NULL || pokemon == NULL || timestamp == NULL
@@ -1441,13 +1454,13 @@ void Arkeon_Pokeplatinum_TvBroadcastLayout(size_t *values)
     values[5] = offsetof(TVSegmentInstance, timesPlayed);
     values[6] = offsetof(TVSegmentInstance, timestamp);
     values[7] = offsetof(TVSegmentInstance, segment);
-    values[8] = sizeof(TVSegment_PokemonSize);
-    values[9] = _Alignof(TVSegment_PokemonSize);
-    values[10] = offsetof(TVSegment_PokemonSize, species);
-    values[11] = offsetof(TVSegment_PokemonSize, gender);
-    values[12] = offsetof(TVSegment_PokemonSize, language);
-    values[13] = offsetof(TVSegment_PokemonSize, metGame);
-    values[14] = offsetof(TVSegment_PokemonSize, millimeters);
+    values[8] = sizeof(struct TVSegment_PokemonSize);
+    values[9] = _Alignof(struct TVSegment_PokemonSize);
+    values[10] = offsetof(struct TVSegment_PokemonSize, species);
+    values[11] = offsetof(struct TVSegment_PokemonSize, gender);
+    values[12] = offsetof(struct TVSegment_PokemonSize, language);
+    values[13] = offsetof(struct TVSegment_PokemonSize, metGame);
+    values[14] = offsetof(struct TVSegment_PokemonSize, millimeters);
 }
 "#,
     );
