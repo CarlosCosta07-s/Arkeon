@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/CarlosCosta07-s/Arkeon/main/assets/branding/arkeon.svg?v=orbe1" alt="Emblema do Arkeon: esfera cósmica em três espirais, azul, rosa e dourado-carmesim, com uma estrela no centro" width="176">
+  <img src="https://raw.githubusercontent.com/CarlosCosta07-s/Arkeon/main/assets/branding/arkeon.svg?v=monte2" alt="Emblema do Arkeon: montanha sob um céu em espirais azul, rosa e dourada, com um reflexo invertido carmesim" width="176">
 </p>
 
 <h1 align="center">Arkeon</h1>
