@@ -1602,23 +1602,23 @@ fn write_upstream_save_table_size_probe(
     layout_c.push_str("};\n");
     layout_c.push_str(&format!("const int gSaveTableSize = {expected_count};\n\n"));
 
-    layout_c.push_str("#include \"savedata_misc.h\"\\n");
-    layout_c.push_str("void Arkeon_MiscSaveExtraKey_Layout(size_t *values)\\n");
-    layout_c.push_str("{\\n");
-    layout_c.push_str("    if (values == NULL) return;\\n");
-    layout_c.push_str("    values[0] = sizeof(MiscSaveBlock);\\n");
-    layout_c.push_str("    values[1] = _Alignof(MiscSaveBlock);\\n");
-    layout_c.push_str("    values[2] = offsetof(MiscSaveBlock, extraKey);\\n");
-    layout_c.push_str("    values[3] = sizeof(ExtraSaveKey);\\n");
-    layout_c.push_str("    values[4] = _Alignof(ExtraSaveKey);\\n");
-    layout_c.push_str("    values[5] = offsetof(ExtraSaveKey, keys);\\n");
-    layout_c.push_str("    values[6] = offsetof(ExtraSaveKey, oldKeys);\\n");
-    layout_c.push_str("    values[7] = offsetof(ExtraSaveKey, keyFlags);\\n");
-    layout_c.push_str("    values[8] = offsetof(ExtraSaveKey, padding);\\n");
-    layout_c.push_str("    values[9] = sizeof(((ExtraSaveKey *)0)->keys) / sizeof(u32);\\n");
-    layout_c.push_str("    values[10] = sizeof(((ExtraSaveKey *)0)->oldKeys) / sizeof(u32);\\n");
-    layout_c.push_str("    values[11] = sizeof(((ExtraSaveKey *)0)->keyFlags) / sizeof(u8);\\n");
-    layout_c.push_str("}\\n\\n");
+    layout_c.push_str("#include \"savedata_misc.h\"\n");
+    layout_c.push_str("void Arkeon_MiscSaveExtraKey_Layout(size_t *values)\n");
+    layout_c.push_str("{\n");
+    layout_c.push_str("    if (values == NULL) return;\n");
+    layout_c.push_str("    values[0] = sizeof(MiscSaveBlock);\n");
+    layout_c.push_str("    values[1] = _Alignof(MiscSaveBlock);\n");
+    layout_c.push_str("    values[2] = offsetof(MiscSaveBlock, extraKey);\n");
+    layout_c.push_str("    values[3] = sizeof(ExtraSaveKey);\n");
+    layout_c.push_str("    values[4] = _Alignof(ExtraSaveKey);\n");
+    layout_c.push_str("    values[5] = offsetof(ExtraSaveKey, keys);\n");
+    layout_c.push_str("    values[6] = offsetof(ExtraSaveKey, oldKeys);\n");
+    layout_c.push_str("    values[7] = offsetof(ExtraSaveKey, keyFlags);\n");
+    layout_c.push_str("    values[8] = offsetof(ExtraSaveKey, padding);\n");
+    layout_c.push_str("    values[9] = sizeof(((ExtraSaveKey *)0)->keys) / sizeof(u32);\n");
+    layout_c.push_str("    values[10] = sizeof(((ExtraSaveKey *)0)->oldKeys) / sizeof(u32);\n");
+    layout_c.push_str("    values[11] = sizeof(((ExtraSaveKey *)0)->keyFlags) / sizeof(u8);\n");
+    layout_c.push_str("}\n\n");
 
     // Platinum disables GF_ASSERT in ordinary builds. This C oracle follows
     // that default and exposes the debug assertion separately in Rust.
