@@ -36,6 +36,10 @@ pub enum AffineBgError {
         /// Quantidade de entradas disponível.
         actual: usize,
     },
+    /// O tamanho solicitado não pode ser reservado no host.
+    AllocationFailed,
+    /// Largura e altura de saída excedem o domínio de índices suportado.
+    OutputSizeOverflow,
 }
 
 /// Dimensão quadrada suportada pelo affine tiled regular.
@@ -268,11 +272,11 @@ impl<'a> AffineBg<'a> {
         let count = usize::try_from(width)
             .ok()
             .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
-            .ok_or(AffineBgError::MapSizeMismatch {
-                expected: usize::MAX,
-                actual: 0,
-            })?;
-        let mut output = Vec::with_capacity(count);
+            .ok_or(AffineBgError::OutputSizeOverflow)?;
+        let mut output = Vec::new();
+        output
+            .try_reserve_exact(count)
+            .map_err(|_| AffineBgError::AllocationFailed)?;
         for y in 0..height {
             for x in 0..width {
                 output.push(self.pixel(x, y)?);
@@ -318,6 +322,12 @@ impl Display for AffineBgError {
             }
             Self::PaletteTooSmall { actual } => {
                 write!(formatter, "paleta affine com {actual} entradas; esperado 256")
+            }
+            Self::AllocationFailed => {
+                formatter.write_str("não foi possível reservar o framebuffer affine")
+            }
+            Self::OutputSizeOverflow => {
+                formatter.write_str("dimensões de saída affine excedem os limites suportados")
             }
         }
     }
