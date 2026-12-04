@@ -56,6 +56,7 @@ version = "0.1.0"
 name = "arkeon-pokeplatinum"
 version = "0.1.0"
 dependencies = [
+ "arkeon-cartridge",
  "cc",
 ]
 
