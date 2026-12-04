@@ -44,6 +44,26 @@ pub struct RgbaBgInput<'a> {
     pub bg_index: u8,
 }
 
+/// Conjunto completo de rasters e paletas enviado ao compositor com janelas.
+#[derive(Debug, Clone, Copy)]
+pub struct RgbaComposeScene<'a> {
+    /// BGs indexados, em ordem BG0, BG1, BG2, BG3.
+    pub indexed_bgs: &'a [BgInput<'a>],
+    /// BGs RGBA, com índice BG explícito.
+    pub rgba_bgs: &'a [RgbaBgInput<'a>],
+    /// Linha de pixels OBJ já resolvida por prioridade/OAM.
+    pub objects: Option<&'a [ObjPixel]>,
+    /// Paletas BG e OBJ em BGR555.
+    pub palettes: ComposePalettes<'a>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ComposeCandidate {
+    color_bgr555: u16,
+    rgba: [u8; 4],
+    target: u8,
+}
+
 /// Erros de composição.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ComposeError {
@@ -61,6 +81,13 @@ pub enum ComposeError {
     DuplicateBackgroundIndex(u8),
     /// Não foi possível reservar a memória do quadro composto.
     AllocationFailed,
+    /// As dimensões do sistema de janelas não correspondem ao quadro.
+    WindowDimensionsMismatch {
+        /// Dimensão esperada do compositor.
+        expected: (u32, u32),
+        /// Dimensão configurada no sistema de janelas.
+        actual: (u32, u32),
+    },
 }
 
 impl std::fmt::Display for ComposeError {
@@ -73,6 +100,9 @@ impl std::fmt::Display for ComposeError {
             Self::BadBackgroundIndex(_) => "índice de BG RGBA fora de 0..=3",
             Self::DuplicateBackgroundIndex(_) => "duas camadas usam o mesmo índice BG",
             Self::AllocationFailed => "não foi possível reservar o quadro composto",
+            Self::WindowDimensionsMismatch { .. } => {
+                "dimensões do sistema de janelas diferentes do quadro"
+            }
         };
         formatter.write_str(text)
     }
@@ -361,6 +391,205 @@ pub fn compose_rgba_with_rasters_and_effects(
     Ok(output)
 }
 
+/// Compõe o cenário aplicando WIN0/WIN1/OBJ window/outside a cada pixel.
+///
+/// As camadas indexadas, RGBA e OBJ permanecem na mesma pilha de prioridade.
+/// Uma máscara que esconde uma camada remove-a antes da escolha do pixel
+/// superior; portanto a camada logo abaixo passa a ser a visível.
+///
+//// Pixels com alpha zero nas camadas RGBA não participam da pilha.
+pub fn compose_rgba_with_windows(
+    width: u32,
+    height: u32,
+    scene: RgbaComposeScene<'_>,
+    windows: &crate::windows::WindowSystem<'_>,
+) -> Result<Vec<[u8; 4]>, ComposeError> {
+    compose_windowed_scene(width, height, scene, windows, None)
+}
+
+/// Compõe o cenário com janelas e efeitos BGR555 habilitados por WININ/WINOUT.
+///
+/// O bit EFFECT da região ativa controla se o efeito é aplicado naquele
+/// pixel. A fonte secundária do alpha blend é sempre a camada visível
+/// diretamente abaixo da primeira, após a filtragem de janela.
+pub fn compose_rgba_with_windows_and_effects(
+    width: u32,
+    height: u32,
+    scene: RgbaComposeScene<'_>,
+    windows: &crate::windows::WindowSystem<'_>,
+    effects: crate::color_effects::ColorEffectConfig,
+) -> Result<Vec<[u8; 4]>, ComposeError> {
+    compose_windowed_scene(width, height, scene, windows, Some(effects))
+}
+
+fn compose_windowed_scene(
+    width: u32,
+    height: u32,
+    scene: RgbaComposeScene<'_>,
+    windows: &crate::windows::WindowSystem<'_>,
+    effects: Option<crate::color_effects::ColorEffectConfig>,
+) -> Result<Vec<[u8; 4]>, ComposeError> {
+    use crate::color_effects::{
+        TARGET_BACKDROP, TARGET_BG0, TARGET_BG1, TARGET_BG2, TARGET_BG3, TARGET_OBJ,
+    };
+    use crate::windows::{WINDOW_BG0, WINDOW_BG1, WINDOW_BG2, WINDOW_BG3};
+
+    if scene.indexed_bgs.len() + scene.rgba_bgs.len() > 4 {
+        return Err(ComposeError::TooManyBackgrounds);
+    }
+    let count = usize::try_from(width)
+        .ok()
+        .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+        .ok_or(ComposeError::LayerSizeMismatch)?;
+    if windows.dimensions() != (width, height) {
+        return Err(ComposeError::WindowDimensionsMismatch {
+            expected: (width, height),
+            actual: windows.dimensions(),
+        });
+    }
+    if scene
+        .indexed_bgs
+        .iter()
+        .any(|bg| bg.pixels.len() != count)
+        || scene
+            .rgba_bgs
+            .iter()
+            .any(|bg| bg.pixels.len() != count)
+        || scene
+            .objects
+            .is_some_and(|layer| layer.len() != count)
+    {
+        return Err(ComposeError::LayerSizeMismatch);
+    }
+    if scene.palettes.background.len() < 256 || scene.palettes.objects.len() < 256 {
+        return Err(ComposeError::PaletteTooSmall);
+    }
+    if scene.indexed_bgs.iter().any(|bg| bg.priority > 3)
+        || scene.rgba_bgs.iter().any(|bg| bg.priority > 3)
+        || scene
+            .objects
+            .is_some_and(|layer| layer.iter().any(|pixel| pixel.priority > 3))
+    {
+        return Err(ComposeError::BadPriority);
+    }
+
+    let mut bg_present = [false; 4];
+    for present in bg_present.iter_mut().take(scene.indexed_bgs.len()) {
+        *present = true;
+    }
+    for bg in scene.rgba_bgs {
+        if bg.bg_index >= 4 {
+            return Err(ComposeError::BadBackgroundIndex(bg.bg_index));
+        }
+        let index = usize::from(bg.bg_index);
+        if bg_present[index] {
+            return Err(ComposeError::DuplicateBackgroundIndex(bg.bg_index));
+        }
+        bg_present[index] = true;
+    }
+
+    let bg_targets = [TARGET_BG0, TARGET_BG1, TARGET_BG2, TARGET_BG3];
+    let bg_window_bits = [WINDOW_BG0, WINDOW_BG1, WINDOW_BG2, WINDOW_BG3];
+    let palette_slot =
+        |pixel: IndexedPixel| usize::from(pixel.bank) * 16 + usize::from(pixel.index);
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(count)
+        .map_err(|_| ComposeError::AllocationFailed)?;
+
+    for y in 0..height {
+        for x in 0..width {
+            let mask = windows.mask_at(x as i32, y as i32);
+            let mut candidates = [ComposeCandidate {
+                color_bgr555: 0,
+                rgba: [0, 0, 0, 0],
+                target: 0,
+            }; 6];
+            let mut candidate_count = 0;
+
+            for priority in 0..4_u8 {
+                if let Some(objects) = scene.objects
+                    && mask.allows_obj()
+                {
+                    let sprite = objects[(y * width + x) as usize];
+                    if sprite.pixel.is_opaque() && sprite.priority == priority {
+                        let color = scene.palettes.objects[palette_slot(sprite.pixel)] & 0x7FFF;
+                        candidates[candidate_count] = ComposeCandidate {
+                            color_bgr555: color,
+                            rgba: bgr555_to_rgba(color),
+                            target: TARGET_OBJ,
+                        };
+                        candidate_count += 1;
+                    }
+                }
+
+                for bg_index in 0..4 {
+                    if mask.layers & bg_window_bits[bg_index] == 0 {
+                        continue;
+                    }
+                    if bg_index < scene.indexed_bgs.len() {
+                        let bg = scene.indexed_bgs[bg_index];
+                        let pixel = bg.pixels[(y * width + x) as usize];
+                        if bg.priority == priority && pixel.is_opaque() {
+                            let color =
+                                scene.palettes.background[palette_slot(pixel)] & 0x7FFF;
+                            candidates[candidate_count] = ComposeCandidate {
+                                color_bgr555: color,
+                                rgba: bgr555_to_rgba(color),
+                                target: bg_targets[bg_index],
+                            };
+                            candidate_count += 1;
+                        }
+                        continue;
+                    }
+
+                    if let Some(bg) = scene
+                        .rgba_bgs
+                        .iter()
+                        .find(|bg| usize::from(bg.bg_index) == bg_index)
+                        && bg.priority == priority
+                    {
+                        let rgba = bg.pixels[(y * width + x) as usize];
+                        if rgba[3] != 0 {
+                            candidates[candidate_count] = ComposeCandidate {
+                                color_bgr555: rgba_to_bgr555(rgba),
+                                rgba,
+                                target: bg_targets[bg_index],
+                            };
+                            candidate_count += 1;
+                        }
+                    }
+                }
+            }
+
+            let backdrop = scene.palettes.background[0] & 0x7FFF;
+            candidates[candidate_count] = ComposeCandidate {
+                color_bgr555: backdrop,
+                rgba: bgr555_to_rgba(backdrop),
+                target: TARGET_BACKDROP,
+            };
+            candidate_count += 1;
+
+            let first = candidates[0];
+            if let Some(effect) = effects
+                && mask.allows_color_effect()
+            {
+                let second = candidates[1.min(candidate_count - 1)];
+                let color = effect.apply_bgr555(
+                    first.color_bgr555,
+                    second.color_bgr555,
+                    first.target,
+                    second.target,
+                );
+                output.push(bgr555_to_rgba(color));
+            } else {
+                output.push(first.rgba);
+            }
+        }
+    }
+    Ok(output)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,6 +612,109 @@ mod tests {
     const GREEN: [u8; 4] = [0, 255, 0, 255];
     const WHITE: [u8; 4] = [255, 255, 255, 255];
     const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+    #[test]
+    fn win0_hides_upper_bg_and_reveals_the_layer_below() {
+        use crate::windows::{RectWindow, WINDOW_BG1, WINDOW_ALL, WindowSystem};
+
+        let (bg_palette, obj_palette) = palettes();
+        let bg0 = [px(1)];
+        let bg1 = [px(2)];
+        let windows = WindowSystem::new(
+            1,
+            1,
+            RectWindow::new(0, 1, 0, 1, WINDOW_BG1),
+            RectWindow::disabled(),
+            None,
+            WINDOW_ALL,
+        )
+        .unwrap();
+        let scene = RgbaComposeScene {
+            indexed_bgs: &[
+                BgInput {
+                    pixels: &bg0,
+                    priority: 0,
+                },
+                BgInput {
+                    pixels: &bg1,
+                    priority: 1,
+                },
+            ],
+            rgba_bgs: &[],
+            objects: None,
+            palettes: ComposePalettes {
+                background: &bg_palette,
+                objects: &obj_palette,
+            },
+        };
+        let output = compose_rgba_with_windows(1, 1, scene, &windows).unwrap();
+        assert_eq!(output[0], GREEN);
+    }
+
+    #[test]
+    fn window_effect_bit_gates_alpha_blending_for_that_pixel() {
+        use crate::color_effects::{ColorEffectConfig, ColorEffectMode, TARGET_BG0, TARGET_BG1};
+        use crate::windows::{RectWindow, WINDOW_BG0, WINDOW_BG1, WINDOW_ALL, WindowSystem};
+
+        let (bg_palette, obj_palette) = palettes();
+        let bg0 = [px(1)];
+        let bg1 = [px(2)];
+        let scene = RgbaComposeScene {
+            indexed_bgs: &[
+                BgInput {
+                    pixels: &bg0,
+                    priority: 0,
+                },
+                BgInput {
+                    pixels: &bg1,
+                    priority: 1,
+                },
+            ],
+            rgba_bgs: &[],
+            objects: None,
+            palettes: ComposePalettes {
+                background: &bg_palette,
+                objects: &obj_palette,
+            },
+        };
+        let effect = ColorEffectConfig::new(
+            ColorEffectMode::AlphaBlend { eva: 8, evb: 8 },
+            TARGET_BG0,
+            TARGET_BG1,
+        )
+        .unwrap();
+        let hidden_effects = WindowSystem::new(
+            1,
+            1,
+            RectWindow::new(0, 1, 0, 1, WINDOW_BG0 | WINDOW_BG1),
+            RectWindow::disabled(),
+            None,
+            WINDOW_ALL,
+        )
+        .unwrap();
+        let allowed_effects = WindowSystem::new(
+            1,
+            1,
+            RectWindow::new(
+                0,
+                1,
+                0,
+                1,
+                WINDOW_BG0 | WINDOW_BG1 | crate::windows::WINDOW_EFFECT,
+            ),
+            RectWindow::disabled(),
+            None,
+            WINDOW_ALL,
+        )
+        .unwrap();
+
+        let unblended =
+            compose_rgba_with_windows_and_effects(1, 1, scene, &hidden_effects, effect).unwrap();
+        let blended =
+            compose_rgba_with_windows_and_effects(1, 1, scene, &allowed_effects, effect).unwrap();
+        assert_eq!(unblended[0], RED);
+        assert_eq!(blended[0], bgr555_to_rgba(0x01EF));
+    }
 
     #[test]
     fn backdrop_when_nothing_is_opaque() {
