@@ -47,9 +47,7 @@ impl OverlayFunctionAddress {
             OverlayInstructionSet::Thumb => 0b1,
         };
         if address == 0 || address & alignment_mask != 0 {
-            return Err(OverlayFunctionRegistryError::InvalidGuestFunctionAddress {
-                raw_address,
-            });
+            return Err(OverlayFunctionRegistryError::InvalidGuestFunctionAddress { raw_address });
         }
 
         Ok(Self {
@@ -365,12 +363,12 @@ impl OverlayFunctionRegistry {
     ) -> Result<ResolvedOverlayFunction<'a>, OverlayFunctionRegistryError> {
         let entry = OverlayFunctionAddress::from_wire(guest_entry_wire)?;
         let address = entry.address();
-        let resident = residency
-            .resident_at(processor, address)
-            .ok_or(OverlayFunctionRegistryError::NoResidentOverlay {
+        let resident = residency.resident_at(processor, address).ok_or(
+            OverlayFunctionRegistryError::NoResidentOverlay {
                 processor,
                 address: address.get(),
-            })?;
+            },
+        )?;
         if !resident.contains_image_address(address) {
             return Err(OverlayFunctionRegistryError::AddressOutsideOverlayImage {
                 overlay_id: resident.overlay_id(),
