@@ -103,6 +103,7 @@ impl ColorEffectConfig {
     }
 
     /// Retorna uma configuração que não altera as cores.
+    /// Cria uma configuração sem efeitos de cor.
     #[must_use]
     pub const fn none() -> Self {
         Self {
@@ -113,18 +114,21 @@ impl ColorEffectConfig {
     }
 
     /// Retorna o modo de efeito configurado.
+    /// Retorna o modo de efeito selecionado.
     #[must_use]
     pub const fn mode(self) -> ColorEffectMode {
         self.mode
     }
 
     /// Retorna a máscara de alvos aos quais o efeito pode ser aplicado.
+    /// Retorna a máscara de alvos que recebem o efeito.
     #[must_use]
     pub const fn first_targets(self) -> u8 {
         self.first_targets
     }
 
     /// Retorna a máscara de alvos elegíveis como segunda fonte da mistura.
+    /// Retorna a máscara de alvos que podem ser a segunda fonte da mistura.
     #[must_use]
     pub const fn second_targets(self) -> u8 {
         self.second_targets
