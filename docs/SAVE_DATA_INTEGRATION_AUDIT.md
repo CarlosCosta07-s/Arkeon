@@ -218,7 +218,7 @@ O tipo `ReconstructedSaveData` preserva as páginas originais de `gSaveTable` (I
 
 A integração com `arkeon-engine::GameRuntime` agora usa o ID original `SAVE_TABLE_ENTRY_PLAYER = 1`: `load_player_economy_from_save_data` passa a página reconstruída para `PlayerSaveView` e restaura Coins; `write_player_economy_to_save_data` devolve o saldo à mesma página e deixa o CRC16 atualizado. Testes de integração com páginas sintéticas verificam ida e volta do saldo, limite de Coins e recusa de uma entrada Player ausente.
 
-**Limites atuais:** a integração ainda é headless e usa buffers sintéticos; não foi confrontada com um arquivo .sav real nem está ligada ao bootstrap que inicializa o `SaveData`, `FieldSystem` e a primeira cena do jogo. Também não interpreta `SaveCheckFooter` e saves extras, não grava o arquivo bruto e ainda não atualiza os footers dos blocos Normal/Boxes depois da mutação. Nenhum arquivo de save ou dado extraído foi colocado no repositório.
+**Limites atuais:** a integração continua headless e usa buffers sintéticos; não foi confrontada com um arquivo `.sav` real nem está ligada ao bootstrap que inicializa `SaveData`, `FieldSystem` e a primeira cena do jogo. `SaveCheckFooter`, leitura/staging de extras e a gravação incremental de um bloco Normal/Boxes em save existente já possuem implementação. O fluxo inicial de um jogo novo (`fullSaveRequired`) ainda não está coberto, e os saves extras/espelhados ainda não são coordenados em uma única transação com o bloco principal e `MiscSaveBlock`. O adaptador ainda não recebe uma sessão real do jogo. Nenhum arquivo de save ou dado extraído foi colocado no repositório.
 
 ## SaveCheckFooter e gExtraSaveTable
 
@@ -238,11 +238,11 @@ Todos os novos casos usam somente buffers inventados e tamanhos medidos das fun�
 
 ## Próximos passos de implementação
 
-1. Concluir a CI Linux/Windows para os leitores e o estágio de saves extras e acompanhar a validação de ABI/cross-compilação Android arm64.
-2. Implementar a persistência transacional do buffer preparado, com arquivo temporário, sincronização, backup verificável, substituição e recuperação após interrupção.
-3. Reproduzir separadamente os fluxos de `SaveDataExtra_SaveMirror`/`SaveDataExtra_Mirror`, incluindo o contrato de chaves do `MiscSaveBlock`.
-4. Reconstruir e persistir novamente os footers/checksums dos blocos Normal/Boxes depois das mutações do corpo SaveData.
-5. Conectar a leitura e a gravação ao bootstrap nativo de Platinum, entregando o `SaveData` validado à inicialização do jogo e mantendo erros/recuperação explícitos antes da primeira cena jogável.
+1. Concluir a CI 1656: Linux e Windows passaram por formatação, testes, SaveTable, ABI C/Rust, Clippy e SVG; confirmar a compilação cruzada Android arm64.
+2. Implementar o fluxo de save inicial `fullSaveRequired` para um jogo novo, incluindo a preparação inicial dos dois blocos, seus footers/checksums e contadores.
+3. Coordenar a persistência dos extras de `gExtraSaveTable` com o bloco principal e o estado de chaves do `MiscSaveBlock`, incluindo os casos espelhados.
+4. Definir um lock de sessão/caminho para impedir escritores concorrentes entre a verificação do snapshot e a troca atômica.
+5. Conectar carregamento e gravação ao bootstrap nativo de Platinum, entregando o `SaveData` validado ao `FieldSystem` antes da primeira cena jogável.
 6. Validar layouts persistidos sob ABI ARM32 compatível com Nintendo DS; a CI Android arm64 não substitui essa verificação.
 
 ROMs, saves reais e dados extraídos permanecem fora do Git, CI e releases. Testes usam buffers sintéticos que não reproduzem dados proprietários de uma partida.
