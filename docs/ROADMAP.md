@@ -154,6 +154,7 @@ A lógica dessas áreas deve vir, sempre que possível, das unidades de código 
 ## Fase 6 — Plataforma e distribuição
 
 - [x] Modelo tipado de preferências do aplicativo em `arkeon_engine::settings`, com validação de versão de esquema, janela, escalas, áudio e conflitos de controles.
+- [x] `arkeon_engine::save_file_store`: leitura com limite escolhido pelo chamador e gravação atômica da imagem completa por temporário irmão sincronizado, seguida de `rename` POSIX (Linux/Android) ou `MoveFileExW` com substituição/write-through (Windows); falhas pré-troca preservam o arquivo anterior e removem o temporário. Cobertura sintética para arquivo ausente/vazio, limite, substituição e falha; CI run 1629 aprovada em Linux/Windows e compilação cruzada Android arm64.
 - [x] Persistência v1 em `arkeon_engine::settings_store`: gravação temporária sincronizada, backup da geração anterior, recuperação de arquivo corrompido, migração v0 e limites defensivos de leitura; CI aprovada em Linux/Windows e compilação cruzada Android arm64 (run 46878072531). Falta seleção de diretório por plataforma.
 - [ ] Interface nativa de aplicativo e configurações no PC, integrada ao armazenamento e aos adaptadores reais de janela/renderer/áudio/entrada.
 - [ ] Entrada por teclado/controle e mapeamento para as entradas do jogo.
