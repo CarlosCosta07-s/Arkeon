@@ -1004,11 +1004,8 @@ pub fn upstream_save_table_entries() -> Result<Vec<UpstreamSaveTableEntry>, Upst
         .zip(raw_sizes)
         .enumerate()
     {
-        let raw_size =
-            u32::try_from(raw_size).map_err(|_| UpstreamSaveTableError::SizeDoesNotFitU32 {
-                data_id,
-                raw_size,
-            })?;
+        let raw_size = u32::try_from(raw_size)
+            .map_err(|_| UpstreamSaveTableError::SizeDoesNotFitU32 { data_id, raw_size })?;
         entries.push(UpstreamSaveTableEntry {
             data_id,
             block_id,
