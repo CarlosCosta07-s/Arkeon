@@ -45,6 +45,7 @@ printf '%s\n' \
     '/generated/move_attributes.txt' \
     '/generated/move_classes.txt' \
     '/generated/moves.txt' \
+    '/generated/items.txt' \
     '/src/vars_flags.c' \
     '/src/system_vars.c' \
     '/include/' \
@@ -156,6 +157,7 @@ for path in \
     generated/move_attributes.txt \
     generated/move_classes.txt \
     generated/moves.txt \
+    generated/items.txt \
     src/vars_flags.c \
     src/system_vars.c \
     src/savedata/save_table.c \
