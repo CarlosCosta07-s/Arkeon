@@ -268,6 +268,10 @@ impl<'a> PokedexHeightTableView<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
+    use arkeon_cartridge::{NitroFs, crc16_nintendo_ds};
+
     use super::{
         POKEDEX_DATA_NARC_PATH, POKEDEX_GIRATINA_DATA_NARC_PATH, PokedexHeightData,
         PokedexHeightResourceError, PokedexHeightTableError, PokedexHeightTableView,
@@ -315,6 +319,43 @@ mod tests {
         bytes
     }
 
+    fn synthetic_nitrofs_rom(file_name: &str, payload: &[u8]) -> Vec<u8> {
+        const FNT_OFFSET: usize = 0x180;
+        const FAT_OFFSET: usize = 0x1A0;
+        const FILE_OFFSET: usize = 0x200;
+
+        let name = file_name.as_bytes();
+        let fnt_size = 8 + 1 + name.len() + 1;
+        let file_end = FILE_OFFSET + payload.len();
+        let mut image = vec![0_u8; file_end];
+
+        image[..10].copy_from_slice(b"POKEMON PL");
+        image[0x0C..0x10].copy_from_slice(b"CPUE");
+        image[0x10..0x12].copy_from_slice(b"01");
+        image[0x40..0x44].copy_from_slice(&(FNT_OFFSET as u32).to_le_bytes());
+        image[0x44..0x48].copy_from_slice(&(fnt_size as u32).to_le_bytes());
+        image[0x48..0x4C].copy_from_slice(&(FAT_OFFSET as u32).to_le_bytes());
+        image[0x4C..0x50].copy_from_slice(&8_u32.to_le_bytes());
+        image[0x80..0x84].copy_from_slice(&(file_end as u32).to_le_bytes());
+
+        image[FNT_OFFSET..FNT_OFFSET + 4].copy_from_slice(&8_u32.to_le_bytes());
+        image[FNT_OFFSET + 4..FNT_OFFSET + 6].copy_from_slice(&0_u16.to_le_bytes());
+        image[FNT_OFFSET + 6..FNT_OFFSET + 8].copy_from_slice(&1_u16.to_le_bytes());
+        image[FNT_OFFSET + 8] = u8::try_from(name.len()).expect("nome cabe no FNT");
+        image[FNT_OFFSET + 9..FNT_OFFSET + 9 + name.len()].copy_from_slice(name);
+        image[FNT_OFFSET + 9 + name.len()] = 0;
+
+        image[FAT_OFFSET..FAT_OFFSET + 4]
+            .copy_from_slice(&(FILE_OFFSET as u32).to_le_bytes());
+        image[FAT_OFFSET + 4..FAT_OFFSET + 8]
+            .copy_from_slice(&(file_end as u32).to_le_bytes());
+        image[FILE_OFFSET..file_end].copy_from_slice(payload);
+
+        let header_crc = crc16_nintendo_ds(&image[..0x15E]);
+        image[0x15E..0x160].copy_from_slice(&header_crc.to_le_bytes());
+        image
+    }
+
     #[test]
     fn extracts_height_member_zero_from_narc_without_changing_species_indexing() {
         let height_member = encode_heights(&[0, 7, 12, 17, 25]);
@@ -326,6 +367,18 @@ mod tests {
         assert_eq!(table.height_for_species(3), Ok(17));
         assert_eq!(table.height_for_species(4), Ok(25));
         assert_eq!(data.member_zero(), height_member);
+    }
+
+    #[test]
+    fn loads_height_table_from_a_nitrofs_file() {
+        let height_member = encode_heights(&[0, 7, 12, 17, 25]);
+        let narc = synthetic_narc(&[&height_member, b"other pokedex data"]);
+        let image = synthetic_nitrofs_rom("heights.narc", &narc);
+        let mut nitrofs = NitroFs::open(Cursor::new(image)).expect("NitroFS sintético válido");
+
+        let data = PokedexHeightData::from_nitrofs(&mut nitrofs, "heights.narc")
+            .expect("ler NARC por caminho NitroFS");
+        assert_eq!(data.view().height_for_species(3), Ok(17));
     }
 
     #[test]
