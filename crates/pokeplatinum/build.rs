@@ -379,7 +379,7 @@ fn parse_vars_flags_save_layout(
         })
         .ok_or_else(|| "NUM_FLAGS não foi encontrado em include/vars_flags.h".to_owned())?
         as usize;
-    if num_flags == 0 || num_flags % 8 != 0 {
+    if num_flags == 0 || !num_flags.is_multiple_of(8) {
         return Err(format!("NUM_FLAGS inválido: {num_flags}"));
     }
 
