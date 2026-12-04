@@ -617,15 +617,15 @@ fn write_size_contest_pokemon_data_params(
     .map_err(|error| format!("não foi possível gerar parâmetros PokemonDataParam: {error}"))?;
 
     let mut c_header = String::from(
-        "/* Gerado do upstream fixado; não editar manualmente. */\\n#ifndef ARKEON_GENERATED_POKEMON_DATA_PARAMS_H\\n#define ARKEON_GENERATED_POKEMON_DATA_PARAMS_H\\nenum PokemonDataParam {\\n",
+        "/* Gerado do upstream fixado; não editar manualmente. */\n#ifndef ARKEON_GENERATED_POKEMON_DATA_PARAMS_H\n#define ARKEON_GENERATED_POKEMON_DATA_PARAMS_H\nenum PokemonDataParam {\n",
     );
     for (name, value) in &values {
         if *value > i32::MAX as u32 {
             return Err(format!("{name} não cabe em enum C int"));
         }
-        c_header.push_str(&format!("    {name} = {value},\\n"));
+        c_header.push_str(&format!("    {name} = {value},\n"));
     }
-    c_header.push_str("};\\n#endif\\n");
+    c_header.push_str("};\n#endif\n");
     let generated_dir = out_dir.join("generated");
     fs::create_dir_all(&generated_dir).map_err(|error| {
         format!(
@@ -635,6 +635,83 @@ fn write_size_contest_pokemon_data_params(
     })?;
     fs::write(generated_dir.join("pokemon_data_params.h"), c_header)
         .map_err(|error| format!("não foi possível gerar enum C PokemonDataParam: {error}"))?;
+    Ok(())
+}
+
+fn write_c_enum_header(
+    source_path: &Path,
+    out_dir: &Path,
+    header_file: &str,
+    enum_name: &str,
+    header_guard: &str,
+) -> Result<(), String> {
+    let source = fs::read_to_string(source_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", source_path.display()))?;
+    if source.len() > 1024 * 1024 {
+        return Err(format!("{} excede o limite de tamanho", source_path.display()));
+    }
+
+    let mut values = Vec::<(String, u32)>::new();
+    let mut seen = BTreeSet::new();
+    let mut next_value = 0_u32;
+    for (line_index, raw_line) in source.lines().enumerate() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (name, assigned_value) = match line.split_once('=') {
+            Some((name, value)) => (name.trim(), Some(value.trim())),
+            None => (line, None),
+        };
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+        {
+            return Err(format!(
+                "identificador inválido em {} na linha {}",
+                source_path.display(),
+                line_index + 1
+            ));
+        }
+        if !seen.insert(name.to_owned()) {
+            return Err(format!("identificador duplicado {name} em {}", source_path.display()));
+        }
+        let value = match assigned_value {
+            Some(value) => parse_enum_integer(value).ok_or_else(|| {
+                format!(
+                    "valor explícito inválido para {name} em {} na linha {}",
+                    source_path.display(),
+                    line_index + 1
+                )
+            })?,
+            None => next_value,
+        };
+        if value > i32::MAX as u32 {
+            return Err(format!("{name} não cabe em enum C int"));
+        }
+        values.push((name.to_owned(), value));
+        next_value = value
+            .checked_add(1)
+            .ok_or_else(|| format!("enum {enum_name} excede u32"))?;
+    }
+    if values.is_empty() {
+        return Err(format!("{} não contém identificadores", source_path.display()));
+    }
+
+    let mut generated = format!(
+        "/* Gerado do upstream fixado; não editar manualmente. */\\n#ifndef {header_guard}\\n#define {header_guard}\\nenum {enum_name} {{\\n"
+    );
+    for (name, value) in values {
+        generated.push_str(&format!("    {name} = {value},\\n"));
+    }
+    generated.push_str("};\\n#endif\\n");
+
+    let generated_dir = out_dir.join("generated");
+    fs::create_dir_all(&generated_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", generated_dir.display()))?;
+    fs::write(generated_dir.join(header_file), generated)
+        .map_err(|error| format!("não foi possível gerar {}: {error}", header_file))?;
     Ok(())
 }
 
@@ -684,7 +761,7 @@ fn write_seal_id_header(seals_path: &Path, out_dir: &Path) -> Result<(), String>
 
     let seal_id_max = seal_id_max.ok_or_else(|| "SEAL_ID_MAX ausente em seals.txt".to_owned())?;
     let generated = format!(
-        "/* Gerado do upstream fixado; não editar manualmente. */\\n#ifndef ARKEON_GENERATED_SEALS_H\\n#define ARKEON_GENERATED_SEALS_H\\nenum {{ SEAL_ID_MAX = {seal_id_max} }};\\n#endif\\n"
+        "/* Gerado do upstream fixado; não editar manualmente. */\n#ifndef ARKEON_GENERATED_SEALS_H\n#define ARKEON_GENERATED_SEALS_H\nenum {{ SEAL_ID_MAX = {seal_id_max} }};\n#endif\n"
     );
     let generated_dir = out_dir.join("generated");
     fs::create_dir_all(&generated_dir).map_err(|error| {
@@ -711,6 +788,9 @@ fn main() {
         upstream_root.join("generated/vars_flags.txt"),
         upstream_root.join("generated/pokemon_data_params.txt"),
         upstream_root.join("generated/seals.txt"),
+        upstream_root.join("generated/pokemon_stats.txt"),
+        upstream_root.join("generated/pokemon_types.txt"),
+        upstream_root.join("generated/species_data_params.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
@@ -799,6 +879,20 @@ fn main() {
     .unwrap_or_else(|error| panic!("parâmetros PokemonDataParam não puderam ser gerados: {error}"));
     write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
+    for (source, header, enum_name, guard) in [
+        ("pokemon_stats.txt", "pokemon_stats.h", "PokemonStat", "ARKEON_GENERATED_POKEMON_STATS_H"),
+        ("pokemon_types.txt", "pokemon_types.h", "PokemonType", "ARKEON_GENERATED_POKEMON_TYPES_H"),
+        ("species_data_params.txt", "species_data_params.h", "SpeciesDataParam", "ARKEON_GENERATED_SPECIES_DATA_PARAMS_H"),
+    ] {
+        write_c_enum_header(
+            &upstream_root.join("generated").join(source),
+            &out_dir,
+            header,
+            enum_name,
+            guard,
+        )
+        .unwrap_or_else(|error| panic!("enum C upstream {enum_name} não pôde ser gerado: {error}"));
+    }
 
     println!("cargo:rerun-if-changed=src/coins_upstream.c");
     println!("cargo:rerun-if-changed=src/party_upstream.c");
