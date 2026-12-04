@@ -1932,6 +1932,7 @@ mod ffi {
         fn Arkeon_PlayerSave_TrailingPadding_Offset() -> usize;
         fn Arkeon_SaveData_Layout(values: *mut usize);
         fn Arkeon_SaveTable_RawSizes(values: *mut usize);
+        fn Arkeon_SaveTable_OriginalLayout(values: *mut usize);
         fn Arkeon_FSFile_ProbeInlineState(
             top: u32,
             bottom: u32,
@@ -1983,6 +1984,17 @@ mod ffi {
         // SAFETY: o probe C escreve exatamente 38 size_t, um para cada sizeFunc
         // original validada contra gSaveTable da revisão upstream fixada.
         unsafe { Arkeon_SaveTable_RawSizes(values.as_mut_ptr()) };
+
+        values
+    }
+
+    pub(super) fn save_table_original_layout(
+    ) -> [usize; super::UPSTREAM_SAVE_TABLE_LAYOUT_VALUE_COUNT] {
+        let mut values = [0_usize; super::UPSTREAM_SAVE_TABLE_LAYOUT_VALUE_COUNT];
+
+        // SAFETY: o harness C escreve 38 registros pageInfo e dois blockInfo,
+        // cinco campos size_t por registro, no buffer exclusivo fornecido.
+        unsafe { Arkeon_SaveTable_OriginalLayout(values.as_mut_ptr()) };
 
         values
     }
@@ -2852,6 +2864,48 @@ mod upstream_save_table_tests {
         }
 
         let map = build_upstream_save_data_page_map().expect("mapa real da SaveTable");
+        let original_layout = super::ffi::save_table_original_layout();
+        let mut original_cursor = 0;
+
+        // Comparação campo a campo com SavePageInfo_Init original.
+        for page in &map.pages {
+            assert_eq!(original_layout[original_cursor], page.page_id as usize);
+            original_cursor += 1;
+            assert_eq!(original_layout[original_cursor], page.size as usize);
+            original_cursor += 1;
+            assert_eq!(original_layout[original_cursor], page.location as usize);
+            original_cursor += 1;
+            assert_eq!(original_layout[original_cursor], page.checksum as usize);
+            original_cursor += 1;
+            assert_eq!(original_layout[original_cursor], page.block_id as usize);
+            original_cursor += 1;
+        }
+
+        // Comparação campo a campo com SaveBlockInfo_Init original.
+        for block in &map.blocks {
+            assert_eq!(original_layout[original_cursor], block.block_id as usize);
+            original_cursor += 1;
+            assert_eq!(
+                original_layout[original_cursor],
+                block.sector_start_pos as usize
+            );
+            original_cursor += 1;
+            assert_eq!(
+                original_layout[original_cursor],
+                block.sectors_in_use as usize
+            );
+            original_cursor += 1;
+            assert_eq!(original_layout[original_cursor], block.offset as usize);
+            original_cursor += 1;
+            assert_eq!(original_layout[original_cursor], block.size as usize);
+            original_cursor += 1;
+        }
+        assert_eq!(original_cursor, original_layout.len());
+        println!(
+            "SavePageInfo_Init/SaveBlockInfo_Init originais: {} campos comparados com Rust",
+            original_cursor
+        );
+
         assert_eq!(map.pages.len(), 38);
         assert_eq!(map.blocks.len(), 2);
         assert_eq!(map.pages[37].page_id, 37);
