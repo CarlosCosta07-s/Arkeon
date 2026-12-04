@@ -231,9 +231,7 @@ pub fn compose_rgba_with_rasters(
 
 /// Converte RGBA8 para o domínio BGR555 dos efeitos de cor do DS.
 fn rgba_to_bgr555(pixel: [u8; 4]) -> u16 {
-    u16::from(pixel[0] >> 3)
-        | (u16::from(pixel[1] >> 3) << 5)
-        | (u16::from(pixel[2] >> 3) << 10)
+    u16::from(pixel[0] >> 3) | (u16::from(pixel[1] >> 3) << 5) | (u16::from(pixel[2] >> 3) << 10)
 }
 
 /// Compõe BGs indexados e rasterizados aplicando efeitos de cor BGR555.
@@ -336,8 +334,7 @@ pub fn compose_rgba_with_rasters_and_effects(
                 {
                     let rgba = bg.pixels[position];
                     if rgba[3] != 0 {
-                        candidates[candidate_count] =
-                            (rgba_to_bgr555(rgba), bg_targets[bg_index]);
+                        candidates[candidate_count] = (rgba_to_bgr555(rgba), bg_targets[bg_index]);
                         candidate_count += 1;
                     }
                 }
@@ -650,8 +647,7 @@ mod tests {
             None,
             &bg_palette,
             &obj_palette,
-            ColorEffectConfig::new(ColorEffectMode::Brighten { evy: 16 }, TARGET_BG1, 0)
-                .unwrap(),
+            ColorEffectConfig::new(ColorEffectMode::Brighten { evy: 16 }, TARGET_BG1, 0).unwrap(),
         )
         .unwrap();
         assert_eq!(brighten[0], bgr555_to_rgba(0x7FFF));
@@ -664,8 +660,7 @@ mod tests {
             None,
             &bg_palette,
             &obj_palette,
-            ColorEffectConfig::new(ColorEffectMode::Darken { evy: 16 }, TARGET_BG1, 0)
-                .unwrap(),
+            ColorEffectConfig::new(ColorEffectMode::Darken { evy: 16 }, TARGET_BG1, 0).unwrap(),
         )
         .unwrap();
         assert_eq!(darken[0], bgr555_to_rgba(0));
