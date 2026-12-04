@@ -1252,6 +1252,7 @@ fn write_upstream_save_table_size_probe(
         }
     }
     generated_c.push('\n');
+    generated_c.push_str("#include \"struct_defs/wi_fi_list.h\"\n\n");
 
     for (function_name, source_name) in SAVE_TABLE_SIZE_SOURCES {
         let path = source_dir.join(source_name);
