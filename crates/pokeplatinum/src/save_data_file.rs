@@ -9,8 +9,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    SaveBlockFooter, SaveBlockFooterError, SaveDataPageMap, SaveDataBlockRegion,
-    crc16_ccitt, save_data_layout,
+    SaveBlockFooter, SaveBlockFooterError, SaveDataBlockRegion, SaveDataPageMap, crc16_ccitt,
+    save_data_layout,
 };
 
 /// Qual cópia do bloco foi escolhida pelo SaveData_LoadCheck original.
@@ -23,13 +23,6 @@ pub enum SaveCopyId {
 }
 
 impl SaveCopyId {
-    const fn index(self) -> usize {
-        match self {
-            Self::Primary => 0,
-            Self::Backup => 1,
-        }
-    }
-
     const fn other(self) -> Self {
         match self {
             Self::Primary => Self::Backup,
@@ -125,7 +118,11 @@ pub enum SaveDataFileError {
     /// O mapa precisa conter exatamente Normal e Boxes, na ordem de IDs 0 e 1.
     InvalidBlockCount { actual: usize },
     /// O ID do bloco não corresponde à posição esperada no mapa.
-    InvalidBlockId { index: usize, actual: u8, expected: u8 },
+    InvalidBlockId {
+        index: usize,
+        actual: u8,
+        expected: u8,
+    },
     /// O intervalo de um bloco ultrapassa a capacidade ou sofre overflow.
     InvalidBlockRange { block_id: u8 },
     /// Os intervalos de bloco não são crescentes e não se sobrepõem.
@@ -135,7 +132,11 @@ pub enum SaveDataFileError {
     /// A capacidade sector_size * page_max excedeu o intervalo representável.
     CapacityOverflow,
     /// Uma das cópias fornecidas não contém todos os bytes da região SaveData.
-    CopyTooShort { copy: SaveCopyId, actual: usize, required: usize },
+    CopyTooShort {
+        copy: SaveCopyId,
+        actual: usize,
+        required: usize,
+    },
     /// A imagem não contém a região primária ou a região de backup completa.
     RawImageTooShort { actual: usize, required: usize },
 }
@@ -144,23 +145,43 @@ impl Display for SaveDataFileError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidBlockCount { actual } => {
-                write!(formatter, "mapa SaveData contém {actual} blocos; eram esperados 2")
+                write!(
+                    formatter,
+                    "mapa SaveData contém {actual} blocos; eram esperados 2"
+                )
             }
-            Self::InvalidBlockId { index, actual, expected } => write!(
+            Self::InvalidBlockId {
+                index,
+                actual,
+                expected,
+            } => write!(
                 formatter,
                 "bloco na posição {index} tem ID {actual}; esperado {expected}"
             ),
             Self::InvalidBlockRange { block_id } => {
-                write!(formatter, "intervalo do bloco {block_id} excede o corpo SaveData")
+                write!(
+                    formatter,
+                    "intervalo do bloco {block_id} excede o corpo SaveData"
+                )
             }
             Self::OverlappingBlocks { block_id } => {
-                write!(formatter, "intervalo do bloco {block_id} se sobrepõe ao anterior")
+                write!(
+                    formatter,
+                    "intervalo do bloco {block_id} se sobrepõe ao anterior"
+                )
             }
             Self::InvalidPageRange { page_id } => {
-                write!(formatter, "intervalo da página SaveTable {page_id} excede o corpo")
+                write!(
+                    formatter,
+                    "intervalo da página SaveTable {page_id} excede o corpo"
+                )
             }
             Self::CapacityOverflow => formatter.write_str("capacidade SaveData excede usize"),
-            Self::CopyTooShort { copy, actual, required } => write!(
+            Self::CopyTooShort {
+                copy,
+                actual,
+                required,
+            } => write!(
                 formatter,
                 "cópia {copy:?} contém {actual} bytes; são necessários {required}"
             ),
@@ -199,14 +220,8 @@ fn compare_sector_footers(
 ) -> SectorComparison {
     match (primary, backup) {
         (Some(primary_footer), Some(backup_footer)) => {
-            let global = compare_counters(
-                primary_footer.save_counter,
-                backup_footer.save_counter,
-            );
-            let block = compare_counters(
-                primary_footer.block_counter,
-                backup_footer.block_counter,
-            );
+            let global = compare_counters(primary_footer.save_counter, backup_footer.save_counter);
+            let block = compare_counters(primary_footer.block_counter, backup_footer.block_counter);
             let current = match global {
                 Ordering::Greater => SaveCopyId::Primary,
                 Ordering::Less => SaveCopyId::Backup,
@@ -268,19 +283,29 @@ fn validate_map(map: &SaveDataPageMap, capacity: usize) -> Result<(), SaveDataFi
             });
         }
 
-        let start = usize::try_from(block.offset)
-            .map_err(|_| SaveDataFileError::InvalidBlockRange { block_id: block.block_id })?;
-        let size = usize::try_from(block.size)
-            .map_err(|_| SaveDataFileError::InvalidBlockRange { block_id: block.block_id })?;
+        let start =
+            usize::try_from(block.offset).map_err(|_| SaveDataFileError::InvalidBlockRange {
+                block_id: block.block_id,
+            })?;
+        let size =
+            usize::try_from(block.size).map_err(|_| SaveDataFileError::InvalidBlockRange {
+                block_id: block.block_id,
+            })?;
         let end = start
             .checked_add(size)
-            .ok_or(SaveDataFileError::InvalidBlockRange { block_id: block.block_id })?;
+            .ok_or(SaveDataFileError::InvalidBlockRange {
+                block_id: block.block_id,
+            })?;
 
         if size == 0 || end > capacity {
-            return Err(SaveDataFileError::InvalidBlockRange { block_id: block.block_id });
+            return Err(SaveDataFileError::InvalidBlockRange {
+                block_id: block.block_id,
+            });
         }
         if index > 0 && start < previous_end {
-            return Err(SaveDataFileError::OverlappingBlocks { block_id: block.block_id });
+            return Err(SaveDataFileError::OverlappingBlocks {
+                block_id: block.block_id,
+            });
         }
         previous_end = end;
     }
@@ -290,15 +315,22 @@ fn validate_map(map: &SaveDataPageMap, capacity: usize) -> Result<(), SaveDataFi
     }
 
     for page in &map.pages {
-        let start = usize::try_from(page.location)
-            .map_err(|_| SaveDataFileError::InvalidPageRange { page_id: page.page_id })?;
-        let size = usize::try_from(page.size)
-            .map_err(|_| SaveDataFileError::InvalidPageRange { page_id: page.page_id })?;
+        let start =
+            usize::try_from(page.location).map_err(|_| SaveDataFileError::InvalidPageRange {
+                page_id: page.page_id,
+            })?;
+        let size = usize::try_from(page.size).map_err(|_| SaveDataFileError::InvalidPageRange {
+            page_id: page.page_id,
+        })?;
         let end = start
             .checked_add(size)
-            .ok_or(SaveDataFileError::InvalidPageRange { page_id: page.page_id })?;
+            .ok_or(SaveDataFileError::InvalidPageRange {
+                page_id: page.page_id,
+            })?;
         if size == 0 || end > capacity {
-            return Err(SaveDataFileError::InvalidPageRange { page_id: page.page_id });
+            return Err(SaveDataFileError::InvalidPageRange {
+                page_id: page.page_id,
+            });
         }
     }
 
@@ -422,93 +454,128 @@ pub fn load_save_copies(
     }
 
     let mut diagnostics = Vec::with_capacity(map.blocks.len() * 2);
-    let primary_footers =
-        read_copy_footers(primary_copy, SaveCopyId::Primary, &map.blocks, &mut diagnostics);
-    let backup_footers =
-        read_copy_footers(backup_copy, SaveCopyId::Backup, &map.blocks, &mut diagnostics);
+    let primary_footers = read_copy_footers(
+        primary_copy,
+        SaveCopyId::Primary,
+        &map.blocks,
+        &mut diagnostics,
+    );
+    let backup_footers = read_copy_footers(
+        backup_copy,
+        SaveCopyId::Backup,
+        &map.blocks,
+        &mut diagnostics,
+    );
 
     let normal_comparison = compare_sector_footers(primary_footers[0], backup_footers[0]);
     let boxes_comparison = compare_sector_footers(primary_footers[1], backup_footers[1]);
 
-    let (result, normal_copy, boxes_copy) = match (
-        normal_comparison.status,
-        boxes_comparison.status,
-    ) {
-        (SaveSectorComparison::Invalid, SaveSectorComparison::Invalid) => {
-            (SaveDataLoadResult::Empty, None, None)
-        }
-        (SaveSectorComparison::Invalid, _) | (_, SaveSectorComparison::Invalid) => {
-            (SaveDataLoadResult::Error, None, None)
-        }
-        (SaveSectorComparison::Valid, SaveSectorComparison::Valid) => {
-            let normal_current = normal_comparison.current.expect("valid normal comparison");
-            let boxes_current = boxes_comparison.current.expect("valid boxes comparison");
-            let normal_footer = footer_from(&diagnostics, 0, normal_current)
-                .expect("selected normal footer was validated");
-            let boxes_footer = footer_from(&diagnostics, 1, boxes_current)
-                .expect("selected boxes footer was validated");
-            if normal_footer.save_counter == boxes_footer.save_counter {
-                (SaveDataLoadResult::Ok, Some(normal_current), Some(boxes_current))
-            } else {
-                (
-                    SaveDataLoadResult::Corrupt,
-                    normal_comparison.stale,
-                    Some(boxes_current),
-                )
+    let (result, normal_copy, boxes_copy) =
+        match (normal_comparison.status, boxes_comparison.status) {
+            (SaveSectorComparison::Invalid, SaveSectorComparison::Invalid) => {
+                (SaveDataLoadResult::Empty, None, None)
             }
-        }
-        (SaveSectorComparison::PartialValid, SaveSectorComparison::Valid) => {
-            let normal_current = normal_comparison.current.expect("partial normal has one copy");
-            let boxes_current = boxes_comparison.current.expect("valid boxes comparison");
-            let normal_footer = footer_from(&diagnostics, 0, normal_current)
-                .expect("selected normal footer was validated");
-            let boxes_current_footer = footer_from(&diagnostics, 1, boxes_current)
-                .expect("selected boxes footer was validated");
-
-            if normal_footer.save_counter == boxes_current_footer.save_counter {
-                (SaveDataLoadResult::Corrupt, Some(normal_current), Some(boxes_current))
-            } else {
-                let boxes_stale = boxes_comparison.stale.expect("valid boxes has stale copy");
-                let boxes_stale_footer = footer_from(&diagnostics, 1, boxes_stale)
-                    .expect("stale boxes footer was validated");
-                if normal_footer.save_counter == boxes_stale_footer.save_counter {
-                    (SaveDataLoadResult::Corrupt, Some(normal_current), Some(boxes_stale))
+            (SaveSectorComparison::Invalid, _) | (_, SaveSectorComparison::Invalid) => {
+                (SaveDataLoadResult::Error, None, None)
+            }
+            (SaveSectorComparison::Valid, SaveSectorComparison::Valid) => {
+                let normal_current = normal_comparison.current.expect("valid normal comparison");
+                let boxes_current = boxes_comparison.current.expect("valid boxes comparison");
+                let normal_footer = footer_from(&diagnostics, 0, normal_current)
+                    .expect("selected normal footer was validated");
+                let boxes_footer = footer_from(&diagnostics, 1, boxes_current)
+                    .expect("selected boxes footer was validated");
+                if normal_footer.save_counter == boxes_footer.save_counter {
+                    (
+                        SaveDataLoadResult::Ok,
+                        Some(normal_current),
+                        Some(boxes_current),
+                    )
                 } else {
-                    (SaveDataLoadResult::Error, None, None)
+                    (
+                        SaveDataLoadResult::Corrupt,
+                        normal_comparison.stale,
+                        Some(boxes_current),
+                    )
                 }
             }
-        }
-        (SaveSectorComparison::Valid, SaveSectorComparison::PartialValid) => {
-            let normal_current = normal_comparison.current.expect("valid normal comparison");
-            let boxes_current = boxes_comparison.current.expect("partial boxes has one copy");
-            let normal_current_footer = footer_from(&diagnostics, 0, normal_current)
-                .expect("selected normal footer was validated");
-            let boxes_footer = footer_from(&diagnostics, 1, boxes_current)
-                .expect("selected boxes footer was validated");
+            (SaveSectorComparison::PartialValid, SaveSectorComparison::Valid) => {
+                let normal_current = normal_comparison
+                    .current
+                    .expect("partial normal has one copy");
+                let boxes_current = boxes_comparison.current.expect("valid boxes comparison");
+                let normal_footer = footer_from(&diagnostics, 0, normal_current)
+                    .expect("selected normal footer was validated");
+                let boxes_current_footer = footer_from(&diagnostics, 1, boxes_current)
+                    .expect("selected boxes footer was validated");
 
-            if normal_current_footer.save_counter == boxes_footer.save_counter {
-                (SaveDataLoadResult::Ok, Some(normal_current), Some(boxes_current))
-            } else {
-                (
-                    SaveDataLoadResult::Corrupt,
-                    normal_comparison.stale,
-                    Some(boxes_current),
-                )
+                if normal_footer.save_counter == boxes_current_footer.save_counter {
+                    (
+                        SaveDataLoadResult::Corrupt,
+                        Some(normal_current),
+                        Some(boxes_current),
+                    )
+                } else {
+                    let boxes_stale = boxes_comparison.stale.expect("valid boxes has stale copy");
+                    let boxes_stale_footer = footer_from(&diagnostics, 1, boxes_stale)
+                        .expect("stale boxes footer was validated");
+                    if normal_footer.save_counter == boxes_stale_footer.save_counter {
+                        (
+                            SaveDataLoadResult::Corrupt,
+                            Some(normal_current),
+                            Some(boxes_stale),
+                        )
+                    } else {
+                        (SaveDataLoadResult::Error, None, None)
+                    }
+                }
             }
-        }
-        (SaveSectorComparison::PartialValid, SaveSectorComparison::PartialValid) => {
-            let normal_current = normal_comparison.current.expect("partial normal has one copy");
-            let boxes_current = boxes_comparison.current.expect("partial boxes has one copy");
-            if normal_current == boxes_current {
-                (SaveDataLoadResult::Ok, Some(normal_current), Some(boxes_current))
-            } else {
-                (SaveDataLoadResult::Corrupt, Some(normal_current), Some(boxes_current))
+            (SaveSectorComparison::Valid, SaveSectorComparison::PartialValid) => {
+                let normal_current = normal_comparison.current.expect("valid normal comparison");
+                let boxes_current = boxes_comparison
+                    .current
+                    .expect("partial boxes has one copy");
+                let normal_current_footer = footer_from(&diagnostics, 0, normal_current)
+                    .expect("selected normal footer was validated");
+                let boxes_footer = footer_from(&diagnostics, 1, boxes_current)
+                    .expect("selected boxes footer was validated");
+
+                if normal_current_footer.save_counter == boxes_footer.save_counter {
+                    (
+                        SaveDataLoadResult::Ok,
+                        Some(normal_current),
+                        Some(boxes_current),
+                    )
+                } else {
+                    (
+                        SaveDataLoadResult::Corrupt,
+                        normal_comparison.stale,
+                        Some(boxes_current),
+                    )
+                }
             }
-        }
-        // Os seis estados possíveis já são cobertos acima; manter o ramo
-        // explícito evita que uma futura expansão de enum seja silenciosa.
-        _ => (SaveDataLoadResult::Error, None, None),
-    };
+            (SaveSectorComparison::PartialValid, SaveSectorComparison::PartialValid) => {
+                let normal_current = normal_comparison
+                    .current
+                    .expect("partial normal has one copy");
+                let boxes_current = boxes_comparison
+                    .current
+                    .expect("partial boxes has one copy");
+                if normal_current == boxes_current {
+                    (
+                        SaveDataLoadResult::Ok,
+                        Some(normal_current),
+                        Some(boxes_current),
+                    )
+                } else {
+                    (
+                        SaveDataLoadResult::Corrupt,
+                        Some(normal_current),
+                        Some(boxes_current),
+                    )
+                }
+            }
+        };
 
     let normal_footer = normal_copy.and_then(|copy| footer_from(&diagnostics, 0, copy));
     let boxes_footer = boxes_copy.and_then(|copy| footer_from(&diagnostics, 1, copy));
@@ -571,8 +638,16 @@ mod tests {
     fn test_map() -> SaveDataPageMap {
         build_save_data_page_map(
             &[
-                SaveTableEntrySpec { data_id: 0, block_id: 0, raw_size: 12 },
-                SaveTableEntrySpec { data_id: 1, block_id: 1, raw_size: 12 },
+                SaveTableEntrySpec {
+                    data_id: 0,
+                    block_id: 0,
+                    raw_size: 12,
+                },
+                SaveTableEntrySpec {
+                    data_id: 1,
+                    block_id: 1,
+                    raw_size: 12,
+                },
             ],
             2,
             0x1000,
@@ -594,19 +669,14 @@ mod tests {
 
         bytes[footer_start..footer_start + 4].copy_from_slice(&save_counter.to_le_bytes());
         bytes[footer_start + 4..footer_start + 8].copy_from_slice(&block_counter.to_le_bytes());
-        bytes[footer_start + 8..footer_start + 12]
-            .copy_from_slice(&(block.size).to_le_bytes());
-        bytes[footer_start + 12..footer_start + 16]
-            .copy_from_slice(&0x2006_0623_u32.to_le_bytes());
+        bytes[footer_start + 8..footer_start + 12].copy_from_slice(&(block.size).to_le_bytes());
+        bytes[footer_start + 12..footer_start + 16].copy_from_slice(&0x2006_0623_u32.to_le_bytes());
         bytes[footer_start + 16] = block.block_id;
         bytes[footer_start + 18..footer_start + 20].copy_from_slice(&checksum.to_le_bytes());
         bytes
     }
 
-    fn make_copy(
-        map: &SaveDataPageMap,
-        counters: [(u32, u32, u8); 2],
-    ) -> Vec<u8> {
+    fn make_copy(map: &SaveDataPageMap, counters: [(u32, u32, u8); 2]) -> Vec<u8> {
         let layout = save_data_layout();
         let capacity = layout.constants.sector_size * layout.constants.page_max;
         let mut bytes = vec![0_u8; capacity];
@@ -686,8 +756,7 @@ mod tests {
         assert_eq!(loaded.report.result, SaveDataLoadResult::Empty);
         assert!(loaded.body.is_none());
 
-        let required = (layout.constants.backup_sector_start
-            + layout.constants.page_max)
+        let required = (layout.constants.backup_sector_start + layout.constants.page_max)
             * layout.constants.sector_size;
         assert!(matches!(
             load_save_image(&vec![0_u8; required - 1], &map),
