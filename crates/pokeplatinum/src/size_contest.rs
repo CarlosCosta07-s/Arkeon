@@ -1337,22 +1337,17 @@ pub fn evaluate_native_size_contest_and_save_tv_if_larger(
     pokedex_height_data: &crate::pokedex_height::PokedexHeightData,
     callbacks: native_ffi::TvRecordsCallbacks,
 ) -> Result<NativeSizeContestGameplayOutcome, NativeSizeContestGameplayError> {
-    let evaluation =
-        evaluate_native_size_contest_for_party_slot_with_pokedex_data(
-            native_api,
-            party_slot,
-            pokedex_height_data,
-        )
-        .map_err(NativeSizeContestGameplayError::Evaluation)?;
+    let evaluation = evaluate_native_size_contest_for_party_slot_with_pokedex_data(
+        native_api,
+        party_slot,
+        pokedex_height_data,
+    )
+    .map_err(NativeSizeContestGameplayError::Evaluation)?;
 
     let tv_segment_written = if evaluation.result == SizeContestResult::Larger {
         Some(
             native_api
-                .save_records_pokemon_size(
-                    party_slot,
-                    evaluation.candidate_millimeters,
-                    callbacks,
-                )
+                .save_records_pokemon_size(party_slot, evaluation.candidate_millimeters, callbacks)
                 .map_err(NativeSizeContestGameplayError::TvRecord)?,
         )
     } else {
@@ -2583,19 +2578,18 @@ mod tests {
                 set_calls: 0,
                 last_set_entry: -1,
             };
-            let gameplay =
-                super::evaluate_native_size_contest_and_save_tv_if_larger(
-                    &mut native_api,
-                    0,
-                    &pokedex_height_data,
-                    TvRecordsCallbacks {
-                        context: (&mut callback_state as *mut TvRecordCallbackState).cast(),
-                        timestamp: test_tv_timestamp,
-                        validate_checksum: test_tv_validate_checksum,
-                        set_checksum: test_tv_set_checksum,
-                    },
-                )
-                .expect("a avaliação deve aplicar o efeito TV quando o candidato for maior");
+            let gameplay = super::evaluate_native_size_contest_and_save_tv_if_larger(
+                &mut native_api,
+                0,
+                &pokedex_height_data,
+                TvRecordsCallbacks {
+                    context: (&mut callback_state as *mut TvRecordCallbackState).cast(),
+                    timestamp: test_tv_timestamp,
+                    validate_checksum: test_tv_validate_checksum,
+                    set_checksum: test_tv_set_checksum,
+                },
+            )
+            .expect("a avaliação deve aplicar o efeito TV quando o candidato for maior");
             let evaluation = gameplay.evaluation;
             assert_eq!(gameplay.tv_segment_written, Some(true));
             assert_eq!(evaluation.result, super::SizeContestResult::Larger);
@@ -2700,20 +2694,22 @@ mod tests {
                 vars_flags.set_size_contest_record(u16::MAX);
             }
 
-            let smaller_gameplay =
-                super::evaluate_native_size_contest_and_save_tv_if_larger(
-                    &mut native_api,
-                    0,
-                    &pokedex_height_data,
-                    TvRecordsCallbacks {
-                        context: (&mut callback_state as *mut TvRecordCallbackState).cast(),
-                        timestamp: test_tv_timestamp,
-                        validate_checksum: test_tv_validate_checksum,
-                        set_checksum: test_tv_set_checksum,
-                    },
-                )
-                .expect("um Pokémon menor não deve criar um segmento Records");
-            assert_eq!(smaller_gameplay.evaluation.result, super::SizeContestResult::Smaller);
+            let smaller_gameplay = super::evaluate_native_size_contest_and_save_tv_if_larger(
+                &mut native_api,
+                0,
+                &pokedex_height_data,
+                TvRecordsCallbacks {
+                    context: (&mut callback_state as *mut TvRecordCallbackState).cast(),
+                    timestamp: test_tv_timestamp,
+                    validate_checksum: test_tv_validate_checksum,
+                    set_checksum: test_tv_set_checksum,
+                },
+            )
+            .expect("um Pokémon menor não deve criar um segmento Records");
+            assert_eq!(
+                smaller_gameplay.evaluation.result,
+                super::SizeContestResult::Smaller
+            );
             assert_eq!(smaller_gameplay.tv_segment_written, None);
             assert_eq!(callback_state.validate_calls, 3);
             assert_eq!(callback_state.set_calls, 2);
