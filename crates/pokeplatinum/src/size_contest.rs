@@ -220,10 +220,10 @@ mod tests {
             assert_eq!(approximate_interval_index(boundary), index);
         }
 
-        let wrap_boundary = NORMAL_APPROX_INTERVALS[NORMAL_APPROX_INTERVALS.len() - 2]
-            .interval_start;
-        let final_boundary = NORMAL_APPROX_INTERVALS[NORMAL_APPROX_INTERVALS.len() - 1]
-            .interval_start;
+        let wrap_boundary =
+            NORMAL_APPROX_INTERVALS[NORMAL_APPROX_INTERVALS.len() - 2].interval_start;
+        let final_boundary =
+            NORMAL_APPROX_INTERVALS[NORMAL_APPROX_INTERVALS.len() - 1].interval_start;
         assert_eq!(approximate_interval_index(wrap_boundary - 1), 13);
         assert_eq!(approximate_interval_index(wrap_boundary), 15);
         assert_eq!(approximate_interval_index(final_boundary - 1), 15);
