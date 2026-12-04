@@ -677,6 +677,26 @@ pub enum NativePartyApiError {
     },
 }
 
+/// Erros ao avaliar um slot nativo da Party com o SaveData e a Pokédex reais.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeSizeContestEvaluationError {
+    /// Falha ao ler os metadados ou os campos do Pokémon na Party.
+    Pokemon(PartySizeContestReaderError<NativePartyApiError>),
+    /// Falha ao resolver a página VarsFlags no SaveData.
+    SaveData(NativeSaveDataPageError),
+    /// A tabela de altura da Pokédex não pôde ser consultada.
+    Pokedex(PokedexHeightTableError),
+}
+
+/// Erros ao atualizar o recorde nativo a partir de um slot da Party.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeSizeContestRecordUpdateError {
+    /// Falha ao ler os atributos do Pokémon na Party.
+    Pokemon(PartySizeContestReaderError<NativePartyApiError>),
+    /// Falha ao resolver a página VarsFlags no SaveData.
+    SaveData(NativeSaveDataPageError),
+}
+
 /// Adaptador tipado entre a API de Party/Pokemon e o leitor do concurso.
 pub struct PartySizeContestReader<'a, A: SizeContestPartyApi> {
     api: &'a mut A,
@@ -1039,6 +1059,56 @@ pub fn update_size_contest_record_for_party_slot<R: SizeContestPokemonReader>(
     let attributes = reader.read_size_contest_attributes(party_slot)?;
     Ok(update_size_contest_record_from_attributes(
         vars_flags, attributes,
+    ))
+}
+
+/// Avalia um slot da Party usando Party/Pokemon, VarsFlags e altura nativos fornecidos.
+pub fn evaluate_native_size_contest_for_party_slot(
+    native_api: &mut native_ffi::NativeSizeContestPartyApi<'_>,
+    party_slot: u16,
+    pokedex_height_member_zero: &[u8],
+) -> Result<SizeContestEvaluation, NativeSizeContestEvaluationError> {
+    let pokemon = {
+        let mut reader = PartySizeContestReader::new(native_api);
+        reader
+            .read_size_contest_pokemon(party_slot)
+            .map_err(NativeSizeContestEvaluationError::Pokemon)?
+    };
+
+    let vars_flags = native_api
+        .vars_flags_mut()
+        .map_err(NativeSizeContestEvaluationError::SaveData)?;
+
+    evaluate_size_contest_from_pokedex_member_zero(
+        pokedex_height_member_zero,
+        pokemon.species_id,
+        pokemon.attributes,
+        &vars_flags,
+    )
+    .map_err(NativeSizeContestEvaluationError::Pokedex)
+}
+
+/// Atualiza o recorde VarsFlags usando os atributos de um Pokémon da Party nativa.
+///
+/// Corresponde à operação de `SizeContest_UpdateRecordFromPartyMon`; não
+/// executa os efeitos separados de TVSegment associados à comparação do concurso.
+pub fn update_native_size_contest_record_for_party_slot(
+    native_api: &mut native_ffi::NativeSizeContestPartyApi<'_>,
+    party_slot: u16,
+) -> Result<u16, NativeSizeContestRecordUpdateError> {
+    let attributes = {
+        let mut reader = PartySizeContestReader::new(native_api);
+        reader
+            .read_size_contest_attributes(party_slot)
+            .map_err(NativeSizeContestRecordUpdateError::Pokemon)?
+    };
+
+    let mut vars_flags = native_api
+        .vars_flags_mut()
+        .map_err(NativeSizeContestRecordUpdateError::SaveData)?;
+    Ok(update_size_contest_record_from_attributes(
+        &mut vars_flags,
+        attributes,
     ))
 }
 
