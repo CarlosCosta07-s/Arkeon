@@ -9,6 +9,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use arkeon_cartridge::OverlayProcessor;
+use arkeon_pokeplatinum::overlay_catalog::{OverlayIdMap, OverlaySourceCatalog};
 
 use crate::guest_memory::GuestAddress;
 use crate::overlay_runtime::{OverlayMemoryBinding, OverlayResidencyManager};
@@ -311,6 +312,12 @@ impl OverlayFunctionRegistry {
         self.functions.is_empty()
     }
 
+    /// Todas as associações registradas, na ordem de importação.
+    #[must_use]
+    pub fn functions(&self) -> &[OverlayNativeFunction] {
+        &self.functions
+    }
+
     /// Adiciona uma associação validada, recusando colisões guest e host.
     pub fn register(
         &mut self,
@@ -440,8 +447,517 @@ impl ResolvedOverlayFunction<'_> {
     }
 }
 
+
+
+const MAX_FUNCTION_MANIFEST_BYTES: usize = 8 * 1024 * 1024;
+const MAX_FUNCTION_MANIFEST_ENTRIES: usize = 131_072;
+
+/// Falhas ao importar um manifesto de entradas de função nativa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OverlayFunctionManifestError {
+    /// O arquivo excedeu o limite defensivo de tamanho.
+    ManifestTooLarge {
+        /// Tamanho recebido em bytes.
+        size: usize,
+    },
+    /// Cabeçalho ou versão de schema não reconhecida.
+    UnsupportedHeader,
+    /// Metadado ausente ou fora da posição definida.
+    InvalidMetadata {
+        /// Linha do metadado.
+        line: usize,
+        /// Chave esperada.
+        expected: &'static str,
+    },
+    /// Repositório, revisão ou processador diverge do catálogo/mapa validado.
+    ProvenanceMismatch {
+        /// Campo que divergiu.
+        field: &'static str,
+    },
+    /// Linha de função malformada ou com campo inválido.
+    InvalidRecord {
+        /// Linha que foi recusada.
+        line: usize,
+        /// Motivo da recusa.
+        reason: &'static str,
+    },
+    /// ID não existe no mapa de IDs importado.
+    OverlayIdNotMapped {
+        /// Linha que foi recusada.
+        line: usize,
+        /// ID consultado.
+        overlay_id: u32,
+    },
+    /// Nome LSF da linha não corresponde ao símbolo associado ao ID.
+    LinkerNameMismatch {
+        /// Linha que foi recusada.
+        line: usize,
+        /// ID consultado.
+        overlay_id: u32,
+        /// Nome exigido pelo mapa.
+        expected: String,
+        /// Nome recebido no manifesto.
+        actual: String,
+    },
+    /// O manifesto excedeu a quantidade máxima de entradas.
+    TooManyFunctions {
+        /// Linha que ultrapassou o limite.
+        line: usize,
+        /// Limite configurado.
+        limit: usize,
+    },
+    /// Um manifesto sem entradas não pode ser usado como registro válido.
+    EmptyManifest,
+    /// Uma associação violou as regras do registro de funções.
+    Registry(OverlayFunctionRegistryError),
+}
+
+impl Display for OverlayFunctionManifestError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ManifestTooLarge { size } => write!(
+                formatter,
+                "manifesto de funções excede o limite de tamanho: {size} bytes"
+            ),
+            Self::UnsupportedHeader => {
+                formatter.write_str("cabeçalho ou versão de manifesto não suportada")
+            }
+            Self::InvalidMetadata { line, expected } => write!(
+                formatter,
+                "metadado inválido na linha {line}; esperado: {expected}"
+            ),
+            Self::ProvenanceMismatch { field } => write!(
+                formatter,
+                "proveniência do manifesto diverge do catálogo/mapa em {field}"
+            ),
+            Self::InvalidRecord { line, reason } => {
+                write!(formatter, "manifesto de funções na linha {line}: {reason}")
+            }
+            Self::OverlayIdNotMapped { line, overlay_id } => write!(
+                formatter,
+                "manifesto de funções na linha {line}: ID de overlay #{overlay_id} não mapeado"
+            ),
+            Self::LinkerNameMismatch {
+                line,
+                overlay_id,
+                expected,
+                actual,
+            } => write!(
+                formatter,
+                "manifesto de funções na linha {line}: ID #{overlay_id} pertence a {expected}, não a {actual}"
+            ),
+            Self::TooManyFunctions { line, limit } => write!(
+                formatter,
+                "manifesto de funções na linha {line}: limite de {limit} entradas excedido"
+            ),
+            Self::EmptyManifest => {
+                formatter.write_str("manifesto de funções não contém nenhuma entrada")
+            }
+            Self::Registry(error) => Display::fmt(error, formatter),
+        }
+    }
+}
+
+impl Error for OverlayFunctionManifestError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Registry(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+/// Manifesto versionado de entradas ARM9 ligadas ao host.
+///
+/// O formato importa somente metadados: não carrega código, ponteiros host,
+/// assinaturas de função ou instruções executáveis. Todas as entradas precisam
+/// corresponder a um ID e a um nome LSF já validados pelo catálogo do jogo.
+#[derive(Debug, PartialEq, Eq)]
+pub struct OverlayFunctionManifest {
+    upstream_repository: String,
+    upstream_revision: String,
+    processor: OverlayProcessor,
+    registry: OverlayFunctionRegistry,
+}
+
+impl OverlayFunctionManifest {
+    /// Analisa um manifesto TSV e confere sua proveniência e seus IDs.
+    ///
+    /// Formato:
+    ///
+    /// ARKEON_OVERLAY_FUNCTION_MANIFEST<TAB>1
+    /// upstream<TAB>pret/pokeplatinum
+    /// revision<TAB><revisão de 40 dígitos hexadecimais>
+    /// processor<TAB>ARM9
+    /// function<TAB><ID decimal><TAB><nome LSF><TAB><entrada wire hex><TAB><símbolo host>
+    ///
+    /// O campo de entrada deve conter exatamente oito dígitos hexadecimais,
+    /// sem prefixo. O manifesto pode listar apenas funções já portadas; não é
+    /// necessário declarar todas as seções do catálogo.
+    pub fn parse(
+        input: &str,
+        catalog: &OverlaySourceCatalog,
+        id_map: &OverlayIdMap,
+    ) -> Result<Self, OverlayFunctionManifestError> {
+        const HEADER: &str = "ARKEON_OVERLAY_FUNCTION_MANIFEST\t1";
+
+        if input.len() > MAX_FUNCTION_MANIFEST_BYTES {
+            return Err(OverlayFunctionManifestError::ManifestTooLarge {
+                size: input.len(),
+            });
+        }
+
+        let lines: Vec<_> = input.lines().collect();
+        if lines.first().copied() != Some(HEADER) {
+            return Err(OverlayFunctionManifestError::UnsupportedHeader);
+        }
+
+        let upstream_repository = parse_function_manifest_metadata(&lines, 1, "upstream")?;
+        let upstream_revision = parse_function_manifest_metadata(&lines, 2, "revision")?;
+        let processor_name = parse_function_manifest_metadata(&lines, 3, "processor")?;
+
+        if upstream_repository != catalog.upstream_repository()
+            || upstream_repository != id_map.upstream_repository()
+        {
+            return Err(OverlayFunctionManifestError::ProvenanceMismatch {
+                field: "upstream",
+            });
+        }
+        if upstream_revision != catalog.upstream_revision()
+            || upstream_revision != id_map.upstream_revision()
+        {
+            return Err(OverlayFunctionManifestError::ProvenanceMismatch {
+                field: "revision",
+            });
+        }
+        if processor_name != catalog.processor()
+            || processor_name != id_map.processor()
+            || processor_name != "ARM9"
+        {
+            return Err(OverlayFunctionManifestError::ProvenanceMismatch {
+                field: "processor",
+            });
+        }
+
+        let mut registry = OverlayFunctionRegistry::new();
+        let mut function_count = 0_usize;
+
+        for (line_index, line) in lines.iter().enumerate().skip(4) {
+            let line_number = line_index + 1;
+            if line.is_empty() {
+                return Err(OverlayFunctionManifestError::InvalidRecord {
+                    line: line_number,
+                    reason: "linha vazia não permitida",
+                });
+            }
+
+            let fields: Vec<_> = line.split('\t').collect();
+            if fields.len() != 5 || fields[0] != "function" {
+                return Err(OverlayFunctionManifestError::InvalidRecord {
+                    line: line_number,
+                    reason: "registro esperado: function, ID, nome LSF, entrada hex e símbolo host",
+                });
+            }
+            if function_count >= MAX_FUNCTION_MANIFEST_ENTRIES {
+                return Err(OverlayFunctionManifestError::TooManyFunctions {
+                    line: line_number,
+                    limit: MAX_FUNCTION_MANIFEST_ENTRIES,
+                });
+            }
+
+            let id_text = fields[1];
+            if id_text.is_empty() || !id_text.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(OverlayFunctionManifestError::InvalidRecord {
+                    line: line_number,
+                    reason: "ID do overlay deve ser decimal sem sinal",
+                });
+            }
+            let overlay_id = id_text.parse::<u32>().map_err(|_| {
+                OverlayFunctionManifestError::InvalidRecord {
+                    line: line_number,
+                    reason: "ID do overlay excede u32",
+                }
+            })?;
+
+            let expected_linker_name = id_map
+                .linker_name_for_id(overlay_id)
+                .ok_or(OverlayFunctionManifestError::OverlayIdNotMapped {
+                    line: line_number,
+                    overlay_id,
+                })?;
+            let linker_name = fields[2];
+            if linker_name != expected_linker_name
+                || catalog.section_by_linker_name(linker_name).is_none()
+            {
+                return Err(OverlayFunctionManifestError::LinkerNameMismatch {
+                    line: line_number,
+                    overlay_id,
+                    expected: expected_linker_name.to_owned(),
+                    actual: linker_name.to_owned(),
+                });
+            }
+
+            let entry_text = fields[3];
+            if entry_text.len() != 8
+                || !entry_text.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(OverlayFunctionManifestError::InvalidRecord {
+                    line: line_number,
+                    reason: "entrada wire deve conter exatamente oito dígitos hexadecimais",
+                });
+            }
+            let guest_entry_wire = u32::from_str_radix(entry_text, 16).map_err(|_| {
+                OverlayFunctionManifestError::InvalidRecord {
+                    line: line_number,
+                    reason: "entrada wire hexadecimal inválida",
+                }
+            })?;
+
+            let function = OverlayNativeFunction::new(
+                OverlayProcessor::Arm9,
+                overlay_id,
+                Some(linker_name),
+                guest_entry_wire,
+                fields[4],
+            )
+            .map_err(OverlayFunctionManifestError::Registry)?;
+            registry
+                .register(function)
+                .map_err(OverlayFunctionManifestError::Registry)?;
+            function_count += 1;
+        }
+
+        if function_count == 0 {
+            return Err(OverlayFunctionManifestError::EmptyManifest);
+        }
+
+        Ok(Self {
+            upstream_repository: upstream_repository.to_owned(),
+            upstream_revision: upstream_revision.to_owned(),
+            processor: OverlayProcessor::Arm9,
+            registry,
+        })
+    }
+
+    /// Repositório de origem do manifesto.
+    #[must_use]
+    pub fn upstream_repository(&self) -> &str {
+        &self.upstream_repository
+    }
+
+    /// Revisão de origem do manifesto.
+    #[must_use]
+    pub fn upstream_revision(&self) -> &str {
+        &self.upstream_revision
+    }
+
+    /// Processador coberto pelo manifesto.
+    #[must_use]
+    pub const fn processor(&self) -> OverlayProcessor {
+        self.processor
+    }
+
+    /// Quantidade de entradas de função importadas.
+    #[must_use]
+    pub fn function_count(&self) -> usize {
+        self.registry.len()
+    }
+
+    /// Registro validado das entradas, ainda sem capacidade de invocação.
+    #[must_use]
+    pub const fn registry(&self) -> &OverlayFunctionRegistry {
+        &self.registry
+    }
+}
+
+fn parse_function_manifest_metadata<'a>(
+    lines: &[&'a str],
+    index: usize,
+    expected: &'static str,
+) -> Result<&'a str, OverlayFunctionManifestError> {
+    let line = lines
+        .get(index)
+        .ok_or(OverlayFunctionManifestError::InvalidMetadata {
+            line: index + 1,
+            expected,
+        })?;
+    let fields: Vec<_> = line.split('\t').collect();
+    if fields.len() != 2 || fields[0] != expected || fields[1].is_empty() {
+        return Err(OverlayFunctionManifestError::InvalidMetadata {
+            line: index + 1,
+            expected,
+        });
+    }
+    Ok(fields[1])
+}
+
 fn is_identifier(value: &str) -> bool {
     let mut bytes = value.bytes();
     matches!(bytes.next(), Some(b'A'..=b'Z' | b'a'..=b'z' | b'_'))
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+
+#[cfg(test)]
+mod manifest_tests {
+    use super::{
+        OverlayFunctionManifest, OverlayFunctionManifestError, OverlayFunctionRegistryError,
+    };
+    use arkeon_pokeplatinum::overlay_catalog::{OverlayIdMap, OverlaySourceCatalog};
+
+    fn synthetic_catalog_and_map() -> (OverlaySourceCatalog, OverlayIdMap) {
+        let catalog = OverlaySourceCatalog::parse(
+            "ARKEON_OVERLAY_SOURCE_CATALOG\t1\n\
+             upstream\tpret/pokeplatinum\n\
+             revision\t0000000000000000000000000000000000000000\n\
+             processor\tARM9\n\
+             section\t0\talpha\t0\n\
+             section\t1\tbeta\t0",
+        )
+        .expect("catálogo sintético válido");
+        let id_map = OverlayIdMap::parse(
+            "ARKEON_OVERLAY_ID_MAP\t1\n\
+             upstream\tpret/pokeplatinum\n\
+             revision\t0000000000000000000000000000000000000000\n\
+             processor\tARM9\n\
+             binding\t42\talpha\n\
+             binding\t79\tbeta",
+            &catalog,
+        )
+        .expect("mapa de IDs sintético válido");
+        (catalog, id_map)
+    }
+
+    fn manifest(records: &str) -> String {
+        format!(
+            "ARKEON_OVERLAY_FUNCTION_MANIFEST\t1\n\
+             upstream\tpret/pokeplatinum\n\
+             revision\t0000000000000000000000000000000000000000\n\
+             processor\tARM9\n\
+             {records}"
+        )
+    }
+
+    #[test]
+    fn imports_only_functions_bound_to_validated_ids_and_symbols() {
+        let (catalog, id_map) = synthetic_catalog_and_map();
+        let input = manifest(
+            "function\t42\talpha\t02001001\tarkeon_overlay_alpha_init\n\
+             function\t79\tbeta\t02002000\tarkeon_overlay_beta_init",
+        );
+
+        let parsed = OverlayFunctionManifest::parse(&input, &catalog, &id_map)
+            .expect("manifesto sintético válido");
+
+        assert_eq!(parsed.upstream_repository(), "pret/pokeplatinum");
+        assert_eq!(
+            parsed.upstream_revision(),
+            "0000000000000000000000000000000000000000"
+        );
+        assert_eq!(parsed.processor().to_string(), "ARM9");
+        assert_eq!(parsed.function_count(), 2);
+        assert_eq!(
+            parsed.registry().functions()[0].entry().wire_value(),
+            0x0200_1001
+        );
+        assert_eq!(
+            parsed.registry().functions()[1].host_symbol(),
+            "arkeon_overlay_beta_init"
+        );
+    }
+
+    #[test]
+    fn rejects_function_rows_with_unknown_ids_or_wrong_linker_names() {
+        let (catalog, id_map) = synthetic_catalog_and_map();
+        let unknown_id = manifest("function\t99\talpha\t02001001\tarkeon_overlay_alpha_init");
+        assert!(matches!(
+            OverlayFunctionManifest::parse(&unknown_id, &catalog, &id_map),
+            Err(OverlayFunctionManifestError::OverlayIdNotMapped {
+                overlay_id: 99,
+                ..
+            })
+        ));
+
+        let wrong_name = manifest("function\t42\tbeta\t02001001\tarkeon_overlay_alpha_init");
+        assert!(matches!(
+            OverlayFunctionManifest::parse(&wrong_name, &catalog, &id_map),
+            Err(OverlayFunctionManifestError::LinkerNameMismatch {
+                overlay_id: 42,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_duplicate_guest_entries_and_duplicate_host_symbols() {
+        let (catalog, id_map) = synthetic_catalog_and_map();
+        let duplicate_guest = manifest(
+            "function\t42\talpha\t02001001\tarkeon_overlay_alpha_init\n\
+             function\t42\talpha\t02001001\tarkeon_overlay_alpha_other",
+        );
+        assert!(matches!(
+            OverlayFunctionManifest::parse(&duplicate_guest, &catalog, &id_map),
+            Err(OverlayFunctionManifestError::Registry(
+                OverlayFunctionRegistryError::DuplicateGuestEntry { .. }
+            ))
+        ));
+
+        let duplicate_host = manifest(
+            "function\t42\talpha\t02001001\tarkeon_overlay_shared\n\
+             function\t79\tbeta\t02002000\tarkeon_overlay_shared",
+        );
+        assert!(matches!(
+            OverlayFunctionManifest::parse(&duplicate_host, &catalog, &id_map),
+            Err(OverlayFunctionManifestError::Registry(
+                OverlayFunctionRegistryError::DuplicateHostSymbol { .. }
+            ))
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_addresses_and_noncanonical_rows() {
+        let (catalog, id_map) = synthetic_catalog_and_map();
+        let misaligned = manifest("function\t42\talpha\t02001003\tarkeon_overlay_alpha_init");
+        assert!(matches!(
+            OverlayFunctionManifest::parse(&misaligned, &catalog, &id_map),
+            Err(OverlayFunctionManifestError::Registry(
+                OverlayFunctionRegistryError::InvalidGuestFunctionAddress { .. }
+            ))
+        ));
+
+        let short_address = manifest("function\t42\talpha\t201001\tarkeon_overlay_alpha_init");
+        assert!(matches!(
+            OverlayFunctionManifest::parse(&short_address, &catalog, &id_map),
+            Err(OverlayFunctionManifestError::InvalidRecord { .. })
+        ));
+
+        let extra_column = manifest(
+            "function\t42\talpha\t02001001\tarkeon_overlay_alpha_init\textra",
+        );
+        assert!(matches!(
+            OverlayFunctionManifest::parse(&extra_column, &catalog, &id_map),
+            Err(OverlayFunctionManifestError::InvalidRecord { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_wrong_provenance_and_empty_manifests() {
+        let (catalog, id_map) = synthetic_catalog_and_map();
+        let wrong_revision = manifest(
+            "function\t42\talpha\t02001001\tarkeon_overlay_alpha_init",
+        )
+        .replace("0000000000000000000000000000000000000000", "1111111111111111111111111111111111111111");
+        assert!(matches!(
+            OverlayFunctionManifest::parse(&wrong_revision, &catalog, &id_map),
+            Err(OverlayFunctionManifestError::ProvenanceMismatch {
+                field: "revision"
+            })
+        ));
+
+        let empty = manifest("");
+        assert!(matches!(
+            OverlayFunctionManifest::parse(&empty, &catalog, &id_map),
+            Err(OverlayFunctionManifestError::EmptyManifest)
+        ));
+    }
 }
