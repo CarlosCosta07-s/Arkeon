@@ -1398,7 +1398,7 @@ impl Display for SaveDataFileError {
                 write!(formatter, "ID de bloco SaveData desconhecido: {block_id}")
             }
             Self::SourceSnapshotMismatch => formatter.write_str(
-                "a reconstrução não corresponde mais às cópias selecionadas no arquivo atual"
+                "a reconstrução não corresponde mais às cópias selecionadas no arquivo atual",
             ),
             Self::FooterFieldOutOfBounds { offset, width } => write!(
                 formatter,
@@ -1923,12 +1923,16 @@ pub fn stage_save_data_block_image(
     }
 
     if reconstructed.pages.len() != map.pages.len()
-        || !reconstructed.pages.iter().zip(&map.pages).all(|(page, mapped)| {
-            page.page_id == mapped.page_id
-                && page.size == mapped.size
-                && page.location == mapped.location
-                && page.block_id == mapped.block_id
-        })
+        || !reconstructed
+            .pages
+            .iter()
+            .zip(&map.pages)
+            .all(|(page, mapped)| {
+                page.page_id == mapped.page_id
+                    && page.size == mapped.size
+                    && page.location == mapped.location
+                    && page.block_id == mapped.block_id
+            })
     {
         return Err(SaveDataFileError::SourceSnapshotMismatch);
     }
@@ -1994,21 +1998,13 @@ pub fn stage_save_data_block_image(
         footer_layout.block_counter_offset,
         &next_block_counter.to_le_bytes(),
     )?;
-    write_save_footer_field(
-        footer,
-        footer_layout.size_offset,
-        &block.size.to_le_bytes(),
-    )?;
+    write_save_footer_field(footer, footer_layout.size_offset, &block.size.to_le_bytes())?;
     write_save_footer_field(
         footer,
         footer_layout.signature_offset,
         &layout.constants.sector_signature.to_le_bytes(),
     )?;
-    write_save_footer_field(
-        footer,
-        footer_layout.save_block_id_offset,
-        &[block_id],
-    )?;
+    write_save_footer_field(footer, footer_layout.save_block_id_offset, &[block_id])?;
     let checksum = crc16_ccitt(&block_bytes[..footer_start]);
     write_save_footer_field(
         footer,
@@ -2016,8 +2012,8 @@ pub fn stage_save_data_block_image(
         &checksum.to_le_bytes(),
     )?;
 
-    let footer = SaveBlockFooter::parse(&block_bytes, block_id)
-        .map_err(SaveDataFileError::Footer)?;
+    let footer =
+        SaveBlockFooter::parse(&block_bytes, block_id).map_err(SaveDataFileError::Footer)?;
     let target_copy = source_copy.other();
 
     let copy_base_sector = match target_copy {
@@ -2180,13 +2176,22 @@ mod tests {
         assert_eq!(staged.target_copy, SaveCopyId::Backup);
         assert_eq!(staged.footer.save_counter, 7);
         assert_eq!(staged.footer.block_counter, 4);
-        assert_eq!(raw[backup_start], 0x33, "a imagem de origem permanece intacta");
+        assert_eq!(
+            raw[backup_start], 0x33,
+            "a imagem de origem permanece intacta"
+        );
         assert_ne!(staged.image, raw);
 
         let reloaded = load_save_image(&staged.image, &map).expect("reler imagem staged");
         assert_eq!(reloaded.report.result, SaveDataLoadResult::Ok);
-        assert_eq!(reloaded.report.normal.selected_copy, Some(SaveCopyId::Backup));
-        assert_eq!(reloaded.report.boxes.selected_copy, Some(SaveCopyId::Primary));
+        assert_eq!(
+            reloaded.report.normal.selected_copy,
+            Some(SaveCopyId::Backup)
+        );
+        assert_eq!(
+            reloaded.report.boxes.selected_copy,
+            Some(SaveCopyId::Primary)
+        );
         assert_eq!(reloaded.body.as_ref().expect("corpo")[0], 0xA5);
     }
 
