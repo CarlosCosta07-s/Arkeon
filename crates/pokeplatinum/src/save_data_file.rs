@@ -614,7 +614,9 @@ pub enum SaveExtraFileError {
 impl Display for SaveExtraFileError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::CapacityOverflow => formatter.write_str("offset/tamanho de SaveData extra excede usize"),
+            Self::CapacityOverflow => {
+                formatter.write_str("offset/tamanho de SaveData extra excede usize")
+            }
             Self::CopyTooShort {
                 copy,
                 actual,
@@ -628,7 +630,10 @@ impl Display for SaveExtraFileError {
                 "imagem de save contém {actual} bytes; são necessários {required} para a entrada extra"
             ),
             Self::PayloadTooLarge { actual } => {
-                write!(formatter, "payload SaveData extra excede u32: {actual} bytes")
+                write!(
+                    formatter,
+                    "payload SaveData extra excede u32: {actual} bytes"
+                )
             }
         }
     }
@@ -653,8 +658,9 @@ pub fn load_save_extra_copies(
     let required = payload_size
         .checked_add(footer_size)
         .ok_or(SaveExtraFileError::CapacityOverflow)?;
-    u32::try_from(payload_size)
-        .map_err(|_| SaveExtraFileError::PayloadTooLarge { actual: payload_size })?;
+    u32::try_from(payload_size).map_err(|_| SaveExtraFileError::PayloadTooLarge {
+        actual: payload_size,
+    })?;
 
     for (copy, bytes) in [
         (SaveCopyId::Primary, primary_copy),
@@ -692,12 +698,12 @@ pub fn load_save_extra_copies(
     let selected_copy = match (primary_footer, backup_footer) {
         (Some(_), None) => Some(SaveCopyId::Primary),
         (None, Some(_)) => Some(SaveCopyId::Backup),
-        (Some(primary_footer), Some(backup_footer)) => {
-            Some(match compare_counters(primary_footer.save_counter, backup_footer.save_counter) {
+        (Some(primary_footer), Some(backup_footer)) => Some(
+            match compare_counters(primary_footer.save_counter, backup_footer.save_counter) {
                 Ordering::Less => SaveCopyId::Backup,
                 Ordering::Equal | Ordering::Greater => SaveCopyId::Primary,
-            })
-        }
+            },
+        ),
         (None, None) => None,
     };
 
@@ -741,8 +747,9 @@ pub fn load_save_extra_image(
     let entry_size = payload_size
         .checked_add(layout.check_footer.size)
         .ok_or(SaveExtraFileError::CapacityOverflow)?;
-    u32::try_from(payload_size)
-        .map_err(|_| SaveExtraFileError::PayloadTooLarge { actual: payload_size })?;
+    u32::try_from(payload_size).map_err(|_| SaveExtraFileError::PayloadTooLarge {
+        actual: payload_size,
+    })?;
 
     let primary_sector = layout
         .constants
@@ -1573,7 +1580,10 @@ mod tests {
         let loaded = load_save_extra_copies(&primary, &backup, 64, 1).expect("ler extra");
         assert_eq!(loaded.report.result, SaveExtraLoadResult::Ok);
         assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Primary));
-        assert_eq!(loaded.report.footer.map(|footer| footer.save_counter), Some(8));
+        assert_eq!(
+            loaded.report.footer.map(|footer| footer.save_counter),
+            Some(8)
+        );
         assert_eq!(loaded.payload, Some(primary_payload));
         assert_eq!(loaded.report.diagnostics.len(), 2);
     }
@@ -1616,7 +1626,13 @@ mod tests {
         assert_eq!(loaded.report.result, SaveExtraLoadResult::Corrupt);
         assert_eq!(loaded.report.selected_copy, None);
         assert!(loaded.payload.is_none());
-        assert!(loaded.report.diagnostics.iter().all(|item| item.error.is_some()));
+        assert!(
+            loaded
+                .report
+                .diagnostics
+                .iter()
+                .all(|item| item.error.is_some())
+        );
     }
 
     #[test]
@@ -1626,18 +1642,17 @@ mod tests {
         let extra_id = 1_u16;
         let primary_payload = vec![0xA1; payload_size];
         let backup_payload = vec![0xB2; payload_size];
-        let primary = SaveCheckFooter::seal(&primary_payload, 11, extra_id)
-            .expect("footer primário");
-        let backup =
-            SaveCheckFooter::seal(&backup_payload, 10, extra_id).expect("footer backup");
+        let primary =
+            SaveCheckFooter::seal(&primary_payload, 11, extra_id).expect("footer primário");
+        let backup = SaveCheckFooter::seal(&backup_payload, 10, extra_id).expect("footer backup");
         let layout = save_data_layout();
         let entry_size = payload_size + layout.check_footer.size;
-        let primary_start =
-            (layout.constants.primary_sector_start + block_id as usize)
-                * layout.constants.sector_size;
-        let backup_start =
-            (layout.constants.backup_sector_start + block_id as usize)
-                * layout.constants.sector_size;
+        let block_index = usize::try_from(block_id)
+            .map_err(|_| SaveExtraFileError::CapacityOverflow)?;
+        let primary_start = (layout.constants.primary_sector_start + block_index)
+            * layout.constants.sector_size;
+        let backup_start = (layout.constants.backup_sector_start + block_index)
+            * layout.constants.sector_size;
         let required = (primary_start + entry_size).max(backup_start + entry_size);
         let mut raw = vec![0_u8; required];
         raw[primary_start..primary_start + entry_size].copy_from_slice(&primary);
