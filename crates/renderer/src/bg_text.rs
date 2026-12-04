@@ -137,7 +137,9 @@ impl Display for BgError {
                 "paleta BG estendida com {actual} entradas; esperado 4096"
             ),
             Self::OutputSizeOverflow => write!(formatter, "dimensões BG excedem o limite do host"),
-            Self::AllocationFailed => write!(formatter, "não foi possível reservar o framebuffer BG"),
+            Self::AllocationFailed => {
+                write!(formatter, "não foi possível reservar o framebuffer BG")
+            }
         }
     }
 }
