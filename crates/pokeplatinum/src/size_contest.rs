@@ -279,13 +279,50 @@ pub mod native_ffi {
     /// Assinatura C de `Pokemon_GetValue`.
     pub type PokemonGetValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut c_void) -> u32;
 
-    /// Referência opaca a uma estrutura `SaveData` viva na memória nativa.
+    /// Marcador opaco para o tipo C `SaveData` da revisão upstream fixada.
     ///
-    /// O runtime deve converter o ponteiro C real para esta referência dentro
-    /// de um bloco unsafe, mantendo o empréstimo exclusivo durante o uso da API.
+    /// O tamanho é zero de propósito: Rust não deve criar referências nem
+    /// acessar campos dessa estrutura. O runtime fornece somente um ponteiro
+    /// para o objeto C real.
     #[repr(C, align(4))]
     pub struct SaveDataOpaque {
-        _reserved: [u8; 4],
+        _opaque: [u8; 0],
+    }
+
+    /// Empréstimo exclusivo de um `SaveData` nativo sem criar uma referência
+    /// Rust com tamanho/layout fictícios.
+    pub struct SaveDataRef<'a> {
+        pointer: NonNull<c_void>,
+        _exclusive_borrow: PhantomData<&'a mut c_void>,
+    }
+
+    impl<'a> SaveDataRef<'a> {
+        /// Cria o empréstimo a partir do ponteiro opaco recebido do runtime.
+        ///
+        /// # Safety
+        ///
+        /// O ponteiro deve ser não nulo, alinhado a quatro bytes e apontar para
+        /// uma alocação viva, exclusiva durante `'a`. O objeto e as funções
+        /// fornecidas a `NativeSizeContestPartyApi::from_save_data` devem
+        /// respeitar o ABI C da revisão upstream fixada. Um callback de teste
+        /// que não dereferencia o ponteiro pode usar uma alocação sentinela.
+        pub unsafe fn from_raw(
+            pointer: *mut SaveDataOpaque,
+        ) -> Result<Self, NativePartyApiError> {
+            if pointer.is_null() {
+                return Err(NativePartyApiError::NullSaveData);
+            }
+            if (pointer as usize) % 4 != 0 {
+                return Err(NativePartyApiError::MisalignedSaveData);
+            }
+
+            // SAFETY: nulidade foi verificada acima; validade/alinhamento/lifetime são pré-condições do chamador.
+            let pointer = unsafe { NonNull::new_unchecked(pointer.cast::<c_void>()) };
+            Ok(Self {
+                pointer,
+                _exclusive_borrow: PhantomData,
+            })
+        }
     }
 
     /// Tabela de funções fornecida pelo runtime host que compila o código de Platinum.
@@ -314,23 +351,22 @@ pub mod native_ffi {
     }
 
     impl<'a> NativeSizeContestPartyApi<'a> {
-        /// Resolve a Party com a função original `SaveData_GetParty`.
+        /// Resolve a Party usando a função `SaveData_GetParty` fornecida.
         ///
         /// # Safety
         ///
-        /// `save_data` deve ser uma referência exclusiva a um `SaveData`
-        /// válido e alinhado da revisão upstream fixada. A estrutura deve
-        /// permanecer viva e não ser acessada concorrentemente de forma
-        /// incompatível durante `'a`. Todas as funções devem apontar para
-        /// rotinas C com as assinaturas declaradas, permanecer executáveis
-        /// durante `'a` e respeitar os contratos do jogo.
+        /// O ponteiro encapsulado em `save_data` deve ser aceito pela função
+        /// `save_data_get_party` fornecida. Ao usar o símbolo original de
+        /// Platinum, ele deve apontar para um `SaveData` real, vivo, alinhado
+        /// e exclusivo, com o layout da revisão upstream fixada. Todas as
+        /// funções devem corresponder às assinaturas C declaradas, permanecer
+        /// executáveis durante `'a` e respeitar os contratos do jogo.
         pub unsafe fn from_save_data(
-            save_data: &'a mut SaveDataOpaque,
+            save_data: SaveDataRef<'a>,
             functions: SizeContestNativeFunctions,
         ) -> Result<Self, NativePartyApiError> {
-            let save_data = NonNull::from(save_data).cast::<c_void>();
-            // SAFETY: o chamador garante que a referência opaca representa um SaveData real e que a função corresponde ao ABI C fixado.
-            let party = unsafe { (functions.save_data_get_party)(save_data.as_ptr()) };
+            // SAFETY: a validade e a exclusividade do ponteiro foram garantidas na criação de SaveDataRef e são mantidas durante 'a.
+            let party = unsafe { (functions.save_data_get_party)(save_data.pointer.as_ptr()) };
             let party = NonNull::new(party).ok_or(NativePartyApiError::NullParty)?;
 
             Ok(Self {
@@ -413,6 +449,10 @@ pub mod native_ffi {
 /// Erros detectáveis pela ponte ABI nativa da Party.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativePartyApiError {
+    /// O runtime não forneceu um ponteiro SaveData.
+    NullSaveData,
+    /// O ponteiro SaveData não está alinhado a quatro bytes.
+    MisalignedSaveData,
     /// SaveData_GetParty retornou um ponteiro nulo.
     NullParty,
     /// A estrutura Party possui contagem/capacidade impossível para Platinum.
