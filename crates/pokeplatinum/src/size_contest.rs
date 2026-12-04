@@ -158,7 +158,8 @@ pub fn calc_multiplier_from_size_factor(size_factor: u16) -> u64 {
     let divisor = u64::from(interval.divisor);
     let start = u64::from(interval.interval_start);
 
-    base + (u64::from(size_factor) - start) / divisor
+    let offset = u64::from(size_factor).wrapping_sub(start);
+    base.wrapping_add(offset / divisor)
 }
 
 #[cfg(test)]
@@ -213,13 +214,29 @@ mod tests {
     fn interval_switches_at_each_declared_boundary() {
         assert_eq!(approximate_interval_index(0), 0);
 
-        for index in 1..NORMAL_APPROX_INTERVALS.len() {
+        for index in 1..NORMAL_APPROX_INTERVALS.len() - 2 {
             let boundary = NORMAL_APPROX_INTERVALS[index].interval_start;
             assert_eq!(approximate_interval_index(boundary - 1), index - 1);
             assert_eq!(approximate_interval_index(boundary), index);
         }
 
+        let wrap_boundary = NORMAL_APPROX_INTERVALS[NORMAL_APPROX_INTERVALS.len() - 2]
+            .interval_start;
+        let final_boundary = NORMAL_APPROX_INTERVALS[NORMAL_APPROX_INTERVALS.len() - 1]
+            .interval_start;
+        assert_eq!(approximate_interval_index(wrap_boundary - 1), 13);
+        assert_eq!(approximate_interval_index(wrap_boundary), 15);
+        assert_eq!(approximate_interval_index(final_boundary - 1), 15);
+        assert_eq!(approximate_interval_index(final_boundary), 15);
         assert_eq!(approximate_interval_index(u16::MAX), 15);
+    }
+
+    #[test]
+    fn preserves_unsigned_wraparound_at_the_penultimate_boundary() {
+        assert_eq!(calc_multiplier_from_size_factor(65_410), 1_600);
+        assert_eq!(calc_multiplier_from_size_factor(65_411), 1_601);
+        assert_eq!(calc_multiplier_from_size_factor(65_509), 1_699);
+        assert_eq!(calc_multiplier_from_size_factor(65_510), 1_700);
     }
 
     #[test]
