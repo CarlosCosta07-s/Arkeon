@@ -7,6 +7,9 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::io::{Read, Seek};
+
+use arkeon_cartridge::{NarcArchive, NarcError, NitroFs, NitroFsError};
 
 /// Tamanho, em bytes, de um elemento `int` na tabela upstream do Nintendo DS.
 pub const POKEDEX_HEIGHT_ENTRY_SIZE: usize = 4;
@@ -50,6 +53,136 @@ impl Display for PokedexHeightTableError {
 }
 
 impl Error for PokedexHeightTableError {}
+
+
+/// Erros ao localizar o NARC de alturas no NitroFS e extrair seu membro zero.
+#[derive(Debug)]
+pub enum PokedexHeightResourceError {
+    /// A leitura do cartucho/NitroFS falhou.
+    NitroFs(NitroFsError),
+    /// O caminho do NARC não está presente no NitroFS.
+    ArchiveNotFound(String),
+    /// O contêiner NARC está estruturalmente inválido.
+    Narc(NarcError),
+    /// O NARC não possui o membro zero usado pela tabela de alturas.
+    MissingHeightMemberZero,
+    /// O membro zero não corresponde a uma tabela válida de inteiros de 32 bits.
+    HeightTable(PokedexHeightTableError),
+    /// Não foi possível reservar memória para manter o membro zero vivo.
+    AllocationFailed(usize),
+}
+
+impl Display for PokedexHeightResourceError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NitroFs(error) => write!(formatter, "falha ao ler NARC da Pokédex: {error}"),
+            Self::ArchiveNotFound(path) => {
+                write!(formatter, "NARC da Pokédex não encontrado no NitroFS: {path}")
+            }
+            Self::Narc(error) => write!(formatter, "NARC da Pokédex inválido: {error}"),
+            Self::MissingHeightMemberZero => {
+                formatter.write_str("NARC da Pokédex não contém o membro zero de alturas")
+            }
+            Self::HeightTable(error) => {
+                write!(formatter, "membro zero de alturas inválido: {error}")
+            }
+            Self::AllocationFailed(size) => {
+                write!(formatter, "não foi possível reservar {size} bytes para alturas")
+            }
+        }
+    }
+}
+
+impl Error for PokedexHeightResourceError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::NitroFs(error) => Some(error),
+            Self::Narc(error) => Some(error),
+            Self::HeightTable(error) => Some(error),
+            Self::ArchiveNotFound(_)
+            | Self::MissingHeightMemberZero
+            | Self::AllocationFailed(_) => None,
+        }
+    }
+}
+
+impl From<NitroFsError> for PokedexHeightResourceError {
+    fn from(error: NitroFsError) -> Self {
+        Self::NitroFs(error)
+    }
+}
+
+impl From<NarcError> for PokedexHeightResourceError {
+    fn from(error: NarcError) -> Self {
+        Self::Narc(error)
+    }
+}
+
+impl From<PokedexHeightTableError> for PokedexHeightResourceError {
+    fn from(error: PokedexHeightTableError) -> Self {
+        Self::HeightTable(error)
+    }
+}
+
+/// Dados proprietários do membro zero do NARC de alturas da Pokédex.
+///
+/// O tipo mantém os bytes extraídos vivos depois que NitroFS fecha a leitura
+/// do arquivo; `view` cria a visualização validada sem nova alocação.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PokedexHeightData {
+    member_zero: Vec<u8>,
+}
+
+impl PokedexHeightData {
+    /// Abre o NARC pelo caminho NitroFS e extrai o membro zero de alturas.
+    ///
+    /// Para a configuração padrão de Platinum use
+    /// `POKEDEX_DATA_NARC_PATH`; quando o jogo tiver selecionado a variante
+    /// de Giratina, use `POKEDEX_GIRATINA_DATA_NARC_PATH`.
+    pub fn from_nitrofs<R: Read + Seek>(
+        nitrofs: &mut NitroFs<R>,
+        narc_path: &str,
+    ) -> Result<Self, PokedexHeightResourceError> {
+        let archive_bytes = nitrofs
+            .read_file(narc_path)?
+            .ok_or_else(|| PokedexHeightResourceError::ArchiveNotFound(narc_path.to_owned()))?;
+        Self::from_narc_bytes(&archive_bytes)
+    }
+
+    /// Extrai e valida o membro zero de um NARC já lido.
+    pub fn from_narc_bytes(
+        narc_bytes: &[u8],
+    ) -> Result<Self, PokedexHeightResourceError> {
+        let archive = NarcArchive::parse(narc_bytes)?;
+        let member = archive
+            .member(0)
+            .ok_or(PokedexHeightResourceError::MissingHeightMemberZero)?;
+        PokedexHeightTableView::new(member)?;
+
+        let mut member_zero = Vec::new();
+        member_zero
+            .try_reserve_exact(member.len())
+            .map_err(|_| PokedexHeightResourceError::AllocationFailed(member.len()))?;
+        member_zero.extend_from_slice(member);
+
+        Ok(Self { member_zero })
+    }
+
+    /// Retorna uma visualização somente leitura da tabela já validada.
+    #[must_use]
+    pub fn view(&self) -> PokedexHeightTableView<'_> {
+        PokedexHeightTableView {
+            bytes: &self.member_zero,
+            entry_count: self.member_zero.len() / POKEDEX_HEIGHT_ENTRY_SIZE,
+        }
+    }
+
+    /// Retorna os bytes do membro zero para APIs que recebem o payload Nitro bruto.
+    #[must_use]
+    pub fn member_zero(&self) -> &[u8] {
+        &self.member_zero
+    }
+}
 
 /// Visualização somente leitura do membro 0 da tabela de alturas da Pokédex.
 #[derive(Debug, Clone, Copy)]
@@ -121,8 +254,92 @@ mod tests {
             .collect()
     }
 
+    fn synthetic_narc(members: &[&[u8]]) -> Vec<u8> {
+        let image_size: usize = members.iter().map(|member| member.len()).sum();
+        let fat_size = 12 + members.len() * 8;
+        let image_chunk_size = 8 + image_size;
+        let file_size = 0x10 + fat_size + image_chunk_size;
+        let mut bytes = Vec::with_capacity(file_size);
+
+        bytes.extend_from_slice(b"NARC");
+        bytes.extend_from_slice(&0xFFFE_u16.to_le_bytes());
+        bytes.extend_from_slice(&0x0100_u16.to_le_bytes());
+        bytes.extend_from_slice(&(file_size as u32).to_le_bytes());
+        bytes.extend_from_slice(&0x10_u16.to_le_bytes());
+        bytes.extend_from_slice(&2_u16.to_le_bytes());
+
+        bytes.extend_from_slice(b"BTAF");
+        bytes.extend_from_slice(&(fat_size as u32).to_le_bytes());
+        bytes.extend_from_slice(&(members.len() as u16).to_le_bytes());
+        bytes.extend_from_slice(&0_u16.to_le_bytes());
+
+        let mut offset = 0_u32;
+        for member in members {
+            let end = offset + member.len() as u32;
+            bytes.extend_from_slice(&offset.to_le_bytes());
+            bytes.extend_from_slice(&end.to_le_bytes());
+            offset = end;
+        }
+
+        bytes.extend_from_slice(b"GMIF");
+        bytes.extend_from_slice(&(image_chunk_size as u32).to_le_bytes());
+        for member in members {
+            bytes.extend_from_slice(member);
+        }
+        bytes
+    }
+
     #[test]
-    fn reads_height_by_species_id_as_little_endian_u32() {
+    fn reads_height_by_species_id_as_little_endian_u32() {    #[test]
+    fn extracts_height_member_zero_from_narc_without_changing_species_indexing() {
+        use super::{PokedexHeightData, PokedexHeightResourceError};
+
+        let height_member = encode_heights(&[0, 7, 12, 17, 25]);
+        let narc = synthetic_narc(&[&height_member, b"other pokedex data"]);
+        let data = PokedexHeightData::from_narc_bytes(&narc).expect("NARC válido");
+        let table = data.view();
+
+        assert_eq!(table.entry_count(), 5);
+        assert_eq!(table.height_for_species(3), Ok(17));
+        assert_eq!(table.height_for_species(4), Ok(25));
+        assert_eq!(data.member_zero(), height_member);
+    }
+
+    #[test]
+    fn rejects_narc_without_height_member_zero() {
+        use super::{PokedexHeightData, PokedexHeightResourceError};
+
+        let narc = synthetic_narc(&[]);
+        assert!(matches!(
+            PokedexHeightData::from_narc_bytes(&narc),
+            Err(PokedexHeightResourceError::MissingHeightMemberZero)
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_narc_before_accessing_height_member() {
+        use super::{PokedexHeightData, PokedexHeightResourceError};
+
+        assert!(matches!(
+            PokedexHeightData::from_narc_bytes(b"not a NARC"),
+            Err(PokedexHeightResourceError::Narc(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_height_member_inside_valid_narc() {
+        use super::{PokedexHeightData, PokedexHeightResourceError};
+
+        let narc = synthetic_narc(&[&[0x01, 0x02, 0x03]]);
+        assert!(matches!(
+            PokedexHeightData::from_narc_bytes(&narc),
+            Err(PokedexHeightResourceError::HeightTable(
+                PokedexHeightTableError::MisalignedLength { actual_bytes: 3 }
+            ))
+        ));
+    }
+
+
         let member = encode_heights(&[0, 7, 12, 17, 25]);
         let table = PokedexHeightTableView::new(&member).expect("membro alinhado");
 
