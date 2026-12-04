@@ -36,6 +36,15 @@ typedef struct { uint32_t opaque[4]; } NNSG2dRenderSurface;
 typedef struct { uint32_t opaque[4]; } NNSG2dViewRect;
 typedef struct { uint32_t opaque[4]; } NNSG2dOamManagerInstance;
 
+/* NitroSystem g2d value type returned by sprite query APIs. */
+typedef struct NNSG2dSVec2 {
+    int16_t x;
+    int16_t y;
+} NNSG2dSVec2;
+
+/* Used only as a pointer in the sprite API declarations. */
+typedef struct NNSG2dImageAttr NNSG2dImageAttr;
+
 /* Opaque resource handles used by declarations in resource_collection.h.
  * Only the integer handles are complete values in this probe; 3D resources
  * are pointer-only declarations here. */
