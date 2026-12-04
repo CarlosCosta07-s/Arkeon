@@ -1,6 +1,11 @@
 #ifndef ARKEON_POKEPLATINUM_FIELD_SYSTEM_LAYOUT_SHIM_H
 #define ARKEON_POKEPLATINUM_FIELD_SYSTEM_LAYOUT_SHIM_H
 
+/* Also satisfy the exact guard used by the pinned upstream header. */
+#ifndef POKEPLATINUM_FIELD_SYSTEM_STRUCT_H
+#define POKEPLATINUM_FIELD_SYSTEM_STRUCT_H
+#endif
+
 /*
  * SaveTable size-probe include shim.
  *
