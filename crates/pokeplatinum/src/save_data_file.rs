@@ -10,7 +10,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::{
     ExtraSaveMirrorKeyState, SaveBlockFooter, SaveBlockFooterError, SaveDataBlockRegion,
-    SaveDataPageMap, crc16_ccitt, save_data_layout,
+    SaveDataPageMap, crc16_ccitt, read_u32_le, save_data_layout,
 };
 
 /// Qual cópia do bloco foi escolhida pelo SaveData_LoadCheck original.
@@ -2264,9 +2264,8 @@ mod tests {
         let backup = vec![0_u8; primary.len()];
         let keys = initial_mirror_key_state(0x1111_2222, 0x3333_4444, 1);
 
-        let loaded =
-            load_save_extra_mirror_copies(&primary, &backup, payload_size, 2, keys)
-                .expect("seleção mirror primária");
+        let loaded = load_save_extra_mirror_copies(&primary, &backup, payload_size, 2, keys)
+            .expect("seleção mirror primária");
 
         assert_eq!(loaded.report.result, SaveExtraLoadResult::Ok);
         assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Primary));
@@ -2288,9 +2287,8 @@ mod tests {
         let backup = mirror_copy(0xAAAA_BBBB, payload_size, 3, 4);
         let keys = initial_mirror_key_state(0xAAAA_BBBB, 0xCCCC_DDDD, 0);
 
-        let loaded =
-            load_save_extra_mirror_copies(&primary, &backup, payload_size, 3, keys)
-                .expect("seleção mirror backup");
+        let loaded = load_save_extra_mirror_copies(&primary, &backup, payload_size, 3, keys)
+            .expect("seleção mirror backup");
 
         assert_eq!(loaded.report.result, SaveExtraLoadResult::Ok);
         assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Backup));
@@ -2308,9 +2306,8 @@ mod tests {
         let backup = mirror_copy(0x0506_0708, payload_size, 1, 99);
         let keys = initial_mirror_key_state(0x0102_0304, 0x0506_0708, 0);
 
-        let loaded =
-            load_save_extra_mirror_copies(&primary, &backup, payload_size, 1, keys)
-                .expect("seleção pela chave corrente");
+        let loaded = load_save_extra_mirror_copies(&primary, &backup, payload_size, 1, keys)
+            .expect("seleção pela chave corrente");
 
         assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Primary));
         assert!(!loaded.report.is_old);
@@ -2324,9 +2321,8 @@ mod tests {
         let backup = mirror_copy(0x2222_0000, payload_size, 4, 1);
         let keys = initial_mirror_key_state(0x3333_0000, 0x2222_0000, 0);
 
-        let loaded =
-            load_save_extra_mirror_copies(&primary, &backup, payload_size, 4, keys)
-                .expect("recuperação da chave anterior no backup");
+        let loaded = load_save_extra_mirror_copies(&primary, &backup, payload_size, 4, keys)
+            .expect("recuperação da chave anterior no backup");
 
         assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Backup));
         assert!(loaded.report.is_old);
@@ -2343,9 +2339,8 @@ mod tests {
         let backup = mirror_copy(0x5555_0000, payload_size, 5, 100);
         let keys = initial_mirror_key_state(0x6666_0000, 0x4444_0000, 1);
 
-        let loaded =
-            load_save_extra_mirror_copies(&primary, &backup, payload_size, 5, keys)
-                .expect("recuperação da chave anterior na primária");
+        let loaded = load_save_extra_mirror_copies(&primary, &backup, payload_size, 5, keys)
+            .expect("recuperação da chave anterior na primária");
 
         assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Primary));
         assert!(loaded.report.is_old);
@@ -2362,9 +2357,8 @@ mod tests {
         let backup = mirror_copy(0x2222_2222, payload_size, 1, 11);
         let keys = initial_mirror_key_state(0x3333_3333, 0x4444_4444, 0);
 
-        let loaded =
-            load_save_extra_mirror_copies(&primary, &backup, payload_size, 1, keys)
-                .expect("diagnóstico de chaves divergentes");
+        let loaded = load_save_extra_mirror_copies(&primary, &backup, payload_size, 1, keys)
+            .expect("diagnóstico de chaves divergentes");
 
         assert_eq!(loaded.report.result, SaveExtraLoadResult::Corrupt);
         assert_eq!(loaded.report.selected_copy, None);
@@ -2409,18 +2403,10 @@ mod tests {
         let required = (primary_start + entry_size).max(backup_start + entry_size);
         let original = vec![0xE7; required];
 
-        let staged = stage_save_extra_mirror_image(
-            &original,
-            block_id,
-            &payload,
-            19,
-            key_state,
-            extra_id,
-        )
-        .expect("estágio mirror");
-        let expected_key = 0x1234_5678_u32
-            .wrapping_mul(1_812_433_253)
-            .wrapping_add(1);
+        let staged =
+            stage_save_extra_mirror_image(&original, block_id, &payload, 19, key_state, extra_id)
+                .expect("estágio mirror");
+        let expected_key = 0x1234_5678_u32.wrapping_mul(1_812_433_253).wrapping_add(1);
 
         assert_eq!(staged.new_key, expected_key);
         assert_eq!(staged.target_copy, SaveCopyId::Backup);
@@ -2459,15 +2445,9 @@ mod tests {
         let required = (primary_start + entry_size).max(backup_start + entry_size);
         let original = vec![0xD4; required];
 
-        let staged = stage_save_extra_mirror_image(
-            &original,
-            block_id,
-            &payload,
-            u32::MAX,
-            key_state,
-            3,
-        )
-        .expect("estágio mirror na primária");
+        let staged =
+            stage_save_extra_mirror_image(&original, block_id, &payload, u32::MAX, key_state, 3)
+                .expect("estágio mirror na primária");
 
         assert_eq!(staged.target_copy, SaveCopyId::Primary);
         assert_eq!(staged.footer.save_counter, 0);
