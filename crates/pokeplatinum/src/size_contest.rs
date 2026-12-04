@@ -2186,12 +2186,41 @@ mod tests {
             pokedex_height_member_zero[height_offset..height_offset + 4]
                 .copy_from_slice(&17_u32.to_le_bytes());
 
-            let evaluation = super::evaluate_native_size_contest_for_party_slot(
-                &mut native_api,
-                0,
-                &pokedex_height_member_zero,
-            )
-            .expect("Party, VarsFlags e tabela de alturas conectados");
+            let member_size = pokedex_height_member_zero.len();
+            let fat_size = 20_u32;
+            let gmif_size = 8_u32 + u32::try_from(member_size).expect("membro cabe em u32");
+            let narc_size = 0x10_u32 + fat_size + gmif_size;
+            let mut pokedex_narc = Vec::with_capacity(narc_size as usize);
+            pokedex_narc.extend_from_slice(b"NARC");
+            pokedex_narc.extend_from_slice(&0xFFFE_u16.to_le_bytes());
+            pokedex_narc.extend_from_slice(&0x0100_u16.to_le_bytes());
+            pokedex_narc.extend_from_slice(&narc_size.to_le_bytes());
+            pokedex_narc.extend_from_slice(&0x10_u16.to_le_bytes());
+            pokedex_narc.extend_from_slice(&2_u16.to_le_bytes());
+            pokedex_narc.extend_from_slice(b"BTAF");
+            pokedex_narc.extend_from_slice(&fat_size.to_le_bytes());
+            pokedex_narc.extend_from_slice(&1_u16.to_le_bytes());
+            pokedex_narc.extend_from_slice(&0_u16.to_le_bytes());
+            pokedex_narc.extend_from_slice(&0_u32.to_le_bytes());
+            pokedex_narc.extend_from_slice(
+                &u32::try_from(member_size)
+                    .expect("membro cabe em u32")
+                    .to_le_bytes(),
+            );
+            pokedex_narc.extend_from_slice(b"GMIF");
+            pokedex_narc.extend_from_slice(&gmif_size.to_le_bytes());
+            pokedex_narc.extend_from_slice(&pokedex_height_member_zero);
+            let pokedex_height_data =
+                crate::pokedex_height::PokedexHeightData::from_narc_bytes(&pokedex_narc)
+                    .expect("NARC da Pokédex sintético e válido");
+
+            let evaluation =
+                super::evaluate_native_size_contest_for_party_slot_with_pokedex_data(
+                    &mut native_api,
+                    0,
+                    &pokedex_height_data,
+                )
+                .expect("Party, VarsFlags e NARC da Pokédex conectados");
             assert_eq!(evaluation.record_size_factor, 0x4321);
             assert_eq!(
                 evaluation.candidate_size_factor,
