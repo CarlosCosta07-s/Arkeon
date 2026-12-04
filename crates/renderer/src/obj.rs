@@ -14,7 +14,7 @@
 //! - prioridade 0-3: menor número vence; em empate vence a menor posição na OAM.
 //!
 //! Não implementado e rejeitado com erro explícito: modos semitransparente,
-//! janela de OBJ, bitmap OBJ e mosaico. Sprites desabilitados são ignorados.
+//! janela de OBJ e bitmap OBJ. O mosaico de OBJ usa a grade global da tela.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -65,6 +65,8 @@ pub struct ObjAttributes {
     pub vflip: bool,
     /// Se o sprite está desabilitado.
     pub disabled: bool,
+    /// Se attr0 habilita o mosaico para este sprite.
+    pub mosaic: bool,
     /// Se o sprite usa a matriz afim armazenada na OAM.
     pub affine: bool,
     /// Se a caixa de saída dobra de largura e altura.
@@ -84,8 +86,6 @@ pub enum ObjError {
     BadAffineIndex(u8),
     /// Modo de sprite ainda não suportado (semitransparente, janela, bitmap).
     ModeUnsupported(usize),
-    /// Mosaico ainda não suportado.
-    MosaicUnsupported(usize),
     /// O sprite referencia tiles fora do buffer.
     TileOutOfRange(usize),
     /// Granularidade de mapeamento 1D inválida.
@@ -105,7 +105,6 @@ impl Display for ObjError {
                 write!(formatter, "índice de matriz OBJ afim fora da faixa: {i}")
             }
             Self::ModeUnsupported(i) => write!(formatter, "sprite {i}: modo não suportado"),
-            Self::MosaicUnsupported(i) => write!(formatter, "sprite {i}: mosaico não suportado"),
             Self::TileOutOfRange(i) => write!(formatter, "sprite {i}: tile fora do buffer"),
             Self::BadBoundary(b) => write!(formatter, "granularidade 1D inválida: {b}"),
             Self::OutputSizeOverflow => {
@@ -136,9 +135,6 @@ pub fn decode(index: usize, attr0: u16, attr1: u16, attr2: u16) -> Result<ObjAtt
     if !disabled {
         if mode != 0 {
             return Err(ObjError::ModeUnsupported(index));
-        }
-        if mosaic {
-            return Err(ObjError::MosaicUnsupported(index));
         }
     }
     let (width, height) = match (shape, size) {
@@ -174,6 +170,7 @@ pub fn decode(index: usize, attr0: u16, attr1: u16, attr2: u16) -> Result<ObjAtt
         hflip: !affine && attr1 & 0x1000 != 0,
         vflip: !affine && attr1 & 0x2000 != 0,
         disabled,
+        mosaic,
         affine,
         double_size: affine && disable_or_double,
         affine_index: if affine {
@@ -337,12 +334,25 @@ impl<'a> ObjLayer<'a> {
         })
     }
 
-    /// Renderiza `width` x `height` pixels, resolvendo a prioridade entre sprites.
+    /// Renderiza `width` x `height` pixels sem ampliar blocos de mosaico (tamanho 1x1).
     ///
-    /// OBJ afim lê PA/PB/PC/PD do bloco de parâmetros OAM selecionado por
-    /// attr1[13:9]. O inverse-map amostra a imagem ao redor do seu centro;
-    /// com double-size a caixa de destino dobra sem mover esse centro.
+    /// Para OBJ com attr0 bit 12 ativo, use `render_with_mosaic` com o tamanho
+    /// configurado no byte alto de MOSAIC.
     pub fn render(&self, width: u32, height: u32) -> Result<Vec<ObjPixel>, ObjError> {
+        self.render_with_mosaic(width, height, crate::mosaic::MosaicSize::one())
+    }
+
+    /// Renderiza OBJ aplicando a grade de mosaico global a sprites com attr0 bit 12.
+    ///
+    /// A fase é calculada pelas coordenadas finais da tela, não pela origem de
+    /// cada sprite. Se a origem da célula estiver antes da caixa do OBJ, a
+    /// amostra é limitada à primeira coluna/linha da própria caixa.
+    pub fn render_with_mosaic(
+        &self,
+        width: u32,
+        height: u32,
+        mosaic: crate::mosaic::MosaicSize,
+    ) -> Result<Vec<ObjPixel>, ObjError> {
         let pixel_count = usize::try_from(width)
             .ok()
             .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
@@ -396,9 +406,30 @@ impl<'a> ObjLayer<'a> {
                         continue;
                     }
 
+                    let sample_canvas_x = if sprite.mosaic {
+                        let phase = screen_x as u32 % u32::from(mosaic.horizontal());
+                        if canvas_x < phase {
+                            0
+                        } else {
+                            canvas_x - phase
+                        }
+                    } else {
+                        canvas_x
+                    };
+                    let sample_canvas_y = if sprite.mosaic {
+                        let phase = line % u32::from(mosaic.vertical());
+                        if canvas_y < phase {
+                            0
+                        } else {
+                            canvas_y - phase
+                        }
+                    } else {
+                        canvas_y
+                    };
+
                     let (source_x, source_y) = if let Some(matrix) = matrix {
-                        let dx = canvas_x as i32 - (canvas_width / 2) as i32;
-                        let dy = canvas_y as i32 - (canvas_height / 2) as i32;
+                        let dx = sample_canvas_x as i32 - (canvas_width / 2) as i32;
+                        let dy = sample_canvas_y as i32 - (canvas_height / 2) as i32;
                         let tx = affine_floor_8(
                             i64::from(matrix.pa) * i64::from(dx)
                                 + i64::from(matrix.pb) * i64::from(dy),
@@ -416,7 +447,7 @@ impl<'a> ObjLayer<'a> {
                         }
                         (tx as u32, ty as u32)
                     } else {
-                        (canvas_x, canvas_y)
+                        (sample_canvas_x, sample_canvas_y)
                     };
 
                     let color = self.sprite_pixel(index, &sprite, source_x, source_y)?;
@@ -510,8 +541,43 @@ mod tests {
         let doubled = decode(1, 0x0300, 0, 0).unwrap();
         assert!(doubled.affine && doubled.double_size);
         assert_eq!(decode(2, 0x0400, 0, 0), Err(ObjError::ModeUnsupported(2)));
-        assert_eq!(decode(3, 0x1000, 0, 0), Err(ObjError::MosaicUnsupported(3)));
+        assert!(decode(3, 0x1000, 0, 0).unwrap().mosaic);
         assert!(decode(4, 0x0200 | 0x0400 | 0x1000, 0, 0).unwrap().disabled);
+    }
+
+    #[test]
+    fn obj_mosaic_uses_screen_grid_phase_and_clamps_to_the_sprite_origin() {
+        use crate::mosaic::MosaicSize;
+
+        // An 8x8 4bpp sprite at x=1. Tile row 0 contains 1..8.
+        let oam = oam_with(&[(0, 0x1000, 1, 0)]);
+        let mut tiles = vec![0_u8; 32];
+        for x in 0..8 {
+            let value = x + 1;
+            let byte = x / 2;
+            if x % 2 == 0 {
+                tiles[byte] = value;
+            } else {
+                tiles[byte] |= value << 4;
+            }
+        }
+        let layer = ObjLayer::new(&oam, &tiles, ObjMapping::TwoDimensional).unwrap();
+        let out = layer
+            .render_with_mosaic(16, 8, MosaicSize::new(2, 4).unwrap())
+            .unwrap();
+
+        // The global grid starts at screen x=0, before the sprite at x=1.
+        // It clamps the sample to sprite column 0, then repeats screen
+        // columns 2/3 from sprite column 1, 4/5 from column 3, etc.
+        assert_eq!(out[1].pixel.index, 1);
+        assert_eq!(out[2].pixel.index, 2);
+        assert_eq!(out[3].pixel.index, 2);
+        assert_eq!(out[4].pixel.index, 4);
+        assert_eq!(out[5].pixel.index, 4);
+        // Global vertical period is four: rows 0..3 share source row 0.
+        assert_eq!(out[2 * 16 + 2].pixel.index, 2);
+        assert_eq!(out[3 * 16 + 2].pixel.index, 2);
+        assert_eq!(out[4 * 16 + 2].pixel.index, 2);
     }
 
     #[test]
