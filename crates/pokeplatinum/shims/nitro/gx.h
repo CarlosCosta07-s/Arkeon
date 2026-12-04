@@ -7,6 +7,9 @@
  */
 #include <stdint.h>
 
+/* NitroSDK GXcommon.h defines GXRgb as u16. */
+typedef uint16_t GXRgb;
+
 /* Nintendo DS GX plane-mask values from the NitroSDK GX_g2.h contract. */
 #define GX_BLEND_PLANEMASK_NONE 0x0000
 #define GX_BLEND_PLANEMASK_BG0  0x0001
