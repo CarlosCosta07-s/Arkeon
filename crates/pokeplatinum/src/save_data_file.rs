@@ -138,7 +138,9 @@ impl ReconstructedSaveData {
         let bytes = body.get_mut(start..end)?;
 
         let result = update(bytes);
-        *checksum_slot = crc16_ccitt(bytes);
+        let checksum = crc16_ccitt(bytes);
+        *checksum_slot = checksum;
+        self.pages[index].checksum = checksum;
         Some(result)
     }
 }
@@ -671,17 +673,20 @@ pub fn load_save_copies(
         body[start..end].copy_from_slice(&copy_bytes[start..end]);
     }
 
-    let mut page_checksums = Vec::with_capacity(map.pages.len());
-    for page in &map.pages {
+    let mut pages = map.pages.clone();
+    let mut page_checksums = Vec::with_capacity(pages.len());
+    for page in &mut pages {
         let start = page.location as usize;
         let end = start + page.size as usize;
-        page_checksums.push(crc16_ccitt(&body[start..end]));
+        let checksum = crc16_ccitt(&body[start..end]);
+        page.checksum = checksum;
+        page_checksums.push(checksum);
     }
 
     Ok(ReconstructedSaveData {
         report,
         body: Some(body),
-        pages: map.pages.clone(),
+        pages,
         page_checksums: Some(page_checksums),
     })
 }
@@ -846,10 +851,12 @@ mod tests {
         let body = loaded.body.as_ref().expect("corpo reconstruído");
         let page = &body[..expected_len];
         assert_eq!(page[0], 0xA5);
+        let checksum = crc16_ccitt(page);
         assert_eq!(
             loaded.page_checksums.as_ref().expect("checksums")[0],
-            crc16_ccitt(page)
+            checksum
         );
+        assert_eq!(loaded.pages[0].checksum, checksum);
         assert!(loaded.with_page_mut(99, |_| ()).is_none());
     }
 
