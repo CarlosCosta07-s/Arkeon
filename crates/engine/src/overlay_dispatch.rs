@@ -759,7 +759,6 @@ impl OverlayFunctionManifest {
     }
 }
 
-
 const MAX_HOST_SYMBOL_INVENTORY_BYTES: usize = 16 * 1024 * 1024;
 const MAX_HOST_SYMBOL_INVENTORY_ENTRIES: usize = 262_144;
 
@@ -802,7 +801,10 @@ impl Display for OverlayHostSymbolTableError {
                 "inventário de símbolos do host excede o limite: {size} bytes"
             ),
             Self::InvalidRecord { line, reason } => {
-                write!(formatter, "inventário de símbolos na linha {line}: {reason}")
+                write!(
+                    formatter,
+                    "inventário de símbolos na linha {line}: {reason}"
+                )
             }
             Self::DuplicateSymbol { line, symbol } => write!(
                 formatter,
@@ -837,9 +839,7 @@ impl OverlayHostSymbolTable {
     /// satisfazem uma entrada de função nativa.
     pub fn parse_posix_nm(input: &str) -> Result<Self, OverlayHostSymbolTableError> {
         if input.len() > MAX_HOST_SYMBOL_INVENTORY_BYTES {
-            return Err(OverlayHostSymbolTableError::InventoryTooLarge {
-                size: input.len(),
-            });
+            return Err(OverlayHostSymbolTableError::InventoryTooLarge { size: input.len() });
         }
 
         let mut symbol_kinds = BTreeMap::new();
@@ -870,17 +870,14 @@ impl OverlayHostSymbolTable {
                 });
             }
 
-            if fields[2].is_empty()
-                || !fields[2].bytes().all(|byte| byte.is_ascii_hexdigit())
-            {
+            if fields[2].is_empty() || !fields[2].bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return Err(OverlayHostSymbolTableError::InvalidRecord {
                     line: line_number,
                     reason: "valor do símbolo deve ser hexadecimal",
                 });
             }
             if fields.len() == 4
-                && (fields[3].is_empty()
-                    || !fields[3].bytes().all(|byte| byte.is_ascii_hexdigit()))
+                && (fields[3].is_empty() || !fields[3].bytes().all(|byte| byte.is_ascii_hexdigit()))
             {
                 return Err(OverlayHostSymbolTableError::InvalidRecord {
                     line: line_number,
@@ -1007,7 +1004,6 @@ impl OverlayFunctionManifest {
         })
     }
 }
-
 
 fn parse_function_manifest_metadata<'a>(
     lines: &[&'a str],
@@ -1247,10 +1243,12 @@ mod manifest_tests {
         .expect("inventário com símbolo de dados");
         assert!(matches!(
             parsed.verify_host_symbols(&data_symbol),
-            Err(super::OverlayFunctionSymbolValidationError::HostSymbolIsNotText {
-                actual_kind: 'B',
-                ..
-            })
+            Err(
+                super::OverlayFunctionSymbolValidationError::HostSymbolIsNotText {
+                    actual_kind: 'B',
+                    ..
+                }
+            )
         ));
     }
 
@@ -1265,9 +1263,8 @@ mod manifest_tests {
             Err(super::OverlayHostSymbolTableError::DuplicateSymbol { .. })
         ));
 
-        let malformed = super::OverlayHostSymbolTable::parse_posix_nm(
-            "arkeon_overlay_alpha_init T not-hex 20",
-        );
+        let malformed =
+            super::OverlayHostSymbolTable::parse_posix_nm("arkeon_overlay_alpha_init T not-hex 20");
         assert!(matches!(
             malformed,
             Err(super::OverlayHostSymbolTableError::InvalidRecord { .. })
