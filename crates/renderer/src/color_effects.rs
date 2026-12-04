@@ -7,17 +7,29 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+/// Máscara do primeiro plano de fundo BG0.
 pub const TARGET_BG0: u8 = 1 << 0;
+/// Máscara do segundo plano de fundo BG1.
 pub const TARGET_BG1: u8 = 1 << 1;
+/// Máscara do terceiro plano de fundo BG2.
 pub const TARGET_BG2: u8 = 1 << 2;
+/// Máscara do quarto plano de fundo BG3.
 pub const TARGET_BG3: u8 = 1 << 3;
+/// Máscara dos objetos OBJ.
 pub const TARGET_OBJ: u8 = 1 << 4;
+/// Máscara da cor de fundo (backdrop).
 pub const TARGET_BACKDROP: u8 = 1 << 5;
 
 /// Erros ao construir uma configuração de efeito.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColorEffectError {
-    CoefficientOutOfRange { name: &'static str, value: u8 },
+    /// Um coeficiente EVA, EVB ou EVY excedeu o limite de hardware.
+    CoefficientOutOfRange {
+        /// Nome do coeficiente inválido.
+        name: &'static str,
+        /// Valor recebido.
+        value: u8,
+    },
 }
 
 impl Display for ColorEffectError {
@@ -35,10 +47,25 @@ impl Error for ColorEffectError {}
 /// Operação de cor suportada por este estágio do compositor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColorEffectMode {
+    /// Mantém a cor original.
     None,
-    AlphaBlend { eva: u8, evb: u8 },
-    Brighten { evy: u8 },
-    Darken { evy: u8 },
+    /// Mistura os dois alvos usando os coeficientes EVA e EVB.
+    AlphaBlend {
+        /// Peso do primeiro alvo, no intervalo 0..=16.
+        eva: u8,
+        /// Peso do segundo alvo, no intervalo 0..=16.
+        evb: u8,
+    },
+    /// Aproxima o primeiro alvo de branco.
+    Brighten {
+        /// Intensidade da operação, no intervalo 0..=16.
+        evy: u8,
+    },
+    /// Aproxima o primeiro alvo de preto.
+    Darken {
+        /// Intensidade da operação, no intervalo 0..=16.
+        evy: u8,
+    },
 }
 
 /// Configuração imutável de operação e máscaras de alvo.
@@ -75,6 +102,7 @@ impl ColorEffectConfig {
         })
     }
 
+    /// Retorna uma configuração que não altera as cores.
     #[must_use]
     pub const fn none() -> Self {
         Self {
@@ -84,16 +112,19 @@ impl ColorEffectConfig {
         }
     }
 
+    /// Retorna o modo de efeito configurado.
     #[must_use]
     pub const fn mode(self) -> ColorEffectMode {
         self.mode
     }
 
+    /// Retorna a máscara de alvos aos quais o efeito pode ser aplicado.
     #[must_use]
     pub const fn first_targets(self) -> u8 {
         self.first_targets
     }
 
+    /// Retorna a máscara de alvos elegíveis como segunda fonte da mistura.
     #[must_use]
     pub const fn second_targets(self) -> u8 {
         self.second_targets
