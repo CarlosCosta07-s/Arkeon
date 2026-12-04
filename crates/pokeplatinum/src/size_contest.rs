@@ -1575,10 +1575,13 @@ mod tests {
             party_get_pokemon_by_slot_index,
             pokemon_get_value,
         };
-        let mut save_data = 0_u32;
+        let mut save_data_storage = 0_u32;
         let save_data = unsafe {
-            &mut *std::ptr::from_mut(&mut save_data).cast::<super::native_ffi::SaveDataOpaque>()
-        };
+            super::native_ffi::SaveDataRef::from_raw(
+                std::ptr::from_mut(&mut save_data_storage).cast(),
+            )
+        }
+        .expect("ponteiro sentinela alinhado");
         let mut native_api =
             unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
                 .expect("Party nativa resolvida");
@@ -1628,7 +1631,7 @@ mod tests {
         use super::SizeContestPartyApi;
         use super::SizeContestPokemonField as Field;
         use super::native_ffi::{
-            NativeSizeContestPartyApi, SaveDataOpaque, SizeContestNativeFunctions,
+            NativeSizeContestPartyApi, SaveDataRef, SizeContestNativeFunctions,
         };
 
         static PARTY_LOOKUPS: AtomicUsize = AtomicUsize::new(0);
@@ -1658,9 +1661,11 @@ mod tests {
             party_get_pokemon_by_slot_index: party_lookup,
             pokemon_get_value,
         };
-        let mut save_data = 0_u32;
-        let save_data =
-            unsafe { &mut *std::ptr::from_mut(&mut save_data).cast::<SaveDataOpaque>() };
+        let mut save_data_storage = 0_u32;
+        let save_data = unsafe {
+            SaveDataRef::from_raw(std::ptr::from_mut(&mut save_data_storage).cast())
+        }
+        .expect("ponteiro sentinela alinhado");
         let mut native_api =
             unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
                 .expect("Party válida");
@@ -1687,7 +1692,7 @@ mod tests {
         use super::SizeContestPartyApi;
         use super::SizeContestPokemonField as Field;
         use super::native_ffi::{
-            NativeSizeContestPartyApi, SaveDataOpaque, SizeContestNativeFunctions,
+            NativeSizeContestPartyApi, SaveDataRef, SizeContestNativeFunctions,
         };
 
         static GET_VALUE_CALLS: AtomicUsize = AtomicUsize::new(0);
@@ -1717,9 +1722,11 @@ mod tests {
             party_get_pokemon_by_slot_index: party_lookup,
             pokemon_get_value,
         };
-        let mut save_data = 0_u32;
-        let save_data =
-            unsafe { &mut *std::ptr::from_mut(&mut save_data).cast::<SaveDataOpaque>() };
+        let mut save_data_storage = 0_u32;
+        let save_data = unsafe {
+            SaveDataRef::from_raw(std::ptr::from_mut(&mut save_data_storage).cast())
+        }
+        .expect("ponteiro sentinela alinhado");
         let mut native_api =
             unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) }
                 .expect("Party válida");
@@ -1730,6 +1737,25 @@ mod tests {
             Err(NativePartyApiError::NullPokemon { slot: 0 })
         );
         assert_eq!(GET_VALUE_CALLS.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn save_data_ref_rejects_null_and_misaligned_pointers() {
+        use super::NativePartyApiError;
+        use super::native_ffi::{SaveDataOpaque, SaveDataRef};
+
+        assert!(matches!(
+            unsafe { SaveDataRef::from_raw(std::ptr::null_mut()) },
+            Err(NativePartyApiError::NullSaveData)
+        ));
+
+        let mut storage = [0_u8; 8];
+        let misaligned = storage.as_mut_ptr().wrapping_add(1).cast::<SaveDataOpaque>();
+        assert!(matches!(
+            unsafe { SaveDataRef::from_raw(misaligned) },
+            Err(NativePartyApiError::MisalignedSaveData)
+        ));
     }
 
     #[test]
@@ -1764,10 +1790,13 @@ mod tests {
             pokemon_get_value: unused_value,
         };
 
-        let mut save_data = 0_u32;
+        let mut save_data_storage = 0_u32;
         let save_data = unsafe {
-            &mut *std::ptr::from_mut(&mut save_data).cast::<super::native_ffi::SaveDataOpaque>()
-        };
+            super::native_ffi::SaveDataRef::from_raw(
+                std::ptr::from_mut(&mut save_data_storage).cast(),
+            )
+        }
+        .expect("ponteiro sentinela alinhado");
         assert!(matches!(
             unsafe { NativeSizeContestPartyApi::from_save_data(save_data, functions) },
             Err(NativePartyApiError::NullParty)
