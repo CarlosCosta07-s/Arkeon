@@ -3,11 +3,14 @@
 //! A preparação resolve todas as notas e reserva os buffers antes do callback.
 //! Durante a reprodução, os eventos são ativados no frame inicial, recebem
 //! key-off no frame final calculado pelo mapa de tempo e são somados pelo mixer.
-//! A arbitragem dos 16 canais físicos e o dispositivo de áudio continuam sendo
-//! serviços separados desta camada host.
+//! O player arbitra 16 canais físicos como o streaming player da referência;
+//! o dispositivo de áudio continua sendo um serviço separado desta camada host.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+
+/// Quantidade de canais de voz físicos do Nintendo DS.
+pub const SDAT_HARDWARE_CHANNEL_COUNT: usize = 16;
 
 use crate::{
     PcmAdsrEnvelope, SdatAdsrError, SdatAudioVoice, SdatMixParameters, SdatMixerError,
@@ -188,15 +191,18 @@ struct ScheduledVoice<'a> {
 #[derive(Debug, Clone, Copy)]
 struct ActiveVoice {
     handle: SdatVoiceHandle,
+    channel_index: u8,
     off_frame: u64,
     stop_on_off: bool,
+    key_off_sent: bool,
 }
 
 /// Player host de uma sequência resolvida do SDAT, com clock absoluto em frames.
 ///
-/// As notas são preparadas na mesma ordem da linha do tempo SSEQ. Antes de
-/// qualquer renderização, o player reserva a capacidade necessária para todas
-/// as vozes; ativar uma nota não precisa aumentar os vetores internos.
+/// As notas são preparadas na mesma ordem da linha do tempo SSEQ. O player
+/// mantém exatamente 16 slots físicos, usa o primeiro slot livre e descarta
+/// o note-on quando todos estão ocupados. Os slots permanecem reservados
+/// durante a cauda ADSR e são liberados quando o mixer encerra a voz.
 ///
 /// O ganho de nota acompanha o perfil observado no Eidos:
 /// sequência × volume da trilha × expression × velocity, cada fator dividido
@@ -208,6 +214,8 @@ pub struct SdatSequencePlayer<'a> {
     scheduled: Vec<ScheduledVoice<'a>>,
     next_note: usize,
     active: Vec<ActiveVoice>,
+    channels: [Option<SdatVoiceHandle>; SDAT_HARDWARE_CHANNEL_COUNT],
+    voice_overflows: u32,
     mixer: SdatStereoMixer<'a>,
     output_sample_rate: u32,
     current_frame: u64,
@@ -362,16 +370,18 @@ impl<'a> SdatSequencePlayer<'a> {
         }
 
         let mut mixer = SdatStereoMixer::new();
-        mixer.reserve_additional_voices(scheduled.len())?;
+        mixer.reserve_additional_voices(SDAT_HARDWARE_CHANNEL_COUNT)?;
         let mut active = Vec::new();
         active
-            .try_reserve_exact(scheduled.len())
+            .try_reserve_exact(SDAT_HARDWARE_CHANNEL_COUNT)
             .map_err(|_| SdatPlayerError::AllocationFailed)?;
 
         Ok(Self {
             scheduled,
             next_note: 0,
             active,
+            channels: [None; SDAT_HARDWARE_CHANNEL_COUNT],
+            voice_overflows: 0,
             mixer,
             output_sample_rate,
             current_frame: 0,
@@ -395,6 +405,33 @@ impl<'a> SdatSequencePlayer<'a> {
     #[must_use]
     pub fn active_voice_count(&self) -> usize {
         self.mixer.voice_count()
+    }
+
+    /// Quantidade de slots físicos ocupados, incluindo vozes em release.
+    #[must_use]
+    pub fn occupied_channel_count(&self) -> usize {
+        self.channels.iter().filter(|handle| handle.is_some()).count()
+    }
+
+    /// Máscara de 16 bits dos canais físicos ocupados.
+    #[must_use]
+    pub fn active_channel_mask(&self) -> u16 {
+        self.channels
+            .iter()
+            .enumerate()
+            .fold(0_u16, |mask, (index, handle)| {
+                if handle.is_some() {
+                    mask | (1_u16 << index)
+                } else {
+                    mask
+                }
+            })
+    }
+
+    /// Quantidade acumulada de notas descartadas por falta de canal físico.
+    #[must_use]
+    pub const fn voice_overflows(&self) -> u32 {
+        self.voice_overflows
     }
 
     /// Indica que a sequência terminou e todas as vozes/release tails foram encerradas.
@@ -446,7 +483,9 @@ impl<'a> SdatSequencePlayer<'a> {
                 next_boundary = next_boundary.min(next.start_frame);
             }
             for active in &self.active {
-                next_boundary = next_boundary.min(active.off_frame);
+                if !active.key_off_sent {
+                    next_boundary = next_boundary.min(active.off_frame);
+                }
             }
 
             if next_boundary <= self.current_frame {
@@ -460,6 +499,7 @@ impl<'a> SdatSequencePlayer<'a> {
             self.mixer
                 .render(&mut output_stereo[start_sample..end_sample])?;
             self.current_frame = next_boundary;
+            self.cleanup_finished_channels();
             rendered_frames += segment_frames;
         }
 
@@ -471,13 +511,23 @@ impl<'a> SdatSequencePlayer<'a> {
             let mut progressed = false;
             let mut active_index = 0;
             while active_index < self.active.len() {
-                if self.active[active_index].off_frame <= self.current_frame {
-                    let active = self.active.swap_remove(active_index);
+                if !self.active[active_index].key_off_sent
+                    && self.active[active_index].off_frame <= self.current_frame
+                {
+                    let active = &mut self.active[active_index];
                     if active.stop_on_off {
                         self.mixer.stop_voice(active.handle);
                     } else {
                         self.mixer.note_off(active.handle);
                     }
+                    active.key_off_sent = true;
+                    progressed = true;
+                }
+
+                let active = self.active[active_index];
+                if active.key_off_sent && !self.mixer.contains_voice(active.handle) {
+                    self.release_channel(active);
+                    self.active.swap_remove(active_index);
                     progressed = true;
                 } else {
                     active_index += 1;
@@ -488,6 +538,16 @@ impl<'a> SdatSequencePlayer<'a> {
                 if scheduled.start_frame > self.current_frame {
                     break;
                 }
+
+                let Some(channel_index) = self.channels.iter().position(Option::is_none) else {
+                    drop(scheduled.source.take());
+                    drop(scheduled.envelope.take());
+                    self.voice_overflows = self.voice_overflows.saturating_add(1);
+                    self.next_note += 1;
+                    progressed = true;
+                    continue;
+                };
+
                 let source = scheduled
                     .source
                     .take()
@@ -497,10 +557,13 @@ impl<'a> SdatSequencePlayer<'a> {
                     scheduled.parameters,
                     scheduled.envelope.take(),
                 )?;
+                self.channels[channel_index] = Some(handle);
                 self.active.push(ActiveVoice {
                     handle,
+                    channel_index: channel_index as u8,
                     off_frame: scheduled.off_frame,
                     stop_on_off: scheduled.stop_on_off,
+                    key_off_sent: false,
                 });
                 self.next_note += 1;
                 progressed = true;
@@ -511,6 +574,26 @@ impl<'a> SdatSequencePlayer<'a> {
             }
         }
         Ok(())
+    }
+
+    fn release_channel(&mut self, active: ActiveVoice) {
+        let index = usize::from(active.channel_index);
+        if self.channels.get(index).copied().flatten() == Some(active.handle) {
+            self.channels[index] = None;
+        }
+    }
+
+    fn cleanup_finished_channels(&mut self) {
+        let mut active_index = 0;
+        while active_index < self.active.len() {
+            let active = self.active[active_index];
+            if active.key_off_sent && !self.mixer.contains_voice(active.handle) {
+                self.release_channel(active);
+                self.active.swap_remove(active_index);
+            } else {
+                active_index += 1;
+            }
+        }
     }
 }
 
