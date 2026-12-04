@@ -1189,7 +1189,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod host_rtc_runtime_tests {
     use arkeon_ds_services::{RtcDateTime, RtcError};
@@ -1212,10 +1211,7 @@ mod host_rtc_runtime_tests {
 
         runtime.configure_host_rtc(-240).unwrap();
         assert_eq!(
-            runtime
-                .host_rtc_clock()
-                .unwrap()
-                .local_utc_offset_minutes(),
+            runtime.host_rtc_clock().unwrap().local_utc_offset_minutes(),
             -240
         );
         assert_eq!(runtime.host_rtc_clock().unwrap().now(), Ok(expected));
