@@ -9,11 +9,12 @@
 //!   X de 9 bits com sinal;
 //! - 4 bpp (banco de paleta) ou 8 bpp, índice 0 transparente, espelhamentos;
 //! - mapeamento de tiles 2D (32 tiles por linha) ou 1D (com granularidade);
+//! - sprites afins com matriz 8.8 compartilhada pelos quatro campos de parâmetro
+//!   da OAM, inverse-map ao redor do centro e canvas double-size;
 //! - prioridade 0-3: menor número vence; em empate vence a menor posição na OAM.
 //!
-//! Não implementado e rejeitado com erro explícito: sprites afins (rotação e
-//! escala), modos semitransparente, janela de OBJ e bitmap, e mosaico. Sprites
-//! desabilitados são ignorados.
+//! Não implementado e rejeitado com erro explícito: modos semitransparente,
+//! janela de OBJ, bitmap OBJ e mosaico. Sprites desabilitados são ignorados.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -64,6 +65,12 @@ pub struct ObjAttributes {
     pub vflip: bool,
     /// Se o sprite está desabilitado.
     pub disabled: bool,
+    /// Se o sprite usa a matriz afim armazenada na OAM.
+    pub affine: bool,
+    /// Se a caixa de saída dobra de largura e altura.
+    pub double_size: bool,
+    /// Índice da matriz afim (0..=31), ignorado para sprites normais.
+    pub affine_index: u8,
 }
 
 /// Erros de decodificação ou renderização.
@@ -73,8 +80,8 @@ pub enum ObjError {
     BadOamSize(usize),
     /// A forma 3 é proibida pelo hardware.
     ProhibitedShape(usize),
-    /// Sprite afim ainda não suportado.
-    AffineUnsupported(usize),
+    /// Índice de matriz afim fora da faixa de 0..=31.
+    BadAffineIndex(u8),
     /// Modo de sprite ainda não suportado (semitransparente, janela, bitmap).
     ModeUnsupported(usize),
     /// Mosaico ainda não suportado.
@@ -83,6 +90,10 @@ pub enum ObjError {
     TileOutOfRange(usize),
     /// Granularidade de mapeamento 1D inválida.
     BadBoundary(u8),
+    /// Dimensões do framebuffer excederam a faixa de usize.
+    OutputSizeOverflow,
+    /// Não foi possível reservar a memória do framebuffer.
+    AllocationFailed,
 }
 
 impl Display for ObjError {
@@ -90,11 +101,15 @@ impl Display for ObjError {
         match self {
             Self::BadOamSize(n) => write!(formatter, "OAM com {n} bytes; esperado {OAM_BYTES}"),
             Self::ProhibitedShape(i) => write!(formatter, "sprite {i}: forma 3 proibida"),
-            Self::AffineUnsupported(i) => write!(formatter, "sprite {i}: afim não suportado"),
+            Self::BadAffineIndex(i) => {
+                write!(formatter, "índice de matriz OBJ afim fora da faixa: {i}")
+            }
             Self::ModeUnsupported(i) => write!(formatter, "sprite {i}: modo não suportado"),
             Self::MosaicUnsupported(i) => write!(formatter, "sprite {i}: mosaico não suportado"),
             Self::TileOutOfRange(i) => write!(formatter, "sprite {i}: tile fora do buffer"),
             Self::BadBoundary(b) => write!(formatter, "granularidade 1D inválida: {b}"),
+            Self::OutputSizeOverflow => formatter.write_str("dimensões OBJ excedem o limite de memória"),
+            Self::AllocationFailed => formatter.write_str("não foi possível reservar o framebuffer OBJ"),
         }
     }
 }
@@ -112,11 +127,9 @@ pub fn decode(index: usize, attr0: u16, attr1: u16, attr2: u16) -> Result<ObjAtt
 
     let disabled = !affine && disable_or_double;
     // Sprites desabilitados não são renderizados; os demais recursos só são
-    // validados quando o sprite está ativo.
+    // validados quando o sprite está ativo. Em OBJ afim, attr1[13:9] seleciona
+    // a matriz e attr0 bit 9 significa double-size, não disable.
     if !disabled {
-        if affine {
-            return Err(ObjError::AffineUnsupported(index));
-        }
         if mode != 0 {
             return Err(ObjError::ModeUnsupported(index));
         }
@@ -154,10 +167,49 @@ pub fn decode(index: usize, attr0: u16, attr1: u16, attr2: u16) -> Result<ObjAtt
         tile: attr2 & 0x3FF,
         priority: ((attr2 >> 10) & 3) as u8,
         bank: (attr2 >> 12) as u8,
-        hflip: attr1 & 0x1000 != 0,
-        vflip: attr1 & 0x2000 != 0,
+        hflip: !affine && attr1 & 0x1000 != 0,
+        vflip: !affine && attr1 & 0x2000 != 0,
         disabled,
+        affine,
+        double_size: affine && disable_or_double,
+        affine_index: if affine { ((attr1 >> 9) & 0x1F) as u8 } else { 0 },
     })
+}
+
+/// Matriz affine de um canal OBJ (PA, PB, PC, PD em 8.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObjAffineMatrix {
+    /// Incremento X de origem por pixel X de saída.
+    pub pa: i16,
+    /// Incremento X de origem por pixel Y de saída.
+    pub pb: i16,
+    /// Incremento Y de origem por pixel X de saída.
+    pub pc: i16,
+    /// Incremento Y de origem por pixel Y de saída.
+    pub pd: i16,
+}
+
+impl ObjAffineMatrix {
+    /// Matriz identidade para uma imagem sem rotação/escala.
+    #[must_use]
+    pub const fn identity() -> Self {
+        Self {
+            pa: 0x0100,
+            pb: 0,
+            pc: 0,
+            pd: 0x0100,
+        }
+    }
+}
+
+/// Aplica o shift 8.8 do hardware, descartando a fração e arredondando
+/// coordenadas negativas em direção a menos infinito.
+fn affine_floor_8(value: i64) -> i32 {
+    if value >= 0 {
+        (value >> 8) as i32
+    } else {
+        -(((-value) + 255) >> 8) as i32
+    }
 }
 
 /// Pixel de sprite com sua prioridade.
@@ -202,6 +254,29 @@ impl<'a> ObjLayer<'a> {
         };
         decode(index, word(0), word(2), word(4))
     }
+
+    /// Lê a matriz de 8.8 escolhida pelo índice de cinco bits.
+    ///
+    /// A matriz N usa os campos attr3 das entradas OAM `4*N + 0..=3`: PA,
+    /// PB, PC e PD. Essas palavras são compartilhadas por grupos de quatro
+    /// sprites e coexistem com entradas OAM normais/desabilitadas.
+    pub fn affine_matrix(&self, index: u8) -> Result<ObjAffineMatrix, ObjError> {
+        if index >= 32 {
+            return Err(ObjError::BadAffineIndex(index));
+        }
+        let first_oam = usize::from(index) * 4;
+        let parameter = |slot: usize| {
+            let offset = slot * OAM_ENTRY_BYTES + 6;
+            i16::from_le_bytes([self.oam[offset], self.oam[offset + 1]])
+        };
+        Ok(ObjAffineMatrix {
+            pa: parameter(first_oam),
+            pb: parameter(first_oam + 1),
+            pc: parameter(first_oam + 2),
+            pd: parameter(first_oam + 3),
+        })
+    }
+
 
     fn sprite_pixel(
         &self,
@@ -256,24 +331,88 @@ impl<'a> ObjLayer<'a> {
     }
 
     /// Renderiza `width` x `height` pixels, resolvendo a prioridade entre sprites.
+    ///
+    /// OBJ afim lê PA/PB/PC/PD do bloco de parâmetros OAM selecionado por
+    /// attr1[13:9]. O inverse-map amostra a imagem ao redor do seu centro;
+    /// com double-size a caixa de destino dobra sem mover esse centro.
     pub fn render(&self, width: u32, height: u32) -> Result<Vec<ObjPixel>, ObjError> {
-        let mut out = vec![ObjPixel::default(); width as usize * height as usize];
+        let pixel_count = usize::try_from(width)
+            .ok()
+            .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+            .ok_or(ObjError::OutputSizeOverflow)?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(pixel_count)
+            .map_err(|_| ObjError::AllocationFailed)?;
+        out.resize(pixel_count, ObjPixel::default());
+
         for index in 0..OBJ_COUNT {
             let sprite = self.attributes(index)?;
             if sprite.disabled {
                 continue;
             }
+            let matrix = if sprite.affine {
+                Some(self.affine_matrix(sprite.affine_index)?)
+            } else {
+                None
+            };
+            let canvas_width = if sprite.double_size {
+                sprite.width * 2
+            } else {
+                sprite.width
+            };
+            let canvas_height = if sprite.double_size {
+                sprite.height * 2
+            } else {
+                sprite.height
+            };
+            let origin_x = if sprite.double_size {
+                (sprite.width / 2) as i32
+            } else {
+                0
+            };
+            let origin_y = if sprite.double_size {
+                (sprite.height / 2) as u8
+            } else {
+                0
+            };
+            let canvas_left = i32::from(sprite.x) - origin_x;
+            let canvas_top = sprite.y.wrapping_sub(origin_y);
+
             for line in 0..height {
-                let dy = (line.wrapping_sub(u32::from(sprite.y))) & 0xFF;
-                if dy >= sprite.height {
+                let canvas_y = (line.wrapping_sub(u32::from(canvas_top))) & 0xFF;
+                if canvas_y >= canvas_height {
                     continue;
                 }
-                for sx in 0..sprite.width {
-                    let screen_x = i32::from(sprite.x) + sx as i32;
+                for canvas_x in 0..canvas_width {
+                    let screen_x = canvas_left + canvas_x as i32;
                     if screen_x < 0 || screen_x >= width as i32 {
                         continue;
                     }
-                    let color = self.sprite_pixel(index, &sprite, sx, dy)?;
+
+                    let (source_x, source_y) = if let Some(matrix) = matrix {
+                        let dx = canvas_x as i32 - (canvas_width / 2) as i32;
+                        let dy = canvas_y as i32 - (canvas_height / 2) as i32;
+                        let tx = affine_floor_8(
+                            i64::from(matrix.pa) * i64::from(dx)
+                                + i64::from(matrix.pb) * i64::from(dy),
+                        ) + (sprite.width / 2) as i32;
+                        let ty = affine_floor_8(
+                            i64::from(matrix.pc) * i64::from(dx)
+                                + i64::from(matrix.pd) * i64::from(dy),
+                        ) + (sprite.height / 2) as i32;
+                        if tx < 0
+                            || ty < 0
+                            || tx >= sprite.width as i32
+                            || ty >= sprite.height as i32
+                        {
+                            continue;
+                        }
+                        (tx as u32, ty as u32)
+                    } else {
+                        (canvas_x, canvas_y)
+                    };
+
+                    let color = self.sprite_pixel(index, &sprite, source_x, source_y)?;
                     if color == 0 {
                         continue;
                     }
@@ -357,10 +496,62 @@ mod tests {
 
     #[test]
     fn unsupported_features_fail_loudly_but_disabled_is_skipped() {
-        assert_eq!(decode(1, 0x0100, 0, 0), Err(ObjError::AffineUnsupported(1)));
+        let affine = decode(1, 0x0100, (7 << 9) | 0x100, 0).unwrap();
+        assert!(affine.affine);
+        assert!(!affine.double_size);
+        assert_eq!(affine.affine_index, 7);
+        let doubled = decode(1, 0x0300, 0, 0).unwrap();
+        assert!(doubled.affine && doubled.double_size);
         assert_eq!(decode(2, 0x0400, 0, 0), Err(ObjError::ModeUnsupported(2)));
         assert_eq!(decode(3, 0x1000, 0, 0), Err(ObjError::MosaicUnsupported(3)));
         assert!(decode(4, 0x0200 | 0x0400 | 0x1000, 0, 0).unwrap().disabled);
+    }
+
+    #[test]
+    fn reads_shared_affine_matrix_words_from_four_oam_parameter_slots() {
+        let mut oam = oam_with(&[(0, 0x0100, 3 << 9, 0)]);
+        for (slot, value) in [0_i16, 256, -256, 0].into_iter().enumerate() {
+            let offset = slot * OAM_ENTRY_BYTES + 6;
+            oam[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+        }
+        let layer = ObjLayer::new(&oam, &[], ObjMapping::TwoDimensional).unwrap();
+        assert_eq!(
+            layer.affine_matrix(0).unwrap(),
+            ObjAffineMatrix {
+                pa: 0,
+                pb: 256,
+                pc: -256,
+                pd: 0,
+            }
+        );
+        assert_eq!(
+            layer.affine_matrix(32),
+            Err(ObjError::BadAffineIndex(32))
+        );
+    }
+
+    #[test]
+    fn affine_sprite_uses_inverse_mapping_and_double_size_canvas() {
+        let mut oam = oam_with(&[(0, 0x230A, 20, 0)]);
+        for (slot, value) in [0_i16, 256, -256, 0].into_iter().enumerate() {
+            let offset = slot * OAM_ENTRY_BYTES + 6;
+            oam[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+        }
+        let mut tiles = vec![0_u8; 64];
+        for (index, value) in tiles.iter_mut().enumerate() {
+            *value = (index + 1) as u8;
+        }
+        let layer = ObjLayer::new(&oam, &tiles, ObjMapping::TwoDimensional).unwrap();
+        let out = layer.render(64, 32).unwrap();
+
+        // The 8x8 source is centred at (24,14), although the double-size
+        // destination begins at (16,6) and occupies 16x16 pixels.
+        assert_eq!(out[(14 * 64 + 24) as usize].pixel.index, 37);
+        // Quarter-turn inverse-map: moving down samples +X; moving right samples -Y.
+        assert_eq!(out[(15 * 64 + 24) as usize].pixel.index, 38);
+        assert_eq!(out[(14 * 64 + 25) as usize].pixel.index, 29);
+        assert!(!out[(6 * 64 + 16) as usize].pixel.is_opaque());
+        assert!(!out[(22 * 64 + 32) as usize].pixel.is_opaque());
     }
 
     #[test]
