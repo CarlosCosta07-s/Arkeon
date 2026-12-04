@@ -124,7 +124,9 @@ pub fn calc_multiplier_from_size_factor(size_factor: u16) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{NORMAL_APPROX_INTERVALS, approximate_interval_index, calc_multiplier_from_size_factor};
+    use super::{
+        NORMAL_APPROX_INTERVALS, approximate_interval_index, calc_multiplier_from_size_factor,
+    };
 
     #[test]
     fn interval_switches_at_each_declared_boundary() {
