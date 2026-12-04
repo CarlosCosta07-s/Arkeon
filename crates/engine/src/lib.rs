@@ -47,7 +47,10 @@ use std::fmt::{self, Display, Formatter};
 use std::num::NonZeroU64;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use arkeon_pokeplatinum::{CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError};
+use arkeon_pokeplatinum::{
+    CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError, ReconstructedSaveData,
+    SAVE_TABLE_ENTRY_PLAYER,
+};
 
 use arkeon_ds_services::{HostRtcClock, IrqMask, IrqWaitError, IrqWaitQueue, RtcError};
 
@@ -647,6 +650,42 @@ impl GameRuntime {
             .map_err(GameRuntimeError::InvalidSavedCoinBalance)
     }
 
+    /// Restaura a economia diretamente da página Player reconstruída do save.
+    ///
+    /// A página é localizada pelo ID `SAVE_TABLE_ENTRY_PLAYER` original de
+    /// Platinum. O leitor de save valida os footers e escolhe as cópias antes
+    /// desta chamada; `with_page_mut` mantém o CRC16 da página sincronizado.
+    pub fn load_player_economy_from_save_data(
+        &mut self,
+        save_data: &mut ReconstructedSaveData,
+    ) -> Result<(), GameRuntimeError> {
+        save_data
+            .with_page_mut(SAVE_TABLE_ENTRY_PLAYER, |page| {
+                self.load_player_economy_from_player_page(page)
+            })
+            .ok_or(GameRuntimeError::SaveDataPageUnavailable {
+                page_id: SAVE_TABLE_ENTRY_PLAYER,
+            })?
+    }
+
+    /// Grava a economia atual diretamente na página Player do save reconstruído.
+    ///
+    /// A página é localizada pelo ID original de Platinum e seu CRC16 é
+    /// recalculado ao término da alteração. Isso ainda não grava o arquivo .sav
+    /// no disco nem atualiza os footers dos blocos Normal/Boxes.
+    pub fn write_player_economy_to_save_data(
+        &self,
+        save_data: &mut ReconstructedSaveData,
+    ) -> Result<(), GameRuntimeError> {
+        save_data
+            .with_page_mut(SAVE_TABLE_ENTRY_PLAYER, |page| {
+                self.write_player_economy_to_player_page(page)
+            })
+            .ok_or(GameRuntimeError::SaveDataPageUnavailable {
+                page_id: SAVE_TABLE_ENTRY_PLAYER,
+            })?
+    }
+
     /// Consulta o estado econômico, caso já tenha sido restaurado.
     #[must_use]
     pub const fn player_economy(&self) -> Option<&PlayerEconomy> {
@@ -680,6 +719,11 @@ pub enum GameRuntimeError {
     },
     /// O campo de moedas já foi restaurado nesta sessão.
     PlayerEconomyAlreadyLoaded,
+    /// A página Player não está disponível no corpo SaveData reconstruído.
+    SaveDataPageUnavailable {
+        /// ID original da entrada ausente.
+        page_id: u32,
+    },
     /// A página PlayerSave está truncada ou possui layout C/Rust incompatível.
     InvalidPlayerSavePage(PlayerSaveViewError),
     /// O valor encontrado no save excede o limite definido pelo jogo.
@@ -708,6 +752,9 @@ impl Display for GameRuntimeError {
             ),
             Self::PlayerEconomyAlreadyLoaded => {
                 formatter.write_str("o estado econômico já foi carregado nesta sessão")
+            }
+            Self::SaveDataPageUnavailable { page_id } => {
+                write!(formatter, "página SaveTable {page_id} não encontrada no save reconstruído")
             }
             Self::InvalidPlayerSavePage(error) => {
                 write!(formatter, "página PlayerSave inválida: {error}")
