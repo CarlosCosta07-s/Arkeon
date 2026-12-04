@@ -4,6 +4,7 @@
 //! `CalcMultFromSizeFactor` em `overlay005/size_contest.c`. Ela é independente
 //! do estado do jogo e preserva a aritmética inteira de largura fixa do original.
 
+use crate::pokedex_height::{PokedexHeightTableError, PokedexHeightTableView};
 use crate::vars_flags::VarsFlagsView;
 
 #[derive(Debug, Clone, Copy)]
@@ -285,6 +286,28 @@ pub fn evaluate_size_contest_from_vars_flags(
     )
 }
 
+/// Avalia um Pokémon usando a tabela de altura da Pokédex e o recorde do save.
+///
+/// `pokedex_height_member_zero` deve conter os bytes já extraídos do membro 0
+/// do NARC da Pokédex. O ID da espécie é usado como índice, como em
+/// `Pokedex_HeightWeightData_Height`. A página VarsFlags deve ter sido isolada
+/// pelo leitor de SaveData antes de ser entregue à visualização.
+pub fn evaluate_size_contest_from_pokedex_member_zero(
+    pokedex_height_member_zero: &[u8],
+    species_id: u16,
+    candidate_attributes: SizeContestAttributes,
+    vars_flags: &VarsFlagsView<'_>,
+) -> Result<SizeContestEvaluation, PokedexHeightTableError> {
+    let heights = PokedexHeightTableView::new(pokedex_height_member_zero)?;
+    let pokedex_height = heights.height_for_species(species_id)?;
+
+    Ok(evaluate_size_contest_from_vars_flags(
+        pokedex_height,
+        candidate_attributes,
+        vars_flags,
+    ))
+}
+
 /// Calcula e grava o recorde do concurso a partir dos atributos de um Pokémon.
 ///
 /// Reproduz a operação central de `SizeContest_UpdateRecordFromPartyMon`.
@@ -529,5 +552,74 @@ mod tests {
 
         assert_eq!(stored_factor, 358);
         assert_eq!(vars_flags.size_contest_record(), stored_factor);
+    }
+
+    #[test]
+    fn evaluation_uses_species_height_from_pokedex_member_zero_and_save_record() {
+        let layout = crate::vars_flags::vars_flags_layout();
+        let mut page = vec![0_u8; layout.page_size];
+        let height_member: Vec<u8> = [0_u32, 5, 5, 5]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        let attributes = super::SizeContestAttributes {
+            personality: 0x6601,
+            hp_iv: 0,
+            attack_iv: 0,
+            defense_iv: 0,
+            speed_iv: 0,
+            special_attack_iv: 0,
+            special_defense_iv: 0,
+        };
+
+        let evaluation = {
+            let mut vars_flags =
+                crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
+            vars_flags.set_size_contest_record(342);
+            super::evaluate_size_contest_from_pokedex_member_zero(
+                &height_member,
+                3,
+                attributes,
+                &vars_flags,
+            )
+            .expect("espécie presente na tabela")
+        };
+
+        assert_eq!(evaluation.candidate_size_factor, 358);
+        assert_eq!(evaluation.record_size_factor, 342);
+        assert_eq!(evaluation.candidate_millimeters, 256);
+        assert_eq!(evaluation.record_millimeters, 254);
+        assert_eq!(evaluation.result, super::SizeContestResult::Larger);
+    }
+
+    #[test]
+    fn evaluation_rejects_species_missing_from_pokedex_member_zero() {
+        let layout = crate::vars_flags::vars_flags_layout();
+        let mut page = vec![0_u8; layout.page_size];
+        let height_member = [0_u32, 5].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+        let attributes = super::SizeContestAttributes {
+            personality: 0,
+            hp_iv: 0,
+            attack_iv: 0,
+            defense_iv: 0,
+            speed_iv: 0,
+            special_attack_iv: 0,
+            special_defense_iv: 0,
+        };
+        let vars_flags =
+            crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
+
+        assert_eq!(
+            super::evaluate_size_contest_from_pokedex_member_zero(
+                &height_member,
+                2,
+                attributes,
+                &vars_flags,
+            ),
+            Err(crate::pokedex_height::PokedexHeightTableError::SpeciesOutOfRange {
+                species_id: 2,
+                entry_count: 2,
+            })
+        );
     }
 }
