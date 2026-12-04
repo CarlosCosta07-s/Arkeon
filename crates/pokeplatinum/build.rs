@@ -1163,7 +1163,7 @@ fn write_upstream_save_table_size_probe(
     }
 
     let mut generated_c = String::from(
-        "/* Tamanhos medidos chamando as sizeFunc originais de pret/pokeplatinum. */\n#include <stddef.h>\n",
+        "/* Tamanhos medidos chamando as sizeFunc originais de pret/pokeplatinum. */\n#include <nitro.h>\n#include <stddef.h>\n",
     );
     for line in save_table_source.lines() {
         let trimmed = line.trim();
@@ -1891,6 +1891,7 @@ fn main() {
         upstream_root.join("generated/move_attributes.txt"),
         upstream_root.join("generated/move_classes.txt"),
         upstream_root.join("generated/moves.txt"),
+        upstream_root.join("generated/items.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
         upstream_include_dir.join("vars_flags.h"),
@@ -1998,6 +1999,14 @@ fn main() {
         &out_dir,
     )
     .unwrap_or_else(|error| panic!("parâmetros PokemonDataParam não puderam ser gerados: {error}"));
+    write_c_enum_header(
+        &upstream_root.join("generated/items.txt"),
+        &out_dir,
+        "items.h",
+        "Item",
+        "ARKEON_GENERATED_ITEMS_H",
+    )
+    .unwrap_or_else(|error| panic!("enum C de itens upstream não pôde ser gerado: {error}"));
     write_upstream_party_accessors(&upstream_source_dir.join("party.c"), &out_dir).unwrap_or_else(
         |error| panic!("acessores Party upstream não puderam ser extraídos: {error}"),
     );
