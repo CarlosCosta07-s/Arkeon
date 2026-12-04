@@ -1,0 +1,38 @@
+#ifndef ARKEON_POKEPLATINUM_NNSYS_SHIM_H
+#define ARKEON_POKEPLATINUM_NNSYS_SHIM_H
+
+/*
+ * Narrow declaration shim for NNS types pulled in transitively by Platinum
+ * save-structure headers. These placeholder layouts are only sufficient to
+ * parse unrelated sprite/renderer declarations while compiling the original
+ * SaveTable size functions. They are not NitroSystem ABI definitions and
+ * must never be used to measure or access NNS objects.
+ */
+#include <stdint.h>
+
+typedef struct { uint32_t opaque[4]; } NNSG2dImageProxy;
+typedef struct { uint32_t opaque[4]; } NNSG2dImagePaletteProxy;
+typedef struct { uint32_t opaque[4]; } NNSG2dCharacterData;
+typedef struct { uint32_t opaque[4]; } NNSG2dPaletteData;
+typedef struct { uint32_t opaque[4]; } NNSG2dCellTransferState;
+typedef struct { uint32_t opaque[4]; } NNSG2dCellDataBank;
+typedef struct { uint32_t opaque[4]; } NNSG2dCellAnimBankData;
+typedef struct { uint32_t opaque[4]; } NNSG2dCellAnimation;
+typedef struct { uint32_t opaque[4]; } NNSG2dMultiCellAnimation;
+typedef struct { uint32_t opaque[4]; } NNSG2dMultiCellDataBank;
+typedef struct { uint32_t opaque[4]; } NNSG2dMultiCellAnimBankData;
+typedef struct { uint32_t opaque[4]; } NNSG2dNode;
+typedef struct { uint32_t opaque[4]; } NNSG2dRendererInstance;
+typedef struct { uint32_t opaque[4]; } NNSG2dRenderSurface;
+typedef struct { uint32_t opaque[4]; } NNSG2dViewRect;
+typedef struct { uint32_t opaque[4]; } NNSG2dOamManagerInstance;
+
+typedef enum NNS_G2D_VRAM_TYPE {
+    NNS_G2D_VRAM_TYPE_HOST_PLACEHOLDER = 0
+} NNS_G2D_VRAM_TYPE;
+
+typedef enum NNSG2dSurfaceType {
+    NNS_G2D_SURFACE_TYPE_HOST_PLACEHOLDER = 0
+} NNSG2dSurfaceType;
+
+#endif
