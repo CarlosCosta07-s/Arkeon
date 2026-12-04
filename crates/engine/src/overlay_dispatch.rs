@@ -789,6 +789,7 @@ fn is_identifier(value: &str) -> bool {
 mod manifest_tests {
     use super::{
         OverlayFunctionManifest, OverlayFunctionManifestError, OverlayFunctionRegistryError,
+        OverlayInstructionSet,
     };
     use arkeon_pokeplatinum::overlay_catalog::{OverlayIdMap, OverlaySourceCatalog};
 
@@ -866,12 +867,12 @@ mod manifest_tests {
 
         assert_eq!(parsed.function_count(), 2);
         assert_eq!(
-            parsed.registry().functions()[0].entry().instruction_set().to_string(),
-            "Arm"
+            parsed.registry().functions()[0].entry().instruction_set(),
+            OverlayInstructionSet::Arm
         );
         assert_eq!(
-            parsed.registry().functions()[1].entry().instruction_set().to_string(),
-            "Thumb"
+            parsed.registry().functions()[1].entry().instruction_set(),
+            OverlayInstructionSet::Thumb
         );
         assert_eq!(
             parsed.registry().functions()[0].entry().address(),
