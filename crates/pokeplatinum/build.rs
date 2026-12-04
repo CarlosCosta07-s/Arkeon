@@ -2090,7 +2090,9 @@ fn main() {
         "PokemonSpriteAttribute",
         "ARKEON_GENERATED_POKEMON_SPRITE_ATTRIBUTES_H",
     )
-    .unwrap_or_else(|error| panic!("enum PokemonSpriteAttribute upstream não pôde ser gerado: {error}"));
+    .unwrap_or_else(|error| {
+        panic!("enum PokemonSpriteAttribute upstream não pôde ser gerado: {error}")
+    });
     write_c_enum_header(
         &upstream_root.join("generated/items.txt"),
         &out_dir,
