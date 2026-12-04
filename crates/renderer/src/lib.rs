@@ -14,3 +14,4 @@ pub mod compose;
 pub mod g3d;
 pub mod obj;
 pub mod palette;
+pub mod windows;
