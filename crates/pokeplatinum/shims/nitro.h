@@ -18,6 +18,15 @@ typedef uint64_t u64;
 typedef int64_t s64;
 typedef int BOOL;
 
+#include <nitro/gx.h>
+
+#ifndef MATH_MAX
+#define MATH_MAX(value_a, value_b) ((value_a) > (value_b) ? (value_a) : (value_b))
+#endif
+#ifndef MATH_MIN
+#define MATH_MIN(value_a, value_b) ((value_a) < (value_b) ? (value_a) : (value_b))
+#endif
+
 #define TRUE 1
 #define FALSE 0
 
