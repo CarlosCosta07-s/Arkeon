@@ -63,6 +63,8 @@ void Arkeon_Pokeplatinum_SaveDataLayout(size_t *values)
     values[5] = offsetof(SavePageInfo, location);
     values[6] = SAVE_TABLE_ENTRY_PARTY;
     values[7] = sizeof(SaveDataBody);
+    values[8] = offsetof(SavePageInfo, size);
+    values[9] = SAVE_TABLE_ENTRY_VARS_FLAGS;
 }
 
 /*
@@ -86,3 +88,41 @@ void Arkeon_Pokeplatinum_SaveDataLayout(size_t *values)
 #else
 #pragma GCC diagnostic pop
 #endif
+
+/*
+ * Resolve the real VarsFlags page through the upstream SaveData page table.
+ * The range check is kept at this C boundary before exposing a host slice.
+ */
+int Arkeon_Pokeplatinum_SaveDataGetVarsFlags(
+    void *saveDataPointer,
+    void **pageOut,
+    size_t *pageSizeOut)
+{
+    SaveData *saveData = (SaveData *)saveDataPointer;
+    size_t location;
+    size_t pageSize;
+    size_t bodyDataSize;
+
+    if (saveData == NULL || pageOut == NULL || pageSizeOut == NULL) {
+        return 0;
+    }
+
+    *pageOut = NULL;
+    *pageSizeOut = 0;
+
+    location = (size_t)saveData->pageInfo[SAVE_TABLE_ENTRY_VARS_FLAGS].location;
+    pageSize = (size_t)saveData->pageInfo[SAVE_TABLE_ENTRY_VARS_FLAGS].size;
+    bodyDataSize = sizeof(saveData->body.data);
+
+    if (location > bodyDataSize || pageSize > bodyDataSize - location) {
+        return 0;
+    }
+
+    *pageOut = SaveData_SaveTable(saveData, SAVE_TABLE_ENTRY_VARS_FLAGS);
+    if (*pageOut == NULL) {
+        return 0;
+    }
+
+    *pageSizeOut = pageSize;
+    return 1;
+}
