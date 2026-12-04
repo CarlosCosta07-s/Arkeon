@@ -180,10 +180,7 @@ fn write_synced_temporary(target: &Path, image: &[u8]) -> io::Result<TemporaryFi
         let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let mut temporary_name = OsString::from(".");
         temporary_name.push(target_name);
-        temporary_name.push(format!(
-            ".arkeon-tmp-{}-{sequence}",
-            std::process::id()
-        ));
+        temporary_name.push(format!(".arkeon-tmp-{}-{sequence}", std::process::id()));
         let temporary_path = parent.join(temporary_name);
 
         let mut file = match OpenOptions::new()
@@ -240,9 +237,7 @@ fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
 
     let from_wide: Vec<u16> = from.as_os_str().encode_wide().chain(once(0)).collect();
     let to_wide: Vec<u16> = to.as_os_str().encode_wide().chain(once(0)).collect();
-    if from_wide[..from_wide.len() - 1].contains(&0)
-        || to_wide[..to_wide.len() - 1].contains(&0)
-    {
+    if from_wide[..from_wide.len() - 1].contains(&0) || to_wide[..to_wide.len() - 1].contains(&0) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "caminho Windows contém NUL",
@@ -316,7 +311,9 @@ mod tests {
         store.write_atomic(&[]).expect("gravar imagem vazia");
         assert_eq!(store.read(0).expect("ler imagem vazia"), Some(Vec::new()));
 
-        store.write_atomic(b"12345").expect("gravar fixture sintética");
+        store
+            .write_atomic(b"12345")
+            .expect("gravar fixture sintética");
         assert_eq!(
             store.read(5).expect("ler dentro do limite"),
             Some(b"12345".to_vec())
@@ -336,8 +333,12 @@ mod tests {
         let path = directory.path().join("platinum.sav");
         let store = SaveFileStore::new(&path);
 
-        store.write_atomic(b"old-complete-image").expect("primeira gravação");
-        store.write_atomic(b"new-complete-image").expect("substituir imagem");
+        store
+            .write_atomic(b"old-complete-image")
+            .expect("primeira gravação");
+        store
+            .write_atomic(b"new-complete-image")
+            .expect("substituir imagem");
 
         assert_eq!(
             store.read(64).expect("ler imagem substituída"),
