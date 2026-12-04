@@ -38,6 +38,17 @@ O serviço de arquivo não interpreta bytes como SaveData. A camada `arkeon_engi
 
 Esse caminho destina-se a saves já existentes. Ele não representa a gravação completa de um save novo (`fullSaveRequired`), nem uma transação conjunta de múltiplos blocos ou dos arquivos extras.
 
+`persist_full_save_recovery(reconstructed)` cobre a recuperação completa de um save existente e reconstruível, quando o relatório do leitor é `Ok` ou `Corrupt`:
+
+- confirma novamente que a imagem em disco corresponde ao snapshot aberto;
+- preserva a semântica de `SaveDataState_Init`: incrementa o contador global e os contadores de Normal e Boxes;
+- prepara os dois blocos com novos footers/CRC16 e grava cada um na cópia inativa em relação à cópia selecionada pelo leitor;
+- relê a imagem candidata e exige `SaveDataLoadResult::Ok`, com os dois blocos apontando para a nova geração, antes da troca atômica.
+
+Isso também permite reconciliar uma gravação de bloco interrompida que deixou Normal/Boxes em gerações diferentes. A API recusa imagens `Empty` ou `Error` e não cria um save do primeiro jogo.
+
+
+
 ## Referência de comportamento
 
 Na revisão de 04/12/2026, Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, foram consultados `sdk/save.h`, `sdk/plat_save.h`, `sdk/plat_save.c` e `sdk/save.c`. O comportamento observado é a gravação do arquivo inteiro em um temporário irmão, sincronização e substituição em uma única operação, com implementação de troca específica por sistema operacional.
@@ -47,7 +58,7 @@ O Arkeon implementa essa propriedade com Rust e uma chamada Win32 mínima isolad
 ## Limites atuais
 
 - A sessão e o staging incremental são headless e testados com imagens/blocos sintéticos; não foram confrontados com um `.sav` real nem com uma sessão real do jogo/`FieldSystem`.
-- O fluxo implementado cobre `SaveData_SaveBlock` para Normal ou Boxes num save existente e saudável. O fluxo inicial de jogo novo (`fullSaveRequired`), que inicializa/grava ambos os blocos e coordena os contadores globais, ainda não foi implementado.
+- O fluxo incremental cobre `SaveData_SaveBlock` e a recuperação completa cobre estados existentes `Ok`/`Corrupt`. O primeiro save de um jogo realmente novo (`Empty`/`fullSaveRequired`) ainda não foi implementado: é necessário executar as 38 `initFunc` originais de `gSaveTable` para preencher o corpo inicial antes de gerar os blocos.
 - Os saves extras de `gExtraSaveTable` ainda não são incluídos na mesma transação de arquivo com o bloco principal e o `MiscSaveBlock`; a gravação espelhada ainda exige coordenação própria das chaves e cópias.
 - A comparação byte a byte detecta alterações que já ocorreram antes da checagem, mas ainda não há lock interprocesso. O host deve garantir um único escritor por caminho; uma escrita concorrente que aconteça entre a checagem e a troca atômica requer uma camada de coordenação.
 - A seleção do caminho, diretório privado e perfil é responsabilidade do futuro adaptador de plataforma/launcher.
@@ -56,4 +67,4 @@ O Arkeon implementa essa propriedade com Rust e uma chamada Win32 mínima isolad
 
 ## Verificação
 
-Os testes sintéticos cobrem arquivo ausente, arquivo vazio, leitura dentro/fora do limite, duas substituições consecutivas, preservação do destino quando a troca falha e remoção do temporário. A CI run 1656 passou integralmente: Linux e Windows validaram formatação, testes do workspace, SaveTable, ABI C/Rust, Clippy e SVG; Android arm64 passou na configuração do NDK e na compilação cruzada do runtime e dos crates de compatibilidade. Nenhuma ROM, save real ou dado extraído é usado como fixture.
+Os testes sintéticos cobrem arquivo ausente, arquivo vazio, leitura dentro/fora do limite, duas substituições consecutivas, preservação do destino quando a troca falha e remoção do temporário. A CI run 1675 passou em Linux e Windows: formatação, testes do workspace (incluindo recuperação full-save), SaveTable, ABI C/Rust, Clippy e SVG. A compilação cruzada Android arm64 desta revisão está em execução. Nenhuma ROM, save real ou dado extraído é usado como fixture.
