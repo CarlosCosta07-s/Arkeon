@@ -1013,8 +1013,7 @@ fn parse_c_enum_values(source: &str, enum_name: &str) -> Result<BTreeMap<String,
     let open = enum_start
         + source[enum_start..]
             .find('{')
-            .ok_or_else(|| format!("enum {enum_name} sem abertura"))?
-        ;
+            .ok_or_else(|| format!("enum {enum_name} sem abertura"))?;
     let close = open
         + source[open..]
             .find('}')
@@ -1053,8 +1052,7 @@ fn parse_save_table_rows(source: &str) -> Result<Vec<(String, String, String)>, 
     let open = declaration
         + source[declaration..]
             .find('{')
-            .ok_or_else(|| "gSaveTable sem abertura".to_owned())?
-        ;
+            .ok_or_else(|| "gSaveTable sem abertura".to_owned())?;
     let close = open
         + source[open..]
             .find("};")
@@ -1076,11 +1074,7 @@ fn parse_save_table_rows(source: &str) -> Result<Vec<(String, String, String)>, 
                 "entrada gSaveTable deveria ter quatro campos: {line}"
             ));
         }
-        let size_function = fields[2]
-            .rsplit(')')
-            .next()
-            .unwrap_or("")
-            .trim();
+        let size_function = fields[2].rsplit(')').next().unwrap_or("").trim();
         if size_function.is_empty() {
             return Err(format!("sizeFunc ausente em gSaveTable: {line}"));
         }
@@ -1120,7 +1114,8 @@ fn write_upstream_save_table_size_probe(
 
     let expected_count = *entry_ids
         .get("SAVE_TABLE_ENTRY_MAX")
-        .ok_or_else(|| "SAVE_TABLE_ENTRY_MAX ausente".to_owned())? as usize;
+        .ok_or_else(|| "SAVE_TABLE_ENTRY_MAX ausente".to_owned())?
+        as usize;
     let block_count = *block_ids
         .get("SAVE_BLOCK_ID_MAX")
         .ok_or_else(|| "SAVE_BLOCK_ID_MAX ausente".to_owned())?;
@@ -1146,10 +1141,8 @@ fn write_upstream_save_table_size_probe(
     }
 
     let mut metadata = Vec::with_capacity(rows.len());
-    for (index, ((data_id_name, block_name, size_function), (expected_function, _))) in rows
-        .iter()
-        .zip(SAVE_TABLE_SIZE_SOURCES)
-        .enumerate()
+    for (index, ((data_id_name, block_name, size_function), (expected_function, _))) in
+        rows.iter().zip(SAVE_TABLE_SIZE_SOURCES).enumerate()
     {
         let data_id = *entry_ids
             .get(data_id_name)
@@ -1190,7 +1183,10 @@ fn write_upstream_save_table_size_probe(
         let source = fs::read_to_string(&path)
             .map_err(|error| format!("não foi possível ler {}: {error}", path.display()))?;
         if source.len() > 512 * 1024 {
-            return Err(format!("fonte {} excede o limite de auditoria", path.display()));
+            return Err(format!(
+                "fonte {} excede o limite de auditoria",
+                path.display()
+            ));
         }
         println!("cargo:rerun-if-changed={}", path.display());
         generated_c.push_str(&extract_c_function_named(&source, function_name)?);
