@@ -748,13 +748,8 @@ mod tests {
             let mut vars_flags =
                 crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
             vars_flags.set_size_contest_record(342);
-            super::evaluate_size_contest_for_party_slot(
-                &mut reader,
-                2,
-                &height_member,
-                &vars_flags,
-            )
-            .expect("slot, espécie e recorde válidos")
+            super::evaluate_size_contest_for_party_slot(&mut reader, 2, &height_member, &vars_flags)
+                .expect("slot, espécie e recorde válidos")
         };
 
         assert_eq!(reader.requested_slot, Some(2));
@@ -795,12 +790,9 @@ mod tests {
         let mut vars_flags =
             crate::vars_flags::VarsFlagsView::new(&mut page).expect("página VarsFlags");
 
-        let stored_factor = super::update_size_contest_record_for_party_slot(
-            &mut reader,
-            2,
-            &mut vars_flags,
-        )
-        .expect("slot válido");
+        let stored_factor =
+            super::update_size_contest_record_for_party_slot(&mut reader, 2, &mut vars_flags)
+                .expect("slot válido");
 
         assert_eq!(stored_factor, 358);
         assert_eq!(vars_flags.size_contest_record(), 358);
