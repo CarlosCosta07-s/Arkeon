@@ -27,7 +27,7 @@ pub use exp_heap::{
 pub use irq::{IrqMask, IrqWaitError, IrqWaitQueue};
 
 pub use rtc::{
-    HostRtcClock, RTC_MAX_YEAR, RTC_MAX_UTC_OFFSET_MINUTES, RTC_MIN_YEAR, RtcDateTime, RtcError,
+    HostRtcClock, RTC_MAX_UTC_OFFSET_MINUTES, RTC_MAX_YEAR, RTC_MIN_YEAR, RtcDateTime, RtcError,
 };
 
 pub use memory::{
