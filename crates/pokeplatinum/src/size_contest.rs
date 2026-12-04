@@ -521,6 +521,50 @@ pub mod native_ffi {
             })
         }
 
+        /// Abre a página VarsFlags indicada pelo pageInfo do SaveData original.
+        ///
+        /// O wrapper C valida location + size em SaveDataBody.data antes que
+        /// Rust crie a fatia mutável.
+        pub fn vars_flags_mut(
+            &mut self,
+        ) -> Result<VarsFlagsView<'_>, NativeSaveDataPageError> {
+            let mut page = std::ptr::null_mut::<c_void>();
+            let mut page_size = 0_usize;
+            // SAFETY: save_data permanece vivo e exclusivamente emprestado por 'a.
+            let resolved = unsafe {
+                Arkeon_Pokeplatinum_SaveDataGetVarsFlags(
+                    self.save_data.as_ptr(),
+                    &mut page,
+                    &mut page_size,
+                )
+            };
+            if resolved == 0 || page.is_null() {
+                return Err(NativeSaveDataPageError::InvalidVarsFlagsPageMetadata);
+            }
+
+            let required = crate::vars_flags::vars_flags_layout().page_size;
+            if page_size < required {
+                return Err(NativeSaveDataPageError::VarsFlagsPageTooShort {
+                    actual: page_size,
+                    required,
+                });
+            }
+
+            // SAFETY: o wrapper C confirmou que a página está dentro de body.data
+            // e que o intervalo inteiro cabe no buffer nativo de SaveData.
+            let bytes =
+                unsafe { std::slice::from_raw_parts_mut(page.cast::<u8>(), page_size) };
+            match VarsFlagsView::new(bytes) {
+                Ok(view) => Ok(view),
+                Err(VarsFlagsViewError::PageTooShort { actual, required }) => {
+                    Err(NativeSaveDataPageError::VarsFlagsPageTooShort {
+                        actual,
+                        required,
+                    })
+                }
+            }
+        }
+
         fn resolve_pokemon(
             &mut self,
             party_slot: u16,
