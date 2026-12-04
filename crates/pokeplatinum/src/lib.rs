@@ -3642,10 +3642,7 @@ mod upstream_extra_save_table_tests {
         assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Backup));
         assert!(!loaded.report.is_old);
         assert_eq!(
-            loaded
-                .payload
-                .as_deref()
-                .map(read_u32_from_payload),
+            loaded.payload.as_deref().map(read_u32_from_payload),
             Some(staged.new_key)
         );
         assert_eq!(loaded.report.key_state, staged.key_state);
