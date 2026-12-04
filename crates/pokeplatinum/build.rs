@@ -2455,8 +2455,8 @@ fn main() {
         .file(out_dir.join("save_table_size_probe.c"))
         .include("shims")
         .include(&out_dir)
-        .include(upstream_include_dir)
-        .include(upstream_source_dir)
+        .include(&upstream_include_dir)
+        .include(&upstream_source_dir)
         .std("c11")
         .warnings(false);
     for index in 0..SAVE_TABLE_SIZE_SOURCES.len() {
@@ -2473,8 +2473,8 @@ fn main() {
         .file("src/nitro_fs_host_layout_probe.c")
         .include("shims")
         .include(&out_dir)
-        .include(upstream_include_dir)
-        .include(upstream_source_dir)
+        .include(&upstream_include_dir)
+        .include(&upstream_source_dir)
         .std("c11")
         .warnings(true)
         .extra_warnings(true)
