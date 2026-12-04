@@ -587,7 +587,7 @@ fn write_size_contest_pokemon_data_params(
             .ok_or_else(|| "enum PokemonDataParam excede u32".to_owned())?;
     }
 
-    const REQUIRED: [&str; 8] = [
+    const REQUIRED: [&str; 10] = [
         "MON_DATA_SPECIES",
         "MON_DATA_PERSONALITY",
         "MON_DATA_HP_IV",
@@ -1285,7 +1285,7 @@ fn write_upstream_tv_size_segment_accessor(
         &tv_source,
         "static TVSegmentInstance *sub_0202E4DC(TVBroadcast *broadcast, int param1)",
     )?;
-    let mut pokemon_size_type =
+    let pokemon_size_type =
         extract_c_function(&tv_segment_source, "typedef struct TVSegment_PokemonSize")?;
 
     replace_upstream_once(
