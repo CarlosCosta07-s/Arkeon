@@ -991,3 +991,16 @@ A referência foi revisada em Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a03
 **Verificação sintética:** testes cobrem identidade, escala/rotação pela matriz, referência negativa e sign-extension, wrap/recorte, mapa/tile fora do limite, paleta 8bpp, direct-color com bit 15, dimensões dos bitmaps e recusa dos large bitmap para engine B ou 16bpp. Nenhum teste usa ROM, NARC, NCGR/NCLR ou dado de jogo real.
 
 **Limites:** estas APIs são leitores/rasterizadores host headless sobre buffers lineares fornecidos. Ainda não leem BGxCNT/DISPCNT, não constroem views das janelas VRAM nem consultam o mapeamento de bancos VRAM; a camada bitmap RGBA ainda não está integrada ao compositor de prioridades/efeitos como raster genérico. Permanecem pendentes: extended affine com mapa de 16 bits e paletas estendidas, janelas WIN0/WIN1/OBJ, mosaico, integração de layers RGBA ao compositor, estado de hardware/VRAM, sprites afins e backend de apresentação. O incremento não declara renderer 2D completo nem primeiro boot visual.
+
+
+### 12.30 OBJ affine por OAM — 04/12/2026
+
+A referência contínua foi revisada em Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, principalmente `engine/g2d/affine.c`, `engine/g2d/g2d.h` e `tests/test_affine.c`. A documentação pública GBATEK sobre OAM/OBJ foi usada para conferir o bloco de parâmetros compartilhados: attr0 bit 8 ativa affine, bit 9 vira double-size nesse caso; attr1[13:9] seleciona um dos 32 índices; cada matriz utiliza attr3 das quatro entradas do grupo OAM como PA/PB/PC/PD. Nenhum código ou asset do Eidos foi copiado.
+
+**Implementação original Arkeon:** `ObjAttributes` agora preserva `affine`, `double_size` e `affine_index`. `ObjLayer::affine_matrix` lê os quatro signed 8.8 dos campos attr3 do grupo `4*index .. 4*index+3`. `ObjLayer::render` faz inverse-map em torno do centro do sprite, descarta a fração por floor para valores negativos e mantém o tamanho original da fonte. Quando double-size está ativo, dobra a caixa de destino e expande sua posição superior/esquerda pela metade da imagem original, mantendo o centro. O caminho OBJ normal continua usando H/V flip e a mesma seleção de tiles/prioridade; os bits H/V são ignorados em modo affine porque passam a selecionar a matriz.
+
+**Verificação sintética:** teste decodifica o índice e double-size, lê PA/PB/PC/PD em quatro slots OAM, verifica a amostra central e os dois eixos numa rotação de quarto de volta e testa o canvas double-size. Os testes anteriores de sprites normais permanecem no mesmo módulo.
+
+**CI:** run 1763 validou a suíte Linux (formatação, workspace tests, SaveTable, ABI C/Rust, Clippy e SVG); o Windows passou pela formatação e testes e ainda estava completando os passos finais no momento desta atualização. A verificação de execução Android arm64 deve ser confirmada na nova rodada após o Windows. Nenhum teste usa ROM, NCGR/NCLR, NARC ou dados extraídos de Pokémon Platinum.
+
+**Limites:** OBJ semitransparente, OBJ window, bitmap OBJ e mosaic continuam rejeitados; os BG windows, extended affine, composição integrada de todas as camadas e leitura de OAM/param buffers diretamente da VRAM/registradores também pendem. Esta etapa não representa o renderer 2D completo.
