@@ -29,6 +29,8 @@ pub enum ComposeError {
     PaletteTooSmall,
     /// Prioridade fora de 0-3.
     BadPriority,
+    /// Mais de quatro camadas de fundo foram fornecidas.
+    TooManyBackgrounds,
 }
 
 impl std::fmt::Display for ComposeError {
@@ -37,6 +39,7 @@ impl std::fmt::Display for ComposeError {
             Self::LayerSizeMismatch => "camada com tamanho diferente do quadro",
             Self::PaletteTooSmall => "paleta com menos de 256 entradas",
             Self::BadPriority => "prioridade fora de 0-3",
+            Self::TooManyBackgrounds => "o compositor DS aceita até quatro camadas BG",
         };
         formatter.write_str(text)
     }
@@ -310,4 +313,88 @@ mod tests {
             Err(ComposeError::BadPriority)
         );
     }
+}
+
+/// Compõe RGBA8 aplicando os efeitos de cor BGR555 às duas camadas visíveis.
+///
+/// O segundo alvo é a próxima camada opaca disponível; o backdrop é sempre
+/// considerado por último. Esta API preserva a função compose_rgba existente.
+pub fn compose_rgba_with_effects(
+    width: u32,
+    height: u32,
+    bgs: &[BgInput<'_>],
+    objs: Option<&[ObjPixel]>,
+    bg_palette: &[u16],
+    obj_palette: &[u16],
+    effects: crate::color_effects::ColorEffectConfig,
+) -> Result<Vec<[u8; 4]>, ComposeError> {
+    use crate::color_effects::{
+        TARGET_BACKDROP, TARGET_BG0, TARGET_BG1, TARGET_BG2, TARGET_BG3, TARGET_OBJ,
+    };
+
+    if bgs.len() > 4 {
+        return Err(ComposeError::TooManyBackgrounds);
+    }
+    let count = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or(ComposeError::LayerSizeMismatch)?;
+    if bgs.iter().any(|bg| bg.pixels.len() != count)
+        || objs.is_some_and(|layer| layer.len() != count)
+    {
+        return Err(ComposeError::LayerSizeMismatch);
+    }
+    if bg_palette.len() < 256 || obj_palette.len() < 256 {
+        return Err(ComposeError::PaletteTooSmall);
+    }
+    if bgs.iter().any(|bg| bg.priority > 3)
+        || objs.is_some_and(|layer| layer.iter().any(|pixel| pixel.priority > 3))
+    {
+        return Err(ComposeError::BadPriority);
+    }
+
+    let bg_targets = [TARGET_BG0, TARGET_BG1, TARGET_BG2, TARGET_BG3];
+    let palette_slot = |pixel: IndexedPixel| {
+        usize::from(pixel.bank) * 16 + usize::from(pixel.index)
+    };
+    let mut output = Vec::with_capacity(count);
+    for position in 0..count {
+        let mut candidates = [(0_u16, 0_u8); 6];
+        let mut candidate_count = 0;
+
+        for priority in 0..4_u8 {
+            if let Some(layer) = objs {
+                let sprite = layer[position];
+                if sprite.pixel.is_opaque() && sprite.priority == priority {
+                    candidates[candidate_count] = (
+                        obj_palette[palette_slot(sprite.pixel)],
+                        TARGET_OBJ,
+                    );
+                    candidate_count += 1;
+                }
+            }
+            for (bg_index, bg) in bgs.iter().enumerate() {
+                let pixel = bg.pixels[position];
+                if bg.priority == priority && pixel.is_opaque() {
+                    candidates[candidate_count] = (
+                        bg_palette[palette_slot(pixel)],
+                        bg_targets[bg_index],
+                    );
+                    candidate_count += 1;
+                }
+            }
+        }
+
+        candidates[candidate_count] = (bg_palette[0], TARGET_BACKDROP);
+        candidate_count += 1;
+        let (first_color, first_target) = candidates[0];
+        let (second_color, second_target) = candidates[1.min(candidate_count - 1)];
+        let color = effects.apply_bgr555(
+            first_color,
+            second_color,
+            first_target,
+            second_target,
+        );
+        output.push(bgr555_to_rgba(color));
+    }
+    Ok(output)
 }
