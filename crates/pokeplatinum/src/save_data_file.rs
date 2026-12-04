@@ -2153,6 +2153,72 @@ mod tests {
     }
 
     #[test]
+    fn stages_one_modified_block_into_its_inactive_copy_and_reloads_it() {
+        let map = test_map();
+        let layout = save_data_layout();
+        let sector_size = layout.constants.sector_size;
+        let page_max = layout.constants.page_max;
+        let copy_size = sector_size * page_max;
+        let primary = make_copy(&map, [(7, 3, 0x11), (7, 3, 0x22)]);
+        let backup = make_copy(&map, [(7, 3, 0x33), (7, 3, 0x44)]);
+        let required = (layout.constants.backup_sector_start + page_max) * sector_size;
+        let mut raw = vec![0_u8; required];
+        let primary_start = layout.constants.primary_sector_start * sector_size;
+        let backup_start = layout.constants.backup_sector_start * sector_size;
+        raw[primary_start..primary_start + copy_size].copy_from_slice(&primary);
+        raw[backup_start..backup_start + copy_size].copy_from_slice(&backup);
+
+        let mut reconstructed = load_save_image(&raw, &map).expect("imagem inicial íntegra");
+        reconstructed
+            .with_page_mut(0, |page| page[0] = 0xA5)
+            .expect("página SaveTable mutável");
+
+        let staged =
+            stage_save_data_block_image(&raw, &map, &reconstructed, 0).expect("stage Normal");
+        assert_eq!(staged.block_id, 0);
+        assert_eq!(staged.source_copy, SaveCopyId::Primary);
+        assert_eq!(staged.target_copy, SaveCopyId::Backup);
+        assert_eq!(staged.footer.save_counter, 7);
+        assert_eq!(staged.footer.block_counter, 4);
+        assert_eq!(raw[backup_start], 0x33, "a imagem de origem permanece intacta");
+        assert_ne!(staged.image, raw);
+
+        let reloaded = load_save_image(&staged.image, &map).expect("reler imagem staged");
+        assert_eq!(reloaded.report.result, SaveDataLoadResult::Ok);
+        assert_eq!(reloaded.report.normal.selected_copy, Some(SaveCopyId::Backup));
+        assert_eq!(reloaded.report.boxes.selected_copy, Some(SaveCopyId::Primary));
+        assert_eq!(reloaded.body.as_ref().expect("corpo")[0], 0xA5);
+    }
+
+    #[test]
+    fn staging_rejects_a_reconstruction_from_a_different_file_snapshot() {
+        let map = test_map();
+        let layout = save_data_layout();
+        let sector_size = layout.constants.sector_size;
+        let page_max = layout.constants.page_max;
+        let copy_size = sector_size * page_max;
+        let primary = make_copy(&map, [(7, 3, 0x11), (7, 3, 0x22)]);
+        let backup = make_copy(&map, [(7, 3, 0x33), (7, 3, 0x44)]);
+        let required = (layout.constants.backup_sector_start + page_max) * sector_size;
+        let mut raw = vec![0_u8; required];
+        let primary_start = layout.constants.primary_sector_start * sector_size;
+        let backup_start = layout.constants.backup_sector_start * sector_size;
+        raw[primary_start..primary_start + copy_size].copy_from_slice(&primary);
+        raw[backup_start..backup_start + copy_size].copy_from_slice(&backup);
+
+        let reconstructed = load_save_image(&raw, &map).expect("snapshot original");
+        let mut changed_source = raw.clone();
+        changed_source[primary_start] ^= 0x01;
+
+        assert!(matches!(
+            stage_save_data_block_image(&changed_source, &map, &reconstructed, 0),
+            Err(SaveDataFileError::SourceNotHealthy { .. })
+                | Err(SaveDataFileError::SourceSnapshotMismatch)
+        ));
+        assert_eq!(changed_source[primary_start], raw[primary_start] ^ 0x01);
+    }
+
+    #[test]
     fn selects_primary_when_valid_copies_have_equal_counters() {
         let map = test_map();
         let primary = make_copy(&map, [(7, 3, 0x11), (7, 3, 0x22)]);
