@@ -1346,9 +1346,51 @@ pub fn update_size_contest_record_from_attributes(
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::c_void;
+
     use super::{
         NORMAL_APPROX_INTERVALS, approximate_interval_index, calc_multiplier_from_size_factor,
     };
+
+    #[repr(C)]
+    struct TvRecordCallbackState {
+        expected_entry: i32,
+        validate_calls: u32,
+        set_calls: u32,
+        last_set_entry: i32,
+    }
+
+    unsafe extern "C" fn test_tv_timestamp(_context: *mut c_void) -> u32 {
+        0x1234_5678
+    }
+
+    unsafe extern "C" fn test_tv_validate_checksum(
+        save_data: *mut c_void,
+        entry: i32,
+        context: *mut c_void,
+    ) -> i32 {
+        if save_data.is_null() || context.is_null() {
+            return 0;
+        }
+        // SAFETY: the test passes a live TvRecordCallbackState for the full C call.
+        let state = unsafe { &mut *context.cast::<TvRecordCallbackState>() };
+        state.validate_calls += 1;
+        i32::from(entry == state.expected_entry)
+    }
+
+    unsafe extern "C" fn test_tv_set_checksum(
+        save_data: *mut c_void,
+        entry: i32,
+        context: *mut c_void,
+    ) {
+        if save_data.is_null() || context.is_null() {
+            return;
+        }
+        // SAFETY: the test passes a live TvRecordCallbackState for the full C call.
+        let state = unsafe { &mut *context.cast::<TvRecordCallbackState>() };
+        state.set_calls += 1;
+        state.last_set_entry = entry;
+    }
 
     #[test]
     fn size_factor_matches_the_original_personality_and_iv_formula() {
