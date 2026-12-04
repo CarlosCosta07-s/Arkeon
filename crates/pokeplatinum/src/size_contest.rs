@@ -1896,7 +1896,9 @@ mod tests {
         assert!(save_layout.alignment.is_power_of_two());
         assert!(save_layout.body_data_offset < save_layout.total_size);
         assert!(save_layout.body_data_size > 0);
-        assert!(save_layout.body_data_offset + save_layout.body_data_size <= save_layout.total_size);
+        assert!(
+            save_layout.body_data_offset + save_layout.body_data_size <= save_layout.total_size
+        );
         assert!(save_layout.page_info_offset < save_layout.total_size);
         assert!(save_layout.page_info_size > 0);
         assert!(
