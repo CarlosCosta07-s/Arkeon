@@ -211,7 +211,9 @@ pub fn compose_rgba_with_rasters(
                     continue;
                 }
 
-                if let Some(bg) = rgba_bgs.iter().find(|bg| usize::from(bg.bg_index) == bg_index)
+                if let Some(bg) = rgba_bgs
+                    .iter()
+                    .find(|bg| usize::from(bg.bg_index) == bg_index)
                     && bg.priority == priority
                 {
                     let rgba = bg.pixels[position];
@@ -397,11 +399,7 @@ mod tests {
     fn rgba_bitmap_layers_compete_with_indexed_bgs_and_keep_transparency() {
         let (bg_palette, obj_palette) = palettes();
         let base = [px(1), px(1), px(1)];
-        let rgba = [
-            [0, 0, 0, 0],
-            [0, 255, 0, 255],
-            [0, 255, 0, 255],
-        ];
+        let rgba = [[0, 0, 0, 0], [0, 255, 0, 255], [0, 255, 0, 255]];
         let output = compose_rgba_with_rasters(
             3,
             1,
