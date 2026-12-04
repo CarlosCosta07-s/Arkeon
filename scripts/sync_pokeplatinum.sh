@@ -58,7 +58,6 @@ printf '%s\n' \
     '/include/constants/tv_broadcast.h' \
     '/include/struct_defs/tv.h' \
     '/include/field/field_system.h' \
-    '/include/field_system.h' \
     '/include/struct_defs/struct_0202E7E4.h' \
     '/include/struct_defs/struct_0202E7F0.h' \
     '/include/struct_defs/struct_0202E7FC.h' \
@@ -134,7 +133,6 @@ for path in \
     include/constants/tv_broadcast.h \
     include/struct_defs/tv.h \
     include/field/field_system.h \
-    include/field_system.h \
     include/struct_defs/struct_0202E7E4.h \
     include/struct_defs/struct_0202E7F0.h \
     include/struct_defs/struct_0202E7FC.h \
