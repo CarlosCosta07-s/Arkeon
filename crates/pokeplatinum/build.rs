@@ -578,7 +578,9 @@ fn write_size_contest_pokemon_data_params(
             None => next_value,
         };
         if values.insert(name.to_owned(), value).is_some() {
-            return Err(format!("identificador duplicado {name} em pokemon_data_params.txt"));
+            return Err(format!(
+                "identificador duplicado {name} em pokemon_data_params.txt"
+            ));
         }
         next_value = value
             .checked_add(1)
@@ -704,9 +706,7 @@ fn main() {
         &upstream_root.join("generated/pokemon_data_params.txt"),
         &out_dir,
     )
-    .unwrap_or_else(|error| {
-        panic!("parâmetros PokemonDataParam não puderam ser gerados: {error}")
-    });
+    .unwrap_or_else(|error| panic!("parâmetros PokemonDataParam não puderam ser gerados: {error}"));
 
     println!("cargo:rerun-if-changed=src/coins_upstream.c");
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
