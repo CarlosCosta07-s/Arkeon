@@ -2017,6 +2017,7 @@ fn main() {
         upstream_root.join("generated/time_of_day.txt"),
         upstream_root.join("generated/abilities.txt"),
         upstream_root.join("generated/genders.txt"),
+        upstream_root.join("generated/badges.txt"),
         upstream_root.join("generated/text_banks.txt"),
         upstream_root.join("generated/movement_actions.txt"),
         upstream_root.join("generated/berry_growth_stages.txt"),
@@ -2326,6 +2327,12 @@ fn main() {
             "genders.h",
             "Gender",
             "ARKEON_GENERATED_GENDERS_H",
+        ),
+        (
+            "badges.txt",
+            "badges.h",
+            "Badge",
+            "ARKEON_GENERATED_BADGES_H",
         ),
         (
             "text_banks.txt",
