@@ -229,6 +229,131 @@ pub fn compose_rgba_with_rasters(
     Ok(output)
 }
 
+/// Converte RGBA8 para o domínio BGR555 dos efeitos de cor do DS.
+fn rgba_to_bgr555(pixel: [u8; 4]) -> u16 {
+    u16::from(pixel[0] >> 3)
+        | (u16::from(pixel[1] >> 3) << 5)
+        | (u16::from(pixel[2] >> 3) << 10)
+}
+
+/// Compõe BGs indexados e rasterizados aplicando efeitos de cor BGR555.
+///
+/// Esta variante permite que bitmap affine direct-color participe como
+/// primeiro/segundo alvo de alpha blend, brighten e darken. A camada RGBA é
+/// quantizada para BGR555 no ponto de aplicação do efeito, conforme o domínio
+/// de cor do hardware.
+pub fn compose_rgba_with_rasters_and_effects(
+    width: u32,
+    height: u32,
+    bgs: &[BgInput<'_>],
+    rgba_bgs: &[RgbaBgInput<'_>],
+    objs: Option<&[ObjPixel]>,
+    bg_palette: &[u16],
+    obj_palette: &[u16],
+    effects: crate::color_effects::ColorEffectConfig,
+) -> Result<Vec<[u8; 4]>, ComposeError> {
+    use crate::color_effects::{
+        TARGET_BACKDROP, TARGET_BG0, TARGET_BG1, TARGET_BG2, TARGET_BG3, TARGET_OBJ,
+    };
+
+    if bgs.len() + rgba_bgs.len() > 4 {
+        return Err(ComposeError::TooManyBackgrounds);
+    }
+    let count = usize::try_from(width)
+        .ok()
+        .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+        .ok_or(ComposeError::LayerSizeMismatch)?;
+    if bgs.iter().any(|bg| bg.pixels.len() != count)
+        || rgba_bgs.iter().any(|bg| bg.pixels.len() != count)
+        || objs.is_some_and(|layer| layer.len() != count)
+    {
+        return Err(ComposeError::LayerSizeMismatch);
+    }
+    if bg_palette.len() < 256 || obj_palette.len() < 256 {
+        return Err(ComposeError::PaletteTooSmall);
+    }
+    if bgs.iter().any(|bg| bg.priority > 3)
+        || rgba_bgs.iter().any(|bg| bg.priority > 3)
+        || objs.is_some_and(|layer| layer.iter().any(|pixel| pixel.priority > 3))
+    {
+        return Err(ComposeError::BadPriority);
+    }
+
+    let mut bg_present = [false; 4];
+    for present in bg_present.iter_mut().take(bgs.len()) {
+        *present = true;
+    }
+    for bg in rgba_bgs {
+        if bg.bg_index >= 4 {
+            return Err(ComposeError::BadBackgroundIndex(bg.bg_index));
+        }
+        let slot = usize::from(bg.bg_index);
+        if bg_present[slot] {
+            return Err(ComposeError::DuplicateBackgroundIndex(bg.bg_index));
+        }
+        bg_present[slot] = true;
+    }
+
+    let bg_targets = [TARGET_BG0, TARGET_BG1, TARGET_BG2, TARGET_BG3];
+    let palette_slot =
+        |pixel: IndexedPixel| usize::from(pixel.bank) * 16 + usize::from(pixel.index);
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(count)
+        .map_err(|_| ComposeError::AllocationFailed)?;
+
+    for position in 0..count {
+        // Até quatro BGs, um OBJ e o backdrop: seis candidatos no máximo.
+        let mut candidates = [(0_u16, 0_u8); 6];
+        let mut candidate_count = 0;
+
+        for priority in 0..4_u8 {
+            if let Some(layer) = objs {
+                let sprite = layer[position];
+                if sprite.pixel.is_opaque() && sprite.priority == priority {
+                    candidates[candidate_count] =
+                        (obj_palette[palette_slot(sprite.pixel)], TARGET_OBJ);
+                    candidate_count += 1;
+                }
+            }
+
+            for bg_index in 0..4 {
+                if bg_index < bgs.len() {
+                    let bg = bgs[bg_index];
+                    let pixel = bg.pixels[position];
+                    if bg.priority == priority && pixel.is_opaque() {
+                        candidates[candidate_count] =
+                            (bg_palette[palette_slot(pixel)], bg_targets[bg_index]);
+                        candidate_count += 1;
+                    }
+                    continue;
+                }
+
+                if let Some(bg) = rgba_bgs
+                    .iter()
+                    .find(|bg| usize::from(bg.bg_index) == bg_index)
+                    && bg.priority == priority
+                {
+                    let rgba = bg.pixels[position];
+                    if rgba[3] != 0 {
+                        candidates[candidate_count] =
+                            (rgba_to_bgr555(rgba), bg_targets[bg_index]);
+                        candidate_count += 1;
+                    }
+                }
+            }
+        }
+
+        candidates[candidate_count] = (bg_palette[0], TARGET_BACKDROP);
+        candidate_count += 1;
+        let (first, first_target) = candidates[0];
+        let (second, second_target) = candidates[1.min(candidate_count - 1)];
+        let color = effects.apply_bgr555(first, second, first_target, second_target);
+        output.push(bgr555_to_rgba(color));
+    }
+    Ok(output)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,6 +593,82 @@ mod tests {
         )
         .unwrap();
         assert_eq!(tied_obj[0], WHITE);
+    }
+
+    #[test]
+    fn alpha_blend_uses_direct_color_rgba_bg_as_second_source() {
+        use crate::color_effects::{ColorEffectConfig, ColorEffectMode, TARGET_BG0, TARGET_BG2};
+
+        let (bg_palette, obj_palette) = palettes();
+        let indexed = [px(1)];
+        let direct_color = [bgr555_to_rgba(0x03E0)];
+        let effect = ColorEffectConfig::new(
+            ColorEffectMode::AlphaBlend { eva: 8, evb: 8 },
+            TARGET_BG0,
+            TARGET_BG2,
+        )
+        .unwrap();
+
+        let output = compose_rgba_with_rasters_and_effects(
+            1,
+            1,
+            &[BgInput {
+                pixels: &indexed,
+                priority: 0,
+            }],
+            &[RgbaBgInput {
+                pixels: &direct_color,
+                priority: 1,
+                bg_index: 2,
+            }],
+            None,
+            &bg_palette,
+            &obj_palette,
+            effect,
+        )
+        .unwrap();
+        assert_eq!(output[0], bgr555_to_rgba(0x01EF));
+    }
+
+    #[test]
+    fn brighten_and_darken_apply_to_rgba_direct_color_targets() {
+        use crate::color_effects::{ColorEffectConfig, ColorEffectMode, TARGET_BG1};
+
+        let (bg_palette, obj_palette) = palettes();
+        let direct_color = [bgr555_to_rgba(0x001F)];
+        let layer = [RgbaBgInput {
+            pixels: &direct_color,
+            priority: 0,
+            bg_index: 1,
+        }];
+
+        let brighten = compose_rgba_with_rasters_and_effects(
+            1,
+            1,
+            &[],
+            &layer,
+            None,
+            &bg_palette,
+            &obj_palette,
+            ColorEffectConfig::new(ColorEffectMode::Brighten { evy: 16 }, TARGET_BG1, 0)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(brighten[0], bgr555_to_rgba(0x7FFF));
+
+        let darken = compose_rgba_with_rasters_and_effects(
+            1,
+            1,
+            &[],
+            &layer,
+            None,
+            &bg_palette,
+            &obj_palette,
+            ColorEffectConfig::new(ColorEffectMode::Darken { evy: 16 }, TARGET_BG1, 0)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(darken[0], bgr555_to_rgba(0));
     }
 
     #[test]
