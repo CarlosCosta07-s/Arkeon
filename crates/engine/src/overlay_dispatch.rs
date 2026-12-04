@@ -106,12 +106,12 @@ impl OverlayNativeFunction {
                 symbol: host_symbol.to_owned(),
             });
         }
-        if let Some(name) = linker_name {
-            if !is_identifier(name) {
-                return Err(OverlayFunctionRegistryError::InvalidLinkerName {
-                    linker_name: name.to_owned(),
-                });
-            }
+        if let Some(name) = linker_name
+            && !is_identifier(name)
+        {
+            return Err(OverlayFunctionRegistryError::InvalidLinkerName {
+                linker_name: name.to_owned(),
+            });
         }
 
         Ok(Self {
