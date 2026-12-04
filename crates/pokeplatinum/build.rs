@@ -790,7 +790,10 @@ fn write_seal_id_header(seals_path: &Path, out_dir: &Path) -> Result<(), String>
 
 fn extract_c_macro(source: &str, name: &str) -> Result<String, String> {
     let marker = format!("#define {name}");
-    let positions: Vec<_> = source.match_indices(&marker).map(|(index, _)| index).collect();
+    let positions: Vec<_> = source
+        .match_indices(&marker)
+        .map(|(index, _)| index)
+        .collect();
     if positions.len() != 1 {
         return Err(format!(
             "macro {name} deveria aparecer uma vez em party.c; encontrados {}",
@@ -818,7 +821,10 @@ fn extract_c_macro(source: &str, name: &str) -> Result<String, String> {
 }
 
 fn extract_c_function(source: &str, signature: &str) -> Result<String, String> {
-    let positions: Vec<_> = source.match_indices(signature).map(|(index, _)| index).collect();
+    let positions: Vec<_> = source
+        .match_indices(signature)
+        .map(|(index, _)| index)
+        .collect();
     if positions.len() != 1 {
         return Err(format!(
             "assinatura {signature} deveria aparecer uma vez em party.c; encontrados {}",
@@ -1035,8 +1041,9 @@ fn main() {
         &out_dir,
     )
     .unwrap_or_else(|error| panic!("parâmetros PokemonDataParam não puderam ser gerados: {error}"));
-    write_upstream_party_accessors(&upstream_source_dir.join("party.c"), &out_dir)
-        .unwrap_or_else(|error| panic!("acessores Party upstream não puderam ser extraídos: {error}"));
+    write_upstream_party_accessors(&upstream_source_dir.join("party.c"), &out_dir).unwrap_or_else(
+        |error| panic!("acessores Party upstream não puderam ser extraídos: {error}"),
+    );
     write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
     for (source, header, enum_name, guard) in [
