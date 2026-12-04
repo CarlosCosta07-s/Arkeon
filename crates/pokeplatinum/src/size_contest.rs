@@ -330,6 +330,7 @@ pub mod native_ffi {
         party_get_pokemon_by_slot_index: PartyGetPokemonBySlotIndexFn,
     }
 
+    #[cfg(test)]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(super) struct UpstreamPartyLayout {
         pub size: usize,
@@ -343,10 +344,15 @@ pub mod native_ffi {
 
     unsafe extern "C" {
         fn Arkeon_Pokeplatinum_PartyFunctions(functions: *mut UpstreamPartyFunctionTable);
+    }
+
+    #[cfg(test)]
+    unsafe extern "C" {
         fn Arkeon_Pokeplatinum_PartyLayout(values: *mut usize);
     }
 
     /// Recupera medições e offsets da estrutura Party declarada pelo upstream.
+    #[cfg(test)]
     pub(super) fn upstream_party_layout() -> UpstreamPartyLayout {
         let mut values = [0_usize; 7];
         // SAFETY: o helper compilado escreve exatamente sete size_t no buffer recebido.
