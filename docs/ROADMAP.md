@@ -139,8 +139,9 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Canvas widescreen, alargamento horizontal do 3D e escala inteira da interface (matemática) para o modo Remaster.
 - [ ] Apresentação real das telas (depende do compositor 2D) e fallback por cena.
 - [ ] Modo uma tela Remaster: receitas por cena de Platinum, interface refeita e batalhas no mapa real (veja `docs/ONE_SCREEN_MODE.md`).
-- [x] Base do mixer host PCM/PSG: vozes incrementais, pan centralizado, envelope ADSR configurável, soma estéreo e saturação PCM16; parâmetros Nitro agora têm conversão de perfil para frames.
-- [ ] Áudio integrado: completar interpretador SSEQ, mapear bancos MIDI, arbitragem dos 16 canais, SSAR/STRM, conectar linha do tempo às vozes e entregar buffers a dispositivos Windows/Linux/Android.
+- [x] Player host SSEQ/SDAT, headless: resolução de notas PCM/PSG, agenda por frames, note-on/key-off no instante previsto, ganho de sequência/volume/expressão/velocity, pan e envelope ADSR; gate mínimo PSG de 50 ms e sustentação de one-shot PCM até o gate/release.
+- [x] Alocador host dos 16 canais físicos: primeiro slot livre, retenção do canal durante release, descarte/contador quando todos estão ocupados e reutilização do menor canal livre; CI 1741 aprovada em Linux/Windows e Android arm64 cross-compile.
+- [ ] Áudio completo: variáveis/loops/condicionais SSEQ, seleção MIDI de bancos não zero, parâmetros e prioridades completos, SSAR/STRM, arbitragem compatível com o driver ARM7 e saída de dispositivo Windows/Linux/Android ligada às chamadas ARM9/SND/ARM7 do jogo.
 - [ ] Primeiro boot visual, com captura e logs reproduzíveis.
 
 ## Fase 5 — Progressão funcional
