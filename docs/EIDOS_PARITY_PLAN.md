@@ -1004,3 +1004,14 @@ A referência contínua foi revisada em Eidos HEAD `44ce859d5039dd8f17afd01de1aa
 **CI:** run 1763 passou integralmente em Linux e Windows (formatação, workspace tests, relatório SaveTable, ABI C/Rust, Clippy e SVG) e em Android arm64 (cross-compilação/link do runtime e crates ABI). Android arm64 não foi executado em dispositivo. Nenhum teste usa ROM, NCGR/NCLR, NARC ou dados extraídos de Pokémon Platinum.
 
 **Limites:** OBJ semitransparente, OBJ window, bitmap OBJ e mosaic continuam rejeitados; os BG windows, extended affine, composição integrada de todas as camadas e leitura de OAM/param buffers diretamente da VRAM/registradores também pendem. Esta etapa não representa o renderer 2D completo.
+
+
+### 12.31 Janelas e mosaico 2D — 04/12/2026
+
+A referência foi conferida no Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, especialmente `engine/g2d/window.c`, `engine/g2d/hwcompose.c`, `docs/engine-2d.md` e `tests/test_hwcompose.c`. Nenhum código foi copiado.
+
+**Janelas:** Arkeon implementa `WindowSystem` com retângulos semiabertos, tratamento de borda X2/Y2, prioridade WIN0 → WIN1 → OBJ mask → outside, bits BG0..3/OBJ/EFFECT e máscara OBJ fornecida por buffer. O compositor `compose_rgba_with_windows` filtra candidatos antes de selecionar o pixel superior; `compose_rgba_with_windows_and_effects` só executa BLDCNT se o bit EFFECT da região estiver ativo. Alpha blend usa a camada diretamente abaixo após a filtragem de janela. Testes cobrem regiões, bordas, prioridade, BG oculto e gate de efeito.
+
+**Mosaico:** Arkeon decodifica MOSAIC em tamanhos H/V BG e OBJ de 1..16. `MosaicSize` oferece o pós-processamento screen-grid para BG indexado e RGBA. `ObjAttributes` guarda attr0 bit 12 e `render_with_mosaic` amostra a grade global dentro do canvas de cada OBJ; a amostra é limitada à origem do sprite quando o primeiro pixel da célula está fora da caixa. O inverse-map affine usa o ponto de canvas mosaificado, sem mudar a matriz/double-size. Os casos foram inspirados no comportamento observado em Eidos `apply_mosaic` e `paint_obj`, mas a implementação é original.
+
+**CI:** CI 1785 validou as janelas completas em Linux/Windows (fmt, workspace tests, SaveTable, ABI, Clippy e SVG) e cross-compile/link Android arm64. O mosaico foi adicionado em commits posteriores e está sendo validado pela CI 1794; não declarar ainda toda a etapa verde. As APIs seguem host-side: registradores e VRAM ainda não são conectados ao compositor de frame. OBJ mode 2 não gera automaticamente a máscara OBJ window; o chamador ainda a fornece.
