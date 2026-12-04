@@ -199,6 +199,10 @@ pub enum SizeContestResult {
 /// Medidas intermediárias e resultado da avaliação do concurso.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SizeContestEvaluation {
+    /// Fator calculado a partir da personalidade e dos IVs do Pokémon candidato.
+    pub candidate_size_factor: u16,
+    /// Fator de tamanho lido do recorde salvo.
+    pub record_size_factor: u16,
     /// Medida candidata em milímetros.
     pub candidate_millimeters: u32,
     /// Medida do recorde em milímetros.
@@ -237,12 +241,29 @@ pub fn evaluate_size_contest(
     };
 
     SizeContestEvaluation {
+        candidate_size_factor,
+        record_size_factor,
         candidate_millimeters,
         record_millimeters,
         candidate_tenth_inches,
         record_tenth_inches,
         result,
     }
+}
+
+/// Avalia diretamente os atributos extraídos do Pokémon candidato.
+///
+/// Esta é a fronteira pura entre os dados do Pokémon e a regra de comparação.
+/// O chamador ainda é responsável por obter os campos reais do Pokémon,
+/// a altura da Pokédex e o fator de recorde armazenado no save.
+#[must_use]
+pub fn evaluate_size_contest_for_attributes(
+    pokedex_height: u32,
+    candidate_attributes: SizeContestAttributes,
+    record_size_factor: u16,
+) -> SizeContestEvaluation {
+    let candidate_size_factor = calc_size_factor(candidate_attributes);
+    evaluate_size_contest(pokedex_height, candidate_size_factor, record_size_factor)
 }
 
 #[cfg(test)]
@@ -370,6 +391,24 @@ mod tests {
         assert_eq!(super::millimeters_to_tenth_of_inches(25), 10);
         assert_eq!(super::millimeters_to_tenth_of_inches(254), 100);
         assert_eq!(super::millimeters_to_tenth_of_inches(1_700), 669);
+    }
+
+    #[test]
+    fn contest_can_evaluate_the_candidate_directly_from_personality_and_ivs() {
+        let attributes = super::SizeContestAttributes {
+            personality: 0xDEAD_1234,
+            hp_iv: 15,
+            attack_iv: 5,
+            defense_iv: 3,
+            speed_iv: 9,
+            special_attack_iv: 8,
+            special_defense_iv: 7,
+        };
+        let evaluation = super::evaluate_size_contest_for_attributes(17, attributes, 0x6E95);
+
+        assert_eq!(evaluation.candidate_size_factor, 0x6E95);
+        assert_eq!(evaluation.record_size_factor, 0x6E95);
+        assert_eq!(evaluation.result, super::SizeContestResult::SameSize);
     }
 
     #[test]
