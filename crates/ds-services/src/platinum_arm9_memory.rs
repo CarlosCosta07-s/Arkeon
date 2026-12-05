@@ -1,6 +1,6 @@
 //! Platinum ARM9 memory-map contract derived from its pinned NitroSDK build.
  //!
- //! The SDK_4M + SDK_TS configuration fixes Main arena high. The low boundary
+//! The SDK_4M + SDK_TS configuration fixes Main arena high. The low boundary
  //! is the generated SDK_MAIN_ARENA_LO linker symbol, after the static image
  //! and all MAIN-resident overlays; the loader must supply that resolved value.
 
@@ -107,15 +107,21 @@ impl PlatinumArm9MainArenaBounds {
 
     /// Linker-resolved SDK_MAIN_ARENA_LO.
     #[must_use]
-    pub const fn low(self) -> u32 { self.low }
+    pub const fn low(self) -> u32 {
+        self.low
+    }
 
     /// NitroSDK HW_MAIN_MEM_MAIN_END for Platinum's SDK_4M/SDK_TS build.
     #[must_use]
-    pub const fn high(self) -> u32 { self.high }
+    pub const fn high(self) -> u32 {
+        self.high
+    }
 
     /// Byte capacity of the interval [low, high).
     #[must_use]
-    pub const fn capacity(self) -> u32 { self.capacity }
+    pub const fn capacity(self) -> u32 {
+        self.capacity
+    }
 
     /// Ensures the interval can at least hold the known early InitSystem allocations.
     ///
@@ -182,11 +188,17 @@ mod tests {
             Err(PlatinumArm9MemoryError::InvalidMainArenaHigh(0x0240_0000))
         );
         assert!(matches!(
-            PlatinumArm9MainArenaBounds::new(PLATINUM_ARM9_MAIN_RAM_BASE - 32, PLATINUM_ARM9_MAIN_ARENA_HI),
+            PlatinumArm9MainArenaBounds::new(
+                PLATINUM_ARM9_MAIN_RAM_BASE - 32,
+                PLATINUM_ARM9_MAIN_ARENA_HI,
+            ),
             Err(PlatinumArm9MemoryError::InvalidMainArenaLow(_))
         ));
         assert!(matches!(
-            PlatinumArm9MainArenaBounds::new(PLATINUM_ARM9_MAIN_RAM_BASE + 1, PLATINUM_ARM9_MAIN_ARENA_HI),
+            PlatinumArm9MainArenaBounds::new(
+                PLATINUM_ARM9_MAIN_RAM_BASE + 1,
+                PLATINUM_ARM9_MAIN_ARENA_HI,
+            ),
             Err(PlatinumArm9MemoryError::MisalignedMainArenaLow(_))
         ));
     }
