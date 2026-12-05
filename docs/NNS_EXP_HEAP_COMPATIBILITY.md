@@ -1,6 +1,6 @@
 # Gate de compatibilidade NNS ExpHeap — Arkeon
 
-> **Estado em 05/12/2026:** camada NNS ExpHeap, allocator ExpHeap e API C/Rust do heap system Platinum implementados. O perfil retail de Main Arena agora reconstrói `SDK_MAIN_ARENA_LO` e a capacidade a partir dos metadados ARM9/overlays; a ligação ao loader, a CI desta nova etapa e a chamada da sequência original `InitSystem` ainda estão pendentes.
+> **Estado em 05/12/2026:** camada NNS ExpHeap, allocator ExpHeap e API C/Rust do heap system Platinum implementados. O perfil SDK_4M/SDK_TS de Main Arena agora reconstrói `SDK_MAIN_ARENA_LO` e a capacidade a partir dos metadados ARM9/overlays; a ligação ao loader, a CI desta nova etapa e a chamada da sequência original `InitSystem` ainda estão pendentes.
 
 ## Revisão e CI
 
@@ -58,13 +58,13 @@ A implementação eleva o alinhamento físico ao mínimo exigido pelo ABI nativo
 **Limites de integração que permanecem:**
 
 1. A fixture chama a nova API diretamente, mas o `InitSystem` de `src/system.c` ainda não chama essa função; o restante da sequência OS/FX/GX/IRQ/FS também não está ligado à execução do jogo.
-2. A fixture C/Rust ainda usa `0x02100000` como base sintética; esse valor continua proibido no caminho de produção. O loader ainda precisa chamar `PlatinumRetailMainArenaLayout::measure` sobre a imagem selecionada e configurar a capacidade resultante antes de `OS_Init`.
+2. A fixture C/Rust ainda usa `0x02100000` como base sintética; esse valor continua proibido no caminho de produção. O loader ainda precisa chamar `PlatinumSdkTsMainArenaLayout::measure` sobre a imagem selecionada e configurar a capacidade resultante antes de `OS_Init`.
 3. A API reserva as tabelas e backings a partir do OS arena, mas ainda falta validar o caminho de boot com os objetos reais do sistema Platinum e a integração dos handles com todo o código de heap de upstream.
 4. A implementação NNS cobre a superfície verificada nesta etapa; não equivale a toda a biblioteca NitroSystem e ainda faltam sabores Frame/Unit/SDK e APIs não usadas pelos testes.
 
 ## Próxima implementação exigida
 
-1. Conectar ao loader o perfil `PlatinumRetailMainArenaLayout`, conferir a identidade/revisão e repassar `capacity()` ao backing host sem converter endereços DS em ponteiros host.
+1. Conectar ao loader `NitroFs::measure_platinum_main_arena` / `PlatinumSdkTsMainArenaLayout`, conferir a identidade/revisão e repassar `capacity()` ao backing host sem converter endereços DS em ponteiros host.
 2. Integrar a substituição de `Heap_InitSystem` no link C/Rust do código Platinum, garantindo que só exista uma definição do símbolo e que a ABI dos templates seja comparada com o header upstream.
 3. Conectar as chamadas originais de `InitSystem` em sua ordem comprovada, adicionando serviços de OS/FX/GX/IRQ/FS antes de declarar a inicialização real concluída.
 4. Testar o ciclo de vida do heap sob as chamadas de jogo reais, incluindo criação/destruição de heaps filhos, contadores, alocações explícitas, falhas e reinício.
