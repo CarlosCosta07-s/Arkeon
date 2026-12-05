@@ -7,6 +7,342 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+/// Hardware IPC FIFO depth on Nintendo DS.
+pub const PXI_FIFO_DEPTH: usize = 16;
+/// Number of callback tags representable by a PXI message.
+pub const PXI_MAX_FIFO_TAGS: u8 = 32;
+/// Maximum payload carried by one PXIFifoMessage.
+pub const PXI_MAX_MESSAGE_DATA: u32 = (1 << 26) - 1;
+
+const IPCFIFOCNT_SEND_EMPTY: u16 = 0x0001;
+const IPCFIFOCNT_SEND_FULL: u16 = 0x0002;
+const IPCFIFOCNT_SEND_IRQ: u16 = 0x0004;
+const IPCFIFOCNT_SEND_CLEAR: u16 = 0x0008;
+const IPCFIFOCNT_RECV_EMPTY: u16 = 0x0100;
+const IPCFIFOCNT_RECV_FULL: u16 = 0x0200;
+const IPCFIFOCNT_RECV_IRQ: u16 = 0x0400;
+const IPCFIFOCNT_ERROR: u16 = 0x4000;
+const IPCFIFOCNT_ENABLE: u16 = 0x8000;
+
+/// One tagged message exchanged through the DS IPC FIFO.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PxiMessage {
+    tag: u8,
+    error: bool,
+    data: u32,
+}
+
+impl PxiMessage {
+    /// Creates a message after validating its five-bit tag and 26-bit payload.
+    pub fn new(tag: u8, data: u32, error: bool) -> Result<Self, PxiMessageError> {
+        if tag >= PXI_MAX_FIFO_TAGS {
+            return Err(PxiMessageError::InvalidTag(tag));
+        }
+        if data > PXI_MAX_MESSAGE_DATA {
+            return Err(PxiMessageError::DataOutOfRange(data));
+        }
+        Ok(Self { tag, error, data })
+    }
+
+    /// Decodes the Nitro PXIFifoMessage bit layout.
+    #[must_use]
+    pub const fn decode(word: u32) -> Self {
+        Self {
+            tag: (word & 0x1F) as u8,
+            error: ((word >> 5) & 1) != 0,
+            data: word >> 6,
+        }
+    }
+
+    /// Encodes tag in bits 0-4, error in bit 5 and data in bits 6-31.
+    #[must_use]
+    pub const fn encode(self) -> u32 {
+        u32::from(self.tag) | ((self.error as u32) << 5) | (self.data << 6)
+    }
+
+    /// Returns the five-bit PXI tag.
+    #[must_use]
+    pub const fn tag(self) -> u8 {
+        self.tag
+    }
+
+    /// Returns whether the sender marked the message as an error response.
+    #[must_use]
+    pub const fn is_error(self) -> bool {
+        self.error
+    }
+
+    /// Returns the 26-bit message payload.
+    #[must_use]
+    pub const fn data(self) -> u32 {
+        self.data
+    }
+}
+
+/// Invalid fields when constructing a PXI wire message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PxiMessageError {
+    /// The tag is outside the five-bit PXI range.
+    InvalidTag(u8),
+    /// The payload does not fit the 26 data bits.
+    DataOutOfRange(u32),
+}
+
+impl Display for PxiMessageError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidTag(tag) => write!(formatter, "PXI tag {tag} is outside 0..32"),
+            Self::DataOutOfRange(data) => write!(
+                formatter,
+                "PXI payload {data:#x} does not fit the 26-bit message field"
+            ),
+        }
+    }
+}
+
+impl Error for PxiMessageError {}
+
+/// Errors returned by the two-direction host representation of IPC FIFO.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PxiTransportError {
+    /// FIFO operations are unavailable before PXI_InitFifo enables them.
+    Disabled,
+    /// The hardware FIFO's 16-word capacity is exhausted.
+    Full,
+    /// No word is waiting in the selected receive FIFO.
+    Empty,
+}
+
+impl Display for PxiTransportError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Disabled => formatter.write_str("PXI FIFO is not enabled"),
+            Self::Full => formatter.write_str("PXI FIFO is full"),
+            Self::Empty => formatter.write_str("PXI FIFO is empty"),
+        }
+    }
+}
+
+impl Error for PxiTransportError {}
+
+/// Read-only state of the IPCFIFOCNT register as observed by the ARM9.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PxiFifoStatus {
+    /// Whether the ARM9-to-ARM7 send FIFO contains no words.
+    pub send_empty: bool,
+    /// Whether the ARM9-to-ARM7 send FIFO has reached capacity.
+    pub send_full: bool,
+    /// Whether the ARM7-to-ARM9 receive FIFO contains no words.
+    pub receive_empty: bool,
+    /// Whether the ARM7-to-ARM9 receive FIFO has reached capacity.
+    pub receive_full: bool,
+    /// Sticky hardware FIFO error bit.
+    pub error: bool,
+    /// Whether both FIFO directions are enabled.
+    pub enabled: bool,
+    /// Whether send-empty interrupts are enabled.
+    pub send_irq_enabled: bool,
+    /// Whether receive-not-empty interrupts are enabled.
+    pub receive_irq_enabled: bool,
+}
+
+impl PxiFifoStatus {
+    /// Packs status flags into NitroSDK's IPCFIFOCNT bit positions.
+    #[must_use]
+    pub const fn register_value(self) -> u16 {
+        (if self.send_empty { IPCFIFOCNT_SEND_EMPTY } else { 0 })
+            | (if self.send_full { IPCFIFOCNT_SEND_FULL } else { 0 })
+            | (if self.send_irq_enabled {
+                IPCFIFOCNT_SEND_IRQ
+            } else {
+                0
+            })
+            | (if self.receive_empty {
+                IPCFIFOCNT_RECV_EMPTY
+            } else {
+                0
+            })
+            | (if self.receive_full {
+                IPCFIFOCNT_RECV_FULL
+            } else {
+                0
+            })
+            | (if self.receive_irq_enabled {
+                IPCFIFOCNT_RECV_IRQ
+            } else {
+                0
+            })
+            | (if self.error { IPCFIFOCNT_ERROR } else { 0 })
+            | (if self.enabled { IPCFIFOCNT_ENABLE } else { 0 })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PxiFifo {
+    words: [u32; PXI_FIFO_DEPTH],
+    head: usize,
+    length: usize,
+}
+
+impl Default for PxiFifo {
+    fn default() -> Self {
+        Self {
+            words: [0; PXI_FIFO_DEPTH],
+            head: 0,
+            length: 0,
+        }
+    }
+}
+
+impl PxiFifo {
+    fn push(&mut self, message: PxiMessage) -> Result<(), PxiTransportError> {
+        if self.length == PXI_FIFO_DEPTH {
+            return Err(PxiTransportError::Full);
+        }
+        let tail = (self.head + self.length) % PXI_FIFO_DEPTH;
+        self.words[tail] = message.encode();
+        self.length += 1;
+        Ok(())
+    }
+
+    fn pop(&mut self) -> Result<PxiMessage, PxiTransportError> {
+        if self.length == 0 {
+            return Err(PxiTransportError::Empty);
+        }
+        let word = self.words[self.head];
+        self.head = (self.head + 1) % PXI_FIFO_DEPTH;
+        self.length -= 1;
+        Ok(PxiMessage::decode(word))
+    }
+
+    const fn is_empty(self) -> bool {
+        self.length == 0
+    }
+
+    const fn is_full(self) -> bool {
+        self.length == PXI_FIFO_DEPTH
+    }
+}
+
+/// Two independent 16-word FIFO directions with Nitro IPCFIFOCNT semantics.
+///
+/// This is the transport primitive only. It does not dispatch registered
+/// callbacks, emulate SystemWork or ARM7 firmware, or deliver IRQ 18.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PxiTransport {
+    arm9_to_arm7: PxiFifo,
+    arm7_to_arm9: PxiFifo,
+    enabled: bool,
+    error: bool,
+    send_irq_enabled: bool,
+    receive_irq_enabled: bool,
+}
+
+impl PxiTransport {
+    /// Performs the FIFO-control portion of PXI_InitFifo and clears both queues.
+    ///
+    /// The full NitroSDK routine also registers the receive IRQ and completes
+    /// IPCSYNC with the ARM7 peer; those operations remain separate.
+    pub fn initialize(&mut self) {
+        *self = Self {
+            enabled: true,
+            receive_irq_enabled: true,
+            ..Self::default()
+        };
+    }
+
+    /// Sends one ARM9 word to the ARM7 FIFO.
+    pub fn send_from_arm9(&mut self, message: PxiMessage) -> Result<(), PxiTransportError> {
+        self.ensure_enabled()?;
+        match self.arm9_to_arm7.push(message) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                self.error = true;
+                Err(error)
+            }
+        }
+    }
+
+    /// Receives one word from the ARM9-to-ARM7 FIFO.
+    pub fn receive_for_arm7(&mut self) -> Result<PxiMessage, PxiTransportError> {
+        self.ensure_enabled()?;
+        self.arm9_to_arm7.pop()
+    }
+
+    /// Sends one ARM7 word to the ARM9 FIFO.
+    pub fn send_from_arm7(&mut self, message: PxiMessage) -> Result<(), PxiTransportError> {
+        self.ensure_enabled()?;
+        match self.arm7_to_arm9.push(message) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                self.error = true;
+                Err(error)
+            }
+        }
+    }
+
+    /// Receives one word from the ARM7-to-ARM9 FIFO.
+    pub fn receive_for_arm9(&mut self) -> Result<PxiMessage, PxiTransportError> {
+        self.ensure_enabled()?;
+        self.arm7_to_arm9.pop()
+    }
+
+    /// Drops queued ARM9-to-ARM7 messages, matching IPCFIFOCNT SEND_CLEAR.
+    pub fn clear_send_fifo(&mut self) {
+        self.arm9_to_arm7 = PxiFifo::default();
+    }
+
+    /// Acknowledges the sticky IPCFIFOCNT error bit.
+    pub fn acknowledge_error(&mut self) {
+        self.error = false;
+    }
+
+    /// Enables or disables the optional send-empty interrupt request.
+    pub fn set_send_irq_enabled(&mut self, enabled: bool) {
+        self.send_irq_enabled = enabled;
+    }
+
+    /// Enables or disables receive-not-empty interrupt requests.
+    pub fn set_receive_irq_enabled(&mut self, enabled: bool) {
+        self.receive_irq_enabled = enabled;
+    }
+
+    /// Returns the ARM9-visible FIFO control/status register fields.
+    #[must_use]
+    pub const fn status(&self) -> PxiFifoStatus {
+        PxiFifoStatus {
+            send_empty: self.arm9_to_arm7.is_empty(),
+            send_full: self.arm9_to_arm7.is_full(),
+            receive_empty: self.arm7_to_arm9.is_empty(),
+            receive_full: self.arm7_to_arm9.is_full(),
+            error: self.error,
+            enabled: self.enabled,
+            send_irq_enabled: self.send_irq_enabled,
+            receive_irq_enabled: self.receive_irq_enabled,
+        }
+    }
+
+    /// Whether an enabled send-empty interrupt should be requested.
+    #[must_use]
+    pub const fn send_irq_requested(&self) -> bool {
+        self.enabled && self.send_irq_enabled && self.arm9_to_arm7.is_empty()
+    }
+
+    /// Whether an enabled receive-not-empty interrupt should be requested.
+    #[must_use]
+    pub const fn receive_irq_requested(&self) -> bool {
+        self.enabled && self.receive_irq_enabled && !self.arm7_to_arm9.is_empty()
+    }
+
+    fn ensure_enabled(&self) -> Result<(), PxiTransportError> {
+        if self.enabled {
+            Ok(())
+        } else {
+            Err(PxiTransportError::Disabled)
+        }
+    }
+}
+
 /// Number of polls NitroSDK performs while waiting for the ARM7 sync nibble.
 pub const PXI_SYNC_WAIT_POLLS: u16 = 1000;
 /// Number of handshake nibbles in one complete IPCSYNC wrap.
@@ -146,6 +482,103 @@ mod tests {
         PXI_SYNC_NIBBLE_CYCLE, PXI_SYNC_WAIT_POLLS, PxiHandshakeError, PxiHandshakePeer,
         run_pxi_startup_handshake,
     };
+
+    #[test]
+    fn pxi_message_wire_format_preserves_tag_error_and_26_bit_payload() {
+        let message = PxiMessage::new(14, 0x02AB_CDEF, true).unwrap();
+        let word = message.encode();
+
+        assert_eq!(word & 0x1F, 14);
+        assert_eq!((word >> 5) & 1, 1);
+        assert_eq!(PxiMessage::decode(word), message);
+        assert_eq!(message.tag(), 14);
+        assert!(message.is_error());
+        assert_eq!(message.data(), 0x02AB_CDEF);
+    }
+
+    #[test]
+    fn pxi_message_rejects_values_outside_the_hardware_fields() {
+        assert_eq!(
+            PxiMessage::new(32, 0, false),
+            Err(PxiMessageError::InvalidTag(32))
+        );
+        assert_eq!(
+            PxiMessage::new(1, PXI_MAX_MESSAGE_DATA + 1, false),
+            Err(PxiMessageError::DataOutOfRange(PXI_MAX_MESSAGE_DATA + 1))
+        );
+    }
+
+    #[test]
+    fn pxi_transport_enforces_two_independent_16_word_fifos() {
+        let mut transport = PxiTransport::default();
+        let message = PxiMessage::new(7, 0x1234, false).unwrap();
+
+        assert_eq!(
+            transport.send_from_arm9(message),
+            Err(PxiTransportError::Disabled)
+        );
+        transport.initialize();
+
+        assert_eq!(
+            transport.status().register_value() & IPCFIFOCNT_ENABLE,
+            IPCFIFOCNT_ENABLE
+        );
+        assert!(transport.status().receive_irq_enabled);
+        assert!(transport.status().send_empty);
+        assert!(transport.status().receive_empty);
+
+        for _ in 0..PXI_FIFO_DEPTH {
+            transport.send_from_arm9(message).unwrap();
+        }
+        assert!(transport.status().send_full);
+        assert_eq!(
+            transport.send_from_arm9(message),
+            Err(PxiTransportError::Full)
+        );
+        assert!(transport.status().error);
+        assert!(!transport.status().receive_full);
+
+        for _ in 0..PXI_FIFO_DEPTH {
+            assert_eq!(transport.receive_for_arm7().unwrap(), message);
+        }
+        assert!(transport.status().send_empty);
+        assert_eq!(
+            transport.receive_for_arm7(),
+            Err(PxiTransportError::Empty)
+        );
+
+        transport.acknowledge_error();
+        assert!(!transport.status().error);
+    }
+
+    #[test]
+    fn pxi_transport_requests_receive_irq_and_clears_send_fifo() {
+        let mut transport = PxiTransport::default();
+        let message = PxiMessage::new(5, 0x2345, false).unwrap();
+        transport.initialize();
+
+        assert!(!transport.receive_irq_requested());
+        transport.send_from_arm7(message).unwrap();
+        assert!(transport.receive_irq_requested());
+        assert_eq!(transport.receive_for_arm9().unwrap(), message);
+        assert!(!transport.receive_irq_requested());
+
+        transport.send_from_arm9(message).unwrap();
+        assert!(!transport.status().send_empty);
+        transport.clear_send_fifo();
+        assert!(transport.status().send_empty);
+        assert_eq!(
+            transport.receive_for_arm7(),
+            Err(PxiTransportError::Empty)
+        );
+
+        transport.set_receive_irq_enabled(false);
+        transport.send_from_arm7(message).unwrap();
+        assert!(!transport.receive_irq_requested());
+        transport.set_send_irq_enabled(true);
+        transport.clear_send_fifo();
+        assert!(transport.send_irq_requested());
+    }
 
     #[derive(Debug, Default)]
     struct CyclingPeer {
