@@ -15,6 +15,7 @@ pub mod os_arena;
 pub mod os_arena_ffi;
 pub mod os_thread;
 pub mod platinum_audio;
+pub mod platinum_arm9_memory;
 pub mod platinum_bootstrap_budget;
 pub mod platinum_heap;
 pub mod platinum_heap_init;
@@ -37,6 +38,11 @@ pub use exp_heap::{
 pub use irq::{IrqMask, IrqWaitError, IrqWaitQueue};
 
 pub use platinum_bootstrap_budget::{PlatinumMainArenaBudget, PlatinumMainArenaBudgetError};
+pub use platinum_arm9_memory::{
+    PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT, PLATINUM_ARM9_MAIN_ARENA_HI,
+    PLATINUM_ARM9_MAIN_RAM_BASE, PLATINUM_ARM9_MAIN_RAM_END, PLATINUM_ARM9_MAIN_REGION_SIZE,
+    PlatinumArm9MainArenaBounds, PlatinumArm9MemoryError,
+};
 
 pub use sys_task::{
     PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY, PLATINUM_PRINT_TASK_CAPACITY,
