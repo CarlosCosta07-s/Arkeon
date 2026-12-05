@@ -361,6 +361,51 @@ impl OsThreadScheduler {
         Ok(true)
     }
 
+    /// Acorda todos os sleepers sem trocar imediatamente o dono do token.
+    ///
+    /// Reservado ao dispatcher executado no retorno de OS_Halt: os handlers
+    /// podem marcar waiters como Ready, mas a thread Idle continua sendo a
+    /// corrente até o dispatcher terminar e o host ceder o token explicitamente.
+    pub fn wake_queue_deferred(
+        &mut self,
+        queue_id: OsThreadQueueId,
+    ) -> Result<usize, OsThreadSchedulerError> {
+        if !self.sleep_queues.contains_key(&queue_id) {
+            return Err(OsThreadSchedulerError::UnknownQueue(queue_id));
+        }
+
+        let waiters = self
+            .sleep_queues
+            .get_mut(&queue_id)
+            .ok_or(OsThreadSchedulerError::UnknownQueue(queue_id))?
+            .drain(..)
+            .collect::<Vec<_>>();
+        let mut awakened = 0;
+
+        for id in waiters {
+            let should_wake = self
+                .threads
+                .get(&id)
+                .map(|record| {
+                    record.state == OsThreadState::Sleeping && record.wait_queue == Some(queue_id)
+                })
+                .unwrap_or(false);
+
+            if should_wake {
+                let record = self
+                    .threads
+                    .get_mut(&id)
+                    .ok_or(OsThreadSchedulerError::UnknownThread(id))?;
+                record.state = OsThreadState::Ready;
+                record.wait_queue = None;
+                self.enqueue_ready(id)?;
+                awakened += 1;
+            }
+        }
+
+        Ok(awakened)
+    }
+
     /// Acorda todos os sleepers da fila, em ordem de espera, e reagenda uma vez.
     ///
     /// A seleção final respeita as prioridades das threads; o retorno é a quantidade
@@ -853,12 +898,10 @@ impl OsThreadHostRuntime {
 
     /// Inicia a thread host dedicada ao contexto Nitro idle.
     ///
-    /// A callback só é executada quando o scheduler seleciona a identidade
-    /// idle, isto é, quando nenhuma thread de jogo de prioridade maior está
-    /// pronta. Ela deve avançar os dispositivos/eventos do DS e retornar; não
-    /// deve executar um segundo loop de gameplay. Quando a callback publica
-    /// uma IRQ, o caminho vinculado ao idle acorda os waiters sem bloquear a
-    /// thread de evento; o handoff ocorre quando esta callback termina.
+    /// A callback `hook` executa o trabalho do período de halt. Quando ela
+    /// retorna, `on_halt_return` toma as IRQs pendentes e executa seus handlers.
+    /// Durante os handlers, os waiters podem ser marcados Ready, mas continuam
+    /// sem executar até o dispatcher terminar e o Idle ceder o run token.
     ///
     /// O handle deve permanecer vivo durante a sessão. Ao ser descartado,
     /// solicita o encerramento da thread host e aguarda seu retorno.
@@ -869,6 +912,20 @@ impl OsThreadHostRuntime {
     ) -> Result<OsThreadIdlePump, OsThreadSchedulerError>
     where
         F: Fn() + Send + 'static,
+    {
+        self.spawn_idle_halt_hook_with_return(wait_queue, hook, || {})
+    }
+
+    /// Variante que executa o dispatcher depois que o halt hook retorna.
+    pub fn spawn_idle_halt_hook_with_return<F, R>(
+        &self,
+        wait_queue: OsThreadQueueId,
+        hook: F,
+        on_halt_return: R,
+    ) -> Result<OsThreadIdlePump, OsThreadSchedulerError>
+    where
+        F: Fn() + Send + 'static,
+        R: Fn() + Send + 'static,
     {
         let idle = {
             let scheduler = self.lock_scheduler();
@@ -888,6 +945,7 @@ impl OsThreadHostRuntime {
         let worker_stop = Arc::clone(&stop);
         let runtime = self.clone();
         let worker_runtime = runtime.clone();
+        let worker_return_runtime = runtime.clone();
         let worker = match thread::Builder::new()
             .name("arkeon-nitro-idle".to_owned())
             .spawn(move || {
@@ -911,6 +969,10 @@ impl OsThreadHostRuntime {
                         break;
                     };
                     hook();
+                    on_halt_return();
+                    worker_return_runtime
+                        .yield_current(idle)
+                        .expect("a thread idle deve ceder o token após OS_Halt");
                 }
             }) {
             Ok(worker) => worker,
@@ -1069,7 +1131,7 @@ impl OsThreadHostRuntime {
     ) -> Result<usize, OsThreadSchedulerError> {
         let mut scheduler = self.lock_scheduler();
         Self::require_current(&scheduler, caller)?;
-        let awakened = scheduler.wake_queue(queue_id)?;
+        let awakened = scheduler.wake_queue_deferred(queue_id)?;
         self.shared.changed.notify_all();
         Ok(awakened)
     }
@@ -1288,6 +1350,27 @@ mod tests {
         assert_eq!(runtime.current_thread(), Some(launcher));
         assert_eq!(runtime.thread(idle).unwrap().state, OsThreadState::Ready);
         drop(idle_pump);
+    }
+
+    #[test]
+    fn deferred_wakeup_keeps_idle_as_token_owner_until_explicit_yield() {
+        let mut scheduler = OsThreadScheduler::new();
+        let (launcher, idle) = scheduler.initialize().unwrap();
+        let queue = scheduler.create_wait_queue().unwrap();
+        let worker = scheduler.create_thread(OsThreadPriority::new(5).unwrap()).unwrap();
+
+        scheduler.wake_thread(worker).unwrap();
+        scheduler.sleep_current_on_queue(queue).unwrap();
+        assert_eq!(scheduler.current_thread(), Some(worker));
+        scheduler.sleep_current_on_queue(queue).unwrap();
+        assert_eq!(scheduler.current_thread(), Some(idle));
+
+        assert_eq!(scheduler.wake_queue_deferred(queue), Ok(2));
+        assert_eq!(scheduler.current_thread(), Some(idle));
+        assert_eq!(scheduler.thread(launcher).unwrap().state, OsThreadState::Sleeping);
+        assert_eq!(scheduler.thread(worker).unwrap().state, OsThreadState::Ready);
+
+        assert_eq!(scheduler.yield_current(), Ok(worker));
     }
 
     #[test]
