@@ -480,8 +480,8 @@ mod tests {
     fn platinum_linker_bounds_configure_and_initialize_main_arena() {
         use super::{
             Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity,
-            Arkeon_HostArenaIsInitialized, Arkeon_ResetHostArenas, OS_InitArena,
-            OS_AllocFromMainArenaLo, PLATINUM_ARM9_MAIN_ARENA_HI,
+            Arkeon_HostArenaIsInitialized, Arkeon_ResetHostArenas, OS_AllocFromMainArenaLo,
+            OS_InitArena, PLATINUM_ARM9_MAIN_ARENA_HI,
         };
 
         // SAFETY: this test exclusively resets and owns the process-global host arena.
@@ -504,13 +504,15 @@ mod tests {
     #[test]
     fn platinum_linker_bounds_reject_non_sdk_high_and_insufficient_alignment() {
         use super::{
-            Arkeon_ConfigurePlatinumMainArena, Arkeon_ResetHostArenas,
-            PLATINUM_ARM9_MAIN_ARENA_HI,
+            Arkeon_ConfigurePlatinumMainArena, Arkeon_ResetHostArenas, PLATINUM_ARM9_MAIN_ARENA_HI,
         };
 
         // SAFETY: this test exclusively resets and owns the process-global host arena.
         unsafe { Arkeon_ResetHostArenas() };
-        assert_eq!(Arkeon_ConfigurePlatinumMainArena(0x0210_0000, 0x0240_0000, 32), 0);
+        assert_eq!(
+            Arkeon_ConfigurePlatinumMainArena(0x0210_0000, 0x0240_0000, 32),
+            0
+        );
         assert_eq!(
             Arkeon_ConfigurePlatinumMainArena(0x0210_0000, PLATINUM_ARM9_MAIN_ARENA_HI, 16),
             0
