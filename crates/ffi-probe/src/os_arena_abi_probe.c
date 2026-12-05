@@ -317,10 +317,15 @@ int32_t arkeon_os_arena_abi_probe(void)
     if (Arkeon_HostArenaIsInitialized() != 0) return -19;
     if (Arkeon_HostArenaIsConfigured(OS_ARENA_MAIN) != 0) return -20;
 
-    /* OS_InitArena must expose a missing Main backing through diagnostics. */
-    OS_InitArena();
+    /* OS_InitArenaEx is out of order before the first arena phase. */
+    OS_InitArenaEx();
     if (Arkeon_HostArenaIsInitialized() != 0) return -21;
     if (Arkeon_HostArenaInvalidCallCount() != 1u) return -22;
+
+    /* OS_InitArena must expose a missing Main backing through diagnostics. */
+    OS_InitArena();
+    if (Arkeon_HostArenaIsInitialized() != 0) return -23;
+    if (Arkeon_HostArenaInvalidCallCount() != 2u) return -24;
     /* The MainEx enable switch must be set before OS_InitArena. */
     OS_EnableMainExArena();
     OS_DisableMainExArena();
@@ -344,6 +349,9 @@ int32_t arkeon_os_arena_abi_probe(void)
         || OS_GetArenaLo(OS_ARENA_MAINEX) == NULL) return -35;
     OS_InitArenaEx(); /* The MainEx stage is idempotent. */
     OS_InitArena(); /* Initialization is idempotent. */
+    OS_DisableMainExArena(); /* Changes after init are rejected without mutation. */
+    if (OS_GetArenaHi(OS_ARENA_MAINEX) == NULL) return -36;
+    if (Arkeon_HostArenaInvalidCallCount() != 3u) return -37;
     main_lo = (uint8_t *)OS_GetArenaLo(OS_ARENA_MAIN);
     main_hi = (uint8_t *)OS_GetArenaHi(OS_ARENA_MAIN);
     main_ex_hi = (uint8_t *)OS_GetArenaHi(OS_ARENA_MAINEX);
@@ -352,7 +360,7 @@ int32_t arkeon_os_arena_abi_probe(void)
     if ((size_t)(main_hi - main_lo) != 1024u) return -4;
     if (Arkeon_ConfigureHostArena(OS_ARENA_MAIN, 2048, 64) != 0) return -5;
     if (OS_GetArenaLo(1u) != NULL) return -6;
-    if (Arkeon_HostArenaInvalidCallCount() != 1u) return -29;
+    if (Arkeon_HostArenaInvalidCallCount() != 3u) return -29;
 
     first = (uint8_t *)OS_AllocFromArenaLo(OS_ARENA_MAIN, 33, 32);
     if (first != main_lo || ((uintptr_t)first & 31u) != 0) return -7;
@@ -375,7 +383,7 @@ int32_t arkeon_os_arena_abi_probe(void)
 
     if (OS_AllocFromArenaLo(OS_ARENA_MAIN, 2048, 4) != NULL) return -16;
     if (OS_GetArenaLo(OS_ARENA_MAIN) != reused + 16) return -17;
-    if (Arkeon_HostArenaInvalidCallCount() != 2u) return -30;
+    if (Arkeon_HostArenaInvalidCallCount() != 4u) return -30;
 
     Arkeon_ResetHostArenas();
     if (OS_GetArenaLo(OS_ARENA_MAIN) != NULL) return -18;
