@@ -14,25 +14,34 @@ O código do Eidos é consultado como evidência de comportamento e não foi cop
 
 ## Perfil de memória de Platinum
 
-O Arkeon agora possui `PlatinumRetailMainArenaLayout::measure`, que reconstrói o `SDK_MAIN_ARENA_LO` a partir dos parâmetros ARM9 e da tabela completa de overlays da imagem selecionada. O perfil suportado é o build retail de Platinum, sem `SDK_TS`:
+O build de Platinum fixado neste repositório usa explicitamente `SDK_TS` e `SDK_4M`: os argumentos de compilação do subprojeto NitroSDK incluem `-DSDK_TS` e `-DSDK_4M`. Portanto, o perfil correto não é o ramo default sem `SDK_TS`.
 
 | Limite | Valor | Origem |
 |---|---:|---|
 | Início da Main RAM | `0x02000000` | `HW_MAIN_MEM` |
-| Tamanho Main ARM9 | `0x00380000` | `HW_MAIN_MEM_MAIN_SIZE`, quando `SDK_TS` não está definido |
-| Fim exclusivo da Main Arena | `0x02380000` | `HW_MAIN_MEM_MAIN_END` |
+| Tamanho reservado ao ARM9/Main | `0x003E0000` | `HW_MAIN_MEM_MAIN_SIZE` com `SDK_TS` |
+| Fim exclusivo da Main Arena | `0x023E0000` | `HW_MAIN_MEM_MAIN_END` |
+| Início da janela dummy/MainEx | `0x023E0000` | `dummy.MAIN_EX` no linker template |
 | Alinhamento de `SDK_MAIN_ARENA_LO` | 32 bytes | `ARM9-TS.lcf.template` |
 
-**`0x023E0000` não é o topo da Main Arena retail.** No layout NitroSDK fixado, esse endereço inicia a região dummy usada para posicionar MainEx. A diferença de `0x60000` não pode ser adicionada à capacidade da Main Arena.
+O template de linker define `SDK_MAIN_ARENA_LO = SDK_SECTION_ARENA_START`. O símbolo `SDK_SECTION_ARENA_START` é atribuído dentro de `.arena.MAIN`, depois de alinhar o cursor a 32 bytes. A região `.arena.MAIN` começa com `AFTER(static, overlays classificados em MAIN)`. Assim, o Arkeon reconstrói o limite low pelo maior fim residente dentro da janela Main entre a imagem estática, o BSS estático, as seções ARM9 que intersectam a janela e os overlays ARM9 cujo endereço de destino pertence a Main; o resultado é arredondado para 32 bytes.
 
-O template de linker define `SDK_MAIN_ARENA_LO = SDK_SECTION_ARENA_START`. O símbolo `SDK_SECTION_ARENA_START` é atribuído dentro de `.arena.MAIN`, depois de alinhar o cursor a 32 bytes. A região `.arena.MAIN` começa com `AFTER(main, overlays classificados em MAIN)`. Assim, o limite é reconstituído pelo maior fim residente dentro da janela Main entre imagem estática, BSS estático, seções autoload destinadas a essa janela e overlays ARM9; o resultado é arredondado para 32 bytes.
+**`0x023E0000` é o high correto para o build de Platinum.** A constante `0x00380000` pertence ao ramo do NitroSDK quando `SDK_TS` não está definido e não se aplica ao build fixado. O valor `0x023E0000` também aparece como origem da região dummy que posiciona MainEx; isso é compatível com o high exclusivo da Main Arena neste layout.
 
-As fontes de contrato são o [template ARM9-TS do NitroSDK fixado pelo wrap de Platinum](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/specfiles/ARM9-TS.lcf.template), [mmap_global.h](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/hw/ARM9/mmap_global.h), [mmap_main.h](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/hw/ARM9/mmap_main.h), [main.lsf.in de Platinum](https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/platinum.us/main.lsf.in) e [os/arena.h](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/os/common/arena.h).
+O leitor `NitroFs::measure_platinum_main_arena()` agora executa a leitura limitada do ARM9, expande BLZ quando necessário, interpreta module params e usa a tabela ARM9 de overlays já validada. `PlatinumSdkTsMainArenaLayout` só aceita footprints medidos sobre a janela exata `0x02000000..0x023E0000`; um mapa de memória diferente é rejeitado. O resultado contém:
+- `linker_low()`: endereço DS reconstruído para `SDK_MAIN_ARENA_LO`;
+- `arena_high()`: endereço DS high exclusivo;
+- `capacity()`: bytes disponíveis no intervalo `[low, high)`;
+- `footprint()`: as faixas residentes utilizadas como evidência.
 
-A API retorna três valores de endereço/capacidade distintos: `linker_low()` (símbolo DS reconstruído), `arena_high()` (limite superior DS) e `capacity()` (número de bytes disponíveis). O bootstrap deve passar **somente a capacidade** ao backing host; os endereços DS não são ponteiros do processo hospedeiro.
+O bootstrap deve validar `low/high` por `PlatinumArm9MainArenaBounds` e repassar **somente `capacity()`** ao backing host. Endereços DS não são ponteiros do processo hospedeiro. A medição de imagem é uma reconstrução a partir dos metadados finais; ela não é uma extração de símbolo de um mapa de linker e não deve ser usada para perfis diferentes de SDK_4M/SDK_TS.
 
-O resultado depende de metadados válidos e completos da imagem final: parâmetros ARM9, copy/autoload table e tabela de overlays ARM9. A API não lê símbolos de uma ROM genérica nem usa uma constante para o low. Builds com `SDK_TS`, outras configurações de memória ou imagens sem metadados completos exigem outro perfil explícito e não devem cair silenciosamente neste perfil retail. A ligação dessa derivação ao loader e a chamada efetiva de `OS_InitArena` ainda são etapas seguintes.
-
+Fontes do contrato:
+- [Build Meson do NitroSDK fixado por Platinum](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/meson.build) — define `SDK_TS` e `SDK_4M`.
+- [Template ARM9-TS do NitroSDK](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/specfiles/ARM9-TS.lcf.template) — define `SDK_MAIN_ARENA_LO`.
+- [mmap_global.h](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/hw/ARM9/mmap_global.h) e [mmap_main.h](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/hw/ARM9/mmap_main.h) — mapa de memória.
+- [main.lsf.in de Platinum](https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/platinum.us/main.lsf.in) — composição do programa estático e autoloads.
+- [os/arena.h](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/os/common/arena.h) — contrato de arenas Nitro.
 
 ## Superfície C implementada
 
@@ -63,12 +72,12 @@ O job Android é compilação cruzada e não demonstra execução num aparelho.
 ## Limites importantes
 
 - Só Main e MainEx (IDs 0 e 2) estão implementadas. Os demais IDs Nitro não retornam regiões neste estágio.
-- A capacidade agora pode ser reconstruída pelo `PlatinumRetailMainArenaLayout` a partir dos metadados ARM9/overlays da imagem final. O loader ainda não chama essa API nem repassa a capacidade para `Arkeon_ConfigureHostArena`.
+- A capacidade agora pode ser reconstruída pelo `PlatinumSdkTsMainArenaLayout` a partir dos metadados ARM9/overlays da imagem selecionada. O loader ainda não chama essa API nem repassa a capacidade para `Arkeon_ConfigurePlatinumMainArena`.
 - `OS_InitArena` ainda não foi chamado por uma implementação completa de `OS_Init`.
 - Ainda não existe a tabela compartilhada OSiArenaInfo nos endereços guest do DS; essa camada exporta a API C e mantém os limites como estado host.
 - O código original `InitSystem` ainda não foi executado com esses serviços. Os quatro `SysTaskManager` podem ser reservados pelo C quando o launcher configurar Main e o fluxo `OS_Init` for ligado.
 
-A próxima etapa é conectar `PlatinumRetailMainArenaLayout::measure` ao loader, configurar a região com `capacity()` antes de entrar em `NitroMain`, e integrar `OS_InitArena` ao caminho verdadeiro de `OS_Init`. Não se declara ainda um bootstrap completo nem um primeiro boot visual.
+A próxima etapa é conectar `NitroFs::measure_platinum_main_arena` / `PlatinumSdkTsMainArenaLayout::measure` ao loader, configurar a região com `capacity()` antes de entrar em `NitroMain`, e integrar `OS_InitArena` ao caminho verdadeiro de `OS_Init`. Não se declara ainda um bootstrap completo nem um primeiro boot visual.
 
 
 ## Diagnóstico antes da entrada em NitroMain
