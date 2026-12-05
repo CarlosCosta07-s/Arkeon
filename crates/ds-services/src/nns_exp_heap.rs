@@ -82,6 +82,24 @@ struct NnsExpMemBlockHead {
     next: *mut NnsExpMemBlockHead,
 }
 
+type NnsFndAllocatorAllocFn =
+    unsafe extern "C" fn(*mut NnsFndAllocatorWire, u32) -> *mut c_void;
+type NnsFndAllocatorFreeFn = unsafe extern "C" fn(*mut NnsFndAllocatorWire, *mut c_void);
+
+#[repr(C)]
+struct NnsFndAllocatorFuncWire {
+    alloc: Option<NnsFndAllocatorAllocFn>,
+    free: Option<NnsFndAllocatorFreeFn>,
+}
+
+#[repr(C)]
+struct NnsFndAllocatorWire {
+    funcs: *const NnsFndAllocatorFuncWire,
+    heap: *mut c_void,
+    heap_param1: u32,
+    heap_param2: u32,
+}
+
 #[derive(Debug, Clone, Copy)]
 struct HeapRecord {
     start: usize,
@@ -1232,6 +1250,117 @@ pub unsafe extern "C" fn NNS_FndCheckForMBlockExpHeap(
     }
 }
 
+
+unsafe extern "C" fn allocator_alloc_for_exp_heap(
+    allocator: *mut NnsFndAllocatorWire,
+    size: u32,
+) -> *mut c_void {
+    if allocator.is_null() {
+        record_invalid_call();
+        return ptr::null_mut();
+    }
+    let heap = unsafe { (*allocator).heap };
+    let alignment = unsafe { (*allocator).heap_param1 as i32 };
+    unsafe { NNS_FndAllocFromExpHeapEx(heap, size, alignment) }
+}
+
+unsafe extern "C" fn allocator_free_for_exp_heap(
+    allocator: *mut NnsFndAllocatorWire,
+    memory: *mut c_void,
+) {
+    if allocator.is_null() || memory.is_null() {
+        record_invalid_call();
+        return;
+    }
+    let heap = unsafe { (*allocator).heap };
+    unsafe { NNS_FndFreeToExpHeap(heap, memory) };
+}
+
+static NNS_FND_EXP_HEAP_ALLOCATOR_FUNCTIONS: NnsFndAllocatorFuncWire =
+    NnsFndAllocatorFuncWire {
+        alloc: Some(allocator_alloc_for_exp_heap),
+        free: Some(allocator_free_for_exp_heap),
+    };
+
+/// Initializes the public NNS allocator adapter for a registered ExpHeap.
+///
+/// # Safety
+///
+/// `allocator` must point to writable, properly aligned storage for
+/// `NnsFndAllocatorWire`. `heap` must be a live handle created by this module.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn NNS_FndInitAllocatorForExpHeap(
+    allocator: *mut c_void,
+    heap: *mut c_void,
+    alignment: i32,
+) {
+    if allocator.is_null() {
+        record_invalid_call();
+        return;
+    }
+    let registry = heap_registry();
+    if record_for_handle(&registry, heap).is_none() {
+        record_invalid_call();
+        return;
+    }
+    let wire = NnsFndAllocatorWire {
+        funcs: ptr::addr_of!(NNS_FND_EXP_HEAP_ALLOCATOR_FUNCTIONS),
+        heap,
+        heap_param1: alignment as u32,
+        heap_param2: 0,
+    };
+    unsafe { allocator.cast::<NnsFndAllocatorWire>().write(wire) };
+}
+
+/// Allocates a block through a supported NNS allocator adapter.
+///
+/// # Safety
+///
+/// `allocator` must point to a live NNS allocator adapter initialized by this
+/// module and remain readable for the duration of the call.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn NNS_FndAllocFromAllocator(
+    allocator: *mut c_void,
+    size: u32,
+) -> *mut c_void {
+    if allocator.is_null() {
+        record_invalid_call();
+        return ptr::null_mut();
+    }
+    let wire = unsafe { &*allocator.cast::<NnsFndAllocatorWire>() };
+    if wire.funcs != ptr::addr_of!(NNS_FND_EXP_HEAP_ALLOCATOR_FUNCTIONS) {
+        record_invalid_call();
+        return ptr::null_mut();
+    }
+    unsafe { allocator_alloc_for_exp_heap(allocator.cast::<NnsFndAllocatorWire>(), size) }
+}
+
+/// Frees a block through a supported NNS allocator adapter.
+///
+/// # Safety
+///
+/// `allocator` must point to a live adapter initialized by this module, and
+/// `memory` must be a live allocation returned by that adapter.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn NNS_FndFreeToAllocator(
+    allocator: *mut c_void,
+    memory: *mut c_void,
+) {
+    if allocator.is_null() || memory.is_null() {
+        record_invalid_call();
+        return;
+    }
+    let wire = unsafe { &*allocator.cast::<NnsFndAllocatorWire>() };
+    if wire.funcs != ptr::addr_of!(NNS_FND_EXP_HEAP_ALLOCATOR_FUNCTIONS) {
+        record_invalid_call();
+        return;
+    }
+    unsafe { allocator_free_for_exp_heap(allocator.cast::<NnsFndAllocatorWire>(), memory) };
+}
+
 /// Returns the number of invalid API calls observed since process start.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
@@ -1250,7 +1379,7 @@ pub extern "C" fn Arkeon_NnsExpHeapInvalidCallCount() -> u64 {
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_NnsExpHeapLayout(values: *mut usize, capacity: usize) -> i32 {
-    if values.is_null() || capacity < 21 {
+    if values.is_null() || capacity < 31 {
         return -1;
     }
     let layout = [
@@ -1275,6 +1404,16 @@ pub unsafe extern "C" fn Arkeon_NnsExpHeapLayout(values: *mut usize, capacity: u
         offset_of!(NnsExpMemBlockHead, block_size),
         offset_of!(NnsExpMemBlockHead, prev),
         offset_of!(NnsExpMemBlockHead, next),
+        size_of::<NnsFndAllocatorFuncWire>(),
+        align_of::<NnsFndAllocatorFuncWire>(),
+        offset_of!(NnsFndAllocatorFuncWire, alloc),
+        offset_of!(NnsFndAllocatorFuncWire, free),
+        size_of::<NnsFndAllocatorWire>(),
+        align_of::<NnsFndAllocatorWire>(),
+        offset_of!(NnsFndAllocatorWire, funcs),
+        offset_of!(NnsFndAllocatorWire, heap),
+        offset_of!(NnsFndAllocatorWire, heap_param1),
+        offset_of!(NnsFndAllocatorWire, heap_param2),
     ];
     // SAFETY: capacity was checked and the caller supplies a writable array.
     unsafe { ptr::copy_nonoverlapping(layout.as_ptr(), values, layout.len()) };
@@ -1287,12 +1426,13 @@ mod tests {
 
     use super::{
         Arkeon_NnsExpHeapLayout, NnsExpBlockList, NnsExpHeapHead, NnsExpMemBlockHead,
-        NnsFndHeapHead, NnsFndLink, NnsFndList,
+        NnsFndHeapHead, NnsFndLink, NnsFndList, NnsFndAllocatorFuncWire,
+        NnsFndAllocatorWire,
     };
 
     #[test]
     fn native_pointer_abi_layout_is_self_consistent() {
-        let mut values = [0_usize; 21];
+        let mut values = [0_usize; 31];
         // SAFETY: values is a writable fixed-size array matching capacity.
         assert_eq!(
             unsafe { Arkeon_NnsExpHeapLayout(values.as_mut_ptr(), values.len()) },
@@ -1319,6 +1459,16 @@ mod tests {
         assert_eq!(values[18], offset_of!(NnsExpMemBlockHead, block_size));
         assert_eq!(values[19], offset_of!(NnsExpMemBlockHead, prev));
         assert_eq!(values[20], offset_of!(NnsExpMemBlockHead, next));
+        assert_eq!(values[21], size_of::<NnsFndAllocatorFuncWire>());
+        assert_eq!(values[22], align_of::<NnsFndAllocatorFuncWire>());
+        assert_eq!(values[23], offset_of!(NnsFndAllocatorFuncWire, alloc));
+        assert_eq!(values[24], offset_of!(NnsFndAllocatorFuncWire, free));
+        assert_eq!(values[25], size_of::<NnsFndAllocatorWire>());
+        assert_eq!(values[26], align_of::<NnsFndAllocatorWire>());
+        assert_eq!(values[27], offset_of!(NnsFndAllocatorWire, funcs));
+        assert_eq!(values[28], offset_of!(NnsFndAllocatorWire, heap));
+        assert_eq!(values[29], offset_of!(NnsFndAllocatorWire, heap_param1));
+        assert_eq!(values[30], offset_of!(NnsFndAllocatorWire, heap_param2));
         let _ = (
             size_of::<NnsFndLink>(),
             size_of::<NnsFndList>(),
