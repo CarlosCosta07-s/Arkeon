@@ -13,9 +13,8 @@ use std::ops::Range;
 use crate::{
     HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE,
     NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParams,
-    NdsArm9ModuleParamsError, NdsHeader, NdsOverlayPayload, NdsOverlayTable,
-    NdsOverlayTableError, NintendoBlzError, OverlayProcessor, PlatinumSdkTsMainArenaLayout,
-    decompress_nintendo_blz,
+    NdsArm9ModuleParamsError, NdsHeader, NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError,
+    NintendoBlzError, OverlayProcessor, PlatinumSdkTsMainArenaLayout, decompress_nintendo_blz,
 };
 
 const FAT_ENTRY_SIZE: usize = 8;
@@ -556,12 +555,11 @@ impl<R: Read + Seek> NitroFs<R> {
         maximum_arm9_size: usize,
     ) -> Result<NdsArm9ModuleParams, NitroFsError> {
         let arm9 = self.header.arm9_program();
-        let arm9_size = usize::try_from(arm9.size()).map_err(|_| {
-            NitroFsError::Arm9ProgramTooLarge {
+        let arm9_size =
+            usize::try_from(arm9.size()).map_err(|_| NitroFsError::Arm9ProgramTooLarge {
                 size: arm9.size(),
                 maximum: maximum_arm9_size,
-            }
-        })?;
+            })?;
         if arm9_size > maximum_arm9_size {
             return Err(NitroFsError::Arm9ProgramTooLarge {
                 size: arm9.size(),
@@ -599,12 +597,8 @@ impl<R: Read + Seek> NitroFs<R> {
         maximum_arm9_size: usize,
     ) -> Result<NdsArm9MemoryFootprint, NitroFsError> {
         let module_params = self.read_arm9_module_params(maximum_arm9_size)?;
-        NdsArm9MemoryFootprint::measure(
-            &module_params,
-            &self.arm9_overlays,
-            memory_window,
-        )
-        .map_err(NitroFsError::Arm9MemoryFootprint)
+        NdsArm9MemoryFootprint::measure(&module_params, &self.arm9_overlays, memory_window)
+            .map_err(NitroFsError::Arm9MemoryFootprint)
     }
 
     /// Reconstructs Platinum's SDK_4M/SDK_TS Main Arena from the selected image.
