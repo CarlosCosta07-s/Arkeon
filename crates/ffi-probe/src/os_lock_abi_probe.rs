@@ -1,7 +1,5 @@
 //! Fixture C/Rust para o layout Nitro do OSLockWord.
 
-use std::mem::{align_of, size_of};
-
 use arkeon_ds_services::OsLockWord;
 
 /// Valores medidos pelo compilador C para a estrutura OSLockWord.
@@ -54,7 +52,7 @@ mod ffi {
 
 #[cfg(test)]
 mod tests {
-    use std::mem::{align_of, offset_of, size_of};
+    use std::mem::{align_of, size_of};
 
     use arkeon_ds_services::OsLockWord;
 
