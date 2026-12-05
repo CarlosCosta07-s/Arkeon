@@ -31,9 +31,19 @@ pub enum PlatinumArm9MemoryError {
     /// The linker-resolved low boundary is not aligned as the SDK linker requires.
     MisalignedMainArenaLow(u32),
     /// The resolved interval cannot be represented as a non-empty capacity.
-    InvalidMainArenaRange { low: u32, high: u32 },
+    InvalidMainArenaRange {
+        /// Resolved linker low address.
+        low: u32,
+        /// Required NitroSDK Main-arena high address.
+        high: u32,
+    },
     /// The actual capacity cannot satisfy the known early-boot allocations.
-    InsufficientMainArena { available: u32, required: usize },
+    InsufficientMainArena {
+        /// Available Main-arena bytes.
+        available: u32,
+        /// Minimum bytes required by the known startup budget.
+        required: usize,
+    },
     /// Budget calculation failed.
     Budget(PlatinumMainArenaBudgetError),
 }
