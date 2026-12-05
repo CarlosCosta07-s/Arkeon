@@ -11,6 +11,8 @@ fn main() {
     println!("cargo:rerun-if-changed=include/arkeon_os_tick_abi_probe.h");
     println!("cargo:rerun-if-changed=src/sys_task_abi_probe.c");
     println!("cargo:rerun-if-changed=include/arkeon_sys_task_abi_probe.h");
+    println!("cargo:rerun-if-changed=src/os_arena_abi_probe.c");
+    println!("cargo:rerun-if-changed=include/arkeon_os_arena_abi_probe.h");
 
     cc::Build::new()
         .file("src/abi_probe.c")
@@ -18,6 +20,7 @@ fn main() {
         .file("src/timer3_abi_probe.c")
         .file("src/os_tick_abi_probe.c")
         .file("src/sys_task_abi_probe.c")
+        .file("src/os_arena_abi_probe.c")
         .include("include")
         .std("c11")
         .warnings(true)
