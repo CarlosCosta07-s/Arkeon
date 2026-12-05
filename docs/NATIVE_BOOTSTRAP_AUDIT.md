@@ -388,11 +388,22 @@ Foi adicionado `PlatinumMainArenaBudget`, que calcula, para a ABI C/Rust do host
 
 Esse orçamento é **somente um mínimo conhecido**. Ele não é o limite superior da Main Arena, não inclui memória livre para heaps dinâmicos e overlays, nem prova que os bytes correspondentes estão livres no mapa de memória do ARM9.
 
-### 17.2 Por que o limite válido completo ainda não pode ser declarado
+### 17.2 Correção: configuração real do linker e limite superior do SDK
 
-A revisão pública fixada de `pret/pokeplatinum` contém `src/system.c`, `src/heap.c`, `include/heap.h` e `include/constants/heap.h`, mas a árvore examinada não contém o script de linker/mapa de memória ARM9 que define os símbolos de arena do build final. O cabeçalho NDS informa a região carregada do ARM9, mas não prova sozinho que o espaço restante está livre para a Main Arena: podem existir BSS, autoload, overlays residentes, dados reservados pelo SDK e outras regiões.
+A auditoria inicial não havia identificado que `platinum.us/main.lsf.in` é a especificação de link de Platinum e que `platinum.us/meson.build` gera `main.lcf` usando o template do NitroSDK. A revisão do NitroSDK fixada pelo `subprojects/NitroSDK.wrap` é `eaae40f199c0a8827947afbc33227b6ba2f9d45c`.
 
-Portanto, não foi escolhido um endereço de início/fim presumido, nem copiado o mapa de memória de Black/Eidos. O loader ainda precisa combinar o layout real do executável Platinum e os metadados de overlays com a configuração de memória host antes de chamar `Arkeon_ConfigureHostArena`.
+As evidências fixam os limites da região Main:
+
+- `tools/m2ctx/m2ctx.sh` e `tools/devtools/gen_compile_commands.py` confirmam `SDK_4M`, `SDK_TS` e `SDK_ARM9`.
+- `include/nitro/hw/ARM9/mmap_global.h` fixa `HW_MAIN_MEM = 0x02000000` e a janela física de 4 MiB.
+- `include/nitro/hw/ARM9/mmap_main.h` define `HW_MAIN_MEM_MAIN_SIZE = 0x3E0000` quando `SDK_TS` está ativo.
+- `libraries/os/src/os_arena.c` define `OSi_MAIN_ARENA_HI_DEFAULT = HW_MAIN_MEM_MAIN_END`.
+- Logo, **Main Arena HI = `0x023E0000`** para o build Platinum fixado.
+- `platinum.us/main.lsf.in` começa o módulo estático em `0x02000000`. O template `specfiles/ARM9-TS.lcf.template` posiciona `arena.MAIN` após a imagem estática e todos os overlays residentes em MAIN, alinha `SDK_SECTION_ARENA_START` a 32 bytes e define `SDK_MAIN_ARENA_LO = SDK_SECTION_ARENA_START`.
+
+O limite inferior numérico depende do resultado efetivo do linker: o arquivo `main.lcf` é gerado no build e o valor final de `SDK_MAIN_ARENA_LO` precisa ser extraído do mapa/símbolos desse build. Não se deve substituir esse valor por um endereço presumido, pelo endereço de carga do cabeçalho NDS ou por um endereço do Eidos.
+
+A configuração `SDK_4M` também desabilita MainEx no NitroSDK (`OSi_MainExArenaEnabled = FALSE`). Portanto, MainEx não pode ser tratado como memória extra disponível para este perfil Platinum.
 
 ### 17.3 Estado real das quatro integrações solicitadas
 
@@ -419,3 +430,34 @@ A implementação não deve transformar `OS_InitArena` em um alias enganoso de `
 - Rejeição de preSize fora do intervalo possível pelo algoritmo original.
 
 Os testes do C ABI dos SysTaskManagers e do layout C/Rust do bloco Heap_InitSystem continuam complementares; eles não substituem a futura execução dos callsites originais. Nenhum ROM, save, firmware ou dado extraído foi adicionado ao repositório.
+
+
+## 18. Integração do mapa ARM9 e configuração segura da Main Arena (05/12/2026)
+
+### 18.1 Contrato implementado
+
+Foi adicionado `PlatinumArm9MainArenaBounds`, que valida:
+
+- `low` recebido do símbolo `SDK_MAIN_ARENA_LO`;
+- `high` exatamente igual a `0x023E0000`;
+- `low` dentro da região ARM9 Main e alinhado a 32 bytes;
+- capacidade positiva;
+- capacidade suficiente para o pior `preSize` possível (256 bytes), metadados, heaps raiz e quatro SysTaskManagers na ABI host.
+
+A nova ABI `Arkeon_ConfigurePlatinumMainArena` recebe o low/high resolvido pelo loader, verifica o contrato e configura o backing Main antes de `OS_InitArena`. Ela não adivinha o low: exige o valor do link map. O teste exercita configuração, inicialização da arena, alocação e rejeição de high/alinhamento inválidos.
+
+### 18.2 Sequência original de OS_Init confirmada
+
+O NitroSDK fixado confirma que `OS_Init` chama `OS_InitArena` antes de `PXI_Init`, `OS_InitLock`, `OS_InitArenaEx`, inicialização da tabela IRQ, stack checker, exceções, MI, VAlarm, VRAM-exclusive, threads, reset, cartucho e cartão. A rotina original `OS_InitArena` configura Main, zera MainEx para SDK_4M e também inicializa ITCM, DTCM, Shared e WRAM Main.
+
+O Arkeon agora consegue receber e validar o intervalo Main real do linker, mas seu `OS_InitArena` host ainda só inicializa o cursor Main. A implementação completa dos demais espaços e serviços de OS_Init não está ligada. Não foi criado um `OS_Init` falso para ocultar essa ausência.
+
+### 18.3 O que ainda bloqueia a execução dos callsites originais
+
+- O valor numérico final de `SDK_MAIN_ARENA_LO` ainda precisa ser capturado do mapa gerado pelo build Platinum; o high está fixado.
+- O Arkeon ainda não compila/integra a implementação original NitroSDK `OS_Init` e todos os seus serviços dependentes.
+- O runtime de heaps mantém handles NNS opacos/nulos: ainda falta a ABI compatível de `NNS_FndCreateExpHeap` e a criação real dos quatro ExpHeaps.
+- Os quatro SysTaskManagers host-native e o prefixo `System` já possuem testes C/Rust, mas não são chamados pelos quatro callsites do `InitSystem` original.
+- Portanto, ainda não existe um teste end-to-end que execute `OS_Init` → `Heap_InitSystem` → quatro callsites originais, usando o intervalo resolvido do linker.
+
+Não foram copiados código, assets ou ferramentas do Eidos. As novas constantes e contratos vêm do NitroSDK e da especificação de link Platinum fixados, com suas origens documentadas. Nenhum ROM, save, firmware ou dado extraído foi adicionado ao repositório.
