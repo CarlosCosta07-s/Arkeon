@@ -88,6 +88,14 @@ struct HeapRecord {
     end: usize,
 }
 
+fn is_valid_block_header(record: HeapRecord, address: usize) -> bool {
+    address >= record.start
+        && address.is_multiple_of(align_of::<NnsExpMemBlockHead>())
+        && address
+            .checked_add(size_of::<NnsExpMemBlockHead>())
+            .is_some_and(|end| end <= record.end)
+}
+
 static HEAPS: OnceLock<Mutex<BTreeMap<usize, HeapRecord>>> = OnceLock::new();
 static INVALID_CALLS: OnceLock<Mutex<u64>> = OnceLock::new();
 
@@ -273,11 +281,15 @@ unsafe fn list_append(list: *mut NnsExpBlockList, block: *mut NnsExpMemBlockHead
 unsafe fn list_contains(
     list: *mut NnsExpBlockList,
     needle: *mut NnsExpMemBlockHead,
+    record: HeapRecord,
     max_nodes: usize,
 ) -> bool {
     let mut block = unsafe { (*list).head };
     let mut visited = 0_usize;
     while !block.is_null() && visited < max_nodes {
+        if !is_valid_block_header(record, block as usize) {
+            return false;
+        }
         if block == needle {
             return true;
         }
@@ -391,6 +403,9 @@ unsafe fn allocate_from_heap(
     let alloc_mode = unsafe { (*exp).feature & 1 };
 
     while !block.is_null() && visited < MAX_LIST_NODES {
+        if !is_valid_block_header(record, block as usize) {
+            return ptr::null_mut();
+        }
         let free_mem = (block as usize).saturating_add(size_of::<NnsExpMemBlockHead>());
         let Some(free_end) = (unsafe { block_end(block) }) else {
             return ptr::null_mut();
@@ -543,14 +558,14 @@ unsafe fn validate_used_block(
         return None;
     }
     let header_address = address.checked_sub(size_of::<NnsExpMemBlockHead>())?;
-    if header_address < record.start {
+    if !is_valid_block_header(record, header_address) {
         return None;
     }
     let block = header_address as *mut NnsExpMemBlockHead;
     let exp = unsafe { exp_head(handle) };
     let list = unsafe { ptr::addr_of_mut!((*exp).used_list) };
     if unsafe { (*block).signature } != USED_BLOCK_SIGNATURE
-        || !unsafe { list_contains(list, block, MAX_LIST_NODES) }
+        || !unsafe { list_contains(list, block, record, MAX_LIST_NODES) }
     {
         return None;
     }
@@ -763,7 +778,7 @@ pub unsafe extern "C" fn NNS_FndGetTotalFreeSizeForExpHeap(heap: *mut c_void) ->
     let mut total = 0_u32;
     let mut visited = 0_usize;
     while !current.is_null() && visited < MAX_LIST_NODES {
-        if (current as usize) < record.start || (current as usize) >= record.end {
+        if !is_valid_block_header(record, current as usize) {
             record_invalid_call();
             return 0;
         }
@@ -811,6 +826,10 @@ pub unsafe extern "C" fn NNS_FndGetAllocatableSizeForExpHeapEx(
     let mut max_size = 0_usize;
     let mut visited = 0_usize;
     while !current.is_null() && visited < MAX_LIST_NODES {
+        if !is_valid_block_header(record, current as usize) {
+            record_invalid_call();
+            return 0;
+        }
         let free_mem = current as usize + size_of::<NnsExpMemBlockHead>();
         let Some(free_end) = (unsafe { block_end(current) }) else {
             return 0;
@@ -1132,6 +1151,10 @@ pub unsafe extern "C" fn NNS_FndVisitAllocatedForExpHeap(
     let mut blocks = Vec::new();
     let mut visited = 0_usize;
     while !current.is_null() && visited < MAX_LIST_NODES {
+        if !is_valid_block_header(record, current as usize) {
+            record_invalid_call();
+            return;
+        }
         blocks.push((current as usize + size_of::<NnsExpMemBlockHead>()) as *mut c_void);
         current = unsafe { (*current).next };
         visited += 1;
@@ -1165,8 +1188,7 @@ pub unsafe extern "C" fn NNS_FndCheckExpHeap(heap: *mut c_void, _opt_flag: u32) 
         let mut previous = ptr::null_mut();
         let mut visited = 0_usize;
         while !current.is_null() && visited < MAX_LIST_NODES {
-            if (current as usize) < record.start
-                || (current as usize) + size_of::<NnsExpMemBlockHead>() > record.end
+            if !is_valid_block_header(record, current as usize)
                 || unsafe { (*current).prev } != previous
             {
                 return 0;
