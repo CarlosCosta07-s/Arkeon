@@ -856,7 +856,21 @@ impl<'a> SdatSequencePlayer<'a> {
                         ..
                     } => {
                         if previous_owner_id == owner_id {
-                            self.evict_voice_immediately(previous_voice_handle);
+                            self.mixer.stop_voice(previous_voice_handle);
+                            if let Some(previous_channel) = self
+                                .channels
+                                .iter()
+                                .position(|candidate| *candidate == Some(previous_voice_handle))
+                            {
+                                self.channels[previous_channel] = None;
+                            }
+                            if let Some(previous_active) = self
+                                .active
+                                .iter()
+                                .position(|active| active.handle == previous_voice_handle)
+                            {
+                                self.active.swap_remove(previous_active);
+                            }
                         } else {
                             on_stolen(previous_owner_id, previous_voice_handle);
                         }
@@ -866,7 +880,15 @@ impl<'a> SdatSequencePlayer<'a> {
 
                 let channel_index = usize::from(channel.channel());
                 if let Some(previous) = self.channels[channel_index] {
-                    self.evict_voice_immediately(previous);
+                    self.mixer.stop_voice(previous);
+                    self.channels[channel_index] = None;
+                    if let Some(previous_active) = self
+                        .active
+                        .iter()
+                        .position(|active| active.handle == previous)
+                    {
+                        self.active.swap_remove(previous_active);
+                    }
                 }
                 self.channels[channel_index] = Some(handle);
                 self.active.push(ActiveVoice {
