@@ -810,10 +810,10 @@ impl Drop for OsThreadIdlePump {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         self.runtime.shared.changed.notify_all();
-        if let Some(worker) = self.worker.take() {
-            if worker.thread().id() != thread::current().id() {
-                let _ = worker.join();
-            }
+        if let Some(worker) = self.worker.take()
+            && worker.thread().id() != thread::current().id()
+        {
+            let _ = worker.join();
         }
     }
 }
