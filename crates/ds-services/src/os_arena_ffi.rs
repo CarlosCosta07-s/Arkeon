@@ -254,7 +254,7 @@ pub extern "C" fn Arkeon_ConfigureHostArena(
 /// Configures the host Main arena from Platinum's resolved linker symbol.
 ///
 /// `main_arena_low` must be the generated `SDK_MAIN_ARENA_LO` /
-/* `SDK_SECTION_ARENA_START` value from the pinned Platinum link map.
+/// `SDK_SECTION_ARENA_START` value from the pinned Platinum link map.
 /// The high boundary is fixed at `0x023E0000` by SDK_4M + SDK_TS.
 /// The capacity must hold the worst-case digest-derived preSize and the
 /// known early InitSystem allocations before OS_InitArena is entered.
@@ -475,6 +475,49 @@ pub unsafe extern "C" fn Arkeon_ResetHostArenas() {
 mod tests {
     use super::{OS_ARENA_MAINEX_ID, OsArenaHostState};
     use crate::os_arena::{OsArenaId, OsArenaSide};
+
+    #[test]
+    fn platinum_linker_bounds_configure_and_initialize_main_arena() {
+        use super::{
+            Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity,
+            Arkeon_HostArenaIsInitialized, Arkeon_ResetHostArenas, OS_InitArena,
+            OS_AllocFromMainArenaLo, PLATINUM_ARM9_MAIN_ARENA_HI,
+        };
+
+        // SAFETY: this test exclusively resets and owns the process-global host arena.
+        unsafe { Arkeon_ResetHostArenas() };
+        assert_eq!(
+            Arkeon_ConfigurePlatinumMainArena(0x0210_0000, PLATINUM_ARM9_MAIN_ARENA_HI, 32),
+            1
+        );
+        assert_eq!(Arkeon_HostArenaCapacity(OS_ARENA_MAIN_ID), 0x002E_0000);
+        assert_eq!(Arkeon_HostArenaIsInitialized(), 0);
+
+        OS_InitArena();
+        assert_eq!(Arkeon_HostArenaIsInitialized(), 1);
+        assert!(!OS_AllocFromMainArenaLo(32, 4).is_null());
+
+        // SAFETY: the test has completed all allocations and no views are retained.
+        unsafe { Arkeon_ResetHostArenas() };
+    }
+
+    #[test]
+    fn platinum_linker_bounds_reject_non_sdk_high_and_insufficient_alignment() {
+        use super::{
+            Arkeon_ConfigurePlatinumMainArena, Arkeon_ResetHostArenas,
+            PLATINUM_ARM9_MAIN_ARENA_HI,
+        };
+
+        // SAFETY: this test exclusively resets and owns the process-global host arena.
+        unsafe { Arkeon_ResetHostArenas() };
+        assert_eq!(Arkeon_ConfigurePlatinumMainArena(0x0210_0000, 0x0240_0000, 32), 0);
+        assert_eq!(
+            Arkeon_ConfigurePlatinumMainArena(0x0210_0000, PLATINUM_ARM9_MAIN_ARENA_HI, 16),
+            0
+        );
+        // SAFETY: no arena was configured or allocated in this test.
+        unsafe { Arkeon_ResetHostArenas() };
+    }
 
     #[test]
     fn low_cursor_alignment_rounds_the_reserved_end_and_supports_rewind() {
