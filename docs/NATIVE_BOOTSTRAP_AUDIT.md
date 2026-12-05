@@ -528,19 +528,21 @@ O Eidos confirma que esse ponto requer uma camada hospedeira: mantém o transpor
 
 ### Núcleo Rust adicionado
 
-`arkeon-ds-services::pxi` agora contém `PxiHandshakePeer` e `run_pxi_startup_handshake`. O componente expressa o protocolo de eco/avanço do nibble, respeita o período de polling de 1000 iterações e exige um limite de retries para evitar bloquear indefinidamente o host. Os testes cobrem:
-- o wrap completo de 16 nibbles e o terminador zero;
-- latência de agendamento do peer dentro da janela de polling;
-- peer parado, com falha explícita após o limite de retries;
-- nibble inválido e configuração de retry inválida.
+`arkeon-ds-services::pxi` agora contém dois blocos separados:
 
-**Limite atual:** isso é somente o primitivo de handshake, não o subsistema PXI completo. Ainda não implementa registradores IPCSYNC/IPCFIFOCNT, FIFOs de 16 palavras, mensagens `PXIFifoMessage`, callbacks por tag, `pxiHandleChecker` no SystemWork, entrega IRQ 18 ou os responders de serviços do ARM7. Não exporta `PXI_Init` nem `PXI_InitFifo`; portanto, não pode ainda ser chamado pelo `OS_Init` original. A fixture usa peers controlados em teste, não executa firmware ARM7.
+- `PxiHandshakePeer` + `run_pxi_startup_handshake`: eco e avanço do nibble IPCSYNC, janela de 1000 polls, timeout limitado e fidelidade ao incremento do loop NitroSDK depois de um timeout;
+- `PxiMessage` + `PxiTransport`: wire format de tag (5 bits), erro (1 bit), payload (26 bits), duas filas circulares independentes de 16 palavras e estado correspondente aos flags principais de `IPCFIFOCNT` (empty/full, enable, erro sticky e habilitação de IRQ).
+
+Os testes cobrem o wrap de 16 nibbles, latência do peer, timeout/recuperação, nibble inválido, os limites da mensagem, capacidade 16, fila cheia/vazia, wrap dos slots, independência das direções, erro sticky/acknowledge e flags de IRQ solicitada.
+
+**Limite atual:** o transporte é um modelo de estado Rust, não um mapeamento de registradores MMIO e não um driver PXI completo. Ainda faltam a exposição/atualização real de IPCSYNC e IPCFIFOCNT, o passo de serviço ARM7 ligado ao run token, callbacks por tag, `pxiHandleChecker` no SystemWork, IRQ 18 e os responders dos serviços ARM7. Não exporta `PXI_Init` nem `PXI_InitFifo`; portanto, ainda não pode ser chamado pelo `OS_Init` original. O peer de handshake usado pelos testes é controlado em teste e não executa firmware ARM7.
 
 ### Próxima implementação em ordem
 
-1. Implementar o estado de transporte PXI em Rust (duas FIFOs de 16 palavras, IPCSYNC, IPCFIFOCNT, pack/unpack da mensagem, reset e callbacks registrados por tag).
-2. Integrar um serviço ARM7 hospedeiro com passos explícitos no run token, começando pelos responders necessários ao arranque OS/lock e depois pelos tags usados em FS, RTC, PM e áudio.
-3. Ligar IRQ 18 ao serviço de IRQ existente e validar a semântica do handler de recepção e do retorno de erro quando não existe callback.
-4. Só então exportar a ABI C `PXI_Init`/`PXI_InitFifo` e permitir que a sequência NitroSDK avance para `OS_InitLock`.
+1. Ligar o transporte ao serviço ARM7 hospedado e à agenda/run token, incluindo o par IPCSYNC e o ciclo de avanço do peer.
+2. Acrescentar registro/remoção de callbacks por tag, publicar o estado de callback no SystemWork e reproduzir a devolução de mensagens sem callback com o bit de erro.
+3. Ligar a solicitação de IRQ 18 à tabela IRQ host e testar entrega, mascaramento e reentrada no ponto correto de despacho.
+4. Implementar os responders ARM7 usados pelo arranque de Platinum (OS/lock, RTC, PM, cartão/FS e áudio) conforme os callsites reais, sem simular sucesso quando uma resposta obrigatória não existe.
+5. Só então exportar a ABI C `PXI_Init`/`PXI_InitFifo` e permitir que a sequência NitroSDK avance para `OS_InitLock`.
 
 O mesmo rigor vale para `OS_InitLock`: ele depende de estado compartilhado de lock com o ARM7 e não deve ser representado por um no-op. Até que PXI e a contraparte ARM7 forneçam esse handshake, `OS_Init` continua bloqueado e não há declaração de inicialização do jogo concluída.
