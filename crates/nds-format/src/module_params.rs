@@ -541,7 +541,10 @@ impl Display for NdsArm9MemoryFootprintError {
                 write!(formatter, "overflow em região residente ARM9: {source:?}")
             }
             Self::AllocationFailed { count } => {
-                write!(formatter, "não foi possível reservar {count} metadados de região ARM9")
+                write!(
+                    formatter,
+                    "não foi possível reservar {count} metadados de região ARM9"
+                )
             }
         }
     }
@@ -588,10 +591,12 @@ impl NdsArm9MemoryFootprint {
 
         let initial_end = params.auto_load_start;
         if initial_end < params.arm9_load_address {
-            return Err(NdsArm9MemoryFootprintError::InvalidInitialStaticImageRange {
-                start: params.arm9_load_address,
-                end: initial_end,
-            });
+            return Err(
+                NdsArm9MemoryFootprintError::InvalidInitialStaticImageRange {
+                    start: params.arm9_load_address,
+                    end: initial_end,
+                },
+            );
         }
 
         let capacity = 2_usize
@@ -625,11 +630,12 @@ impl NdsArm9MemoryFootprint {
         }
 
         for (index, section) in params.sections().iter().enumerate() {
-            let end = section.ram_end().ok_or(
-                NdsArm9MemoryFootprintError::ResidentRangeOverflow(
-                    NdsArm9ResidentRangeSource::AutoLoadSection(index),
-                ),
-            )?;
+            let end =
+                section
+                    .ram_end()
+                    .ok_or(NdsArm9MemoryFootprintError::ResidentRangeOverflow(
+                        NdsArm9ResidentRangeSource::AutoLoadSection(index),
+                    ))?;
             include_resident_range(
                 &mut occupied_ranges,
                 &mut highest_occupied_address,
@@ -641,11 +647,12 @@ impl NdsArm9MemoryFootprint {
         }
 
         for overlay in overlays.entries() {
-            let end = overlay.ram_end().ok_or(
-                NdsArm9MemoryFootprintError::ResidentRangeOverflow(
-                    NdsArm9ResidentRangeSource::Overlay(overlay.id),
-                ),
-            )?;
+            let end =
+                overlay
+                    .ram_end()
+                    .ok_or(NdsArm9MemoryFootprintError::ResidentRangeOverflow(
+                        NdsArm9ResidentRangeSource::Overlay(overlay.id),
+                    ))?;
             include_resident_range(
                 &mut occupied_ranges,
                 &mut highest_occupied_address,
@@ -1015,10 +1022,8 @@ mod tests {
 
     #[test]
     fn measures_initial_image_bss_autoload_and_arm9_overlay_ranges() {
+        use super::{NdsArm9MemoryFootprint, NdsArm9ResidentRangeSource};
         use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
-        use super::{
-            NdsArm9MemoryFootprint, NdsArm9ResidentRangeSource,
-        };
 
         let image = make_module_image(0);
         let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
@@ -1036,7 +1041,10 @@ mod tests {
             LOAD_ADDRESS..(LOAD_ADDRESS + 0x8000),
         )
         .expect("footprint ARM9");
-        assert_eq!(footprint.highest_occupied_address(), Some(LOAD_ADDRESS + 0x4080));
+        assert_eq!(
+            footprint.highest_occupied_address(),
+            Some(LOAD_ADDRESS + 0x4080)
+        );
         assert_eq!(footprint.candidate_arena_low(), Some(LOAD_ADDRESS + 0x4080));
         assert_eq!(footprint.occupied_ranges().len(), 4);
         assert_eq!(
@@ -1051,8 +1059,8 @@ mod tests {
 
     #[test]
     fn memory_footprint_ignores_nonintersecting_tcm_ranges_and_rejects_arm7_table() {
-        use crate::overlay::{NdsOverlayTable, OverlayProcessor};
         use super::NdsArm9MemoryFootprint;
+        use crate::overlay::{NdsOverlayTable, OverlayProcessor};
 
         let image = make_module_image(0);
         let mut params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
@@ -1066,18 +1074,17 @@ mod tests {
             LOAD_ADDRESS..(LOAD_ADDRESS + 0x8000),
         )
         .expect("footprint sem seção TCM");
-        assert_eq!(footprint.highest_occupied_address(), Some(LOAD_ADDRESS + 0x380));
+        assert_eq!(
+            footprint.highest_occupied_address(),
+            Some(LOAD_ADDRESS + 0x380)
+        );
         assert!(footprint.occupied_ranges().iter().all(|range| {
             range.range.start >= LOAD_ADDRESS && range.range.end <= LOAD_ADDRESS + 0x8000
         }));
 
         let arm7 = NdsOverlayTable::empty(OverlayProcessor::Arm7);
         assert!(matches!(
-            NdsArm9MemoryFootprint::measure(
-                &params,
-                &arm7,
-                LOAD_ADDRESS..(LOAD_ADDRESS + 0x8000)
-            ),
+            NdsArm9MemoryFootprint::measure(&params, &arm7, LOAD_ADDRESS..(LOAD_ADDRESS + 0x8000)),
             Err(super::NdsArm9MemoryFootprintError::WrongOverlayProcessor(
                 OverlayProcessor::Arm7
             ))

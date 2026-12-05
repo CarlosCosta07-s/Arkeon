@@ -54,9 +54,8 @@ pub use huffman::{
 };
 pub use module_params::{
     MAX_NDS_ARM9_COPY_SECTIONS, NDS_ARM9_MODULE_MARKER_OFFSET, NDS_ARM9_MODULE_PARAMS_SIZE,
-    NdsArm9CopySection, NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError,
-    NdsArm9ModuleParams, NdsArm9ModuleParamsError, NdsArm9ResidentRange,
-    NdsArm9ResidentRangeSource,
+    NdsArm9CopySection, NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParams,
+    NdsArm9ModuleParamsError, NdsArm9ResidentRange, NdsArm9ResidentRangeSource,
 };
 pub use narc::{NarcArchive, NarcError, NarcPackError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
