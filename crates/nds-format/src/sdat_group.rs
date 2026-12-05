@@ -320,12 +320,16 @@ mod tests {
     use super::*;
 
     const INFO_OFFSET: usize = 0x40;
-    const INFO_SIZE: usize = 0x68;
+    const INFO_SIZE: usize = 0x90;
     const FAT_OFFSET: usize = INFO_OFFSET + INFO_SIZE;
     const FAT_SIZE: usize = 0x1C;
     const FILE_OFFSET: usize = FAT_OFFSET + FAT_SIZE;
     const FILE_SIZE: usize = 0x10;
     const RESOURCE_OFFSET: usize = FILE_OFFSET + 0x0C;
+    const GROUP_TABLE_OFFSET: usize = 0x40;
+    const GROUP_ENTRY_OFFSET: usize = 0x50;
+    const RESOURCE_TABLE_OFFSET: usize = 0x60;
+    const RESOURCE_ENTRY_OFFSET: usize = 0x70;
 
     fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
         bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
@@ -342,6 +346,14 @@ mod tests {
         resource_signature: [u8; 4],
     ) -> Vec<u8> {
         let mut bytes = vec![0_u8; RESOURCE_OFFSET + 4];
+
+        let (record_table_index, record_size) = match group_type {
+            0x0700 => (0, 12), // SEQ
+            0x0803 => (1, 4),  // SEQARC
+            0x0601 => (2, 12), // BANK
+            0x0402 => (3, 4),  // WAVEARC
+            _ => (0, 12),
+        };
 
         bytes[..4].copy_from_slice(b"SDAT");
         bytes[4..6].copy_from_slice(&[0xFF, 0xFE]);
@@ -360,19 +372,63 @@ mod tests {
         bytes[INFO_OFFSET..INFO_OFFSET + 4].copy_from_slice(b"INFO");
         write_u32(&mut bytes, INFO_OFFSET + 4, INFO_SIZE as u32);
 
-        // INFO GROUP: tabela no offset 0x40, registro no offset 0x48.
-        write_u32(&mut bytes, INFO_OFFSET + 8 + 5 * 4, 0x40);
-        write_u32(&mut bytes, INFO_OFFSET + 0x40, 1);
-        write_u32(&mut bytes, INFO_OFFSET + 0x44, 0x48);
-        write_u32(&mut bytes, INFO_OFFSET + 0x48, 1);
-        write_u32(&mut bytes, INFO_OFFSET + 0x4C, group_type);
-        write_u32(&mut bytes, INFO_OFFSET + 0x50, info_index);
+        // GROUP contém o par (tipo, índice INFO), nunca um File ID FAT.
+        write_u32(
+            &mut bytes,
+            INFO_OFFSET + 8 + 5 * 4,
+            GROUP_TABLE_OFFSET as u32,
+        );
+        write_u32(
+            &mut bytes,
+            INFO_OFFSET + GROUP_TABLE_OFFSET,
+            1,
+        );
+        write_u32(
+            &mut bytes,
+            INFO_OFFSET + GROUP_TABLE_OFFSET + 4,
+            GROUP_ENTRY_OFFSET as u32,
+        );
+        write_u32(&mut bytes, INFO_OFFSET + GROUP_ENTRY_OFFSET, 1);
+        write_u32(
+            &mut bytes,
+            INFO_OFFSET + GROUP_ENTRY_OFFSET + 4,
+            group_type,
+        );
+        write_u32(
+            &mut bytes,
+            INFO_OFFSET + GROUP_ENTRY_OFFSET + 8,
+            info_index,
+        );
 
-        // INFO SEQ: tabela no offset 0x54 e registro de 12 bytes em 0x5C.
-        write_u32(&mut bytes, INFO_OFFSET + 8, 0x54);
-        write_u32(&mut bytes, INFO_OFFSET + 0x54, 1);
-        write_u32(&mut bytes, INFO_OFFSET + 0x58, 0x5C);
-        write_u16(&mut bytes, INFO_OFFSET + 0x5C, file_id);
+        // Cada tipo GROUP aponta para sua própria tabela INFO.
+        write_u32(
+            &mut bytes,
+            INFO_OFFSET + 8 + record_table_index * 4,
+            RESOURCE_TABLE_OFFSET as u32,
+        );
+        write_u32(
+            &mut bytes,
+            INFO_OFFSET + RESOURCE_TABLE_OFFSET,
+            1,
+        );
+        write_u32(
+            &mut bytes,
+            INFO_OFFSET + RESOURCE_TABLE_OFFSET + 4,
+            RESOURCE_ENTRY_OFFSET as u32,
+        );
+        write_u16(
+            &mut bytes,
+            INFO_OFFSET + RESOURCE_ENTRY_OFFSET,
+            file_id,
+        );
+        if record_size == 12 {
+            // Campos adicionais de SEQ/BANK permanecem zerados na fixture.
+            write_u16(
+                &mut bytes,
+                INFO_OFFSET + RESOURCE_ENTRY_OFFSET + 4,
+                0,
+            );
+        }
 
         bytes[FAT_OFFSET..FAT_OFFSET + 4].copy_from_slice(b"FAT ");
         write_u32(&mut bytes, FAT_OFFSET + 4, FAT_SIZE as u32);
@@ -394,6 +450,39 @@ mod tests {
         let archive = SdatArchive::parse(bytes).expect("SDAT sintético estruturalmente válido");
         let info = archive.parse_info().expect("INFO sintético válido");
         archive.resolve_group(&info, group_index)
+    }
+
+    #[test]
+    fn resolves_sequence_archive_member_through_its_info_table() {
+        let bytes = synthetic_sdat(0x0803, 0, 0, *b"SSAR");
+        let resources = resolve_fixture(&bytes, 0).expect("SSAR resolvido");
+        assert_eq!(resources.len(), 1);
+        assert_eq!(resources[0].kind(), SdatGroupResourceKind::SequenceArchive);
+        assert_eq!(resources[0].info_index(), 0);
+        assert_eq!(resources[0].file_id(), 0);
+        assert_eq!(resources[0].bytes(), b"SSAR");
+    }
+
+    #[test]
+    fn resolves_bank_member_through_its_info_table() {
+        let bytes = synthetic_sdat(0x0601, 0, 0, *b"SBNK");
+        let resources = resolve_fixture(&bytes, 0).expect("SBNK resolvido");
+        assert_eq!(resources.len(), 1);
+        assert_eq!(resources[0].kind(), SdatGroupResourceKind::Bank);
+        assert_eq!(resources[0].info_index(), 0);
+        assert_eq!(resources[0].file_id(), 0);
+        assert_eq!(resources[0].bytes(), b"SBNK");
+    }
+
+    #[test]
+    fn resolves_wave_archive_member_through_its_info_table() {
+        let bytes = synthetic_sdat(0x0402, 0, 0, *b"SWAR");
+        let resources = resolve_fixture(&bytes, 0).expect("SWAR resolvido");
+        assert_eq!(resources.len(), 1);
+        assert_eq!(resources[0].kind(), SdatGroupResourceKind::WaveArchive);
+        assert_eq!(resources[0].info_index(), 0);
+        assert_eq!(resources[0].file_id(), 0);
+        assert_eq!(resources[0].bytes(), b"SWAR");
     }
 
     #[test]
