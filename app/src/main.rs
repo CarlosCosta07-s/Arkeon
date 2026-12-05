@@ -286,11 +286,8 @@ fn inspect_cartridge(
     match action {
         DiagnosticAction::Summary => {}
         DiagnosticAction::PrepareMainArena => {
-            let preparation = prepare_platinum_main_arena(
-                &mut filesystem,
-                MAX_NITRO_DECOMPRESSED_OUTPUT,
-                32,
-            )?;
+            let preparation =
+                prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
             let layout = preparation.layout();
             println!();
             println!("Perfil de Main Arena: NitroSDK SDK_4M + SDK_TS");
