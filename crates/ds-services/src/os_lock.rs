@@ -10,10 +10,18 @@ use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 
 /// First lock ID belonging to the ARM9/main processor.
 pub const OS_MAINP_LOCK_ID_START: u16 = 0x40;
-/// Last user/debug/system lock ID belonging to the ARM9/main processor.
+/// Last dynamically allocatable ARM9/main lock ID.
+pub const OS_MAINP_LOCK_ID_END: u16 = 0x6F;
+/// Reserved ARM9/main debug lock ID.
+pub const OS_MAINP_DBG_LOCK_ID: u16 = 0x70;
+/// System lock ID belonging to the ARM9/main processor.
 pub const OS_MAINP_SYSTEM_LOCK_ID: u16 = 0x7F;
 /// First lock ID belonging to the ARM7/sub processor.
 pub const OS_SUBP_LOCK_ID_START: u16 = 0x80;
+/// Last dynamically allocatable ARM7/sub lock ID.
+pub const OS_SUBP_LOCK_ID_END: u16 = 0xAF;
+/// Reserved ARM7/sub debug lock ID.
+pub const OS_SUBP_DBG_LOCK_ID: u16 = 0xB0;
 /// System lock ID belonging to the ARM7/sub processor.
 pub const OS_SUBP_SYSTEM_LOCK_ID: u16 = 0xBF;
 
@@ -45,6 +53,10 @@ pub enum OsLockError {
         /// Current owner ID stored in the word.
         owner: u16,
     },
+    /// All dynamically allocatable lock IDs are currently reserved.
+    NoFreeLockId,
+    /// A release targeted a reserved or out-of-range dynamic lock ID.
+    InvalidReleaseId(u16),
 }
 
 impl Display for OsLockError {
@@ -63,6 +75,10 @@ impl Display for OsLockError {
                 formatter,
                 "lock {requested:#06x} cannot release OSLockWord owned by {owner:#06x}"
             ),
+            Self::NoFreeLockId => formatter.write_str("não há IDs Nitro de lock livres"),
+            Self::InvalidReleaseId(id) => {
+                write!(formatter, "ID {id:#06x} não pode ser devolvido ao pool dinâmico")
+            }
         }
     }
 }
@@ -156,7 +172,7 @@ impl OsLockWord {
         lock_id: u16,
         control: impl FnOnce(),
     ) -> Result<i32, OsLockError> {
-        validate_main_lock_id(lock_id)?;
+        validate_lock_id(lock_id)?;
         let previous = self
             .lock_flag
             .swap(u32::from(lock_id), Ordering::AcqRel);
@@ -180,7 +196,7 @@ impl OsLockWord {
         attempt_limit: u32,
         mut service: impl FnMut(),
     ) -> Result<(), OsLockError> {
-        validate_main_lock_id(lock_id)?;
+        validate_lock_id(lock_id)?;
         let mut observed_lock_flag = 0;
         for attempt in 0..attempt_limit {
             let previous = self.try_lock_by_word(lock_id, || {})?;
@@ -214,7 +230,7 @@ impl OsLockWord {
         lock_id: u16,
         control: impl FnOnce(),
     ) -> Result<(), OsLockError> {
-        validate_main_lock_id(lock_id)?;
+        validate_lock_id(lock_id)?;
         let owner = self.owner_id.load(Ordering::Acquire);
         if owner != lock_id {
             return Err(OsLockError::NotOwner {
@@ -261,11 +277,119 @@ impl OsLockWord {
     }
 }
 
-fn validate_main_lock_id(lock_id: u16) -> Result<(), OsLockError> {
-    if !(OS_MAINP_LOCK_ID_START..=OS_MAINP_SYSTEM_LOCK_ID).contains(&lock_id) {
+fn validate_lock_id(lock_id: u16) -> Result<(), OsLockError> {
+    if !(OS_MAINP_LOCK_ID_START..=OS_MAINP_SYSTEM_LOCK_ID).contains(&lock_id)
+        && !(OS_SUBP_LOCK_ID_START..=OS_SUBP_SYSTEM_LOCK_ID).contains(&lock_id)
+    {
         return Err(OsLockError::InvalidLockId(lock_id));
     }
     Ok(())
+}
+
+/// Processor namespace used by the dynamic Nitro lock-ID allocator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsLockProcessor {
+    /// ARM9/main lock-ID range (0x40..0x6F).
+    Arm9,
+    /// ARM7/sub lock-ID range (0x80..0xAF).
+    Arm7,
+}
+
+impl OsLockProcessor {
+    const fn first_id(self) -> u16 {
+        match self {
+            Self::Arm9 => OS_MAINP_LOCK_ID_START,
+            Self::Arm7 => OS_SUBP_LOCK_ID_START,
+        }
+    }
+}
+
+/// Atomic host representation of the two lock-ID bitmap words in OSSystemWork.
+///
+/// Nitro initializes these masks to 0xFFFFFFFF and 0xFFFF0000. The leading
+/// set bit is the next free dynamic ID. Debug and system IDs remain reserved.
+pub struct OsLockIdPool {
+    processor: OsLockProcessor,
+    masks: [AtomicU32; 2],
+}
+
+impl OsLockIdPool {
+    /// Creates a pool with the two initial Nitro masks.
+    #[must_use]
+    pub const fn new(processor: OsLockProcessor) -> Self {
+        Self {
+            processor,
+            masks: [AtomicU32::new(0xFFFF_FFFF), AtomicU32::new(0xFFFF_0000)],
+        }
+    }
+
+    /// Atomically reserves the first free ID, following the SDK CLZ ordering.
+    pub fn get_lock_id(&self) -> Result<u16, OsLockError> {
+        for (word_index, mask) in self.masks.iter().enumerate() {
+            loop {
+                let current = mask.load(Ordering::Acquire);
+                let bit_index = current.leading_zeros();
+                if bit_index == 32 {
+                    break;
+                }
+                let bit = 1_u32 << (31 - bit_index);
+                match mask.compare_exchange_weak(
+                    current,
+                    current & !bit,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                ) {
+                    Ok(_) => {
+                        let offset = u16::try_from(word_index * 32 + bit_index as usize)
+                            .expect("bitmap offset is at most 63");
+                        return Ok(self.processor.first_id() + offset);
+                    }
+                    Err(_) => continue,
+                }
+            }
+        }
+        Err(OsLockError::NoFreeLockId)
+    }
+
+    /// Releases one dynamically allocated ID; debug/system IDs cannot be freed.
+    pub fn release_lock_id(&self, lock_id: u16) -> Result<(), OsLockError> {
+        let first = self.processor.first_id();
+        let dynamic_end = first + 0x2F;
+        if !(first..=dynamic_end).contains(&lock_id) {
+            return Err(OsLockError::InvalidReleaseId(lock_id));
+        }
+
+        let offset = usize::from(lock_id - first);
+        let word_index = offset / 32;
+        let bit_index = offset % 32;
+        let bit = 1_u32 << (31 - bit_index);
+        self.masks[word_index].fetch_or(bit, Ordering::Release);
+        Ok(())
+    }
+
+    /// Returns the two masks in the same word order stored in OSSystemWork.
+    #[must_use]
+    pub fn masks(&self) -> [u32; 2] {
+        [
+            self.masks[0].load(Ordering::Acquire),
+            self.masks[1].load(Ordering::Acquire),
+        ]
+    }
+
+    /// Returns whether the specified dynamic ID is currently available.
+    pub fn is_available(&self, lock_id: u16) -> Result<bool, OsLockError> {
+        let first = self.processor.first_id();
+        let dynamic_end = first + 0x2F;
+        if !(first..=dynamic_end).contains(&lock_id) {
+            return Err(OsLockError::InvalidLockId(lock_id));
+        }
+
+        let offset = usize::from(lock_id - first);
+        let word_index = offset / 32;
+        let bit_index = offset % 32;
+        let bit = 1_u32 << (31 - bit_index);
+        Ok((self.masks[word_index].load(Ordering::Acquire) & bit) != 0)
+    }
 }
 
 #[cfg(test)]
