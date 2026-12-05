@@ -8,7 +8,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use arkeon_cartridge::{
-    SdatArchive, SdatAudioError, SdatFrameError, SdatMetadataError, SdatPlayerError,
+    SdatArchive, SdatAudioError, SseqFrameError, SdatMetadataError, SdatPlayerError,
     SdatRecordKind, SdatSequencePlayer, SdatError, SseqFile, SseqRunLimits,
     SseqTimeline, SseqTimelineError, SseqFrameTimeline, SseqError,
 };
@@ -35,7 +35,7 @@ pub enum AudioSequencePreparationError {
     /// A execução das trilhas SSEQ falhou.
     Timeline(SseqTimelineError),
     /// Os ticks musicais não puderam ser convertidos em frames.
-    Frames(SdatFrameError),
+    Frames(SseqFrameError),
     /// Uma nota não pôde ser resolvida pelo banco e pelos arquivos de ondas.
     Resolve(SdatAudioError),
     /// O player incremental não pôde ser construído.
@@ -96,8 +96,8 @@ impl From<SseqError> for AudioSequencePreparationError {
 impl From<SseqTimelineError> for AudioSequencePreparationError {
     fn from(error: SseqTimelineError) -> Self { Self::Timeline(error) }
 }
-impl From<SdatFrameError> for AudioSequencePreparationError {
-    fn from(error: SdatFrameError) -> Self { Self::Frames(error) }
+impl From<SseqFrameError> for AudioSequencePreparationError {
+    fn from(error: SseqFrameError) -> Self { Self::Frames(error) }
 }
 impl From<SdatAudioError> for AudioSequencePreparationError {
     fn from(error: SdatAudioError) -> Self { Self::Resolve(error) }
