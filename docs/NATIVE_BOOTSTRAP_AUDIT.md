@@ -558,9 +558,11 @@ Fontes fixadas: [NitroSDK `spinLock.h`](https://github.com/ntrtwl/NitroSDK/blob/
 
 `arkeon-ds-services::os_lock` agora fornece `#[repr(C)] OsLockWord` com campos atômicos de 32/16/16 bits, layout medido, snapshot, try-lock, unlock, leitura do proprietário e publicação explícita de `extension` pelo serviço peer. A operação de try-lock usa `AtomicU32::swap` com ordering acquire/release, preserva o resultado de busy do valor anterior e só atualiza `ownerID` depois da aquisição. O unlock reproduz a ordem owner-zero → callback → flag-zero.
 
+O mesmo módulo fornece `OsLockIdPool` para os namespaces ARM9 e ARM7. As duas máscaras iniciais são `0xFFFFFFFF` e `0xFFFF0000`; a alocação usa o primeiro bit alto disponível na ordem CLZ do NitroSDK, e as operações de retorno não liberam os IDs reservados de debug/sistema (`0x70/0x7F` e `0xB0/0xBF`).
+
 `lock_by_word_with_service` fornece o equivalente cooperativo do spin loop Nitro, mas com limite de tentativas e um ponto explícito de serviço/yield. Um host bloqueado não fica preso em loop infinito sem dar oportunidade ao peer ARM7.
 
-A fixture `arkeon-ffi-probe::os_lock_abi_probe` mede `sizeof`, `_Alignof` e `offsetof` do lado C e compara com o layout Rust: 8 bytes, alinhamento 4, offsets 0/4/6. Testes Rust adicionais cobrem aquisição, contenda, owner mismatch, ordem do callback de unlock e timeout cooperativo.
+A fixture `arkeon-ffi-probe::os_lock_abi_probe` mede `sizeof`, `_Alignof` e `offsetof` do lado C e compara com o layout Rust: 8 bytes, alinhamento 4, offsets 0/4/6. Testes Rust adicionais cobrem aquisição, contenda, owner mismatch, ordem do callback de unlock, timeout cooperativo, exaustão/reuso dos pools e namespaces dos dois processadores.
 
 ### Por que OS_InitLock ainda não foi ligado
 
