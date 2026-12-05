@@ -8,6 +8,9 @@
 
 int32_t Arkeon_ConfigureHostArena(uint32_t arena_id, uint32_t capacity,
                                   uint32_t base_alignment);
+int32_t Arkeon_ConfigurePlatinumMainArena(uint32_t main_arena_low,
+                                          uint32_t main_arena_high,
+                                          uint32_t base_alignment);
 void Arkeon_ResetHostArenas(void);
 int32_t Arkeon_HostArenaIsConfigured(uint32_t arena_id);
 int32_t Arkeon_HostArenaIsInitialized(void);
