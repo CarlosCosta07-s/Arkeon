@@ -311,6 +311,9 @@ impl OsThreadScheduler {
         if kind == OsThreadKind::Idle || state == OsThreadState::Terminated {
             return Ok(false);
         }
+        if priority == OsThreadPriority::IDLE {
+            return Err(OsThreadSchedulerError::InvalidPriority(priority.get()));
+        }
         if previous == priority {
             return Ok(true);
         }
@@ -694,16 +697,20 @@ mod tests {
         );
         assert_eq!(scheduler.initialize().unwrap_err(), OsThreadSchedulerError::AlreadyInitialized);
 
-        let (_, launcher) = scheduler.system_threads().unwrap();
+        let (launcher, idle) = scheduler.system_threads().unwrap();
+        assert_eq!(scheduler.current_thread(), Some(launcher));
         assert_eq!(
             scheduler.terminate_current(),
             Err(OsThreadSchedulerError::SystemThreadCannotTerminate)
         );
+        assert_eq!(scheduler.sleep_current(), Ok(idle));
+        assert_eq!(scheduler.current_thread(), Some(idle));
         assert_eq!(
             scheduler.sleep_current().unwrap_err(),
-            OsThreadSchedulerError::NoRunnableThread
+            OsThreadSchedulerError::IdleCannotSleep
         );
-        assert_eq!(scheduler.current_thread(), Some(launcher));
+        assert_eq!(scheduler.set_priority(idle, OsThreadPriority::new(4).unwrap()), Ok(false));
+        assert_eq!(scheduler.set_priority(launcher, OsThreadPriority::IDLE), Err(OsThreadSchedulerError::InvalidPriority(32)));
         assert!(OsThreadPriority::new(32).is_err());
     }
 }
