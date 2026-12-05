@@ -153,3 +153,55 @@ A primeira meta de boot verificável é executar o caminho original até a abert
 - [ ] O mesmo contrato é compilado para Windows x64, Linux x64 e Android arm64; testes de dispositivo serão registrados separadamente.
 
 **Resultado desta auditoria:** a ordem real e os principais bloqueios estão identificados. Nenhum desses critérios de boot foi marcado como concluído nesta etapa.
+## 6. Detalhamento do contrato ARM9 de \`OS_Init\`
+
+A documentação de referência do NitroSDK declara que, no ARM9, \`OS_Init\` executa uma sequência de inicializações, não apenas a configuração de IRQ. O contrato documentado enumera:
+
+1. \`OS_InitArena\`;
+2. \`PXI_Init\`;
+3. \`OS_InitLock\`;
+4. \`OS_InitArenaEx\`;
+5. inicialização da tabela IRQ por \`OS_InitIrqTable\`;
+6. instalação do mecanismo de verificação da pilha IRQ;
+7. \`OS_InitException\`;
+8. \`MI_Init\`;
+9. \`OS_InitVAlarm\`;
+10. \`OS_InitThread\`;
+11. \`OS_InitReset\`;
+12. \`CTRDG_Init\`;
+13. \`CARD_Init\`;
+14. \`PM_Init\`.
+
+Referência de contrato: [NitroSDK — OS_Init](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/init/OS_Init.html).
+
+**Importante:** no ARM9, \`OS_Init\` não inicializa o OS Tick nem o alarme comum. A documentação orienta chamar \`OS_InitTick\` e, se necessário, \`OS_InitAlarm\` separadamente. O código de Platinum segue essa separação: \`InitSystem\` chama \`OS_Init()\` primeiro e \`OS_InitTick()\` depois de \`GX_Init()\`. O Arkeon já possui a conversão monotônica de OS Tick e as exportações C correspondentes; elas não devem ser reinicializadas por um atalho dentro de \`OS_Init\`.
+
+### Cobertura atual e lacunas
+
+| Responsabilidade de \`OS_Init\` | Situação do Arkeon | Próxima prova exigida |
+|---|---|---|
+| Arenas Main/MainEx e limites | \`OsArenaManager\` reserva backing host e acompanha cursores; não configura os nove espaços/endpoints DS a partir do layout de build | Derivar limites e alinhamento do perfil Platinum e validar as reservas iniciais |
+| PXI e serviços do outro processador | Não há serviço PXI/IPC integrado ao boot | Definir mensagens/estados realmente chamados por Platinum e um adaptador host, sem criar um ARM7 emulador |
+| Lock/MainEx | Sem contrato Nitro de locks/MainEx ligado ao bootstrap | Inventariar callsites e decidir suporte conforme o alvo e a imagem validada |
+| IRQ table | Tabela C de handlers, máscaras IE/IME e dispatcher lógico host existem | Conectar a inicialização, os handlers internos exigidos, flags e entrega no ponto real de interrupção |
+| IRQ stack checker | Não implementado | Definir backing de pilha e contrato de diagnóstico sem confundir com o heap canary de Platinum |
+| Exceções | Diagnóstico/crash report de boot ainda não existe | Criar relatório de falhas com thread, PC/estado disponível e etapa de inicialização |
+| MI | Primitivas de cópia/preenchimento host já existem | Verificar se \`MI_Init\` requer estado global adicional na revisão NitroSDK fixada |
+| V-Alarm | Não existe ABI Nitro de V-Alarm; \`AlarmQueue\` é um serviço genérico e não substitui essa API | Inventariar usos reais e implementar somente o contrato necessário |
+| Threads | Não há scheduler/registro de \`OSThread\` integrado; \`OS_WaitIrq\` bloqueia em Condvar e não troca pelo scheduler Nitro | Implementar scheduler host próprio com prioridades, estados, sleep/wakeup, yield e ociosa, com testes de handoff |
+| Reset | Há estados de ciclo de vida do motor, mas não os parâmetros e a semântica completa de reset Nitro | Auditar \`OS_GetResetParameter\`, \`OS_InitReset\`, \`SoftReset\` e reinício da sessão |
+| CTRDG/CARD/PM | Não há adaptadores completos dessas bibliotecas no bootstrap | Mapear apenas os comportamentos de cartucho/backup/energia usados pelo caminho escolhido de Platinum |
+
+### Threads: dependência crítica para o loop
+
+A documentação NitroSDK informa que \`OS_InitThread\` registra a própria aplicação como thread launcher, com prioridade 16, e cria a thread ociosa com prioridade 32. O idle é a menor prioridade e permanece em Halt quando não há outra thread executável. Referência: [NitroSDK — OS_InitThread](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/thread/OS_InitThread.html).
+
+O Eidos documenta que seu boot executa o loop real do jogo e que a espera por IRQ, a entrega de VBlank e a retomada de threads estão conectadas ao modelo single-core do DS. A observação de comportamento que importa ao Arkeon é: **não podem existir duas threads do jogo executando simultaneamente como se o DS tivesse múltiplos ARM9**. A implementação Arkeon deve ser própria e em Rust, sem copiar código, estruturas, scheduler ou mecanismos internos do Eidos.
+
+O estado atual da ponte \`OS_WaitIrq\` é insuficiente para declarar esse requisito atendido: uma Condvar bloqueia a thread chamadora e pode acordar vários waiters para reavaliar flags; isso não representa por si só seleção por prioridade, transferência de execução, launcher/idle ou retorno da thread após interrupção.
+
+### Decisão desta subetapa
+
+Não exportar um \`OS_Init\` vazio/parcial nem chamar \`OS_InitTick\` dentro dele. Isso faria o código C acreditar que serviços fundamentais estão prontos quando não estão. Antes de habilitar a chamada original, implementar e testar os componentes faltantes requeridos pelo caminho de Platinum e somente então compor a sequência do ARM9.
+
+A próxima subetapa de código é o **scheduler host de threads Nitro**, começando pelo modelo de estados/filas e handoff determinístico; depois conectar \`OS_InitThread\`, \`OS_SleepThread\`, \`OS_WakeupThread\`, \`OS_YieldThread\` e \`OS_WaitIrq\`. O suporte a arenas e IRQ existente deve ser integrado por interfaces, não duplicado.

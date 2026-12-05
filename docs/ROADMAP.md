@@ -196,3 +196,13 @@ Um item só passa para concluído com implementação, testes reproduzíveis e d
 - [ ] Executar \`NitroMain\` e atingir abertura/título antes de avançar para New Game/Continue e \`FieldSystem\`.
 
 A auditoria está concluída; o bootstrap executável ainda não está. A próxima alteração de código deve começar no primeiro serviço real de \`InitSystem\`, não em um simulador paralelo de frames.
+### Subetapa 1.1 — Contrato ARM9 de \`OS_Init\` (05/12/2026)
+
+- [x] Consultar o contrato NitroSDK de \`OS_Init\`, \`OS_InitArena\`, \`OS_InitThread\` e a semântica de registro de handlers.
+- [x] Confirmar no código Platinum que \`OS_InitTick\` é chamado separadamente depois de \`OS_Init\` e \`GX_Init\`.
+- [x] Registrar a cobertura de cada serviço e recusar um shim \`OS_Init\` parcial que declare sucesso com dependências ausentes.
+- [ ] Implementar o scheduler host original em Rust: launcher, idle, prioridade, estados executável/dormindo/encerrado e handoff de execução.
+- [ ] Ligar as primitivas scheduler às APIs C usadas por Platinum e aos waiters IRQ.
+- [ ] Completar a composição das arenas/IRQ e dos demais serviços de \`OS_Init\` antes de exportar o símbolo \`OS_Init\`.
+
+A referência Eidos continua sendo consultada por comportamento. A implementação do scheduler, as estruturas e a ponte C serão próprias do Arkeon.
