@@ -185,11 +185,19 @@ impl DsAudioChannelAllocator {
             let Some(candidate) = self.channels[usize::from(channel)] else {
                 continue;
             };
-            let effective_priority = if candidate.releasing { 1 } else { candidate.priority };
+            let effective_priority = if candidate.releasing {
+                1
+            } else {
+                candidate.priority
+            };
             let is_better = victim.is_none_or(|current_channel| {
                 let current = self.channels[usize::from(current_channel)]
                     .expect("vítima previamente selecionada permanece ocupada");
-                let current_priority = if current.releasing { 1 } else { current.priority };
+                let current_priority = if current.releasing {
+                    1
+                } else {
+                    current.priority
+                };
                 (effective_priority, candidate.channel_level)
                     < (current_priority, current.channel_level)
             });
@@ -203,7 +211,11 @@ impl DsAudioChannelAllocator {
         };
         let previous = self.channels[usize::from(channel)]
             .expect("vítima previamente selecionada permanece ocupada");
-        let effective_priority = if previous.releasing { 1 } else { previous.priority };
+        let effective_priority = if previous.releasing {
+            1
+        } else {
+            previous.priority
+        };
         if effective_priority > request.priority {
             return Ok(DsAudioChannelAllocation::Rejected);
         }
@@ -228,7 +240,10 @@ impl DsAudioChannelAllocator {
             generation,
             releasing: false,
         });
-        let handle = DsAudioChannelHandle { channel, generation };
+        let handle = DsAudioChannelHandle {
+            channel,
+            generation,
+        };
         Ok(match previous {
             Some(previous) => DsAudioChannelAllocation::Stolen {
                 handle,
@@ -251,29 +266,42 @@ impl DsAudioChannelAllocator {
     /// Máscara dos canais atualmente ocupados.
     #[must_use]
     pub fn occupied_mask(&self) -> u16 {
-        self.channels.iter().enumerate().fold(0_u16, |mask, (index, slot)| {
-            if slot.is_some() { mask | (1_u16 << index) } else { mask }
-        })
+        self.channels
+            .iter()
+            .enumerate()
+            .fold(0_u16, |mask, (index, slot)| {
+                if slot.is_some() {
+                    mask | (1_u16 << index)
+                } else {
+                    mask
+                }
+            })
     }
 
     /// Owner de uma reserva ainda válida.
     #[must_use]
     pub fn owner(&self, handle: DsAudioChannelHandle) -> Option<u64> {
-        self.reservation(handle).map(|reservation| reservation.owner_id)
+        self.reservation(handle)
+            .map(|reservation| reservation.owner_id)
     }
 
     /// Prioridade efetiva atual (canais em release retornam 1).
     #[must_use]
     pub fn priority(&self, handle: DsAudioChannelHandle) -> Option<u8> {
         self.reservation(handle).map(|reservation| {
-            if reservation.releasing { 1 } else { reservation.priority }
+            if reservation.releasing {
+                1
+            } else {
+                reservation.priority
+            }
         })
     }
 
     /// Nível de canal armazenado para a reserva.
     #[must_use]
     pub fn channel_level(&self, handle: DsAudioChannelHandle) -> Option<i32> {
-        self.reservation(handle).map(|reservation| reservation.channel_level)
+        self.reservation(handle)
+            .map(|reservation| reservation.channel_level)
     }
 
     /// Atualiza a prioridade sem alterar a identidade da reserva.
@@ -306,7 +334,8 @@ impl DsAudioChannelAllocator {
     /// Indica se a reserva está em release.
     #[must_use]
     pub fn is_releasing(&self, handle: DsAudioChannelHandle) -> Option<bool> {
-        self.reservation(handle).map(|reservation| reservation.releasing)
+        self.reservation(handle)
+            .map(|reservation| reservation.releasing)
     }
 
     /// Bloqueia canais globalmente; canais já ocupados são liberados pelo dono
