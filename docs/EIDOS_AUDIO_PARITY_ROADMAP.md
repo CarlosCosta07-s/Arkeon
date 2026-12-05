@@ -36,7 +36,7 @@ existe uma saída de dispositivo comprovadamente audível.
 | Amostras | PCM8, PCM16, IMA-ADPCM, loop e taxa nativa | Decodificação existente | Testes de fronteira, loop e continuidade de render |
 | Vozes | PCM e geradores PSG, estado independente por voz | Implementado no host | Compatibilidade fina dos parâmetros e estado de canal |
 | Envelopes | Attack, decay, sustain, release e key-off | Envelope host parcial | Converter taxas Nitro conforme evidência de Platinum |
-| Mixer | 16 canais globais, prioridade e roubo de canal entre players | 16 slots por player/seq | Alocador global compartilhado entre todos os players |
+| Mixer | 16 canais globais, prioridade e roubo de canal entre players | Alocador fixo de 16 canais + registro compartilhado owner/voz; ainda não conectado aos eventos dos players | Integrar reserva/liberação ao ciclo real de início, key-off, release e parada de sequência |
 | Controles | Volume, expression, pan, pitch, mute e master | Alguns parâmetros preservados; aplicação incompleta | Estado de player/trilha e atualização em notas já ativas |
 | Efeitos | Sequências de efeitos e arquivos SSAR quando usados pelo jogo | Não demonstrado ponta a ponta | Inventariar callsites Platinum e implementar apenas formatos requeridos |
 | Streaming | Buffer circular, refill temporizado e controle de canal | Não demonstrado | Confirmar se Platinum usa STRM; então implementar fluxo correspondente |
@@ -84,3 +84,25 @@ existe uma saída de dispositivo comprovadamente audível.
 
 A referência é consultada para comportamento e arquitetura. Nenhum código ou
 asset desses caminhos pode ser copiado para o Arkeon.
+
+## Atualização de implementação — runtime compartilhado
+
+O Arkeon agora possui `SdatAudioRuntime` em
+`crates/nds-format/src/sdat_audio_runtime.rs`. Ele combina o alocador fixo
+com um registro fixo de 16 entradas que associa cada reserva a
+`{ owner_id, SdatVoiceHandle }`.
+
+- Uma reserva livre registra o handle concreto da voz.
+- Um roubo retorna o owner anterior, o handle da voz anterior e o handle
+  global invalidado. O chamador precisa interromper essa voz no player antigo.
+- Liberação individual valida a geração da reserva antes de limpar o registro.
+- Liberação por owner retorna os handles locais que o chamador precisa parar.
+- Atualização de prioridade preserva a identidade da reserva.
+- As operações usam arrays fixos e não fazem I/O, parsing ou alocação dinâmica.
+
+**Limite atual:** o runtime ainda é uma camada de coordenação isolada. O
+`SdatSequencePlayer` continua ativando notas e escolhendo seus slots locais
+sem consultar este runtime. Portanto, não há ainda arbitragem global efetiva
+durante a reprodução, nem interrupção automática entre players. A política
+numérica de prioridade também continua provisória até a auditoria dos
+callsites e da semântica Nitro/NNS de Pokémon Platinum.
