@@ -1,6 +1,7 @@
 #include "arkeon_os_arena_abi_probe.h"
 #include "arkeon_platinum_heap_init_abi.h"
 #include "arkeon_sys_task_abi_probe.h"
+#include "arkeon_nns_exp_heap_abi_probe.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -37,6 +38,8 @@ static int32_t probe_platinum_early_system_sequence(void)
     ArkeonSystemPrefix system = { 0 };
     SysTaskManager *managers[4] = { NULL, NULL, NULL, NULL };
     void *metadata;
+    void **root_heap_handles;
+    void *root_heap_backings[4] = { NULL, NULL, NULL, NULL };
     size_t initialized_metadata_size = 0;
     uint32_t i;
 
@@ -60,9 +63,82 @@ static int32_t probe_platinum_early_system_sequence(void)
             &initialized_metadata_size) != 0) return -45;
     if (initialized_metadata_size != layout.metadata_size) return -46;
 
+    root_heap_handles = (void **)((uint8_t *)metadata + layout.heap_handles_offset);
     for (i = 0; i < 4u; i++) {
-        void *root_heap = OS_AllocFromMainArenaLo(root_heap_sizes[i], 4u);
-        if (root_heap == NULL) return -47;
+        root_heap_backings[i] = OS_AllocFromMainArenaLo(root_heap_sizes[i], 4u);
+        if (root_heap_backings[i] == NULL) return -47;
+        root_heap_handles[i] = NNS_FndCreateExpHeapEx(
+            root_heap_backings[i], root_heap_sizes[i], 0u);
+        /* Platinum's 16-byte Debug template cannot hold an NNS ExpHeap. */
+        if (i == 2u) {
+            if (root_heap_handles[i] != NULL) return -56;
+        } else if (root_heap_handles[i] == NULL) {
+            return -57;
+        }
+    }
+
+    if (arkeon_nns_exp_heap_c_layout_probe() != 0) return -58;
+
+    /*
+     * Exercise the System root as a real NNS handle: both allocation
+     * directions, block metadata, resize, free/coalescing and a nested heap.
+     */
+    {
+        void *heap = root_heap_handles[0];
+        uint32_t original_free = NNS_FndGetTotalFreeSizeForExpHeap(heap);
+        uint32_t invalid_before = (uint32_t)Arkeon_NnsExpHeapInvalidCallCount();
+        void *front;
+        void *rear;
+        void *grouped;
+        void *child_backing;
+        void *child_heap;
+        void *child_allocation;
+
+        if (NNS_FndCheckExpHeap(heap, 0u) == 0) return -59;
+        if (NNS_FndGetAllocatableSizeForExpHeapEx(heap, 4) == 0u) return -60;
+        if (NNS_FndFindContainHeap(root_heap_backings[0]) != heap) return -61;
+
+        front = NNS_FndAllocFromExpHeapEx(heap, 13u, 4);
+        if (front == NULL || ((uintptr_t)front & 3u) != 0u) return -62;
+        if (NNS_FndGetSizeForMBlockExpHeap(front) != 16u) return -63;
+        if (NNS_FndGetAllocDirForMBlockExpHeap(front) != 0u) return -64;
+        if (NNS_FndCheckForMBlockExpHeap(front, heap, 0u) == 0) return -65;
+
+        rear = NNS_FndAllocFromExpHeapEx(heap, 37u, -8);
+        if (rear == NULL || ((uintptr_t)rear & 7u) != 0u) return -66;
+        if (NNS_FndGetSizeForMBlockExpHeap(rear) != 40u) return -67;
+        if (NNS_FndGetAllocDirForMBlockExpHeap(rear) != 1u) return -68;
+
+        if (NNS_FndResizeForMBlockExpHeap(heap, front, 31u) != 32u) return -69;
+        if (NNS_FndResizeForMBlockExpHeap(heap, front, 9u) != 12u) return -70;
+        if (NNS_FndGetSizeForMBlockExpHeap(front) != 12u) return -71;
+
+        if (NNS_FndSetGroupIDForExpHeap(heap, 7u) != 0u) return -72;
+        grouped = NNS_FndAllocFromExpHeapEx(heap, 8u, 4);
+        if (grouped == NULL || NNS_FndGetGroupIDForMBlockExpHeap(grouped) != 7u) return -73;
+        (void)NNS_FndSetGroupIDForExpHeap(heap, 0u);
+
+        NNS_FndFreeToExpHeap(heap, front);
+        NNS_FndFreeToExpHeap(heap, rear);
+        NNS_FndFreeToExpHeap(heap, grouped);
+        if (NNS_FndGetTotalFreeSizeForExpHeap(heap) != original_free) return -74;
+        if (NNS_FndCheckExpHeap(heap, 0u) == 0) return -75;
+
+        /* Invalid/double free must be rejected without corrupting free lists. */
+        NNS_FndFreeToExpHeap(heap, (void *)(uintptr_t)1u);
+        if (Arkeon_NnsExpHeapInvalidCallCount() != (uint64_t)invalid_before + 1u) return -76;
+        if (NNS_FndGetTotalFreeSizeForExpHeap(heap) != original_free) return -77;
+
+        child_backing = NNS_FndAllocFromExpHeapEx(heap, 1024u, 4);
+        if (child_backing == NULL) return -78;
+        child_heap = NNS_FndCreateExpHeapEx(child_backing, 1024u, 0u);
+        if (child_heap == NULL || NNS_FndFindContainHeap(child_backing) != child_heap) return -79;
+        child_allocation = NNS_FndAllocFromExpHeapEx(child_heap, 24u, 4);
+        if (child_allocation == NULL) return -80;
+        NNS_FndFreeToExpHeap(child_heap, child_allocation);
+        NNS_FndDestroyExpHeap(child_heap);
+        NNS_FndFreeToExpHeap(heap, child_backing);
+        if (NNS_FndGetTotalFreeSizeForExpHeap(heap) != original_free) return -81;
     }
 
     /* InitSystem's four manager callsites, in original order. */
@@ -91,6 +167,12 @@ static int32_t probe_platinum_early_system_sequence(void)
     Arkeon_UnbindSysTaskManagers();
     if (system.mainTaskMgr != NULL || system.vBlankTaskMgr != NULL
         || system.postVBlankTaskMgr != NULL || system.printTaskMgr != NULL) return -55;
+    for (i = 0; i < 4u; i++) {
+        if (root_heap_handles[i] != NULL) {
+            NNS_FndDestroyExpHeap(root_heap_handles[i]);
+            root_heap_handles[i] = NULL;
+        }
+    }
     Arkeon_ResetHostArenas();
     return 0;
 }
