@@ -324,9 +324,9 @@ unsafe fn remove_and_recycle(
     if merged_end.saturating_sub(merged_start) < size_of::<NnsExpMemBlockHead>() {
         return false;
     }
-    let Some(free_block) = (unsafe {
-        initialize_block(merged_start, merged_end, FREE_BLOCK_SIGNATURE)
-    }) else {
+    let Some(free_block) =
+        (unsafe { initialize_block(merged_start, merged_end, FREE_BLOCK_SIGNATURE) })
+    else {
         return false;
     };
     unsafe { list_insert_after(free_list, previous, free_block) };
@@ -447,9 +447,9 @@ unsafe fn allocate_from_heap(
 
     let mut insertion_anchor = old_previous;
     if front_has_header {
-        let Some(front) = (unsafe {
-            initialize_block(free_start, front_end, FREE_BLOCK_SIGNATURE)
-        }) else {
+        let Some(front) =
+            (unsafe { initialize_block(free_start, front_end, FREE_BLOCK_SIGNATURE) })
+        else {
             return ptr::null_mut();
         };
         unsafe { list_insert_after(free_list, insertion_anchor, front) };
@@ -457,9 +457,8 @@ unsafe fn allocate_from_heap(
     }
 
     if back_has_header {
-        let Some(back) = (unsafe {
-            initialize_block(back_start, free_end, FREE_BLOCK_SIGNATURE)
-        }) else {
+        let Some(back) = (unsafe { initialize_block(back_start, free_end, FREE_BLOCK_SIGNATURE) })
+        else {
             return ptr::null_mut();
         };
         unsafe { list_insert_after(free_list, insertion_anchor, back) };
