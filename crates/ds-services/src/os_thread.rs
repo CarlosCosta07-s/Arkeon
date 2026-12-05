@@ -1373,7 +1373,9 @@ mod tests {
         let mut scheduler = OsThreadScheduler::new();
         let (launcher, idle) = scheduler.initialize().unwrap();
         let queue = scheduler.create_wait_queue().unwrap();
-        let worker = scheduler.create_thread(OsThreadPriority::new(5).unwrap()).unwrap();
+        let worker = scheduler
+            .create_thread(OsThreadPriority::new(5).unwrap())
+            .unwrap();
 
         scheduler.wake_thread(worker).unwrap();
         assert_eq!(scheduler.current_thread(), Some(worker));
@@ -1384,8 +1386,14 @@ mod tests {
 
         assert_eq!(scheduler.wake_queue_deferred(queue), Ok(2));
         assert_eq!(scheduler.current_thread(), Some(idle));
-        assert_eq!(scheduler.thread(launcher).unwrap().state, OsThreadState::Sleeping);
-        assert_eq!(scheduler.thread(worker).unwrap().state, OsThreadState::Ready);
+        assert_eq!(
+            scheduler.thread(launcher).unwrap().state,
+            OsThreadState::Sleeping
+        );
+        assert_eq!(
+            scheduler.thread(worker).unwrap().state,
+            OsThreadState::Ready
+        );
 
         assert_eq!(scheduler.yield_current(), Ok(worker));
     }
