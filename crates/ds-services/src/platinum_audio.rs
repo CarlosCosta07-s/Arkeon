@@ -174,10 +174,7 @@ impl PlatinumAudioService {
     }
 
     /// Para a sequência associada ao handle sem liberar o handle lógico.
-    pub fn stop_sequence(
-        &mut self,
-        handle: PlatinumAudioHandle,
-    ) -> Result<(), PlatinumAudioError> {
+    pub fn stop_sequence(&mut self, handle: PlatinumAudioHandle) -> Result<(), PlatinumAudioError> {
         let slot = self
             .handles
             .get_mut(handle.0)
@@ -215,10 +212,7 @@ impl PlatinumAudioService {
 
     /// Consulta a sequência atualmente associada a um handle.
     #[must_use]
-    pub fn sequence(
-        &self,
-        handle: PlatinumAudioHandle,
-    ) -> Option<PlatinumAudioSequence> {
+    pub fn sequence(&self, handle: PlatinumAudioHandle) -> Option<PlatinumAudioSequence> {
         if self.generations.get(handle.0).copied() != Some(handle.1) {
             return None;
         }
