@@ -8,13 +8,12 @@ use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
 
 use arkeon_cartridge::{NitroFs, NitroFsError, PlatinumSdkTsMainArenaLayout};
-use arkeon_ds_services::{
-    PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT, PlatinumArm9MainArenaBounds,
-    PlatinumArm9MemoryError,
-};
 use arkeon_ds_services::os_arena_ffi::{
-    Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity,
-    Arkeon_HostArenaIsConfigured, Arkeon_HostArenaIsInitialized,
+    Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity, Arkeon_HostArenaIsConfigured,
+    Arkeon_HostArenaIsInitialized,
+};
+use arkeon_ds_services::{
+    PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT, PlatinumArm9MainArenaBounds, PlatinumArm9MemoryError,
 };
 
 /// Falhas ao preparar o backing host da Main Arena de Platinum.
@@ -48,9 +47,8 @@ impl Display for PlatinumMainArenaPreparationError {
                 formatter,
                 "alinhamento host {alignment} inválido; use potência de dois e no mínimo {PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT}"
             ),
-            Self::ArenaAlreadyInitialized => {
-                formatter.write_str("OS_InitArena já foi executado; a arena não pode ser reconfigurada")
-            }
+            Self::ArenaAlreadyInitialized => formatter
+                .write_str("OS_InitArena já foi executado; a arena não pode ser reconfigurada"),
             Self::HostConfigurationRejected => {
                 formatter.write_str("o serviço host recusou a configuração da Main Arena")
             }
@@ -141,12 +139,7 @@ pub fn prepare_platinum_main_arena<R: Read + Seek>(
     let bounds = PlatinumArm9MainArenaBounds::new(layout.linker_low(), layout.arena_high())?;
     let budget = bounds.validate_known_bootstrap(256)?;
 
-    if Arkeon_ConfigurePlatinumMainArena(
-        bounds.low(),
-        bounds.high(),
-        host_base_alignment,
-    ) != 1
-    {
+    if Arkeon_ConfigurePlatinumMainArena(bounds.low(), bounds.high(), host_base_alignment) != 1 {
         return Err(PlatinumMainArenaPreparationError::HostConfigurationRejected);
     }
 
