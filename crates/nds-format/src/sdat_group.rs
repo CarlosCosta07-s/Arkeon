@@ -67,27 +67,39 @@ pub struct SdatGroupResource<'a> {
 impl<'a> SdatGroupResource<'a> {
     /// Índice do grupo na tabela INFO GROUP.
     #[must_use]
-    pub const fn group_index(self) -> usize { self.group_index }
+    pub const fn group_index(self) -> usize {
+        self.group_index
+    }
 
     /// Posição do membro dentro do grupo.
     #[must_use]
-    pub const fn member_index(self) -> usize { self.member_index }
+    pub const fn member_index(self) -> usize {
+        self.member_index
+    }
 
     /// Categoria do recurso.
     #[must_use]
-    pub const fn kind(self) -> SdatGroupResourceKind { self.kind }
+    pub const fn kind(self) -> SdatGroupResourceKind {
+        self.kind
+    }
 
     /// Índice da entrada na tabela INFO correspondente.
     #[must_use]
-    pub const fn info_index(self) -> usize { self.info_index }
+    pub const fn info_index(self) -> usize {
+        self.info_index
+    }
 
     /// File ID FAT obtido da entrada INFO.
     #[must_use]
-    pub const fn file_id(self) -> u16 { self.file_id }
+    pub const fn file_id(self) -> u16 {
+        self.file_id
+    }
 
     /// Bytes do recurso, emprestados do SDAT.
     #[must_use]
-    pub const fn bytes(self) -> &'a [u8] { self.bytes }
+    pub const fn bytes(self) -> &'a [u8] {
+        self.bytes
+    }
 }
 
 /// Falha ao resolver um membro de INFO GROUP.
@@ -96,15 +108,39 @@ pub enum SdatGroupError {
     /// A tabela INFO GROUP ou o índice solicitado não existe.
     MissingGroup { group_index: usize },
     /// Um membro usa um tipo GROUP ainda não mapeado pelo leitor.
-    UnsupportedMemberType { group_index: usize, member_index: usize, group_type: u32 },
+    UnsupportedMemberType {
+        group_index: usize,
+        member_index: usize,
+        group_type: u32,
+    },
     /// A entrada INFO referenciada pelo membro não existe ou está vazia.
-    MissingInfoEntry { group_index: usize, member_index: usize, record: SdatRecordKind, info_index: usize },
+    MissingInfoEntry {
+        group_index: usize,
+        member_index: usize,
+        record: SdatRecordKind,
+        info_index: usize,
+    },
     /// A entrada INFO não fornece File ID.
-    MissingFileId { group_index: usize, member_index: usize, record: SdatRecordKind, info_index: usize },
+    MissingFileId {
+        group_index: usize,
+        member_index: usize,
+        record: SdatRecordKind,
+        info_index: usize,
+    },
     /// O File ID indicado não existe na FAT.
-    MissingFatFile { group_index: usize, member_index: usize, file_id: u16 },
+    MissingFatFile {
+        group_index: usize,
+        member_index: usize,
+        file_id: u16,
+    },
     /// A assinatura do recurso não corresponde ao tipo declarado no GROUP.
-    ResourceKindMismatch { group_index: usize, member_index: usize, file_id: u16, expected: SdatResourceKind, actual: Option<SdatResourceKind> },
+    ResourceKindMismatch {
+        group_index: usize,
+        member_index: usize,
+        file_id: u16,
+        expected: SdatResourceKind,
+        actual: Option<SdatResourceKind>,
+    },
     /// Não foi possível reservar a lista de membros.
     AllocationFailed { count: usize },
 }
@@ -112,12 +148,53 @@ pub enum SdatGroupError {
 impl Display for SdatGroupError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MissingGroup { group_index } => write!(f, "grupo SDAT INFO #{group_index} ausente"),
-            Self::UnsupportedMemberType { group_index, member_index, group_type } => write!(f, "tipo GROUP {group_type:#06x} não suportado no grupo #{group_index}, membro #{member_index}"),
-            Self::MissingInfoEntry { group_index, member_index, record, info_index } => write!(f, "grupo #{group_index}, membro #{member_index}: entrada INFO {record} #{info_index} ausente"),
-            Self::MissingFileId { group_index, member_index, record, info_index } => write!(f, "grupo #{group_index}, membro #{member_index}: entrada INFO {record} #{info_index} sem File ID"),
-            Self::MissingFatFile { group_index, member_index, file_id } => write!(f, "grupo #{group_index}, membro #{member_index}: File ID {file_id} ausente na FAT"),
-            Self::ResourceKindMismatch { group_index, member_index, file_id, expected, actual } => write!(f, "grupo #{group_index}, membro #{member_index}: File ID {file_id} deveria ser {expected:?}, encontrado {actual:?}"),
+            Self::MissingGroup { group_index } => {
+                write!(f, "grupo SDAT INFO #{group_index} ausente")
+            }
+            Self::UnsupportedMemberType {
+                group_index,
+                member_index,
+                group_type,
+            } => write!(
+                f,
+                "tipo GROUP {group_type:#06x} não suportado no grupo #{group_index}, membro #{member_index}"
+            ),
+            Self::MissingInfoEntry {
+                group_index,
+                member_index,
+                record,
+                info_index,
+            } => write!(
+                f,
+                "grupo #{group_index}, membro #{member_index}: entrada INFO {record} #{info_index} ausente"
+            ),
+            Self::MissingFileId {
+                group_index,
+                member_index,
+                record,
+                info_index,
+            } => write!(
+                f,
+                "grupo #{group_index}, membro #{member_index}: entrada INFO {record} #{info_index} sem File ID"
+            ),
+            Self::MissingFatFile {
+                group_index,
+                member_index,
+                file_id,
+            } => write!(
+                f,
+                "grupo #{group_index}, membro #{member_index}: File ID {file_id} ausente na FAT"
+            ),
+            Self::ResourceKindMismatch {
+                group_index,
+                member_index,
+                file_id,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "grupo #{group_index}, membro #{member_index}: File ID {file_id} deveria ser {expected:?}, encontrado {actual:?}"
+            ),
             Self::AllocationFailed { count } => write!(
                 f,
                 "não foi possível reservar {count} recursos do grupo SDAT"
@@ -144,24 +221,28 @@ impl<'a> SdatArchive<'a> {
         info: &SdatInfo<'a>,
         group_index: usize,
     ) -> Result<Vec<SdatGroupResource<'a>>, SdatGroupError> {
-        let group = info.entry(SdatRecordKind::Group, group_index)
+        let group = info
+            .entry(SdatRecordKind::Group, group_index)
             .ok_or(SdatGroupError::MissingGroup { group_index })?;
         let count = group
             .group_member_count()
             .ok_or(SdatGroupError::MissingGroup { group_index })?;
         let mut resources = Vec::new();
-        resources.try_reserve_exact(count)
+        resources
+            .try_reserve_exact(count)
             .map_err(|_| SdatGroupError::AllocationFailed { count })?;
 
         for member_index in 0..count {
-            let (group_type, info_index_raw) = group.group_member(member_index)
+            let (group_type, info_index_raw) = group
+                .group_member(member_index)
                 .ok_or(SdatGroupError::MissingGroup { group_index })?;
-            let kind = SdatGroupResourceKind::from_group_type(group_type)
-                .ok_or(SdatGroupError::UnsupportedMemberType {
+            let kind = SdatGroupResourceKind::from_group_type(group_type).ok_or(
+                SdatGroupError::UnsupportedMemberType {
                     group_index,
                     member_index,
                     group_type,
-                })?;
+                },
+            )?;
             let info_index = usize::try_from(info_index_raw).unwrap_or(usize::MAX);
             let record = kind.info_record();
             let entry = info
@@ -173,7 +254,10 @@ impl<'a> SdatArchive<'a> {
                     info_index,
                 })?;
             let file_id = entry.file_id().ok_or(SdatGroupError::MissingFileId {
-                group_index, member_index, record, info_index
+                group_index,
+                member_index,
+                record,
+                info_index,
             })?;
             let bytes = self
                 .file(usize::from(file_id))
@@ -186,11 +270,20 @@ impl<'a> SdatArchive<'a> {
             let expected = kind.expected_resource();
             if actual != Some(expected) {
                 return Err(SdatGroupError::ResourceKindMismatch {
-                    group_index, member_index, file_id, expected, actual
+                    group_index,
+                    member_index,
+                    file_id,
+                    expected,
+                    actual,
                 });
             }
             resources.push(SdatGroupResource {
-                group_index, member_index, kind, info_index, file_id, bytes
+                group_index,
+                member_index,
+                kind,
+                info_index,
+                file_id,
+                bytes,
             });
         }
         Ok(resources)
@@ -203,16 +296,31 @@ mod tests {
 
     #[test]
     fn maps_only_documented_group_resource_types() {
-        assert_eq!(SdatGroupResourceKind::from_group_type(0x0700), Some(SdatGroupResourceKind::Sequence));
-        assert_eq!(SdatGroupResourceKind::from_group_type(0x0803), Some(SdatGroupResourceKind::SequenceArchive));
-        assert_eq!(SdatGroupResourceKind::from_group_type(0x0601), Some(SdatGroupResourceKind::Bank));
-        assert_eq!(SdatGroupResourceKind::from_group_type(0x0402), Some(SdatGroupResourceKind::WaveArchive));
+        assert_eq!(
+            SdatGroupResourceKind::from_group_type(0x0700),
+            Some(SdatGroupResourceKind::Sequence)
+        );
+        assert_eq!(
+            SdatGroupResourceKind::from_group_type(0x0803),
+            Some(SdatGroupResourceKind::SequenceArchive)
+        );
+        assert_eq!(
+            SdatGroupResourceKind::from_group_type(0x0601),
+            Some(SdatGroupResourceKind::Bank)
+        );
+        assert_eq!(
+            SdatGroupResourceKind::from_group_type(0x0402),
+            Some(SdatGroupResourceKind::WaveArchive)
+        );
         assert_eq!(SdatGroupResourceKind::from_group_type(0xFFFF), None);
     }
 
     #[test]
     fn resource_types_map_to_their_own_info_tables() {
-        assert_eq!(SdatGroupResourceKind::Sequence.info_record(), SdatRecordKind::Sequence);
+        assert_eq!(
+            SdatGroupResourceKind::Sequence.info_record(),
+            SdatRecordKind::Sequence
+        );
         assert_eq!(
             SdatGroupResourceKind::SequenceArchive.info_record(),
             SdatRecordKind::SequenceArchive
