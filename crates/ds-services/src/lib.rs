@@ -41,7 +41,8 @@ pub use os_arena::{
 };
 
 pub use platinum_audio::{
-    PLATINUM_AUDIO_HANDLE_CAPACITY, PlatinumAudioError, PlatinumAudioHandle, PlatinumAudioSequence,
+    PLATINUM_AUDIO_HANDLE_CAPACITY, PLATINUM_AUDIO_PLAYER_COUNT, PlatinumAudioError,
+    PlatinumAudioHandle, PlatinumAudioMuteMode, PlatinumAudioPlayerState, PlatinumAudioSequence,
     PlatinumAudioService,
 };
 
