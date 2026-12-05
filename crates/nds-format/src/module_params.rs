@@ -1216,17 +1216,14 @@ mod tests {
         let overlays = NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, 1)
             .expect("overlay ARM9 válido");
         let window = LOAD_ADDRESS..(LOAD_ADDRESS + 0x8000);
-        let footprint =
-            NdsArm9MemoryFootprint::measure(&params, &overlays, window.clone())
-                .expect("footprint ARM9");
-        
+        let footprint = NdsArm9MemoryFootprint::measure(&params, &overlays, window.clone())
+            .expect("footprint ARM9");
+
         assert_eq!(footprint.highest_occupied_address(), Some(window.end));
         assert_eq!(footprint.candidate_arena_low(), Some(window.end));
         assert!(matches!(
             footprint.validate_linker_arena_low(window.end - 0x20),
-            Err(NdsArm9MemoryFootprintError::NoArenaCapacityAfterResidentFootprint {
-                ..
-            })
+            Err(NdsArm9MemoryFootprintError::NoArenaCapacityAfterResidentFootprint { .. })
         ));
     }
 
