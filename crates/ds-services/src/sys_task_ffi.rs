@@ -528,12 +528,7 @@ pub unsafe extern "C" fn Arkeon_BindPlatinumSystemTaskManagers(system: *mut c_vo
     }
 
     if SYSTEM_TASK_MANAGER_SLOTS
-        .compare_exchange(
-            ptr::null_mut(),
-            system,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        )
+        .compare_exchange(ptr::null_mut(), system, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
         return 0;
@@ -541,9 +536,8 @@ pub unsafe extern "C" fn Arkeon_BindPlatinumSystemTaskManagers(system: *mut c_vo
 
     // SAFETY: the four manager pointers were read from the caller's valid
     // System object and passed the Platinum capacity/initialization checks.
-    let bound = unsafe {
-        Arkeon_BindSysTaskManagers(managers[0], managers[1], managers[2], managers[3])
-    };
+    let bound =
+        unsafe { Arkeon_BindSysTaskManagers(managers[0], managers[1], managers[2], managers[3]) };
     if bound == 0 {
         SYSTEM_TASK_MANAGER_SLOTS.store(ptr::null_mut(), Ordering::Release);
         return 0;
@@ -553,9 +547,7 @@ pub unsafe extern "C" fn Arkeon_BindPlatinumSystemTaskManagers(system: *mut c_vo
 }
 
 fn manager_matches_capacity(manager: *mut SysTaskManagerWire, expected: u16) -> bool {
-    if manager.is_null()
-        || !(manager as usize).is_multiple_of(align_of::<SysTaskManagerWire>())
-    {
+    if manager.is_null() || !(manager as usize).is_multiple_of(align_of::<SysTaskManagerWire>()) {
         return false;
     }
 
