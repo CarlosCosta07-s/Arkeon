@@ -7,7 +7,9 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::{SseqCommandKind, SseqError, SseqFile, SseqParameter, SseqVariableOperation};
+use crate::{
+    SseqCommandKind, SseqError, SseqFile, SseqOperandSource, SseqParameter, SseqVariables,
+};
 
 /// Quantidade de identificadores de trilha disponíveis no formato suportado.
 pub const SSEQ_TRACK_COUNT: usize = 16;
@@ -268,12 +270,26 @@ pub struct SseqTimeline {
 }
 
 impl SseqTimeline {
+    /// Executa a sequência com variáveis novas (todas em -1).
+    ///
+    /// # Errors
+    ///
+    /// Os mesmos de [`SseqTimeline::run_with_variables`].
+    pub fn run(sequence: SseqFile<'_>, limits: SseqRunLimits) -> Result<Self, SseqTimelineError> {
+        Self::run_with_variables(sequence, limits, &mut SseqVariables::default())
+    }
+
     /// Executa a sequência a partir da trilha zero e produz eventos em ordem temporal.
     ///
     /// Trilhas independentes são agendadas pelo menor tick atual; empates são
     /// resolvidos pelo identificador da trilha. Saltos para frente são
-    /// incondicionais. Cada destino de salto para trás é executado uma vez por
-    /// trilha, e Call/Return usam uma pilha de retorno limitada.
+    /// incondicionais. Cada destino de salto para trás sem condição é executado
+    /// uma vez por trilha; um salto sob o prefixo A2 vale sempre que a condição
+    /// valer. Call/Return usam uma pilha de retorno limitada.
+    ///
+    /// `variables` entra com os valores definidos pelo chamador e sai com o
+    /// resultado da execução. A condição de cada trilha começa falsa. Como no
+    /// comportamento de referência, End encerra a trilha mesmo sob A2.
     ///
     /// Notas avançam o relógio pelo comprimento informado quando NoteWait está
     /// ativo (o padrão); Wait sempre avança. O limite global de comandos protege
@@ -283,8 +299,12 @@ impl SseqTimeline {
     ///
     /// Retorna erro para comandos truncados/desconhecidos, limites excedidos,
     /// trilhas inválidas ou comandos cuja semântica de execução ainda não foi
-    /// confirmada. Variáveis/comparações e loops permanecem fora desta etapa.
-    pub fn run(sequence: SseqFile<'_>, limits: SseqRunLimits) -> Result<Self, SseqTimelineError> {
+    /// confirmada.
+    pub fn run_with_variables(
+        sequence: SseqFile<'_>,
+        limits: SseqRunLimits,
+        variables: &mut SseqVariables,
+    ) -> Result<Self, SseqTimelineError> {
         let mut tracks: [Option<TrackState>; SSEQ_TRACK_COUNT] = std::array::from_fn(|_| None);
         tracks[0] = Some(TrackState::new(0, 0));
         let mut allocated_tracks = u16::MAX;
@@ -331,7 +351,27 @@ impl SseqTimeline {
             };
             command_steps += 1;
 
-            match command.kind() {
+            // O argumento é resolvido antes da condição, como na referência:
+            // um comando sorteado e não executado também consome o sorteio.
+            let resolved = match command.operand_source() {
+                None => command.kind(),
+                Some(SseqOperandSource::Random { minimum, maximum }) => command
+                    .kind()
+                    .with_last_argument(variables.random_between(minimum, maximum)),
+                Some(SseqOperandSource::Variable { index }) => command
+                    .kind()
+                    .with_last_argument(variables.get(index).unwrap_or(0)),
+            };
+            if command.conditional()
+                && resolved != SseqCommandKind::End
+                && !tracks[track_index]
+                    .as_ref()
+                    .is_some_and(|track| track.condition)
+            {
+                continue;
+            }
+
+            match resolved {
                 SseqCommandKind::Note {
                     key,
                     velocity,
@@ -421,12 +461,12 @@ impl SseqTimeline {
                         continue;
                     };
                     let target_offset = target as usize;
-                    if target_offset < command.offset()
-                        && !track.backward_jumps.contains(&target_offset)
-                    {
-                        track.backward_jumps.push(target_offset);
+                    if command.conditional() || target_offset >= command.offset() {
+                        // Um laço condicional termina pela condição; o limite
+                        // global de comandos cobre o que nunca terminar.
                         track.offset = target_offset;
-                    } else if target_offset >= command.offset() {
+                    } else if !track.backward_jumps.contains(&target_offset) {
+                        track.backward_jumps.push(target_offset);
                         track.offset = target_offset;
                     }
                 }
@@ -524,25 +564,19 @@ impl SseqTimeline {
                 }
                 SseqCommandKind::Variable {
                     operation,
-                    variable: _,
-                    value: _,
+                    variable,
+                    value,
+                } => variables.apply(operation, variable, value),
+                SseqCommandKind::Compare {
+                    comparison,
+                    variable,
+                    value,
                 } => {
-                    let command_name = match operation {
-                        SseqVariableOperation::Random => "RandomVariable",
-                        _ => "Variable",
-                    };
-                    return Err(SseqTimelineError::UnsupportedCommand {
-                        track: track_id,
-                        offset: command.offset(),
-                        command: command_name,
-                    });
-                }
-                SseqCommandKind::Compare { .. } => {
-                    return Err(SseqTimelineError::UnsupportedCommand {
-                        track: track_id,
-                        offset: command.offset(),
-                        command: "Compare",
-                    });
+                    if let Some(track) = tracks[track_index].as_mut()
+                        && let Some(result) = variables.compare(comparison, variable, value)
+                    {
+                        track.condition = result;
+                    }
                 }
                 SseqCommandKind::LoopEnd => {
                     let Some(track) = tracks[track_index].as_mut() else {
@@ -631,6 +665,8 @@ struct TrackState {
     transpose: i16,
     priority: Option<u8>,
     note_wait: bool,
+    /// Resultado da última comparação, consultado pelo prefixo A2.
+    condition: bool,
     adsr_overrides: SseqAdsrOverrides,
     call_stack: Vec<usize>,
     loop_stack: Vec<TrackLoop>,
@@ -652,6 +688,7 @@ impl TrackState {
             transpose: 0,
             priority: None,
             note_wait: true,
+            condition: false,
             adsr_overrides: SseqAdsrOverrides::default(),
             call_stack: Vec::new(),
             loop_stack: Vec::new(),
@@ -863,19 +900,84 @@ mod tests {
         assert_eq!(timeline.events().len(), 1);
     }
 
-    #[test]
-    fn still_refuses_unconfirmed_variable_semantics_and_ignores_unmatched_loop_end() {
-        let variable = run(&[0xB0, 0x00, 0x01, 0x00, 0xFF]);
-        assert!(matches!(
-            variable,
-            Err(SseqTimelineError::UnsupportedCommand {
-                command: "Variable",
-                ..
+    fn note_keys(timeline: &SseqTimeline) -> Vec<u8> {
+        timeline
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                SseqTimelineEvent::Note { key, .. } => Some(*key),
+                _ => None,
             })
-        ));
+            .collect()
+    }
 
-        let unmatched_loop_end = run(&[0xFC, 0xFF]).expect("FC sem D4 não repete a trilha");
-        assert!(unmatched_loop_end.events().is_empty());
+    #[test]
+    fn ignores_unmatched_loop_end() {
+        let timeline = run(&[0xFC, 0xFF]).expect("FC sem D4 não repete a trilha");
+        assert!(timeline.events().is_empty());
+    }
+
+    #[test]
+    fn comparison_selects_which_guarded_commands_run() {
+        let timeline = run(&[
+            0xA2, 0x30, 0x64, 0x01, // condição começa falsa
+            0xB0, 0x00, 0x07, 0x00, // var0 = 7
+            0xB8, 0x00, 0x07, 0x00, // var0 == 7
+            0xA2, 0x3C, 0x64, 0x01, // toca
+            0xBD, 0x00, 0x07, 0x00, // var0 != 7
+            0xA2, 0x40, 0x64, 0x01, // não toca nem avança o relógio
+            0x43, 0x64, 0x01, 0xFF,
+        ])
+        .expect("condições válidas");
+
+        assert_eq!(note_keys(&timeline), [0x3C, 0x43]);
+        assert_eq!(timeline.duration_ticks(), 2);
+    }
+
+    #[test]
+    fn conditional_backward_jump_loops_while_the_condition_holds() {
+        let timeline = run(&[
+            0xB0, 0x00, 0x00, 0x00, // @0 var0 = 0
+            0x3C, 0x64, 0x01, // @4 nota
+            0xB1, 0x00, 0x01, 0x00, // @7 var0 += 1
+            0xBC, 0x00, 0x04, 0x00, // @11 var0 < 4
+            0xA2, 0x94, 0x04, 0x00, 0x00, // @15 se: volta para @4
+            0xFF,
+        ])
+        .expect("laço condicional finito");
+
+        assert_eq!(note_keys(&timeline).len(), 4);
+        assert_eq!(timeline.duration_ticks(), 4);
+    }
+
+    #[test]
+    fn caller_variables_drive_arguments_and_receive_results() {
+        let bytes = make_sseq(&[
+            0xA1, 0x80, 0x10, // espera var16
+            0xA1, 0xC3, 0x01, // transpose = var1
+            0xA0, 0x3C, 0x64, 0x02, 0x00, 0x02, 0x00, // duração sorteada em 2..=2
+            0xB0, 0x02, 0x2A, 0x00, // var2 = 42
+            0xFF,
+        ]);
+        let sequence = SseqFile::parse(&bytes).expect("SSEQ sintético válido");
+        let mut variables = SseqVariables::default();
+        variables.set(16, 5);
+        variables.set(1, -3);
+
+        let timeline =
+            SseqTimeline::run_with_variables(sequence, SseqRunLimits::default(), &mut variables)
+                .expect("variáveis do chamador");
+
+        assert!(timeline.events().iter().any(|event| matches!(
+            event,
+            SseqTimelineEvent::Note {
+                tick: 5,
+                duration: 2,
+                transpose: -3,
+                ..
+            }
+        )));
+        assert_eq!(variables.get(2), Some(42));
     }
 
     #[test]

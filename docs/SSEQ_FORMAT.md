@@ -46,7 +46,10 @@ Os destinos de `OpenTrack`, `Jump` e `Call` são mantidos como offsets de 24 bit
 | `0xB8–0xBD` | índice de variável u8 + valor i16 | Igual, maior/menor e comparações relacionadas |
 | `0xC0–0xCF` | valor u8; C3/C4 são i8 | Parâmetros de pan, volume, transpose, pitch bend, prioridade, note wait, tie, portamento e modulação |
 | `0xD0–0xD6` | valor u8 | Parâmetros de envelope, loop e variável |
-| `0xE0–0xE2` | valor i16 | Mod delay, tempo e sweep |
+| `0xE0`, `0xE1`, `0xE3` | valor i16 | Mod delay, tempo e sweep |
+| `0xA0` + comando | mínimo i16 + máximo i16 | O último argumento do comando é sorteado no intervalo |
+| `0xA1` + comando | índice de variável u8 | O último argumento vem da variável |
+| `0xA2` + comando | — | O comando só vale se a condição da trilha for verdadeira |
 | `0xFC` | nenhum | LoopEnd |
 | `0xFD` | nenhum | Return |
 | `0xFE` | máscara u16 | AllocateTracks |
@@ -60,11 +63,15 @@ Os inteiros VL usam grupos de sete bits, com o bit mais significativo indicando 
 
 O comando `0x81` contém um valor MIDI empacotado: os sete bits inferiores identificam o programa/instrumento e os bits superiores identificam a seleção de banco. Essa seleção não deve ser confundida automaticamente com o índice da tabela INFO BANK. A linha do tempo guarda `None` quando ainda não ocorreu `Program` e `Some(bank_id)` depois do comando; o valor zero continua sendo uma seleção explícita de banco MIDI zero.
 
-## Comandos ainda não suportados
+## Variáveis, comparações e prefixos
 
-O parser recusa explicitamente os opcodes `0xA0`, `0xA1` e `0xA2`. As referências públicas os associam a operações com variáveis/condicionais, mas a forma completa dos argumentos e a semântica de controle aninhado não foram confirmadas pelo conjunto consultado. Consumir larguras presumidas poderia deslocar o cursor e corromper a decodificação dos comandos seguintes. Outros opcodes não reconhecidos também retornam erro, sem tentativa de continuar por heurística.
+Os prefixos são aceitos na ordem `A2` (opcional), `A0` ou `A1` (opcional) e comando. `A0`/`A1` substituem o último argumento (duração, programa, operando ou parâmetro) e são recusados antes de comandos sem esse argumento. `SseqCommand::conditional()` e `operand_source()` expõem os prefixos.
 
-Os comandos `0xB0–0xB6` e `0xB8–0xBD` são reconhecidos estruturalmente e expõem o índice e o operando bruto. Sua semântica de execução sobre variáveis ainda pertence ao futuro interpretador.
+`SseqVariables` guarda 16 variáveis do player e 16 globais, iniciadas em -1. `SseqTimeline::run_with_variables` recebe os valores escritos pelo chamador e devolve o resultado. A aritmética usa 16 bits com retorno modular, divisão por zero não altera o valor e índices fora de 0..31 não têm efeito. A condição de cada trilha começa falsa. Um salto para trás sob `A2` é seguido sempre que a condição vale; sem condição continua sendo seguido uma vez, para a linha do tempo terminar.
+
+Comportamentos conferidos no Eidos `main`, commit `31a542acc007757dd01994fec61a02289ed066fe` (04/12/2026), em `docs/audio.md` e `sdk/arm7/snd_seq.c`: valores iniciais, condição inicial, argumento resolvido mesmo quando a condição é falsa e `End` encerrando a trilha mesmo sob `A2`. A tabela pública do NitroStudio2 confirma as formas dos prefixos. O código é próprio do Arkeon; o gerador aleatório é outro (xorshift com semente fixa), pois o do hardware não é conhecido. O opcode de sweep foi corrigido de `0xE2` para `0xE3`, conforme o Eidos e a documentação do ndspy.
+
+Outros opcodes não reconhecidos retornam erro, sem tentativa de continuar por heurística.
 
 Os marcadores `0xD4` (Loop Start) e `0xFC` (Loop End) são executados pela linha do tempo. O contador de `D4` determina o total de passagens pelo corpo: valores positivos repetem o corpo essa quantidade de vezes, e zero cria um loop infinito. Cada trilha mantém sua própria pilha de loops, permitindo aninhamento sem compartilhar contadores entre trilhas. Um `FC` sem loop ativo não altera o fluxo. `SseqRunLimits::max_loop_depth` limita o aninhamento; `max_command_steps` também interrompe loops infinitos ou qualquer fluxo sem progresso. Os marcadores são controle de fluxo e não produzem eventos de áudio.
 
@@ -88,7 +95,7 @@ A linha do tempo trabalha em ticks, mas a API `SseqFrameTimeline` converte os ev
 
 A agenda aplica gate mínimo de 50 ms às vozes PSG. PCM one-shot estende o gate até o fim natural da amostra; quando o cursor termina, o mixer sustenta a última amostra até o gate/release completar. O alocador host mantém 16 slots físicos separados do mixer, escolhe primeiro slot livre, mantém o slot durante release, descarta notas se todos os slots estiverem ocupados e conta overflow. Testes sintéticos cobrem 17 notas simultâneas, contagem de overflow e reutilização do canal 0 após liberação.
 
-Seleções MIDI não zero continuam recusadas com erro explícito porque seu mapeamento para INFO BANK não está confirmado. Operações/comparações de variáveis, os opcodes 0xA0–0xA2, Tie, modulação, portamento e a política completa de prioridades/roubo do driver ainda não são executados. SSAR e STRM também seguem pendentes. Os metadados CPR/PPR/PLY e C6 são preservados, mas não determinam toda a arbitragem. O player permanece headless: não há callback/dispositivo nem integração com as chamadas de som do jogo/driver ARM7.
+Seleções MIDI não zero continuam recusadas com erro explícito porque seu mapeamento para INFO BANK não está confirmado. Tie, modulação, portamento e a política completa de prioridades/roubo do driver ainda não são executados. SSAR e STRM também seguem pendentes. Os metadados CPR/PPR/PLY e C6 são preservados, mas não determinam toda a arbitragem. O player permanece headless: não há callback/dispositivo nem integração com as chamadas de som do jogo/driver ARM7.
 
 ## Conversão de ticks em frames de áudio
 
@@ -111,14 +118,14 @@ Os testes geram arquivos SSEQ artificiais em memória. Os testes do parser cobre
 - acesso zero-copy aos bytes de comando;
 - decodificação de nota, espera, VL, banco/instrumento;
 - OpenTrack, Jump e Call com destinos relativos;
-- variáveis, comparações e parâmetros de trilha;
+- variáveis, comparações, prefixos e parâmetros de trilha;
 - LoopEnd, Return, AllocateTracks e End;
 - VL excessivo, comando truncado, opcode desconhecido e destino fora da área.
 
 Nenhum teste utiliza ROM, SDAT, SSEQ, firmware, sample, save ou dado extraído de Pokémon Platinum.
 
-Os testes do sequenciador cobrem seleção de banco/programa, prioridade explícita 0xC6 preservada em notas (sem inventar prioridade padrão), agendamento de duas trilhas por tick e ID, máscara de alocação, Call/Return, salto para trás executado uma vez, loops contados simples e aninhados, loop infinito limitado pelo orçamento de comandos, limite de profundidade e recusa de operações/comparações de variáveis ainda não implementadas. Os testes SDAT também percorrem uma fixture SSEQ→linha do tempo→BANK padrão→instrumento PCM→WAVEARC→SWAR→SWAV, verificam uma nota PSG e confirmam que seleção MIDI não zero falha sem um mapeamento. SdatSequenceAudioResolver interpreta o SBNK uma vez por sequência e mantém em cache, sob demanda, os SWAR usados pelos quatro slots WAVEARC; um teste sintético confirma que notas subsequentes reutilizam o mesmo parse.
+Os testes do sequenciador cobrem seleção de banco/programa, prioridade explícita 0xC6 preservada em notas (sem inventar prioridade padrão), agendamento de duas trilhas por tick e ID, máscara de alocação, Call/Return, salto para trás executado uma vez, loops contados simples e aninhados, loop infinito limitado pelo orçamento de comandos, limite de profundidade comparações, prefixos, salto condicional e variáveis escritas pelo chamador. Os testes SDAT também percorrem uma fixture SSEQ→linha do tempo→BANK padrão→instrumento PCM→WAVEARC→SWAR→SWAV, verificam uma nota PSG e confirmam que seleção MIDI não zero falha sem um mapeamento. SdatSequenceAudioResolver interpreta o SBNK uma vez por sequência e mantém em cache, sob demanda, os SWAR usados pelos quatro slots WAVEARC; um teste sintético confirma que notas subsequentes reutilizam o mesmo parse.
 
 ## Próximas etapas
 
-As vozes PCM/PSG, a quantização do timer por nota, `SdatSequencePlayer`, ADSR host e o alocador de 16 slots físicos agora existem em conjunto. A resolução SDAT preserva CPR/PPR/PLY e a prioridade C6; o player ainda não usa todos esses campos para a política final de roubo. Próximas etapas: completar variáveis/loops/condicionais, mapear seleção MIDI de bancos não zero, validar SSAR/STRM, implementar prioridade/roubo compatíveis com o driver, integrar callback/dispositivo host e conectar as chamadas ARM9/SND/ARM7. A conversão ADSR atual é um perfil empírico de host e não a implementação literal do relógio do driver.
+As vozes PCM/PSG, a quantização do timer por nota, `SdatSequencePlayer`, ADSR host e o alocador de 16 slots físicos agora existem em conjunto. A resolução SDAT preserva CPR/PPR/PLY e a prioridade C6; o player ainda não usa todos esses campos para a política final de roubo. Próximas etapas: executar Tie, portamento e modulação, mapear seleção MIDI de bancos não zero, validar SSAR/STRM, implementar prioridade/roubo compatíveis com o driver, integrar callback/dispositivo host e conectar as chamadas ARM9/SND/ARM7. A conversão ADSR atual é um perfil empírico de host e não a implementação literal do relógio do driver.

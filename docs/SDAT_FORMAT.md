@@ -39,8 +39,8 @@ Tudo isso é headless e validado com buffers/arquivos sintéticos: não há call
 O Arkeon agora tem um **player host headless** que agenda notas SSEQ em PCM/PSG, mistura os buffers e arbitra 16 slots por sequência. Isso ainda **não reproduz áudio dentro do jogo** nem declara suporte funcional durante uma partida: falta integrar o callback/dispositivo host e o caminho real de comandos de som do jogo/driver ARM7. Ainda faltam:
 
 - validar os recursos SSAR e STRM, além de conferir SSEQ/SBNK/SWAR/SWAV reais de Platinum com dados selecionados localmente pelo usuário;
-- completar o interpretador por trilha SSEQ: operações e comparações de variáveis, loops e condicionais 0xA0–0xA2 continuam explicitamente não suportados até que seus argumentos sejam confirmados;
-- completar a execução SSEQ: operações/comparações de variáveis, loops reais, condicionais 0xA0–0xA2 e semântica de Tie, modulação, portamento e controladores ainda não implementados;
+- conferir variáveis, comparações e prefixos 0xA0–0xA2 (já executados) com sequências reais de Platinum e ligá-los às chamadas do jogo;
+- completar a execução SSEQ: Tie, modulação, portamento e controladores ainda não implementados;
 - mapear corretamente a seleção MIDI de bancos não zero para INFO BANK e validar o encadeamento com bancos usados por Platinum;
 - completar a arbitragem de prioridades/roubo de canal, regras CPR/PPR/C6, player/trilhas, flags e reservas específicas do driver, em vez de tratar todos os conflitos apenas como overflow;
 - validar e executar SSAR e STRM quando forem usados pelo jogo;

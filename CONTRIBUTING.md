@@ -27,7 +27,7 @@
 
 ## Qualidade
 
-Antes de considerar uma alteração pronta:
+Antes de considerar uma alteração pronta, execute `bash scripts/check.sh` (sincroniza o upstream e repete as verificações principais da CI) ou os comandos abaixo:
 
 ```bash
 cargo fmt --all -- --check

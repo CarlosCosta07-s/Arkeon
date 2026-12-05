@@ -29,6 +29,7 @@ mod sdat_voice;
 mod sseq;
 mod sseq_frames;
 mod sseq_timeline;
+mod sseq_variables;
 mod swar;
 mod swav;
 mod swav_voice;
@@ -87,13 +88,14 @@ pub use sdat_player::{SDAT_HARDWARE_CHANNEL_COUNT, SdatPlayerError, SdatSequence
 pub use sdat_voice::{SdatAudioVoice, SdatAudioVoiceKind, SdatVoiceError};
 pub use sseq::{
     MAX_SSEQ_VARIABLE_LENGTH_BYTES, SseqCommand, SseqCommandKind, SseqComparison, SseqError,
-    SseqFile, SseqParameter, SseqVariableOperation,
+    SseqFile, SseqOperandSource, SseqParameter, SseqVariableOperation,
 };
 pub use sseq_frames::{SseqFrameError, SseqFrameEvent, SseqFrameTimeline};
 pub use sseq_timeline::{
     SSEQ_TRACK_COUNT, SseqAdsrOverrides, SseqRunLimits, SseqTimeline, SseqTimelineError,
     SseqTimelineEvent,
 };
+pub use sseq_variables::{SSEQ_FIRST_GLOBAL_VARIABLE, SSEQ_VARIABLE_COUNT, SseqVariables};
 pub use swar::{MAX_SWAR_SAMPLES, SwarArchive, SwarError, SwarSampleEntry};
 pub use swav::{
     MAX_SWAV_DECODED_SAMPLES, SwavEncoding, SwavError, SwavFile, SwavPlaybackCursor, SwavSample,

@@ -84,6 +84,15 @@ pub enum SseqError {
         /// Byte de comando encontrado.
         opcode: u8,
     },
+    /// Um prefixo A0/A1/A2 antecede um comando que não pode recebê-lo.
+    InvalidPrefixTarget {
+        /// Offset relativo do primeiro prefixo.
+        offset: usize,
+        /// Byte do prefixo recusado.
+        prefix: u8,
+        /// Opcode encontrado depois do prefixo.
+        opcode: u8,
+    },
     /// Um comando de fluxo aponta para fora da área de comandos.
     InvalidControlFlowTarget {
         /// Offset relativo do comando que contém a referência.
@@ -162,6 +171,14 @@ impl Display for SseqError {
             Self::UnsupportedOpcode { offset, opcode } => write!(
                 formatter,
                 "opcode SSEQ {opcode:#04x} em {offset:#x} não pode ser decodificado com segurança"
+            ),
+            Self::InvalidPrefixTarget {
+                offset,
+                prefix,
+                opcode,
+            } => write!(
+                formatter,
+                "prefixo SSEQ {prefix:#04x} em {offset:#x} não se aplica ao opcode {opcode:#04x}"
             ),
             Self::InvalidControlFlowTarget {
                 command_offset,
@@ -362,12 +379,66 @@ pub enum SseqCommandKind {
     End,
 }
 
+/// Origem do último argumento quando ele não está escrito no comando.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SseqOperandSource {
+    /// Prefixo A0: sorteio entre dois limites.
+    Random {
+        /// Primeiro limite.
+        minimum: i16,
+        /// Segundo limite.
+        maximum: i16,
+    },
+    /// Prefixo A1: valor atual de uma variável.
+    Variable {
+        /// Índice da variável.
+        index: u8,
+    },
+}
+
+impl SseqCommandKind {
+    /// Substitui o último argumento por um valor obtido em tempo de execução.
+    ///
+    /// Argumentos de 8 bits usam o byte baixo; durações e programas negativos
+    /// viram zero. Comandos sem argumento substituível não mudam.
+    #[must_use]
+    pub(crate) fn with_last_argument(mut self, argument: i16) -> Self {
+        let unsigned = u32::try_from(argument).unwrap_or(0);
+        match &mut self {
+            Self::Note { duration, .. } | Self::Wait { duration } => *duration = unsigned,
+            Self::Program {
+                bank_id,
+                instrument_id,
+            } => {
+                *bank_id = unsigned >> 7;
+                *instrument_id = (unsigned & 0x7F) as u8;
+            }
+            Self::Variable { value, .. } | Self::Compare { value, .. } => *value = argument,
+            Self::Parameter { parameter, value } => {
+                *value = match parameter {
+                    SseqParameter::Transpose | SseqParameter::PitchBend => {
+                        i16::from(argument as i8)
+                    }
+                    SseqParameter::ModDelay | SseqParameter::Tempo | SseqParameter::SweepPitch => {
+                        argument
+                    }
+                    _ => i16::from(argument as u8),
+                };
+            }
+            _ => {}
+        }
+        self
+    }
+}
+
 /// Um comando decodificado e seus limites dentro da área SSEQ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SseqCommand {
     offset: usize,
     next_offset: usize,
     kind: SseqCommandKind,
+    conditional: bool,
+    operand_source: Option<SseqOperandSource>,
 }
 
 impl SseqCommand {
@@ -381,6 +452,21 @@ impl SseqCommand {
     #[must_use]
     pub const fn next_offset(self) -> usize {
         self.next_offset
+    }
+
+    /// Indica o prefixo A2: executar somente se a condição da trilha valer.
+    #[must_use]
+    pub const fn conditional(self) -> bool {
+        self.conditional
+    }
+
+    /// Origem do último argumento sob os prefixos A0/A1.
+    ///
+    /// Quando presente, o campo correspondente em `kind` vale zero até o
+    /// sequenciador resolver o valor.
+    #[must_use]
+    pub const fn operand_source(self) -> Option<SseqOperandSource> {
+        self.operand_source
     }
 
     /// Comando tipado, sem aplicá-lo ao estado da trilha.
@@ -527,20 +613,55 @@ impl<'a> SseqFile<'a> {
             command_offset: offset,
             opcode: 0,
         };
-        let opcode = reader.read_u8()?;
+        let mut opcode = reader.read_u8()?;
         reader.opcode = opcode;
+
+        // Ordem aceita: A2 (opcional), A0 ou A1 (opcional) e o comando.
+        let conditional = opcode == 0xA2;
+        if conditional {
+            opcode = reader.read_u8()?;
+            reader.opcode = opcode;
+            if opcode == 0xA2 {
+                return Err(SseqError::InvalidPrefixTarget {
+                    offset,
+                    prefix: 0xA2,
+                    opcode,
+                });
+            }
+        }
+        let operand_prefix = match opcode {
+            0xA0 | 0xA1 => {
+                let prefix = opcode;
+                opcode = reader.read_u8()?;
+                reader.opcode = opcode;
+                let replaceable = matches!(
+                    opcode,
+                    0x00..=0x81 | 0xB0..=0xB6 | 0xB8..=0xBD | 0xC0..=0xD6 | 0xE0 | 0xE1 | 0xE3
+                );
+                if !replaceable {
+                    return Err(SseqError::InvalidPrefixTarget {
+                        offset,
+                        prefix,
+                        opcode,
+                    });
+                }
+                Some(prefix)
+            }
+            _ => None,
+        };
+        let immediate = operand_prefix.is_none();
 
         let kind = match opcode {
             0x00..=0x7F => SseqCommandKind::Note {
                 key: opcode,
                 velocity: reader.read_u8()?,
-                duration: reader.read_variable_length()?,
+                duration: reader.variable_length_if(immediate)?,
             },
             0x80 => SseqCommandKind::Wait {
-                duration: reader.read_variable_length()?,
+                duration: reader.variable_length_if(immediate)?,
             },
             0x81 => {
-                let value = reader.read_variable_length()?;
+                let value = reader.variable_length_if(immediate)?;
                 SseqCommandKind::Program {
                     bank_id: value >> 7,
                     instrument_id: (value & 0x7F) as u8,
@@ -564,7 +685,7 @@ impl<'a> SseqFile<'a> {
             }
             0xB0..=0xB6 => {
                 let variable = reader.read_u8()?;
-                let value = reader.read_i16()?;
+                let value = if immediate { reader.read_i16()? } else { 0 };
                 let operation = match opcode {
                     0xB0 => SseqVariableOperation::Set,
                     0xB1 => SseqVariableOperation::Add,
@@ -582,7 +703,7 @@ impl<'a> SseqFile<'a> {
             }
             0xB8..=0xBD => {
                 let variable = reader.read_u8()?;
-                let value = reader.read_i16()?;
+                let value = if immediate { reader.read_i16()? } else { 0 };
                 let comparison = match opcode {
                     0xB8 => SseqComparison::Equal,
                     0xB9 => SseqComparison::GreaterOrEqual,
@@ -600,6 +721,7 @@ impl<'a> SseqFile<'a> {
             0xC0..=0xCF => {
                 let parameter = parameter_for_opcode(opcode);
                 let value = match opcode {
+                    _ if !immediate => 0,
                     0xC3 | 0xC4 => i16::from(reader.read_i8()?),
                     _ => i16::from(reader.read_u8()?),
                 };
@@ -609,14 +731,18 @@ impl<'a> SseqFile<'a> {
                 let parameter = parameter_for_opcode(opcode);
                 SseqCommandKind::Parameter {
                     parameter,
-                    value: i16::from(reader.read_u8()?),
+                    value: if immediate {
+                        i16::from(reader.read_u8()?)
+                    } else {
+                        0
+                    },
                 }
             }
-            0xE0..=0xE2 => {
+            0xE0 | 0xE1 | 0xE3 => {
                 let parameter = parameter_for_opcode(opcode);
                 SseqCommandKind::Parameter {
                     parameter,
-                    value: reader.read_i16()?,
+                    value: if immediate { reader.read_i16()? } else { 0 },
                 }
             }
             0xFC => SseqCommandKind::LoopEnd,
@@ -630,7 +756,21 @@ impl<'a> SseqFile<'a> {
             }
         };
 
+        // Os limites do A0 e o índice do A1 ocupam o lugar do último argumento.
+        let operand_source = match operand_prefix {
+            Some(0xA0) => Some(SseqOperandSource::Random {
+                minimum: reader.read_i16()?,
+                maximum: reader.read_i16()?,
+            }),
+            Some(_) => Some(SseqOperandSource::Variable {
+                index: reader.read_u8()?,
+            }),
+            None => None,
+        };
+
         Ok(SseqCommand {
+            conditional,
+            operand_source,
             offset,
             next_offset: reader.cursor,
             kind,
@@ -682,6 +822,14 @@ impl CommandReader<'_> {
     fn read_u24(&mut self) -> Result<u32, SseqError> {
         let bytes = self.read_bytes(3)?;
         Ok(u32::from(bytes[0]) | (u32::from(bytes[1]) << 8) | (u32::from(bytes[2]) << 16))
+    }
+
+    fn variable_length_if(&mut self, present: bool) -> Result<u32, SseqError> {
+        if present {
+            self.read_variable_length()
+        } else {
+            Ok(0)
+        }
     }
 
     fn read_variable_length(&mut self) -> Result<u32, SseqError> {
@@ -937,13 +1085,13 @@ mod tests {
 
     #[test]
     fn rejects_unknown_and_unresolved_expression_opcodes() {
-        let bytes = make_sseq(&[0xA0, 0x01, 0x02, 0x03, 0xFF]);
+        let bytes = make_sseq(&[0xE2, 0x00, 0x00, 0xFF]);
         let sequence = SseqFile::parse(&bytes).unwrap();
         assert_eq!(
             sequence.decode_command(0),
             Err(SseqError::UnsupportedOpcode {
                 offset: 0,
-                opcode: 0xA0,
+                opcode: 0xE2,
             })
         );
 
@@ -956,6 +1104,64 @@ mod tests {
                 opcode: 0x82,
             })
         );
+    }
+
+    #[test]
+    fn decodes_prefixes_that_replace_or_guard_a_command() {
+        let bytes = make_sseq(&[
+            0xA0, 0x3C, 0x64, 0x05, 0x00, 0x09, 0x00, // nota com duração aleatória
+            0xA2, 0xA1, 0xE1, 0x03, // se: andamento lido da variável 3
+            0xE3, 0xC0, 0xFF, // sweep -64
+            0xFF,
+        ]);
+        let sequence = SseqFile::parse(&bytes).unwrap();
+
+        let note = sequence.decode_command(0).unwrap();
+        assert!(!note.conditional());
+        assert_eq!(
+            note.operand_source(),
+            Some(SseqOperandSource::Random {
+                minimum: 5,
+                maximum: 9,
+            })
+        );
+        assert_eq!(note.next_offset(), 7);
+
+        let tempo = sequence.decode_command(7).unwrap();
+        assert!(tempo.conditional());
+        assert_eq!(
+            tempo.operand_source(),
+            Some(SseqOperandSource::Variable { index: 3 })
+        );
+        assert_eq!(tempo.next_offset(), 11);
+
+        assert_eq!(
+            sequence.decode_command(11).unwrap().kind(),
+            SseqCommandKind::Parameter {
+                parameter: SseqParameter::SweepPitch,
+                value: -64,
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_prefixes_without_a_valid_target() {
+        for (commands, prefix, opcode) in [
+            (&[0xA0, 0x94, 0x00, 0x00, 0x00][..], 0xA0, 0x94),
+            (&[0xA1, 0xA2, 0xFF][..], 0xA1, 0xA2),
+            (&[0xA2, 0xA2, 0xFF][..], 0xA2, 0xA2),
+        ] {
+            let bytes = make_sseq(commands);
+            let sequence = SseqFile::parse(&bytes).unwrap();
+            assert_eq!(
+                sequence.decode_command(0),
+                Err(SseqError::InvalidPrefixTarget {
+                    offset: 0,
+                    prefix,
+                    opcode,
+                })
+            );
+        }
     }
 
     #[test]
