@@ -578,6 +578,12 @@ pub unsafe extern "C" fn NNS_FndCreateExpHeapEx(
         return ptr::null_mut();
     }
 
+    let mut registry = heap_registry();
+    if registry.contains_key(&start) {
+        record_invalid_call();
+        return ptr::null_mut();
+    }
+
     let heap_start = start + size_of::<NnsFndHeapHead>() + size_of::<NnsExpHeapHead>();
     let handle = start as *mut NnsFndHeapHead;
     let exp = (start + size_of::<NnsFndHeapHead>()) as *mut NnsExpHeapHead;
@@ -626,11 +632,6 @@ pub unsafe extern "C" fn NNS_FndCreateExpHeapEx(
         );
     }
 
-    let mut registry = heap_registry();
-    if registry.contains_key(&start) {
-        record_invalid_call();
-        return ptr::null_mut();
-    }
     registry.insert(start, HeapRecord { start: heap_start, end });
     handle.cast::<c_void>()
 }
@@ -698,7 +699,7 @@ pub unsafe extern "C" fn NNS_FndAllocFromExpHeapEx(
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn NNS_FndFreeToExpHeap(heap: *mut c_void, memory: *mut c_void) {
-    let mut registry = heap_registry();
+    let registry = heap_registry();
     let Some(record) = record_for_handle(&registry, heap) else {
         record_invalid_call();
         return;
@@ -809,7 +810,7 @@ pub unsafe extern "C" fn NNS_FndResizeForMBlockExpHeap(
     memory: *mut c_void,
     new_size: u32,
 ) -> u32 {
-    let mut registry = heap_registry();
+    let registry = heap_registry();
     let Some(record) = record_for_handle(&registry, heap) else {
         record_invalid_call();
         return 0;
@@ -1177,7 +1178,7 @@ pub unsafe extern "C" fn NNS_FndCheckForMBlockExpHeap(
     let Some(record) = record_for_handle(&registry, heap) else {
         return 0;
     };
-    i32::from(unsafe { validate_used_block(heap as usize, record, memory) }.is_some())
+    if unsafe { validate_used_block(heap as usize, record, memory) }.is_some() { 1 } else { 0 }
 }
 
 /// Returns the number of invalid API calls observed since process start.
