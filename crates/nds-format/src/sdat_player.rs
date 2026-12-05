@@ -15,7 +15,8 @@ use crate::{
     DsAudioChannelClass, DsAudioChannelHandle, PcmAdsrEnvelope, SdatAdsrError, SdatAudioRuntime,
     SdatAudioRuntimeAllocation, SdatAudioRuntimeError, SdatAudioVoice, SdatAudioVoiceKind,
     SdatMixParameters, SdatMixerError, SdatStereoMixer, SdatTimelineNote, SdatVoiceError,
-    SdatVoiceHandle, SseqFrameError, SseqFrameTimeline, SseqTimeline, SseqTimelineEvent,
+    SdatVoiceHandle, SseqFrameError, SseqFrameTimeline, SseqParameter, SseqTimeline,
+    SseqTimelineEvent,
 };
 
 /// Quantidade de canais de voz físicos do Nintendo DS.
@@ -204,6 +205,7 @@ impl From<SseqFrameError> for SdatPlayerError {
 #[derive(Debug)]
 struct ScheduledVoice<'a> {
     track: u8,
+    source_event_index: usize,
     player_priority: u8,
     track_priority: u8,
     velocity: u8,
@@ -260,6 +262,14 @@ impl Default for SdatPlayerControlState {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
+struct ScheduledTrackPriorityChange {
+    frame: u64,
+    source_event_index: usize,
+    track: u8,
+    priority: u8,
+}
+
 struct ActiveVoice {
     handle: SdatVoiceHandle,
     channel_index: u8,
@@ -290,6 +300,8 @@ struct ActiveVoice {
 pub struct SdatSequencePlayer<'a> {
     scheduled: Vec<ScheduledVoice<'a>>,
     next_note: usize,
+    priority_changes: Vec<ScheduledTrackPriorityChange>,
+    next_priority_change: usize,
     active: Vec<ActiveVoice>,
     channels: [Option<SdatVoiceHandle>; SDAT_HARDWARE_CHANNEL_COUNT],
     voice_overflows: u32,
@@ -348,6 +360,24 @@ impl<'a> SdatSequencePlayer<'a> {
             });
         }
 
+        let priority_change_count = timeline
+            .events()
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    SseqTimelineEvent::Parameter {
+                        parameter: SseqParameter::Priority,
+                        ..
+                    }
+                )
+            })
+            .count();
+        let mut priority_changes = Vec::new();
+        priority_changes
+            .try_reserve_exact(priority_change_count)
+            .map_err(|_| SdatPlayerError::AllocationFailed)?;
+
         let mut scheduled = Vec::new();
         scheduled
             .try_reserve_exact(expected_notes)
@@ -361,6 +391,22 @@ impl<'a> SdatSequencePlayer<'a> {
                 return Err(SdatPlayerError::FrameEventIndexMismatch {
                     expected: source_event_index,
                     actual: frame_event.source_event_index(),
+                });
+            }
+
+            if let SseqTimelineEvent::Parameter {
+                track,
+                parameter: SseqParameter::Priority,
+                value,
+                ..
+            } = event
+                && let Ok(priority) = u8::try_from(*value)
+            {
+                priority_changes.push(ScheduledTrackPriorityChange {
+                    frame: frame_event.frame(),
+                    source_event_index,
+                    track: *track,
+                    priority,
                 });
             }
 
@@ -448,6 +494,7 @@ impl<'a> SdatSequencePlayer<'a> {
 
             scheduled.push(ScheduledVoice {
                 track: *track,
+                source_event_index,
                 player_priority: note.sequence_player_priority,
                 track_priority: note
                     .track_priority
@@ -479,6 +526,8 @@ impl<'a> SdatSequencePlayer<'a> {
         Ok(Self {
             scheduled,
             next_note: 0,
+            priority_changes,
+            next_priority_change: 0,
             active,
             channels: [None; SDAT_HARDWARE_CHANNEL_COUNT],
             voice_overflows: 0,
@@ -835,10 +884,16 @@ impl<'a> SdatSequencePlayer<'a> {
         owner_id: u64,
         mut on_stolen: impl FnMut(u64, SdatVoiceHandle),
     ) -> Result<(), SdatPlayerError> {
-        while let Some(scheduled) = self.scheduled.get_mut(self.next_note) {
-            if scheduled.start_frame > self.current_frame {
+        while self.next_note < self.scheduled.len() {
+            let next = &self.scheduled[self.next_note];
+            if next.start_frame > self.current_frame {
                 break;
             }
+            self.process_due_priority_changes_managed(
+                runtime,
+                Some((next.start_frame, next.source_event_index)),
+            );
+            let scheduled = &mut self.scheduled[self.next_note];
 
             let muted = self.controls.muted_tracks & (1_u32 << scheduled.track) != 0;
             if muted
@@ -971,7 +1026,41 @@ impl<'a> SdatSequencePlayer<'a> {
             });
             self.next_note += 1;
         }
+        self.process_due_priority_changes_managed(runtime, None);
         Ok(())
+    }
+
+    fn process_due_priority_changes_managed(
+        &mut self,
+        runtime: &mut SdatAudioRuntime,
+        before_event: Option<(u64, usize)>,
+    ) {
+        while let Some(change) = self.priority_changes.get(self.next_priority_change).copied() {
+            if change.frame > self.current_frame {
+                break;
+            }
+            if let Some((note_frame, note_event_index)) = before_event
+                && change.frame == note_frame
+                && change.source_event_index >= note_event_index
+            {
+                break;
+            }
+
+            for active in &mut self.active {
+                if active.track == change.track {
+                    active.track_priority = change.priority;
+                    if let Some(channel) = active.global_channel {
+                        let player_priority =
+                            self.priority_override.unwrap_or(active.player_priority);
+                        runtime.update_priority(
+                            channel,
+                            player_priority.saturating_add(change.priority),
+                        );
+                    }
+                }
+            }
+            self.next_priority_change += 1;
+        }
     }
 
     /// Processa todos os eventos de um player isolado do coordenador.
@@ -998,13 +1087,15 @@ impl<'a> SdatSequencePlayer<'a> {
             .filter(|voice| !voice.key_off_sent)
             .map(|voice| voice.off_frame)
             .min();
-        match (next_note, next_off) {
-            (Some(a), Some(b)) => Some(a.min(b).saturating_sub(self.current_frame)),
-            (Some(frame), None) | (None, Some(frame)) => {
-                Some(frame.saturating_sub(self.current_frame))
-            }
-            (None, None) => None,
-        }
+        let next_priority = self
+            .priority_changes
+            .get(self.next_priority_change)
+            .map(|change| change.frame);
+        [next_note, next_off, next_priority]
+            .into_iter()
+            .flatten()
+            .min()
+            .map(|frame| frame.saturating_sub(self.current_frame))
     }
 
     /// Renderiza um segmento já arbitrado pelo coordenador global.
@@ -1942,6 +2033,7 @@ mod shared_engine_tests {
             );
             player.scheduled.push(ScheduledVoice {
                 track,
+                source_event_index: usize::from(track),
                 player_priority: 64,
                 track_priority: 64,
                 velocity: 127,
@@ -2034,6 +2126,37 @@ mod shared_engine_tests {
         assert_eq!(engine.active_sequence_count(), 0);
         assert_eq!(engine.occupied_channel_count(), 0);
         assert_eq!(engine.occupied_track_count(), 0);
+    }
+
+    #[test]
+    fn sseq_track_priority_changes_update_already_active_global_voices() {
+        let mut engine = SdatAudioEngine::new();
+        let mut player = player_with_scheduled_psg_notes(1);
+        player.priority_changes.push(ScheduledTrackPriorityChange {
+            frame: 1,
+            source_event_index: 100,
+            track: 0,
+            priority: 90,
+        });
+        let owner = engine.add_sequence(21, 4, player).unwrap();
+
+        let mut first_frame = [0.0_f64; 2];
+        engine.render(&mut first_frame).unwrap();
+        let channel = engine
+            .sequences
+            .iter()
+            .flatten()
+            .find(|sequence| sequence.owner_id == owner)
+            .unwrap()
+            .player
+            .active[0]
+            .global_channel
+            .unwrap();
+        assert_eq!(engine.runtime.voice_priority(channel), Some(128));
+
+        let mut second_frame = [0.0_f64; 2];
+        engine.render(&mut second_frame).unwrap();
+        assert_eq!(engine.runtime.voice_priority(channel), Some(154));
     }
 
     #[test]
