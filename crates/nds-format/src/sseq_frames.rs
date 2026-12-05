@@ -131,6 +131,7 @@ impl SseqFrameEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SseqFrameTimeline {
     events: Vec<SseqFrameEvent>,
+    segments: Vec<TempoSegment>,
     output_sample_rate: u32,
     duration_frames: u64,
 }
@@ -223,6 +224,7 @@ impl SseqFrameTimeline {
 
         Ok(Self {
             events,
+            segments,
             output_sample_rate,
             duration_frames,
         })
@@ -232,6 +234,39 @@ impl SseqFrameTimeline {
     #[must_use]
     pub fn events(&self) -> &[SseqFrameEvent] {
         &self.events
+    }
+
+    /// Converte um tick musical absoluto para o frame de saída correspondente.
+    pub fn frame_at_tick(&self, tick: u64) -> Result<u64, SseqFrameError> {
+        frame_at_tick(&self.segments, tick, self.output_sample_rate)
+    }
+
+    /// Retorna o maior tick cujo frame absoluto não ultrapassa o frame informado.
+    ///
+    /// A busca respeita as mudanças de andamento e a mesma regra de
+    /// arredondamento usada durante a preparação de eventos.
+    pub fn tick_at_or_before_frame(&self, frame: u64) -> Result<u64, SseqFrameError> {
+        let frame_fixed = u128::from(frame)
+            .checked_mul(FRAME_FRACTION_SCALE)
+            .ok_or(SseqFrameError::FrameOverflow)?;
+        let segment_index = self
+            .segments
+            .partition_point(|segment| segment.start_frame_fixed <= frame_fixed)
+            .saturating_sub(1);
+        let segment = self.segments.get(segment_index).ok_or(SseqFrameError::FrameOverflow)?;
+        let mut low = segment.start_tick;
+        let mut high = self.segments
+            .get(segment_index + 1)
+            .map_or(u64::MAX, |next| next.start_tick.saturating_sub(1));
+        while low < high {
+            let midpoint = low + (high - low) / 2 + 1;
+            if frame_at_tick(&self.segments, midpoint, self.output_sample_rate)? <= frame {
+                low = midpoint;
+            } else {
+                high = midpoint - 1;
+            }
+        }
+        Ok(low)
     }
 
     /// Taxa de saída usada para a conversão.
