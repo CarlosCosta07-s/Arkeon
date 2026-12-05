@@ -557,7 +557,7 @@ mod tests {
 
     #[test]
     fn player_controls_are_independent_and_validate_player_numbers() {
-        use super::{PlatinumAudioMuteMode, PLATINUM_AUDIO_PLAYER_COUNT};
+        use super::{PLATINUM_AUDIO_PLAYER_COUNT, PlatinumAudioMuteMode};
 
         let mut service = ready_service();
         service.set_player_paused(2, true).unwrap();
