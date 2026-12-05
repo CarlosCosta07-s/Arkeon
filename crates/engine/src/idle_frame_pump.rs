@@ -14,8 +14,9 @@ use arkeon_ds_services::{
 };
 
 use crate::GameRuntime;
-use crate::frame_pacer::FramePacer;
+use crate::frame_pacer::{FrameDeadline, FramePacer};
 use crate::os_tick::HostMonotonicClock;
+use crate::timer3::Timer3ClockError;
 
 /// Etapas de plataforma executadas quando o jogo está em Halt.
 pub trait IdleFrameCallbacks: Send + 'static {
@@ -36,6 +37,8 @@ struct IdleFrameState<C> {
     callbacks: C,
     clock: HostMonotonicClock,
     pacer: FramePacer,
+    pending_deadline: Option<FrameDeadline>,
+    last_timer_error: Option<Timer3ClockError>,
 }
 
 fn lock_state<C>(state: &Mutex<IdleFrameState<C>>) -> MutexGuard<'_, IdleFrameState<C>> {
@@ -93,23 +96,48 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
             callbacks,
             clock,
             pacer: FramePacer::new(epoch),
+            pending_deadline: None,
+            last_timer_error: None,
         }));
 
         let callback_state = Arc::clone(&state);
         let callback_runtime = Arc::clone(&runtime);
+        let callback_threads = threads.clone();
+        let (_, idle_thread) = threads
+            .system_threads()
+            .ok_or_else(|| IdleFramePumpError::Scheduler(OsThreadSchedulerError::NotInitialized))?;
         let host_pump = threads
             .spawn_idle_halt_hook(wait_queue, move || {
                 let remaining_nanos = {
                     let mut state = lock_state(&callback_state);
                     let now = state.clock.elapsed_nanos();
-                    let deadline = state
-                        .pacer
-                        .next_deadline(now)
-                        .expect("relógio monotônico e prazo do frame devem ser válidos");
-                    deadline.remaining_nanos(now)
+                    if state.pending_deadline.is_none() {
+                        state.pending_deadline = Some(
+                            state
+                                .pacer
+                                .next_deadline(now)
+                                .expect("relógio monotônico e prazo do frame devem ser válidos"),
+                        );
+                    }
+                    state
+                        .pending_deadline
+                        .expect("o prazo do frame acabou de ser reservado")
+                        .remaining_nanos(now)
                 };
                 if remaining_nanos > 0 {
                     thread::sleep(Duration::from_nanos(remaining_nanos));
+                }
+
+                // Timer 3 é um evento independente de VBlank. Se o overflow
+                // acordar uma thread do jogo, o idle deve devolver o token e
+                // preservar o prazo deste frame para quando voltar a ser idle.
+                if let Err(error) = crate::timer3_ffi::poll_host_timer3_irq()
+                    && error != Timer3ClockError::NotStarted
+                {
+                    lock_state(&callback_state).last_timer_error = Some(error);
+                }
+                if callback_threads.current_thread() != Some(idle_thread) {
+                    return;
                 }
 
                 let frame = callback_runtime
@@ -121,6 +149,10 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
                     state.callbacks.begin_frame(frame);
                 }
 
+                // O prazo reservado só é consumido quando este ciclo realmente
+                // chega ao VBlank; uma interrupção de Timer 3 pode ter cedido
+                // o token antes, deixando o mesmo prazo pendente para a retomada.
+                lock_state(&callback_state).pending_deadline = None;
                 callback_runtime
                     .signal_vblank_after_render(
                         vblank_mask,
@@ -150,6 +182,12 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
     #[must_use]
     pub fn resynchronizations(&self) -> u64 {
         lock_state(&self.state).pacer.resynchronizations()
+    }
+
+    /// Último erro ao observar o Timer 3; `NotStarted` é normal antes de Timer_Start.
+    #[must_use]
+    pub fn last_timer_error(&self) -> Option<Timer3ClockError> {
+        lock_state(&self.state).last_timer_error
     }
 
     /// Mantém o handle host observável no diagnóstico do proprietário.
