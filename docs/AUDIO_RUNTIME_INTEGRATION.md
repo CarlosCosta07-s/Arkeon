@@ -90,6 +90,12 @@ Limites conhecidos: Tie, portamento, modulação e sweep ainda não estão execu
 
 **Critério de saída:** áudio validado durante uma sessão real de Platinum em Windows, Linux e Android arm64, cada alvo com evidência própria.
 
+## 4.1. Encerramento de recursos por instância
+
+O método `SdatAudioRuntime::release_sequence_owner` combina a liberação dos canais físicos registrados e das trilhas SSEQ reservadas para o mesmo owner. A operação devolve um array fixo com os handles das vozes que ainda precisam ser interrompidas no mixer do player correspondente, além das quantidades de vozes e trilhas liberadas.
+
+O owner deve identificar uma instância exclusiva de sequência, não apenas o número reutilizável de um player. O método não interrompe mixers por conta própria e não deve ser chamado dentro do callback: o chamador deve consumir os handles retornados, interromper as vozes nos mixers corretos e só então descartar a sessão. Isso prepara um encerramento consistente, mas ainda não liga automaticamente `SdatSequencePlayer` ao runtime compartilhado.
+
 ## 5. Matriz de testes obrigatória
 
 | Camada | Verificação mínima |
