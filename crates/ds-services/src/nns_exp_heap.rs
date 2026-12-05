@@ -1374,8 +1374,8 @@ pub extern "C" fn Arkeon_NnsExpHeapInvalidCallCount() -> u64 {
 ///
 /// # Safety
 ///
-/// If `values` is non-null and `capacity` is at least 21, it must point to a
-/// writable, properly aligned array of at least 21 `usize` elements.
+/// If `values` is non-null and `capacity` is at least 31, it must point to a
+/// writable, properly aligned array of at least 31 `usize` elements.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_NnsExpHeapLayout(values: *mut usize, capacity: usize) -> i32 {
