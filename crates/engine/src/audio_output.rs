@@ -36,7 +36,10 @@ impl Display for AudioOutputError {
                 "buffer estéreo intercalado possui quantidade ímpar de samples: {samples}"
             ),
             Self::Player(error) => write!(formatter, "falha no player de áudio: {error}"),
-            Self::InvalidRenderedFrameCount { requested, rendered } => write!(
+            Self::InvalidRenderedFrameCount {
+                requested,
+                rendered,
+            } => write!(
                 formatter,
                 "player de áudio informou {rendered} frames para um bloco de {requested}"
             ),
@@ -112,7 +115,9 @@ impl<'a> AudioOutputSession<'a> {
     /// Retorna a quantidade de frames renderizados.
     pub fn render_f32(&mut self, output_stereo: &mut [f32]) -> Result<usize, AudioOutputError> {
         if !output_stereo.len().is_multiple_of(2) {
-            return Err(AudioOutputError::OddInterleavedSampleCount(output_stereo.len()));
+            return Err(AudioOutputError::OddInterleavedSampleCount(
+                output_stereo.len(),
+            ));
         }
 
         // Um callback precisa receber um buffer inteiramente definido, mesmo
@@ -123,8 +128,8 @@ impl<'a> AudioOutputSession<'a> {
         let mut rendered_frames = 0_usize;
 
         while rendered_frames < requested_frames {
-            let chunk_frames = (requested_frames - rendered_frames)
-                .min(AUDIO_OUTPUT_MAX_CHUNK_FRAMES);
+            let chunk_frames =
+                (requested_frames - rendered_frames).min(AUDIO_OUTPUT_MAX_CHUNK_FRAMES);
             let chunk_samples = chunk_frames * 2;
             let rendered = self.player.render(&mut scratch[..chunk_samples])?;
             if rendered > chunk_frames {
