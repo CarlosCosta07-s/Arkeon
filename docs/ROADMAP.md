@@ -184,3 +184,15 @@ A lógica dessas áreas deve vir, sempre que possível, das unidades de código 
 ## Critério de conclusão
 
 Um item só passa para concluído com implementação, testes reproduzíveis e documentação. Uma unidade compilada não representa um jogo funcional; um boot visual não representa progressão completa; uma build sem teste em dispositivo não comprova suporte à plataforma.
+## Etapa 1 — Auditoria do bootstrap nativo (05/12/2026)
+
+- [x] Consultar o boot atual do Eidos e registrar o HEAD usado como referência comportamental: \`31a542acc007757dd01994fec61a02289ed066fe\`.
+- [x] Auditar a sequência \`NitroMain\` → \`InitSystem\` → loop VBlank de Pokémon Platinum na revisão upstream fixada \`79f40c44924565dc1e88a498db9728f633dabe01\`.
+- [x] Confirmar que \`FieldSystem\` só nasce depois, por um template de ApplicationManager; não tratá-lo como entrada direta do boot.
+- [x] Registrar a cobertura real e os bloqueios entre os serviços host existentes e as chamadas originais em \`docs/NATIVE_BOOTSTRAP_AUDIT.md\`.
+- [ ] Implementar o contrato inicial de \`OS_Init\` e ligar o estado de OS/IRQ/arenas sem declarar serviços incompletos como disponíveis.
+- [ ] Ligar a sequência original de \`InitHeapSystem\`, os quatro task managers e a entrega real de VBlank.
+- [ ] Conectar NitroFS e SaveData à ABI e ao contexto de memória da sessão real.
+- [ ] Executar \`NitroMain\` e atingir abertura/título antes de avançar para New Game/Continue e \`FieldSystem\`.
+
+A auditoria está concluída; o bootstrap executável ainda não está. A próxima alteração de código deve começar no primeiro serviço real de \`InitSystem\`, não em um simulador paralelo de frames.
