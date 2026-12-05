@@ -37,6 +37,7 @@ pub mod os_tick;
 pub mod os_tick_ffi;
 pub mod overlay_dispatch;
 pub mod overlay_runtime;
+pub mod platinum_bootstrap;
 pub mod save_data_session;
 pub mod save_file_store;
 pub mod settings;
@@ -47,6 +48,9 @@ pub mod timer3_ffi;
 pub mod tv_records;
 pub mod virtual_keyboard;
 
+pub use platinum_bootstrap::{
+    PlatinumMainArenaPreparation, PlatinumMainArenaPreparationError, prepare_platinum_main_arena,
+};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::num::NonZeroU64;
