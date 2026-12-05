@@ -1700,7 +1700,7 @@ mod shared_engine_tests {
             .add_sequence(4, 1, player_with_scheduled_psg_notes(10))
             .unwrap();
         assert_eq!(engine.occupied_track_count(), 20);
-        assert_eq!(engine.occupied_track_mask(), 0x03FF);
+        assert_eq!(engine.occupied_track_mask(), 0x000F_FFFF);
 
         let mut output = [0.0_f64; 2];
         assert_eq!(engine.render(&mut output).unwrap(), 1);
