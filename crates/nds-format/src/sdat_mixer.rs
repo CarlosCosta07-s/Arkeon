@@ -565,7 +565,6 @@ mod centered_pan_tests {
     }
 }
 
-
 #[cfg(test)]
 mod accumulation_tests {
     use super::*;
