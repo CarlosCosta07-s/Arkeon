@@ -427,10 +427,7 @@ mod tests {
     #[test]
     fn high_cursor_alignment_and_unavailable_mainex_are_explicit() {
         let mut state = OsArenaHostState::default();
-        state
-            .manager
-            .add_arena(OsArenaId::Main, 1024, 64)
-            .unwrap();
+        state.manager.add_arena(OsArenaId::Main, 1024, 64).unwrap();
         state.initialized = true;
         let base = state.manager.base_pointer(OsArenaId::Main).unwrap();
 
