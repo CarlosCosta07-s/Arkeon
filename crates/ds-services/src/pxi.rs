@@ -45,9 +45,10 @@ pub enum PxiHandshakeError {
 impl Display for PxiHandshakeError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidSyncNibble(value) => {
-                write!(formatter, "PXI IPCSYNC peer returned invalid nibble {value:#04x}")
-            }
+            Self::InvalidSyncNibble(value) => write!(
+                formatter,
+                "PXI IPCSYNC peer returned invalid nibble {value:#04x}"
+            ),
             Self::PeerDidNotAdvance { retries } => write!(
                 formatter,
                 "PXI ARM7 peer did not advance its IPCSYNC nibble after {retries} polling windows"
@@ -140,7 +141,7 @@ pub fn run_pxi_startup_handshake<P: PxiHandshakePeer>(
 #[cfg(test)]
 mod tests {
     use super::{
-        PxiHandshakeError, PxiHandshakePeer, PXI_SYNC_NIBBLE_CYCLE, PXI_SYNC_WAIT_POLLS,
+        PXI_SYNC_NIBBLE_CYCLE, PXI_SYNC_WAIT_POLLS, PxiHandshakeError, PxiHandshakePeer,
         run_pxi_startup_handshake,
     };
 
