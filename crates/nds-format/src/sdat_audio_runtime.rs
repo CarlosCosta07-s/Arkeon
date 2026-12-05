@@ -27,6 +27,7 @@ struct RegisteredVoice {
 pub enum SdatAudioRuntimeAllocation {
     /// Canal livre reservado para a nova voz.
     Allocated {
+        /// Identidade geracional da reserva física criada.
         channel_handle: DsAudioChannelHandle,
     },
     /// Canal reservado após invalidar uma voz anterior.
@@ -50,7 +51,10 @@ pub enum SdatAudioRuntimeError {
     /// O alocador global não conseguiu avançar seus contadores.
     Allocator(DsAudioChannelError),
     /// O registro interno não correspondia à reserva substituída.
-    RegistryDesynchronized { channel: u8 },
+    RegistryDesynchronized {
+        /// Índice do canal físico cujo registro divergiu do alocador.
+        channel: u8,
+    },
 }
 
 impl Display for SdatAudioRuntimeError {
@@ -213,12 +217,12 @@ impl SdatAudioRuntime {
         let mut handles = [None; DS_AUDIO_CHANNEL_COUNT];
         let mut released = 0;
         for slot in &mut self.voices {
-            if let Some(voice) = *slot {
-                if voice.owner_id == owner_id {
-                    handles[released] = Some(voice.voice_handle);
-                    released += 1;
-                    *slot = None;
-                }
+            if let Some(voice) = *slot
+                && voice.owner_id == owner_id
+            {
+                handles[released] = Some(voice.voice_handle);
+                released += 1;
+                *slot = None;
             }
         }
         self.allocator.release_owner(owner_id);
