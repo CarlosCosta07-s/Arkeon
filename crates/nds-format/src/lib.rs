@@ -22,6 +22,7 @@ mod rle;
 mod sbnk;
 mod sdat;
 mod sdat_audio;
+mod sdat_channel_allocator;
 mod sdat_group;
 mod sdat_metadata;
 mod sdat_mixer;
@@ -73,6 +74,10 @@ pub use sbnk::{
     SbnkInstrumentType, SbnkNoteInfo, SbnkNoteRegion, SbnkNoteSelection,
 };
 pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, SdatResourceKind};
+pub use sdat_channel_allocator::{
+    DS_AUDIO_CHANNEL_COUNT, DsAudioChannelAllocation, DsAudioChannelAllocator,
+    DsAudioChannelError, DsAudioChannelHandle, DsAudioChannelRequest,
+};
 pub use sdat_audio::{
     SdatAdsrError, SdatAdsrParameters, SdatAudioError, SdatPsgKind, SdatResolvedNote,
     SdatSequenceAudioResolver, SdatTimelineNote,
