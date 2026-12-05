@@ -19,6 +19,13 @@ pub enum AudioOutputError {
     OddInterleavedSampleCount(usize),
     /// O player SDAT encontrou uma falha durante a renderização.
     Player(SdatPlayerError),
+    /// O player informou mais frames do que o bloco solicitado.
+    InvalidRenderedFrameCount {
+        /// Frames solicitados ao player.
+        requested: usize,
+        /// Frames informados pelo player.
+        rendered: usize,
+    },
 }
 
 impl Display for AudioOutputError {
@@ -29,6 +36,10 @@ impl Display for AudioOutputError {
                 "buffer estéreo intercalado possui quantidade ímpar de samples: {samples}"
             ),
             Self::Player(error) => write!(formatter, "falha no player de áudio: {error}"),
+            Self::InvalidRenderedFrameCount { requested, rendered } => write!(
+                formatter,
+                "player de áudio informou {rendered} frames para um bloco de {requested}"
+            ),
         }
     }
 }
@@ -36,7 +47,7 @@ impl Display for AudioOutputError {
 impl Error for AudioOutputError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::OddInterleavedSampleCount(_) => None,
+            Self::OddInterleavedSampleCount(_) | Self::InvalidRenderedFrameCount { .. } => None,
             Self::Player(error) => Some(error),
         }
     }
@@ -104,6 +115,9 @@ impl<'a> AudioOutputSession<'a> {
             return Err(AudioOutputError::OddInterleavedSampleCount(output_stereo.len()));
         }
 
+        // Um callback precisa receber um buffer inteiramente definido, mesmo
+        // quando a sequência termina no meio do bloco solicitado.
+        output_stereo.fill(0.0);
         let mut scratch = [0.0_f64; AUDIO_OUTPUT_MAX_CHUNK_FRAMES * 2];
         let requested_frames = output_stereo.len() / 2;
         let mut rendered_frames = 0_usize;
@@ -113,16 +127,26 @@ impl<'a> AudioOutputSession<'a> {
                 .min(AUDIO_OUTPUT_MAX_CHUNK_FRAMES);
             let chunk_samples = chunk_frames * 2;
             let rendered = self.player.render(&mut scratch[..chunk_samples])?;
+            if rendered > chunk_frames {
+                return Err(AudioOutputError::InvalidRenderedFrameCount {
+                    requested: chunk_frames,
+                    rendered,
+                });
+            }
+
+            let rendered_samples = rendered * 2;
             let output_start = rendered_frames * 2;
             for (destination, source) in output_stereo
-                [output_start..output_start + chunk_samples]
+                [output_start..output_start + rendered_samples]
                 .iter_mut()
-                .zip(scratch[..chunk_samples].iter().copied())
+                .zip(scratch[..rendered_samples].iter().copied())
             {
                 *destination = pcm16_to_normalized_f32(source);
             }
             rendered_frames += rendered;
-            if rendered == 0 {
+            // Um bloco parcial significa que o player não tem mais áudio
+            // disponível agora; o restante permanece em silêncio.
+            if rendered < chunk_frames {
                 break;
             }
         }
