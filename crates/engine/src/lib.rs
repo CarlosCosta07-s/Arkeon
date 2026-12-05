@@ -504,10 +504,7 @@ impl GameRuntime {
             return Err(GameRuntimeError::IrqWait(IrqWaitError::EmptyMask));
         }
 
-        let next_frame = self
-            .lock_frame_clock()
-            .frame()
-            .saturating_add(1);
+        let next_frame = self.lock_frame_clock().frame().saturating_add(1);
 
         // O VBlank confirma a imagem e levanta IF enquanto o host ainda está
         // no halt hook. O OS só toma a interrupção depois do retorno do hook.

@@ -114,9 +114,10 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
                         let mut state = lock_state(&callback_state);
                         let now = state.clock.elapsed_nanos();
                         if state.pending_deadline.is_none() {
-                            state.pending_deadline = Some(state.pacer.next_deadline(now).expect(
-                                "relógio monotônico e prazo do frame devem ser válidos",
-                            ));
+                            state.pending_deadline =
+                                Some(state.pacer.next_deadline(now).expect(
+                                    "relógio monotônico e prazo do frame devem ser válidos",
+                                ));
                         }
                         state
                             .pending_deadline
@@ -165,7 +166,8 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
                     let delivered = return_runtime.dispatch_pending_platform_irqs();
                     lock_state(&return_state).last_dispatched_irqs = delivered;
                 },
-            )            .map_err(IdleFramePumpError::Scheduler)?;
+            )
+            .map_err(IdleFramePumpError::Scheduler)?;
 
         Ok(Self { host_pump, state })
     }
