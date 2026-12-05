@@ -269,6 +269,7 @@ struct ScheduledTrackPriorityChange {
     priority: u8,
 }
 
+#[derive(Debug, Clone, Copy)]
 struct ActiveVoice {
     handle: SdatVoiceHandle,
     channel_index: u8,
