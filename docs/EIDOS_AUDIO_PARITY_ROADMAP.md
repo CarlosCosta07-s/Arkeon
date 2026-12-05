@@ -8,7 +8,7 @@ específicos de Pokémon Black.
 
 ## Estado observado na revisão
 
-Repositório Arkeon: `main`, revisão `4864bb931585d4eebe9b07a20e34fb8beffa1fb7c1ad3ddcb4365b8aa4d48352`.
+Repositório Arkeon: `main`, revisão consultada durante a integração do runtime compartilhado.
 
 A implementação existente já contém:
 
@@ -18,13 +18,23 @@ A implementação existente já contém:
 - Resolução de SBNK, seleção de instrumentos e regiões, SWAR e SWAV.
 - Decodificação de amostras PCM8, PCM16 e IMA-ADPCM.
 - Fontes de voz PCM e geradores PSG, envelopes host e mixagem estéreo.
-- Player headless com 16 slots físicos locais à sequência.
-- Preparação SDAT → SSEQ → instrumentos/amostras → player e adaptador PCM
-  float em blocos limitados, sem I/O ou alocação no callback.
+- Player headless com 16 slots locais para uso isolado.
+- Engine compartilhado com 32 slots de sequência, owners monotônicos exclusivos,
+  pool global de 32 trilhas SSEQ e alocador global de 16 canais físicos.
+- Preparação gerenciada SDAT → SSEQ → instrumentos/amostras → engine, com
+  reserva automática de trilhas no registro da sequência.
+- Arbitragem de note-on pelo runtime compartilhado; roubo devolve a identidade
+  da voz anterior e o engine a interrompe no mixer proprietário antes de
+  renderizar o segmento seguinte.
+- Liberação de canais/trilhas no fim natural ou parada explícita da sequência.
+- Controles efetivos de pausa, volume, prioridade, máscara de canais e mute
+  (Off/NoStop/Release/Stop) aplicados ao mixer e às reservas ativas.
+- Adaptador PCM float para o engine compartilhado, com blocos limitados e sem
+  I/O ou alocação no callback.
 
-Essas capacidades não significam que o áudio já esteja integrado ao jogo:
-o preparador ainda não é acionado pelos callsites reais de Platinum e não
-existe uma saída de dispositivo comprovadamente audível.
+Isso ainda não prova integração completa com o jogo: o preparador gerenciado
+é uma API host disponível, mas não foi ligado aos callsites reais SND/NNS de
+Platinum nem a um dispositivo de áudio real.
 
 ## Matriz de paridade funcional
 
@@ -36,8 +46,8 @@ existe uma saída de dispositivo comprovadamente audível.
 | Amostras | PCM8, PCM16, IMA-ADPCM, loop e taxa nativa | Decodificação existente | Testes de fronteira, loop e continuidade de render |
 | Vozes | PCM e geradores PSG, estado independente por voz | Implementado no host | Compatibilidade fina dos parâmetros e estado de canal |
 | Envelopes | Attack, decay, sustain, release e key-off | Envelope host parcial | Converter taxas Nitro conforme evidência de Platinum |
-| Mixer | 16 canais globais, prioridade e roubo de canal entre players | Alocador fixo de 16 canais + registro compartilhado owner/voz; ainda não conectado aos eventos dos players | Integrar reserva/liberação ao ciclo real de início, key-off, release e parada de sequência |
-| Controles | Volume, expression, pan, pitch, mute e master | Alguns parâmetros preservados; aplicação incompleta | Estado de player/trilha e atualização em notas já ativas |
+| Mixer | 16 canais globais, prioridade e roubo de canal entre players | Engine compartilhado integrado aos note-ons, key-off, release e parada; máscara de canal respeitada | Validar prioridade, release e seleção de canal contra o SDK efetivo de Platinum |
+| Controles | Pausa, volume, prioridade, máscara de canal e modos de mute | Aplicados às vozes ativas e novas notas no engine host; serviço Platinum sincronizável | Ligar chamadas reais SND/NNS e completar expression/pan/pitch/master |
 | Efeitos | Sequências de efeitos e arquivos SSAR quando usados pelo jogo | Não demonstrado ponta a ponta | Inventariar callsites Platinum e implementar apenas formatos requeridos |
 | Streaming | Buffer circular, refill temporizado e controle de canal | Não demonstrado | Confirmar se Platinum usa STRM; então implementar fluxo correspondente |
 | Driver do jogo | Chamadas SDK de áudio, estado, callbacks e ciclo de vida | Ausente | ABI/dispatcher host compatível com callsites reais |
@@ -54,7 +64,26 @@ A leitura da seção ARM7 de `docs/audio.md` e da interface de `sdk/arm7/snd_seq
 - Pause, skip, mute em modos distintos, máscara de canais alocáveis, variáveis locais/globais, bloqueio de canais e parada seletiva fazem parte da interface do driver.
 - O driver avança em frames próprios; não basta chamar um mixer host sem modelar o clock e o estado de player/trilha.
 
-Esses pontos são requisitos de investigação e paridade, não uma afirmação de que Platinum usa todos os comandos. Antes da implementação, mapear as chamadas reais de Pokémon Platinum e validar as regras específicas da versão do SDK/ROM autorizada. O atual `DsAudioChannelAllocator` não distingue vozes em release das sustentadas e sua política de prioridade numérica ainda não representa integralmente esse comportamento; não conectá-lo ao player até modelar essa distinção.
+Esses pontos são requisitos de investigação e paridade, não uma afirmação de que Platinum usa todos os comandos. O engine agora conecta note-ons ao alocador global e suporta máscara de canais, prioridade e os três modos de mute. Ainda não diferencia canais em release dos sustentados na política de roubo, nem modela bloqueios e skip; a política de prioridade numérica continua provisória até a auditoria dos callsites reais de Platinum e da versão correspondente do SDK.
+
+## Atualização de implementação — engine compartilhado e controles ativos
+
+O `SdatAudioEngine` agora coordena até 32 instâncias de sequência sobre um único `SdatAudioRuntime`. Cada registro recebe um owner monotônico exclusivo; a máscara SSEQ do player é reservada no registro e liberada no encerramento.
+
+Durante a renderização, o engine divide os blocos no próximo evento de qualquer sequência. Os note-ons reservam um dos 16 canais globais; quando ocorre roubo, o owner anterior e o handle de voz são localizados e a voz é interrompida no mixer correto antes de o segmento seguinte ser renderizado. Canais fora da máscara configurada não são escolhidos nem roubados.
+
+Os controles `SdatPlayerControlState` são aplicados a novas notas e vozes ativas:
+- Pausa congela clock e renderização daquela sequência.
+- Volume atualiza o ganho das vozes já iniciadas.
+- Prioridade atualiza as reservas globais existentes e as próximas.
+- `NoStop` silencia as trilhas selecionadas sem parar o sequenciamento.
+- `Release` envia key-off às vozes selecionadas e suprime novos note-ons dessas trilhas.
+- `Stop` interrompe imediatamente as vozes selecionadas e suprime novos note-ons.
+- `Off` restaura o comportamento normal.
+
+O adaptador `AudioEngineOutputSession` converte os controles de `PlatinumAudioService` para o engine. `prepare_sdat_sequence_managed` e `prepare_sdat_sequence_into_output` oferecem o caminho de preparação e registro automático.
+
+**Limites ainda abertos:** o engine host não substitui o driver Nitro/NNS de Platinum. A política de prioridade/roubo ainda não prioriza canais em release como a referência; não há ainda skip, locks, ABI/dispatcher real, ligação dos callsites do jogo nem saída de dispositivo validada. O callback gerenciado evita parsing e alocação de sequência, mas a integração de plataforma e medições de tempo real continuam pendentes.
 
 ## Regras de implementação
 
