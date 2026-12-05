@@ -314,6 +314,23 @@ impl SdatAudioRuntime {
         (handles, released)
     }
 
+    /// Encerra todos os recursos compartilhados de uma instância de sequência.
+    ///
+    /// Libera canais físicos e trilhas SSEQ pertencentes ao owner e devolve os
+    /// handles locais das vozes que o chamador ainda precisa interromper no
+    /// respectivo mixer. A operação usa somente arrays fixos e não aloca.
+    ///
+    /// O owner deve identificar uma instância de sequência, nunca somente um
+    /// número de player reutilizável.
+    pub fn release_sequence_owner(
+        &mut self,
+        owner_id: u64,
+    ) -> ([Option<SdatVoiceHandle>; DS_AUDIO_CHANNEL_COUNT], usize, usize) {
+        let (voices, voice_count) = self.release_owner(owner_id);
+        let released_tracks = self.release_tracks_for_owner(owner_id);
+        (voices, voice_count, released_tracks)
+    }
+
     /// Atualiza a prioridade de uma reserva ainda válida.
     pub fn update_priority(&mut self, channel_handle: DsAudioChannelHandle, priority: u8) -> bool {
         self.allocator.update_priority(channel_handle, priority)
@@ -416,6 +433,27 @@ mod tests {
         assert_eq!(runtime.voice_on_channel(0), None);
         assert_eq!(runtime.voice_on_channel(1), Some((2, voice(22))));
         assert_eq!(runtime.occupied_count(), 1);
+    }
+
+    #[test]
+    fn release_sequence_owner_cleans_channels_and_tracks_together() {
+        let mut runtime = SdatAudioRuntime::new();
+        let first_track = runtime.reserve_track(7, 0).unwrap();
+        runtime.reserve_track(7, 3).unwrap();
+        runtime.reserve_track(8, 0).unwrap();
+        runtime.reserve_voice(7, 10, voice(70)).unwrap();
+        runtime.reserve_voice(8, 10, voice(80)).unwrap();
+
+        let (voices, voice_count, track_count) = runtime.release_sequence_owner(7);
+
+        assert_eq!(voice_count, 1);
+        assert_eq!(voices[0], Some(voice(70)));
+        assert_eq!(track_count, 2);
+        assert_eq!(runtime.occupied_count(), 1);
+        assert_eq!(runtime.occupied_track_count(), 1);
+        assert_eq!(runtime.voice_on_channel(0), None);
+        assert_eq!(runtime.voice_on_channel(1), Some((8, voice(80))));
+        assert!(!runtime.release_track(first_track));
     }
 
     #[test]
