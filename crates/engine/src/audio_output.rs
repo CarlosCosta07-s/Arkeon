@@ -11,8 +11,9 @@ use arkeon_cartridge::{
     SdatAudioEngine, SdatAudioEngineError, SdatPlayerControlState, SdatPlayerError,
     SdatPlayerMuteMode, SdatSequencePlayer,
 };
-use arkeon_ds_services::PlatinumAudioError;
-use arkeon_ds_services::{PlatinumAudioMuteMode, PlatinumAudioPlayerState, PlatinumAudioService};
+use arkeon_ds_services::{
+    PlatinumAudioError, PlatinumAudioMuteMode, PlatinumAudioPlayerState, PlatinumAudioService,
+};
 
 /// Número máximo de frames processados por iteração do adaptador.
 pub const AUDIO_OUTPUT_MAX_CHUNK_FRAMES: usize = 256;
@@ -273,7 +274,9 @@ impl<'a> AudioEngineOutputSession<'a> {
     /// Renderiza PCM float estéreo normalizado sem alocação no callback.
     pub fn render_f32(&mut self, output_stereo: &mut [f32]) -> Result<usize, AudioOutputError> {
         if !output_stereo.len().is_multiple_of(2) {
-            return Err(AudioOutputError::OddInterleavedSampleCount(output_stereo.len()));
+            return Err(AudioOutputError::OddInterleavedSampleCount(
+                output_stereo.len(),
+            ));
         }
         output_stereo.fill(0.0);
         let mut scratch = [0.0_f64; AUDIO_OUTPUT_MAX_CHUNK_FRAMES * 2];
