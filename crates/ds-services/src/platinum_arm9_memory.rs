@@ -1,8 +1,8 @@
 //! Platinum ARM9 memory-map contract derived from its pinned NitroSDK build.
 //!
 //! The SDK_4M + SDK_TS configuration fixes Main arena high. The low boundary
- //! is the generated SDK_MAIN_ARENA_LO linker symbol, after the static image
- //! and all MAIN-resident overlays; the loader must supply that resolved value.
+//! is the generated SDK_MAIN_ARENA_LO linker symbol, after the static image
+//! and all MAIN-resident overlays; the loader must supply that resolved value.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
