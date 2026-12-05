@@ -1202,13 +1202,13 @@ impl<'a> SdatAudioEngine<'a> {
         if player_no >= 16 {
             return Err(SdatAudioEngineError::InvalidPlayerNumber(player_no));
         }
-        if let Some(expected) = self.output_sample_rate {
-            if expected != player.output_sample_rate() {
-                return Err(SdatAudioEngineError::SampleRateMismatch {
-                    expected,
-                    actual: player.output_sample_rate(),
-                });
-            }
+        if let Some(expected) = self.output_sample_rate
+            && expected != player.output_sample_rate()
+        {
+            return Err(SdatAudioEngineError::SampleRateMismatch {
+                expected,
+                actual: player.output_sample_rate(),
+            });
         }
         let slot = self
             .sequences
@@ -1382,16 +1382,16 @@ impl<'a> SdatAudioEngine<'a> {
             let remaining = total_frames - rendered;
             let mut segment_frames = remaining;
             for sequence in self.sequences.iter().flatten() {
-                if !sequence.player.controls.paused {
-                    if let Some(delta) = sequence.player.frames_until_next_event() {
-                        if delta == 0 {
-                            return Err(SdatAudioEngineError::Player(
-                                SdatPlayerError::InvalidScheduledVoiceState,
-                            ));
-                        }
-                        segment_frames =
-                            segment_frames.min(usize::try_from(delta).unwrap_or(usize::MAX));
+                if !sequence.player.controls.paused
+                    && let Some(delta) = sequence.player.frames_until_next_event()
+                {
+                    if delta == 0 {
+                        return Err(SdatAudioEngineError::Player(
+                            SdatPlayerError::InvalidScheduledVoiceState,
+                        ));
                     }
+                    segment_frames =
+                        segment_frames.min(usize::try_from(delta).unwrap_or(usize::MAX));
                 }
             }
             if segment_frames == 0 {
