@@ -242,9 +242,7 @@ impl PlatinumTaskManagerArena {
         let [main, vblank, post_vblank, print] = self.managers;
         // SAFETY: all four pointers refer to retained arena views owned by self.
         // The guard below keeps self borrowed until it unbinds the global wrappers.
-        let bound = unsafe {
-            Arkeon_BindSysTaskManagers(main, vblank, post_vblank, print)
-        };
+        let bound = unsafe { Arkeon_BindSysTaskManagers(main, vblank, post_vblank, print) };
         if bound == 0 {
             return Err(PlatinumTaskManagerArenaError::GlobalBindingAlreadyActive);
         }
@@ -360,8 +358,7 @@ mod tests {
 
         let mut arenas = OsArenaManager::new();
         arenas.add_arena(OsArenaId::Main, 64 * 1024, 64).unwrap();
-        let managers =
-            PlatinumTaskManagerArena::initialize(&mut arenas, OsArenaId::Main).unwrap();
+        let managers = PlatinumTaskManagerArena::initialize(&mut arenas, OsArenaId::Main).unwrap();
 
         let binding = managers.bind_global_wrappers().expect("binding global");
         let task = unsafe { SysTask_Start(Some(no_op_task), ptr::null_mut(), 3) };
