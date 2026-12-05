@@ -97,7 +97,7 @@ pub unsafe extern "C" fn SysTaskManager_Init(
     if memory.is_null()
         || max_tasks > u32::from(u16::MAX)
         || SysTaskManager_GetRequiredSize(max_tasks) == 0
-        || (memory as usize) % align_of::<SysTaskManagerWire>() != 0
+        || !(memory as usize).is_multiple_of(align_of::<SysTaskManagerWire>())
     {
         return ptr::null_mut();
     }
@@ -418,6 +418,11 @@ pub unsafe extern "C" fn SysTask_GetPriority(task: *mut SysTaskWire) -> u32 {
 }
 
 /// Alias de conveniência usado diretamente pelos módulos de Platinum.
+///
+/// # Safety
+///
+/// task deve ser nulo ou apontar para um nó atualmente alocado de um
+/// SysTaskManager válido; não reutilize um ponteiro já devolvido ao pool.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn SysTask_Done(task: *mut SysTaskWire) {
