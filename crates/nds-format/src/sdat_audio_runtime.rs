@@ -10,7 +10,8 @@
 
 use crate::{
     DS_AUDIO_CHANNEL_COUNT, DsAudioChannelAllocation, DsAudioChannelAllocator, DsAudioChannelError,
-    DsAudioChannelHandle, DsAudioChannelRequest, SdatVoiceHandle,
+    DsAudioChannelHandle, DsAudioChannelRequest, SdatTrackHandle, SdatTrackPool,
+    SdatTrackPoolError, SdatVoiceHandle,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -50,6 +51,8 @@ pub enum SdatAudioRuntimeAllocation {
 pub enum SdatAudioRuntimeError {
     /// O alocador global não conseguiu avançar seus contadores.
     Allocator(DsAudioChannelError),
+    /// Falha ao reservar ou liberar uma trilha SSEQ compartilhada.
+    TrackPool(SdatTrackPoolError),
     /// O registro interno não correspondia à reserva substituída.
     RegistryDesynchronized {
         /// Índice do canal físico cujo registro divergiu do alocador.
@@ -61,6 +64,7 @@ impl Display for SdatAudioRuntimeError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Allocator(error) => write!(formatter, "falha no alocador de áudio: {error}"),
+            Self::TrackPool(error) => write!(formatter, "falha no pool de trilhas SSEQ: {error}"),
             Self::RegistryDesynchronized { channel } => write!(
                 formatter,
                 "registro de voz do canal físico {channel} está dessincronizado"
@@ -73,6 +77,7 @@ impl Error for SdatAudioRuntimeError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Allocator(error) => Some(error),
+            Self::TrackPool(error) => Some(error),
             Self::RegistryDesynchronized { .. } => None,
         }
     }
@@ -84,11 +89,18 @@ impl From<DsAudioChannelError> for SdatAudioRuntimeError {
     }
 }
 
+impl From<SdatTrackPoolError> for SdatAudioRuntimeError {
+    fn from(error: SdatTrackPoolError) -> Self {
+        Self::TrackPool(error)
+    }
+}
+
 /// Estado de propriedade das 16 vozes físicas compartilhadas.
 #[derive(Debug, Clone)]
 pub struct SdatAudioRuntime {
     allocator: DsAudioChannelAllocator,
     voices: [Option<RegisteredVoice>; DS_AUDIO_CHANNEL_COUNT],
+    tracks: SdatTrackPool,
 }
 
 impl Default for SdatAudioRuntime {
@@ -96,6 +108,7 @@ impl Default for SdatAudioRuntime {
         Self {
             allocator: DsAudioChannelAllocator::new(),
             voices: [None; DS_AUDIO_CHANNEL_COUNT],
+            tracks: SdatTrackPool::new(),
         }
     }
 }
@@ -117,6 +130,45 @@ impl SdatAudioRuntime {
     #[must_use]
     pub fn occupied_mask(&self) -> u16 {
         self.allocator.occupied_mask()
+    }
+
+    /// Quantidade de trilhas SSEQ compartilhadas atualmente reservadas.
+    #[must_use]
+    pub fn occupied_track_count(&self) -> usize {
+        self.tracks.occupied_count()
+    }
+
+    /// Máscara dos 32 slots de trilha SSEQ ocupados.
+    #[must_use]
+    pub fn occupied_track_mask(&self) -> u32 {
+        self.tracks.occupied_mask()
+    }
+
+    /// Reserva um índice de trilha para uma instância de sequência.
+    ///
+    /// O owner deve ser um identificador estável e exclusivo da instância,
+    /// não apenas o número reutilizável do player.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro para índices inválidos, duplicidade, pool cheio ou
+    /// esgotamento da geração dos handles.
+    pub fn reserve_track(
+        &mut self,
+        owner_id: u64,
+        track_no: u8,
+    ) -> Result<SdatTrackHandle, SdatAudioRuntimeError> {
+        Ok(self.tracks.reserve(owner_id, track_no)?)
+    }
+
+    /// Libera uma trilha se o handle ainda representar sua reserva atual.
+    pub fn release_track(&mut self, handle: SdatTrackHandle) -> bool {
+        self.tracks.release(handle)
+    }
+
+    /// Libera todas as trilhas de uma instância de sequência.
+    pub fn release_tracks_for_owner(&mut self, owner_id: u64) -> usize {
+        self.tracks.release_owner(owner_id)
     }
 
     /// Consulta o owner e o handle local da voz em um canal físico.
@@ -331,6 +383,40 @@ mod tests {
         assert_eq!(runtime.voice_on_channel(0), None);
         assert_eq!(runtime.voice_on_channel(1), Some((2, voice(22))));
         assert_eq!(runtime.occupied_count(), 1);
+    }
+
+    #[test]
+    fn shared_track_pool_is_owned_by_the_audio_runtime() {
+        let mut runtime = SdatAudioRuntime::new();
+        let first = runtime.reserve_track(100, 0).unwrap();
+        let second = runtime.reserve_track(101, 0).unwrap();
+        let third = runtime.reserve_track(100, 1).unwrap();
+
+        assert_eq!(runtime.occupied_track_count(), 3);
+        assert_eq!(runtime.occupied_track_mask(), 0b111);
+        assert!(runtime.release_track(first));
+        assert!(!runtime.release_track(first));
+        assert_eq!(runtime.release_tracks_for_owner(100), 1);
+        assert_eq!(runtime.occupied_track_count(), 1);
+        assert_eq!(runtime.occupied_track_mask(), 0b010);
+        assert!(!runtime.release_track(third));
+        assert_eq!(runtime.tracks.track(second), Some((101, 0)));
+    }
+
+    #[test]
+    fn track_pool_errors_are_preserved_by_audio_runtime() {
+        let mut runtime = SdatAudioRuntime::new();
+        for owner in 0..2_u64 {
+            for track in 0..16_u8 {
+                runtime.reserve_track(owner, track).unwrap();
+            }
+        }
+        assert!(matches!(
+            runtime.reserve_track(3, 0),
+            Err(SdatAudioRuntimeError::TrackPool(
+                SdatTrackPoolError::CapacityExhausted
+            ))
+        ));
     }
 
     #[test]
