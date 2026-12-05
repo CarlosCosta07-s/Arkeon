@@ -1665,7 +1665,7 @@ mod shared_engine_tests {
                 source: Some(source),
                 parameters,
                 envelope: None,
-                stop_on_off: false,
+                stop_on_off: true,
             });
         }
         player
