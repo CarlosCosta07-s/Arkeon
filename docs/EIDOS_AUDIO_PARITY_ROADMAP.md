@@ -97,6 +97,30 @@ Esses pontos são requisitos de investigação e paridade, não uma afirmação 
 A referência é consultada para comportamento e arquitetura. Nenhum código ou
 asset desses caminhos pode ser copiado para o Arkeon.
 
+## Atualização de implementação — pool compartilhado de trilhas SSEQ
+
+Foi adicionado `SdatTrackPool` em
+`crates/nds-format/src/sdat_track_pool.rs`, com 32 reservas simultâneas
+compartilhadas entre instâncias de sequência.
+
+- Cada reserva associa um owner de sequência a um índice de trilha SSEQ.
+- Os índices por sequência são validados no intervalo 0–15.
+- A mesma trilha não pode ser reservada duas vezes pelo mesmo owner.
+- Handles geracionais impedem que uma referência antiga libere uma trilha
+  que já foi reutilizada.
+- A liberação por owner encerra todas as trilhas daquela instância.
+- O pool usa array fixo, sem I/O ou alocação dinâmica nas operações.
+
+Os testes cobrem concorrência entre owners, limite de 32 trilhas, duplicidade,
+índices inválidos, reutilização de slots e liberação seletiva.
+
+**Limite atual:** o pool ainda é uma primitiva isolada; o interpretador SSEQ e
+`SdatSequencePlayer` ainda não reservam nem liberam essas entradas durante a
+execução. A implementação não afirma que o limite de 32 trilhas já esteja
+imposto ao áudio reproduzido. A integração exigirá que a identidade do owner
+seja estável por instância de sequência e que start/stop, fim natural e
+substituição liberem as trilhas corretamente.
+
 ## Atualização de implementação — controles de player
 
 O serviço host `PlatinumAudioService` agora mantém estado fixo independente para os 16 números de player observados na interface do driver de referência:
