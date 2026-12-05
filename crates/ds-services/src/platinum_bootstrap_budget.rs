@@ -63,9 +63,12 @@ impl PlatinumMainArenaBudget {
         if pre_size > 256 {
             return Err(PlatinumMainArenaBudgetError::PreSizeOutOfRange(pre_size));
         }
-        let pre_size = usize::try_from(pre_size.checked_add(3).ok_or(
-            PlatinumMainArenaBudgetError::ArithmeticOverflow,
-        )? & !3)
+        let pre_size = usize::try_from(
+            pre_size
+                .checked_add(3)
+                .ok_or(PlatinumMainArenaBudgetError::ArithmeticOverflow)?
+                & !3,
+        )
         .map_err(|_| PlatinumMainArenaBudgetError::ArithmeticOverflow)?;
 
         let layout = PlatinumHeapInitLayout::calculate(
@@ -124,31 +127,45 @@ impl PlatinumMainArenaBudget {
 
     /// Aligned digest-derived pre-allocation size.
     #[must_use]
-    pub const fn pre_size(self) -> usize { self.pre_size }
+    pub const fn pre_size(self) -> usize {
+        self.pre_size
+    }
 
     /// Five-array Heap_InitSystem bookkeeping size for the current host ABI.
     #[must_use]
-    pub const fn metadata_size(self) -> usize { self.metadata_size }
+    pub const fn metadata_size(self) -> usize {
+        self.metadata_size
+    }
 
     /// Sum of the four exact Platinum root heap templates.
     #[must_use]
-    pub const fn root_heap_bytes(self) -> usize { self.root_heap_bytes }
+    pub const fn root_heap_bytes(self) -> usize {
+        self.root_heap_bytes
+    }
 
     /// Required contiguous C block sizes in Main/VBlank/PostVBlank/Print order.
     #[must_use]
-    pub const fn task_manager_sizes(self) -> [usize; 4] { self.task_manager_sizes }
+    pub const fn task_manager_sizes(self) -> [usize; 4] {
+        self.task_manager_sizes
+    }
 
     /// Minimum offsets of the four task-manager blocks from the Main-arena base.
     #[must_use]
-    pub const fn task_manager_offsets(self) -> [usize; 4] { self.task_manager_offsets }
+    pub const fn task_manager_offsets(self) -> [usize; 4] {
+        self.task_manager_offsets
+    }
 
     /// Host-native alignment used for the C task-manager structures.
     #[must_use]
-    pub const fn task_manager_alignment(self) -> usize { self.task_manager_alignment }
+    pub const fn task_manager_alignment(self) -> usize {
+        self.task_manager_alignment
+    }
 
     /// Minimum known bytes before the runtime-sized FS table is allocated.
     #[must_use]
-    pub const fn minimum_known_bytes(self) -> usize { self.minimum_known_bytes }
+    pub const fn minimum_known_bytes(self) -> usize {
+        self.minimum_known_bytes
+    }
 
     /// Adds the runtime-reported FS table size and its four-byte alignment.
     pub fn minimum_with_fs_table(
@@ -179,13 +196,16 @@ mod tests {
         let budget = PlatinumMainArenaBudget::calculate(5).unwrap();
         assert_eq!(budget.pre_size(), 8);
         assert_eq!(budget.root_heap_bytes(), 0x13_B810);
-        assert_eq!(budget.task_manager_offsets()[0] % budget.task_manager_alignment(), 0);
+        assert_eq!(
+            budget.task_manager_offsets()[0] % budget.task_manager_alignment(),
+            0
+        );
         for pair in budget.task_manager_offsets().windows(2) {
             assert!(pair[1] > pair[0]);
         }
         assert_eq!(
             budget.minimum_with_fs_table(0x1234).unwrap(),
-            (budget.minimum_known_bytes() + 3) / 4 * 4 + 0x1234
+            budget.minimum_known_bytes().div_ceil(4) * 4 + 0x1234
         );
     }
 
@@ -193,7 +213,13 @@ mod tests {
     fn budget_covers_maximum_digest_derived_pre_size() {
         let budget = PlatinumMainArenaBudget::calculate(256).unwrap();
         assert_eq!(budget.pre_size(), 256);
-        assert_eq!(budget.minimum_known_bytes() - PlatinumMainArenaBudget::calculate(0).unwrap().minimum_known_bytes(), 256);
+        assert_eq!(
+            budget.minimum_known_bytes()
+                - PlatinumMainArenaBudget::calculate(0)
+                    .unwrap()
+                    .minimum_known_bytes(),
+            256
+        );
     }
 
     #[test]
