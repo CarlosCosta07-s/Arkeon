@@ -1801,7 +1801,7 @@ mod shared_engine_tests {
         assert!(
             (player.mixer.voice_parameters(voice).unwrap().gain() - 64.0 / 127.0).abs() < 0.0001
         );
-        assert_eq!(runtime.priority(channel), Some(80));
+        assert_eq!(runtime.voice_priority(channel), Some(80));
 
         player.apply_control_state(
             &mut runtime,
