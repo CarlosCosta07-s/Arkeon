@@ -120,6 +120,13 @@ impl SdatMixParameters {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SdatVoiceHandle(u64);
 
+#[cfg(test)]
+impl SdatVoiceHandle {
+    pub(crate) const fn for_test(value: u64) -> Self {
+        Self(value)
+    }
+}
+
 #[derive(Debug, Clone)]
 struct MixerVoice<'a> {
     handle: SdatVoiceHandle,
