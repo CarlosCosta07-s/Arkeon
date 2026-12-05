@@ -1142,10 +1142,10 @@ pub unsafe extern "C" fn NNS_FndVisitAllocatedForExpHeap(
         return;
     };
     let registry = heap_registry();
-    if record_for_handle(&registry, heap).is_none() {
+    let Some(record) = record_for_handle(&registry, heap) else {
         record_invalid_call();
         return;
-    }
+    };
     let exp = unsafe { exp_head(heap as usize) };
     let mut current = unsafe { (*exp).used_list.head };
     let mut blocks = Vec::new();
