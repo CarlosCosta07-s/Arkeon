@@ -942,7 +942,6 @@ impl OsThreadHostRuntime {
             .ok_or(OsThreadSchedulerError::NoCurrentThread)
     }
 
-
     /// Checa um predicado sob o lock do scheduler e dorme somente quando ele retorna true.
     pub fn sleep_current_on_queue_if<F>(
         &self,
