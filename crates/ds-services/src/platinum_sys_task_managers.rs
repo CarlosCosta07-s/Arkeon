@@ -423,10 +423,9 @@ mod tests {
             post_vblank: ptr::null_mut(),
             print: ptr::null_mut(),
         };
-        let system_binding = unsafe {
-            managers.bind_to_system(std::ptr::from_mut(&mut system).cast())
-        }
-        .expect("instala os managers no prefixo System");
+        let system_binding =
+            unsafe { managers.bind_to_system(std::ptr::from_mut(&mut system).cast()) }
+                .expect("instala os managers no prefixo System");
         assert_eq!(system.main, managers.main());
         assert_eq!(system.vblank, managers.vblank());
         assert_eq!(system.post_vblank, managers.post_vblank());
