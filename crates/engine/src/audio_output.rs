@@ -254,6 +254,32 @@ impl<'a> AudioEngineOutputSession<'a> {
         self.set_player_controls(player_no, state)
     }
 
+    /// Bloqueia os canais físicos indicados, interrompendo as vozes que os usam.
+    pub fn lock_channels(&mut self, channels: u16) -> usize {
+        self.engine.lock_channels(channels)
+    }
+
+    /// Remove o bloqueio dos canais indicados.
+    pub fn unlock_channels(&mut self, channels: u16) {
+        self.engine.unlock_channels(channels);
+    }
+
+    /// Interrompe somente canais que não estejam bloqueados.
+    pub fn stop_unlocked_channels(&mut self, channels: u16) -> usize {
+        self.engine.stop_unlocked_channels(channels)
+    }
+
+    /// Avança as sequências de um player em ticks SSEQ sem emitir seu áudio.
+    pub fn skip_player_ticks(
+        &mut self,
+        player_no: u8,
+        ticks: u64,
+    ) -> Result<usize, AudioOutputError> {
+        self.engine
+            .skip_player_ticks(player_no, ticks)
+            .map_err(AudioOutputError::Engine)
+    }
+
     /// Atualiza o serviço Platinum e aplica os mesmos controles aos mixers.
     ///
     /// O estado é validado pelo serviço antes de ser sincronizado no engine;
