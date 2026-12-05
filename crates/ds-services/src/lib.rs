@@ -36,6 +36,8 @@ pub use exp_heap::{
 
 pub use irq::{IrqMask, IrqWaitError, IrqWaitQueue};
 
+pub use platinum_bootstrap_budget::{PlatinumMainArenaBudget, PlatinumMainArenaBudgetError};
+
 pub use sys_task::{
     PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY, PLATINUM_PRINT_TASK_CAPACITY,
     PLATINUM_VBLANK_TASK_CAPACITY, PlatinumTaskManagers, SysTaskCallback, SysTaskExecutionReport,
@@ -60,8 +62,6 @@ pub use os_thread::{
 pub use os_arena::{
     OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaSide, OsArenaStats,
 };
-
-pub use platinum_bootstrap_budget::{PlatinumMainArenaBudget, PlatinumMainArenaBudgetError};
 
 pub use platinum_audio::{
     PLATINUM_AUDIO_HANDLE_CAPACITY, PLATINUM_AUDIO_PLAYER_COUNT, PlatinumAudioError,
