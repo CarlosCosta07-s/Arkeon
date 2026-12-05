@@ -15,6 +15,7 @@ mod ncgr;
 mod nclr;
 mod nitro_resource;
 mod nitrofs;
+mod module_params;
 mod overlay;
 mod pcm_envelope;
 mod psg_voice;
@@ -60,6 +61,10 @@ pub use nitro_resource::{
     NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
 };
 pub use nitrofs::{NitroFile, NitroFs, NitroFsError, normalize_nitrofs_path};
+pub use module_params::{
+    MAX_NDS_ARM9_COPY_SECTIONS, NDS_ARM9_MODULE_MARKER_OFFSET, NDS_ARM9_MODULE_PARAMS_SIZE,
+    NdsArm9CopySection, NdsArm9ModuleParams, NdsArm9ModuleParamsError,
+};
 pub use overlay::{
     MAX_NDS_OVERLAY_TABLE_SIZE, NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayImageError,
     NdsOverlayImagePlan, NdsOverlayPayload, NdsOverlayStagedImage, NdsOverlayStagingError,
@@ -408,6 +413,7 @@ pub struct NdsHeader {
     declared_rom_size: u32,
     arm9_program: NdsProgramRegion,
     arm7_program: NdsProgramRegion,
+    arm9_code_settings_pointer_address: u32,
     fnt_offset: u32,
     fnt_size: u32,
     fat_offset: u32,
@@ -472,6 +478,7 @@ impl NdsHeader {
                 load_address: read_u32_le(bytes, 0x38),
                 size: read_u32_le(bytes, 0x3C),
             },
+            arm9_code_settings_pointer_address: read_u32_le(bytes, 0x70),
             fnt_offset: read_u32_le(bytes, 0x40),
             fnt_size: read_u32_le(bytes, 0x44),
             fat_offset: read_u32_le(bytes, 0x48),
@@ -537,6 +544,14 @@ impl NdsHeader {
     #[must_use]
     pub const fn arm7_program(&self) -> NdsProgramRegion {
         self.arm7_program
+    }
+
+    /// Endereço ARM9 do ponteiro para o bloco Nitro module-parameters.
+    ///
+    /// Corresponde ao campo de quatro bytes no offset 0x70 do cabeçalho NDS.
+    #[must_use]
+    pub const fn arm9_code_settings_pointer_address(&self) -> u32 {
+        self.arm9_code_settings_pointer_address
     }
 
     /// Offset absoluto da tabela de nomes de arquivo (FNT).
@@ -884,6 +899,18 @@ mod tests {
 
         assert_eq!(identity.region, PlatinumRegion::UnitedStates);
         assert_eq!(identity.revision, 1);
+    }
+
+    #[test]
+    fn exposes_arm9_code_settings_pointer_from_header_offset_0x70() {
+        let mut bytes = synthetic_header(b"CPUE", 1);
+        set_valid_image_layout(&mut bytes);
+        bytes[0x70..0x74].copy_from_slice(&0x0200_0040_u32.to_le_bytes());
+        let crc = crc16_nintendo_ds(&bytes[..0x15E]);
+        bytes[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+
+        let header = NdsHeader::parse(&bytes).expect("cabeçalho válido");
+        assert_eq!(header.arm9_code_settings_pointer_address(), 0x0200_0040);
     }
 
     #[test]

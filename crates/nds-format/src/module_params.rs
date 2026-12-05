@@ -1,0 +1,686 @@
+//! Nitro ARM9 module parameters and the static/autoload copy table.
+//!
+//! Parsing operates on the expanded ARM9 image. It reads metadata only: it
+//! never maps sections, clears BSS, executes code, or claims that the static
+//! BSS end is the final SDK_MAIN_ARENA_LO linker symbol.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::ops::Range;
+
+/// Size in bytes of the Nitro ARM9 module-parameter block (nine u32 words).
+pub const NDS_ARM9_MODULE_PARAMS_SIZE: usize = 9 * 4;
+/// Offset of the two Nitro code marker words within module parameters.
+pub const NDS_ARM9_MODULE_MARKER_OFFSET: usize = 0x1C;
+/// Maximum number of 12-byte section records accepted from one image.
+pub const MAX_NDS_ARM9_COPY_SECTIONS: usize = 16 * 1024;
+
+const MODULE_MARKER_BE: u32 = 0xDEC0_0621;
+const MODULE_MARKER_LE: u32 = 0x2106_C0DE;
+const SETTINGS_SEARCH_LIMIT: usize = 0x8000;
+const COPY_SECTION_SIZE: usize = 12;
+
+/// Errors while locating or validating Nitro ARM9 module parameters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NdsArm9ModuleParamsError {
+    /// The ARM9 image is empty.
+    EmptyImage,
+    /// The load address plus expanded image size exceeds the u32 address space.
+    ImageAddressOverflow { load_address: u32, image_size: usize },
+    /// No valid module-parameter block was found by pointer or marker search.
+    ModuleParamsNotFound,
+    /// The marker was found but the complete nine-word block is truncated.
+    ModuleParamsTruncated { offset: usize, available: usize },
+    /// A candidate did not carry the expected Nitro marker words.
+    InvalidModuleMarker { offset: usize, marker_be: u32, marker_le: u32 },
+    /// The static BSS range has an end before its start.
+    InvalidStaticBssRange { start: u32, end: u32 },
+    /// Only one copy-table boundary is zero, or end precedes start.
+    InvalidCopyTableRange { start: u32, end: u32 },
+    /// Copy-table length is not a multiple of the 12-byte section record.
+    MisalignedCopyTable { length: u32 },
+    /// Copy-table addresses are outside the expanded ARM9 image.
+    CopyTableOutOfBounds {
+        start: u32,
+        end: u32,
+        load_address: u32,
+        image_end: u32,
+    },
+    /// The copy table declares more section records than the parser accepts.
+    TooManyCopySections { count: usize, maximum: usize },
+    /// The auto-load data pointer is outside the expanded ARM9 image.
+    AutoLoadDataOutOfBounds { address: u32, load_address: u32, image_end: u32 },
+    /// A section's RAM address range overflows u32.
+    SectionAddressOverflow { ram_address: u32, initialized_size: u32, bss_size: u32 },
+    /// The section's initialized payload exceeds the expanded image.
+    SectionDataOutOfBounds { offset: usize, size: usize, image_length: usize },
+    /// Allocation for section metadata failed.
+    AllocationFailed { count: usize },
+}
+
+impl Display for NdsArm9ModuleParamsError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyImage => formatter.write_str("imagem ARM9 expandida vazia"),
+            Self::ImageAddressOverflow { load_address, image_size } => write!(
+                formatter,
+                "imagem ARM9 em {load_address:#010X} com {image_size} bytes excede o espaço de endereços"
+            ),
+            Self::ModuleParamsNotFound => formatter.write_str("module params Nitro ARM9 não encontrados"),
+            Self::ModuleParamsTruncated { offset, available } => write!(
+                formatter,
+                "module params em {offset:#X} truncados: apenas {available} bytes disponíveis"
+            ),
+            Self::InvalidModuleMarker { offset, marker_be, marker_le } => write!(
+                formatter,
+                "marcador Nitro inválido em {offset:#X}: {marker_be:#010X}/{marker_le:#010X}"
+            ),
+            Self::InvalidStaticBssRange { start, end } => write!(
+                formatter,
+                "intervalo BSS estático inválido: {start:#010X}..{end:#010X}"
+            ),
+            Self::InvalidCopyTableRange { start, end } => write!(
+                formatter,
+                "intervalo da copy table inválido: {start:#010X}..{end:#010X}"
+            ),
+            Self::MisalignedCopyTable { length } => write!(
+                formatter,
+                "copy table de {length} bytes não é múltipla de 12"
+            ),
+            Self::CopyTableOutOfBounds { start, end, load_address, image_end } => write!(
+                formatter,
+                "copy table {start:#010X}..{end:#010X} fora da imagem ARM9 {load_address:#010X}..{image_end:#010X}"
+            ),
+            Self::TooManyCopySections { count, maximum } => write!(
+                formatter,
+                "copy table declara {count} seções; limite do parser é {maximum}"
+            ),
+            Self::AutoLoadDataOutOfBounds { address, load_address, image_end } => write!(
+                formatter,
+                "dados autoload em {address:#010X} fora da imagem ARM9 {load_address:#010X}..{image_end:#010X}"
+            ),
+            Self::SectionAddressOverflow { ram_address, initialized_size, bss_size } => write!(
+                formatter,
+                "seção ARM9 em {ram_address:#010X} com {initialized_size}+{bss_size} bytes excede u32"
+            ),
+            Self::SectionDataOutOfBounds { offset, size, image_length } => write!(
+                formatter,
+                "payload de seção ARM9 {offset:#X}..{:#X} excede imagem de {image_length:#X} bytes",
+                offset.saturating_add(*size)
+            ),
+            Self::AllocationFailed { count } => {
+                write!(formatter, "não foi possível reservar metadados para {count} seções ARM9")
+            }
+        }
+    }
+}
+
+impl Error for NdsArm9ModuleParamsError {}
+
+/// One 12-byte entry in the ARM9 copy/autoload table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NdsArm9CopySection {
+    /// Destination address in ARM9 memory.
+    pub ram_address: u32,
+    /// Number of initialized bytes copied from the ARM9 image.
+    pub initialized_size: u32,
+    /// Number of bytes to zero after the initialized payload.
+    pub bss_size: u32,
+    /// Offset of the initialized payload within the expanded ARM9 image.
+    pub payload_offset: usize,
+}
+
+impl NdsArm9CopySection {
+    /// Exclusive end of this section's RAM allocation, including BSS.
+    #[must_use]
+    pub fn ram_end(self) -> Option<u32> {
+        self.ram_address
+            .checked_add(self.initialized_size)?
+            .checked_add(self.bss_size)
+    }
+}
+
+/// Parsed Nitro module-parameter block and its ARM9 copy/autoload records.
+///
+/// The first three words identify the copy-table range and the payload start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NdsArm9ModuleParams {
+    module_params_address: u32,
+    auto_load_list_offset: u32,
+    auto_load_list_end: u32,
+    auto_load_start: u32,
+    static_bss_start: u32,
+    static_bss_end: u32,
+    compressed_static_end: u32,
+    sdk_version: u32,
+    nitro_code_be: u32,
+    nitro_code_le: u32,
+    sections: Vec<NdsArm9CopySection>,
+}
+
+impl NdsArm9ModuleParams {
+    /// Parses an already-expanded ARM9 program image.
+    ///
+    /// The header field at offset 0x70 gives the RAM address of a pointer word
+    /// immediately before the module-parameter block. If it is zero or invalid,
+    /// the parser searches for the Nitro marker in the first 0x8000 bytes.
+    /// The caller is responsible for code decompression before this call.
+    pub fn parse(
+        expanded_arm9: &[u8],
+        arm9_load_address: u32,
+        code_settings_pointer_address: u32,
+    ) -> Result<Self, NdsArm9ModuleParamsError> {
+        if expanded_arm9.is_empty() {
+            return Err(NdsArm9ModuleParamsError::EmptyImage);
+        }
+        let image_size = u32::try_from(expanded_arm9.len()).map_err(|_| {
+            NdsArm9ModuleParamsError::ImageAddressOverflow {
+                load_address: arm9_load_address,
+                image_size: expanded_arm9.len(),
+            }
+        })?;
+        let image_end = arm9_load_address.checked_add(image_size).ok_or(
+            NdsArm9ModuleParamsError::ImageAddressOverflow {
+                load_address: arm9_load_address,
+                image_size: expanded_arm9.len(),
+            },
+        )?;
+
+        let pointed_offset = resolve_code_settings_pointer(
+            expanded_arm9,
+            arm9_load_address,
+            code_settings_pointer_address,
+        );
+        let params_offset = match pointed_offset {
+            Some(offset) if has_nitro_marker(expanded_arm9, offset) => offset,
+            _ => find_nitro_marker(expanded_arm9)
+                .ok_or(NdsArm9ModuleParamsError::ModuleParamsNotFound)?,
+        };
+
+        let params_end = params_offset
+            .checked_add(NDS_ARM9_MODULE_PARAMS_SIZE)
+            .ok_or(NdsArm9ModuleParamsError::ModuleParamsTruncated {
+                offset: params_offset,
+                available: expanded_arm9.len().saturating_sub(params_offset),
+            })?;
+        if params_end > expanded_arm9.len() {
+            return Err(NdsArm9ModuleParamsError::ModuleParamsTruncated {
+                offset: params_offset,
+                available: expanded_arm9.len().saturating_sub(params_offset),
+            });
+        }
+
+        let mut words = [0_u32; 9];
+        for (index, word) in words.iter_mut().enumerate() {
+            *word = read_u32_le(expanded_arm9, params_offset + index * 4);
+        }
+        if words[7] != MODULE_MARKER_BE || words[8] != MODULE_MARKER_LE {
+            return Err(NdsArm9ModuleParamsError::InvalidModuleMarker {
+                offset: params_offset,
+                marker_be: words[7],
+                marker_le: words[8],
+            });
+        }
+
+        let [
+            auto_load_list_offset,
+            auto_load_list_end,
+            auto_load_start,
+            static_bss_start,
+            static_bss_end,
+            compressed_static_end,
+            sdk_version,
+            nitro_code_be,
+            nitro_code_le,
+        ] = words;
+
+        if (static_bss_start != 0 || static_bss_end != 0)
+            && (static_bss_start == 0 || static_bss_end < static_bss_start)
+        {
+            return Err(NdsArm9ModuleParamsError::InvalidStaticBssRange {
+                start: static_bss_start,
+                end: static_bss_end,
+            });
+        }
+
+        let sections = parse_copy_sections(
+            expanded_arm9,
+            arm9_load_address,
+            image_end,
+            auto_load_list_offset,
+            auto_load_list_end,
+            auto_load_start,
+        )?;
+        let module_params_address = arm9_load_address
+            .checked_add(u32::try_from(params_offset).map_err(|_| {
+                NdsArm9ModuleParamsError::ImageAddressOverflow {
+                    load_address: arm9_load_address,
+                    image_size: expanded_arm9.len(),
+                }
+            })?)
+            .ok_or(NdsArm9ModuleParamsError::ImageAddressOverflow {
+                load_address: arm9_load_address,
+                image_size: expanded_arm9.len(),
+            })?;
+
+        Ok(Self {
+            module_params_address,
+            auto_load_list_offset,
+            auto_load_list_end,
+            auto_load_start,
+            static_bss_start,
+            static_bss_end,
+            compressed_static_end,
+            sdk_version,
+            nitro_code_be,
+            nitro_code_le,
+            sections,
+        })
+    }
+
+    /// RAM address where the nine-word module-parameter structure was found.
+    #[must_use]
+    pub const fn module_params_address(&self) -> u32 {
+        self.module_params_address
+    }
+
+    /// RAM address of the first copy-table record.
+    #[must_use]
+    pub const fn auto_load_list_offset(&self) -> u32 {
+        self.auto_load_list_offset
+    }
+
+    /// Exclusive RAM address after the last copy-table record.
+    #[must_use]
+    pub const fn auto_load_list_end(&self) -> u32 {
+        self.auto_load_list_end
+    }
+
+    /// RAM address of the first byte of section payload data in the ARM9 image.
+    #[must_use]
+    pub const fn auto_load_start(&self) -> u32 {
+        self.auto_load_start
+    }
+
+    /// Start address of the static BSS region, or zero if absent.
+    #[must_use]
+    pub const fn static_bss_start(&self) -> u32 {
+        self.static_bss_start
+    }
+
+    /// Exclusive end of the static BSS region, or zero if absent.
+    #[must_use]
+    pub const fn static_bss_end(&self) -> u32 {
+        self.static_bss_end
+    }
+
+    /// End address of compressed static data, or zero for an uncompressed image.
+    #[must_use]
+    pub const fn compressed_static_end(&self) -> u32 {
+        self.compressed_static_end
+    }
+
+    /// NitroSDK version stamp from the module-parameter block.
+    #[must_use]
+    pub const fn sdk_version(&self) -> u32 {
+        self.sdk_version
+    }
+
+    /// First Nitro code marker word.
+    #[must_use]
+    pub const fn nitro_code_be(&self) -> u32 {
+        self.nitro_code_be
+    }
+
+    /// Second Nitro code marker word.
+    #[must_use]
+    pub const fn nitro_code_le(&self) -> u32 {
+        self.nitro_code_le
+    }
+
+    /// Copy/autoload table records in the order stored by the ARM9 image.
+    #[must_use]
+    pub fn sections(&self) -> &[NdsArm9CopySection] {
+        &self.sections
+    }
+
+    /// Static BSS address range when the module declares one.
+    #[must_use]
+    pub fn static_bss_range(&self) -> Option<Range<u32>> {
+        if self.static_bss_start == 0 && self.static_bss_end == 0 {
+            None
+        } else {
+            Some(self.static_bss_start..self.static_bss_end)
+        }
+    }
+
+    /// Highest exclusive RAM address in copy/autoload sections and static BSS.
+    ///
+    /// This is a measured high-watermark for resident ARM9 sections, not the
+    /// linker symbol SDK_MAIN_ARENA_LO. It excludes overlay tables and other
+    /// linker-inserted reservations.
+    #[must_use]
+    pub fn resident_sections_high_watermark(&self) -> Option<u32> {
+        let sections_end = self
+            .sections
+            .iter()
+            .filter_map(|section| section.ram_end())
+            .max()
+            .unwrap_or(0);
+        let high_watermark = sections_end.max(self.static_bss_end);
+        (high_watermark != 0).then_some(high_watermark)
+    }
+}
+
+fn resolve_code_settings_pointer(
+    image: &[u8],
+    load_address: u32,
+    pointer_address: u32,
+) -> Option<usize> {
+    if pointer_address == 0 {
+        return None;
+    }
+    let pointer_word_address = pointer_address.checked_sub(4)?;
+    let pointer_word_offset = pointer_word_address.checked_sub(load_address)?;
+    let pointer_word_offset = usize::try_from(pointer_word_offset).ok()?;
+    let pointer_word_end = pointer_word_offset.checked_add(4)?;
+    if pointer_word_end > image.len() {
+        return None;
+    }
+    let module_params_address = read_u32_le(image, pointer_word_offset);
+    let module_params_offset = module_params_address.checked_sub(load_address)?;
+    let module_params_offset = usize::try_from(module_params_offset).ok()?;
+    let module_params_end = module_params_offset.checked_add(NDS_ARM9_MODULE_PARAMS_SIZE)?;
+    if module_params_end > image.len() || !has_nitro_marker(image, module_params_offset) {
+        return None;
+    }
+    Some(module_params_offset)
+}
+
+fn find_nitro_marker(image: &[u8]) -> Option<usize> {
+    let search_end = image.len().min(SETTINGS_SEARCH_LIMIT);
+    if search_end < NDS_ARM9_MODULE_PARAMS_SIZE {
+        return None;
+    }
+    let last_candidate = search_end - NDS_ARM9_MODULE_PARAMS_SIZE;
+    (0..=last_candidate)
+        .step_by(4)
+        .find(|offset| has_nitro_marker(image, *offset))
+}
+
+fn has_nitro_marker(image: &[u8], offset: usize) -> bool {
+    let Some(marker_offset) = offset.checked_add(NDS_ARM9_MODULE_MARKER_OFFSET) else {
+        return false;
+    };
+    let Some(marker_end) = marker_offset.checked_add(8) else {
+        return false;
+    };
+    marker_end <= image.len()
+        && read_u32_le(image, marker_offset) == MODULE_MARKER_BE
+        && read_u32_le(image, marker_offset + 4) == MODULE_MARKER_LE
+}
+
+fn parse_copy_sections(
+    image: &[u8],
+    load_address: u32,
+    image_end: u32,
+    table_start: u32,
+    table_end: u32,
+    data_start: u32,
+) -> Result<Vec<NdsArm9CopySection>, NdsArm9ModuleParamsError> {
+    if table_start == 0 && table_end == 0 {
+        return Ok(Vec::new());
+    }
+    if table_start == 0 || table_end < table_start {
+        return Err(NdsArm9ModuleParamsError::InvalidCopyTableRange {
+            start: table_start,
+            end: table_end,
+        });
+    }
+    let table_length = table_end - table_start;
+    if !(table_length as usize).is_multiple_of(COPY_SECTION_SIZE) {
+        return Err(NdsArm9ModuleParamsError::MisalignedCopyTable {
+            length: table_length,
+        });
+    }
+    if table_start < load_address || table_end > image_end {
+        return Err(NdsArm9ModuleParamsError::CopyTableOutOfBounds {
+            start: table_start,
+            end: table_end,
+            load_address,
+            image_end,
+        });
+    }
+    if data_start < load_address || data_start > image_end {
+        return Err(NdsArm9ModuleParamsError::AutoLoadDataOutOfBounds {
+            address: data_start,
+            load_address,
+            image_end,
+        });
+    }
+
+    let count = usize::try_from(table_length / COPY_SECTION_SIZE as u32).unwrap_or(usize::MAX);
+    if count > MAX_NDS_ARM9_COPY_SECTIONS {
+        return Err(NdsArm9ModuleParamsError::TooManyCopySections {
+            count,
+            maximum: MAX_NDS_ARM9_COPY_SECTIONS,
+        });
+    }
+    let table_offset = usize::try_from(table_start - load_address).unwrap_or(usize::MAX);
+    let mut data_offset = usize::try_from(data_start - load_address).unwrap_or(usize::MAX);
+    let mut sections = Vec::new();
+    sections
+        .try_reserve_exact(count)
+        .map_err(|_| NdsArm9ModuleParamsError::AllocationFailed { count })?;
+
+    for index in 0..count {
+        let entry_offset = table_offset + index * COPY_SECTION_SIZE;
+        let ram_address = read_u32_le(image, entry_offset);
+        let initialized_size = read_u32_le(image, entry_offset + 4);
+        let bss_size = read_u32_le(image, entry_offset + 8);
+        ram_address
+            .checked_add(initialized_size)
+            .and_then(|end| end.checked_add(bss_size))
+            .ok_or(NdsArm9ModuleParamsError::SectionAddressOverflow {
+                ram_address,
+                initialized_size,
+                bss_size,
+            })?;
+        let payload_size = initialized_size as usize;
+        let payload_end = data_offset.checked_add(payload_size).ok_or(
+            NdsArm9ModuleParamsError::SectionDataOutOfBounds {
+                offset: data_offset,
+                size: payload_size,
+                image_length: image.len(),
+            },
+        )?;
+        if payload_end > image.len() {
+            return Err(NdsArm9ModuleParamsError::SectionDataOutOfBounds {
+                offset: data_offset,
+                size: payload_size,
+                image_length: image.len(),
+            });
+        }
+        sections.push(NdsArm9CopySection {
+            ram_address,
+            initialized_size,
+            bss_size,
+            payload_offset: data_offset,
+        });
+        data_offset = payload_end;
+    }
+
+    Ok(sections)
+}
+
+fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        MODULE_MARKER_BE, MODULE_MARKER_LE, NDS_ARM9_MODULE_PARAMS_SIZE, NdsArm9ModuleParams,
+        NdsArm9ModuleParamsError,
+    };
+
+    const LOAD_ADDRESS: u32 = 0x0200_0000;
+
+    fn make_module_image(pointer_address: u32) -> Vec<u8> {
+        let mut image = vec![0_u8; 0x400];
+        let params_offset = 0x100;
+        let copy_table_offset = 0x200;
+        let data_offset = 0x280;
+
+        if pointer_address != 0 {
+            let pointer_word_offset =
+                usize::try_from(pointer_address - LOAD_ADDRESS - 4).unwrap();
+            image[pointer_word_offset..pointer_word_offset + 4]
+                .copy_from_slice(&(LOAD_ADDRESS + params_offset as u32).to_le_bytes());
+        }
+
+        let words = [
+            LOAD_ADDRESS + copy_table_offset as u32,
+            LOAD_ADDRESS + (copy_table_offset + 12) as u32,
+            LOAD_ADDRESS + data_offset as u32,
+            LOAD_ADDRESS + 0x300,
+            LOAD_ADDRESS + 0x380,
+            0,
+            0x0200_0001,
+            MODULE_MARKER_BE,
+            MODULE_MARKER_LE,
+        ];
+        for (index, word) in words.into_iter().enumerate() {
+            let offset = params_offset + index * 4;
+            image[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
+        }
+        image[copy_table_offset..copy_table_offset + 4]
+            .copy_from_slice(&(LOAD_ADDRESS + 0x1000).to_le_bytes());
+        image[copy_table_offset + 4..copy_table_offset + 8]
+            .copy_from_slice(&0x20_u32.to_le_bytes());
+        image[copy_table_offset + 8..copy_table_offset + 12]
+            .copy_from_slice(&0x10_u32.to_le_bytes());
+        image[data_offset..data_offset + 0x20].copy_from_slice(&[0xA5; 0x20]);
+        image
+    }
+
+    #[test]
+    fn resolves_module_params_through_header_pointer_and_parses_sections() {
+        let pointer_address = LOAD_ADDRESS + 0x40;
+        let image = make_module_image(pointer_address);
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, pointer_address).unwrap();
+
+        assert_eq!(params.module_params_address(), LOAD_ADDRESS + 0x100);
+        assert_eq!(params.auto_load_list_offset(), LOAD_ADDRESS + 0x200);
+        assert_eq!(params.auto_load_list_end(), LOAD_ADDRESS + 0x20C);
+        assert_eq!(params.auto_load_start(), LOAD_ADDRESS + 0x280);
+        assert_eq!(
+            params.static_bss_range(),
+            Some((LOAD_ADDRESS + 0x300)..(LOAD_ADDRESS + 0x380))
+        );
+        assert_eq!(params.sdk_version(), 0x0200_0001);
+        assert_eq!(params.nitro_code_be(), MODULE_MARKER_BE);
+        assert_eq!(params.nitro_code_le(), MODULE_MARKER_LE);
+        assert_eq!(params.sections().len(), 1);
+        assert_eq!(params.sections()[0].ram_address, LOAD_ADDRESS + 0x1000);
+        assert_eq!(params.sections()[0].initialized_size, 0x20);
+        assert_eq!(params.sections()[0].bss_size, 0x10);
+        assert_eq!(params.sections()[0].payload_offset, 0x280);
+        assert_eq!(
+            params.sections()[0].ram_end(),
+            Some(LOAD_ADDRESS + 0x1030)
+        );
+        assert_eq!(
+            params.resident_sections_high_watermark(),
+            Some(LOAD_ADDRESS + 0x1030)
+        );
+        assert_eq!(NDS_ARM9_MODULE_PARAMS_SIZE, 0x24);
+    }
+
+    #[test]
+    fn falls_back_to_marker_when_header_pointer_is_absent_or_invalid() {
+        let mut image = make_module_image(0);
+        assert_eq!(
+            NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0)
+                .unwrap()
+                .module_params_address(),
+            LOAD_ADDRESS + 0x100
+        );
+
+        let invalid_pointer = LOAD_ADDRESS + 0x3FC;
+        image[0x3F8..0x3FC].copy_from_slice(&(LOAD_ADDRESS + 0x200).to_le_bytes());
+        assert_eq!(
+            NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, invalid_pointer)
+                .unwrap()
+                .module_params_address(),
+            LOAD_ADDRESS + 0x100
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_static_bss_order() {
+        let mut image = make_module_image(0);
+        image[0x10C..0x110].copy_from_slice(&(LOAD_ADDRESS + 0x380).to_le_bytes());
+        image[0x110..0x114].copy_from_slice(&(LOAD_ADDRESS + 0x300).to_le_bytes());
+        assert!(matches!(
+            NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0),
+            Err(NdsArm9ModuleParamsError::InvalidStaticBssRange { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_out_of_bounds_and_misaligned_copy_tables() {
+        let mut image = make_module_image(0);
+        image[0x100..0x104].copy_from_slice(&(LOAD_ADDRESS + 0x3F0).to_le_bytes());
+        image[0x104..0x108].copy_from_slice(&(LOAD_ADDRESS + 0x410).to_le_bytes());
+        assert!(matches!(
+            NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0),
+            Err(NdsArm9ModuleParamsError::CopyTableOutOfBounds { .. })
+        ));
+
+        let mut image = make_module_image(0);
+        image[0x100..0x104].copy_from_slice(&(LOAD_ADDRESS + 0x200).to_le_bytes());
+        image[0x104..0x108].copy_from_slice(&(LOAD_ADDRESS + 0x20D).to_le_bytes());
+        assert!(matches!(
+            NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0),
+            Err(NdsArm9ModuleParamsError::MisalignedCopyTable { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_section_ram_overflow_and_truncated_payload() {
+        let mut image = make_module_image(0);
+        image[0x200..0x204].copy_from_slice(&0xFFFF_FFF0_u32.to_le_bytes());
+        image[0x204..0x208].copy_from_slice(&0x20_u32.to_le_bytes());
+        image[0x208..0x20C].copy_from_slice(&0x10_u32.to_le_bytes());
+        assert!(matches!(
+            NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0),
+            Err(NdsArm9ModuleParamsError::SectionAddressOverflow { .. })
+        ));
+
+        let mut image = make_module_image(0);
+        image[0x10C..0x110].copy_from_slice(&(LOAD_ADDRESS + 0x3F0).to_le_bytes());
+        image[0x204..0x208].copy_from_slice(&0x20_u32.to_le_bytes());
+        assert!(matches!(
+            NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0),
+            Err(NdsArm9ModuleParamsError::SectionDataOutOfBounds { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_empty_image_and_missing_marker() {
+        assert_eq!(
+            NdsArm9ModuleParams::parse(&[], LOAD_ADDRESS, 0),
+            Err(NdsArm9ModuleParamsError::EmptyImage)
+        );
+        assert_eq!(
+            NdsArm9ModuleParams::parse(&[0; 0x100], LOAD_ADDRESS, 0),
+            Err(NdsArm9ModuleParamsError::ModuleParamsNotFound)
+        );
+    }
+}
