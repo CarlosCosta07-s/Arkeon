@@ -542,10 +542,7 @@ mod tests {
             assert_eq!(transport.receive_for_arm7().unwrap(), message);
         }
         assert!(transport.status().send_empty);
-        assert_eq!(
-            transport.receive_for_arm7(),
-            Err(PxiTransportError::Empty)
-        );
+        assert_eq!(transport.receive_for_arm7(), Err(PxiTransportError::Empty));
 
         transport.acknowledge_error();
         assert!(!transport.status().error);
