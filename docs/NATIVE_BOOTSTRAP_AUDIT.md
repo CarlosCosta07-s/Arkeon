@@ -452,7 +452,7 @@ O NitroSDK fixado confirma que `OS_Init` chama `OS_InitArena` antes de `PXI_Init
 
 O Arkeon agora exporta duas fases host: `OS_InitArena` torna Main acessível e mantém MainEx nula; `OS_InitArenaEx`, chamada posteriormente na ordem NitroSDK, só expõe MainEx se ela tiver sido habilitada antes da primeira fase e houver backing explícito. `OS_EnableMainExArena`/`OS_DisableMainExArena` rejeitam chamadas após a inicialização. A fixture C/Rust testa o perfil Platinum SDK_4M com MainEx desabilitada e o caminho genérico habilitado.
 
-O contrato continua parcial: o host ainda não configura ITCM, DTCM, Shared e WRAM Main, nem executa as duas chamadas de MPU/protection region de `OS_InitArenaEx`. PXI, lock, IRQ stack checker, exceções, MI, VAlarm, VRAM-exclusive e threads também não estão encadeados em uma implementação completa de `OS_Init`. Não foi criado um `OS_Init` falso para ocultar essas ausências.
+O contrato continua parcial: o host ainda não consulta `OS_GetConsoleType()` para reproduzir a guarda de tamanho físico de 4 MB antes de expor MainEx, não programa as duas regiões de proteção/MPU de `OS_InitArenaEx` e não configura ITCM, DTCM, Shared e WRAM Main. O teste genérico que habilita MainEx cobre somente enable/backing e não deve ser interpretado como prova da decisão de hardware Platinum. PXI, lock, IRQ stack checker, exceções, MI, VAlarm, VRAM-exclusive e threads também não estão encadeados em uma implementação completa de `OS_Init`. Não foi criado um `OS_Init` falso para ocultar essas ausências.
 
 ### 18.3 O que ainda bloqueia a execução dos callsites originais
 
