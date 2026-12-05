@@ -407,6 +407,33 @@ mod tests {
     }
 
     #[test]
+    fn allocation_respects_allowed_channel_mask_for_free_and_stolen_slots() {
+        let mut allocator = DsAudioChannelAllocator::new();
+        let first = handle(
+            allocator
+                .allocate_with_mask(request(1, 10), 1 << 5)
+                .unwrap(),
+        );
+        assert_eq!(first.channel(), 5);
+        assert_eq!(
+            allocator.allocate_with_mask(request(2, 9), 1 << 5).unwrap(),
+            DsAudioChannelAllocation::Rejected
+        );
+        let replacement = allocator
+            .allocate_with_mask(request(3, 11), 1 << 5)
+            .unwrap();
+        assert!(matches!(
+            replacement,
+            DsAudioChannelAllocation::Stolen {
+                previous_owner_id: 1,
+                ..
+            }
+        ));
+        assert_eq!(allocator.occupied_count(), 1);
+        assert_eq!(allocator.occupied_mask(), 1 << 5);
+    }
+
+    #[test]
     fn releases_all_channels_owned_by_one_player_only() {
         let mut allocator = DsAudioChannelAllocator::new();
         allocator.allocate(request(7, 10)).unwrap();
