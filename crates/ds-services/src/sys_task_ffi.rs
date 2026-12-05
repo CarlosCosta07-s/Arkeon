@@ -7,6 +7,12 @@
 use std::ffi::c_void;
 use std::mem::{align_of, size_of};
 use std::ptr;
+use std::sync::atomic::{AtomicPtr, Ordering};
+
+static MAIN_TASK_MANAGER: AtomicPtr<SysTaskManagerWire> = AtomicPtr::new(ptr::null_mut());
+static VBLANK_TASK_MANAGER: AtomicPtr<SysTaskManagerWire> = AtomicPtr::new(ptr::null_mut());
+static POST_VBLANK_TASK_MANAGER: AtomicPtr<SysTaskManagerWire> = AtomicPtr::new(ptr::null_mut());
+static PRINT_TASK_MANAGER: AtomicPtr<SysTaskManagerWire> = AtomicPtr::new(ptr::null_mut());
 
 /// Assinatura C original de SysTaskFunc.
 pub type SysTaskFunc = extern "C" fn(*mut SysTaskWire, *mut c_void);
@@ -427,6 +433,111 @@ pub unsafe extern "C" fn SysTask_GetPriority(task: *mut SysTaskWire) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn SysTask_Done(task: *mut SysTaskWire) {
     unsafe { SysTask_Delete(task) };
+}
+
+/// Liga os quatro managers globais usados pelos wrappers SysTask_* de Platinum.
+///
+/// Esta ponte é chamada pela futura inicialização de System/gSystem depois que
+/// os quatro blocos contíguos foram alocados e inicializados.
+///
+/// # Safety
+///
+/// Cada ponteiro deve identificar um SysTaskManagerWire válido, inicializado,
+/// exclusivo para o fluxo de execução do jogo e mantido vivo até
+/// Arkeon_UnbindSysTaskManagers. Não desaloque nem reinicialize os managers
+/// enquanto qualquer wrapper SysTask_* puder ser chamado.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_BindSysTaskManagers(
+    main: *mut SysTaskManagerWire,
+    vblank: *mut SysTaskManagerWire,
+    post_vblank: *mut SysTaskManagerWire,
+    print: *mut SysTaskManagerWire,
+) -> i32 {
+    if main.is_null() || vblank.is_null() || post_vblank.is_null() || print.is_null() {
+        return 0;
+    }
+    MAIN_TASK_MANAGER.store(main, Ordering::Release);
+    VBLANK_TASK_MANAGER.store(vblank, Ordering::Release);
+    POST_VBLANK_TASK_MANAGER.store(post_vblank, Ordering::Release);
+    PRINT_TASK_MANAGER.store(print, Ordering::Release);
+    1
+}
+
+/// Desliga os wrappers globais antes de destruir os quatro managers.
+///
+/// Não aguarda chamadas já em curso; o proprietário deve garantir que o
+/// NitroMain e as interrupções estão suspensos antes de chamar esta função.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn Arkeon_UnbindSysTaskManagers() {
+    MAIN_TASK_MANAGER.store(ptr::null_mut(), Ordering::Release);
+    VBLANK_TASK_MANAGER.store(ptr::null_mut(), Ordering::Release);
+    POST_VBLANK_TASK_MANAGER.store(ptr::null_mut(), Ordering::Release);
+    PRINT_TASK_MANAGER.store(ptr::null_mut(), Ordering::Release);
+}
+
+/// Adiciona uma tarefa ao manager principal (SysTask_Start).
+///
+/// Retorna NULL quando os managers ainda não foram vinculados ou quando não
+/// há slots livres.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn SysTask_Start(
+    callback: Option<SysTaskFunc>,
+    parameter: *mut c_void,
+    priority: u32,
+) -> *mut SysTaskWire {
+    let manager = MAIN_TASK_MANAGER.load(Ordering::Acquire);
+    if manager.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe { SysTaskManager_AddTask(manager, callback, parameter, priority) }
+}
+
+/// Adiciona uma tarefa ao manager executado no handler VBlank.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn SysTask_ExecuteOnVBlank(
+    callback: Option<SysTaskFunc>,
+    parameter: *mut c_void,
+    priority: u32,
+) -> *mut SysTaskWire {
+    let manager = VBLANK_TASK_MANAGER.load(Ordering::Acquire);
+    if manager.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe { SysTaskManager_AddTask(manager, callback, parameter, priority) }
+}
+
+/// Adiciona uma tarefa à fila de impressão de Platinum.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn SysTask_CreateOnPrintQueue(
+    callback: Option<SysTaskFunc>,
+    parameter: *mut c_void,
+    priority: u32,
+) -> *mut SysTaskWire {
+    let manager = PRINT_TASK_MANAGER.load(Ordering::Acquire);
+    if manager.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe { SysTaskManager_AddTask(manager, callback, parameter, priority) }
+}
+
+/// Adiciona uma tarefa executada depois que NitroMain retorna de VBlank.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn SysTask_ExecuteAfterVBlank(
+    callback: Option<SysTaskFunc>,
+    parameter: *mut c_void,
+    priority: u32,
+) -> *mut SysTaskWire {
+    let manager = POST_VBLANK_TASK_MANAGER.load(Ordering::Acquire);
+    if manager.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe { SysTaskManager_AddTask(manager, callback, parameter, priority) }
 }
 
 unsafe fn initialize_task(

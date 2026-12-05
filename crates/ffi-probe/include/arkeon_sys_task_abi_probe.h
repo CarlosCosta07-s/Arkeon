@@ -35,6 +35,16 @@ struct SysTaskManager {
     SysTask *nextTask;
 };
 
+int32_t Arkeon_BindSysTaskManagers(SysTaskManager *main,
+                                   SysTaskManager *vblank,
+                                   SysTaskManager *postVBlank,
+                                   SysTaskManager *print);
+void Arkeon_UnbindSysTaskManagers(void);
+SysTask *SysTask_Start(SysTaskFunc callback, void *param, uint32_t priority);
+SysTask *SysTask_ExecuteOnVBlank(SysTaskFunc callback, void *param, uint32_t priority);
+SysTask *SysTask_CreateOnPrintQueue(SysTaskFunc callback, void *param, uint32_t priority);
+SysTask *SysTask_ExecuteAfterVBlank(SysTaskFunc callback, void *param, uint32_t priority);
+
 uint32_t SysTaskManager_GetRequiredSize(uint32_t maxTasks);
 SysTaskManager *SysTaskManager_Init(uint32_t maxTasks, void *memory);
 void SysTaskManager_InternalInit(SysTaskManager *manager);

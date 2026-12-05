@@ -80,6 +80,81 @@ static void delete_next_task(SysTask *task, void *param)
     g_delete_target = NULL;
 }
 
+static int32_t g_global_events[8];
+static size_t g_global_event_count;
+
+static void log_global(SysTask *task, void *param)
+{
+    (void)task;
+    if (g_global_event_count < sizeof(g_global_events) / sizeof(g_global_events[0])) {
+        g_global_events[g_global_event_count++] = (int32_t)(intptr_t)param;
+    }
+}
+
+static int32_t probe_global_task_wrappers(void)
+{
+    const uint32_t capacities[4] = { 4, 4, 4, 4 };
+    void *blocks[4] = { NULL, NULL, NULL, NULL };
+    SysTaskManager *managers[4] = { NULL, NULL, NULL, NULL };
+    for (size_t i = 0; i < 4; i++) {
+        uint32_t required = SysTaskManager_GetRequiredSize(capacities[i]);
+        blocks[i] = malloc(required);
+        if (blocks[i] == NULL || required == 0) {
+            for (size_t j = 0; j < 4; j++) free(blocks[j]);
+            return -20;
+        }
+        managers[i] = SysTaskManager_Init(capacities[i], blocks[i]);
+        if (managers[i] == NULL) {
+            for (size_t j = 0; j < 4; j++) free(blocks[j]);
+            return -21;
+        }
+    }
+
+    if (!Arkeon_BindSysTaskManagers(managers[0], managers[1],
+                                   managers[2], managers[3])) {
+        for (size_t i = 0; i < 4; i++) free(blocks[i]);
+        return -22;
+    }
+
+    SysTask *main_task = SysTask_Start(log_global, (void *)(intptr_t)1, 1);
+    SysTask *vblank_task = SysTask_ExecuteOnVBlank(log_global, (void *)(intptr_t)2, 1);
+    SysTask *post_task = SysTask_ExecuteAfterVBlank(log_global, (void *)(intptr_t)3, 1);
+    SysTask *print_task = SysTask_CreateOnPrintQueue(log_global, (void *)(intptr_t)4, 1);
+
+    if (main_task == NULL || vblank_task == NULL || post_task == NULL ||
+        print_task == NULL ||
+        main_task->manager != managers[0] ||
+        vblank_task->manager != managers[1] ||
+        post_task->manager != managers[2] ||
+        print_task->manager != managers[3]) {
+        Arkeon_UnbindSysTaskManagers();
+        for (size_t i = 0; i < 4; i++) free(blocks[i]);
+        return -23;
+    }
+
+    g_global_event_count = 0;
+    SysTaskManager_ExecuteTasks(managers[0]);
+    SysTaskManager_ExecuteTasks(managers[1]);
+    SysTaskManager_ExecuteTasks(managers[2]);
+    SysTaskManager_ExecuteTasks(managers[3]);
+
+    if (g_global_event_count != 4 || g_global_events[0] != 1 ||
+        g_global_events[1] != 2 || g_global_events[2] != 3 ||
+        g_global_events[3] != 4) {
+        Arkeon_UnbindSysTaskManagers();
+        for (size_t i = 0; i < 4; i++) free(blocks[i]);
+        return -24;
+    }
+
+    SysTask_Done(main_task);
+    SysTask_Done(vblank_task);
+    SysTask_Done(post_task);
+    SysTask_Done(print_task);
+    Arkeon_UnbindSysTaskManagers();
+    for (size_t i = 0; i < 4; i++) free(blocks[i]);
+    return 0;
+}
+
 int32_t arkeon_sys_task_abi_probe_behavior(void)
 {
     const uint32_t capacity = 4;
@@ -170,5 +245,5 @@ int32_t arkeon_sys_task_abi_probe_behavior(void)
     }
 
     free(memory);
-    return 0;
+    return probe_global_task_wrappers();
 }
