@@ -417,12 +417,7 @@ mod tests {
 
     #[test]
     fn tick_and_frame_conversion_round_trip_across_tempo_changes() {
-        let timeline = run(&[
-            0x3C, 0x64, 0x30,
-            0xE1, 0xF0, 0x00,
-            0x3E, 0x64, 0x30,
-            0xFF,
-        ]);
+        let timeline = run(&[0x3C, 0x64, 0x30, 0xE1, 0xF0, 0x00, 0x3E, 0x64, 0x30, 0xFF]);
         let frames = SseqFrameTimeline::new(&timeline, 32_768).expect("tempo válido");
 
         assert_eq!(frames.frame_at_tick(48).unwrap(), 16_384);
