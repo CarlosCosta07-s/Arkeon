@@ -9,7 +9,7 @@ O Arkeon deve manter duas camadas distintas:
 1. **Engine de áudio host**: decodificação SDAT/SSEQ/SBNK/SWAR/SWAV, criação de vozes PCM/PSG, mixer estéreo e renderização em blocos. É útil para testes determinísticos, diagnóstico e reprodução independente.
 2. **Serviço de áudio compatível com o jogo**: superfície de chamadas NitroSDK/SND usada pelo código original de Pokémon Platinum, estado de players/trilhas/canais, comandos, prioridades, envelopes e integração com o dispositivo host.
 
-A primeira camada não substitui a segunda. Uma sequência SSEQ reproduzida por uma fixture sintética não prova que as chamadas de som feitas por Platinum funcionam. O preparador de sequência agora liga os parsers e o player host até uma sessão de saída, mas ainda não é chamado pelos callsites de Platinum nem fornece um driver Nitro/NNS.
+A primeira camada não substitui a segunda. Uma sequência SSEQ reproduzida por uma fixture sintética não prova que as chamadas de som feitas por Platinum funcionam. O engine host agora coordena várias sequências, canais físicos globais e controles reais do mixer, mas ainda não recebe as chamadas de som dos callsites de Platinum nem fornece um driver Nitro/NNS.
 
 O modelo do port continua nativo: não executar instruções ARM9/ARM7, não criar uma VM e não introduzir um emulador. As chamadas C do jogo devem alcançar serviços hospedeiros próprios por ABI compatível e contratos explícitos.
 
@@ -31,12 +31,16 @@ A revisão do Arkeon em `main`, commit `025e3de22f0d041807bedf88fb73adc3466ae7c5
 - Decodificação PCM8, PCM16 e IMA-ADPCM.
 - Resolução SEQ → BANK → SBNK → WAVEARC → SWAR/SWAV para fontes PCM e identificação de instrumentos PSG.
 - Linha do tempo SSEQ com trilhas, chamadas, loops, variáveis, comparações e prefixos A0/A1/A2.
-- Player host headless com vozes PCM/PSG, envelope host, mixer estéreo e reserva de 16 slots físicos por sequência.
-- Adaptador de saída `AudioOutputSession`, que converte o PCM estéreo para float normalizado em blocos limitados sem alocar no callback.
-- Preparador `arkeon_engine::audio_sequence::prepare_sdat_sequence`: recebe bytes SDAT mantidos pelo chamador, resolve INFO SEQ/FAT/SSEQ, executa a linha do tempo, converte ticks para frames, resolve BANK/SBNK/WAVEARC/SWAR/SWAV e devolve uma sessão pronta para renderização.
+- Player host isolado com vozes PCM/PSG, envelope host e mixer estéreo.
+- `SdatAudioEngine`: até 32 instâncias, owners exclusivos monotônicos, pool global de 32 trilhas e alocador global de 16 canais físicos.
+- Registro gerenciado reserva automaticamente as trilhas SSEQ; o fim natural e a parada explícita liberam trilhas e canais.
+- Note-ons consultam o alocador global; roubos interrompem o handle anterior no mixer proprietário antes do segmento seguinte.
+- Controles de pausa, volume, prioridade, máscara de canais e mute Off/NoStop/Release/Stop alteram o mixer e as reservas ativas.
+- `AudioEngineOutputSession` converte PCM para float normalizado e sincroniza `PlatinumAudioService` com os controles efetivos do engine.
+- `prepare_sdat_sequence_managed` e `prepare_sdat_sequence_into_output` fazem o pipeline SDAT registrar a sequência no engine.
 - Testes sintéticos; não usam dados extraídos de Platinum.
 
-Limites conhecidos: Tie, portamento, modulação e sweep ainda não estão executados integralmente; seleção MIDI de bancos não zero, SSAR/STRM e política completa de prioridade/roubo de canal permanecem pendentes. O player não recebe as chamadas SND reais do jogo e não entrega áudio a um dispositivo.
+Limites conhecidos: Tie, portamento, modulação e sweep ainda não estão executados integralmente; seleção MIDI de bancos não zero, SSAR/STRM e semântica completa do driver permanecem pendentes. O alocador ainda não prioriza canais em release nem implementa skip/locks; a política numérica deve ser validada contra Platinum. O engine host ainda não recebe as chamadas SND reais do jogo e não entrega áudio a um dispositivo de plataforma comprovado.
 
 ## 4. Sequência de implementação
 
@@ -92,9 +96,19 @@ Limites conhecidos: Tie, portamento, modulação e sweep ainda não estão execu
 
 ## 4.1. Encerramento de recursos por instância
 
-O método `SdatAudioRuntime::release_sequence_owner` combina a liberação dos canais físicos registrados e das trilhas SSEQ reservadas para o mesmo owner. A operação devolve um array fixo com os handles das vozes que ainda precisam ser interrompidas no mixer do player correspondente, além das quantidades de vozes e trilhas liberadas.
+O método de baixo nível `SdatAudioRuntime::release_sequence_owner` combina a liberação dos canais físicos registrados e das trilhas SSEQ de um owner, devolvendo os handles de voz que o chamador deve interromper nos mixers correspondentes.
 
-O owner deve identificar uma instância exclusiva de sequência, não apenas o número reutilizável de um player. O método não interrompe mixers por conta própria e não deve ser chamado dentro do callback: o chamador deve consumir os handles retornados, interromper as vozes nos mixers corretos e só então descartar a sessão. Isso prepara um encerramento consistente, mas ainda não liga automaticamente `SdatSequencePlayer` ao runtime compartilhado.
+O engine gerenciado agora executa esse ciclo automaticamente: cada instância recebe um owner exclusivo, registra sua máscara de trilhas no momento da preparação e libera canais/trilhas ao parar ou terminar naturalmente. No caso de roubo, a voz antiga é removida do mixer do owner anterior antes de renderizar o próximo segmento.
+
+## 4.2. Engine compartilhado e controles
+
+O `SdatAudioEngine` mantém 32 slots de sequência e um único `SdatAudioRuntime`. A identidade do owner é monotônica e independente de `sequence_id` e `player_no`, permitindo reiniciar o mesmo índice sem reutilizar a propriedade anterior.
+
+A renderização é segmentada no próximo evento de qualquer sequência ativa. Todos os note-ons do mesmo segmento são arbitrados antes de a mistura do segmento ocorrer. Em caso de roubo, o engine encontra a instância anterior e interrompe a voz por handle no mixer correto. A máscara de canais do player limita tanto a alocação livre quanto os candidatos a roubo.
+
+`SdatPlayerControlState` é aplicado ao player e às vozes existentes. Pausa congela o clock e o mixer; volume recalcula o ganho das vozes ativas; prioridade atualiza reservas globais; NoStop silencia sem interromper; Release envia key-off e impede novos note-ons selecionados; Stop remove imediatamente as vozes selecionadas. O adaptador `AudioEngineOutputSession::sync_player_controls` importa o estado atual de `PlatinumAudioService`.
+
+O callback não executa parsing nem registra sequências. A criação de sequência, a reserva de trilhas e a sincronização de controles pertencem à preparação/controle fora do callback. Ainda falta a validação de tempo real em dispositivos Windows/Linux/Android e a integração com o dispatcher de chamadas reais de Platinum.
 
 ## 5. Matriz de testes obrigatória
 
