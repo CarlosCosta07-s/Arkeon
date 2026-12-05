@@ -562,6 +562,24 @@ impl OsArenaManager {
         Ok(())
     }
 
+    /// Returns the stable base pointer of a registered arena.
+    ///
+    /// The backing allocation does not move while the arena exists. The
+    /// returned pointer must not be dereferenced after this manager removes
+    /// the arena or is dropped; callers that expose it to C must keep this
+    /// manager alive and serialize all access to the region.
+    pub(crate) fn base_pointer(&self, arena: OsArenaId) -> Result<*mut u8, OsArenaError> {
+        let arena = self
+            .arenas
+            .get(&arena)
+            .ok_or(OsArenaError::UnknownArena(arena))?;
+        let mut storage = arena
+            .storage
+            .lock()
+            .map_err(|_| OsArenaError::BackingStoragePoisoned)?;
+        Ok(storage.as_mut_slice().as_mut_ptr())
+    }
+
     /// Returns whether the selected arena is registered.
     #[must_use]
     pub fn contains_arena(&self, arena: OsArenaId) -> bool {
