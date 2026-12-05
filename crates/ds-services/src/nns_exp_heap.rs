@@ -82,8 +82,7 @@ struct NnsExpMemBlockHead {
     next: *mut NnsExpMemBlockHead,
 }
 
-type NnsFndAllocatorAllocFn =
-    unsafe extern "C" fn(*mut NnsFndAllocatorWire, u32) -> *mut c_void;
+type NnsFndAllocatorAllocFn = unsafe extern "C" fn(*mut NnsFndAllocatorWire, u32) -> *mut c_void;
 type NnsFndAllocatorFreeFn = unsafe extern "C" fn(*mut NnsFndAllocatorWire, *mut c_void);
 
 #[repr(C)]
@@ -1250,7 +1249,6 @@ pub unsafe extern "C" fn NNS_FndCheckForMBlockExpHeap(
     }
 }
 
-
 unsafe extern "C" fn allocator_alloc_for_exp_heap(
     allocator: *mut NnsFndAllocatorWire,
     size: u32,
@@ -1276,11 +1274,10 @@ unsafe extern "C" fn allocator_free_for_exp_heap(
     unsafe { NNS_FndFreeToExpHeap(heap, memory) };
 }
 
-static NNS_FND_EXP_HEAP_ALLOCATOR_FUNCTIONS: NnsFndAllocatorFuncWire =
-    NnsFndAllocatorFuncWire {
-        alloc: Some(allocator_alloc_for_exp_heap),
-        free: Some(allocator_free_for_exp_heap),
-    };
+static NNS_FND_EXP_HEAP_ALLOCATOR_FUNCTIONS: NnsFndAllocatorFuncWire = NnsFndAllocatorFuncWire {
+    alloc: Some(allocator_alloc_for_exp_heap),
+    free: Some(allocator_free_for_exp_heap),
+};
 
 /// Initializes the public NNS allocator adapter for a registered ExpHeap.
 ///
@@ -1345,10 +1342,7 @@ pub unsafe extern "C" fn NNS_FndAllocFromAllocator(
 /// `memory` must be a live allocation returned by that adapter.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn NNS_FndFreeToAllocator(
-    allocator: *mut c_void,
-    memory: *mut c_void,
-) {
+pub unsafe extern "C" fn NNS_FndFreeToAllocator(allocator: *mut c_void, memory: *mut c_void) {
     if allocator.is_null() || memory.is_null() {
         record_invalid_call();
         return;
@@ -1426,8 +1420,7 @@ mod tests {
 
     use super::{
         Arkeon_NnsExpHeapLayout, NnsExpBlockList, NnsExpHeapHead, NnsExpMemBlockHead,
-        NnsFndHeapHead, NnsFndLink, NnsFndList, NnsFndAllocatorFuncWire,
-        NnsFndAllocatorWire,
+        NnsFndAllocatorFuncWire, NnsFndAllocatorWire, NnsFndHeapHead, NnsFndLink, NnsFndList,
     };
 
     #[test]
