@@ -18,9 +18,12 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 const HEAP_SIGNATURE: u32 = u32::from_be_bytes(*b"EXPH");
 const FREE_BLOCK_SIGNATURE: u16 = u16::from_be_bytes(*b"FR");
 const USED_BLOCK_SIGNATURE: u16 = u16::from_be_bytes(*b"UD");
+/// Alignment accepted by the original DS API.
 const MIN_ALIGNMENT: usize = 4;
 const MAX_ALIGNMENT: usize = 32;
-const MIN_FREE_BLOCK_SIZE: usize = 4;
+/// Native pointer alignment required by host-side intrusive list headers.
+const HOST_BLOCK_ALIGNMENT: usize = align_of::<usize>().max(MIN_ALIGNMENT);
+const MIN_FREE_BLOCK_SIZE: usize = HOST_BLOCK_ALIGNMENT;
 const HEAP_OPT_CLEAR: u32 = 1;
 const ALLOC_MODE_FIRST: u16 = 0;
 const ALLOC_MODE_NEAR: u16 = 1;
@@ -347,8 +350,12 @@ unsafe fn allocate_from_heap(
         return ptr::null_mut();
     }
 
+    // The DS API accepts 4-byte alignment, but native host pointers may need
+    // 8-byte alignment. Round the physical block size and payload boundary up
+    // to the host ABI minimum so every intrusive header remains well aligned.
+    let effective_alignment = absolute_alignment.max(HOST_BLOCK_ALIGNMENT);
     let payload_size = (requested_size as usize).max(1);
-    let Some(payload_size) = align_up(payload_size, MIN_ALIGNMENT) else {
+    let Some(payload_size) = align_up(payload_size, HOST_BLOCK_ALIGNMENT) else {
         return ptr::null_mut();
     };
     let Ok(payload_size_u32) = u32::try_from(payload_size) else {
@@ -379,9 +386,9 @@ unsafe fn allocate_from_heap(
         let candidate = if from_rear {
             free_end
                 .checked_sub(payload_size)
-                .map(|address| align_down(address, absolute_alignment))
+                .map(|address| align_down(address, effective_alignment))
         } else {
-            align_up(free_mem, absolute_alignment)
+            align_up(free_mem, effective_alignment)
         };
         if let Some(mem) = candidate {
             let fits = mem >= free_mem
@@ -568,16 +575,16 @@ pub unsafe extern "C" fn NNS_FndCreateExpHeapEx(
         record_invalid_call();
         return ptr::null_mut();
     };
-    let base_alignment = align_of::<NnsFndHeapHead>().max(MIN_ALIGNMENT);
+    let base_alignment = align_of::<NnsFndHeapHead>().max(HOST_BLOCK_ALIGNMENT);
     let Some(start) = align_up(raw_start, base_alignment) else {
         record_invalid_call();
         return ptr::null_mut();
     };
-    let end = align_down(raw_end, MIN_ALIGNMENT);
+    let end = align_down(raw_end, HOST_BLOCK_ALIGNMENT);
     let overhead = size_of::<NnsFndHeapHead>()
         .checked_add(size_of::<NnsExpHeapHead>())
         .and_then(|bytes| bytes.checked_add(size_of::<NnsExpMemBlockHead>()))
-        .and_then(|bytes| bytes.checked_add(MIN_ALIGNMENT));
+        .and_then(|bytes| bytes.checked_add(HOST_BLOCK_ALIGNMENT));
     let Some(overhead) = overhead else {
         record_invalid_call();
         return ptr::null_mut();
@@ -786,6 +793,7 @@ pub unsafe extern "C" fn NNS_FndGetAllocatableSizeForExpHeapEx(
         record_invalid_call();
         return 0;
     };
+    let effective_alignment = absolute_alignment.max(HOST_BLOCK_ALIGNMENT);
     let exp = unsafe { exp_head(heap as usize) };
     let mut current = unsafe { (*exp).free_list.head };
     let mut max_size = 0_usize;
@@ -795,9 +803,11 @@ pub unsafe extern "C" fn NNS_FndGetAllocatableSizeForExpHeapEx(
         let Some(free_end) = (unsafe { block_end(current) }) else {
             return 0;
         };
-        if let Some(aligned) = align_up(free_mem, absolute_alignment) {
+        if let Some(aligned) = align_up(free_mem, effective_alignment) {
             if aligned < free_end {
-                max_size = max_size.max(free_end - aligned);
+                let available = free_end - aligned;
+                let allocatable = available & !(HOST_BLOCK_ALIGNMENT - 1);
+                max_size = max_size.max(allocatable);
             }
         }
         current = unsafe { (*current).next };
@@ -830,7 +840,7 @@ pub unsafe extern "C" fn NNS_FndResizeForMBlockExpHeap(
         record_invalid_call();
         return 0;
     };
-    let Some(requested) = align_up((new_size as usize).max(1), MIN_ALIGNMENT) else {
+    let Some(requested) = align_up((new_size as usize).max(1), HOST_BLOCK_ALIGNMENT) else {
         return 0;
     };
     let Ok(requested_u32) = u32::try_from(requested) else {
