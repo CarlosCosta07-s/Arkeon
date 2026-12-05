@@ -56,9 +56,9 @@ pub use module_params::{
     MAX_NDS_ARM9_COPY_SECTIONS, NDS_ARM9_MODULE_MARKER_OFFSET, NDS_ARM9_MODULE_PARAMS_SIZE,
     NdsArm9CopySection, NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParams,
     NdsArm9ModuleParamsError, NdsArm9ResidentRange, NdsArm9ResidentRangeSource,
-    PLATINUM_MAIN_ARENA_ALIGNMENT, PLATINUM_RETAIL_MAIN_RAM_END,
-    PLATINUM_RETAIL_MAIN_RAM_SIZE, PLATINUM_RETAIL_MAIN_RAM_START,
-    PlatinumRetailMainArenaLayout,
+    PLATINUM_MAIN_ARENA_ALIGNMENT, PLATINUM_SDK_TS_MAIN_RAM_END,
+    PLATINUM_SDK_TS_MAIN_RAM_SIZE, PLATINUM_SDK_TS_MAIN_RAM_START,
+    PlatinumSdkTsMainArenaLayout,
 };
 pub use narc::{NarcArchive, NarcError, NarcPackError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
