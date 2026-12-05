@@ -270,7 +270,7 @@ impl OsLockWord {
     /// Whether the ARM7 side can observe the ARM9 system lock acquisition.
     #[must_use]
     pub fn arm7_can_finish_init(&self) -> bool {
-        self.owner_id.load(Ordering::Acquire) == u16::from(OS_MAINP_SYSTEM_LOCK_ID)
+        self.owner_id.load(Ordering::Acquire) == OS_MAINP_SYSTEM_LOCK_ID
     }
 }
 
