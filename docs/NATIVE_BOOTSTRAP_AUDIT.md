@@ -401,7 +401,7 @@ As evidências fixam os limites da região Main:
 - Logo, **Main Arena HI = `0x023E0000`** para o build Platinum fixado.
 - `platinum.us/main.lsf.in` começa o módulo estático em `0x02000000`. O template `specfiles/ARM9-TS.lcf.template` posiciona `arena.MAIN` após a imagem estática e todos os overlays residentes em MAIN, alinha `SDK_SECTION_ARENA_START` a 32 bytes e define `SDK_MAIN_ARENA_LO = SDK_SECTION_ARENA_START`.
 
-O limite inferior numérico depende do resultado efetivo do linker: o arquivo `main.lcf` é gerado no build e o valor final de `SDK_MAIN_ARENA_LO` precisa ser extraído do mapa/símbolos desse build. Não se deve substituir esse valor por um endereço presumido, pelo endereço de carga do cabeçalho NDS ou por um endereço do Eidos.
+O layout retail agora pode ser reconstruído pelo `PlatinumSdkTsMainArenaLayout::measure`, que aplica a janela SDK_TS e a regra `SDK_SECTION_ARENA_START` aos module params ARM9 e a todos os overlays ARM9 validados. `NitroFs::measure_platinum_main_arena` obtém esses metadados diretamente da imagem selecionada. A base `0x02100000` continua sendo apenas uma entrada sintética de teste.
 
 A configuração `SDK_4M` também desabilita MainEx no NitroSDK (`OSi_MainExArenaEnabled = FALSE`). Portanto, MainEx não pode ser tratado como memória extra disponível para este perfil Platinum.
 
@@ -411,7 +411,7 @@ A configuração `SDK_4M` também desabilita MainEx no NitroSDK (`OSi_MainExAren
 |---|---|
 | Auditoria dos heaps raiz e ordem | Confirmada na fonte Platinum fixada |
 | Limite inferior de memória conhecido | Calculado por `PlatinumMainArenaBudget` |
-| Limites da Main Arena | High fixado em `0x023E0000`; low definido por `SDK_MAIN_ARENA_LO`, cujo valor numérico precisa ser extraído do link map gerado |
+| Limites da Main Arena | High fixado em `0x023E0000`; low reconstruído por `PlatinumSdkTsMainArenaLayout` a partir do módulo ARM9 e da tabela completa de overlays residentes |
 | Validação de capacidade/alinhamento | Bounds, high, low/alinhamento e orçamento mínimo são validados; fixture C/Rust executa as reservas em backing host |
 | `OS_InitArena` | Configuração Main por símbolo do linker e inicialização do cursor testadas; demais arenas/serviços do SDK ainda ausentes |
 | `Heap_InitSystem` | Fixture C/Rust reserva preSize, metadados e quatro backings; ainda não cria os quatro NNS ExpHeaps nem handles válidos |
@@ -420,7 +420,7 @@ A configuração `SDK_4M` também desabilita MainEx no NitroSDK (`OSi_MainExAren
 
 ### 17.4 Próximo bloqueio concreto
 
-Para concluir a integração real, o projeto precisa capturar o valor de `SDK_MAIN_ARENA_LO` no mapa ARM9 gerado pelo build Platinum e implementar o serviço OS/NNS de criação de ExpHeap com handles C compatíveis. Só então os callsites originais de `InitSystem` podem consumir a mesma arena e criar os quatro managers sem uma segunda alocação paralela.
+Para concluir a integração real, o caminho de boot precisa chamar a preparação baseada em `NitroFs::measure_platinum_main_arena` antes de `OS_InitArena`, e depois conectar a sequência original de `InitSystem` à implementação C/Rust de heap e aos quatro managers. O low calculado deve permanecer rastreável aos module params e overlays da imagem selecionada.
 
 A implementação não deve transformar `OS_InitArena` em um alias enganoso de `OS_Init`, nem escrever handles host em slots de ponteiro NNS. O teste ponta a ponta deverá chamar o caminho C original e verificar os quatro campos de `System`, o consumo real da Main Arena, o alinhamento de cada bloco e a falha limpa quando a capacidade for insuficiente.
 
@@ -438,13 +438,13 @@ Os testes do C ABI dos SysTaskManagers e do layout C/Rust do bloco Heap_InitSyst
 
 Foi adicionado `PlatinumArm9MainArenaBounds`, que valida:
 
-- `low` recebido do símbolo `SDK_MAIN_ARENA_LO`;
+- `low` reconstruído pelo layout Platinum SDK_TS a partir dos module params ARM9 e overlays residentes;
 - `high` exatamente igual a `0x023E0000`;
 - `low` dentro da região ARM9 Main e alinhado a 32 bytes;
 - capacidade positiva;
 - capacidade suficiente para o pior `preSize` possível (256 bytes), metadados, heaps raiz e quatro SysTaskManagers na ABI host.
 
-A nova ABI `Arkeon_ConfigurePlatinumMainArena` recebe o low/high resolvido pelo loader, verifica o contrato e configura o backing Main antes de `OS_InitArena`. Ela não adivinha o low: exige o valor do link map. O teste exercita configuração, inicialização da arena, alocação e rejeição de high/alinhamento inválidos.
+A ABI `Arkeon_ConfigurePlatinumMainArena` recebe o low/high calculado pelo preparador do cartucho, verifica o contrato e configura o backing Main antes de `OS_InitArena`. O caminho de diagnóstico `--prepare-main-arena` já chama `prepare_platinum_main_arena`, que lê o módulo ARM9 e overlays por NitroFS, calcula o layout e configura o backing. Esse comando não chama `OS_InitArena`, `OS_Init`, `InitSystem` nem `NitroMain`; a preparação no fluxo normal de boot ainda deve ser conectada explicitamente.
 
 ### 18.2 Sequência original de OS_Init confirmada
 
@@ -454,7 +454,7 @@ O Arkeon agora consegue receber e validar o intervalo Main real do linker, mas s
 
 ### 18.3 O que ainda bloqueia a execução dos callsites originais
 
-- O valor numérico final de `SDK_MAIN_ARENA_LO` ainda precisa ser capturado do mapa gerado pelo build Platinum; o high está fixado.
+- O low é reconstruído pelo layout SDK_TS a partir da imagem ARM9 e dos overlays; o high está fixado. A integração normal do preparador à sequência de boot ainda está pendente.
 - O Arkeon ainda não compila/integra a implementação original NitroSDK `OS_Init` e todos os seus serviços dependentes.
 - O runtime de heaps mantém handles NNS opacos/nulos: ainda falta a ABI compatível de `NNS_FndCreateExpHeap` e a criação real dos quatro ExpHeaps.
 - Os quatro SysTaskManagers host-native e o prefixo `System` já possuem testes C/Rust, mas não são chamados pelos quatro callsites do `InitSystem` original.
@@ -511,7 +511,7 @@ O run [47557651988](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47557
 ### 19.3 Limites que permanecem
 
 1. A fixture chama `Heap_InitSystem` diretamente, mas os callsites de `InitSystem` no código original ainda não estão conectados ao serviço C/Rust.
-2. A Main Arena ainda não recebe `SDK_MAIN_ARENA_LO` de um mapa de link de produção; não se deve substituir isso por um valor presumido nem pelo low sintético dos testes.
+2. O caminho de diagnóstico `--prepare-main-arena` já calcula e configura a Main Arena a partir do cartucho selecionado. Ainda falta chamar essa preparação no fluxo de inicialização normal antes de `OS_InitArena`; `0x02100000` continua restrito às fixtures sintéticas.
 3. O `OS_Init` host continua parcial: ainda faltam os serviços originais de OS/PXI/IRQ/threads/reset/MI/VRAM e sua ordem completa.
 4. O `InitSystem` ainda requer FX, GX, VBlank/IRQ, FS_Init, tabela FAT/FNT, cache e CRC em execução encadeada ao código original.
 5. A superfície NNS implementada abrange o sabor ExpHeap e as operações testadas; não equivale a toda a biblioteca NitroSystem nem cobre todos os sabores de allocator ou todas as funções NNS.
