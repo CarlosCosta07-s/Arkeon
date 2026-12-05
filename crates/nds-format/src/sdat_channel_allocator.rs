@@ -121,21 +121,30 @@ impl DsAudioChannelAllocator {
     /// Máscara dos canais reservados.
     #[must_use]
     pub fn occupied_mask(&self) -> u16 {
-        self.channels.iter().enumerate().fold(0_u16, |mask, (index, slot)| {
-            if slot.is_some() { mask | (1_u16 << index) } else { mask }
-        })
+        self.channels
+            .iter()
+            .enumerate()
+            .fold(0_u16, |mask, (index, slot)| {
+                if slot.is_some() {
+                    mask | (1_u16 << index)
+                } else {
+                    mask
+                }
+            })
     }
 
     /// Consulta o player proprietário de uma reserva ainda válida.
     #[must_use]
     pub fn owner(&self, handle: DsAudioChannelHandle) -> Option<u64> {
-        self.reservation(handle).map(|reservation| reservation.owner_id)
+        self.reservation(handle)
+            .map(|reservation| reservation.owner_id)
     }
 
     /// Consulta a prioridade de uma reserva ainda válida.
     #[must_use]
     pub fn priority(&self, handle: DsAudioChannelHandle) -> Option<u8> {
-        self.reservation(handle).map(|reservation| reservation.priority)
+        self.reservation(handle)
+            .map(|reservation| reservation.priority)
     }
 
     /// Reserva um canal ou substitui uma voz de prioridade estritamente menor.
@@ -156,7 +165,10 @@ impl DsAudioChannelAllocator {
         let channel_index = if let Some(index) = free_channel {
             index
         } else {
-            let Some((index, weakest)) = self.channels.iter().enumerate()
+            let Some((index, weakest)) = self
+                .channels
+                .iter()
+                .enumerate()
                 .filter_map(|(index, slot)| slot.map(|reservation| (index, reservation)))
                 .min_by_key(|(_, reservation)| (reservation.priority, reservation.age))
             else {
@@ -169,10 +181,12 @@ impl DsAudioChannelAllocator {
         };
 
         let generation = self.next_generation;
-        let next_generation = generation.checked_add(1)
+        let next_generation = generation
+            .checked_add(1)
             .ok_or(DsAudioChannelError::GenerationExhausted)?;
         let age = self.next_age;
-        let next_age = age.checked_add(1)
+        let next_age = age
+            .checked_add(1)
             .ok_or(DsAudioChannelError::AgeCounterExhausted)?;
         let handle = DsAudioChannelHandle {
             channel: channel_index as u8,
@@ -279,8 +293,14 @@ mod tests {
                 DsAudioChannelAllocation::Allocated(_)
             ));
         }
-        assert_eq!(allocator.allocate(request(100, 50)).unwrap(), DsAudioChannelAllocation::Rejected);
-        assert_eq!(allocator.allocate(request(101, 49)).unwrap(), DsAudioChannelAllocation::Rejected);
+        assert_eq!(
+            allocator.allocate(request(100, 50)).unwrap(),
+            DsAudioChannelAllocation::Rejected
+        );
+        assert_eq!(
+            allocator.allocate(request(101, 49)).unwrap(),
+            DsAudioChannelAllocation::Rejected
+        );
         assert_eq!(allocator.occupied_count(), DS_AUDIO_CHANNEL_COUNT);
     }
 
@@ -289,7 +309,11 @@ mod tests {
         let mut allocator = DsAudioChannelAllocator::new();
         let mut original = Vec::new();
         for owner in 0..DS_AUDIO_CHANNEL_COUNT as u64 {
-            original.push(handle(allocator.allocate(request(owner, if owner < 2 { 10 } else { 20 })).unwrap()));
+            original.push(handle(
+                allocator
+                    .allocate(request(owner, if owner < 2 { 10 } else { 20 }))
+                    .unwrap(),
+            ));
         }
 
         let replacement = allocator.allocate(request(99, 11)).unwrap();
@@ -297,7 +321,8 @@ mod tests {
             handle: new_handle,
             previous_owner_id,
             previous_handle,
-        } = replacement else {
+        } = replacement
+        else {
             panic!("a lower-priority voice should be replaced");
         };
         assert_eq!(new_handle.channel(), 0);
