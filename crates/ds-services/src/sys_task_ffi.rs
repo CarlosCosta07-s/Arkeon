@@ -481,9 +481,12 @@ pub extern "C" fn Arkeon_UnbindSysTaskManagers() {
 ///
 /// Retorna NULL quando os managers ainda não foram vinculados ou quando não
 /// há slots livres.
+/// # Safety
+///
+/// `parameter` deve permanecer válido enquanto o callback puder usá-lo; se o callback desreferenciar esse valor, ele deve apontar para memória válida e sincronizada. O manager principal deve continuar válido e vinculado durante o uso da tarefa.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn SysTask_Start(
+pub unsafe extern "C" fn SysTask_Start(
     callback: Option<SysTaskFunc>,
     parameter: *mut c_void,
     priority: u32,
@@ -496,9 +499,12 @@ pub extern "C" fn SysTask_Start(
 }
 
 /// Adiciona uma tarefa ao manager executado no handler VBlank.
+/// # Safety
+///
+/// `parameter` deve permanecer válido enquanto o callback VBlank puder usá-lo. O callback deve respeitar as restrições do contexto de interrupção e não pode desenrolar pânico através da ABI C.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn SysTask_ExecuteOnVBlank(
+pub unsafe extern "C" fn SysTask_ExecuteOnVBlank(
     callback: Option<SysTaskFunc>,
     parameter: *mut c_void,
     priority: u32,
@@ -511,9 +517,12 @@ pub extern "C" fn SysTask_ExecuteOnVBlank(
 }
 
 /// Adiciona uma tarefa à fila de impressão de Platinum.
+/// # Safety
+///
+/// `parameter` deve permanecer válido enquanto o callback de impressão puder usá-lo; o manager print deve continuar válido e vinculado até a remoção da tarefa.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn SysTask_CreateOnPrintQueue(
+pub unsafe extern "C" fn SysTask_CreateOnPrintQueue(
     callback: Option<SysTaskFunc>,
     parameter: *mut c_void,
     priority: u32,
@@ -526,9 +535,12 @@ pub extern "C" fn SysTask_CreateOnPrintQueue(
 }
 
 /// Adiciona uma tarefa executada depois que NitroMain retorna de VBlank.
+/// # Safety
+///
+/// `parameter` deve permanecer válido enquanto o callback post-VBlank puder usá-lo; o manager post-VBlank deve continuar válido e vinculado até a remoção da tarefa.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn SysTask_ExecuteAfterVBlank(
+pub unsafe extern "C" fn SysTask_ExecuteAfterVBlank(
     callback: Option<SysTaskFunc>,
     parameter: *mut c_void,
     priority: u32,
