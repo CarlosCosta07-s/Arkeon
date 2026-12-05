@@ -26,13 +26,23 @@ pub enum NdsArm9ModuleParamsError {
     /// The ARM9 image is empty.
     EmptyImage,
     /// The load address plus expanded image size exceeds the u32 address space.
-    ImageAddressOverflow { load_address: u32, image_size: usize },
+    ImageAddressOverflow {
+        load_address: u32,
+        image_size: usize,
+    },
     /// No valid module-parameter block was found by pointer or marker search.
     ModuleParamsNotFound,
     /// The marker was found but the complete nine-word block is truncated.
-    ModuleParamsTruncated { offset: usize, available: usize },
+    ModuleParamsTruncated {
+        offset: usize,
+        available: usize,
+    },
     /// A candidate did not carry the expected Nitro marker words.
-    InvalidModuleMarker { offset: usize, marker_be: u32, marker_le: u32 },
+    InvalidModuleMarker {
+        offset: usize,
+        marker_be: u32,
+        marker_le: u32,
+    },
     /// The static BSS range has an end before its start.
     InvalidStaticBssRange { start: u32, end: u32 },
     /// Only one copy-table boundary is zero, or end precedes start.
@@ -49,11 +59,23 @@ pub enum NdsArm9ModuleParamsError {
     /// The copy table declares more section records than the parser accepts.
     TooManyCopySections { count: usize, maximum: usize },
     /// The auto-load data pointer is outside the expanded ARM9 image.
-    AutoLoadDataOutOfBounds { address: u32, load_address: u32, image_end: u32 },
+    AutoLoadDataOutOfBounds {
+        address: u32,
+        load_address: u32,
+        image_end: u32,
+    },
     /// A section's RAM address range overflows u32.
-    SectionAddressOverflow { ram_address: u32, initialized_size: u32, bss_size: u32 },
+    SectionAddressOverflow {
+        ram_address: u32,
+        initialized_size: u32,
+        bss_size: u32,
+    },
     /// The section's initialized payload exceeds the expanded image.
-    SectionDataOutOfBounds { offset: usize, size: usize, image_length: usize },
+    SectionDataOutOfBounds {
+        offset: usize,
+        size: usize,
+        image_length: usize,
+    },
     /// Allocation for section metadata failed.
     AllocationFailed { count: usize },
 }
@@ -62,16 +84,25 @@ impl Display for NdsArm9ModuleParamsError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyImage => formatter.write_str("imagem ARM9 expandida vazia"),
-            Self::ImageAddressOverflow { load_address, image_size } => write!(
+            Self::ImageAddressOverflow {
+                load_address,
+                image_size,
+            } => write!(
                 formatter,
                 "imagem ARM9 em {load_address:#010X} com {image_size} bytes excede o espaço de endereços"
             ),
-            Self::ModuleParamsNotFound => formatter.write_str("module params Nitro ARM9 não encontrados"),
+            Self::ModuleParamsNotFound => {
+                formatter.write_str("module params Nitro ARM9 não encontrados")
+            }
             Self::ModuleParamsTruncated { offset, available } => write!(
                 formatter,
                 "module params em {offset:#X} truncados: apenas {available} bytes disponíveis"
             ),
-            Self::InvalidModuleMarker { offset, marker_be, marker_le } => write!(
+            Self::InvalidModuleMarker {
+                offset,
+                marker_be,
+                marker_le,
+            } => write!(
                 formatter,
                 "marcador Nitro inválido em {offset:#X}: {marker_be:#010X}/{marker_le:#010X}"
             ),
@@ -87,7 +118,12 @@ impl Display for NdsArm9ModuleParamsError {
                 formatter,
                 "copy table de {length} bytes não é múltipla de 12"
             ),
-            Self::CopyTableOutOfBounds { start, end, load_address, image_end } => write!(
+            Self::CopyTableOutOfBounds {
+                start,
+                end,
+                load_address,
+                image_end,
+            } => write!(
                 formatter,
                 "copy table {start:#010X}..{end:#010X} fora da imagem ARM9 {load_address:#010X}..{image_end:#010X}"
             ),
@@ -95,21 +131,36 @@ impl Display for NdsArm9ModuleParamsError {
                 formatter,
                 "copy table declara {count} seções; limite do parser é {maximum}"
             ),
-            Self::AutoLoadDataOutOfBounds { address, load_address, image_end } => write!(
+            Self::AutoLoadDataOutOfBounds {
+                address,
+                load_address,
+                image_end,
+            } => write!(
                 formatter,
                 "dados autoload em {address:#010X} fora da imagem ARM9 {load_address:#010X}..{image_end:#010X}"
             ),
-            Self::SectionAddressOverflow { ram_address, initialized_size, bss_size } => write!(
+            Self::SectionAddressOverflow {
+                ram_address,
+                initialized_size,
+                bss_size,
+            } => write!(
                 formatter,
                 "seção ARM9 em {ram_address:#010X} com {initialized_size}+{bss_size} bytes excede u32"
             ),
-            Self::SectionDataOutOfBounds { offset, size, image_length } => write!(
+            Self::SectionDataOutOfBounds {
+                offset,
+                size,
+                image_length,
+            } => write!(
                 formatter,
                 "payload de seção ARM9 {offset:#X}..{:#X} excede imagem de {image_length:#X} bytes",
                 offset.saturating_add(*size)
             ),
             Self::AllocationFailed { count } => {
-                write!(formatter, "não foi possível reservar metadados para {count} seções ARM9")
+                write!(
+                    formatter,
+                    "não foi possível reservar metadados para {count} seções ARM9"
+                )
             }
         }
     }
@@ -538,8 +589,7 @@ mod tests {
         let data_offset = 0x280;
 
         if pointer_address != 0 {
-            let pointer_word_offset =
-                usize::try_from(pointer_address - LOAD_ADDRESS - 4).unwrap();
+            let pointer_word_offset = usize::try_from(pointer_address - LOAD_ADDRESS - 4).unwrap();
             image[pointer_word_offset..pointer_word_offset + 4]
                 .copy_from_slice(&(LOAD_ADDRESS + params_offset as u32).to_le_bytes());
         }
@@ -591,10 +641,7 @@ mod tests {
         assert_eq!(params.sections()[0].initialized_size, 0x20);
         assert_eq!(params.sections()[0].bss_size, 0x10);
         assert_eq!(params.sections()[0].payload_offset, 0x280);
-        assert_eq!(
-            params.sections()[0].ram_end(),
-            Some(LOAD_ADDRESS + 0x1030)
-        );
+        assert_eq!(params.sections()[0].ram_end(), Some(LOAD_ADDRESS + 0x1030));
         assert_eq!(
             params.resident_sections_high_watermark(),
             Some(LOAD_ADDRESS + 0x1030)
