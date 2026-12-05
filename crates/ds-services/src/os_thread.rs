@@ -857,8 +857,7 @@ impl OsThreadHostRuntime {
     }
 
     /// Acorda a fila associada à thread host atual, se ela estiver vinculada e possuir o token.
-    pub fn wake_bound_current_wait_queue(
-    ) -> Result<Option<usize>, OsThreadSchedulerError> {
+    pub fn wake_bound_current_wait_queue() -> Result<Option<usize>, OsThreadSchedulerError> {
         let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
         let Some(binding) = binding else {
             return Ok(None);
