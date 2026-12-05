@@ -475,3 +475,50 @@ A fixture C `arkeon_os_arena_abi_probe` agora percorre, em um único cenário:
 7. Instalação no prefixo `System`, execução de uma tarefa e unbind/limpeza.
 
 Essa fixture valida a ordem de reservas e as fronteiras C/Rust. Ela **não** instancia NNS ExpHeaps reais, não chama o `OS_Init` completo do SDK e não é uma execução dos callsites originais compilados de `InitSystem`. Os handles NNS continuam nulos, conforme o contrato do bloco físico atual.
+
+
+## 19. Estado atualizado de NNS ExpHeap, Heap_InitSystem e footprint ARM9 (05/12/2026)
+
+Esta seção atualiza os pontos de estado das seções anteriores que ficaram superados pelas implementações e provas C/Rust posteriores.
+
+### 19.1 Heaps Platinum e NNS
+
+A camada `crates/ds-services/src/nns_exp_heap.rs` agora implementa a superfície NNS ExpHeap usada pelos testes do Arkeon, com handles C no backing fornecido, cabeçalhos de heap/bloco, listas de blocos livres/usados, alocação pela frente e por trás, liberação, resize, grupos, modos, consultas e verificações. Também implementa o adapter NNSFndAllocator do sabor ExpHeap.
+
+A camada `crates/ds-services/src/platinum_heap_ffi.rs` fornece a implementação de compatibilidade C ABI do Arkeon para `Heap_InitSystem` e wrappers da API lógica de heaps Platinum. Ela prepara as cinco tabelas, os quatro templates raiz, IDs lógicos, sentinela, contadores, subheaps, alocações e liberação. Essa função é uma implementação Rust do Arkeon com a assinatura C esperada; não é o corpo original de `pret/pokeplatinum/src/heap.c`. Na integração futura, o link deve selecionar uma única definição desse símbolo.
+
+A fixture C `probe_platinum_heap_system_api` chama diretamente a API Rust pelo ABI C e verifica:
+- os handles System, Save e Application;
+- a ausência de handle funcional para o backing Debug de 16 bytes;
+- alocação frente/trás, free, resize e contador de blocos;
+- criação/destruição de subheaps nos dois sentidos;
+- allocator ExpHeap e invalidação de handles após teardown.
+
+O run [47557084097](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47557084097) passou em Windows x64, Linux x64 e Android arm64 para essa implementação e fixture. Isso valida a API hospedeira e sua fronteira C/Rust, não executa o `InitSystem` original.
+
+### 19.2 Validação do low da Main Arena contra a memória residente
+
+O parser `arkeon-cartridge` expõe `NdsArm9MemoryFootprint`, que mede as regiões residentes ARM9 que intersectam uma janela escolhida: imagem estática inicial, BSS estático, seções autoload/copy e entradas de overlay ARM9 (incluindo o intervalo BSS declarado nos registros).
+
+A nova função `validate_linker_arena_low` recebe um endereço originado no link map ou por um loader confiável e valida:
+- alinhamento Nitro de 32 bytes;
+- posição dentro da janela Main escolhida;
+- existência de dados residentes medidos;
+- ausência de sobreposição com o limite superior medido;
+- existência de capacidade depois do footprint.
+
+O parser distingue agora três situações: nenhuma faixa residente mensurável, low antes do footprint e janela sem capacidade restante. Um teste adicional usa um overlay ARM9 sintético que ocupa a janela até o fim e confirma a rejeição de um low que deixaria capacidade zero.
+
+**Isso não deriva nem autentica o valor numérico de `SDK_MAIN_ARENA_LO`.** O high Platinum permanece `0x023E0000`; o low exato ainda deve vir do mapa de link real ou de um contrato explícito do loader. A base `0x02100000` usada pela fixture C é sintética e não pode ser tratada como endereço de produção.
+
+O run [47557651988](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47557651988) passou em Windows x64, Linux x64 e Android arm64 para a implementação inicial da validação do footprint e para as demais provas existentes. A correção adicional que separa footprint ausente de janela sem capacidade está em validação no run [47558104050](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47558104050).
+
+### 19.3 Limites que permanecem
+
+1. A fixture chama `Heap_InitSystem` diretamente, mas os callsites de `InitSystem` no código original ainda não estão conectados ao serviço C/Rust.
+2. A Main Arena ainda não recebe `SDK_MAIN_ARENA_LO` de um mapa de link de produção; não se deve substituir isso por um valor presumido nem pelo low sintético dos testes.
+3. O `OS_Init` host continua parcial: ainda faltam os serviços originais de OS/PXI/IRQ/threads/reset/MI/VRAM e sua ordem completa.
+4. O `InitSystem` ainda requer FX, GX, VBlank/IRQ, FS_Init, tabela FAT/FNT, cache e CRC em execução encadeada ao código original.
+5. A superfície NNS implementada abrange o sabor ExpHeap e as operações testadas; não equivale a toda a biblioteca NitroSystem nem cobre todos os sabores de allocator ou todas as funções NNS.
+
+A CI comprova os testes e os alvos indicados em cada run. Ela não substitui o teste end-to-end com o executável nativo de Platinum e a Main Arena resolvida pelo linker.
