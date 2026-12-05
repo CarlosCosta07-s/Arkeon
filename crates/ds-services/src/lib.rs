@@ -11,6 +11,7 @@ pub mod exp_heap;
 pub mod irq;
 pub mod memory;
 pub mod os_arena;
+pub mod platinum_audio;
 pub mod platinum_heap;
 pub mod platinum_heap_init;
 pub mod platinum_heap_init_block;
@@ -37,6 +38,11 @@ pub use memory::{
 
 pub use os_arena::{
     OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaSide, OsArenaStats,
+};
+
+pub use platinum_audio::{
+    PLATINUM_AUDIO_HANDLE_CAPACITY, PlatinumAudioError, PlatinumAudioHandle,
+    PlatinumAudioSequence, PlatinumAudioService,
 };
 
 pub use platinum_heap::{
