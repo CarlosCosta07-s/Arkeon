@@ -971,7 +971,7 @@ impl OsThreadHostRuntime {
                     hook();
                     on_halt_return();
                     worker_return_runtime
-                        .yield_current(idle)
+                        .yield_current_nonblocking(idle)
                         .expect("a thread idle deve ceder o token após OS_Halt");
                 }
             }) {
@@ -1186,6 +1186,22 @@ impl OsThreadHostRuntime {
             .ok_or(OsThreadSchedulerError::NoCurrentThread)
     }
 
+    /// Cede o token sem bloquear a thread host até o chamador voltar a ser selecionado.
+    ///
+    /// Reservado ao host idle após o retorno do halt hook. A thread idle volta
+    /// a esperar por sua próxima seleção em wait_for_turn_or_stop, o que também
+    /// permite encerrar o worker sem aguardar que uma thread de jogo bloqueie.
+    pub fn yield_current_nonblocking(
+        &self,
+        caller: OsThreadId,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        let next = scheduler.yield_current()?;
+        self.shared.changed.notify_all();
+        Ok(next)
+    }
+
     /// Cede o token a outra thread pronta e aguarda a retomada da thread chamadora.
     pub fn yield_current(&self, caller: OsThreadId) -> Result<OsThreadId, OsThreadSchedulerError> {
         let mut scheduler = self.lock_scheduler();
@@ -1360,8 +1376,9 @@ mod tests {
         let worker = scheduler.create_thread(OsThreadPriority::new(5).unwrap()).unwrap();
 
         scheduler.wake_thread(worker).unwrap();
-        scheduler.sleep_current_on_queue(queue).unwrap();
         assert_eq!(scheduler.current_thread(), Some(worker));
+        scheduler.sleep_current_on_queue(queue).unwrap();
+        assert_eq!(scheduler.current_thread(), Some(launcher));
         scheduler.sleep_current_on_queue(queue).unwrap();
         assert_eq!(scheduler.current_thread(), Some(idle));
 
