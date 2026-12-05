@@ -330,10 +330,7 @@ mod tests {
             })
         );
         assert_eq!(word.read_owner(), OS_MAINP_LOCK_ID_START);
-        assert_eq!(
-            word.snapshot().lock_flag,
-            u32::from(OS_MAINP_LOCK_ID_START)
-        );
+        assert_eq!(word.snapshot().lock_flag, u32::from(OS_MAINP_LOCK_ID_START));
     }
 
     #[test]
