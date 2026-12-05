@@ -35,6 +35,23 @@ struct SysTaskManager {
     SysTask *nextTask;
 };
 
+/* Exact System prefix through the four task-manager pointers in Platinum. */
+typedef void (*ArkeonSystemCallback)(void *);
+typedef void (*ArkeonSystemUnknownCallback)(void);
+typedef struct ArkeonSystemPrefix {
+    ArkeonSystemCallback vblankCallback;
+    void *vblankCallbackData;
+    ArkeonSystemCallback hblankCallback;
+    void *hblankCallbackData;
+    ArkeonSystemUnknownCallback dummyCallback_10;
+    ArkeonSystemUnknownCallback dummyCallback_14;
+    SysTaskManager *mainTaskMgr;
+    SysTaskManager *vBlankTaskMgr;
+    SysTaskManager *postVBlankTaskMgr;
+    SysTaskManager *printTaskMgr;
+} ArkeonSystemPrefix;
+
+int32_t Arkeon_BindPlatinumSystemTaskManagers(void *system);
 int32_t Arkeon_BindSysTaskManagers(SysTaskManager *main,
                                    SysTaskManager *vblank,
                                    SysTaskManager *postVBlank,

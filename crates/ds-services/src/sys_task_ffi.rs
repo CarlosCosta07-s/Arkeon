@@ -14,6 +14,26 @@ static VBLANK_TASK_MANAGER: AtomicPtr<SysTaskManagerWire> = AtomicPtr::new(ptr::
 static POST_VBLANK_TASK_MANAGER: AtomicPtr<SysTaskManagerWire> = AtomicPtr::new(ptr::null_mut());
 static PRINT_TASK_MANAGER: AtomicPtr<SysTaskManagerWire> = AtomicPtr::new(ptr::null_mut());
 static TASK_MANAGERS_BOUND: AtomicBool = AtomicBool::new(false);
+static SYSTEM_TASK_MANAGER_SLOTS: AtomicPtr<PlatinumSystemTaskManagerPrefixWire> =
+    AtomicPtr::new(ptr::null_mut());
+
+/// Host ABI prefix ending at the four task-manager pointers in Platinum's System.
+///
+/// The six leading callback/data fields follow the pinned upstream
+/// `include/system.h`; the complete game-owned structure remains C-owned.
+#[repr(C)]
+struct PlatinumSystemTaskManagerPrefixWire {
+    vblank_callback: Option<extern "C" fn(*mut c_void)>,
+    vblank_callback_data: *mut c_void,
+    hblank_callback: Option<extern "C" fn(*mut c_void)>,
+    hblank_callback_data: *mut c_void,
+    dummy_callback_10: Option<extern "C" fn()>,
+    dummy_callback_14: Option<extern "C" fn()>,
+    main_task_mgr: *mut SysTaskManagerWire,
+    vblank_task_mgr: *mut SysTaskManagerWire,
+    post_vblank_task_mgr: *mut SysTaskManagerWire,
+    print_task_mgr: *mut SysTaskManagerWire,
+}
 
 /// Assinatura C original de SysTaskFunc.
 pub type SysTaskFunc = extern "C" fn(*mut SysTaskWire, *mut c_void);
@@ -471,18 +491,110 @@ pub unsafe extern "C" fn Arkeon_BindSysTaskManagers(
     1
 }
 
+/// Liga os wrappers globais aos quatro ponteiros já instalados em `gSystem`.
+///
+/// O ponteiro recebido deve apontar para a estrutura `System` host-native de
+/// `pret/pokeplatinum/include/system.h`, compilada para a mesma ABI host.
+/// A função confere as capacidades originais 160/32/32/4 e os arrays internos
+/// antes de publicar o binding. Deve ser chamada durante InitSystem, depois
+/// de os quatro gerenciadores terem sido inicializados.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_BindPlatinumSystemTaskManagers(system: *mut c_void) -> i32 {
+    if system.is_null()
+        || !(system as usize).is_multiple_of(align_of::<PlatinumSystemTaskManagerPrefixWire>())
+    {
+        return 0;
+    }
+
+    let system = system.cast::<PlatinumSystemTaskManagerPrefixWire>();
+    let managers = unsafe {
+        [
+            ptr::addr_of!((*system).main_task_mgr).read(),
+            ptr::addr_of!((*system).vblank_task_mgr).read(),
+            ptr::addr_of!((*system).post_vblank_task_mgr).read(),
+            ptr::addr_of!((*system).print_task_mgr).read(),
+        ]
+    };
+    let capacities = [160_u16, 32, 32, 4];
+
+    for (index, manager) in managers.iter().copied().enumerate() {
+        if !manager_matches_capacity(manager, capacities[index]) {
+            return 0;
+        }
+        if managers[..index].contains(&manager) {
+            return 0;
+        }
+    }
+
+    if SYSTEM_TASK_MANAGER_SLOTS
+        .compare_exchange(
+            ptr::null_mut(),
+            system,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        )
+        .is_err()
+    {
+        return 0;
+    }
+
+    // SAFETY: the four manager pointers were read from the caller's valid
+    // System object and passed the Platinum capacity/initialization checks.
+    let bound = unsafe {
+        Arkeon_BindSysTaskManagers(managers[0], managers[1], managers[2], managers[3])
+    };
+    if bound == 0 {
+        SYSTEM_TASK_MANAGER_SLOTS.store(ptr::null_mut(), Ordering::Release);
+        return 0;
+    }
+
+    1
+}
+
+fn manager_matches_capacity(manager: *mut SysTaskManagerWire, expected: u16) -> bool {
+    if manager.is_null()
+        || !(manager as usize).is_multiple_of(align_of::<SysTaskManagerWire>())
+    {
+        return false;
+    }
+
+    // SAFETY: the public binding function requires each pointer to identify a
+    // readable, initialized SysTaskManagerWire for this host process.
+    unsafe {
+        ptr::addr_of!((*manager).max_tasks).read() == expected
+            && !ptr::addr_of!((*manager).task_stack).read().is_null()
+            && !ptr::addr_of!((*manager).tasks).read().is_null()
+            && !ptr::addr_of!((*manager).current_task).read().is_null()
+            && !ptr::addr_of!((*manager).next_task).read().is_null()
+    }
+}
+
 /// Desliga os wrappers globais antes de destruir os quatro managers.
 ///
-/// Não aguarda chamadas já em curso; o proprietário deve garantir que o
-/// NitroMain e as interrupções estão suspensos antes de chamar esta função.
-#[allow(non_snake_case)]
+/// Se o binding veio de `Arkeon_BindPlatinumSystemTaskManagers`, os quatro
+/// campos de `gSystem` também são zerados. O chamador precisa parar NitroMain,
+/// callbacks e interrupções antes de invocar esta função.
+#[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn Arkeon_UnbindSysTaskManagers() {
+    TASK_MANAGERS_BOUND.store(false, Ordering::Release);
     MAIN_TASK_MANAGER.store(ptr::null_mut(), Ordering::Release);
     VBLANK_TASK_MANAGER.store(ptr::null_mut(), Ordering::Release);
     POST_VBLANK_TASK_MANAGER.store(ptr::null_mut(), Ordering::Release);
     PRINT_TASK_MANAGER.store(ptr::null_mut(), Ordering::Release);
-    TASK_MANAGERS_BOUND.store(false, Ordering::Release);
+
+    let system = SYSTEM_TASK_MANAGER_SLOTS.swap(ptr::null_mut(), Ordering::AcqRel);
+    if !system.is_null() {
+        // SAFETY: only the original System object registered by the matching
+        // bind call is stored here; shutdown requires the game to be quiescent.
+        unsafe {
+            ptr::addr_of_mut!((*system).main_task_mgr).write(ptr::null_mut());
+            ptr::addr_of_mut!((*system).vblank_task_mgr).write(ptr::null_mut());
+            ptr::addr_of_mut!((*system).post_vblank_task_mgr).write(ptr::null_mut());
+            ptr::addr_of_mut!((*system).print_task_mgr).write(ptr::null_mut());
+        }
+    }
 }
 
 /// Adiciona uma tarefa ao manager principal (SysTask_Start).

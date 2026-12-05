@@ -4,6 +4,16 @@
 
 _Static_assert(sizeof(BOOL) == 4, "Nitro BOOL host ABI must remain 32-bit");
 _Static_assert(sizeof(enum TaskState) == 4, "TaskState C enum must remain 32-bit");
+_Static_assert(offsetof(ArkeonSystemPrefix, mainTaskMgr) == 6 * sizeof(void *),
+               "Platinum System mainTaskMgr prefix offset changed");
+_Static_assert(offsetof(ArkeonSystemPrefix, vBlankTaskMgr) == 7 * sizeof(void *),
+               "Platinum System vBlankTaskMgr prefix offset changed");
+_Static_assert(offsetof(ArkeonSystemPrefix, postVBlankTaskMgr) == 8 * sizeof(void *),
+               "Platinum System postVBlankTaskMgr prefix offset changed");
+_Static_assert(offsetof(ArkeonSystemPrefix, printTaskMgr) == 9 * sizeof(void *),
+               "Platinum System printTaskMgr prefix offset changed");
+_Static_assert(sizeof(ArkeonSystemPrefix) == 10 * sizeof(void *),
+               "Platinum System prefix size changed");
 
 #define LAYOUT_VALUE(values, index, expression) do { \
     if ((index) < capacity) { (values)[(index)] = (expression); } \
@@ -89,6 +99,136 @@ static void log_global(SysTask *task, void *param)
     if (g_global_event_count < sizeof(g_global_events) / sizeof(g_global_events[0])) {
         g_global_events[g_global_event_count++] = (int32_t)(intptr_t)param;
     }
+}
+
+static void keep_system_callback(void *data)
+{
+    (void)data;
+}
+
+static void keep_system_unknown_callback(void)
+{
+}
+
+static int32_t probe_platinum_system_task_binding(void)
+{
+    const uint32_t capacities[4] = { 160, 32, 32, 4 };
+    void *blocks[4] = { NULL, NULL, NULL, NULL };
+    SysTaskManager *managers[4] = { NULL, NULL, NULL, NULL };
+    SysTask *tasks[4] = { NULL, NULL, NULL, NULL };
+    ArkeonSystemPrefix system = { 0 };
+    int marker = 17;
+    int32_t result = 0;
+    int bound = 0;
+
+    system.vblankCallback = keep_system_callback;
+    system.vblankCallbackData = &marker;
+    system.hblankCallback = keep_system_callback;
+    system.hblankCallbackData = &marker;
+    system.dummyCallback_10 = keep_system_unknown_callback;
+    system.dummyCallback_14 = keep_system_unknown_callback;
+
+    for (size_t i = 0; i < 4; i++) {
+        uint32_t required = SysTaskManager_GetRequiredSize(capacities[i]);
+        if (required == 0) {
+            result = -30;
+            goto cleanup;
+        }
+        blocks[i] = malloc(required);
+        if (blocks[i] == NULL) {
+            result = -31;
+            goto cleanup;
+        }
+        managers[i] = SysTaskManager_Init(capacities[i], blocks[i]);
+        if (managers[i] == NULL) {
+            result = -32;
+            goto cleanup;
+        }
+    }
+
+    /* These are the fields that InitSystem writes on the original System. */
+    system.mainTaskMgr = managers[0];
+    system.vBlankTaskMgr = managers[1];
+    system.postVBlankTaskMgr = managers[2];
+    system.printTaskMgr = managers[3];
+
+    /* A malformed capacity must fail without publishing a partial binding. */
+    managers[1]->maxTasks = 31;
+    if (Arkeon_BindPlatinumSystemTaskManagers(&system) != 0) {
+        managers[1]->maxTasks = 32;
+        result = -33;
+        goto cleanup;
+    }
+    managers[1]->maxTasks = 32;
+
+    if (Arkeon_BindPlatinumSystemTaskManagers(&system) == 0) {
+        result = -34;
+        goto cleanup;
+    }
+    bound = 1;
+
+    if (system.mainTaskMgr != managers[0] ||
+        system.vBlankTaskMgr != managers[1] ||
+        system.postVBlankTaskMgr != managers[2] ||
+        system.printTaskMgr != managers[3] ||
+        system.vblankCallback != keep_system_callback ||
+        system.vblankCallbackData != &marker ||
+        system.hblankCallback != keep_system_callback ||
+        system.hblankCallbackData != &marker ||
+        system.dummyCallback_10 != keep_system_unknown_callback ||
+        system.dummyCallback_14 != keep_system_unknown_callback) {
+        result = -35;
+        goto cleanup;
+    }
+
+    tasks[0] = SysTask_Start(log_global, (void *)(intptr_t)1, 1);
+    tasks[1] = SysTask_ExecuteOnVBlank(log_global, (void *)(intptr_t)2, 1);
+    tasks[2] = SysTask_ExecuteAfterVBlank(log_global, (void *)(intptr_t)3, 1);
+    tasks[3] = SysTask_CreateOnPrintQueue(log_global, (void *)(intptr_t)4, 1);
+    for (size_t i = 0; i < 4; i++) {
+        if (tasks[i] == NULL || tasks[i]->manager != managers[i]) {
+            result = -36;
+            goto cleanup;
+        }
+    }
+
+    g_global_event_count = 0;
+    for (size_t i = 0; i < 4; i++) {
+        SysTaskManager_ExecuteTasks(managers[i]);
+    }
+    if (g_global_event_count != 4 ||
+        g_global_events[0] != 1 || g_global_events[1] != 2 ||
+        g_global_events[2] != 3 || g_global_events[3] != 4) {
+        result = -37;
+        goto cleanup;
+    }
+
+cleanup:
+    for (size_t i = 0; i < 4; i++) {
+        if (tasks[i] != NULL) {
+            SysTask_Done(tasks[i]);
+        }
+    }
+    if (bound) {
+        Arkeon_UnbindSysTaskManagers();
+        if (system.mainTaskMgr != NULL || system.vBlankTaskMgr != NULL ||
+            system.postVBlankTaskMgr != NULL || system.printTaskMgr != NULL ||
+            system.vblankCallback != keep_system_callback ||
+            system.vblankCallbackData != &marker ||
+            system.hblankCallback != keep_system_callback ||
+            system.hblankCallbackData != &marker ||
+            system.dummyCallback_10 != keep_system_unknown_callback ||
+            system.dummyCallback_14 != keep_system_unknown_callback ||
+            SysTask_Start(log_global, NULL, 1) != NULL) {
+            if (result == 0) {
+                result = -38;
+            }
+        }
+    }
+    for (size_t i = 0; i < 4; i++) {
+        free(blocks[i]);
+    }
+    return result;
 }
 
 static int32_t probe_global_task_wrappers(void)
@@ -245,5 +385,9 @@ int32_t arkeon_sys_task_abi_probe_behavior(void)
     }
 
     free(memory);
-    return probe_global_task_wrappers();
+    int32_t global_result = probe_global_task_wrappers();
+    if (global_result != 0) {
+        return global_result;
+    }
+    return probe_platinum_system_task_binding();
 }

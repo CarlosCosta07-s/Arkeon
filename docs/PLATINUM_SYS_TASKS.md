@@ -15,6 +15,8 @@ Revisão: `79f40c44924565dc1e88a498db9728f633dabe01`.
 
 O Eidos permanece a referência de comportamento para o host, o run token e o ciclo idle; sua lista de task callbacks de Pokémon Black não é tratada como substituta do `SysTaskManager` específico de Platinum.
 
+Antes desta integração, a revisão atual consultada do Eidos foi `ecd7e11debd815eecf207845022f1656efe172ec` (`main`, 05/12/2026), incluindo `docs/boot.md` e `docs/runtime.md`. O contrato observado mantém o loop do próprio jogo como fluxo de gameplay: no boot real, o host só avança hardware/eventos quando as threads do jogo estão aguardando; os callbacks de tarefa continuam sendo executados pelos callsites do jogo. A adaptação do Arkeon usa os quatro gerenciadores e os pontos de execução específicos de Platinum, não a lista de tarefas de Black.
+
 ## Os quatro gerenciadores
 
 `InitSystem` cria quatro instâncias com armazenamento vindo da arena principal:
@@ -73,10 +75,18 @@ A camada usa `align_of::<SysTaskManagerWire>()` no host, que pode ser maior que 
 
 `bind_global_wrappers` cria um `PlatinumTaskManagerBinding` que empresta o proprietário e desvincula os wrappers ao ser descartado. Para liberar as reservas, o chamador precisa parar o fluxo do jogo, deixar callbacks inativos, descartar o guard e chamar o método `release` em contexto `unsafe`. A API não tenta parar NitroMain automaticamente.
 
+## Ponte C para `System/gSystem`
+
+A ABI agora expõe `Arkeon_BindPlatinumSystemTaskManagers(System *)`. Ela lê os quatro ponteiros já escritos pelo código C de Platinum nos campos `mainTaskMgr`, `vBlankTaskMgr`, `postVBlankTaskMgr` e `printTaskMgr`, usando o prefixo real de `System` em `include/system.h` da revisão fixada. Antes de publicar o binding, confere alinhamento, capacidades 160/32/32/4, arrays internos e identidade distinta dos quatro managers. Assim, os wrappers Rust `SysTask_Start`, `SysTask_ExecuteOnVBlank`, `SysTask_ExecuteAfterVBlank` e `SysTask_CreateOnPrintQueue` passam a usar exatamente os endereços de `gSystem`.
+
+O caminho de desligamento `Arkeon_UnbindSysTaskManagers` também zera os quatro campos no objeto `System` registrado, evitando deixar ponteiros pendentes quando a sessão é encerrada. O chamador só pode desligar depois de parar NitroMain, callbacks e interrupções.
+
+A fixture C em `crates/ffi-probe` reproduz o prefixo de `System` e fixa seus offsets com `_Static_assert`; ela verifica rejeição de capacidade incorreta sem binding parcial, ligação dos quatro wrappers aos managers certos, execução dos callbacks e limpeza dos campos no unbind. A fixture é sintética e não inclui conteúdo do jogo.
+
 ## Limites atuais
 
 A ABI validada é host-native. Ela não define um formato fixo de ponteiros ARM32 e não transforma ponteiros de host em endereços guest DS. Os probes CI validam as toolchains desktop e cross-compile Android arm64.
 
-O proprietário e os wrappers já existem, mas ainda não foram conectados ao `gSystem.mainTaskMgr`, `gSystem.vBlankTaskMgr`, `gSystem.postVBlankTaskMgr` e `gSystem.printTaskMgr` no fluxo original compilado. Também não foram ligados aos callsites originais de `NitroMain`, `VBlankIntr` e `DummyVBlankIntr`. Essa integração exige fechar a ABI/semântica de `OS_AllocFromMainArenaLo`, `OS_Init` e do dispatcher/interrupt context.
+A ponte fecha a fronteira de layout e ownership entre os managers já inicializados e o prefixo de `System`, mas **ainda não é chamada pelo `InitSystem` original compilado**. Também não liga os managers aos callsites originais de `NitroMain`, `VBlankIntr` e `DummyVBlankIntr`. O próximo passo continua sendo integrar `OS_Init`, `OS_AllocFromMainArenaLo` e o dispatcher/interrupt context na ordem de Platinum, e então chamar esta ponte após a inicialização dos quatro managers.
 
 O modelo Eidos serve para validar o host, o token e o ciclo idle; os contratos de tarefas, capacidades, estados e callsites continuam vindo de Platinum. Nenhum primeiro boot visual é declarado.
