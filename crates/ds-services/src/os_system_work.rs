@@ -133,6 +133,20 @@ impl Default for OsSystemWork {
     }
 }
 
+/// Hardware operations required by the ARM9 half of Nitro OS_InitLock.
+///
+/// The NitroSDK calls MIi_SetCardProcessor(ARM7) and
+/// MIi_SetCartridgeProcessor(ARM7) after clearing shared locks and before
+/// releasing the temporary lock. The host adapter must provide those writes;
+/// the lock state machine deliberately does not silently skip them.
+pub trait OsInitLockHardware {
+    /// Transfers card bus ownership to ARM7.
+    fn set_card_processor_arm7(&mut self);
+
+    /// Transfers cartridge bus ownership to ARM7.
+    fn set_cartridge_processor_arm7(&mut self);
+}
+
 /// One cooperative step result from the two-processor OS_InitLock handshake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OsInitLockProgress {
@@ -178,7 +192,11 @@ impl OsArm9LockInit {
     }
 
     /// Executes one bounded step against the shared OSSystemWork backing.
-    pub fn step(&mut self, system_work: &OsSystemWork) -> Result<OsInitLockProgress, OsLockError> {
+    pub fn step(
+        &mut self,
+        system_work: &OsSystemWork,
+        hardware: &mut impl OsInitLockHardware,
+    ) -> Result<OsInitLockProgress, OsLockError> {
         match self.phase {
             Arm9InitLockPhase::Start => {
                 system_work.lock_init.prepare_arm9_init_lock();
@@ -201,6 +219,8 @@ impl OsArm9LockInit {
 
                 OsLockIdPool::initialize_mask_words(&system_work.lock_id_flags_mainp);
                 system_work.clear_main_shared_lock_words_for_init();
+                hardware.set_card_processor_arm7();
+                hardware.set_cartridge_processor_arm7();
                 system_work
                     .lock_init
                     .unlock_by_word(OS_MAINP_SYSTEM_LOCK_ID - 1, || {})?;
@@ -498,7 +518,7 @@ mod tests {
     use super::{
         HW_INIT_LOCK_BUFFER_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_SHARED_LOCK_BUFFER_ADDRESS,
         HW_SHARED_LOCK_BUFFER_END, OS_SYSTEM_WORK_SIZE, OsArm7LockInit, OsArm9LockInit,
-        OsInitLockProgress, OsPxiEndpoint, OsSystemWork,
+        OsInitLockHardware, OsInitLockProgress, OsPxiEndpoint, OsSystemWork,
     };
     use crate::os_lock::{OS_MAINP_LOCK_ID_START, OS_MAINP_SYSTEM_LOCK_ID, OS_SUBP_LOCK_ID_START};
 
@@ -549,13 +569,45 @@ mod tests {
         assert_eq!(system_work.get_sub_lock_id().unwrap(), sub_id);
     }
 
-    fn assert_arm9_pending(arm9: &mut OsArm9LockInit, system_work: &OsSystemWork) {
-        assert_eq!(arm9.step(system_work).unwrap(), OsInitLockProgress::Pending);
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum HardwareOperation {
+        CardToArm7,
+        CartridgeToArm7,
     }
 
-    fn assert_arm9_complete(arm9: &mut OsArm9LockInit, system_work: &OsSystemWork) {
+    #[derive(Debug, Default)]
+    struct LockHardwareFixture {
+        operations: Vec<HardwareOperation>,
+    }
+
+    impl OsInitLockHardware for LockHardwareFixture {
+        fn set_card_processor_arm7(&mut self) {
+            self.operations.push(HardwareOperation::CardToArm7);
+        }
+
+        fn set_cartridge_processor_arm7(&mut self) {
+            self.operations.push(HardwareOperation::CartridgeToArm7);
+        }
+    }
+
+    fn assert_arm9_pending(
+        arm9: &mut OsArm9LockInit,
+        system_work: &OsSystemWork,
+        hardware: &mut impl OsInitLockHardware,
+    ) {
         assert_eq!(
-            arm9.step(system_work).unwrap(),
+            arm9.step(system_work, hardware).unwrap(),
+            OsInitLockProgress::Pending
+        );
+    }
+
+    fn assert_arm9_complete(
+        arm9: &mut OsArm9LockInit,
+        system_work: &OsSystemWork,
+        hardware: &mut impl OsInitLockHardware,
+    ) {
+        assert_eq!(
+            arm9.step(system_work, hardware).unwrap(),
             OsInitLockProgress::Complete
         );
     }
@@ -569,20 +621,21 @@ mod tests {
         let system_work = OsSystemWork::new();
         let mut arm9 = OsArm9LockInit::new();
         let mut arm7 = OsArm7LockInit::new();
+        let mut hardware = LockHardwareFixture::default();
         let temporary_id = OS_MAINP_SYSTEM_LOCK_ID - 1;
 
-        assert_arm9_pending(&mut arm9, &system_work);
-        assert_arm9_pending(&mut arm9, &system_work);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
         assert_eq!(system_work.init_lock_word().read_owner(), temporary_id);
 
         assert_eq!(arm7.step(&system_work), OsInitLockProgress::Pending);
         assert_eq!(system_work.init_lock_word().extension(), 0);
 
-        assert_arm9_pending(&mut arm9, &system_work);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
         assert_eq!(system_work.init_lock_word().read_owner(), temporary_id);
         assert_eq!(system_work.lock_id_masks().0, [0xFFFF_FFFF, 0xFFFF_0000]);
 
-        assert_arm9_complete(&mut arm9, &system_work);
+        assert_arm9_complete(&mut arm9, &system_work, &mut hardware);
         assert_eq!(
             system_work.init_lock_word().read_owner(),
             OS_MAINP_SYSTEM_LOCK_ID
@@ -591,6 +644,13 @@ mod tests {
         assert_eq!(
             system_work.init_lock_word().extension(),
             crate::os_lock::OS_SUBP_SYSTEM_LOCK_ID
+        );
+        assert_eq!(
+            hardware.operations,
+            [
+                HardwareOperation::CardToArm7,
+                HardwareOperation::CartridgeToArm7,
+            ]
         );
 
         let masks = system_work.lock_id_masks();
@@ -601,7 +661,7 @@ mod tests {
         assert!(locks[..5].iter().all(is_clear_lock_word));
         assert_eq!(locks[5].lock_flag, 0);
         assert_eq!(locks[6].owner_id, OS_MAINP_SYSTEM_LOCK_ID);
-        assert_arm9_complete(&mut arm9, &system_work);
+        assert_arm9_complete(&mut arm9, &system_work, &mut hardware);
         assert_eq!(arm7.step(&system_work), OsInitLockProgress::Complete);
     }
 
@@ -610,17 +670,26 @@ mod tests {
         let system_work = OsSystemWork::new();
         system_work.init_lock_word().set_extension_from_peer(0x1234);
         let mut arm9 = OsArm9LockInit::new();
+        let mut hardware = LockHardwareFixture::default();
         let temporary_id = OS_MAINP_SYSTEM_LOCK_ID - 1;
 
-        assert_arm9_pending(&mut arm9, &system_work);
-        assert_arm9_pending(&mut arm9, &system_work);
-        assert_arm9_pending(&mut arm9, &system_work);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
         assert_eq!(system_work.init_lock_word().read_owner(), temporary_id);
+        assert!(hardware.operations.is_empty());
 
         system_work.init_lock_word().set_extension_from_peer(0);
-        assert_arm9_pending(&mut arm9, &system_work);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
         assert_eq!(system_work.init_lock_word().read_owner(), temporary_id);
-        assert_arm9_complete(&mut arm9, &system_work);
+        assert_arm9_complete(&mut arm9, &system_work, &mut hardware);
+        assert_eq!(
+            hardware.operations,
+            [
+                HardwareOperation::CardToArm7,
+                HardwareOperation::CartridgeToArm7,
+            ]
+        );
     }
 
     #[test]
