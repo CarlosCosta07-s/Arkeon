@@ -2006,9 +2006,9 @@ mod shared_engine_tests {
             .find(|sequence| sequence.owner_id == second_owner)
             .unwrap();
 
-        assert_eq!(first.player.active_voice_count(), 6);
-        assert_eq!(second.player.active_voice_count(), 10);
-        assert_eq!(engine.occupied_channel_count(), 16);
+        assert_eq!(first.player.active_voice_count(), 0);
+        assert_eq!(second.player.active_voice_count(), 6);
+        assert_eq!(engine.occupied_channel_count(), 6);
 
         let mut advance = [0.0_f64; 198];
         assert_eq!(engine.render(&mut advance).unwrap(), 99);
@@ -2020,6 +2020,32 @@ mod shared_engine_tests {
         assert_eq!(engine.active_sequence_count(), 0);
         assert_eq!(engine.occupied_channel_count(), 0);
         assert_eq!(engine.occupied_track_count(), 0);
+    }
+
+    #[test]
+    fn engine_lock_unlock_and_stop_unlocked_update_the_real_mixers() {
+        let mut engine = SdatAudioEngine::new();
+        let owner = engine
+            .add_sequence(3, 2, player_with_scheduled_psg_notes(2))
+            .unwrap();
+        let mut output = [0.0_f64; 2];
+        engine.render(&mut output).unwrap();
+        assert_eq!(engine.occupied_channel_count(), 2);
+
+        assert_eq!(engine.lock_channels(1 << 8), 1);
+        assert_eq!(engine.locked_channels(), 1 << 8);
+        assert_eq!(engine.occupied_channel_count(), 1);
+        let sequence = engine.sequences.iter().flatten()
+            .find(|sequence| sequence.owner_id == owner).unwrap();
+        assert_eq!(sequence.player.active_voice_count(), 1);
+
+        engine.unlock_channels(1 << 8);
+        assert_eq!(engine.locked_channels(), 0);
+        assert_eq!(engine.stop_unlocked_channels(1 << 9), 1);
+        assert_eq!(engine.occupied_channel_count(), 0);
+        let sequence = engine.sequences.iter().flatten()
+            .find(|sequence| sequence.owner_id == owner).unwrap();
+        assert_eq!(sequence.player.active_voice_count(), 0);
     }
 
     #[test]
@@ -2093,7 +2119,7 @@ mod shared_engine_tests {
         assert!(
             (player.mixer.voice_parameters(voice).unwrap().gain() - 64.0 / 127.0).abs() < 0.0001
         );
-        assert_eq!(runtime.voice_priority(channel), Some(80));
+        assert_eq!(runtime.voice_priority(channel), Some(144));
 
         player.apply_control_state(
             &mut runtime,
