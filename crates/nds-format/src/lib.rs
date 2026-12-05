@@ -52,6 +52,10 @@ pub use compression::{
 pub use huffman::{
     NintendoHuffmanError, NintendoHuffmanFormat, NintendoHuffmanOutput, decompress_nintendo_huffman,
 };
+pub use module_params::{
+    MAX_NDS_ARM9_COPY_SECTIONS, NDS_ARM9_MODULE_MARKER_OFFSET, NDS_ARM9_MODULE_PARAMS_SIZE,
+    NdsArm9CopySection, NdsArm9ModuleParams, NdsArm9ModuleParamsError,
+};
 pub use narc::{NarcArchive, NarcError, NarcPackError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
 pub use nclr::{
@@ -61,10 +65,6 @@ pub use nitro_resource::{
     NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
 };
 pub use nitrofs::{NitroFile, NitroFs, NitroFsError, normalize_nitrofs_path};
-pub use module_params::{
-    MAX_NDS_ARM9_COPY_SECTIONS, NDS_ARM9_MODULE_MARKER_OFFSET, NDS_ARM9_MODULE_PARAMS_SIZE,
-    NdsArm9CopySection, NdsArm9ModuleParams, NdsArm9ModuleParamsError,
-};
 pub use overlay::{
     MAX_NDS_OVERLAY_TABLE_SIZE, NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayImageError,
     NdsOverlayImagePlan, NdsOverlayPayload, NdsOverlayStagedImage, NdsOverlayStagingError,
