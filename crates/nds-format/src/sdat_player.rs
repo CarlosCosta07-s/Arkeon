@@ -444,20 +444,31 @@ impl<'a> SdatSequencePlayer<'a> {
             })
     }
 
-    /// Interrompe imediatamente a voz que ocupa um canal local específico.
+    /// Consulta o handle da voz que ocupa um slot local.
     ///
-    /// Esta operação é a primitiva necessária para um runtime compartilhado
-    /// encaminhar um roubo de canal físico ao player proprietário. Ela remove
-    /// a voz do mixer sem release, libera o slot local e descarta seu estado
-    /// ativo; não altera notas futuras já agendadas.
+    /// O handle identifica a voz, não apenas a posição reutilizável do slot.
+    #[must_use]
+    pub fn channel_voice_handle(&self, channel_index: usize) -> Option<SdatVoiceHandle> {
+        self.channels.get(channel_index).copied().flatten()
+    }
+
+    /// Interrompe imediatamente uma voz identificada pelo handle do mixer.
     ///
-    /// Retorna false quando o canal está livre ou o índice não existe.
-    pub fn evict_channel_immediately(&mut self, channel_index: usize) -> bool {
-        let Some(Some(handle)) = self.channels.get(channel_index).copied() else {
+    /// A identidade por handle impede que uma notificação atrasada de roubo
+    /// encerre uma voz substituta que reutilizou o mesmo slot local.
+    /// Retorna false se a voz já não pertencer a este player.
+    pub fn evict_voice_immediately(&mut self, handle: SdatVoiceHandle) -> bool {
+        let Some(channel_index) = self
+            .channels
+            .iter()
+            .position(|candidate| *candidate == Some(handle))
+        else {
             return false;
         };
 
-        self.mixer.stop_voice(handle);
+        if !self.mixer.stop_voice(handle) {
+            return false;
+        }
         self.channels[channel_index] = None;
 
         if let Some(active_index) = self
@@ -469,6 +480,16 @@ impl<'a> SdatSequencePlayer<'a> {
         }
 
         true
+    }
+
+    /// Interrompe imediatamente a voz que ocupa um canal local específico.
+    ///
+    /// Retorna false quando o canal está livre ou o índice não existe.
+    pub fn evict_channel_immediately(&mut self, channel_index: usize) -> bool {
+        let Some(handle) = self.channel_voice_handle(channel_index) else {
+            return false;
+        };
+        self.evict_voice_immediately(handle)
     }
 
     /// Quantidade acumulada de notas descartadas por falta de canal físico.
