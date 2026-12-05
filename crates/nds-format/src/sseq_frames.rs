@@ -253,9 +253,13 @@ impl SseqFrameTimeline {
             .segments
             .partition_point(|segment| segment.start_frame_fixed <= frame_fixed)
             .saturating_sub(1);
-        let segment = self.segments.get(segment_index).ok_or(SseqFrameError::FrameOverflow)?;
+        let segment = self
+            .segments
+            .get(segment_index)
+            .ok_or(SseqFrameError::FrameOverflow)?;
         let mut low = segment.start_tick;
-        let mut high = self.segments
+        let mut high = self
+            .segments
             .get(segment_index + 1)
             .map_or(u64::MAX, |next| next.start_tick.saturating_sub(1));
         while low < high {
