@@ -18,8 +18,13 @@ pub struct OsLockWordCLayout {
 /// Consulta o layout medido do lado C através do módulo FFI seguro do crate.
 #[must_use]
 pub fn c_layout() -> OsLockWordCLayout {
-    let [size, alignment, lock_flag_offset, owner_id_offset, extension_offset] =
-        crate::ffi::os_lock_layout();
+    let [
+        size,
+        alignment,
+        lock_flag_offset,
+        owner_id_offset,
+        extension_offset,
+    ] = crate::ffi::os_lock_layout();
     OsLockWordCLayout {
         size,
         alignment,
