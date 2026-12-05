@@ -130,7 +130,9 @@ pub fn run_pxi_startup_handshake<P: PxiHandshakePeer>(
             echoed_nibbles = echoed_nibbles.saturating_add(1);
         } else {
             retries = retries.saturating_add(1);
-            iteration = 0;
+            // The original NitroSDK for-loop resets i to zero in the
+            // timeout branch and then performs its loop increment.
+            iteration = 1;
             if retries >= max_retries {
                 return Err(PxiHandshakeError::PeerDidNotAdvance { retries });
             }
@@ -170,6 +172,30 @@ mod tests {
                 if self.echo == Some(self.sync) {
                     self.sync = (self.sync + 1) % PXI_SYNC_NIBBLE_CYCLE;
                 }
+            }
+        }
+    }
+
+    #[derive(Debug, Default)]
+    struct FirstWindowStallPeer {
+        sync: u8,
+        echo: Option<u8>,
+        steps: u64,
+    }
+
+    impl PxiHandshakePeer for FirstWindowStallPeer {
+        fn read_sync_nibble(&self) -> u8 {
+            self.sync
+        }
+
+        fn write_sync_echo(&mut self, nibble: u8) {
+            self.echo = Some(nibble);
+        }
+
+        fn step(&mut self) {
+            self.steps += 1;
+            if self.steps > u64::from(PXI_SYNC_WAIT_POLLS) && self.echo == Some(self.sync) {
+                self.sync = (self.sync + 1) % PXI_SYNC_NIBBLE_CYCLE;
             }
         }
     }
@@ -224,6 +250,16 @@ mod tests {
         assert_eq!(report.echoed_nibbles, 16);
         assert_eq!(report.retries, 0);
         assert_eq!(report.peer_steps, 48);
+    }
+
+    #[test]
+    fn a_recovered_peer_resumes_after_the_sdk_timeout_loop_increment() {
+        let mut peer = FirstWindowStallPeer::default();
+        let report = run_pxi_startup_handshake(&mut peer, 2).unwrap();
+
+        assert_eq!(report.echoed_nibbles, 16);
+        assert_eq!(report.retries, 1);
+        assert_eq!(report.peer_steps, 1016);
     }
 
     #[test]
