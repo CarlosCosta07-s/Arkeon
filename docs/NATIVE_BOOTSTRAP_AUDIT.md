@@ -532,15 +532,16 @@ O Eidos confirma que esse ponto requer uma camada hospedeira: mantém o transpor
 
 - `PxiHandshakePeer` + `run_pxi_startup_handshake`: eco e avanço do nibble IPCSYNC, janela de 1000 polls, timeout limitado e fidelidade ao incremento do loop NitroSDK depois de um timeout;
 - `PxiMessage` + `PxiTransport`: wire format de tag (5 bits), erro (1 bit), payload (26 bits), duas filas circulares independentes de 16 palavras e estado correspondente aos flags principais de `IPCFIFOCNT` (empty/full, enable, erro sticky e habilitação de IRQ).
+- `PxiCallbackTable` + `dispatch_one_for_arm9`: registro/remoção de callbacks por tag, máscara host de callbacks disponíveis, tratamento do tag zero reservado, chamada do callback e regra de devolver mensagens sem callback com o bit de erro; respostas que já chegam marcadas como erro são descartadas em vez de gerar um loop de respostas.
 
-Os testes cobrem o wrap de 16 nibbles, latência do peer, timeout/recuperação, nibble inválido, os limites da mensagem, capacidade 16, fila cheia/vazia, wrap dos slots, independência das direções, erro sticky/acknowledge e flags de IRQ solicitada.
+Os testes cobrem o wrap de 16 nibbles, latência do peer, timeout/recuperação, nibble inválido, limites da mensagem, capacidade 16, fila cheia/vazia, wrap dos slots, independência das direções, erro sticky/acknowledge, flags de IRQ, máscara de callbacks, chamada de callback, retorno de erro e descarte de erro sem callback.
 
-**Limite atual:** o transporte é um modelo de estado Rust, não um mapeamento de registradores MMIO e não um driver PXI completo. Ainda faltam a exposição/atualização real de IPCSYNC e IPCFIFOCNT, o passo de serviço ARM7 ligado ao run token, callbacks por tag, `pxiHandleChecker` no SystemWork, IRQ 18 e os responders dos serviços ARM7. Não exporta `PXI_Init` nem `PXI_InitFifo`; portanto, ainda não pode ser chamado pelo `OS_Init` original. O peer de handshake usado pelos testes é controlado em teste e não executa firmware ARM7.
+**Limite atual:** o transporte continua sendo um modelo de estado Rust, não um mapeamento de registradores MMIO nem um driver PXI completo. O callback table é estado host e ainda não publica a máscara no `OSSystemWork::pxiHandleChecker` guest. Também faltam a exposição/atualização real de IPCSYNC/IPCFIFOCNT, a integração de recepção com IRQ 18, um serviço ARM7 ligado ao run token e os responders ARM7. Não exporta `PXI_Init` nem `PXI_InitFifo`; portanto, ainda não pode ser chamado pelo `OS_Init` original. O peer de handshake usado nos testes é controlado em teste e não executa firmware ARM7.
 
 ### Próxima implementação em ordem
 
 1. Ligar o transporte ao serviço ARM7 hospedado e à agenda/run token, incluindo o par IPCSYNC e o ciclo de avanço do peer.
-2. Acrescentar registro/remoção de callbacks por tag, publicar o estado de callback no SystemWork e reproduzir a devolução de mensagens sem callback com o bit de erro.
+2. Publicar a máscara de callbacks no SystemWork guest e implementar o lado ARM7 dos callbacks, sem confundir a tabela host com memória guest.
 3. Ligar a solicitação de IRQ 18 à tabela IRQ host e testar entrega, mascaramento e reentrada no ponto correto de despacho.
 4. Implementar os responders ARM7 usados pelo arranque de Platinum (OS/lock, RTC, PM, cartão/FS e áudio) conforme os callsites reais, sem simular sucesso quando uma resposta obrigatória não existe.
 5. Só então exportar a ABI C `PXI_Init`/`PXI_InitFifo` e permitir que a sequência NitroSDK avance para `OS_InitLock`.
