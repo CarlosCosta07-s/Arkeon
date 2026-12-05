@@ -84,6 +84,7 @@ void *NNS_FndFindContainHeap(const void *memBlock);
 int32_t NNS_FndCheckExpHeap(void *heap, uint32_t optFlag);
 int32_t NNS_FndCheckForMBlockExpHeap(const void *memBlock, void *heap, uint32_t optFlag);
 uint64_t Arkeon_NnsExpHeapInvalidCallCount(void);
+int32_t Arkeon_NnsExpHeapCanDestroy(void *heap);
 void NNS_FndInitAllocatorForExpHeap(ArkeonNnsFndAllocator *allocator, void *heap, int alignment);
 void *NNS_FndAllocFromAllocator(ArkeonNnsFndAllocator *allocator, uint32_t size);
 void NNS_FndFreeToAllocator(ArkeonNnsFndAllocator *allocator, void *memory);
