@@ -116,7 +116,7 @@ impl PlatinumArm9MainArenaBounds {
         if !(PLATINUM_ARM9_MAIN_RAM_BASE..high).contains(&low) {
             return Err(PlatinumArm9MemoryError::InvalidMainArenaLow(low));
         }
-        if low % PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT != 0 {
+        if !low.is_multiple_of(PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT) {
             return Err(PlatinumArm9MemoryError::MisalignedMainArenaLow(low));
         }
         let capacity = high
