@@ -1281,7 +1281,7 @@ mod tests {
     }
 
     #[test]
-    fn reconstructs_platinum_retail_main_arena_from_linked_image_metadata() {
+    fn reconstructs_platinum_sdk_ts_main_arena_from_image_metadata() {
         use super::{
             PLATINUM_MAIN_ARENA_ALIGNMENT, PLATINUM_SDK_TS_MAIN_RAM_END,
             PlatinumSdkTsMainArenaLayout,
