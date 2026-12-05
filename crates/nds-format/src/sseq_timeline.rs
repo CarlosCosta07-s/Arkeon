@@ -620,6 +620,7 @@ impl SseqTimeline {
             events,
             command_steps,
             tracks_started,
+            track_mask,
             duration_ticks: track_duration.max(note_duration),
         })
     }
