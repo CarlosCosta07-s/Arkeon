@@ -326,3 +326,53 @@ A fixture C/Rust valida dois caminhos: uma tentativa de `OS_InitArena` antes de 
 **Limite mantido:** isso não calcula a capacidade Main a partir do linker/imagem Platinum, não implementa as outras arenas Nitro e não liga `OS_InitArena` à função original `OS_Init`. O serviço apenas torna a prontidão verificável pelo futuro loader; `OS_Init` continua bloqueado pelas dependências listadas na seção 6.
 
 A referência comportamental Eidos foi atualizada para `ecd7e11debd815eecf207845022f1656efe172ec`. Sua separação entre jogo original, memória DS e serviços de host orienta a arquitetura; nenhum código, fixture ou estrutura interna foi reutilizado.
+
+
+## 16. Revisão de progresso: System, SysTask e footprint ARM9 (05/12/2026)
+
+### Revisões verificadas
+
+- Arkeon `main`: HEAD `d3299b8c4decd55d03ef26c3c7006c8ada12d702fa900623827f1f8b657263a7`.
+- Eidos `main`: HEAD consultado `ecd7e11debd815eecf207845022f1656efe172ec`; foram revisitados `docs/boot.md` e `docs/runtime.md`.
+- Platinum: revisão autorizada e fixada `79f40c44924565dc1e88a498db9728f633dabe01`; foram rechecados `src/system.c`, `src/main.c` e `include/system.h`.
+
+O Eidos continua executando o loop original do jogo e separando código do jogo, memória DS e serviços dependentes de CPU/hardware. Essa observação orienta o comportamento-alvo, mas não autoriza copiar código, fixtures, estruturas internas ou ferramentas. A sequência e o layout de `System` abaixo vêm exclusivamente do código fixado de Platinum.
+
+### Progresso novo desde a seção 15
+
+1. **Instalação host-owned dos quatro SysTaskManagers em `System`.** `PlatinumTaskManagerArena::bind_to_system` agora instala os managers Main/VBlank/PostVBlank/Print nos quatro campos correspondentes do prefixo original de `System`. A ponte C valida alinhamento, campos inicialmente nulos, capacidades 160/32/32/4 e identidade distinta dos quatro ponteiros antes de publicar os wrappers. O guard mantém o proprietário emprestado e o unbind limpa os campos. A fixture C/Rust verifica instalação, rejeição de segunda instalação, execução de tarefa e limpeza.
+
+2. **Diagnóstico da prontidão das arenas.** A ABI de arena passou a expor consultas somente leitura de configuração, inicialização e capacidade, além de contador de chamadas inválidas. Isso permite ao loader detectar que `OS_InitArena` não aceitou a Main, apesar de sua assinatura Nitro retornar `void`.
+
+3. **Medição de regiões residentes ARM9.** `NdsArm9MemoryFootprint` reúne interseções da imagem estática inicial, BSS, seções autoload e overlays ARM9 com uma janela de memória informada pelo chamador. Calcula um limite inferior alinhado a 32 bytes para o cursor candidato. Esse valor **não é** o símbolo de linker `SDK_MAIN_ARENA_LO`, não determina sozinho a capacidade da arena e não inclui heaps/threads/estado de SDK. A janela de memória e o mapeamento real ainda precisam ser determinados por evidência específica de Platinum.
+
+### Ordem original confirmada em Platinum
+
+A rechecagem de `src/system.c` confirma a ordem dentro de `InitSystem`:
+
+1. `OS_Init`;
+2. `FX_Init`, `GX_SetPower`, `GX_Init`;
+3. `OS_InitTick`;
+4. `InitHeapSystem`;
+5. alocação e inicialização dos quatro SysTaskManagers na Main Arena;
+6. configuração de display e handler/máscaras de VBlank/FIFO;
+7. `GX_VBlankIntr(TRUE)`;
+8. `FS_Init(1)`, `FS_GetTableSize`, alocação da tabela e `FS_LoadTable`.
+
+A ordem de `NitroMain` continua começando por `InitSystem`, `InitVRAM` e `InitKeypadAndTouchpad`, antes de SaveData e SoundSystem. A instalação host-owned dos managers é uma capacidade de sessão/diagnóstico; **não** significa que o `InitSystem` original já tenha sido executado nem que os callsites originais estejam conectados.
+
+### Validação observada
+
+A execução GitHub Actions `47548822841` passou em Linux, Windows e cross-compile Android arm64. O resultado cobre formatação, testes do workspace, SaveTable, ABI C/Rust, Clippy, verificação do SVG e compilação cruzada Android. O job Android não é teste de execução em aparelho.
+
+### Bloqueios que permanecem
+
+- O footprint medido ainda não substitui a obtenção do mapa de memória/linker real de Platinum nem calcula o backing correto de Main/MainEx.
+- A ABI de arena ainda só oferece Main e MainEx e não representa a tabela guest completa de arenas Nitro.
+- `OS_Init` não deve ser exportado como stub: PXI, locks, MainEx, IRQ table/stack, exceções, V-Alarm, threads, reset e serviços de cartucho/energia ainda precisam de contratos e integração verificáveis.
+- A criação host-owned dos SysTaskManagers ainda não executa o caminho original de alocação de `InitSystem`; os handlers e callsites de `NitroMain`, `VBlankIntr` e `DummyVBlankIntr` continuam sem integração ponta a ponta.
+- NitroFS, GX/VRAM, entrada, SaveData de jogo novo, áudio, ApplicationManager e overlays ainda precisam ser ligados ao bootstrap real.
+
+**Próximo incremento recomendado:** auditar e fechar o contrato de memória usado por `Heap_InitSystem` e `OS_AllocFromMainArenaLo`, derivando o ponto inicial da Main Arena do layout real de Platinum. Só depois disso conectar a alocação original dos quatro managers e testar a sequência C completa. Não usar o candidato do footprint como endereço definitivo sem uma segunda fonte de validação.
+
+Nenhum ROM, save, firmware ou dado extraído foi adicionado ao repositório. Nenhum código, asset, fixture, estrutura interna ou ferramenta do Eidos foi copiado.
