@@ -4,8 +4,8 @@
 //! Ele não contém nem substitui código de Pokémon Platinum.
 
 pub mod os_tick_abi_probe;
-pub mod sys_task_abi_probe;
 pub mod platinum_heap_init_abi;
+pub mod sys_task_abi_probe;
 pub mod timer3_abi_probe;
 
 use std::error::Error;

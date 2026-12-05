@@ -153,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn C_calls_the_Rust_sys_task_manager_exports() {
+    fn c_calls_the_rust_sys_task_manager_exports() {
         run_sys_task_c_abi_probe().expect("fixture C SysTaskManager");
     }
 }
