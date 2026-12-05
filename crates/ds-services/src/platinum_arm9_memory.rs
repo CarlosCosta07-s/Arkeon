@@ -1,6 +1,6 @@
 //! Platinum ARM9 memory-map contract derived from its pinned NitroSDK build.
 //!
-//! Platinum's retail SDK_4M profile (without SDK_TS) fixes Main arena high. The low boundary
+//! Platinum's pinned NitroSDK build explicitly enables SDK_4M and SDK_TS, fixing Main arena high. The low boundary
 //! is the generated SDK_MAIN_ARENA_LO linker symbol, after the static image
 //! and all MAIN-resident overlays; the loader must supply that resolved value.
 
@@ -13,9 +13,9 @@ use crate::platinum_bootstrap_budget::{PlatinumMainArenaBudget, PlatinumMainAren
 pub const PLATINUM_ARM9_MAIN_RAM_BASE: u32 = 0x0200_0000;
 /// Four-megabyte ARM9 main-memory window end.
 pub const PLATINUM_ARM9_MAIN_RAM_END: u32 = 0x0240_0000;
-/// Main RAM size selected by Platinum's retail build without SDK_TS.
-pub const PLATINUM_ARM9_MAIN_REGION_SIZE: u32 = 0x0038_0000;
-/// Main arena high selected by NitroSDK's OS_InitArena for the retail SDK_4M profile.
+/// Main RAM size selected by Platinum's pinned SDK_4M/SDK_TS build.
+pub const PLATINUM_ARM9_MAIN_REGION_SIZE: u32 = 0x003E_0000;
+/// Main arena high selected by NitroSDK's OS_InitArena for Platinum's SDK_4M/SDK_TS profile.
 pub const PLATINUM_ARM9_MAIN_ARENA_HI: u32 =
     PLATINUM_ARM9_MAIN_RAM_BASE + PLATINUM_ARM9_MAIN_REGION_SIZE;
 /// Alignment of SDK_SECTION_ARENA_START in ARM9-TS.lcf.template.
@@ -26,7 +26,7 @@ pub const PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT: u32 = 32;
 pub enum PlatinumArm9MemoryError {
     /// The linker-resolved low boundary is outside the supported main region.
     InvalidMainArenaLow(u32),
-    /// The high boundary does not match Platinum's retail SDK_4M profile.
+    /// The high boundary does not match Platinum's pinned SDK_4M/SDK_TS profile.
     InvalidMainArenaHigh(u32),
     /// The linker-resolved low boundary is not aligned as the SDK linker requires.
     MisalignedMainArenaLow(u32),
@@ -60,7 +60,7 @@ impl Display for PlatinumArm9MemoryError {
             Self::InvalidMainArenaHigh(high) => {
                 write!(
                     f,
-                    "Platinum Main-arena high {high:#010x} does not match the retail SDK_4M profile"
+                    "Platinum Main-arena high {high:#010x} does not match the SDK_4M/SDK_TS profile"
                 )
             }
             Self::MisalignedMainArenaLow(low) => {
@@ -95,7 +95,7 @@ impl From<PlatinumMainArenaBudgetError> for PlatinumArm9MemoryError {
     }
 }
 
-/// Resolved Main-arena interval for the pinned Platinum retail SDK_4M build.
+/// Resolved Main-arena interval for the pinned Platinum SDK_4M/SDK_TS build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlatinumArm9MainArenaBounds {
     low: u32,
@@ -138,7 +138,7 @@ impl PlatinumArm9MainArenaBounds {
         self.low
     }
 
-    /// NitroSDK HW_MAIN_MEM_MAIN_END for Platinum's retail SDK_4M build.
+    /// NitroSDK HW_MAIN_MEM_MAIN_END for Platinum's SDK_4M/SDK_TS build.
     #[must_use]
     pub const fn high(self) -> u32 {
         self.high
