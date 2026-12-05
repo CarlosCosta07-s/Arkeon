@@ -604,8 +604,8 @@ mod tests {
     use super::{
         HW_INIT_LOCK_BUFFER_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_SHARED_LOCK_BUFFER_ADDRESS,
         HW_SHARED_LOCK_BUFFER_END, OS_SYSTEM_WORK_SIZE, OsArm7LockInit, OsArm9LockInit,
-        OsInitLockHardware, OsInitLockHardwareError, OsInitLockHardwareOperation,
-        OsInitLockProgress, OsPxiEndpoint, OsSystemWork,
+        OsInitLockError, OsInitLockHardware, OsInitLockHardwareError,
+        OsInitLockHardwareOperation, OsInitLockProgress, OsPxiEndpoint, OsSystemWork,
     };
     use crate::os_lock::{OS_MAINP_LOCK_ID_START, OS_MAINP_SYSTEM_LOCK_ID, OS_SUBP_LOCK_ID_START};
 
