@@ -1721,10 +1721,14 @@ mod shared_engine_tests {
         assert_eq!(second.player.active_voice_count(), 10);
         assert_eq!(engine.occupied_channel_count(), 16);
 
-        assert!(engine.stop_sequence(second_owner));
-        assert_eq!(engine.occupied_channel_count(), 6);
-        assert_eq!(engine.occupied_track_count(), 10);
-        assert!(engine.stop_sequence(first_owner));
+        let mut advance = [0.0_f64; 198];
+        assert_eq!(engine.render(&mut advance).unwrap(), 99);
+        assert_eq!(engine.active_sequence_count(), 2);
+        assert_eq!(engine.occupied_channel_count(), 16);
+
+        let mut finish = [0.0_f64; 2];
+        assert_eq!(engine.render(&mut finish).unwrap(), 1);
+        assert_eq!(engine.active_sequence_count(), 0);
         assert_eq!(engine.occupied_channel_count(), 0);
         assert_eq!(engine.occupied_track_count(), 0);
     }
