@@ -1355,6 +1355,33 @@ pub unsafe extern "C" fn NNS_FndFreeToAllocator(allocator: *mut c_void, memory: 
     unsafe { allocator_free_for_exp_heap(allocator.cast::<NnsFndAllocatorWire>(), memory) };
 }
 
+/// Reports whether a heap can be destroyed without invalidating live blocks or children.
+///
+/// # Safety
+/// `heap` must be null or a current handle created by this implementation.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_NnsExpHeapCanDestroy(heap: *mut c_void) -> i32 {
+    let registry = heap_registry();
+    let Some(record) = record_for_handle(&registry, heap) else {
+        return 0;
+    };
+    let contains_child = registry.iter().any(|(&candidate, child)| {
+        candidate != heap as usize
+            && record.start <= child.start
+            && child.end <= record.end
+    });
+    if contains_child {
+        return 0;
+    }
+    let exp = unsafe { exp_head(heap as usize) };
+    if unsafe { (*exp).used_list.head.is_null() } {
+        1
+    } else {
+        0
+    }
+}
+
 /// Returns the number of invalid API calls observed since process start.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
