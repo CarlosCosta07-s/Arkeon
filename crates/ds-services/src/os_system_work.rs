@@ -5,6 +5,8 @@
 //! pointers. Lock words and lock-ID masks use atomics over this same block so
 //! ARM9 and ARM7 services can share one backing allocation when it is mapped.
 
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
 
 use crate::os_lock::{
@@ -141,10 +143,75 @@ impl Default for OsSystemWork {
 /// the lock state machine deliberately does not silently skip them.
 pub trait OsInitLockHardware {
     /// Transfers card bus ownership to ARM7.
-    fn set_card_processor_arm7(&mut self);
+    fn set_card_processor_arm7(&mut self) -> Result<(), OsInitLockHardwareError>;
 
     /// Transfers cartridge bus ownership to ARM7.
-    fn set_cartridge_processor_arm7(&mut self);
+    fn set_cartridge_processor_arm7(&mut self) -> Result<(), OsInitLockHardwareError>;
+}
+
+/// Hardware operation required by the ARM9 half of OS_InitLock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsInitLockHardwareOperation {
+    /// MIi_SetCardProcessor(ARM7).
+    CardProcessor,
+    /// MIi_SetCartridgeProcessor(ARM7).
+    CartridgeProcessor,
+}
+
+/// A required Nitro bus-ownership transfer could not be completed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsInitLockHardwareError {
+    /// The current host platform has no implementation for this DS operation.
+    Unsupported(OsInitLockHardwareOperation),
+    /// The platform adapter attempted the operation but its backing rejected it.
+    Failed(OsInitLockHardwareOperation),
+}
+
+impl Display for OsInitLockHardwareError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unsupported(operation) => {
+                write!(formatter, "operação de hardware OS_InitLock não suportada: {operation:?}")
+            }
+            Self::Failed(operation) => {
+                write!(formatter, "falha na operação de hardware OS_InitLock: {operation:?}")
+            }
+        }
+    }
+}
+
+impl Error for OsInitLockHardwareError {}
+
+/// Errors returned by the cooperative ARM9 half of OS_InitLock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsInitLockError {
+    /// Shared lock acquisition or release failed.
+    Lock(OsLockError),
+    /// A required hardware ownership transfer failed.
+    Hardware(OsInitLockHardwareError),
+}
+
+impl Display for OsInitLockError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Lock(error) => Display::fmt(error, formatter),
+            Self::Hardware(error) => Display::fmt(error, formatter),
+        }
+    }
+}
+
+impl Error for OsInitLockError {}
+
+impl From<OsLockError> for OsInitLockError {
+    fn from(value: OsLockError) -> Self {
+        Self::Lock(value)
+    }
+}
+
+impl From<OsInitLockHardwareError> for OsInitLockError {
+    fn from(value: OsInitLockHardwareError) -> Self {
+        Self::Hardware(value)
+    }
 }
 
 /// One cooperative step result from the two-processor OS_InitLock handshake.
@@ -166,6 +233,10 @@ enum Arm9InitLockPhase {
     Start,
     AcquireTemporaryLock,
     WaitForArm7Extension,
+    InitializeMainResources,
+    TransferCardBusToArm7,
+    TransferCartridgeBusToArm7,
+    ReleaseTemporaryLock,
     AcquireSystemLock,
     Complete,
 }
@@ -196,7 +267,7 @@ impl OsArm9LockInit {
         &mut self,
         system_work: &OsSystemWork,
         hardware: &mut impl OsInitLockHardware,
-    ) -> Result<OsInitLockProgress, OsLockError> {
+    ) -> Result<OsInitLockProgress, OsInitLockError> {
         match self.phase {
             Arm9InitLockPhase::Start => {
                 system_work.lock_init.prepare_arm9_init_lock();
@@ -216,11 +287,26 @@ impl OsArm9LockInit {
                 if system_work.lock_init.extension() != 0 {
                     return Ok(OsInitLockProgress::Pending);
                 }
-
+                self.phase = Arm9InitLockPhase::InitializeMainResources;
+                Ok(OsInitLockProgress::Pending)
+            }
+            Arm9InitLockPhase::InitializeMainResources => {
                 OsLockIdPool::initialize_mask_words(&system_work.lock_id_flags_mainp);
                 system_work.clear_main_shared_lock_words_for_init();
-                hardware.set_card_processor_arm7();
-                hardware.set_cartridge_processor_arm7();
+                self.phase = Arm9InitLockPhase::TransferCardBusToArm7;
+                Ok(OsInitLockProgress::Pending)
+            }
+            Arm9InitLockPhase::TransferCardBusToArm7 => {
+                hardware.set_card_processor_arm7()?;
+                self.phase = Arm9InitLockPhase::TransferCartridgeBusToArm7;
+                Ok(OsInitLockProgress::Pending)
+            }
+            Arm9InitLockPhase::TransferCartridgeBusToArm7 => {
+                hardware.set_cartridge_processor_arm7()?;
+                self.phase = Arm9InitLockPhase::ReleaseTemporaryLock;
+                Ok(OsInitLockProgress::Pending)
+            }
+            Arm9InitLockPhase::ReleaseTemporaryLock => {
                 system_work
                     .lock_init
                     .unlock_by_word(OS_MAINP_SYSTEM_LOCK_ID - 1, || {})?;
@@ -518,7 +604,8 @@ mod tests {
     use super::{
         HW_INIT_LOCK_BUFFER_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_SHARED_LOCK_BUFFER_ADDRESS,
         HW_SHARED_LOCK_BUFFER_END, OS_SYSTEM_WORK_SIZE, OsArm7LockInit, OsArm9LockInit,
-        OsInitLockHardware, OsInitLockProgress, OsPxiEndpoint, OsSystemWork,
+        OsInitLockHardware, OsInitLockHardwareError, OsInitLockHardwareOperation,
+        OsInitLockProgress, OsPxiEndpoint, OsSystemWork,
     };
     use crate::os_lock::{OS_MAINP_LOCK_ID_START, OS_MAINP_SYSTEM_LOCK_ID, OS_SUBP_LOCK_ID_START};
 
@@ -578,15 +665,36 @@ mod tests {
     #[derive(Debug, Default)]
     struct LockHardwareFixture {
         operations: Vec<HardwareOperation>,
+        fail_operation: Option<HardwareOperation>,
+    }
+
+    impl LockHardwareFixture {
+        fn record(&mut self, operation: HardwareOperation) -> Result<(), OsInitLockHardwareError> {
+            self.operations.push(operation);
+            if self.fail_operation == Some(operation) {
+                self.fail_operation = None;
+                return Err(OsInitLockHardwareError::Failed(operation.into()));
+            }
+            Ok(())
+        }
+    }
+
+    impl From<HardwareOperation> for OsInitLockHardwareOperation {
+        fn from(value: HardwareOperation) -> Self {
+            match value {
+                HardwareOperation::CardToArm7 => Self::CardProcessor,
+                HardwareOperation::CartridgeToArm7 => Self::CartridgeProcessor,
+            }
+        }
     }
 
     impl OsInitLockHardware for LockHardwareFixture {
-        fn set_card_processor_arm7(&mut self) {
-            self.operations.push(HardwareOperation::CardToArm7);
+        fn set_card_processor_arm7(&mut self) -> Result<(), OsInitLockHardwareError> {
+            self.record(HardwareOperation::CardToArm7)
         }
 
-        fn set_cartridge_processor_arm7(&mut self) {
-            self.operations.push(HardwareOperation::CartridgeToArm7);
+        fn set_cartridge_processor_arm7(&mut self) -> Result<(), OsInitLockHardwareError> {
+            self.record(HardwareOperation::CartridgeToArm7)
         }
     }
 
@@ -663,6 +771,60 @@ mod tests {
         assert_eq!(locks[6].owner_id, OS_MAINP_SYSTEM_LOCK_ID);
         assert_arm9_complete(&mut arm9, &system_work, &mut hardware);
         assert_eq!(arm7.step(&system_work), OsInitLockProgress::Complete);
+    }
+
+    #[test]
+    fn failed_cartridge_transfer_keeps_temporary_lock_and_resumes_without_repeating_card_transfer() {
+        let system_work = OsSystemWork::new();
+        let mut arm9 = OsArm9LockInit::new();
+        let mut hardware = LockHardwareFixture {
+            fail_operation: Some(HardwareOperation::CartridgeToArm7),
+            ..LockHardwareFixture::default()
+        };
+        let temporary_id = OS_MAINP_SYSTEM_LOCK_ID - 1;
+
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+
+        assert_eq!(
+            arm9.step(&system_work, &mut hardware),
+            Err(OsInitLockError::Hardware(OsInitLockHardwareError::Failed(
+                OsInitLockHardwareOperation::CartridgeProcessor
+            )))
+        );
+        assert_eq!(system_work.init_lock_word().read_owner(), temporary_id);
+        assert_eq!(
+            hardware.operations,
+            [
+                HardwareOperation::CardToArm7,
+                HardwareOperation::CartridgeToArm7,
+            ]
+        );
+
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_eq!(system_work.init_lock_word().read_owner(), temporary_id);
+        assert_eq!(
+            hardware.operations,
+            [
+                HardwareOperation::CardToArm7,
+                HardwareOperation::CartridgeToArm7,
+                HardwareOperation::CartridgeToArm7,
+            ]
+        );
+
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_eq!(system_work.init_lock_word().read_owner(), 0);
+        assert_eq!(
+            hardware.operations,
+            [
+                HardwareOperation::CardToArm7,
+                HardwareOperation::CartridgeToArm7,
+                HardwareOperation::CartridgeToArm7,
+            ]
+        );
     }
 
     #[test]
