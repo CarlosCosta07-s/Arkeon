@@ -40,6 +40,7 @@ static int32_t probe_platinum_early_system_sequence(void)
     SysTaskManager *managers[4] = { NULL, NULL, NULL, NULL };
     void *metadata;
     void **root_heap_handles;
+    uint8_t *root_heap_indices;
     void *root_heap_backings[4] = { NULL, NULL, NULL, NULL };
     size_t initialized_metadata_size = 0;
     uint32_t i;
@@ -65,11 +66,14 @@ static int32_t probe_platinum_early_system_sequence(void)
     if (initialized_metadata_size != layout.metadata_size) return -46;
 
     root_heap_handles = (void **)((uint8_t *)metadata + layout.heap_handles_offset);
+    root_heap_indices = (uint8_t *)metadata + layout.heap_indices_offset;
     for (i = 0; i < 4u; i++) {
         root_heap_backings[i] = OS_AllocFromMainArenaLo(root_heap_sizes[i], 4u);
         if (root_heap_backings[i] == NULL) return -47;
         root_heap_handles[i] = NNS_FndCreateExpHeapEx(
             root_heap_backings[i], root_heap_sizes[i], 0u);
+        /* Heap_InitSystem assigns each root's logical ID to its template index. */
+        root_heap_indices[i] = (uint8_t)i;
         /* Platinum's 16-byte Debug template cannot hold an NNS ExpHeap. */
         if (i == 2u) {
             if (root_heap_handles[i] != NULL) return -56;
