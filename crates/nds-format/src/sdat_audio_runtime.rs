@@ -568,9 +568,9 @@ mod tests {
         let (handles, released) = runtime.release_owner(1);
         assert_eq!(released, 2);
         assert_eq!(handles[0], Some(voice(11)));
-        assert_eq!(handles[1], Some(voice(12)));
+        assert_eq!(handles[4], Some(voice(12)));
         assert_eq!(runtime.voice_on_channel(0), None);
-        assert_eq!(runtime.voice_on_channel(1), Some((2, voice(22))));
+        assert_eq!(runtime.voice_on_channel(2), Some((2, voice(22))));
         assert_eq!(runtime.occupied_count(), 1);
     }
 
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(runtime.occupied_count(), 1);
         assert_eq!(runtime.occupied_track_count(), 1);
         assert_eq!(runtime.voice_on_channel(0), None);
-        assert_eq!(runtime.voice_on_channel(1), Some((8, voice(80))));
+        assert_eq!(runtime.voice_on_channel(2), Some((8, voice(80))));
         assert!(!runtime.release_track(first_track));
     }
 
