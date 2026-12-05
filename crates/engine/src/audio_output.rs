@@ -254,6 +254,12 @@ impl<'a> AudioEngineOutputSession<'a> {
         self.set_player_controls(player_no, state)
     }
 
+    /// Consulta o estado efetivo de controles aplicado ao player.
+    #[must_use]
+    pub fn player_controls(&self, player_no: u8) -> Option<SdatPlayerControlState> {
+        self.engine.player_controls(player_no)
+    }
+
     /// Consulta quantas sequências estão registradas no engine.
     #[must_use]
     pub fn active_sequence_count(&self) -> usize {
@@ -340,6 +346,34 @@ mod tests {
     fn clamps_samples_outside_pcm16_full_scale() {
         assert_eq!(pcm16_to_normalized_f32(40_000.0), 1.0);
         assert_eq!(pcm16_to_normalized_f32(-40_000.0), -1.0);
+    }
+
+    #[test]
+    fn syncs_platinum_player_controls_into_the_shared_audio_engine() {
+        use arkeon_ds_services::{PlatinumAudioMuteMode, PlatinumAudioService};
+
+        use super::AudioEngineOutputSession;
+
+        let mut service = PlatinumAudioService::new();
+        service.initialize();
+        service.set_player_paused(4, true).unwrap();
+        service.set_player_priority(4, 93).unwrap();
+        service.set_player_volume(4, 61).unwrap();
+        service.set_player_allocatable_channels(4, 0x00F0).unwrap();
+        service
+            .set_player_mute(4, 0b1010, PlatinumAudioMuteMode::Release)
+            .unwrap();
+
+        let mut output = AudioEngineOutputSession::new();
+        output.sync_player_controls(&service, 4).unwrap();
+
+        let state = output.player_controls(4).unwrap();
+        assert!(state.paused);
+        assert_eq!(state.priority, 93);
+        assert_eq!(state.volume, 61);
+        assert_eq!(state.allocatable_channels, 0x00F0);
+        assert_eq!(state.muted_tracks, 0b1010);
+        assert_eq!(state.mute_mode, arkeon_cartridge::SdatPlayerMuteMode::Release);
     }
 
     #[test]
