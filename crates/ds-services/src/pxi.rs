@@ -150,30 +150,32 @@ impl PxiFifoStatus {
     /// Packs status flags into NitroSDK's IPCFIFOCNT bit positions.
     #[must_use]
     pub const fn register_value(self) -> u16 {
-        (if self.send_empty { IPCFIFOCNT_SEND_EMPTY } else { 0 })
-            | (if self.send_full { IPCFIFOCNT_SEND_FULL } else { 0 })
-            | (if self.send_irq_enabled {
-                IPCFIFOCNT_SEND_IRQ
-            } else {
-                0
-            })
-            | (if self.receive_empty {
-                IPCFIFOCNT_RECV_EMPTY
-            } else {
-                0
-            })
-            | (if self.receive_full {
-                IPCFIFOCNT_RECV_FULL
-            } else {
-                0
-            })
-            | (if self.receive_irq_enabled {
-                IPCFIFOCNT_RECV_IRQ
-            } else {
-                0
-            })
-            | (if self.error { IPCFIFOCNT_ERROR } else { 0 })
-            | (if self.enabled { IPCFIFOCNT_ENABLE } else { 0 })
+        let mut value = 0_u16;
+        if self.send_empty {
+            value |= IPCFIFOCNT_SEND_EMPTY;
+        }
+        if self.send_full {
+            value |= IPCFIFOCNT_SEND_FULL;
+        }
+        if self.send_irq_enabled {
+            value |= IPCFIFOCNT_SEND_IRQ;
+        }
+        if self.receive_empty {
+            value |= IPCFIFOCNT_RECV_EMPTY;
+        }
+        if self.receive_full {
+            value |= IPCFIFOCNT_RECV_FULL;
+        }
+        if self.receive_irq_enabled {
+            value |= IPCFIFOCNT_RECV_IRQ;
+        }
+        if self.error {
+            value |= IPCFIFOCNT_ERROR;
+        }
+        if self.enabled {
+            value |= IPCFIFOCNT_ENABLE;
+        }
+        value
     }
 }
 
