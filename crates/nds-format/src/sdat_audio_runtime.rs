@@ -229,9 +229,21 @@ impl SdatAudioRuntime {
         priority: u8,
         voice_handle: SdatVoiceHandle,
     ) -> Result<SdatAudioRuntimeAllocation, SdatAudioRuntimeError> {
-        let allocation = self
-            .allocator
-            .allocate(DsAudioChannelRequest { owner_id, priority })?;
+        self.reserve_voice_with_mask(owner_id, priority, u16::MAX, voice_handle)
+    }
+
+    /// Reserva uma voz respeitando a máscara de canais permitidos do player.
+    pub fn reserve_voice_with_mask(
+        &mut self,
+        owner_id: u64,
+        priority: u8,
+        allowed_channels: u16,
+        voice_handle: SdatVoiceHandle,
+    ) -> Result<SdatAudioRuntimeAllocation, SdatAudioRuntimeError> {
+        let allocation = self.allocator.allocate_with_mask(
+            DsAudioChannelRequest { owner_id, priority },
+            allowed_channels,
+        )?;
 
         match allocation {
             DsAudioChannelAllocation::Rejected => Ok(SdatAudioRuntimeAllocation::Rejected),
