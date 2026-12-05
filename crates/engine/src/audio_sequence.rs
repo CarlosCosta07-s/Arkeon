@@ -8,9 +8,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use arkeon_cartridge::{
-    SdatArchive, SdatAudioError, SdatError, SdatMetadataError, SdatPlayerError, SdatRecordKind,
-    SdatSequencePlayer, SseqError, SseqFile, SseqFrameError, SseqFrameTimeline, SseqRunLimits,
-    SseqTimeline, SseqTimelineError,
+    SdatArchive, SdatAudioEngine, SdatAudioEngineError, SdatAudioError, SdatError,
+    SdatMetadataError, SdatPlayerError, SdatRecordKind, SdatSequencePlayer, SseqError, SseqFile,
+    SseqFrameError, SseqFrameTimeline, SseqRunLimits, SseqTimeline, SseqTimelineError,
 };
 
 use crate::audio_output::AudioOutputSession;
@@ -51,6 +51,10 @@ pub enum AudioSequencePreparationError {
     Resolve(SdatAudioError),
     /// O player incremental não pôde ser construído.
     Player(SdatPlayerError),
+    /// A sequência não pôde ser registrada no runtime compartilhado.
+    Engine(SdatAudioEngineError),
+    /// O índice da sequência não cabe no identificador INFO SEQ de 16 bits.
+    SequenceIndexOutOfRange(usize),
 }
 
 impl Display for AudioSequencePreparationError {
@@ -84,6 +88,10 @@ impl Display for AudioSequencePreparationError {
                 "falha ao resolver instrumentos/amostras: {error}"
             ),
             Self::Player(error) => write!(formatter, "falha ao preparar player: {error}"),
+            Self::Engine(error) => write!(formatter, "falha ao registrar sequência no engine: {error}"),
+            Self::SequenceIndexOutOfRange(index) => {
+                write!(formatter, "índice INFO SEQ fora de 0..=65535: {index}")
+            }
         }
     }
 }
@@ -98,7 +106,8 @@ impl Error for AudioSequencePreparationError {
             Self::Frames(error) => Some(error),
             Self::Resolve(error) => Some(error),
             Self::Player(error) => Some(error),
-            Self::ZeroOutputSampleRate
+            Self::Engine(error) => Some(error),
+            Self::ZeroOutputSampleRate | Self::SequenceIndexOutOfRange(_)
             | Self::MissingSequenceEntry { .. }
             | Self::MissingSequenceFileId { .. }
             | Self::MissingSequenceResource { .. } => None,
@@ -139,6 +148,11 @@ impl From<SdatAudioError> for AudioSequencePreparationError {
 impl From<SdatPlayerError> for AudioSequencePreparationError {
     fn from(error: SdatPlayerError) -> Self {
         Self::Player(error)
+    }
+}
+impl From<SdatAudioEngineError> for AudioSequencePreparationError {
+    fn from(error: SdatAudioEngineError) -> Self {
+        Self::Engine(error)
     }
 }
 
@@ -193,6 +207,49 @@ pub fn prepare_sdat_sequence<'a>(
     Ok(AudioOutputSession::new(player))
 }
 
+/// Prepara e registra uma sequência no engine compartilhado.
+///
+/// A reserva das trilhas SSEQ acontece dentro de SdatAudioEngine::add_sequence;
+/// o owner retornado é exclusivo da instância, mesmo se o mesmo INFO SEQ ou
+/// número de player for iniciado novamente.
+pub fn prepare_sdat_sequence_managed<'a>(
+    engine: &mut SdatAudioEngine<'a>,
+    sdat_bytes: &'a [u8],
+    sequence_index: usize,
+    player_no: u8,
+    output_sample_rate: u32,
+) -> Result<u64, AudioSequencePreparationError> {
+    if output_sample_rate == 0 {
+        return Err(AudioSequencePreparationError::ZeroOutputSampleRate);
+    }
+    let sequence_id = u16::try_from(sequence_index)
+        .map_err(|_| AudioSequencePreparationError::SequenceIndexOutOfRange(sequence_index))?;
+    let archive = SdatArchive::parse(sdat_bytes)?;
+    let info = archive.parse_info()?;
+    let sequence_info = info
+        .entry(SdatRecordKind::Sequence, sequence_index)
+        .ok_or(AudioSequencePreparationError::MissingSequenceEntry { sequence_index })?;
+    let file_id = sequence_info
+        .file_id()
+        .ok_or(AudioSequencePreparationError::MissingSequenceFileId { sequence_index })?;
+    let sequence_bytes = archive.file(usize::from(file_id)).ok_or(
+        AudioSequencePreparationError::MissingSequenceResource {
+            sequence_index,
+            file_id,
+        },
+    )?;
+    let sequence = SseqFile::parse(sequence_bytes)?;
+    let timeline = SseqTimeline::run(sequence, SseqRunLimits::default())?;
+    let frame_timeline = SseqFrameTimeline::new(&timeline, output_sample_rate)?;
+    let resolved_notes = archive.resolve_timeline_notes(&info, sequence_index, &timeline)?;
+    let player = SdatSequencePlayer::new(
+        &timeline,
+        &frame_timeline,
+        resolved_notes,
+        output_sample_rate,
+    )?;
+    Ok(engine.add_sequence(sequence_id, player_no, player)?)
+}
 #[cfg(test)]
 mod tests {
     use super::{AudioSequencePreparationError, prepare_sdat_sequence};
