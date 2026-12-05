@@ -230,3 +230,101 @@ impl SdatAudioRuntime {
         self.allocator.update_priority(channel_handle, priority)
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SdatVoiceHandle;
+
+    fn voice(value: u64) -> SdatVoiceHandle {
+        SdatVoiceHandle::for_test(value)
+    }
+
+    fn channel(result: SdatAudioRuntimeAllocation) -> DsAudioChannelHandle {
+        match result {
+            SdatAudioRuntimeAllocation::Allocated { channel_handle }
+            | SdatAudioRuntimeAllocation::Stolen { channel_handle, .. } => channel_handle,
+            SdatAudioRuntimeAllocation::Rejected => panic!("reserva esperada"),
+        }
+    }
+
+    #[test]
+    fn registers_a_voice_on_a_free_physical_channel() {
+        let mut runtime = SdatAudioRuntime::new();
+        let voice_handle = voice(1);
+        let handle = channel(runtime.reserve_voice(7, 10, voice_handle).unwrap());
+
+        assert_eq!(handle.channel(), 0);
+        assert_eq!(runtime.voice_on_channel(0), Some((7, voice_handle)));
+        assert_eq!(runtime.occupied_count(), 1);
+        assert_eq!(runtime.occupied_mask(), 1);
+    }
+
+    #[test]
+    fn stealing_returns_the_previous_player_and_voice_identity() {
+        let mut runtime = SdatAudioRuntime::new();
+        let mut old_handles = Vec::new();
+        for owner in 0..DS_AUDIO_CHANNEL_COUNT as u64 {
+            old_handles.push(channel(runtime.reserve_voice(owner, 10, voice(owner + 100)).unwrap()));
+        }
+
+        let replacement = runtime.reserve_voice(99, 11, voice(999)).unwrap();
+        let SdatAudioRuntimeAllocation::Stolen {
+            channel_handle,
+            previous_owner_id,
+            previous_voice_handle,
+            previous_channel_handle,
+        } = replacement
+        else {
+            panic!("a reserva deveria roubar o canal de menor prioridade");
+        };
+
+        assert_eq!(previous_owner_id, 0);
+        assert_eq!(previous_voice_handle, voice(100));
+        assert_eq!(previous_channel_handle, old_handles[0]);
+        assert_eq!(runtime.voice_on_channel(0), Some((99, voice(999))));
+        assert_eq!(runtime.occupied_count(), DS_AUDIO_CHANNEL_COUNT);
+        assert_ne!(channel_handle, previous_channel_handle);
+    }
+
+    #[test]
+    fn stale_channel_handle_cannot_release_a_replacement_voice() {
+        let mut runtime = SdatAudioRuntime::new();
+        let old = channel(runtime.reserve_voice(1, 1, voice(10)).unwrap());
+        let new = channel(runtime.reserve_voice(2, 2, voice(20)).unwrap());
+
+        assert_eq!(old.channel(), new.channel());
+        assert!(!runtime.release_voice(old));
+        assert_eq!(runtime.voice_on_channel(0), Some((2, voice(20))));
+        assert!(runtime.release_voice(new));
+        assert_eq!(runtime.occupied_count(), 0);
+    }
+
+    #[test]
+    fn release_owner_returns_only_that_players_voice_handles() {
+        let mut runtime = SdatAudioRuntime::new();
+        runtime.reserve_voice(1, 10, voice(11)).unwrap();
+        runtime.reserve_voice(2, 10, voice(22)).unwrap();
+        runtime.reserve_voice(1, 10, voice(12)).unwrap();
+
+        let (handles, released) = runtime.release_owner(1);
+        assert_eq!(released, 2);
+        assert_eq!(handles[0], Some(voice(11)));
+        assert_eq!(handles[1], Some(voice(12)));
+        assert_eq!(runtime.voice_on_channel(0), None);
+        assert_eq!(runtime.voice_on_channel(1), Some((2, voice(22))));
+        assert_eq!(runtime.occupied_count(), 1);
+    }
+
+    #[test]
+    fn priority_update_keeps_the_channel_handle_and_voice() {
+        let mut runtime = SdatAudioRuntime::new();
+        let voice_handle = voice(44);
+        let handle = channel(runtime.reserve_voice(4, 1, voice_handle).unwrap());
+
+        assert!(runtime.update_priority(handle, 99));
+        assert_eq!(runtime.voice_on_channel(0), Some((4, voice_handle)));
+        assert!(runtime.release_voice(handle));
+    }
+}
