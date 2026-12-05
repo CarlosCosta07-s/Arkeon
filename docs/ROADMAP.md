@@ -238,7 +238,7 @@ Esta subetapa ainda é um modelo determinístico de filas e estados, não execu�
 - [x] Exigir o token corrente para operações de wake/sleep/yield/término.
 - [x] Bloquear a thread host que cede o token até ela voltar a ser selecionada.
 - [x] Adicionar teste concorrente de wakeup, sleep em fila, retomada e encerramento.
-- [ ] Validar formatação, workspace tests e Clippy em Linux/Windows e cross-compile Android arm64.
+- [x] Validar formatação, testes do workspace, SaveTable, ABI C/Rust, Clippy e ícone em Linux/Windows; cross-compile do runtime/ABI Android arm64 (run 2021).
 - [ ] Ligar \`OS_WaitIrq\`, dispatcher e VBlank ao handoff no ponto correto do loop de Platinum.
 - [ ] Criar o idle/Halt event pump e integrar as quatro task managers.
 - [ ] Medir layouts e expor ABI C das funções Nitro de thread.

@@ -82,3 +82,13 @@ Testes concorrentes criam uma thread host real de Rust, entregam o token a ela, 
 **Limites importantes:** o coordenador não cria as threads ou suas stacks; o chamador ainda deve criá-las e associar cada uma ao ID correto. Ele não interrompe código arbitrário de forma assíncrona, não implementa layouts/ABI \`OSThread\`, não é ainda a integração de IRQ/VBlank e não fornece o idle/Halt event pump. O jogo precisa cooperar nos pontos explícitos de handoff; a integração do \`OS_WaitIrq\` e da entrega de IRQ virá numa etapa separada. Portanto, não exporta ainda \`OS_Init\` nem declara o boot completo.
 
 A referência Eidos foi revisada novamente antes da implementação: \`docs/boot.md\` e \`docs/runtime.md\`, HEAD \`31a542acc007757dd01994fec61a02289ed066fe\`. Ela descreve um único token entre threads host e handoff nos limites de \`OS_SleepThread\`, \`OS_WakeupThread\`, \`OS_YieldThread\` e fim de interrupção. O Arkeon implementa um coordenador Rust próprio, sem copiar código, estruturas ou mecanismos internos do Eidos.
+
+## Validação CI do handoff cooperativo
+
+Run 2021: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47481687747
+
+- Linux: formatação, testes do workspace, SaveTable, ABI C/Rust, Clippy e SVG passaram.
+- Windows: os mesmos passos passaram.
+- Android arm64: compilação cruzada do runtime e das crates de compatibilidade passou.
+
+O teste concorrente de handoff foi executado na suíte de testes Linux e Windows. Android foi somente cross-compile, não execução em dispositivo. A CI valida o coordenador host isoladamente; ainda não o conecta aos callsites de Platinum, ao \`OS_WaitIrq\` nem ao loop de \`NitroMain\`.
