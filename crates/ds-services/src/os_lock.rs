@@ -1,0 +1,396 @@
+//! Nitro OSLockWord storage and atomic spin-lock primitive.
+//!
+//! The layout matches NitroSDK's ARM9/ARM7 OSLockWord (u32 lockFlag,
+//! u16 ownerID, u16 extension). This module does not implement OS_InitLock:
+//! the two processors must still initialize the shared lock word in order.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+
+/// First lock ID belonging to the ARM9/main processor.
+pub const OS_MAINP_LOCK_ID_START: u16 = 0x40;
+/// Last user/debug/system lock ID belonging to the ARM9/main processor.
+pub const OS_MAINP_SYSTEM_LOCK_ID: u16 = 0x7F;
+/// First lock ID belonging to the ARM7/sub processor.
+pub const OS_SUBP_LOCK_ID_START: u16 = 0x80;
+/// System lock ID belonging to the ARM7/sub processor.
+pub const OS_SUBP_SYSTEM_LOCK_ID: u16 = 0xBF;
+
+/// Nitro result returned when a lock word is successfully acquired.
+pub const OS_LOCK_SUCCESS: i32 = 0;
+/// Nitro result returned when an unlock is attempted by a non-owner.
+pub const OS_UNLOCK_ERROR: i32 = -2;
+/// Nitro result used for an invalid lock ID.
+pub const OS_LOCK_ID_ERROR: i32 = -3;
+
+/// Errors from the host-safe OSLockWord primitive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsLockError {
+    /// The lock ID is not part of the owning processor's lock-ID range.
+    InvalidLockId(u16),
+    /// A lock did not become available within the caller's bounded retry policy.
+    WaitLimitExceeded {
+        /// ID that the caller was trying to acquire.
+        lock_id: u16,
+        /// Last non-zero value returned by the atomic swap.
+        observed_lock_flag: u32,
+        /// Number of attempts made.
+        attempts: u32,
+    },
+    /// The word is held by a different lock ID.
+    NotOwner {
+        /// Lock ID attempting to release the word.
+        requested: u16,
+        /// Current owner ID stored in the word.
+        owner: u16,
+    },
+}
+
+impl Display for OsLockError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidLockId(id) => write!(formatter, "Nitro lock ID {id:#06x} is invalid"),
+            Self::WaitLimitExceeded {
+                lock_id,
+                observed_lock_flag,
+                attempts,
+            } => write!(
+                formatter,
+                "lock {lock_id:#06x} remained busy after {attempts} attempts (flag {observed_lock_flag:#010x})"
+            ),
+            Self::NotOwner { requested, owner } => write!(
+                formatter,
+                "lock {requested:#06x} cannot release OSLockWord owned by {owner:#06x}"
+            ),
+        }
+    }
+}
+
+impl Error for OsLockError {}
+
+/// Snapshot of the wire fields in one Nitro OSLockWord.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OsLockWordSnapshot {
+    /// Previous lock ID stored by MI_SwapWord; zero means free.
+    pub lock_flag: u32,
+    /// Lock ID that most recently acquired the word.
+    pub owner_id: u16,
+    /// Processor-to-processor initialization extension field.
+    pub extension: u16,
+}
+
+/// Nitro-compatible shared lock word with atomic host access.
+///
+/// The fields intentionally retain the SDK's C ABI layout. Atomic storage
+/// prevents Rust data races when ARM9/ARM7 host services access the same
+/// backing from different host threads.
+#[repr(C)]
+pub struct OsLockWord {
+    lock_flag: AtomicU32,
+    owner_id: AtomicU16,
+    extension: AtomicU16,
+}
+
+impl Default for OsLockWord {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl OsLockWord {
+    /// Creates a free, unowned word with an empty extension.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            lock_flag: AtomicU32::new(0),
+            owner_id: AtomicU16::new(0),
+            extension: AtomicU16::new(0),
+        }
+    }
+
+    /// Reads all fields with acquire ordering for peer inspection.
+    #[must_use]
+    pub fn snapshot(&self) -> OsLockWordSnapshot {
+        OsLockWordSnapshot {
+            lock_flag: self.lock_flag.load(Ordering::Acquire),
+            owner_id: self.owner_id.load(Ordering::Acquire),
+            extension: self.extension.load(Ordering::Acquire),
+        }
+    }
+
+    /// Performs the Nitro MI_SwapWord-based try-lock operation.
+    ///
+    /// Returns zero on success, otherwise the previous non-zero lock flag.
+    /// The control callback runs after the atomic swap succeeds and before
+    /// ownerID is published, matching OSi_DoTryLockByWord.
+    pub fn try_lock_by_word(
+        &self,
+        lock_id: u16,
+        control: impl FnOnce(),
+    ) -> Result<i32, OsLockError> {
+        validate_main_lock_id(lock_id)?;
+        let previous = self
+            .lock_flag
+            .swap(u32::from(lock_id), Ordering::AcqRel);
+        if previous == 0 {
+            control();
+            self.owner_id.store(lock_id, Ordering::Release);
+            Ok(OS_LOCK_SUCCESS)
+        } else {
+            Ok(previous as i32)
+        }
+    }
+
+    /// Waits cooperatively for a Nitro lock word without an unbounded host spin.
+    ///
+    /// The service callback is the explicit yield point where the runtime may
+    /// advance the peer processor, wake waiters or run another scheduled task.
+    /// `attempt_limit` is a host watchdog, not an extra Nitro lock state.
+    pub fn lock_by_word_with_service(
+        &self,
+        lock_id: u16,
+        attempt_limit: u32,
+        mut service: impl FnMut(),
+    ) -> Result<(), OsLockError> {
+        validate_main_lock_id(lock_id)?;
+        let mut observed_lock_flag = 0;
+        for attempt in 0..attempt_limit {
+            let previous = self.try_lock_by_word(lock_id, || {})?;
+            if previous == OS_LOCK_SUCCESS {
+                return Ok(());
+            }
+            observed_lock_flag = previous as u32;
+            service();
+            if attempt + 1 == attempt_limit {
+                return Err(OsLockError::WaitLimitExceeded {
+                    lock_id,
+                    observed_lock_flag,
+                    attempts: attempt_limit,
+                });
+            }
+        }
+        Err(OsLockError::WaitLimitExceeded {
+            lock_id,
+            observed_lock_flag,
+            attempts: 0,
+        })
+    }
+
+    /// Releases a word only when ownerID matches the requesting lock ID.
+    ///
+    /// The order follows OSi_DoUnlockByWord: clear ownerID, invoke the control
+    /// callback, then publish lockFlag=0. Interrupt masking remains a runtime
+    /// responsibility and is not silently simulated by this storage primitive.
+    pub fn unlock_by_word(
+        &self,
+        lock_id: u16,
+        control: impl FnOnce(),
+    ) -> Result<(), OsLockError> {
+        validate_main_lock_id(lock_id)?;
+        let owner = self.owner_id.load(Ordering::Acquire);
+        if owner != lock_id {
+            return Err(OsLockError::NotOwner {
+                requested: lock_id,
+                owner,
+            });
+        }
+
+        self.owner_id.store(0, Ordering::Release);
+        control();
+        self.lock_flag.store(0, Ordering::Release);
+        Ok(())
+    }
+
+    /// Reads ownerID, matching OS_ReadOwnerOfLockWord.
+    #[must_use]
+    pub fn read_owner(&self) -> u16 {
+        self.owner_id.load(Ordering::Acquire)
+    }
+
+    /// Reads the processor initialization extension field.
+    #[must_use]
+    pub fn extension(&self) -> u16 {
+        self.extension.load(Ordering::Acquire)
+    }
+
+    /// Publishes the extension field from the peer processor service.
+    ///
+    /// This is deliberately explicit: OS_InitLock's ARM7 half owns this field.
+    pub fn set_extension_from_peer(&self, extension: u16) {
+        self.extension.store(extension, Ordering::Release);
+    }
+
+    /// Whether the ARM9 side can pass the first extension handshake check.
+    #[must_use]
+    pub fn arm9_init_extension_ready(&self) -> bool {
+        self.extension.load(Ordering::Acquire) == 0
+    }
+
+    /// Whether the ARM7 side can observe the ARM9 system lock acquisition.
+    #[must_use]
+    pub fn arm7_can_finish_init(&self) -> bool {
+        self.owner_id.load(Ordering::Acquire) == u16::from(OS_MAINP_SYSTEM_LOCK_ID)
+    }
+}
+
+fn validate_main_lock_id(lock_id: u16) -> Result<(), OsLockError> {
+    if !(OS_MAINP_LOCK_ID_START..=OS_MAINP_SYSTEM_LOCK_ID).contains(&lock_id) {
+        return Err(OsLockError::InvalidLockId(lock_id));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::{align_of, offset_of, size_of};
+
+    use super::{
+        OS_LOCK_SUCCESS, OS_MAINP_LOCK_ID_START, OS_MAINP_SYSTEM_LOCK_ID, OsLockError,
+        OsLockWord,
+    };
+
+    #[test]
+    fn os_lock_word_keeps_the_exact_nitro_wire_layout() {
+        assert_eq!(size_of::<OsLockWord>(), 8);
+        assert_eq!(align_of::<OsLockWord>(), 4);
+        assert_eq!(offset_of!(OsLockWord, lock_flag), 0);
+        assert_eq!(offset_of!(OsLockWord, owner_id), 4);
+        assert_eq!(offset_of!(OsLockWord, extension), 6);
+        assert_eq!(
+            OsLockWord::new().snapshot(),
+            super::OsLockWordSnapshot {
+                lock_flag: 0,
+                owner_id: 0,
+                extension: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn try_lock_uses_atomic_swap_and_publishes_owner_only_on_success() {
+        let word = OsLockWord::new();
+        let mut control_called = false;
+
+        assert_eq!(
+            word.try_lock_by_word(OS_MAINP_LOCK_ID_START, || control_called = true),
+            Ok(OS_LOCK_SUCCESS)
+        );
+        assert!(control_called);
+        assert_eq!(word.read_owner(), OS_MAINP_LOCK_ID_START);
+        assert_eq!(word.snapshot().lock_flag, u32::from(OS_MAINP_LOCK_ID_START));
+
+        let mut second_control_called = false;
+        assert_eq!(
+            word.try_lock_by_word(OS_MAINP_LOCK_ID_START + 1, || second_control_called = true),
+            Ok(i32::from(OS_MAINP_LOCK_ID_START))
+        );
+        assert!(!second_control_called);
+        assert_eq!(word.read_owner(), OS_MAINP_LOCK_ID_START);
+    }
+
+    #[test]
+    fn unlock_rejects_a_non_owner_and_preserves_the_word() {
+        let word = OsLockWord::new();
+        word.try_lock_by_word(OS_MAINP_LOCK_ID_START, || {})
+            .unwrap();
+
+        assert_eq!(
+            word.unlock_by_word(OS_MAINP_LOCK_ID_START + 1, || {}),
+            Err(OsLockError::NotOwner {
+                requested: OS_MAINP_LOCK_ID_START + 1,
+                owner: OS_MAINP_LOCK_ID_START,
+            })
+        );
+        assert_eq!(word.read_owner(), OS_MAINP_LOCK_ID_START);
+        assert_eq!(
+            word.snapshot().lock_flag,
+            u32::from(OS_MAINP_LOCK_ID_START)
+        );
+    }
+
+    #[test]
+    fn unlock_publishes_owner_clear_before_control_then_releases_flag() {
+        let word = OsLockWord::new();
+        word.try_lock_by_word(OS_MAINP_LOCK_ID_START, || {})
+            .unwrap();
+
+        word.unlock_by_word(OS_MAINP_LOCK_ID_START, || {
+            assert_eq!(word.read_owner(), 0);
+            assert_eq!(
+                word.snapshot().lock_flag,
+                u32::from(OS_MAINP_LOCK_ID_START)
+            );
+        })
+        .unwrap();
+
+        assert_eq!(word.read_owner(), 0);
+        assert_eq!(word.snapshot().lock_flag, 0);
+    }
+
+    #[test]
+    fn bounded_lock_service_can_run_a_peer_that_releases_the_word() {
+        let word = OsLockWord::new();
+        word.try_lock_by_word(OS_MAINP_LOCK_ID_START, || {})
+            .unwrap();
+
+        let mut service_calls = 0;
+        word.lock_by_word_with_service(OS_MAINP_SYSTEM_LOCK_ID, 3, || {
+            service_calls += 1;
+            if service_calls == 2 {
+                word.unlock_by_word(OS_MAINP_LOCK_ID_START, || {}).unwrap();
+            }
+        })
+        .unwrap();
+
+        assert_eq!(service_calls, 2);
+        assert_eq!(word.read_owner(), OS_MAINP_SYSTEM_LOCK_ID);
+    }
+
+    #[test]
+    fn bounded_lock_service_times_out_instead_of_hanging_the_host() {
+        let word = OsLockWord::new();
+        word.try_lock_by_word(OS_MAINP_LOCK_ID_START, || {})
+            .unwrap();
+
+        assert_eq!(
+            word.lock_by_word_with_service(OS_MAINP_SYSTEM_LOCK_ID, 2, || {}),
+            Err(OsLockError::WaitLimitExceeded {
+                lock_id: OS_MAINP_SYSTEM_LOCK_ID,
+                observed_lock_flag: u32::from(OS_MAINP_LOCK_ID_START),
+                attempts: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn validates_arm9_lock_id_range() {
+        let word = OsLockWord::new();
+        assert_eq!(
+            word.try_lock_by_word(0, || {}),
+            Err(OsLockError::InvalidLockId(0))
+        );
+        assert_eq!(
+            word.try_lock_by_word(super::OS_MAINP_SYSTEM_LOCK_ID + 1, || {}),
+            Err(OsLockError::InvalidLockId(
+                super::OS_MAINP_SYSTEM_LOCK_ID + 1
+            ))
+        );
+    }
+
+    #[test]
+    fn extension_and_owner_predicates_expose_the_cross_processor_lock_handshake() {
+        let word = OsLockWord::new();
+        assert!(word.arm9_init_extension_ready());
+        assert!(!word.arm7_can_finish_init());
+
+        word.set_extension_from_peer(0x00BF);
+        assert!(!word.arm9_init_extension_ready());
+        word.set_extension_from_peer(0);
+        assert!(word.arm9_init_extension_ready());
+
+        word.try_lock_by_word(OS_MAINP_SYSTEM_LOCK_ID, || {})
+            .unwrap();
+        assert!(word.arm7_can_finish_init());
+    }
+}
