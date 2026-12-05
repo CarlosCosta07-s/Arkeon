@@ -118,7 +118,10 @@ impl Display for SdatGroupError {
             Self::MissingFileId { group_index, member_index, record, info_index } => write!(f, "grupo #{group_index}, membro #{member_index}: entrada INFO {record} #{info_index} sem File ID"),
             Self::MissingFatFile { group_index, member_index, file_id } => write!(f, "grupo #{group_index}, membro #{member_index}: File ID {file_id} ausente na FAT"),
             Self::ResourceKindMismatch { group_index, member_index, file_id, expected, actual } => write!(f, "grupo #{group_index}, membro #{member_index}: File ID {file_id} deveria ser {expected:?}, encontrado {actual:?}"),
-            Self::AllocationFailed { count } => write!(f, "não foi possível reservar {count} recursos do grupo SDAT"),
+            Self::AllocationFailed { count } => write!(
+                f,
+                "não foi possível reservar {count} recursos do grupo SDAT"
+            ),
         }
     }
 }
@@ -143,7 +146,9 @@ impl<'a> SdatArchive<'a> {
     ) -> Result<Vec<SdatGroupResource<'a>>, SdatGroupError> {
         let group = info.entry(SdatRecordKind::Group, group_index)
             .ok_or(SdatGroupError::MissingGroup { group_index })?;
-        let count = group.group_member_count().ok_or(SdatGroupError::MissingGroup { group_index })?;
+        let count = group
+            .group_member_count()
+            .ok_or(SdatGroupError::MissingGroup { group_index })?;
         let mut resources = Vec::new();
         resources.try_reserve_exact(count)
             .map_err(|_| SdatGroupError::AllocationFailed { count })?;
@@ -152,18 +157,31 @@ impl<'a> SdatArchive<'a> {
             let (group_type, info_index_raw) = group.group_member(member_index)
                 .ok_or(SdatGroupError::MissingGroup { group_index })?;
             let kind = SdatGroupResourceKind::from_group_type(group_type)
-                .ok_or(SdatGroupError::UnsupportedMemberType { group_index, member_index, group_type })?;
+                .ok_or(SdatGroupError::UnsupportedMemberType {
+                    group_index,
+                    member_index,
+                    group_type,
+                })?;
             let info_index = usize::try_from(info_index_raw).unwrap_or(usize::MAX);
             let record = kind.info_record();
-            let entry = info.entry(record, info_index).ok_or(SdatGroupError::MissingInfoEntry {
-                group_index, member_index, record, info_index
-            })?;
+            let entry = info
+                .entry(record, info_index)
+                .ok_or(SdatGroupError::MissingInfoEntry {
+                    group_index,
+                    member_index,
+                    record,
+                    info_index,
+                })?;
             let file_id = entry.file_id().ok_or(SdatGroupError::MissingFileId {
                 group_index, member_index, record, info_index
             })?;
-            let bytes = self.file(usize::from(file_id)).ok_or(SdatGroupError::MissingFatFile {
-                group_index, member_index, file_id
-            })?;
+            let bytes = self
+                .file(usize::from(file_id))
+                .ok_or(SdatGroupError::MissingFatFile {
+                    group_index,
+                    member_index,
+                    file_id,
+                })?;
             let actual = self.resource_kind(usize::from(file_id));
             let expected = kind.expected_resource();
             if actual != Some(expected) {
@@ -195,8 +213,17 @@ mod tests {
     #[test]
     fn resource_types_map_to_their_own_info_tables() {
         assert_eq!(SdatGroupResourceKind::Sequence.info_record(), SdatRecordKind::Sequence);
-        assert_eq!(SdatGroupResourceKind::SequenceArchive.info_record(), SdatRecordKind::SequenceArchive);
-        assert_eq!(SdatGroupResourceKind::Bank.info_record(), SdatRecordKind::Bank);
-        assert_eq!(SdatGroupResourceKind::WaveArchive.info_record(), SdatRecordKind::WaveArchive);
+        assert_eq!(
+            SdatGroupResourceKind::SequenceArchive.info_record(),
+            SdatRecordKind::SequenceArchive
+        );
+        assert_eq!(
+            SdatGroupResourceKind::Bank.info_record(),
+            SdatRecordKind::Bank
+        );
+        assert_eq!(
+            SdatGroupResourceKind::WaveArchive.info_record(),
+            SdatRecordKind::WaveArchive
+        );
     }
 }
