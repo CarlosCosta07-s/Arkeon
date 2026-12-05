@@ -798,7 +798,10 @@ impl std::fmt::Debug for OsThreadIdlePump {
         formatter
             .debug_struct("OsThreadIdlePump")
             .field("stopped", &self.stop.load(Ordering::Acquire))
-            .field("worker_thread", &self.worker.as_ref().map(JoinHandle::thread))
+            .field(
+                "worker_thread",
+                &self.worker.as_ref().map(JoinHandle::thread),
+            )
             .finish()
     }
 }
@@ -1264,9 +1267,7 @@ mod tests {
         let (worker_done, worker_result) = mpsc::channel();
         let worker_host = thread::spawn(move || {
             worker_runtime.wait_for_turn(worker).unwrap();
-            let _binding = worker_runtime
-                .bind_current_thread(worker, queue)
-                .unwrap();
+            let _binding = worker_runtime.bind_current_thread(worker, queue).unwrap();
             worker_runtime
                 .sleep_current_on_queue(worker, queue)
                 .unwrap();
