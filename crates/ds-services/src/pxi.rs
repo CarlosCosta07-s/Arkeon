@@ -57,7 +57,7 @@ impl PxiMessage {
     /// Encodes tag in bits 0-4, error in bit 5 and data in bits 6-31.
     #[must_use]
     pub const fn encode(self) -> u32 {
-        u32::from(self.tag) | ((self.error as u32) << 5) | (self.data << 6)
+        (self.tag as u32) | ((self.error as u32) << 5) | (self.data << 6)
     }
 
     /// Returns the five-bit PXI tag.
@@ -549,6 +549,37 @@ mod tests {
 
         transport.acknowledge_error();
         assert!(!transport.status().error);
+    }
+
+    #[test]
+    fn pxi_transport_ring_buffer_reuses_slots_after_partial_reads() {
+        let mut transport = PxiTransport::default();
+        transport.initialize();
+
+        for tag in 0..PXI_FIFO_DEPTH as u8 {
+            let message = PxiMessage::new(tag, u32::from(tag), false).unwrap();
+            transport.send_from_arm9(message).unwrap();
+        }
+        for tag in 0..8_u8 {
+            assert_eq!(
+                transport.receive_for_arm7().unwrap(),
+                PxiMessage::new(tag, u32::from(tag), false).unwrap()
+            );
+        }
+        for tag in 16..24_u8 {
+            transport
+                .send_from_arm9(PxiMessage::new(tag, u32::from(tag), false).unwrap())
+                .unwrap();
+        }
+        assert!(transport.status().send_full);
+
+        for tag in 8..24_u8 {
+            assert_eq!(
+                transport.receive_for_arm7().unwrap(),
+                PxiMessage::new(tag, u32::from(tag), false).unwrap()
+            );
+        }
+        assert!(transport.status().send_empty);
     }
 
     #[test]
