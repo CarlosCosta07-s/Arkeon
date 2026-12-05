@@ -507,7 +507,10 @@ impl<'a> SdatSequencePlayer<'a> {
             && self.mixer.voice_count() == 0
     }
 
-    /// Renderiza frames estéreo intercalados na escala PCM16 representada por f64.
+    /// Renderiza e substitui frames estéreo na escala PCM16 representada por f64.
+    ///
+    /// Este modo limpa cada segmento antes de renderizar, preservando o
+    /// comportamento standalone histórico do player.
     ///
     /// Os eventos de início e key-off dentro do bloco dividem a renderização em
     /// trechos, preservando o frame exato. A função não aloca memória.
@@ -517,6 +520,33 @@ impl<'a> SdatSequencePlayer<'a> {
     /// Retorna erro se o buffer estéreo tiver comprimento ímpar ou se ocorrer
     /// uma falha interna do mixer/contador.
     pub fn render(&mut self, output_stereo: &mut [f64]) -> Result<usize, SdatPlayerError> {
+        self.render_internal(output_stereo, false)
+    }
+
+    /// Soma este player ao buffer estéreo existente, sem limpar nem saturar.
+    ///
+    /// Use esta função para agregar vários players no mesmo buffer. O
+    /// agregador deve limpar o buffer uma única vez antes do primeiro player
+    /// e saturar PCM16 somente depois de todos terem renderizado.
+    ///
+    /// A função mantém a mesma divisão por eventos e não aloca memória.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se o buffer estéreo tiver comprimento ímpar ou se ocorrer
+    /// uma falha interna do mixer/contador.
+    pub fn render_accumulate(
+        &mut self,
+        output_stereo: &mut [f64],
+    ) -> Result<usize, SdatPlayerError> {
+        self.render_internal(output_stereo, true)
+    }
+
+    fn render_internal(
+        &mut self,
+        output_stereo: &mut [f64],
+        accumulate: bool,
+    ) -> Result<usize, SdatPlayerError> {
         if !output_stereo.len().is_multiple_of(2) {
             return Err(SdatMixerError::OddStereoBufferLength.into());
         }
@@ -560,8 +590,12 @@ impl<'a> SdatSequencePlayer<'a> {
                 .map_err(|_| SdatPlayerError::FrameCounterOverflow)?;
             let start_sample = rendered_frames * 2;
             let end_sample = start_sample + segment_frames * 2;
-            self.mixer
-                .render(&mut output_stereo[start_sample..end_sample])?;
+            let segment = &mut output_stereo[start_sample..end_sample];
+            if accumulate {
+                self.mixer.render_accumulate(segment)?;
+            } else {
+                self.mixer.render(segment)?;
+            }
             self.current_frame = next_boundary;
             self.cleanup_finished_channels();
             rendered_frames += segment_frames;
