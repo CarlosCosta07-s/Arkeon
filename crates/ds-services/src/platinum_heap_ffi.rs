@@ -58,23 +58,15 @@ unsafe extern "C" {
     fn OS_SetArenaHi(arena_id: u32, new_high: *mut c_void);
     fn OS_AllocFromMainArenaLo(size: u32, alignment: u32) -> *mut c_void;
     fn OS_AllocFromMainExArenaHi(size: u32, alignment: u32) -> *mut c_void;
-    fn NNS_FndCreateExpHeapEx(start_address: *mut c_void, size: u32, opt_flag: u16)
-        -> *mut c_void;
+    fn NNS_FndCreateExpHeapEx(start_address: *mut c_void, size: u32, opt_flag: u16) -> *mut c_void;
     fn NNS_FndDestroyExpHeap(heap: *mut c_void);
     fn NNS_FndAllocFromExpHeapEx(heap: *mut c_void, size: u32, alignment: i32) -> *mut c_void;
     fn NNS_FndFreeToExpHeap(heap: *mut c_void, memory: *mut c_void);
     fn NNS_FndGetTotalFreeSizeForExpHeap(heap: *mut c_void) -> u32;
-    fn NNS_FndResizeForMBlockExpHeap(
-        heap: *mut c_void,
-        memory: *mut c_void,
-        new_size: u32,
-    ) -> u32;
+    fn NNS_FndResizeForMBlockExpHeap(heap: *mut c_void, memory: *mut c_void, new_size: u32) -> u32;
     fn NNS_FndFindContainHeap(memory: *const c_void) -> *mut c_void;
-    fn NNS_FndCheckForMBlockExpHeap(
-        memory: *const c_void,
-        heap: *mut c_void,
-        opt_flag: u32,
-    ) -> i32;
+    fn NNS_FndCheckForMBlockExpHeap(memory: *const c_void, heap: *mut c_void, opt_flag: u32)
+        -> i32;
     fn Arkeon_NnsExpHeapCanDestroy(heap: *mut c_void) -> i32;
     fn NNS_FndInitAllocatorForExpHeap(allocator: *mut c_void, heap: *mut c_void, alignment: i32);
 }
@@ -230,7 +222,10 @@ fn initialize_heap_system(
             unsafe { OS_AllocFromMainArenaLo(template.size, 4) }
         };
         if backing.is_null() {
-            for handle in created_handles.into_iter().filter(|handle| !handle.is_null()) {
+            for handle in created_handles
+                .into_iter()
+                .filter(|handle| !handle.is_null())
+            {
                 unsafe { NNS_FndDestroyExpHeap(handle) };
             }
             rollback_arena_cursors(main_low_before, main_ex_high_before);
@@ -246,10 +241,11 @@ fn initialize_heap_system(
         created_handles.push(handle);
     }
 
-    if usize::from(info.n_templates) > usable
-        || usize::from(info.unallocated_heap_id) != usable
-    {
-        for handle in created_handles.into_iter().filter(|handle| !handle.is_null()) {
+    if usize::from(info.n_templates) > usable || usize::from(info.unallocated_heap_id) != usable {
+        for handle in created_handles
+            .into_iter()
+            .filter(|handle| !handle.is_null())
+        {
             unsafe { NNS_FndDestroyExpHeap(handle) };
         }
         rollback_arena_cursors(main_low_before, main_ex_high_before);
@@ -436,7 +432,10 @@ unsafe fn allocate_for_heap(
         ptr::write_bytes(header.cast::<u8>(), 0, MEMORY_BLOCK_HEADER_SIZE);
         *((header.cast::<u8>()).add(12)) = heap_id as u8;
         set_allocation_count(info, heap_id, next_count);
-        header.cast::<u8>().add(MEMORY_BLOCK_HEADER_SIZE).cast::<c_void>()
+        header
+            .cast::<u8>()
+            .add(MEMORY_BLOCK_HEADER_SIZE)
+            .cast::<c_void>()
     }
 }
 
