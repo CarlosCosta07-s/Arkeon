@@ -499,7 +499,7 @@ mod tests {
             word.lock_by_word_with_service(OS_MAINP_SYSTEM_LOCK_ID, 2, || {}),
             Err(OsLockError::WaitLimitExceeded {
                 lock_id: OS_MAINP_SYSTEM_LOCK_ID,
-                observed_lock_flag: u32::from(OS_MAINP_LOCK_ID_START),
+                observed_lock_flag: u32::from(OS_MAINP_SYSTEM_LOCK_ID),
                 attempts: 2,
             })
         );
