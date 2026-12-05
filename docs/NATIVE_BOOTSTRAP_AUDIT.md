@@ -500,18 +500,13 @@ O run [47557084097](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47557
 
 O parser `arkeon-cartridge` expõe `NdsArm9MemoryFootprint`, que mede as regiões residentes ARM9 que intersectam uma janela escolhida: imagem estática inicial, BSS estático, seções autoload/copy e entradas de overlay ARM9 (incluindo o intervalo BSS declarado nos registros).
 
-A nova função `validate_linker_arena_low` recebe um endereço originado no link map ou por um loader confiável e valida:
-- alinhamento Nitro de 32 bytes;
-- posição dentro da janela Main escolhida;
-- existência de dados residentes medidos;
-- ausência de sobreposição com o limite superior medido;
-- existência de capacidade depois do footprint.
+A função genérica `validate_linker_arena_low` valida um low fornecido externamente. Para o perfil efetivo do projeto, a implementação paralela acrescentou `PlatinumSdkTsMainArenaLayout::measure`, que aplica a janela exata do SDK fixado e reconstrói o `SDK_MAIN_ARENA_LO` a partir do maior fim residente, alinhado a 32 bytes. A API `NitroFs::measure_platinum_main_arena` lê o ARM9 do cartucho selecionado, expande BLZ quando aplicável, interpreta os module params e passa a tabela de overlays ARM9 validada a esse cálculo.
 
-O parser distingue agora três situações: nenhuma faixa residente mensurável, low antes do footprint e janela sem capacidade restante. Um teste adicional usa um overlay ARM9 sintético que ocupa a janela até o fim e confirma a rejeição de um low que deixaria capacidade zero.
+A evidência de build foi conferida na configuração Meson do NitroSDK fixado pelo wrap: ela define `SDK_4M`, `SDK_TS` e `SDK_ARM9`. A configuração do NitroSDK, e não apenas o arquivo raiz Meson de Platinum, é a fonte do define efetivo. Assim, o limite alto de Main RAM é `0x023E0000` e a capacidade antes das alocações é calculada pelo layout reconstruído. O low `0x02100000` da fixture C continua sendo apenas uma entrada sintética; não deve ser tratado como o valor real da build.
 
-**Isso não deriva nem autentica o valor numérico de `SDK_MAIN_ARENA_LO`.** O high Platinum permanece `0x023E0000`; o low exato ainda deve vir do mapa de link real ou de um contrato explícito do loader. A base `0x02100000` usada pela fixture C é sintética e não pode ser tratada como endereço de produção.
+A medição pelo NitroFS tem limite explícito para a quantidade de bytes ARM9 que pode carregar/descomprimir e não inclui ROMs, jogos ou dados protegidos em CI. Ela já possui um teste de leitura a partir de uma ROM sintética. O novo teste `reconstructs_platinum_sdk_ts_main_arena_from_cartridge_metadata` valida diretamente a reconstrução do layout completo.
 
-O run [47557651988](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47557651988) passou em Windows x64, Linux x64 e Android arm64 para a implementação inicial da validação do footprint e para as demais provas existentes. A correção adicional que separa footprint ausente de janela sem capacidade está em validação no run [47558104050](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47558104050).
+O run [47557651988](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47557651988) passou em Windows x64, Linux x64 e Android arm64 para a implementação inicial da validação do footprint e para as demais provas existentes. O teste NitroFS de reconstrução do perfil SDK_TS foi adicionado depois dessa execução e aguarda sua própria CI.
 
 ### 19.3 Limites que permanecem
 
