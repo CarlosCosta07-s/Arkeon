@@ -207,14 +207,22 @@ impl DsAudioChannelAllocator {
                 .filter_map(|(index, slot)| slot.map(|reservation| (index, reservation)))
                 .min_by_key(|(_, reservation)| {
                     (
-                        if reservation.releasing { 1 } else { reservation.priority },
+                        if reservation.releasing {
+                            1
+                        } else {
+                            reservation.priority
+                        },
                         reservation.age,
                     )
                 })
             else {
                 return Ok(DsAudioChannelAllocation::Rejected);
             };
-            let effective_priority = if weakest.releasing { 1 } else { weakest.priority };
+            let effective_priority = if weakest.releasing {
+                1
+            } else {
+                weakest.priority
+            };
             if request.priority <= effective_priority {
                 return Ok(DsAudioChannelAllocation::Rejected);
             }
@@ -313,7 +321,8 @@ impl DsAudioChannelAllocator {
     /// Consulta se a reserva ainda válida está em fase de release.
     #[must_use]
     pub fn is_releasing(&self, handle: DsAudioChannelHandle) -> Option<bool> {
-        self.reservation(handle).map(|reservation| reservation.releasing)
+        self.reservation(handle)
+            .map(|reservation| reservation.releasing)
     }
 }
 
