@@ -81,8 +81,7 @@ pub use sdat_audio::{
     SdatSequenceAudioResolver, SdatTimelineNote,
 };
 pub use sdat_audio_runtime::{
-    SdatAudioRuntime, SdatAudioRuntimeAllocation, SdatAudioRuntimeError,
-    SdatRuntimeVoiceReference,
+    SdatAudioRuntime, SdatAudioRuntimeAllocation, SdatAudioRuntimeError, SdatRuntimeVoiceReference,
 };
 pub use sdat_channel_allocator::{
     DS_AUDIO_CHANNEL_COUNT, DsAudioChannelAllocation, DsAudioChannelAllocator, DsAudioChannelClass,
