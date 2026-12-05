@@ -1367,9 +1367,7 @@ pub unsafe extern "C" fn Arkeon_NnsExpHeapCanDestroy(heap: *mut c_void) -> i32 {
         return 0;
     };
     let contains_child = registry.iter().any(|(&candidate, child)| {
-        candidate != heap as usize
-            && record.start <= child.start
-            && child.end <= record.end
+        candidate != heap as usize && record.start <= child.start && child.end <= record.end
     });
     if contains_child {
         return 0;
