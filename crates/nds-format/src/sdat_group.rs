@@ -319,6 +319,160 @@ impl<'a> SdatArchive<'a> {
 mod tests {
     use super::*;
 
+    const INFO_OFFSET: usize = 0x40;
+    const INFO_SIZE: usize = 0x68;
+    const FAT_OFFSET: usize = INFO_OFFSET + INFO_SIZE;
+    const FAT_SIZE: usize = 0x1C;
+    const FILE_OFFSET: usize = FAT_OFFSET + FAT_SIZE;
+    const FILE_SIZE: usize = 0x10;
+    const RESOURCE_OFFSET: usize = FILE_OFFSET + 0x0C;
+
+    fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
+        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn synthetic_sdat(
+        group_type: u32,
+        info_index: u32,
+        file_id: u16,
+        resource_signature: [u8; 4],
+    ) -> Vec<u8> {
+        let mut bytes = vec![0_u8; RESOURCE_OFFSET + 4];
+
+        bytes[..4].copy_from_slice(b"SDAT");
+        bytes[4..6].copy_from_slice(&[0xFF, 0xFE]);
+        write_u16(&mut bytes, 6, 0x0100);
+        write_u32(&mut bytes, 8, bytes.len() as u32);
+        write_u16(&mut bytes, 0x0C, 0x40);
+        write_u16(&mut bytes, 0x0E, 3);
+        write_u32(&mut bytes, 0x18, INFO_OFFSET as u32);
+        write_u32(&mut bytes, 0x1C, INFO_SIZE as u32);
+        write_u32(&mut bytes, 0x20, FAT_OFFSET as u32);
+        write_u32(&mut bytes, 0x24, FAT_SIZE as u32);
+        write_u32(&mut bytes, 0x28, FILE_OFFSET as u32);
+        write_u32(&mut bytes, 0x2C, FILE_SIZE as u32);
+
+        bytes[INFO_OFFSET..INFO_OFFSET + 4].copy_from_slice(b"INFO");
+        write_u32(&mut bytes, INFO_OFFSET + 4, INFO_SIZE as u32);
+
+        // INFO GROUP: tabela no offset 0x40, registro no offset 0x48.
+        write_u32(&mut bytes, INFO_OFFSET + 8 + 5 * 4, 0x40);
+        write_u32(&mut bytes, INFO_OFFSET + 0x40, 1);
+        write_u32(&mut bytes, INFO_OFFSET + 0x44, 0x48);
+        write_u32(&mut bytes, INFO_OFFSET + 0x48, 1);
+        write_u32(&mut bytes, INFO_OFFSET + 0x4C, group_type);
+        write_u32(&mut bytes, INFO_OFFSET + 0x50, info_index);
+
+        // INFO SEQ: tabela no offset 0x54 e registro de 12 bytes em 0x5C.
+        write_u32(&mut bytes, INFO_OFFSET + 8, 0x54);
+        write_u32(&mut bytes, INFO_OFFSET + 0x54, 1);
+        write_u32(&mut bytes, INFO_OFFSET + 0x58, 0x5C);
+        write_u16(&mut bytes, INFO_OFFSET + 0x5C, file_id);
+
+        bytes[FAT_OFFSET..FAT_OFFSET + 4].copy_from_slice(b"FAT ");
+        write_u32(&mut bytes, FAT_OFFSET + 4, FAT_SIZE as u32);
+        write_u32(&mut bytes, FAT_OFFSET + 8, 1);
+        write_u32(&mut bytes, FAT_OFFSET + 12, RESOURCE_OFFSET as u32);
+        write_u32(&mut bytes, FAT_OFFSET + 16, 4);
+
+        bytes[FILE_OFFSET..FILE_OFFSET + 4].copy_from_slice(b"FILE");
+        write_u32(&mut bytes, FILE_OFFSET + 4, FILE_SIZE as u32);
+        write_u32(&mut bytes, FILE_OFFSET + 8, 1);
+        bytes[RESOURCE_OFFSET..RESOURCE_OFFSET + 4].copy_from_slice(&resource_signature);
+        bytes
+    }
+
+    fn resolve_fixture(
+        bytes: &[u8],
+        group_index: usize,
+    ) -> Result<Vec<SdatGroupResource<'_>>, SdatGroupError> {
+        let archive = SdatArchive::parse(bytes).expect("SDAT sintético estruturalmente válido");
+        let info = archive.parse_info().expect("INFO sintético válido");
+        archive.resolve_group(&info, group_index)
+    }
+
+    #[test]
+    fn resolves_group_member_through_info_fat_and_file() {
+        let bytes = synthetic_sdat(0x0700, 0, 0, *b"SSEQ");
+        let resources = resolve_fixture(&bytes, 0).expect("grupo resolvido");
+
+        assert_eq!(resources.len(), 1);
+        assert_eq!(resources[0].group_index(), 0);
+        assert_eq!(resources[0].member_index(), 0);
+        assert_eq!(resources[0].kind(), SdatGroupResourceKind::Sequence);
+        assert_eq!(resources[0].info_index(), 0);
+        assert_eq!(resources[0].file_id(), 0);
+        assert_eq!(resources[0].bytes(), b"SSEQ");
+    }
+
+    #[test]
+    fn rejects_group_index_outside_info_table() {
+        let bytes = synthetic_sdat(0x0700, 0, 0, *b"SSEQ");
+        assert_eq!(
+            resolve_fixture(&bytes, 1),
+            Err(SdatGroupError::MissingGroup { group_index: 1 })
+        );
+    }
+
+    #[test]
+    fn rejects_member_with_missing_info_entry() {
+        let bytes = synthetic_sdat(0x0700, 1, 0, *b"SSEQ");
+        assert!(matches!(
+            resolve_fixture(&bytes, 0),
+            Err(SdatGroupError::MissingInfoEntry {
+                group_index: 0,
+                member_index: 0,
+                record: SdatRecordKind::Sequence,
+                info_index: 1,
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_member_with_missing_fat_file() {
+        let bytes = synthetic_sdat(0x0700, 0, 7, *b"SSEQ");
+        assert!(matches!(
+            resolve_fixture(&bytes, 0),
+            Err(SdatGroupError::MissingFatFile {
+                group_index: 0,
+                member_index: 0,
+                file_id: 7,
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_resource_signature_that_disagrees_with_group_type() {
+        let bytes = synthetic_sdat(0x0700, 0, 0, *b"SBNK");
+        assert!(matches!(
+            resolve_fixture(&bytes, 0),
+            Err(SdatGroupError::ResourceKindMismatch {
+                group_index: 0,
+                member_index: 0,
+                file_id: 0,
+                expected: SdatResourceKind::Sequence,
+                actual: Some(SdatResourceKind::Bank),
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_unsupported_group_member_type() {
+        let bytes = synthetic_sdat(0xFFFF, 0, 0, *b"SSEQ");
+        assert!(matches!(
+            resolve_fixture(&bytes, 0),
+            Err(SdatGroupError::UnsupportedMemberType {
+                group_index: 0,
+                member_index: 0,
+                group_type: 0xFFFF,
+            })
+        ));
+    }
+
     #[test]
     fn maps_only_documented_group_resource_types() {
         assert_eq!(
