@@ -231,3 +231,17 @@ Esta fatia é um núcleo de política, não um scheduler Nitro completo nem um b
 - [ ] Expor a ABI C Nitro só depois de provar layouts e contrato de cada chamada.
 
 Esta subetapa ainda é um modelo determinístico de filas e estados, não execução de threads real nem boot.
+
+### Subetapa 1.4 — Handoff cooperativo entre threads host (05/12/2026)
+
+- [x] Acrescentar coordenador de execução com \`Arc<Mutex<_>>\` e \`Condvar\`.
+- [x] Exigir o token corrente para operações de wake/sleep/yield/término.
+- [x] Bloquear a thread host que cede o token até ela voltar a ser selecionada.
+- [x] Adicionar teste concorrente de wakeup, sleep em fila, retomada e encerramento.
+- [ ] Validar formatação, workspace tests e Clippy em Linux/Windows e cross-compile Android arm64.
+- [ ] Ligar \`OS_WaitIrq\`, dispatcher e VBlank ao handoff no ponto correto do loop de Platinum.
+- [ ] Criar o idle/Halt event pump e integrar as quatro task managers.
+- [ ] Medir layouts e expor ABI C das funções Nitro de thread.
+- [ ] Só depois compor o \`OS_Init\` e executar \`NitroMain\`.
+
+O runtime host de handoff é cooperativo e testável, mas ainda não está conectado ao jogo original.

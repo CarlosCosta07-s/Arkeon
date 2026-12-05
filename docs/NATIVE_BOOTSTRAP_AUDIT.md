@@ -219,3 +219,11 @@ O contrato, o escopo e as limitações estão em [docs/OS_THREAD_SCHEDULER.md](O
 O módulo \`arkeon_ds_services::os_thread\` agora modela filas de espera identificadas pela sessão. Uma thread pode dormir numa fila, \`wake_queue\` acorda todos os waiters válidos e o scheduler escolhe a próxima thread por prioridade. O wakeup direto remove a thread da fila antes de torná-la Ready, impedindo wakeup duplicado. Snapshots mostram a fila atual sem expor ponteiros.
 
 A semântica está coberta por testes sintéticos. Ainda não há \`OSThreadQueue\` C, ABI de \`OS_InitThreadQueue\`, \`OS_SleepThread\` ou \`OS_WakeupThread\`, nem handoff de execução real. Ver [docs/OS_THREAD_SCHEDULER.md](OS_THREAD_SCHEDULER.md).
+
+## 9. Handoff cooperativo entre threads host
+
+\`OsThreadHostRuntime\` agora coordena o scheduler por \`Arc<Mutex<OsThreadScheduler>>\` e \`Condvar\`. O chamador cria cada thread host Rust, faz a thread chamar \`wait_for_turn\` e usa as operações de handoff para sleep, wakeup, yield e encerramento. Uma thread só pode modificar o scheduler quando sua identidade é a corrente; quando perde o token, bloqueia até voltar a ser selecionada.
+
+O teste concorrente cria uma thread host real, entrega o token, dorme em uma fila, acorda a thread e confirma o retorno do token e o encerramento. Isso demonstra o mecanismo de handoff cooperativo do host em testes; não demonstra ainda a execução de \`NitroMain\`.
+
+Ainda faltam associação automática dos threads ao bootstrap original, idle/Halt event pump, integração de IRQ/VBlank e ABI C/layout de \`OSThread\`. A espera de IRQ atual continua sem handoff ao scheduler. Ver [docs/OS_THREAD_SCHEDULER.md](OS_THREAD_SCHEDULER.md).

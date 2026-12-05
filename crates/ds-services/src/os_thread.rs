@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 /// Identidade monotônica de uma thread do jogo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -137,6 +138,10 @@ pub enum OsThreadSchedulerError {
     QueueIdExhausted,
     /// A fila de espera não pertence a esta sessão.
     UnknownQueue(OsThreadQueueId),
+    /// A operação foi chamada por uma thread que não possui o token de execução.
+    NotCurrentThread(OsThreadId),
+    /// A thread foi terminada e não pode mais adquirir o token.
+    ThreadTerminated(OsThreadId),
 }
 
 impl Display for OsThreadSchedulerError {
@@ -171,6 +176,12 @@ impl Display for OsThreadSchedulerError {
             Self::QueueIdExhausted => formatter.write_str("identificadores de fila esgotados"),
             Self::UnknownQueue(id) => {
                 write!(formatter, "fila de espera desconhecida: {}", id.get())
+            }
+            Self::NotCurrentThread(id) => {
+                write!(formatter, "a thread {} não possui o token de execução", id.get())
+            }
+            Self::ThreadTerminated(id) => {
+                write!(formatter, "a thread {} já foi encerrada", id.get())
             }
         }
     }
@@ -725,6 +736,223 @@ impl Default for OsThreadScheduler {
     }
 }
 
+/// Estado compartilhado do runtime de execução cooperativa das threads do jogo.
+#[derive(Debug)]
+struct OsThreadHostShared {
+    scheduler: Mutex<OsThreadScheduler>,
+    changed: Condvar,
+}
+
+/// Coordenador host que entrega um único token de execução entre threads Rust.
+///
+/// Cada thread do jogo roda numa thread do sistema operacional criada pelo chamador.
+/// Ela deve chamar \`wait_for_turn\` antes de executar código do jogo e usar os métodos
+/// de handoff abaixo em sleep, wakeup e yield. Uma chamada que transfere o token bloqueia
+/// a thread host chamadora até que ela volte a ser selecionada.
+///
+/// Este coordenador não cria threads, stacks ou layouts C Nitro e não preempta código
+/// arbitrário em execução. A troca é cooperativa nos pontos explícitos do contrato.
+#[derive(Clone, Debug)]
+pub struct OsThreadHostRuntime {
+    shared: Arc<OsThreadHostShared>,
+}
+
+impl OsThreadHostRuntime {
+    /// Inicializa o núcleo de scheduler e cria as identidades launcher/idle.
+    pub fn new() -> Result<Self, OsThreadSchedulerError> {
+        let mut scheduler = OsThreadScheduler::new();
+        scheduler.initialize()?;
+        Ok(Self {
+            shared: Arc::new(OsThreadHostShared {
+                scheduler: Mutex::new(scheduler),
+                changed: Condvar::new(),
+            }),
+        })
+    }
+
+    /// Retorna as identidades launcher e idle.
+    pub fn system_threads(&self) -> Option<(OsThreadId, OsThreadId)> {
+        self.lock_scheduler().system_threads()
+    }
+
+    /// Registra uma fila de espera a partir da thread que possui o token.
+    pub fn create_wait_queue(
+        &self,
+        caller: OsThreadId,
+    ) -> Result<OsThreadQueueId, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        scheduler.create_wait_queue()
+    }
+
+    /// Registra uma nova thread de usuário em Sleeping.
+    ///
+    /// O chamador ainda precisa criar a thread host e fazê-la chamar \`wait_for_turn\`.
+    pub fn create_thread(
+        &self,
+        caller: OsThreadId,
+        priority: OsThreadPriority,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        scheduler.create_thread(priority)
+    }
+
+    /// Bloqueia a thread host até que sua identidade receba o token de execução.
+    pub fn wait_for_turn(&self, id: OsThreadId) -> Result<(), OsThreadSchedulerError> {
+        let scheduler = self.lock_scheduler();
+        drop(self.wait_until_current(scheduler, id)?);
+        Ok(())
+    }
+
+    /// Acorda diretamente um waiter e suspende o chamador caso ocorra preempção.
+    pub fn wake_thread(
+        &self,
+        caller: OsThreadId,
+        target: OsThreadId,
+    ) -> Result<bool, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        let awakened = scheduler.wake_thread(target)?;
+        self.shared.changed.notify_all();
+        drop(self.wait_until_current(scheduler, caller)?);
+        Ok(awakened)
+    }
+
+    /// Acorda todos os waiters da fila e suspende o chamador durante a preempção.
+    pub fn wake_queue(
+        &self,
+        caller: OsThreadId,
+        queue_id: OsThreadQueueId,
+    ) -> Result<usize, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        let awakened = scheduler.wake_queue(queue_id)?;
+        self.shared.changed.notify_all();
+        drop(self.wait_until_current(scheduler, caller)?);
+        Ok(awakened)
+    }
+
+    /// Coloca a thread corrente em espera numa fila e só retorna quando ela voltar a executar.
+    pub fn sleep_current_on_queue(
+        &self,
+        caller: OsThreadId,
+        queue_id: OsThreadQueueId,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        scheduler.sleep_current_on_queue(queue_id)?;
+        self.shared.changed.notify_all();
+        let scheduler = self.wait_until_current(scheduler, caller)?;
+        scheduler
+            .current_thread()
+            .ok_or(OsThreadSchedulerError::NoCurrentThread)
+    }
+
+    /// Coloca a thread corrente em sleep direto e aguarda seu próximo wakeup.
+    pub fn sleep_current(
+        &self,
+        caller: OsThreadId,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        scheduler.sleep_current()?;
+        self.shared.changed.notify_all();
+        let scheduler = self.wait_until_current(scheduler, caller)?;
+        scheduler
+            .current_thread()
+            .ok_or(OsThreadSchedulerError::NoCurrentThread)
+    }
+
+    /// Cede o token a outra thread pronta e aguarda a retomada da thread chamadora.
+    pub fn yield_current(
+        &self,
+        caller: OsThreadId,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        scheduler.yield_current()?;
+        self.shared.changed.notify_all();
+        let scheduler = self.wait_until_current(scheduler, caller)?;
+        scheduler
+            .current_thread()
+            .ok_or(OsThreadSchedulerError::NoCurrentThread)
+    }
+
+    /// Encerra a thread corrente e entrega o token à próxima identidade pronta.
+    ///
+    /// O host deve encerrar a função da thread após esta chamada retornar.
+    pub fn terminate_current(
+        &self,
+        caller: OsThreadId,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        let next = scheduler.terminate_current()?;
+        self.shared.changed.notify_all();
+        Ok(next)
+    }
+
+    /// Retorna a thread atualmente selecionada pelo scheduler.
+    pub fn current_thread(&self) -> Option<OsThreadId> {
+        self.lock_scheduler().current_thread()
+    }
+
+    /// Retorna um snapshot da thread registrada.
+    pub fn thread(&self, id: OsThreadId) -> Option<OsThreadSnapshot> {
+        self.lock_scheduler().thread(id)
+    }
+
+    /// Retorna quantas threads aguardam na fila indicada.
+    pub fn wait_queue_waiter_count(
+        &self,
+        id: OsThreadQueueId,
+    ) -> Result<usize, OsThreadSchedulerError> {
+        self.lock_scheduler().wait_queue_waiter_count(id)
+    }
+
+    fn lock_scheduler(&self) -> MutexGuard<'_, OsThreadScheduler> {
+        self.shared
+            .scheduler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn require_current(
+        scheduler: &OsThreadScheduler,
+        caller: OsThreadId,
+    ) -> Result<(), OsThreadSchedulerError> {
+        if scheduler.current_thread() == Some(caller) {
+            Ok(())
+        } else {
+            Err(OsThreadSchedulerError::NotCurrentThread(caller))
+        }
+    }
+
+    fn wait_until_current<'a>(
+        &'a self,
+        mut scheduler: MutexGuard<'a, OsThreadScheduler>,
+        id: OsThreadId,
+    ) -> Result<MutexGuard<'a, OsThreadScheduler>, OsThreadSchedulerError> {
+        loop {
+            let snapshot = scheduler
+                .thread(id)
+                .ok_or(OsThreadSchedulerError::UnknownThread(id))?;
+            if snapshot.state == OsThreadState::Terminated {
+                return Err(OsThreadSchedulerError::ThreadTerminated(id));
+            }
+            if scheduler.current_thread() == Some(id) {
+                return Ok(scheduler);
+            }
+            scheduler = self
+                .shared
+                .changed
+                .wait(scheduler)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -978,6 +1206,67 @@ mod tests {
         assert_eq!(scheduler.wait_queue_waiter_count(queue), Ok(0));
         assert_eq!(scheduler.thread(worker).unwrap().wait_queue, None);
         assert_eq!(scheduler.wake_queue(queue), Ok(0));
+    }
+
+    #[test]
+    fn host_runtime_hands_off_one_token_through_queue_sleep_and_wakeup() {
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+
+        let runtime = super::OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let worker = runtime
+            .create_thread(launcher, OsThreadPriority::new(5).unwrap())
+            .unwrap();
+        let worker_runtime = runtime.clone();
+        let started = Arc::new(AtomicBool::new(false));
+        let resumed = Arc::new(AtomicBool::new(false));
+        let worker_started = Arc::clone(&started);
+        let worker_resumed = Arc::clone(&resumed);
+
+        let handle = std::thread::spawn(move || {
+            worker_runtime.wait_for_turn(worker).unwrap();
+            worker_started.store(true, Ordering::SeqCst);
+            worker_runtime.sleep_current_on_queue(worker, queue).unwrap();
+            worker_resumed.store(true, Ordering::SeqCst);
+            worker_runtime.terminate_current(worker).unwrap();
+        });
+
+        assert_eq!(runtime.current_thread(), Some(launcher));
+        assert_eq!(runtime.wake_thread(launcher, worker), Ok(true));
+        assert!(started.load(Ordering::SeqCst));
+        assert_eq!(
+            runtime.thread(worker).unwrap().state,
+            OsThreadState::Sleeping
+        );
+        assert_eq!(runtime.wait_queue_waiter_count(queue), Ok(1));
+
+        assert_eq!(runtime.wake_queue(launcher, queue), Ok(1));
+        assert!(resumed.load(Ordering::SeqCst));
+        handle.join().unwrap();
+        assert_eq!(runtime.current_thread(), Some(launcher));
+        assert_eq!(
+            runtime.thread(worker).unwrap().state,
+            OsThreadState::Terminated
+        );
+    }
+
+    #[test]
+    fn host_runtime_rejects_operations_without_the_run_token() {
+        let runtime = super::OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let worker = runtime
+            .create_thread(launcher, OsThreadPriority::new(6).unwrap())
+            .unwrap();
+
+        assert_eq!(
+            runtime.wake_thread(worker, launcher),
+            Err(OsThreadSchedulerError::NotCurrentThread(worker))
+        );
+        assert_eq!(runtime.current_thread(), Some(launcher));
     }
 
     #[test]

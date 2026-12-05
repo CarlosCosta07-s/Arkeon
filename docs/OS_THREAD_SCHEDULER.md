@@ -65,3 +65,20 @@ A revisão seguinte acrescenta \`OsThreadQueueId\` e filas de espera identificad
 Isso modela a semântica central de \`OS_SleepThread(queue)\`/\`OS_WakeupThread(queue)\` e \`OS_WakeupThreadDirect(thread)\`; não implementa os layouts ou a ABI C Nitro. As filas ainda são estruturas Rust do modelo determinístico. Não existem threads de sistema operacional, run token, stacks, context switch ou ligação com \`OS_WaitIrq\`.
 
 Referências comportamentais consultadas antes desta subetapa: Eidos \`docs/boot.md\` e \`docs/runtime.md\`, HEAD \`31a542acc007757dd01994fec61a02289ed066fe\`. A implementação das filas e do scheduler foi escrita independentemente em Rust. Os detalhes de empate de prioridade e as regras de filas Nitro mais específicas ainda devem ser validados contra o SDK fixado antes de declarar paridade integral.
+
+## Handoff cooperativo entre threads host
+
+A subetapa seguinte acrescenta \`OsThreadHostRuntime\`, que coloca o núcleo de scheduler atrás de \`Arc<Mutex<_>>\` e \`Condvar\`. O host cria uma thread Rust por thread de jogo, chama \`wait_for_turn\` antes de executar sua rotina e entrega o token nos pontos explícitos de sleep, wakeup, yield ou término.
+
+O coordenador:
+- mantém o ID corrente como único proprietário do token;
+- exige que operações de scheduler sejam chamadas pela identidade corrente;
+- acorda o host thread selecionado e bloqueia a thread que cedeu o token até ela voltar a ser selecionada;
+- usa \`wake_queue\` para acordar waiters e permitir que a prioridade selecione quem recebe o token;
+- rejeita operações por threads sem token e tentativas de retomar uma identidade terminada.
+
+Testes concorrentes criam uma thread host real de Rust, entregam o token a ela, fazem-na dormir numa fila, acordam-na novamente e verificam seu término e o retorno do token à launcher.
+
+**Limites importantes:** o coordenador não cria as threads ou suas stacks; o chamador ainda deve criá-las e associar cada uma ao ID correto. Ele não interrompe código arbitrário de forma assíncrona, não implementa layouts/ABI \`OSThread\`, não é ainda a integração de IRQ/VBlank e não fornece o idle/Halt event pump. O jogo precisa cooperar nos pontos explícitos de handoff; a integração do \`OS_WaitIrq\` e da entrega de IRQ virá numa etapa separada. Portanto, não exporta ainda \`OS_Init\` nem declara o boot completo.
+
+A referência Eidos foi revisada novamente antes da implementação: \`docs/boot.md\` e \`docs/runtime.md\`, HEAD \`31a542acc007757dd01994fec61a02289ed066fe\`. Ela descreve um único token entre threads host e handoff nos limites de \`OS_SleepThread\`, \`OS_WakeupThread\`, \`OS_YieldThread\` e fim de interrupção. O Arkeon implementa um coordenador Rust próprio, sem copiar código, estruturas ou mecanismos internos do Eidos.
