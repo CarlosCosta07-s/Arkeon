@@ -22,7 +22,11 @@ const USED_BLOCK_SIGNATURE: u16 = u16::from_be_bytes(*b"UD");
 const MIN_ALIGNMENT: usize = 4;
 const MAX_ALIGNMENT: usize = 32;
 /// Native pointer alignment required by host-side intrusive list headers.
-const HOST_BLOCK_ALIGNMENT: usize = align_of::<usize>().max(MIN_ALIGNMENT);
+const HOST_BLOCK_ALIGNMENT: usize = if align_of::<usize>() > MIN_ALIGNMENT {
+    align_of::<usize>()
+} else {
+    MIN_ALIGNMENT
+};
 const MIN_FREE_BLOCK_SIZE: usize = HOST_BLOCK_ALIGNMENT;
 const HEAP_OPT_CLEAR: u32 = 1;
 const ALLOC_MODE_FIRST: u16 = 0;
@@ -358,7 +362,7 @@ unsafe fn allocate_from_heap(
     let Some(payload_size) = align_up(payload_size, HOST_BLOCK_ALIGNMENT) else {
         return ptr::null_mut();
     };
-    let Ok(payload_size_u32) = u32::try_from(payload_size) else {
+    let Ok(_payload_size_u32) = u32::try_from(payload_size) else {
         return ptr::null_mut();
     };
 
