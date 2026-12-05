@@ -143,11 +143,7 @@ impl OsArenaHostState {
                 while cursor > target_offset {
                     let allocation = allocations.pop().ok_or(())?;
                     self.manager.release(allocation).map_err(|_| ())?;
-                    cursor = self
-                        .manager
-                        .stats(arena_id)
-                        .map_err(|_| ())?
-                        .low_cursor();
+                    cursor = self.manager.stats(arena_id).map_err(|_| ())?.low_cursor();
                 }
                 if cursor < target_offset {
                     let allocation = self
@@ -166,11 +162,7 @@ impl OsArenaHostState {
                 while cursor < target_offset {
                     let allocation = allocations.pop().ok_or(())?;
                     self.manager.release(allocation).map_err(|_| ())?;
-                    cursor = self
-                        .manager
-                        .stats(arena_id)
-                        .map_err(|_| ())?
-                        .high_cursor();
+                    cursor = self.manager.stats(arena_id).map_err(|_| ())?.high_cursor();
                 }
                 if cursor > target_offset {
                     let allocation = self
@@ -310,11 +302,7 @@ pub extern "C" fn OS_SetArenaHi(arena_id: u32, new_high: *mut c_void) {
 /// Reserves a region from the low end of a configured arena.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
-pub extern "C" fn OS_AllocFromArenaLo(
-    arena_id: u32,
-    size: u32,
-    alignment: u32,
-) -> *mut c_void {
+pub extern "C" fn OS_AllocFromArenaLo(arena_id: u32, size: u32, alignment: u32) -> *mut c_void {
     let Some(id) = OsArenaHostState::arena_id(arena_id) else {
         return std::ptr::null_mut();
     };
@@ -326,11 +314,7 @@ pub extern "C" fn OS_AllocFromArenaLo(
 /// Reserves a region from the high end of a configured arena.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
-pub extern "C" fn OS_AllocFromArenaHi(
-    arena_id: u32,
-    size: u32,
-    alignment: u32,
-) -> *mut c_void {
+pub extern "C" fn OS_AllocFromArenaHi(arena_id: u32, size: u32, alignment: u32) -> *mut c_void {
     let Some(id) = OsArenaHostState::arena_id(arena_id) else {
         return std::ptr::null_mut();
     };
@@ -422,10 +406,7 @@ mod tests {
     #[test]
     fn low_cursor_alignment_rounds_the_reserved_end_and_supports_rewind() {
         let mut state = OsArenaHostState::default();
-        state
-            .manager
-            .add_arena(OsArenaId::Main, 1024, 64)
-            .unwrap();
+        state.manager.add_arena(OsArenaId::Main, 1024, 64).unwrap();
         state.initialized = true;
         let base = state.manager.base_pointer(OsArenaId::Main).unwrap();
 
@@ -437,7 +418,9 @@ mod tests {
         assert_eq!(second, unsafe { base.add(64) });
         assert_eq!(state.pointer_at(0, false), unsafe { base.add(96) });
 
-        state.set_cursor(OsArenaId::Main, OsArenaSide::Low, 64).unwrap();
+        state
+            .set_cursor(OsArenaId::Main, OsArenaSide::Low, 64)
+            .unwrap();
         assert_eq!(state.pointer_at(0, false), unsafe { base.add(64) });
     }
 
@@ -454,9 +437,11 @@ mod tests {
         let pointer = state.allocation_pointer(OsArenaId::Main, OsArenaSide::High, 33, 32);
         assert_eq!(pointer, unsafe { base.add(960) });
         assert_eq!(state.pointer_at(0, true), unsafe { base.add(960) });
-        assert!(state
-            .allocation_pointer(OsArenaId::MainEx, OsArenaSide::High, 32, 16)
-            .is_null());
+        assert!(
+            state
+                .allocation_pointer(OsArenaId::MainEx, OsArenaSide::High, 32, 16)
+                .is_null()
+        );
         assert_eq!(OS_ARENA_MAINEX_ID, 2);
     }
 }
