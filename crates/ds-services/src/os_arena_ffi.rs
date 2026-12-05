@@ -259,7 +259,8 @@ pub extern "C" fn Arkeon_ConfigureHostArena(
 /// Configures the host Main arena from Platinum's resolved linker symbol.
 ///
 /// `main_arena_low` must be the generated `SDK_MAIN_ARENA_LO` /
-/// `SDK_SECTION_ARENA_START` value from the pinned Platinum link map.
+/// `SDK_SECTION_ARENA_START` value from the pinned Platinum link map, or a
+/// reconstruction from final ARM9/overlay metadata using the same linker rules.
 /// The high boundary is fixed at `0x023E0000` by SDK_4M + SDK_TS.
 /// The capacity must hold the worst-case digest-derived preSize and the
 /// known early InitSystem allocations before OS_InitArena is entered.
