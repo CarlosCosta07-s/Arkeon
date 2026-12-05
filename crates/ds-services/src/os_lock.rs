@@ -320,9 +320,42 @@ impl OsLockIdPool {
         }
     }
 
-    /// Atomically reserves the first free ID, following the SDK CLZ ordering.
+    /// Atomically reserves the first free ID in the pool's backing words.
     pub fn get_lock_id(&self) -> Result<u16, OsLockError> {
-        for (word_index, mask) in self.masks.iter().enumerate() {
+        Self::get_lock_id_from_masks(self.processor, &self.masks)
+    }
+
+    /// Releases one dynamic ID in the pool's backing words.
+    pub fn release_lock_id(&self, lock_id: u16) -> Result<(), OsLockError> {
+        Self::release_lock_id_in_masks(self.processor, &self.masks, lock_id)
+    }
+
+    /// Returns the two masks in the same word order stored in OSSystemWork.
+    #[must_use]
+    pub fn masks(&self) -> [u32; 2] {
+        Self::read_masks(&self.masks)
+    }
+
+    /// Returns whether the specified dynamic ID is currently available.
+    pub fn is_available(&self, lock_id: u16) -> Result<bool, OsLockError> {
+        Self::is_available_in_masks(self.processor, &self.masks, lock_id)
+    }
+
+    /// Resets one pair of shared OSSystemWork mask words to Nitro's initial values.
+    pub fn initialize_mask_words(masks: &[AtomicU32; 2]) {
+        masks[0].store(0xFFFF_FFFF, Ordering::Release);
+        masks[1].store(0xFFFF_0000, Ordering::Release);
+    }
+
+    /// Atomically reserves the first free lock ID in externally owned shared words.
+    ///
+    /// The caller must supply the exact two ARM9 or ARM7 words in shared
+    /// OSSystemWork memory; this function never copies them into a private pool.
+    pub fn get_lock_id_from_masks(
+        processor: OsLockProcessor,
+        masks: &[AtomicU32; 2],
+    ) -> Result<u16, OsLockError> {
+        for (word_index, mask) in masks.iter().enumerate() {
             loop {
                 let current = mask.load(Ordering::Acquire);
                 let bit_index = current.leading_zeros();
@@ -339,7 +372,7 @@ impl OsLockIdPool {
                     Ok(_) => {
                         let offset = u16::try_from(word_index * 32 + bit_index as usize)
                             .expect("bitmap offset is at most 63");
-                        return Ok(self.processor.first_id() + offset);
+                        return Ok(processor.first_id() + offset);
                     }
                     Err(_) => continue,
                 }
@@ -348,9 +381,13 @@ impl OsLockIdPool {
         Err(OsLockError::NoFreeLockId)
     }
 
-    /// Releases one dynamically allocated ID; debug/system IDs cannot be freed.
-    pub fn release_lock_id(&self, lock_id: u16) -> Result<(), OsLockError> {
-        let first = self.processor.first_id();
+    /// Returns one dynamic lock ID to externally owned shared OSSystemWork words.
+    pub fn release_lock_id_in_masks(
+        processor: OsLockProcessor,
+        masks: &[AtomicU32; 2],
+        lock_id: u16,
+    ) -> Result<(), OsLockError> {
+        let first = processor.first_id();
         let dynamic_end = first + 0x2F;
         if !(first..=dynamic_end).contains(&lock_id) {
             return Err(OsLockError::InvalidReleaseId(lock_id));
@@ -360,22 +397,26 @@ impl OsLockIdPool {
         let word_index = offset / 32;
         let bit_index = offset % 32;
         let bit = 1_u32 << (31 - bit_index);
-        self.masks[word_index].fetch_or(bit, Ordering::Release);
+        masks[word_index].fetch_or(bit, Ordering::Release);
         Ok(())
     }
 
-    /// Returns the two masks in the same word order stored in OSSystemWork.
+    /// Reads both externally owned shared OSSystemWork mask words.
     #[must_use]
-    pub fn masks(&self) -> [u32; 2] {
+    pub fn read_masks(masks: &[AtomicU32; 2]) -> [u32; 2] {
         [
-            self.masks[0].load(Ordering::Acquire),
-            self.masks[1].load(Ordering::Acquire),
+            masks[0].load(Ordering::Acquire),
+            masks[1].load(Ordering::Acquire),
         ]
     }
 
-    /// Returns whether the specified dynamic ID is currently available.
-    pub fn is_available(&self, lock_id: u16) -> Result<bool, OsLockError> {
-        let first = self.processor.first_id();
+    /// Checks availability in externally owned shared OSSystemWork words.
+    pub fn is_available_in_masks(
+        processor: OsLockProcessor,
+        masks: &[AtomicU32; 2],
+        lock_id: u16,
+    ) -> Result<bool, OsLockError> {
+        let first = processor.first_id();
         let dynamic_end = first + 0x2F;
         if !(first..=dynamic_end).contains(&lock_id) {
             return Err(OsLockError::InvalidLockId(lock_id));
@@ -385,7 +426,7 @@ impl OsLockIdPool {
         let word_index = offset / 32;
         let bit_index = offset % 32;
         let bit = 1_u32 << (31 - bit_index);
-        Ok((self.masks[word_index].load(Ordering::Acquire) & bit) != 0)
+        Ok((masks[word_index].load(Ordering::Acquire) & bit) != 0)
     }
 }
 
