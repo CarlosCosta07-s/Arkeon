@@ -47,7 +47,7 @@ static int32_t probe_platinum_early_system_sequence(void)
     uint32_t i;
 
     Arkeon_ResetHostArenas();
-    if (!Arkeon_ConfigurePlatinumMainArena(0x02100000u, 0x02380000u, 32u)) return -40;
+    if (!Arkeon_ConfigurePlatinumMainArena(0x02100000u, 0x023E0000u, 32u)) return -40;
     OS_InitArena();
     if (Arkeon_HostArenaIsInitialized() != 1) return -41;
 
@@ -222,7 +222,7 @@ static int32_t probe_platinum_heap_system_api(void)
     uint64_t expected_heap_errors = 0;
 
     Arkeon_ResetHostArenas();
-    if (!Arkeon_ConfigurePlatinumMainArena(0x02100000u, 0x02380000u, 32u)) return -90;
+    if (!Arkeon_ConfigurePlatinumMainArena(0x02100000u, 0x023E0000u, 32u)) return -90;
     OS_InitArena();
     if (Arkeon_HostArenaIsInitialized() != 1) return -91;
 
