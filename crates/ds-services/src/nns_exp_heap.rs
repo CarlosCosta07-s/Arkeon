@@ -1212,6 +1212,11 @@ pub extern "C" fn Arkeon_NnsExpHeapInvalidCallCount() -> u64 {
 /// Returns C layout facts for the heap header, ExpHeap header and block header.
 ///
 /// The output order is documented in the C probe header. Returns zero on success.
+///
+/// # Safety
+///
+/// If `values` is non-null and `capacity` is at least 21, it must point to a
+/// writable, properly aligned array of at least 21 `usize` elements.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_NnsExpHeapLayout(values: *mut usize, capacity: usize) -> i32 {
