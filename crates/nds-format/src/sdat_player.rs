@@ -1933,6 +1933,7 @@ mod shared_engine_tests {
 
     fn player_with_scheduled_psg_notes(track_count: u8) -> SdatSequencePlayer<'static> {
         let mut player = empty_player();
+        player.duration_frames = 101;
         let parameters = SdatMixParameters::new(1.0, 64).unwrap();
         for track in 0..track_count {
             let source = SdatAudioVoice::Square(
