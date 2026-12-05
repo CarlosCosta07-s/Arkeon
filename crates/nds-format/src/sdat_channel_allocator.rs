@@ -180,7 +180,21 @@ impl DsAudioChannelAllocator {
         &mut self,
         request: DsAudioChannelRequest,
     ) -> Result<DsAudioChannelAllocation, DsAudioChannelError> {
-        let free_channel = self.channels.iter().position(Option::is_none);
+        self.allocate_with_mask(request, u16::MAX)
+    }
+
+    /// Reserva somente canais permitidos pela máscara física.
+    ///
+    /// Bits zerados nunca são escolhidos nem roubados. A máscara é aplicada
+    /// tanto à busca por slots livres quanto à seleção da voz substituível.
+    pub fn allocate_with_mask(
+        &mut self,
+        request: DsAudioChannelRequest,
+        allowed_channels: u16,
+    ) -> Result<DsAudioChannelAllocation, DsAudioChannelError> {
+        let free_channel = self.channels.iter().enumerate().find_map(|(index, slot)| {
+            (allowed_channels & (1_u16 << index) != 0 && slot.is_none()).then_some(index)
+        });
         let channel_index = if let Some(index) = free_channel {
             index
         } else {
@@ -188,6 +202,7 @@ impl DsAudioChannelAllocator {
                 .channels
                 .iter()
                 .enumerate()
+                .filter(|(index, _)| allowed_channels & (1_u16 << index) != 0)
                 .filter_map(|(index, slot)| slot.map(|reservation| (index, reservation)))
                 .min_by_key(|(_, reservation)| (reservation.priority, reservation.age))
             else {
