@@ -173,9 +173,7 @@ impl OsLockWord {
         control: impl FnOnce(),
     ) -> Result<i32, OsLockError> {
         validate_lock_id(lock_id)?;
-        let previous = self
-            .lock_flag
-            .swap(u32::from(lock_id), Ordering::AcqRel);
+        let previous = self.lock_flag.swap(u32::from(lock_id), Ordering::AcqRel);
         if previous == 0 {
             control();
             self.owner_id.store(lock_id, Ordering::Release);
