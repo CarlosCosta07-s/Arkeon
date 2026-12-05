@@ -810,6 +810,7 @@ mod tests {
         .expect("sequência com duas trilhas");
 
         assert_eq!(timeline.tracks_started(), 2);
+        assert_eq!(timeline.track_mask(), 0b11);
         assert!(matches!(
             timeline.events()[0],
             SseqTimelineEvent::Note {
