@@ -27,7 +27,7 @@ A ponte usa `i32` para BOOL e `u32` para OSIrqMask. A referência do header Nitr
 
 ## Semântica implementada
 
-`OS_GetIrqCheckFlag()` lê a máscara global pendente sem consumi-la. `OS_ClearIrqCheckFlag(intr)` apaga apenas os bits selecionados. `OS_SetIrqCheckFlag(intr)` combina os bits recebidos com as flags já pendentes e notifica a Condvar global do processo.
+`OS_GetIrqCheckFlag()` lê a máscara global pendente sem consumi-la. `OS_ClearIrqCheckFlag(intr)` apaga apenas os bits selecionados. `OS_SetIrqCheckFlag(intr)` combina os bits recebidos com as flags já pendentes, notifica a Condvar de fallback e, quando a thread produtora está vinculada à sessão, acorda a fila IRQ do scheduler.
 
 `OS_WaitIrq(clear, irqFlags)` aceita múltiplas fontes e retorna quando qualquer bit selecionado estiver pendente. `OS_WaitVBlankIntr()` usa a máscara VBlank e limpa a flag anterior antes de bloquear. Diferentemente de `OS_WaitIrq`, a flag que libera o waiter é consumida atomicamente ao retornar: com dois threads aguardando, um VBlank libera somente um deles; o outro aguarda o próximo VBlank. `OS_GetVBlankCount()` lê um contador global `u32` que avança em `GameRuntime::signal_vblank`, antes de os waiters C serem acordados:
 
@@ -43,7 +43,7 @@ Uma chamada `OS_WaitIrq` com máscara vazia retorna imediatamente e incrementa `
 
 `GameRuntime::signal_irq_check_flag` publica o mesmo evento na fila isolada da sessão Rust e na fila global usada pelos símbolos C. Assim, quando o adaptador hospedeiro entregar VBlank ou outro evento pelo runtime, o sinal também pode acordar chamadas C de `OS_WaitIrq`.
 
-A fila global é um latch de flags de processo e usa `Mutex` + `Condvar`. Para `OS_WaitIrq`, a flag nova permanece latched após o retorno; `OS_WaitVBlankIntr` consome a flag que o acordou, evitando que o mesmo VBlank libere todos os waiters concorrentes. O dispatcher host só entrega fontes cujo bit está ativo na máscara IE e quando IME está habilitado. Os registros Timer0–Timer3 são restaurados para no-op antes de invocar o callback, de modo que a configuração é one-shot como no contrato NitroSDK. A máscara IE e o estado mestre IME são armazenados como estado lógico global atômico: enable/disable/set retornam exatamente o estado anterior; `OS_RestoreIrq` restaura o BOOL informado. A tabela de handlers hospedeira contém 32 entradas de ponteiro C. `OS_SetIrqFunction` armazena o mesmo callback em cada bit da máscara fornecida; `OS_GetIrqFunction` aceita uma única fonte e retorna null para máscara vazia ou múltipla. `OS_InitIrqTable` restaura todas as entradas para um callback no-op e zera `OS_GetVBlankCount`. `GameRuntime::signal_vblank` consulta IE/IME, incrementa o contador e despacha o callback VBlank quando habilitado; o callback pode marcar a flag C por `OS_SetIrqCheckFlag`. O serviço `arkeon_engine::timer3_ffi` exporta a ABI Platinum `Timer_Start`/timestamp/conversões, registra uma callback Timer 3 e re-registra após o dispatcher consumir a entrada one-shot. A ABI C agora oferece `poll_host_timer3_irq`, que calcula os overflows pela mesma origem monotônica de `Timer_GetCurrentTimestamp` e os entrega a `dispatch_host_irq(OS_IE_TIMER3)`. `GameRuntime::poll_host_timer3_irq` também publica a entrega na fila Rust da sessão. O método precisa ser chamado pelo futuro loop de eventos da plataforma; ainda não existe janela nem thread de timer em background. Os callbacks são executados pelo dispatcher hospedeiro fora do lock da tabela. O contador `host_irq_clear_wait_call_count(mask)` registra esperas com limpeza prévia por fonte para instrumentação/testes; não representa o número de IRQs recebidas.
+A fila global é um latch de flags protegido por Mutex; a Condvar fica como fallback para chamadas host sem binding. Nas threads vinculadas, OS_WaitIrq/OS_WaitVBlankIntr registram o waiter na fila do scheduler, liberam o run token e só retomam quando selecionadas. Para OS_WaitIrq, a flag nova permanece latched após o retorno; OS_WaitVBlankIntr consome a flag que o acordou, evitando que o mesmo VBlank libere todos os waiters concorrentes.
 
 As esperas `GameRuntime::wait_irq` e `try_wait_irq` consultam a fila isolada da sessão e não consomem a cópia global, para que um waiter Rust não apague um evento antes de um waiter C observá-lo. `GameRuntime::clear_irq_check_flags` limpa as duas filas explicitamente.
 
@@ -54,7 +54,7 @@ Esta entrega **não** implementa:
 - O dispatcher físico/OS e os handlers internos de DMA/Timer instalados pelo NitroSDK. O host possui despacho lógico para eventos entregues pelo runtime e modela a configuração one-shot de Timer0–Timer3, mas não contém os handlers internos de DMA/Timer nem uma origem de hardware.
 - Leitura/escrita dos registradores físicos IE/IME, arbitragem por hardware ou filtragem do despacho de eventos pela configuração host. As funções IE/IME exportadas modelam somente o estado observável da configuração no processo.
 - Um produtor automático em background ou eventos físicos VBlank/Timer 3, interrupções físicas, DMA, IPC ou sinais reais do DS. O Timer 3 possui ABI host e polling temporizado, mas depende de chamadas do loop de eventos da plataforma.
-- As regras completas de escalonamento e arbitragem do scheduler Nitro. A Condvar bloqueia a thread hospedeira; `notify_all` pode acordar vários waiters para reavaliar a condição, mas a limpeza atômica em `OS_WaitVBlankIntr` permite que apenas um consuma cada flag VBlank. Em `OS_WaitIrq`, a flag de retorno permanece latched e pode ser observada por mais de um waiter.
+- A ABI C de OSThread/OSThreadQueue, a equivalência completa das regras Nitro de prioridade e o scheduler do bootstrap ainda não estão ligados. O handoff cooperativo atual só acontece nos pontos explícitos das APIs host e nas chamadas IRQ de threads vinculadas; não preempta código arbitrário.
 
 Portanto, os símbolos C estão disponíveis para ligação, registro de callbacks e despacho de eventos hospedeiros, mas isso não significa que a cadeia real de IRQ de Platinum esteja operacional nem que o jogo faça boot.
 
@@ -92,3 +92,14 @@ Threads host vinculadas por sessão usam a fila Nitro compartilhada. A chamada C
 A checagem do latch e o registro de Sleeping são executados sob o lock do scheduler. O produtor publica a IRQ e libera o lock da fila antes de solicitar o wakeup, evitando a janela entre checagem e suspensão. Chamadas fora de uma sessão vinculada continuam usando a Condvar de fallback.
 
 O event pump de plataforma ainda precisa participar do scheduler para entregar VBlank/Timer com o token. Não há produtor automático de IRQ, idle/Halt pump nem ligação automática com NitroMain. O teste concorrente scheduler_bound_irq_wait_releases_and_regains_the_run_token comprova apenas o handoff cooperativo entre duas threads host Rust.
+
+
+## Validação da integração IRQ/run token
+
+CI run 2025: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47482454787
+
+- Linux e Windows: formatação, testes do workspace, auditoria SaveTable, ABI C/Rust, Clippy e verificação do SVG passaram.
+- Android arm64: runtime e crates de compatibilidade foram cross-compilados com SDK/NDK; a etapa terminou com sucesso.
+- O teste concorrente scheduler_bound_irq_wait_releases_and_regains_the_run_token passou nas suítes Linux e Windows.
+
+Android foi compilação cruzada, não execução num aparelho. A CI testa o handoff com threads host Rust e a ponte C, mas não executa NitroMain, não gera VBlank automaticamente e não valida uma ROM real.

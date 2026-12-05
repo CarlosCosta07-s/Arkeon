@@ -188,7 +188,7 @@ Referência de contrato: [NitroSDK — OS_Init](https://twlsdk.randommeaningless
 | Exceções | Diagnóstico/crash report de boot ainda não existe | Criar relatório de falhas com thread, PC/estado disponível e etapa de inicialização |
 | MI | Primitivas de cópia/preenchimento host já existem | Verificar se \`MI_Init\` requer estado global adicional na revisão NitroSDK fixada |
 | V-Alarm | Não existe ABI Nitro de V-Alarm; \`AlarmQueue\` é um serviço genérico e não substitui essa API | Inventariar usos reais e implementar somente o contrato necessário |
-| Threads | Não há scheduler/registro de \`OSThread\` integrado; \`OS_WaitIrq\` bloqueia em Condvar e não troca pelo scheduler Nitro | Implementar scheduler host próprio com prioridades, estados, sleep/wakeup, yield e ociosa, com testes de handoff |
+| Threads | Política de estado/prioridade, filas, run token cooperativo e handoff de OS_WaitIrq para threads vinculadas já existem em Rust | Completar ABI/layout OSThread, associação ao bootstrap original, idle/Halt event pump e regras Nitro ainda não verificadas |
 | Reset | Há estados de ciclo de vida do motor, mas não os parâmetros e a semântica completa de reset Nitro | Auditar \`OS_GetResetParameter\`, \`OS_InitReset\`, \`SoftReset\` e reinício da sessão |
 | CTRDG/CARD/PM | Não há adaptadores completos dessas bibliotecas no bootstrap | Mapear apenas os comportamentos de cartucho/backup/energia usados pelo caminho escolhido de Platinum |
 
@@ -204,7 +204,7 @@ O estado atual da ponte \`OS_WaitIrq\` é insuficiente para declarar esse requis
 
 Não exportar um \`OS_Init\` vazio/parcial nem chamar \`OS_InitTick\` dentro dele. Isso faria o código C acreditar que serviços fundamentais estão prontos quando não estão. Antes de habilitar a chamada original, implementar e testar os componentes faltantes requeridos pelo caminho de Platinum e somente então compor a sequência do ARM9.
 
-A próxima subetapa de código é o **scheduler host de threads Nitro**, começando pelo modelo de estados/filas e handoff determinístico; depois conectar \`OS_InitThread\`, \`OS_SleepThread\`, \`OS_WakeupThread\`, \`OS_YieldThread\` e \`OS_WaitIrq\`. O suporte a arenas e IRQ existente deve ser integrado por interfaces, não duplicado.
+A próxima subetapa é o **event/idle-Halt pump**: deve participar do scheduler, produzir VBlank/Timer nos limites corretos e acordar a launcher sem introduzir um segundo loop de simulação. Em seguida, integrar a inicialização de threads e os gerenciadores de tarefas ao caminho original de NitroMain. Não exportar OS_Init antes de fechar suas dependências.
 
 ## 7. Núcleo inicial do scheduler (05/12/2026)
 
@@ -236,3 +236,14 @@ A ponte C agora reconhece threads host vinculadas ao OsThreadHostRuntime. Quando
 A checagem do latch e a transição para Sleeping são sincronizadas sob o lock do scheduler. O fallback Condvar permanece para ferramentas e chamadas sem binding. Um teste concorrente verifica launcher produtora e worker aguardando IRQ.
 
 **Limites:** event/idle-Halt pump, produtor automático de VBlank/Timer, ABI OSThread, ligação automática com NitroMain e GameRuntime::wait_irq por sessão permanecem pendentes. Esta subetapa não comprova boot ou jogo executável.
+
+
+## 11. Validação CI da integração IRQ/run token
+
+A revisão da subetapa 1.5 foi validada no run 2025: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47482454787.
+
+- Linux e Windows passaram por formatação, testes do workspace, SaveTable, ABI C/Rust, Clippy e verificação do SVG.
+- Android arm64 passou pela configuração SDK/NDK e compilação cruzada do runtime e das crates de compatibilidade.
+- O teste concorrente scheduler_bound_irq_wait_releases_and_regains_the_run_token passou em Linux e Windows.
+
+O resultado comprova o handoff IRQ cooperativo em threads host Rust e a compilação Android arm64. Não comprova boot, ROM real, tela inicial nem execução em aparelho.

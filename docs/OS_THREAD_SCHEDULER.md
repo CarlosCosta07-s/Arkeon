@@ -31,11 +31,11 @@ A seleção de threads de mesma prioridade nesta primeira fatia usa a ordem de e
 Este núcleo **não**:
 
 - cria \`std::thread\`, stacks ou contextos hospedeiros;
-- transfere efetivamente o run token entre threads reais;
+- O núcleo determinístico isolado não transfere o token entre threads reais; essa responsabilidade é do coordenador host descrito abaixo.
 - executa a thread idle nem liga o Halt ao produtor VBlank;
 - define o layout C de \`OSThread\`/ \`OSThreadQueue\`;
 - exporta \`OS_InitThread\`, \`OS_CreateThread\`, \`OS_SleepThread\`, \`OS_WakeupThread\` ou outras funções C;
-- substitui \`OS_WaitIrq\` nem a Condvar global já existente;
+- Não substitui a ABI C completa de OS_WaitIrq; a integração cooperativa da espera IRQ para threads vinculadas está descrita abaixo.
 - declara \`OS_Init\` operacional.
 
 A integração real deve manter uma única thread do jogo executando por vez, entregar interrupções em pontos permitidos e acordar as threads corretas por prioridade. O próximo incremento será a camada de execução hospedeira/espera e seu teste concorrente; depois virá a ABI C. Só quando todas as dependências ARM9 de \`OS_Init\` estiverem satisfeitas será criada a exportação completa de \`OS_Init\`.
@@ -62,7 +62,7 @@ A revisão seguinte acrescenta \`OsThreadQueueId\` e filas de espera identificad
 - \`wake_thread\` continua sendo o caminho de wakeup direto; se a thread aguardava numa fila, remove a identidade dessa fila antes de torná-la Ready.
 - Snapshots expõem a fila de espera sem compartilhar ponteiros ou objetos mutáveis.
 
-Isso modela a semântica central de \`OS_SleepThread(queue)\`/\`OS_WakeupThread(queue)\` e \`OS_WakeupThreadDirect(thread)\`; não implementa os layouts ou a ABI C Nitro. As filas ainda são estruturas Rust do modelo determinístico. Não existem threads de sistema operacional, run token, stacks, context switch ou ligação com \`OS_WaitIrq\`.
+Isso modela a semântica central de OS_SleepThread/OS_WakeupThread e OS_WakeupThreadDirect; não implementa os layouts ou a ABI C Nitro. As filas ainda são estruturas Rust. O coordenador host acrescenta um run token cooperativo entre threads Rust, mas não cria as threads/stacks nem fornece ainda a ABI C OSThread.
 
 Referências comportamentais consultadas antes desta subetapa: Eidos \`docs/boot.md\` e \`docs/runtime.md\`, HEAD \`31a542acc007757dd01994fec61a02289ed066fe\`. A implementação das filas e do scheduler foi escrita independentemente em Rust. Os detalhes de empate de prioridade e as regras de filas Nitro mais específicas ainda devem ser validados contra o SDK fixado antes de declarar paridade integral.
 
@@ -79,7 +79,7 @@ O coordenador:
 
 Testes concorrentes criam uma thread host real de Rust, entregam o token a ela, fazem-na dormir numa fila, acordam-na novamente e verificam seu término e o retorno do token à launcher.
 
-**Limites importantes:** o coordenador não cria as threads ou suas stacks; o chamador ainda deve criá-las e associar cada uma ao ID correto. Ele não interrompe código arbitrário de forma assíncrona, não implementa layouts/ABI \`OSThread\`, não é ainda a integração de IRQ/VBlank e não fornece o idle/Halt event pump. O jogo precisa cooperar nos pontos explícitos de handoff; a integração do \`OS_WaitIrq\` e da entrega de IRQ virá numa etapa separada. Portanto, não exporta ainda \`OS_Init\` nem declara o boot completo.
+**Limites importantes:** o coordenador não cria as threads ou suas stacks; o chamador ainda deve criá-las e associá-las aos IDs. Ele não interrompe código arbitrário de forma assíncrona, não implementa layouts/ABI OSThread e não fornece o idle/Halt event pump. A ponte OS_WaitIrq/OS_WaitVBlankIntr já usa o handoff em threads vinculadas; ainda falta associar automaticamente as threads ao bootstrap do jogo e fornecer o produtor de VBlank/Timer. Portanto, não exporta ainda OS_Init nem declara o boot completo.
 
 A referência Eidos foi revisada novamente antes da implementação: \`docs/boot.md\` e \`docs/runtime.md\`, HEAD \`31a542acc007757dd01994fec61a02289ed066fe\`. Ela descreve um único token entre threads host e handoff nos limites de \`OS_SleepThread\`, \`OS_WakeupThread\`, \`OS_YieldThread\` e fim de interrupção. O Arkeon implementa um coordenador Rust próprio, sem copiar código, estruturas ou mecanismos internos do Eidos.
 
@@ -91,7 +91,7 @@ Run 2021: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47481687747
 - Windows: os mesmos passos passaram.
 - Android arm64: compilação cruzada do runtime e das crates de compatibilidade passou.
 
-O teste concorrente de handoff foi executado na suíte de testes Linux e Windows. Android foi somente cross-compile, não execução em dispositivo. A CI valida o coordenador host isoladamente; ainda não o conecta aos callsites de Platinum, ao \`OS_WaitIrq\` nem ao loop de \`NitroMain\`.
+A CI valida o coordenador host e a ponte cooperativa OS_WaitIrq em threads explicitamente vinculadas; ainda não conecta essas threads ao bootstrap/callsites de NitroMain, nem fornece o event pump de VBlank/Timer.
 
 
 ## Integração inicial de IRQ com o token de execução
@@ -101,3 +101,10 @@ As threads host podem ser associadas a uma identidade Nitro e à fila IRQ da ses
 A checagem do latch e a transição para Sleeping são sincronizadas pelo lock do scheduler. O produtor publica a flag e libera o lock do latch antes de acordar a fila. O fallback Condvar continua para chamadas host sem binding.
 
 O produtor de eventos ainda deve possuir o token como thread vinculada. Não existe event/idle-Halt pump, produtor automático de VBlank, ABI OSThread nem associação automática de NitroMain.
+
+
+## Validação CI da integração IRQ/run token
+
+Run 2025: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47482454787
+
+Linux e Windows passaram por formatação, workspace tests, SaveTable, ABI C/Rust, Clippy e SVG. O teste concorrente de handoff IRQ foi executado nas duas plataformas. Android arm64 passou na compilação cruzada do runtime e das crates de compatibilidade. Não houve execução em dispositivo Android nem boot de Platinum.

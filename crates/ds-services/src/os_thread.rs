@@ -1,9 +1,9 @@
-//! Modelo determinístico de estados e seleção de threads Nitro para o host.
+//! Modelo e coordenador cooperativo de threads Nitro para o host.
 //!
-//! Esta etapa implementa a política central de estados/filas em Rust. Ela ainda
-//! não cria threads do sistema operacional, stacks, troca de contexto nem ABI C.
-//! A futura ponte Nitro deve conectar este núcleo a um mecanismo de execução
-//! hospedeiro com somente uma thread do jogo ativa por vez.
+//! O módulo oferece política de estados/filas e um run token cooperativo que
+//! bloqueia/desbloqueia threads Rust nos pontos explícitos de sleep, wakeup e yield.
+//! O chamador ainda cria as threads e stacks hospedeiras; este módulo não implementa
+//! a ABI C OSThread nem preempção assíncrona de código arbitrário.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};

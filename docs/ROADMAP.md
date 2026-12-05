@@ -254,8 +254,11 @@ O runtime host de handoff é cooperativo e testável, mas ainda não está conec
 - [x] Sincronizar checagem do latch e entrada em Sleeping para evitar lost wakeups.
 - [x] Manter fallback Condvar para chamadas host sem binding.
 - [x] Adicionar teste concorrente com launcher produtora e worker aguardando IRQ.
-- [ ] Validar formatação, workspace tests, SaveTable, ABI C/Rust, Clippy em Linux/Windows e cross-compile Android arm64.
+- [x] Validar formatação, testes do workspace, SaveTable, ABI C/Rust, Clippy e SVG em Linux/Windows; cross-compile do runtime e ABI C/Rust Android arm64 (CI run 2025).
 - [ ] Implementar event/idle-Halt pump e produtor de VBlank que participe do scheduler.
 - [ ] Ligar a espera C e os callsites reais ao loop de NitroMain e provar a primeira tela de Platinum.
 
 A subetapa integra o bloqueio C com o scheduler em sessões explicitamente vinculadas; ainda não fornece um produtor automático de eventos nem bootstrap completo.
+
+
+Resultado da subetapa 1.5: CI run 2025 passou em Linux, Windows e Android arm64 (cross-compile). O teste concorrente de IRQ/run token foi executado nas duas plataformas desktop. O próximo bloqueio é o event/idle-Halt pump e a geração de VBlank/Timer, não mais a entrega cooperativa do token em OS_WaitIrq para threads explicitamente vinculadas.
