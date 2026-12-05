@@ -512,10 +512,8 @@ mod tests {
             Err(OsLockError::InvalidLockId(0))
         );
         assert_eq!(
-            word.try_lock_by_word(super::OS_MAINP_SYSTEM_LOCK_ID + 1, || {}),
-            Err(OsLockError::InvalidLockId(
-                super::OS_MAINP_SYSTEM_LOCK_ID + 1
-            ))
+            word.try_lock_by_word(OS_SUBP_SYSTEM_LOCK_ID + 1, || {}),
+            Err(OsLockError::InvalidLockId(OS_SUBP_SYSTEM_LOCK_ID + 1))
         );
     }
 
