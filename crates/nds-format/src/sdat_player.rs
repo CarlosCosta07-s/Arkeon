@@ -1289,6 +1289,12 @@ impl<'a> SdatAudioEngine<'a> {
         self.runtime.occupied_track_count()
     }
 
+    /// Máscara das trilhas SSEQ atualmente reservadas.
+    #[must_use]
+    pub fn occupied_track_mask(&self) -> u32 {
+        self.runtime.occupied_track_mask()
+    }
+
     /// Encerra uma instância, interrompe suas vozes e libera suas trilhas.
     pub fn stop_sequence(&mut self, owner_id: u64) -> bool {
         let Some(index) = self.sequences.iter().position(|entry| {
@@ -1643,6 +1649,80 @@ mod shared_engine_tests {
         assert_eq!(engine.active_sequence_count(), 1);
         assert_eq!(engine.stop_sequence_by_id(12), 1);
         assert_eq!(engine.active_sequence_count(), 0);
+    }
+
+    fn player_with_scheduled_psg_notes(track_count: u8) -> SdatSequencePlayer<'static> {
+        let mut player = empty_player();
+        let parameters = SdatMixParameters::new(1.0, 64).unwrap();
+        for track in 0..track_count {
+            let source = SdatAudioVoice::Square(
+                crate::PsgSquareVoice::for_midi_note(32_768, 60 + i16::from(track), 0).unwrap(),
+            );
+            player.scheduled.push(ScheduledVoice {
+                track,
+                start_frame: 0,
+                off_frame: 100,
+                source: Some(source),
+                parameters,
+                envelope: None,
+                stop_on_off: false,
+            });
+        }
+        player
+    }
+
+    #[test]
+    fn engine_reserves_tracks_arbitrates_global_channels_and_evicts_previous_mixer() {
+        let mut engine = SdatAudioEngine::new();
+        engine
+            .set_player_controls(
+                0,
+                SdatPlayerControlState {
+                    priority: 1,
+                    ..SdatPlayerControlState::default()
+                },
+            )
+            .unwrap();
+        engine
+            .set_player_controls(
+                1,
+                SdatPlayerControlState {
+                    priority: 2,
+                    ..SdatPlayerControlState::default()
+                },
+            )
+            .unwrap();
+
+        let first_owner = engine.add_sequence(4, 0, player_with_scheduled_psg_notes(10)).unwrap();
+        let second_owner = engine.add_sequence(4, 1, player_with_scheduled_psg_notes(10)).unwrap();
+        assert_eq!(engine.occupied_track_count(), 20);
+        assert_eq!(engine.occupied_track_mask(), 0x03FF);
+
+        let mut output = [0.0_f64; 2];
+        assert_eq!(engine.render(&mut output).unwrap(), 1);
+        let first = engine
+            .sequences
+            .iter()
+            .flatten()
+            .find(|sequence| sequence.owner_id == first_owner)
+            .unwrap();
+        let second = engine
+            .sequences
+            .iter()
+            .flatten()
+            .find(|sequence| sequence.owner_id == second_owner)
+            .unwrap();
+
+        assert_eq!(first.player.active_voice_count(), 6);
+        assert_eq!(second.player.active_voice_count(), 10);
+        assert_eq!(engine.occupied_channel_count(), 16);
+
+        assert!(engine.stop_sequence(second_owner));
+        assert_eq!(engine.occupied_channel_count(), 6);
+        assert_eq!(engine.occupied_track_count(), 10);
+        assert!(engine.stop_sequence(first_owner));
+        assert_eq!(engine.occupied_channel_count(), 0);
+        assert_eq!(engine.occupied_track_count(), 0);
     }
 
     #[test]
