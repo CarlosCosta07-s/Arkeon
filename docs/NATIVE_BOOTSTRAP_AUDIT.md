@@ -564,25 +564,34 @@ O mesmo módulo fornece `OsLockIdPool` para os namespaces ARM9 e ARM7. As duas m
 
 A fixture `arkeon-ffi-probe::os_lock_abi_probe` mede `sizeof`, `_Alignof` e `offsetof` do lado C e compara com o layout Rust: 8 bytes, alinhamento 4, offsets 0/4/6. Testes Rust adicionais cobrem aquisição, contenda, owner mismatch, ordem do callback de unlock, timeout cooperativo, exaustão/reuso dos pools e namespaces dos dois processadores.
 
+### OSSystemWork e o handshake cooperativo
+
+O Arkeon agora modela `OSSystemWork` como um wire block `#[repr(C)]` de `0x400` bytes, alinhamento 4, no endereço guest `HW_MAIN_MEM_SYSTEM = 0x027FFC00`. Os offsets validados em Rust são: `pxiSignalParam=0x380`, `pxiHandleChecker=0x388`, máscaras de IDs ARM9/ARM7 em `0x3B0/0x3B8`, sete locks em `0x3C0..0x3F8`, `lock_INIT=0x3F0` e `command_area=0x3FE`. Endereços de thread continuam como `u32` guest; não são ponteiros host.
+
+A fixture `arkeon-ffi-probe::os_system_work_abi_probe` compara o tamanho, alinhamento e offsets-chave com uma estrutura C equivalente, pelo mesmo módulo FFI autorizado do crate. Ela cobre tanto a forma do bloco quanto o `OSLockWord` aninhado.
+
+As duas metades de `OS_InitLock` agora estão representadas como máquinas de estados cooperativas:
+- `OsArm9LockInit::step`: zera `lockFlag`, adquire o temporário `0x7E`, aguarda `extension==0`, inicializa a máscara ARM9, limpa exatamente os cinco locks no intervalo Nitro `[HW_SHARED_LOCK_BUF, HW_CTRDG_LOCK_BUF)`, libera `0x7E` e adquire `0x7F`;
+- `OsArm7LockInit::step`: publica `extension=0`, aguarda `ownerID==0x7F`, inicializa a máscara ARM7 e publica `extension=0xBF`.
+
+O scheduler deve chamar os dois `step` sobre a **mesma instância** de `OsSystemWork`. Cada chamada é limitada a uma transição; não há spin infinito nem avanço automático do ARM7 escondido dentro de uma função ARM9. Os testes exercitam o handshake intercalado, a espera por uma extensão não-zero, as máscaras finais e a retenção do system lock `0x7F` pelo ARM9.
+
 ### Por que OS_InitLock ainda não foi ligado
 
-O corpo NitroSDK de `OS_InitLock` no ARM9 não é um simples reset de campos. Ele:
-1. zera `lockFlag` no endereço compartilhado `HW_INIT_LOCK_BUF`;
-2. adquire o lock temporário `OS_MAINP_SYSTEM_LOCK_ID - 1`;
-3. espera `extension == 0`, que é publicado pela metade ARM7 de `OS_InitLock`;
-4. inicializa as máscaras de IDs e limpa o buffer de locks compartilhados;
-5. muda a propriedade dos buses de cartão/cartucho;
-6. libera o lock temporário e adquire `OS_MAINP_SYSTEM_LOCK_ID`.
+O contrato de memória e as duas metades do protocolo existem, mas a função Nitro ainda depende de:
+1. colocar o único `OsSystemWork` no backing guest persistente em `0x027FFC00` e mapear o subintervalo `HW_INIT_LOCK_BUF=0x027FFFF0` como a mesma palavra para ARM9 e ARM7;
+2. chamar os `step` de cada lado pelo scheduler/run-token real ligado ao peer ARM7, não por uma fixture ou um callback sintético;
+3. transferir os owners dos buses de cartão/cartucho (`MIi_SetCardProcessor` e `MIi_SetCartridgeProcessor`) para ARM7 na etapa ARM9 correta;
+4. preservar o controle de interrupções/Fiq e validar os callsites de lock concorrentes reais;
+5. exportar e integrar as ABI C `OS_InitLock`, `OS_LockByWord`, `OS_TryLockByWord` e `OS_UnlockByWord` somente depois que o scheduler e o backing compartilhado existirem.
 
-A metade ARM7 zera `extension`, espera o owner chegar ao ID de sistema ARM9 e então publica seu próprio system ID em `extension`. Portanto, o host precisa mapear o mesmo backing de lock no espaço compartilhado dos dois processadores, agendar a metade ARM7 durante os pontos de espera e preservar a ordem de aquisição. O novo `OsLockWord` é a primitiva e a representação, não essa sequência completa.
-
-**Limites atuais:** ainda não há mapeamento do `HW_INIT_LOCK_BUF`, do shared lock buffer e dos dois arrays de lock-ID flags para regiões guest persistentes; não há API C `OS_InitLock`/ `OS_LockByWord`/ `OS_TryLockByWord`/ `OS_UnlockByWord`; o runtime não conecta o `PxiTransport` ao serviço ARM7; os responders ARM7 que completam o handshake não foram implementados. Não se deve escrever `extension=0` no lado ARM9 para contornar a dependência ARM7.
+O novo estado Rust é uma implementação host original das transições, não um substituto para a chamada de hardware MI nem para o runtime ARM7. Não se deve escrever `extension=0` no lado ARM9 para contornar o peer.
 
 ### Próxima implementação em ordem
 
-1. Integrar o serviço ARM7/run-token ao transporte PXI, incluindo IPCSYNC e a recepção real de mensagens.
-2. Mapear uma instância compartilhada de `OsLockWord` e os buffers de lock-ID no backing guest comum ARM9/ARM7, com uma única identidade e lifetime.
-3. Implementar a metade ARM7 de `OS_InitLock` e validar o handshake dos IDs temporário e de sistema com ambos os lados usando a mesma palavra atômica.
-4. Só então expor a ABI C de locks e ligar `OS_InitLock` ao segundo passo de `OS_Init`.
+1. Ligar `PxiTransport` ao serviço ARM7 hospedado e ao run-token, começando pelo passo IPCSYNC e a agenda do peer.
+2. Criar a alocação guest persistente e única de `OsSystemWork` e publicar os mesmos bytes/atomics para os dois processadores.
+3. Fazer o scheduler intercalar `OsArm9LockInit::step` e `OsArm7LockInit::step`, depois ligar os registros MI de propriedade dos buses.
+4. Só então expor a ABI C de locks e inserir `OS_InitLock` no segundo estágio de `OS_Init`.
 
-Até esses passos passarem, a sequência original permanece bloqueada depois de `PXI_Init`; não há `OS_Init` parcial que retorne sucesso.
+Até esses passos passarem com o backing real, a sequência original permanece bloqueada depois de `PXI_Init`; não há `OS_Init` parcial que retorne sucesso.
