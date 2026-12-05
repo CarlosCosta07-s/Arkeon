@@ -7,7 +7,10 @@
 
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
 
-use crate::os_lock::{OsLockError, OsLockIdPool, OsLockProcessor, OsLockWord};
+use crate::os_lock::{
+    OsLockError, OsLockIdPool, OsLockProcessor, OsLockWord, OS_MAINP_SYSTEM_LOCK_ID,
+    OS_SUBP_SYSTEM_LOCK_ID,
+};
 
 /// Base of the Nintendo DS main memory physical window.
 pub const HW_MAIN_MEM_BASE: u32 = 0x0200_0000;
