@@ -10,6 +10,8 @@ mod aligned_storage;
 pub mod exp_heap;
 pub mod irq;
 pub mod memory;
+#[allow(unsafe_code)]
+pub mod nns_exp_heap;
 pub mod os_arena;
 #[allow(unsafe_code)]
 pub mod os_arena_ffi;
