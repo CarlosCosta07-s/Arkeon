@@ -294,14 +294,23 @@ mod tests {
     #[test]
     fn stale_channel_handle_cannot_release_a_replacement_voice() {
         let mut runtime = SdatAudioRuntime::new();
-        let old = channel(runtime.reserve_voice(1, 1, voice(10)).unwrap());
-        let new = channel(runtime.reserve_voice(2, 2, voice(20)).unwrap());
+        let mut original_handles = Vec::new();
+        for owner in 0..DS_AUDIO_CHANNEL_COUNT as u64 {
+            original_handles.push(channel(
+                runtime
+                    .reserve_voice(owner, 10, voice(owner + 100))
+                    .unwrap(),
+            ));
+        }
+
+        let new = channel(runtime.reserve_voice(99, 11, voice(999)).unwrap());
+        let old = original_handles[0];
 
         assert_eq!(old.channel(), new.channel());
         assert!(!runtime.release_voice(old));
-        assert_eq!(runtime.voice_on_channel(0), Some((2, voice(20))));
+        assert_eq!(runtime.voice_on_channel(0), Some((99, voice(999))));
         assert!(runtime.release_voice(new));
-        assert_eq!(runtime.occupied_count(), 0);
+        assert_eq!(runtime.occupied_count(), DS_AUDIO_CHANNEL_COUNT - 1);
     }
 
     #[test]
