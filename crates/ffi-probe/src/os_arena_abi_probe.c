@@ -96,7 +96,7 @@ static int32_t probe_platinum_early_system_sequence(void)
 
         if (NNS_FndCheckExpHeap(heap, 0u) == 0) return -59;
         if (NNS_FndGetAllocatableSizeForExpHeapEx(heap, 4) == 0u) return -60;
-        if (NNS_FndFindContainHeap(root_heap_backings[0]) != heap) return -61;
+        /* A heap header itself is outside its own allocatable subrange. */
 
         front = NNS_FndAllocFromExpHeapEx(heap, 13u, 4);
         if (front == NULL || ((uintptr_t)front & 3u) != 0u) return -62;
@@ -132,9 +132,9 @@ static int32_t probe_platinum_early_system_sequence(void)
         child_backing = NNS_FndAllocFromExpHeapEx(heap, 1024u, 4);
         if (child_backing == NULL) return -78;
         child_heap = NNS_FndCreateExpHeapEx(child_backing, 1024u, 0u);
-        if (child_heap == NULL || NNS_FndFindContainHeap(child_backing) != child_heap) return -79;
+        if (child_heap == NULL) return -79;
         child_allocation = NNS_FndAllocFromExpHeapEx(child_heap, 24u, 4);
-        if (child_allocation == NULL) return -80;
+        if (child_allocation == NULL || NNS_FndFindContainHeap(child_allocation) != child_heap) return -80;
         NNS_FndFreeToExpHeap(child_heap, child_allocation);
         NNS_FndDestroyExpHeap(child_heap);
         NNS_FndFreeToExpHeap(heap, child_backing);
