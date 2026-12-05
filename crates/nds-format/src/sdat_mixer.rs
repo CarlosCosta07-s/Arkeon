@@ -564,3 +564,37 @@ mod centered_pan_tests {
         assert_eq!((right.left_gain(), right.right_gain()), (1.0 / 64.0, 1.0));
     }
 }
+
+
+#[cfg(test)]
+mod accumulation_tests {
+    use super::*;
+    use crate::PsgSquareVoice;
+
+    fn constant_voice() -> SdatAudioVoice<'static> {
+        SdatAudioVoice::Square(PsgSquareVoice::new(32_768, 440.0 * 8.0, 7).unwrap())
+    }
+
+    #[test]
+    fn accumulation_preserves_existing_samples_and_does_not_clip() {
+        let mut mixer = SdatStereoMixer::new();
+        let parameters = SdatMixParameters::new(1.0, 64).unwrap();
+        mixer.push_voice(constant_voice(), parameters).unwrap();
+        mixer.push_voice(constant_voice(), parameters).unwrap();
+
+        let mut output = [100.0, 200.0];
+        assert_eq!(mixer.render_accumulate(&mut output), Ok(1));
+        assert_eq!(output, [-65_434.0, -65_334.0]);
+    }
+
+    #[test]
+    fn accumulation_rejects_odd_buffers_without_mutating_them() {
+        let mut mixer = SdatStereoMixer::new();
+        let mut output = [12.0, 34.0, 56.0];
+        assert_eq!(
+            mixer.render_accumulate(&mut output),
+            Err(SdatMixerError::OddStereoBufferLength)
+        );
+        assert_eq!(output, [12.0, 34.0, 56.0]);
+    }
+}
