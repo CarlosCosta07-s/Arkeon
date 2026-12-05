@@ -405,37 +405,22 @@ O limite inferior numérico depende do resultado efetivo do linker: o arquivo `m
 
 A configuração `SDK_4M` também desabilita MainEx no NitroSDK (`OSi_MainExArenaEnabled = FALSE`). Portanto, MainEx não pode ser tratado como memória extra disponível para este perfil Platinum.
 
-### 18.4 Fixture C/Rust da sequência inicial
-
-A fixture C `arkeon_os_arena_abi_probe` agora percorre, em um único cenário:
-
-1. Configuração da Main Arena usando low/high do perfil Platinum e validação Rust.
-2. `OS_InitArena` e primeira alocação pela ABI C.
-3. Reserva do pior `preSize` (256 bytes).
-4. Cálculo e inicialização física das cinco tabelas de `Heap_InitSystem`, com layout medido na ABI C.
-5. Reserva dos quatro backing blocks de heap raiz, nas dimensões e ordem originais.
-6. Alocação e inicialização C dos quatro `SysTaskManager`, com capacidades 160/32/32/4.
-7. Instalação no prefixo `System`, execução de uma tarefa e unbind/limpeza.
-
-Essa fixture valida a ordem de reservas e as fronteiras C/Rust. Ela **não** instancia NNS ExpHeaps reais, não chama o `OS_Init` completo do SDK e não é uma execução dos callsites originais compilados de `InitSystem`. Os handles NNS continuam nulos, conforme o contrato do bloco físico atual.
-
-
 ### 17.3 Estado real das quatro integrações solicitadas
 
 | Item | Estado verificável |
 |---|---|
 | Auditoria dos heaps raiz e ordem | Confirmada na fonte Platinum fixada |
 | Limite inferior de memória conhecido | Calculado por `PlatinumMainArenaBudget` |
-| Limites completos da Main Arena | Bloqueados pelo mapa ARM9/linker ausente |
-| Validação de capacidade/alinhamento | Há validação das reservas individuais e testes do novo cálculo; falta validar contra a janela ARM9 real |
-| `OS_InitArena` | A função host atual aceita uma Main previamente configurada e marca o estado; não é a implementação completa de `OS_Init` do NitroSDK |
-| `Heap_InitSystem` | O perfil e o runtime Rust reservam memória e modelam tabelas; os ponteiros de handles NNS permanecem nulos e não há criação dos quatro NNS ExpHeaps originais |
-| Quatro SysTaskManagers | O ABI C/Rust e os blocos host-native são exercitados; a instalação no prefixo `System` é testada com uma estrutura sintética, não pelo `InitSystem` original |
-| Sequência C/Rust ponta a ponta | Ainda não existe um teste que execute os callsites originais de `InitSystem` sobre a arena configurada pelo loader |
+| Limites da Main Arena | High fixado em `0x023E0000`; low definido por `SDK_MAIN_ARENA_LO`, cujo valor numérico precisa ser extraído do link map gerado |
+| Validação de capacidade/alinhamento | Bounds, high, low/alinhamento e orçamento mínimo são validados; fixture C/Rust executa as reservas em backing host |
+| `OS_InitArena` | Configuração Main por símbolo do linker e inicialização do cursor testadas; demais arenas/serviços do SDK ainda ausentes |
+| `Heap_InitSystem` | Fixture C/Rust reserva preSize, metadados e quatro backings; ainda não cria os quatro NNS ExpHeaps nem handles válidos |
+| Quatro SysTaskManagers | Fixture C/Rust aloca e inicializa os quatro blocos na Main, instala no prefixo `System` sintético e executa uma tarefa; os callsites originais ainda não estão conectados |
+| Sequência C/Rust | Há fixture da sequência inicial de reservas e managers; ainda não executa `OS_Init` completo nem os callsites originais de `InitSystem` |
 
 ### 17.4 Próximo bloqueio concreto
 
-Para concluir a integração real, o projeto precisa obter e validar o mapa ARM9 do build Platinum que será executado (símbolos de linker, regiões carregadas e overlays residentes), depois implementar o serviço OS/NNS de criação de ExpHeap com handles C compatíveis. Só então os callsites originais de `InitSystem` podem consumir a mesma arena e criar os quatro managers sem uma segunda alocação paralela.
+Para concluir a integração real, o projeto precisa capturar o valor de `SDK_MAIN_ARENA_LO` no mapa ARM9 gerado pelo build Platinum e implementar o serviço OS/NNS de criação de ExpHeap com handles C compatíveis. Só então os callsites originais de `InitSystem` podem consumir a mesma arena e criar os quatro managers sem uma segunda alocação paralela.
 
 A implementação não deve transformar `OS_InitArena` em um alias enganoso de `OS_Init`, nem escrever handles host em slots de ponteiro NNS. O teste ponta a ponta deverá chamar o caminho C original e verificar os quatro campos de `System`, o consumo real da Main Arena, o alinhamento de cada bloco e a falha limpa quando a capacidade for insuficiente.
 
@@ -444,7 +429,7 @@ A implementação não deve transformar `OS_InitArena` em um alias enganoso de `
 - `PlatinumMainArenaBudget`: ordem, soma dos quatro heaps raiz, alinhamento dos quatro managers, acréscimo da tabela FS e máximo de preSize.
 - Rejeição de preSize fora do intervalo possível pelo algoritmo original.
 
-Os testes do C ABI dos SysTaskManagers e do layout C/Rust do bloco Heap_InitSystem continuam complementares; eles não substituem a futura execução dos callsites originais. Nenhum ROM, save, firmware ou dado extraído foi adicionado ao repositório.
+Os testes do C ABI dos SysTaskManagers e do layout C/Rust do bloco Heap_InitSystem, incluindo a nova fixture de reservas, continuam complementares; eles não substituem a futura execução dos callsites originais. Nenhum ROM, save, firmware ou dado extraído foi adicionado ao repositório.
 
 
 ## 18. Integração do mapa ARM9 e configuração segura da Main Arena (05/12/2026)
@@ -476,3 +461,17 @@ O Arkeon agora consegue receber e validar o intervalo Main real do linker, mas s
 - Portanto, ainda não existe um teste end-to-end que execute `OS_Init` → `Heap_InitSystem` → quatro callsites originais, usando o intervalo resolvido do linker.
 
 Não foram copiados código, assets ou ferramentas do Eidos. As novas constantes e contratos vêm do NitroSDK e da especificação de link Platinum fixados, com suas origens documentadas. Nenhum ROM, save, firmware ou dado extraído foi adicionado ao repositório.
+
+### 18.4 Fixture C/Rust da sequência inicial
+
+A fixture C `arkeon_os_arena_abi_probe` agora percorre, em um único cenário:
+
+1. Configuração da Main Arena usando low/high do perfil Platinum e validação Rust.
+2. `OS_InitArena` e primeira alocação pela ABI C.
+3. Reserva do pior `preSize` (256 bytes).
+4. Cálculo e inicialização física das cinco tabelas de `Heap_InitSystem`, com layout medido na ABI C.
+5. Reserva dos quatro backing blocks de heap raiz, nas dimensões e ordem originais.
+6. Alocação e inicialização C dos quatro `SysTaskManager`, com capacidades 160/32/32/4.
+7. Instalação no prefixo `System`, execução de uma tarefa e unbind/limpeza.
+
+Essa fixture valida a ordem de reservas e as fronteiras C/Rust. Ela **não** instancia NNS ExpHeaps reais, não chama o `OS_Init` completo do SDK e não é uma execução dos callsites originais compilados de `InitSystem`. Os handles NNS continuam nulos, conforme o contrato do bloco físico atual.
