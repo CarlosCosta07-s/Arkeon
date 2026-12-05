@@ -96,6 +96,8 @@ static int32_t probe_platinum_early_system_sequence(void)
         void *front;
         void *rear;
         void *grouped;
+        void *allocator_memory;
+        ArkeonNnsFndAllocator allocator = { 0 };
         void *child_backing;
         void *child_heap;
         void *child_allocation;
@@ -123,6 +125,14 @@ static int32_t probe_platinum_early_system_sequence(void)
         grouped = NNS_FndAllocFromExpHeapEx(heap, 8u, 4);
         if (grouped == NULL || NNS_FndGetGroupIDForMBlockExpHeap(grouped) != 7u) return -73;
         (void)NNS_FndSetGroupIDForExpHeap(heap, 0u);
+
+        /* Platinum's HeapExp_FndInitAllocator path must remain callable. */
+        NNS_FndInitAllocatorForExpHeap(&allocator, heap, 4);
+        if (allocator.heap != heap || allocator.heapParam1 != 4u) return -85;
+        allocator_memory = NNS_FndAllocFromAllocator(&allocator, 19u);
+        if (allocator_memory == NULL
+            || NNS_FndGetSizeForMBlockExpHeap(allocator_memory) != 24u) return -86;
+        NNS_FndFreeToAllocator(&allocator, allocator_memory);
 
         NNS_FndFreeToExpHeap(heap, front);
         NNS_FndFreeToExpHeap(heap, rear);
