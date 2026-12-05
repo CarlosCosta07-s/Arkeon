@@ -1,0 +1,366 @@
+//! Nitro OSSystemWork wire layout and shared-lock storage.
+//!
+//! This models the fixed 0x400-byte SystemWork block at HW_MAIN_MEM_SYSTEM.
+//! Processor pointers remain 32-bit guest addresses; they are never host
+//! pointers. Lock words and lock-ID masks use atomics over this same block so
+//! ARM9 and ARM7 services can share one backing allocation when it is mapped.
+
+use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
+
+use crate::os_lock::{
+    OsLockError, OsLockIdPool, OsLockProcessor, OsLockWord,
+};
+
+/// Base of the Nintendo DS main memory physical window.
+pub const HW_MAIN_MEM_BASE: u32 = 0x0200_0000;
+/// Exclusive end of the 8 MiB extended main-memory address window.
+pub const HW_MAIN_MEM_EXT_END: u32 = HW_MAIN_MEM_BASE + 0x0080_0000;
+/// Start of the Nitro system-work block in extended main memory.
+pub const HW_MAIN_MEM_SYSTEM_ADDRESS: u32 = HW_MAIN_MEM_EXT_END - 0x400;
+/// Size of the Nitro OSSystemWork structure.
+pub const OS_SYSTEM_WORK_SIZE: usize = 0x400;
+
+/// Address of the ARM9 lock-ID allocation bitmap in OSSystemWork.
+pub const HW_LOCK_ID_FLAG_MAIN_ADDRESS: u32 = HW_MAIN_MEM_BASE + 0x007F_FFB0;
+/// Address of the ARM7 lock-ID allocation bitmap in OSSystemWork.
+pub const HW_LOCK_ID_FLAG_SUB_ADDRESS: u32 = HW_MAIN_MEM_BASE + 0x007F_FFB8;
+/// Address of the shared hardware lock-word region.
+pub const HW_SHARED_LOCK_BUFFER_ADDRESS: u32 = HW_MAIN_MEM_BASE + 0x007F_FFC0;
+/// Exclusive end of shared lock words, including the initialization lock.
+pub const HW_SHARED_LOCK_BUFFER_END: u32 = HW_MAIN_MEM_BASE + 0x007F_FFF8;
+/// Address of the shared ARM9/ARM7 OS_InitLock handshake word.
+pub const HW_INIT_LOCK_BUFFER_ADDRESS: u32 = HW_MAIN_MEM_BASE + 0x007F_FFF0;
+
+/// Processor endpoint whose callback-presence mask lives in OSSystemWork.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsPxiEndpoint {
+    /// ARM9/main processor callback mask.
+    Arm9,
+    /// ARM7/sub processor callback mask.
+    Arm7,
+}
+
+impl From<OsLockProcessor> for OsPxiEndpoint {
+    fn from(value: OsLockProcessor) -> Self {
+        match value {
+            OsLockProcessor::Arm9 => Self::Arm9,
+            OsLockProcessor::Arm7 => Self::Arm7,
+        }
+    }
+}
+
+/// The Nitro OSSystemWork structure, preserving its exact ARM9/ARM7 wire layout.
+///
+/// All pointer-like fields are u32 guest addresses. The object itself must be
+/// placed at guest address HW_MAIN_MEM_SYSTEM by the eventual DS memory map.
+/// A normal Box or Rust reference is not a substitute for that mapping.
+#[repr(C)]
+pub struct OsSystemWork {
+    boot_check_info: [u8; 0x20],
+    reset_parameter: AtomicU32,
+    padding_after_reset: [u8; 8],
+    rom_base_offset: AtomicU32,
+    cartridge_module_info: [u8; 12],
+    vblank_count: AtomicU32,
+    wireless_boot_buffer: [u8; 0x40],
+    nvram_user_info: [u8; 0x100],
+    isd_reserved_1: [u8; 0x20],
+    arena_info: [u8; 0x48],
+    real_time_clock: [u8; 8],
+    dma_clear_buffer: [AtomicU32; 4],
+    rom_header: [u8; 0x160],
+    isd_reserved_2: [u8; 0x20],
+    pxi_signal_parameters: [AtomicU32; 2],
+    pxi_handle_checker: [AtomicU32; 2],
+    mic_last_address: AtomicU32,
+    mic_sampling_data: AtomicU16,
+    wireless_callback_control: AtomicU16,
+    wireless_rssi_pool: AtomicU16,
+    cartridge_module_info_set_once: AtomicU8,
+    cartridge_exists: AtomicU8,
+    component_parameter: AtomicU32,
+    thread_info_mainp: AtomicU32,
+    thread_info_subp: AtomicU32,
+    button_xy: AtomicU16,
+    touch_panel: [u8; 4],
+    autoload_sync: AtomicU16,
+    lock_id_flags_mainp: [AtomicU32; 2],
+    lock_id_flags_subp: [AtomicU32; 2],
+    lock_vram_c: OsLockWord,
+    lock_vram_d: OsLockWord,
+    lock_wram_block_0: OsLockWord,
+    lock_wram_block_1: OsLockWord,
+    lock_card: OsLockWord,
+    lock_cartridge: OsLockWord,
+    lock_init: OsLockWord,
+    memory_checker_mainp: AtomicU16,
+    memory_checker_subp: AtomicU16,
+    padding_before_command: [u8; 2],
+    command_area: AtomicU16,
+}
+
+impl Default for OsSystemWork {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl OsSystemWork {
+    /// Creates a zeroed OSSystemWork block.
+    ///
+    /// Nitro's OS_InitLock writes the lock-ID masks only after its ARM9/ARM7
+    /// initialization handshake. This constructor deliberately does not
+    /// perform that handshake or pre-initialize the masks.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            boot_check_info: [0; 0x20],
+            reset_parameter: AtomicU32::new(0),
+            padding_after_reset: [0; 8],
+            rom_base_offset: AtomicU32::new(0),
+            cartridge_module_info: [0; 12],
+            vblank_count: AtomicU32::new(0),
+            wireless_boot_buffer: [0; 0x40],
+            nvram_user_info: [0; 0x100],
+            isd_reserved_1: [0; 0x20],
+            arena_info: [0; 0x48],
+            real_time_clock: [0; 8],
+            dma_clear_buffer: [
+                AtomicU32::new(0),
+                AtomicU32::new(0),
+                AtomicU32::new(0),
+                AtomicU32::new(0),
+            ],
+            rom_header: [0; 0x160],
+            isd_reserved_2: [0; 0x20],
+            pxi_signal_parameters: [AtomicU32::new(0), AtomicU32::new(0)],
+            pxi_handle_checker: [AtomicU32::new(0), AtomicU32::new(0)],
+            mic_last_address: AtomicU32::new(0),
+            mic_sampling_data: AtomicU16::new(0),
+            wireless_callback_control: AtomicU16::new(0),
+            wireless_rssi_pool: AtomicU16::new(0),
+            cartridge_module_info_set_once: AtomicU8::new(0),
+            cartridge_exists: AtomicU8::new(0),
+            component_parameter: AtomicU32::new(0),
+            thread_info_mainp: AtomicU32::new(0),
+            thread_info_subp: AtomicU32::new(0),
+            button_xy: AtomicU16::new(0),
+            touch_panel: [0; 4],
+            autoload_sync: AtomicU16::new(0),
+            lock_id_flags_mainp: [AtomicU32::new(0), AtomicU32::new(0)],
+            lock_id_flags_subp: [AtomicU32::new(0), AtomicU32::new(0)],
+            lock_vram_c: OsLockWord::new(),
+            lock_vram_d: OsLockWord::new(),
+            lock_wram_block_0: OsLockWord::new(),
+            lock_wram_block_1: OsLockWord::new(),
+            lock_card: OsLockWord::new(),
+            lock_cartridge: OsLockWord::new(),
+            lock_init: OsLockWord::new(),
+            memory_checker_mainp: AtomicU16::new(0),
+            memory_checker_subp: AtomicU16::new(0),
+            padding_before_command: [0; 2],
+            command_area: AtomicU16::new(0),
+        }
+    }
+
+    /// Returns the Nitro OSSystemWork guest address.
+    #[must_use]
+    pub const fn guest_address() -> u32 {
+        HW_MAIN_MEM_SYSTEM_ADDRESS
+    }
+
+    /// Initializes both lock-ID bitmaps after OS_InitLock's peer handshake.
+    ///
+    /// This is intentionally separate from construction: ARM9 must wait for
+    /// the ARM7 extension/owner exchange before resetting shared allocation
+    /// masks, exactly as the Nitro startup sequence does.
+    pub fn initialize_lock_id_flags_after_handshake(&self) {
+        OsLockIdPool::initialize_mask_words(&self.lock_id_flags_mainp);
+        OsLockIdPool::initialize_mask_words(&self.lock_id_flags_subp);
+    }
+
+    /// Allocates one ARM9 dynamic lock ID directly from shared SystemWork memory.
+    pub fn get_main_lock_id(&self) -> Result<u16, OsLockError> {
+        OsLockIdPool::get_lock_id_from_masks(
+            OsLockProcessor::Arm9,
+            &self.lock_id_flags_mainp,
+        )
+    }
+
+    /// Returns one ARM9 dynamic lock ID to shared SystemWork memory.
+    pub fn release_main_lock_id(&self, lock_id: u16) -> Result<(), OsLockError> {
+        OsLockIdPool::release_lock_id_in_masks(
+            OsLockProcessor::Arm9,
+            &self.lock_id_flags_mainp,
+            lock_id,
+        )
+    }
+
+    /// Allocates one ARM7 dynamic lock ID directly from shared SystemWork memory.
+    pub fn get_sub_lock_id(&self) -> Result<u16, OsLockError> {
+        OsLockIdPool::get_lock_id_from_masks(
+            OsLockProcessor::Arm7,
+            &self.lock_id_flags_subp,
+        )
+    }
+
+    /// Returns one ARM7 dynamic lock ID to shared SystemWork memory.
+    pub fn release_sub_lock_id(&self, lock_id: u16) -> Result<(), OsLockError> {
+        OsLockIdPool::release_lock_id_in_masks(
+            OsLockProcessor::Arm7,
+            &self.lock_id_flags_subp,
+            lock_id,
+        )
+    }
+
+    /// Reads one processor's PXI callback-presence checker mask.
+    #[must_use]
+    pub fn pxi_callback_checker(&self, endpoint: OsPxiEndpoint) -> u32 {
+        self.pxi_handle_checker[match endpoint {
+            OsPxiEndpoint::Arm9 => 0,
+            OsPxiEndpoint::Arm7 => 1,
+        }]
+        .load(Ordering::Acquire)
+    }
+
+    /// Publishes one processor's PXI callback-presence checker mask.
+    pub fn set_pxi_callback_checker(&self, endpoint: OsPxiEndpoint, mask: u32) {
+        self.pxi_handle_checker[match endpoint {
+            OsPxiEndpoint::Arm9 => 0,
+            OsPxiEndpoint::Arm7 => 1,
+        }]
+        .store(mask, Ordering::Release);
+    }
+
+    /// Returns the shared initialization lock word at HW_INIT_LOCK_BUF.
+    #[must_use]
+    pub const fn init_lock_word(&self) -> &OsLockWord {
+        &self.lock_init
+    }
+
+    /// Returns the shared card bus lock word.
+    #[must_use]
+    pub const fn card_lock_word(&self) -> &OsLockWord {
+        &self.lock_card
+    }
+
+    /// Returns the shared cartridge bus lock word.
+    #[must_use]
+    pub const fn cartridge_lock_word(&self) -> &OsLockWord {
+        &self.lock_cartridge
+    }
+
+    /// Reads the PXI signal parameter for the selected processor.
+    #[must_use]
+    pub fn pxi_signal_parameter(&self, endpoint: OsPxiEndpoint) -> u32 {
+        self.pxi_signal_parameters[match endpoint {
+            OsPxiEndpoint::Arm9 => 0,
+            OsPxiEndpoint::Arm7 => 1,
+        }]
+        .load(Ordering::Acquire)
+    }
+
+    /// Publishes the PXI signal parameter for the selected processor.
+    pub fn set_pxi_signal_parameter(&self, endpoint: OsPxiEndpoint, value: u32) {
+        self.pxi_signal_parameters[match endpoint {
+            OsPxiEndpoint::Arm9 => 0,
+            OsPxiEndpoint::Arm7 => 1,
+        }]
+        .store(value, Ordering::Release);
+    }
+
+    /// Returns the ID masks as observed by both processors.
+    #[must_use]
+    pub fn lock_id_masks(&self) -> ([u32; 2], [u32; 2]) {
+        (
+            OsLockIdPool::read_masks(&self.lock_id_flags_mainp),
+            OsLockIdPool::read_masks(&self.lock_id_flags_subp),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::{align_of, offset_of, size_of};
+
+    use super::{
+        HW_INIT_LOCK_BUFFER_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_SHARED_LOCK_BUFFER_ADDRESS,
+        HW_SHARED_LOCK_BUFFER_END, OsPxiEndpoint, OsSystemWork, OS_SYSTEM_WORK_SIZE,
+    };
+    use crate::os_lock::{
+        OS_MAINP_LOCK_ID_START, OS_SUBP_LOCK_ID_START, OsLockError,
+    };
+
+    #[test]
+    fn system_work_matches_the_nitro_0x400_byte_wire_layout() {
+        assert_eq!(size_of::<OsSystemWork>(), OS_SYSTEM_WORK_SIZE);
+        assert_eq!(align_of::<OsSystemWork>(), 4);
+        assert_eq!(offset_of!(OsSystemWork, pxi_signal_parameters), 0x380);
+        assert_eq!(offset_of!(OsSystemWork, pxi_handle_checker), 0x388);
+        assert_eq!(offset_of!(OsSystemWork, lock_id_flags_mainp), 0x3B0);
+        assert_eq!(offset_of!(OsSystemWork, lock_id_flags_subp), 0x3B8);
+        assert_eq!(offset_of!(OsSystemWork, lock_vram_c), 0x3C0);
+        assert_eq!(offset_of!(OsSystemWork, lock_card), 0x3E0);
+        assert_eq!(offset_of!(OsSystemWork, lock_cartridge), 0x3E8);
+        assert_eq!(offset_of!(OsSystemWork, lock_init), 0x3F0);
+        assert_eq!(offset_of!(OsSystemWork, command_area), 0x3FE);
+    }
+
+    #[test]
+    fn system_work_guest_addresses_match_the_pinned_shared_memory_map() {
+        assert_eq!(HW_MAIN_MEM_SYSTEM_ADDRESS, 0x027F_FC00);
+        assert_eq!(HW_SHARED_LOCK_BUFFER_ADDRESS, 0x027F_FFC0);
+        assert_eq!(HW_SHARED_LOCK_BUFFER_END, 0x027F_FFF8);
+        assert_eq!(HW_INIT_LOCK_BUFFER_ADDRESS, 0x027F_FFF0);
+        assert_eq!(
+            OsSystemWork::guest_address() + offset_of!(OsSystemWork, lock_init) as u32,
+            HW_INIT_LOCK_BUFFER_ADDRESS
+        );
+    }
+
+    #[test]
+    fn lock_id_pools_allocate_from_shared_system_work_words() {
+        let system_work = OsSystemWork::new();
+        system_work.initialize_lock_id_flags_after_handshake();
+        assert_eq!(
+            system_work.lock_id_masks(),
+            ([0xFFFF_FFFF, 0xFFFF_0000], [0xFFFF_FFFF, 0xFFFF_0000])
+        );
+
+        let main_id = system_work.get_main_lock_id().unwrap();
+        let sub_id = system_work.get_sub_lock_id().unwrap();
+        assert_eq!(main_id, OS_MAINP_LOCK_ID_START);
+        assert_eq!(sub_id, OS_SUBP_LOCK_ID_START);
+
+        system_work.release_main_lock_id(main_id).unwrap();
+        system_work.release_sub_lock_id(sub_id).unwrap();
+        assert_eq!(system_work.get_main_lock_id().unwrap(), main_id);
+        assert_eq!(system_work.get_sub_lock_id().unwrap(), sub_id);
+    }
+
+    #[test]
+    fn pxi_callback_checker_and_signal_parameter_are_per_endpoint() {
+        let system_work = OsSystemWork::new();
+        system_work.set_pxi_callback_checker(OsPxiEndpoint::Arm9, 0x0000_0100);
+        system_work.set_pxi_callback_checker(OsPxiEndpoint::Arm7, 0x8000_0000);
+        system_work.set_pxi_signal_parameter(OsPxiEndpoint::Arm9, 0x1234);
+        system_work.set_pxi_signal_parameter(OsPxiEndpoint::Arm7, 0x5678);
+
+        assert_eq!(
+            system_work.pxi_callback_checker(OsPxiEndpoint::Arm9),
+            0x0000_0100
+        );
+        assert_eq!(
+            system_work.pxi_callback_checker(OsPxiEndpoint::Arm7),
+            0x8000_0000
+        );
+        assert_eq!(
+            system_work.pxi_signal_parameter(OsPxiEndpoint::Arm9),
+            0x1234
+        );
+        assert_eq!(
+            system_work.pxi_signal_parameter(OsPxiEndpoint::Arm7),
+            0x5678
+        );
+    }
+}
