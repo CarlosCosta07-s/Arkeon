@@ -12,11 +12,10 @@ use std::ops::Range;
 
 use crate::{
     HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE,
-    PLATINUM_SDK_TS_MAIN_RAM_END, PLATINUM_SDK_TS_MAIN_RAM_START,
-    PlatinumSdkTsMainArenaLayout,
-    NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParamsError, NdsHeader,
-    NdsArm9ModuleParams, NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError,
-    NintendoBlzError, OverlayProcessor, PlatinumRetailMainArenaLayout, decompress_nintendo_blz,
+    NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParams,
+    NdsArm9ModuleParamsError, NdsHeader, NdsOverlayPayload, NdsOverlayTable,
+    NdsOverlayTableError, NintendoBlzError, OverlayProcessor, PlatinumSdkTsMainArenaLayout,
+    decompress_nintendo_blz,
 };
 
 const FAT_ENTRY_SIZE: usize = 8;
@@ -608,22 +607,6 @@ impl<R: Read + Seek> NitroFs<R> {
         .map_err(NitroFsError::Arm9MemoryFootprint)
     }
 
-    /// Reconstrói o perfil retail SDK_MAIN_ARENA_LO usando a imagem ARM9 e
-    /// a tabela completa de overlays validadas pelo NitroFS.
-    ///
-    /// Este perfil pressupõe a build retail de Platinum sem SDK_TS. O low é
-    /// derivado do maior fim residente na janela Main e alinhado a 32 bytes;
-    /// não se aceita um endereço fixo presumido. O limite explícito controla a
-    /// quantidade máxima de bytes ARM9 que podem ser lidos/descomprimidos.
-    pub fn measure_platinum_retail_main_arena_layout(
-        &mut self,
-        maximum_arm9_size: usize,
-    ) -> Result<PlatinumRetailMainArenaLayout, NitroFsError> {
-        let module_params = self.read_arm9_module_params(maximum_arm9_size)?;
-        PlatinumRetailMainArenaLayout::measure(&module_params, &self.arm9_overlays)
-            .map_err(NitroFsError::Arm9MemoryFootprint)
-    }
-
     /// Reconstructs Platinum's SDK_4M/SDK_TS Main Arena from the selected image.
     ///
     /// This reads and expands the ARM9 program only as needed, uses the parsed
@@ -634,11 +617,8 @@ impl<R: Read + Seek> NitroFs<R> {
         &mut self,
         maximum_arm9_size: usize,
     ) -> Result<PlatinumSdkTsMainArenaLayout, NitroFsError> {
-        let footprint = self.measure_arm9_memory_footprint(
-            PLATINUM_SDK_TS_MAIN_RAM_START..PLATINUM_SDK_TS_MAIN_RAM_END,
-            maximum_arm9_size,
-        )?;
-        PlatinumSdkTsMainArenaLayout::from_footprint(footprint)
+        let module_params = self.read_arm9_module_params(maximum_arm9_size)?;
+        PlatinumSdkTsMainArenaLayout::measure(&module_params, &self.arm9_overlays)
             .map_err(NitroFsError::Arm9MemoryFootprint)
     }
 
