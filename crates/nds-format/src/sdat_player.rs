@@ -281,6 +281,7 @@ pub struct SdatSequencePlayer<'a> {
     output_sample_rate: u32,
     current_frame: u64,
     duration_frames: u64,
+    track_mask: u16,
     controls: SdatPlayerControlState,
 }
 
@@ -462,6 +463,7 @@ impl<'a> SdatSequencePlayer<'a> {
             output_sample_rate,
             current_frame: 0,
             duration_frames: frame_timeline.duration_frames(),
+            track_mask: timeline.track_mask(),
             controls: SdatPlayerControlState::default(),
         })
     }
@@ -472,10 +474,8 @@ impl<'a> SdatSequencePlayer<'a> {
     /// canal físico do mixer. O resultado pode ser usado para preparar as
     /// reservas compartilhadas antes de iniciar a reprodução.
     #[must_use]
-    pub fn sseq_track_mask(&self) -> u16 {
-        self.scheduled
-            .iter()
-            .fold(0_u16, |mask, voice| mask | (1_u16 << voice.track))
+    pub const fn sseq_track_mask(&self) -> u16 {
+        self.track_mask
     }
 
     /// Taxa de saída usada para criar as fontes e envelopes.
@@ -1668,6 +1668,11 @@ mod shared_engine_tests {
                 stop_on_off: true,
             });
         }
+        player.track_mask = if track_count == 16 {
+            u16::MAX
+        } else {
+            (1_u16 << track_count) - 1
+        };
         player
     }
 
