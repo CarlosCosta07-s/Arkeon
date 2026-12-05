@@ -161,6 +161,39 @@ impl SdatAudioRuntime {
         Ok(self.tracks.reserve(owner_id, track_no)?)
     }
 
+    /// Reserva atomicamente as trilhas indicadas por uma máscara SSEQ de 16 bits.
+    ///
+    /// Cada bit representa um índice de trilha da sequência. Em caso de falha,
+    /// somente as reservas criadas por esta chamada são revertidas; reservas
+    /// anteriores do mesmo owner permanecem intactas.
+    ///
+    /// # Errors
+    ///
+    /// Retorna o erro original do pool se a capacidade for insuficiente ou se
+    /// uma trilha já estiver reservada pelo owner.
+    pub fn reserve_track_mask(
+        &mut self,
+        owner_id: u64,
+        track_mask: u16,
+    ) -> Result<[Option<SdatTrackHandle>; 16], SdatAudioRuntimeError> {
+        let mut handles = [None; 16];
+        for track_no in 0..16_u8 {
+            if track_mask & (1_u16 << track_no) == 0 {
+                continue;
+            }
+            match self.tracks.reserve(owner_id, track_no) {
+                Ok(handle) => handles[usize::from(track_no)] = Some(handle),
+                Err(error) => {
+                    for handle in handles.iter().flatten().copied() {
+                        self.tracks.release(handle);
+                    }
+                    return Err(SdatAudioRuntimeError::TrackPool(error));
+                }
+            }
+        }
+        Ok(handles)
+    }
+
     /// Libera uma trilha se o handle ainda representar sua reserva atual.
     pub fn release_track(&mut self, handle: SdatTrackHandle) -> bool {
         self.tracks.release(handle)
@@ -401,6 +434,42 @@ mod tests {
         assert_eq!(runtime.occupied_track_mask(), 0b010);
         assert!(!runtime.release_track(third));
         assert_eq!(runtime.tracks.track(second), Some((101, 0)));
+    }
+
+    #[test]
+    fn track_mask_reservation_is_atomic_when_capacity_runs_out() {
+        let mut runtime = SdatAudioRuntime::new();
+        for owner in 0..2_u64 {
+            for track in 0..16_u8 {
+                runtime.reserve_track(owner, track).unwrap();
+            }
+        }
+        runtime.release_tracks_for_owner(1);
+        for track in 0..15_u8 {
+            runtime.reserve_track(2, track).unwrap();
+        }
+
+        let result = runtime.reserve_track_mask(3, 0b11);
+        assert!(matches!(
+            result,
+            Err(SdatAudioRuntimeError::TrackPool(
+                SdatTrackPoolError::CapacityExhausted
+            ))
+        ));
+        assert_eq!(runtime.occupied_track_count(), 31);
+        assert_eq!(runtime.occupied_track_mask(), u32::MAX >> 1);
+    }
+
+    #[test]
+    fn track_mask_reservation_returns_handles_by_sseq_track_number() {
+        let mut runtime = SdatAudioRuntime::new();
+        let handles = runtime.reserve_track_mask(42, 0b1001_0010).unwrap();
+
+        assert!(handles[0].is_none());
+        assert!(handles[1].is_some());
+        assert!(handles[4].is_some());
+        assert!(handles[7].is_some());
+        assert_eq!(runtime.occupied_track_count(), 3);
     }
 
     #[test]
