@@ -20,9 +20,9 @@ pub mod platinum_arm9_memory;
 pub mod platinum_audio;
 pub mod platinum_bootstrap_budget;
 pub mod platinum_heap;
-pub mod platinum_heap_init;
 #[allow(unsafe_code)]
 pub mod platinum_heap_ffi;
+pub mod platinum_heap_init;
 pub mod platinum_heap_init_block;
 pub mod platinum_heap_profile;
 pub mod platinum_heap_runtime;
