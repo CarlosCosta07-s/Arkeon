@@ -11,6 +11,8 @@ pub mod exp_heap;
 pub mod irq;
 pub mod memory;
 pub mod os_arena;
+#[allow(unsafe_code)]
+pub mod os_arena_ffi;
 pub mod os_thread;
 pub mod platinum_audio;
 pub mod platinum_heap;

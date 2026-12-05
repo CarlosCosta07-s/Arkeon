@@ -1,0 +1,462 @@
+//! C ABI for the host-owned Nitro Main/MainEx arena cursors.
+//!
+//! The loader configures the backing capacities before OS_Init. The game sees
+//! stable native pointers into those backing regions; the host must keep this
+//! arena state alive and single-thread its use with the Nitro run token.
+
+use std::collections::BTreeMap;
+use std::ffi::c_void;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+
+use crate::os_arena::{OsArenaAllocation, OsArenaId, OsArenaManager, OsArenaSide};
+
+const OS_ARENA_MAIN_ID: u32 = 0;
+const OS_ARENA_MAINEX_ID: u32 = 2;
+
+#[derive(Debug, Default)]
+struct OsArenaHostState {
+    manager: OsArenaManager,
+    low_allocations: BTreeMap<OsArenaId, Vec<OsArenaAllocation>>,
+    high_allocations: BTreeMap<OsArenaId, Vec<OsArenaAllocation>>,
+    initialized: bool,
+    invalid_calls: u64,
+}
+
+impl OsArenaHostState {
+    fn arena_id(id: u32) -> Option<OsArenaId> {
+        match id {
+            OS_ARENA_MAIN_ID => Some(OsArenaId::Main),
+            OS_ARENA_MAINEX_ID => Some(OsArenaId::MainEx),
+            _ => None,
+        }
+    }
+
+    fn record_invalid_call(&mut self) {
+        self.invalid_calls = self.invalid_calls.saturating_add(1);
+    }
+
+    fn pointer_at(&self, id: u32, high: bool) -> *mut u8 {
+        let Some(arena_id) = Self::arena_id(id) else {
+            return std::ptr::null_mut();
+        };
+        let Ok(stats) = self.manager.stats(arena_id) else {
+            return std::ptr::null_mut();
+        };
+        let Ok(base) = self.manager.base_pointer(arena_id) else {
+            return std::ptr::null_mut();
+        };
+        let offset = if high {
+            stats.high_cursor()
+        } else {
+            stats.low_cursor()
+        };
+        // SAFETY: cursor offsets are maintained within the registered region.
+        unsafe { base.add(offset) }
+    }
+
+    fn allocation_pointer(
+        &mut self,
+        arena_id: OsArenaId,
+        side: OsArenaSide,
+        size: usize,
+        alignment: usize,
+    ) -> *mut u8 {
+        if !self.initialized || size == 0 || !alignment.is_power_of_two() {
+            self.record_invalid_call();
+            return std::ptr::null_mut();
+        }
+
+        // Nitro's low-side allocator rounds the next low boundary up to the
+        // requested alignment after reserving the requested payload.
+        let reserved_size = match side {
+            OsArenaSide::Low => match align_up(size, alignment) {
+                Some(size) => size,
+                None => {
+                    self.record_invalid_call();
+                    return std::ptr::null_mut();
+                }
+            },
+            OsArenaSide::High => size,
+        };
+
+        let allocation = match side {
+            OsArenaSide::Low => self
+                .manager
+                .allocate_low(arena_id, reserved_size, alignment),
+            OsArenaSide::High => self
+                .manager
+                .allocate_high(arena_id, reserved_size, alignment),
+        };
+        let allocation = match allocation {
+            Ok(allocation) => allocation,
+            Err(_) => {
+                self.record_invalid_call();
+                return std::ptr::null_mut();
+            }
+        };
+
+        let pointer = match self.manager.memory_view(allocation) {
+            Ok(view) => view
+                .with_bytes_mut(|bytes| bytes.as_mut_ptr())
+                .unwrap_or(std::ptr::null_mut()),
+            Err(_) => std::ptr::null_mut(),
+        };
+        if pointer.is_null() {
+            let _ = self.manager.release(allocation);
+            self.record_invalid_call();
+            return std::ptr::null_mut();
+        }
+
+        match side {
+            OsArenaSide::Low => self
+                .low_allocations
+                .entry(arena_id)
+                .or_default()
+                .push(allocation),
+            OsArenaSide::High => self
+                .high_allocations
+                .entry(arena_id)
+                .or_default()
+                .push(allocation),
+        }
+        pointer
+    }
+
+    fn set_cursor(
+        &mut self,
+        arena_id: OsArenaId,
+        side: OsArenaSide,
+        target_offset: usize,
+    ) -> Result<(), ()> {
+        let stats = self.manager.stats(arena_id).map_err(|_| ())?;
+        if target_offset > stats.capacity() {
+            return Err(());
+        }
+
+        match side {
+            OsArenaSide::Low => {
+                if target_offset > stats.high_cursor() {
+                    return Err(());
+                }
+                let allocations = self.low_allocations.entry(arena_id).or_default();
+                let mut cursor = stats.low_cursor();
+                while cursor > target_offset {
+                    let allocation = allocations.pop().ok_or(())?;
+                    self.manager.release(allocation).map_err(|_| ())?;
+                    cursor = self
+                        .manager
+                        .stats(arena_id)
+                        .map_err(|_| ())?
+                        .low_cursor();
+                }
+                if cursor < target_offset {
+                    let allocation = self
+                        .manager
+                        .allocate_low(arena_id, target_offset - cursor, 1)
+                        .map_err(|_| ())?;
+                    allocations.push(allocation);
+                }
+            }
+            OsArenaSide::High => {
+                if target_offset < stats.low_cursor() {
+                    return Err(());
+                }
+                let allocations = self.high_allocations.entry(arena_id).or_default();
+                let mut cursor = stats.high_cursor();
+                while cursor < target_offset {
+                    let allocation = allocations.pop().ok_or(())?;
+                    self.manager.release(allocation).map_err(|_| ())?;
+                    cursor = self
+                        .manager
+                        .stats(arena_id)
+                        .map_err(|_| ())?
+                        .high_cursor();
+                }
+                if cursor > target_offset {
+                    let allocation = self
+                        .manager
+                        .allocate_high(arena_id, cursor - target_offset, 1)
+                        .map_err(|_| ())?;
+                    allocations.push(allocation);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn set_pointer(&mut self, id: u32, side: OsArenaSide, pointer: *mut u8) {
+        let Some(arena_id) = Self::arena_id(id) else {
+            self.record_invalid_call();
+            return;
+        };
+        if !self.initialized || pointer.is_null() {
+            self.record_invalid_call();
+            return;
+        }
+
+        let Ok(base) = self.manager.base_pointer(arena_id) else {
+            self.record_invalid_call();
+            return;
+        };
+        let target = (pointer as usize).checked_sub(base as usize);
+        let Some(target) = target else {
+            self.record_invalid_call();
+            return;
+        };
+        if self.set_cursor(arena_id, side, target).is_err() {
+            self.record_invalid_call();
+        }
+    }
+}
+
+fn align_up(value: usize, alignment: usize) -> Option<usize> {
+    value
+        .checked_add(alignment - 1)
+        .map(|aligned| aligned & !(alignment - 1))
+}
+
+static HOST_ARENAS: OnceLock<Mutex<OsArenaHostState>> = OnceLock::new();
+
+fn lock_host_arenas() -> MutexGuard<'static, OsArenaHostState> {
+    HOST_ARENAS
+        .get_or_init(|| Mutex::new(OsArenaHostState::default()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Configures a native backing region before OS_InitArena/OS_Init.
+///
+/// The runtime loader supplies the size computed from the current Platinum
+/// image's memory layout. Only ARM9 Main (0) and MainEx (2) are represented by
+/// this host service at present; a missing MainEx arena remains unavailable.
+///
+/// Returns 1 on success and 0 for an invalid ID, size, alignment, duplicate,
+/// or a configuration attempt after OS_InitArena.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn Arkeon_ConfigureHostArena(
+    arena_id: u32,
+    capacity: u32,
+    base_alignment: u32,
+) -> i32 {
+    let Some(id) = OsArenaHostState::arena_id(arena_id) else {
+        return 0;
+    };
+    let mut state = lock_host_arenas();
+    if state.initialized || capacity == 0 || base_alignment == 0 {
+        return 0;
+    }
+    if state
+        .manager
+        .add_arena(id, capacity as usize, base_alignment as usize)
+        .is_err()
+    {
+        return 0;
+    }
+    1
+}
+
+/// Initializes the configured Main/MainEx arena cursor table once.
+///
+/// A native bootstrap must configure Main from the current game's actual
+/// ARM9 memory layout before OS_Init calls this function. This implementation
+/// intentionally does not borrow Eidos/Black's linker addresses for Platinum.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_InitArena() {
+    let mut state = lock_host_arenas();
+    if state.initialized {
+        return;
+    }
+    if !state.manager.contains_arena(OsArenaId::Main) {
+        state.record_invalid_call();
+        return;
+    }
+    state.initialized = true;
+}
+
+/// Returns the lower boundary pointer for a supported arena ID.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetArenaLo(arena_id: u32) -> *mut c_void {
+    lock_host_arenas()
+        .pointer_at(arena_id, false)
+        .cast::<c_void>()
+}
+
+/// Returns the upper boundary pointer for a supported arena ID.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetArenaHi(arena_id: u32) -> *mut c_void {
+    lock_host_arenas()
+        .pointer_at(arena_id, true)
+        .cast::<c_void>()
+}
+
+/// Repositions the low cursor, releasing tracked top reservations when moved back.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_SetArenaLo(arena_id: u32, new_low: *mut c_void) {
+    lock_host_arenas().set_pointer(arena_id, OsArenaSide::Low, new_low.cast());
+}
+
+/// Repositions the high cursor, releasing tracked top reservations when moved back.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_SetArenaHi(arena_id: u32, new_high: *mut c_void) {
+    lock_host_arenas().set_pointer(arena_id, OsArenaSide::High, new_high.cast());
+}
+
+/// Reserves a region from the low end of a configured arena.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_AllocFromArenaLo(
+    arena_id: u32,
+    size: u32,
+    alignment: u32,
+) -> *mut c_void {
+    let Some(id) = OsArenaHostState::arena_id(arena_id) else {
+        return std::ptr::null_mut();
+    };
+    lock_host_arenas()
+        .allocation_pointer(id, OsArenaSide::Low, size as usize, alignment as usize)
+        .cast::<c_void>()
+}
+
+/// Reserves a region from the high end of a configured arena.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_AllocFromArenaHi(
+    arena_id: u32,
+    size: u32,
+    alignment: u32,
+) -> *mut c_void {
+    let Some(id) = OsArenaHostState::arena_id(arena_id) else {
+        return std::ptr::null_mut();
+    };
+    lock_host_arenas()
+        .allocation_pointer(id, OsArenaSide::High, size as usize, alignment as usize)
+        .cast::<c_void>()
+}
+
+/// C convenience wrapper for OS_ARENA_MAIN.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_AllocFromMainArenaLo(size: u32, alignment: u32) -> *mut c_void {
+    OS_AllocFromArenaLo(OS_ARENA_MAIN_ID, size, alignment)
+}
+
+/// C convenience wrapper for OS_ARENA_MAIN.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_AllocFromMainArenaHi(size: u32, alignment: u32) -> *mut c_void {
+    OS_AllocFromArenaHi(OS_ARENA_MAIN_ID, size, alignment)
+}
+
+/// C convenience wrapper for OS_ARENA_MAINEX.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_AllocFromMainExArenaLo(size: u32, alignment: u32) -> *mut c_void {
+    OS_AllocFromArenaLo(OS_ARENA_MAINEX_ID, size, alignment)
+}
+
+/// C convenience wrapper for OS_ARENA_MAINEX.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_AllocFromMainExArenaHi(size: u32, alignment: u32) -> *mut c_void {
+    OS_AllocFromArenaHi(OS_ARENA_MAINEX_ID, size, alignment)
+}
+
+/// C convenience wrapper for OS_ARENA_MAIN.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetMainArenaLo() -> *mut c_void {
+    OS_GetArenaLo(OS_ARENA_MAIN_ID)
+}
+
+/// C convenience wrapper for OS_ARENA_MAIN.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetMainArenaHi() -> *mut c_void {
+    OS_GetArenaHi(OS_ARENA_MAIN_ID)
+}
+
+/// C convenience wrapper for OS_ARENA_MAINEX.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetMainExArenaLo() -> *mut c_void {
+    OS_GetArenaLo(OS_ARENA_MAINEX_ID)
+}
+
+/// C convenience wrapper for OS_ARENA_MAINEX.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetMainExArenaHi() -> *mut c_void {
+    OS_GetArenaHi(OS_ARENA_MAINEX_ID)
+}
+
+/// Returns the number of invalid host arena calls for diagnostics.
+#[must_use]
+pub fn invalid_host_arena_call_count() -> u64 {
+    lock_host_arenas().invalid_calls
+}
+
+/// Resets the host arena service and invalidates every pointer it returned.
+///
+/// # Safety
+///
+/// The caller must ensure that no C/game code, task, heap, callback, or host
+/// thread retains or accesses any pointer returned by this service. It is a
+/// test/teardown hook, not part of the NitroSDK API.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_ResetHostArenas() {
+    *lock_host_arenas() = OsArenaHostState::default();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OS_ARENA_MAINEX_ID, OsArenaHostState};
+    use crate::os_arena::{OsArenaId, OsArenaSide};
+
+    #[test]
+    fn low_cursor_alignment_rounds_the_reserved_end_and_supports_rewind() {
+        let mut state = OsArenaHostState::default();
+        state
+            .manager
+            .add_arena(OsArenaId::Main, 1024, 64)
+            .unwrap();
+        state.initialized = true;
+        let base = state.manager.base_pointer(OsArenaId::Main).unwrap();
+
+        let first = state.allocation_pointer(OsArenaId::Main, OsArenaSide::Low, 33, 32);
+        assert_eq!(first, base);
+        assert_eq!(state.pointer_at(0, false), unsafe { base.add(64) });
+
+        let second = state.allocation_pointer(OsArenaId::Main, OsArenaSide::Low, 17, 16);
+        assert_eq!(second, unsafe { base.add(64) });
+        assert_eq!(state.pointer_at(0, false), unsafe { base.add(96) });
+
+        state.set_cursor(OsArenaId::Main, OsArenaSide::Low, 64).unwrap();
+        assert_eq!(state.pointer_at(0, false), unsafe { base.add(64) });
+    }
+
+    #[test]
+    fn high_cursor_alignment_and_unavailable_mainex_are_explicit() {
+        let mut state = OsArenaHostState::default();
+        state
+            .manager
+            .add_arena(OsArenaId::Main, 1024, 64)
+            .unwrap();
+        state.initialized = true;
+        let base = state.manager.base_pointer(OsArenaId::Main).unwrap();
+
+        let pointer = state.allocation_pointer(OsArenaId::Main, OsArenaSide::High, 33, 32);
+        assert_eq!(pointer, unsafe { base.add(960) });
+        assert_eq!(state.pointer_at(0, true), unsafe { base.add(960) });
+        assert!(state
+            .allocation_pointer(OsArenaId::MainEx, OsArenaSide::High, 32, 16)
+            .is_null());
+        assert_eq!(OS_ARENA_MAINEX_ID, 2);
+    }
+}
