@@ -112,7 +112,7 @@ impl PlatinumMainArenaPreparation {
     }
 }
 
-/// Mede o layout retail de Platinum e configura o backing host antes de OS_Init.
+/// Mede o layout SDK_4M/SDK_TS de Platinum e configura o backing host antes de OS_Init.
 ///
 /// O low vem dos module params e overlays ARM9 da imagem final; o high vem do
 /// perfil SDK_4M/SDK_TS fixado pelo build de Platinum. A função valida ainda o
