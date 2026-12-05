@@ -12,9 +12,10 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    DsAudioChannelHandle, PcmAdsrEnvelope, SdatAdsrError, SdatAudioRuntime,
-    SdatAudioRuntimeAllocation, SdatAudioRuntimeError, SdatAudioVoice, SdatMixParameters,
-    SdatMixerError, SdatStereoMixer, SdatTimelineNote, SdatVoiceError, SdatVoiceHandle,
+    DsAudioChannelClass, DsAudioChannelHandle, PcmAdsrEnvelope, SdatAdsrError,
+    SdatAudioRuntime, SdatAudioRuntimeAllocation, SdatAudioRuntimeError, SdatAudioVoice,
+    SdatAudioVoiceKind, SdatMixParameters, SdatMixerError, SdatStereoMixer, SdatTimelineNote,
+    SdatVoiceError, SdatVoiceHandle,
     SseqFrameTimeline, SseqTimeline, SseqTimelineEvent,
 };
 
@@ -194,6 +195,9 @@ impl From<SdatAudioRuntimeError> for SdatPlayerError {
 #[derive(Debug)]
 struct ScheduledVoice<'a> {
     track: u8,
+    player_priority: u8,
+    track_priority: u8,
+    velocity: u8,
     start_frame: u64,
     off_frame: u64,
     source: Option<SdatAudioVoice<'a>>,
@@ -237,7 +241,7 @@ impl Default for SdatPlayerControlState {
     fn default() -> Self {
         Self {
             paused: false,
-            priority: 0,
+            priority: 64,
             volume: 127,
             allocatable_channels: u16::MAX,
             muted_tracks: 0,
@@ -252,6 +256,9 @@ struct ActiveVoice {
     channel_index: u8,
     global_channel: Option<DsAudioChannelHandle>,
     track: u8,
+    player_priority: u8,
+    track_priority: u8,
+    velocity: u8,
     base_parameters: SdatMixParameters,
     off_frame: u64,
     stop_on_off: bool,
@@ -283,6 +290,8 @@ pub struct SdatSequencePlayer<'a> {
     duration_frames: u64,
     track_mask: u16,
     controls: SdatPlayerControlState,
+    priority_override: Option<u8>,
+    frame_timeline: SseqFrameTimeline,
 }
 
 impl<'a> SdatSequencePlayer<'a> {
@@ -430,6 +439,9 @@ impl<'a> SdatSequencePlayer<'a> {
 
             scheduled.push(ScheduledVoice {
                 track: *track,
+                player_priority: note.sequence_player_priority,
+                track_priority: note.track_priority.unwrap_or(note.sequence_channel_priority),
+                velocity: note.velocity,
                 start_frame,
                 off_frame,
                 source: Some(source),
@@ -465,6 +477,8 @@ impl<'a> SdatSequencePlayer<'a> {
             duration_frames: frame_timeline.duration_frames(),
             track_mask: timeline.track_mask(),
             controls: SdatPlayerControlState::default(),
+            priority_override: None,
+            frame_timeline: frame_timeline.clone(),
         })
     }
 
@@ -695,14 +709,26 @@ impl<'a> SdatSequencePlayer<'a> {
         runtime: &mut SdatAudioRuntime,
         controls: SdatPlayerControlState,
     ) {
+        self.apply_control_state_with_priority(runtime, controls, Some(controls.priority));
+    }
+
+    fn apply_control_state_with_priority(
+        &mut self,
+        runtime: &mut SdatAudioRuntime,
+        controls: SdatPlayerControlState,
+        priority_override: Option<u8>,
+    ) {
         let controls = SdatPlayerControlState {
             volume: controls.volume.min(127),
             ..controls
         };
+        self.priority_override = priority_override;
 
         for active in &self.active {
             if let Some(channel) = active.global_channel {
-                runtime.update_priority(channel, controls.priority);
+                let player_priority = priority_override.unwrap_or(active.player_priority);
+                let combined = player_priority.saturating_add(active.track_priority);
+                runtime.update_priority(channel, combined);
             }
         }
 
@@ -816,6 +842,23 @@ impl<'a> SdatSequencePlayer<'a> {
                 continue;
             }
 
+            let class = match scheduled.source.as_ref()
+                .ok_or(SdatPlayerError::InvalidScheduledVoiceState)?.kind()
+            {
+                SdatAudioVoiceKind::Pcm => DsAudioChannelClass::Pcm,
+                SdatAudioVoiceKind::PsgSquare => DsAudioChannelClass::Psg,
+                SdatAudioVoiceKind::PsgNoise => DsAudioChannelClass::Noise,
+            };
+            let channel_level = channel_level_for_velocity(
+                scheduled.velocity,
+                scheduled.envelope.as_ref().map_or(1.0, PcmAdsrEnvelope::current_level),
+            );
+            let player_priority = self.priority_override.unwrap_or(scheduled.player_priority);
+            let effective_priority = player_priority.saturating_add(scheduled.track_priority);
+            let track = scheduled.track;
+            let track_priority = scheduled.track_priority;
+            let sequence_priority = scheduled.player_priority;
+            let velocity = scheduled.velocity;
             let source = scheduled
                 .source
                 .take()
@@ -831,9 +874,11 @@ impl<'a> SdatSequencePlayer<'a> {
                 parameters,
                 scheduled.envelope.take(),
             )?;
-            let allocation = match runtime.reserve_voice_with_mask(
+            let allocation = match runtime.reserve_voice_for_class(
                 owner_id,
-                self.controls.priority,
+                effective_priority,
+                class,
+                channel_level,
                 self.controls.allocatable_channels,
                 handle,
             ) {
@@ -898,7 +943,10 @@ impl<'a> SdatSequencePlayer<'a> {
                 handle,
                 channel_index: channel.channel(),
                 global_channel: Some(channel),
-                track: scheduled.track,
+                track,
+                player_priority: sequence_priority,
+                track_priority,
+                velocity,
                 base_parameters: scheduled.parameters,
                 off_frame: scheduled.off_frame,
                 stop_on_off: scheduled.stop_on_off,
@@ -960,6 +1008,15 @@ impl<'a> SdatSequencePlayer<'a> {
             .ok_or(SdatPlayerError::FrameCounterOverflow)?;
         self.mixer.render_accumulate(output_stereo)?;
         self.current_frame = next_frame;
+        for active in &self.active {
+            if let Some(channel) = active.global_channel {
+                let envelope = self.mixer.voice_envelope_gain(active.handle).unwrap_or(1.0);
+                runtime.update_voice_channel_level(
+                    channel,
+                    channel_level_for_velocity(active.velocity, envelope),
+                );
+            }
+        }
         self.cleanup_finished_channels_managed(runtime);
         Ok(frames)
     }
@@ -1037,6 +1094,9 @@ impl<'a> SdatSequencePlayer<'a> {
                     channel_index: channel_index as u8,
                     global_channel: None,
                     track: scheduled.track,
+                    player_priority: scheduled.player_priority,
+                    track_priority: scheduled.track_priority,
+                    velocity: scheduled.velocity,
                     base_parameters: scheduled.parameters,
                     off_frame: scheduled.off_frame,
                     stop_on_off: scheduled.stop_on_off,
@@ -1164,6 +1224,7 @@ pub struct SdatAudioEngine<'a> {
     runtime: SdatAudioRuntime,
     sequences: Vec<Option<ManagedSdatSequence<'a>>>,
     controls: [SdatPlayerControlState; 16],
+    priority_overrides: [Option<u8>; 16],
     next_owner_id: u64,
     output_sample_rate: Option<u32>,
 }
@@ -1184,6 +1245,7 @@ impl<'a> SdatAudioEngine<'a> {
             runtime: SdatAudioRuntime::new(),
             sequences,
             controls: [SdatPlayerControlState::default(); 16],
+            priority_overrides: [None; 16],
             next_owner_id: 1,
             output_sample_rate: None,
         }
@@ -1222,7 +1284,11 @@ impl<'a> SdatAudioEngine<'a> {
         let track_handles = self
             .runtime
             .reserve_track_mask(owner_id, player.sseq_track_mask())?;
-        player.apply_control_state(&mut self.runtime, self.controls[usize::from(player_no)]);
+        player.apply_control_state_with_priority(
+            &mut self.runtime,
+            self.controls[usize::from(player_no)],
+            self.priority_overrides[usize::from(player_no)],
+        );
         self.sequences[slot] = Some(ManagedSdatSequence {
             owner_id,
             sequence_id,
@@ -1253,10 +1319,15 @@ impl<'a> SdatAudioEngine<'a> {
             ..controls
         };
         self.controls[usize::from(player_no)] = controls;
+        self.priority_overrides[usize::from(player_no)] = Some(controls.priority);
         let runtime = &mut self.runtime;
         for sequence in self.sequences.iter_mut().flatten() {
             if sequence.player_no == player_no {
-                sequence.player.apply_control_state(runtime, controls);
+                sequence.player.apply_control_state_with_priority(
+                    runtime,
+                    controls,
+                    Some(controls.priority),
+                );
             }
         }
         Ok(())
@@ -1580,6 +1651,19 @@ pub fn render_sdat_players(
     Ok(frames)
 }
 
+fn channel_level_for_velocity(velocity: u8, envelope_gain: f64) -> i32 {
+    fn decibel_square(value: f64) -> i32 {
+        if value <= 0.0 || !value.is_finite() {
+            -722
+        } else {
+            (400.0 * value.log10()).round().clamp(-722.0, 0.0) as i32
+        }
+    }
+    let velocity_level = decibel_square(f64::from(velocity) / 127.0);
+    let envelope_level = decibel_square(envelope_gain);
+    velocity_level.saturating_add(envelope_level)
+}
+
 fn minimum_psg_gate_frames(output_sample_rate: u32) -> u64 {
     let sample_rate = u64::from(output_sample_rate);
     let whole = sample_rate / 20;
@@ -1660,6 +1744,9 @@ mod shared_engine_tests {
             );
             player.scheduled.push(ScheduledVoice {
                 track,
+                player_priority: 64,
+                track_priority: 64,
+                velocity: 127,
                 start_frame: 0,
                 off_frame: 100,
                 source: Some(source),
@@ -1778,6 +1865,9 @@ mod shared_engine_tests {
             channel_index: channel.channel(),
             global_channel: Some(channel),
             track: 2,
+            player_priority: 64,
+            track_priority: 64,
+            velocity: 127,
             base_parameters: base,
             off_frame: 100,
             stop_on_off: false,
