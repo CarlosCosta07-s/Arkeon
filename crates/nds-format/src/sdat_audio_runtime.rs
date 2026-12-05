@@ -9,9 +9,9 @@
 //! até ser validada contra Pokémon Platinum.
 
 use crate::{
-    DS_AUDIO_CHANNEL_COUNT, DsAudioChannelAllocation, DsAudioChannelAllocator, DsAudioChannelError,
-    DsAudioChannelHandle, DsAudioChannelRequest, SdatTrackHandle, SdatTrackPool,
-    SdatTrackPoolError, SdatVoiceHandle,
+    DS_AUDIO_CHANNEL_COUNT, DsAudioChannelAllocation, DsAudioChannelAllocator, DsAudioChannelClass,
+    DsAudioChannelError, DsAudioChannelHandle, DsAudioChannelRequest, SdatTrackHandle,
+    SdatTrackPool, SdatTrackPoolError, SdatVoiceHandle,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -21,6 +21,17 @@ struct RegisteredVoice {
     channel_handle: DsAudioChannelHandle,
     owner_id: u64,
     voice_handle: SdatVoiceHandle,
+}
+
+/// Referência de uma voz removida por bloqueio ou parada de canais.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SdatRuntimeVoiceReference {
+    /// Reserva física invalidada.
+    pub channel_handle: DsAudioChannelHandle,
+    /// Instância de sequência proprietária.
+    pub owner_id: u64,
+    /// Voz local a interromper no mixer proprietário.
+    pub voice_handle: SdatVoiceHandle,
 }
 
 /// Resultado de uma reserva no runtime compartilhado.
@@ -240,8 +251,30 @@ impl SdatAudioRuntime {
         allowed_channels: u16,
         voice_handle: SdatVoiceHandle,
     ) -> Result<SdatAudioRuntimeAllocation, SdatAudioRuntimeError> {
-        let allocation = self.allocator.allocate_with_mask(
+        self.reserve_voice_for_class(
+            owner_id,
+            priority,
+            DsAudioChannelClass::Pcm,
+            0,
+            allowed_channels,
+            voice_handle,
+        )
+    }
+
+    /// Reserva uma voz respeitando sua classe física, nível e máscara.
+    pub fn reserve_voice_for_class(
+        &mut self,
+        owner_id: u64,
+        priority: u8,
+        class: DsAudioChannelClass,
+        channel_level: i32,
+        allowed_channels: u16,
+        voice_handle: SdatVoiceHandle,
+    ) -> Result<SdatAudioRuntimeAllocation, SdatAudioRuntimeError> {
+        let allocation = self.allocator.allocate_for_voice(
             DsAudioChannelRequest { owner_id, priority },
+            class,
+            channel_level,
             allowed_channels,
         )?;
 
@@ -294,6 +327,67 @@ impl SdatAudioRuntime {
     #[must_use]
     pub fn voice_priority(&self, channel_handle: DsAudioChannelHandle) -> Option<u8> {
         self.allocator.priority(channel_handle)
+    }
+
+    /// Atualiza o nível usado no desempate da reserva.
+    pub fn update_voice_channel_level(
+        &mut self,
+        channel_handle: DsAudioChannelHandle,
+        channel_level: i32,
+    ) -> bool {
+        self.allocator.update_channel_level(channel_handle, channel_level)
+    }
+
+    /// Máscara de canais bloqueados globalmente.
+    #[must_use]
+    pub fn locked_channels(&self) -> u16 {
+        self.allocator.locked_channels()
+    }
+
+    /// Bloqueia canais, remove suas vozes atuais e devolve os mixers afetados.
+    pub fn lock_channels(
+        &mut self,
+        channels: u16,
+    ) -> ([Option<SdatRuntimeVoiceReference>; DS_AUDIO_CHANNEL_COUNT], usize) {
+        self.allocator.set_locked_channels(self.allocator.locked_channels() | channels);
+        self.take_channels(channels)
+    }
+
+    /// Libera bloqueios sem recriar vozes interrompidas anteriormente.
+    pub fn unlock_channels(&mut self, channels: u16) {
+        self.allocator.set_locked_channels(self.allocator.locked_channels() & !channels);
+    }
+
+    /// Interrompe canais selecionados que não estejam bloqueados.
+    pub fn stop_unlocked_channels(
+        &mut self,
+        channels: u16,
+    ) -> ([Option<SdatRuntimeVoiceReference>; DS_AUDIO_CHANNEL_COUNT], usize) {
+        let eligible = channels & !self.allocator.locked_channels();
+        self.take_channels(eligible)
+    }
+
+    fn take_channels(
+        &mut self,
+        channels: u16,
+    ) -> ([Option<SdatRuntimeVoiceReference>; DS_AUDIO_CHANNEL_COUNT], usize) {
+        let mut removed = [None; DS_AUDIO_CHANNEL_COUNT];
+        let mut count = 0;
+        for channel in 0..DS_AUDIO_CHANNEL_COUNT {
+            if channels & (1_u16 << channel) == 0 {
+                continue;
+            }
+            if let Some(registered) = self.voices[channel].take() {
+                self.allocator.release(registered.channel_handle);
+                removed[channel] = Some(SdatRuntimeVoiceReference {
+                    channel_handle: registered.channel_handle,
+                    owner_id: registered.owner_id,
+                    voice_handle: registered.voice_handle,
+                });
+                count += 1;
+            }
+        }
+        (removed, count)
     }
 
     /// Marca uma voz como em release para que ela seja preferida no próximo roubo.
