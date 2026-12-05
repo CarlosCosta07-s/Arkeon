@@ -115,6 +115,17 @@ pub(crate) mod ffi {
         fn arkeon_os_lock_flag_offset() -> usize;
         fn arkeon_os_lock_owner_id_offset() -> usize;
         fn arkeon_os_lock_extension_offset() -> usize;
+        fn arkeon_os_system_work_size() -> usize;
+        fn arkeon_os_system_work_alignment() -> usize;
+        fn arkeon_os_system_work_pxi_signal_offset() -> usize;
+        fn arkeon_os_system_work_pxi_checker_offset() -> usize;
+        fn arkeon_os_system_work_lock_id_main_offset() -> usize;
+        fn arkeon_os_system_work_lock_id_sub_offset() -> usize;
+        fn arkeon_os_system_work_lock_vram_c_offset() -> usize;
+        fn arkeon_os_system_work_lock_card_offset() -> usize;
+        fn arkeon_os_system_work_lock_cartridge_offset() -> usize;
+        fn arkeon_os_system_work_lock_init_offset() -> usize;
+        fn arkeon_os_system_work_command_area_offset() -> usize;
     }
 
     pub(super) fn add(state: &mut AbiProbeState, amount: u32) -> i32 {
@@ -148,6 +159,26 @@ pub(crate) mod ffi {
                 arkeon_os_lock_flag_offset(),
                 arkeon_os_lock_owner_id_offset(),
                 arkeon_os_lock_extension_offset(),
+            ]
+        }
+    }
+
+    pub(crate) fn os_system_work_layout() -> [usize; 11] {
+        // SAFETY: as funções C consultam somente sizeof, _Alignof e offsetof;
+        // não recebem ponteiros nem acessam memória de sessão.
+        unsafe {
+            [
+                arkeon_os_system_work_size(),
+                arkeon_os_system_work_alignment(),
+                arkeon_os_system_work_pxi_signal_offset(),
+                arkeon_os_system_work_pxi_checker_offset(),
+                arkeon_os_system_work_lock_id_main_offset(),
+                arkeon_os_system_work_lock_id_sub_offset(),
+                arkeon_os_system_work_lock_vram_c_offset(),
+                arkeon_os_system_work_lock_card_offset(),
+                arkeon_os_system_work_lock_cartridge_offset(),
+                arkeon_os_system_work_lock_init_offset(),
+                arkeon_os_system_work_command_area_offset(),
             ]
         }
     }
