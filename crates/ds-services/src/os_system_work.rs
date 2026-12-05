@@ -497,9 +497,12 @@ mod tests {
 
     use super::{
         HW_INIT_LOCK_BUFFER_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_SHARED_LOCK_BUFFER_ADDRESS,
-        HW_SHARED_LOCK_BUFFER_END, OS_SYSTEM_WORK_SIZE, OsPxiEndpoint, OsSystemWork,
+        HW_SHARED_LOCK_BUFFER_END, OS_SYSTEM_WORK_SIZE, OsArm7LockInit, OsArm9LockInit,
+        OsInitLockProgress, OsPxiEndpoint, OsSystemWork,
     };
-    use crate::os_lock::{OS_MAINP_LOCK_ID_START, OS_SUBP_LOCK_ID_START};
+    use crate::os_lock::{
+        OS_MAINP_LOCK_ID_START, OS_MAINP_SYSTEM_LOCK_ID, OS_SUBP_LOCK_ID_START,
+    };
 
     #[test]
     fn system_work_matches_the_nitro_0x400_byte_wire_layout() {
