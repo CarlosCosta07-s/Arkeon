@@ -1693,8 +1693,12 @@ mod shared_engine_tests {
             )
             .unwrap();
 
-        let first_owner = engine.add_sequence(4, 0, player_with_scheduled_psg_notes(10)).unwrap();
-        let second_owner = engine.add_sequence(4, 1, player_with_scheduled_psg_notes(10)).unwrap();
+        let first_owner = engine
+            .add_sequence(4, 0, player_with_scheduled_psg_notes(10))
+            .unwrap();
+        let second_owner = engine
+            .add_sequence(4, 1, player_with_scheduled_psg_notes(10))
+            .unwrap();
         assert_eq!(engine.occupied_track_count(), 20);
         assert_eq!(engine.occupied_track_mask(), 0x03FF);
 
