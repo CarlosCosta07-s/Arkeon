@@ -127,101 +127,84 @@ O adaptador `AudioEngineOutputSession` converte os controles de `PlatinumAudioSe
 A referência é consultada para comportamento e arquitetura. Nenhum código ou
 asset desses caminhos pode ser copiado para o Arkeon.
 
-## Atualização de implementação — máscara de trilhas do player
+## Estado atual — engine de áudio compartilhado
 
-O player preparado agora preserva o identificador SSEQ em cada nota agendada
-e expõe `sseq_track_mask()`. A máscara reúne somente as trilhas que produzem
-notas na sequência; seus bits representam índices SSEQ 0–15, nunca canais
-físicos.
+O pipeline host agora possui um coordenador real de sequências, não apenas
+primitivas isoladas.
 
-O runtime oferece `reserve_track_mask(owner_id, mask)`, que reserva os índices
-selecionados em uma única operação lógica e reverte apenas as reservas criadas
-pela própria chamada se houver falha. Os handles retornam em posições que
-correspondem aos números originais das trilhas.
+### Identidade e trilhas SSEQ
 
-Essa etapa permite que o preparador do player obtenha a máscara e reserve
-recursos compartilhados antes do playback. Ainda não existe uma ligação
-automática entre a criação do player e o runtime, nem liberação automática no
-drop/fim de sequência; o chamador precisa manter o owner e liberar suas
-reservas. Trilhas sem notas não entram nesta máscara porque não geram vozes
-neste player de áudio host.
+- Cada sequência registrada recebe um `owner_id` monotônico e exclusivo
+  dentro do engine. O ID não depende do índice INFO SEQ nem do número do player.
+- `SseqTimeline` preserva a máscara de todas as trilhas iniciadas, incluindo
+  trilhas abertas sem notas; `SdatSequencePlayer::sseq_track_mask()` expõe
+  essa máscara.
+- `SdatAudioEngine::add_sequence` reserva as trilhas automaticamente no
+  pool global de 32 entradas durante o registro/preparação.
+- Parada explícita, parada por INFO SEQ/player e fim natural liberam as
+  reservas da instância.
 
-## Atualização de implementação — runtime passa a possuir o pool SSEQ
+### Canais físicos e roubo de vozes
 
-O `SdatAudioRuntime` agora contém o `SdatTrackPool` compartilhado, além do
-registro das 16 vozes físicas. A API do runtime expõe:
+- Até 32 instâncias são coordenadas por um único `SdatAudioRuntime`.
+- As notas consultam um único alocador de 16 canais físicos, respeitando a
+  máscara de canais permitidos pelo player.
+- O engine divide o bloco de saída no próximo evento de qualquer sequência.
+  Processa key-offs de todas as sequências antes dos note-ons do mesmo frame.
+- O canal em release recebe prioridade efetiva 1 para reutilização.
+- Quando um canal é roubado, o runtime informa owner e handle da voz anterior;
+  o engine localiza esse owner e interrompe a voz no mixer correto antes de
+  renderizar o segmento seguinte.
+- O encerramento de uma sequência interrompe suas vozes restantes e libera
+  canais e trilhas.
 
-- `reserve_track(owner_id, track_no)`;
-- `release_track(handle)`;
-- `release_tracks_for_owner(owner_id)`;
-- `occupied_track_count()` e `occupied_track_mask()`.
+### Controles efetivos
 
-Erros do pool são preservados como `SdatAudioRuntimeError::TrackPool`.
-Os testes verificam reservas de diferentes owners, liberação seletiva,
-handles obsoletos e propagação de capacidade esgotada.
+`SdatPlayerControlState` altera o comportamento do player e das vozes já
+iniciadas:
 
-Isso integra a propriedade e o ciclo de vida das reservas ao coordenador
-compartilhado, mas **ainda não liga o pool ao processamento de eventos de
-`SdatSequencePlayer`**. O próximo passo é associar cada note-on à trilha
-SSEQ correspondente e liberar a reserva no encerramento de sua execução,
-sem confundir uma trilha SSEQ com um canal físico: várias notas de uma trilha
-podem disputar canais, e uma trilha pode continuar ativa entre notas.
+- Pausa congela o clock e a renderização da sequência.
+- Volume atualiza o ganho das vozes ativas e das novas notas.
+- Prioridade atualiza reservas existentes e futuras.
+- Máscara de canais restringe novas alocações e roubos.
+- `NoStop` silencia as trilhas selecionadas sem interromper o sequenciamento.
+- `Release` envia key-off às vozes selecionadas e suprime novos note-ons.
+- `Stop` interrompe imediatamente as vozes selecionadas e suprime novos
+  note-ons.
+- `Off` restaura a reprodução normal.
 
-## Atualização de implementação — pool compartilhado de trilhas SSEQ
+`AudioEngineOutputSession` integra o engine à saída PCM float e permite
+sincronizar os controles de `PlatinumAudioService`. O método
+`update_player_controls` atualiza o serviço e aplica o mesmo estado aos
+mixers ativos.
 
-Foi adicionado `SdatTrackPool` em
-`crates/nds-format/src/sdat_track_pool.rs`, com 32 reservas simultâneas
-compartilhadas entre instâncias de sequência.
+### Validação automatizada
 
-- Cada reserva associa um owner de sequência a um índice de trilha SSEQ.
-- Os índices por sequência são validados no intervalo 0–15.
-- A mesma trilha não pode ser reservada duas vezes pelo mesmo owner.
-- Handles geracionais impedem que uma referência antiga libere uma trilha
-  que já foi reutilizada.
-- A liberação por owner encerra todas as trilhas daquela instância.
-- O pool usa array fixo, sem I/O ou alocação dinâmica nas operações.
+Os testes novos verificam:
+- owners exclusivos mesmo ao repetir INFO SEQ/player;
+- reserva e liberação de trilhas;
+- alocação global, roubo de canal e remoção da voz no mixer anterior;
+- liberação automática no fim natural;
+- alteração de ganho, prioridade e mute em uma voz ativa;
+- sincronização do estado de controles do serviço Platinum.
 
-Os testes cobrem concorrência entre owners, limite de 32 trilhas, duplicidade,
-índices inválidos, reutilização de slots e liberação seletiva.
+### Diferenças ainda abertas em relação ao Eidos
 
-**Limite atual:** o pool ainda é uma primitiva isolada; o interpretador SSEQ e
-`SdatSequencePlayer` ainda não reservam nem liberam essas entradas durante a
-execução. A implementação não afirma que o limite de 32 trilhas já esteja
-imposto ao áudio reproduzido. A integração exigirá que a identidade do owner
-seja estável por instância de sequência e que start/stop, fim natural e
-substituição liberem as trilhas corretamente.
+O runtime compartilhado é uma implementação host própria e não deve ser
+confundido com o driver ARM7 completo. Ainda faltam:
+- alocação por classe de voz (PCM/PSG/noise) e ordem de canais específica;
+- desempate por nível de canal/volume, em vez de apenas idade;
+- prioridade efetiva combinada entre player e trilha, com defaults Nitro
+  validados;
+- bloqueio de canais, skip, invalidação de recursos e inspeção completa;
+- todos os efeitos de SSEQ/driver sobre pan, expression, pitch, modulação,
+  sweep e envelopes de hardware;
+- ligação aos callsites reais SND/NNS de Pokémon Platinum;
+- backend de dispositivo e validação de áudio audível em Windows, Linux e
+  Android.
 
-## Atualização de implementação — controles de player
+A API host gerenciada e seus testes não provam que o áudio do jogo já esteja
+conectado ou que a paridade integral com Eidos tenha sido alcançada. Nenhum
+código ou asset do Eidos é copiado: ele continua sendo a referência de
+comportamento e investigação.
 
-O serviço host `PlatinumAudioService` agora mantém estado fixo independente para os 16 números de player observados na interface do driver de referência:
-
-- Pausa por player.
-- Prioridade lógica para futura arbitragem.
-- Volume lógico limitado a 0–127.
-- Máscara de canais físicos alocáveis.
-- Máscara de trilhas e modos de mute: Off, NoStop, Release e Stop.
-- Consulta do estado e rejeição explícita de números fora de 0–15.
-
-Esses controles são estado de plano de controle e possuem testes de isolamento entre players e validação de índices. **Ainda não alteram o mixer nem o interpretador SSEQ**; não anunciar pausa/mute/volume efetivos no áudio até conectar esses campos às trilhas e vozes ativas. Os valores padrão do serviço host são defaults internos, não uma afirmação de que reproduzem todos os defaults do NitroSDK.
-
-## Atualização de implementação — runtime compartilhado
-
-O Arkeon agora possui `SdatAudioRuntime` em
-`crates/nds-format/src/sdat_audio_runtime.rs`. Ele combina o alocador fixo
-com um registro fixo de 16 entradas que associa cada reserva a
-`{ owner_id, SdatVoiceHandle }`.
-
-- Uma reserva livre registra o handle concreto da voz.
-- Um roubo retorna o owner anterior, o handle da voz anterior e o handle
-  global invalidado. O chamador precisa interromper essa voz no player antigo.
-- Liberação individual valida a geração da reserva antes de limpar o registro.
-- Liberação por owner retorna os handles locais que o chamador precisa parar.
-- Atualização de prioridade preserva a identidade da reserva.
-- As operações usam arrays fixos e não fazem I/O, parsing ou alocação dinâmica.
-
-**Limite atual:** o runtime ainda é uma camada de coordenação isolada. O
-`SdatSequencePlayer` continua ativando notas e escolhendo seus slots locais
-sem consultar este runtime. Portanto, não há ainda arbitragem global efetiva
-durante a reprodução, nem interrupção automática entre players. A política
-numérica de prioridade também continua provisória até a auditoria dos
-callsites e da semântica Nitro/NNS de Pokémon Platinum.
