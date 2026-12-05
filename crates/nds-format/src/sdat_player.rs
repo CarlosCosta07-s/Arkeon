@@ -12,10 +12,10 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    PcmAdsrEnvelope, SdatAdsrError, SdatAudioRuntime, SdatAudioRuntimeAllocation,
-    SdatAudioRuntimeError, SdatAudioVoice, SdatMixParameters, SdatMixerError,
-    SdatStereoMixer, SdatTimelineNote, SdatVoiceError, SdatVoiceHandle, SseqFrameTimeline,
-    SseqTimeline, SseqTimelineEvent, DsAudioChannelHandle,
+    DsAudioChannelHandle, PcmAdsrEnvelope, SdatAdsrError, SdatAudioRuntime,
+    SdatAudioRuntimeAllocation, SdatAudioRuntimeError, SdatAudioVoice, SdatMixParameters,
+    SdatMixerError, SdatStereoMixer, SdatTimelineNote, SdatVoiceError, SdatVoiceHandle,
+    SseqFrameTimeline, SseqTimeline, SseqTimelineEvent,
 };
 
 /// Quantidade de canais de voz físicos do Nintendo DS.
@@ -711,9 +711,8 @@ impl<'a> SdatSequencePlayer<'a> {
             let active = self.active[index];
             let muted = controls.muted_tracks & (1_u32 << active.track) != 0;
             let stop_now = muted && controls.mute_mode == SdatPlayerMuteMode::Stop;
-            let release_now = muted
-                && controls.mute_mode == SdatPlayerMuteMode::Release
-                && !active.key_off_sent;
+            let release_now =
+                muted && controls.mute_mode == SdatPlayerMuteMode::Release && !active.key_off_sent;
 
             if stop_now {
                 self.mixer.stop_voice(active.handle);
@@ -1218,9 +1217,11 @@ impl<'a> SdatAudioEngine<'a> {
             _track_handles: track_handles,
         });
         self.next_owner_id = next_owner_id;
-        self.output_sample_rate = self
-            .output_sample_rate
-            .or_else(|| self.sequences[slot].as_ref().map(|entry| entry.player.output_sample_rate()));
+        self.output_sample_rate = self.output_sample_rate.or_else(|| {
+            self.sequences[slot]
+                .as_ref()
+                .map(|entry| entry.player.output_sample_rate())
+        });
         Ok(owner_id)
     }
 
@@ -1256,7 +1257,10 @@ impl<'a> SdatAudioEngine<'a> {
     /// Quantidade de sequências atualmente registradas.
     #[must_use]
     pub fn active_sequence_count(&self) -> usize {
-        self.sequences.iter().filter(|entry| entry.is_some()).count()
+        self.sequences
+            .iter()
+            .filter(|entry| entry.is_some())
+            .count()
     }
 
     /// Quantidade de canais físicos atualmente ocupados.
@@ -1273,11 +1277,11 @@ impl<'a> SdatAudioEngine<'a> {
 
     /// Encerra uma instância, interrompe suas vozes e libera suas trilhas.
     pub fn stop_sequence(&mut self, owner_id: u64) -> bool {
-        let Some(index) = self
-            .sequences
-            .iter()
-            .position(|entry| entry.as_ref().is_some_and(|sequence| sequence.owner_id == owner_id))
-        else {
+        let Some(index) = self.sequences.iter().position(|entry| {
+            entry
+                .as_ref()
+                .is_some_and(|sequence| sequence.owner_id == owner_id)
+        }) else {
             return false;
         };
         self.stop_slot(index);
@@ -1361,9 +1365,8 @@ impl<'a> SdatAudioEngine<'a> {
                                 SdatPlayerError::InvalidScheduledVoiceState,
                             ));
                         }
-                        segment_frames = segment_frames.min(
-                            usize::try_from(delta).unwrap_or(usize::MAX),
-                        );
+                        segment_frames =
+                            segment_frames.min(usize::try_from(delta).unwrap_or(usize::MAX));
                     }
                 }
             }
@@ -1408,15 +1411,18 @@ impl<'a> SdatAudioEngine<'a> {
         let owner_id = current.owner_id;
         let runtime = &mut self.runtime;
         let sequences = &mut self.sequences;
-        let result = current.player.process_due_events_managed(runtime, owner_id, |stolen_owner, voice| {
-            if let Some(previous) = sequences
-                .iter_mut()
-                .flatten()
-                .find(|sequence| sequence.owner_id == stolen_owner)
-            {
-                previous.player.evict_voice_immediately(voice);
-            }
-        });
+        let result =
+            current
+                .player
+                .process_due_events_managed(runtime, owner_id, |stolen_owner, voice| {
+                    if let Some(previous) = sequences
+                        .iter_mut()
+                        .flatten()
+                        .find(|sequence| sequence.owner_id == stolen_owner)
+                    {
+                        previous.player.evict_voice_immediately(voice);
+                    }
+                });
         self.sequences[index] = Some(current);
         result.map_err(SdatAudioEngineError::Player)
     }
