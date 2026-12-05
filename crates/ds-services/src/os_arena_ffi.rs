@@ -69,6 +69,11 @@ impl OsArenaHostState {
             return std::ptr::null_mut();
         }
 
+        // Host-native C structs can contain pointer fields wider than the
+        // original 32-bit DS ABI. Keep every exposed allocation aligned for
+        // the host pointer ABI even when Platinum asks NitroSDK for 4 bytes.
+        let alignment = alignment.max(std::mem::align_of::<usize>());
+
         // Nitro's low-side allocator rounds the next low boundary up to the
         // requested alignment after reserving the requested payload.
         let reserved_size = match side {
