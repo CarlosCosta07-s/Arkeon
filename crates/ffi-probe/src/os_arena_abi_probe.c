@@ -14,6 +14,15 @@ int32_t arkeon_os_arena_abi_probe(void)
     uint8_t *high;
 
     Arkeon_ResetHostArenas();
+
+    /* C calls the Platinum-specific Rust validator before the SDK arena init. */
+    if (!Arkeon_ConfigurePlatinumMainArena(0x02100000u, 0x023E0000u, 32u)) return -34;
+    if (Arkeon_HostArenaCapacity(OS_ARENA_MAIN) != 0x002E0000u) return -35;
+    OS_InitArena();
+    if (Arkeon_HostArenaIsInitialized() != 1) return -36;
+    if (OS_AllocFromMainArenaLo(32u, 4u) == NULL) return -37;
+    Arkeon_ResetHostArenas();
+
     if (Arkeon_HostArenaIsInitialized() != 0) return -19;
     if (Arkeon_HostArenaIsConfigured(OS_ARENA_MAIN) != 0) return -20;
 
