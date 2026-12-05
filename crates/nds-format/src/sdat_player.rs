@@ -182,6 +182,7 @@ impl From<SdatMixerError> for SdatPlayerError {
 
 #[derive(Debug)]
 struct ScheduledVoice<'a> {
+    track: u8,
     start_frame: u64,
     off_frame: u64,
     source: Option<SdatAudioVoice<'a>>,
@@ -368,6 +369,7 @@ impl<'a> SdatSequencePlayer<'a> {
                 .ok_or(SdatPlayerError::FrameCounterOverflow)?;
 
             scheduled.push(ScheduledVoice {
+                track: *track,
                 start_frame,
                 off_frame,
                 source: Some(source),
@@ -401,6 +403,18 @@ impl<'a> SdatSequencePlayer<'a> {
             output_sample_rate,
             current_frame: 0,
             duration_frames: frame_timeline.duration_frames(),
+        })
+    }
+
+    /// Máscara das trilhas SSEQ que efetivamente produzem notas nesta sequência.
+    ///
+    /// Cada bit representa o identificador original da trilha (0–15), não um
+    /// canal físico do mixer. O resultado pode ser usado para preparar as
+    /// reservas compartilhadas antes de iniciar a reprodução.
+    #[must_use]
+    pub fn sseq_track_mask(&self) -> u16 {
+        self.scheduled.iter().fold(0_u16, |mask, voice| {
+            mask | (1_u16 << voice.track)
         })
     }
 
