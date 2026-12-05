@@ -472,6 +472,18 @@ unsafe fn allocate_from_heap(
         return ptr::null_mut();
     };
     let used_header = used_header_address as *mut NnsExpMemBlockHead;
+    // Match the public NNS clear-on-allocation option over the newly assigned
+    // interval, then restore its used-block metadata.
+    if unsafe { (*((handle as *mut NnsFndHeapHead))).attribute & HEAP_OPT_CLEAR } != 0 {
+        // SAFETY: both endpoints were derived from the selected free block.
+        unsafe {
+            ptr::write_bytes(
+                actual_front_end as *mut u8,
+                0,
+                actual_back_start.saturating_sub(actual_front_end),
+            );
+        }
+    }
     // SAFETY: the selected block lies entirely inside the registered backing.
     unsafe {
         ptr::write(
@@ -720,7 +732,7 @@ pub unsafe extern "C" fn NNS_FndGetTotalFreeSizeForExpHeap(heap: *mut c_void) ->
     let mut total = 0_u32;
     let mut visited = 0_usize;
     while !current.is_null() && visited < MAX_LIST_NODES {
-        if current as usize < record.start || (current as usize) >= record.end {
+        if (current as usize) < record.start || (current as usize) >= record.end {
             record_invalid_call();
             return 0;
         }
@@ -822,16 +834,7 @@ pub unsafe extern "C" fn NNS_FndResizeForMBlockExpHeap(
         let old_end = memory as usize + current_size as usize;
         let new_end = memory as usize + requested;
         unsafe { (*block).block_size = requested_u32 };
-        let Some(region) = (Some((new_end, old_end))) else {
-            return 0;
-        };
-        let Ok(region_end) = u32::try_from(region.1) else {
-            unsafe { (*block).block_size = current_size };
-            return 0;
-        };
-        if !unsafe {
-            recycle_region(exp, record, region.0, region_end as usize)
-        } {
+        if !unsafe { recycle_region(exp, record, new_end, old_end) } {
             unsafe { (*block).block_size = current_size };
             return 0;
         }
@@ -1136,8 +1139,8 @@ pub unsafe extern "C" fn NNS_FndCheckExpHeap(heap: *mut c_void, _opt_flag: u32) 
         let mut previous = ptr::null_mut();
         let mut visited = 0_usize;
         while !current.is_null() && visited < MAX_LIST_NODES {
-            if current as usize < record.start
-                || current as usize + size_of::<NnsExpMemBlockHead>() > record.end
+            if (current as usize) < record.start
+                || (current as usize) + size_of::<NnsExpMemBlockHead>() > record.end
                 || unsafe { (*current).prev } != previous
             {
                 return 0;
