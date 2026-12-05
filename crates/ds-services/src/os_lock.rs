@@ -225,11 +225,7 @@ impl OsLockWord {
     /// The order follows OSi_DoUnlockByWord: clear ownerID, invoke the control
     /// callback, then publish lockFlag=0. Interrupt masking remains a runtime
     /// responsibility and is not silently simulated by this storage primitive.
-    pub fn unlock_by_word(
-        &self,
-        lock_id: u16,
-        control: impl FnOnce(),
-    ) -> Result<(), OsLockError> {
+    pub fn unlock_by_word(&self, lock_id: u16, control: impl FnOnce()) -> Result<(), OsLockError> {
         validate_lock_id(lock_id)?;
         let owner = self.owner_id.load(Ordering::Acquire);
         if owner != lock_id {
