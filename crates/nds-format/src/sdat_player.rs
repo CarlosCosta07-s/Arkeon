@@ -1468,7 +1468,7 @@ impl<'a> SdatAudioEngine<'a> {
                     .min(usize::try_from(remaining).unwrap_or(usize::MAX))
                     .min(AUDIO_SKIP_CHUNK_FRAMES);
                 if step == 0 {
-                    return Err(SdatPlayerError::InvalidScheduledVoiceState.into());
+                    return Err(SdatPlayerError::InvalidScheduledVoiceState);
                 }
                 let samples = step * 2;
                 scratch[..samples].fill(0.0);
@@ -1497,17 +1497,18 @@ impl<'a> SdatAudioEngine<'a> {
         })();
 
         self.sequences[index] = Some(current);
-        result
-            .map(|skipped| {
+        match result {
+            Ok(skipped) => {
                 if self.sequences[index]
                     .as_ref()
                     .is_some_and(|sequence| sequence.player.is_finished())
                 {
                     self.stop_slot(index);
                 }
-                skipped
-            })
-            .map_err(SdatAudioEngineError::Player)
+                Ok(skipped)
+            }
+            Err(error) => Err(SdatAudioEngineError::Player(error)),
+        }
     }
 
     /// Avança todas as sequências registradas em um player Nitro/NNS.
