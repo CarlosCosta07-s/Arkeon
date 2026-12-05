@@ -519,3 +519,28 @@ O run [47557651988](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47557
 5. A superfície NNS implementada abrange o sabor ExpHeap e as operações testadas; não equivale a toda a biblioteca NitroSystem nem cobre todos os sabores de allocator ou todas as funções NNS.
 
 A CI comprova os testes e os alvos indicados em cada run. Ela não substitui o teste end-to-end com o executável nativo de Platinum e a Main Arena resolvida pelo linker.
+
+## 18.5 PXI como próxima dependência do bootstrap
+
+O contrato NitroSDK fixado mostra que `PXI_Init()` chama `PXI_InitFifo()`. No ARM9, o FIFO prepara a tabela de callbacks e o indicador de callbacks do `OSSystemWork`, limpa/ativa o canal de FIFO, registra `PXIi_HandlerRecvFifoNotEmpty` no IRQ de recepção e executa o handshake IPCSYNC com o ARM7. O handshake troca nibbles de quatro bits e só termina ao observar o zero de retorno depois de pelo menos cinco iterações; a espera é limitada a 1000 polls por avanço do peer.
+
+O Eidos confirma que esse ponto requer uma camada hospedeira: mantém o transporte IPC FIFO, um ciclo de serviço ARM7 e responders por tag; a rotina de boot avança o peer durante os pontos de espera do processador. A implementação host do Eidos serve como evidência arquitetural e de comportamento. Nenhum código, estrutura interna ou responder do Eidos foi copiado.
+
+### Núcleo Rust adicionado
+
+`arkeon-ds-services::pxi` agora contém `PxiHandshakePeer` e `run_pxi_startup_handshake`. O componente expressa o protocolo de eco/avanço do nibble, respeita o período de polling de 1000 iterações e exige um limite de retries para evitar bloquear indefinidamente o host. Os testes cobrem:
+- o wrap completo de 16 nibbles e o terminador zero;
+- latência de agendamento do peer dentro da janela de polling;
+- peer parado, com falha explícita após o limite de retries;
+- nibble inválido e configuração de retry inválida.
+
+**Limite atual:** isso é somente o primitivo de handshake, não o subsistema PXI completo. Ainda não implementa registradores IPCSYNC/IPCFIFOCNT, FIFOs de 16 palavras, mensagens `PXIFifoMessage`, callbacks por tag, `pxiHandleChecker` no SystemWork, entrega IRQ 18 ou os responders de serviços do ARM7. Não exporta `PXI_Init` nem `PXI_InitFifo`; portanto, não pode ainda ser chamado pelo `OS_Init` original. A fixture usa peers controlados em teste, não executa firmware ARM7.
+
+### Próxima implementação em ordem
+
+1. Implementar o estado de transporte PXI em Rust (duas FIFOs de 16 palavras, IPCSYNC, IPCFIFOCNT, pack/unpack da mensagem, reset e callbacks registrados por tag).
+2. Integrar um serviço ARM7 hospedeiro com passos explícitos no run token, começando pelos responders necessários ao arranque OS/lock e depois pelos tags usados em FS, RTC, PM e áudio.
+3. Ligar IRQ 18 ao serviço de IRQ existente e validar a semântica do handler de recepção e do retorno de erro quando não existe callback.
+4. Só então exportar a ABI C `PXI_Init`/`PXI_InitFifo` e permitir que a sequência NitroSDK avance para `OS_InitLock`.
+
+O mesmo rigor vale para `OS_InitLock`: ele depende de estado compartilhado de lock com o ARM7 e não deve ser representado por um no-op. Até que PXI e a contraparte ARM7 forneçam esse handshake, `OS_Init` continua bloqueado e não há declaração de inicialização do jogo concluída.
