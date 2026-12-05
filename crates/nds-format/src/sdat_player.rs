@@ -830,12 +830,12 @@ mod group_tests {
     use super::*;
 
     #[test]
-    fn empty_group_clears_and_clips_the_output_buffer() {
+    fn empty_group_clears_the_output_buffer_to_silence() {
         let mut players: [&mut SdatSequencePlayer<'_>; 0] = [];
         let mut output = [40_000.0, -40_000.0, 123.0, -123.0];
 
         assert_eq!(render_sdat_players(&mut players, &mut output), Ok(2));
-        assert_eq!(output, [32_767.0, -32_768.0, 0.0, 0.0]);
+        assert_eq!(output, [0.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]
