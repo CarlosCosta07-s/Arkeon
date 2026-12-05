@@ -57,12 +57,28 @@ O motor expõe `prepare_platinum_main_arena`, usado pelo diagnóstico `arkeon <a
 
 O comando imprime low, high, capacidade, orçamento mínimo conhecido e alinhamento do backing. Ele prepara o backing antes de `OS_Init`, mas **não chama `OS_InitArena`, `OS_Init`, `InitSystem` nem `NitroMain`**. Como o CLI termina após o diagnóstico, esta etapa é uma prova reproduzível do caminho de preparação; o próximo trabalho é invocar a mesma função pelo launcher/sessão que manterá o backing vivo durante a execução do jogo.
 
+## Ciclo de vida Main/MainEx observado no NitroSDK
+
+O ARM9 NitroSDK separa duas fases, e o Arkeon agora expõe ambas:
+
+1. `OS_InitArena()` é a primeira operação de `OS_Init()`. Inicializa a Main e deixa MainEx com limites nulos; o NitroSDK também inicializa ITCM, DTCM, Shared e WRAM Main.
+2. Mais tarde, depois de `PXI_Init()` e `OS_InitLock()`, `OS_Init()` chama `OS_InitArenaEx()`. Esse estágio inicializa MainEx conforme o estado de habilitação e a configuração do console; no caminho de 4 MB, o SDK também programa regiões de proteção do ARM9.
+3. `OS_EnableMainExArena()` e `OS_DisableMainExArena()` só podem ser chamados antes de `OS_InitArena()`. No build Platinum fixado, `SDK_4M` inicializa `OSi_MainExArenaEnabled = FALSE`, então MainEx permanece indisponível por padrão.
+
+A camada host agora exporta `OS_InitArenaEx`, `OS_EnableMainExArena` e `OS_DisableMainExArena`. Ela mantém MainEx invisível até a segunda fase; também exige o enable anterior e um backing MainEx explícito para torná-la acessível. A fixture C/Rust testa o comportamento padrão sem MainEx em Platinum e o caminho genérico com MainEx habilitada antes da inicialização.
+
+**Limite deliberado:** o serviço host ainda não implementa as chamadas `OS_SetProtectionRegion`/MPU feitas pelo NitroSDK em `OS_InitArenaEx`, nem as arenas ITCM, DTCM, Shared e WRAM Main. Portanto, esta implementação não é equivalente à rotina completa do SDK. O método host também não substitui nem simula `OS_InitLock`; a fixture testa a fronteira da arena isoladamente, não toda a ordem de `OS_Init`.
+
+Referências fixadas: [NitroSDK os_init.c](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/libraries/os/src/os_init.c), [os_arena.c](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/libraries/os/src/os_arena.c) e [arena.h](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/os/common/arena.h).
+
 ## Superfície C implementada
 
 O módulo `arkeon_ds_services::os_arena_ffi` exporta:
 
 - `Arkeon_ConfigureHostArena(id, capacity, base_alignment)`: função host de configuração, chamada pelo futuro launcher antes do jogo. Atualmente aceita IDs 0 (Main) e 2 (MainEx).
-- `OS_InitArena()`: inicializa a tabela interna uma única vez e exige que Main esteja configurada. MainEx é opcional.
+- `OS_InitArena()`: inicializa a fase Main uma única vez e exige que Main esteja configurada; MainEx começa inacessível.
+- `OS_InitArenaEx()`: segunda fase Nitro; MainEx só fica acessível quando foi habilitada antes da primeira fase e existe backing explícito.
+- `OS_EnableMainExArena()` / `OS_DisableMainExArena()`: controles de MainEx, válidos somente antes de `OS_InitArena()`.
 - `Arkeon_HostArenaIsConfigured(id)`, `Arkeon_HostArenaIsInitialized()` e `Arkeon_HostArenaCapacity(id)`: consultas do launcher, sem efeito colateral, para verificar backing/capacidade antes de entrar no código do jogo.
 - `Arkeon_HostArenaInvalidCallCount()`: contador de falhas que o serviço registrou, útil porque `OS_InitArena` tem retorno `void` na ABI Nitro.
 - `OS_GetArenaLo/Hi` e `OS_SetArenaLo/Hi`: lê e reposiciona os limites.
@@ -76,7 +92,7 @@ Os blocos são mantidos em armazenamento alinhado estável, pertencente ao `OsAr
 
 ## Probe C/Rust
 
-A fixture `crates/ffi-probe/src/os_arena_abi_probe.c` chama os símbolos implementados em Rust. Além da configuração, limites, alocação low/high, alinhamento, `OS_SetArenaLo/Hi`, recuo, reutilização, falta de espaço e teardown, ela testa a tentativa de `OS_InitArena` sem Main: a inicialização permanece inativa e o contador de diagnóstico registra a falha. Depois verifica os estados configurado/inicializado, as capacidades e a limpeza do diagnóstico no reset.
+A fixture `crates/ffi-probe/src/os_arena_abi_probe.c` chama os símbolos implementados em Rust. Além de configuração, limites, alocação low/high, alinhamento, recuo, reutilização, falta de espaço e teardown, ela testa `OS_InitArena` sem Main, a indisponibilidade inicial de MainEx, o enable/disable antes da inicialização, o segundo estágio `OS_InitArenaEx` e a idempotência de ambos os estágios. Ela não executa `OS_InitLock` nem a sequência completa de `OS_Init`.
 
 A CI 2075 passou em Linux e Windows e fez cross-compile Android arm64:
 https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47542295124
@@ -87,11 +103,11 @@ O job Android é compilação cruzada e não demonstra execução num aparelho.
 
 - Só Main e MainEx (IDs 0 e 2) estão implementadas. Os demais IDs Nitro não retornam regiões neste estágio.
 - A capacidade já é reconstruída por `PlatinumSdkTsMainArenaLayout` e `prepare_platinum_main_arena` configura/verifica o backing host no comando `--prepare-main-arena`. A sessão que executará `NitroMain` ainda não está conectada a esse preparador.
-- `OS_InitArena` ainda não foi chamado por uma implementação completa de `OS_Init`.
+- `OS_InitArena` e `OS_InitArenaEx` têm superfícies host e fixtures C/Rust, mas ainda não são chamados pela implementação completa de `OS_Init`.
 - Ainda não existe a tabela compartilhada OSiArenaInfo nos endereços guest do DS; essa camada exporta a API C e mantém os limites como estado host.
 - O código original `InitSystem` ainda não foi executado com esses serviços. Os quatro `SysTaskManager` podem ser reservados pelo C quando o launcher configurar Main e o fluxo `OS_Init` for ligado.
 
-A próxima etapa é chamar `prepare_platinum_main_arena` no launcher/sessão real antes de `NitroMain` e ligar o símbolo `OS_InitArena` ao `OS_Init` original, preservando a ordem NitroSDK. Não se declara ainda um bootstrap completo nem um primeiro boot visual.
+A próxima etapa é integrar o preparador à sessão real e completar, testar e conectar os serviços anteriores/posteriores às duas fases de arena (`PXI_Init`, `OS_InitLock`, IRQ/stack, exceções, MI, VAlarm, VRAM e threads) antes de ligar `OS_Init` original. Não se declara ainda um bootstrap completo nem um primeiro boot visual.
 
 
 ## Diagnóstico antes da entrada em NitroMain
