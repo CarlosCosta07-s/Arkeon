@@ -468,11 +468,11 @@ impl<'a> SdatSequencePlayer<'a> {
         })
     }
 
-    /// Máscara das trilhas SSEQ que efetivamente produzem notas nesta sequência.
+    /// Máscara das trilhas SSEQ iniciadas pela sequência, mesmo sem notas.
     ///
     /// Cada bit representa o identificador original da trilha (0–15), não um
-    /// canal físico do mixer. O resultado pode ser usado para preparar as
-    /// reservas compartilhadas antes de iniciar a reprodução.
+    /// canal físico do mixer. O resultado é usado para reservar o pool
+    /// compartilhado antes de iniciar a reprodução.
     #[must_use]
     pub const fn sseq_track_mask(&self) -> u16 {
         self.track_mask
