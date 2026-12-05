@@ -15,6 +15,7 @@ pub mod os_arena;
 pub mod os_arena_ffi;
 pub mod os_thread;
 pub mod platinum_audio;
+pub mod platinum_bootstrap_budget;
 pub mod platinum_heap;
 pub mod platinum_heap_init;
 pub mod platinum_heap_init_block;
@@ -59,6 +60,8 @@ pub use os_thread::{
 pub use os_arena::{
     OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaSide, OsArenaStats,
 };
+
+pub use platinum_bootstrap_budget::{PlatinumMainArenaBudget, PlatinumMainArenaBudgetError};
 
 pub use platinum_audio::{
     PLATINUM_AUDIO_HANDLE_CAPACITY, PLATINUM_AUDIO_PLAYER_COUNT, PlatinumAudioError,
