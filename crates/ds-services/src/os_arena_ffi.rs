@@ -287,11 +287,7 @@ pub extern "C" fn Arkeon_HostArenaIsConfigured(arena_id: u32) -> i32 {
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub extern "C" fn Arkeon_HostArenaIsInitialized() -> i32 {
-    if lock_host_arenas().initialized {
-        1
-    } else {
-        0
-    }
+    if lock_host_arenas().initialized { 1 } else { 0 }
 }
 
 /// Returns the configured capacity in bytes, or zero for an unsupported or absent arena.
