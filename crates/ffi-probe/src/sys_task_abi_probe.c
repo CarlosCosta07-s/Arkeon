@@ -1,0 +1,174 @@
+#include "arkeon_sys_task_abi_probe.h"
+
+#include <stdlib.h>
+
+_Static_assert(sizeof(BOOL) == 4, "Nitro BOOL host ABI must remain 32-bit");
+_Static_assert(sizeof(enum TaskState) == 4, "TaskState C enum must remain 32-bit");
+
+#define LAYOUT_VALUE(values, index, expression) do { \
+    if ((index) < capacity) { (values)[(index)] = (expression); } \
+} while (0)
+
+int32_t arkeon_sys_task_abi_probe_layout(size_t *values, size_t capacity)
+{
+    if (values == NULL || capacity < 19) {
+        return -1;
+    }
+
+    LAYOUT_VALUE(values, 0, sizeof(SysTask));
+    LAYOUT_VALUE(values, 1, _Alignof(SysTask));
+    LAYOUT_VALUE(values, 2, sizeof(SysTaskManager));
+    LAYOUT_VALUE(values, 3, _Alignof(SysTaskManager));
+    LAYOUT_VALUE(values, 4, offsetof(SysTask, manager));
+    LAYOUT_VALUE(values, 5, offsetof(SysTask, prevTask));
+    LAYOUT_VALUE(values, 6, offsetof(SysTask, nextTask));
+    LAYOUT_VALUE(values, 7, offsetof(SysTask, priority));
+    LAYOUT_VALUE(values, 8, offsetof(SysTask, param));
+    LAYOUT_VALUE(values, 9, offsetof(SysTask, callback));
+    LAYOUT_VALUE(values, 10, offsetof(SysTask, state));
+    LAYOUT_VALUE(values, 11, offsetof(SysTaskManager, maxTasks));
+    LAYOUT_VALUE(values, 12, offsetof(SysTaskManager, stackPointer));
+    LAYOUT_VALUE(values, 13, offsetof(SysTaskManager, sentinelTask));
+    LAYOUT_VALUE(values, 14, offsetof(SysTaskManager, taskStack));
+    LAYOUT_VALUE(values, 15, offsetof(SysTaskManager, tasks));
+    LAYOUT_VALUE(values, 16, offsetof(SysTaskManager, locked));
+    LAYOUT_VALUE(values, 17, offsetof(SysTaskManager, currentTask));
+    LAYOUT_VALUE(values, 18, offsetof(SysTaskManager, nextTask));
+    return 0;
+}
+
+static int32_t g_events[32];
+static size_t g_event_count;
+static SysTask *g_delete_target;
+
+typedef struct AddContext {
+    SysTaskManager *manager;
+    int32_t inserted;
+} AddContext;
+
+static void log_value(int32_t value)
+{
+    if (g_event_count < sizeof(g_events) / sizeof(g_events[0])) {
+        g_events[g_event_count++] = value;
+    }
+}
+
+static void log_parameter(SysTask *task, void *param)
+{
+    (void)task;
+    log_value((int32_t)(intptr_t)param);
+}
+
+static void create_task_once(SysTask *task, void *param)
+{
+    AddContext *context = (AddContext *)param;
+    log_value(10);
+    if (!context->inserted) {
+        context->inserted = 1;
+        (void)SysTaskManager_AddTask(context->manager, log_parameter,
+                                     (void *)(intptr_t)20, 11);
+    }
+    (void)task;
+}
+
+static void delete_next_task(SysTask *task, void *param)
+{
+    (void)task;
+    (void)param;
+    log_value(1);
+    SysTask_Done(g_delete_target);
+    g_delete_target = NULL;
+}
+
+int32_t arkeon_sys_task_abi_probe_behavior(void)
+{
+    const uint32_t capacity = 4;
+    const uint32_t required = SysTaskManager_GetRequiredSize(capacity);
+    void *memory = malloc(required);
+    if (memory == NULL || required == 0) {
+        free(memory);
+        return -2;
+    }
+
+    SysTaskManager *manager = SysTaskManager_Init(capacity, memory);
+    if (manager != memory || manager->maxTasks != capacity) {
+        free(memory);
+        return -3;
+    }
+
+    g_event_count = 0;
+    SysTask *late = SysTaskManager_AddTask(manager, log_parameter,
+                                           (void *)(intptr_t)1, 20);
+    SysTask *first = SysTaskManager_AddTask(manager, log_parameter,
+                                            (void *)(intptr_t)2, 5);
+    SysTask *second = SysTaskManager_AddTask(manager, log_parameter,
+                                             (void *)(intptr_t)3, 5);
+    if (late == NULL || first == NULL || second == NULL ||
+        SysTask_GetPriority(first) != 5 ||
+        SysTask_GetParam(second) != (void *)(intptr_t)3) {
+        free(memory);
+        return -4;
+    }
+    SysTaskManager_ExecuteTasks(manager);
+    if (g_event_count != 3 || g_events[0] != 2 ||
+        g_events[1] != 3 || g_events[2] != 1) {
+        free(memory);
+        return -5;
+    }
+
+    SysTaskManager_InternalInit(manager);
+    g_event_count = 0;
+    AddContext context = { manager, 0 };
+    if (SysTaskManager_AddTask(manager, create_task_once, &context, 10) == NULL) {
+        free(memory);
+        return -6;
+    }
+    SysTaskManager_ExecuteTasks(manager);
+    if (g_event_count != 1 || g_events[0] != 10) {
+        free(memory);
+        return -7;
+    }
+    SysTaskManager_ExecuteTasks(manager);
+    if (g_event_count != 3 || g_events[1] != 10 || g_events[2] != 20) {
+        free(memory);
+        return -8;
+    }
+
+    SysTaskManager_InternalInit(manager);
+    g_event_count = 0;
+    SysTask *deleter = SysTaskManager_AddTask(manager, delete_next_task,
+                                               NULL, 1);
+    g_delete_target = SysTaskManager_AddTask(manager, log_parameter,
+                                              (void *)(intptr_t)99, 2);
+    SysTask *survivor = SysTaskManager_AddTask(manager, log_parameter,
+                                                (void *)(intptr_t)2, 3);
+    if (deleter == NULL || g_delete_target == NULL || survivor == NULL) {
+        free(memory);
+        return -9;
+    }
+    SysTaskManager_ExecuteTasks(manager);
+    if (g_event_count != 2 || g_events[0] != 1 || g_events[1] != 2 ||
+        g_delete_target != NULL) {
+        free(memory);
+        return -10;
+    }
+
+    SysTaskManager_InternalInit(manager);
+    SysTask *replace = SysTaskManager_AddTask(manager, log_parameter,
+                                               (void *)(intptr_t)7, 4);
+    if (replace == NULL) {
+        free(memory);
+        return -11;
+    }
+    SysTask_SetCallback(replace, log_parameter);
+    SysTask_Done(replace);
+    SysTask *reused = SysTaskManager_AddTask(manager, log_parameter,
+                                              (void *)(intptr_t)8, 5);
+    if (reused != replace || SysTask_GetParam(reused) != (void *)(intptr_t)8) {
+        free(memory);
+        return -12;
+    }
+
+    free(memory);
+    return 0;
+}
