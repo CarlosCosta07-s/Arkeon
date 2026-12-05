@@ -21,6 +21,18 @@ impl OsThreadId {
     }
 }
 
+/// Identidade monotônica de uma fila de espera OS_ThreadQueue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct OsThreadQueueId(u64);
+
+impl OsThreadQueueId {
+    /// Retorna o identificador numérico opaco.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// Prioridade de thread Nitro: zero é a mais alta; 31 é a menor prioridade de usuário.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OsThreadPriority(u8);
@@ -81,6 +93,8 @@ pub struct OsThreadSnapshot {
     pub priority: OsThreadPriority,
     /// Estado atual.
     pub state: OsThreadState,
+    /// Fila de espera em que a thread está dormindo, se houver.
+    pub wait_queue: Option<OsThreadQueueId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +103,7 @@ struct ThreadRecord {
     priority: OsThreadPriority,
     state: OsThreadState,
     queued: bool,
+    wait_queue: Option<OsThreadQueueId>,
 }
 
 /// Erros do modelo de scheduler host.
@@ -118,6 +133,10 @@ pub enum OsThreadSchedulerError {
     SchedulerWasNotDisabled,
     /// O identificador monotônico de thread foi esgotado.
     ThreadIdExhausted,
+    /// O identificador monotônico de fila de espera foi esgotado.
+    QueueIdExhausted,
+    /// A fila de espera não pertence a esta sessão.
+    UnknownQueue(OsThreadQueueId),
 }
 
 impl Display for OsThreadSchedulerError {
@@ -149,6 +168,8 @@ impl Display for OsThreadSchedulerError {
                 formatter.write_str("EnableScheduler sem DisableScheduler correspondente")
             }
             Self::ThreadIdExhausted => formatter.write_str("identificadores de thread esgotados"),
+            Self::QueueIdExhausted => formatter.write_str("identificadores de fila esgotados"),
+            Self::UnknownQueue(id) => write!(formatter, "fila de espera desconhecida: {}", id.get()),
         }
     }
 }
@@ -162,8 +183,10 @@ impl Error for OsThreadSchedulerError {}
 #[derive(Debug)]
 pub struct OsThreadScheduler {
     next_thread_id: u64,
+    next_queue_id: u64,
     threads: BTreeMap<OsThreadId, ThreadRecord>,
     ready: BTreeMap<u8, VecDeque<OsThreadId>>,
+    sleep_queues: BTreeMap<OsThreadQueueId, VecDeque<OsThreadId>>,
     current: Option<OsThreadId>,
     launcher: Option<OsThreadId>,
     idle: Option<OsThreadId>,
@@ -176,8 +199,10 @@ impl OsThreadScheduler {
     pub fn new() -> Self {
         Self {
             next_thread_id: 1,
+            next_queue_id: 1,
             threads: BTreeMap::new(),
             ready: BTreeMap::new(),
+            sleep_queues: BTreeMap::new(),
             current: None,
             launcher: None,
             idle: None,
@@ -228,27 +253,125 @@ impl OsThreadScheduler {
         self.allocate_thread(OsThreadKind::User, priority, OsThreadState::Sleeping)
     }
 
-    /// Acorda uma thread em Sleeping e reavalia preempção por prioridade.
+    /// Cria uma fila de espera vazia, equivalente ao estado inicial de OS_InitThreadQueue.
+    pub fn create_wait_queue(&mut self) -> Result<OsThreadQueueId, OsThreadSchedulerError> {
+        self.ensure_initialized()?;
+        let id = OsThreadQueueId(self.next_queue_id);
+        self.next_queue_id = self
+            .next_queue_id
+            .checked_add(1)
+            .ok_or(OsThreadSchedulerError::QueueIdExhausted)?;
+        self.sleep_queues.insert(id, VecDeque::new());
+        Ok(id)
+    }
+
+    /// Retorna quantas threads estão atualmente dormindo na fila.
+    pub fn wait_queue_waiter_count(
+        &self,
+        id: OsThreadQueueId,
+    ) -> Result<usize, OsThreadSchedulerError> {
+        self.sleep_queues
+            .get(&id)
+            .map(VecDeque::len)
+            .ok_or(OsThreadSchedulerError::UnknownQueue(id))
+    }
+
+    /// Acorda diretamente uma thread em Sleeping e reavalia preempção por prioridade.
     ///
+    /// Se a thread estiver em uma fila de espera, ela é removida dessa fila.
     /// Retorna false quando a thread já está Ready/Running ou foi terminada.
     pub fn wake_thread(&mut self, id: OsThreadId) -> Result<bool, OsThreadSchedulerError> {
+        let (state, wait_queue) = self
+            .threads
+            .get(&id)
+            .map(|record| (record.state, record.wait_queue))
+            .ok_or(OsThreadSchedulerError::UnknownThread(id))?;
+
+        if state != OsThreadState::Sleeping {
+            return Ok(false);
+        }
+
+        if let Some(queue_id) = wait_queue {
+            self.remove_sleep_waiter(queue_id, id)?;
+        }
+
         let record = self
             .threads
             .get_mut(&id)
             .ok_or(OsThreadSchedulerError::UnknownThread(id))?;
-
-        if record.state != OsThreadState::Sleeping {
-            return Ok(false);
-        }
-
         record.state = OsThreadState::Ready;
+        record.wait_queue = None;
         self.enqueue_ready(id)?;
         self.reschedule()?;
         Ok(true)
     }
 
-    /// Coloca a thread corrente em Sleeping e seleciona a próxima thread executável.
+    /// Acorda todos os sleepers da fila, em ordem de espera, e reagenda uma vez.
+    ///
+    /// A seleção final respeita as prioridades das threads; o retorno é a quantidade
+    /// de threads que realmente mudou de Sleeping para Ready.
+    pub fn wake_queue(
+        &mut self,
+        queue_id: OsThreadQueueId,
+    ) -> Result<usize, OsThreadSchedulerError> {
+        if !self.sleep_queues.contains_key(&queue_id) {
+            return Err(OsThreadSchedulerError::UnknownQueue(queue_id));
+        }
+
+        let waiters = self
+            .sleep_queues
+            .get_mut(&queue_id)
+            .ok_or(OsThreadSchedulerError::UnknownQueue(queue_id))?
+            .drain(..)
+            .collect::<Vec<_>>();
+        let mut awakened = 0;
+
+        for id in waiters {
+            let should_wake = self
+                .threads
+                .get(&id)
+                .map(|record| {
+                    record.state == OsThreadState::Sleeping
+                        && record.wait_queue == Some(queue_id)
+                })
+                .unwrap_or(false);
+
+            if should_wake {
+                let record = self
+                    .threads
+                    .get_mut(&id)
+                    .ok_or(OsThreadSchedulerError::UnknownThread(id))?;
+                record.state = OsThreadState::Ready;
+                record.wait_queue = None;
+                self.enqueue_ready(id)?;
+                awakened += 1;
+            }
+        }
+
+        self.reschedule()?;
+        Ok(awakened)
+    }
+
+    /// Coloca a thread corrente em Sleeping sem associá-la a uma fila explícita.
     pub fn sleep_current(&mut self) -> Result<OsThreadId, OsThreadSchedulerError> {
+        self.sleep_current_internal(None)
+    }
+
+    /// Coloca a thread corrente em Sleeping na fila informada.
+    pub fn sleep_current_on_queue(
+        &mut self,
+        queue_id: OsThreadQueueId,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+        if !self.sleep_queues.contains_key(&queue_id) {
+            return Err(OsThreadSchedulerError::UnknownQueue(queue_id));
+        }
+        self.sleep_current_internal(Some(queue_id))
+    }
+
+    fn sleep_current_internal(
+        &mut self,
+        queue_id: Option<OsThreadQueueId>,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
         if self.scheduler_disable_depth != 0 {
             return Err(OsThreadSchedulerError::SchedulerDisabled);
         }
@@ -265,7 +388,14 @@ impl OsThreadScheduler {
         }
 
         record.state = OsThreadState::Sleeping;
+        record.wait_queue = queue_id;
         self.current = None;
+        if let Some(id) = queue_id {
+            self.sleep_queues
+                .get_mut(&id)
+                .ok_or(OsThreadSchedulerError::UnknownQueue(id))?
+                .push_back(current);
+        }
         self.select_next()
     }
 
@@ -433,6 +563,7 @@ impl OsThreadScheduler {
             kind: record.kind,
             priority: record.priority,
             state: record.state,
+            wait_queue: record.wait_queue,
         })
     }
 
@@ -474,9 +605,23 @@ impl OsThreadScheduler {
                 priority,
                 state,
                 queued: false,
+                wait_queue: None,
             },
         );
         Ok(id)
+    }
+
+    fn remove_sleep_waiter(
+        &mut self,
+        queue_id: OsThreadQueueId,
+        thread_id: OsThreadId,
+    ) -> Result<(), OsThreadSchedulerError> {
+        let queue = self
+            .sleep_queues
+            .get_mut(&queue_id)
+            .ok_or(OsThreadSchedulerError::UnknownQueue(queue_id))?;
+        queue.retain(|id| *id != thread_id);
+        Ok(())
     }
 
     fn enqueue_ready(&mut self, id: OsThreadId) -> Result<(), OsThreadSchedulerError> {
@@ -582,7 +727,8 @@ impl Default for OsThreadScheduler {
 #[cfg(test)]
 mod tests {
     use super::{
-        OsThreadKind, OsThreadPriority, OsThreadScheduler, OsThreadSchedulerError, OsThreadState,
+        OsThreadKind, OsThreadPriority, OsThreadQueueId, OsThreadScheduler,
+        OsThreadSchedulerError, OsThreadState,
     };
 
     fn initialized() -> (OsThreadScheduler, super::OsThreadId, super::OsThreadId) {
@@ -778,4 +924,79 @@ mod tests {
         );
         assert!(OsThreadPriority::new(32).is_err());
     }
+
+
+    #[test]
+    fn wait_queue_wakes_all_waiters_and_selects_by_thread_priority() {
+        let (mut scheduler, launcher, _) = initialized();
+        let queue = scheduler.create_wait_queue().unwrap();
+        let lower_priority = scheduler.create_thread(OsThreadPriority::new(8).unwrap()).unwrap();
+        let higher_priority = scheduler.create_thread(OsThreadPriority::new(4).unwrap()).unwrap();
+
+        assert!(scheduler.wake_thread(lower_priority).unwrap());
+        assert_eq!(scheduler.current_thread(), Some(lower_priority));
+        assert_eq!(scheduler.sleep_current_on_queue(queue), Ok(launcher));
+
+        assert!(scheduler.wake_thread(higher_priority).unwrap());
+        assert_eq!(scheduler.current_thread(), Some(higher_priority));
+        assert_eq!(scheduler.sleep_current_on_queue(queue), Ok(launcher));
+
+        assert_eq!(scheduler.wait_queue_waiter_count(queue), Ok(2));
+        assert_eq!(scheduler.wake_queue(queue), Ok(2));
+        assert_eq!(scheduler.wait_queue_waiter_count(queue), Ok(0));
+        assert_eq!(scheduler.current_thread(), Some(higher_priority));
+        assert_eq!(
+            scheduler.thread(higher_priority).unwrap().state,
+            OsThreadState::Running
+        );
+        assert_eq!(
+            scheduler.thread(lower_priority).unwrap().state,
+            OsThreadState::Ready
+        );
+        assert_eq!(scheduler.thread(lower_priority).unwrap().wait_queue, None);
+    }
+
+    #[test]
+    fn direct_wakeup_removes_thread_from_its_wait_queue() {
+        let (mut scheduler, launcher, _) = initialized();
+        let queue = scheduler.create_wait_queue().unwrap();
+        let worker = scheduler.create_thread(OsThreadPriority::new(5).unwrap()).unwrap();
+
+        scheduler.wake_thread(worker).unwrap();
+        assert_eq!(scheduler.current_thread(), Some(worker));
+        assert_eq!(scheduler.sleep_current_on_queue(queue), Ok(launcher));
+        assert_eq!(scheduler.wait_queue_waiter_count(queue), Ok(1));
+
+        assert!(scheduler.wake_thread(worker).unwrap());
+        assert_eq!(scheduler.current_thread(), Some(worker));
+        assert_eq!(scheduler.wait_queue_waiter_count(queue), Ok(0));
+        assert_eq!(scheduler.thread(worker).unwrap().wait_queue, None);
+        assert_eq!(scheduler.wake_queue(queue), Ok(0));
+    }
+
+    #[test]
+    fn wait_queue_errors_are_explicit_and_queues_are_session_scoped() {
+        let mut scheduler = OsThreadScheduler::new();
+        assert_eq!(
+            scheduler.create_wait_queue(),
+            Err(OsThreadSchedulerError::NotInitialized)
+        );
+        let _ = scheduler.initialize().unwrap();
+        let queue = scheduler.create_wait_queue().unwrap();
+        let foreign = OsThreadQueueId(queue.get() + 100);
+
+        assert_eq!(
+            scheduler.wait_queue_waiter_count(foreign),
+            Err(OsThreadSchedulerError::UnknownQueue(foreign))
+        );
+        assert_eq!(
+            scheduler.sleep_current_on_queue(foreign),
+            Err(OsThreadSchedulerError::UnknownQueue(foreign))
+        );
+        assert_eq!(
+            scheduler.wake_queue(foreign),
+            Err(OsThreadSchedulerError::UnknownQueue(foreign))
+        );
+    }
+
 }

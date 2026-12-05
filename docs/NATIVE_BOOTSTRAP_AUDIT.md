@@ -213,3 +213,9 @@ O crate \`arkeon-ds-services\` agora contém \`os_thread\`, um modelo determiní
 **Limite:** esse código ainda não cria threads do host, transfere contexto, implementa OSThread/OSThreadQueue C ou liga a thread idle ao Halt/VBlank. Não exporta \`OS_InitThread\` nem torna \`OS_Init\` operacional. O comportamento de empate entre threads da mesma prioridade ainda precisa de confirmação completa contra o contrato Nitro nas combinações de create/wakeup/sleep.
 
 O contrato, o escopo e as limitações estão em [docs/OS_THREAD_SCHEDULER.md](OS_THREAD_SCHEDULER.md).
+
+## 8. Filas de espera no núcleo do scheduler
+
+O módulo \`arkeon_ds_services::os_thread\` agora modela filas de espera identificadas pela sessão. Uma thread pode dormir numa fila, \`wake_queue\` acorda todos os waiters válidos e o scheduler escolhe a próxima thread por prioridade. O wakeup direto remove a thread da fila antes de torná-la Ready, impedindo wakeup duplicado. Snapshots mostram a fila atual sem expor ponteiros.
+
+A semântica está coberta por testes sintéticos. Ainda não há \`OSThreadQueue\` C, ABI de \`OS_InitThreadQueue\`, \`OS_SleepThread\` ou \`OS_WakeupThread\`, nem handoff de execução real. Ver [docs/OS_THREAD_SCHEDULER.md](OS_THREAD_SCHEDULER.md).

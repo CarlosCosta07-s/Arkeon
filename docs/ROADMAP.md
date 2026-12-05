@@ -219,3 +219,15 @@ A referência Eidos continua sendo consultada por comportamento. A implementaç�
 - [ ] Exportar a ABI C Nitro de threads depois de comprovar os layouts e os contratos dos objetos.
 
 Esta fatia é um núcleo de política, não um scheduler Nitro completo nem um boot jogável.
+
+### Subetapa 1.3 — Filas de espera do scheduler (05/12/2026)
+
+- [x] Adicionar IDs de filas de espera por sessão.
+- [x] Modelar sleep em fila, wakeup de todos os waiters e wakeup direto que remove a associação anterior.
+- [x] Adicionar testes para ordenação por prioridade, wakeup direto e filas desconhecidas.
+- [ ] Validar formatação, workspace tests e Clippy em Linux/Windows, mais cross-compile Android arm64.
+- [ ] Implementar a camada de execução hospedeira com um único run token de jogo e sincronização real.
+- [ ] Ligar espera de IRQ/VBlank ao handoff de execução.
+- [ ] Expor a ABI C Nitro só depois de provar layouts e contrato de cada chamada.
+
+Esta subetapa ainda é um modelo determinístico de filas e estados, não execução de threads real nem boot.

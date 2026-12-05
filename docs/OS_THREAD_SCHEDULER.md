@@ -51,3 +51,17 @@ A revisão que contém o núcleo do scheduler foi validada no run 2015:
 Execução: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47480864714
 
 Isso confirma compilação e testes automatizados nas configurações listadas; não significa que o scheduler esteja conectado ao loop de Platinum, nem que o jogo tenha sido executado em aparelho Android.
+
+## Filas de espera
+
+A revisão seguinte acrescenta \`OsThreadQueueId\` e filas de espera identificadas por sessão:
+
+- \`create_wait_queue\` cria uma fila vazia após a inicialização do núcleo.
+- \`sleep_current_on_queue\` põe a thread corrente em Sleeping e registra a associação à fila.
+- \`wake_queue\` remove todos os waiters da fila, passa os válidos para Ready e executa uma única seleção por prioridade.
+- \`wake_thread\` continua sendo o caminho de wakeup direto; se a thread aguardava numa fila, remove a identidade dessa fila antes de torná-la Ready.
+- Snapshots expõem a fila de espera sem compartilhar ponteiros ou objetos mutáveis.
+
+Isso modela a semântica central de \`OS_SleepThread(queue)\`/\`OS_WakeupThread(queue)\` e \`OS_WakeupThreadDirect(thread)\`; não implementa os layouts ou a ABI C Nitro. As filas ainda são estruturas Rust do modelo determinístico. Não existem threads de sistema operacional, run token, stacks, context switch ou ligação com \`OS_WaitIrq\`.
+
+Referências comportamentais consultadas antes desta subetapa: Eidos \`docs/boot.md\` e \`docs/runtime.md\`, HEAD \`31a542acc007757dd01994fec61a02289ed066fe\`. A implementação das filas e do scheduler foi escrita independentemente em Rust. Os detalhes de empate de prioridade e as regras de filas Nitro mais específicas ainda devem ser validados contra o SDK fixado antes de declarar paridade integral.
