@@ -532,7 +532,7 @@ O Eidos confirma que esse ponto requer uma camada hospedeira: mantém o transpor
 
 - `PxiHandshakePeer` + `run_pxi_startup_handshake`: eco e avanço do nibble IPCSYNC, janela de 1000 polls, timeout limitado e fidelidade ao incremento do loop NitroSDK depois de um timeout;
 - `PxiMessage` + `PxiTransport`: wire format de tag (5 bits), erro (1 bit), payload (26 bits), duas filas circulares independentes de 16 palavras e estado correspondente aos flags principais de `IPCFIFOCNT` (empty/full, enable, erro sticky e habilitação de IRQ).
-- `PxiCallbackTable` + `dispatch_one_for_arm9`: registro/remoção de callbacks por tag, máscara host de callbacks disponíveis, tratamento do tag zero reservado, chamada do callback e regra de devolver mensagens sem callback com o bit de erro; respostas que já chegam marcadas como erro são descartadas em vez de gerar um loop de respostas.
+- `PxiCallbackTable` + `dispatch_one_for_arm9` / `dispatch_one_for_arm7`: duas tabelas independentes de callbacks por endpoint, máscara host de callbacks disponíveis, tratamento do tag zero reservado, chamada do callback e regra de devolver mensagens sem callback com o bit de erro; respostas que já chegam marcadas como erro são descartadas em vez de gerar um loop de respostas.
 
 Os testes cobrem o wrap de 16 nibbles, latência do peer, timeout/recuperação, nibble inválido, limites da mensagem, capacidade 16, fila cheia/vazia, wrap dos slots, independência das direções, erro sticky/acknowledge, flags de IRQ, máscara de callbacks, chamada de callback, retorno de erro e descarte de erro sem callback.
 
