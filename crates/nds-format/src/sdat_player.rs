@@ -1096,7 +1096,12 @@ pub enum SdatAudioEngineError {
     /// Identificadores monotônicos de sequência esgotados.
     OwnerIdExhausted,
     /// Sequências do mesmo engine precisam compartilhar a taxa de saída.
-    SampleRateMismatch { expected: u32, actual: u32 },
+    SampleRateMismatch {
+        /// Taxa esperada pelo engine.
+        expected: u32,
+        /// Taxa informada pelo player.
+        actual: u32,
+    },
     /// Falha ao reservar trilhas SSEQ compartilhadas.
     Runtime(SdatAudioRuntimeError),
     /// Falha ao processar uma sequência.
@@ -1665,7 +1670,7 @@ mod shared_engine_tests {
         engine.add_sequence(1, 0, empty_player()).unwrap();
         let mut output = [123.0, -123.0, 456.0, -456.0];
 
-        assert_eq!(engine.render(&mut output), Ok(2));
+        assert_eq!(engine.render(&mut output).unwrap(), 2);
         assert_eq!(output, [0.0; 4]);
         assert_eq!(engine.active_sequence_count(), 0);
         assert_eq!(engine.occupied_channel_count(), 0);
