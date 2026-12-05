@@ -368,6 +368,39 @@ mod tests {
     }
 
     #[test]
+    fn bulk_stop_invalidates_old_handle_after_slot_reuse() {
+        let mut service = ready_service();
+        let old = service.start_sequence(77, 3, u16::MAX).unwrap();
+
+        assert_eq!(service.stop_sequence_by_id(77), 1);
+
+        let replacement = service.start_sequence(78, 3, u16::MAX).unwrap();
+        assert_eq!(replacement.index(), old.index());
+        assert!(service.sequence(old).is_none());
+        assert!(service.sequence(replacement).is_some());
+        assert_eq!(
+            service.set_sequence_track_mask(old, 0),
+            Err(PlatinumAudioError::InvalidHandle)
+        );
+        assert_eq!(
+            service.set_sequence_pan(old, 10),
+            Err(PlatinumAudioError::InvalidHandle)
+        );
+    }
+
+    #[test]
+    fn player_stop_invalidates_only_handles_for_that_player() {
+        let mut service = ready_service();
+        let stopped = service.start_sequence(90, 4, u16::MAX).unwrap();
+        let kept = service.start_sequence(91, 5, u16::MAX).unwrap();
+
+        assert_eq!(service.stop_sequences_by_player(4), 1);
+        assert!(service.sequence(stopped).is_none());
+        assert!(service.sequence(kept).is_some());
+        assert_eq!(service.active_sequence_count(), 1);
+    }
+
+    #[test]
     fn track_mask_can_be_updated_without_replacing_handle() {
         let mut service = ready_service();
         let handle = service.start_sequence(65_535, 0, 0x0001).unwrap();
