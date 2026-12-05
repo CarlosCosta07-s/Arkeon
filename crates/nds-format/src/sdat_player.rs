@@ -825,7 +825,6 @@ fn validate_7_bit(
         })
 }
 
-
 #[cfg(test)]
 mod group_tests {
     use super::*;
