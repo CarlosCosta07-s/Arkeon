@@ -695,6 +695,103 @@ impl<'a> SdatSequencePlayer<'a> {
     }
 }
 
+/// Erros ao renderizar vários players SDAT em um único buffer estéreo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SdatPlayerGroupError {
+    /// O buffer de saída precisa conter pares de amostras estéreo.
+    OddStereoBufferLength,
+    /// Os players precisam usar a mesma taxa de amostragem.
+    SampleRateMismatch {
+        /// Taxa de amostragem esperada pelo primeiro player.
+        expected: u32,
+        /// Taxa encontrada em outro player.
+        actual: u32,
+    },
+    /// Um player falhou ao renderizar seu segmento.
+    Player {
+        /// Índice do player no slice recebido.
+        player_index: usize,
+        /// Erro original do player.
+        source: SdatPlayerError,
+    },
+}
+
+impl Display for SdatPlayerGroupError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OddStereoBufferLength => {
+                formatter.write_str("buffer do grupo de players possui comprimento estéreo ímpar")
+            }
+            Self::SampleRateMismatch { expected, actual } => write!(
+                formatter,
+                "players do grupo usam taxas incompatíveis: esperado {expected} Hz, recebido {actual} Hz"
+            ),
+            Self::Player { player_index, source } => {
+                write!(formatter, "player #{player_index} falhou ao renderizar: {source}")
+            }
+        }
+    }
+}
+
+impl Error for SdatPlayerGroupError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Player { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
+/// Renderiza vários players em um buffer estéreo compartilhado.
+///
+/// Todos os players precisam usar a mesma taxa de amostragem. O buffer é
+/// limpo uma única vez, cada player soma suas vozes sem clipping intermediário
+/// e a saturação PCM16 acontece somente depois da soma de todos os players.
+/// Não aloca memória nesta função.
+///
+/// Esta função agrega mixers, mas ainda não arbitra os canais físicos globais:
+/// cada player continua mantendo seus próprios slots locais. O alocador global
+/// deve ser integrado separadamente antes de tratar o grupo como driver DS.
+///
+/// # Errors
+///
+/// Retorna erro para buffers ímpares, taxas incompatíveis ou falhas de player.
+pub fn render_sdat_players(
+    players: &mut [&mut SdatSequencePlayer<'_>],
+    output_stereo: &mut [f64],
+) -> Result<usize, SdatPlayerGroupError> {
+    if !output_stereo.len().is_multiple_of(2) {
+        return Err(SdatPlayerGroupError::OddStereoBufferLength);
+    }
+
+    if let Some(first) = players.first() {
+        let expected = first.output_sample_rate();
+        for (player_index, player) in players.iter().enumerate().skip(1) {
+            let actual = player.output_sample_rate();
+            if actual != expected {
+                return Err(SdatPlayerGroupError::SampleRateMismatch { expected, actual });
+            }
+            let _ = player_index;
+        }
+    }
+
+    output_stereo.fill(0.0);
+    let frames = output_stereo.len() / 2;
+    for (player_index, player) in players.iter_mut().enumerate() {
+        player
+            .render_accumulate(output_stereo)
+            .map_err(|source| SdatPlayerGroupError::Player {
+                player_index,
+                source,
+            })?;
+    }
+
+    for sample in output_stereo {
+        *sample = sample.clamp(-32_768.0, 32_767.0);
+    }
+    Ok(frames)
+}
+
 fn minimum_psg_gate_frames(output_sample_rate: u32) -> u64 {
     let sample_rate = u64::from(output_sample_rate);
     let whole = sample_rate / 20;
