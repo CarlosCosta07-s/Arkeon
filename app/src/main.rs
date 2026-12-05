@@ -2,7 +2,7 @@
 //!
 //! Valida o cartucho Nintendo DS e abre as tabelas NitroFS sem carregar
 //! antecipadamente o conteúdo completo da ROM. Também oferece diagnósticos
-//! locais para listar caminhos e inspecionar um arquivo NARC sob demanda.
+//! locais para preparar a Main Arena, listar caminhos e inspecionar NARCs.
 //! A execução do jogo ainda será conectada ao runtime nativo em etapas posteriores.
 
 use std::env;
