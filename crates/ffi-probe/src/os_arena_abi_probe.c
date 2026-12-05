@@ -39,6 +39,7 @@ static int32_t probe_platinum_early_system_sequence(void)
     ArkeonSystemPrefix system = { 0 };
     SysTaskManager *managers[4] = { NULL, NULL, NULL, NULL };
     void *metadata;
+    void *stale_system_heap = NULL;
     void **root_heap_handles;
     uint8_t *root_heap_indices;
     void *root_heap_backings[4] = { NULL, NULL, NULL, NULL };
@@ -169,16 +170,20 @@ static int32_t probe_platinum_early_system_sequence(void)
     SysTaskManager_ExecuteTasks(system.mainTaskMgr);
     if (g_platinum_task_calls != 1u) return -54;
 
+    stale_system_heap = root_heap_handles[0];
+    if (stale_system_heap == NULL) return -82;
     Arkeon_UnbindSysTaskManagers();
     if (system.mainTaskMgr != NULL || system.vBlankTaskMgr != NULL
         || system.postVBlankTaskMgr != NULL || system.printTaskMgr != NULL) return -55;
-    for (i = 0; i < 4u; i++) {
-        if (root_heap_handles[i] != NULL) {
-            NNS_FndDestroyExpHeap(root_heap_handles[i]);
-            root_heap_handles[i] = NULL;
-        }
-    }
+
+    /*
+     * Arena teardown must invalidate all NNS handles before releasing their
+     * backing. A subsequent API call with a stale handle must fail without
+     * dereferencing the freed Main Arena memory.
+     */
     Arkeon_ResetHostArenas();
+    if (NNS_FndGetTotalFreeSizeForExpHeap(stale_system_heap) != 0u) return -83;
+    if (Arkeon_NnsExpHeapInvalidCallCount() != 1u) return -84;
     return 0;
 }
 
