@@ -76,6 +76,7 @@ Os controles `SdatPlayerControlState` são aplicados a novas notas e vozes ativa
 - Pausa congela clock e renderização daquela sequência.
 - Volume atualiza o ganho das vozes já iniciadas.
 - Prioridade atualiza as reservas globais existentes e as próximas.
+- Key-off marca o canal como em release; o alocador usa prioridade efetiva 1 para esse estado e o considera na disputa global.
 - `NoStop` silencia as trilhas selecionadas sem parar o sequenciamento.
 - `Release` envia key-off às vozes selecionadas e suprime novos note-ons dessas trilhas.
 - `Stop` interrompe imediatamente as vozes selecionadas e suprime novos note-ons.
