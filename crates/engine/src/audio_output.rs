@@ -12,9 +12,7 @@ use arkeon_cartridge::{
     SdatPlayerMuteMode, SdatSequencePlayer,
 };
 use arkeon_ds_services::PlatinumAudioError;
-use arkeon_ds_services::{
-    PlatinumAudioMuteMode, PlatinumAudioPlayerState, PlatinumAudioService,
-};
+use arkeon_ds_services::{PlatinumAudioMuteMode, PlatinumAudioPlayerState, PlatinumAudioService};
 
 /// Número máximo de frames processados por iteração do adaptador.
 pub const AUDIO_OUTPUT_MAX_CHUNK_FRAMES: usize = 256;
@@ -65,6 +63,8 @@ impl Error for AudioOutputError {
         match self {
             Self::OddInterleavedSampleCount(_) | Self::InvalidRenderedFrameCount { .. } => None,
             Self::Player(error) => Some(error),
+            Self::Engine(error) => Some(error),
+            Self::Service(error) => Some(error),
         }
     }
 }
