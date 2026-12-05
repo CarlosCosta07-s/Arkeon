@@ -266,6 +266,7 @@ pub struct SseqTimeline {
     events: Vec<SseqTimelineEvent>,
     command_steps: usize,
     tracks_started: u8,
+    track_mask: u16,
     duration_ticks: u64,
 }
 
@@ -311,6 +312,7 @@ impl SseqTimeline {
         let mut events = Vec::new();
         let mut command_steps = 0_usize;
         let mut tracks_started = 1_u8;
+        let mut track_mask = 1_u16;
 
         loop {
             let next_track = tracks
@@ -454,6 +456,7 @@ impl SseqTimeline {
                             tracks[track_index].as_ref().map_or(0, |parent| parent.tick);
                         tracks[child_index] = Some(TrackState::new(target as usize, start_tick));
                         tracks_started = tracks_started.saturating_add(1);
+                        track_mask |= 1_u16 << child_index;
                     }
                 }
                 SseqCommandKind::Jump { target } => {
@@ -637,6 +640,12 @@ impl SseqTimeline {
     #[must_use]
     pub const fn tracks_started(&self) -> u8 {
         self.tracks_started
+    }
+
+    /// Máscara das trilhas que a sequência iniciou, incluindo trilhas sem notas.
+    #[must_use]
+    pub const fn track_mask(&self) -> u16 {
+        self.track_mask
     }
 
     /// Maior duração observada, em ticks SSEQ.
