@@ -130,9 +130,12 @@ impl SdatTrackPool {
         if usize::from(track_no) >= SDAT_SEQUENCE_TRACK_COUNT {
             return Err(SdatTrackPoolError::InvalidTrackNumber(track_no));
         }
-        if self.tracks.iter().flatten().any(|track| {
-            track.owner_id == owner_id && track.track_no == track_no
-        }) {
+        if self
+            .tracks
+            .iter()
+            .flatten()
+            .any(|track| track.owner_id == owner_id && track.track_no == track_no)
+        {
             return Err(SdatTrackPoolError::DuplicateTrack { owner_id, track_no });
         }
         let slot = self
