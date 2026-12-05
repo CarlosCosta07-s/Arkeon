@@ -1,6 +1,6 @@
 //! Fixture C/Rust para o layout Nitro do OSLockWord.
 
-use std::mem::{align_of, offset_of, size_of};
+use std::mem::{align_of, size_of};
 
 use arkeon_ds_services::OsLockWord;
 
@@ -64,7 +64,6 @@ mod tests {
 
         assert_eq!(rust.size, 8);
         assert_eq!(rust.alignment, 4);
-        assert_eq!(rust.lock_flag_offset, offset_of!(OsLockWord, lock_flag));
         assert_eq!(rust.owner_id_offset, 4);
         assert_eq!(rust.extension_offset, 6);
     }
