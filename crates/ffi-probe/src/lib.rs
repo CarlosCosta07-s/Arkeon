@@ -100,7 +100,7 @@ pub fn c_layout() -> AbiProbeLayout {
 }
 
 #[allow(unsafe_code)]
-mod ffi {
+pub(crate) mod ffi {
     use super::{AbiProbeLayout, AbiProbeState};
 
     unsafe extern "C" {
@@ -110,6 +110,11 @@ mod ffi {
         fn arkeon_abi_probe_accumulator_offset() -> usize;
         fn arkeon_abi_probe_entry_count_offset() -> usize;
         fn arkeon_abi_probe_flags_offset() -> usize;
+        fn arkeon_os_lock_word_size() -> usize;
+        fn arkeon_os_lock_word_alignment() -> usize;
+        fn arkeon_os_lock_flag_offset() -> usize;
+        fn arkeon_os_lock_owner_id_offset() -> usize;
+        fn arkeon_os_lock_extension_offset() -> usize;
     }
 
     pub(super) fn add(state: &mut AbiProbeState, amount: u32) -> i32 {
@@ -130,6 +135,20 @@ mod ffi {
                 entry_count_offset: arkeon_abi_probe_entry_count_offset(),
                 flags_offset: arkeon_abi_probe_flags_offset(),
             }
+        }
+    }
+
+    pub(crate) fn os_lock_layout() -> [usize; 5] {
+        // SAFETY: as funções C consultam somente sizeof, _Alignof e offsetof;
+        // não recebem ponteiros nem acessam memória de sessão.
+        unsafe {
+            [
+                arkeon_os_lock_word_size(),
+                arkeon_os_lock_word_alignment(),
+                arkeon_os_lock_flag_offset(),
+                arkeon_os_lock_owner_id_offset(),
+                arkeon_os_lock_extension_offset(),
+            ]
         }
     }
 }
