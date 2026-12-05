@@ -12,6 +12,8 @@ use std::ops::Range;
 
 use crate::{
     HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE,
+    PLATINUM_SDK_TS_MAIN_RAM_END, PLATINUM_SDK_TS_MAIN_RAM_START,
+    PlatinumSdkTsMainArenaLayout,
     NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParamsError, NdsHeader,
     NdsArm9ModuleParams, NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError,
     NintendoBlzError, OverlayProcessor, PlatinumRetailMainArenaLayout, decompress_nintendo_blz,
@@ -619,6 +621,24 @@ impl<R: Read + Seek> NitroFs<R> {
     ) -> Result<PlatinumRetailMainArenaLayout, NitroFsError> {
         let module_params = self.read_arm9_module_params(maximum_arm9_size)?;
         PlatinumRetailMainArenaLayout::measure(&module_params, &self.arm9_overlays)
+            .map_err(NitroFsError::Arm9MemoryFootprint)
+    }
+
+    /// Reconstructs Platinum's SDK_4M/SDK_TS Main Arena from the selected image.
+    ///
+    /// This reads and expands the ARM9 program only as needed, uses the parsed
+    /// ARM9 module parameters and the validated ARM9 overlay table, and applies
+    /// the exact Main RAM window selected by the pinned Platinum NitroSDK build.
+    /// The returned DS addresses must never be used as host pointers.
+    pub fn measure_platinum_main_arena(
+        &mut self,
+        maximum_arm9_size: usize,
+    ) -> Result<PlatinumSdkTsMainArenaLayout, NitroFsError> {
+        let footprint = self.measure_arm9_memory_footprint(
+            PLATINUM_SDK_TS_MAIN_RAM_START..PLATINUM_SDK_TS_MAIN_RAM_END,
+            maximum_arm9_size,
+        )?;
+        PlatinumSdkTsMainArenaLayout::from_footprint(footprint)
             .map_err(NitroFsError::Arm9MemoryFootprint)
     }
 
