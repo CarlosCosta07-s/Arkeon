@@ -97,11 +97,32 @@ impl PlatinumMainArenaBudget {
         ];
         let mut task_manager_sizes = [0_usize; 4];
         let mut task_manager_offsets = [0_usize; 4];
-        let task_manager_alignment = align_of::<SysTaskManagerWire>().max(4);
-        let mut cursor = pre_size
-            .checked_add(metadata_size)
-            .and_then(|n| n.checked_add(root_heap_bytes))
+        let native_pointer_alignment = align_of::<usize>().max(4);
+        let task_manager_alignment = align_of::<SysTaskManagerWire>()
+            .max(native_pointer_alignment)
+            .max(4);
+        // OS_AllocFromMainArenaLo receives 4-byte alignments in the original
+        // Platinum callsites. The host service raises that minimum to native
+        // pointer alignment so 64-bit C headers are never misaligned.
+        let mut cursor = align_up(pre_size, native_pointer_alignment)
+            .and_then(|n| {
+                align_up(metadata_size, native_pointer_alignment)
+                    .and_then(|metadata| n.checked_add(metadata))
+            })
             .ok_or(PlatinumMainArenaBudgetError::ArithmeticOverflow)?;
+        for root_size in [
+            PLATINUM_SYSTEM_HEAP_SIZE,
+            PLATINUM_SAVE_HEAP_SIZE,
+            PLATINUM_DEBUG_HEAP_SIZE,
+            PLATINUM_APPLICATION_HEAP_SIZE,
+        ] {
+            cursor = align_up(cursor, native_pointer_alignment)
+                .and_then(|n| {
+                    align_up(root_size, native_pointer_alignment)
+                        .and_then(|root| n.checked_add(root))
+                })
+                .ok_or(PlatinumMainArenaBudgetError::ArithmeticOverflow)?;
+        }
 
         for (index, capacity) in capacities.into_iter().enumerate() {
             let required = SysTaskManager_GetRequiredSize(capacity);
