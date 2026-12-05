@@ -107,8 +107,9 @@ impl PlatinumArm9MainArenaBounds {
     /// Validates the linker-resolved SDK_MAIN_ARENA_LO and SDK Main-arena high.
     ///
     /// The high boundary is fixed by NitroSDK's HW_MAIN_MEM_MAIN_END. The low
-    /// boundary must come from the generated Platinum link map, not from an
-    /// assumed address or from the NDS header's ARM9 load address.
+    /// boundary must be resolved from final ARM9/overlay image metadata using
+    /// the generated linker's placement rules, or read from its link map; it
+    /// must not be guessed from the NDS header's ARM9 load address.
     pub fn new(low: u32, high: u32) -> Result<Self, PlatinumArm9MemoryError> {
         if high != PLATINUM_ARM9_MAIN_ARENA_HI {
             return Err(PlatinumArm9MemoryError::InvalidMainArenaHigh(high));
