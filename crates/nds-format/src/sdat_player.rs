@@ -3,8 +3,10 @@
 //! A preparação resolve todas as notas e reserva os buffers antes do callback.
 //! Durante a reprodução, os eventos são ativados no frame inicial, recebem
 //! key-off no frame final calculado pelo mapa de tempo e são somados pelo mixer.
-//! O player arbitra 16 canais físicos como o streaming player da referência;
-//! o dispositivo de áudio continua sendo um serviço separado desta camada host.
+//! Cada instância mantém um limite local de 16 slots para reprodução isolada.
+//! A arbitragem global entre vários players pertence a `SdatAudioRuntime` e
+//! ainda não está conectada ao ciclo de notas deste player. O dispositivo de
+//! áudio continua sendo um serviço separado desta camada host.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
