@@ -342,8 +342,7 @@ pub extern "C" fn OS_InitArenaEx() {
     }
 
     state.main_ex_initialized = true;
-    state.main_ex_active =
-        state.main_ex_enabled && state.manager.contains_arena(OsArenaId::MainEx);
+    state.main_ex_active = state.main_ex_enabled && state.manager.contains_arena(OsArenaId::MainEx);
 }
 
 /// Enables the MainEx arena before OS_InitArena, matching NitroSDK's API.
