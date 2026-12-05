@@ -8,9 +8,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use arkeon_cartridge::{
-    SdatArchive, SdatAudioError, SseqFrameError, SdatMetadataError, SdatPlayerError,
-    SdatRecordKind, SdatSequencePlayer, SdatError, SseqFile, SseqRunLimits,
-    SseqTimeline, SseqTimelineError, SseqFrameTimeline, SseqError,
+    SdatArchive, SdatAudioError, SdatError, SdatMetadataError, SdatPlayerError, SdatRecordKind,
+    SdatSequencePlayer, SseqError, SseqFile, SseqFrameError, SseqFrameTimeline, SseqRunLimits,
+    SseqTimeline, SseqTimelineError,
 };
 
 use crate::audio_output::AudioOutputSession;
@@ -160,9 +160,7 @@ pub fn prepare_sdat_sequence<'a>(
         .ok_or(AudioSequencePreparationError::MissingSequenceEntry { sequence_index })?;
     let file_id = sequence_info
         .file_id()
-        .ok_or(AudioSequencePreparationError::MissingSequenceFileId {
-            sequence_index,
-        })?;
+        .ok_or(AudioSequencePreparationError::MissingSequenceFileId { sequence_index })?;
     let sequence_bytes = archive.file(usize::from(file_id)).ok_or(
         AudioSequencePreparationError::MissingSequenceResource {
             sequence_index,
