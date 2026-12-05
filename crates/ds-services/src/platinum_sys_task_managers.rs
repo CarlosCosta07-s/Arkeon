@@ -9,12 +9,10 @@ use std::fmt::{self, Display, Formatter};
 use std::mem::align_of;
 use std::ptr;
 
-use crate::os_arena::{
-    OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaMemory,
-};
+use crate::os_arena::{OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaMemory};
 use crate::sys_task::{
-    PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY,
-    PLATINUM_PRINT_TASK_CAPACITY, PLATINUM_VBLANK_TASK_CAPACITY,
+    PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY, PLATINUM_PRINT_TASK_CAPACITY,
+    PLATINUM_VBLANK_TASK_CAPACITY,
 };
 use crate::sys_task_ffi::{
     SysTaskManager_AddTask, SysTaskManager_ExecuteTasks, SysTaskManager_GetRequiredSize,
@@ -230,10 +228,7 @@ impl PlatinumTaskManagerArena {
 
     /// Releases the four blocks in reverse LIFO order after the caller has
     /// stopped task execution and unbound all global C wrappers.
-    pub fn release(
-        self,
-        arena: &mut OsArenaManager,
-    ) -> Result<(), PlatinumTaskManagerArenaError> {
+    pub fn release(self, arena: &mut OsArenaManager) -> Result<(), PlatinumTaskManagerArenaError> {
         let Self {
             allocations,
             views,
@@ -263,9 +258,7 @@ fn rollback(
 mod tests {
     use super::{PlatinumTaskManagerArena, PlatinumTaskManagerKind};
     use crate::os_arena::{OsArenaId, OsArenaManager};
-    use crate::sys_task_ffi::{
-        SysTaskManager_AddTask, SysTaskManager_ExecuteTasks, SysTaskWire,
-    };
+    use crate::sys_task_ffi::{SysTaskManager_AddTask, SysTaskManager_ExecuteTasks, SysTaskWire};
     use std::ffi::c_void;
     use std::ptr;
 
@@ -292,16 +285,24 @@ mod tests {
         );
 
         for pointer in pointers {
-            let task = unsafe {
-                SysTaskManager_AddTask(pointer, Some(no_op_task), ptr::null_mut(), 1)
-            };
+            let task =
+                unsafe { SysTaskManager_AddTask(pointer, Some(no_op_task), ptr::null_mut(), 1) };
             assert!(!task.is_null());
             unsafe { SysTaskManager_ExecuteTasks(pointer) };
         }
 
         managers.release(&mut arenas).expect("libera reservas");
-        assert_eq!(arenas.stats(OsArenaId::Main).unwrap().free_bytes(), initial_free);
-        assert_eq!(arenas.stats(OsArenaId::Main).unwrap().low_allocation_count(), 0);
+        assert_eq!(
+            arenas.stats(OsArenaId::Main).unwrap().free_bytes(),
+            initial_free
+        );
+        assert_eq!(
+            arenas
+                .stats(OsArenaId::Main)
+                .unwrap()
+                .low_allocation_count(),
+            0
+        );
     }
 
     #[test]
