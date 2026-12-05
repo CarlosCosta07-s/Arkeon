@@ -69,7 +69,7 @@ Limites conhecidos: Tie, portamento, modulação e sweep ainda não estão execu
 - Implementar players, trilhas e estado compartilhado de variáveis com ciclo de vida explícito.
 - Executar os comandos SSEQ requeridos por Platinum, incluindo Tie, portamento, pitch bend, sweep e LFO quando confirmados pelo contrato.
 - Resolver bancos MIDI não zero pelo índice correto de INFO BANK; não assumir equivalência entre banco MIDI e índice SDAT.
-- Implementar arbitragem global dos 16 canais entre players, prioridades, canais liberados e notas descartadas.
+- Validar a arbitragem global dos 16 canais entre players, prioridades, canais em release (prioridade efetiva 1) e notas descartadas contra o SDK efetivo de Platinum.
 - Validar SSAR/STRM somente se o inventário de Platinum confirmar seu uso; não anunciar suporte antes dos testes.
 
 **Critério de saída:** sequências iniciadas pelas chamadas reais do jogo produzem eventos corretos e compartilham os canais como o driver espera.
@@ -104,7 +104,7 @@ O engine gerenciado agora executa esse ciclo automaticamente: cada instância re
 
 O `SdatAudioEngine` mantém 32 slots de sequência e um único `SdatAudioRuntime`. A identidade do owner é monotônica e independente de `sequence_id` e `player_no`, permitindo reiniciar o mesmo índice sem reutilizar a propriedade anterior.
 
-A renderização é segmentada no próximo evento de qualquer sequência ativa. Todos os note-ons do mesmo segmento são arbitrados antes de a mistura do segmento ocorrer. Em caso de roubo, o engine encontra a instância anterior e interrompe a voz por handle no mixer correto. A máscara de canais do player limita tanto a alocação livre quanto os candidatos a roubo.
+A renderização é segmentada no próximo evento de qualquer sequência ativa. O engine processa os key-offs de todas as sequências antes dos note-ons do mesmo frame. Um canal em release recebe prioridade efetiva 1 para reutilização. Em caso de roubo, o engine encontra a instância anterior e interrompe a voz por handle no mixer correto. A máscara de canais do player limita tanto a alocação livre quanto os candidatos a roubo.
 
 `SdatPlayerControlState` é aplicado ao player e às vozes existentes. Pausa congela o clock e o mixer; volume recalcula o ganho das vozes ativas; prioridade atualiza reservas globais; NoStop silencia sem interromper; Release envia key-off e impede novos note-ons selecionados; Stop remove imediatamente as vozes selecionadas. O adaptador `AudioEngineOutputSession::sync_player_controls` importa o estado atual de `PlatinumAudioService`.
 
