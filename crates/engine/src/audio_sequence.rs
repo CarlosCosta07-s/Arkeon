@@ -88,7 +88,9 @@ impl Display for AudioSequencePreparationError {
                 "falha ao resolver instrumentos/amostras: {error}"
             ),
             Self::Player(error) => write!(formatter, "falha ao preparar player: {error}"),
-            Self::Engine(error) => write!(formatter, "falha ao registrar sequência no engine: {error}"),
+            Self::Engine(error) => {
+                write!(formatter, "falha ao registrar sequência no engine: {error}")
+            }
             Self::SequenceIndexOutOfRange(index) => {
                 write!(formatter, "índice INFO SEQ fora de 0..=65535: {index}")
             }
@@ -107,7 +109,8 @@ impl Error for AudioSequencePreparationError {
             Self::Resolve(error) => Some(error),
             Self::Player(error) => Some(error),
             Self::Engine(error) => Some(error),
-            Self::ZeroOutputSampleRate | Self::SequenceIndexOutOfRange(_)
+            Self::ZeroOutputSampleRate
+            | Self::SequenceIndexOutOfRange(_)
             | Self::MissingSequenceEntry { .. }
             | Self::MissingSequenceFileId { .. }
             | Self::MissingSequenceResource { .. } => None,
