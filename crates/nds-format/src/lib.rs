@@ -28,11 +28,11 @@ mod sdat_group;
 mod sdat_metadata;
 mod sdat_mixer;
 mod sdat_player;
+mod sdat_track_pool;
 mod sdat_voice;
 mod sseq;
 mod sseq_frames;
 mod sseq_timeline;
-mod sdat_track_pool;
 mod sseq_variables;
 mod swar;
 mod swav;
@@ -104,13 +104,13 @@ pub use sseq::{
     SseqFile, SseqOperandSource, SseqParameter, SseqVariableOperation,
 };
 pub use sseq_frames::{SseqFrameError, SseqFrameEvent, SseqFrameTimeline};
-pub use sseq_timeline::{
-    SSEQ_TRACK_COUNT, SseqAdsrOverrides, SseqRunLimits, SseqTimeline, SseqTimelineError,
-    SseqTimelineEvent,
-};
 pub use sdat_track_pool::{
     SDAT_SEQUENCE_TRACK_COUNT, SDAT_SHARED_TRACK_COUNT, SdatTrackHandle, SdatTrackPool,
     SdatTrackPoolError,
+};
+pub use sseq_timeline::{
+    SSEQ_TRACK_COUNT, SseqAdsrOverrides, SseqRunLimits, SseqTimeline, SseqTimelineError,
+    SseqTimelineEvent,
 };
 pub use sseq_variables::{SSEQ_FIRST_GLOBAL_VARIABLE, SSEQ_VARIABLE_COUNT, SseqVariables};
 pub use swar::{MAX_SWAR_SAMPLES, SwarArchive, SwarError, SwarSampleEntry};
