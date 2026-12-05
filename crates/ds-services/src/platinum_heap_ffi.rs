@@ -49,7 +49,7 @@ fn lock_heap_info() -> MutexGuard<'static, Option<HeapInfo>> {
 }
 
 fn record_heap_error() {
-    let _ = HEAP_ERRORS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+    let _ = HEAP_ERRORS.try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
         Some(value.saturating_add(1))
     });
 }
@@ -306,6 +306,12 @@ pub extern "C" fn Arkeon_PlatinumHeapErrorCount() -> u64 {
 }
 
 /// Returns a current logical heap handle for C/Rust integration tests.
+///
+/// # Safety
+///
+/// The returned handle is borrowed from the active host arena. It must not be
+/// dereferenced after arena teardown or after the corresponding child heap is
+/// destroyed. The caller must not retain it across an arena reset.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_PlatinumHeapHandle(heap_id: u32) -> *mut c_void {
