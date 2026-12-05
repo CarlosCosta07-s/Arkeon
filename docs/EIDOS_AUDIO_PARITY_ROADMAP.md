@@ -1,0 +1,86 @@
+# Eidos → Arkeon: matriz de paridade do áudio
+
+Esta matriz fixa o comportamento-alvo do subsistema de áudio do Arkeon. Eidos é
+referência de comportamento e validação, nunca fonte de código, assets,
+fixtures, tabelas ou estruturas copiadas. O código do Arkeon permanece Rust e
+deve refletir os callsites e os dados de Pokémon Platinum, não pressupostos
+específicos de Pokémon Black.
+
+## Estado observado na revisão
+
+Repositório Arkeon: `main`, revisão `4864bb931585d4eebe9b07a20e34fb8beffa1fb7c1ad3ddcb4365b8aa4d48352`.
+
+A implementação existente já contém:
+
+- Leitura SDAT zero-copy e acesso a INFO, FAT e FILE.
+- Decodificação SSEQ e execução determinística de trilhas, OpenTrack,
+  Jump, Call/Return, loops, variáveis, comparações e prefixos A0/A1/A2.
+- Resolução de SBNK, seleção de instrumentos e regiões, SWAR e SWAV.
+- Decodificação de amostras PCM8, PCM16 e IMA-ADPCM.
+- Fontes de voz PCM e geradores PSG, envelopes host e mixagem estéreo.
+- Player headless com 16 slots físicos locais à sequência.
+- Preparação SDAT → SSEQ → instrumentos/amostras → player e adaptador PCM
+  float em blocos limitados, sem I/O ou alocação no callback.
+
+Essas capacidades não significam que o áudio já esteja integrado ao jogo:
+o preparador ainda não é acionado pelos callsites reais de Platinum e não
+existe uma saída de dispositivo comprovadamente audível.
+
+## Matriz de paridade funcional
+
+| Área | Comportamento-alvo observado no Eidos | Estado do Arkeon | Próxima entrega |
+|---|---|---|---|
+| SDAT | INFO/FAT/FILE e tabelas SEQ/BANK/WAVEARC/PLAYER | Parcialmente implementado | Cobrir todos os registros usados por Platinum e erros de carregamento |
+| SSEQ | Interpretador por trilha, relógios independentes, comandos e fluxo | Base implementada | Tie, pitch bend, portamento, LFO/modulação, sweep e semântica completa |
+| Bancos | Instrumentos single, keysplit e drumset; regiões por tecla | Parsers e resolução existentes | Testes de todos os tipos e seleção de banco/programa |
+| Amostras | PCM8, PCM16, IMA-ADPCM, loop e taxa nativa | Decodificação existente | Testes de fronteira, loop e continuidade de render |
+| Vozes | PCM e geradores PSG, estado independente por voz | Implementado no host | Compatibilidade fina dos parâmetros e estado de canal |
+| Envelopes | Attack, decay, sustain, release e key-off | Envelope host parcial | Converter taxas Nitro conforme evidência de Platinum |
+| Mixer | 16 canais globais, prioridade e roubo de canal entre players | 16 slots por player/seq | Alocador global compartilhado entre todos os players |
+| Controles | Volume, expression, pan, pitch, mute e master | Alguns parâmetros preservados; aplicação incompleta | Estado de player/trilha e atualização em notas já ativas |
+| Efeitos | Sequências de efeitos e arquivos SSAR quando usados pelo jogo | Não demonstrado ponta a ponta | Inventariar callsites Platinum e implementar apenas formatos requeridos |
+| Streaming | Buffer circular, refill temporizado e controle de canal | Não demonstrado | Confirmar se Platinum usa STRM; então implementar fluxo correspondente |
+| Driver do jogo | Chamadas SDK de áudio, estado, callbacks e ciclo de vida | Ausente | ABI/dispatcher host compatível com callsites reais |
+| Saída host | Callback em tempo real, dispositivos e recuperação | Adaptador float headless | Adaptadores Windows, Linux e Android; underrun/retomada |
+| Diagnóstico | Estado de players, trilhas, vozes e falhas | Erros de preparação e contagem de canais | Telemetria de runtime e ferramentas de inspeção |
+
+## Regras de implementação
+
+1. Não substituir o interpretador atual por uma sequência linear de eventos.
+2. Preservar o estado por trilha: relógio, programa, volume, expression,
+   pan, transposição, variáveis, condição e pilhas de fluxo.
+3. Resolver o banco selecionado e a região do instrumento antes de criar
+   cada voz; nunca tratar um banco MIDI não zero como índice INFO BANK sem
+   confirmar a regra de mapeamento.
+4. Separar player, trilha, voz e canal físico. O limite de 16 canais pertence
+   ao alocador global, não a cada player isoladamente.
+5. Toda voz precisa manter estado suficiente para que renderizar em blocos
+   pequenos seja equivalente a renderizar o mesmo intervalo em um único bloco.
+6. O callback de áudio não pode abrir arquivos, parsear SDAT, alocar, bloquear
+   em mutex ou executar trabalho de carregamento.
+7. Toda semântica ainda incerta deve ser marcada como não implementada ou
+   aproximada, com testes e fonte de evidência. Não alegar paridade integral
+   baseada somente em parser ou build.
+8. Fixtures automatizadas são sintéticas. Conteúdo extraído de jogos não entra
+   no repositório, CI, releases, issues ou artefatos.
+
+## Ordem de trabalho
+
+1. Auditar os callsites reais de Platinum e produzir a lista fechada de APIs
+   SND/NNS necessárias.
+2. Implementar o dispatcher e o estado global de players/trilhas.
+3. Promover a arbitragem dos 16 canais para um alocador global com prioridades,
+   release e roubo de canal.
+4. Completar os comandos SSEQ exigidos pelos callsites e dados do jogo.
+5. Completar SSAR/STRM somente se o inventário confirmar seu uso.
+6. Integrar o callback e os adaptadores de dispositivo por plataforma.
+7. Validar música, efeitos, cries, pausa, transições, encerramento e retomada
+   em uma sessão real de Platinum.
+
+## Referência externa
+
+- Eidos, documentação de áudio: https://github.com/Project-Holon/eidos/blob/main/docs/audio.md
+- Eidos, levantamento dos limites de som: https://github.com/Project-Holon/eidos/blob/main/docs/research/limits/sound.md
+
+A referência é consultada para comportamento e arquitetura. Nenhum código ou
+asset desses caminhos pode ser copiado para o Arkeon.
