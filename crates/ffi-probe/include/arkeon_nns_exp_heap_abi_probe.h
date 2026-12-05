@@ -45,7 +45,24 @@ typedef struct ArkeonNnsExpMemBlockHead {
     void *next;
 } ArkeonNnsExpMemBlockHead;
 
-/* C layout indices 0..20 are compared with Rust repr(C) structures. */
+typedef struct ArkeonNnsFndAllocator ArkeonNnsFndAllocator;
+typedef void *(*ArkeonNnsFndAllocatorAllocFn)(ArkeonNnsFndAllocator *allocator, uint32_t size);
+typedef void (*ArkeonNnsFndAllocatorFreeFn)(ArkeonNnsFndAllocator *allocator, void *memory);
+
+typedef struct ArkeonNnsFndAllocatorFunc {
+    ArkeonNnsFndAllocatorAllocFn alloc;
+    ArkeonNnsFndAllocatorFreeFn free;
+} ArkeonNnsFndAllocatorFunc;
+
+struct ArkeonNnsFndAllocator {
+    const ArkeonNnsFndAllocatorFunc *funcs;
+    void *heap;
+    uint32_t heapParam1;
+    uint32_t heapParam2;
+};
+
+
+/* C layout indices 0..30 are compared with Rust repr(C) structures. */
 int32_t arkeon_nns_exp_heap_c_layout_probe(void);
 
 /* Arkeon's original host implementation of the Platinum-used NNS API surface. */
@@ -67,5 +84,8 @@ void *NNS_FndFindContainHeap(const void *memBlock);
 int32_t NNS_FndCheckExpHeap(void *heap, uint32_t optFlag);
 int32_t NNS_FndCheckForMBlockExpHeap(const void *memBlock, void *heap, uint32_t optFlag);
 uint64_t Arkeon_NnsExpHeapInvalidCallCount(void);
+void NNS_FndInitAllocatorForExpHeap(ArkeonNnsFndAllocator *allocator, void *heap, int alignment);
+void *NNS_FndAllocFromAllocator(ArkeonNnsFndAllocator *allocator, uint32_t size);
+void NNS_FndFreeToAllocator(ArkeonNnsFndAllocator *allocator, void *memory);
 
 #endif
