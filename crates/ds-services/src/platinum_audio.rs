@@ -12,7 +12,7 @@ pub const PLATINUM_AUDIO_HANDLE_CAPACITY: usize = 32;
 
 /// Identificador estável de um handle de sequência.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PlatinumAudioHandle(usize);
+pub struct PlatinumAudioHandle(usize, u64);
 
 impl PlatinumAudioHandle {
     /// Índice do handle dentro da tabela fixa.
@@ -50,8 +50,8 @@ pub enum PlatinumAudioError {
     InvalidHandle,
     /// O identificador de sequência não é válido para o serviço.
     InvalidSequenceId,
-    /// O player solicitado não existe na configuração atual.
-    InvalidPlayer,
+    /// A geração do handle excedeu o limite representável.
+    HandleGenerationExhausted,
 }
 
 impl Display for PlatinumAudioError {
@@ -63,7 +63,7 @@ impl Display for PlatinumAudioError {
             Self::HandleCapacityExhausted => "capacidade de handles de áudio esgotada",
             Self::InvalidHandle => "handle de áudio inválido ou liberado",
             Self::InvalidSequenceId => "identificador de sequência inválido",
-            Self::InvalidPlayer => "player de sequência inválido",
+            Self::HandleGenerationExhausted => "geração do handle de áudio esgotada",
         })
     }
 }
@@ -81,6 +81,7 @@ pub struct PlatinumAudioService {
     archive_ready: bool,
     main_ticks: u64,
     handles: [Option<PlatinumAudioSequence>; PLATINUM_AUDIO_HANDLE_CAPACITY],
+    generations: [u64; PLATINUM_AUDIO_HANDLE_CAPACITY],
 }
 
 impl Default for PlatinumAudioService {
@@ -99,6 +100,7 @@ impl PlatinumAudioService {
             archive_ready: false,
             main_ticks: 0,
             handles: [None; PLATINUM_AUDIO_HANDLE_CAPACITY],
+            generations: [0; PLATINUM_AUDIO_HANDLE_CAPACITY],
         }
     }
 
@@ -142,20 +144,6 @@ impl PlatinumAudioService {
         Ok(self.main_ticks)
     }
 
-    /// Inicializa/reinicializa um handle persistente do jogo.
-    pub fn initialize_handle(
-        &mut self,
-        handle: PlatinumAudioHandle,
-    ) -> Result<(), PlatinumAudioError> {
-        self.require_archive()?;
-        let slot = self
-            .handles
-            .get_mut(handle.0)
-            .ok_or(PlatinumAudioError::InvalidHandle)?;
-        *slot = None;
-        Ok(())
-    }
-
     /// Reserva o primeiro slot livre para uma sequência.
     pub fn start_sequence(
         &mut self,
@@ -172,13 +160,17 @@ impl PlatinumAudioService {
             .iter_mut()
             .position(Option::is_none)
             .ok_or(PlatinumAudioError::HandleCapacityExhausted)?;
+        let generation = self.generations[slot]
+            .checked_add(1)
+            .ok_or(PlatinumAudioError::HandleGenerationExhausted)?;
+        self.generations[slot] = generation;
         self.handles[slot] = Some(PlatinumAudioSequence {
             sequence_id,
             player_no,
             track_mask,
             pan: 0,
         });
-        Ok(PlatinumAudioHandle(slot))
+        Ok(PlatinumAudioHandle(slot, generation))
     }
 
     /// Para a sequência associada ao handle sem liberar o handle lógico.
@@ -190,7 +182,7 @@ impl PlatinumAudioService {
             .handles
             .get_mut(handle.0)
             .ok_or(PlatinumAudioError::InvalidHandle)?;
-        if slot.is_none() {
+        if self.generations[handle.0] != handle.1 || slot.is_none() {
             return Err(PlatinumAudioError::InvalidHandle);
         }
         *slot = None;
@@ -203,6 +195,9 @@ impl PlatinumAudioService {
         handle: PlatinumAudioHandle,
         pan: i8,
     ) -> Result<(), PlatinumAudioError> {
+        if self.generations.get(handle.0).copied() != Some(handle.1) {
+            return Err(PlatinumAudioError::InvalidHandle);
+        }
         let sequence = self
             .handles
             .get_mut(handle.0)
@@ -224,6 +219,9 @@ impl PlatinumAudioService {
         &self,
         handle: PlatinumAudioHandle,
     ) -> Option<PlatinumAudioSequence> {
+        if self.generations.get(handle.0).copied() != Some(handle.1) {
+            return None;
+        }
         self.handles.get(handle.0).copied().flatten()
     }
 
@@ -305,6 +303,13 @@ mod tests {
         assert_eq!(service.active_sequence_count(), 0);
         assert_eq!(
             service.set_sequence_pan(handle, 0),
+            Err(PlatinumAudioError::InvalidHandle)
+        );
+        let replacement = service.start_sequence(43, 2, 0x00ff).unwrap();
+        assert_eq!(replacement.index(), handle.index());
+        assert!(service.sequence(handle).is_none());
+        assert_eq!(
+            service.stop_sequence(handle),
             Err(PlatinumAudioError::InvalidHandle)
         );
     }
