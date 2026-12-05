@@ -436,6 +436,33 @@ mod tests {
     }
 
     #[test]
+    fn releasing_channel_gets_effective_priority_one_for_stealing() {
+        let mut allocator = DsAudioChannelAllocator::new();
+        let mut handles = Vec::new();
+        for owner in 0..DS_AUDIO_CHANNEL_COUNT as u64 {
+            handles.push(
+                handle(
+                    allocator
+                        .allocate(request(owner, if owner == 0 { 10 } else { 2 }))
+                        .unwrap(),
+                ),
+            );
+        }
+
+        assert!(allocator.mark_releasing(handles[0]));
+        assert_eq!(allocator.is_releasing(handles[0]), Some(true));
+        let result = allocator.allocate(request(99, 3)).unwrap();
+        assert!(matches!(
+            result,
+            DsAudioChannelAllocation::Stolen {
+                previous_owner_id: 0,
+                ..
+            }
+        ));
+        assert_eq!(allocator.is_releasing(handles[0]), None);
+    }
+
+    #[test]
     fn allocation_respects_allowed_channel_mask_for_free_and_stolen_slots() {
         let mut allocator = DsAudioChannelAllocator::new();
         let first = handle(
