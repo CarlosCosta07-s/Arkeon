@@ -595,3 +595,12 @@ O novo estado Rust é uma implementação host original das transições, não u
 4. Só então expor a ABI C de locks e inserir `OS_InitLock` no segundo estágio de `OS_Init`.
 
 Até esses passos passarem com o backing real, a sequência original permanece bloqueada depois de `PXI_Init`; não há `OS_Init` parcial que retorne sucesso.
+
+
+### Gate adicional: operações MI obrigatórias na metade ARM9
+
+A máquina `OsArm9LockInit` agora recebe uma implementação explícita de `OsInitLockHardware`. Essa interface exige as duas operações na ordem NitroSDK — transferência do bus de cartão ao ARM7 e depois do bus do cartucho ao ARM7 — após inicializar as máscaras/limpar os cinco locks compartilhados e antes de liberar o lock temporário `0x7E`.
+
+Cada operação retorna sucesso ou erro. A máquina tem fases separadas para as duas transferências; se uma falhar, o passo retorna erro e mantém o lock temporário adquirido. Ao retomar, continua na operação que falhou e não repete uma transferência anterior já concluída. A fixture verifica essa recuperação.
+
+**Ainda não existe uma implementação concreta do adapter host** que acesse os registradores/call sites MI correspondentes no mapeamento guest. Portanto, a interface impede que a máquina avance sem um adapter, mas não prova que a transferência de hardware já acontece. Até o runtime fornecer esse adapter e chamar os passos pelo run-token real, nenhuma ABI pública `OS_InitLock` deve ser ligada ao `OS_Init`.
