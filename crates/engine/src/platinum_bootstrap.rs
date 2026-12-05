@@ -1,0 +1,169 @@
+//! Preparação da Main Arena do host a partir da imagem local de Pokémon Platinum.
+//!
+//! Esta etapa configura somente o backing hospedeiro antes de OS_Init. Ela não
+//! executa OS_Init, InitSystem, NitroMain nem qualquer rotina de gameplay.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::io::{Read, Seek};
+
+use arkeon_cartridge::{NitroFs, NitroFsError, PlatinumSdkTsMainArenaLayout};
+use arkeon_ds_services::{
+    PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT, PlatinumArm9MainArenaBounds,
+    PlatinumArm9MemoryError,
+};
+use arkeon_ds_services::os_arena_ffi::{
+    Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity,
+    Arkeon_HostArenaIsConfigured, Arkeon_HostArenaIsInitialized,
+};
+
+/// Falhas ao preparar o backing host da Main Arena de Platinum.
+#[derive(Debug)]
+pub enum PlatinumMainArenaPreparationError {
+    /// A imagem ARM9 ou a tabela de overlays não pôde ser interpretada.
+    NitroFs(NitroFsError),
+    /// O low/high derivado não satisfaz o mapa NitroSDK ou o orçamento de boot.
+    Memory(PlatinumArm9MemoryError),
+    /// O alinhamento físico solicitado não atende ao NitroSDK/ABI host.
+    InvalidHostAlignment(u32),
+    /// OS_InitArena já foi executado; o backing não pode ser substituído.
+    ArenaAlreadyInitialized,
+    /// A API host recusou a configuração derivada da imagem.
+    HostConfigurationRejected,
+    /// A capacidade configurada não corresponde ao intervalo validado.
+    HostCapacityMismatch {
+        /// Capacidade derivada do mapa ARM9 de Platinum.
+        expected: u32,
+        /// Capacidade efetivamente reportada pelo serviço host.
+        actual: u32,
+    },
+}
+
+impl Display for PlatinumMainArenaPreparationError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NitroFs(error) => write!(formatter, "imagem Platinum: {error}"),
+            Self::Memory(error) => write!(formatter, "Main Arena Platinum: {error}"),
+            Self::InvalidHostAlignment(alignment) => write!(
+                formatter,
+                "alinhamento host {alignment} inválido; use potência de dois e no mínimo {PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT}"
+            ),
+            Self::ArenaAlreadyInitialized => {
+                formatter.write_str("OS_InitArena já foi executado; a arena não pode ser reconfigurada")
+            }
+            Self::HostConfigurationRejected => {
+                formatter.write_str("o serviço host recusou a configuração da Main Arena")
+            }
+            Self::HostCapacityMismatch { expected, actual } => write!(
+                formatter,
+                "capacidade host {actual:#x} diverge da capacidade Platinum validada {expected:#x}"
+            ),
+        }
+    }
+}
+
+impl Error for PlatinumMainArenaPreparationError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::NitroFs(error) => Some(error),
+            Self::Memory(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<NitroFsError> for PlatinumMainArenaPreparationError {
+    fn from(value: NitroFsError) -> Self {
+        Self::NitroFs(value)
+    }
+}
+
+impl From<PlatinumArm9MemoryError> for PlatinumMainArenaPreparationError {
+    fn from(value: PlatinumArm9MemoryError) -> Self {
+        Self::Memory(value)
+    }
+}
+
+/// Relatório da configuração host, mantendo os endereços DS separados dos ponteiros host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatinumMainArenaPreparation {
+    layout: PlatinumSdkTsMainArenaLayout,
+    minimum_known_boot_bytes: usize,
+    host_base_alignment: u32,
+}
+
+impl PlatinumMainArenaPreparation {
+    /// Layout DS reconstruído do ARM9 e dos overlays da imagem.
+    #[must_use]
+    pub const fn layout(&self) -> &PlatinumSdkTsMainArenaLayout {
+        &self.layout
+    }
+
+    /// Orçamento mínimo conhecido de InitSystem, incluindo o pior preSize (256).
+    #[must_use]
+    pub const fn minimum_known_boot_bytes(&self) -> usize {
+        self.minimum_known_boot_bytes
+    }
+
+    /// Alinhamento físico solicitado ao alocador host.
+    #[must_use]
+    pub const fn host_base_alignment(&self) -> u32 {
+        self.host_base_alignment
+    }
+}
+
+/// Mede o layout retail de Platinum e configura o backing host antes de OS_Init.
+///
+/// O low vem dos module params e overlays ARM9 da imagem final; o high vem do
+/// perfil SDK_4M/SDK_TS fixado pelo build de Platinum. A função valida ainda o
+/// orçamento conhecido de InitSystem para o pior preSize possível (256 bytes).
+///
+/// Esta função **não chama OS_InitArena nem OS_Init**. A chamada original de
+/// OS_Init deverá fazê-lo, na ordem NitroSDK, depois que o loader preparar o
+/// backing. Os endereços retornados são endereços DS e nunca são ponteiros host.
+pub fn prepare_platinum_main_arena<R: Read + Seek>(
+    filesystem: &mut NitroFs<R>,
+    maximum_arm9_size: usize,
+    host_base_alignment: u32,
+) -> Result<PlatinumMainArenaPreparation, PlatinumMainArenaPreparationError> {
+    if host_base_alignment < PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT
+        || !host_base_alignment.is_power_of_two()
+    {
+        return Err(PlatinumMainArenaPreparationError::InvalidHostAlignment(
+            host_base_alignment,
+        ));
+    }
+    if Arkeon_HostArenaIsInitialized() != 0 {
+        return Err(PlatinumMainArenaPreparationError::ArenaAlreadyInitialized);
+    }
+
+    let layout = filesystem.measure_platinum_main_arena(maximum_arm9_size)?;
+    let bounds = PlatinumArm9MainArenaBounds::new(layout.linker_low(), layout.arena_high())?;
+    let budget = bounds.validate_known_bootstrap(256)?;
+
+    if Arkeon_ConfigurePlatinumMainArena(
+        bounds.low(),
+        bounds.high(),
+        host_base_alignment,
+    ) != 1
+    {
+        return Err(PlatinumMainArenaPreparationError::HostConfigurationRejected);
+    }
+
+    if Arkeon_HostArenaIsConfigured(0) != 1 {
+        return Err(PlatinumMainArenaPreparationError::HostConfigurationRejected);
+    }
+    let actual_capacity = Arkeon_HostArenaCapacity(0);
+    if actual_capacity != bounds.capacity() {
+        return Err(PlatinumMainArenaPreparationError::HostCapacityMismatch {
+            expected: bounds.capacity(),
+            actual: actual_capacity,
+        });
+    }
+
+    Ok(PlatinumMainArenaPreparation {
+        layout,
+        minimum_known_boot_bytes: budget.minimum_known_bytes(),
+        host_base_alignment,
+    })
+}
