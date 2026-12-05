@@ -14,10 +14,7 @@ use crate::sys_task::{
     PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY, PLATINUM_PRINT_TASK_CAPACITY,
     PLATINUM_VBLANK_TASK_CAPACITY,
 };
-use crate::sys_task_ffi::{
-    SysTaskManager_AddTask, SysTaskManager_ExecuteTasks, SysTaskManager_GetRequiredSize,
-    SysTaskManager_Init, SysTaskManagerWire,
-};
+use crate::sys_task_ffi::{SysTaskManager_GetRequiredSize, SysTaskManager_Init, SysTaskManagerWire};
 
 /// Identifies one of Platinum's four global task managers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,7 +225,14 @@ impl PlatinumTaskManagerArena {
 
     /// Releases the four blocks in reverse LIFO order after the caller has
     /// stopped task execution and unbound all global C wrappers.
-    pub fn release(self, arena: &mut OsArenaManager) -> Result<(), PlatinumTaskManagerArenaError> {
+    ///
+    /// # Safety
+    ///
+    /// The caller must guarantee that no C callback, task pointer, host thread,
+    /// or global SysTask wrapper can access these managers after this call.
+    /// If Arkeon_BindSysTaskManagers was used, Arkeon_UnbindSysTaskManagers
+    /// must have completed and the game execution stream must be quiescent.
+    pub unsafe fn release(self, arena: &mut OsArenaManager) -> Result<(), PlatinumTaskManagerArenaError> {
         let Self {
             allocations,
             views,
@@ -258,7 +262,9 @@ fn rollback(
 mod tests {
     use super::{PlatinumTaskManagerArena, PlatinumTaskManagerKind};
     use crate::os_arena::{OsArenaId, OsArenaManager};
-    use crate::sys_task_ffi::{SysTaskManager_AddTask, SysTaskManager_ExecuteTasks, SysTaskWire};
+    use crate::sys_task_ffi::{
+        SysTaskManager_AddTask, SysTaskManager_ExecuteTasks, SysTaskWire,
+    };
     use std::ffi::c_void;
     use std::ptr;
 
@@ -291,7 +297,7 @@ mod tests {
             unsafe { SysTaskManager_ExecuteTasks(pointer) };
         }
 
-        managers.release(&mut arenas).expect("libera reservas");
+        unsafe { managers.release(&mut arenas) }.expect("libera reservas");
         assert_eq!(
             arenas.stats(OsArenaId::Main).unwrap().free_bytes(),
             initial_free
