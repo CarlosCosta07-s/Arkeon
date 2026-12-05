@@ -7,9 +7,7 @@
 
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
 
-use crate::os_lock::{
-    OsLockError, OsLockIdPool, OsLockProcessor, OsLockWord,
-};
+use crate::os_lock::{OsLockError, OsLockIdPool, OsLockProcessor, OsLockWord};
 
 /// Base of the Nintendo DS main memory physical window.
 pub const HW_MAIN_MEM_BASE: u32 = 0x0200_0000;
@@ -181,10 +179,7 @@ impl OsSystemWork {
 
     /// Allocates one ARM9 dynamic lock ID directly from shared SystemWork memory.
     pub fn get_main_lock_id(&self) -> Result<u16, OsLockError> {
-        OsLockIdPool::get_lock_id_from_masks(
-            OsLockProcessor::Arm9,
-            &self.lock_id_flags_mainp,
-        )
+        OsLockIdPool::get_lock_id_from_masks(OsLockProcessor::Arm9, &self.lock_id_flags_mainp)
     }
 
     /// Returns one ARM9 dynamic lock ID to shared SystemWork memory.
@@ -198,10 +193,7 @@ impl OsSystemWork {
 
     /// Allocates one ARM7 dynamic lock ID directly from shared SystemWork memory.
     pub fn get_sub_lock_id(&self) -> Result<u16, OsLockError> {
-        OsLockIdPool::get_lock_id_from_masks(
-            OsLockProcessor::Arm7,
-            &self.lock_id_flags_subp,
-        )
+        OsLockIdPool::get_lock_id_from_masks(OsLockProcessor::Arm7, &self.lock_id_flags_subp)
     }
 
     /// Returns one ARM7 dynamic lock ID to shared SystemWork memory.
