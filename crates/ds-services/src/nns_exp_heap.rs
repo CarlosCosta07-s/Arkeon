@@ -1,13 +1,13 @@
 //! Native-layout NNS Foundation ExpHeap compatibility for Platinum.
- //!
- //! Heap handles point into the caller-owned backing region. The common heap
- //! header, ExpHeap header, and memory-block headers are stored in that region
- //! with C-compatible pointer fields; host bookkeeping is used only to validate
- //! handles before dereferencing caller-owned memory.
- //!
- //! This is an original Arkeon implementation of the Platinum-used ExpHeap
- //! surface, not a copy of NitroSystem source and not a claim of full NNS API
- //! compatibility.
+//!
+//! Heap handles point into the caller-owned backing region. The common heap
+//! header, ExpHeap header, and memory-block headers are stored in that region
+//! with C-compatible pointer fields; host bookkeeping is used only to validate
+//! handles before dereferencing caller-owned memory.
+//!
+//! This is an original Arkeon implementation of the Platinum-used ExpHeap
+//! surface, not a copy of NitroSystem source and not a claim of full NNS API
+//! compatibility.
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -432,10 +432,18 @@ unsafe fn allocate_from_heap(
 
     let front_has_header = front_end.saturating_sub(free_start)
         >= size_of::<NnsExpMemBlockHead>() + MIN_FREE_BLOCK_SIZE;
-    let actual_front_end = if front_has_header { front_end } else { free_start };
+    let actual_front_end = if front_has_header {
+        front_end
+    } else {
+        free_start
+    };
     let back_has_header = free_end.saturating_sub(back_start)
         >= size_of::<NnsExpMemBlockHead>() + MIN_FREE_BLOCK_SIZE;
-    let actual_back_start = if back_has_header { back_start } else { free_end };
+    let actual_back_start = if back_has_header {
+        back_start
+    } else {
+        free_end
+    };
 
     let mut insertion_anchor = old_previous;
     if front_has_header {
@@ -464,7 +472,11 @@ unsafe fn allocate_from_heap(
     let Some(attribute) = encode_block_attribute(
         group_id,
         alignment_prefix,
-        if from_rear { ALLOC_DIR_REAR } else { ALLOC_DIR_FRONT },
+        if from_rear {
+            ALLOC_DIR_REAR
+        } else {
+            ALLOC_DIR_FRONT
+        },
     ) else {
         return ptr::null_mut();
     };
@@ -474,7 +486,7 @@ unsafe fn allocate_from_heap(
     let used_header = used_header_address as *mut NnsExpMemBlockHead;
     // Match the public NNS clear-on-allocation option over the newly assigned
     // interval, then restore its used-block metadata.
-    if unsafe { (*((handle as *mut NnsFndHeapHead))).attribute & HEAP_OPT_CLEAR } != 0 {
+    if unsafe { (*(handle as *mut NnsFndHeapHead)).attribute & HEAP_OPT_CLEAR } != 0 {
         // SAFETY: both endpoints were derived from the selected free block.
         unsafe {
             ptr::write_bytes(
@@ -526,9 +538,7 @@ unsafe fn validate_used_block(
         return None;
     }
     let end = unsafe { block_end(block) }?;
-    if end > record.end
-        || attribute_alignment(unsafe { (*block).attribute }) > 0x7F
-    {
+    if end > record.end || attribute_alignment(unsafe { (*block).attribute }) > 0x7F {
         return None;
     }
     Some(block)
@@ -587,8 +597,7 @@ pub unsafe extern "C" fn NNS_FndCreateExpHeapEx(
     let heap_start = start + size_of::<NnsFndHeapHead>() + size_of::<NnsExpHeapHead>();
     let handle = start as *mut NnsFndHeapHead;
     let exp = (start + size_of::<NnsFndHeapHead>()) as *mut NnsExpHeapHead;
-    let Some(free_block) =
-        (unsafe { initialize_block(heap_start, end, FREE_BLOCK_SIGNATURE) })
+    let Some(free_block) = (unsafe { initialize_block(heap_start, end, FREE_BLOCK_SIGNATURE) })
     else {
         return ptr::null_mut();
     };
@@ -632,7 +641,13 @@ pub unsafe extern "C" fn NNS_FndCreateExpHeapEx(
         );
     }
 
-    registry.insert(start, HeapRecord { start: heap_start, end });
+    registry.insert(
+        start,
+        HeapRecord {
+            start: heap_start,
+            end,
+        },
+    );
     handle.cast::<c_void>()
 }
 
@@ -709,9 +724,7 @@ pub unsafe extern "C" fn NNS_FndFreeToExpHeap(heap: *mut c_void, memory: *mut c_
         return;
     };
     let exp = unsafe { exp_head(heap as usize) };
-    if !unsafe {
-        remove_and_recycle(exp, record, block)
-    } {
+    if !unsafe { remove_and_recycle(exp, record, block) } {
         record_invalid_call();
     }
 }
@@ -869,9 +882,9 @@ pub unsafe extern "C" fn NNS_FndResizeForMBlockExpHeap(
     };
     unsafe { (*block).block_size = (new_free_start - memory as usize) as u32 };
     if new_free_start < free_end {
-        let Some(new_free) = (unsafe {
-            initialize_block(new_free_start, free_end, FREE_BLOCK_SIGNATURE)
-        }) else {
+        let Some(new_free) =
+            (unsafe { initialize_block(new_free_start, free_end, FREE_BLOCK_SIGNATURE) })
+        else {
             unsafe { (*block).block_size = current_size };
             return 0;
         };
@@ -923,8 +936,7 @@ unsafe fn recycle_region(
     if merged_end.saturating_sub(merged_start) < size_of::<NnsExpMemBlockHead>() {
         return false;
     }
-    let Some(block) =
-        (unsafe { initialize_block(merged_start, merged_end, FREE_BLOCK_SIGNATURE) })
+    let Some(block) = (unsafe { initialize_block(merged_start, merged_end, FREE_BLOCK_SIGNATURE) })
     else {
         return false;
     };
@@ -1011,10 +1023,7 @@ pub unsafe extern "C" fn NNS_FndGetAllocDirForMBlockExpHeap(memory: *const c_voi
 /// `heap` must be a live ExpHeap handle.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn NNS_FndSetGroupIDForExpHeap(
-    heap: *mut c_void,
-    group_id: u16,
-) -> u16 {
+pub unsafe extern "C" fn NNS_FndSetGroupIDForExpHeap(heap: *mut c_void, group_id: u16) -> u16 {
     let registry = heap_registry();
     if record_for_handle(&registry, heap).is_none() {
         record_invalid_call();
@@ -1047,10 +1056,7 @@ pub unsafe extern "C" fn NNS_FndGetGroupIDForExpHeap(heap: *mut c_void) -> u16 {
 /// `heap` must be a live ExpHeap handle.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn NNS_FndSetAllocModeForExpHeap(
-    heap: *mut c_void,
-    mode: u16,
-) -> u16 {
+pub unsafe extern "C" fn NNS_FndSetAllocModeForExpHeap(heap: *mut c_void, mode: u16) -> u16 {
     if mode > ALLOC_MODE_NEAR {
         record_invalid_call();
         return ALLOC_MODE_FIRST;
@@ -1132,10 +1138,9 @@ pub unsafe extern "C" fn NNS_FndCheckExpHeap(heap: *mut c_void, _opt_flag: u32) 
         return 0;
     };
     let exp = unsafe { exp_head(heap as usize) };
-    for list in [
-        unsafe { ptr::addr_of_mut!((*exp).free_list) },
-        unsafe { ptr::addr_of_mut!((*exp).used_list) },
-    ] {
+    for list in [unsafe { ptr::addr_of_mut!((*exp).free_list) }, unsafe {
+        ptr::addr_of_mut!((*exp).used_list)
+    }] {
         let mut current = unsafe { (*list).head };
         let mut previous = ptr::null_mut();
         let mut visited = 0_usize;
@@ -1178,7 +1183,11 @@ pub unsafe extern "C" fn NNS_FndCheckForMBlockExpHeap(
     let Some(record) = record_for_handle(&registry, heap) else {
         return 0;
     };
-    if unsafe { validate_used_block(heap as usize, record, memory) }.is_some() { 1 } else { 0 }
+    if unsafe { validate_used_block(heap as usize, record, memory) }.is_some() {
+        1
+    } else {
+        0
+    }
 }
 
 /// Returns the number of invalid API calls observed since process start.
@@ -1230,14 +1239,17 @@ mod tests {
     use std::mem::{align_of, offset_of, size_of};
 
     use super::{
-        NnsExpBlockList, NnsExpHeapHead, NnsExpMemBlockHead, NnsFndHeapHead, NnsFndLink,
-        NnsFndList, Arkeon_NnsExpHeapLayout,
+        Arkeon_NnsExpHeapLayout, NnsExpBlockList, NnsExpHeapHead, NnsExpMemBlockHead,
+        NnsFndHeapHead, NnsFndLink, NnsFndList,
     };
 
     #[test]
     fn native_pointer_abi_layout_is_self_consistent() {
         let mut values = [0_usize; 21];
-        assert_eq!(Arkeon_NnsExpHeapLayout(values.as_mut_ptr(), values.len()), 0);
+        assert_eq!(
+            Arkeon_NnsExpHeapLayout(values.as_mut_ptr(), values.len()),
+            0
+        );
         assert_eq!(values[0], size_of::<NnsFndHeapHead>());
         assert_eq!(values[1], align_of::<NnsFndHeapHead>());
         assert_eq!(values[2], offset_of!(NnsFndHeapHead, signature));
