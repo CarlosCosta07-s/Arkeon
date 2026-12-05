@@ -9,6 +9,9 @@ use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::os_arena::{OsArenaAllocation, OsArenaId, OsArenaManager, OsArenaSide};
+use crate::platinum_arm9_memory::{
+    PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT, PlatinumArm9MainArenaBounds,
+};
 
 const OS_ARENA_MAIN_ID: u32 = 0;
 const OS_ARENA_MAINEX_ID: u32 = 2;
@@ -246,6 +249,32 @@ pub extern "C" fn Arkeon_ConfigureHostArena(
         return 0;
     }
     1
+}
+
+/// Configures the host Main arena from Platinum's resolved linker symbol.
+///
+/// `main_arena_low` must be the generated `SDK_MAIN_ARENA_LO` /
+/* `SDK_SECTION_ARENA_START` value from the pinned Platinum link map.
+/// The high boundary is fixed at `0x023E0000` by SDK_4M + SDK_TS.
+/// The capacity must hold the worst-case digest-derived preSize and the
+/// known early InitSystem allocations before OS_InitArena is entered.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn Arkeon_ConfigurePlatinumMainArena(
+    main_arena_low: u32,
+    main_arena_high: u32,
+    base_alignment: u32,
+) -> i32 {
+    let Ok(bounds) = PlatinumArm9MainArenaBounds::new(main_arena_low, main_arena_high) else {
+        return 0;
+    };
+    if base_alignment < PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT
+        || !base_alignment.is_power_of_two()
+        || bounds.validate_known_bootstrap(256).is_err()
+    {
+        return 0;
+    }
+    Arkeon_ConfigureHostArena(OS_ARENA_MAIN_ID, bounds.capacity(), base_alignment)
 }
 
 /// Initializes the configured Main/MainEx arena cursor table once.
