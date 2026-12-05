@@ -416,6 +416,24 @@ mod tests {
     }
 
     #[test]
+    fn tick_and_frame_conversion_round_trip_across_tempo_changes() {
+        let timeline = run(&[
+            0x3C, 0x64, 0x30,
+            0xE1, 0xF0, 0x00,
+            0x3E, 0x64, 0x30,
+            0xFF,
+        ]);
+        let frames = SseqFrameTimeline::new(&timeline, 32_768).expect("tempo válido");
+
+        assert_eq!(frames.frame_at_tick(48).unwrap(), 16_384);
+        assert_eq!(frames.frame_at_tick(72).unwrap(), 20_480);
+        assert_eq!(frames.frame_at_tick(96).unwrap(), 24_576);
+        assert_eq!(frames.tick_at_or_before_frame(16_384).unwrap(), 48);
+        assert_eq!(frames.tick_at_or_before_frame(20_480).unwrap(), 72);
+        assert_eq!(frames.tick_at_or_before_frame(24_575).unwrap(), 95);
+    }
+
+    #[test]
     fn tempo_command_changes_the_frame_rate_from_its_tick() {
         let timeline = run(&[
             0x3C, 0x64, 0x30, // note for 48 ticks at default 120 BPM
