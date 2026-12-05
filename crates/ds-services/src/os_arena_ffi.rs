@@ -480,8 +480,8 @@ mod tests {
     fn platinum_linker_bounds_configure_and_initialize_main_arena() {
         use super::{
             Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity,
-            Arkeon_HostArenaIsInitialized, Arkeon_ResetHostArenas, OS_AllocFromMainArenaLo,
-            OS_InitArena, OS_ARENA_MAIN_ID,
+            Arkeon_HostArenaIsInitialized, Arkeon_ResetHostArenas, OS_ARENA_MAIN_ID,
+            OS_AllocFromMainArenaLo, OS_InitArena,
         };
         use crate::platinum_arm9_memory::PLATINUM_ARM9_MAIN_ARENA_HI;
 
