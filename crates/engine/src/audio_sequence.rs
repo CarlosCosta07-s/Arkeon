@@ -25,11 +25,22 @@ pub enum AudioSequencePreparationError {
     /// As tabelas INFO não puderam ser indexadas.
     Metadata(SdatMetadataError),
     /// O registro SEQ não existe ou não aponta para um arquivo.
-    MissingSequenceEntry { sequence_index: usize },
+    MissingSequenceEntry {
+        /// Índice da sequência ausente na tabela INFO SEQ.
+        sequence_index: usize,
+    },
     /// A entrada SEQ não possui File ID.
-    MissingSequenceFileId { sequence_index: usize },
+    MissingSequenceFileId {
+        /// Índice da sequência sem File ID.
+        sequence_index: usize,
+    },
     /// O File ID da sequência não existe na FAT.
-    MissingSequenceResource { sequence_index: usize, file_id: u16 },
+    MissingSequenceResource {
+        /// Índice da sequência na tabela INFO.
+        sequence_index: usize,
+        /// File ID que não foi encontrado na FAT.
+        file_id: u16,
+    },
     /// Os comandos SSEQ não puderam ser decodificados.
     Sequence(SseqError),
     /// A execução das trilhas SSEQ falhou.
