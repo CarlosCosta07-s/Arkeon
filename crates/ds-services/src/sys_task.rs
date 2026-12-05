@@ -477,12 +477,13 @@ mod tests {
     fn task_added_during_callback_is_not_run_in_the_same_pass() {
         let mut manager = SysTaskManager::new(4).unwrap();
         let events = Arc::new(Mutex::new(Vec::new()));
+        let creator_events = Arc::clone(&events);
         let added_events = Arc::clone(&events);
 
         manager
             .add_task(
                 move |manager, _, _| {
-                    events.lock().unwrap().push("creator");
+                    creator_events.lock().unwrap().push("creator");
                     let added_events = Arc::clone(&added_events);
                     manager
                         .add_task(
@@ -585,12 +586,13 @@ mod tests {
     fn inactive_tasks_are_reactivated_without_running_until_the_next_pass() {
         let mut manager = SysTaskManager::new(4).unwrap();
         let events = Arc::new(Mutex::new(Vec::new()));
+        let first_events = Arc::clone(&events);
         let nested_events = Arc::clone(&events);
 
         manager
             .add_task(
                 move |manager, _, _| {
-                    events.lock().unwrap().push("first");
+                    first_events.lock().unwrap().push("first");
                     let nested_events = Arc::clone(&nested_events);
                     manager
                         .add_task(
