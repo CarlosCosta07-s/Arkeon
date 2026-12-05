@@ -40,7 +40,7 @@ A revisão do Arkeon em `main`, commit `025e3de22f0d041807bedf88fb73adc3466ae7c5
 - `prepare_sdat_sequence_managed` e `prepare_sdat_sequence_into_output` fazem o pipeline SDAT registrar a sequência no engine.
 - Testes sintéticos; não usam dados extraídos de Platinum.
 
-Limites conhecidos: Tie, portamento, modulação e sweep ainda não estão executados integralmente; seleção MIDI de bancos não zero, SSAR/STRM e semântica completa do driver permanecem pendentes. O alocador marca canais em release com prioridade efetiva 1, mas ainda não reproduz a ordem de canais por classe PCM/PSG/noise, o desempate por nível de canal nem skip/locks. A política numérica deve ser validada contra Platinum. O engine host ainda não recebe as chamadas SND reais do jogo e não entrega áudio a um dispositivo de plataforma comprovado.
+Limites conhecidos: Tie, portamento, modulação e sweep ainda não estão executados integralmente; seleção MIDI de bancos não zero, SSAR/STRM e semântica completa do driver permanecem pendentes. O alocador agora distingue PCM (ordem DS completa), PSG (canais 8–13) e noise (14–15), escolhe vítimas por prioridade e nível de canal, soma player + trilha, usa prioridade efetiva 1 em release, e expõe lock/unlock/stop-unlocked. O skip processa ticks com a timeline de tempo e descarta o PCM renderizado. O nível de canal é aproximação com envelope linear, não o acumulador de envelope Nitro. O engine host ainda não recebe as chamadas SND reais do jogo e não entrega áudio a um dispositivo de plataforma comprovado.
 
 ## 4. Sequência de implementação
 
@@ -104,11 +104,11 @@ O engine gerenciado agora executa esse ciclo automaticamente: cada instância re
 
 O `SdatAudioEngine` mantém 32 slots de sequência e um único `SdatAudioRuntime`. A identidade do owner é monotônica e independente de `sequence_id` e `player_no`, permitindo reiniciar o mesmo índice sem reutilizar a propriedade anterior.
 
-A renderização é segmentada no próximo evento de qualquer sequência ativa. O engine processa os key-offs de todas as sequências antes dos note-ons do mesmo frame. Um canal em release recebe prioridade efetiva 1 para reutilização. Em caso de roubo, o engine encontra a instância anterior e interrompe a voz por handle no mixer correto. A máscara de canais do player limita tanto a alocação livre quanto os candidatos a roubo.
+A renderização é segmentada no próximo evento de qualquer sequência ativa. O engine processa os key-offs de todas as sequências antes dos note-ons do mesmo frame. A arbitragem separa PCM (ordem 0,2,4,5,6,7,1,3,8–15), PSG (8–13) e noise (14–15); após esgotar os canais livres compatíveis, escolhe menor prioridade efetiva e, no empate, menor nível de canal. A prioridade solicitada é player + trilha (saturada em 255); canais em release têm prioridade efetiva 1. Locks interrompem as vozes atuais e impedem novas alocações; stop-unlocked preserva os canais bloqueados. Em caso de roubo ou lock, o engine encontra a instância anterior e interrompe a voz por handle no mixer correto. A máscara de canais do player limita tanto a alocação livre quanto os candidatos a roubo.
 
 `SdatPlayerControlState` é aplicado ao player e às vozes existentes. Pausa congela o clock e o mixer; volume recalcula o ganho das vozes ativas; prioridade atualiza reservas globais; NoStop silencia sem interromper; Release envia key-off e impede novos note-ons selecionados; Stop remove imediatamente as vozes selecionadas. O adaptador `AudioEngineOutputSession::sync_player_controls` importa o estado atual de `PlatinumAudioService`; `update_player_controls` atualiza o serviço e sincroniza o mesmo estado com os mixers ativos.
 
-O callback não executa parsing nem registra sequências. A criação de sequência, a reserva de trilhas e a sincronização de controles pertencem à preparação/controle fora do callback. Ainda falta a validação de tempo real em dispositivos Windows/Linux/Android e a integração com o dispatcher de chamadas reais de Platinum.
+O callback não executa parsing nem registra sequências. A criação de sequência, a reserva de trilhas e a sincronização de controles pertencem à preparação/controle fora do callback. `skip_sequence_ticks` avança somente a instância solicitada, aplicando eventos e envelopes em blocos de scratch sem emitir amostras; `skip_player_ticks` percorre as sequências do player. Ainda falta a validação de tempo real em dispositivos Windows/Linux/Android e a integração com o dispatcher de chamadas reais de Platinum.
 
 ## 5. Matriz de testes obrigatória
 
