@@ -1,0 +1,328 @@
+//! Controle determinístico de players/handles para o serviço de áudio de Platinum.
+//!
+//! Esta camada implementa apenas o plano de controle host. Ela não declara
+//! compatibilidade binária NitroSDK nem afirma que o mixer/dispositivo esteja
+//! conectado. O dispatcher C/NNS será uma camada posterior sobre estes contratos.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+/// Quantidade fixa de handles persistentes reservados para o runtime do jogo.
+pub const PLATINUM_AUDIO_HANDLE_CAPACITY: usize = 32;
+
+/// Identificador estável de um handle de sequência.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PlatinumAudioHandle(usize);
+
+impl PlatinumAudioHandle {
+    /// Índice do handle dentro da tabela fixa.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.0
+    }
+}
+
+/// Estado observável de uma sequência associada a um handle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumAudioSequence {
+    /// Identificador de sequência dentro do SDAT.
+    pub sequence_id: u16,
+    /// Número do player SDAT solicitado pelo jogo.
+    pub player_no: u8,
+    /// Máscara de trilhas habilitadas para a sequência.
+    pub track_mask: u16,
+    /// Pan solicitado para a sequência, em escala assinada do serviço.
+    pub pan: i8,
+}
+
+/// Erros do plano de controle de áudio de Platinum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatinumAudioError {
+    /// O serviço ainda não foi inicializado.
+    NotInitialized,
+    /// O heap lógico de áudio ainda não foi criado.
+    HeapUnavailable,
+    /// O archive SDAT ainda não foi conectado.
+    ArchiveUnavailable,
+    /// Não há handle livre.
+    HandleCapacityExhausted,
+    /// O handle não pertence à tabela atual ou já foi liberado.
+    InvalidHandle,
+    /// O identificador de sequência não é válido para o serviço.
+    InvalidSequenceId,
+    /// O player solicitado não existe na configuração atual.
+    InvalidPlayer,
+}
+
+impl Display for PlatinumAudioError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotInitialized => "serviço de áudio não inicializado",
+            Self::HeapUnavailable => "heap de áudio indisponível",
+            Self::ArchiveUnavailable => "archive SDAT indisponível",
+            Self::HandleCapacityExhausted => "capacidade de handles de áudio esgotada",
+            Self::InvalidHandle => "handle de áudio inválido ou liberado",
+            Self::InvalidSequenceId => "identificador de sequência inválido",
+            Self::InvalidPlayer => "player de sequência inválido",
+        })
+    }
+}
+
+impl Error for PlatinumAudioError {}
+
+/// Estado host determinístico para o ciclo de vida SND de Pokémon Platinum.
+///
+/// Não realiza I/O, decodificação nem renderização. Os métodos representam
+/// transições explícitas que deverão ser chamadas pelo futuro dispatcher NNS.
+#[derive(Debug, Clone)]
+pub struct PlatinumAudioService {
+    initialized: bool,
+    heap_ready: bool,
+    archive_ready: bool,
+    main_ticks: u64,
+    handles: [Option<PlatinumAudioSequence>; PLATINUM_AUDIO_HANDLE_CAPACITY],
+}
+
+impl Default for PlatinumAudioService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PlatinumAudioService {
+    /// Cria um serviço desligado, sem heap, archive ou sequências.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            initialized: false,
+            heap_ready: false,
+            archive_ready: false,
+            main_ticks: 0,
+            handles: [None; PLATINUM_AUDIO_HANDLE_CAPACITY],
+        }
+    }
+
+    /// Inicializa o serviço. A chamada é idempotente.
+    pub fn initialize(&mut self) {
+        if !self.initialized {
+            self.initialized = true;
+        }
+    }
+
+    /// Registra que o heap de áudio foi criado pelo gerenciador de memória.
+    pub fn set_heap_ready(&mut self, ready: bool) -> Result<(), PlatinumAudioError> {
+        self.require_initialized()?;
+        if !ready && self.handles.iter().any(Option::is_some) {
+            self.stop_all();
+        }
+        self.heap_ready = ready;
+        if !ready {
+            self.archive_ready = false;
+        }
+        Ok(())
+    }
+
+    /// Registra a disponibilidade do provider SDAT/NitroFS.
+    pub fn set_archive_ready(&mut self, ready: bool) -> Result<(), PlatinumAudioError> {
+        self.require_initialized()?;
+        if ready && !self.heap_ready {
+            return Err(PlatinumAudioError::HeapUnavailable);
+        }
+        if !ready {
+            self.stop_all();
+        }
+        self.archive_ready = ready;
+        Ok(())
+    }
+
+    /// Avança um tick do serviço, equivalente ao ponto de integração NNS_SndMain.
+    pub fn tick(&mut self) -> Result<u64, PlatinumAudioError> {
+        self.require_initialized()?;
+        self.main_ticks = self.main_ticks.saturating_add(1);
+        Ok(self.main_ticks)
+    }
+
+    /// Inicializa/reinicializa um handle persistente do jogo.
+    pub fn initialize_handle(
+        &mut self,
+        handle: PlatinumAudioHandle,
+    ) -> Result<(), PlatinumAudioError> {
+        self.require_archive()?;
+        let slot = self
+            .handles
+            .get_mut(handle.0)
+            .ok_or(PlatinumAudioError::InvalidHandle)?;
+        *slot = None;
+        Ok(())
+    }
+
+    /// Reserva o primeiro slot livre para uma sequência.
+    pub fn start_sequence(
+        &mut self,
+        sequence_id: u16,
+        player_no: u8,
+        track_mask: u16,
+    ) -> Result<PlatinumAudioHandle, PlatinumAudioError> {
+        self.require_archive()?;
+        if sequence_id == u16::MAX {
+            return Err(PlatinumAudioError::InvalidSequenceId);
+        }
+        let slot = self
+            .handles
+            .iter_mut()
+            .position(Option::is_none)
+            .ok_or(PlatinumAudioError::HandleCapacityExhausted)?;
+        self.handles[slot] = Some(PlatinumAudioSequence {
+            sequence_id,
+            player_no,
+            track_mask,
+            pan: 0,
+        });
+        Ok(PlatinumAudioHandle(slot))
+    }
+
+    /// Para a sequência associada ao handle sem liberar o handle lógico.
+    pub fn stop_sequence(
+        &mut self,
+        handle: PlatinumAudioHandle,
+    ) -> Result<(), PlatinumAudioError> {
+        let slot = self
+            .handles
+            .get_mut(handle.0)
+            .ok_or(PlatinumAudioError::InvalidHandle)?;
+        if slot.is_none() {
+            return Err(PlatinumAudioError::InvalidHandle);
+        }
+        *slot = None;
+        Ok(())
+    }
+
+    /// Atualiza o pan da sequência associada ao handle.
+    pub fn set_sequence_pan(
+        &mut self,
+        handle: PlatinumAudioHandle,
+        pan: i8,
+    ) -> Result<(), PlatinumAudioError> {
+        let sequence = self
+            .handles
+            .get_mut(handle.0)
+            .ok_or(PlatinumAudioError::InvalidHandle)?
+            .as_mut()
+            .ok_or(PlatinumAudioError::InvalidHandle)?;
+        sequence.pan = pan;
+        Ok(())
+    }
+
+    /// Libera todas as sequências ativas, preservando o serviço inicializado.
+    pub fn stop_all(&mut self) {
+        self.handles.fill(None);
+    }
+
+    /// Consulta a sequência atualmente associada a um handle.
+    #[must_use]
+    pub fn sequence(
+        &self,
+        handle: PlatinumAudioHandle,
+    ) -> Option<PlatinumAudioSequence> {
+        self.handles.get(handle.0).copied().flatten()
+    }
+
+    /// Quantidade de sequências atualmente ativas.
+    #[must_use]
+    pub fn active_sequence_count(&self) -> usize {
+        self.handles.iter().filter(|entry| entry.is_some()).count()
+    }
+
+    /// Quantidade de ticks processados pelo serviço.
+    #[must_use]
+    pub const fn main_ticks(&self) -> u64 {
+        self.main_ticks
+    }
+
+    /// Indica se o archive está pronto para receber comandos de playback.
+    #[must_use]
+    pub const fn is_archive_ready(&self) -> bool {
+        self.archive_ready
+    }
+
+    fn require_initialized(&self) -> Result<(), PlatinumAudioError> {
+        if self.initialized {
+            Ok(())
+        } else {
+            Err(PlatinumAudioError::NotInitialized)
+        }
+    }
+
+    fn require_archive(&self) -> Result<(), PlatinumAudioError> {
+        self.require_initialized()?;
+        if !self.heap_ready {
+            return Err(PlatinumAudioError::HeapUnavailable);
+        }
+        if !self.archive_ready {
+            return Err(PlatinumAudioError::ArchiveUnavailable);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PlatinumAudioError, PlatinumAudioService};
+
+    fn ready_service() -> PlatinumAudioService {
+        let mut service = PlatinumAudioService::new();
+        service.initialize();
+        service.set_heap_ready(true).unwrap();
+        service.set_archive_ready(true).unwrap();
+        service
+    }
+
+    #[test]
+    fn playback_requires_initialized_heap_and_archive() {
+        let mut service = PlatinumAudioService::new();
+        assert_eq!(service.tick(), Err(PlatinumAudioError::NotInitialized));
+        service.initialize();
+        assert_eq!(
+            service.start_sequence(1, 0, u16::MAX),
+            Err(PlatinumAudioError::HeapUnavailable)
+        );
+        service.set_heap_ready(true).unwrap();
+        assert_eq!(
+            service.start_sequence(1, 0, u16::MAX),
+            Err(PlatinumAudioError::ArchiveUnavailable)
+        );
+    }
+
+    #[test]
+    fn sequence_handle_lifecycle_is_explicit() {
+        let mut service = ready_service();
+        let handle = service.start_sequence(42, 2, 0x00ff).unwrap();
+        assert_eq!(service.active_sequence_count(), 1);
+        assert_eq!(service.sequence(handle).unwrap().sequence_id, 42);
+        service.set_sequence_pan(handle, -24).unwrap();
+        assert_eq!(service.sequence(handle).unwrap().pan, -24);
+        service.stop_sequence(handle).unwrap();
+        assert_eq!(service.active_sequence_count(), 0);
+        assert_eq!(
+            service.set_sequence_pan(handle, 0),
+            Err(PlatinumAudioError::InvalidHandle)
+        );
+    }
+
+    #[test]
+    fn archive_shutdown_stops_active_sequences() {
+        let mut service = ready_service();
+        service.start_sequence(7, 0, u16::MAX).unwrap();
+        service.set_archive_ready(false).unwrap();
+        assert_eq!(service.active_sequence_count(), 0);
+        assert!(!service.is_archive_ready());
+    }
+
+    #[test]
+    fn tick_counter_saturates_and_is_deterministic() {
+        let mut service = ready_service();
+        assert_eq!(service.tick().unwrap(), 1);
+        assert_eq!(service.tick().unwrap(), 2);
+        assert_eq!(service.main_ticks(), 2);
+    }
+}
