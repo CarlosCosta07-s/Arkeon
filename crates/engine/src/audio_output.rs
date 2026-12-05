@@ -373,7 +373,10 @@ mod tests {
         assert_eq!(state.volume, 61);
         assert_eq!(state.allocatable_channels, 0x00F0);
         assert_eq!(state.muted_tracks, 0b1010);
-        assert_eq!(state.mute_mode, arkeon_cartridge::SdatPlayerMuteMode::Release);
+        assert_eq!(
+            state.mute_mode,
+            arkeon_cartridge::SdatPlayerMuteMode::Release
+        );
     }
 
     #[test]
