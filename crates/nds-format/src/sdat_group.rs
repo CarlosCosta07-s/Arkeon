@@ -378,27 +378,15 @@ mod tests {
             INFO_OFFSET + 8 + 5 * 4,
             GROUP_TABLE_OFFSET as u32,
         );
-        write_u32(
-            &mut bytes,
-            INFO_OFFSET + GROUP_TABLE_OFFSET,
-            1,
-        );
+        write_u32(&mut bytes, INFO_OFFSET + GROUP_TABLE_OFFSET, 1);
         write_u32(
             &mut bytes,
             INFO_OFFSET + GROUP_TABLE_OFFSET + 4,
             GROUP_ENTRY_OFFSET as u32,
         );
         write_u32(&mut bytes, INFO_OFFSET + GROUP_ENTRY_OFFSET, 1);
-        write_u32(
-            &mut bytes,
-            INFO_OFFSET + GROUP_ENTRY_OFFSET + 4,
-            group_type,
-        );
-        write_u32(
-            &mut bytes,
-            INFO_OFFSET + GROUP_ENTRY_OFFSET + 8,
-            info_index,
-        );
+        write_u32(&mut bytes, INFO_OFFSET + GROUP_ENTRY_OFFSET + 4, group_type);
+        write_u32(&mut bytes, INFO_OFFSET + GROUP_ENTRY_OFFSET + 8, info_index);
 
         // Cada tipo GROUP aponta para sua própria tabela INFO.
         write_u32(
@@ -406,28 +394,16 @@ mod tests {
             INFO_OFFSET + 8 + record_table_index * 4,
             RESOURCE_TABLE_OFFSET as u32,
         );
-        write_u32(
-            &mut bytes,
-            INFO_OFFSET + RESOURCE_TABLE_OFFSET,
-            1,
-        );
+        write_u32(&mut bytes, INFO_OFFSET + RESOURCE_TABLE_OFFSET, 1);
         write_u32(
             &mut bytes,
             INFO_OFFSET + RESOURCE_TABLE_OFFSET + 4,
             RESOURCE_ENTRY_OFFSET as u32,
         );
-        write_u16(
-            &mut bytes,
-            INFO_OFFSET + RESOURCE_ENTRY_OFFSET,
-            file_id,
-        );
+        write_u16(&mut bytes, INFO_OFFSET + RESOURCE_ENTRY_OFFSET, file_id);
         if record_size == 12 {
             // Campos adicionais de SEQ/BANK permanecem zerados na fixture.
-            write_u16(
-                &mut bytes,
-                INFO_OFFSET + RESOURCE_ENTRY_OFFSET + 4,
-                0,
-            );
+            write_u16(&mut bytes, INFO_OFFSET + RESOURCE_ENTRY_OFFSET + 4, 0);
         }
 
         bytes[FAT_OFFSET..FAT_OFFSET + 4].copy_from_slice(b"FAT ");
