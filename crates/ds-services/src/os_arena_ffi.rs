@@ -22,6 +22,9 @@ struct OsArenaHostState {
     low_allocations: BTreeMap<OsArenaId, Vec<OsArenaAllocation>>,
     high_allocations: BTreeMap<OsArenaId, Vec<OsArenaAllocation>>,
     initialized: bool,
+    main_ex_enabled: bool,
+    main_ex_initialized: bool,
+    main_ex_active: bool,
     invalid_calls: u64,
 }
 
@@ -42,6 +45,9 @@ impl OsArenaHostState {
         let Some(arena_id) = Self::arena_id(id) else {
             return std::ptr::null_mut();
         };
+        if arena_id == OsArenaId::MainEx && !self.main_ex_active {
+            return std::ptr::null_mut();
+        }
         let Ok(stats) = self.manager.stats(arena_id) else {
             return std::ptr::null_mut();
         };
@@ -66,6 +72,9 @@ impl OsArenaHostState {
     ) -> *mut u8 {
         if !self.initialized || size == 0 || !alignment.is_power_of_two() {
             self.record_invalid_call();
+            return std::ptr::null_mut();
+        }
+        if arena_id == OsArenaId::MainEx && !self.main_ex_active {
             return std::ptr::null_mut();
         }
 
@@ -189,7 +198,18 @@ impl OsArenaHostState {
             self.record_invalid_call();
             return;
         };
-        if !self.initialized || pointer.is_null() {
+        if !self.initialized {
+            self.record_invalid_call();
+            return;
+        }
+        if arena_id == OsArenaId::MainEx && !self.main_ex_active {
+            if pointer.is_null() {
+                return;
+            }
+            self.record_invalid_call();
+            return;
+        }
+        if pointer.is_null() {
             self.record_invalid_call();
             return;
         }
@@ -299,7 +319,55 @@ pub extern "C" fn OS_InitArena() {
         state.record_invalid_call();
         return;
     }
+    state.main_ex_active = false;
+    state.main_ex_initialized = false;
     state.initialized = true;
+}
+
+/// Initializes the ARM9 MainEx arena after OS_InitArena and OS_InitLock.
+///
+/// NitroSDK starts with MainEx disabled in the SDK_4M build. The region only
+/// becomes visible when OS_EnableMainExArena was called before OS_InitArena
+/// and the host supplied a corresponding backing. Platinum does not enable it.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_InitArenaEx() {
+    let mut state = lock_host_arenas();
+    if !state.initialized {
+        state.record_invalid_call();
+        return;
+    }
+    if state.main_ex_initialized {
+        return;
+    }
+
+    state.main_ex_initialized = true;
+    state.main_ex_active =
+        state.main_ex_enabled && state.manager.contains_arena(OsArenaId::MainEx);
+}
+
+/// Enables the MainEx arena before OS_InitArena, matching NitroSDK's API.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_EnableMainExArena() {
+    let mut state = lock_host_arenas();
+    if state.initialized {
+        state.record_invalid_call();
+        return;
+    }
+    state.main_ex_enabled = true;
+}
+
+/// Disables the MainEx arena before OS_InitArena, matching NitroSDK's API.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_DisableMainExArena() {
+    let mut state = lock_host_arenas();
+    if state.initialized {
+        state.record_invalid_call();
+        return;
+    }
+    state.main_ex_enabled = false;
 }
 
 /// Reports whether a supported arena has a stable host backing region.
