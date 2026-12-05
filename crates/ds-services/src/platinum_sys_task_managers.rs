@@ -14,7 +14,10 @@ use crate::sys_task::{
     PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY, PLATINUM_PRINT_TASK_CAPACITY,
     PLATINUM_VBLANK_TASK_CAPACITY,
 };
-use crate::sys_task_ffi::{SysTaskManager_GetRequiredSize, SysTaskManager_Init, SysTaskManagerWire};
+use crate::sys_task_ffi::{
+    Arkeon_BindSysTaskManagers, Arkeon_UnbindSysTaskManagers, SysTaskManager_GetRequiredSize,
+    SysTaskManager_Init, SysTaskManagerWire,
+};
 
 /// Identifies one of Platinum's four global task managers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +52,8 @@ pub enum PlatinumTaskManagerArenaError {
     InvalidRequiredSize(PlatinumTaskManagerKind),
     /// The C ABI rejected a block reserved with its required size/alignment.
     InitializationFailed(PlatinumTaskManagerKind),
+    /// Another set of global task managers is already bound.
+    GlobalBindingAlreadyActive,
 }
 
 impl Display for PlatinumTaskManagerArenaError {
@@ -60,6 +65,9 @@ impl Display for PlatinumTaskManagerArenaError {
             }
             Self::InitializationFailed(kind) => {
                 write!(formatter, "falha ao inicializar SysTaskManager: {kind:?}")
+            }
+            Self::GlobalBindingAlreadyActive => {
+                formatter.write_str("os wrappers globais SysTask já estão vinculados")
             }
         }
     }
@@ -223,6 +231,26 @@ impl PlatinumTaskManagerArena {
         self.views.len()
     }
 
+    /// Binds the four C convenience wrappers for as long as the returned guard lives.
+    ///
+    /// The guard borrows this owner, so the Rust API prevents releasing the
+    /// arena blocks while the C wrappers still point at them. Drop the guard
+    /// only after the game execution stream has stopped creating/running tasks.
+    pub fn bind_global_wrappers(
+        &self,
+    ) -> Result<PlatinumTaskManagerBinding<'_>, PlatinumTaskManagerArenaError> {
+        let [main, vblank, post_vblank, print] = self.managers;
+        // SAFETY: all four pointers refer to retained arena views owned by self.
+        // The guard below keeps self borrowed until it unbinds the global wrappers.
+        let bound = unsafe {
+            Arkeon_BindSysTaskManagers(main, vblank, post_vblank, print)
+        };
+        if bound == 0 {
+            return Err(PlatinumTaskManagerArenaError::GlobalBindingAlreadyActive);
+        }
+        Ok(PlatinumTaskManagerBinding { _owner: self })
+    }
+
     /// Releases the four blocks in reverse LIFO order after the caller has
     /// stopped task execution and unbound all global C wrappers.
     ///
@@ -244,6 +272,20 @@ impl PlatinumTaskManagerArena {
             arena.release(allocation)?;
         }
         Ok(())
+    }
+}
+
+/// Keeps the four global SysTask wrappers bound to one arena owner.
+///
+/// Dropping this guard unbinds future wrapper calls. The caller must first stop
+/// task execution and ensure no callback is currently using a task or manager.
+pub struct PlatinumTaskManagerBinding<'a> {
+    _owner: &'a PlatinumTaskManagerArena,
+}
+
+impl Drop for PlatinumTaskManagerBinding<'_> {
+    fn drop(&mut self) {
+        Arkeon_UnbindSysTaskManagers();
     }
 }
 
@@ -309,6 +351,28 @@ mod tests {
                 .low_allocation_count(),
             0
         );
+    }
+
+    #[test]
+    fn global_wrappers_are_bound_for_the_guard_lifetime_only() {
+        use crate::sys_task_ffi::SysTask_Start;
+
+        let mut arenas = OsArenaManager::new();
+        arenas.add_arena(OsArenaId::Main, 64 * 1024, 64).unwrap();
+        let managers =
+            PlatinumTaskManagerArena::initialize(&mut arenas, OsArenaId::Main).unwrap();
+
+        let binding = managers.bind_global_wrappers().expect("binding global");
+        let task = unsafe { SysTask_Start(Some(no_op_task), ptr::null_mut(), 3) };
+        assert!(!task.is_null());
+        assert!(matches!(
+            managers.bind_global_wrappers(),
+            Err(super::PlatinumTaskManagerArenaError::GlobalBindingAlreadyActive)
+        ));
+
+        drop(binding);
+        assert!(unsafe { SysTask_Start(Some(no_op_task), ptr::null_mut(), 3) }.is_null());
+        unsafe { managers.release(&mut arenas) }.expect("libera depois de unbind");
     }
 
     #[test]
