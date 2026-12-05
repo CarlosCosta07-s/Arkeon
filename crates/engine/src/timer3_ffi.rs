@@ -11,7 +11,7 @@ use arkeon_ds_services::IrqMask;
 
 use crate::os_irq_ffi::{
     OS_EnableIrqMask, OS_IE_TIMER3, OS_SetIrqCheckFlag, OS_SetIrqFunction, OsIrqFunction,
-    dispatch_host_irq,
+    dispatch_host_irq, raise_host_irq_request,
 };
 use crate::os_tick::HostMonotonicClock;
 use crate::timer3::{Timer3Clock, Timer3ClockError, Timer3OverflowTracker};
@@ -58,6 +58,24 @@ impl GlobalTimer3 {
             self.overflow_tracker.mark_delivered();
         }
         Ok(delivered)
+    }
+
+    fn request_irq_at(&mut self, monotonic_nanos: u64) -> Result<bool, Timer3ClockError> {
+        let timestamp = self.clock.sample(monotonic_nanos)?;
+        if !self.overflow_tracker.observe(timestamp >> 16) {
+            return Ok(false);
+        }
+
+        raise_host_irq_request(IrqMask::new(OS_IE_TIMER3));
+        Ok(true)
+    }
+
+    fn request_irq(&mut self) -> Result<bool, Timer3ClockError> {
+        let Some(elapsed_nanos) = self.source.as_ref().map(HostMonotonicClock::elapsed_nanos)
+        else {
+            return Err(Timer3ClockError::NotStarted);
+        };
+        self.request_irq_at(elapsed_nanos)
     }
 
     fn poll_irq(&mut self) -> Result<bool, Timer3ClockError> {
@@ -109,6 +127,19 @@ pub extern "C" fn Timer_Start() {
 /// Err(NotStarted) if Timer_Start has not established the timer epoch.
 pub fn poll_host_timer3_irq() -> Result<bool, Timer3ClockError> {
     global_state().poll_irq()
+}
+
+/// Samples Timer 3 and latches its IF request without dispatching the handler.
+///
+/// Native boot calls this while the Idle halt hook is active. The OS takes the
+/// request only after the hook returns; a masked request remains pending.
+pub fn request_host_timer3_irq() -> Result<bool, Timer3ClockError> {
+    global_state().request_irq()
+}
+
+/// Marks the observed Timer 3 overflow as delivered after the OS dispatcher takes it.
+pub fn mark_host_timer3_irq_delivered() {
+    global_state().overflow_tracker.mark_delivered();
 }
 
 /// Retorna o timestamp de 64 bits do Timer 3.
@@ -165,6 +196,28 @@ mod tests {
         let second = service.current_timestamp();
         assert!(second >= first);
         assert_eq!(service.uninitialized_reads, 1);
+    }
+
+    #[test]
+    fn deferred_timer3_poll_latches_if_without_running_its_handler() {
+        use super::{GlobalTimer3, Timer3Clock};
+        use crate::os_irq_ffi::{OS_IE_TIMER3, dispatch_pending_host_irqs, raise_host_irq_request};
+        use arkeon_ds_services::IrqMask;
+
+        let mut timer = GlobalTimer3::default();
+        assert_eq!(timer.request_irq_at(0), Err(crate::timer3::Timer3ClockError::NotStarted));
+        timer.start();
+        let before = timer.clock.timestamp().unwrap();
+        let overflow_nanos = Timer3Clock::ticks_to_milliseconds(65_536)
+            .saturating_mul(1_000_000)
+            .saturating_add(2_000_000);
+        let _ = timer.request_irq_at(overflow_nanos);
+        assert!(timer.overflow_tracker.is_pending());
+        // A request can be pending before an IE-enabled dispatcher chooses to take it.
+        raise_host_irq_request(IrqMask::new(OS_IE_TIMER3));
+        assert!(timer.overflow_tracker.is_pending());
+        assert_eq!(timer.clock.timestamp(), Some(before.max(0)));
+        let _ = dispatch_pending_host_irqs();
     }
 
     #[test]
