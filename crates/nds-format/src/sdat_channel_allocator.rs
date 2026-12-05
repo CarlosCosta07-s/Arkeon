@@ -81,6 +81,7 @@ struct ChannelReservation {
     priority: u8,
     generation: u64,
     age: u64,
+    releasing: bool,
 }
 
 /// Alocador fixo compartilhável entre todos os players de áudio do runtime.
@@ -204,11 +205,17 @@ impl DsAudioChannelAllocator {
                 .enumerate()
                 .filter(|(index, _)| allowed_channels & (1_u16 << index) != 0)
                 .filter_map(|(index, slot)| slot.map(|reservation| (index, reservation)))
-                .min_by_key(|(_, reservation)| (reservation.priority, reservation.age))
+                .min_by_key(|(_, reservation)| {
+                    (
+                        if reservation.releasing { 1 } else { reservation.priority },
+                        reservation.age,
+                    )
+                })
             else {
                 return Ok(DsAudioChannelAllocation::Rejected);
             };
-            if request.priority <= weakest.priority {
+            let effective_priority = if weakest.releasing { 1 } else { weakest.priority };
+            if request.priority <= effective_priority {
                 return Ok(DsAudioChannelAllocation::Rejected);
             }
             index
@@ -232,6 +239,7 @@ impl DsAudioChannelAllocator {
             priority: request.priority,
             generation,
             age,
+            releasing: false,
         });
         self.next_generation = next_generation;
         self.next_age = next_age;
@@ -285,6 +293,27 @@ impl DsAudioChannelAllocator {
             .copied()
             .flatten()
             .filter(|reservation| reservation.generation == handle.generation)
+    }
+
+    /// Marca uma reserva como nota em release para priorizá-la no próximo roubo.
+    pub fn mark_releasing(&mut self, handle: DsAudioChannelHandle) -> bool {
+        let Some(slot) = self.channels.get_mut(usize::from(handle.channel)) else {
+            return false;
+        };
+        let Some(reservation) = slot.as_mut() else {
+            return false;
+        };
+        if reservation.generation != handle.generation {
+            return false;
+        }
+        reservation.releasing = true;
+        true
+    }
+
+    /// Consulta se a reserva ainda válida está em fase de release.
+    #[must_use]
+    pub fn is_releasing(&self, handle: DsAudioChannelHandle) -> Option<bool> {
+        self.reservation(handle).map(|reservation| reservation.releasing)
     }
 }
 
