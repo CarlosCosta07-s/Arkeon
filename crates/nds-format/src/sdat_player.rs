@@ -262,7 +262,6 @@ impl Default for SdatPlayerControlState {
 }
 
 #[derive(Debug, Clone, Copy)]
-#[derive(Debug, Clone, Copy)]
 struct ScheduledTrackPriorityChange {
     frame: u64,
     source_event_index: usize,
@@ -1035,7 +1034,11 @@ impl<'a> SdatSequencePlayer<'a> {
         runtime: &mut SdatAudioRuntime,
         before_event: Option<(u64, usize)>,
     ) {
-        while let Some(change) = self.priority_changes.get(self.next_priority_change).copied() {
+        while let Some(change) = self
+            .priority_changes
+            .get(self.next_priority_change)
+            .copied()
+        {
             if change.frame > self.current_frame {
                 break;
             }
