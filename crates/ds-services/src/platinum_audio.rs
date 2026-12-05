@@ -52,7 +52,7 @@ impl Default for PlatinumAudioPlayerState {
     fn default() -> Self {
         Self {
             paused: false,
-            priority: 0,
+            priority: 64,
             volume: 127,
             allocatable_channels: u16::MAX,
             muted_tracks: 0,
@@ -155,7 +155,7 @@ impl PlatinumAudioService {
             generations: [0; PLATINUM_AUDIO_HANDLE_CAPACITY],
             players: [PlatinumAudioPlayerState {
                 paused: false,
-                priority: 0,
+                priority: 64,
                 volume: 127,
                 allocatable_channels: u16::MAX,
                 muted_tracks: 0,
