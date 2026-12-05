@@ -179,6 +179,90 @@ impl PxiFifoStatus {
     }
 }
 
+/// Nitro-shaped receive callback used by one PXI endpoint.
+pub type PxiReceiveCallback = fn(tag: u8, data: u32, error: bool);
+
+/// Callback table for one processor's PXI endpoint.
+///
+/// The ready mask mirrors the 32-bit callback-present indicator used by the
+/// SDK's PXI_IsCallbackReady path. This value is host state only; publishing
+/// it into guest OSSystemWork memory remains a separate runtime integration.
+#[derive(Clone, Copy)]
+pub struct PxiCallbackTable {
+    callbacks: [Option<PxiReceiveCallback>; PXI_MAX_FIFO_TAGS as usize],
+    ready_mask: u32,
+}
+
+impl Default for PxiCallbackTable {
+    fn default() -> Self {
+        Self {
+            callbacks: [None; PXI_MAX_FIFO_TAGS as usize],
+            ready_mask: 0,
+        }
+    }
+}
+
+impl PxiCallbackTable {
+    /// Installs or removes a callback for a valid five-bit PXI tag.
+    pub fn set(
+        &mut self,
+        tag: u8,
+        callback: Option<PxiReceiveCallback>,
+    ) -> Result<(), PxiMessageError> {
+        if tag >= PXI_MAX_FIFO_TAGS {
+            return Err(PxiMessageError::InvalidTag(tag));
+        }
+        self.callbacks[usize::from(tag)] = callback;
+        let mask = 1_u32 << tag;
+        if callback.is_some() {
+            self.ready_mask |= mask;
+        } else {
+            self.ready_mask &= !mask;
+        }
+        Ok(())
+    }
+
+    /// Returns the callback-presence bit used by PXI_IsCallbackReady.
+    pub fn is_ready(&self, tag: u8) -> Result<bool, PxiMessageError> {
+        if tag >= PXI_MAX_FIFO_TAGS {
+            return Err(PxiMessageError::InvalidTag(tag));
+        }
+        Ok((self.ready_mask & (1_u32 << tag)) != 0)
+    }
+
+    /// Returns the full callback-presence mask for this processor endpoint.
+    #[must_use]
+    pub const fn ready_mask(&self) -> u32 {
+        self.ready_mask
+    }
+
+    fn callback(&self, tag: u8) -> Option<PxiReceiveCallback> {
+        self.callbacks[usize::from(tag)]
+    }
+}
+
+/// Result of handling one message in the ARM7-to-ARM9 receive direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PxiDispatchOutcome {
+    /// Tag zero is reserved and the message was ignored.
+    IgnoredReservedTag,
+    /// A registered callback received the message.
+    CallbackInvoked {
+        /// PXI tag passed to the callback.
+        tag: u8,
+    },
+    /// A message without a callback was returned to the sender with error set.
+    ErrorResponseQueued {
+        /// PXI tag returned to the sender.
+        tag: u8,
+    },
+    /// A message already marked as an error was dropped because no callback exists.
+    IgnoredErrorWithoutCallback {
+        /// PXI tag of the dropped error response.
+        tag: u8,
+    },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PxiFifo {
     words: [u32; PXI_FIFO_DEPTH],
@@ -336,6 +420,35 @@ impl PxiTransport {
         self.enabled && self.receive_irq_enabled && !self.arm7_to_arm9.is_empty()
     }
 
+    /// Handles one ARM7-to-ARM9 message using the Nitro callback/no-callback rule.
+    ///
+    /// This method dispatches synchronously. It does not request or deliver IRQ 18;
+    /// the runtime must invoke it from its actual IRQ handler/run-token path.
+    pub fn dispatch_one_for_arm9(
+        &mut self,
+        callbacks: &PxiCallbackTable,
+    ) -> Result<PxiDispatchOutcome, PxiTransportError> {
+        let message = self.receive_for_arm9()?;
+        if message.tag() == 0 {
+            return Ok(PxiDispatchOutcome::IgnoredReservedTag);
+        }
+        if let Some(callback) = callbacks.callback(message.tag()) {
+            callback(message.tag(), message.data(), message.is_error());
+            return Ok(PxiDispatchOutcome::CallbackInvoked { tag: message.tag() });
+        }
+        if message.is_error() {
+            return Ok(PxiDispatchOutcome::IgnoredErrorWithoutCallback { tag: message.tag() });
+        }
+
+        let response = PxiMessage {
+            tag: message.tag(),
+            error: true,
+            data: message.data(),
+        };
+        self.send_from_arm9(response)?;
+        Ok(PxiDispatchOutcome::ErrorResponseQueued { tag: message.tag() })
+    }
+
     fn ensure_enabled(&self) -> Result<(), PxiTransportError> {
         if self.enabled {
             Ok(())
@@ -484,6 +597,86 @@ mod tests {
         PXI_SYNC_NIBBLE_CYCLE, PXI_SYNC_WAIT_POLLS, PxiHandshakeError, PxiHandshakePeer,
         run_pxi_startup_handshake,
     };
+
+    fn pxi_test_callback(_tag: u8, _data: u32, _error: bool) {}
+
+    #[test]
+    fn callback_table_tracks_the_sdk_ready_mask_and_removal() {
+        let mut callbacks = PxiCallbackTable::default();
+        assert_eq!(callbacks.ready_mask(), 0);
+        assert!(!callbacks.is_ready(7).unwrap());
+
+        callbacks.set(7, Some(pxi_test_callback)).unwrap();
+        callbacks.set(14, Some(pxi_test_callback)).unwrap();
+        assert!(callbacks.is_ready(7).unwrap());
+        assert!(callbacks.is_ready(14).unwrap());
+        assert_eq!(callbacks.ready_mask(), (1_u32 << 7) | (1_u32 << 14));
+
+        callbacks.set(7, None).unwrap();
+        assert!(!callbacks.is_ready(7).unwrap());
+        assert!(callbacks.is_ready(14).unwrap());
+        assert_eq!(callbacks.ready_mask(), 1_u32 << 14);
+        assert!(matches!(
+            callbacks.set(32, None),
+            Err(PxiMessageError::InvalidTag(32))
+        ));
+    }
+
+    #[test]
+    fn receive_dispatch_calls_registered_callbacks() {
+        let mut transport = PxiTransport::default();
+        let mut callbacks = PxiCallbackTable::default();
+        let message = PxiMessage::new(7, 0x12345, false).unwrap();
+        transport.initialize();
+        callbacks.set(7, Some(pxi_test_callback)).unwrap();
+        transport.send_from_arm7(message).unwrap();
+
+        assert_eq!(
+            transport.dispatch_one_for_arm9(&callbacks),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 7 })
+        );
+        assert!(transport.status().send_empty);
+    }
+
+    #[test]
+    fn receive_dispatch_returns_unknown_messages_once_with_error_bit() {
+        let mut transport = PxiTransport::default();
+        let callbacks = PxiCallbackTable::default();
+        let message = PxiMessage::new(11, 0x23456, false).unwrap();
+        transport.initialize();
+        transport.send_from_arm7(message).unwrap();
+
+        assert_eq!(
+            transport.dispatch_one_for_arm9(&callbacks),
+            Ok(PxiDispatchOutcome::ErrorResponseQueued { tag: 11 })
+        );
+        let response = transport.receive_for_arm7().unwrap();
+        assert_eq!(response.tag(), 11);
+        assert_eq!(response.data(), 0x23456);
+        assert!(response.is_error());
+
+        transport.send_from_arm7(response).unwrap();
+        assert_eq!(
+            transport.dispatch_one_for_arm9(&callbacks),
+            Ok(PxiDispatchOutcome::IgnoredErrorWithoutCallback { tag: 11 })
+        );
+        assert!(transport.status().send_empty);
+    }
+
+    #[test]
+    fn receive_dispatch_ignores_the_reserved_zero_tag() {
+        let mut transport = PxiTransport::default();
+        let callbacks = PxiCallbackTable::default();
+        let message = PxiMessage::new(0, 0x123, false).unwrap();
+        transport.initialize();
+        transport.send_from_arm7(message).unwrap();
+
+        assert_eq!(
+            transport.dispatch_one_for_arm9(&callbacks),
+            Ok(PxiDispatchOutcome::IgnoredReservedTag)
+        );
+        assert!(transport.status().send_empty);
+    }
 
     #[test]
     fn pxi_message_wire_format_preserves_tag_error_and_26_bit_payload() {
