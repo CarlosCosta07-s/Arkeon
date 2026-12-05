@@ -474,6 +474,7 @@ pub fn invalid_host_arena_call_count() -> u64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_ResetHostArenas() {
     *lock_host_arenas() = OsArenaHostState::default();
+    crate::nns_exp_heap::reset_for_host_arena_teardown();
 }
 
 #[cfg(test)]
