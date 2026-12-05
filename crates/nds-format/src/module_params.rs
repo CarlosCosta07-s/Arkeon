@@ -541,6 +541,8 @@ pub enum NdsArm9MemoryFootprintError {
         /// Minimum aligned boundary after measured resident ranges.
         minimum: u32,
     },
+    /// No resident ARM9 address was measured, so a safe arena low cannot be validated.
+    NoMeasuredResidentRanges,
     /// The supplied low boundary leaves no usable bytes in the measured window.
     LinkerArenaLowOutsideWindow {
         /// Low boundary supplied by the loader/linker.
@@ -585,6 +587,9 @@ impl Display for NdsArm9MemoryFootprintError {
                 formatter,
                 "SDK_MAIN_ARENA_LO {low:#010X} sobrepõe a faixa residente ARM9; mínimo medido {minimum:#010X}"
             ),
+            Self::NoMeasuredResidentRanges => {
+                formatter.write_str("nenhuma faixa residente ARM9 foi medida para validar a arena")
+            }
             Self::LinkerArenaLowOutsideWindow { low, start, end } => write!(
                 formatter,
                 "SDK_MAIN_ARENA_LO {low:#010X} não deixa capacidade útil na janela {start:#010X}..{end:#010X}"
@@ -763,11 +768,7 @@ impl NdsArm9MemoryFootprint {
             });
         }
         let Some(minimum) = self.candidate_arena_low else {
-            return Err(NdsArm9MemoryFootprintError::LinkerArenaLowOutsideWindow {
-                low,
-                start: self.memory_window.start,
-                end: self.memory_window.end,
-            });
+            return Err(NdsArm9MemoryFootprintError::NoMeasuredResidentRanges);
         };
         if low < minimum {
             return Err(
