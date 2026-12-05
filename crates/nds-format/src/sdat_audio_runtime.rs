@@ -290,6 +290,12 @@ impl SdatAudioRuntime {
         }
     }
 
+    /// Consulta a prioridade numérica de uma reserva global válida.
+    #[must_use]
+    pub fn voice_priority(&self, channel_handle: DsAudioChannelHandle) -> Option<u8> {
+        self.allocator.priority(channel_handle)
+    }
+
     /// Marca uma voz como em release para que ela seja preferida no próximo roubo.
     pub fn mark_voice_releasing(&mut self, channel_handle: DsAudioChannelHandle) -> bool {
         self.allocator.mark_releasing(channel_handle)
