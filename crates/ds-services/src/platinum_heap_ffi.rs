@@ -65,7 +65,8 @@ unsafe extern "C" {
     fn NNS_FndGetTotalFreeSizeForExpHeap(heap: *mut c_void) -> u32;
     fn NNS_FndResizeForMBlockExpHeap(heap: *mut c_void, memory: *mut c_void, new_size: u32) -> u32;
     fn NNS_FndFindContainHeap(memory: *const c_void) -> *mut c_void;
-    fn NNS_FndCheckForMBlockExpHeap(memory: *const c_void, heap: *mut c_void, opt_flag: u32) -> i32;
+    fn NNS_FndCheckForMBlockExpHeap(memory: *const c_void, heap: *mut c_void, opt_flag: u32)
+        -> i32;
     fn Arkeon_NnsExpHeapCanDestroy(heap: *mut c_void) -> i32;
     fn NNS_FndInitAllocatorForExpHeap(allocator: *mut c_void, heap: *mut c_void, alignment: i32);
 }
