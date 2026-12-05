@@ -84,7 +84,7 @@ Os controles `SdatPlayerControlState` são aplicados a novas notas e vozes ativa
 
 O adaptador `AudioEngineOutputSession` converte os controles de `PlatinumAudioService` para o engine. `prepare_sdat_sequence_managed` e `prepare_sdat_sequence_into_output` oferecem o caminho de preparação e registro automático.
 
-**Limites ainda abertos:** o engine host continua separado do driver Nitro/NNS de Platinum. A conversão do nível de canal é aproximada (envelope linear host em escala logarítmica), e os efeitos SSEQ completos, atualizações de parâmetros das trilhas já ativas, ABI/dispatcher real, ligação dos callsites do jogo e saída de dispositivo validada permanecem pendentes. O `skip` avança uma sequência registrada e descarta sua saída; não faz `NNS_SndMain` real avançar porque os callsites ainda não estão ligados.
+**Limites ainda abertos:** o engine host continua separado do driver Nitro/NNS de Platinum. A conversão do nível de canal é aproximada (envelope linear host em escala logarítmica), e os efeitos SSEQ restantes (Tie, portamento, modulação, sweep e demais parâmetros ativos), ABI/dispatcher real, ligação dos callsites do jogo e saída de dispositivo validada permanecem pendentes. O `skip` avança uma sequência registrada e descarta sua saída; não faz `NNS_SndMain` real avançar porque os callsites ainda não estão ligados.
 
 ## Regras de implementação
 
