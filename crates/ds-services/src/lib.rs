@@ -13,9 +13,9 @@ pub mod memory;
 #[allow(unsafe_code)]
 pub mod nns_exp_heap;
 pub mod os_arena;
-pub mod os_lock;
 #[allow(unsafe_code)]
 pub mod os_arena_ffi;
+pub mod os_lock;
 pub mod os_thread;
 pub mod platinum_arm9_memory;
 pub mod platinum_audio;
@@ -86,10 +86,9 @@ pub use os_arena::{
 
 pub use os_lock::{
     OS_LOCK_ID_ERROR, OS_LOCK_SUCCESS, OS_MAINP_DBG_LOCK_ID, OS_MAINP_LOCK_ID_END,
-    OS_MAINP_LOCK_ID_START, OS_MAINP_SYSTEM_LOCK_ID, OS_SUBP_DBG_LOCK_ID,
-    OS_SUBP_LOCK_ID_END, OS_SUBP_LOCK_ID_START, OS_SUBP_SYSTEM_LOCK_ID, OS_UNLOCK_ERROR,
-    OsLockError, OsLockIdPool, OsLockProcessor, OsLockWord, OsLockWordLayout,
-    OsLockWordSnapshot,
+    OS_MAINP_LOCK_ID_START, OS_MAINP_SYSTEM_LOCK_ID, OS_SUBP_DBG_LOCK_ID, OS_SUBP_LOCK_ID_END,
+    OS_SUBP_LOCK_ID_START, OS_SUBP_SYSTEM_LOCK_ID, OS_UNLOCK_ERROR, OsLockError, OsLockIdPool,
+    OsLockProcessor, OsLockWord, OsLockWordLayout, OsLockWordSnapshot,
 };
 
 pub use platinum_audio::{
