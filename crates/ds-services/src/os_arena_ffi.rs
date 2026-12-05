@@ -483,7 +483,6 @@ mod tests {
             Arkeon_HostArenaIsInitialized, Arkeon_ResetHostArenas, OS_AllocFromMainArenaLo,
             OS_InitArena, OS_ARENA_MAIN_ID,
         };
-
         use crate::platinum_arm9_memory::PLATINUM_ARM9_MAIN_ARENA_HI;
 
         // SAFETY: this test exclusively resets and owns the process-global host arena.
