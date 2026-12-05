@@ -24,9 +24,10 @@ extern int32_t arkeon_platinum_heap_init_block_initialize(
 
 /*
  * C/Rust integration fixture for the known early InitSystem allocation order.
- * It reserves the original preSize, five-array heap metadata, four root-heap
- * backings and four SysTaskManagers. It deliberately does not claim to create
- * NitroSystem ExpHeap handles or execute the complete SDK OS_Init.
+ * It reserves preSize and heap-init metadata, creates the viable root heaps
+ * through Arkeon's NNS-compatible ExpHeap ABI (the 16-byte Debug template
+ * correctly remains invalid), then creates the four SysTaskManagers.
+ * It is not the original InitSystem callsite and does not execute full OS_Init.
  */
 static int32_t probe_platinum_early_system_sequence(void)
 {
