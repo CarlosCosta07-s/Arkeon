@@ -547,3 +547,40 @@ Os testes cobrem o wrap de 16 nibbles, latência do peer, timeout/recuperação,
 5. Só então exportar a ABI C `PXI_Init`/`PXI_InitFifo` e permitir que a sequência NitroSDK avance para `OS_InitLock`.
 
 O mesmo rigor vale para `OS_InitLock`: ele depende de estado compartilhado de lock com o ARM7 e não deve ser representado por um no-op. Até que PXI e a contraparte ARM7 forneçam esse handshake, `OS_Init` continua bloqueado e não há declaração de inicialização do jogo concluída.
+
+## 18.6 OSLockWord: contrato atômico adicionado, inicialização ARM7 ainda pendente
+
+O header NitroSDK fixado define `OSLockWord` como `u32 lockFlag`, `u16 ownerID`, `u16 extension`, totalizando 8 bytes, alinhamento de 4, offsets 0/4/6. O código original `OS_TryLockByWord` usa `MI_SwapWord(lockID, &lockp->lockFlag)`; só quando o valor anterior é zero chama o callback e publica `ownerID`. `OS_UnlockByWord` valida `ownerID`, limpa o owner, executa o callback e só depois libera `lockFlag`.
+
+Fontes fixadas: [NitroSDK `spinLock.h`](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/os/common/spinLock.h) e [NitroSDK `os_spinLock.c`](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/libraries/os/src/os_spinLock.c).
+
+### Núcleo host implementado
+
+`arkeon-ds-services::os_lock` agora fornece `#[repr(C)] OsLockWord` com campos atômicos de 32/16/16 bits, layout medido, snapshot, try-lock, unlock, leitura do proprietário e publicação explícita de `extension` pelo serviço peer. A operação de try-lock usa `AtomicU32::swap` com ordering acquire/release, preserva o resultado de busy do valor anterior e só atualiza `ownerID` depois da aquisição. O unlock reproduz a ordem owner-zero → callback → flag-zero.
+
+`lock_by_word_with_service` fornece o equivalente cooperativo do spin loop Nitro, mas com limite de tentativas e um ponto explícito de serviço/yield. Um host bloqueado não fica preso em loop infinito sem dar oportunidade ao peer ARM7.
+
+A fixture `arkeon-ffi-probe::os_lock_abi_probe` mede `sizeof`, `_Alignof` e `offsetof` do lado C e compara com o layout Rust: 8 bytes, alinhamento 4, offsets 0/4/6. Testes Rust adicionais cobrem aquisição, contenda, owner mismatch, ordem do callback de unlock e timeout cooperativo.
+
+### Por que OS_InitLock ainda não foi ligado
+
+O corpo NitroSDK de `OS_InitLock` no ARM9 não é um simples reset de campos. Ele:
+1. zera `lockFlag` no endereço compartilhado `HW_INIT_LOCK_BUF`;
+2. adquire o lock temporário `OS_MAINP_SYSTEM_LOCK_ID - 1`;
+3. espera `extension == 0`, que é publicado pela metade ARM7 de `OS_InitLock`;
+4. inicializa as máscaras de IDs e limpa o buffer de locks compartilhados;
+5. muda a propriedade dos buses de cartão/cartucho;
+6. libera o lock temporário e adquire `OS_MAINP_SYSTEM_LOCK_ID`.
+
+A metade ARM7 zera `extension`, espera o owner chegar ao ID de sistema ARM9 e então publica seu próprio system ID em `extension`. Portanto, o host precisa mapear o mesmo backing de lock no espaço compartilhado dos dois processadores, agendar a metade ARM7 durante os pontos de espera e preservar a ordem de aquisição. O novo `OsLockWord` é a primitiva e a representação, não essa sequência completa.
+
+**Limites atuais:** ainda não há mapeamento do `HW_INIT_LOCK_BUF`, do shared lock buffer e dos dois arrays de lock-ID flags para regiões guest persistentes; não há API C `OS_InitLock`/ `OS_LockByWord`/ `OS_TryLockByWord`/ `OS_UnlockByWord`; o runtime não conecta o `PxiTransport` ao serviço ARM7; os responders ARM7 que completam o handshake não foram implementados. Não se deve escrever `extension=0` no lado ARM9 para contornar a dependência ARM7.
+
+### Próxima implementação em ordem
+
+1. Integrar o serviço ARM7/run-token ao transporte PXI, incluindo IPCSYNC e a recepção real de mensagens.
+2. Mapear uma instância compartilhada de `OsLockWord` e os buffers de lock-ID no backing guest comum ARM9/ARM7, com uma única identidade e lifetime.
+3. Implementar a metade ARM7 de `OS_InitLock` e validar o handshake dos IDs temporário e de sistema com ambos os lados usando a mesma palavra atômica.
+4. Só então expor a ABI C de locks e ligar `OS_InitLock` ao segundo passo de `OS_Init`.
+
+Até esses passos passarem, a sequência original permanece bloqueada depois de `PXI_Init`; não há `OS_Init` parcial que retorne sucesso.
