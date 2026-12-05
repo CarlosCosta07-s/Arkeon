@@ -405,6 +405,21 @@ O limite inferior numérico depende do resultado efetivo do linker: o arquivo `m
 
 A configuração `SDK_4M` também desabilita MainEx no NitroSDK (`OSi_MainExArenaEnabled = FALSE`). Portanto, MainEx não pode ser tratado como memória extra disponível para este perfil Platinum.
 
+### 18.4 Fixture C/Rust da sequência inicial
+
+A fixture C `arkeon_os_arena_abi_probe` agora percorre, em um único cenário:
+
+1. Configuração da Main Arena usando low/high do perfil Platinum e validação Rust.
+2. `OS_InitArena` e primeira alocação pela ABI C.
+3. Reserva do pior `preSize` (256 bytes).
+4. Cálculo e inicialização física das cinco tabelas de `Heap_InitSystem`, com layout medido na ABI C.
+5. Reserva dos quatro backing blocks de heap raiz, nas dimensões e ordem originais.
+6. Alocação e inicialização C dos quatro `SysTaskManager`, com capacidades 160/32/32/4.
+7. Instalação no prefixo `System`, execução de uma tarefa e unbind/limpeza.
+
+Essa fixture valida a ordem de reservas e as fronteiras C/Rust. Ela **não** instancia NNS ExpHeaps reais, não chama o `OS_Init` completo do SDK e não é uma execução dos callsites originais compilados de `InitSystem`. Os handles NNS continuam nulos, conforme o contrato do bloco físico atual.
+
+
 ### 17.3 Estado real das quatro integrações solicitadas
 
 | Item | Estado verificável |
