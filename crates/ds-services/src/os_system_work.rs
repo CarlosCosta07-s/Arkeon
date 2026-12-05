@@ -8,8 +8,8 @@
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
 
 use crate::os_lock::{
-    OsLockError, OsLockIdPool, OsLockProcessor, OsLockWord, OS_MAINP_SYSTEM_LOCK_ID,
-    OS_SUBP_SYSTEM_LOCK_ID,
+    OS_MAINP_SYSTEM_LOCK_ID, OS_SUBP_SYSTEM_LOCK_ID, OsLockError, OsLockIdPool, OsLockProcessor,
+    OsLockWord,
 };
 
 /// Base of the Nintendo DS main memory physical window.
