@@ -43,6 +43,18 @@ Fontes do contrato:
 - [main.lsf.in de Platinum](https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/platinum.us/main.lsf.in) — composição do programa estático e autoloads.
 - [os/arena.h](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/os/common/arena.h) — contrato de arenas Nitro.
 
+## Preparação da Main Arena antes de OS_Init
+
+O motor expõe `prepare_platinum_main_arena`, usado pelo diagnóstico `arkeon <arquivo.nds> --prepare-main-arena`. O fluxo executa, nesta ordem:
+
+1. Abre a imagem já classificada estruturalmente como Platinum e lê module params ARM9 + a tabela de overlays ARM9.
+2. Reconstrói `SDK_MAIN_ARENA_LO` com `NitroFs::measure_platinum_main_arena` sobre o intervalo SDK_4M/SDK_TS.
+3. Valida low/high por `PlatinumArm9MainArenaBounds` e confirma que a capacidade cobre o orçamento conhecido de `InitSystem`, usando `preSize = 256` como pior caso.
+4. Chama `Arkeon_ConfigurePlatinumMainArena` com os endereços DS e alinhamento de 32 bytes.
+5. Consulta novamente o serviço host e exige que a capacidade configurada seja idêntica a `high - low`.
+
+O comando imprime low, high, capacidade, orçamento mínimo conhecido e alinhamento do backing. Ele prepara o backing antes de `OS_Init`, mas **não chama `OS_InitArena`, `OS_Init`, `InitSystem` nem `NitroMain`**. Como o CLI termina após o diagnóstico, esta etapa é uma prova reproduzível do caminho de preparação; o próximo trabalho é invocar a mesma função pelo launcher/sessão que manterá o backing vivo durante a execução do jogo.
+
 ## Superfície C implementada
 
 O módulo `arkeon_ds_services::os_arena_ffi` exporta:
@@ -72,16 +84,16 @@ O job Android é compilação cruzada e não demonstra execução num aparelho.
 ## Limites importantes
 
 - Só Main e MainEx (IDs 0 e 2) estão implementadas. Os demais IDs Nitro não retornam regiões neste estágio.
-- A capacidade agora pode ser reconstruída pelo `PlatinumSdkTsMainArenaLayout` a partir dos metadados ARM9/overlays da imagem selecionada. O loader ainda não chama essa API nem repassa a capacidade para `Arkeon_ConfigurePlatinumMainArena`.
+- A capacidade já é reconstruída por `PlatinumSdkTsMainArenaLayout` e `prepare_platinum_main_arena` configura/verifica o backing host no comando `--prepare-main-arena`. A sessão que executará `NitroMain` ainda não está conectada a esse preparador.
 - `OS_InitArena` ainda não foi chamado por uma implementação completa de `OS_Init`.
 - Ainda não existe a tabela compartilhada OSiArenaInfo nos endereços guest do DS; essa camada exporta a API C e mantém os limites como estado host.
 - O código original `InitSystem` ainda não foi executado com esses serviços. Os quatro `SysTaskManager` podem ser reservados pelo C quando o launcher configurar Main e o fluxo `OS_Init` for ligado.
 
-A próxima etapa é conectar `NitroFs::measure_platinum_main_arena` / `PlatinumSdkTsMainArenaLayout::measure` ao loader, configurar a região com `capacity()` antes de entrar em `NitroMain`, e integrar `OS_InitArena` ao caminho verdadeiro de `OS_Init`. Não se declara ainda um bootstrap completo nem um primeiro boot visual.
+A próxima etapa é chamar `prepare_platinum_main_arena` no launcher/sessão real antes de `NitroMain` e ligar o símbolo `OS_InitArena` ao `OS_Init` original, preservando a ordem NitroSDK. Não se declara ainda um bootstrap completo nem um primeiro boot visual.
 
 
 ## Diagnóstico antes da entrada em NitroMain
 
 A assinatura Nitro de `OS_InitArena` é `void`; por isso, o launcher não deve deduzir sucesso apenas porque a chamada retornou. As consultas `Arkeon_HostArenaIsConfigured`, `Arkeon_HostArenaIsInitialized` e `Arkeon_HostArenaCapacity` permitem verificar o estado do backing e sua capacidade sem modificar os cursores. `Arkeon_HostArenaInvalidCallCount` expõe as falhas registradas pelo serviço, incluindo a tentativa de inicializar sem Main e erros de alocação/reposicionamento.
 
-Essas funções são diagnósticos privados do host, não APIs adicionais do NitroSDK e não substituem a configuração da arena a partir do layout real da imagem Platinum. A capacidade continua sendo responsabilidade do futuro loader; nenhum endereço fixo de Pokémon Black/Eidos foi reutilizado.
+Essas funções são diagnósticos privados do host, não APIs adicionais do NitroSDK e não substituem a configuração da arena a partir do layout real da imagem Platinum. A sessão nativa deverá manter a capacidade preparada durante toda a execução; nenhum endereço fixo de Pokémon Black/Eidos foi reutilizado.
