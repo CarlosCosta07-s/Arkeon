@@ -290,6 +290,7 @@ static int32_t probe_platinum_heap_system_api(void)
 
 int32_t arkeon_os_arena_abi_probe(void)
 {
+    int32_t heap_api_result;
     uint8_t *main_lo;
     uint8_t *main_hi;
     uint8_t *main_ex_hi;
@@ -299,7 +300,8 @@ int32_t arkeon_os_arena_abi_probe(void)
     uint8_t *high;
 
     if (probe_platinum_early_system_sequence() != 0) return -38;
-    if (probe_platinum_heap_system_api() != 0) return -39;
+    heap_api_result = probe_platinum_heap_system_api();
+    if (heap_api_result != 0) return heap_api_result;
 
     Arkeon_ResetHostArenas();
     if (Arkeon_HostArenaIsInitialized() != 0) return -19;
