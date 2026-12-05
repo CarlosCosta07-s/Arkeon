@@ -27,54 +27,98 @@ pub enum NdsArm9ModuleParamsError {
     EmptyImage,
     /// The load address plus expanded image size exceeds the u32 address space.
     ImageAddressOverflow {
+        /// ARM9 load base from the NDS header.
         load_address: u32,
+        /// Size of the expanded ARM9 image in bytes.
         image_size: usize,
     },
     /// No valid module-parameter block was found by pointer or marker search.
     ModuleParamsNotFound,
     /// The marker was found but the complete nine-word block is truncated.
-    ModuleParamsTruncated { offset: usize, available: usize },
+    ModuleParamsTruncated {
+        /// Candidate block offset within the expanded ARM9 image.
+        offset: usize,
+        /// Number of bytes available from the candidate to the image end.
+        available: usize,
+    },
     /// A candidate did not carry the expected Nitro marker words.
     InvalidModuleMarker {
+        /// Candidate block offset within the expanded ARM9 image.
         offset: usize,
+        /// First Nitro marker word found.
         marker_be: u32,
+        /// Second Nitro marker word found.
         marker_le: u32,
     },
     /// The static BSS range has an end before its start.
-    InvalidStaticBssRange { start: u32, end: u32 },
+    InvalidStaticBssRange {
+        /// Static BSS start address.
+        start: u32,
+        /// Exclusive static BSS end address.
+        end: u32,
+    },
     /// Only one copy-table boundary is zero, or end precedes start.
-    InvalidCopyTableRange { start: u32, end: u32 },
+    InvalidCopyTableRange {
+        /// Copy-table start address.
+        start: u32,
+        /// Exclusive copy-table end address.
+        end: u32,
+    },
     /// Copy-table length is not a multiple of the 12-byte section record.
-    MisalignedCopyTable { length: u32 },
+    MisalignedCopyTable {
+        /// Declared copy-table length in bytes.
+        length: u32,
+    },
     /// Copy-table addresses are outside the expanded ARM9 image.
     CopyTableOutOfBounds {
+        /// Copy-table start RAM address.
         start: u32,
+        /// Exclusive copy-table end RAM address.
         end: u32,
+        /// ARM9 load base from the NDS header.
         load_address: u32,
+        /// Exclusive end of the expanded ARM9 image.
         image_end: u32,
     },
     /// The copy table declares more section records than the parser accepts.
-    TooManyCopySections { count: usize, maximum: usize },
+    TooManyCopySections {
+        /// Number of section records declared by the image.
+        count: usize,
+        /// Maximum number of records accepted by the parser.
+        maximum: usize,
+    },
     /// The auto-load data pointer is outside the expanded ARM9 image.
     AutoLoadDataOutOfBounds {
+        /// Address of the first auto-load payload byte.
         address: u32,
+        /// ARM9 load base from the NDS header.
         load_address: u32,
+        /// Exclusive end of the expanded ARM9 image.
         image_end: u32,
     },
     /// A section's RAM address range overflows u32.
     SectionAddressOverflow {
+        /// Section destination RAM address.
         ram_address: u32,
+        /// Number of initialized bytes copied into the section.
         initialized_size: u32,
+        /// Number of BSS bytes following initialized data.
         bss_size: u32,
     },
     /// The section's initialized payload exceeds the expanded image.
     SectionDataOutOfBounds {
+        /// Start offset of the section payload within the ARM9 image.
         offset: usize,
+        /// Number of initialized payload bytes requested.
         size: usize,
+        /// Total size of the expanded ARM9 image.
         image_length: usize,
     },
     /// Allocation for section metadata failed.
-    AllocationFailed { count: usize },
+    AllocationFailed {
+        /// Number of section records for which allocation was attempted.
+        count: usize,
+    },
 }
 
 impl Display for NdsArm9ModuleParamsError {
