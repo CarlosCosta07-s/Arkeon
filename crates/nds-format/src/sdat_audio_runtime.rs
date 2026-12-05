@@ -335,7 +335,8 @@ impl SdatAudioRuntime {
         channel_handle: DsAudioChannelHandle,
         channel_level: i32,
     ) -> bool {
-        self.allocator.update_channel_level(channel_handle, channel_level)
+        self.allocator
+            .update_channel_level(channel_handle, channel_level)
     }
 
     /// Máscara de canais bloqueados globalmente.
@@ -348,21 +349,29 @@ impl SdatAudioRuntime {
     pub fn lock_channels(
         &mut self,
         channels: u16,
-    ) -> ([Option<SdatRuntimeVoiceReference>; DS_AUDIO_CHANNEL_COUNT], usize) {
-        self.allocator.set_locked_channels(self.allocator.locked_channels() | channels);
+    ) -> (
+        [Option<SdatRuntimeVoiceReference>; DS_AUDIO_CHANNEL_COUNT],
+        usize,
+    ) {
+        self.allocator
+            .set_locked_channels(self.allocator.locked_channels() | channels);
         self.take_channels(channels)
     }
 
     /// Libera bloqueios sem recriar vozes interrompidas anteriormente.
     pub fn unlock_channels(&mut self, channels: u16) {
-        self.allocator.set_locked_channels(self.allocator.locked_channels() & !channels);
+        self.allocator
+            .set_locked_channels(self.allocator.locked_channels() & !channels);
     }
 
     /// Interrompe canais selecionados que não estejam bloqueados.
     pub fn stop_unlocked_channels(
         &mut self,
         channels: u16,
-    ) -> ([Option<SdatRuntimeVoiceReference>; DS_AUDIO_CHANNEL_COUNT], usize) {
+    ) -> (
+        [Option<SdatRuntimeVoiceReference>; DS_AUDIO_CHANNEL_COUNT],
+        usize,
+    ) {
         let eligible = channels & !self.allocator.locked_channels();
         self.take_channels(eligible)
     }
@@ -370,7 +379,10 @@ impl SdatAudioRuntime {
     fn take_channels(
         &mut self,
         channels: u16,
-    ) -> ([Option<SdatRuntimeVoiceReference>; DS_AUDIO_CHANNEL_COUNT], usize) {
+    ) -> (
+        [Option<SdatRuntimeVoiceReference>; DS_AUDIO_CHANNEL_COUNT],
+        usize,
+    ) {
         let mut removed = [None; DS_AUDIO_CHANNEL_COUNT];
         let mut count = 0;
         for channel in 0..DS_AUDIO_CHANNEL_COUNT {
