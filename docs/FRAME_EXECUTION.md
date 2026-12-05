@@ -5,8 +5,8 @@
 Em 02/12/2026, o HEAD observado de Project-Holon/eidos/main era:
 
 - Repositório: https://github.com/Project-Holon/eidos
-- Revisão: \`c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21\`
-- Documento: [docs/runtime.md](https://github.com/Project-Holon/eidos/blob/c78a975782c0a6fa1b9f38d0fcd7d8c17c443e21/docs/runtime.md)
+- Revisão: \`f24aabffc38dd254894c0b0685ad17bbb1b7d467\`
+- Documento: [docs/runtime.md](https://github.com/Project-Holon/eidos/blob/f24aabffc38dd254894c0b0685ad17bbb1b7d467/docs/runtime.md)
 
 A referência distingue duas situações que o Arkeon também precisa distinguir.
 
@@ -97,3 +97,12 @@ A presença desses módulos não significa que Platinum já executa um frame, qu
 5. Somente então comprovar o primeiro boot visual reproduzível do jogo.
 
 As implementações novas são do Arkeon. Eidos é referência de comportamento e de temporização; nenhum código, asset ou rotina interna dele foi incorporado nesta etapa.
+
+
+## Frame pump do boot real e Timer 3
+
+A revisão atual do Eidos (`f24aabffc38dd254894c0b0685ad17bbb1b7d467`) distingue o driver de teste do boot: no boot, NitroMain executa a lógica original e o host idle apenas faz passar o tempo/hardware enquanto as threads estão em espera. O Arkeon agora tem um `IdleFramePump` com esse escopo; ele não chama `FrameCallbacks::step` nem avança gameplay por fora de NitroMain.
+
+`GameRuntime::signal_vblank_after_render` oferece a ordem específica do halt hook: avançar frame/tick, confirmar o estado VBlank, renderizar e só depois sinalizar/despachar IRQ. `FrameDriver` continua sendo um driver síncrono para fluxos controlados pelo host/headless.
+
+O pump também consulta `poll_host_timer3_irq` em cada ciclo. Se um overflow acordar uma thread de jogo, o Idle entrega o token imediatamente e guarda o prazo de VBlank não concluído para a retomada. Isso não substitui um timer físico, não oferece polling sub-frame e ainda depende da inicialização de Timer 3 pelo jogo.

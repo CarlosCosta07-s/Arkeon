@@ -4,7 +4,7 @@
 
 A implementação foi iniciada depois de revisar:
 
-- Eidos \`main\`, HEAD \`31a542acc007757dd01994fec61a02289ed066fe\`, especialmente \`docs/boot.md\` e \`docs/runtime.md\`.
+- Eidos \`main\`, HEAD \`f24aabffc38dd254894c0b0685ad17bbb1b7d467\`, especialmente \`docs/boot.md\` e \`docs/runtime.md\`.
 - Contrato público NitroSDK para \`OS_InitThread\`, \`OS_CreateThread\`, \`OS_WakeupThread\`, \`OS_SleepThread\`, \`OS_YieldThread\`, \`OS_DisableScheduler\` e \`OS_EnableScheduler\`.
 - Código de Platinum fixado pelo Arkeon em \`79f40c44924565dc1e88a498db9728f633dabe01\`.
 
@@ -64,7 +64,7 @@ A revisão seguinte acrescenta \`OsThreadQueueId\` e filas de espera identificad
 
 Isso modela a semântica central de OS_SleepThread/OS_WakeupThread e OS_WakeupThreadDirect; não implementa os layouts ou a ABI C Nitro. As filas ainda são estruturas Rust. O coordenador host acrescenta um run token cooperativo entre threads Rust, mas não cria as threads/stacks nem fornece ainda a ABI C OSThread.
 
-Referências comportamentais consultadas antes desta subetapa: Eidos \`docs/boot.md\` e \`docs/runtime.md\`, HEAD \`31a542acc007757dd01994fec61a02289ed066fe\`. A implementação das filas e do scheduler foi escrita independentemente em Rust. Os detalhes de empate de prioridade e as regras de filas Nitro mais específicas ainda devem ser validados contra o SDK fixado antes de declarar paridade integral.
+Referências comportamentais consultadas antes desta subetapa: Eidos \`docs/boot.md\` e \`docs/runtime.md\`, HEAD \`f24aabffc38dd254894c0b0685ad17bbb1b7d467\`. A implementação das filas e do scheduler foi escrita independentemente em Rust. Os detalhes de empate de prioridade e as regras de filas Nitro mais específicas ainda devem ser validados contra o SDK fixado antes de declarar paridade integral.
 
 ## Handoff cooperativo entre threads host
 
@@ -81,7 +81,7 @@ Testes concorrentes criam uma thread host real de Rust, entregam o token a ela, 
 
 **Limites importantes:** o coordenador não cria as threads ou suas stacks; o chamador ainda deve criá-las e associá-las aos IDs. Ele não interrompe código arbitrário de forma assíncrona, não implementa layouts/ABI OSThread e não fornece o idle/Halt event pump. A ponte OS_WaitIrq/OS_WaitVBlankIntr já usa o handoff em threads vinculadas; ainda falta associar automaticamente as threads ao bootstrap do jogo e fornecer o produtor de VBlank/Timer. Portanto, não exporta ainda OS_Init nem declara o boot completo.
 
-A referência Eidos foi revisada novamente antes da implementação: \`docs/boot.md\` e \`docs/runtime.md\`, HEAD \`31a542acc007757dd01994fec61a02289ed066fe\`. Ela descreve um único token entre threads host e handoff nos limites de \`OS_SleepThread\`, \`OS_WakeupThread\`, \`OS_YieldThread\` e fim de interrupção. O Arkeon implementa um coordenador Rust próprio, sem copiar código, estruturas ou mecanismos internos do Eidos.
+A referência Eidos foi revisada novamente antes da implementação: \`docs/boot.md\` e \`docs/runtime.md\`, HEAD \`f24aabffc38dd254894c0b0685ad17bbb1b7d467\`. Ela descreve um único token entre threads host e handoff nos limites de \`OS_SleepThread\`, \`OS_WakeupThread\`, \`OS_YieldThread\` e fim de interrupção. O Arkeon implementa um coordenador Rust próprio, sem copiar código, estruturas ou mecanismos internos do Eidos.
 
 ## Validação CI do handoff cooperativo
 
@@ -108,3 +108,12 @@ O produtor de eventos ainda deve possuir o token como thread vinculada. Não exi
 Run 2025: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47482454787
 
 Linux e Windows passaram por formatação, workspace tests, SaveTable, ABI C/Rust, Clippy e SVG. O teste concorrente de handoff IRQ foi executado nas duas plataformas. Android arm64 passou na compilação cruzada do runtime e das crates de compatibilidade. Não houve execução em dispositivo Android nem boot de Platinum.
+
+
+## Thread host Idle e halt hook
+
+A revisão atual reconsultada do Eidos (`f24aabffc38dd254894c0b0685ad17bbb1b7d467`) confirma que o host precisa de um contexto idle capaz de executar o halt hook enquanto as threads do jogo estão em espera. O Arkeon acrescenta `OsThreadHostRuntime::spawn_idle_halt_hook`, que cria a thread host dedicada à identidade `Idle` e só chama a callback enquanto o scheduler lhe entrega o run token.
+
+Quando um IRQ publicado pelo Idle acorda threads de jogo, `wake_queue_deferred` permite selecionar o waiter sem bloquear o produtor idle até a identidade Idle voltar a ser selecionada. Depois de concluir o hook, o host idle aguarda novamente o token. `OsThreadIdlePump` é o handle RAII que encerra essa thread.
+
+Isso completa o participante host idle e o mecanismo de hook em Rust, mas não equivale a uma implementação C de `OS_Halt`, não integra automaticamente NitroMain e não substitui a ABI/layout de OSThread/OSThreadQueue. Ver também [docs/IDLE_FRAME_PUMP.md](IDLE_FRAME_PUMP.md).

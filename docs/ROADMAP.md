@@ -262,3 +262,23 @@ A subetapa integra o bloqueio C com o scheduler em sessões explicitamente vincu
 
 
 Resultado da subetapa 1.5: CI run 2025 passou em Linux, Windows e Android arm64 (cross-compile). O teste concorrente de IRQ/run token foi executado nas duas plataformas desktop. O próximo bloqueio é o event/idle-Halt pump e a geração de VBlank/Timer, não mais a entrega cooperativa do token em OS_WaitIrq para threads explicitamente vinculadas.
+
+
+### Subetapa 1.6 — Idle/Halt pump, eventos e task managers de Platinum (05/12/2026)
+
+Referência Eidos reconsultada: HEAD `f24aabffc38dd254894c0b0685ad17bbb1b7d467`, documentos `docs/boot.md` e `docs/runtime.md`, além de `sdk/os_interrupt.c`, `sdk/os_thread.c` e `demo/eidos_boot.c`. Para os contratos específicos de Platinum, a autoridade é a revisão fixada `pret/pokeplatinum` `79f40c44924565dc1e88a498db9728f633dabe01`.
+
+- [x] Criar uma thread host dedicada à identidade Nitro Idle, acionada somente quando recebe o run token.
+- [x] Permitir que o Idle acorde waiters com handoff adiado, devolvendo o token ao jogo ao fim do halt hook.
+- [x] Criar `IdleFramePump` com prazos absolutos de `FramePacer`, usando a razão exata do clock DS.
+- [x] Separar o frame de boot do loop de gameplay: o pump atualiza periféricos, confirma VBlank, renderiza e entrega a IRQ; não executa um callback substituto para NitroMain.
+- [x] Consultar Timer 3 durante o ciclo idle; se o overflow ceder o token a uma thread do jogo, preservar o prazo do VBlank ainda não concluído.
+- [x] Criar `signal_vblank_after_render` para que o caminho idle só sinalize/despache VBlank depois do commit e da renderização.
+- [x] Implementar um modelo Rust de `SysTaskManager` e os quatro gerenciadores com as capacidades originais 160/32/32/4, ordenação estável, Active/Inactive e mutações seguras durante callbacks.
+- [ ] Validar a revisão integrada em Linux/Windows com workspace tests, SaveTable, ABI C/Rust, Clippy e ícone; cross-compile Android arm64 (CI run 2039 em andamento no momento deste registro).
+- [ ] Definir e validar layouts/ponteiros de `SysTask`, `SysTaskManager`, `OSThread` e `OSThreadQueue` para os hosts suportados.
+- [ ] Expor e testar as APIs C `SysTaskManager_*`/`SysTask_*` e conectar os quatro gerenciadores exatamente aos callsites de `NitroMain` e `VBlankIntr`.
+- [ ] Conectar `OS_Halt`, o dispatcher físico/lógico, DISPSTAT/IF/IE/IME, periféricos e o bootstrap real ao fluxo original de Platinum.
+- [ ] Executar `NitroMain` com dados de jogo fornecidos localmente e comprovar o primeiro boot visual reproduzível antes de declarar `OS_Init` completo.
+
+O Eidos comprova o modelo do host/idle para a sua própria plataforma de Pokémon Black; ele não substitui o contrato dos quatro `SysTaskManager` de Platinum. A lista de task callbacks do Eidos não foi copiada nem usada como implementação dos gerenciadores Platinum.

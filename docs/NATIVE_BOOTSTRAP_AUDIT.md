@@ -247,3 +247,27 @@ A revisão da subetapa 1.5 foi validada no run 2025: https://github.com/CarlosCo
 - O teste concorrente scheduler_bound_irq_wait_releases_and_regains_the_run_token passou em Linux e Windows.
 
 O resultado comprova o handoff IRQ cooperativo em threads host Rust e a compilação Android arm64. Não comprova boot, ROM real, tela inicial nem execução em aparelho.
+
+
+## 12. Reauditoria do host idle e dos task managers de Platinum (05/12/2026)
+
+### Referência Eidos atual
+
+A revisão consultada do Eidos é `f24aabffc38dd254894c0b0685ad17bbb1b7d467`. `docs/boot.md`, `docs/runtime.md`, `sdk/os_interrupt.c`, `sdk/os_thread.c` e `demo/eidos_boot.c` descrevem o mesmo princípio: o jogo mantém NitroMain; o contexto idle produz um frame no halt hook; depois que o hook retorna, o OS toma a IRQ e acorda a thread apropriada. A lista de task callbacks do Eidos é específica da arquitetura dele e não substitui os quatro gerenciadores de Platinum.
+
+### Fonte Platinum revisada
+
+A revisão fixada de `pret/pokeplatinum` `79f40c44924565dc1e88a498db9728f633dabe01` foi revisada em `src/sys_task_manager.c`, `include/sys_task_manager.h`, `src/sys_task.c`, `include/sys_task.h`, `src/system.c` e `src/main.c`.
+
+As quatro capacidades originais são main 160, VBlank 32, post-VBlank 32 e print 4. A execução é feita em callsites diferentes: `VBlankIntr` roda o manager VBlank após marcar a flag e esperar DMA; NitroMain executa main/print no trecho condicional de atualização, print novamente mais adiante e post-VBlank após sua espera. `DummyVBlankIntr` não executa as VBlank tasks.
+
+### Código novo do Arkeon
+
+- `OsThreadIdlePump` cria uma thread host que só executa quando a identidade Idle possui o run token.
+- `IdleFramePump` usa `FramePacer`, consulta Timer 3 e preserva o prazo do VBlank caso uma IRQ de Timer 3 entregue o token ao jogo.
+- `signal_vblank_after_render` coloca commit e render antes da entrega da IRQ C.
+- `arkeon_ds_services::sys_task` fornece o modelo Rust dos quatro managers, com capacidades originais, ordenação estável, estado Active/Inactive e mutação durante callbacks.
+
+### O que ainda não está comprovado
+
+O pump ainda não está ligado ao caminho de boot da aplicação nem aos callsites originais de NitroMain. O modelo SysTask ainda não tem layout/ABI C e não está conectado aos handlers. Ainda faltam os layouts/serviços completos de OSThread, OS_Halt e OS_Init, os periféricos/ARM7, a apresentação de vídeo e a execução real de NitroMain. Portanto, nenhum boot visual de Platinum é declarado.

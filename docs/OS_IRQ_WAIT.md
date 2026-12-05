@@ -103,3 +103,12 @@ CI run 2025: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47482454787
 - O teste concorrente scheduler_bound_irq_wait_releases_and_regains_the_run_token passou nas suítes Linux e Windows.
 
 Android foi compilação cruzada, não execução num aparelho. A CI testa o handoff com threads host Rust e a ponte C, mas não executa NitroMain, não gera VBlank automaticamente e não valida uma ROM real.
+
+
+## Entrega de eventos pelo ciclo idle
+
+O host idle agora pode produzir ciclos por `IdleFramePump`. A cada ciclo, o pump aguarda o prazo absoluto DS, consulta Timer 3 e verifica se o dispatch do overflow transferiu o run token para uma thread de jogo. Se transferiu, ele retorna sem consumir o prazo de VBlank pendente. Quando o Idle volta a ser corrente, retoma esse mesmo prazo.
+
+Para VBlank, `GameRuntime::signal_vblank_after_render` avança o contador, executa o commit, renderiza e só então sinaliza a fila de sessão e despacha a IRQ C. Isso preserva a ordem necessária para que a interrupção possa acordar NitroMain depois do frame visual estar pronto. O antigo `signal_vblank_with_commit` mantém o contrato host/headless já existente.
+
+**Limites:** o pump ainda não está instalado na inicialização da aplicação; a callback de plataforma precisa fornecer entrada, ARM7/IPC e renderização; não existe ainda a cadeia completa `OS_Halt`/dispatcher/handlers do boot real, nem DISPSTAT e registradores físicos. Timer 3 é consultado uma vez por ciclo idle, não é timer físico/sub-frame.
