@@ -33,10 +33,7 @@ pub enum NdsArm9ModuleParamsError {
     /// No valid module-parameter block was found by pointer or marker search.
     ModuleParamsNotFound,
     /// The marker was found but the complete nine-word block is truncated.
-    ModuleParamsTruncated {
-        offset: usize,
-        available: usize,
-    },
+    ModuleParamsTruncated { offset: usize, available: usize },
     /// A candidate did not carry the expected Nitro marker words.
     InvalidModuleMarker {
         offset: usize,
