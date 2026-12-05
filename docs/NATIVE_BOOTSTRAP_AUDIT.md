@@ -204,7 +204,7 @@ O estado atual da ponte \`OS_WaitIrq\` é insuficiente para declarar esse requis
 
 Não exportar um \`OS_Init\` vazio/parcial nem chamar \`OS_InitTick\` dentro dele. Isso faria o código C acreditar que serviços fundamentais estão prontos quando não estão. Antes de habilitar a chamada original, implementar e testar os componentes faltantes requeridos pelo caminho de Platinum e somente então compor a sequência do ARM9.
 
-A próxima subetapa é o **event/idle-Halt pump**: deve participar do scheduler, produzir VBlank/Timer nos limites corretos e acordar a launcher sem introduzir um segundo loop de simulação. Em seguida, integrar a inicialização de threads e os gerenciadores de tarefas ao caminho original de NitroMain. Não exportar OS_Init antes de fechar suas dependências.
+A próxima subetapa deve completar os serviços do início de `OS_Init` (principalmente PXI, lock e estado de IRQ/stack) antes de compor o encadeamento. Depois, avançar para o **event/idle-Halt pump**: deve participar do scheduler, produzir VBlank/Timer nos limites corretos e acordar a launcher sem introduzir um segundo loop de simulação. Em seguida, integrar a inicialização de threads e os gerenciadores de tarefas ao caminho original de NitroMain. Não exportar OS_Init antes de fechar suas dependências.
 
 ## 7. Núcleo inicial do scheduler (05/12/2026)
 
@@ -413,7 +413,7 @@ A configuração `SDK_4M` também desabilita MainEx no NitroSDK (`OSi_MainExAren
 | Limite inferior de memória conhecido | Calculado por `PlatinumMainArenaBudget` |
 | Limites da Main Arena | High fixado em `0x023E0000`; low reconstruído por `PlatinumSdkTsMainArenaLayout` a partir do módulo ARM9 e da tabela completa de overlays residentes |
 | Validação de capacidade/alinhamento | Bounds, high, low/alinhamento e orçamento mínimo são validados; fixture C/Rust executa as reservas em backing host |
-| `OS_InitArena` | Configuração Main por símbolo do linker e inicialização do cursor testadas; demais arenas/serviços do SDK ainda ausentes |
+| `OS_InitArena` / `OS_InitArenaEx` | Duas fases C/Rust testadas; MainEx só fica visível após enable prévio + segunda fase + backing; demais arenas/MPU ainda ausentes |
 | `Heap_InitSystem` | Fixture C/Rust reserva preSize, metadados e quatro backings; ainda não cria os quatro NNS ExpHeaps nem handles válidos |
 | Quatro SysTaskManagers | Fixture C/Rust aloca e inicializa os quatro blocos na Main, instala no prefixo `System` sintético e executa uma tarefa; os callsites originais ainda não estão conectados |
 | Sequência C/Rust | Há fixture da sequência inicial de reservas e managers; ainda não executa `OS_Init` completo nem os callsites originais de `InitSystem` |
@@ -450,7 +450,9 @@ A ABI `Arkeon_ConfigurePlatinumMainArena` recebe o low/high calculado pelo prepa
 
 O NitroSDK fixado confirma que `OS_Init` chama `OS_InitArena` antes de `PXI_Init`, `OS_InitLock`, `OS_InitArenaEx`, inicialização da tabela IRQ, stack checker, exceções, MI, VAlarm, VRAM-exclusive, threads, reset, cartucho e cartão. A rotina original `OS_InitArena` configura Main, zera MainEx para SDK_4M e também inicializa ITCM, DTCM, Shared e WRAM Main.
 
-O Arkeon agora consegue receber e validar o intervalo Main real do linker, mas seu `OS_InitArena` host ainda só inicializa o cursor Main. A implementação completa dos demais espaços e serviços de OS_Init não está ligada. Não foi criado um `OS_Init` falso para ocultar essa ausência.
+O Arkeon agora exporta duas fases host: `OS_InitArena` torna Main acessível e mantém MainEx nula; `OS_InitArenaEx`, chamada posteriormente na ordem NitroSDK, só expõe MainEx se ela tiver sido habilitada antes da primeira fase e houver backing explícito. `OS_EnableMainExArena`/`OS_DisableMainExArena` rejeitam chamadas após a inicialização. A fixture C/Rust testa o perfil Platinum SDK_4M com MainEx desabilitada e o caminho genérico habilitado.
+
+O contrato continua parcial: o host ainda não configura ITCM, DTCM, Shared e WRAM Main, nem executa as duas chamadas de MPU/protection region de `OS_InitArenaEx`. PXI, lock, IRQ stack checker, exceções, MI, VAlarm, VRAM-exclusive e threads também não estão encadeados em uma implementação completa de `OS_Init`. Não foi criado um `OS_Init` falso para ocultar essas ausências.
 
 ### 18.3 O que ainda bloqueia a execução dos callsites originais
 
