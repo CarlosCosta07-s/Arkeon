@@ -178,7 +178,11 @@ impl Display for OsThreadSchedulerError {
                 write!(formatter, "fila de espera desconhecida: {}", id.get())
             }
             Self::NotCurrentThread(id) => {
-                write!(formatter, "a thread {} não possui o token de execução", id.get())
+                write!(
+                    formatter,
+                    "a thread {} não possui o token de execução",
+                    id.get()
+                )
             }
             Self::ThreadTerminated(id) => {
                 write!(formatter, "a thread {} já foi encerrada", id.get())
@@ -850,10 +854,7 @@ impl OsThreadHostRuntime {
     }
 
     /// Coloca a thread corrente em sleep direto e aguarda seu próximo wakeup.
-    pub fn sleep_current(
-        &self,
-        caller: OsThreadId,
-    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+    pub fn sleep_current(&self, caller: OsThreadId) -> Result<OsThreadId, OsThreadSchedulerError> {
         let mut scheduler = self.lock_scheduler();
         Self::require_current(&scheduler, caller)?;
         scheduler.sleep_current()?;
@@ -865,10 +866,7 @@ impl OsThreadHostRuntime {
     }
 
     /// Cede o token a outra thread pronta e aguarda a retomada da thread chamadora.
-    pub fn yield_current(
-        &self,
-        caller: OsThreadId,
-    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+    pub fn yield_current(&self, caller: OsThreadId) -> Result<OsThreadId, OsThreadSchedulerError> {
         let mut scheduler = self.lock_scheduler();
         Self::require_current(&scheduler, caller)?;
         scheduler.yield_current()?;
@@ -1211,8 +1209,8 @@ mod tests {
     #[test]
     fn host_runtime_hands_off_one_token_through_queue_sleep_and_wakeup() {
         use std::sync::{
-            atomic::{AtomicBool, Ordering},
             Arc,
+            atomic::{AtomicBool, Ordering},
         };
 
         let runtime = super::OsThreadHostRuntime::new().unwrap();
@@ -1230,7 +1228,9 @@ mod tests {
         let handle = std::thread::spawn(move || {
             worker_runtime.wait_for_turn(worker).unwrap();
             worker_started.store(true, Ordering::SeqCst);
-            worker_runtime.sleep_current_on_queue(worker, queue).unwrap();
+            worker_runtime
+                .sleep_current_on_queue(worker, queue)
+                .unwrap();
             worker_resumed.store(true, Ordering::SeqCst);
             worker_runtime.terminate_current(worker).unwrap();
         });
