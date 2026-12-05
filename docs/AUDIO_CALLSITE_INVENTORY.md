@@ -1,0 +1,99 @@
+# Inventário inicial de callsites de áudio de Pokémon Platinum
+
+> Auditoria estática inicial da revisão autorizada de pret/pokeplatinum. Este inventário identifica superfícies chamadas pelo jogo; não afirma que o Arkeon já as implementa.
+
+## Fonte e proveniência
+
+- Repositório: https://github.com/pret/pokeplatinum
+- Revisão fixada pelo Arkeon: `79f40c44924565dc1e88a498db9728f633dabe01`
+- Arquivos inspecionados: `src/sound_system.c`, `src/sound_playback.c`, `src/sound_chatot.c`, `src/nintendo_wfc/voice_chat.c` e `include/sound_system.h`.
+- Esta é uma varredura dos callsites nesses arquivos centrais, não uma busca exaustiva de todos os símbolos de áudio da árvore.
+
+O código upstream permanece sujeito aos créditos e limites de `docs/UPSTREAM_ATTRIBUTION.md`. Este documento registra nomes e contratos observados; não copia implementação.
+
+## 1. Inicialização e ciclo de vida
+
+| API chamada pelo jogo | Callsite/uso observado | Serviço host necessário |
+|---|---|---|
+| `NNS_SndInit` | `SoundSystem_Init` | Inicialização idempotente do serviço |
+| `MIC_Init` | Inicialização de som/Chatot | Serviço de captura opcional |
+| `PM_SetAmp`, `PM_SetAmpGain` | Configuração do amplificador | Política de saída/ganho; não presumir amplificador físico |
+| `NNS_SndHeapCreate` | Heap de áudio | Heap/arena com alinhamento e handles compatíveis |
+| `NNS_SndArcInit` | Abre o arquivo de recursos SDAT do jogo | Archive provider sobre NitroFS/FS |
+| `NNS_SndArcPlayerSetup` | Prepara players | Estado de players e tracks |
+| `NNS_SndHandleInit` | Inicializa handles persistentes | Handles host com ciclo de vida validado |
+| `NNS_SndMain` | Chamado a cada `SoundSystem_Tick` | Avanço determinístico do runtime; não bloquear o loop do jogo |
+
+## 2. Heap e carregamento de recursos
+
+Callsites em `sound_system.c`:
+
+- `NNS_SndHeapSaveState` / `NNS_SndHeapLoadState`: checkpoints usados para separar grupos persistentes, BGM, SFX e fanfarra.
+- `NNS_SndArcLoadGroup`: carrega grupo de recursos.
+- `NNS_SndArcLoadSeq` / `NNS_SndArcLoadSeqEx`: carrega sequências, com flags explícitas na variante Ex.
+- `NNS_SndArcLoadWaveArc`: carrega WaveArc.
+- `NNS_SndArcLoadBank`: carrega banco de instrumentos.
+
+O serviço não pode tratar IDs de grupo, sequência, banco e WaveArc como o mesmo espaço de nomes. O carregamento deve respeitar o heap selecionado, limites, falhas de alocação e rollback de estado. A leitura do archive deve usar o FS host do Arkeon, sem extrair conteúdo para dentro do repositório.
+
+## 3. Playback, controle e handles
+
+Callsites em `sound_playback.c` e `sound_system.c`:
+
+| API | Uso observado | Requisito |
+|---|---|---|
+| `NNS_SndArcPlayerStartSeq` | Inicia BGM, SFX e cries por handle | Resolver SEQ/BANK e associar player |
+| `NNS_SndArcPlayerStartSeqEx` | Inicia sequência com player/bank/wave overrides | Validar cada override e fallback |
+| `NNS_SndPlayerStopSeq` | Para sequência pelo handle | Fade e encerramento por handle |
+| `NNS_SndPlayerStopSeqBySeqNo` | Para por ID de sequência | Busca sem invalidar handles alheios |
+| `NNS_SndPlayerStopSeqByPlayerNo` | Para por player number | Encerrar tracks do player |
+| `NNS_SndPlayerStopSeqAll` | Para todos os players | Encerramento global ordenado |
+| `NNS_SndHandleReleaseSeq` | Libera sequência associada ao handle | Estado stale/double release explícito |
+| `NNS_SndPlayerSetTrackPan` | Altera pan de tracks selecionadas | Aplicar em vozes ativas e futuras |
+
+O código de Platinum mantém handles distintos para BGM de campo, BGM comum, fanfarra, efeitos e cries. O serviço host deve preservar essa separação e não reduzir todo playback a uma única sequência global.
+
+## 4. WaveOut, cries e áudio capturado
+
+Callsites em `sound_chatot.c` e `sound_playback.c`:
+
+- `Sound_PlayWaveOut`, `Sound_StopWaveOut` e `Sound_StopWaveOutReversed`.
+- `Sound_GetWaveOutHandle`.
+- `Sound_SetWaveOutVolume`, `Sound_SetWaveOutPan` e `Sound_SetWaveOutSpeed`.
+- `Sound_StartMicAutoSampling` e `Sound_StopMicAutoSampling`.
+- `MIC_StartAutoSamplingAsync`, `MIC_GetLastSamplingAddress` e `MIC_StopAutoSampling`.
+
+Chatot usa captura de microfone e um buffer de áudio do usuário; cries podem usar playback invertido, alteração de pitch, volume, pan, duração e eco. Esses caminhos são diferentes da reprodução SSEQ/SDAT e exigem uma fonte PCM/WaveOut independente, além de política de permissão e disponibilidade do microfone no host.
+
+**Fallback obrigatório:** quando captura de microfone não estiver disponível ou o usuário negar permissão, não bloquear a inicialização geral do áudio. Retornar falha explícita para a função dependente do microfone e manter BGM/SFX funcionais.
+
+## 5. Streaming e voice chat
+
+`src/nintendo_wfc/voice_chat.c` contém uma superfície adicional:
+
+- `NNS_SndStrmInit`
+- `NNS_SndStrmAllocChannel` / `NNS_SndStrmFreeChannel`
+- `NNS_SndStrmSetVolume`
+- `NNS_SndStrmSetup`
+- `NNS_SndStrmStart` / `NNS_SndStrmStop`
+- Callback de stream com buffers de envio/recepção, além de captura MIC.
+
+Este caminho está ligado ao subsistema Nintendo WFC/VCT e não deve ser confundido com o mixer de música. A compatibilidade de rede/serviço remoto é uma decisão separada; o Arkeon não deve fingir que voice chat está operacional apenas por implementar o callback local. Até existir backend autorizado e testável, a capacidade deve permanecer desativada com diagnóstico claro, sem impedir áudio offline.
+
+## 6. Ordem de implementação recomendada
+
+1. ABI e ciclo de vida: `NNS_SndInit`, heap, archive, handles e `NNS_SndMain`.
+2. Recursos: grupos, SEQ, BANK e WaveArc com estados de heap reproduzíveis.
+3. Playback básico: start/stop por handle, sequência e player; BGM/SFX/fanfare.
+4. Estado por track: pan, volume, pitch, fade, prioridades e transições.
+5. WaveOut para cries e Chatot; captura de microfone como recurso opcional.
+6. Streaming local e, somente após decisão de produto/serviço, voice chat remoto.
+
+## 7. Lacunas desta auditoria
+
+- Ainda falta varrer a árvore inteira por `NNS_Snd`, `SND_`, `MIC_`, `PM_` e wrappers de `Sound_*`.
+- Ainda faltam os headers Nitro/NNS correspondentes para registrar protótipos, layouts, alinhamentos, flags e valores de retorno.
+- Ainda falta classificar cada símbolo como necessário ao primeiro boot, necessário ao gameplay posterior ou opcional (Chatot/microfone/WFC/stream).
+- A lista não comprova que qualquer símbolo esteja implementado no Arkeon.
+
+Não adicionar stubs que retornem sucesso sem executar o contrato. Cada símbolo deverá receber um teste de ABI/semântica e um estado explícito de suporte antes de ser ligado ao runtime.
