@@ -19,6 +19,8 @@ pub mod platinum_heap_init_block;
 pub mod platinum_heap_profile;
 pub mod platinum_heap_runtime;
 pub mod platinum_heap_table;
+#[allow(unsafe_code)]
+pub mod platinum_sys_task_managers;
 pub mod rtc;
 pub mod sys_task;
 #[allow(unsafe_code)]
@@ -85,4 +87,8 @@ pub use platinum_heap_runtime::{
 };
 pub use platinum_heap_table::{
     PlatinumHeapTableError, PlatinumHeapTableState, PlatinumSubheapBacking,
+};
+
+pub use platinum_sys_task_managers::{
+    PlatinumTaskManagerArena, PlatinumTaskManagerArenaError, PlatinumTaskManagerKind,
 };
