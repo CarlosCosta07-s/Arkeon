@@ -595,10 +595,7 @@ mod tests {
         assert!(!transport.status().send_empty);
         transport.clear_send_fifo();
         assert!(transport.status().send_empty);
-        assert_eq!(
-            transport.receive_for_arm7(),
-            Err(PxiTransportError::Empty)
-        );
+        assert_eq!(transport.receive_for_arm7(), Err(PxiTransportError::Empty));
 
         transport.set_receive_irq_enabled(false);
         transport.send_from_arm7(message).unwrap();
