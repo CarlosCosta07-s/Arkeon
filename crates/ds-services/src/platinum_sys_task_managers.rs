@@ -260,7 +260,10 @@ impl PlatinumTaskManagerArena {
     /// or global SysTask wrapper can access these managers after this call.
     /// If Arkeon_BindSysTaskManagers was used, Arkeon_UnbindSysTaskManagers
     /// must have completed and the game execution stream must be quiescent.
-    pub unsafe fn release(self, arena: &mut OsArenaManager) -> Result<(), PlatinumTaskManagerArenaError> {
+    pub unsafe fn release(
+        self,
+        arena: &mut OsArenaManager,
+    ) -> Result<(), PlatinumTaskManagerArenaError> {
         let Self {
             allocations,
             views,
@@ -304,9 +307,7 @@ fn rollback(
 mod tests {
     use super::{PlatinumTaskManagerArena, PlatinumTaskManagerKind};
     use crate::os_arena::{OsArenaId, OsArenaManager};
-    use crate::sys_task_ffi::{
-        SysTaskManager_AddTask, SysTaskManager_ExecuteTasks, SysTaskWire,
-    };
+    use crate::sys_task_ffi::{SysTaskManager_AddTask, SysTaskManager_ExecuteTasks, SysTaskWire};
     use std::ffi::c_void;
     use std::ptr;
 
