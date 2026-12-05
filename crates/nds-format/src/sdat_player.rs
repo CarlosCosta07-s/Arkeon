@@ -1598,6 +1598,82 @@ fn validate_7_bit(
 }
 
 #[cfg(test)]
+mod shared_engine_tests {
+    use super::*;
+
+    fn empty_player() -> SdatSequencePlayer<'static> {
+        let bytes = make_empty_sseq();
+        let sequence = crate::SseqFile::parse(&bytes).expect("SSEQ sintético");
+        let timeline =
+            crate::SseqTimeline::run(sequence, crate::SseqRunLimits::default()).expect("timeline");
+        let frames = crate::SseqFrameTimeline::new(&timeline, 32_768).expect("frames");
+        SdatSequencePlayer::new(&timeline, &frames, Vec::new(), 32_768).expect("player vazio")
+    }
+
+    fn make_empty_sseq() -> Vec<u8> {
+        let mut bytes = vec![0_u8; 0x1D];
+        bytes[0..4].copy_from_slice(b"SSEQ");
+        bytes[4..6].copy_from_slice(&[0xFF, 0xFE]);
+        bytes[6..8].copy_from_slice(&0x0100_u16.to_le_bytes());
+        bytes[8..12].copy_from_slice(&29_u32.to_le_bytes());
+        bytes[0x0C..0x0E].copy_from_slice(&0x10_u16.to_le_bytes());
+        bytes[0x0E..0x10].copy_from_slice(&1_u16.to_le_bytes());
+        bytes[0x10..0x14].copy_from_slice(b"DATA");
+        bytes[0x14..0x18].copy_from_slice(&13_u32.to_le_bytes());
+        bytes[0x18..0x1C].copy_from_slice(&0x1C_u32.to_le_bytes());
+        bytes[0x1C] = 0xFF;
+        bytes
+    }
+
+    #[test]
+    fn engine_assigns_unique_owner_ids_and_stops_only_the_requested_instance() {
+        let mut engine = SdatAudioEngine::new();
+        let first = engine.add_sequence(12, 3, empty_player()).unwrap();
+        let second = engine.add_sequence(12, 3, empty_player()).unwrap();
+
+        assert_ne!(first, second);
+        assert_eq!(engine.active_sequence_count(), 2);
+        assert!(engine.stop_sequence(first));
+        assert!(!engine.stop_sequence(first));
+        assert_eq!(engine.active_sequence_count(), 1);
+        assert_eq!(engine.stop_sequence_by_id(12), 1);
+        assert_eq!(engine.active_sequence_count(), 0);
+    }
+
+    #[test]
+    fn engine_stores_controls_for_future_and_active_sequences() {
+        let mut engine = SdatAudioEngine::new();
+        let controls = SdatPlayerControlState {
+            paused: true,
+            priority: 77,
+            volume: 49,
+            allocatable_channels: 0x0F00,
+            muted_tracks: 0x0005,
+            mute_mode: SdatPlayerMuteMode::NoStop,
+        };
+        engine.set_player_controls(6, controls).unwrap();
+        assert_eq!(engine.player_controls(6), Some(controls));
+
+        let owner = engine.add_sequence(9, 6, empty_player()).unwrap();
+        assert_ne!(owner, 0);
+        assert_eq!(engine.active_sequence_count(), 1);
+    }
+
+    #[test]
+    fn engine_finishes_empty_sequence_and_releases_its_owner() {
+        let mut engine = SdatAudioEngine::new();
+        engine.add_sequence(1, 0, empty_player()).unwrap();
+        let mut output = [123.0, -123.0, 456.0, -456.0];
+
+        assert_eq!(engine.render(&mut output), Ok(2));
+        assert_eq!(output, [0.0; 4]);
+        assert_eq!(engine.active_sequence_count(), 0);
+        assert_eq!(engine.occupied_channel_count(), 0);
+        assert_eq!(engine.occupied_track_count(), 0);
+    }
+}
+
+#[cfg(test)]
 mod group_tests {
     use super::*;
 
