@@ -487,6 +487,14 @@ mod tests {
         // SAFETY: this test exclusively resets and owns the process-global host arena.
         unsafe { Arkeon_ResetHostArenas() };
         assert_eq!(
+            Arkeon_ConfigurePlatinumMainArena(0x0210_0000, 0x0240_0000, 32),
+            0
+        );
+        assert_eq!(
+            Arkeon_ConfigurePlatinumMainArena(0x0210_0000, PLATINUM_ARM9_MAIN_ARENA_HI, 16),
+            0
+        );
+        assert_eq!(
             Arkeon_ConfigurePlatinumMainArena(0x0210_0000, PLATINUM_ARM9_MAIN_ARENA_HI, 32),
             1
         );
@@ -497,27 +505,7 @@ mod tests {
         assert_eq!(Arkeon_HostArenaIsInitialized(), 1);
         assert!(!OS_AllocFromMainArenaLo(32, 4).is_null());
 
-        // SAFETY: the test has completed all allocations and no views are retained.
-        unsafe { Arkeon_ResetHostArenas() };
-    }
-
-    #[test]
-    fn platinum_linker_bounds_reject_non_sdk_high_and_insufficient_alignment() {
-        use super::{
-            Arkeon_ConfigurePlatinumMainArena, Arkeon_ResetHostArenas, PLATINUM_ARM9_MAIN_ARENA_HI,
-        };
-
-        // SAFETY: this test exclusively resets and owns the process-global host arena.
-        unsafe { Arkeon_ResetHostArenas() };
-        assert_eq!(
-            Arkeon_ConfigurePlatinumMainArena(0x0210_0000, 0x0240_0000, 32),
-            0
-        );
-        assert_eq!(
-            Arkeon_ConfigurePlatinumMainArena(0x0210_0000, PLATINUM_ARM9_MAIN_ARENA_HI, 16),
-            0
-        );
-        // SAFETY: no arena was configured or allocated in this test.
+        // SAFETY: all test allocations are complete and no views are retained.
         unsafe { Arkeon_ResetHostArenas() };
     }
 
