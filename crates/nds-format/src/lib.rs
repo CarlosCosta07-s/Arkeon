@@ -74,13 +74,13 @@ pub use sbnk::{
     SbnkInstrumentType, SbnkNoteInfo, SbnkNoteRegion, SbnkNoteSelection,
 };
 pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, SdatResourceKind};
-pub use sdat_channel_allocator::{
-    DS_AUDIO_CHANNEL_COUNT, DsAudioChannelAllocation, DsAudioChannelAllocator,
-    DsAudioChannelError, DsAudioChannelHandle, DsAudioChannelRequest,
-};
 pub use sdat_audio::{
     SdatAdsrError, SdatAdsrParameters, SdatAudioError, SdatPsgKind, SdatResolvedNote,
     SdatSequenceAudioResolver, SdatTimelineNote,
+};
+pub use sdat_channel_allocator::{
+    DS_AUDIO_CHANNEL_COUNT, DsAudioChannelAllocation, DsAudioChannelAllocator, DsAudioChannelError,
+    DsAudioChannelHandle, DsAudioChannelRequest,
 };
 pub use sdat_group::{SdatGroupError, SdatGroupResource, SdatGroupResourceKind};
 pub use sdat_metadata::{
