@@ -551,7 +551,10 @@ mod tests {
     }
 
     fn assert_arm9_complete(arm9: &mut OsArm9LockInit, system_work: &OsSystemWork) {
-        assert_eq!(arm9.step(system_work).unwrap(), OsInitLockProgress::Complete);
+        assert_eq!(
+            arm9.step(system_work).unwrap(),
+            OsInitLockProgress::Complete
+        );
     }
 
     fn is_clear_lock_word(word: &crate::os_lock::OsLockWordSnapshot) -> bool {
