@@ -449,13 +449,11 @@ mod tests {
         let mut allocator = DsAudioChannelAllocator::new();
         let mut handles = Vec::new();
         for owner in 0..DS_AUDIO_CHANNEL_COUNT as u64 {
-            handles.push(
-                handle(
-                    allocator
-                        .allocate(request(owner, if owner == 0 { 10 } else { 2 }))
-                        .unwrap(),
-                ),
-            );
+            handles.push(handle(
+                allocator
+                    .allocate(request(owner, if owner == 0 { 10 } else { 2 }))
+                    .unwrap(),
+            ));
         }
 
         assert!(allocator.mark_releasing(handles[0]));
