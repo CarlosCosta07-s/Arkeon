@@ -421,6 +421,35 @@ impl PxiTransport {
         self.enabled && self.receive_irq_enabled && !self.arm7_to_arm9.is_empty()
     }
 
+    /// Handles one ARM9-to-ARM7 message using the same callback rule for the peer.
+    ///
+    /// A platform-owned ARM7 service must call this from its normal service step.
+    /// This does not emulate ARM7 firmware or schedule the peer automatically.
+    pub fn dispatch_one_for_arm7(
+        &mut self,
+        callbacks: &PxiCallbackTable,
+    ) -> Result<PxiDispatchOutcome, PxiTransportError> {
+        let message = self.receive_for_arm7()?;
+        if message.tag() == 0 {
+            return Ok(PxiDispatchOutcome::IgnoredReservedTag);
+        }
+        if let Some(callback) = callbacks.callback(message.tag()) {
+            callback(message.tag(), message.data(), message.is_error());
+            return Ok(PxiDispatchOutcome::CallbackInvoked { tag: message.tag() });
+        }
+        if message.is_error() {
+            return Ok(PxiDispatchOutcome::IgnoredErrorWithoutCallback { tag: message.tag() });
+        }
+
+        let response = PxiMessage {
+            tag: message.tag(),
+            error: true,
+            data: message.data(),
+        };
+        self.send_from_arm7(response)?;
+        Ok(PxiDispatchOutcome::ErrorResponseQueued { tag: message.tag() })
+    }
+
     /// Handles one ARM7-to-ARM9 message using the Nitro callback/no-callback rule.
     ///
     /// This method dispatches synchronously. It does not request or deliver IRQ 18;
@@ -664,6 +693,32 @@ mod tests {
             Ok(PxiDispatchOutcome::IgnoredErrorWithoutCallback { tag: 11 })
         );
         assert!(transport.status().send_empty);
+    }
+
+    #[test]
+    fn arm7_peer_dispatch_uses_its_own_callbacks_and_error_fifo() {
+        let mut transport = PxiTransport::default();
+        let mut callbacks = PxiCallbackTable::default();
+        let message = PxiMessage::new(19, 0x34567, false).unwrap();
+        transport.initialize();
+        transport.send_from_arm9(message).unwrap();
+
+        assert_eq!(
+            transport.dispatch_one_for_arm7(&callbacks),
+            Ok(PxiDispatchOutcome::ErrorResponseQueued { tag: 19 })
+        );
+        let response = transport.receive_for_arm9().unwrap();
+        assert_eq!(response.tag(), 19);
+        assert_eq!(response.data(), 0x34567);
+        assert!(response.is_error());
+
+        callbacks.set(19, Some(pxi_test_callback)).unwrap();
+        transport.send_from_arm9(message).unwrap();
+        assert_eq!(
+            transport.dispatch_one_for_arm7(&callbacks),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 19 })
+        );
+        assert!(transport.status().receive_empty);
     }
 
     #[test]
