@@ -1665,6 +1665,72 @@ mod shared_engine_tests {
     }
 
     #[test]
+    fn player_controls_change_active_voice_gain_priority_and_mute() {
+        let mut player = empty_player();
+        let source = SdatAudioVoice::Square(
+            crate::PsgSquareVoice::for_midi_note(32_768, 60, 0).unwrap(),
+        );
+        let base = SdatMixParameters::new(1.0, 64).unwrap();
+        let voice = player
+            .mixer
+            .push_voice_with_envelope_and_handle(source, base, None)
+            .unwrap();
+        let mut runtime = SdatAudioRuntime::new();
+        let channel = match runtime.reserve_voice(42, 9, voice).unwrap() {
+            SdatAudioRuntimeAllocation::Allocated { channel_handle } => channel_handle,
+            other => panic!("canal livre esperado, recebido {other:?}"),
+        };
+        player.channels[usize::from(channel.channel())] = Some(voice);
+        player.active.push(ActiveVoice {
+            handle: voice,
+            channel_index: channel.channel(),
+            global_channel: Some(channel),
+            track: 2,
+            base_parameters: base,
+            off_frame: 100,
+            stop_on_off: false,
+            key_off_sent: false,
+        });
+
+        player.apply_control_state(
+            &mut runtime,
+            SdatPlayerControlState {
+                muted_tracks: 1 << 2,
+                mute_mode: SdatPlayerMuteMode::NoStop,
+                ..SdatPlayerControlState::default()
+            },
+        );
+        assert_eq!(
+            player.mixer.voice_parameters(voice).unwrap().gain(),
+            0.0
+        );
+        assert!(player.mixer.contains_voice(voice));
+
+        player.apply_control_state(
+            &mut runtime,
+            SdatPlayerControlState {
+                priority: 80,
+                volume: 64,
+                ..SdatPlayerControlState::default()
+            },
+        );
+        assert!((player.mixer.voice_parameters(voice).unwrap().gain() - 64.0 / 127.0).abs() < 0.0001);
+        assert_eq!(runtime.priority(channel), Some(80));
+
+        player.apply_control_state(
+            &mut runtime,
+            SdatPlayerControlState {
+                muted_tracks: 1 << 2,
+                mute_mode: SdatPlayerMuteMode::Stop,
+                ..SdatPlayerControlState::default()
+            },
+        );
+        assert!(!player.mixer.contains_voice(voice));
+        assert_eq!(player.active_voice_count(), 0);
+        assert_eq!(runtime.occupied_count(), 0);
+    }
+
+    #[test]
     fn engine_finishes_empty_sequence_and_releases_its_owner() {
         let mut engine = SdatAudioEngine::new();
         engine.add_sequence(1, 0, empty_player()).unwrap();
