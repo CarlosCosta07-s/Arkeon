@@ -11,7 +11,8 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::Range;
 
 use crate::{
-    HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE, NdsHeader,
+    HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE,
+    NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParamsError, NdsHeader,
     NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError, NintendoBlzError, OverlayProcessor,
     decompress_nintendo_blz,
 };
@@ -81,6 +82,19 @@ pub enum NitroFsError {
     },
     /// A descompressão BLZ do payload falhou.
     OverlayBlz(NintendoBlzError),
+    /// A imagem ARM9 excede o limite de segurança definido pelo chamador.
+    Arm9ProgramTooLarge {
+        /// Comprimento indicado pelo cabeçalho NDS.
+        size: u32,
+        /// Limite máximo permitido.
+        maximum: usize,
+    },
+    /// A descompressão BLZ da imagem ARM9 falhou.
+    Arm9Blz(NintendoBlzError),
+    /// Os parâmetros de módulo ARM9 não puderam ser interpretados.
+    Arm9ModuleParams(NdsArm9ModuleParamsError),
+    /// O footprint da imagem ARM9 não pôde ser medido.
+    Arm9MemoryFootprint(NdsArm9MemoryFootprintError),
     /// Uma tabela está fora dos limites da imagem.
     InvalidTableRange {
         /// Nome da tabela inválida.
@@ -210,6 +224,17 @@ impl Display for NitroFsError {
                 "payload expandido do overlay {overlay_id} tem {output_size} bytes; limite {maximum}"
             ),
             Self::OverlayBlz(error) => write!(formatter, "BLZ do overlay inválido: {error}"),
+            Self::Arm9ProgramTooLarge { size, maximum } => write!(
+                formatter,
+                "imagem ARM9 tem {size} bytes; limite para a medição é {maximum}"
+            ),
+            Self::Arm9Blz(error) => write!(formatter, "BLZ da imagem ARM9 inválido: {error}"),
+            Self::Arm9ModuleParams(error) => {
+                write!(formatter, "module params ARM9 inválidos: {error}")
+            }
+            Self::Arm9MemoryFootprint(error) => {
+                write!(formatter, "footprint ARM9 inválido: {error}")
+            }
             Self::InvalidTableRange {
                 table,
                 offset,
@@ -311,7 +336,9 @@ impl Error for NitroFsError {
             Self::Io(error) => Some(error),
             Self::Header(error) => Some(error),
             Self::OverlayTable(error) => Some(error),
-            Self::OverlayBlz(error) => Some(error),
+            Self::OverlayBlz(error) | Self::Arm9Blz(error) => Some(error),
+            Self::Arm9ModuleParams(error) => Some(error),
+            Self::Arm9MemoryFootprint(error) => Some(error),
             _ => None,
         }
     }
@@ -521,6 +548,56 @@ impl<R: Read + Seek> NitroFs<R> {
     #[must_use]
     pub const fn header(&self) -> &NdsHeader {
         &self.header
+    }
+
+    /// Mede as regiões residentes ARM9 usando a imagem e a tabela de overlays do cartucho.
+    ///
+    /// O método lê somente a região ARM9 inicial e as tabelas já validadas do
+    /// NitroFS. Se a imagem tiver um trailer BLZ válido, expande o conteúdo antes
+    /// de interpretar os module params; sem trailer BLZ, usa a imagem sem expansão.
+    /// O limite explícito evita alocar uma imagem ARM9 maior do que a política do
+    /// chamador permite.
+    pub fn measure_arm9_memory_footprint(
+        &mut self,
+        memory_window: Range<u32>,
+        maximum_arm9_size: usize,
+    ) -> Result<NdsArm9MemoryFootprint, NitroFsError> {
+        let arm9 = self.header.arm9_program();
+        let arm9_size = usize::try_from(arm9.size())
+            .map_err(|_| NitroFsError::Arm9ProgramTooLarge {
+                size: arm9.size(),
+                maximum: maximum_arm9_size,
+            })?;
+        if arm9_size > maximum_arm9_size {
+            return Err(NitroFsError::Arm9ProgramTooLarge {
+                size: arm9.size(),
+                maximum: maximum_arm9_size,
+            });
+        }
+
+        let mut stored_arm9 = Vec::new();
+        stored_arm9
+            .try_reserve_exact(arm9_size)
+            .map_err(|_| NitroFsError::AllocationFailed(arm9.size()))?;
+        stored_arm9.resize(arm9_size, 0);
+        self.read_image_range(arm9.rom_offset(), &mut stored_arm9)?;
+
+        let expanded_arm9 = match decompress_nintendo_blz(&stored_arm9, maximum_arm9_size) {
+            Ok(output) => output.into_bytes(),
+            Err(NintendoBlzError::FooterNotFound) => stored_arm9,
+            Err(error) => return Err(NitroFsError::Arm9Blz(error)),
+        };
+        let module_params = self
+            .header
+            .parse_arm9_module_params(&expanded_arm9)
+            .map_err(NitroFsError::Arm9ModuleParams)?;
+
+        NdsArm9MemoryFootprint::measure(
+            &module_params,
+            &self.arm9_overlays,
+            memory_window,
+        )
+        .map_err(NitroFsError::Arm9MemoryFootprint)
     }
 
     /// Retorna a tabela ARM9 validada sem carregar os payloads dos overlays.
