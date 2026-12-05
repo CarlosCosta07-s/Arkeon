@@ -77,7 +77,10 @@ impl Display for OsLockError {
             ),
             Self::NoFreeLockId => formatter.write_str("não há IDs Nitro de lock livres"),
             Self::InvalidReleaseId(id) => {
-                write!(formatter, "ID {id:#06x} não pode ser devolvido ao pool dinâmico")
+                write!(
+                    formatter,
+                    "ID {id:#06x} não pode ser devolvido ao pool dinâmico"
+                )
             }
         }
     }
