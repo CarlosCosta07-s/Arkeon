@@ -450,7 +450,9 @@ impl<'a> SdatSequencePlayer<'a> {
             scheduled.push(ScheduledVoice {
                 track: *track,
                 player_priority: note.sequence_player_priority,
-                track_priority: note.track_priority.unwrap_or(note.sequence_channel_priority),
+                track_priority: note
+                    .track_priority
+                    .unwrap_or(note.sequence_channel_priority),
                 velocity: note.velocity,
                 start_frame,
                 off_frame,
@@ -852,8 +854,11 @@ impl<'a> SdatSequencePlayer<'a> {
                 continue;
             }
 
-            let class = match scheduled.source.as_ref()
-                .ok_or(SdatPlayerError::InvalidScheduledVoiceState)?.kind()
+            let class = match scheduled
+                .source
+                .as_ref()
+                .ok_or(SdatPlayerError::InvalidScheduledVoiceState)?
+                .kind()
             {
                 SdatAudioVoiceKind::Pcm => DsAudioChannelClass::Pcm,
                 SdatAudioVoiceKind::PsgSquare => DsAudioChannelClass::Psg,
@@ -861,7 +866,10 @@ impl<'a> SdatSequencePlayer<'a> {
             };
             let channel_level = channel_level_for_velocity(
                 scheduled.velocity,
-                scheduled.envelope.as_ref().map_or(1.0, PcmAdsrEnvelope::current_level),
+                scheduled
+                    .envelope
+                    .as_ref()
+                    .map_or(1.0, PcmAdsrEnvelope::current_level),
             );
             let player_priority = self.priority_override.unwrap_or(scheduled.player_priority);
             let effective_priority = player_priority.saturating_add(scheduled.track_priority);
@@ -1389,7 +1397,9 @@ impl<'a> SdatAudioEngine<'a> {
                 .flatten()
                 .find(|sequence| sequence.owner_id == reference.owner_id)
             {
-                sequence.player.evict_voice_immediately(reference.voice_handle);
+                sequence
+                    .player
+                    .evict_voice_immediately(reference.voice_handle);
             }
         }
     }
@@ -1405,7 +1415,9 @@ impl<'a> SdatAudioEngine<'a> {
         ticks: u64,
     ) -> Result<u64, SdatAudioEngineError> {
         let Some(index) = self.sequences.iter().position(|entry| {
-            entry.as_ref().is_some_and(|sequence| sequence.owner_id == owner_id)
+            entry
+                .as_ref()
+                .is_some_and(|sequence| sequence.owner_id == owner_id)
         }) else {
             return Ok(0);
         };
@@ -1418,25 +1430,36 @@ impl<'a> SdatAudioEngine<'a> {
         }
 
         let result = (|| {
-            let start_tick = current.player.frame_timeline
+            let start_tick = current
+                .player
+                .frame_timeline
                 .tick_at_or_before_frame(current.player.current_frame)?;
-            let target_tick = start_tick.checked_add(ticks)
+            let target_tick = start_tick
+                .checked_add(ticks)
                 .ok_or(SdatPlayerError::FrameCounterOverflow)?;
             let target_frame = current.player.frame_timeline.frame_at_tick(target_tick)?;
             let owner = current.owner_id;
             let mut scratch = [0.0_f64; AUDIO_SKIP_CHUNK_FRAMES * 2];
 
             while current.player.current_frame < target_frame {
-                current.player.process_due_keyoffs_managed(&mut self.runtime);
+                current
+                    .player
+                    .process_due_keyoffs_managed(&mut self.runtime);
                 let runtime = &mut self.runtime;
                 let sequences = &mut self.sequences;
-                current.player.process_due_noteons_managed(runtime, owner, |stolen_owner, voice| {
-                    if let Some(previous) = sequences.iter_mut().flatten()
-                        .find(|sequence| sequence.owner_id == stolen_owner)
-                    {
-                        previous.player.evict_voice_immediately(voice);
-                    }
-                })?;
+                current.player.process_due_noteons_managed(
+                    runtime,
+                    owner,
+                    |stolen_owner, voice| {
+                        if let Some(previous) = sequences
+                            .iter_mut()
+                            .flatten()
+                            .find(|sequence| sequence.owner_id == stolen_owner)
+                        {
+                            previous.player.evict_voice_immediately(voice);
+                        }
+                    },
+                )?;
 
                 let remaining = target_frame - current.player.current_frame;
                 let next_event = current.player.frames_until_next_event();
@@ -1450,29 +1473,42 @@ impl<'a> SdatAudioEngine<'a> {
                 }
                 let samples = step * 2;
                 scratch[..samples].fill(0.0);
-                current.player.render_managed_segment(&mut scratch[..samples], &mut self.runtime)?;
+                current
+                    .player
+                    .render_managed_segment(&mut scratch[..samples], &mut self.runtime)?;
             }
 
-            current.player.process_due_keyoffs_managed(&mut self.runtime);
+            current
+                .player
+                .process_due_keyoffs_managed(&mut self.runtime);
             let runtime = &mut self.runtime;
             let sequences = &mut self.sequences;
-            current.player.process_due_noteons_managed(runtime, owner, |stolen_owner, voice| {
-                if let Some(previous) = sequences.iter_mut().flatten()
-                    .find(|sequence| sequence.owner_id == stolen_owner)
-                {
-                    previous.player.evict_voice_immediately(voice);
-                }
-            })?;
+            current
+                .player
+                .process_due_noteons_managed(runtime, owner, |stolen_owner, voice| {
+                    if let Some(previous) = sequences
+                        .iter_mut()
+                        .flatten()
+                        .find(|sequence| sequence.owner_id == stolen_owner)
+                    {
+                        previous.player.evict_voice_immediately(voice);
+                    }
+                })?;
             Ok(target_tick.saturating_sub(start_tick))
         })();
 
         self.sequences[index] = Some(current);
-        result.map(|skipped| {
-            if self.sequences[index].as_ref().is_some_and(|sequence| sequence.player.is_finished()) {
-                self.stop_slot(index);
-            }
-            skipped
-        }).map_err(|error: SdatPlayerError| SdatAudioEngineError::Player(error))
+        result
+            .map(|skipped| {
+                if self.sequences[index]
+                    .as_ref()
+                    .is_some_and(|sequence| sequence.player.is_finished())
+                {
+                    self.stop_slot(index);
+                }
+                skipped
+            })
+            .map_err(SdatAudioEngineError::Player)
     }
 
     /// Avança todas as sequências registradas em um player Nitro/NNS.
@@ -1484,7 +1520,10 @@ impl<'a> SdatAudioEngine<'a> {
         if player_no >= 16 {
             return Err(SdatAudioEngineError::InvalidPlayerNumber(player_no));
         }
-        let owners: Vec<u64> = self.sequences.iter().flatten()
+        let owners: Vec<u64> = self
+            .sequences
+            .iter()
+            .flatten()
             .filter(|sequence| sequence.player_no == player_no)
             .map(|sequence| sequence.owner_id)
             .collect();
