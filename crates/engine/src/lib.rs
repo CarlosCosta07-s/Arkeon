@@ -865,8 +865,8 @@ impl Error for GameRuntimeError {
 mod tests {
     use std::num::NonZeroU64;
 
-    use arkeon_ds_services::IrqMask;
     use crate::os_irq_ffi;
+    use arkeon_ds_services::IrqMask;
 
     use super::{
         CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
