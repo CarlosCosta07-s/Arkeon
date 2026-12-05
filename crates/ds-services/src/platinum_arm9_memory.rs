@@ -7,9 +7,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::platinum_bootstrap_budget::{
-    PlatinumMainArenaBudget, PlatinumMainArenaBudgetError,
-};
+use crate::platinum_bootstrap_budget::{PlatinumMainArenaBudget, PlatinumMainArenaBudgetError};
 
 /// ARM9 main-memory base from NitroSDK mmap_global.h.
 pub const PLATINUM_ARM9_MAIN_RAM_BASE: u32 = 0x0200_0000;
