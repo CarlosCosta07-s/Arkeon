@@ -12,11 +12,10 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    DsAudioChannelClass, DsAudioChannelHandle, PcmAdsrEnvelope, SdatAdsrError,
-    SdatAudioRuntime, SdatAudioRuntimeAllocation, SdatAudioRuntimeError, SdatAudioVoice,
-    SdatAudioVoiceKind, SdatMixParameters, SdatMixerError, SdatStereoMixer, SdatTimelineNote,
-    SdatVoiceError, SdatVoiceHandle, SseqFrameError, SseqFrameTimeline, SseqTimeline,
-    SseqTimelineEvent,
+    DsAudioChannelClass, DsAudioChannelHandle, PcmAdsrEnvelope, SdatAdsrError, SdatAudioRuntime,
+    SdatAudioRuntimeAllocation, SdatAudioRuntimeError, SdatAudioVoice, SdatAudioVoiceKind,
+    SdatMixParameters, SdatMixerError, SdatStereoMixer, SdatTimelineNote, SdatVoiceError,
+    SdatVoiceHandle, SseqFrameError, SseqFrameTimeline, SseqTimeline, SseqTimelineEvent,
 };
 
 /// Quantidade de canais de voz físicos do Nintendo DS.
