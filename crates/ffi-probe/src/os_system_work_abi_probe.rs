@@ -1,7 +1,5 @@
 //! Fixture C/Rust para o layout Nitro OSSystemWork.
 
-use arkeon_ds_services::OsSystemWork;
-
 /// Layout de OSSystemWork medido pelo compilador C.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OsSystemWorkCLayout {
@@ -82,10 +80,7 @@ mod tests {
             c.lock_id_flags_mainp_offset,
             rust.lock_id_flags_mainp_offset
         );
-        assert_eq!(
-            c.lock_id_flags_subp_offset,
-            rust.lock_id_flags_subp_offset
-        );
+        assert_eq!(c.lock_id_flags_subp_offset, rust.lock_id_flags_subp_offset);
         assert_eq!(c.lock_vram_c_offset, rust.lock_vram_c_offset);
         assert_eq!(c.lock_card_offset, rust.lock_card_offset);
         assert_eq!(c.lock_cartridge_offset, rust.lock_cartridge_offset);
