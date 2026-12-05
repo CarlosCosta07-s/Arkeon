@@ -98,16 +98,16 @@ pub use sdat_player::{
     SDAT_HARDWARE_CHANNEL_COUNT, SdatPlayerError, SdatPlayerGroupError, SdatSequencePlayer,
     render_sdat_players,
 };
+pub use sdat_track_pool::{
+    SDAT_SEQUENCE_TRACK_COUNT, SDAT_SHARED_TRACK_COUNT, SdatTrackHandle, SdatTrackPool,
+    SdatTrackPoolError,
+};
 pub use sdat_voice::{SdatAudioVoice, SdatAudioVoiceKind, SdatVoiceError};
 pub use sseq::{
     MAX_SSEQ_VARIABLE_LENGTH_BYTES, SseqCommand, SseqCommandKind, SseqComparison, SseqError,
     SseqFile, SseqOperandSource, SseqParameter, SseqVariableOperation,
 };
 pub use sseq_frames::{SseqFrameError, SseqFrameEvent, SseqFrameTimeline};
-pub use sdat_track_pool::{
-    SDAT_SEQUENCE_TRACK_COUNT, SDAT_SHARED_TRACK_COUNT, SdatTrackHandle, SdatTrackPool,
-    SdatTrackPoolError,
-};
 pub use sseq_timeline::{
     SSEQ_TRACK_COUNT, SseqAdsrOverrides, SseqRunLimits, SseqTimeline, SseqTimelineError,
     SseqTimelineEvent,
