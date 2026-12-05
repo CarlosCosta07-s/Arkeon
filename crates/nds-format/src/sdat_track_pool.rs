@@ -38,7 +38,12 @@ pub enum SdatTrackPoolError {
     /// A geração monotônica dos handles esgotou.
     GenerationExhausted,
     /// A mesma trilha já está registrada para esse owner.
-    DuplicateTrack { owner_id: u64, track_no: u8 },
+    DuplicateTrack {
+        /// Identificador da instância de sequência que já possui a reserva.
+        owner_id: u64,
+        /// Índice da trilha duplicada dentro da sequência.
+        track_no: u8,
+    },
 }
 
 impl Display for SdatTrackPoolError {
