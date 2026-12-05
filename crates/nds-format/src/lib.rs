@@ -21,8 +21,8 @@ mod psg_voice;
 mod rle;
 mod sbnk;
 mod sdat;
-mod sdat_group;
 mod sdat_audio;
+mod sdat_group;
 mod sdat_metadata;
 mod sdat_mixer;
 mod sdat_player;
@@ -73,11 +73,11 @@ pub use sbnk::{
     SbnkInstrumentType, SbnkNoteInfo, SbnkNoteRegion, SbnkNoteSelection,
 };
 pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, SdatResourceKind};
-pub use sdat_group::{SdatGroupError, SdatGroupResource, SdatGroupResourceKind};
 pub use sdat_audio::{
     SdatAdsrError, SdatAdsrParameters, SdatAudioError, SdatPsgKind, SdatResolvedNote,
     SdatSequenceAudioResolver, SdatTimelineNote,
 };
+pub use sdat_group::{SdatGroupError, SdatGroupResource, SdatGroupResourceKind};
 pub use sdat_metadata::{
     SdatInfo, SdatInfoEntry, SdatInfoTable, SdatMetadataError, SdatRecordKind,
     SdatSequenceArchiveSymbol, SdatSymbolEntry, SdatSymbolTable, SdatSymbols,
