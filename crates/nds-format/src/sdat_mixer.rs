@@ -240,6 +240,15 @@ impl<'a> SdatStereoMixer<'a> {
         true
     }
 
+    /// Consulta os parâmetros efetivos de uma voz ativa.
+    #[must_use]
+    pub fn voice_parameters(&self, handle: SdatVoiceHandle) -> Option<SdatMixParameters> {
+        self.voices
+            .iter()
+            .find(|voice| voice.handle == handle)
+            .map(|voice| voice.parameters)
+    }
+
     /// Interrompe imediatamente uma voz, sem iniciar a fase ADSR de release.
     ///
     /// É usado por notas cujo NoteInfo desabilita release e por desligamentos
