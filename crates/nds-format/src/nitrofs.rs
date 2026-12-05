@@ -13,8 +13,8 @@ use std::ops::Range;
 use crate::{
     HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE,
     NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParamsError, NdsHeader,
-    NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError, NintendoBlzError, OverlayProcessor,
-    decompress_nintendo_blz,
+    NdsArm9ModuleParams, NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError,
+    NintendoBlzError, OverlayProcessor, PlatinumRetailMainArenaLayout, decompress_nintendo_blz,
 };
 
 const FAT_ENTRY_SIZE: usize = 8;
@@ -550,24 +550,17 @@ impl<R: Read + Seek> NitroFs<R> {
         &self.header
     }
 
-    /// Mede as regiões residentes ARM9 usando a imagem e a tabela de overlays do cartucho.
-    ///
-    /// O método lê somente a região ARM9 inicial e as tabelas já validadas do
-    /// NitroFS. Se a imagem tiver um trailer BLZ válido, expande o conteúdo antes
-    /// de interpretar os module params; sem trailer BLZ, usa a imagem sem expansão.
-    /// O limite explícito evita alocar uma imagem ARM9 maior do que a política do
-    /// chamador permite.
-    pub fn measure_arm9_memory_footprint(
+    fn read_arm9_module_params(
         &mut self,
-        memory_window: Range<u32>,
         maximum_arm9_size: usize,
-    ) -> Result<NdsArm9MemoryFootprint, NitroFsError> {
+    ) -> Result<NdsArm9ModuleParams, NitroFsError> {
         let arm9 = self.header.arm9_program();
-        let arm9_size = usize::try_from(arm9.size())
-            .map_err(|_| NitroFsError::Arm9ProgramTooLarge {
+        let arm9_size = usize::try_from(arm9.size()).map_err(|_| {
+            NitroFsError::Arm9ProgramTooLarge {
                 size: arm9.size(),
                 maximum: maximum_arm9_size,
-            })?;
+            }
+        })?;
         if arm9_size > maximum_arm9_size {
             return Err(NitroFsError::Arm9ProgramTooLarge {
                 size: arm9.size(),
@@ -587,17 +580,46 @@ impl<R: Read + Seek> NitroFs<R> {
             Err(NintendoBlzError::FooterNotFound) => stored_arm9,
             Err(error) => return Err(NitroFsError::Arm9Blz(error)),
         };
-        let module_params = self
-            .header
+        self.header
             .parse_arm9_module_params(&expanded_arm9)
-            .map_err(NitroFsError::Arm9ModuleParams)?;
+            .map_err(NitroFsError::Arm9ModuleParams)
+    }
 
+    /// Mede as regiões residentes ARM9 usando a imagem e a tabela de overlays do cartucho.
+    ///
+    /// O método lê somente a região ARM9 inicial e as tabelas já validadas do
+    /// NitroFS. Se a imagem tiver um trailer BLZ válido, expande o conteúdo antes
+    /// de interpretar os module params; sem trailer BLZ, usa a imagem sem expansão.
+    /// O limite explícito evita alocar uma imagem ARM9 maior do que a política do
+    /// chamador permite.
+    pub fn measure_arm9_memory_footprint(
+        &mut self,
+        memory_window: Range<u32>,
+        maximum_arm9_size: usize,
+    ) -> Result<NdsArm9MemoryFootprint, NitroFsError> {
+        let module_params = self.read_arm9_module_params(maximum_arm9_size)?;
         NdsArm9MemoryFootprint::measure(
             &module_params,
             &self.arm9_overlays,
             memory_window,
         )
         .map_err(NitroFsError::Arm9MemoryFootprint)
+    }
+
+    /// Reconstrói o perfil retail SDK_MAIN_ARENA_LO usando a imagem ARM9 e
+    /// a tabela completa de overlays validadas pelo NitroFS.
+    ///
+    /// Este perfil pressupõe a build retail de Platinum sem SDK_TS. O low é
+    /// derivado do maior fim residente na janela Main e alinhado a 32 bytes;
+    /// não se aceita um endereço fixo presumido. O limite explícito controla a
+    /// quantidade máxima de bytes ARM9 que podem ser lidos/descomprimidos.
+    pub fn measure_platinum_retail_main_arena_layout(
+        &mut self,
+        maximum_arm9_size: usize,
+    ) -> Result<PlatinumRetailMainArenaLayout, NitroFsError> {
+        let module_params = self.read_arm9_module_params(maximum_arm9_size)?;
+        PlatinumRetailMainArenaLayout::measure(&module_params, &self.arm9_overlays)
+            .map_err(NitroFsError::Arm9MemoryFootprint)
     }
 
     /// Retorna a tabela ARM9 validada sem carregar os payloads dos overlays.
