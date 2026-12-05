@@ -766,12 +766,11 @@ pub fn render_sdat_players(
 
     if let Some(first) = players.first() {
         let expected = first.output_sample_rate();
-        for (player_index, player) in players.iter().enumerate().skip(1) {
+        for player in players.iter().skip(1) {
             let actual = player.output_sample_rate();
             if actual != expected {
                 return Err(SdatPlayerGroupError::SampleRateMismatch { expected, actual });
             }
-            let _ = player_index;
         }
     }
 
@@ -818,4 +817,31 @@ fn validate_7_bit(
             parameter,
             value,
         })
+}
+
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+
+    #[test]
+    fn empty_group_clears_and_clips_the_output_buffer() {
+        let mut players: [&mut SdatSequencePlayer<'_>; 0] = [];
+        let mut output = [40_000.0, -40_000.0, 123.0, -123.0];
+
+        assert_eq!(render_sdat_players(&mut players, &mut output), Ok(2));
+        assert_eq!(output, [32_767.0, -32_768.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn odd_output_buffer_is_rejected_without_mutation() {
+        let mut players: [&mut SdatSequencePlayer<'_>; 0] = [];
+        let mut output = [12.0, 34.0, 56.0];
+
+        assert_eq!(
+            render_sdat_players(&mut players, &mut output),
+            Err(SdatPlayerGroupError::OddStereoBufferLength)
+        );
+        assert_eq!(output, [12.0, 34.0, 56.0]);
+    }
 }
