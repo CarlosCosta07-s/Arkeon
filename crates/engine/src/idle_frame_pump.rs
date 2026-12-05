@@ -13,9 +13,9 @@ use arkeon_ds_services::{
     IrqMask, OsThreadHostRuntime, OsThreadIdlePump, OsThreadQueueId, OsThreadSchedulerError,
 };
 
+use crate::GameRuntime;
 use crate::frame_pacer::FramePacer;
 use crate::os_tick::HostMonotonicClock;
-use crate::GameRuntime;
 
 /// Etapas de plataforma executadas quando o jogo está em Halt.
 pub trait IdleFrameCallbacks: Send + 'static {
@@ -130,19 +130,14 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
                                 .commit_vblank(frame_number);
                         },
                         |frame_number| {
-                            lock_state(&callback_state)
-                                .callbacks
-                                .render(frame_number);
+                            lock_state(&callback_state).callbacks.render(frame_number);
                         },
                     )
                     .expect("máscara VBlank validada ao iniciar o pump");
             })
             .map_err(IdleFramePumpError::Scheduler)?;
 
-        Ok(Self {
-            host_pump,
-            state,
-        })
+        Ok(Self { host_pump, state })
     }
 
     /// Número de prazos de frame emitidos pelo pacer.
