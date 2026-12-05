@@ -1667,9 +1667,8 @@ mod shared_engine_tests {
     #[test]
     fn player_controls_change_active_voice_gain_priority_and_mute() {
         let mut player = empty_player();
-        let source = SdatAudioVoice::Square(
-            crate::PsgSquareVoice::for_midi_note(32_768, 60, 0).unwrap(),
-        );
+        let source =
+            SdatAudioVoice::Square(crate::PsgSquareVoice::for_midi_note(32_768, 60, 0).unwrap());
         let base = SdatMixParameters::new(1.0, 64).unwrap();
         let voice = player
             .mixer
@@ -1700,10 +1699,7 @@ mod shared_engine_tests {
                 ..SdatPlayerControlState::default()
             },
         );
-        assert_eq!(
-            player.mixer.voice_parameters(voice).unwrap().gain(),
-            0.0
-        );
+        assert_eq!(player.mixer.voice_parameters(voice).unwrap().gain(), 0.0);
         assert!(player.mixer.contains_voice(voice));
 
         player.apply_control_state(
@@ -1714,7 +1710,9 @@ mod shared_engine_tests {
                 ..SdatPlayerControlState::default()
             },
         );
-        assert!((player.mixer.voice_parameters(voice).unwrap().gain() - 64.0 / 127.0).abs() < 0.0001);
+        assert!(
+            (player.mixer.voice_parameters(voice).unwrap().gain() - 64.0 / 127.0).abs() < 0.0001
+        );
         assert_eq!(runtime.priority(channel), Some(80));
 
         player.apply_control_state(
