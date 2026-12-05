@@ -97,6 +97,27 @@ Esses pontos são requisitos de investigação e paridade, não uma afirmação 
 A referência é consultada para comportamento e arquitetura. Nenhum código ou
 asset desses caminhos pode ser copiado para o Arkeon.
 
+## Atualização de implementação — runtime passa a possuir o pool SSEQ
+
+O `SdatAudioRuntime` agora contém o `SdatTrackPool` compartilhado, além do
+registro das 16 vozes físicas. A API do runtime expõe:
+
+- `reserve_track(owner_id, track_no)`;
+- `release_track(handle)`;
+- `release_tracks_for_owner(owner_id)`;
+- `occupied_track_count()` e `occupied_track_mask()`.
+
+Erros do pool são preservados como `SdatAudioRuntimeError::TrackPool`.
+Os testes verificam reservas de diferentes owners, liberação seletiva,
+handles obsoletos e propagação de capacidade esgotada.
+
+Isso integra a propriedade e o ciclo de vida das reservas ao coordenador
+compartilhado, mas **ainda não liga o pool ao processamento de eventos de
+`SdatSequencePlayer`**. O próximo passo é associar cada note-on à trilha
+SSEQ correspondente e liberar a reserva no encerramento de sua execução,
+sem confundir uma trilha SSEQ com um canal físico: várias notas de uma trilha
+podem disputar canais, e uma trilha pode continuar ativa entre notas.
+
 ## Atualização de implementação — pool compartilhado de trilhas SSEQ
 
 Foi adicionado `SdatTrackPool` em
