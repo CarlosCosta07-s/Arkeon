@@ -46,7 +46,7 @@ Platinum nem a um dispositivo de áudio real.
 | Amostras | PCM8, PCM16, IMA-ADPCM, loop e taxa nativa | Decodificação existente | Testes de fronteira, loop e continuidade de render |
 | Vozes | PCM e geradores PSG, estado independente por voz | Implementado no host | Compatibilidade fina dos parâmetros e estado de canal |
 | Envelopes | Attack, decay, sustain, release e key-off | Envelope host parcial | Converter taxas Nitro conforme evidência de Platinum |
-| Mixer | 16 canais globais, prioridade e roubo de canal entre players | Engine compartilhado integrado aos note-ons, key-off, release e parada; máscara de canal respeitada | Validar prioridade, release e seleção de canal contra o SDK efetivo de Platinum |
+| Mixer | 16 canais globais, prioridade e roubo de canal entre players | Engine compartilhado com classes PCM/PSG/noise, ordem de canais, desempate por nível, prioridades somadas, release, locks e skip | Validar valores dinâmicos de nível e semântica por track contra o SDK efetivo de Platinum |
 | Controles | Pausa, volume, prioridade, máscara de canal e modos de mute | Aplicados às vozes ativas e novas notas no engine host; serviço Platinum sincronizável | Ligar chamadas reais SND/NNS e completar expression/pan/pitch/master |
 | Efeitos | Sequências de efeitos e arquivos SSAR quando usados pelo jogo | Não demonstrado ponta a ponta | Inventariar callsites Platinum e implementar apenas formatos requeridos |
 | Streaming | Buffer circular, refill temporizado e controle de canal | Não demonstrado | Confirmar se Platinum usa STRM; então implementar fluxo correspondente |
@@ -64,7 +64,7 @@ A leitura da seção ARM7 de `docs/audio.md` e da interface de `sdk/arm7/snd_seq
 - Pause, skip, mute em modos distintos, máscara de canais alocáveis, variáveis locais/globais, bloqueio de canais e parada seletiva fazem parte da interface do driver.
 - O driver avança em frames próprios; não basta chamar um mixer host sem modelar o clock e o estado de player/trilha.
 
-Esses pontos são requisitos de investigação e paridade, não uma afirmação de que Platinum usa todos os comandos. O engine agora conecta note-ons ao alocador global e suporta máscara de canais, prioridade e os três modos de mute. Ainda não diferencia canais em release dos sustentados na política de roubo, nem modela bloqueios e skip; a política de prioridade numérica continua provisória até a auditoria dos callsites reais de Platinum e da versão correspondente do SDK.
+Esses pontos são requisitos de investigação e paridade, não uma afirmação de que Platinum usa todos os comandos. O runtime Arkeon agora separa classes físicas PCM/PSG/noise, aplica a ordem de alocação própria de cada classe, escolhe a vítima pela menor prioridade efetiva e depois pelo menor nível de canal, soma prioridade de player e trilha, marca release com prioridade 1, bloqueia canais com interrupção das vozes atuais, oferece unlock/stop-unlocked e avança sequências por ticks. O nível de canal usa velocity e a envelope linear host convertida para escala logarítmica; ainda não é uma reprodução bit-exata do estado de envelope interno Nitro.
 
 ## Atualização de implementação — engine compartilhado e controles ativos
 
@@ -84,7 +84,7 @@ Os controles `SdatPlayerControlState` são aplicados a novas notas e vozes ativa
 
 O adaptador `AudioEngineOutputSession` converte os controles de `PlatinumAudioService` para o engine. `prepare_sdat_sequence_managed` e `prepare_sdat_sequence_into_output` oferecem o caminho de preparação e registro automático.
 
-**Limites ainda abertos:** o engine host não substitui o driver Nitro/NNS de Platinum. A política de prioridade/roubo ainda não prioriza canais em release como a referência; não há ainda skip, locks, ABI/dispatcher real, ligação dos callsites do jogo nem saída de dispositivo validada. O callback gerenciado evita parsing e alocação de sequência, mas a integração de plataforma e medições de tempo real continuam pendentes.
+**Limites ainda abertos:** o engine host continua separado do driver Nitro/NNS de Platinum. A conversão do nível de canal é aproximada (envelope linear host em escala logarítmica), e os efeitos SSEQ completos, atualizações de parâmetros das trilhas já ativas, ABI/dispatcher real, ligação dos callsites do jogo e saída de dispositivo validada permanecem pendentes. O `skip` avança uma sequência registrada e descarta sua saída; não faz `NNS_SndMain` real avançar porque os callsites ainda não estão ligados.
 
 ## Regras de implementação
 
