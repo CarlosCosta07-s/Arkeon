@@ -286,7 +286,7 @@ impl SseqFrameTimeline {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TempoSegment {
     start_tick: u64,
     start_frame_fixed: u128,
