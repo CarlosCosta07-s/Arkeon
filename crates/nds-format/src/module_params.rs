@@ -1313,11 +1313,13 @@ mod tests {
         let layout =
             PlatinumSdkTsMainArenaLayout::measure(&params, &overlays).expect("layout Main");
         let expected_end = 0x0220_0000 + 0x101 + 0x0F;
-        let expected_low =
-            (expected_end + PLATINUM_MAIN_ARENA_ALIGNMENT - 1)
-                & !(PLATINUM_MAIN_ARENA_ALIGNMENT - 1);
+        let expected_low = (expected_end + PLATINUM_MAIN_ARENA_ALIGNMENT - 1)
+            & !(PLATINUM_MAIN_ARENA_ALIGNMENT - 1);
 
-        assert_eq!(layout.footprint().highest_occupied_address(), Some(expected_end));
+        assert_eq!(
+            layout.footprint().highest_occupied_address(),
+            Some(expected_end)
+        );
         assert_eq!(layout.linker_low(), expected_low);
         assert_eq!(layout.linker_low() % PLATINUM_MAIN_ARENA_ALIGNMENT, 0);
         assert_eq!(layout.arena_high(), PLATINUM_SDK_TS_MAIN_RAM_END);
@@ -1345,8 +1347,7 @@ mod tests {
         let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
         let overlays = NdsOverlayTable::empty(OverlayProcessor::Arm9);
         let footprint =
-            NdsArm9MemoryFootprint::measure(&params, &overlays, 0x0200_0000..0x0238_0000)
-                .unwrap();
+            NdsArm9MemoryFootprint::measure(&params, &overlays, 0x0200_0000..0x0238_0000).unwrap();
 
         assert!(matches!(
             PlatinumSdkTsMainArenaLayout::from_footprint(footprint),
@@ -1360,8 +1361,7 @@ mod tests {
     #[test]
     fn rejects_platinum_main_arena_when_resident_overlays_consume_the_window() {
         use super::{
-            NdsArm9MemoryFootprintError, PLATINUM_SDK_TS_MAIN_RAM_END,
-            PlatinumSdkTsMainArenaLayout,
+            NdsArm9MemoryFootprintError, PLATINUM_SDK_TS_MAIN_RAM_END, PlatinumSdkTsMainArenaLayout,
         };
         use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
 
@@ -1369,8 +1369,7 @@ mod tests {
         let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
         let mut overlay_bytes = [0_u8; NDS_OVERLAY_ENTRY_SIZE];
         overlay_bytes[0..4].copy_from_slice(&9_u32.to_le_bytes());
-        overlay_bytes[4..8]
-            .copy_from_slice(&(PLATINUM_SDK_TS_MAIN_RAM_END - 0x20).to_le_bytes());
+        overlay_bytes[4..8].copy_from_slice(&(PLATINUM_SDK_TS_MAIN_RAM_END - 0x20).to_le_bytes());
         overlay_bytes[8..12].copy_from_slice(&0x20_u32.to_le_bytes());
         let overlays = NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, 1)
             .expect("tabela de overlays ARM9 válida");
