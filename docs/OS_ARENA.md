@@ -8,7 +8,9 @@ A semântica de baixo/alto e os acessores seguem o contrato NitroSDK de `OS_Init
 - [NitroSDK — OS_AllocFromArenaLo](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/arena/OS_AllocFromArenaLo.html)
 - [NitroSDK — OS_AllocFromArenaHi](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/arena/OS_AllocFromArenaHi.html)
 - [NitroSDK — OS_SetArenaLo](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/arena/OS_SetArenaLo.html)
-- [Eidos — implementação de referência do comportamento host](https://github.com/Project-Holon/eidos/blob/ecd7e11debd815eecf207845022f1656efe172ec/sdk/os_arena.c)
+- [Eidos — implementação de referência do comportamento host](https://github.com/Project-Holon/eidos/blob/d6b69d45afee3117e151639b7a9293ad4c632789/sdk/os_arena.c)
+
+A revisão atual consultada de `Project-Holon/eidos/main` em 05/12/2026 está fixada em `d6b69d45afee3117e151639b7a9293ad4c632789`. O Eidos reserva um backing host antes da inicialização do jogo e mantém a lógica de heaps do jogo sobre essa região; o Arkeon usa essa separação apenas como referência comportamental, sem copiar código.
 
 O código do Eidos é consultado como evidência de comportamento e não foi copiado. O detalhe do endereço inicial da Main Arena vem do layout de Platinum; os endereços constantes do Eidos pertencem ao executável/linker do Pokémon Black e não são reutilizados.
 
