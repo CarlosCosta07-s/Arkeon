@@ -4,14 +4,6 @@ use std::mem::{align_of, size_of};
 
 use arkeon_ds_services::OsLockWord;
 
-unsafe extern "C" {
-    fn arkeon_os_lock_word_size() -> usize;
-    fn arkeon_os_lock_word_alignment() -> usize;
-    fn arkeon_os_lock_flag_offset() -> usize;
-    fn arkeon_os_lock_owner_id_offset() -> usize;
-    fn arkeon_os_lock_extension_offset() -> usize;
-}
-
 /// Valores medidos pelo compilador C para a estrutura OSLockWord.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OsLockWordCLayout {
@@ -30,15 +22,32 @@ pub struct OsLockWordCLayout {
 /// Consulta o layout medido do lado C.
 #[must_use]
 pub fn c_layout() -> OsLockWordCLayout {
-    // SAFETY: estas funções consultam somente sizeof, _Alignof e offsetof;
-    // não recebem ponteiros nem acessam memória de sessão.
-    unsafe {
-        OsLockWordCLayout {
-            size: arkeon_os_lock_word_size(),
-            alignment: arkeon_os_lock_word_alignment(),
-            lock_flag_offset: arkeon_os_lock_flag_offset(),
-            owner_id_offset: arkeon_os_lock_owner_id_offset(),
-            extension_offset: arkeon_os_lock_extension_offset(),
+    ffi::layout()
+}
+
+#[allow(unsafe_code)]
+mod ffi {
+    use super::OsLockWordCLayout;
+
+    unsafe extern "C" {
+        fn arkeon_os_lock_word_size() -> usize;
+        fn arkeon_os_lock_word_alignment() -> usize;
+        fn arkeon_os_lock_flag_offset() -> usize;
+        fn arkeon_os_lock_owner_id_offset() -> usize;
+        fn arkeon_os_lock_extension_offset() -> usize;
+    }
+
+    pub(super) fn layout() -> OsLockWordCLayout {
+        // SAFETY: as funções C consultam somente sizeof, _Alignof e offsetof;
+        // não recebem ponteiros nem acessam memória de sessão.
+        unsafe {
+            OsLockWordCLayout {
+                size: arkeon_os_lock_word_size(),
+                alignment: arkeon_os_lock_word_alignment(),
+                lock_flag_offset: arkeon_os_lock_flag_offset(),
+                owner_id_offset: arkeon_os_lock_owner_id_offset(),
+                extension_offset: arkeon_os_lock_extension_offset(),
+            }
         }
     }
 }
