@@ -1,5 +1,5 @@
 //! Platinum ARM9 memory-map contract derived from its pinned NitroSDK build.
- //!
+//!
 //! The SDK_4M + SDK_TS configuration fixes Main arena high. The low boundary
  //! is the generated SDK_MAIN_ARENA_LO linker symbol, after the static image
  //! and all MAIN-resident overlays; the loader must supply that resolved value.
@@ -44,18 +44,33 @@ impl Display for PlatinumArm9MemoryError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidMainArenaLow(low) => {
-                write!(f, "Platinum SDK_MAIN_ARENA_LO {low:#010x} is outside ARM9 Main RAM")
+                write!(
+                    f,
+                    "Platinum SDK_MAIN_ARENA_LO {low:#010x} is outside ARM9 Main RAM"
+                )
             }
             Self::InvalidMainArenaHigh(high) => {
-                write!(f, "Platinum Main-arena high {high:#010x} does not match SDK_4M/SDK_TS")
+                write!(
+                    f,
+                    "Platinum Main-arena high {high:#010x} does not match SDK_4M/SDK_TS"
+                )
             }
             Self::MisalignedMainArenaLow(low) => {
-                write!(f, "Platinum SDK_MAIN_ARENA_LO {low:#010x} is not 32-byte aligned")
+                write!(
+                    f,
+                    "Platinum SDK_MAIN_ARENA_LO {low:#010x} is not 32-byte aligned"
+                )
             }
             Self::InvalidMainArenaRange { low, high } => {
-                write!(f, "invalid Platinum Main-arena interval {low:#010x}..{high:#010x}")
+                write!(
+                    f,
+                    "invalid Platinum Main-arena interval {low:#010x}..{high:#010x}"
+                )
             }
-            Self::InsufficientMainArena { available, required } => write!(
+            Self::InsufficientMainArena {
+                available,
+                required,
+            } => write!(
                 f,
                 "Platinum Main arena has {available} bytes; known early boot needs at least {required}"
             ),
@@ -102,7 +117,11 @@ impl PlatinumArm9MainArenaBounds {
         if capacity == 0 {
             return Err(PlatinumArm9MemoryError::InvalidMainArenaRange { low, high });
         }
-        Ok(Self { low, high, capacity })
+        Ok(Self {
+            low,
+            high,
+            capacity,
+        })
     }
 
     /// Linker-resolved SDK_MAIN_ARENA_LO.
@@ -162,7 +181,7 @@ impl PlatinumArm9MainArenaBounds {
 #[cfg(test)]
 mod tests {
     use super::{
-        PLATINUM_ARM9_MAIN_ARENA_HI, PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT,
+        PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT, PLATINUM_ARM9_MAIN_ARENA_HI,
         PLATINUM_ARM9_MAIN_RAM_BASE, PlatinumArm9MainArenaBounds, PlatinumArm9MemoryError,
     };
 
