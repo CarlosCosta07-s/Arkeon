@@ -124,16 +124,30 @@ impl Display for OsThreadSchedulerError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::AlreadyInitialized => formatter.write_str("scheduler de threads já inicializado"),
-            Self::NotInitialized => formatter.write_str("scheduler de threads ainda não inicializado"),
-            Self::InvalidPriority(priority) => write!(formatter, "prioridade Nitro inválida: {priority}"),
+            Self::NotInitialized => {
+                formatter.write_str("scheduler de threads ainda não inicializado")
+            }
+            Self::InvalidPriority(priority) => {
+                write!(formatter, "prioridade Nitro inválida: {priority}")
+            }
             Self::NoCurrentThread => formatter.write_str("não há thread corrente"),
             Self::UnknownThread(id) => write!(formatter, "thread desconhecida: {}", id.get()),
             Self::NoRunnableThread => formatter.write_str("não há thread executável"),
-            Self::IdleCannotSleep => formatter.write_str("a thread idle não pode ser colocada para dormir"),
-            Self::SystemThreadCannotTerminate => formatter.write_str("launcher/idle não pode ser encerrada como thread de usuário"),
-            Self::SchedulerDisabled => formatter.write_str("scheduler desabilitado para esta operação"),
-            Self::SchedulerDisableOverflow => formatter.write_str("contador de DisableScheduler esgotado"),
-            Self::SchedulerWasNotDisabled => formatter.write_str("EnableScheduler sem DisableScheduler correspondente"),
+            Self::IdleCannotSleep => {
+                formatter.write_str("a thread idle não pode ser colocada para dormir")
+            }
+            Self::SystemThreadCannotTerminate => {
+                formatter.write_str("launcher/idle não pode ser encerrada como thread de usuário")
+            }
+            Self::SchedulerDisabled => {
+                formatter.write_str("scheduler desabilitado para esta operação")
+            }
+            Self::SchedulerDisableOverflow => {
+                formatter.write_str("contador de DisableScheduler esgotado")
+            }
+            Self::SchedulerWasNotDisabled => {
+                formatter.write_str("EnableScheduler sem DisableScheduler correspondente")
+            }
             Self::ThreadIdExhausted => formatter.write_str("identificadores de thread esgotados"),
         }
     }
@@ -239,7 +253,9 @@ impl OsThreadScheduler {
             return Err(OsThreadSchedulerError::SchedulerDisabled);
         }
 
-        let current = self.current.ok_or(OsThreadSchedulerError::NoCurrentThread)?;
+        let current = self
+            .current
+            .ok_or(OsThreadSchedulerError::NoCurrentThread)?;
         let record = self
             .threads
             .get_mut(&current)
@@ -261,7 +277,9 @@ impl OsThreadScheduler {
             return self.current.ok_or(OsThreadSchedulerError::NoCurrentThread);
         }
 
-        let current = self.current.ok_or(OsThreadSchedulerError::NoCurrentThread)?;
+        let current = self
+            .current
+            .ok_or(OsThreadSchedulerError::NoCurrentThread)?;
         let record = self
             .threads
             .get_mut(&current)
@@ -280,7 +298,9 @@ impl OsThreadScheduler {
             return Err(OsThreadSchedulerError::SchedulerDisabled);
         }
 
-        let current = self.current.ok_or(OsThreadSchedulerError::NoCurrentThread)?;
+        let current = self
+            .current
+            .ok_or(OsThreadSchedulerError::NoCurrentThread)?;
         let record = self
             .threads
             .get_mut(&current)
@@ -591,9 +611,14 @@ mod tests {
     #[test]
     fn user_thread_starts_sleeping_and_wakes_only_when_requested() {
         let (mut scheduler, launcher, _) = initialized();
-        let thread = scheduler.create_thread(OsThreadPriority::new(8).unwrap()).unwrap();
+        let thread = scheduler
+            .create_thread(OsThreadPriority::new(8).unwrap())
+            .unwrap();
 
-        assert_eq!(scheduler.thread(thread).unwrap().state, OsThreadState::Sleeping);
+        assert_eq!(
+            scheduler.thread(thread).unwrap().state,
+            OsThreadState::Sleeping
+        );
         assert_eq!(scheduler.current_thread(), Some(launcher));
         assert!(scheduler.wake_thread(thread).unwrap());
         assert_eq!(scheduler.current_thread(), Some(thread));
@@ -603,15 +628,26 @@ mod tests {
     #[test]
     fn higher_priority_wakeup_preempts_and_sleep_returns_to_launcher() {
         let (mut scheduler, launcher, _) = initialized();
-        let worker = scheduler.create_thread(OsThreadPriority::new(4).unwrap()).unwrap();
+        let worker = scheduler
+            .create_thread(OsThreadPriority::new(4).unwrap())
+            .unwrap();
 
         scheduler.wake_thread(worker).unwrap();
         assert_eq!(scheduler.current_thread(), Some(worker));
-        assert_eq!(scheduler.thread(launcher).unwrap().state, OsThreadState::Ready);
+        assert_eq!(
+            scheduler.thread(launcher).unwrap().state,
+            OsThreadState::Ready
+        );
 
         assert_eq!(scheduler.sleep_current().unwrap(), launcher);
-        assert_eq!(scheduler.thread(worker).unwrap().state, OsThreadState::Sleeping);
-        assert_eq!(scheduler.thread(launcher).unwrap().state, OsThreadState::Running);
+        assert_eq!(
+            scheduler.thread(worker).unwrap().state,
+            OsThreadState::Sleeping
+        );
+        assert_eq!(
+            scheduler.thread(launcher).unwrap().state,
+            OsThreadState::Running
+        );
     }
 
     #[test]
@@ -633,14 +669,22 @@ mod tests {
     fn idle_runs_only_when_all_higher_priority_threads_sleep() {
         let (mut scheduler, launcher, idle) = initialized();
         assert_eq!(scheduler.sleep_current().unwrap(), idle);
-        assert_eq!(scheduler.thread(launcher).unwrap().state, OsThreadState::Sleeping);
-        assert_eq!(scheduler.thread(idle).unwrap().state, OsThreadState::Running);
+        assert_eq!(
+            scheduler.thread(launcher).unwrap().state,
+            OsThreadState::Sleeping
+        );
+        assert_eq!(
+            scheduler.thread(idle).unwrap().state,
+            OsThreadState::Running
+        );
     }
 
     #[test]
     fn waking_a_higher_priority_thread_preempts_idle() {
         let (mut scheduler, launcher, idle) = initialized();
-        let worker = scheduler.create_thread(OsThreadPriority::new(3).unwrap()).unwrap();
+        let worker = scheduler
+            .create_thread(OsThreadPriority::new(3).unwrap())
+            .unwrap();
 
         scheduler.sleep_current().unwrap();
         assert_eq!(scheduler.current_thread(), Some(idle));
@@ -654,7 +698,9 @@ mod tests {
     #[test]
     fn nested_scheduler_disable_defers_preemption_until_enable() {
         let (mut scheduler, launcher, _) = initialized();
-        let worker = scheduler.create_thread(OsThreadPriority::new(2).unwrap()).unwrap();
+        let worker = scheduler
+            .create_thread(OsThreadPriority::new(2).unwrap())
+            .unwrap();
 
         assert_eq!(scheduler.disable_scheduler().unwrap(), 1);
         assert_eq!(scheduler.disable_scheduler().unwrap(), 2);
@@ -670,21 +716,32 @@ mod tests {
     #[test]
     fn priority_change_can_preempt_the_current_thread() {
         let (mut scheduler, launcher, _) = initialized();
-        let worker = scheduler.create_thread(OsThreadPriority::new(20).unwrap()).unwrap();
+        let worker = scheduler
+            .create_thread(OsThreadPriority::new(20).unwrap())
+            .unwrap();
         scheduler.wake_thread(worker).unwrap();
         assert_eq!(scheduler.current_thread(), Some(launcher));
-        assert!(scheduler.set_priority(worker, OsThreadPriority::new(5).unwrap()).unwrap());
+        assert!(
+            scheduler
+                .set_priority(worker, OsThreadPriority::new(5).unwrap())
+                .unwrap()
+        );
         assert_eq!(scheduler.current_thread(), Some(worker));
     }
 
     #[test]
     fn a_terminated_user_thread_cannot_be_woken_again() {
         let (mut scheduler, launcher, _) = initialized();
-        let worker = scheduler.create_thread(OsThreadPriority::new(5).unwrap()).unwrap();
+        let worker = scheduler
+            .create_thread(OsThreadPriority::new(5).unwrap())
+            .unwrap();
         scheduler.wake_thread(worker).unwrap();
 
         assert_eq!(scheduler.terminate_current().unwrap(), launcher);
-        assert_eq!(scheduler.thread(worker).unwrap().state, OsThreadState::Terminated);
+        assert_eq!(
+            scheduler.thread(worker).unwrap().state,
+            OsThreadState::Terminated
+        );
         assert!(!scheduler.wake_thread(worker).unwrap());
     }
 
@@ -695,7 +752,10 @@ mod tests {
             scheduler.create_thread(OsThreadPriority::LAUNCHER),
             Err(OsThreadSchedulerError::NotInitialized)
         );
-        assert_eq!(scheduler.initialize().unwrap_err(), OsThreadSchedulerError::AlreadyInitialized);
+        assert_eq!(
+            scheduler.initialize().unwrap_err(),
+            OsThreadSchedulerError::AlreadyInitialized
+        );
 
         let (launcher, idle) = scheduler.system_threads().unwrap();
         assert_eq!(scheduler.current_thread(), Some(launcher));
