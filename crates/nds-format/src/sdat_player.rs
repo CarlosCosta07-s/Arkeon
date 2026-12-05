@@ -680,6 +680,276 @@ impl<'a> SdatSequencePlayer<'a> {
         Ok(requested_frames)
     }
 
+    /// Estado efetivo dos controles atualmente aplicados ao player.
+    #[must_use]
+    pub const fn control_state(&self) -> SdatPlayerControlState {
+        self.controls
+    }
+
+    /// Aplica controles ao sequenciador, mixer e reservas globais existentes.
+    ///
+    /// Pausa congela o relógio; volume atualiza vozes já ativas; prioridade
+    /// atualiza as reservas globais; mute Release/Stop atua imediatamente.
+    pub fn apply_control_state(
+        &mut self,
+        runtime: &mut SdatAudioRuntime,
+        controls: SdatPlayerControlState,
+    ) {
+        let controls = SdatPlayerControlState {
+            volume: controls.volume.min(127),
+            ..controls
+        };
+
+        for active in &self.active {
+            if let Some(channel) = active.global_channel {
+                runtime.update_priority(channel, controls.priority);
+            }
+        }
+
+        let mut index = 0;
+        while index < self.active.len() {
+            let active = self.active[index];
+            let muted = controls.muted_tracks & (1_u32 << active.track) != 0;
+            let stop_now = muted && controls.mute_mode == SdatPlayerMuteMode::Stop;
+            let release_now = muted
+                && controls.mute_mode == SdatPlayerMuteMode::Release
+                && !active.key_off_sent;
+
+            if stop_now {
+                self.mixer.stop_voice(active.handle);
+                if let Some(channel) = active.global_channel {
+                    runtime.release_voice(channel);
+                }
+                self.release_channel(active);
+                self.active.swap_remove(index);
+                continue;
+            }
+
+            if release_now {
+                if active.stop_on_off {
+                    self.mixer.stop_voice(active.handle);
+                    if let Some(channel) = active.global_channel {
+                        runtime.release_voice(channel);
+                    }
+                    self.release_channel(active);
+                    self.active.swap_remove(index);
+                    continue;
+                }
+                self.mixer.note_off(active.handle);
+                self.active[index].key_off_sent = true;
+            } else {
+                let mute_gain = if muted && controls.mute_mode == SdatPlayerMuteMode::NoStop {
+                    0.0
+                } else {
+                    f64::from(controls.volume) / 127.0
+                };
+                let parameters = active.base_parameters.scaled_gain(mute_gain);
+                self.mixer.set_voice_parameters(active.handle, parameters);
+            }
+
+            index += 1;
+        }
+
+        self.controls = controls;
+    }
+
+    /// Processa eventos SSEQ usando o alocador global compartilhado.
+    ///
+    /// A callback recebe o owner e o handle da voz roubada; o coordenador deve
+    /// interrompê-la no mixer do player anterior antes de renderizar o bloco.
+    pub fn process_due_events_managed(
+        &mut self,
+        runtime: &mut SdatAudioRuntime,
+        owner_id: u64,
+        mut on_stolen: impl FnMut(u64, SdatVoiceHandle),
+    ) -> Result<(), SdatPlayerError> {
+        loop {
+            let mut progressed = false;
+            let mut active_index = 0;
+            while active_index < self.active.len() {
+                if !self.active[active_index].key_off_sent
+                    && self.active[active_index].off_frame <= self.current_frame
+                {
+                    let active = &mut self.active[active_index];
+                    if active.stop_on_off {
+                        self.mixer.stop_voice(active.handle);
+                    } else {
+                        self.mixer.note_off(active.handle);
+                    }
+                    active.key_off_sent = true;
+                    progressed = true;
+                }
+
+                let active = self.active[active_index];
+                if active.key_off_sent && !self.mixer.contains_voice(active.handle) {
+                    if let Some(channel) = active.global_channel {
+                        runtime.release_voice(channel);
+                    }
+                    self.release_channel(active);
+                    self.active.swap_remove(active_index);
+                    progressed = true;
+                } else {
+                    active_index += 1;
+                }
+            }
+
+            while let Some(scheduled) = self.scheduled.get_mut(self.next_note) {
+                if scheduled.start_frame > self.current_frame {
+                    break;
+                }
+
+                let muted = self.controls.muted_tracks & (1_u32 << scheduled.track) != 0;
+                if muted
+                    && matches!(
+                        self.controls.mute_mode,
+                        SdatPlayerMuteMode::Release | SdatPlayerMuteMode::Stop
+                    )
+                {
+                    scheduled.source = None;
+                    scheduled.envelope = None;
+                    self.next_note += 1;
+                    progressed = true;
+                    continue;
+                }
+
+                let source = scheduled
+                    .source
+                    .take()
+                    .ok_or(SdatPlayerError::InvalidScheduledVoiceState)?;
+                let gain_scale = if muted && self.controls.mute_mode == SdatPlayerMuteMode::NoStop {
+                    0.0
+                } else {
+                    f64::from(self.controls.volume) / 127.0
+                };
+                let parameters = scheduled.parameters.scaled_gain(gain_scale);
+                let handle = self.mixer.push_voice_with_envelope_and_handle(
+                    source,
+                    parameters,
+                    scheduled.envelope.take(),
+                )?;
+                let allocation = match runtime.reserve_voice_with_mask(
+                    owner_id,
+                    self.controls.priority,
+                    self.controls.allocatable_channels,
+                    handle,
+                ) {
+                    Ok(allocation) => allocation,
+                    Err(error) => {
+                        self.mixer.stop_voice(handle);
+                        return Err(SdatPlayerError::Runtime(error));
+                    }
+                };
+
+                let channel = match allocation {
+                    SdatAudioRuntimeAllocation::Rejected => {
+                        self.mixer.stop_voice(handle);
+                        self.voice_overflows = self.voice_overflows.saturating_add(1);
+                        self.next_note += 1;
+                        progressed = true;
+                        continue;
+                    }
+                    SdatAudioRuntimeAllocation::Allocated { channel_handle } => channel_handle,
+                    SdatAudioRuntimeAllocation::Stolen {
+                        channel_handle,
+                        previous_owner_id,
+                        previous_voice_handle,
+                        ..
+                    } => {
+                        if previous_owner_id == owner_id {
+                            self.evict_voice_immediately(previous_voice_handle);
+                        } else {
+                            on_stolen(previous_owner_id, previous_voice_handle);
+                        }
+                        channel_handle
+                    }
+                };
+
+                let channel_index = usize::from(channel.channel());
+                if let Some(previous) = self.channels[channel_index] {
+                    self.evict_voice_immediately(previous);
+                }
+                self.channels[channel_index] = Some(handle);
+                self.active.push(ActiveVoice {
+                    handle,
+                    channel_index: channel.channel(),
+                    global_channel: Some(channel),
+                    track: scheduled.track,
+                    base_parameters: scheduled.parameters,
+                    off_frame: scheduled.off_frame,
+                    stop_on_off: scheduled.stop_on_off,
+                    key_off_sent: false,
+                });
+                self.next_note += 1;
+                progressed = true;
+            }
+
+            if !progressed {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Distância em frames até o próximo note-on ou key-off agendado.
+    #[must_use]
+    pub fn frames_until_next_event(&self) -> Option<u64> {
+        let next_note = self
+            .scheduled
+            .get(self.next_note)
+            .map(|voice| voice.start_frame);
+        let next_off = self
+            .active
+            .iter()
+            .filter(|voice| !voice.key_off_sent)
+            .map(|voice| voice.off_frame)
+            .min();
+        match (next_note, next_off) {
+            (Some(a), Some(b)) => Some(a.min(b).saturating_sub(self.current_frame)),
+            (Some(frame), None) | (None, Some(frame)) => {
+                Some(frame.saturating_sub(self.current_frame))
+            }
+            (None, None) => None,
+        }
+    }
+
+    /// Renderiza um segmento já arbitrado pelo coordenador global.
+    pub fn render_managed_segment(
+        &mut self,
+        output_stereo: &mut [f64],
+        runtime: &mut SdatAudioRuntime,
+    ) -> Result<usize, SdatPlayerError> {
+        if !output_stereo.len().is_multiple_of(2) {
+            return Err(SdatMixerError::OddStereoBufferLength.into());
+        }
+        let frames = output_stereo.len() / 2;
+        let frame_count =
+            u64::try_from(frames).map_err(|_| SdatPlayerError::FrameCounterOverflow)?;
+        let next_frame = self
+            .current_frame
+            .checked_add(frame_count)
+            .ok_or(SdatPlayerError::FrameCounterOverflow)?;
+        self.mixer.render_accumulate(output_stereo)?;
+        self.current_frame = next_frame;
+        self.cleanup_finished_channels_managed(runtime);
+        Ok(frames)
+    }
+
+    fn cleanup_finished_channels_managed(&mut self, runtime: &mut SdatAudioRuntime) {
+        let mut active_index = 0;
+        while active_index < self.active.len() {
+            let active = self.active[active_index];
+            if active.key_off_sent && !self.mixer.contains_voice(active.handle) {
+                if let Some(channel) = active.global_channel {
+                    runtime.release_voice(channel);
+                }
+                self.release_channel(active);
+                self.active.swap_remove(active_index);
+            } else {
+                active_index += 1;
+            }
+        }
+    }
+
     fn process_due_events(&mut self) -> Result<(), SdatPlayerError> {
         loop {
             let mut progressed = false;
@@ -735,6 +1005,9 @@ impl<'a> SdatSequencePlayer<'a> {
                 self.active.push(ActiveVoice {
                     handle,
                     channel_index: channel_index as u8,
+                    global_channel: None,
+                    track: scheduled.track,
+                    base_parameters: scheduled.parameters,
                     off_frame: scheduled.off_frame,
                     stop_on_off: scheduled.stop_on_off,
                     key_off_sent: false,
