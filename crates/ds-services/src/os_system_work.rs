@@ -130,6 +130,155 @@ impl Default for OsSystemWork {
     }
 }
 
+/// One cooperative step result from the two-processor OS_InitLock handshake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsInitLockProgress {
+    /// The other processor or a later scheduler step must run before completion.
+    Pending,
+    /// This processor completed its half of the OS_InitLock protocol.
+    Complete,
+}
+
+/// ARM9 half of NitroSDK OS_InitLock, advanced one scheduler step at a time.
+///
+/// The ARM9 holds the shared temporary lock (0x7E), waits for the ARM7 to clear
+/// extension, initializes its lock-ID bitmap and the first five shared locks,
+/// releases 0x7E and finally holds the system lock (0x7F).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Arm9InitLockPhase {
+    Start,
+    AcquireTemporaryLock,
+    WaitForArm7Extension,
+    AcquireSystemLock,
+    Complete,
+}
+
+/// Cooperative state machine for the ARM9 half of OS_InitLock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OsArm9LockInit {
+    phase: Arm9InitLockPhase,
+}
+
+impl Default for OsArm9LockInit {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl OsArm9LockInit {
+    /// Creates the ARM9 initializer before it touches the shared lock word.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            phase: Arm9InitLockPhase::Start,
+        }
+    }
+
+    /// Executes one bounded step against the shared OSSystemWork backing.
+    pub fn step(
+        &mut self,
+        system_work: &OsSystemWork,
+    ) -> Result<OsInitLockProgress, OsLockError> {
+        match self.phase {
+            Arm9InitLockPhase::Start => {
+                system_work.lock_init.prepare_arm9_init_lock();
+                self.phase = Arm9InitLockPhase::AcquireTemporaryLock;
+                Ok(OsInitLockProgress::Pending)
+            }
+            Arm9InitLockPhase::AcquireTemporaryLock => {
+                let previous = system_work
+                    .lock_init
+                    .try_lock_by_word(OS_MAINP_SYSTEM_LOCK_ID - 1, || {})?;
+                if previous == 0 {
+                    self.phase = Arm9InitLockPhase::WaitForArm7Extension;
+                }
+                Ok(OsInitLockProgress::Pending)
+            }
+            Arm9InitLockPhase::WaitForArm7Extension => {
+                if system_work.lock_init.extension() != 0 {
+                    return Ok(OsInitLockProgress::Pending);
+                }
+
+                OsLockIdPool::initialize_mask_words(&system_work.lock_id_flags_mainp);
+                system_work.clear_main_shared_lock_words_for_init();
+                system_work
+                    .lock_init
+                    .unlock_by_word(OS_MAINP_SYSTEM_LOCK_ID - 1, || {})?;
+                self.phase = Arm9InitLockPhase::AcquireSystemLock;
+                Ok(OsInitLockProgress::Pending)
+            }
+            Arm9InitLockPhase::AcquireSystemLock => {
+                let previous = system_work
+                    .lock_init
+                    .try_lock_by_word(OS_MAINP_SYSTEM_LOCK_ID, || {})?;
+                if previous == 0 {
+                    self.phase = Arm9InitLockPhase::Complete;
+                    Ok(OsInitLockProgress::Complete)
+                } else {
+                    Ok(OsInitLockProgress::Pending)
+                }
+            }
+            Arm9InitLockPhase::Complete => Ok(OsInitLockProgress::Complete),
+        }
+    }
+}
+
+/// ARM7 half of NitroSDK OS_InitLock.
+///
+/// ARM7 clears extension first, waits until the ARM9 owns lock ID 0x7F,
+/// initializes the ARM7 lock-ID bitmap, then publishes OS_SUBP_SYSTEM_LOCK_ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Arm7InitLockPhase {
+    Start,
+    WaitForArm9SystemLock,
+    Complete,
+}
+
+/// Cooperative state machine for the ARM7 half of OS_InitLock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OsArm7LockInit {
+    phase: Arm7InitLockPhase,
+}
+
+impl Default for OsArm7LockInit {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl OsArm7LockInit {
+    /// Creates the ARM7 initializer before it clears the extension field.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            phase: Arm7InitLockPhase::Start,
+        }
+    }
+
+    /// Executes one bounded step against the same shared OSSystemWork backing.
+    pub fn step(&mut self, system_work: &OsSystemWork) -> OsInitLockProgress {
+        match self.phase {
+            Arm7InitLockPhase::Start => {
+                system_work.lock_init.set_extension_from_peer(0);
+                self.phase = Arm7InitLockPhase::WaitForArm9SystemLock;
+                OsInitLockProgress::Pending
+            }
+            Arm7InitLockPhase::WaitForArm9SystemLock => {
+                if system_work.lock_init.read_owner() != OS_MAINP_SYSTEM_LOCK_ID {
+                    return OsInitLockProgress::Pending;
+                }
+                OsLockIdPool::initialize_mask_words(&system_work.lock_id_flags_subp);
+                system_work
+                    .lock_init
+                    .set_extension_from_peer(OS_SUBP_SYSTEM_LOCK_ID);
+                self.phase = Arm7InitLockPhase::Complete;
+                OsInitLockProgress::Complete
+            }
+            Arm7InitLockPhase::Complete => OsInitLockProgress::Complete,
+        }
+    }
+}
+
 impl OsSystemWork {
     /// Creates a zeroed OSSystemWork block.
     ///
@@ -210,6 +359,18 @@ impl OsSystemWork {
     #[must_use]
     pub const fn guest_address() -> u32 {
         HW_MAIN_MEM_SYSTEM_ADDRESS
+    }
+
+    /// Clears the first five shared lock words as Nitro OS_InitLock does.
+    ///
+    /// The Nitro clear spans [HW_SHARED_LOCK_BUF, HW_CTRDG_LOCK_BUF), which
+    /// includes VRAM C/D, WRAM block 0/1 and CARD, but not CARTRIDGE or INIT.
+    fn clear_main_shared_lock_words_for_init(&self) {
+        self.lock_vram_c.clear_for_os_init();
+        self.lock_vram_d.clear_for_os_init();
+        self.lock_wram_block_0.clear_for_os_init();
+        self.lock_wram_block_1.clear_for_os_init();
+        self.lock_card.clear_for_os_init();
     }
 
     /// Initializes both lock-ID bitmaps after OS_InitLock's peer handshake.
@@ -306,6 +467,20 @@ impl OsSystemWork {
         .store(value, Ordering::Release);
     }
 
+    /// Reads all seven shared lock words in Nitro OSSystemWork order.
+    #[must_use]
+    pub fn lock_word_snapshots(&self) -> [crate::os_lock::OsLockWordSnapshot; 7] {
+        [
+            self.lock_vram_c.snapshot(),
+            self.lock_vram_d.snapshot(),
+            self.lock_wram_block_0.snapshot(),
+            self.lock_wram_block_1.snapshot(),
+            self.lock_card.snapshot(),
+            self.lock_cartridge.snapshot(),
+            self.lock_init.snapshot(),
+        ]
+    }
+
     /// Returns the ID masks as observed by both processors.
     #[must_use]
     pub fn lock_id_masks(&self) -> ([u32; 2], [u32; 2]) {
@@ -371,6 +546,74 @@ mod tests {
         system_work.release_sub_lock_id(sub_id).unwrap();
         assert_eq!(system_work.get_main_lock_id().unwrap(), main_id);
         assert_eq!(system_work.get_sub_lock_id().unwrap(), sub_id);
+    }
+
+    #[test]
+    fn arm9_and_arm7_init_lock_halves_complete_cooperatively_on_one_shared_word() {
+        let system_work = OsSystemWork::new();
+        let mut arm9 = OsArm9LockInit::new();
+        let mut arm7 = OsArm7LockInit::new();
+
+        assert_eq!(arm9.step(&system_work).unwrap(), OsInitLockProgress::Pending);
+        assert_eq!(arm9.step(&system_work).unwrap(), OsInitLockProgress::Pending);
+        assert_eq!(system_work.init_lock_word().read_owner(), OS_MAINP_SYSTEM_LOCK_ID - 1);
+
+        assert_eq!(arm7.step(&system_work), OsInitLockProgress::Pending);
+        assert_eq!(system_work.init_lock_word().extension(), 0);
+
+        assert_eq!(arm9.step(&system_work).unwrap(), OsInitLockProgress::Pending);
+        assert_eq!(
+            system_work.init_lock_word().read_owner(),
+            OS_MAINP_SYSTEM_LOCK_ID - 1
+        );
+        assert_eq!(system_work.lock_id_masks().0, [0xFFFF_FFFF, 0xFFFF_0000]);
+
+        assert_eq!(arm9.step(&system_work).unwrap(), OsInitLockProgress::Complete);
+        assert_eq!(
+            system_work.init_lock_word().read_owner(),
+            OS_MAINP_SYSTEM_LOCK_ID
+        );
+        assert_eq!(arm7.step(&system_work), OsInitLockProgress::Complete);
+        assert_eq!(
+            system_work.init_lock_word().extension(),
+            crate::os_lock::OS_SUBP_SYSTEM_LOCK_ID
+        );
+
+        let masks = system_work.lock_id_masks();
+        assert_eq!(masks.0, [0xFFFF_FFFF, 0xFFFF_0000]);
+        assert_eq!(masks.1, [0xFFFF_FFFF, 0xFFFF_0000]);
+
+        let locks = system_work.lock_word_snapshots();
+        assert!(locks[..5].iter().all(|word| {
+            word.lock_flag == 0 && word.owner_id == 0 && word.extension == 0
+        }));
+        assert_eq!(locks[5].lock_flag, 0);
+        assert_eq!(locks[6].owner_id, OS_MAINP_SYSTEM_LOCK_ID);
+        assert_eq!(arm9.step(&system_work).unwrap(), OsInitLockProgress::Complete);
+        assert_eq!(arm7.step(&system_work), OsInitLockProgress::Complete);
+    }
+
+    #[test]
+    fn arm9_init_lock_waits_for_arm7_to_clear_nonzero_extension() {
+        let system_work = OsSystemWork::new();
+        system_work.init_lock_word().set_extension_from_peer(0x1234);
+        let mut arm9 = OsArm9LockInit::new();
+
+        assert_eq!(arm9.step(&system_work).unwrap(), OsInitLockProgress::Pending);
+        assert_eq!(arm9.step(&system_work).unwrap(), OsInitLockProgress::Pending);
+        assert_eq!(arm9.step(&system_work).unwrap(), OsInitLockProgress::Pending);
+        assert_eq!(
+            system_work.init_lock_word().read_owner(),
+            OS_MAINP_SYSTEM_LOCK_ID - 1
+        );
+
+        system_work.init_lock_word().set_extension_from_peer(0);
+        assert_eq!(arm9.step(&system_work).unwrap(), OsInitLockProgress::Pending);
+        assert_eq!(
+            system_work.init_lock_word().read_owner(),
+            OS_MAINP_SYSTEM_LOCK_ID - 1
+        );
+        assert_eq!(arm9.step(&system_work).unwrap(), OsInitLockProgress::Complete);
     }
 
     #[test]
