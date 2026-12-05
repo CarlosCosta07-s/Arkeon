@@ -444,6 +444,33 @@ impl<'a> SdatSequencePlayer<'a> {
             })
     }
 
+    /// Interrompe imediatamente a voz que ocupa um canal local específico.
+    ///
+    /// Esta operação é a primitiva necessária para um runtime compartilhado
+    /// encaminhar um roubo de canal físico ao player proprietário. Ela remove
+    /// a voz do mixer sem release, libera o slot local e descarta seu estado
+    /// ativo; não altera notas futuras já agendadas.
+    ///
+    /// Retorna false quando o canal está livre ou o índice não existe.
+    pub fn evict_channel_immediately(&mut self, channel_index: usize) -> bool {
+        let Some(Some(handle)) = self.channels.get(channel_index).copied() else {
+            return false;
+        };
+
+        self.mixer.stop_voice(handle);
+        self.channels[channel_index] = None;
+
+        if let Some(active_index) = self
+            .active
+            .iter()
+            .position(|active| active.handle == handle)
+        {
+            self.active.swap_remove(active_index);
+        }
+
+        true
+    }
+
     /// Quantidade acumulada de notas descartadas por falta de canal físico.
     #[must_use]
     pub const fn voice_overflows(&self) -> u32 {
