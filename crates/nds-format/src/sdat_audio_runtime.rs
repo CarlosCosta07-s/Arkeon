@@ -231,7 +231,6 @@ impl SdatAudioRuntime {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,7 +265,11 @@ mod tests {
         let mut runtime = SdatAudioRuntime::new();
         let mut old_handles = Vec::new();
         for owner in 0..DS_AUDIO_CHANNEL_COUNT as u64 {
-            old_handles.push(channel(runtime.reserve_voice(owner, 10, voice(owner + 100)).unwrap()));
+            old_handles.push(channel(
+                runtime
+                    .reserve_voice(owner, 10, voice(owner + 100))
+                    .unwrap(),
+            ));
         }
 
         let replacement = runtime.reserve_voice(99, 11, voice(999)).unwrap();
