@@ -242,6 +242,23 @@ impl OsLockWord {
         Ok(())
     }
 
+    /// Resets only lockFlag before the ARM9 half of OS_InitLock.
+    ///
+    /// NitroSDK writes lockFlag=0 before acquiring the temporary system lock;
+    /// ownerID and extension are left for the ARM7/ARM9 handshake.
+    pub fn prepare_arm9_init_lock(&self) {
+        self.lock_flag.store(0, Ordering::Release);
+    }
+
+    /// Clears all three fields like MI_CpuClear32 over a shared lock word.
+    ///
+    /// Only use this before guest code can acquire the lock.
+    pub fn clear_for_os_init(&self) {
+        self.lock_flag.store(0, Ordering::Release);
+        self.owner_id.store(0, Ordering::Release);
+        self.extension.store(0, Ordering::Release);
+    }
+
     /// Reads ownerID, matching OS_ReadOwnerOfLockWord.
     #[must_use]
     pub fn read_owner(&self) -> u16 {
