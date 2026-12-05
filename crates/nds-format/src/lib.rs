@@ -91,7 +91,10 @@ pub use sdat_mixer::{
     SDAT_MIXER_INITIAL_VOICE_CAPACITY, SdatMixParameters, SdatMixerError, SdatStereoMixer,
     SdatVoiceHandle,
 };
-pub use sdat_player::{SDAT_HARDWARE_CHANNEL_COUNT, SdatPlayerError, SdatSequencePlayer};
+pub use sdat_player::{
+    render_sdat_players, SDAT_HARDWARE_CHANNEL_COUNT, SdatPlayerError, SdatPlayerGroupError,
+    SdatSequencePlayer,
+};
 pub use sdat_voice::{SdatAudioVoice, SdatAudioVoiceKind, SdatVoiceError};
 pub use sseq::{
     MAX_SSEQ_VARIABLE_LENGTH_BYTES, SseqCommand, SseqCommandKind, SseqComparison, SseqError,
