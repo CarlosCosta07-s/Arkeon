@@ -84,6 +84,32 @@ void *NNS_FndFindContainHeap(const void *memBlock);
 int32_t NNS_FndCheckExpHeap(void *heap, uint32_t optFlag);
 int32_t NNS_FndCheckForMBlockExpHeap(const void *memBlock, void *heap, uint32_t optFlag);
 uint64_t Arkeon_NnsExpHeapInvalidCallCount(void);
+
+typedef struct ArkeonPlatinumHeapParam {
+    uint32_t size;
+    uint32_t arena;
+} ArkeonPlatinumHeapParam;
+
+void Heap_InitSystem(const ArkeonPlatinumHeapParam *templates,
+                     uint32_t template_count,
+                     uint32_t total_num_heaps,
+                     uint32_t pre_size);
+int32_t Arkeon_PlatinumHeapIsInitialized(void);
+uint64_t Arkeon_PlatinumHeapErrorCount(void);
+void *Arkeon_PlatinumHeapHandle(uint32_t heap_id);
+int32_t Heap_Create(uint32_t parent, uint32_t child, uint32_t size);
+int32_t Heap_CreateAtEnd(uint32_t parent, uint32_t child, uint32_t size);
+void Heap_Destroy(uint32_t heap_id);
+void *Heap_Alloc(uint32_t heap_id, uint32_t size);
+void *Heap_AllocAtEnd(uint32_t heap_id, uint32_t size);
+void Heap_Free(void *memory);
+void Heap_FreeExplicit(uint32_t heap_id, void *memory);
+uint32_t HeapExp_FndGetTotalFreeSize(uint32_t heap_id);
+void HeapExp_FndInitAllocator(ArkeonNnsFndAllocator *allocator,
+                              uint32_t heap_id, int alignment);
+void Heap_Realloc(void *memory, uint32_t new_size);
+int32_t GF_heap_c_dummy_return_true(uint32_t heap_id);
+
 int32_t Arkeon_NnsExpHeapCanDestroy(void *heap);
 void NNS_FndInitAllocatorForExpHeap(ArkeonNnsFndAllocator *allocator, void *heap, int alignment);
 void *NNS_FndAllocFromAllocator(ArkeonNnsFndAllocator *allocator, uint32_t size);
