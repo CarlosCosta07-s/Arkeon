@@ -2046,8 +2046,12 @@ mod shared_engine_tests {
         assert_eq!(engine.locked_channels(), 0);
         assert_eq!(engine.stop_unlocked_channels(1 << 9), 1);
         assert_eq!(engine.occupied_channel_count(), 0);
-        let sequence = engine.sequences.iter().flatten()
-            .find(|sequence| sequence.owner_id == owner).unwrap();
+        let sequence = engine
+            .sequences
+            .iter()
+            .flatten()
+            .find(|sequence| sequence.owner_id == owner)
+            .unwrap();
         assert_eq!(sequence.player.active_voice_count(), 0);
     }
 
