@@ -769,8 +769,14 @@ mod tests {
             scheduler.sleep_current().unwrap_err(),
             OsThreadSchedulerError::IdleCannotSleep
         );
-        assert_eq!(scheduler.set_priority(idle, OsThreadPriority::new(4).unwrap()), Ok(false));
-        assert_eq!(scheduler.set_priority(launcher, OsThreadPriority::IDLE), Err(OsThreadSchedulerError::InvalidPriority(32)));
+        assert_eq!(
+            scheduler.set_priority(idle, OsThreadPriority::new(4).unwrap()),
+            Ok(false)
+        );
+        assert_eq!(
+            scheduler.set_priority(launcher, OsThreadPriority::IDLE),
+            Err(OsThreadSchedulerError::InvalidPriority(32))
+        );
         assert!(OsThreadPriority::new(32).is_err());
     }
 }
