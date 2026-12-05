@@ -45,7 +45,9 @@ pub enum AudioSequencePreparationError {
 impl Display for AudioSequencePreparationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ZeroOutputSampleRate => formatter.write_str("taxa de áudio deve ser maior que zero"),
+            Self::ZeroOutputSampleRate => {
+                formatter.write_str("taxa de áudio deve ser maior que zero")
+            }
             Self::Archive(error) => write!(formatter, "SDAT inválido: {error}"),
             Self::Metadata(error) => write!(formatter, "metadados SDAT inválidos: {error}"),
             Self::MissingSequenceEntry { sequence_index } => {
@@ -54,13 +56,22 @@ impl Display for AudioSequencePreparationError {
             Self::MissingSequenceFileId { sequence_index } => {
                 write!(formatter, "entrada INFO SEQ #{sequence_index} sem File ID")
             }
-            Self::MissingSequenceResource { sequence_index, file_id } => {
-                write!(formatter, "recurso SEQ #{sequence_index}, File ID {file_id}, ausente na FAT")
+            Self::MissingSequenceResource {
+                sequence_index,
+                file_id,
+            } => {
+                write!(
+                    formatter,
+                    "recurso SEQ #{sequence_index}, File ID {file_id}, ausente na FAT"
+                )
             }
             Self::Sequence(error) => write!(formatter, "SSEQ inválido: {error}"),
             Self::Timeline(error) => write!(formatter, "falha ao executar SSEQ: {error}"),
             Self::Frames(error) => write!(formatter, "falha ao converter tempo SSEQ: {error}"),
-            Self::Resolve(error) => write!(formatter, "falha ao resolver instrumentos/amostras: {error}"),
+            Self::Resolve(error) => write!(
+                formatter,
+                "falha ao resolver instrumentos/amostras: {error}"
+            ),
             Self::Player(error) => write!(formatter, "falha ao preparar player: {error}"),
         }
     }
@@ -85,25 +96,39 @@ impl Error for AudioSequencePreparationError {
 }
 
 impl From<SdatError> for AudioSequencePreparationError {
-    fn from(error: SdatError) -> Self { Self::Archive(error) }
+    fn from(error: SdatError) -> Self {
+        Self::Archive(error)
+    }
 }
 impl From<SdatMetadataError> for AudioSequencePreparationError {
-    fn from(error: SdatMetadataError) -> Self { Self::Metadata(error) }
+    fn from(error: SdatMetadataError) -> Self {
+        Self::Metadata(error)
+    }
 }
 impl From<SseqError> for AudioSequencePreparationError {
-    fn from(error: SseqError) -> Self { Self::Sequence(error) }
+    fn from(error: SseqError) -> Self {
+        Self::Sequence(error)
+    }
 }
 impl From<SseqTimelineError> for AudioSequencePreparationError {
-    fn from(error: SseqTimelineError) -> Self { Self::Timeline(error) }
+    fn from(error: SseqTimelineError) -> Self {
+        Self::Timeline(error)
+    }
 }
 impl From<SseqFrameError> for AudioSequencePreparationError {
-    fn from(error: SseqFrameError) -> Self { Self::Frames(error) }
+    fn from(error: SseqFrameError) -> Self {
+        Self::Frames(error)
+    }
 }
 impl From<SdatAudioError> for AudioSequencePreparationError {
-    fn from(error: SdatAudioError) -> Self { Self::Resolve(error) }
+    fn from(error: SdatAudioError) -> Self {
+        Self::Resolve(error)
+    }
 }
 impl From<SdatPlayerError> for AudioSequencePreparationError {
-    fn from(error: SdatPlayerError) -> Self { Self::Player(error) }
+    fn from(error: SdatPlayerError) -> Self {
+        Self::Player(error)
+    }
 }
 
 /// Prepara uma sequência do SDAT completo sem copiar recursos de áudio.
@@ -135,19 +160,20 @@ pub fn prepare_sdat_sequence<'a>(
         .ok_or(AudioSequencePreparationError::MissingSequenceEntry { sequence_index })?;
     let file_id = sequence_info
         .file_id()
-        .ok_or(AudioSequencePreparationError::MissingSequenceFileId { sequence_index })?;
-    let sequence_bytes = archive
-        .file(usize::from(file_id))
-        .ok_or(AudioSequencePreparationError::MissingSequenceResource {
+        .ok_or(AudioSequencePreparationError::MissingSequenceFileId {
+            sequence_index,
+        })?;
+    let sequence_bytes = archive.file(usize::from(file_id)).ok_or(
+        AudioSequencePreparationError::MissingSequenceResource {
             sequence_index,
             file_id,
-        })?;
+        },
+    )?;
 
     let sequence = SseqFile::parse(sequence_bytes)?;
     let timeline = SseqTimeline::run(sequence, SseqRunLimits::default())?;
     let frame_timeline = SseqFrameTimeline::new(&timeline, output_sample_rate)?;
-    let resolved_notes =
-        archive.resolve_timeline_notes(&info, sequence_index, &timeline)?;
+    let resolved_notes = archive.resolve_timeline_notes(&info, sequence_index, &timeline)?;
     let player = SdatSequencePlayer::new(
         &timeline,
         &frame_timeline,
