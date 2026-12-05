@@ -245,3 +245,17 @@ Esta subetapa ainda é um modelo determinístico de filas e estados, não execu�
 - [ ] Só depois compor o \`OS_Init\` e executar \`NitroMain\`.
 
 O runtime host de handoff é cooperativo e testável, mas ainda não está conectado ao jogo original.
+
+
+### Subetapa 1.5 — Handoff de OS_WaitIrq para o run token (05/12/2026)
+
+- [x] Vincular uma thread host à identidade Nitro e à fila IRQ da sessão.
+- [x] Fazer OS_WaitIrq/OS_WaitVBlankIntr em threads vinculadas dormir na fila Nitro e liberar o token.
+- [x] Sincronizar checagem do latch e entrada em Sleeping para evitar lost wakeups.
+- [x] Manter fallback Condvar para chamadas host sem binding.
+- [x] Adicionar teste concorrente com launcher produtora e worker aguardando IRQ.
+- [ ] Validar formatação, workspace tests, SaveTable, ABI C/Rust, Clippy em Linux/Windows e cross-compile Android arm64.
+- [ ] Implementar event/idle-Halt pump e produtor de VBlank que participe do scheduler.
+- [ ] Ligar a espera C e os callsites reais ao loop de NitroMain e provar a primeira tela de Platinum.
+
+A subetapa integra o bloqueio C com o scheduler em sessões explicitamente vinculadas; ainda não fornece um produtor automático de eventos nem bootstrap completo.

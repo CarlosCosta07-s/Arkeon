@@ -5,9 +5,12 @@
 //! A futura ponte Nitro deve conectar este núcleo a um mecanismo de execução
 //! hospedeiro com somente uma thread do jogo ativa por vez.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::marker::PhantomData;
+use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 /// Identidade monotônica de uma thread do jogo.
@@ -31,6 +34,34 @@ impl OsThreadQueueId {
     #[must_use]
     pub const fn get(self) -> u64 {
         self.0
+    }
+}
+
+/// Contexto Nitro associado à thread hospedeira atual.
+#[derive(Clone, Debug)]
+struct OsThreadBinding {
+    runtime: OsThreadHostRuntime,
+    thread_id: OsThreadId,
+    wait_queue: OsThreadQueueId,
+}
+
+thread_local! {
+    static ACTIVE_OS_THREAD_BINDING: RefCell<Option<OsThreadBinding>> =
+        const { RefCell::new(None) };
+}
+
+/// Restaura a associação anterior de thread ao sair do escopo.
+pub struct OsThreadBindingGuard {
+    previous: Option<OsThreadBinding>,
+    _not_send: PhantomData<Rc<()>>,
+}
+
+impl Drop for OsThreadBindingGuard {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        ACTIVE_OS_THREAD_BINDING.with(|binding| {
+            *binding.borrow_mut() = previous;
+        });
     }
 }
 
@@ -779,6 +810,65 @@ impl OsThreadHostRuntime {
         self.lock_scheduler().system_threads()
     }
 
+    /// Associa a thread host atual à identidade Nitro e à fila de espera da sessão.
+    pub fn bind_current_thread(
+        &self,
+        thread_id: OsThreadId,
+        wait_queue: OsThreadQueueId,
+    ) -> Result<OsThreadBindingGuard, OsThreadSchedulerError> {
+        let scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, thread_id)?;
+        scheduler.wait_queue_waiter_count(wait_queue)?;
+        drop(scheduler);
+
+        let previous = ACTIVE_OS_THREAD_BINDING.with(|binding| {
+            binding.borrow_mut().replace(OsThreadBinding {
+                runtime: self.clone(),
+                thread_id,
+                wait_queue,
+            })
+        });
+        Ok(OsThreadBindingGuard {
+            previous,
+            _not_send: PhantomData,
+        })
+    }
+
+    /// Dorme na fila associada somente se o predicado indicar que ainda não há evento.
+    ///
+    /// O predicado roda sob o lock do scheduler. O produtor deve publicar o evento
+    /// antes de acordar a fila, fechando a janela entre checagem e suspensão.
+    pub fn sleep_bound_current_thread_if<F>(
+        should_sleep: F,
+    ) -> Result<Option<bool>, OsThreadSchedulerError>
+    where
+        F: FnOnce() -> bool,
+    {
+        let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
+        let Some(binding) = binding else {
+            return Ok(None);
+        };
+        let slept = binding.runtime.sleep_current_on_queue_if(
+            binding.thread_id,
+            binding.wait_queue,
+            should_sleep,
+        )?;
+        Ok(Some(slept))
+    }
+
+    /// Acorda a fila associada à thread host atual, se ela estiver vinculada e possuir o token.
+    pub fn wake_bound_current_wait_queue(
+    ) -> Result<Option<usize>, OsThreadSchedulerError> {
+        let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
+        let Some(binding) = binding else {
+            return Ok(None);
+        };
+        binding
+            .runtime
+            .wake_queue(binding.thread_id, binding.wait_queue)
+            .map(Some)
+    }
+
     /// Registra uma fila de espera a partir da thread que possui o token.
     pub fn create_wait_queue(
         &self,
@@ -851,6 +941,29 @@ impl OsThreadHostRuntime {
         scheduler
             .current_thread()
             .ok_or(OsThreadSchedulerError::NoCurrentThread)
+    }
+
+
+    /// Checa um predicado sob o lock do scheduler e dorme somente quando ele retorna true.
+    pub fn sleep_current_on_queue_if<F>(
+        &self,
+        caller: OsThreadId,
+        queue_id: OsThreadQueueId,
+        should_sleep: F,
+    ) -> Result<bool, OsThreadSchedulerError>
+    where
+        F: FnOnce() -> bool,
+    {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        scheduler.wait_queue_waiter_count(queue_id)?;
+        if !should_sleep() {
+            return Ok(false);
+        }
+        scheduler.sleep_current_on_queue(queue_id)?;
+        self.shared.changed.notify_all();
+        drop(self.wait_until_current(scheduler, caller)?);
+        Ok(true)
     }
 
     /// Coloca a thread corrente em sleep direto e aguarda seu próximo wakeup.

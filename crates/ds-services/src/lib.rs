@@ -38,8 +38,8 @@ pub use memory::{
 };
 
 pub use os_thread::{
-    OsThreadHostRuntime, OsThreadId, OsThreadKind, OsThreadPriority, OsThreadQueueId,
-    OsThreadScheduler, OsThreadSchedulerError, OsThreadSnapshot, OsThreadState,
+    OsThreadBindingGuard, OsThreadHostRuntime, OsThreadId, OsThreadKind, OsThreadPriority,
+    OsThreadQueueId, OsThreadScheduler, OsThreadSchedulerError, OsThreadSnapshot, OsThreadState,
 };
 
 pub use os_arena::{

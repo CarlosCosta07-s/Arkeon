@@ -227,3 +227,12 @@ A semântica está coberta por testes sintéticos. Ainda não há \`OSThreadQueu
 O teste concorrente cria uma thread host real, entrega o token, dorme em uma fila, acorda a thread e confirma o retorno do token e o encerramento. Isso demonstra o mecanismo de handoff cooperativo do host em testes; não demonstra ainda a execução de \`NitroMain\`.
 
 Ainda faltam associação automática dos threads ao bootstrap original, idle/Halt event pump, integração de IRQ/VBlank e ABI C/layout de \`OSThread\`. A espera de IRQ atual continua sem handoff ao scheduler. Ver [docs/OS_THREAD_SCHEDULER.md](OS_THREAD_SCHEDULER.md).
+
+
+## 10. Primeira integração entre OS_WaitIrq e o run token
+
+A ponte C agora reconhece threads host vinculadas ao OsThreadHostRuntime. Quando o código chama OS_WaitIrq ou OS_WaitVBlankIntr, a espera pode usar a fila Nitro associada, entrar em Sleeping e liberar o token. Uma thread produtora vinculada publica a flag, acorda a fila e o waiter só continua quando for selecionado novamente.
+
+A checagem do latch e a transição para Sleeping são sincronizadas sob o lock do scheduler. O fallback Condvar permanece para ferramentas e chamadas sem binding. Um teste concorrente verifica launcher produtora e worker aguardando IRQ.
+
+**Limites:** event/idle-Halt pump, produtor automático de VBlank/Timer, ABI OSThread, ligação automática com NitroMain e GameRuntime::wait_irq por sessão permanecem pendentes. Esta subetapa não comprova boot ou jogo executável.

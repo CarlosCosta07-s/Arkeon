@@ -83,3 +83,12 @@ Referências do contrato NitroSDK e do registrador:
 - [OS_WaitIrq](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_WaitIrq.html)
 - [OS_SetIrqCheckFlag](https://twlsdk.randommeaninglesscharacters.com/docs/nitro/NitroSDK/os/irq/OS_SetIrqCheckFlag.html)
 - [Header histórico NitroSDK: typedef OSIrqMask u32](https://git.randommeaningless.com/rvtr/twl_wrapsdk/commit/b3e43b27d966eca6e394e9ff7ed2c8a583187812)
+
+
+## Handoff com o scheduler Nitro do host
+
+Threads host vinculadas por sessão usam a fila Nitro compartilhada. A chamada C OS_WaitIrq/OS_WaitVBlankIntr dorme nessa fila e libera o run token. O produtor publica a flag e, se também estiver vinculado e possuir o token, acorda a fila.
+
+A checagem do latch e o registro de Sleeping são executados sob o lock do scheduler. O produtor publica a IRQ e libera o lock da fila antes de solicitar o wakeup, evitando a janela entre checagem e suspensão. Chamadas fora de uma sessão vinculada continuam usando a Condvar de fallback.
+
+O event pump de plataforma ainda precisa participar do scheduler para entregar VBlank/Timer com o token. Não há produtor automático de IRQ, idle/Halt pump nem ligação automática com NitroMain. O teste concorrente scheduler_bound_irq_wait_releases_and_regains_the_run_token comprova apenas o handoff cooperativo entre duas threads host Rust.

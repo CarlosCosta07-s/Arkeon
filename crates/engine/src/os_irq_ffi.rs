@@ -9,7 +9,7 @@
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue};
+use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue, OsThreadHostRuntime};
 
 static HOST_IRQ_QUEUE: OnceLock<IrqWaitQueue> = OnceLock::new();
 static CLEAR_WAIT_CALLS: [AtomicU64; 32] = [const { AtomicU64::new(0) }; 32];
@@ -116,7 +116,10 @@ fn host_irq_queue() -> &'static IrqWaitQueue {
 /// O adaptador de plataforma deve chamar esta função quando entregar um evento
 /// ao runtime que também precise acordar código C upstream.
 pub fn signal_host_irq_check_flag(mask: IrqMask) -> Result<(), IrqWaitError> {
-    host_irq_queue().signal(mask)
+    host_irq_queue().signal(mask)?;
+    OsThreadHostRuntime::wake_bound_current_wait_queue()
+        .map_err(|_| IrqWaitError::SchedulerHandoff)?;
+    Ok(())
 }
 
 /// Retorna as flags globais pendentes sem consumi-las.
@@ -156,22 +159,64 @@ fn record_clear_wait(mask: IrqMask) {
 /// OS_WaitIrq leaves a newly-set check flag pending after returning, while
 /// OS_WaitVBlankIntr consumes the flag it returns on. The separate helper
 /// below models that single-consumer VBlank behavior.
+fn wait_host_irq_on_bound_thread(
+    mask: IrqMask,
+    consume: bool,
+) -> Result<Option<IrqMask>, IrqWaitError> {
+    loop {
+        let mut observed = None;
+        let mut wait_error = None;
+        let slept = OsThreadHostRuntime::sleep_bound_current_thread_if(|| {
+            match host_irq_queue().try_wait_for_any(mask, consume) {
+                Ok(Some(flags)) => {
+                    observed = Some(flags);
+                    false
+                }
+                Ok(None) => true,
+                Err(error) => {
+                    wait_error = Some(error);
+                    false
+                }
+            }
+        })
+        .map_err(|_| IrqWaitError::SchedulerHandoff)?;
+
+        match slept {
+            None => return Ok(None),
+            Some(true) => continue,
+            Some(false) => {
+                if let Some(error) = wait_error {
+                    return Err(error);
+                }
+                return observed.map(Some).ok_or(IrqWaitError::SchedulerHandoff);
+            }
+        }
+    }
+}
+
+/// Espera qualquer flag selecionada usando a semântica de OS_WaitIrq.
+///
+/// Em uma thread vinculada ao scheduler, o waiter dorme na fila Nitro associada
+/// e libera o token. Fora de uma sessão vinculada, usa o fallback Condvar.
 pub fn wait_host_irq(mask: IrqMask, clear: bool) -> Result<IrqMask, IrqWaitError> {
     if clear {
         host_irq_queue().clear(mask)?;
         record_clear_wait(mask);
     }
-
+    if let Some(observed) = wait_host_irq_on_bound_thread(mask, false)? {
+        return Ok(observed);
+    }
     host_irq_queue().wait_for_any(mask, false)
 }
 
-/// Waits for a fresh flag and consumes the event that releases this waiter.
-///
-/// This is used by OS_WaitVBlankIntr: one thread consumes one VBlank check flag,
-/// so other concurrent waiters remain blocked until a subsequent VBlank.
+/// Aguarda uma flag nova e consome o evento que liberou o waiter.
+/// Apenas um waiter consome cada flag VBlank.
 pub fn wait_host_irq_consuming(mask: IrqMask) -> Result<IrqMask, IrqWaitError> {
     host_irq_queue().clear(mask)?;
     record_clear_wait(mask);
+    if let Some(observed) = wait_host_irq_on_bound_thread(mask, true)? {
+        return Ok(observed);
+    }
     host_irq_queue().wait_for_any(mask, true)
 }
 
@@ -357,6 +402,46 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::thread;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn scheduler_bound_irq_wait_releases_and_regains_the_run_token() {
+        use arkeon_ds_services::{OsThreadHostRuntime, OsThreadPriority};
+        use std::sync::{Arc, Mutex};
+
+        let mask = IrqMask::new(1 << 23);
+        let _ = clear_host_irq_check_flags(mask);
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let worker = runtime
+            .create_thread(launcher, OsThreadPriority::new(5).unwrap())
+            .unwrap();
+        let worker_runtime = runtime.clone();
+        let result = Arc::new(Mutex::new(None));
+        let worker_result = Arc::clone(&result);
+
+        let handle = thread::spawn(move || {
+            worker_runtime.wait_for_turn(worker).unwrap();
+            let _binding = worker_runtime.bind_current_thread(worker, queue).unwrap();
+            let waited = wait_host_irq(mask, false);
+            *worker_result.lock().unwrap() = Some(waited);
+            worker_runtime.terminate_current(worker).unwrap();
+        });
+
+        let _launcher_binding = runtime.bind_current_thread(launcher, queue).unwrap();
+        assert_eq!(runtime.wake_thread(launcher, worker), Ok(true));
+        assert_eq!(runtime.wait_queue_waiter_count(queue), Ok(1));
+        signal_host_irq_check_flag(mask).unwrap();
+        handle.join().unwrap();
+
+        assert_eq!(*result.lock().unwrap(), Some(Ok(mask)));
+        assert_eq!(
+            runtime.thread(worker).unwrap().state,
+            arkeon_ds_services::os_thread::OsThreadState::Terminated
+        );
+        assert_eq!(runtime.current_thread(), Some(launcher));
+        clear_host_irq_check_flags(mask).unwrap();
+    }
 
     #[test]
     fn clear_true_discards_old_flags_and_waits_for_a_new_event() {

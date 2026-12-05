@@ -92,3 +92,12 @@ Run 2021: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47481687747
 - Android arm64: compilação cruzada do runtime e das crates de compatibilidade passou.
 
 O teste concorrente de handoff foi executado na suíte de testes Linux e Windows. Android foi somente cross-compile, não execução em dispositivo. A CI valida o coordenador host isoladamente; ainda não o conecta aos callsites de Platinum, ao \`OS_WaitIrq\` nem ao loop de \`NitroMain\`.
+
+
+## Integração inicial de IRQ com o token de execução
+
+As threads host podem ser associadas a uma identidade Nitro e à fila IRQ da sessão. OS_WaitIrq e OS_WaitVBlankIntr em threads vinculadas passam a dormir na fila Nitro e liberar o token. Quando uma thread vinculada publica uma flag, o scheduler acorda os waiters e entrega o token conforme a prioridade.
+
+A checagem do latch e a transição para Sleeping são sincronizadas pelo lock do scheduler. O produtor publica a flag e libera o lock do latch antes de acordar a fila. O fallback Condvar continua para chamadas host sem binding.
+
+O produtor de eventos ainda deve possuir o token como thread vinculada. Não existe event/idle-Halt pump, produtor automático de VBlank, ABI OSThread nem associação automática de NitroMain.

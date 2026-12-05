@@ -65,12 +65,17 @@ impl BitOrAssign for IrqMask {
 pub enum IrqWaitError {
     /// Operações de sinalização/espera exigem ao menos um bit.
     EmptyMask,
+    /// A espera vinculada à sessão não conseguiu entregar o token Nitro.
+    SchedulerHandoff,
 }
 
 impl Display for IrqWaitError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyMask => formatter.write_str("IRQ mask must contain at least one bit"),
+            Self::SchedulerHandoff => {
+                formatter.write_str("não foi possível entregar o token do scheduler para IRQ")
+            }
         }
     }
 }
