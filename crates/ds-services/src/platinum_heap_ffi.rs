@@ -15,10 +15,13 @@ const OS_ARENA_MAIN: u32 = 0;
 const OS_ARENA_MAINEX: u32 = 2;
 const MEMORY_BLOCK_HEADER_SIZE: usize = 16;
 
+/// C-compatible root heap template passed to Platinum's Heap_InitSystem.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct PlatinumHeapParamWire {
+    /// Number of bytes reserved for this root heap backing.
     pub size: u32,
+    /// Nitro OS arena identifier (Main=0, MainEx=2).
     pub arena: u32,
 }
 
@@ -500,9 +503,14 @@ unsafe fn free_from_heap(info: &HeapInfo, heap_id: usize, memory: *mut c_void) -
 }
 
 /// Frees a payload using the logical ID stored in its private MemoryBlock.
+///
+/// # Safety
+///
+/// memory must be a live payload pointer previously returned by Heap_Alloc or
+/// Heap_AllocAtEnd and must not have been freed already.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
-pub extern "C" fn Heap_Free(memory: *mut c_void) {
+pub unsafe extern "C" fn Heap_Free(memory: *mut c_void) {
     if memory.is_null() {
         record_heap_error();
         return;
@@ -531,9 +539,14 @@ pub extern "C" fn Heap_Free(memory: *mut c_void) {
 }
 
 /// Frees a payload after verifying the supplied logical ID.
+///
+/// # Safety
+///
+/// memory must be a live payload pointer allocated from heap_id and must not
+/// have been freed already.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
-pub extern "C" fn Heap_FreeExplicit(heap_id: u32, memory: *mut c_void) {
+pub unsafe extern "C" fn Heap_FreeExplicit(heap_id: u32, memory: *mut c_void) {
     let state = lock_heap_info();
     let Some(info) = state.as_ref() else {
         record_heap_error();
@@ -623,9 +636,14 @@ pub unsafe extern "C" fn HeapExp_FndInitAllocator(
 }
 
 /// Shrinks an existing payload while preserving its returned pointer.
+///
+/// # Safety
+///
+/// memory must be a live payload pointer previously returned by a Platinum
+/// heap allocator. This function only supports shrinking or preserving size.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
-pub extern "C" fn Heap_Realloc(memory: *mut c_void, new_size: u32) {
+pub unsafe extern "C" fn Heap_Realloc(memory: *mut c_void, new_size: u32) {
     if memory.is_null() {
         record_heap_error();
         return;
