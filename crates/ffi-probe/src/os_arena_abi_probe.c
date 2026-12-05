@@ -50,6 +50,10 @@ static int32_t probe_platinum_early_system_sequence(void)
     if (!Arkeon_ConfigurePlatinumMainArena(0x02100000u, 0x023E0000u, 32u)) return -40;
     OS_InitArena();
     if (Arkeon_HostArenaIsInitialized() != 1) return -41;
+    /* OS_Init invokes OS_InitArenaEx later; SDK_4M keeps MainEx unavailable. */
+    OS_InitArenaEx();
+    if (OS_GetArenaLo(OS_ARENA_MAINEX) != NULL
+        || OS_GetArenaHi(OS_ARENA_MAINEX) != NULL) return -59;
 
     /* InitSystem -> InitHeapSystem: digest-derived preSize (worst case 256). */
     if (OS_AllocFromMainArenaLo(256u, 4u) == NULL) return -42;
@@ -225,6 +229,7 @@ static int32_t probe_platinum_heap_system_api(void)
     if (!Arkeon_ConfigurePlatinumMainArena(0x02100000u, 0x023E0000u, 32u)) return -90;
     OS_InitArena();
     if (Arkeon_HostArenaIsInitialized() != 1) return -91;
+    OS_InitArenaEx();
 
     Heap_InitSystem(root_templates, 4u, 128u, 256u);
     if (Arkeon_PlatinumHeapIsInitialized() != 1) return -92;
@@ -316,6 +321,10 @@ int32_t arkeon_os_arena_abi_probe(void)
     OS_InitArena();
     if (Arkeon_HostArenaIsInitialized() != 0) return -21;
     if (Arkeon_HostArenaInvalidCallCount() != 1u) return -22;
+    /* The MainEx enable switch must be set before OS_InitArena. */
+    OS_EnableMainExArena();
+    OS_DisableMainExArena();
+    OS_EnableMainExArena();
 
     if (!Arkeon_ConfigureHostArena(OS_ARENA_MAIN, 1024, 64)) return -1;
     if (!Arkeon_ConfigureHostArena(OS_ARENA_MAINEX, 512, 64)) return -2;
@@ -328,6 +337,12 @@ int32_t arkeon_os_arena_abi_probe(void)
 
     OS_InitArena();
     if (Arkeon_HostArenaIsInitialized() != 1) return -28;
+    if (OS_GetArenaHi(OS_ARENA_MAINEX) != NULL
+        || OS_GetArenaLo(OS_ARENA_MAINEX) != NULL) return -34;
+    OS_InitArenaEx();
+    if (OS_GetArenaHi(OS_ARENA_MAINEX) == NULL
+        || OS_GetArenaLo(OS_ARENA_MAINEX) == NULL) return -35;
+    OS_InitArenaEx(); /* The MainEx stage is idempotent. */
     OS_InitArena(); /* Initialization is idempotent. */
     main_lo = (uint8_t *)OS_GetArenaLo(OS_ARENA_MAIN);
     main_hi = (uint8_t *)OS_GetArenaHi(OS_ARENA_MAIN);
