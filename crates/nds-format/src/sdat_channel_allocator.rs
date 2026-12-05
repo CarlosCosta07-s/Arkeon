@@ -350,10 +350,7 @@ impl DsAudioChannelAllocator {
             .filter(|reservation| reservation.generation == handle.generation)
     }
 
-    fn reservation_mut(
-        &mut self,
-        handle: DsAudioChannelHandle,
-    ) -> Option<&mut ChannelReservation> {
+    fn reservation_mut(&mut self, handle: DsAudioChannelHandle) -> Option<&mut ChannelReservation> {
         self.channels
             .get_mut(usize::from(handle.channel))?
             .as_mut()
@@ -381,31 +378,57 @@ mod tests {
     fn pcm_uses_driver_channel_order_and_masks() {
         let mut allocator = DsAudioChannelAllocator::new();
         let channels: Vec<_> = (0..16)
-            .map(|owner| {
-                take_handle(allocator.allocate(request(owner, 20)).unwrap()).channel()
-            })
+            .map(|owner| take_handle(allocator.allocate(request(owner, 20)).unwrap()).channel())
             .collect();
-        assert_eq!(channels, [0, 2, 4, 5, 6, 7, 1, 3, 8, 9, 10, 11, 12, 13, 14, 15]);
+        assert_eq!(
+            channels,
+            [0, 2, 4, 5, 6, 7, 1, 3, 8, 9, 10, 11, 12, 13, 14, 15]
+        );
     }
 
     #[test]
     fn psg_and_noise_are_restricted_to_their_hardware_channels() {
         let mut allocator = DsAudioChannelAllocator::new();
         let psg: Vec<_> = (0..7)
-            .map(|owner| allocator.allocate_for_voice(
-                request(owner, 80), DsAudioChannelClass::Psg, -100, u16::MAX,
-            ).unwrap())
+            .map(|owner| {
+                allocator
+                    .allocate_for_voice(
+                        request(owner, 80),
+                        DsAudioChannelClass::Psg,
+                        -100,
+                        u16::MAX,
+                    )
+                    .unwrap()
+            })
             .collect();
-        assert_eq!(psg.iter().filter(|r| matches!(r, DsAudioChannelAllocation::Allocated(_))).count(), 6);
+        assert_eq!(
+            psg.iter()
+                .filter(|r| matches!(r, DsAudioChannelAllocation::Allocated(_)))
+                .count(),
+            6
+        );
         assert_eq!(allocator.occupied_mask() & !0x3F00, 0);
 
         allocator = DsAudioChannelAllocator::new();
         let noise: Vec<_> = (0..3)
-            .map(|owner| allocator.allocate_for_voice(
-                request(owner, 80), DsAudioChannelClass::Noise, -100, u16::MAX,
-            ).unwrap())
+            .map(|owner| {
+                allocator
+                    .allocate_for_voice(
+                        request(owner, 80),
+                        DsAudioChannelClass::Noise,
+                        -100,
+                        u16::MAX,
+                    )
+                    .unwrap()
+            })
             .collect();
-        assert_eq!(noise.iter().filter(|r| matches!(r, DsAudioChannelAllocation::Allocated(_))).count(), 2);
+        assert_eq!(
+            noise
+                .iter()
+                .filter(|r| matches!(r, DsAudioChannelAllocation::Allocated(_)))
+                .count(),
+            2
+        );
         assert_eq!(allocator.occupied_mask(), 0xC000);
     }
 
@@ -415,15 +438,28 @@ mod tests {
         let mut original = Vec::new();
         for owner in 0..16_u64 {
             let level = if owner == 5 { -700 } else { -100 };
-            original.push(take_handle(allocator.allocate_for_voice(
-                request(owner, 30), DsAudioChannelClass::Pcm, level, u16::MAX,
-            ).unwrap()));
+            original.push(take_handle(
+                allocator
+                    .allocate_for_voice(
+                        request(owner, 30),
+                        DsAudioChannelClass::Pcm,
+                        level,
+                        u16::MAX,
+                    )
+                    .unwrap(),
+            ));
         }
-        let result = allocator.allocate_for_voice(
-            request(100, 30), DsAudioChannelClass::Pcm, -10, u16::MAX,
-        ).unwrap();
-        let DsAudioChannelAllocation::Stolen { previous_owner_id, previous_handle, .. } = result
-        else { panic!("prioridade igual permite roubo"); };
+        let result = allocator
+            .allocate_for_voice(request(100, 30), DsAudioChannelClass::Pcm, -10, u16::MAX)
+            .unwrap();
+        let DsAudioChannelAllocation::Stolen {
+            previous_owner_id,
+            previous_handle,
+            ..
+        } = result
+        else {
+            panic!("prioridade igual permite roubo");
+        };
         assert_eq!(previous_owner_id, 5);
         assert_eq!(previous_handle, original[5]);
     }
@@ -447,7 +483,13 @@ mod tests {
         assert!(allocator.mark_releasing(handles[0]));
         assert_eq!(allocator.priority(handles[0]), Some(1));
         let result = allocator.allocate(request(99, 1)).unwrap();
-        assert!(matches!(result, DsAudioChannelAllocation::Stolen { previous_owner_id: 0, .. }));
+        assert!(matches!(
+            result,
+            DsAudioChannelAllocation::Stolen {
+                previous_owner_id: 0,
+                ..
+            }
+        ));
     }
 
     #[test]
