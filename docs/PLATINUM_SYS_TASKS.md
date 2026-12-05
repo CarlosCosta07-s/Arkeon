@@ -83,6 +83,27 @@ O caminho de desligamento `Arkeon_UnbindSysTaskManagers` também zera os quatro 
 
 A fixture C em `crates/ffi-probe` reproduz o prefixo de `System` e fixa seus offsets com `_Static_assert`; ela verifica rejeição de capacidade incorreta sem binding parcial, ligação dos quatro wrappers aos managers certos, execução dos callbacks e limpeza dos campos no unbind. A fixture é sintética e não inclui conteúdo do jogo.
 
+## Instalação host-owned em `System`
+
+Além do binding posterior à alocação original, a camada oferece
+`Arkeon_InstallPlatinumSystemTaskManagers`. Ela recebe quatro managers
+host-native já inicializados, valida as capacidades 160/32/32/4 e instala os
+ponteiros no prefixo C real de `System` antes de publicar os wrappers globais.
+Só aceita campos inicialmente vazios; em caso de falha, não deixa binding ou
+campos parcialmente preenchidos.
+
+`PlatinumTaskManagerArena::bind_to_system` expõe essa operação com um guard
+RAII que mantém o proprietário emprestado enquanto os wrappers estão ativos.
+Ao descartar o guard, `Arkeon_UnbindSysTaskManagers` limpa os quatro campos
+de `System`. Isso dá ao bootstrap host uma forma explícita de criar a sessão
+com ownership rastreável. O caminho do `InitSystem` original continua usando
+`Arkeon_BindPlatinumSystemTaskManagers` depois de preencher os campos por suas
+chamadas Nitro originais.
+
+O teste C/Rust agora cobre os dois caminhos: ligação de um `System` já
+preenchido e instalação host-owned em um `System` vazio, incluindo rejeição
+de segunda instalação e limpeza no unbind.
+
 ## Limites atuais
 
 A ABI validada é host-native. Ela não define um formato fixo de ponteiros ARM32 e não transforma ponteiros de host em endereços guest DS. Os probes CI validam as toolchains desktop e cross-compile Android arm64.

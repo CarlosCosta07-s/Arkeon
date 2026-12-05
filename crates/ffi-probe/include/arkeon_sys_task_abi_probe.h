@@ -52,6 +52,11 @@ typedef struct ArkeonSystemPrefix {
 } ArkeonSystemPrefix;
 
 int32_t Arkeon_BindPlatinumSystemTaskManagers(void *system);
+int32_t Arkeon_InstallPlatinumSystemTaskManagers(void *system,
+                                                 SysTaskManager *main,
+                                                 SysTaskManager *vblank,
+                                                 SysTaskManager *postVBlank,
+                                                 SysTaskManager *print);
 int32_t Arkeon_BindSysTaskManagers(SysTaskManager *main,
                                    SysTaskManager *vblank,
                                    SysTaskManager *postVBlank,

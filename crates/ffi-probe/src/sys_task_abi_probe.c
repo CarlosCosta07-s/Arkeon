@@ -225,6 +225,30 @@ cleanup:
             }
         }
     }
+    if (result == 0) {
+        ArkeonSystemPrefix installed = { 0 };
+        if (Arkeon_InstallPlatinumSystemTaskManagers(
+                &installed, managers[0], managers[1], managers[2], managers[3]) == 0) {
+            result = -39;
+        } else {
+            if (installed.mainTaskMgr != managers[0] ||
+                installed.vBlankTaskMgr != managers[1] ||
+                installed.postVBlankTaskMgr != managers[2] ||
+                installed.printTaskMgr != managers[3]) {
+                result = -40;
+            }
+            if (Arkeon_InstallPlatinumSystemTaskManagers(
+                    &installed, managers[0], managers[1], managers[2], managers[3]) != 0) {
+                result = -41;
+            }
+            Arkeon_UnbindSysTaskManagers();
+            if (installed.mainTaskMgr != NULL || installed.vBlankTaskMgr != NULL ||
+                installed.postVBlankTaskMgr != NULL || installed.printTaskMgr != NULL) {
+                result = -42;
+            }
+        }
+    }
+
     for (size_t i = 0; i < 4; i++) {
         free(blocks[i]);
     }

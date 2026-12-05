@@ -491,6 +491,83 @@ pub unsafe extern "C" fn Arkeon_BindSysTaskManagers(
     1
 }
 
+/// Instala quatro gerenciadores já inicializados nos campos de `System`
+/// e publica os wrappers globais numa única operação.
+///
+/// Esta é a ponte para um proprietário host que alocou os gerenciadores fora
+/// do `InitSystem` original. Para o caminho original de Platinum, que já
+/// escreve os quatro campos, use `Arkeon_BindPlatinumSystemTaskManagers`.
+///
+/// A função só aceita os quatro campos vazios. Se a validação ou o binding
+/// falhar, não deixa ponteiros parcialmente instalados em `System`.
+///
+/// # Safety
+///
+/// `system` deve apontar para um objeto `System` host-native válido,
+/// gravável, alinhado e mantido vivo até o unbind. Os quatro gerenciadores
+/// precisam ser objetos válidos e exclusivos desta sessão, com memória
+/// interna alocada e mantida viva até o desligamento. Nenhuma outra thread
+/// pode acessar ou alterar esses objetos durante a instalação.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_InstallPlatinumSystemTaskManagers(
+    system: *mut c_void,
+    main: *mut SysTaskManagerWire,
+    vblank: *mut SysTaskManagerWire,
+    post_vblank: *mut SysTaskManagerWire,
+    print: *mut SysTaskManagerWire,
+) -> i32 {
+    if system.is_null()
+        || !(system as usize).is_multiple_of(align_of::<PlatinumSystemTaskManagerPrefixWire>())
+    {
+        return 0;
+    }
+
+    let system = system.cast::<PlatinumSystemTaskManagerPrefixWire>();
+    let previous = unsafe {
+        [
+            ptr::addr_of!((*system).main_task_mgr).read(),
+            ptr::addr_of!((*system).vblank_task_mgr).read(),
+            ptr::addr_of!((*system).post_vblank_task_mgr).read(),
+            ptr::addr_of!((*system).print_task_mgr).read(),
+        ]
+    };
+    if previous.iter().any(|manager| !manager.is_null()) {
+        return 0;
+    }
+
+    let managers = [main, vblank, post_vblank, print];
+    let capacities = [160_u16, 32, 32, 4];
+    for (index, manager) in managers.iter().copied().enumerate() {
+        if !manager_matches_capacity(manager, capacities[index])
+            || managers[..index].contains(&manager)
+        {
+            return 0;
+        }
+    }
+
+    unsafe {
+        ptr::addr_of_mut!((*system).main_task_mgr).write(main);
+        ptr::addr_of_mut!((*system).vblank_task_mgr).write(vblank);
+        ptr::addr_of_mut!((*system).post_vblank_task_mgr).write(post_vblank);
+        ptr::addr_of_mut!((*system).print_task_mgr).write(print);
+    }
+
+    // SAFETY: the prefix and managers were validated above and the caller
+    // guarantees their lifetime and exclusive access through this call.
+    if unsafe { Arkeon_BindPlatinumSystemTaskManagers(system.cast()) } == 0 {
+        unsafe {
+            ptr::addr_of_mut!((*system).main_task_mgr).write(ptr::null_mut());
+            ptr::addr_of_mut!((*system).vblank_task_mgr).write(ptr::null_mut());
+            ptr::addr_of_mut!((*system).post_vblank_task_mgr).write(ptr::null_mut());
+            ptr::addr_of_mut!((*system).print_task_mgr).write(ptr::null_mut());
+        }
+        return 0;
+    }
+
+    1
+}
+
 /// Liga os wrappers globais aos quatro ponteiros já instalados em `gSystem`.
 ///
 /// O ponteiro recebido deve apontar para a estrutura `System` host-native de

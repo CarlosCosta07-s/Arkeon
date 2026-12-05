@@ -15,8 +15,9 @@ use crate::sys_task::{
     PLATINUM_VBLANK_TASK_CAPACITY,
 };
 use crate::sys_task_ffi::{
-    Arkeon_BindSysTaskManagers, Arkeon_UnbindSysTaskManagers, SysTaskManager_GetRequiredSize,
-    SysTaskManager_Init, SysTaskManagerWire,
+    Arkeon_BindSysTaskManagers, Arkeon_InstallPlatinumSystemTaskManagers,
+    Arkeon_UnbindSysTaskManagers, SysTaskManager_GetRequiredSize, SysTaskManager_Init,
+    SysTaskManagerWire,
 };
 
 /// Identifies one of Platinum's four global task managers.
@@ -54,6 +55,8 @@ pub enum PlatinumTaskManagerArenaError {
     InitializationFailed(PlatinumTaskManagerKind),
     /// Another set of global task managers is already bound.
     GlobalBindingAlreadyActive,
+    /// System already has manager pointers or rejected the session installation.
+    SystemBindingFailed,
 }
 
 impl Display for PlatinumTaskManagerArenaError {
@@ -68,6 +71,9 @@ impl Display for PlatinumTaskManagerArenaError {
             }
             Self::GlobalBindingAlreadyActive => {
                 formatter.write_str("os wrappers globais SysTask já estão vinculados")
+            }
+            Self::SystemBindingFailed => {
+                formatter.write_str("não foi possível instalar os SysTaskManagers em System")
             }
         }
     }
@@ -249,6 +255,36 @@ impl PlatinumTaskManagerArena {
         Ok(PlatinumTaskManagerBinding { _owner: self })
     }
 
+    /// Installs this arena's four managers into the original Platinum `System`
+    /// prefix and keeps the global wrappers bound for this owner's lifetime.
+    ///
+    /// The method is intended for a host-owned bootstrap path. When the
+    /// original C `InitSystem` has already populated the four fields, call
+    /// `Arkeon_BindPlatinumSystemTaskManagers` directly instead.
+    ///
+    /// # Safety
+    ///
+    /// `system` must point to a writable, correctly aligned host `System`
+    /// prefix matching the pinned Platinum ABI. Its four task-manager fields
+    /// must be null. The object must remain alive and exclusively accessible
+    /// until the returned guard is dropped. The caller must stop game tasks
+    /// and interrupt callbacks before dropping the guard.
+    pub unsafe fn bind_to_system(
+        &self,
+        system: *mut std::ffi::c_void,
+    ) -> Result<PlatinumTaskManagerBinding<'_>, PlatinumTaskManagerArenaError> {
+        let [main, vblank, post_vblank, print] = self.managers;
+        // SAFETY: the caller supplies the valid System prefix; manager memory
+        // is retained by self and the returned guard borrows self.
+        let bound = unsafe {
+            Arkeon_InstallPlatinumSystemTaskManagers(system, main, vblank, post_vblank, print)
+        };
+        if bound == 0 {
+            return Err(PlatinumTaskManagerArenaError::SystemBindingFailed);
+        }
+        Ok(PlatinumTaskManagerBinding { _owner: self })
+    }
+
     /// Releases the four blocks in reverse LIFO order after the caller has
     /// stopped task execution and unbound all global C wrappers.
     ///
@@ -370,6 +406,50 @@ mod tests {
 
         drop(binding);
         assert!(unsafe { SysTask_Start(Some(no_op_task), ptr::null_mut(), 3) }.is_null());
+
+        #[repr(C)]
+        struct TestSystemPrefix {
+            leading_callbacks_and_data: [*mut c_void; 6],
+            main: *mut crate::sys_task_ffi::SysTaskManagerWire,
+            vblank: *mut crate::sys_task_ffi::SysTaskManagerWire,
+            post_vblank: *mut crate::sys_task_ffi::SysTaskManagerWire,
+            print: *mut crate::sys_task_ffi::SysTaskManagerWire,
+        }
+
+        let mut system = TestSystemPrefix {
+            leading_callbacks_and_data: [ptr::null_mut(); 6],
+            main: ptr::null_mut(),
+            vblank: ptr::null_mut(),
+            post_vblank: ptr::null_mut(),
+            print: ptr::null_mut(),
+        };
+        let system_binding = unsafe {
+            managers.bind_to_system(std::ptr::from_mut(&mut system).cast())
+        }
+        .expect("instala os managers no prefixo System");
+        assert_eq!(system.main, managers.main());
+        assert_eq!(system.vblank, managers.vblank());
+        assert_eq!(system.post_vblank, managers.post_vblank());
+        assert_eq!(system.print, managers.print());
+
+        let system_task = unsafe { SysTask_Start(Some(no_op_task), ptr::null_mut(), 4) };
+        assert!(!system_task.is_null());
+        assert_eq!(unsafe { (*system_task).manager }, managers.main());
+        unsafe { crate::sys_task_ffi::SysTask_Done(system_task) };
+
+        assert!(matches!(
+            unsafe { managers.bind_to_system(std::ptr::from_mut(&mut system).cast()) },
+            Err(super::PlatinumTaskManagerArenaError::SystemBindingFailed)
+        ));
+        assert_eq!(system.main, managers.main());
+
+        drop(system_binding);
+        assert!(system.main.is_null());
+        assert!(system.vblank.is_null());
+        assert!(system.post_vblank.is_null());
+        assert!(system.print.is_null());
+        assert!(unsafe { SysTask_Start(Some(no_op_task), ptr::null_mut(), 3) }.is_null());
+
         unsafe { managers.release(&mut arenas) }.expect("libera depois de unbind");
     }
 
