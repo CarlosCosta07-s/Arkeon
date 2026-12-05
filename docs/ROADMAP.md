@@ -212,7 +212,8 @@ A referência Eidos continua sendo consultada por comportamento. A implementaç�
 - [x] Criar em Rust o modelo de estados/prioridades de threads, com launcher 16 e idle 32.
 - [x] Modelar criação em Sleeping, wakeup explícito, preempção por prioridade, sleep, yield, encerramento de thread de usuário e Disable/EnableScheduler aninhados.
 - [x] Adicionar testes unitários sintéticos para as transições e publicar os limites em \`docs/OS_THREAD_SCHEDULER.md\`.
-- [ ] Validar formatação, workspace tests e Clippy em Linux/Windows pela CI.
+- [x] Validar formatação, testes do workspace, SaveTable, ABI C/Rust, Clippy e ícone em Linux/Windows pela CI (run 2015).
+- [x] Cross-compilar runtime e crates de compatibilidade para Android arm64 pela CI (run 2015; compilação cruzada, não execução em dispositivo).
 - [ ] Implementar execução concorrente hospedeira e transferência efetiva do run token.
 - [ ] Ligar o loop idle ao Halt/VBlank e os waiters IRQ ao scheduler.
 - [ ] Exportar a ABI C Nitro de threads depois de comprovar os layouts e os contratos dos objetos.

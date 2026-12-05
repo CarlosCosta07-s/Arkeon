@@ -39,3 +39,15 @@ Este núcleo **não**:
 - declara \`OS_Init\` operacional.
 
 A integração real deve manter uma única thread do jogo executando por vez, entregar interrupções em pontos permitidos e acordar as threads corretas por prioridade. O próximo incremento será a camada de execução hospedeira/espera e seu teste concorrente; depois virá a ABI C. Só quando todas as dependências ARM9 de \`OS_Init\` estiverem satisfeitas será criada a exportação completa de \`OS_Init\`.
+
+## Validação CI da primeira fatia
+
+A revisão que contém o núcleo do scheduler foi validada no run 2015:
+
+- Linux: formatação, testes do workspace, SaveTable, ABI C/Rust, Clippy e SVG passaram.
+- Windows: os mesmos passos passaram.
+- Android arm64: compilação cruzada do runtime e das crates de compatibilidade passou.
+
+Execução: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47480864714
+
+Isso confirma compilação e testes automatizados nas configurações listadas; não significa que o scheduler esteja conectado ao loop de Platinum, nem que o jogo tenha sido executado em aparelho Android.
