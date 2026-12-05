@@ -7,7 +7,13 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use arkeon_cartridge::{SdatPlayerError, SdatSequencePlayer};
+use arkeon_cartridge::{
+    SdatAudioEngine, SdatAudioEngineError, SdatPlayerControlState, SdatPlayerError,
+    SdatPlayerMuteMode, SdatSequencePlayer,
+};
+use arkeon_ds_services::{
+    PlatinumAudioMuteMode, PlatinumAudioPlayerState, PlatinumAudioService,
+};
 
 /// Número máximo de frames processados por iteração do adaptador.
 pub const AUDIO_OUTPUT_MAX_CHUNK_FRAMES: usize = 256;
@@ -19,6 +25,8 @@ pub enum AudioOutputError {
     OddInterleavedSampleCount(usize),
     /// O player SDAT encontrou uma falha durante a renderização.
     Player(SdatPlayerError),
+    /// O runtime compartilhado encontrou uma falha de sequência/canais.
+    Engine(SdatAudioEngineError),
     /// O player informou mais frames do que o bloco solicitado.
     InvalidRenderedFrameCount {
         /// Frames solicitados ao player.
@@ -36,6 +44,7 @@ impl Display for AudioOutputError {
                 "buffer estéreo intercalado possui quantidade ímpar de samples: {samples}"
             ),
             Self::Player(error) => write!(formatter, "falha no player de áudio: {error}"),
+            Self::Engine(error) => write!(formatter, "falha no engine global de áudio: {error}"),
             Self::InvalidRenderedFrameCount {
                 requested,
                 rendered,
@@ -157,6 +166,145 @@ impl<'a> AudioOutputSession<'a> {
         }
 
         Ok(rendered_frames)
+    }
+}
+
+/// Sessão de saída que agrega várias sequências sobre o runtime global DS.
+///
+/// Diferentemente de AudioOutputSession, esta sessão impõe o limite global
+/// de 16 canais, arbitra roubos entre mixers e expõe os controles do serviço
+/// Platinum para as vozes já ativas.
+pub struct AudioEngineOutputSession<'a> {
+    engine: SdatAudioEngine<'a>,
+}
+
+impl<'a> AudioEngineOutputSession<'a> {
+    /// Cria uma sessão compartilhada vazia.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            engine: SdatAudioEngine::new(),
+        }
+    }
+
+    /// Registra um player já preparado e reserva suas trilhas automaticamente.
+    pub fn add_sequence(
+        &mut self,
+        sequence_id: u16,
+        player_no: u8,
+        player: SdatSequencePlayer<'a>,
+    ) -> Result<u64, AudioOutputError> {
+        self.engine
+            .add_sequence(sequence_id, player_no, player)
+            .map_err(AudioOutputError::Engine)
+    }
+
+    /// Aplica controles do driver Platinum às vozes reais do runtime.
+    pub fn set_player_controls(
+        &mut self,
+        player_no: u8,
+        state: PlatinumAudioPlayerState,
+    ) -> Result<(), AudioOutputError> {
+        let mute_mode = match state.mute_mode {
+            PlatinumAudioMuteMode::Off => SdatPlayerMuteMode::Off,
+            PlatinumAudioMuteMode::NoStop => SdatPlayerMuteMode::NoStop,
+            PlatinumAudioMuteMode::Release => SdatPlayerMuteMode::Release,
+            PlatinumAudioMuteMode::Stop => SdatPlayerMuteMode::Stop,
+        };
+        self.engine
+            .set_player_controls(
+                player_no,
+                SdatPlayerControlState {
+                    paused: state.paused,
+                    priority: state.priority,
+                    volume: state.volume,
+                    allocatable_channels: state.allocatable_channels,
+                    muted_tracks: state.muted_tracks,
+                    mute_mode,
+                },
+            )
+            .map_err(AudioOutputError::Engine)
+    }
+
+    /// Sincroniza o estado atual do PlatinumAudioService com os mixers ativos.
+    pub fn sync_player_controls(
+        &mut self,
+        service: &PlatinumAudioService,
+        player_no: u8,
+    ) -> Result<(), AudioOutputError> {
+        let state = service
+            .player_state(player_no)
+            .map_err(|error| AudioOutputError::Engine(SdatAudioEngineError::InvalidPlayerNumber(
+                if error == arkeon_ds_services::PlatinumAudioError::InvalidPlayerNumber {
+                    player_no
+                } else {
+                    u8::MAX
+                },
+            )))?;
+        self.set_player_controls(player_no, state)
+    }
+
+    /// Consulta quantas sequências estão registradas no engine.
+    #[must_use]
+    pub fn active_sequence_count(&self) -> usize {
+        self.engine.active_sequence_count()
+    }
+
+    /// Consulta a ocupação física global dos 16 canais.
+    #[must_use]
+    pub fn occupied_channel_count(&self) -> usize {
+        self.engine.occupied_channel_count()
+    }
+
+    /// Encerra uma instância identificada pelo owner exclusivo.
+    pub fn stop_sequence(&mut self, owner_id: u64) -> bool {
+        self.engine.stop_sequence(owner_id)
+    }
+
+    /// Renderiza PCM float estéreo normalizado sem alocação no callback.
+    pub fn render_f32(&mut self, output_stereo: &mut [f32]) -> Result<usize, AudioOutputError> {
+        if !output_stereo.len().is_multiple_of(2) {
+            return Err(AudioOutputError::OddInterleavedSampleCount(output_stereo.len()));
+        }
+        output_stereo.fill(0.0);
+        let mut scratch = [0.0_f64; AUDIO_OUTPUT_MAX_CHUNK_FRAMES * 2];
+        let requested_frames = output_stereo.len() / 2;
+        let mut rendered_frames = 0_usize;
+        while rendered_frames < requested_frames {
+            let chunk_frames =
+                (requested_frames - rendered_frames).min(AUDIO_OUTPUT_MAX_CHUNK_FRAMES);
+            let chunk_samples = chunk_frames * 2;
+            let rendered = self
+                .engine
+                .render(&mut scratch[..chunk_samples])
+                .map_err(AudioOutputError::Engine)?;
+            if rendered > chunk_frames {
+                return Err(AudioOutputError::InvalidRenderedFrameCount {
+                    requested: chunk_frames,
+                    rendered,
+                });
+            }
+            let rendered_samples = rendered * 2;
+            let output_start = rendered_frames * 2;
+            for (destination, source) in output_stereo
+                [output_start..output_start + rendered_samples]
+                .iter_mut()
+                .zip(scratch[..rendered_samples].iter().copied())
+            {
+                *destination = pcm16_to_normalized_f32(source);
+            }
+            rendered_frames += rendered;
+            if rendered < chunk_frames {
+                break;
+            }
+        }
+        Ok(rendered_frames)
+    }
+}
+
+impl Default for AudioEngineOutputSession<'_> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
