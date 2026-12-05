@@ -94,6 +94,18 @@ pub fn dispatch_host_irq(mask: IrqMask) -> IrqMask {
     dispatch_enabled_irq_bits(active_bits)
 }
 
+/// Returns the IF-style interrupt requests not yet taken by the OS dispatcher.
+#[must_use]
+pub fn pending_host_irq_requests() -> IrqMask {
+    IrqMask::new(HOST_PENDING_IRQ_REQUESTS.load(Ordering::Acquire))
+}
+
+/// Clears selected IF-style requests and returns the bits that were pending.
+pub fn clear_host_irq_requests(mask: IrqMask) -> IrqMask {
+    IrqMask::new(HOST_PENDING_IRQ_REQUESTS.fetch_and(!mask.bits(), Ordering::AcqRel))
+        .intersection(mask)
+}
+
 /// Latches an IF-style host interrupt request without running its handler.
 ///
 /// This is the hardware half of an event: the current halt/frame hook raises
@@ -508,11 +520,17 @@ mod tests {
 
         super::raise_host_irq_request(mask);
         assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 0);
-        assert_ne!(super::HOST_PENDING_IRQ_REQUESTS.load(Ordering::Acquire) & mask.bits(), 0);
+        assert_ne!(
+            super::HOST_PENDING_IRQ_REQUESTS.load(Ordering::Acquire) & mask.bits(),
+            0
+        );
 
         assert_eq!(super::dispatch_pending_host_irqs(), mask);
         assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 1);
-        assert_eq!(super::HOST_PENDING_IRQ_REQUESTS.load(Ordering::Acquire) & mask.bits(), 0);
+        assert_eq!(
+            super::HOST_PENDING_IRQ_REQUESTS.load(Ordering::Acquire) & mask.bits(),
+            0
+        );
 
         super::OS_SetIrqFunction(mask.bits(), None);
         super::OS_SetIrqMask(previous_ie);

@@ -201,23 +201,21 @@ mod tests {
     #[test]
     fn deferred_timer3_poll_latches_if_without_running_its_handler() {
         use super::{GlobalTimer3, Timer3Clock};
-        use crate::os_irq_ffi::{OS_IE_TIMER3, dispatch_pending_host_irqs, raise_host_irq_request};
+        use crate::os_irq_ffi::{OS_IE_TIMER3, clear_host_irq_requests, pending_host_irq_requests};
         use arkeon_ds_services::IrqMask;
 
         let mut timer = GlobalTimer3::default();
         assert_eq!(timer.request_irq_at(0), Err(crate::timer3::Timer3ClockError::NotStarted));
         timer.start();
-        let before = timer.clock.timestamp().unwrap();
+        let timer3 = IrqMask::new(OS_IE_TIMER3);
+        let _ = clear_host_irq_requests(timer3);
         let overflow_nanos = Timer3Clock::ticks_to_milliseconds(65_536)
             .saturating_mul(1_000_000)
             .saturating_add(2_000_000);
-        let _ = timer.request_irq_at(overflow_nanos);
+        assert!(timer.request_irq_at(overflow_nanos).unwrap());
         assert!(timer.overflow_tracker.is_pending());
-        // A request can be pending before an IE-enabled dispatcher chooses to take it.
-        raise_host_irq_request(IrqMask::new(OS_IE_TIMER3));
-        assert!(timer.overflow_tracker.is_pending());
-        assert_eq!(timer.clock.timestamp(), Some(before.max(0)));
-        let _ = dispatch_pending_host_irqs();
+        assert!(pending_host_irq_requests().intersects(timer3));
+        clear_host_irq_requests(timer3);
     }
 
     #[test]

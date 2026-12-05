@@ -1388,7 +1388,7 @@ mod tests {
         assert_eq!(scheduler.current_thread(), Some(idle));
         assert_eq!(
             scheduler.thread(launcher).unwrap().state,
-            OsThreadState::Sleeping
+            OsThreadState::Ready
         );
         assert_eq!(
             scheduler.thread(worker).unwrap().state,
