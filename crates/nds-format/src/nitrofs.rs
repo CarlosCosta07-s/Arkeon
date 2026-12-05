@@ -1404,6 +1404,23 @@ mod tests {
     }
 
     #[test]
+    fn reconstructs_platinum_sdk_ts_main_arena_from_cartridge_metadata() {
+        let mut fs = NitroFs::open(Cursor::new(synthetic_arm9_footprint_rom()))
+            .expect("cartucho com módulo ARM9 sintético válido");
+        let layout = fs
+            .measure_platinum_main_arena(0x1000)
+            .expect("layout Platinum SDK_TS");
+
+        assert_eq!(layout.linker_low(), 0x0200_20A0);
+        assert_eq!(layout.arena_high(), 0x023E_0000);
+        assert_eq!(layout.capacity(), 0x023E_0000 - 0x0200_20A0);
+        assert_eq!(
+            layout.footprint().highest_occupied_address(),
+            Some(0x0200_20A0)
+        );
+    }
+
+    #[test]
     fn enforces_arm9_image_size_limit_before_allocating_program_bytes() {
         let mut fs = NitroFs::open(Cursor::new(synthetic_arm9_footprint_rom()))
             .expect("cartucho com módulo ARM9 sintético válido");
