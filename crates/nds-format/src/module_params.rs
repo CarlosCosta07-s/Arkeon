@@ -780,17 +780,25 @@ impl NdsArm9MemoryFootprint {
                 end: self.memory_window.end,
             });
         }
-        if self.highest_occupied_address.is_none() {
+        let Some(highest) = self.highest_occupied_address else {
             return Err(NdsArm9MemoryFootprintError::NoMeasuredResidentRanges);
-        }
+        };
         let Some(minimum) = self.candidate_arena_low else {
             return Err(
                 NdsArm9MemoryFootprintError::NoArenaCapacityAfterResidentFootprint {
-                    highest: self.highest_occupied_address.expect("checked above"),
+                    highest,
                     window_end: self.memory_window.end,
                 },
             );
         };
+        if minimum >= self.memory_window.end {
+            return Err(
+                NdsArm9MemoryFootprintError::NoArenaCapacityAfterResidentFootprint {
+                    highest,
+                    window_end: self.memory_window.end,
+                },
+            );
+        }
         if low < minimum {
             return Err(
                 NdsArm9MemoryFootprintError::LinkerArenaLowBelowResidentFootprint { low, minimum },
@@ -1190,6 +1198,35 @@ mod tests {
         assert!(matches!(
             footprint.validate_linker_arena_low(LOAD_ADDRESS + 0x8000),
             Err(NdsArm9MemoryFootprintError::LinkerArenaLowOutsideWindow { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_linker_low_when_resident_image_consumes_the_entire_window() {
+        use super::{NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError};
+        use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
+
+        let image = make_module_image(0);
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
+        let mut overlay_bytes = [0_u8; NDS_OVERLAY_ENTRY_SIZE];
+        overlay_bytes[0..4].copy_from_slice(&9_u32.to_le_bytes());
+        overlay_bytes[4..8].copy_from_slice(&(LOAD_ADDRESS + 0x7F00).to_le_bytes());
+        overlay_bytes[8..12].copy_from_slice(&0x80_u32.to_le_bytes());
+        overlay_bytes[12..16].copy_from_slice(&0x80_u32.to_le_bytes());
+        let overlays = NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, 1)
+            .expect("overlay ARM9 válido");
+        let window = LOAD_ADDRESS..(LOAD_ADDRESS + 0x8000);
+        let footprint =
+            NdsArm9MemoryFootprint::measure(&params, &overlays, window.clone())
+                .expect("footprint ARM9");
+        
+        assert_eq!(footprint.highest_occupied_address(), Some(window.end));
+        assert_eq!(footprint.candidate_arena_low(), Some(window.end));
+        assert!(matches!(
+            footprint.validate_linker_arena_low(window.end - 0x20),
+            Err(NdsArm9MemoryFootprintError::NoArenaCapacityAfterResidentFootprint {
+                ..
+            })
         ));
     }
 
