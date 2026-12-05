@@ -126,6 +126,12 @@ pub struct PcmAdsrEnvelope {
 }
 
 impl PcmAdsrEnvelope {
+    /// Nível linear instantâneo da envelope (0..=1).
+    #[must_use]
+    pub const fn current_level(&self) -> f64 {
+        self.current_level
+    }
+
     /// Cria uma envelope no início da fase de ataque.
     #[must_use]
     pub const fn new(config: PcmAdsrConfig) -> Self {
