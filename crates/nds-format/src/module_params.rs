@@ -544,6 +544,13 @@ pub enum NdsArm9MemoryFootprintError {
     },
     /// No resident ARM9 address was measured, so a safe arena low cannot be validated.
     NoMeasuredResidentRanges,
+    /// The resident image reaches the end of the selected window; no arena capacity remains.
+    NoArenaCapacityAfterResidentFootprint {
+        /// Highest exclusive address occupied by measured resident data.
+        highest: u32,
+        /// Exclusive end of the selected memory window.
+        window_end: u32,
+    },
     /// The supplied low boundary leaves no usable bytes in the measured window.
     LinkerArenaLowOutsideWindow {
         /// Low boundary supplied by the loader/linker.
@@ -589,6 +596,13 @@ impl Display for NdsArm9MemoryFootprintError {
             Self::NoMeasuredResidentRanges => {
                 formatter.write_str("nenhuma faixa residente ARM9 foi medida para validar a arena")
             }
+            Self::NoArenaCapacityAfterResidentFootprint {
+                highest,
+                window_end,
+            } => write!(
+                formatter,
+                "faixas residentes ARM9 chegam a {highest:#010X}; a janela termina em {window_end:#010X} e não resta capacidade para a arena"
+            ),
             Self::LinkerArenaLowOutsideWindow { low, start, end } => write!(
                 formatter,
                 "SDK_MAIN_ARENA_LO {low:#010X} não deixa capacidade útil na janela {start:#010X}..{end:#010X}"
@@ -766,8 +780,16 @@ impl NdsArm9MemoryFootprint {
                 end: self.memory_window.end,
             });
         }
-        let Some(minimum) = self.candidate_arena_low else {
+        if self.highest_occupied_address.is_none() {
             return Err(NdsArm9MemoryFootprintError::NoMeasuredResidentRanges);
+        }
+        let Some(minimum) = self.candidate_arena_low else {
+            return Err(
+                NdsArm9MemoryFootprintError::NoArenaCapacityAfterResidentFootprint {
+                    highest: self.highest_occupied_address.expect("checked above"),
+                    window_end: self.memory_window.end,
+                },
+            );
         };
         if low < minimum {
             return Err(
