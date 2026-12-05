@@ -159,7 +159,7 @@ impl Error for OsThreadSchedulerError {}
 ///
 /// O modelo representa uma thread corrente e filas por prioridade. Ainda não
 /// executa código de threads nem faz handoff de contexto entre threads do host.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct OsThreadScheduler {
     next_thread_id: u64,
     threads: BTreeMap<OsThreadId, ThreadRecord>,
