@@ -20,6 +20,7 @@ pub mod platinum_heap_profile;
 pub mod platinum_heap_runtime;
 pub mod platinum_heap_table;
 pub mod rtc;
+pub mod sys_task;
 
 pub use exp_heap::{
     DEFAULT_EXP_HEAP_ALIGNMENT, DEFAULT_EXP_HEAP_GROUP_ID, ExpHeapAllocation, ExpHeapError,
@@ -27,6 +28,13 @@ pub use exp_heap::{
 };
 
 pub use irq::{IrqMask, IrqWaitError, IrqWaitQueue};
+
+pub use sys_task::{
+    PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY,
+    PLATINUM_PRINT_TASK_CAPACITY, PLATINUM_VBLANK_TASK_CAPACITY, PlatinumTaskManagers,
+    SysTaskCallback, SysTaskExecutionReport, SysTaskId, SysTaskManager, SysTaskManagerError,
+    SysTaskSnapshot, SysTaskState,
+};
 
 pub use rtc::{
     HostRtcClock, RTC_MAX_UTC_OFFSET_MINUTES, RTC_MAX_YEAR, RTC_MIN_YEAR, RtcDateTime, RtcError,
