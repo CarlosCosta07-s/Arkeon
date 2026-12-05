@@ -254,6 +254,34 @@ impl<'a> AudioEngineOutputSession<'a> {
         self.set_player_controls(player_no, state)
     }
 
+    /// Atualiza o serviço Platinum e aplica os mesmos controles aos mixers.
+    ///
+    /// O estado é validado pelo serviço antes de ser sincronizado no engine;
+    /// assim, futuras chamadas do jogo e as vozes host observam o mesmo player.
+    pub fn update_player_controls(
+        &mut self,
+        service: &mut PlatinumAudioService,
+        player_no: u8,
+        state: PlatinumAudioPlayerState,
+    ) -> Result<(), AudioOutputError> {
+        service
+            .set_player_paused(player_no, state.paused)
+            .map_err(AudioOutputError::Service)?;
+        service
+            .set_player_priority(player_no, state.priority)
+            .map_err(AudioOutputError::Service)?;
+        service
+            .set_player_volume(player_no, state.volume)
+            .map_err(AudioOutputError::Service)?;
+        service
+            .set_player_allocatable_channels(player_no, state.allocatable_channels)
+            .map_err(AudioOutputError::Service)?;
+        service
+            .set_player_mute(player_no, state.muted_tracks, state.mute_mode)
+            .map_err(AudioOutputError::Service)?;
+        self.sync_player_controls(service, player_no)
+    }
+
     /// Consulta o estado efetivo de controles aplicado ao player.
     #[must_use]
     pub fn player_controls(&self, player_no: u8) -> Option<SdatPlayerControlState> {
