@@ -570,6 +570,13 @@ pub enum NdsArm9MemoryFootprintError {
         /// Exclusive end of the measured memory window.
         end: u32,
     },
+    /// A measured footprint does not use the supported Platinum SDK_4M/SDK_TS window.
+    UnexpectedMemoryWindow {
+        /// Start-inclusive address of the measured memory window.
+        start: u32,
+        /// Exclusive end address of the measured memory window.
+        end: u32,
+    },
 }
 impl Display for NdsArm9MemoryFootprintError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
@@ -617,6 +624,10 @@ impl Display for NdsArm9MemoryFootprintError {
                 formatter,
                 "SDK_MAIN_ARENA_LO {low:#010X} não deixa capacidade útil na janela {start:#010X}..{end:#010X}"
             ),
+            Self::UnexpectedMemoryWindow { start, end } => write!(
+                formatter,
+                "footprint ARM9 usa janela {start:#010X}..{end:#010X}, diferente do perfil Platinum SDK_4M/SDK_TS"
+            ),
         }
     }
 }
@@ -650,6 +661,22 @@ impl PlatinumSdkTsMainArenaLayout {
             overlays,
             PLATINUM_SDK_TS_MAIN_RAM_START..PLATINUM_SDK_TS_MAIN_RAM_END,
         )?;
+        Self::from_footprint(footprint)
+    }
+
+    /// Builds the Platinum layout from a footprint measured over the exact SDK window.
+    pub fn from_footprint(
+        footprint: NdsArm9MemoryFootprint,
+    ) -> Result<Self, NdsArm9MemoryFootprintError> {
+        let window = footprint.memory_window();
+        if window.start != PLATINUM_SDK_TS_MAIN_RAM_START
+            || window.end != PLATINUM_SDK_TS_MAIN_RAM_END
+        {
+            return Err(NdsArm9MemoryFootprintError::UnexpectedMemoryWindow {
+                start: window.start,
+                end: window.end,
+            });
+        }
 
         let Some(highest) = footprint.highest_occupied_address() else {
             return Err(NdsArm9MemoryFootprintError::NoMeasuredResidentRanges);
@@ -1305,6 +1332,29 @@ mod tests {
                 .iter()
                 .all(|range| range.range.end <= PLATINUM_SDK_TS_MAIN_RAM_END)
         );
+    }
+
+    #[test]
+    fn rejects_footprints_measured_for_a_different_memory_profile() {
+        use super::{
+            NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, PlatinumSdkTsMainArenaLayout,
+        };
+        use crate::overlay::{NdsOverlayTable, OverlayProcessor};
+
+        let image = make_module_image(0);
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
+        let overlays = NdsOverlayTable::empty(OverlayProcessor::Arm9);
+        let footprint =
+            NdsArm9MemoryFootprint::measure(&params, &overlays, 0x0200_0000..0x0238_0000)
+                .unwrap();
+
+        assert!(matches!(
+            PlatinumSdkTsMainArenaLayout::from_footprint(footprint),
+            Err(NdsArm9MemoryFootprintError::UnexpectedMemoryWindow {
+                start: 0x0200_0000,
+                end: 0x0238_0000,
+            })
+        ));
     }
 
     #[test]
