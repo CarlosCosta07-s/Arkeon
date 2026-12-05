@@ -264,10 +264,10 @@ impl SseqFrameTimeline {
             .map_or(u64::MAX, |next| next.start_tick.saturating_sub(1));
         while low < high {
             let midpoint = low + (high - low) / 2 + 1;
-            if frame_at_tick(&self.segments, midpoint, self.output_sample_rate)? <= frame {
-                low = midpoint;
-            } else {
-                high = midpoint - 1;
+            match frame_at_tick(&self.segments, midpoint, self.output_sample_rate) {
+                Ok(midpoint_frame) if midpoint_frame <= frame => low = midpoint,
+                Ok(_) | Err(SseqFrameError::FrameOverflow) => high = midpoint - 1,
+                Err(error) => return Err(error),
             }
         }
         Ok(low)
