@@ -293,3 +293,25 @@ Para Platinum, a revisão `pret/pokeplatinum` `79f40c44924565dc1e88a498db9728f63
 ### Próximo bloqueio real
 
 Os quatro managers ainda não estão atribuídos aos campos `gSystem.mainTaskMgr`, `vBlankTaskMgr`, `postVBlankTaskMgr` e `printTaskMgr`, nem os callsites originais de `NitroMain`/`VBlankIntr` foram ativados. Antes disso, falta a fronteira C de alocação da arena que executa o contrato de `OS_AllocFromMainArenaLo`, além do encadeamento completo de `InitSystem`/IRQ/OS_Init. O port ainda não declara primeiro boot visual nem janela de jogo.
+
+
+## 14. ABI C de arenas Main/MainEx e validação (05/12/2026)
+
+A revisão Eidos consultada é `47f24e5d8721e3535ac6a2d9cfd2170c1d457341`. A documentação NitroSDK confirma que `OS_InitArena` inicializa limites e que os allocators reservam regiões low/high; Eidos oferece uma adaptação host com backings estáveis e verificação dos limites. O Arkeon implementa agora uma fronteira C própria em `os_arena_ffi.rs`.
+
+### Estado implementado
+
+- Configuração host de backing antes do boot por `Arkeon_ConfigureHostArena`.
+- `OS_InitArena` one-shot, que exige Main e aceita MainEx opcional.
+- `OS_GetArenaLo/Hi`, `OS_SetArenaLo/Hi`, `OS_AllocFromArenaLo/Hi` e wrappers Main/MainEx.
+- Ponteiros nativos estáveis provenientes do `OsArenaManager`, não truncados em campos guest de 32 bits.
+- Validação de alinhamento/limites/falta de espaço, e rollback LIFO quando o limite é reposicionado para trás.
+- Fixture C/Rust em `crates/ffi-probe` que testa os símbolos e os cursores reais.
+
+### CI 2075
+
+[GitHub Actions run 2075](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47542295124) passou em Linux e Windows (formatação, workspace tests, SaveTable, C/Rust ABI, Clippy e ícone) e cross-compilou runtime e ABI para Android arm64.
+
+### Limitações
+
+A camada aceita somente Main e MainEx, não as nove arenas Nitro. Ela não grava a tabela compartilhada OSiArenaInfo em memória guest e não calcula por conta própria os limites iniciais: o futuro launcher precisa fornecer a capacidade derivada do layout de Platinum antes de chamar o boot. `OS_InitArena` ainda não está integrado a `OS_Init`; consequentemente, `InitSystem`, `NitroMain` e as reservas reais dos quatro managers ainda não foram executadas pela cadeia original. Nenhum boot visual é declarado.

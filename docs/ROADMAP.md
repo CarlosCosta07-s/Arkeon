@@ -266,7 +266,7 @@ Resultado da subetapa 1.5: CI run 2025 passou em Linux, Windows e Android arm64 
 
 ### Subetapa 1.6 — Idle/Halt pump, eventos e task managers de Platinum (05/12/2026)
 
-Referência Eidos reconsultada: HEAD `f24aabffc38dd254894c0b0685ad17bbb1b7d467`, documentos `docs/boot.md` e `docs/runtime.md`, além de `sdk/os_interrupt.c`, `sdk/os_thread.c` e `demo/eidos_boot.c`. Para os contratos específicos de Platinum, a autoridade é a revisão fixada `pret/pokeplatinum` `79f40c44924565dc1e88a498db9728f633dabe01`.
+Referência Eidos reconsultada: HEAD `47f24e5d8721e3535ac6a2d9cfd2170c1d457341`, documentos `docs/boot.md` e `docs/runtime.md`, além de `sdk/os_interrupt.c`, `sdk/os_thread.c` e `demo/eidos_boot.c`. Para os contratos específicos de Platinum, a autoridade é a revisão fixada `pret/pokeplatinum` `79f40c44924565dc1e88a498db9728f633dabe01`.
 
 - [x] Criar uma thread host dedicada à identidade Nitro Idle, acionada somente quando recebe o run token.
 - [x] Permitir que o Idle acorde waiters com handoff adiado, devolvendo o token ao jogo ao fim do halt hook.
@@ -278,9 +278,14 @@ Referência Eidos reconsultada: HEAD `f24aabffc38dd254894c0b0685ad17bbb1b7d467`,
 - [x] Validar a ABI C/Rust de `SysTask`/manager com fixture C, comportamento e layout nas toolchains desktop e Android arm64 (cross-compile).
 - [x] Reservar/inicializar os quatro managers na arena Main, em ordem Main/VBlank/PostVBlank/Print, com capacidades 160/32/32/4 e rollback em falha.
 - [x] Adicionar binding guard para wrappers globais e validar AddTask através de `SysTask_Start`; o binding único é removido ao descartar o guard.
-- [x] Validar formatação, workspace tests, SaveTable, ABI C/Rust, Clippy e ícone em Linux/Windows; cross-compile Android arm64 (CI run 2069).
+- [x] Implementar ABI C host-native de arenas Main/MainEx: configuração de backing, OS_InitArena one-shot, OS_Get/SetArenaLo/Hi e OS_AllocFromArenaLo/Hi com wrappers Main/MainEx.
+- [x] Adicionar fixture C/Rust para limites, alinhamento low/high, recuo de cursor, arena indisponível e falha por falta de espaço.
+- [x] Validar formatação, workspace tests, SaveTable, ABI C/Rust, Clippy e ícone em Linux/Windows; cross-compile Android arm64 (CI run 2075).
 - [ ] Ligar os ponteiros dos managers aos campos `gSystem.*TaskMgr` e executar cada manager nos callsites originais de `NitroMain`, `VBlankIntr` e `DummyVBlankIntr`.
-- [ ] Definir e validar layouts/ponteiros de `OSThread` e `OSThreadQueue` para os hosts suportados e completar `OS_AllocFromMainArenaLo`/dispatcher C.
+- [ ] Derivar o tamanho/base do backing Main do layout de memória de Platinum e configurar `Arkeon_ConfigureHostArena` no launcher antes de `NitroMain`.
+- [ ] Integrar `OS_InitArena` ao `OS_Init` real; atualmente o serviço de arena é configurável e independente, e não inicializa sozinho a partir de endereços do linker.
+- [ ] Completar os IDs de arena que Platinum realmente usar além de Main/MainEx e validar os serviços de heap/arena adicionais.
+- [ ] Definir e validar layouts/ponteiros de `OSThread` e `OSThreadQueue` para os hosts suportados e completar o dispatcher C.
 - [ ] Conectar `OS_Halt`, o dispatcher físico/lógico, DISPSTAT/IF/IE/IME, periféricos e o bootstrap real ao fluxo original de Platinum.
 - [ ] Executar `NitroMain` com dados de jogo fornecidos localmente e comprovar o primeiro boot visual reproduzível antes de declarar `OS_Init` completo.
 
@@ -296,3 +301,14 @@ A CI 2069 passou integralmente: [GitHub Actions run 2069](https://github.com/Car
 - Os testes incluem alocação de quatro managers na arena Main, verificação de capacidade e liberação LIFO, rollback em arena pequena, binding global com exclusão de binding duplicado e rejeição de `SysTask_Start` após unbind.
 
 Essa validação não liga os managers a `gSystem` nem executa os callsites originais de Platinum. A próxima integração precisa ser feita dentro do caminho `InitSystem`/dispatcher, não por um segundo loop de tarefas.
+
+
+### Validação da ABI C de arenas Main/MainEx (05/12/2026)
+
+A CI 2075 passou integralmente: [GitHub Actions run 2075](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47542295124).
+
+- Linux e Windows: formatação, testes do workspace, SaveTable, ABI C/Rust, Clippy e verificação do SVG passaram.
+- Android arm64: runtime e crates de compatibilidade/ABI passaram pela compilação cruzada; não houve execução em aparelho.
+- A fixture C chama a implementação Rust e valida configuração anterior a `OS_InitArena`, limites, alocação low/high, arredondamento de alinhamento, reposicionamento/recuo dos limites, rejeição de espaço insuficiente e reset controlado.
+
+A implementação cobre somente os IDs ARM9 Main (0) e MainEx (2). O tamanho do backing Main ainda deve vir do layout de memória específico de Platinum e ser configurado pelo launcher. Isso não equivale ao `OS_InitArena` completo de nove arenas nem à integração dentro de `OS_Init`.
