@@ -147,6 +147,25 @@ impl DsAudioChannelAllocator {
             .map(|reservation| reservation.priority)
     }
 
+    /// Atualiza a prioridade de uma reserva ainda válida.
+    ///
+    /// Isso permite refletir alterações de prioridade emitidas durante a
+    /// execução de uma trilha sem liberar e readquirir o canal. Handles
+    /// obsoletos nunca alteram a prioridade de uma voz substituta.
+    pub fn update_priority(&mut self, handle: DsAudioChannelHandle, priority: u8) -> bool {
+        let Some(slot) = self.channels.get_mut(usize::from(handle.channel)) else {
+            return false;
+        };
+        let Some(reservation) = slot.as_mut() else {
+            return false;
+        };
+        if reservation.generation != handle.generation {
+            return false;
+        }
+        reservation.priority = priority;
+        true
+    }
+
     /// Reserva um canal ou substitui uma voz de prioridade estritamente menor.
     ///
     /// A busca por canal livre é feita em ordem crescente. Quando todos estão
@@ -346,6 +365,30 @@ mod tests {
         assert_eq!(allocator.owner(replacement), Some(50));
         assert!(allocator.release(replacement));
         assert_eq!(allocator.owner(replacement), None);
+    }
+
+    #[test]
+    fn updates_priority_without_changing_handle_or_owner() {
+        let mut allocator = DsAudioChannelAllocator::new();
+        let handle = handle(allocator.allocate(request(17, 5)).unwrap());
+
+        assert!(allocator.update_priority(handle, 80));
+        assert_eq!(allocator.priority(handle), Some(80));
+        assert_eq!(allocator.owner(handle), Some(17));
+        assert_eq!(allocator.occupied_count(), 1);
+    }
+
+    #[test]
+    fn stale_handle_cannot_change_replacement_priority() {
+        let mut allocator = DsAudioChannelAllocator::new();
+        let old = handle(allocator.allocate(request(1, 1)).unwrap());
+        for owner in 2..=DS_AUDIO_CHANNEL_COUNT as u64 {
+            allocator.allocate(request(owner, 10)).unwrap();
+        }
+        let replacement = handle(allocator.allocate(request(50, 2)).unwrap());
+
+        assert!(!allocator.update_priority(old, 255));
+        assert_eq!(allocator.priority(replacement), Some(2));
     }
 
     #[test]
