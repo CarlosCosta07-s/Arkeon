@@ -17,13 +17,14 @@ use arkeon_cartridge::{
     decompress_nintendo_rle,
 };
 use arkeon_engine::cartridge_install::install_platinum_data;
-use arkeon_engine::{EngineLifecycle, EnginePhase};
+use arkeon_engine::{EngineLifecycle, EnginePhase, prepare_platinum_main_arena};
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 enum DiagnosticAction {
     Summary,
+    PrepareMainArena,
     ListFiles,
     ExtractData(PathBuf),
     InspectNarc(String),
@@ -70,6 +71,13 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
     let Some(command) = arguments.next() else {
         return Ok(DiagnosticAction::Summary);
     };
+
+    if command.to_str() == Some("--prepare-main-arena") {
+        if arguments.next().is_some() {
+            return Err("--prepare-main-arena não aceita argumentos adicionais.".to_owned());
+        }
+        return Ok(DiagnosticAction::PrepareMainArena);
+    }
 
     if command.to_str() == Some("--list-files") {
         if arguments.next().is_some() {
@@ -152,6 +160,7 @@ fn print_usage(program: &str) {
     println!("Arkeon — diagnóstico inicial de cartucho");
     println!("Uso:");
     println!("  {program} <arquivo.nds>");
+    println!("  {program} <arquivo.nds> --prepare-main-arena");
     println!("  {program} <arquivo.nds> --list-files");
     println!("  {program} <arquivo.nds> --extract-data <cache-root>");
     println!("  {program} <arquivo.nds> --inspect-narc <caminho-interno>");
@@ -276,6 +285,31 @@ fn inspect_cartridge(
 
     match action {
         DiagnosticAction::Summary => {}
+        DiagnosticAction::PrepareMainArena => {
+            let preparation = prepare_platinum_main_arena(
+                &mut filesystem,
+                MAX_NITRO_DECOMPRESSED_OUTPUT,
+                32,
+            )?;
+            let layout = preparation.layout();
+            println!();
+            println!("Perfil de Main Arena: NitroSDK SDK_4M + SDK_TS");
+            println!("SDK_MAIN_ARENA_LO: {:#010X}", layout.linker_low());
+            println!("Main Arena high (exclusivo): {:#010X}", layout.arena_high());
+            println!("Capacidade do backing host: {} bytes", layout.capacity());
+            println!(
+                "Bytes mínimos conhecidos de InitSystem (preSize máximo): {}",
+                preparation.minimum_known_boot_bytes()
+            );
+            println!(
+                "Alinhamento físico do backing host: {} bytes",
+                preparation.host_base_alignment()
+            );
+            println!(
+                "Backing Main configurado e verificado: sim (ainda não inicializado por OS_InitArena)"
+            );
+            println!("OS_Init / InitSystem / NitroMain não foram executados.");
+        }
         DiagnosticAction::ListFiles => {
             println!();
             println!("Arquivos nomeados no NitroFS:");
@@ -367,7 +401,7 @@ fn inspect_cartridge(
     println!();
     println!("NitroFS validado. Os arquivos permanecem no cartucho e são lidos sob demanda.");
     println!(
-        "A integração do código descompilado, o renderer e os serviços DS ainda não estão conectados."
+        "A execução do código descompilado, o renderer e a sequência completa de serviços DS ainda não estão conectados."
     );
 
     Ok(())
