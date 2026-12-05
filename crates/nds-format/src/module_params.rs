@@ -771,10 +771,7 @@ impl NdsArm9MemoryFootprint {
         };
         if low < minimum {
             return Err(
-                NdsArm9MemoryFootprintError::LinkerArenaLowBelowResidentFootprint {
-                    low,
-                    minimum,
-                },
+                NdsArm9MemoryFootprintError::LinkerArenaLowBelowResidentFootprint { low, minimum },
             );
         }
         Ok(())
@@ -1135,12 +1132,9 @@ mod tests {
         );
     }
 
-
     #[test]
     fn validates_linker_low_against_measured_resident_footprint() {
-        use super::{
-            NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError,
-        };
+        use super::{NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError};
         use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
 
         let image = make_module_image(0);
@@ -1169,15 +1163,11 @@ mod tests {
         ));
         assert!(matches!(
             footprint.validate_linker_arena_low(LOAD_ADDRESS + 0x4000),
-            Err(NdsArm9MemoryFootprintError::LinkerArenaLowBelowResidentFootprint {
-                ..
-            })
+            Err(NdsArm9MemoryFootprintError::LinkerArenaLowBelowResidentFootprint { .. })
         ));
         assert!(matches!(
             footprint.validate_linker_arena_low(LOAD_ADDRESS + 0x8000),
-            Err(NdsArm9MemoryFootprintError::LinkerArenaLowOutsideWindow {
-                ..
-            })
+            Err(NdsArm9MemoryFootprintError::LinkerArenaLowOutsideWindow { .. })
         ));
     }
 
