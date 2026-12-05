@@ -106,43 +106,68 @@ impl<'a> SdatGroupResource<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SdatGroupError {
     /// A tabela INFO GROUP ou o índice solicitado não existe.
-    MissingGroup { group_index: usize },
+    MissingGroup {
+        /// Índice do grupo INFO solicitado.
+        group_index: usize,
+    },
     /// Um membro usa um tipo GROUP ainda não mapeado pelo leitor.
     UnsupportedMemberType {
+        /// Índice do grupo INFO.
         group_index: usize,
+        /// Posição do membro dentro do grupo.
         member_index: usize,
+        /// Valor bruto do tipo GROUP não reconhecido.
         group_type: u32,
     },
     /// A entrada INFO referenciada pelo membro não existe ou está vazia.
     MissingInfoEntry {
+        /// Índice do grupo INFO.
         group_index: usize,
+        /// Posição do membro dentro do grupo.
         member_index: usize,
+        /// Tabela INFO esperada para o membro.
         record: SdatRecordKind,
+        /// Índice ausente na tabela INFO.
         info_index: usize,
     },
     /// A entrada INFO não fornece File ID.
     MissingFileId {
+        /// Índice do grupo INFO.
         group_index: usize,
+        /// Posição do membro dentro do grupo.
         member_index: usize,
+        /// Tabela INFO que contém o registro.
         record: SdatRecordKind,
+        /// Índice do registro INFO sem File ID.
         info_index: usize,
     },
     /// O File ID indicado não existe na FAT.
     MissingFatFile {
+        /// Índice do grupo INFO.
         group_index: usize,
+        /// Posição do membro dentro do grupo.
         member_index: usize,
+        /// File ID ausente na tabela FAT.
         file_id: u16,
     },
     /// A assinatura do recurso não corresponde ao tipo declarado no GROUP.
     ResourceKindMismatch {
+        /// Índice do grupo INFO.
         group_index: usize,
+        /// Posição do membro dentro do grupo.
         member_index: usize,
+        /// File ID cuja assinatura foi verificada.
         file_id: u16,
+        /// Tipo de recurso esperado pelo tipo GROUP.
         expected: SdatResourceKind,
+        /// Tipo identificado nos bytes FAT, ou `None` se inválido.
         actual: Option<SdatResourceKind>,
     },
     /// Não foi possível reservar a lista de membros.
-    AllocationFailed { count: usize },
+    AllocationFailed {
+        /// Quantidade de membros para a qual a reserva foi solicitada.
+        count: usize,
+    },
 }
 
 impl Display for SdatGroupError {
