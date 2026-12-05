@@ -44,6 +44,18 @@ existe uma saída de dispositivo comprovadamente audível.
 | Saída host | Callback em tempo real, dispositivos e recuperação | Adaptador float headless | Adaptadores Windows, Linux e Android; underrun/retomada |
 | Diagnóstico | Estado de players, trilhas, vozes e falhas | Erros de preparação e contagem de canais | Telemetria de runtime e ferramentas de inspeção |
 
+## Semântica adicional observada no driver Eidos
+
+A leitura da seção ARM7 de `docs/audio.md` e da interface de `sdk/arm7/snd_seq.h` acrescenta requisitos que não podem ser reduzidos a um simples alocador por prioridade:
+
+- O driver mantém 16 players, um pool compartilhado de 32 tracks e 16 canais físicos estendidos.
+- Os canais são compartilhados por todos os players; notas em canais em release são candidatas preferenciais a substituição, antes de canais com notas sustentadas.
+- A prioridade é parte do estado do player/trilha e influencia a alocação; uma nota é descartada se todos os canais disponíveis forem de prioridade superior.
+- Pause, skip, mute em modos distintos, máscara de canais alocáveis, variáveis locais/globais, bloqueio de canais e parada seletiva fazem parte da interface do driver.
+- O driver avança em frames próprios; não basta chamar um mixer host sem modelar o clock e o estado de player/trilha.
+
+Esses pontos são requisitos de investigação e paridade, não uma afirmação de que Platinum usa todos os comandos. Antes da implementação, mapear as chamadas reais de Pokémon Platinum e validar as regras específicas da versão do SDK/ROM autorizada. O atual `DsAudioChannelAllocator` não distingue vozes em release das sustentadas e sua política de prioridade numérica ainda não representa integralmente esse comportamento; não conectá-lo ao player até modelar essa distinção.
+
 ## Regras de implementação
 
 1. Não substituir o interpretador atual por uma sequência linear de eventos.
