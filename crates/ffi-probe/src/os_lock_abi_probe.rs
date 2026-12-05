@@ -1,7 +1,5 @@
 //! Fixture C/Rust para o layout Nitro do OSLockWord.
 
-use arkeon_ds_services::OsLockWord;
-
 /// Valores medidos pelo compilador C para a estrutura OSLockWord.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OsLockWordCLayout {
@@ -17,36 +15,17 @@ pub struct OsLockWordCLayout {
     pub extension_offset: usize,
 }
 
-/// Consulta o layout medido do lado C.
+/// Consulta o layout medido do lado C através do módulo FFI seguro do crate.
 #[must_use]
 pub fn c_layout() -> OsLockWordCLayout {
-    ffi::layout()
-}
-
-#[allow(unsafe_code)]
-mod ffi {
-    use super::OsLockWordCLayout;
-
-    unsafe extern "C" {
-        fn arkeon_os_lock_word_size() -> usize;
-        fn arkeon_os_lock_word_alignment() -> usize;
-        fn arkeon_os_lock_flag_offset() -> usize;
-        fn arkeon_os_lock_owner_id_offset() -> usize;
-        fn arkeon_os_lock_extension_offset() -> usize;
-    }
-
-    pub(super) fn layout() -> OsLockWordCLayout {
-        // SAFETY: as funções C consultam somente sizeof, _Alignof e offsetof;
-        // não recebem ponteiros nem acessam memória de sessão.
-        unsafe {
-            OsLockWordCLayout {
-                size: arkeon_os_lock_word_size(),
-                alignment: arkeon_os_lock_word_alignment(),
-                lock_flag_offset: arkeon_os_lock_flag_offset(),
-                owner_id_offset: arkeon_os_lock_owner_id_offset(),
-                extension_offset: arkeon_os_lock_extension_offset(),
-            }
-        }
+    let [size, alignment, lock_flag_offset, owner_id_offset, extension_offset] =
+        crate::ffi::os_lock_layout();
+    OsLockWordCLayout {
+        size,
+        alignment,
+        lock_flag_offset,
+        owner_id_offset,
+        extension_offset,
     }
 }
 
@@ -71,6 +50,7 @@ mod tests {
 
         assert_eq!(rust.size, 8);
         assert_eq!(rust.alignment, 4);
+        assert_eq!(rust.lock_flag_offset, 0);
         assert_eq!(rust.owner_id_offset, 4);
         assert_eq!(rust.extension_offset, 6);
     }
