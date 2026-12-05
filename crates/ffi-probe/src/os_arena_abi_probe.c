@@ -35,7 +35,6 @@ static int32_t probe_platinum_early_system_sequence(void)
     static const uint32_t task_capacities[4] = { 160u, 32u, 32u, 4u };
     ArkeonPlatinumHeapInitAbiLayout layout = { 0 };
     ArkeonSystemPrefix system = { 0 };
-    void *root_heaps[4] = { NULL, NULL, NULL, NULL };
     SysTaskManager *managers[4] = { NULL, NULL, NULL, NULL };
     void *metadata;
     size_t initialized_metadata_size = 0;
@@ -62,8 +61,8 @@ static int32_t probe_platinum_early_system_sequence(void)
     if (initialized_metadata_size != layout.metadata_size) return -46;
 
     for (i = 0; i < 4u; i++) {
-        root_heaps[i] = OS_AllocFromMainArenaLo(root_heap_sizes[i], 4u);
-        if (root_heaps[i] == NULL) return -47;
+        void *root_heap = OS_AllocFromMainArenaLo(root_heap_sizes[i], 4u);
+        if (root_heap == NULL) return -47;
     }
 
     /* InitSystem's four manager callsites, in original order. */
