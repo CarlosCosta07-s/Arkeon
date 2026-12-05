@@ -316,28 +316,53 @@ impl<'a> SdatStereoMixer<'a> {
         }
     }
 
-    /// Renderiza frames estéreo intercalados e devolve a quantidade de frames.
+    /// Renderiza e substitui o buffer, saturando a saída ao domínio PCM16.
     ///
-    /// O buffer é limpo antes da soma. A saída é saturada em PCM16; vozes PCM
-    /// one-shot que terminam são removidas depois de contribuir com seu último
-    /// frame. A ordem de soma é a ordem de inserção, para manter determinismo.
+    /// Este é o modo standalone: limpa o buffer antes da soma e limita cada
+    /// frame depois de misturar as vozes deste mixer.
+    pub fn render(&mut self, output_stereo: &mut [f64]) -> Result<usize, SdatMixerError> {
+        self.render_internal(output_stereo, true, true)
+    }
+
+    /// Soma as vozes deste mixer ao buffer existente, sem limpar nem saturar.
+    ///
+    /// Permite que um agregador renderize vários mixers no mesmo buffer e faça
+    /// uma única saturação PCM16 depois da soma global. O chamador deve limpar
+    /// o buffer antes do primeiro mixer e limitar os valores ao finalizar.
+    ///
+    /// O buffer contém amostras estéreo intercaladas em escala PCM16/f64.
+    /// Não aloca durante a renderização.
     ///
     /// # Errors
     ///
-    /// Retorna erro se o buffer tiver comprimento ímpar.
-    pub fn render(&mut self, output_stereo: &mut [f64]) -> Result<usize, SdatMixerError> {
+    /// Retorna erro se o buffer estéreo tiver comprimento ímpar.
+    pub fn render_accumulate(
+        &mut self,
+        output_stereo: &mut [f64],
+    ) -> Result<usize, SdatMixerError> {
+        self.render_internal(output_stereo, false, false)
+    }
+
+    fn render_internal(
+        &mut self,
+        output_stereo: &mut [f64],
+        clear_output: bool,
+        clip_output: bool,
+    ) -> Result<usize, SdatMixerError> {
         if !output_stereo.len().is_multiple_of(2) {
             return Err(SdatMixerError::OddStereoBufferLength);
         }
 
         self.voices.retain(|voice| !voice.is_finished());
-        output_stereo.fill(0.0);
+        if clear_output {
+            output_stereo.fill(0.0);
+        }
         let frames = output_stereo.len() / 2;
         let mut mono = [0.0_f64; 1];
 
         for frame in 0..frames {
-            let mut left = 0.0;
-            let mut right = 0.0;
+            let mut left = output_stereo[frame * 2];
+            let mut right = output_stereo[frame * 2 + 1];
 
             for voice in &mut self.voices {
                 mono[0] = 0.0;
@@ -364,8 +389,12 @@ impl<'a> SdatStereoMixer<'a> {
                 }
             }
 
-            output_stereo[frame * 2] = left.clamp(-32_768.0, 32_767.0);
-            output_stereo[frame * 2 + 1] = right.clamp(-32_768.0, 32_767.0);
+            if clip_output {
+                left = left.clamp(-32_768.0, 32_767.0);
+                right = right.clamp(-32_768.0, 32_767.0);
+            }
+            output_stereo[frame * 2] = left;
+            output_stereo[frame * 2 + 1] = right;
         }
 
         self.voices.retain(|voice| !voice.is_finished());
