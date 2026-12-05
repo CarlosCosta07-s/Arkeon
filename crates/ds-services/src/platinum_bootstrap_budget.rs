@@ -1,8 +1,8 @@
 //! Minimum known Main-arena budget for Platinum's early InitSystem allocations.
 //!
-//! This is deliberately a lower bound, not a guessed arena boundary. The exact
-//! upper bound still has to come from the pinned game's linker/runtime memory
-//! map, and FS_Init supplies a further table size at runtime.
+//! This is deliberately a lower bound, not an arena-capacity estimate. The
+//! caller must provide a Main-arena interval resolved from the pinned game's
+//! linker/runtime memory map, and FS_Init supplies a further table size at runtime.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
