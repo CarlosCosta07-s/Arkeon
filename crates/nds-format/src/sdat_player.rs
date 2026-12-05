@@ -217,7 +217,7 @@ pub enum SdatPlayerMuteMode {
 }
 
 /// Estado efetivo de controles de um player SDAT.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SdatPlayerControlState {
     /// Congela o clock e a renderização do player.
     pub paused: bool,
