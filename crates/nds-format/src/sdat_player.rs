@@ -726,8 +726,14 @@ impl Display for SdatPlayerGroupError {
                 formatter,
                 "players do grupo usam taxas incompatíveis: esperado {expected} Hz, recebido {actual} Hz"
             ),
-            Self::Player { player_index, source } => {
-                write!(formatter, "player #{player_index} falhou ao renderizar: {source}")
+            Self::Player {
+                player_index,
+                source,
+            } => {
+                write!(
+                    formatter,
+                    "player #{player_index} falhou ao renderizar: {source}"
+                )
             }
         }
     }
