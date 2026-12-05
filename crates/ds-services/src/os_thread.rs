@@ -169,7 +169,9 @@ impl Display for OsThreadSchedulerError {
             }
             Self::ThreadIdExhausted => formatter.write_str("identificadores de thread esgotados"),
             Self::QueueIdExhausted => formatter.write_str("identificadores de fila esgotados"),
-            Self::UnknownQueue(id) => write!(formatter, "fila de espera desconhecida: {}", id.get()),
+            Self::UnknownQueue(id) => {
+                write!(formatter, "fila de espera desconhecida: {}", id.get())
+            }
         }
     }
 }
@@ -331,8 +333,7 @@ impl OsThreadScheduler {
                 .threads
                 .get(&id)
                 .map(|record| {
-                    record.state == OsThreadState::Sleeping
-                        && record.wait_queue == Some(queue_id)
+                    record.state == OsThreadState::Sleeping && record.wait_queue == Some(queue_id)
                 })
                 .unwrap_or(false);
 
@@ -727,8 +728,8 @@ impl Default for OsThreadScheduler {
 #[cfg(test)]
 mod tests {
     use super::{
-        OsThreadKind, OsThreadPriority, OsThreadQueueId, OsThreadScheduler,
-        OsThreadSchedulerError, OsThreadState,
+        OsThreadKind, OsThreadPriority, OsThreadQueueId, OsThreadScheduler, OsThreadSchedulerError,
+        OsThreadState,
     };
 
     fn initialized() -> (OsThreadScheduler, super::OsThreadId, super::OsThreadId) {
@@ -925,13 +926,16 @@ mod tests {
         assert!(OsThreadPriority::new(32).is_err());
     }
 
-
     #[test]
     fn wait_queue_wakes_all_waiters_and_selects_by_thread_priority() {
         let (mut scheduler, launcher, _) = initialized();
         let queue = scheduler.create_wait_queue().unwrap();
-        let lower_priority = scheduler.create_thread(OsThreadPriority::new(8).unwrap()).unwrap();
-        let higher_priority = scheduler.create_thread(OsThreadPriority::new(4).unwrap()).unwrap();
+        let lower_priority = scheduler
+            .create_thread(OsThreadPriority::new(8).unwrap())
+            .unwrap();
+        let higher_priority = scheduler
+            .create_thread(OsThreadPriority::new(4).unwrap())
+            .unwrap();
 
         assert!(scheduler.wake_thread(lower_priority).unwrap());
         assert_eq!(scheduler.current_thread(), Some(lower_priority));
@@ -960,7 +964,9 @@ mod tests {
     fn direct_wakeup_removes_thread_from_its_wait_queue() {
         let (mut scheduler, launcher, _) = initialized();
         let queue = scheduler.create_wait_queue().unwrap();
-        let worker = scheduler.create_thread(OsThreadPriority::new(5).unwrap()).unwrap();
+        let worker = scheduler
+            .create_thread(OsThreadPriority::new(5).unwrap())
+            .unwrap();
 
         scheduler.wake_thread(worker).unwrap();
         assert_eq!(scheduler.current_thread(), Some(worker));
