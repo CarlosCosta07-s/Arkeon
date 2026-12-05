@@ -2,7 +2,7 @@
 
 ## Referência comportamental
 
-A revisão atual consultada do Eidos é `f24aabffc38dd254894c0b0685ad17bbb1b7d467`, em particular:
+A revisão atual consultada do Eidos é `47f24e5d8721e3535ac6a2d9cfd2170c1d457341`, em particular:
 
 - `docs/boot.md`
 - `docs/runtime.md`
@@ -23,23 +23,25 @@ A callback deve retornar depois de um ciclo de Halt. Se um IRQ acordar uma threa
 
 O handle `OsThreadIdlePump` controla o encerramento da thread host.
 
-### Frames e VBlank
+### Frames, IF e tomada de IRQ
 
-`IdleFramePump` usa `FramePacer` e a razão exata do clock DS, sem arredondar um período e acumulá-lo a cada frame. Sua ordem é:
+`IdleFramePump` usa `FramePacer` e a razão exata do clock DS, sem arredondar um período e acumulá-lo a cada frame. A ordem do boot segue o fluxo observado no Eidos (`docs/boot.md` e `docs/runtime.md`, HEAD `47f24e5d8721e3535ac6a2d9cfd2170c1d457341)):
 
 1. esperar o prazo absoluto do próximo frame;
-2. consultar o Timer 3;
-3. se a IRQ do Timer 3 acordar uma thread de jogo, devolver o token e preservar o prazo do VBlank ainda não concluído;
-4. atualizar os serviços/periféricos da plataforma por `begin_frame`;
-5. avançar o contador de frame, confirmar VBlank, renderizar e só então sinalizar/despachar a IRQ.
+2. consultar Timer 3 e, se houver overflow, levantar o pedido IF sem executar o handler;
+3. atualizar serviços/periféricos da plataforma por `begin_frame`;
+4. confirmar o estado visual do VBlank e renderizar;
+5. retornar da callback de halt;
+6. só então o dispatcher toma os pedidos IF habilitados por IE/IME, chama os handlers registrados e acorda waiters;
+7. depois que o dispatcher termina, Idle cede o run token às threads prontas por prioridade.
 
-`GameRuntime::signal_vblank_after_render` é o caminho usado pelo pump. `signal_vblank_with_commit` e `FrameDriver` permanecem disponíveis para fluxos host/headless controlados, mas o `FrameDriver` não substitui o loop original de Platinum.
+`GameRuntime::prepare_vblank_after_render` prepara o quadro e levanta o pedido IF; `dispatch_pending_platform_irqs` toma os pedidos depois do retorno do halt. Os handlers C, como `VBlankIntr`, publicam as flags que acordam as threads do jogo. O scheduler usa wakeup diferido durante o dispatcher para que NitroMain não execute no meio do handler. `signal_vblank_after_render` e `FrameDriver` permanecem como caminhos imediatos/headless controlados e não substituem o fluxo de boot.
 
 ### Timer 3
 
-O pump chama `poll_host_timer3_irq` enquanto o Idle possui o token. Antes de `Timer_Start`, `NotStarted` é esperado e ignorado. Se o overflow for despachado e o scheduler selecionar outra thread, o pump retorna sem consumir o VBlank daquele ciclo. Erros de polling diferentes de `NotStarted` ficam disponíveis em `last_timer_error`.
+O pump chama `request_host_timer3_irq` enquanto Idle possui o token. O overflow gera um pedido IF latched, não uma chamada direta ao handler. Se IE/IME bloquearem a tomada, o pedido permanece pendente. Quando o dispatcher efetivamente entrega Timer 3, `mark_host_timer3_irq_delivered` limpa o estado pendente do tracker.
 
-A consulta é feita uma vez por ciclo idle/frame; isso não afirma precisão sub-frame nem simula o registrador TM3 físico.
+A amostragem atual ocorre uma vez por ciclo idle/frame; isso não afirma precisão sub-frame nem simula os registradores TM3 físicos. Antes de `Timer_Start`, `NotStarted` é esperado e ignorado.
 
 ## Limites atuais
 
@@ -47,7 +49,7 @@ A consulta é feita uma vez por ciclo idle/frame; isso não afirma precisão sub
 - A callback de plataforma ainda precisa fornecer entrada, amostragem touch, trabalho ARM7/IPC, composição/renderização e demais periféricos.
 - A cadeia real de `OS_Halt`, `OS_WaitIrq`, `VBlankIntr` e `NitroMain` ainda não está conectada de ponta a ponta.
 - A ABI C/layout de `OSThread` e `OSThreadQueue` ainda está pendente.
-- Os quatro `SysTaskManager` de Platinum possuem agora um modelo Rust separado; seus callsites e ABI C ainda não foram conectados.
+- Os quatro `SysTaskManager` já têm modelo Rust, ABI C host-native, probe C/Rust, alocação na arena Main e guard de binding; a conexão aos campos `gSystem` e aos callsites originais ainda não foi feita.
 - Não existe ainda primeiro boot reproduzível de Platinum nem janela de jogo operacional.
 
 O objetivo desta etapa é estabelecer o caminho de execução do host de forma testável, não declarar o boot terminado.

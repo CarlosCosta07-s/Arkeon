@@ -275,10 +275,24 @@ Referência Eidos reconsultada: HEAD `f24aabffc38dd254894c0b0685ad17bbb1b7d467`,
 - [x] Consultar Timer 3 durante o ciclo idle; se o overflow ceder o token a uma thread do jogo, preservar o prazo do VBlank ainda não concluído.
 - [x] Criar `signal_vblank_after_render` para que o caminho idle só sinalize/despache VBlank depois do commit e da renderização.
 - [x] Implementar um modelo Rust de `SysTaskManager` e os quatro gerenciadores com as capacidades originais 160/32/32/4, ordenação estável, Active/Inactive e mutações seguras durante callbacks.
-- [ ] Validar a revisão integrada em Linux/Windows com workspace tests, SaveTable, ABI C/Rust, Clippy e ícone; cross-compile Android arm64 (CI run 2039 em andamento no momento deste registro).
-- [ ] Definir e validar layouts/ponteiros de `SysTask`, `SysTaskManager`, `OSThread` e `OSThreadQueue` para os hosts suportados.
-- [ ] Expor e testar as APIs C `SysTaskManager_*`/`SysTask_*` e conectar os quatro gerenciadores exatamente aos callsites de `NitroMain` e `VBlankIntr`.
+- [x] Validar a ABI C/Rust de `SysTask`/manager com fixture C, comportamento e layout nas toolchains desktop e Android arm64 (cross-compile).
+- [x] Reservar/inicializar os quatro managers na arena Main, em ordem Main/VBlank/PostVBlank/Print, com capacidades 160/32/32/4 e rollback em falha.
+- [x] Adicionar binding guard para wrappers globais e validar AddTask através de `SysTask_Start`; o binding único é removido ao descartar o guard.
+- [x] Validar formatação, workspace tests, SaveTable, ABI C/Rust, Clippy e ícone em Linux/Windows; cross-compile Android arm64 (CI run 2069).
+- [ ] Ligar os ponteiros dos managers aos campos `gSystem.*TaskMgr` e executar cada manager nos callsites originais de `NitroMain`, `VBlankIntr` e `DummyVBlankIntr`.
+- [ ] Definir e validar layouts/ponteiros de `OSThread` e `OSThreadQueue` para os hosts suportados e completar `OS_AllocFromMainArenaLo`/dispatcher C.
 - [ ] Conectar `OS_Halt`, o dispatcher físico/lógico, DISPSTAT/IF/IE/IME, periféricos e o bootstrap real ao fluxo original de Platinum.
 - [ ] Executar `NitroMain` com dados de jogo fornecidos localmente e comprovar o primeiro boot visual reproduzível antes de declarar `OS_Init` completo.
 
 O Eidos comprova o modelo do host/idle para a sua própria plataforma de Pokémon Black; ele não substitui o contrato dos quatro `SysTaskManager` de Platinum. A lista de task callbacks do Eidos não foi copiada nem usada como implementação dos gerenciadores Platinum.
+
+
+### Validação integrada da arena e ABI SysTask (05/12/2026)
+
+A CI 2069 passou integralmente: [GitHub Actions run 2069](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47541094011).
+
+- Linux e Windows: formatação, testes do workspace, auditoria SaveTable, fixture C/Rust, Clippy e verificação do SVG passaram.
+- Android arm64: runtime e crates de compatibilidade/ABI compilaram para o alvo; não houve execução em aparelho.
+- Os testes incluem alocação de quatro managers na arena Main, verificação de capacidade e liberação LIFO, rollback em arena pequena, binding global com exclusão de binding duplicado e rejeição de `SysTask_Start` após unbind.
+
+Essa validação não liga os managers a `gSystem` nem executa os callsites originais de Platinum. A próxima integração precisa ser feita dentro do caminho `InitSystem`/dispatcher, não por um segundo loop de tarefas.

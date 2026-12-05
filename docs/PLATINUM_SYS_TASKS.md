@@ -53,27 +53,30 @@ Em `src/main.c`, dentro do loop de `NitroMain`:
 
 Portanto, a plataforma não deve consolidar os quatro gerenciadores em uma passagem genérica no frame pump. Os callsites originais determinam o contexto e a frequência.
 
-## Modelo Rust do Arkeon
+## Implementação Rust e ABI C do Arkeon
 
-`arkeon_ds_services::sys_task` implementa:
+O módulo `arkeon_ds_services::sys_task` mantém um modelo Rust seguro para diagnóstico e testes. A fronteira C independente está em `sys_task_ffi`:
 
-- capacidade fixa e erro explícito ao esgotar slots;
-- IDs monotônicos para que um slot reutilizado não revalide um ID antigo;
-- prioridade crescente com desempate estável;
-- estados `Active`/`Inactive`;
-- inserção, exclusão e troca de callback durante a passagem;
-- relatórios de execução e snapshots de diagnóstico;
-- construção de `PlatinumTaskManagers` com as quatro capacidades originais.
+- `SysTaskWire` e `SysTaskManagerWire` usam `#[repr(C)]` e ponteiros nativos do alvo atual;
+- `SysTaskManager_GetRequiredSize`, `Init`, `InternalInit`, `AddTask` e `ExecuteTasks` estão implementadas em Rust;
+- `SysTask_Delete`, `SysTask_Done`, `SysTask_SetCallback`, `SysTask_GetParam` e `SysTask_GetPriority` estão exportadas;
+- os wrappers globais `SysTask_Start`, `SysTask_ExecuteOnVBlank`, `SysTask_ExecuteAfterVBlank` e `SysTask_CreateOnPrintQueue` usam os quatro managers vinculados;
+- `Arkeon_BindSysTaskManagers` só aceita um conjunto ativo; `Arkeon_UnbindSysTaskManagers` encerra o binding.
 
-Os callbacks Rust recebem o gerenciador mutável para modelar as mutações permitidas pela lista original.
+O probe original em `crates/ffi-probe` compara `sizeof`, `_Alignof` e offsets C/Rust, além de chamar os símbolos Rust a partir de C. Ele cobre ordenação, callback que adiciona outra tarefa, exclusão da próxima tarefa, substituição de callback e reutilização de slots.
+
+## Alocação na arena Main
+
+`PlatinumTaskManagerArena` aloca e inicializa os quatro blocos pela `OsArenaManager`, na ordem Main → VBlank → PostVBlank → Print e com as capacidades originais 160/32/32/4. O cálculo do tamanho é o mesmo símbolo C usado por Platinum. A vista de memória de cada reserva é mantida viva pelo proprietário, para que o endereço dos nós e do gerenciador continue estável.
+
+A camada usa `align_of::<SysTaskManagerWire>()` no host, que pode ser maior que os quatro bytes usados pelo código DS original. Isso é necessário para ponteiros nativos LP64 e não muda os offsets medidos pelo compilador do alvo.
+
+`bind_global_wrappers` cria um `PlatinumTaskManagerBinding` que empresta o proprietário e desvincula os wrappers ao ser descartado. Para liberar as reservas, o chamador precisa parar o fluxo do jogo, deixar callbacks inativos, descartar o guard e chamar o método `release` em contexto `unsafe`. A API não tenta parar NitroMain automaticamente.
 
 ## Limites atuais
 
-Este é um modelo de comportamento Rust, não a ABI C concluída:
+A ABI validada é host-native. Ela não define um formato fixo de ponteiros ARM32 e não transforma ponteiros de host em endereços guest DS. Os probes CI validam as toolchains desktop e cross-compile Android arm64.
 
-- não declara `#[repr(C)]` para os structs Nitro;
-- não implementa o bloco de memória contíguo medido por `SysTaskManager_GetRequiredSize`;
-- não expõe ainda `SysTaskManager_Init`, `SysTaskManager_AddTask`, `SysTaskManager_ExecuteTasks`, `SysTask_Delete` ou os wrappers `SysTask_*` para C;
-- não está ainda instalado nos callsites originais de `NitroMain` e `VBlankIntr`.
+O proprietário e os wrappers já existem, mas ainda não foram conectados ao `gSystem.mainTaskMgr`, `gSystem.vBlankTaskMgr`, `gSystem.postVBlankTaskMgr` e `gSystem.printTaskMgr` no fluxo original compilado. Também não foram ligados aos callsites originais de `NitroMain`, `VBlankIntr` e `DummyVBlankIntr`. Essa integração exige fechar a ABI/semântica de `OS_AllocFromMainArenaLo`, `OS_Init` e do dispatcher/interrupt context.
 
-O layout precisa ser fechado junto da estratégia de ponteiros/endereços de convidado em hosts 32 e 64 bits. Só depois disso os símbolos C serão ligados ao modelo Rust.
+O modelo Eidos serve para validar o host, o token e o ciclo idle; os contratos de tarefas, capacidades, estados e callsites continuam vindo de Platinum. Nenhum primeiro boot visual é declarado.

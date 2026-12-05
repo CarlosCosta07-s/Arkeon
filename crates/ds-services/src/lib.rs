@@ -90,5 +90,6 @@ pub use platinum_heap_table::{
 };
 
 pub use platinum_sys_task_managers::{
-    PlatinumTaskManagerArena, PlatinumTaskManagerArenaError, PlatinumTaskManagerKind,
+    PlatinumTaskManagerArena, PlatinumTaskManagerArenaError, PlatinumTaskManagerBinding,
+    PlatinumTaskManagerKind,
 };

@@ -271,3 +271,25 @@ As quatro capacidades originais são main 160, VBlank 32, post-VBlank 32 e print
 ### O que ainda não está comprovado
 
 O pump ainda não está ligado ao caminho de boot da aplicação nem aos callsites originais de NitroMain. O modelo SysTask ainda não tem layout/ABI C e não está conectado aos handlers. Ainda faltam os layouts/serviços completos de OSThread, OS_Halt e OS_Init, os periféricos/ARM7, a apresentação de vídeo e a execução real de NitroMain. Portanto, nenhum boot visual de Platinum é declarado.
+
+
+## 13. ABI e alocação dos quatro SysTaskManagers (05/12/2026)
+
+A revisão Eidos reconsultada é `47f24e5d8721e3535ac6a2d9cfd2170c1d457341`. Ela confirma que o boot mantém NitroMain original, usa um único run token, levanta IF durante o halt hook e só toma a interrupção quando o halt retorna. O Arkeon passou a separar pedido IF e dispatcher da mesma forma: VBlank/Timer 3 podem ficar pendentes, o dispatcher roda após o retorno do hook, os handlers acordam waiters sem trocar o token no meio da IRQ e Idle cede o token após o dispatcher terminar.
+
+Para Platinum, a revisão `pret/pokeplatinum` `79f40c44924565dc1e88a498db9728f633dabe01` continua sendo a autoridade para os quatro gerenciadores. O Arkeon agora possui:
+
+- `repr(C)` host-native `SysTaskWire`/`SysTaskManagerWire`, sizing contíguo e símbolos C implementados em Rust;
+- fixture C que compara sizeof/alinhamento/offsets e chama os símbolos C/Rust;
+- wrappers globais `SysTask_Start`, VBlank, post-VBlank e print;
+- `PlatinumTaskManagerArena`, que reserva os quatro blocos da arena Main em ordem original e retém as vistas de memória;
+- `PlatinumTaskManagerBinding`, guard que mantém o proprietário emprestado e desvincula os wrappers ao ser descartado;
+- testes de capacidade 160/32/32/4, execução C, rollback, retorno LIFO da arena e ciclo de binding/unbinding.
+
+### Validação CI 2069
+
+[GitHub Actions run 2069](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47541094011) passou em Linux, Windows e cross-compile Android arm64. Incluiu workspace tests, SaveTable, C/Rust ABI, Clippy e verificação do SVG. A etapa Android foi compilação cruzada, não execução num dispositivo.
+
+### Próximo bloqueio real
+
+Os quatro managers ainda não estão atribuídos aos campos `gSystem.mainTaskMgr`, `vBlankTaskMgr`, `postVBlankTaskMgr` e `printTaskMgr`, nem os callsites originais de `NitroMain`/`VBlankIntr` foram ativados. Antes disso, falta a fronteira C de alocação da arena que executa o contrato de `OS_AllocFromMainArenaLo`, além do encadeamento completo de `InitSystem`/IRQ/OS_Init. O port ainda não declara primeiro boot visual nem janela de jogo.
