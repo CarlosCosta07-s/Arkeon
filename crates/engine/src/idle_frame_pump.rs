@@ -43,7 +43,7 @@ fn lock_state<C>(state: &Mutex<IdleFrameState<C>>) -> MutexGuard<'_, IdleFrameSt
 }
 
 /// Erros ao configurar o ciclo idle do boot nativo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdleFramePumpError {
     /// O VBlank precisa de uma máscara de interrupção não vazia.
     EmptyVblankMask,

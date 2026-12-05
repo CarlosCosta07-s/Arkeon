@@ -1029,25 +1029,27 @@ mod tests {
     #[test]
     fn runtime_halt_frame_commits_and_renders_before_delivering_vblank() {
         let runtime = GameRuntime::new();
+        use std::cell::RefCell;
+
         let vblank = IrqMask::new(0b0001);
-        let mut events = Vec::new();
+        let events = RefCell::new(Vec::new());
 
         let frame = runtime
             .signal_vblank_after_render(
                 vblank,
                 |number| {
                     assert_eq!(number, 1);
-                    events.push("commit");
+                    events.borrow_mut().push("commit");
                 },
                 |number| {
                     assert_eq!(number, 1);
-                    events.push("render");
+                    events.borrow_mut().push("render");
                 },
             )
             .unwrap();
 
         assert_eq!(frame, 1);
-        assert_eq!(events, vec!["commit", "render"]);
+        assert_eq!(events.into_inner(), vec!["commit", "render"]);
         assert_eq!(runtime.wait_for_vblank(vblank, true), Ok(1));
     }
 
