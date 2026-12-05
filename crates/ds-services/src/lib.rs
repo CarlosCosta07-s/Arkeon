@@ -20,6 +20,8 @@ pub mod platinum_heap_profile;
 pub mod platinum_heap_runtime;
 pub mod platinum_heap_table;
 pub mod rtc;
+#[allow(unsafe_code)]
+pub mod sys_task_ffi;
 pub mod sys_task;
 
 pub use exp_heap::{
