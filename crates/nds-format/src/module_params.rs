@@ -511,15 +511,28 @@ pub struct NdsArm9ResidentRange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NdsArm9MemoryFootprintError {
     /// The requested memory window is empty or reversed.
-    InvalidMemoryWindow { start: u32, end: u32 },
+    InvalidMemoryWindow {
+        /// Start address of the requested memory window.
+        start: u32,
+        /// Exclusive end address of the requested memory window.
+        end: u32,
+    },
     /// The overlay table belongs to ARM7, not ARM9.
     WrongOverlayProcessor(OverlayProcessor),
     /// The implicit initial section has an invalid or absent end address.
-    InvalidInitialStaticImageRange { start: u32, end: u32 },
+    InvalidInitialStaticImageRange {
+        /// ARM9 load base from the NDS header.
+        start: u32,
+        /// Exclusive end of the implicit initial section.
+        end: u32,
+    },
     /// A resident range wraps the address space.
     ResidentRangeOverflow(NdsArm9ResidentRangeSource),
     /// The range list could not reserve the requested metadata capacity.
-    AllocationFailed { count: usize },
+    AllocationFailed {
+        /// Number of resident range records requested.
+        count: usize,
+    },
 }
 
 impl Display for NdsArm9MemoryFootprintError {
