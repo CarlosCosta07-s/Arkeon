@@ -15,8 +15,8 @@ use crate::{
     DsAudioChannelClass, DsAudioChannelHandle, PcmAdsrEnvelope, SdatAdsrError,
     SdatAudioRuntime, SdatAudioRuntimeAllocation, SdatAudioRuntimeError, SdatAudioVoice,
     SdatAudioVoiceKind, SdatMixParameters, SdatMixerError, SdatStereoMixer, SdatTimelineNote,
-    SdatVoiceError, SdatVoiceHandle,
-    SseqFrameTimeline, SseqTimeline, SseqTimelineEvent,
+    SdatVoiceError, SdatVoiceHandle, SseqFrameError, SseqFrameTimeline, SseqTimeline,
+    SseqTimelineEvent,
 };
 
 /// Quantidade de canais de voz físicos do Nintendo DS.
@@ -41,6 +41,8 @@ pub enum SdatPlayerError {
         /// Quantidade de eventos com frame.
         frame_events: usize,
     },
+    /// A conversão de ticks usada pelo skip excedeu o domínio numérico.
+    FrameTimeline(SseqFrameError),
     /// A quantidade de notas resolvidas difere da quantidade de notas SSEQ.
     ResolvedNoteCountMismatch {
         /// Quantidade de notas SSEQ.
@@ -112,6 +114,7 @@ impl Display for SdatPlayerError {
                 formatter,
                 "linha do tempo SSEQ tem {timeline_events} eventos, mapa de frames tem {frame_events}"
             ),
+            Self::FrameTimeline(error) => write!(formatter, "mapa temporal SSEQ: {error}"),
             Self::ResolvedNoteCountMismatch {
                 timeline_notes,
                 resolved_notes,
@@ -163,6 +166,7 @@ impl Error for SdatPlayerError {
             Self::Envelope(error) => Some(error),
             Self::Mixer(error) => Some(error),
             Self::Runtime(error) => Some(error),
+            Self::FrameTimeline(error) => Some(error),
             _ => None,
         }
     }
@@ -189,6 +193,12 @@ impl From<SdatMixerError> for SdatPlayerError {
 impl From<SdatAudioRuntimeError> for SdatPlayerError {
     fn from(error: SdatAudioRuntimeError) -> Self {
         Self::Runtime(error)
+    }
+}
+
+impl From<SseqFrameError> for SdatPlayerError {
+    fn from(error: SseqFrameError) -> Self {
+        Self::FrameTimeline(error)
     }
 }
 
@@ -1134,6 +1144,9 @@ impl<'a> SdatSequencePlayer<'a> {
     }
 }
 
+/// Máximo de frames descartados por iteração da operação skip.
+const AUDIO_SKIP_CHUNK_FRAMES: usize = 256;
+
 /// Capacidade fixa de instâncias de sequência gerenciadas pelo runtime.
 pub const SDAT_ENGINE_SEQUENCE_CAPACITY: usize = 32;
 
@@ -1337,6 +1350,151 @@ impl<'a> SdatAudioEngine<'a> {
     #[must_use]
     pub fn player_controls(&self, player_no: u8) -> Option<SdatPlayerControlState> {
         self.controls.get(usize::from(player_no)).copied()
+    }
+
+    /// Bloqueia canais globalmente e interrompe as vozes que os ocupavam.
+    /// Retorna quantas vozes foram removidas dos mixers.
+    pub fn lock_channels(&mut self, channels: u16) -> usize {
+        let (removed, count) = self.runtime.lock_channels(channels);
+        self.evict_runtime_voices(&removed);
+        count
+    }
+
+    /// Remove o bloqueio global dos canais selecionados.
+    pub fn unlock_channels(&mut self, channels: u16) {
+        self.runtime.unlock_channels(channels);
+    }
+
+    /// Interrompe somente os canais selecionados que não estejam bloqueados.
+    pub fn stop_unlocked_channels(&mut self, channels: u16) -> usize {
+        let (removed, count) = self.runtime.stop_unlocked_channels(channels);
+        self.evict_runtime_voices(&removed);
+        count
+    }
+
+    /// Máscara global de canais bloqueados.
+    #[must_use]
+    pub fn locked_channels(&self) -> u16 {
+        self.runtime.locked_channels()
+    }
+
+    fn evict_runtime_voices(
+        &mut self,
+        removed: &[Option<crate::SdatRuntimeVoiceReference>; crate::DS_AUDIO_CHANNEL_COUNT],
+    ) {
+        for reference in removed.iter().flatten() {
+            if let Some(sequence) = self
+                .sequences
+                .iter_mut()
+                .flatten()
+                .find(|sequence| sequence.owner_id == reference.owner_id)
+            {
+                sequence.player.evict_voice_immediately(reference.voice_handle);
+            }
+        }
+    }
+
+    /// Avança uma sequência por ticks musicais sem enviar seu áudio à saída.
+    ///
+    /// O clock respeita todos os comandos de tempo SSEQ e continua processando
+    /// key-offs, note-ons, envelopes e arbitragem global. Outros players não
+    /// avançam durante esta operação.
+    pub fn skip_sequence_ticks(
+        &mut self,
+        owner_id: u64,
+        ticks: u64,
+    ) -> Result<u64, SdatAudioEngineError> {
+        let Some(index) = self.sequences.iter().position(|entry| {
+            entry.as_ref().is_some_and(|sequence| sequence.owner_id == owner_id)
+        }) else {
+            return Ok(0);
+        };
+        let Some(mut current) = self.sequences[index].take() else {
+            return Ok(0);
+        };
+        if current.player.controls.paused || ticks == 0 {
+            self.sequences[index] = Some(current);
+            return Ok(0);
+        }
+
+        let result = (|| {
+            let start_tick = current.player.frame_timeline
+                .tick_at_or_before_frame(current.player.current_frame)?;
+            let target_tick = start_tick.checked_add(ticks)
+                .ok_or(SdatPlayerError::FrameCounterOverflow)?;
+            let target_frame = current.player.frame_timeline.frame_at_tick(target_tick)?;
+            let owner = current.owner_id;
+            let mut scratch = [0.0_f64; AUDIO_SKIP_CHUNK_FRAMES * 2];
+
+            while current.player.current_frame < target_frame {
+                current.player.process_due_keyoffs_managed(&mut self.runtime);
+                let runtime = &mut self.runtime;
+                let sequences = &mut self.sequences;
+                current.player.process_due_noteons_managed(runtime, owner, |stolen_owner, voice| {
+                    if let Some(previous) = sequences.iter_mut().flatten()
+                        .find(|sequence| sequence.owner_id == stolen_owner)
+                    {
+                        previous.player.evict_voice_immediately(voice);
+                    }
+                })?;
+
+                let remaining = target_frame - current.player.current_frame;
+                let next_event = current.player.frames_until_next_event();
+                let step = next_event
+                    .map(|delta| usize::try_from(delta).unwrap_or(usize::MAX))
+                    .unwrap_or(usize::MAX)
+                    .min(usize::try_from(remaining).unwrap_or(usize::MAX))
+                    .min(AUDIO_SKIP_CHUNK_FRAMES);
+                if step == 0 {
+                    return Err(SdatPlayerError::InvalidScheduledVoiceState.into());
+                }
+                let samples = step * 2;
+                scratch[..samples].fill(0.0);
+                current.player.render_managed_segment(&mut scratch[..samples], &mut self.runtime)?;
+            }
+
+            current.player.process_due_keyoffs_managed(&mut self.runtime);
+            let runtime = &mut self.runtime;
+            let sequences = &mut self.sequences;
+            current.player.process_due_noteons_managed(runtime, owner, |stolen_owner, voice| {
+                if let Some(previous) = sequences.iter_mut().flatten()
+                    .find(|sequence| sequence.owner_id == stolen_owner)
+                {
+                    previous.player.evict_voice_immediately(voice);
+                }
+            })?;
+            Ok(target_tick.saturating_sub(start_tick))
+        })();
+
+        self.sequences[index] = Some(current);
+        result.map(|skipped| {
+            if self.sequences[index].as_ref().is_some_and(|sequence| sequence.player.is_finished()) {
+                self.stop_slot(index);
+            }
+            skipped
+        }).map_err(|error: SdatPlayerError| SdatAudioEngineError::Player(error))
+    }
+
+    /// Avança todas as sequências registradas em um player Nitro/NNS.
+    pub fn skip_player_ticks(
+        &mut self,
+        player_no: u8,
+        ticks: u64,
+    ) -> Result<usize, SdatAudioEngineError> {
+        if player_no >= 16 {
+            return Err(SdatAudioEngineError::InvalidPlayerNumber(player_no));
+        }
+        let owners: Vec<u64> = self.sequences.iter().flatten()
+            .filter(|sequence| sequence.player_no == player_no)
+            .map(|sequence| sequence.owner_id)
+            .collect();
+        let mut skipped = 0;
+        for owner in owners {
+            if self.skip_sequence_ticks(owner, ticks)? > 0 {
+                skipped += 1;
+            }
+        }
+        Ok(skipped)
     }
 
     /// Quantidade de sequências atualmente registradas.
