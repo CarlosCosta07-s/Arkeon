@@ -75,7 +75,7 @@ Durante a renderização, o engine divide os blocos no próximo evento de qualqu
 Os controles `SdatPlayerControlState` são aplicados a novas notas e vozes ativas:
 - Pausa congela clock e renderização daquela sequência.
 - Volume atualiza o ganho das vozes já iniciadas.
-- Prioridade atualiza as reservas globais existentes e as próximas.
+- Prioridade combina prioridade do player com prioridade da trilha; mudanças do comando SSEQ Priority (C6) atualizam também as vozes ativas da trilha, sem retirar a prioridade efetiva 1 de canais em release.
 - Key-off marca o canal como em release; o alocador usa prioridade efetiva 1 para esse estado e o considera na disputa global.
 - `NoStop` silencia as trilhas selecionadas sem parar o sequenciamento.
 - `Release` envia key-off às vozes selecionadas e suprime novos note-ons dessas trilhas.
