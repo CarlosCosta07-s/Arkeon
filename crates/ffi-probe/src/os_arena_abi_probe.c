@@ -197,6 +197,97 @@ static int32_t probe_platinum_early_system_sequence(void)
     return 0;
 }
 
+/*
+ * Exercises the complete Rust implementation of Platinum's logical heap API
+ * through its C ABI. The low arena address is synthetic test input; no ROM or
+ * linker image is involved in this bootstrap fixture.
+ */
+static int32_t probe_platinum_heap_system_api(void)
+{
+    static const ArkeonPlatinumHeapParam root_templates[4] = {
+        { 0xD200u, OS_ARENA_MAIN },
+        { 0x20E00u, OS_ARENA_MAIN },
+        { 0x10u, OS_ARENA_MAIN },
+        { 0x10D800u, OS_ARENA_MAIN }
+    };
+    ArkeonNnsFndAllocator allocator = { 0 };
+    void *system_heap;
+    void *save_heap;
+    void *debug_heap;
+    void *application_heap;
+    void *allocation;
+    void *child_allocation;
+    void *allocator_allocation;
+    void *stale_handle;
+
+    Arkeon_ResetHostArenas();
+    if (!Arkeon_ConfigurePlatinumMainArena(0x02100000u, 0x023E0000u, 32u)) return -90;
+    OS_InitArena();
+    if (Arkeon_HostArenaIsInitialized() != 1) return -91;
+
+    Heap_InitSystem(root_templates, 4u, 128u, 256u);
+    if (Arkeon_PlatinumHeapIsInitialized() != 1) return -92;
+    if (Arkeon_PlatinumHeapErrorCount() != 0u) return -93;
+
+    system_heap = Arkeon_PlatinumHeapHandle(0u);
+    save_heap = Arkeon_PlatinumHeapHandle(1u);
+    debug_heap = Arkeon_PlatinumHeapHandle(2u);
+    application_heap = Arkeon_PlatinumHeapHandle(3u);
+    if (system_heap == NULL || save_heap == NULL || application_heap == NULL) return -94;
+    if (debug_heap != NULL) return -95;
+    if (HeapExp_FndGetTotalFreeSize(0u) == 0u) return -96;
+
+    allocation = Heap_Alloc(0u, 64u);
+    if (allocation == NULL) return -97;
+    if (NNS_FndGetSizeForMBlockExpHeap((uint8_t *)allocation - 16u) != 80u) return -98;
+    Heap_Realloc(allocation, 16u);
+    if (NNS_FndGetSizeForMBlockExpHeap((uint8_t *)allocation - 16u) != 32u) return -99;
+    Heap_Free(allocation);
+
+    allocation = Heap_AllocAtEnd(0u, 37u);
+    if (allocation == NULL) return -100;
+    if (NNS_FndGetAllocDirForMBlockExpHeap((uint8_t *)allocation - 16u) != 1u) return -101;
+    Heap_FreeExplicit(0u, allocation);
+
+    allocation = Heap_Alloc(1u, 48u);
+    if (allocation == NULL) return -102;
+    Heap_Free(allocation);
+    allocation = Heap_Alloc(3u, 48u);
+    if (allocation == NULL) return -103;
+    Heap_Free(allocation);
+
+    if (Heap_Create(0u, 7u, 0x400u) == 0) return -104;
+    child_allocation = Heap_Alloc(7u, 32u);
+    if (child_allocation == NULL) return -105;
+    Heap_Free(child_allocation);
+    Heap_Destroy(7u);
+    if (Heap_Alloc(7u, 8u) != NULL) return -106;
+
+    if (Heap_CreateAtEnd(0u, 8u, 0x400u) == 0) return -107;
+    child_allocation = Heap_AllocAtEnd(8u, 24u);
+    if (child_allocation == NULL) return -108;
+    Heap_Free(child_allocation);
+    Heap_Destroy(8u);
+    if (Heap_Alloc(8u, 8u) != NULL) return -109;
+
+    HeapExp_FndInitAllocator(&allocator, 0u, 4);
+    if (allocator.heap != system_heap || allocator.heapParam1 != 4u) return -110;
+    allocator_allocation = NNS_FndAllocFromAllocator(&allocator, 19u);
+    if (allocator_allocation == NULL) return -111;
+    if (NNS_FndGetSizeForMBlockExpHeap(allocator_allocation) != 24u) return -112;
+    NNS_FndFreeToAllocator(&allocator, allocator_allocation);
+
+    if (GF_heap_c_dummy_return_true(0u) != 1) return -113;
+    if (Arkeon_PlatinumHeapErrorCount() != 0u) return -114;
+
+    stale_handle = system_heap;
+    Arkeon_ResetHostArenas();
+    if (Arkeon_PlatinumHeapIsInitialized() != 0) return -115;
+    if (NNS_FndGetTotalFreeSizeForExpHeap(stale_handle) != 0u) return -116;
+    if (Arkeon_NnsExpHeapInvalidCallCount() != 1u) return -117;
+    return 0;
+}
+
 int32_t arkeon_os_arena_abi_probe(void)
 {
     uint8_t *main_lo;
@@ -208,6 +299,7 @@ int32_t arkeon_os_arena_abi_probe(void)
     uint8_t *high;
 
     if (probe_platinum_early_system_sequence() != 0) return -38;
+    if (probe_platinum_heap_system_api() != 0) return -39;
 
     Arkeon_ResetHostArenas();
     if (Arkeon_HostArenaIsInitialized() != 0) return -19;
