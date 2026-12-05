@@ -2022,6 +2022,19 @@ mod shared_engine_tests {
     }
 
     #[test]
+    fn engine_skip_advances_ticks_processes_notes_and_releases_resources() {
+        let mut engine = SdatAudioEngine::new();
+        let owner = engine
+            .add_sequence(3, 2, player_with_scheduled_psg_notes(2))
+            .unwrap();
+
+        assert_eq!(engine.skip_sequence_ticks(owner, 48).unwrap(), 48);
+        assert_eq!(engine.active_sequence_count(), 0);
+        assert_eq!(engine.occupied_channel_count(), 0);
+        assert_eq!(engine.occupied_track_count(), 0);
+    }
+
+    #[test]
     fn engine_lock_unlock_and_stop_unlocked_update_the_real_mixers() {
         let mut engine = SdatAudioEngine::new();
         let owner = engine
