@@ -1044,6 +1044,372 @@ impl<'a> SdatSequencePlayer<'a> {
     }
 }
 
+/// Capacidade fixa de instâncias de sequência gerenciadas pelo runtime.
+pub const SDAT_ENGINE_SEQUENCE_CAPACITY: usize = 32;
+
+#[derive(Debug)]
+struct ManagedSdatSequence<'a> {
+    owner_id: u64,
+    sequence_id: u16,
+    player_no: u8,
+    player: SdatSequencePlayer<'a>,
+    _track_handles: [Option<crate::SdatTrackHandle>; 16],
+}
+
+/// Erros do coordenador compartilhado de áudio SDAT.
+#[derive(Debug)]
+pub enum SdatAudioEngineError {
+    /// Número de player fora do intervalo 0–15.
+    InvalidPlayerNumber(u8),
+    /// Capacidade fixa de sequências esgotada.
+    SequenceCapacityExhausted,
+    /// Identificadores monotônicos de sequência esgotados.
+    OwnerIdExhausted,
+    /// Sequências do mesmo engine precisam compartilhar a taxa de saída.
+    SampleRateMismatch { expected: u32, actual: u32 },
+    /// Falha ao reservar trilhas SSEQ compartilhadas.
+    Runtime(SdatAudioRuntimeError),
+    /// Falha ao processar uma sequência.
+    Player(SdatPlayerError),
+}
+
+impl Display for SdatAudioEngineError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidPlayerNumber(player) => {
+                write!(formatter, "número de player SDAT inválido: {player}")
+            }
+            Self::SequenceCapacityExhausted => {
+                formatter.write_str("capacidade de sequências SDAT esgotada")
+            }
+            Self::OwnerIdExhausted => {
+                formatter.write_str("identificadores de instância SDAT esgotados")
+            }
+            Self::SampleRateMismatch { expected, actual } => write!(
+                formatter,
+                "engine SDAT usa {expected} Hz, mas a sequência usa {actual} Hz"
+            ),
+            Self::Runtime(error) => write!(formatter, "runtime SDAT: {error}"),
+            Self::Player(error) => write!(formatter, "player SDAT: {error}"),
+        }
+    }
+}
+
+impl Error for SdatAudioEngineError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Runtime(error) => Some(error),
+            Self::Player(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<SdatAudioRuntimeError> for SdatAudioEngineError {
+    fn from(error: SdatAudioRuntimeError) -> Self {
+        Self::Runtime(error)
+    }
+}
+
+impl From<SdatPlayerError> for SdatAudioEngineError {
+    fn from(error: SdatPlayerError) -> Self {
+        Self::Player(error)
+    }
+}
+
+/// Engine de áudio que coordena sequências sobre os mesmos 16 canais físicos.
+///
+/// Cada sequência recebe um owner monotônico exclusivo. O engine reserva as
+/// trilhas SSEQ no momento do registro, arbitra note-ons antes da renderização
+/// de cada segmento temporal e interrompe a voz anterior no mixer proprietário
+/// quando um canal é roubado. Toda a capacidade de sequências é reservada na
+/// construção; o ciclo de render não cria nem remove alocações dinâmicas.
+#[derive(Debug)]
+pub struct SdatAudioEngine<'a> {
+    runtime: SdatAudioRuntime,
+    sequences: Vec<Option<ManagedSdatSequence<'a>>>,
+    controls: [SdatPlayerControlState; 16],
+    next_owner_id: u64,
+    output_sample_rate: Option<u32>,
+}
+
+impl Default for SdatAudioEngine<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<'a> SdatAudioEngine<'a> {
+    /// Cria um engine com 32 slots de sequência e um único alocador de 16 canais.
+    #[must_use]
+    pub fn new() -> Self {
+        let mut sequences = Vec::with_capacity(SDAT_ENGINE_SEQUENCE_CAPACITY);
+        sequences.resize_with(SDAT_ENGINE_SEQUENCE_CAPACITY, || None);
+        Self {
+            runtime: SdatAudioRuntime::new(),
+            sequences,
+            controls: [SdatPlayerControlState::default(); 16],
+            next_owner_id: 1,
+            output_sample_rate: None,
+        }
+    }
+
+    /// Registra uma sequência preparada e reserva automaticamente suas trilhas.
+    ///
+    /// O identificador retornado é exclusivo desta instância, mesmo quando
+    /// sequence_id e player_no forem reutilizados por outra sequência.
+    pub fn add_sequence(
+        &mut self,
+        sequence_id: u16,
+        player_no: u8,
+        mut player: SdatSequencePlayer<'a>,
+    ) -> Result<u64, SdatAudioEngineError> {
+        if player_no >= 16 {
+            return Err(SdatAudioEngineError::InvalidPlayerNumber(player_no));
+        }
+        if let Some(expected) = self.output_sample_rate {
+            if expected != player.output_sample_rate() {
+                return Err(SdatAudioEngineError::SampleRateMismatch {
+                    expected,
+                    actual: player.output_sample_rate(),
+                });
+            }
+        }
+        let slot = self
+            .sequences
+            .iter()
+            .position(Option::is_none)
+            .ok_or(SdatAudioEngineError::SequenceCapacityExhausted)?;
+        let owner_id = self.next_owner_id;
+        let next_owner_id = owner_id
+            .checked_add(1)
+            .ok_or(SdatAudioEngineError::OwnerIdExhausted)?;
+        let track_handles = self
+            .runtime
+            .reserve_track_mask(owner_id, player.sseq_track_mask())?;
+        player.apply_control_state(&mut self.runtime, self.controls[usize::from(player_no)]);
+        self.sequences[slot] = Some(ManagedSdatSequence {
+            owner_id,
+            sequence_id,
+            player_no,
+            player,
+            _track_handles: track_handles,
+        });
+        self.next_owner_id = next_owner_id;
+        self.output_sample_rate = self
+            .output_sample_rate
+            .or_else(|| self.sequences[slot].as_ref().map(|entry| entry.player.output_sample_rate()));
+        Ok(owner_id)
+    }
+
+    /// Atualiza controles e aplica imediatamente seus efeitos às vozes ativas.
+    pub fn set_player_controls(
+        &mut self,
+        player_no: u8,
+        controls: SdatPlayerControlState,
+    ) -> Result<(), SdatAudioEngineError> {
+        if player_no >= 16 {
+            return Err(SdatAudioEngineError::InvalidPlayerNumber(player_no));
+        }
+        let controls = SdatPlayerControlState {
+            volume: controls.volume.min(127),
+            ..controls
+        };
+        self.controls[usize::from(player_no)] = controls;
+        let runtime = &mut self.runtime;
+        for sequence in self.sequences.iter_mut().flatten() {
+            if sequence.player_no == player_no {
+                sequence.player.apply_control_state(runtime, controls);
+            }
+        }
+        Ok(())
+    }
+
+    /// Consulta controles atuais do player.
+    #[must_use]
+    pub fn player_controls(&self, player_no: u8) -> Option<SdatPlayerControlState> {
+        self.controls.get(usize::from(player_no)).copied()
+    }
+
+    /// Quantidade de sequências atualmente registradas.
+    #[must_use]
+    pub fn active_sequence_count(&self) -> usize {
+        self.sequences.iter().filter(|entry| entry.is_some()).count()
+    }
+
+    /// Quantidade de canais físicos atualmente ocupados.
+    #[must_use]
+    pub fn occupied_channel_count(&self) -> usize {
+        self.runtime.occupied_count()
+    }
+
+    /// Quantidade de trilhas SSEQ atualmente reservadas.
+    #[must_use]
+    pub fn occupied_track_count(&self) -> usize {
+        self.runtime.occupied_track_count()
+    }
+
+    /// Encerra uma instância, interrompe suas vozes e libera suas trilhas.
+    pub fn stop_sequence(&mut self, owner_id: u64) -> bool {
+        let Some(index) = self
+            .sequences
+            .iter()
+            .position(|entry| entry.as_ref().is_some_and(|sequence| sequence.owner_id == owner_id))
+        else {
+            return false;
+        };
+        self.stop_slot(index);
+        true
+    }
+
+    /// Encerra todas as instâncias com o mesmo índice INFO SEQ.
+    pub fn stop_sequence_by_id(&mut self, sequence_id: u16) -> usize {
+        let mut stopped = 0;
+        for index in (0..self.sequences.len()).rev() {
+            if self.sequences[index]
+                .as_ref()
+                .is_some_and(|sequence| sequence.sequence_id == sequence_id)
+            {
+                self.stop_slot(index);
+                stopped += 1;
+            }
+        }
+        stopped
+    }
+
+    /// Encerra todas as instâncias associadas ao player indicado.
+    pub fn stop_sequences_by_player(&mut self, player_no: u8) -> usize {
+        if player_no >= 16 {
+            return 0;
+        }
+        let mut stopped = 0;
+        for index in (0..self.sequences.len()).rev() {
+            if self.sequences[index]
+                .as_ref()
+                .is_some_and(|sequence| sequence.player_no == player_no)
+            {
+                self.stop_slot(index);
+                stopped += 1;
+            }
+        }
+        stopped
+    }
+
+    /// Renderiza todas as sequências no mesmo buffer estéreo.
+    ///
+    /// O coordenador divide o bloco nos próximos eventos de qualquer sequência.
+    /// Assim, o roubo de canal acontece no frame correto e a voz anterior é
+    /// removida antes que o segmento seguinte seja mixado.
+    pub fn render(&mut self, output_stereo: &mut [f64]) -> Result<usize, SdatAudioEngineError> {
+        if !output_stereo.len().is_multiple_of(2) {
+            return Err(SdatAudioEngineError::Player(
+                SdatMixerError::OddStereoBufferLength.into(),
+            ));
+        }
+        output_stereo.fill(0.0);
+        let total_frames = output_stereo.len() / 2;
+        let mut rendered = 0_usize;
+
+        while rendered < total_frames {
+            for index in 0..self.sequences.len() {
+                let should_process = self.sequences[index]
+                    .as_ref()
+                    .is_some_and(|sequence| !sequence.player.controls.paused);
+                if should_process {
+                    self.process_slot_events(index)?;
+                }
+            }
+
+            for index in (0..self.sequences.len()).rev() {
+                if self.sequences[index]
+                    .as_ref()
+                    .is_some_and(|sequence| sequence.player.is_finished())
+                {
+                    self.stop_slot(index);
+                }
+            }
+
+            let remaining = total_frames - rendered;
+            let mut segment_frames = remaining;
+            for sequence in self.sequences.iter().flatten() {
+                if !sequence.player.controls.paused {
+                    if let Some(delta) = sequence.player.frames_until_next_event() {
+                        if delta == 0 {
+                            return Err(SdatAudioEngineError::Player(
+                                SdatPlayerError::InvalidScheduledVoiceState,
+                            ));
+                        }
+                        segment_frames = segment_frames.min(
+                            usize::try_from(delta).unwrap_or(usize::MAX),
+                        );
+                    }
+                }
+            }
+            if segment_frames == 0 {
+                return Err(SdatAudioEngineError::Player(
+                    SdatPlayerError::InvalidScheduledVoiceState,
+                ));
+            }
+
+            let start = rendered * 2;
+            let end = start + segment_frames * 2;
+            let runtime = &mut self.runtime;
+            for sequence in self.sequences.iter_mut().flatten() {
+                if !sequence.player.controls.paused {
+                    sequence
+                        .player
+                        .render_managed_segment(&mut output_stereo[start..end], runtime)?;
+                }
+            }
+            rendered += segment_frames;
+
+            for index in (0..self.sequences.len()).rev() {
+                if self.sequences[index]
+                    .as_ref()
+                    .is_some_and(|sequence| sequence.player.is_finished())
+                {
+                    self.stop_slot(index);
+                }
+            }
+        }
+
+        for sample in output_stereo {
+            *sample = sample.clamp(-32_768.0, 32_767.0);
+        }
+        Ok(total_frames)
+    }
+
+    fn process_slot_events(&mut self, index: usize) -> Result<(), SdatAudioEngineError> {
+        let Some(mut current) = self.sequences[index].take() else {
+            return Ok(());
+        };
+        let owner_id = current.owner_id;
+        let runtime = &mut self.runtime;
+        let sequences = &mut self.sequences;
+        let result = current.player.process_due_events_managed(runtime, owner_id, |stolen_owner, voice| {
+            if let Some(previous) = sequences
+                .iter_mut()
+                .flatten()
+                .find(|sequence| sequence.owner_id == stolen_owner)
+            {
+                previous.player.evict_voice_immediately(voice);
+            }
+        });
+        self.sequences[index] = Some(current);
+        result.map_err(SdatAudioEngineError::Player)
+    }
+
+    fn stop_slot(&mut self, index: usize) {
+        let Some(mut sequence) = self.sequences[index].take() else {
+            return;
+        };
+        let (voices, count, _) = self.runtime.release_sequence_owner(sequence.owner_id);
+        for handle in voices.iter().take(count).flatten().copied() {
+            sequence.player.evict_voice_immediately(handle);
+        }
+    }
+}
+
 /// Erros ao renderizar vários players SDAT em um único buffer estéreo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SdatPlayerGroupError {
