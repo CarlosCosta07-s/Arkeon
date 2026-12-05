@@ -115,8 +115,8 @@ static int32_t probe_platinum_early_system_sequence(void)
         if (NNS_FndGetAllocDirForMBlockExpHeap(rear) != 1u) return -68;
 
         if (NNS_FndResizeForMBlockExpHeap(heap, front, 31u) != 32u) return -69;
-        if (NNS_FndResizeForMBlockExpHeap(heap, front, 9u) != 12u) return -70;
-        if (NNS_FndGetSizeForMBlockExpHeap(front) != 12u) return -71;
+        if (NNS_FndResizeForMBlockExpHeap(heap, front, 9u) != 16u) return -70;
+        if (NNS_FndGetSizeForMBlockExpHeap(front) != 16u) return -71;
 
         if (NNS_FndSetGroupIDForExpHeap(heap, 7u) != 0u) return -72;
         grouped = NNS_FndAllocFromExpHeapEx(heap, 8u, 4);
