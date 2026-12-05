@@ -11,6 +11,7 @@ use arkeon_cartridge::{
     SdatAudioEngine, SdatAudioEngineError, SdatPlayerControlState, SdatPlayerError,
     SdatPlayerMuteMode, SdatSequencePlayer,
 };
+use arkeon_ds_services::PlatinumAudioError;
 use arkeon_ds_services::{
     PlatinumAudioMuteMode, PlatinumAudioPlayerState, PlatinumAudioService,
 };
@@ -27,6 +28,8 @@ pub enum AudioOutputError {
     Player(SdatPlayerError),
     /// O runtime compartilhado encontrou uma falha de sequência/canais.
     Engine(SdatAudioEngineError),
+    /// O serviço de áudio Platinum não pôde fornecer o estado do player.
+    Service(PlatinumAudioError),
     /// O player informou mais frames do que o bloco solicitado.
     InvalidRenderedFrameCount {
         /// Frames solicitados ao player.
@@ -45,6 +48,7 @@ impl Display for AudioOutputError {
             ),
             Self::Player(error) => write!(formatter, "falha no player de áudio: {error}"),
             Self::Engine(error) => write!(formatter, "falha no engine global de áudio: {error}"),
+            Self::Service(error) => write!(formatter, "falha no serviço Platinum: {error}"),
             Self::InvalidRenderedFrameCount {
                 requested,
                 rendered,
@@ -187,6 +191,17 @@ impl<'a> AudioEngineOutputSession<'a> {
         }
     }
 
+    /// Envolve um engine compartilhado já criado.
+    #[must_use]
+    pub fn from_engine(engine: SdatAudioEngine<'a>) -> Self {
+        Self { engine }
+    }
+
+    /// Acesso ao engine para registrar sequências preparadas pelo pipeline SDAT.
+    pub fn engine_mut(&mut self) -> &mut SdatAudioEngine<'a> {
+        &mut self.engine
+    }
+
     /// Registra um player já preparado e reserva suas trilhas automaticamente.
     pub fn add_sequence(
         &mut self,
@@ -234,13 +249,7 @@ impl<'a> AudioEngineOutputSession<'a> {
     ) -> Result<(), AudioOutputError> {
         let state = service
             .player_state(player_no)
-            .map_err(|error| AudioOutputError::Engine(SdatAudioEngineError::InvalidPlayerNumber(
-                if error == arkeon_ds_services::PlatinumAudioError::InvalidPlayerNumber {
-                    player_no
-                } else {
-                    u8::MAX
-                },
-            )))?;
+            .map_err(AudioOutputError::Service)?;
         self.set_player_controls(player_no, state)
     }
 
