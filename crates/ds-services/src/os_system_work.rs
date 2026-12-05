@@ -277,7 +277,7 @@ mod tests {
 
     use super::{
         HW_INIT_LOCK_BUFFER_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_SHARED_LOCK_BUFFER_ADDRESS,
-        HW_SHARED_LOCK_BUFFER_END, OsPxiEndpoint, OsSystemWork, OS_SYSTEM_WORK_SIZE,
+        HW_SHARED_LOCK_BUFFER_END, OS_SYSTEM_WORK_SIZE, OsPxiEndpoint, OsSystemWork,
     };
     use crate::os_lock::{OS_MAINP_LOCK_ID_START, OS_SUBP_LOCK_ID_START};
 
