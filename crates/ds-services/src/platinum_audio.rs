@@ -48,8 +48,6 @@ pub enum PlatinumAudioError {
     HandleCapacityExhausted,
     /// O handle não pertence à tabela atual ou já foi liberado.
     InvalidHandle,
-    /// O identificador de sequência não é válido para o serviço.
-    InvalidSequenceId,
     /// A geração do handle excedeu o limite representável.
     HandleGenerationExhausted,
 }
@@ -154,7 +152,7 @@ impl PlatinumAudioService {
         let slot = self
             .handles
             .iter_mut()
-            .position(Option::is_none)
+            .position(|slot| slot.is_none())
             .ok_or(PlatinumAudioError::HandleCapacityExhausted)?;
         let generation = self.generations[slot]
             .checked_add(1)
