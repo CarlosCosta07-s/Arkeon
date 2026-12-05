@@ -97,6 +97,19 @@ Esses pontos são requisitos de investigação e paridade, não uma afirmação 
 A referência é consultada para comportamento e arquitetura. Nenhum código ou
 asset desses caminhos pode ser copiado para o Arkeon.
 
+## Atualização de implementação — controles de player
+
+O serviço host `PlatinumAudioService` agora mantém estado fixo independente para os 16 números de player observados na interface do driver de referência:
+
+- Pausa por player.
+- Prioridade lógica para futura arbitragem.
+- Volume lógico limitado a 0–127.
+- Máscara de canais físicos alocáveis.
+- Máscara de trilhas e modos de mute: Off, NoStop, Release e Stop.
+- Consulta do estado e rejeição explícita de números fora de 0–15.
+
+Esses controles são estado de plano de controle e possuem testes de isolamento entre players e validação de índices. **Ainda não alteram o mixer nem o interpretador SSEQ**; não anunciar pausa/mute/volume efetivos no áudio até conectar esses campos às trilhas e vozes ativas. Os valores padrão do serviço host são defaults internos, não uma afirmação de que reproduzem todos os defaults do NitroSDK.
+
 ## Atualização de implementação — runtime compartilhado
 
 O Arkeon agora possui `SdatAudioRuntime` em
