@@ -807,12 +807,12 @@ pub unsafe extern "C" fn NNS_FndGetAllocatableSizeForExpHeapEx(
         let Some(free_end) = (unsafe { block_end(current) }) else {
             return 0;
         };
-        if let Some(aligned) = align_up(free_mem, effective_alignment) {
-            if aligned < free_end {
-                let available = free_end - aligned;
-                let allocatable = available & !(HOST_BLOCK_ALIGNMENT - 1);
-                max_size = max_size.max(allocatable);
-            }
+        if let Some(aligned) = align_up(free_mem, effective_alignment)
+            && aligned < free_end
+        {
+            let available = free_end - aligned;
+            let allocatable = available & !(HOST_BLOCK_ALIGNMENT - 1);
+            max_size = max_size.max(allocatable);
         }
         current = unsafe { (*current).next };
         visited += 1;
@@ -1214,7 +1214,7 @@ pub extern "C" fn Arkeon_NnsExpHeapInvalidCallCount() -> u64 {
 /// The output order is documented in the C probe header. Returns zero on success.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
-pub extern "C" fn Arkeon_NnsExpHeapLayout(values: *mut usize, capacity: usize) -> i32 {
+pub unsafe extern "C" fn Arkeon_NnsExpHeapLayout(values: *mut usize, capacity: usize) -> i32 {
     if values.is_null() || capacity < 21 {
         return -1;
     }
@@ -1258,8 +1258,9 @@ mod tests {
     #[test]
     fn native_pointer_abi_layout_is_self_consistent() {
         let mut values = [0_usize; 21];
+        // SAFETY: values is a writable fixed-size array matching capacity.
         assert_eq!(
-            Arkeon_NnsExpHeapLayout(values.as_mut_ptr(), values.len()),
+            unsafe { Arkeon_NnsExpHeapLayout(values.as_mut_ptr(), values.len()) },
             0
         );
         assert_eq!(values[0], size_of::<NnsFndHeapHead>());
