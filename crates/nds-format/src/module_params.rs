@@ -532,7 +532,25 @@ pub enum NdsArm9MemoryFootprintError {
     AllocationFailed {
         /// Number of resident range records requested.
         count: usize,
+        /// The loader-provided low boundary is not aligned to Nitro's 32-byte arena boundary.
+    MisalignedLinkerArenaLow(u32),
+    /// The loader-provided low boundary overlaps a measured resident ARM9 range.
+    LinkerArenaLowBelowResidentFootprint {
+        /// Low boundary supplied by the loader/linker.
+        low: u32,
+        /// Minimum aligned boundary after measured resident ranges.
+        minimum: u32,
     },
+    /// The supplied low boundary leaves no usable bytes in the measured window.
+    LinkerArenaLowOutsideWindow {
+        /// Low boundary supplied by the loader/linker.
+        low: u32,
+        /// Start-inclusive address of the measured memory window.
+        start: u32,
+        /// Exclusive end of the measured memory window.
+        end: u32,
+    },
+},
 }
 
 impl Display for NdsArm9MemoryFootprintError {
@@ -559,6 +577,18 @@ impl Display for NdsArm9MemoryFootprintError {
                     "não foi possível reservar {count} metadados de região ARM9"
                 )
             }
+            Self::MisalignedLinkerArenaLow(low) => write!(
+                formatter,
+                "SDK_MAIN_ARENA_LO {low:#010X} não está alinhado a 32 bytes"
+            ),
+            Self::LinkerArenaLowBelowResidentFootprint { low, minimum } => write!(
+                formatter,
+                "SDK_MAIN_ARENA_LO {low:#010X} sobrepõe a faixa residente ARM9; mínimo medido {minimum:#010X}"
+            ),
+            Self::LinkerArenaLowOutsideWindow { low, start, end } => write!(
+                formatter,
+                "SDK_MAIN_ARENA_LO {low:#010X} não deixa capacidade útil na janela {start:#010X}..{end:#010X}"
+            ),
         }
     }
 }
@@ -713,6 +743,41 @@ impl NdsArm9MemoryFootprint {
     #[must_use]
     pub const fn candidate_arena_low(&self) -> Option<u32> {
         self.candidate_arena_low
+    }
+
+    /// Validates a low boundary supplied by a link map or a trusted loader.
+    ///
+    /// This checks alignment, the measured resident-image lower bound and
+    /// remaining capacity in the selected window. It does not derive or
+    /// authenticate the SDK_MAIN_ARENA_LO linker symbol; the caller must
+    /// supply that value from the actual linked Platinum image.
+    pub fn validate_linker_arena_low(&self, low: u32) -> Result<(), NdsArm9MemoryFootprintError> {
+        if !low.is_multiple_of(32) {
+            return Err(NdsArm9MemoryFootprintError::MisalignedLinkerArenaLow(low));
+        }
+        if low <= self.memory_window.start || low >= self.memory_window.end {
+            return Err(NdsArm9MemoryFootprintError::LinkerArenaLowOutsideWindow {
+                low,
+                start: self.memory_window.start,
+                end: self.memory_window.end,
+            });
+        }
+        let Some(minimum) = self.candidate_arena_low else {
+            return Err(NdsArm9MemoryFootprintError::LinkerArenaLowOutsideWindow {
+                low,
+                start: self.memory_window.start,
+                end: self.memory_window.end,
+            });
+        };
+        if low < minimum {
+            return Err(
+                NdsArm9MemoryFootprintError::LinkerArenaLowBelowResidentFootprint {
+                    low,
+                    minimum,
+                },
+            );
+        }
+        Ok(())
     }
 }
 
@@ -1068,6 +1133,52 @@ mod tests {
             footprint.occupied_ranges()[3].source,
             NdsArm9ResidentRangeSource::Overlay(7)
         );
+    }
+
+
+    #[test]
+    fn validates_linker_low_against_measured_resident_footprint() {
+        use super::{
+            NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError,
+        };
+        use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
+
+        let image = make_module_image(0);
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
+        let mut overlay_bytes = [0_u8; NDS_OVERLAY_ENTRY_SIZE];
+        overlay_bytes[0..4].copy_from_slice(&7_u32.to_le_bytes());
+        overlay_bytes[4..8].copy_from_slice(&(LOAD_ADDRESS + 0x4000).to_le_bytes());
+        overlay_bytes[8..12].copy_from_slice(&0x60_u32.to_le_bytes());
+        overlay_bytes[12..16].copy_from_slice(&0x20_u32.to_le_bytes());
+        let overlays = NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, 1)
+            .expect("overlay ARM9 válido");
+        let footprint = NdsArm9MemoryFootprint::measure(
+            &params,
+            &overlays,
+            LOAD_ADDRESS..(LOAD_ADDRESS + 0x8000),
+        )
+        .expect("footprint ARM9");
+
+        assert_eq!(
+            footprint.validate_linker_arena_low(LOAD_ADDRESS + 0x4080),
+            Ok(())
+        );
+        assert!(matches!(
+            footprint.validate_linker_arena_low(LOAD_ADDRESS + 0x407F),
+            Err(NdsArm9MemoryFootprintError::MisalignedLinkerArenaLow(_))
+        ));
+        assert!(matches!(
+            footprint.validate_linker_arena_low(LOAD_ADDRESS + 0x4000),
+            Err(NdsArm9MemoryFootprintError::LinkerArenaLowBelowResidentFootprint {
+                ..
+            })
+        ));
+        assert!(matches!(
+            footprint.validate_linker_arena_low(LOAD_ADDRESS + 0x8000),
+            Err(NdsArm9MemoryFootprintError::LinkerArenaLowOutsideWindow {
+                ..
+            })
+        ));
     }
 
     #[test]
