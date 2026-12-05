@@ -1277,7 +1277,7 @@ mod tests {
 
         let _launcher_binding = runtime.bind_current_thread(launcher, queue).unwrap();
         assert_eq!(runtime.wake_thread(launcher, worker), Ok(true));
-        assert_eq!(runtime.sleep_current_on_queue(launcher, queue), Ok(worker));
+        assert_eq!(runtime.sleep_current_on_queue(launcher, queue), Ok(launcher));
         assert!(worker_result.recv().unwrap());
         worker_host.join().unwrap();
 
