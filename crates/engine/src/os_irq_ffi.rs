@@ -14,6 +14,8 @@ use arkeon_ds_services::{IrqMask, IrqWaitError, IrqWaitQueue, OsThreadHostRuntim
 static HOST_IRQ_QUEUE: OnceLock<IrqWaitQueue> = OnceLock::new();
 static CLEAR_WAIT_CALLS: [AtomicU64; 32] = [const { AtomicU64::new(0) }; 32];
 static HOST_VBLANK_COUNT: AtomicU32 = AtomicU32::new(0);
+/// Host IF register: requests are latched here and taken after the halt hook returns.
+static HOST_PENDING_IRQ_REQUESTS: AtomicU32 = AtomicU32::new(0);
 static HOST_ENABLED_IRQ_MASK: AtomicU32 = AtomicU32::new(0);
 static HOST_IRQ_MASTER_ENABLED: AtomicU32 = AtomicU32::new(0);
 static INVALID_CALLS: AtomicU64 = AtomicU64::new(0);
@@ -41,17 +43,7 @@ pub const OS_IE_V_BLANK: u32 = 1 << 0;
 /// Máscara NitroSDK do evento Timer 3 (IE bit 6 no Nintendo DS).
 pub const OS_IE_TIMER3: u32 = 1 << 6;
 
-/// Dispatches enabled host IRQ sources through the registered handler table.
-///
-/// This is a software dispatcher for host-originated events, not a physical DS
-/// interrupt handler. Timer0-Timer3 registrations are one-shot, matching the
-/// NitroSDK handler-table contract.
-pub fn dispatch_host_irq(mask: IrqMask) -> IrqMask {
-    if HOST_IRQ_MASTER_ENABLED.load(Ordering::Acquire) == 0 {
-        return IrqMask::new(0);
-    }
-
-    let active_bits = mask.bits() & HOST_ENABLED_IRQ_MASK.load(Ordering::Acquire);
+fn dispatch_enabled_irq_bits(active_bits: u32) -> IrqMask {
     if active_bits == 0 {
         return IrqMask::new(0);
     }
@@ -77,11 +69,67 @@ pub fn dispatch_host_irq(mask: IrqMask) -> IrqMask {
         callbacks
     };
 
+    if active_bits & OS_IE_V_BLANK != 0 {
+        HOST_VBLANK_COUNT.fetch_add(1, Ordering::AcqRel);
+    }
+
     for callback in callbacks.into_iter().flatten() {
         callback();
     }
 
     IrqMask::new(active_bits)
+}
+
+/// Dispatches enabled host IRQ sources through the registered handler table.
+///
+/// This is an immediate compatibility path for explicit host/test injection.
+/// Native boot uses raise_host_irq_request and dispatch_pending_host_irqs so
+/// handlers run only after the idle halt hook has returned.
+pub fn dispatch_host_irq(mask: IrqMask) -> IrqMask {
+    if HOST_IRQ_MASTER_ENABLED.load(Ordering::Acquire) == 0 {
+        return IrqMask::new(0);
+    }
+
+    let active_bits = mask.bits() & HOST_ENABLED_IRQ_MASK.load(Ordering::Acquire);
+    dispatch_enabled_irq_bits(active_bits)
+}
+
+/// Latches an IF-style host interrupt request without running its handler.
+///
+/// This is the hardware half of an event: the current halt/frame hook raises
+/// the request, and the OS dispatcher takes it after that hook returns.
+pub fn raise_host_irq_request(mask: IrqMask) {
+    if !mask.is_empty() {
+        HOST_PENDING_IRQ_REQUESTS.fetch_or(mask.bits(), Ordering::AcqRel);
+    }
+}
+
+/// Takes all currently eligible pending requests and runs their handlers.
+///
+/// Requests blocked by IE or IME remain pending, matching the latched IF bit.
+/// New requests raised while handlers run remain set for the next dispatch.
+pub fn dispatch_pending_host_irqs() -> IrqMask {
+    loop {
+        if HOST_IRQ_MASTER_ENABLED.load(Ordering::Acquire) == 0 {
+            return IrqMask::new(0);
+        }
+
+        let pending = HOST_PENDING_IRQ_REQUESTS.load(Ordering::Acquire);
+        let eligible = pending & HOST_ENABLED_IRQ_MASK.load(Ordering::Acquire);
+        if eligible == 0 {
+            return IrqMask::new(0);
+        }
+
+        let remaining = pending & !eligible;
+        if HOST_PENDING_IRQ_REQUESTS
+            .compare_exchange(pending, remaining, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            continue;
+        }
+
+        return dispatch_enabled_irq_bits(eligible);
+    }
 }
 
 /// Delivers one VBlank through the logical host IE/IME configuration.
@@ -96,9 +144,7 @@ pub fn dispatch_host_vblank() -> bool {
         return false;
     }
 
-    HOST_VBLANK_COUNT.fetch_add(1, Ordering::AcqRel);
-    let _ = dispatch_host_irq(vblank);
-    true
+    !dispatch_enabled_irq_bits(vblank.bits()).is_empty()
 }
 
 /// Retorna o contador global de VBlank do host.
@@ -298,6 +344,7 @@ pub extern "C" fn OS_RestoreIrq(enable: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_InitIrqTable() {
     lock_host_irq_functions().fill(Some(host_empty_irq_handler));
+    HOST_PENDING_IRQ_REQUESTS.store(0, Ordering::Release);
     HOST_VBLANK_COUNT.store(0, Ordering::Release);
 }
 
@@ -441,6 +488,36 @@ mod tests {
         );
         assert_eq!(runtime.current_thread(), Some(launcher));
         clear_host_irq_check_flags(mask).unwrap();
+    }
+
+    static PENDING_IRQ_TEST_CALLS: AtomicU32 = AtomicU32::new(0);
+
+    extern "C" fn pending_irq_test_handler() {
+        PENDING_IRQ_TEST_CALLS.fetch_add(1, Ordering::AcqRel);
+    }
+
+    #[test]
+    fn raised_host_irq_is_not_taken_until_the_pending_dispatcher_runs() {
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mask = IrqMask::new(1 << 22);
+        let previous_ime = super::OS_EnableIrq();
+        let previous_ie = super::OS_EnableIrqMask(mask.bits());
+        super::OS_SetIrqFunction(mask.bits(), Some(pending_irq_test_handler));
+        PENDING_IRQ_TEST_CALLS.store(0, Ordering::Release);
+        let before = super::HOST_PENDING_IRQ_REQUESTS.load(Ordering::Acquire);
+
+        super::raise_host_irq_request(mask);
+        assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 0);
+        assert_ne!(super::HOST_PENDING_IRQ_REQUESTS.load(Ordering::Acquire) & mask.bits(), 0);
+
+        assert_eq!(super::dispatch_pending_host_irqs(), mask);
+        assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 1);
+        assert_eq!(super::HOST_PENDING_IRQ_REQUESTS.load(Ordering::Acquire) & mask.bits(), 0);
+
+        super::OS_SetIrqFunction(mask.bits(), None);
+        super::OS_SetIrqMask(previous_ie);
+        super::OS_RestoreIrq(previous_ime);
+        let _ = before;
     }
 
     #[test]
