@@ -1291,7 +1291,7 @@ mod tests {
         let image = make_module_image(0);
         let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
 
-        // One overlay occupies retail Main RAM. The other two model MainEx
+        // One overlay occupies SDK_4M/SDK_TS Main RAM. The other two model MainEx
         // and ITCM placements and must not move the Main Arena low boundary.
         let mut overlay_bytes = vec![0_u8; NDS_OVERLAY_ENTRY_SIZE * 3];
         let records = [
