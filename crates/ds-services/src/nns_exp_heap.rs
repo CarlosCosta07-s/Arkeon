@@ -368,7 +368,6 @@ unsafe fn allocate_from_heap(
     let mut visited = 0_usize;
     let mut selected = ptr::null_mut();
     let mut selected_mem = 0_usize;
-    let mut selected_previous = ptr::null_mut();
     let mut smallest_range = usize::MAX;
     let alloc_mode = unsafe { (*exp).feature & 1 };
 
@@ -1067,7 +1066,7 @@ pub unsafe extern "C" fn NNS_FndSetAllocModeForExpHeap(heap: *mut c_void, mode: 
     }
     let exp = unsafe { exp_head(heap as usize) };
     let previous = unsafe { (*exp).feature & 1 };
-    unsafe { (*exp).feature = (unsafe { (*exp).feature } & !1) | mode };
+    unsafe { (*exp).feature = ((*exp).feature & !1) | mode };
     previous
 }
 
