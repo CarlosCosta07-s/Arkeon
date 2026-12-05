@@ -52,18 +52,15 @@ Consequentemente, os handles continuam não inicializados na fronteira real C/Ru
 
 ## Próxima implementação exigida
 
-Implementar uma camada própria de compatibilidade NNS ExpHeap, sem transplantar código do Eidos ou ampliar a exceção de reutilização de SDK já documentada pelo Arkeon. Ela deve operar sobre o backing fornecido pela Main Arena, e não sobre uma segunda alocação de memória invisível ao jogo.
+O próximo passo é tornar os testes anteriores reproduzíveis nas três plataformas e fechar os pontos de integração, sem declarar equivalência total prematuramente:
 
-Critérios mínimos antes de conectar `Heap_InitSystem`:
+1. Passar CI Linux/Windows para formatação, testes, ABI e Clippy; compilar a mesma superfície no Android arm64.
+2. Acrescentar testes para todos os casos-limite do alocador e corrigir diferenças descobertas contra o comportamento público do NitroSystem fixado.
+3. Ligar as tabelas de handles, parent handles, backings e heap indices aos dados reais de Platinum, incluindo o mapeamento dos heaps lógicos que não possuem backing no início.
+4. Integrar a rotina de criação à sequência upstream real, depois que o loader puder fornecer a Main Arena de maneira verificável.
+5. Separar compatibilidade validada em Platinum de funções NNS ainda não usadas/validadas.
 
-1. Handle C estável baseado no endereço inicial do backing e cabeçalhos compatíveis com os acessos públicos usados pelo jogo.
-2. Alocação pela frente e por trás, com alinhamento positivo/negativo, fragmentação e coalescência.
-3. Liberação, consulta de tamanho, consulta de espaço livre e redimensionamento nos casos usados por Platinum.
-4. Rejeição segura de handle inválido, ponteiro estrangeiro, double-free, overflow e região insuficiente.
-5. Testes de layout C/Rust e comportamento em Windows x64, Linux x64 e Android arm64.
-6. Teste de integração que execute a sequência real de criação dos quatro heaps raiz antes dos quatro SysTaskManagers.
-
-A camada não deve afirmar compatibilidade integral com todas as funções do NitroSystem até que a superfície usada por Platinum tenha sido auditada e testada. O caminho de inicialização deve continuar falhando de forma explícita se algum heap não puder ser criado.
+O caminho de inicialização deve continuar falhando de forma explícita quando um heap obrigatório não puder ser criado.
 
 ## Referência de comportamento
 
