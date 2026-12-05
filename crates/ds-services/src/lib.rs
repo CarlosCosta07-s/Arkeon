@@ -27,6 +27,7 @@ pub mod platinum_heap_init_block;
 pub mod platinum_heap_profile;
 pub mod platinum_heap_runtime;
 pub mod platinum_heap_table;
+pub mod pxi;
 #[allow(unsafe_code)]
 pub mod platinum_sys_task_managers;
 pub mod rtc;
@@ -53,6 +54,11 @@ pub use sys_task::{
     PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY, PLATINUM_PRINT_TASK_CAPACITY,
     PLATINUM_VBLANK_TASK_CAPACITY, PlatinumTaskManagers, SysTaskCallback, SysTaskExecutionReport,
     SysTaskId, SysTaskManager, SysTaskManagerError, SysTaskSnapshot, SysTaskState,
+};
+
+pub use pxi::{
+    PXI_SYNC_NIBBLE_CYCLE, PXI_SYNC_WAIT_POLLS, PxiHandshakeError, PxiHandshakePeer,
+    PxiHandshakeReport, run_pxi_startup_handshake,
 };
 
 pub use rtc::{
