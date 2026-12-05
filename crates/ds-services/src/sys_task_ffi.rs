@@ -7,12 +7,13 @@
 use std::ffi::c_void;
 use std::mem::{align_of, size_of};
 use std::ptr;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 static MAIN_TASK_MANAGER: AtomicPtr<SysTaskManagerWire> = AtomicPtr::new(ptr::null_mut());
 static VBLANK_TASK_MANAGER: AtomicPtr<SysTaskManagerWire> = AtomicPtr::new(ptr::null_mut());
 static POST_VBLANK_TASK_MANAGER: AtomicPtr<SysTaskManagerWire> = AtomicPtr::new(ptr::null_mut());
 static PRINT_TASK_MANAGER: AtomicPtr<SysTaskManagerWire> = AtomicPtr::new(ptr::null_mut());
+static TASK_MANAGERS_BOUND: AtomicBool = AtomicBool::new(false);
 
 /// Assinatura C original de SysTaskFunc.
 pub type SysTaskFunc = extern "C" fn(*mut SysTaskWire, *mut c_void);
@@ -457,6 +458,12 @@ pub unsafe extern "C" fn Arkeon_BindSysTaskManagers(
     if main.is_null() || vblank.is_null() || post_vblank.is_null() || print.is_null() {
         return 0;
     }
+    if TASK_MANAGERS_BOUND
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return 0;
+    }
     MAIN_TASK_MANAGER.store(main, Ordering::Release);
     VBLANK_TASK_MANAGER.store(vblank, Ordering::Release);
     POST_VBLANK_TASK_MANAGER.store(post_vblank, Ordering::Release);
@@ -475,6 +482,7 @@ pub extern "C" fn Arkeon_UnbindSysTaskManagers() {
     VBLANK_TASK_MANAGER.store(ptr::null_mut(), Ordering::Release);
     POST_VBLANK_TASK_MANAGER.store(ptr::null_mut(), Ordering::Release);
     PRINT_TASK_MANAGER.store(ptr::null_mut(), Ordering::Release);
+    TASK_MANAGERS_BOUND.store(false, Ordering::Release);
 }
 
 /// Adiciona uma tarefa ao manager principal (SysTask_Start).
@@ -491,6 +499,9 @@ pub unsafe extern "C" fn SysTask_Start(
     parameter: *mut c_void,
     priority: u32,
 ) -> *mut SysTaskWire {
+    if !TASK_MANAGERS_BOUND.load(Ordering::Acquire) {
+        return ptr::null_mut();
+    }
     let manager = MAIN_TASK_MANAGER.load(Ordering::Acquire);
     if manager.is_null() {
         return ptr::null_mut();
@@ -509,6 +520,9 @@ pub unsafe extern "C" fn SysTask_ExecuteOnVBlank(
     parameter: *mut c_void,
     priority: u32,
 ) -> *mut SysTaskWire {
+    if !TASK_MANAGERS_BOUND.load(Ordering::Acquire) {
+        return ptr::null_mut();
+    }
     let manager = VBLANK_TASK_MANAGER.load(Ordering::Acquire);
     if manager.is_null() {
         return ptr::null_mut();
@@ -527,6 +541,9 @@ pub unsafe extern "C" fn SysTask_CreateOnPrintQueue(
     parameter: *mut c_void,
     priority: u32,
 ) -> *mut SysTaskWire {
+    if !TASK_MANAGERS_BOUND.load(Ordering::Acquire) {
+        return ptr::null_mut();
+    }
     let manager = PRINT_TASK_MANAGER.load(Ordering::Acquire);
     if manager.is_null() {
         return ptr::null_mut();
@@ -545,6 +562,9 @@ pub unsafe extern "C" fn SysTask_ExecuteAfterVBlank(
     parameter: *mut c_void,
     priority: u32,
 ) -> *mut SysTaskWire {
+    if !TASK_MANAGERS_BOUND.load(Ordering::Acquire) {
+        return ptr::null_mut();
+    }
     let manager = POST_VBLANK_TASK_MANAGER.load(Ordering::Acquire);
     if manager.is_null() {
         return ptr::null_mut();
