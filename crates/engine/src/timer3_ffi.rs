@@ -205,7 +205,10 @@ mod tests {
         use arkeon_ds_services::IrqMask;
 
         let mut timer = GlobalTimer3::default();
-        assert_eq!(timer.request_irq_at(0), Err(crate::timer3::Timer3ClockError::NotStarted));
+        assert_eq!(
+            timer.request_irq_at(0),
+            Err(crate::timer3::Timer3ClockError::NotStarted)
+        );
         timer.start();
         let timer3 = IrqMask::new(OS_IE_TIMER3);
         let _ = clear_host_irq_requests(timer3);

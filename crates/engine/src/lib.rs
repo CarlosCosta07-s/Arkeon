@@ -491,9 +491,9 @@ impl GameRuntime {
 
     /// Prepara um frame para o caminho NitroMain sem tomar a interrupção ainda.
     ///
-    /// Atualiza o relógio, confirma os registros visuais, renderiza e apenas
-    /// levanta o pedido IF. O dispatcher de OS deve chamar
-    /// `dispatch_pending_platform_irqs` depois que o halt hook retornar.
+    /// Confirma os registros visuais e levanta IF no limite de VBlank. Depois
+    /// atualiza o relógio e renderiza ainda dentro do halt hook; o dispatcher
+    /// chama `dispatch_pending_platform_irqs` somente após o hook retornar.
     pub fn prepare_vblank_after_render(
         &self,
         mask: IrqMask,
@@ -504,15 +504,22 @@ impl GameRuntime {
             return Err(GameRuntimeError::IrqWait(IrqWaitError::EmptyMask));
         }
 
+        let next_frame = self
+            .lock_frame_clock()
+            .frame()
+            .saturating_add(1);
+
+        // O VBlank confirma a imagem e levanta IF enquanto o host ainda está
+        // no halt hook. O OS só toma a interrupção depois do retorno do hook.
+        commit(next_frame);
+        os_irq_ffi::raise_host_irq_request(mask);
+
         let frame = {
             let mut clock = self.lock_frame_clock();
             clock.advance_frame();
             clock.frame()
         };
-
-        commit(frame);
         render(frame);
-        os_irq_ffi::raise_host_irq_request(mask);
         Ok(frame)
     }
 
@@ -1071,6 +1078,35 @@ mod tests {
         assert_eq!(runtime.wait_for_vblank(vblank, true), Ok(1));
         assert_eq!(runtime.pending_irq_check_flags(), IrqMask::new(0));
         runtime.clear_irq_check_flags(vblank).unwrap();
+    }
+
+    #[test]
+    fn native_halt_frame_commits_raises_if_then_renders_before_dispatch() {
+        use std::cell::RefCell;
+
+        let runtime = GameRuntime::new();
+        let vblank = IrqMask::new(os_irq_ffi::OS_IE_V_BLANK);
+        let events = RefCell::new(Vec::new());
+        let frame = runtime
+            .prepare_vblank_after_render(
+                vblank,
+                |number| {
+                    assert_eq!(number, 1);
+                    assert_eq!(runtime.completed_frame_count(), 0);
+                    events.borrow_mut().push("commit");
+                },
+                |number| {
+                    assert_eq!(number, 1);
+                    assert_eq!(runtime.completed_frame_count(), 1);
+                    events.borrow_mut().push("render");
+                },
+            )
+            .unwrap();
+
+        assert_eq!(frame, 1);
+        assert_eq!(events.into_inner(), vec!["commit", "render"]);
+        assert!(os_irq_ffi::pending_host_irq_requests().intersects(vblank));
+        os_irq_ffi::clear_host_irq_requests(vblank);
     }
 
     #[test]
