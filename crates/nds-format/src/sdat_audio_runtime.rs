@@ -325,7 +325,11 @@ impl SdatAudioRuntime {
     pub fn release_sequence_owner(
         &mut self,
         owner_id: u64,
-    ) -> ([Option<SdatVoiceHandle>; DS_AUDIO_CHANNEL_COUNT], usize, usize) {
+    ) -> (
+        [Option<SdatVoiceHandle>; DS_AUDIO_CHANNEL_COUNT],
+        usize,
+        usize,
+    ) {
         let (voices, voice_count) = self.release_owner(owner_id);
         let released_tracks = self.release_tracks_for_owner(owner_id);
         (voices, voice_count, released_tracks)
