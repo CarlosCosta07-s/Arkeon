@@ -36,4 +36,4 @@ A saída preserva a ordem original dos membros. Os bytes continuam emprestados d
 
 Esta etapa resolve recursos declarados por INFO GROUP; ela não implementa o carregamento de heap de NitroSystem, os checkpoints de heap, a semântica de `NNS_SndArcLoadGroup`, callbacks, players, sequenciador ou mixer. Também não afirma que todos os tipos GROUP possíveis já estejam mapeados. A compatibilidade deve ser ampliada somente quando um tipo e seu contrato forem confirmados por fontes técnicas autorizadas e testes.
 
-As fixtures do módulo são sintéticas e verificam o mapeamento dos quatro tipos conhecidos e suas tabelas INFO. Não contêm ROM, SDAT extraído ou arquivos de áudio do jogo.
+Os testes usam um SDAT sintético mínimo, sem dados do jogo. Eles exercitam a cadeia completa INFO GROUP → INFO SEQ → FAT → FILE para uma sequência SSEQ, além dos erros de grupo ausente, entrada INFO ausente, File ID FAT ausente, assinatura incompatível e tipo GROUP não suportado. Os quatro mapeamentos de tipo/tabela também são verificados. A fixture ainda não comprova a resolução ponta a ponta dos caminhos SSAR, SBNK e SWAR.
