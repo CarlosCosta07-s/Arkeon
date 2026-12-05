@@ -62,7 +62,6 @@ impl Display for PlatinumAudioError {
             Self::ArchiveUnavailable => "archive SDAT indisponível",
             Self::HandleCapacityExhausted => "capacidade de handles de áudio esgotada",
             Self::InvalidHandle => "handle de áudio inválido ou liberado",
-            Self::InvalidSequenceId => "identificador de sequência inválido",
             Self::HandleGenerationExhausted => "geração do handle de áudio esgotada",
         })
     }
@@ -152,9 +151,6 @@ impl PlatinumAudioService {
         track_mask: u16,
     ) -> Result<PlatinumAudioHandle, PlatinumAudioError> {
         self.require_archive()?;
-        if sequence_id == u16::MAX {
-            return Err(PlatinumAudioError::InvalidSequenceId);
-        }
         let slot = self
             .handles
             .iter_mut()
@@ -183,6 +179,52 @@ impl PlatinumAudioService {
             return Err(PlatinumAudioError::InvalidHandle);
         }
         *slot = None;
+        Ok(())
+    }
+
+    /// Para todas as instâncias da sequência SDAT indicada.
+    ///
+    /// Os handles permanecem válidos como identificadores históricos, mas os
+    /// slots liberados podem ser reutilizados com uma nova geração.
+    pub fn stop_sequence_by_id(&mut self, sequence_id: u16) -> usize {
+        let mut stopped = 0;
+        for slot in &mut self.handles {
+            if slot.is_some_and(|sequence| sequence.sequence_id == sequence_id) {
+                *slot = None;
+                stopped += 1;
+            }
+        }
+        stopped
+    }
+
+    /// Para todas as sequências atualmente associadas ao player indicado.
+    pub fn stop_sequences_by_player(&mut self, player_no: u8) -> usize {
+        let mut stopped = 0;
+        for slot in &mut self.handles {
+            if slot.is_some_and(|sequence| sequence.player_no == player_no) {
+                *slot = None;
+                stopped += 1;
+            }
+        }
+        stopped
+    }
+
+    /// Atualiza a máscara de trilhas habilitadas para uma sequência.
+    pub fn set_sequence_track_mask(
+        &mut self,
+        handle: PlatinumAudioHandle,
+        track_mask: u16,
+    ) -> Result<(), PlatinumAudioError> {
+        if self.generations.get(handle.0).copied() != Some(handle.1) {
+            return Err(PlatinumAudioError::InvalidHandle);
+        }
+        let sequence = self
+            .handles
+            .get_mut(handle.0)
+            .ok_or(PlatinumAudioError::InvalidHandle)?
+            .as_mut()
+            .ok_or(PlatinumAudioError::InvalidHandle)?;
+        sequence.track_mask = track_mask;
         Ok(())
     }
 
@@ -306,6 +348,33 @@ mod tests {
             service.stop_sequence(handle),
             Err(PlatinumAudioError::InvalidHandle)
         );
+    }
+
+    #[test]
+    fn stop_by_sequence_and_player_only_affects_matching_entries() {
+        let mut service = ready_service();
+        let first = service.start_sequence(10, 1, u16::MAX).unwrap();
+        let second = service.start_sequence(10, 2, u16::MAX).unwrap();
+        let third = service.start_sequence(11, 2, u16::MAX).unwrap();
+
+        assert_eq!(service.stop_sequence_by_id(10), 2);
+        assert!(service.sequence(first).is_none());
+        assert!(service.sequence(second).is_none());
+        assert!(service.sequence(third).is_some());
+
+        let fourth = service.start_sequence(12, 2, u16::MAX).unwrap();
+        assert_eq!(service.stop_sequences_by_player(2), 2);
+        assert!(service.sequence(third).is_none());
+        assert!(service.sequence(fourth).is_none());
+        assert_eq!(service.active_sequence_count(), 0);
+    }
+
+    #[test]
+    fn track_mask_can_be_updated_without_replacing_handle() {
+        let mut service = ready_service();
+        let handle = service.start_sequence(65_535, 0, 0x0001).unwrap();
+        service.set_sequence_track_mask(handle, 0x00f0).unwrap();
+        assert_eq!(service.sequence(handle).unwrap().track_mask, 0x00f0);
     }
 
     #[test]
