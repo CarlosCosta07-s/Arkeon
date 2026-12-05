@@ -397,8 +397,8 @@ mod tests {
     use std::mem::{align_of, offset_of, size_of};
 
     use super::{
-        OS_LOCK_SUCCESS, OS_MAINP_LOCK_ID_START, OS_MAINP_SYSTEM_LOCK_ID, OsLockError,
-        OsLockWord,
+        OS_LOCK_SUCCESS, OS_MAINP_LOCK_ID_START, OS_MAINP_SYSTEM_LOCK_ID, OS_SUBP_LOCK_ID_START,
+        OS_SUBP_SYSTEM_LOCK_ID, OsLockError, OsLockIdPool, OsLockProcessor, OsLockWord,
     };
 
     #[test]
@@ -521,6 +521,59 @@ mod tests {
                 super::OS_MAINP_SYSTEM_LOCK_ID + 1
             ))
         );
+    }
+
+    #[test]
+    fn lock_id_pool_uses_the_exact_nitro_masks_and_clz_allocation_order() {
+        let pool = OsLockIdPool::new(OsLockProcessor::Arm9);
+        assert_eq!(pool.masks(), [0xFFFF_FFFF, 0xFFFF_0000]);
+
+        let first = pool.get_lock_id().unwrap();
+        let second = pool.get_lock_id().unwrap();
+        assert_eq!(first, OS_MAINP_LOCK_ID_START);
+        assert_eq!(second, OS_MAINP_LOCK_ID_START + 1);
+        assert!(!pool.is_available(first).unwrap());
+
+        let mut allocated = vec![first, second];
+        while let Ok(id) = pool.get_lock_id() {
+            allocated.push(id);
+        }
+        assert_eq!(allocated.len(), 48);
+        assert_eq!(allocated[31], 0x5F);
+        assert_eq!(allocated[32], 0x60);
+        assert_eq!(allocated[47], 0x6F);
+        assert_eq!(pool.masks(), [0, 0]);
+
+        pool.release_lock_id(first).unwrap();
+        assert!(pool.is_available(first).unwrap());
+        assert_eq!(pool.get_lock_id().unwrap(), first);
+        assert_eq!(
+            pool.release_lock_id(OS_MAINP_SYSTEM_LOCK_ID),
+            Err(OsLockError::InvalidReleaseId(OS_MAINP_SYSTEM_LOCK_ID))
+        );
+    }
+
+    #[test]
+    fn arm7_lock_id_pool_uses_its_own_range_and_reserves_debug_and_system_ids() {
+        let pool = OsLockIdPool::new(OsLockProcessor::Arm7);
+        assert_eq!(pool.get_lock_id().unwrap(), OS_SUBP_LOCK_ID_START);
+        for _ in 1..48 {
+            pool.get_lock_id().unwrap();
+        }
+        assert_eq!(
+            pool.release_lock_id(OS_SUBP_SYSTEM_LOCK_ID),
+            Err(OsLockError::InvalidReleaseId(OS_SUBP_SYSTEM_LOCK_ID))
+        );
+        assert_eq!(pool.get_lock_id(), Err(OsLockError::NoFreeLockId));
+    }
+
+    #[test]
+    fn lock_word_accepts_valid_arm7_owner_ids_for_shared_word_operations() {
+        let word = OsLockWord::new();
+        assert_eq!(word.try_lock_by_word(OS_SUBP_LOCK_ID_START, || {}), Ok(0));
+        assert_eq!(word.read_owner(), OS_SUBP_LOCK_ID_START);
+        word.unlock_by_word(OS_SUBP_LOCK_ID_START, || {}).unwrap();
+        assert_eq!(word.read_owner(), 0);
     }
 
     #[test]
