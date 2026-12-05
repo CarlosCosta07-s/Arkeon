@@ -489,6 +489,53 @@ impl GameRuntime {
         Ok(frame)
     }
 
+    /// Prepara um frame para o caminho NitroMain sem tomar a interrupção ainda.
+    ///
+    /// Atualiza o relógio, confirma os registros visuais, renderiza e apenas
+    /// levanta o pedido IF. O dispatcher de OS deve chamar
+    /// `dispatch_pending_platform_irqs` depois que o halt hook retornar.
+    pub fn prepare_vblank_after_render(
+        &self,
+        mask: IrqMask,
+        commit: impl FnOnce(u64),
+        render: impl FnOnce(u64),
+    ) -> Result<u64, GameRuntimeError> {
+        if mask.is_empty() {
+            return Err(GameRuntimeError::IrqWait(IrqWaitError::EmptyMask));
+        }
+
+        let frame = {
+            let mut clock = self.lock_frame_clock();
+            clock.advance_frame();
+            clock.frame()
+        };
+
+        commit(frame);
+        render(frame);
+        os_irq_ffi::raise_host_irq_request(mask);
+        Ok(frame)
+    }
+
+    /// Toma pedidos IF depois do retorno de OS_Halt e executa os handlers.
+    ///
+    /// O handler C (por exemplo VBlankIntr) publica OS_SetIrqCheckFlag; em
+    /// sessões vinculadas, os waiters tornam-se Ready sem preempção imediata.
+    /// O host idle cede o token só depois que esta função retorna.
+    pub fn dispatch_pending_platform_irqs(&self) -> IrqMask {
+        let delivered = os_irq_ffi::dispatch_pending_host_irqs();
+        if delivered.is_empty() {
+            return delivered;
+        }
+
+        if delivered.intersects(IrqMask::new(os_irq_ffi::OS_IE_TIMER3)) {
+            timer3_ffi::mark_host_timer3_irq_delivered();
+        }
+        self.irq_wait_queue
+            .signal(delivered)
+            .expect("o dispatcher só entrega máscaras IRQ não vazias");
+        delivered
+    }
+
     /// Espera a flag do VBlank e retorna o contador de frames observado.
     pub fn wait_for_vblank(&self, mask: IrqMask, clear: bool) -> Result<u64, GameRuntimeError> {
         self.wait_irq(mask, clear)?;

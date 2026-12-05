@@ -39,6 +39,7 @@ struct IdleFrameState<C> {
     pacer: FramePacer,
     pending_deadline: Option<FrameDeadline>,
     last_timer_error: Option<Timer3ClockError>,
+    last_dispatched_irqs: IrqMask,
 }
 
 fn lock_state<C>(state: &Mutex<IdleFrameState<C>>) -> MutexGuard<'_, IdleFrameState<C>> {
@@ -98,18 +99,15 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
             pacer: FramePacer::new(epoch),
             pending_deadline: None,
             last_timer_error: None,
+            last_dispatched_irqs: IrqMask::new(0),
         }));
 
         let callback_state = Arc::clone(&state);
         let callback_runtime = Arc::clone(&runtime);
-        let callback_threads = threads.clone();
-        let (_, idle_thread) = threads
-            .system_threads()
-            .ok_or(IdleFramePumpError::Scheduler(
-                OsThreadSchedulerError::NotInitialized,
-            ))?;
+        let return_state = Arc::clone(&state);
+        let return_runtime = Arc::clone(&runtime);
         let host_pump = threads
-            .spawn_idle_halt_hook(wait_queue, move || {
+            .spawn_idle_halt_hook_with_return(wait_queue, move || {
                 let remaining_nanos =
                     {
                         let mut state = lock_state(&callback_state);
@@ -132,13 +130,10 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
                 // Timer 3 é um evento independente de VBlank. Se o overflow
                 // acordar uma thread do jogo, o idle deve devolver o token e
                 // preservar o prazo deste frame para quando voltar a ser idle.
-                if let Err(error) = crate::timer3_ffi::poll_host_timer3_irq()
+                if let Err(error) = crate::timer3_ffi::request_host_timer3_irq()
                     && error != Timer3ClockError::NotStarted
                 {
                     lock_state(&callback_state).last_timer_error = Some(error);
-                }
-                if callback_threads.current_thread() != Some(idle_thread) {
-                    return;
                 }
 
                 let frame = callback_runtime
@@ -150,12 +145,11 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
                     state.callbacks.begin_frame(frame);
                 }
 
-                // O prazo reservado só é consumido quando este ciclo realmente
-                // chega ao VBlank; uma interrupção de Timer 3 pode ter cedido
-                // o token antes, deixando o mesmo prazo pendente para a retomada.
+                // O prazo é consumido quando o frame visual é preparado.
+                // IF será tomado somente depois que esta callback retornar.
                 lock_state(&callback_state).pending_deadline = None;
                 callback_runtime
-                    .signal_vblank_after_render(
+                    .prepare_vblank_after_render(
                         vblank_mask,
                         |frame_number| {
                             lock_state(&callback_state)
@@ -167,6 +161,9 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
                         },
                     )
                     .expect("máscara VBlank validada ao iniciar o pump");
+            }, move || {
+                let delivered = return_runtime.dispatch_pending_platform_irqs();
+                lock_state(&return_state).last_dispatched_irqs = delivered;
             })
             .map_err(IdleFramePumpError::Scheduler)?;
 
@@ -183,6 +180,12 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
     #[must_use]
     pub fn resynchronizations(&self) -> u64 {
         lock_state(&self.state).pacer.resynchronizations()
+    }
+
+    /// Máscara de IRQs que o dispatcher tomou após o último retorno do halt hook.
+    #[must_use]
+    pub fn last_dispatched_irqs(&self) -> IrqMask {
+        lock_state(&self.state).last_dispatched_irqs
     }
 
     /// Último erro ao observar o Timer 3; `NotStarted` é normal antes de Timer_Start.
