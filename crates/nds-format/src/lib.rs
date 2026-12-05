@@ -95,8 +95,9 @@ pub use sdat_mixer::{
     SdatVoiceHandle,
 };
 pub use sdat_player::{
-    SDAT_HARDWARE_CHANNEL_COUNT, SdatPlayerError, SdatPlayerGroupError, SdatSequencePlayer,
-    render_sdat_players,
+    SDAT_ENGINE_SEQUENCE_CAPACITY, SDAT_HARDWARE_CHANNEL_COUNT, SdatAudioEngine,
+    SdatAudioEngineError, SdatPlayerControlState, SdatPlayerError, SdatPlayerGroupError,
+    SdatPlayerMuteMode, SdatSequencePlayer, render_sdat_players,
 };
 pub use sdat_track_pool::{
     SDAT_SEQUENCE_TRACK_COUNT, SDAT_SHARED_TRACK_COUNT, SdatTrackHandle, SdatTrackPool,
