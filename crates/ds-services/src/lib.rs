@@ -57,8 +57,10 @@ pub use sys_task::{
 };
 
 pub use pxi::{
-    PXI_SYNC_NIBBLE_CYCLE, PXI_SYNC_WAIT_POLLS, PxiHandshakeError, PxiHandshakePeer,
-    PxiHandshakeReport, run_pxi_startup_handshake,
+    PXI_FIFO_DEPTH, PXI_MAX_FIFO_TAGS, PXI_MAX_MESSAGE_DATA, PXI_SYNC_NIBBLE_CYCLE,
+    PXI_SYNC_WAIT_POLLS, PxiFifoStatus, PxiHandshakeError, PxiHandshakePeer,
+    PxiHandshakeReport, PxiMessage, PxiMessageError, PxiTransport, PxiTransportError,
+    run_pxi_startup_handshake,
 };
 
 pub use rtc::{
