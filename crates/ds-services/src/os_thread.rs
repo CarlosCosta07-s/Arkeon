@@ -11,7 +11,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::marker::PhantomData;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
 
 /// Identidade monotônica de uma thread do jogo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -173,6 +175,8 @@ pub enum OsThreadSchedulerError {
     NotCurrentThread(OsThreadId),
     /// A thread foi terminada e não pode mais adquirir o token.
     ThreadTerminated(OsThreadId),
+    /// O host não conseguiu criar a thread dedicada ao ciclo idle.
+    HostThreadSpawn,
 }
 
 impl Display for OsThreadSchedulerError {
@@ -217,6 +221,9 @@ impl Display for OsThreadSchedulerError {
             }
             Self::ThreadTerminated(id) => {
                 write!(formatter, "a thread {} já foi encerrada", id.get())
+            }
+            Self::HostThreadSpawn => {
+                formatter.write_str("não foi possível criar a thread host do ciclo idle")
             }
         }
     }
@@ -776,6 +783,36 @@ impl Default for OsThreadScheduler {
 struct OsThreadHostShared {
     scheduler: Mutex<OsThreadScheduler>,
     changed: Condvar,
+    idle_host_started: AtomicBool,
+}
+
+/// Thread host que executa o halt hook sempre que Nitro seleciona a thread idle.
+pub struct OsThreadIdlePump {
+    runtime: OsThreadHostRuntime,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for OsThreadIdlePump {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("OsThreadIdlePump")
+            .field("stopped", &self.stop.load(Ordering::Acquire))
+            .field("worker_thread", &self.worker.as_ref().map(JoinHandle::thread))
+            .finish()
+    }
+}
+
+impl Drop for OsThreadIdlePump {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.runtime.shared.changed.notify_all();
+        if let Some(worker) = self.worker.take() {
+            if worker.thread().id() != thread::current().id() {
+                let _ = worker.join();
+            }
+        }
+    }
 }
 
 /// Coordenador host que entrega um único token de execução entre threads Rust.
@@ -801,6 +838,7 @@ impl OsThreadHostRuntime {
             shared: Arc::new(OsThreadHostShared {
                 scheduler: Mutex::new(scheduler),
                 changed: Condvar::new(),
+                idle_host_started: AtomicBool::new(false),
             }),
         })
     }
@@ -808,6 +846,84 @@ impl OsThreadHostRuntime {
     /// Retorna as identidades launcher e idle.
     pub fn system_threads(&self) -> Option<(OsThreadId, OsThreadId)> {
         self.lock_scheduler().system_threads()
+    }
+
+    /// Inicia a thread host dedicada ao contexto Nitro idle.
+    ///
+    /// A callback só é executada quando o scheduler seleciona a identidade
+    /// idle, isto é, quando nenhuma thread de jogo de prioridade maior está
+    /// pronta. Ela deve avançar os dispositivos/eventos do DS e retornar; não
+    /// deve executar um segundo loop de gameplay. Quando a callback publica
+    /// uma IRQ, o caminho vinculado ao idle acorda os waiters sem bloquear a
+    /// thread de evento; o handoff ocorre quando esta callback termina.
+    ///
+    /// O handle deve permanecer vivo durante a sessão. Ao ser descartado,
+    /// solicita o encerramento da thread host e aguarda seu retorno.
+    pub fn spawn_idle_halt_hook<F>(
+        &self,
+        wait_queue: OsThreadQueueId,
+        hook: F,
+    ) -> Result<OsThreadIdlePump, OsThreadSchedulerError>
+    where
+        F: Fn() + Send + 'static,
+    {
+        let idle = {
+            let scheduler = self.lock_scheduler();
+            let (_, idle) = scheduler
+                .system_threads()
+                .ok_or(OsThreadSchedulerError::NotInitialized)?;
+            scheduler.wait_queue_waiter_count(wait_queue)?;
+            idle
+        };
+
+        self.shared
+            .idle_host_started
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| OsThreadSchedulerError::AlreadyInitialized)?;
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker_stop = Arc::clone(&stop);
+        let runtime = self.clone();
+        let worker_runtime = runtime.clone();
+        let worker = match thread::Builder::new()
+            .name("arkeon-nitro-idle".to_owned())
+            .spawn(move || {
+                struct WorkerGuard(OsThreadHostRuntime);
+                impl Drop for WorkerGuard {
+                    fn drop(&mut self) {
+                        self.0
+                            .shared
+                            .idle_host_started
+                            .store(false, Ordering::Release);
+                        self.0.shared.changed.notify_all();
+                    }
+                }
+
+                let _worker_guard = WorkerGuard(worker_runtime.clone());
+                while worker_runtime.wait_for_turn_or_stop(idle, &worker_stop) {
+                    if worker_stop.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let Ok(_binding) = worker_runtime.bind_current_thread(idle, wait_queue) else {
+                        break;
+                    };
+                    hook();
+                }
+            }) {
+            Ok(worker) => worker,
+            Err(_) => {
+                self.shared
+                    .idle_host_started
+                    .store(false, Ordering::Release);
+                return Err(OsThreadSchedulerError::HostThreadSpawn);
+            }
+        };
+
+        Ok(OsThreadIdlePump {
+            runtime,
+            stop,
+            worker: Some(worker),
+        })
     }
 
     /// Associa a thread host atual à identidade Nitro e à fila de espera da sessão.
@@ -862,10 +978,22 @@ impl OsThreadHostRuntime {
         let Some(binding) = binding else {
             return Ok(None);
         };
-        binding
+        let is_idle = binding
             .runtime
-            .wake_queue(binding.thread_id, binding.wait_queue)
-            .map(Some)
+            .thread(binding.thread_id)
+            .map(|snapshot| snapshot.kind == OsThreadKind::Idle)
+            .unwrap_or(false);
+        if is_idle {
+            binding
+                .runtime
+                .wake_queue_deferred(binding.thread_id, binding.wait_queue)
+                .map(Some)
+        } else {
+            binding
+                .runtime
+                .wake_queue(binding.thread_id, binding.wait_queue)
+                .map(Some)
+        }
     }
 
     /// Registra uma fila de espera a partir da thread que possui o token.
@@ -923,6 +1051,23 @@ impl OsThreadHostRuntime {
         let awakened = scheduler.wake_queue(queue_id)?;
         self.shared.changed.notify_all();
         drop(self.wait_until_current(scheduler, caller)?);
+        Ok(awakened)
+    }
+
+    /// Acorda a fila sem bloquear o produtor até recuperar o token.
+    ///
+    /// É reservado para o fim do tratamento de IRQ na thread idle: após a
+    /// callback de frame retornar, a thread host volta a esperar sua vez e a
+    /// thread de jogo acordada recebe o único token de execução.
+    pub fn wake_queue_deferred(
+        &self,
+        caller: OsThreadId,
+        queue_id: OsThreadQueueId,
+    ) -> Result<usize, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        let awakened = scheduler.wake_queue(queue_id)?;
+        self.shared.changed.notify_all();
         Ok(awakened)
     }
 
@@ -1038,6 +1183,33 @@ impl OsThreadHostRuntime {
         }
     }
 
+    fn wait_for_turn_or_stop(&self, id: OsThreadId, stop: &AtomicBool) -> bool {
+        let mut scheduler = self.lock_scheduler();
+        loop {
+            if stop.load(Ordering::Acquire) {
+                if scheduler.current_thread() == Some(id) {
+                    let _ = scheduler.yield_current();
+                    self.shared.changed.notify_all();
+                }
+                return false;
+            }
+            let Some(snapshot) = scheduler.thread(id) else {
+                return false;
+            };
+            if snapshot.state == OsThreadState::Terminated {
+                return false;
+            }
+            if scheduler.current_thread() == Some(id) {
+                return true;
+            }
+            scheduler = self
+                .shared
+                .changed
+                .wait(scheduler)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+
     fn wait_until_current<'a>(
         &'a self,
         mut scheduler: MutexGuard<'a, OsThreadScheduler>,
@@ -1064,6 +1236,72 @@ impl OsThreadHostRuntime {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn idle_halt_hook_runs_with_idle_token_and_wakes_waiting_game_threads() {
+        use super::{OsThreadHostRuntime, OsThreadPriority, OsThreadState};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, mpsc};
+        use std::thread;
+
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, idle) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let worker = runtime
+            .create_thread(launcher, OsThreadPriority::new(5).unwrap())
+            .unwrap();
+
+        let idle_frames = Arc::new(AtomicUsize::new(0));
+        let observed_frames = Arc::clone(&idle_frames);
+        let idle_pump = runtime
+            .spawn_idle_halt_hook(queue, move || {
+                observed_frames.fetch_add(1, Ordering::AcqRel);
+                OsThreadHostRuntime::wake_bound_current_wait_queue()
+                    .expect("idle deve acordar a fila IRQ");
+            })
+            .unwrap();
+
+        let worker_runtime = runtime.clone();
+        let (worker_done, worker_result) = mpsc::channel();
+        let worker_host = thread::spawn(move || {
+            worker_runtime.wait_for_turn(worker).unwrap();
+            let _binding = worker_runtime
+                .bind_current_thread(worker, queue)
+                .unwrap();
+            worker_runtime
+                .sleep_current_on_queue(worker, queue)
+                .unwrap();
+            worker_done.send(true).unwrap();
+            worker_runtime.terminate_current(worker).unwrap();
+        });
+
+        let _launcher_binding = runtime.bind_current_thread(launcher, queue).unwrap();
+        assert_eq!(runtime.wake_thread(launcher, worker), Ok(true));
+        assert_eq!(runtime.sleep_current_on_queue(launcher, queue), Ok(worker));
+        assert!(worker_result.recv().unwrap());
+        worker_host.join().unwrap();
+
+        assert_eq!(idle_frames.load(Ordering::Acquire), 1);
+        assert_eq!(runtime.current_thread(), Some(launcher));
+        assert_eq!(runtime.thread(idle).unwrap().state, OsThreadState::Ready);
+        drop(idle_pump);
+    }
+
+    #[test]
+    fn scheduler_rejects_a_second_idle_host_pump() {
+        use super::{OsThreadHostRuntime, OsThreadSchedulerError};
+
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let pump = runtime.spawn_idle_halt_hook(queue, || {}).unwrap();
+
+        assert!(matches!(
+            runtime.spawn_idle_halt_hook(queue, || {}),
+            Err(OsThreadSchedulerError::AlreadyInitialized)
+        ));
+        drop(pump);
+    }
+
     use super::{
         OsThreadKind, OsThreadPriority, OsThreadQueueId, OsThreadScheduler, OsThreadSchedulerError,
         OsThreadState,
