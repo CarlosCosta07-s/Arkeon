@@ -75,9 +75,7 @@ pub use sbnk::{
     SbnkInstrumentType, SbnkNoteInfo, SbnkNoteRegion, SbnkNoteSelection,
 };
 pub use sdat::{SdatArchive, SdatBlock, SdatBlockKind, SdatError, SdatFileEntry, SdatResourceKind};
-pub use sdat_audio_runtime::{
-    SdatAudioRuntime, SdatAudioRuntimeAllocation, SdatAudioRuntimeError,
-};
+pub use sdat_audio_runtime::{SdatAudioRuntime, SdatAudioRuntimeAllocation, SdatAudioRuntimeError};
 pub use sdat_audio::{
     SdatAdsrError, SdatAdsrParameters, SdatAudioError, SdatPsgKind, SdatResolvedNote,
     SdatSequenceAudioResolver, SdatTimelineNote,
