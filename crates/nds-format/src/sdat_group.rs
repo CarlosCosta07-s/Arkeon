@@ -346,7 +346,8 @@ mod tests {
         bytes[..4].copy_from_slice(b"SDAT");
         bytes[4..6].copy_from_slice(&[0xFF, 0xFE]);
         write_u16(&mut bytes, 6, 0x0100);
-        write_u32(&mut bytes, 8, bytes.len() as u32);
+        let file_size = u32::try_from(bytes.len()).expect("fixture cabe em u32");
+        write_u32(&mut bytes, 8, file_size);
         write_u16(&mut bytes, 0x0C, 0x40);
         write_u16(&mut bytes, 0x0E, 3);
         write_u32(&mut bytes, 0x18, INFO_OFFSET as u32);
