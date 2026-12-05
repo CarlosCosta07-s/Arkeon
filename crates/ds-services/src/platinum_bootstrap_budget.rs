@@ -14,8 +14,8 @@ use crate::platinum_heap_profile::{
     PLATINUM_SAVE_HEAP_SIZE, PLATINUM_SYSTEM_HEAP_SIZE, PLATINUM_TOTAL_LOGICAL_HEAPS,
 };
 use crate::sys_task::{
-    PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY,
-    PLATINUM_PRINT_TASK_CAPACITY, PLATINUM_VBLANK_TASK_CAPACITY,
+    PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY, PLATINUM_PRINT_TASK_CAPACITY,
+    PLATINUM_VBLANK_TASK_CAPACITY,
 };
 use crate::sys_task_ffi::{SysTaskManager_GetRequiredSize, SysTaskManagerWire};
 
@@ -32,7 +32,10 @@ impl Display for PlatinumMainArenaBudgetError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::PreSizeOutOfRange(size) => {
-                write!(f, "Platinum preSize {size} is outside the digest-derived 0..=256 range")
+                write!(
+                    f,
+                    "Platinum preSize {size} is outside the digest-derived 0..=256 range"
+                )
             }
             Self::ArithmeticOverflow => f.write_str("Platinum Main-arena budget overflowed"),
         }
@@ -184,7 +187,9 @@ fn align_up(value: usize, alignment: usize) -> Option<usize> {
     if !alignment.is_power_of_two() {
         return None;
     }
-    value.checked_add(alignment - 1).map(|n| n & !(alignment - 1))
+    value
+        .checked_add(alignment - 1)
+        .map(|n| n & !(alignment - 1))
 }
 
 #[cfg(test)]
