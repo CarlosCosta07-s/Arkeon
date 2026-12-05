@@ -9,8 +9,8 @@
 //! até ser validada contra Pokémon Platinum.
 
 use crate::{
-    DsAudioChannelAllocation, DsAudioChannelAllocator, DsAudioChannelError, DsAudioChannelHandle,
-    DsAudioChannelRequest, SdatVoiceHandle, DS_AUDIO_CHANNEL_COUNT,
+    DS_AUDIO_CHANNEL_COUNT, DsAudioChannelAllocation, DsAudioChannelAllocator, DsAudioChannelError,
+    DsAudioChannelHandle, DsAudioChannelRequest, SdatVoiceHandle,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -26,7 +26,9 @@ struct RegisteredVoice {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SdatAudioRuntimeAllocation {
     /// Canal livre reservado para a nova voz.
-    Allocated { channel_handle: DsAudioChannelHandle },
+    Allocated {
+        channel_handle: DsAudioChannelHandle,
+    },
     /// Canal reservado após invalidar uma voz anterior.
     Stolen {
         /// Identidade da nova reserva.
@@ -138,10 +140,9 @@ impl SdatAudioRuntime {
         priority: u8,
         voice_handle: SdatVoiceHandle,
     ) -> Result<SdatAudioRuntimeAllocation, SdatAudioRuntimeError> {
-        let allocation = self.allocator.allocate(DsAudioChannelRequest {
-            owner_id,
-            priority,
-        })?;
+        let allocation = self
+            .allocator
+            .allocate(DsAudioChannelRequest { owner_id, priority })?;
 
         match allocation {
             DsAudioChannelAllocation::Rejected => Ok(SdatAudioRuntimeAllocation::Rejected),
