@@ -594,7 +594,9 @@ pub fn run_pxi_startup_handshake<P: PxiHandshakePeer>(
 #[cfg(test)]
 mod tests {
     use super::{
-        PXI_SYNC_NIBBLE_CYCLE, PXI_SYNC_WAIT_POLLS, PxiHandshakeError, PxiHandshakePeer,
+        IPCFIFOCNT_ENABLE, PXI_FIFO_DEPTH, PXI_MAX_MESSAGE_DATA, PXI_SYNC_NIBBLE_CYCLE,
+        PXI_SYNC_WAIT_POLLS, PxiCallbackTable, PxiDispatchOutcome, PxiHandshakeError,
+        PxiHandshakePeer, PxiMessage, PxiMessageError, PxiTransport, PxiTransportError,
         run_pxi_startup_handshake,
     };
 
