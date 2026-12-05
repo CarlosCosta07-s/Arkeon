@@ -1,17 +1,17 @@
 # Gate de compatibilidade NNS ExpHeap — Arkeon
 
-> **Estado em 05/12/2026:** camada NNS ExpHeap e allocator parcial implementada e validada na CI; integração com `Heap_InitSystem` e `InitSystem` do jogo ainda pendente.
+> **Estado em 05/12/2026:** camada NNS ExpHeap, allocator ExpHeap e API C/Rust do heap system Platinum implementados e validados na CI. A chamada da sequência original `InitSystem` e o fornecimento do low real pelo loader ainda estão pendentes.
 
 ## Revisão e CI
 
 - Branch de trabalho: `main`.
-- Commit auditado para a camada NNS ExpHeap/allocator: `35b37b07d4019c573aa9881b806c6ddec659f7d26d2a23c489eebaf5f16fb1ba`.
-- GitHub Actions: [run 47555652200](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47555652200).
+- Commit da fixture C/Rust de `Heap_InitSystem`: `a1a4f401acc8c40b114c8b3524229404cb69b48394231dda011f29a860daf974`.
+- GitHub Actions: [run 47557084097](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47557084097).
 - Windows x64: formatação, testes, SaveTable, ABI C/Rust, Clippy e ícone aprovados.
 - Linux x64: formatação, testes, SaveTable, ABI C/Rust, Clippy e ícone aprovados.
-- Android arm64: compilação cruzada do runtime e da camada de compatibilidade C/Rust aprovada.
+- Android arm64: compilação cruzada do runtime e dos componentes de compatibilidade C/Rust aprovada.
 
-Esses resultados validam os alvos executados pela CI nessa revisão. Não comprovam o boot completo do jogo nem a execução da rotina original `Heap_InitSystem`.
+Esses resultados validam a implementação Rust e as fixtures nos alvos executados. Não comprovam o boot completo do jogo nem que o `InitSystem` original tenha chamado esta API.
 
 ## Contrato observado em Platinum
 
@@ -42,27 +42,34 @@ A API pública inclui criação/destruição, alocação com alinhamento assinad
 ## Estado real no Arkeon
 
 - `platinum_heap_init.rs` calcula a disposição das cinco tabelas de `Heap_InitSystem`.
-- `platinum_heap_init_block.rs` inicializa e verifica a representação física das tabelas.
-- `platinum_heap_profile.rs` contém os quatro templates originais de Platinum.
-- `platinum_heap_runtime.rs` continua sendo o modelo Rust de heaps lógicos; não é usado como substituto de handle NNS.
-- `nns_exp_heap.rs` contém uma implementação própria da superfície NNS exercitada por esta etapa, com handles C apontando para o próprio backing, cabeçalhos `repr(C)`, listas de blocos livres/usados, alocação frente/trás, resize, free/coalescência, grupos, modos, consultas e verificações.
-- A mesma camada implementa o adapter público `NNSFndAllocator` do sabor ExpHeap: `NNS_FndInitAllocatorForExpHeap`, `NNS_FndAllocFromAllocator` e `NNS_FndFreeToAllocator`.
+- `platinum_heap_init_block.rs` inicializa e verifica o wire layout das tabelas.
+- `platinum_heap_profile.rs` contém os quatro templates originais de Platinum e a função pura para calcular preSize a partir do digest MD5.
+- `platinum_heap_runtime.rs` permanece como modelo Rust de heaps lógicos; não é usado como substituto de handle NNS.
+- `nns_exp_heap.rs` fornece a implementação hospedeira original do Arkeon para a superfície NNS exercitada: handles C no próprio backing, cabeçalhos `repr(C)`, listas livres/usadas, alocação frente/trás, resize, free/coalescência, grupos, modos, consultas e verificações.
+- O mesmo módulo implementa o adapter público `NNSFndAllocator` do sabor ExpHeap: `NNS_FndInitAllocatorForExpHeap`, `NNS_FndAllocFromAllocator` e `NNS_FndFreeToAllocator`.
 - `arkeon_nns_exp_heap_abi_probe.c` compara 31 valores de tamanho, alinhamento e offsets das estruturas C/Rust, incluindo `NNSFndAllocator`.
-- A fixture em `os_arena_abi_probe.c` reserva preSize e metadados, cria os heaps System, Save e Application com handles NNS, e confirma que o backing Debug de 16 bytes não produz handle. Ela exercita ambos os sentidos de alocação, consulta de bloco, resize, grupo, free/coalescência, heap filho, adapter allocator, invalidação de handle após teardown e, em seguida, cria/executa os quatro SysTaskManagers.
+- **Novo:** `platinum_heap_ffi.rs` expõe uma implementação Rust C ABI de `Heap_InitSystem` e dos wrappers usados por Platinum. A inicialização calcula e reserva as cinco tabelas na Main Arena, prepara os handles dos quatro templates, índices lógicos, slots sentinela e contadores. Também implementa criação/destruição de subheaps, `Heap_Alloc`, `Heap_AllocAtEnd`, `Heap_Free`, `Heap_FreeExplicit`, `Heap_Realloc`, consulta de espaço livre e `HeapExp_FndInitAllocator`.
+- A função exportada `Heap_InitSystem` é uma **implementação de compatibilidade do Arkeon**, não o corpo compilado de `pret/pokeplatinum/src/heap.c`. Ela tem a assinatura C esperada e deve substituir esse símbolo quando o código do jogo for integrado ao link do host; não se deve ligar as duas definições simultaneamente.
+- **Fixture direta nova:** `probe_platinum_heap_system_api` em `os_arena_abi_probe.c` chama a API `Heap_InitSystem` pelo C ABI. Testa os três heaps raiz que comportam cabeçalhos NNS (System, Save e Application), o Debug de 16 bytes com handle nulo, alocação/liberação/resize, subheaps de frente e de trás, allocator, contagem de erros esperados e invalidação após teardown. O teste antigo de baixo nível continua cobrindo o layout NNS e os quatro SysTaskManagers.
+- O run [47557084097](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47557084097) passou no Windows x64 e Linux x64 (formatação, testes, SaveTable, ABI C/Rust, Clippy e ícone) e Android arm64 (compilação cruzada e ABI C/Rust).
 
-A matriz da revisão acima passou em Windows x64, Linux x64 e Android arm64. O alinhamento de blocos é elevado ao mínimo nativo do host quando necessário; portanto a CI valida a ABI hospedeira, não identidade byte-a-byte de todo o comportamento ARM32.
+A implementação eleva o alinhamento físico ao mínimo exigido pelo ABI nativo do host quando necessário. Portanto, esses testes validam o layout e os acessos C/Rust do host, não a identidade byte-a-byte com cada detalhe do heap ARM32 original.
 
-**Limites de integração que permanecem:** a fixture ainda prepara manualmente as cinco tabelas e os root backings; não executa `Heap_InitSystem` do código upstream nem os callsites originais de `InitSystem`. O loader ainda não fornece o valor real de `SDK_MAIN_ARENA_LO`; `0x02100000` é somente uma base sintética da fixture. O módulo NNS implementa a superfície usada nesta etapa, não toda a biblioteca NitroSystem; ainda faltam sabores de allocator Frame/Unit/SDK e outras APIs NNS não chamadas por esses testes.
+**Limites de integração que permanecem:**
+
+1. A fixture chama a nova API diretamente, mas o `InitSystem` de `src/system.c` ainda não chama essa função; o restante da sequência OS/FX/GX/IRQ/FS também não está ligado à execução do jogo.
+2. O loader ainda não fornece o valor real de `SDK_MAIN_ARENA_LO`. `0x02100000` continua sendo somente uma base sintética de teste, nunca o endereço real do jogo.
+3. A API reserva as tabelas e backings a partir do OS arena, mas ainda falta validar o caminho de boot com os objetos reais do sistema Platinum e a integração dos handles com todo o código de heap de upstream.
+4. A implementação NNS cobre a superfície verificada nesta etapa; não equivale a toda a biblioteca NitroSystem e ainda faltam sabores Frame/Unit/SDK e APIs não usadas pelos testes.
 
 ## Próxima implementação exigida
 
-1. Expor uma API de heap de Platinum que conecte as tabelas lógicas/contadores/backings aos handles NNS reais e execute as mesmas operações de `Heap_InitSystem`.
-2. Substituir a reserva manual da fixture por uma chamada C/Rust à API de inicialização do heap de Platinum, mantendo os quatro root templates e as regras de sentinela.
-3. Adicionar os wrappers usados pelo jogo (`Heap_Alloc`, `Heap_Free`, `Heap_Create`, `Heap_Destroy`, `Heap_Realloc`, `HeapExp_FndInitAllocator`) com metadados de alocação e contadores consistentes.
-4. Integrar essa camada à sequência original de `InitSystem` somente depois que a Main Arena vier do mapa/linker real.
-5. Continuar separando as funções NNS/Platinum validadas das que ainda não têm teste de comportamento.
+1. Obter o low real de Main Arena a partir do artefato de link/loader legítimo, sem inventar endereço nem depender de ROM no CI.
+2. Integrar a substituição de `Heap_InitSystem` no link C/Rust do código Platinum, garantindo que só exista uma definição do símbolo e que a ABI dos templates seja comparada com o header upstream.
+3. Conectar as chamadas originais de `InitSystem` em sua ordem comprovada, adicionando serviços de OS/FX/GX/IRQ/FS antes de declarar a inicialização real concluída.
+4. Testar o ciclo de vida do heap sob as chamadas de jogo reais, incluindo criação/destruição de heaps filhos, contadores, alocações explícitas, falhas e reinício.
 
-O caminho de inicialização deve falhar explicitamente quando um heap obrigatório não puder ser criado. A fixture não deve converter falhas em handles fictícios nem tratar o heap Debug de 16 bytes como heap funcional.
+A inicialização deve falhar explicitamente quando uma reserva ou heap obrigatório não puder ser criado. O heap Debug de 16 bytes deve continuar sem handle funcional, conforme sua capacidade real.
 
 ## Referência de comportamento
 
