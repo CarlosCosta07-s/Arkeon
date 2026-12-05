@@ -532,7 +532,8 @@ pub enum NdsArm9MemoryFootprintError {
     AllocationFailed {
         /// Number of resident range records requested.
         count: usize,
-        /// The loader-provided low boundary is not aligned to Nitro's 32-byte arena boundary.
+    },
+    /// The loader-provided low boundary is not aligned to Nitro's 32-byte arena boundary.
     MisalignedLinkerArenaLow(u32),
     /// The loader-provided low boundary overlaps a measured resident ARM9 range.
     LinkerArenaLowBelowResidentFootprint {
@@ -552,9 +553,7 @@ pub enum NdsArm9MemoryFootprintError {
         /// Exclusive end of the measured memory window.
         end: u32,
     },
-},
 }
-
 impl Display for NdsArm9MemoryFootprintError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
