@@ -1346,12 +1346,22 @@ impl<'a> SdatAudioEngine<'a> {
         let mut rendered = 0_usize;
 
         while rendered < total_frames {
+            // Libera todas as notas vencidas antes de arbitrar qualquer note-on
+            // no mesmo frame, para que canais em release sejam candidatos primeiro.
             for index in 0..self.sequences.len() {
                 let should_process = self.sequences[index]
                     .as_ref()
                     .is_some_and(|sequence| !sequence.player.controls.paused);
                 if should_process {
-                    self.process_slot_events(index)?;
+                    self.process_slot_keyoffs(index);
+                }
+            }
+            for index in 0..self.sequences.len() {
+                let should_process = self.sequences[index]
+                    .as_ref()
+                    .is_some_and(|sequence| !sequence.player.controls.paused);
+                if should_process {
+                    self.process_slot_noteons(index)?;
                 }
             }
 
@@ -1413,7 +1423,17 @@ impl<'a> SdatAudioEngine<'a> {
         Ok(total_frames)
     }
 
-    fn process_slot_events(&mut self, index: usize) -> Result<(), SdatAudioEngineError> {
+    fn process_slot_keyoffs(&mut self, index: usize) {
+        let Some(mut current) = self.sequences[index].take() else {
+            return;
+        };
+        current
+            .player
+            .process_due_keyoffs_managed(&mut self.runtime);
+        self.sequences[index] = Some(current);
+    }
+
+    fn process_slot_noteons(&mut self, index: usize) -> Result<(), SdatAudioEngineError> {
         let Some(mut current) = self.sequences[index].take() else {
             return Ok(());
         };
@@ -1423,7 +1443,7 @@ impl<'a> SdatAudioEngine<'a> {
         let result =
             current
                 .player
-                .process_due_events_managed(runtime, owner_id, |stolen_owner, voice| {
+                .process_due_noteons_managed(runtime, owner_id, |stolen_owner, voice| {
                     if let Some(previous) = sequences
                         .iter_mut()
                         .flatten()
