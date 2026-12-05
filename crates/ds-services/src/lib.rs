@@ -14,8 +14,8 @@ pub mod os_arena;
 #[allow(unsafe_code)]
 pub mod os_arena_ffi;
 pub mod os_thread;
-pub mod platinum_audio;
 pub mod platinum_arm9_memory;
+pub mod platinum_audio;
 pub mod platinum_bootstrap_budget;
 pub mod platinum_heap;
 pub mod platinum_heap_init;
