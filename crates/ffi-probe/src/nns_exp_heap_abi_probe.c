@@ -8,7 +8,7 @@ extern int32_t Arkeon_NnsExpHeapLayout(size_t *values, size_t capacity);
 int32_t arkeon_nns_exp_heap_c_layout_probe(void)
 {
     size_t rust_layout[31] = { 0 };
-    const size_t c_layout[21] = {
+    const size_t c_layout[31] = {
         sizeof(ArkeonNnsFndHeapHead),
         _Alignof(ArkeonNnsFndHeapHead),
         offsetof(ArkeonNnsFndHeapHead, signature),
