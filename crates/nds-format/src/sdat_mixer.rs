@@ -240,6 +240,15 @@ impl<'a> SdatStereoMixer<'a> {
         true
     }
 
+    /// Ganho instantâneo da envelope da voz; 1.0 quando não há envelope.
+    #[must_use]
+    pub fn voice_envelope_gain(&self, handle: SdatVoiceHandle) -> Option<f64> {
+        self.voices
+            .iter()
+            .find(|voice| voice.handle == handle)
+            .map(|voice| voice.envelope.as_ref().map_or(1.0, PcmAdsrEnvelope::current_level))
+    }
+
     /// Consulta os parâmetros efetivos de uma voz ativa.
     #[must_use]
     pub fn voice_parameters(&self, handle: SdatVoiceHandle) -> Option<SdatMixParameters> {
