@@ -1,7 +1,100 @@
 #include "arkeon_os_arena_abi_probe.h"
+#include "arkeon_platinum_heap_init_abi.h"
+#include "arkeon_sys_task_abi_probe.h"
 
 #include <stddef.h>
 #include <stdint.h>
+
+
+static uint32_t g_platinum_task_calls;
+
+static void platinum_task_probe(SysTask *task, void *param)
+{
+    (void)task;
+    if ((uintptr_t)param == 0x504C4154u) {
+        g_platinum_task_calls++;
+    }
+}
+
+extern int32_t arkeon_platinum_heap_init_block_initialize(
+    void *base, size_t capacity, uint32_t template_count,
+    uint32_t total_heap_count, size_t *metadata_size_out
+);
+
+/*
+ * C/Rust integration fixture for the known early InitSystem allocation order.
+ * It reserves the original preSize, five-array heap metadata, four root-heap
+ * backings and four SysTaskManagers. It deliberately does not claim to create
+ * NitroSystem ExpHeap handles or execute the complete SDK OS_Init.
+ */
+static int32_t probe_platinum_early_system_sequence(void)
+{
+    static const uint32_t root_heap_sizes[4] = {
+        0xD200u, 0x20E00u, 0x10u, 0x10D800u
+    };
+    static const uint32_t task_capacities[4] = { 160u, 32u, 32u, 4u };
+    ArkeonPlatinumHeapInitAbiLayout layout = { 0 };
+    ArkeonSystemPrefix system = { 0 };
+    void *root_heaps[4] = { NULL, NULL, NULL, NULL };
+    SysTaskManager *managers[4] = { NULL, NULL, NULL, NULL };
+    void *metadata;
+    size_t initialized_metadata_size = 0;
+    uint32_t i;
+
+    Arkeon_ResetHostArenas();
+    if (!Arkeon_ConfigurePlatinumMainArena(0x02100000u, 0x023E0000u, 32u)) return -40;
+    OS_InitArena();
+    if (Arkeon_HostArenaIsInitialized() != 1) return -41;
+
+    /* InitSystem -> InitHeapSystem: digest-derived preSize (worst case 256). */
+    if (OS_AllocFromMainArenaLo(256u, 4u) == NULL) return -42;
+
+    if (arkeon_platinum_heap_init_abi_layout(4u, 128u, &layout) !=
+        ARKEON_PLATINUM_HEAP_INIT_ABI_OK) return -43;
+    metadata = OS_AllocFromMainArenaLo(
+        (uint32_t)layout.metadata_size,
+        (uint32_t)layout.required_base_alignment
+    );
+    if (metadata == NULL) return -44;
+    if (arkeon_platinum_heap_init_block_initialize(
+            metadata, layout.metadata_size, 4u, 128u,
+            &initialized_metadata_size) != 0) return -45;
+    if (initialized_metadata_size != layout.metadata_size) return -46;
+
+    for (i = 0; i < 4u; i++) {
+        root_heaps[i] = OS_AllocFromMainArenaLo(root_heap_sizes[i], 4u);
+        if (root_heaps[i] == NULL) return -47;
+    }
+
+    /* InitSystem's four manager callsites, in original order. */
+    for (i = 0; i < 4u; i++) {
+        uint32_t required = SysTaskManager_GetRequiredSize(task_capacities[i]);
+        void *block;
+        if (required == 0u) return -48;
+        block = OS_AllocFromMainArenaLo(required, (uint32_t)_Alignof(SysTaskManager));
+        if (block == NULL) return -49;
+        managers[i] = SysTaskManager_Init(task_capacities[i], block);
+        if (managers[i] == NULL || managers[i]->maxTasks != task_capacities[i]) return -50;
+    }
+
+    if (Arkeon_InstallPlatinumSystemTaskManagers(
+            &system, managers[0], managers[1], managers[2], managers[3]) == 0) return -51;
+    if (system.mainTaskMgr != managers[0] || system.vBlankTaskMgr != managers[1]
+        || system.postVBlankTaskMgr != managers[2] || system.printTaskMgr != managers[3]) return -52;
+
+    g_platinum_task_calls = 0;
+    if (SysTaskManager_AddTask(
+            system.mainTaskMgr, platinum_task_probe,
+            (void *)(uintptr_t)0x504C4154u, 1u) == NULL) return -53;
+    SysTaskManager_ExecuteTasks(system.mainTaskMgr);
+    if (g_platinum_task_calls != 1u) return -54;
+
+    Arkeon_UnbindSysTaskManagers();
+    if (system.mainTaskMgr != NULL || system.vBlankTaskMgr != NULL
+        || system.postVBlankTaskMgr != NULL || system.printTaskMgr != NULL) return -55;
+    Arkeon_ResetHostArenas();
+    return 0;
+}
 
 int32_t arkeon_os_arena_abi_probe(void)
 {
@@ -13,16 +106,9 @@ int32_t arkeon_os_arena_abi_probe(void)
     uint8_t *reused;
     uint8_t *high;
 
-    Arkeon_ResetHostArenas();
+    if (probe_platinum_early_system_sequence() != 0) return -38;
 
-    /* C calls the Platinum-specific Rust validator before the SDK arena init. */
-    if (!Arkeon_ConfigurePlatinumMainArena(0x02100000u, 0x023E0000u, 32u)) return -34;
-    if (Arkeon_HostArenaCapacity(OS_ARENA_MAIN) != 0x002E0000u) return -35;
-    OS_InitArena();
-    if (Arkeon_HostArenaIsInitialized() != 1) return -36;
-    if (OS_AllocFromMainArenaLo(32u, 4u) == NULL) return -37;
     Arkeon_ResetHostArenas();
-
     if (Arkeon_HostArenaIsInitialized() != 0) return -19;
     if (Arkeon_HostArenaIsConfigured(OS_ARENA_MAIN) != 0) return -20;
 
