@@ -10,6 +10,57 @@ use std::fmt::{self, Display, Formatter};
 /// Quantidade fixa de handles persistentes reservados para o runtime do jogo.
 pub const PLATINUM_AUDIO_HANDLE_CAPACITY: usize = 32;
 
+/// Quantidade de players de sequência expostos pelo driver de referência.
+pub const PLATINUM_AUDIO_PLAYER_COUNT: usize = 16;
+
+/// Modos de mute observados na interface do sequenciador Nitro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum PlatinumAudioMuteMode {
+    /// Reprodução normal.
+    #[default]
+    Off = 0,
+    /// Silencia sem interromper a execução da sequência.
+    NoStop = 1,
+    /// Silencia solicitando release das notas ativas.
+    Release = 2,
+    /// Interrompe as notas selecionadas.
+    Stop = 3,
+}
+
+/// Estado de controle host de um player Nitro/NNS.
+///
+/// Os campos ainda não são aplicados às vozes do mixer até a integração
+/// com o dispatcher de áudio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumAudioPlayerState {
+    /// Indica se o sequenciador do player está pausado.
+    pub paused: bool,
+    /// Prioridade usada futuramente pela arbitragem de canais.
+    pub priority: u8,
+    /// Volume lógico do player (0–127).
+    pub volume: u8,
+    /// Máscara dos canais físicos que o player pode solicitar.
+    pub allocatable_channels: u16,
+    /// Máscara das trilhas sujeitas ao modo de mute.
+    pub muted_tracks: u32,
+    /// Comportamento de mute solicitado pelo jogo.
+    pub mute_mode: PlatinumAudioMuteMode,
+}
+
+impl Default for PlatinumAudioPlayerState {
+    fn default() -> Self {
+        Self {
+            paused: false,
+            priority: 0,
+            volume: 127,
+            allocatable_channels: u16::MAX,
+            muted_tracks: 0,
+            mute_mode: PlatinumAudioMuteMode::Off,
+        }
+    }
+}
+
 /// Identificador estável de um handle de sequência.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PlatinumAudioHandle(usize, u64);
@@ -50,6 +101,8 @@ pub enum PlatinumAudioError {
     InvalidHandle,
     /// A geração do handle excedeu o limite representável.
     HandleGenerationExhausted,
+    /// O número de player está fora do intervalo suportado pelo driver.
+    InvalidPlayerNumber,
 }
 
 impl Display for PlatinumAudioError {
@@ -61,6 +114,7 @@ impl Display for PlatinumAudioError {
             Self::HandleCapacityExhausted => "capacidade de handles de áudio esgotada",
             Self::InvalidHandle => "handle de áudio inválido ou liberado",
             Self::HandleGenerationExhausted => "geração do handle de áudio esgotada",
+            Self::InvalidPlayerNumber => "número de player de áudio inválido",
         })
     }
 }
@@ -79,6 +133,7 @@ pub struct PlatinumAudioService {
     main_ticks: u64,
     handles: [Option<PlatinumAudioSequence>; PLATINUM_AUDIO_HANDLE_CAPACITY],
     generations: [u64; PLATINUM_AUDIO_HANDLE_CAPACITY],
+    players: [PlatinumAudioPlayerState; PLATINUM_AUDIO_PLAYER_COUNT],
 }
 
 impl Default for PlatinumAudioService {
@@ -98,6 +153,14 @@ impl PlatinumAudioService {
             main_ticks: 0,
             handles: [None; PLATINUM_AUDIO_HANDLE_CAPACITY],
             generations: [0; PLATINUM_AUDIO_HANDLE_CAPACITY],
+            players: [PlatinumAudioPlayerState {
+                paused: false,
+                priority: 0,
+                volume: 127,
+                allocatable_channels: u16::MAX,
+                muted_tracks: 0,
+                mute_mode: PlatinumAudioMuteMode::Off,
+            }; PLATINUM_AUDIO_PLAYER_COUNT],
         }
     }
 
@@ -149,6 +212,7 @@ impl PlatinumAudioService {
         track_mask: u16,
     ) -> Result<PlatinumAudioHandle, PlatinumAudioError> {
         self.require_archive()?;
+        self.player_index(player_no)?;
         let slot = self
             .handles
             .iter_mut()
@@ -245,6 +309,71 @@ impl PlatinumAudioService {
         Ok(())
     }
 
+    /// Consulta o estado de controle de um player (0–15).
+    pub fn player_state(
+        &self,
+        player_no: u8,
+    ) -> Result<PlatinumAudioPlayerState, PlatinumAudioError> {
+        Ok(self.players[self.player_index(player_no)?])
+    }
+
+    /// Pausa ou retoma a execução lógica de um player.
+    pub fn set_player_paused(
+        &mut self,
+        player_no: u8,
+        paused: bool,
+    ) -> Result<(), PlatinumAudioError> {
+        let index = self.player_index(player_no)?;
+        self.players[index].paused = paused;
+        Ok(())
+    }
+
+    /// Define a prioridade lógica do player para a futura arbitragem global.
+    pub fn set_player_priority(
+        &mut self,
+        player_no: u8,
+        priority: u8,
+    ) -> Result<(), PlatinumAudioError> {
+        let index = self.player_index(player_no)?;
+        self.players[index].priority = priority;
+        Ok(())
+    }
+
+    /// Define o volume lógico do player no intervalo 0–127.
+    pub fn set_player_volume(
+        &mut self,
+        player_no: u8,
+        volume: u8,
+    ) -> Result<(), PlatinumAudioError> {
+        let index = self.player_index(player_no)?;
+        self.players[index].volume = volume.min(127);
+        Ok(())
+    }
+
+    /// Define a máscara de canais físicos que o player pode alocar.
+    pub fn set_player_allocatable_channels(
+        &mut self,
+        player_no: u8,
+        channels: u16,
+    ) -> Result<(), PlatinumAudioError> {
+        let index = self.player_index(player_no)?;
+        self.players[index].allocatable_channels = channels;
+        Ok(())
+    }
+
+    /// Define quais trilhas recebem o modo de mute solicitado.
+    pub fn set_player_mute(
+        &mut self,
+        player_no: u8,
+        tracks: u32,
+        mode: PlatinumAudioMuteMode,
+    ) -> Result<(), PlatinumAudioError> {
+        let index = self.player_index(player_no)?;
+        self.players[index].muted_tracks = tracks;
+        self.players[index].mute_mode = mode;
+        Ok(())
+    }
+
     /// Libera todas as sequências ativas, preservando o serviço inicializado.
     pub fn stop_all(&mut self) {
         self.handles.fill(None);
@@ -275,6 +404,15 @@ impl PlatinumAudioService {
     #[must_use]
     pub const fn is_archive_ready(&self) -> bool {
         self.archive_ready
+    }
+
+    fn player_index(&self, player_no: u8) -> Result<usize, PlatinumAudioError> {
+        let index = usize::from(player_no);
+        if index < PLATINUM_AUDIO_PLAYER_COUNT {
+            Ok(index)
+        } else {
+            Err(PlatinumAudioError::InvalidPlayerNumber)
+        }
     }
 
     fn require_initialized(&self) -> Result<(), PlatinumAudioError> {
@@ -415,6 +553,37 @@ mod tests {
         service.set_archive_ready(false).unwrap();
         assert_eq!(service.active_sequence_count(), 0);
         assert!(!service.is_archive_ready());
+    }
+
+    #[test]
+    fn player_controls_are_independent_and_validate_player_numbers() {
+        use super::{PlatinumAudioMuteMode, PLATINUM_AUDIO_PLAYER_COUNT};
+
+        let mut service = ready_service();
+        service.set_player_paused(2, true).unwrap();
+        service.set_player_priority(2, 91).unwrap();
+        service.set_player_volume(2, 140).unwrap();
+        service.set_player_allocatable_channels(2, 0x00f0).unwrap();
+        service
+            .set_player_mute(2, 0x0000_0003, PlatinumAudioMuteMode::Release)
+            .unwrap();
+
+        let state = service.player_state(2).unwrap();
+        assert!(state.paused);
+        assert_eq!(state.priority, 91);
+        assert_eq!(state.volume, 127);
+        assert_eq!(state.allocatable_channels, 0x00f0);
+        assert_eq!(state.muted_tracks, 0x0000_0003);
+        assert_eq!(state.mute_mode, PlatinumAudioMuteMode::Release);
+        assert_eq!(service.player_state(1).unwrap(), Default::default());
+        assert_eq!(
+            service.player_state(PLATINUM_AUDIO_PLAYER_COUNT as u8),
+            Err(PlatinumAudioError::InvalidPlayerNumber)
+        );
+        assert_eq!(
+            service.set_player_paused(255, true),
+            Err(PlatinumAudioError::InvalidPlayerNumber)
+        );
     }
 
     #[test]
