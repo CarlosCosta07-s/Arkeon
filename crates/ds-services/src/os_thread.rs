@@ -1004,5 +1004,4 @@ mod tests {
             Err(OsThreadSchedulerError::UnknownQueue(foreign))
         );
     }
-
 }
