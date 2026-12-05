@@ -104,8 +104,8 @@ pub unsafe extern "C" fn SysTaskManager_Init(
 
     let manager = memory.cast::<SysTaskManagerWire>();
     let byte_base = memory.cast::<u8>();
-    let stack = unsafe { byte_base.add(size_of::<SysTaskManagerWire>()) }
-        .cast::<*mut SysTaskWire>();
+    let stack =
+        unsafe { byte_base.add(size_of::<SysTaskManagerWire>()) }.cast::<*mut SysTaskWire>();
     let tasks_offset = size_of::<SysTaskManagerWire>()
         .checked_add(size_of::<*mut SysTaskWire>() * max_tasks as usize);
     let Some(tasks_offset) = tasks_offset else {

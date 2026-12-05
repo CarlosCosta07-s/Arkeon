@@ -20,9 +20,9 @@ pub mod platinum_heap_profile;
 pub mod platinum_heap_runtime;
 pub mod platinum_heap_table;
 pub mod rtc;
+pub mod sys_task;
 #[allow(unsafe_code)]
 pub mod sys_task_ffi;
-pub mod sys_task;
 
 pub use exp_heap::{
     DEFAULT_EXP_HEAP_ALIGNMENT, DEFAULT_EXP_HEAP_GROUP_ID, ExpHeapAllocation, ExpHeapError,
