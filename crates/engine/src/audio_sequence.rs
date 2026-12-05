@@ -13,7 +13,7 @@ use arkeon_cartridge::{
     SseqFrameError, SseqFrameTimeline, SseqRunLimits, SseqTimeline, SseqTimelineError,
 };
 
-use crate::audio_output::AudioOutputSession;
+use crate::audio_output::{AudioEngineOutputSession, AudioOutputSession};
 
 /// Falha ao preparar uma sequência SDAT para reprodução no host.
 #[derive(Debug)]
@@ -252,6 +252,22 @@ pub fn prepare_sdat_sequence_managed<'a>(
         output_sample_rate,
     )?;
     Ok(engine.add_sequence(sequence_id, player_no, player)?)
+}
+/// Prepara e registra uma sequência diretamente em uma sessão de saída gerenciada.
+pub fn prepare_sdat_sequence_into_output<'a>(
+    output: &mut AudioEngineOutputSession<'a>,
+    sdat_bytes: &'a [u8],
+    sequence_index: usize,
+    player_no: u8,
+    output_sample_rate: u32,
+) -> Result<u64, AudioSequencePreparationError> {
+    prepare_sdat_sequence_managed(
+        output.engine_mut(),
+        sdat_bytes,
+        sequence_index,
+        player_no,
+        output_sample_rate,
+    )
 }
 #[cfg(test)]
 mod tests {
