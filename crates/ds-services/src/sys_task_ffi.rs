@@ -483,7 +483,7 @@ pub extern "C" fn Arkeon_UnbindSysTaskManagers() {
 /// há slots livres.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn SysTask_Start(
+pub extern "C" fn SysTask_Start(
     callback: Option<SysTaskFunc>,
     parameter: *mut c_void,
     priority: u32,
@@ -498,7 +498,7 @@ pub unsafe extern "C" fn SysTask_Start(
 /// Adiciona uma tarefa ao manager executado no handler VBlank.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn SysTask_ExecuteOnVBlank(
+pub extern "C" fn SysTask_ExecuteOnVBlank(
     callback: Option<SysTaskFunc>,
     parameter: *mut c_void,
     priority: u32,
@@ -513,7 +513,7 @@ pub unsafe extern "C" fn SysTask_ExecuteOnVBlank(
 /// Adiciona uma tarefa à fila de impressão de Platinum.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn SysTask_CreateOnPrintQueue(
+pub extern "C" fn SysTask_CreateOnPrintQueue(
     callback: Option<SysTaskFunc>,
     parameter: *mut c_void,
     priority: u32,
@@ -528,7 +528,7 @@ pub unsafe extern "C" fn SysTask_CreateOnPrintQueue(
 /// Adiciona uma tarefa executada depois que NitroMain retorna de VBlank.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn SysTask_ExecuteAfterVBlank(
+pub extern "C" fn SysTask_ExecuteAfterVBlank(
     callback: Option<SysTaskFunc>,
     parameter: *mut c_void,
     priority: u32,
