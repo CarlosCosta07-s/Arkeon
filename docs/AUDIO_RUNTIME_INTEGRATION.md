@@ -35,12 +35,12 @@ A revisão do Arkeon em `main`, commit `025e3de22f0d041807bedf88fb73adc3466ae7c5
 - `SdatAudioEngine`: até 32 instâncias, owners exclusivos monotônicos, pool global de 32 trilhas e alocador global de 16 canais físicos.
 - Registro gerenciado reserva automaticamente todas as trilhas iniciadas pela timeline SSEQ, inclusive trilhas abertas sem notas; o fim natural e a parada explícita liberam trilhas e canais.
 - Note-ons consultam o alocador global; roubos interrompem o handle anterior no mixer proprietário antes do segmento seguinte.
-- Controles de pausa, volume, prioridade, máscara de canais e mute Off/NoStop/Release/Stop alteram o mixer e as reservas ativas.
+- Controles de pausa, volume, prioridade, máscara de canais e mute Off/NoStop/Release/Stop alteram o mixer e as reservas ativas. A prioridade de cada nota soma player + trilha; comandos SSEQ Priority atualizam reservas de vozes já ativas na trilha.
 - `AudioEngineOutputSession` converte PCM para float normalizado e sincroniza `PlatinumAudioService` com os controles efetivos do engine.
 - `prepare_sdat_sequence_managed` e `prepare_sdat_sequence_into_output` fazem o pipeline SDAT registrar a sequência no engine.
 - Testes sintéticos; não usam dados extraídos de Platinum.
 
-Limites conhecidos: Tie, portamento, modulação e sweep ainda não estão executados integralmente; seleção MIDI de bancos não zero, SSAR/STRM e semântica completa do driver permanecem pendentes. O alocador agora distingue PCM (ordem DS completa), PSG (canais 8–13) e noise (14–15), escolhe vítimas por prioridade e nível de canal, soma player + trilha, usa prioridade efetiva 1 em release, e expõe lock/unlock/stop-unlocked. O skip processa ticks com a timeline de tempo e descarta o PCM renderizado. O nível de canal é aproximação com envelope linear, não o acumulador de envelope Nitro. O engine host ainda não recebe as chamadas SND reais do jogo e não entrega áudio a um dispositivo de plataforma comprovado.
+Limites conhecidos: Tie, portamento, modulação e sweep ainda não estão executados integralmente; seleção MIDI de bancos não zero, SSAR/STRM e semântica completa do driver permanecem pendentes. O alocador agora distingue PCM (ordem DS completa), PSG (canais 8–13) e noise (14–15), escolhe vítimas por prioridade e nível de canal, soma player + trilha, usa prioridade efetiva 1 em release, e expõe lock/unlock/stop-unlocked. O skip processa ticks com a timeline de tempo e descarta o PCM renderizado. O nível de canal é aproximação com envelope linear, não o acumulador de envelope Nitro. A prioridade de trilha é atualizada também durante vozes sustentadas quando chega o parâmetro SSEQ Priority. O engine host ainda não recebe as chamadas SND reais do jogo e não entrega áudio a um dispositivo de plataforma comprovado.
 
 ## 4. Sequência de implementação
 
