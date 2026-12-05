@@ -681,7 +681,7 @@ mod tests {
     fn rejects_out_of_bounds_and_misaligned_copy_tables() {
         let mut image = make_module_image(0);
         image[0x100..0x104].copy_from_slice(&(LOAD_ADDRESS + 0x3F0).to_le_bytes());
-        image[0x104..0x108].copy_from_slice(&(LOAD_ADDRESS + 0x410).to_le_bytes());
+        image[0x104..0x108].copy_from_slice(&(LOAD_ADDRESS + 0x408).to_le_bytes());
         assert!(matches!(
             NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0),
             Err(NdsArm9ModuleParamsError::CopyTableOutOfBounds { .. })
@@ -708,7 +708,7 @@ mod tests {
         ));
 
         let mut image = make_module_image(0);
-        image[0x10C..0x110].copy_from_slice(&(LOAD_ADDRESS + 0x3F0).to_le_bytes());
+        image[0x108..0x10C].copy_from_slice(&(LOAD_ADDRESS + 0x3F0).to_le_bytes());
         image[0x204..0x208].copy_from_slice(&0x20_u32.to_le_bytes());
         assert!(matches!(
             NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0),
