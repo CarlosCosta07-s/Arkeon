@@ -5,7 +5,7 @@
 ## Revisões examinadas
 
 - Arkeon: branch \`main\`, HEAD \`ba5e81301d25a0cd5286178b1033adf080de7b1aa818a6d8e5ee0a985754f894\` (05/12/2026).
-- Eidos: branch \`main\`, HEAD \`31a542acc007757dd01994fec61a02289ed066fe\`, consultado em 05/12/2026.
+- Eidos: branch \`main\`, HEAD \`ecd7e11debd815eecf207845022f1656efe172ec\`, consultado em 05/12/2026.
 - Código de Pokémon Platinum: \`pret/pokeplatinum\`, revisão fixada pelo Arkeon \`79f40c44924565dc1e88a498db9728f633dabe01\`.
 
 O Eidos foi consultado como referência de comportamento e arquitetura de alto nível. Nenhum código, asset, ferramenta, fixture ou estrutura interna do Eidos foi usado como implementação. O código do jogo continua vindo exclusivamente da fonte Platinum autorizada e fixada, com os créditos de pret preservados.
@@ -26,9 +26,9 @@ O Eidos também mantém um caminho headless reproduzível, com limite de frames 
 
 Referências consultadas:
 
-- [Eidos — boot do código original](https://github.com/Project-Holon/eidos/blob/31a542acc007757dd01994fec61a02289ed066fe/docs/boot.md)
-- [Eidos — runtime, frame loop e VBlank](https://github.com/Project-Holon/eidos/blob/31a542acc007757dd01994fec61a02289ed066fe/docs/runtime.md)
-- [Eidos — README e marcos de funcionalidade](https://github.com/Project-Holon/eidos/tree/31a542acc007757dd01994fec61a02289ed066fe)
+- [Eidos — boot do código original](https://github.com/Project-Holon/eidos/blob/ecd7e11debd815eecf207845022f1656efe172ec/docs/boot.md)
+- [Eidos — runtime, frame loop e VBlank](https://github.com/Project-Holon/eidos/blob/ecd7e11debd815eecf207845022f1656efe172ec/docs/runtime.md)
+- [Eidos — README e marcos de funcionalidade](https://github.com/Project-Holon/eidos/tree/ecd7e11debd815eecf207845022f1656efe172ec)
 
 ## 2. Sequência real de inicialização de Platinum
 
@@ -253,7 +253,7 @@ O resultado comprova o handoff IRQ cooperativo em threads host Rust e a compila�
 
 ### Referência Eidos atual
 
-A revisão consultada do Eidos é `f24aabffc38dd254894c0b0685ad17bbb1b7d467`. `docs/boot.md`, `docs/runtime.md`, `sdk/os_interrupt.c`, `sdk/os_thread.c` e `demo/eidos_boot.c` descrevem o mesmo princípio: o jogo mantém NitroMain; o contexto idle produz um frame no halt hook; depois que o hook retorna, o OS toma a IRQ e acorda a thread apropriada. A lista de task callbacks do Eidos é específica da arquitetura dele e não substitui os quatro gerenciadores de Platinum.
+A revisão consultada do Eidos é `ecd7e11debd815eecf207845022f1656efe172ec`. `docs/boot.md`, `docs/runtime.md`, `sdk/os_interrupt.c`, `sdk/os_thread.c` e `demo/eidos_boot.c` descrevem o mesmo princípio: o jogo mantém NitroMain; o contexto idle produz um frame no halt hook; depois que o hook retorna, o OS toma a IRQ e acorda a thread apropriada. A lista de task callbacks do Eidos é específica da arquitetura dele e não substitui os quatro gerenciadores de Platinum.
 
 ### Fonte Platinum revisada
 
@@ -275,7 +275,7 @@ O pump ainda não está ligado ao caminho de boot da aplicação nem aos callsit
 
 ## 13. ABI e alocação dos quatro SysTaskManagers (05/12/2026)
 
-A revisão Eidos reconsultada é `47f24e5d8721e3535ac6a2d9cfd2170c1d457341`. Ela confirma que o boot mantém NitroMain original, usa um único run token, levanta IF durante o halt hook e só toma a interrupção quando o halt retorna. O Arkeon passou a separar pedido IF e dispatcher da mesma forma: VBlank/Timer 3 podem ficar pendentes, o dispatcher roda após o retorno do hook, os handlers acordam waiters sem trocar o token no meio da IRQ e Idle cede o token após o dispatcher terminar.
+A revisão Eidos reconsultada é `ecd7e11debd815eecf207845022f1656efe172ec`. Ela confirma que o boot mantém NitroMain original, usa um único run token, levanta IF durante o halt hook e só toma a interrupção quando o halt retorna. O Arkeon passou a separar pedido IF e dispatcher da mesma forma: VBlank/Timer 3 podem ficar pendentes, o dispatcher roda após o retorno do hook, os handlers acordam waiters sem trocar o token no meio da IRQ e Idle cede o token após o dispatcher terminar.
 
 Para Platinum, a revisão `pret/pokeplatinum` `79f40c44924565dc1e88a498db9728f633dabe01` continua sendo a autoridade para os quatro gerenciadores. O Arkeon agora possui:
 
@@ -297,7 +297,7 @@ Os quatro managers ainda não estão atribuídos aos campos `gSystem.mainTaskMgr
 
 ## 14. ABI C de arenas Main/MainEx e validação (05/12/2026)
 
-A revisão Eidos consultada é `47f24e5d8721e3535ac6a2d9cfd2170c1d457341`. A documentação NitroSDK confirma que `OS_InitArena` inicializa limites e que os allocators reservam regiões low/high; Eidos oferece uma adaptação host com backings estáveis e verificação dos limites. O Arkeon implementa agora uma fronteira C própria em `os_arena_ffi.rs`.
+A revisão Eidos consultada é `ecd7e11debd815eecf207845022f1656efe172ec`. A documentação NitroSDK confirma que `OS_InitArena` inicializa limites e que os allocators reservam regiões low/high; Eidos oferece uma adaptação host com backings estáveis e verificação dos limites. O Arkeon implementa agora uma fronteira C própria em `os_arena_ffi.rs`.
 
 ### Estado implementado
 
@@ -315,3 +315,14 @@ A revisão Eidos consultada é `47f24e5d8721e3535ac6a2d9cfd2170c1d457341`. A doc
 ### Limitações
 
 A camada aceita somente Main e MainEx, não as nove arenas Nitro. Ela não grava a tabela compartilhada OSiArenaInfo em memória guest e não calcula por conta própria os limites iniciais: o futuro launcher precisa fornecer a capacidade derivada do layout de Platinum antes de chamar o boot. `OS_InitArena` ainda não está integrado a `OS_Init`; consequentemente, `InitSystem`, `NitroMain` e as reservas reais dos quatro managers ainda não foram executadas pela cadeia original. Nenhum boot visual é declarado.
+
+
+## 15. Diagnóstico C da prontidão das arenas (05/12/2026)
+
+A fronteira de arena expõe agora consultas host somente leitura para o launcher: `Arkeon_HostArenaIsConfigured`, `Arkeon_HostArenaIsInitialized` e `Arkeon_HostArenaCapacity`. O contador `Arkeon_HostArenaInvalidCallCount` torna observáveis falhas que a assinatura `void OS_InitArena(void)` não pode devolver diretamente ao chamador C.
+
+A fixture C/Rust valida dois caminhos: uma tentativa de `OS_InitArena` antes de Main estar configurada não marca a arena como inicializada e incrementa o contador; em seguida, a configuração correta permite a inicialização, expõe as capacidades, preserva a inicialização idempotente e limpa estado/diagnóstico no reset. Também testa a falha por falta de espaço.
+
+**Limite mantido:** isso não calcula a capacidade Main a partir do linker/imagem Platinum, não implementa as outras arenas Nitro e não liga `OS_InitArena` à função original `OS_Init`. O serviço apenas torna a prontidão verificável pelo futuro loader; `OS_Init` continua bloqueado pelas dependências listadas na seção 6.
+
+A referência comportamental Eidos foi atualizada para `ecd7e11debd815eecf207845022f1656efe172ec`. Sua separação entre jogo original, memória DS e serviços de host orienta a arquitetura; nenhum código, fixture ou estrutura interna foi reutilizado.

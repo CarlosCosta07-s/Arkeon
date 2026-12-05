@@ -9,6 +9,10 @@
 int32_t Arkeon_ConfigureHostArena(uint32_t arena_id, uint32_t capacity,
                                   uint32_t base_alignment);
 void Arkeon_ResetHostArenas(void);
+int32_t Arkeon_HostArenaIsConfigured(uint32_t arena_id);
+int32_t Arkeon_HostArenaIsInitialized(void);
+uint32_t Arkeon_HostArenaCapacity(uint32_t arena_id);
+uint64_t Arkeon_HostArenaInvalidCallCount(void);
 void OS_InitArena(void);
 void *OS_GetArenaLo(uint32_t arena_id);
 void *OS_GetArenaHi(uint32_t arena_id);

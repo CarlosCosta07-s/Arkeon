@@ -267,6 +267,54 @@ pub extern "C" fn OS_InitArena() {
     state.initialized = true;
 }
 
+/// Reports whether a supported arena has a stable host backing region.
+///
+/// This is a read-only loader diagnostic; it does not initialize the arena.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn Arkeon_HostArenaIsConfigured(arena_id: u32) -> i32 {
+    let Some(id) = OsArenaHostState::arena_id(arena_id) else {
+        return 0;
+    };
+    if lock_host_arenas().manager.contains_arena(id) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Reports whether OS_InitArena accepted the configured Main arena.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn Arkeon_HostArenaIsInitialized() -> i32 {
+    if lock_host_arenas().initialized {
+        1
+    } else {
+        0
+    }
+}
+
+/// Returns the configured capacity in bytes, or zero for an unsupported or absent arena.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn Arkeon_HostArenaCapacity(arena_id: u32) -> u32 {
+    let Some(id) = OsArenaHostState::arena_id(arena_id) else {
+        return 0;
+    };
+    let state = lock_host_arenas();
+    let Ok(stats) = state.manager.stats(id) else {
+        return 0;
+    };
+    u32::try_from(stats.capacity()).unwrap_or(u32::MAX)
+}
+
+/// Returns the number of invalid operations recorded by the host arena service.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn Arkeon_HostArenaInvalidCallCount() -> u64 {
+    lock_host_arenas().invalid_calls
+}
+
 /// Returns the lower boundary pointer for a supported arena ID.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]

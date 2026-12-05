@@ -14,10 +14,26 @@ int32_t arkeon_os_arena_abi_probe(void)
     uint8_t *high;
 
     Arkeon_ResetHostArenas();
+    if (Arkeon_HostArenaIsInitialized() != 0) return -19;
+    if (Arkeon_HostArenaIsConfigured(OS_ARENA_MAIN) != 0) return -20;
+
+    /* OS_InitArena must expose a missing Main backing through diagnostics. */
+    OS_InitArena();
+    if (Arkeon_HostArenaIsInitialized() != 0) return -21;
+    if (Arkeon_HostArenaInvalidCallCount() != 1u) return -22;
+
     if (!Arkeon_ConfigureHostArena(OS_ARENA_MAIN, 1024, 64)) return -1;
     if (!Arkeon_ConfigureHostArena(OS_ARENA_MAINEX, 512, 64)) return -2;
 
+    if (Arkeon_HostArenaIsConfigured(OS_ARENA_MAIN) != 1) return -23;
+    if (Arkeon_HostArenaIsConfigured(OS_ARENA_MAINEX) != 1) return -24;
+    if (Arkeon_HostArenaCapacity(OS_ARENA_MAIN) != 1024u) return -25;
+    if (Arkeon_HostArenaCapacity(OS_ARENA_MAINEX) != 512u) return -26;
+    if (Arkeon_HostArenaCapacity(1u) != 0u) return -27;
+
     OS_InitArena();
+    if (Arkeon_HostArenaIsInitialized() != 1) return -28;
+    OS_InitArena(); /* Initialization is idempotent. */
     main_lo = (uint8_t *)OS_GetArenaLo(OS_ARENA_MAIN);
     main_hi = (uint8_t *)OS_GetArenaHi(OS_ARENA_MAIN);
     main_ex_hi = (uint8_t *)OS_GetArenaHi(OS_ARENA_MAINEX);
@@ -26,6 +42,7 @@ int32_t arkeon_os_arena_abi_probe(void)
     if ((size_t)(main_hi - main_lo) != 1024u) return -4;
     if (Arkeon_ConfigureHostArena(OS_ARENA_MAIN, 2048, 64) != 0) return -5;
     if (OS_GetArenaLo(1u) != NULL) return -6;
+    if (Arkeon_HostArenaInvalidCallCount() != 1u) return -29;
 
     first = (uint8_t *)OS_AllocFromArenaLo(OS_ARENA_MAIN, 33, 32);
     if (first != main_lo || ((uintptr_t)first & 31u) != 0) return -7;
@@ -48,8 +65,12 @@ int32_t arkeon_os_arena_abi_probe(void)
 
     if (OS_AllocFromArenaLo(OS_ARENA_MAIN, 2048, 4) != NULL) return -16;
     if (OS_GetArenaLo(OS_ARENA_MAIN) != reused + 16) return -17;
+    if (Arkeon_HostArenaInvalidCallCount() != 2u) return -30;
 
     Arkeon_ResetHostArenas();
     if (OS_GetArenaLo(OS_ARENA_MAIN) != NULL) return -18;
+    if (Arkeon_HostArenaIsInitialized() != 0) return -31;
+    if (Arkeon_HostArenaIsConfigured(OS_ARENA_MAIN) != 0) return -32;
+    if (Arkeon_HostArenaInvalidCallCount() != 0u) return -33;
     return 0;
 }
