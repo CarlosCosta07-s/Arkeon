@@ -554,6 +554,22 @@ impl NdsHeader {
         self.arm9_code_settings_pointer_address
     }
 
+    /// Lê e valida module params Nitro ARM9 a partir da imagem ARM9 expandida.
+    ///
+    /// Usa o load address e o code-settings pointer presentes no próprio
+    /// cabeçalho, evitando que o chamador combine valores de jogos diferentes.
+    /// A descompressão BLZ/code-compression deve ocorrer antes desta chamada.
+    pub fn parse_arm9_module_params(
+        &self,
+        expanded_arm9: &[u8],
+    ) -> Result<NdsArm9ModuleParams, NdsArm9ModuleParamsError> {
+        NdsArm9ModuleParams::parse(
+            expanded_arm9,
+            self.arm9_program.load_address,
+            self.arm9_code_settings_pointer_address,
+        )
+    }
+
     /// Offset absoluto da tabela de nomes de arquivo (FNT).
     #[must_use]
     pub const fn fnt_offset(&self) -> u32 {
