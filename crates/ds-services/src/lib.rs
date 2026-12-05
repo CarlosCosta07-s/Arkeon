@@ -30,10 +30,9 @@ pub use exp_heap::{
 pub use irq::{IrqMask, IrqWaitError, IrqWaitQueue};
 
 pub use sys_task::{
-    PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY,
-    PLATINUM_PRINT_TASK_CAPACITY, PLATINUM_VBLANK_TASK_CAPACITY, PlatinumTaskManagers,
-    SysTaskCallback, SysTaskExecutionReport, SysTaskId, SysTaskManager, SysTaskManagerError,
-    SysTaskSnapshot, SysTaskState,
+    PLATINUM_MAIN_TASK_CAPACITY, PLATINUM_POST_VBLANK_TASK_CAPACITY, PLATINUM_PRINT_TASK_CAPACITY,
+    PLATINUM_VBLANK_TASK_CAPACITY, PlatinumTaskManagers, SysTaskCallback, SysTaskExecutionReport,
+    SysTaskId, SysTaskManager, SysTaskManagerError, SysTaskSnapshot, SysTaskState,
 };
 
 pub use rtc::{

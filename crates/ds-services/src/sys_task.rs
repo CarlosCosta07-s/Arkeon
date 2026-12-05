@@ -69,8 +69,7 @@ impl Error for SysTaskManagerError {}
 /// O parâmetro é um valor opaco fornecido ao registrar a tarefa. O callback
 /// recebe acesso mutável ao gerenciador para poder adicionar, alterar ou
 /// remover tarefas durante a passagem atual, como o código original.
-pub type SysTaskCallback =
-    Box<dyn FnMut(&mut SysTaskManager, SysTaskId, usize) + Send + 'static>;
+pub type SysTaskCallback = Box<dyn FnMut(&mut SysTaskManager, SysTaskId, usize) + Send + 'static>;
 
 /// Snapshot de diagnóstico de uma tarefa registrada.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -264,15 +263,12 @@ impl SysTaskManager {
             },
         );
 
-        let insertion = self
-            .order
-            .iter()
-            .position(|existing| {
-                self.tasks
-                    .get(existing)
-                    .map(|task| task.priority > priority)
-                    .unwrap_or(false)
-            });
+        let insertion = self.order.iter().position(|existing| {
+            self.tasks
+                .get(existing)
+                .map(|task| task.priority > priority)
+                .unwrap_or(false)
+        });
 
         if let Some(index) = insertion {
             if self.next_task == self.order.get(index).copied() {
@@ -308,11 +304,7 @@ impl SysTaskManager {
     }
 
     /// Substitui o callback sem alterar prioridade, parâmetro ou posição.
-    pub fn set_callback<F>(
-        &mut self,
-        id: SysTaskId,
-        callback: F,
-    ) -> Result<(), SysTaskManagerError>
+    pub fn set_callback<F>(&mut self, id: SysTaskId, callback: F) -> Result<(), SysTaskManagerError>
     where
         F: FnMut(&mut SysTaskManager, SysTaskId, usize) + Send + 'static,
     {
@@ -364,7 +356,8 @@ impl SysTaskManager {
                     SysTaskState::Active => {
                         if let Some(callback) = task.callback.take() {
                             task.callback_running = true;
-                            callback_to_run = Some((callback, task.parameter, task.callback_revision));
+                            callback_to_run =
+                                Some((callback, task.parameter, task.callback_revision));
                         }
                     }
                 }
@@ -439,10 +432,22 @@ mod tests {
     fn four_managers_use_the_exact_capacities_from_platinum_system_c() {
         let managers = PlatinumTaskManagers::new().unwrap();
 
-        assert_eq!(managers.main.capacity(), usize::from(PLATINUM_MAIN_TASK_CAPACITY));
-        assert_eq!(managers.vblank.capacity(), usize::from(PLATINUM_VBLANK_TASK_CAPACITY));
-        assert_eq!(managers.post_vblank.capacity(), usize::from(PLATINUM_POST_VBLANK_TASK_CAPACITY));
-        assert_eq!(managers.print.capacity(), usize::from(PLATINUM_PRINT_TASK_CAPACITY));
+        assert_eq!(
+            managers.main.capacity(),
+            usize::from(PLATINUM_MAIN_TASK_CAPACITY)
+        );
+        assert_eq!(
+            managers.vblank.capacity(),
+            usize::from(PLATINUM_VBLANK_TASK_CAPACITY)
+        );
+        assert_eq!(
+            managers.post_vblank.capacity(),
+            usize::from(PLATINUM_POST_VBLANK_TASK_CAPACITY)
+        );
+        assert_eq!(
+            managers.print.capacity(),
+            usize::from(PLATINUM_PRINT_TASK_CAPACITY)
+        );
     }
 
     #[test]
@@ -562,7 +567,10 @@ mod tests {
         let mut manager = SysTaskManager::new(1).unwrap();
         let first = manager.add_task(|_, _, _| {}, 0, 0).unwrap();
 
-        assert_eq!(manager.add_task(|_, _, _| {}, 0, 0), Err(SysTaskManagerError::CapacityExhausted));
+        assert_eq!(
+            manager.add_task(|_, _, _| {}, 0, 0),
+            Err(SysTaskManagerError::CapacityExhausted)
+        );
         manager.delete_task(first).unwrap();
 
         let replacement = manager.add_task(|_, _, _| {}, 0, 0).unwrap();
