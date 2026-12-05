@@ -69,6 +69,21 @@ impl Display for OsLockError {
 
 impl Error for OsLockError {}
 
+/// C ABI measurements for the Nitro OSLockWord wire structure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OsLockWordLayout {
+    /// Total structure size in bytes.
+    pub size: usize,
+    /// Structure alignment in bytes.
+    pub alignment: usize,
+    /// Byte offset of lockFlag.
+    pub lock_flag_offset: usize,
+    /// Byte offset of ownerID.
+    pub owner_id_offset: usize,
+    /// Byte offset of extension.
+    pub extension_offset: usize,
+}
+
 /// Snapshot of the wire fields in one Nitro OSLockWord.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OsLockWordSnapshot {
@@ -99,6 +114,18 @@ impl Default for OsLockWord {
 }
 
 impl OsLockWord {
+    /// Returns the exact C wire layout, including all field offsets.
+    #[must_use]
+    pub const fn layout() -> OsLockWordLayout {
+        OsLockWordLayout {
+            size: std::mem::size_of::<Self>(),
+            alignment: std::mem::align_of::<Self>(),
+            lock_flag_offset: std::mem::offset_of!(Self, lock_flag),
+            owner_id_offset: std::mem::offset_of!(Self, owner_id),
+            extension_offset: std::mem::offset_of!(Self, extension),
+        }
+    }
+
     /// Creates a free, unowned word with an empty extension.
     #[must_use]
     pub const fn new() -> Self {
