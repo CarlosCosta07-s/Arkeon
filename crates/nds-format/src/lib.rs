@@ -92,8 +92,8 @@ pub use sdat_mixer::{
     SdatVoiceHandle,
 };
 pub use sdat_player::{
-    render_sdat_players, SDAT_HARDWARE_CHANNEL_COUNT, SdatPlayerError, SdatPlayerGroupError,
-    SdatSequencePlayer,
+    SDAT_HARDWARE_CHANNEL_COUNT, SdatPlayerError, SdatPlayerGroupError, SdatSequencePlayer,
+    render_sdat_players,
 };
 pub use sdat_voice::{SdatAudioVoice, SdatAudioVoiceKind, SdatVoiceError};
 pub use sseq::{
