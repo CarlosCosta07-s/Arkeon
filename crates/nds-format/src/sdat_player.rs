@@ -12,9 +12,10 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::{
-    PcmAdsrEnvelope, SdatAdsrError, SdatAudioVoice, SdatMixParameters, SdatMixerError,
+    PcmAdsrEnvelope, SdatAdsrError, SdatAudioRuntime, SdatAudioRuntimeAllocation,
+    SdatAudioRuntimeError, SdatAudioVoice, SdatMixParameters, SdatMixerError,
     SdatStereoMixer, SdatTimelineNote, SdatVoiceError, SdatVoiceHandle, SseqFrameTimeline,
-    SseqTimeline, SseqTimelineEvent,
+    SseqTimeline, SseqTimelineEvent, DsAudioChannelHandle,
 };
 
 /// Quantidade de canais de voz físicos do Nintendo DS.
@@ -86,6 +87,8 @@ pub enum SdatPlayerError {
     FrameCounterOverflow,
     /// Estado interno de uma voz agendada inconsistente.
     InvalidScheduledVoiceState,
+    /// O runtime compartilhado de canais/trilhas rejeitou uma operação.
+    Runtime(SdatAudioRuntimeError),
 }
 
 impl Display for SdatPlayerError {
@@ -147,6 +150,7 @@ impl Display for SdatPlayerError {
             Self::InvalidScheduledVoiceState => {
                 formatter.write_str("a voz agendada já havia sido consumida")
             }
+            Self::Runtime(error) => write!(formatter, "runtime global de áudio: {error}"),
         }
     }
 }
@@ -157,6 +161,7 @@ impl Error for SdatPlayerError {
             Self::Voice(error) => Some(error),
             Self::Envelope(error) => Some(error),
             Self::Mixer(error) => Some(error),
+            Self::Runtime(error) => Some(error),
             _ => None,
         }
     }
@@ -180,6 +185,12 @@ impl From<SdatMixerError> for SdatPlayerError {
     }
 }
 
+impl From<SdatAudioRuntimeError> for SdatPlayerError {
+    fn from(error: SdatAudioRuntimeError) -> Self {
+        Self::Runtime(error)
+    }
+}
+
 #[derive(Debug)]
 struct ScheduledVoice<'a> {
     track: u8,
@@ -191,10 +202,57 @@ struct ScheduledVoice<'a> {
     stop_on_off: bool,
 }
 
+/// Modo de mute aplicado às trilhas selecionadas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SdatPlayerMuteMode {
+    /// Reprodução normal.
+    #[default]
+    Off,
+    /// Mantém o sequenciamento e silencia as vozes selecionadas.
+    NoStop,
+    /// Envia key-off às vozes e suprime novos note-ons selecionados.
+    Release,
+    /// Interrompe imediatamente as vozes e suprime novos note-ons selecionados.
+    Stop,
+}
+
+/// Estado efetivo de controles de um player SDAT.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SdatPlayerControlState {
+    /// Congela o clock e a renderização do player.
+    pub paused: bool,
+    /// Prioridade usada pelo alocador global.
+    pub priority: u8,
+    /// Volume geral no intervalo 0–127.
+    pub volume: u8,
+    /// Canais físicos que o player pode alocar.
+    pub allocatable_channels: u16,
+    /// Máscara das trilhas afetadas pelo modo de mute.
+    pub muted_tracks: u32,
+    /// Ação aplicada às trilhas selecionadas.
+    pub mute_mode: SdatPlayerMuteMode,
+}
+
+impl Default for SdatPlayerControlState {
+    fn default() -> Self {
+        Self {
+            paused: false,
+            priority: 0,
+            volume: 127,
+            allocatable_channels: u16::MAX,
+            muted_tracks: 0,
+            mute_mode: SdatPlayerMuteMode::Off,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct ActiveVoice {
     handle: SdatVoiceHandle,
     channel_index: u8,
+    global_channel: Option<DsAudioChannelHandle>,
+    track: u8,
+    base_parameters: SdatMixParameters,
     off_frame: u64,
     stop_on_off: bool,
     key_off_sent: bool,
@@ -223,6 +281,7 @@ pub struct SdatSequencePlayer<'a> {
     output_sample_rate: u32,
     current_frame: u64,
     duration_frames: u64,
+    controls: SdatPlayerControlState,
 }
 
 impl<'a> SdatSequencePlayer<'a> {
@@ -403,6 +462,7 @@ impl<'a> SdatSequencePlayer<'a> {
             output_sample_rate,
             current_frame: 0,
             duration_frames: frame_timeline.duration_frames(),
+            controls: SdatPlayerControlState::default(),
         })
     }
 
