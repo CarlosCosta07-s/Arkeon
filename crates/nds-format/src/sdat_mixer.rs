@@ -246,7 +246,12 @@ impl<'a> SdatStereoMixer<'a> {
         self.voices
             .iter()
             .find(|voice| voice.handle == handle)
-            .map(|voice| voice.envelope.as_ref().map_or(1.0, PcmAdsrEnvelope::current_level))
+            .map(|voice| {
+                voice
+                    .envelope
+                    .as_ref()
+                    .map_or(1.0, PcmAdsrEnvelope::current_level)
+            })
     }
 
     /// Consulta os parâmetros efetivos de uma voz ativa.
