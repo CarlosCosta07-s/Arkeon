@@ -97,6 +97,25 @@ Esses pontos são requisitos de investigação e paridade, não uma afirmação 
 A referência é consultada para comportamento e arquitetura. Nenhum código ou
 asset desses caminhos pode ser copiado para o Arkeon.
 
+## Atualização de implementação — máscara de trilhas do player
+
+O player preparado agora preserva o identificador SSEQ em cada nota agendada
+e expõe `sseq_track_mask()`. A máscara reúne somente as trilhas que produzem
+notas na sequência; seus bits representam índices SSEQ 0–15, nunca canais
+físicos.
+
+O runtime oferece `reserve_track_mask(owner_id, mask)`, que reserva os índices
+selecionados em uma única operação lógica e reverte apenas as reservas criadas
+pela própria chamada se houver falha. Os handles retornam em posições que
+correspondem aos números originais das trilhas.
+
+Essa etapa permite que o preparador do player obtenha a máscara e reserve
+recursos compartilhados antes do playback. Ainda não existe uma ligação
+automática entre a criação do player e o runtime, nem liberação automática no
+drop/fim de sequência; o chamador precisa manter o owner e liberar suas
+reservas. Trilhas sem notas não entram nesta máscara porque não geram vozes
+neste player de áudio host.
+
 ## Atualização de implementação — runtime passa a possuir o pool SSEQ
 
 O `SdatAudioRuntime` agora contém o `SdatTrackPool` compartilhado, além do
