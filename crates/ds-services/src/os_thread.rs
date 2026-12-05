@@ -752,12 +752,11 @@ mod tests {
             scheduler.create_thread(OsThreadPriority::LAUNCHER),
             Err(OsThreadSchedulerError::NotInitialized)
         );
+        let (launcher, idle) = scheduler.initialize().unwrap();
         assert_eq!(
             scheduler.initialize().unwrap_err(),
             OsThreadSchedulerError::AlreadyInitialized
         );
-
-        let (launcher, idle) = scheduler.system_threads().unwrap();
         assert_eq!(scheduler.current_thread(), Some(launcher));
         assert_eq!(
             scheduler.terminate_current(),
