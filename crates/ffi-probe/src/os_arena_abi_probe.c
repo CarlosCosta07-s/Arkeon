@@ -219,6 +219,7 @@ static int32_t probe_platinum_heap_system_api(void)
     void *child_allocation;
     void *allocator_allocation;
     void *stale_handle;
+    uint64_t expected_heap_errors = 0;
 
     Arkeon_ResetHostArenas();
     if (!Arkeon_ConfigurePlatinumMainArena(0x02100000u, 0x023E0000u, 32u)) return -90;
@@ -262,6 +263,8 @@ static int32_t probe_platinum_heap_system_api(void)
     Heap_Free(child_allocation);
     Heap_Destroy(7u);
     if (Heap_Alloc(7u, 8u) != NULL) return -106;
+    expected_heap_errors++;
+    if (Arkeon_PlatinumHeapErrorCount() != expected_heap_errors) return -118;
 
     if (Heap_CreateAtEnd(0u, 8u, 0x400u) == 0) return -107;
     child_allocation = Heap_AllocAtEnd(8u, 24u);
@@ -269,6 +272,8 @@ static int32_t probe_platinum_heap_system_api(void)
     Heap_Free(child_allocation);
     Heap_Destroy(8u);
     if (Heap_Alloc(8u, 8u) != NULL) return -109;
+    expected_heap_errors++;
+    if (Arkeon_PlatinumHeapErrorCount() != expected_heap_errors) return -119;
 
     HeapExp_FndInitAllocator(&allocator, 0u, 4);
     if (allocator.heap != system_heap || allocator.heapParam1 != 4u) return -110;
@@ -278,7 +283,7 @@ static int32_t probe_platinum_heap_system_api(void)
     NNS_FndFreeToAllocator(&allocator, allocator_allocation);
 
     if (GF_heap_c_dummy_return_true(0u) != 1) return -113;
-    if (Arkeon_PlatinumHeapErrorCount() != 0u) return -114;
+    if (Arkeon_PlatinumHeapErrorCount() != expected_heap_errors) return -114;
 
     stale_handle = system_heap;
     Arkeon_ResetHostArenas();
