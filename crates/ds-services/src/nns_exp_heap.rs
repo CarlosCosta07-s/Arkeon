@@ -110,6 +110,14 @@ fn record_invalid_call() {
     *count = count.saturating_add(1);
 }
 
+/// Invalidates every handle before the backing arenas are torn down.
+///
+/// The registry is cleared without dereferencing any recorded backing pointer.
+pub(crate) fn reset_for_host_arena_teardown() {
+    heap_registry().clear();
+    *invalid_calls() = 0;
+}
+
 fn align_up(value: usize, alignment: usize) -> Option<usize> {
     value
         .checked_add(alignment.checked_sub(1)?)
