@@ -1367,6 +1367,35 @@ mod tests {
     }
 
     #[test]
+    fn measures_arm9_footprint_from_cartridge_program_and_overlay_table() {
+        let mut fs = NitroFs::open(Cursor::new(synthetic_arm9_footprint_rom()))
+            .expect("cartucho com módulo ARM9 sintético válido");
+        let footprint = fs
+            .measure_arm9_memory_footprint(0x0200_0000..0x023E_0000, 0x1000)
+            .expect("medir footprint ARM9");
+
+        assert_eq!(footprint.highest_occupied_address(), Some(0x0200_20A0));
+        assert_eq!(footprint.candidate_arena_low(), Some(0x0200_20A0));
+        footprint
+            .validate_linker_arena_low(0x0200_20A0)
+            .expect("low acima do footprint medido");
+    }
+
+    #[test]
+    fn enforces_arm9_image_size_limit_before_allocating_program_bytes() {
+        let mut fs = NitroFs::open(Cursor::new(synthetic_arm9_footprint_rom()))
+            .expect("cartucho com módulo ARM9 sintético válido");
+
+        assert!(matches!(
+            fs.measure_arm9_memory_footprint(0x0200_0000..0x023E_0000, 0x3FF),
+            Err(NitroFsError::Arm9ProgramTooLarge {
+                size: 0x400,
+                maximum: 0x3FF,
+            })
+        ));
+    }
+
+    #[test]
     fn opens_nitrofs_without_loading_rom_payload() {
         let image = synthetic_rom();
         let fs = NitroFs::open(Cursor::new(image.clone())).expect("NitroFS sintético válido");
@@ -1421,6 +1450,65 @@ mod tests {
     fn update_header_crc(image: &mut [u8]) {
         let crc = crc16_nintendo_ds(&image[..0x15E]);
         write_u16(image, 0x15E, crc);
+    }
+
+    fn synthetic_arm9_footprint_rom() -> Vec<u8> {
+        const LOAD_ADDRESS: u32 = 0x0200_0000;
+        const ARM9_ROM_OFFSET: usize = 0x200;
+        const ARM9_SIZE: usize = 0x400;
+        const OVERLAY_TABLE_OFFSET: usize = 0x610;
+        const OVERLAY_TABLE_SIZE: usize = 32;
+        const FAT_OFFSET: usize = 0x194;
+        const FILE_OFFSET: usize = 0x700;
+        const FILE_END: usize = 0x720;
+
+        let mut image = synthetic_rom();
+        image.resize(FILE_END, 0);
+        write_u32(&mut image, 0x20, ARM9_ROM_OFFSET as u32);
+        write_u32(&mut image, 0x24, LOAD_ADDRESS + 0x20);
+        write_u32(&mut image, 0x28, LOAD_ADDRESS);
+        write_u32(&mut image, 0x2C, ARM9_SIZE as u32);
+        write_u32(&mut image, 0x70, LOAD_ADDRESS + 0x40);
+        write_u32(&mut image, 0x50, OVERLAY_TABLE_OFFSET as u32);
+        write_u32(&mut image, 0x54, OVERLAY_TABLE_SIZE as u32);
+        write_u32(&mut image, 0x80, FILE_END as u32);
+        write_u32(&mut image, FAT_OFFSET, FILE_OFFSET as u32);
+        write_u32(&mut image, FAT_OFFSET + 4, FILE_END as u32);
+        image[FILE_OFFSET..FILE_END].copy_from_slice(&[0x5A; FILE_END - FILE_OFFSET]);
+
+        let mut arm9 = vec![0_u8; ARM9_SIZE];
+        write_u32(&mut arm9, 0x3C, LOAD_ADDRESS + 0x100);
+        let words = [
+            LOAD_ADDRESS + 0x200,
+            LOAD_ADDRESS + 0x20C,
+            LOAD_ADDRESS + 0x280,
+            LOAD_ADDRESS + 0x300,
+            LOAD_ADDRESS + 0x380,
+            0,
+            0x0200_0001,
+            0xDEC0_0621,
+            0x2106_C0DE,
+        ];
+        for (index, word) in words.into_iter().enumerate() {
+            write_u32(&mut arm9, 0x100 + index * 4, word);
+        }
+        write_u32(&mut arm9, 0x200, LOAD_ADDRESS + 0x1000);
+        write_u32(&mut arm9, 0x204, 0x20);
+        write_u32(&mut arm9, 0x208, 0x10);
+        arm9[0x280..0x2A0].fill(0xA5);
+        image[ARM9_ROM_OFFSET..ARM9_ROM_OFFSET + ARM9_SIZE].copy_from_slice(&arm9);
+
+        write_u32(&mut image, OVERLAY_TABLE_OFFSET, 5);
+        write_u32(&mut image, OVERLAY_TABLE_OFFSET + 4, LOAD_ADDRESS + 0x2000);
+        write_u32(&mut image, OVERLAY_TABLE_OFFSET + 8, 0x80);
+        write_u32(&mut image, OVERLAY_TABLE_OFFSET + 12, 0x20);
+        write_u32(&mut image, OVERLAY_TABLE_OFFSET + 16, 0);
+        write_u32(&mut image, OVERLAY_TABLE_OFFSET + 20, 0);
+        write_u32(&mut image, OVERLAY_TABLE_OFFSET + 24, 0);
+        write_u32(&mut image, OVERLAY_TABLE_OFFSET + 28, 0);
+
+        update_header_crc(&mut image);
+        image
     }
 
     fn synthetic_compressed_overlay_rom() -> Vec<u8> {
