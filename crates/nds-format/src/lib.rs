@@ -80,10 +80,13 @@ pub use sdat_audio::{
     SdatAdsrError, SdatAdsrParameters, SdatAudioError, SdatPsgKind, SdatResolvedNote,
     SdatSequenceAudioResolver, SdatTimelineNote,
 };
-pub use sdat_audio_runtime::{SdatAudioRuntime, SdatAudioRuntimeAllocation, SdatAudioRuntimeError};
+pub use sdat_audio_runtime::{
+    SdatAudioRuntime, SdatAudioRuntimeAllocation, SdatAudioRuntimeError,
+    SdatRuntimeVoiceReference,
+};
 pub use sdat_channel_allocator::{
-    DS_AUDIO_CHANNEL_COUNT, DsAudioChannelAllocation, DsAudioChannelAllocator, DsAudioChannelError,
-    DsAudioChannelHandle, DsAudioChannelRequest,
+    DS_AUDIO_CHANNEL_COUNT, DsAudioChannelAllocation, DsAudioChannelAllocator, DsAudioChannelClass,
+    DsAudioChannelError, DsAudioChannelHandle, DsAudioChannelRequest,
 };
 pub use sdat_group::{SdatGroupError, SdatGroupResource, SdatGroupResourceKind};
 pub use sdat_metadata::{
