@@ -413,9 +413,9 @@ impl<'a> SdatSequencePlayer<'a> {
     /// reservas compartilhadas antes de iniciar a reprodução.
     #[must_use]
     pub fn sseq_track_mask(&self) -> u16 {
-        self.scheduled.iter().fold(0_u16, |mask, voice| {
-            mask | (1_u16 << voice.track)
-        })
+        self.scheduled
+            .iter()
+            .fold(0_u16, |mask, voice| mask | (1_u16 << voice.track))
     }
 
     /// Taxa de saída usada para criar as fontes e envelopes.
