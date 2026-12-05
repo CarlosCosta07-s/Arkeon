@@ -47,6 +47,33 @@ impl From<OsLockProcessor> for OsPxiEndpoint {
     }
 }
 
+/// Key size, alignment and offsets in the Nitro OSSystemWork wire structure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OsSystemWorkLayout {
+    /// Total size in bytes.
+    pub size: usize,
+    /// Required structure alignment in bytes.
+    pub alignment: usize,
+    /// Offset of PXI signal parameters.
+    pub pxi_signal_parameters_offset: usize,
+    /// Offset of PXI callback-presence masks.
+    pub pxi_handle_checker_offset: usize,
+    /// Offset of the ARM9 lock-ID masks.
+    pub lock_id_flags_mainp_offset: usize,
+    /// Offset of the ARM7 lock-ID masks.
+    pub lock_id_flags_subp_offset: usize,
+    /// Offset of the first shared lock word (VRAM C).
+    pub lock_vram_c_offset: usize,
+    /// Offset of the card bus lock word.
+    pub lock_card_offset: usize,
+    /// Offset of the cartridge bus lock word.
+    pub lock_cartridge_offset: usize,
+    /// Offset of the ARM9/ARM7 initialization lock word.
+    pub lock_init_offset: usize,
+    /// Offset of the command area.
+    pub command_area_offset: usize,
+}
+
 /// The Nitro OSSystemWork structure, preserving its exact ARM9/ARM7 wire layout.
 ///
 /// All pointer-like fields are u32 guest addresses. The object itself must be
@@ -158,6 +185,24 @@ impl OsSystemWork {
             memory_checker_subp: AtomicU16::new(0),
             padding_before_command: [0; 2],
             command_area: AtomicU16::new(0),
+        }
+    }
+
+    /// Returns the exact C wire layout used by NitroSDK.
+    #[must_use]
+    pub const fn layout() -> OsSystemWorkLayout {
+        OsSystemWorkLayout {
+            size: std::mem::size_of::<Self>(),
+            alignment: std::mem::align_of::<Self>(),
+            pxi_signal_parameters_offset: std::mem::offset_of!(Self, pxi_signal_parameters),
+            pxi_handle_checker_offset: std::mem::offset_of!(Self, pxi_handle_checker),
+            lock_id_flags_mainp_offset: std::mem::offset_of!(Self, lock_id_flags_mainp),
+            lock_id_flags_subp_offset: std::mem::offset_of!(Self, lock_id_flags_subp),
+            lock_vram_c_offset: std::mem::offset_of!(Self, lock_vram_c),
+            lock_card_offset: std::mem::offset_of!(Self, lock_card),
+            lock_cartridge_offset: std::mem::offset_of!(Self, lock_cartridge),
+            lock_init_offset: std::mem::offset_of!(Self, lock_init),
+            command_area_offset: std::mem::offset_of!(Self, command_area),
         }
     }
 
