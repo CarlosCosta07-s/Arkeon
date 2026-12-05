@@ -17,6 +17,16 @@ pub const NDS_ARM9_MODULE_MARKER_OFFSET: usize = 0x1C;
 /// Maximum number of 12-byte section records accepted from one image.
 pub const MAX_NDS_ARM9_COPY_SECTIONS: usize = 16 * 1024;
 
+/// Start of the retail Nintendo DS ARM9 Main RAM window used by Platinum.
+pub const PLATINUM_RETAIL_MAIN_RAM_START: u32 = 0x0200_0000;
+/// Size of ARM9 Main RAM in the supported non-SDK_TS Platinum build.
+pub const PLATINUM_RETAIL_MAIN_RAM_SIZE: u32 = 0x0038_0000;
+/// Exclusive end of the retail Platinum ARM9 Main RAM window.
+pub const PLATINUM_RETAIL_MAIN_RAM_END: u32 =
+    PLATINUM_RETAIL_MAIN_RAM_START + PLATINUM_RETAIL_MAIN_RAM_SIZE;
+/// Alignment applied by the NitroSDK linker to the Main Arena start.
+pub const PLATINUM_MAIN_ARENA_ALIGNMENT: u32 = 32;
+
 const MODULE_MARKER_BE: u32 = 0xDEC0_0621;
 const MODULE_MARKER_LE: u32 = 0x2106_C0DE;
 const SETTINGS_SEARCH_LIMIT: usize = 0x8000;
@@ -613,6 +623,88 @@ impl Display for NdsArm9MemoryFootprintError {
 
 impl Error for NdsArm9MemoryFootprintError {}
 
+/// Exact Main Arena bounds reconstructed from a supported retail Platinum image.
+///
+/// NitroSDK's ARM9 linker template defines `SDK_MAIN_ARENA_LO` as
+/// `SDK_SECTION_ARENA_START`. That section follows the static image and the
+/// overlays linked into Main RAM, aligned to 32 bytes. The final NDS module
+/// parameters and ARM9 overlay table carry those resident ranges, so this
+/// profile can reconstruct the symbol without inventing a fixed low address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatinumRetailMainArenaLayout {
+    footprint: NdsArm9MemoryFootprint,
+    linker_low: u32,
+}
+
+impl PlatinumRetailMainArenaLayout {
+    /// Reconstructs `SDK_MAIN_ARENA_LO` and the available Main Arena capacity.
+    ///
+    /// The supported Platinum build does not define `SDK_TS`; the pinned
+    /// NitroSDK therefore uses `HW_MAIN_MEM_MAIN_SIZE = 0x380000`. A
+    /// development/SDK_TS memory split requires a different explicit profile.
+    pub fn measure(
+        params: &NdsArm9ModuleParams,
+        overlays: &NdsOverlayTable,
+    ) -> Result<Self, NdsArm9MemoryFootprintError> {
+        let footprint = NdsArm9MemoryFootprint::measure(
+            params,
+            overlays,
+            PLATINUM_RETAIL_MAIN_RAM_START..PLATINUM_RETAIL_MAIN_RAM_END,
+        )?;
+
+        let Some(highest) = footprint.highest_occupied_address() else {
+            return Err(NdsArm9MemoryFootprintError::NoMeasuredResidentRanges);
+        };
+        let Some(linker_low) = footprint.candidate_arena_low() else {
+            return Err(
+                NdsArm9MemoryFootprintError::NoArenaCapacityAfterResidentFootprint {
+                    highest,
+                    window_end: PLATINUM_RETAIL_MAIN_RAM_END,
+                },
+            );
+        };
+        if linker_low <= PLATINUM_RETAIL_MAIN_RAM_START
+            || linker_low >= PLATINUM_RETAIL_MAIN_RAM_END
+        {
+            return Err(
+                NdsArm9MemoryFootprintError::NoArenaCapacityAfterResidentFootprint {
+                    highest,
+                    window_end: PLATINUM_RETAIL_MAIN_RAM_END,
+                },
+            );
+        }
+
+        Ok(Self {
+            footprint,
+            linker_low,
+        })
+    }
+
+    /// Reconstructed value of the linker symbol `SDK_MAIN_ARENA_LO`.
+    #[must_use]
+    pub const fn linker_low(&self) -> u32 {
+        self.linker_low
+    }
+
+    /// Initial high boundary from `HW_MAIN_MEM_MAIN_END` in the pinned NitroSDK.
+    #[must_use]
+    pub const fn arena_high(&self) -> u32 {
+        PLATINUM_RETAIL_MAIN_RAM_END
+    }
+
+    /// Available Main Arena capacity before OS bookkeeping and game allocations.
+    #[must_use]
+    pub const fn capacity(&self) -> u32 {
+        PLATINUM_RETAIL_MAIN_RAM_END - self.linker_low
+    }
+
+    /// Full resident-range evidence used to reconstruct the linker low symbol.
+    #[must_use]
+    pub const fn footprint(&self) -> &NdsArm9MemoryFootprint {
+        &self.footprint
+    }
+}
+
 /// Measured resident ARM9 ranges for a caller-supplied memory window.
 ///
 /// The high-watermark includes the implicit static image section, static BSS,
@@ -1160,6 +1252,84 @@ mod tests {
             footprint.occupied_ranges()[3].source,
             NdsArm9ResidentRangeSource::Overlay(7)
         );
+    }
+
+    #[test]
+    fn reconstructs_platinum_retail_main_arena_from_linked_image_metadata() {
+        use super::{
+            PLATINUM_MAIN_ARENA_ALIGNMENT, PLATINUM_RETAIL_MAIN_RAM_END,
+            PlatinumRetailMainArenaLayout,
+        };
+        use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
+
+        let image = make_module_image(0);
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
+
+        // One overlay occupies retail Main RAM. The other two model MainEx
+        // and ITCM placements and must not move the Main Arena low boundary.
+        let mut overlay_bytes = vec![0_u8; NDS_OVERLAY_ENTRY_SIZE * 3];
+        let records = [
+            (1_u32, 0x0220_0000_u32, 0x101_u32, 0x0F_u32),
+            (2_u32, 0x023E_0000_u32, 0x100_u32, 0x20_u32),
+            (3_u32, 0x01FF_8000_u32, 0x020_u32, 0_u32),
+        ];
+        for (index, (id, address, size, bss)) in records.into_iter().enumerate() {
+            let offset = index * NDS_OVERLAY_ENTRY_SIZE;
+            overlay_bytes[offset..offset + 4].copy_from_slice(&id.to_le_bytes());
+            overlay_bytes[offset + 4..offset + 8].copy_from_slice(&address.to_le_bytes());
+            overlay_bytes[offset + 8..offset + 12].copy_from_slice(&size.to_le_bytes());
+            overlay_bytes[offset + 12..offset + 16].copy_from_slice(&bss.to_le_bytes());
+        }
+        let overlays =
+            NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, records.len())
+                .expect("tabela de overlays ARM9 válida");
+
+        let layout =
+            PlatinumRetailMainArenaLayout::measure(&params, &overlays).expect("layout Main");
+        let expected_end = 0x0220_0000 + 0x101 + 0x0F;
+        let expected_low =
+            (expected_end + PLATINUM_MAIN_ARENA_ALIGNMENT - 1)
+                & !(PLATINUM_MAIN_ARENA_ALIGNMENT - 1);
+
+        assert_eq!(layout.footprint().highest_occupied_address(), Some(expected_end));
+        assert_eq!(layout.linker_low(), expected_low);
+        assert_eq!(layout.linker_low() % PLATINUM_MAIN_ARENA_ALIGNMENT, 0);
+        assert_eq!(layout.arena_high(), PLATINUM_RETAIL_MAIN_RAM_END);
+        assert_eq!(
+            layout.capacity(),
+            PLATINUM_RETAIL_MAIN_RAM_END - expected_low
+        );
+        assert!(
+            layout
+                .footprint()
+                .occupied_ranges()
+                .iter()
+                .all(|range| range.range.end <= PLATINUM_RETAIL_MAIN_RAM_END)
+        );
+    }
+
+    #[test]
+    fn rejects_platinum_main_arena_when_resident_overlays_consume_the_window() {
+        use super::{
+            NdsArm9MemoryFootprintError, PLATINUM_RETAIL_MAIN_RAM_END,
+            PlatinumRetailMainArenaLayout,
+        };
+        use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
+
+        let image = make_module_image(0);
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
+        let mut overlay_bytes = [0_u8; NDS_OVERLAY_ENTRY_SIZE];
+        overlay_bytes[0..4].copy_from_slice(&9_u32.to_le_bytes());
+        overlay_bytes[4..8]
+            .copy_from_slice(&(PLATINUM_RETAIL_MAIN_RAM_END - 0x20).to_le_bytes());
+        overlay_bytes[8..12].copy_from_slice(&0x20_u32.to_le_bytes());
+        let overlays = NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, 1)
+            .expect("tabela de overlays ARM9 válida");
+
+        assert!(matches!(
+            PlatinumRetailMainArenaLayout::measure(&params, &overlays),
+            Err(NdsArm9MemoryFootprintError::NoArenaCapacityAfterResidentFootprint { .. })
+        ));
     }
 
     #[test]
