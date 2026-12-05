@@ -481,8 +481,10 @@ mod tests {
         use super::{
             Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity,
             Arkeon_HostArenaIsInitialized, Arkeon_ResetHostArenas, OS_AllocFromMainArenaLo,
-            OS_InitArena, PLATINUM_ARM9_MAIN_ARENA_HI,
+            OS_InitArena, OS_ARENA_MAIN_ID,
         };
+
+        use crate::platinum_arm9_memory::PLATINUM_ARM9_MAIN_ARENA_HI;
 
         // SAFETY: this test exclusively resets and owns the process-global host arena.
         unsafe { Arkeon_ResetHostArenas() };
