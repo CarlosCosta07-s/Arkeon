@@ -498,6 +498,17 @@ pub unsafe extern "C" fn Arkeon_BindSysTaskManagers(
 /// A função confere as capacidades originais 160/32/32/4 e os arrays internos
 /// antes de publicar o binding. Deve ser chamada durante InitSystem, depois
 /// de os quatro gerenciadores terem sido inicializados.
+///
+/// # Safety
+///
+/// `system` deve apontar para um objeto `System` host-native válido, legível,
+/// alinhado e mantido vivo até `Arkeon_UnbindSysTaskManagers`. Os quatro
+/// ponteiros de gerenciador contidos nele devem apontar para objetos
+/// `SysTaskManagerWire` inicializados e legíveis, com seus arrays e nós
+/// internos válidos para as capacidades declaradas. Nenhuma outra thread pode
+/// alterar o objeto `System` ou esses gerenciadores durante a ligação. Depois
+/// da ligação, o chamador deve manter todos esses objetos vivos e não os
+/// modificar fora do fluxo serializado do jogo até o desligamento.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_BindPlatinumSystemTaskManagers(system: *mut c_void) -> i32 {
