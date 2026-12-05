@@ -8,6 +8,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
+use crate::overlay::{NdsOverlayTable, OverlayProcessor};
+
 /// Size in bytes of the Nitro ARM9 module-parameter block (nine u32 words).
 pub const NDS_ARM9_MODULE_PARAMS_SIZE: usize = 9 * 4;
 /// Offset of the two Nitro code marker words within module parameters.
@@ -237,6 +239,7 @@ impl NdsArm9CopySection {
 /// The first three words identify the copy-table range and the payload start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NdsArm9ModuleParams {
+    arm9_load_address: u32,
     module_params_address: u32,
     auto_load_list_offset: u32,
     auto_load_list_end: u32,
@@ -356,6 +359,7 @@ impl NdsArm9ModuleParams {
             })?;
 
         Ok(Self {
+            arm9_load_address,
             module_params_address,
             auto_load_list_offset,
             auto_load_list_end,
@@ -368,6 +372,12 @@ impl NdsArm9ModuleParams {
             nitro_code_le,
             sections,
         })
+    }
+
+    /// ARM9 load base recorded in the NDS header.
+    #[must_use]
+    pub const fn arm9_load_address(&self) -> u32 {
+        self.arm9_load_address
     }
 
     /// RAM address where the nine-word module-parameter structure was found.
@@ -436,6 +446,17 @@ impl NdsArm9ModuleParams {
         &self.sections
     }
 
+    /// Address range of the implicit initialized ARM9 section.
+    ///
+    /// Nitro's code loader maps the first `auto_load_start - load_address`
+    /// bytes of the image at the ARM9 load base before processing copy-table
+    /// sections. An empty or absent interval is returned as `None`.
+    #[must_use]
+    pub fn initial_static_image_range(&self) -> Option<Range<u32>> {
+        (self.auto_load_start > self.arm9_load_address)
+            .then_some(self.arm9_load_address..self.auto_load_start)
+    }
+
     /// Static BSS address range when the module declares one.
     #[must_use]
     pub fn static_bss_range(&self) -> Option<Range<u32>> {
@@ -462,6 +483,238 @@ impl NdsArm9ModuleParams {
         let high_watermark = sections_end.max(self.static_bss_end);
         (high_watermark != 0).then_some(high_watermark)
     }
+}
+
+/// Origin label for one ARM9 resident range intersecting a selected memory window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NdsArm9ResidentRangeSource {
+    /// Implicit initial code/data section loaded at the ARM9 load base.
+    InitialStaticImage,
+    /// Static BSS declared in the module-parameter block.
+    StaticBss,
+    /// One copy/autoload table entry, indexed in table order.
+    AutoLoadSection(usize),
+    /// One resident ARM9 overlay, identified by the overlay table ID.
+    Overlay(u32),
+}
+
+/// A resident ARM9 range clipped to the memory window being measured.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NdsArm9ResidentRange {
+    /// Origin of the region.
+    pub source: NdsArm9ResidentRangeSource,
+    /// Start-inclusive, end-exclusive range intersecting the selected window.
+    pub range: Range<u32>,
+}
+
+/// Errors while measuring resident ARM9 memory from static and overlay metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NdsArm9MemoryFootprintError {
+    /// The requested memory window is empty or reversed.
+    InvalidMemoryWindow { start: u32, end: u32 },
+    /// The overlay table belongs to ARM7, not ARM9.
+    WrongOverlayProcessor(OverlayProcessor),
+    /// The implicit initial section has an invalid or absent end address.
+    InvalidInitialStaticImageRange { start: u32, end: u32 },
+    /// A resident range wraps the address space.
+    ResidentRangeOverflow(NdsArm9ResidentRangeSource),
+    /// The range list could not reserve the requested metadata capacity.
+    AllocationFailed { count: usize },
+}
+
+impl Display for NdsArm9MemoryFootprintError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidMemoryWindow { start, end } => write!(
+                formatter,
+                "janela de memória ARM9 inválida: {start:#010X}..{end:#010X}"
+            ),
+            Self::WrongOverlayProcessor(processor) => write!(
+                formatter,
+                "tabela de overlays {processor} fornecida para footprint ARM9"
+            ),
+            Self::InvalidInitialStaticImageRange { start, end } => write!(
+                formatter,
+                "seção inicial ARM9 inválida: {start:#010X}..{end:#010X}"
+            ),
+            Self::ResidentRangeOverflow(source) => {
+                write!(formatter, "overflow em região residente ARM9: {source:?}")
+            }
+            Self::AllocationFailed { count } => {
+                write!(formatter, "não foi possível reservar {count} metadados de região ARM9")
+            }
+        }
+    }
+}
+
+impl Error for NdsArm9MemoryFootprintError {}
+
+/// Measured resident ARM9 ranges for a caller-supplied memory window.
+///
+/// The high-watermark includes the implicit static image section, static BSS,
+/// copy/autoload sections and ARM9 overlays that intersect the window. It does
+/// not include unrelated heap reservations, thread stacks, SDK bookkeeping or
+/// linker padding beyond the 32-byte alignment applied to the candidate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NdsArm9MemoryFootprint {
+    memory_window: Range<u32>,
+    occupied_ranges: Vec<NdsArm9ResidentRange>,
+    highest_occupied_address: Option<u32>,
+    candidate_arena_low: Option<u32>,
+}
+
+impl NdsArm9MemoryFootprint {
+    /// Measures ARM9 occupancy inside a caller-supplied RAM/arena window.
+    ///
+    /// The candidate low cursor is the highest intersecting resident address
+    /// rounded up to 32 bytes. It is a lower bound derived from loaded image
+    /// metadata, not proof of the SDK_MAIN_ARENA_LO linker symbol.
+    pub fn measure(
+        params: &NdsArm9ModuleParams,
+        overlays: &NdsOverlayTable,
+        memory_window: Range<u32>,
+    ) -> Result<Self, NdsArm9MemoryFootprintError> {
+        if memory_window.start >= memory_window.end {
+            return Err(NdsArm9MemoryFootprintError::InvalidMemoryWindow {
+                start: memory_window.start,
+                end: memory_window.end,
+            });
+        }
+        if overlays.processor() != OverlayProcessor::Arm9 {
+            return Err(NdsArm9MemoryFootprintError::WrongOverlayProcessor(
+                overlays.processor(),
+            ));
+        }
+
+        let initial_end = params.auto_load_start;
+        if initial_end < params.arm9_load_address {
+            return Err(NdsArm9MemoryFootprintError::InvalidInitialStaticImageRange {
+                start: params.arm9_load_address,
+                end: initial_end,
+            });
+        }
+
+        let capacity = 2_usize
+            .checked_add(params.sections.len())
+            .and_then(|count| count.checked_add(overlays.len()))
+            .ok_or(NdsArm9MemoryFootprintError::AllocationFailed { count: usize::MAX })?;
+        let mut occupied_ranges = Vec::new();
+        occupied_ranges
+            .try_reserve_exact(capacity)
+            .map_err(|_| NdsArm9MemoryFootprintError::AllocationFailed { count: capacity })?;
+        let mut highest_occupied_address = None;
+
+        include_resident_range(
+            &mut occupied_ranges,
+            &mut highest_occupied_address,
+            &memory_window,
+            NdsArm9ResidentRangeSource::InitialStaticImage,
+            params.arm9_load_address,
+            initial_end,
+        );
+
+        if let Some(range) = params.static_bss_range() {
+            include_resident_range(
+                &mut occupied_ranges,
+                &mut highest_occupied_address,
+                &memory_window,
+                NdsArm9ResidentRangeSource::StaticBss,
+                range.start,
+                range.end,
+            );
+        }
+
+        for (index, section) in params.sections().iter().enumerate() {
+            let end = section.ram_end().ok_or(
+                NdsArm9MemoryFootprintError::ResidentRangeOverflow(
+                    NdsArm9ResidentRangeSource::AutoLoadSection(index),
+                ),
+            )?;
+            include_resident_range(
+                &mut occupied_ranges,
+                &mut highest_occupied_address,
+                &memory_window,
+                NdsArm9ResidentRangeSource::AutoLoadSection(index),
+                section.ram_address,
+                end,
+            );
+        }
+
+        for overlay in overlays.entries() {
+            let end = overlay.ram_end().ok_or(
+                NdsArm9MemoryFootprintError::ResidentRangeOverflow(
+                    NdsArm9ResidentRangeSource::Overlay(overlay.id),
+                ),
+            )?;
+            include_resident_range(
+                &mut occupied_ranges,
+                &mut highest_occupied_address,
+                &memory_window,
+                NdsArm9ResidentRangeSource::Overlay(overlay.id),
+                overlay.ram_address,
+                end,
+            );
+        }
+
+        let candidate_arena_low = highest_occupied_address
+            .and_then(|address| address.checked_add(31))
+            .map(|address| address & !31)
+            .filter(|address| *address <= memory_window.end);
+
+        Ok(Self {
+            memory_window,
+            occupied_ranges,
+            highest_occupied_address,
+            candidate_arena_low,
+        })
+    }
+
+    /// Memory window used for the measurement.
+    #[must_use]
+    pub fn memory_window(&self) -> Range<u32> {
+        self.memory_window.clone()
+    }
+
+    /// Resident ranges intersecting the selected window, in source order.
+    #[must_use]
+    pub fn occupied_ranges(&self) -> &[NdsArm9ResidentRange] {
+        &self.occupied_ranges
+    }
+
+    /// Highest exclusive address occupied by the measured ARM9 ranges.
+    #[must_use]
+    pub const fn highest_occupied_address(&self) -> Option<u32> {
+        self.highest_occupied_address
+    }
+
+    /// 32-byte-aligned candidate low cursor, when it fits the selected window.
+    ///
+    /// This remains a lower bound, not the final linker-generated arena symbol.
+    #[must_use]
+    pub const fn candidate_arena_low(&self) -> Option<u32> {
+        self.candidate_arena_low
+    }
+}
+
+fn include_resident_range(
+    occupied: &mut Vec<NdsArm9ResidentRange>,
+    highest: &mut Option<u32>,
+    window: &Range<u32>,
+    source: NdsArm9ResidentRangeSource,
+    start: u32,
+    end: u32,
+) {
+    if start >= end || end <= window.start || start >= window.end {
+        return;
+    }
+
+    let clipped_start = start.max(window.start);
+    let clipped_end = end.min(window.end);
+    occupied.push(NdsArm9ResidentRange {
+        source,
+        range: clipped_start..clipped_end,
+    });
+    *highest = Some(highest.map_or(clipped_end, |current| current.max(clipped_end)));
 }
 
 fn resolve_code_settings_pointer(
@@ -757,6 +1010,77 @@ mod tests {
         assert!(matches!(
             NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0),
             Err(NdsArm9ModuleParamsError::SectionDataOutOfBounds { .. })
+        ));
+    }
+
+    #[test]
+    fn measures_initial_image_bss_autoload_and_arm9_overlay_ranges() {
+        use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
+        use super::{
+            NdsArm9MemoryFootprint, NdsArm9ResidentRangeSource,
+        };
+
+        let image = make_module_image(0);
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
+        let mut overlay_bytes = [0_u8; NDS_OVERLAY_ENTRY_SIZE];
+        overlay_bytes[0..4].copy_from_slice(&7_u32.to_le_bytes());
+        overlay_bytes[4..8].copy_from_slice(&(LOAD_ADDRESS + 0x4000).to_le_bytes());
+        overlay_bytes[8..12].copy_from_slice(&0x60_u32.to_le_bytes());
+        overlay_bytes[12..16].copy_from_slice(&0x20_u32.to_le_bytes());
+        let overlays = NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, 1)
+            .expect("overlay ARM9 válido");
+
+        let footprint = NdsArm9MemoryFootprint::measure(
+            &params,
+            &overlays,
+            LOAD_ADDRESS..(LOAD_ADDRESS + 0x8000),
+        )
+        .expect("footprint ARM9");
+        assert_eq!(footprint.highest_occupied_address(), Some(LOAD_ADDRESS + 0x4080));
+        assert_eq!(footprint.candidate_arena_low(), Some(LOAD_ADDRESS + 0x4080));
+        assert_eq!(footprint.occupied_ranges().len(), 4);
+        assert_eq!(
+            footprint.occupied_ranges()[0].source,
+            NdsArm9ResidentRangeSource::InitialStaticImage
+        );
+        assert_eq!(
+            footprint.occupied_ranges()[3].source,
+            NdsArm9ResidentRangeSource::Overlay(7)
+        );
+    }
+
+    #[test]
+    fn memory_footprint_ignores_nonintersecting_tcm_ranges_and_rejects_arm7_table() {
+        use crate::overlay::{NdsOverlayTable, OverlayProcessor};
+        use super::NdsArm9MemoryFootprint;
+
+        let image = make_module_image(0);
+        let mut params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
+        params.sections[0].ram_address = 0x01FF_8000;
+        params.sections[0].initialized_size = 0x20;
+        params.sections[0].bss_size = 0x10;
+        let empty_arm9 = NdsOverlayTable::empty(OverlayProcessor::Arm9);
+        let footprint = NdsArm9MemoryFootprint::measure(
+            &params,
+            &empty_arm9,
+            LOAD_ADDRESS..(LOAD_ADDRESS + 0x8000),
+        )
+        .expect("footprint sem seção TCM");
+        assert_eq!(footprint.highest_occupied_address(), Some(LOAD_ADDRESS + 0x380));
+        assert!(footprint.occupied_ranges().iter().all(|range| {
+            range.range.start >= LOAD_ADDRESS && range.range.end <= LOAD_ADDRESS + 0x8000
+        }));
+
+        let arm7 = NdsOverlayTable::empty(OverlayProcessor::Arm7);
+        assert!(matches!(
+            NdsArm9MemoryFootprint::measure(
+                &params,
+                &arm7,
+                LOAD_ADDRESS..(LOAD_ADDRESS + 0x8000)
+            ),
+            Err(super::NdsArm9MemoryFootprintError::WrongOverlayProcessor(
+                OverlayProcessor::Arm7
+            ))
         ));
     }
 
