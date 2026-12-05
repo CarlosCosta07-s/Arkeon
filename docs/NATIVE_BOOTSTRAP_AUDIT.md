@@ -376,3 +376,46 @@ A execução GitHub Actions `47548822841` passou em Linux, Windows e cross-compi
 **Próximo incremento recomendado:** auditar e fechar o contrato de memória usado por `Heap_InitSystem` e `OS_AllocFromMainArenaLo`, derivando o ponto inicial da Main Arena do layout real de Platinum. Só depois disso conectar a alocação original dos quatro managers e testar a sequência C completa. Não usar o candidato do footprint como endereço definitivo sem uma segunda fonte de validação.
 
 Nenhum ROM, save, firmware ou dado extraído foi adicionado ao repositório. Nenhum código, asset, fixture, estrutura interna ou ferramenta do Eidos foi copiado.
+
+
+## 17. Auditoria de capacidade e limites do bootstrap (05/12/2026)
+
+### 17.1 O que pode ser determinado com evidência
+
+A revisão fixada de Platinum fornece os quatro tamanhos de heaps raiz e as capacidades dos quatro SysTaskManagers. A soma dos heaps raiz é `0x13B810` bytes. O bloco de metadados de `Heap_InitSystem` depende da largura de ponteiro do processo: para 32 bits, a equação da fonte produz 724 bytes; para 64 bits, 1064 bytes. O preSize derivado do MD5 fica no intervalo de 0 a 256 bytes, alinhado a quatro.
+
+Foi adicionado `PlatinumMainArenaBudget`, que calcula, para a ABI C/Rust do host atual, o limite inferior conhecido: preSize, metadados, quatro heaps raiz e os quatro blocos de SysTaskManager com alinhamento nativo. Também permite somar o tamanho de FAT/FNT retornado por `FS_GetTableSize`, após a inicialização do FS.
+
+Esse orçamento é **somente um mínimo conhecido**. Ele não é o limite superior da Main Arena, não inclui memória livre para heaps dinâmicos e overlays, nem prova que os bytes correspondentes estão livres no mapa de memória do ARM9.
+
+### 17.2 Por que o limite válido completo ainda não pode ser declarado
+
+A revisão pública fixada de `pret/pokeplatinum` contém `src/system.c`, `src/heap.c`, `include/heap.h` e `include/constants/heap.h`, mas a árvore examinada não contém o script de linker/mapa de memória ARM9 que define os símbolos de arena do build final. O cabeçalho NDS informa a região carregada do ARM9, mas não prova sozinho que o espaço restante está livre para a Main Arena: podem existir BSS, autoload, overlays residentes, dados reservados pelo SDK e outras regiões.
+
+Portanto, não foi escolhido um endereço de início/fim presumido, nem copiado o mapa de memória de Black/Eidos. O loader ainda precisa combinar o layout real do executável Platinum e os metadados de overlays com a configuração de memória host antes de chamar `Arkeon_ConfigureHostArena`.
+
+### 17.3 Estado real das quatro integrações solicitadas
+
+| Item | Estado verificável |
+|---|---|
+| Auditoria dos heaps raiz e ordem | Confirmada na fonte Platinum fixada |
+| Limite inferior de memória conhecido | Calculado por `PlatinumMainArenaBudget` |
+| Limites completos da Main Arena | Bloqueados pelo mapa ARM9/linker ausente |
+| Validação de capacidade/alinhamento | Há validação das reservas individuais e testes do novo cálculo; falta validar contra a janela ARM9 real |
+| `OS_InitArena` | A função host atual aceita uma Main previamente configurada e marca o estado; não é a implementação completa de `OS_Init` do NitroSDK |
+| `Heap_InitSystem` | O perfil e o runtime Rust reservam memória e modelam tabelas; os ponteiros de handles NNS permanecem nulos e não há criação dos quatro NNS ExpHeaps originais |
+| Quatro SysTaskManagers | O ABI C/Rust e os blocos host-native são exercitados; a instalação no prefixo `System` é testada com uma estrutura sintética, não pelo `InitSystem` original |
+| Sequência C/Rust ponta a ponta | Ainda não existe um teste que execute os callsites originais de `InitSystem` sobre a arena configurada pelo loader |
+
+### 17.4 Próximo bloqueio concreto
+
+Para concluir a integração real, o projeto precisa obter e validar o mapa ARM9 do build Platinum que será executado (símbolos de linker, regiões carregadas e overlays residentes), depois implementar o serviço OS/NNS de criação de ExpHeap com handles C compatíveis. Só então os callsites originais de `InitSystem` podem consumir a mesma arena e criar os quatro managers sem uma segunda alocação paralela.
+
+A implementação não deve transformar `OS_InitArena` em um alias enganoso de `OS_Init`, nem escrever handles host em slots de ponteiro NNS. O teste ponta a ponta deverá chamar o caminho C original e verificar os quatro campos de `System`, o consumo real da Main Arena, o alinhamento de cada bloco e a falha limpa quando a capacidade for insuficiente.
+
+### 17.5 Testes adicionados nesta etapa
+
+- `PlatinumMainArenaBudget`: ordem, soma dos quatro heaps raiz, alinhamento dos quatro managers, acréscimo da tabela FS e máximo de preSize.
+- Rejeição de preSize fora do intervalo possível pelo algoritmo original.
+
+Os testes do C ABI dos SysTaskManagers e do layout C/Rust do bloco Heap_InitSystem continuam complementares; eles não substituem a futura execução dos callsites originais. Nenhum ROM, save, firmware ou dado extraído foi adicionado ao repositório.
