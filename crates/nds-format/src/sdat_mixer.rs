@@ -100,6 +100,21 @@ impl SdatMixParameters {
         self.pan
     }
 
+    /// Retorna os mesmos parâmetros com o ganho multiplicado por um fator.
+    ///
+    /// O fator deve permanecer em 0..=1; valores fora do domínio são
+    /// limitados para permitir controles de volume sem reconstruir a voz.
+    #[must_use]
+    pub fn scaled_gain(self, factor: f64) -> Self {
+        let gain = self.gain * factor.clamp(0.0, 1.0);
+        Self {
+            gain,
+            pan: self.pan,
+            left_gain: self.left_gain,
+            right_gain: self.right_gain,
+        }
+    }
+
     /// Ganho do canal esquerdo derivado do pan centralizado.
     #[must_use]
     pub const fn left_gain(self) -> f64 {
@@ -207,6 +222,22 @@ impl<'a> SdatStereoMixer<'a> {
         self.voices
             .try_reserve(additional)
             .map_err(|_| SdatMixerError::VoiceStorageAllocationFailed)
+    }
+
+    /// Atualiza ganho/pan de uma voz que continua ativa.
+    ///
+    /// O handle é validado para impedir que controles atrasados atinjam uma
+    /// voz que reutilizou o mesmo slot lógico.
+    pub fn set_voice_parameters(
+        &mut self,
+        handle: SdatVoiceHandle,
+        parameters: SdatMixParameters,
+    ) -> bool {
+        let Some(voice) = self.voices.iter_mut().find(|voice| voice.handle == handle) else {
+            return false;
+        };
+        voice.parameters = parameters;
+        true
     }
 
     /// Interrompe imediatamente uma voz, sem iniciar a fase ADSR de release.
