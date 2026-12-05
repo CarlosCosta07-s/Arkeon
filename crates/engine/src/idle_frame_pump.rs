@@ -105,7 +105,7 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
         let callback_threads = threads.clone();
         let (_, idle_thread) = threads
             .system_threads()
-            .ok_or_else(|| IdleFramePumpError::Scheduler(OsThreadSchedulerError::NotInitialized))?;
+            .ok_or(IdleFramePumpError::Scheduler(OsThreadSchedulerError::NotInitialized))?;
         let host_pump = threads
             .spawn_idle_halt_hook(wait_queue, move || {
                 let remaining_nanos =
