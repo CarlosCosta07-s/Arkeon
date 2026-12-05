@@ -290,6 +290,17 @@ impl SdatAudioRuntime {
         }
     }
 
+    /// Marca uma voz como em release para que ela seja preferida no próximo roubo.
+    pub fn mark_voice_releasing(&mut self, channel_handle: DsAudioChannelHandle) -> bool {
+        self.allocator.mark_releasing(channel_handle)
+    }
+
+    /// Consulta o estado de release de uma reserva global válida.
+    #[must_use]
+    pub fn voice_is_releasing(&self, channel_handle: DsAudioChannelHandle) -> Option<bool> {
+        self.allocator.is_releasing(channel_handle)
+    }
+
     /// Libera uma voz somente se a reserva ainda for a mesma geração.
     pub fn release_voice(&mut self, channel_handle: DsAudioChannelHandle) -> bool {
         let channel = usize::from(channel_handle.channel());
