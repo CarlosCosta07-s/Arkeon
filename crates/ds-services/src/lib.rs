@@ -11,6 +11,7 @@ pub mod exp_heap;
 pub mod irq;
 pub mod memory;
 pub mod os_arena;
+pub mod os_thread;
 pub mod platinum_audio;
 pub mod platinum_heap;
 pub mod platinum_heap_init;
@@ -34,6 +35,11 @@ pub use rtc::{
 pub use memory::{
     AllocationDirection, ArenaId, DEFAULT_ARENA_ALIGNMENT, HeapAllocation, HeapId, MemoryError,
     MemoryManager,
+};
+
+pub use os_thread::{
+    OsThreadId, OsThreadKind, OsThreadPriority, OsThreadScheduler,
+    OsThreadSchedulerError, OsThreadSnapshot, OsThreadState,
 };
 
 pub use os_arena::{

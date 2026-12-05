@@ -206,3 +206,15 @@ A auditoria está concluída; o bootstrap executável ainda não está. A próxi
 - [ ] Completar a composição das arenas/IRQ e dos demais serviços de \`OS_Init\` antes de exportar o símbolo \`OS_Init\`.
 
 A referência Eidos continua sendo consultada por comportamento. A implementação do scheduler, as estruturas e a ponte C serão próprias do Arkeon.
+
+### Subetapa 1.2 — Núcleo determinístico de threads (05/12/2026)
+
+- [x] Criar em Rust o modelo de estados/prioridades de threads, com launcher 16 e idle 32.
+- [x] Modelar criação em Sleeping, wakeup explícito, preempção por prioridade, sleep, yield, encerramento de thread de usuário e Disable/EnableScheduler aninhados.
+- [x] Adicionar testes unitários sintéticos para as transições e publicar os limites em \`docs/OS_THREAD_SCHEDULER.md\`.
+- [ ] Validar formatação, workspace tests e Clippy em Linux/Windows pela CI.
+- [ ] Implementar execução concorrente hospedeira e transferência efetiva do run token.
+- [ ] Ligar o loop idle ao Halt/VBlank e os waiters IRQ ao scheduler.
+- [ ] Exportar a ABI C Nitro de threads depois de comprovar os layouts e os contratos dos objetos.
+
+Esta fatia é um núcleo de política, não um scheduler Nitro completo nem um boot jogável.

@@ -205,3 +205,11 @@ O estado atual da ponte \`OS_WaitIrq\` é insuficiente para declarar esse requis
 Não exportar um \`OS_Init\` vazio/parcial nem chamar \`OS_InitTick\` dentro dele. Isso faria o código C acreditar que serviços fundamentais estão prontos quando não estão. Antes de habilitar a chamada original, implementar e testar os componentes faltantes requeridos pelo caminho de Platinum e somente então compor a sequência do ARM9.
 
 A próxima subetapa de código é o **scheduler host de threads Nitro**, começando pelo modelo de estados/filas e handoff determinístico; depois conectar \`OS_InitThread\`, \`OS_SleepThread\`, \`OS_WakeupThread\`, \`OS_YieldThread\` e \`OS_WaitIrq\`. O suporte a arenas e IRQ existente deve ser integrado por interfaces, não duplicado.
+
+## 7. Núcleo inicial do scheduler (05/12/2026)
+
+O crate \`arkeon-ds-services\` agora contém \`os_thread\`, um modelo determinístico de estados, fila executável e prioridades. A fatia cobre o estado inicial launcher/idle, criação de threads de usuário em Sleeping, wakeup, preempção por prioridade superior, sleep, yield, encerramento de threads de usuário e Disable/EnableScheduler aninhados.
+
+**Limite:** esse código ainda não cria threads do host, transfere contexto, implementa OSThread/OSThreadQueue C ou liga a thread idle ao Halt/VBlank. Não exporta \`OS_InitThread\` nem torna \`OS_Init\` operacional. O comportamento de empate entre threads da mesma prioridade ainda precisa de confirmação completa contra o contrato Nitro nas combinações de create/wakeup/sleep.
+
+O contrato, o escopo e as limitações estão em [docs/OS_THREAD_SCHEDULER.md](OS_THREAD_SCHEDULER.md).

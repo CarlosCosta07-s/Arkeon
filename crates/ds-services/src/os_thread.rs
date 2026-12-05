@@ -1,0 +1,709 @@
+//! Modelo determinístico de estados e seleção de threads Nitro para o host.
+//!
+//! Esta etapa implementa a política central de estados/filas em Rust. Ela ainda
+//! não cria threads do sistema operacional, stacks, troca de contexto nem ABI C.
+//! A futura ponte Nitro deve conectar este núcleo a um mecanismo de execução
+//! hospedeiro com somente uma thread do jogo ativa por vez.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+/// Identidade monotônica de uma thread do jogo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct OsThreadId(u64);
+
+impl OsThreadId {
+    /// Retorna o identificador numérico opaco.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+/// Prioridade de thread Nitro: zero é a mais alta; 31 é a menor prioridade de usuário.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct OsThreadPriority(u8);
+
+impl OsThreadPriority {
+    /// Prioridade da thread launcher criada por OS_InitThread.
+    pub const LAUNCHER: Self = Self(16);
+    /// Prioridade reservada à thread ociosa criada por OS_InitThread.
+    pub const IDLE: Self = Self(32);
+
+    /// Cria uma prioridade de usuário entre 0 e 31.
+    pub fn new(value: u8) -> Result<Self, OsThreadSchedulerError> {
+        if value > 31 {
+            return Err(OsThreadSchedulerError::InvalidPriority(value));
+        }
+        Ok(Self(value))
+    }
+
+    /// Retorna o valor numérico da prioridade.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+/// Papel atribuído pelo runtime à thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsThreadKind {
+    /// Thread inicial que executa NitroMain.
+    Launcher,
+    /// Thread de menor prioridade, usada quando não há outra executável.
+    Idle,
+    /// Thread criada pelo código do jogo ou por uma biblioteca.
+    User,
+}
+
+/// Estado de agendamento de uma thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsThreadState {
+    /// Pode receber a execução, mas ainda não está selecionada.
+    Ready,
+    /// Thread selecionada pelo modelo de scheduler.
+    Running,
+    /// Aguarda uma operação de wakeup.
+    Sleeping,
+    /// Encerrou e não pode voltar à fila executável.
+    Terminated,
+}
+
+/// Snapshot público e imutável de uma thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OsThreadSnapshot {
+    /// Identidade da thread.
+    pub id: OsThreadId,
+    /// Papel da thread.
+    pub kind: OsThreadKind,
+    /// Prioridade atual.
+    pub priority: OsThreadPriority,
+    /// Estado atual.
+    pub state: OsThreadState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ThreadRecord {
+    kind: OsThreadKind,
+    priority: OsThreadPriority,
+    state: OsThreadState,
+    queued: bool,
+}
+
+/// Erros do modelo de scheduler host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OsThreadSchedulerError {
+    /// O núcleo já recebeu OS_InitThread.
+    AlreadyInitialized,
+    /// A inicialização de threads ainda não ocorreu.
+    NotInitialized,
+    /// Prioridade de usuário fora do intervalo 0..=31.
+    InvalidPriority(u8),
+    /// Não existe thread atualmente selecionada.
+    NoCurrentThread,
+    /// A identidade solicitada não pertence a esta sessão.
+    UnknownThread(OsThreadId),
+    /// Não há nenhuma thread executável (o que não deve ocorrer após inicializar o idle).
+    NoRunnableThread,
+    /// Não é permitido colocar a thread idle para dormir.
+    IdleCannotSleep,
+    /// Launcher e idle não podem ser encerradas por este caminho de thread de usuário.
+    SystemThreadCannotTerminate,
+    /// O scheduler está desabilitado e a operação exigiria troca de thread.
+    SchedulerDisabled,
+    /// O contador aninhado de DisableScheduler excederia u32.
+    SchedulerDisableOverflow,
+    /// EnableScheduler foi chamado sem DisableScheduler correspondente.
+    SchedulerWasNotDisabled,
+    /// O identificador monotônico de thread foi esgotado.
+    ThreadIdExhausted,
+}
+
+impl Display for OsThreadSchedulerError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AlreadyInitialized => formatter.write_str("scheduler de threads já inicializado"),
+            Self::NotInitialized => formatter.write_str("scheduler de threads ainda não inicializado"),
+            Self::InvalidPriority(priority) => write!(formatter, "prioridade Nitro inválida: {priority}"),
+            Self::NoCurrentThread => formatter.write_str("não há thread corrente"),
+            Self::UnknownThread(id) => write!(formatter, "thread desconhecida: {}", id.get()),
+            Self::NoRunnableThread => formatter.write_str("não há thread executável"),
+            Self::IdleCannotSleep => formatter.write_str("a thread idle não pode ser colocada para dormir"),
+            Self::SystemThreadCannotTerminate => formatter.write_str("launcher/idle não pode ser encerrada como thread de usuário"),
+            Self::SchedulerDisabled => formatter.write_str("scheduler desabilitado para esta operação"),
+            Self::SchedulerDisableOverflow => formatter.write_str("contador de DisableScheduler esgotado"),
+            Self::SchedulerWasNotDisabled => formatter.write_str("EnableScheduler sem DisableScheduler correspondente"),
+            Self::ThreadIdExhausted => formatter.write_str("identificadores de thread esgotados"),
+        }
+    }
+}
+
+impl Error for OsThreadSchedulerError {}
+
+/// Núcleo determinístico de estados, prioridades e fila executável Nitro.
+///
+/// O modelo representa uma thread corrente e filas por prioridade. Ainda não
+/// executa código de threads nem faz handoff de contexto entre threads do host.
+#[derive(Debug, Default)]
+pub struct OsThreadScheduler {
+    next_thread_id: u64,
+    threads: BTreeMap<OsThreadId, ThreadRecord>,
+    ready: BTreeMap<u8, VecDeque<OsThreadId>>,
+    current: Option<OsThreadId>,
+    launcher: Option<OsThreadId>,
+    idle: Option<OsThreadId>,
+    scheduler_disable_depth: u32,
+}
+
+impl OsThreadScheduler {
+    /// Cria um scheduler sem threads inicializadas.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            next_thread_id: 1,
+            threads: BTreeMap::new(),
+            ready: BTreeMap::new(),
+            current: None,
+            launcher: None,
+            idle: None,
+            scheduler_disable_depth: 0,
+        }
+    }
+
+    /// Inicializa o modelo Nitro: launcher em prioridade 16 e idle em prioridade 32.
+    ///
+    /// O launcher começa corrente. A thread idle começa pronta para ser escolhida
+    /// quando todas as threads de usuário/launcher estiverem dormindo ou terminadas.
+    pub fn initialize(&mut self) -> Result<(OsThreadId, OsThreadId), OsThreadSchedulerError> {
+        if self.launcher.is_some() {
+            return Err(OsThreadSchedulerError::AlreadyInitialized);
+        }
+
+        let launcher = self.allocate_thread(
+            OsThreadKind::Launcher,
+            OsThreadPriority::LAUNCHER,
+            OsThreadState::Running,
+        )?;
+        let idle = self.allocate_thread(
+            OsThreadKind::Idle,
+            OsThreadPriority::IDLE,
+            OsThreadState::Ready,
+        )?;
+
+        self.current = Some(launcher);
+        self.launcher = Some(launcher);
+        self.idle = Some(idle);
+        self.enqueue_ready(idle)?;
+
+        Ok((launcher, idle))
+    }
+
+    /// Cria uma thread de usuário no estado Sleeping, como exige o contrato de OS_CreateThread.
+    ///
+    /// A thread só entra na fila executável após um wakeup explícito.
+    pub fn create_thread(
+        &mut self,
+        priority: OsThreadPriority,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+        self.ensure_initialized()?;
+        if priority == OsThreadPriority::IDLE {
+            return Err(OsThreadSchedulerError::InvalidPriority(priority.get()));
+        }
+
+        self.allocate_thread(OsThreadKind::User, priority, OsThreadState::Sleeping)
+    }
+
+    /// Acorda uma thread em Sleeping e reavalia preempção por prioridade.
+    ///
+    /// Retorna false quando a thread já está Ready/Running ou foi terminada.
+    pub fn wake_thread(&mut self, id: OsThreadId) -> Result<bool, OsThreadSchedulerError> {
+        let record = self
+            .threads
+            .get_mut(&id)
+            .ok_or(OsThreadSchedulerError::UnknownThread(id))?;
+
+        if record.state != OsThreadState::Sleeping {
+            return Ok(false);
+        }
+
+        record.state = OsThreadState::Ready;
+        self.enqueue_ready(id)?;
+        self.reschedule()?;
+        Ok(true)
+    }
+
+    /// Coloca a thread corrente em Sleeping e seleciona a próxima thread executável.
+    pub fn sleep_current(&mut self) -> Result<OsThreadId, OsThreadSchedulerError> {
+        if self.scheduler_disable_depth != 0 {
+            return Err(OsThreadSchedulerError::SchedulerDisabled);
+        }
+
+        let current = self.current.ok_or(OsThreadSchedulerError::NoCurrentThread)?;
+        let record = self
+            .threads
+            .get_mut(&current)
+            .ok_or(OsThreadSchedulerError::UnknownThread(current))?;
+        if record.kind == OsThreadKind::Idle {
+            return Err(OsThreadSchedulerError::IdleCannotSleep);
+        }
+
+        record.state = OsThreadState::Sleeping;
+        self.current = None;
+        self.select_next()
+    }
+
+    /// Cede a execução, colocando a thread corrente atrás das demais Ready da mesma prioridade.
+    ///
+    /// Se o scheduler estiver desabilitado, mantém a thread corrente sem troca.
+    pub fn yield_current(&mut self) -> Result<OsThreadId, OsThreadSchedulerError> {
+        if self.scheduler_disable_depth != 0 {
+            return self.current.ok_or(OsThreadSchedulerError::NoCurrentThread);
+        }
+
+        let current = self.current.ok_or(OsThreadSchedulerError::NoCurrentThread)?;
+        let record = self
+            .threads
+            .get_mut(&current)
+            .ok_or(OsThreadSchedulerError::UnknownThread(current))?;
+        record.state = OsThreadState::Ready;
+        self.current = None;
+        self.enqueue_ready(current)?;
+        self.select_next()
+    }
+
+    /// Marca a thread corrente como encerrada e seleciona a próxima.
+    ///
+    /// Launcher e idle são threads de sistema e não podem usar este caminho.
+    pub fn terminate_current(&mut self) -> Result<OsThreadId, OsThreadSchedulerError> {
+        if self.scheduler_disable_depth != 0 {
+            return Err(OsThreadSchedulerError::SchedulerDisabled);
+        }
+
+        let current = self.current.ok_or(OsThreadSchedulerError::NoCurrentThread)?;
+        let record = self
+            .threads
+            .get_mut(&current)
+            .ok_or(OsThreadSchedulerError::UnknownThread(current))?;
+        if record.kind != OsThreadKind::User {
+            return Err(OsThreadSchedulerError::SystemThreadCannotTerminate);
+        }
+
+        record.state = OsThreadState::Terminated;
+        self.current = None;
+        self.select_next()
+    }
+
+    /// Altera a prioridade de uma thread de usuário e reavalia a seleção.
+    ///
+    /// Retorna false para a thread idle ou para uma thread encerrada.
+    pub fn set_priority(
+        &mut self,
+        id: OsThreadId,
+        priority: OsThreadPriority,
+    ) -> Result<bool, OsThreadSchedulerError> {
+        let (kind, state, previous) = self
+            .threads
+            .get(&id)
+            .map(|record| (record.kind, record.state, record.priority))
+            .ok_or(OsThreadSchedulerError::UnknownThread(id))?;
+
+        if kind == OsThreadKind::Idle || state == OsThreadState::Terminated {
+            return Ok(false);
+        }
+        if previous == priority {
+            return Ok(true);
+        }
+
+        if state == OsThreadState::Ready {
+            self.remove_ready(id)?;
+        }
+        self.threads
+            .get_mut(&id)
+            .ok_or(OsThreadSchedulerError::UnknownThread(id))?
+            .priority = priority;
+
+        if state == OsThreadState::Ready {
+            self.enqueue_ready(id)?;
+        }
+        self.reschedule()?;
+        Ok(true)
+    }
+
+    /// Desabilita o reagendamento, permitindo chamadas aninhadas.
+    pub fn disable_scheduler(&mut self) -> Result<u32, OsThreadSchedulerError> {
+        self.scheduler_disable_depth = self
+            .scheduler_disable_depth
+            .checked_add(1)
+            .ok_or(OsThreadSchedulerError::SchedulerDisableOverflow)?;
+        Ok(self.scheduler_disable_depth)
+    }
+
+    /// Reabilita o scheduler e reagenda quando o contador aninhado chega a zero.
+    pub fn enable_scheduler(&mut self) -> Result<u32, OsThreadSchedulerError> {
+        if self.scheduler_disable_depth == 0 {
+            return Err(OsThreadSchedulerError::SchedulerWasNotDisabled);
+        }
+
+        self.scheduler_disable_depth -= 1;
+        if self.scheduler_disable_depth == 0 {
+            self.reschedule()?;
+        }
+        Ok(self.scheduler_disable_depth)
+    }
+
+    /// Reavalia se uma thread Ready tem prioridade estritamente maior que a corrente.
+    ///
+    /// Threads de mesma prioridade só trocam por yield explícito ou quando a corrente
+    /// deixa de executar. O valor numérico menor representa prioridade mais alta.
+    pub fn reschedule(&mut self) -> Result<OsThreadId, OsThreadSchedulerError> {
+        if self.scheduler_disable_depth != 0 {
+            return self.current.ok_or(OsThreadSchedulerError::NoCurrentThread);
+        }
+
+        let Some(current) = self.current else {
+            return self.select_next();
+        };
+        let current_priority = self
+            .threads
+            .get(&current)
+            .ok_or(OsThreadSchedulerError::UnknownThread(current))?
+            .priority
+            .get();
+        let Some(ready_priority) = self.highest_ready_priority() else {
+            return Ok(current);
+        };
+
+        if ready_priority >= current_priority {
+            return Ok(current);
+        }
+
+        self.threads
+            .get_mut(&current)
+            .ok_or(OsThreadSchedulerError::UnknownThread(current))?
+            .state = OsThreadState::Ready;
+        self.current = None;
+        self.enqueue_ready(current)?;
+        self.select_next()
+    }
+
+    /// Retorna a identidade da thread atualmente selecionada.
+    #[must_use]
+    pub const fn current_thread(&self) -> Option<OsThreadId> {
+        self.current
+    }
+
+    /// Retorna as identidades criadas pelo bootstrap.
+    #[must_use]
+    pub const fn system_threads(&self) -> Option<(OsThreadId, OsThreadId)> {
+        match (self.launcher, self.idle) {
+            (Some(launcher), Some(idle)) => Some((launcher, idle)),
+            _ => None,
+        }
+    }
+
+    /// Retorna um snapshot, se a identidade existir.
+    #[must_use]
+    pub fn thread(&self, id: OsThreadId) -> Option<OsThreadSnapshot> {
+        self.threads.get(&id).map(|record| OsThreadSnapshot {
+            id,
+            kind: record.kind,
+            priority: record.priority,
+            state: record.state,
+        })
+    }
+
+    /// Retorna a quantidade total de threads registradas, incluindo terminadas.
+    #[must_use]
+    pub fn thread_count(&self) -> usize {
+        self.threads.len()
+    }
+
+    /// Retorna a profundidade atual de DisableScheduler.
+    #[must_use]
+    pub const fn scheduler_disable_depth(&self) -> u32 {
+        self.scheduler_disable_depth
+    }
+
+    fn ensure_initialized(&self) -> Result<(), OsThreadSchedulerError> {
+        if self.launcher.is_some() {
+            Ok(())
+        } else {
+            Err(OsThreadSchedulerError::NotInitialized)
+        }
+    }
+
+    fn allocate_thread(
+        &mut self,
+        kind: OsThreadKind,
+        priority: OsThreadPriority,
+        state: OsThreadState,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+        let id = OsThreadId(self.next_thread_id);
+        self.next_thread_id = self
+            .next_thread_id
+            .checked_add(1)
+            .ok_or(OsThreadSchedulerError::ThreadIdExhausted)?;
+        self.threads.insert(
+            id,
+            ThreadRecord {
+                kind,
+                priority,
+                state,
+                queued: false,
+            },
+        );
+        Ok(id)
+    }
+
+    fn enqueue_ready(&mut self, id: OsThreadId) -> Result<(), OsThreadSchedulerError> {
+        let (priority, should_enqueue) = {
+            let record = self
+                .threads
+                .get(&id)
+                .ok_or(OsThreadSchedulerError::UnknownThread(id))?;
+            (
+                record.priority.get(),
+                record.state == OsThreadState::Ready && !record.queued,
+            )
+        };
+
+        if should_enqueue {
+            self.ready.entry(priority).or_default().push_back(id);
+            self.threads
+                .get_mut(&id)
+                .ok_or(OsThreadSchedulerError::UnknownThread(id))?
+                .queued = true;
+        }
+        Ok(())
+    }
+
+    fn remove_ready(&mut self, id: OsThreadId) -> Result<(), OsThreadSchedulerError> {
+        let (priority, queued) = {
+            let record = self
+                .threads
+                .get(&id)
+                .ok_or(OsThreadSchedulerError::UnknownThread(id))?;
+            (record.priority.get(), record.queued)
+        };
+
+        if !queued {
+            return Ok(());
+        }
+
+        let remove_bucket = if let Some(queue) = self.ready.get_mut(&priority) {
+            queue.retain(|queued_id| *queued_id != id);
+            queue.is_empty()
+        } else {
+            false
+        };
+        if remove_bucket {
+            self.ready.remove(&priority);
+        }
+        self.threads
+            .get_mut(&id)
+            .ok_or(OsThreadSchedulerError::UnknownThread(id))?
+            .queued = false;
+        Ok(())
+    }
+
+    fn highest_ready_priority(&self) -> Option<u8> {
+        self.ready
+            .iter()
+            .find(|(_, queue)| !queue.is_empty())
+            .map(|(priority, _)| *priority)
+    }
+
+    fn select_next(&mut self) -> Result<OsThreadId, OsThreadSchedulerError> {
+        loop {
+            let priority = self
+                .highest_ready_priority()
+                .ok_or(OsThreadSchedulerError::NoRunnableThread)?;
+            let (selected, remove_bucket) = {
+                let queue = self
+                    .ready
+                    .get_mut(&priority)
+                    .expect("prioridade encontrada deve ter fila");
+                let mut selected = None;
+
+                while let Some(id) = queue.pop_front() {
+                    if let Some(record) = self.threads.get_mut(&id) {
+                        record.queued = false;
+                        if record.state == OsThreadState::Ready {
+                            record.state = OsThreadState::Running;
+                            selected = Some(id);
+                            break;
+                        }
+                    }
+                }
+                (selected, queue.is_empty())
+            };
+
+            if remove_bucket {
+                self.ready.remove(&priority);
+            }
+            if let Some(id) = selected {
+                self.current = Some(id);
+                return Ok(id);
+            }
+        }
+    }
+}
+
+impl Default for OsThreadScheduler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        OsThreadKind, OsThreadPriority, OsThreadScheduler, OsThreadSchedulerError, OsThreadState,
+    };
+
+    fn initialized() -> (OsThreadScheduler, super::OsThreadId, super::OsThreadId) {
+        let mut scheduler = OsThreadScheduler::new();
+        let (launcher, idle) = scheduler.initialize().unwrap();
+        (scheduler, launcher, idle)
+    }
+
+    #[test]
+    fn initialization_registers_launcher_and_idle_threads() {
+        let (scheduler, launcher, idle) = initialized();
+
+        let launcher_state = scheduler.thread(launcher).unwrap();
+        assert_eq!(launcher_state.kind, OsThreadKind::Launcher);
+        assert_eq!(launcher_state.priority, OsThreadPriority::LAUNCHER);
+        assert_eq!(launcher_state.state, OsThreadState::Running);
+        assert_eq!(scheduler.current_thread(), Some(launcher));
+
+        let idle_state = scheduler.thread(idle).unwrap();
+        assert_eq!(idle_state.kind, OsThreadKind::Idle);
+        assert_eq!(idle_state.priority, OsThreadPriority::IDLE);
+        assert_eq!(idle_state.state, OsThreadState::Ready);
+        assert_eq!(scheduler.thread_count(), 2);
+    }
+
+    #[test]
+    fn user_thread_starts_sleeping_and_wakes_only_when_requested() {
+        let (mut scheduler, launcher, _) = initialized();
+        let thread = scheduler.create_thread(OsThreadPriority::new(8).unwrap()).unwrap();
+
+        assert_eq!(scheduler.thread(thread).unwrap().state, OsThreadState::Sleeping);
+        assert_eq!(scheduler.current_thread(), Some(launcher));
+        assert!(scheduler.wake_thread(thread).unwrap());
+        assert_eq!(scheduler.current_thread(), Some(thread));
+        assert!(!scheduler.wake_thread(thread).unwrap());
+    }
+
+    #[test]
+    fn higher_priority_wakeup_preempts_and_sleep_returns_to_launcher() {
+        let (mut scheduler, launcher, _) = initialized();
+        let worker = scheduler.create_thread(OsThreadPriority::new(4).unwrap()).unwrap();
+
+        scheduler.wake_thread(worker).unwrap();
+        assert_eq!(scheduler.current_thread(), Some(worker));
+        assert_eq!(scheduler.thread(launcher).unwrap().state, OsThreadState::Ready);
+
+        assert_eq!(scheduler.sleep_current().unwrap(), launcher);
+        assert_eq!(scheduler.thread(worker).unwrap().state, OsThreadState::Sleeping);
+        assert_eq!(scheduler.thread(launcher).unwrap().state, OsThreadState::Running);
+    }
+
+    #[test]
+    fn yield_moves_current_behind_ready_peers_of_the_same_priority() {
+        let (mut scheduler, launcher, _) = initialized();
+        let first = scheduler.create_thread(OsThreadPriority::LAUNCHER).unwrap();
+        let second = scheduler.create_thread(OsThreadPriority::LAUNCHER).unwrap();
+
+        scheduler.wake_thread(first).unwrap();
+        scheduler.wake_thread(second).unwrap();
+        assert_eq!(scheduler.current_thread(), Some(launcher));
+
+        assert_eq!(scheduler.yield_current().unwrap(), first);
+        assert_eq!(scheduler.yield_current().unwrap(), second);
+        assert_eq!(scheduler.yield_current().unwrap(), launcher);
+    }
+
+    #[test]
+    fn idle_runs_only_when_all_higher_priority_threads_sleep() {
+        let (mut scheduler, launcher, idle) = initialized();
+        assert_eq!(scheduler.sleep_current().unwrap(), idle);
+        assert_eq!(scheduler.thread(launcher).unwrap().state, OsThreadState::Sleeping);
+        assert_eq!(scheduler.thread(idle).unwrap().state, OsThreadState::Running);
+    }
+
+    #[test]
+    fn waking_a_higher_priority_thread_preempts_idle() {
+        let (mut scheduler, launcher, idle) = initialized();
+        let worker = scheduler.create_thread(OsThreadPriority::new(3).unwrap()).unwrap();
+
+        scheduler.sleep_current().unwrap();
+        assert_eq!(scheduler.current_thread(), Some(idle));
+        scheduler.wake_thread(launcher).unwrap();
+        assert_eq!(scheduler.current_thread(), Some(launcher));
+        scheduler.sleep_current().unwrap();
+        scheduler.wake_thread(worker).unwrap();
+        assert_eq!(scheduler.current_thread(), Some(worker));
+    }
+
+    #[test]
+    fn nested_scheduler_disable_defers_preemption_until_enable() {
+        let (mut scheduler, launcher, _) = initialized();
+        let worker = scheduler.create_thread(OsThreadPriority::new(2).unwrap()).unwrap();
+
+        assert_eq!(scheduler.disable_scheduler().unwrap(), 1);
+        assert_eq!(scheduler.disable_scheduler().unwrap(), 2);
+        scheduler.wake_thread(worker).unwrap();
+        assert_eq!(scheduler.current_thread(), Some(launcher));
+
+        assert_eq!(scheduler.enable_scheduler().unwrap(), 1);
+        assert_eq!(scheduler.current_thread(), Some(launcher));
+        assert_eq!(scheduler.enable_scheduler().unwrap(), 0);
+        assert_eq!(scheduler.current_thread(), Some(worker));
+    }
+
+    #[test]
+    fn priority_change_can_preempt_the_current_thread() {
+        let (mut scheduler, launcher, _) = initialized();
+        let worker = scheduler.create_thread(OsThreadPriority::new(20).unwrap()).unwrap();
+        scheduler.wake_thread(worker).unwrap();
+        assert_eq!(scheduler.current_thread(), Some(launcher));
+        assert!(scheduler.set_priority(worker, OsThreadPriority::new(5).unwrap()).unwrap());
+        assert_eq!(scheduler.current_thread(), Some(worker));
+    }
+
+    #[test]
+    fn a_terminated_user_thread_cannot_be_woken_again() {
+        let (mut scheduler, launcher, _) = initialized();
+        let worker = scheduler.create_thread(OsThreadPriority::new(5).unwrap()).unwrap();
+        scheduler.wake_thread(worker).unwrap();
+
+        assert_eq!(scheduler.terminate_current().unwrap(), launcher);
+        assert_eq!(scheduler.thread(worker).unwrap().state, OsThreadState::Terminated);
+        assert!(!scheduler.wake_thread(worker).unwrap());
+    }
+
+    #[test]
+    fn invalid_transitions_and_system_thread_protection_are_reported() {
+        let mut scheduler = OsThreadScheduler::new();
+        assert_eq!(
+            scheduler.create_thread(OsThreadPriority::LAUNCHER),
+            Err(OsThreadSchedulerError::NotInitialized)
+        );
+        assert_eq!(scheduler.initialize().unwrap_err(), OsThreadSchedulerError::AlreadyInitialized);
+
+        let (_, launcher) = scheduler.system_threads().unwrap();
+        assert_eq!(
+            scheduler.terminate_current(),
+            Err(OsThreadSchedulerError::SystemThreadCannotTerminate)
+        );
+        assert_eq!(
+            scheduler.sleep_current().unwrap_err(),
+            OsThreadSchedulerError::NoRunnableThread
+        );
+        assert_eq!(scheduler.current_thread(), Some(launcher));
+        assert!(OsThreadPriority::new(32).is_err());
+    }
+}

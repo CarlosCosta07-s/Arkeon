@@ -1,0 +1,41 @@
+# Núcleo de scheduler de threads host
+
+## Referência de comportamento
+
+A implementação foi iniciada depois de revisar:
+
+- Eidos \`main\`, HEAD \`31a542acc007757dd01994fec61a02289ed066fe\`, especialmente \`docs/boot.md\` e \`docs/runtime.md\`.
+- Contrato público NitroSDK para \`OS_InitThread\`, \`OS_CreateThread\`, \`OS_WakeupThread\`, \`OS_SleepThread\`, \`OS_YieldThread\`, \`OS_DisableScheduler\` e \`OS_EnableScheduler\`.
+- Código de Platinum fixado pelo Arkeon em \`79f40c44924565dc1e88a498db9728f633dabe01\`.
+
+A referência comportamental do Eidos confirma que o loop de \`NitroMain\` precisa continuar sendo o fluxo do jogo e que a espera por IRQ/VBlank deve permitir que o host avance o sistema quando o jogo estiver bloqueado. A implementação Arkeon é própria; nenhum scheduler, código, estrutura, fixture ou ferramenta Eidos foi copiado.
+
+## Primeira fatia implementada
+
+O módulo \`arkeon_ds_services::os_thread\` fornece um núcleo determinístico em Rust:
+
+- cria a thread launcher com prioridade 16 e a idle com prioridade 32;
+- inicia a launcher como corrente e deixa a idle pronta;
+- cria threads de usuário em \`Sleeping\`, exigindo wakeup explícito;
+- mantém filas de prontidão separadas por prioridade;
+- seleciona primeiro a menor prioridade numérica;
+- permite wakeup, preempção por prioridade superior, sleep, yield e encerramento de threads de usuário;
+- preserva launcher/idle como threads do sistema;
+- implementa o contador aninhado de desabilitação do scheduler;
+- usa IDs monotônicos e snapshots sem expor ponteiros host.
+
+A seleção de threads de mesma prioridade nesta primeira fatia usa a ordem de entrada na fila pronta e o yield move a corrente para o fim. A regra exata de inserção da lista interna Nitro para todas as combinações de criação, wakeup, sleep e prioridade ainda precisa de confirmação antes de declarar paridade integral. Os testes atuais verificam a política do modelo Arkeon e as transições explícitas, não comparam com o driver Nitro em execução.
+
+## Limites intencionais desta etapa
+
+Este núcleo **não**:
+
+- cria \`std::thread\`, stacks ou contextos hospedeiros;
+- transfere efetivamente o run token entre threads reais;
+- executa a thread idle nem liga o Halt ao produtor VBlank;
+- define o layout C de \`OSThread\`/ \`OSThreadQueue\`;
+- exporta \`OS_InitThread\`, \`OS_CreateThread\`, \`OS_SleepThread\`, \`OS_WakeupThread\` ou outras funções C;
+- substitui \`OS_WaitIrq\` nem a Condvar global já existente;
+- declara \`OS_Init\` operacional.
+
+A integração real deve manter uma única thread do jogo executando por vez, entregar interrupções em pontos permitidos e acordar as threads corretas por prioridade. O próximo incremento será a camada de execução hospedeira/espera e seu teste concorrente; depois virá a ABI C. Só quando todas as dependências ARM9 de \`OS_Init\` estiverem satisfeitas será criada a exportação completa de \`OS_Init\`.
