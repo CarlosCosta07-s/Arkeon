@@ -19,6 +19,7 @@ pub mod guest_memory;
 pub mod guest_nitro_fs_file;
 pub mod host_fs;
 pub mod host_fs_session;
+pub mod idle_frame_pump;
 mod mod_archive;
 pub mod mod_catalog;
 pub mod mod_catalog_trust;
@@ -452,6 +453,22 @@ impl GameRuntime {
         mask: IrqMask,
         commit: impl FnOnce(u64),
     ) -> Result<u64, GameRuntimeError> {
+        self.signal_vblank_after_render(mask, commit, |_| {})
+    }
+
+    /// Conclui um frame de hardware e só entrega a IRQ depois da renderização.
+    ///
+    /// Esta ordem é usada pelo halt hook do boot nativo: atualizar o contador,
+    /// confirmar o estado visual em VBlank, renderizar a imagem confirmada e,
+    /// por último, publicar/despachar a interrupção que pode acordar NitroMain.
+    /// A lógica do jogo não é executada aqui; ela continua na thread original
+    /// e avança até sua próxima chamada a OS_WaitIrq.
+    pub fn signal_vblank_after_render(
+        &self,
+        mask: IrqMask,
+        commit: impl FnOnce(u64),
+        render: impl FnOnce(u64),
+    ) -> Result<u64, GameRuntimeError> {
         if mask.is_empty() {
             return Err(GameRuntimeError::IrqWait(IrqWaitError::EmptyMask));
         }
@@ -462,9 +479,8 @@ impl GameRuntime {
             clock.frame()
         };
 
-        // O lock do FrameClock já foi liberado. O estado visual é confirmado
-        // antes que qualquer waiter ou handler C observe a interrupção.
         commit(frame);
+        render(frame);
 
         self.irq_wait_queue
             .signal(mask)
@@ -1008,6 +1024,31 @@ mod tests {
         assert_eq!(runtime.wait_for_vblank(vblank, true), Ok(1));
         assert_eq!(runtime.pending_irq_check_flags(), IrqMask::new(0));
         runtime.clear_irq_check_flags(vblank).unwrap();
+    }
+
+    #[test]
+    fn runtime_halt_frame_commits_and_renders_before_delivering_vblank() {
+        let runtime = GameRuntime::new();
+        let vblank = IrqMask::new(0b0001);
+        let mut events = Vec::new();
+
+        let frame = runtime
+            .signal_vblank_after_render(
+                vblank,
+                |number| {
+                    assert_eq!(number, 1);
+                    events.push("commit");
+                },
+                |number| {
+                    assert_eq!(number, 1);
+                    events.push("render");
+                },
+            )
+            .unwrap();
+
+        assert_eq!(frame, 1);
+        assert_eq!(events, vec!["commit", "render"]);
+        assert_eq!(runtime.wait_for_vblank(vblank, true), Ok(1));
     }
 
     #[test]
