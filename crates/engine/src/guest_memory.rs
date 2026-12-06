@@ -67,10 +67,12 @@ impl PxiReceiveService {
             .try_reserve_exact(PXI_FIFO_DEPTH)
             .map_err(|_| GuestMemoryError::AllocationFailed)?;
 
-        for _ in 0..PXI_FIFO_DEPTH {
+        while outcomes.len() < PXI_FIFO_DEPTH {
             match self.dispatch_one(domain) {
                 Ok(outcome) => outcomes.push(outcome),
                 Err(GuestMemoryError::PxiTransport(PxiTransportError::Empty)) => break,
+                // A sticky ERR acknowledgement is not a received FIFO word:
+                // retry without consuming one of the 16 message slots.
                 Err(GuestMemoryError::PxiTransport(PxiTransportError::StickyError)) => continue,
                 Err(error) => return Err(error),
             }
@@ -1698,6 +1700,77 @@ mod tests {
         clear_host_irq_requests(IrqMask::new(OS_IE_FIFO_RECV | OS_IE_FIFO_SEND));
     }
 
+    #[test]
+    fn pxi_receive_dispatch_drains_all_sixteen_words_after_acknowledging_sticky_error() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        use std::sync::atomic::Ordering;
+
+        let mut session = GuestMemorySession::new(32, 16);
+        let control = GuestAddress::new(PXI_IPCFIFOCNT_GUEST_ADDRESS);
+        let send = GuestAddress::new(PXI_SEND_FIFO_GUEST_ADDRESS);
+        let irq_mask = IrqMask::new(OS_IE_FIFO_RECV | OS_IE_FIFO_SEND);
+        clear_host_irq_requests(irq_mask);
+
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, control, 0xC408)
+            .expect("habilitar endpoint ARM9");
+        session
+            .write_u16_le(GuestMemoryDomain::Arm7, control, 0xC408)
+            .expect("habilitar endpoint ARM7");
+        session
+            .set_pxi_receive_callback(
+                GuestMemoryDomain::Arm9,
+                7,
+                Some(record_pxi_receive_callback),
+            )
+            .expect("registrar callback PXI ARM9");
+        PXI_CALLBACK_CALLS.store(0, Ordering::Release);
+
+        let message = PxiMessage::new(7, 0x55, false).unwrap();
+
+        // Fill the ARM9 send FIFO and raise a sticky ERR on that endpoint.
+        for _ in 0..PXI_FIFO_DEPTH {
+            session
+                .write_u32_le(GuestMemoryDomain::Arm9, send, message.encode())
+                .expect("preencher slot ARM9->ARM7");
+        }
+        assert_eq!(
+            session.write_u32_le(GuestMemoryDomain::Arm9, send, message.encode()),
+            Err(GuestMemoryError::PxiTransport(PxiTransportError::Full))
+        );
+
+        // ARM7 fills the opposite FIFO with all 16 words to be received.
+        for _ in 0..PXI_FIFO_DEPTH {
+            session
+                .write_u32_le(GuestMemoryDomain::Arm7, send, message.encode())
+                .expect("preencher slot ARM7->ARM9");
+        }
+
+        let outcomes = session
+            .dispatch_pending_pxi_messages(GuestMemoryDomain::Arm9)
+            .expect("reconhecer ERR e drenar todos os words recebidos");
+        assert_eq!(outcomes.len(), PXI_FIFO_DEPTH);
+        assert!(
+            outcomes
+                .iter()
+                .all(|outcome| *outcome == PxiDispatchOutcome::CallbackInvoked { tag: 7 })
+        );
+        assert_eq!(PXI_CALLBACK_CALLS.load(Ordering::Acquire), PXI_FIFO_DEPTH as u32);
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap() & 0x4000,
+            0,
+            "o primeiro passo reconhece ERR sticky sem perder um word"
+        );
+        assert_eq!(
+            session.read_u32_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(PXI_RECV_FIFO_GUEST_ADDRESS),
+            ),
+            Err(GuestMemoryError::PxiTransport(PxiTransportError::Empty)),
+            "a FIFO ARM7->ARM9 precisa estar completamente drenada"
+        );
+        clear_host_irq_requests(irq_mask);
+    }
     #[test]
     fn session_pxi_dispatch_returns_unhandled_requests_with_error_bit() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
