@@ -360,7 +360,7 @@ pub extern "C" fn OS_RestoreIrq(enable: i32) -> i32 {
 /// Desabilita IRQs no estado CPSR da thread guest e retorna o I-bit anterior.
 ///
 /// Diferente de OS_DisableIrq, esta função não altera o master enable IME.
-#[allow(non_snake_case)]
+#[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_DisableInterrupts() -> u32 {
     HOST_CPSR_IRQ_MASKED.with(|state| state.replace(OS_INTRMODE_IRQ_DISABLE))
@@ -369,7 +369,7 @@ pub extern "C" fn OS_DisableInterrupts() -> u32 {
 /// Habilita IRQs no estado CPSR da thread guest e retorna o I-bit anterior.
 ///
 /// Diferente de OS_EnableIrq, esta função não altera o master enable IME.
-#[allow(non_snake_case)]
+#[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_EnableInterrupts() -> u32 {
     HOST_CPSR_IRQ_MASKED.with(|state| state.replace(0))
@@ -382,7 +382,7 @@ pub extern "C" fn OS_EnableInterrupts() -> u32 {
 /// no contrato NitroSDK. O turno ARM7 só ocorre quando a chamada vem de uma
 /// thread vinculada que possui o run-token; falhas são registradas para
 /// diagnóstico porque a ABI original não oferece canal de erro.
-#[allow(non_snake_case)]
+#[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_RestoreInterrupts(state: u32) -> u32 {
     let previous =
