@@ -951,7 +951,12 @@ impl GuestMemorySession {
                 .pxi_transport
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            destination.copy_from_slice(&transport.status_for(processor).register_value().to_le_bytes());
+            destination.copy_from_slice(
+                &transport
+                    .status_for(processor)
+                    .register_value()
+                    .to_le_bytes(),
+            );
             return Ok(true);
         }
 
