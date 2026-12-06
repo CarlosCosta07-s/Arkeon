@@ -13,6 +13,12 @@ use std::sync::atomic::{AtomicU8, Ordering};
 pub const PXI_FIFO_DEPTH: usize = 16;
 /// Shared guest address of ARM9 SUBPINTF / ARM7 MAINPINTF.
 pub const PXI_INTF_GUEST_ADDRESS: u32 = 0x0400_0180;
+/// Guest MMIO address of IPCFIFOCNT (ARM9/ARM7 local FIFO view).
+pub const PXI_IPCFIFOCNT_GUEST_ADDRESS: u32 = 0x0400_0184;
+/// Guest MMIO address of the processor-local IPC send register.
+pub const PXI_SEND_FIFO_GUEST_ADDRESS: u32 = 0x0400_0188;
+/// Guest MMIO address of the processor-local IPC receive register.
+pub const PXI_RECV_FIFO_GUEST_ADDRESS: u32 = 0x0410_0000;
 /// Four-bit processor status field written in bits 8-11 of PXI_INTF.
 pub const PXI_INTF_SYNC_OUTPUT_MASK: u16 = 0x0F00;
 /// Four-bit peer status field observed in bits 0-3 of PXI_INTF.
@@ -319,40 +325,87 @@ impl PxiFifo {
     }
 }
 
-/// Two independent 16-word FIFO directions with Nitro IPCFIFOCNT semantics.
+/// Processor-local view of the bidirectional PXI FIFO controller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PxiProcessor {
+    /// Main processor (ARM9).
+    Arm9,
+    /// Sub processor (ARM7).
+    Arm7,
+}
+
+impl PxiProcessor {
+    const fn index(self) -> usize {
+        match self {
+            Self::Arm9 => 0,
+            Self::Arm7 => 1,
+        }
+    }
+}
+
+/// Two independent 16-word FIFO directions with processor-local Nitro IPCFIFOCNT views.
 ///
-/// This is the transport primitive only. It does not dispatch registered
-/// callbacks, emulate SystemWork or ARM7 firmware, or deliver IRQ 18.
+/// Each processor's SEND FIFO is the other processor's RECV FIFO. Control bits
+/// (enable, send-empty IRQ, receive-not-empty IRQ and error acknowledgement)
+/// are stored independently for ARM9 and ARM7, while the two data queues are
+/// shared between both views.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct PxiTransport {
     arm9_to_arm7: PxiFifo,
     arm7_to_arm9: PxiFifo,
-    enabled: bool,
-    error: bool,
-    send_irq_enabled: bool,
-    receive_irq_enabled: bool,
+    enabled: [bool; 2],
+    error: [bool; 2],
+    send_irq_enabled: [bool; 2],
+    receive_irq_enabled: [bool; 2],
 }
 
 impl PxiTransport {
-    /// Performs the FIFO-control portion of PXI_InitFifo and clears both queues.
+    /// Initializes both processor endpoints for deterministic service tests.
     ///
-    /// The full NitroSDK routine also registers the receive IRQ and completes
-    /// IPCSYNC with the ARM7 peer; those operations remain separate.
+    /// A native session should prefer `initialize_for` or the guest IPCFIFOCNT
+    /// write path, so each processor initializes its own endpoint as NitroSDK does.
     pub fn initialize(&mut self) {
-        *self = Self {
-            enabled: true,
-            receive_irq_enabled: true,
-            ..Self::default()
-        };
+        self.initialize_for(PxiProcessor::Arm9);
+        self.initialize_for(PxiProcessor::Arm7);
     }
 
-    /// Sends one ARM9 word to the ARM7 FIFO.
+    /// Performs one endpoint's PXI_InitFifo control write.
+    ///
+    /// NitroSDK enables that endpoint, enables receive-not-empty IRQ, clears
+    /// its outgoing FIFO and acknowledges a previous FIFO error.
+    pub fn initialize_for(&mut self, processor: PxiProcessor) {
+        let index = processor.index();
+        self.enabled[index] = true;
+        self.error[index] = false;
+        self.send_irq_enabled[index] = false;
+        self.receive_irq_enabled[index] = true;
+        self.clear_send_fifo_for(processor);
+    }
+
+    /// Applies a guest write to this processor's IPCFIFOCNT control bits.
+    ///
+    /// The state/full/empty fields are read-only. SEND_CLEAR and ERR are
+    /// write-one commands; the remaining control bits reflect the written value.
+    pub fn write_control(&mut self, processor: PxiProcessor, value: u16) {
+        let index = processor.index();
+        self.enabled[index] = value & IPCFIFOCNT_ENABLE != 0;
+        self.send_irq_enabled[index] = value & IPCFIFOCNT_SEND_IRQ != 0;
+        self.receive_irq_enabled[index] = value & IPCFIFOCNT_RECV_IRQ != 0;
+        if value & PXI_IPCFIFOCNT_SEND_CLEAR != 0 {
+            self.clear_send_fifo_for(processor);
+        }
+        if value & IPCFIFOCNT_ERROR != 0 {
+            self.error[index] = false;
+        }
+    }
+
+    /// Sends one ARM9 word to the ARM9-to-ARM7 FIFO.
     pub fn send_from_arm9(&mut self, message: PxiMessage) -> Result<(), PxiTransportError> {
-        self.ensure_enabled()?;
+        self.ensure_enabled(PxiProcessor::Arm9)?;
         match self.arm9_to_arm7.push(message) {
             Ok(()) => Ok(()),
             Err(error) => {
-                self.error = true;
+                self.error[PxiProcessor::Arm9.index()] = true;
                 Err(error)
             }
         }
@@ -360,17 +413,17 @@ impl PxiTransport {
 
     /// Receives one word from the ARM9-to-ARM7 FIFO.
     pub fn receive_for_arm7(&mut self) -> Result<PxiMessage, PxiTransportError> {
-        self.ensure_enabled()?;
+        self.ensure_enabled(PxiProcessor::Arm7)?;
         self.arm9_to_arm7.pop()
     }
 
-    /// Sends one ARM7 word to the ARM9 FIFO.
+    /// Sends one ARM7 word to the ARM7-to-ARM9 FIFO.
     pub fn send_from_arm7(&mut self, message: PxiMessage) -> Result<(), PxiTransportError> {
-        self.ensure_enabled()?;
+        self.ensure_enabled(PxiProcessor::Arm7)?;
         match self.arm7_to_arm9.push(message) {
             Ok(()) => Ok(()),
             Err(error) => {
-                self.error = true;
+                self.error[PxiProcessor::Arm7.index()] = true;
                 Err(error)
             }
         }
@@ -378,58 +431,106 @@ impl PxiTransport {
 
     /// Receives one word from the ARM7-to-ARM9 FIFO.
     pub fn receive_for_arm9(&mut self) -> Result<PxiMessage, PxiTransportError> {
-        self.ensure_enabled()?;
+        self.ensure_enabled(PxiProcessor::Arm9)?;
         self.arm7_to_arm9.pop()
     }
 
-    /// Drops queued ARM9-to-ARM7 messages, matching IPCFIFOCNT SEND_CLEAR.
+    /// Drops the ARM9-to-ARM7 send FIFO.
     pub fn clear_send_fifo(&mut self) {
-        self.arm9_to_arm7 = PxiFifo::default();
+        self.clear_send_fifo_for(PxiProcessor::Arm9);
     }
 
-    /// Acknowledges the sticky IPCFIFOCNT error bit.
+    /// Acknowledges the ARM9 endpoint's sticky IPCFIFOCNT error bit.
     pub fn acknowledge_error(&mut self) {
-        self.error = false;
+        self.acknowledge_error_for(PxiProcessor::Arm9);
     }
 
-    /// Enables or disables the optional send-empty interrupt request.
+    /// Acknowledges one endpoint's sticky IPCFIFOCNT error bit.
+    pub fn acknowledge_error_for(&mut self, processor: PxiProcessor) {
+        self.error[processor.index()] = false;
+    }
+
+    /// Enables or disables the ARM9 send-empty interrupt request.
     pub fn set_send_irq_enabled(&mut self, enabled: bool) {
-        self.send_irq_enabled = enabled;
+        self.set_send_irq_enabled_for(PxiProcessor::Arm9, enabled);
     }
 
-    /// Enables or disables receive-not-empty interrupt requests.
+    /// Enables or disables one processor's send-empty interrupt request.
+    pub fn set_send_irq_enabled_for(&mut self, processor: PxiProcessor, enabled: bool) {
+        self.send_irq_enabled[processor.index()] = enabled;
+    }
+
+    /// Enables or disables the ARM9 receive-not-empty interrupt request.
     pub fn set_receive_irq_enabled(&mut self, enabled: bool) {
-        self.receive_irq_enabled = enabled;
+        self.set_receive_irq_enabled_for(PxiProcessor::Arm9, enabled);
     }
 
-    /// Returns the ARM9-visible FIFO control/status register fields.
+    /// Enables or disables one processor's receive-not-empty interrupt request.
+    pub fn set_receive_irq_enabled_for(&mut self, processor: PxiProcessor, enabled: bool) {
+        self.receive_irq_enabled[processor.index()] = enabled;
+    }
+
+    /// Returns ARM9's IPCFIFOCNT register fields.
     #[must_use]
     pub const fn status(&self) -> PxiFifoStatus {
+        self.status_for(PxiProcessor::Arm9)
+    }
+
+    /// Returns the processor-local IPCFIFOCNT register fields.
+    #[must_use]
+    pub const fn status_for(&self, processor: PxiProcessor) -> PxiFifoStatus {
+        let index = processor.index();
+        let (send, receive) = match processor {
+            PxiProcessor::Arm9 => (self.arm9_to_arm7, self.arm7_to_arm9),
+            PxiProcessor::Arm7 => (self.arm7_to_arm9, self.arm9_to_arm7),
+        };
         PxiFifoStatus {
-            send_empty: self.arm9_to_arm7.is_empty(),
-            send_full: self.arm9_to_arm7.is_full(),
-            receive_empty: self.arm7_to_arm9.is_empty(),
-            receive_full: self.arm7_to_arm9.is_full(),
-            error: self.error,
-            enabled: self.enabled,
-            send_irq_enabled: self.send_irq_enabled,
-            receive_irq_enabled: self.receive_irq_enabled,
+            send_empty: send.is_empty(),
+            send_full: send.is_full(),
+            receive_empty: receive.is_empty(),
+            receive_full: receive.is_full(),
+            error: self.error[index],
+            enabled: self.enabled[index],
+            send_irq_enabled: self.send_irq_enabled[index],
+            receive_irq_enabled: self.receive_irq_enabled[index],
         }
     }
 
-    /// Whether an enabled send-empty interrupt should be requested.
+    /// Whether this endpoint should request its send-empty interrupt.
     #[must_use]
     pub const fn send_irq_requested(&self) -> bool {
-        self.enabled && self.send_irq_enabled && self.arm9_to_arm7.is_empty()
+        self.send_irq_requested_for(PxiProcessor::Arm9)
     }
 
-    /// Whether an enabled receive-not-empty interrupt should be requested.
+    /// Whether one endpoint's enabled send-empty interrupt should be requested.
+    #[must_use]
+    pub const fn send_irq_requested_for(&self, processor: PxiProcessor) -> bool {
+        let index = processor.index();
+        let empty = match processor {
+            PxiProcessor::Arm9 => self.arm9_to_arm7.is_empty(),
+            PxiProcessor::Arm7 => self.arm7_to_arm9.is_empty(),
+        };
+        self.enabled[index] && self.send_irq_enabled[index] && empty
+    }
+
+    /// Whether ARM9's receive-not-empty interrupt should be requested.
     #[must_use]
     pub const fn receive_irq_requested(&self) -> bool {
-        self.enabled && self.receive_irq_enabled && !self.arm7_to_arm9.is_empty()
+        self.receive_irq_requested_for(PxiProcessor::Arm9)
     }
 
-    /// Handles one ARM9-to-ARM7 message using the same callback rule for the peer.
+    /// Whether one endpoint's receive-not-empty interrupt should be requested.
+    #[must_use]
+    pub const fn receive_irq_requested_for(&self, processor: PxiProcessor) -> bool {
+        let index = processor.index();
+        let not_empty = match processor {
+            PxiProcessor::Arm9 => !self.arm7_to_arm9.is_empty(),
+            PxiProcessor::Arm7 => !self.arm9_to_arm7.is_empty(),
+        };
+        self.enabled[index] && self.receive_irq_enabled[index] && not_empty
+    }
+
+    /// Handles one ARM9-to-ARM7 message using the SDK callback/no-callback rule.
     ///
     /// A platform-owned ARM7 service must call this from its normal service step.
     /// This does not emulate ARM7 firmware or schedule the peer automatically.
@@ -487,8 +588,15 @@ impl PxiTransport {
         Ok(PxiDispatchOutcome::ErrorResponseQueued { tag: message.tag() })
     }
 
-    fn ensure_enabled(&self) -> Result<(), PxiTransportError> {
-        if self.enabled {
+    fn clear_send_fifo_for(&mut self, processor: PxiProcessor) {
+        match processor {
+            PxiProcessor::Arm9 => self.arm9_to_arm7 = PxiFifo::default(),
+            PxiProcessor::Arm7 => self.arm7_to_arm9 = PxiFifo::default(),
+        }
+    }
+
+    fn ensure_enabled(&self, processor: PxiProcessor) -> Result<(), PxiTransportError> {
+        if self.enabled[processor.index()] {
             Ok(())
         } else {
             Err(PxiTransportError::Disabled)
