@@ -14,11 +14,11 @@ use arkeon_ds_services::{
     HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OsInitLockPairError, OsInitLockPairReport,
     OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError, PXI_FIFO_DEPTH,
-    PXI_INTF_GUEST_ADDRESS, run_host_os_init_lock_peer_pair,
-    PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS, PXI_RECV_FIFO_GUEST_ADDRESS,
-    PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry,
-    PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError,
-    PxiProcessor, PxiReceiveCallback, PxiTransport, PxiTransportError,
+    PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
+    PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer,
+    PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink,
+    PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback, PxiTransport, PxiTransportError,
+    run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -1208,11 +1208,8 @@ impl GuestMemorySession {
             return Err(OsInitLockPairError::AlreadyAttempted);
         }
         self.os_init_lock_pair_attempted = true;
-        let report = run_host_os_init_lock_peer_pair(
-            &self.system_work,
-            &mut self.mi_exmemcnt,
-            step_limit,
-        )?;
+        let report =
+            run_host_os_init_lock_peer_pair(&self.system_work, &mut self.mi_exmemcnt, step_limit)?;
         self.os_init_lock_pair_complete = true;
         Ok(report)
     }
