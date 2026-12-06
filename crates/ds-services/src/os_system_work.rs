@@ -7,11 +7,11 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
 
 use crate::os_lock::{
-    OsLockError, OsLockIdPool, OsLockProcessor, OsLockWord, OS_MAINP_SYSTEM_LOCK_ID,
-    OS_SUBP_SYSTEM_LOCK_ID,
+    OS_MAINP_SYSTEM_LOCK_ID, OS_SUBP_SYSTEM_LOCK_ID, OsLockError, OsLockIdPool, OsLockProcessor,
+    OsLockWord,
 };
 
 /// Base of the Nintendo DS main memory physical window.
@@ -1054,12 +1054,13 @@ mod tests {
     use std::mem::{align_of, offset_of, size_of};
 
     use super::{
-        OsArm7LockInit, OsArm9LockInit, OsInitLockError, OsInitLockHardware,
-        OsInitLockHardwareError, OsInitLockHardwareOperation, OsInitLockProgress, OsPxiEndpoint,
-        OsSystemWork, HW_INIT_LOCK_BUFFER_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS,
+        HW_INIT_LOCK_BUFFER_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS,
         HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
         HW_PXI_SIGNAL_PARAM_MAIN_ADDRESS, HW_PXI_SIGNAL_PARAM_SUB_ADDRESS,
         HW_SHARED_LOCK_BUFFER_ADDRESS, HW_SHARED_LOCK_BUFFER_END, OS_SYSTEM_WORK_SIZE,
+        OsArm7LockInit, OsArm9LockInit, OsInitLockError, OsInitLockHardware,
+        OsInitLockHardwareError, OsInitLockHardwareOperation, OsInitLockProgress, OsPxiEndpoint,
+        OsSystemWork,
     };
     use crate::os_lock::{OS_MAINP_LOCK_ID_START, OS_MAINP_SYSTEM_LOCK_ID, OS_SUBP_LOCK_ID_START};
 
