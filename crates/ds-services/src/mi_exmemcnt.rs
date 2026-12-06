@@ -7,9 +7,7 @@
 
 use std::sync::atomic::{AtomicU16, Ordering};
 
-use crate::os_system_work::{
-    OsInitLockHardware, OsInitLockHardwareError,
-};
+use crate::os_system_work::{OsInitLockHardware, OsInitLockHardwareError};
 
 /// Endereço guest do registrador MI_EXMEMCNT no ARM9.
 pub const MI_EXMEMCNT_GUEST_ADDRESS: u32 = 0x0400_0204;
@@ -103,11 +101,11 @@ impl MiExMemcntRegister {
 
     fn update_field(&self, mask: u16, shift: u32, processor: MiProcessor) {
         let field = (processor as u16) << shift;
-        let _ = self.value.fetch_update(
-            Ordering::AcqRel,
-            Ordering::Acquire,
-            |current| Some((current & !mask) | (field & mask)),
-        );
+        let _ = self
+            .value
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                Some((current & !mask) | (field & mask))
+            });
     }
 }
 
@@ -148,14 +146,15 @@ mod tests {
     fn processor_updates_preserve_unrelated_exmemcnt_bits() {
         let initial = 0xA55A;
         let register = MiExMemcntRegister::new(initial);
-        let unrelated = initial
-            & !(MI_EXMEMCNT_CARD_PROCESSOR_MASK | MI_EXMEMCNT_CARTRIDGE_PROCESSOR_MASK);
+        let unrelated =
+            initial & !(MI_EXMEMCNT_CARD_PROCESSOR_MASK | MI_EXMEMCNT_CARTRIDGE_PROCESSOR_MASK);
 
         register.set_card_processor(MiProcessor::Arm7);
         assert_eq!(register.card_processor(), MiProcessor::Arm7);
         assert_eq!(register.cartridge_processor(), MiProcessor::Arm9);
         assert_eq!(
-            register.read() & !(MI_EXMEMCNT_CARD_PROCESSOR_MASK | MI_EXMEMCNT_CARTRIDGE_PROCESSOR_MASK),
+            register.read()
+                & !(MI_EXMEMCNT_CARD_PROCESSOR_MASK | MI_EXMEMCNT_CARTRIDGE_PROCESSOR_MASK),
             unrelated
         );
 
@@ -163,15 +162,21 @@ mod tests {
         assert_eq!(register.card_processor(), MiProcessor::Arm7);
         assert_eq!(register.cartridge_processor(), MiProcessor::Arm7);
         assert_eq!(
-            register.read() & !(MI_EXMEMCNT_CARD_PROCESSOR_MASK | MI_EXMEMCNT_CARTRIDGE_PROCESSOR_MASK),
+            register.read()
+                & !(MI_EXMEMCNT_CARD_PROCESSOR_MASK | MI_EXMEMCNT_CARTRIDGE_PROCESSOR_MASK),
             unrelated
         );
 
         register.set_card_processor(MiProcessor::Arm9);
         register.set_cartridge_processor(MiProcessor::Arm9);
-        assert_eq!(register.read() & (MI_EXMEMCNT_CARD_PROCESSOR_MASK | MI_EXMEMCNT_CARTRIDGE_PROCESSOR_MASK), 0);
         assert_eq!(
-            register.read() & !(MI_EXMEMCNT_CARD_PROCESSOR_MASK | MI_EXMEMCNT_CARTRIDGE_PROCESSOR_MASK),
+            register.read()
+                & (MI_EXMEMCNT_CARD_PROCESSOR_MASK | MI_EXMEMCNT_CARTRIDGE_PROCESSOR_MASK),
+            0
+        );
+        assert_eq!(
+            register.read()
+                & !(MI_EXMEMCNT_CARD_PROCESSOR_MASK | MI_EXMEMCNT_CARTRIDGE_PROCESSOR_MASK),
             unrelated
         );
     }
@@ -183,26 +188,56 @@ mod tests {
         let mut arm7 = OsArm7LockInit::new();
         let mut exmemcnt = MiExMemcntRegister::new(0xA55A);
 
-        assert_eq!(arm9.step(&system_work, &mut exmemcnt), Ok(OsInitLockProgress::Pending));
-        assert_eq!(arm9.step(&system_work, &mut exmemcnt), Ok(OsInitLockProgress::Pending));
+        assert_eq!(
+            arm9.step(&system_work, &mut exmemcnt),
+            Ok(OsInitLockProgress::Pending)
+        );
+        assert_eq!(
+            arm9.step(&system_work, &mut exmemcnt),
+            Ok(OsInitLockProgress::Pending)
+        );
         assert_eq!(arm7.step(&system_work), OsInitLockProgress::Pending);
-        assert_eq!(arm9.step(&system_work, &mut exmemcnt), Ok(OsInitLockProgress::Pending));
-        assert_eq!(arm9.step(&system_work, &mut exmemcnt), Ok(OsInitLockProgress::Pending));
+        assert_eq!(
+            arm9.step(&system_work, &mut exmemcnt),
+            Ok(OsInitLockProgress::Pending)
+        );
+        assert_eq!(
+            arm9.step(&system_work, &mut exmemcnt),
+            Ok(OsInitLockProgress::Pending)
+        );
 
         assert_eq!(exmemcnt.card_processor(), MiProcessor::Arm9);
         assert_eq!(exmemcnt.cartridge_processor(), MiProcessor::Arm9);
-        assert_eq!(arm9.step(&system_work, &mut exmemcnt), Ok(OsInitLockProgress::Pending));
+        assert_eq!(
+            arm9.step(&system_work, &mut exmemcnt),
+            Ok(OsInitLockProgress::Pending)
+        );
         assert_eq!(exmemcnt.card_processor(), MiProcessor::Arm7);
         assert_eq!(exmemcnt.cartridge_processor(), MiProcessor::Arm9);
 
-        assert_eq!(arm9.step(&system_work, &mut exmemcnt), Ok(OsInitLockProgress::Pending));
+        assert_eq!(
+            arm9.step(&system_work, &mut exmemcnt),
+            Ok(OsInitLockProgress::Pending)
+        );
         assert_eq!(exmemcnt.card_processor(), MiProcessor::Arm7);
         assert_eq!(exmemcnt.cartridge_processor(), MiProcessor::Arm7);
-        assert_eq!(arm9.step(&system_work, &mut exmemcnt), Ok(OsInitLockProgress::Pending));
-        assert_eq!(arm9.step(&system_work, &mut exmemcnt), Ok(OsInitLockProgress::Complete));
+        assert_eq!(
+            arm9.step(&system_work, &mut exmemcnt),
+            Ok(OsInitLockProgress::Pending)
+        );
+        assert_eq!(
+            arm9.step(&system_work, &mut exmemcnt),
+            Ok(OsInitLockProgress::Complete)
+        );
         assert_eq!(arm7.step(&system_work), OsInitLockProgress::Complete);
 
-        assert_eq!(system_work.init_lock_word().read_owner(), crate::os_lock::OS_MAINP_SYSTEM_LOCK_ID);
-        assert_eq!(system_work.init_lock_word().extension(), crate::os_lock::OS_SUBP_SYSTEM_LOCK_ID);
+        assert_eq!(
+            system_work.init_lock_word().read_owner(),
+            crate::os_lock::OS_MAINP_SYSTEM_LOCK_ID
+        );
+        assert_eq!(
+            system_work.init_lock_word().extension(),
+            crate::os_lock::OS_SUBP_SYSTEM_LOCK_ID
+        );
     }
 }
