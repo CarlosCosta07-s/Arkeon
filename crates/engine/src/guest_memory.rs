@@ -958,7 +958,7 @@ impl GuestMemorySession {
 
 #[cfg(test)]
 mod tests {
-    use arkeon_ds_services::PxiArm7StartupPeer;
+    use arkeon_ds_services::{PxiArm7StartupPeer, PxiHandshakePeer};
 
     use super::{
         GuestAddress, GuestAddressRange, GuestMemoryDomain, GuestMemoryError, GuestMemoryMap,
