@@ -738,9 +738,9 @@ pub fn run_pxi_startup_handshake<P: PxiHandshakePeer>(
 mod tests {
     use super::{
         IPCFIFOCNT_ENABLE, PXI_FIFO_DEPTH, PXI_MAX_MESSAGE_DATA, PXI_SYNC_NIBBLE_CYCLE,
-        PXI_SYNC_WAIT_POLLS, PxiCallbackTable, PxiDispatchOutcome, PxiHandshakeError,
-        PxiHandshakePeer, PxiMessage, PxiMessageError, PxiTransport, PxiTransportError,
-        run_pxi_startup_handshake,
+        PXI_SYNC_WAIT_POLLS, PxiArm7StartupPeer, PxiCallbackTable, PxiDispatchOutcome,
+        PxiHandshakeError, PxiHandshakePeer, PxiIpcSyncLink, PxiMessage, PxiMessageError,
+        PxiTransport, PxiTransportError, run_pxi_startup_handshake,
     };
 
     fn pxi_test_callback(_tag: u8, _data: u32, _error: bool) {}
@@ -1050,6 +1050,30 @@ mod tests {
         fn write_sync_echo(&mut self, _nibble: u8) {}
 
         fn step(&mut self) {}
+    }
+
+    #[test]
+    fn nitro_arm7_startup_peer_echoes_the_arm9_sync_sequence_from_eight_to_zero() {
+        let link = PxiIpcSyncLink::new();
+        let mut peer = PxiArm7StartupPeer::new(link.clone());
+
+        assert_eq!(link.arm7_sync_nibble(), 8);
+        peer.step();
+        assert_eq!(peer.current_sync_nibble(), 8);
+
+        let report = run_pxi_startup_handshake(&mut peer, 2).unwrap();
+        assert_eq!(report.echoed_nibbles, 8);
+        assert_eq!(report.retries, 0);
+        assert_eq!(report.peer_steps, 8);
+        assert_eq!(link.arm9_echo_nibble(), 0);
+        assert_eq!(link.arm7_sync_nibble(), 0);
+        assert_eq!(peer.current_sync_nibble(), 0);
+        assert!(!peer.is_complete());
+
+        // ARM7 finishes after observing the ARM9 echo of the terminal zero.
+        peer.step();
+        assert!(peer.is_complete());
+        assert_eq!(link.arm7_sync_nibble(), 0);
     }
 
     #[test]
