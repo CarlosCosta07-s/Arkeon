@@ -400,6 +400,76 @@ impl OsArm7LockInit {
     }
 }
 
+
+/// Falha ao concluir o handshake host dos dois processadores para OS_InitLock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsInitLockPairError {
+    /// O limite cooperativo terminou antes de ARM9 e ARM7 concluírem.
+    StepLimitExceeded {
+        /// Quantidade máxima de passos permitida.
+        limit: u32,
+    },
+    /// A metade ARM9 encontrou erro ao atualizar o hardware/lock.
+    Arm9(OsInitLockError),
+}
+
+impl Display for OsInitLockPairError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::StepLimitExceeded { limit } => write!(
+                formatter,
+                "handshake OS_InitLock não terminou em {limit} passos cooperativos"
+            ),
+            Self::Arm9(error) => Display::fmt(error, formatter),
+        }
+    }
+}
+
+impl Error for OsInitLockPairError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Arm9(error) => Some(error),
+            Self::StepLimitExceeded { .. } => None,
+        }
+    }
+}
+
+/// Resultado observável do handshake cooperativo de ARM9 e do peer ARM7 host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OsInitLockPairReport {
+    /// Passos alternados executados até ambos os lados concluírem.
+    pub scheduler_steps: u32,
+}
+
+/// Executa o protocolo OS_InitLock intercalando ARM9 com o peer host ARM7.
+///
+/// O peer executa somente as fases Nitro de handshake e publicação dos lock
+/// IDs. Ele não executa firmware ARM7 nem substitui o código original do jogo.
+/// Cada iteração avança um passo limitado de cada processador; o orçamento
+/// evita transformar uma espera de inicialização em loop infinito do host.
+pub fn run_host_os_init_lock_peer_pair(
+    system_work: &OsSystemWork,
+    hardware: &mut impl OsInitLockHardware,
+    step_limit: u32,
+) -> Result<OsInitLockPairReport, OsInitLockPairError> {
+    let mut arm9 = OsArm9LockInit::new();
+    let mut arm7 = OsArm7LockInit::new();
+
+    for scheduler_steps in 1..=step_limit {
+        let arm7_progress = arm7.step(system_work);
+        let arm9_progress = arm9
+            .step(system_work, hardware)
+            .map_err(OsInitLockPairError::Arm9)?;
+        if arm7_progress == OsInitLockProgress::Complete
+            && arm9_progress == OsInitLockProgress::Complete
+        {
+            return Ok(OsInitLockPairReport { scheduler_steps });
+        }
+    }
+
+    Err(OsInitLockPairError::StepLimitExceeded { limit: step_limit })
+}
+
 impl OsSystemWork {
     /// Creates a zeroed OSSystemWork block.
     ///
