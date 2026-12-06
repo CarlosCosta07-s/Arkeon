@@ -449,8 +449,9 @@ pub(crate) fn host_irq_has_default_handler(intr: u32) -> bool {
     }
 
     let bit = intr.trailing_zeros() as usize;
+    let default_handler: OsIrqFunction = host_empty_irq_handler;
     lock_host_irq_functions()[bit]
-        .is_some_and(|handler| std::ptr::fn_addr_eq(handler, host_empty_irq_handler))
+        .is_some_and(|handler| std::ptr::fn_addr_eq(handler, default_handler))
 }
 
 /// Returns the handler for one interrupt source, or None for an invalid mask.
@@ -533,8 +534,7 @@ mod tests {
         signal_host_irq_check_flag, wait_host_irq,
     };
     use arkeon_ds_services::IrqMask;
-    use std::sync::Mutex;
-    use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::atomic::{AtomicU32, Ordering};
     use std::thread;
     use std::time::{Duration, Instant};
 
