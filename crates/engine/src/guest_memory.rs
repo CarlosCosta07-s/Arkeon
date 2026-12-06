@@ -55,6 +55,7 @@ fn pxi_system_work_endpoint(domain: GuestMemoryDomain) -> OsPxiEndpoint {
 pub struct PxiReceiveService {
     transport: Arc<Mutex<PxiTransport>>,
     callbacks: Arc<Mutex<[PxiCallbackTable; 2]>>,
+    system_work: Arc<OsSystemWork>,
 }
 
 impl PxiReceiveService {
@@ -65,7 +66,6 @@ impl PxiReceiveService {
     /// feita antes de qualquer deslocamento de bits.
     pub fn set_callback(
         &self,
-        system_work: &OsSystemWork,
         domain: GuestMemoryDomain,
         tag: u8,
         callback: Option<PxiReceiveCallback>,
@@ -79,27 +79,26 @@ impl PxiReceiveService {
 
         let endpoint = pxi_system_work_endpoint(domain);
         let bit = 1_u32 << tag;
-        let current = system_work.pxi_callback_checker(endpoint);
+        let current = self.system_work.pxi_callback_checker(endpoint);
         let next = if callback.is_some() {
             current | bit
         } else {
             current & !bit
         };
-        system_work.set_pxi_callback_checker(endpoint, next);
+        self.system_work.set_pxi_callback_checker(endpoint, next);
         Ok(())
     }
 
     /// Consulta o bit publicado em OSSystemWork, conforme PXI_IsCallbackReady.
     pub fn is_callback_ready(
         &self,
-        system_work: &OsSystemWork,
         domain: GuestMemoryDomain,
         tag: u8,
     ) -> Result<bool, PxiMessageError> {
         if tag >= PXI_MAX_FIFO_TAGS {
             return Err(PxiMessageError::InvalidTag(tag));
         }
-        let mask = system_work.pxi_callback_checker(pxi_system_work_endpoint(domain));
+        let mask = self.system_work.pxi_callback_checker(pxi_system_work_endpoint(domain));
         Ok((mask & (1_u32 << tag)) != 0)
     }
 
@@ -107,10 +106,9 @@ impl PxiReceiveService {
     #[must_use]
     pub fn callback_ready_mask(
         &self,
-        system_work: &OsSystemWork,
         domain: GuestMemoryDomain,
     ) -> u32 {
-        system_work.pxi_callback_checker(pxi_system_work_endpoint(domain))
+        self.system_work.pxi_callback_checker(pxi_system_work_endpoint(domain))
     }
 
     /// Processa uma palavra da FIFO de recepção do endpoint indicado.
@@ -1087,6 +1085,7 @@ impl GuestMemorySession {
         PxiReceiveService {
             transport: Arc::clone(&self.pxi_transport),
             callbacks: Arc::clone(&self.pxi_receive_callbacks),
+            system_work: Arc::clone(&self.system_work),
         }
     }
 
@@ -1113,7 +1112,7 @@ impl GuestMemorySession {
         callback: Option<PxiReceiveCallback>,
     ) -> Result<(), PxiMessageError> {
         self.pxi_receive_service()
-            .set_callback(&self.system_work, domain, tag, callback)
+            .set_callback(domain, tag, callback)
     }
 
     /// Consulta se o endpoint possui callback registrado para a tag informada.
@@ -1123,14 +1122,14 @@ impl GuestMemorySession {
         tag: u8,
     ) -> Result<bool, PxiMessageError> {
         self.pxi_receive_service()
-            .is_callback_ready(&self.system_work, domain, tag)
+            .is_callback_ready(domain, tag)
     }
 
     /// Máscara de callbacks registrados para o endpoint selecionado.
     #[must_use]
     pub fn pxi_callback_ready_mask(&self, domain: GuestMemoryDomain) -> u32 {
         self.pxi_receive_service()
-            .callback_ready_mask(&self.system_work, domain)
+            .callback_ready_mask(domain)
     }
 
     /// Retira e trata uma mensagem da FIFO de recepção deste processador.
@@ -1931,6 +1930,50 @@ mod tests {
             session.read_u32_le(GuestMemoryDomain::Arm9, receive),
             Err(GuestMemoryError::PxiTransport(PxiTransportError::Empty)),
             "uma resposta de erro sem callback não deve gerar outro erro"
+        );
+    }
+
+    #[test]
+    fn pxi_services_keep_callbacks_and_system_work_isolated_between_sessions() {
+        let first = GuestMemorySession::new(32, 16);
+        let second = GuestMemorySession::new(32, 16);
+
+        first
+            .set_pxi_receive_callback(
+                GuestMemoryDomain::Arm9,
+                11,
+                Some(record_pxi_receive_callback),
+            )
+            .expect("registrar callback na primeira sessão");
+
+        assert_eq!(
+            first.pxi_is_callback_ready(GuestMemoryDomain::Arm9, 11),
+            Ok(true)
+        );
+        assert_eq!(
+            second.pxi_is_callback_ready(GuestMemoryDomain::Arm9, 11),
+            Ok(false),
+            "a tabela da primeira sessão não pode vazar para a segunda"
+        );
+        assert_eq!(
+            first.pxi_callback_ready_mask(GuestMemoryDomain::Arm9),
+            1 << 11
+        );
+        assert_eq!(
+            second.pxi_callback_ready_mask(GuestMemoryDomain::Arm9),
+            0,
+            "OSSystemWork também precisa pertencer à mesma sessão do serviço"
+        );
+
+        let first_service = first.pxi_receive_service();
+        let second_service = second.pxi_receive_service();
+        assert_eq!(
+            first_service.callback_ready_mask(GuestMemoryDomain::Arm9),
+            1 << 11
+        );
+        assert_eq!(
+            second_service.callback_ready_mask(GuestMemoryDomain::Arm9),
+            0
         );
     }
 
