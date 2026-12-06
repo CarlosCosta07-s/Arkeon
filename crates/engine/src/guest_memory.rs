@@ -1143,10 +1143,7 @@ impl GuestMemorySession {
     /// consultar callbacks PXI. A vinculação é local à thread e suporta escopos
     /// aninhados; ela não transforma a sessão em estado global do processo.
     #[must_use = "mantenha o guarda vivo enquanto o código C original puder chamar PXI"]
-    pub fn bind_pxi_c_api(
-        &self,
-        domain: GuestMemoryDomain,
-    ) -> crate::pxi_ffi::PxiApiBindingGuard {
+    pub fn bind_pxi_c_api(&self, domain: GuestMemoryDomain) -> crate::pxi_ffi::PxiApiBindingGuard {
         crate::pxi_ffi::bind_pxi_api(self.pxi_receive_service(), domain)
     }
 

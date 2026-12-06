@@ -43,10 +43,7 @@ pub struct PxiApiBindingGuard {
 /// O binding é empilhado e pode ser aninhado. Ao descartar o guarda, o binding
 /// anterior volta a ser o ativo. A sessão continua sendo proprietária do estado.
 #[must_use]
-pub fn bind_pxi_api(
-    service: PxiReceiveService,
-    domain: GuestMemoryDomain,
-) -> PxiApiBindingGuard {
+pub fn bind_pxi_api(service: PxiReceiveService, domain: GuestMemoryDomain) -> PxiApiBindingGuard {
     let id = NEXT_BINDING_ID.with(|next| {
         let id = next.get();
         next.set(id.checked_add(1).unwrap_or(1));
@@ -66,12 +63,7 @@ pub fn bind_pxi_api(
 }
 
 fn active_binding() -> Option<ActivePxiBinding> {
-    ACTIVE_BINDINGS.with(|bindings| {
-        bindings
-            .borrow()
-            .last()
-            .map(|(_, binding)| binding.clone())
-    })
+    ACTIVE_BINDINGS.with(|bindings| bindings.borrow().last().map(|(_, binding)| binding.clone()))
 }
 
 impl Drop for PxiApiBindingGuard {
@@ -150,7 +142,10 @@ mod tests {
 
         assert_eq!(pxi_is_callback_ready(13, 0), 1);
         assert_eq!(pxi_is_callback_ready(13, 1), 0);
-        assert_eq!(session.pxi_callback_ready_mask(GuestMemoryDomain::Arm9), 1 << 13);
+        assert_eq!(
+            session.pxi_callback_ready_mask(GuestMemoryDomain::Arm9),
+            1 << 13
+        );
 
         pxi_set_fifo_recv_callback(13, None);
 
@@ -168,8 +163,7 @@ mod tests {
         assert_eq!(pxi_is_callback_ready(7, 0), 1);
 
         {
-            let _inner_binding =
-                bind_pxi_api(inner.pxi_receive_service(), GuestMemoryDomain::Arm9);
+            let _inner_binding = bind_pxi_api(inner.pxi_receive_service(), GuestMemoryDomain::Arm9);
             assert_eq!(pxi_is_callback_ready(7, 0), 0);
             pxi_set_fifo_recv_callback(8, Some(receive_noop));
             assert_eq!(pxi_is_callback_ready(8, 0), 1);
@@ -177,8 +171,14 @@ mod tests {
 
         assert_eq!(pxi_is_callback_ready(7, 0), 1);
         assert_eq!(pxi_is_callback_ready(8, 0), 0);
-        assert_eq!(outer.pxi_callback_ready_mask(GuestMemoryDomain::Arm9), 1 << 7);
-        assert_eq!(inner.pxi_callback_ready_mask(GuestMemoryDomain::Arm9), 1 << 8);
+        assert_eq!(
+            outer.pxi_callback_ready_mask(GuestMemoryDomain::Arm9),
+            1 << 7
+        );
+        assert_eq!(
+            inner.pxi_callback_ready_mask(GuestMemoryDomain::Arm9),
+            1 << 8
+        );
     }
 
     #[test]
