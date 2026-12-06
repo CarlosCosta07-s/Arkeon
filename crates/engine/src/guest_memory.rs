@@ -13,8 +13,9 @@
 use arkeon_ds_services::{
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OsThreadHostRuntime, OsThreadSchedulerError,
     PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_RECV_FIFO_GUEST_ADDRESS,
-    PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer, PxiIpcSyncLink, PxiMessage, PxiProcessor,
-    PxiTransport, PxiTransportError,
+    PXI_SEND_FIFO_GUEST_ADDRESS, PXI_FIFO_DEPTH, PxiArm7StartupPeer, PxiCallbackTable,
+    PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
+    PxiReceiveCallback, PxiTransport, PxiTransportError,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -26,6 +27,13 @@ fn pxi_processor(domain: GuestMemoryDomain) -> PxiProcessor {
     match domain {
         GuestMemoryDomain::Arm9 => PxiProcessor::Arm9,
         GuestMemoryDomain::Arm7 => PxiProcessor::Arm7,
+    }
+}
+
+fn pxi_callback_index(domain: GuestMemoryDomain) -> usize {
+    match domain {
+        GuestMemoryDomain::Arm9 => 0,
+        GuestMemoryDomain::Arm7 => 1,
     }
 }
 
@@ -631,6 +639,7 @@ pub struct GuestMemorySession {
     arm7_memory: GuestMemoryMap<'static>,
     pxi_ipc_sync: PxiIpcSyncLink,
     pxi_transport: Mutex<PxiTransport>,
+    pxi_receive_callbacks: Mutex<[PxiCallbackTable; 2]>,
     mi_exmemcnt: MiExMemcntRegister,
     allocated_bytes: usize,
     maximum_total_bytes: usize,
@@ -651,6 +660,10 @@ impl GuestMemorySession {
             arm7_memory: GuestMemoryMap::new(),
             pxi_ipc_sync: PxiIpcSyncLink::new(),
             pxi_transport: Mutex::new(PxiTransport::default()),
+            pxi_receive_callbacks: Mutex::new([
+                PxiCallbackTable::default(),
+                PxiCallbackTable::default(),
+            ]),
             mi_exmemcnt: MiExMemcntRegister::default(),
             allocated_bytes: 0,
             maximum_total_bytes,
@@ -891,6 +904,145 @@ impl GuestMemorySession {
         runtime: &OsThreadHostRuntime,
     ) -> Result<(), OsThreadSchedulerError> {
         runtime.install_arm7_peer(PxiArm7StartupPeer::new(self.pxi_ipc_sync.clone()))
+    }
+
+    /// Registra ou remove o callback de recepção PXI deste endpoint.
+    ///
+    /// O estado é separado por processador, como a tabela estática do SDK.
+    /// Este método não publica ainda o bit em OSSystemWork.pxiHandleChecker.
+    pub fn set_pxi_receive_callback(
+        &self,
+        domain: GuestMemoryDomain,
+        tag: u8,
+        callback: Option<PxiReceiveCallback>,
+    ) -> Result<(), PxiMessageError> {
+        let index = pxi_callback_index(domain);
+        self.pxi_receive_callbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)[index]
+            .set(tag, callback)
+    }
+
+    /// Consulta se o endpoint possui callback registrado para a tag informada.
+    pub fn pxi_is_callback_ready(
+        &self,
+        domain: GuestMemoryDomain,
+        tag: u8,
+    ) -> Result<bool, PxiMessageError> {
+        let index = pxi_callback_index(domain);
+        self.pxi_receive_callbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)[index]
+            .is_ready(tag)
+    }
+
+    /// Máscara de callbacks registrados para o endpoint selecionado.
+    #[must_use]
+    pub fn pxi_callback_ready_mask(&self, domain: GuestMemoryDomain) -> u32 {
+        self.pxi_receive_callbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)[pxi_callback_index(domain)]
+            .ready_mask()
+    }
+
+    /// Retira e trata uma mensagem da FIFO de recepção deste processador.
+    ///
+    /// O callback é copiado da tabela e todos os locks são liberados antes de
+    /// executá-lo. A chamada deve ocorrer no ponto de serviço/IRQ apropriado;
+    /// uma escrita MMIO ou o latch IF não invoca callbacks automaticamente.
+    pub fn dispatch_one_pxi_message(
+        &self,
+        domain: GuestMemoryDomain,
+    ) -> Result<PxiDispatchOutcome, GuestMemoryError> {
+        let message = {
+            let mut transport = self
+                .pxi_transport
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match domain {
+                GuestMemoryDomain::Arm9 => transport.receive_for_arm9(),
+                GuestMemoryDomain::Arm7 => transport.receive_for_arm7(),
+            }
+            .map_err(GuestMemoryError::PxiTransport)?
+        };
+
+        if message.tag() == 0 {
+            return Ok(PxiDispatchOutcome::IgnoredReservedTag);
+        }
+
+        let callback = {
+            let callbacks = self
+                .pxi_receive_callbacks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            callbacks[pxi_callback_index(domain)]
+                .callback_for(message.tag())
+                .expect("tag obtida de uma palavra PXI válida")
+        };
+
+        if let Some(callback) = callback {
+            callback(message.tag(), message.data(), message.is_error());
+            return Ok(PxiDispatchOutcome::CallbackInvoked { tag: message.tag() });
+        }
+
+        if message.is_error() {
+            return Ok(PxiDispatchOutcome::IgnoredErrorWithoutCallback { tag: message.tag() });
+        }
+
+        let error_response = PxiMessage::new(message.tag(), message.data(), true)
+            .expect("tag e payload vieram de uma mensagem PXI de 32 bits");
+        {
+            let mut transport = self
+                .pxi_transport
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match domain {
+                GuestMemoryDomain::Arm9 => transport.send_from_arm9(error_response),
+                GuestMemoryDomain::Arm7 => transport.send_from_arm7(error_response),
+            }
+            .map_err(GuestMemoryError::PxiTransport)?;
+
+            // O runtime host atual representa o dispatcher ARM9. Uma resposta
+            // produzida pelo serviço ARM7 pode, portanto, solicitar IRQ 18 ao
+            // endpoint ARM9; o serviço ARM7 completo continua sendo uma etapa
+            // posterior.
+            if domain == GuestMemoryDomain::Arm7
+                && transport.receive_irq_requested_for(PxiProcessor::Arm9)
+            {
+                super::os_irq_ffi::raise_host_irq_request(arkeon_ds_services::IrqMask::new(
+                    super::os_irq_ffi::OS_IE_FIFO_RECV,
+                ));
+            }
+        }
+
+        Ok(PxiDispatchOutcome::ErrorResponseQueued { tag: message.tag() })
+    }
+
+    /// Drena até a profundidade física da FIFO, como o handler PXI do NitroSDK.
+    ///
+    /// O limite impede que um callback que alimente a própria fila monopolize
+    /// o ponto de interrupção. Se outra mensagem chegar depois do limite, seu
+    /// emissor deverá solicitar uma nova interrupção.
+    pub fn dispatch_pending_pxi_messages(
+        &self,
+        domain: GuestMemoryDomain,
+    ) -> Result<Vec<PxiDispatchOutcome>, GuestMemoryError> {
+        let mut outcomes = Vec::new();
+        outcomes
+            .try_reserve_exact(PXI_FIFO_DEPTH)
+            .map_err(|_| GuestMemoryError::AllocationFailed)?;
+
+        for _ in 0..PXI_FIFO_DEPTH {
+            match self.dispatch_one_pxi_message(domain) {
+                Ok(outcome) => outcomes.push(outcome),
+                Err(GuestMemoryError::PxiTransport(PxiTransportError::Empty)) => {
+                    break;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+
+        Ok(outcomes)
     }
 
     /// Acesso mutável ao mesmo backing MI_EXMEMCNT usado pelo despacho MMIO.
@@ -1403,6 +1555,156 @@ mod tests {
         assert_eq!(cleared_status & (0x4000 | 0x0002), 0);
         assert_ne!(cleared_status & 0x0001, 0);
         clear_host_irq_requests(pxi_irqs);
+    }
+
+    static PXI_CALLBACK_CALLS: std::sync::atomic::AtomicU32 =
+        std::sync::atomic::AtomicU32::new(0);
+    static PXI_CALLBACK_LAST_TAG: std::sync::atomic::AtomicU32 =
+        std::sync::atomic::AtomicU32::new(0);
+    static PXI_CALLBACK_LAST_DATA: std::sync::atomic::AtomicU32 =
+        std::sync::atomic::AtomicU32::new(0);
+    static PXI_CALLBACK_LAST_ERROR: std::sync::atomic::AtomicU32 =
+        std::sync::atomic::AtomicU32::new(0);
+
+    fn record_pxi_receive_callback(tag: u8, data: u32, error: bool) {
+        PXI_CALLBACK_CALLS.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        PXI_CALLBACK_LAST_TAG.store(u32::from(tag), std::sync::atomic::Ordering::Release);
+        PXI_CALLBACK_LAST_DATA.store(data, std::sync::atomic::Ordering::Release);
+        PXI_CALLBACK_LAST_ERROR.store(u32::from(error), std::sync::atomic::Ordering::Release);
+    }
+
+    #[test]
+    fn session_registers_endpoint_callbacks_and_drains_received_messages() {
+        use std::sync::atomic::Ordering;
+
+        let mut session = GuestMemorySession::new(32, 16);
+        let control = GuestAddress::new(PXI_IPCFIFOCNT_GUEST_ADDRESS);
+        let send = GuestAddress::new(PXI_SEND_FIFO_GUEST_ADDRESS);
+        clear_host_irq_requests(IrqMask::new(OS_IE_FIFO_RECV | OS_IE_FIFO_SEND));
+
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, control, 0xC408)
+            .expect("habilitar recepção ARM9");
+        session
+            .write_u16_le(GuestMemoryDomain::Arm7, control, 0xC408)
+            .expect("habilitar envio ARM7");
+
+        PXI_CALLBACK_CALLS.store(0, Ordering::Release);
+        PXI_CALLBACK_LAST_TAG.store(0, Ordering::Release);
+        PXI_CALLBACK_LAST_DATA.store(0, Ordering::Release);
+        PXI_CALLBACK_LAST_ERROR.store(0, Ordering::Release);
+
+        session
+            .set_pxi_receive_callback(
+                GuestMemoryDomain::Arm9,
+                7,
+                Some(record_pxi_receive_callback),
+            )
+            .expect("registrar callback da tag 7");
+        assert_eq!(
+            session.pxi_is_callback_ready(GuestMemoryDomain::Arm9, 7),
+            Ok(true)
+        );
+        assert_eq!(
+            session.pxi_is_callback_ready(GuestMemoryDomain::Arm7, 7),
+            Ok(false),
+            "as tabelas de recepção pertencem a endpoints distintos"
+        );
+        assert_eq!(
+            session.pxi_callback_ready_mask(GuestMemoryDomain::Arm9),
+            1 << 7
+        );
+        session
+            .set_pxi_receive_callback(GuestMemoryDomain::Arm9, 7, None)
+            .expect("remover callback");
+        assert_eq!(
+            session.pxi_is_callback_ready(GuestMemoryDomain::Arm9, 7),
+            Ok(false)
+        );
+        session
+            .set_pxi_receive_callback(
+                GuestMemoryDomain::Arm9,
+                7,
+                Some(record_pxi_receive_callback),
+            )
+            .expect("registrar callback novamente");
+
+        for message in [
+            PxiMessage::new(7, 0x0123_4567, false).unwrap(),
+            PxiMessage::new(0, 0x11, false).unwrap(),
+            PxiMessage::new(9, 0x22, true).unwrap(),
+        ] {
+            session
+                .write_u32_le(GuestMemoryDomain::Arm7, send, message.encode())
+                .expect("ARM7 envia uma mensagem para ARM9");
+        }
+
+        let outcomes = session
+            .dispatch_pending_pxi_messages(GuestMemoryDomain::Arm9)
+            .expect("drenar a fila no ponto de serviço PXI");
+        assert_eq!(
+            outcomes,
+            [
+                PxiDispatchOutcome::CallbackInvoked { tag: 7 },
+                PxiDispatchOutcome::IgnoredReservedTag,
+                PxiDispatchOutcome::IgnoredErrorWithoutCallback { tag: 9 },
+            ]
+        );
+        assert_eq!(PXI_CALLBACK_CALLS.load(Ordering::Acquire), 1);
+        assert_eq!(PXI_CALLBACK_LAST_TAG.load(Ordering::Acquire), 7);
+        assert_eq!(PXI_CALLBACK_LAST_DATA.load(Ordering::Acquire), 0x0123_4567);
+        assert_eq!(PXI_CALLBACK_LAST_ERROR.load(Ordering::Acquire), 0);
+        assert_eq!(
+            session.dispatch_one_pxi_message(GuestMemoryDomain::Arm9),
+            Err(GuestMemoryError::PxiTransport(PxiTransportError::Empty))
+        );
+        clear_host_irq_requests(IrqMask::new(OS_IE_FIFO_RECV | OS_IE_FIFO_SEND));
+    }
+
+    #[test]
+    fn session_pxi_dispatch_returns_unhandled_requests_with_error_bit() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let control = GuestAddress::new(PXI_IPCFIFOCNT_GUEST_ADDRESS);
+        let send = GuestAddress::new(PXI_SEND_FIFO_GUEST_ADDRESS);
+        let receive = GuestAddress::new(PXI_RECV_FIFO_GUEST_ADDRESS);
+
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, control, 0xC408)
+            .expect("habilitar recepção ARM9");
+        session
+            .write_u16_le(GuestMemoryDomain::Arm7, control, 0xC408)
+            .expect("habilitar recepção ARM7");
+
+        let request = PxiMessage::new(5, 0x02AB_CDEF, false).unwrap();
+        session
+            .write_u32_le(GuestMemoryDomain::Arm7, send, request.encode())
+            .expect("ARM7 envia uma requisição sem callback");
+        assert_eq!(
+            session.dispatch_one_pxi_message(GuestMemoryDomain::Arm9),
+            Ok(PxiDispatchOutcome::ErrorResponseQueued { tag: 5 })
+        );
+        let response = PxiMessage::decode(
+            session
+                .read_u32_le(GuestMemoryDomain::Arm7, receive)
+                .expect("ARM7 consome resposta"),
+        );
+        assert_eq!(response.tag(), request.tag());
+        assert_eq!(response.data(), request.data());
+        assert!(response.is_error());
+
+        let error_response = PxiMessage::new(6, 0x33, true).unwrap();
+        session
+            .write_u32_le(GuestMemoryDomain::Arm7, send, error_response.encode())
+            .expect("ARM7 envia resposta já marcada como erro");
+        assert_eq!(
+            session.dispatch_one_pxi_message(GuestMemoryDomain::Arm9),
+            Ok(PxiDispatchOutcome::IgnoredErrorWithoutCallback { tag: 6 })
+        );
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, receive),
+            Err(GuestMemoryError::PxiTransport(PxiTransportError::Empty)),
+            "uma resposta de erro sem callback não deve gerar outro erro"
+        );
     }
 
     #[test]
