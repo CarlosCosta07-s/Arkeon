@@ -607,7 +607,7 @@ mod tests {
 
         assert_eq!(
             rtc.process_command(0x7F, &system_work),
-            RTC_PXI_RESULT_INVALID_COMMAND
+            super::RTC_PXI_RESULT_INVALID_COMMAND
         );
         assert!(!system_work.read_rtc_register_bytes(8, &mut [0_u8; 1]));
         assert!(!system_work.write_rtc_register_bytes(7, &[1, 2]));
