@@ -516,9 +516,7 @@ mod tests {
 
     #[test]
     fn restore_interrupts_restores_only_the_cpsr_irq_bit_and_services_arm7() {
-        use arkeon_ds_services::{
-            OsThreadHostRuntime, PxiArm7StartupPeer, PxiIpcSyncLink,
-        };
+        use arkeon_ds_services::{OsThreadHostRuntime, PxiArm7StartupPeer, PxiIpcSyncLink};
 
         let runtime = OsThreadHostRuntime::new().unwrap();
         let (launcher, _) = runtime.system_threads().unwrap();
