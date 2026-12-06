@@ -335,7 +335,7 @@ impl OsLockWord {
 
 fn guest_access_is_valid(offset: usize, length: usize) -> bool {
     matches!(length, 1 | 2 | 4)
-        && offset % length == 0
+        && offset.is_multiple_of(length)
         && offset.checked_add(length).is_some_and(|end| end <= 8)
 }
 
