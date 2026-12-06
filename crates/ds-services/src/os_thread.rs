@@ -13,8 +13,8 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::thread::{self, JoinHandle};
 use crate::pxi::PxiHandshakePeer;
+use std::thread::{self, JoinHandle};
 
 /// Identidade monotônica de uma thread do jogo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1279,8 +1279,7 @@ impl OsThreadHostRuntime {
     /// Nitro; Some(false) indica que não há peer instalado; Some(true) confirma
     /// que um passo foi entregue. A posse do run-token é validada antes de tocar
     /// o peer.
-    pub fn service_bound_arm7_peer_step(
-    ) -> Result<Option<bool>, OsThreadSchedulerError> {
+    pub fn service_bound_arm7_peer_step() -> Result<Option<bool>, OsThreadSchedulerError> {
         let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
         let Some(binding) = binding else {
             return Ok(None);
