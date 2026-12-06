@@ -171,10 +171,16 @@ impl Display for OsInitLockHardwareError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unsupported(operation) => {
-                write!(formatter, "operação de hardware OS_InitLock não suportada: {operation:?}")
+                write!(
+                    formatter,
+                    "operação de hardware OS_InitLock não suportada: {operation:?}"
+                )
             }
             Self::Failed(operation) => {
-                write!(formatter, "falha na operação de hardware OS_InitLock: {operation:?}")
+                write!(
+                    formatter,
+                    "falha na operação de hardware OS_InitLock: {operation:?}"
+                )
             }
         }
     }
@@ -604,8 +610,8 @@ mod tests {
     use super::{
         HW_INIT_LOCK_BUFFER_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_SHARED_LOCK_BUFFER_ADDRESS,
         HW_SHARED_LOCK_BUFFER_END, OS_SYSTEM_WORK_SIZE, OsArm7LockInit, OsArm9LockInit,
-        OsInitLockError, OsInitLockHardware, OsInitLockHardwareError,
-        OsInitLockHardwareOperation, OsInitLockProgress, OsPxiEndpoint, OsSystemWork,
+        OsInitLockError, OsInitLockHardware, OsInitLockHardwareError, OsInitLockHardwareOperation,
+        OsInitLockProgress, OsPxiEndpoint, OsSystemWork,
     };
     use crate::os_lock::{OS_MAINP_LOCK_ID_START, OS_MAINP_SYSTEM_LOCK_ID, OS_SUBP_LOCK_ID_START};
 
@@ -774,7 +780,8 @@ mod tests {
     }
 
     #[test]
-    fn failed_cartridge_transfer_keeps_temporary_lock_and_resumes_without_repeating_card_transfer() {
+    fn failed_cartridge_transfer_keeps_temporary_lock_and_resumes_without_repeating_card_transfer()
+    {
         let system_work = OsSystemWork::new();
         let mut arm9 = OsArm9LockInit::new();
         let mut hardware = LockHardwareFixture {
