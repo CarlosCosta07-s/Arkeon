@@ -6,7 +6,8 @@
 
 - Repositório: https://github.com/pret/pokeplatinum
 - Revisão fixada pelo Arkeon: `79f40c44924565dc1e88a498db9728f633dabe01`
-- Arquivos inspecionados: `src/sound_system.c`, `src/sound_playback.c`, `src/sound_chatot.c`, `src/nintendo_wfc/voice_chat.c` e `include/sound_system.h`.
+- Arquivos inspecionados inicialmente: `src/sound_system.c`, `src/sound_playback.c`, `src/sound_chatot.c`, `src/nintendo_wfc/voice_chat.c` e `include/sound_system.h`.
+- Auditoria complementar em 06/12/2026: `src/sound.c`, localizada por busca de símbolos `NNS_Snd` na revisão fixada.
 - Esta é uma varredura dos callsites nesses arquivos centrais, não uma busca exaustiva de todos os símbolos de áudio da árvore.
 
 O código upstream permanece sujeito aos créditos e limites de `docs/UPSTREAM_ATTRIBUTION.md`. Este documento registra nomes e contratos observados; não copia implementação.
@@ -105,3 +106,29 @@ A auditoria confirmou os callsites `NNS_SndInit`, `NNS_SndHeapCreate`, `NNS_SndA
 **Esses callsites ainda não estão ligados ao runtime Arkeon.** O `crates/pokeplatinum/build.rs` compila probes de layout/save e não compila `src/sound_system.c` nem `src/sound_playback.c`. O `crates/pokeplatinum/shims/nnsys.h` declara expressamente que seus layouts são placeholders de parse e não definições NitroSystem ABI; portanto, não pode ser usado como contrato para exportar símbolos NNS de runtime. `PlatinumAudioService` e `AudioEngineOutputSession` são interfaces host, não implementações dos pontos de entrada C/NNS chamados pelo jogo.
 
 A ligação real depende de: (1) headers Nitro/NNS autênticos e revisados para cada assinatura/layout; (2) inclusão controlada das unidades C reais do Platinum no build nativo, ou migração funcional equivalente para Rust; (3) implementação de ABI/dispatcher sem stubs falsos; (4) mapeamento de heap, archive, SEQ/BANK/WAVEARC e handles; (5) testes que invoquem os próprios callsites e demonstrem start/stop/track control em uma execução local com dados do usuário. Até esses critérios passarem, o estado permanece **inventariado, não integrado**.
+
+
+## 9. Auditoria complementar do controlador de cenas Platinum (06/12/2026)
+
+A busca por `NNS_Snd` na revisão fixada de `pret/pokeplatinum` também localizou `src/sound.c`, que não estava na lista inicial de arquivos inspecionados. A leitura desse arquivo amplia o inventário: não basta ligar start/stop de sequência; o próprio jogo possui um controlador de cenas e políticas de canal que coordenam BGM, SFX, fanfarra, WaveOut e transições.
+
+Comportamentos observados em `src/sound.c`:
+
+- `Sound_SetSceneAndPlayBGM` escolhe fluxos diferentes para campo, batalha, Contest, título, encerramento e cenas/subcenas especiais. A mudança de cena pode ser ignorada quando a cena já está ativa.
+- A troca de BGM de campo consulta a sequência atual e a próxima, altera estado de banco/heap, interrompe sons anteriores e preserva a distinção entre BGM de campo e outros players.
+- `Sound_ConfigureBGMChannelsAndReverb` aplica configurações por contexto. As máscaras observadas incluem `0x07FF` (canais normais) e `0x7FFF` (canais extras); esses valores devem ser validados contra os headers/driver Nitro fixados antes de serem tratados como contrato final do host.
+- O jogo controla pausa, volume inicial e rampas de volume por handle; consulta parâmetros de sequência, banco associado, número da sequência e tick atual.
+- O jogo usa WaveOut de forma independente de SSEQ: aloca/libera canais, inicia/paralisa playback, consulta estado e altera pan, velocidade e volume.
+- Existem caminhos para reprodução invertida de WaveArc, leitura de dados do archive, captura/reverb/efeitos, pitch e tempo por trilha, flag mono e volume master.
+
+Essa descoberta muda a ordem prática da integração: depois de ABI/heap/archive/handles, o primeiro fluxo ponta a ponta precisa preservar a orquestração de cenas do jogo, e não apenas chamar `start_sequence` diretamente. O dispatcher deverá receber os comandos na ordem em que os callsites os emitem e aplicar controles às vozes já ativas e às notas futuras.
+
+## 10. Revisão atual da referência Eidos para áudio (06/12/2026)
+
+- Repositório: `Project-Holon/eidos`, branch `main`.
+- HEAD consultado: `5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45` (2026-12-06 10:09:05 UTC).
+- Documento consultado: `docs/audio.md`.
+
+A documentação atual continua separando explicitamente o engine de áudio host do driver ARM7 chamado pelo código do jogo. O engine de host não substitui o contrato do driver: os callsites do jogo precisam de um caminho próprio de serviço, estado de players/trilhas, comandos, canais físicos e integração com a saída. A referência descreve SDAT/INFO/FAT/FILE, SBNK/SWAR/SWAV, interpretação SSEQ por trilha, mixer PCM/PSG em 16 canais e renderização em blocos com estado persistente por voz. O Arkeon deve reproduzir os comportamentos que forem confirmados para Platinum, mas com código e testes próprios; diferenças ou aproximações observadas no Eidos não devem ser copiadas automaticamente sem validação no SDK/dados de Platinum.
+
+**Próximo incremento de código:** construir a fronteira ABI/dispatcher para os callsites reais de inicialização e ciclo de vida (`NNS_SndInit`, heap, archive, handles e `NNS_SndMain`), começando pelos protótipos Nitro/NNS verificados. Em seguida, ligar o primeiro caminho de sequência e a orquestração de cenas. WaveOut, captura MIC, reverb e streaming permanecem subsistemas separados; não devem ser simulados como SSEQ.
