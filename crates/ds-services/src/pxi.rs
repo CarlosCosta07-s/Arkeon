@@ -301,10 +301,7 @@ impl PxiCallbackTable {
     }
 
     /// Returns a copied callback entry so callers can release locks before invocation.
-    pub fn callback_entry_for(
-        &self,
-        tag: u8,
-    ) -> Result<Option<PxiCallbackEntry>, PxiMessageError> {
+    pub fn callback_entry_for(&self, tag: u8) -> Result<Option<PxiCallbackEntry>, PxiMessageError> {
         if tag >= PXI_MAX_FIFO_TAGS {
             return Err(PxiMessageError::InvalidTag(tag));
         }
@@ -319,7 +316,9 @@ impl PxiCallbackTable {
 fn invoke_pxi_callback(callback: PxiCallbackEntry, tag: u8, data: u32, error: bool) {
     match callback {
         PxiCallbackEntry::Rust(callback) => callback(tag, data, error),
-        PxiCallbackEntry::C(callback) => callback(core::ffi::c_int::from(tag), data, if error { 1 } else { 0 }),
+        PxiCallbackEntry::C(callback) => {
+            callback(core::ffi::c_int::from(tag), data, if error { 1 } else { 0 })
+        }
     }
 }
 
@@ -1006,9 +1005,18 @@ mod tests {
             transport.dispatch_one_for_arm9(&callbacks),
             Ok(PxiDispatchOutcome::CallbackInvoked { tag: 21 })
         );
-        assert_eq!(C_CALLBACK_TAG.load(std::sync::atomic::Ordering::Acquire), 21);
-        assert_eq!(C_CALLBACK_DATA.load(std::sync::atomic::Ordering::Acquire), 0x0234_5678);
-        assert_eq!(C_CALLBACK_ERROR.load(std::sync::atomic::Ordering::Acquire), 1);
+        assert_eq!(
+            C_CALLBACK_TAG.load(std::sync::atomic::Ordering::Acquire),
+            21
+        );
+        assert_eq!(
+            C_CALLBACK_DATA.load(std::sync::atomic::Ordering::Acquire),
+            0x0234_5678
+        );
+        assert_eq!(
+            C_CALLBACK_ERROR.load(std::sync::atomic::Ordering::Acquire),
+            1
+        );
     }
 
     #[test]
