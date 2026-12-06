@@ -207,7 +207,7 @@ pub type PxiCReceiveCallback =
     extern "C" fn(tag: core::ffi::c_int, data: u32, error: core::ffi::c_int);
 
 /// One callback entry, preserving its native Rust or Nitro C calling convention.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub enum PxiCallbackEntry {
     Rust(PxiReceiveCallback),
     C(PxiCReceiveCallback),
@@ -962,6 +962,38 @@ mod tests {
     };
 
     fn pxi_test_callback(_tag: u8, _data: u32, _error: bool) {}
+
+    static C_CALLBACK_TAG: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+    static C_CALLBACK_DATA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    static C_CALLBACK_ERROR: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+    extern "C" fn pxi_test_c_callback(tag: core::ffi::c_int, data: u32, error: core::ffi::c_int) {
+        C_CALLBACK_TAG.store(tag, std::sync::atomic::Ordering::Release);
+        C_CALLBACK_DATA.store(data, std::sync::atomic::Ordering::Release);
+        C_CALLBACK_ERROR.store(error, std::sync::atomic::Ordering::Release);
+    }
+
+    #[test]
+    fn receive_dispatch_preserves_the_nitro_c_callback_abi() {
+        let mut transport = PxiTransport::default();
+        let mut callbacks = PxiCallbackTable::default();
+        let message = PxiMessage::new(21, 0x0234_5678, true).unwrap();
+        transport.initialize();
+        callbacks.set_c(21, Some(pxi_test_c_callback)).unwrap();
+        transport.send_from_arm7(message).unwrap();
+
+        C_CALLBACK_TAG.store(-1, std::sync::atomic::Ordering::Release);
+        C_CALLBACK_DATA.store(0, std::sync::atomic::Ordering::Release);
+        C_CALLBACK_ERROR.store(-1, std::sync::atomic::Ordering::Release);
+
+        assert_eq!(
+            transport.dispatch_one_for_arm9(&callbacks),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 21 })
+        );
+        assert_eq!(C_CALLBACK_TAG.load(std::sync::atomic::Ordering::Acquire), 21);
+        assert_eq!(C_CALLBACK_DATA.load(std::sync::atomic::Ordering::Acquire), 0x0234_5678);
+        assert_eq!(C_CALLBACK_ERROR.load(std::sync::atomic::Ordering::Acquire), 1);
+    }
 
     #[test]
     fn callback_table_tracks_the_sdk_ready_mask_and_removal() {
