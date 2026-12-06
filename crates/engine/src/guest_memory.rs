@@ -51,11 +51,17 @@ fn pxi_system_work_endpoint(domain: GuestMemoryDomain) -> OsPxiEndpoint {
 /// Ele compartilha somente o transporte FIFO e as tabelas de callbacks. Isso
 /// permite ao GameRuntime manter o serviço vivo no ponto IRQ18 sem ponteiros
 /// crus ou dependência do tempo de vida da struct GuestMemorySession.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct PxiReceiveService {
     transport: Arc<Mutex<PxiTransport>>,
     callbacks: Arc<Mutex<[PxiCallbackTable; 2]>>,
     system_work: Arc<OsSystemWork>,
+}
+
+impl fmt::Debug for PxiReceiveService {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("PxiReceiveService").finish_non_exhaustive()
+    }
 }
 
 impl PxiReceiveService {
