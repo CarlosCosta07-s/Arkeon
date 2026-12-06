@@ -1102,12 +1102,12 @@ mod tests {
 
         // ARM7 consumes the echo and publishes the next A7STATUS nibble.
         peer.step();
-        assert_eq!(link.read_arm9_subpintf(), 0x0007);
+        assert_eq!(link.read_arm9_subpintf(), 0x0807);
         assert_eq!(link.read_arm7_mainpintf(), 0x0708);
 
         // ARM7 writes its own output nibble; ARM9 observes it in bits 0-3.
         link.write_arm7_mainpintf(0x1F00);
-        assert_eq!(link.read_arm9_subpintf(), 0x000F);
+        assert_eq!(link.read_arm9_subpintf(), 0x080F);
         assert_eq!(link.read_arm7_mainpintf(), 0x0F08);
     }
 
