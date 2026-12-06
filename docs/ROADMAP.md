@@ -312,3 +312,20 @@ A CI 2075 passou integralmente: [GitHub Actions run 2075](https://github.com/Car
 - A fixture C chama a implementação Rust e valida configuração anterior a `OS_InitArena`, limites, alocação low/high, arredondamento de alinhamento, reposicionamento/recuo dos limites, rejeição de espaço insuficiente e reset controlado.
 
 A implementação cobre somente os IDs ARM9 Main (0) e MainEx (2). O tamanho do backing Main ainda deve vir do layout de memória específico de Platinum e ser configurado pelo launcher. Isso não equivale ao `OS_InitArena` completo de nove arenas nem à integração dentro de `OS_Init`.
+
+
+
+### Integração Nitro PXI de Platinum (06/12/2026)
+
+Auditoria do contrato e mapa de inserção registrados em [docs/PXI_NITRO_INTEGRATION.md](PXI_NITRO_INTEGRATION.md). A referência Eidos foi revisada em `docs/boot.md` e `docs/runtime.md`; os contratos de PXI foram conferidos no NitroSDK fixado em `subprojects/NitroSDK.wrap`, e os callsites foram conferidos em `src/system.c` e `src/main.c` da revisão Platinum autorizada.
+
+- [x] Documentar os protótipos/status e o protocolo de `PXI_InitFifo`, callbacks, readiness, envio e handler de recepção a partir do NitroSDK fixado.
+- [x] Mapear o backing compartilhado `OSSystemWork.pxiHandleChecker[0..1]` e os endereços guest `0x027FFF88`/ `0x027FFF8C`.
+- [x] Definir as fronteiras de inserção: ABI C/Rust, register file IPC, dispatcher IRQ, peer ARM7 e ciclo de vida da sessão.
+- [ ] Criar binding de sessão PXI por instância guest e exportar ABI C para `PXI_SetFifoRecvCallback` e `PXI_IsCallbackReady`.
+- [ ] Ligar `IPCSYNC`, `IPCFIFOCNT`, `IPCFIFOSEND` e `IPCFIFORECV` ao register file guest.
+- [ ] Ligar envio, drenagem da FIFO e callbacks ao dispatcher `OS_IE_FIFO_RECV`, respeitando IE/IME e sem callbacks sob lock.
+- [ ] Implementar responders ARM7 somente para tags/protocolos confirmados no caminho de Platinum.
+- [ ] Executar testes C/Rust e headless que provem a integração PXI dentro da ordem original de `InitSystem`/ `NitroMain`.
+
+A documentação e o mapa de integração não significam que PXI esteja completo. O transporte, handshake e checker compartilhado existentes ainda são primitivas de serviço; ABI Nitro, registradores, IRQ FIFO e peer ARM7 permanecem pendentes.
