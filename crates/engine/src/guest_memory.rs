@@ -51,6 +51,53 @@ fn pxi_system_work_endpoint(domain: GuestMemoryDomain) -> OsPxiEndpoint {
     }
 }
 
+/// Handle clonável do dispositivo de entrada de uma sessão guest.
+///
+/// O estado e a calibração ficam na GuestMemorySession; o GameRuntime recebe
+/// apenas este handle compartilhado para publicar os sinais no limite de frame.
+#[derive(Clone, Debug)]
+pub struct DsInputService {
+    device: Arc<Mutex<DsInputDevice>>,
+}
+
+impl DsInputService {
+    /// Atualiza o estado host pendente; ele será visível na próxima publicação.
+    pub fn set_state(&self, state: DsInputState) -> Result<(), DsInputError> {
+        self.device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_state(state)
+    }
+
+    /// Atualiza a calibração usada pelas próximas amostras do stylus.
+    pub fn set_calibration(
+        &self,
+        calibration: DsTouchCalibration,
+    ) -> Result<(), DsInputError> {
+        self.device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_calibration(calibration)
+    }
+
+    /// Publica a entrada com o número de frame do GameRuntime.
+    pub fn publish_frame(&self, frame_number: u64) -> DsInputSnapshot {
+        self.device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .publish_frame_at(frame_number)
+    }
+
+    /// Snapshot dos sinais atualmente visíveis para o jogo.
+    #[must_use]
+    pub fn snapshot(&self) -> DsInputSnapshot {
+        self.device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .snapshot()
+    }
+}
+
 /// Handle clonável do serviço PXI pertencente a uma sessão guest.
 ///
 /// Ele compartilha somente o transporte FIFO e as tabelas de callbacks. Isso
@@ -1275,10 +1322,7 @@ impl GuestMemorySession {
     /// Substitui a entrada física pendente fornecida pelo adaptador host.
     /// Os sinais só aparecem nos registradores DS ao publicar um novo frame.
     pub fn set_input_state(&self, state: DsInputState) -> Result<(), DsInputError> {
-        self.input_device
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .set_state(state)
+        self.ds_input_service().set_state(state)
     }
 
     /// Substitui a calibração ADC do stylus para as próximas amostras.
@@ -1286,10 +1330,7 @@ impl GuestMemorySession {
         &self,
         calibration: DsTouchCalibration,
     ) -> Result<(), DsInputError> {
-        self.input_device
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .set_calibration(calibration)
+        self.ds_input_service().set_calibration(calibration)
     }
 
     /// Publica KEYINPUT e os buffers ARM7 X/Y/touch de um novo frame.
@@ -1300,13 +1341,23 @@ impl GuestMemorySession {
             .publish_frame()
     }
 
+    /// Publica usando o contador de frames compartilhado pelo GameRuntime.
+    pub fn publish_input_frame_at(&self, frame_number: u64) -> DsInputSnapshot {
+        self.ds_input_service().publish_frame(frame_number)
+    }
+
+    /// Cria um handle clonável do dispositivo de entrada desta sessão.
+    #[must_use]
+    pub fn ds_input_service(&self) -> DsInputService {
+        DsInputService {
+            device: Arc::clone(&self.input_device),
+        }
+    }
+
     /// Retorna os sinais de entrada atualmente visíveis para o jogo.
     #[must_use]
     pub fn input_snapshot(&self) -> DsInputSnapshot {
-        self.input_device
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .snapshot()
+        self.ds_input_service().snapshot()
     }
 
     /// Devolve o backing OSSystemWork compartilhado por ARM9 e ARM7.

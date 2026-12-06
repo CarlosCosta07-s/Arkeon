@@ -76,7 +76,7 @@ use arkeon_ds_services::{
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
 use crate::frame_clock::FrameClock;
-use crate::guest_memory::{GuestMemoryDomain, PxiReceiveService};
+use crate::guest_memory::{DsInputService, GuestMemoryDomain, PxiReceiveService};
 use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
 use crate::timer3::{Timer3Clock, Timer3ClockError};
 
@@ -230,6 +230,7 @@ pub struct GameRuntime {
     alarm_queue: AlarmQueue,
     irq_wait_queue: IrqWaitQueue,
     pxi_receive_service: Mutex<Option<PxiReceiveService>>,
+    ds_input_service: Mutex<Option<DsInputService>>,
     pxi_irq_service_errors: AtomicU64,
     platinum_audio_service: PlatinumAudioService,
     host_rtc_clock: Option<HostRtcClock>,
@@ -254,6 +255,7 @@ impl GameRuntime {
             alarm_queue: AlarmQueue::new(),
             irq_wait_queue: IrqWaitQueue::new(),
             pxi_receive_service: Mutex::new(None),
+            ds_input_service: Mutex::new(None),
             pxi_irq_service_errors: AtomicU64::new(0),
             platinum_audio_service: PlatinumAudioService::new(),
             host_rtc_clock: None,
@@ -523,6 +525,7 @@ impl GameRuntime {
             clock.frame()
         };
 
+        self.publish_ds_input_frame(frame);
         commit(frame);
         render(frame);
 
@@ -550,8 +553,9 @@ impl GameRuntime {
 
         let next_frame = self.lock_frame_clock().frame().saturating_add(1);
 
-        // O VBlank confirma a imagem e levanta IF enquanto o host ainda está
-        // no halt hook. O OS só toma a interrupção depois do retorno do hook.
+        // Publica a entrada compartilhada antes de confirmar o frame e levantar
+        // IF. O dispatcher só entrega a interrupção depois do retorno do halt hook.
+        self.publish_ds_input_frame(next_frame);
         commit(next_frame);
         os_irq_ffi::raise_host_irq_request(mask);
 
@@ -562,6 +566,39 @@ impl GameRuntime {
         };
         render(frame);
         Ok(frame)
+    }
+
+    /// Instala o dispositivo de entrada compartilhado com GuestMemorySession.
+    ///
+    /// O mesmo estado é publicado antes da lógica no FrameDriver e antes do
+    /// VBlank no frame pump do boot real. O retorno preserva o handle anterior.
+    pub fn install_ds_input_service(
+        &self,
+        service: DsInputService,
+    ) -> Option<DsInputService> {
+        self.ds_input_service
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(service)
+    }
+
+    /// Remove o dispositivo de entrada host desta sessão.
+    pub fn remove_ds_input_service(&self) -> Option<DsInputService> {
+        self.ds_input_service
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// Publica a entrada física usando o identificador do FrameClock.
+    ///
+    /// Retorna None quando a sessão ainda não possui um dispositivo de entrada.
+    pub fn publish_ds_input_frame(&self, frame_number: u64) -> Option<arkeon_ds_services::DsInputSnapshot> {
+        self.ds_input_service
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|service| service.publish_frame(frame_number))
     }
 
     /// Instala o serviço PXI ARM9 usado quando IRQ 18 chega sem handler Nitro C.
@@ -1602,4 +1639,41 @@ mod host_rtc_runtime_tests {
         );
         assert!(runtime.host_rtc_clock().is_none());
     }
+
+    #[test]
+    fn prepared_vblank_publishes_session_input_before_commit_and_irq() {
+        use arkeon_ds_services::{DS_KEY_B, DsInputState};
+        use crate::guest_memory::GuestMemorySession;
+
+        os_irq_ffi::OS_ResetRequestIrqMask(1);
+        let runtime = GameRuntime::new();
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        session
+            .set_input_state(DsInputState {
+                buttons: DS_KEY_B,
+                ..DsInputState::released()
+            })
+            .expect("configurar entrada host");
+        assert!(
+            runtime
+                .install_ds_input_service(session.ds_input_service())
+                .is_none()
+        );
+
+        let frame = runtime
+            .prepare_vblank_after_render(
+                IrqMask::new(1),
+                |number| {
+                    assert_eq!(number, 1);
+                    assert_eq!(session.input_snapshot().frame_number, number);
+                    assert_eq!(session.input_snapshot().keyinput, 0x03FD);
+                },
+                |_| {},
+            )
+            .expect("preparar VBlank");
+        assert_eq!(frame, 1);
+        assert_eq!(session.input_snapshot().frame_number, 1);
+        os_irq_ffi::OS_ResetRequestIrqMask(1);
+    }
+
 }

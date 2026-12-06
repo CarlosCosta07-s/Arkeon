@@ -106,3 +106,8 @@ A revisão atual do Eidos (`f24aabffc38dd254894c0b0685ad17bbb1b7d467`) distingue
 `GameRuntime::signal_vblank_after_render` oferece a ordem específica do halt hook: avançar frame/tick, confirmar o estado VBlank, renderizar e só depois sinalizar/despachar IRQ. `FrameDriver` continua sendo um driver síncrono para fluxos controlados pelo host/headless.
 
 O pump também consulta `poll_host_timer3_irq` em cada ciclo. Se um overflow acordar uma thread de jogo, o Idle entrega o token imediatamente e guarda o prazo de VBlank não concluído para a retomada. Isso não substitui um timer físico, não oferece polling sub-frame e ainda depende da inicialização de Timer 3 pelo jogo.
+
+
+## Publicação de entrada
+
+Quando uma `GuestMemorySession` é instalada pelo seu `ds_input_service()` no `GameRuntime`, os frames controlados pelo host publicam os sinais de entrada com o mesmo identificador do `FrameClock`. O `FrameDriver` faz isso antes da lógica do frame; o caminho de halt/idle usa `prepare_vblank_after_render` para publicar antes de levantar IF. Assim, os buffers que a lógica lê pertencem ao mesmo frame que será confirmado em VBlank. O adaptador de plataforma continua responsável por atualizar o estado host pendente entre frames.

@@ -288,3 +288,21 @@ O NitroSDK separa KEYINPUT (0x04000130, bits A–L active-low) do espelho que o 
 ### Limites
 
 A entrada host já pode ser injetada e lida pelo modelo GuestMemorySession, mas o adaptador SDL/teclado/gamepad ainda não está conectado. publish_input_frame é explícito e ainda não foi ligado ao scheduler de frames do jogo; também não equivale à execução da rotina real ARM7 de amostragem. O próximo passo é propagar a entrada do adaptador e chamar a publicação uma vez por frame, antes de entregar VBlank; depois disso, o responder PXI do Touch Panel (tag 6) poderá usar a mesma origem.
+
+
+## 15. Publicação de entrada no limite de frame (06/12/2026)
+
+### Sincronização
+
+A referência Eidos `sdk/input.c` executa `bw_input_frame` uma vez por frame antes da interrupção VBlank: aplica as entradas devidas, publica KEYINPUT e deixa o ARM7 atualizar XY e a amostragem automática de toque. O Arkeon preserva essa ordem usando o contador único de `GameRuntime::FrameClock`.
+
+### Implementação
+
+- `GuestMemorySession::ds_input_service` cria um handle clonável para o mesmo dispositivo que atende as leituras guest; ele pode ser instalado no `GameRuntime` sem copiar a memória nem criar estado global.
+- `GameRuntime::publish_ds_input_frame(frame_number)` publica com o número de frame fornecido pelo FrameClock. O mesmo número é idempotente, evitando publicação dupla quando um fluxo controlado chama a publicação antes da lógica e outro hook chega ao VBlank depois.
+- O `FrameDriver` publica antes de `FrameCallbacks::step`, de modo que a lógica do frame já leia KEYINPUT/buffers atualizados.
+- `signal_vblank_after_render` publica depois de avançar o contador e antes do commit/render/entrega de IRQ. `prepare_vblank_after_render` publica o próximo frame antes de confirmar o commit e levantar IF no halt hook do boot real.
+
+### Limites
+
+A conexão entre o dispositivo por sessão e o contador de frame está pronta, mas a plataforma ainda precisa alimentar `GuestMemorySession::set_input_state` com teclado/gamepad/mouse. Não há ainda mapeamento SDL, composição de múltiplas fontes, script temporal nem o responder Touch Panel PXI tag 6. A publicação dos buffers não representa por si só amostragem automática via PXI.

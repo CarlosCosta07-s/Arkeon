@@ -162,6 +162,8 @@ impl FrameDriver {
             .checked_add(1)
             .ok_or(FrameDriverError::FrameCounterExhausted)?;
 
+        let _ = runtime.publish_ds_input_frame(expected_frame);
+
         callbacks
             .step(expected_frame)
             .map_err(FrameDriverError::Step)?;
@@ -332,4 +334,68 @@ mod tests {
         );
         assert_eq!(outcome.frame_number, 2);
     }
+
+    #[test]
+    fn session_input_is_published_before_frame_logic_and_vblank() {
+        use arkeon_ds_services::{DS_KEY_A, DsInputState, HW_KEYINPUT_REGISTER_ADDRESS};
+        use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+
+        struct InputReadingCallbacks<'a> {
+            session: &'a GuestMemorySession,
+            committed: bool,
+        }
+
+        impl FrameCallbacks for InputReadingCallbacks<'_> {
+            type Error = TestError;
+
+            fn step(&mut self, frame_number: u64) -> Result<(), Self::Error> {
+                let mut bytes = [0_u8; 2];
+                self.session
+                    .read(
+                        GuestMemoryDomain::Arm9,
+                        GuestAddress::new(HW_KEYINPUT_REGISTER_ADDRESS),
+                        &mut bytes,
+                    )
+                    .expect("ler KEYINPUT já publicado");
+                assert_eq!(u16::from_le_bytes(bytes), 0x03FE);
+                assert_eq!(self.session.input_snapshot().frame_number, frame_number);
+                Ok(())
+            }
+
+            fn commit_vblank(&mut self, frame_number: u64) {
+                assert_eq!(self.session.input_snapshot().frame_number, frame_number);
+                self.committed = true;
+            }
+
+            fn render(&mut self, _frame_number: u64) -> Result<(), Self::Error> {
+                Ok(())
+            }
+        }
+
+        let runtime = GameRuntime::new();
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        session
+            .set_input_state(DsInputState {
+                buttons: DS_KEY_A,
+                ..DsInputState::released()
+            })
+            .expect("configurar entrada host");
+        assert!(
+            runtime
+                .install_ds_input_service(session.ds_input_service())
+                .is_none()
+        );
+
+        let mut callbacks = InputReadingCallbacks {
+            session: &session,
+            committed: false,
+        };
+        let outcome = FrameDriver::execute(&runtime, IrqMask::new(1), &mut callbacks)
+            .expect("frame com entrada publicada");
+        assert!(callbacks.committed);
+        assert_eq!(outcome.frame_number, 1);
+        assert_eq!(session.input_snapshot().frame_number, 1);
+        assert_eq!(runtime.completed_frame_count(), 1);
+    }
+
 }

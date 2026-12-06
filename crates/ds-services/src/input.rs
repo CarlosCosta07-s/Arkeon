@@ -262,6 +262,7 @@ pub struct DsInputDevice {
     calibration: DsTouchCalibration,
     published: DsInputSnapshot,
     next_frame: u64,
+    has_published_frame: bool,
 }
 
 impl Default for DsInputDevice {
@@ -284,6 +285,7 @@ impl DsInputDevice {
                 touch_sample: 0,
             },
             next_frame: 0,
+            has_published_frame: false,
         }
     }
 
@@ -316,8 +318,23 @@ impl DsInputDevice {
         Ok(())
     }
 
-    /// Publica os sinais de entrada de um frame e avança o contador.
+    /// Publica os sinais de entrada do próximo frame do dispositivo isolado.
+    ///
+    /// Este caminho auxilia testes do dispositivo sem um relógio externo.
+    /// O runtime deve preferir publish_frame_at para compartilhar seu FrameClock.
     pub fn publish_frame(&mut self) -> DsInputSnapshot {
+        self.publish_frame_at(self.next_frame)
+    }
+
+    /// Publica os sinais usando o número de frame fornecido pelo runtime.
+    ///
+    /// Repetir o mesmo número é idempotente: os vários caminhos de VBlank do
+    /// runtime não duplicam uma publicação já feita antes da lógica do frame.
+    pub fn publish_frame_at(&mut self, frame_number: u64) -> DsInputSnapshot {
+        if self.has_published_frame && self.published.frame_number == frame_number {
+            return self.published;
+        }
+
         let buttons = self.pending.buttons;
         let keyinput = (!buttons) & DS_KEY_KEYINPUT_MASK;
         let button_xy = ((!buttons) & DS_KEY_XY_MASK)
@@ -335,12 +352,13 @@ impl DsInputDevice {
         };
 
         self.published = DsInputSnapshot {
-            frame_number: self.next_frame,
+            frame_number,
             keyinput,
             button_xy,
             touch_sample,
         };
-        self.next_frame = self.next_frame.wrapping_add(1);
+        self.next_frame = frame_number.saturating_add(1);
+        self.has_published_frame = true;
         self.published
     }
 
@@ -383,8 +401,8 @@ fn floor_div(numerator: i64, denominator: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        DS_KEY_A, DS_KEY_DEBUG, DS_KEY_FOLD_MASK, DS_KEY_X, DS_KEY_XY_MASK, DsInputDevice,
-        DsInputError, DsInputState, DsTouchPoint,
+        DS_KEY_A, DS_KEY_B, DS_KEY_DEBUG, DS_KEY_FOLD_MASK, DS_KEY_X, DS_KEY_XY_MASK,
+        DsInputDevice, DsInputError, DsInputState, DsTouchPoint,
     };
 
     #[test]
@@ -462,4 +480,31 @@ mod tests {
         let snapshot = device.publish_frame();
         assert_eq!(snapshot.touch_sample, 0);
     }
+    #[test]
+    fn runtime_frame_publication_is_idempotent_for_the_same_frame_number() {
+        let mut device = DsInputDevice::new();
+        device
+            .set_state(DsInputState {
+                buttons: DS_KEY_A,
+                ..DsInputState::released()
+            })
+            .unwrap();
+
+        let first = device.publish_frame_at(41);
+        assert_eq!(first.frame_number, 41);
+        assert_eq!(first.keyinput, 0x03FE);
+
+        device
+            .set_state(DsInputState {
+                buttons: DS_KEY_B,
+                ..DsInputState::released()
+            })
+            .unwrap();
+        assert_eq!(device.publish_frame_at(41), first);
+
+        let next = device.publish_frame_at(42);
+        assert_eq!(next.frame_number, 42);
+        assert_eq!(next.keyinput, 0x03FD);
+    }
+
 }
