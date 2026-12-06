@@ -61,8 +61,8 @@ pub use sys_task::{
 
 pub use pxi::{
     PXI_FIFO_DEPTH, PXI_IPCFIFOCNT_SEND_CLEAR, PXI_MAX_FIFO_TAGS, PXI_MAX_MESSAGE_DATA,
-    PXI_SYNC_NIBBLE_CYCLE, PXI_SYNC_WAIT_POLLS, PxiCallbackTable, PxiDispatchOutcome,
-    PxiArm7StartupPeer, PxiFifoStatus, PxiHandshakeError, PxiHandshakePeer, PxiHandshakeReport,
+    PXI_SYNC_NIBBLE_CYCLE, PXI_SYNC_WAIT_POLLS, PxiArm7StartupPeer, PxiCallbackTable,
+    PxiDispatchOutcome, PxiFifoStatus, PxiHandshakeError, PxiHandshakePeer, PxiHandshakeReport,
     PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiReceiveCallback, PxiTransport,
     PxiTransportError, run_pxi_startup_handshake,
 };
