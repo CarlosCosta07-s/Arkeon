@@ -1646,8 +1646,10 @@ mod tests {
 
     use super::{
         GuestAddress, GuestAddressRange, GuestMemoryDomain, GuestMemoryError, GuestMemoryMap,
-        GuestMemoryRegionId, GuestMemorySession, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
-        HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, MI_EXMEMCNT_GUEST_ADDRESS, PXI_INTF_GUEST_ADDRESS,
+        GuestMemoryRegionId, GuestMemorySession, HW_INIT_LOCK_BUFFER_ADDRESS,
+        HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS,
+        HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
+        HW_SHARED_LOCK_BUFFER_END, MI_EXMEMCNT_GUEST_ADDRESS, PXI_INTF_GUEST_ADDRESS,
         PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS,
     };
     use crate::os_irq_ffi::{
@@ -2184,6 +2186,69 @@ mod tests {
                 length: 2,
             }),
             "o checker Nitro é uma palavra alinhada de 32 bits"
+        );
+    }
+
+    #[test]
+    fn session_keeps_os_system_work_lock_storage_live_and_preserves_its_boundary() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let lock_flags = GuestAddress::new(HW_LOCK_ID_FLAG_MAIN_ADDRESS);
+        let init_lock_owner = GuestAddress::new(HW_INIT_LOCK_BUFFER_ADDRESS + 4);
+
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, lock_flags, 0x1234_5678)
+            .expect("ARM9 escreve o mapa de IDs no backing compartilhado");
+        assert_eq!(
+            session.os_system_work().lock_id_masks().0[0],
+            0x1234_5678
+        );
+
+        session
+            .write_u16_le(GuestMemoryDomain::Arm7, init_lock_owner, 0xCAFE)
+            .expect("ARM7 escreve o ownerID do lock INIT");
+        assert_eq!(
+            session.os_system_work().lock_word_snapshots()[6].owner_id,
+            0xCAFE
+        );
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, init_lock_owner),
+            Ok(0xCAFE),
+            "ARM9 observa o mesmo ownerID que ARM7 escreveu"
+        );
+
+        let masks_before_regular_write = session.os_system_work().lock_id_masks();
+        let locks_before_regular_write = session.os_system_work().lock_word_snapshots();
+        let reset_parameter = GuestAddress::new(HW_MAIN_MEM_SYSTEM_ADDRESS + 0x20);
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, reset_parameter, 0xAABB_CCDD)
+            .expect("escrever campo comum de OSSystemWork");
+        assert_eq!(
+            session.os_system_work().lock_id_masks(),
+            masks_before_regular_write,
+            "uma escrita comum não pode substituir as máscaras atômicas"
+        );
+        assert_eq!(
+            session.os_system_work().lock_word_snapshots(),
+            locks_before_regular_write,
+            "uma escrita comum não pode substituir os lock words"
+        );
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm7, reset_parameter),
+            Ok(0xAABB_CCDD)
+        );
+
+        let first_common_word_after_locks = GuestAddress::new(HW_SHARED_LOCK_BUFFER_END);
+        session
+            .write_u32_le(
+                GuestMemoryDomain::Arm9,
+                first_common_word_after_locks,
+                0x1122_3344,
+            )
+            .expect("escrever imediatamente após o intervalo especializado de locks");
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm7, first_common_word_after_locks),
+            Ok(0x1122_3344),
+            "o intervalo comum retoma no limite exclusivo dos lock words"
         );
     }
 
