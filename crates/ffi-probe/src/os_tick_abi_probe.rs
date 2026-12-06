@@ -66,6 +66,7 @@ mod ffi {
         fn arkeon_os_irq_probe_enable_master() -> i32;
         fn arkeon_os_irq_probe_disable_master() -> i32;
         fn arkeon_os_irq_probe_restore_master(enable: i32) -> i32;
+        fn arkeon_os_irq_probe_restore_interrupts(state: u32) -> u32;
     }
 
     pub(super) fn read(result: &mut OsTickAbiProbeResult) -> i32 {
@@ -153,6 +154,17 @@ mod ffi {
         // SAFETY: the C fixture forwards and returns a 32-bit BOOL.
         unsafe { arkeon_os_irq_probe_restore_master(enable) }
     }
+
+    pub(super) fn restore_interrupts(state: u32) -> u32 {
+        // SAFETY: the C fixture forwards and returns NitroSDK's fixed-width
+        // OSIntrMode value (u32), and retains no pointer or guest state.
+        unsafe { arkeon_os_irq_probe_restore_interrupts(state) }
+    }
+}
+
+/// Calls OS_RestoreInterrupts through the compiled C fixture.
+pub fn run_os_restore_interrupts_c_probe(state: u32) -> u32 {
+    ffi::restore_interrupts(state)
 }
 
 /// Runs the C fixture and returns its captured results.
@@ -240,6 +252,32 @@ mod tests {
     use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn c_calls_os_restore_interrupts_and_yields_one_arm7_peer_step() {
+        use arkeon_ds_services::{OsThreadHostRuntime, PxiArm7StartupPeer, PxiIpcSyncLink};
+        use arkeon_engine::os_irq_ffi::{OS_DisableInterrupts, OS_EnableInterrupts};
+
+        let _guard = crate::HOST_IRQ_ABI_TEST_LOCK.lock().unwrap();
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let link = PxiIpcSyncLink::new();
+        runtime
+            .install_arm7_peer(PxiArm7StartupPeer::new(link.clone()))
+            .expect("instalar peer ARM7 para fixture ABI");
+        let _binding = runtime.bind_current_thread(launcher, queue).unwrap();
+
+        assert_eq!(OS_DisableInterrupts(), 0);
+        link.write_arm9_subpintf(0x0800);
+        assert_eq!(
+            super::run_os_restore_interrupts_c_probe(0),
+            0x80,
+            "C deve receber o CPSR I-bit anterior"
+        );
+        assert_eq!(link.arm7_sync_nibble(), 7);
+        assert_eq!(OS_EnableInterrupts(), 0);
+    }
 
     #[test]
     fn c_calls_the_host_os_tick_symbols_with_the_documented_contract() {
