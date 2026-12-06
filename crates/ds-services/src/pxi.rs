@@ -209,7 +209,9 @@ pub type PxiCReceiveCallback =
 /// One callback entry, preserving its native Rust or Nitro C calling convention.
 #[derive(Debug, Clone, Copy)]
 pub enum PxiCallbackEntry {
+    /// Callback implemented as a native Rust function.
     Rust(PxiReceiveCallback),
+    /// Callback using the NitroSDK C ABI.
     C(PxiCReceiveCallback),
 }
 
