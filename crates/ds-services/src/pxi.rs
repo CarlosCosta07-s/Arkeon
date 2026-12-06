@@ -250,6 +250,20 @@ impl PxiCallbackTable {
         Ok((self.ready_mask & (1_u32 << tag)) != 0)
     }
 
+    /// Returns the registered callback for a valid five-bit PXI tag.
+    ///
+    /// The function pointer is copied out so callers can release any table lock
+    /// before invoking game or platform callback code.
+    pub fn callback_for(
+        &self,
+        tag: u8,
+    ) -> Result<Option<PxiReceiveCallback>, PxiMessageError> {
+        if tag >= PXI_MAX_FIFO_TAGS {
+            return Err(PxiMessageError::InvalidTag(tag));
+        }
+        Ok(self.callbacks[usize::from(tag)])
+    }
+
     /// Returns the full callback-presence mask for this processor endpoint.
     #[must_use]
     pub const fn ready_mask(&self) -> u32 {
