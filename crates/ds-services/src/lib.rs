@@ -61,11 +61,12 @@ pub use sys_task::{
 
 pub use pxi::{
     PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_INTF_SYNC_INPUT_MASK, PXI_INTF_SYNC_OUTPUT_MASK,
-    PXI_IPCFIFOCNT_SEND_CLEAR, PXI_MAX_FIFO_TAGS, PXI_MAX_MESSAGE_DATA, PXI_SYNC_NIBBLE_CYCLE,
-    PXI_SYNC_WAIT_POLLS, PxiArm7StartupPeer, PxiCallbackTable, PxiDispatchOutcome, PxiFifoStatus,
-    PxiHandshakeError, PxiHandshakePeer, PxiHandshakeReport, PxiIpcSyncLink, PxiMessage,
-    PxiMessageError, PxiReceiveCallback, PxiTransport, PxiTransportError,
-    run_pxi_startup_handshake,
+    PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_IPCFIFOCNT_SEND_CLEAR, PXI_MAX_FIFO_TAGS,
+    PXI_MAX_MESSAGE_DATA, PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS,
+    PXI_SYNC_NIBBLE_CYCLE, PXI_SYNC_WAIT_POLLS, PxiArm7StartupPeer, PxiCallbackTable,
+    PxiDispatchOutcome, PxiFifoStatus, PxiHandshakeError, PxiHandshakePeer, PxiHandshakeReport,
+    PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback,
+    PxiTransport, PxiTransportError, run_pxi_startup_handshake,
 };
 
 pub use rtc::{
