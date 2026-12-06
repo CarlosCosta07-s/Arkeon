@@ -12,7 +12,7 @@ use arkeon_ds_services::{
 };
 
 use crate::audio_output::{AudioEngineOutputSession, AudioOutputError};
-use crate::audio_sequence::{prepare_sdat_sequence_into_output, AudioSequencePreparationError};
+use crate::audio_sequence::{AudioSequencePreparationError, prepare_sdat_sequence_into_output};
 
 /// Erros da sessão host de áudio Platinum.
 #[derive(Debug)]
