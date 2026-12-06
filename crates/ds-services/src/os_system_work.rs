@@ -795,7 +795,7 @@ fn valid_lock_storage_access(guest_address: u32, offset: u32, length: usize) -> 
         return false;
     };
     matches!(width, 1 | 2 | 4)
-        && guest_address % width == 0
+        && guest_address.is_multiple_of(width)
         && offset
             .checked_add(width)
             .is_some_and(|end| end <= (HW_SHARED_LOCK_BUFFER_END - HW_LOCK_ID_FLAG_MAIN_ADDRESS))
