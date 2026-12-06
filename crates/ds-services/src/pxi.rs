@@ -488,10 +488,7 @@ impl PxiTransport {
     /// before writing. A full FIFO returns Full without latching a hardware
     /// FIFO error; a previously latched error is acknowledged and returned
     /// once as StickyError.
-    pub fn try_send_from_arm9(
-        &mut self,
-        message: PxiMessage,
-    ) -> Result<(), PxiTransportError> {
+    pub fn try_send_from_arm9(&mut self, message: PxiMessage) -> Result<(), PxiTransportError> {
         self.ensure_enabled(PxiProcessor::Arm9)?;
         if self.acknowledge_sticky_error(PxiProcessor::Arm9) {
             return Err(PxiTransportError::StickyError);
@@ -530,10 +527,7 @@ impl PxiTransport {
     ///
     /// A full FIFO is reported to the caller without setting IPCFIFOCNT.ERR,
     /// matching PXIi_SetToFifo's pre-write SEND_FULL check.
-    pub fn try_send_from_arm7(
-        &mut self,
-        message: PxiMessage,
-    ) -> Result<(), PxiTransportError> {
+    pub fn try_send_from_arm7(&mut self, message: PxiMessage) -> Result<(), PxiTransportError> {
         self.ensure_enabled(PxiProcessor::Arm7)?;
         if self.acknowledge_sticky_error(PxiProcessor::Arm7) {
             return Err(PxiTransportError::StickyError);

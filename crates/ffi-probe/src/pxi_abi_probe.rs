@@ -5,11 +5,11 @@ mod tests {
     use core::ffi::c_int;
     use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
+    use arkeon_ds_services::pxi::PxiDispatchOutcome;
     use arkeon_ds_services::{
         HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, IrqMask, PXI_IPCFIFOCNT_GUEST_ADDRESS,
         PXI_SEND_FIFO_GUEST_ADDRESS, PxiMessage,
     };
-    use arkeon_ds_services::pxi::PxiDispatchOutcome;
     use arkeon_engine::GameRuntime;
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use arkeon_engine::os_irq_ffi::{OS_EnableIrq, OS_IE_FIFO_RECV};
@@ -93,7 +93,7 @@ mod tests {
         assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x0012_3456);
         assert_eq!(CALLBACK_ERROR.load(Ordering::Acquire), 0);
     }
-    
+
     #[test]
     fn c_pxi_send_word_obeys_nitro_status_codes_and_transfers_the_packed_message() {
         let _host_irq_guard = crate::HOST_IRQ_ABI_TEST_LOCK
@@ -134,19 +134,10 @@ mod tests {
         // tentativa continua retornando -2: a API não cria ERR sticky ao
         // simplesmente encontrar a fila cheia.
         for data in 0..16 {
-            assert_eq!(
-                super::super::ffi::pxi_abi_probe_send_word(8, data, 0),
-                0
-            );
+            assert_eq!(super::super::ffi::pxi_abi_probe_send_word(8, data, 0), 0);
         }
-        assert_eq!(
-            super::super::ffi::pxi_abi_probe_send_word(8, 0, 0),
-            -2
-        );
-        assert_eq!(
-            super::super::ffi::pxi_abi_probe_send_word(8, 1, 0),
-            -2
-        );
+        assert_eq!(super::super::ffi::pxi_abi_probe_send_word(8, 0, 0), -2);
+        assert_eq!(super::super::ffi::pxi_abi_probe_send_word(8, 1, 0), -2);
 
         // Uma escrita bruta ao registrador enquanto cheio gera ERR no modelo
         // de hardware. A próxima chamada Nitro reconhece ERR (-1) e a seguinte
@@ -161,14 +152,8 @@ mod tests {
                 )
                 .is_err()
         );
-        assert_eq!(
-            super::super::ffi::pxi_abi_probe_send_word(8, 2, 0),
-            -1
-        );
-        assert_eq!(
-            super::super::ffi::pxi_abi_probe_send_word(8, 3, 0),
-            -2
-        );
+        assert_eq!(super::super::ffi::pxi_abi_probe_send_word(8, 2, 0), -1);
+        assert_eq!(super::super::ffi::pxi_abi_probe_send_word(8, 3, 0), -2);
     }
 
 }

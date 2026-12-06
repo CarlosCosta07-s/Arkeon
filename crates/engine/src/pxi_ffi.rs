@@ -13,8 +13,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arkeon_ds_services::pxi::{
-    PxiArm7StartupPeer, PxiCReceiveCallback, PxiHandshakePeer, PxiMessage,
-    PxiTransportError, run_pxi_startup_handshake,
+    PxiArm7StartupPeer, PxiCReceiveCallback, PxiHandshakePeer, PxiMessage, PxiTransportError,
+    run_pxi_startup_handshake,
 };
 
 use crate::guest_memory::{GuestMemoryDomain, PxiReceiveService};
