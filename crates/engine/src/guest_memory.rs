@@ -1314,7 +1314,10 @@ mod tests {
             Ok(arm7_word)
         );
         assert_ne!(
-            session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap() & 0x0100,
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, control)
+                .unwrap()
+                & 0x0100,
             0,
             "ARM9 volta a observar RECV_EMPTY depois de consumir o word"
         );
