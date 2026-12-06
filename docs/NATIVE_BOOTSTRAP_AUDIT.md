@@ -926,4 +926,4 @@ A composição cobre somente a arena Main host representada pelo serviço atual 
 
 ### Validação
 
-A CI da alteração de código é [run 2475](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47665401070); resultado será registrado após finalizar.
+A CI da alteração de código passou integralmente: [run 2475](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47665401070). Linux e Windows concluíram formatação, testes, ABI C/Rust, Clippy e verificação do ícone; Android arm64 concluiu a compilação cruzada dos crates cobertos.
