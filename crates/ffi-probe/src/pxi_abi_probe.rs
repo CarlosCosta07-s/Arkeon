@@ -7,7 +7,7 @@ mod tests {
 
     use arkeon_ds_services::pxi::PxiDispatchOutcome;
     use arkeon_ds_services::{
-        HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HostRtcClock, IrqMask,
+        HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, IrqMask,
         PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PxiMessage, RtcDateTime,
     };
     use arkeon_engine::GameRuntime;
