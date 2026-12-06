@@ -6,7 +6,6 @@
 pub mod alarm;
 pub mod audio_output;
 pub mod audio_sequence;
-pub mod platinum_audio_runtime;
 pub mod cartridge_install;
 pub mod data_vfs;
 pub mod display_layout;
@@ -38,6 +37,7 @@ pub mod os_tick;
 pub mod os_tick_ffi;
 pub mod overlay_dispatch;
 pub mod overlay_runtime;
+pub mod platinum_audio_runtime;
 pub mod platinum_bootstrap;
 pub mod save_data_session;
 pub mod save_file_store;
