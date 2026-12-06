@@ -95,20 +95,20 @@ pub struct OsSystemWorkLayout {
 /// A normal Box or Rust reference is not a substitute for that mapping.
 #[repr(C)]
 pub struct OsSystemWork {
-    boot_check_info: [u8; 0x20],
+    boot_check_info: [AtomicU8; 0x20],
     reset_parameter: AtomicU32,
-    padding_after_reset: [u8; 8],
+    padding_after_reset: [AtomicU8; 8],
     rom_base_offset: AtomicU32,
-    cartridge_module_info: [u8; 12],
+    cartridge_module_info: [AtomicU8; 12],
     vblank_count: AtomicU32,
-    wireless_boot_buffer: [u8; 0x40],
-    nvram_user_info: [u8; 0x100],
-    isd_reserved_1: [u8; 0x20],
-    arena_info: [u8; 0x48],
-    real_time_clock: [u8; 8],
+    wireless_boot_buffer: [AtomicU8; 0x40],
+    nvram_user_info: [AtomicU8; 0x100],
+    isd_reserved_1: [AtomicU8; 0x20],
+    arena_info: [AtomicU8; 0x48],
+    real_time_clock: [AtomicU8; 8],
     dma_clear_buffer: [AtomicU32; 4],
-    rom_header: [u8; 0x160],
-    isd_reserved_2: [u8; 0x20],
+    rom_header: [AtomicU8; 0x160],
+    isd_reserved_2: [AtomicU8; 0x20],
     pxi_signal_parameters: [AtomicU32; 2],
     pxi_handle_checker: [AtomicU32; 2],
     mic_last_address: AtomicU32,
@@ -121,7 +121,7 @@ pub struct OsSystemWork {
     thread_info_mainp: AtomicU32,
     thread_info_subp: AtomicU32,
     button_xy: AtomicU16,
-    touch_panel: [u8; 4],
+    touch_panel: [AtomicU8; 4],
     autoload_sync: AtomicU16,
     lock_id_flags_mainp: [AtomicU32; 2],
     lock_id_flags_subp: [AtomicU32; 2],
@@ -134,7 +134,7 @@ pub struct OsSystemWork {
     lock_init: OsLockWord,
     memory_checker_mainp: AtomicU16,
     memory_checker_subp: AtomicU16,
-    padding_before_command: [u8; 2],
+    padding_before_command: [AtomicU8; 2],
     command_area: AtomicU16,
 }
 
@@ -483,25 +483,25 @@ impl OsSystemWork {
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            boot_check_info: [0; 0x20],
+            boot_check_info: [const { AtomicU8::new(0) }; 0x20],
             reset_parameter: AtomicU32::new(0),
-            padding_after_reset: [0; 8],
+            padding_after_reset: [const { AtomicU8::new(0) }; 8],
             rom_base_offset: AtomicU32::new(0),
-            cartridge_module_info: [0; 12],
+            cartridge_module_info: [const { AtomicU8::new(0) }; 12],
             vblank_count: AtomicU32::new(0),
-            wireless_boot_buffer: [0; 0x40],
-            nvram_user_info: [0; 0x100],
-            isd_reserved_1: [0; 0x20],
-            arena_info: [0; 0x48],
-            real_time_clock: [0; 8],
+            wireless_boot_buffer: [const { AtomicU8::new(0) }; 0x40],
+            nvram_user_info: [const { AtomicU8::new(0) }; 0x100],
+            isd_reserved_1: [const { AtomicU8::new(0) }; 0x20],
+            arena_info: [const { AtomicU8::new(0) }; 0x48],
+            real_time_clock: [const { AtomicU8::new(0) }; 8],
             dma_clear_buffer: [
                 AtomicU32::new(0),
                 AtomicU32::new(0),
                 AtomicU32::new(0),
                 AtomicU32::new(0),
             ],
-            rom_header: [0; 0x160],
-            isd_reserved_2: [0; 0x20],
+            rom_header: [const { AtomicU8::new(0) }; 0x160],
+            isd_reserved_2: [const { AtomicU8::new(0) }; 0x20],
             pxi_signal_parameters: [AtomicU32::new(0), AtomicU32::new(0)],
             pxi_handle_checker: [AtomicU32::new(0), AtomicU32::new(0)],
             mic_last_address: AtomicU32::new(0),
@@ -514,7 +514,7 @@ impl OsSystemWork {
             thread_info_mainp: AtomicU32::new(0),
             thread_info_subp: AtomicU32::new(0),
             button_xy: AtomicU16::new(0),
-            touch_panel: [0; 4],
+            touch_panel: [const { AtomicU8::new(0) }; 4],
             autoload_sync: AtomicU16::new(0),
             lock_id_flags_mainp: [AtomicU32::new(0), AtomicU32::new(0)],
             lock_id_flags_subp: [AtomicU32::new(0), AtomicU32::new(0)],
@@ -527,7 +527,7 @@ impl OsSystemWork {
             lock_init: OsLockWord::new(),
             memory_checker_mainp: AtomicU16::new(0),
             memory_checker_subp: AtomicU16::new(0),
-            padding_before_command: [0; 2],
+            padding_before_command: [const { AtomicU8::new(0) }; 2],
             command_area: AtomicU16::new(0),
         }
     }
@@ -555,6 +555,158 @@ impl OsSystemWork {
     pub const fn guest_address() -> u32 {
         HW_MAIN_MEM_SYSTEM_ADDRESS
     }
+
+    /// Reads a byte range from the complete 0x400-byte guest OSSystemWork block.
+    pub fn read_guest_memory(&self, guest_address: u32, destination: &mut [u8]) -> bool {
+        let Some(offset) = guest_address.checked_sub(HW_MAIN_MEM_SYSTEM_ADDRESS) else {
+            return false;
+        };
+        let start = offset as usize;
+        if start > OS_SYSTEM_WORK_SIZE
+            || destination.len() > OS_SYSTEM_WORK_SIZE.saturating_sub(start)
+        {
+            return false;
+        }
+        let image = self.snapshot_guest_image();
+        destination.copy_from_slice(&image[start..start + destination.len()]);
+        true
+    }
+
+    /// Writes a byte range into the complete guest OSSystemWork backing.
+    ///
+    /// The DS runtime serializes guest execution with its run token. Every
+    /// field remains atomic so host services and guest memory observe the same
+    /// values; reserved bytes are retained instead of living in a side copy.
+    pub fn write_guest_memory(&self, guest_address: u32, source: &[u8]) -> bool {
+        let Some(offset) = guest_address.checked_sub(HW_MAIN_MEM_SYSTEM_ADDRESS) else {
+            return false;
+        };
+        let start = offset as usize;
+        if start > OS_SYSTEM_WORK_SIZE || source.len() > OS_SYSTEM_WORK_SIZE.saturating_sub(start) {
+            return false;
+        }
+        let mut image = self.snapshot_guest_image();
+        image[start..start + source.len()].copy_from_slice(source);
+        self.restore_guest_image(&image);
+        true
+    }
+
+    fn snapshot_guest_image(&self) -> [u8; OS_SYSTEM_WORK_SIZE] {
+        let mut image = [0_u8; OS_SYSTEM_WORK_SIZE];
+        load_atomic_bytes(&self.boot_check_info, &mut image[0x000..0x020]);
+        put_u32(&mut image, 0x020, self.reset_parameter.load(Ordering::Acquire));
+        load_atomic_bytes(&self.padding_after_reset, &mut image[0x024..0x02C]);
+        put_u32(&mut image, 0x02C, self.rom_base_offset.load(Ordering::Acquire));
+        load_atomic_bytes(&self.cartridge_module_info, &mut image[0x030..0x03C]);
+        put_u32(&mut image, 0x03C, self.vblank_count.load(Ordering::Acquire));
+        load_atomic_bytes(&self.wireless_boot_buffer, &mut image[0x040..0x080]);
+        load_atomic_bytes(&self.nvram_user_info, &mut image[0x080..0x180]);
+        load_atomic_bytes(&self.isd_reserved_1, &mut image[0x180..0x1A0]);
+        load_atomic_bytes(&self.arena_info, &mut image[0x1A0..0x1E8]);
+        load_atomic_bytes(&self.real_time_clock, &mut image[0x1E8..0x1F0]);
+        for (index, word) in self.dma_clear_buffer.iter().enumerate() {
+            put_u32(&mut image, 0x1F0 + index * 4, word.load(Ordering::Acquire));
+        }
+        load_atomic_bytes(&self.rom_header, &mut image[0x200..0x360]);
+        load_atomic_bytes(&self.isd_reserved_2, &mut image[0x360..0x380]);
+        for (index, word) in self.pxi_signal_parameters.iter().enumerate() {
+            put_u32(&mut image, 0x380 + index * 4, word.load(Ordering::Acquire));
+        }
+        for (index, word) in self.pxi_handle_checker.iter().enumerate() {
+            put_u32(&mut image, 0x388 + index * 4, word.load(Ordering::Acquire));
+        }
+        put_u32(&mut image, 0x390, self.mic_last_address.load(Ordering::Acquire));
+        put_u16(&mut image, 0x394, self.mic_sampling_data.load(Ordering::Acquire));
+        put_u16(&mut image, 0x396, self.wireless_callback_control.load(Ordering::Acquire));
+        put_u16(&mut image, 0x398, self.wireless_rssi_pool.load(Ordering::Acquire));
+        image[0x39A] = self.cartridge_module_info_set_once.load(Ordering::Acquire);
+        image[0x39B] = self.cartridge_exists.load(Ordering::Acquire);
+        put_u32(&mut image, 0x39C, self.component_parameter.load(Ordering::Acquire));
+        put_u32(&mut image, 0x3A0, self.thread_info_mainp.load(Ordering::Acquire));
+        put_u32(&mut image, 0x3A4, self.thread_info_subp.load(Ordering::Acquire));
+        put_u16(&mut image, 0x3A8, self.button_xy.load(Ordering::Acquire));
+        load_atomic_bytes(&self.touch_panel, &mut image[0x3AA..0x3AE]);
+        put_u16(&mut image, 0x3AE, self.autoload_sync.load(Ordering::Acquire));
+        for (index, word) in self.lock_id_flags_mainp.iter().enumerate() {
+            put_u32(&mut image, 0x3B0 + index * 4, word.load(Ordering::Acquire));
+        }
+        for (index, word) in self.lock_id_flags_subp.iter().enumerate() {
+            put_u32(&mut image, 0x3B8 + index * 4, word.load(Ordering::Acquire));
+        }
+        for (index, snapshot) in self.lock_word_snapshots().into_iter().enumerate() {
+            let offset = 0x3C0 + index * 8;
+            put_u32(&mut image, offset, snapshot.lock_flag);
+            put_u16(&mut image, offset + 4, snapshot.owner_id);
+            put_u16(&mut image, offset + 6, snapshot.extension);
+        }
+        put_u16(&mut image, 0x3F8, self.memory_checker_mainp.load(Ordering::Acquire));
+        put_u16(&mut image, 0x3FA, self.memory_checker_subp.load(Ordering::Acquire));
+        load_atomic_bytes(&self.padding_before_command, &mut image[0x3FC..0x3FE]);
+        put_u16(&mut image, 0x3FE, self.command_area.load(Ordering::Acquire));
+        image
+    }
+
+    fn restore_guest_image(&self, image: &[u8; OS_SYSTEM_WORK_SIZE]) {
+        store_atomic_bytes(&self.boot_check_info, &image[0x000..0x020]);
+        self.reset_parameter.store(read_u32(image, 0x020), Ordering::Release);
+        store_atomic_bytes(&self.padding_after_reset, &image[0x024..0x02C]);
+        self.rom_base_offset.store(read_u32(image, 0x02C), Ordering::Release);
+        store_atomic_bytes(&self.cartridge_module_info, &image[0x030..0x03C]);
+        self.vblank_count.store(read_u32(image, 0x03C), Ordering::Release);
+        store_atomic_bytes(&self.wireless_boot_buffer, &image[0x040..0x080]);
+        store_atomic_bytes(&self.nvram_user_info, &image[0x080..0x180]);
+        store_atomic_bytes(&self.isd_reserved_1, &image[0x180..0x1A0]);
+        store_atomic_bytes(&self.arena_info, &image[0x1A0..0x1E8]);
+        store_atomic_bytes(&self.real_time_clock, &image[0x1E8..0x1F0]);
+        for (index, word) in self.dma_clear_buffer.iter().enumerate() {
+            word.store(read_u32(image, 0x1F0 + index * 4), Ordering::Release);
+        }
+        store_atomic_bytes(&self.rom_header, &image[0x200..0x360]);
+        store_atomic_bytes(&self.isd_reserved_2, &image[0x360..0x380]);
+        for (index, word) in self.pxi_signal_parameters.iter().enumerate() {
+            word.store(read_u32(image, 0x380 + index * 4), Ordering::Release);
+        }
+        for (index, word) in self.pxi_handle_checker.iter().enumerate() {
+            word.store(read_u32(image, 0x388 + index * 4), Ordering::Release);
+        }
+        self.mic_last_address.store(read_u32(image, 0x390), Ordering::Release);
+        self.mic_sampling_data.store(read_u16(image, 0x394), Ordering::Release);
+        self.wireless_callback_control.store(read_u16(image, 0x396), Ordering::Release);
+        self.wireless_rssi_pool.store(read_u16(image, 0x398), Ordering::Release);
+        self.cartridge_module_info_set_once.store(image[0x39A], Ordering::Release);
+        self.cartridge_exists.store(image[0x39B], Ordering::Release);
+        self.component_parameter.store(read_u32(image, 0x39C), Ordering::Release);
+        self.thread_info_mainp.store(read_u32(image, 0x3A0), Ordering::Release);
+        self.thread_info_subp.store(read_u32(image, 0x3A4), Ordering::Release);
+        self.button_xy.store(read_u16(image, 0x3A8), Ordering::Release);
+        store_atomic_bytes(&self.touch_panel, &image[0x3AA..0x3AE]);
+        self.autoload_sync.store(read_u16(image, 0x3AE), Ordering::Release);
+        for (index, word) in self.lock_id_flags_mainp.iter().enumerate() {
+            word.store(read_u32(image, 0x3B0 + index * 4), Ordering::Release);
+        }
+        for (index, word) in self.lock_id_flags_subp.iter().enumerate() {
+            word.store(read_u32(image, 0x3B8 + index * 4), Ordering::Release);
+        }
+        let lock_words = [
+            &self.lock_vram_c,
+            &self.lock_vram_d,
+            &self.lock_wram_block_0,
+            &self.lock_wram_block_1,
+            &self.lock_card,
+            &self.lock_cartridge,
+            &self.lock_init,
+        ];
+        for (index, word) in lock_words.into_iter().enumerate() {
+            let offset = 0x3C0 + index * 8;
+            let _ = word.write_guest_bytes(0, &image[offset..offset + 4]);
+            let _ = word.write_guest_bytes(4, &image[offset + 4..offset + 8]);
+        }
+        self.memory_checker_mainp.store(read_u16(image, 0x3F8), Ordering::Release);
+        self.memory_checker_subp.store(read_u16(image, 0x3FA), Ordering::Release);
+        store_atomic_bytes(&self.padding_before_command, &image[0x3FC..0x3FE]);
+        self.command_area.store(read_u16(image, 0x3FE), Ordering::Release);
+    }
+
 
     /// Clears the first five shared lock words as Nitro OS_InitLock does.
     ///
@@ -788,6 +940,40 @@ impl OsSystemWork {
         }
         true
     }
+}
+
+
+fn load_atomic_bytes<const N: usize>(source: &[AtomicU8; N], destination: &mut [u8]) {
+    for (byte, value) in destination.iter_mut().zip(source.iter()) {
+        *byte = value.load(Ordering::Acquire);
+    }
+}
+
+fn store_atomic_bytes<const N: usize>(destination: &[AtomicU8; N], source: &[u8]) {
+    for (value, byte) in destination.iter().zip(source.iter()) {
+        value.store(*byte, Ordering::Release);
+    }
+}
+
+fn read_u16(image: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes([image[offset], image[offset + 1]])
+}
+
+fn read_u32(image: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([
+        image[offset],
+        image[offset + 1],
+        image[offset + 2],
+        image[offset + 3],
+    ])
+}
+
+fn put_u16(image: &mut [u8], offset: usize, value: u16) {
+    image[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+}
+
+fn put_u32(image: &mut [u8], offset: usize, value: u32) {
+    image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
 }
 
 fn valid_lock_storage_access(guest_address: u32, offset: u32, length: usize) -> bool {
