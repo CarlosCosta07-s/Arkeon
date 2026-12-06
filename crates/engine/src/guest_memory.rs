@@ -70,10 +70,7 @@ impl DsInputService {
     }
 
     /// Atualiza a calibração usada pelas próximas amostras do stylus.
-    pub fn set_calibration(
-        &self,
-        calibration: DsTouchCalibration,
-    ) -> Result<(), DsInputError> {
+    pub fn set_calibration(&self, calibration: DsTouchCalibration) -> Result<(), DsInputError> {
         self.device
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

@@ -337,8 +337,8 @@ mod tests {
 
     #[test]
     fn session_input_is_published_before_frame_logic_and_vblank() {
-        use arkeon_ds_services::{DS_KEY_A, DsInputState, HW_KEYINPUT_REGISTER_ADDRESS};
         use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+        use arkeon_ds_services::{DS_KEY_A, DsInputState, HW_KEYINPUT_REGISTER_ADDRESS};
 
         struct InputReadingCallbacks<'a> {
             session: &'a GuestMemorySession,
@@ -396,6 +396,4 @@ mod tests {
         assert_eq!(outcome.frame_number, 1);
         assert_eq!(session.input_snapshot().frame_number, 1);
         assert_eq!(runtime.completed_frame_count(), 1);
-    }
-
-}
+    }}

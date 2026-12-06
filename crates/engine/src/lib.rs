@@ -572,10 +572,7 @@ impl GameRuntime {
     ///
     /// O mesmo estado é publicado antes da lógica no FrameDriver e antes do
     /// VBlank no frame pump do boot real. O retorno preserva o handle anterior.
-    pub fn install_ds_input_service(
-        &self,
-        service: DsInputService,
-    ) -> Option<DsInputService> {
+    pub fn install_ds_input_service(&self, service: DsInputService) -> Option<DsInputService> {
         self.ds_input_service
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -593,7 +590,10 @@ impl GameRuntime {
     /// Publica a entrada física usando o identificador do FrameClock.
     ///
     /// Retorna None quando a sessão ainda não possui um dispositivo de entrada.
-    pub fn publish_ds_input_frame(&self, frame_number: u64) -> Option<arkeon_ds_services::DsInputSnapshot> {
+    pub fn publish_ds_input_frame(
+        &self,
+        frame_number: u64,
+    ) -> Option<arkeon_ds_services::DsInputSnapshot> {
         self.ds_input_service
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -1642,8 +1642,8 @@ mod host_rtc_runtime_tests {
 
     #[test]
     fn prepared_vblank_publishes_session_input_before_commit_and_irq() {
-        use arkeon_ds_services::{DS_KEY_B, DsInputState};
         use crate::guest_memory::GuestMemorySession;
+        use arkeon_ds_services::{DS_KEY_B, DsInputState};
 
         os_irq_ffi::OS_ResetRequestIrqMask(1);
         let runtime = GameRuntime::new();
@@ -1674,6 +1674,4 @@ mod host_rtc_runtime_tests {
         assert_eq!(frame, 1);
         assert_eq!(session.input_snapshot().frame_number, 1);
         os_irq_ffi::OS_ResetRequestIrqMask(1);
-    }
-
-}
+    }}
