@@ -12,7 +12,9 @@ use core::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use arkeon_ds_services::pxi::{PxiArm7StartupPeer, PxiCReceiveCallback, PxiHandshakePeer, run_pxi_startup_handshake};
+use arkeon_ds_services::pxi::{
+    PxiArm7StartupPeer, PxiCReceiveCallback, PxiHandshakePeer, run_pxi_startup_handshake,
+};
 
 use crate::guest_memory::{GuestMemoryDomain, PxiReceiveService};
 
