@@ -329,3 +329,17 @@ Auditoria do contrato e mapa de inserção registrados em [docs/PXI_NITRO_INTEGR
 - [ ] Executar testes C/Rust e headless que provem a integração PXI dentro da ordem original de `InitSystem`/ `NitroMain`.
 
 A documentação e o mapa de integração não significam que PXI esteja completo. O transporte, handshake e checker compartilhado existentes ainda são primitivas de serviço; ABI Nitro, registradores, IRQ FIFO e peer ARM7 permanecem pendentes.
+
+
+### Subetapa 1.7 — Handshake cooperativo de OS_InitLock (06/12/2026)
+
+Referência de comportamento Eidos reconsultada: `5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45`, especialmente `docs/boot.md` e `docs/runtime.md`. O contrato e os detalhes de Platinum seguem o NitroSDK fixado em `eaae40f199c0a8827947afbc33227b6ba2f9d45c`.
+
+- [x] Expor uma execução cooperativa, limitada por orçamento, que intercala o estado de inicialização ARM9 com o peer ARM7 host.
+- [x] Reutilizar o backing compartilhado `OsSystemWork` e as operações MP/CP de `MiExMemcntRegister`.
+- [x] Relatar término e esgotamento do orçamento sem deixar o host preso num spin infinito.
+- [ ] Vincular o serviço ao bloco `OSSystemWork` mapeado na sessão guest e exportar o símbolo C `OS_InitLock`.
+- [ ] Ligar o inicializador ao `OS_Init` compilado e demonstrar a passagem para `InitSystem` de Platinum.
+- [ ] Executar `NitroMain` e comprovar um boot visual reproduzível com os dados locais do jogo.
+
+A rotina reutiliza a sequência de locks Nitro, mas o peer ARM7 só atende o handshake de inicialização. Ela não executa firmware ARM7 nem representa o boot do jogo. Consulte o detalhamento e os limites em [docs/NATIVE_BOOTSTRAP_AUDIT.md](NATIVE_BOOTSTRAP_AUDIT.md), seção 18.18.
