@@ -772,7 +772,8 @@ pub fn run_pxi_startup_handshake<P: PxiHandshakePeer>(
 #[cfg(test)]
 mod tests {
     use super::{
-        IPCFIFOCNT_ENABLE, PXI_FIFO_DEPTH, PXI_MAX_MESSAGE_DATA, PXI_SYNC_NIBBLE_CYCLE,
+        IPCFIFOCNT_ENABLE, PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_INTF_SYNC_INPUT_MASK,
+        PXI_INTF_SYNC_OUTPUT_MASK, PXI_MAX_MESSAGE_DATA, PXI_SYNC_NIBBLE_CYCLE,
         PXI_SYNC_WAIT_POLLS, PxiArm7StartupPeer, PxiCallbackTable, PxiDispatchOutcome,
         PxiHandshakeError, PxiHandshakePeer, PxiIpcSyncLink, PxiMessage, PxiMessageError,
         PxiTransport, PxiTransportError, run_pxi_startup_handshake,
@@ -1089,6 +1090,10 @@ mod tests {
 
     #[test]
     fn ipc_sync_link_exposes_complementary_arm9_and_arm7_register_views() {
+        assert_eq!(PXI_INTF_GUEST_ADDRESS, 0x0400_0180);
+        assert_eq!(PXI_INTF_SYNC_OUTPUT_MASK, 0x0F00);
+        assert_eq!(PXI_INTF_SYNC_INPUT_MASK, 0x000F);
+
         let link = PxiIpcSyncLink::new();
         let mut peer = PxiArm7StartupPeer::new(link.clone());
 
