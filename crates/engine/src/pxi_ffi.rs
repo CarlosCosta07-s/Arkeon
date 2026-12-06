@@ -183,9 +183,10 @@ pub(crate) fn service_bound_arm7_fifo_step() {
 
 /// NitroSDK PXI_InitFifo: inicializa a vista ARM9 uma única vez.
 ///
-/// O peer ARM7 usado aqui atende somente o handshake IPCSYNC 8→0. Ele não
-/// executa firmware ARM7 nem instala responders de sistema. O chamador deve
-/// manter o binding da sessão vivo durante o código nativo e o despacho IRQ.
+/// O peer ARM7 host executa o handshake IPCSYNC 8→0 e registra somente os
+/// responders mínimos já implementados para OS (tag 12) e CARD (tag 14). Ele
+/// não executa firmware ARM7 completo. O chamador deve manter o binding da
+/// sessão vivo durante o código nativo e o despacho IRQ.
 #[unsafe(export_name = "PXI_InitFifo")]
 pub extern "C" fn pxi_init_fifo() {
     let Some(binding) = active_binding() else {
