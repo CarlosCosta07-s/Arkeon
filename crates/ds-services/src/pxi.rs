@@ -254,10 +254,7 @@ impl PxiCallbackTable {
     ///
     /// The function pointer is copied out so callers can release any table lock
     /// before invoking game or platform callback code.
-    pub fn callback_for(
-        &self,
-        tag: u8,
-    ) -> Result<Option<PxiReceiveCallback>, PxiMessageError> {
+    pub fn callback_for(&self, tag: u8) -> Result<Option<PxiReceiveCallback>, PxiMessageError> {
         if tag >= PXI_MAX_FIFO_TAGS {
             return Err(PxiMessageError::InvalidTag(tag));
         }
