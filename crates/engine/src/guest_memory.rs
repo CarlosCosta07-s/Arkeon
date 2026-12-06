@@ -1290,10 +1290,8 @@ impl GuestMemorySession {
             (OsPxiEndpoint::Arm9, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS),
             (OsPxiEndpoint::Arm7, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS),
         ] {
-            let checker = GuestAddressRange::new(
-                GuestAddress::new(address),
-                std::mem::size_of::<u32>(),
-            )?;
+            let checker =
+                GuestAddressRange::new(GuestAddress::new(address), std::mem::size_of::<u32>())?;
             if requested.overlaps(checker) {
                 if requested != checker {
                     return Err(GuestMemoryError::UnsupportedMmioAccess {
