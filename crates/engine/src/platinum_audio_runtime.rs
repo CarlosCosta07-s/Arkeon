@@ -1,0 +1,213 @@
+//! Sessão host que conecta os controles de áudio de Platinum à saída SDAT/SSEQ.
+//!
+//! A sessão usa implementações Arkeon próprias e dados SDAT fornecidos pelo
+//! chamador. Ela não declara compatibilidade ABI Nitro/NNS nem substitui o
+//! driver ARM7; os símbolos NNS só poderão ser ligados após essa integração.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use arkeon_ds_services::{
+    PlatinumAudioError, PlatinumAudioHandle, PlatinumAudioPlayerState, PlatinumAudioService,
+};
+
+use crate::audio_output::{AudioEngineOutputSession, AudioOutputError};
+use crate::audio_sequence::{AudioSequencePreparationError, prepare_sdat_sequence_into_output};
+
+/// Erros da sessão host de áudio Platinum.
+#[derive(Debug)]
+pub enum PlatinumAudioRuntimeError {
+    /// Uma transição de controle de player ou handle foi recusada.
+    Service(PlatinumAudioError),
+    /// O índice não cabe no identificador INFO SEQ de 16 bits.
+    SequenceIndexOutOfRange(usize),
+    /// O SDAT/SSEQ ou seus instrumentos não puderam ser preparados.
+    Sequence(AudioSequencePreparationError),
+    /// Os controles ou a saída PCM falharam.
+    Output(AudioOutputError),
+}
+
+impl Display for PlatinumAudioRuntimeError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Service(error) => write!(formatter, "controle de áudio Platinum: {error}"),
+            Self::SequenceIndexOutOfRange(index) => {
+                write!(formatter, "índice INFO SEQ fora de 0..=65535: {index}")
+            }
+            Self::Sequence(error) => write!(formatter, "preparação da sequência: {error}"),
+            Self::Output(error) => write!(formatter, "saída de áudio Platinum: {error}"),
+        }
+    }
+}
+
+impl Error for PlatinumAudioRuntimeError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Service(error) => Some(error),
+            Self::Sequence(error) => Some(error),
+            Self::Output(error) => Some(error),
+            Self::SequenceIndexOutOfRange(_) => None,
+        }
+    }
+}
+
+impl From<PlatinumAudioError> for PlatinumAudioRuntimeError {
+    fn from(error: PlatinumAudioError) -> Self {
+        Self::Service(error)
+    }
+}
+
+impl From<AudioSequencePreparationError> for PlatinumAudioRuntimeError {
+    fn from(error: AudioSequencePreparationError) -> Self {
+        Self::Sequence(error)
+    }
+}
+
+impl From<AudioOutputError> for PlatinumAudioRuntimeError {
+    fn from(error: AudioOutputError) -> Self {
+        Self::Output(error)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ActiveSequence {
+    handle: PlatinumAudioHandle,
+    output_owner: u64,
+}
+
+/// Sessão de áudio por jogo, com estado de controles e mixer compartilhado.
+///
+/// Os bytes SDAT devem permanecer vivos enquanto a sessão existir. A resolução
+/// de recursos ocorre ao iniciar uma sequência, fora do callback de áudio.
+pub struct PlatinumAudioRuntime<'a> {
+    sdat_bytes: &'a [u8],
+    sample_rate: u32,
+    service: PlatinumAudioService,
+    output: AudioEngineOutputSession<'a>,
+    sequences: Vec<ActiveSequence>,
+}
+
+impl<'a> PlatinumAudioRuntime<'a> {
+    /// Prepara o serviço host e uma saída vazia para os bytes SDAT informados.
+    ///
+    /// O SDAT é validado quando uma sequência é solicitada. A sessão não
+    /// transforma ausência ou corrupção de recursos em início bem-sucedido.
+    pub fn new(
+        sdat_bytes: &'a [u8],
+        sample_rate: u32,
+    ) -> Result<Self, PlatinumAudioRuntimeError> {
+        if sample_rate == 0 {
+            return Err(PlatinumAudioRuntimeError::Sequence(
+                AudioSequencePreparationError::ZeroOutputSampleRate,
+            ));
+        }
+        let mut service = PlatinumAudioService::new();
+        service.initialize();
+        // Estes estados representam disponibilidade no runtime host. Não são
+        // handles de heap NNS nem confirmação de inicialização do driver ARM7.
+        service.set_heap_ready(true)?;
+        service.set_archive_ready(true)?;
+        Ok(Self {
+            sdat_bytes,
+            sample_rate,
+            service,
+            output: AudioEngineOutputSession::new(),
+            sequences: Vec::new(),
+        })
+    }
+
+    /// Registra e inicia uma sequência SDAT no player Platinum solicitado.
+    ///
+    /// Se parsing, resolução de instrumentos ou registro no mixer falhar, o
+    /// handle lógico recém-reservado é liberado antes de retornar o erro.
+    pub fn start_sequence(
+        &mut self,
+        sequence_index: usize,
+        player_no: u8,
+        track_mask: u16,
+    ) -> Result<PlatinumAudioHandle, PlatinumAudioRuntimeError> {
+        let sequence_id = u16::try_from(sequence_index)
+            .map_err(|_| PlatinumAudioRuntimeError::SequenceIndexOutOfRange(sequence_index))?;
+        let handle = self
+            .service
+            .start_sequence(sequence_id, player_no, track_mask)?;
+
+        let output_owner = match prepare_sdat_sequence_into_output(
+            &mut self.output,
+            self.sdat_bytes,
+            sequence_index,
+            player_no,
+            self.sample_rate,
+        ) {
+            Ok(owner) => owner,
+            Err(error) => {
+                let _ = self.service.stop_sequence(handle);
+                return Err(PlatinumAudioRuntimeError::Sequence(error));
+            }
+        };
+
+        self.sequences.push(ActiveSequence {
+            handle,
+            output_owner,
+        });
+        self.output
+            .sync_player_controls(&self.service, player_no)
+            .map_err(PlatinumAudioRuntimeError::Output)?;
+        Ok(handle)
+    }
+
+    /// Para uma sequência iniciada por este runtime e libera seu handle.
+    ///
+    /// Retorna true se o mixer ainda tinha a sequência ativa. O handle lógico
+    /// pode continuar válido no serviço após o término PCM natural.
+    pub fn stop_sequence(
+        &mut self,
+        handle: PlatinumAudioHandle,
+    ) -> Result<bool, PlatinumAudioRuntimeError> {
+        self.service.stop_sequence(handle)?;
+        let Some(index) = self
+            .sequences
+            .iter()
+            .position(|active| active.handle == handle)
+        else {
+            return Ok(false);
+        };
+        let active = self.sequences.swap_remove(index);
+        Ok(self.output.stop_sequence(active.output_owner))
+    }
+
+    /// Aplica o mesmo estado de player ao serviço Platinum e às vozes do mixer.
+    pub fn set_player_controls(
+        &mut self,
+        player_no: u8,
+        state: PlatinumAudioPlayerState,
+    ) -> Result<(), PlatinumAudioRuntimeError> {
+        self.output
+            .update_player_controls(&mut self.service, player_no, state)?;
+        Ok(())
+    }
+
+    /// Renderiza PCM float estéreo normalizado para o dispositivo host.
+    ///
+    /// O processamento do bloco usa memória de stack e não lê o arquivo SDAT.
+    pub fn render_f32(
+        &mut self,
+        output_stereo: &mut [f32],
+    ) -> Result<usize, PlatinumAudioRuntimeError> {
+        self.output
+            .render_f32(output_stereo)
+            .map_err(PlatinumAudioRuntimeError::Output)
+    }
+
+    /// Número de sequências atualmente registradas no mixer compartilhado.
+    #[must_use]
+    pub fn active_sequence_count(&self) -> usize {
+        self.output.active_sequence_count()
+    }
+
+    /// Número de canais físicos ocupados no mixer de 16 canais.
+    #[must_use]
+    pub fn occupied_channel_count(&self) -> usize {
+        self.output.occupied_channel_count()
+    }
+}
