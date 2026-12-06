@@ -87,6 +87,7 @@ static PXI_ARM7_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
 
 const PXI_FIFO_TAG_OS: u8 = 12;
 const PXI_FIFO_TAG_CARD: u8 = 14;
+const PXI_FIFO_TAG_RTC: u8 = 5;
 const OS_PXI_COMMAND_RESET: u32 = 0x10;
 
 const PXI_FIFO_SUCCESS: c_int = 0;
@@ -135,6 +136,29 @@ extern "C" fn arm7_os_receive_callback(_tag: c_int, data: u32, error: c_int) {
         .send_word(GuestMemoryDomain::Arm7, response)
         .is_err()
     {
+        PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Responder RTC mínimo do ARM7 (tag 5).
+/// Executa comandos no RTC da sessão, atualiza OSSystemWork e responde pelo PXI.
+extern "C" fn arm7_rtc_receive_callback(_tag: c_int, data: u32, error: c_int) {
+    if error != 0 {
+        return;
+    }
+    let Some(binding) = active_binding() else {
+        return;
+    };
+    let command = ((data & 0x0000_7F00) >> 8) as u8;
+    let Some(result) = binding.service.process_rtc_command(command) else {
+        PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+        return;
+    };
+    let response_data = (u32::from(command) << 8) | u32::from(result);
+    let Ok(response) = PxiMessage::new(PXI_FIFO_TAG_RTC, response_data, false) else {
+        return;
+    };
+    if binding.service.send_word(GuestMemoryDomain::Arm7, response).is_err() {
         PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -213,6 +237,18 @@ pub extern "C" fn pxi_init_fifo() {
             PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
         }
 
+        if binding.service.has_rtc_device()
+            && binding
+                .service
+                .set_c_callback(
+                    GuestMemoryDomain::Arm7,
+                    PXI_FIFO_TAG_RTC,
+                    Some(arm7_rtc_receive_callback),
+                )
+                .is_err()
+        {
+            PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
         if binding
             .service
             .set_c_callback(

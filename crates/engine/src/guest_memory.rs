@@ -13,7 +13,8 @@
 use arkeon_ds_services::{
     HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, MI_EXMEMCNT_GUEST_ADDRESS,
-    MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError, OsInitLockPairReport,
+    HostRtcClock, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
+    OsInitLockPairReport, RtcArm7Device,
     OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError, PXI_FIFO_DEPTH,
     PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
     PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer,
@@ -60,6 +61,7 @@ pub struct PxiReceiveService {
     system_work: Arc<OsSystemWork>,
     ipc_sync: PxiIpcSyncLink,
     initialized: Arc<Mutex<[bool; 2]>>,
+    rtc_device: Arc<Mutex<Option<RtcArm7Device>>>,
 }
 
 impl fmt::Debug for PxiReceiveService {
@@ -71,6 +73,36 @@ impl fmt::Debug for PxiReceiveService {
 }
 
 impl PxiReceiveService {
+    /// Configura o relógio civil do responder RTC ARM7 antes de PXI_InitFifo.
+    /// O offset UTC local deve ser informado pelo adaptador da plataforma.
+    pub fn configure_rtc_clock(&self, clock: HostRtcClock) {
+        *self
+            .rtc_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(RtcArm7Device::new(clock));
+    }
+
+    /// Informa se o responder RTC está configurado para esta sessão.
+    #[must_use]
+    pub fn has_rtc_device(&self) -> bool {
+        self.rtc_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
+    }
+
+    /// Executa um comando RTC no dispositivo ARM7 quando configurado.
+    pub fn process_rtc_command(&self, command: u8) -> Option<u8> {
+        let mut device = self
+            .rtc_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        device
+            .as_mut()
+            .map(|rtc| rtc.process_command(command, &self.system_work))
+    }
+
     /// Inicializa uma das vistas IPC FIFO segundo o estado one-shot do NitroSDK.
     ///
     /// Cada endpoint limpa apenas sua própria tabela de callbacks/checker,
@@ -959,6 +991,7 @@ pub struct GuestMemorySession {
     pxi_transport: Arc<Mutex<PxiTransport>>,
     pxi_receive_callbacks: Arc<Mutex<[PxiCallbackTable; 2]>>,
     pxi_initialized: Arc<Mutex<[bool; 2]>>,
+    pxi_rtc_device: Arc<Mutex<Option<RtcArm7Device>>>,
     system_work: Arc<OsSystemWork>,
     mi_exmemcnt: MiExMemcntRegister,
     os_init_lock_pair_attempted: bool,
@@ -987,6 +1020,7 @@ impl GuestMemorySession {
                 PxiCallbackTable::default(),
             ])),
             pxi_initialized: Arc::new(Mutex::new([false; 2])),
+            pxi_rtc_device: Arc::new(Mutex::new(None)),
             system_work: Arc::new(OsSystemWork::new()),
             mi_exmemcnt: MiExMemcntRegister::default(),
             os_init_lock_pair_attempted: false,
@@ -1238,6 +1272,7 @@ impl GuestMemorySession {
             system_work: Arc::clone(&self.system_work),
             ipc_sync: self.pxi_ipc_sync.clone(),
             initialized: Arc::clone(&self.pxi_initialized),
+            rtc_device: Arc::clone(&self.pxi_rtc_device),
         }
     }
 

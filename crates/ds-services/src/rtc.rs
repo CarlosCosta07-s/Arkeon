@@ -13,6 +13,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::os_system_work::OsSystemWork;
+
 /// Primeiro ano representável pelo RTC do Nintendo DS.
 pub const RTC_MIN_YEAR: u16 = 2000;
 /// Último ano representável pelo RTC do Nintendo DS.
@@ -291,6 +293,116 @@ impl HostRtcClock {
     }
 }
 
+
+/// Tag da FIFO PXI usado pelo RTC ARM7.
+pub const RTC_PXI_FIFO_TAG: u8 = 5;
+/// Resultado PXI para comando RTC concluído.
+pub const RTC_PXI_RESULT_SUCCESS: u8 = 0;
+/// Resultado PXI para comando RTC desconhecido.
+pub const RTC_PXI_RESULT_INVALID_COMMAND: u8 = 1;
+/// Resultado PXI para falha fatal ao consultar o relógio hospedeiro.
+pub const RTC_PXI_RESULT_FATAL_ERROR: u8 = 4;
+
+/// Dispositivo RTC ARM7 ligado aos registradores compartilhados do OSSystemWork.
+///
+/// O relógio civil e seu offset UTC local são fornecidos pelo adaptador host.
+/// Writes de data/hora são reconhecidos, mas não alteram o relógio do sistema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RtcArm7Device {
+    clock: HostRtcClock,
+    status1: u16,
+    status2: u16,
+    pulse: u32,
+    alarms: [u32; 2],
+    adjust: u32,
+    free_register: u32,
+}
+
+impl RtcArm7Device {
+    /// Inicializa o RTC em modo de 24 horas.
+    #[must_use]
+    pub const fn new(clock: HostRtcClock) -> Self {
+        Self {
+            clock,
+            status1: 0x0002,
+            status2: 0,
+            pulse: 0,
+            alarms: [0; 2],
+            adjust: 0,
+            free_register: 0,
+        }
+    }
+
+    /// Executa um comando PXI RTC e atualiza os registradores compartilhados.
+    ///
+    /// O retorno ocupa os oito bits baixos da resposta PXI:
+    /// 0 sucesso, 1 comando desconhecido ou 4 falha fatal de relógio.
+    pub fn process_command(&mut self, command: u8, system_work: &OsSystemWork) -> u8 {
+        match command {
+            0x00 | 0x01 => RTC_PXI_RESULT_SUCCESS,
+            0x10 => match self.clock.now() {
+                Ok(now) => {
+                    write_rtc_u32(system_work, 0, now.raw_date_register());
+                    write_rtc_u32(system_work, 4, now.raw_time_register());
+                    RTC_PXI_RESULT_SUCCESS
+                }
+                Err(_) => RTC_PXI_RESULT_FATAL_ERROR,
+            },
+            0x11 => match self.clock.now() {
+                Ok(now) => {
+                    write_rtc_u32(system_work, 0, now.raw_date_register());
+                    RTC_PXI_RESULT_SUCCESS
+                }
+                Err(_) => RTC_PXI_RESULT_FATAL_ERROR,
+            },
+            0x12 => match self.clock.now() {
+                Ok(now) => {
+                    write_rtc_u32(system_work, 4, now.raw_time_register());
+                    RTC_PXI_RESULT_SUCCESS
+                }
+                Err(_) => RTC_PXI_RESULT_FATAL_ERROR,
+            },
+            0x13 => { write_rtc_u32(system_work, 0, self.pulse); RTC_PXI_RESULT_SUCCESS }
+            0x14 => { write_rtc_u32(system_work, 4, self.alarms[0]); RTC_PXI_RESULT_SUCCESS }
+            0x15 => { write_rtc_u32(system_work, 4, self.alarms[1]); RTC_PXI_RESULT_SUCCESS }
+            0x16 => { write_rtc_u16(system_work, 0, self.status1); RTC_PXI_RESULT_SUCCESS }
+            0x17 => { write_rtc_u16(system_work, 2, self.status2); RTC_PXI_RESULT_SUCCESS }
+            0x18 => { write_rtc_u32(system_work, 0, self.adjust); RTC_PXI_RESULT_SUCCESS }
+            0x19 => { write_rtc_u32(system_work, 0, self.free_register); RTC_PXI_RESULT_SUCCESS }
+            // Host wall-clock remains authoritative.
+            0x20..=0x22 => RTC_PXI_RESULT_SUCCESS,
+            0x23 => { self.pulse = read_rtc_u32(system_work, 0); RTC_PXI_RESULT_SUCCESS }
+            0x24 => { self.alarms[0] = read_rtc_u32(system_work, 4); RTC_PXI_RESULT_SUCCESS }
+            0x25 => { self.alarms[1] = read_rtc_u32(system_work, 4); RTC_PXI_RESULT_SUCCESS }
+            0x26 => { self.status1 = read_rtc_u16(system_work, 0); RTC_PXI_RESULT_SUCCESS }
+            0x27 => { self.status2 = read_rtc_u16(system_work, 2); RTC_PXI_RESULT_SUCCESS }
+            0x28 => { self.adjust = read_rtc_u32(system_work, 0); RTC_PXI_RESULT_SUCCESS }
+            0x29 => { self.free_register = read_rtc_u32(system_work, 0); RTC_PXI_RESULT_SUCCESS }
+            _ => RTC_PXI_RESULT_INVALID_COMMAND,
+        }
+    }
+}
+
+fn read_rtc_u16(system_work: &OsSystemWork, offset: usize) -> u16 {
+    let mut bytes = [0_u8; 2];
+    let _ = system_work.read_rtc_register_bytes(offset, &mut bytes);
+    u16::from_le_bytes(bytes)
+}
+
+fn write_rtc_u16(system_work: &OsSystemWork, offset: usize, value: u16) {
+    let _ = system_work.write_rtc_register_bytes(offset, &value.to_le_bytes());
+}
+
+fn read_rtc_u32(system_work: &OsSystemWork, offset: usize) -> u32 {
+    let mut bytes = [0_u8; 4];
+    let _ = system_work.read_rtc_register_bytes(offset, &mut bytes);
+    u32::from_le_bytes(bytes)
+}
+
+fn write_rtc_u32(system_work: &OsSystemWork, offset: usize, value: u32) {
+    let _ = system_work.write_rtc_register_bytes(offset, &value.to_le_bytes());
+}
+
 const fn validate_utc_offset(offset_minutes: i16) -> Result<(), RtcError> {
     if offset_minutes < -RTC_MAX_UTC_OFFSET_MINUTES || offset_minutes > RTC_MAX_UTC_OFFSET_MINUTES {
         Err(RtcError::InvalidUtcOffset(offset_minutes))
@@ -401,4 +513,54 @@ mod tests {
             Err(RtcError::YearOutOfRange(2100))
         ));
     }
+    #[test]
+    fn arm7_rtc_reads_date_time_into_the_shared_nitro_register_window() {
+        use crate::os_system_work::OsSystemWork;
+        use super::RtcArm7Device;
+
+        let mut clock = HostRtcClock::new(0).unwrap();
+        clock.set_fixed_time(RtcDateTime::new(2024, 2, 29, 23, 5, 9).unwrap());
+        let mut rtc = RtcArm7Device::new(clock);
+        let system_work = OsSystemWork::new();
+
+        assert_eq!(rtc.process_command(0x10, &system_work), 0);
+        let mut registers = [0_u8; 8];
+        assert!(system_work.read_rtc_register_bytes(0, &mut registers));
+        assert_eq!(u32::from_le_bytes(registers[0..4].try_into().unwrap()), 0x0429_0224);
+        assert_eq!(u32::from_le_bytes(registers[4..8].try_into().unwrap()), 0x0009_0563);
+    }
+
+    #[test]
+    fn arm7_rtc_acknowledges_guest_time_writes_without_changing_host_time() {
+        use crate::os_system_work::OsSystemWork;
+        use super::RtcArm7Device;
+
+        let mut clock = HostRtcClock::new(0).unwrap();
+        clock.set_fixed_time(RtcDateTime::new(2024, 2, 29, 23, 5, 9).unwrap());
+        let mut rtc = RtcArm7Device::new(clock);
+        let system_work = OsSystemWork::new();
+
+        let guest_date = 0x0328_0123_u32;
+        assert!(system_work.write_rtc_register_bytes(0, &guest_date.to_le_bytes()));
+        assert_eq!(rtc.process_command(0x21, &system_work), 0);
+        assert_eq!(rtc.process_command(0x11, &system_work), 0);
+
+        let mut date = [0_u8; 4];
+        assert!(system_work.read_rtc_register_bytes(0, &mut date));
+        assert_eq!(u32::from_le_bytes(date), 0x0429_0224);
+    }
+
+    #[test]
+    fn arm7_rtc_rejects_unknown_commands_and_bounds_register_access() {
+        use crate::os_system_work::OsSystemWork;
+        use super::RtcArm7Device;
+
+        let mut rtc = RtcArm7Device::new(HostRtcClock::new(0).unwrap());
+        let system_work = OsSystemWork::new();
+
+        assert_eq!(rtc.process_command(0x7F, &system_work), RTC_PXI_RESULT_INVALID_COMMAND);
+        assert!(!system_work.read_rtc_register_bytes(8, &mut [0_u8; 1]));
+        assert!(!system_work.write_rtc_register_bytes(7, &[1, 2]));
+    }
+
 }

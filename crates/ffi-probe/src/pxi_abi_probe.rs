@@ -7,6 +7,7 @@ mod tests {
 
     use arkeon_ds_services::pxi::PxiDispatchOutcome;
     use arkeon_ds_services::{
+        HostRtcClock, RtcDateTime, HW_MAIN_MEM_SYSTEM_ADDRESS,
         HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, IrqMask, PXI_IPCFIFOCNT_GUEST_ADDRESS,
         PXI_SEND_FIFO_GUEST_ADDRESS, PxiMessage,
     };
@@ -237,4 +238,47 @@ mod tests {
             "o responder CARD não deve inventar uma confirmação ou remoção"
         );
     }
+    #[test]
+    fn arm7_rtc_tag_reads_date_time_and_replies_through_the_c_pxi_path() {
+        let _host_irq_guard = crate::HOST_IRQ_ABI_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        CALLBACK_TAG.store(-1, Ordering::Release);
+        CALLBACK_DATA.store(0, Ordering::Release);
+        CALLBACK_ERROR.store(-1, Ordering::Release);
+
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        let service = session.pxi_receive_service();
+        let mut clock = HostRtcClock::new(0).expect("offset UTC válido");
+        clock.set_fixed_time(RtcDateTime::new(2024, 2, 29, 23, 5, 9).expect("data RTC válida"));
+        service.configure_rtc_clock(clock);
+
+        let _binding = session.bind_pxi_c_api(GuestMemoryDomain::Arm9);
+        super::super::ffi::pxi_abi_probe_init();
+
+        assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(5, 1), 1);
+        super::super::ffi::pxi_abi_probe_set_callback(5, Some(receive_callback));
+        assert_eq!(super::super::ffi::pxi_abi_probe_send_word(5, 0x0000_1000, 0), 0);
+
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm7),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 5 })
+        );
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm9),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 5 })
+        );
+        assert_eq!(CALLBACK_TAG.load(Ordering::Acquire), 5);
+        assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x0000_1000);
+        assert_eq!(CALLBACK_ERROR.load(Ordering::Acquire), 0);
+
+        let mut raw_rtc = [0_u8; 8];
+        assert!(session.os_system_work().read_guest_memory(
+            HW_MAIN_MEM_SYSTEM_ADDRESS + 0x1E8,
+            &mut raw_rtc
+        ));
+        assert_eq!(u32::from_le_bytes(raw_rtc[0..4].try_into().unwrap()), 0x0429_0224);
+        assert_eq!(u32::from_le_bytes(raw_rtc[4..8].try_into().unwrap()), 0x0009_0563);
+    }
+
 }

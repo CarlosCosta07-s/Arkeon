@@ -556,6 +556,33 @@ impl OsSystemWork {
         HW_MAIN_MEM_SYSTEM_ADDRESS
     }
 
+    /// Reads a byte range from the eight-byte RTC register window.
+    /// Offsets 0..4 contain date/status/pulse; offsets 4..8 contain time/alarm data.
+    pub fn read_rtc_register_bytes(&self, offset: usize, destination: &mut [u8]) -> bool {
+        if offset > self.real_time_clock.len()
+            || destination.len() > self.real_time_clock.len().saturating_sub(offset)
+        {
+            return false;
+        }
+        for (index, byte) in destination.iter_mut().enumerate() {
+            *byte = self.real_time_clock[offset + index].load(Ordering::Acquire);
+        }
+        true
+    }
+
+    /// Writes a byte range into the eight-byte RTC register window.
+    pub fn write_rtc_register_bytes(&self, offset: usize, source: &[u8]) -> bool {
+        if offset > self.real_time_clock.len()
+            || source.len() > self.real_time_clock.len().saturating_sub(offset)
+        {
+            return false;
+        }
+        for (index, byte) in source.iter().copied().enumerate() {
+            self.real_time_clock[offset + index].store(byte, Ordering::Release);
+        }
+        true
+    }
+
     /// Reads a byte range from the complete 0x400-byte guest OSSystemWork block.
     pub fn read_guest_memory(&self, guest_address: u32, destination: &mut [u8]) -> bool {
         let Some(offset) = guest_address.checked_sub(HW_MAIN_MEM_SYSTEM_ADDRESS) else {

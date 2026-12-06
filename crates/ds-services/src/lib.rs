@@ -70,7 +70,9 @@ pub use pxi::{
 };
 
 pub use rtc::{
-    HostRtcClock, RTC_MAX_UTC_OFFSET_MINUTES, RTC_MAX_YEAR, RTC_MIN_YEAR, RtcDateTime, RtcError,
+    HostRtcClock, RTC_MAX_UTC_OFFSET_MINUTES, RTC_MAX_YEAR, RTC_MIN_YEAR, RtcArm7Device,
+    RtcDateTime, RtcError, RTC_PXI_FIFO_TAG, RTC_PXI_RESULT_FATAL_ERROR,
+    RTC_PXI_RESULT_INVALID_COMMAND, RTC_PXI_RESULT_SUCCESS,
 };
 
 pub use mi_exmemcnt::{

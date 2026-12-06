@@ -233,3 +233,21 @@ O código original de Platinum consulta o estado do cartão por meio de CARD_IsP
 ### Limites
 
 Este incremento não implementa remoção física do cartão, a interface SPI AUXSPIDATA/identificação infravermelha, o protocolo de backup/salvamento no tag FS 11, nem a persistência da mídia. O callback tag 14 é somente a resposta mínima para a mídia fixa presente na sessão host; detecção e operações reais continuam pendentes.
+
+
+## 12. Responder RTC ARM7 (06/12/2026)
+
+### Contrato observado
+
+O NitroSDK define o tag PXI RTC como 5 e comandos de leitura de data/hora como 0x10, 0x11 e 0x12. A resposta usa a mesma identificação do comando, com o resultado nos oito bits baixos. O código de Platinum chama RTC_Init e depois RTC_GetDateTimeAsync em InitRTC; a conclusão do callback depende dessa resposta e dos oito bytes compartilhados real_time_clock em OSSystemWork. O Eidos implementa o mesmo contrato com a hora civil do host.
+
+### Implementação
+
+- A sessão pode configurar um HostRtcClock com o offset UTC local fornecido pelo adaptador de plataforma; UTC não é presumido como horário local.
+- PXI_InitFifo anuncia o callback ARM7 do tag 5 somente quando o relógio foi configurado antes da inicialização.
+- Os comandos 0x10/0x11/0x12 gravam data/hora BCD no intervalo real_time_clock de OSSystemWork. Os comandos 0x13–0x19 e 0x23–0x29 também são atendidos; writes de data/hora são reconhecidos sem alterar o relógio host. Comandos desconhecidos retornam resultado 1.
+- O teste C/Rust fixa 2024-02-29 23:05:09, envia READ_DATETIME pelo PXI, valida a resposta e confere os bytes compartilhados do DS.
+
+### Limites
+
+A plataforma ainda precisa configurar o offset UTC local na sessão antes de PXI_InitFifo; sem isso, o callback RTC não é anunciado. Alarmes e interrupções físicas RTC não são gerados, e alterações de data/hora solicitadas pelo jogo não modificam o relógio real do host.
