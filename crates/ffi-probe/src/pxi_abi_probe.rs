@@ -179,9 +179,11 @@ mod tests {
         assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(12, 0), 1);
 
         let runtime = GameRuntime::new();
-        assert!(runtime
-            .install_pxi_receive_service(session.pxi_receive_service())
-            .is_none());
+        assert!(
+            runtime
+                .install_pxi_receive_service(session.pxi_receive_service())
+                .is_none()
+        );
         let _ = OS_EnableIrq();
 
         // OS_ResetSystem envia command 0x10 no tag OS. O ARM7 confirma com
