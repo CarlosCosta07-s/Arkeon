@@ -343,13 +343,7 @@ impl DsInputDevice {
             } else {
                 0
             };
-        let touch_sample = match (self.pending.touch, self.pending.lid_closed) {
-            (Some(point), false) => {
-                let (raw_x, raw_y) = self.calibration.raw_for(point);
-                u32::from(raw_x) | (u32::from(raw_y) << 12) | (1 << 24)
-            }
-            _ => 0,
-        };
+        let touch_sample = self.published.touch_sample;
 
         self.published = DsInputSnapshot {
             frame_number,
@@ -360,6 +354,22 @@ impl DsInputDevice {
         self.next_frame = frame_number.saturating_add(1);
         self.has_published_frame = true;
         self.published
+    }
+
+    /// Realiza uma leitura ADC do stylus e atualiza o buffer compartilhado.
+    ///
+    /// O Touch Panel Nitro só altera HW_TOUCHPANEL_BUF após solicitação de
+    /// amostragem ou uma amostra do modo automático.
+    pub fn sample_touch(&mut self) -> u32 {
+        let sample = match (self.pending.touch, self.pending.lid_closed) {
+            (Some(point), false) => {
+                let (raw_x, raw_y) = self.calibration.raw_for(point);
+                u32::from(raw_x) | (u32::from(raw_y) << 12) | (1 << 24)
+            }
+            _ => 0,
+        };
+        self.published.touch_sample = sample;
+        sample
     }
 
     /// Snapshot imutável do último frame publicado.
@@ -443,12 +453,15 @@ mod tests {
                 lid_closed: false,
             })
             .unwrap();
-        let snapshot = device.publish_frame();
+        let frame_snapshot = device.publish_frame();
+        assert_eq!(frame_snapshot.touch_sample, 0);
 
-        assert_eq!(snapshot.touch_sample & 0x0FFF, 647);
-        assert_eq!((snapshot.touch_sample >> 12) & 0x0FFF, 809);
-        assert_eq!(snapshot.touch_sample & (1 << 24), 1 << 24);
-        assert_eq!(snapshot.touch_sample & (0b11 << 25), 0);
+        let sample = device.sample_touch();
+        assert_eq!(sample & 0x0FFF, 647);
+        assert_eq!((sample >> 12) & 0x0FFF, 809);
+        assert_eq!(sample & (1 << 24), 1 << 24);
+        assert_eq!(sample & (0b11 << 25), 0);
+        assert_eq!(device.snapshot().touch_sample, sample);
     }
 
     #[test]
@@ -479,7 +492,9 @@ mod tests {
             .unwrap();
         let snapshot = device.publish_frame();
         assert_eq!(snapshot.touch_sample, 0);
+        assert_eq!(device.sample_touch(), 0);
     }
+
     #[test]
     fn runtime_frame_publication_is_idempotent_for_the_same_frame_number() {
         let mut device = DsInputDevice::new();
