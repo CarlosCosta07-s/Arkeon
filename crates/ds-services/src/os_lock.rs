@@ -202,10 +202,8 @@ impl OsLockWord {
         );
         self.owner_id
             .store(u16::from_le_bytes([bytes[4], bytes[5]]), Ordering::Release);
-        self.extension.store(
-            u16::from_le_bytes([bytes[6], bytes[7]]),
-            Ordering::Release,
-        );
+        self.extension
+            .store(u16::from_le_bytes([bytes[6], bytes[7]]), Ordering::Release);
         true
     }
 
