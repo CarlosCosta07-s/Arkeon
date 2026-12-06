@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
+use crate::pxi::PxiHandshakePeer;
 
 /// Identidade monotônica de uma thread do jogo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -177,6 +178,8 @@ pub enum OsThreadSchedulerError {
     ThreadTerminated(OsThreadId),
     /// O host não conseguiu criar a thread dedicada ao ciclo idle.
     HostThreadSpawn,
+    /// Um peer ARM7 já foi instalado no runtime.
+    Arm7PeerAlreadyInstalled,
 }
 
 impl Display for OsThreadSchedulerError {
@@ -221,6 +224,9 @@ impl Display for OsThreadSchedulerError {
             }
             Self::ThreadTerminated(id) => {
                 write!(formatter, "a thread {} já foi encerrada", id.get())
+            }
+            Self::Arm7PeerAlreadyInstalled => {
+                formatter.write_str("um peer ARM7 já está instalado no runtime")
             }
             Self::HostThreadSpawn => {
                 formatter.write_str("não foi possível criar a thread host do ciclo idle")
@@ -823,12 +829,33 @@ impl Default for OsThreadScheduler {
     }
 }
 
+/// Peer ARM7 cooperativo anexado ao runtime da sessão.
+#[derive(Default)]
+struct Arm7PeerService {
+    peer: Mutex<Option<Box<dyn PxiHandshakePeer + Send>>>,
+}
+
+impl std::fmt::Debug for Arm7PeerService {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let installed = self
+            .peer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some();
+        formatter
+            .debug_struct("Arm7PeerService")
+            .field("installed", &installed)
+            .finish()
+    }
+}
+
 /// Estado compartilhado do runtime de execução cooperativa das threads do jogo.
 #[derive(Debug)]
 struct OsThreadHostShared {
     scheduler: Mutex<OsThreadScheduler>,
     changed: Condvar,
     idle_host_started: AtomicBool,
+    arm7_peer: Arm7PeerService,
 }
 
 /// Thread host que executa o halt hook sempre que Nitro seleciona a thread idle.
@@ -887,6 +914,7 @@ impl OsThreadHostRuntime {
                 scheduler: Mutex::new(scheduler),
                 changed: Condvar::new(),
                 idle_host_started: AtomicBool::new(false),
+                arm7_peer: Arm7PeerService::default(),
             }),
         })
     }
@@ -1223,6 +1251,65 @@ impl OsThreadHostRuntime {
         Ok(())
     }
 
+    /// Instala o único peer ARM7 cooperativo desta sessão.
+    ///
+    /// O runtime o avança em pontos explícitos de serviço enquanto a thread
+    /// guest que fez a chamada possui o run-token. O peer não ganha uma thread
+    /// host independente e seu passo deve ser curto, limitado e não reentrante.
+    pub fn install_arm7_peer<P>(&self, peer: P) -> Result<(), OsThreadSchedulerError>
+    where
+        P: PxiHandshakePeer + Send + 'static,
+    {
+        let mut slot = self
+            .shared
+            .arm7_peer
+            .peer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if slot.is_some() {
+            return Err(OsThreadSchedulerError::Arm7PeerAlreadyInstalled);
+        }
+        *slot = Some(Box::new(peer));
+        Ok(())
+    }
+
+    /// Entrega um único passo ao peer ARM7 registrado pela thread vinculada.
+    ///
+    /// Resultado None significa que a thread host atual não possui vínculo
+    /// Nitro; Some(false) indica que não há peer instalado; Some(true) confirma
+    /// que um passo foi entregue. A posse do run-token é validada antes de tocar
+    /// o peer.
+    pub fn service_bound_arm7_peer_step(
+    ) -> Result<Option<bool>, OsThreadSchedulerError> {
+        let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
+        let Some(binding) = binding else {
+            return Ok(None);
+        };
+        binding
+            .runtime
+            .service_registered_arm7_peer_step(binding.thread_id)
+            .map(Some)
+    }
+
+    fn service_registered_arm7_peer_step(
+        &self,
+        caller: OsThreadId,
+    ) -> Result<bool, OsThreadSchedulerError> {
+        let scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        let mut slot = self
+            .shared
+            .arm7_peer
+            .peer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(peer) = slot.as_mut() else {
+            return Ok(false);
+        };
+        peer.step();
+        Ok(true)
+    }
+
     /// Cede o token a outra thread pronta e aguarda a retomada da thread chamadora.
     pub fn yield_current(&self, caller: OsThreadId) -> Result<OsThreadId, OsThreadSchedulerError> {
         let mut scheduler = self.lock_scheduler();
@@ -1421,6 +1508,32 @@ mod tests {
         assert_eq!(runtime.current_thread(), Some(launcher));
         assert_eq!(runtime.thread(idle).unwrap().state, OsThreadState::Ready);
         drop(idle_pump);
+    }
+
+    #[test]
+    fn registered_arm7_peer_is_serviced_only_by_the_bound_run_token_owner() {
+        use super::{OsThreadHostRuntime, OsThreadSchedulerError};
+        use crate::pxi::{PxiArm7StartupPeer, PxiIpcSyncLink};
+
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let link = PxiIpcSyncLink::new();
+        runtime
+            .install_arm7_peer(PxiArm7StartupPeer::new(link.clone()))
+            .expect("instalar o peer ARM7 uma vez");
+        assert_eq!(
+            runtime.install_arm7_peer(PxiArm7StartupPeer::new(link.clone())),
+            Err(OsThreadSchedulerError::Arm7PeerAlreadyInstalled)
+        );
+
+        let _binding = runtime.bind_current_thread(launcher, queue).unwrap();
+        link.write_arm9_subpintf(0x0800);
+        assert_eq!(
+            OsThreadHostRuntime::service_bound_arm7_peer_step(),
+            Ok(Some(true))
+        );
+        assert_eq!(link.arm7_sync_nibble(), 7);
     }
 
     #[test]
