@@ -812,3 +812,35 @@ Esta etapa liga os registradores FIFO e o latch host de IRQ 17/18 ao MMIO de Gue
 As requisições de IRQ são testadas no latch pendente; ainda não há uma fixture que registre o handler Nitro PXI original e prove sua execução por toda a cadeia original do dispatcher. A janela MMIO continua disponível pelas APIs Rust da GuestMemorySession; loads/stores C voláteis do código Platinum ainda não são redirecionados automaticamente para ela.
 
 Esta seção atualiza os limites FIFO/IRQ registrados anteriormente em 18.13 e 18.14, mas não altera a conclusão de que OS_InitLock, OS_Init, InitSystem e NitroMain ainda não estão integrados em um caminho de boot executável.
+
+
+## 18.16 Tabela de callbacks PXI por endpoint e despacho limitado
+
+### Referências consultadas
+
+A revisão Eidos `main` consultada nesta etapa é `5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45` (commit de 06/12/2026 às 10:09:05 UTC). Foram revisitados `sdk/pxi.c`, `sdk/pxi.h`, `sdk/os_irq.c` e `docs/runtime.md`. O comportamento de referência é: callbacks registrados por tag; mensagem de tag zero reservada e ignorada; callback executado no handler de recepção; ausência de callback numa mensagem normal causa resposta com ERR; mensagem já marcada como erro e sem callback é descartada. O handler percorre a FIFO de recepção até ficar vazia. A solicitação IRQ é apenas latched; a entrega do handler pertence ao dispatcher e à fronteira segura do runtime.
+
+No NitroSDK fixado em `eaae40f199c0a8827947afbc33227b6ba2f9d45c`, foram conferidos `libraries/pxi/src/pxi_fifo.c` e `include/nitro/pxi/common/fifo.h`. `PXI_SetFifoRecvCallback` atualiza a tabela e o bit correspondente em `OSSystemWork.pxiHandleChecker[PXI_PROC_ARM]`; `PXI_IsCallbackReady` lê esse bit. `PXIi_HandlerRecvFifoNotEmpty` drena as mensagens e aplica as regras descritas acima.
+
+Fontes: [Eidos pxi.c](https://github.com/Project-Holon/eidos/blob/5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45/sdk/pxi.c), [Eidos pxi.h](https://github.com/Project-Holon/eidos/blob/5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45/sdk/pxi.h), [Eidos os_irq.c](https://github.com/Project-Holon/eidos/blob/5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45/sdk/os_irq.c), [Eidos runtime](https://github.com/Project-Holon/eidos/blob/5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45/docs/runtime.md), [NitroSDK pxi_fifo.c](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/libraries/pxi/src/pxi_fifo.c) e [NitroSDK fifo.h](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/pxi/common/fifo.h).
+
+### Implementação própria do Arkeon
+
+- `PxiCallbackTable::callback_for` devolve uma cópia do function pointer associado a uma tag válida, evitando que a invocação dependa da vida do lock da tabela.
+- `GuestMemorySession` mantém duas tabelas independentes, uma por endpoint, e oferece `set_pxi_receive_callback`, `pxi_is_callback_ready` e `pxi_callback_ready_mask`. A prontidão é derivada da tabela host atual.
+- `dispatch_one_pxi_message` remove uma mensagem da FIFO sob o lock de transporte, consulta a tabela sob seu lock e libera ambos antes de executar o callback. Assim, um callback não é chamado de dentro de uma operação MMIO nem enquanto o transporte/tabela está bloqueado.
+- `dispatch_pending_pxi_messages` drena até 16 mensagens por chamada — o limite físico da FIFO — e para ao encontrar a fila vazia. O limite evita que callback que reenvia mensagens monopolize indefinidamente o ponto de serviço.
+- Tag zero é ignorada. Callback registrado recebe tag, payload e flag de erro. Uma mensagem sem callback e sem erro recebe resposta com a mesma tag/payload e bit ERR ligado; uma mensagem sem callback que já contém ERR é descartada sem criar resposta recursiva.
+- O envio da resposta ARM7→ARM9 solicita IRQ 18 por meio do latch host quando o endpoint ARM9 tem receive-not-empty habilitado. A chamada de despacho em si não finge que o handler original já foi executado.
+
+### Fixtures e validação
+
+As novas fixtures em `crates/engine/src/guest_memory.rs` exercitam: tabelas isoladas por endpoint; registro, remoção e prontidão de callbacks; invocação com os três argumentos corretos; tag zero reservada; drenagem múltipla; estado de FIFO vazia; resposta de erro para mensagem sem callback; descarte de uma resposta já marcada com erro. As fixtures são sintéticas e não dependem de ROM, firmware ou conteúdo proprietário.
+
+O workflow do commit de código formatado `27fb12f723c6ea92ca66f3c8f86c0b3184ba661c0f9171796b5426122a2934f8` é [47643291460](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47643291460): Linux concluiu formatação, testes, relatório SaveTable, ABI C/Rust, Clippy e verificação do ícone com sucesso; no último estado consultado, Windows já havia concluído testes, relatório SaveTable e ABI C/Rust com sucesso, mas Clippy e verificação do ícone ainda estavam em execução. O workflow mais novo, acionado pelo registro de referências, também estava em execução. Portanto, não se marca aqui a validação multiplataforma completa até todos os jobs relevantes terminarem. CI não equivale a teste em dispositivo Android físico.
+
+### Limites obrigatórios
+
+Esta etapa integra tabelas de callbacks e uma API Rust explícita de despacho na sessão; ela **não** conecta ainda os símbolos C `PXI_SetFifoRecvCallback` e `PXI_IsCallbackReady`, nem executa automaticamente `PXIi_HandlerRecvFifoNotEmpty` a partir do latch IRQ 18/dispatcher OS. O ready mask ainda não é publicado em um único backing guest compartilhado de `OSSystemWork.pxiHandleChecker`; `PXI_InitFifo` continua fora do caminho original de boot. O host precisa chamar explicitamente `dispatch_pending_pxi_messages` no ponto de serviço apropriado.
+
+Também não há responders PXI ARM7 por tag, execução de firmware/código ARM7, nem a cadeia completa de IRQ do código original de Platinum. Loads/stores C voláteis do jogo ainda não são redirecionados automaticamente para a janela MMIO de `GuestMemorySession`. Assim, as fixtures comprovam o contrato do serviço Rust e não uma inicialização original NitroMain, uma comunicação real com firmware, nem boot jogável. `OS_InitLock`, `OS_Init`, `InitSystem` e `NitroMain` permanecem sem integração completa ao caminho executável.
