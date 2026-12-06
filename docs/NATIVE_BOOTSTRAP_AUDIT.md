@@ -631,3 +631,22 @@ A fixture `nitro_arm9_os_init_lock_adapter_updates_both_mi_bus_owner_fields` ava
 `MiExMemcntRegister` ainda é um backing atômico host. **Ele não está mapeado no registrador guest `0x04000204`, não possui read/write hooks no mapa MMIO e não é acessado pelo código C original de Platinum.** A implementação valida a semântica das operações exigidas pelo NitroSDK, mas não prova acesso real ao hardware virtualizado.
 
 Também continuam pendentes o único backing persistente de `OSSystemWork` compartilhado pelos domínios ARM9/ARM7, a conexão do transporte PXI ao peer ARM7/run-token e a integração das máquinas de estado ao caminho original `OS_Init`. Portanto, este adapter não libera o gate de `OS_InitLock`, não é uma implementação completa de `OS_InitLock` e não altera a decisão de manter `OS_Init` fora do fluxo até que a memória compartilhada, o peer e a MMIO guest estejam ligados e testados.
+## 18.8 Peer ARM7 determinístico para o handshake IPCSYNC
+
+### Contrato observado no NitroSDK
+
+`PXI_Init()` chama `PXI_InitFifo()`. Na inicialização não-emulador, o lado ARM9 lê o nibble recebido, publica o mesmo valor como eco e aguarda uma mudança; o loop só termina quando recebe zero após pelo menos cinco iterações. O lado ARM7 publica os nibbles de 8 até 0 e aguarda o eco de cada um antes de avançar. O handshake acontece antes do tráfego normal de mensagens PXI.
+
+Fonte fixada: [NitroSDK `pxi_init.c`](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/libraries/pxi/src/pxi_init.c) e [NitroSDK `pxi_fifo.c`](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/libraries/pxi/src/pxi_fifo.c). A revisão Eidos consultada continua `c4838f1d3ff33d1b441d723783e9c019f8c360d2` (`main`), incluindo `docs/boot.md` e `docs/runtime.md`; a separação entre código do jogo, memória/registradores guest e serviço host é a referência de comportamento. Nenhum código, asset ou fixture do Eidos foi reutilizado.
+
+### Implementação Arkeon
+
+`arkeon-ds-services::pxi::PxiIpcSyncLink` modela os dois nibbles de saída independentes com estado atômico compartilhado. `PxiArm7StartupPeer` implementa somente o lado ARM7 do protocolo: publica 8 e avança em direção a 0 quando observa o eco correspondente do ARM9. O `run_pxi_startup_handshake` existente continua sendo o lado ARM9, com limite de tentativas e relatório de progresso.
+
+A fixture `nitro_arm7_startup_peer_echoes_the_arm9_sync_sequence_from_eight_to_zero` verifica a sequência, a ausência de avanço antes do eco, oito mudanças aceitas e a observação do eco terminal zero pelo peer ARM7. Esse peer é uma máquina de estados cooperativa, não um interpretador ARM nem uma implementação de firmware ARM7.
+
+### Limite obrigatório
+
+`PxiIpcSyncLink` ainda não está conectado ao registrador guest `REG_PXI_INTF` em `0x04000180`. O Arkeon ainda não liga o peer ao run-token/scheduler da sessão, ao backing compartilhado de `OSSystemWork`, ao registrador IPCFIFOCNT/FIFO, à IRQ de recepção ou aos callbacks Nitro. `PxiTransport` continua sendo uma primitiva de fila host separada.
+
+Portanto, o teste demonstra somente o protocolo de nibble entre dois endpoints host. Não comprova `PXI_InitFifo` executado pelo código original, não habilita `PXI_Init` na cadeia de `OS_Init` e não altera o gate de boot. O próximo passo é conectar o link IPCSYNC a uma camada MMIO guest e agendar o peer no runtime ARM7 da sessão, mantendo FIFO, IRQ e `OSSystemWork` como etapas separadas.
