@@ -330,6 +330,20 @@ pub extern "C" fn OS_SetIrqMask(intr: u32) -> u32 {
     HOST_ENABLED_IRQ_MASK.swap(intr, Ordering::AcqRel)
 }
 
+/// Limpa os pedidos IF selecionados e retorna a máscara IF anterior.
+///
+/// A máscara retornada representa todo o IF anterior, como no NitroSDK; a
+/// operação de limpeza aplica write-one-to-clear somente aos bits solicitados.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_ResetRequestIrqMask(intr: u32) -> u32 {
+    let previous_ime = OS_DisableIrq();
+    let previous_requests = pending_host_irq_requests();
+    clear_host_irq_requests(IrqMask::new(intr));
+    let _ = OS_RestoreIrq(previous_ime);
+    previous_requests.bits()
+}
+
 /// Habilita os bits IE solicitados e retorna a máscara anterior.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]

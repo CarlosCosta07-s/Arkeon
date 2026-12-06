@@ -154,3 +154,28 @@ Esta etapa fecha somente a borda C dos dois símbolos de callback. Ela **não** 
 
 Os testes desta etapa são sintéticos e verificam publicação no checker compartilhado, isolamento entre sessões aninhadas, remoção de callbacks e entradas inválidas. Eles não equivalem a um boot de Platinum nem demonstram comunicação com firmware real.
 
+
+
+## 8. Inicialização one-shot PXI e handler IRQ18 (06/12/2026)
+
+### Referências verificadas
+
+A revisão atual consultada de Eidos é `Project-Holon/eidos/main`, commit `ecd5b2010821d343b34ab2cee8b46dd5f67a9afc`. Em `sdk/pxi.c`, `PXI_InitFifo` é o shim que prepara o FIFO, registra o handler de recepção e avança a metade ARM7 do handshake IPCSYNC durante a espera. O runtime entrega o handler depois do retorno da espera/halt, não no instante da escrita FIFO.
+
+O contrato do SDK foi conferido em `ntrtwl/NitroSDK`, revisão `eaae40f199c0a8827947afbc33227b6ba2f9d45c`: `libraries/pxi/src/pxi_fifo.c`, `include/nitro/pxi/common/fifo.h` e `include/nitro/os/common/interrupt.h`. A inicialização limpa a tabela local de callbacks e o checker do processador, prepara `IPCFIFOCNT`, limpa o pedido IRQ18, instala `PXIi_HandlerRecvFifoNotEmpty` e habilita a máscara de recepção. `OS_ResetRequestIrqMask` retorna a máscara IF anterior e limpa apenas os bits solicitados.
+
+### Implementação própria
+
+- `PxiReceiveService::initialize_endpoint` mantém o estado one-shot por sessão e endpoint. A operação é serializada com o registro de callback; limpa somente a tabela e o `pxiHandleChecker` do endpoint, ativa a FIFO e o receive IRQ e limpa a fila de envio daquele endpoint.
+- `PXI_InitFifo` agora é exportado com a assinatura C Nitro. Para o endpoint ARM9, chama o serviço one-shot, prepara a vista ARM7 host, limpa o pedido IRQ18, registra o handler e habilita a máscara.
+- O handshake é limitado e reproduzível: `PxiArm7StartupPeer` avança o nibble 8→0 dentro da espera de inicialização. Esse peer implementa somente o protocolo IPCSYNC; não é execução de firmware ARM7 nem um processador.
+- `PXIi_HandlerRecvFifoNotEmpty` é exportado e registrado como handler IRQ18. Ele drena a FIFO pelo serviço da sessão ativa; a tabela e o transporte são liberados antes de cada callback C.
+- `OS_ResetRequestIrqMask` foi acrescentado à ABI host com o retorno do IF anterior e sem consumir pedidos de outras fontes.
+- A fixture `arkeon-ffi-probe` agora compila código C que chama `PXI_InitFifo`, `PXI_SetFifoRecvCallback` e `PXI_IsCallbackReady`. O teste envia uma mensagem pelo endpoint ARM7 e confirma que o dispatcher de IRQ entrega o callback C registrado para ARM9.
+
+### Limites que permanecem
+
+O peer ARM7 desta etapa atende somente o handshake inicial. Não há firmware ARM7, responders por tag para RTC/touch/som/PM/FS/OS/cartão, nem execução das unidades ARM7 do NitroSDK. Somente a inicialização do endpoint ARM9 está ligada ao símbolo C; a preparação ARM7 é um serviço host estreito para que o transporte bidirecional possa ser testado.
+
+O binding PXI deve permanecer vivo na mesma thread que executa o código guest e recebe o dispatcher IRQ. Sem binding ativo, os símbolos C falham de forma fechada e o handler não consome a FIFO. O código original `OS_Init`, `InitSystem` e `NitroMain` ainda não está conectado a uma sessão executável. Portanto, esta etapa não declara boot headless nem primeira tela de Platinum.
+

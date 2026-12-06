@@ -6,6 +6,7 @@
 pub mod os_arena_abi_probe;
 pub mod os_lock_abi_probe;
 pub mod os_system_work_abi_probe;
+pub mod pxi_abi_probe;
 pub mod os_tick_abi_probe;
 pub mod platinum_heap_init_abi;
 pub mod sys_task_abi_probe;
@@ -127,6 +128,15 @@ pub(crate) mod ffi {
         fn arkeon_os_system_work_lock_cartridge_offset() -> usize;
         fn arkeon_os_system_work_lock_init_offset() -> usize;
         fn arkeon_os_system_work_command_area_offset() -> usize;
+        fn arkeon_pxi_abi_probe_init();
+        fn arkeon_pxi_abi_probe_set_callback(
+            tag: core::ffi::c_int,
+            callback: Option<extern "C" fn(core::ffi::c_int, u32, core::ffi::c_int)>,
+        );
+        fn arkeon_pxi_abi_probe_is_callback_ready(
+            tag: core::ffi::c_int,
+            processor: core::ffi::c_int,
+        ) -> core::ffi::c_int;
     }
 
     pub(super) fn add(state: &mut AbiProbeState, amount: u32) -> i32 {
@@ -162,6 +172,28 @@ pub(crate) mod ffi {
                 arkeon_os_lock_extension_offset(),
             ]
         }
+    }
+
+    pub(crate) fn pxi_abi_probe_init() {
+        // SAFETY: a fixture C chama PXI_InitFifo sem argumentos, conforme a ABI Nitro.
+        unsafe { arkeon_pxi_abi_probe_init() }
+    }
+
+    pub(crate) fn pxi_abi_probe_set_callback(
+        tag: core::ffi::c_int,
+        callback: Option<extern "C" fn(core::ffi::c_int, u32, core::ffi::c_int)>,
+    ) {
+        // SAFETY: a assinatura do callback é a PXIFifoCallback Nitro e o ponteiro
+        // permanece válido pelo escopo do teste que o registra.
+        unsafe { arkeon_pxi_abi_probe_set_callback(tag, callback) }
+    }
+
+    pub(crate) fn pxi_abi_probe_is_callback_ready(
+        tag: core::ffi::c_int,
+        processor: core::ffi::c_int,
+    ) -> core::ffi::c_int {
+        // SAFETY: a fixture recebe somente inteiros C e devolve BOOL como int.
+        unsafe { arkeon_pxi_abi_probe_is_callback_ready(tag, processor) }
     }
 
     pub(crate) fn os_system_work_layout() -> [usize; 11] {

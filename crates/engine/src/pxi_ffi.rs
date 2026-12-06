@@ -10,8 +10,11 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_int;
 use core::marker::PhantomData;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use arkeon_ds_services::pxi::PxiCReceiveCallback;
+use arkeon_ds_services::pxi::{
+    PxiArm7StartupPeer, PxiCReceiveCallback, run_pxi_startup_handshake,
+};
 
 use crate::guest_memory::{GuestMemoryDomain, PxiReceiveService};
 
@@ -73,6 +76,76 @@ impl Drop for PxiApiBindingGuard {
                 bindings.remove(index);
             }
         });
+    }
+}
+
+static PXI_INIT_HANDSHAKE_FAILURES: AtomicU64 = AtomicU64::new(0);
+static PXI_IRQ_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
+
+/// Falhas observadas no handshake de inicialização PXI host.
+#[must_use]
+pub fn pxi_init_handshake_failure_count() -> u64 {
+    PXI_INIT_HANDSHAKE_FAILURES.load(Ordering::Acquire)
+}
+
+/// Falhas ao drenar a FIFO pelo handler IRQ PXI.
+#[must_use]
+pub fn pxi_irq_service_failure_count() -> u64 {
+    PXI_IRQ_SERVICE_FAILURES.load(Ordering::Acquire)
+}
+
+/// NitroSDK PXI_InitFifo: inicializa a vista ARM9 uma única vez.
+///
+/// O peer ARM7 usado aqui atende somente o handshake IPCSYNC 8→0. Ele não
+/// executa firmware ARM7 nem instala responders de sistema. O chamador deve
+/// manter o binding da sessão vivo durante o código nativo e o despacho IRQ.
+#[unsafe(export_name = "PXI_InitFifo")]
+pub extern "C" fn pxi_init_fifo() {
+    let Some(binding) = active_binding() else {
+        return;
+    };
+    if binding.domain != GuestMemoryDomain::Arm9 {
+        return;
+    }
+
+    let interrupt_state = crate::os_irq_ffi::OS_DisableInterrupts();
+    if binding.service.initialize_endpoint(GuestMemoryDomain::Arm9) {
+        // O host prepara a vista do peer para que a FIFO bidirecional tenha
+        // os dois endpoints habilitados; isso não inicia firmware ARM7.
+        binding.service.initialize_endpoint(GuestMemoryDomain::Arm7);
+
+        let _ = crate::os_irq_ffi::OS_ResetRequestIrqMask(
+            crate::os_irq_ffi::OS_IE_FIFO_RECV,
+        );
+        crate::os_irq_ffi::OS_SetIrqFunction(
+            crate::os_irq_ffi::OS_IE_FIFO_RECV,
+            Some(pxi_handler_recv_fifo_not_empty),
+        );
+        let _ = crate::os_irq_ffi::OS_EnableIrqMask(
+            crate::os_irq_ffi::OS_IE_FIFO_RECV,
+        );
+
+        let mut peer = PxiArm7StartupPeer::new(binding.service.ipc_sync_link());
+        if run_pxi_startup_handshake(&mut peer, 1).is_ok() {
+            // A última escrita zero encerra o lado ARM7 do protocolo.
+            peer.step();
+        } else {
+            PXI_INIT_HANDSHAKE_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    let _ = crate::os_irq_ffi::OS_RestoreInterrupts(interrupt_state);
+}
+
+/// Handler host para PXIi_HandlerRecvFifoNotEmpty.
+///
+/// É chamado pelo dispatcher OS na fronteira IRQ18, nunca pela escrita MMIO.
+/// O serviço copia cada function pointer e libera seus locks antes de chamar C.
+#[unsafe(export_name = "PXIi_HandlerRecvFifoNotEmpty")]
+pub extern "C" fn pxi_handler_recv_fifo_not_empty() {
+    if let Some(binding) = active_binding()
+        && binding.service.dispatch_pending(binding.domain).is_err()
+    {
+        PXI_IRQ_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
     }
 }
 

@@ -58,6 +58,8 @@ pub struct PxiReceiveService {
     transport: Arc<Mutex<PxiTransport>>,
     callbacks: Arc<Mutex<[PxiCallbackTable; 2]>>,
     system_work: Arc<OsSystemWork>,
+    ipc_sync: PxiIpcSyncLink,
+    initialized: Arc<Mutex<[bool; 2]>>,
 }
 
 impl fmt::Debug for PxiReceiveService {
@@ -69,6 +71,47 @@ impl fmt::Debug for PxiReceiveService {
 }
 
 impl PxiReceiveService {
+    /// Inicializa uma das vistas IPC FIFO segundo o estado one-shot do NitroSDK.
+    ///
+    /// Cada endpoint limpa apenas sua própria tabela de callbacks/checker,
+    /// ativa FIFO + receive IRQ e limpa sua fila de envio. A inicialização é
+    /// serializada com o registro de callbacks para evitar uma corrida parcial.
+    /// Retorna false quando o endpoint já havia sido inicializado.
+    pub fn initialize_endpoint(&self, domain: GuestMemoryDomain) -> bool {
+        let index = pxi_callback_index(domain);
+        let mut initialized = self
+            .initialized
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if initialized[index] {
+            return false;
+        }
+
+        {
+            let mut callbacks = self
+                .callbacks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            callbacks[index] = PxiCallbackTable::default();
+        }
+        self.system_work
+            .set_pxi_callback_checker(pxi_system_work_endpoint(domain), 0);
+
+        self.transport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .initialize_for(pxi_processor(domain));
+
+        initialized[index] = true;
+        true
+    }
+
+    /// Devolve o link IPCSYNC desta sessão para a preparação do peer ARM7 host.
+    #[must_use]
+    pub fn ipc_sync_link(&self) -> PxiIpcSyncLink {
+        self.ipc_sync.clone()
+    }
+
     /// Registra ou remove um callback e publica o bit Nitro em OSSystemWork.
     ///
     /// O checker pertence ao bloco compartilhado da sessão, enquanto a tabela
@@ -80,6 +123,10 @@ impl PxiReceiveService {
         tag: u8,
         callback: Option<PxiReceiveCallback>,
     ) -> Result<(), PxiMessageError> {
+        let _initialized = self
+            .initialized
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let index = pxi_callback_index(domain);
         let mut callbacks = self
             .callbacks
@@ -106,6 +153,10 @@ impl PxiReceiveService {
         tag: u8,
         callback: Option<PxiCReceiveCallback>,
     ) -> Result<(), PxiMessageError> {
+        let _initialized = self
+            .initialized
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let index = pxi_callback_index(domain);
         let mut callbacks = self
             .callbacks
@@ -858,6 +909,7 @@ pub struct GuestMemorySession {
     pxi_ipc_sync: PxiIpcSyncLink,
     pxi_transport: Arc<Mutex<PxiTransport>>,
     pxi_receive_callbacks: Arc<Mutex<[PxiCallbackTable; 2]>>,
+    pxi_initialized: Arc<Mutex<[bool; 2]>>,
     system_work: Arc<OsSystemWork>,
     mi_exmemcnt: MiExMemcntRegister,
     os_init_lock_pair_attempted: bool,
@@ -885,6 +937,7 @@ impl GuestMemorySession {
                 PxiCallbackTable::default(),
                 PxiCallbackTable::default(),
             ])),
+            pxi_initialized: Arc::new(Mutex::new([false; 2])),
             system_work: Arc::new(OsSystemWork::new()),
             mi_exmemcnt: MiExMemcntRegister::default(),
             os_init_lock_pair_attempted: false,
@@ -1134,6 +1187,8 @@ impl GuestMemorySession {
             transport: Arc::clone(&self.pxi_transport),
             callbacks: Arc::clone(&self.pxi_receive_callbacks),
             system_work: Arc::clone(&self.system_work),
+            ipc_sync: self.pxi_ipc_sync.clone(),
+            initialized: Arc::clone(&self.pxi_initialized),
         }
     }
 
