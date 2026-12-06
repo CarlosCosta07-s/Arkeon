@@ -1603,7 +1603,8 @@ mod tests {
 
 #[cfg(test)]
 mod host_rtc_runtime_tests {
-    use arkeon_ds_services::{RtcDateTime, RtcError};
+    use crate::os_irq_ffi;
+    use arkeon_ds_services::{DS_KEY_B, DsInputState, IrqMask, RtcDateTime, RtcError};
 
     use super::GameRuntime;
 
@@ -1643,7 +1644,6 @@ mod host_rtc_runtime_tests {
     #[test]
     fn prepared_vblank_publishes_session_input_before_commit_and_irq() {
         use crate::guest_memory::GuestMemorySession;
-        use arkeon_ds_services::{DS_KEY_B, DsInputState};
 
         os_irq_ffi::OS_ResetRequestIrqMask(1);
         let runtime = GameRuntime::new();
