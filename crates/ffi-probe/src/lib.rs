@@ -140,6 +140,12 @@ pub(crate) mod ffi {
             tag: core::ffi::c_int,
             processor: core::ffi::c_int,
         ) -> core::ffi::c_int;
+        #[cfg(test)]
+        fn arkeon_pxi_abi_probe_send_word(
+            tag: core::ffi::c_int,
+            data: u32,
+            error: core::ffi::c_int,
+        ) -> core::ffi::c_int;
     }
 
     pub(super) fn add(state: &mut AbiProbeState, amount: u32) -> i32 {
@@ -200,6 +206,16 @@ pub(crate) mod ffi {
     ) -> core::ffi::c_int {
         // SAFETY: a fixture recebe somente inteiros C e devolve BOOL como int.
         unsafe { arkeon_pxi_abi_probe_is_callback_ready(tag, processor) }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pxi_abi_probe_send_word(
+        tag: core::ffi::c_int,
+        data: u32,
+        error: core::ffi::c_int,
+    ) -> core::ffi::c_int {
+        // SAFETY: a fixture encaminha os escalares à ABI Nitro e retorna o status.
+        unsafe { arkeon_pxi_abi_probe_send_word(tag, data, error) }
     }
 
     pub(crate) fn os_system_work_layout() -> [usize; 11] {

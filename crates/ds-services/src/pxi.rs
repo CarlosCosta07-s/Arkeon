@@ -482,6 +482,26 @@ impl PxiTransport {
         }
     }
 
+    /// Sends one ARM9 word using the non-blocking NitroSDK API contract.
+    ///
+    /// Unlike a raw send-register store, PXI_SendWordByFifo checks SEND_FULL
+    /// before writing. A full FIFO returns Full without latching a hardware
+    /// FIFO error; a previously latched error is acknowledged and returned
+    /// once as StickyError.
+    pub fn try_send_from_arm9(
+        &mut self,
+        message: PxiMessage,
+    ) -> Result<(), PxiTransportError> {
+        self.ensure_enabled(PxiProcessor::Arm9)?;
+        if self.acknowledge_sticky_error(PxiProcessor::Arm9) {
+            return Err(PxiTransportError::StickyError);
+        }
+        if self.arm9_to_arm7.is_full() {
+            return Err(PxiTransportError::Full);
+        }
+        self.arm9_to_arm7.push(message)
+    }
+
     /// Receives one word from the ARM9-to-ARM7 FIFO.
     pub fn receive_for_arm7(&mut self) -> Result<PxiMessage, PxiTransportError> {
         self.ensure_enabled(PxiProcessor::Arm7)?;
@@ -504,6 +524,24 @@ impl PxiTransport {
                 Err(error)
             }
         }
+    }
+
+    /// Sends one ARM7 word using the non-blocking NitroSDK API contract.
+    ///
+    /// A full FIFO is reported to the caller without setting IPCFIFOCNT.ERR,
+    /// matching PXIi_SetToFifo's pre-write SEND_FULL check.
+    pub fn try_send_from_arm7(
+        &mut self,
+        message: PxiMessage,
+    ) -> Result<(), PxiTransportError> {
+        self.ensure_enabled(PxiProcessor::Arm7)?;
+        if self.acknowledge_sticky_error(PxiProcessor::Arm7) {
+            return Err(PxiTransportError::StickyError);
+        }
+        if self.arm7_to_arm9.is_full() {
+            return Err(PxiTransportError::Full);
+        }
+        self.arm7_to_arm9.push(message)
     }
 
     /// Receives one word from the ARM7-to-ARM9 FIFO.

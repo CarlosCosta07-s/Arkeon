@@ -13,7 +13,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arkeon_ds_services::pxi::{
-    PxiArm7StartupPeer, PxiCReceiveCallback, PxiHandshakePeer, run_pxi_startup_handshake,
+    PxiArm7StartupPeer, PxiCReceiveCallback, PxiHandshakePeer, PxiMessage,
+    PxiTransportError, run_pxi_startup_handshake,
 };
 
 use crate::guest_memory::{GuestMemoryDomain, PxiReceiveService};
@@ -82,6 +83,10 @@ impl Drop for PxiApiBindingGuard {
 static PXI_INIT_HANDSHAKE_FAILURES: AtomicU64 = AtomicU64::new(0);
 static PXI_IRQ_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
 
+const PXI_FIFO_SUCCESS: c_int = 0;
+const PXI_FIFO_FAIL_SEND_ERR: c_int = -1;
+const PXI_FIFO_FAIL_SEND_FULL: c_int = -2;
+
 /// Falhas observadas no handshake de inicialização PXI host.
 #[must_use]
 pub fn pxi_init_handshake_failure_count() -> u64 {
@@ -130,6 +135,37 @@ pub extern "C" fn pxi_init_fifo() {
         }
     }
     let _ = crate::os_irq_ffi::OS_RestoreInterrupts(interrupt_state);
+}
+
+/// NitroSDK PXI_SendWordByFifo: envia uma mensagem de 32 bits sem bloquear.
+///
+/// O contrato reconhece ERR antes da seção crítica; depois verifica SEND_FULL
+/// sob interrupções desabilitadas e só então publica a palavra. Entradas fora
+/// dos campos de tag/dados falham de forma fechada.
+#[unsafe(export_name = "PXI_SendWordByFifo")]
+pub extern "C" fn pxi_send_word_by_fifo(fifotag: c_int, data: u32, err: c_int) -> c_int {
+    let Some(binding) = active_binding() else {
+        return PXI_FIFO_FAIL_SEND_ERR;
+    };
+    let Ok(tag) = u8::try_from(fifotag) else {
+        return PXI_FIFO_FAIL_SEND_ERR;
+    };
+    let Ok(message) = PxiMessage::new(tag, data, (err & 1) != 0) else {
+        return PXI_FIFO_FAIL_SEND_ERR;
+    };
+
+    if binding.service.acknowledge_send_error(binding.domain) {
+        return PXI_FIFO_FAIL_SEND_ERR;
+    }
+
+    let interrupt_state = crate::os_irq_ffi::OS_DisableInterrupts();
+    let status = match binding.service.send_word(binding.domain, message) {
+        Ok(()) => PXI_FIFO_SUCCESS,
+        Err(PxiTransportError::Full) => PXI_FIFO_FAIL_SEND_FULL,
+        Err(_) => PXI_FIFO_FAIL_SEND_ERR,
+    };
+    let _ = crate::os_irq_ffi::OS_RestoreInterrupts(interrupt_state);
+    status
 }
 
 /// Handler host para PXIi_HandlerRecvFifoNotEmpty.

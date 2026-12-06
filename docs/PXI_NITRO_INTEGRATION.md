@@ -179,3 +179,21 @@ O peer ARM7 desta etapa atende somente o handshake inicial. Não há firmware AR
 
 O binding PXI deve permanecer vivo na mesma thread que executa o código guest e recebe o dispatcher IRQ. Sem binding ativo, os símbolos C falham de forma fechada e o handler não consome a FIFO. O código original `OS_Init`, `InitSystem` e `NitroMain` ainda não está conectado a uma sessão executável. Portanto, esta etapa não declara boot headless nem primeira tela de Platinum.
 
+
+
+## 9. Envio C por PXI_SendWordByFifo (06/12/2026)
+
+### Contrato NitroSDK conferido
+
+Na revisão fixada ntrtwl/NitroSDK (eaae40f199c0a8827947afbc33227b6ba2f9d45c), libraries/pxi/src/pxi_fifo.c implementa PXI_SendWordByFifo(int fifotag, u32 data, BOOL err) empacotando PXIFifoMessage e delegando a PXIi_SetToFifo. A rotina consulta primeiro IPCFIFOCNT.ERR, reconhece o erro e retorna PXI_FIFO_FAIL_SEND_ERR (-1); depois desabilita interrupções, verifica SEND_FULL e retorna PXI_FIFO_FAIL_SEND_FULL (-2) sem escrever; se houver espaço, escreve a palavra em IPCFIFOSEND, restaura o estado de interrupções e retorna sucesso (0).
+
+### Implementação própria do Arkeon
+
+- PxiTransport::try_send_from_arm9/arm7 modela o caminho não bloqueante da API separadamente da escrita bruta em IPCFIFOSEND. A fila cheia é observada antes do envio e não cria um erro sticky novo; erros anteriores continuam sendo reconhecidos e devolvidos uma vez.
+- PxiReceiveService::acknowledge_send_error reconhece o estado ERR antes da seção crítica, e PxiReceiveService::send_word serializa a tentativa de envio no endpoint da sessão.
+- arkeon-engine::pxi_ffi exporta PXI_SendWordByFifo(int, u32, BOOL) com os status Nitro 0, -1 e -2, e protege a verificação de fila e a escrita por OS_DisableInterrupts/OS_RestoreInterrupts.
+- A fixture C chama o símbolo exportado e o teste Rust confere: chamada antes da inicialização, transferência ARM9→ARM7 com os campos tag/data/error preservados, código -2 repetido para FIFO cheia e reconhecimento -1 de um ERR anterior gerado por escrita bruta.
+
+### Limites
+
+Este incremento implementa o contrato de envio da API no transporte host, mas não adiciona firmware ARM7 nem responders de serviço (SOUND, RTC, PM, FS, OS, cartão). O envio com sucesso comprova enfileiramento e entrega a um callback sintético de teste; não comprova ainda que NitroMain, OS_Init ou os serviços reais de Platinum concluam o boot.

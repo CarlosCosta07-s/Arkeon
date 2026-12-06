@@ -9,6 +9,7 @@ mod tests {
         HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, IrqMask, PXI_IPCFIFOCNT_GUEST_ADDRESS,
         PXI_SEND_FIFO_GUEST_ADDRESS, PxiMessage,
     };
+    use arkeon_ds_services::pxi::PxiDispatchOutcome;
     use arkeon_engine::GameRuntime;
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use arkeon_engine::os_irq_ffi::{OS_EnableIrq, OS_IE_FIFO_RECV};
@@ -25,6 +26,9 @@ mod tests {
 
     #[test]
     fn c_pxi_init_register_and_irq_handler_use_the_bound_guest_session() {
+        let _host_irq_guard = crate::HOST_IRQ_ABI_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         CALLBACK_TAG.store(-1, Ordering::Release);
         CALLBACK_DATA.store(0, Ordering::Release);
         CALLBACK_ERROR.store(-1, Ordering::Release);
@@ -89,4 +93,82 @@ mod tests {
         assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x0012_3456);
         assert_eq!(CALLBACK_ERROR.load(Ordering::Acquire), 0);
     }
+    
+    #[test]
+    fn c_pxi_send_word_obeys_nitro_status_codes_and_transfers_the_packed_message() {
+        let _host_irq_guard = crate::HOST_IRQ_ABI_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        CALLBACK_TAG.store(-1, Ordering::Release);
+        CALLBACK_DATA.store(0, Ordering::Release);
+        CALLBACK_ERROR.store(-1, Ordering::Release);
+
+        let mut session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        let _binding = session.bind_pxi_c_api(GuestMemoryDomain::Arm9);
+
+        // Antes de PXI_InitFifo, o endpoint ainda não aceita transferências.
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(7, 0x0012_3456, 0),
+            -1
+        );
+
+        super::super::ffi::pxi_abi_probe_init();
+        let service = session.pxi_receive_service();
+        service
+            .set_c_callback(GuestMemoryDomain::Arm7, 7, Some(receive_callback))
+            .expect("registrar callback sintético no peer ARM7");
+
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(7, 0x0012_3456, 1),
+            0
+        );
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm7),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 7 })
+        );
+        assert_eq!(CALLBACK_TAG.load(Ordering::Acquire), 7);
+        assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x0012_3456);
+        assert_eq!(CALLBACK_ERROR.load(Ordering::Acquire), 1);
+
+        // O SDK retorna SEND_FULL (-2) antes de escrever no FIFO. Repetir a
+        // tentativa continua retornando -2: a API não cria ERR sticky ao
+        // simplesmente encontrar a fila cheia.
+        for data in 0..16 {
+            assert_eq!(
+                super::super::ffi::pxi_abi_probe_send_word(8, data, 0),
+                0
+            );
+        }
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(8, 0, 0),
+            -2
+        );
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(8, 1, 0),
+            -2
+        );
+
+        // Uma escrita bruta ao registrador enquanto cheio gera ERR no modelo
+        // de hardware. A próxima chamada Nitro reconhece ERR (-1) e a seguinte
+        // volta a relatar apenas SEND_FULL (-2).
+        let raw = PxiMessage::new(8, 2, false).expect("mensagem raw válida");
+        assert!(
+            session
+                .write_u32_le(
+                    GuestMemoryDomain::Arm9,
+                    GuestAddress::new(PXI_SEND_FIFO_GUEST_ADDRESS),
+                    raw.encode(),
+                )
+                .is_err()
+        );
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(8, 2, 0),
+            -1
+        );
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(8, 3, 0),
+            -2
+        );
+    }
+
 }

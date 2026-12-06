@@ -112,6 +112,37 @@ impl PxiReceiveService {
         self.ipc_sync.clone()
     }
 
+    /// Reconhece um erro sticky no endpoint antes da seção crítica de envio Nitro.
+    pub fn acknowledge_send_error(&self, domain: GuestMemoryDomain) -> bool {
+        let mut transport = self
+            .transport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let processor = pxi_processor(domain);
+        if transport.status_for(processor).error {
+            transport.acknowledge_error_for(processor);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Envia uma palavra pelo endpoint vinculado, usando o contrato não bloqueante do NitroSDK.
+    pub fn send_word(
+        &self,
+        domain: GuestMemoryDomain,
+        message: PxiMessage,
+    ) -> Result<(), PxiTransportError> {
+        let mut transport = self
+            .transport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match domain {
+            GuestMemoryDomain::Arm9 => transport.try_send_from_arm9(message),
+            GuestMemoryDomain::Arm7 => transport.try_send_from_arm7(message),
+        }
+    }
+
     /// Registra ou remove um callback e publica o bit Nitro em OSSystemWork.
     ///
     /// O checker pertence ao bloco compartilhado da sessão, enquanto a tabela
