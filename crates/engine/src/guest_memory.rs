@@ -1444,6 +1444,7 @@ mod tests {
 
     #[test]
     fn session_dispatches_bidirectional_pxi_fifo_registers_and_latches_irq18() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(32, 16);
         let control = GuestAddress::new(PXI_IPCFIFOCNT_GUEST_ADDRESS);
         let send = GuestAddress::new(PXI_SEND_FIFO_GUEST_ADDRESS);
@@ -1610,6 +1611,7 @@ mod tests {
 
     #[test]
     fn session_registers_endpoint_callbacks_and_drains_received_messages() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         use std::sync::atomic::Ordering;
 
         let mut session = GuestMemorySession::new(32, 16);
@@ -1698,6 +1700,7 @@ mod tests {
 
     #[test]
     fn session_pxi_dispatch_returns_unhandled_requests_with_error_bit() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(32, 16);
         let control = GuestAddress::new(PXI_IPCFIFOCNT_GUEST_ADDRESS);
         let send = GuestAddress::new(PXI_SEND_FIFO_GUEST_ADDRESS);
