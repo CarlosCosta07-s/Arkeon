@@ -864,10 +864,24 @@ No Arkeon, `IdleFramePump` já chama `GameRuntime::dispatch_pending_platform_irq
 
 A fixture `game_runtime_dispatches_pxi_receive_at_irq18_safe_point` valida a cadeia: ARM7 escreve uma mensagem, a sessão ARM9 solicita IRQ18, GameRuntime toma o IF no dispatcher, a callback de tag 13 é chamada com payload/flag corretos, e a requisição pendente é limpa. A fixture `registered_c_irq18_handler_takes_precedence_over_host_pxi_fallback` registra um handler C não padrão, confirma que ele é chamado uma única vez, que o fallback Rust não executa a callback e que a mensagem permanece disponível para o handler C consumir. As fixtures de 18.16 continuam validando as regras de tag/resposta e o isolamento das tabelas.
 
+### OSSystemWork e endereços guest
+
+O backing PXI agora compartilha o mesmo objeto `Arc<OsSystemWork>` pertencente à `GuestMemorySession`. Ao registrar ou remover um callback Rust, o serviço atualiza somente o bit da tag correspondente em `pxiHandleChecker`, preservando os bits das demais tags e o estado do outro endpoint. `pxi_is_callback_ready` e `pxi_callback_ready_mask` leem a palavra atômica desse backing, não uma cópia separada da tabela de callbacks.
+
+As duas palavras são interceptadas no MMIO guest como acessos alinhados de 32 bits:
+- ARM9/main: `0x027FFF88` = `HW_MAIN_MEM_SYSTEM_ADDRESS + 0x388`
+- ARM7/sub: `0x027FFF8C` = `HW_MAIN_MEM_SYSTEM_ADDRESS + 0x38C`
+
+Leituras de ARM9 e ARM7 observam o mesmo backing; uma escrita guest a qualquer palavra altera o estado lido pelo outro endpoint. A fixture `session_maps_both_os_system_work_pxi_callback_checker_words` cobre publicação por registro, remoção, observação cruzada e rejeição de acesso parcial de 16 bits. O probe existente C/Rust continua medindo o tamanho 0x400, alinhamento e offset 0x388 da estrutura completa.
+
+A escolha do endereço segue o mapa físico NitroSDK/Platinum: `HW_MAIN_MEM = 0x02000000`, `HW_MAIN_MEM_EX_SIZE = 0x00800000` e `HW_MAIN_MEM_SYSTEM = HW_MAIN_MEM + 0x007FFC00 = 0x027FFC00`. Eidos usa `0x02FFFF88` como endereço do seu port para o campo equivalente; Arkeon não copia esse alias. Ele mantém o comportamento Eidos, mas calcula o endereço guest a partir do mapa NitroSDK fixado, resultando em `0x027FFF88` e `0x027FFF8C`.
+
+Referências adicionais: NitroSDK fixado em `eaae40f199c0a8827947afbc33227b6ba2f9d45c`, `include/nitro/hw/ARM9/mmap_global.h`, `include/nitro/hw/common/mmap_shared.h` e `include/nitro/os/common/systemWork.h`; Eidos fixado em `5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45`, `sdk/pxi.h`.
+
 ### Validação observada
 
-O workflow para o commit de código `c278788ac54b0f7d58d87b5c4d6c5cf1415ac74f6ca0fa417bb90b110e464c49` é [47643991428](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47643991428). Os jobs Linux e Windows concluíram com sucesso: formatação, `cargo test --workspace --all-targets`, relatório SaveTable, compatibilidade ABI C/Rust, Clippy e verificação do ícone. No momento da atualização desta seção, o job `Runtime and C/Rust ABI (Android arm64)` havia iniciado e ainda não tinha concluído o cross-compile. CI não representa teste em dispositivo Android físico.
+O workflow do commit `52d1393a2fb3b331ea3aae7191ab614b3c4e024d23af958d99b7a033156b3ef4` é [47645493664](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47645493664). Linux e Windows concluíram formatação, `cargo test --workspace --all-targets`, relatório SaveTable, ABI C/Rust, Clippy e verificação do ícone com sucesso. O job Android arm64 também concluiu com sucesso a configuração NDK/target e o cross-compile de runtime e crates de compatibilidade C/Rust. Isso confirma compilação cruzada, não execução em dispositivo Android físico.
 
 ### Limites ainda abertos
 
-Este é um fallback host do GameRuntime, não uma implementação do handler Nitro C original. Ainda não foram ligados `PXI_SetFifoRecvCallback`, `PXI_IsCallbackReady`, `PXI_InitFifo` ou `PXIi_HandlerRecvFifoNotEmpty` às funções C originais do jogo. O ready mask ainda não está publicado no backing guest compartilhado `OSSystemWork.pxiHandleChecker`. O fallback só processa o endpoint ARM9; não há serviço automático ARM7 por tag, firmware/responders ARM7 nem execução da cadeia PXI original no NitroMain. Loads/stores C voláteis continuam sem redirecionamento automático para o MMIO da sessão. Assim, esta etapa valida a integração do serviço Rust com o dispatcher host após halt, não o boot completo nem gameplay real.
+Esta etapa integra o checker Rust a um backing `OsSystemWork` compartilhado na sessão e intercepta somente as duas palavras `pxiHandleChecker`; não mapeia ainda todos os 0x400 bytes de `OSSystemWork` como uma região genérica nem redireciona os loads/stores C voláteis originais para ela. Os símbolos C `PXI_SetFifoRecvCallback` e `PXI_IsCallbackReady` ainda não foram exportados/ligados à sessão, e `PXI_InitFifo`/handler Nitro C original continuam fora do caminho executável do jogo. O fallback host IRQ18 processa apenas o endpoint ARM9 quando a tabela de IRQ não tem handler Nitro C registrado. Não há serviço automático ARM7 por tag, firmware/responders ARM7, nem a cadeia PXI original integrada a `NitroMain`. Assim, os testes validam o contrato do serviço Rust, o checker guest e o dispatcher host após halt, não o boot completo nem gameplay real.
