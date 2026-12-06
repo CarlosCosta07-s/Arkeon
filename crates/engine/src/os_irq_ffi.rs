@@ -6,6 +6,7 @@
 //! acessa registradores do DS e não reproduz o scheduler Nitro.
 //! A espera usa uma Condvar hospedeira e bloqueia a thread chamadora.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -19,6 +20,15 @@ static HOST_PENDING_IRQ_REQUESTS: AtomicU32 = AtomicU32::new(0);
 static HOST_ENABLED_IRQ_MASK: AtomicU32 = AtomicU32::new(0);
 static HOST_IRQ_MASTER_ENABLED: AtomicU32 = AtomicU32::new(0);
 static INVALID_CALLS: AtomicU64 = AtomicU64::new(0);
+static ARM7_PEER_SERVICE_ERRORS: AtomicU64 = AtomicU64::new(0);
+
+/// CPSR I-bit do ARM: um representa IRQ desabilitada.
+pub const OS_INTRMODE_IRQ_DISABLE: u32 = 1 << 7;
+
+thread_local! {
+    /// Estado CPSR IRQ salvo por thread guest, independente do IME global.
+    static HOST_CPSR_IRQ_MASKED: Cell<u32> = const { Cell::new(0) };
+}
 
 /// C-compatible IRQ handler signature used by the NitroSDK.
 pub type OsIrqFunction = extern "C" fn();
@@ -347,6 +357,48 @@ pub extern "C" fn OS_RestoreIrq(enable: i32) -> i32 {
     HOST_IRQ_MASTER_ENABLED.swap(u32::from(enable != 0), Ordering::AcqRel) as i32
 }
 
+/// Desabilita IRQs no estado CPSR da thread guest e retorna o I-bit anterior.
+///
+/// Diferente de OS_DisableIrq, esta função não altera o master enable IME.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_DisableInterrupts() -> u32 {
+    HOST_CPSR_IRQ_MASKED.with(|state| state.replace(OS_INTRMODE_IRQ_DISABLE))
+}
+
+/// Habilita IRQs no estado CPSR da thread guest e retorna o I-bit anterior.
+///
+/// Diferente de OS_EnableIrq, esta função não altera o master enable IME.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_EnableInterrupts() -> u32 {
+    HOST_CPSR_IRQ_MASKED.with(|state| state.replace(0))
+}
+
+/// Restaura o I-bit CPSR salvo e entrega um passo cooperativo ao peer ARM7.
+///
+/// O valor recebido é OSIntrMode (u32), mas somente o bit IRQ-disable 0x80
+/// controla IRQ. O retorno contém somente o estado anterior desse bit, como
+/// no contrato NitroSDK. O turno ARM7 só ocorre quando a chamada vem de uma
+/// thread vinculada que possui o run-token; falhas são registradas para
+/// diagnóstico porque a ABI original não oferece canal de erro.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_RestoreInterrupts(state: u32) -> u32 {
+    let previous =
+        HOST_CPSR_IRQ_MASKED.with(|current| current.replace(state & OS_INTRMODE_IRQ_DISABLE));
+    if OsThreadHostRuntime::service_bound_arm7_peer_step().is_err() {
+        ARM7_PEER_SERVICE_ERRORS.fetch_add(1, Ordering::Relaxed);
+    }
+    previous
+}
+
+/// Número de falhas ao tentar entregar o turno ARM7 por OS_RestoreInterrupts.
+#[must_use]
+pub fn arm7_peer_service_error_count() -> u64 {
+    ARM7_PEER_SERVICE_ERRORS.load(Ordering::Acquire)
+}
+
 /// Initializes the host IRQ handler table and resets the VBlank counter.
 ///
 /// The table uses a local no-op handler as its default entry. Nitro's internal
@@ -461,6 +513,36 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::thread;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn restore_interrupts_restores_only_the_cpsr_irq_bit_and_services_arm7() {
+        use arkeon_ds_services::{
+            OsThreadHostRuntime, PxiArm7StartupPeer, PxiIpcSyncLink,
+        };
+
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let link = PxiIpcSyncLink::new();
+        runtime
+            .install_arm7_peer(PxiArm7StartupPeer::new(link.clone()))
+            .expect("instalar peer ARM7");
+        let _binding = runtime.bind_current_thread(launcher, queue).unwrap();
+
+        assert_eq!(OS_DisableInterrupts(), 0);
+        link.write_arm9_subpintf(0x0800);
+        assert_eq!(OS_RestoreInterrupts(0), OS_INTRMODE_IRQ_DISABLE);
+        assert_eq!(link.arm7_sync_nibble(), 7);
+        assert_eq!(OS_EnableInterrupts(), 0);
+        assert_eq!(arm7_peer_service_error_count(), 0);
+    }
+
+    #[test]
+    fn restore_interrupts_does_not_run_a_peer_without_a_bound_guest_thread() {
+        let before = arm7_peer_service_error_count();
+        assert_eq!(OS_RestoreInterrupts(OS_INTRMODE_IRQ_DISABLE), 0);
+        assert_eq!(arm7_peer_service_error_count(), before);
+    }
 
     #[test]
     fn scheduler_bound_irq_wait_releases_and_regains_the_run_token() {
