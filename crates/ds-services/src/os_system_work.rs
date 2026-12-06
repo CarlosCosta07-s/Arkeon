@@ -751,10 +751,7 @@ mod tests {
         assert_eq!(system_work.lock_id_masks().0, [0xFFFF_FFFF, 0xFFFF_0000]);
 
         assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
-        assert_eq!(
-            hardware.operations,
-            [HardwareOperation::CardToArm7]
-        );
+        assert_eq!(hardware.operations, [HardwareOperation::CardToArm7]);
         assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
         assert_eq!(
             hardware.operations,
