@@ -175,7 +175,7 @@ O contrato do SDK foi conferido em `ntrtwl/NitroSDK`, revisão `eaae40f199c0a882
 
 ### Limites que permanecem
 
-O peer ARM7 desta etapa atende somente o handshake inicial. Não há firmware ARM7, responders por tag para RTC/touch/som/PM/FS/OS/cartão, nem execução das unidades ARM7 do NitroSDK. Somente a inicialização do endpoint ARM9 está ligada ao símbolo C; a preparação ARM7 é um serviço host estreito para que o transporte bidirecional possa ser testado.
+O peer ARM7 continua sendo um conjunto de serviços host, não a execução do firmware ARM7 nem das unidades ARM7 completas do NitroSDK. Os responders próprios já disponíveis são OS (tag 12), PM (tag 8), CARD (tag 14) e RTC (tag 5, quando a plataforma configura o relógio antes de PXI_InitFifo). Touch, som, FS/backup, NVRAM, Slot-2, microfone e wireless ainda exigem seus protocolos específicos. A inicialização do endpoint ARM9 e a preparação do peer ARM7 permanecem ligadas ao binding explícito da sessão.
 
 O binding PXI deve permanecer vivo na mesma thread que executa o código guest e recebe o dispatcher IRQ. Sem binding ativo, os símbolos C falham de forma fechada e o handler não consome a FIFO. O código original `OS_Init`, `InitSystem` e `NitroMain` ainda não está conectado a uma sessão executável. Portanto, esta etapa não declara boot headless nem primeira tela de Platinum.
 
@@ -215,7 +215,7 @@ O NitroSDK declara PXI_FIFO_TAG_OS = 12; OS_InitReset espera que o endpoint ARM7
 
 ### Limites
 
-Este é somente o primeiro responder ARM7 do Arkeon. Não representa firmware ARM7 completo nem implementa serviços RTC, PM, som, filesystem, cartão ou wireless. O ciclo de reset ainda não executa a sequência completa de desligamento/reboot de OS_ResetSystem; esta mudança apenas disponibiliza e valida a confirmação PXI exigida por esse fluxo.
+Na revisão que introduziu o responder OS, ele era o único serviço PXI ARM7 disponível. As seções 11–13 documentam os responders CARD, RTC e PM adicionados depois. Ainda não há firmware ARM7 completo nem execução do fluxo total de desligamento/reboot de OS_ResetSystem; esta etapa apenas disponibiliza e valida a confirmação PXI exigida por esse fluxo.
 
 
 ## 11. Responder ARM7 do cartão Slot-1 (06/12/2026)
@@ -251,3 +251,21 @@ O NitroSDK define o tag PXI RTC como 5 e comandos de leitura de data/hora como 0
 ### Limites
 
 A plataforma ainda precisa configurar o offset UTC local na sessão antes de PXI_InitFifo; sem isso, o callback RTC não é anunciado. Alarmes e interrupções físicas RTC não são gerados, e alterações de data/hora solicitadas pelo jogo não modificam o relógio real do host.
+
+
+## 13. Responder PM ARM7 (06/12/2026)
+
+### Chamadas verificadas em Platinum
+
+Na revisão fixa do código original, `src/main.c` usa PM_GetBackLight, PM_GoSleepMode, PM_ForceToPowerOff e PM_SetBackLight em NitroMain e HandleConsoleFold. `src/applications/poketch/backlight_toggle/main.c` consulta PM_GetBackLight. O Eidos usa o tag PXI 8 e documenta pacotes de até quatro palavras: bit 25 FIRST, bit 24 LAST; o comando ocupa bits 8–14 da primeira palavra e um parâmetro opcional de 16 bits segue na segunda palavra.
+
+### Implementação no Arkeon
+
+- O responder tag 8 reagrupa pacotes antes de executar os comandos, descarta pacote incompleto quando chega um novo FIRST e limita o buffer a quatro palavras.
+- O utilitário 0x0F responde bateria (0), estado das duas telas (3), amplificador (6) e padrão LED (8). Os utilitários 4–9 alteram os bits de backlight; 1–3 alteram LED; 0x0E registra pedido de desligamento; 0x10 controla o amplificador e 0x12 o padrão LED.
+- Comando 0x60 confirma preparação de suspensão. O comando 0x62 retorna 0x6200 seguido de 0x6300 para modelar o retorno do modo de suspensão ao host.
+- A fixture C/Rust verifica o callback tag 8, um comando de uma palavra, um pedido de duas palavras para consultar backlight, e as duas respostas do ciclo de suspensão.
+
+### Limites
+
+O PM é um modelo de estado do console: backlight, LED, amplificador, bateria e pedido de desligamento. Ele não altera o brilho físico do monitor host, o volume real do sistema, a energia da máquina nem coloca o processo em suspensão real. O comportamento do hardware do PMIC, wake triggers físicos e estado de tampa/teclas continua sob responsabilidade de futuras integrações de entrada e plataforma.

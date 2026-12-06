@@ -58,6 +58,12 @@ mod tests {
         );
 
         assert_eq!(
+            super::super::ffi::pxi_abi_probe_is_callback_ready(8, 1),
+            1,
+            "o peer ARM7 anuncia o responder PM do tag 8"
+        );
+
+        assert_eq!(
             super::super::ffi::pxi_abi_probe_is_callback_ready(14, 1),
             1,
             "o peer ARM7 anuncia o responder CARD do tag 14"
@@ -299,5 +305,90 @@ mod tests {
             u32::from_le_bytes(raw_rtc[4..8].try_into().unwrap()),
             0x0009_0563
         );
+    }
+    #[test]
+    fn arm7_pm_tag_reassembles_utility_packets_and_reports_sleep_wake() {
+        let _host_irq_guard = crate::HOST_IRQ_ABI_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        CALLBACK_TAG.store(-1, Ordering::Release);
+        CALLBACK_DATA.store(0, Ordering::Release);
+        CALLBACK_ERROR.store(-1, Ordering::Release);
+
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        let _binding = session.bind_pxi_c_api(GuestMemoryDomain::Arm9);
+        super::super::ffi::pxi_abi_probe_init();
+
+        assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(8, 1), 1);
+        super::super::ffi::pxi_abi_probe_set_callback(8, Some(receive_callback));
+
+        // PM_SetBackLight(ALL, OFF): utility 7, uma palavra FIRST|LAST.
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(8, 0x0300_6107, 0),
+            0
+        );
+        let service = session.pxi_receive_service();
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm7),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 8 })
+        );
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm9),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 8 })
+        );
+        assert_eq!(CALLBACK_TAG.load(Ordering::Acquire), 8);
+        assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x6100);
+        assert_eq!(CALLBACK_ERROR.load(Ordering::Acquire), 0);
+
+        // PM_GetBackLight consulta o utilitário 0x0F/param 3 em duas palavras.
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(8, 0x0200_610F, 0),
+            0
+        );
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm7),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 8 })
+        );
+        assert!(
+            service
+                .dispatch_pending(GuestMemoryDomain::Arm9)
+                .expect("consultar resposta antes do último word")
+                .is_empty()
+        );
+
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(8, 0x0101_0003, 0),
+            0
+        );
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm7),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 8 })
+        );
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm9),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 8 })
+        );
+        assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x6104);
+
+        // Suspensão retorna primeiro 0x62 e, após o despertar host, 0x63.
+        CALLBACK_DATA.store(0, Ordering::Release);
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(8, 0x0300_6200, 0),
+            0
+        );
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm7),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 8 })
+        );
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm9),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 8 })
+        );
+        assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x6200);
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm9),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 8 })
+        );
+        assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x6300);
     }
 }

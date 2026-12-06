@@ -88,6 +88,7 @@ static PXI_ARM7_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
 const PXI_FIFO_TAG_OS: u8 = 12;
 const PXI_FIFO_TAG_CARD: u8 = 14;
 const PXI_FIFO_TAG_RTC: u8 = 5;
+const PXI_FIFO_TAG_PM: u8 = 8;
 const OS_PXI_COMMAND_RESET: u32 = 0x10;
 
 const PXI_FIFO_SUCCESS: c_int = 0;
@@ -167,6 +168,31 @@ extern "C" fn arm7_rtc_receive_callback(_tag: c_int, data: u32, error: c_int) {
     }
 }
 
+/// Responder PM do ARM7 (tag 8), com pacotes Nitro de uma a quatro palavras.
+extern "C" fn arm7_pm_receive_callback(_tag: c_int, data: u32, error: c_int) {
+    if error != 0 {
+        return;
+    }
+    let Some(binding) = active_binding() else {
+        return;
+    };
+    let replies = binding.service.process_pm_word(data);
+    for response_data in replies.words() {
+        let Ok(response) = PxiMessage::new(PXI_FIFO_TAG_PM, *response_data, false) else {
+            PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+            continue;
+        };
+        if binding
+            .service
+            .send_word(GuestMemoryDomain::Arm7, response)
+            .is_err()
+        {
+            PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+            break;
+        }
+    }
+}
+
 /// Responder CARD mínimo do ARM7 (tag 14).
 ///
 /// O cartão do host permanece inserido durante a sessão. O protocolo CARD
@@ -212,8 +238,8 @@ pub(crate) fn service_bound_arm7_fifo_step() {
 /// NitroSDK PXI_InitFifo: inicializa a vista ARM9 uma única vez.
 ///
 /// O peer ARM7 host executa o handshake IPCSYNC 8→0 e registra somente os
-/// responders mínimos já implementados para OS (tag 12) e CARD (tag 14). Ele
-/// não executa firmware ARM7 completo. O chamador deve manter o binding da
+/// responders mínimos já implementados para OS (12), PM (8), CARD (14) e
+/// RTC (5, quando configurado). Ele não executa firmware ARM7 completo. O chamador deve manter o binding da
 /// sessão vivo durante o código nativo e o despacho IRQ.
 #[unsafe(export_name = "PXI_InitFifo")]
 pub extern "C" fn pxi_init_fifo() {
@@ -235,6 +261,18 @@ pub extern "C" fn pxi_init_fifo() {
                 GuestMemoryDomain::Arm7,
                 PXI_FIFO_TAG_OS,
                 Some(arm7_os_receive_callback),
+            )
+            .is_err()
+        {
+            PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
+
+        if binding
+            .service
+            .set_c_callback(
+                GuestMemoryDomain::Arm7,
+                PXI_FIFO_TAG_PM,
+                Some(arm7_pm_receive_callback),
             )
             .is_err()
         {

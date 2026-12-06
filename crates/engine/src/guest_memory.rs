@@ -18,8 +18,9 @@ use arkeon_ds_services::{
     PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
     PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer,
     PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink,
-    PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback, PxiTransport, PxiTransportError,
-    RtcArm7Device, run_host_os_init_lock_peer_pair,
+    PmArm7Device, PmArm7Response, PxiMessage, PxiMessageError, PxiProcessor,
+    PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device,
+    run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -61,6 +62,7 @@ pub struct PxiReceiveService {
     ipc_sync: PxiIpcSyncLink,
     initialized: Arc<Mutex<[bool; 2]>>,
     rtc_device: Arc<Mutex<Option<RtcArm7Device>>>,
+    pm_device: Arc<Mutex<PmArm7Device>>,
 }
 
 impl fmt::Debug for PxiReceiveService {
@@ -103,6 +105,14 @@ impl PxiReceiveService {
         device
             .as_mut()
             .map(|rtc| rtc.process_command(command, &self.system_work))
+    }
+
+    /// Consome uma palavra do protocolo de pacotes PM e devolve as respostas concluídas.
+    pub fn process_pm_word(&self, data: u32) -> PmArm7Response {
+        self.pm_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .process_word(data)
     }
 
     /// Inicializa uma das vistas IPC FIFO segundo o estado one-shot do NitroSDK.
@@ -994,6 +1004,7 @@ pub struct GuestMemorySession {
     pxi_receive_callbacks: Arc<Mutex<[PxiCallbackTable; 2]>>,
     pxi_initialized: Arc<Mutex<[bool; 2]>>,
     pxi_rtc_device: Arc<Mutex<Option<RtcArm7Device>>>,
+    pxi_pm_device: Arc<Mutex<PmArm7Device>>,
     system_work: Arc<OsSystemWork>,
     mi_exmemcnt: MiExMemcntRegister,
     os_init_lock_pair_attempted: bool,
@@ -1023,6 +1034,7 @@ impl GuestMemorySession {
             ])),
             pxi_initialized: Arc::new(Mutex::new([false; 2])),
             pxi_rtc_device: Arc::new(Mutex::new(None)),
+            pxi_pm_device: Arc::new(Mutex::new(PmArm7Device::new())),
             system_work: Arc::new(OsSystemWork::new()),
             mi_exmemcnt: MiExMemcntRegister::default(),
             os_init_lock_pair_attempted: false,
@@ -1275,6 +1287,7 @@ impl GuestMemorySession {
             ipc_sync: self.pxi_ipc_sync.clone(),
             initialized: Arc::clone(&self.pxi_initialized),
             rtc_device: Arc::clone(&self.pxi_rtc_device),
+            pm_device: Arc::clone(&self.pxi_pm_device),
         }
     }
 

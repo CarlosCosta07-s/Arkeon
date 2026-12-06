@@ -33,6 +33,7 @@ pub mod platinum_heap_table;
 #[allow(unsafe_code)]
 pub mod platinum_sys_task_managers;
 pub mod pxi;
+pub mod pm;
 pub mod rtc;
 pub mod sys_task;
 #[allow(unsafe_code)]
@@ -68,6 +69,8 @@ pub use pxi::{
     PxiHandshakePeer, PxiHandshakeReport, PxiIpcSyncLink, PxiMessage, PxiMessageError,
     PxiProcessor, PxiReceiveCallback, PxiTransport, PxiTransportError, run_pxi_startup_handshake,
 };
+
+pub use pm::{PM_PXI_FIFO_TAG, PmArm7Device, PmArm7Response, PmArm7State};
 
 pub use rtc::{
     HostRtcClock, RTC_MAX_UTC_OFFSET_MINUTES, RTC_MAX_YEAR, RTC_MIN_YEAR, RTC_PXI_FIFO_TAG,
