@@ -948,4 +948,4 @@ Esta etapa liga a memória guest aos serviços de lock e cobre os dados usados p
 
 ### Validação
 
-CI acionada pelo commit `2e5a4dada9b7f326668c42bb28a03a73aaaf59c50c13e2b71b6b08e8624f39cc`; resultado a registrar após a conclusão.
+A CI final passou no commit `1dc57f84f926e48a0af42d511aff45a8691c583749da11c070bef35759646431`: [run 2490](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47667348732). Linux e Windows concluíram formatação, testes, ABI C/Rust, Clippy e verificação do ícone; Android arm64 concluiu a compilação cruzada. As execuções anteriores interrompidas por formatação/Clippy foram corrigidas antes desta validação.
