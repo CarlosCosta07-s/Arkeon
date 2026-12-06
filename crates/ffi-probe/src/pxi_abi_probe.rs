@@ -234,5 +234,4 @@ mod tests {
             "o responder CARD não deve inventar uma confirmação ou remoção"
         );
     }
-
 }
