@@ -5,9 +5,12 @@
 //! regiões registradas. O proprietário do backing continua responsável pelo
 //! ciclo de vida e pela sincronização da memória.
 //!
-//! Esta camada é a base para a futura borda C de FSArchive/FSFile. Ela ainda
-//! não registra automaticamente regiões do runtime ou implementa a ABI Nitro.
+//! Esta camada é a base para a futura borda C de FSArchive/FSFile. A sessão
+//! também despacha o registrador IPCSYNC de 16 bits para o periférico host
+//! compartilhado entre ARM9 e ARM7; isso ainda não conecta loads/stores C do
+//! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
+use arkeon_ds_services::{PXI_INTF_GUEST_ADDRESS, PxiIpcSyncLink};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
@@ -186,6 +189,13 @@ pub enum GuestMemoryError {
         /// Comprimento do acesso.
         length: u64,
     },
+    /// O acesso toca um registrador MMIO conhecido, mas não usa sua largura/endereço exatos.
+    UnsupportedMmioAccess {
+        /// Início do acesso.
+        address: GuestAddress,
+        /// Comprimento solicitado.
+        length: u64,
+    },
 }
 
 impl Display for GuestMemoryError {
@@ -238,6 +248,11 @@ impl Display for GuestMemoryError {
                 formatter,
                 "acesso guest em {:#010x} ({length} bytes) cruza o limite de uma região",
                 start.get()
+            ),
+            Self::UnsupportedMmioAccess { address, length } => write!(
+                formatter,
+                "acesso MMIO não suportado em {:#010x} ({length} bytes)",
+                address.get()
             ),
         }
     }
@@ -596,6 +611,7 @@ impl<'a> GuestMemoryMap<'a> {
 pub struct GuestMemorySession {
     arm9_memory: GuestMemoryMap<'static>,
     arm7_memory: GuestMemoryMap<'static>,
+    pxi_ipc_sync: PxiIpcSyncLink,
     allocated_bytes: usize,
     maximum_total_bytes: usize,
     maximum_region_bytes: usize,
@@ -605,13 +621,15 @@ impl GuestMemorySession {
     /// Cria uma sessão vazia com limites totais e por região definidos pelo host.
     ///
     /// Os limites são obrigatórios para que uma imagem de cartucho ou metadado
-    /// malformado não possa provocar alocação sem teto. Nenhum mapa físico fixo
-    /// de Main RAM, MainEx, VRAM ou registradores é presumido aqui.
+    /// malformado não possa provocar alocação sem teto. O único registrador
+    /// MMIO despachado nesta etapa é PXI_INTF; Main RAM, MainEx, VRAM e os demais
+    /// registradores continuam exigindo backings/serviços próprios.
     #[must_use]
-    pub const fn new(maximum_total_bytes: usize, maximum_region_bytes: usize) -> Self {
+    pub fn new(maximum_total_bytes: usize, maximum_region_bytes: usize) -> Self {
         Self {
             arm9_memory: GuestMemoryMap::new(),
             arm7_memory: GuestMemoryMap::new(),
+            pxi_ipc_sync: PxiIpcSyncLink::new(),
             allocated_bytes: 0,
             maximum_total_bytes,
             maximum_region_bytes,
@@ -759,6 +777,9 @@ impl GuestMemorySession {
         guest_address: GuestAddress,
         destination: &mut [u8],
     ) -> Result<(), GuestMemoryError> {
+        if self.read_mmio(domain, guest_address, destination)? {
+            return Ok(());
+        }
         self.memory_for_domain(domain)
             .read(guest_address, destination)
     }
@@ -770,6 +791,9 @@ impl GuestMemorySession {
         guest_address: GuestAddress,
         source: &[u8],
     ) -> Result<(), GuestMemoryError> {
+        if self.write_mmio(domain, guest_address, source)? {
+            return Ok(());
+        }
         self.memory_for_domain_mut(domain)
             .write(guest_address, source)
     }
@@ -780,7 +804,9 @@ impl GuestMemorySession {
         domain: GuestMemoryDomain,
         guest_address: GuestAddress,
     ) -> Result<u16, GuestMemoryError> {
-        self.memory_for_domain(domain).read_u16_le(guest_address)
+        let mut bytes = [0_u8; 2];
+        self.read(domain, guest_address, &mut bytes)?;
+        Ok(u16::from_le_bytes(bytes))
     }
 
     /// Lê uma palavra little-endian de 32 bits.
@@ -789,7 +815,9 @@ impl GuestMemorySession {
         domain: GuestMemoryDomain,
         guest_address: GuestAddress,
     ) -> Result<u32, GuestMemoryError> {
-        self.memory_for_domain(domain).read_u32_le(guest_address)
+        let mut bytes = [0_u8; 4];
+        self.read(domain, guest_address, &mut bytes)?;
+        Ok(u32::from_le_bytes(bytes))
     }
 
     /// Escreve uma palavra little-endian de 16 bits.
@@ -799,8 +827,7 @@ impl GuestMemorySession {
         guest_address: GuestAddress,
         value: u16,
     ) -> Result<(), GuestMemoryError> {
-        self.memory_for_domain_mut(domain)
-            .write_u16_le(guest_address, value)
+        self.write(domain, guest_address, &value.to_le_bytes())
     }
 
     /// Escreve uma palavra little-endian de 32 bits.
@@ -810,8 +837,7 @@ impl GuestMemorySession {
         guest_address: GuestAddress,
         value: u32,
     ) -> Result<(), GuestMemoryError> {
-        self.memory_for_domain_mut(domain)
-            .write_u32_le(guest_address, value)
+        self.write(domain, guest_address, &value.to_le_bytes())
     }
 
     /// Retorna o intervalo guest da região informada.
@@ -824,10 +850,77 @@ impl GuestMemorySession {
         self.memory_for_domain(domain).region_range(region_id)
     }
 
+    /// Devolve um handle compartilhado para o peer ARM7 usado pelo runtime.
+    ///
+    /// O handle compartilha somente os dois nibbles IPCSYNC. O agendamento do
+    /// peer continua pertencendo ao runtime e não é executado por uma leitura MMIO.
+    #[must_use]
+    pub fn pxi_ipc_sync_link(&self) -> PxiIpcSyncLink {
+        self.pxi_ipc_sync.clone()
+    }
+
     /// Quantidade total de regiões ARM9 e ARM7 alocadas nesta sessão.
     #[must_use]
     pub fn region_count(&self) -> usize {
         self.arm9_memory.region_count() + self.arm7_memory.region_count()
+    }
+
+    fn read_mmio(
+        &self,
+        domain: GuestMemoryDomain,
+        guest_address: GuestAddress,
+        destination: &mut [u8],
+    ) -> Result<bool, GuestMemoryError> {
+        let requested = GuestAddressRange::new(guest_address, destination.len())?;
+        let pxi_register = GuestAddressRange::new(
+            GuestAddress::new(PXI_INTF_GUEST_ADDRESS),
+            std::mem::size_of::<u16>(),
+        )?;
+        if !requested.overlaps(pxi_register) {
+            return Ok(false);
+        }
+        if requested != pxi_register {
+            return Err(GuestMemoryError::UnsupportedMmioAccess {
+                address: guest_address,
+                length: requested.len(),
+            });
+        }
+
+        let value = match domain {
+            GuestMemoryDomain::Arm9 => self.pxi_ipc_sync.read_arm9_subpintf(),
+            GuestMemoryDomain::Arm7 => self.pxi_ipc_sync.read_arm7_mainpintf(),
+        };
+        destination.copy_from_slice(&value.to_le_bytes());
+        Ok(true)
+    }
+
+    fn write_mmio(
+        &self,
+        domain: GuestMemoryDomain,
+        guest_address: GuestAddress,
+        source: &[u8],
+    ) -> Result<bool, GuestMemoryError> {
+        let requested = GuestAddressRange::new(guest_address, source.len())?;
+        let pxi_register = GuestAddressRange::new(
+            GuestAddress::new(PXI_INTF_GUEST_ADDRESS),
+            std::mem::size_of::<u16>(),
+        )?;
+        if !requested.overlaps(pxi_register) {
+            return Ok(false);
+        }
+        if requested != pxi_register {
+            return Err(GuestMemoryError::UnsupportedMmioAccess {
+                address: guest_address,
+                length: requested.len(),
+            });
+        }
+
+        let value = u16::from_le_bytes([source[0], source[1]]);
+        match domain {
+            GuestMemoryDomain::Arm9 => self.pxi_ipc_sync.write_arm9_subpintf(value),
+            GuestMemoryDomain::Arm7 => self.pxi_ipc_sync.write_arm7_mainpintf(value),
+        }
+        Ok(true)
     }
 
     fn memory_for_domain(&self, domain: GuestMemoryDomain) -> &GuestMemoryMap<'static> {
@@ -865,10 +958,71 @@ impl GuestMemorySession {
 
 #[cfg(test)]
 mod tests {
+    use arkeon_ds_services::PxiArm7StartupPeer;
+
     use super::{
         GuestAddress, GuestAddressRange, GuestMemoryDomain, GuestMemoryError, GuestMemoryMap,
         GuestMemoryRegionId, GuestMemorySession,
     };
+
+    #[test]
+    fn session_dispatches_the_shared_pxi_ipc_sync_register_for_both_processors() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let address = GuestAddress::new(PXI_INTF_GUEST_ADDRESS);
+        let mut arm7_peer = PxiArm7StartupPeer::new(session.pxi_ipc_sync_link());
+
+        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm9, address), Ok(0x0008));
+        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm7, address), Ok(0x0800));
+
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, address, 0x1800)
+            .expect("ARM9 publica o eco IPCSYNC pelo MMIO guest");
+        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm9, address), Ok(0x0808));
+        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm7, address), Ok(0x0808));
+
+        arm7_peer.step();
+        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm9, address), Ok(0x0807));
+        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm7, address), Ok(0x0708));
+
+        session
+            .write_u16_le(GuestMemoryDomain::Arm7, address, 0x1F00)
+            .expect("ARM7 publica seu nibble pela mesma janela MMIO");
+        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm9, address), Ok(0x080F));
+        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm7, address), Ok(0x0F08));
+        assert_eq!(session.allocated_bytes(), 0);
+        assert_eq!(session.region_count(), 0);
+    }
+
+    #[test]
+    fn session_rejects_partial_and_wide_accesses_to_the_pxi_register() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let address = GuestAddress::new(PXI_INTF_GUEST_ADDRESS);
+        let mut byte = [0_u8; 1];
+
+        assert_eq!(
+            session.read(GuestMemoryDomain::Arm9, address, &mut byte),
+            Err(GuestMemoryError::UnsupportedMmioAccess {
+                address,
+                length: 1,
+            })
+        );
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, address),
+            Err(GuestMemoryError::UnsupportedMmioAccess {
+                address,
+                length: 4,
+            })
+        );
+        assert_eq!(
+            session.write(GuestMemoryDomain::Arm7, GuestAddress::new(PXI_INTF_GUEST_ADDRESS + 1), &[0xFF]),
+            Err(GuestMemoryError::UnsupportedMmioAccess {
+                address: GuestAddress::new(PXI_INTF_GUEST_ADDRESS + 1),
+                length: 1,
+            })
+        );
+        assert_eq!(session.allocated_bytes(), 0);
+        assert_eq!(session.region_count(), 0);
+    }
 
     #[test]
     fn session_owns_zeroed_regions_and_tracks_release_capacity() {
