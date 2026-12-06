@@ -155,5 +155,4 @@ mod tests {
         assert_eq!(super::super::ffi::pxi_abi_probe_send_word(8, 2, 0), -1);
         assert_eq!(super::super::ffi::pxi_abi_probe_send_word(8, 3, 0), -2);
     }
-
 }
