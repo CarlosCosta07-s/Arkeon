@@ -6,6 +6,7 @@
 pub mod alarm;
 pub mod audio_output;
 pub mod audio_sequence;
+pub mod platinum_audio_runtime;
 pub mod cartridge_install;
 pub mod data_vfs;
 pub mod display_layout;
