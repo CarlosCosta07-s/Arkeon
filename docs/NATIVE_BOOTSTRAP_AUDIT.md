@@ -898,7 +898,7 @@ A referência comportamental Eidos permanece no commit `5a0ea3f9ba0b20afb08a9e76
 - `run_host_os_init_lock_peer_pair` intercala passos limitados de `OsArm9LockInit` e `OsArm7LockInit` contra o mesmo `OsSystemWork`.
 - O adaptador `MiExMemcntRegister` executa as transferências de propriedade de CARD e CARTRIDGE para ARM7, preservando os demais bits do registrador.
 - O chamador define o orçamento de passos. Um orçamento esgotado retorna `OsInitLockPairError::StepLimitExceeded`; falhas do lado ARM9 preservam a causa. A execução concluída informa quantos passos cooperativos foram usados.
-- A API foi exportada pelo crate `arkeon-ds-services` para uso futuro pelo bootstrap e por fixtures de ABI.
+- A API foi exportada pelo crate `arkeon-ds-services` e ligada a `GuestMemorySession::initialize_os_lock_pair_with_host_peer`. A sessão usa o seu próprio `Arc<OsSystemWork>` e o mesmo `MiExMemcntRegister` que atende os acessos MMIO guest. Uma tentativa é permitida por sessão; sucesso fica observável e falhas não deixam repetir parcialmente o handshake.
 
 Este é um peer host focado no handshake Nitro `OS_InitLock`. Não executa firmware ARM7, não exporta o símbolo C global `OS_InitLock`, não inicializa os periféricos completos do ARM7 e ainda não é chamado por `NitroMain`. Portanto, fecha uma primitiva reutilizável da fase inicial; não significa que `OS_Init`, `InitSystem` ou o boot visual estejam integrados.
 
