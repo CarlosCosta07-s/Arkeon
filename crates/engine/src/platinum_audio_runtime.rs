@@ -124,13 +124,12 @@ impl<'a> PlatinumAudioRuntime<'a> {
         &mut self,
         sequence_index: usize,
         player_no: u8,
-        track_mask: u16,
     ) -> Result<PlatinumAudioHandle, PlatinumAudioRuntimeError> {
         let sequence_id = u16::try_from(sequence_index)
             .map_err(|_| PlatinumAudioRuntimeError::SequenceIndexOutOfRange(sequence_index))?;
         let handle = self
             .service
-            .start_sequence(sequence_id, player_no, track_mask)?;
+            .start_sequence(sequence_id, player_no, u16::MAX)?;
 
         let output_owner = match prepare_sdat_sequence_into_output(
             &mut self.output,
