@@ -273,12 +273,18 @@ mod tests {
         assert_eq!(CALLBACK_ERROR.load(Ordering::Acquire), 0);
 
         let mut raw_rtc = [0_u8; 8];
-        assert!(session.os_system_work().read_guest_memory(
-            HW_MAIN_MEM_SYSTEM_ADDRESS + 0x1E8,
-            &mut raw_rtc
-        ));
-        assert_eq!(u32::from_le_bytes(raw_rtc[0..4].try_into().unwrap()), 0x0429_0224);
-        assert_eq!(u32::from_le_bytes(raw_rtc[4..8].try_into().unwrap()), 0x0009_0563);
+        assert!(
+            session
+                .os_system_work()
+                .read_guest_memory(HW_MAIN_MEM_SYSTEM_ADDRESS + 0x1E8, &mut raw_rtc)
+        );
+        assert_eq!(
+            u32::from_le_bytes(raw_rtc[0..4].try_into().unwrap()),
+            0x0429_0224
+        );
+        assert_eq!(
+            u32::from_le_bytes(raw_rtc[4..8].try_into().unwrap()),
+            0x0009_0563
+        );
     }
-
 }
