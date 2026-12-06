@@ -107,8 +107,8 @@ pub use os_system_work::{
     HW_PXI_SIGNAL_PARAM_MAIN_ADDRESS, HW_PXI_SIGNAL_PARAM_SUB_ADDRESS,
     HW_SHARED_LOCK_BUFFER_ADDRESS, HW_SHARED_LOCK_BUFFER_END, OS_SYSTEM_WORK_SIZE, OsArm7LockInit,
     OsArm9LockInit, OsInitLockHardware, OsInitLockPairError, OsInitLockPairReport,
-    OsInitLockProgress, OsPxiEndpoint, OsSystemWork, run_host_os_init_lock_peer_pair,
-    OsSystemWorkLayout,
+    OsInitLockProgress, OsPxiEndpoint, OsSystemWork, OsSystemWorkLayout,
+    run_host_os_init_lock_peer_pair,
 };
 
 pub use platinum_audio::{
