@@ -98,17 +98,17 @@ impl PxiReceiveService {
         if tag >= PXI_MAX_FIFO_TAGS {
             return Err(PxiMessageError::InvalidTag(tag));
         }
-        let mask = self.system_work.pxi_callback_checker(pxi_system_work_endpoint(domain));
+        let mask = self
+            .system_work
+            .pxi_callback_checker(pxi_system_work_endpoint(domain));
         Ok((mask & (1_u32 << tag)) != 0)
     }
 
     /// Retorna a máscara completa publicada para o processador indicado.
     #[must_use]
-    pub fn callback_ready_mask(
-        &self,
-        domain: GuestMemoryDomain,
-    ) -> u32 {
-        self.system_work.pxi_callback_checker(pxi_system_work_endpoint(domain))
+    pub fn callback_ready_mask(&self, domain: GuestMemoryDomain) -> u32 {
+        self.system_work
+            .pxi_callback_checker(pxi_system_work_endpoint(domain))
     }
 
     /// Processa uma palavra da FIFO de recepção do endpoint indicado.
@@ -1121,15 +1121,13 @@ impl GuestMemorySession {
         domain: GuestMemoryDomain,
         tag: u8,
     ) -> Result<bool, PxiMessageError> {
-        self.pxi_receive_service()
-            .is_callback_ready(domain, tag)
+        self.pxi_receive_service().is_callback_ready(domain, tag)
     }
 
     /// Máscara de callbacks registrados para o endpoint selecionado.
     #[must_use]
     pub fn pxi_callback_ready_mask(&self, domain: GuestMemoryDomain) -> u32 {
-        self.pxi_receive_service()
-            .callback_ready_mask(domain)
+        self.pxi_receive_service().callback_ready_mask(domain)
     }
 
     /// Retira e trata uma mensagem da FIFO de recepção deste processador.
