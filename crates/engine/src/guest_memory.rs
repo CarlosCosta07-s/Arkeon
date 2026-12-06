@@ -1243,7 +1243,21 @@ impl GuestMemorySession {
             GuestAddress::new(HW_MAIN_MEM_SYSTEM_ADDRESS),
             OS_SYSTEM_WORK_SIZE,
         )?;
-        if requested.overlaps(system_work) {
+        let lock_storage = GuestAddressRange::new(
+            GuestAddress::new(HW_LOCK_ID_FLAG_MAIN_ADDRESS),
+            (HW_SHARED_LOCK_BUFFER_END - HW_LOCK_ID_FLAG_MAIN_ADDRESS) as usize,
+        )?;
+        let has_specialized_system_work_access = requested.overlaps(lock_storage)
+            || [
+                HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
+                HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
+            ]
+            .iter()
+            .any(|address| {
+                GuestAddressRange::new(GuestAddress::new(*address), std::mem::size_of::<u32>())
+                    .is_ok_and(|range| requested.overlaps(range))
+            });
+        if requested.overlaps(system_work) && !has_specialized_system_work_access {
             if !self
                 .system_work
                 .read_guest_memory(guest_address.get(), destination)
@@ -1255,11 +1269,6 @@ impl GuestMemorySession {
             }
             return Ok(true);
         }
-
-        let lock_storage = GuestAddressRange::new(
-            GuestAddress::new(HW_LOCK_ID_FLAG_MAIN_ADDRESS),
-            (HW_SHARED_LOCK_BUFFER_END - HW_LOCK_ID_FLAG_MAIN_ADDRESS) as usize,
-        )?;
         if requested.overlaps(lock_storage) {
             if !self
                 .system_work
@@ -1423,7 +1432,21 @@ impl GuestMemorySession {
             GuestAddress::new(HW_MAIN_MEM_SYSTEM_ADDRESS),
             OS_SYSTEM_WORK_SIZE,
         )?;
-        if requested.overlaps(system_work) {
+        let lock_storage = GuestAddressRange::new(
+            GuestAddress::new(HW_LOCK_ID_FLAG_MAIN_ADDRESS),
+            (HW_SHARED_LOCK_BUFFER_END - HW_LOCK_ID_FLAG_MAIN_ADDRESS) as usize,
+        )?;
+        let has_specialized_system_work_access = requested.overlaps(lock_storage)
+            || [
+                HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
+                HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
+            ]
+            .iter()
+            .any(|address| {
+                GuestAddressRange::new(GuestAddress::new(*address), std::mem::size_of::<u32>())
+                    .is_ok_and(|range| requested.overlaps(range))
+            });
+        if requested.overlaps(system_work) && !has_specialized_system_work_access {
             if !self
                 .system_work
                 .write_guest_memory(guest_address.get(), source)
@@ -1435,11 +1458,6 @@ impl GuestMemorySession {
             }
             return Ok(true);
         }
-
-        let lock_storage = GuestAddressRange::new(
-            GuestAddress::new(HW_LOCK_ID_FLAG_MAIN_ADDRESS),
-            (HW_SHARED_LOCK_BUFFER_END - HW_LOCK_ID_FLAG_MAIN_ADDRESS) as usize,
-        )?;
         if requested.overlaps(lock_storage) {
             if !self
                 .system_work
