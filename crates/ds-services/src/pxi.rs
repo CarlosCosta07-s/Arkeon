@@ -202,6 +202,17 @@ impl PxiFifoStatus {
 /// Nitro-shaped receive callback used by one PXI endpoint.
 pub type PxiReceiveCallback = fn(tag: u8, data: u32, error: bool);
 
+/// NitroSDK PXIFifoCallback ABI: int tag, u32 data, BOOL err.
+pub type PxiCReceiveCallback =
+    extern "C" fn(tag: core::ffi::c_int, data: u32, error: core::ffi::c_int);
+
+/// One callback entry, preserving its native Rust or Nitro C calling convention.
+#[derive(Clone, Copy)]
+pub enum PxiCallbackEntry {
+    Rust(PxiReceiveCallback),
+    C(PxiCReceiveCallback),
+}
+
 /// Callback table for one processor's PXI endpoint.
 ///
 /// The ready mask mirrors the 32-bit callback-present indicator used by the
@@ -209,7 +220,7 @@ pub type PxiReceiveCallback = fn(tag: u8, data: u32, error: bool);
 /// it into guest OSSystemWork memory remains a separate runtime integration.
 #[derive(Debug, Clone, Copy)]
 pub struct PxiCallbackTable {
-    callbacks: [Option<PxiReceiveCallback>; PXI_MAX_FIFO_TAGS as usize],
+    callbacks: [Option<PxiCallbackEntry>; PXI_MAX_FIFO_TAGS as usize],
     ready_mask: u32,
 }
 
@@ -232,13 +243,24 @@ impl PxiCallbackTable {
         if tag >= PXI_MAX_FIFO_TAGS {
             return Err(PxiMessageError::InvalidTag(tag));
         }
-        self.callbacks[usize::from(tag)] = callback;
+        self.callbacks[usize::from(tag)] = callback.map(PxiCallbackEntry::Rust);
         let mask = 1_u32 << tag;
         if callback.is_some() {
             self.ready_mask |= mask;
         } else {
             self.ready_mask &= !mask;
         }
+        Ok(())
+    }
+
+    /// Installs or removes a callback with the exact NitroSDK C ABI.
+    pub fn set_c(&mut self, tag: u8, callback: Option<PxiCReceiveCallback>) -> Result<(), PxiMessageError> {
+        if tag >= PXI_MAX_FIFO_TAGS {
+            return Err(PxiMessageError::InvalidTag(tag));
+        }
+        self.callbacks[usize::from(tag)] = callback.map(PxiCallbackEntry::C);
+        let mask = 1_u32 << tag;
+        if callback.is_some() { self.ready_mask |= mask; } else { self.ready_mask &= !mask; }
         Ok(())
     }
 
@@ -258,7 +280,7 @@ impl PxiCallbackTable {
         if tag >= PXI_MAX_FIFO_TAGS {
             return Err(PxiMessageError::InvalidTag(tag));
         }
-        Ok(self.callbacks[usize::from(tag)])
+        Ok(match self.callbacks[usize::from(tag)] { Some(PxiCallbackEntry::Rust(callback)) => Some(callback), _ => None })
     }
 
     /// Returns the full callback-presence mask for this processor endpoint.
@@ -267,8 +289,21 @@ impl PxiCallbackTable {
         self.ready_mask
     }
 
-    fn callback(&self, tag: u8) -> Option<PxiReceiveCallback> {
+    /// Returns a copied callback entry so callers can release locks before invocation.
+    pub fn callback_entry_for(&self, tag: u8) -> Result<Option<PxiCallbackEntry>, PxiMessageError> {
+        if tag >= PXI_MAX_FIFO_TAGS { return Err(PxiMessageError::InvalidTag(tag)); }
+        Ok(self.callbacks[usize::from(tag)])
+    }
+
+    fn callback(&self, tag: u8) -> Option<PxiCallbackEntry> {
         self.callbacks[usize::from(tag)]
+    }
+}
+
+fn invoke_pxi_callback(callback: PxiCallbackEntry, tag: u8, data: u32, error: bool) {
+    match callback {
+        PxiCallbackEntry::Rust(callback) => callback(tag, data, error),
+        PxiCallbackEntry::C(callback) => callback(core::ffi::c_int::from(tag), data, core::ffi::c_int::from(error)),
     }
 }
 
@@ -571,7 +606,7 @@ impl PxiTransport {
             return Ok(PxiDispatchOutcome::IgnoredReservedTag);
         }
         if let Some(callback) = callbacks.callback(message.tag()) {
-            callback(message.tag(), message.data(), message.is_error());
+            invoke_pxi_callback(callback, message.tag(), message.data(), message.is_error());
             return Ok(PxiDispatchOutcome::CallbackInvoked { tag: message.tag() });
         }
         if message.is_error() {
@@ -600,7 +635,7 @@ impl PxiTransport {
             return Ok(PxiDispatchOutcome::IgnoredReservedTag);
         }
         if let Some(callback) = callbacks.callback(message.tag()) {
-            callback(message.tag(), message.data(), message.is_error());
+            invoke_pxi_callback(callback, message.tag(), message.data(), message.is_error());
             return Ok(PxiDispatchOutcome::CallbackInvoked { tag: message.tag() });
         }
         if message.is_error() {
