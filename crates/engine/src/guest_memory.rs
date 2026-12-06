@@ -2198,10 +2198,7 @@ mod tests {
         session
             .write_u32_le(GuestMemoryDomain::Arm9, lock_flags, 0x1234_5678)
             .expect("ARM9 escreve o mapa de IDs no backing compartilhado");
-        assert_eq!(
-            session.os_system_work().lock_id_masks().0[0],
-            0x1234_5678
-        );
+        assert_eq!(session.os_system_work().lock_id_masks().0[0], 0x1234_5678);
 
         session
             .write_u16_le(GuestMemoryDomain::Arm7, init_lock_owner, 0xCAFE)
