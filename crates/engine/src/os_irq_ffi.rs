@@ -726,6 +726,66 @@ mod tests {
     }
 
     #[test]
+    fn registered_c_irq18_handler_takes_precedence_over_host_pxi_fallback() {
+        use super::{
+            OS_EnableIrq, OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_RestoreIrq, OS_SetIrqFunction,
+            OS_SetIrqMask, clear_host_irq_requests, pending_host_irq_requests,
+        };
+        use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+        use arkeon_ds_services::{IrqMask, PxiMessage};
+
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mask = IrqMask::new(OS_IE_FIFO_RECV);
+        let previous_handler = OS_GetIrqFunction(OS_IE_FIFO_RECV);
+        let previous_ie = OS_SetIrqMask(OS_IE_FIFO_RECV);
+        let previous_ime = OS_EnableIrq();
+        OS_SetIrqFunction(OS_IE_FIFO_RECV, Some(pending_irq_test_handler));
+        clear_host_irq_requests(mask);
+        PENDING_IRQ_TEST_CALLS.store(0, Ordering::Release);
+        PXI_RUNTIME_CALLBACK_CALLS.store(0, Ordering::Release);
+
+        let mut session = GuestMemorySession::new(32, 16);
+        let control = GuestAddress::new(arkeon_ds_services::PXI_IPCFIFOCNT_GUEST_ADDRESS);
+        let send = GuestAddress::new(arkeon_ds_services::PXI_SEND_FIFO_GUEST_ADDRESS);
+        let receive = GuestAddress::new(arkeon_ds_services::PXI_RECV_FIFO_GUEST_ADDRESS);
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, control, 0xC408)
+            .expect("habilitar receive-not-empty IRQ18");
+        session
+            .write_u16_le(GuestMemoryDomain::Arm7, control, 0x8008)
+            .expect("habilitar FIFO ARM7");
+        session
+            .set_pxi_receive_callback(
+                GuestMemoryDomain::Arm9,
+                14,
+                Some(record_runtime_pxi_callback),
+            )
+            .expect("registrar callback ARM9");
+        let message = PxiMessage::new(14, 0x1234, false).unwrap();
+        session
+            .write_u32_le(GuestMemoryDomain::Arm7, send, message.encode())
+            .expect("ARM7 solicita IRQ18");
+
+        let runtime = crate::GameRuntime::new();
+        runtime.install_pxi_receive_service(session.pxi_receive_service());
+        assert_eq!(runtime.dispatch_pending_platform_irqs(), mask);
+        assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 1);
+        assert_eq!(PXI_RUNTIME_CALLBACK_CALLS.load(Ordering::Acquire), 0);
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, receive),
+            Ok(message.encode()),
+            "o fallback não deve retirar a mensagem depois que o handler C assumiu IRQ18"
+        );
+        assert_eq!(runtime.pxi_irq_service_error_count(), 0);
+        assert_eq!(pending_host_irq_requests().bits() & OS_IE_FIFO_RECV, 0);
+
+        OS_SetIrqFunction(OS_IE_FIFO_RECV, previous_handler);
+        OS_SetIrqMask(previous_ie);
+        OS_RestoreIrq(previous_ime);
+        clear_host_irq_requests(mask);
+    }
+
+    #[test]
     fn clear_true_discards_old_flags_and_waits_for_a_new_event() {
         let mask = IrqMask::new(1 << 30);
         let _ = clear_host_irq_check_flags(mask);
