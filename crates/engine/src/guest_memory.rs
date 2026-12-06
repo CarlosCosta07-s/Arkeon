@@ -16,8 +16,8 @@ use arkeon_ds_services::{
     OsThreadHostRuntime, OsThreadSchedulerError, PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS,
     PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS, PXI_RECV_FIFO_GUEST_ADDRESS,
     PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer, PxiCallbackTable, PxiDispatchOutcome,
-    PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback, PxiTransport,
-    PxiTransportError,
+    PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback,
+    PxiCReceiveCallback, PxiCallbackEntry, PxiTransport, PxiTransportError,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -93,6 +93,24 @@ impl PxiReceiveService {
         } else {
             current & !bit
         };
+        self.system_work.set_pxi_callback_checker(endpoint, next);
+        Ok(())
+    }
+
+    /// Registra callback com a convenção C exata de PXIFifoCallback do NitroSDK.
+    pub fn set_c_callback(
+        &self,
+        domain: GuestMemoryDomain,
+        tag: u8,
+        callback: Option<PxiCReceiveCallback>,
+    ) -> Result<(), PxiMessageError> {
+        let index = pxi_callback_index(domain);
+        let mut callbacks = self.callbacks.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        callbacks[index].set_c(tag, callback)?;
+        let endpoint = pxi_system_work_endpoint(domain);
+        let bit = 1_u32 << tag;
+        let current = self.system_work.pxi_callback_checker(endpoint);
+        let next = if callback.is_some() { current | bit } else { current & !bit };
         self.system_work.set_pxi_callback_checker(endpoint, next);
         Ok(())
     }
@@ -182,12 +200,19 @@ fn dispatch_one_pxi_message(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         callbacks[pxi_callback_index(domain)]
-            .callback_for(message.tag())
+            .callback_entry_for(message.tag())
             .expect("tag obtida de uma palavra PXI válida")
     };
 
     if let Some(callback) = callback {
-        callback(message.tag(), message.data(), message.is_error());
+        match callback {
+            PxiCallbackEntry::Rust(callback) => callback(message.tag(), message.data(), message.is_error()),
+            PxiCallbackEntry::C(callback) => callback(
+                core::ffi::c_int::from(message.tag()),
+                message.data(),
+                core::ffi::c_int::from(message.is_error()),
+            ),
+        }
         return Ok(PxiDispatchOutcome::CallbackInvoked { tag: message.tag() });
     }
 
