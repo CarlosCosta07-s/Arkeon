@@ -1193,8 +1193,6 @@ impl GuestMemorySession {
         self.pxi_receive_service().dispatch_pending(domain)
     }
 
-    /// Acesso mutável ao mesmo backing MI_EXMEMCNT usado pelo despacho MMIO.
-    ///
     /// Executa uma única vez o handshake OS_InitLock com os backings desta sessão.
     ///
     /// Usa o mesmo OSSystemWork e MI_EXMEMCNT observados pelos acessos MMIO
