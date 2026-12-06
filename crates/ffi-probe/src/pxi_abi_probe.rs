@@ -219,7 +219,10 @@ mod tests {
         super::super::ffi::pxi_abi_probe_init();
 
         assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(14, 1), 1);
-        assert_eq!(super::super::ffi::pxi_abi_probe_send_word(14, 0x0000_0002, 0), 0);
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(14, 0x0000_0002, 0),
+            0
+        );
 
         let service = session.pxi_receive_service();
         assert_eq!(
