@@ -912,7 +912,7 @@ mod tests {
         PXI_INTF_SYNC_OUTPUT_MASK, PXI_MAX_MESSAGE_DATA, PXI_SYNC_NIBBLE_CYCLE,
         PXI_SYNC_WAIT_POLLS, PxiArm7StartupPeer, PxiCallbackTable, PxiDispatchOutcome,
         PxiHandshakeError, PxiHandshakePeer, PxiIpcSyncLink, PxiMessage, PxiMessageError,
-        PxiTransport, PxiTransportError, run_pxi_startup_handshake,
+        PxiProcessor, PxiTransport, PxiTransportError, run_pxi_startup_handshake,
     };
 
     fn pxi_test_callback(_tag: u8, _data: u32, _error: bool) {}
