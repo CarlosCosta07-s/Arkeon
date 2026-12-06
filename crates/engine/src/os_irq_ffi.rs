@@ -527,11 +527,10 @@ pub extern "C" fn OS_WaitIrq(clear: i32, irq_flags: u32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        OS_DisableInterrupts, OS_EnableInterrupts, OS_INTRMODE_IRQ_DISABLE, OS_RestoreInterrupts,
-        arm7_peer_service_error_count, clear_host_irq_check_flags, get_host_irq_check_flags,
-        IRQ_CONTROL_TEST_LOCK,
-        host_irq_clear_wait_call_count, pending_host_irq_check_flags, signal_host_irq_check_flag,
-        wait_host_irq,
+        IRQ_CONTROL_TEST_LOCK, OS_DisableInterrupts, OS_EnableInterrupts, OS_INTRMODE_IRQ_DISABLE,
+        OS_RestoreInterrupts, arm7_peer_service_error_count, clear_host_irq_check_flags,
+        get_host_irq_check_flags, host_irq_clear_wait_call_count, pending_host_irq_check_flags,
+        signal_host_irq_check_flag, wait_host_irq,
     };
     use arkeon_ds_services::IrqMask;
     use std::sync::Mutex;
@@ -657,11 +656,11 @@ mod tests {
 
     #[test]
     fn game_runtime_dispatches_pxi_receive_at_irq18_safe_point() {
-        use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
         use super::{
-            OS_EnableIrq, OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_RestoreIrq,
-            OS_SetIrqFunction, OS_SetIrqMask, clear_host_irq_requests, pending_host_irq_requests,
+            OS_EnableIrq, OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_RestoreIrq, OS_SetIrqFunction,
+            OS_SetIrqMask, clear_host_irq_requests, pending_host_irq_requests,
         };
+        use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
         use arkeon_ds_services::{IrqMask, PxiMessage};
 
         let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
@@ -698,14 +697,24 @@ mod tests {
             .write_u32_le(GuestMemoryDomain::Arm7, send, message.encode())
             .expect("ARM7 envia uma mensagem e solicita IRQ18");
 
-        assert_eq!(pending_host_irq_requests().bits() & OS_IE_FIFO_RECV, OS_IE_FIFO_RECV);
+        assert_eq!(
+            pending_host_irq_requests().bits() & OS_IE_FIFO_RECV,
+            OS_IE_FIFO_RECV
+        );
         let runtime = crate::GameRuntime::new();
-        assert!(runtime.install_pxi_receive_service(session.pxi_receive_service()).is_none());
+        assert!(
+            runtime
+                .install_pxi_receive_service(session.pxi_receive_service())
+                .is_none()
+        );
 
         assert_eq!(runtime.dispatch_pending_platform_irqs(), mask);
         assert_eq!(PXI_RUNTIME_CALLBACK_CALLS.load(Ordering::Acquire), 1);
         assert_eq!(PXI_RUNTIME_CALLBACK_TAG.load(Ordering::Acquire), 13);
-        assert_eq!(PXI_RUNTIME_CALLBACK_DATA.load(Ordering::Acquire), 0x0012_3456);
+        assert_eq!(
+            PXI_RUNTIME_CALLBACK_DATA.load(Ordering::Acquire),
+            0x0012_3456
+        );
         assert_eq!(PXI_RUNTIME_CALLBACK_ERROR.load(Ordering::Acquire), 0);
         assert_eq!(runtime.pxi_irq_service_error_count(), 0);
         assert_eq!(pending_host_irq_requests().bits() & OS_IE_FIFO_RECV, 0);
