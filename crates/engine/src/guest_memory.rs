@@ -1294,12 +1294,18 @@ mod tests {
             "a resposta ARM7 deve solicitar IRQ 18 sem executar o handler no store"
         );
         assert_eq!(
-            session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap() & 0x0100,
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, control)
+                .unwrap()
+                & 0x0100,
             0,
             "ARM9 observa RECV_EMPTY desativado"
         );
         assert_eq!(
-            session.read_u16_le(GuestMemoryDomain::Arm7, control).unwrap() & 0x0001,
+            session
+                .read_u16_le(GuestMemoryDomain::Arm7, control)
+                .unwrap()
+                & 0x0001,
             0,
             "ARM7 observa SEND_EMPTY desativado na sua direção local"
         );
@@ -1326,7 +1332,10 @@ mod tests {
             .write_u32_le(GuestMemoryDomain::Arm9, send, arm9_word)
             .expect("ARM9 envia uma palavra tagged");
         assert_eq!(
-            session.read_u16_le(GuestMemoryDomain::Arm7, control).unwrap() & 0x0100,
+            session
+                .read_u16_le(GuestMemoryDomain::Arm7, control)
+                .unwrap()
+                & 0x0100,
             0,
             "ARM7 observa sua recepção não vazia"
         );
@@ -1348,19 +1357,25 @@ mod tests {
                 .write_u32_le(GuestMemoryDomain::Arm9, send, normal)
                 .expect("preencher um slot do FIFO ARM9->ARM7");
         }
-        let full_status = session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap();
+        let full_status = session
+            .read_u16_le(GuestMemoryDomain::Arm9, control)
+            .unwrap();
         assert_ne!(full_status & 0x0002, 0, "SEND_FULL deve ficar ativo");
         assert_eq!(
             session.write_u32_le(GuestMemoryDomain::Arm9, send, normal),
             Err(GuestMemoryError::PxiTransport(PxiTransportError::Full))
         );
-        let error_status = session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap();
+        let error_status = session
+            .read_u16_le(GuestMemoryDomain::Arm9, control)
+            .unwrap();
         assert_ne!(error_status & 0x4000, 0, "ERR é sticky até W1C");
 
         session
             .write_u16_le(GuestMemoryDomain::Arm9, control, 0xC408)
             .expect("limpar erro e FIFO de envio com comandos write-one");
-        let cleared_status = session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap();
+        let cleared_status = session
+            .read_u16_le(GuestMemoryDomain::Arm9, control)
+            .unwrap();
         assert_eq!(cleared_status & (0x4000 | 0x0002), 0);
         assert_ne!(cleared_status & 0x0001, 0);
         clear_host_irq_requests(pxi_irqs);
