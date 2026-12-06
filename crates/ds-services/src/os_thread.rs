@@ -1202,6 +1202,27 @@ impl OsThreadHostRuntime {
         Ok(next)
     }
 
+    /// Executa um único passo limitado do serviço ARM7 enquanto o chamador possui o run-token.
+    ///
+    /// Este é o ponto de integração para o peer ARM7 cooperativo em fronteiras
+    /// de serviço do Nitro (por exemplo, a restauração de interrupções). O lock
+    /// do scheduler permanece adquirido durante step(), impedindo que outra
+    /// thread host receba o run-token no meio do turno do peer. A implementação
+    /// de PxiHandshakePeer precisa ser limitada e não pode reentrar no scheduler.
+    ///
+    /// Isto não inicia uma CPU ARM7 nem conecta automaticamente a ABI C de
+    /// OS_RestoreInterrupts; apenas fornece a fronteira segura para esse hook.
+    pub fn service_arm7_peer_step<P: crate::pxi::PxiHandshakePeer>(
+        &self,
+        caller: OsThreadId,
+        peer: &mut P,
+    ) -> Result<(), OsThreadSchedulerError> {
+        let scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        peer.step();
+        Ok(())
+    }
+
     /// Cede o token a outra thread pronta e aguarda a retomada da thread chamadora.
     pub fn yield_current(&self, caller: OsThreadId) -> Result<OsThreadId, OsThreadSchedulerError> {
         let mut scheduler = self.lock_scheduler();
@@ -1317,6 +1338,40 @@ impl OsThreadHostRuntime {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn run_token_gates_each_bounded_arm7_peer_service_step() {
+        use super::{OsThreadHostRuntime, OsThreadSchedulerError};
+        use crate::pxi::{PxiArm7StartupPeer, PxiIpcSyncLink};
+
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, idle) = runtime.system_threads().unwrap();
+        let link = PxiIpcSyncLink::new();
+        let mut peer = PxiArm7StartupPeer::new(link.clone());
+
+        link.write_arm9_subpintf(0x0800);
+        runtime
+            .service_arm7_peer_step(launcher, &mut peer)
+            .expect("a thread que possui o run-token pode ceder um turno ao peer");
+
+        assert_eq!(peer.current_sync_nibble(), 7);
+
+        link.write_arm9_subpintf(0x0700);
+        assert_eq!(
+            runtime.service_arm7_peer_step(idle, &mut peer),
+            Err(OsThreadSchedulerError::NotCurrentThread(idle))
+        );
+        assert_eq!(
+            peer.current_sync_nibble(),
+            7,
+            "peer não avança quando o chamador não possui o run-token"
+        );
+
+        runtime
+            .service_arm7_peer_step(launcher, &mut peer)
+            .expect("o launcher ainda possui o run-token");
+        assert_eq!(peer.current_sync_nibble(), 6);
+    }
+
     #[test]
     fn idle_halt_hook_runs_with_idle_token_and_wakes_waiting_game_threads() {
         use super::{OsThreadHostRuntime, OsThreadPriority, OsThreadState};
