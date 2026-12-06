@@ -1461,7 +1461,8 @@ mod tests {
 
     use super::{
         GuestAddress, GuestAddressRange, GuestMemoryDomain, GuestMemoryError, GuestMemoryMap,
-        GuestMemoryRegionId, GuestMemorySession, MI_EXMEMCNT_GUEST_ADDRESS, PXI_INTF_GUEST_ADDRESS,
+        GuestMemoryRegionId, GuestMemorySession, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
+        HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, MI_EXMEMCNT_GUEST_ADDRESS, PXI_INTF_GUEST_ADDRESS,
         PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS,
     };
     use crate::os_irq_ffi::{
