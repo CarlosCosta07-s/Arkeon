@@ -197,3 +197,22 @@ Na revisão fixada ntrtwl/NitroSDK (eaae40f199c0a8827947afbc33227b6ba2f9d45c), l
 ### Limites
 
 Este incremento implementa o contrato de envio da API no transporte host, mas não adiciona firmware ARM7 nem responders de serviço (SOUND, RTC, PM, FS, OS, cartão). O envio com sucesso comprova enfileiramento e entrega a um callback sintético de teste; não comprova ainda que NitroMain, OS_Init ou os serviços reais de Platinum concluam o boot.
+
+
+## 10. Responder ARM7 para o tag OS (06/12/2026)
+
+### Comportamento de referência
+
+O NitroSDK declara PXI_FIFO_TAG_OS = 12; OS_InitReset espera que o endpoint ARM7 anuncie esse callback antes de registrar sua própria callback ARM9. OS_ResetSystem envia o comando 0x10 pelo tag OS e aguarda a confirmação recebida pelo endpoint ARM9. O Eidos descreve o mesmo fluxo e esclarece que o comando de término não deve ser ecoado, pois isso provocaria uma segunda terminação.
+
+### Implementação no Arkeon
+
+- PXI_InitFifo inicializa o endpoint host ARM7 e registra o responder OS no tag 12, publicando a disponibilidade em OSSystemWork.
+- O responder ignora mensagens marcadas como erro, confirma apenas o comando RESET (0x10) com uma resposta tag 12 contendo 0x1000 e não ecoa comandos de término.
+- A resposta ARM7 solicita IRQ18 no endpoint ARM9 apenas depois de entrar na FIFO, respeitando a habilitação de receive IRQ.
+- OS_RestoreInterrupts entrega o passo FIFO ARM7 somente quando o OsThreadHostRuntime confirmou que a thread atual possui o run-token e há um peer ARM7 instalado. O dispatcher usa guarda contra reentrância.
+- O teste C/Rust confirma prontidão do tag 12 em ARM7, ida e volta do comando RESET e entrega da resposta pela IRQ18.
+
+### Limites
+
+Este é somente o primeiro responder ARM7 do Arkeon. Não representa firmware ARM7 completo nem implementa serviços RTC, PM, som, filesystem, cartão ou wireless. O ciclo de reset ainda não executa a sequência completa de desligamento/reboot de OS_ResetSystem; esta mudança apenas disponibiliza e valida a confirmação PXI exigida por esse fluxo.

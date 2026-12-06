@@ -133,14 +133,32 @@ impl PxiReceiveService {
         domain: GuestMemoryDomain,
         message: PxiMessage,
     ) -> Result<(), PxiTransportError> {
-        let mut transport = self
-            .transport
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match domain {
-            GuestMemoryDomain::Arm9 => transport.try_send_from_arm9(message),
-            GuestMemoryDomain::Arm7 => transport.try_send_from_arm7(message),
+        let result = {
+            let mut transport = self
+                .transport
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match domain {
+                GuestMemoryDomain::Arm9 => transport.try_send_from_arm9(message),
+                GuestMemoryDomain::Arm7 => transport.try_send_from_arm7(message),
+            }
+        };
+
+        // ARM7 envia para a FIFO de recepção ARM9. A IRQ só é solicitada
+        // após a palavra entrar na fila e quando o endpoint ARM9 pediu IRQ.
+        if result.is_ok() && domain == GuestMemoryDomain::Arm7 {
+            let should_raise = self
+                .transport
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .receive_irq_requested_for(PxiProcessor::Arm9);
+            if should_raise {
+                super::os_irq_ffi::raise_host_irq_request(arkeon_ds_services::IrqMask::new(
+                    super::os_irq_ffi::OS_IE_FIFO_RECV,
+                ));
+            }
         }
+        result
     }
 
     /// Registra ou remove um callback e publica o bit Nitro em OSSystemWork.

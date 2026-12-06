@@ -29,6 +29,7 @@ thread_local! {
     static ACTIVE_BINDINGS: RefCell<Vec<(u64, ActivePxiBinding)>> =
         const { RefCell::new(Vec::new()) };
     static NEXT_BINDING_ID: Cell<u64> = const { Cell::new(1) };
+    static SERVICING_ARM7_FIFO: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Guarda que mantém os símbolos C de PXI ligados a uma sessão e endpoint.
@@ -82,6 +83,10 @@ impl Drop for PxiApiBindingGuard {
 
 static PXI_INIT_HANDSHAKE_FAILURES: AtomicU64 = AtomicU64::new(0);
 static PXI_IRQ_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
+static PXI_ARM7_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
+
+const PXI_FIFO_TAG_OS: u8 = 12;
+const OS_PXI_COMMAND_RESET: u32 = 0x10;
 
 const PXI_FIFO_SUCCESS: c_int = 0;
 const PXI_FIFO_FAIL_SEND_ERR: c_int = -1;
@@ -97,6 +102,75 @@ pub fn pxi_init_handshake_failure_count() -> u64 {
 #[must_use]
 pub fn pxi_irq_service_failure_count() -> u64 {
     PXI_IRQ_SERVICE_FAILURES.load(Ordering::Acquire)
+}
+
+/// Falhas ao executar o serviço FIFO ARM7 no ponto cooperativo do scheduler.
+#[must_use]
+pub fn pxi_arm7_service_failure_count() -> u64 {
+    PXI_ARM7_SERVICE_FAILURES.load(Ordering::Acquire)
+}
+
+/// Responder mínimo do Nitro OS no lado ARM7 (tag 12).
+///
+/// O SDK/Eidos indicam que o pedido RESET (0x10) é confirmado com a mesma
+/// palavra; o comando de término não recebe resposta para evitar reentrada.
+extern "C" fn arm7_os_receive_callback(_tag: c_int, data: u32, error: c_int) {
+    if error != 0 {
+        return;
+    }
+    let Some(binding) = active_binding() else {
+        return;
+    };
+    let command = (data & 0x0000_7F00) >> 8;
+    if command != OS_PXI_COMMAND_RESET {
+        return;
+    }
+
+    let Ok(response) = PxiMessage::new(PXI_FIFO_TAG_OS, command << 8, false) else {
+        return;
+    };
+    if binding
+        .service
+        .send_word(GuestMemoryDomain::Arm7, response)
+        .is_err()
+    {
+        PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Executa o serviço ARM7 da sessão corrente em um ponto cooperativo.
+///
+/// O chamador só deve invocar esta função depois que o runtime confirmar a
+/// posse do run-token. O guarda TLS impede despacho recursivo caso um callback
+/// atravesse outra rotina que restaure interrupções.
+pub(crate) fn service_bound_arm7_fifo_step() {
+    let Some(binding) = active_binding() else {
+        return;
+    };
+    if binding.domain != GuestMemoryDomain::Arm9 {
+        return;
+    }
+
+    let already_servicing = SERVICING_ARM7_FIFO.with(|active| active.replace(true));
+    if already_servicing {
+        return;
+    }
+
+    struct ServiceGuard;
+    impl Drop for ServiceGuard {
+        fn drop(&mut self) {
+            SERVICING_ARM7_FIFO.with(|active| active.set(false));
+        }
+    }
+    let _service_guard = ServiceGuard;
+
+    if binding
+        .service
+        .dispatch_pending(GuestMemoryDomain::Arm7)
+        .is_err()
+    {
+        PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// NitroSDK PXI_InitFifo: inicializa a vista ARM9 uma única vez.
@@ -118,6 +192,17 @@ pub extern "C" fn pxi_init_fifo() {
         // O host prepara a vista do peer para que a FIFO bidirecional tenha
         // os dois endpoints habilitados; isso não inicia firmware ARM7.
         binding.service.initialize_endpoint(GuestMemoryDomain::Arm7);
+        if binding
+            .service
+            .set_c_callback(
+                GuestMemoryDomain::Arm7,
+                PXI_FIFO_TAG_OS,
+                Some(arm7_os_receive_callback),
+            )
+            .is_err()
+        {
+            PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
 
         let _ = crate::os_irq_ffi::OS_ResetRequestIrqMask(crate::os_irq_ffi::OS_IE_FIFO_RECV);
         crate::os_irq_ffi::OS_SetIrqFunction(

@@ -51,6 +51,11 @@ mod tests {
             0,
             "PXI_InitFifo limpa somente o checker ARM9"
         );
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_is_callback_ready(12, 1),
+            1,
+            "o peer ARM7 anuncia o responder OS do tag 12"
+        );
 
         super::super::ffi::pxi_abi_probe_set_callback(13, Some(receive_callback));
         assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(13, 0), 1);
@@ -155,4 +160,48 @@ mod tests {
         assert_eq!(super::super::ffi::pxi_abi_probe_send_word(8, 2, 0), -1);
         assert_eq!(super::super::ffi::pxi_abi_probe_send_word(8, 3, 0), -2);
     }
+
+    #[test]
+    fn arm7_os_tag_confirms_reset_and_interrupts_arm9() {
+        let _host_irq_guard = crate::HOST_IRQ_ABI_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        CALLBACK_TAG.store(-1, Ordering::Release);
+        CALLBACK_DATA.store(0, Ordering::Release);
+        CALLBACK_ERROR.store(-1, Ordering::Release);
+
+        let mut session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        let _binding = session.bind_pxi_c_api(GuestMemoryDomain::Arm9);
+        super::super::ffi::pxi_abi_probe_init();
+
+        assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(12, 1), 1);
+        super::super::ffi::pxi_abi_probe_set_callback(12, Some(receive_callback));
+        assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(12, 0), 1);
+
+        let runtime = GameRuntime::new();
+        assert!(runtime
+            .install_pxi_receive_service(session.pxi_receive_service())
+            .is_none());
+        let _ = OS_EnableIrq();
+
+        // OS_ResetSystem envia command 0x10 no tag OS. O ARM7 confirma com
+        // a mesma mensagem; a entrega ARM7->ARM9 solicita IRQ18.
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(12, 0x1000, 0),
+            0
+        );
+        let service = session.pxi_receive_service();
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm7),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 12 })
+        );
+        assert_eq!(
+            runtime.dispatch_pending_platform_irqs(),
+            IrqMask::new(OS_IE_FIFO_RECV)
+        );
+        assert_eq!(CALLBACK_TAG.load(Ordering::Acquire), 12);
+        assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x1000);
+        assert_eq!(CALLBACK_ERROR.load(Ordering::Acquire), 0);
+    }
+
 }

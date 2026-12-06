@@ -409,8 +409,12 @@ pub extern "C" fn OS_EnableInterrupts() -> u32 {
 pub extern "C" fn OS_RestoreInterrupts(state: u32) -> u32 {
     let previous =
         HOST_CPSR_IRQ_MASKED.with(|current| current.replace(state & OS_INTRMODE_IRQ_DISABLE));
-    if OsThreadHostRuntime::service_bound_arm7_peer_step().is_err() {
-        ARM7_PEER_SERVICE_ERRORS.fetch_add(1, Ordering::Relaxed);
+    match OsThreadHostRuntime::service_bound_arm7_peer_step() {
+        Ok(Some(true)) => crate::pxi_ffi::service_bound_arm7_fifo_step(),
+        Ok(None | Some(false)) => {}
+        Err(_) => {
+            ARM7_PEER_SERVICE_ERRORS.fetch_add(1, Ordering::Relaxed);
+        }
     }
     previous
 }
