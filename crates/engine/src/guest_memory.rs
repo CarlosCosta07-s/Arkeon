@@ -1050,7 +1050,7 @@ impl GuestMemorySession {
     /// Registra ou remove o callback de recepção PXI deste endpoint.
     ///
     /// O estado é separado por processador, como a tabela estática do SDK.
-    /// Este método não publica ainda o bit em OSSystemWork.pxiHandleChecker.
+    /// O método atualiza o bit correspondente no OSSystemWork compartilhado.
     pub fn set_pxi_receive_callback(
         &self,
         domain: GuestMemoryDomain,
@@ -1138,15 +1138,13 @@ impl GuestMemorySession {
         destination: &mut [u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
-        
+
         for (endpoint, address) in [
             (OsPxiEndpoint::Arm9, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS),
             (OsPxiEndpoint::Arm7, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS),
         ] {
-            let checker = GuestAddressRange::new(
-                GuestAddress::new(address),
-                std::mem::size_of::<u32>(),
-            )?;
+            let checker =
+                GuestAddressRange::new(GuestAddress::new(address), std::mem::size_of::<u32>())?;
             if requested.overlaps(checker) {
                 if requested != checker {
                     return Err(GuestMemoryError::UnsupportedMmioAccess {
@@ -1155,7 +1153,10 @@ impl GuestMemorySession {
                     });
                 }
                 destination.copy_from_slice(
-                    &self.system_work.pxi_callback_checker(endpoint).to_le_bytes(),
+                    &self
+                        .system_work
+                        .pxi_callback_checker(endpoint)
+                        .to_le_bytes(),
                 );
                 return Ok(true);
             }
@@ -1284,7 +1285,7 @@ impl GuestMemorySession {
         source: &[u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
-        
+
         for (endpoint, address) in [
             (OsPxiEndpoint::Arm9, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS),
             (OsPxiEndpoint::Arm7, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS),
