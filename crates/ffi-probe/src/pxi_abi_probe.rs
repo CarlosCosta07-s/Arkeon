@@ -170,7 +170,7 @@ mod tests {
         CALLBACK_DATA.store(0, Ordering::Release);
         CALLBACK_ERROR.store(-1, Ordering::Release);
 
-        let mut session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
         let _binding = session.bind_pxi_c_api(GuestMemoryDomain::Arm9);
         super::super::ffi::pxi_abi_probe_init();
 
