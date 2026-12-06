@@ -295,15 +295,12 @@ impl GameRuntime {
             }
         }
 
-        if let Some(clock) = self.host_rtc_clock {
-            if let Some(service) = self
-                .pxi_receive_service
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_ref()
-            {
-                service.configure_rtc_clock(clock);
-            }
+        let current_service = self
+            .pxi_receive_service
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let (Some(clock), Some(service)) = (self.host_rtc_clock, current_service.as_ref()) {
+            service.configure_rtc_clock(clock);
         }
         Ok(())
     }
