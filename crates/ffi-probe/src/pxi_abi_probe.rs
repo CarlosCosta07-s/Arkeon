@@ -254,9 +254,11 @@ mod tests {
             .host_rtc_clock_mut()
             .expect("RTC host configurado")
             .set_fixed_time(RtcDateTime::new(2024, 2, 29, 23, 5, 9).expect("data RTC válida"));
-        assert!(runtime
-            .install_pxi_receive_service(service.clone())
-            .is_none());
+        assert!(
+            runtime
+                .install_pxi_receive_service(service.clone())
+                .is_none()
+        );
         // Atualizações posteriores de fuso também devem alcançar o RTC ARM7 já instalado.
         runtime.configure_host_rtc(0).expect("atualizar offset UTC");
         assert!(service.has_rtc_device());
