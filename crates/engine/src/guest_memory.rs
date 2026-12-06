@@ -12,8 +12,8 @@
 
 use arkeon_ds_services::{
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OsThreadHostRuntime, OsThreadSchedulerError,
-    PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_RECV_FIFO_GUEST_ADDRESS,
-    PXI_SEND_FIFO_GUEST_ADDRESS, PXI_FIFO_DEPTH, PxiArm7StartupPeer, PxiCallbackTable,
+    PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS,
+    PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer, PxiCallbackTable,
     PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
     PxiReceiveCallback, PxiTransport, PxiTransportError,
 };
@@ -942,7 +942,7 @@ impl GuestMemorySession {
         self.pxi_receive_callbacks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)[pxi_callback_index(domain)]
-            .ready_mask()
+        .ready_mask()
     }
 
     /// Retira e trata uma mensagem da FIFO de recepção deste processador.
@@ -1558,8 +1558,7 @@ mod tests {
         clear_host_irq_requests(pxi_irqs);
     }
 
-    static PXI_CALLBACK_CALLS: std::sync::atomic::AtomicU32 =
-        std::sync::atomic::AtomicU32::new(0);
+    static PXI_CALLBACK_CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     static PXI_CALLBACK_LAST_TAG: std::sync::atomic::AtomicU32 =
         std::sync::atomic::AtomicU32::new(0);
     static PXI_CALLBACK_LAST_DATA: std::sync::atomic::AtomicU32 =
