@@ -1379,8 +1379,8 @@ impl GuestMemorySession {
 #[cfg(test)]
 mod tests {
     use arkeon_ds_services::{
-        IrqMask, MiProcessor, PxiArm7StartupPeer, PxiDispatchOutcome, PxiHandshakePeer, PxiMessage,
-        PxiTransportError,
+        IrqMask, MiProcessor, PXI_FIFO_DEPTH, PxiArm7StartupPeer, PxiDispatchOutcome,
+        PxiHandshakePeer, PxiMessage, PxiTransportError,
     };
 
     use super::{
