@@ -11,9 +11,8 @@
 //! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
 use arkeon_ds_services::{
-    HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS,
-    HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
-    HW_SHARED_LOCK_BUFFER_END, MI_EXMEMCNT_GUEST_ADDRESS,
+    HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
+    HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, MI_EXMEMCNT_GUEST_ADDRESS,
     MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError, OsInitLockPairReport,
     OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError, PXI_FIFO_DEPTH,
     PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
@@ -1641,8 +1640,8 @@ impl GuestMemorySession {
 #[cfg(test)]
 mod tests {
     use arkeon_ds_services::{
-        HW_INIT_LOCK_BUFFER_ADDRESS, IrqMask, MiProcessor, PXI_FIFO_DEPTH,
-        PxiArm7StartupPeer, PxiDispatchOutcome, PxiHandshakePeer, PxiMessage, PxiTransportError,
+        HW_INIT_LOCK_BUFFER_ADDRESS, IrqMask, MiProcessor, PXI_FIFO_DEPTH, PxiArm7StartupPeer,
+        PxiDispatchOutcome, PxiHandshakePeer, PxiMessage, PxiTransportError,
     };
 
     use super::{
