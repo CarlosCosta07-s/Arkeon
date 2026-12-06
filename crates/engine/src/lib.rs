@@ -581,12 +581,9 @@ impl GameRuntime {
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
             if let Some(service) = service
-                && service
-                    .dispatch_pending(GuestMemoryDomain::Arm9)
-                    .is_err()
+                && service.dispatch_pending(GuestMemoryDomain::Arm9).is_err()
             {
-                self.pxi_irq_service_errors
-                    .fetch_add(1, Ordering::Relaxed);
+                self.pxi_irq_service_errors.fetch_add(1, Ordering::Relaxed);
             }
         }
 
