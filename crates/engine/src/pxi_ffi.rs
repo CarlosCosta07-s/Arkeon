@@ -12,9 +12,7 @@ use core::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use arkeon_ds_services::pxi::{
-    PxiArm7StartupPeer, PxiCReceiveCallback, run_pxi_startup_handshake,
-};
+use arkeon_ds_services::pxi::{PxiArm7StartupPeer, PxiCReceiveCallback, run_pxi_startup_handshake};
 
 use crate::guest_memory::{GuestMemoryDomain, PxiReceiveService};
 
@@ -114,16 +112,12 @@ pub extern "C" fn pxi_init_fifo() {
         // os dois endpoints habilitados; isso não inicia firmware ARM7.
         binding.service.initialize_endpoint(GuestMemoryDomain::Arm7);
 
-        let _ = crate::os_irq_ffi::OS_ResetRequestIrqMask(
-            crate::os_irq_ffi::OS_IE_FIFO_RECV,
-        );
+        let _ = crate::os_irq_ffi::OS_ResetRequestIrqMask(crate::os_irq_ffi::OS_IE_FIFO_RECV);
         crate::os_irq_ffi::OS_SetIrqFunction(
             crate::os_irq_ffi::OS_IE_FIFO_RECV,
             Some(pxi_handler_recv_fifo_not_empty),
         );
-        let _ = crate::os_irq_ffi::OS_EnableIrqMask(
-            crate::os_irq_ffi::OS_IE_FIFO_RECV,
-        );
+        let _ = crate::os_irq_ffi::OS_EnableIrqMask(crate::os_irq_ffi::OS_IE_FIFO_RECV);
 
         let mut peer = PxiArm7StartupPeer::new(binding.service.ipc_sync_link());
         if run_pxi_startup_handshake(&mut peer, 1).is_ok() {

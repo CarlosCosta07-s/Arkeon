@@ -6,8 +6,8 @@ mod tests {
     use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
     use arkeon_ds_services::{
-        HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, IrqMask, PxiMessage,
-        PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS,
+        HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, IrqMask, PXI_IPCFIFOCNT_GUEST_ADDRESS,
+        PXI_SEND_FIFO_GUEST_ADDRESS, PxiMessage,
     };
     use arkeon_engine::GameRuntime;
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
@@ -65,7 +65,11 @@ mod tests {
         assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(13, 0), 1);
 
         let runtime = GameRuntime::new();
-        assert!(runtime.install_pxi_receive_service(session.pxi_receive_service()).is_none());
+        assert!(
+            runtime
+                .install_pxi_receive_service(session.pxi_receive_service())
+                .is_none()
+        );
         let _ = OS_EnableIrq();
 
         let message = PxiMessage::new(13, 0x0012_3456, false).expect("mensagem PXI válida");
