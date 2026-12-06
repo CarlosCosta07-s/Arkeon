@@ -93,7 +93,7 @@ Este caminho está ligado ao subsistema Nintendo WFC/VCT e não deve ser confund
 ## 7. Lacunas desta auditoria
 
 - Ainda falta varrer a árvore inteira por `NNS_Snd`, `SND_`, `MIC_`, `PM_` e wrappers de `Sound_*`.
-- Ainda faltam os headers Nitro/NNS correspondentes para registrar protótipos, layouts, alinhamentos, flags e valores de retorno.
+- Os protótipos centrais de inicialização/heap/archive/player foram verificados nos headers NitroSystem fixados; permanecem pendentes os layouts transitivos completos usados em runtime, os contratos de serviço ARM7/PM/captura e a ligação dos callsites ao host.
 - Ainda falta classificar cada símbolo como necessário ao primeiro boot, necessário ao gameplay posterior ou opcional (Chatot/microfone/WFC/stream).
 - A lista não comprova que qualquer símbolo esteja implementado no Arkeon.
 
@@ -132,3 +132,23 @@ Essa descoberta muda a ordem prática da integração: depois de ABI/heap/archiv
 A documentação atual continua separando explicitamente o engine de áudio host do driver ARM7 chamado pelo código do jogo. O engine de host não substitui o contrato do driver: os callsites do jogo precisam de um caminho próprio de serviço, estado de players/trilhas, comandos, canais físicos e integração com a saída. A referência descreve SDAT/INFO/FAT/FILE, SBNK/SWAR/SWAV, interpretação SSEQ por trilha, mixer PCM/PSG em 16 canais e renderização em blocos com estado persistente por voz. O Arkeon deve reproduzir os comportamentos que forem confirmados para Platinum, mas com código e testes próprios; diferenças ou aproximações observadas no Eidos não devem ser copiadas automaticamente sem validação no SDK/dados de Platinum.
 
 **Próximo incremento de código:** construir a fronteira ABI/dispatcher para os callsites reais de inicialização e ciclo de vida (`NNS_SndInit`, heap, archive, handles e `NNS_SndMain`), começando pelos protótipos Nitro/NNS verificados. Em seguida, ligar o primeiro caminho de sequência e a orquestração de cenas. WaveOut, captura MIC, reverb e streaming permanecem subsistemas separados; não devem ser simulados como SSEQ.
+
+
+## 11. Contratos NitroSystem verificados para a próxima integração (06/12/2026)
+
+A revisão de `pret/pokeplatinum` fixada pelo Arkeon aponta para `subprojects/NitroSystem.wrap` em `21c8fd078fdda34f3c2622ef0751d00adaacf890`. Foram lidos apenas os contratos públicos dos headers `include/nnsys/snd/main.h`, `heap.h`, `sndarc.h`, `sndarc_player.h` e `player.h`, além do fluxo de inicialização/atualização em `libraries/snd/src/main.c`. Nenhum código do NitroSystem ou Eidos foi integrado.
+
+Assinaturas observadas nessa revisão:
+
+| Símbolo | Protótipo | Papel |
+|---|---|---|
+| `NNS_SndInit` | `void NNS_SndInit(void)` | Inicializa o subsistema global NNS de som uma única vez. |
+| `NNS_SndMain` | `void NNS_SndMain(void)` | Processa atualizações periódicas do subsistema de som. |
+| `NNS_SndHeapCreate` | `NNSSndHeapHandle NNS_SndHeapCreate(void *startAddress, u32 size)` | Cria o heap NNS sobre o buffer fornecido. |
+| `NNS_SndArcInit` | `void NNS_SndArcInit(NNSSndArc *arc, const char *filePath, NNSSndHeapHandle heap, BOOL symbolLoadFlag)` | Abre e associa o archive SDAT; a variante `NNS_SndArcInitWithResult` retorna `BOOL`. |
+| `NNS_SndArcPlayerSetup` | `BOOL NNS_SndArcPlayerSetup(NNSSndHeapHandle heap)` | Prepara os players associados ao archive/heap. |
+| `NNS_SndHandleInit` | `void NNS_SndHandleInit(NNSSndHandle *handle)` | Inicializa um handle de reprodução. |
+
+`NNS_SndInit` não é apenas um flag local: a implementação de referência chama `SND_Init`, instala callbacks de suspensão/retomada pelo Power Manager e inicializa o gerenciador de recursos e a captura. `NNS_SndMain` drena respostas do driver ARM7, atualiza players e captura e, fora de `SDK_SMALL_BUILD`, também atualiza streams. O Arkeon ainda não implementa esses serviços como uma unidade integrada. Portanto, exportar esses símbolos como sucesso agora ou mapear `NNS_SndMain` somente para incrementar um contador seria incorreto.
+
+`NNSSndArc` inclui tipos transitivos NitroFS/`FSFile` e seu layout depende dos headers oficiais completos; os placeholders de `crates/pokeplatinum/shims/nnsys.h` continuam restritos aos probes de parse/save e não podem servir de ABI. O próximo incremento de código precisa definir a fronteira host para driver/filas ARM7, ciclo de vida do heap e archive, e atualização das vozes antes de ligar os símbolos originais. Para o comportamento do subsistema host, a referência contínua permanece [Eidos audio.md](https://github.com/Project-Holon/eidos/blob/main/docs/audio.md), HEAD `5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45`; os contratos de Platinum e NitroSystem continuam sendo a fonte para assinatura e adaptação.
