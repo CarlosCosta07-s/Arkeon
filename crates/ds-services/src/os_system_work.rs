@@ -746,9 +746,25 @@ mod tests {
         assert_eq!(system_work.init_lock_word().extension(), 0);
 
         assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
         assert_eq!(system_work.init_lock_word().read_owner(), temporary_id);
         assert_eq!(system_work.lock_id_masks().0, [0xFFFF_FFFF, 0xFFFF_0000]);
 
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_eq!(
+            hardware.operations,
+            [HardwareOperation::CardToArm7]
+        );
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_eq!(
+            hardware.operations,
+            [
+                HardwareOperation::CardToArm7,
+                HardwareOperation::CartridgeToArm7,
+            ]
+        );
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_eq!(system_work.init_lock_word().read_owner(), 0);
         assert_arm9_complete(&mut arm9, &system_work, &mut hardware);
         assert_eq!(
             system_work.init_lock_word().read_owner(),
@@ -850,7 +866,19 @@ mod tests {
 
         system_work.init_lock_word().set_extension_from_peer(0);
         assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
         assert_eq!(system_work.init_lock_word().read_owner(), temporary_id);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_eq!(
+            hardware.operations,
+            [
+                HardwareOperation::CardToArm7,
+                HardwareOperation::CartridgeToArm7,
+            ]
+        );
+        assert_arm9_pending(&mut arm9, &system_work, &mut hardware);
+        assert_eq!(system_work.init_lock_word().read_owner(), 0);
         assert_arm9_complete(&mut arm9, &system_work, &mut hardware);
         assert_eq!(
             hardware.operations,
