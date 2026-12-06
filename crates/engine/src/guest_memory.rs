@@ -971,24 +971,48 @@ mod tests {
         let address = GuestAddress::new(PXI_INTF_GUEST_ADDRESS);
         let mut arm7_peer = PxiArm7StartupPeer::new(session.pxi_ipc_sync_link());
 
-        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm9, address), Ok(0x0008));
-        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm7, address), Ok(0x0800));
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, address),
+            Ok(0x0008)
+        );
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, address),
+            Ok(0x0800)
+        );
 
         session
             .write_u16_le(GuestMemoryDomain::Arm9, address, 0x1800)
             .expect("ARM9 publica o eco IPCSYNC pelo MMIO guest");
-        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm9, address), Ok(0x0808));
-        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm7, address), Ok(0x0808));
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, address),
+            Ok(0x0808)
+        );
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, address),
+            Ok(0x0808)
+        );
 
         arm7_peer.step();
-        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm9, address), Ok(0x0807));
-        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm7, address), Ok(0x0708));
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, address),
+            Ok(0x0807)
+        );
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, address),
+            Ok(0x0708)
+        );
 
         session
             .write_u16_le(GuestMemoryDomain::Arm7, address, 0x1F00)
             .expect("ARM7 publica seu nibble pela mesma janela MMIO");
-        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm9, address), Ok(0x080F));
-        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm7, address), Ok(0x0F08));
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, address),
+            Ok(0x080F)
+        );
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, address),
+            Ok(0x0F08)
+        );
         assert_eq!(session.allocated_bytes(), 0);
         assert_eq!(session.region_count(), 0);
     }
@@ -1001,20 +1025,18 @@ mod tests {
 
         assert_eq!(
             session.read(GuestMemoryDomain::Arm9, address, &mut byte),
-            Err(GuestMemoryError::UnsupportedMmioAccess {
-                address,
-                length: 1,
-            })
+            Err(GuestMemoryError::UnsupportedMmioAccess { address, length: 1 })
         );
         assert_eq!(
             session.read_u32_le(GuestMemoryDomain::Arm9, address),
-            Err(GuestMemoryError::UnsupportedMmioAccess {
-                address,
-                length: 4,
-            })
+            Err(GuestMemoryError::UnsupportedMmioAccess { address, length: 4 })
         );
         assert_eq!(
-            session.write(GuestMemoryDomain::Arm7, GuestAddress::new(PXI_INTF_GUEST_ADDRESS + 1), &[0xFF]),
+            session.write(
+                GuestMemoryDomain::Arm7,
+                GuestAddress::new(PXI_INTF_GUEST_ADDRESS + 1),
+                &[0xFF]
+            ),
             Err(GuestMemoryError::UnsupportedMmioAccess {
                 address: GuestAddress::new(PXI_INTF_GUEST_ADDRESS + 1),
                 length: 1,
