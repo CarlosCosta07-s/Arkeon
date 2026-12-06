@@ -479,6 +479,25 @@ A fixture C `arkeon_os_arena_abi_probe` agora percorre, em um único cenário:
 Essa fixture valida a ordem de reservas e as fronteiras C/Rust. Ela **não** instancia NNS ExpHeaps reais, não chama o `OS_Init` completo do SDK e não é uma execução dos callsites originais compilados de `InitSystem`. Os handles NNS continuam nulos, conforme o contrato do bloco físico atual.
 
 
+
+## 18.21 Mapeamento guest completo de OSSystemWork (06/12/2026)
+
+### Referência e implementação
+
+Mantemos Eidos como referência de comportamento do host: o estado compartilhado que o código do jogo lê precisa corresponder ao estado consultado pelos serviços. A adaptação usa o layout Nitro de Platinum e uma implementação própria, sem reutilizar código ou estrutura interna do Eidos.
+
+`OsSystemWork` agora expõe leitura/escrita guest little-endian de toda a faixa `0x027FFC00–0x02800000` (0x400 bytes). Os campos foram ligados explicitamente aos offsets do layout, incluindo bytes reservados, áreas de ROM/RTC, parâmetros e callbacks PXI, máscaras de lock, sete lock words, memória de touch e command area. As áreas de bytes usam backing atômico e os campos escalares continuam com largura/alinhamento de Nitro.
+
+`GuestMemorySession` reconhece o bloco completo em suas operações de leitura/escrita e retorna erro para acessos que saem da região. O snapshot serializado é uma visão dos campos reais do serviço, não uma cópia paralela de bytes.
+
+### Limites
+
+Esta é a região Rust/MMIO da sessão guest. Ela ainda não fornece um ponteiro host contíguo válido para loads/stores C volatile, não liga as operações ao binário original de `OS_Init` e não comprova a passagem por `InitSystem`. As chamadas especiais PXI/lock, a composição de host e a sequência de boot precisam continuar coerentes quando o mapa de memória C for conectado. O loop de `NitroMain` e a abertura/título de Platinum seguem pendentes.
+
+A sequência observada em Platinum continua sendo a referência funcional para o próximo serviço: `InitSystem` executa `OS_Init`, depois configura gráficos/tick/heaps, inicializa IRQ/VBlank e carrega as tabelas NitroFS com `FS_Init`, `FS_GetTableSize` e `FS_LoadTable`. O runtime NitroFS existente ainda precisa ser conectado a essa memória e à ABI C.
+
+Referências: [Eidos — boot](https://github.com/Project-Holon/eidos/blob/5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45/docs/boot.md), [Platinum — system.c](https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/src/system.c).
+
 ## 19. Estado atualizado de NNS ExpHeap, Heap_InitSystem e footprint ARM9 (05/12/2026)
 
 Esta seção atualiza os pontos de estado das seções anteriores que ficaram superados pelas implementações e provas C/Rust posteriores.
