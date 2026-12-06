@@ -19,7 +19,7 @@ use arkeon_ds_services::{
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 const GUEST_ADDRESS_SPACE_END: u64 = 1_u64 << 32;
 
@@ -35,6 +35,116 @@ fn pxi_callback_index(domain: GuestMemoryDomain) -> usize {
         GuestMemoryDomain::Arm9 => 0,
         GuestMemoryDomain::Arm7 => 1,
     }
+}
+
+/// Handle clonável do serviço PXI pertencente a uma sessão guest.
+///
+/// Ele compartilha somente o transporte FIFO e as tabelas de callbacks. Isso
+/// permite ao GameRuntime manter o serviço vivo no ponto IRQ18 sem ponteiros
+/// crus ou dependência do tempo de vida da struct GuestMemorySession.
+#[derive(Debug, Clone)]
+pub struct PxiReceiveService {
+    transport: Arc<Mutex<PxiTransport>>,
+    callbacks: Arc<Mutex<[PxiCallbackTable; 2]>>,
+}
+
+impl PxiReceiveService {
+    /// Processa uma palavra da FIFO de recepção do endpoint indicado.
+    pub fn dispatch_one(
+        &self,
+        domain: GuestMemoryDomain,
+    ) -> Result<PxiDispatchOutcome, GuestMemoryError> {
+        dispatch_one_pxi_message(&self.transport, &self.callbacks, domain)
+    }
+
+    /// Drena no máximo os 16 slots físicos da FIFO de recepção.
+    pub fn dispatch_pending(
+        &self,
+        domain: GuestMemoryDomain,
+    ) -> Result<Vec<PxiDispatchOutcome>, GuestMemoryError> {
+        let mut outcomes = Vec::new();
+        outcomes
+            .try_reserve_exact(PXI_FIFO_DEPTH)
+            .map_err(|_| GuestMemoryError::AllocationFailed)?;
+
+        for _ in 0..PXI_FIFO_DEPTH {
+            match self.dispatch_one(domain) {
+                Ok(outcome) => outcomes.push(outcome),
+                Err(GuestMemoryError::PxiTransport(PxiTransportError::Empty)) => break,
+                Err(GuestMemoryError::PxiTransport(PxiTransportError::StickyError)) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+
+        Ok(outcomes)
+    }
+}
+
+/// Implementa a regra Nitro por mensagem sem executar callback sob lock.
+///
+/// A remoção da mensagem, a consulta da tabela e o enfileiramento da resposta
+/// ocorrem em seções críticas distintas. O function pointer é copiado e ambos
+/// os Mutex são liberados antes da chamada externa.
+fn dispatch_one_pxi_message(
+    transport: &Mutex<PxiTransport>,
+    callbacks: &Mutex<[PxiCallbackTable; 2]>,
+    domain: GuestMemoryDomain,
+) -> Result<PxiDispatchOutcome, GuestMemoryError> {
+    let message = {
+        let mut transport = transport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match domain {
+            GuestMemoryDomain::Arm9 => transport.receive_for_arm9(),
+            GuestMemoryDomain::Arm7 => transport.receive_for_arm7(),
+        }
+        .map_err(GuestMemoryError::PxiTransport)?
+    };
+
+    if message.tag() == 0 {
+        return Ok(PxiDispatchOutcome::IgnoredReservedTag);
+    }
+
+    let callback = {
+        let callbacks = callbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        callbacks[pxi_callback_index(domain)]
+            .callback_for(message.tag())
+            .expect("tag obtida de uma palavra PXI válida")
+    };
+
+    if let Some(callback) = callback {
+        callback(message.tag(), message.data(), message.is_error());
+        return Ok(PxiDispatchOutcome::CallbackInvoked { tag: message.tag() });
+    }
+
+    if message.is_error() {
+        return Ok(PxiDispatchOutcome::IgnoredErrorWithoutCallback { tag: message.tag() });
+    }
+
+    let error_response = PxiMessage::new(message.tag(), message.data(), true)
+        .expect("tag e payload vieram de uma mensagem PXI de 32 bits");
+    {
+        let mut transport = transport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match domain {
+            GuestMemoryDomain::Arm9 => transport.send_from_arm9(error_response),
+            GuestMemoryDomain::Arm7 => transport.send_from_arm7(error_response),
+        }
+        .map_err(GuestMemoryError::PxiTransport)?;
+
+        if domain == GuestMemoryDomain::Arm7
+            && transport.receive_irq_requested_for(PxiProcessor::Arm9)
+        {
+            super::os_irq_ffi::raise_host_irq_request(arkeon_ds_services::IrqMask::new(
+                super::os_irq_ffi::OS_IE_FIFO_RECV,
+            ));
+        }
+    }
+
+    Ok(PxiDispatchOutcome::ErrorResponseQueued { tag: message.tag() })
 }
 
 /// Endereço virtual no espaço de 32 bits do Nintendo DS.
@@ -638,8 +748,8 @@ pub struct GuestMemorySession {
     arm9_memory: GuestMemoryMap<'static>,
     arm7_memory: GuestMemoryMap<'static>,
     pxi_ipc_sync: PxiIpcSyncLink,
-    pxi_transport: Mutex<PxiTransport>,
-    pxi_receive_callbacks: Mutex<[PxiCallbackTable; 2]>,
+    pxi_transport: Arc<Mutex<PxiTransport>>,
+    pxi_receive_callbacks: Arc<Mutex<[PxiCallbackTable; 2]>>,
     mi_exmemcnt: MiExMemcntRegister,
     allocated_bytes: usize,
     maximum_total_bytes: usize,
@@ -659,11 +769,11 @@ impl GuestMemorySession {
             arm9_memory: GuestMemoryMap::new(),
             arm7_memory: GuestMemoryMap::new(),
             pxi_ipc_sync: PxiIpcSyncLink::new(),
-            pxi_transport: Mutex::new(PxiTransport::default()),
-            pxi_receive_callbacks: Mutex::new([
+            pxi_transport: Arc::new(Mutex::new(PxiTransport::default())),
+            pxi_receive_callbacks: Arc::new(Mutex::new([
                 PxiCallbackTable::default(),
                 PxiCallbackTable::default(),
-            ]),
+            ])),
             mi_exmemcnt: MiExMemcntRegister::default(),
             allocated_bytes: 0,
             maximum_total_bytes,
@@ -894,6 +1004,15 @@ impl GuestMemorySession {
         self.pxi_ipc_sync.clone()
     }
 
+    /// Cria um handle compartilhado para o dispatcher de recepção PXI.
+    #[must_use]
+    pub fn pxi_receive_service(&self) -> PxiReceiveService {
+        PxiReceiveService {
+            transport: Arc::clone(&self.pxi_transport),
+            callbacks: Arc::clone(&self.pxi_receive_callbacks),
+        }
+    }
+
     /// Instala no scheduler o peer ARM7 que compartilha o IPCSYNC desta sessão.
     ///
     /// Depois da instalação, o símbolo C OS_RestoreInterrupts pode entregar
@@ -946,103 +1065,19 @@ impl GuestMemorySession {
     }
 
     /// Retira e trata uma mensagem da FIFO de recepção deste processador.
-    ///
-    /// O callback é copiado da tabela e todos os locks são liberados antes de
-    /// executá-lo. A chamada deve ocorrer no ponto de serviço/IRQ apropriado;
-    /// uma escrita MMIO ou o latch IF não invoca callbacks automaticamente.
     pub fn dispatch_one_pxi_message(
         &self,
         domain: GuestMemoryDomain,
     ) -> Result<PxiDispatchOutcome, GuestMemoryError> {
-        let message = {
-            let mut transport = self
-                .pxi_transport
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            match domain {
-                GuestMemoryDomain::Arm9 => transport.receive_for_arm9(),
-                GuestMemoryDomain::Arm7 => transport.receive_for_arm7(),
-            }
-            .map_err(GuestMemoryError::PxiTransport)?
-        };
-
-        if message.tag() == 0 {
-            return Ok(PxiDispatchOutcome::IgnoredReservedTag);
-        }
-
-        let callback = {
-            let callbacks = self
-                .pxi_receive_callbacks
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            callbacks[pxi_callback_index(domain)]
-                .callback_for(message.tag())
-                .expect("tag obtida de uma palavra PXI válida")
-        };
-
-        if let Some(callback) = callback {
-            callback(message.tag(), message.data(), message.is_error());
-            return Ok(PxiDispatchOutcome::CallbackInvoked { tag: message.tag() });
-        }
-
-        if message.is_error() {
-            return Ok(PxiDispatchOutcome::IgnoredErrorWithoutCallback { tag: message.tag() });
-        }
-
-        let error_response = PxiMessage::new(message.tag(), message.data(), true)
-            .expect("tag e payload vieram de uma mensagem PXI de 32 bits");
-        {
-            let mut transport = self
-                .pxi_transport
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            match domain {
-                GuestMemoryDomain::Arm9 => transport.send_from_arm9(error_response),
-                GuestMemoryDomain::Arm7 => transport.send_from_arm7(error_response),
-            }
-            .map_err(GuestMemoryError::PxiTransport)?;
-
-            // O runtime host atual representa o dispatcher ARM9. Uma resposta
-            // produzida pelo serviço ARM7 pode, portanto, solicitar IRQ 18 ao
-            // endpoint ARM9; o serviço ARM7 completo continua sendo uma etapa
-            // posterior.
-            if domain == GuestMemoryDomain::Arm7
-                && transport.receive_irq_requested_for(PxiProcessor::Arm9)
-            {
-                super::os_irq_ffi::raise_host_irq_request(arkeon_ds_services::IrqMask::new(
-                    super::os_irq_ffi::OS_IE_FIFO_RECV,
-                ));
-            }
-        }
-
-        Ok(PxiDispatchOutcome::ErrorResponseQueued { tag: message.tag() })
+        self.pxi_receive_service().dispatch_one(domain)
     }
 
     /// Drena até a profundidade física da FIFO, como o handler PXI do NitroSDK.
-    ///
-    /// O limite impede que um callback que alimente a própria fila monopolize
-    /// o ponto de interrupção. Se outra mensagem chegar depois do limite, seu
-    /// emissor deverá solicitar uma nova interrupção.
     pub fn dispatch_pending_pxi_messages(
         &self,
         domain: GuestMemoryDomain,
     ) -> Result<Vec<PxiDispatchOutcome>, GuestMemoryError> {
-        let mut outcomes = Vec::new();
-        outcomes
-            .try_reserve_exact(PXI_FIFO_DEPTH)
-            .map_err(|_| GuestMemoryError::AllocationFailed)?;
-
-        for _ in 0..PXI_FIFO_DEPTH {
-            match self.dispatch_one_pxi_message(domain) {
-                Ok(outcome) => outcomes.push(outcome),
-                Err(GuestMemoryError::PxiTransport(PxiTransportError::Empty)) => {
-                    break;
-                }
-                Err(error) => return Err(error),
-            }
-        }
-
-        Ok(outcomes)
+        self.pxi_receive_service().dispatch_pending(domain)
     }
 
     /// Acesso mutável ao mesmo backing MI_EXMEMCNT usado pelo despacho MMIO.
