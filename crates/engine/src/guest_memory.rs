@@ -1184,11 +1184,17 @@ impl GuestMemorySession {
 
 #[cfg(test)]
 mod tests {
-    use arkeon_ds_services::{MiProcessor, PxiArm7StartupPeer, PxiHandshakePeer};
+    use arkeon_ds_services::{
+        IrqMask, MiProcessor, PxiArm7StartupPeer, PxiHandshakePeer, PxiMessage, PxiTransportError,
+    };
 
     use super::{
         GuestAddress, GuestAddressRange, GuestMemoryDomain, GuestMemoryError, GuestMemoryMap,
         GuestMemoryRegionId, GuestMemorySession, MI_EXMEMCNT_GUEST_ADDRESS, PXI_INTF_GUEST_ADDRESS,
+        PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS,
+    };
+    use crate::os_irq_ffi::{
+        OS_IE_FIFO_RECV, OS_IE_FIFO_SEND, clear_host_irq_requests, pending_host_irq_requests,
     };
 
     #[test]
@@ -1241,6 +1247,143 @@ mod tests {
         );
         assert_eq!(session.allocated_bytes(), 0);
         assert_eq!(session.region_count(), 0);
+    }
+
+    #[test]
+    fn session_dispatches_bidirectional_pxi_fifo_registers_and_latches_irq18() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let control = GuestAddress::new(PXI_IPCFIFOCNT_GUEST_ADDRESS);
+        let send = GuestAddress::new(PXI_SEND_FIFO_GUEST_ADDRESS);
+        let receive = GuestAddress::new(PXI_RECV_FIFO_GUEST_ADDRESS);
+        let pxi_irqs = IrqMask::new(OS_IE_FIFO_SEND | OS_IE_FIFO_RECV);
+        clear_host_irq_requests(pxi_irqs);
+
+        // Nitro PXI_InitFifo control write: enable, acknowledge error,
+        // receive-not-empty IRQ, and clear this endpoint's outgoing FIFO.
+        let init_control = 0xC408;
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, control, init_control)
+            .expect("inicializar endpoint PXI ARM9");
+        session
+            .write_u16_le(GuestMemoryDomain::Arm7, control, init_control)
+            .expect("inicializar endpoint PXI ARM7");
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, control),
+            Ok(0x8501)
+        );
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, control),
+            Ok(0x8501),
+            "o IPCFIFOCNT do ARM7 deve inverter os FIFOs locais"
+        );
+
+        // ARM7 -> ARM9: store to SEND_FIFO, latch IRQ 18, then read RECV_FIFO.
+        let arm7_message = PxiMessage::new(7, 0x0123_456, false).unwrap();
+        let arm7_word = arm7_message.encode();
+        session
+            .write_u32_le(GuestMemoryDomain::Arm7, send, arm7_word)
+            .expect("ARM7 envia uma palavra tagged");
+        assert_eq!(
+            pending_host_irq_requests().bits() & OS_IE_FIFO_RECV,
+            OS_IE_FIFO_RECV,
+            "a resposta ARM7 deve solicitar IRQ 18 sem executar o handler no store"
+        );
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap() & 0x0100,
+            0,
+            "ARM9 observa RECV_EMPTY desativado"
+        );
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, control).unwrap() & 0x0001,
+            0,
+            "ARM7 observa SEND_EMPTY desativado na sua direção local"
+        );
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, receive),
+            Ok(arm7_word)
+        );
+        assert_ne!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap() & 0x0100,
+            0,
+            "ARM9 volta a observar RECV_EMPTY depois de consumir o word"
+        );
+        clear_host_irq_requests(pxi_irqs);
+
+        // ARM9 -> ARM7: enable SEND_TI, enqueue a word, and receive it from
+        // the opposite processor's RECV_FIFO view. Draining the last word
+        // latches the send-empty IRQ 17 for ARM9.
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, control, 0x8404)
+            .expect("habilitar send-empty e manter FIFO ARM9");
+        let arm9_message = PxiMessage::new(12, 0x002A_BCDE, true).unwrap();
+        let arm9_word = arm9_message.encode();
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, send, arm9_word)
+            .expect("ARM9 envia uma palavra tagged");
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, control).unwrap() & 0x0100,
+            0,
+            "ARM7 observa sua recepção não vazia"
+        );
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm7, receive),
+            Ok(arm9_word)
+        );
+        assert_eq!(
+            pending_host_irq_requests().bits() & OS_IE_FIFO_SEND,
+            OS_IE_FIFO_SEND,
+            "consumir o último word solicita IRQ 17 se SEND_TI estiver habilitado"
+        );
+
+        // The 16-word hardware depth is enforced and sets the sender's sticky
+        // error bit. SEND_CLEAR and ERR are write-one commands.
+        let normal = PxiMessage::new(4, 0x55, false).unwrap().encode();
+        for _ in 0..16 {
+            session
+                .write_u32_le(GuestMemoryDomain::Arm9, send, normal)
+                .expect("preencher um slot do FIFO ARM9->ARM7");
+        }
+        let full_status = session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap();
+        assert_ne!(full_status & 0x0002, 0, "SEND_FULL deve ficar ativo");
+        assert_eq!(
+            session.write_u32_le(GuestMemoryDomain::Arm9, send, normal),
+            Err(GuestMemoryError::PxiTransport(PxiTransportError::Full))
+        );
+        let error_status = session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap();
+        assert_ne!(error_status & 0x4000, 0, "ERR é sticky até W1C");
+
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, control, 0xC408)
+            .expect("limpar erro e FIFO de envio com comandos write-one");
+        let cleared_status = session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap();
+        assert_eq!(cleared_status & (0x4000 | 0x0002), 0);
+        assert_ne!(cleared_status & 0x0001, 0);
+        clear_host_irq_requests(pxi_irqs);
+    }
+
+    #[test]
+    fn session_rejects_partial_and_wrong_direction_pxi_fifo_mmio_accesses() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let control = GuestAddress::new(PXI_IPCFIFOCNT_GUEST_ADDRESS);
+        let send = GuestAddress::new(PXI_SEND_FIFO_GUEST_ADDRESS);
+        let receive = GuestAddress::new(PXI_RECV_FIFO_GUEST_ADDRESS);
+
+        assert!(matches!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, control),
+            Err(GuestMemoryError::UnsupportedMmioAccess { .. })
+        ));
+        assert!(matches!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, send),
+            Err(GuestMemoryError::UnsupportedMmioAccess { .. })
+        ));
+        assert!(matches!(
+            session.write_u32_le(GuestMemoryDomain::Arm9, control, 0),
+            Err(GuestMemoryError::UnsupportedMmioAccess { .. })
+        ));
+        assert!(matches!(
+            session.write_u32_le(GuestMemoryDomain::Arm9, receive, 0),
+            Err(GuestMemoryError::UnsupportedMmioAccess { .. })
+        ));
     }
 
     #[test]
