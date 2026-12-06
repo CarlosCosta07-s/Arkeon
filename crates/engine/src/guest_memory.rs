@@ -11,16 +11,16 @@
 //! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
 use arkeon_ds_services::{
-    HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
-    HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
-    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
-    OsInitLockPairReport, OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError,
-    PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
-    PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response,
-    PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
-    PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
     DsInputDevice, DsInputError, DsInputSnapshot, DsInputState, DsTouchCalibration,
-    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_TOUCHPANEL_BUFFER_ADDRESS,
+    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS,
+    HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
+    HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HW_TOUCHPANEL_BUFFER_ADDRESS,
+    HostRtcClock, MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE,
+    OsInitLockPairError, OsInitLockPairReport, OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime,
+    OsThreadSchedulerError, PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS,
+    PXI_MAX_FIFO_TAGS, PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device,
+    PmArm7Response, PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
+    PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
     PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device,
     run_host_os_init_lock_peer_pair,
 };
@@ -1467,10 +1467,8 @@ impl GuestMemorySession {
             return Ok(true);
         }
 
-        let input_buffer = GuestAddressRange::new(
-            GuestAddress::new(HW_BUTTON_XY_BUFFER_ADDRESS),
-            6,
-        )?;
+        let input_buffer =
+            GuestAddressRange::new(GuestAddress::new(HW_BUTTON_XY_BUFFER_ADDRESS), 6)?;
         if requested.overlaps(input_buffer) {
             if !input_buffer.contains(requested) {
                 return Err(GuestMemoryError::UnsupportedMmioAccess {
@@ -3092,9 +3090,9 @@ mod tests {
     #[test]
     fn session_publishes_input_registers_and_buffers_per_session() {
         use arkeon_ds_services::{
-            DS_KEY_A, DS_KEY_DEBUG, DS_KEY_X, HW_BUTTON_XY_BUFFER_ADDRESS,
-            HW_KEYINPUT_REGISTER_ADDRESS, HW_TOUCHPANEL_BUFFER_ADDRESS, DsInputState,
-            DsTouchPoint,
+            DS_KEY_A, DS_KEY_DEBUG, DS_KEY_X, DsInputState, DsTouchPoint,
+            HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
+            HW_TOUCHPANEL_BUFFER_ADDRESS,
         };
 
         let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
@@ -3151,9 +3149,7 @@ mod tests {
 
     #[test]
     fn session_input_lid_close_suppresses_touch_and_appears_in_xy_buffer() {
-        use arkeon_ds_services::{
-            DsInputState, DsTouchPoint, HW_BUTTON_XY_BUFFER_ADDRESS,
-        };
+        use arkeon_ds_services::{DsInputState, DsTouchPoint, HW_BUTTON_XY_BUFFER_ADDRESS};
 
         let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
         session
@@ -3178,5 +3174,4 @@ mod tests {
             .unwrap();
         assert_eq!(u16::from_le_bytes(xy), 0xAC00);
     }
-
 }

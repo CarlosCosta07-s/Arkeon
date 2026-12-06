@@ -47,11 +47,10 @@ pub use exp_heap::{
 
 pub use input::{
     DS_KEY_A, DS_KEY_B, DS_KEY_DEBUG, DS_KEY_DOWN, DS_KEY_FOLD_MASK, DS_KEY_KEYINPUT_MASK,
-    DS_KEY_L, DS_KEY_LEFT, DS_KEY_RIGHT, DS_KEY_R, DS_KEY_SELECT, DS_KEY_START, DS_KEY_UP,
+    DS_KEY_L, DS_KEY_LEFT, DS_KEY_R, DS_KEY_RIGHT, DS_KEY_SELECT, DS_KEY_START, DS_KEY_UP,
     DS_KEY_VALID_MASK, DS_KEY_X, DS_KEY_XY_MASK, DS_KEY_Y, DS_TOUCH_HEIGHT, DS_TOUCH_WIDTH,
-    DsInputDevice, DsInputError, DsInputSnapshot, DsInputState, DsTouchCalibration,
-    DsTouchPoint, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
-    HW_TOUCHPANEL_BUFFER_ADDRESS,
+    DsInputDevice, DsInputError, DsInputSnapshot, DsInputState, DsTouchCalibration, DsTouchPoint,
+    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_TOUCHPANEL_BUFFER_ADDRESS,
 };
 
 pub use irq::{IrqMask, IrqWaitError, IrqWaitQueue};

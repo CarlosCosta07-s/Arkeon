@@ -165,8 +165,20 @@ impl DsTouchCalibration {
 
     fn raw_for(&self, point: DsTouchPoint) -> (u16, u16) {
         (
-            calibrated_axis(point.x, self.raw_x1, self.pixel_x1, self.raw_x2, self.pixel_x2),
-            calibrated_axis(point.y, self.raw_y1, self.pixel_y1, self.raw_y2, self.pixel_y2),
+            calibrated_axis(
+                point.x,
+                self.raw_x1,
+                self.pixel_x1,
+                self.raw_x2,
+                self.pixel_x2,
+            ),
+            calibrated_axis(
+                point.y,
+                self.raw_y1,
+                self.pixel_y1,
+                self.raw_y2,
+                self.pixel_y2,
+            ),
         )
     }
 }
@@ -289,10 +301,7 @@ impl DsInputDevice {
     }
 
     /// Substitui a calibração usada nas próximas amostras do stylus.
-    pub fn set_calibration(
-        &mut self,
-        calibration: DsTouchCalibration,
-    ) -> Result<(), DsInputError> {
+    pub fn set_calibration(&mut self, calibration: DsTouchCalibration) -> Result<(), DsInputError> {
         let checked = DsTouchCalibration::new(
             calibration.raw_x1,
             calibration.raw_y1,
