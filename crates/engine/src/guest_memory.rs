@@ -12,8 +12,9 @@
 
 use arkeon_ds_services::{
     HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
-    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OsPxiEndpoint, OsSystemWork,
-    OsThreadHostRuntime, OsThreadSchedulerError, PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS,
+    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OsInitLockPairError, OsInitLockPairReport,
+    OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError, PXI_FIFO_DEPTH,
+    PXI_INTF_GUEST_ADDRESS, run_host_os_init_lock_peer_pair,
     PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS, PXI_RECV_FIFO_GUEST_ADDRESS,
     PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry,
     PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError,
@@ -858,6 +859,8 @@ pub struct GuestMemorySession {
     pxi_receive_callbacks: Arc<Mutex<[PxiCallbackTable; 2]>>,
     system_work: Arc<OsSystemWork>,
     mi_exmemcnt: MiExMemcntRegister,
+    os_init_lock_pair_attempted: bool,
+    os_init_lock_pair_complete: bool,
     allocated_bytes: usize,
     maximum_total_bytes: usize,
     maximum_region_bytes: usize,
@@ -883,6 +886,8 @@ impl GuestMemorySession {
             ])),
             system_work: Arc::new(OsSystemWork::new()),
             mi_exmemcnt: MiExMemcntRegister::default(),
+            os_init_lock_pair_attempted: false,
+            os_init_lock_pair_complete: false,
             allocated_bytes: 0,
             maximum_total_bytes,
             maximum_region_bytes,
@@ -1190,6 +1195,34 @@ impl GuestMemorySession {
 
     /// Acesso mutável ao mesmo backing MI_EXMEMCNT usado pelo despacho MMIO.
     ///
+    /// Executa uma única vez o handshake OS_InitLock com os backings desta sessão.
+    ///
+    /// Usa o mesmo OSSystemWork e MI_EXMEMCNT observados pelos acessos MMIO
+    /// guest. O peer ARM7 atende somente o protocolo de inicialização; esta
+    /// chamada não executa firmware nem o código original de NitroMain.
+    pub fn initialize_os_lock_pair_with_host_peer(
+        &mut self,
+        step_limit: u32,
+    ) -> Result<OsInitLockPairReport, OsInitLockPairError> {
+        if self.os_init_lock_pair_attempted {
+            return Err(OsInitLockPairError::AlreadyAttempted);
+        }
+        self.os_init_lock_pair_attempted = true;
+        let report = run_host_os_init_lock_peer_pair(
+            &self.system_work,
+            &mut self.mi_exmemcnt,
+            step_limit,
+        )?;
+        self.os_init_lock_pair_complete = true;
+        Ok(report)
+    }
+
+    /// Informa se o handshake de lock dos dois processadores terminou.
+    #[must_use]
+    pub const fn os_init_lock_pair_complete(&self) -> bool {
+        self.os_init_lock_pair_complete
+    }
+
     /// Permite que o estado cooperativo de OS_InitLock use o registrador da
     /// sessão em vez de um adapter independente. ARM9 e ARM7 leem/escrevem o
     /// mesmo backing de 16 bits pelo endereço guest 0x04000204.
