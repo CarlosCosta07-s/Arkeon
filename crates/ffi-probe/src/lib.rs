@@ -128,11 +128,14 @@ pub(crate) mod ffi {
         fn arkeon_os_system_work_lock_cartridge_offset() -> usize;
         fn arkeon_os_system_work_lock_init_offset() -> usize;
         fn arkeon_os_system_work_command_area_offset() -> usize;
+        #[cfg(test)]
         fn arkeon_pxi_abi_probe_init();
+        #[cfg(test)]
         fn arkeon_pxi_abi_probe_set_callback(
             tag: core::ffi::c_int,
             callback: Option<extern "C" fn(core::ffi::c_int, u32, core::ffi::c_int)>,
         );
+        #[cfg(test)]
         fn arkeon_pxi_abi_probe_is_callback_ready(
             tag: core::ffi::c_int,
             processor: core::ffi::c_int,
@@ -174,11 +177,13 @@ pub(crate) mod ffi {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn pxi_abi_probe_init() {
         // SAFETY: a fixture C chama PXI_InitFifo sem argumentos, conforme a ABI Nitro.
         unsafe { arkeon_pxi_abi_probe_init() }
     }
 
+    #[cfg(test)]
     pub(crate) fn pxi_abi_probe_set_callback(
         tag: core::ffi::c_int,
         callback: Option<extern "C" fn(core::ffi::c_int, u32, core::ffi::c_int)>,
@@ -188,6 +193,7 @@ pub(crate) mod ffi {
         unsafe { arkeon_pxi_abi_probe_set_callback(tag, callback) }
     }
 
+    #[cfg(test)]
     pub(crate) fn pxi_abi_probe_is_callback_ready(
         tag: core::ffi::c_int,
         processor: core::ffi::c_int,
