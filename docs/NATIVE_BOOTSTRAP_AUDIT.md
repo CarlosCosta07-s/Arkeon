@@ -604,3 +604,30 @@ A máquina `OsArm9LockInit` agora recebe uma implementação explícita de `OsIn
 Cada operação retorna sucesso ou erro. A máquina tem fases separadas para as duas transferências; se uma falhar, o passo retorna erro e mantém o lock temporário adquirido. Ao retomar, continua na operação que falhou e não repete uma transferência anterior já concluída. A fixture verifica essa recuperação.
 
 **Ainda não existe uma implementação concreta do adapter host** que acesse os registradores/call sites MI correspondentes no mapeamento guest. Portanto, a interface impede que a máquina avance sem um adapter, mas não prova que a transferência de hardware já acontece. Até o runtime fornecer esse adapter e chamar os passos pelo run-token real, nenhuma ABI pública `OS_InitLock` deve ser ligada ao `OS_Init`.
+
+## 18.7 Backing host do MI_EXMEMCNT para OS_InitLock
+
+### Contrato NitroSDK revisado
+
+A revisão fixada do NitroSDK (`eaae40f199c0a8827947afbc33227b6ba2f9d45c`) confirma que `MIi_SetCardProcessor` e `MIi_SetCartridgeProcessor` fazem read-modify-write de `reg_MI_EXMEMCNT`, no endereço ARM9 `0x04000204`. Os campos são independentes:
+
+| Campo | Máscara | Shift |
+|---|---:|---:|
+| MP — proprietário do bus de cartão | `0x0800` | 11 |
+| CP — proprietário do bus de cartucho DS | `0x0080` | 7 |
+
+O valor `MI_PROCESSOR_ARM7` é 1 e `MI_PROCESSOR_ARM9` é 0. Cada escrita deve preservar todos os demais bits do registrador.
+
+Fontes: [NitroSDK `exMemory.h`](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/mi/exMemory.h) e [NitroSDK `ioreg_MI.h`](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/hw/ARM9/ioreg_MI.h). A referência Eidos foi reconsultada em `main`, HEAD `c4838f1d3ff33d1b441d723783e9c019f8c360d2`, nos documentos [boot](https://github.com/Project-Holon/eidos/blob/c4838f1d3ff33d1b441d723783e9c019f8c360d2/docs/boot.md) e [runtime](https://github.com/Project-Holon/eidos/blob/c4838f1d3ff33d1b441d723783e9c019f8c360d2/docs/runtime.md). O Eidos orienta a separação entre código do jogo, registradores/memória guest e serviços host; nenhuma implementação, estrutura ou fixture foi copiada.
+
+### Implementação Arkeon
+
+`arkeon-ds-services::mi_exmemcnt::MiExMemcntRegister` contém um backing host `AtomicU16` e implementa `OsInitLockHardware`. As atualizações MP/CP usam operação atômica read-modify-write, portanto uma atualização concorrente não apaga o campo alterado pela outra nem modifica os demais bits.
+
+A fixture `nitro_arm9_os_init_lock_adapter_updates_both_mi_bus_owner_fields` avança as máquinas ARM9/ARM7 sobre uma instância comum de `OsSystemWork` e passa o adapter `MiExMemcntRegister` à máquina ARM9. Ela verifica que MP muda para ARM7 antes de CP, que o handshake alcança o lock de sistema e que os bits não relacionados permanecem preservados. Outro teste verifica as duas máscaras e as mudanças de proprietário isoladamente.
+
+### Limite obrigatório
+
+`MiExMemcntRegister` ainda é um backing atômico host. **Ele não está mapeado no registrador guest `0x04000204`, não possui read/write hooks no mapa MMIO e não é acessado pelo código C original de Platinum.** A implementação valida a semântica das operações exigidas pelo NitroSDK, mas não prova acesso real ao hardware virtualizado.
+
+Também continuam pendentes o único backing persistente de `OSSystemWork` compartilhado pelos domínios ARM9/ARM7, a conexão do transporte PXI ao peer ARM7/run-token e a integração das máquinas de estado ao caminho original `OS_Init`. Portanto, este adapter não libera o gate de `OS_InitLock`, não é uma implementação completa de `OS_InitLock` e não altera a decisão de manter `OS_Init` fora do fluxo até que a memória compartilhada, o peer e a MMIO guest estejam ligados e testados.
