@@ -1755,9 +1755,15 @@ mod tests {
                 .iter()
                 .all(|outcome| *outcome == PxiDispatchOutcome::CallbackInvoked { tag: 7 })
         );
-        assert_eq!(PXI_CALLBACK_CALLS.load(Ordering::Acquire), PXI_FIFO_DEPTH as u32);
         assert_eq!(
-            session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap() & 0x4000,
+            PXI_CALLBACK_CALLS.load(Ordering::Acquire),
+            PXI_FIFO_DEPTH as u32
+        );
+        assert_eq!(
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, control)
+                .unwrap()
+                & 0x4000,
             0,
             "o primeiro passo reconhece ERR sticky sem perder um word"
         );
