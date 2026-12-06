@@ -11,10 +11,11 @@
 //! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
 use arkeon_ds_services::{
-    HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
+    HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, MI_EXMEMCNT_GUEST_ADDRESS,
     MiExMemcntRegister, OsInitLockPairError, OsInitLockPairReport, OsPxiEndpoint, OsSystemWork,
-    OsThreadHostRuntime, OsThreadSchedulerError, PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS,
+    OsThreadHostRuntime, OsThreadSchedulerError, OS_SYSTEM_WORK_SIZE, PXI_FIFO_DEPTH,
+    PXI_INTF_GUEST_ADDRESS,
     PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS, PXI_RECV_FIFO_GUEST_ADDRESS,
     PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry,
     PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError,
@@ -1239,6 +1240,22 @@ impl GuestMemorySession {
         destination: &mut [u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
+        let system_work = GuestAddressRange::new(
+            GuestAddress::new(HW_MAIN_MEM_SYSTEM_ADDRESS),
+            OS_SYSTEM_WORK_SIZE,
+        )?;
+        if requested.overlaps(system_work) {
+            if !self
+                .system_work
+                .read_guest_memory(guest_address.get(), destination)
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
 
         let lock_storage = GuestAddressRange::new(
             GuestAddress::new(HW_LOCK_ID_FLAG_MAIN_ADDRESS),
@@ -1403,6 +1420,22 @@ impl GuestMemorySession {
         source: &[u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
+        let system_work = GuestAddressRange::new(
+            GuestAddress::new(HW_MAIN_MEM_SYSTEM_ADDRESS),
+            OS_SYSTEM_WORK_SIZE,
+        )?;
+        if requested.overlaps(system_work) {
+            if !self
+                .system_work
+                .write_guest_memory(guest_address.get(), source)
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
 
         let lock_storage = GuestAddressRange::new(
             GuestAddress::new(HW_LOCK_ID_FLAG_MAIN_ADDRESS),
