@@ -6,6 +6,8 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 
 /// Hardware IPC FIFO depth on Nintendo DS.
 pub const PXI_FIFO_DEPTH: usize = 16;
@@ -507,6 +509,117 @@ pub trait PxiHandshakePeer {
 
     /// Gives the peer one protocol step, if it has work to perform.
     fn step(&mut self);
+}
+
+/// Shared host representation of the two directional IPCSYNC nibbles.
+///
+/// Each processor writes its own output nibble and observes the other
+/// processor's output as its input nibble. This is protocol state only; it is
+/// not yet wired to the guest MMIO register at 0x04000180.
+#[derive(Debug, Default)]
+struct PxiIpcSyncRegisters {
+    arm9_output: AtomicU8,
+    arm7_output: AtomicU8,
+}
+
+/// Shared IPCSYNC link used by one ARM9 initializer and its ARM7 peer.
+#[derive(Debug, Clone, Default)]
+pub struct PxiIpcSyncLink {
+    registers: Arc<PxiIpcSyncRegisters>,
+}
+
+impl PxiIpcSyncLink {
+    /// Creates a link with both output nibbles initially zero.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns the ARM7 output nibble as observed by ARM9.
+    #[must_use]
+    pub fn arm7_sync_nibble(&self) -> u8 {
+        self.registers.arm7_output.load(Ordering::Acquire) & 0x0F
+    }
+
+    /// Returns the ARM9 echo nibble as observed by ARM7.
+    #[must_use]
+    pub fn arm9_echo_nibble(&self) -> u8 {
+        self.registers.arm9_output.load(Ordering::Acquire) & 0x0F
+    }
+
+    fn publish_arm9_echo(&self, nibble: u8) {
+        self.registers
+            .arm9_output
+            .store(nibble & 0x0F, Ordering::Release);
+    }
+
+    fn publish_arm7_sync_nibble(&self, nibble: u8) {
+        self.registers
+            .arm7_output
+            .store(nibble & 0x0F, Ordering::Release);
+    }
+}
+
+/// Deterministic ARM7-side peer for the PXI_InitFifo IPCSYNC startup exchange.
+///
+/// The peer publishes 8, then advances toward 0 only after ARM9 echoes the
+/// currently published nibble. It models this narrow SDK handshake and does
+/// not execute ARM7 code, service FIFO messages, or deliver interrupts.
+#[derive(Debug, Clone)]
+pub struct PxiArm7StartupPeer {
+    link: PxiIpcSyncLink,
+    current_nibble: u8,
+    complete: bool,
+}
+
+impl PxiArm7StartupPeer {
+    /// Starts the ARM7 startup sequence by publishing nibble 8.
+    #[must_use]
+    pub fn new(link: PxiIpcSyncLink) -> Self {
+        link.publish_arm7_sync_nibble(8);
+        Self {
+            link,
+            current_nibble: 8,
+            complete: false,
+        }
+    }
+
+    /// Returns whether the peer has observed ARM9's final echo of nibble zero.
+    #[must_use]
+    pub const fn is_complete(&self) -> bool {
+        self.complete
+    }
+
+    /// Returns the nibble currently being announced by the peer.
+    #[must_use]
+    pub const fn current_sync_nibble(&self) -> u8 {
+        self.current_nibble
+    }
+}
+
+impl PxiHandshakePeer for PxiArm7StartupPeer {
+    fn read_sync_nibble(&self) -> u8 {
+        self.link.arm7_sync_nibble()
+    }
+
+    fn write_sync_echo(&mut self, nibble: u8) {
+        self.link.publish_arm9_echo(nibble);
+    }
+
+    fn step(&mut self) {
+        if self.complete || self.link.arm9_echo_nibble() != self.current_nibble {
+            return;
+        }
+
+        if self.current_nibble == 0 {
+            self.complete = true;
+            return;
+        }
+
+        self.current_nibble -= 1;
+        self.link
+            .publish_arm7_sync_nibble(self.current_nibble);
+    }
 }
 
 /// Errors while executing the bounded PXI_InitFifo startup handshake.
