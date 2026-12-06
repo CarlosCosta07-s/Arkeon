@@ -1137,6 +1137,19 @@ impl GuestMemorySession {
         }
     }
 
+    /// Vincula os símbolos C de PXI ao estado desta sessão durante uma chamada nativa.
+    ///
+    /// O guarda deve permanecer vivo por toda a chamada C que possa registrar ou
+    /// consultar callbacks PXI. A vinculação é local à thread e suporta escopos
+    /// aninhados; ela não transforma a sessão em estado global do processo.
+    #[must_use = "mantenha o guarda vivo enquanto o código C original puder chamar PXI"]
+    pub fn bind_pxi_c_api(
+        &self,
+        domain: GuestMemoryDomain,
+    ) -> crate::pxi_ffi::PxiApiBindingGuard {
+        crate::pxi_ffi::bind_pxi_api(self.pxi_receive_service(), domain)
+    }
+
     /// Instala no scheduler o peer ARM7 que compartilha o IPCSYNC desta sessão.
     ///
     /// Depois da instalação, o símbolo C OS_RestoreInterrupts pode entregar

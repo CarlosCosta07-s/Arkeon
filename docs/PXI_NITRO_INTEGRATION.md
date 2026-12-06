@@ -130,3 +130,27 @@ A criação dos quatro `SysTaskManager` permanece em `InitSystem`, com capacidad
 - Platinum NitroMain: https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/src/main.c
 - Arkeon SystemWork: https://github.com/CarlosCosta07-s/Arkeon/blob/main/crates/ds-services/src/os_system_work.rs
 - Arkeon PXI: https://github.com/CarlosCosta07-s/Arkeon/blob/main/crates/ds-services/src/pxi.rs
+
+
+## 7. ABI C de callbacks PXI vinculada à sessão (06/12/2026)
+
+### Referências de comportamento
+
+A revisão atual de Eidos consultada para esta etapa é `Project-Holon/eidos/main` em `ecd5b2010821d343b34ab2cee8b46dd5f67a9afc` (06/12/2026). Em `sdk/pxi.c` e `sdk/pxi.h`, `PXI_SetFifoRecvCallback` mantém a tabela e publica o bit da tag em `OSSystemWork`; `PXI_IsCallbackReady` consulta a palavra do processador solicitado. A inicialização das FIFOs e a cooperação ARM7 continuam sendo uma responsabilidade distinta de `PXI_InitFifo`.
+
+O contrato C foi conferido no NitroSDK fixado em `eaae40f199c0a8827947afbc33227b6ba2f9d45c`: `PXI_SetFifoRecvCallback(int, PXIFifoCallback)`, `PXI_IsCallbackReady(int, PXIProc)`, `PXI_PROC_ARM9 = 0`, `PXI_PROC_ARM7 = 1`. O Arkeon preserva esses contratos sem copiar a implementação do Eidos.
+
+### Implementação do Arkeon
+
+- `arkeon-engine::pxi_ffi` exporta os símbolos C `PXI_SetFifoRecvCallback` e `PXI_IsCallbackReady`.
+- `GuestMemorySession::bind_pxi_c_api(domain)` cria um binding explícito para a sessão e o endpoint que estão executando o código C. O chamador mantém o guarda vivo durante a chamada nativa.
+- Os bindings são locais à thread, empilháveis e restaurados por RAII. Uma sessão aninhada não mistura tabelas com a sessão externa; o guarda não pode ser enviado para outra thread.
+- A callback C é armazenada pelo `PxiReceiveService` e o bit de prontidão é publicado no mesmo `OsSystemWork` compartilhado que a memória guest consulta. `PXI_IsCallbackReady` lê o endpoint indicado pelo argumento `proc`.
+- Tags fora de 0..31, processadores desconhecidos e chamadas sem uma sessão vinculada falham de forma fechada: registro não altera estado e a consulta retorna FALSE.
+
+### Limites
+
+Esta etapa fecha somente a borda C dos dois símbolos de callback. Ela **não** implementa `PXI_InitFifo`, o handshake completo ARM9/ARM7, firmware/responders ARM7 ou o caminho C original de `OS_Init`/`NitroMain`. O runtime ainda precisa instalar o guarda em torno das chamadas às unidades nativas; sem um binding ativo, os símbolos retornam FALSE/ignoram registro. O dispatcher IRQ18 existente continua responsável pela entrega das mensagens, sem executar callbacks durante a inscrição.
+
+Os testes desta etapa são sintéticos e verificam publicação no checker compartilhado, isolamento entre sessões aninhadas, remoção de callbacks e entradas inválidas. Eles não equivalem a um boot de Platinum nem demonstram comunicação com firmware real.
+
