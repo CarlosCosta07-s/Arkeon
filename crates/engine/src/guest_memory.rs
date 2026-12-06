@@ -58,6 +58,61 @@ pub struct PxiReceiveService {
 }
 
 impl PxiReceiveService {
+    /// Registra ou remove um callback e publica o bit Nitro em OSSystemWork.
+    ///
+    /// O checker pertence ao bloco compartilhado da sessão, enquanto a tabela
+    /// de function pointers permanece no serviço host. A validação da tag é
+    /// feita antes de qualquer deslocamento de bits.
+    pub fn set_callback(
+        &self,
+        system_work: &OsSystemWork,
+        domain: GuestMemoryDomain,
+        tag: u8,
+        callback: Option<PxiReceiveCallback>,
+    ) -> Result<(), PxiMessageError> {
+        let index = pxi_callback_index(domain);
+        let mut callbacks = self
+            .callbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        callbacks[index].set(tag, callback)?;
+
+        let endpoint = pxi_system_work_endpoint(domain);
+        let bit = 1_u32 << tag;
+        let current = system_work.pxi_callback_checker(endpoint);
+        let next = if callback.is_some() {
+            current | bit
+        } else {
+            current & !bit
+        };
+        system_work.set_pxi_callback_checker(endpoint, next);
+        Ok(())
+    }
+
+    /// Consulta o bit publicado em OSSystemWork, conforme PXI_IsCallbackReady.
+    pub fn is_callback_ready(
+        &self,
+        system_work: &OsSystemWork,
+        domain: GuestMemoryDomain,
+        tag: u8,
+    ) -> Result<bool, PxiMessageError> {
+        if tag >= PXI_MAX_FIFO_TAGS {
+            return Err(PxiMessageError::InvalidTag(tag));
+        }
+        let mask = system_work.pxi_callback_checker(pxi_system_work_endpoint(domain));
+        Ok((mask & (1_u32 << tag)) != 0)
+    }
+
+    /// Retorna a máscara completa publicada para o processador indicado.
+    #[must_use]
+    pub fn callback_ready_mask(
+        &self,
+        system_work: &OsSystemWork,
+        domain: GuestMemoryDomain,
+    ) -> u32 {
+        system_work.pxi_callback_checker(pxi_system_work_endpoint(domain))
+    }
+
     /// Processa uma palavra da FIFO de recepção do endpoint indicado.
     pub fn dispatch_one(
         &self,
@@ -1057,25 +1112,8 @@ impl GuestMemorySession {
         tag: u8,
         callback: Option<PxiReceiveCallback>,
     ) -> Result<(), PxiMessageError> {
-        let index = pxi_callback_index(domain);
-        let mut callbacks = self
-            .pxi_receive_callbacks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        callbacks[index].set(tag, callback)?;
-
-        // PXI_SetFifoRecvCallback updates only the selected checker bit.
-        // Preserve bits that are already published by the same endpoint.
-        let endpoint = pxi_system_work_endpoint(domain);
-        let bit = 1_u32 << tag;
-        let current = self.system_work.pxi_callback_checker(endpoint);
-        let next = if callback.is_some() {
-            current | bit
-        } else {
-            current & !bit
-        };
-        self.system_work.set_pxi_callback_checker(endpoint, next);
-        Ok(())
+        self.pxi_receive_service()
+            .set_callback(&self.system_work, domain, tag, callback)
     }
 
     /// Consulta se o endpoint possui callback registrado para a tag informada.
@@ -1084,20 +1122,15 @@ impl GuestMemorySession {
         domain: GuestMemoryDomain,
         tag: u8,
     ) -> Result<bool, PxiMessageError> {
-        if tag >= PXI_MAX_FIFO_TAGS {
-            return Err(PxiMessageError::InvalidTag(tag));
-        }
-        let mask = self
-            .system_work
-            .pxi_callback_checker(pxi_system_work_endpoint(domain));
-        Ok((mask & (1_u32 << tag)) != 0)
+        self.pxi_receive_service()
+            .is_callback_ready(&self.system_work, domain, tag)
     }
 
     /// Máscara de callbacks registrados para o endpoint selecionado.
     #[must_use]
     pub fn pxi_callback_ready_mask(&self, domain: GuestMemoryDomain) -> u32 {
-        self.system_work
-            .pxi_callback_checker(pxi_system_work_endpoint(domain))
+        self.pxi_receive_service()
+            .callback_ready_mask(&self.system_work, domain)
     }
 
     /// Retira e trata uma mensagem da FIFO de recepção deste processador.
