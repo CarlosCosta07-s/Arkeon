@@ -60,7 +60,9 @@ pub struct PxiReceiveService {
 
 impl fmt::Debug for PxiReceiveService {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("PxiReceiveService").finish_non_exhaustive()
+        formatter
+            .debug_struct("PxiReceiveService")
+            .finish_non_exhaustive()
     }
 }
 
