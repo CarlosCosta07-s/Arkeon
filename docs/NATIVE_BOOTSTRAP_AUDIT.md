@@ -862,7 +862,7 @@ No Arkeon, `IdleFramePump` já chama `GameRuntime::dispatch_pending_platform_irq
 - O serviço é clonado para fora do lock do GameRuntime antes de chamar callbacks. Os locks do transporte e da tabela também são liberados antes de invocá-los. Falhas do serviço são contadas por `pxi_irq_service_error_count`.
 - `PxiReceiveService::dispatch_pending` reconhece um erro sticky numa tentativa e continua o loop limitado; fila vazia encerra o handler.
 
-A fixture `game_runtime_dispatches_pxi_receive_at_irq18_safe_point` valida a cadeia: ARM7 escreve uma mensagem, a sessão ARM9 solicita IRQ18, GameRuntime toma o IF no dispatcher, a callback de tag 13 é chamada com payload/flag corretos, e a requisição pendente é limpa. As fixtures de 18.16 continuam validando as regras de tag/resposta e o isolamento das tabelas.
+A fixture `game_runtime_dispatches_pxi_receive_at_irq18_safe_point` valida a cadeia: ARM7 escreve uma mensagem, a sessão ARM9 solicita IRQ18, GameRuntime toma o IF no dispatcher, a callback de tag 13 é chamada com payload/flag corretos, e a requisição pendente é limpa. A fixture `registered_c_irq18_handler_takes_precedence_over_host_pxi_fallback` registra um handler C não padrão, confirma que ele é chamado uma única vez, que o fallback Rust não executa a callback e que a mensagem permanece disponível para o handler C consumir. As fixtures de 18.16 continuam validando as regras de tag/resposta e o isolamento das tabelas.
 
 ### Validação observada
 
