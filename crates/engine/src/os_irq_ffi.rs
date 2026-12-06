@@ -53,6 +53,11 @@ pub const OS_IE_V_BLANK: u32 = 1 << 0;
 /// Máscara NitroSDK do evento Timer 3 (IE bit 6 no Nintendo DS).
 pub const OS_IE_TIMER3: u32 = 1 << 6;
 
+/// Máscara NitroSDK do evento FIFO PXI send-empty (IRQ 17).
+pub const OS_IE_FIFO_SEND: u32 = 1 << 17;
+/// Máscara NitroSDK do evento FIFO PXI receive-not-empty (IRQ 18).
+pub const OS_IE_FIFO_RECV: u32 = 1 << 18;
+
 fn dispatch_enabled_irq_bits(active_bits: u32) -> IrqMask {
     if active_bits == 0 {
         return IrqMask::new(0);
