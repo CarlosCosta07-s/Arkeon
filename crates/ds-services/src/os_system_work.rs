@@ -23,6 +23,15 @@ pub const HW_MAIN_MEM_SYSTEM_ADDRESS: u32 = HW_MAIN_MEM_EXT_END - 0x400;
 /// Size of the Nitro OSSystemWork structure.
 pub const OS_SYSTEM_WORK_SIZE: usize = 0x400;
 
+/// Address of OSSystemWork.pxiSignalParam[0] for ARM9.
+pub const HW_PXI_SIGNAL_PARAM_MAIN_ADDRESS: u32 = HW_MAIN_MEM_BASE + 0x007F_FF80;
+/// Address of OSSystemWork.pxiSignalParam[1] for ARM7.
+pub const HW_PXI_SIGNAL_PARAM_SUB_ADDRESS: u32 = HW_MAIN_MEM_BASE + 0x007F_FF84;
+/// Address of OSSystemWork.pxiHandleChecker[0] for ARM9.
+pub const HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS: u32 = HW_MAIN_MEM_BASE + 0x007F_FF88;
+/// Address of OSSystemWork.pxiHandleChecker[1] for ARM7.
+pub const HW_PXI_HANDLE_CHECKER_SUB_ADDRESS: u32 = HW_MAIN_MEM_BASE + 0x007F_FF8C;
+
 /// Address of the ARM9 lock-ID allocation bitmap in OSSystemWork.
 pub const HW_LOCK_ID_FLAG_MAIN_ADDRESS: u32 = HW_MAIN_MEM_BASE + 0x007F_FFB0;
 /// Address of the ARM7 lock-ID allocation bitmap in OSSystemWork.
