@@ -12,7 +12,7 @@ use arkeon_ds_services::{
 };
 
 use crate::audio_output::{AudioEngineOutputSession, AudioOutputError};
-use crate::audio_sequence::{AudioSequencePreparationError, prepare_sdat_sequence_into_output};
+use crate::audio_sequence::{prepare_sdat_sequence_into_output, AudioSequencePreparationError};
 
 /// Erros da sessão host de áudio Platinum.
 #[derive(Debug)]
@@ -92,10 +92,7 @@ impl<'a> PlatinumAudioRuntime<'a> {
     ///
     /// O SDAT é validado quando uma sequência é solicitada. A sessão não
     /// transforma ausência ou corrupção de recursos em início bem-sucedido.
-    pub fn new(
-        sdat_bytes: &'a [u8],
-        sample_rate: u32,
-    ) -> Result<Self, PlatinumAudioRuntimeError> {
+    pub fn new(sdat_bytes: &'a [u8], sample_rate: u32) -> Result<Self, PlatinumAudioRuntimeError> {
         if sample_rate == 0 {
             return Err(PlatinumAudioRuntimeError::Sequence(
                 AudioSequencePreparationError::ZeroOutputSampleRate,
