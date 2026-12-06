@@ -791,10 +791,13 @@ impl OsSystemWork {
 }
 
 fn valid_lock_storage_access(guest_address: u32, offset: u32, length: usize) -> bool {
-    matches!(length, 1 | 2 | 4)
-        && (guest_address as usize).is_multiple_of(length)
+    let Ok(width) = u32::try_from(length) else {
+        return false;
+    };
+    matches!(width, 1 | 2 | 4)
+        && guest_address % width == 0
         && offset
-            .checked_add(u32::try_from(length).unwrap_or(u32::MAX))
+            .checked_add(width)
             .is_some_and(|end| end <= (HW_SHARED_LOCK_BUFFER_END - HW_LOCK_ID_FLAG_MAIN_ADDRESS))
 }
 
