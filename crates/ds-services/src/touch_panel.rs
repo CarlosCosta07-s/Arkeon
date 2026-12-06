@@ -201,32 +201,23 @@ impl TouchPanelArm7Device {
         let mut notifications = Vec::with_capacity(usize::from(self.state.frequency));
         for index in 0..self.state.frequency {
             input.sample_touch();
-            notifications.push(response_word(
-                TOUCH_PANEL_COMMAND_AUTO_SAMPLING,
-                index,
-            ));
+            notifications.push(response_word(TOUCH_PANEL_COMMAND_AUTO_SAMPLING, index));
         }
         notifications
     }
 }
 
 const fn response_word(command: u8, result: u8) -> u32 {
-    TOUCH_PANEL_PACKET_FIRST
-        | TOUCH_PANEL_PACKET_LAST
-        | ((command as u32) << 8)
-        | (result as u32)
+    TOUCH_PANEL_PACKET_FIRST | TOUCH_PANEL_PACKET_LAST | ((command as u32) << 8) | (result as u32)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        TOUCH_PANEL_COMMAND_AUTO_OFF, TOUCH_PANEL_COMMAND_AUTO_ON,
-        TOUCH_PANEL_COMMAND_AUTO_SAMPLING, TOUCH_PANEL_COMMAND_SAMPLING,
-        TOUCH_PANEL_COMMAND_SETUP_STABILITY, TOUCH_PANEL_LCD_LINES,
-        TOUCH_PANEL_PACKET_FIRST, TOUCH_PANEL_PACKET_LAST,
-        TOUCH_PANEL_RESULT_ILLEGAL_STATUS, TOUCH_PANEL_RESULT_INVALID_COMMAND,
-        TOUCH_PANEL_RESULT_INVALID_PARAMETER, TOUCH_PANEL_RESULT_SUCCESS,
-        TouchPanelArm7Device,
+        TOUCH_PANEL_COMMAND_SAMPLING, TOUCH_PANEL_LCD_LINES, TOUCH_PANEL_PACKET_FIRST,
+        TOUCH_PANEL_PACKET_LAST, TOUCH_PANEL_RESULT_ILLEGAL_STATUS,
+        TOUCH_PANEL_RESULT_INVALID_COMMAND, TOUCH_PANEL_RESULT_INVALID_PARAMETER,
+        TOUCH_PANEL_RESULT_SUCCESS, TouchPanelArm7Device,
     };
     use crate::input::{DsInputDevice, DsInputState, DsTouchPoint};
 
@@ -244,7 +235,10 @@ mod tests {
 
         let mut tp = TouchPanelArm7Device::new();
         assert_eq!(
-            tp.process_word(TOUCH_PANEL_PACKET_FIRST | TOUCH_PANEL_PACKET_LAST, &mut input),
+            tp.process_word(
+                TOUCH_PANEL_PACKET_FIRST | TOUCH_PANEL_PACKET_LAST,
+                &mut input
+            ),
             Some(0x0300_0000)
         );
         assert_eq!(input.snapshot().touch_sample, 0x0132_9287);
@@ -312,10 +306,7 @@ mod tests {
         );
 
         assert_eq!(
-            tp.process_word(
-                TOUCH_PANEL_PACKET_FIRST | 0x0000_0101,
-                &mut input
-            ),
+            tp.process_word(TOUCH_PANEL_PACKET_FIRST | 0x0000_0101, &mut input),
             None
         );
         assert_eq!(
