@@ -927,3 +927,25 @@ A composição cobre somente a arena Main host representada pelo serviço atual 
 ### Validação
 
 A CI da alteração de código passou integralmente: [run 2475](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47665401070). Linux e Windows concluíram formatação, testes, ABI C/Rust, Clippy e verificação do ícone; Android arm64 concluiu a compilação cruzada dos crates cobertos.
+
+
+## 18.20 Espelhamento guest das máscaras e lock words Nitro (06/12/2026)
+
+### Referência e contrato
+
+A referência de comportamento do host continua sendo Eidos no commit `5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45`, especialmente o mapa de memória compartilhada e o princípio de que o estado observado pelo jogo deve ser o estado usado pelos serviços do host. Arkeon implementa esse vínculo por faixa e campos Nitro, sem copiar o mapeamento de endereços do Eidos.
+
+Os offsets e a ordem dos sete lock words vêm do `OSSystemWork` medido contra o NitroSDK fixado e o layout Platinum: flags ARM9/ARM7 em `0x027FFFB0–0x027FFFC0`; lock words de `0x027FFFC0` até `0x027FFFF8`. A faixa cobre VRAM C/D, WRAM 0/1, CARD, CARTRIDGE e INIT.
+
+### Implementação
+
+- `OsSystemWork::read_guest_lock_storage` e `write_guest_lock_storage` expõem os dois mapas de IDs e os sete lock words no mesmo backing atômico utilizado pelo serviço host.
+- `OsLockWord` recebe acessos guest little-endian alinhados de 1, 2 ou 4 bytes nos campos `lockFlag`, `ownerID` e `extension`.
+- `GuestMemorySession` encaminha leituras e escritas dessa faixa para o backing, incluindo validação de faixa, largura e alinhamento. Acessos parciais ou não suportados retornam erro em vez de cair em uma cópia desconectada.
+- Os outros bytes de `OSSystemWork` ainda não formam uma região genérica; os dois words de callback PXI continuam no adaptador específico já documentado.
+
+Esta etapa liga a memória guest aos serviços de lock e cobre os dados usados pelo handshake em um único backing. Ela não instala o código ARM9 original de `OS_InitLock`, não implementa o acesso C volatile direto nem conclui a inicialização NitroMain. O boot de Platinum segue incompleto.
+
+### Validação
+
+CI acionada pelo commit `2e5a4dada9b7f326668c42bb28a03a73aaaf59c50c13e2b71b6b08e8624f39cc`; resultado a registrar após a conclusão.
