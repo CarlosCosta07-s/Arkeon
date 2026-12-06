@@ -904,4 +904,4 @@ Este é um peer host focado no handshake Nitro `OS_InitLock`. Não executa firmw
 
 ### Validação observada
 
-A CI é acionada pelo commit `70b733888df6f5407a2738874586e1231212c951c03d1aeffacd007ed356d82b`; o resultado será registrado após a conclusão. Nenhum teste foi executado manualmente nesta etapa.
+A primeira CI do código foi interrompida pela verificação de formatação. Após ajustar os dois arquivos apontados, a CI do commit `68cf2f0598d26abfe9be6d8b18f8e06f1f55d3a1989e12cd1c7abe5b01f70d37` passou integralmente: [run 2465](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47663966556). Linux e Windows concluíram formatação, testes, auditoria SaveTable, ABI C/Rust, Clippy e verificação do ícone; Android arm64 concluiu a compilação cruzada dos crates cobertos. Nenhum teste foi executado manualmente nesta etapa.
