@@ -11,7 +11,8 @@
 //! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
 use arkeon_ds_services::{
-    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, PXI_INTF_GUEST_ADDRESS, PxiIpcSyncLink,
+    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OsThreadHostRuntime,
+    OsThreadSchedulerError, PXI_INTF_GUEST_ADDRESS, PxiArm7StartupPeer, PxiIpcSyncLink,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -863,6 +864,18 @@ impl GuestMemorySession {
         self.pxi_ipc_sync.clone()
     }
 
+    /// Instala no scheduler o peer ARM7 que compartilha o IPCSYNC desta sessão.
+    ///
+    /// Depois da instalação, o símbolo C OS_RestoreInterrupts pode entregar
+    /// um passo ao peer somente quando a thread host atual estiver vinculada
+    /// ao mesmo OsThreadHostRuntime e possuir o run-token.
+    pub fn install_arm7_startup_peer(
+        &self,
+        runtime: &OsThreadHostRuntime,
+    ) -> Result<(), OsThreadSchedulerError> {
+        runtime.install_arm7_peer(PxiArm7StartupPeer::new(self.pxi_ipc_sync.clone()))
+    }
+
     /// Acesso mutável ao mesmo backing MI_EXMEMCNT usado pelo despacho MMIO.
     ///
     /// Permite que o estado cooperativo de OS_InitLock use o registrador da
@@ -1105,6 +1118,54 @@ mod tests {
         );
         assert_eq!(session.allocated_bytes(), 0);
         assert_eq!(session.region_count(), 0);
+    }
+
+    #[test]
+    fn guest_session_mmio_drives_its_registered_arm7_peer_via_os_restore_interrupts() {
+        use crate::os_irq_ffi::{OS_DisableInterrupts, OS_RestoreInterrupts};
+        use arkeon_ds_services::{OsThreadHostRuntime, OsThreadPriority};
+
+        let mut session = GuestMemorySession::new(32, 16);
+        let runtime = OsThreadHostRuntime::new().expect("criar scheduler guest");
+        let (launcher, _) = runtime.system_threads().expect("threads Nitro");
+        let queue = runtime
+            .create_wait_queue(launcher)
+            .expect("fila para vínculo da thread guest");
+        session
+            .install_arm7_startup_peer(&runtime)
+            .expect("conectar o peer ao IPCSYNC desta sessão");
+
+        let ipc_sync = GuestAddress::new(PXI_INTF_GUEST_ADDRESS);
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, ipc_sync),
+            Ok(0x0800),
+            "o peer da sessão publica o nibble inicial 8"
+        );
+
+        let _binding = runtime
+            .bind_current_thread(launcher, queue)
+            .expect("vincular launcher ao run-token");
+        assert_eq!(OS_DisableInterrupts(), 0);
+
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, ipc_sync, 0x0800)
+            .expect("ARM9 ecoa o nibble pelo MMIO guest");
+        assert_eq!(OS_RestoreInterrupts(0), 0x80);
+
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, ipc_sync),
+            Ok(0x0708),
+            "o retorno C avança o peer real anexado à sessão e o ARM7 vê o eco ARM9"
+        );
+        assert_eq!(OS_DisableInterrupts(), 0);
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, ipc_sync, 0x0700)
+            .expect("ARM9 ecoa o segundo nibble");
+        assert_eq!(OS_RestoreInterrupts(0), 0x80);
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, ipc_sync),
+            Ok(0x0607)
+        );
     }
 
     #[test]
