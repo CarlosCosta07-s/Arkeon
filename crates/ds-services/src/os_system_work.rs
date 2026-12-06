@@ -403,6 +403,8 @@ impl OsArm7LockInit {
 /// Falha ao concluir o handshake host dos dois processadores para OS_InitLock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OsInitLockPairError {
+    /// A sessão já tentou executar a inicialização uma vez.
+    AlreadyAttempted,
     /// O limite cooperativo terminou antes de ARM9 e ARM7 concluírem.
     StepLimitExceeded {
         /// Quantidade máxima de passos permitida.
@@ -415,6 +417,9 @@ pub enum OsInitLockPairError {
 impl Display for OsInitLockPairError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::AlreadyAttempted => {
+                formatter.write_str("OS_InitLock já foi tentado nesta sessão")
+            }
             Self::StepLimitExceeded { limit } => write!(
                 formatter,
                 "handshake OS_InitLock não terminou em {limit} passos cooperativos"
@@ -428,7 +433,7 @@ impl Error for OsInitLockPairError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Arm9(error) => Some(error),
-            Self::StepLimitExceeded { .. } => None,
+            Self::AlreadyAttempted | Self::StepLimitExceeded { .. } => None,
         }
     }
 }
