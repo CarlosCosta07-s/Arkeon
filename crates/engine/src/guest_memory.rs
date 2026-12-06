@@ -962,7 +962,7 @@ mod tests {
 
     use super::{
         GuestAddress, GuestAddressRange, GuestMemoryDomain, GuestMemoryError, GuestMemoryMap,
-        GuestMemoryRegionId, GuestMemorySession,
+        GuestMemoryRegionId, GuestMemorySession, PXI_INTF_GUEST_ADDRESS,
     };
 
     #[test]
