@@ -779,3 +779,36 @@ O código desta etapa passou formatação, testes, relatório SaveTable, valida�
 Apesar da fixture integrada, a instalação do peer ainda é uma operação explícita do host durante a preparação da sessão. O código C original de Platinum/NitroMain ainda não cria GuestMemorySession, não chama install_arm7_startup_peer e não estabelece por si só o vínculo host Nitro. A fixture testa a sequência real das APIs Rust da sessão e o símbolo C OS_RestoreInterrupts através do estado compartilhado, mas não é uma execução de NitroMain.
 
 PxiArm7StartupPeer continua limitado ao handshake IPCSYNC 8..0; não é uma CPU ARM7, firmware ou serviço completo. IPC FIFO, IPCFIFOCNT, IRQ 18, callbacks PXI e um único OSSystemWork persistentemente compartilhado ainda faltam. OS_InitLock/OS_Init/NitroMain continuam sem estar completos no caminho real de inicialização.
+## 18.15 Transporte PXI IPC FIFO — MMIO e interrupções 17/18
+
+### Referências consultadas
+
+A revisão Eidos consultada nesta etapa é 5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45. Foram conferidos sdk/pxi.c, sdk/pxi.h, sdk/os_irq.c, docs/runtime.md e tests/test_pxi.c. O Eidos modela duas filas FIFO independentes de 16 palavras, mensagem com tag de 5 bits, bit de erro e payload de 26 bits; solicita IRQs por meio de um latch e deixa o dispatcher OS entregar o handler na fronteira de interrupção apropriada.
+
+No NitroSDK fixado eaae40f199c0a8827947afbc33227b6ba2f9d45c, foram conferidos libraries/pxi/src/pxi_fifo.c, include/nitro/pxi/common/fifo.h, os headers ioreg_PXI ARM9/ARM7 e os headers de IRQ OS. Os registradores expostos pelo Arkeon usam os endereços guest 0x04000184 (IPCFIFOCNT), 0x04000188 (SEND_FIFO) e 0x04100000 (RECV_FIFO). As interrupções são OS_IE_FIFO_SEND (IRQ 17) e OS_IE_FIFO_RECV (IRQ 18).
+
+Fontes: [Eidos pxi.c](https://github.com/Project-Holon/eidos/blob/5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45/sdk/pxi.c), [Eidos pxi.h](https://github.com/Project-Holon/eidos/blob/5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45/sdk/pxi.h), [Eidos runtime](https://github.com/Project-Holon/eidos/blob/5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45/docs/runtime.md), [NitroSDK pxi_fifo.c](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/libraries/pxi/src/pxi_fifo.c), [NitroSDK ioreg_PXI ARM9](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/hw/ARM9/ioreg_PXI.h), [NitroSDK IRQ definitions](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/os/common/interrupt.h).
+
+### Implementação original do Arkeon
+
+- PxiTransport mantém as duas direções (ARM9→ARM7 e ARM7→ARM9) como filas de 16 palavras e fornece vistas locais invertidas para SEND/RECV conforme PxiProcessor.
+- PxiMessage preserva a codificação Nitro da palavra FIFO: tag 5 bits, indicador de erro 1 bit e payload 26 bits.
+- GuestMemorySession possui um único PxiTransport protegido por Mutex e encaminha os acessos guest de largura exata: IPCFIFOCNT em 16 bits, SEND_FIFO em 32 bits para escrita e RECV_FIFO em 32 bits para leitura. Acesso parcial, largura incorreta e escrita em RECV_FIFO são recusados.
+- IPCFIFOCNT expõe flags locais SEND_EMPTY/FULL, RECV_EMPTY/FULL, ERR, ENABLE e os enables de IRQ. SEND_CLEAR e ERR são comandos write-one; SEND_CLEAR esvazia somente a fila de envio do processador que escreveu.
+- Os dois sentidos de envio e recebimento estão conectados ao backing compartilhado da sessão. A fila cheia gera PxiTransportError::Full e seta o estado sticky ERR do endpoint. A próxima operação FIFO detecta esse estado, reconhece ERR e retorna StickyError sem repetir a transferência; uma operação posterior volta a verificar a fila.
+- Quando ARM7 envia com o receive-not-empty IRQ de ARM9 habilitado, ou quando ARM9 habilita essa IRQ havendo mensagem pendente, o Arkeon registra IRQ 18 no latch de IF do host. Quando ARM7 consome a última palavra da fila de envio ARM9→ARM7 com send-empty IRQ habilitado no ARM9, registra IRQ 17.
+- A escrita FIFO não executa callback. As solicitações de IRQ apenas entram no latch host por raise_host_irq_request; a entrega de handlers continua pertencendo ao dispatcher de IRQ em seu ponto normal.
+
+### Fixtures e validação
+
+A fixture session_dispatches_bidirectional_pxi_fifo_registers_and_latches_irq18 exercita ARM7→ARM9 e ARM9→ARM7, leitura de status de cada endpoint, flags de FIFO vazio/não vazio, IRQ 18 e IRQ 17, profundidade de 16 palavras, fila cheia, ERR sticky, reconhecimento do erro e SEND_CLEAR. A fixture session_rejects_partial_and_wrong_direction_pxi_fifo_mmio_accesses valida as larguras e direções de MMIO. A fixture de serviço PXI em crates/ds-services/src/pxi.rs também verifica que a tentativa seguinte a um erro sticky reconhece ERR e falha antes de uma nova tentativa.
+
+O workflow 47641988889 concluiu formatação, testes, relatório SaveTable, ABI C/Rust, Clippy e verificação do ícone com sucesso em Linux e Windows. A compilação cruzada Android arm64 desse workflow estava em execução ao registrar esta seção; não é contabilizada como aprovada até sua conclusão. O CI não é teste em dispositivo físico.
+
+### Limites ainda abertos
+
+Esta etapa liga os registradores FIFO e o latch host de IRQ 17/18 ao MMIO de GuestMemorySession, mas ainda não implementa PXI_InitFifo original nem liga automaticamente a tabela PxiCallbackTable aos símbolos C PXI_SetFifoRecvCallback/PXI_IsCallbackReady ou ao dispatcher OS. Não há responder ARM7 por tag, firmware ARM7, thread de CPU ARM7, fila de processamento assíncrona, nem atualização de OSSystemWork.pxiHandleChecker compartilhado. O serviço PxiArm7StartupPeer ainda trata apenas o handshake IPCSYNC.
+
+As requisições de IRQ são testadas no latch pendente; ainda não há uma fixture que registre o handler Nitro PXI original e prove sua execução por toda a cadeia original do dispatcher. A janela MMIO continua disponível pelas APIs Rust da GuestMemorySession; loads/stores C voláteis do código Platinum ainda não são redirecionados automaticamente para ela.
+
+Esta seção atualiza os limites FIFO/IRQ registrados anteriormente em 18.13 e 18.14, mas não altera a conclusão de que OS_InitLock, OS_Init, InitSystem e NitroMain ainda não estão integrados em um caminho de boot executável.
