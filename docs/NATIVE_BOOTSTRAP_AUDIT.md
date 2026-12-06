@@ -905,3 +905,25 @@ Este é um peer host focado no handshake Nitro `OS_InitLock`. Não executa firmw
 ### Validação observada
 
 A primeira CI da conexão com `GuestMemorySession` foi interrompida pela verificação de formatação. Após ajustar os arquivos, a CI do commit `55dbbd17ce31ac912f51f760d1cf50fef5fea728d54f65e6aac6109ec137ae3b` passou integralmente: [run 2471](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47664578147). Linux e Windows concluíram formatação, testes, auditoria SaveTable, ABI C/Rust, Clippy e verificação do ícone; Android arm64 concluiu a compilação cruzada dos crates cobertos. A revisão posterior `4d675d7d82bc5c82316362124b5ce5a5767e6dd9605c666bee1c1b69eee2bc57` só ajusta a documentação do método. Nenhum teste foi executado manualmente nesta etapa.
+
+
+## 18.19 Composição da fundação OS antes de InitSystem (06/12/2026)
+
+### Referência comportamental
+
+A referência Eidos foi revisada no commit `5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45`, em especial `docs/boot.md` e `docs/runtime.md`: o boot executa as rotinas do jogo dentro do modelo de scheduler/idle do host e informa a última etapa alcançada. Arkeon segue essa expectativa de preparar serviços reais antes de tentar NitroMain; não reutiliza o código do port.
+
+O contrato de arena vem do NitroSDK de Platinum. A documentação do SDK especifica que `OS_InitArena` é one-shot e também é chamado por `OS_Init`; a implementação host deve, portanto, detectar se a arena já foi inicializada antes de repetir a operação. A composição aqui é uma fundação host explícita, não uma reimplementação completa de `OS_Init`.
+
+### Implementação
+
+- Novo módulo `arkeon-engine::platinum_os_init` verifica que o loader configurou a Main Arena derivada da imagem.
+- Se ainda não inicializada, chama a ABI C própria `OS_InitArena`; então verifica novamente o estado do backing.
+- Em seguida, executa o handshake `OS_InitLock` cooperativo uma vez na `GuestMemorySession`, compartilhando o `OSSystemWork` e o `MI_EXMEMCNT` dessa sessão.
+- O relatório separa a inicialização da arena do número de passos do handshake. Falhas de configuração, rejeição do backing e erros/limite do handshake permanecem distinguíveis.
+
+A composição cobre somente a arena Main host representada pelo serviço atual e o protocolo de locks. Não configura todas as arenas Nitro, MMIO genérico de `OSSystemWork`, IRQ, threads, VRAM, FS, hardware, nem chama o `OS_Init` original. `InitSystem`, `NitroMain` e a primeira tela de Platinum continuam pendentes.
+
+### Validação
+
+A CI da alteração de código é [run 2475](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47665401070); resultado será registrado após finalizar.
