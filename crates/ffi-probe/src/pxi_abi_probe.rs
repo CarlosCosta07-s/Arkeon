@@ -186,10 +186,7 @@ mod tests {
 
         // OS_ResetSystem envia command 0x10 no tag OS. O ARM7 confirma com
         // a mesma mensagem; a entrega ARM7->ARM9 solicita IRQ18.
-        assert_eq!(
-            super::super::ffi::pxi_abi_probe_send_word(12, 0x1000, 0),
-            0
-        );
+        assert_eq!(super::super::ffi::pxi_abi_probe_send_word(12, 0x1000, 0), 0);
         let service = session.pxi_receive_service();
         assert_eq!(
             service.dispatch_one(GuestMemoryDomain::Arm7),
