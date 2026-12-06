@@ -8,7 +8,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use arkeon_ds_services::{
-    PlatinumAudioError, PlatinumAudioHandle, PlatinumAudioPlayerState, PlatinumAudioService,
+    PlatinumAudioError, PlatinumAudioHandle, PlatinumAudioPlayerState, PlatinumAudioSequence,
+    PlatinumAudioService,
 };
 
 use crate::audio_output::{AudioEngineOutputSession, AudioOutputError};
@@ -173,6 +174,48 @@ impl<'a> PlatinumAudioRuntime<'a> {
         };
         let active = self.sequences.swap_remove(index);
         Ok(self.output.stop_sequence(active.output_owner))
+    }
+
+    /// Para todas as instâncias da sequência indicada e libera seus handles.
+    pub fn stop_sequence_by_id(
+        &mut self,
+        sequence_id: u16,
+    ) -> Result<usize, PlatinumAudioRuntimeError> {
+        self.stop_matching_sequences(|sequence| sequence.sequence_id == sequence_id)
+    }
+
+    /// Para todas as sequências associadas ao player indicado.
+    pub fn stop_sequences_by_player(
+        &mut self,
+        player_no: u8,
+    ) -> Result<usize, PlatinumAudioRuntimeError> {
+        self.stop_matching_sequences(|sequence| sequence.player_no == player_no)
+    }
+
+    /// Para todas as sequências ativas nesta sessão.
+    pub fn stop_all_sequences(&mut self) -> Result<usize, PlatinumAudioRuntimeError> {
+        self.stop_matching_sequences(|_| true)
+    }
+
+    fn stop_matching_sequences(
+        &mut self,
+        mut predicate: impl FnMut(PlatinumAudioSequence) -> bool,
+    ) -> Result<usize, PlatinumAudioRuntimeError> {
+        let handles = self
+            .sequences
+            .iter()
+            .filter_map(|active| {
+                self.service
+                    .sequence(active.handle)
+                    .filter(|sequence| predicate(*sequence))
+                    .map(|_| active.handle)
+            })
+            .collect::<Vec<_>>();
+        let stopped_count = handles.len();
+        for handle in handles {
+            self.stop_sequence(handle)?;
+        }
+        Ok(stopped_count)
     }
 
     /// Aplica o mesmo estado de player ao serviço Platinum e às vozes do mixer.
