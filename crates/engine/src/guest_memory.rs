@@ -11,11 +11,13 @@
 //! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
 use arkeon_ds_services::{
-    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OsThreadHostRuntime, OsThreadSchedulerError,
-    PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS,
-    PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer, PxiCallbackTable,
-    PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
-    PxiReceiveCallback, PxiTransport, PxiTransportError,
+    HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
+    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OsPxiEndpoint, OsSystemWork,
+    OsThreadHostRuntime, OsThreadSchedulerError, PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS,
+    PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS, PXI_RECV_FIFO_GUEST_ADDRESS,
+    PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer, PxiCallbackTable, PxiDispatchOutcome,
+    PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback, PxiTransport,
+    PxiTransportError,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -34,6 +36,13 @@ fn pxi_callback_index(domain: GuestMemoryDomain) -> usize {
     match domain {
         GuestMemoryDomain::Arm9 => 0,
         GuestMemoryDomain::Arm7 => 1,
+    }
+}
+
+fn pxi_system_work_endpoint(domain: GuestMemoryDomain) -> OsPxiEndpoint {
+    match domain {
+        GuestMemoryDomain::Arm9 => OsPxiEndpoint::Arm9,
+        GuestMemoryDomain::Arm7 => OsPxiEndpoint::Arm7,
     }
 }
 
@@ -752,6 +761,7 @@ pub struct GuestMemorySession {
     pxi_ipc_sync: PxiIpcSyncLink,
     pxi_transport: Arc<Mutex<PxiTransport>>,
     pxi_receive_callbacks: Arc<Mutex<[PxiCallbackTable; 2]>>,
+    system_work: Arc<OsSystemWork>,
     mi_exmemcnt: MiExMemcntRegister,
     allocated_bytes: usize,
     maximum_total_bytes: usize,
@@ -776,6 +786,7 @@ impl GuestMemorySession {
                 PxiCallbackTable::default(),
                 PxiCallbackTable::default(),
             ])),
+            system_work: Arc::new(OsSystemWork::new()),
             mi_exmemcnt: MiExMemcntRegister::default(),
             allocated_bytes: 0,
             maximum_total_bytes,
@@ -1006,6 +1017,15 @@ impl GuestMemorySession {
         self.pxi_ipc_sync.clone()
     }
 
+    /// Devolve o backing OSSystemWork compartilhado por ARM9 e ARM7.
+    ///
+    /// O handle preserva a identidade do mesmo bloco para serviços como OS_InitLock
+    /// e PXI; não é uma cópia independente do conteúdo guest.
+    #[must_use]
+    pub fn os_system_work(&self) -> Arc<OsSystemWork> {
+        Arc::clone(&self.system_work)
+    }
+
     /// Cria um handle compartilhado para o dispatcher de recepção PXI.
     #[must_use]
     pub fn pxi_receive_service(&self) -> PxiReceiveService {
@@ -1038,10 +1058,24 @@ impl GuestMemorySession {
         callback: Option<PxiReceiveCallback>,
     ) -> Result<(), PxiMessageError> {
         let index = pxi_callback_index(domain);
-        self.pxi_receive_callbacks
+        let mut callbacks = self
+            .pxi_receive_callbacks
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)[index]
-            .set(tag, callback)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        callbacks[index].set(tag, callback)?;
+
+        // PXI_SetFifoRecvCallback updates only the selected checker bit.
+        // Preserve bits that are already published by the same endpoint.
+        let endpoint = pxi_system_work_endpoint(domain);
+        let bit = 1_u32 << tag;
+        let current = self.system_work.pxi_callback_checker(endpoint);
+        let next = if callback.is_some() {
+            current | bit
+        } else {
+            current & !bit
+        };
+        self.system_work.set_pxi_callback_checker(endpoint, next);
+        Ok(())
     }
 
     /// Consulta se o endpoint possui callback registrado para a tag informada.
@@ -1050,20 +1084,20 @@ impl GuestMemorySession {
         domain: GuestMemoryDomain,
         tag: u8,
     ) -> Result<bool, PxiMessageError> {
-        let index = pxi_callback_index(domain);
-        self.pxi_receive_callbacks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)[index]
-            .is_ready(tag)
+        if tag >= PXI_MAX_FIFO_TAGS {
+            return Err(PxiMessageError::InvalidTag(tag));
+        }
+        let mask = self
+            .system_work
+            .pxi_callback_checker(pxi_system_work_endpoint(domain));
+        Ok((mask & (1_u32 << tag)) != 0)
     }
 
     /// Máscara de callbacks registrados para o endpoint selecionado.
     #[must_use]
     pub fn pxi_callback_ready_mask(&self, domain: GuestMemoryDomain) -> u32 {
-        self.pxi_receive_callbacks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)[pxi_callback_index(domain)]
-        .ready_mask()
+        self.system_work
+            .pxi_callback_checker(pxi_system_work_endpoint(domain))
     }
 
     /// Retira e trata uma mensagem da FIFO de recepção deste processador.
@@ -1104,6 +1138,28 @@ impl GuestMemorySession {
         destination: &mut [u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
+        
+        for (endpoint, address) in [
+            (OsPxiEndpoint::Arm9, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS),
+            (OsPxiEndpoint::Arm7, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS),
+        ] {
+            let checker = GuestAddressRange::new(
+                GuestAddress::new(address),
+                std::mem::size_of::<u32>(),
+            )?;
+            if requested.overlaps(checker) {
+                if requested != checker {
+                    return Err(GuestMemoryError::UnsupportedMmioAccess {
+                        address: guest_address,
+                        length: requested.len(),
+                    });
+                }
+                destination.copy_from_slice(
+                    &self.system_work.pxi_callback_checker(endpoint).to_le_bytes(),
+                );
+                return Ok(true);
+            }
+        }
 
         let pxi_sync = GuestAddressRange::new(
             GuestAddress::new(PXI_INTF_GUEST_ADDRESS),
@@ -1228,6 +1284,27 @@ impl GuestMemorySession {
         source: &[u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
+        
+        for (endpoint, address) in [
+            (OsPxiEndpoint::Arm9, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS),
+            (OsPxiEndpoint::Arm7, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS),
+        ] {
+            let checker = GuestAddressRange::new(
+                GuestAddress::new(address),
+                std::mem::size_of::<u32>(),
+            )?;
+            if requested.overlaps(checker) {
+                if requested != checker {
+                    return Err(GuestMemoryError::UnsupportedMmioAccess {
+                        address: guest_address,
+                        length: requested.len(),
+                    });
+                }
+                let value = u32::from_le_bytes([source[0], source[1], source[2], source[3]]);
+                self.system_work.set_pxi_callback_checker(endpoint, value);
+                return Ok(true);
+            }
+        }
 
         let pxi_sync = GuestAddressRange::new(
             GuestAddress::new(PXI_INTF_GUEST_ADDRESS),
@@ -1821,6 +1898,63 @@ mod tests {
             session.read_u32_le(GuestMemoryDomain::Arm9, receive),
             Err(GuestMemoryError::PxiTransport(PxiTransportError::Empty)),
             "uma resposta de erro sem callback não deve gerar outro erro"
+        );
+    }
+
+    #[test]
+    fn session_maps_both_os_system_work_pxi_callback_checker_words() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let arm9_checker = GuestAddress::new(HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS);
+        let arm7_checker = GuestAddress::new(HW_PXI_HANDLE_CHECKER_SUB_ADDRESS);
+
+        session
+            .set_pxi_receive_callback(
+                GuestMemoryDomain::Arm9,
+                7,
+                Some(record_pxi_receive_callback),
+            )
+            .expect("registrar callback ARM9");
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm7, arm9_checker),
+            Ok(1 << 7),
+            "ambos processadores observam a mesma palavra OSSystemWork do ARM9"
+        );
+        assert_eq!(
+            session.pxi_is_callback_ready(GuestMemoryDomain::Arm9, 7),
+            Ok(true)
+        );
+        assert_eq!(
+            session.pxi_is_callback_ready(GuestMemoryDomain::Arm7, 7),
+            Ok(false)
+        );
+
+        // Uma escrita guest em OSSystemWork atualiza o backing atômico comum.
+        session
+            .write_u32_le(GuestMemoryDomain::Arm7, arm7_checker, 1 << 19)
+            .expect("ARM7 publica seu callback checker");
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, arm7_checker),
+            Ok(1 << 19)
+        );
+        assert_eq!(
+            session.pxi_is_callback_ready(GuestMemoryDomain::Arm7, 19),
+            Ok(true)
+        );
+
+        session
+            .set_pxi_receive_callback(GuestMemoryDomain::Arm9, 7, None)
+            .expect("remover callback ARM9");
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, arm9_checker),
+            Ok(0)
+        );
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, arm9_checker),
+            Err(GuestMemoryError::UnsupportedMmioAccess {
+                address: arm9_checker,
+                length: 2,
+            }),
+            "o checker Nitro é uma palavra alinhada de 32 bits"
         );
     }
 
