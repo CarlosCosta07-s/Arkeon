@@ -207,7 +207,7 @@ pub type PxiReceiveCallback = fn(tag: u8, data: u32, error: bool);
 /// The ready mask mirrors the 32-bit callback-present indicator used by the
 /// SDK's PXI_IsCallbackReady path. This value is host state only; publishing
 /// it into guest OSSystemWork memory remains a separate runtime integration.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct PxiCallbackTable {
     callbacks: [Option<PxiReceiveCallback>; PXI_MAX_FIFO_TAGS as usize],
     ready_mask: u32,
