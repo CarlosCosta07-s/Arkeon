@@ -14,6 +14,9 @@ use arkeon_ds_services::{
 
 use crate::audio_output::{AudioEngineOutputSession, AudioOutputError};
 use crate::audio_sequence::{AudioSequencePreparationError, prepare_sdat_sequence_into_output};
+use crate::platinum_audio_scene::{
+    PlatinumAudioSceneController, PlatinumAudioSceneDecision,
+};
 
 /// Erros da sessão host de áudio Platinum.
 #[derive(Debug)]
@@ -86,6 +89,7 @@ pub struct PlatinumAudioRuntime<'a> {
     service: PlatinumAudioService,
     output: AudioEngineOutputSession<'a>,
     sequences: Vec<ActiveSequence>,
+    scene_controller: PlatinumAudioSceneController,
 }
 
 impl<'a> PlatinumAudioRuntime<'a> {
@@ -111,6 +115,7 @@ impl<'a> PlatinumAudioRuntime<'a> {
             service,
             output: AudioEngineOutputSession::new(),
             sequences: Vec::new(),
+            scene_controller: PlatinumAudioSceneController::new(),
         })
     }
 
@@ -239,6 +244,19 @@ impl<'a> PlatinumAudioRuntime<'a> {
         self.output
             .render_f32(output_stereo)
             .map_err(PlatinumAudioRuntimeError::Output)
+    }
+
+    /// Atualiza o estado principal/subcena e devolve a rota Platinum observada.
+    ///
+    /// A decisão informa se a solicitação é repetida e qual ação de cena o
+    /// dispatcher precisa executar. Carregamento SDAT, configuração de canais,
+    /// fades e início de BGM ainda são operações explícitas do host.
+    pub fn request_scene_transition(
+        &mut self,
+        scene: u8,
+        bgm_id: u16,
+    ) -> PlatinumAudioSceneDecision {
+        self.scene_controller.request(scene, bgm_id)
     }
 
     /// Número de sequências atualmente registradas no mixer compartilhado.
