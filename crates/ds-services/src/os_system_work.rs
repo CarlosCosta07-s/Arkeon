@@ -617,8 +617,11 @@ mod tests {
     use std::mem::{align_of, offset_of, size_of};
 
     use super::{
-        HW_INIT_LOCK_BUFFER_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_SHARED_LOCK_BUFFER_ADDRESS,
-        HW_SHARED_LOCK_BUFFER_END, OS_SYSTEM_WORK_SIZE, OsArm7LockInit, OsArm9LockInit,
+        HW_INIT_LOCK_BUFFER_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS,
+        HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
+        HW_PXI_SIGNAL_PARAM_MAIN_ADDRESS, HW_PXI_SIGNAL_PARAM_SUB_ADDRESS,
+        HW_SHARED_LOCK_BUFFER_ADDRESS, HW_SHARED_LOCK_BUFFER_END, OS_SYSTEM_WORK_SIZE,
+        OsArm7LockInit, OsArm9LockInit,
         OsInitLockError, OsInitLockHardware, OsInitLockHardwareError, OsInitLockHardwareOperation,
         OsInitLockProgress, OsPxiEndpoint, OsSystemWork,
     };
@@ -642,6 +645,18 @@ mod tests {
     #[test]
     fn system_work_guest_addresses_match_the_pinned_shared_memory_map() {
         assert_eq!(HW_MAIN_MEM_SYSTEM_ADDRESS, 0x027F_FC00);
+        assert_eq!(HW_PXI_SIGNAL_PARAM_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS + 0x380);
+        assert_eq!(HW_PXI_SIGNAL_PARAM_SUB_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS + 0x384);
+        assert_eq!(
+            HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
+            HW_MAIN_MEM_SYSTEM_ADDRESS + 0x388
+        );
+        assert_eq!(
+            HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
+            HW_MAIN_MEM_SYSTEM_ADDRESS + 0x38C
+        );
+        assert_eq!(HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, 0x027F_FF88);
+        assert_eq!(HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, 0x027F_FF8C);
         assert_eq!(HW_SHARED_LOCK_BUFFER_ADDRESS, 0x027F_FFC0);
         assert_eq!(HW_SHARED_LOCK_BUFFER_END, 0x027F_FFF8);
         assert_eq!(HW_INIT_LOCK_BUFFER_ADDRESS, 0x027F_FFF0);
