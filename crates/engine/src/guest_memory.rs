@@ -16,9 +16,9 @@ use arkeon_ds_services::{
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
     OsInitLockPairReport, OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError,
     PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
-    PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer,
-    PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink,
-    PmArm7Device, PmArm7Response, PxiMessage, PxiMessageError, PxiProcessor,
+    PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response,
+    PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
+    PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
     PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device,
     run_host_os_init_lock_peer_pair,
 };

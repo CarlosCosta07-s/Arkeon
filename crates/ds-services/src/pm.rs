@@ -204,9 +204,21 @@ impl PmArm7Device {
                 0
             }
             0x0F => match parameter {
-                0 => if self.state.battery_low { 1 } else { 0 },
+                0 => {
+                    if self.state.battery_low {
+                        1
+                    } else {
+                        0
+                    }
+                }
                 3 => u32::from(self.state.backlight),
-                6 => if self.state.amp != 0 { 1 } else { 0 },
+                6 => {
+                    if self.state.amp != 0 {
+                        1
+                    } else {
+                        0
+                    }
+                }
                 8 => u32::from(self.state.led_pattern),
                 _ => 0,
             },
