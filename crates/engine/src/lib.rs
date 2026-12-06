@@ -54,6 +54,7 @@ pub use platinum_bootstrap::{
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arkeon_pokeplatinum::{
@@ -65,6 +66,7 @@ use arkeon_ds_services::{HostRtcClock, IrqMask, IrqWaitError, IrqWaitQueue, RtcE
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
 use crate::frame_clock::FrameClock;
+use crate::guest_memory::{GuestMemoryDomain, PxiReceiveService};
 use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
 use crate::timer3::{Timer3Clock, Timer3ClockError};
 
@@ -217,6 +219,8 @@ pub struct GameRuntime {
     timer3_clock: Timer3Clock,
     alarm_queue: AlarmQueue,
     irq_wait_queue: IrqWaitQueue,
+    pxi_receive_service: Mutex<Option<PxiReceiveService>>,
+    pxi_irq_service_errors: AtomicU64,
     host_rtc_clock: Option<HostRtcClock>,
     frame_clock: Mutex<FrameClock>,
 }
@@ -238,6 +242,8 @@ impl GameRuntime {
             timer3_clock: Timer3Clock::new(),
             alarm_queue: AlarmQueue::new(),
             irq_wait_queue: IrqWaitQueue::new(),
+            pxi_receive_service: Mutex::new(None),
+            pxi_irq_service_errors: AtomicU64::new(0),
             host_rtc_clock: None,
             frame_clock: Mutex::new(FrameClock::new()),
         }
@@ -524,15 +530,64 @@ impl GameRuntime {
         Ok(frame)
     }
 
+    /// Instala o serviço PXI ARM9 usado quando IRQ 18 chega sem handler Nitro C.
+    ///
+    /// O serviço contém handles Arc do transporte/tabela da sessão, não ponteiros
+    /// emprestados. O retorno é o serviço anteriormente instalado, se houver.
+    pub fn install_pxi_receive_service(
+        &self,
+        service: PxiReceiveService,
+    ) -> Option<PxiReceiveService> {
+        let mut current = self
+            .pxi_receive_service
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        current.replace(service)
+    }
+
+    /// Remove o serviço PXI host e devolve seu handle.
+    pub fn remove_pxi_receive_service(&self) -> Option<PxiReceiveService> {
+        self.pxi_receive_service
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// Número de falhas ao drenar PXI após uma IRQ 18 entregue.
+    #[must_use]
+    pub fn pxi_irq_service_error_count(&self) -> u64 {
+        self.pxi_irq_service_errors.load(Ordering::Acquire)
+    }
+
     /// Toma pedidos IF depois do retorno de OS_Halt e executa os handlers.
     ///
-    /// O handler C (por exemplo VBlankIntr) publica OS_SetIrqCheckFlag; em
-    /// sessões vinculadas, os waiters tornam-se Ready sem preempção imediata.
-    /// O host idle cede o token só depois que esta função retorna.
+    /// O dispatcher C registrado continua tendo precedência. Quando IRQ 18
+    /// chega e sua entrada ainda é o handler vazio padrão, o adaptador Rust PXI
+    /// da sessão drena a FIFO antes de acordar waiters. O host idle cede o token
+    /// só depois que esta função retorna.
     pub fn dispatch_pending_platform_irqs(&self) -> IrqMask {
         let delivered = os_irq_ffi::dispatch_pending_host_irqs();
         if delivered.is_empty() {
             return delivered;
+        }
+
+        let pxi_receive_irq = IrqMask::new(os_irq_ffi::OS_IE_FIFO_RECV);
+        if delivered.intersects(pxi_receive_irq)
+            && os_irq_ffi::host_irq_has_default_handler(os_irq_ffi::OS_IE_FIFO_RECV)
+        {
+            let service = self
+                .pxi_receive_service
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            if let Some(service) = service
+                && service
+                    .dispatch_pending(GuestMemoryDomain::Arm9)
+                    .is_err()
+            {
+                self.pxi_irq_service_errors
+                    .fetch_add(1, Ordering::Relaxed);
+            }
         }
 
         if delivered.intersects(IrqMask::new(os_irq_ffi::OS_IE_TIMER3)) {
