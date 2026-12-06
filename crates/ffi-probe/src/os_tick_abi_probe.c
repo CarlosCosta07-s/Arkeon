@@ -110,6 +110,11 @@ int32_t arkeon_os_irq_probe_restore_master(int32_t enable)
     return OS_RestoreIrq(enable);
 }
 
+uint32_t arkeon_os_irq_probe_restore_interrupts(uint32_t state)
+{
+    return OS_RestoreInterrupts(state);
+}
+
 
 static void arkeon_os_irq_probe_user_handler(void)
 {
