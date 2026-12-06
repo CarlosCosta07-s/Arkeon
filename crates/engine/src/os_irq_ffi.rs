@@ -659,7 +659,7 @@ mod tests {
     fn game_runtime_dispatches_pxi_receive_at_irq18_safe_point() {
         use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
         use super::{
-            OS_EnableIrq, OS_EnableIrqMask, OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_RestoreIrq,
+            OS_EnableIrq, OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_RestoreIrq,
             OS_SetIrqFunction, OS_SetIrqMask, clear_host_irq_requests, pending_host_irq_requests,
         };
         use arkeon_ds_services::{IrqMask, PxiMessage};
