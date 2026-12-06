@@ -505,4 +505,5 @@ mod tests {
         let next = device.publish_frame_at(42);
         assert_eq!(next.frame_number, 42);
         assert_eq!(next.keyinput, 0x03FD);
-    }}
+    }
+}

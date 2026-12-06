@@ -1674,4 +1674,5 @@ mod host_rtc_runtime_tests {
         assert_eq!(frame, 1);
         assert_eq!(session.input_snapshot().frame_number, 1);
         os_irq_ffi::OS_ResetRequestIrqMask(1);
-    }}
+    }
+}

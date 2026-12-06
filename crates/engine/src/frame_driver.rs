@@ -396,4 +396,5 @@ mod tests {
         assert_eq!(outcome.frame_number, 1);
         assert_eq!(session.input_snapshot().frame_number, 1);
         assert_eq!(runtime.completed_frame_count(), 1);
-    }}
+    }
+}
