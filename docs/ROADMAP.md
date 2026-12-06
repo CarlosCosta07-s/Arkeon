@@ -341,7 +341,8 @@ Referência de comportamento Eidos reconsultada: `5a0ea3f9ba0b20afb08a9e762999db
 - [ ] Expandir de Main Arena para os demais serviços de `OS_Init` exigidos pelo caminho Platinum.
 - [x] Relatar término e esgotamento do orçamento sem deixar o host preso num spin infinito.
 - [x] Executar o handshake uma vez por `GuestMemorySession`, usando o `OSSystemWork` e o `MI_EXMEMCNT` compartilhados com os acessos guest.
-- [ ] Mapear os 0x400 bytes como memória guest genérica e exportar o símbolo C `OS_InitLock`.
+- [x] Encaminhar para o backing compartilhado as máscaras de lock ARM9/ARM7 e os sete lock words em `0x027FFFB0–0x027FFFF8`.
+- [ ] Mapear os demais bytes dos 0x400 bytes como memória guest genérica e exportar o símbolo C `OS_InitLock`.
 - [ ] Ligar o inicializador ao `OS_Init` compilado e demonstrar a passagem para `InitSystem` de Platinum.
 - [ ] Executar `NitroMain` e comprovar um boot visual reproduzível com os dados locais do jogo.
 
