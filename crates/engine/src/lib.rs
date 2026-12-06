@@ -38,6 +38,7 @@ pub mod os_tick_ffi;
 pub mod overlay_dispatch;
 pub mod overlay_runtime;
 pub mod platinum_audio_runtime;
+pub mod platinum_audio_scene;
 pub mod platinum_bootstrap;
 pub mod save_data_session;
 pub mod save_file_store;
