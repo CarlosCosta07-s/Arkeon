@@ -75,10 +75,14 @@ impl PxiReceiveService {
     /// Configura o relógio civil do responder RTC ARM7 antes de PXI_InitFifo.
     /// O offset UTC local deve ser informado pelo adaptador da plataforma.
     pub fn configure_rtc_clock(&self, clock: HostRtcClock) {
-        *self
+        let mut rtc_device = self
             .rtc_device
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(RtcArm7Device::new(clock));
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match rtc_device.as_mut() {
+            Some(device) => device.set_clock(clock),
+            None => *rtc_device = Some(RtcArm7Device::new(clock)),
+        }
     }
 
     /// Informa se o responder RTC está configurado para esta sessão.

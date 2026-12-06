@@ -332,6 +332,11 @@ impl RtcArm7Device {
         }
     }
 
+    /// Atualiza a origem civil do relógio preservando status, alarmes e registradores.
+    pub fn set_clock(&mut self, clock: HostRtcClock) {
+        self.clock = clock;
+    }
+
     /// Executa um comando PXI RTC e atualiza os registradores compartilhados.
     ///
     /// O retorno ocupa os oito bits baixos da resposta PXI:

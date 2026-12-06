@@ -248,9 +248,18 @@ mod tests {
 
         let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
         let service = session.pxi_receive_service();
-        let mut clock = HostRtcClock::new(0).expect("offset UTC válido");
-        clock.set_fixed_time(RtcDateTime::new(2024, 2, 29, 23, 5, 9).expect("data RTC válida"));
-        service.configure_rtc_clock(clock);
+        let mut runtime = GameRuntime::new();
+        runtime.configure_host_rtc(0).expect("offset UTC válido");
+        runtime
+            .host_rtc_clock_mut()
+            .expect("RTC host configurado")
+            .set_fixed_time(RtcDateTime::new(2024, 2, 29, 23, 5, 9).expect("data RTC válida"));
+        assert!(runtime
+            .install_pxi_receive_service(service.clone())
+            .is_none());
+        // Atualizações posteriores de fuso também devem alcançar o RTC ARM7 já instalado.
+        runtime.configure_host_rtc(0).expect("atualizar offset UTC");
+        assert!(service.has_rtc_device());
 
         let _binding = session.bind_pxi_c_api(GuestMemoryDomain::Arm9);
         super::super::ffi::pxi_abi_probe_init();

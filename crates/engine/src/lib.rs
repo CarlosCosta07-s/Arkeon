@@ -289,12 +289,23 @@ impl GameRuntime {
     /// tratar UTC como horário civil local por padrão.
     pub fn configure_host_rtc(&mut self, local_utc_offset_minutes: i16) -> Result<(), RtcError> {
         match self.host_rtc_clock.as_mut() {
-            Some(clock) => clock.set_local_utc_offset_minutes(local_utc_offset_minutes),
+            Some(clock) => clock.set_local_utc_offset_minutes(local_utc_offset_minutes)?,
             None => {
                 self.host_rtc_clock = Some(HostRtcClock::new(local_utc_offset_minutes)?);
-                Ok(())
             }
         }
+
+        if let Some(clock) = self.host_rtc_clock {
+            if let Some(service) = self
+                .pxi_receive_service
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                service.configure_rtc_clock(clock);
+            }
+        }
+        Ok(())
     }
 
     /// Retorna o relógio civil configurado pela plataforma, se disponível.
@@ -564,6 +575,9 @@ impl GameRuntime {
         &self,
         service: PxiReceiveService,
     ) -> Option<PxiReceiveService> {
+        if let Some(clock) = self.host_rtc_clock {
+            service.configure_rtc_clock(clock);
+        }
         let mut current = self
             .pxi_receive_service
             .lock()
