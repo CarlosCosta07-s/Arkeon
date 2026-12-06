@@ -682,3 +682,22 @@ As novas fixtures cobrem as duas visões no mesmo endereço, a escrita ARM9 obse
 Este incremento conecta o registrador IPCSYNC ao despacho Rust de GuestMemorySession, não à execução direta do jogo. Ainda não há tradução de ponteiros guest para uma janela de memória com hooks, acesso volatile C ao endereço, ligação do peer ao run-token/scheduler, transporte IPCFIFOCNT/FIFO, IRQ 18, callbacks PXI ou backing persistente único de OSSystemWork. Também não conecta MI_EXMEMCNT em 0x04000204 ao mesmo despacho; seu AtomicU16 continua sendo somente um adapter host.
 
 Portanto, os testes desta etapa só podem comprovar o despacho tipado pelo runtime e o compartilhamento dos nibbles IPCSYNC. Não comprovam PXI_InitFifo executado pelo código original, não liberam OS_InitLock/OS_Init e não representam boot do jogo. A próxima etapa deve integrar o peer ARM7 ao scheduler da sessão, preservando o run-token e só então conectar FIFO, IRQ e OSSystemWork.
+## 18.11 Despacho MMIO compartilhado de MI_EXMEMCNT
+
+### Contrato NitroSDK conferido
+
+A revisão fixada do NitroSDK eaae40f199c0a8827947afbc33227b6ba2f9d45c confirma que ARM9 usa REG_EXMEMCNT em 0x04000204, enquanto ARM7 expõe o mesmo endereço como REG_EXMEMCNT_L. Ambos definem o registrador de 16 bits e os campos MP (0x0800, shift 11) e CP (0x0080, shift 7). As rotinas MIi_SetCardProcessor e MIi_SetCartridgeProcessor que alteram os proprietários são compiladas no caminho SDK_ARM9; isso não torna o registrador invisível ao ARM7. Fontes: NitroSDK include/nitro/hw/ARM9/ioreg_MI.h, include/nitro/hw/ARM7/ioreg_MI.h e include/nitro/mi/exMemory.h.
+
+A referência Eidos foi reconsultada em main, HEAD 23104feea25a92a418398bca46f7ee70352e8141. docs/boot.md descreve o arquivo de I/O com hooks de leitura e escrita separados do backing de memória guest; docs/runtime.md exige inicialização explícita do estado da máquina antes de executar o código do jogo e mantém o agendamento do processador dentro do runtime. O Arkeon aplica esse limite com um modelo Rust próprio, sem copiar código, estrutura ou fixtures.
+
+### Implementação Arkeon
+
+GuestMemorySession agora mantém uma única instância MiExMemcntRegister e despacha acessos little-endian de 16 bits em 0x04000204 para o mesmo backing nos domínios ARM9 e ARM7. A escrita MMIO substitui os 16 bits completos; os helpers set_card_processor e set_cartridge_processor continuam sendo atualizações atômicas read-modify-write que preservam os campos não selecionados.
+
+O método mi_exmemcnt_register_mut() devolve a mesma instância usada pelo despacho MMIO, para que o adapter OsInitLockHardware do estado cooperativo ARM9 use o registrador da sessão em vez de um backing paralelo. As fixtures confirmam: valor escrito no ARM9 visível no ARM7, alterações MP/CP refletidas na leitura guest, escrita ARM7 visível no ARM9 e rejeição de acessos parciais/largos. O valor inicial zero é somente o estado sintético padrão deste backing; não é apresentado como uma medição do valor de power-on do hardware.
+
+### Limite obrigatório
+
+Este passo conecta PXI_INTF (18.10) e MI_EXMEMCNT (18.11) às APIs de acesso Rust de GuestMemorySession. Ainda não instala uma janela completa de registradores nem converte ponteiros/loads/stores volatile do C original para hooks; o código de Platinum ainda não lê/escreve esses registradores através desta sessão. O peer ARM7 permanece cooperativo e não é agendado pelo run-token; FIFO, IRQ18, callbacks PXI e backing compartilhado real de OSSystemWork continuam pendentes.
+
+Por isso, a fixture prova somente que o mesmo modelo host é usado pelas leituras/escritas de 16 bits dos dois domínios e que o estado OS_InitLock pode receber esse backing. Não prova que OS_InitLock original ou PXI_InitFifo já executem no caminho NitroMain e não libera OS_Init/boot. A integração seguinte deve ligar o peer ao scheduler com run-token; depois, ligar FIFO, IRQ, callbacks e o OSSystemWork compartilhado, antes de abrir a fronteira do código original.
