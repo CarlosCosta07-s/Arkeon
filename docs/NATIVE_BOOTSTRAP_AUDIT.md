@@ -659,3 +659,26 @@ Fontes: [NitroSDK ARM9 `ioreg_PXI.h`](https://github.com/ntrtwl/NitroSDK/blob/ea
 `PxiIpcSyncLink` agora expõe as visões `read_arm9_subpintf`/`write_arm9_subpintf` e `read_arm7_mainpintf`/`write_arm7_mainpintf`. A leitura de cada lado combina o nibble local de saída com o nibble remoto de entrada. As escritas alteram somente os bits 8-11 do endpoint chamador. As constantes públicas registram o endereço e as máscaras `0x0F00`/`0x000F`; a fixture verifica os dois formatos espelhados e a sequência de eco.
 
 **Limite mantido:** essas funções são uma representação tipada do registrador, não hooks de MMIO. `GuestMemorySession` ainda não encaminha acessos em `0x04000180` para `PxiIpcSyncLink`; o registrador ainda não está conectado ao runtime ARM9/ARM7 nem ao run-token. Não declarar `PXI_InitFifo` integrado até que leituras/escritas reais do guest, scheduler do peer, IRQ e FIFO estejam conectados.
+## 18.10 Despacho de IPCSYNC pela sessão MMIO guest
+
+### Referência comportamental
+
+A revisão Eidos main consultada nesta etapa é 23104feea25a92a418398bca46f7ee70352e8141 (06/12/2026, 06:12:14 no horário de Belém). Em docs/boot.md, o Eidos separa o código real do jogo, o espaço de endereços DS e os serviços host para operações que não podem ser executadas diretamente como código ARM no host. O documento descreve um arquivo de registradores I/O com hooks de leitura para valores dinâmicos e hooks de escrita para efeitos de hardware. docs/runtime.md reforça que o estado guest é construído explicitamente antes da execução e que a execução do jogo é serializada pelo run-token, com o agendamento pertencendo ao runtime. O Arkeon adota a separação e o despacho explícito, mas mantém seus próprios tipos e código; nenhuma implementação, estrutura, fixture ou código do Eidos foi copiado.
+
+### Implementação Arkeon
+
+GuestMemorySession agora possui um PxiIpcSyncLink compartilhado e encaminha acessos sobrepostos ao intervalo de dois bytes iniciado em PXI_INTF_GUEST_ADDRESS = 0x04000180:
+
+- ARM9 lê a visão SUBPINTF e escreve somente seu nibble de saída nos bits 8-11.
+- ARM7 lê a visão MAINPINTF e escreve somente seu nibble de saída nos bits 8-11.
+- As leituras e escritas genéricas de dois bytes, assim como os wrappers little-endian u16, usam o despacho MMIO.
+- Acesso de byte, palavra de 32 bits, endereço desalinhado ou qualquer intervalo que apenas atravesse parte do registrador retorna UnsupportedMmioAccess; não é tratado como RAM.
+- pxi_ipc_sync_link() fornece um handle compartilhado para o runtime anexar seu peer ARM7. Uma chamada de leitura MMIO não avança nem agenda o peer.
+
+As novas fixtures cobrem as duas visões no mesmo endereço, a escrita ARM9 observada pelo ARM7, o avanço cooperativo de nibble do peer para o registrador guest, a escrita do endpoint ARM7 e a rejeição de acessos parciais/largos. O registrador não consome a capacidade de backing de RAM da sessão.
+
+### Limite obrigatório
+
+Este incremento conecta o registrador IPCSYNC ao despacho Rust de GuestMemorySession, não à execução direta do jogo. Ainda não há tradução de ponteiros guest para uma janela de memória com hooks, acesso volatile C ao endereço, ligação do peer ao run-token/scheduler, transporte IPCFIFOCNT/FIFO, IRQ 18, callbacks PXI ou backing persistente único de OSSystemWork. Também não conecta MI_EXMEMCNT em 0x04000204 ao mesmo despacho; seu AtomicU16 continua sendo somente um adapter host.
+
+Portanto, os testes desta etapa só podem comprovar o despacho tipado pelo runtime e o compartilhamento dos nibbles IPCSYNC. Não comprovam PXI_InitFifo executado pelo código original, não liberam OS_InitLock/OS_Init e não representam boot do jogo. A próxima etapa deve integrar o peer ARM7 ao scheduler da sessão, preservando o run-token e só então conectar FIFO, IRQ e OSSystemWork.
