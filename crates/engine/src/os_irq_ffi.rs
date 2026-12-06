@@ -35,6 +35,9 @@ pub type OsIrqFunction = extern "C" fn();
 
 static HOST_IRQ_FUNCTIONS: OnceLock<Mutex<[Option<OsIrqFunction>; 32]>> = OnceLock::new();
 
+#[cfg(test)]
+pub(crate) static IRQ_CONTROL_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 extern "C" fn host_empty_irq_handler() {}
 
 fn host_irq_functions() -> &'static Mutex<[Option<OsIrqFunction>; 32]> {
@@ -526,6 +529,7 @@ mod tests {
     use super::{
         OS_DisableInterrupts, OS_EnableInterrupts, OS_INTRMODE_IRQ_DISABLE, OS_RestoreInterrupts,
         arm7_peer_service_error_count, clear_host_irq_check_flags, get_host_irq_check_flags,
+        IRQ_CONTROL_TEST_LOCK,
         host_irq_clear_wait_call_count, pending_host_irq_check_flags, signal_host_irq_check_flag,
         wait_host_irq,
     };
@@ -694,7 +698,6 @@ mod tests {
         clear_host_irq_check_flags(second).unwrap();
     }
 
-    static IRQ_CONTROL_TEST_LOCK: Mutex<()> = Mutex::new(());
     static TIMER_IRQ_CALLS: AtomicU32 = AtomicU32::new(0);
 
     #[test]
