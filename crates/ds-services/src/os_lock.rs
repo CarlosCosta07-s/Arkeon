@@ -197,11 +197,11 @@ impl OsLockWord {
         bytes[6..8].copy_from_slice(&snapshot.extension.to_le_bytes());
         bytes[offset..offset + source.len()].copy_from_slice(source);
         self.lock_flag.store(
-            u32::from_le_bytes(bytes[0..4].try_into().unwrap()),
+            u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
             Ordering::Release,
         );
         self.owner_id.store(
-            u16::from_le_bytes(bytes[4..6].try_into().unwrap()),
+            u16::from_le_bytes([bytes[4], bytes[5]]),
             Ordering::Release,
         );
         self.extension.store(
