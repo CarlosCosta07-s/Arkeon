@@ -1283,7 +1283,7 @@ mod tests {
         );
 
         // ARM7 -> ARM9: store to SEND_FIFO, latch IRQ 18, then read RECV_FIFO.
-        let arm7_message = PxiMessage::new(7, 0x0123_456, false).unwrap();
+        let arm7_message = PxiMessage::new(7, 0x0012_3456, false).unwrap();
         let arm7_word = arm7_message.encode();
         session
             .write_u32_le(GuestMemoryDomain::Arm7, send, arm7_word)
