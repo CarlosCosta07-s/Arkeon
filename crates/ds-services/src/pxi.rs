@@ -126,6 +126,8 @@ pub enum PxiTransportError {
     Full,
     /// No word is waiting in the selected receive FIFO.
     Empty,
+    /// The endpoint had a sticky FIFO error; the failed operation acknowledged it.
+    StickyError,
 }
 
 impl Display for PxiTransportError {
@@ -134,6 +136,9 @@ impl Display for PxiTransportError {
             Self::Disabled => formatter.write_str("PXI FIFO is not enabled"),
             Self::Full => formatter.write_str("PXI FIFO is full"),
             Self::Empty => formatter.write_str("PXI FIFO is empty"),
+            Self::StickyError => {
+                formatter.write_str("PXI FIFO sticky error was acknowledged; retry the operation")
+            }
         }
     }
 }
@@ -402,6 +407,9 @@ impl PxiTransport {
     /// Sends one ARM9 word to the ARM9-to-ARM7 FIFO.
     pub fn send_from_arm9(&mut self, message: PxiMessage) -> Result<(), PxiTransportError> {
         self.ensure_enabled(PxiProcessor::Arm9)?;
+        if self.acknowledge_sticky_error(PxiProcessor::Arm9) {
+            return Err(PxiTransportError::StickyError);
+        }
         match self.arm9_to_arm7.push(message) {
             Ok(()) => Ok(()),
             Err(error) => {
@@ -414,12 +422,18 @@ impl PxiTransport {
     /// Receives one word from the ARM9-to-ARM7 FIFO.
     pub fn receive_for_arm7(&mut self) -> Result<PxiMessage, PxiTransportError> {
         self.ensure_enabled(PxiProcessor::Arm7)?;
+        if self.acknowledge_sticky_error(PxiProcessor::Arm7) {
+            return Err(PxiTransportError::StickyError);
+        }
         self.arm9_to_arm7.pop()
     }
 
     /// Sends one ARM7 word to the ARM7-to-ARM9 FIFO.
     pub fn send_from_arm7(&mut self, message: PxiMessage) -> Result<(), PxiTransportError> {
         self.ensure_enabled(PxiProcessor::Arm7)?;
+        if self.acknowledge_sticky_error(PxiProcessor::Arm7) {
+            return Err(PxiTransportError::StickyError);
+        }
         match self.arm7_to_arm9.push(message) {
             Ok(()) => Ok(()),
             Err(error) => {
@@ -432,6 +446,9 @@ impl PxiTransport {
     /// Receives one word from the ARM7-to-ARM9 FIFO.
     pub fn receive_for_arm9(&mut self) -> Result<PxiMessage, PxiTransportError> {
         self.ensure_enabled(PxiProcessor::Arm9)?;
+        if self.acknowledge_sticky_error(PxiProcessor::Arm9) {
+            return Err(PxiTransportError::StickyError);
+        }
         self.arm7_to_arm9.pop()
     }
 
@@ -593,6 +610,17 @@ impl PxiTransport {
             PxiProcessor::Arm9 => self.arm9_to_arm7 = PxiFifo::default(),
             PxiProcessor::Arm7 => self.arm7_to_arm9 = PxiFifo::default(),
         }
+    }
+
+    /// NitroSDK's next FIFO access after ERR acknowledges the sticky flag
+    /// and returns a failure instead of silently retrying the transfer.
+    fn acknowledge_sticky_error(&mut self, processor: PxiProcessor) -> bool {
+        let index = processor.index();
+        if !self.error[index] {
+            return false;
+        }
+        self.error[index] = false;
+        true
     }
 
     fn ensure_enabled(&self, processor: PxiProcessor) -> Result<(), PxiTransportError> {
