@@ -1375,11 +1375,16 @@ mod tests {
 
         assert_eq!(
             session.write_u32_le(GuestMemoryDomain::Arm9, send, normal),
-            Err(GuestMemoryError::PxiTransport(PxiTransportError::StickyError)),
+            Err(GuestMemoryError::PxiTransport(
+                PxiTransportError::StickyError
+            )),
             "o acesso seguinte reconhece o erro e falha sem repetir a transferência"
         );
         assert_eq!(
-            session.read_u16_le(GuestMemoryDomain::Arm9, control).unwrap() & 0x4000,
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, control)
+                .unwrap()
+                & 0x4000,
             0,
             "o acesso com ERR pendente reconhece o erro sticky"
         );
