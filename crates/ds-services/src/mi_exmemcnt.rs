@@ -3,7 +3,9 @@
 //! A implementação reproduz somente os campos MP/CP usados por
 //! MIi_SetCardProcessor e MIi_SetCartridgeProcessor. O backing é um registrador
 //! host em memória; esta camada ainda não o conecta ao mapa MMIO guest em
-//! 0x04000204. Essa conexão pertence ao futuro adaptador de registradores.
+//! 0x04000204. A sessão guest de arkeon-engine encaminha acessos MMIO de 16
+//! bits para esta mesma instância; ela continua sendo um backing host, não um
+//! ponteiro para memória física nem uma janela de registradores volatile.
 
 use std::sync::atomic::{AtomicU16, Ordering};
 
@@ -33,8 +35,8 @@ pub enum MiProcessor {
 /// Backing atômico host do registrador MI_EXMEMCNT do ARM9.
 ///
 /// O tipo preserva os campos não relacionados durante escritas MP/CP
-/// concorrentes. Ainda não é um ponteiro para MMIO: um mapeador guest deverá
-/// encaminhar leituras/escritas em MI_EXMEMCNT para esta mesma instância.
+/// concorrentes. Não é um ponteiro para MMIO: GuestMemorySession encaminha
+/// acessos guest de 16 bits para este backing e mantém sua identidade compartilhada.
 #[derive(Debug)]
 pub struct MiExMemcntRegister {
     value: AtomicU16,
