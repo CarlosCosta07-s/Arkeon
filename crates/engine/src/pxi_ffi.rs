@@ -42,7 +42,6 @@ pub struct PxiApiBindingGuard {
 ///
 /// O binding é empilhado e pode ser aninhado. Ao descartar o guarda, o binding
 /// anterior volta a ser o ativo. A sessão continua sendo proprietária do estado.
-#[must_use]
 pub fn bind_pxi_api(service: PxiReceiveService, domain: GuestMemoryDomain) -> PxiApiBindingGuard {
     let id = NEXT_BINDING_ID.with(|next| {
         let id = next.get();
