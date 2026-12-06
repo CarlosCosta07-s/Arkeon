@@ -11,8 +11,8 @@
 //! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
 use arkeon_ds_services::{
-    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OsThreadHostRuntime,
-    OsThreadSchedulerError, PXI_INTF_GUEST_ADDRESS, PxiArm7StartupPeer, PxiIpcSyncLink,
+    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OsThreadHostRuntime, OsThreadSchedulerError,
+    PXI_INTF_GUEST_ADDRESS, PxiArm7StartupPeer, PxiIpcSyncLink,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
