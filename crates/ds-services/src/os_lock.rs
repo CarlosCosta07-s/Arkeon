@@ -165,6 +165,52 @@ impl OsLockWord {
         }
     }
 
+    /// Reads one aligned little-endian guest access from this 8-byte lock word.
+    ///
+    /// Supported widths are 1, 2, and 4 bytes. This exposes the same atomic
+    /// fields used by the host lock service to the guest memory bus.
+    pub fn read_guest_bytes(&self, offset: usize, destination: &mut [u8]) -> bool {
+        if !guest_access_is_valid(offset, destination.len()) {
+            return false;
+        }
+        let snapshot = self.snapshot();
+        let mut bytes = [0_u8; 8];
+        bytes[0..4].copy_from_slice(&snapshot.lock_flag.to_le_bytes());
+        bytes[4..6].copy_from_slice(&snapshot.owner_id.to_le_bytes());
+        bytes[6..8].copy_from_slice(&snapshot.extension.to_le_bytes());
+        destination.copy_from_slice(&bytes[offset..offset + destination.len()]);
+        true
+    }
+
+    /// Applies one aligned little-endian guest write to this lock word.
+    ///
+    /// The game and host peer share the single DS run token while accessing
+    /// SystemWork, so the three field stores cannot race an executing guest.
+    pub fn write_guest_bytes(&self, offset: usize, source: &[u8]) -> bool {
+        if !guest_access_is_valid(offset, source.len()) {
+            return false;
+        }
+        let snapshot = self.snapshot();
+        let mut bytes = [0_u8; 8];
+        bytes[0..4].copy_from_slice(&snapshot.lock_flag.to_le_bytes());
+        bytes[4..6].copy_from_slice(&snapshot.owner_id.to_le_bytes());
+        bytes[6..8].copy_from_slice(&snapshot.extension.to_le_bytes());
+        bytes[offset..offset + source.len()].copy_from_slice(source);
+        self.lock_flag.store(
+            u32::from_le_bytes(bytes[0..4].try_into().unwrap()),
+            Ordering::Release,
+        );
+        self.owner_id.store(
+            u16::from_le_bytes(bytes[4..6].try_into().unwrap()),
+            Ordering::Release,
+        );
+        self.extension.store(
+            u16::from_le_bytes(bytes[6..8].try_into().unwrap()),
+            Ordering::Release,
+        );
+        true
+    }
+
     /// Performs the Nitro MI_SwapWord-based try-lock operation.
     ///
     /// Returns zero on success, otherwise the previous non-zero lock flag.
@@ -289,6 +335,12 @@ impl OsLockWord {
     pub fn arm7_can_finish_init(&self) -> bool {
         self.owner_id.load(Ordering::Acquire) == OS_MAINP_SYSTEM_LOCK_ID
     }
+}
+
+fn guest_access_is_valid(offset: usize, length: usize) -> bool {
+    matches!(length, 1 | 2 | 4)
+        && offset % length == 0
+        && offset.checked_add(length).is_some_and(|end| end <= 8)
 }
 
 fn validate_lock_id(lock_id: u16) -> Result<(), OsLockError> {
