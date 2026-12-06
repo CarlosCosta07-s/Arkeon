@@ -105,12 +105,19 @@ impl PxiReceiveService {
         callback: Option<PxiCReceiveCallback>,
     ) -> Result<(), PxiMessageError> {
         let index = pxi_callback_index(domain);
-        let mut callbacks = self.callbacks.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut callbacks = self
+            .callbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         callbacks[index].set_c(tag, callback)?;
         let endpoint = pxi_system_work_endpoint(domain);
         let bit = 1_u32 << tag;
         let current = self.system_work.pxi_callback_checker(endpoint);
-        let next = if callback.is_some() { current | bit } else { current & !bit };
+        let next = if callback.is_some() {
+            current | bit
+        } else {
+            current & !bit
+        };
         self.system_work.set_pxi_callback_checker(endpoint, next);
         Ok(())
     }
@@ -206,11 +213,13 @@ fn dispatch_one_pxi_message(
 
     if let Some(callback) = callback {
         match callback {
-            PxiCallbackEntry::Rust(callback) => callback(message.tag(), message.data(), message.is_error()),
+            PxiCallbackEntry::Rust(callback) => {
+                callback(message.tag(), message.data(), message.is_error())
+            }
             PxiCallbackEntry::C(callback) => callback(
                 core::ffi::c_int::from(message.tag()),
                 message.data(),
-                core::ffi::c_int::from(message.is_error()),
+                if message.is_error() { 1 } else { 0 },
             ),
         }
         return Ok(PxiDispatchOutcome::CallbackInvoked { tag: message.tag() });
