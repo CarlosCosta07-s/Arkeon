@@ -254,13 +254,21 @@ impl PxiCallbackTable {
     }
 
     /// Installs or removes a callback with the exact NitroSDK C ABI.
-    pub fn set_c(&mut self, tag: u8, callback: Option<PxiCReceiveCallback>) -> Result<(), PxiMessageError> {
+    pub fn set_c(
+        &mut self,
+        tag: u8,
+        callback: Option<PxiCReceiveCallback>,
+    ) -> Result<(), PxiMessageError> {
         if tag >= PXI_MAX_FIFO_TAGS {
             return Err(PxiMessageError::InvalidTag(tag));
         }
         self.callbacks[usize::from(tag)] = callback.map(PxiCallbackEntry::C);
         let mask = 1_u32 << tag;
-        if callback.is_some() { self.ready_mask |= mask; } else { self.ready_mask &= !mask; }
+        if callback.is_some() {
+            self.ready_mask |= mask;
+        } else {
+            self.ready_mask &= !mask;
+        }
         Ok(())
     }
 
@@ -280,7 +288,10 @@ impl PxiCallbackTable {
         if tag >= PXI_MAX_FIFO_TAGS {
             return Err(PxiMessageError::InvalidTag(tag));
         }
-        Ok(match self.callbacks[usize::from(tag)] { Some(PxiCallbackEntry::Rust(callback)) => Some(callback), _ => None })
+        Ok(match self.callbacks[usize::from(tag)] {
+            Some(PxiCallbackEntry::Rust(callback)) => Some(callback),
+            _ => None,
+        })
     }
 
     /// Returns the full callback-presence mask for this processor endpoint.
@@ -290,8 +301,13 @@ impl PxiCallbackTable {
     }
 
     /// Returns a copied callback entry so callers can release locks before invocation.
-    pub fn callback_entry_for(&self, tag: u8) -> Result<Option<PxiCallbackEntry>, PxiMessageError> {
-        if tag >= PXI_MAX_FIFO_TAGS { return Err(PxiMessageError::InvalidTag(tag)); }
+    pub fn callback_entry_for(
+        &self,
+        tag: u8,
+    ) -> Result<Option<PxiCallbackEntry>, PxiMessageError> {
+        if tag >= PXI_MAX_FIFO_TAGS {
+            return Err(PxiMessageError::InvalidTag(tag));
+        }
         Ok(self.callbacks[usize::from(tag)])
     }
 
@@ -303,7 +319,7 @@ impl PxiCallbackTable {
 fn invoke_pxi_callback(callback: PxiCallbackEntry, tag: u8, data: u32, error: bool) {
     match callback {
         PxiCallbackEntry::Rust(callback) => callback(tag, data, error),
-        PxiCallbackEntry::C(callback) => callback(core::ffi::c_int::from(tag), data, core::ffi::c_int::from(error)),
+        PxiCallbackEntry::C(callback) => callback(core::ffi::c_int::from(tag), data, if error { 1 } else { 0 }),
     }
 }
 
