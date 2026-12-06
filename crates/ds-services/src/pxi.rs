@@ -6,8 +6,8 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Hardware IPC FIFO depth on Nintendo DS.
 pub const PXI_FIFO_DEPTH: usize = 16;
@@ -617,8 +617,7 @@ impl PxiHandshakePeer for PxiArm7StartupPeer {
         }
 
         self.current_nibble -= 1;
-        self.link
-            .publish_arm7_sync_nibble(self.current_nibble);
+        self.link.publish_arm7_sync_nibble(self.current_nibble);
     }
 }
 
