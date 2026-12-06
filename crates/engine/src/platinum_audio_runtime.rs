@@ -149,9 +149,12 @@ impl<'a> PlatinumAudioRuntime<'a> {
             handle,
             output_owner,
         });
-        self.output
-            .sync_player_controls(&self.service, player_no)
-            .map_err(PlatinumAudioRuntimeError::Output)?;
+        if let Err(error) = self.output.sync_player_controls(&self.service, player_no) {
+            let _ = self.service.stop_sequence(handle);
+            let _ = self.output.stop_sequence(output_owner);
+            let _ = self.sequences.pop();
+            return Err(PlatinumAudioRuntimeError::Output(error));
+        }
         Ok(handle)
     }
 
