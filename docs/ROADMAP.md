@@ -337,6 +337,8 @@ Referência de comportamento Eidos reconsultada: `5a0ea3f9ba0b20afb08a9e762999db
 
 - [x] Expor uma execução cooperativa, limitada por orçamento, que intercala o estado de inicialização ARM9 com o peer ARM7 host.
 - [x] Reutilizar o backing compartilhado `OsSystemWork` e as operações MP/CP de `MiExMemcntRegister`.
+- [x] Compor a chamada one-shot de `OS_InitArena` com o handshake da sessão, após o loader preparar a Main Arena.
+- [ ] Expandir de Main Arena para os demais serviços de `OS_Init` exigidos pelo caminho Platinum.
 - [x] Relatar término e esgotamento do orçamento sem deixar o host preso num spin infinito.
 - [x] Executar o handshake uma vez por `GuestMemorySession`, usando o `OSSystemWork` e o `MI_EXMEMCNT` compartilhados com os acessos guest.
 - [ ] Mapear os 0x400 bytes como memória guest genérica e exportar o símbolo C `OS_InitLock`.
