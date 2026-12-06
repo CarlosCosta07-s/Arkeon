@@ -61,6 +61,14 @@ impl MiExMemcntRegister {
         self.value.load(Ordering::Acquire)
     }
 
+    /// Escreve os 16 bits do registrador, como um store MMIO de largura completa.
+    ///
+    /// O valor é integralmente substituído; as atualizações MP/CP continuam
+    /// usando read-modify-write atômico para preservar os outros campos.
+    pub fn write(&self, value: u16) {
+        self.value.store(value, Ordering::Release);
+    }
+
     /// Retorna o proprietário atual do bus de cartão Game Pak.
     #[must_use]
     pub fn card_processor(&self) -> MiProcessor {
