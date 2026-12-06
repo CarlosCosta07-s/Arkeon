@@ -338,7 +338,8 @@ Referência de comportamento Eidos reconsultada: `5a0ea3f9ba0b20afb08a9e762999db
 - [x] Expor uma execução cooperativa, limitada por orçamento, que intercala o estado de inicialização ARM9 com o peer ARM7 host.
 - [x] Reutilizar o backing compartilhado `OsSystemWork` e as operações MP/CP de `MiExMemcntRegister`.
 - [x] Relatar término e esgotamento do orçamento sem deixar o host preso num spin infinito.
-- [ ] Vincular o serviço ao bloco `OSSystemWork` mapeado na sessão guest e exportar o símbolo C `OS_InitLock`.
+- [x] Executar o handshake uma vez por `GuestMemorySession`, usando o `OSSystemWork` e o `MI_EXMEMCNT` compartilhados com os acessos guest.
+- [ ] Mapear os 0x400 bytes como memória guest genérica e exportar o símbolo C `OS_InitLock`.
 - [ ] Ligar o inicializador ao `OS_Init` compilado e demonstrar a passagem para `InitSystem` de Platinum.
 - [ ] Executar `NitroMain` e comprovar um boot visual reproduzível com os dados locais do jogo.
 
