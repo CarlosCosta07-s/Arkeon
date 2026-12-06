@@ -160,3 +160,14 @@ Na revisão atual do Eidos (`main` em `5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45`
 O incremento Arkeon expõe na sessão host `stop_sequence_by_id`, `stop_sequences_by_player` e `stop_all_sequences`. As operações localizam os handles daquela sessão, encerram cada owner no mixer e liberam o handle de controle, para que o estado lógico e a saída compartilhem o mesmo ciclo de vida. Isso adapta semânticas observadas em Platinum e Eidos sem copiar código. As funções ainda são API Rust do host: os callsites C originais, fades temporizados e o controlador de cenas não estão ligados.
 
 **Próximo incremento:** representar a troca/repetição de cena Platinum e a transição entre BGM de campo e BGM de outras cenas, preservando os players separados; validar os tempos de fade e os estados de banco contra os callsites fixados antes de conectá-los.
+
+
+## 13. Estado e roteamento de cenas Platinum (06/12/2026)
+
+Referência de comportamento: Eidos `main`, HEAD `5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45`, com o mixer host separado do driver ARM7 em `docs/audio.md`. Fonte para a adaptação de Platinum: `pret/pokeplatinum` na revisão autorizada/fixada `79f40c44924565dc1e88a498db9728f633dabe01`, em `include/sound.h` (enum `SoundScene`) e `src/sound.c` (`Sound_SetSceneAndPlayBGM`).
+
+O Arkeon adiciona `PlatinumAudioSceneController` e `PlatinumAudioScenePlan`, integrados à sessão `PlatinumAudioRuntime`. O estado reproduz a comparação separada de cena principal e subcena: repetir a identidade corrente retorna `Unchanged`; uma cena principal atualiza o campo principal e zera a subcena; uma subcena altera apenas seu próprio campo. O plano diferencia campo, batalha, Contest, cenas especiais 7/11, título, ending, cena 2, cutscenes, subcenas que carregam recursos sem tocar o BGM recebido e valores sem ação neste switch. O plano também marca o perfil de canais/reverb em cenas 1, 2, 4 e 14 e o reset do atraso de fanfarra na cena de campo.
+
+Esse resultado é um plano de despacho, não execução completa: heap states, grupos SFX, fades, pausa/resume, escolha de player e início efetivo da música ainda aguardam integração com o runtime host e os callsites Platinum. Não foram incluídos no Git dados de jogo nem código extraído.
+
+**Próximo incremento:** implementar no mixer host as rampas de volume e o estado de transição usados pelo controlador Platinum, depois ligar apenas rotas cuja sequência, player e grupo de recursos possam ser resolvidos do SDAT do usuário.
