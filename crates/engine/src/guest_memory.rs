@@ -1010,7 +1010,8 @@ mod tests {
 
     use super::{
         GuestAddress, GuestAddressRange, GuestMemoryDomain, GuestMemoryError, GuestMemoryMap,
-        GuestMemoryRegionId, GuestMemorySession, PXI_INTF_GUEST_ADDRESS,
+        GuestMemoryRegionId, GuestMemorySession, MI_EXMEMCNT_GUEST_ADDRESS,
+        PXI_INTF_GUEST_ADDRESS,
     };
 
     #[test]
