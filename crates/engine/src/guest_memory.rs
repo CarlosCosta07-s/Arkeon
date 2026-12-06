@@ -11,16 +11,14 @@
 //! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
 use arkeon_ds_services::{
+    run_host_os_init_lock_peer_pair, MiExMemcntRegister, OsInitLockPairError, OsInitLockPairReport,
+    OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError, PxiArm7StartupPeer,
+    PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink,
+    PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback, PxiTransport, PxiTransportError,
     HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, MI_EXMEMCNT_GUEST_ADDRESS,
-    MiExMemcntRegister, OsInitLockPairError, OsInitLockPairReport, OsPxiEndpoint, OsSystemWork,
-    OsThreadHostRuntime, OsThreadSchedulerError, OS_SYSTEM_WORK_SIZE, PXI_FIFO_DEPTH,
-    PXI_INTF_GUEST_ADDRESS,
-    PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS, PXI_RECV_FIFO_GUEST_ADDRESS,
-    PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry,
-    PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError,
-    PxiProcessor, PxiReceiveCallback, PxiTransport, PxiTransportError,
-    run_host_os_init_lock_peer_pair,
+    OS_SYSTEM_WORK_SIZE, PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS,
+    PXI_MAX_FIFO_TAGS, PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -1623,8 +1621,8 @@ impl GuestMemorySession {
 #[cfg(test)]
 mod tests {
     use arkeon_ds_services::{
-        IrqMask, MiProcessor, PXI_FIFO_DEPTH, PxiArm7StartupPeer, PxiDispatchOutcome,
-        PxiHandshakePeer, PxiMessage, PxiTransportError,
+        IrqMask, MiProcessor, PxiArm7StartupPeer, PxiDispatchOutcome, PxiHandshakePeer, PxiMessage,
+        PxiTransportError, PXI_FIFO_DEPTH,
     };
 
     use super::{
@@ -1634,7 +1632,7 @@ mod tests {
         PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS,
     };
     use crate::os_irq_ffi::{
-        OS_IE_FIFO_RECV, OS_IE_FIFO_SEND, clear_host_irq_requests, pending_host_irq_requests,
+        clear_host_irq_requests, pending_host_irq_requests, OS_IE_FIFO_RECV, OS_IE_FIFO_SEND,
     };
 
     #[test]
@@ -1995,11 +1993,9 @@ mod tests {
             .dispatch_pending_pxi_messages(GuestMemoryDomain::Arm9)
             .expect("reconhecer ERR e drenar todos os words recebidos");
         assert_eq!(outcomes.len(), PXI_FIFO_DEPTH);
-        assert!(
-            outcomes
-                .iter()
-                .all(|outcome| *outcome == PxiDispatchOutcome::CallbackInvoked { tag: 7 })
-        );
+        assert!(outcomes
+            .iter()
+            .all(|outcome| *outcome == PxiDispatchOutcome::CallbackInvoked { tag: 7 }));
         assert_eq!(
             PXI_CALLBACK_CALLS.load(Ordering::Acquire),
             PXI_FIFO_DEPTH as u32
