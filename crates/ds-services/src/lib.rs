@@ -65,8 +65,8 @@ pub use pxi::{
     PXI_MAX_MESSAGE_DATA, PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS,
     PXI_SYNC_NIBBLE_CYCLE, PXI_SYNC_WAIT_POLLS, PxiArm7StartupPeer, PxiCallbackTable,
     PxiDispatchOutcome, PxiFifoStatus, PxiHandshakeError, PxiHandshakePeer, PxiHandshakeReport,
-    PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback,
-    PxiTransport, PxiTransportError, run_pxi_startup_handshake,
+    PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback, PxiTransport,
+    PxiTransportError, run_pxi_startup_handshake,
 };
 
 pub use rtc::{
