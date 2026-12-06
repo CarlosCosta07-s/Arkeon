@@ -62,7 +62,9 @@ use arkeon_pokeplatinum::{
     SAVE_TABLE_ENTRY_PLAYER,
 };
 
-use arkeon_ds_services::{HostRtcClock, IrqMask, IrqWaitError, IrqWaitQueue, RtcError};
+use arkeon_ds_services::{
+    HostRtcClock, IrqMask, IrqWaitError, IrqWaitQueue, PlatinumAudioService, RtcError,
+};
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
 use crate::frame_clock::FrameClock;
@@ -221,6 +223,7 @@ pub struct GameRuntime {
     irq_wait_queue: IrqWaitQueue,
     pxi_receive_service: Mutex<Option<PxiReceiveService>>,
     pxi_irq_service_errors: AtomicU64,
+    platinum_audio_service: PlatinumAudioService,
     host_rtc_clock: Option<HostRtcClock>,
     frame_clock: Mutex<FrameClock>,
 }
@@ -244,9 +247,24 @@ impl GameRuntime {
             irq_wait_queue: IrqWaitQueue::new(),
             pxi_receive_service: Mutex::new(None),
             pxi_irq_service_errors: AtomicU64::new(0),
+            platinum_audio_service: PlatinumAudioService::new(),
             host_rtc_clock: None,
             frame_clock: Mutex::new(FrameClock::new()),
         }
+    }
+
+    /// Acessa o plano de controle de áudio próprio desta sessão de Platinum.
+    ///
+    /// O serviço não implica que o dispatcher NNS ou a saída do dispositivo
+    /// estejam conectados; chamadas do jogo ainda precisam de uma ponte própria.
+    #[must_use]
+    pub const fn platinum_audio_service(&self) -> &PlatinumAudioService {
+        &self.platinum_audio_service
+    }
+
+    /// Acessa o plano de controle de áudio para inicialização e comandos host.
+    pub fn platinum_audio_service_mut(&mut self) -> &mut PlatinumAudioService {
+        &mut self.platinum_audio_service
     }
 
     /// Retorna a fase atual da sessão.
@@ -922,7 +940,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use crate::os_irq_ffi;
-    use arkeon_ds_services::IrqMask;
+    use arkeon_ds_services::{IrqMask, PlatinumAudioError};
 
     use super::{
         CoinSetError, EngineLifecycle, EnginePhase, GameRuntime, GameRuntimeError,
@@ -1305,6 +1323,19 @@ mod tests {
         assert!(!runtime.cancel_alarm(id));
         assert_eq!(runtime.pending_alarm_count(), 0);
         assert!(runtime.poll_due_alarms(1_000_000).unwrap().is_empty());
+    }
+
+    #[test]
+    fn platinum_audio_control_state_is_owned_by_each_game_session() {
+        let mut first = GameRuntime::new();
+        let mut second = GameRuntime::new();
+
+        first.platinum_audio_service_mut().initialize();
+        assert_eq!(first.platinum_audio_service_mut().tick(), Ok(1));
+        assert_eq!(
+            second.platinum_audio_service_mut().tick(),
+            Err(PlatinumAudioError::NotInitialized)
+        );
     }
 
     #[test]
