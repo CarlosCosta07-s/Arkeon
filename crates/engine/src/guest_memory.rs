@@ -1123,7 +1123,7 @@ mod tests {
     #[test]
     fn guest_session_mmio_drives_its_registered_arm7_peer_via_os_restore_interrupts() {
         use crate::os_irq_ffi::{OS_DisableInterrupts, OS_RestoreInterrupts};
-        use arkeon_ds_services::{OsThreadHostRuntime, OsThreadPriority};
+        use arkeon_ds_services::OsThreadHostRuntime;
 
         let mut session = GuestMemorySession::new(32, 16);
         let runtime = OsThreadHostRuntime::new().expect("criar scheduler guest");
