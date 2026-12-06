@@ -11,6 +11,12 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Hardware IPC FIFO depth on Nintendo DS.
 pub const PXI_FIFO_DEPTH: usize = 16;
+/// Shared guest address of ARM9 SUBPINTF / ARM7 MAINPINTF.
+pub const PXI_INTF_GUEST_ADDRESS: u32 = 0x0400_0180;
+/// Four-bit processor status field written in bits 8-11 of PXI_INTF.
+pub const PXI_INTF_SYNC_OUTPUT_MASK: u16 = 0x0F00;
+/// Four-bit peer status field observed in bits 0-3 of PXI_INTF.
+pub const PXI_INTF_SYNC_INPUT_MASK: u16 = 0x000F;
 /// Number of callback tags representable by a PXI message.
 pub const PXI_MAX_FIFO_TAGS: u8 = 32;
 /// Maximum payload carried by one PXIFifoMessage.
@@ -547,6 +553,36 @@ impl PxiIpcSyncLink {
         self.registers.arm9_output.load(Ordering::Acquire) & 0x0F
     }
 
+    /// Reads the ARM9 view of REG_PXI_SUBPINTF at 0x04000180.
+    ///
+    /// A9STATUS occupies bits 8-11 and the ARM7-produced A7STATUS occupies
+    /// bits 0-3. Other register fields are outside this handshake view.
+    #[must_use]
+    pub fn read_arm9_subpintf(&self) -> u16 {
+        (u16::from(self.registers.arm9_output.load(Ordering::Acquire) & 0x0F) << 8)
+            | u16::from(self.arm7_sync_nibble())
+    }
+
+    /// Writes only the ARM9 A9STATUS nibble from bits 8-11.
+    pub fn write_arm9_subpintf(&self, value: u16) {
+        self.publish_arm9_echo(((value & PXI_INTF_SYNC_OUTPUT_MASK) >> 8) as u8);
+    }
+
+    /// Reads the ARM7 view of REG_PXI_MAINPINTF at 0x04000180.
+    ///
+    /// A7STATUS occupies bits 8-11 and the ARM9-produced A9STATUS occupies
+    /// bits 0-3. Other register fields are outside this handshake view.
+    #[must_use]
+    pub fn read_arm7_mainpintf(&self) -> u16 {
+        (u16::from(self.registers.arm7_output.load(Ordering::Acquire) & 0x0F) << 8)
+            | u16::from(self.arm9_echo_nibble())
+    }
+
+    /// Writes only the ARM7 A7STATUS nibble from bits 8-11.
+    pub fn write_arm7_mainpintf(&self, value: u16) {
+        self.publish_arm7_sync_nibble(((value & PXI_INTF_SYNC_OUTPUT_MASK) >> 8) as u8);
+    }
+
     fn publish_arm9_echo(&self, nibble: u8) {
         self.registers
             .arm9_output
@@ -1049,6 +1085,30 @@ mod tests {
         fn write_sync_echo(&mut self, _nibble: u8) {}
 
         fn step(&mut self) {}
+    }
+
+    #[test]
+    fn ipc_sync_link_exposes_complementary_arm9_and_arm7_register_views() {
+        let link = PxiIpcSyncLink::new();
+        let mut peer = PxiArm7StartupPeer::new(link.clone());
+
+        assert_eq!(link.read_arm9_subpintf(), 0x0008);
+        assert_eq!(link.read_arm7_mainpintf(), 0x0800);
+
+        // ARM9 writes its A9STATUS nibble in bits 8-11.
+        link.write_arm9_subpintf(0xA800);
+        assert_eq!(link.read_arm9_subpintf(), 0xA808);
+        assert_eq!(link.read_arm7_mainpintf(), 0x080A);
+
+        // ARM7 consumes the echo and publishes the next A7STATUS nibble.
+        peer.step();
+        assert_eq!(link.read_arm9_subpintf(), 0x0007);
+        assert_eq!(link.read_arm7_mainpintf(), 0x070A);
+
+        // ARM7 writes its own output nibble; ARM9 observes it in bits 0-3.
+        link.write_arm7_mainpintf(0x0F00);
+        assert_eq!(link.read_arm9_subpintf(), 0x000F);
+        assert_eq!(link.read_arm7_mainpintf(), 0x0F0A);
     }
 
     #[test]
