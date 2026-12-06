@@ -12,15 +12,14 @@
 
 use arkeon_ds_services::{
     HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
-    HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, MI_EXMEMCNT_GUEST_ADDRESS,
-    HostRtcClock, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
-    OsInitLockPairReport, RtcArm7Device,
-    OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError, PXI_FIFO_DEPTH,
-    PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
+    HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
+    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
+    OsInitLockPairReport, OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError,
+    PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
     PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer,
     PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink,
     PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback, PxiTransport, PxiTransportError,
-    run_host_os_init_lock_peer_pair,
+    RtcArm7Device, run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -79,8 +78,7 @@ impl PxiReceiveService {
         *self
             .rtc_device
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some(RtcArm7Device::new(clock));
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(RtcArm7Device::new(clock));
     }
 
     /// Informa se o responder RTC está configurado para esta sessão.

@@ -7,9 +7,8 @@ mod tests {
 
     use arkeon_ds_services::pxi::PxiDispatchOutcome;
     use arkeon_ds_services::{
-        HostRtcClock, RtcDateTime, HW_MAIN_MEM_SYSTEM_ADDRESS,
-        HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, IrqMask, PXI_IPCFIFOCNT_GUEST_ADDRESS,
-        PXI_SEND_FIFO_GUEST_ADDRESS, PxiMessage,
+        HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HostRtcClock, IrqMask,
+        PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PxiMessage, RtcDateTime,
     };
     use arkeon_engine::GameRuntime;
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
@@ -258,7 +257,10 @@ mod tests {
 
         assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(5, 1), 1);
         super::super::ffi::pxi_abi_probe_set_callback(5, Some(receive_callback));
-        assert_eq!(super::super::ffi::pxi_abi_probe_send_word(5, 0x0000_1000, 0), 0);
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_send_word(5, 0x0000_1000, 0),
+            0
+        );
 
         assert_eq!(
             service.dispatch_one(GuestMemoryDomain::Arm7),

@@ -158,7 +158,11 @@ extern "C" fn arm7_rtc_receive_callback(_tag: c_int, data: u32, error: c_int) {
     let Ok(response) = PxiMessage::new(PXI_FIFO_TAG_RTC, response_data, false) else {
         return;
     };
-    if binding.service.send_word(GuestMemoryDomain::Arm7, response).is_err() {
+    if binding
+        .service
+        .send_word(GuestMemoryDomain::Arm7, response)
+        .is_err()
+    {
         PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
     }
 }
