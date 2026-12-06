@@ -400,7 +400,6 @@ impl OsArm7LockInit {
     }
 }
 
-
 /// Falha ao concluir o handshake host dos dois processadores para OS_InitLock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OsInitLockPairError {
