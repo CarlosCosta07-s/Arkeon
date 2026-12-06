@@ -748,3 +748,34 @@ Esta etapa liga o símbolo C host OS_RestoreInterrupts ao serviço cooperativo A
 O peer ainda implementa somente o handshake IPCSYNC limitado. PXI_InitFifo original não está integrado ao fluxo NitroMain; FIFO, IPCFIFOCNT, IRQ 18, callbacks PXI e um serviço ARM7 completo ainda faltam. O backing de OSSystemWork ainda não é um único bloco persistente mapeado para ARM9/ARM7, e OS_InitLock/OS_Init/NitroMain continuam fora do caminho de inicialização executável.
 
 Validação do código desta etapa: workflow 47639209183, com Linux e Windows aprovados (formatação, testes, relatório SaveTable, ABI C/Rust, Clippy e verificação do ícone). A compilação cruzada Android arm64 deve ser considerada separadamente até concluir. Essa validação não é teste em aparelho.
+## 18.14 Peer ARM7 instalado a partir da sessão MMIO guest
+
+### Implementação integrada
+
+GuestMemorySession::install_arm7_startup_peer(&runtime) instala no OsThreadHostRuntime um PxiArm7StartupPeer criado a partir do próprio PxiIpcSyncLink pertencente à sessão. Assim, o registrador guest em 0x04000180 e o peer instalado compartilham a mesma instância; o chamador não precisa construir um segundo link nem sincronizar cópias de estado.
+
+O contrato continua explícito: a sessão instala o peer uma única vez; a thread que executa o código guest precisa estar vinculada pelo runtime; OS_RestoreInterrupts solicita um único passo curto ao peer quando o chamador possui o run-token. A leitura ou escrita MMIO isolada não agenda nem avança o peer. O scheduler mantém a propriedade do token enquanto executa esse passo.
+
+### Fixture de integração
+
+A nova fixture guest_session_mmio_drives_its_registered_arm7_peer_via_os_restore_interrupts cobre o caminho composto:
+
+- A criação do peer pela sessão publica o nibble ARM7 inicial 8, visível pela leitura MMIO de ARM7.
+- ARM9 escreve o eco 8 pelo endereço guest 0x04000180.
+- OS_DisableInterrupts salva o I-bit CPSR e OS_RestoreInterrupts restaura o estado anterior, solicitando o turno ARM7.
+- A leitura do mesmo registrador pelo domínio ARM7 observa o nibble 7 e o eco 8 (0x0708).
+- O ciclo seguinte ecoa 7, chama OS_RestoreInterrupts novamente e observa o nibble 6 com eco 7 (0x0607).
+
+Isso elimina o link de teste paralelo que era usado nas fixtures anteriores: o MMIO lido/escrito e o peer servido pelo run-token agora pertencem à mesma sessão guest.
+
+### Referência e validação
+
+A referência comportamental continua sendo Eidos main 5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45, em particular docs/runtime.md, que descreve o turno ARM7 em retornos de OS_RestoreInterrupts sob o run-token único. O Arkeon mantém seu próprio código Rust e a própria fronteira C de compatibilidade, sem copiar implementação ou estrutura do Eidos.
+
+O código desta etapa passou formatação, testes, relatório SaveTable, validação ABI C/Rust, Clippy e verificação do ícone nos jobs Linux e Windows do workflow 47639561430. A compilação cruzada Android arm64 desse mesmo workflow ainda estava em execução ao registrar esta seção; não deve ser contabilizada como aprovada até a etapa de cross-compile terminar.
+
+### Limite obrigatório
+
+Apesar da fixture integrada, a instalação do peer ainda é uma operação explícita do host durante a preparação da sessão. O código C original de Platinum/NitroMain ainda não cria GuestMemorySession, não chama install_arm7_startup_peer e não estabelece por si só o vínculo host Nitro. A fixture testa a sequência real das APIs Rust da sessão e o símbolo C OS_RestoreInterrupts através do estado compartilhado, mas não é uma execução de NitroMain.
+
+PxiArm7StartupPeer continua limitado ao handshake IPCSYNC 8..0; não é uma CPU ARM7, firmware ou serviço completo. IPC FIFO, IPCFIFOCNT, IRQ 18, callbacks PXI e um único OSSystemWork persistentemente compartilhado ainda faltam. OS_InitLock/OS_Init/NitroMain continuam sem estar completos no caminho real de inicialização.
