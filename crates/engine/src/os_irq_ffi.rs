@@ -436,6 +436,20 @@ pub extern "C" fn OS_SetIrqFunction(intr_bit: u32, function: Option<OsIrqFunctio
     }
 }
 
+/// Returns true only while the selected IRQ still uses the default empty handler.
+///
+/// The host PXI service uses this to avoid draining the FIFO a second time once
+/// the original Nitro C handler has been registered for IRQ 18.
+pub(crate) fn host_irq_has_default_handler(intr: u32) -> bool {
+    if intr.count_ones() != 1 {
+        return false;
+    }
+
+    let bit = intr.trailing_zeros() as usize;
+    lock_host_irq_functions()[bit]
+        .is_some_and(|handler| std::ptr::fn_addr_eq(handler, host_empty_irq_handler))
+}
+
 /// Returns the handler for one interrupt source, or None for an invalid mask.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
