@@ -203,5 +203,4 @@ mod tests {
         assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x1000);
         assert_eq!(CALLBACK_ERROR.load(Ordering::Acquire), 0);
     }
-
 }
