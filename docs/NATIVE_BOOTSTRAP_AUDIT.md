@@ -650,3 +650,12 @@ A fixture `nitro_arm7_startup_peer_echoes_the_arm9_sync_sequence_from_eight_to_z
 `PxiIpcSyncLink` ainda não está conectado ao registrador guest `REG_PXI_INTF` em `0x04000180`. O Arkeon ainda não liga o peer ao run-token/scheduler da sessão, ao backing compartilhado de `OSSystemWork`, ao registrador IPCFIFOCNT/FIFO, à IRQ de recepção ou aos callbacks Nitro. `PxiTransport` continua sendo uma primitiva de fila host separada.
 
 Portanto, o teste demonstra somente o protocolo de nibble entre dois endpoints host. Não comprova `PXI_InitFifo` executado pelo código original, não habilita `PXI_Init` na cadeia de `OS_Init` e não altera o gate de boot. O próximo passo é conectar o link IPCSYNC a uma camada MMIO guest e agendar o peer no runtime ARM7 da sessão, mantendo FIFO, IRQ e `OSSystemWork` como etapas separadas.
+## 18.9 Visões complementares do registrador IPCSYNC
+
+A revisão fixada do NitroSDK define o mesmo offset `0x180` com nomes de endpoint espelhados: ARM9 lê `REG_PXI_SUBPINTF` e ARM7 lê `REG_PXI_MAINPINTF`. No lado ARM9, `A9STATUS` é a saída nos bits 8-11 e `A7STATUS` é a entrada nos bits 0-3. No lado ARM7, `A7STATUS` é a saída nos bits 8-11 e `A9STATUS` é a entrada nos bits 0-3. O endereço guest compartilhado é `0x04000180`.
+
+Fontes: [NitroSDK ARM9 `ioreg_PXI.h`](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/hw/ARM9/ioreg_PXI.h) e [NitroSDK ARM7 `ioreg_PXI.h`](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/hw/ARM7/ioreg_PXI.h).
+
+`PxiIpcSyncLink` agora expõe as visões `read_arm9_subpintf`/`write_arm9_subpintf` e `read_arm7_mainpintf`/`write_arm7_mainpintf`. A leitura de cada lado combina o nibble local de saída com o nibble remoto de entrada. As escritas alteram somente os bits 8-11 do endpoint chamador. As constantes públicas registram o endereço e as máscaras `0x0F00`/`0x000F`; a fixture verifica os dois formatos espelhados e a sequência de eco.
+
+**Limite mantido:** essas funções são uma representação tipada do registrador, não hooks de MMIO. `GuestMemorySession` ainda não encaminha acessos em `0x04000180` para `PxiIpcSyncLink`; o registrador ainda não está conectado ao runtime ARM9/ARM7 nem ao run-token. Não declarar `PXI_InitFifo` integrado até que leituras/escritas reais do guest, scheduler do peer, IRQ e FIFO estejam conectados.
