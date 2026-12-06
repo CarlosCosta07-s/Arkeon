@@ -718,3 +718,33 @@ A fixture run_token_gates_each_bounded_arm7_peer_service_step verifica que o lau
 Este é um ponto de serviço protegido pelo scheduler, não uma ligação completa de OS_RestoreInterrupts. Ainda não existe uma função C do NitroSDK conectada a service_arm7_peer_step, o peer não foi anexado automaticamente à inicialização PXI da GuestMemorySession e o ARM7 não executa firmware/código de jogo. O método também não transfere o run-token para uma segunda thread guest: o serviço cooperativo é executado no ponto autorizado da thread dona do token.
 
 Portanto, o teste prova apenas a autorização pelo run-token e a atomicidade do passo cooperativo. Não prova a execução simultânea de dois processadores, PXI_InitFifo original, FIFO, IRQ18 ou callbacks PXI. O passo seguinte é ligar o hook real de restauração de interrupções e o peer ao mesmo runtime/session; somente depois integrar os registradores e a fila FIFO/IRQ sem avançar o peer por leituras MMIO ou por um segundo loop independente.
+## 18.13 ABI C de OS_RestoreInterrupts e turno do peer ARM7
+
+### Referência NitroSDK
+
+A revisão fixada do NitroSDK (eaae40f199c0a8827947afbc33227b6ba2f9d45c) define OSIntrMode como u32. Em libraries/os/src/os_system.c, OS_DisableInterrupts guarda e define somente HW_PSR_IRQ_DISABLE no CPSR; OS_EnableInterrupts limpa esse bit; OS_RestoreInterrupts restaura o bit IRQ do estado recebido e retorna o bit IRQ que estava ativo antes da restauração. O bit é 0x80. Isso é distinto de OS_DisableIrq/OS_EnableIrq/OS_RestoreIrq, que alteram o master enable IME no registrador de IRQ.
+
+Fontes NitroSDK: [os_system.c](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/libraries/os/src/os_system.c) e [system.h](https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/os/common/system.h).
+
+### Referência comportamental Eidos
+
+A revisão Eidos main foi atualizada e consultada nesta etapa: 5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45. docs/runtime.md descreve o run-token único e declara que cada retorno de OS_RestoreInterrupts concede um turno ao serviço ARM7. O Arkeon adota essa fronteira de serviço cooperativa mantendo o runtime, a tabela de threads e o peer em implementações Rust próprias; nenhum código, fixture, estrutura ou asset do Eidos foi copiado.
+
+Fonte: [Eidos docs/runtime.md](https://github.com/Project-Holon/eidos/blob/5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45/docs/runtime.md).
+
+### Implementação Arkeon
+
+- OsThreadHostRuntime mantém um único slot para o peer PxiHandshakePeer da sessão. install_arm7_peer instala um peer e rejeita uma segunda instalação.
+- service_bound_arm7_peer_step encontra a associação Nitro da thread host atual. Sem associação retorna None; com associação exige que o chamador ainda seja o proprietário do run-token antes de avançar o peer.
+- O passo do peer ocorre com o lock do scheduler mantido. O contrato exige que PxiHandshakePeer::step seja curto, limitado e não reentrante; o serviço não cria uma segunda thread guest nem executa uma CPU ARM7.
+- O Arkeon exporta OS_DisableInterrupts, OS_EnableInterrupts e OS_RestoreInterrupts com valores OSIntrMode de 32 bits. O modelo host por thread representa somente o I-bit CPSR IRQ (0x80); não representa todos os campos/modos do CPSR nem o estado FIQ.
+- OS_RestoreInterrupts restaura o bit IRQ da thread host e, se essa thread estiver vinculada ao scheduler, solicita exatamente um passo ao peer ARM7 registrado. Uma chamada sem vínculo não avança peer algum. Erros de propriedade do run-token são contabilizados em arm7_peer_service_error_count, pois a ABI C original não oferece retorno de erro separado.
+- A fixture C arkeon_os_irq_probe_restore_interrupts chama o símbolo OS_RestoreInterrupts exportado por Rust. O teste Rust valida o valor de retorno anterior 0x80 e observa o nibble ARM7 avançar de 8 para 7 pelo mesmo PxiIpcSyncLink.
+
+### Limite obrigatório
+
+Esta etapa liga o símbolo C host OS_RestoreInterrupts ao serviço cooperativo ARM7 e prova a ligação C -> Rust por uma fixture compilada. Ainda não liga as chamadas de OS_RestoreInterrupts do código C original de Platinum a uma sessão GuestMemorySession/NitroMain real: a fixture é um chamador C de teste, e o vínculo Nitro depende de bind_current_thread ter sido estabelecido pelo runtime. O modelo de CPSR é apenas o bit IRQ; não se afirma simulação arquitetural completa.
+
+O peer ainda implementa somente o handshake IPCSYNC limitado. PXI_InitFifo original não está integrado ao fluxo NitroMain; FIFO, IPCFIFOCNT, IRQ 18, callbacks PXI e um serviço ARM7 completo ainda faltam. O backing de OSSystemWork ainda não é um único bloco persistente mapeado para ARM9/ARM7, e OS_InitLock/OS_Init/NitroMain continuam fora do caminho de inicialização executável.
+
+Validação do código desta etapa: workflow 47639209183, com Linux e Windows aprovados (formatação, testes, relatório SaveTable, ABI C/Rust, Clippy e verificação do ícone). A compilação cruzada Android arm64 deve ser considerada separadamente até concluir. Essa validação não é teste em aparelho.
