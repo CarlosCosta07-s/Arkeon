@@ -1087,6 +1087,45 @@ mod tests {
     }
 
     #[test]
+    fn pxi_transport_requires_acknowledgement_after_a_sticky_fifo_error() {
+        let mut transport = PxiTransport::default();
+        let message = PxiMessage::new(7, 0x1234, false).unwrap();
+        transport.initialize_for(PxiProcessor::Arm9);
+        transport.initialize_for(PxiProcessor::Arm7);
+
+        for _ in 0..PXI_FIFO_DEPTH {
+            transport.send_from_arm9(message).unwrap();
+        }
+        assert_eq!(
+            transport.send_from_arm9(message),
+            Err(PxiTransportError::Full)
+        );
+        assert!(transport.status_for(PxiProcessor::Arm9).error);
+
+        // Nitro's next access observes ERR, acknowledges it, and returns
+        // a distinct error instead of silently retrying the queue operation.
+        assert_eq!(
+            transport.send_from_arm9(message),
+            Err(PxiTransportError::StickyError)
+        );
+        assert!(!transport.status_for(PxiProcessor::Arm9).error);
+        assert_eq!(
+            transport.send_from_arm9(message),
+            Err(PxiTransportError::Full),
+            "the full queue is now checked again after the sticky error is acknowledged"
+        );
+        assert!(transport.status_for(PxiProcessor::Arm9).error);
+
+        // The guest's write-one ERR acknowledgement works without clearing
+        // the queue; SEND_CLEAR is a separate command.
+        transport.write_control(PxiProcessor::Arm9, 0xC400);
+        assert!(!transport.status_for(PxiProcessor::Arm9).error);
+        assert!(transport.status_for(PxiProcessor::Arm9).send_full);
+        transport.write_control(PxiProcessor::Arm9, 0x8008);
+        assert!(transport.status_for(PxiProcessor::Arm9).send_empty);
+    }
+
+    #[test]
     fn pxi_transport_ring_buffer_reuses_slots_after_partial_reads() {
         let mut transport = PxiTransport::default();
         transport.initialize();
