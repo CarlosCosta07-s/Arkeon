@@ -643,6 +643,79 @@ mod tests {
         let _ = before;
     }
 
+    static PXI_RUNTIME_CALLBACK_CALLS: AtomicU32 = AtomicU32::new(0);
+    static PXI_RUNTIME_CALLBACK_TAG: AtomicU32 = AtomicU32::new(0);
+    static PXI_RUNTIME_CALLBACK_DATA: AtomicU32 = AtomicU32::new(0);
+    static PXI_RUNTIME_CALLBACK_ERROR: AtomicU32 = AtomicU32::new(0);
+
+    fn record_runtime_pxi_callback(tag: u8, data: u32, error: bool) {
+        PXI_RUNTIME_CALLBACK_CALLS.fetch_add(1, Ordering::AcqRel);
+        PXI_RUNTIME_CALLBACK_TAG.store(u32::from(tag), Ordering::Release);
+        PXI_RUNTIME_CALLBACK_DATA.store(data, Ordering::Release);
+        PXI_RUNTIME_CALLBACK_ERROR.store(u32::from(error), Ordering::Release);
+    }
+
+    #[test]
+    fn game_runtime_dispatches_pxi_receive_at_irq18_safe_point() {
+        use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+        use super::{
+            OS_EnableIrq, OS_EnableIrqMask, OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_RestoreIrq,
+            OS_SetIrqFunction, OS_SetIrqMask, clear_host_irq_requests, pending_host_irq_requests,
+        };
+        use arkeon_ds_services::{IrqMask, PxiMessage};
+
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mask = IrqMask::new(OS_IE_FIFO_RECV);
+        let previous_handler = OS_GetIrqFunction(OS_IE_FIFO_RECV);
+        let previous_ie = OS_SetIrqMask(OS_IE_FIFO_RECV);
+        let previous_ime = OS_EnableIrq();
+        OS_SetIrqFunction(OS_IE_FIFO_RECV, Some(super::host_empty_irq_handler));
+        clear_host_irq_requests(mask);
+
+        PXI_RUNTIME_CALLBACK_CALLS.store(0, Ordering::Release);
+        PXI_RUNTIME_CALLBACK_TAG.store(0, Ordering::Release);
+        PXI_RUNTIME_CALLBACK_DATA.store(0, Ordering::Release);
+        PXI_RUNTIME_CALLBACK_ERROR.store(0, Ordering::Release);
+
+        let mut session = GuestMemorySession::new(32, 16);
+        let control = GuestAddress::new(arkeon_ds_services::PXI_IPCFIFOCNT_GUEST_ADDRESS);
+        let send = GuestAddress::new(arkeon_ds_services::PXI_SEND_FIFO_GUEST_ADDRESS);
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, control, 0xC408)
+            .expect("habilitar recepção ARM9 e IRQ18");
+        session
+            .write_u16_le(GuestMemoryDomain::Arm7, control, 0x8008)
+            .expect("habilitar FIFO ARM7");
+        session
+            .set_pxi_receive_callback(
+                GuestMemoryDomain::Arm9,
+                13,
+                Some(record_runtime_pxi_callback),
+            )
+            .expect("registrar callback PXI ARM9");
+        let message = PxiMessage::new(13, 0x0012_3456, false).unwrap();
+        session
+            .write_u32_le(GuestMemoryDomain::Arm7, send, message.encode())
+            .expect("ARM7 envia uma mensagem e solicita IRQ18");
+
+        assert_eq!(pending_host_irq_requests().bits() & OS_IE_FIFO_RECV, OS_IE_FIFO_RECV);
+        let runtime = crate::GameRuntime::new();
+        assert!(runtime.install_pxi_receive_service(session.pxi_receive_service()).is_none());
+
+        assert_eq!(runtime.dispatch_pending_platform_irqs(), mask);
+        assert_eq!(PXI_RUNTIME_CALLBACK_CALLS.load(Ordering::Acquire), 1);
+        assert_eq!(PXI_RUNTIME_CALLBACK_TAG.load(Ordering::Acquire), 13);
+        assert_eq!(PXI_RUNTIME_CALLBACK_DATA.load(Ordering::Acquire), 0x0012_3456);
+        assert_eq!(PXI_RUNTIME_CALLBACK_ERROR.load(Ordering::Acquire), 0);
+        assert_eq!(runtime.pxi_irq_service_error_count(), 0);
+        assert_eq!(pending_host_irq_requests().bits() & OS_IE_FIFO_RECV, 0);
+
+        OS_SetIrqFunction(OS_IE_FIFO_RECV, previous_handler);
+        OS_SetIrqMask(previous_ie);
+        OS_RestoreIrq(previous_ime);
+        clear_host_irq_requests(mask);
+    }
+
     #[test]
     fn clear_true_discards_old_flags_and_waits_for_a_new_event() {
         let mask = IrqMask::new(1 << 30);
