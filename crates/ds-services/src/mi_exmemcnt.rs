@@ -103,7 +103,7 @@ impl MiExMemcntRegister {
         let field = (processor as u16) << shift;
         let _ = self
             .value
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
                 Some((current & !mask) | (field & mask))
             });
     }
