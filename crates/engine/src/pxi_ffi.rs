@@ -86,6 +86,7 @@ static PXI_IRQ_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
 static PXI_ARM7_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
 
 const PXI_FIFO_TAG_OS: u8 = 12;
+const PXI_FIFO_TAG_CARD: u8 = 14;
 const OS_PXI_COMMAND_RESET: u32 = 0x10;
 
 const PXI_FIFO_SUCCESS: c_int = 0;
@@ -137,6 +138,13 @@ extern "C" fn arm7_os_receive_callback(_tag: c_int, data: u32, error: c_int) {
         PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
     }
 }
+
+/// Responder CARD mínimo do ARM7 (tag 14).
+///
+/// O cartão do host permanece inserido durante a sessão. O protocolo CARD
+/// não recebe uma confirmação genérica para cada comando; este callback
+/// consome apenas mensagens e não fabrica eventos de remoção/reset.
+extern "C" fn arm7_card_receive_callback(_tag: c_int, _data: u32, _error: c_int) {}
 
 /// Executa o serviço ARM7 da sessão corrente em um ponto cooperativo.
 ///
@@ -198,6 +206,18 @@ pub extern "C" fn pxi_init_fifo() {
                 GuestMemoryDomain::Arm7,
                 PXI_FIFO_TAG_OS,
                 Some(arm7_os_receive_callback),
+            )
+            .is_err()
+        {
+            PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
+
+        if binding
+            .service
+            .set_c_callback(
+                GuestMemoryDomain::Arm7,
+                PXI_FIFO_TAG_CARD,
+                Some(arm7_card_receive_callback),
             )
             .is_err()
         {

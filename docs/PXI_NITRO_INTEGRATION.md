@@ -216,3 +216,20 @@ O NitroSDK declara PXI_FIFO_TAG_OS = 12; OS_InitReset espera que o endpoint ARM7
 ### Limites
 
 Este é somente o primeiro responder ARM7 do Arkeon. Não representa firmware ARM7 completo nem implementa serviços RTC, PM, som, filesystem, cartão ou wireless. O ciclo de reset ainda não executa a sequência completa de desligamento/reboot de OS_ResetSystem; esta mudança apenas disponibiliza e valida a confirmação PXI exigida por esse fluxo.
+
+
+## 11. Responder ARM7 do cartão Slot-1 (06/12/2026)
+
+### Referência e comportamento de Platinum
+
+O código original de Platinum consulta o estado do cartão por meio de CARD_IsPulledOut e espera operações de backup por CARD_TryWaitBackupAsync no loop principal. O NitroSDK identifica o canal de notificação do slot como PXI_FIFO_TAG_CARD = 14. No Eidos, o ARM7 registra o tag 14 e consome comandos sem gerar resposta enquanto o cartão permanece inserido; notificações de remoção/reset são eventos do dispositivo, não confirmações genéricas de cada comando.
+
+### Implementação no Arkeon
+
+- PXI_InitFifo instala um callback C/Rust próprio no endpoint ARM7 para o tag 14, além do responder OS no tag 12.
+- O responder CARD consome mensagens sem enviar eco nem resposta artificial. Assim, um comando não é confundido com remoção do cartão ou reset de slot.
+- A fixture C/Rust confirma a publicação do checker ARM7, a recepção do comando no tag 14 e a ausência de mensagem de retorno.
+
+### Limites
+
+Este incremento não implementa remoção física do cartão, a interface SPI AUXSPIDATA/identificação infravermelha, o protocolo de backup/salvamento no tag FS 11, nem a persistência da mídia. O callback tag 14 é somente a resposta mínima para a mídia fixa presente na sessão host; detecção e operações reais continuam pendentes.

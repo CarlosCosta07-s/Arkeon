@@ -57,6 +57,12 @@ mod tests {
             "o peer ARM7 anuncia o responder OS do tag 12"
         );
 
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_is_callback_ready(14, 1),
+            1,
+            "o peer ARM7 anuncia o responder CARD do tag 14"
+        );
+
         super::super::ffi::pxi_abi_probe_set_callback(13, Some(receive_callback));
         assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(13, 0), 1);
         assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(13, 1), 0);
@@ -202,4 +208,31 @@ mod tests {
         assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x1000);
         assert_eq!(CALLBACK_ERROR.load(Ordering::Acquire), 0);
     }
+    #[test]
+    fn arm7_card_tag_consumes_commands_without_fabricating_replies() {
+        let _host_irq_guard = crate::HOST_IRQ_ABI_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        let _binding = session.bind_pxi_c_api(GuestMemoryDomain::Arm9);
+        super::super::ffi::pxi_abi_probe_init();
+
+        assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(14, 1), 1);
+        assert_eq!(super::super::ffi::pxi_abi_probe_send_word(14, 0x0000_0002, 0), 0);
+
+        let service = session.pxi_receive_service();
+        assert_eq!(
+            service.dispatch_one(GuestMemoryDomain::Arm7),
+            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 14 })
+        );
+        assert!(
+            service
+                .dispatch_pending(GuestMemoryDomain::Arm9)
+                .expect("consultar a fila de retorno ARM7")
+                .is_empty(),
+            "o responder CARD não deve inventar uma confirmação ou remoção"
+        );
+    }
+
 }
