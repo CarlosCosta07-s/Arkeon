@@ -885,3 +885,23 @@ O workflow do commit `52d1393a2fb3b331ea3aae7191ab614b3c4e024d23af958d99b7a03315
 ### Limites ainda abertos
 
 Esta etapa integra o checker Rust a um backing `OsSystemWork` compartilhado na sessão e intercepta somente as duas palavras `pxiHandleChecker`; não mapeia ainda todos os 0x400 bytes de `OSSystemWork` como uma região genérica nem redireciona os loads/stores C voláteis originais para ela. Os símbolos C `PXI_SetFifoRecvCallback` e `PXI_IsCallbackReady` ainda não foram exportados/ligados à sessão, e `PXI_InitFifo`/handler Nitro C original continuam fora do caminho executável do jogo. O fallback host IRQ18 processa apenas o endpoint ARM9 quando a tabela de IRQ não tem handler Nitro C registrado. Não há serviço automático ARM7 por tag, firmware/responders ARM7, nem a cadeia PXI original integrada a `NitroMain`. Assim, os testes validam o contrato do serviço Rust, o checker guest e o dispatcher host após halt, não o boot completo nem gameplay real.
+
+
+## 18.18 Peer cooperativo para OS_InitLock (06/12/2026)
+
+### Referências e comportamento esperado
+
+A referência comportamental Eidos permanece no commit `5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45`; seu boot executa NitroMain com um peer ARM7 host e mantém o avanço de eventos no idle/halt. Para os detalhes específicos do handshake, a implementação segue os contratos de `OS_InitLock` do NitroSDK fixado em `eaae40f199c0a8827947afbc33227b6ba2f9d45c`, já auditados em `os_lock.rs`, `os_system_work.rs` e `mi_exmemcnt.rs`. Eidos orienta o comportamento do host; os IDs, a ordem de lock e os campos MP/CP vêm do SDK de Platinum.
+
+### Implementação
+
+- `run_host_os_init_lock_peer_pair` intercala passos limitados de `OsArm9LockInit` e `OsArm7LockInit` contra o mesmo `OsSystemWork`.
+- O adaptador `MiExMemcntRegister` executa as transferências de propriedade de CARD e CARTRIDGE para ARM7, preservando os demais bits do registrador.
+- O chamador define o orçamento de passos. Um orçamento esgotado retorna `OsInitLockPairError::StepLimitExceeded`; falhas do lado ARM9 preservam a causa. A execução concluída informa quantos passos cooperativos foram usados.
+- A API foi exportada pelo crate `arkeon-ds-services` para uso futuro pelo bootstrap e por fixtures de ABI.
+
+Este é um peer host focado no handshake Nitro `OS_InitLock`. Não executa firmware ARM7, não exporta o símbolo C global `OS_InitLock`, não inicializa os periféricos completos do ARM7 e ainda não é chamado por `NitroMain`. Portanto, fecha uma primitiva reutilizável da fase inicial; não significa que `OS_Init`, `InitSystem` ou o boot visual estejam integrados.
+
+### Validação observada
+
+A CI é acionada pelo commit `70b733888df6f5407a2738874586e1231212c951c03d1aeffacd007ed356d82b`; o resultado será registrado após a conclusão. Nenhum teste foi executado manualmente nesta etapa.
