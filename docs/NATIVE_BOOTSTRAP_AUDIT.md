@@ -701,3 +701,20 @@ O método mi_exmemcnt_register_mut() devolve a mesma instância usada pelo despa
 Este passo conecta PXI_INTF (18.10) e MI_EXMEMCNT (18.11) às APIs de acesso Rust de GuestMemorySession. Ainda não instala uma janela completa de registradores nem converte ponteiros/loads/stores volatile do C original para hooks; o código de Platinum ainda não lê/escreve esses registradores através desta sessão. O peer ARM7 permanece cooperativo e não é agendado pelo run-token; FIFO, IRQ18, callbacks PXI e backing compartilhado real de OSSystemWork continuam pendentes.
 
 Por isso, a fixture prova somente que o mesmo modelo host é usado pelas leituras/escritas de 16 bits dos dois domínios e que o estado OS_InitLock pode receber esse backing. Não prova que OS_InitLock original ou PXI_InitFifo já executem no caminho NitroMain e não libera OS_Init/boot. A integração seguinte deve ligar o peer ao scheduler com run-token; depois, ligar FIFO, IRQ, callbacks e o OSSystemWork compartilhado, antes de abrir a fronteira do código original.
+## 18.12 Turno do peer ARM7 protegido pelo run-token
+
+### Referência Eidos
+
+A revisão Eidos main consultada permanece em 23104feea25a92a418398bca46f7ee70352e8141. docs/boot.md descreve um único run-token para as threads de jogo: só a thread que possui o token executa, e o token é transferido nos pontos em que o DS troca de contexto. A mesma seção descreve ARM7 como serviço host de PXI. docs/runtime.md registra que o lado ARM7 recebe seu turno nos pontos de retorno de OS_RestoreInterrupts. O Arkeon aplica o princípio com sua própria API Rust; não copia os mecanismos internos do Eidos.
+
+### Implementação Arkeon
+
+OsThreadHostRuntime agora oferece service_arm7_peer_step(caller, peer). A operação exige que caller seja a thread atualmente selecionada, mantém o mutex do scheduler durante um único PxiHandshakePeer::step() e retorna NotCurrentThread sem tocar o peer quando o chamador não possui o run-token.
+
+A fixture run_token_gates_each_bounded_arm7_peer_service_step verifica que o launcher pode ceder um passo ao peer, que uma thread idle apenas Ready não pode fazê-lo e que o nibble do peer permanece inalterado quando o token pertence a outra identidade. A chamada exige um passo curto e não reentrante; o contrato não permite executar loops de espera nem reentrar no scheduler dentro de step().
+
+### Limite obrigatório
+
+Este é um ponto de serviço protegido pelo scheduler, não uma ligação completa de OS_RestoreInterrupts. Ainda não existe uma função C do NitroSDK conectada a service_arm7_peer_step, o peer não foi anexado automaticamente à inicialização PXI da GuestMemorySession e o ARM7 não executa firmware/código de jogo. O método também não transfere o run-token para uma segunda thread guest: o serviço cooperativo é executado no ponto autorizado da thread dona do token.
+
+Portanto, o teste prova apenas a autorização pelo run-token e a atomicidade do passo cooperativo. Não prova a execução simultânea de dois processadores, PXI_InitFifo original, FIFO, IRQ18 ou callbacks PXI. O passo seguinte é ligar o hook real de restauração de interrupções e o peer ao mesmo runtime/session; somente depois integrar os registradores e a fila FIFO/IRQ sem avançar o peer por leituras MMIO ou por um segundo loop independente.
