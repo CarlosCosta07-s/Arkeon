@@ -5,6 +5,7 @@
 //! O chamador ainda cria as threads e stacks hospedeiras; este módulo não implementa
 //! a ABI C OSThread nem preempção assíncrona de código arbitrário.
 
+use crate::pxi::PxiHandshakePeer;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
@@ -13,7 +14,6 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use crate::pxi::PxiHandshakePeer;
 use std::thread::{self, JoinHandle};
 
 /// Identidade monotônica de uma thread do jogo.
