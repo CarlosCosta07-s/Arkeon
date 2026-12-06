@@ -10,6 +10,7 @@ mod aligned_storage;
 pub mod exp_heap;
 pub mod irq;
 pub mod memory;
+pub mod mi_exmemcnt;
 #[allow(unsafe_code)]
 pub mod nns_exp_heap;
 pub mod os_arena;
@@ -68,6 +69,12 @@ pub use pxi::{
 
 pub use rtc::{
     HostRtcClock, RTC_MAX_UTC_OFFSET_MINUTES, RTC_MAX_YEAR, RTC_MIN_YEAR, RtcDateTime, RtcError,
+};
+
+pub use mi_exmemcnt::{
+    MI_EXMEMCNT_CARD_PROCESSOR_MASK, MI_EXMEMCNT_CARD_PROCESSOR_SHIFT,
+    MI_EXMEMCNT_CARTRIDGE_PROCESSOR_MASK, MI_EXMEMCNT_CARTRIDGE_PROCESSOR_SHIFT,
+    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, MiProcessor,
 };
 
 pub use memory::{
