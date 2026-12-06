@@ -12,12 +12,22 @@
 
 use arkeon_ds_services::{
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OsThreadHostRuntime, OsThreadSchedulerError,
-    PXI_INTF_GUEST_ADDRESS, PxiArm7StartupPeer, PxiIpcSyncLink,
+    PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_RECV_FIFO_GUEST_ADDRESS,
+    PXI_SEND_FIFO_GUEST_ADDRESS, PxiArm7StartupPeer, PxiIpcSyncLink, PxiMessage, PxiProcessor,
+    PxiTransport, PxiTransportError,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::sync::Mutex;
 
 const GUEST_ADDRESS_SPACE_END: u64 = 1_u64 << 32;
+
+fn pxi_processor(domain: GuestMemoryDomain) -> PxiProcessor {
+    match domain {
+        GuestMemoryDomain::Arm9 => PxiProcessor::Arm9,
+        GuestMemoryDomain::Arm7 => PxiProcessor::Arm7,
+    }
+}
 
 /// Endereço virtual no espaço de 32 bits do Nintendo DS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -199,6 +209,8 @@ pub enum GuestMemoryError {
         /// Comprimento solicitado.
         length: u64,
     },
+    /// O acesso ao transporte FIFO encontrou o estado indicado pelo NitroSDK.
+    PxiTransport(PxiTransportError),
 }
 
 impl Display for GuestMemoryError {
@@ -257,6 +269,9 @@ impl Display for GuestMemoryError {
                 "acesso MMIO não suportado em {:#010x} ({length} bytes)",
                 address.get()
             ),
+            Self::PxiTransport(error) => {
+                write!(formatter, "falha no transporte PXI FIFO: {error}")
+            }
         }
     }
 }
@@ -615,6 +630,7 @@ pub struct GuestMemorySession {
     arm9_memory: GuestMemoryMap<'static>,
     arm7_memory: GuestMemoryMap<'static>,
     pxi_ipc_sync: PxiIpcSyncLink,
+    pxi_transport: Mutex<PxiTransport>,
     mi_exmemcnt: MiExMemcntRegister,
     allocated_bytes: usize,
     maximum_total_bytes: usize,
@@ -634,6 +650,7 @@ impl GuestMemorySession {
             arm9_memory: GuestMemoryMap::new(),
             arm7_memory: GuestMemoryMap::new(),
             pxi_ipc_sync: PxiIpcSyncLink::new(),
+            pxi_transport: Mutex::new(PxiTransport::default()),
             mi_exmemcnt: MiExMemcntRegister::default(),
             allocated_bytes: 0,
             maximum_total_bytes,
@@ -898,23 +915,96 @@ impl GuestMemorySession {
         destination: &mut [u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
-        let pxi_register = GuestAddressRange::new(
+
+        let pxi_sync = GuestAddressRange::new(
             GuestAddress::new(PXI_INTF_GUEST_ADDRESS),
             std::mem::size_of::<u16>(),
         )?;
-        if requested.overlaps(pxi_register) {
-            if requested != pxi_register {
+        if requested.overlaps(pxi_sync) {
+            if requested != pxi_sync {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let value = match domain {
+                GuestMemoryDomain::Arm9 => self.pxi_ipc_sync.read_arm9_subpintf(),
+                GuestMemoryDomain::Arm7 => self.pxi_ipc_sync.read_arm7_mainpintf(),
+            };
+            destination.copy_from_slice(&value.to_le_bytes());
+            return Ok(true);
+        }
+
+        let pxi_control = GuestAddressRange::new(
+            GuestAddress::new(PXI_IPCFIFOCNT_GUEST_ADDRESS),
+            std::mem::size_of::<u16>(),
+        )?;
+        if requested.overlaps(pxi_control) {
+            if requested != pxi_control {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let processor = pxi_processor(domain);
+            let transport = self
+                .pxi_transport
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            destination.copy_from_slice(&transport.status_for(processor).register_value().to_le_bytes());
+            return Ok(true);
+        }
+
+        let pxi_send = GuestAddressRange::new(
+            GuestAddress::new(PXI_SEND_FIFO_GUEST_ADDRESS),
+            std::mem::size_of::<u32>(),
+        )?;
+        if requested.overlaps(pxi_send) {
+            if requested != pxi_send {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            // Nitro's send register is write-triggered and is consumed by the
+            // FIFO device; the host register window reads back as zero.
+            destination.copy_from_slice(&0_u32.to_le_bytes());
+            return Ok(true);
+        }
+
+        let pxi_receive = GuestAddressRange::new(
+            GuestAddress::new(PXI_RECV_FIFO_GUEST_ADDRESS),
+            std::mem::size_of::<u32>(),
+        )?;
+        if requested.overlaps(pxi_receive) {
+            if requested != pxi_receive {
                 return Err(GuestMemoryError::UnsupportedMmioAccess {
                     address: guest_address,
                     length: requested.len(),
                 });
             }
 
-            let value = match domain {
-                GuestMemoryDomain::Arm9 => self.pxi_ipc_sync.read_arm9_subpintf(),
-                GuestMemoryDomain::Arm7 => self.pxi_ipc_sync.read_arm7_mainpintf(),
-            };
-            destination.copy_from_slice(&value.to_le_bytes());
+            let processor = pxi_processor(domain);
+            let mut transport = self
+                .pxi_transport
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let message = match domain {
+                GuestMemoryDomain::Arm9 => transport.receive_for_arm9(),
+                GuestMemoryDomain::Arm7 => transport.receive_for_arm7(),
+            }
+            .map_err(GuestMemoryError::PxiTransport)?;
+            destination.copy_from_slice(&message.encode().to_le_bytes());
+
+            // When ARM7 consumes the last ARM9 word, a requested send-empty
+            // interrupt belongs to the ARM9's local interrupt controller.
+            if processor == PxiProcessor::Arm7
+                && transport.send_irq_requested_for(PxiProcessor::Arm9)
+            {
+                super::os_irq_ffi::raise_host_irq_request(arkeon_ds_services::IrqMask::new(
+                    super::os_irq_ffi::OS_IE_FIFO_SEND,
+                ));
+            }
             return Ok(true);
         }
 
@@ -944,24 +1034,100 @@ impl GuestMemorySession {
         source: &[u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
-        let pxi_register = GuestAddressRange::new(
+
+        let pxi_sync = GuestAddressRange::new(
             GuestAddress::new(PXI_INTF_GUEST_ADDRESS),
             std::mem::size_of::<u16>(),
         )?;
-        if requested.overlaps(pxi_register) {
-            if requested != pxi_register {
+        if requested.overlaps(pxi_sync) {
+            if requested != pxi_sync {
                 return Err(GuestMemoryError::UnsupportedMmioAccess {
                     address: guest_address,
                     length: requested.len(),
                 });
             }
-
             let value = u16::from_le_bytes([source[0], source[1]]);
             match domain {
                 GuestMemoryDomain::Arm9 => self.pxi_ipc_sync.write_arm9_subpintf(value),
                 GuestMemoryDomain::Arm7 => self.pxi_ipc_sync.write_arm7_mainpintf(value),
             }
             return Ok(true);
+        }
+
+        let pxi_control = GuestAddressRange::new(
+            GuestAddress::new(PXI_IPCFIFOCNT_GUEST_ADDRESS),
+            std::mem::size_of::<u16>(),
+        )?;
+        if requested.overlaps(pxi_control) {
+            if requested != pxi_control {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let processor = pxi_processor(domain);
+            let value = u16::from_le_bytes([source[0], source[1]]);
+            let mut transport = self
+                .pxi_transport
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            transport.write_control(processor, value);
+            if domain == GuestMemoryDomain::Arm9
+                && transport.receive_irq_requested_for(PxiProcessor::Arm9)
+            {
+                super::os_irq_ffi::raise_host_irq_request(arkeon_ds_services::IrqMask::new(
+                    super::os_irq_ffi::OS_IE_FIFO_RECV,
+                ));
+            }
+            return Ok(true);
+        }
+
+        let pxi_send = GuestAddressRange::new(
+            GuestAddress::new(PXI_SEND_FIFO_GUEST_ADDRESS),
+            std::mem::size_of::<u32>(),
+        )?;
+        if requested.overlaps(pxi_send) {
+            if requested != pxi_send {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let processor = pxi_processor(domain);
+            let message = PxiMessage::decode(u32::from_le_bytes([
+                source[0], source[1], source[2], source[3],
+            ]));
+            let mut transport = self
+                .pxi_transport
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match domain {
+                GuestMemoryDomain::Arm9 => transport.send_from_arm9(message),
+                GuestMemoryDomain::Arm7 => transport.send_from_arm7(message),
+            }
+            .map_err(GuestMemoryError::PxiTransport)?;
+            if processor == PxiProcessor::Arm7
+                && transport.receive_irq_requested_for(PxiProcessor::Arm9)
+            {
+                // Match Nitro/Eidos behavior: latch IRQ 18 only. The host IRQ
+                // dispatcher delivers the registered callback at its normal
+                // interrupt boundary, never from inside the FIFO MMIO store.
+                super::os_irq_ffi::raise_host_irq_request(arkeon_ds_services::IrqMask::new(
+                    super::os_irq_ffi::OS_IE_FIFO_RECV,
+                ));
+            }
+            return Ok(true);
+        }
+
+        let pxi_receive = GuestAddressRange::new(
+            GuestAddress::new(PXI_RECV_FIFO_GUEST_ADDRESS),
+            std::mem::size_of::<u32>(),
+        )?;
+        if requested.overlaps(pxi_receive) {
+            return Err(GuestMemoryError::UnsupportedMmioAccess {
+                address: guest_address,
+                length: requested.len(),
+            });
         }
 
         let mi_exmemcnt_register = GuestAddressRange::new(
@@ -975,7 +1141,6 @@ impl GuestMemorySession {
                     length: requested.len(),
                 });
             }
-
             self.mi_exmemcnt
                 .write(u16::from_le_bytes([source[0], source[1]]));
             return Ok(true);
