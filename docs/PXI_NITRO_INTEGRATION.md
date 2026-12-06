@@ -1,0 +1,132 @@
+# Integração Nitro PXI de Platinum
+
+> Plano de integração e contrato de inserção. Este documento distingue o que já existe no Arkeon do que ainda precisa ser ligado aos callsites C originais. Não declara PXI completo nem boot funcional.
+
+## Revisões de referência
+
+- Arkeon: `main`, HEAD `512976577cd67e28d74063b4cf00babdabc9d6cce8d61697892b541eec0db0c1` (06/12/2026).
+- Eidos: `main`, HEAD `5a0ea3f9ba0b20afb08a9e762999dbb31b58fc45` (consulta desta etapa).
+- Platinum: `pret/pokeplatinum`, revisão autorizada `79f40c44924565dc1e88a498db9728f633dabe01`.
+- NitroSDK: `ntrtwl/NitroSDK`, revisão `eaae40f199c0a8827947afbc33227b6ba2f9d45c`, fixada pelo wrap de Platinum.
+
+Eidos foi consultado em `docs/boot.md` e `docs/runtime.md`. A regra aplicada é separar código original do jogo, memória DS e serviços de host. O loop do jogo continua sendo dono do fluxo; o host entrega interrupções, espera e serviços dependentes de hardware. Arkeon implementa suas próprias camadas Rust/C, sem transplantar código, estruturas, fixtures ou ferramentas do Eidos.
+
+## 1. Contrato Nitro confirmado
+
+A fonte NitroSDK fixada em `libraries/pxi/src/pxi_fifo.c` estabelece:
+
+1. `PXI_InitFifo` é inicialização única protegida por desabilitação/restauração de interrupções.
+2. O endpoint zera seu próprio `OSSystemWork.pxiHandleChecker[PXI_PROC_ARM]` e limpa as 32 entradas da tabela local de callbacks.
+3. Configura IPC FIFO: limpa a fila de envio, habilita FIFO, habilita IRQ de recepção e limpa o estado de erro conforme os bits de controle Nitro.
+4. Remove/instala a máscara e o handler `OS_IE_FIFO_RECV`, habilita a máscara e executa o handshake IPCSYNC com o outro processador. O lado ARM9 espera o ciclo de resposta do ARM7; o lado ARM7 publica os nibbles de sincronização.
+5. `PXI_SetFifoRecvCallback` atualiza a entrada local e o bit correspondente em `pxiHandleChecker[PXI_PROC_ARM]` dentro de uma seção crítica.
+6. `PXI_IsCallbackReady(tag, proc)` consulta a palavra publicada pelo processador indicado, não a tabela local do chamador.
+7. `PXI_SendWordByFifo` valida tag de cinco bits e payload de 26 bits e retorna os status Nitro de erro, FIFO cheia ou sucesso.
+8. `PXIi_HandlerRecvFifoNotEmpty` drena a FIFO até ficar vazia. Mensagens com callback registrado são entregues ao callback; mensagens sem callback e sem erro recebem resposta de erro. Mensagens já marcadas como erro não geram resposta recursiva.
+
+A representação wire de `PXIFifoMessage` é: tag nos bits 0–4, erro no bit 5 e payload nos bits 6–31. `PXI_MAX_FIFO_TAG` é 32. Os status públicos observados são 0, -1, -2, -3, -4 e -5, conforme `include/nitro/pxi/common/fifo.h`.
+
+## 2. O que o Arkeon já possui
+
+### Serviços Rust
+
+- `crates/ds-services/src/pxi.rs`: mensagem wire, FIFO bidirecional com profundidade 16, estado de controle, callbacks por endpoint, transporte compartilhado e primitiva de handshake IPCSYNC.
+- `crates/ds-services/src/os_system_work.rs`: layout wire `OSSystemWork` de 0x400 bytes e campos PXI.
+- `crates/engine/src/guest_memory.rs`: uma única instância compartilhada de `OsSystemWork` para a sessão guest; os dois endereços de `pxiHandleChecker` são acessíveis pelos dois processadores e escritas guest atualizam o mesmo backing.
+- `crates/engine/src/platinum_bootstrap.rs`: preparação de memória host da Main Arena, ainda sem execução de `OS_Init`/ `InitSystem`/ `NitroMain`.
+
+Os endereços medidos no mapa de Platinum/Nitro são:
+- `HW_MAIN_MEM_SYSTEM_ADDRESS = 0x027FFC00`.
+- `pxiHandleChecker[0]`: `0x027FFF88` (ARM9).
+- `pxiHandleChecker[1]`: `0x027FFF8C` (ARM7).
+
+A leitura/escrita do checker e seus limites de acesso já têm testes. Isso valida a palavra compartilhada, não o fluxo completo PXI.
+
+### Lacunas
+
+- A primitiva de handshake não executa um ARM7 real nem substitui o serviço peer de sistema.
+- O transporte Rust não está conectado aos registradores IPC FIFO/IPC SYNC do mapa de registradores do guest.
+- A tabela de callbacks Rust não está publicada por uma ABI C Nitro usada pelo código original.
+- Não há ainda ABI host completa para `PXI_InitFifo`, `PXI_SetFifoRecvCallback`, `PXI_IsCallbackReady`, `PXI_SendWordByFifo` e `PXIi_HandlerRecvFifoNotEmpty`.
+- O dispatcher IRQ ainda não liga o bit FIFO_RECV a uma drenagem real da FIFO e ao callback C registrado.
+- O lado ARM7 ainda não fornece responders reais para tags de RTC, touch, som, PM, FS, OS, cartão e demais serviços efetivamente usados por Platinum.
+- A inicialização e a ordem de encerramento da sessão PXI não estão conectadas a `OS_Init`/ `InitSystem`.
+
+## 3. Inserção arquitetural obrigatória
+
+Não colocar o protocolo PXI dentro de `NitroMain`, do renderer, do mixer de áudio ou do loop de frames. A inserção deve seguir estas fronteiras:
+
+| Camada | Responsabilidade | Local recomendado |
+|---|---|---|
+| Código original NitroSDK/Platinum | Chamadas PXI e callbacks do jogo | Unidades C originais compiladas para host |
+| ABI de compatibilidade | Símbolos C, tipos/status de largura fixa, callbacks e estado de sessão | `crates/ds-services` + módulo FFI privado |
+| Sessão de hardware DS | IPCSYNC, IPCFIFOCNT, send/receive FIFO e IRQ | Serviço PXI da sessão guest em `crates/engine` |
+| Memória compartilhada | `OSSystemWork.pxiHandleChecker` e parâmetros de sinalização | backing único de `GuestMemorySession` |
+| Peer ARM7 | Respostas aos comandos realmente solicitados pelo ARM9 | serviço ARM7 hospedeiro separado, por domínio/tag |
+| Runtime/frame | Entrega do IRQ no ponto correto e handoff de thread | dispatcher IRQ e scheduler host |
+| Adaptador de plataforma | relógio, espera e eventos reais do host | adaptadores Windows/Linux/Android |
+
+A sessão PXI deve ser criada antes de `InitSystem` chamar o caminho Nitro que a utiliza, e permanecer viva enquanto callbacks e threads puderem acessá-la. Os ponteiros de callback são válidos somente dentro do contrato de vida da sessão. Nenhum ponteiro host deve ser gravado em `OSSystemWork`; seus campos de endereço continuam sendo valores guest de 32 bits.
+
+## 4. Ordem de implementação
+
+### PXI-1 — Fechar contrato de sessão e ABI
+
+- Criar um objeto de sessão PXI por instância guest, sem estado global cruzado entre sessões.
+- Definir o binding C/Rust de duração explícita para o serviço PXI e o backing `OsSystemWork`.
+- Exportar primeiro `PXI_SetFifoRecvCallback` e `PXI_IsCallbackReady`, com validação de tag/processador e seção crítica compatível com IE/IME.
+- Garantir que a máscara de callback consultada seja a palavra do endpoint correto em `OSSystemWork`.
+- Acrescentar fixture C/Rust com assinaturas Nitro e teste de duas sessões independentes.
+
+### PXI-2 — Ligar registradores e FIFO
+
+- Implementar hooks de leitura/escrita para `IPCSYNC`, `IPCFIFOCNT`, `IPCFIFOSEND` e `IPCFIFORECV` no register file guest.
+- Preservar bits read-only, write-one-to-clear, comandos de limpeza, estados empty/full/error e IRQ-enable conforme o contrato Nitro.
+- Conectar `PXI_SendWordByFifo` ao transporte e aos status Nitro exatos.
+- Não simular sucesso quando o peer está ausente: retornar estado/erro definido e diagnóstico.
+
+### PXI-3 — Handler e interrupção
+
+- Implementar a drenagem de FIFO do handler Nitro, incluindo callback e resposta de erro quando não há callback.
+- Ligar o evento receive-not-empty ao dispatcher `OS_IE_FIFO_RECV`.
+- Entregar o handler somente quando IE/IME e a máscara de IRQ permitirem.
+- Não executar callbacks sob mutex do transporte; retirar a mensagem, liberar o lock e então chamar o callback.
+- Testar reentrância, callback que envia outra mensagem, FIFO vazia/cheia, erro sticky e encerramento durante callback.
+
+### PXI-4 — Bootstrap e peer ARM7
+
+- Inicializar a sessão e os registradores antes da chamada original de `InitSystem` que habilita FIFO_RECV.
+- Implementar o handshake por dois endpoints cooperativos, sem tratar um modelo de handshake isolado como CPU ARM7.
+- Adicionar responders somente para tags e protocolos comprovadamente usados por Platinum/NitroSDK; manter serviços não implementados explicitamente indisponíveis.
+- Integrar o ciclo de vida ao reset/desligamento para não deixar callbacks ou ponteiros pendentes.
+
+## 5. Call sites Platinum que devem permanecer originais
+
+Na revisão fixada, `src/system.c::InitSystem` registra o handler VBlank, habilita `OS_IE_V_BLANK` e `OS_IE_FIFO_RECV`, habilita IRQ e ativa VBlank do GX. O Arkeon deve fornecer o comportamento dos registradores/dispatcher e do handler FIFO sem mover a ordem destas chamadas.
+
+`src/main.c::NitroMain` permanece o proprietário do loop. O host não deve chamar um segundo `step` de gameplay enquanto NitroMain também está rodando. A espera `OS_WaitIrq(TRUE, OS_IE_V_BLANK)` é um ponto de handoff ao host: o host avança VBlank, entrega IRQs pendentes e acorda a thread correta. O serviço PXI não pode executar callbacks FIFO fora do dispatcher/contrato de interrupção.
+
+A criação dos quatro `SysTaskManager` permanece em `InitSystem`, com capacidades 160/32/32/4. Os callbacks main/VBlank/post-VBlank/print continuam sendo executados pelos callsites originais documentados em `docs/PLATINUM_SYS_TASKS.md`; não os mover para o event pump PXI.
+
+## 6. Critérios de aceite
+
+- ABI C compilada contra os headers NitroSDK fixados e comparada com os protótipos públicos.
+- Fixture C/Rust confirma status, layout e ownership; nenhum `bool`, `Vec`, `String` ou enum Rust sem representação cruza a ABI.
+- Testes de duas sessões provam isolamento de callbacks e transporte.
+- ARM9 e ARM7 leem os mesmos bytes do `OSSystemWork` compartilhado.
+- Registradores IPC têm testes de semântica de leitura/escrita e efeitos colaterais.
+- IRQ FIFO só é entregue quando as máscaras permitem e executa o handler correto.
+- Nenhum callback roda sob lock interno do transporte.
+- CI Linux/Windows e cross-compile Android arm64 passam.
+- O primeiro boot headless executa a sequência original até um marco registrado, sem afirmar tela jogável antes de provar o caminho completo.
+
+## Referências consultadas
+
+- Eidos boot: https://github.com/Project-Holon/eidos/blob/main/docs/boot.md
+- Eidos runtime: https://github.com/Project-Holon/eidos/blob/main/docs/runtime.md
+- NitroSDK PXI FIFO (revisão fixada): https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/libraries/pxi/src/pxi_fifo.c
+- NitroSDK PXI FIFO header (revisão fixada): https://github.com/ntrtwl/NitroSDK/blob/eaae40f199c0a8827947afbc33227b6ba2f9d45c/include/nitro/pxi/common/fifo.h
+- Platinum InitSystem: https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/src/system.c
+- Platinum NitroMain: https://github.com/pret/pokeplatinum/blob/79f40c44924565dc1e88a498db9728f633dabe01/src/main.c
+- Arkeon SystemWork: https://github.com/CarlosCosta07-s/Arkeon/blob/main/crates/ds-services/src/os_system_work.rs
+- Arkeon PXI: https://github.com/CarlosCosta07-s/Arkeon/blob/main/crates/ds-services/src/pxi.rs
