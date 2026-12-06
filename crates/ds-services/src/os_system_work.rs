@@ -684,6 +684,118 @@ impl OsSystemWork {
             OsLockIdPool::read_masks(&self.lock_id_flags_subp),
         )
     }
+
+    /// Reads aligned ARM9/ARM7 lock masks and shared lock words by guest address.
+    ///
+    /// The exposed interval is the contiguous Nitro SystemWork lock area from
+    /// HW_LOCK_ID_FLAG_MAIN_ADDRESS through HW_SHARED_LOCK_BUFFER_END.
+    pub fn read_guest_lock_storage(&self, guest_address: u32, destination: &mut [u8]) -> bool {
+        let Some(offset) = guest_address.checked_sub(HW_LOCK_ID_FLAG_MAIN_ADDRESS) else {
+            return false;
+        };
+        if !valid_lock_storage_access(guest_address, offset, destination.len()) {
+            return false;
+        }
+
+        let mut bytes = [0_u8; 0x48];
+        for (index, word) in self
+            .lock_id_flags_mainp
+            .iter()
+            .chain(self.lock_id_flags_subp.iter())
+            .enumerate()
+        {
+            let start = index * 4;
+            bytes[start..start + 4].copy_from_slice(&word.load(Ordering::Acquire).to_le_bytes());
+        }
+        for (index, snapshot) in self.lock_word_snapshots().into_iter().enumerate() {
+            let start = 0x10 + index * 8;
+            bytes[start..start + 4].copy_from_slice(&snapshot.lock_flag.to_le_bytes());
+            bytes[start + 4..start + 6].copy_from_slice(&snapshot.owner_id.to_le_bytes());
+            bytes[start + 6..start + 8].copy_from_slice(&snapshot.extension.to_le_bytes());
+        }
+
+        let start = offset as usize;
+        destination.copy_from_slice(&bytes[start..start + destination.len()]);
+        true
+    }
+
+    /// Writes aligned ARM9/ARM7 lock masks and shared lock words by guest address.
+    ///
+    /// Guest and host lock operations are serialized by the DS run token. The
+    /// write updates the existing atomics, so OS_InitLock and lock services
+    /// observe one shared backing.
+    pub fn write_guest_lock_storage(&self, guest_address: u32, source: &[u8]) -> bool {
+        let Some(offset) = guest_address.checked_sub(HW_LOCK_ID_FLAG_MAIN_ADDRESS) else {
+            return false;
+        };
+        if !valid_lock_storage_access(guest_address, offset, source.len()) {
+            return false;
+        }
+
+        let mut bytes = [0_u8; 0x48];
+        for (index, word) in self
+            .lock_id_flags_mainp
+            .iter()
+            .chain(self.lock_id_flags_subp.iter())
+            .enumerate()
+        {
+            let start = index * 4;
+            bytes[start..start + 4].copy_from_slice(&word.load(Ordering::Acquire).to_le_bytes());
+        }
+        for (index, snapshot) in self.lock_word_snapshots().into_iter().enumerate() {
+            let start = 0x10 + index * 8;
+            bytes[start..start + 4].copy_from_slice(&snapshot.lock_flag.to_le_bytes());
+            bytes[start + 4..start + 6].copy_from_slice(&snapshot.owner_id.to_le_bytes());
+            bytes[start + 6..start + 8].copy_from_slice(&snapshot.extension.to_le_bytes());
+        }
+
+        let start = offset as usize;
+        bytes[start..start + source.len()].copy_from_slice(source);
+        for (index, word) in self
+            .lock_id_flags_mainp
+            .iter()
+            .chain(self.lock_id_flags_subp.iter())
+            .enumerate()
+        {
+            let field_start = index * 4;
+            word.store(
+                u32::from_le_bytes([
+                    bytes[field_start],
+                    bytes[field_start + 1],
+                    bytes[field_start + 2],
+                    bytes[field_start + 3],
+                ]),
+                Ordering::Release,
+            );
+        }
+
+        let lock_words = [
+            &self.lock_vram_c,
+            &self.lock_vram_d,
+            &self.lock_wram_block_0,
+            &self.lock_wram_block_1,
+            &self.lock_card,
+            &self.lock_cartridge,
+            &self.lock_init,
+        ];
+        for (index, lock_word) in lock_words.into_iter().enumerate() {
+            let field_start = 0x10 + index * 8;
+            if !lock_word.write_guest_bytes(0, &bytes[field_start..field_start + 4])
+                || !lock_word.write_guest_bytes(4, &bytes[field_start + 4..field_start + 8])
+            {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+fn valid_lock_storage_access(guest_address: u32, offset: u32, length: usize) -> bool {
+    matches!(length, 1 | 2 | 4)
+        && (guest_address as usize).is_multiple_of(length)
+        && offset
+            .checked_add(u32::try_from(length).unwrap_or(u32::MAX))
+            .is_some_and(|end| end <= (HW_SHARED_LOCK_BUFFER_END - HW_LOCK_ID_FLAG_MAIN_ADDRESS))
 }
 
 #[cfg(test)]
