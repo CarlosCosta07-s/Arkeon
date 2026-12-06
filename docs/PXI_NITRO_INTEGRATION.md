@@ -269,3 +269,22 @@ Na revisão fixa do código original, `src/main.c` usa PM_GetBackLight, PM_GoSle
 ### Limites
 
 O PM é um modelo de estado do console: backlight, LED, amplificador, bateria e pedido de desligamento. Ele não altera o brilho físico do monitor host, o volume real do sistema, a energia da máquina nem coloca o processo em suspensão real. O comportamento do hardware do PMIC, wake triggers físicos e estado de tampa/teclas continua sob responsabilidade de futuras integrações de entrada e plataforma.
+
+
+## 14. Entrada DS por sessão host (06/12/2026)
+
+### Sinais de hardware de referência
+
+O NitroSDK separa KEYINPUT (0x04000130, bits A–L active-low) do espelho que o ARM7 publica em HW_BUTTON_XY_BUF (0x02FFFFA8): X, Y e DEBUG ocupam os bits 10, 11 e 13, também active-low, e o bit 15 indica tampa fechada. A amostra bruta do stylus ocupa HW_TOUCHPANEL_BUF (0x02FFFFAA): X nos bits 0–11, Y nos bits 12–23, contato no bit 24 e validade nos bits 25–26. O Eidos usa esse mesmo layout e publica os sinais no limite de frame.
+
+### Implementação no Arkeon
+
+- DsInputDevice é propriedade de cada GuestMemorySession; não há estado global compartilhado entre instâncias.
+- O adaptador host define botões em máscara active-high, uma posição opcional do stylus e estado da tampa. Bits não suportados e coordenadas fora da tela 256×192 são rejeitados.
+- publish_input_frame converte botões para os sinais active-low e atualiza o snapshot do frame. A leitura de 0x04000130, 0x02FFFFA8 e 0x02FFFFAA pela API GuestMemorySession retorna os valores publicados.
+- A calibração de dois pontos segue o cálculo inteiro do Eidos e começa com o padrão (640,800) em (32,32) e (3328,3104) em (224,160). Com tampa fechada, a amostra do stylus é suprimida.
+- Testes cobrem valores iniciais liberados, active-low, X/Y/DEBUG, tampa, layout ADC, leitura nos endereços DS e isolamento entre duas sessões.
+
+### Limites
+
+A entrada host já pode ser injetada e lida pelo modelo GuestMemorySession, mas o adaptador SDL/teclado/gamepad ainda não está conectado. publish_input_frame é explícito e ainda não foi ligado ao scheduler de frames do jogo; também não equivale à execução da rotina real ARM7 de amostragem. O próximo passo é propagar a entrada do adaptador e chamar a publicação uma vez por frame, antes de entregar VBlank; depois disso, o responder PXI do Touch Panel (tag 6) poderá usar a mesma origem.

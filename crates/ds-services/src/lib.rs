@@ -8,6 +8,7 @@
 mod aligned_storage;
 
 pub mod exp_heap;
+pub mod input;
 pub mod irq;
 pub mod memory;
 pub mod mi_exmemcnt;
@@ -42,6 +43,15 @@ pub mod sys_task_ffi;
 pub use exp_heap::{
     DEFAULT_EXP_HEAP_ALIGNMENT, DEFAULT_EXP_HEAP_GROUP_ID, ExpHeapAllocation, ExpHeapError,
     ExpHeapGroupId, ExpHeapId, ExpHeapManager, ExpHeapSide, ExpHeapStats,
+};
+
+pub use input::{
+    DS_KEY_A, DS_KEY_B, DS_KEY_DEBUG, DS_KEY_DOWN, DS_KEY_FOLD_MASK, DS_KEY_KEYINPUT_MASK,
+    DS_KEY_L, DS_KEY_LEFT, DS_KEY_RIGHT, DS_KEY_R, DS_KEY_SELECT, DS_KEY_START, DS_KEY_UP,
+    DS_KEY_VALID_MASK, DS_KEY_X, DS_KEY_XY_MASK, DS_KEY_Y, DS_TOUCH_HEIGHT, DS_TOUCH_WIDTH,
+    DsInputDevice, DsInputError, DsInputSnapshot, DsInputState, DsTouchCalibration,
+    DsTouchPoint, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
+    HW_TOUCHPANEL_BUFFER_ADDRESS,
 };
 
 pub use irq::{IrqMask, IrqWaitError, IrqWaitQueue};

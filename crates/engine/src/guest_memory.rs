@@ -19,6 +19,8 @@ use arkeon_ds_services::{
     PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response,
     PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
     PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
+    DsInputDevice, DsInputError, DsInputSnapshot, DsInputState, DsTouchCalibration,
+    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_TOUCHPANEL_BUFFER_ADDRESS,
     PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device,
     run_host_os_init_lock_peer_pair,
 };
@@ -1005,6 +1007,7 @@ pub struct GuestMemorySession {
     pxi_initialized: Arc<Mutex<[bool; 2]>>,
     pxi_rtc_device: Arc<Mutex<Option<RtcArm7Device>>>,
     pxi_pm_device: Arc<Mutex<PmArm7Device>>,
+    input_device: Arc<Mutex<DsInputDevice>>,
     system_work: Arc<OsSystemWork>,
     mi_exmemcnt: MiExMemcntRegister,
     os_init_lock_pair_attempted: bool,
@@ -1035,6 +1038,7 @@ impl GuestMemorySession {
             pxi_initialized: Arc::new(Mutex::new([false; 2])),
             pxi_rtc_device: Arc::new(Mutex::new(None)),
             pxi_pm_device: Arc::new(Mutex::new(PmArm7Device::new())),
+            input_device: Arc::new(Mutex::new(DsInputDevice::new())),
             system_work: Arc::new(OsSystemWork::new()),
             mi_exmemcnt: MiExMemcntRegister::default(),
             os_init_lock_pair_attempted: false,
@@ -1268,6 +1272,43 @@ impl GuestMemorySession {
         self.pxi_ipc_sync.clone()
     }
 
+    /// Substitui a entrada física pendente fornecida pelo adaptador host.
+    /// Os sinais só aparecem nos registradores DS ao publicar um novo frame.
+    pub fn set_input_state(&self, state: DsInputState) -> Result<(), DsInputError> {
+        self.input_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_state(state)
+    }
+
+    /// Substitui a calibração ADC do stylus para as próximas amostras.
+    pub fn set_touch_calibration(
+        &self,
+        calibration: DsTouchCalibration,
+    ) -> Result<(), DsInputError> {
+        self.input_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_calibration(calibration)
+    }
+
+    /// Publica KEYINPUT e os buffers ARM7 X/Y/touch de um novo frame.
+    pub fn publish_input_frame(&self) -> DsInputSnapshot {
+        self.input_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .publish_frame()
+    }
+
+    /// Retorna os sinais de entrada atualmente visíveis para o jogo.
+    #[must_use]
+    pub fn input_snapshot(&self) -> DsInputSnapshot {
+        self.input_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .snapshot()
+    }
+
     /// Devolve o backing OSSystemWork compartilhado por ARM9 e ARM7.
     ///
     /// O handle preserva a identidade do mesmo bloco para serviços como OS_InitLock
@@ -1403,6 +1444,50 @@ impl GuestMemorySession {
         destination: &mut [u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
+
+        let keyinput_range = GuestAddressRange::new(
+            GuestAddress::new(HW_KEYINPUT_REGISTER_ADDRESS),
+            std::mem::size_of::<u16>(),
+        )?;
+        if requested.overlaps(keyinput_range) {
+            if !keyinput_range.contains(requested) {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let snapshot = self
+                .input_device
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .snapshot();
+            let bytes = snapshot.keyinput.to_le_bytes();
+            let offset = (guest_address.get() - HW_KEYINPUT_REGISTER_ADDRESS) as usize;
+            destination.copy_from_slice(&bytes[offset..offset + destination.len()]);
+            return Ok(true);
+        }
+
+        let input_buffer = GuestAddressRange::new(
+            GuestAddress::new(HW_BUTTON_XY_BUFFER_ADDRESS),
+            6,
+        )?;
+        if requested.overlaps(input_buffer) {
+            if !input_buffer.contains(requested) {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let snapshot = self
+                .input_device
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .snapshot();
+            let image = snapshot.shared_buffer_bytes();
+            let offset = (guest_address.get() - HW_BUTTON_XY_BUFFER_ADDRESS) as usize;
+            destination.copy_from_slice(&image[offset..offset + destination.len()]);
+            return Ok(true);
+        }
         let system_work = GuestAddressRange::new(
             GuestAddress::new(HW_MAIN_MEM_SYSTEM_ADDRESS),
             OS_SYSTEM_WORK_SIZE,
@@ -1592,6 +1677,20 @@ impl GuestMemorySession {
         source: &[u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
+
+        let keyinput_range = GuestAddressRange::new(
+            GuestAddress::new(HW_KEYINPUT_REGISTER_ADDRESS),
+            std::mem::size_of::<u16>(),
+        )?;
+        if requested.overlaps(keyinput_range) {
+            if !keyinput_range.contains(requested) {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
         let system_work = GuestAddressRange::new(
             GuestAddress::new(HW_MAIN_MEM_SYSTEM_ADDRESS),
             OS_SYSTEM_WORK_SIZE,
@@ -2990,4 +3089,94 @@ mod tests {
             Err(GuestMemoryError::UnmappedRange { .. })
         ));
     }
+    #[test]
+    fn session_publishes_input_registers_and_buffers_per_session() {
+        use arkeon_ds_services::{
+            DS_KEY_A, DS_KEY_DEBUG, DS_KEY_X, HW_BUTTON_XY_BUFFER_ADDRESS,
+            HW_KEYINPUT_REGISTER_ADDRESS, HW_TOUCHPANEL_BUFFER_ADDRESS, DsInputState,
+            DsTouchPoint,
+        };
+
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        session
+            .set_input_state(DsInputState {
+                buttons: DS_KEY_A | DS_KEY_X | DS_KEY_DEBUG,
+                touch: Some(DsTouchPoint::new(32, 32).unwrap()),
+                lid_closed: false,
+            })
+            .unwrap();
+
+        assert_eq!(session.input_snapshot().keyinput, 0x03FF);
+        let snapshot = session.publish_input_frame();
+        assert_eq!(snapshot.frame_number, 0);
+        assert_eq!(snapshot.keyinput, 0x03FE);
+        assert_eq!(snapshot.button_xy, 0x0800);
+        assert_eq!(snapshot.touch_sample, 0x0132_9287);
+
+        let mut keyinput = [0_u8; 2];
+        session
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(HW_KEYINPUT_REGISTER_ADDRESS),
+                &mut keyinput,
+            )
+            .unwrap();
+        assert_eq!(u16::from_le_bytes(keyinput), 0x03FE);
+
+        let mut xy = [0_u8; 2];
+        session
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(HW_BUTTON_XY_BUFFER_ADDRESS),
+                &mut xy,
+            )
+            .unwrap();
+        assert_eq!(u16::from_le_bytes(xy), 0x0800);
+
+        let mut touch = [0_u8; 4];
+        session
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(HW_TOUCHPANEL_BUFFER_ADDRESS),
+                &mut touch,
+            )
+            .unwrap();
+        assert_eq!(u32::from_le_bytes(touch), 0x0132_9287);
+
+        let untouched_session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        assert_eq!(untouched_session.input_snapshot().keyinput, 0x03FF);
+        assert_eq!(untouched_session.input_snapshot().button_xy, 0x2C00);
+        assert_eq!(untouched_session.input_snapshot().touch_sample, 0);
+    }
+
+    #[test]
+    fn session_input_lid_close_suppresses_touch_and_appears_in_xy_buffer() {
+        use arkeon_ds_services::{
+            DsInputState, DsTouchPoint, HW_BUTTON_XY_BUFFER_ADDRESS,
+        };
+
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        session
+            .set_input_state(DsInputState {
+                buttons: 0,
+                touch: Some(DsTouchPoint::new(100, 70).unwrap()),
+                lid_closed: true,
+            })
+            .unwrap();
+        let snapshot = session.publish_input_frame();
+
+        assert_eq!(snapshot.button_xy, 0xAC00);
+        assert_eq!(snapshot.touch_sample, 0);
+
+        let mut xy = [0_u8; 2];
+        session
+            .read(
+                GuestMemoryDomain::Arm7,
+                GuestAddress::new(HW_BUTTON_XY_BUFFER_ADDRESS),
+                &mut xy,
+            )
+            .unwrap();
+        assert_eq!(u16::from_le_bytes(xy), 0xAC00);
+    }
+
 }
