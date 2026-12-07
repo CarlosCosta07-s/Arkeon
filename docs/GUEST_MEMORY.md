@@ -68,6 +68,6 @@ A implementação do backing físico VRAM utiliza armazenamento host alinhado a 
 
 ### Verificação e limites restantes
 
-A fixture sintética C em `crates/ffi-probe/src/ds_address_abi_probe.c` chama o símbolo exportado e escreve em RAM, palette, OAM e VRAM LCDC. Os testes verificam que os bytes aparecem no backing/snapshot da própria sessão, recusam intervalos sem mapeamento ou não contíguos e recusam o acesso gráfico pelo domínio ARM7.
+A fixture sintética C em `crates/ffi-probe/src/ds_address_abi_probe.c` chama o símbolo exportado e escreve em RAM, palette, OAM e VRAM pelas janelas Main BG e LCDC, incluindo remapeamento VRAMCNT que preserva o mesmo backing físico. Os testes verificam que os bytes aparecem no backing/snapshot da própria sessão, recusam intervalos sem mapeamento ou não contíguos e recusam o acesso gráfico pelo domínio ARM7.
 
 **Isto ainda não significa que o código original de Platinum use a ponte.** O shim declara a ABI, mas os casts de ponteiro das unidades upstream não foram reescritos de forma sistemática, `src/system.c` e `src/main.c` ainda não são compilados/ligados como unidades nativas completas, e MMIO/GX/MI precisam continuar sendo implementados como serviços reais. Um ponteiro não pode ser armazenado por um callback/serviço assíncrono nem usado depois que seu guarda deixa de estar ativo. A integração de sessão persistente precisa manter esse contrato durante o código C nativo e sincronizar a captura do renderer nos limites seguros de frame.
