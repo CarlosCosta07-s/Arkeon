@@ -334,10 +334,9 @@ impl SaveDataFileSession {
             .global_counter
             .ok_or(SaveDataFileSessionError::MissingSaveCounter)?;
 
-        let map = build_upstream_save_data_page_map()
-            .map_err(SaveDataFileSessionError::PageMap)?;
-        let save_table = upstream_save_table_entries()
-            .map_err(SaveDataFileSessionError::SaveTableMetadata)?;
+        let map = build_upstream_save_data_page_map().map_err(SaveDataFileSessionError::PageMap)?;
+        let save_table =
+            upstream_save_table_entries().map_err(SaveDataFileSessionError::SaveTableMetadata)?;
         let misc_entry = save_table
             .iter()
             .find(|entry| entry.size_function == "MiscSaveBlock_SaveSize")
@@ -358,9 +357,7 @@ impl SaveDataFileSession {
                     misc_save_page,
                 )
                 .map_err(SaveDataFileSessionError::ExtraSave)?;
-                if current.report.result != SaveExtraLoadResult::Ok
-                    || current.payload.is_none()
-                {
+                if current.report.result != SaveExtraLoadResult::Ok || current.payload.is_none() {
                     return Err(SaveDataFileSessionError::ExtraSaveNotHealthy(
                         current.report.result,
                     ));
@@ -406,9 +403,7 @@ impl SaveDataFileSession {
             || candidate_extra.report.selected_copy != Some(staged_extra.target_copy)
             || candidate_extra.report.key_state != staged_extra.key_state
         {
-            return Err(SaveDataFileSessionError::ExtraSaveCandidateMismatch {
-                extra_save_id,
-            });
+            return Err(SaveDataFileSessionError::ExtraSaveCandidateMismatch { extra_save_id });
         }
 
         self.persist_validated_image(staged_normal_block.image)
@@ -450,14 +445,12 @@ fn decode_save_image(raw_image: &[u8]) -> Result<ReconstructedSaveData, SaveData
 #[cfg(test)]
 mod tests {
     use super::{SaveDataFileSession, SaveDataFileSessionError};
-    use arkeon_pokeplatinum::save_data_file::{
-        load_save_image, stage_save_data_block_image,
-    };
+    use arkeon_pokeplatinum::save_data_file::{load_save_image, stage_save_data_block_image};
     use arkeon_pokeplatinum::{
-        ExtraSaveMirrorKeyState, MiscSaveExtraKeyView, PlayerSaveView, SaveCheckFooter,
-        SaveCopyId, SaveDataLoadResult, SaveExtraLoadResult, build_upstream_save_data_page_map,
-        crc16_ccitt, load_upstream_extra_save_image, load_upstream_extra_save_mirror_image,
-        save_data_layout, upstream_extra_save_table_entries, upstream_save_table_entries,
+        ExtraSaveMirrorKeyState, MiscSaveExtraKeyView, PlayerSaveView, SaveCheckFooter, SaveCopyId,
+        SaveDataLoadResult, SaveExtraLoadResult, build_upstream_save_data_page_map, crc16_ccitt,
+        load_upstream_extra_save_image, load_upstream_extra_save_mirror_image, save_data_layout,
+        upstream_extra_save_table_entries, upstream_save_table_entries,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -609,7 +602,10 @@ mod tests {
         assert!(entry.raw_size >= 4);
 
         for (region_start, key) in [
-            (save_data_layout().constants.primary_sector_start, current_key),
+            (
+                save_data_layout().constants.primary_sector_start,
+                current_key,
+            ),
             (save_data_layout().constants.backup_sector_start, old_key),
         ] {
             let mut payload = vec![0x3C; entry.raw_size as usize];
@@ -653,13 +649,8 @@ mod tests {
                     .expect("configurar chaves iniciais");
             })
             .expect("página MiscSaveBlock presente");
-        let staged = stage_save_data_block_image(
-            image,
-            &map,
-            &reconstructed,
-            misc_page.block_id,
-        )
-        .expect("persistir fixture de MiscSaveBlock");
+        let staged = stage_save_data_block_image(image, &map, &reconstructed, misc_page.block_id)
+            .expect("persistir fixture de MiscSaveBlock");
         *image = staged.image;
     }
 
@@ -909,7 +900,11 @@ mod tests {
             "o staging só deve substituir os quatro bytes da chave"
         );
         assert_eq!(
-            u32::from_le_bytes(saved_payload[..4].try_into().expect("chave de quatro bytes")),
+            u32::from_le_bytes(
+                saved_payload[..4]
+                    .try_into()
+                    .expect("chave de quatro bytes")
+            ),
             loaded.report.key_state.current_key
         );
         assert_eq!(coins_from_session(&session), 777);
