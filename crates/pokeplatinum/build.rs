@@ -92,8 +92,9 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos não dependem de estado global ou serviço Nitro.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 8] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 9] = [
     "Party_Init",
+    "Bag_Init",
     "VarsFlags_Init",
     "PalPad_Init",
     "RegulationBattles_Init",
@@ -1670,15 +1671,29 @@ fn write_upstream_save_table_size_probe(
                 "static u16 LCRNG_NextFrom(u32 *seed)",
             )?);
             generated_unit.push_str("\n\n");
-            generated_unit.push_str(&extract_c_function(
+            let mut encode_data = extract_c_function(
                 &math_source,
                 "void EncodeData(void *data, u32 size, u32 seed)",
-            )?);
+            )?;
+            replace_upstream_once(
+                &mut encode_data,
+                "void EncodeData(",
+                "static void Arkeon_PokemonInit_EncodeData(",
+                "símbolo local EncodeData de Party_Init",
+            )?;
+            generated_unit.push_str(&encode_data);
             generated_unit.push_str("\n\n");
-            generated_unit.push_str(&extract_c_function(
+            let mut encrypt_data = extract_c_function(
                 &pokemon_source,
                 "static void Pokemon_EncryptData(void *data, u32 bytes, u32 seed)",
-            )?);
+            )?;
+            replace_upstream_once(
+                &mut encrypt_data,
+                "EncodeData(data, bytes, seed);",
+                "Arkeon_PokemonInit_EncodeData(data, bytes, seed);",
+                "dependência EncodeData de Pokemon_Init",
+            )?;
+            generated_unit.push_str(&encrypt_data);
             generated_unit.push_str("\n\n");
             generated_unit.push_str(&extract_c_function(
                 &pokemon_source,
