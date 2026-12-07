@@ -144,6 +144,12 @@ impl<'a> SwavPcmVoice<'a> {
         self.source_phase
     }
 
+    /// Indica se a amostra de origem faz loop contínuo.
+    #[must_use]
+    pub const fn is_looping(&self) -> bool {
+        self.looping
+    }
+
     /// Indica o término de uma voz one-shot ou de uma amostra vazia.
     #[must_use]
     pub const fn is_finished(&self) -> bool {
