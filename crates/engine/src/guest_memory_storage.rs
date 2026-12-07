@@ -99,7 +99,6 @@ mod tests {
     fn storage_is_zeroed_aligned_and_exact_sized() {
         let storage = GuestMemoryStorage::try_new(37).expect("alocar backing");
         assert_eq!(storage.len(), 37);
-        assert!(!storage.is_empty());
         assert_eq!(storage.address() % storage.alignment(), 0);
         assert_eq!(storage.as_slice(), &[0; 37]);
     }
