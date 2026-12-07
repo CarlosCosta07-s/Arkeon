@@ -12,3 +12,6 @@ zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Threading"] }
