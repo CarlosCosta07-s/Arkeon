@@ -113,6 +113,224 @@ pub struct WindowPointer {
     pub pressed: bool,
 }
 
+/// Máximo de regiões de controle exibidas ao mesmo tempo.
+pub const TOUCH_CONTROL_MAX_REGIONS: usize = 12;
+/// Máximo de dedos rastreados simultaneamente.
+pub const TOUCH_CONTROL_MAX_FINGERS: usize = 10;
+/// Mínimo de ciclos de pump para preservar um toque rápido.
+pub const TOUCH_TAP_MIN_PUMPS: u64 = 4;
+
+/// Retângulo de uma região de controle, em pixels de saída.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TouchControlRect {
+    /// Origem horizontal.
+    pub x: i32,
+    /// Origem vertical.
+    pub y: i32,
+    /// Largura positiva.
+    pub width: i32,
+    /// Altura positiva.
+    pub height: i32,
+}
+
+/// Tipo de região de controle na tela sensível ao toque.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchControlKind {
+    /// Direcional analógico virtual de oito direções.
+    Dpad,
+    /// Botão DS individual.
+    Button(u16),
+}
+
+/// Região de um controle virtual, compartilhada com a camada visual.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TouchControlRegion {
+    /// Área interativa em pixels de saída.
+    pub rect: TouchControlRect,
+    /// Tipo de controle.
+    pub kind: TouchControlKind,
+}
+
+/// Erros de configuração do controle virtual multitoque.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchControlError {
+    /// Retângulo sem área positiva.
+    InvalidRect,
+    /// Botão não é um dos doze controles de jogo.
+    InvalidButton(u16),
+    /// Quantidade de regiões acima do limite.
+    TooManyRegions(usize),
+}
+
+impl std::fmt::Display for TouchControlError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidRect => formatter.write_str("retângulo de controle inválido"),
+            Self::InvalidButton(button) => write!(formatter, "botão virtual inválido: {button:#06x}"),
+            Self::TooManyRegions(count) => write!(formatter, "{count} regiões excedem o limite de controles"),
+        }
+    }
+}
+
+impl std::error::Error for TouchControlError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ActiveTouchFinger {
+    id: u64,
+    control: usize,
+    down_at_pump: u64,
+    released_at_pump: Option<u64>,
+    buttons: u16,
+}
+
+/// Rastreia dedos sobre um layout de controles virtuais, sem SDL.
+#[derive(Debug, Clone, Default)]
+pub struct TouchControlMapper {
+    controls: Vec<TouchControlRegion>,
+    fingers: Vec<ActiveTouchFinger>,
+    pump_number: u64,
+}
+
+impl TouchControlMapper {
+    /// Substitui as regiões; qualquer dedo ativo é liberado quando o layout muda.
+    pub fn set_controls(&mut self, controls: &[TouchControlRegion]) -> Result<(), TouchControlError> {
+        if controls.len() > TOUCH_CONTROL_MAX_REGIONS {
+            return Err(TouchControlError::TooManyRegions(controls.len()));
+        }
+        for control in controls {
+            if control.rect.width <= 0 || control.rect.height <= 0 {
+                return Err(TouchControlError::InvalidRect);
+            }
+            if let TouchControlKind::Button(button) = control.kind
+                && (button == 0 || button & !0x0FFF != 0 || button.count_ones() != 1)
+            {
+                return Err(TouchControlError::InvalidButton(button));
+            }
+        }
+        self.controls = controls.to_vec();
+        self.fingers.clear();
+        Ok(())
+    }
+
+    /// Inicia um dedo; retorna true quando ele pertence a um controle virtual.
+    pub fn finger_down(&mut self, id: u64, x: i32, y: i32) -> bool {
+        if let Some(existing) = self.fingers.iter().position(|finger| finger.id == id) {
+            self.fingers.remove(existing);
+        }
+        let Some(control) = self.control_at(x, y) else {
+            return false;
+        };
+        if self.fingers.len() >= TOUCH_CONTROL_MAX_FINGERS {
+            return false;
+        }
+        let buttons = self.buttons_at(control, x, y);
+        self.fingers.push(ActiveTouchFinger {
+            id,
+            control,
+            down_at_pump: self.pump_number,
+            released_at_pump: None,
+            buttons,
+        });
+        true
+    }
+
+    /// Atualiza a posição de um dedo já capturado.
+    pub fn finger_move(&mut self, id: u64, x: i32, y: i32) -> bool {
+        let Some(index) = self.fingers.iter().position(|finger| finger.id == id) else {
+            return false;
+        };
+        if self.fingers[index].released_at_pump.is_some() {
+            return false;
+        }
+        let control = self.fingers[index].control;
+        self.fingers[index].buttons = self.buttons_at(control, x, y);
+        true
+    }
+
+    /// Solta o dedo; um toque rápido permanece ativo até completar quatro pumps.
+    pub fn finger_up(&mut self, id: u64) -> bool {
+        let Some(index) = self.fingers.iter().position(|finger| finger.id == id) else {
+            return false;
+        };
+        let down_at = self.fingers[index].down_at_pump;
+        if self.pump_number.saturating_sub(down_at) >= TOUCH_TAP_MIN_PUMPS {
+            self.fingers.remove(index);
+        } else {
+            self.fingers[index].released_at_pump = Some(self.pump_number);
+        }
+        true
+    }
+
+    /// Avança o ciclo de eventos e encerra retenções de toque rápido vencidas.
+    pub fn advance_pump(&mut self) {
+        self.pump_number = self.pump_number.saturating_add(1);
+        self.fingers.retain(|finger| {
+            finger.released_at_pump.is_none()
+                || self.pump_number.saturating_sub(finger.down_at_pump) < TOUCH_TAP_MIN_PUMPS
+        });
+    }
+
+    /// Botões atualmente mantidos por todos os dedos.
+    #[must_use]
+    pub fn buttons(&self) -> u16 {
+        self.fingers.iter().fold(0, |mask, finger| mask | finger.buttons)
+    }
+
+    /// Informa se uma região deve ser desenhada como pressionada.
+    #[must_use]
+    pub fn is_control_pressed(&self, control: usize) -> bool {
+        self.fingers.iter().any(|finger| finger.control == control)
+    }
+
+    fn control_at(&self, x: i32, y: i32) -> Option<usize> {
+        let mut best: Option<(usize, i64)> = None;
+        for (index, control) in self.controls.iter().enumerate() {
+            let rect = control.rect;
+            if x < rect.x || y < rect.y || x >= rect.x.saturating_add(rect.width)
+                || y >= rect.y.saturating_add(rect.height)
+            {
+                continue;
+            }
+            let dx = i64::from(x) - i64::from(rect.x + rect.width / 2);
+            let dy = i64::from(y) - i64::from(rect.y + rect.height / 2);
+            let distance = dx * dx + dy * dy;
+            if best.is_none_or(|(_, current)| distance < current) {
+                best = Some((index, distance));
+            }
+        }
+        best.map(|(index, _)| index)
+    }
+
+    fn buttons_at(&self, original_control: usize, x: i32, y: i32) -> u16 {
+        match self.controls.get(original_control).map(|control| control.kind) {
+            Some(TouchControlKind::Dpad) => {
+                let rect = self.controls[original_control].rect;
+                let dx = x - (rect.x + rect.width / 2);
+                let dy = y - (rect.y + rect.height / 2);
+                let dead = rect.width / 12;
+                let ax = dx.abs();
+                let ay = dy.abs();
+                let mut buttons = 0;
+                if ax > dead && i64::from(ax) * 1000 > i64::from(ay) * 577 {
+                    buttons |= if dx < 0 { DS_KEY_LEFT } else { DS_KEY_RIGHT };
+                }
+                if ay > dead && i64::from(ay) * 1000 > i64::from(ax) * 577 {
+                    buttons |= if dy < 0 { DS_KEY_UP } else { DS_KEY_DOWN };
+                }
+                buttons
+            }
+            Some(TouchControlKind::Button(_)) => self
+                .control_at(x, y)
+                .and_then(|index| match self.controls[index].kind {
+                    TouchControlKind::Button(button) => Some(button),
+                    TouchControlKind::Dpad => None,
+                })
+                .unwrap_or(0),
+            None => 0,
+        }
+    }
+}
+
 /// Dados amostrados pelo backend em um ciclo de eventos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PlatformInputFrame<'a> {
@@ -141,6 +359,7 @@ pub struct PlatformInputMapper {
     key_bindings: Vec<(u32, u16)>,
     pad_owns_until_ms: u64,
     pad_has_owned: bool,
+    touch_controls: TouchControlMapper,
 }
 
 impl Default for PlatformInputMapper {
@@ -172,6 +391,7 @@ impl PlatformInputMapper {
             ],
             pad_owns_until_ms: 0,
             pad_has_owned: false,
+            touch_controls: TouchControlMapper::default(),
         }
     }
 
@@ -191,6 +411,34 @@ impl PlatformInputMapper {
         }
         self.key_bindings = bindings.to_vec();
         Ok(())
+    }
+
+    /// Configura o controle virtual multitoque.
+    pub fn set_touch_controls(
+        &mut self,
+        controls: &[TouchControlRegion],
+    ) -> Result<(), TouchControlError> {
+        self.touch_controls.set_controls(controls)
+    }
+
+    /// Registra início de um dedo sobre o controle virtual.
+    pub fn touch_finger_down(&mut self, id: u64, x: i32, y: i32) -> bool {
+        self.touch_controls.finger_down(id, x, y)
+    }
+
+    /// Atualiza um dedo capturado pelo controle virtual.
+    pub fn touch_finger_move(&mut self, id: u64, x: i32, y: i32) -> bool {
+        self.touch_controls.finger_move(id, x, y)
+    }
+
+    /// Registra o levantamento de um dedo.
+    pub fn touch_finger_up(&mut self, id: u64) -> bool {
+        self.touch_controls.finger_up(id)
+    }
+
+    /// Avança o pump de eventos para expirar taps curtos.
+    pub fn advance_touch_pump(&mut self) {
+        self.touch_controls.advance_pump();
     }
 
     /// Mapeia um snapshot host para controles DS e aplica prioridade pad/teclado.
@@ -214,7 +462,7 @@ impl PlatformInputMapper {
         if !pad_owns {
             self.pad_has_owned = false;
         }
-        let buttons = if pad_owns { pad } else { keyboard };
+        let buttons = (if pad_owns { pad } else { keyboard }) | self.touch_controls.buttons();
 
         let touch = frame.pointer.and_then(|pointer| {
             if !pointer.pressed {
@@ -453,6 +701,40 @@ mod tests {
             &viewport,
         );
         assert_eq!(outside.ds.touch, None);
+    }
+
+    #[test]
+    fn virtual_touch_controls_support_multitouch_and_keep_quick_taps_visible() {
+        use super::{
+            TouchControlKind, TouchControlMapper, TouchControlRect, TouchControlRegion,
+            TOUCH_TAP_MIN_PUMPS,
+        };
+        let mut touch = TouchControlMapper::default();
+        touch.set_controls(&[
+            TouchControlRegion {
+                rect: TouchControlRect { x: 0, y: 0, width: 120, height: 120 },
+                kind: TouchControlKind::Dpad,
+            },
+            TouchControlRegion {
+                rect: TouchControlRect { x: 180, y: 20, width: 60, height: 60 },
+                kind: TouchControlKind::Button(DS_KEY_A),
+            },
+        ]).unwrap();
+
+        assert!(touch.finger_down(1, 90, 60));
+        assert!(touch.finger_down(2, 210, 50));
+        assert_eq!(touch.buttons(), DS_KEY_RIGHT | DS_KEY_A);
+        assert!(touch.is_control_pressed(0));
+        assert!(touch.is_control_pressed(1));
+
+        assert!(touch.finger_up(2));
+        assert_eq!(touch.buttons(), DS_KEY_RIGHT | DS_KEY_A);
+        for _ in 0..TOUCH_TAP_MIN_PUMPS {
+            touch.advance_pump();
+        }
+        assert_eq!(touch.buttons(), DS_KEY_RIGHT);
+        assert!(touch.finger_move(1, 10, 60));
+        assert_eq!(touch.buttons(), DS_KEY_LEFT);
     }
 
     #[test]
