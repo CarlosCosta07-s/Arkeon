@@ -19,6 +19,8 @@ use winit::window::Window;
 pub enum PresentStatus {
     /// O canvas foi copiado para a textura e apresentado.
     Presented,
+    /// O tamanho solicitado já corresponde à configuração ativa.
+    Unchanged,
     /// O frame foi apresentado, mas a superfície pediu reconfiguração.
     PresentedSuboptimal,
     /// A superfície estava desatualizada e foi reconfigurada; tente no próximo frame.
@@ -297,7 +299,7 @@ impl WgpuPresenter {
             return PresentStatus::SkippedMinimized;
         }
         if self.config.width == width && self.config.height == height {
-            return PresentStatus::Presented;
+            return PresentStatus::Unchanged;
         }
 
         self.config.width = width;
@@ -661,6 +663,7 @@ mod tests {
     #[test]
     fn statuses_distinguish_surface_lifecycle_and_skipped_frames() {
         assert_ne!(PresentStatus::Presented, PresentStatus::Reconfigured);
+        assert_ne!(PresentStatus::Unchanged, PresentStatus::Presented);
         assert_ne!(
             PresentStatus::SkippedTimeout,
             PresentStatus::SkippedOccluded
