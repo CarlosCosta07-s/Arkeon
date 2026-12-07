@@ -30,3 +30,8 @@ Antes de executar o checker ou código que acesse DTCM, o loader ainda precisa c
 ## Diagnóstico do mapeamento DTCM
 
 O comando `--prepare-main-arena` cria agora uma sessão guest de diagnóstico limitada a 16 KiB, instala o backing DTCM preparado em `0x027E0000` e lê as extremidades do intervalo pelo caminho público de acesso guest. A sessão é temporária e pertence somente ao diagnóstico; o runtime ainda precisará instalar a mesma região na sessão persistente do jogo antes de executar OS_Init.
+
+
+## Pré-condição para OS_Init
+
+`initialize_platinum_os_init_foundation` agora lê a janela DTCM ARM9 completa de 16 KiB antes de tocar na Main Arena ou em PXI. A ausência de qualquer parte do mapeamento retorna `DtcMemoryNotMapped`, preservando a ordem segura: carregar o DTCM com os dados autoload/BSS da imagem antes de iniciar as rotinas OS que usam as stacks.

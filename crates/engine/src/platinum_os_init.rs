@@ -13,12 +13,16 @@ use arkeon_ds_services::os_arena_ffi::{
 };
 use arkeon_ds_services::{OsInitLockPairError, OsInitLockPairReport};
 
-use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
+use crate::guest_memory::{
+    GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
+};
 use crate::os_irq_ffi::{OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_InitIrqTable};
 
 /// Falhas ao compor a arena Main e o handshake de locks da sessão Platinum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatinumOsInitFoundationError {
+    /// O loader ainda não configurou o backing DTCM ARM9 de Platinum.
+    DtcMemoryNotMapped(GuestMemoryError),
     /// O loader ainda não configurou o backing da Main Arena de Platinum.
     MainArenaNotConfigured,
     /// OS_InitArena não confirmou sua inicialização no backing configurado.
@@ -36,6 +40,9 @@ pub enum PlatinumOsInitFoundationError {
 impl Display for PlatinumOsInitFoundationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::DtcMemoryNotMapped(error) => {
+                write!(formatter, "DTCM ARM9 precisa ser instalado antes de OS_Init: {error}")
+            }
             Self::MainArenaNotConfigured => {
                 formatter.write_str("Main Arena Platinum ainda não foi configurada")
             }
@@ -59,6 +66,7 @@ impl Display for PlatinumOsInitFoundationError {
 impl Error for PlatinumOsInitFoundationError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
+            Self::DtcMemoryNotMapped(error) => Some(error),
             Self::LockPair(error) => Some(error),
             Self::MainArenaNotConfigured
             | Self::ArenaInitializationRejected
@@ -101,6 +109,18 @@ pub fn initialize_platinum_os_init_foundation(
     session: &mut GuestMemorySession,
     lock_step_limit: u32,
 ) -> Result<PlatinumOsInitFoundationReport, PlatinumOsInitFoundationError> {
+    // O SDK acessa as stacks de sistema/IRQ dentro do DTCM. Rejeite a
+    // inicialização antes de alterar qualquer estado host caso o loader
+    // ainda não tenha instalado a janela ARM9 completa.
+    let mut dtcm_probe = [0_u8; arkeon_cartridge::PLATINUM_SDK_TS_DTCM_SIZE as usize];
+    session
+        .read(
+            GuestMemoryDomain::Arm9,
+            GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_DTCM_BASE),
+            &mut dtcm_probe,
+        )
+        .map_err(PlatinumOsInitFoundationError::DtcMemoryNotMapped)?;
+
     if Arkeon_HostArenaIsConfigured(0) != 1 {
         return Err(PlatinumOsInitFoundationError::MainArenaNotConfigured);
     }
@@ -145,4 +165,22 @@ pub fn initialize_platinum_os_init_foundation(
         pxi_irq_handler_preserved,
         lock_pair,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        PlatinumOsInitFoundationError, initialize_platinum_os_init_foundation,
+    };
+    use crate::guest_memory::GuestMemorySession;
+
+    #[test]
+    fn os_init_prefix_rejects_session_without_the_full_dtcm_mapping() {
+        let mut session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+
+        assert!(matches!(
+            initialize_platinum_os_init_foundation(&mut session, 512),
+            Err(PlatinumOsInitFoundationError::DtcMemoryNotMapped(_))
+        ));
+    }
 }

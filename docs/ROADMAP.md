@@ -420,3 +420,12 @@ A medição de bootstrap agora reconstrói Main Arena e DTCM a partir da mesma e
 - [x] Validar leituras guest nas duas extremidades da janela DTCM.
 - [ ] Reutilizar a sessão persistente do runtime no fluxo de lançamento real, em vez da sessão temporária de diagnóstico.
 - [ ] Executar stack checker IRQ depois de a instalação estar integrada ao boot persistente.
+
+
+### Subetapa 1.16 — Pré-condição DTCM para o prefixo OS_Init (07/12/2026)
+
+- [x] Bloquear o prefixo host se a janela DTCM ARM9 completa não estiver mapeada.
+- [x] Adicionar teste que confirma rejeição sem DTCM antes de inicializar estado global de OS.
+- [x] Adicionar `--prepare-os-init` para instalar DTCM e executar o prefixo host atual em uma sessão de diagnóstico.
+- [ ] Ligar a mesma ordem ao runner persistente do jogo e manter a sessão viva para os frames/callbacks.
+- [ ] Executar as etapas seguintes de OS_Init conforme o SDK, sem declarar NitroMain ativo antes da execução real.

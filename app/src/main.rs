@@ -19,7 +19,10 @@ use arkeon_cartridge::{
 };
 use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
-use arkeon_engine::{EngineLifecycle, EnginePhase, prepare_platinum_main_arena};
+use arkeon_engine::{
+    EngineLifecycle, EnginePhase, initialize_platinum_os_init_foundation,
+    prepare_platinum_main_arena,
+};
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
 
@@ -27,6 +30,7 @@ const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
 enum DiagnosticAction {
     Summary,
     PrepareMainArena,
+    PrepareOsInit,
     ListFiles,
     ExtractData(PathBuf),
     InspectNarc(String),
@@ -79,6 +83,13 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
             return Err("--prepare-main-arena não aceita argumentos adicionais.".to_owned());
         }
         return Ok(DiagnosticAction::PrepareMainArena);
+    }
+
+    if command.to_str() == Some("--prepare-os-init") {
+        if arguments.next().is_some() {
+            return Err("--prepare-os-init não aceita argumentos adicionais.".to_owned());
+        }
+        return Ok(DiagnosticAction::PrepareOsInit);
     }
 
     if command.to_str() == Some("--list-files") {
@@ -163,6 +174,7 @@ fn print_usage(program: &str) {
     println!("Uso:");
     println!("  {program} <arquivo.nds>");
     println!("  {program} <arquivo.nds> --prepare-main-arena");
+    println!("  {program} <arquivo.nds> --prepare-os-init");
     println!("  {program} <arquivo.nds> --list-files");
     println!("  {program} <arquivo.nds> --extract-data <cache-root>");
     println!("  {program} <arquivo.nds> --inspect-narc <caminho-interno>");
@@ -352,6 +364,39 @@ fn inspect_cartridge(
                 "Backing Main configurado e verificado: sim (ainda não inicializado por OS_InitArena)"
             );
             println!("OS_Init / InitSystem / NitroMain não foram executados.");
+        }
+        DiagnosticAction::PrepareOsInit => {
+            let preparation =
+                prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
+            let mut guest_session = GuestMemorySession::new(
+                PLATINUM_SDK_TS_DTCM_SIZE as usize,
+                PLATINUM_SDK_TS_DTCM_SIZE as usize,
+            );
+            let dtcm_region = preparation.install_dtcm(&mut guest_session)?;
+            let report = initialize_platinum_os_init_foundation(&mut guest_session, 512)?;
+
+            println!();
+            println!("Prefixo host de OS_Init validado para Platinum.");
+            println!(
+                "DTCM ARM9 instalado: {:#010X}..{:#010X}, região {}",
+                PLATINUM_SDK_TS_DTCM_BASE,
+                PLATINUM_SDK_TS_DTCM_END,
+                dtcm_region.get()
+            );
+            println!("OS_InitArena executado nesta chamada: {}", report.arena_initialized_by_call);
+            println!("PXI_Init + handshake IPCSYNC: {}", report.pxi_initialized);
+            println!("OS_InitLock concluído: {}", report.lock_pair.complete);
+            println!("OS_InitArenaEx: {}", report.arena_ex_initialized);
+            println!("OS_InitIrqTable: {}", report.irq_table_initialized);
+            println!("Handler PXI IRQ18 preservado: {}", report.pxi_irq_handler_preserved);
+            println!(
+                "Limite Main Arena: {:#010X}..{:#010X}",
+                preparation.layout().linker_low(),
+                preparation.layout().arena_high()
+            );
+            println!(
+                "OS_Init original, InitSystem e NitroMain não foram executados."
+            );
         }
         DiagnosticAction::ListFiles => {
             println!();
