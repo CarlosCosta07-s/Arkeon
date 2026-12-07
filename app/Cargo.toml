@@ -6,6 +6,15 @@ edition.workspace = true
 [dependencies]
 arkeon-cartridge = { path = "../crates/nds-format" }
 arkeon-engine = { path = "../crates/engine" }
+arkeon-platform-host = { path = "../crates/platform-host" }
+
+[features]
+window-host = []
+
+[[bin]]
+name = "arkeon-window-host"
+path = "src/bin/window_host.rs"
+required-features = ["window-host"]
 
 [lints]
 workspace = true
