@@ -376,3 +376,14 @@ A sequência foi conferida no `libraries/os/src/os_init.c` do NitroSDK fixado. A
 - [ ] Ligar `OS_Init`/`InitSystem`/`NitroMain` ao executável nativo de Platinum e comprovar boot visual reproduzível.
 
 O helper continua sendo um prefixo host verificável, não uma implementação completa de `OS_Init` nem um boot jogável.
+
+
+### Subetapa 1.10 — Preservar o handler PXI durante OS_InitIrqTable (07/12/2026)
+
+Contrato conferido em `libraries/os/src/os_interrupt.c` e `os_irqTable.c` do NitroSDK fixado (`eaae40f199c0a8827947afbc33227b6ba2f9d45c`): no ARM9, `OS_InitIrqTable` prepara a fila de espera por IRQ e não limpa `OS_IRQTable`.
+
+- [x] Corrigir o shim host para preservar handlers registrados antes de `OS_InitIrqTable`.
+- [x] Preservar solicitações IF, máscara IE/IME e contador VBlank do ARM9 nessa função.
+- [x] Adicionar regressão C/Rust/Rust para garantir que o handler IRQ18 instalado por PXI sobreviva à inicialização da tabela.
+- [ ] Ligar o restante da sequência OS_Init após OS_InitLock, começando por `OS_InitArenaEx` e a fila de espera IRQ associada ao scheduler.
+- [ ] Manter o binding PXI da sessão durante a execução prolongada do código original e durante o dispatcher de IRQ.

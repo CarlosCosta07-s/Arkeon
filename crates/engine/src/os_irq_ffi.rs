@@ -425,16 +425,25 @@ pub fn arm7_peer_service_error_count() -> u64 {
     ARM7_PEER_SERVICE_ERRORS.load(Ordering::Acquire)
 }
 
-/// Initializes the host IRQ handler table and resets the VBlank counter.
+/// Initializes the host IRQ wait infrastructure without replacing handlers.
 ///
-/// The table uses a local no-op handler as its default entry. Nitro's internal
-/// DMA/Timer service handlers and its physical IRQ dispatcher are not provided
-/// by this host compatibility layer.
+/// The ARM9 NitroSDK implementation initializes its IRQ-thread wait queue; it
+/// does not clear OS_IRQTable, IF requests, IE/IME state, or the VBlank count.
+/// The host scheduler owns the per-thread wait queue, while this module keeps a
+/// separate event latch. Initializing that latch here must preserve handlers
+/// registered earlier by PXI_Init (notably IRQ18).
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_InitIrqTable() {
+    let _ = host_irq_queue();
+}
+
+#[cfg(test)]
+fn reset_host_irq_state_for_tests() {
     lock_host_irq_functions().fill(Some(host_empty_irq_handler));
     HOST_PENDING_IRQ_REQUESTS.store(0, Ordering::Release);
+    HOST_ENABLED_IRQ_MASK.store(0, Ordering::Release);
+    HOST_IRQ_MASTER_ENABLED.store(0, Ordering::Release);
     HOST_VBLANK_COUNT.store(0, Ordering::Release);
 }
 
@@ -891,9 +900,26 @@ mod tests {
     extern "C" fn test_irq_handler() {}
 
     #[test]
+    fn os_init_irq_table_preserves_the_pxi_handler_registered_before_it() {
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        super::reset_host_irq_state_for_tests();
+
+        let pxi_handler: super::OsIrqFunction = test_irq_handler;
+        super::OS_SetIrqFunction(super::OS_IE_FIFO_RECV, Some(pxi_handler));
+        super::OS_InitIrqTable();
+
+        assert!(std::ptr::fn_addr_eq(
+            super::OS_GetIrqFunction(super::OS_IE_FIFO_RECV).unwrap(),
+            pxi_handler
+        ));
+
+        super::reset_host_irq_state_for_tests();
+    }
+
+    #[test]
     fn irq_handler_table_stores_each_selected_source_and_supports_clear() {
         let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
-        super::OS_InitIrqTable();
+        super::reset_host_irq_state_for_tests();
 
         let first = 1 << 20;
         let second = 1 << 21;
@@ -915,7 +941,7 @@ mod tests {
             super::OS_GetIrqFunction(second).unwrap(),
             expected_handler
         ));
-        super::OS_InitIrqTable();
+        super::reset_host_irq_state_for_tests();
     }
 
     extern "C" fn test_timer_irq_handler() {
@@ -930,7 +956,7 @@ mod tests {
         let previous_mask = super::OS_SetIrqMask(0);
         let previous_ime = super::OS_DisableIrq();
 
-        super::OS_InitIrqTable();
+        super::reset_host_irq_state_for_tests();
         TIMER_IRQ_CALLS.store(0, Ordering::Relaxed);
         super::OS_SetIrqFunction(TIMER3_MASK, Some(test_timer_irq_handler));
 
@@ -959,7 +985,7 @@ mod tests {
 
         super::OS_RestoreIrq(previous_ime);
         super::OS_SetIrqMask(previous_mask);
-        super::OS_InitIrqTable();
+        super::reset_host_irq_state_for_tests();
     }
 
     #[test]
@@ -970,7 +996,7 @@ mod tests {
         let previous_ime = super::OS_DisableIrq();
         let runtime = crate::GameRuntime::new();
 
-        super::OS_InitIrqTable();
+        super::reset_host_irq_state_for_tests();
         super::OS_ClearIrqCheckFlag(super::OS_IE_TIMER3);
         crate::timer3_ffi::Timer_Start();
 
@@ -998,7 +1024,7 @@ mod tests {
 
         super::OS_RestoreIrq(previous_ime);
         super::OS_SetIrqMask(previous_mask);
-        super::OS_InitIrqTable();
+        super::reset_host_irq_state_for_tests();
     }
 
     #[test]
@@ -1009,7 +1035,7 @@ mod tests {
         let previous_ime = super::OS_DisableIrq();
         let runtime = crate::GameRuntime::new();
 
-        super::OS_InitIrqTable();
+        super::reset_host_irq_state_for_tests();
         super::OS_ClearIrqCheckFlag(super::OS_IE_TIMER3);
         crate::timer3_ffi::Timer_Start();
 
@@ -1040,7 +1066,7 @@ mod tests {
         runtime.clear_irq_check_flags(timer3).unwrap();
         super::OS_RestoreIrq(previous_ime);
         super::OS_SetIrqMask(previous_mask);
-        super::OS_InitIrqTable();
+        super::reset_host_irq_state_for_tests();
     }
     #[test]
     fn game_runtime_publishes_events_to_the_c_compatibility_queue() {

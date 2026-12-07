@@ -19,7 +19,7 @@
 | `OS_EnableIrq` | `BOOL OS_EnableIrq(void)` | Habilita IME e retorna o estado anterior |
 | `OS_DisableIrq` | `BOOL OS_DisableIrq(void)` | Desabilita IME e retorna o estado anterior |
 | `OS_RestoreIrq` | `BOOL OS_RestoreIrq(BOOL enable)` | Define IME e retorna o estado anterior |
-| `OS_InitIrqTable` | `void OS_InitIrqTable(void)` | Reinicia a tabela host e o contador VBlank |
+| `OS_InitIrqTable` | `void OS_InitIrqTable(void)` | Prepara a infraestrutura host de espera por IRQ sem apagar handlers registrados, IF/IE/IME ou contador VBlank |
 | `OS_SetIrqFunction` | `void OS_SetIrqFunction(OSIrqMask intrBit, OSIrqFunction function)` | Armazena o callback para cada bit selecionado |
 | `OS_GetIrqFunction` | `OSIrqFunction OS_GetIrqFunction(OSIrqMask intr)` | Consulta o callback de uma única fonte |
 
@@ -112,3 +112,14 @@ O host idle agora pode produzir ciclos por `IdleFramePump`. A cada ciclo, o pump
 Para VBlank, `GameRuntime::signal_vblank_after_render` avança o contador, executa o commit, renderiza e só então sinaliza a fila de sessão e despacha a IRQ C. Isso preserva a ordem necessária para que a interrupção possa acordar NitroMain depois do frame visual estar pronto. O antigo `signal_vblank_with_commit` mantém o contrato host/headless já existente.
 
 **Limites:** o pump ainda não está instalado na inicialização da aplicação; a callback de plataforma precisa fornecer entrada, ARM7/IPC e renderização; não existe ainda a cadeia completa `OS_Halt`/dispatcher/handlers do boot real, nem DISPSTAT e registradores físicos. Timer 3 é consultado uma vez por ciclo idle, não é timer físico/sub-frame.
+
+
+## Ordem de OS_Init e retenção do handler PXI
+
+O contrato ARM9 foi conferido no NitroSDK fixado em `eaae40f199c0a8827947afbc33227b6ba2f9d45c`, em `libraries/os/src/os_interrupt.c`: `OS_InitIrqTable` chama `OS_InitThreadQueue(&OSi_IrqThreadQueue)`. A tabela `OS_IRQTable` é um objeto separado, inicializado estaticamente em `os_irqTable.c`. A função ARM9 não zera essa tabela, não limpa IF, não modifica IE/IME nem reinicia o contador VBlank (o reset do VBlank está condicionado a SDK_ARM7).
+
+A ordem real de `OS_Init` em `libraries/os/src/os_init.c` chama `PXI_Init` antes de `OS_InitIrqTable`. Por isso, o handler de recepção FIFO registrado por `PXI_InitFifo` precisa sobreviver a `OS_InitIrqTable`; limpá-lo no host faz a comunicação ARM9/ARM7 deixar de ser despachada pela rotina PXI.
+
+No Arkeon, o scheduler host já possui sua própria espera por thread; `HOST_IRQ_QUEUE` continua sendo apenas o latch de eventos usado pela ABI C. `OS_InitIrqTable` agora garante que essa infraestrutura de eventos exista, mas preserva o registro de handlers e o estado de interrupções. O teste `os_init_irq_table_preserves_the_pxi_handler_registered_before_it` fixa a ordem PXI → OS_InitIrqTable como regressão.
+
+As rotinas de reset global da tabela e dos registradores usadas por testes ficam limitadas a helpers `cfg(test)`; não são expostas como comportamento do símbolo Nitro.
