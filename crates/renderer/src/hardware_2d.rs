@@ -12,7 +12,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::affine_bg::AffineBgTransform;
 use crate::background_builder::{
-    BackgroundBuildError, RenderedBackground, render_affine_background, render_bitmap_background,
+    BackgroundBuildError, render_affine_background, render_bitmap_background,
     render_extended_affine_background, render_text_background,
 };
 use crate::color_effects::{
