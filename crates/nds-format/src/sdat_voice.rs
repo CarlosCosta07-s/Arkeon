@@ -126,6 +126,17 @@ impl SdatAudioVoice<'_> {
         matches!(self, Self::Square(_) | Self::Noise(_))
     }
 
+    /// Indica se a fonte permanece ativa até um key-off explícito.
+    ///
+    /// PSG é um gerador contínuo; PCM depende do flag loop do SWAV.
+    #[must_use]
+    pub const fn is_looping_source(&self) -> bool {
+        match self {
+            Self::Pcm(voice) => voice.is_looping(),
+            Self::Square(_) | Self::Noise(_) => true,
+        }
+    }
+
     /// Duração natural em frames de saída para um sample PCM one-shot.
     ///
     /// PSG e PCM com loop não têm duração natural finita para este cálculo.
