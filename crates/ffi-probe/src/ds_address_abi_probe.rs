@@ -5,12 +5,19 @@
 mod ffi {
     unsafe extern "C" {
         fn arkeon_ds_address_probe_write_u32(address: u32, value: u32) -> i32;
+        fn arkeon_gx_vram_probe_lcdc_write(address: u32, value: u32) -> i32;
     }
 
     pub(super) fn write_u32(address: u32, value: u32) -> i32 {
         // SAFETY: a fixture recebe dois escalares u32 e só acessa a região
         // validada pelo símbolo Arkeon_DsPtr durante o binding da sessão.
         unsafe { arkeon_ds_address_probe_write_u32(address, value) }
+    }
+
+    pub(super) fn set_lcdc_write_and_disable(address: u32, value: u32) -> i32 {
+        // SAFETY: a fixture chama os símbolos Nitro GX e usa o ponteiro guest
+        // enquanto o binding ARM9 da sessão permanece ativo.
+        unsafe { arkeon_gx_vram_probe_lcdc_write(address, value) }
     }
 }
 
@@ -68,28 +75,11 @@ mod tests {
             assert_eq!(ffi::write_u32(0x0600_0020, 0xB16B_00B5), 0);
         }
 
-        // InitVRAM muda a atribuição dos bancos para LCDC. A mesma alocação
-        // física deve manter os bytes já gravados pela janela Main BG.
-        session
-            .write(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(0x0400_0240),
-                &[0x80; 7],
-            )
-            .expect("mapear bancos A-G em LCDC");
-        session
-            .write(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(0x0400_0248),
-                &[0x80; 2],
-            )
-            .expect("mapear bancos H-I em LCDC");
-
         {
             let _binding = session.bind_ds_address_c_api(GuestMemoryDomain::Arm9);
             assert_eq!(ffi::write_u32(0x0500_0020, 0x1234_5678), 0);
             assert_eq!(ffi::write_u32(0x0700_0040, 0xA55A_C33C), 0);
-            assert_eq!(ffi::write_u32(0x0680_0008, 0xC0DE_2026), 0);
+            assert_eq!(ffi::set_lcdc_write_and_disable(0x0680_0008, 0xC0DE_2026), 0);
 
             // Um acesso que cruza o fim físico da palette não pode receber
             // ponteiro contíguo, ainda que o endereço pertença a um espelho.
@@ -113,6 +103,7 @@ mod tests {
             &vram.physical_bytes()[8..12],
             &0xC0DE_2026_u32.to_le_bytes()
         );
+        assert_eq!(vram.bank_controls(), [0; 9]);
         assert!(vram.generation() >= 1);
     }
 
