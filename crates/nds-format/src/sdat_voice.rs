@@ -174,10 +174,15 @@ impl SdatAudioVoice<'_> {
     /// O mixer usa esta operação para Tie, no qual a próxima nota altera a
     /// tecla/velocidade da voz corrente sem iniciar outro ataque.
     pub fn set_midi_note(&mut self, midi_note: u8) -> Result<(), SdatVoiceError> {
+        self.set_pitch_64(i32::from(midi_note) * 64)
+    }
+
+    /// Retuna a fonte em unidades de 1/64 de semitom, preservando seu estado.
+    pub fn set_pitch_64(&mut self, pitch_64: i32) -> Result<(), SdatVoiceError> {
         match self {
-            Self::Pcm(voice) => voice.set_played_note(midi_note)?,
-            Self::Square(voice) => voice.set_midi_note(i16::from(midi_note))?,
-            Self::Noise(voice) => voice.set_midi_note(i16::from(midi_note))?,
+            Self::Pcm(voice) => voice.set_pitch_64(pitch_64)?,
+            Self::Square(voice) => voice.set_pitch_64(pitch_64)?,
+            Self::Noise(voice) => voice.set_pitch_64(pitch_64)?,
         }
         Ok(())
     }
