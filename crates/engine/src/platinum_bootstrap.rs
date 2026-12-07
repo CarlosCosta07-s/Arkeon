@@ -147,8 +147,7 @@ pub fn prepare_platinum_main_arena<R: Read + Seek>(
         return Err(PlatinumMainArenaPreparationError::ArenaAlreadyInitialized);
     }
 
-    let (layout, dtcm_layout) =
-        filesystem.measure_platinum_bootstrap_memory(maximum_arm9_size)?;
+    let (layout, dtcm_layout) = filesystem.measure_platinum_bootstrap_memory(maximum_arm9_size)?;
     let bounds = PlatinumArm9MainArenaBounds::new(layout.linker_low(), layout.arena_high())?;
     let budget = bounds.validate_known_bootstrap(256)?;
 

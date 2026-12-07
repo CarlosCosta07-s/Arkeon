@@ -32,8 +32,7 @@ pub const PLATINUM_SDK_TS_DTCM_BASE: u32 = 0x027E_0000;
 /// Size of the ARM9 DTCM window from NitroSDK mmap_global.h.
 pub const PLATINUM_SDK_TS_DTCM_SIZE: u32 = 0x0000_4000;
 /// Exclusive end of the Platinum ARM9 DTCM window.
-pub const PLATINUM_SDK_TS_DTCM_END: u32 =
-    PLATINUM_SDK_TS_DTCM_BASE + PLATINUM_SDK_TS_DTCM_SIZE;
+pub const PLATINUM_SDK_TS_DTCM_END: u32 = PLATINUM_SDK_TS_DTCM_BASE + PLATINUM_SDK_TS_DTCM_SIZE;
 /// End of the IRQ stack, immediately below the ARM9 SVC stack.
 pub const PLATINUM_SDK_TS_IRQ_STACK_END: u32 = PLATINUM_SDK_TS_DTCM_BASE + 0x3F80;
 /// IRQ stack size selected by makelcf's 0x800-byte default for Platinum.
@@ -1451,9 +1450,9 @@ mod tests {
     #[test]
     fn reconstructs_platinum_dtcm_autoload_and_reserved_stack_bounds() {
         use super::{
-            PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_END,
-            PLATINUM_SDK_TS_IRQ_STACK_END, PLATINUM_SDK_TS_IRQ_STACK_START,
-            PLATINUM_SDK_TS_SYSTEM_STACK_START, PlatinumSdkTsDtcMemoryLayout,
+            PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_END, PLATINUM_SDK_TS_IRQ_STACK_END,
+            PLATINUM_SDK_TS_IRQ_STACK_START, PLATINUM_SDK_TS_SYSTEM_STACK_START,
+            PlatinumSdkTsDtcMemoryLayout,
         };
         use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
 
@@ -1473,12 +1472,18 @@ mod tests {
 
         let layout = PlatinumSdkTsDtcMemoryLayout::measure(&params, &overlays)
             .expect("payload DTCM cabe antes das stacks");
-        assert_eq!(layout.dtcm_range(), PLATINUM_SDK_TS_DTCM_BASE..PLATINUM_SDK_TS_DTCM_END);
+        assert_eq!(
+            layout.dtcm_range(),
+            PLATINUM_SDK_TS_DTCM_BASE..PLATINUM_SDK_TS_DTCM_END
+        );
         assert_eq!(
             layout.autoload_high_watermark(),
             Some(PLATINUM_SDK_TS_DTCM_BASE + 0x130)
         );
-        assert_eq!(layout.arena_low_candidate(), PLATINUM_SDK_TS_DTCM_BASE + 0x140);
+        assert_eq!(
+            layout.arena_low_candidate(),
+            PLATINUM_SDK_TS_DTCM_BASE + 0x140
+        );
         assert_eq!(
             layout.system_stack_range(),
             PLATINUM_SDK_TS_SYSTEM_STACK_START..PLATINUM_SDK_TS_IRQ_STACK_START
@@ -1489,8 +1494,7 @@ mod tests {
         );
         assert_eq!(
             layout.arena_capacity_before_stacks(),
-            PLATINUM_SDK_TS_SYSTEM_STACK_START
-                - (PLATINUM_SDK_TS_DTCM_BASE + 0x140)
+            PLATINUM_SDK_TS_SYSTEM_STACK_START - (PLATINUM_SDK_TS_DTCM_BASE + 0x140)
         );
     }
 
