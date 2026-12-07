@@ -1326,7 +1326,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(pitch_changes, [(0, 0, 64), (3, 0, -128)]);
+        assert_eq!(pitch_changes, [(0, 0, 64), (3, 0, 128), (3, 0, -128)]);
 
         let notes: Vec<(u64, u8, i16, i16)> = timeline
             .events()
