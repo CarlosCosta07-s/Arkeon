@@ -1432,8 +1432,8 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// O conjunto inicial contém VarsFlags, PalPad, RegulationBattles, Journal, ChatotCry, Ribbons e GlobalTrade.
-/// As outras 31 entradas retornam UnsupportedInitializer; esta API não
+/// Doze inicializadores originais já foram auditados e ligados ao host.
+/// As outras 26 entradas retornam UnsupportedInitializer; esta API não
 /// representa ainda SaveData_Clear nem a criação completa de save novo.
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
@@ -3866,13 +3866,13 @@ mod upstream_save_table_tests {
             (4, "VarsFlags_Init"),
             (9, "PalPad_Init"),
             (13, "RegulationBattles_Init"),
+            (16, "PoffinCase_Init"),
             (18, "Journal_Init10"),
+            (19, "TrainerCaseSaveData_Init"),
+            (21, "SealCase_Init"),
             (22, "ChatotCry_Init"),
             (24, "Ribbons_Init"),
             (26, "GlobalTrade_Init"),
-            (16, "PoffinCase_Init"),
-            (19, "TrainerCaseSaveData_Init"),
-            (21, "SealCase_Init"),
         ];
 
         assert_eq!(UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT, expected.len());
@@ -3898,7 +3898,15 @@ mod upstream_save_table_tests {
             initialize_supported_upstream_save_table_entry(data_id, page)
                 .expect("executar initFunc original");
 
-            if data_id == 19 {
+            if data_id == 16 {
+                for poffin in page[..body_size].chunks_exact(8) {
+                    assert_eq!(poffin[0], 30, "Poffin vazio deve usar TYPE_NONE");
+                    assert!(
+                        poffin[1..].iter().all(|byte| *byte == 0),
+                        "atributos do Poffin vazio devem ser zerados"
+                    );
+                }
+            } else if data_id == 19 {
                 for badge in page[..32].chunks_exact(4) {
                     assert_eq!(
                         i32::from_le_bytes(badge.try_into().unwrap()),

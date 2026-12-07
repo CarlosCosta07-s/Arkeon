@@ -1725,6 +1725,8 @@ fn write_upstream_save_table_size_probe(
 
         if init_function == "PoffinCase_Init" {
             generated_unit.push_str("#include \"poffin_types.h\"\n");
+            generated_unit.push_str(&extract_c_macro(&source, "TYPE_NONE")?);
+            generated_unit.push('\n');
             generated_unit.push_str(&extract_c_function_named(&source, "Poffin_Clear")?);
             generated_unit.push_str("\n\n");
         }
