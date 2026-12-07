@@ -562,15 +562,15 @@ fn map_pages(
     physical_base: usize,
     mapped_size: usize,
 ) {
-    if destination_offset % page_size != 0 || mapped_size % page_size != 0 {
+    if !destination_offset.is_multiple_of(page_size) || !mapped_size.is_multiple_of(page_size) {
         return;
     }
     for offset in (0..mapped_size).step_by(page_size) {
         let page = (destination_offset + offset) / page_size;
-        if let Some(entry) = pages.get_mut(page) {
-            if entry.is_none() {
-                *entry = Some(physical_base + offset);
-            }
+        if let Some(entry) = pages.get_mut(page)
+            && entry.is_none()
+        {
+            *entry = Some(physical_base + offset);
         }
     }
 }
