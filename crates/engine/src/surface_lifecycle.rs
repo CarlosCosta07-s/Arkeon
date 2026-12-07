@@ -198,17 +198,11 @@ impl SurfaceLifecycle {
                 let generation = self.next_generation()?;
                 self.active_generation = Some(generation);
                 self.configured_extent = Some(extent);
-                Ok(SurfaceAction::Create {
-                    extent,
-                    generation,
-                })
+                Ok(SurfaceAction::Create { extent, generation })
             }
             Some(generation) if self.configured_extent != Some(extent) => {
                 self.configured_extent = Some(extent);
-                Ok(SurfaceAction::Reconfigure {
-                    extent,
-                    generation,
-                })
+                Ok(SurfaceAction::Reconfigure { extent, generation })
             }
             Some(_) => Ok(SurfaceAction::Unchanged),
         }
@@ -225,9 +219,7 @@ impl SurfaceLifecycle {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        SurfaceAction, SurfaceExtent, SurfaceLifecycle, SurfaceLifecycleError,
-    };
+    use super::{SurfaceAction, SurfaceExtent, SurfaceLifecycle, SurfaceLifecycleError};
 
     #[test]
     fn resumed_creates_surface_and_duplicate_resume_is_idempotent() {
