@@ -158,6 +158,19 @@ impl SdatAudioVoice<'_> {
         }
     }
 
+    /// Retuna a fonte preservando o cursor, fase, envelope e estado do gerador.
+    ///
+    /// O mixer usa esta operação para Tie, no qual a próxima nota altera a
+    /// tecla/velocidade da voz corrente sem iniciar outro ataque.
+    pub fn set_midi_note(&mut self, midi_note: u8) -> Result<(), SdatVoiceError> {
+        match self {
+            Self::Pcm(voice) => voice.set_played_note(midi_note)?,
+            Self::Square(voice) => voice.set_midi_note(i16::from(midi_note))?,
+            Self::Noise(voice) => voice.set_midi_note(i16::from(midi_note))?,
+        }
+        Ok(())
+    }
+
     /// Aplica uma envelope incremental à fonte PCM.
     ///
     /// Para PSG, o mixer futuro precisará aplicar o envelope por multiplicação
