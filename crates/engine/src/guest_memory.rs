@@ -22,7 +22,8 @@ use arkeon_ds_services::{
     PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
     PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
     PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device, TouchPanelArm7Device,
-    VRAM_CONTROL_REGISTER_BYTES, VRAMCNT_REGISTER_BASE, VramControlRegisters,
+    DsVramMemory, DsVramMemorySnapshot, VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE,
+    VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
     run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
@@ -1132,7 +1133,7 @@ pub struct GuestMemorySession {
     system_work: Arc<OsSystemWork>,
     irq_stack_warning_offset: u32,
     mi_exmemcnt: MiExMemcntRegister,
-    vram_control: VramControlRegisters,
+    vram_memory: DsVramMemory,
     os_init_lock_pair_attempted: bool,
     os_init_lock_pair_complete: bool,
     allocated_bytes: usize,
@@ -1166,7 +1167,7 @@ impl GuestMemorySession {
             system_work: Arc::new(OsSystemWork::new()),
             irq_stack_warning_offset: 0,
             mi_exmemcnt: MiExMemcntRegister::default(),
-            vram_control: VramControlRegisters::new(),
+            vram_memory: DsVramMemory::new(),
             os_init_lock_pair_attempted: false,
             os_init_lock_pair_complete: false,
             allocated_bytes: 0,
@@ -1390,12 +1391,18 @@ impl GuestMemorySession {
     }
 
     /// Snapshot dos registradores VRAMCNT_A–I e WRAMCNT desta sessão.
-    ///
-    /// O renderer pode usar os nove valores VRAMCNT para reconstruir os mapas
-    /// de bancos sem depender do crate ds-services.
     #[must_use]
-    pub const fn vram_control_registers(&self) -> VramControlRegisters {
-        self.vram_control
+    pub const fn vram_control_registers(&self) -> arkeon_ds_services::VramControlRegisters {
+        self.vram_memory.control_registers()
+    }
+
+    /// Snapshot dos bytes físicos VRAM e dos registradores que os mapeiam.
+    ///
+    /// O snapshot é independente do renderer e pode ser capturado uma vez por
+    /// frame para alimentar os rasterizadores sem copiar dados por acesso guest.
+    #[must_use]
+    pub fn vram_memory_snapshot(&self) -> DsVramMemorySnapshot {
+        self.vram_memory.snapshot()
     }
 
     /// Devolve um handle compartilhado para o peer ARM7 usado pelo runtime.
@@ -1630,6 +1637,22 @@ impl GuestMemorySession {
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
 
+        let vram_cpu_range = GuestAddressRange::new(
+            GuestAddress::new(VRAM_CPU_ADDRESS_BASE),
+            VRAM_CPU_WINDOW_BYTES,
+        )?;
+        if requested.overlaps(vram_cpu_range) {
+            if !vram_cpu_range.contains(requested)
+                || !self.vram_memory.read_guest(guest_address.get(), destination)
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
+
         let vram_control_range = GuestAddressRange::new(
             GuestAddress::new(VRAMCNT_REGISTER_BASE),
             VRAM_CONTROL_REGISTER_BYTES,
@@ -1642,7 +1665,7 @@ impl GuestMemorySession {
                 });
             }
             let offset = (guest_address.get() - VRAMCNT_REGISTER_BASE) as usize;
-            if !self.vram_control.read_bytes(offset, destination) {
+            if !self.vram_memory.read_control_bytes(offset, destination) {
                 return Err(GuestMemoryError::UnsupportedMmioAccess {
                     address: guest_address,
                     length: requested.len(),
@@ -1882,6 +1905,22 @@ impl GuestMemorySession {
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
 
+        let vram_cpu_range = GuestAddressRange::new(
+            GuestAddress::new(VRAM_CPU_ADDRESS_BASE),
+            VRAM_CPU_WINDOW_BYTES,
+        )?;
+        if requested.overlaps(vram_cpu_range) {
+            if !vram_cpu_range.contains(requested)
+                || !self.vram_memory.write_guest(guest_address.get(), source)
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
+
         let vram_control_range = GuestAddressRange::new(
             GuestAddress::new(VRAMCNT_REGISTER_BASE),
             VRAM_CONTROL_REGISTER_BYTES,
@@ -1894,7 +1933,7 @@ impl GuestMemorySession {
                 });
             }
             let offset = (guest_address.get() - VRAMCNT_REGISTER_BASE) as usize;
-            if !self.vram_control.write_bytes(offset, source) {
+            if !self.vram_memory.write_control_bytes(offset, source) {
                 return Err(GuestMemoryError::UnsupportedMmioAccess {
                     address: guest_address,
                     length: requested.len(),
@@ -2179,6 +2218,70 @@ mod tests {
             readback,
             [0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0xA5, 0x88, 0x89]
         );
+    }
+
+    #[test]
+    fn session_routes_vram_cpu_window_accesses_to_physical_banks() {
+        use arkeon_ds_services::VRAM_CPU_ADDRESS_BASE;
+
+        let mut session = GuestMemorySession::new(32, 16);
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(VRAMCNT_REGISTER_BASE),
+                &[0x81],
+            )
+            .expect("mapear banco A em Main BG");
+        let main_bg = GuestAddress::new(VRAM_CPU_ADDRESS_BASE);
+        session
+            .write(GuestMemoryDomain::Arm9, main_bg, &[0x11, 0x22, 0x33, 0x44])
+            .expect("escrever pela janela Main BG");
+
+        let snapshot = session.vram_memory_snapshot();
+        assert_eq!(
+            &snapshot.physical_bytes()[..4],
+            &[0x11, 0x22, 0x33, 0x44]
+        );
+
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(VRAMCNT_REGISTER_BASE),
+                &[0x82],
+            )
+            .expect("remapear banco A em Main OBJ");
+
+        let mut old_window = [0xFF; 4];
+        let mut new_window = [0; 4];
+        session
+            .read(GuestMemoryDomain::Arm9, main_bg, &mut old_window)
+            .expect("ler antiga janela desmapeada");
+        session
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(VRAM_CPU_ADDRESS_BASE + 0x0040_0000),
+                &mut new_window,
+            )
+            .expect("ler Main OBJ");
+        assert_eq!(old_window, [0; 4]);
+        assert_eq!(new_window, [0x11, 0x22, 0x33, 0x44]);
+    }
+
+    #[test]
+    fn session_reads_zero_and_drops_writes_for_unmapped_vram_pages() {
+        use arkeon_ds_services::VRAM_CPU_ADDRESS_BASE;
+
+        let mut session = GuestMemorySession::new(32, 16);
+        let address = GuestAddress::new(VRAM_CPU_ADDRESS_BASE + 0x0020_0000);
+        session
+            .write(GuestMemoryDomain::Arm9, address, &[0xFE])
+            .expect("escrita sem banco mapeado é descartada");
+        let mut readback = [0xAA];
+        session
+            .read(GuestMemoryDomain::Arm9, address, &mut readback)
+            .expect("leitura sem banco mapeado retorna zero");
+        assert_eq!(readback, [0]);
+        assert_eq!(session.vram_memory_snapshot().physical_bytes()[0], 0);
     }
 
     #[test]
