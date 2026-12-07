@@ -35,6 +35,8 @@ printf '%s\n' \
     '/src/unk_0202E2CC.c' \
     '/src/tv_segment.c' \
     '/src/math_util.c' \
+    '/src/main.c' \
+    '/src/system.c' \
     '/generated/vars_flags.txt' \
     '/generated/pokemon_data_params.txt' \
     '/generated/species.txt' \
@@ -184,6 +186,8 @@ for path in \
     src/unk_0202E2CC.c \
     src/tv_segment.c \
     src/math_util.c \
+    src/main.c \
+    src/system.c \
     generated/vars_flags.txt \
     generated/pokemon_data_params.txt \
     generated/species.txt \
@@ -292,6 +296,8 @@ for path in \
     include/charcode.h \
     include/party.h \
     include/math_util.h \
+    include/main.h \
+    include/system.h \
     include/struct_defs/pokemon.h \
     include/struct_defs/seal_case.h \
     include/constants/pokemon.h \
