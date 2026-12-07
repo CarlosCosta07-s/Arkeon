@@ -24,7 +24,7 @@ A versão consultada oferece Vulkan em Windows, Linux e Android, DX12 em Windows
 
 A camada de engine mantém uma máquina de estados sem dependência de Winit/wgpu: `SurfaceLifecycle` recebe retomada, suspensão, resize e perda de superfície, produzindo ações explícitas de criar, reconfigurar, descartar, recriar ou pular o frame. Eventos redundantes são idempotentes. Dimensões zero (minimização) não podem ser passadas a `Surface::configure`; o presenter deve pausar e aguardar dimensão válida.
 
-O renderer agora prepara `GpuUploadFrame` com pitch RGBA8 alinhado a 256 bytes. Esse formato é para o caminho persistente `copy_buffer_to_texture` do wgpu; `Queue::write_texture` aceita linhas sem esse alinhamento, mas o staging buffer alinhado permite reutilização e cópia via encoder. O padding é zerado e o contrato é testado sem GPU.
+O renderer prepara `GpuUploadFrame` com pitch RGBA8 alinhado a 256 bytes; o padding é zerado e o buffer pode ser reutilizado sem realocação. O `WgpuPresenter` está implementado no crate host: cria superfície/dispositivo de forma assíncrona, mantém staging buffer e textura RGBA8, faz `copy_buffer_to_texture` com encoder, e apresenta por pipeline de triângulo texturizado com sampler Nearest. A escala usa ajuste de aspecto uniforme (letterboxing) e a superfície trata Lost/Outdated/Suboptimal/Timeout/Occluded/minimização. O presenter já passou pela compilação do binário host em Ubuntu e Windows no commit `4bf2c79`; os testes dessa execução identificaram um erro de eixo no cálculo de aspecto, corrigido no commit `0847070`, cuja CI ainda está em execução. A camada ainda não está conectada ao callback `RedrawRequested` do `WindowHost` nem a um framebuffer real produzido pelo jogo.
 
 ### Ciclo de vida Android
 
@@ -46,7 +46,7 @@ SDL3 cobre janela, eventos, áudio e dispositivos em nível C, e oficialmente su
 
 O crate `arkeon-platform-host` já depende de Winit 0.30.13 e implementa `WindowHost` usando `ApplicationHandler`. A janela é criada no callback `resumed`, descartada em `suspended`, e eventos físicos de teclado, cursor, clique esquerdo, toque primário e foco são normalizados para `PlatformEvent`. `HostInputHandle` permite obter snapshots e publicar o estado mapeado no `InputRouter`.
 
-A entrega atual inclui um executável opcional `arkeon-window-host` (`cargo run -p arkeon --features window-host --bin arkeon-window-host`) que abre uma janela host vazia para validar criação/fechamento e eventos. Ele não inicia NitroMain nem apresenta uma tela simulada do jogo. Ainda não há superfície WGPU, textura, chamada `request_redraw`, renderização do canvas, fullscreen ou apresentação de frame. O handle de entrada pode ser obtido antes de consumir `WindowHost` com `run(self)`.
+A entrega atual inclui um executável opcional `arkeon-window-host` (`cargo run -p arkeon --features window-host --bin arkeon-window-host`) que abre uma janela host vazia para validar criação/fechamento e eventos. Ele não inicia NitroMain nem apresenta uma tela simulada do jogo. A implementação de `WgpuPresenter` já cria superfície, textura e pipeline, mas ainda não está conectada ao loop de redraw do `WindowHost` e não recebe frames do renderer. O handle de entrada pode ser obtido antes de consumir `WindowHost` com `run(self)`.
 
 ## Arquitetura aprovada para o spike
 
@@ -56,7 +56,7 @@ A entrega atual inclui um executável opcional `arkeon-window-host` (`cargo run 
 4. `PlatformInputMapper` aplica bindings, prioridade teclado/gamepad e transforma ponteiro em stylus usando `Viewport::window_to_touch`.
 5. `InputRouterHandle` publica o estado DS no runtime.
 6. O renderer produz framebuffers independentes Top/Bottom; `arkeon-renderer::present` monta o canvas.
-7. `wgpu` envia o canvas para a superfície da janela, com resize e recuperação de superfície perdida.
+7. `WgpuPresenter` mantém uma textura e staging buffer e envia o canvas para a superfície com resize, letterboxing e recuperação de superfície perdida (implementação pronta; integração com redraw pendente).
 8. Android mantém tratamento próprio de suspensão/retomada, toque multitoque e controles virtuais; não se força navegação desktop no celular.
 
 ## Condições antes de adicionar dependências ao workspace
@@ -65,7 +65,8 @@ A entrega atual inclui um executável opcional `arkeon-window-host` (`cargo run 
 - Criar janela, receber resize/foco/teclado/toque e fechar corretamente.
 - Apresentar canvas RGBA sem alterar a ordem dos frames DS.
 - Ligar `SurfaceLifecycle` aos callbacks `ApplicationHandler::resumed`, `suspended` e `WindowEvent::Resized`; descartar a superfície Android dentro do callback de suspensão.
-- Ligar `GpuUploadFrame` a um buffer de staging persistente e copiar para a textura RGBA, reusando sua capacidade quando o canvas não mudar.
+- Ligar `WgpuPresenter` ao `WindowHost` via `RedrawRequested`, respeitando a geração da superfície e evitando criar o dispositivo no callback Android.
+- Enviar `GpuUploadFrame` para o staging persistente e textura RGBA; manter os frames de jogo como única fonte de pixels.
 - Testar superfície perdida, minimização e retomada.
 - Medir pacing com janela visível, minimizada e em segundo plano; confirmar ausência de rajadas após suspensão e que o event loop não substitui o loop original do jogo.
 - Medir o waiter Windows de alta resolução com janela visível, minimizada e em segundo plano; comparar jitter e consumo com o fallback portátil antes de declarar o pacing desktop concluído.
