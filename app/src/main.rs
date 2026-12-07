@@ -13,10 +13,12 @@ use std::process::ExitCode;
 
 use arkeon_cartridge::{
     CartridgeVerdict, NarcArchive, NcgrFile, NclrFile, NitroFs, NitroResourceFile,
-    NitroResourceKind, assess_platinum_image, decompress_nintendo_huffman, decompress_nintendo_lz,
-    decompress_nintendo_rle,
+    NitroResourceKind, PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_END,
+    PLATINUM_SDK_TS_DTCM_SIZE, assess_platinum_image, decompress_nintendo_huffman,
+    decompress_nintendo_lz, decompress_nintendo_rle,
 };
 use arkeon_engine::cartridge_install::install_platinum_data;
+use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 use arkeon_engine::{EngineLifecycle, EnginePhase, prepare_platinum_main_arena};
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
@@ -289,6 +291,30 @@ fn inspect_cartridge(
             let preparation =
                 prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
             let layout = preparation.layout();
+            let dtcm_layout = preparation.dtcm_layout();
+
+            // Este comando cria uma sessão guest curta para validar a instalação.
+            // O runtime do jogo manterá sua própria sessão quando o boot for ligado.
+            let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
+            let mut guest_session = GuestMemorySession::new(dtcm_size, dtcm_size);
+            let dtcm_region =
+                preparation.install_dtcm(&mut guest_session)?;
+
+            let mut dtcm_start_probe = [0_u8; 4];
+            let mut dtcm_end_probe = [0_u8; 4];
+            guest_session.read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(PLATINUM_SDK_TS_DTCM_BASE),
+                &mut dtcm_start_probe,
+            )?;
+            guest_session.read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(PLATINUM_SDK_TS_DTCM_END - 4),
+                &mut dtcm_end_probe,
+            )?;
+
+            let system_stack = dtcm_layout.system_stack_range();
+            let irq_stack = dtcm_layout.irq_stack_range();
             println!();
             println!("Perfil de Main Arena: NitroSDK SDK_4M + SDK_TS");
             println!("SDK_MAIN_ARENA_LO: {:#010X}", layout.linker_low());
@@ -302,6 +328,29 @@ fn inspect_cartridge(
                 "Alinhamento físico do backing host: {} bytes",
                 preparation.host_base_alignment()
             );
+            println!(
+                "DTCM guest instalado: {:#010X}..{:#010X} ({} bytes, região {})",
+                PLATINUM_SDK_TS_DTCM_BASE,
+                PLATINUM_SDK_TS_DTCM_END,
+                preparation.dtcm_backing_size(),
+                dtcm_region.get()
+            );
+            println!(
+                "DTCM autoload high-watermark: {:?}; arena candidata: {:#010X}",
+                dtcm_layout.autoload_high_watermark(),
+                dtcm_layout.arena_low_candidate()
+            );
+            println!(
+                "System stack: {:#010X}..{:#010X}",
+                system_stack.start,
+                system_stack.end
+            );
+            println!(
+                "IRQ stack: {:#010X}..{:#010X}",
+                irq_stack.start,
+                irq_stack.end
+            );
+            println!("Leituras guest nas duas extremidades do DTCM: aprovadas");
             println!(
                 "Backing Main configurado e verificado: sim (ainda não inicializado por OS_InitArena)"
             );

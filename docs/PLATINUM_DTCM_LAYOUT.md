@@ -25,3 +25,8 @@ O layout calculado valida o maior endereço residente das entradas copy/autoload
 A subetapa adiciona medição conjunta de Main Arena e DTCM lendo/expandindo a imagem ARM9 uma única vez. Ela **não** aloca nem popula o backing DTCM na `GuestMemorySession`, não copia os payloads autoload, não zera BSS e não escreve os marcadores de `OS_SetIrqStackChecker`.
 
 Antes de executar o checker ou código que acesse DTCM, o loader ainda precisa criar a região guest completa de 16 KiB, aplicar cada `NdsArm9CopySection` residente no intervalo DTCM e zerar a respectiva BSS. Só então os marcadores de stack podem ser escritos nos endereços DS verificados.
+
+
+## Diagnóstico do mapeamento DTCM
+
+O comando `--prepare-main-arena` cria agora uma sessão guest de diagnóstico limitada a 16 KiB, instala o backing DTCM preparado em `0x027E0000` e lê as extremidades do intervalo pelo caminho público de acesso guest. A sessão é temporária e pertence somente ao diagnóstico; o runtime ainda precisará instalar a mesma região na sessão persistente do jogo antes de executar OS_Init.

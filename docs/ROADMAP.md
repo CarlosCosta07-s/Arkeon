@@ -411,3 +411,12 @@ A medição de bootstrap agora reconstrói Main Arena e DTCM a partir da mesma e
 - [ ] Alocar uma região guest DTCM de 16 KiB no endereço DS correto e copiar bytes autoload/zerar BSS da imagem expandida.
 - [ ] Implementar os marcadores de `OS_SetIrqStackChecker` somente após o DTCM estar carregado e acessível pelo guest.
 - [ ] Compor `OS_InitException`, `MI_Init` e `OS_InitVAlarm` seguindo as dependências reais de CPU, WRAM, DMA e VCount.
+
+
+### Subetapa 1.15 — Exercitar a instalação DTCM pelo aplicativo (07/12/2026)
+
+- [x] Integrar `install_dtcm` ao comando de diagnóstico `--prepare-main-arena`.
+- [x] Criar sessão guest limitada a 16 KiB e instalar o backing no endereço ARM9 fixo.
+- [x] Validar leituras guest nas duas extremidades da janela DTCM.
+- [ ] Reutilizar a sessão persistente do runtime no fluxo de lançamento real, em vez da sessão temporária de diagnóstico.
+- [ ] Executar stack checker IRQ depois de a instalação estar integrada ao boot persistente.
