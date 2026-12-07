@@ -20,6 +20,7 @@ pub mod guest_nitro_fs_file;
 pub mod host_fs;
 pub mod host_fs_session;
 pub mod idle_frame_pump;
+pub mod input_router;
 mod mod_archive;
 pub mod mod_catalog;
 pub mod mod_catalog_trust;
@@ -76,6 +77,7 @@ use arkeon_ds_services::{
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
 use crate::frame_clock::FrameClock;
+use crate::input_router::{InputRouterError, InputRouterHandle};
 use crate::guest_memory::{DsInputService, GuestMemoryDomain, PxiReceiveService};
 use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
 use crate::timer3::{Timer3Clock, Timer3ClockError};
@@ -231,6 +233,8 @@ pub struct GameRuntime {
     irq_wait_queue: IrqWaitQueue,
     pxi_receive_service: Mutex<Option<PxiReceiveService>>,
     ds_input_service: Mutex<Option<DsInputService>>,
+    input_router: Mutex<Option<InputRouterHandle>>,
+    input_router_errors: AtomicU64,
     pxi_irq_service_errors: AtomicU64,
     pxi_touch_panel_notification_drops: AtomicU64,
     platinum_audio_service: PlatinumAudioService,
@@ -257,6 +261,8 @@ impl GameRuntime {
             irq_wait_queue: IrqWaitQueue::new(),
             pxi_receive_service: Mutex::new(None),
             ds_input_service: Mutex::new(None),
+            input_router: Mutex::new(None),
+            input_router_errors: AtomicU64::new(0),
             pxi_irq_service_errors: AtomicU64::new(0),
             pxi_touch_panel_notification_drops: AtomicU64::new(0),
             platinum_audio_service: PlatinumAudioService::new(),
@@ -570,6 +576,76 @@ impl GameRuntime {
         Ok(frame)
     }
 
+    /// Instala o roteador compartilhado entre o adaptador host e o runtime.
+    ///
+    /// O roteador é opcional: sem ele, GuestMemorySession mantém o contrato
+    /// anterior e pode receber entrada diretamente por DsInputService::set_state.
+    pub fn install_input_router(&self, router: InputRouterHandle) -> Option<InputRouterHandle> {
+        self.input_router
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(router)
+    }
+
+    /// Remove o roteador host e devolve seu handle compartilhado.
+    pub fn remove_input_router(&self) -> Option<InputRouterHandle> {
+        self.input_router
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// Número de falhas ao publicar o estado mesclado no dispositivo DS.
+    #[must_use]
+    pub fn input_router_error_count(&self) -> u64 {
+        self.input_router_errors.load(Ordering::Acquire)
+    }
+
+    /// Atualiza a origem física do adaptador host.
+    pub fn set_host_input_state(
+        &self,
+        state: arkeon_ds_services::DsInputState,
+    ) -> Result<(), InputRouterError> {
+        let router = self
+            .input_router
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or(InputRouterError::EventSequenceExhausted)?;
+        router.set_host_state(state)
+    }
+
+    /// Agenda um pressionamento reproduzível em um frame DS absoluto.
+    pub fn schedule_input_press(
+        &self,
+        frame: u64,
+        buttons: u16,
+        hold: u64,
+    ) -> Result<(), InputRouterError> {
+        let router = self
+            .input_router
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or(InputRouterError::EventSequenceExhausted)?;
+        router.schedule_press(frame, buttons, hold)
+    }
+
+    /// Injeta botões por uma duração limitada de frames DS.
+    pub fn inject_input(
+        &self,
+        buttons: u16,
+        frames: u32,
+    ) -> Result<(), InputRouterError> {
+        let router = self
+            .input_router
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or(InputRouterError::EventSequenceExhausted)?;
+        router.inject(buttons, frames)
+    }
+
     /// Instala o dispositivo de entrada compartilhado com GuestMemorySession.
     ///
     /// O mesmo estado é publicado antes da lógica no FrameDriver e antes do
@@ -598,6 +674,29 @@ impl GameRuntime {
     ) -> Option<arkeon_ds_services::DsInputSnapshot> {
         // O ARM7 amostra o stylus do estado host pendente antes da publicação
         // do frame, como no handoff de entrada do hardware DS.
+        let router = self
+            .input_router
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(router) = router {
+            match router.publish_frame(frame_number) {
+                Ok(state) => {
+                    let input_service = self
+                        .ds_input_service
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .clone();
+                    if input_service.is_some_and(|service| service.set_state(state).is_err()) {
+                        self.input_router_errors.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                Err(_) => {
+                    self.input_router_errors.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+
         let pxi_service = self
             .pxi_receive_service
             .lock()
