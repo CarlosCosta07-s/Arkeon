@@ -684,9 +684,7 @@ impl ApplicationHandler<HostUserEvent> for WindowApplication {
             .resumed(size.width, size.height);
         self.record_surface_action(result, event_loop);
 
-        let generation = {
-            lock_shared(&self.input.shared).surface.active_generation()
-        };
+        let generation = { lock_shared(&self.input.shared).surface.active_generation() };
         if let Some(generation) = generation
             && self.presenter.is_none()
             && self.presenter_initialization.is_none()
