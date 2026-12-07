@@ -74,7 +74,6 @@ impl FrameWaiter for WindowsHighResolutionFrameWaiter {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::relative_due_time;
