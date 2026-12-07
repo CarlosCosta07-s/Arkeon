@@ -408,8 +408,8 @@ A medição de bootstrap agora reconstrói Main Arena e DTCM a partir da mesma e
 - [x] Confirmar que Platinum não define `IrqStackSize`; o `makelcf` fixado aplica `DEFAULT_IRQSTACKSIZE = 0x800`.
 - [x] Derivar o intervalo IRQ `0x027E3780..0x027E3F80` e o system stack `0x027E2F80..0x027E3780`.
 - [x] Validar autoload DTCM e BSS contra o começo da system stack.
-- [ ] Alocar uma região guest DTCM de 16 KiB no endereço DS correto e copiar bytes autoload/zerar BSS da imagem expandida.
-- [ ] Implementar os marcadores de `OS_SetIrqStackChecker` somente após o DTCM estar carregado e acessível pelo guest.
+- [x] Materializar o backing DTCM da imagem ARM9 e instalá-lo em uma região guest de 16 KiB no endereço DS correto para o diagnóstico.
+- [x] Implementar os marcadores de `OS_SetIrqStackChecker` depois da instalação do DTCM na sessão de diagnóstico.
 - [ ] Compor `OS_InitException`, `MI_Init` e `OS_InitVAlarm` seguindo as dependências reais de CPU, WRAM, DMA e VCount.
 
 
@@ -429,3 +429,16 @@ A medição de bootstrap agora reconstrói Main Arena e DTCM a partir da mesma e
 - [x] Adicionar `--prepare-os-init` para instalar DTCM e executar o prefixo host atual em uma sessão de diagnóstico.
 - [ ] Ligar a mesma ordem ao runner persistente do jogo e manter a sessão viva para os frames/callbacks.
 - [ ] Executar as etapas seguintes de OS_Init conforme o SDK, sem declarar NitroMain ativo antes da execução real.
+
+### Subetapa 1.17 — Checker ARM9 da pilha IRQ e warning offset (07/12/2026)
+
+- [x] Gravar os marcadores superior/inferior originais do NitroSDK na pilha IRQ ARM9 de Platinum.
+- [x] Reproduzir os quatro estados de `OSStackStatus` e a ordem de prioridade de `OS_GetIrqStackStatus`.
+- [x] Implementar marcador de aviso intermediário com configuração isolada por `GuestMemorySession`.
+- [x] Validar offset não zero, alinhamento de quatro bytes, limite estrito inferior a `0x800` e isolamento entre sessões.
+- [x] Integrar a instalação/consulta do checker ao prefixo host depois de `OS_InitIrqTable`.
+- [ ] Exportar os símbolos C originais do checker e ligá-los à sessão ativa.
+- [ ] Usar a sessão persistente do runtime para DTCM, checker e callbacks.
+- [ ] Implementar `OS_InitException` e `MI_Init` a partir dos contratos NitroSDK antes de VAlarm/VRAM.
+
+A validação atual cobre o prefixo host na sessão temporária de `--prepare-os-init`; não comprova ainda execução de `OS_Init`, `InitSystem` ou `NitroMain`.
