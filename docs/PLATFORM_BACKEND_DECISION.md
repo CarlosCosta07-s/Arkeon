@@ -46,7 +46,7 @@ SDL3 cobre janela, eventos, áudio e dispositivos em nível C, e oficialmente su
 
 O crate `arkeon-platform-host` já depende de Winit 0.30.13 e implementa `WindowHost` usando `ApplicationHandler`. A janela é criada no callback `resumed`, descartada em `suspended`, e eventos físicos de teclado, cursor, clique esquerdo, toque primário e foco são normalizados para `PlatformEvent`. `HostInputHandle` permite obter snapshots e publicar o estado mapeado no `InputRouter`.
 
-A entrega atual é uma janela host e um adaptador de eventos, não um emulador nem uma tela simulada do jogo. Ainda não há superfície WGPU, textura, chamada `request_redraw`, renderização do canvas, fullscreen ou apresentação de frame. O handle deve ser obtido antes de consumir `WindowHost` com `run(self)`.
+A entrega atual inclui um executável opcional `arkeon-window-host` (`cargo run -p arkeon --features window-host --bin arkeon-window-host`) que abre uma janela host vazia para validar criação/fechamento e eventos. Ele não inicia NitroMain nem apresenta uma tela simulada do jogo. Ainda não há superfície WGPU, textura, chamada `request_redraw`, renderização do canvas, fullscreen ou apresentação de frame. O handle de entrada pode ser obtido antes de consumir `WindowHost` com `run(self)`.
 
 ## Arquitetura aprovada para o spike
 
