@@ -112,6 +112,7 @@ A revisão Eidos usada como referência principal desta matriz é `19ba700de30ce
 
 Desde a primeira versão desta matriz, foram adicionados:
 - `arkeon-renderer::present`: montagem de framebuffers Top/Bottom em canvas RGBA8, dual empilhado/lado a lado, gap, troca e modo de tela única.
+- `compose_presented_frame_into`: atualização de canvas reutilizável entre frames, preservando a alocação quando o tamanho não muda e limpando o intervalo entre telas.
 - `arkeon-engine::platform_events`: event pump normalizado para teclado, gamepad, ponteiro, hot-plug, foco perdido e suspensão, com snapshots conectáveis ao mapper e ao InputRouter.
 - Teste de integração do caminho evento normalizado → mapper → InputRouter → estado de entrada DS.
 
