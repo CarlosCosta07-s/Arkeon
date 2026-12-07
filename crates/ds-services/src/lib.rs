@@ -83,7 +83,9 @@ pub use pxi::{
 
 pub use pm::{PM_PXI_FIFO_TAG, PmArm7Device, PmArm7Response, PmArm7State};
 
-pub use vram_control::{DsVramBank, VRAM_CONTROL_REGISTER_BYTES, VRAMCNT_REGISTER_BASE, VramControlRegisters};
+pub use vram_control::{
+    DsVramBank, VRAM_CONTROL_REGISTER_BYTES, VRAMCNT_REGISTER_BASE, VramControlRegisters,
+};
 
 pub use touch_panel::{
     TOUCH_PANEL_COMMAND_AUTO_OFF, TOUCH_PANEL_COMMAND_AUTO_ON, TOUCH_PANEL_COMMAND_AUTO_SAMPLING,
