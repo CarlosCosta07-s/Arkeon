@@ -3652,14 +3652,12 @@ mod tests {
 
         let mut date = [0_u8; 4];
         let mut time = [0_u8; 4];
-        session
+        assert!(session
             .os_system_work()
-            .read_rtc_register_bytes(0, &mut date)
-            .expect("ler registrador de data");
-        session
+            .read_rtc_register_bytes(0, &mut date));
+        assert!(session
             .os_system_work()
-            .read_rtc_register_bytes(4, &mut time)
-            .expect("ler registrador de hora");
+            .read_rtc_register_bytes(4, &mut time));
         assert_ne!(u32::from_le_bytes(date), 0);
         assert_ne!(u32::from_le_bytes(time), 0);
 

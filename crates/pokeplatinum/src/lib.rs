@@ -1438,7 +1438,7 @@ impl Error for UpstreamSaveTableInitError {}
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
         "VarsFlags_Init" | "RegulationBattles_Init" => 2,
-        "PalPad_Init" | "Journal_Init10" | "ChatotCry_Init" | "GlobalTrade_Init" => 4,
+        "Party_Init" | "PalPad_Init" | "Journal_Init10" | "ChatotCry_Init" | "GlobalTrade_Init" => 4,
         _ => 1,
     }
 }
@@ -3859,7 +3859,8 @@ mod upstream_save_table_tests {
     fn original_self_contained_initializers_execute_with_page_bounds() {
         let entries = upstream_save_table_entries().expect("38 sizeFunc originais");
         let expected = [
-            (4_u32, "VarsFlags_Init"),
+            (2_u32, "Party_Init"),
+            (4, "VarsFlags_Init"),
             (9, "PalPad_Init"),
             (13, "RegulationBattles_Init"),
             (18, "Journal_Init10"),
@@ -3904,6 +3905,33 @@ mod upstream_save_table_tests {
                         pal_pad[2..].iter().all(|byte| *byte == 0),
                         "PalPad_Init deve zerar os demais campos de cada entrada"
                     );
+                }
+            } else if data_id == 2 {
+                assert_eq!(
+                    i32::from_le_bytes(page[0..4].try_into().unwrap()),
+                    6,
+                    "Party_Init deve restaurar a capacidade original de seis Pokémon"
+                );
+                assert_eq!(
+                    i32::from_le_bytes(page[4..8].try_into().unwrap()),
+                    0,
+                    "Party_Init deve iniciar com a equipe vazia"
+                );
+                let pokemon_bytes = (body_size - 8) / 6;
+                assert_eq!((body_size - 8) % 6, 0);
+                let slots = page[8..body_size].chunks_exact(pokemon_bytes);
+                let mut first_slot: Option<&[u8]> = None;
+                for slot in slots {
+                    assert!(slot[..8].iter().all(|byte| *byte == 0));
+                    assert!(
+                        slot[8..].iter().any(|byte| *byte != 0),
+                        "Pokemon_Init deve codificar os blocos originais do Pokémon"
+                    );
+                    if let Some(first) = first_slot {
+                        assert_eq!(slot, first, "Pokémon vazios devem ter estado inicial idêntico");
+                    } else {
+                        first_slot = Some(slot);
+                    }
                 }
             } else {
                 assert!(

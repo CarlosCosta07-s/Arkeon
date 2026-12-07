@@ -92,7 +92,8 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos não dependem de estado global ou serviço Nitro.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 7] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 8] = [
+    "Party_Init",
     "VarsFlags_Init",
     "PalPad_Init",
     "RegulationBattles_Init",
@@ -1623,6 +1624,65 @@ fn write_upstream_save_table_size_probe(
              #include <string.h>\n",
         );
         generated_unit.push_str(&format!("#include \"{primary_header}\"\n"));
+        if init_function == "Party_Init" {
+            let pokemon_source_path = source_dir.join("pokemon.c");
+            let math_source_path = source_dir.join("math_util.c");
+            let math_header_path = source_dir
+                .parent()
+                .unwrap_or(source_dir)
+                .join("include/math_util.h");
+            let pokemon_source = fs::read_to_string(&pokemon_source_path).map_err(|error| {
+                format!(
+                    "não foi possível ler {}: {error}",
+                    pokemon_source_path.display()
+                )
+            })?;
+            let math_source = fs::read_to_string(&math_source_path).map_err(|error| {
+                format!("não foi possível ler {}: {error}", math_source_path.display())
+            })?;
+            let math_header = fs::read_to_string(&math_header_path).map_err(|error| {
+                format!("não foi possível ler {}: {error}", math_header_path.display())
+            })?;
+            if pokemon_source.len() > 2 * 1024 * 1024 || math_source.len() > 512 * 1024 {
+                return Err("fontes Party/Pokémon/RNG excedem o limite de auditoria".to_owned());
+            }
+            println!("cargo:rerun-if-changed={}", pokemon_source_path.display());
+            println!("cargo:rerun-if-changed={}", math_source_path.display());
+            println!("cargo:rerun-if-changed={}", math_header_path.display());
+
+            generated_unit.push_str("#include \"pokemon.h\"\n");
+            generated_unit.push_str(&extract_c_macro(&math_header, "LCRNG_MULTIPLIER")?);
+            generated_unit.push('\n');
+            generated_unit.push_str(&extract_c_macro(&math_header, "LCRNG_INCREMENT")?);
+            generated_unit.push_str("\n\n");
+
+            // A Party original inicializa seis Pokémon. Cada Pokémon codifica
+            // seus blocos com EncodeData; extraímos o helper e seu LCRNG original
+            // da revisão fixada, em vez de zerar os dados ou duplicar o algoritmo.
+            generated_unit.push_str(&extract_c_function(
+                &math_source,
+                "static u16 LCRNG_NextFrom(u32 *seed)",
+            )?);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&extract_c_function(
+                &math_source,
+                "void EncodeData(void *data, u32 size, u32 seed)",
+            )?);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&extract_c_function(
+                &pokemon_source,
+                "static void Pokemon_EncryptData(void *data, u32 bytes, u32 seed)",
+            )?);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&extract_c_function_named(&pokemon_source, "Pokemon_Init")?);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&extract_c_function_named(
+                &source,
+                "Party_InitWithCapacity",
+            )?);
+            generated_unit.push_str("\n\n");
+        }
+
         if init_function == "PalPad_Init" {
             generated_unit.push_str("#include \"constants/charcode.h\"\n");
         }
