@@ -225,8 +225,9 @@ impl SaveDataFileSession {
 
     /// Persiste a entrada não espelhada Hall of Fame (ID 0) de gExtraSaveTable.
     ///
-    /// A cópia selecionada e o contador vêm do footer validado original. O
-    /// staging usa a sizeFunc e o setor medidos da tabela Platinum, atualiza
+    /// A cópia ativa vem do footer extra validado; o contador vem de
+    /// SaveData.sectorCounter, reconstruído do bloco Normal. O staging usa a
+    /// sizeFunc e o setor medidos da tabela Platinum, atualiza
     /// as cópias primária/backup e incrementa o contador com wrap u32. A imagem
     /// candidata é relida pela rotina original antes de ser substituída
     /// atomicamente. Os IDs 1..=5 usam SaveDataExtra_Mirror e são recusados por
@@ -265,7 +266,7 @@ impl SaveDataFileSession {
                 current.report.result,
             ));
         }
-        let (Some(active_copy), Some(footer)) =
+        let (Some(active_copy), Some(_footer)) =
             (current.report.selected_copy, current.report.footer)
         else {
             return Err(SaveDataFileSessionError::ExtraSaveNotHealthy(
