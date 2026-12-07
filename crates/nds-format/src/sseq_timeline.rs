@@ -832,9 +832,7 @@ mod tests {
             .events()
             .iter()
             .filter_map(|event| match event {
-                SseqTimelineEvent::Note {
-                    tick, key, tie, ..
-                } => Some((*tick, *key, *tie)),
+                SseqTimelineEvent::Note { tick, key, tie, .. } => Some((*tick, *key, *tie)),
                 _ => None,
             })
             .collect();
