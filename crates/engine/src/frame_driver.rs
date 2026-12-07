@@ -516,4 +516,44 @@ mod tests {
 
         clear_host_irq_requests(pxi_irqs);
     }
+    #[test]
+    fn game_runtime_publishes_merged_host_script_and_injected_input() {
+        use crate::guest_memory::GuestMemorySession;
+        use crate::input_router::InputRouterHandle;
+        use arkeon_ds_services::{DS_KEY_A, DS_KEY_B, DS_KEY_X, DsInputState};
+
+        let runtime = GameRuntime::new();
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        let router = InputRouterHandle::new();
+        router
+            .set_host_state(DsInputState {
+                buttons: DS_KEY_B,
+                ..DsInputState::released()
+            })
+            .expect("entrada física host");
+        router
+            .schedule_press(0, DS_KEY_A, 0)
+            .expect("pressionamento de script");
+        router.inject(DS_KEY_X, 1).expect("injeção limitada");
+        assert!(runtime.install_input_router(router.clone()).is_none());
+        assert!(
+            runtime
+                .install_ds_input_service(session.ds_input_service())
+                .is_none()
+        );
+
+        let first = runtime
+            .publish_ds_input_frame(0)
+            .expect("publicar primeiro frame");
+        assert_eq!(first.keyinput, 0x03FC, "host B e script A chegam ao KEYINPUT");
+        assert_eq!(first.button_xy, 0x2800, "injeção X chega ao espelho ARM7");
+
+        let second = runtime
+            .publish_ds_input_frame(1)
+            .expect("publicar segundo frame");
+        assert_eq!(second.keyinput, 0x03FC, "host e script continuam pressionados");
+        assert_eq!(second.button_xy, 0x2C00, "injeção termina após um frame");
+        assert_eq!(runtime.input_router_error_count(), 0);
+    }
+
 }
