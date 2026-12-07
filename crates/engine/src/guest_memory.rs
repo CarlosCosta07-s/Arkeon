@@ -3459,7 +3459,7 @@ mod tests {
     }
 
     #[test]
-    fn session_pointer_resolution_uses_aligned_ram_and_refuses_specialized_devices() {
+    fn session_pointer_resolution_uses_ram_and_graphics_backings_but_refuses_unmapped_devices() {
         let mut session = GuestMemorySession::new(4096, 1024);
         session
             .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_8000), 64)
@@ -3475,14 +3475,33 @@ mod tests {
             .expect("resolver ponteiro para RAM comum");
         assert_eq!((pointer.as_ptr() as usize) % 8, 0);
 
+        let palette = session
+            .resolve_host_pointer(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0500_0000),
+                4,
+                4,
+            )
+            .expect("resolver backing físico da palette ARM9");
+        assert_eq!((palette.as_ptr() as usize) % 4, 0);
+
+        let oam = session
+            .resolve_host_pointer(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0700_0000),
+                4,
+                4,
+            )
+            .expect("resolver backing físico da OAM ARM9");
+        assert_eq!((oam.as_ptr() as usize) % 4, 0);
+        assert_ne!(palette, oam);
+
         for address in [
             0x0400_0000,
             0x0400_0130,
             0x0400_0180,
             0x0400_0240,
-            0x0500_0000,
             0x0600_0000,
-            0x0700_0000,
             super::HW_BUTTON_XY_BUFFER_ADDRESS,
             super::HW_MAIN_MEM_SYSTEM_ADDRESS,
             super::HW_LOCK_ID_FLAG_MAIN_ADDRESS,
@@ -3497,7 +3516,22 @@ mod tests {
                     ),
                     Err(GuestMemoryError::UnsupportedMmioAccess { .. })
                 ),
-                "dispositivo {address:#010x} não pode virar ponteiro de RAM"
+                "dispositivo {address:#010x} sem backing contíguo não pode virar ponteiro"
+            );
+        }
+
+        for address in [0x0500_0000, 0x0700_0000] {
+            assert!(
+                matches!(
+                    session.resolve_host_pointer(
+                        GuestMemoryDomain::Arm7,
+                        GuestAddress::new(address),
+                        4,
+                        4,
+                    ),
+                    Err(GuestMemoryError::UnsupportedMmioAccess { .. })
+                ),
+                "dispositivo gráfico {address:#010x} não deve ser exposto ao ARM7"
             );
         }
     }
