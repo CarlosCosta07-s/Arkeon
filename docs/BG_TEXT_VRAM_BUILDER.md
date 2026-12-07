@@ -2,21 +2,19 @@
 
 ## Caminho vertical implementado
 
-O módulo `arkeon_renderer::background_builder` implementa o primeiro caminho
-vertical de uma camada 2D do hardware para o framebuffer:
+O módulo `arkeon_renderer::background_builder` implementa caminhos verticais
+para BG texto, affine tiled, extended affine e bitmap:
 
-1. recebe DISPCNT, BGxCNT, HOFS e VOFS já lidos pelo runtime;
-2. decodifica o engine, tipo, prioridade, bases, profundidade, tamanho, scroll e
-   seleção de paleta por `arkeon_renderer::display`;
-3. lê o screen block e a região de tiles pela janela Main BG ou Sub BG que foi
-   construída a partir de VRAMCNT;
-4. lê a paleta estendida do slot VRAM selecionado ou recebe a paleta normal do
-   estado de palette RAM;
-5. instancia o rasterizador `TextBg` já existente e produz 256×192 RGBA.
+1. recebe DISPCNT/BGxCNT e, para BG affine, PA/PB/PC/PD/BGxX/BGxY já lidos pelo runtime;
+2. decodifica engine, tipo, prioridade, bases, profundidade, tamanho e opções;
+3. lê mapas, tiles ou pixels pela janela Main BG ou Sub BG construída a partir de VRAMCNT;
+4. lê paleta estendida do slot VRAM selecionado ou recebe a paleta normal de palette RAM;
+5. instancia os rasterizadores existentes (`TextBg`, `AffineBg`, `ExtendedAffineBg`, `AffineBitmapBg`) e produz 256×192 RGBA.
 
-A função principal é `render_text_background`. Ela não acessa diretamente os
-registradores MMIO; a camada chamadora passa os valores atuais de cada
-registrador.
+As funções principais são `render_text_background`,
+`render_affine_background`, `render_extended_affine_background` e
+`render_bitmap_background`. Elas não acessam diretamente registradores MMIO;
+a camada chamadora passa os valores atuais de cada registrador.
 
 ## Paletas
 
@@ -27,14 +25,18 @@ lógicos BG0–BG3 no slot físico de paletas estendidas do engine.
 
 ## Testes
 
-Os testes sintéticos constroem um mapa e tile data por duas janelas de bancos
-VRAM diferentes, rasterizam a tela e verificam a cor RGBA. Também cobrem
-prioridade, scroll, rejeição de tipos BG incompatíveis, índice BG inválido e
-leitura de uma cor do slot de paleta estendida.
+Os testes sintéticos cobrem:
+
+- BG texto 4bpp, mapa e tile data em bancos VRAM diferentes, paleta normal e saída RGBA;
+- BG affine tiled 8bpp com matriz identidade;
+- BG extended affine, entrada de mapa com linha de paleta e paleta estendida;
+- bitmap direct-color16 com bit de opacidade;
+- prioridade, scroll, seleção de paleta, rejeição de tipos incompatíveis e índice inválido.
 
 ## O que ainda falta
 
-Este caminho ainda cobre somente BG texto. Próximas integrações:
+Os quatro caminhos cobrem os rasterizadores BG, mas não selecionam nem compõem
+automaticamente todas as camadas do engine. Próximas integrações:
 
 - leitura automática de DISPCNT/BGxCNT/HOFS/VOFS pelo runtime DS;
 - BG affine tiled, BG extended affine e bitmap affine a partir de VRAM;
