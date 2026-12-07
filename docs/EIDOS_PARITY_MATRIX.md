@@ -26,7 +26,7 @@ Esta matriz é uma especificação de compatibilidade e trabalho. Ela não afirm
 | Área | Referência Eidos | Estado no Arkeon | Próxima entrega |
 |---|---|---|---|
 | Boot nativo | NitroMain real, scheduler e serviços DS | Parcial; existem bootstrap, OS/IRQ, heaps e unidades Platinum isoladas, mas não há boot jogável comprovado | Fechar ABI e dependências do caminho inicial; integrar o loop original de Platinum e comprovar título/NEW GAME |
-| Frame/VBlank | Ordem step, VBlank/commit, render e tick DS | FramePacer exato, driver headless e idle pump existem; waiter de plataforma agora é injetável, mas ainda usa thread sleep por padrão | Implementar espera de alta resolução no Windows e integrar o event loop sem duplicar o loop original de Platinum |
+| Frame/VBlank | Ordem step, VBlank/commit, render e tick DS | FramePacer exato, driver headless, idle pump com waiter injetável e waiter Windows de alta resolução implementado; métricas reais ainda ausentes | Medir jitter/consumo no Windows, implementar waiter nativo Linux/Android e integrar o event loop sem duplicar o loop original de Platinum |
 | Janela e apresentação | Janela SDL, dual-screen, fullscreen e layouts | Canvas dual-screen RGBA8 com orientação, intervalo, troca e modo de tela única; sem janela/presenter conectado | Backend multiplataforma, resize/fullscreen e upload dos buffers |
 | Modo duas telas | Empilhado/lado a lado, escala inteira, troca de telas | Layout do engine e compositor de canvas empilhado/lado a lado com intervalo e troca existem | Conectar preferências, escala, viewport, resize e stylus ao presenter |
 | Modo uma tela | Interface unificada com navegação por cena | Há matemática de layout e modo Remaster, mas não há inventário de cenas Platinum nem UI executável | Criar modo de uma tela com tela primária configurável e fallback dual; mapear cenas Platinum antes de redesenhar |
@@ -116,7 +116,8 @@ Desde a primeira versão desta matriz, foram adicionados:
 - `arkeon-renderer::present`: montagem de framebuffers Top/Bottom em canvas RGBA8, dual empilhado/lado a lado, gap, troca e modo de tela única.
 - `compose_presented_frame_into`: atualização de canvas reutilizável entre frames, preservando a alocação quando o tamanho não muda e limpando o intervalo entre telas.
 - `arkeon-engine::platform_events`: event pump normalizado para teclado, gamepad, ponteiro, hot-plug, foco perdido e suspensão, com snapshots conectáveis ao mapper e ao InputRouter.
-- `IdleFramePump::start_with_waiter` e o contrato `FrameWaiter`: permitem que o backend injete uma espera de alta resolução sem colocar APIs Windows/Android/Linux no núcleo. O default continua sendo `ThreadSleepFrameWaiter`, portanto a otimização de temporizador ainda não está concluída.
+- `IdleFramePump::start_with_waiter` e o contrato `FrameWaiter`: permitem injetar a espera da plataforma sem colocar APIs nativas no núcleo.
+- `arkeon-engine::windows_frame_waiter`: usa waitable timer de alta resolução no Windows 10 1803+, fallback para waitable timer comum e, em falha de API, `thread::sleep`. Ainda precisa de medição real de jitter/consumo; Linux/Android continuam com o waiter portátil.
 - Teste de integração do caminho evento normalizado → mapper → InputRouter → estado de entrada DS.
 
 Ainda não há janela host, coleta real de eventos do sistema, upload GPU, interface Android de controles virtuais ou áudio host. A implementação atual é a fronteira lógica e o compositor de buffer, não um presenter executável.
