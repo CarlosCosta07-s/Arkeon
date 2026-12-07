@@ -111,3 +111,10 @@ O pump também consulta `poll_host_timer3_irq` em cada ciclo. Se um overflow aco
 ## Publicação de entrada
 
 Quando uma `GuestMemorySession` é instalada pelo seu `ds_input_service()` no `GameRuntime`, os frames controlados pelo host publicam os sinais de entrada com o mesmo identificador do `FrameClock`. O `FrameDriver` faz isso antes da lógica do frame; o caminho de halt/idle usa `prepare_vblank_after_render` para publicar antes de levantar IF. Assim, os buffers que a lógica lê pertencem ao mesmo frame que será confirmado em VBlank. O adaptador de plataforma continua responsável por atualizar o estado host pendente entre frames.
+
+
+## Roteamento lógico de entrada
+
+A camada `arkeon_engine::input_router` agora separa estado físico host, eventos de script e injeções temporizadas. O `GameRuntime` publica a saída mesclada na `DsInputService` antes da amostragem automática ARM7/PXI. O roteador é opcional para preservar as fixtures que alimentam `GuestMemorySession` diretamente.
+
+A referência funcional é o contrato de `sdk/input.h` e `sdk/input.c` do Eidos; a adaptação Rust e os limites da etapa estão em [INPUT_ROUTING.md](INPUT_ROUTING.md). A integração cobre reprodução headless e a fronteira de estado, não a captura de eventos físicos: teclado, gamepad, mouse, toque Android, foco e hot-plug ainda pertencem ao adaptador de plataforma, que não está conectado ao app.
