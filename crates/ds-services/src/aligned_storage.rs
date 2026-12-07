@@ -13,6 +13,15 @@ pub(crate) struct AlignedStorage {
     layout: Layout,
 }
 
+impl Clone for AlignedStorage {
+    fn clone(&self) -> Self {
+        let mut cloned = Self::try_new(self.capacity(), self.alignment())
+            .expect("clonar backing alinhado requer uma alocação válida");
+        cloned.as_mut_slice().copy_from_slice(self.as_slice());
+        cloned
+    }
+}
+
 // SAFETY: AlignedStorage uniquely owns its allocation. Moving the owner between
 // threads does not move the allocation; shared access is serialized by the
 // OsArenaManager's mutex when the backing is shared.

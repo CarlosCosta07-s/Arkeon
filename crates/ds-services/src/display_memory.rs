@@ -3,6 +3,8 @@
 //! Backing host independente do renderer. Mantém os bytes guest consumidos
 //! pelos construtores BG/OBJ; não simula scanlines nem temporização DISPSTAT.
 
+use core::ptr::NonNull;
+
 /// Base dos registradores do engine principal.
 pub const DISPLAY_MAIN_REGISTERS_BASE: u32 = 0x0400_0000;
 /// Base dos registradores do engine secundário.
@@ -232,9 +234,79 @@ impl DsDisplayMemory {
         false
     }
 
+    /// Resolve palette RAM ou OAM para seu backing físico contíguo.
+    ///
+    /// A janela de registradores 2D nunca é exposta por ponteiro, pois seus
+    /// acessos precisam passar pelo dispatcher MMIO. Espelhos de palette/OAM
+    /// são aceitos somente quando o intervalo físico solicitado não cruza o
+    /// fim do backing que está sendo espelhado.
+    pub fn resolve_data_host_pointer(
+        &mut self,
+        address: u32,
+        access_size: usize,
+        required_alignment: usize,
+    ) -> Option<NonNull<u8>> {
+        if let Some(pointer) = resolve_mirrored_host_pointer(
+            &mut self.palette_ram,
+            address,
+            access_size,
+            required_alignment,
+            DS_PALETTE_RAM_BASE,
+            DS_PALETTE_MIRROR_WINDOW_BYTES,
+        ) {
+            self.bump_generation();
+            return Some(pointer);
+        }
+
+        if let Some(pointer) = resolve_mirrored_host_pointer(
+            &mut self.oam,
+            address,
+            access_size,
+            required_alignment,
+            DS_OAM_BASE,
+            DS_OAM_MIRROR_WINDOW_BYTES,
+        ) {
+            self.bump_generation();
+            return Some(pointer);
+        }
+
+        None
+    }
+
     fn bump_generation(&mut self) {
         self.generation = self.generation.wrapping_add(1);
     }
+}
+
+fn resolve_mirrored_host_pointer(
+    backing: &mut [u8],
+    address: u32,
+    access_size: usize,
+    required_alignment: usize,
+    base: u32,
+    mirror_window: usize,
+) -> Option<NonNull<u8>> {
+    if access_size == 0 || !required_alignment.is_power_of_two() {
+        return None;
+    }
+
+    let relative = usize::try_from(address.checked_sub(base)?).ok()?;
+    if relative >= mirror_window {
+        return None;
+    }
+
+    let offset = relative % backing.len();
+    let end = offset.checked_add(access_size)?;
+    if end > backing.len() || !(address as usize).is_multiple_of(required_alignment) {
+        return None;
+    }
+
+    let pointer = backing.as_mut_ptr().wrapping_add(offset);
+    if !(pointer as usize).is_multiple_of(required_alignment) {
+        return None;
+    }
+
+    NonNull::new(pointer)
 }
 
 fn range_offset(address: u32, length: usize, base: u32, size: usize) -> Option<usize> {

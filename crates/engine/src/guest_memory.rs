@@ -1482,9 +1482,9 @@ impl GuestMemorySession {
     /// Resolve endereços de dados da sessão para um ponteiro host alinhado.
     ///
     /// A resolução passa primeiro pelo classificador de backings especializados:
-    /// registradores, VRAM, palette/OAM, entrada compartilhada, OSSystemWork e
-    /// locks/PXI nunca são expostos como ponteiros de RAM comum. Esses acessos
-    /// devem continuar passando por seus serviços MMIO dedicados.
+    /// registradores e entrada compartilhada continuam no dispatcher MMIO.
+    /// Palette/OAM e LCDC podem produzir ponteiros somente quando o backing
+    /// físico contíguo está comprovadamente disponível para o intervalo pedido.
     ///
     /// O ponteiro tem o mesmo contrato de validade e exclusividade de
     /// GuestMemoryMap::resolve_host_pointer: mantenha a sessão viva, não remapeie
@@ -1498,6 +1498,24 @@ impl GuestMemorySession {
     ) -> Result<NonNull<u8>, GuestMemoryError> {
         if access_size == 0 {
             return Err(GuestMemoryError::EmptyPointerAccess);
+        }
+
+        if domain == GuestMemoryDomain::Arm9 {
+            if let Some(pointer) = self.display_memory.resolve_data_host_pointer(
+                guest_address.get(),
+                access_size,
+                required_alignment,
+            ) {
+                return Ok(pointer);
+            }
+
+            if let Some(pointer) = self.vram_memory.resolve_lcdc_host_pointer(
+                guest_address.get(),
+                access_size,
+                required_alignment,
+            ) {
+                return Ok(pointer);
+            }
         }
 
         if self.overlaps_specialized_guest_backing(guest_address, access_size)? {

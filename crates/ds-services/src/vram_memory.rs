@@ -5,6 +5,9 @@
 //! bancos físicos aparecem em cada janela. As páginas não mapeadas leem zero
 //! e descartam escritas, como o comportamento observado no Eidos.
 
+use core::ptr::NonNull;
+
+use crate::aligned_storage::AlignedStorage;
 use crate::vram_control::VramControlRegisters;
 
 /// Primeiro endereço da janela VRAM acessível por CPU.
@@ -66,7 +69,7 @@ impl DsVramMemorySnapshot {
 #[derive(Debug, Clone)]
 pub struct DsVramMemory {
     controls: VramControlRegisters,
-    physical: Vec<u8>,
+    physical: AlignedStorage,
     pages: Vec<Option<usize>>,
     generation: u64,
 }
@@ -83,7 +86,8 @@ impl DsVramMemory {
     pub fn new() -> Self {
         Self {
             controls: VramControlRegisters::new(),
-            physical: vec![0; VRAM_PHYSICAL_BYTES],
+            physical: AlignedStorage::try_new(VRAM_PHYSICAL_BYTES, 64)
+                .expect("alocar backing físico VRAM alinhado"),
             pages: vec![None; VRAM_CPU_WINDOW_BYTES / VRAM_CPU_PAGE_SIZE],
             generation: 0,
         }
@@ -102,7 +106,7 @@ impl DsVramMemory {
     pub fn snapshot(&self) -> DsVramMemorySnapshot {
         DsVramMemorySnapshot {
             bank_controls: self.controls.bank_controls(),
-            physical_bytes: self.physical.clone(),
+            physical_bytes: self.physical.as_slice().to_vec(),
             generation: self.generation,
         }
     }
@@ -118,7 +122,7 @@ impl DsVramMemory {
     pub fn bank_bytes(&self, bank_index: usize) -> Option<&[u8]> {
         let start = *BANK_OFFSETS.get(bank_index)?;
         let size = *BANK_SIZES.get(bank_index)?;
-        Some(&self.physical[start..start + size])
+        Some(&self.physical.as_slice()[start..start + size])
     }
 
     /// Lê e grava os bytes dos registradores VRAMCNT/WRAMCNT.
@@ -149,7 +153,7 @@ impl DsVramMemory {
         let Some(offset) = cpu_window_offset(address, output.len()) else {
             return false;
         };
-        read_pages(&self.pages, &self.physical, offset, output);
+        read_pages(&self.pages, self.physical.as_slice(), offset, output);
         true
     }
 
@@ -161,11 +165,60 @@ impl DsVramMemory {
         let Some(offset) = cpu_window_offset(address, input.len()) else {
             return false;
         };
-        let changed = write_pages(&self.pages, &mut self.physical, offset, input);
+        let changed = write_pages(&self.pages, self.physical.as_mut_slice(), offset, input);
         if changed {
             self.bump_generation();
         }
         true
+    }
+
+    /// Resolve um intervalo LCDC para o armazenamento físico contínuo A–I.
+    ///
+    /// O endereço só recebe ponteiro quando cada página do intervalo está
+    /// efetivamente mapeada em LCDC para o deslocamento físico correspondente.
+    /// Isso impede tratar uma janela VRAM desabilitada ou remapeada como RAM.
+    pub fn resolve_lcdc_host_pointer(
+        &mut self,
+        address: u32,
+        access_size: usize,
+        required_alignment: usize,
+    ) -> Option<NonNull<u8>> {
+        if access_size == 0 || !required_alignment.is_power_of_two() {
+            return None;
+        }
+
+        let offset = usize::try_from(address.checked_sub(LCDC_BASE)?).ok()?;
+        let end = offset.checked_add(access_size)?;
+        if end > self.physical.capacity()
+            || !(address as usize).is_multiple_of(required_alignment)
+        {
+            return None;
+        }
+
+        let lcdc_first_page =
+            usize::try_from(LCDC_BASE.checked_sub(VRAM_CPU_ADDRESS_BASE)?).ok()?
+                / VRAM_CPU_PAGE_SIZE;
+        let first_page = offset / VRAM_CPU_PAGE_SIZE;
+        let last_page = (end - 1) / VRAM_CPU_PAGE_SIZE;
+
+        for physical_page in first_page..=last_page {
+            let cpu_page = lcdc_first_page.checked_add(physical_page)?;
+            let expected_physical_offset = physical_page * VRAM_CPU_PAGE_SIZE;
+            if self.pages.get(cpu_page).copied().flatten()
+                != Some(expected_physical_offset)
+            {
+                return None;
+            }
+        }
+
+        let pointer = self.physical.as_mut_ptr().wrapping_add(offset);
+        if !(pointer as usize).is_multiple_of(required_alignment) {
+            return None;
+        }
+
+        let pointer = NonNull::new(pointer)?;
+        self.bump_generation();
+        Some(pointer)
     }
 
     fn rebuild_map(&mut self) {
@@ -385,6 +438,29 @@ mod tests {
         assert!(memory.read_guest(SUB_BG_BASE, &mut bytes));
         assert_eq!(bytes, [0]);
         assert_eq!(memory.bank_bytes(0).unwrap()[0], 0);
+    }
+
+    #[test]
+    fn lcdc_pointer_requires_contiguous_physical_bank_mapping() {
+        let mut memory = DsVramMemory::new();
+        assert!(memory.resolve_lcdc_host_pointer(LCDC_BASE, 4, 4).is_none());
+
+        assert!(memory.write_control_bytes(0, &[0x80; 7]));
+        assert!(memory.write_control_bytes(8, &[0x80; 2]));
+
+        let pointer = memory
+            .resolve_lcdc_host_pointer(LCDC_BASE, VRAM_PHYSICAL_BYTES, 4)
+            .expect("todos os bancos A-I estão contíguos em LCDC");
+        assert_eq!(pointer.as_ptr(), memory.physical.as_mut_ptr());
+        assert!(memory
+            .resolve_lcdc_host_pointer(LCDC_BASE + 4, VRAM_PHYSICAL_BYTES, 4)
+            .is_none());
+        assert!(memory
+            .resolve_lcdc_host_pointer(LCDC_BASE, VRAM_PHYSICAL_BYTES + 1, 4)
+            .is_none());
+
+        assert!(memory.write_control_bytes(0, &[0x81]));
+        assert!(memory.resolve_lcdc_host_pointer(LCDC_BASE, 4, 4).is_none());
     }
 
     #[test]
