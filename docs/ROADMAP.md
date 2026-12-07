@@ -98,7 +98,7 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Reproduzir a seleção de cópias do `SaveData_LoadCheck`, incluindo wrap de contadores, estados inválidos/parciais/válidos e seleção de pares recuperáveis; cobertura com fixtures sintéticas.
 - [x] Medir as seis entradas de `gExtraSaveTable` e suas três `sizeFunc` originais; validar os footers extras.
 - [x] Persistir a entrada não espelhada Hall of Fame (ID 0), com contador derivado da cópia íntegra, atualização das duas cópias, releitura/validação e substituição atômica na sessão.
-- [ ] Persistir as entradas espelhadas (IDs 1..=5) coordenando payload, `currKey`, `oldKey`, `keyFlag` e `MiscSaveBlock` na mesma transação.
+- [x] Persistir as entradas espelhadas (IDs 1..=5) coordenando payload, `currKey`, `oldKey`, `keyFlag` e `MiscSaveBlock` na mesma transação, com validação do candidato antes da troca atômica.
 - [x] Conectar `PlayerSaveView` ao `GameRuntime`: restaurar moedas de uma página PlayerSave previamente isolada e gravar o saldo de volta no mesmo campo.
 - [x] Alimentar o construtor com as 38 `sizeFunc` compiladas do upstream e conferir `pageInfo`/`blockInfo` contra os inicializadores C originais. Verificação Linux/Windows; ABI ARM32 continua pendente.
 - [x] Extrair a página Player reconstruída pelo ID `SAVE_TABLE_ENTRY_PLAYER = 1` e conectar a leitura/escrita de Coins ao `GameRuntime`; testar ida/volta com buffer sintético e atualizar o CRC16 da página. O boot ainda não inicializa um SaveData real.
