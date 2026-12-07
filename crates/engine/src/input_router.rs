@@ -7,9 +7,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use arkeon_ds_services::{
-    DS_KEY_A, DS_KEY_B, DS_KEY_DEBUG, DS_KEY_DOWN, DS_KEY_L, DS_KEY_LEFT, DS_KEY_R,
-    DS_KEY_RIGHT, DS_KEY_SELECT, DS_KEY_START, DS_KEY_UP, DS_KEY_VALID_MASK, DS_KEY_X,
-    DS_KEY_Y, DsInputError, DsInputState, DsTouchPoint,
+    DS_KEY_A, DS_KEY_B, DS_KEY_DEBUG, DS_KEY_DOWN, DS_KEY_L, DS_KEY_LEFT, DS_KEY_R, DS_KEY_RIGHT,
+    DS_KEY_SELECT, DS_KEY_START, DS_KEY_UP, DS_KEY_VALID_MASK, DS_KEY_X, DS_KEY_Y, DsInputError,
+    DsInputState, DsTouchPoint,
 };
 
 /// Limite máximo de uma injeção, em frames DS (60 segundos nominais).
@@ -58,13 +58,21 @@ pub enum InputRouterError {
 impl std::fmt::Display for InputRouterError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidButtons(bits) => write!(formatter, "máscara de botões inválida: {bits:#06x}"),
+            Self::InvalidButtons(bits) => {
+                write!(formatter, "máscara de botões inválida: {bits:#06x}")
+            }
             Self::InvalidTouch { x, y } => write!(formatter, "toque fora da tela DS: ({x}, {y})"),
             Self::FrameOverflow => formatter.write_str("frame de soltura excede u64"),
             Self::InjectionTooLong { requested, maximum } => {
-                write!(formatter, "injeção de {requested} frames excede o limite {maximum}")
+                write!(
+                    formatter,
+                    "injeção de {requested} frames excede o limite {maximum}"
+                )
             }
-            Self::FrameWentBackwards { previous, requested } => {
+            Self::FrameWentBackwards {
+                previous,
+                requested,
+            } => {
                 write!(formatter, "frame retrocedeu de {previous} para {requested}")
             }
             Self::EventSequenceExhausted => formatter.write_str("sequência de eventos esgotada"),
@@ -180,7 +188,11 @@ impl InputRouter {
     ) -> Result<(), InputRouterError> {
         validate_buttons(buttons, false)?;
         let release_frame = if hold != 0 {
-            Some(frame.checked_add(hold).ok_or(InputRouterError::FrameOverflow)?)
+            Some(
+                frame
+                    .checked_add(hold)
+                    .ok_or(InputRouterError::FrameOverflow)?,
+            )
         } else {
             None
         };
@@ -192,11 +204,7 @@ impl InputRouter {
     }
 
     /// Agenda soltura de botões mantidos pelo script.
-    pub fn schedule_release(
-        &mut self,
-        frame: u64,
-        buttons: u16,
-    ) -> Result<(), InputRouterError> {
+    pub fn schedule_release(&mut self, frame: u64, buttons: u16) -> Result<(), InputRouterError> {
         validate_buttons(buttons, false)?;
         self.push_event(frame, ScheduledInputKind::Release(buttons))
     }
@@ -211,7 +219,11 @@ impl InputRouter {
     ) -> Result<(), InputRouterError> {
         let point = DsTouchPoint::new(x, y).map_err(InputRouterError::from)?;
         let release_frame = if hold != 0 {
-            Some(frame.checked_add(hold).ok_or(InputRouterError::FrameOverflow)?)
+            Some(
+                frame
+                    .checked_add(hold)
+                    .ok_or(InputRouterError::FrameOverflow)?,
+            )
         } else {
             None
         };
@@ -259,10 +271,15 @@ impl InputRouter {
                     if !(3..=4).contains(&words.len()) {
                         return Err(fail("uso: frame press A+UP [hold]"));
                     }
-                    let buttons = parse_button_names(words[2]).ok_or_else(|| fail("botão inválido"))?;
+                    let buttons =
+                        parse_button_names(words[2]).ok_or_else(|| fail("botão inválido"))?;
                     let hold = parse_optional_hold(&words, 3).map_err(|message| fail(message))?;
                     let release = if hold != 0 {
-                        Some(frame.checked_add(hold).ok_or_else(|| fail("frame de soltura excede u64"))?)
+                        Some(
+                            frame
+                                .checked_add(hold)
+                                .ok_or_else(|| fail("frame de soltura excede u64"))?,
+                        )
                     } else {
                         None
                     };
@@ -275,7 +292,8 @@ impl InputRouter {
                     if words.len() != 3 {
                         return Err(fail("uso: frame release A+UP"));
                     }
-                    let buttons = parse_button_names(words[2]).ok_or_else(|| fail("botão inválido"))?;
+                    let buttons =
+                        parse_button_names(words[2]).ok_or_else(|| fail("botão inválido"))?;
                     parsed.push((frame, ScheduledInputKind::Release(buttons)));
                 }
                 "touch" => {
@@ -284,11 +302,15 @@ impl InputRouter {
                     }
                     let x = words[2].parse::<u16>().map_err(|_| fail("X inválido"))?;
                     let y = words[3].parse::<u16>().map_err(|_| fail("Y inválido"))?;
-                    let point = DsTouchPoint::new(x, y)
-                        .map_err(|_| fail("toque fora da tela 256x192"))?;
+                    let point =
+                        DsTouchPoint::new(x, y).map_err(|_| fail("toque fora da tela 256x192"))?;
                     let hold = parse_optional_hold(&words, 4).map_err(|message| fail(message))?;
                     let release = if hold != 0 {
-                        Some(frame.checked_add(hold).ok_or_else(|| fail("frame de soltura excede u64"))?)
+                        Some(
+                            frame
+                                .checked_add(hold)
+                                .ok_or_else(|| fail("frame de soltura excede u64"))?,
+                        )
                     } else {
                         None
                     };
@@ -314,21 +336,30 @@ impl InputRouter {
                     };
                     parsed.push((frame, ScheduledInputKind::Lid(closed)));
                 }
-                _ => return Err(fail("ação desconhecida (press, release, touch, untouch, lid)")),
+                _ => {
+                    return Err(fail(
+                        "ação desconhecida (press, release, touch, untouch, lid)",
+                    ));
+                }
             }
         }
 
-        let additional = u64::try_from(parsed.len())
-            .map_err(|_| InputScriptParseError { line: 0, message: "muitos eventos".to_owned() })?;
-        self.next_sequence.checked_add(additional).ok_or_else(|| InputScriptParseError {
+        let additional = u64::try_from(parsed.len()).map_err(|_| InputScriptParseError {
             line: 0,
-            message: "sequência de eventos esgotada".to_owned(),
+            message: "muitos eventos".to_owned(),
         })?;
-        for (frame, kind) in parsed {
-            self.push_event(frame, kind).map_err(|error| InputScriptParseError {
+        self.next_sequence
+            .checked_add(additional)
+            .ok_or_else(|| InputScriptParseError {
                 line: 0,
-                message: error.to_string(),
+                message: "sequência de eventos esgotada".to_owned(),
             })?;
+        for (frame, kind) in parsed {
+            self.push_event(frame, kind)
+                .map_err(|error| InputScriptParseError {
+                    line: 0,
+                    message: error.to_string(),
+                })?;
         }
         Ok(())
     }
@@ -386,7 +417,11 @@ impl InputRouter {
             .iter()
             .enumerate()
             .fold(0, |mask, (bit, frames)| {
-                if *frames != 0 { mask | (1 << bit) } else { mask }
+                if *frames != 0 {
+                    mask | (1 << bit)
+                } else {
+                    mask
+                }
             })
     }
 
@@ -404,7 +439,11 @@ impl InputRouter {
             }
         }
 
-        while self.events.first().is_some_and(|event| event.frame <= frame) {
+        while self
+            .events
+            .first()
+            .is_some_and(|event| event.frame <= frame)
+        {
             let event = self.events.remove(0);
             match event.kind {
                 ScheduledInputKind::Press(buttons) => self.script_buttons |= buttons,
@@ -420,7 +459,11 @@ impl InputRouter {
             & DS_KEY_VALID_MASK;
         let touch = self.script_touch.or(self.host.touch);
         let lid_closed = self.host.lid_closed || self.script_lid_closed;
-        self.current = DsInputState { buttons, touch, lid_closed };
+        self.current = DsInputState {
+            buttons,
+            touch,
+            lid_closed,
+        };
 
         for frames in &mut self.injected_frames {
             *frames = frames.saturating_sub(1);
@@ -435,17 +478,17 @@ impl InputRouter {
         self.current
     }
 
-    fn push_event(
-        &mut self,
-        frame: u64,
-        kind: ScheduledInputKind,
-    ) -> Result<(), InputRouterError> {
+    fn push_event(&mut self, frame: u64, kind: ScheduledInputKind) -> Result<(), InputRouterError> {
         let sequence = self.next_sequence;
         self.next_sequence = self
             .next_sequence
             .checked_add(1)
             .ok_or(InputRouterError::EventSequenceExhausted)?;
-        let event = ScheduledInputEvent { frame, sequence, kind };
+        let event = ScheduledInputEvent {
+            frame,
+            sequence,
+            kind,
+        };
         let position = self
             .events
             .partition_point(|existing| (existing.frame, existing.sequence) <= (frame, sequence));
@@ -470,7 +513,9 @@ impl InputRouterHandle {
     /// Cria um roteador compartilhado ainda não instalado em um runtime.
     #[must_use]
     pub fn new() -> Self {
-        Self { inner: Arc::new(Mutex::new(InputRouter::new())) }
+        Self {
+            inner: Arc::new(Mutex::new(InputRouter::new())),
+        }
     }
 
     /// Atualiza a entrada física do host.
@@ -479,12 +524,23 @@ impl InputRouterHandle {
     }
 
     /// Agenda uma pressão de script.
-    pub fn schedule_press(&self, frame: u64, buttons: u16, hold: u64) -> Result<(), InputRouterError> {
+    pub fn schedule_press(
+        &self,
+        frame: u64,
+        buttons: u16,
+        hold: u64,
+    ) -> Result<(), InputRouterError> {
         self.lock().schedule_press(frame, buttons, hold)
     }
 
     /// Agenda o stylus de script.
-    pub fn schedule_touch(&self, frame: u64, x: u16, y: u16, hold: u64) -> Result<(), InputRouterError> {
+    pub fn schedule_touch(
+        &self,
+        frame: u64,
+        x: u16,
+        y: u16,
+        hold: u64,
+    ) -> Result<(), InputRouterError> {
         self.lock().schedule_touch(frame, x, y, hold)
     }
 
@@ -579,7 +635,9 @@ fn parse_button_names(names: &str) -> Option<u16> {
 
 fn validate_state(state: DsInputState) -> Result<(), InputRouterError> {
     if state.buttons & !DS_KEY_VALID_MASK != 0 {
-        return Err(InputRouterError::InvalidButtons(state.buttons & !DS_KEY_VALID_MASK));
+        return Err(InputRouterError::InvalidButtons(
+            state.buttons & !DS_KEY_VALID_MASK,
+        ));
     }
     if let Some(point) = state.touch {
         DsTouchPoint::new(point.x, point.y).map_err(InputRouterError::from)?;
@@ -609,10 +667,12 @@ mod tests {
     #[test]
     fn merges_host_script_and_injection_without_losing_player_input() {
         let mut router = InputRouter::new();
-        router.set_host_state(DsInputState {
-            buttons: DS_KEY_A,
-            ..DsInputState::released()
-        }).unwrap();
+        router
+            .set_host_state(DsInputState {
+                buttons: DS_KEY_A,
+                ..DsInputState::released()
+            })
+            .unwrap();
         router.schedule_press(0, DS_KEY_B, 0).unwrap();
         router.inject(DS_KEY_A, 2).unwrap();
 
@@ -621,31 +681,44 @@ mod tests {
         assert_eq!(router.injected_buttons(), DS_KEY_A);
         assert_eq!(router.publish_frame(0).unwrap(), state);
         assert_eq!(router.injected_buttons(), DS_KEY_A);
-        assert_eq!(router.publish_frame(1).unwrap().buttons, DS_KEY_A | DS_KEY_B);
+        assert_eq!(
+            router.publish_frame(1).unwrap().buttons,
+            DS_KEY_A | DS_KEY_B
+        );
         assert_eq!(router.injected_buttons(), 0);
     }
 
     #[test]
     fn script_touch_overrides_host_and_lid_is_merged() {
         let mut router = InputRouter::new();
-        router.set_host_state(DsInputState {
-            touch: Some(DsTouchPoint::new(10, 20).unwrap()),
-            lid_closed: true,
-            ..DsInputState::released()
-        }).unwrap();
+        router
+            .set_host_state(DsInputState {
+                touch: Some(DsTouchPoint::new(10, 20).unwrap()),
+                lid_closed: true,
+                ..DsInputState::released()
+            })
+            .unwrap();
         router.schedule_touch(4, 100, 80, 1).unwrap();
-        assert_eq!(router.publish_frame(4).unwrap().touch, Some(DsTouchPoint::new(100, 80).unwrap()));
-        assert_eq!(router.publish_frame(5).unwrap().touch, Some(DsTouchPoint::new(10, 20).unwrap()));
+        assert_eq!(
+            router.publish_frame(4).unwrap().touch,
+            Some(DsTouchPoint::new(100, 80).unwrap())
+        );
+        assert_eq!(
+            router.publish_frame(5).unwrap().touch,
+            Some(DsTouchPoint::new(10, 20).unwrap())
+        );
         assert!(router.current_state().lid_closed);
     }
 
     #[test]
     fn host_mask_hides_host_and_script_but_not_injection() {
         let mut router = InputRouter::new();
-        router.set_host_state(DsInputState {
-            buttons: DS_KEY_A,
-            ..DsInputState::released()
-        }).unwrap();
+        router
+            .set_host_state(DsInputState {
+                buttons: DS_KEY_A,
+                ..DsInputState::released()
+            })
+            .unwrap();
         router.schedule_press(0, DS_KEY_B, 0).unwrap();
         router.set_host_mask(DS_KEY_A | DS_KEY_B).unwrap();
         router.inject(DS_KEY_A, 1).unwrap();
@@ -661,19 +734,28 @@ mod tests {
         router.publish_frame(9).unwrap();
         assert_eq!(router.current_state().buttons & DS_KEY_A, 0);
         router.schedule_press(3, DS_KEY_B, 0).unwrap();
-        assert_eq!(router.publish_frame(10).unwrap().buttons & DS_KEY_B, DS_KEY_B);
+        assert_eq!(
+            router.publish_frame(10).unwrap().buttons & DS_KEY_B,
+            DS_KEY_B
+        );
     }
 
     #[test]
     fn text_script_load_is_atomic_and_supports_eidos_event_forms() {
         let mut router = InputRouter::new();
-        router.load_script(
-            "# deterministic input\n0 press A+UP 2\n3 touch 128 96 2\n7 lid closed",
-        ).unwrap();
+        router
+            .load_script("# deterministic input\n0 press A+UP 2\n3 touch 128 96 2\n7 lid closed")
+            .unwrap();
         assert_eq!(router.pending_event_count(), 5);
-        assert_eq!(router.publish_frame(0).unwrap().buttons, DS_KEY_A | arkeon_ds_services::DS_KEY_UP);
+        assert_eq!(
+            router.publish_frame(0).unwrap().buttons,
+            DS_KEY_A | arkeon_ds_services::DS_KEY_UP
+        );
         assert_eq!(router.publish_frame(2).unwrap().buttons, 0);
-        assert_eq!(router.publish_frame(3).unwrap().touch, Some(DsTouchPoint::new(128, 96).unwrap()));
+        assert_eq!(
+            router.publish_frame(3).unwrap().touch,
+            Some(DsTouchPoint::new(128, 96).unwrap())
+        );
         assert_eq!(router.publish_frame(5).unwrap().touch, None);
         assert!(router.publish_frame(7).unwrap().lid_closed);
 
@@ -685,7 +767,10 @@ mod tests {
     #[test]
     fn rejects_debug_button_for_injection_and_long_press() {
         let mut router = InputRouter::new();
-        assert_eq!(router.inject(DS_KEY_DEBUG, 1), Err(InputRouterError::InvalidButtons(DS_KEY_DEBUG)));
+        assert_eq!(
+            router.inject(DS_KEY_DEBUG, 1),
+            Err(InputRouterError::InvalidButtons(DS_KEY_DEBUG))
+        );
         assert!(matches!(
             router.inject(DS_KEY_A, 3_601),
             Err(InputRouterError::InjectionTooLong { .. })
@@ -701,7 +786,10 @@ mod tests {
         assert_eq!(router.publish_frame(12).unwrap().buttons, DS_KEY_A);
         assert_eq!(
             router.publish_frame(11),
-            Err(InputRouterError::FrameWentBackwards { previous: 12, requested: 11 })
+            Err(InputRouterError::FrameWentBackwards {
+                previous: 12,
+                requested: 11
+            })
         );
     }
 }
