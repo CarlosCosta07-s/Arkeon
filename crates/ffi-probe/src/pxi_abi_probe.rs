@@ -325,7 +325,11 @@ mod tests {
 
         assert_eq!(
             service.dispatch_one(GuestMemoryDomain::Arm7),
-            Ok(PxiDispatchOutcome::CallbackInvoked { tag: 5 })
+            Ok(PxiDispatchOutcome::RtcCommandProcessed {
+                tag: 5,
+                command: 0x10,
+                result: 0,
+            })
         );
         assert_eq!(
             service.dispatch_one(GuestMemoryDomain::Arm9),
