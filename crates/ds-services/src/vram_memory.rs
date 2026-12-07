@@ -450,9 +450,11 @@ mod tests {
     #[test]
     fn guest_vram_pointer_uses_the_current_map_and_rejects_fragmented_ranges() {
         let mut memory = DsVramMemory::new();
-        assert!(memory
-            .resolve_guest_host_pointer(MAIN_BG_BASE, 4, 4)
-            .is_none());
+        assert!(
+            memory
+                .resolve_guest_host_pointer(MAIN_BG_BASE, 4, 4)
+                .is_none()
+        );
 
         assert!(memory.write_control_bytes(0, &[0x81]));
         let main_bg = memory
@@ -462,16 +464,20 @@ mod tests {
             main_bg.as_ptr(),
             memory.physical.as_mut_ptr().wrapping_add(8)
         );
-        assert!(memory
-            .resolve_guest_host_pointer(MAIN_BG_BASE + 0x1FFF0, 32, 4)
-            .is_none());
+        assert!(
+            memory
+                .resolve_guest_host_pointer(MAIN_BG_BASE + 0x1FFF0, 32, 4)
+                .is_none()
+        );
 
         // Banco C entra no próximo segmento Main BG, mas seu offset físico é
         // 0x40000 e não 0x20000: um único ponteiro não pode cobrir o intervalo.
         assert!(memory.write_control_bytes(2, &[0x89]));
-        assert!(memory
-            .resolve_guest_host_pointer(MAIN_BG_BASE, 0x40000, 4)
-            .is_none());
+        assert!(
+            memory
+                .resolve_guest_host_pointer(MAIN_BG_BASE, 0x40000, 4)
+                .is_none()
+        );
         let bank_c = memory
             .resolve_guest_host_pointer(MAIN_BG_BASE + 0x20000, 0x20000, 4)
             .expect("as páginas internas do banco C são contíguas");
@@ -481,20 +487,26 @@ mod tests {
         );
 
         assert!(memory.write_control_bytes(0, &[0x82]));
-        assert!(memory
-            .resolve_guest_host_pointer(MAIN_BG_BASE, 4, 4)
-            .is_none());
-        assert!(memory
-            .resolve_guest_host_pointer(MAIN_OBJ_BASE, 4, 4)
-            .is_some());
+        assert!(
+            memory
+                .resolve_guest_host_pointer(MAIN_BG_BASE, 4, 4)
+                .is_none()
+        );
+        assert!(
+            memory
+                .resolve_guest_host_pointer(MAIN_OBJ_BASE, 4, 4)
+                .is_some()
+        );
     }
 
     #[test]
     fn lcdc_pointer_requires_all_nine_banks_in_physical_order() {
         let mut memory = DsVramMemory::new();
-        assert!(memory
-            .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE, 4, 4)
-            .is_none());
+        assert!(
+            memory
+                .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE, 4, 4)
+                .is_none()
+        );
 
         assert!(memory.write_control_bytes(0, &[0x80; 7]));
         assert!(memory.write_control_bytes(8, &[0x80; 2]));
@@ -503,17 +515,23 @@ mod tests {
             .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE, VRAM_PHYSICAL_BYTES, 4)
             .expect("todos os bancos A-I estão contíguos em LCDC");
         assert_eq!(pointer.as_ptr(), memory.physical.as_mut_ptr());
-        assert!(memory
-            .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE + 4, VRAM_PHYSICAL_BYTES, 4)
-            .is_none());
-        assert!(memory
-            .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE, VRAM_PHYSICAL_BYTES + 1, 4)
-            .is_none());
+        assert!(
+            memory
+                .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE + 4, VRAM_PHYSICAL_BYTES, 4)
+                .is_none()
+        );
+        assert!(
+            memory
+                .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE, VRAM_PHYSICAL_BYTES + 1, 4)
+                .is_none()
+        );
 
         assert!(memory.write_control_bytes(0, &[0x81]));
-        assert!(memory
-            .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE, 4, 4)
-            .is_none());
+        assert!(
+            memory
+                .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE, 4, 4)
+                .is_none()
+        );
     }
 
     #[test]
