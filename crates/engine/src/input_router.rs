@@ -47,6 +47,10 @@ pub enum InputRouterError {
     FrameWentBackwards { previous: u64, requested: u64 },
     /// O contador interno de sequência de eventos esgotou.
     EventSequenceExhausted,
+    /// A sessão ainda não instalou um roteador de entrada.
+    RouterNotInstalled,
+    /// Uma calibração host inválida foi recusada.
+    InvalidCalibration,
 }
 
 impl std::fmt::Display for InputRouterError {
@@ -62,6 +66,8 @@ impl std::fmt::Display for InputRouterError {
                 write!(formatter, "frame retrocedeu de {previous} para {requested}")
             }
             Self::EventSequenceExhausted => formatter.write_str("sequência de eventos esgotada"),
+            Self::RouterNotInstalled => formatter.write_str("roteador de entrada não instalado"),
+            Self::InvalidCalibration => formatter.write_str("calibração de toque inválida"),
         }
     }
 }
@@ -73,7 +79,7 @@ impl From<DsInputError> for InputRouterError {
         match value {
             DsInputError::TouchOutOfBounds { x, y } => Self::InvalidTouch { x, y },
             DsInputError::UnsupportedButtonBits(bits) => Self::InvalidButtons(bits),
-            DsInputError::InvalidCalibration => Self::InvalidButtons(0),
+            DsInputError::InvalidCalibration => Self::InvalidCalibration,
         }
     }
 }
@@ -154,9 +160,13 @@ impl InputRouter {
         hold: u64,
     ) -> Result<(), InputRouterError> {
         validate_buttons(buttons, false)?;
+        let release_frame = if hold != 0 {
+            Some(frame.checked_add(hold).ok_or(InputRouterError::FrameOverflow)?)
+        } else {
+            None
+        };
         self.push_event(frame, ScheduledInputKind::Press(buttons))?;
-        if hold != 0 {
-            let release_frame = frame.checked_add(hold).ok_or(InputRouterError::FrameOverflow)?;
+        if let Some(release_frame) = release_frame {
             self.push_event(release_frame, ScheduledInputKind::Release(buttons))?;
         }
         Ok(())
@@ -181,9 +191,13 @@ impl InputRouter {
         hold: u64,
     ) -> Result<(), InputRouterError> {
         let point = DsTouchPoint::new(x, y).map_err(InputRouterError::from)?;
+        let release_frame = if hold != 0 {
+            Some(frame.checked_add(hold).ok_or(InputRouterError::FrameOverflow)?)
+        } else {
+            None
+        };
         self.push_event(frame, ScheduledInputKind::Touch(point))?;
-        if hold != 0 {
-            let release_frame = frame.checked_add(hold).ok_or(InputRouterError::FrameOverflow)?;
+        if let Some(release_frame) = release_frame {
             self.push_event(release_frame, ScheduledInputKind::Untouch)?;
         }
         Ok(())
@@ -357,6 +371,21 @@ impl InputRouterHandle {
     /// Agenda uma alteração da tampa.
     pub fn schedule_lid(&self, frame: u64, closed: bool) -> Result<(), InputRouterError> {
         self.lock().schedule_lid(frame, closed)
+    }
+
+    /// Configura quais botões host/script são consumidos por uma interface.
+    pub fn set_host_mask(&self, mask: u16) -> Result<(), InputRouterError> {
+        self.lock().set_host_mask(mask)
+    }
+
+    /// Libera os eventos e estados mantidos pelo script.
+    pub fn clear_script(&self) {
+        self.lock().clear_script();
+    }
+
+    /// Libera todas as injeções ativas.
+    pub fn clear_injections(&self) {
+        self.lock().clear_injections();
     }
 
     /// Agenda a soltura de botões.
