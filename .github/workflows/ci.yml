@@ -34,6 +34,16 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Generate lockfile for host-backend validation
+        run: cargo generate-lockfile
+
+      - name: Export generated lockfile for repository update
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          echo "__ARKEON_LOCKFILE_BEGIN__"
+          cat Cargo.lock
+          echo "__ARKEON_LOCKFILE_END__"
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
@@ -87,6 +97,9 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Generate lockfile for Android host-backend validation
+        run: cargo generate-lockfile
+
       - name: Add Android Rust target
         run: rustup target add aarch64-linux-android
 
@@ -103,4 +116,4 @@ jobs:
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=${TOOLCHAIN}/aarch64-linux-android21-clang" >> "${GITHUB_ENV}"
 
       - name: Cross-compile runtime and C/Rust compatibility crates
-        run: cargo test --no-run --locked --target aarch64-linux-android -p arkeon-ffi-probe -p arkeon-ds-sdk-compat -p arkeon-ds-services -p arkeon-cartridge -p arkeon-pokeplatinum -p arkeon-engine --all-targets
+        run: cargo test --no-run --locked --target aarch64-linux-android -p arkeon-ffi-probe -p arkeon-ds-sdk-compat -p arkeon-ds-services -p arkeon-cartridge -p arkeon-pokeplatinum -p arkeon-engine -p arkeon-platform-host --all-targets
