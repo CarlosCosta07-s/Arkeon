@@ -32,8 +32,7 @@ pub extern "C" fn gx_set_bank_for_lcdc(lcdc: i32) {
     }
 
     let result = with_active_session_mut(|session, domain| {
-        domain == GuestMemoryDomain::Arm9
-            && session.set_vram_lcdc_bank_mask(lcdc as u16)
+        domain == GuestMemoryDomain::Arm9 && session.set_vram_lcdc_bank_mask(lcdc as u16)
     });
 
     if !matches!(result, Some(true)) {
