@@ -75,7 +75,8 @@ impl Drop for DsAddressApiBindingGuard<'_> {
     }
 }
 
-fn with_active_session_mut<R>(
+/// Executa uma operação sobre a sessão C ativa nesta thread e domínio.
+pub(crate) fn with_active_session_mut<R>(
     operation: impl FnOnce(&mut GuestMemorySession, GuestMemoryDomain) -> R,
 ) -> Option<R> {
     let binding =
