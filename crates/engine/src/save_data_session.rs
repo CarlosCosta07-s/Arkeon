@@ -428,8 +428,13 @@ impl SaveDataFileSession {
         }
 
         self.store
-            .write_atomic(&candidate)
-            .map_err(SaveDataFileSessionError::Storage)?;
+            .write_atomic_if_unchanged(&self.raw_image, &candidate)
+            .map_err(|error| match error {
+                SaveFileStoreError::SourceSnapshotMismatch => {
+                    SaveDataFileSessionError::SourceSnapshotMismatch
+                }
+                other => SaveDataFileSessionError::Storage(other),
+            })?;
 
         self.raw_image = candidate;
         self.save_data = reconstructed;

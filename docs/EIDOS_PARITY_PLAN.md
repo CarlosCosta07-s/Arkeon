@@ -1037,3 +1037,14 @@ Referência revista em Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, pa
 **Adaptação e implementação Arkeon:** o formato SSEQ é o do SDK do DS, também usado por Platinum. `SseqVariables`, a decodificação dos prefixos e a execução na linha do tempo são código próprio em Rust. O opcode de sweep foi corrigido para `0xE3`.
 
 **Verificação:** somente fixtures sintéticas. Falta conferir com sequências reais de Platinum. Tie, portamento, modulação, execução em tempo real ligada às chamadas de som do jogo e saída de áudio continuam pendentes.
+
+
+## Incremento de persistência concorrente — 07/12/2026
+
+**Referência Eidos:** branch `main`, HEAD `0c81629e7cc720aa484e047ae3275cbe0351fdd0`, consultado em 07/12/2026. Foram lidos `sdk/plat_save.h` e `sdk/plat_save.c`: o Eidos sincroniza um arquivo temporário irmão antes da troca atômica, e expõe um bloqueio de pasta liberado pelo sistema quando o processo termina para operações de organização dos saves.
+
+**Adaptação Arkeon:** o formato de Platinum exige que uma sessão não sobrescreva uma imagem atualizada por outra sessão. O Arkeon agora mantém um lock de sistema operacional por caminho de save durante a comparação do snapshot e a troca atômica. A operação `write_atomic_if_unchanged` recusa a segunda gravação quando duas sessões partem do mesmo snapshot. O arquivo lateral de lock permanece no diretório para que processos concorrentes continuem bloqueando o mesmo objeto; não deve ser removido enquanto a aplicação estiver ativa.
+
+**Verificação adicionada:** testes sintéticos cobrem snapshot obsoleto e dois escritores concorrentes; exatamente um pode confirmar a imagem. A integração da sessão `SaveDataFileSession` usa essa operação no commit final da imagem validada. A CI desta alteração ainda precisa confirmar Linux, Windows e cross-compile Android arm64.
+
+**Limite:** outros programas que alterem o save sem adquirir o lock do Arkeon não participam da coordenação; a pasta privada da aplicação continua sendo a fronteira esperada.

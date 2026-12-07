@@ -32,6 +32,8 @@ pub enum SaveFileStoreError {
         /// Limite máximo aceito em bytes.
         maximum: usize,
     },
+    /// A imagem no destino não corresponde ao snapshot esperado pelo chamador.
+    SourceSnapshotMismatch,
     /// Erro do sistema de arquivos.
     Io(io::Error),
 }
@@ -44,6 +46,9 @@ impl Display for SaveFileStoreError {
                 formatter,
                 "imagem de save tem {actual} bytes; o limite é {maximum}"
             ),
+            Self::SourceSnapshotMismatch => {
+                formatter.write_str("o arquivo de save mudou desde a leitura do snapshot")
+            }
             Self::Io(error) => write!(formatter, "falha no arquivo de save: {error}"),
         }
     }
@@ -53,7 +58,7 @@ impl Error for SaveFileStoreError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Io(error) => Some(error),
-            Self::InvalidPath | Self::FileTooLarge { .. } => None,
+            Self::InvalidPath | Self::FileTooLarge { .. } | Self::SourceSnapshotMismatch => None,
         }
     }
 }
@@ -128,6 +133,76 @@ impl SaveFileStore {
     /// remove o temporário. Não cria backup paralelo: as cópias e os footers
     /// redundantes de Pokémon Platinum pertencem ao formato interno do save.
     pub fn write_atomic(&self, image: &[u8]) -> Result<(), SaveFileStoreError> {
+        let _lock = self.acquire_exclusive_lock()?;
+        self.write_atomic_unlocked(image)
+    }
+
+    /// Substitui a imagem somente quando o arquivo ainda corresponde ao snapshot.
+    ///
+    /// O bloqueio é adquirido antes da comparação e permanece ativo até o fim
+    /// da troca atômica. Duas sessões Arkeon abertas sobre a mesma versão não
+    /// conseguem confirmar ambas a gravação: a primeira substitui o arquivo;
+    /// a segunda observa a divergência e recebe SourceSnapshotMismatch.
+    pub fn write_atomic_if_unchanged(
+        &self,
+        expected_snapshot: &[u8],
+        image: &[u8],
+    ) -> Result<(), SaveFileStoreError> {
+        let _lock = self.acquire_exclusive_lock()?;
+        if !self.matches_snapshot(expected_snapshot)? {
+            return Err(SaveFileStoreError::SourceSnapshotMismatch);
+        }
+        self.write_atomic_unlocked(image)
+    }
+
+    fn acquire_exclusive_lock(&self) -> Result<File, SaveFileStoreError> {
+        validate_file_path(&self.path)?;
+        let parent = parent_directory(&self.path);
+        fs::create_dir_all(parent)?;
+
+        let target_name = self
+            .path
+            .file_name()
+            .ok_or(SaveFileStoreError::InvalidPath)?;
+        let mut lock_name = OsString::from(".");
+        lock_name.push(target_name);
+        lock_name.push(".arkeon-lock");
+        let lock_path = parent.join(lock_name);
+
+        // O arquivo de lock permanece no diretório. Removê-lo ao liberar o
+        // lock permitiria que um processo aguardasse no inode antigo enquanto
+        // outro criasse e bloqueasse um inode novo para o mesmo caminho.
+        let lock_file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(lock_path)?;
+        lock_file.lock()?;
+        Ok(lock_file)
+    }
+
+    fn matches_snapshot(&self, expected_snapshot: &[u8]) -> Result<bool, SaveFileStoreError> {
+        let file = match File::open(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error.into()),
+        };
+
+        let expected_size = u64::try_from(expected_snapshot.len()).unwrap_or(u64::MAX);
+        if file.metadata()?.len() != expected_size {
+            return Ok(false);
+        }
+
+        // Limita a leitura a um byte além do tamanho esperado para detectar
+        // também crescimento ocorrido depois da consulta ao metadata.
+        let mut current = Vec::with_capacity(expected_snapshot.len());
+        file.take(expected_size.saturating_add(1))
+            .read_to_end(&mut current)?;
+        Ok(current == expected_snapshot)
+    }
+
+    fn write_atomic_unlocked(&self, image: &[u8]) -> Result<(), SaveFileStoreError> {
         validate_file_path(&self.path)?;
         let parent = parent_directory(&self.path);
         fs::create_dir_all(parent)?;
@@ -344,10 +419,21 @@ mod tests {
             store.read(64).expect("ler imagem substituída"),
             Some(b"new-complete-image".to_vec())
         );
-        let entries = fs::read_dir(directory.path())
+        let entries: Vec<_> = fs::read_dir(directory.path())
             .expect("listar diretório")
-            .count();
-        assert_eq!(entries, 1, "nenhum temporário deve permanecer");
+            .map(|entry| entry.expect("entrada do diretório").file_name())
+            .collect();
+        assert!(entries.contains(&std::ffi::OsString::from(
+            ".platinum.sav.arkeon-lock"
+        )));
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|name| name.to_string_lossy().contains(".arkeon-tmp-"))
+                .count(),
+            0,
+            "nenhum temporário deve permanecer"
+        );
     }
 
     #[test]
@@ -363,12 +449,99 @@ mod tests {
             fs::read(target.join("sentinel")).expect("sentinela preservada"),
             b"keep"
         );
+        let entries: Vec<_> = fs::read_dir(directory.path())
+            .expect("listar diretório pai")
+            .map(|entry| entry.expect("entrada do diretório").file_name())
+            .collect();
+        assert!(entries.contains(&std::ffi::OsString::from(
+            ".platinum.sav.arkeon-lock"
+        )));
         assert_eq!(
-            fs::read_dir(directory.path())
-                .expect("listar diretório pai")
+            entries
+                .iter()
+                .filter(|name| name.to_string_lossy().contains(".arkeon-tmp-"))
                 .count(),
-            1,
+            0,
             "temporário precisa ser removido após falha"
+        );
+    }
+
+    #[test]
+    fn conditional_replace_rejects_a_stale_snapshot() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("platinum.sav");
+        let store = SaveFileStore::new(&path);
+        let original = b"original-save-image";
+        store.write_atomic(original).expect("gravar imagem inicial");
+
+        store
+            .write_atomic(b"updated-by-another-session")
+            .expect("simular outra sessão");
+
+        assert!(matches!(
+            store.write_atomic_if_unchanged(original, b"stale-replacement"),
+            Err(SaveFileStoreError::SourceSnapshotMismatch)
+        ));
+        assert_eq!(
+            store.read(128).expect("ler imagem preservada"),
+            Some(b"updated-by-another-session".to_vec())
+        );
+    }
+
+    #[test]
+    fn concurrent_conditional_writers_cannot_both_commit_the_same_snapshot() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let directory = TestDirectory::new();
+        let path = directory.path().join("platinum.sav");
+        SaveFileStore::new(&path)
+            .write_atomic(b"shared-snapshot")
+            .expect("gravar snapshot inicial");
+
+        let barrier = Arc::new(Barrier::new(3));
+        let first_path = path.clone();
+        let first_barrier = Arc::clone(&barrier);
+        let first = thread::spawn(move || {
+            first_barrier.wait();
+            SaveFileStore::new(first_path)
+                .write_atomic_if_unchanged(b"shared-snapshot", b"writer-one")
+        });
+
+        let second_path = path.clone();
+        let second_barrier = Arc::clone(&barrier);
+        let second = thread::spawn(move || {
+            second_barrier.wait();
+            SaveFileStore::new(second_path)
+                .write_atomic_if_unchanged(b"shared-snapshot", b"writer-two")
+        });
+
+        barrier.wait();
+        let first_result = first.join().expect("primeiro escritor terminou");
+        let second_result = second.join().expect("segundo escritor terminou");
+
+        assert_ne!(
+            first_result.is_ok(),
+            second_result.is_ok(),
+            "exatamente um escritor pode confirmar o mesmo snapshot"
+        );
+        let losing_result = if first_result.is_err() {
+            first_result
+        } else {
+            second_result
+        };
+        assert!(matches!(
+            losing_result,
+            Err(SaveFileStoreError::SourceSnapshotMismatch)
+        ));
+
+        let final_image = SaveFileStore::new(&path)
+            .read(64)
+            .expect("ler imagem final")
+            .expect("imagem final presente");
+        assert!(
+            final_image == b"writer-one" || final_image == b"writer-two",
+            "o arquivo deve conter integralmente o vencedor"
         );
     }
 

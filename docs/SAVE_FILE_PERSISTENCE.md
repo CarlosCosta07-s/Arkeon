@@ -13,6 +13,8 @@ O serviço de arquivo não interpreta bytes como SaveData. A camada `arkeon_engi
 
 - `read(maximum_bytes)` retorna `None` quando o arquivo não existe e recusa arquivos acima do limite informado pelo chamador. O limite também é verificado durante a leitura para detectar crescimento concorrente.
 - `write_atomic(image)` cria o diretório pai, grava um temporário exclusivo ao lado do destino, escreve todos os bytes e chama `sync_all` antes de substituir o arquivo ativo.
+- Antes de escrever, o Arkeon adquire um bloqueio exclusivo do sistema operacional em um arquivo lateral estável, `.<nome-do-save>.arkeon-lock`. O arquivo lateral permanece vazio no diretório após o uso; o bloqueio é liberado pelo sistema quando o handle fecha ou o processo termina.
+- `write_atomic_if_unchanged(snapshot, image)` mantém esse bloqueio durante a comparação byte a byte do arquivo atual com o snapshot e durante a substituição. Se outra sessão Arkeon já gravou uma versão nova, a operação retorna conflito em vez de sobrescrever essa versão.
 - Linux e Android usam `rename` POSIX no mesmo diretório. Windows usa `MoveFileExW` com `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`.
 - Um temporário que falha antes da troca é removido. O arquivo anterior não é aberto para escrita nem truncado durante a preparação.
 - A camada não cria um segundo arquivo de backup: as cópias e footers redundantes internas de Platinum são responsabilidade do formato SaveData; backups e slots de usuário pertencem ao futuro gerenciador do aplicativo.
@@ -26,7 +28,7 @@ O serviço de arquivo não interpreta bytes como SaveData. A camada `arkeon_engi
 - chama o leitor `load_save_image` para selecionar as cópias e reconstruir Normal/Boxes;
 - expõe `save_data()` e `into_save_data()`, permitindo transferir o corpo reconstruído para `GameRuntime`. Os testes exercitam a leitura de Coins pela página Player usando somente uma imagem sintética.
 
-`persist_validated_image(candidate)` decodifica novamente a imagem candidata e só chama a substituição atômica quando o resultado de Normal/Boxes é `SaveDataLoadResult::Ok`. Uma imagem ausente, truncada, vazia, parcialmente válida ou incoerente não substitui o arquivo anterior.
+`persist_validated_image(candidate)` decodifica novamente a imagem candidata e só chama a substituição atômica quando o resultado de Normal/Boxes é `SaveDataLoadResult::Ok`. A troca usa compare-and-replace sob bloqueio exclusivo: a imagem original ainda precisa corresponder ao snapshot que a sessão abriu. Uma imagem ausente, truncada, vazia, parcialmente válida ou incoerente não substitui o arquivo anterior.
 
 `persist_block(reconstructed, block_id)` implementa a gravação incremental de um bloco Normal (0) ou Boxes (1) já existente e íntegro, conforme `SaveData_SaveBlock` do upstream:
 
@@ -70,20 +72,21 @@ A chave de quatro bytes no início do payload é escrita pelo protocolo original
 
 ## Referência de comportamento
 
-Na revisão de 04/12/2026, Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, foram consultados `sdk/save.h`, `sdk/plat_save.h`, `sdk/plat_save.c` e `sdk/save.c`. O comportamento observado é a gravação do arquivo inteiro em um temporário irmão, sincronização e substituição em uma única operação, com implementação de troca específica por sistema operacional.
+Na revisão de 07/12/2026, Eidos HEAD `0c81629e7cc720aa484e047ae3275cbe0351fdd0`, foram consultados `sdk/plat_save.h` e `sdk/plat_save.c`. O comportamento observado mantém a gravação em temporário irmão, sincronização e substituição em uma única operação, com implementação específica por sistema operacional. O Eidos também oferece um bloqueio de diretório para operações de organização em `bw_plat_lock_folder`; seu comentário documenta que o sistema libera o bloqueio quando o processo termina.
 
-O Arkeon implementa essa propriedade com Rust e uma chamada Win32 mínima isolada; não copia código, estruturas, scripts ou ferramentas do Eidos. A lógica de arquivo também não substitui as regras de salvamento de Pokémon Platinum.
+O Arkeon implementa uma solução própria em Rust: bloqueio exclusivo por arquivo de save e compare-and-replace do snapshot durante a seção protegida, além da troca atômica já existente. Não copia código, estruturas, scripts ou ferramentas do Eidos. A lógica de arquivo também não substitui as regras de salvamento de Pokémon Platinum.
 
 ## Limites atuais
 
 - A sessão e o staging incremental são headless e testados com imagens/blocos sintéticos; não foram confrontados com um `.sav` real nem com uma sessão real do jogo/`FieldSystem`.
 - O fluxo incremental cobre `SaveData_SaveBlock` e a recuperação completa cobre estados existentes `Ok`/`Corrupt`. O primeiro save de um jogo realmente novo (`Empty`/`fullSaveRequired`) ainda não foi implementado: é necessário executar as 38 `initFunc` originais de `gSaveTable` para preencher o corpo inicial antes de gerar os blocos.
 - A entrada extra não espelhada de Hall of Fame (ID 0) já pode ser persistida pela sessão. Os IDs 1..=5 de `gExtraSaveTable` continuam pendentes: precisam de uma transação coordenada entre o payload espelhado, `currKey`, `oldKey`, `keyFlag` e a página `MiscSaveBlock`, junto com Normal/Boxes quando alterados.
-- A comparação byte a byte detecta alterações que já ocorreram antes da checagem, mas ainda não há lock interprocesso. O host deve garantir um único escritor por caminho; uma escrita concorrente que aconteça entre a checagem e a troca atômica requer uma camada de coordenação.
+- As gravações Arkeon por um mesmo caminho são serializadas por um bloqueio exclusivo do sistema operacional; o compare-and-replace verifica novamente o snapshot já dentro da seção protegida. Outros programas que modifiquem o arquivo sem respeitar o arquivo de lock não podem ser serializados pelo Arkeon, embora uma alteração detectada antes da troca seja recusada. O adaptador deve manter os saves em diretórios privados da aplicação.
+- O arquivo lateral de lock não deve ser removido durante a execução: processos que aguardam nele precisam continuar referenciando o mesmo objeto de bloqueio.
 - A seleção do caminho, diretório privado e perfil é responsabilidade do futuro adaptador de plataforma/launcher.
 - A API ainda não está ligada ao bootstrap do jogo, ao `FieldSystem` ou a um ciclo automático de carregamento/gravação durante gameplay.
 - Não há ainda gerenciador visual de perfis, slots, backups, importação ou organização dos saves.
 
 ## Verificação
 
-Os testes sintéticos cobrem arquivo ausente, arquivo vazio, leitura dentro/fora do limite, duas substituições consecutivas, preservação do destino quando a troca falha e remoção do temporário. A sessão também cobre staging/persistência da entrada Hall of Fame ID 0, validação das duas cópias e preservação do save principal. A CI run 1675 passou integralmente: Linux e Windows validaram formatação, testes do workspace (incluindo recuperação full-save), SaveTable, ABI C/Rust, Clippy e SVG; Android arm64 passou na configuração do NDK e na compilação cruzada do runtime e dos crates de compatibilidade. Nenhuma ROM, save real ou dado extraído é usado como fixture.
+Os testes sintéticos cobrem arquivo ausente, arquivo vazio, leitura dentro/fora do limite, duas substituições consecutivas, preservação do destino quando a troca falha, remoção do temporário, rejeição de snapshot obsoleto e disputa concorrente entre dois escritores que tentam gravar a mesma versão. A sessão também cobre staging/persistência da entrada Hall of Fame ID 0, validação das duas cópias e preservação do save principal. A CI run 1675 passou integralmente: Linux e Windows validaram formatação, testes do workspace (incluindo recuperação full-save), SaveTable, ABI C/Rust, Clippy e SVG; Android arm64 passou na configuração do NDK e na compilação cruzada do runtime e dos crates de compatibilidade. Nenhuma ROM, save real ou dado extraído é usado como fixture.
