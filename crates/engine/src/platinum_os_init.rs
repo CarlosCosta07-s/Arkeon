@@ -99,7 +99,7 @@ pub fn initialize_platinum_os_init_foundation(
     }
 
     let pxi_service = session.pxi_receive_service();
-    session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+    session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
 
     if !pxi_service.is_endpoint_initialized(GuestMemoryDomain::Arm9)
         || !pxi_service.is_endpoint_initialized(GuestMemoryDomain::Arm7)
