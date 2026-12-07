@@ -1134,8 +1134,8 @@ impl<'a> GuestMemoryMap<'a> {
             })?;
         let pointer = region.bytes.as_mut_ptr().wrapping_add(offset);
 
-        if guest_address.get() as usize % required_alignment != 0
-            || pointer as usize % required_alignment != 0
+        if !(guest_address.get() as usize).is_multiple_of(required_alignment)
+            || !(pointer as usize).is_multiple_of(required_alignment)
         {
             return Err(GuestMemoryError::UnalignedPointer {
                 address: guest_address,

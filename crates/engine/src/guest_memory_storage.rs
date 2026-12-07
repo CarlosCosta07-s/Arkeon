@@ -67,11 +67,6 @@ impl GuestMemoryStorage {
         self.layout.size()
     }
 
-    /// Informa se o backing está vazio.
-    pub(crate) const fn is_empty(&self) -> bool {
-        self.layout.size() == 0
-    }
-
     /// Copia os bytes para o formato de propriedade pública do mapa.
     pub(crate) fn to_vec(&self) -> Vec<u8> {
         self.as_slice().to_vec()

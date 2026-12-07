@@ -3899,7 +3899,7 @@ mod upstream_save_table_tests {
                 .expect("executar initFunc original");
 
             if data_id == 16 {
-                for poffin in page[..body_size].chunks_exact(8) {
+                for poffin in page[..body_size].as_chunks::<8>().0 {
                     assert_eq!(poffin[0], 30, "Poffin vazio deve usar TYPE_NONE");
                     assert!(
                         poffin[1..].iter().all(|byte| *byte == 0),
@@ -3907,9 +3907,9 @@ mod upstream_save_table_tests {
                     );
                 }
             } else if data_id == 19 {
-                for badge in page[..32].chunks_exact(4) {
+                for badge in page[..32].as_chunks::<4>().0 {
                     assert_eq!(
-                        i32::from_le_bytes(badge.try_into().unwrap()),
+                        i32::from_le_bytes(*badge),
                         140,
                         "TrainerCaseSaveData deve aplicar o polimento normal aos oito emblemas"
                     );
