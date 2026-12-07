@@ -262,6 +262,9 @@ impl<'a> WindowSystem<'a> {
 }
 
 fn axis_contains(position: u32, start: u32, end: u32, limit: u32) -> bool {
+    if position >= limit {
+        return false;
+    }
     let start = start.min(limit);
     let end = end.min(limit);
     if start <= end {
