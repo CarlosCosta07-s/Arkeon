@@ -1638,10 +1638,16 @@ fn write_upstream_save_table_size_probe(
                 )
             })?;
             let math_source = fs::read_to_string(&math_source_path).map_err(|error| {
-                format!("não foi possível ler {}: {error}", math_source_path.display())
+                format!(
+                    "não foi possível ler {}: {error}",
+                    math_source_path.display()
+                )
             })?;
             let math_header = fs::read_to_string(&math_header_path).map_err(|error| {
-                format!("não foi possível ler {}: {error}", math_header_path.display())
+                format!(
+                    "não foi possível ler {}: {error}",
+                    math_header_path.display()
+                )
             })?;
             if pokemon_source.len() > 2 * 1024 * 1024 || math_source.len() > 512 * 1024 {
                 return Err("fontes Party/Pokémon/RNG excedem o limite de auditoria".to_owned());

@@ -1438,7 +1438,9 @@ impl Error for UpstreamSaveTableInitError {}
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
         "VarsFlags_Init" | "RegulationBattles_Init" => 2,
-        "Party_Init" | "PalPad_Init" | "Journal_Init10" | "ChatotCry_Init" | "GlobalTrade_Init" => 4,
+        "Party_Init" | "PalPad_Init" | "Journal_Init10" | "ChatotCry_Init" | "GlobalTrade_Init" => {
+            4
+        },
         _ => 1,
     }
 }
@@ -3928,7 +3930,10 @@ mod upstream_save_table_tests {
                         "Pokemon_Init deve codificar os blocos originais do Pokémon"
                     );
                     if let Some(first) = first_slot {
-                        assert_eq!(slot, first, "Pokémon vazios devem ter estado inicial idêntico");
+                        assert_eq!(
+                            slot, first,
+                            "Pokémon vazios devem ter estado inicial idêntico"
+                        );
                     } else {
                         first_slot = Some(slot);
                     }
