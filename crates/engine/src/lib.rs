@@ -232,6 +232,7 @@ pub struct GameRuntime {
     pxi_receive_service: Mutex<Option<PxiReceiveService>>,
     ds_input_service: Mutex<Option<DsInputService>>,
     pxi_irq_service_errors: AtomicU64,
+    pxi_touch_panel_notification_drops: AtomicU64,
     platinum_audio_service: PlatinumAudioService,
     host_rtc_clock: Option<HostRtcClock>,
     frame_clock: Mutex<FrameClock>,
@@ -257,6 +258,7 @@ impl GameRuntime {
             pxi_receive_service: Mutex::new(None),
             ds_input_service: Mutex::new(None),
             pxi_irq_service_errors: AtomicU64::new(0),
+            pxi_touch_panel_notification_drops: AtomicU64::new(0),
             platinum_audio_service: PlatinumAudioService::new(),
             host_rtc_clock: None,
             frame_clock: Mutex::new(FrameClock::new()),
@@ -594,6 +596,23 @@ impl GameRuntime {
         &self,
         frame_number: u64,
     ) -> Option<arkeon_ds_services::DsInputSnapshot> {
+        // O ARM7 amostra o stylus do estado host pendente antes da publicação
+        // do frame, como no handoff de entrada do hardware DS.
+        let pxi_service = self
+            .pxi_receive_service
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(service) = pxi_service {
+            let report = service.advance_touch_panel_frame(frame_number);
+            if report.notifications_dropped != 0 {
+                self.pxi_touch_panel_notification_drops.fetch_add(
+                    report.notifications_dropped as u64,
+                    Ordering::Relaxed,
+                );
+            }
+        }
+
         self.ds_input_service
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -631,6 +650,12 @@ impl GameRuntime {
     #[must_use]
     pub fn pxi_irq_service_error_count(&self) -> u64 {
         self.pxi_irq_service_errors.load(Ordering::Acquire)
+    }
+
+    /// Número acumulado de notificações automáticas do Touch Panel não enfileiradas.
+    #[must_use]
+    pub fn pxi_touch_panel_notification_drop_count(&self) -> u64 {
+        self.pxi_touch_panel_notification_drops.load(Ordering::Acquire)
     }
 
     /// Toma pedidos IF depois do retorno de OS_Halt e executa os handlers.
