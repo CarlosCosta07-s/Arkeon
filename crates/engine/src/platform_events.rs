@@ -6,8 +6,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::display_layout::{Layout, Viewport};
+use crate::input_router::{InputRouterError, InputRouterHandle};
 use crate::platform_input::{
-    GAMEPAD_AXIS_THRESHOLD, GamepadSnapshot, PlatformInputFrame, WindowPointer,
+    GAMEPAD_AXIS_THRESHOLD, GamepadSnapshot, PlatformInputFrame, PlatformInputMapper,
+    PlatformInputState, WindowPointer,
 };
 
 /// Evento físico normalizado pelo backend da plataforma.
@@ -241,6 +244,22 @@ impl PlatformEventPump {
         }
     }
 
+    /// Mapeia o snapshot atual e publica a entrada DS no roteador compartilhado.
+    ///
+    /// Esse método fecha a fronteira entre o event pump e o runtime. O backend
+    /// continua responsável por traduzir os eventos nativos para PlatformEvent.
+    pub fn map_and_publish(
+        &self,
+        mapper: &mut PlatformInputMapper,
+        now_ms: u64,
+        layout: &Layout,
+        viewport: &Viewport,
+        router: &InputRouterHandle,
+    ) -> Result<PlatformInputState, InputRouterError> {
+        let snapshot = self.snapshot();
+        mapper.map_and_publish(snapshot.as_frame(now_ms), layout, viewport, router)
+    }
+
     /// Número de gamepads conectados, inclusive os ociosos.
     #[must_use]
     pub fn connected_gamepad_count(&self) -> usize {
@@ -373,6 +392,39 @@ mod tests {
         assert!(snapshot.pressed_scancodes.is_empty());
         assert!(snapshot.gamepad.is_none());
         assert_eq!(pump.connected_gamepad_count(), 1);
+    }
+
+    #[test]
+    fn normalized_events_publish_through_mapper_into_ds_input_router() {
+        use crate::display_layout::{DualArrangement, Layout, Viewport};
+        use crate::input_router::InputRouterHandle;
+        use crate::platform_input::PlatformInputMapper;
+        use arkeon_ds_services::DS_KEY_B;
+
+        let mut pump = PlatformEventPump::new();
+        pump.process_event(
+            PlatformEvent::Key {
+                scancode: scancode::Z,
+                pressed: true,
+                repeat: false,
+            },
+            10,
+        )
+        .unwrap();
+        let layout = Layout::dual(DualArrangement::Stacked);
+        let viewport = Viewport::fit(
+            layout.canvas_width(),
+            layout.canvas_height(),
+            512,
+            768,
+            true,
+        )
+        .unwrap();
+        let router = InputRouterHandle::new();
+        let mut mapper = PlatformInputMapper::new();
+        pump.map_and_publish(&mut mapper, 10, &layout, &viewport, &router)
+            .expect("publicar entrada host");
+        assert_eq!(router.publish_frame(0).unwrap().buttons, DS_KEY_B);
     }
 
     #[test]
