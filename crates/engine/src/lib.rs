@@ -49,6 +49,7 @@ pub mod save_data_session;
 pub mod save_file_store;
 pub mod settings;
 pub mod settings_store;
+pub mod surface_lifecycle;
 pub mod timer3;
 pub mod timer3_ffi;
 #[allow(unsafe_code)]
