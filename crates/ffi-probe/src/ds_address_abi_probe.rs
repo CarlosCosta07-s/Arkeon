@@ -51,7 +51,7 @@ mod tests {
     }
 
     #[test]
-    fn C_translates_palette_oam_and_contiguous_enabled_lcdc_backings() {
+    fn c_translates_palette_oam_and_contiguous_enabled_lcdc_backings() {
         let mut session = GuestMemorySession::new(4096, 4096);
 
         // VRAMCNT A-G, WRAMCNT separado, VRAMCNT H-I: todos os bancos
@@ -99,7 +99,7 @@ mod tests {
     }
 
     #[test]
-    fn ARM7_cannot_obtain_arm9_palette_oam_or_vram_pointers() {
+    fn arm7_cannot_obtain_arm9_palette_oam_or_vram_pointers() {
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = session.bind_ds_address_c_api(GuestMemoryDomain::Arm7);
 
