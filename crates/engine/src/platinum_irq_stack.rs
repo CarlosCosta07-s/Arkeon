@@ -151,9 +151,8 @@ pub fn set_platinum_irq_stack_warning_offset(
     session: &mut GuestMemorySession,
     offset: u32,
 ) -> Result<(), PlatinumIrqStackError> {
-    let stack_size =
-        arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_END
-            - arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START;
+    let stack_size = arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_END
+        - arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START;
 
     if offset == 0 {
         return Err(PlatinumIrqStackError::WarningOffsetZero);
@@ -165,9 +164,8 @@ pub fn set_platinum_irq_stack_warning_offset(
         return Err(PlatinumIrqStackError::WarningOffsetOutOfRange { offset, stack_size });
     }
 
-    let warning_address = GuestAddress::new(
-        arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + offset,
-    );
+    let warning_address =
+        GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + offset);
     session
         .write_u32_le(
             GuestMemoryDomain::Arm9,
@@ -201,9 +199,8 @@ pub fn platinum_irq_stack_status(
 
     let warning_offset = session.irq_stack_warning_offset();
     if warning_offset != 0 {
-        let warning_address = GuestAddress::new(
-            arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + warning_offset,
-        );
+        let warning_address =
+            GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + warning_offset);
         let warning = session
             .read_u32_le(GuestMemoryDomain::Arm9, warning_address)
             .map_err(PlatinumIrqStackError::GuestMemory)?;
@@ -277,9 +274,8 @@ mod tests {
         let offset = 0x100;
         set_platinum_irq_stack_warning_offset(&mut session, offset)
             .expect("configurar marcador de aviso");
-        let warning_address = GuestAddress::new(
-            arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + offset,
-        );
+        let warning_address =
+            GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + offset);
         assert_eq!(
             session.read_u32_le(GuestMemoryDomain::Arm9, warning_address),
             Ok(PLATINUM_IRQ_STACK_WARNING_MAGIC)
