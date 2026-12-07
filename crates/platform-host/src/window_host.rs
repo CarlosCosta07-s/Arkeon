@@ -648,10 +648,10 @@ impl WindowApplication {
 
         if let Some(presenter) = self.presenter.as_mut() {
             let status = presenter.resize(width, height);
-            if status != PresentStatus::SkippedMinimized {
-                if let Some(window) = self.window.as_ref() {
-                    window.request_redraw();
-                }
+            if status != PresentStatus::SkippedMinimized
+                && let Some(window) = self.window.as_ref()
+            {
+                window.request_redraw();
             }
         }
     }
