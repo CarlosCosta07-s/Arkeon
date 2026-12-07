@@ -1351,9 +1351,70 @@ impl<'a> SdatSequencePlayer<'a> {
                 }
             }
 
-            while let Some(scheduled) = self.scheduled.get_mut(self.next_note) {
+            loop {
+                let next_note = self
+                    .scheduled
+                    .get(self.next_note)
+                    .filter(|scheduled| scheduled.start_frame <= self.current_frame)
+                    .map(|scheduled| (scheduled.start_frame, scheduled.source_event_index));
+                let next_release = self
+                    .track_releases
+                    .get(self.next_track_release)
+                    .copied()
+                    .filter(|release| release.frame <= self.current_frame);
+
+                let release_is_next = match (next_release, next_note) {
+                    (Some(release), Some(note)) => {
+                        (release.frame, release.source_event_index) <= note
+                    }
+                    (Some(_), None) => true,
+                    _ => false,
+                };
+
+                if release_is_next {
+                    let release = next_release.expect("release candidate selected");
+                    self.release_track_voices(release.track, release.kind);
+                    self.next_track_release += 1;
+                    progressed = true;
+                    continue;
+                }
+
+                let Some(scheduled) = self.scheduled.get_mut(self.next_note) else {
+                    break;
+                };
                 if scheduled.start_frame > self.current_frame {
                     break;
+                }
+
+                if scheduled.tie
+                    && let Some(active_index) = self.active.iter().position(|active| {
+                        active.track == scheduled.track
+                            && active.off_frame == u64::MAX
+                            && !active.key_off_sent
+                    })
+                {
+                    let active = self.active[active_index];
+                    self.mixer
+                        .retune_voice(active.handle, scheduled.effective_key)?;
+                    let muted = self.controls.muted_tracks & (1_u32 << scheduled.track) != 0;
+                    let gain_scale = if muted && self.controls.mute_mode == SdatPlayerMuteMode::NoStop
+                    {
+                        0.0
+                    } else {
+                        f64::from(self.controls.volume) / 127.0
+                    };
+                    self.mixer.set_voice_parameters(
+                        active.handle,
+                        scheduled.parameters.scaled_gain(gain_scale),
+                    );
+                    self.active[active_index].velocity = scheduled.velocity;
+                    self.active[active_index].base_parameters = scheduled.parameters;
+                    self.active[active_index].track_priority = scheduled.track_priority;
+                    scheduled.source = None;
+                    scheduled.envelope = None;
+                    self.next_note += 1;
+                    progressed = true;
+                    continue;
                 }
 
                 let Some(channel_index) = self.channels.iter().position(Option::is_none) else {
@@ -1369,9 +1430,16 @@ impl<'a> SdatSequencePlayer<'a> {
                     .source
                     .take()
                     .ok_or(SdatPlayerError::InvalidScheduledVoiceState)?;
+                let muted = self.controls.muted_tracks & (1_u32 << scheduled.track) != 0;
+                let gain_scale = if muted && self.controls.mute_mode == SdatPlayerMuteMode::NoStop {
+                    0.0
+                } else {
+                    f64::from(self.controls.volume) / 127.0
+                };
+                let parameters = scheduled.parameters.scaled_gain(gain_scale);
                 let handle = self.mixer.push_voice_with_envelope_and_handle(
                     source,
-                    scheduled.parameters,
+                    parameters,
                     scheduled.envelope.take(),
                 )?;
                 self.channels[channel_index] = Some(handle);
@@ -1391,12 +1459,35 @@ impl<'a> SdatSequencePlayer<'a> {
                 self.next_note += 1;
                 progressed = true;
             }
-
             if !progressed {
                 break;
             }
         }
         Ok(())
+    }
+
+    fn release_track_voices(&mut self, track: u8, kind: TrackReleaseKind) {
+        let mut index = 0;
+        while index < self.active.len() {
+            let active = self.active[index];
+            let selected = active.track == track
+                && !active.key_off_sent
+                && (kind == TrackReleaseKind::AllVoices || active.off_frame == u64::MAX);
+            if !selected {
+                index += 1;
+                continue;
+            }
+
+            if active.stop_on_off {
+                self.mixer.stop_voice(active.handle);
+                self.release_channel(active);
+                self.active.swap_remove(index);
+            } else {
+                self.mixer.note_off(active.handle);
+                self.active[index].key_off_sent = true;
+                index += 1;
+            }
+        }
     }
 
     fn release_channel(&mut self, active: ActiveVoice) {
