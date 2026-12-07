@@ -133,8 +133,10 @@ int32_t arkeon_os_irq_probe_handler_roundtrip(uint32_t mask)
 
 int32_t arkeon_os_irq_probe_init_table(uint32_t mask)
 {
+    uint32_t vblank_before = OS_GetVBlankCount();
+
     OS_InitIrqTable();
-    if (OS_GetIrqFunction(mask) == NULL || OS_GetVBlankCount() != 0) {
+    if (OS_GetIrqFunction(mask) == NULL || OS_GetVBlankCount() != vblank_before) {
         return 0;
     }
 

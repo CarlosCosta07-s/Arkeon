@@ -197,7 +197,7 @@ pub fn run_os_irq_handler_c_probe(mask: u32) -> bool {
     ffi::handler_roundtrip(mask) != 0
 }
 
-/// Initializes the C handler table, then checks its default entry and VBlank reset.
+/// Calls the C initializer and checks handler retention and the ARM9 VBlank count.
 pub fn run_os_irq_init_table_c_probe(mask: u32) -> bool {
     ffi::init_irq_table(mask) != 0
 }
@@ -324,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn c_handler_table_roundtrips_function_pointers_and_resets_vblank_state() {
+    fn c_handler_table_roundtrips_and_os_init_irq_table_preserves_vblank_state() {
         let _guard = crate::HOST_IRQ_ABI_TEST_LOCK.lock().unwrap();
         let mask = 1 << 22;
         assert!(super::run_os_irq_handler_c_probe(mask));
@@ -335,10 +335,11 @@ mod tests {
         runtime
             .signal_vblank(IrqMask::new(1 << 27))
             .expect("sinal VBlank pré-inicialização");
-        assert!(super::ffi::get_vblank_count() > 0);
+        let vblank_before_init = super::ffi::get_vblank_count();
+        assert!(vblank_before_init > 0);
 
         assert!(super::run_os_irq_init_table_c_probe(mask));
-        assert_eq!(super::ffi::get_vblank_count(), 0);
+        assert_eq!(super::ffi::get_vblank_count(), vblank_before_init);
 
         runtime
             .clear_irq_check_flags(IrqMask::new(OS_IE_V_BLANK | (1 << 27)))
