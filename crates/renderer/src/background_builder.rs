@@ -14,7 +14,6 @@ use crate::bitmap_bg::{
 };
 use crate::extended_affine_bg::{ExtendedAffineBg, ExtendedAffineError};
 use crate::bg_text::{BgError, TextBg};
-use crate::display::{BackgroundKind, DisplayControl, DisplayEngine};
 use crate::vram::{Vram, VramError, VramSlot, VramWindow};
 
 /// Resolução nativa de um engine de tela do Nintendo DS.
@@ -379,7 +378,11 @@ pub fn render_bitmap_background(
     };
     let required_bytes = size.required_bytes(format);
     let mut pixels = vec![0; required_bytes];
-    vram.read_window(engine_window(display.engine()), registers.bitmap_base, &mut pixels)?;
+    vram.read_window(
+        engine_window(display.engine()),
+        registers.bitmap_base,
+        &mut pixels,
+    )?;
 
     let engine = match display.engine() {
         DisplayEngine::Main => AffineBitmapEngine::Main,
