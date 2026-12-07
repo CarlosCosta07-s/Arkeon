@@ -54,8 +54,22 @@ mod tests {
     fn c_translates_palette_oam_and_contiguous_enabled_lcdc_backings() {
         let mut session = GuestMemorySession::new(4096, 4096);
 
-        // VRAMCNT A-G, WRAMCNT separado, VRAMCNT H-I: todos os bancos
-        // habilitados em LCDC para o caminho original InitVRAM.
+        // Primeiro, banco A na janela Main BG (MST=1). O código C deve
+        // resolver a página pelo mapa VRAMCNT, não por um alias LCDC fixo.
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0400_0240),
+                &[0x81],
+            )
+            .expect("mapear banco A em Main BG");
+        {
+            let _binding = session.bind_ds_address_c_api(GuestMemoryDomain::Arm9);
+            assert_eq!(ffi::write_u32(0x0600_0020, 0xB16B_00B5), 0);
+        }
+
+        // InitVRAM muda a atribuição dos bancos para LCDC. A mesma alocação
+        // física deve manter os bytes já gravados pela janela Main BG.
         session
             .write(
                 GuestMemoryDomain::Arm9,
@@ -91,6 +105,10 @@ mod tests {
         assert!(display.generation() >= 2);
 
         let vram = session.vram_memory_snapshot();
+        assert_eq!(
+            &vram.physical_bytes()[0x20..0x24],
+            &0xB16B_00B5_u32.to_le_bytes()
+        );
         assert_eq!(
             &vram.physical_bytes()[8..12],
             &0xC0DE_2026_u32.to_le_bytes()
