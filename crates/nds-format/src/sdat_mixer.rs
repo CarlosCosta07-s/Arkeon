@@ -254,12 +254,23 @@ impl<'a> SdatStereoMixer<'a> {
         handle: SdatVoiceHandle,
         midi_note: u8,
     ) -> Result<bool, SdatMixerError> {
+        self.retune_pitch_64(handle, i32::from(midi_note) * 64)
+    }
+
+    /// Retuna uma fonte usando pitch em unidades de 1/64 de semitom.
+    ///
+    /// O handle, cursor, fase e envelope permanecem os mesmos.
+    pub fn retune_pitch_64(
+        &mut self,
+        handle: SdatVoiceHandle,
+        pitch_64: i32,
+    ) -> Result<bool, SdatMixerError> {
         let Some(voice) = self.voices.iter_mut().find(|voice| voice.handle == handle) else {
             return Ok(false);
         };
         voice
             .source
-            .set_midi_note(midi_note)
+            .set_pitch_64(pitch_64)
             .map_err(|_| SdatMixerError::VoiceRetuneFailed)?;
         Ok(true)
     }
