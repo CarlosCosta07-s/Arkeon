@@ -11,8 +11,9 @@
 //! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
 use arkeon_ds_services::{
-    DsInputDevice, DsInputError, DsInputSnapshot, DsInputState, DsTouchCalibration, DsVramMemory,
-    DsVramMemorySnapshot, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
+    DsDisplayMemory, DsDisplayMemorySnapshot, DsInputDevice, DsInputError, DsInputSnapshot,
+    DsInputState, DsTouchCalibration, DsVramMemory, DsVramMemorySnapshot,
+    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
     HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
@@ -1182,6 +1183,7 @@ pub struct GuestMemorySession {
     irq_stack_warning_offset: u32,
     mi_exmemcnt: MiExMemcntRegister,
     vram_memory: DsVramMemory,
+    display_memory: DsDisplayMemory,
     os_init_lock_pair_attempted: bool,
     os_init_lock_pair_complete: bool,
     allocated_bytes: usize,
@@ -1216,6 +1218,7 @@ impl GuestMemorySession {
             irq_stack_warning_offset: 0,
             mi_exmemcnt: MiExMemcntRegister::default(),
             vram_memory: DsVramMemory::new(),
+            display_memory: DsDisplayMemory::new(),
             os_init_lock_pair_attempted: false,
             os_init_lock_pair_complete: false,
             allocated_bytes: 0,
@@ -1453,6 +1456,12 @@ impl GuestMemorySession {
         self.vram_memory.snapshot()
     }
 
+    /// Snapshot dos registradores 2D, palette RAM e OAM desta sessão.
+    #[must_use]
+    pub const fn display_memory_snapshot(&self) -> DsDisplayMemorySnapshot {
+        self.display_memory.snapshot()
+    }
+
     /// Devolve um handle compartilhado para o peer ARM7 usado pelo runtime.
     ///
     /// O handle compartilha somente os dois nibbles IPCSYNC. O agendamento do
@@ -1684,6 +1693,19 @@ impl GuestMemorySession {
         destination: &mut [u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
+
+        if self
+            .display_memory
+            .overlaps_guest_access(guest_address.get(), destination.len())
+        {
+            if !self.display_memory.read_guest(guest_address.get(), destination) {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
 
         let vram_cpu_range = GuestAddressRange::new(
             GuestAddress::new(VRAM_CPU_ADDRESS_BASE),
@@ -1954,6 +1976,19 @@ impl GuestMemorySession {
         source: &[u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
+
+        if self
+            .display_memory
+            .overlaps_guest_access(guest_address.get(), source.len())
+        {
+            if !self.display_memory.write_guest(guest_address.get(), source) {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
 
         let vram_cpu_range = GuestAddressRange::new(
             GuestAddress::new(VRAM_CPU_ADDRESS_BASE),
@@ -3678,4 +3713,51 @@ mod tests {
             (u32::from(command) << 8) | u32::from(RTC_PXI_RESULT_SUCCESS)
         );
     }
+
+    #[test]
+    fn session_routes_display_registers_palette_ram_and_oam_to_graphics_snapshot() {
+        use arkeon_ds_services::{
+            DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_SUB_REGISTERS_BASE, DS_OAM_BASE,
+            DS_PALETTE_RAM_BASE,
+        };
+
+        let mut session = GuestMemorySession::new(32, 16);
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(DISPLAY_MAIN_REGISTERS_BASE),
+                &[0x01, 0x02, 0x03, 0x04],
+            )
+            .expect("escrever registradores do engine principal");
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(DISPLAY_SUB_REGISTERS_BASE),
+                &[0x11, 0x12, 0x13, 0x14],
+            )
+            .expect("escrever registradores do engine secundário");
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(DS_PALETTE_RAM_BASE + 0x10),
+                &[0x21, 0x22],
+            )
+            .expect("escrever palette RAM");
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(DS_OAM_BASE + 0x20),
+                &[0x31, 0x32, 0x33, 0x34],
+            )
+            .expect("escrever OAM");
+
+        let snapshot = session.display_memory_snapshot();
+        assert_eq!(&snapshot.main_registers()[..4], &[0x01, 0x02, 0x03, 0x04]);
+        assert_eq!(&snapshot.sub_registers()[..4], &[0x11, 0x12, 0x13, 0x14]);
+        assert_eq!(&snapshot.palette_ram()[0x10..0x12], &[0x21, 0x22]);
+        assert_eq!(&snapshot.oam()[0x20..0x24], &[0x31, 0x32, 0x33, 0x34]);
+        assert!(snapshot.generation() >= 4);
+    }
+
+
 }
