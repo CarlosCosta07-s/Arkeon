@@ -1,0 +1,283 @@
+//! Registradores de display 2D, palette RAM e OAM do Nintendo DS.
+//!
+//! Backing host independente do renderer. Mantém os bytes guest consumidos
+//! pelos construtores BG/OBJ; não simula scanlines nem temporização DISPSTAT.
+
+/// Base dos registradores do engine principal.
+pub const DISPLAY_MAIN_REGISTERS_BASE: u32 = 0x0400_0000;
+/// Base dos registradores do engine secundário.
+pub const DISPLAY_SUB_REGISTERS_BASE: u32 = 0x0400_1000;
+/// Tamanho de cada janela de registradores 2D.
+pub const DISPLAY_REGISTER_WINDOW_BYTES: usize = 0x70;
+/// Base guest da palette RAM.
+pub const DS_PALETTE_RAM_BASE: u32 = 0x0500_0000;
+/// Tamanho físico combinado da palette RAM.
+pub const DS_PALETTE_RAM_BYTES: usize = 0x800;
+/// Janela guest de espelhamento da palette RAM.
+pub const DS_PALETTE_MIRROR_WINDOW_BYTES: usize = 0x0100_0000;
+/// Base guest da OAM.
+pub const DS_OAM_BASE: u32 = 0x0700_0000;
+/// Tamanho físico combinado das duas OAMs.
+pub const DS_OAM_BYTES: usize = 0x800;
+/// Janela guest de espelhamento da OAM.
+pub const DS_OAM_MIRROR_WINDOW_BYTES: usize = 0x0100_0000;
+
+/// Snapshot imutável do estado gráfico guest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DsDisplayMemorySnapshot {
+    main_registers: [u8; DISPLAY_REGISTER_WINDOW_BYTES],
+    sub_registers: [u8; DISPLAY_REGISTER_WINDOW_BYTES],
+    palette_ram: [u8; DS_PALETTE_RAM_BYTES],
+    oam: [u8; DS_OAM_BYTES],
+    generation: u64,
+}
+
+impl DsDisplayMemorySnapshot {
+    /// Registradores do engine principal, começando em DISPCNT.
+    #[must_use]
+    pub const fn main_registers(&self) -> &[u8; DISPLAY_REGISTER_WINDOW_BYTES] {
+        &self.main_registers
+    }
+
+    /// Registradores do engine secundário, começando em DISPCNT.
+    #[must_use]
+    pub const fn sub_registers(&self) -> &[u8; DISPLAY_REGISTER_WINDOW_BYTES] {
+        &self.sub_registers
+    }
+
+    /// Palette RAM: main BG, main OBJ, sub BG, sub OBJ.
+    #[must_use]
+    pub const fn palette_ram(&self) -> &[u8; DS_PALETTE_RAM_BYTES] {
+        &self.palette_ram
+    }
+
+    /// OAM: 1 KiB do engine principal e 1 KiB do secundário.
+    #[must_use]
+    pub const fn oam(&self) -> &[u8; DS_OAM_BYTES] {
+        &self.oam
+    }
+
+    /// Geração incrementada quando qualquer backing muda.
+    #[must_use]
+    pub const fn generation(&self) -> u64 {
+        self.generation
+    }
+}
+
+/// Backing compartilhado de registradores 2D, palette RAM e OAM.
+///
+/// O dispatcher MMIO é responsável por permissões por processador. Este tipo
+/// valida limites, mantém espelhos e publica snapshots para o renderer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DsDisplayMemory {
+    main_registers: [u8; DISPLAY_REGISTER_WINDOW_BYTES],
+    sub_registers: [u8; DISPLAY_REGISTER_WINDOW_BYTES],
+    palette_ram: [u8; DS_PALETTE_RAM_BYTES],
+    oam: [u8; DS_OAM_BYTES],
+    generation: u64,
+}
+
+impl Default for DsDisplayMemory {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DsDisplayMemory {
+    /// Cria todos os backings zerados.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            main_registers: [0; DISPLAY_REGISTER_WINDOW_BYTES],
+            sub_registers: [0; DISPLAY_REGISTER_WINDOW_BYTES],
+            palette_ram: [0; DS_PALETTE_RAM_BYTES],
+            oam: [0; DS_OAM_BYTES],
+            generation: 0,
+        }
+    }
+
+    /// Captura uma cópia do estado mantido pelo serviço.
+    #[must_use]
+    pub const fn snapshot(&self) -> DsDisplayMemorySnapshot {
+        DsDisplayMemorySnapshot {
+            main_registers: self.main_registers,
+            sub_registers: self.sub_registers,
+            palette_ram: self.palette_ram,
+            oam: self.oam,
+            generation: self.generation,
+        }
+    }
+
+    /// Geração atual dos dados gráficos.
+    #[must_use]
+    pub const fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Indica se um acesso toca uma janela administrada por este serviço.
+    ///
+    /// Intervalos parcialmente sobrepostos também retornam true, permitindo
+    /// que o dispatcher os rejeite em vez de encaminhá-los à RAM genérica.
+    #[must_use]
+    pub fn overlaps_guest_access(&self, address: u32, length: usize) -> bool {
+        overlaps_window(address, length, DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES)
+            || overlaps_window(address, length, DISPLAY_SUB_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES)
+            || overlaps_window(address, length, DS_PALETTE_RAM_BASE, DS_PALETTE_MIRROR_WINDOW_BYTES)
+            || overlaps_window(address, length, DS_OAM_BASE, DS_OAM_MIRROR_WINDOW_BYTES)
+    }
+
+    /// Lê registradores, palette RAM ou OAM; false significa intervalo inválido.
+    pub fn read_guest(&self, address: u32, output: &mut [u8]) -> bool {
+        if let Some(offset) = range_offset(address, output.len(), DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES) {
+            output.copy_from_slice(&self.main_registers[offset..offset + output.len()]);
+            return true;
+        }
+        if let Some(offset) = range_offset(address, output.len(), DISPLAY_SUB_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES) {
+            output.copy_from_slice(&self.sub_registers[offset..offset + output.len()]);
+            return true;
+        }
+        if let Some(offset) = range_offset(address, output.len(), DS_PALETTE_RAM_BASE, DS_PALETTE_MIRROR_WINDOW_BYTES) {
+            read_mirrored(&self.palette_ram, offset, output);
+            return true;
+        }
+        if let Some(offset) = range_offset(address, output.len(), DS_OAM_BASE, DS_OAM_MIRROR_WINDOW_BYTES) {
+            read_mirrored(&self.oam, offset, output);
+            return true;
+        }
+        false
+    }
+
+    /// Escreve registradores, palette RAM ou OAM; false significa intervalo inválido.
+    pub fn write_guest(&mut self, address: u32, input: &[u8]) -> bool {
+        if let Some(offset) = range_offset(address, input.len(), DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES) {
+            let target = &mut self.main_registers[offset..offset + input.len()];
+            if target != input {
+                target.copy_from_slice(input);
+                self.bump_generation();
+            }
+            return true;
+        }
+        if let Some(offset) = range_offset(address, input.len(), DISPLAY_SUB_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES) {
+            let target = &mut self.sub_registers[offset..offset + input.len()];
+            if target != input {
+                target.copy_from_slice(input);
+                self.bump_generation();
+            }
+            return true;
+        }
+        if let Some(offset) = range_offset(address, input.len(), DS_PALETTE_RAM_BASE, DS_PALETTE_MIRROR_WINDOW_BYTES) {
+            if write_mirrored(&mut self.palette_ram, offset, input) {
+                self.bump_generation();
+            }
+            return true;
+        }
+        if let Some(offset) = range_offset(address, input.len(), DS_OAM_BASE, DS_OAM_MIRROR_WINDOW_BYTES) {
+            if write_mirrored(&mut self.oam, offset, input) {
+                self.bump_generation();
+            }
+            return true;
+        }
+        false
+    }
+
+    fn bump_generation(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+    }
+}
+
+fn range_offset(address: u32, length: usize, base: u32, size: usize) -> Option<usize> {
+    let offset = usize::try_from(address.checked_sub(base)?).ok()?;
+    let end = offset.checked_add(length)?;
+    (end <= size).then_some(offset)
+}
+
+fn overlaps_window(address: u32, length: usize, base: u32, size: usize) -> bool {
+    if length == 0 {
+        return false;
+    }
+    let Ok(length) = u64::try_from(length) else {
+        return true;
+    };
+    let start = u64::from(address);
+    let end = start.saturating_add(length);
+    let window_start = u64::from(base);
+    let window_end = window_start + size as u64;
+    start < window_end && window_start < end
+}
+
+fn read_mirrored(source: &[u8], offset: usize, output: &mut [u8]) {
+    let mut index = offset % source.len();
+    for byte in output {
+        *byte = source[index];
+        index += 1;
+        if index == source.len() {
+            index = 0;
+        }
+    }
+}
+
+fn write_mirrored(destination: &mut [u8], offset: usize, input: &[u8]) -> bool {
+    let mut index = offset % destination.len();
+    let mut changed = false;
+    for &byte in input {
+        if destination[index] != byte {
+            destination[index] = byte;
+            changed = true;
+        }
+        index += 1;
+        if index == destination.len() {
+            index = 0;
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES, DISPLAY_SUB_REGISTERS_BASE,
+        DS_OAM_BASE, DS_OAM_BYTES, DS_PALETTE_RAM_BASE, DS_PALETTE_RAM_BYTES, DsDisplayMemory,
+    };
+
+    #[test]
+    fn main_and_sub_register_windows_are_independent() {
+        let mut memory = DsDisplayMemory::new();
+        assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE, &[0x11, 0x22, 0x33, 0x44]));
+        assert!(memory.write_guest(DISPLAY_SUB_REGISTERS_BASE, &[0xAA, 0xBB, 0xCC, 0xDD]));
+        let snapshot = memory.snapshot();
+        assert_eq!(&snapshot.main_registers()[..4], &[0x11, 0x22, 0x33, 0x44]);
+        assert_eq!(&snapshot.sub_registers()[..4], &[0xAA, 0xBB, 0xCC, 0xDD]);
+    }
+
+    #[test]
+    fn palette_ram_and_oam_wrap_at_two_kibibytes() {
+        let mut memory = DsDisplayMemory::new();
+        assert!(memory.write_guest(DS_PALETTE_RAM_BASE + DS_PALETTE_RAM_BYTES as u32 - 1, &[0x12, 0x34]));
+        assert!(memory.write_guest(DS_OAM_BASE + DS_OAM_BYTES as u32 - 1, &[0x56, 0x78]));
+        let snapshot = memory.snapshot();
+        assert_eq!(snapshot.palette_ram()[0], 0x34);
+        assert_eq!(snapshot.palette_ram()[DS_PALETTE_RAM_BYTES - 1], 0x12);
+        assert_eq!(snapshot.oam()[0], 0x78);
+        assert_eq!(snapshot.oam()[DS_OAM_BYTES - 1], 0x56);
+    }
+
+    #[test]
+    fn rejects_register_access_crossing_window_end() {
+        let mut memory = DsDisplayMemory::new();
+        let last = DISPLAY_MAIN_REGISTERS_BASE + DISPLAY_REGISTER_WINDOW_BYTES as u32 - 1;
+        assert!(memory.overlaps_guest_access(last, 2));
+        assert!(!memory.write_guest(last, &[1, 2]));
+        assert_eq!(memory.generation(), 0);
+    }
+
+    #[test]
+    fn generation_changes_only_when_bytes_change() {
+        let mut memory = DsDisplayMemory::new();
+        assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE, &[0x55]));
+        assert_eq!(memory.generation(), 1);
+        assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE, &[0x55]));
+        assert_eq!(memory.generation(), 1);
+        assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE, &[0x56]));
+        assert_eq!(memory.generation(), 2);
+    }
+}
