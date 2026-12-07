@@ -278,7 +278,10 @@ mod tests {
             render_text_background(&vram, display, 0, 3 | (8 << 2), 0x200, 0x201, &palette)
                 .expect("renderizar com scroll");
         assert_eq!(rendered.priority, 3);
-        assert_eq!(rendered.rgba.len(), (DS_SCREEN_WIDTH * DS_SCREEN_HEIGHT) as usize);
+        assert_eq!(
+            rendered.rgba.len(),
+            (DS_SCREEN_WIDTH * DS_SCREEN_HEIGHT) as usize
+        );
     }
 
     #[test]
@@ -286,8 +289,7 @@ mod tests {
         let mut vram = text_bg_vram();
         // BG extended palette bank E: main BG ext palette, slot 0.
         vram.set_bank_control(VramBank::E, 0x84);
-        vram.bank_bytes_mut(VramBank::E)[0x22..0x24]
-            .copy_from_slice(&0x03E0u16.to_le_bytes());
+        vram.bank_bytes_mut(VramBank::E)[0x22..0x24].copy_from_slice(&0x03E0u16.to_le_bytes());
         let display = DisplayControl::new(DisplayEngine::Main, 0x0100 | (1 << 30));
         let bgcnt = (8 << 2) | (1 << 7);
         let rendered = render_text_background(&vram, display, 0, bgcnt, 0, 0, &[0; 256])
