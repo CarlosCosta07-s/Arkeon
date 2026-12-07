@@ -32,7 +32,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 /// Snapshot lógico da superfície para o presenter da plataforma.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostSurfaceSnapshot {
     /// Indica se a janela está pronta para receber frames.
     pub can_render: bool,
@@ -684,7 +684,10 @@ impl ApplicationHandler<HostUserEvent> for WindowApplication {
             .resumed(size.width, size.height);
         self.record_surface_action(result, event_loop);
 
-        if let Some(generation) = lock_shared(&self.input.shared).surface.active_generation()
+        let generation = {
+            lock_shared(&self.input.shared).surface.active_generation()
+        };
+        if let Some(generation) = generation
             && self.presenter.is_none()
             && self.presenter_initialization.is_none()
         {
