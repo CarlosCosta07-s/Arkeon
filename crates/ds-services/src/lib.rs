@@ -35,8 +35,8 @@ pub mod platinum_heap_table;
 pub mod platinum_sys_task_managers;
 pub mod pm;
 pub mod pxi;
-pub mod rtc;
 pub mod rng;
+pub mod rtc;
 pub mod sys_task;
 #[allow(unsafe_code)]
 pub mod sys_task_ffi;

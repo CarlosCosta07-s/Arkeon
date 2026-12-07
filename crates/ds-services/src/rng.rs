@@ -32,7 +32,10 @@ impl Display for RngError {
         match self {
             Self::ZeroModulus => formatter.write_str("LCRNG_RandMod não aceita divisor zero"),
             Self::InvalidBitCount(bits) => {
-                write!(formatter, "quantidade de bits inválida para SPL RNG: {bits}")
+                write!(
+                    formatter,
+                    "quantidade de bits inválida para SPL RNG: {bits}"
+                )
             }
         }
     }
