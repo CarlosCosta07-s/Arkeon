@@ -89,7 +89,10 @@ fn with_active_session_mut<R>(
     // ao sair do escopo. A closure termina antes da próxima chamada FFI poder
     // criar outra referência mutável. O código C só recebe um ponteiro cru e
     // deve usá-lo enquanto o mesmo guarda continuar vivo.
-    Some(operation(unsafe { session_pointer.as_mut() }, binding.domain))
+    Some(operation(
+        unsafe { session_pointer.as_mut() },
+        binding.domain,
+    ))
 }
 
 /// Número acumulado de falhas na tradução de endereços solicitada pelo código C.
@@ -134,19 +137,13 @@ pub extern "C" fn arkeon_ds_ptr(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        arkeon_ds_ptr, bind_ds_address_api, ds_address_api_failure_count,
-    };
+    use super::{arkeon_ds_ptr, bind_ds_address_api, ds_address_api_failure_count};
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
     fn session_with_main_ram() -> GuestMemorySession {
         let mut session = GuestMemorySession::new(4096, 4096);
         session
-            .allocate_region(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(0x0200_8000),
-                64,
-            )
+            .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_8000), 64)
             .expect("mapear backing de RAM guest");
         session
     }
@@ -166,10 +163,7 @@ mod tests {
         }
 
         assert_eq!(
-            session.read_u32_le(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(0x0200_8008),
-            ),
+            session.read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_8008),),
             Ok(0xA55A_1234)
         );
     }
