@@ -123,6 +123,7 @@ pub struct HostRenderHandle {
     proxy: EventLoopProxy<HostUserEvent>,
     canvas_width: u32,
     canvas_height: u32,
+    latest_upload: Arc<Mutex<Option<GpuUploadFrame>>>,
 }
 
 impl HostRenderHandle {
@@ -130,11 +131,13 @@ impl HostRenderHandle {
         proxy: EventLoopProxy<HostUserEvent>,
         canvas_width: u32,
         canvas_height: u32,
+        latest_upload: Arc<Mutex<Option<GpuUploadFrame>>>,
     ) -> Self {
         Self {
             proxy,
             canvas_width,
             canvas_height,
+            latest_upload,
         }
     }
 
@@ -157,10 +160,22 @@ impl HostRenderHandle {
             });
         }
 
-        let upload =
-            GpuUploadFrame::from_presented_frame(frame).map_err(HostRenderError::Upload)?;
+        {
+            let mut latest = lock_upload(&self.latest_upload);
+            match latest.as_mut() {
+                Some(upload) => upload
+                    .update_from_presented_frame(frame)
+                    .map_err(HostRenderError::Upload)?,
+                None => {
+                    *latest = Some(
+                        GpuUploadFrame::from_presented_frame(frame)
+                            .map_err(HostRenderError::Upload)?,
+                    );
+                }
+            }
+        }
         self.proxy
-            .send_event(HostUserEvent::FrameReady(upload))
+            .send_event(HostUserEvent::FrameReady)
             .map_err(|_| HostRenderError::EventLoopClosed)
     }
 
@@ -223,7 +238,7 @@ enum HostUserEvent {
         generation: u64,
         pending: Arc<Mutex<Option<Result<WgpuPresenter, WgpuPresenterError>>>>,
     },
-    FrameReady(GpuUploadFrame),
+    FrameReady,
 }
 
 struct PresenterInitTask {
@@ -290,6 +305,12 @@ struct HostSharedState {
 
 fn lock_shared(shared: &Mutex<HostSharedState>) -> MutexGuard<'_, HostSharedState> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn lock_upload(
+    upload: &Mutex<Option<GpuUploadFrame>>,
+) -> MutexGuard<'_, Option<GpuUploadFrame>> {
+    upload.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Erros ao inicializar ou executar a janela host.
@@ -370,13 +391,20 @@ impl WindowHost {
         let display_handle = event_loop.owned_display_handle();
         let proxy = event_loop.create_proxy();
         let input = HostInputHandle::new();
-        let render = HostRenderHandle::new(proxy.clone(), canvas_width, canvas_height);
+        let latest_upload = Arc::new(Mutex::new(None));
+        let render = HostRenderHandle::new(
+            proxy.clone(),
+            canvas_width,
+            canvas_height,
+            Arc::clone(&latest_upload),
+        );
         let application = WindowApplication::new(
             input.clone(),
             display_handle,
             proxy,
             canvas_width,
             canvas_height,
+            latest_upload,
         );
         Ok(Self {
             event_loop: Some(event_loop),
@@ -428,7 +456,7 @@ struct WindowApplication {
     canvas_height: u32,
     presenter: Option<WgpuPresenter>,
     presenter_initialization: Option<PresenterInitTask>,
-    latest_upload: Option<GpuUploadFrame>,
+    latest_upload: Arc<Mutex<Option<GpuUploadFrame>>>,
     startup_error: Option<WindowHostError>,
 }
 
@@ -439,6 +467,7 @@ impl WindowApplication {
         proxy: EventLoopProxy<HostUserEvent>,
         canvas_width: u32,
         canvas_height: u32,
+        latest_upload: Arc<Mutex<Option<GpuUploadFrame>>>,
     ) -> Self {
         Self {
             window: None,
@@ -449,7 +478,7 @@ impl WindowApplication {
             canvas_height,
             presenter: None,
             presenter_initialization: None,
-            latest_upload: None,
+            latest_upload,
             startup_error: None,
         }
     }
@@ -559,9 +588,12 @@ impl WindowApplication {
         let Some(presenter) = self.presenter.as_mut() else {
             return;
         };
-        let result = match self.latest_upload.as_ref() {
-            Some(upload) => presenter.present(upload),
-            None => presenter.clear_black(),
+        let result = {
+            let latest_upload = lock_upload(&self.latest_upload);
+            match latest_upload.as_ref() {
+                Some(upload) => presenter.present(upload),
+                None => presenter.clear_black(),
+            }
         };
 
         match result {
@@ -691,8 +723,7 @@ impl ApplicationHandler<HostUserEvent> for WindowApplication {
                 generation,
                 pending,
             } => self.handle_presenter_ready(generation, pending),
-            HostUserEvent::FrameReady(upload) => {
-                self.latest_upload = Some(upload);
+            HostUserEvent::FrameReady => {
                 if let Some(window) = self.window.as_ref() {
                     window.request_redraw();
                 }
