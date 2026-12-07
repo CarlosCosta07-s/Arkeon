@@ -2,8 +2,12 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
+use std::time::{Duration, Instant};
 
 use arkeon_engine::display_layout::{Layout, Viewport};
 use arkeon_engine::input_router::{InputRouterError, InputRouterHandle};
@@ -14,11 +18,16 @@ use arkeon_engine::platform_input::{PlatformInputMapper, PlatformInputState, sca
 use arkeon_engine::surface_lifecycle::{
     SurfaceAction, SurfaceExtent, SurfaceLifecycle, SurfaceLifecycleError,
 };
+use arkeon_renderer::present::PresentedFrame;
+use arkeon_renderer::upload::{GpuUploadError, GpuUploadFrame};
+use crate::wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::error::EventLoopError;
 use winit::event::{ElementState, MouseButton, Touch, TouchPhase, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{
+    ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle,
+};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
@@ -33,6 +42,10 @@ pub struct HostSurfaceSnapshot {
     pub last_action: Option<SurfaceAction>,
     /// Dimensão física reportada pela janela.
     pub extent: Option<SurfaceExtent>,
+    /// Indica se a superfície GPU terminou sua inicialização.
+    pub presenter_ready: bool,
+    /// Último erro de inicialização/apresentação GPU, se houver.
+    pub last_presenter_error: Option<String>,
 }
 
 /// Handle compartilhável para entrada host e estado da janela.
@@ -94,10 +107,165 @@ impl HostInputHandle {
     pub fn surface_snapshot(&self) -> HostSurfaceSnapshot {
         let shared = lock_shared(&self.shared);
         HostSurfaceSnapshot {
-            can_render: shared.surface.can_render(),
+            can_render: shared.surface.can_render() && shared.presenter_ready,
             generation: shared.surface.active_generation(),
             last_action: shared.last_surface_action,
             extent: shared.surface.window_extent(),
+            presenter_ready: shared.presenter_ready,
+            last_presenter_error: shared.last_presenter_error.clone(),
+        }
+    }
+}
+
+/// Handle thread-safe para enviar frames compostos à janela host.
+#[derive(Clone)]
+pub struct HostRenderHandle {
+    proxy: EventLoopProxy<HostUserEvent>,
+    canvas_width: u32,
+    canvas_height: u32,
+}
+
+impl HostRenderHandle {
+    fn new(
+        proxy: EventLoopProxy<HostUserEvent>,
+        canvas_width: u32,
+        canvas_height: u32,
+    ) -> Self {
+        Self {
+            proxy,
+            canvas_width,
+            canvas_height,
+        }
+    }
+
+    /// Envia um frame RGBA8 composto para ser apresentado na janela.
+    ///
+    /// A conversão para pitch GPU alinhado acontece antes de atravessar a
+    /// fronteira do event loop. O frame mais recente substitui o anterior.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se as dimensões divergirem do canvas configurado, se o
+    /// buffer RGBA for inválido ou se o event loop já tiver sido encerrado.
+    pub fn submit_frame(&self, frame: &PresentedFrame) -> Result<(), HostRenderError> {
+        if frame.width != self.canvas_width || frame.height != self.canvas_height {
+            return Err(HostRenderError::DimensionsMismatch {
+                expected_width: self.canvas_width,
+                expected_height: self.canvas_height,
+                actual_width: frame.width,
+                actual_height: frame.height,
+            });
+        }
+
+        let upload =
+            GpuUploadFrame::from_presented_frame(frame).map_err(HostRenderError::Upload)?;
+        self.proxy
+            .send_event(HostUserEvent::FrameReady(upload))
+            .map_err(|_| HostRenderError::EventLoopClosed)
+    }
+
+    /// Dimensões lógicas que os frames enviados precisam respeitar.
+    #[must_use]
+    pub const fn canvas_extent(&self) -> (u32, u32) {
+        (self.canvas_width, self.canvas_height)
+    }
+}
+
+/// Erros ao enviar um frame para o presenter host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostRenderError {
+    /// O frame não possui as dimensões configuradas no host.
+    DimensionsMismatch {
+        /// Largura esperada.
+        expected_width: u32,
+        /// Altura esperada.
+        expected_height: u32,
+        /// Largura recebida.
+        actual_width: u32,
+        /// Altura recebida.
+        actual_height: u32,
+    },
+    /// O canvas RGBA8 não pôde ser convertido para o formato de upload.
+    Upload(GpuUploadError),
+    /// O event loop já foi encerrado.
+    EventLoopClosed,
+}
+
+impl Display for HostRenderError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DimensionsMismatch {
+                expected_width,
+                expected_height,
+                actual_width,
+                actual_height,
+            } => write!(
+                formatter,
+                "canvas esperado {expected_width}x{expected_height}; recebido {actual_width}x{actual_height}"
+            ),
+            Self::Upload(error) => write!(formatter, "preparação do frame host: {error}"),
+            Self::EventLoopClosed => formatter.write_str("event loop host encerrado"),
+        }
+    }
+}
+
+impl Error for HostRenderError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Upload(error) => Some(error),
+            Self::DimensionsMismatch { .. } | Self::EventLoopClosed => None,
+        }
+    }
+}
+
+enum HostUserEvent {
+    PresenterReady {
+        generation: u64,
+        result: Result<WgpuPresenter, WgpuPresenterError>,
+    },
+    FrameReady(GpuUploadFrame),
+}
+
+struct PresenterInitTask {
+    cancelled: Arc<AtomicBool>,
+    worker: Thread,
+}
+
+impl PresenterInitTask {
+    fn cancel(self) {
+        self.cancelled.store(true, Ordering::Release);
+        self.worker.unpark();
+    }
+}
+
+struct ThreadWaker(Thread);
+
+impl Wake for ThreadWaker {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+fn block_on_cancellable<F: Future>(
+    future: F,
+    cancelled: Arc<AtomicBool>,
+) -> Option<F::Output> {
+    let worker = thread::current();
+    let waker = Waker::from(Arc::new(ThreadWaker(worker.clone())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = Box::pin(future);
+
+    loop {
+        if cancelled.load(Ordering::Acquire) {
+            return None;
+        }
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(output) => return Some(output),
+            Poll::Pending => thread::park_timeout(Duration::from_millis(8)),
         }
     }
 }
@@ -108,6 +276,8 @@ struct HostSharedState {
     surface: SurfaceLifecycle,
     last_surface_action: Option<SurfaceAction>,
     last_input_error: Option<PlatformEventError>,
+    presenter_ready: bool,
+    last_presenter_error: Option<String>,
 }
 
 fn lock_shared(shared: &Mutex<HostSharedState>) -> MutexGuard<'_, HostSharedState> {
@@ -121,6 +291,8 @@ pub enum WindowHostError {
     EventLoop(EventLoopError),
     /// O backend não conseguiu criar a janela nativa.
     WindowCreation(String),
+    /// As dimensões configuradas para o canvas são vazias.
+    InvalidCanvasExtent,
     /// A máquina de estados da superfície detectou uma falha irrecuperável.
     SurfaceLifecycle(SurfaceLifecycleError),
 }
@@ -130,6 +302,7 @@ impl Display for WindowHostError {
         match self {
             Self::EventLoop(error) => write!(formatter, "event loop Winit: {error}"),
             Self::WindowCreation(error) => write!(formatter, "criação da janela: {error}"),
+            Self::InvalidCanvasExtent => formatter.write_str("dimensões do canvas host vazias"),
             Self::SurfaceLifecycle(error) => {
                 write!(formatter, "ciclo de vida da superfície: {error}")
             }
@@ -142,7 +315,7 @@ impl Error for WindowHostError {
         match self {
             Self::EventLoop(error) => Some(error),
             Self::SurfaceLifecycle(error) => Some(error),
-            Self::WindowCreation(_) => None,
+            Self::WindowCreation(_) | Self::InvalidCanvasExtent => None,
         }
     }
 }
@@ -152,9 +325,10 @@ impl Error for WindowHostError {
 /// A janela é criada após Resumed, não no construtor. Isso permite usar a mesma
 /// sequência em desktop e Android, onde o NativeWindow só existe após a retomada.
 pub struct WindowHost {
-    event_loop: Option<EventLoop<()>>,
+    event_loop: Option<EventLoop<HostUserEvent>>,
     application: WindowApplication,
     input: HostInputHandle,
+    render: HostRenderHandle,
 }
 
 impl WindowHost {
@@ -164,15 +338,43 @@ impl WindowHost {
     ///
     /// Retorna erro quando Winit não consegue inicializar o event loop.
     pub fn new() -> Result<Self, WindowHostError> {
-        let event_loop = EventLoop::new().map_err(WindowHostError::EventLoop)?;
+        Self::with_canvas(256, 384)
+    }
+
+    /// Cria o host com dimensões explícitas para o canvas DS composto.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro para dimensões vazias ou falha ao inicializar o event loop.
+    pub fn with_canvas(
+        canvas_width: u32,
+        canvas_height: u32,
+    ) -> Result<Self, WindowHostError> {
+        if canvas_width == 0 || canvas_height == 0 {
+            return Err(WindowHostError::InvalidCanvasExtent);
+        }
+
+        let event_loop = EventLoop::<HostUserEvent>::with_user_event()
+            .build()
+            .map_err(WindowHostError::EventLoop)?;
         event_loop.set_control_flow(ControlFlow::Wait);
 
+        let display_handle = event_loop.owned_display_handle();
+        let proxy = event_loop.create_proxy();
         let input = HostInputHandle::new();
-        let application = WindowApplication::new(input.clone());
+        let render = HostRenderHandle::new(proxy.clone(), canvas_width, canvas_height);
+        let application = WindowApplication::new(
+            input.clone(),
+            display_handle,
+            proxy,
+            canvas_width,
+            canvas_height,
+        );
         Ok(Self {
             event_loop: Some(event_loop),
             application,
             input,
+            render,
         })
     }
 
@@ -180,6 +382,12 @@ impl WindowHost {
     #[must_use]
     pub fn input(&self) -> HostInputHandle {
         self.input.clone()
+    }
+
+    /// Handle para enviar o frame composto mais recente à janela.
+    #[must_use]
+    pub fn render(&self) -> HostRenderHandle {
+        self.render.clone()
     }
 
     /// Executa o event loop até a janela receber CloseRequested.
@@ -206,15 +414,144 @@ impl WindowHost {
 struct WindowApplication {
     window: Option<Arc<Window>>,
     input: HostInputHandle,
+    display_handle: OwnedDisplayHandle,
+    proxy: EventLoopProxy<HostUserEvent>,
+    canvas_width: u32,
+    canvas_height: u32,
+    presenter: Option<WgpuPresenter>,
+    presenter_initialization: Option<PresenterInitTask>,
+    latest_upload: Option<GpuUploadFrame>,
     startup_error: Option<WindowHostError>,
 }
 
 impl WindowApplication {
-    fn new(input: HostInputHandle) -> Self {
+    fn new(
+        input: HostInputHandle,
+        display_handle: OwnedDisplayHandle,
+        proxy: EventLoopProxy<HostUserEvent>,
+        canvas_width: u32,
+        canvas_height: u32,
+    ) -> Self {
         Self {
             window: None,
             input,
+            display_handle,
+            proxy,
+            canvas_width,
+            canvas_height,
+            presenter: None,
+            presenter_initialization: None,
+            latest_upload: None,
             startup_error: None,
+        }
+    }
+
+    fn cancel_presenter_initialization(&mut self) {
+        if let Some(task) = self.presenter_initialization.take() {
+            task.cancel();
+        }
+    }
+
+    fn start_presenter_initialization(&mut self, generation: u64) {
+        self.cancel_presenter_initialization();
+        let Some(window) = self.window.as_ref().cloned() else {
+            return;
+        };
+
+        {
+            let mut shared = lock_shared(&self.input.shared);
+            shared.presenter_ready = false;
+            shared.last_presenter_error = None;
+        }
+
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker_cancelled = Arc::clone(&cancelled);
+        let display_handle = self.display_handle.clone();
+        let proxy = self.proxy.clone();
+        let canvas_width = self.canvas_width;
+        let canvas_height = self.canvas_height;
+
+        let worker = thread::Builder::new()
+            .name("arkeon-wgpu-init".to_owned())
+            .spawn(move || {
+                let future =
+                    WgpuPresenter::new(window, display_handle, canvas_width, canvas_height);
+                if let Some(result) = block_on_cancellable(future, worker_cancelled) {
+                    let _ = proxy.send_event(HostUserEvent::PresenterReady {
+                        generation,
+                        result,
+                    });
+                }
+            });
+
+        match worker {
+            Ok(worker) => {
+                self.presenter_initialization = Some(PresenterInitTask {
+                    cancelled,
+                    worker: worker.thread().clone(),
+                });
+            }
+            Err(error) => {
+                lock_shared(&self.input.shared).last_presenter_error =
+                    Some(format!("não foi possível iniciar a thread WGPU: {error}"));
+            }
+        }
+    }
+
+    fn handle_presenter_ready(
+        &mut self,
+        generation: u64,
+        result: Result<WgpuPresenter, WgpuPresenterError>,
+    ) {
+        self.presenter_initialization = None;
+        let active_generation = lock_shared(&self.input.shared)
+            .surface
+            .active_generation();
+        if active_generation != Some(generation) || self.window.is_none() {
+            return;
+        }
+
+        match result {
+            Ok(mut presenter) => {
+                let Some(window) = self.window.as_ref().cloned() else {
+                    return;
+                };
+                let size = window.inner_size();
+                let _ = presenter.resize(size.width, size.height);
+                self.presenter = Some(presenter);
+                {
+                    let mut shared = lock_shared(&self.input.shared);
+                    shared.presenter_ready = true;
+                    shared.last_presenter_error = None;
+                }
+                window.request_redraw();
+            }
+            Err(error) => {
+                let mut shared = lock_shared(&self.input.shared);
+                shared.presenter_ready = false;
+                shared.last_presenter_error = Some(error.to_string());
+            }
+        }
+    }
+
+    fn draw_latest_frame(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(presenter) = self.presenter.as_mut() else {
+            return;
+        };
+        let result = match self.latest_upload.as_ref() {
+            Some(upload) => presenter.present(upload),
+            None => presenter.clear_black(),
+        };
+
+        match result {
+            Ok(PresentStatus::SurfaceRecreated) => {
+                let result = lock_shared(&self.input.shared).surface.surface_lost();
+                self.record_surface_action(result, event_loop);
+            }
+            Ok(_) => {}
+            Err(error) => {
+                lock_shared(&self.input.shared).last_presenter_error = Some(error.to_string());
+            }
         }
     }
 
@@ -273,7 +610,7 @@ impl ApplicationHandler for WindowApplication {
         event_loop.set_control_flow(ControlFlow::Wait);
         if self.window.is_none() {
             let attributes = Window::default_attributes()
-                .with_title("Arkeon")
+                .with_title("Arkeon — diagnóstico de plataforma")
                 .with_inner_size(PhysicalSize::new(512_u32, 768_u32));
             match event_loop.create_window(attributes) {
                 Ok(window) => self.window = Some(Arc::new(window)),
@@ -294,13 +631,43 @@ impl ApplicationHandler for WindowApplication {
             .surface
             .resumed(size.width, size.height);
         self.record_surface_action(result, event_loop);
+
+        if let Some(generation) = lock_shared(&self.input.shared)
+            .surface
+            .active_generation()
+            && self.presenter.is_none()
+            && self.presenter_initialization.is_none()
+        {
+            self.start_presenter_initialization(generation);
+        }
     }
 
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
-        let action = lock_shared(&self.input.shared).surface.suspended();
-        lock_shared(&self.input.shared).last_surface_action = Some(action);
+        self.cancel_presenter_initialization();
+        self.presenter = None;
+        {
+            let mut shared = lock_shared(&self.input.shared);
+            shared.presenter_ready = false;
+            let action = shared.surface.suspended();
+            shared.last_surface_action = Some(action);
+        }
         self.window = None;
         self.emit_input(PlatformEvent::AppSuspended);
+    }
+
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: HostUserEvent) {
+        match event {
+            HostUserEvent::PresenterReady {
+                generation,
+                result,
+            } => self.handle_presenter_ready(generation, result),
+            HostUserEvent::FrameReady(upload) => {
+                self.latest_upload = Some(upload);
+                if let Some(window) = self.window.as_ref() {
+                    window.request_redraw();
+                }
+            }
+        }
     }
 
     fn window_event(
@@ -321,6 +688,12 @@ impl ApplicationHandler for WindowApplication {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
                 self.handle_resize(size.width, size.height, event_loop);
+            }
+            WindowEvent::RedrawRequested => self.draw_latest_frame(event_loop),
+            WindowEvent::Occluded(false) => {
+                if let Some(window) = self.window.as_ref() {
+                    window.request_redraw();
+                }
             }
             WindowEvent::Focused(false) => self.emit_input(PlatformEvent::FocusLost),
             WindowEvent::KeyboardInput { event, .. } => {
@@ -394,6 +767,28 @@ mod tests {
     use super::{keycode_to_scancode, physical_position_to_i32};
     use arkeon_engine::platform_input::scancode;
     use winit::keyboard::{KeyCode, PhysicalKey};
+
+    #[test]
+    fn cancellable_executor_returns_ready_future_values() {
+        assert_eq!(
+            super::block_on_cancellable(
+                std::future::ready(42_u32),
+                std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            ),
+            Some(42)
+        );
+    }
+
+    #[test]
+    fn cancellable_executor_drops_future_when_generation_is_invalidated() {
+        assert_eq!(
+            super::block_on_cancellable(
+                std::future::pending::<u32>(),
+                std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            ),
+            None
+        );
+    }
 
     #[test]
     fn maps_physical_ds_keyboard_bindings() {
