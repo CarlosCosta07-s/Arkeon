@@ -3761,5 +3761,4 @@ mod tests {
         assert_eq!(&snapshot.oam()[0x20..0x24], &[0x31, 0x32, 0x33, 0x34]);
         assert!(snapshot.generation() >= 4);
     }
-
 }
