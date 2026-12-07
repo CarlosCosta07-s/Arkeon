@@ -18,7 +18,7 @@ use arkeon_engine::surface_lifecycle::{
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::error::{EventLoopError, OsError};
+use winit::error::EventLoopError;
 use winit::event::{
     ElementState, MouseButton, Touch, TouchPhase, WindowEvent,
 };
