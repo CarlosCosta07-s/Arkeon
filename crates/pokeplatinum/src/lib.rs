@@ -1387,11 +1387,18 @@ impl Display for UpstreamSaveTableInitError {
             Self::UnknownEntryId { requested } => {
                 write!(formatter, "ID {requested} não existe em gSaveTable")
             }
-            Self::UnsupportedInitializer { data_id, init_function } => write!(
+            Self::UnsupportedInitializer {
+                data_id,
+                init_function,
+            } => write!(
                 formatter,
                 "initFunc {init_function} da entrada {data_id} ainda não está ligada ao host"
             ),
-            Self::BufferTooSmall { data_id, required, actual } => write!(
+            Self::BufferTooSmall {
+                data_id,
+                required,
+                actual,
+            } => write!(
                 formatter,
                 "buffer da entrada {data_id} tem {actual} bytes; {required} são necessários"
             ),
@@ -3859,7 +3866,9 @@ mod upstream_save_table_tests {
 
         assert!(matches!(
             initialize_supported_upstream_save_table_entry(u32::MAX, &mut page),
-            Err(UpstreamSaveTableInitError::UnknownEntryId { requested: u32::MAX })
+            Err(UpstreamSaveTableInitError::UnknownEntryId {
+                requested: u32::MAX
+            })
         ));
         assert!(matches!(
             initialize_supported_upstream_save_table_entry(4, &mut []),

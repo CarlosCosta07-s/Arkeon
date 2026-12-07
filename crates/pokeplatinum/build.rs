@@ -1597,7 +1597,10 @@ fn write_upstream_save_table_size_probe(
         let source = fs::read_to_string(&source_path)
             .map_err(|error| format!("não foi possível ler {}: {error}", source_path.display()))?;
         if source.len() > 512 * 1024 {
-            return Err(format!("fonte {} excede o limite de auditoria", source_path.display()));
+            return Err(format!(
+                "fonte {} excede o limite de auditoria",
+                source_path.display()
+            ));
         }
         println!("cargo:rerun-if-changed={}", source_path.display());
 
@@ -1635,7 +1638,9 @@ fn write_upstream_save_table_size_probe(
          #include <stdint.h>\n",
     );
     for (_, index) in &supported_init_cases {
-        init_dispatch.push_str(&format!("int Arkeon_SaveInitEntry_{index:02}(void *page);\n"));
+        init_dispatch.push_str(&format!(
+            "int Arkeon_SaveInitEntry_{index:02}(void *page);\n"
+        ));
     }
     init_dispatch.push_str(
         "\nint Arkeon_SaveTable_InitializeSupported(uint32_t data_id, void *page)\n{\n    if (page == NULL) return -1;\n    switch (data_id) {\n",
