@@ -34,16 +34,6 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Generate lockfile for WGPU presenter validation
-        run: cargo generate-lockfile
-
-      - name: Export WGPU presenter lockfile
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          echo "__ARKEON_WGPU_LOCK_BEGIN__"
-          cat Cargo.lock
-          echo "__ARKEON_WGPU_LOCK_END__"
-
       - name: Check formatting
         run: cargo fmt --all -- --check
 
