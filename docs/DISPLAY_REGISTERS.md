@@ -2,10 +2,15 @@
 
 ## Objetivo
 
-O módulo `arkeon_renderer::display` converte DISPCNT e BGxCNT em descritores
-tipados que serão consumidos pelo construtor automático de camadas. Ele não
-lê os registradores do runtime, não consulta VRAM e não compõe os framebuffers.
-A integração com essas camadas ainda é uma etapa separada.
+`arkeon_ds_services::DsDisplayMemory` mantém as janelas de registradores 2D
+dos dois engines, palette RAM e OAM. `GuestMemorySession` despacha os acessos
+guest a esses backings e publica um snapshot imutável. O módulo
+`arkeon_renderer::display` decodifica DISPCNT/BGxCNT, e
+`hardware_2d::Hardware2dRenderer` usa esses descritores para selecionar e
+construir as camadas, compor janelas/efeitos e produzir uma tela RGBA8.
+`platform-host::Hardware2dHostSession` faz a ponte entre a sessão guest e o
+renderer persistente; o loop real de Platinum ainda precisa chamar essa ponte
+no limite correto do frame.
 
 ## DISPCNT
 
@@ -62,18 +67,19 @@ A configuração OBJ decodifica habilitação, mapeamento 1D/2D e granularidade
 
 ## Limites atuais
 
-Esta implementação é somente o decodificador de registradores. Permanecem
-pendentes:
+A captura e a composição dos snapshots host já estão integradas, mas não
+existe ainda uma ABI GX ligada às chamadas do código original de Platinum.
+Permanecem pendentes:
 
-1. ligar a escrita de DISPCNT/BGxCNT/HOFS/VOFS/VRAMCNT ao runtime DS;
-2. construir TextBg/AffineBg/ExtendedAffineBg/BitmapBg a partir das regiões
-   físicas mapeadas pela VRAM;
-3. ligar OAM, tiles OBJ e paletas ao mesmo estado do engine;
-4. compor as quatro BGs, OBJ, janelas, mosaico e efeitos em cada engine;
-5. aplicar sincronização de frame, display capture, 3D em BG0 e apresentação
-   dos dois engines na saída host/Remaster.
+1. fazer as chamadas NitroSDK/GX reais atualizarem esses backings por uma
+   interface C/Rust de sessão;
+2. implementar display mode VRAM/Main Memory e display capture;
+3. conectar o resultado 3D a BG0, usando a pipeline GX;
+4. validar pixels de cenas reais de Platinum, além das fixtures sintéticas;
+5. chamar a ponte de apresentação a partir do loop real de frames do jogo.
 
-O módulo não significa que o renderer 2D de Platinum esteja concluído.
+O caminho 2D funciona sobre snapshots sintéticos do estado de hardware; ainda
+não é uma sessão jogável de Platinum.
 
 ## Testes
 
