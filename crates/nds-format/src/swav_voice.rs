@@ -63,6 +63,9 @@ pub struct SwavPcmVoice<'a> {
     source_index: usize,
     source_step: f64,
     source_phase: f64,
+    base_note: u8,
+    source_sample_rate: u32,
+    output_sample_rate: u32,
     current_sample: i16,
     next_sample: i16,
     finished: bool,
@@ -90,12 +93,43 @@ impl<'a> SwavPcmVoice<'a> {
             return Err(SwavVoiceError::ZeroOutputSampleRate);
         }
 
+        let source_sample_rate = sample.sample_rate();
         let semitone_delta = i16::from(played_note) - i16::from(base_note);
         let pitch_ratio = 2.0_f64.powf(f64::from(semitone_delta) / 12.0);
         let source_step =
-            f64::from(sample.sample_rate()) * pitch_ratio / f64::from(output_sample_rate);
+            f64::from(source_sample_rate) * pitch_ratio / f64::from(output_sample_rate);
 
-        Self::with_source_step(sample, source_step)
+        Self::with_source_step(
+            sample,
+            source_step,
+            base_note,
+            source_sample_rate,
+            output_sample_rate,
+        )
+    }
+
+    /// Retuna a nota sem reiniciar cursor, fase ou estado de interpolação.
+    ///
+    /// O NoteInfo SBNK continua sendo a raiz do sample; somente a tecla
+    /// efetiva altera o avanço do cursor. Isso permite implementar Tie sem
+    /// disparar um novo ataque ou perder a posição atual do sample.
+    ///
+    /// # Errors
+    ///
+    /// Retorna SourceStepOutOfRange se o novo pitch exceder o limite seguro.
+    pub fn set_played_note(&mut self, played_note: u8) -> Result<(), SwavVoiceError> {
+        let semitone_delta = i16::from(played_note) - i16::from(self.base_note);
+        let pitch_ratio = 2.0_f64.powf(f64::from(semitone_delta) / 12.0);
+        let source_step = f64::from(self.source_sample_rate) * pitch_ratio
+            / f64::from(self.output_sample_rate);
+        if !source_step.is_finite()
+            || source_step <= 0.0
+            || source_step > MAX_SWAV_VOICE_SOURCE_STEP
+        {
+            return Err(SwavVoiceError::SourceStepOutOfRange);
+        }
+        self.source_step = source_step;
+        Ok(())
     }
 
     /// Avanço fracionário em amostras SWAV por frame de saída.
@@ -188,7 +222,13 @@ impl<'a> SwavPcmVoice<'a> {
         written
     }
 
-    fn with_source_step(sample: SwavSample<'a>, source_step: f64) -> Result<Self, SwavVoiceError> {
+    fn with_source_step(
+        sample: SwavSample<'a>,
+        source_step: f64,
+        base_note: u8,
+        source_sample_rate: u32,
+        output_sample_rate: u32,
+    ) -> Result<Self, SwavVoiceError> {
         if !source_step.is_finite()
             || source_step <= 0.0
             || source_step > MAX_SWAV_VOICE_SOURCE_STEP
@@ -207,6 +247,9 @@ impl<'a> SwavPcmVoice<'a> {
                 source_index: 0,
                 source_step,
                 source_phase: 0.0,
+                base_note,
+                source_sample_rate,
+                output_sample_rate,
                 current_sample: 0,
                 next_sample: 0,
                 finished: true,
@@ -226,6 +269,9 @@ impl<'a> SwavPcmVoice<'a> {
             source_index: 0,
             source_step,
             source_phase: 0.0,
+            base_note,
+            source_sample_rate,
+            output_sample_rate,
             current_sample,
             next_sample,
             finished: false,
@@ -332,6 +378,23 @@ mod tests {
         );
         assert!(output[8..].iter().all(|value| value.is_nan()));
         assert!(voice.is_finished());
+    }
+
+    #[test]
+    fn retuning_preserves_the_live_sample_cursor_and_fractional_phase() {
+        let sample = make_sample(&[0, 1000, 2000, 3000, 4000, 5000], false);
+        let mut voice = SwavPcmVoice::new(sample, 60, 60, 8_000).unwrap();
+        let mut first = [0.0; 1];
+        voice.render(&mut first);
+        let phase_before = voice.source_phase();
+        let index_before = voice.source_index;
+        voice.set_played_note(72).unwrap();
+        assert_eq!(voice.source_phase(), phase_before);
+        assert_eq!(voice.source_index, index_before);
+        assert_eq!(voice.source_step(), 2.0);
+        let mut next = [0.0; 1];
+        voice.render(&mut next);
+        assert_eq!(next[0], 2_000.0);
     }
 
     #[test]
