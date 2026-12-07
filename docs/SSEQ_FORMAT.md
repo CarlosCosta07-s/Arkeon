@@ -83,7 +83,7 @@ Os marcadores `0xD4` (Loop Start) e `0xFC` (Loop End) são executados pela linha
 - `SseqCommand::offset()` e `next_offset()`: preservam a posição relativa do comando.
 - `SseqCommand::kind()`: fornece a variante tipada com os parâmetros brutos ou decomposição semântica segura.
 - `SseqTimeline::run(sequence, limits)`: agenda trilhas e produz eventos tipados, com limites de execução.
-- `SseqTimeline::events()`, `command_steps()`, `tracks_started()` e `duration_ticks()`: expõem o resultado e as métricas da execução; a timeline diferencia `TieChange` (somente quando C8 realmente muda o estado) de `Parameter` e emite `TrackEnd` quando uma trilha termina.
+- `SseqTimeline::events()`, `command_steps()`, `tracks_started()` e `duration_ticks()`: expõem o resultado e as métricas da execução; a timeline diferencia `TieCommand` (uma ocorrência em todo comando C8) de `Parameter` e emite `TrackEnd` quando uma trilha termina.
 - `SseqFrameTimeline::new(&timeline, output_sample_rate)`: converte os ticks em frames absolutos, aplica mudanças globais de andamento e informa o frame de key-off de cada nota.
 - `SdatArchive::resolve_timeline_notes(info, sequence_index, timeline)`: converte eventos Note em notas PCM/PSG validadas, mantendo seu tick e parâmetros, inclusive prioridades CPR/PPR/PLY do INFO SEQ e prioridade explícita da trilha; usa o banco INFO associado a SEQ para seleção MIDI ausente/zero e recusa seleção não zero ainda não mapeada.
 - `SdatTimelineNote::create_voice(output_sample_rate)`: cria uma voz mono PCM/PSG a partir da nota resolvida, aplica transpose e valida a faixa de tecla/timer;
@@ -119,7 +119,7 @@ Os testes geram arquivos SSEQ artificiais em memória. Os testes do parser cobre
 - decodificação de nota, espera, VL, banco/instrumento;
 - OpenTrack, Jump e Call com destinos relativos;
 - variáveis, comparações, prefixos e parâmetros de trilha;
-- transições C8 Tie (incluindo C8 repetido sem nova liberação), reuso de voz e eventos TrackEnd;
+- comandos C8 repetidos (cada ocorrência libera vozes), estado Tie por trilha, reuso de voz e eventos TrackEnd;
 - LoopEnd, Return, AllocateTracks e End;
 - VL excessivo, comando truncado, opcode desconhecido e destino fora da área.
 
