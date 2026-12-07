@@ -21,7 +21,7 @@ use arkeon_ds_services::{
     PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response,
     PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
     PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
-    PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device,
+    PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device, TouchPanelArm7Device,
     run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
@@ -109,6 +109,8 @@ pub struct PxiReceiveService {
     initialized: Arc<Mutex<[bool; 2]>>,
     rtc_device: Arc<Mutex<Option<RtcArm7Device>>>,
     pm_device: Arc<Mutex<PmArm7Device>>,
+    touch_panel_device: Arc<Mutex<TouchPanelArm7Device>>,
+    input_device: Arc<Mutex<DsInputDevice>>,
 }
 
 impl fmt::Debug for PxiReceiveService {
@@ -151,6 +153,19 @@ impl PxiReceiveService {
         device
             .as_mut()
             .map(|rtc| rtc.process_command(command, &self.system_work))
+    }
+
+    /// Processa uma palavra do protocolo PXI do Touch Panel usando a entrada desta sessão.
+    pub fn process_touch_panel_word(&self, data: u32) -> Option<u32> {
+        let mut touch_panel = self
+            .touch_panel_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut input = self
+            .input_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        touch_panel.process_word(data, &mut input)
     }
 
     /// Consome uma palavra do protocolo de pacotes PM e devolve as respostas concluídas.
@@ -1051,6 +1066,7 @@ pub struct GuestMemorySession {
     pxi_initialized: Arc<Mutex<[bool; 2]>>,
     pxi_rtc_device: Arc<Mutex<Option<RtcArm7Device>>>,
     pxi_pm_device: Arc<Mutex<PmArm7Device>>,
+    pxi_touch_panel_device: Arc<Mutex<TouchPanelArm7Device>>,
     input_device: Arc<Mutex<DsInputDevice>>,
     system_work: Arc<OsSystemWork>,
     mi_exmemcnt: MiExMemcntRegister,
@@ -1082,6 +1098,7 @@ impl GuestMemorySession {
             pxi_initialized: Arc::new(Mutex::new([false; 2])),
             pxi_rtc_device: Arc::new(Mutex::new(None)),
             pxi_pm_device: Arc::new(Mutex::new(PmArm7Device::new())),
+            pxi_touch_panel_device: Arc::new(Mutex::new(TouchPanelArm7Device::new())),
             input_device: Arc::new(Mutex::new(DsInputDevice::new())),
             system_work: Arc::new(OsSystemWork::new()),
             mi_exmemcnt: MiExMemcntRegister::default(),
@@ -1377,6 +1394,8 @@ impl GuestMemorySession {
             initialized: Arc::clone(&self.pxi_initialized),
             rtc_device: Arc::clone(&self.pxi_rtc_device),
             pm_device: Arc::clone(&self.pxi_pm_device),
+            touch_panel_device: Arc::clone(&self.pxi_touch_panel_device),
+            input_device: Arc::clone(&self.input_device),
         }
     }
 
