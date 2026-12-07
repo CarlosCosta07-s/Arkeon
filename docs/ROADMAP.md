@@ -361,3 +361,18 @@ Referência de comportamento Eidos atualizada para `main` em `0c81629e7cc720aa48
 - [ ] Executar `OS_Init` na ordem original e registrar a etapa real alcançada antes de permitir `InitSystem`/ `NitroMain`.
 
 A conclusão desta subetapa fecha somente a aresta ABI `PXI_Init → PXI_InitFifo`; não declara PXI, OS_Init ou o boot completo como concluídos.
+
+
+### Subetapa 1.9 — Prefixo PXI na ordem de OS_Init (07/12/2026)
+
+A sequência foi conferida no `libraries/os/src/os_init.c` do NitroSDK fixado. A adaptação segue o mesmo princípio organizacional do Eidos: código compatível permanece separado dos shims host que coordenam sessões e hardware.
+
+- [x] Executar `PXI_Init` depois de `OS_InitArena` e antes do handshake `OS_InitLock`.
+- [x] Vincular os símbolos C PXI à sessão ARM9 apenas durante a chamada síncrona de inicialização.
+- [x] Validar por sessão a inicialização dos endpoints ARM9/ARM7 e o término do handshake IPCSYNC em zero.
+- [x] Testar a entrada através da fixture C/Rust e confirmar que o binding temporário é removido sem perder o estado da sessão.
+- [ ] Manter binding PXI persistente durante a execução do código C original e o despacho de IRQs ao longo dos frames.
+- [ ] Implementar as etapas restantes de `OS_Init`: ArenaEx, IRQ table, stack checker, exceções, MI, VAlarm, VRAM, threads e serviços.
+- [ ] Ligar `OS_Init`/`InitSystem`/`NitroMain` ao executável nativo de Platinum e comprovar boot visual reproduzível.
+
+O helper continua sendo um prefixo host verificável, não uma implementação completa de `OS_Init` nem um boot jogável.

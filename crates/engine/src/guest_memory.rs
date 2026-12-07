@@ -263,6 +263,14 @@ impl PxiReceiveService {
         true
     }
 
+    /// Informa se o endpoint PXI do processador já passou pela inicialização one-shot.
+    #[must_use]
+    pub fn is_endpoint_initialized(&self, domain: GuestMemoryDomain) -> bool {
+        self.initialized
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)[pxi_callback_index(domain)]
+    }
+
     /// Devolve o link IPCSYNC desta sessão para a preparação do peer ARM7 host.
     #[must_use]
     pub fn ipc_sync_link(&self) -> PxiIpcSyncLink {
@@ -1459,6 +1467,20 @@ impl GuestMemorySession {
     #[must_use = "mantenha o guarda vivo enquanto o código C original puder chamar PXI"]
     pub fn bind_pxi_c_api(&self, domain: GuestMemoryDomain) -> crate::pxi_ffi::PxiApiBindingGuard {
         crate::pxi_ffi::bind_pxi_api(self.pxi_receive_service(), domain)
+    }
+
+    /// Executa uma chamada C síncrona com os símbolos PXI vinculados a esta sessão.
+    ///
+    /// O guarda é removido ao sair da closure, inclusive em retorno antecipado ou
+    /// panic. Para executar código de jogo que pode chamar PXI ao longo de vários
+    /// frames, mantenha `bind_pxi_c_api` vivo durante todo esse intervalo.
+    pub fn with_pxi_c_api<R>(
+        &self,
+        domain: GuestMemoryDomain,
+        operation: impl FnOnce() -> R,
+    ) -> R {
+        let _binding = self.bind_pxi_c_api(domain);
+        operation()
     }
 
     /// Instala no scheduler o peer ARM7 que compartilha o IPCSYNC desta sessão.

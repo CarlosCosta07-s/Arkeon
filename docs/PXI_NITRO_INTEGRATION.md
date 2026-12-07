@@ -368,3 +368,25 @@ O incremento fecha a entrada C `PXI_Init`, mas ainda não conecta o símbolo ao 
 ### Validação exigida
 
 A fixture C/Rust deve confirmar: chamada pública `PXI_Init` → `PXI_InitFifo`, inicialização one-shot, manutenção dos callbacks registrados após a segunda chamada e diagnóstico de invocação sem sessão. A CI Linux/Windows e a compilação cruzada Android arm64 continuam obrigatórias; nenhuma dessas provas equivale a execução física em Android ou a uma partida jogável.
+
+
+## 19. Prefixo de OS_Init ligado à sessão (07/12/2026)
+
+### Contrato de ordem
+
+A revisão fixada do NitroSDK em `subprojects/NitroSDK.wrap` contém, em `libraries/os/src/os_init.c`, a sequência ARM9: `OS_InitArena`, `PXI_Init`, `OS_InitLock`, `OS_InitArenaEx`, `OS_InitIrqTable`, `OS_SetIrqStackChecker`, `OS_InitException`, `MI_Init`, `OS_InitVAlarm`, inicialização de VRAM, threads e serviços de cartão/energia, terminando na espera por VCount 0. As condicionais de compilação do SDK continuam aplicáveis. Essa ordem é a referência para o bootstrap Platinum, não a ordem de conveniência do host.
+
+A documentação de boot/runtime do Eidos na revisão `0c81629e7cc720aa484e047ae3275cbe0351fdd0` separa o código original que só calcula ou acessa memória/registradores dos shims host que precisam substituir CPU, ARM7, DMA ou cartridge. O Arkeon adota essa separação como princípio organizacional, sem reutilizar código, assets ou pipeline do Eidos.
+
+### Implementação nesta etapa
+
+- `GuestMemorySession::with_pxi_c_api` instala o binding TLS da sessão apenas durante uma closure C síncrona e restaura o binding anterior ao retornar ou desenrolar um panic. Isso reduz o risco de chamadas PXI acidentais para a sessão errada.
+- `PxiReceiveService::is_endpoint_initialized` permite consultar o estado real dos endpoints ARM9/ARM7 da sessão, sem usar um contador global como substituto de estado local.
+- `initialize_platinum_os_init_foundation` agora executa o prefixo `OS_InitArena → PXI_Init → OS_InitLock`. Antes de permitir o handshake de locks, exige os dois endpoints inicializados e os dois nibbles IPCSYNC em zero.
+- A fixture C/Rust testa a inicialização através da API C dentro do escopo e confirma que os endpoints e callbacks permanecem associados à sessão após a remoção do binding temporário.
+
+### Limites deliberados
+
+Isto fecha somente o prefixo host de três operações. Não é a função original `OS_Init` compilada, não executa `OS_InitArenaEx`, IRQ table, stack checker, exceções, MI, VAlarm, VRAM, threads, reset, cartão, power management nem `OSi_WaitVCount0`. Também não inicia `InitSystem` ou `NitroMain`.
+
+A closure curta é apropriada para a chamada de inicialização. Quando o código C original for executado por vários frames e puder chamar PXI ou receber IRQs, o runner deverá manter `bind_pxi_c_api` vivo durante toda a execução e o despacho correspondente; a API curta não substitui esse binding de runtime.

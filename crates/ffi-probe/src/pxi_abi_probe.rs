@@ -112,6 +112,36 @@ mod tests {
     }
 
     #[test]
+    fn session_scope_runs_pxi_init_and_releases_the_thread_binding() {
+        let _host_irq_guard = crate::HOST_IRQ_ABI_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || {
+            super::super::ffi::pxi_abi_probe_init();
+        });
+
+        let service = session.pxi_receive_service();
+        assert!(service.is_endpoint_initialized(GuestMemoryDomain::Arm9));
+        assert!(service.is_endpoint_initialized(GuestMemoryDomain::Arm7));
+        let sync = service.ipc_sync_link();
+        assert_eq!(sync.arm7_sync_nibble(), 0);
+        assert_eq!(sync.arm9_echo_nibble(), 0);
+
+        assert_eq!(
+            session.pxi_callback_ready_mask(GuestMemoryDomain::Arm7),
+            (1 << 12) | (1 << 8) | (1 << 6) | (1 << 14),
+            "o estado de callbacks pertence à sessão após o binding temporário"
+        );
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_is_callback_ready(12, 1),
+            0,
+            "a API C não deve reter um binding depois de a closure terminar"
+        );
+    }
+
+    #[test]
     fn c_pxi_init_without_a_session_binding_is_reported_to_the_host() {
         let before = arkeon_engine::pxi_ffi::pxi_init_binding_failure_count();
 
