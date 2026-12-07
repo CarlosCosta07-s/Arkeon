@@ -2306,6 +2306,8 @@ mod shared_engine_tests {
                 player_priority: 64,
                 track_priority: 64,
                 velocity: 127,
+                tie: false,
+                effective_key: 60 + track,
                 start_frame: 0,
                 off_frame: 100,
                 source: Some(source),
@@ -2320,6 +2322,74 @@ mod shared_engine_tests {
             (1_u16 << track_count) - 1
         };
         player
+    }
+
+    #[test]
+    fn tie_note_reuses_the_active_voice_and_tie_change_releases_it() {
+        let mut player = empty_player();
+        let initial = SdatMixParameters::new(1.0, 64).unwrap();
+        let retuned = SdatMixParameters::new(0.5, 64).unwrap();
+        player.scheduled = vec![
+            ScheduledVoice {
+                track: 0,
+                source_event_index: 0,
+                player_priority: 64,
+                track_priority: 64,
+                velocity: 100,
+                tie: true,
+                effective_key: 60,
+                start_frame: 0,
+                off_frame: u64::MAX,
+                source: Some(SdatAudioVoice::Square(
+                    crate::PsgSquareVoice::for_midi_note(32_768, 60, 3).unwrap(),
+                )),
+                parameters: initial,
+                envelope: None,
+                stop_on_off: true,
+            },
+            ScheduledVoice {
+                track: 0,
+                source_event_index: 1,
+                player_priority: 64,
+                track_priority: 64,
+                velocity: 80,
+                tie: true,
+                effective_key: 72,
+                start_frame: 0,
+                off_frame: u64::MAX,
+                source: Some(SdatAudioVoice::Square(
+                    crate::PsgSquareVoice::for_midi_note(32_768, 72, 3).unwrap(),
+                )),
+                parameters: retuned,
+                envelope: None,
+                stop_on_off: true,
+            },
+        ];
+
+        player.process_due_events().expect("iniciar primeira nota Tie");
+        let handle = player.channels[0].expect("primeira voz alocada");
+        assert_eq!(player.active.len(), 1);
+        assert_eq!(player.mixer.voice_count(), 1);
+        assert_eq!(player.active[0].off_frame, u64::MAX);
+
+        player.process_due_events().expect("retunar voz pela segunda nota Tie");
+        assert_eq!(player.channels[0], Some(handle));
+        assert_eq!(player.active.len(), 1);
+        assert_eq!(player.mixer.voice_count(), 1);
+        assert_eq!(player.active[0].handle, handle);
+        assert_eq!(player.active[0].velocity, 80);
+        assert_eq!(player.mixer.voice_parameters(handle).unwrap().gain(), 0.5);
+
+        player.track_releases.push(ScheduledTrackRelease {
+            frame: 0,
+            source_event_index: 2,
+            track: 0,
+            kind: TrackReleaseKind::AllVoices,
+        });
+        player.process_due_events().expect("Tie off libera a voz da trilha");
+        assert_eq!(player.channels[0], None);
+        assert!(player.active.is_empty());
+        assert_eq!(player.mixer.voice_count(), 0);
     }
 
     #[test]
