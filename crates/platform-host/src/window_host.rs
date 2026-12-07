@@ -20,7 +20,8 @@ use arkeon_engine::surface_lifecycle::{
     SurfaceAction, SurfaceExtent, SurfaceLifecycle, SurfaceLifecycleError,
 };
 use arkeon_renderer::present::PresentedFrame;
-use arkeon_renderer::upload::{GpuUploadError, GpuUploadFrame};use winit::application::ApplicationHandler;
+use arkeon_renderer::upload::{GpuUploadError, GpuUploadFrame};
+use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::error::EventLoopError;
 use winit::event::{ElementState, MouseButton, Touch, TouchPhase, WindowEvent};
