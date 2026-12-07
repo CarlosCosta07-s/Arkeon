@@ -21,6 +21,7 @@ pub mod host_fs;
 pub mod host_fs_session;
 pub mod idle_frame_pump;
 pub mod input_router;
+pub mod platform_input;
 mod mod_archive;
 pub mod mod_catalog;
 pub mod mod_catalog_trust;
