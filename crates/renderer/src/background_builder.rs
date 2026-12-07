@@ -424,9 +424,8 @@ const fn bitmap_size(size_code: u8) -> AffineBitmapSize {
 #[cfg(test)]
 mod tests {
     use super::{
-        DS_SCREEN_HEIGHT, DS_SCREEN_WIDTH, TEXT_BG_TILE_DATA_BYTES,
-        render_affine_background, render_bitmap_background, render_extended_affine_background,
-        render_text_background,
+        DS_SCREEN_HEIGHT, DS_SCREEN_WIDTH, TEXT_BG_TILE_DATA_BYTES, render_affine_background,
+        render_bitmap_background, render_extended_affine_background, render_text_background,
     };
     use crate::affine_bg::AffineBgTransform;
     use crate::display::{BackgroundKind, DisplayControl, DisplayEngine};
