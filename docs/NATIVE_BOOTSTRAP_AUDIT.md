@@ -968,3 +968,31 @@ Esta etapa liga a memória guest aos serviços de lock e cobre os dados usados p
 ### Validação
 
 A CI final passou no commit `1dc57f84f926e48a0af42d511aff45a8691c583749da11c070bef35759646431`: [run 2490](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/47667348732). Linux e Windows concluíram formatação, testes, ABI C/Rust, Clippy e verificação do ícone; Android arm64 concluiu a compilação cruzada. As execuções anteriores interrompidas por formatação/Clippy foram corrigidas antes desta validação.
+
+
+## 18.21 Checker IRQ ARM9: ABI C do NitroSDK e binding por sessão (07/12/2026)
+
+### Referência e contrato
+
+O contrato foi conferido no NitroSDK fixado em `eaae40f199c0a8827947afbc33227b6ba2f9d45c`:
+
+- `libraries/os/src/os_interrupt.c`: marcadores de topo/base, magic values, warning offset e ordem de prioridade de `OS_GetIrqStackStatus`.
+- `include/nitro/os/common/thread.h`: valores ABI de `OSStackStatus` — `NO_ERROR=0`, `OVERFLOW=1`, `ABOUT_TO_OVERFLOW=2`, `UNDERFLOW=3`.
+- `libraries/os/src/os_init.c`: o checker é chamado imediatamente depois de `OS_InitIrqTable` na sequência ARM9.
+
+A referência Eidos foi consultada em `docs/boot.md`, commit `0fc02597aa50e4d868fe30a8c59fa0432fb8f9dc` (07/12/2026). Arkeon adota somente o princípio de separar código original compilado, mapa de memória guest e serviços host para dependências de CPU/hardware; não copia implementação ou assets do Eidos.
+
+### Implementação
+
+- `arkeon-engine::platinum_irq_stack_ffi` exporta os símbolos C `OS_SetIrqStackChecker`, `OS_SetIrqStackWarningOffset` e `OS_GetIrqStackStatus` nos nomes esperados pelo SDK.
+- O binding usa uma pilha thread-local de sessões guest e um guarda que retém o borrow mutável da sessão, não pode ser enviado a outra thread e remove o vínculo em `Drop`. Não existe singleton global de cartucho.
+- Os setters mantêm a ABI void do SDK. Falhas de serviço são contabilizadas no host; o getter retorna os valores Nitro 0–3 e usa `-1` como sentinel host para ausência de sessão ou falha de leitura.
+- `GuestMemorySession::bind_platinum_irq_stack_c_api` e `with_platinum_irq_stack_c_api` delimitam a duração do vínculo.
+- Uma fixture C em `crates/ffi-probe/src/platinum_irq_stack_abi_probe.c` chama os símbolos exportados; os testes Rust validam os status, os marcadores no DTCM e o comportamento sem sessão vinculada.
+- O prefixo host de `initialize_platinum_os_init_foundation` agora chama `OS_SetIrqStackChecker` e `OS_GetIrqStackStatus` pelo binding C depois de `OS_InitIrqTable`, em vez de acessar diretamente as funções Rust do checker.
+
+### Limites ainda abertos
+
+O vínculo atual dura somente durante a chamada síncrona do prefixo de diagnóstico. A sessão de `--prepare-os-init` ainda é temporária; o runtime persistente precisa manter o mesmo backing DTCM ligado durante inicialização, callbacks e frames. Isto não executa o restante de `OS_Init` nem comprova `InitSystem`, `NitroMain`, tela inicial ou gameplay.
+
+As próximas etapas após esta fronteira são a integração persistente da sessão e a implementação host de `OS_InitException` e `MI_Init`, respeitando dependências de CPU, exceções, MMIO e DMA sem executar assembly ARM no host.
