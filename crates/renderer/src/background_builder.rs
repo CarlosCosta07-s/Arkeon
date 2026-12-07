@@ -9,6 +9,10 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::affine_bg::{AffineBg, AffineBgError, AffineBgSize, AffineBgTransform};
+use crate::bitmap_bg::{
+    AffineBitmapBg, AffineBitmapEngine, AffineBitmapError, AffineBitmapFormat, AffineBitmapSize,
+};
+use crate::extended_affine_bg::{ExtendedAffineBg, ExtendedAffineError};
 use crate::bg_text::{BgError, TextBg};
 use crate::display::{BackgroundKind, DisplayControl, DisplayEngine};
 use crate::vram::{Vram, VramError, VramSlot, VramWindow};
@@ -51,6 +55,10 @@ pub enum BackgroundBuildError {
     TextBg(BgError),
     /// Falha do rasterizador BG affine tiled.
     AffineBg(AffineBgError),
+    /// Falha do rasterizador BG extended affine.
+    ExtendedAffine(ExtendedAffineError),
+    /// Falha do rasterizador de bitmap affine.
+    Bitmap(AffineBitmapError),
 }
 
 impl Display for BackgroundBuildError {
@@ -65,6 +73,8 @@ impl Display for BackgroundBuildError {
             Self::Vram(error) => Display::fmt(error, formatter),
             Self::TextBg(error) => Display::fmt(error, formatter),
             Self::AffineBg(error) => Display::fmt(error, formatter),
+            Self::ExtendedAffine(error) => Display::fmt(error, formatter),
+            Self::Bitmap(error) => Display::fmt(error, formatter),
         }
     }
 }
@@ -75,6 +85,8 @@ impl Error for BackgroundBuildError {
             Self::Vram(error) => Some(error),
             Self::TextBg(error) => Some(error),
             Self::AffineBg(error) => Some(error),
+            Self::ExtendedAffine(error) => Some(error),
+            Self::Bitmap(error) => Some(error),
             Self::InvalidBackgroundIndex(_) | Self::UnsupportedBackgroundKind(_) => None,
         }
     }
@@ -95,6 +107,18 @@ impl From<BgError> for BackgroundBuildError {
 impl From<AffineBgError> for BackgroundBuildError {
     fn from(error: AffineBgError) -> Self {
         Self::AffineBg(error)
+    }
+}
+
+impl From<ExtendedAffineError> for BackgroundBuildError {
+    fn from(error: ExtendedAffineError) -> Self {
+        Self::ExtendedAffine(error)
+    }
+}
+
+impl From<AffineBitmapError> for BackgroundBuildError {
+    fn from(error: AffineBitmapError) -> Self {
+        Self::Bitmap(error)
     }
 }
 
@@ -259,6 +283,140 @@ pub fn render_affine_background(
     })
 }
 
+/// Constrói e rasteriza uma camada extended affine (mapa de entradas u16).
+///
+/// O modo extended usa mapas row-major de duas bytes por entrada, tiles 8bpp e
+/// uma linha de paleta por entrada. Quando DISPCNT bit 30 está habilitado, o
+/// slot BGx correspondente é lido da região de paleta estendida do engine.
+///
+/// # Errors
+///
+/// Retorna erro se o BG não for Extended com bit 7 de BGxCNT desligado, se as
+/// leituras VRAM falharem, ou se mapas, tiles e paletas forem inválidos.
+pub fn render_extended_affine_background(
+    vram: &Vram,
+    display: DisplayControl,
+    bg_index: u8,
+    bgcnt: u16,
+    transform: AffineBgTransform,
+    normal_palette: &[u16],
+) -> Result<RenderedBackground, BackgroundBuildError> {
+    let registers = display
+        .background(bg_index, bgcnt, 0, 0)
+        .ok_or(BackgroundBuildError::InvalidBackgroundIndex(bg_index))?;
+    if !matches!(registers.kind, BackgroundKind::Extended)
+        || matches!(registers.color_depth, crate::bg_text::ColorDepth::Bpp8)
+    {
+        return Err(BackgroundBuildError::UnsupportedBackgroundKind(
+            registers.kind,
+        ));
+    }
+
+    let size = affine_size(registers.size_code);
+    let window = engine_window(display.engine());
+    let mut map = vec![0; size.map_bytes() * 2];
+    let mut tiles = vec![0; TEXT_BG_TILE_DATA_BYTES];
+    vram.read_window(window, registers.screen_base, &mut map)?;
+    vram.read_window(window, registers.character_base, &mut tiles)?;
+
+    let layer = ExtendedAffineBg::new(size, &map, &tiles)?
+        .with_transform(transform)
+        .with_wrap(registers.affine_wrap);
+    let extended = if display.background_extended_palettes_enabled() {
+        Some(read_extended_palette(vram, display.engine(), bg_index)?)
+    } else {
+        None
+    };
+    let rgba = layer.render_rgba(
+        normal_palette,
+        extended.as_deref(),
+        DS_SCREEN_WIDTH,
+        DS_SCREEN_HEIGHT,
+    )?;
+
+    Ok(RenderedBackground {
+        bg_index,
+        priority: registers.priority,
+        width: DS_SCREEN_WIDTH,
+        height: DS_SCREEN_HEIGHT,
+        rgba,
+    })
+}
+
+/// Constrói e rasteriza BG bitmap indexed8 ou direct-color16.
+///
+/// No BG kind Extended, BGxCNT bit 7 escolhe bitmap e bit 2 escolhe
+/// direct-color16; sem bit 2 o buffer é indexed8 e usa a paleta BG normal.
+///
+/// # Errors
+///
+/// Retorna erro para BG incompatível, combinação de formato inválida, buffer
+/// fora da janela VRAM ou paleta indexada insuficiente.
+pub fn render_bitmap_background(
+    vram: &Vram,
+    display: DisplayControl,
+    bg_index: u8,
+    bgcnt: u16,
+    transform: AffineBgTransform,
+    normal_palette: &[u16],
+) -> Result<RenderedBackground, BackgroundBuildError> {
+    let registers = display
+        .background(bg_index, bgcnt, 0, 0)
+        .ok_or(BackgroundBuildError::InvalidBackgroundIndex(bg_index))?;
+    if !matches!(registers.kind, BackgroundKind::Extended)
+        || !matches!(registers.color_depth, crate::bg_text::ColorDepth::Bpp8)
+    {
+        return Err(BackgroundBuildError::UnsupportedBackgroundKind(
+            registers.kind,
+        ));
+    }
+
+    let size = bitmap_size(registers.size_code);
+    let format = if bgcnt & (1 << 2) != 0 {
+        AffineBitmapFormat::DirectColor16
+    } else {
+        AffineBitmapFormat::Indexed8
+    };
+    let required_bytes = size.required_bytes(format);
+    let mut pixels = vec![0; required_bytes];
+    vram.read_window(engine_window(display.engine()), registers.bitmap_base, &mut pixels)?;
+
+    let engine = match display.engine() {
+        DisplayEngine::Main => AffineBitmapEngine::Main,
+        DisplayEngine::Sub => AffineBitmapEngine::Sub,
+    };
+    let layer = AffineBitmapBg::new(size, format, engine, &pixels)?
+        .with_transform(transform)
+        .with_wrap(registers.affine_wrap);
+    let rgba = layer.render_rgba(normal_palette, DS_SCREEN_WIDTH, DS_SCREEN_HEIGHT)?;
+
+    Ok(RenderedBackground {
+        bg_index,
+        priority: registers.priority,
+        width: DS_SCREEN_WIDTH,
+        height: DS_SCREEN_HEIGHT,
+        rgba,
+    })
+}
+
+const fn affine_size(size_code: u8) -> AffineBgSize {
+    match size_code & 3 {
+        0 => AffineBgSize::S128x128,
+        1 => AffineBgSize::S256x256,
+        2 => AffineBgSize::S512x512,
+        _ => AffineBgSize::S1024x1024,
+    }
+}
+
+const fn bitmap_size(size_code: u8) -> AffineBitmapSize {
+    match size_code & 3 {
+        0 => AffineBitmapSize::S128x128,
+        1 => AffineBitmapSize::S256x256,
+        2 => AffineBitmapSize::S512x256,
+        _ => AffineBitmapSize::S512x512,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -331,6 +489,63 @@ mod tests {
 
         assert_eq!(rendered.bg_index, 3);
         assert_eq!(rendered.priority, 0);
+        assert_eq!(rendered.rgba[0], [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn builds_extended_affine_bg_with_palette_row_from_vram() {
+        let mut vram = Vram::new();
+        vram.set_bank_controls([0x81, 0x89, 0, 0, 0, 0, 0, 0, 0x84]);
+        let mut map = vec![0; 512];
+        map[..2].copy_from_slice(&0x1000u16.to_le_bytes());
+        vram.write_window(crate::vram::VramWindow::MainBg, 0, &map)
+            .unwrap();
+        let mut tiles = vec![0; TEXT_BG_TILE_DATA_BYTES];
+        tiles[0] = 1;
+        vram.write_window(crate::vram::VramWindow::MainBg, 0x20000, &tiles)
+            .unwrap();
+        let palette_offset = 0x4000 + 257 * 2;
+        vram.bank_bytes_mut(VramBank::E)[palette_offset..palette_offset + 2]
+            .copy_from_slice(&0x03E0u16.to_le_bytes());
+
+        let display = DisplayControl::new(DisplayEngine::Main, 0x0400 | 5 | (1 << 30));
+        let bgcnt = 8 << 2;
+        let rendered = render_extended_affine_background(
+            &vram,
+            display,
+            2,
+            bgcnt,
+            AffineBgTransform::identity(),
+            &[0; 256],
+        )
+        .expect("renderizar extended affine");
+
+        assert_eq!(rendered.bg_index, 2);
+        assert_eq!(rendered.rgba[0], [0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn builds_direct_color_bitmap_bg_from_vram() {
+        let mut vram = Vram::new();
+        vram.set_bank_control(VramBank::A, 0x81);
+        let mut pixels = vec![0; 128 * 128 * 2];
+        pixels[..2].copy_from_slice(&0xFC00u16.to_le_bytes());
+        vram.write_window(crate::vram::VramWindow::MainBg, 0, &pixels)
+            .unwrap();
+
+        let display = DisplayControl::new(DisplayEngine::Main, 0x0800 | 3);
+        let bgcnt = (1 << 7) | (1 << 2);
+        let rendered = render_bitmap_background(
+            &vram,
+            display,
+            3,
+            bgcnt,
+            AffineBgTransform::identity(),
+            &[0; 256],
+        )
+        .expect("renderizar bitmap direct-color");
+
+        assert_eq!(rendered.bg_index, 3);
         assert_eq!(rendered.rgba[0], [0, 0, 255, 255]);
     }
 
