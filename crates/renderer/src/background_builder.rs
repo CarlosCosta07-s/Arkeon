@@ -8,6 +8,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+use crate::affine_bg::{AffineBg, AffineBgError, AffineBgSize, AffineBgTransform};
 use crate::bg_text::{BgError, TextBg};
 use crate::display::{BackgroundKind, DisplayControl, DisplayEngine};
 use crate::vram::{Vram, VramError, VramSlot, VramWindow};
@@ -48,6 +49,8 @@ pub enum BackgroundBuildError {
     Vram(VramError),
     /// Falha do rasterizador BG texto.
     TextBg(BgError),
+    /// Falha do rasterizador BG affine tiled.
+    AffineBg(AffineBgError),
 }
 
 impl Display for BackgroundBuildError {
@@ -61,6 +64,7 @@ impl Display for BackgroundBuildError {
             }
             Self::Vram(error) => Display::fmt(error, formatter),
             Self::TextBg(error) => Display::fmt(error, formatter),
+            Self::AffineBg(error) => Display::fmt(error, formatter),
         }
     }
 }
@@ -70,6 +74,7 @@ impl Error for BackgroundBuildError {
         match self {
             Self::Vram(error) => Some(error),
             Self::TextBg(error) => Some(error),
+            Self::AffineBg(error) => Some(error),
             Self::InvalidBackgroundIndex(_) | Self::UnsupportedBackgroundKind(_) => None,
         }
     }
@@ -84,6 +89,12 @@ impl From<VramError> for BackgroundBuildError {
 impl From<BgError> for BackgroundBuildError {
     fn from(error: BgError) -> Self {
         Self::TextBg(error)
+    }
+}
+
+impl From<AffineBgError> for BackgroundBuildError {
+    fn from(error: AffineBgError) -> Self {
+        Self::AffineBg(error)
     }
 }
 
@@ -192,9 +203,66 @@ pub fn render_text_background(
     })
 }
 
+/// Constrói e rasteriza um BG affine tiled a partir de VRAM e BGxCNT.
+///
+/// O chamador fornece PA/PB/PC/PD e BGxX/BGxY já lidos do bloco de registradores
+/// affine do engine. O mapa 8bpp e os tiles são lidos das janelas VRAM Main/Sub.
+///
+/// # Errors
+///
+/// Retorna erro quando o índice não é válido, o BG não é affine, a paleta é
+/// insuficiente, o mapa/tiles não cabem na janela VRAM ou há tile inválido.
+pub fn render_affine_background(
+    vram: &Vram,
+    display: DisplayControl,
+    bg_index: u8,
+    bgcnt: u16,
+    transform: AffineBgTransform,
+    normal_palette: &[u16],
+) -> Result<RenderedBackground, BackgroundBuildError> {
+    let registers = display
+        .background(bg_index, bgcnt, 0, 0)
+        .ok_or(BackgroundBuildError::InvalidBackgroundIndex(bg_index))?;
+
+    if !matches!(registers.kind, BackgroundKind::Affine) {
+        return Err(BackgroundBuildError::UnsupportedBackgroundKind(
+            registers.kind,
+        ));
+    }
+
+    let size = match registers.size_code {
+        0 => AffineBgSize::S128x128,
+        1 => AffineBgSize::S256x256,
+        2 => AffineBgSize::S512x512,
+        _ => AffineBgSize::S1024x1024,
+    };
+    let window = engine_window(display.engine());
+    let mut map = vec![0; size.map_bytes()];
+    let mut tiles = vec![0; 256 * 64];
+
+    vram.read_window(window, registers.screen_base, &mut map)?;
+    vram.read_window(window, registers.character_base, &mut tiles)?;
+
+    let layer = AffineBg::new(size, &map, &tiles)?
+        .with_transform(transform)
+        .with_wrap(registers.affine_wrap);
+    let rgba = layer.render_rgba(normal_palette, DS_SCREEN_WIDTH, DS_SCREEN_HEIGHT)?;
+
+    Ok(RenderedBackground {
+        bg_index,
+        priority: registers.priority,
+        width: DS_SCREEN_WIDTH,
+        height: DS_SCREEN_HEIGHT,
+        rgba,
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{DS_SCREEN_HEIGHT, DS_SCREEN_WIDTH, render_text_background};
+    use super::{
+        DS_SCREEN_HEIGHT, DS_SCREEN_WIDTH, render_affine_background, render_text_background,
+    };
+    use crate::affine_bg::AffineBgTransform;
     use crate::display::{BackgroundKind, DisplayControl, DisplayEngine};
     use crate::vram::{Vram, VramBank};
 
@@ -231,6 +299,37 @@ mod tests {
             rendered.rgba.len(),
             (DS_SCREEN_WIDTH * DS_SCREEN_HEIGHT) as usize
         );
+    }
+
+    #[test]
+    fn builds_affine_bg_from_vram_and_register_transform() {
+        let mut vram = Vram::new();
+        vram.set_bank_controls([0x81, 0x89, 0, 0, 0, 0, 0, 0, 0]);
+        let map = [0u8; 256];
+        vram.write_window(crate::vram::VramWindow::MainBg, 0, &map)
+            .unwrap();
+        let mut tiles = vec![0x11; 256 * 64];
+        tiles[0] = 0x11;
+        vram.write_window(crate::vram::VramWindow::MainBg, 0x20000, &tiles)
+            .unwrap();
+
+        let display = DisplayControl::new(DisplayEngine::Main, 0x0800 | 1);
+        let bgcnt = (8 << 2) | (1 << 14);
+        let mut palette = vec![0; 256];
+        palette[0x11] = 0x7C00;
+        let rendered = render_affine_background(
+            &vram,
+            display,
+            3,
+            bgcnt,
+            AffineBgTransform::identity(),
+            &palette,
+        )
+        .expect("renderizar BG affine");
+
+        assert_eq!(rendered.bg_index, 3);
+        assert_eq!(rendered.priority, 0);
+        assert_eq!(rendered.rgba[0], [0, 0, 255, 255]);
     }
 
     #[test]
