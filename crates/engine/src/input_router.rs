@@ -584,11 +584,6 @@ impl InputRouterHandle {
         self.lock().inject(buttons, frames)
     }
 
-    /// Configura a máscara consumida por uma interface host.
-    pub fn set_host_mask(&self, mask: u16) -> Result<(), InputRouterError> {
-        self.lock().set_host_mask(mask)
-    }
-
     /// Publica a entrada mesclada no limite do frame.
     pub fn publish_frame(&self, frame: u64) -> Result<DsInputState, InputRouterError> {
         self.lock().publish_frame(frame)
