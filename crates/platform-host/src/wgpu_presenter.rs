@@ -182,8 +182,8 @@ impl WgpuPresenter {
         let row_bytes = canvas_width
             .checked_mul(4)
             .ok_or(WgpuPresenterError::InvalidUploadLayout)?;
-        let bytes_per_row = align_copy_row(row_bytes)
-            .ok_or(WgpuPresenterError::InvalidUploadLayout)?;
+        let bytes_per_row =
+            align_copy_row(row_bytes).ok_or(WgpuPresenterError::InvalidUploadLayout)?;
         let staging_size = u64::from(bytes_per_row)
             .checked_mul(u64::from(canvas_height))
             .ok_or(WgpuPresenterError::InvalidUploadLayout)?;
@@ -250,12 +250,7 @@ impl WgpuPresenter {
             label: Some("Arkeon full-screen canvas shader"),
             source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(PRESENT_SHADER)),
         });
-        let pipeline = create_pipeline(
-            &device,
-            &bind_group_layout,
-            &shader,
-            config.format,
-        );
+        let pipeline = create_pipeline(&device, &bind_group_layout, &shader, config.format);
 
         let mut presenter = Self {
             _window: window,
@@ -354,7 +349,8 @@ impl WgpuPresenter {
             return Err(WgpuPresenterError::InvalidUploadLayout);
         }
 
-        self.queue.write_buffer(&self.staging_buffer, 0, upload.bytes());
+        self.queue
+            .write_buffer(&self.staging_buffer, 0, upload.bytes());
         self.draw_surface(Some(upload))
     }
 
@@ -492,9 +488,7 @@ impl WgpuPresenter {
 }
 
 fn align_copy_row(row_bytes: u32) -> Option<u32> {
-    row_bytes
-        .checked_add(255)
-        .map(|value| value / 256 * 256)
+    row_bytes.checked_add(255).map(|value| value / 256 * 256)
 }
 
 fn create_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
@@ -580,11 +574,7 @@ pub fn aspect_fit_scale(
     surface_width: u32,
     surface_height: u32,
 ) -> Option<[f32; 2]> {
-    if canvas_width == 0
-        || canvas_height == 0
-        || surface_width == 0
-        || surface_height == 0
-    {
+    if canvas_width == 0 || canvas_height == 0 || surface_width == 0 || surface_height == 0 {
         return None;
     }
 
@@ -669,7 +659,13 @@ mod tests {
     #[test]
     fn statuses_distinguish_surface_lifecycle_and_skipped_frames() {
         assert_ne!(PresentStatus::Presented, PresentStatus::Reconfigured);
-        assert_ne!(PresentStatus::SkippedTimeout, PresentStatus::SkippedOccluded);
-        assert_ne!(PresentStatus::SurfaceRecreated, PresentStatus::PresentedSuboptimal);
+        assert_ne!(
+            PresentStatus::SkippedTimeout,
+            PresentStatus::SkippedOccluded
+        );
+        assert_ne!(
+            PresentStatus::SurfaceRecreated,
+            PresentStatus::PresentedSuboptimal
+        );
     }
 }
