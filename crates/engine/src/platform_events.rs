@@ -26,9 +26,15 @@ pub enum PlatformEvent {
         repeat: bool,
     },
     /// Um gamepad foi conectado.
-    GamepadConnected { device_id: u32 },
+    GamepadConnected {
+        /// Identificador estável durante a conexão.
+        device_id: u32,
+    },
     /// Um gamepad foi desconectado.
-    GamepadDisconnected { device_id: u32 },
+    GamepadDisconnected {
+        /// Identificador da conexão encerrada.
+        device_id: u32,
+    },
     /// Botão digital de gamepad mudou de estado.
     GamepadButton {
         /// Identificador da conexão.
@@ -48,9 +54,17 @@ pub enum PlatformEvent {
         value: i16,
     },
     /// Posição do ponteiro primário mudou.
-    PointerMoved { x: i32, y: i32 },
+    PointerMoved {
+        /// Coordenada horizontal em pixels da janela.
+        x: i32,
+        /// Coordenada vertical em pixels da janela.
+        y: i32,
+    },
     /// Botão primário do ponteiro mudou.
-    PointerButton { pressed: bool },
+    PointerButton {
+        /// Novo estado pressionado.
+        pressed: bool,
+    },
     /// Janela perdeu foco; todas as entradas momentâneas são liberadas.
     FocusLost,
     /// Aplicativo foi suspenso ou enviado ao background.
