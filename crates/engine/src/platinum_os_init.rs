@@ -70,7 +70,10 @@ impl Display for PlatinumOsInitFoundationError {
             }
             Self::IrqStackChecker(error) => Display::fmt(error, formatter),
             Self::IrqStackApiFailure(status) => {
-                write!(formatter, "serviço C do checker IRQ retornou status inválido: {status}")
+                write!(
+                    formatter,
+                    "serviço C do checker IRQ retornou status inválido: {status}"
+                )
             }
             Self::IrqStackStatusNotClear(status) => {
                 write!(
