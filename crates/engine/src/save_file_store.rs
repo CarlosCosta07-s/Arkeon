@@ -423,9 +423,7 @@ mod tests {
             .expect("listar diretório")
             .map(|entry| entry.expect("entrada do diretório").file_name())
             .collect();
-        assert!(entries.contains(&std::ffi::OsString::from(
-            ".platinum.sav.arkeon-lock"
-        )));
+        assert!(entries.contains(&std::ffi::OsString::from(".platinum.sav.arkeon-lock")));
         assert_eq!(
             entries
                 .iter()
@@ -453,9 +451,7 @@ mod tests {
             .expect("listar diretório pai")
             .map(|entry| entry.expect("entrada do diretório").file_name())
             .collect();
-        assert!(entries.contains(&std::ffi::OsString::from(
-            ".platinum.sav.arkeon-lock"
-        )));
+        assert!(entries.contains(&std::ffi::OsString::from(".platinum.sav.arkeon-lock")));
         assert_eq!(
             entries
                 .iter()
