@@ -469,7 +469,7 @@ mod tests {
     fn resolves_extended_palette_slot_only_when_globally_enabled() {
         let display = DisplayControl::new(DisplayEngine::Main, 0x0B00 | (1 << 30));
         let bg0 = display.background(0, (1 << 7) | (1 << 13), 0, 0).unwrap();
-        let bg1 = display.background(1, (1 << 7), 0, 0).unwrap();
+        let bg1 = display.background(1, 1 << 7, 0, 0).unwrap();
         assert_eq!(bg0.extended_palette_slot, Some(2));
         assert_eq!(bg1.extended_palette_slot, Some(1));
 
