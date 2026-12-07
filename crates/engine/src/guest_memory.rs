@@ -3157,7 +3157,8 @@ mod tests {
         assert_eq!(snapshot.frame_number, 0);
         assert_eq!(snapshot.keyinput, 0x03FE);
         assert_eq!(snapshot.button_xy, 0x0800);
-        assert_eq!(snapshot.touch_sample, 0x0132_9287);
+        // O frame publica os sinais digitais; a leitura ADC ocorre via PXI tag 6.
+        assert_eq!(snapshot.touch_sample, 0);
 
         let mut keyinput = [0_u8; 2];
         session
