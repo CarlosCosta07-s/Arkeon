@@ -1,5 +1,11 @@
 //! Unidades de jogo compiladas a partir de pret/pokeplatinum.
 //!
+//! O re-export mantém as rotinas MI C da dependência de compatibilidade no
+//! grafo de link quando unidades C originais do jogo referenciam seus símbolos.
+
+/// Primitivas de memória NitroSDK usadas pelas unidades C upstream linkadas.
+pub use arkeon_ds_sdk_compat as nitro_memory_services;
+//!
 //! O C upstream permanece na cópia local ignorada pelo Git. Este crate fornece
 //! fronteiras Rust seguras para as funções originais e para páginas PlayerSave.
 
