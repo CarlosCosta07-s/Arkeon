@@ -19,6 +19,7 @@ use arkeon_ds_services::{
     OsInitLockPairReport, OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError,
     PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
     PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response,
+    VRAMCNT_REGISTER_BASE, VRAM_CONTROL_REGISTER_BYTES, VramControlRegisters,
     PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
     PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
     PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device, TouchPanelArm7Device,
@@ -1131,6 +1132,7 @@ pub struct GuestMemorySession {
     system_work: Arc<OsSystemWork>,
     irq_stack_warning_offset: u32,
     mi_exmemcnt: MiExMemcntRegister,
+    vram_control: VramControlRegisters,
     os_init_lock_pair_attempted: bool,
     os_init_lock_pair_complete: bool,
     allocated_bytes: usize,
@@ -1164,6 +1166,7 @@ impl GuestMemorySession {
             system_work: Arc::new(OsSystemWork::new()),
             irq_stack_warning_offset: 0,
             mi_exmemcnt: MiExMemcntRegister::default(),
+            vram_control: VramControlRegisters::new(),
             os_init_lock_pair_attempted: false,
             os_init_lock_pair_complete: false,
             allocated_bytes: 0,
@@ -1384,6 +1387,15 @@ impl GuestMemorySession {
         region_id: GuestMemoryRegionId,
     ) -> Option<GuestAddressRange> {
         self.memory_for_domain(domain).region_range(region_id)
+    }
+
+    /// Snapshot dos registradores VRAMCNT_A–I e WRAMCNT desta sessão.
+    ///
+    /// O renderer pode usar os nove valores VRAMCNT para reconstruir os mapas
+    /// de bancos sem depender do crate ds-services.
+    #[must_use]
+    pub const fn vram_control_registers(&self) -> VramControlRegisters {
+        self.vram_control
     }
 
     /// Devolve um handle compartilhado para o peer ARM7 usado pelo runtime.
@@ -1618,6 +1630,27 @@ impl GuestMemorySession {
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
 
+        let vram_control_range = GuestAddressRange::new(
+            GuestAddress::new(VRAMCNT_REGISTER_BASE),
+            VRAM_CONTROL_REGISTER_BYTES,
+        )?;
+        if requested.overlaps(vram_control_range) {
+            if !vram_control_range.contains(requested) {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let offset = (guest_address.get() - VRAMCNT_REGISTER_BASE) as usize;
+            if !self.vram_control.read_bytes(offset, destination) {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
+
         let keyinput_range = GuestAddressRange::new(
             GuestAddress::new(HW_KEYINPUT_REGISTER_ADDRESS),
             std::mem::size_of::<u16>(),
@@ -1842,12 +1875,33 @@ impl GuestMemorySession {
     }
 
     fn write_mmio(
-        &self,
+        &mut self,
         domain: GuestMemoryDomain,
         guest_address: GuestAddress,
         source: &[u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
+
+        let vram_control_range = GuestAddressRange::new(
+            GuestAddress::new(VRAMCNT_REGISTER_BASE),
+            VRAM_CONTROL_REGISTER_BYTES,
+        )?;
+        if requested.overlaps(vram_control_range) {
+            if !vram_control_range.contains(requested) {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let offset = (guest_address.get() - VRAMCNT_REGISTER_BASE) as usize;
+            if !self.vram_control.write_bytes(offset, source) {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
 
         let keyinput_range = GuestAddressRange::new(
             GuestAddress::new(HW_KEYINPUT_REGISTER_ADDRESS),
@@ -2089,6 +2143,56 @@ mod tests {
     use crate::os_irq_ffi::{
         OS_IE_FIFO_RECV, OS_IE_FIFO_SEND, clear_host_irq_requests, pending_host_irq_requests,
     };
+
+    #[test]
+    fn session_dispatches_vramcnt_and_wramcnt_registers() {
+        use arkeon_ds_services::DsVramBank;
+
+        let mut session = GuestMemorySession::new(32, 16);
+        let base = GuestAddress::new(VRAMCNT_REGISTER_BASE);
+
+        assert_eq!(
+            session.read(GuestMemoryDomain::Arm9, base, &mut [0; 10]),
+            Ok(())
+        );
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                base,
+                &[0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0xA5, 0x88, 0x89],
+            )
+            .expect("escrever VRAMCNT/WRAMCNT");
+        let registers = session.vram_control_registers();
+        assert_eq!(
+            registers.bank_controls(),
+            [0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89]
+        );
+        assert_eq!(registers.bank_control(DsVramBank::H), 0x88);
+        assert_eq!(registers.bank_control(DsVramBank::I), 0x89);
+        assert_eq!(registers.wram_control(), 0xA5);
+
+        let mut readback = [0; 10];
+        session
+            .read(GuestMemoryDomain::Arm7, base, &mut readback)
+            .expect("ler VRAMCNT/WRAMCNT");
+        assert_eq!(
+            readback,
+            [0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0xA5, 0x88, 0x89]
+        );
+    }
+
+    #[test]
+    fn session_rejects_vram_control_mmio_accesses_crossing_register_window() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let address = GuestAddress::new(VRAMCNT_REGISTER_BASE + 9);
+        assert_eq!(
+            session.write(GuestMemoryDomain::Arm9, address, &[0x80, 0x00]),
+            Err(GuestMemoryError::UnsupportedMmioAccess {
+                address,
+                length: 2,
+            })
+        );
+    }
 
     #[test]
     fn session_dispatches_the_shared_pxi_ipc_sync_register_for_both_processors() {
