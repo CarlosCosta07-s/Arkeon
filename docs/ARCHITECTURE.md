@@ -99,3 +99,7 @@ A apresentação nativa será separada da lógica do jogo. O runtime controla a 
 ## Paridade funcional com Eidos
 
 A referência de comportamento e de cobertura funcional é mantida em [EIDOS_PARITY_MATRIX.md](EIDOS_PARITY_MATRIX.md). A matriz usa o HEAD mais recente consultado do Eidos, separa recursos compatíveis de funções específicas de Black/White e define critérios de validação antes de declarar paridade. Ela não altera a regra de implementação original do Arkeon nem substitui a prioridade do primeiro boot nativo de Pokémon Platinum.
+
+## Backend multiplataforma
+
+A decisão técnica de janela, event pump, gamepad e apresentação GPU está registrada em [PLATFORM_BACKEND_DECISION.md](PLATFORM_BACKEND_DECISION.md). A escolha ainda depende de um spike Windows/Linux/Android antes de adicionar dependências gráficas ao workspace.
