@@ -451,9 +451,21 @@ pub extern "C" fn pxi_is_callback_ready(fifotag: c_int, proc: c_int) -> c_int {
 
 #[cfg(test)]
 mod tests {
-    use super::{bind_pxi_api, pxi_is_callback_ready, pxi_set_fifo_recv_callback};
+    use super::{
+        bind_pxi_api, pxi_init_fifo, pxi_is_callback_ready, pxi_set_fifo_recv_callback,
+    };
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
+    use arkeon_ds_services::{DsInputState, DsTouchPoint, PxiMessage};
     use core::ffi::c_int;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static TOUCH_PANEL_RESPONSE: AtomicU32 = AtomicU32::new(u32::MAX);
+
+    extern "C" fn receive_touch_panel_response(_tag: c_int, data: u32, error: c_int) {
+        if error == 0 {
+            TOUCH_PANEL_RESPONSE.store(data, Ordering::Release);
+        }
+    }
 
     extern "C" fn receive_noop(_tag: c_int, _data: u32, _error: c_int) {}
 
@@ -475,6 +487,43 @@ mod tests {
 
         assert_eq!(pxi_is_callback_ready(13, 0), 0);
         assert_eq!(session.pxi_callback_ready_mask(GuestMemoryDomain::Arm9), 0);
+    }
+
+    #[test]
+    fn pxi_touch_panel_sampling_updates_the_session_adc_and_returns_nitro_response() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let session = GuestMemorySession::new(4096, 4096);
+        session
+            .set_input_state(DsInputState {
+                touch: Some(DsTouchPoint::new(32, 32).unwrap()),
+                ..DsInputState::released()
+            })
+            .unwrap();
+        session.publish_input_frame();
+        assert_eq!(session.input_snapshot().touch_sample, 0);
+
+        let service = session.pxi_receive_service();
+        let _binding = bind_pxi_api(service.clone(), GuestMemoryDomain::Arm9);
+        TOUCH_PANEL_RESPONSE.store(u32::MAX, Ordering::Release);
+        pxi_init_fifo();
+
+        assert_eq!(pxi_is_callback_ready(6, 1), 1);
+        pxi_set_fifo_recv_callback(6, Some(receive_touch_panel_response));
+        service
+            .send_word(
+                GuestMemoryDomain::Arm9,
+                PxiMessage::new(6, 0x0300_0000, false).unwrap(),
+            )
+            .expect("ARM9 envia pedido TP_SAMPLING ao peer ARM7");
+        service
+            .dispatch_pending(GuestMemoryDomain::Arm7)
+            .expect("ARM7 processa o pedido do Touch Panel");
+        service
+            .dispatch_pending(GuestMemoryDomain::Arm9)
+            .expect("ARM9 recebe a resposta do Touch Panel");
+
+        assert_eq!(session.input_snapshot().touch_sample, 0x0132_9287);
+        assert_eq!(TOUCH_PANEL_RESPONSE.load(Ordering::Acquire), 0x0300_0000);
     }
 
     #[test]
