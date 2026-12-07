@@ -287,7 +287,8 @@ struct ScheduledTrackRelease {
     kind: TrackReleaseKind,
 }
 
-#[derive(Debug, Clone, Copy)]struct ActiveVoice {
+#[derive(Debug, Clone, Copy)]
+struct ActiveVoice {
     handle: SdatVoiceHandle,
     channel_index: u8,
     global_channel: Option<DsAudioChannelHandle>,
@@ -983,6 +984,47 @@ impl<'a> SdatSequencePlayer<'a> {
                 continue;
             }
 
+            if scheduled.tie
+                && let Some(active_index) = self.active.iter().position(|active| {
+                    active.track == scheduled.track
+                        && active.off_frame == u64::MAX
+                        && !active.key_off_sent
+                })
+            {
+                let active = self.active[active_index];
+                self.mixer
+                    .retune_voice(active.handle, scheduled.effective_key)?;
+                let gain_scale = if muted && self.controls.mute_mode == SdatPlayerMuteMode::NoStop {
+                    0.0
+                } else {
+                    f64::from(self.controls.volume) / 127.0
+                };
+                self.mixer.set_voice_parameters(
+                    active.handle,
+                    scheduled.parameters.scaled_gain(gain_scale),
+                );
+                self.active[active_index].velocity = scheduled.velocity;
+                self.active[active_index].base_parameters = scheduled.parameters;
+                self.active[active_index].track_priority = scheduled.track_priority;
+                if let Some(channel) = active.global_channel {
+                    let player_priority =
+                        self.priority_override.unwrap_or(active.player_priority);
+                    runtime.update_priority(
+                        channel,
+                        player_priority.saturating_add(scheduled.track_priority),
+                    );
+                    let envelope = self.mixer.voice_envelope_gain(active.handle).unwrap_or(1.0);
+                    runtime.update_voice_channel_level(
+                        channel,
+                        channel_level_for_velocity(scheduled.velocity, envelope),
+                    );
+                }
+                scheduled.source = None;
+                scheduled.envelope = None;
+                self.next_note += 1;
+                continue;
+            }
+
             let class = match scheduled
                 .source
                 .as_ref()
@@ -1110,6 +1152,24 @@ impl<'a> SdatSequencePlayer<'a> {
         runtime: &mut SdatAudioRuntime,
         before_event: Option<(u64, usize)>,
     ) {
+        while let Some(release) = self
+            .track_releases
+            .get(self.next_track_release)
+            .copied()
+        {
+            if release.frame > self.current_frame {
+                break;
+            }
+            if let Some((event_frame, event_index)) = before_event
+                && release.frame == event_frame
+                && release.source_event_index >= event_index
+            {
+                break;
+            }
+            self.release_track_voices_managed(runtime, release.track, release.kind);
+            self.next_track_release += 1;
+        }
+
         while let Some(change) = self
             .priority_changes
             .get(self.next_priority_change)
@@ -1139,6 +1199,41 @@ impl<'a> SdatSequencePlayer<'a> {
                 }
             }
             self.next_priority_change += 1;
+        }
+    }
+
+    fn release_track_voices_managed(
+        &mut self,
+        runtime: &mut SdatAudioRuntime,
+        track: u8,
+        kind: TrackReleaseKind,
+    ) {
+        let mut index = 0;
+        while index < self.active.len() {
+            let active = self.active[index];
+            let selected = active.track == track
+                && !active.key_off_sent
+                && (kind == TrackReleaseKind::AllVoices || active.off_frame == u64::MAX);
+            if !selected {
+                index += 1;
+                continue;
+            }
+
+            if active.stop_on_off {
+                self.mixer.stop_voice(active.handle);
+                if let Some(channel) = active.global_channel {
+                    runtime.release_voice(channel);
+                }
+                self.release_channel(active);
+                self.active.swap_remove(index);
+            } else {
+                self.mixer.note_off(active.handle);
+                if let Some(channel) = active.global_channel {
+                    runtime.mark_voice_releasing(channel);
+                }
+                self.active[index].key_off_sent = true;
+                index += 1;
+            }
         }
     }
 
