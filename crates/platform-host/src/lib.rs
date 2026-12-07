@@ -3,8 +3,8 @@
 //! O event loop pertence ao host. O engine continua recebendo eventos
 //! normalizados e não conhece tipos de Winit nem detalhes do ciclo de vida nativo.
 
-mod window_host;
 mod wgpu_presenter;
+mod window_host;
 
 pub use wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError, aspect_fit_scale};
 
