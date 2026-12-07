@@ -223,7 +223,7 @@ impl DisplayControl {
         };
         let alternate_palette = bgcnt & (1 << 13) != 0;
         let uses_extended_palette = matches!(kind, BackgroundKind::Text)
-            && depth == ColorDepth::Bpp8
+            && matches!(depth, ColorDepth::Bpp8)
             && self.background_extended_palettes_enabled();
         let palette_slot = if uses_extended_palette {
             text_extended_palette_slot(bg_index, alternate_palette)
