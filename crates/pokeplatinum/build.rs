@@ -3204,7 +3204,10 @@ fn main() {
         .flag_if_supported("-fdata-sections")
         // A estrutura Poffin do upstream usa membros anônimos nomeados
         // (extensão MSVC); habilita a mesma ABI em GCC/Clang host.
-        .flag_if_supported("-fms-extensions");
+        .flag_if_supported("-fms-extensions")
+        // O Clang Android sinaliza especificamente a extensão já habilitada;
+        // suprimi-la não desativa os demais avisos nem o -Werror.
+        .flag_if_supported("-Wno-microsoft-anon-tag");
 
     for (index, init_function) in SAVE_TABLE_INIT_FUNCTIONS.iter().enumerate() {
         if HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS.contains(init_function) {
