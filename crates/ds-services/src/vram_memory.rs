@@ -256,7 +256,7 @@ impl DsVramMemory {
         let size = BANK_SIZES[bank];
         let physical = BANK_OFFSETS[bank];
         if mode == 0 {
-            self.map_cpu(LCDC_BASE + physical as u32, physical, size);
+            self.map_cpu(VRAM_LCDC_ADDRESS_BASE + physical as u32, physical, size);
             return;
         }
 
