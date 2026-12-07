@@ -606,10 +606,8 @@ impl GameRuntime {
         if let Some(service) = pxi_service {
             let report = service.advance_touch_panel_frame(frame_number);
             if report.notifications_dropped != 0 {
-                self.pxi_touch_panel_notification_drops.fetch_add(
-                    report.notifications_dropped as u64,
-                    Ordering::Relaxed,
-                );
+                self.pxi_touch_panel_notification_drops
+                    .fetch_add(report.notifications_dropped as u64, Ordering::Relaxed);
             }
         }
 
