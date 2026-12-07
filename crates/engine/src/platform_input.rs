@@ -535,7 +535,12 @@ impl PlatformInputMapper {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatformInputError {
     /// Scancode ou botão não é válido.
-    InvalidKeyBinding { key: u32, button: u16 },
+    InvalidKeyBinding {
+        /// Scancode físico recusado.
+        key: u32,
+        /// Máscara de botão DS recusada.
+        button: u16,
+    },
     /// Um scancode ou botão foi mapeado mais de uma vez.
     DuplicateKeyBinding,
 }
