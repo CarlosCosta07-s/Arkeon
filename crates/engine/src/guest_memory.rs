@@ -21,10 +21,10 @@ use arkeon_ds_services::{
     PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response,
     PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
     PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
-    PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device, TouchPanelArm7Device,
-    RTC_PXI_FIFO_TAG, RTC_PXI_RESULT_FATAL_ERROR,
-    VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES,
-    VRAMCNT_REGISTER_BASE, run_host_os_init_lock_peer_pair,
+    PxiReceiveCallback, PxiTransport, PxiTransportError, RTC_PXI_FIFO_TAG,
+    RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, TouchPanelArm7Device, VRAM_CONTROL_REGISTER_BYTES,
+    VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
+    run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -481,9 +481,7 @@ fn dispatch_one_pxi_message(
 
     if domain == GuestMemoryDomain::Arm7 && message.tag() == RTC_PXI_FIFO_TAG {
         if message.is_error() {
-            return Ok(PxiDispatchOutcome::IgnoredErrorWithoutCallback {
-                tag: message.tag(),
-            });
+            return Ok(PxiDispatchOutcome::IgnoredErrorWithoutCallback { tag: message.tag() });
         }
 
         // O protocolo RTC usa o comando nos bits 8–14 do payload PXI.
@@ -3604,8 +3602,7 @@ mod tests {
         assert_eq!(u16::from_le_bytes(xy), 0xAC00);
     }
 
-    static RTC_PXI_RESPONSE: std::sync::atomic::AtomicU32 =
-        std::sync::atomic::AtomicU32::new(0);
+    static RTC_PXI_RESPONSE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
     fn record_rtc_response(tag: u8, data: u32, error: bool) {
         if tag == arkeon_ds_services::RTC_PXI_FIFO_TAG && !error {
@@ -3616,7 +3613,7 @@ mod tests {
     #[test]
     fn rtc_tag_is_served_by_arm7_and_replies_through_the_reverse_fifo() {
         use arkeon_ds_services::{
-            HostRtcClock, RtcDateTime, RTC_PXI_FIFO_TAG, RTC_PXI_RESULT_SUCCESS,
+            HostRtcClock, RTC_PXI_FIFO_TAG, RTC_PXI_RESULT_SUCCESS, RtcDateTime,
         };
 
         let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
@@ -3679,6 +3676,4 @@ mod tests {
             (u32::from(command) << 8) | u32::from(RTC_PXI_RESULT_SUCCESS)
         );
     }
-
-
 }
