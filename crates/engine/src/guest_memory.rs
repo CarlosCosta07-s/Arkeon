@@ -1481,6 +1481,30 @@ impl GuestMemorySession {
         operation()
     }
 
+    /// Vincula os símbolos C do checker IRQ à memória guest desta sessão.
+    ///
+    /// O borrow mutável impede acessos concorrentes pelo host durante a chamada
+    /// C; o guarda é local à thread e não pode sobreviver à sessão emprestada.
+    #[must_use = "mantenha o guarda vivo enquanto o código C original puder consultar a pilha IRQ"]
+    pub fn bind_platinum_irq_stack_c_api(
+        &mut self,
+    ) -> crate::platinum_irq_stack_ffi::PlatinumIrqStackApiBindingGuard<'_> {
+        crate::platinum_irq_stack_ffi::bind_platinum_irq_stack_api(self)
+    }
+
+    /// Executa uma chamada C síncrona com os símbolos do checker IRQ vinculados.
+    ///
+    /// Esta forma é apropriada para uma chamada de inicialização ou de frame que
+    /// possa chamar OS_SetIrqStackChecker, OS_SetIrqStackWarningOffset ou
+    /// OS_GetIrqStackStatus. O vínculo é removido inclusive em panic.
+    pub fn with_platinum_irq_stack_c_api<R>(
+        &mut self,
+        operation: impl FnOnce() -> R,
+    ) -> R {
+        let _binding = self.bind_platinum_irq_stack_c_api();
+        operation()
+    }
+
     /// Instala no scheduler o peer ARM7 que compartilha o IPCSYNC desta sessão.
     ///
     /// Depois da instalação, o símbolo C OS_RestoreInterrupts pode entregar
