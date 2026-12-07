@@ -21,7 +21,6 @@ pub mod host_fs;
 pub mod host_fs_session;
 pub mod idle_frame_pump;
 pub mod input_router;
-pub mod platform_input;
 mod mod_archive;
 pub mod mod_catalog;
 pub mod mod_catalog_trust;
@@ -39,6 +38,7 @@ pub mod os_tick;
 pub mod os_tick_ffi;
 pub mod overlay_dispatch;
 pub mod overlay_runtime;
+pub mod platform_input;
 pub mod platinum_audio_runtime;
 pub mod platinum_audio_scene;
 pub mod platinum_bootstrap;
@@ -78,8 +78,8 @@ use arkeon_ds_services::{
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
 use crate::frame_clock::FrameClock;
-use crate::input_router::{InputRouterError, InputRouterHandle};
 use crate::guest_memory::{DsInputService, GuestMemoryDomain, PxiReceiveService};
+use crate::input_router::{InputRouterError, InputRouterHandle};
 use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
 use crate::timer3::{Timer3Clock, Timer3ClockError};
 
@@ -633,11 +633,7 @@ impl GameRuntime {
     }
 
     /// Injeta botões por uma duração limitada de frames DS.
-    pub fn inject_input(
-        &self,
-        buttons: u16,
-        frames: u32,
-    ) -> Result<(), InputRouterError> {
+    pub fn inject_input(&self, buttons: u16, frames: u32) -> Result<(), InputRouterError> {
         let router = self
             .input_router
             .lock()
