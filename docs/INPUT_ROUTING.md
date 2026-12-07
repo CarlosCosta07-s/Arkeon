@@ -27,9 +27,22 @@ O Eidos separa a camada de entrada lógica da camada de plataforma. O SDK recebe
 
 `InputRouterHandle` compartilha o roteador com o runtime e o futuro adaptador de plataforma. `GameRuntime::publish_ds_input_frame` aplica a saída mesclada à mesma `DsInputService` da `GuestMemorySession` antes da amostragem ARM7/PXI e antes de o jogo observar o frame. O roteador é opcional para preservar o uso direto de `DsInputService::set_state` em fixtures e integrações que ainda não o instalaram.
 
+## Mapeamento host já preparado
+
+`arkeon_engine::platform_input` acrescenta um mapeador sem dependência de backend, que recebe snapshots normalizados e pode ser alimentado por SDL3 no desktop ou por eventos do sistema no Android:
+
+- Teclado por scancode físico, com mapa padrão inspirado no Eidos (setas, X/Z/S/A, Q/E, Enter, Shift direito/Backspace).
+- Gamepad pelo contrato SDL Gamepad: face buttons, ombros, Start/Back, D-pad, stick esquerdo e gatilhos.
+- Prioridade exclusiva do gamepad enquanto ativo e por 400 ms após a última atividade; o teclado volta quando o período termina.
+- Tab e clique do stick direito são expostos como avanço rápido separado, nunca como botão DS.
+- Mouse/ponteiro só vira stylus se `Viewport::window_to_touch` localizar o ponto dentro da tela inferior, respeitando layout, letterbox e troca de telas.
+- Mapas de teclado substituíveis e validados contra duplicidade.
+
+O módulo recebe scancodes SDL como identificadores numéricos, mas não depende nem inicializa SDL. Isso mantém o mesmo núcleo lógico utilizável no Windows, Linux e Android.
+
 ## Limites ainda abertos
 
-Esta etapa não cria eventos físicos. O adaptador SDL/Android ainda precisa converter scancodes, gamepad, mouse, toque multitoque e mudanças de foco para `DsInputState`. O Arkeon ainda não tem janela/presenter host conectados ao app. O parser textual e a API de roteamento já permitem testes headless e reprodução determinística, mas não substituem entrada física.
+Esta etapa não cria eventos físicos nem uma janela. Ainda falta o backend SDL3/Android que bombeia eventos e produz os snapshots, incluindo hot-plug de controles, foco/perda de foco e multitouch. Também falta a interface visual dos controles touch no Android. O parser textual e os mapeadores já permitem testes headless e reprodução determinística, mas não substituem entrada física.
 
 O mapeamento da janela para a tela inferior deve continuar usando `display_layout::Viewport::window_to_touch`, evitando uma segunda implementação de escala/letterbox. O estado lógico de entrada não deve depender de SDL, winit ou APIs Android.
 
