@@ -14,10 +14,7 @@ use arkeon_ds_services::{OsInitLockPairError, OsInitLockPairReport};
 
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession};
 use crate::os_irq_ffi::{OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_InitIrqTable};
-use crate::platinum_irq_stack::{
-    PlatinumIrqStackError, PlatinumIrqStackStatus, initialize_platinum_irq_stack_checker,
-    platinum_irq_stack_status,
-};
+use crate::platinum_irq_stack::{PlatinumIrqStackError, PlatinumIrqStackStatus};
 
 /// Falhas ao compor a arena Main e o handshake de locks da sessão Platinum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
