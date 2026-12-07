@@ -275,7 +275,7 @@ struct ScheduledTrackPriorityChange {
 enum TrackReleaseKind {
     /// SSEQ 0xC8 chama track_release_all em toda mudança do estado Tie.
     AllVoices,
-    /// Fim da trilha libera somente vozes sem gate (Tie).
+    /// Fim da trilha libera Tie e fontes contínuas/loopadas sem duração automática.
     TiedVoices,
 }
 
@@ -2398,6 +2398,46 @@ mod shared_engine_tests {
         assert_eq!(player.channels[0], None);
         assert!(player.active.is_empty());
         assert_eq!(player.mixer.voice_count(), 0);
+    }
+
+    #[test]
+    fn zero_duration_continuous_voice_is_held_until_track_end() {
+        let mut player = empty_player();
+        let parameters = SdatMixParameters::new(1.0, 64).unwrap();
+        player.scheduled.push(ScheduledVoice {
+            track: 3,
+            source_event_index: 0,
+            player_priority: 64,
+            track_priority: 64,
+            velocity: 127,
+            tie: false,
+            effective_key: 69,
+            start_frame: 0,
+            off_frame: u64::MAX,
+            source: Some(SdatAudioVoice::Square(
+                crate::PsgSquareVoice::for_midi_note(32_768, 69, 3).unwrap(),
+            )),
+            parameters,
+            envelope: None,
+            stop_on_off: true,
+        });
+
+        player.process_due_events().expect("iniciar nota contínua de duração zero");
+        let handle = player.channels[0].expect("canal reservado");
+        assert_eq!(player.active.len(), 1);
+        assert_eq!(player.active[0].off_frame, u64::MAX);
+        assert!(player.mixer.contains_voice(handle));
+
+        player.track_releases.push(ScheduledTrackRelease {
+            frame: 0,
+            source_event_index: 1,
+            track: 3,
+            kind: TrackReleaseKind::TiedVoices,
+        });
+        player.process_due_events().expect("fim de trilha encerra a fonte contínua");
+        assert_eq!(player.channels[0], None);
+        assert!(player.active.is_empty());
+        assert!(!player.mixer.contains_voice(handle));
     }
 
     #[test]
