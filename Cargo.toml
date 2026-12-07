@@ -9,6 +9,7 @@ members = [
     "crates/pokeplatinum",
     "crates/nds-format",
     "crates/renderer",
+    "crates/platform-host",
     "tools/icon-generator",
 ]
 
