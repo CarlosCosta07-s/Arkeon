@@ -19,6 +19,8 @@ fn main() {
     println!("cargo:rerun-if-changed=include/arkeon_nns_exp_heap_abi_probe.h");
     println!("cargo:rerun-if-changed=src/pxi_abi_probe.c");
     println!("cargo:rerun-if-changed=include/arkeon_pxi_abi_probe.h");
+    println!("cargo:rerun-if-changed=src/platinum_irq_stack_abi_probe.c");
+    println!("cargo:rerun-if-changed=include/arkeon_platinum_irq_stack_abi_probe.h");
 
     cc::Build::new()
         .file("src/abi_probe.c")
@@ -30,6 +32,7 @@ fn main() {
         .file("src/os_lock_abi_probe.c")
         .file("src/nns_exp_heap_abi_probe.c")
         .file("src/pxi_abi_probe.c")
+        .file("src/platinum_irq_stack_abi_probe.c")
         .include("include")
         .std("c11")
         .warnings(true)
