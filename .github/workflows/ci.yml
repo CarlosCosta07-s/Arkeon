@@ -37,6 +37,9 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Compile optional host window diagnostic binary
+        run: cargo check --locked -p arkeon --features window-host --bin arkeon-window-host
+
       - name: Run tests
         run: cargo test --locked --workspace --all-targets
       - name: Report measured Platinum SaveTable
