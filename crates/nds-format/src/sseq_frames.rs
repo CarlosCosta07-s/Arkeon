@@ -299,6 +299,7 @@ fn event_tick(event: &SseqTimelineEvent) -> u64 {
         | SseqTimelineEvent::Program { tick, .. }
         | SseqTimelineEvent::Parameter { tick, .. }
         | SseqTimelineEvent::TieCommand { tick, .. }
+        | SseqTimelineEvent::PitchChange { tick, .. }
         | SseqTimelineEvent::TrackEnd { tick, .. } => *tick,
     }
 }
