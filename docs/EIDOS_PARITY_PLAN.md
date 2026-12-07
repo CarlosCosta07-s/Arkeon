@@ -1074,3 +1074,63 @@ Referência revista em Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, pa
 **Limite:** sete de 38 initFuncs estão ligadas; não existe ainda execução completa de `SaveTable_Clear`, inicialização dos saves extras nem criação válida de save novo. As demais funções exigem serviços/estado como RTC, RNG, VBlank, Pokémon/Party, Easy Chat, checksums e contexto global de SaveData.
 
 No incremento atual, o runtime ganhou fluxos separados de LCRNG e SPL RNG e um serviço de publicação/espera de VBlank. O RTC existente também passou a responder automaticamente à tag PXI 5 no dispatcher ARM7 host, com resposta pela FIFO inversa e IRQ18. Isso ainda não representa a execução de todo o peer ARM7/firmware Nitro nem a ligação dos globais RNG diretamente às unidades C originais.
+
+## 13. Atualização da referência Eidos e compromisso de paridade integral — 07/12/2026
+
+**Referência atual:** Project-Holon/eidos, branch main, HEAD e997721357ff9ec634cbc370f48262f01c686c40, consultado em 07/12/2026. A última release estável publicada é v0.2.9 (06/12/2026). O changelog da branch principal já contém a linha 0.3.0, que deve ser tratada como desenvolvimento até ser publicada em release. Foram reconsultados README, CHANGELOG, docs/status.md, boot/runtime, áudio, input, settings, gráficos, unified view, launcher, modding, multiplayer e consoles.
+
+### 13.1 Escopo de paridade
+
+O objetivo não é implementar apenas o renderer ou o modo widescreen. A paridade funcional do produto inclui todos estes grupos de capacidades documentados no Eidos, adaptados ao código e aos sistemas de Pokémon Platinum:
+
+1. **Port nativo e runtime:** boot real, ciclo de frames/VBlank, scheduler, threads, memória DS, registradores, overlays, NitroFS, recursos, logs, testes headless e recuperação de falhas.
+2. **Apresentação:** Dual Screen vertical/horizontal, inversão das telas, espaçamento configurável, janela/tela cheia/sem borda, resize/DPI, canvas único widescreen, receitas por cena e fallback seguro para Dual Screen.
+3. **Estilos e UI:** três temas originais do Arkeon; interface do jogo e do aplicativo; menus de título e opções; diálogos, listas, equipe, mochila, Pokédex, PC, lojas, mapa, Pokétch, batalhas, salvamento e teclado virtual; navegação por teclado, controle e toque.
+4. **Gráficos:** 2D completo do DS, pipeline 3D, texturas, modelos, câmeras, clima/fog, iluminação, contornos, antialiasing, resolução interna, escala independente da UI, backends GPU adequados, captura e fallback por cena.
+5. **Áudio:** sequências, bancos, samples PCM/ADPCM, PSG, cries, efeitos, prioridades, 16 canais físicos, mixer, saída host, volume, latência, pausa/retomada e recuperação de dispositivo.
+6. **Entrada e acessibilidade:** teclado, mouse, gamepads com hot-plug, touch/stylus, controle virtual multitoque, deadzone/repetição, remapeamento, ícones contextuais, foco visível, navegação sem mouse e opções de escala.
+7. **Velocidade e opções:** texto instantâneo, velocidade de texto, VSync, pacing DS, fast-forward hold/toggle em 2x/4x/máximo, atalhos remapeáveis, indicador, screenshots, transições e opções do jogo separadas das opções do port.
+8. **Cartuchos e dados:** escolha da imagem do usuário, identificação de jogo/revisão/região/idioma, validação, extração com progresso/cancelamento, cache versionado, verificação de integridade, modo standalone e parâmetros de linha de comando.
+9. **Saves e perfis:** vários perfis isolados, slots sem limite artificial baixo, importar/exportar saves compatíveis, backups, recuperação, migração, manutenção transacional, prevenção de sobrescrita e dados de mods isolados por slot.
+10. **Mods:** substituição de arquivos e membros NARC, regras declarativas, eventos tipados, API de estado, hooks explicitamente declarados, dados próprios por mod/save, configurações, mensagens, catálogo, instalação/atualização/remoção transacionais, assinatura/autenticidade, compatibilidade e logs.
+11. **Modos de jogo e desafios:** Nuzlocke e variantes, restrições de equipe/itens/progresso, timer/splits, seed e painel de run, somente quando eventos reais de Platinum permitirem aplicação consistente e testável.
+12. **Rede:** serviços de comunicação de Platinum, salas/Union Room, trocas/batalhas e, se viável, sessões cooperativas por relay autenticado, com timeout, reconexão e modo offline independente.
+13. **Launcher e distribuição:** instalação/atualização do aplicativo, gestão de versões/builds locais, perfis, saves, mods, download com hash/assinatura, rollback, standalone e pacotes para cada plataforma autorizada.
+14. **Ferramentas:** editor próprio de pontos e câmeras de batalha, editor de trajetórias de cenas widescreen, revisão visual de UI em múltiplas dimensões, inspetor Nitro, captura, benchmark, métricas de frame/áudio e relatórios de diagnóstico.
+15. **Qualidade operacional:** testes de contrato, regressão de gameplay, imagens de referência, áudio comparado, logs úteis, limites de memória, recuperação de GPU, read-ahead/cache onde seguro, frame skipping só na apresentação e testes reais de instalação/execução.
+
+A lista é alvo de cobertura, não declaração de que tudo já existe no Arkeon. Recursos em desenvolvimento no Eidos devem ser rotulados como tal, e recursos experimentais não podem ser apresentados como estáveis.
+
+### 13.2 Adaptações obrigatórias para Platinum
+
+- O seletor Black/White vira seleção de perfis/cartuchos/revisões/regiões/idiomas de Platinum efetivamente identificados; não haverá conteúdo de quinta geração só para imitar o menu.
+- C-Gear, Tag Log, Entralink, Join Avenue, Musical e mecânicas exclusivas de Unova não serão transplantadas. Avaliar Pokétch, Underground, Union Room, Super Contests, Battle Frontier e demais sistemas reais de Platinum sem inventar equivalências.
+- Batalhas remasterizadas devem usar mapas, modelos, colisões e câmeras próprios de Platinum. O posicionamento automático de batalhas do Eidos é uma referência algorítmica, não dados a copiar.
+- Mods para espécies, formas, tipos, golpes, itens, bolas, learnsets, treinadores, lojas, efeitos e textos precisam respeitar IDs, tabelas, capacidade de memória, formatos e invariantes do save de quarta geração. O comportamento com o mod desativado, troca e exportação de Pokémon deve ser definido antes de ampliar limites.
+- Multiplayer deve começar com os protocolos e fluxos locais/rede que Platinum realmente implementa. O relay pode transportar mensagens, mas não substituir a lógica original nem exigir conexão para jogar offline.
+- Recursos externos opcionais (por exemplo, conquistas) só entram depois de boot, identificação estável do jogo e save validado, com privacidade configurável.
+
+### 13.3 Plataformas
+
+O escopo atual permanece **Windows x64, Linux x64 e Android arm64**. O fato de Eidos também oferecer macOS/iOS ou builds experimentais para Switch/PS Vita não adiciona essas plataformas automaticamente ao Arkeon. Qualquer ampliação exige decisão técnica documentada e validação própria.
+
+### 13.4 Referência, status e honestidade
+
+O README do Eidos resume a história principal como jogável, mas docs/status.md ainda descreve o caminho integrado como boot ao menu de título e lista a integração do campo/batalhas como trabalho de integração pendente; o milestone de jogo totalmente concluído também aparece aberto. Essa divergência será preservada como ressalva: não usar uma frase geral do README como prova suficiente. Para decisões de engenharia, comparar código, status detalhado, commits, testes e release publicada.
+
+A linha 0.3.0 atualmente registrada no changelog inclui posicionamento automático de batalhas selvagens, pontos de câmera para 36 treinadores, suporte a iniciais de espécies adicionadas por mods e correções de ABI/idiomas/temporização. Esses itens foram adicionados à avaliação de paridade, mas permanecem classificados como desenvolvimento até release.
+
+### 13.5 Ordem continua obrigatória
+
+A paridade integral **não** muda a prioridade:
+
+- **P0:** completar o boot nativo de Platinum, memória/endereço DS, ABI Nitro, InitSystem, NitroMain, scheduler/IRQ/VBlank, integração 2D/3D e áudio real.
+- **P1:** alcançar o fluxo clássico jogável; fechar saves, controles, áudio host, janela, Dual Screen, configurações persistentes, pacing e distribuição mínima.
+- **P2:** completar a experiência de produto: Remaster por cena, três temas originais, teclado virtual, acessibilidade, screenshots, perfis/slots e launcher.
+- **P3:** sistema de mods completo e seguro, desafios, ferramentas especializadas, catálogo autenticado, conquistas opcionais e multiplayer/relay.
+
+Não adianta construir o launcher, o catálogo de mods ou as telas de multiplayer antes de existir um jogo real sobre o qual essas funções operem. Cada recurso terá status próprio: não iniciado, em desenvolvimento, parcial, integrado, testado, experimental ou fora do escopo.
+
+### 13.6 Regras não negociáveis
+
+Continuam valendo integralmente docs/EIDOS_REFERENCE_POLICY.md, docs/UPSTREAM_ATTRIBUTION.md, docs/SDK_REUSE.md e docs/DATA_POLICY.md: consultar o Eidos antes de cada incremento relevante; reimplementar em código próprio; não copiar código, assets, fontes, temas, ferramentas, fixtures, formatos internos ou estruturas do Eidos; não ampliar a exceção histórica de primitivas licenciadas já isoladas; usar pret/pokeplatinum somente sob a proveniência autorizada e registrada; não colocar ROM, firmware, saves ou dados extraídos no Git/CI/releases; trabalhar somente em main; e só marcar algo como pronto após integração, testes e validação nas plataformas aplicáveis.
