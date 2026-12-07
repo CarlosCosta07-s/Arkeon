@@ -260,13 +260,16 @@ pub enum SseqTimelineEvent {
         /// Valor bruto decodificado.
         value: i16,
     },
-    /// O estado Tie mudou e o driver libera as vozes atuais da trilha.
-    TieChange {
-        /// Tick da transição.
+    /// Um comando C8 foi executado; o driver libera as vozes atuais da trilha.
+    ///
+    /// A liberação acontece em todo C8, mesmo quando enabled repete o estado
+    /// anterior da trilha.
+    TieCommand {
+        /// Tick do comando C8.
         tick: u64,
-        /// Trilha que mudou o estado.
+        /// Trilha que executou C8.
         track: u8,
-        /// Novo estado de Tie.
+        /// Estado Tie após o comando.
         enabled: bool,
     },
     /// A trilha encerrou sua execução e libera vozes sem gate (Tie/loop).
@@ -556,12 +559,6 @@ impl SseqTimeline {
                     let Some(track) = tracks[track_index].as_mut() else {
                         continue;
                     };
-                    let tie_change = if parameter == SseqParameter::Tie {
-                        let enabled = value != 0;
-                        (track.tie != enabled).then_some(enabled)
-                    } else {
-                        None
-                    };
                     match parameter {
                         SseqParameter::Pan => track.pan = value,
                         SseqParameter::Volume => track.volume = value,
@@ -591,16 +588,16 @@ impl SseqTimeline {
                         parameter,
                         value,
                     });
-                    if let Some(enabled) = tie_change {
+                    if parameter == SseqParameter::Tie {
                         if events.len() >= limits.max_events {
                             return Err(SseqTimelineError::EventLimitExceeded {
                                 limit: limits.max_events,
                             });
                         }
-                        events.push(SseqTimelineEvent::TieChange {
+                        events.push(SseqTimelineEvent::TieCommand {
                             tick: track.tick,
                             track: track_id,
-                            enabled,
+                            enabled: value != 0,
                         });
                     }
                 }
@@ -871,7 +868,7 @@ mod tests {
     }
 
     #[test]
-    fn emits_tie_change_only_when_the_track_state_really_changes() {
+    fn emits_tie_command_for_each_c8_even_when_value_repeats() {
         let timeline = run(&[
             0xC8, 0x01, // Tie on
             0xC8, 0x01, // same state: no second release
@@ -886,7 +883,7 @@ mod tests {
             .events()
             .iter()
             .filter_map(|event| match event {
-                SseqTimelineEvent::TieChange {
+                SseqTimelineEvent::TieCommand {
                     tick,
                     track,
                     enabled,
@@ -894,7 +891,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(changes, [(0, 0, true), (2, 0, false)]);
+        assert_eq!(changes, [(0, 0, true), (0, 0, true), (2, 0, false)]);
     }
 
     #[test]
