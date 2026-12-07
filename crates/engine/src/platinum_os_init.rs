@@ -1,9 +1,8 @@
 //! Primeira composição dos serviços host necessários antes de InitSystem.
 //!
-//! Esta etapa executa o prefixo host de OS_Init na ordem Nitro: Main Arena,
-//! PXI_Init e handshake OS_InitLock. Ela não substitui OS_Init: OS_InitArenaEx,
-//! IRQ, exceções, MI, VAlarm, threads, cartões e chamada NitroMain ainda precisam
-//! ser ligados ao executável do jogo.
+//! Esta etapa executa o prefixo host de OS_Init na ordem Nitro, incluindo
+//! o checker IRQ sobre o DTCM guest. Ainda não substitui OS_Init: exceções, MI,
+//! VAlarm, threads, cartões e chamada NitroMain precisam ser ligados ao jogo.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -15,6 +14,10 @@ use arkeon_ds_services::{OsInitLockPairError, OsInitLockPairReport};
 
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession};
 use crate::os_irq_ffi::{OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_InitIrqTable};
+use crate::platinum_irq_stack::{
+    PlatinumIrqStackError, PlatinumIrqStackStatus, initialize_platinum_irq_stack_checker,
+    platinum_irq_stack_status,
+};
 
 /// Falhas ao compor a arena Main e o handshake de locks da sessão Platinum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +34,10 @@ pub enum PlatinumOsInitFoundationError {
     PxiHandshakeIncomplete,
     /// OS_InitIrqTable removeu ou não recebeu o handler de recepção PXI.
     PxiIrqHandlerNotInstalled,
+    /// Os marcadores da pilha IRQ não puderam ser instalados ou consultados.
+    IrqStackChecker(PlatinumIrqStackError),
+    /// Os marcadores acabaram de ser instalados, mas o estado inicial não está limpo.
+    IrqStackStatusNotClear(PlatinumIrqStackStatus),
     /// O handshake compartilhado entre ARM9 e o peer host ARM7 falhou.
     LockPair(OsInitLockPairError),
 }
@@ -59,6 +66,10 @@ impl Display for PlatinumOsInitFoundationError {
             Self::PxiIrqHandlerNotInstalled => {
                 formatter.write_str("handler IRQ18 de PXI não permaneceu registrado")
             }
+            Self::IrqStackChecker(error) => Display::fmt(error, formatter),
+            Self::IrqStackStatusNotClear(status) => {
+                write!(formatter, "checker IRQ iniciou com estado inesperado: {status:?}")
+            }
             Self::LockPair(error) => Display::fmt(error, formatter),
         }
     }
@@ -68,6 +79,7 @@ impl Error for PlatinumOsInitFoundationError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::DtcMemoryNotMapped(error) => Some(error),
+            Self::IrqStackChecker(error) => Some(error),
             Self::LockPair(error) => Some(error),
             Self::MainArenaNotConfigured
             | Self::ArenaInitializationRejected
@@ -91,11 +103,15 @@ pub struct PlatinumOsInitFoundationReport {
     pub irq_table_initialized: bool,
     /// Confirma que o handler IRQ18 de PXI sobreviveu a OS_InitIrqTable.
     pub pxi_irq_handler_preserved: bool,
+    /// Indica que os marcadores de stack IRQ foram instalados no DTCM guest.
+    pub irq_stack_checker_initialized: bool,
+    /// Status inicial retornado pelo checker IRQ após a instalação.
+    pub irq_stack_status: PlatinumIrqStackStatus,
     /// Relatório do handshake OS_InitLock ligado à sessão guest.
     pub lock_pair: OsInitLockPairReport,
 }
 
-/// Executa o prefixo `OS_InitArena → PXI_Init → OS_InitLock → OS_InitArenaEx → OS_InitIrqTable`.
+/// Executa o prefixo `OS_InitArena → PXI_Init → OS_InitLock → OS_InitArenaEx → OS_InitIrqTable → OS_SetIrqStackChecker`.
 ///
 /// O backing precisa ter sido configurado por
 /// `prepare_platinum_main_arena`. OS_InitArena é one-shot; quando já foi
@@ -158,12 +174,26 @@ pub fn initialize_platinum_os_init_foundation(
         return Err(PlatinumOsInitFoundationError::PxiIrqHandlerNotInstalled);
     }
 
+    // Equivale a OS_SetIrqStackChecker no SDK ARM9: grava os dois sentinelas
+    // nas extremidades da pilha IRQ já mapeada no DTCM da sessão.
+    initialize_platinum_irq_stack_checker(session)
+        .map_err(PlatinumOsInitFoundationError::IrqStackChecker)?;
+    let irq_stack_status = platinum_irq_stack_status(session)
+        .map_err(PlatinumOsInitFoundationError::IrqStackChecker)?;
+    if irq_stack_status != PlatinumIrqStackStatus::NoError {
+        return Err(PlatinumOsInitFoundationError::IrqStackStatusNotClear(
+            irq_stack_status,
+        ));
+    }
+
     Ok(PlatinumOsInitFoundationReport {
         arena_initialized_by_call,
         pxi_initialized: true,
         arena_ex_initialized: true,
         irq_table_initialized: true,
         pxi_irq_handler_preserved,
+        irq_stack_checker_initialized: true,
+        irq_stack_status,
         lock_pair,
     })
 }

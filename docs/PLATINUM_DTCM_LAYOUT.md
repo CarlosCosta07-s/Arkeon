@@ -35,3 +35,15 @@ O comando `--prepare-main-arena` cria agora uma sessão guest de diagnóstico li
 ## Pré-condição para OS_Init
 
 `initialize_platinum_os_init_foundation` agora lê a janela DTCM ARM9 completa de 16 KiB antes de tocar na Main Arena ou em PXI. A ausência de qualquer parte do mapeamento retorna `DtcMemoryNotMapped`, preservando a ordem segura: carregar o DTCM com os dados autoload/BSS da imagem antes de iniciar as rotinas OS que usam as stacks.
+
+
+### Subetapa 1.17 — Checker da pilha IRQ ARM9 no DTCM (07/12/2026)
+
+Contrato conferido em `libraries/os/src/os_interrupt.c` e `include/nitro/os/common/thread.h` do NitroSDK fixado:
+
+- [x] Instalar marcador inferior em `0x027E3F7C` e marcador superior em `0x027E3780`.
+- [x] Usar os magic values ARM9 originais `0xFDDB597D` e `0x7BF9DD5B`.
+- [x] Consultar overflow antes de underflow, como `OS_GetIrqStackStatus`.
+- [x] Inserir o checker logo após `OS_InitIrqTable` no prefixo host.
+- [ ] Implementar e mapear `OS_SetIrqStackWarningOffset` por sessão; o estado inicial permanece zero.
+- [ ] Ligar `OS_InitException` e os recursos CPU/MI seguintes na ordem Nitro.

@@ -44,6 +44,7 @@ pub mod platinum_audio_runtime;
 pub mod platinum_audio_scene;
 pub mod platinum_bootstrap;
 pub mod platinum_os_init;
+pub mod platinum_irq_stack;
 pub mod pxi_ffi;
 pub mod save_data_session;
 pub mod save_file_store;
@@ -65,6 +66,10 @@ pub use platinum_bootstrap::{
 pub use platinum_os_init::{
     PlatinumOsInitFoundationError, PlatinumOsInitFoundationReport,
     initialize_platinum_os_init_foundation,
+};
+pub use platinum_irq_stack::{
+    PlatinumIrqStackError, PlatinumIrqStackStatus, initialize_platinum_irq_stack_checker,
+    platinum_irq_stack_status,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
