@@ -117,9 +117,7 @@ impl GpuUploadFrame {
     }
 }
 
-fn validated_layout(
-    frame: &PresentedFrame,
-) -> Result<(u32, u32, usize), GpuUploadError> {
+fn validated_layout(frame: &PresentedFrame) -> Result<(u32, u32, usize), GpuUploadError> {
     if frame.width == 0 || frame.height == 0 {
         return Err(GpuUploadError::EmptyDimensions);
     }
@@ -291,9 +289,11 @@ mod tests {
         assert_eq!(&upload.bytes()[..4], &[9, 8, 7, 6]);
         let visible_row_bytes = 257 * 4;
         let pitch = upload.bytes_per_row() as usize;
-        assert!(upload.bytes()[visible_row_bytes..pitch]
-            .iter()
-            .all(|byte| *byte == 0));
+        assert!(
+            upload.bytes()[visible_row_bytes..pitch]
+                .iter()
+                .all(|byte| *byte == 0)
+        );
         assert_eq!(&upload.bytes()[pitch..pitch + 4], &[9, 8, 7, 6]);
     }
 
