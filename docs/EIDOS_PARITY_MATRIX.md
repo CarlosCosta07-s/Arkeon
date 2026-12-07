@@ -27,7 +27,7 @@ Esta matriz é uma especificação de compatibilidade e trabalho. Ela não afirm
 |---|---|---|---|
 | Boot nativo | NitroMain real, scheduler e serviços DS | Parcial; existem bootstrap, OS/IRQ, heaps e unidades Platinum isoladas, mas não há boot jogável comprovado | Fechar ABI e dependências do caminho inicial; integrar o loop original de Platinum e comprovar título/NEW GAME |
 | Frame/VBlank | Ordem step, VBlank/commit, render e tick DS | FramePacer exato, driver headless, idle pump com waiter injetável e waiter Windows de alta resolução implementado; métricas reais ainda ausentes | Medir jitter/consumo no Windows, implementar waiter nativo Linux/Android e integrar o event loop sem duplicar o loop original de Platinum |
-| Janela e apresentação | Janela SDL, dual-screen, fullscreen e layouts | Canvas dual-screen RGBA8 com orientação, intervalo, troca e modo de tela única; sem janela/presenter conectado | Backend multiplataforma, resize/fullscreen e upload dos buffers |
+| Janela e apresentação | Janela SDL, dual-screen, fullscreen e layouts | Canvas dual-screen, staging RGBA8 com pitch GPU de 256 bytes e máquina de estados da superfície; sem janela/presenter Winit+wgpu conectado | Backend multiplataforma, resize/fullscreen e upload GPU real dos buffers |
 | Modo duas telas | Empilhado/lado a lado, escala inteira, troca de telas | Layout do engine e compositor de canvas empilhado/lado a lado com intervalo e troca existem | Conectar preferências, escala, viewport, resize e stylus ao presenter |
 | Modo uma tela | Interface unificada com navegação por cena | Há matemática de layout e modo Remaster, mas não há inventário de cenas Platinum nem UI executável | Criar modo de uma tela com tela primária configurável e fallback dual; mapear cenas Platinum antes de redesenhar |
 | Remaster/widescreen | Canvas unificado, camadas, receitas por cena e batalhas remasterizadas | Modelo de layout existe; receitas Platinum não existem | Inventariar telas/cenas Platinum, preservar informação e interação e validar cada receita contra a composição DS |
@@ -114,6 +114,8 @@ A revisão Eidos usada como referência principal desta matriz é `0c81629e7cc72
 
 Desde a primeira versão desta matriz, foram adicionados:
 - `arkeon-renderer::present`: montagem de framebuffers Top/Bottom em canvas RGBA8, dual empilhado/lado a lado, gap, troca e modo de tela única.
+- `arkeon-renderer::upload`: `GpuUploadFrame` prepara canvas RGBA8 com `bytes_per_row` alinhado a 256 bytes, padding zerado e validação do tamanho de origem para o futuro caminho `copy_buffer_to_texture`.
+- `arkeon-engine::surface_lifecycle`: estados idempotentes de `resumed`, `suspended`, resize, minimização e recuperação de superfície perdida; ainda é contrato lógico, não cria uma superfície gráfica real.
 - `compose_presented_frame_into`: atualização de canvas reutilizável entre frames, preservando a alocação quando o tamanho não muda e limpando o intervalo entre telas.
 - `arkeon-engine::platform_events`: event pump normalizado para teclado, gamepad, ponteiro, hot-plug, foco perdido e suspensão, com snapshots conectáveis ao mapper e ao InputRouter.
 - `IdleFramePump::start_with_waiter` e o contrato `FrameWaiter`: permitem injetar a espera da plataforma sem colocar APIs nativas no núcleo.
