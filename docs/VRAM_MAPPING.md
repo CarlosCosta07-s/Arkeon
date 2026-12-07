@@ -6,16 +6,25 @@ O módulo `arkeon_renderer::vram` mantém os bytes físicos dos bancos A–I e
 constrói mapas separados para as janelas acessíveis pela CPU e para os slots
 consumidos pelos motores gráficos.
 
-O dispositivo MMIO `arkeon_ds_services::VramControlRegisters` agora guarda o
-intervalo 0x04000240..0x04000249, incluindo WRAMCNT em 0x247. As leituras e
-escritas feitas por `GuestMemorySession` atualizam e consultam esse arquivo de
-registradores, e `vram_control_registers().bank_controls()` fornece um snapshot
-ordenado A–I.
+`arkeon_ds_services::DsVramMemory` é dona dos bytes físicos A–I e do
+arquivo de registradores VRAMCNT/WRAMCNT. O intervalo
+0x04000240..0x04000249 é lido/escrito pelo MMIO de `GuestMemorySession`;
+WRAMCNT permanece em 0x247 e não provoca remapeamento VRAM.
 
-O renderer continua independente do runtime: o futuro frame pipeline deve
-passar esse snapshot para `Vram::set_bank_controls`. A cópia dos valores já
-está disponível na sessão; o ciclo de sincronização e a leitura automática de
-DISPCNT/BGxCNT ainda precisam ser ligados.
+A sessão também intercepta os acessos à janela CPU
+0x06000000..0x07000000. O dispositivo constrói páginas de 16 KiB para Main BG,
+Sub BG, Main OBJ, Sub OBJ e LCDC, aplica as regras de MST/offset e espelha as
+quatro janelas de engine. A remapagem altera apenas a tabela de páginas; os
+bytes físicos dos bancos não se movem nem são apagados. Páginas sem banco
+mapeado leem zero e descartam escritas. O comportamento elétrico OR para
+bancos sobrepostos continua fora do escopo; a primeira atribuição A–I vence.
+
+`GuestMemorySession::vram_memory_snapshot()` captura os registradores e os
+0xA4000 bytes físicos. O renderer permanece independente e recebe o snapshot
+por `Vram::sync_physical_snapshot(physical_bytes, bank_controls)`, que
+reconstrói os mapas CPU/slots somente quando os registradores mudam e invalida
+a geração quando bytes ou controles mudam. A captura é explícita, para ser
+feita pelo frame pipeline uma vez por quadro, e não por acesso guest.
 
 ## Bancos físicos
 
@@ -70,12 +79,12 @@ atribuição na ordem A–I. Isso é uma política determinística de host, não
 simulação completa do barramento: leituras OR e difusão de escritas para bancos
 sobrepostos ainda não estão implementadas.
 
-Também permanecem pendentes a sincronização do snapshot VRAMCNT com a
-instância de `Vram` usada pelo frame pipeline, a leitura automática de
-DISPCNT/BGxCNT/HOFS/VOFS pelo runtime, a construção/seleção automática de BG/OBJ,
-a captura de display e a apresentação integrada dos dois engines. O MMIO de
-VRAMCNT e os construtores individuais de BG não significam que a composição
-2D de Platinum esteja concluída.
+Também permanecem pendentes a chamada de `vram_memory_snapshot` e
+`sync_physical_snapshot` no frame pipeline real, a leitura automática de
+DISPCNT/BGxCNT/HOFS/VOFS e PA/PB/PC/PD pelo runtime, a construção/seleção
+automática de BG/OBJ, palette RAM/OAM, display capture e apresentação integrada
+dos dois engines. O MMIO/VRAM físico e os construtores individuais de BG não
+significam que a composição 2D de Platinum esteja concluída.
 
 ## Testes
 
