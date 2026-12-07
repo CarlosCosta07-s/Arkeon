@@ -1685,7 +1685,7 @@ fn write_upstream_save_table_size_probe(
         layout_c.push_str(&format!("extern int {function_name}(void);\n"));
     }
     layout_c.push_str("\nconst SaveTableEntry gSaveTable[] = {\n");
-    for (data_id, block_id, function_name) in &metadata {
+    for (data_id, block_id, function_name, _init_function) in &metadata {
         layout_c.push_str(&format!(
             "    {{ {data_id}, {block_id}, (SaveEntrySizeFunc){function_name}, NULL }},\n"
         ));
