@@ -212,6 +212,8 @@ pub enum SseqTimelineEvent {
         velocity: u8,
         /// Duração codificada no comando, em ticks.
         duration: u32,
+        /// Tie ativo nesta trilha; as notas seguintes reutilizam a voz atual.
+        tie: bool,
         /// Seleção de banco MIDI explicitada pelo último comando Program.
         ///
         /// None significa que a sequência ainda usa o banco associado pelo INFO SEQ.
@@ -257,6 +259,13 @@ pub enum SseqTimelineEvent {
         parameter: SseqParameter,
         /// Valor bruto decodificado.
         value: i16,
+    },
+    /// A trilha encerrou sua execução e libera vozes sem gate (Tie/loop).
+    TrackEnd {
+        /// Tick em que a trilha terminou.
+        tick: u64,
+        /// Trilha que terminou.
+        track: u8,
     },
 }
 
@@ -393,6 +402,7 @@ impl SseqTimeline {
                         key,
                         velocity,
                         duration,
+                        tie: track.tie,
                         bank_id: track.bank_id,
                         instrument_id: track.instrument_id,
                         volume: track.volume,
@@ -493,6 +503,15 @@ impl SseqTimeline {
                     if let Some(return_offset) = track.call_stack.pop() {
                         track.offset = return_offset;
                     } else {
+                        if events.len() >= limits.max_events {
+                            return Err(SseqTimelineError::EventLimitExceeded {
+                                limit: limits.max_events,
+                            });
+                        }
+                        events.push(SseqTimelineEvent::TrackEnd {
+                            tick: track.tick,
+                            track: track_id,
+                        });
                         track.active = false;
                     }
                 }
@@ -535,6 +554,7 @@ impl SseqTimeline {
                         SseqParameter::Transpose => track.transpose = value,
                         SseqParameter::Priority => track.priority = u8::try_from(value).ok(),
                         SseqParameter::NoteWait => track.note_wait = value != 0,
+                        SseqParameter::Tie => track.tie = value != 0,
                         SseqParameter::Volume2 => track.expression = value,
                         SseqParameter::Attack => {
                             track.adsr_overrides.attack_rate = u8::try_from(value).ok();
@@ -561,7 +581,16 @@ impl SseqTimeline {
                     allocated_tracks = mask;
                 }
                 SseqCommandKind::End => {
+                    if events.len() >= limits.max_events {
+                        return Err(SseqTimelineError::EventLimitExceeded {
+                            limit: limits.max_events,
+                        });
+                    }
                     if let Some(track) = tracks[track_index].as_mut() {
+                        events.push(SseqTimelineEvent::TrackEnd {
+                            tick: track.tick,
+                            track: track_id,
+                        });
                         track.active = false;
                     }
                 }
@@ -675,6 +704,7 @@ struct TrackState {
     transpose: i16,
     priority: Option<u8>,
     note_wait: bool,
+    tie: bool,
     /// Resultado da última comparação, consultado pelo prefixo A2.
     condition: bool,
     adsr_overrides: SseqAdsrOverrides,
@@ -698,6 +728,7 @@ impl TrackState {
             transpose: 0,
             priority: None,
             note_wait: true,
+            tie: false,
             condition: false,
             adsr_overrides: SseqAdsrOverrides::default(),
             call_stack: Vec::new(),
@@ -782,6 +813,44 @@ mod tests {
                 duration: 3,
                 ..
             }
+        ));
+    }
+
+    #[test]
+    fn carries_tie_state_into_notes_and_emits_track_end() {
+        let timeline = run(&[
+            0xC8, 0x01, // Tie on; releases voices already on the track
+            0x3C, 0x64, 0x04, // note C4
+            0x40, 0x70, 0x03, // tied note E4
+            0xC8, 0x00, // Tie off; releases tied voice
+            0x41, 0x70, 0x02, // new attack F4
+            0xFF, // track end
+        ])
+        .expect("sequência com Tie");
+
+        let notes: Vec<(u64, u8, bool)> = timeline
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                SseqTimelineEvent::Note {
+                    tick, key, tie, ..
+                } => Some((*tick, *key, *tie)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(notes, [(0, 0x3C, true), (4, 0x40, true), (7, 0x41, false)]);
+        assert!(matches!(
+            timeline.events().last(),
+            Some(SseqTimelineEvent::TrackEnd { tick: 9, track: 0 })
+        ));
+    }
+
+    #[test]
+    fn return_without_call_emits_track_end() {
+        let timeline = run(&[0x3C, 0x64, 0x02, 0xFD]).expect("Return encerra a trilha");
+        assert!(matches!(
+            timeline.events().last(),
+            Some(SseqTimelineEvent::TrackEnd { tick: 2, track: 0 })
         ));
     }
 
