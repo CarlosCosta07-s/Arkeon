@@ -47,7 +47,12 @@ pub enum PlatinumIrqStackError {
     /// O deslocamento precisa ser alinhado a quatro bytes.
     WarningOffsetUnaligned(u32),
     /// O deslocamento precisa ficar dentro da pilha IRQ de Platinum.
-    WarningOffsetOutOfRange { offset: u32, stack_size: u32 },
+    WarningOffsetOutOfRange {
+        /// Deslocamento solicitado em bytes a partir do topo da pilha IRQ.
+        offset: u32,
+        /// Tamanho total da pilha IRQ de Platinum em bytes.
+        stack_size: u32,
+    },
 }
 
 impl Display for PlatinumIrqStackError {
