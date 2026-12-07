@@ -897,8 +897,8 @@ mod tests {
 
         // E, H and I also feed the 2D extended-palette spaces.
         assert!(memory.write_control_bytes(4, &[0x84]));
-        assert!(memory.write_control_bytes(7, &[0x82])); // H: sub BG palette.
-        assert!(memory.write_control_bytes(8, &[0x83])); // I: sub OBJ palette.
+        assert!(memory.write_control_bytes(8, &[0x82])); // H: sub BG palette.
+        assert!(memory.write_control_bytes(9, &[0x83])); // I: sub OBJ palette.
         assert!(memory.write_view(
             DsVramView::MainBgExtendedPalette,
             0,
@@ -917,6 +917,24 @@ mod tests {
         assert_eq!(memory.bank_bytes(4).unwrap()[0], 0xD8);
         assert_eq!(memory.bank_bytes(7).unwrap()[0], 0xE9);
         assert_eq!(memory.bank_bytes(8).unwrap()[0], 0xFA);
+
+        // F and G can also provide the main BG extended-palette halves.
+        assert!(memory.write_control_bytes(4, &[0]));
+        assert!(memory.write_control_bytes(5, &[0x84]));
+        assert!(memory.write_control_bytes(6, &[0x8C]));
+        assert!(memory.write_view(DsVramView::MainBgExtendedPalette, 0, &[0x1B]));
+        assert!(memory.write_view(
+            DsVramView::MainBgExtendedPalette,
+            0x4000,
+            &[0x2C],
+        ));
+        assert_eq!(memory.bank_bytes(5).unwrap()[0], 0x1B);
+        assert_eq!(memory.bank_bytes(6).unwrap()[0], 0x2C);
+
+        // F mode 5 supplies the main OBJ extended-palette window.
+        assert!(memory.write_control_bytes(5, &[0x85]));
+        assert!(memory.write_view(DsVramView::MainObjExtendedPalette, 0, &[0x3D]));
+        assert_eq!(memory.bank_bytes(5).unwrap()[0], 0x3D);
     }
 
     #[test]
