@@ -27,13 +27,13 @@ Esta matriz é uma especificação de compatibilidade e trabalho. Ela não afirm
 |---|---|---|---|
 | Boot nativo | NitroMain real, scheduler e serviços DS | Parcial; existem bootstrap, OS/IRQ, heaps e unidades Platinum isoladas, mas não há boot jogável comprovado | Fechar ABI e dependências do caminho inicial; integrar o loop original de Platinum e comprovar título/NEW GAME |
 | Frame/VBlank | Ordem step, VBlank/commit, render e tick DS | Núcleo headless e idle pump existem; fonte física de VBlank ainda falta | Conectar espera/pacer de plataforma e o commit do renderer sem duplicar o loop do jogo |
-| Janela e apresentação | Janela SDL, dual-screen, fullscreen e layouts | Layout/viewport e composição RGBA existem; sem janela/presenter conectado | Backend multiplataforma e upload dos dois buffers |
-| Modo duas telas | Empilhado/lado a lado, escala inteira, troca de telas | Modelo de layout existe | Conectar preferências, viewport, resize e stylus ao presenter |
+| Janela e apresentação | Janela SDL, dual-screen, fullscreen e layouts | Canvas dual-screen RGBA8 com orientação, intervalo, troca e modo de tela única; sem janela/presenter conectado | Backend multiplataforma, resize/fullscreen e upload dos buffers |
+| Modo duas telas | Empilhado/lado a lado, escala inteira, troca de telas | Layout do engine e compositor de canvas empilhado/lado a lado com intervalo e troca existem | Conectar preferências, escala, viewport, resize e stylus ao presenter |
 | Modo uma tela | Interface unificada com navegação por cena | Há matemática de layout e modo Remaster, mas não há inventário de cenas Platinum nem UI executável | Criar modo de uma tela com tela primária configurável e fallback dual; mapear cenas Platinum antes de redesenhar |
 | Remaster/widescreen | Canvas unificado, camadas, receitas por cena e batalhas remasterizadas | Modelo de layout existe; receitas Platinum não existem | Inventariar telas/cenas Platinum, preservar informação e interação e validar cada receita contra a composição DS |
 | Temas de interface | Kosmos, Plasma e Harmonia | Há enum de tema próprio, sem renderizador de UI integrado | Definir identidade visual original do Arkeon e aplicar tema a menus de host e telas redesenhadas |
 | Escala e acessibilidade | Escala consistente, teclado virtual, navegação por controle/toque | Preferências e teclado virtual existem; UI host ausente | Conectar escala/DPI, foco, leitor de navegação e teclado virtual à UI |
-| Entrada | Teclado, gamepad, mouse, toque, prioridade e hot-plug | Roteador e mapper lógico existem; backend físico ainda ausente | Implementar captura de eventos, foco/perda de foco, conexão/desconexão e liberação segura de teclas |
+| Entrada | Teclado, gamepad, mouse, toque, prioridade e hot-plug | Roteador, mapper e event pump normalizado com hot-plug/foco existem; coleta nativa de eventos ainda ausente | Implementar adaptadores Windows/Linux/Android e conectar eventos multitoque reais |
 | Controles virtuais | D-pad, botões, multitouch e taps curtos | Mapeador multitoque existe; overlay visual e eventos Android reais faltam | Desenhar overlay configurável, zonas seguras e enviar eventos de toque do sistema |
 | Remapeamento | Teclas e gamepads configuráveis | Modelo de bindings e validação existem | Tela de remapeamento, detecção de conflitos, persistência e nomes de botões por dispositivo |
 | Avanço rápido | Hold/toggle, 2x/4x/sem limite, hotkeys | Controlador e preferências existem | Conectar hotkeys e pacing real, respeitando limites de áudio, VBlank e estados sensíveis |
@@ -106,3 +106,13 @@ Cada função deve registrar:
 - limitações conhecidas e fallback seguro.
 
 A revisão Eidos usada como referência principal desta matriz é `19ba700de30ceeedaa20c7fbd4c0a69a1839c8b4`. Atualizar a revisão e reavaliar a matriz quando o HEAD do projeto de referência avançar de forma relevante.
+
+
+## Atualização de implementação — 07/12/2026
+
+Desde a primeira versão desta matriz, foram adicionados:
+- `arkeon-renderer::present`: montagem de framebuffers Top/Bottom em canvas RGBA8, dual empilhado/lado a lado, gap, troca e modo de tela única.
+- `arkeon-engine::platform_events`: event pump normalizado para teclado, gamepad, ponteiro, hot-plug, foco perdido e suspensão, com snapshots conectáveis ao mapper e ao InputRouter.
+- Teste de integração do caminho evento normalizado → mapper → InputRouter → estado de entrada DS.
+
+Ainda não há janela host, coleta real de eventos do sistema, upload GPU, interface Android de controles virtuais ou áudio host. A implementação atual é a fronteira lógica e o compositor de buffer, não um presenter executável.
