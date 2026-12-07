@@ -5,7 +5,7 @@
 //! bancos físicos aparecem em cada janela. As páginas não mapeadas leem zero
 //! e descartam escritas, como o comportamento observado no Eidos.
 
-use crate::vram_control::{VramControlRegisters, VRAM_CONTROL_REGISTER_BYTES};
+use crate::vram_control::VramControlRegisters;
 
 /// Primeiro endereço da janela VRAM acessível por CPU.
 pub const VRAM_CPU_ADDRESS_BASE: u32 = 0x0600_0000;
@@ -205,9 +205,11 @@ impl DsVramMemory {
         match bank {
             0 | 1 => match mode {
                 1 => self.map_cpu(MAIN_BG_BASE + (0x20000 * offset) as u32, physical, size),
-                2 => {
-                    self.map_cpu(MAIN_OBJ_BASE + (0x20000 * (offset & 1)) as u32, physical, size)
-                }
+                2 => self.map_cpu(
+                    MAIN_OBJ_BASE + (0x20000 * (offset & 1)) as u32,
+                    physical,
+                    size,
+                ),
                 _ => {}
             },
             2 | 3 => match mode {
@@ -370,7 +372,7 @@ mod tests {
         assert_eq!(mirrored, [0x4C]);
 
         assert!(memory.write_control_bytes(0, &[0x80]));
-        assert!(memory.read_guest(VRAM_CPU_ADDRESS_BASE + 0x06800000 - VRAM_CPU_ADDRESS_BASE, &mut mirrored));
+        assert!(memory.read_guest(0x0680_0000, &mut mirrored));
         assert_eq!(mirrored, [0x4C]);
     }
 
