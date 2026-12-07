@@ -7,6 +7,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
 
+use crate::guest_memory::{
+    GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemoryRegionId, GuestMemorySession,
+};
 use arkeon_cartridge::{
     NitroFs, NitroFsError, PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsDtcMemoryLayoutError,
     PlatinumSdkTsMainArenaLayout,
@@ -18,10 +21,6 @@ use arkeon_ds_services::os_arena_ffi::{
 use arkeon_ds_services::{
     PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT, PlatinumArm9MainArenaBounds, PlatinumArm9MemoryError,
 };
-use crate::guest_memory::{
-    GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemoryRegionId, GuestMemorySession,
-};
-
 /// Falhas ao preparar o backing host da Main Arena de Platinum.
 #[derive(Debug)]
 pub enum PlatinumMainArenaPreparationError {
@@ -73,7 +72,10 @@ impl Display for PlatinumMainArenaPreparationError {
                 "backing DTCM possui {actual} bytes; esperado {expected}"
             ),
             Self::GuestMemory(error) => write!(formatter, "memória guest Platinum: {error}"),
-            Self::GuestMemoryRollback { write_error, rollback_error } => write!(
+            Self::GuestMemoryRollback {
+                write_error,
+                rollback_error,
+            } => write!(
                 formatter,
                 "falha ao preencher DTCM ({write_error}) e ao reverter o mapeamento ({rollback_error})"
             ),
@@ -175,10 +177,12 @@ impl PlatinumMainArenaPreparation {
     ) -> Result<GuestMemoryRegionId, PlatinumMainArenaPreparationError> {
         let expected_size = arkeon_cartridge::PLATINUM_SDK_TS_DTCM_SIZE as usize;
         if self.dtcm_backing.len() != expected_size {
-            return Err(PlatinumMainArenaPreparationError::InvalidDtcMemoryBackingLength {
-                expected: expected_size,
-                actual: self.dtcm_backing.len(),
-            });
+            return Err(
+                PlatinumMainArenaPreparationError::InvalidDtcMemoryBackingLength {
+                    expected: expected_size,
+                    actual: self.dtcm_backing.len(),
+                },
+            );
         }
 
         let address = GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_DTCM_BASE);
@@ -188,10 +192,12 @@ impl PlatinumMainArenaPreparation {
         {
             return match session.release_region(GuestMemoryDomain::Arm9, region_id) {
                 Ok(_backing) => Err(PlatinumMainArenaPreparationError::GuestMemory(write_error)),
-                Err(rollback_error) => Err(PlatinumMainArenaPreparationError::GuestMemoryRollback {
-                    write_error,
-                    rollback_error,
-                }),
+                Err(rollback_error) => {
+                    Err(PlatinumMainArenaPreparationError::GuestMemoryRollback {
+                        write_error,
+                        rollback_error,
+                    })
+                }
             };
         }
         Ok(region_id)

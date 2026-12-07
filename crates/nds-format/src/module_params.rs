@@ -1015,23 +1015,38 @@ impl PlatinumSdkTsDtcMemoryLayout {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlatinumSdkTsDtcMemoryBackingError {
     /// The DTCM backing could not reserve its fixed storage.
-    AllocationFailed { size: usize },
+    AllocationFailed {
+        /// Requested DTCM backing size in bytes.
+        size: usize,
+    },
     /// A copy section's DS address range overflowed.
-    SectionAddressOverflow { section_index: usize },
+    SectionAddressOverflow {
+        /// Index in the Nitro ARM9 copy/autoload table.
+        section_index: usize,
+    },
     /// Two autoload sections overlap inside DTCM.
     OverlappingSections {
+        /// First overlapping copy-table section.
         first_section: usize,
+        /// Second overlapping copy-table section.
         second_section: usize,
     },
     /// A DTCM section references bytes outside the expanded ARM9 image.
     SectionPayloadOutOfBounds {
+        /// Index in the Nitro ARM9 copy/autoload table.
         section_index: usize,
+        /// Offset of the payload in the expanded ARM9 image.
         offset: usize,
+        /// Number of bytes required from the expanded image.
         size: usize,
+        /// Total expanded ARM9 image length.
         image_length: usize,
     },
     /// An initialized DTCM section overlaps the module's static BSS range.
-    StaticBssOverlapsSection { section_index: usize },
+    StaticBssOverlapsSection {
+        /// Index in the Nitro ARM9 copy/autoload table.
+        section_index: usize,
+    },
 }
 
 impl Display for PlatinumSdkTsDtcMemoryBackingError {
