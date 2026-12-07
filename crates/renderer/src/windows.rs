@@ -115,17 +115,10 @@ impl RectWindow {
         if !self.enabled || x < 0 || y < 0 {
             return false;
         }
-        let mut right = self.x2;
-        let mut bottom = self.y2;
-        if right > width || right < self.x1 {
-            right = width;
-        }
-        if bottom > height || bottom < self.y1 {
-            bottom = height;
-        }
         let x = x as u32;
         let y = y as u32;
-        x >= self.x1 && x < right && y >= self.y1 && y < bottom
+        axis_contains(x, self.x1, self.x2, width)
+            && axis_contains(y, self.y1, self.y2, height)
     }
 }
 
@@ -269,6 +262,17 @@ impl<'a> WindowSystem<'a> {
     }
 }
 
+
+fn axis_contains(position: u32, start: u32, end: u32, limit: u32) -> bool {
+    let start = start.min(limit);
+    let end = end.min(limit);
+    if start <= end {
+        position >= start && position < end
+    } else {
+        position >= start || position < end
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,4 +391,25 @@ mod tests {
             }
         );
     }
+
+    #[test]
+    fn window_edges_wrap_across_the_screen_origin() {
+        let window = RectWindow::new(6, 2, 5, 1, WINDOW_BG1);
+        let windows = WindowSystem::new(
+            8,
+            8,
+            window,
+            RectWindow::disabled(),
+            None,
+            WINDOW_BG0,
+        )
+        .unwrap();
+
+        assert_eq!(windows.mask_at(7, 7).layers, WINDOW_BG1);
+        assert_eq!(windows.mask_at(0, 0).layers, WINDOW_BG1);
+        assert_eq!(windows.mask_at(3, 3).layers, WINDOW_BG0);
+        assert_eq!(windows.mask_at(6, 4).layers, WINDOW_BG0);
+    }
+
+
 }
