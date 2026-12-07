@@ -218,9 +218,17 @@ impl PlatformEventPump {
         let active_gamepad = self
             .gamepad_activity
             .iter()
-            .max_by_key(|(device_id, timestamp)| (**timestamp, **device_id))
-            .and_then(|(device_id, _)| self.gamepads.get(device_id))
-            .copied();
+            .filter_map(|(device_id, timestamp)| {
+                let gamepad = self.gamepads.get(device_id)?;
+                let active = gamepad.buttons != 0
+                    || gamepad
+                        .axes
+                        .iter()
+                        .any(|axis| axis.unsigned_abs() > GAMEPAD_AXIS_THRESHOLD as u16);
+                active.then_some((*timestamp, *device_id, *gamepad))
+            })
+            .max_by_key(|(timestamp, device_id, _)| (*timestamp, *device_id))
+            .map(|(_, _, gamepad)| gamepad);
         let pointer = self.pointer_position.map(|(x, y)| WindowPointer {
             x,
             y,
@@ -313,6 +321,20 @@ mod tests {
         assert_eq!(
             pump.snapshot().gamepad.unwrap().buttons,
             1 << gamepad_button::EAST
+        );
+        pump.process_event(
+            PlatformEvent::GamepadButton {
+                device_id: 1,
+                button: gamepad_button::EAST as u8,
+                pressed: false,
+            },
+            35,
+        )
+        .unwrap();
+        assert_eq!(
+            pump.snapshot().gamepad.unwrap().buttons,
+            1 << gamepad_button::SOUTH,
+            "ao liberar o pad mais recente, outro pad ainda pressionado assume"
         );
         pump.process_event(PlatformEvent::GamepadDisconnected { device_id: 1 }, 40)
             .unwrap();
