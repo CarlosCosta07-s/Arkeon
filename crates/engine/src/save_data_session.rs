@@ -11,8 +11,10 @@ use std::path::{Path, PathBuf};
 
 use arkeon_pokeplatinum::save_data_file::load_save_image;
 use arkeon_pokeplatinum::{
-    ReconstructedSaveData, SaveDataFileError, SaveDataLoadResult, UpstreamSaveDataPageMapError,
-    build_upstream_save_data_page_map, stage_full_save_recovery_image, stage_save_data_block_image,
+    ReconstructedSaveData, SaveDataFileError, SaveDataLoadResult, SaveExtraLoadResult,
+    UpstreamExtraSaveLoadError, UpstreamSaveDataPageMapError, build_upstream_save_data_page_map,
+    load_upstream_extra_save_image, stage_full_save_recovery_image, stage_save_data_block_image,
+    stage_upstream_extra_save_image,
 };
 
 use crate::save_file_store::{SaveFileStore, SaveFileStoreError};
@@ -33,6 +35,15 @@ pub enum SaveDataFileSessionError {
     SaveData(SaveDataFileError),
     /// A imagem candidata não contém um par Normal/Boxes coerente e válido.
     CandidateNotHealthy(SaveDataLoadResult),
+    /// Falha ao ler ou preparar uma entrada da gExtraSaveTable.
+    ExtraSave(UpstreamExtraSaveLoadError),
+    /// A entrada extra não possui uma cópia íntegra para atualização.
+    ExtraSaveNotHealthy(SaveExtraLoadResult),
+    /// A imagem candidata não contém o payload extra esperado.
+    ExtraSaveCandidateMismatch {
+        /// ID da entrada extra validada.
+        extra_save_id: u16,
+    },
     /// O arquivo mudou desde que a sessão foi aberta.
     SourceSnapshotMismatch,
 }
@@ -50,6 +61,15 @@ impl Display for SaveDataFileSessionError {
                 formatter,
                 "imagem candidata recusada: resultado de SaveData é {result:?}, não Ok"
             ),
+            Self::ExtraSave(error) => write!(formatter, "falha na entrada extra de save: {error}"),
+            Self::ExtraSaveNotHealthy(result) => write!(
+                formatter,
+                "entrada extra recusada: resultado é {result:?}, não Ok"
+            ),
+            Self::ExtraSaveCandidateMismatch { extra_save_id } => write!(
+                formatter,
+                "entrada extra {extra_save_id} não corresponde ao payload preparado"
+            ),
             Self::SourceSnapshotMismatch => {
                 formatter.write_str("o arquivo de save mudou desde a abertura da sessão")
             }
@@ -63,9 +83,12 @@ impl Error for SaveDataFileSessionError {
             Self::Storage(error) => Some(error),
             Self::PageMap(error) => Some(error),
             Self::SaveData(error) => Some(error),
-            Self::MissingSaveFile | Self::CandidateNotHealthy(_) | Self::SourceSnapshotMismatch => {
-                None
-            }
+            Self::ExtraSave(error) => Some(error),
+            Self::MissingSaveFile
+            | Self::CandidateNotHealthy(_)
+            | Self::ExtraSaveNotHealthy(_)
+            | Self::ExtraSaveCandidateMismatch { .. }
+            | Self::SourceSnapshotMismatch => None
         }
     }
 }
@@ -194,6 +217,74 @@ impl SaveDataFileSession {
         self.persist_validated_image(staged.image)
     }
 
+    /// Persiste a entrada não espelhada Hall of Fame (ID 0) de gExtraSaveTable.
+    ///
+    /// A cópia selecionada e o contador vêm do footer validado original. O
+    /// staging usa a sizeFunc e o setor medidos da tabela Platinum, atualiza
+    /// as cópias primária/backup e incrementa o contador com wrap u32. A imagem
+    /// candidata é relida pela rotina original antes de ser substituída
+    /// atomicamente. Os IDs 1..=5 usam SaveDataExtra_Mirror e são recusados por
+    /// este caminho até que sua atualização de chaves e MiscSaveBlock seja
+    /// coordenada na mesma transação.
+    pub fn persist_hall_of_fame_save(
+        &mut self,
+        payload: &[u8],
+    ) -> Result<(), SaveDataFileSessionError> {
+        const HALL_OF_FAME_EXTRA_SAVE_ID: u16 = 0;
+
+        let current_image = self
+            .store
+            .read(DEFAULT_MAX_SAVE_FILE_BYTES)
+            .map_err(SaveDataFileSessionError::Storage)?
+            .ok_or(SaveDataFileSessionError::MissingSaveFile)?;
+        if current_image != self.raw_image {
+            return Err(SaveDataFileSessionError::SourceSnapshotMismatch);
+        }
+
+        let current = load_upstream_extra_save_image(&self.raw_image, HALL_OF_FAME_EXTRA_SAVE_ID)
+            .map_err(SaveDataFileSessionError::ExtraSave)?;
+        if current.report.result != SaveExtraLoadResult::Ok {
+            return Err(SaveDataFileSessionError::ExtraSaveNotHealthy(
+                current.report.result,
+            ));
+        }
+        let (Some(active_copy), Some(footer)) =
+            (current.report.selected_copy, current.report.footer)
+        else {
+            return Err(SaveDataFileSessionError::ExtraSaveNotHealthy(
+                SaveExtraLoadResult::Corrupt,
+            ));
+        };
+
+        let staged = stage_upstream_extra_save_image(
+            &self.raw_image,
+            HALL_OF_FAME_EXTRA_SAVE_ID,
+            payload,
+            footer.save_counter,
+            active_copy,
+        )
+        .map_err(SaveDataFileSessionError::ExtraSave)?;
+
+        let expected_counter = footer.save_counter.wrapping_add(1);
+        let candidate = load_upstream_extra_save_image(
+            &staged.image,
+            HALL_OF_FAME_EXTRA_SAVE_ID,
+        )
+        .map_err(SaveDataFileSessionError::ExtraSave)?;
+        if candidate.report.result != SaveExtraLoadResult::Ok
+            || candidate.payload.as_deref() != Some(payload)
+            || candidate.report.footer.map(|value| value.save_counter)
+                != Some(expected_counter)
+            || candidate.report.diagnostics.iter().any(|copy| copy.footer.is_none())
+        {
+            return Err(SaveDataFileSessionError::ExtraSaveCandidateMismatch {
+                extra_save_id: HALL_OF_FAME_EXTRA_SAVE_ID,
+            });
+        }
+
+        self.persist_validated_image(staged.image)
+    }
+
     /// Valida e persiste uma imagem completa preparada por uma camada de staging.
     ///
     /// A imagem é decodificada novamente e só é gravada quando os blocos
@@ -231,8 +322,9 @@ fn decode_save_image(raw_image: &[u8]) -> Result<ReconstructedSaveData, SaveData
 mod tests {
     use super::{SaveDataFileSession, SaveDataFileSessionError};
     use arkeon_pokeplatinum::{
-        PlayerSaveView, SaveDataLoadResult, build_upstream_save_data_page_map, crc16_ccitt,
-        save_data_layout,
+        PlayerSaveView, SaveCheckFooter, SaveDataLoadResult, SaveExtraLoadResult,
+        build_upstream_save_data_page_map, crc16_ccitt, load_upstream_extra_save_image,
+        save_data_layout, upstream_extra_save_table_entries,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -366,6 +458,36 @@ mod tests {
         }
 
         image
+    }
+
+    fn install_hall_of_fame_extra_save(
+        image: &mut Vec<u8>,
+        payload: &[u8],
+        save_counter: u32,
+    ) {
+        const HALL_OF_FAME_EXTRA_SAVE_ID: u16 = 0;
+        let entry = upstream_extra_save_table_entries()
+            .expect("medir gExtraSaveTable original")
+            .into_iter()
+            .find(|entry| entry.data_id == HALL_OF_FAME_EXTRA_SAVE_ID)
+            .expect("entrada Hall of Fame original");
+        assert_eq!(payload.len(), entry.raw_size as usize);
+
+        let sealed = SaveCheckFooter::seal(payload, save_counter, entry.data_id)
+            .expect("selar fixture extra com o footer original");
+        let layout = save_data_layout();
+        for region_start in [
+            layout.constants.primary_sector_start,
+            layout.constants.backup_sector_start,
+        ] {
+            let sector = region_start + entry.sector_offset as usize;
+            let start = sector * layout.constants.sector_size;
+            let end = start + sealed.len();
+            if image.len() < end {
+                image.resize(end, 0);
+            }
+            image[start..end].copy_from_slice(&sealed);
+        }
     }
 
     fn coins_from_session(session: &SaveDataFileSession) -> u16 {
@@ -528,6 +650,57 @@ mod tests {
             fs::read(&path).expect("arquivo atualizado"),
             session.raw_image()
         );
+    }
+
+    #[test]
+    fn persists_hall_of_fame_extra_save_using_original_table_metadata() {
+        const HALL_OF_FAME_EXTRA_SAVE_ID: u16 = 0;
+        const INITIAL_COUNTER: u32 = 41;
+
+        let entry = upstream_extra_save_table_entries()
+            .expect("medir gExtraSaveTable original")
+            .into_iter()
+            .find(|entry| entry.data_id == HALL_OF_FAME_EXTRA_SAVE_ID)
+            .expect("entrada Hall of Fame original");
+        let original_payload = vec![0x31; entry.raw_size as usize];
+        let replacement_payload = vec![0xA6; entry.raw_size as usize];
+
+        let directory = TestDirectory::new();
+        let path = directory.file();
+        let mut image = synthetic_save_image(777);
+        install_hall_of_fame_extra_save(&mut image, &original_payload, INITIAL_COUNTER);
+        fs::write(&path, &image).expect("gravar imagem sintética completa");
+
+        let mut session = SaveDataFileSession::open(&path).expect("abrir sessão SaveData");
+        let before = load_upstream_extra_save_image(
+            session.raw_image(),
+            HALL_OF_FAME_EXTRA_SAVE_ID,
+        )
+        .expect("ler entrada extra inicial");
+        assert_eq!(before.report.result, SaveExtraLoadResult::Ok);
+        assert_eq!(before.payload.as_deref(), Some(original_payload.as_slice()));
+
+        session
+            .persist_hall_of_fame_save(&replacement_payload)
+            .expect("persistir Hall of Fame com staging original");
+
+        let after = load_upstream_extra_save_image(
+            session.raw_image(),
+            HALL_OF_FAME_EXTRA_SAVE_ID,
+        )
+        .expect("relêr entrada extra persistida");
+        assert_eq!(after.report.result, SaveExtraLoadResult::Ok);
+        assert_eq!(after.payload.as_deref(), Some(replacement_payload.as_slice()));
+        assert_eq!(
+            after.report.footer.map(|footer| footer.save_counter),
+            Some(INITIAL_COUNTER.wrapping_add(1))
+        );
+        assert!(
+            after.report.diagnostics.iter().all(|copy| copy.footer.is_some()),
+            "as cópias primária e backup devem permanecer válidas"
+        );
+        assert_eq!(coins_from_session(&session), 777);
+        assert_same_file(&path, session.raw_image());
     }
 
     #[test]
