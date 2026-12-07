@@ -3430,11 +3430,7 @@ mod tests {
     fn session_pointer_resolution_uses_aligned_ram_and_refuses_specialized_devices() {
         let mut session = GuestMemorySession::new(4096, 1024);
         session
-            .allocate_region(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(0x0200_8000),
-                64,
-            )
+            .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_8000), 64)
             .expect("alocar RAM guest");
 
         let pointer = session
