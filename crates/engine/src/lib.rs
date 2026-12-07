@@ -653,7 +653,8 @@ impl GameRuntime {
     /// Número acumulado de notificações automáticas do Touch Panel não enfileiradas.
     #[must_use]
     pub fn pxi_touch_panel_notification_drop_count(&self) -> u64 {
-        self.pxi_touch_panel_notification_drops.load(Ordering::Acquire)
+        self.pxi_touch_panel_notification_drops
+            .load(Ordering::Acquire)
     }
 
     /// Toma pedidos IF depois do retorno de OS_Halt e executa os handlers.
