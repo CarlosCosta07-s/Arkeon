@@ -177,6 +177,139 @@ impl G3dMatrix4 {
     }
 }
 
+/// Vértice em coordenadas homogêneas de clip, antes da divisão por W.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct G3dClipVertex {
+    /// Posição XYZW no formato fx32.
+    pub position: [i32; 4],
+    /// Cor RGBA8 interpolada pelo pipeline.
+    pub color: [u8; 4],
+}
+
+impl G3dClipVertex {
+    /// Cria um vértice homogêneo.
+    #[must_use]
+    pub const fn new(position: [i32; 4], color: [u8; 4]) -> Self {
+        Self { position, color }
+    }
+}
+
+/// Recorta um triângulo contra os seis planos do volume homogêneo DS.
+///
+/// O volume válido é -W <= X,Y,Z <= W. O resultado contém de zero a nove
+/// vértices, em ordem de contorno; o chamador triangula o polígono como um fan
+/// antes de chamar G3dMatrix4::project. Posições e cores são interpoladas nas
+/// interseções. W zero pode permanecer somente no vértice degenerado da origem
+/// e será recusado pela projeção.
+///
+/// # Errors
+///
+/// Retorna AllocationFailed se não conseguir reservar o armazenamento de
+/// trabalho.
+pub fn clip_triangle_homogeneous(
+    triangle: [G3dClipVertex; 3],
+) -> Result<Vec<G3dClipVertex>, G3dError> {
+    let mut input = Vec::new();
+    input
+        .try_reserve(3)
+        .map_err(|_| G3dError::AllocationFailed)?;
+    input.extend(triangle);
+
+    for plane in 0..6 {
+        if input.is_empty() {
+            break;
+        }
+
+        let mut output = Vec::new();
+        output
+            .try_reserve(input.len() + 1)
+            .map_err(|_| G3dError::AllocationFailed)?;
+
+        let mut previous = *input.last().expect("polígono não vazio");
+        let mut previous_distance = clip_plane_distance(previous.position, plane);
+        let mut previous_inside = previous_distance >= 0;
+
+        for current in input.iter().copied() {
+            let current_distance = clip_plane_distance(current.position, plane);
+            let current_inside = current_distance >= 0;
+
+            match (previous_inside, current_inside) {
+                (true, true) => output.push(current),
+                (true, false) => {
+                    output.push(interpolate_clip_vertex(
+                        previous,
+                        current,
+                        previous_distance,
+                        current_distance,
+                    )?);
+                }
+                (false, true) => {
+                    output.push(interpolate_clip_vertex(
+                        previous,
+                        current,
+                        previous_distance,
+                        current_distance,
+                    )?);
+                    output.push(current);
+                }
+                (false, false) => {}
+            }
+
+            previous = current;
+            previous_distance = current_distance;
+            previous_inside = current_inside;
+        }
+
+        input = output;
+    }
+
+    Ok(input)
+}
+
+fn clip_plane_distance(position: [i32; 4], plane: usize) -> i128 {
+    let x = i128::from(position[0]);
+    let y = i128::from(position[1]);
+    let z = i128::from(position[2]);
+    let w = i128::from(position[3]);
+    match plane {
+        0 => x + w,
+        1 => w - x,
+        2 => y + w,
+        3 => w - y,
+        4 => z + w,
+        _ => w - z,
+    }
+}
+
+fn interpolate_clip_vertex(
+    start: G3dClipVertex,
+    end: G3dClipVertex,
+    start_distance: i128,
+    end_distance: i128,
+) -> Result<G3dClipVertex, G3dError> {
+    let denominator = start_distance - end_distance;
+    if denominator == 0 {
+        return Err(G3dError::MatrixOverflow);
+    }
+
+    let mut position = [0; 4];
+    let mut color = [0; 4];
+    for (index, output) in position.iter_mut().enumerate() {
+        let start_value = i128::from(start.position[index]);
+        let delta = i128::from(end.position[index]) - start_value;
+        let value = start_value + delta * start_distance / denominator;
+        *output = i32::try_from(value).map_err(|_| G3dError::MatrixOverflow)?;
+    }
+    for (index, output) in color.iter_mut().enumerate() {
+        let start_value = i128::from(start.color[index]);
+        let delta = i128::from(end.color[index]) - start_value;
+        let value = start_value + delta * start_distance / denominator;
+        *output = u8::try_from(value.clamp(0, 255)).map_err(|_| G3dError::MatrixOverflow)?;
+    }
+
+    Ok(G3dClipVertex { position, color })
+}
+
 /// Vértice projetado, com posição Q4, profundidade e cor RGBA8.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct G3dScreenVertex {
@@ -407,6 +540,48 @@ mod tests {
         let vertex = G3dMatrix4::project([0, 0, 0, FX32_ONE], RED, 256, 192).unwrap();
         assert_eq!((vertex.x_q4, vertex.y_q4), (128 * 16, 96 * 16));
         assert_eq!(vertex.depth, u32::MAX / 2);
+    }
+
+    #[test]
+    fn clips_triangle_crossing_left_plane_and_interpolates_attributes() {
+        let clipped = clip_triangle_homogeneous([
+            G3dClipVertex::new([-2 * FX32_ONE, 0, 0, FX32_ONE], RED),
+            G3dClipVertex::new([0, -FX32_ONE, 0, FX32_ONE], GREEN),
+            G3dClipVertex::new([0, FX32_ONE, 0, FX32_ONE], GREEN),
+        ])
+        .unwrap();
+
+        assert_eq!(clipped.len(), 4);
+        assert!(clipped.iter().all(|vertex| {
+            let [x, y, z, w] = vertex.position;
+            -w <= x && x <= w && -w <= y && y <= w && -w <= z && z <= w
+        }));
+        assert!(clipped.iter().any(|vertex| vertex.position[0] == -FX32_ONE));
+        assert!(clipped.iter().any(|vertex| vertex.color[0] > 0
+            && vertex.color[0] < 255
+            && vertex.color[1] > 0
+            && vertex.color[1] < 255));
+    }
+
+    #[test]
+    fn discards_triangle_fully_outside_a_clip_plane() {
+        let clipped = clip_triangle_homogeneous([
+            G3dClipVertex::new([2 * FX32_ONE, 0, 0, FX32_ONE], RED),
+            G3dClipVertex::new([3 * FX32_ONE, FX32_ONE, 0, FX32_ONE], GREEN),
+            G3dClipVertex::new([4 * FX32_ONE, -FX32_ONE, 0, FX32_ONE], GREEN),
+        ])
+        .unwrap();
+        assert!(clipped.is_empty());
+    }
+
+    #[test]
+    fn keeps_triangle_fully_inside_clip_volume() {
+        let triangle = [
+            G3dClipVertex::new([0, 0, 0, FX32_ONE], RED),
+            G3dClipVertex::new([FX32_ONE / 2, 0, 0, FX32_ONE], GREEN),
+            G3dClipVertex::new([0, FX32_ONE / 2, 0, FX32_ONE], GREEN),
+        ];
+        assert_eq!(clip_triangle_homogeneous(triangle).unwrap(), triangle);
     }
 
     #[test]
