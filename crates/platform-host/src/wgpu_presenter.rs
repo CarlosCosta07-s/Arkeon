@@ -344,7 +344,7 @@ impl WgpuPresenter {
         let expected_size = u64::from(upload.bytes_per_row())
             .checked_mul(u64::from(upload.rows_per_image()))
             .ok_or(WgpuPresenterError::InvalidUploadLayout)?;
-        if upload.bytes_per_row() % 256 != 0
+        if !upload.bytes_per_row().is_multiple_of(256)
             || upload.rows_per_image() != self.canvas_height
             || u64::try_from(upload.bytes().len()).ok() != Some(expected_size)
         {
