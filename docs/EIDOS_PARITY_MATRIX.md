@@ -114,7 +114,7 @@ A revisão Eidos usada como referência principal desta matriz é `0c81629e7cc72
 
 Desde a primeira versão desta matriz, foram adicionados:
 - `arkeon-renderer::present`: montagem de framebuffers Top/Bottom em canvas RGBA8, dual empilhado/lado a lado, gap, troca e modo de tela única.
-- `arkeon-renderer::upload`: `GpuUploadFrame` prepara canvas RGBA8 com `bytes_per_row` alinhado a 256 bytes, padding zerado e validação do tamanho de origem para o futuro caminho `copy_buffer_to_texture`.
+- `arkeon-renderer::upload`: `GpuUploadFrame` prepara canvas RGBA8 com `bytes_per_row` alinhado a 256 bytes, padding zerado e validação do tamanho de origem para o futuro caminho `copy_buffer_to_texture`; `update_from_presented_frame` reutiliza a alocação quando o layout não muda.
 - `arkeon-engine::surface_lifecycle`: estados idempotentes de `resumed`, `suspended`, resize, minimização e recuperação de superfície perdida; ainda é contrato lógico, não cria uma superfície gráfica real.
 - `compose_presented_frame_into`: atualização de canvas reutilizável entre frames, preservando a alocação quando o tamanho não muda e limpando o intervalo entre telas.
 - `arkeon-engine::platform_events`: event pump normalizado para teclado, gamepad, ponteiro, hot-plug, foco perdido e suspensão, com snapshots conectáveis ao mapper e ao InputRouter.
