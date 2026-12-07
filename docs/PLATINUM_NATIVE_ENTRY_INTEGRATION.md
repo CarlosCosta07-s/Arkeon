@@ -44,3 +44,35 @@ A inclusão é deliberadamente de inventário/preflight. Não significa que esta
 - Executar `NitroMain` em sessão persistente, com VBlank real da simulação e apresentação de quadros derivados do estado original.
 
 ROM, firmware, saves e dados extraídos permanecem fora de Git, CI, artefatos e releases.
+
+## Inventário de chamadas diretas nas unidades
+
+O inventário abaixo foi extraído dos corpos completos de `src/system.c` e `src/main.c` da revisão fixada. Ele registra chamadas diretas observadas, não declara que todas já estejam no caminho mínimo do primeiro frame nem que suas implementações estejam ligadas ao Arkeon.
+
+### `system.c`
+
+- **Boot OS/GX:** `OS_Init`, `FX_Init`, `GX_SetPower`, `GX_Init`, `OS_InitTick`.
+- **Arenas/heaps/task managers:** `OS_GetLowEntropyData`, `MATH_CalcMD5`, `Heap_InitSystem`, `OS_AllocFromMainArenaLo`, `SysTaskManager_GetRequiredSize`, `SysTaskManager_Init`, `SysTaskManager_ExecuteTasks`.
+- **IRQ/VBlank/HBlank:** `OS_SetIrqCheckFlag`, `OS_SetIrqFunction`, `OS_GetIrqMask`, `OS_SetIrqMask`, `OS_EnableIrqMask`, `OS_DisableIrqMask`, `OS_EnableIrq`, `OS_DisableIrq`, `GX_HBlankIntr`, `GX_VBlankIntr`, `MI_WaitDma`.
+- **NitroFS e cartão:** `FS_Init`, `FS_GetTableSize`, `FS_LoadTable`, `FS_InitFile`, `FS_OpenFile`, `FS_GetLength`, `FS_ReadFile`, `FS_CloseFile`, `CARD_SetCacheFlushThreshold`.
+- **VRAM e memória:** `GX_SetBankForLCDC`, `GX_DisableBankForLCDC`, `MI_CpuClearFast`, `MI_CpuFillFast`.
+- **Input/touch:** `TP_Init`, `TP_GetUserInfo`, `TP_SetCalibrateParam`, `TP_RequestRawSampling`, `TP_GetLatestRawPointInAuto`, `TP_GetCalibratedPoint`, `PAD_DetectFold`, `PAD_Read`.
+- **Outros serviços do módulo:** funções de leitura de arquivo para heap/buffer, canário de heap e locks de reset/sleep.
+
+### `main.c`
+
+- **Save e áudio:** `SaveData_Init`, `SaveData_GetChatotCry`, `SaveData_GetOptions`, `SaveData_BackupExists`, `SaveData_SaveStateCancel`, `SoundSystem_Init`, `SoundSystem_Tick`, `Timer_Start`.
+- **Aplicações e overlays:** `ApplicationManager_New`, `ApplicationManager_Exec`, `ApplicationManager_Free`, `Overlay_LoadByID`, `Overlay_UnloadByID`, `EnqueueApplication`.
+- **Loop e temporização:** `CommSys_Update`, `SysTaskManager_ExecuteTasks`, `OS_WaitIrq`, `UpdateRTC`, `PlayTime_IncrementTimer`, `BrightnessController_Update`, `ExecScreenFade`.
+- **RTC, RNG e sistema:** `InitRTC`, `GetCurrentDateTime`, `InitRNG`, `MTRNG_SetSeed`, `LCRNG_SetSeed`.
+- **Comunicação, reset e energia:** `CommManager_CheckResetFinished`, `CommManager_GetResetType`, `CommManager_ExitOrReset`, `CommManager_IsConnectedToWifi`, `CARD_TryWaitBackupAsync`, `OS_GetResetParameter`, `OS_ResetSystem`, `PM_GetBackLight`, `PM_SetBackLight`, `PM_GoSleepMode`, `PM_ForceToPowerOff`, `CTRDG_IsPulledOut`, `BeforeSleep`, `AfterSleep`, `PAD_DetectFold`.
+- **Outras dependências do fluxo inicial:** fontes, texto, comunicação, erro de rede, brilho e managers de jogo.
+
+### Como usar este inventário
+
+1. Separar chamadas executadas antes do primeiro VBlank, chamadas do laço normal e chamadas de caminhos condicionais (reset, sleep, Wi-Fi, erro).
+2. Para cada símbolo, identificar a declaração/ABI de Platinum, o serviço correspondente já implementado no Arkeon, a região de memória tocada e as dependências transitivas.
+3. Compilar `system.c` primeiro com a configuração de warnings estritos; não exportar um símbolo C até que a implementação real esteja ligada.
+4. Ligar `NitroMain` somente quando o conjunto mínimo da inicialização, SaveData, input, áudio, aplicações/overlays e espera IRQ estiver coerente na mesma sessão.
+5. Manter uma lista explícita de dependências ainda ausentes; nenhum caminho de execução deve cair em um stub que reporte sucesso sem executar o serviço.
+
