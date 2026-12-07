@@ -5,7 +5,9 @@
 //! de menor número fica acima. Sem nenhum pixel opaco aparece a cor de fundo,
 //! que é a entrada 0 da paleta de BG.
 //!
-//! Não implementado: janelas, mosaico, mistura alfa e brilho.
+//! O compositor oferece caminhos separados para janelas, mosaic rasterizado
+//! e efeitos de cor. O coordenador hardware_2d reúne esses estágios a partir
+//! dos registradores, VRAM, palette RAM e OAM de um frame.
 
 use crate::bg_text::IndexedPixel;
 use crate::obj::ObjPixel;
