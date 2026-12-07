@@ -1,5 +1,6 @@
 //! Verifica do lado C os símbolos NitroSDK do checker da pilha IRQ.
 
+#[cfg(test)]
 #[allow(unsafe_code)]
 mod ffi {
     unsafe extern "C" {
