@@ -430,15 +430,17 @@ A medição de bootstrap agora reconstrói Main Arena e DTCM a partir da mesma e
 - [ ] Ligar a mesma ordem ao runner persistente do jogo e manter a sessão viva para os frames/callbacks.
 - [ ] Executar as etapas seguintes de OS_Init conforme o SDK, sem declarar NitroMain ativo antes da execução real.
 
-### Subetapa 1.17 — Checker ARM9 da pilha IRQ e warning offset (07/12/2026)
+### Subetapa 1.17 — Checker ARM9 da pilha IRQ e ABI Nitro C (07/12/2026)
 
 - [x] Gravar os marcadores superior/inferior originais do NitroSDK na pilha IRQ ARM9 de Platinum.
 - [x] Reproduzir os quatro estados de `OSStackStatus` e a ordem de prioridade de `OS_GetIrqStackStatus`.
 - [x] Implementar marcador de aviso intermediário com configuração isolada por `GuestMemorySession`.
 - [x] Validar offset não zero, alinhamento de quatro bytes, limite estrito inferior a `0x800` e isolamento entre sessões.
-- [x] Integrar a instalação/consulta do checker ao prefixo host depois de `OS_InitIrqTable`.
-- [ ] Exportar os símbolos C originais do checker e ligá-los à sessão ativa.
-- [ ] Usar a sessão persistente do runtime para DTCM, checker e callbacks.
+- [x] Exportar `OS_SetIrqStackChecker`, `OS_SetIrqStackWarningOffset` e `OS_GetIrqStackStatus` com os nomes C do NitroSDK.
+- [x] Vincular a API C à sessão guest por guarda thread-local, com duração limitada ao borrow e sem singleton global de cartucho.
+- [x] Testar uma fixture C chamando os três símbolos exportados e validar os códigos de status Nitro `0/1/2/3`.
+- [x] Fazer o prefixo host chamar o checker pelo binding C após `OS_InitIrqTable`.
+- [ ] Usar a sessão persistente do runtime para DTCM, checker e callbacks de jogo.
 - [ ] Implementar `OS_InitException` e `MI_Init` a partir dos contratos NitroSDK antes de VAlarm/VRAM.
 
-A validação atual cobre o prefixo host na sessão temporária de `--prepare-os-init`; não comprova ainda execução de `OS_Init`, `InitSystem` ou `NitroMain`.
+A validação cobre o prefixo host na sessão temporária de `--prepare-os-init`; não comprova ainda execução completa de `OS_Init`, `InitSystem`, `NitroMain` ou gameplay.
