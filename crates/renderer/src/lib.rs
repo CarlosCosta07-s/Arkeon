@@ -19,3 +19,4 @@ pub mod palette;
 pub mod windows;
 
 pub mod present;
+pub mod upload;
