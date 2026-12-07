@@ -145,11 +145,7 @@ mod tests {
         let mut guest = GuestMemorySession::new(64, 64);
         let domain = GuestMemoryDomain::Arm9;
         guest
-            .write(
-                domain,
-                GuestAddress::new(VRAMCNT_REGISTER_BASE),
-                &[0x81],
-            )
+            .write(domain, GuestAddress::new(VRAMCNT_REGISTER_BASE), &[0x81])
             .expect("mapear banco A para Main BG");
         guest
             .write(
@@ -177,11 +173,7 @@ mod tests {
         tile_map_and_data[..2].copy_from_slice(&1_u16.to_le_bytes());
         tile_map_and_data[32..64].fill(0x11);
         guest
-            .write(
-                domain,
-                GuestAddress::new(0x0600_0000),
-                &tile_map_and_data,
-            )
+            .write(domain, GuestAddress::new(0x0600_0000), &tile_map_and_data)
             .expect("escrever mapa e tile BG");
         guest
     }
