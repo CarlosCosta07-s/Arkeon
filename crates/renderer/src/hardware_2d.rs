@@ -513,7 +513,7 @@ fn validate_display_snapshot(memory: &Hardware2dMemory<'_>) -> Result<(), Hardwa
     Ok(())
 }
 
-fn registers_for_engine(memory: &Hardware2dMemory<'_>, engine: DisplayEngine) -> &[u8] {
+fn registers_for_engine<'a>(memory: &'a Hardware2dMemory<'_>, engine: DisplayEngine) -> &'a [u8] {
     match engine {
         DisplayEngine::Main => memory.main_registers,
         DisplayEngine::Sub => memory.sub_registers,
