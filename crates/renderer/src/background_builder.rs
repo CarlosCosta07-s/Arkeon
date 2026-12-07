@@ -90,9 +90,9 @@ impl From<BgError> for BackgroundBuildError {
 /// Número de screen blocks de 32×32 entradas para o tamanho do BG texto.
 const fn text_screen_map_bytes(size_code: u8) -> usize {
     match size_code & 3 {
-        0 => 1 * 2048,
-        1 | 2 => 2 * 2048,
-        _ => 4 * 2048,
+        0 => 2048,
+        1 | 2 => 4096,
+        _ => 8192,
     }
 }
 
@@ -237,12 +237,12 @@ mod tests {
     #[test]
     fn rejects_non_text_background_kinds() {
         let vram = text_bg_vram();
-        let display = DisplayControl::new(DisplayEngine::Main, 0x0100 | 3);
-        let error = render_text_background(&vram, display, 0, 0, 0, 0, &[0; 256])
-            .expect_err("BG0 em mode 3 é texto? a tabela seleciona texto");
+        let display = DisplayControl::new(DisplayEngine::Main, 0x0800 | 3);
+        let error = render_text_background(&vram, display, 3, 0, 0, 0, &[0; 256])
+            .expect_err("BG3 em mode 3 é extended");
         assert!(matches!(
             error,
-            super::BackgroundBuildError::UnsupportedBackgroundKind(BackgroundKind::Text)
+            super::BackgroundBuildError::UnsupportedBackgroundKind(BackgroundKind::Extended)
         ));
     }
 
@@ -285,13 +285,9 @@ mod tests {
     fn extended_palette_slots_are_read_from_engine_specific_vram() {
         let mut vram = text_bg_vram();
         // BG extended palette bank E: main BG ext palette, slot 0.
-        vram.set_bank_control(VramBank::E, 0xA0);
-        vram.write_slot(
-            crate::vram::VramSlot::MainBgExtendedPalette,
-            2,
-            &0x03E0u16.to_le_bytes(),
-        )
-        .expect("escrever cor na paleta estendida");
+        vram.set_bank_control(VramBank::E, 0x84);
+        vram.bank_bytes_mut(VramBank::E)[0x22..0x24]
+            .copy_from_slice(&0x03E0u16.to_le_bytes());
         let display = DisplayControl::new(DisplayEngine::Main, 0x0100 | (1 << 30));
         let bgcnt = (8 << 2) | (1 << 7);
         let rendered = render_text_background(&vram, display, 0, bgcnt, 0, 0, &[0; 256])
