@@ -40,13 +40,28 @@ pub enum InputRouterError {
     /// A máscara não contém botões DS válidos ou está vazia.
     InvalidButtons(u16),
     /// Coordenadas de toque fora de 256x192.
-    InvalidTouch { x: u16, y: u16 },
+    InvalidTouch {
+        /// Coordenada horizontal inválida.
+        x: u16,
+        /// Coordenada vertical inválida.
+        y: u16,
+    },
     /// O frame de soltura excederia o contador de 64 bits.
     FrameOverflow,
     /// A duração solicitada excede o limite de injeção.
-    InjectionTooLong { requested: u32, maximum: u32 },
+    InjectionTooLong {
+        /// Duração solicitada em frames.
+        requested: u32,
+        /// Duração máxima permitida em frames.
+        maximum: u32,
+    },
     /// O número de frame retrocedeu.
-    FrameWentBackwards { previous: u64, requested: u64 },
+    FrameWentBackwards {
+        /// Último frame publicado.
+        previous: u64,
+        /// Frame solicitado que retrocedeu.
+        requested: u64,
+    },
     /// O contador interno de sequência de eventos esgotou.
     EventSequenceExhausted,
     /// A sessão ainda não instalou um roteador de entrada.
@@ -273,7 +288,7 @@ impl InputRouter {
                     }
                     let buttons =
                         parse_button_names(words[2]).ok_or_else(|| fail("botão inválido"))?;
-                    let hold = parse_optional_hold(&words, 3).map_err(|message| fail(message))?;
+                    let hold = parse_optional_hold(&words, 3).map_err(&fail)?;
                     let release = if hold != 0 {
                         Some(
                             frame
@@ -304,7 +319,7 @@ impl InputRouter {
                     let y = words[3].parse::<u16>().map_err(|_| fail("Y inválido"))?;
                     let point =
                         DsTouchPoint::new(x, y).map_err(|_| fail("toque fora da tela 256x192"))?;
-                    let hold = parse_optional_hold(&words, 4).map_err(|message| fail(message))?;
+                    let hold = parse_optional_hold(&words, 4).map_err(&fail)?;
                     let release = if hold != 0 {
                         Some(
                             frame
@@ -392,9 +407,9 @@ impl InputRouter {
                 maximum: self.maximum_injection_frames,
             });
         }
-        for bit in 0..GAME_BUTTON_COUNT {
-            if buttons & (1 << bit) != 0 {
-                self.injected_frames[bit] = self.injected_frames[bit].max(frames);
+        for (bit, remaining) in self.injected_frames.iter_mut().enumerate() {
+            if bit < GAME_BUTTON_COUNT && buttons & (1 << bit) != 0 {
+                *remaining = (*remaining).max(frames);
             }
         }
         Ok(())
