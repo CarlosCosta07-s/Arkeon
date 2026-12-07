@@ -228,6 +228,10 @@ pub struct SdatTimelineNote<'a> {
     pub pan: i16,
     /// Transposição atual em semitons.
     pub transpose: i16,
+    /// Pitch bend atual da trilha.
+    pub pitch_bend: i16,
+    /// Alcance de pitch bend atual da trilha.
+    pub bend_range: i16,
     /// Prioridade de canal da sequência, preservada do campo CPR de INFO SEQ.
     pub sequence_channel_priority: u8,
     /// Prioridade do player da sequência, preservada do campo PPR de INFO SEQ.
@@ -791,6 +795,8 @@ impl<'a> SdatArchive<'a> {
                 main_volume,
                 pan,
                 transpose,
+                pitch_bend,
+                bend_range,
                 adsr_overrides,
                 track_priority,
                 tie,
@@ -826,6 +832,8 @@ impl<'a> SdatArchive<'a> {
                 main_volume: *main_volume,
                 pan: *pan,
                 transpose: *transpose,
+                pitch_bend: *pitch_bend,
+                bend_range: *bend_range,
                 sequence_channel_priority,
                 sequence_player_priority,
                 sequence_player_id,
