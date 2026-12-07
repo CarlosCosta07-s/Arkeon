@@ -773,9 +773,17 @@ impl Display for GuestMemoryError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyRegion => formatter.write_str("região guest vazia não pode ser mapeada"),
-            Self::EmptyPointerAccess => formatter.write_str("resolução de ponteiro guest exige tamanho maior que zero"),
-            Self::InvalidPointerAlignment(alignment) => write!(formatter, "alinhamento de ponteiro inválido: {alignment}"),
-            Self::UnalignedPointer { address, alignment } => write!(formatter, "ponteiro guest {:#010x} não satisfaz alinhamento host de {alignment} bytes", address.get()),
+            Self::EmptyPointerAccess => {
+                formatter.write_str("resolução de ponteiro guest exige tamanho maior que zero")
+            }
+            Self::InvalidPointerAlignment(alignment) => {
+                write!(formatter, "alinhamento de ponteiro inválido: {alignment}")
+            }
+            Self::UnalignedPointer { address, alignment } => write!(
+                formatter,
+                "ponteiro guest {:#010x} não satisfaz alinhamento host de {alignment} bytes",
+                address.get()
+            ),
             Self::AddressRangeOverflow { start, length } => write!(
                 formatter,
                 "intervalo guest iniciado em {:#010x} com {length} bytes excede 32 bits",
@@ -1118,13 +1126,12 @@ impl<'a> GuestMemoryMap<'a> {
         let range = GuestAddressRange::new(guest_address, access_size)?;
         let region_index = self.resolve_region(range)?;
         let region = &mut self.regions[region_index];
-        let offset = usize::try_from(
-            u64::from(guest_address.get()) - u64::from(region.range.start.get()),
-        )
-        .map_err(|_| GuestMemoryError::AddressRangeOverflow {
-            start: guest_address,
-            length: range.len(),
-        })?;
+        let offset =
+            usize::try_from(u64::from(guest_address.get()) - u64::from(region.range.start.get()))
+                .map_err(|_| GuestMemoryError::AddressRangeOverflow {
+                start: guest_address,
+                length: range.len(),
+            })?;
         let pointer = region.bytes.as_mut_ptr().wrapping_add(offset);
 
         if guest_address.get() as usize % required_alignment != 0
