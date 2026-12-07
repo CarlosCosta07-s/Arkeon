@@ -96,7 +96,9 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Implementar `load_save_image` para ler as regiões primária/backup do .sav, validar footers Normal/Boxes e reconstruir o corpo SaveData com mapa derivado das 38 funções originais.
 - [x] Validar footer de um bloco Normal/Boxes já reconstruído: layout C/Rust, tamanho, assinatura, ID e CRC16/CCITT do conteúdo anterior ao footer, com fixtures sintéticas.
 - [x] Reproduzir a seleção de cópias do `SaveData_LoadCheck`, incluindo wrap de contadores, estados inválidos/parciais/válidos e seleção de pares recuperáveis; cobertura com fixtures sintéticas.
-- [ ] Implementar validação de `SaveCheckFooter` e metadados de save extra, quando esses arquivos entrarem no escopo.
+- [x] Medir as seis entradas de `gExtraSaveTable` e suas três `sizeFunc` originais; validar os footers extras.
+- [x] Persistir a entrada não espelhada Hall of Fame (ID 0), com contador derivado da cópia íntegra, atualização das duas cópias, releitura/validação e substituição atômica na sessão.
+- [ ] Persistir as entradas espelhadas (IDs 1..=5) coordenando payload, `currKey`, `oldKey`, `keyFlag` e `MiscSaveBlock` na mesma transação.
 - [x] Conectar `PlayerSaveView` ao `GameRuntime`: restaurar moedas de uma página PlayerSave previamente isolada e gravar o saldo de volta no mesmo campo.
 - [x] Alimentar o construtor com as 38 `sizeFunc` compiladas do upstream e conferir `pageInfo`/`blockInfo` contra os inicializadores C originais. Verificação Linux/Windows; ABI ARM32 continua pendente.
 - [x] Extrair a página Player reconstruída pelo ID `SAVE_TABLE_ENTRY_PLAYER = 1` e conectar a leitura/escrita de Coins ao `GameRuntime`; testar ida/volta com buffer sintético e atualizar o CRC16 da página. O boot ainda não inicializa um SaveData real.
