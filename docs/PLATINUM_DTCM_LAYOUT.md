@@ -22,9 +22,9 @@ O layout calculado valida o maior endereço residente das entradas copy/autoload
 
 ## Estado e próximo passo
 
-A subetapa adiciona medição conjunta de Main Arena e DTCM lendo/expandindo a imagem ARM9 uma única vez. Ela **não** aloca nem popula o backing DTCM na `GuestMemorySession`, não copia os payloads autoload, não zera BSS e não escreve os marcadores de `OS_SetIrqStackChecker`.
+A preparação do bootstrap materializa o backing DTCM a partir da imagem ARM9 junto com o layout calculado. `PlatinumMainArenaPreparation::install_dtcm` aloca a janela completa de 16 KiB no endereço DS fixo e instala os bytes materializados na `GuestMemorySession`.
 
-Antes de executar o checker ou código que acesse DTCM, o loader ainda precisa criar a região guest completa de 16 KiB, aplicar cada `NdsArm9CopySection` residente no intervalo DTCM e zerar a respectiva BSS. Só então os marcadores de stack podem ser escritos nos endereços DS verificados.
+O diagnóstico `--prepare-os-init` usa esse backing em uma sessão guest temporária e executa o prefixo host até `OS_InitIrqTable` e o checker da pilha IRQ. Isso comprova o contrato do prefixo nessa sessão de diagnóstico; **não** significa que o runtime do jogo já mantém a sessão DTCM persistente durante os frames nem que o código C original chama os símbolos do checker.
 
 
 ## Diagnóstico do mapeamento DTCM
@@ -43,7 +43,12 @@ Contrato conferido em `libraries/os/src/os_interrupt.c` e `include/nitro/os/comm
 
 - [x] Instalar marcador inferior em `0x027E3F7C` e marcador superior em `0x027E3780`.
 - [x] Usar os magic values ARM9 originais `0xFDDB597D` e `0x7BF9DD5B`.
-- [x] Consultar overflow antes de underflow, como `OS_GetIrqStackStatus`.
-- [x] Inserir o checker logo após `OS_InitIrqTable` no prefixo host.
-- [ ] Implementar e mapear `OS_SetIrqStackWarningOffset` por sessão; o estado inicial permanece zero.
-- [ ] Ligar `OS_InitException` e os recursos CPU/MI seguintes na ordem Nitro.
+- [x] Reproduzir os status `OS_STACK_NO_ERROR/OVERFLOW/ABOUT_TO_OVERFLOW/UNDERFLOW` e a prioridade de consulta do SDK.
+- [x] Implementar `set_platinum_irq_stack_warning_offset` com estado isolado por `GuestMemorySession`, marcador `0x597DFBD9`, offset não zero, alinhado a quatro bytes e menor que `0x800`.
+- [x] Inserir a inicialização e a consulta do checker logo após `OS_InitIrqTable` no prefixo host.
+- [x] Adicionar regressões para endereços, prioridade de status, validação do offset e isolamento entre sessões.
+- [ ] Exportar os símbolos C equivalentes a `OS_SetIrqStackChecker`, `OS_SetIrqStackWarningOffset` e `OS_GetIrqStackStatus` ligados à sessão ativa.
+- [ ] Ligar o checker ao runtime persistente do jogo, em vez da sessão temporária do diagnóstico.
+- [ ] Ligar `OS_InitException` e `MI_Init` na ordem Nitro antes de avançar para VAlarm/VRAM.
+
+A API de warning offset atual é um serviço Rust por sessão; ela ainda não é o símbolo C original do NitroSDK. O prefixo de diagnóstico também não chama o restante de `OS_Init`.
