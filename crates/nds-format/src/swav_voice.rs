@@ -93,7 +93,7 @@ impl<'a> SwavPcmVoice<'a> {
             return Err(SwavVoiceError::ZeroOutputSampleRate);
         }
 
-        let source_sample_rate = sample.sample_rate();
+        let source_sample_rate = u32::from(sample.sample_rate());
         let semitone_delta = i16::from(played_note) - i16::from(base_note);
         let pitch_ratio = 2.0_f64.powf(f64::from(semitone_delta) / 12.0);
         let source_step =
@@ -129,8 +129,8 @@ impl<'a> SwavPcmVoice<'a> {
         let base_pitch_64 = i32::from(self.base_note) * 64;
         let semitone_delta = f64::from(pitch_64 - base_pitch_64) / 64.0;
         let pitch_ratio = 2.0_f64.powf(semitone_delta / 12.0);
-        let source_step = f64::from(self.source_sample_rate) * pitch_ratio
-            / f64::from(self.output_sample_rate);
+        let source_step =
+            f64::from(self.source_sample_rate) * pitch_ratio / f64::from(self.output_sample_rate);
         if !source_step.is_finite()
             || source_step <= 0.0
             || source_step > MAX_SWAV_VOICE_SOURCE_STEP
@@ -403,7 +403,9 @@ mod tests {
             8_000,
             0,
             3,
-            &[0, 0, 0xE8, 0x03, 0xD0, 0x07, 0xB8, 0x0B, 0xA0, 0x0F, 0x88, 0x13],
+            &[
+                0, 0, 0xE8, 0x03, 0xD0, 0x07, 0xB8, 0x0B, 0xA0, 0x0F, 0x88, 0x13,
+            ],
         );
         let sample = SwavSample::parse(&bytes).unwrap();
         let mut voice = SwavPcmVoice::new(sample, 60, 60, 8_000).unwrap();

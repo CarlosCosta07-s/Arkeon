@@ -112,13 +112,12 @@ impl PsgChannelTimer {
     /// final continua quantizado ao inteiro mais próximo aceito pelo timer DS.
     pub fn for_pitch_64(pitch_64: i32) -> Result<Self, PsgVoiceError> {
         let semitone = f64::from(pitch_64) / 64.0;
-        let fundamental_frequency_hz =
-            440.0 * 2.0_f64.powf((semitone - 69.0) / 12.0);
+        let fundamental_frequency_hz = 440.0 * 2.0_f64.powf((semitone - 69.0) / 12.0);
         let requested_channel_rate_hz = fundamental_frequency_hz * 8.0;
         let requested_ticks =
             (f64::from(DS_SOUND_TIMER_CLOCK_HZ) / requested_channel_rate_hz).round();
-        let diagnostic_note = (pitch_64 / 64).clamp(i32::from(i16::MIN), i32::from(i16::MAX))
-            as i16;
+        let diagnostic_note =
+            (pitch_64 / 64).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
 
         if !requested_ticks.is_finite()
             || requested_ticks < f64::from(MIN_DS_SOUND_TIMER_TICKS)
@@ -441,7 +440,12 @@ mod tests {
         let whole = PsgChannelTimer::for_midi_note(69).unwrap();
         let half = PsgChannelTimer::for_pitch_64(69 * 64 + 32).unwrap();
         assert!(half.fundamental_frequency_hz() > whole.fundamental_frequency_hz());
-        assert!(half.fundamental_frequency_hz() < PsgChannelTimer::for_midi_note(70).unwrap().fundamental_frequency_hz());
+        assert!(
+            half.fundamental_frequency_hz()
+                < PsgChannelTimer::for_midi_note(70)
+                    .unwrap()
+                    .fundamental_frequency_hz()
+        );
     }
 
     #[test]

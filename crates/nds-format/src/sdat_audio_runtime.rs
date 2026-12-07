@@ -385,11 +385,11 @@ impl SdatAudioRuntime {
     ) {
         let mut removed = [None; DS_AUDIO_CHANNEL_COUNT];
         let mut count = 0;
-        for channel in 0..DS_AUDIO_CHANNEL_COUNT {
+        for (channel, slot) in self.voices.iter_mut().enumerate() {
             if channels & (1_u16 << channel) == 0 {
                 continue;
             }
-            if let Some(registered) = self.voices[channel].take() {
+            if let Some(registered) = slot.take() {
                 self.allocator.release(registered.channel_handle);
                 removed[channel] = Some(SdatRuntimeVoiceReference {
                     channel_handle: registered.channel_handle,
