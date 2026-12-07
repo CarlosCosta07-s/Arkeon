@@ -1236,6 +1236,8 @@ pub struct UpstreamSaveTableEntry {
     pub block_id: u8,
     /// Nome da função original sizeFunc.
     pub size_function: &'static str,
+    /// Nome da função initFunc original chamada por SaveTable_Clear.
+    pub init_function: &'static str,
     /// Tamanho retornado pela sizeFunc original compilada para o host.
     pub raw_size: u32,
 }
@@ -1249,6 +1251,8 @@ pub struct UpstreamExtraSaveTableEntry {
     pub sector_offset: u32,
     /// Nome da função sizeFunc original.
     pub size_function: &'static str,
+    /// Nome da função initFunc original chamada por SaveDataExtra_Init.
+    pub init_function: &'static str,
     /// Payload em bytes, medido chamando a sizeFunc original no host.
     pub raw_size: u32,
 }
@@ -1361,11 +1365,12 @@ pub fn upstream_save_table_entries() -> Result<Vec<UpstreamSaveTableEntry>, Upst
     let raw_sizes = ffi::save_table_raw_sizes();
     let mut entries = Vec::with_capacity(UPSTREAM_SAVE_TABLE_ENTRY_COUNT);
 
-    for (index, ((data_id, block_id, size_function), raw_size)) in UPSTREAM_SAVE_TABLE_METADATA
-        .iter()
-        .copied()
-        .zip(raw_sizes)
-        .enumerate()
+    for (index, ((data_id, block_id, size_function, init_function), raw_size)) in
+        UPSTREAM_SAVE_TABLE_METADATA
+            .iter()
+            .copied()
+            .zip(raw_sizes)
+            .enumerate()
     {
         let raw_size = u32::try_from(raw_size)
             .map_err(|_| UpstreamSaveTableError::SizeDoesNotFitU32 { data_id, raw_size })?;
@@ -1373,6 +1378,7 @@ pub fn upstream_save_table_entries() -> Result<Vec<UpstreamSaveTableEntry>, Upst
             data_id,
             block_id,
             size_function,
+            init_function,
             raw_size,
         });
         debug_assert_eq!(data_id as usize, index);
@@ -1387,7 +1393,7 @@ pub fn upstream_extra_save_table_entries()
     let raw_sizes = ffi::extra_save_table_raw_sizes();
     let mut entries = Vec::with_capacity(UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT);
 
-    for (data_id, sector_offset, size_index, size_function) in
+    for (data_id, sector_offset, size_index, size_function, init_function) in
         UPSTREAM_EXTRA_SAVE_TABLE_METADATA.iter().copied()
     {
         let raw_size = raw_sizes.get(size_index).copied().ok_or(
@@ -1403,6 +1409,7 @@ pub fn upstream_extra_save_table_entries()
             data_id,
             sector_offset,
             size_function,
+            init_function,
             raw_size,
         });
     }
@@ -3492,20 +3499,23 @@ mod upstream_extra_save_table_tests {
     fn measures_and_maps_all_six_original_extra_save_entries() {
         let entries = upstream_extra_save_table_entries().expect("três sizeFunc originais");
         let expected = [
-            (0_u16, 32_u32, "HallOfFame_SaveSize"),
-            (1, 35, "BattleHallWinRecords_SaveSize"),
-            (2, 36, "BattleRecording_SaveSize"),
-            (3, 38, "BattleRecording_SaveSize"),
-            (4, 40, "BattleRecording_SaveSize"),
-            (5, 42, "BattleRecording_SaveSize"),
+            (0_u16, 32_u32, "HallOfFame_SaveSize", "HallOfFame_Init"),
+            (1, 35, "BattleHallWinRecords_SaveSize", "BattleHallWinRecords_Init"),
+            (2, 36, "BattleRecording_SaveSize", "BattleRecording_Init"),
+            (3, 38, "BattleRecording_SaveSize", "BattleRecording_Init"),
+            (4, 40, "BattleRecording_SaveSize", "BattleRecording_Init"),
+            (5, 42, "BattleRecording_SaveSize", "BattleRecording_Init"),
         ];
 
         assert_eq!(UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT, expected.len());
         assert_eq!(entries.len(), expected.len());
-        for (entry, (data_id, sector_offset, function_name)) in entries.iter().zip(expected) {
+        for (entry, (data_id, sector_offset, function_name, init_function)) in
+            entries.iter().zip(expected)
+        {
             assert_eq!(entry.data_id, data_id);
             assert_eq!(entry.sector_offset, sector_offset);
             assert_eq!(entry.size_function, function_name);
+            assert_eq!(entry.init_function, init_function);
             assert!(entry.raw_size > 0, "{function_name} retornou tamanho vazio");
         }
     }
@@ -3714,10 +3724,15 @@ mod upstream_save_table_tests {
         assert_eq!(UPSTREAM_SAVE_TABLE_ENTRY_COUNT, 38);
         assert_eq!(entries.len(), layout.constants.table_entry_max);
         assert_eq!(entries.len(), 38);
+        assert_eq!(entries[0].init_function, "SystemData_Clear");
+        assert_eq!(entries[1].init_function, "Player_Init");
+        assert_eq!(entries[18].init_function, "Journal_Init10");
+        assert_eq!(entries[37].init_function, "PCBoxes_Init");
 
         for (index, entry) in entries.iter().enumerate() {
             assert_eq!(entry.data_id as usize, index);
             assert!(!entry.size_function.is_empty());
+            assert!(!entry.init_function.is_empty());
             assert!(
                 entry.raw_size > 0,
                 "{} retornou tamanho vazio",

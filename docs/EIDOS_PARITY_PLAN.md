@@ -1048,3 +1048,15 @@ Referência revista em Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, pa
 **Verificação adicionada:** testes sintéticos cobrem snapshot obsoleto e dois escritores concorrentes; exatamente um pode confirmar a imagem. A integração da sessão `SaveDataFileSession` usa essa operação no commit final da imagem validada. A CI desta alteração ainda precisa confirmar Linux, Windows e cross-compile Android arm64.
 
 **Limite:** outros programas que alterem o save sem adquirir o lock do Arkeon não participam da coordenação; a pasta privada da aplicação continua sendo a fronteira esperada.
+
+## Inventário das funções de inicialização de save — 07/12/2026
+
+**Referências:** Eidos `main` HEAD `0c81629e7cc720aa484e047ae3275cbe0351fdd0`, especialmente `docs/boot.md` (execução do código de inicialização original no host) e `sdk/plat_save.h`/`sdk/plat_save.c` (disciplina do arquivo de save); Platinum `pret/pokeplatinum` revisão fixada `79f40c44924565dc1e88a498db9728f633dabe01`, `src/savedata.c` e `src/savedata/save_table.c`.
+
+**Comportamento original de Platinum:** `SaveData_Clear` chama `SaveTable_Clear`, que limpa o corpo e chama as 38 `initFunc` de `gSaveTable` na ordem da tabela. `SaveDataExtra_Init` é separado, respeita o flag de `MiscSaveBlock`, ignora a entrada Hall of Fame e inicializa as outras cinco entradas extras.
+
+**Implementação Arkeon:** o build agora extrai a quarta coluna (ponteiro `initFunc`) de cada entrada de `gSaveTable` e `gExtraSaveTable`, confere ordem e nomes contra manifestos esperados e inclui esses nomes em `UpstreamSaveTableEntry`/`UpstreamExtraSaveTableEntry`. O código de inicialização continua pertencendo ao upstream autorizado; nenhuma lógica ou default foi reescrito em Rust.
+
+**Verificação:** testes exigem que as 38 entradas tenham função de inicialização, conferem as entradas iniciais, intermediária de Journal e final de PCBoxes, e validam as seis associações extras. A CI deve validar o parser/build em Linux e Windows e a compilação cruzada Android arm64.
+
+**Limite:** nenhum `initFunc` é executado por esta etapa. O próximo passo é auditar e compilar a cadeia de dependências real dos inicializadores, incluindo OS/RTC/estado global e chamadas de outros sistemas, antes de usar esse caminho para criar um save novo.

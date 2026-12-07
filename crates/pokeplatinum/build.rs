@@ -49,11 +49,35 @@ const SAVE_TABLE_SIZE_SOURCES: [(&str, &str); 38] = [
     ("PCBoxes_SaveSize", "pc_boxes.c"),
 ];
 
+/// Inicializadores originais de gSaveTable, na mesma ordem dos 38 IDs.
+const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
+    "SystemData_Clear", "Player_Init", "Party_Init", "Bag_Init",
+    "VarsFlags_Init", "Poketch_Init", "FieldOverworldState_Init", "Pokedex_Init",
+    "Daycare_Init", "PalPad_Init", "MiscSaveBlock_Init", "FieldOverworldSave_Init",
+    "Underground_Init", "RegulationBattles_Init", "ImageClips_Init", "Mailbox_Init",
+    "PoffinCase_Init", "RecordMixedRNG_Init", "Journal_Init10", "TrainerCaseSaveData_Init",
+    "GameRecords_Init", "SealCase_Init", "ChatotCry_Init", "BattleFrontier_Init",
+    "Ribbons_Init", "SpecialEncounter_Init", "GlobalTrade_Init", "TVBroadcast_Init",
+    "Rankings_Init", "WiFiList_Init", "WiFiHistory_Init", "MysteryGift_Init",
+    "PalParkTransfer_Init", "LinkContestRecords_Init", "UnlockedEasyChatWords_Init",
+    "Email_Init", "WiFiPlazaQuestion_Init", "PCBoxes_Init",
+];
+
 /// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
 const EXTRA_SAVE_TABLE_SIZE_SOURCES: [(&str, &str); 3] = [
     ("HallOfFame_SaveSize", "hall_of_fame_entries.c"),
     ("BattleHallWinRecords_SaveSize", "battle_hall_win_records.c"),
     ("BattleRecording_SaveSize", "unk_0202F1D4.c"),
+];
+
+/// Inicializadores originais de cada linha de gExtraSaveTable.
+const EXTRA_SAVE_TABLE_INIT_FUNCTIONS: [&str; 6] = [
+    "HallOfFame_Init",
+    "BattleHallWinRecords_Init",
+    "BattleRecording_Init",
+    "BattleRecording_Init",
+    "BattleRecording_Init",
+    "BattleRecording_Init",
 ];
 
 #[derive(Debug)]
@@ -1127,7 +1151,7 @@ fn parse_c_enum_values(source: &str, enum_name: &str) -> Result<BTreeMap<String,
     Ok(values)
 }
 
-fn parse_save_table_rows(source: &str) -> Result<Vec<(String, String, String)>, String> {
+fn parse_save_table_rows(source: &str) -> Result<Vec<(String, String, String, String)>, String> {
     const MARKER: &str = "const SaveTableEntry gSaveTable[] =";
     let declaration = source
         .find(MARKER)
@@ -1161,10 +1185,15 @@ fn parse_save_table_rows(source: &str) -> Result<Vec<(String, String, String)>, 
         if size_function.is_empty() {
             return Err(format!("sizeFunc ausente em gSaveTable: {line}"));
         }
+        let init_function = fields[3].rsplit(')').next().unwrap_or("").trim();
+        if init_function.is_empty() {
+            return Err(format!("initFunc ausente em gSaveTable: {line}"));
+        }
         rows.push((
             fields[0].to_owned(),
             fields[1].to_owned(),
             size_function.to_owned(),
+            init_function.to_owned(),
         ));
     }
     Ok(rows)
@@ -1183,7 +1212,7 @@ fn parse_c_define_integer(source: &str, define_name: &str) -> Result<u32, String
     Err(format!("#define {define_name} ausente"))
 }
 
-fn parse_extra_save_table_rows(source: &str) -> Result<Vec<(String, String, String)>, String> {
+fn parse_extra_save_table_rows(source: &str) -> Result<Vec<(String, String, String, String)>, String> {
     const MARKER: &str = "const SaveTableEntry gExtraSaveTable[] =";
     let declaration = source
         .find(MARKER)
@@ -1217,10 +1246,15 @@ fn parse_extra_save_table_rows(source: &str) -> Result<Vec<(String, String, Stri
         if size_function.is_empty() {
             return Err(format!("sizeFunc ausente em gExtraSaveTable: {line}"));
         }
+        let init_function = fields[3].rsplit(')').next().unwrap_or("").trim();
+        if init_function.is_empty() {
+            return Err(format!("initFunc ausente em gExtraSaveTable: {line}"));
+        }
         rows.push((
             fields[0].to_owned(),
             fields[1].to_owned(),
             size_function.to_owned(),
+            init_function.to_owned(),
         ));
     }
     Ok(rows)
@@ -1290,7 +1324,11 @@ fn write_upstream_extra_save_table_size_probe(
     }
 
     let mut metadata = Vec::with_capacity(rows.len());
-    for (index, (data_id_name, sector_expression, size_function)) in rows.iter().enumerate() {
+    for (
+        index,
+        (data_id_name, sector_expression, size_function, init_function),
+    ) in rows.iter().enumerate()
+    {
         let data_id = *entry_ids
             .get(data_id_name)
             .ok_or_else(|| format!("ID {data_id_name} ausente no enum ExtraSaveTableEntryID"))?;
@@ -1303,10 +1341,16 @@ fn write_upstream_extra_save_table_size_probe(
             .iter()
             .position(|(expected_function, _)| expected_function == size_function)
             .ok_or_else(|| format!("sizeFunc extra não auditada: {size_function}"))?;
+        if init_function != EXTRA_SAVE_TABLE_INIT_FUNCTIONS[index] {
+            return Err(format!(
+                "gExtraSaveTable[{index}] usa initFunc {init_function}, esperado {}",
+                EXTRA_SAVE_TABLE_INIT_FUNCTIONS[index]
+            ));
+        }
         let sector = parse_extra_save_sector(sector_expression, save_page_max)?;
         let data_id = u16::try_from(data_id)
             .map_err(|_| format!("ID extra {data_id} não cabe no footer u16"))?;
-        metadata.push((data_id, sector, size_index, size_function.clone()));
+        metadata.push((data_id, sector, size_index, size_function.clone(), init_function.clone()));
     }
 
     let mut generated_c = String::from(
@@ -1371,12 +1415,12 @@ fn write_upstream_extra_save_table_size_probe(
     let mut generated_rust = format!(
         "pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_ENTRY_COUNT: usize = {expected_count};\n\
          pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_SIZE_FUNCTION_COUNT: usize = {};\n\
-         pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_METADATA: [(u16, u32, usize, &str); {expected_count}] = [\n",
+         pub(crate) const UPSTREAM_EXTRA_SAVE_TABLE_METADATA: [(u16, u32, usize, &str, &str); {expected_count}] = [\n",
         EXTRA_SAVE_TABLE_SIZE_SOURCES.len()
     );
-    for (data_id, sector, size_index, function_name) in &metadata {
+    for (data_id, sector, size_index, size_function, init_function) in &metadata {
         generated_rust.push_str(&format!(
-            "    ({data_id}, {sector}, {size_index}, {function_name:?}),\n"
+            "    ({data_id}, {sector}, {size_index}, {size_function:?}, {init_function:?}),\n"
         ));
     }
     generated_rust.push_str("];\n");
@@ -1462,8 +1506,13 @@ fn write_upstream_save_table_size_probe(
     }
 
     let mut metadata = Vec::with_capacity(rows.len());
-    for (index, ((data_id_name, block_name, size_function), (expected_function, _))) in
-        rows.iter().zip(SAVE_TABLE_SIZE_SOURCES).enumerate()
+    for (
+        index,
+        (
+            (data_id_name, block_name, size_function, init_function),
+            (expected_function, _),
+        ),
+    ) in rows.iter().zip(SAVE_TABLE_SIZE_SOURCES).enumerate()
     {
         let data_id = *entry_ids
             .get(data_id_name)
@@ -1481,7 +1530,13 @@ fn write_upstream_save_table_size_probe(
                 "gSaveTable[{index}] usa {size_function}, esperado {expected_function}"
             ));
         }
-        metadata.push((data_id, block_id as u8, size_function.clone()));
+        if init_function != SAVE_TABLE_INIT_FUNCTIONS[index] {
+            return Err(format!(
+                "gSaveTable[{index}] usa initFunc {init_function}, esperado {}",
+                SAVE_TABLE_INIT_FUNCTIONS[index]
+            ));
+        }
+        metadata.push((data_id, block_id as u8, size_function.clone(), init_function.clone()));
     }
 
     let mut generated_c = String::from(
@@ -1671,11 +1726,11 @@ fn write_upstream_save_table_size_probe(
         "pub(crate) const UPSTREAM_SAVE_TABLE_ENTRY_COUNT: usize = {expected_count};\n\
          #[cfg(test)]\n\
          pub(crate) const UPSTREAM_SAVE_TABLE_LAYOUT_VALUE_COUNT: usize = {layout_value_count};\n\
-         pub(crate) const UPSTREAM_SAVE_TABLE_METADATA: [(u32, u8, &str); {expected_count}] = [\n"
+         pub(crate) const UPSTREAM_SAVE_TABLE_METADATA: [(u32, u8, &str, &str); {expected_count}] = [\n"
     );
-    for (data_id, block_id, function_name) in &metadata {
+    for (data_id, block_id, size_function, init_function) in &metadata {
         generated_rust.push_str(&format!(
-            "    ({data_id}, {block_id}, {function_name:?}),\n"
+            "    ({data_id}, {block_id}, {size_function:?}, {init_function:?}),\n"
         ));
     }
     generated_rust.push_str("];\n");
