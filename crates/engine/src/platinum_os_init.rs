@@ -230,6 +230,13 @@ mod tests {
     }
 
     #[test]
+    fn irq_stack_api_failure_has_no_nested_error_source() {
+        let error = PlatinumOsInitFoundationError::IrqStackApiFailure(-1);
+
+        assert!(std::error::Error::source(&error).is_none());
+    }
+
+    #[test]
     fn os_init_prefix_rejects_session_without_the_full_dtcm_mapping() {
         let mut session = GuestMemorySession::new(16 * 1024, 16 * 1024);
 
