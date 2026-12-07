@@ -21,6 +21,50 @@ pub const VRAM_CPU_PAGE_SIZE: usize = 0x4000;
 /// Total de armazenamento físico dos bancos A–I.
 pub const VRAM_PHYSICAL_BYTES: usize = 0xA4000;
 
+/// Granularidade mínima das regiões VRAM acessíveis apenas pelos motores DS.
+pub const VRAM_VIEW_PAGE_SIZE: usize = 0x2000;
+
+const VRAM_VIEW_SIZES: [usize; 7] = [
+    0x80000, // Texturas 3D: quatro segmentos de 128 KiB.
+    0x18000, // Paletas de textura 3D: seis segmentos de 16 KiB.
+    0x08000, // Paletas estendidas de BG do motor principal.
+    0x02000, // Paleta estendida de OBJ do motor principal.
+    0x08000, // Paletas estendidas de BG do motor secundário.
+    0x02000, // Paleta estendida de OBJ do motor secundário.
+    0x40000, // Janela VRAM visível ao ARM7.
+];
+
+/// Vista de memória alimentada pelos bancos VRAM, sem endereço de CPU ARM9.
+///
+/// Essas regiões são consumidas pelos motores gráficos ou pelo ARM7. O acesso
+/// continua apontando para os mesmos bytes físicos usados pelas janelas CPU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(usize)]
+pub enum DsVramView {
+    /// Memória de imagens de textura do motor 3D.
+    TextureData = 0,
+    /// Memória de paletas de textura do motor 3D.
+    TexturePalette = 1,
+    /// Paletas estendidas de BG do motor principal.
+    MainBgExtendedPalette = 2,
+    /// Paleta estendida de OBJ do motor principal.
+    MainObjExtendedPalette = 3,
+    /// Paletas estendidas de BG do motor secundário.
+    SubBgExtendedPalette = 4,
+    /// Paleta estendida de OBJ do motor secundário.
+    SubObjExtendedPalette = 5,
+    /// Janela VRAM apresentada ao processador ARM7.
+    Arm7Window = 6,
+}
+
+impl DsVramView {
+    /// Capacidade endereçável desta vista em bytes.
+    #[must_use]
+    pub const fn byte_len(self) -> usize {
+        VRAM_VIEW_SIZES[self as usize]
+    }
+}
+
 const MAIN_BG_BASE: u32 = 0x0600_0000;
 const SUB_BG_BASE: u32 = 0x0620_0000;
 const MAIN_OBJ_BASE: u32 = 0x0640_0000;
@@ -43,6 +87,7 @@ const BANK_SIZES: [usize; 9] = [
 pub struct DsVramMemorySnapshot {
     bank_controls: [u8; 9],
     physical_bytes: Vec<u8>,
+    view_pages: [Vec<Option<usize>>; 7],
     generation: u64,
 }
 
@@ -59,6 +104,24 @@ impl DsVramMemorySnapshot {
         &self.physical_bytes
     }
 
+    /// Lê uma região visível apenas ao motor gráfico ou ARM7 neste snapshot.
+    ///
+    /// Bytes sem banco conectado são lidos como zero. Retorna false quando o
+    /// intervalo solicitado ultrapassa a capacidade da vista.
+    pub fn read_view(&self, view: DsVramView, offset: usize, output: &mut [u8]) -> bool {
+        if !view_range_is_valid(view, offset, output.len()) {
+            return false;
+        }
+        read_paged(
+            &self.view_pages[view as usize],
+            &self.physical_bytes,
+            offset,
+            output,
+            VRAM_VIEW_PAGE_SIZE,
+        );
+        true
+    }
+
     /// Geração incrementada após gravação de VRAM ou remapeamento.
     #[must_use]
     pub const fn generation(&self) -> u64 {
@@ -72,6 +135,7 @@ pub struct DsVramMemory {
     controls: VramControlRegisters,
     physical: AlignedStorage,
     pages: Vec<Option<usize>>,
+    views: [Vec<Option<usize>>; 7],
     generation: u64,
 }
 
@@ -90,6 +154,9 @@ impl DsVramMemory {
             physical: AlignedStorage::try_new(VRAM_PHYSICAL_BYTES, 64)
                 .expect("alocar backing físico VRAM alinhado"),
             pages: vec![None; VRAM_CPU_WINDOW_BYTES / VRAM_CPU_PAGE_SIZE],
+            views: core::array::from_fn(|index| {
+                vec![None; VRAM_VIEW_SIZES[index] / VRAM_VIEW_PAGE_SIZE]
+            }),
             generation: 0,
         }
     }
@@ -108,6 +175,7 @@ impl DsVramMemory {
         DsVramMemorySnapshot {
             bank_controls: self.controls.bank_controls(),
             physical_bytes: self.physical.as_slice().to_vec(),
+            view_pages: self.views.clone(),
             generation: self.generation,
         }
     }
@@ -217,6 +285,51 @@ impl DsVramMemory {
         true
     }
 
+    /// Lê bytes expostos a um motor DS, sem exigir uma janela de endereço CPU.
+    ///
+    /// Esta API cobre texturas, paletas estendidas e a janela ARM7. Ela acessa
+    /// o mesmo armazenamento físico de read_guest, portanto remapeamentos
+    /// permanecem coerentes entre as diferentes vistas.
+    pub fn read_view(
+        &self,
+        view: DsVramView,
+        offset: usize,
+        output: &mut [u8],
+    ) -> bool {
+        if !view_range_is_valid(view, offset, output.len()) {
+            return false;
+        }
+        read_paged(
+            &self.views[view as usize],
+            self.physical.as_slice(),
+            offset,
+            output,
+            VRAM_VIEW_PAGE_SIZE,
+        );
+        true
+    }
+
+    /// Escreve bytes visíveis ao motor DS ou ARM7.
+    ///
+    /// Regiões sem banco mapeado ignoram a escrita. Retorna false somente
+    /// quando o intervalo excede a capacidade da vista.
+    pub fn write_view(&mut self, view: DsVramView, offset: usize, input: &[u8]) -> bool {
+        if !view_range_is_valid(view, offset, input.len()) {
+            return false;
+        }
+        let changed = write_paged(
+            &self.views[view as usize],
+            self.physical.as_mut_slice(),
+            offset,
+            input,
+            VRAM_VIEW_PAGE_SIZE,
+        );
+        if changed {
+            self.bump_generation();
+        }
+        true
+    }
+
     /// Resolve um intervalo da janela CPU VRAM pelo mapa atual de páginas.
     ///
     /// O acesso só recebe ponteiro quando todas as páginas solicitadas estão
@@ -273,6 +386,9 @@ impl DsVramMemory {
 
     fn rebuild_map(&mut self) {
         self.pages.fill(None);
+        for view in &mut self.views {
+            view.fill(None);
+        }
 
         for bank in 0..9 {
             self.map_bank(bank);
@@ -313,10 +429,28 @@ impl DsVramMemory {
                     physical,
                     size,
                 ),
+                3 => self.map_view(
+                    DsVramView::TextureData,
+                    0x20000 * offset,
+                    physical,
+                    size,
+                ),
                 _ => {}
             },
             2 | 3 => match mode {
                 1 => self.map_cpu(MAIN_BG_BASE + (0x20000 * offset) as u32, physical, size),
+                2 => self.map_view(
+                    DsVramView::Arm7Window,
+                    0x20000 * (offset & 1),
+                    physical,
+                    size,
+                ),
+                3 => self.map_view(
+                    DsVramView::TextureData,
+                    0x20000 * offset,
+                    physical,
+                    size,
+                ),
                 4 if bank == 2 => self.map_cpu(SUB_BG_BASE, physical, size),
                 4 if bank == 3 => self.map_cpu(SUB_OBJ_BASE, physical, size),
                 _ => {}
@@ -324,24 +458,89 @@ impl DsVramMemory {
             4 => match mode {
                 1 => self.map_cpu(MAIN_BG_BASE, physical, size),
                 2 => self.map_cpu(MAIN_OBJ_BASE, physical, size),
+                3 => self.map_view(DsVramView::TexturePalette, 0, physical, size),
+                4 => self.map_view(
+                    DsVramView::MainBgExtendedPalette,
+                    0,
+                    physical,
+                    0x8000,
+                ),
                 _ => {}
             },
             5 | 6 => match mode {
                 1 => self.map_cpu(MAIN_BG_BASE + fg_offset as u32, physical, size),
                 2 => self.map_cpu(MAIN_OBJ_BASE + fg_offset as u32, physical, size),
+                3 => self.map_view(
+                    DsVramView::TexturePalette,
+                    0x4000 * ((offset & 1) + (offset >> 1) * 4),
+                    physical,
+                    size,
+                ),
+                4 => self.map_view(
+                    DsVramView::MainBgExtendedPalette,
+                    0x4000 * (offset & 1),
+                    physical,
+                    size,
+                ),
+                5 => self.map_view(
+                    DsVramView::MainObjExtendedPalette,
+                    0,
+                    physical,
+                    0x2000,
+                ),
                 _ => {}
             },
-            7 => {
-                if mode == 1 {
-                    self.map_cpu(SUB_BG_BASE, physical, size);
-                }
-            }
+            7 => match mode {
+                1 => self.map_cpu(SUB_BG_BASE, physical, size),
+                2 => self.map_view(
+                    DsVramView::SubBgExtendedPalette,
+                    0,
+                    physical,
+                    size,
+                ),
+                _ => {}
+            },
             8 => match mode {
                 1 => self.map_cpu(SUB_BG_BASE + 0x8000, physical, size),
                 2 => self.map_cpu(SUB_OBJ_BASE, physical, size),
+                3 => self.map_view(
+                    DsVramView::SubObjExtendedPalette,
+                    0,
+                    physical,
+                    0x2000,
+                ),
                 _ => {}
             },
             _ => {}
+        }
+    }
+
+    fn map_view(
+        &mut self,
+        view: DsVramView,
+        view_offset: usize,
+        physical_offset: usize,
+        size: usize,
+    ) {
+        let Some(view_end) = view_offset.checked_add(size) else {
+            return;
+        };
+        if view_end > view.byte_len()
+            || !view_offset.is_multiple_of(VRAM_VIEW_PAGE_SIZE)
+            || !physical_offset.is_multiple_of(VRAM_VIEW_PAGE_SIZE)
+            || !size.is_multiple_of(VRAM_VIEW_PAGE_SIZE)
+        {
+            return;
+        }
+
+        let pages = &mut self.views[view as usize];
+        for offset in (0..size).step_by(VRAM_VIEW_PAGE_SIZE) {
+            let page = (view_offset + offset) / VRAM_VIEW_PAGE_SIZE;
+            if let Some(entry) = pages.get_mut(page)
+                && entry.is_none()
+            {
+                *entry = Some(physical_offset + offset);
+            }
         }
     }
 
@@ -388,6 +587,12 @@ impl DsVramMemory {
     }
 }
 
+fn view_range_is_valid(view: DsVramView, offset: usize, length: usize) -> bool {
+    offset
+        .checked_add(length)
+        .is_some_and(|end| end <= view.byte_len())
+}
+
 fn cpu_window_offset(address: u32, length: usize) -> Option<usize> {
     let relative = address.checked_sub(VRAM_CPU_ADDRESS_BASE)?;
     let end = u64::from(relative).checked_add(u64::try_from(length).ok()?)?;
@@ -397,11 +602,21 @@ fn cpu_window_offset(address: u32, length: usize) -> Option<usize> {
     Some(relative as usize)
 }
 
-fn read_pages(pages: &[Option<usize>], physical: &[u8], mut offset: usize, mut output: &mut [u8]) {
+fn read_pages(pages: &[Option<usize>], physical: &[u8], offset: usize, output: &mut [u8]) {
+    read_paged(pages, physical, offset, output, VRAM_CPU_PAGE_SIZE);
+}
+
+fn read_paged(
+    pages: &[Option<usize>],
+    physical: &[u8],
+    mut offset: usize,
+    mut output: &mut [u8],
+    page_size: usize,
+) {
     while !output.is_empty() {
-        let page = offset / VRAM_CPU_PAGE_SIZE;
-        let in_page = offset % VRAM_CPU_PAGE_SIZE;
-        let count = output.len().min(VRAM_CPU_PAGE_SIZE - in_page);
+        let page = offset / page_size;
+        let in_page = offset % page_size;
+        let count = output.len().min(page_size - in_page);
         if let Some(Some(physical_page)) = pages.get(page) {
             let start = physical_page + in_page;
             output[..count].copy_from_slice(&physical[start..start + count]);
@@ -416,14 +631,24 @@ fn read_pages(pages: &[Option<usize>], physical: &[u8], mut offset: usize, mut o
 fn write_pages(
     pages: &[Option<usize>],
     physical: &mut [u8],
+    offset: usize,
+    input: &[u8],
+) -> bool {
+    write_paged(pages, physical, offset, input, VRAM_CPU_PAGE_SIZE)
+}
+
+fn write_paged(
+    pages: &[Option<usize>],
+    physical: &mut [u8],
     mut offset: usize,
     mut input: &[u8],
+    page_size: usize,
 ) -> bool {
     let mut changed = false;
     while !input.is_empty() {
-        let page = offset / VRAM_CPU_PAGE_SIZE;
-        let in_page = offset % VRAM_CPU_PAGE_SIZE;
-        let count = input.len().min(VRAM_CPU_PAGE_SIZE - in_page);
+        let page = offset / page_size;
+        let in_page = offset % page_size;
+        let count = input.len().min(page_size - in_page);
         if let Some(Some(physical_page)) = pages.get(page) {
             let start = physical_page + in_page;
             physical[start..start + count].copy_from_slice(&input[..count]);
@@ -438,7 +663,7 @@ fn write_pages(
 #[cfg(test)]
 mod tests {
     use super::{
-        DsVramMemory, MAIN_BG_BASE, MAIN_OBJ_BASE, SUB_BG_BASE, SUB_OBJ_BASE,
+        DsVramMemory, DsVramView, MAIN_BG_BASE, MAIN_OBJ_BASE, SUB_BG_BASE, SUB_OBJ_BASE,
         VRAM_CPU_ADDRESS_BASE, VRAM_LCDC_ADDRESS_BASE, VRAM_PHYSICAL_BYTES,
     };
 
@@ -625,6 +850,97 @@ mod tests {
             [0, 0x81, 0, 0, 0, 0, 0, 0, 0]
         );
         assert!(!memory.set_lcdc_bank_mask(0x0200));
+    }
+
+    #[test]
+    fn texture_banks_are_visible_in_their_3d_texture_segments() {
+        let mut memory = DsVramMemory::new();
+        // Bank B: enabled, texture mode, segment 1.
+        assert!(memory.write_control_bytes(1, &[0x8B]));
+        assert!(memory.write_view(
+            DsVramView::TextureData,
+            0x20000,
+            &[0x31, 0x42, 0x53, 0x64],
+        ));
+        assert_eq!(
+            memory.bank_bytes(1).unwrap()[..4],
+            [0x31, 0x42, 0x53, 0x64]
+        );
+
+        let mut texture = [0; 4];
+        assert!(memory.read_view(DsVramView::TextureData, 0x20000, &mut texture));
+        assert_eq!(texture, [0x31, 0x42, 0x53, 0x64]);
+        assert!(!memory.read_view(
+            DsVramView::TextureData,
+            DsVramView::TextureData.byte_len(),
+            &mut texture,
+        ));
+    }
+
+    #[test]
+    fn texture_palette_and_extended_palette_views_share_physical_banks() {
+        let mut memory = DsVramMemory::new();
+
+        // E exposes 64 KiB at the start of the 3D texture-palette view.
+        assert!(memory.write_control_bytes(4, &[0x83]));
+        assert!(memory.write_view(DsVramView::TexturePalette, 0x100, &[0xA5]));
+        assert_eq!(memory.bank_bytes(4).unwrap()[0x100], 0xA5);
+
+        // Reassign E, then map F/G to texture-palette segments 0 and 4.
+        assert!(memory.write_control_bytes(4, &[0]));
+        assert!(memory.write_control_bytes(5, &[0x83]));
+        assert!(memory.write_control_bytes(6, &[0x93]));
+        assert!(memory.write_view(DsVramView::TexturePalette, 0, &[0xB6]));
+        assert!(memory.write_view(DsVramView::TexturePalette, 0x10000, &[0xC7]));
+        assert_eq!(memory.bank_bytes(5).unwrap()[0], 0xB6);
+        assert_eq!(memory.bank_bytes(6).unwrap()[0], 0xC7);
+
+        // E, H and I also feed the 2D extended-palette spaces.
+        assert!(memory.write_control_bytes(4, &[0x84]));
+        assert!(memory.write_control_bytes(7, &[0x82])); // H: sub BG palette.
+        assert!(memory.write_control_bytes(8, &[0x83])); // I: sub OBJ palette.
+        assert!(memory.write_view(
+            DsVramView::MainBgExtendedPalette,
+            0,
+            &[0xD8],
+        ));
+        assert!(memory.write_view(
+            DsVramView::SubBgExtendedPalette,
+            0,
+            &[0xE9],
+        ));
+        assert!(memory.write_view(
+            DsVramView::SubObjExtendedPalette,
+            0,
+            &[0xFA],
+        ));
+        assert_eq!(memory.bank_bytes(4).unwrap()[0], 0xD8);
+        assert_eq!(memory.bank_bytes(7).unwrap()[0], 0xE9);
+        assert_eq!(memory.bank_bytes(8).unwrap()[0], 0xFA);
+    }
+
+    #[test]
+    fn c_and_d_can_be_routed_to_the_arm7_memory_view() {
+        let mut memory = DsVramMemory::new();
+        assert!(memory.write_control_bytes(2, &[0x82]));
+        assert!(memory.write_control_bytes(3, &[0x8A]));
+        assert!(memory.write_view(DsVramView::Arm7Window, 0, &[0x11]));
+        assert!(memory.write_view(DsVramView::Arm7Window, 0x20000, &[0x22]));
+        assert_eq!(memory.bank_bytes(2).unwrap()[0], 0x11);
+        assert_eq!(memory.bank_bytes(3).unwrap()[0], 0x22);
+    }
+
+    #[test]
+    fn vram_snapshot_retains_engine_only_view_mappings() {
+        let mut memory = DsVramMemory::new();
+        assert!(memory.write_control_bytes(1, &[0x8B]));
+        assert!(memory.write_view(DsVramView::TextureData, 0x20000, &[0x5A]));
+        let snapshot = memory.snapshot();
+
+        assert!(memory.write_control_bytes(1, &[0]));
+        let mut texture = [0];
+        assert!(snapshot.read_view(DsVramView::TextureData, 0x20000, &mut texture));
+        assert_eq!(texture, [0x5A]);
     }
 
     #[test]
