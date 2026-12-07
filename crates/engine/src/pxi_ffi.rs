@@ -451,9 +451,7 @@ pub extern "C" fn pxi_is_callback_ready(fifotag: c_int, proc: c_int) -> c_int {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        bind_pxi_api, pxi_init_fifo, pxi_is_callback_ready, pxi_set_fifo_recv_callback,
-    };
+    use super::{bind_pxi_api, pxi_init_fifo, pxi_is_callback_ready, pxi_set_fifo_recv_callback};
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
     use arkeon_ds_services::{DsInputState, DsTouchPoint, PxiMessage};
     use core::ffi::c_int;
