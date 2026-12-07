@@ -13,8 +13,8 @@
 use arkeon_ds_services::{
     DsDisplayMemory, DsDisplayMemorySnapshot, DsInputDevice, DsInputError, DsInputSnapshot,
     DsInputState, DsTouchCalibration, DsVramMemory, DsVramMemorySnapshot,
-    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
-    HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
+    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS,
+    HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
     OsInitLockPairReport, OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError,
@@ -1698,7 +1698,10 @@ impl GuestMemorySession {
             .display_memory
             .overlaps_guest_access(guest_address.get(), destination.len())
         {
-            if !self.display_memory.read_guest(guest_address.get(), destination) {
+            if !self
+                .display_memory
+                .read_guest(guest_address.get(), destination)
+            {
                 return Err(GuestMemoryError::UnsupportedMmioAccess {
                     address: guest_address,
                     length: requested.len(),
@@ -3758,6 +3761,5 @@ mod tests {
         assert_eq!(&snapshot.oam()[0x20..0x24], &[0x31, 0x32, 0x33, 0x34]);
         assert!(snapshot.generation() >= 4);
     }
-
 
 }
