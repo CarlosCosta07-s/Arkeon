@@ -620,7 +620,7 @@ mod tests {
         WindowPointer, gamepad_button, scancode,
     };
     use crate::display_layout::{DualArrangement, Layout, Viewport};
-    use arkeon_ds_services::{DS_KEY_A, DS_KEY_B, DS_KEY_L, DS_KEY_UP};
+    use arkeon_ds_services::{DS_KEY_A, DS_KEY_B, DS_KEY_L, DS_KEY_LEFT, DS_KEY_RIGHT, DS_KEY_UP};
 
     fn stacked() -> (Layout, Viewport) {
         let layout = Layout::dual(DualArrangement::Stacked);
