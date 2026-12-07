@@ -52,3 +52,22 @@ Em 07/12/2026, o backing alinhado e o resolvedor de ponteiro foram adicionados a
 `GuestMemorySession::resolve_host_pointer` aplica um segundo nível de proteção: recusa a janela de I/O `0x04000000..0x05000000`, a janela CPU da VRAM, os espelhos de palette/OAM, o buffer de entrada compartilhado, OSSystemWork e a área de locks/PXI. Só depois dessa classificação delega ao resolvedor do mapa ARM9/ARM7.
 
 Esse método ainda **não é uma exportação C** e não transforma a sessão em um mapa DS completo. Ele apenas impede que uma região especializada seja confundida com RAM comum quando o futuro binding C solicitar um ponteiro. Os testes cobrem RAM alinhada e recusas em registradores, VRAM, palette, OAM, input, system work e locks.
+
+## Ponte C de endereços DS e backings gráficos
+
+A fronteira C/Rust possui agora o símbolo `Arkeon_DsPtr(address, access_size, required_alignment)`, declarado em `crates/pokeplatinum/shims/arkeon/ds_address.h` e incluído pelo shim Nitro. O binding `GuestMemorySession::bind_ds_address_c_api(domain)` seleciona a sessão e o domínio ARM9/ARM7 por thread. O guarda é não transferível entre threads e mantém o borrow exclusivo da sessão; o ponteiro retornado só pode ser usado enquanto o binding que o originou permanecer ativo.
+
+O resolvedor segue esta ordem:
+
+1. Para regiões normais de RAM, exige que o intervalo inteiro esteja em um único backing de dados mapeado e que endereço e ponteiro host satisfaçam o alinhamento informado pelo tipo C.
+2. Para palette RAM e OAM do ARM9, resolve para os arrays físicos já mantidos por `DsDisplayMemory`, os mesmos usados ao produzir snapshots para o renderer. Endereços espelhados são aceitos, mas um único acesso que atravesse o fim físico do array é recusado em vez de devolver um ponteiro que não represente bytes contíguos.
+3. Para VRAM do ARM9, consulta a tabela CPU de páginas de 16 KiB construída pelos registradores VRAMCNT. Acessos em Main BG/OBJ, Sub BG/OBJ ou LCDC só recebem ponteiro quando todas as páginas do intervalo estão mapeadas e os offsets físicos são consecutivos. Uma janela sem banco, um intervalo fragmentado ou um alinhamento impossível retorna `NULL`.
+4. Registradores MMIO, incluindo VRAMCNT, continuam fora do tradutor genérico. Permanecem no dispatcher de serviços, onde permissões e efeitos colaterais podem ser preservados. ARM7 não recebe ponteiros dos dispositivos gráficos exclusivos do ARM9.
+
+A implementação do backing físico VRAM utiliza armazenamento host alinhado a 64 bytes, com endereço estável durante a vida do dispositivo. Os snapshots continuam sendo cópias explícitas; a resolução de ponteiro não converte o renderer em proprietário do backing.
+
+### Verificação e limites restantes
+
+A fixture sintética C em `crates/ffi-probe/src/ds_address_abi_probe.c` chama o símbolo exportado e escreve em RAM, palette, OAM e VRAM LCDC. Os testes verificam que os bytes aparecem no backing/snapshot da própria sessão, recusam intervalos sem mapeamento ou não contíguos e recusam o acesso gráfico pelo domínio ARM7.
+
+**Isto ainda não significa que o código original de Platinum use a ponte.** O shim declara a ABI, mas os casts de ponteiro das unidades upstream não foram reescritos de forma sistemática, `src/system.c` e `src/main.c` ainda não são compilados/ligados como unidades nativas completas, e MMIO/GX/MI precisam continuar sendo implementados como serviços reais. Um ponteiro não pode ser armazenado por um callback/serviço assíncrono nem usado depois que seu guarda deixa de estar ativo. A integração de sessão persistente precisa manter esse contrato durante o código C nativo e sincronizar a captura do renderer nos limites seguros de frame.

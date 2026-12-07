@@ -76,3 +76,10 @@ O inventário abaixo foi extraído dos corpos completos de `src/system.c` e `src
 4. Ligar `NitroMain` somente quando o conjunto mínimo da inicialização, SaveData, input, áudio, aplicações/overlays e espera IRQ estiver coerente na mesma sessão.
 5. Manter uma lista explícita de dependências ainda ausentes; nenhum caminho de execução deve cair em um stub que reporte sucesso sem executar o serviço.
 
+## Ponte C de memória adicionada ao shim (07/12/2026)
+
+O shim Nitro agora inclui `<arkeon/ds_address.h>`, que declara `Arkeon_DsPtr` com endereço guest, tamanho do objeto/acesso e alinhamento requeridos. `crates/engine/src/ds_address_ffi.rs` implementa o símbolo ligado por guarda TLS à sessão ARM9/ARM7. O resolvedor já tem caminhos específicos para RAM comum, palette/OAM do ARM9 e páginas VRAM contíguas; registradores MMIO e outras áreas de dispositivo continuam fora dele.
+
+O novo contrato é uma pré-condição para compilar as unidades de Platinum após a tradução auditada dos casts de endereço. Não é ainda essa tradução: nenhuma unidade original recebeu reescrita automática nesta etapa, e a simples declaração no header não torna um cast literal seguro. O preflight ainda exige `src/main.c`, `src/system.c`, `include/main.h` e `include/system.h`; o build atual não declara que esses arquivos foram compilados, ligados ou executados.
+
+A fixture C de `arkeon-ffi-probe` valida escrita na mesma sessão. A CI do commit desta atualização gráfica/de shim ainda está em execução; somente o commit com todos os jobs verdes pode ser tratado como validado. Depois da validação, o próximo trabalho deve ser a tradução sistemática e auditável dos callsites de ponteiro usados pelas unidades do boot, seguida do inventário e da implementação dos símbolos reais de `system.c`. Não avançar para `NitroMain` enquanto o contrato de ponteiros persistentes, MMIO e run-token não estiver fechado.
