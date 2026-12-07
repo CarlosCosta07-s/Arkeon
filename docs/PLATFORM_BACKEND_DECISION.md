@@ -20,6 +20,12 @@ A versão estável consultada continua em `31.0.1`. Para a primeira configuraç�
 
 A versão consultada oferece Vulkan em Windows, Linux e Android, DX12 em Windows e OpenGL/GLES como backend secundário/de melhor esforço. O Arkeon deve tentar Vulkan quando disponível, oferecer fallback explícito e manter o compositor de software como caminho de diagnóstico e compatibilidade. Não assumir que toda GPU Android tem Vulkan funcional.
 
+### Contrato de superfície e upload GPU
+
+A camada de engine mantém uma máquina de estados sem dependência de Winit/wgpu: `SurfaceLifecycle` recebe retomada, suspensão, resize e perda de superfície, produzindo ações explícitas de criar, reconfigurar, descartar, recriar ou pular o frame. Eventos redundantes são idempotentes. Dimensões zero (minimização) não podem ser passadas a `Surface::configure`; o presenter deve pausar e aguardar dimensão válida.
+
+O renderer agora prepara `GpuUploadFrame` com pitch RGBA8 alinhado a 256 bytes. Esse formato é para o caminho persistente `copy_buffer_to_texture` do wgpu; `Queue::write_texture` aceita linhas sem esse alinhamento, mas o staging buffer alinhado permite reutilização e cópia via encoder. O padding é zerado e o contrato é testado sem GPU.
+
 ### Ciclo de vida Android
 
 A janela e a superfície não podem ser tratadas como objetos permanentes. No Android, aguardar `Resumed` antes de criar a superfície WGPU; em `Suspended`, descartar a superfície e os recursos dependentes dela; em retomadas redundantes, tornar as operações idempotentes. O loop do DS não pode continuar apresentando em uma superfície invalidada.
@@ -52,12 +58,14 @@ SDL3 cobre janela, eventos, áudio e dispositivos em nível C, e oficialmente su
 - Spike de compilação Windows, Linux e Android arm64 com as versões fixadas.
 - Criar janela, receber resize/foco/teclado/toque e fechar corretamente.
 - Apresentar canvas RGBA sem alterar a ordem dos frames DS.
+- Ligar `SurfaceLifecycle` aos callbacks `ApplicationHandler::resumed`, `suspended` e `WindowEvent::Resized`; descartar a superfície Android dentro do callback de suspensão.
+- Ligar `GpuUploadFrame` a um buffer de staging persistente e copiar para a textura RGBA, reusando sua capacidade quando o canvas não mudar.
 - Testar superfície perdida, minimização e retomada.
 - Medir pacing com janela visível, minimizada e em segundo plano; confirmar ausência de rajadas após suspensão e que o event loop não substitui o loop original do jogo.
 - Medir o waiter Windows de alta resolução com janela visível, minimizada e em segundo plano; comparar jitter e consumo com o fallback portátil antes de declarar o pacing desktop concluído.
 - Validar fallback software e Vulkan/GLES por backend.
 - Gamepad Android só pode ser declarado concluído após teste em dispositivo real ou ambiente Android automatizado confiável.
 
-Fontes oficiais verificadas na revisão de 07/12/2026: [winit 0.30.13](https://docs.rs/winit/0.30.13/winit/), [guia Android do winit](https://docs.rs/winit/0.30.13/winit/platform/android/), [wgpu 31.0.1](https://docs.rs/wgpu/31.0.1/wgpu/) e [SurfaceConfiguration](https://docs.rs/wgpu/31.0.1/wgpu/type.SurfaceConfiguration.html).
+Fontes oficiais verificadas na revisão de 07/12/2026: [winit 0.30.13](https://docs.rs/winit/0.30.13/winit/), [guia Android do winit](https://docs.rs/winit/0.30.13/winit/platform/android/), [wgpu 31.0.1](https://docs.rs/wgpu/31.0.1/wgpu/), [TexelCopyBufferLayout](https://docs.rs/wgpu/31.0.1/wgpu/struct.TexelCopyBufferLayout.html) e [SurfaceConfiguration](https://docs.rs/wgpu/31.0.1/wgpu/type.SurfaceConfiguration.html).
 
 Nenhuma dependência gráfica foi adicionada ao workspace nesta decisão. A integração começa como spike isolado, para não tornar o build principal dependente de uma escolha ainda não validada nos três alvos.
