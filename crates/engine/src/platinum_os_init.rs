@@ -9,11 +9,12 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use arkeon_ds_services::os_arena_ffi::{
-    Arkeon_HostArenaIsConfigured, Arkeon_HostArenaIsInitialized, OS_InitArena,
+    Arkeon_HostArenaIsConfigured, Arkeon_HostArenaIsInitialized, OS_InitArena, OS_InitArenaEx,
 };
 use arkeon_ds_services::{OsInitLockPairError, OsInitLockPairReport};
 
 use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
+use crate::os_irq_ffi::{OS_GetIrqFunction, OS_InitIrqTable, OS_IE_FIFO_RECV};
 
 /// Falhas ao compor a arena Main e o handshake de locks da sessão Platinum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +27,8 @@ pub enum PlatinumOsInitFoundationError {
     PxiInitializationRejected,
     /// O handshake IPCSYNC de PXI não terminou no estado zero esperado.
     PxiHandshakeIncomplete,
+    /// OS_InitIrqTable removeu ou não recebeu o handler de recepção PXI.
+    PxiIrqHandlerNotInstalled,
     /// O handshake compartilhado entre ARM9 e o peer host ARM7 falhou.
     LockPair(OsInitLockPairError),
 }
@@ -45,6 +48,9 @@ impl Display for PlatinumOsInitFoundationError {
             Self::PxiHandshakeIncomplete => {
                 formatter.write_str("handshake IPCSYNC de PXI não terminou em zero")
             }
+            Self::PxiIrqHandlerNotInstalled => {
+                formatter.write_str("handler IRQ18 de PXI não permaneceu registrado")
+            }
             Self::LockPair(error) => Display::fmt(error, formatter),
         }
     }
@@ -57,7 +63,8 @@ impl Error for PlatinumOsInitFoundationError {
             Self::MainArenaNotConfigured
             | Self::ArenaInitializationRejected
             | Self::PxiInitializationRejected
-            | Self::PxiHandshakeIncomplete => None,
+            | Self::PxiHandshakeIncomplete
+            | Self::PxiIrqHandlerNotInstalled => None,
         }
     }
 }
@@ -69,19 +76,27 @@ pub struct PlatinumOsInitFoundationReport {
     pub arena_initialized_by_call: bool,
     /// Indica que PXI_Init habilitou ambos endpoints e encerrou o handshake IPCSYNC.
     pub pxi_initialized: bool,
+    /// Indica que OS_InitArenaEx concluiu sua etapa de inicialização.
+    pub arena_ex_initialized: bool,
+    /// Indica que OS_InitIrqTable preparou a infraestrutura IRQ host.
+    pub irq_table_initialized: bool,
+    /// Confirma que o handler IRQ18 de PXI sobreviveu a OS_InitIrqTable.
+    pub pxi_irq_handler_preserved: bool,
     /// Relatório do handshake OS_InitLock ligado à sessão guest.
     pub lock_pair: OsInitLockPairReport,
 }
 
-/// Executa o prefixo `OS_InitArena → PXI_Init → OS_InitLock` para Platinum.
+/// Executa o prefixo `OS_InitArena → PXI_Init → OS_InitLock → OS_InitArenaEx → OS_InitIrqTable`.
 ///
 /// O backing precisa ter sido configurado por
 /// `prepare_platinum_main_arena`. OS_InitArena é one-shot; quando já foi
 /// inicializado para esse backing, a chamada prossegue sem reinicializá-lo.
 /// PXI_Init roda dentro de um binding C restrito à chamada e valida os dois
 /// endpoints e o estado final IPCSYNC antes de iniciar o handshake de locks.
+/// Após OS_InitLock, as etapas ArenaEx e IRQ table seguem a ordem do NitroSDK;
+/// o handler IRQ18 instalado por PXI deve sobreviver à inicialização da tabela.
 ///
-/// Esta composição não é a função OS_Init completa do NitroSDK e não inicia o jogo.
+/// Esta composição ainda não é a função OS_Init completa do NitroSDK e não inicia o jogo.
 pub fn initialize_platinum_os_init_foundation(
     session: &mut GuestMemorySession,
     lock_step_limit: u32,
@@ -115,9 +130,19 @@ pub fn initialize_platinum_os_init_foundation(
         .initialize_os_lock_pair_with_host_peer(lock_step_limit)
         .map_err(PlatinumOsInitFoundationError::LockPair)?;
 
+    OS_InitArenaEx();
+    OS_InitIrqTable();
+    let pxi_irq_handler_preserved = OS_GetIrqFunction(OS_IE_FIFO_RECV).is_some();
+    if !pxi_irq_handler_preserved {
+        return Err(PlatinumOsInitFoundationError::PxiIrqHandlerNotInstalled);
+    }
+
     Ok(PlatinumOsInitFoundationReport {
         arena_initialized_by_call,
         pxi_initialized: true,
+        arena_ex_initialized: true,
+        irq_table_initialized: true,
+        pxi_irq_handler_preserved,
         lock_pair,
     })
 }

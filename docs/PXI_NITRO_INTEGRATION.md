@@ -390,3 +390,15 @@ A documentação de boot/runtime do Eidos na revisão `0c81629e7cc720aa484e047ae
 Isto fecha somente o prefixo host de três operações. Não é a função original `OS_Init` compilada, não executa `OS_InitArenaEx`, IRQ table, stack checker, exceções, MI, VAlarm, VRAM, threads, reset, cartão, power management nem `OSi_WaitVCount0`. Também não inicia `InitSystem` ou `NitroMain`.
 
 A closure curta é apropriada para a chamada de inicialização. Quando o código C original for executado por vários frames e puder chamar PXI ou receber IRQs, o runner deverá manter `bind_pxi_c_api` vivo durante toda a execução e o despacho correspondente; a API curta não substitui esse binding de runtime.
+
+
+## 20. OS_InitArenaEx e OS_InitIrqTable após OS_InitLock (07/12/2026)
+
+Na sequência ARM9 de `libraries/os/src/os_init.c` do NitroSDK fixado, `OS_InitArenaEx` e `OS_InitIrqTable` vêm imediatamente após `OS_InitLock`. A implementação host passa a executar as duas chamadas nessa ordem.
+
+- `OS_InitArenaEx` mantém a MainEx desabilitada no perfil SDK_4M de Platinum, conforme o serviço de arena próprio do Arkeon.
+- `OS_InitIrqTable` prepara a infraestrutura de espera IRQ host e, conforme a implementação ARM9 do NitroSDK, não apaga a tabela `OS_IRQTable`.
+- O bootstrap consulta `OS_GetIrqFunction(OS_IE_FIFO_RECV)` após as duas chamadas e falha fechado caso o handler IRQ18 instalado por PXI não esteja presente.
+- `PlatinumOsInitFoundationReport` informa a conclusão das etapas ArenaEx/IRQ e a retenção do handler PXI.
+
+Limites: `OS_SetIrqStackChecker`, `OS_InitException`, `MI_Init`, `OS_InitVAlarm`, VRAM, threads, reset/cartão/energia e `OSi_WaitVCount0` ainda não estão conectados ao fluxo original. O helper continua sendo uma composição host parcial, não o `OS_Init` nativo completo.

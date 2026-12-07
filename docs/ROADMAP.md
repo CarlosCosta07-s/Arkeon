@@ -387,3 +387,13 @@ Contrato conferido em `libraries/os/src/os_interrupt.c` e `os_irqTable.c` do Nit
 - [x] Adicionar regressão C/Rust/Rust para garantir que o handler IRQ18 instalado por PXI sobreviva à inicialização da tabela.
 - [ ] Ligar o restante da sequência OS_Init após OS_InitLock, começando por `OS_InitArenaEx` e a fila de espera IRQ associada ao scheduler.
 - [ ] Manter o binding PXI da sessão durante a execução prolongada do código original e durante o dispatcher de IRQ.
+
+
+### Subetapa 1.11 — ArenaEx e IRQ table após OS_InitLock (07/12/2026)
+
+- [x] Executar `OS_InitArenaEx` após o handshake `OS_InitLock`.
+- [x] Executar `OS_InitIrqTable` na posição confirmada pelo NitroSDK.
+- [x] Verificar que o handler IRQ18 registrado em `PXI_Init` continua disponível após `OS_InitIrqTable`.
+- [ ] Implementar a etapa de stack checker, exceções e MI antes de VAlarm, segundo a sequência SDK.
+- [ ] Conectar VAlarm/VRAM/threads e os serviços restantes sem pular a ordem original.
+- [ ] Manter o binding PXI pelo ciclo de vida do código C original e do dispatcher IRQ.
