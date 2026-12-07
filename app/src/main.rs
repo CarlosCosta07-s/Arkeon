@@ -297,8 +297,7 @@ fn inspect_cartridge(
             // O runtime do jogo manterá sua própria sessão quando o boot for ligado.
             let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
             let mut guest_session = GuestMemorySession::new(dtcm_size, dtcm_size);
-            let dtcm_region =
-                preparation.install_dtcm(&mut guest_session)?;
+            let dtcm_region = preparation.install_dtcm(&mut guest_session)?;
 
             let mut dtcm_start_probe = [0_u8; 4];
             let mut dtcm_end_probe = [0_u8; 4];
@@ -342,13 +341,11 @@ fn inspect_cartridge(
             );
             println!(
                 "System stack: {:#010X}..{:#010X}",
-                system_stack.start,
-                system_stack.end
+                system_stack.start, system_stack.end
             );
             println!(
                 "IRQ stack: {:#010X}..{:#010X}",
-                irq_stack.start,
-                irq_stack.end
+                irq_stack.start, irq_stack.end
             );
             println!("Leituras guest nas duas extremidades do DTCM: aprovadas");
             println!(
