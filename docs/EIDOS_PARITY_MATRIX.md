@@ -5,10 +5,10 @@
 Auditoria em 07/12/2026.
 
 - Projeto de referência: https://github.com/Project-Holon/eidos
-- HEAD consultado: `0c81629e7cc720aa484e047ae3275cbe0351fdd0` (07/12/2026, após o release `v0.2.9`).
+- HEAD consultado: `e997721357ff9ec634cbc370f48262f01c686c40` (07/12/2026, após o release `v0.2.9`).
 - Último release publicado: `v0.2.9` (06/12/2026); o changelog de `main` já documenta a linha `0.3.0`, ainda sem release estável publicado na consulta.
 - O `main` já contém trabalho posterior ao release, incluindo mudanças registradas no changelog como `0.3.0`. Para comportamento e arquitetura, o Arkeon acompanha o HEAD; para distribuição, registra separadamente o release estável.
-- Fontes primárias consultadas: `CHANGELOG.md`, `docs/status.md`, `docs/runtime.md`, `docs/audio.md`, `docs/graphics-backends.md`, `docs/unified-view.md`, `docs/modding.md`, `docs/multiplayer.md`, `sdk/input.h`, `sdk/input.c`, `engine/platform/platform.c` e `engine/ui/touchpad.c`.
+- Fontes primárias consultadas: `README.md`, `CHANGELOG.md`, `docs/status.md`, `docs/runtime.md`, `docs/boot.md`, `docs/audio.md`, `docs/graphics-backends.md`, `docs/unified-view.md`, `docs/settings-design.md`, `docs/input.md`, `docs/launcher.md`, `docs/modding.md`, `docs/multiplayer.md`, `docs/consoles.md`, `sdk/input.h`, `sdk/input.c`, `engine/platform/platform.c` e `engine/ui/touchpad.c`.
 
 Esta matriz é uma especificação de compatibilidade e trabalho. Ela não afirma que o Arkeon já oferece as funções listadas.
 
@@ -63,6 +63,17 @@ Esta matriz é uma especificação de compatibilidade e trabalho. Ela não afirm
 
 ### Do main posterior ao release (linha 0.3.0 e commits seguintes)
 
+A revisão de 07/12/2026 do HEAD `e997721357ff9ec634cbc370f48262f01c686c40` confirma que a linha 0.3.0 já está no changelog de desenvolvimento, mas ainda não é uma release estável. Além dos itens de ABI e temporização já registrados, o changelog atual inclui:
+
+- **Posicionamento automático de batalhas selvagens:** em áreas sem ponto de câmera definido, posiciona a batalha perto do jogador, considera a direção do personagem e evita paredes, desníveis e terreno elevado; limita a rotação da câmera a 18 graus.
+- **Cobertura de pontos de batalha de treinadores:** adiciona pontos específicos para 36 treinadores que antes não tinham posição/câmera dedicada.
+- **Mod starter.choices:** regras e handlers de mods podem escolher espécies adicionadas além do catálogo base do jogo de referência.
+- **Robustez em builds 64-bit e idiomas:** correções para movimentos de aprisionamento, lojas italianas, tabelas Easy Chat europeias, introdução de batalhas e temporização em Windows sem timer de alta resolução.
+
+Adaptação Arkeon: estudar o algoritmo de posicionamento de batalha e os critérios de validação, mas recalcular câmeras, colisões, mapas e limites com os recursos de Platinum. A seleção de iniciais por mod deverá usar apenas os IDs e as regras de save/partida que forem comprovados em Platinum.
+
+**Nota de confiabilidade da referência:** o README atual descreve a história principal como jogável, mas `docs/status.md` ainda aponta o boot ao título como o caminho integrado e lista campo/batalhas como trabalho de integração pendente; o milestone de jogo totalmente concluído também permanece aberto. Por isso, a matriz do Arkeon não tratará o texto resumido do README como prova suficiente. Para cada capacidade, usaremos status detalhado, código, testes e release publicada, registrando divergências em vez de assumir paridade que não esteja demonstrada.
+
 - Auditoria de ABI e assinaturas de funções de overlays, incluindo uniões e ponteiros em builds 64-bit; o HEAD atual corrige parâmetros de uniões de sete membros que eram declaradas incorretamente como uniões de um membro.
 - Temporização de alta resolução no Windows para evitar que o tick padrão do sistema estenda esperas curtas e provoque stutter; a correção mantém a resolução de 1 ms mesmo com a janela oculta, minimizada ou coberta. É uma melhoria transversal, não uma cópia de código.
 - Testes de regressão para falhas de gameplay, não apenas compilação.
@@ -107,7 +118,7 @@ Cada função deve registrar:
 - plataformas verificadas e logs/capturas;
 - limitações conhecidas e fallback seguro.
 
-A revisão Eidos usada como referência principal desta matriz é `0c81629e7cc720aa484e047ae3275cbe0351fdd0`. O release estável mais recente consultado continua em `v0.2.9`; a matriz acompanha o HEAD, separando recursos do changelog 0.3.0 de recursos efetivamente publicados. Atualizar a revisão e reavaliar a matriz quando o HEAD do projeto de referência avançar de forma relevante.
+A revisão Eidos usada como referência principal desta matriz é `e997721357ff9ec634cbc370f48262f01c686c40`, consultada em 07/12/2026. A última release estável publicada consultada é `v0.2.9`, publicada em 06/12/2026; o changelog de `main` já contém a linha 0.3.0 em desenvolvimento. A matriz acompanha o HEAD para pesquisa técnica, mas diferencia recursos publicados de trabalho ainda em desenvolvimento. Atualizar a revisão e reavaliar a matriz quando o HEAD do projeto de referência avançar de forma relevante.
 
 
 ## Atualização de implementação — 07/12/2026
