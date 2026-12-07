@@ -8,6 +8,7 @@ build = "build.rs"
 arkeon-ds-services = { path = "../ds-services" }
 
 [dev-dependencies]
+arkeon-cartridge = { path = "../nds-format" }
 arkeon-engine = { path = "../engine" }
 
 [build-dependencies]
