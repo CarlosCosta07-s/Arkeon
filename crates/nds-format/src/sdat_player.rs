@@ -552,7 +552,7 @@ impl<'a> SdatSequencePlayer<'a> {
             let effective_gate_frames = requested_gate_frames
                 .max(minimum_gate_frames)
                 .max(natural_frames);
-            let off_frame = if *tie {
+            let off_frame = if *tie || (*duration == 0 && source.is_looping_source()) {
                 u64::MAX
             } else {
                 start_frame
