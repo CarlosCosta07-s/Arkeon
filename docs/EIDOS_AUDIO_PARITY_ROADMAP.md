@@ -41,7 +41,7 @@ Platinum nem a um dispositivo de áudio real.
 | Área | Comportamento-alvo observado no Eidos | Estado do Arkeon | Próxima entrega |
 |---|---|---|---|
 | SDAT | INFO/FAT/FILE e tabelas SEQ/BANK/WAVEARC/PLAYER | Parcialmente implementado | Cobrir todos os registros usados por Platinum e erros de carregamento |
-| SSEQ | Interpretador por trilha, relógios independentes, comandos e fluxo | Base implementada | Tie, pitch bend, portamento, LFO/modulação, sweep e semântica completa |
+| SSEQ | Interpretador por trilha, relógios independentes, comandos e fluxo | Base implementada | Pitch bend e Tie com bend implementados (testes sintéticos); faltam portamento, LFO/modulação, sweep e semântica completa |
 | Bancos | Instrumentos single, keysplit e drumset; regiões por tecla | Parsers e resolução existentes | Testes de todos os tipos e seleção de banco/programa |
 | Amostras | PCM8, PCM16, IMA-ADPCM, loop e taxa nativa | Decodificação existente | Testes de fronteira, loop e continuidade de render |
 | Vozes | PCM e geradores PSG, estado independente por voz | Implementado no host | Compatibilidade fina dos parâmetros e estado de canal |
@@ -208,3 +208,15 @@ conectado ou que a paridade integral com Eidos tenha sido alcançada. Nenhum
 código ou asset do Eidos é copiado: ele continua sendo a referência de
 comportamento e investigação.
 
+
+## Atualização — pitch bend aplicado a vozes ativas (07/12/2026)
+
+**Referência Eidos:** `main` em `0c81629e7cc720aa484e047ae3275cbe0351fdd0` (07/12/2026), `docs/audio.md` e `docs/status.md`. Lá o pitch bend, o Tie, o portamento e o LFO alteram o som enquanto a nota toca, e o próprio Eidos registra o pitch wheel como aproximação do hardware (o driver ARM7 está fora da descompilação ARM9).
+
+**Comportamento esperado:** C4/C5 mudam o pitch das vozes já ativas da trilha e das notas seguintes, com resolução de 1/64 de semitom, sem reiniciar cursor, fase ou envelope; Tie mantém a voz e adota o bend vigente da nova nota.
+
+**Adaptação Platinum:** a fórmula usa os comandos SSEQ lidos das sequências de Platinum; nenhuma tabela de Black/White foi usada.
+
+**Implementação Arkeon:** `SseqTimelineEvent::PitchChange` é consumido por `SdatSequencePlayer` nos caminhos standalone e gerenciado (engine compartilhado), respeitando a ordem de eventos no mesmo frame.
+
+**Verificação:** testes sintéticos cobrem retune apenas da trilha afetada, bend fracionário e negativo, ordem de eventos no mesmo frame, Tie com bend, `frames_until_next_event` e a divisão de blocos do engine. Não há comparação com áudio real do jogo nem com o driver ARM7; portamento, LFO e sweep seguem pendentes.

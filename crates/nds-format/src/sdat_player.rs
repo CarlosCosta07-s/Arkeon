@@ -11,6 +11,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+use crate::sseq_timeline::pitch_bend_offset_64;
 use crate::{
     DsAudioChannelClass, DsAudioChannelHandle, PcmAdsrEnvelope, SdatAdsrError, SdatAudioRuntime,
     SdatAudioRuntimeAllocation, SdatAudioRuntimeError, SdatAudioVoice, SdatAudioVoiceKind,
@@ -211,6 +212,8 @@ struct ScheduledVoice<'a> {
     velocity: u8,
     tie: bool,
     effective_key: u8,
+    /// Deslocamento de pitch bend da nota em 1/64 de semitom.
+    bend_offset_64: i32,
     start_frame: u64,
     off_frame: u64,
     source: Option<SdatAudioVoice<'a>>,
@@ -271,6 +274,14 @@ struct ScheduledTrackPriorityChange {
     priority: u8,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct ScheduledTrackPitchChange {
+    frame: u64,
+    source_event_index: usize,
+    track: u8,
+    bend_offset_64: i32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TrackReleaseKind {
     /// SSEQ 0xC8 chama track_release_all em toda mudança do estado Tie.
@@ -296,6 +307,10 @@ struct ActiveVoice {
     player_priority: u8,
     track_priority: u8,
     velocity: u8,
+    /// Tecla efetiva (nota + transposição) usada para recalcular o pitch.
+    effective_key: u8,
+    /// Pitch bend vigente da voz em 1/64 de semitom.
+    bend_offset_64: i32,
     base_parameters: SdatMixParameters,
     off_frame: u64,
     stop_on_off: bool,
@@ -320,6 +335,8 @@ pub struct SdatSequencePlayer<'a> {
     next_note: usize,
     priority_changes: Vec<ScheduledTrackPriorityChange>,
     next_priority_change: usize,
+    pitch_changes: Vec<ScheduledTrackPitchChange>,
+    next_pitch_change: usize,
     track_releases: Vec<ScheduledTrackRelease>,
     next_track_release: usize,
     active: Vec<ActiveVoice>,
@@ -398,6 +415,16 @@ impl<'a> SdatSequencePlayer<'a> {
             .try_reserve_exact(priority_change_count)
             .map_err(|_| SdatPlayerError::AllocationFailed)?;
 
+        let pitch_change_count = timeline
+            .events()
+            .iter()
+            .filter(|event| matches!(event, SseqTimelineEvent::PitchChange { .. }))
+            .count();
+        let mut pitch_changes = Vec::new();
+        pitch_changes
+            .try_reserve_exact(pitch_change_count)
+            .map_err(|_| SdatPlayerError::AllocationFailed)?;
+
         let track_release_count = timeline
             .events()
             .iter()
@@ -447,6 +474,20 @@ impl<'a> SdatSequencePlayer<'a> {
                     });
                 }
                 _ => {}
+            }
+
+            if let SseqTimelineEvent::PitchChange {
+                track,
+                bend_offset_64,
+                ..
+            } = event
+            {
+                pitch_changes.push(ScheduledTrackPitchChange {
+                    frame: frame_event.frame(),
+                    source_event_index,
+                    track: *track,
+                    bend_offset_64: *bend_offset_64,
+                });
             }
 
             if let SseqTimelineEvent::Parameter {
@@ -536,7 +577,11 @@ impl<'a> SdatSequencePlayer<'a> {
             let envelope = PcmAdsrEnvelope::new(envelope_config);
             let effective_key = u8::try_from(i16::from(note.key) + note.transpose)
                 .map_err(|_| SdatPlayerError::InvalidScheduledVoiceState)?;
-            let source = note.create_voice(output_sample_rate)?;
+            let bend_offset_64 = pitch_bend_offset_64(note.pitch_bend, note.bend_range);
+            let mut source = note.create_voice(output_sample_rate)?;
+            if bend_offset_64 != 0 {
+                source.set_pitch_64(i32::from(effective_key) * 64 + bend_offset_64)?;
+            }
             let requested_gate_frames = gate_off_frame - start_frame;
             let minimum_gate_frames = if source.is_psg() {
                 minimum_psg_gate_frames(output_sample_rate)
@@ -565,6 +610,7 @@ impl<'a> SdatSequencePlayer<'a> {
                 velocity: note.velocity,
                 tie: *tie,
                 effective_key,
+                bend_offset_64,
                 start_frame,
                 off_frame,
                 source: Some(source),
@@ -593,6 +639,8 @@ impl<'a> SdatSequencePlayer<'a> {
             next_note: 0,
             priority_changes,
             next_priority_change: 0,
+            pitch_changes,
+            next_pitch_change: 0,
             track_releases,
             next_track_release: 0,
             active,
@@ -963,7 +1011,7 @@ impl<'a> SdatSequencePlayer<'a> {
             self.process_due_priority_changes_managed(
                 runtime,
                 Some((next.start_frame, next.source_event_index)),
-            );
+            )?;
             let scheduled = &mut self.scheduled[self.next_note];
 
             let muted = self.controls.muted_tracks & (1_u32 << scheduled.track) != 0;
@@ -987,12 +1035,14 @@ impl<'a> SdatSequencePlayer<'a> {
                 })
             {
                 let active = self.active[active_index];
-                if !self
-                    .mixer
-                    .retune_voice(active.handle, scheduled.effective_key)?
-                {
+                if !self.mixer.retune_pitch_64(
+                    active.handle,
+                    i32::from(scheduled.effective_key) * 64 + scheduled.bend_offset_64,
+                )? {
                     return Err(SdatPlayerError::InvalidScheduledVoiceState);
                 }
+                self.active[active_index].effective_key = scheduled.effective_key;
+                self.active[active_index].bend_offset_64 = scheduled.bend_offset_64;
                 let gain_scale = if muted && self.controls.mute_mode == SdatPlayerMuteMode::NoStop {
                     0.0
                 } else {
@@ -1006,8 +1056,7 @@ impl<'a> SdatSequencePlayer<'a> {
                 self.active[active_index].base_parameters = scheduled.parameters;
                 self.active[active_index].track_priority = scheduled.track_priority;
                 if let Some(channel) = active.global_channel {
-                    let player_priority =
-                        self.priority_override.unwrap_or(active.player_priority);
+                    let player_priority = self.priority_override.unwrap_or(active.player_priority);
                     runtime.update_priority(
                         channel,
                         player_priority.saturating_add(scheduled.track_priority),
@@ -1135,6 +1184,8 @@ impl<'a> SdatSequencePlayer<'a> {
                 player_priority: sequence_priority,
                 track_priority,
                 velocity,
+                effective_key: scheduled.effective_key,
+                bend_offset_64: scheduled.bend_offset_64,
                 base_parameters: scheduled.parameters,
                 off_frame: scheduled.off_frame,
                 stop_on_off: scheduled.stop_on_off,
@@ -1142,7 +1193,7 @@ impl<'a> SdatSequencePlayer<'a> {
             });
             self.next_note += 1;
         }
-        self.process_due_priority_changes_managed(runtime, None);
+        self.process_due_priority_changes_managed(runtime, None)?;
         Ok(())
     }
 
@@ -1150,12 +1201,8 @@ impl<'a> SdatSequencePlayer<'a> {
         &mut self,
         runtime: &mut SdatAudioRuntime,
         before_event: Option<(u64, usize)>,
-    ) {
-        while let Some(release) = self
-            .track_releases
-            .get(self.next_track_release)
-            .copied()
-        {
+    ) -> Result<(), SdatPlayerError> {
+        while let Some(release) = self.track_releases.get(self.next_track_release).copied() {
             if release.frame > self.current_frame {
                 break;
             }
@@ -1199,6 +1246,40 @@ impl<'a> SdatSequencePlayer<'a> {
             }
             self.next_priority_change += 1;
         }
+
+        while let Some(change) = self.pitch_changes.get(self.next_pitch_change).copied() {
+            if change.frame > self.current_frame {
+                break;
+            }
+            if let Some((note_frame, note_event_index)) = before_event
+                && change.frame == note_frame
+                && change.source_event_index >= note_event_index
+            {
+                break;
+            }
+            self.apply_track_pitch_change(change)?;
+            self.next_pitch_change += 1;
+        }
+        Ok(())
+    }
+
+    /// Aplica o pitch bend vigente da trilha às vozes ainda presentes no mixer.
+    ///
+    /// O deslocamento é somado à tecla efetiva de cada voz; cursor, fase e
+    /// envelope permanecem intactos. Vozes que já saíram do mixer são ignoradas.
+    fn apply_track_pitch_change(
+        &mut self,
+        change: ScheduledTrackPitchChange,
+    ) -> Result<(), SdatPlayerError> {
+        for active in &mut self.active {
+            if active.track != change.track {
+                continue;
+            }
+            active.bend_offset_64 = change.bend_offset_64;
+            let pitch_64 = i32::from(active.effective_key) * 64 + change.bend_offset_64;
+            self.mixer.retune_pitch_64(active.handle, pitch_64)?;
+        }
+        Ok(())
     }
 
     fn release_track_voices_managed(
@@ -1264,15 +1345,25 @@ impl<'a> SdatSequencePlayer<'a> {
             .priority_changes
             .get(self.next_priority_change)
             .map(|change| change.frame);
+        let next_pitch = self
+            .pitch_changes
+            .get(self.next_pitch_change)
+            .map(|change| change.frame);
         let next_track_release = self
             .track_releases
             .get(self.next_track_release)
             .map(|release| release.frame);
-        [next_note, next_off, next_priority, next_track_release]
-            .into_iter()
-            .flatten()
-            .min()
-            .map(|frame| frame.saturating_sub(self.current_frame))
+        [
+            next_note,
+            next_off,
+            next_priority,
+            next_pitch,
+            next_track_release,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .map(|frame| frame.saturating_sub(self.current_frame))
     }
 
     /// Renderiza um segmento já arbitrado pelo coordenador global.
@@ -1378,6 +1469,24 @@ impl<'a> SdatSequencePlayer<'a> {
                     continue;
                 }
 
+                let next_pitch = self
+                    .pitch_changes
+                    .get(self.next_pitch_change)
+                    .copied()
+                    .filter(|change| change.frame <= self.current_frame);
+                let pitch_is_next = match (next_pitch, next_note) {
+                    (Some(change), Some(note)) => (change.frame, change.source_event_index) <= note,
+                    (Some(_), None) => true,
+                    _ => false,
+                };
+                if pitch_is_next {
+                    let change = next_pitch.expect("pitch change candidate selected");
+                    self.apply_track_pitch_change(change)?;
+                    self.next_pitch_change += 1;
+                    progressed = true;
+                    continue;
+                }
+
                 let Some(scheduled) = self.scheduled.get_mut(self.next_note) else {
                     break;
                 };
@@ -1393,19 +1502,21 @@ impl<'a> SdatSequencePlayer<'a> {
                     })
                 {
                     let active = self.active[active_index];
-                    if !self
-                        .mixer
-                        .retune_voice(active.handle, scheduled.effective_key)?
-                    {
+                    if !self.mixer.retune_pitch_64(
+                        active.handle,
+                        i32::from(scheduled.effective_key) * 64 + scheduled.bend_offset_64,
+                    )? {
                         return Err(SdatPlayerError::InvalidScheduledVoiceState);
                     }
+                    self.active[active_index].effective_key = scheduled.effective_key;
+                    self.active[active_index].bend_offset_64 = scheduled.bend_offset_64;
                     let muted = self.controls.muted_tracks & (1_u32 << scheduled.track) != 0;
-                    let gain_scale = if muted && self.controls.mute_mode == SdatPlayerMuteMode::NoStop
-                    {
-                        0.0
-                    } else {
-                        f64::from(self.controls.volume) / 127.0
-                    };
+                    let gain_scale =
+                        if muted && self.controls.mute_mode == SdatPlayerMuteMode::NoStop {
+                            0.0
+                        } else {
+                            f64::from(self.controls.volume) / 127.0
+                        };
                     self.mixer.set_voice_parameters(
                         active.handle,
                         scheduled.parameters.scaled_gain(gain_scale),
@@ -1454,6 +1565,8 @@ impl<'a> SdatSequencePlayer<'a> {
                     player_priority: scheduled.player_priority,
                     track_priority: scheduled.track_priority,
                     velocity: scheduled.velocity,
+                    effective_key: scheduled.effective_key,
+                    bend_offset_64: scheduled.bend_offset_64,
                     base_parameters: scheduled.parameters,
                     off_frame: scheduled.off_frame,
                     stop_on_off: scheduled.stop_on_off,
@@ -2311,6 +2424,7 @@ mod shared_engine_tests {
                 velocity: 127,
                 tie: false,
                 effective_key: 60 + track,
+                bend_offset_64: 0,
                 start_frame: 0,
                 off_frame: 100,
                 source: Some(source),
@@ -2341,6 +2455,7 @@ mod shared_engine_tests {
                 velocity: 100,
                 tie: true,
                 effective_key: 60,
+                bend_offset_64: 0,
                 start_frame: 0,
                 off_frame: u64::MAX,
                 source: Some(SdatAudioVoice::Square(
@@ -2358,6 +2473,7 @@ mod shared_engine_tests {
                 velocity: 80,
                 tie: true,
                 effective_key: 72,
+                bend_offset_64: 0,
                 start_frame: 0,
                 off_frame: u64::MAX,
                 source: Some(SdatAudioVoice::Square(
@@ -2369,13 +2485,17 @@ mod shared_engine_tests {
             },
         ];
 
-        player.process_due_events().expect("iniciar primeira nota Tie");
+        player
+            .process_due_events()
+            .expect("iniciar primeira nota Tie");
         let handle = player.channels[0].expect("primeira voz alocada");
         assert_eq!(player.active.len(), 1);
         assert_eq!(player.mixer.voice_count(), 1);
         assert_eq!(player.active[0].off_frame, u64::MAX);
 
-        player.process_due_events().expect("retunar voz pela segunda nota Tie");
+        player
+            .process_due_events()
+            .expect("retunar voz pela segunda nota Tie");
         assert_eq!(player.channels[0], Some(handle));
         assert_eq!(player.active.len(), 1);
         assert_eq!(player.mixer.voice_count(), 1);
@@ -2389,7 +2509,9 @@ mod shared_engine_tests {
             track: 0,
             kind: TrackReleaseKind::AllVoices,
         });
-        player.process_due_events().expect("Tie off libera a voz da trilha");
+        player
+            .process_due_events()
+            .expect("Tie off libera a voz da trilha");
         assert_eq!(player.channels[0], None);
         assert!(player.active.is_empty());
         assert_eq!(player.mixer.voice_count(), 0);
@@ -2407,6 +2529,7 @@ mod shared_engine_tests {
             velocity: 127,
             tie: false,
             effective_key: 69,
+            bend_offset_64: 0,
             start_frame: 0,
             off_frame: u64::MAX,
             source: Some(SdatAudioVoice::Square(
@@ -2417,7 +2540,9 @@ mod shared_engine_tests {
             stop_on_off: true,
         });
 
-        player.process_due_events().expect("iniciar nota contínua de duração zero");
+        player
+            .process_due_events()
+            .expect("iniciar nota contínua de duração zero");
         let handle = player.channels[0].expect("canal reservado");
         assert_eq!(player.active.len(), 1);
         assert_eq!(player.active[0].off_frame, u64::MAX);
@@ -2429,7 +2554,9 @@ mod shared_engine_tests {
             track: 3,
             kind: TrackReleaseKind::TiedVoices,
         });
-        player.process_due_events().expect("fim de trilha encerra a fonte contínua");
+        player
+            .process_due_events()
+            .expect("fim de trilha encerra a fonte contínua");
         assert_eq!(player.channels[0], None);
         assert!(player.active.is_empty());
         assert!(!player.mixer.contains_voice(handle));
@@ -2618,6 +2745,8 @@ mod shared_engine_tests {
             player_priority: 64,
             track_priority: 64,
             velocity: 127,
+            effective_key: 60,
+            bend_offset_64: 0,
             base_parameters: base,
             off_frame: 100,
             stop_on_off: false,
@@ -2672,6 +2801,208 @@ mod shared_engine_tests {
         assert_eq!(engine.active_sequence_count(), 0);
         assert_eq!(engine.occupied_channel_count(), 0);
         assert_eq!(engine.occupied_track_count(), 0);
+    }
+
+    fn square_frequency(player: &SdatSequencePlayer<'_>, handle: SdatVoiceHandle) -> f64 {
+        match player.mixer.voice_source(handle) {
+            Some(SdatAudioVoice::Square(voice)) => voice.frequency_hz(),
+            other => panic!("voz quadrada esperada, obtido {other:?}"),
+        }
+    }
+
+    fn reference_square_frequency(midi_note: i16) -> f64 {
+        crate::PsgSquareVoice::for_midi_note(32_768, midi_note, 0)
+            .unwrap()
+            .frequency_hz()
+    }
+
+    fn active_handle_of_track(player: &SdatSequencePlayer<'_>, track: u8) -> SdatVoiceHandle {
+        player
+            .active
+            .iter()
+            .find(|active| active.track == track)
+            .expect("voz ativa da trilha")
+            .handle
+    }
+
+    #[test]
+    fn sseq_pitch_change_retunes_only_active_voices_of_that_track() {
+        let mut player = player_with_scheduled_psg_notes(2);
+        player.pitch_changes.push(ScheduledTrackPitchChange {
+            frame: 10,
+            source_event_index: 100,
+            track: 0,
+            bend_offset_64: 128,
+        });
+
+        player.process_due_events().expect("iniciar as duas notas");
+        let track0 = active_handle_of_track(&player, 0);
+        let track1 = active_handle_of_track(&player, 1);
+        assert!((square_frequency(&player, track0) - reference_square_frequency(60)).abs() < 1e-9);
+
+        player.current_frame = 10;
+        player.process_due_events().expect("aplicar o pitch bend");
+
+        // +128/64 = dois semitons na trilha 0; a trilha 1 não muda.
+        assert!((square_frequency(&player, track0) - reference_square_frequency(62)).abs() < 1e-9);
+        assert!((square_frequency(&player, track1) - reference_square_frequency(61)).abs() < 1e-9);
+        assert_eq!(player.next_pitch_change, 1);
+        assert_eq!(player.active_voice_count(), 2);
+    }
+
+    #[test]
+    fn sseq_pitch_change_keeps_fractional_semitone_resolution() {
+        let mut player = player_with_scheduled_psg_notes(1);
+        player.pitch_changes.push(ScheduledTrackPitchChange {
+            frame: 0,
+            source_event_index: 100,
+            track: 0,
+            bend_offset_64: 32,
+        });
+
+        player
+            .process_due_events()
+            .expect("nota e bend fracionário");
+        let handle = active_handle_of_track(&player, 0);
+        let frequency = square_frequency(&player, handle);
+        assert!(frequency > reference_square_frequency(60));
+        assert!(frequency < reference_square_frequency(61));
+    }
+
+    #[test]
+    fn sseq_negative_pitch_change_lowers_the_voice() {
+        let mut player = player_with_scheduled_psg_notes(1);
+        player.pitch_changes.push(ScheduledTrackPitchChange {
+            frame: 0,
+            source_event_index: 100,
+            track: 0,
+            bend_offset_64: -128,
+        });
+
+        player.process_due_events().expect("nota e bend negativo");
+        let handle = active_handle_of_track(&player, 0);
+        assert!((square_frequency(&player, handle) - reference_square_frequency(58)).abs() < 1e-9);
+        assert_eq!(player.active[0].bend_offset_64, -128);
+    }
+
+    #[test]
+    fn sseq_pitch_change_before_the_note_in_event_order_does_not_retune_it() {
+        let mut player = player_with_scheduled_psg_notes(1);
+        // A nota tem source_event_index 0; um bend com índice menor no mesmo
+        // frame já está embutido na nota e não pode retunar a nova voz.
+        player.scheduled[0].source_event_index = 5;
+        player.pitch_changes.push(ScheduledTrackPitchChange {
+            frame: 0,
+            source_event_index: 2,
+            track: 0,
+            bend_offset_64: 192,
+        });
+
+        player.process_due_events().expect("bend antes da nota");
+        let handle = active_handle_of_track(&player, 0);
+        assert!((square_frequency(&player, handle) - reference_square_frequency(60)).abs() < 1e-9);
+        assert_eq!(player.next_pitch_change, 1);
+    }
+
+    #[test]
+    fn sseq_pitch_change_after_the_note_in_event_order_retunes_the_new_voice() {
+        let mut player = player_with_scheduled_psg_notes(1);
+        player.pitch_changes.push(ScheduledTrackPitchChange {
+            frame: 0,
+            source_event_index: 100,
+            track: 0,
+            bend_offset_64: 192,
+        });
+
+        player.process_due_events().expect("bend depois da nota");
+        let handle = active_handle_of_track(&player, 0);
+        assert!((square_frequency(&player, handle) - reference_square_frequency(63)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tie_note_carries_its_own_pitch_bend_into_the_retune() {
+        let mut player = empty_player();
+        let parameters = SdatMixParameters::new(1.0, 64).unwrap();
+        for (index, (key, bend_offset_64)) in [(60_u8, 0_i32), (72, 64)].into_iter().enumerate() {
+            player.scheduled.push(ScheduledVoice {
+                track: 0,
+                source_event_index: index,
+                player_priority: 64,
+                track_priority: 64,
+                velocity: 100,
+                tie: true,
+                effective_key: key,
+                bend_offset_64,
+                start_frame: 0,
+                off_frame: u64::MAX,
+                source: Some(SdatAudioVoice::Square(
+                    crate::PsgSquareVoice::for_midi_note(32_768, i16::from(key), 3).unwrap(),
+                )),
+                parameters,
+                envelope: None,
+                stop_on_off: true,
+            });
+        }
+
+        player.process_due_events().expect("primeira nota Tie");
+        player
+            .process_due_events()
+            .expect("segunda nota Tie com bend");
+        let handle = active_handle_of_track(&player, 0);
+        // Tecla 72 com bend de +64/64 = um semitom.
+        assert!((square_frequency(&player, handle) - reference_square_frequency(73)).abs() < 1e-9);
+        assert_eq!(player.active[0].effective_key, 72);
+        assert_eq!(player.active[0].bend_offset_64, 64);
+    }
+
+    #[test]
+    fn frames_until_next_event_includes_pending_pitch_changes() {
+        let mut player = empty_player();
+        // O player vazio agenda o release de fim de trilha; isola o evento de pitch.
+        player.track_releases.clear();
+        assert_eq!(player.frames_until_next_event(), None);
+        player.pitch_changes.push(ScheduledTrackPitchChange {
+            frame: 7,
+            source_event_index: 0,
+            track: 0,
+            bend_offset_64: 64,
+        });
+        assert_eq!(player.frames_until_next_event(), Some(7));
+    }
+
+    #[test]
+    fn engine_splits_blocks_at_pitch_changes_and_retunes_active_global_voices() {
+        let mut engine = SdatAudioEngine::new();
+        let mut player = player_with_scheduled_psg_notes(1);
+        player.pitch_changes.push(ScheduledTrackPitchChange {
+            frame: 2,
+            source_event_index: 100,
+            track: 0,
+            bend_offset_64: 128,
+        });
+        let owner = engine.add_sequence(21, 4, player).unwrap();
+
+        let mut before = [0.0_f64; 4];
+        engine.render(&mut before).unwrap();
+        let handle_and_frequency = |engine: &SdatAudioEngine| {
+            let player = &engine
+                .sequences
+                .iter()
+                .flatten()
+                .find(|sequence| sequence.owner_id == owner)
+                .unwrap()
+                .player;
+            let handle = active_handle_of_track(player, 0);
+            (handle, square_frequency(player, handle))
+        };
+        let (handle, frequency) = handle_and_frequency(&engine);
+        assert!((frequency - reference_square_frequency(60)).abs() < 1e-9);
+
+        let mut after = [0.0_f64; 2];
+        engine.render(&mut after).unwrap();
+        let (same_handle, retuned) = handle_and_frequency(&engine);
+        assert_eq!(same_handle, handle);
+        assert!((retuned - reference_square_frequency(62)).abs() < 1e-9);
     }
 }
 

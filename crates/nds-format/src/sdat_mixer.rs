@@ -275,6 +275,15 @@ impl<'a> SdatStereoMixer<'a> {
         Ok(true)
     }
 
+    /// Fonte da voz para inspeção nos testes de integração do player.
+    #[cfg(test)]
+    pub(crate) fn voice_source(&self, handle: SdatVoiceHandle) -> Option<&SdatAudioVoice<'a>> {
+        self.voices
+            .iter()
+            .find(|voice| voice.handle == handle)
+            .map(|voice| &voice.source)
+    }
+
     /// Ganho instantâneo da envelope da voz; 1.0 quando não há envelope.
     #[must_use]
     pub fn voice_envelope_gain(&self, handle: SdatVoiceHandle) -> Option<f64> {
@@ -509,20 +518,19 @@ mod tests {
 
     #[test]
     fn retunes_an_existing_voice_without_changing_its_handle() {
-        let source = SdatAudioVoice::Square(
-            PsgSquareVoice::for_midi_note(32_768, 69, 3).unwrap(),
-        );
+        let source = SdatAudioVoice::Square(PsgSquareVoice::for_midi_note(32_768, 69, 3).unwrap());
         let mut mixer = SdatStereoMixer::new();
         let handle = mixer
-            .push_voice_with_handle(
-                source,
-                SdatMixParameters::new(1.0, 64).unwrap(),
-            )
+            .push_voice_with_handle(source, SdatMixParameters::new(1.0, 64).unwrap())
             .unwrap();
 
         assert!(mixer.retune_voice(handle, 81).unwrap());
         assert!(mixer.contains_voice(handle));
-        assert!(!mixer.retune_voice(SdatVoiceHandle::for_test(u64::MAX), 81).unwrap());
+        assert!(
+            !mixer
+                .retune_voice(SdatVoiceHandle::for_test(u64::MAX), 81)
+                .unwrap()
+        );
     }
 
     #[test]

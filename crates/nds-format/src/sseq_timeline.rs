@@ -627,7 +627,7 @@ impl SseqTimeline {
                             });
                         }
                         let bend_offset_64 =
-                            (i32::from(track.pitch_bend) * i32::from(track.bend_range) * 64) >> 7;
+                            pitch_bend_offset_64(track.pitch_bend, track.bend_range);
                         events.push(SseqTimelineEvent::PitchChange {
                             tick: track.tick,
                             track: track_id,
@@ -798,6 +798,16 @@ impl TrackState {
             backward_jumps: Vec::new(),
         }
     }
+}
+
+/// Converte pitch bend e alcance SSEQ em unidades de 1/64 de semitom.
+///
+/// O driver multiplica o bend assinado (−128..=127) pelo alcance em semitons e
+/// divide por 128; o resultado mantém a fração de 1/64 de semitom para o pitch
+/// fracionário das vozes.
+#[must_use]
+pub(crate) const fn pitch_bend_offset_64(pitch_bend: i16, bend_range: i16) -> i32 {
+    (pitch_bend as i32 * bend_range as i32 * 64) >> 7
 }
 
 #[cfg(test)]
@@ -1064,7 +1074,13 @@ mod tests {
         .expect("máscara de trilhas válida");
 
         assert_eq!(timeline.tracks_started(), 1);
-        assert_eq!(timeline.events().len(), 1);
+        // Somente a trilha 0 executa: uma nota e o TrackEnd dela (a trilha 1 não foi alocada).
+        assert_eq!(note_keys(&timeline), vec![0x3C]);
+        assert_eq!(timeline.events().len(), 2);
+        assert!(matches!(
+            timeline.events().last(),
+            Some(SseqTimelineEvent::TrackEnd { track: 0, .. })
+        ));
     }
 
     fn note_keys(timeline: &SseqTimeline) -> Vec<u8> {
@@ -1081,7 +1097,11 @@ mod tests {
     #[test]
     fn ignores_unmatched_loop_end() {
         let timeline = run(&[0xFC, 0xFF]).expect("FC sem D4 não repete a trilha");
-        assert!(timeline.events().is_empty());
+        // FC sem D4 é ignorado: o único evento é o fim da trilha em FF.
+        assert!(matches!(
+            timeline.events(),
+            [SseqTimelineEvent::TrackEnd { track: 0, .. }]
+        ));
     }
 
     #[test]
@@ -1346,4 +1366,14 @@ mod tests {
         assert_eq!(notes, [(0, 0x3C, 64, 2), (3, 0x40, -64, 4)]);
     }
 
+    #[test]
+    fn pitch_bend_offset_uses_signed_fractional_semitone_units() {
+        assert_eq!(pitch_bend_offset_64(0, 2), 0);
+        assert_eq!(pitch_bend_offset_64(64, 2), 64);
+        assert_eq!(pitch_bend_offset_64(-64, 2), -64);
+        assert_eq!(pitch_bend_offset_64(127, 12), 762);
+        assert_eq!(pitch_bend_offset_64(-128, 12), -768);
+        // O deslocamento aritmético arredonda para baixo, como no driver.
+        assert_eq!(pitch_bend_offset_64(-1, 2), -1);
+    }
 }
