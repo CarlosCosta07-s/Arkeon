@@ -6,10 +6,16 @@ O módulo `arkeon_renderer::vram` mantém os bytes físicos dos bancos A–I e
 constrói mapas separados para as janelas acessíveis pela CPU e para os slots
 consumidos pelos motores gráficos.
 
-A implementação recebe os valores de VRAMCNT explicitamente por
-`Vram::set_bank_control` ou `Vram::set_bank_controls`. Ela ainda não intercepta
-as escritas no arquivo de registradores do runtime DS; essa ligação pertence à
-próxima etapa de integração.
+O dispositivo MMIO `arkeon_ds_services::VramControlRegisters` agora guarda o
+intervalo 0x04000240..0x04000249, incluindo WRAMCNT em 0x247. As leituras e
+escritas feitas por `GuestMemorySession` atualizam e consultam esse arquivo de
+registradores, e `vram_control_registers().bank_controls()` fornece um snapshot
+ordenado A–I.
+
+O renderer continua independente do runtime: o futuro frame pipeline deve
+passar esse snapshot para `Vram::set_bank_controls`. A cópia dos valores já
+está disponível na sessão; o ciclo de sincronização e a leitura automática de
+DISPCNT/BGxCNT ainda precisam ser ligados.
 
 ## Bancos físicos
 
@@ -64,11 +70,12 @@ atribuição na ordem A–I. Isso é uma política determinística de host, não
 simulação completa do barramento: leituras OR e difusão de escritas para bancos
 sobrepostos ainda não estão implementadas.
 
-Também permanecem pendentes a interceptação automática das escritas VRAMCNT
-pelo runtime DS, a associação dos mapas VRAM aos registradores DISPCNT/BGxCNT,
-a construção das camadas BG/OBJ a partir da memória mapeada, a captura de
-display e a apresentação integrada dos dois engines. O módulo de VRAM sozinho
-não significa que a composição 2D de Platinum esteja concluída.
+Também permanecem pendentes a sincronização do snapshot VRAMCNT com a
+instância de `Vram` usada pelo frame pipeline, a leitura automática de
+DISPCNT/BGxCNT/HOFS/VOFS pelo runtime, a construção/seleção automática de BG/OBJ,
+a captura de display e a apresentação integrada dos dois engines. O MMIO de
+VRAMCNT e os construtores individuais de BG não significam que a composição
+2D de Platinum esteja concluída.
 
 ## Testes
 
