@@ -37,8 +37,10 @@ O Eidos separa a camada de entrada lógica da camada de plataforma. O SDK recebe
 - Tab e clique do stick direito são expostos como avanço rápido separado, nunca como botão DS.
 - Mouse/ponteiro só vira stylus se `Viewport::window_to_touch` localizar o ponto dentro da tela inferior, respeitando layout, letterbox e troca de telas.
 - Mapas de teclado substituíveis e validados contra duplicidade.
+- Controles virtuais multitoque configuráveis por regiões: D-pad de oito direções, botões que aceitam deslizar entre áreas, múltiplos dedos simultâneos e retenção de taps rápidos por quatro ciclos de pump.
+- Mudanças de layout liberam dedos ativos; a camada de eventos sabe se um dedo pertence ao controle virtual e pode impedir que o mesmo toque seja tratado também como stylus/UI.
 
-O módulo recebe scancodes SDL como identificadores numéricos, mas não depende nem inicializa SDL. Isso mantém o mesmo núcleo lógico utilizável no Windows, Linux e Android.
+O módulo recebe scancodes SDL como identificadores numéricos, mas não depende nem inicializa SDL. Isso mantém o mesmo núcleo lógico utilizável no Windows, Linux e Android. A camada visual ainda precisa desenhar as regiões fornecidas ao `TouchControlMapper` e fornecer seus eventos multitoque.
 
 ## Limites ainda abertos
 
