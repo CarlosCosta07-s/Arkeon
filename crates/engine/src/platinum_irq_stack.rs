@@ -13,6 +13,8 @@ use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemoryError, Gue
 pub const PLATINUM_IRQ_STACK_BOTTOM_MAGIC: u32 = 0xFDDB_597D;
 /// Marcador NitroSDK escrito no topo da pilha IRQ ARM9.
 pub const PLATINUM_IRQ_STACK_TOP_MAGIC: u32 = 0x7BF9_DD5B;
+/// Marcador NitroSDK usado para detectar aproximação do limite superior da pilha IRQ.
+pub const PLATINUM_IRQ_STACK_WARNING_MAGIC: u32 = 0x597D_FBD9;
 
 /// Resultado de `OS_GetIrqStackStatus` para a pilha IRQ ARM9.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +24,8 @@ pub enum PlatinumIrqStackStatus {
     NoError = 0,
     /// O marcador do topo foi sobrescrito.
     Overflow = 1,
+    /// O marcador intermediário de aviso foi sobrescrito.
+    AboutToOverflow = 2,
     /// O marcador da base foi sobrescrito.
     Underflow = 3,
 }
@@ -38,6 +42,12 @@ pub enum PlatinumIrqStackError {
         /// Falha ao restaurar o valor anterior do marcador inferior.
         rollback_error: GuestMemoryError,
     },
+    /// O SDK não permite configurar zero como deslocamento de aviso.
+    WarningOffsetZero,
+    /// O deslocamento precisa ser alinhado a quatro bytes.
+    WarningOffsetUnaligned(u32),
+    /// O deslocamento precisa ficar dentro da pilha IRQ de Platinum.
+    WarningOffsetOutOfRange { offset: u32, stack_size: u32 },
 }
 
 impl Display for PlatinumIrqStackError {
@@ -53,6 +63,17 @@ impl Display for PlatinumIrqStackError {
                 formatter,
                 "falha ao gravar o marcador IRQ ({write_error}) e ao reverter a base ({rollback_error})"
             ),
+            Self::WarningOffsetZero => {
+                formatter.write_str("o deslocamento de aviso da pilha IRQ não pode ser zero")
+            }
+            Self::WarningOffsetUnaligned(offset) => write!(
+                formatter,
+                "o deslocamento de aviso da pilha IRQ precisa ser alinhado a 4 bytes: {offset:#x}"
+            ),
+            Self::WarningOffsetOutOfRange { offset, stack_size } => write!(
+                formatter,
+                "o deslocamento de aviso {offset:#x} excede a pilha IRQ de {stack_size:#x} bytes"
+            ),
         }
     }
 }
@@ -62,6 +83,9 @@ impl Error for PlatinumIrqStackError {
         match self {
             Self::GuestMemory(error) => Some(error),
             Self::RollbackFailed { write_error, .. } => Some(write_error),
+            Self::WarningOffsetZero
+            | Self::WarningOffsetUnaligned(_)
+            | Self::WarningOffsetOutOfRange { .. } => None,
         }
     }
 }
@@ -117,6 +141,44 @@ pub fn initialize_platinum_irq_stack_checker(
     Ok(())
 }
 
+/// Configura o marcador intermediário usado por
+/// `OS_SetIrqStackWarningOffset`, mantendo o deslocamento isolado nesta sessão.
+///
+/// O contrato Nitro exige offset não zero, alinhamento de quatro bytes e valor
+/// estritamente menor que o tamanho da pilha IRQ. O estado da sessão só muda
+/// depois que a gravação do marcador no DTCM guest for concluída.
+pub fn set_platinum_irq_stack_warning_offset(
+    session: &mut GuestMemorySession,
+    offset: u32,
+) -> Result<(), PlatinumIrqStackError> {
+    let stack_size =
+        arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_END
+            - arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START;
+
+    if offset == 0 {
+        return Err(PlatinumIrqStackError::WarningOffsetZero);
+    }
+    if offset & 3 != 0 {
+        return Err(PlatinumIrqStackError::WarningOffsetUnaligned(offset));
+    }
+    if offset >= stack_size {
+        return Err(PlatinumIrqStackError::WarningOffsetOutOfRange { offset, stack_size });
+    }
+
+    let warning_address = GuestAddress::new(
+        arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + offset,
+    );
+    session
+        .write_u32_le(
+            GuestMemoryDomain::Arm9,
+            warning_address,
+            PLATINUM_IRQ_STACK_WARNING_MAGIC,
+        )
+        .map_err(PlatinumIrqStackError::GuestMemory)?;
+    session.set_irq_stack_warning_offset(offset);
+    Ok(())
+}
+
 /// Consulta os marcadores conforme a ordem de prioridade do NitroSDK.
 ///
 /// O Nitro verifica primeiro o topo (overflow) e somente depois a base
@@ -137,6 +199,19 @@ pub fn platinum_irq_stack_status(
         return Ok(PlatinumIrqStackStatus::Overflow);
     }
 
+    let warning_offset = session.irq_stack_warning_offset();
+    if warning_offset != 0 {
+        let warning_address = GuestAddress::new(
+            arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + warning_offset,
+        );
+        let warning = session
+            .read_u32_le(GuestMemoryDomain::Arm9, warning_address)
+            .map_err(PlatinumIrqStackError::GuestMemory)?;
+        if warning != PLATINUM_IRQ_STACK_WARNING_MAGIC {
+            return Ok(PlatinumIrqStackStatus::AboutToOverflow);
+        }
+    }
+
     let bottom = session
         .read_u32_le(GuestMemoryDomain::Arm9, bottom_address)
         .map_err(PlatinumIrqStackError::GuestMemory)?;
@@ -150,8 +225,10 @@ pub fn platinum_irq_stack_status(
 #[cfg(test)]
 mod tests {
     use super::{
-        PLATINUM_IRQ_STACK_BOTTOM_MAGIC, PLATINUM_IRQ_STACK_TOP_MAGIC, PlatinumIrqStackStatus,
+        PLATINUM_IRQ_STACK_BOTTOM_MAGIC, PLATINUM_IRQ_STACK_TOP_MAGIC,
+        PLATINUM_IRQ_STACK_WARNING_MAGIC, PlatinumIrqStackError, PlatinumIrqStackStatus,
         initialize_platinum_irq_stack_checker, platinum_irq_stack_status,
+        set_platinum_irq_stack_warning_offset,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
@@ -194,9 +271,39 @@ mod tests {
     }
 
     #[test]
-    fn status_checks_top_before_bottom_like_the_nitro_sdk() {
+    fn warning_marker_reports_about_to_overflow() {
         let mut session = session_with_dtcm();
         initialize_platinum_irq_stack_checker(&mut session).expect("gravar marcadores IRQ");
+        let offset = 0x100;
+        set_platinum_irq_stack_warning_offset(&mut session, offset)
+            .expect("configurar marcador de aviso");
+        let warning_address = GuestAddress::new(
+            arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + offset,
+        );
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, warning_address),
+            Ok(PLATINUM_IRQ_STACK_WARNING_MAGIC)
+        );
+        assert_eq!(
+            platinum_irq_stack_status(&session),
+            Ok(PlatinumIrqStackStatus::NoError)
+        );
+
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, warning_address, 0)
+            .expect("corromper marcador de aviso");
+        assert_eq!(
+            platinum_irq_stack_status(&session),
+            Ok(PlatinumIrqStackStatus::AboutToOverflow)
+        );
+    }
+
+    #[test]
+    fn status_checks_overflow_before_warning_and_underflow() {
+        let mut session = session_with_dtcm();
+        initialize_platinum_irq_stack_checker(&mut session).expect("gravar marcadores IRQ");
+        set_platinum_irq_stack_warning_offset(&mut session, 0x100)
+            .expect("configurar marcador de aviso");
 
         session
             .write_u32_le(
@@ -208,13 +315,48 @@ mod tests {
         session
             .write_u32_le(
                 GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + 0x100),
+                0,
+            )
+            .expect("corromper marcador de aviso");
+        session
+            .write_u32_le(
+                GuestMemoryDomain::Arm9,
                 GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_END - 4),
                 0,
             )
             .expect("corromper marcador de base");
+
         assert_eq!(
             platinum_irq_stack_status(&session),
             Ok(PlatinumIrqStackStatus::Overflow)
+        );
+    }
+
+    #[test]
+    fn warning_status_has_priority_over_underflow() {
+        let mut session = session_with_dtcm();
+        initialize_platinum_irq_stack_checker(&mut session).expect("gravar marcadores IRQ");
+        set_platinum_irq_stack_warning_offset(&mut session, 0x100)
+            .expect("configurar marcador de aviso");
+        session
+            .write_u32_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + 0x100),
+                0,
+            )
+            .expect("corromper marcador de aviso");
+        session
+            .write_u32_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_END - 4),
+                0,
+            )
+            .expect("corromper marcador de base");
+
+        assert_eq!(
+            platinum_irq_stack_status(&session),
+            Ok(PlatinumIrqStackStatus::AboutToOverflow)
         );
     }
 
@@ -233,6 +375,58 @@ mod tests {
         assert_eq!(
             platinum_irq_stack_status(&session),
             Ok(PlatinumIrqStackStatus::Underflow)
+        );
+    }
+
+    #[test]
+    fn warning_offset_validation_matches_the_nitro_contract() {
+        let mut session = session_with_dtcm();
+        initialize_platinum_irq_stack_checker(&mut session).expect("gravar marcadores IRQ");
+
+        assert_eq!(
+            set_platinum_irq_stack_warning_offset(&mut session, 0),
+            Err(PlatinumIrqStackError::WarningOffsetZero)
+        );
+        assert_eq!(
+            set_platinum_irq_stack_warning_offset(&mut session, 3),
+            Err(PlatinumIrqStackError::WarningOffsetUnaligned(3))
+        );
+        assert_eq!(
+            set_platinum_irq_stack_warning_offset(&mut session, 0x800),
+            Err(PlatinumIrqStackError::WarningOffsetOutOfRange {
+                offset: 0x800,
+                stack_size: 0x800,
+            })
+        );
+        assert_eq!(
+            platinum_irq_stack_status(&session),
+            Ok(PlatinumIrqStackStatus::NoError)
+        );
+    }
+
+    #[test]
+    fn warning_offsets_are_isolated_between_guest_sessions() {
+        let mut configured = session_with_dtcm();
+        let mut untouched = session_with_dtcm();
+        initialize_platinum_irq_stack_checker(&mut configured).expect("gravar checker A");
+        initialize_platinum_irq_stack_checker(&mut untouched).expect("gravar checker B");
+        set_platinum_irq_stack_warning_offset(&mut configured, 0x100)
+            .expect("configurar aviso apenas na sessão A");
+        configured
+            .write_u32_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_START + 0x100),
+                0,
+            )
+            .expect("corromper marcador da sessão A");
+
+        assert_eq!(
+            platinum_irq_stack_status(&configured),
+            Ok(PlatinumIrqStackStatus::AboutToOverflow)
+        );
+        assert_eq!(
+            platinum_irq_stack_status(&untouched),
+            Ok(PlatinumIrqStackStatus::NoError)
         );
     }
 }
