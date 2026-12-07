@@ -204,11 +204,9 @@ impl PxiReceiveService {
             ..TouchPanelFrameReport::default()
         };
         for data in notifications {
-            let Ok(message) = PxiMessage::new(
-                arkeon_ds_services::TOUCH_PANEL_PXI_FIFO_TAG,
-                data,
-                false,
-            ) else {
+            let Ok(message) =
+                PxiMessage::new(arkeon_ds_services::TOUCH_PANEL_PXI_FIFO_TAG, data, false)
+            else {
                 report.notifications_dropped += 1;
                 continue;
             };
