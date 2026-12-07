@@ -1680,7 +1680,10 @@ fn write_upstream_save_table_size_probe(
                 "static void Pokemon_EncryptData(void *data, u32 bytes, u32 seed)",
             )?);
             generated_unit.push_str("\n\n");
-            generated_unit.push_str(&extract_c_function_named(&pokemon_source, "Pokemon_Init")?);
+            generated_unit.push_str(&extract_c_function(
+                &pokemon_source,
+                "void Pokemon_Init(Pokemon *mon)",
+            )?);
             generated_unit.push_str("\n\n");
             generated_unit.push_str(&extract_c_function_named(
                 &source,
