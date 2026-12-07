@@ -152,7 +152,7 @@ impl Error for WindowHostError {
 /// A janela é criada após Resumed, não no construtor. Isso permite usar a mesma
 /// sequência em desktop e Android, onde o NativeWindow só existe após a retomada.
 pub struct WindowHost {
-    event_loop: EventLoop<()>,
+    event_loop: Option<EventLoop<()>>,
     application: WindowApplication,
     input: HostInputHandle,
 }
@@ -170,7 +170,7 @@ impl WindowHost {
         let input = HostInputHandle::new();
         let application = WindowApplication::new(input.clone());
         Ok(Self {
-            event_loop,
+            event_loop: Some(event_loop),
             application,
             input,
         })
@@ -187,8 +187,12 @@ impl WindowHost {
     /// # Errors
     ///
     /// Retorna erro do event loop, da criação da janela ou do ciclo de superfície.
-    pub fn run(&mut self) -> Result<(), WindowHostError> {
-        self.event_loop
+    pub fn run(mut self) -> Result<(), WindowHostError> {
+        let event_loop = self
+            .event_loop
+            .take()
+            .expect("event loop só pode ser consumido uma vez");
+        event_loop
             .run_app(&mut self.application)
             .map_err(WindowHostError::EventLoop)?;
 
