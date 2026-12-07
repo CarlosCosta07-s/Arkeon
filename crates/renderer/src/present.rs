@@ -128,6 +128,31 @@ pub fn compose_presented_frame(
     bottom: &[[u8; 4]],
     layout: PresentationLayout,
 ) -> Result<PresentedFrame, PresentationError> {
+    let mut pixels = Vec::new();
+    let (width, height) =
+        compose_presented_frame_into(top, bottom, layout, &mut pixels)?;
+    Ok(PresentedFrame {
+        width,
+        height,
+        pixels,
+    })
+}
+
+/// Atualiza um canvas existente, preservando sua alocação quando possível.
+///
+/// Este caminho evita criar e descartar um buffer de pixels a cada frame. O
+/// vetor é redimensionado apenas quando o layout muda e o intervalo é sempre
+/// limpo para preto opaco antes de copiar as telas.
+///
+/// # Errors
+///
+/// Retorna os mesmos erros de compose_presented_frame.
+pub fn compose_presented_frame_into(
+    top: &[[u8; 4]],
+    bottom: &[[u8; 4]],
+    layout: PresentationLayout,
+    pixels: &mut Vec<[u8; 4]>,
+) -> Result<(u32, u32), PresentationError> {
     validate_screen_buffer(Screen::Top, top)?;
     validate_screen_buffer(Screen::Bottom, bottom)?;
 
@@ -137,11 +162,9 @@ pub fn compose_presented_frame(
                 Screen::Top => top,
                 Screen::Bottom => bottom,
             };
-            Ok(PresentedFrame {
-                width: DS_SCREEN_WIDTH,
-                height: DS_SCREEN_HEIGHT,
-                pixels: source.to_vec(),
-            })
+            pixels.clear();
+            pixels.extend_from_slice(source);
+            Ok((DS_SCREEN_WIDTH, DS_SCREEN_HEIGHT))
         }
         PresentationLayout::Dual {
             arrangement,
@@ -170,19 +193,16 @@ pub fn compose_presented_frame(
                 .ok()
                 .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
                 .ok_or(PresentationError::CanvasTooLarge)?;
-            let mut pixels = vec![[0, 0, 0, 255]; pixel_count];
+            pixels.resize(pixel_count, [0, 0, 0, 255]);
+            pixels.fill([0, 0, 0, 255]);
             let (top_origin, bottom_origin) = if swap_screens {
                 (second_origin, first_origin)
             } else {
                 (first_origin, second_origin)
             };
-            blit_native(top, width, &mut pixels, top_origin);
-            blit_native(bottom, width, &mut pixels, bottom_origin);
-            Ok(PresentedFrame {
-                width,
-                height,
-                pixels,
-            })
+            blit_native(top, width, pixels, top_origin);
+            blit_native(bottom, width, pixels, bottom_origin);
+            Ok((width, height))
         }
     }
 }
@@ -286,6 +306,38 @@ mod tests {
         assert_eq!(frame.width, DS_SCREEN_WIDTH);
         assert_eq!(frame.height, DS_SCREEN_HEIGHT);
         assert_eq!(frame.pixels, bottom);
+    }
+
+    #[test]
+    fn reusable_canvas_keeps_allocation_and_clears_the_gap() {
+        use super::compose_presented_frame_into;
+
+        let top = solid([255, 0, 0, 255]);
+        let bottom = solid([0, 0, 255, 255]);
+        let mut pixels = Vec::new();
+        let layout = PresentationLayout::Dual {
+            arrangement: ScreenArrangement::Stacked,
+            gap: 8,
+            swap_screens: false,
+        };
+
+        let (width, height) =
+            compose_presented_frame_into(&top, &bottom, layout, &mut pixels)
+                .expect("primeiro canvas");
+        let allocation = pixels.as_ptr();
+        assert_eq!((width, height), (256, 392));
+
+        pixels.fill([12, 34, 56, 255]);
+        let (next_width, next_height) =
+            compose_presented_frame_into(&top, &bottom, layout, &mut pixels)
+                .expect("canvas reutilizado");
+
+        assert_eq!((next_width, next_height), (width, height));
+        assert_eq!(pixels.as_ptr(), allocation);
+        let gap_start = 192 * width as usize;
+        assert_eq!(pixels[gap_start], [0, 0, 0, 255]);
+        assert_eq!(pixels[0], [255, 0, 0, 255]);
+        assert_eq!(pixels[200 * width as usize], [0, 0, 255, 255]);
     }
 
     #[test]
