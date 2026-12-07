@@ -1361,7 +1361,10 @@ pub enum UpstreamSaveTableInitError {
     /// Falha ao obter os tamanhos originais da tabela.
     Metadata(UpstreamSaveTableError),
     /// O ID solicitado não existe na gSaveTable original.
-    UnknownEntryId { requested: u32 },
+    UnknownEntryId {
+        /// ID solicitado pelo chamador.
+        requested: u32,
+    },
     /// A função original ainda depende de serviços não ligados ao host.
     UnsupportedInitializer {
         /// ID original da entrada.
@@ -3808,8 +3811,10 @@ mod upstream_extra_save_table_tests {
 #[cfg(test)]
 mod upstream_save_table_tests {
     use super::{
-        UPSTREAM_SAVE_TABLE_ENTRY_COUNT, build_upstream_save_data_page_map, save_data_layout,
-        save_data_layout_matches_rust, upstream_save_table_entries,
+        UPSTREAM_SAVE_TABLE_ENTRY_COUNT, UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT,
+        UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_IDS, UpstreamSaveTableInitError,
+        build_upstream_save_data_page_map, initialize_supported_upstream_save_table_entry,
+        save_data_layout, save_data_layout_matches_rust, upstream_save_table_entries,
     };
 
     #[test]

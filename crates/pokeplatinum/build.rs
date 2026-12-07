@@ -1850,11 +1850,11 @@ fn write_upstream_save_table_size_probe(
     }
     generated_rust.push_str("];\n");
     generated_rust.push_str(&format!(
-        "pub(crate) const UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT: usize = {};\n",
+        "#[cfg(test)] pub(crate) const UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT: usize = {};\n",
         supported_init_cases.len()
     ));
     generated_rust.push_str(&format!(
-        "pub(crate) const UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_IDS: [u32; {}] = [{}];\n",
+        "#[cfg(test)] pub(crate) const UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_IDS: [u32; {}] = [{}];\n",
         supported_init_cases.len(),
         supported_init_cases
             .iter()
