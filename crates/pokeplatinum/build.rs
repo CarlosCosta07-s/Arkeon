@@ -1677,6 +1677,12 @@ fn write_upstream_save_table_size_probe(
             )?;
             replace_upstream_once(
                 &mut encode_data,
+                "for (int i = 0; i < size / 2; i++) {",
+                "for (u32 i = 0; i < size / 2; i++) {",
+                "índice unsigned da rotina EncodeData no host",
+            )?;
+            replace_upstream_once(
+                &mut encode_data,
                 "void EncodeData(",
                 "static void Arkeon_PokemonInit_EncodeData(",
                 "símbolo local EncodeData de Party_Init",
