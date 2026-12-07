@@ -56,6 +56,16 @@ Isso também permite reconciliar uma gravação de bloco interrompida que deixou
 
 O caminho não aceita IDs 1..=5: essas entradas usam `SaveDataExtra_Mirror`, cuja escrita altera uma cópia por vez e exige coordenar `currKey`, `oldKey`, `keyFlag` e a página `MiscSaveBlock` na mesma transação. Não se deve usar a API de Hall of Fame para essas entradas.
 
+`persist_mirrored_extra_save(extra_save_id, payload)` cobre os IDs 1..=5 em uma única transação de arquivo:
+
+- carrega e valida o payload espelhado usando o estado atual de `MiscSaveBlock`;
+- aplica a seleção/recuperação das chaves original e prepara a nova chave e o `keyFlag`;
+- grava somente a cópia extra inativa;
+- serializa a página `MiscSaveBlock` modificada no bloco Normal/Boxes que a contém;
+- relê o bloco principal e a entrada espelhada, exigindo payload, cópia e chaves correspondentes ao staging antes da substituição atômica.
+
+A chave de quatro bytes no início do payload é escrita pelo protocolo original; os demais bytes são preservados do buffer fornecido pelo chamador. IDs 1..=5 não passam pelo método de Hall of Fame.
+
 
 
 ## Referência de comportamento
