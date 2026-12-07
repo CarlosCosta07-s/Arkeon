@@ -41,6 +41,7 @@ pub mod sys_task;
 pub mod sys_task_ffi;
 pub mod touch_panel;
 pub mod vram_control;
+pub mod vram_memory;
 
 pub use exp_heap::{
     DEFAULT_EXP_HEAP_ALIGNMENT, DEFAULT_EXP_HEAP_GROUP_ID, ExpHeapAllocation, ExpHeapError,
@@ -85,6 +86,10 @@ pub use pm::{PM_PXI_FIFO_TAG, PmArm7Device, PmArm7Response, PmArm7State};
 
 pub use vram_control::{
     DsVramBank, VRAM_CONTROL_REGISTER_BYTES, VRAMCNT_REGISTER_BASE, VramControlRegisters,
+};
+pub use vram_memory::{
+    DsVramMemory, DsVramMemorySnapshot, VRAM_CPU_ADDRESS_BASE, VRAM_CPU_ADDRESS_END,
+    VRAM_CPU_PAGE_SIZE, VRAM_CPU_WINDOW_BYTES, VRAM_PHYSICAL_BYTES,
 };
 
 pub use touch_panel::{
