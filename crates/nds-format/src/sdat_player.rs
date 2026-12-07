@@ -992,8 +992,12 @@ impl<'a> SdatSequencePlayer<'a> {
                 })
             {
                 let active = self.active[active_index];
-                self.mixer
-                    .retune_voice(active.handle, scheduled.effective_key)?;
+                if !self
+                    .mixer
+                    .retune_voice(active.handle, scheduled.effective_key)?
+                {
+                    return Err(SdatPlayerError::InvalidScheduledVoiceState);
+                }
                 let gain_scale = if muted && self.controls.mute_mode == SdatPlayerMuteMode::NoStop {
                     0.0
                 } else {
@@ -1394,8 +1398,12 @@ impl<'a> SdatSequencePlayer<'a> {
                     })
                 {
                     let active = self.active[active_index];
-                    self.mixer
-                        .retune_voice(active.handle, scheduled.effective_key)?;
+                    if !self
+                        .mixer
+                        .retune_voice(active.handle, scheduled.effective_key)?
+                    {
+                        return Err(SdatPlayerError::InvalidScheduledVoiceState);
+                    }
                     let muted = self.controls.muted_tracks & (1_u32 << scheduled.track) != 0;
                     let gain_scale = if muted && self.controls.mute_mode == SdatPlayerMuteMode::NoStop
                     {
