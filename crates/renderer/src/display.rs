@@ -4,7 +4,7 @@
 //! lê memória, não cria rasters e não decide o conteúdo dos buffers: esses
 //! passos ficam no construtor de camadas que consumirá Vram e estes descritores.
 
-use crate::bg_text::{ColorDepth, BgSize, text_extended_palette_slot};
+use crate::bg_text::{BgSize, ColorDepth, text_extended_palette_slot};
 
 /// Engine de exibição do Nintendo DS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -123,8 +123,7 @@ impl DisplayControl {
     /// Retorna se o engine suporta e habilita paletas BG estendidas.
     #[must_use]
     pub const fn background_extended_palettes_enabled(self) -> bool {
-        matches!(self.engine, DisplayEngine::Main | DisplayEngine::Sub)
-            && self.raw & (1 << 30) != 0
+        self.raw & (1 << 30) != 0
     }
 
     /// Endereço base alto da região de caracteres (somente main engine).
@@ -162,10 +161,7 @@ impl DisplayControl {
             return BackgroundKind::Unsupported;
         }
 
-        if bg_index == 0
-            && matches!(self.engine, DisplayEngine::Main)
-            && self.raw & (1 << 3) != 0
-        {
+        if bg_index == 0 && matches!(self.engine, DisplayEngine::Main) && self.raw & (1 << 3) != 0 {
             return BackgroundKind::ThreeD;
         }
 
@@ -227,7 +223,7 @@ impl DisplayControl {
         };
         let alternate_palette = bgcnt & (1 << 13) != 0;
         let uses_extended_palette = matches!(kind, BackgroundKind::Text)
-            && depth as u8 == ColorDepth::Bpp8 as u8
+            && depth == ColorDepth::Bpp8
             && self.background_extended_palettes_enabled();
         let palette_slot = if uses_extended_palette {
             text_extended_palette_slot(bg_index, alternate_palette)
@@ -239,10 +235,8 @@ impl DisplayControl {
             index: bg_index,
             kind,
             priority: (bgcnt & 3) as u8,
-            character_base: self.character_base_high()
-                + (((bgcnt >> 2) & 0xF) as usize) * 0x4000,
-            screen_base: self.screen_base_high()
-                + (((bgcnt >> 8) & 0x1F) as usize) * 0x800,
+            character_base: self.character_base_high() + (((bgcnt >> 2) & 0xF) as usize) * 0x4000,
+            screen_base: self.screen_base_high() + (((bgcnt >> 8) & 0x1F) as usize) * 0x800,
             bitmap_base: (((bgcnt >> 8) & 0x1F) as usize) * 0x4000,
             mosaic: bgcnt & (1 << 6) != 0,
             color_depth: depth,
