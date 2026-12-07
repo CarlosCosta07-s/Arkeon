@@ -207,8 +207,8 @@ impl DsVramMemory {
 
         for cpu_page in first_cpu_page..=last_cpu_page {
             let page_delta = cpu_page.checked_sub(first_cpu_page)?;
-            let expected_physical_page = first_physical_page
-                .checked_add(page_delta.checked_mul(VRAM_CPU_PAGE_SIZE)?)?;
+            let expected_physical_page =
+                first_physical_page.checked_add(page_delta.checked_mul(VRAM_CPU_PAGE_SIZE)?)?;
             if self.pages.get(cpu_page).copied().flatten() != Some(expected_physical_page) {
                 return None;
             }
