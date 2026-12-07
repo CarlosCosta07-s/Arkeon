@@ -47,6 +47,15 @@ Esse caminho destina-se a saves já existentes. Ele não representa a gravação
 
 Isso também permite reconciliar uma gravação de bloco interrompida que deixou Normal/Boxes em gerações diferentes. A API recusa imagens `Empty` ou `Error` e não cria um save do primeiro jogo.
 
+`persist_hall_of_fame_save(payload)` persiste a entrada não espelhada de Hall of Fame (ID 0) de `gExtraSaveTable`:
+
+- localiza setor e tamanho pela tabela e pelas `sizeFunc` originais medidas no build;
+- exige uma cópia atual íntegra e usa seu `saveCounter` e sua seleção primária/backup;
+- prepara as duas cópias com o próximo contador, relê o candidato e verifica payload, contador e integridade de ambas;
+- valida novamente Normal/Boxes e substitui a imagem completa por gravação atômica.
+
+O caminho não aceita IDs 1..=5: essas entradas usam `SaveDataExtra_Mirror`, cuja escrita altera uma cópia por vez e exige coordenar `currKey`, `oldKey`, `keyFlag` e a página `MiscSaveBlock` na mesma transação. Não se deve usar a API de Hall of Fame para essas entradas.
+
 
 
 ## Referência de comportamento
@@ -59,7 +68,7 @@ O Arkeon implementa essa propriedade com Rust e uma chamada Win32 mínima isolad
 
 - A sessão e o staging incremental são headless e testados com imagens/blocos sintéticos; não foram confrontados com um `.sav` real nem com uma sessão real do jogo/`FieldSystem`.
 - O fluxo incremental cobre `SaveData_SaveBlock` e a recuperação completa cobre estados existentes `Ok`/`Corrupt`. O primeiro save de um jogo realmente novo (`Empty`/`fullSaveRequired`) ainda não foi implementado: é necessário executar as 38 `initFunc` originais de `gSaveTable` para preencher o corpo inicial antes de gerar os blocos.
-- Os saves extras de `gExtraSaveTable` ainda não são incluídos na mesma transação de arquivo com o bloco principal e o `MiscSaveBlock`; a gravação espelhada ainda exige coordenação própria das chaves e cópias.
+- A entrada extra não espelhada de Hall of Fame (ID 0) já pode ser persistida pela sessão. Os IDs 1..=5 de `gExtraSaveTable` continuam pendentes: precisam de uma transação coordenada entre o payload espelhado, `currKey`, `oldKey`, `keyFlag` e a página `MiscSaveBlock`, junto com Normal/Boxes quando alterados.
 - A comparação byte a byte detecta alterações que já ocorreram antes da checagem, mas ainda não há lock interprocesso. O host deve garantir um único escritor por caminho; uma escrita concorrente que aconteça entre a checagem e a troca atômica requer uma camada de coordenação.
 - A seleção do caminho, diretório privado e perfil é responsabilidade do futuro adaptador de plataforma/launcher.
 - A API ainda não está ligada ao bootstrap do jogo, ao `FieldSystem` ou a um ciclo automático de carregamento/gravação durante gameplay.
@@ -67,4 +76,4 @@ O Arkeon implementa essa propriedade com Rust e uma chamada Win32 mínima isolad
 
 ## Verificação
 
-Os testes sintéticos cobrem arquivo ausente, arquivo vazio, leitura dentro/fora do limite, duas substituições consecutivas, preservação do destino quando a troca falha e remoção do temporário. A CI run 1675 passou integralmente: Linux e Windows validaram formatação, testes do workspace (incluindo recuperação full-save), SaveTable, ABI C/Rust, Clippy e SVG; Android arm64 passou na configuração do NDK e na compilação cruzada do runtime e dos crates de compatibilidade. Nenhuma ROM, save real ou dado extraído é usado como fixture.
+Os testes sintéticos cobrem arquivo ausente, arquivo vazio, leitura dentro/fora do limite, duas substituições consecutivas, preservação do destino quando a troca falha e remoção do temporário. A sessão também cobre staging/persistência da entrada Hall of Fame ID 0, validação das duas cópias e preservação do save principal. A CI run 1675 passou integralmente: Linux e Windows validaram formatação, testes do workspace (incluindo recuperação full-save), SaveTable, ABI C/Rust, Clippy e SVG; Android arm64 passou na configuração do NDK e na compilação cruzada do runtime e dos crates de compatibilidade. Nenhuma ROM, save real ou dado extraído é usado como fixture.
