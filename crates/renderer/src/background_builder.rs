@@ -316,7 +316,7 @@ mod tests {
             .unwrap();
 
         let display = DisplayControl::new(DisplayEngine::Main, 0x0800 | 1);
-        let bgcnt = (8 << 2) | (1 << 14);
+        let bgcnt = 8 << 2;
         let mut palette = vec![0; 256];
         palette[0x11] = 0x7C00;
         let rendered = render_affine_background(
