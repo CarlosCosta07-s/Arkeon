@@ -1700,10 +1700,17 @@ fn write_upstream_save_table_size_probe(
                 "void Pokemon_Init(Pokemon *mon)",
             )?);
             generated_unit.push_str("\n\n");
-            generated_unit.push_str(&extract_c_function_named(
+            let mut party_init_with_capacity = extract_c_function(
                 &source,
-                "Party_InitWithCapacity",
-            )?);
+                "void Party_InitWithCapacity(Party *party, int capacity)",
+            )?;
+            replace_upstream_once(
+                &mut party_init_with_capacity,
+                "GF_ASSERT(capacity <= MAX_PARTY_SIZE);",
+                "GF_ASSERT(capacity <= (int)MAX_PARTY_SIZE);",
+                "comparação de capacidade da Party no host",
+            )?;
+            generated_unit.push_str(&party_init_with_capacity);
             generated_unit.push_str("\n\n");
         }
 

@@ -1438,9 +1438,8 @@ impl Error for UpstreamSaveTableInitError {}
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
         "VarsFlags_Init" | "RegulationBattles_Init" => 2,
-        "Party_Init" | "Bag_Init" | "PalPad_Init" | "Journal_Init10" | "ChatotCry_Init" | "GlobalTrade_Init" => {
-            4
-        }
+        "Party_Init" | "Bag_Init" | "PalPad_Init" | "Journal_Init10" | "ChatotCry_Init"
+        | "GlobalTrade_Init" => 4
         _ => 1,
     }
 }
