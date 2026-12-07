@@ -84,7 +84,8 @@ use arkeon_pokeplatinum::{
 };
 
 use arkeon_ds_services::{
-    HostRtcClock, IrqMask, IrqWaitError, IrqWaitQueue, PlatinumAudioService, RtcError,
+    HostRtcClock, IrqMask, IrqWaitError, IrqWaitQueue, PlatinumAudioService, PlatinumRng,
+    RngError, RtcError, VBlankService, VBlankSnapshot,
 };
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
@@ -251,6 +252,8 @@ pub struct GameRuntime {
     pxi_touch_panel_notification_drops: AtomicU64,
     platinum_audio_service: PlatinumAudioService,
     host_rtc_clock: Option<HostRtcClock>,
+    rng: Mutex<PlatinumRng>,
+    vblank_service: VBlankService,
     frame_clock: Mutex<FrameClock>,
 }
 
@@ -279,6 +282,8 @@ impl GameRuntime {
             pxi_touch_panel_notification_drops: AtomicU64::new(0),
             platinum_audio_service: PlatinumAudioService::new(),
             host_rtc_clock: None,
+            rng: Mutex::new(PlatinumRng::default()),
+            vblank_service: VBlankService::new(),
             frame_clock: Mutex::new(FrameClock::new()),
         }
     }
@@ -295,6 +300,60 @@ impl GameRuntime {
     /// Acessa o plano de controle de áudio para inicialização e comandos host.
     pub fn platinum_audio_service_mut(&mut self) -> &mut PlatinumAudioService {
         &mut self.platinum_audio_service
+    }
+
+    /// Re-semeia o fluxo LCRNG de gameplay desta sessão.
+    pub fn reseed_lcrng(&self, seed: u32) {
+        self.rng
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .lcrng_mut()
+            .reseed(seed);
+    }
+
+    /// Avança o fluxo LCRNG e retorna a saída original de 16 bits.
+    pub fn next_lcrng_u16(&self) -> u16 {
+        self.rng
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .lcrng_mut()
+            .next_u16()
+    }
+
+    /// Executa a redução original de `LCRNG_RandMod`.
+    pub fn lcrng_rand_mod(&self, modulus: u16) -> Result<u16, RngError> {
+        self.rng
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .lcrng_mut()
+            .rand_mod(modulus)
+    }
+
+    /// Re-semeia o fluxo SPL usado por efeitos do jogo.
+    pub fn reseed_spl_random(&self, seed: u32) {
+        self.rng
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .spl_mut()
+            .reseed(seed);
+    }
+
+    /// Avança o fluxo SPL e retorna os bits mais significativos solicitados.
+    pub fn next_spl_random_bits(&self, bits: u8) -> Result<u32, RngError> {
+        self.rng
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .spl_mut()
+            .next_bits(bits)
+    }
+
+    /// Acessa o serviço de eventos VBlank da sessão.
+    ///
+    /// O loop de plataforma publica cada borda observada; consumidores podem
+    /// obter snapshots ou aguardar o próximo frame sem polling.
+    #[must_use]
+    pub const fn vblank_service(&self) -> &VBlankService {
+        &self.vblank_service
     }
 
     /// Retorna a fase atual da sessão.
@@ -548,6 +607,8 @@ impl GameRuntime {
         self.publish_ds_input_frame(frame);
         commit(frame);
         render(frame);
+        let tick = self.frame_tick();
+        self.vblank_service.publish(frame, tick);
 
         self.irq_wait_queue
             .signal(mask)
@@ -579,11 +640,12 @@ impl GameRuntime {
         commit(next_frame);
         os_irq_ffi::raise_host_irq_request(mask);
 
-        let frame = {
+        let (frame, tick) = {
             let mut clock = self.lock_frame_clock();
             clock.advance_frame();
-            clock.frame()
+            (clock.frame(), clock.tick())
         };
+        self.vblank_service.publish(frame, tick);
         render(frame);
         Ok(frame)
     }

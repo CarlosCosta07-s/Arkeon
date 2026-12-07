@@ -36,10 +36,12 @@ pub mod platinum_sys_task_managers;
 pub mod pm;
 pub mod pxi;
 pub mod rtc;
+pub mod rng;
 pub mod sys_task;
 #[allow(unsafe_code)]
 pub mod sys_task_ffi;
 pub mod touch_panel;
+pub mod vblank;
 pub mod vram_control;
 pub mod vram_memory;
 
