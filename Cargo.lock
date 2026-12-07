@@ -114,6 +114,7 @@ version = "0.1.0"
 name = "arkeon-platform-host"
 version = "0.1.0"
 dependencies = [
+ "arkeon-ds-services",
  "arkeon-engine",
  "arkeon-renderer",
  "wgpu",
