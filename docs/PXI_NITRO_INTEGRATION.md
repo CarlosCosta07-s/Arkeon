@@ -344,3 +344,27 @@ A adaptação de Platinum segue o mesmo resultado de hardware e a mesma fronteir
 ### Limites
 
 A integração executa as conversões no limite do frame e entrega as notificações por PXI; não simula temporização analógica exata por linha LCD. A amostragem depende de um estado de stylus que o adaptador host deve fornecer. O adaptador SDL/teclado/gamepad/mouse ainda não está conectado, e não há ainda execução do firmware ARM7 original. Este avanço não declara boot real de Platinum.
+
+
+## 18. Entrada pública PXI_Init no contrato C (07/12/2026)
+
+### Referência e comportamento esperado
+
+A referência de comportamento do Eidos foi atualizada para `Project-Holon/eidos/main` em `0c81629e7cc720aa484e047ae3275cbe0351fdd0` (07/12/2026). A divisão de responsabilidade em `sdk/pxi.c` mantém a chamada pública `PXI_Init` como parte simples da API compatível e concentra no shim host a coordenação de `PXI_InitFifo` com o peer ARM7. O Arkeon preserva essa fronteira sem transportar o código do Eidos.
+
+O NitroSDK fixado para Platinum confirma em `libraries/pxi/src/pxi_init.c` que `PXI_Init(void)` chama `PXI_InitFifo(void)`. A função também pode incluir uma verificação de middleware em builds não finais; essa integração de middleware não é substituída por um falso sucesso no runtime host.
+
+### Implementação do Arkeon
+
+- `arkeon-engine::pxi_ffi` exporta agora o símbolo C `PXI_Init`, com assinatura void e sem parâmetros, delegando à implementação session-aware `PXI_InitFifo`.
+- A lógica de handshake, configuração de FIFO, registro do handler IRQ18 e responders permanece em `PXI_InitFifo`; não foi duplicada na entrada de alto nível.
+- A fixture C passa a chamar `PXI_Init` no teste de integração e mantém uma segunda chamada C direta a `PXI_InitFifo`, cobrindo as duas entradas e a semântica one-shot.
+- Como a assinatura Nitro não retorna status, uma chamada sem binding ativo ou com endpoint diferente de ARM9 incrementa `pxi_init_binding_failure_count`. O host pode inspecionar o diagnóstico e bloquear a continuação do bootstrap; a chamada não cria nem seleciona uma sessão implicitamente.
+
+### Limites
+
+O incremento fecha a entrada C `PXI_Init`, mas ainda não conecta o símbolo ao `OS_Init` original compilado, nem executa `InitSystem` ou `NitroMain`. O binding explícito precisa envolver a closure de código nativo e permanecer ativo até que o dispatcher deixe de poder entregar callbacks PXI. O contador é um diagnóstico do host, não um status Nitro nem prova de boot.
+
+### Validação exigida
+
+A fixture C/Rust deve confirmar: chamada pública `PXI_Init` → `PXI_InitFifo`, inicialização one-shot, manutenção dos callbacks registrados após a segunda chamada e diagnóstico de invocação sem sessão. A CI Linux/Windows e a compilação cruzada Android arm64 continuam obrigatórias; nenhuma dessas provas equivale a execução física em Android ou a uma partida jogável.

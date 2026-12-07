@@ -131,6 +131,8 @@ pub(crate) mod ffi {
         #[cfg(test)]
         fn arkeon_pxi_abi_probe_init();
         #[cfg(test)]
+        fn arkeon_pxi_abi_probe_init_fifo();
+        #[cfg(test)]
         fn arkeon_pxi_abi_probe_set_callback(
             tag: core::ffi::c_int,
             callback: Option<extern "C" fn(core::ffi::c_int, u32, core::ffi::c_int)>,
@@ -185,8 +187,14 @@ pub(crate) mod ffi {
 
     #[cfg(test)]
     pub(crate) fn pxi_abi_probe_init() {
-        // SAFETY: a fixture C chama PXI_InitFifo sem argumentos, conforme a ABI Nitro.
+        // SAFETY: a fixture C chama PXI_Init sem argumentos, conforme a ABI Nitro.
         unsafe { arkeon_pxi_abi_probe_init() }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pxi_abi_probe_init_fifo() {
+        // SAFETY: a fixture C chama PXI_InitFifo sem argumentos, conforme a ABI Nitro.
+        unsafe { arkeon_pxi_abi_probe_init_fifo() }
     }
 
     #[cfg(test)]

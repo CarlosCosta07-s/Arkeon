@@ -83,6 +83,7 @@ impl Drop for PxiApiBindingGuard {
 }
 
 static PXI_INIT_HANDSHAKE_FAILURES: AtomicU64 = AtomicU64::new(0);
+static PXI_INIT_BINDING_FAILURES: AtomicU64 = AtomicU64::new(0);
 static PXI_IRQ_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
 static PXI_ARM7_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
 
@@ -100,6 +101,15 @@ const PXI_FIFO_FAIL_SEND_FULL: c_int = -2;
 #[must_use]
 pub fn pxi_init_handshake_failure_count() -> u64 {
     PXI_INIT_HANDSHAKE_FAILURES.load(Ordering::Acquire)
+}
+
+/// Chamadas a PXI_InitFifo sem binding de sessão ARM9 válido.
+///
+/// Como a ABI Nitro retorna void, o host consulta esta métrica antes de
+/// permitir que o bootstrap avance para a próxima etapa.
+#[must_use]
+pub fn pxi_init_binding_failure_count() -> u64 {
+    PXI_INIT_BINDING_FAILURES.load(Ordering::Acquire)
 }
 
 /// Falhas ao drenar a FIFO pelo handler IRQ PXI.
@@ -260,6 +270,13 @@ pub(crate) fn service_bound_arm7_fifo_step() {
     }
 }
 
+/// Entrada NitroSDK de alto nível. Mantém PXI_Init separado do shim
+/// PXI_InitFifo que precisa coordenar o handshake com o peer ARM7 host.
+#[unsafe(export_name = "PXI_Init")]
+pub extern "C" fn pxi_init() {
+    pxi_init_fifo();
+}
+
 /// NitroSDK PXI_InitFifo: inicializa a vista ARM9 uma única vez.
 ///
 /// O peer ARM7 host executa o handshake IPCSYNC 8→0 e registra somente os
@@ -269,9 +286,11 @@ pub(crate) fn service_bound_arm7_fifo_step() {
 #[unsafe(export_name = "PXI_InitFifo")]
 pub extern "C" fn pxi_init_fifo() {
     let Some(binding) = active_binding() else {
+        PXI_INIT_BINDING_FAILURES.fetch_add(1, Ordering::Relaxed);
         return;
     };
     if binding.domain != GuestMemoryDomain::Arm9 {
+        PXI_INIT_BINDING_FAILURES.fetch_add(1, Ordering::Relaxed);
         return;
     }
 

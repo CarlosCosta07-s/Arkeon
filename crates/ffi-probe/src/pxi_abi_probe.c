@@ -1,11 +1,16 @@
 #include "arkeon_pxi_abi_probe.h"
 
+extern void PXI_Init(void);
 extern void PXI_InitFifo(void);
 extern void PXI_SetFifoRecvCallback(int fifotag, ArkeonPxiRecvCallback callback);
 extern int PXI_IsCallbackReady(int fifotag, int processor);
 extern int PXI_SendWordByFifo(int fifotag, uint32_t data, int error);
 
 void arkeon_pxi_abi_probe_init(void) {
+    PXI_Init();
+}
+
+void arkeon_pxi_abi_probe_init_fifo(void) {
     PXI_InitFifo();
 }
 

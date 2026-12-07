@@ -348,3 +348,16 @@ Referência de comportamento Eidos reconsultada: `5a0ea3f9ba0b20afb08a9e762999db
 - [ ] Executar `NitroMain` e comprovar um boot visual reproduzível com os dados locais do jogo.
 
 A rotina reutiliza a sequência de locks Nitro, mas o peer ARM7 só atende o handshake de inicialização. Ela não executa firmware ARM7 nem representa o boot do jogo. Consulte o detalhamento e os limites em [docs/NATIVE_BOOTSTRAP_AUDIT.md](NATIVE_BOOTSTRAP_AUDIT.md), seção 18.18.
+
+
+### Subetapa 1.8 — Entrada pública PXI_Init e diagnóstico de binding (07/12/2026)
+
+Referência de comportamento Eidos atualizada para `main` em `0c81629e7cc720aa484e047ae3275cbe0351fdd0` (07/12/2026). O contrato NitroSDK fixado confirma que `PXI_Init` delega a `PXI_InitFifo`; o ponto que exige adaptação host continua isolado no shim de inicialização FIFO.
+
+- [x] Exportar o símbolo C `PXI_Init(void)` na camada PXI do Arkeon e delegar a `PXI_InitFifo`, sem duplicar o handshake nem a configuração do hardware.
+- [x] Fazer a fixture C entrar pelo símbolo público `PXI_Init` e manter uma chamada C direta a `PXI_InitFifo` para validar a inicialização one-shot.
+- [x] Expor diagnóstico host para chamadas sem sessão ARM9 vinculada, já que a ABI Nitro retorna void e não transporta código de erro.
+- [ ] Instalar automaticamente o binding da sessão em torno da closure C original chamada por `OS_Init`.
+- [ ] Executar `OS_Init` na ordem original e registrar a etapa real alcançada antes de permitir `InitSystem`/ `NitroMain`.
+
+A conclusão desta subetapa fecha somente a aresta ABI `PXI_Init → PXI_InitFifo`; não declara PXI, OS_Init ou o boot completo como concluídos.

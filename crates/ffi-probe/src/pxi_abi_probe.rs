@@ -82,7 +82,7 @@ mod tests {
 
         // PXI_InitFifo é one-shot: uma chamada posterior não pode apagar a
         // inscrição que ocorreu depois da primeira inicialização.
-        super::super::ffi::pxi_abi_probe_init();
+        super::super::ffi::pxi_abi_probe_init_fifo();
         assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(13, 0), 1);
 
         let runtime = GameRuntime::new();
@@ -109,6 +109,20 @@ mod tests {
         assert_eq!(CALLBACK_TAG.load(Ordering::Acquire), 13);
         assert_eq!(CALLBACK_DATA.load(Ordering::Acquire), 0x0012_3456);
         assert_eq!(CALLBACK_ERROR.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn c_pxi_init_without_a_session_binding_is_reported_to_the_host() {
+        let before = arkeon_engine::pxi_ffi::pxi_init_binding_failure_count();
+
+        // PXI_Init tem retorno void no contrato Nitro; o host não pode
+        // confundir a ausência de sessão com uma inicialização concluída.
+        super::super::ffi::pxi_abi_probe_init();
+
+        assert_eq!(
+            arkeon_engine::pxi_ffi::pxi_init_binding_failure_count(),
+            before + 1
+        );
     }
 
     #[test]
