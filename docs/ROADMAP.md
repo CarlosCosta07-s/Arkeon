@@ -147,6 +147,7 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Renderer 2D, parte 3b4: MOSAIC decodifica os quatro campos H/V de 1..16; BG indexado/RGBA usa a grade global e OBJ attr0 bit 12 usa a mesma fase em canvas (CI 1799 passou em Linux/Windows/Android arm64 cross-compile).
 - [x] Primitivas de construção de matrizes fixas 2x2/3x3/4x3/4x4: identidade, rotações, escala e conversão de layout, com proveniência e testes de contrato.
 - [x] Renderer 3D, estágio 1: matrizes 4x4 fx32, transformação de posição, projeção homogênea inicial e rasterização de triângulos por software com interpolação RGBA e depth buffer.
+- [x] Renderer 3D, estágio 1b: clipping homogêneo Sutherland–Hodgman nos seis planos, interpolação XYZW/RGBA e descarte de polígonos inteiramente fora (veja `docs/G3D_PIPELINE.md`; ainda falta ligar o clipping à FIFO/display lists GX).
 - [ ] Caminho 3D completo: comandos/display lists GX, clipping de volume, NSBMD/NSBTX, texturas, câmeras, iluminação, fog, edge marking, sincronização e backend GPU.
 - [x] Matemática de layout de telas (dual, uma tela e receitas unificadas) e mapeamento janela→toque em `arkeon_engine::display_layout`; veja `docs/ONE_SCREEN_MODE.md`.
 - [x] Canvas widescreen, alargamento horizontal do 3D e escala inteira da interface (matemática) para o modo Remaster.
