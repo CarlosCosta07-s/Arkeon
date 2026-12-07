@@ -397,3 +397,17 @@ Contrato conferido em `libraries/os/src/os_interrupt.c` e `os_irqTable.c` do Nit
 - [ ] Implementar a etapa de stack checker, exceções e MI antes de VAlarm, segundo a sequência SDK.
 - [ ] Conectar VAlarm/VRAM/threads e os serviços restantes sem pular a ordem original.
 - [ ] Manter o binding PXI pelo ciclo de vida do código C original e do dispatcher IRQ.
+
+
+### Subetapa 1.12 — Reconstrução DTCM e stacks Platinum (07/12/2026)
+
+A medição de bootstrap agora reconstrói Main Arena e DTCM a partir da mesma expansão da imagem ARM9. O layout DTCM usa as seções copy/autoload reais, incluindo BSS, e rejeita conteúdo que invada as stacks de sistema/IRQ.
+
+- [x] Confirmar no `main.lsf.in` fixado de Platinum `Autoload DTCM Address 0x027E0000` e `StackSize 0 2048`.
+- [x] Confirmar no NitroSDK fixado DTCM de 16 KiB, stack SVC/reservada, e stack IRQ terminando em `HW_DTCM_SVC_STACK`.
+- [x] Confirmar que Platinum não define `IrqStackSize`; o `makelcf` fixado aplica `DEFAULT_IRQSTACKSIZE = 0x800`.
+- [x] Derivar o intervalo IRQ `0x027E3780..0x027E3F80` e o system stack `0x027E2F80..0x027E3780`.
+- [x] Validar autoload DTCM e BSS contra o começo da system stack.
+- [ ] Alocar uma região guest DTCM de 16 KiB no endereço DS correto e copiar bytes autoload/zerar BSS da imagem expandida.
+- [ ] Implementar os marcadores de `OS_SetIrqStackChecker` somente após o DTCM estar carregado e acessível pelo guest.
+- [ ] Compor `OS_InitException`, `MI_Init` e `OS_InitVAlarm` seguindo as dependências reais de CPU, WRAM, DMA e VCount.

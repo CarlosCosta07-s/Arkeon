@@ -14,7 +14,8 @@ use crate::{
     HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE,
     NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParams,
     NdsArm9ModuleParamsError, NdsHeader, NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError,
-    NintendoBlzError, OverlayProcessor, PlatinumSdkTsMainArenaLayout, decompress_nintendo_blz,
+    NintendoBlzError, OverlayProcessor, PlatinumSdkTsDtcMemoryLayout,
+    PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout, decompress_nintendo_blz,
 };
 
 const FAT_ENTRY_SIZE: usize = 8;
@@ -95,6 +96,8 @@ pub enum NitroFsError {
     Arm9ModuleParams(NdsArm9ModuleParamsError),
     /// O footprint da imagem ARM9 não pôde ser medido.
     Arm9MemoryFootprint(NdsArm9MemoryFootprintError),
+    /// O layout DTCM Platinum não pôde ser reconstruído ou invade as stacks.
+    Arm9DtcMemoryLayout(PlatinumSdkTsDtcMemoryLayoutError),
     /// Uma tabela está fora dos limites da imagem.
     InvalidTableRange {
         /// Nome da tabela inválida.
@@ -235,6 +238,9 @@ impl Display for NitroFsError {
             Self::Arm9MemoryFootprint(error) => {
                 write!(formatter, "footprint ARM9 inválido: {error}")
             }
+            Self::Arm9DtcMemoryLayout(error) => {
+                write!(formatter, "layout DTCM ARM9 Platinum inválido: {error}")
+            }
             Self::InvalidTableRange {
                 table,
                 offset,
@@ -339,6 +345,7 @@ impl Error for NitroFsError {
             Self::OverlayBlz(error) | Self::Arm9Blz(error) => Some(error),
             Self::Arm9ModuleParams(error) => Some(error),
             Self::Arm9MemoryFootprint(error) => Some(error),
+            Self::Arm9DtcMemoryLayout(error) => Some(error),
             _ => None,
         }
     }
@@ -614,6 +621,23 @@ impl<R: Read + Seek> NitroFs<R> {
         let module_params = self.read_arm9_module_params(maximum_arm9_size)?;
         PlatinumSdkTsMainArenaLayout::measure(&module_params, &self.arm9_overlays)
             .map_err(NitroFsError::Arm9MemoryFootprint)
+    }
+
+    /// Mede Main Arena e DTCM de Platinum lendo/expandindo a imagem ARM9 uma única vez.
+    ///
+    /// O DTCM é filtrado pelas seções de copy/autoload da imagem selecionada; a
+    /// medição valida ainda que o conteúdo residente termine antes das stacks
+    /// de sistema e IRQ definidas pelo linker Platinum.
+    pub fn measure_platinum_bootstrap_memory(
+        &mut self,
+        maximum_arm9_size: usize,
+    ) -> Result<(PlatinumSdkTsMainArenaLayout, PlatinumSdkTsDtcMemoryLayout), NitroFsError> {
+        let module_params = self.read_arm9_module_params(maximum_arm9_size)?;
+        let main = PlatinumSdkTsMainArenaLayout::measure(&module_params, &self.arm9_overlays)
+            .map_err(NitroFsError::Arm9MemoryFootprint)?;
+        let dtcm = PlatinumSdkTsDtcMemoryLayout::measure(&module_params, &self.arm9_overlays)
+            .map_err(NitroFsError::Arm9DtcMemoryLayout)?;
+        Ok((main, dtcm))
     }
 
     /// Retorna a tabela ARM9 validada sem carregar os payloads dos overlays.

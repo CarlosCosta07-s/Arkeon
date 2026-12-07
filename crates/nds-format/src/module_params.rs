@@ -27,6 +27,26 @@ pub const PLATINUM_SDK_TS_MAIN_RAM_END: u32 =
 /// Alignment applied by the NitroSDK linker to the Main Arena start.
 pub const PLATINUM_MAIN_ARENA_ALIGNMENT: u32 = 32;
 
+/// Base address of the Platinum ARM9 DTCM autoload window from ARM9-TS.lcf.
+pub const PLATINUM_SDK_TS_DTCM_BASE: u32 = 0x027E_0000;
+/// Size of the ARM9 DTCM window from NitroSDK mmap_global.h.
+pub const PLATINUM_SDK_TS_DTCM_SIZE: u32 = 0x0000_4000;
+/// Exclusive end of the Platinum ARM9 DTCM window.
+pub const PLATINUM_SDK_TS_DTCM_END: u32 =
+    PLATINUM_SDK_TS_DTCM_BASE + PLATINUM_SDK_TS_DTCM_SIZE;
+/// End of the IRQ stack, immediately below the ARM9 SVC stack.
+pub const PLATINUM_SDK_TS_IRQ_STACK_END: u32 = PLATINUM_SDK_TS_DTCM_BASE + 0x3F80;
+/// IRQ stack size selected by makelcf's 0x800-byte default for Platinum.
+pub const PLATINUM_SDK_TS_IRQ_STACK_SIZE: u32 = 0x0000_0800;
+/// System stack size declared by Platinum's `StackSize 0 2048` linker entry.
+pub const PLATINUM_SDK_TS_SYSTEM_STACK_SIZE: u32 = 0x0000_0800;
+/// Lowest address reserved for the IRQ stack.
+pub const PLATINUM_SDK_TS_IRQ_STACK_START: u32 =
+    PLATINUM_SDK_TS_IRQ_STACK_END - PLATINUM_SDK_TS_IRQ_STACK_SIZE;
+/// Lowest address reserved for the initial system/launcher stack.
+pub const PLATINUM_SDK_TS_SYSTEM_STACK_START: u32 =
+    PLATINUM_SDK_TS_IRQ_STACK_START - PLATINUM_SDK_TS_SYSTEM_STACK_SIZE;
+
 const MODULE_MARKER_BE: u32 = 0xDEC0_0621;
 const MODULE_MARKER_LE: u32 = 0x2106_C0DE;
 const SETTINGS_SEARCH_LIMIT: usize = 0x8000;
@@ -731,6 +751,154 @@ impl PlatinumSdkTsMainArenaLayout {
     }
 }
 
+/// Errors while reconstructing Platinum's ARM9 DTCM and reserved stack layout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlatinumSdkTsDtcMemoryLayoutError {
+    /// The underlying ARM9 DTCM resident-range scan failed.
+    Footprint(NdsArm9MemoryFootprintError),
+    /// DTCM autoload data or BSS would overlap the fixed system/IRQ stack area.
+    AutoloadOverlapsSystemStack {
+        /// Highest exclusive address occupied by DTCM autoload data/BSS.
+        highest: u32,
+        /// Aligned candidate DTCM arena low boundary.
+        arena_low: u32,
+        /// First address reserved for the system stack.
+        system_stack_start: u32,
+    },
+}
+
+impl Display for PlatinumSdkTsDtcMemoryLayoutError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Footprint(error) => Display::fmt(error, formatter),
+            Self::AutoloadOverlapsSystemStack {
+                highest,
+                arena_low,
+                system_stack_start,
+            } => write!(
+                formatter,
+                "DTCM Platinum chega a {highest:#010X} (arena candidata {arena_low:#010X}) e invade a pilha ARM9 iniciada em {system_stack_start:#010X}"
+            ),
+        }
+    }
+}
+
+impl Error for PlatinumSdkTsDtcMemoryLayoutError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Footprint(error) => Some(error),
+            Self::AutoloadOverlapsSystemStack { .. } => None,
+        }
+    }
+}
+
+impl From<NdsArm9MemoryFootprintError> for PlatinumSdkTsDtcMemoryLayoutError {
+    fn from(value: NdsArm9MemoryFootprintError) -> Self {
+        Self::Footprint(value)
+    }
+}
+
+/// Resident DTCM footprint and stack bounds for Platinum's pinned SDK_4M/SDK_TS build.
+///
+/// The DTCM base/size and stack endpoints come from the pinned NitroSDK linker
+/// template and ARM9 memory-map headers. The autoload high-watermark comes from
+/// the selected ARM9 image's actual copy-table records, including BSS.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatinumSdkTsDtcMemoryLayout {
+    footprint: NdsArm9MemoryFootprint,
+    arena_low_candidate: u32,
+}
+
+impl PlatinumSdkTsDtcMemoryLayout {
+    /// Measures DTCM autoload sections and checks that they stop before both stacks.
+    pub fn measure(
+        params: &NdsArm9ModuleParams,
+        overlays: &NdsOverlayTable,
+    ) -> Result<Self, PlatinumSdkTsDtcMemoryLayoutError> {
+        let footprint = NdsArm9MemoryFootprint::measure(
+            params,
+            overlays,
+            PLATINUM_SDK_TS_DTCM_BASE..PLATINUM_SDK_TS_DTCM_END,
+        )?;
+        let highest = footprint.highest_occupied_address();
+        let arena_low_candidate = match (highest, footprint.candidate_arena_low()) {
+            (None, None) => PLATINUM_SDK_TS_DTCM_BASE,
+            (Some(_), Some(candidate)) => candidate,
+            (Some(highest), None) => {
+                return Err(
+                    PlatinumSdkTsDtcMemoryLayoutError::AutoloadOverlapsSystemStack {
+                        highest,
+                        arena_low: PLATINUM_SDK_TS_DTCM_END,
+                        system_stack_start: PLATINUM_SDK_TS_SYSTEM_STACK_START,
+                    },
+                );
+            }
+            (None, Some(_)) => unreachable!("sem footprint não há cursor DTCM"),
+        };
+
+        if arena_low_candidate > PLATINUM_SDK_TS_SYSTEM_STACK_START
+            || highest.is_some_and(|address| address > PLATINUM_SDK_TS_SYSTEM_STACK_START)
+        {
+            return Err(
+                PlatinumSdkTsDtcMemoryLayoutError::AutoloadOverlapsSystemStack {
+                    highest: highest.unwrap_or(PLATINUM_SDK_TS_DTCM_BASE),
+                    arena_low: arena_low_candidate,
+                    system_stack_start: PLATINUM_SDK_TS_SYSTEM_STACK_START,
+                },
+            );
+        }
+
+        Ok(Self {
+            footprint,
+            arena_low_candidate,
+        })
+    }
+
+    /// Full ARM9 DTCM window owned by the Platinum build.
+    #[must_use]
+    pub fn dtcm_range(&self) -> Range<u32> {
+        PLATINUM_SDK_TS_DTCM_BASE..PLATINUM_SDK_TS_DTCM_END
+    }
+
+    /// Measured autoload/BSS high-watermark, or None when the image has no DTCM payload.
+    #[must_use]
+    pub const fn autoload_high_watermark(&self) -> Option<u32> {
+        self.footprint.highest_occupied_address()
+    }
+
+    /// Aligned candidate for SDK_SECTION_ARENA_DTCM_START after resident DTCM data.
+    ///
+    /// This is a metadata lower bound; it is not a replacement for a final linker symbol.
+    #[must_use]
+    pub const fn arena_low_candidate(&self) -> u32 {
+        self.arena_low_candidate
+    }
+
+    /// Capacity available between the measured DTCM payload and the system stack.
+    #[must_use]
+    pub const fn arena_capacity_before_stacks(&self) -> u32 {
+        PLATINUM_SDK_TS_SYSTEM_STACK_START - self.arena_low_candidate
+    }
+
+    /// Reserved system/launcher stack range.
+    #[must_use]
+    pub fn system_stack_range(&self) -> Range<u32> {
+        PLATINUM_SDK_TS_SYSTEM_STACK_START..PLATINUM_SDK_TS_IRQ_STACK_START
+    }
+
+    /// Reserved ARM9 IRQ-mode stack range.
+    #[must_use]
+    pub fn irq_stack_range(&self) -> Range<u32> {
+        PLATINUM_SDK_TS_IRQ_STACK_START..PLATINUM_SDK_TS_IRQ_STACK_END
+    }
+
+    /// Resident ranges which intersected DTCM during measurement.
+    #[must_use]
+    pub fn footprint(&self) -> &NdsArm9MemoryFootprint {
+        &self.footprint
+    }
+}
+
 /// Measured resident ARM9 ranges for a caller-supplied memory window.
 ///
 /// The high-watermark includes the implicit static image section, static BSS,
@@ -1278,6 +1446,102 @@ mod tests {
             footprint.occupied_ranges()[3].source,
             NdsArm9ResidentRangeSource::Overlay(7)
         );
+    }
+
+    #[test]
+    fn reconstructs_platinum_dtcm_autoload_and_reserved_stack_bounds() {
+        use super::{
+            PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_END,
+            PLATINUM_SDK_TS_IRQ_STACK_END, PLATINUM_SDK_TS_IRQ_STACK_START,
+            PLATINUM_SDK_TS_SYSTEM_STACK_START, PlatinumSdkTsDtcMemoryLayout,
+        };
+        use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
+
+        let mut image = make_module_image(0);
+        image[0x200..0x204].copy_from_slice(&(PLATINUM_SDK_TS_DTCM_BASE + 0x100).to_le_bytes());
+        image[0x204..0x208].copy_from_slice(&0x20_u32.to_le_bytes());
+        image[0x208..0x20C].copy_from_slice(&0x10_u32.to_le_bytes());
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0)
+            .expect("module params com uma seção DTCM");
+
+        let mut overlay_bytes = vec![0_u8; NDS_OVERLAY_ENTRY_SIZE];
+        overlay_bytes[0..4].copy_from_slice(&1_u32.to_le_bytes());
+        overlay_bytes[4..8].copy_from_slice(&0x0220_0000_u32.to_le_bytes());
+        overlay_bytes[8..12].copy_from_slice(&0x100_u32.to_le_bytes());
+        let overlays = NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, 1)
+            .expect("tabela ARM9 válida");
+
+        let layout = PlatinumSdkTsDtcMemoryLayout::measure(&params, &overlays)
+            .expect("payload DTCM cabe antes das stacks");
+        assert_eq!(layout.dtcm_range(), PLATINUM_SDK_TS_DTCM_BASE..PLATINUM_SDK_TS_DTCM_END);
+        assert_eq!(
+            layout.autoload_high_watermark(),
+            Some(PLATINUM_SDK_TS_DTCM_BASE + 0x130)
+        );
+        assert_eq!(layout.arena_low_candidate(), PLATINUM_SDK_TS_DTCM_BASE + 0x140);
+        assert_eq!(
+            layout.system_stack_range(),
+            PLATINUM_SDK_TS_SYSTEM_STACK_START..PLATINUM_SDK_TS_IRQ_STACK_START
+        );
+        assert_eq!(
+            layout.irq_stack_range(),
+            PLATINUM_SDK_TS_IRQ_STACK_START..PLATINUM_SDK_TS_IRQ_STACK_END
+        );
+        assert_eq!(
+            layout.arena_capacity_before_stacks(),
+            PLATINUM_SDK_TS_SYSTEM_STACK_START
+                - (PLATINUM_SDK_TS_DTCM_BASE + 0x140)
+        );
+    }
+
+    #[test]
+    fn rejects_dtcm_autoload_that_overlaps_the_system_stack() {
+        use super::{
+            PLATINUM_SDK_TS_SYSTEM_STACK_START, PlatinumSdkTsDtcMemoryLayout,
+            PlatinumSdkTsDtcMemoryLayoutError,
+        };
+        use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
+
+        let mut image = make_module_image(0);
+        image[0x200..0x204]
+            .copy_from_slice(&(PLATINUM_SDK_TS_SYSTEM_STACK_START - 0x10).to_le_bytes());
+        image[0x204..0x208].copy_from_slice(&0x40_u32.to_le_bytes());
+        image[0x208..0x20C].copy_from_slice(&0_u32.to_le_bytes());
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0)
+            .expect("module params com seção que invade stack");
+
+        let mut overlay_bytes = vec![0_u8; NDS_OVERLAY_ENTRY_SIZE];
+        overlay_bytes[0..4].copy_from_slice(&1_u32.to_le_bytes());
+        overlay_bytes[4..8].copy_from_slice(&0x0220_0000_u32.to_le_bytes());
+        overlay_bytes[8..12].copy_from_slice(&0x100_u32.to_le_bytes());
+        let overlays = NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, 1)
+            .expect("tabela ARM9 válida");
+
+        assert!(matches!(
+            PlatinumSdkTsDtcMemoryLayout::measure(&params, &overlays),
+            Err(PlatinumSdkTsDtcMemoryLayoutError::AutoloadOverlapsSystemStack { .. })
+        ));
+    }
+
+    #[test]
+    fn empty_dtcm_autoload_keeps_the_arena_at_the_dtc_memory_base() {
+        use super::{PLATINUM_SDK_TS_DTCM_BASE, PlatinumSdkTsDtcMemoryLayout};
+        use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
+
+        let image = make_module_image(0);
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0)
+            .expect("module params sem payload DTCM");
+        let mut overlay_bytes = vec![0_u8; NDS_OVERLAY_ENTRY_SIZE];
+        overlay_bytes[0..4].copy_from_slice(&1_u32.to_le_bytes());
+        overlay_bytes[4..8].copy_from_slice(&0x0220_0000_u32.to_le_bytes());
+        overlay_bytes[8..12].copy_from_slice(&0x100_u32.to_le_bytes());
+        let overlays = NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, 1)
+            .expect("tabela ARM9 válida");
+
+        let layout =
+            PlatinumSdkTsDtcMemoryLayout::measure(&params, &overlays).expect("DTCM vazio válido");
+        assert_eq!(layout.autoload_high_watermark(), None);
+        assert_eq!(layout.arena_low_candidate(), PLATINUM_SDK_TS_DTCM_BASE);
     }
 
     #[test]

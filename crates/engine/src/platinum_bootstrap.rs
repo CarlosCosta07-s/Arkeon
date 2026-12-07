@@ -7,7 +7,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
 
-use arkeon_cartridge::{NitroFs, NitroFsError, PlatinumSdkTsMainArenaLayout};
+use arkeon_cartridge::{
+    NitroFs, NitroFsError, PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsMainArenaLayout,
+};
 use arkeon_ds_services::os_arena_ffi::{
     Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity, Arkeon_HostArenaIsConfigured,
     Arkeon_HostArenaIsInitialized,
@@ -86,6 +88,7 @@ impl From<PlatinumArm9MemoryError> for PlatinumMainArenaPreparationError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlatinumMainArenaPreparation {
     layout: PlatinumSdkTsMainArenaLayout,
+    dtcm_layout: PlatinumSdkTsDtcMemoryLayout,
     minimum_known_boot_bytes: usize,
     host_base_alignment: u32,
 }
@@ -95,6 +98,15 @@ impl PlatinumMainArenaPreparation {
     #[must_use]
     pub const fn layout(&self) -> &PlatinumSdkTsMainArenaLayout {
         &self.layout
+    }
+
+    /// Layout DTCM medido a partir das seções autoload do ARM9 selecionado.
+    ///
+    /// O resultado valida os limites, mas ainda não significa que o backing DTCM
+    /// foi alocado ou preenchido na GuestMemorySession.
+    #[must_use]
+    pub const fn dtcm_layout(&self) -> &PlatinumSdkTsDtcMemoryLayout {
+        &self.dtcm_layout
     }
 
     /// Orçamento mínimo conhecido de InitSystem, incluindo o pior preSize (256).
@@ -135,7 +147,8 @@ pub fn prepare_platinum_main_arena<R: Read + Seek>(
         return Err(PlatinumMainArenaPreparationError::ArenaAlreadyInitialized);
     }
 
-    let layout = filesystem.measure_platinum_main_arena(maximum_arm9_size)?;
+    let (layout, dtcm_layout) =
+        filesystem.measure_platinum_bootstrap_memory(maximum_arm9_size)?;
     let bounds = PlatinumArm9MainArenaBounds::new(layout.linker_low(), layout.arena_high())?;
     let budget = bounds.validate_known_bootstrap(256)?;
 
@@ -156,6 +169,7 @@ pub fn prepare_platinum_main_arena<R: Read + Seek>(
 
     Ok(PlatinumMainArenaPreparation {
         layout,
+        dtcm_layout,
         minimum_known_boot_bytes: budget.minimum_known_bytes(),
         host_base_alignment,
     })
