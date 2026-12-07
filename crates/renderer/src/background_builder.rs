@@ -9,11 +9,12 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::affine_bg::{AffineBg, AffineBgError, AffineBgSize, AffineBgTransform};
+use crate::bg_text::{BgError, TextBg};
 use crate::bitmap_bg::{
     AffineBitmapBg, AffineBitmapEngine, AffineBitmapError, AffineBitmapFormat, AffineBitmapSize,
 };
+use crate::display::{BackgroundKind, DisplayControl, DisplayEngine};
 use crate::extended_affine_bg::{ExtendedAffineBg, ExtendedAffineError};
-use crate::bg_text::{BgError, TextBg};
 use crate::vram::{Vram, VramError, VramSlot, VramWindow};
 
 /// Resolução nativa de um engine de tela do Nintendo DS.
