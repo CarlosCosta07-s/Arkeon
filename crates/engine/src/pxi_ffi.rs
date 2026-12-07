@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use arkeon_ds_services::pxi::{
     PxiArm7StartupPeer, PxiCReceiveCallback, PxiHandshakePeer, PxiMessage, PxiTransportError,
-    run_pxi_startup_handshake,
+    TOUCH_PANEL_PXI_FIFO_TAG, run_pxi_startup_handshake,
 };
 
 use crate::guest_memory::{GuestMemoryDomain, PxiReceiveService};
@@ -193,6 +193,30 @@ extern "C" fn arm7_pm_receive_callback(_tag: c_int, data: u32, error: c_int) {
     }
 }
 
+/// Responder do Touch Panel ARM7 (tag 6), usando a entrada da sessão guest.
+extern "C" fn arm7_touch_panel_receive_callback(_tag: c_int, data: u32, error: c_int) {
+    if error != 0 {
+        return;
+    }
+    let Some(binding) = active_binding() else {
+        return;
+    };
+    let Some(response_data) = binding.service.process_touch_panel_word(data) else {
+        return;
+    };
+    let Ok(response) = PxiMessage::new(TOUCH_PANEL_PXI_FIFO_TAG, response_data, false) else {
+        PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+        return;
+    };
+    if binding
+        .service
+        .send_word(GuestMemoryDomain::Arm7, response)
+        .is_err()
+    {
+        PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// Responder CARD mínimo do ARM7 (tag 14).
 ///
 /// O cartão do host permanece inserido durante a sessão. O protocolo CARD
@@ -238,8 +262,8 @@ pub(crate) fn service_bound_arm7_fifo_step() {
 /// NitroSDK PXI_InitFifo: inicializa a vista ARM9 uma única vez.
 ///
 /// O peer ARM7 host executa o handshake IPCSYNC 8→0 e registra somente os
-/// responders mínimos já implementados para OS (12), PM (8), CARD (14) e
-/// RTC (5, quando configurado). Ele não executa firmware ARM7 completo. O chamador deve manter o binding da
+/// responders mínimos já implementados para OS (12), PM (8), Touch Panel (6),
+/// CARD (14) e RTC (5, quando configurado). Ele não executa firmware ARM7 completo. O chamador deve manter o binding da
 /// sessão vivo durante o código nativo e o despacho IRQ.
 #[unsafe(export_name = "PXI_InitFifo")]
 pub extern "C" fn pxi_init_fifo() {
@@ -291,6 +315,18 @@ pub extern "C" fn pxi_init_fifo() {
         {
             PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
         }
+        if binding
+            .service
+            .set_c_callback(
+                GuestMemoryDomain::Arm7,
+                TOUCH_PANEL_PXI_FIFO_TAG,
+                Some(arm7_touch_panel_receive_callback),
+            )
+            .is_err()
+        {
+            PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
+
         if binding
             .service
             .set_c_callback(
