@@ -3200,7 +3200,10 @@ fn main() {
         .warnings(true)
         .extra_warnings(true)
         .flag_if_supported("-Werror")
-        .flag_if_supported("-fdata-sections");
+        .flag_if_supported("-fdata-sections")
+        // A estrutura Poffin do upstream usa membros anônimos nomeados
+        // (extensão MSVC); habilita a mesma ABI em GCC/Clang host.
+        .flag_if_supported("-fms-extensions");
 
     for (index, init_function) in SAVE_TABLE_INIT_FUNCTIONS.iter().enumerate() {
         if HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS.contains(init_function) {
