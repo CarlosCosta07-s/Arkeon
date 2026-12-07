@@ -28,8 +28,7 @@ pub trait FrameCallbacks {
     fn commit_vblank(&mut self, frame_number: u64);
 
     /// Renderiza somente o estado que foi confirmado no VBlank.
-    fn render(&mut self, frame_number: u64) -> Result<(), Self::Error>;
-}
+    fn render(&mut self, frame_number: u64) -> Result<(), Self::Error>;}
 
 /// Resultado de um frame concluído pelo driver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -545,13 +544,19 @@ mod tests {
         let first = runtime
             .publish_ds_input_frame(0)
             .expect("publicar primeiro frame");
-        assert_eq!(first.keyinput, 0x03FC, "host B e script A chegam ao KEYINPUT");
+        assert_eq!(
+            first.keyinput, 0x03FC,
+            "host B e script A chegam ao KEYINPUT"
+        );
         assert_eq!(first.button_xy, 0x2800, "injeção X chega ao espelho ARM7");
 
         let second = runtime
             .publish_ds_input_frame(1)
             .expect("publicar segundo frame");
-        assert_eq!(second.keyinput, 0x03FC, "host e script continuam pressionados");
+        assert_eq!(
+            second.keyinput, 0x03FC,
+            "host e script continuam pressionados"
+        );
         assert_eq!(second.button_xy, 0x2C00, "injeção termina após um frame");
         assert_eq!(runtime.input_router_error_count(), 0);
     }
