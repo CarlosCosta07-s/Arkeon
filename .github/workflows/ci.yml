@@ -34,33 +34,23 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Generate lockfile for host-backend validation
-        run: cargo generate-lockfile
-
-      - name: Export generated lockfile for repository update
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          echo "__ARKEON_LOCKFILE_BEGIN__"
-          cat Cargo.lock
-          echo "__ARKEON_LOCKFILE_END__"
-
       - name: Check formatting
         run: cargo fmt --all -- --check
 
       - name: Run tests
-        run: cargo test --workspace --all-targets
+        run: cargo test --locked --workspace --all-targets
       - name: Report measured Platinum SaveTable
-        run: cargo test -p arkeon-pokeplatinum upstream_save_table_tests -- --nocapture
+        run: cargo test --locked -p arkeon-pokeplatinum upstream_save_table_tests -- --nocapture
 
       - name: Verify C/Rust ABI boundary
-        run: cargo test -p arkeon-ffi-probe --all-targets
+        run: cargo test --locked -p arkeon-ffi-probe --all-targets
 
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Verify generated icon
         run: |
-          cargo run -p arkeon-icon-generator -- assets/branding/arkeon.svg
+          cargo run --locked -p arkeon-icon-generator -- assets/branding/arkeon.svg
           git diff --exit-code -- assets/branding/arkeon.svg
 
   android-abi:
@@ -96,9 +86,6 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-
-      - name: Generate lockfile for Android host-backend validation
-        run: cargo generate-lockfile
 
       - name: Add Android Rust target
         run: rustup target add aarch64-linux-android
