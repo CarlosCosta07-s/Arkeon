@@ -260,6 +260,15 @@ pub enum SseqTimelineEvent {
         /// Valor bruto decodificado.
         value: i16,
     },
+    /// O estado Tie mudou e o driver libera as vozes atuais da trilha.
+    TieChange {
+        /// Tick da transição.
+        tick: u64,
+        /// Trilha que mudou o estado.
+        track: u8,
+        /// Novo estado de Tie.
+        enabled: bool,
+    },
     /// A trilha encerrou sua execução e libera vozes sem gate (Tie/loop).
     TrackEnd {
         /// Tick em que a trilha terminou.
@@ -547,6 +556,12 @@ impl SseqTimeline {
                     let Some(track) = tracks[track_index].as_mut() else {
                         continue;
                     };
+                    let tie_change = if parameter == SseqParameter::Tie {
+                        let enabled = value != 0;
+                        (track.tie != enabled).then_some(enabled)
+                    } else {
+                        None
+                    };
                     match parameter {
                         SseqParameter::Pan => track.pan = value,
                         SseqParameter::Volume => track.volume = value,
@@ -576,6 +591,18 @@ impl SseqTimeline {
                         parameter,
                         value,
                     });
+                    if let Some(enabled) = tie_change {
+                        if events.len() >= limits.max_events {
+                            return Err(SseqTimelineError::EventLimitExceeded {
+                                limit: limits.max_events,
+                            });
+                        }
+                        events.push(SseqTimelineEvent::TieChange {
+                            tick: track.tick,
+                            track: track_id,
+                            enabled,
+                        });
+                    }
                 }
                 SseqCommandKind::AllocateTracks { mask } => {
                     allocated_tracks = mask;
@@ -841,6 +868,33 @@ mod tests {
             timeline.events().last(),
             Some(SseqTimelineEvent::TrackEnd { tick: 9, track: 0 })
         ));
+    }
+
+    #[test]
+    fn emits_tie_change_only_when_the_track_state_really_changes() {
+        let timeline = run(&[
+            0xC8, 0x01, // Tie on
+            0xC8, 0x01, // same state: no second release
+            0x3C, 0x64, 0x02, // tied note
+            0xC8, 0x00, // Tie off
+            0x40, 0x64, 0x01, // normal note
+            0xFF,
+        ])
+        .expect("sequência com transições Tie");
+
+        let changes: Vec<(u64, u8, bool)> = timeline
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                SseqTimelineEvent::TieChange {
+                    tick,
+                    track,
+                    enabled,
+                } => Some((*tick, *track, *enabled)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(changes, [(0, 0, true), (2, 0, false)]);
     }
 
     #[test]
