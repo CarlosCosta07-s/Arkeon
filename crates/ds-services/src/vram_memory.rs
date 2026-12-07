@@ -141,6 +141,50 @@ impl DsVramMemory {
         true
     }
 
+    /// Move os bancos selecionados para o espaço LCDC (MST=0).
+    ///
+    /// A máscara possui nove bits na ordem A-I. Bancos não selecionados
+    /// conservam a atribuição atual, como na API Nitro GX.
+    pub fn set_lcdc_bank_mask(&mut self, bank_mask: u16) -> bool {
+        if bank_mask & !0x01FF != 0 {
+            return false;
+        }
+
+        for bank in 0..9 {
+            if bank_mask & (1 << bank) != 0 {
+                let register_offset = if bank < 7 { bank } else { bank + 1 };
+                if !self.write_control_bytes(register_offset, &[0x80]) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Desabilita e retorna a máscara dos bancos atualmente mapeados em LCDC.
+    ///
+    /// A máscara é derivada dos bytes VRAMCNT: enable ligado e MST igual a
+    /// zero. WRAMCNT não participa da operação.
+    pub fn disable_lcdc_bank_mask(&mut self) -> u16 {
+        let controls = self.controls.bank_controls();
+        let mut bank_mask = 0_u16;
+
+        for (bank, control) in controls.into_iter().enumerate() {
+            if control & 0x87 == 0x80 {
+                bank_mask |= 1 << bank;
+            }
+        }
+
+        for bank in 0..9 {
+            if bank_mask & (1 << bank) != 0 {
+                let register_offset = if bank < 7 { bank } else { bank + 1 };
+                let _ = self.write_control_bytes(register_offset, &[0]);
+            }
+        }
+
+        bank_mask
+    }
+
     /// Lê os registradores VRAMCNT/WRAMCNT sem modificar o dispositivo.
     pub fn read_control_bytes(&self, offset: usize, output: &mut [u8]) -> bool {
         self.controls.read_bytes(offset, output)
@@ -565,6 +609,22 @@ mod tests {
         assert_eq!(snapshot.bank_controls()[0], 0x81);
         assert_eq!(snapshot.physical_bytes()[0], 0x71);
         assert_eq!(snapshot.generation(), memory.generation());
+    }
+
+    #[test]
+    fn lcdc_bank_mask_enables_selected_banks_and_disable_returns_only_lcdc_banks() {
+        let mut memory = DsVramMemory::new();
+        assert!(memory.set_lcdc_bank_mask(0x01FF));
+        assert_eq!(memory.control_registers().bank_controls(), [0x80; 9]);
+
+        // Banco B sai de LCDC; a desativação deve preservar seu novo mapeamento.
+        assert!(memory.write_control_bytes(1, &[0x81]));
+        assert_eq!(memory.disable_lcdc_bank_mask(), 0x01FD);
+        assert_eq!(
+            memory.control_registers().bank_controls(),
+            [0, 0x81, 0, 0, 0, 0, 0, 0, 0]
+        );
+        assert!(!memory.set_lcdc_bank_mask(0x0200));
     }
 
     #[test]
