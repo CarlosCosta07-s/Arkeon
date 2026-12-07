@@ -205,6 +205,13 @@ pub enum VramError {
         /// Número de bytes solicitado.
         length: usize,
     },
+    /// O snapshot físico não contém exatamente os nove bancos A–I.
+    PhysicalSnapshotSizeMismatch {
+        /// Tamanho físico esperado.
+        expected: usize,
+        /// Tamanho recebido.
+        actual: usize,
+    },
 }
 
 impl Display for VramError {
@@ -217,6 +224,10 @@ impl Display for VramError {
             } => write!(
                 formatter,
                 "acesso VRAM fora dos limites: offset {offset}, tamanho {length}, capacidade {capacity}"
+            ),
+            Self::PhysicalSnapshotSizeMismatch { expected, actual } => write!(
+                formatter,
+                "snapshot físico VRAM tem {actual} bytes; eram esperados {expected}"
             ),
         }
     }
@@ -324,6 +335,44 @@ impl Vram {
             self.controls = values;
             self.rebuild_maps();
         }
+    }
+
+    /// Sincroniza a memória física e VRAMCNT a partir do snapshot da sessão DS.
+    ///
+    /// O snapshot deve conter exatamente 0xA4000 bytes na ordem física dos
+    /// bancos A–I. Alterações nos registradores reconstroem os mapas CPU/slots;
+    /// alterações somente nos bytes preservam os mapas e invalidam a geração.
+    ///
+    /// # Errors
+    ///
+    /// Retorna PhysicalSnapshotSizeMismatch quando o buffer não contém o
+    /// armazenamento físico completo dos nove bancos.
+    pub fn sync_physical_snapshot(
+        &mut self,
+        physical_bytes: &[u8],
+        bank_controls: [u8; 9],
+    ) -> Result<(), VramError> {
+        if physical_bytes.len() != VRAM_TOTAL_SIZE {
+            return Err(VramError::PhysicalSnapshotSizeMismatch {
+                expected: VRAM_TOTAL_SIZE,
+                actual: physical_bytes.len(),
+            });
+        }
+
+        let controls_changed = self.controls != bank_controls;
+        let bytes_changed = self.memory != physical_bytes;
+        if !controls_changed && !bytes_changed {
+            return Ok(());
+        }
+
+        self.memory.copy_from_slice(physical_bytes);
+        self.controls = bank_controls;
+        if controls_changed {
+            self.rebuild_maps();
+        } else {
+            self.bump_generation();
+        }
+        Ok(())
     }
 
     /// Lê os bytes físicos de um banco, sem depender do mapeamento atual.
@@ -632,6 +681,44 @@ fn write_mapped(
 #[cfg(test)]
 mod tests {
     use super::{Vram, VramBank, VramError, VramSlot, VramWindow};
+
+    #[test]
+    fn synchronizes_physical_bytes_and_controls_from_guest_snapshot() {
+        let mut vram = Vram::new();
+        let mut physical = vec![0; super::VRAM_TOTAL_SIZE];
+        physical[0] = 0xA5;
+        let mut controls = [0; 9];
+        controls[0] = 0x81;
+
+        vram.sync_physical_snapshot(&physical, controls)
+            .expect("sincronizar snapshot DS");
+        let mut bytes = [0];
+        vram.read_window(VramWindow::MainBg, 0, &mut bytes).unwrap();
+        assert_eq!(bytes, [0xA5]);
+        assert_eq!(vram.generation(), 1);
+
+        physical[0] = 0xB6;
+        vram.sync_physical_snapshot(&physical, controls)
+            .expect("sincronizar bytes alterados");
+        vram.read_window(VramWindow::MainBg, 0, &mut bytes).unwrap();
+        assert_eq!(bytes, [0xB6]);
+        assert_eq!(vram.generation(), 2);
+    }
+
+    #[test]
+    fn rejects_incomplete_physical_snapshots_without_mutating_vram() {
+        let mut vram = Vram::new();
+        let before = vram.generation();
+        let error = vram.sync_physical_snapshot(&[0; 16], [0; 9]).unwrap_err();
+        assert_eq!(
+            error,
+            VramError::PhysicalSnapshotSizeMismatch {
+                expected: super::VRAM_TOTAL_SIZE,
+                actual: 16,
+            }
+        );
+        assert_eq!(vram.generation(), before);
+    }
 
     #[test]
     fn exposes_physical_bank_sizes_and_register_offsets() {
