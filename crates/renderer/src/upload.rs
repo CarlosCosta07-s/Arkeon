@@ -30,58 +30,13 @@ impl GpuUploadFrame {
     /// Retorna erro para dimensões vazias, quantidade incorreta de pixels,
     /// overflow no pitch/tamanho ou falha ao reservar memória.
     pub fn from_presented_frame(frame: &PresentedFrame) -> Result<Self, GpuUploadError> {
-        if frame.width == 0 || frame.height == 0 {
-            return Err(GpuUploadError::EmptyDimensions);
-        }
-
-        let expected_pixels = u64::from(frame.width)
-            .checked_mul(u64::from(frame.height))
-            .and_then(|count| usize::try_from(count).ok())
-            .ok_or(GpuUploadError::BufferSizeOverflow)?;
-        if frame.pixels.len() != expected_pixels {
-            return Err(GpuUploadError::PixelCountMismatch {
-                actual: frame.pixels.len(),
-                expected: expected_pixels,
-            });
-        }
-
-        let unpadded_row_bytes = frame
-            .width
-            .checked_mul(4)
-            .ok_or(GpuUploadError::RowBytesOverflow)?;
-        let alignment = GPU_COPY_BYTES_PER_ROW_ALIGNMENT;
-        let bytes_per_row = unpadded_row_bytes
-            .checked_add(alignment - 1)
-            .map(|row| row / alignment * alignment)
-            .ok_or(GpuUploadError::RowPitchOverflow)?;
-        let total_bytes = usize::try_from(bytes_per_row)
-            .ok()
-            .and_then(|pitch| pitch.checked_mul(frame.height as usize))
-            .ok_or(GpuUploadError::BufferSizeOverflow)?;
-
+        let (unpadded_row_bytes, bytes_per_row, total_bytes) = validated_layout(frame)?;
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(total_bytes)
             .map_err(|_| GpuUploadError::AllocationFailed)?;
         bytes.resize(total_bytes, 0);
-
-        let row_pixels = frame.width as usize;
-        let source_row_bytes = unpadded_row_bytes as usize;
-        let destination_pitch = bytes_per_row as usize;
-        for row in 0..frame.height as usize {
-            let source_start = row * row_pixels;
-            let source_end = source_start + row_pixels;
-            let destination_start = row * destination_pitch;
-            let destination_end = destination_start + source_row_bytes;
-            let destination = &mut bytes[destination_start..destination_end];
-
-            for (output, pixel) in destination
-                .chunks_exact_mut(4)
-                .zip(&frame.pixels[source_start..source_end])
-            {
-                output.copy_from_slice(pixel);
-            }
-        }
+        copy_frame_pixels(frame, unpadded_row_bytes, bytes_per_row, &mut bytes);
 
         Ok(Self {
             width: frame.width,
@@ -90,6 +45,45 @@ impl GpuUploadFrame {
             rows_per_image: frame.height,
             bytes,
         })
+    }
+
+    /// Atualiza este buffer preservando a alocação quando as dimensões não mudam.
+    ///
+    /// Uma alteração de layout substitui o buffer somente depois que a nova
+    /// alocação e a cópia forem concluídas, mantendo o estado anterior em falhas.
+    ///
+    /// # Errors
+    ///
+    /// Retorna os mesmos erros de from_presented_frame.
+    pub fn update_from_presented_frame(
+        &mut self,
+        frame: &PresentedFrame,
+    ) -> Result<(), GpuUploadError> {
+        let (unpadded_row_bytes, bytes_per_row, total_bytes) = validated_layout(frame)?;
+
+        if self.width == frame.width
+            && self.height == frame.height
+            && self.bytes_per_row == bytes_per_row
+            && self.bytes.len() == total_bytes
+        {
+            copy_frame_pixels(frame, unpadded_row_bytes, bytes_per_row, &mut self.bytes);
+            self.rows_per_image = frame.height;
+            return Ok(());
+        }
+
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(total_bytes)
+            .map_err(|_| GpuUploadError::AllocationFailed)?;
+        bytes.resize(total_bytes, 0);
+        copy_frame_pixels(frame, unpadded_row_bytes, bytes_per_row, &mut bytes);
+
+        self.width = frame.width;
+        self.height = frame.height;
+        self.bytes_per_row = bytes_per_row;
+        self.rows_per_image = frame.height;
+        self.bytes = bytes;
+        Ok(())
     }
 
     /// Largura da imagem em texels.
@@ -120,6 +114,66 @@ impl GpuUploadFrame {
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+}
+
+fn validated_layout(
+    frame: &PresentedFrame,
+) -> Result<(u32, u32, usize), GpuUploadError> {
+    if frame.width == 0 || frame.height == 0 {
+        return Err(GpuUploadError::EmptyDimensions);
+    }
+
+    let expected_pixels = u64::from(frame.width)
+        .checked_mul(u64::from(frame.height))
+        .and_then(|count| usize::try_from(count).ok())
+        .ok_or(GpuUploadError::BufferSizeOverflow)?;
+    if frame.pixels.len() != expected_pixels {
+        return Err(GpuUploadError::PixelCountMismatch {
+            actual: frame.pixels.len(),
+            expected: expected_pixels,
+        });
+    }
+
+    let unpadded_row_bytes = frame
+        .width
+        .checked_mul(4)
+        .ok_or(GpuUploadError::RowBytesOverflow)?;
+    let alignment = GPU_COPY_BYTES_PER_ROW_ALIGNMENT;
+    let bytes_per_row = unpadded_row_bytes
+        .checked_add(alignment - 1)
+        .map(|row| row / alignment * alignment)
+        .ok_or(GpuUploadError::RowPitchOverflow)?;
+    let total_bytes = usize::try_from(bytes_per_row)
+        .ok()
+        .and_then(|pitch| pitch.checked_mul(frame.height as usize))
+        .ok_or(GpuUploadError::BufferSizeOverflow)?;
+    Ok((unpadded_row_bytes, bytes_per_row, total_bytes))
+}
+
+fn copy_frame_pixels(
+    frame: &PresentedFrame,
+    unpadded_row_bytes: u32,
+    bytes_per_row: u32,
+    destination: &mut [u8],
+) {
+    destination.fill(0);
+    let row_pixels = frame.width as usize;
+    let source_row_bytes = unpadded_row_bytes as usize;
+    let destination_pitch = bytes_per_row as usize;
+    for row in 0..frame.height as usize {
+        let source_start = row * row_pixels;
+        let source_end = source_start + row_pixels;
+        let destination_start = row * destination_pitch;
+        let destination_end = destination_start + source_row_bytes;
+        let output_row = &mut destination[destination_start..destination_end];
+
+        for (output, pixel) in output_row
+            .chunks_exact_mut(4)
+            .zip(&frame.pixels[source_start..source_end])
+        {
+            output.copy_from_slice(pixel);
+        }
     }
 }
 
@@ -206,6 +260,33 @@ mod tests {
         assert!(upload.bytes()[row_bytes..pitch].iter().all(|byte| *byte == 0));
         assert_eq!(&upload.bytes()[pitch..pitch + 4], &[7, 8, 9, 10]);
         assert_eq!(upload.bytes().len(), pitch * 2);
+    }
+
+    #[test]
+    fn update_reuses_allocation_for_unchanged_layout_and_rewrites_padding() {
+        let first = PresentedFrame {
+            width: 257,
+            height: 2,
+            pixels: vec![[1, 2, 3, 4]; 257 * 2],
+        };
+        let second = PresentedFrame {
+            width: 257,
+            height: 2,
+            pixels: vec![[9, 8, 7, 6]; 257 * 2],
+        };
+        let mut upload = GpuUploadFrame::from_presented_frame(&first).unwrap();
+        let allocation = upload.bytes.as_ptr();
+
+        upload.update_from_presented_frame(&second).unwrap();
+
+        assert_eq!(upload.bytes.as_ptr(), allocation);
+        assert_eq!(&upload.bytes()[..4], &[9, 8, 7, 6]);
+        let visible_row_bytes = 257 * 4;
+        let pitch = upload.bytes_per_row() as usize;
+        assert!(upload.bytes()[visible_row_bytes..pitch]
+            .iter()
+            .all(|byte| *byte == 0));
+        assert_eq!(&upload.bytes()[pitch..pitch + 4], &[9, 8, 7, 6]);
     }
 
     #[test]
