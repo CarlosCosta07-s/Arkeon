@@ -1129,6 +1129,7 @@ pub struct GuestMemorySession {
     pxi_touch_panel_device: Arc<Mutex<TouchPanelArm7Device>>,
     input_device: Arc<Mutex<DsInputDevice>>,
     system_work: Arc<OsSystemWork>,
+    irq_stack_warning_offset: u32,
     mi_exmemcnt: MiExMemcntRegister,
     os_init_lock_pair_attempted: bool,
     os_init_lock_pair_complete: bool,
@@ -1161,6 +1162,7 @@ impl GuestMemorySession {
             pxi_touch_panel_device: Arc::new(Mutex::new(TouchPanelArm7Device::new())),
             input_device: Arc::new(Mutex::new(DsInputDevice::new())),
             system_work: Arc::new(OsSystemWork::new()),
+            irq_stack_warning_offset: 0,
             mi_exmemcnt: MiExMemcntRegister::default(),
             os_init_lock_pair_attempted: false,
             os_init_lock_pair_complete: false,
@@ -1563,6 +1565,19 @@ impl GuestMemorySession {
 
     /// Permite que o estado cooperativo de OS_InitLock use o registrador da
     /// sessão em vez de um adapter independente. ARM9 e ARM7 leem/escrevem o
+    /// Retorna o deslocamento de aviso configurado para a pilha IRQ desta sessão.
+    ///
+    /// Zero mantém o marcador intermediário desabilitado, como no estado inicial Nitro.
+    #[must_use]
+    pub(crate) const fn irq_stack_warning_offset(&self) -> u32 {
+        self.irq_stack_warning_offset
+    }
+
+    /// Atualiza o deslocamento de aviso depois que o marcador guest foi gravado.
+    pub(crate) fn set_irq_stack_warning_offset(&mut self, offset: u32) {
+        self.irq_stack_warning_offset = offset;
+    }
+
     /// mesmo backing de 16 bits pelo endereço guest 0x04000204.
     pub fn mi_exmemcnt_register_mut(&mut self) -> &mut MiExMemcntRegister {
         &mut self.mi_exmemcnt
