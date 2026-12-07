@@ -95,6 +95,17 @@ impl DsInputService {
     }
 }
 
+/// Resultado da amostragem automática do Touch Panel em um frame.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct TouchPanelFrameReport {
+    /// Quantidade de conversões ADC realizadas pelo dispositivo ARM7.
+    pub samples: usize,
+    /// Notificações PXI aceitas pela FIFO ARM7→ARM9.
+    pub notifications_queued: usize,
+    /// Notificações descartadas por indisponibilidade ou FIFO cheia.
+    pub notifications_dropped: usize,
+}
+
 /// Handle clonável do serviço PXI pertencente a uma sessão guest.
 ///
 /// Ele compartilha somente o transporte FIFO e as tabelas de callbacks. Isso
@@ -166,6 +177,49 @@ impl PxiReceiveService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         touch_panel.process_word(data, &mut input)
+    }
+
+    /// Avança a amostragem automática do Touch Panel e notifica o ARM9 por PXI.
+    ///
+    /// Cada identificador de frame é processado no máximo uma vez pelo dispositivo.
+    /// As conversões ADC acontecem mesmo quando a FIFO ARM9 está cheia; somente
+    /// as notificações que não puderem ser enfileiradas são contabilizadas como
+    /// descartadas. O método não executa callbacks ARM9: a entrega permanece no
+    /// dispatcher IRQ18 do runtime.
+    pub fn advance_touch_panel_frame(&self, frame_number: u64) -> TouchPanelFrameReport {
+        let notifications = {
+            let mut touch_panel = self
+                .touch_panel_device
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut input = self
+                .input_device
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            touch_panel.advance_frame(frame_number, &mut input)
+        };
+
+        let mut report = TouchPanelFrameReport {
+            samples: notifications.len(),
+            ..TouchPanelFrameReport::default()
+        };
+        for data in notifications {
+            let Ok(message) = PxiMessage::new(
+                arkeon_ds_services::TOUCH_PANEL_PXI_FIFO_TAG,
+                data,
+                false,
+            ) else {
+                report.notifications_dropped += 1;
+                continue;
+            };
+
+            if self.send_word(GuestMemoryDomain::Arm7, message).is_ok() {
+                report.notifications_queued += 1;
+            } else {
+                report.notifications_dropped += 1;
+            }
+        }
+        report
     }
 
     /// Consome uma palavra do protocolo de pacotes PM e devolve as respostas concluídas.
