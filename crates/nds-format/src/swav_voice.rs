@@ -118,8 +118,17 @@ impl<'a> SwavPcmVoice<'a> {
     ///
     /// Retorna SourceStepOutOfRange se o novo pitch exceder o limite seguro.
     pub fn set_played_note(&mut self, played_note: u8) -> Result<(), SwavVoiceError> {
-        let semitone_delta = i16::from(played_note) - i16::from(self.base_note);
-        let pitch_ratio = 2.0_f64.powf(f64::from(semitone_delta) / 12.0);
+        self.set_pitch_64(i32::from(played_note) * 64)
+    }
+
+    /// Define o pitch em unidades de 1/64 de semitom, preservando cursor e fase.
+    ///
+    /// O formato permite aplicar pitch bend sem arredondar o deslocamento para
+    /// uma tecla MIDI inteira.
+    pub fn set_pitch_64(&mut self, pitch_64: i32) -> Result<(), SwavVoiceError> {
+        let base_pitch_64 = i32::from(self.base_note) * 64;
+        let semitone_delta = f64::from(pitch_64 - base_pitch_64) / 64.0;
+        let pitch_ratio = 2.0_f64.powf(semitone_delta / 12.0);
         let source_step = f64::from(self.source_sample_rate) * pitch_ratio
             / f64::from(self.output_sample_rate);
         if !source_step.is_finite()
