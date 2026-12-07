@@ -189,24 +189,21 @@ impl DsVramMemory {
 
         let offset = usize::try_from(address.checked_sub(LCDC_BASE)?).ok()?;
         let end = offset.checked_add(access_size)?;
-        if end > self.physical.capacity()
-            || !(address as usize).is_multiple_of(required_alignment)
+        if end > self.physical.capacity() || !(address as usize).is_multiple_of(required_alignment)
         {
             return None;
         }
 
-        let lcdc_first_page =
-            usize::try_from(LCDC_BASE.checked_sub(VRAM_CPU_ADDRESS_BASE)?).ok()?
-                / VRAM_CPU_PAGE_SIZE;
+        let lcdc_first_page = usize::try_from(LCDC_BASE.checked_sub(VRAM_CPU_ADDRESS_BASE)?)
+            .ok()?
+            / VRAM_CPU_PAGE_SIZE;
         let first_page = offset / VRAM_CPU_PAGE_SIZE;
         let last_page = (end - 1) / VRAM_CPU_PAGE_SIZE;
 
         for physical_page in first_page..=last_page {
             let cpu_page = lcdc_first_page.checked_add(physical_page)?;
             let expected_physical_offset = physical_page * VRAM_CPU_PAGE_SIZE;
-            if self.pages.get(cpu_page).copied().flatten()
-                != Some(expected_physical_offset)
-            {
+            if self.pages.get(cpu_page).copied().flatten() != Some(expected_physical_offset) {
                 return None;
             }
         }
@@ -452,12 +449,16 @@ mod tests {
             .resolve_lcdc_host_pointer(LCDC_BASE, VRAM_PHYSICAL_BYTES, 4)
             .expect("todos os bancos A-I estão contíguos em LCDC");
         assert_eq!(pointer.as_ptr(), memory.physical.as_mut_ptr());
-        assert!(memory
-            .resolve_lcdc_host_pointer(LCDC_BASE + 4, VRAM_PHYSICAL_BYTES, 4)
-            .is_none());
-        assert!(memory
-            .resolve_lcdc_host_pointer(LCDC_BASE, VRAM_PHYSICAL_BYTES + 1, 4)
-            .is_none());
+        assert!(
+            memory
+                .resolve_lcdc_host_pointer(LCDC_BASE + 4, VRAM_PHYSICAL_BYTES, 4)
+                .is_none()
+        );
+        assert!(
+            memory
+                .resolve_lcdc_host_pointer(LCDC_BASE, VRAM_PHYSICAL_BYTES + 1, 4)
+                .is_none()
+        );
 
         assert!(memory.write_control_bytes(0, &[0x81]));
         assert!(memory.resolve_lcdc_host_pointer(LCDC_BASE, 4, 4).is_none());

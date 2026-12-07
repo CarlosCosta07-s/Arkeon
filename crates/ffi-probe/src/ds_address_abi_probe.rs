@@ -49,7 +49,7 @@ mod tests {
         assert_eq!(ffi::write_u32(0x0400_0000, 0x1234_5678), -1);
         assert_eq!(ffi::write_u32(0x0600_0000, 0x1234_5678), -1);
     }
-    
+
     #[test]
     fn C_translates_palette_oam_and_contiguous_enabled_lcdc_backings() {
         let mut session = GuestMemorySession::new(4096, 4096);
@@ -87,10 +87,7 @@ mod tests {
             &display.palette_ram()[0x20..0x24],
             &0x1234_5678_u32.to_le_bytes()
         );
-        assert_eq!(
-            &display.oam()[0x40..0x44],
-            &0xA55A_C33C_u32.to_le_bytes()
-        );
+        assert_eq!(&display.oam()[0x40..0x44], &0xA55A_C33C_u32.to_le_bytes());
         assert!(display.generation() >= 2);
 
         let vram = session.vram_memory_snapshot();
@@ -110,5 +107,4 @@ mod tests {
         assert_eq!(ffi::write_u32(0x0700_0000, 0x1234_5678), -1);
         assert_eq!(ffi::write_u32(0x0680_0000, 0x1234_5678), -1);
     }
-
 }
