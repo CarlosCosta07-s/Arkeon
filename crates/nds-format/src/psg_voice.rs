@@ -168,6 +168,7 @@ impl PsgChannelTimer {
 /// Acumulador fracionário do timer, preservado entre blocos.
 #[derive(Debug, Clone)]
 struct PsgTimer {
+    output_sample_rate: u32,
     channel_rate_hz: f64,
     ticks_per_output_frame: f64,
     fractional_phase: f64,
@@ -191,10 +192,27 @@ impl PsgTimer {
         }
 
         Ok(Self {
+            output_sample_rate,
             channel_rate_hz,
             ticks_per_output_frame,
             fractional_phase: 0.0,
         })
+    }
+
+    fn set_channel_rate_hz(&mut self, channel_rate_hz: f64) -> Result<(), PsgVoiceError> {
+        if !channel_rate_hz.is_finite()
+            || channel_rate_hz <= 0.0
+            || channel_rate_hz > MAX_PSG_CHANNEL_TIMER_RATE_HZ
+        {
+            return Err(PsgVoiceError::InvalidChannelTimerRate);
+        }
+        let ticks_per_output_frame = channel_rate_hz / f64::from(self.output_sample_rate);
+        if ticks_per_output_frame > MAX_PSG_TICKS_PER_OUTPUT_FRAME {
+            return Err(PsgVoiceError::TimerRateExceedsOutputBudget);
+        }
+        self.channel_rate_hz = channel_rate_hz;
+        self.ticks_per_output_frame = ticks_per_output_frame;
+        Ok(())
     }
 
     fn take_ticks_for_frame(&mut self) -> u32 {
@@ -260,6 +278,14 @@ impl PsgSquareVoice {
     #[must_use]
     pub const fn duty_selector(&self) -> u8 {
         self.duty_selector
+    }
+
+    /// Altera a tecla MIDI preservando a posição atual do ciclo e o timer fracionário.
+    ///
+    /// Esta operação é usada por Tie: não recria a voz nem reinicia o duty phase.
+    pub fn set_midi_note(&mut self, midi_note: i16) -> Result<(), PsgVoiceError> {
+        let timer = PsgChannelTimer::for_midi_note(midi_note)?;
+        self.timer.set_channel_rate_hz(timer.channel_rate_hz())
     }
 
     /// Retorna a frequência fundamental da onda quadrada em hertz.
@@ -332,6 +358,14 @@ impl PsgNoiseVoice {
         Self::new(output_sample_rate, timer.channel_rate_hz())
     }
 
+    /// Altera a tecla MIDI preservando o LFSR e a fase fracionária do timer.
+    ///
+    /// Esta operação é usada por Tie e não reinicia a sequência de ruído.
+    pub fn set_midi_note(&mut self, midi_note: i16) -> Result<(), PsgVoiceError> {
+        let timer = PsgChannelTimer::for_midi_note(midi_note)?;
+        self.timer.set_channel_rate_hz(timer.channel_rate_hz())
+    }
+
     /// Retorna o estado atual de 15 bits, útil para diagnóstico e persistência.
     #[must_use]
     pub const fn lfsr_state(&self) -> u16 {
@@ -375,6 +409,25 @@ impl PsgNoiseVoice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retunes_square_voice_without_resetting_its_duty_phase() {
+        let mut voice = PsgSquareVoice::for_midi_note(32_768, 69, 3).unwrap();
+        voice.render(&mut [0.0; 1]);
+        let sample_index = voice.sample_index;
+        voice.set_midi_note(81).unwrap();
+        assert_eq!(voice.sample_index, sample_index);
+        assert!((voice.frequency_hz() - 880.0).abs() < 0.2);
+    }
+
+    #[test]
+    fn retunes_noise_voice_without_resetting_its_lfsr() {
+        let mut voice = PsgNoiseVoice::for_midi_note(32_768, 69).unwrap();
+        voice.render(&mut [0.0; 1]);
+        let lfsr = voice.lfsr_state();
+        voice.set_midi_note(81).unwrap();
+        assert_eq!(voice.lfsr_state(), lfsr);
+    }
 
     #[test]
     fn midi_note_timer_uses_a4_reference_and_hardware_reload_encoding() {
