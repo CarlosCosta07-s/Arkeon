@@ -382,7 +382,15 @@ mod tests {
 
     #[test]
     fn retuning_preserves_the_live_sample_cursor_and_fractional_phase() {
-        let sample = make_sample(&[0, 1000, 2000, 3000, 4000, 5000], false);
+        let bytes = make_sample(
+            SwavEncoding::Pcm16,
+            false,
+            8_000,
+            0,
+            3,
+            &[0, 0, 0xE8, 0x03, 0xD0, 0x07, 0xB8, 0x0B, 0xA0, 0x0F, 0x88, 0x13],
+        );
+        let sample = SwavSample::parse(&bytes).unwrap();
         let mut voice = SwavPcmVoice::new(sample, 60, 60, 8_000).unwrap();
         let mut first = [0.0; 1];
         voice.render(&mut first);
@@ -394,7 +402,7 @@ mod tests {
         assert_eq!(voice.source_step(), 2.0);
         let mut next = [0.0; 1];
         voice.render(&mut next);
-        assert_eq!(next[0], 2_000.0);
+        assert_eq!(next[0], 1_000.0);
     }
 
     #[test]
