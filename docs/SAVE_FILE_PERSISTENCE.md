@@ -50,7 +50,7 @@ Isso também permite reconciliar uma gravação de bloco interrompida que deixou
 `persist_hall_of_fame_save(payload)` persiste a entrada não espelhada de Hall of Fame (ID 0) de `gExtraSaveTable`:
 
 - localiza setor e tamanho pela tabela e pelas `sizeFunc` originais medidas no build;
-- exige uma cópia atual íntegra e usa seu `saveCounter` e sua seleção primária/backup;
+- exige uma cópia extra atual íntegra para selecionar o lado ativo; o contador gravado vem de `SaveData.sectorCounter`, reconstruído do bloco Normal;
 - prepara as duas cópias com o próximo contador, relê o candidato e verifica payload, contador e integridade de ambas;
 - valida novamente Normal/Boxes e substitui a imagem completa por gravação atômica.
 
