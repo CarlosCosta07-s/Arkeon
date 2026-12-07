@@ -611,7 +611,7 @@ impl GameRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
-            .ok_or(InputRouterError::EventSequenceExhausted)?;
+            .ok_or(InputRouterError::RouterNotInstalled)?;
         router.set_host_state(state)
     }
 
@@ -627,7 +627,7 @@ impl GameRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
-            .ok_or(InputRouterError::EventSequenceExhausted)?;
+            .ok_or(InputRouterError::RouterNotInstalled)?;
         router.schedule_press(frame, buttons, hold)
     }
 
@@ -642,7 +642,7 @@ impl GameRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
-            .ok_or(InputRouterError::EventSequenceExhausted)?;
+            .ok_or(InputRouterError::RouterNotInstalled)?;
         router.inject(buttons, frames)
     }
 
