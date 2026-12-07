@@ -16,9 +16,7 @@ fn main() -> ExitCode {
         }
     };
 
-    eprintln!(
-        "Arkeon — janela de diagnóstico. Pokémon Platinum não foi iniciado."
-    );
+    eprintln!("Arkeon — janela de diagnóstico. Pokémon Platinum não foi iniciado.");
 
     match host.run() {
         Ok(()) => ExitCode::SUCCESS,
