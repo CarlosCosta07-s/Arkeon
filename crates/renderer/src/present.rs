@@ -90,11 +90,23 @@ pub enum PresentationError {
 impl std::fmt::Display for PresentationError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidScreenBuffer { screen, actual, expected } => {
-                write!(formatter, "framebuffer {screen:?} tem {actual} pixels; esperado {expected}")
+            Self::InvalidScreenBuffer {
+                screen,
+                actual,
+                expected,
+            } => {
+                write!(
+                    formatter,
+                    "framebuffer {screen:?} tem {actual} pixels; esperado {expected}"
+                )
             }
-            Self::GapTooLarge(gap) => write!(formatter, "intervalo entre telas excede {MAX_SCREEN_GAP}: {gap}"),
-            Self::CanvasTooLarge => formatter.write_str("canvas de apresentação excede os limites do host"),
+            Self::GapTooLarge(gap) => write!(
+                formatter,
+                "intervalo entre telas excede {MAX_SCREEN_GAP}: {gap}"
+            ),
+            Self::CanvasTooLarge => {
+                formatter.write_str("canvas de apresentação excede os limites do host")
+            }
         }
     }
 }
@@ -166,15 +178,16 @@ pub fn compose_presented_frame(
             };
             blit_native(top, width, &mut pixels, top_origin);
             blit_native(bottom, width, &mut pixels, bottom_origin);
-            Ok(PresentedFrame { width, height, pixels })
+            Ok(PresentedFrame {
+                width,
+                height,
+                pixels,
+            })
         }
     }
 }
 
-fn validate_screen_buffer(
-    screen: Screen,
-    pixels: &[[u8; 4]],
-) -> Result<(), PresentationError> {
+fn validate_screen_buffer(screen: Screen, pixels: &[[u8; 4]]) -> Result<(), PresentationError> {
     let expected = (DS_SCREEN_WIDTH * DS_SCREEN_HEIGHT) as usize;
     if pixels.len() != expected {
         return Err(PresentationError::InvalidScreenBuffer {
@@ -207,8 +220,8 @@ fn blit_native(
 #[cfg(test)]
 mod tests {
     use super::{
-        DS_SCREEN_HEIGHT, DS_SCREEN_WIDTH, MAX_SCREEN_GAP, PresentationError,
-        PresentationLayout, Screen, ScreenArrangement, compose_presented_frame,
+        DS_SCREEN_HEIGHT, DS_SCREEN_WIDTH, MAX_SCREEN_GAP, PresentationError, PresentationLayout,
+        Screen, ScreenArrangement, compose_presented_frame,
     };
 
     fn solid(color: [u8; 4]) -> Vec<[u8; 4]> {
@@ -265,7 +278,9 @@ mod tests {
         let frame = compose_presented_frame(
             &top,
             &bottom,
-            PresentationLayout::Single { screen: Screen::Bottom },
+            PresentationLayout::Single {
+                screen: Screen::Bottom,
+            },
         )
         .expect("tela inferior");
         assert_eq!(frame.width, DS_SCREEN_WIDTH);
@@ -279,7 +294,10 @@ mod tests {
         let bottom = solid([0, 0, 255, 255]);
         assert!(matches!(
             compose_presented_frame(&top[..10], &bottom, PresentationLayout::default()),
-            Err(PresentationError::InvalidScreenBuffer { screen: Screen::Top, .. })
+            Err(PresentationError::InvalidScreenBuffer {
+                screen: Screen::Top,
+                ..
+            })
         ));
         assert_eq!(
             compose_presented_frame(
