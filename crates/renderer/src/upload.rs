@@ -209,8 +209,12 @@ impl std::fmt::Display for GpuUploadError {
             ),
             Self::RowBytesOverflow => formatter.write_str("bytes da linha excedem u32"),
             Self::RowPitchOverflow => formatter.write_str("pitch alinhado excede u32"),
-            Self::BufferSizeOverflow => formatter.write_str("buffer de upload excede a faixa do host"),
-            Self::AllocationFailed => formatter.write_str("não foi possível reservar o buffer de upload"),
+            Self::BufferSizeOverflow => {
+                formatter.write_str("buffer de upload excede a faixa do host")
+            }
+            Self::AllocationFailed => {
+                formatter.write_str("não foi possível reservar o buffer de upload")
+            }
         }
     }
 }
@@ -257,7 +261,11 @@ mod tests {
         assert_eq!(pitch % GPU_COPY_BYTES_PER_ROW_ALIGNMENT as usize, 0);
         assert_eq!(&upload.bytes()[..4], &[7, 8, 9, 10]);
         assert_eq!(&upload.bytes()[row_bytes - 4..row_bytes], &[7, 8, 9, 10]);
-        assert!(upload.bytes()[row_bytes..pitch].iter().all(|byte| *byte == 0));
+        assert!(
+            upload.bytes()[row_bytes..pitch]
+                .iter()
+                .all(|byte| *byte == 0)
+        );
         assert_eq!(&upload.bytes()[pitch..pitch + 4], &[7, 8, 9, 10]);
         assert_eq!(upload.bytes().len(), pitch * 2);
     }
