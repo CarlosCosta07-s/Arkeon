@@ -88,7 +88,8 @@ impl Error for PlatinumOsInitFoundationError {
             | Self::ArenaInitializationRejected
             | Self::PxiInitializationRejected
             | Self::PxiHandshakeIncomplete
-            | Self::PxiIrqHandlerNotInstalled => None,
+            | Self::PxiIrqHandlerNotInstalled
+            | Self::IrqStackStatusNotClear(_) => None,
         }
     }
 }
@@ -205,6 +206,15 @@ pub fn initialize_platinum_os_init_foundation(
 mod tests {
     use super::{PlatinumOsInitFoundationError, initialize_platinum_os_init_foundation};
     use crate::guest_memory::GuestMemorySession;
+
+    #[test]
+    fn irq_stack_status_error_has_no_nested_error_source() {
+        let error = PlatinumOsInitFoundationError::IrqStackStatusNotClear(
+            crate::platinum_irq_stack::PlatinumIrqStackStatus::Overflow,
+        );
+
+        assert!(std::error::Error::source(&error).is_none());
+    }
 
     #[test]
     fn os_init_prefix_rejects_session_without_the_full_dtcm_mapping() {
