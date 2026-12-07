@@ -10,18 +10,14 @@ use arkeon_engine::input_router::{InputRouterError, InputRouterHandle};
 use arkeon_engine::platform_events::{
     HostInputSnapshot, PlatformEvent, PlatformEventError, PlatformEventPump,
 };
-use arkeon_engine::platform_input::{
-    PlatformInputMapper, PlatformInputState, scancode,
-};
+use arkeon_engine::platform_input::{PlatformInputMapper, PlatformInputState, scancode};
 use arkeon_engine::surface_lifecycle::{
     SurfaceAction, SurfaceExtent, SurfaceLifecycle, SurfaceLifecycleError,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::error::EventLoopError;
-use winit::event::{
-    ElementState, MouseButton, Touch, TouchPhase, WindowEvent,
-};
+use winit::event::{ElementState, MouseButton, Touch, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
@@ -134,7 +130,9 @@ impl Display for WindowHostError {
         match self {
             Self::EventLoop(error) => write!(formatter, "event loop Winit: {error}"),
             Self::WindowCreation(error) => write!(formatter, "criação da janela: {error}"),
-            Self::SurfaceLifecycle(error) => write!(formatter, "ciclo de vida da superfície: {error}"),
+            Self::SurfaceLifecycle(error) => {
+                write!(formatter, "ciclo de vida da superfície: {error}")
+            }
         }
     }
 }
@@ -150,7 +148,7 @@ impl Error for WindowHostError {
 }
 
 /// Dono do event loop Winit e da janela host.
-/// 
+///
 /// A janela é criada após Resumed, não no construtor. Isso permite usar a mesma
 /// sequência em desktop e Android, onde o NativeWindow só existe após a retomada.
 pub struct WindowHost {
@@ -276,8 +274,7 @@ impl ApplicationHandler for WindowApplication {
             match event_loop.create_window(attributes) {
                 Ok(window) => self.window = Some(Arc::new(window)),
                 Err(error) => {
-                    self.startup_error =
-                        Some(WindowHostError::WindowCreation(error.to_string()));
+                    self.startup_error = Some(WindowHostError::WindowCreation(error.to_string()));
                     event_loop.exit();
                     return;
                 }
@@ -418,20 +415,14 @@ mod tests {
             )),
             None
         );
-        assert_eq!(
-            keycode_to_scancode(PhysicalKey::Code(KeyCode::F12)),
-            None
-        );
+        assert_eq!(keycode_to_scancode(PhysicalKey::Code(KeyCode::F12)), None);
     }
 
     #[test]
     fn rejects_non_finite_pointer_coordinates_and_clamps_extreme_values() {
         assert_eq!(physical_position_to_i32(f64::NAN, 0.0), None);
         assert_eq!(physical_position_to_i32(0.0, f64::INFINITY), None);
-        assert_eq!(
-            physical_position_to_i32(12.9, -4.8),
-            Some((12, -4))
-        );
+        assert_eq!(physical_position_to_i32(12.9, -4.8), Some((12, -4)));
         assert_eq!(
             physical_position_to_i32(f64::MAX, f64::MIN),
             Some((i32::MAX, i32::MIN))
