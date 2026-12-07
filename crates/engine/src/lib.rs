@@ -18,6 +18,7 @@ pub mod frame_pacer;
 pub mod guest_archive;
 pub mod guest_file;
 pub mod guest_memory;
+#[allow(unsafe_code)]
 pub mod gx_vram_ffi;
 #[allow(unsafe_code)]
 mod guest_memory_storage;
