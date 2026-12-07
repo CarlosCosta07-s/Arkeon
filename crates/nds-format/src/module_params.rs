@@ -918,8 +918,12 @@ impl PlatinumSdkTsDtcMemoryLayout {
         let dtcm_start = PLATINUM_SDK_TS_DTCM_BASE;
         let dtcm_end = PLATINUM_SDK_TS_DTCM_END;
         let static_bss = params.static_bss_range();
-        let metadata_size = params.sections().len()
-            .saturating_mul(std::mem::size_of::<(u32, u32, usize, NdsArm9CopySection)>());
+        let metadata_size = params.sections().len().saturating_mul(std::mem::size_of::<(
+            u32,
+            u32,
+            usize,
+            NdsArm9CopySection,
+        )>());
         let mut resident_sections = Vec::new();
         resident_sections
             .try_reserve_exact(params.sections().len())
@@ -936,12 +940,13 @@ impl PlatinumSdkTsDtcMemoryLayout {
             if clipped_start >= clipped_end {
                 continue;
             }
-            if static_bss.as_ref().is_some_and(|range| {
-                clipped_start < range.end && range.start < clipped_end
-            }) {
-                return Err(PlatinumSdkTsDtcMemoryBackingError::StaticBssOverlapsSection {
-                    section_index,
-                });
+            if static_bss
+                .as_ref()
+                .is_some_and(|range| clipped_start < range.end && range.start < clipped_end)
+            {
+                return Err(
+                    PlatinumSdkTsDtcMemoryBackingError::StaticBssOverlapsSection { section_index },
+                );
             }
             resident_sections.push((clipped_start, clipped_end, section_index, section));
         }
@@ -972,12 +977,14 @@ impl PlatinumSdkTsDtcMemoryLayout {
             let source_offset = section
                 .payload_offset
                 .checked_add((copy_start - section.ram_address) as usize)
-                .ok_or(PlatinumSdkTsDtcMemoryBackingError::SectionPayloadOutOfBounds {
-                    section_index,
-                    offset: section.payload_offset,
-                    size: section.initialized_size as usize,
-                    image_length: expanded_arm9.len(),
-                })?;
+                .ok_or(
+                    PlatinumSdkTsDtcMemoryBackingError::SectionPayloadOutOfBounds {
+                        section_index,
+                        offset: section.payload_offset,
+                        size: section.initialized_size as usize,
+                        image_length: expanded_arm9.len(),
+                    },
+                )?;
             let copy_length = (copy_end - copy_start) as usize;
             let source_end = source_offset.checked_add(copy_length).ok_or(
                 PlatinumSdkTsDtcMemoryBackingError::SectionPayloadOutOfBounds {
@@ -1012,7 +1019,10 @@ pub enum PlatinumSdkTsDtcMemoryBackingError {
     /// A copy section's DS address range overflowed.
     SectionAddressOverflow { section_index: usize },
     /// Two autoload sections overlap inside DTCM.
-    OverlappingSections { first_section: usize, second_section: usize },
+    OverlappingSections {
+        first_section: usize,
+        second_section: usize,
+    },
     /// A DTCM section references bytes outside the expanded ARM9 image.
     SectionPayloadOutOfBounds {
         section_index: usize,
@@ -1028,17 +1038,28 @@ impl Display for PlatinumSdkTsDtcMemoryBackingError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::AllocationFailed { size } => {
-                write!(formatter, "não foi possível reservar o backing DTCM de {size} bytes")
+                write!(
+                    formatter,
+                    "não foi possível reservar o backing DTCM de {size} bytes"
+                )
             }
             Self::SectionAddressOverflow { section_index } => write!(
                 formatter,
                 "endereço da seção autoload DTCM {section_index} excede 32 bits"
             ),
-            Self::OverlappingSections { first_section, second_section } => write!(
+            Self::OverlappingSections {
+                first_section,
+                second_section,
+            } => write!(
                 formatter,
                 "seções autoload DTCM {first_section} e {second_section} se sobrepõem"
             ),
-            Self::SectionPayloadOutOfBounds { section_index, offset, size, image_length } => write!(
+            Self::SectionPayloadOutOfBounds {
+                section_index,
+                offset,
+                size,
+                image_length,
+            } => write!(
                 formatter,
                 "payload da seção DTCM {section_index} ({offset:#X}+{size:#X}) excede a imagem ARM9 de {image_length:#X} bytes"
             ),

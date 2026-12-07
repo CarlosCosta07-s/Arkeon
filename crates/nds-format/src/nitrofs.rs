@@ -15,8 +15,8 @@ use crate::{
     NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParams,
     NdsArm9ModuleParamsError, NdsHeader, NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError,
     NintendoBlzError, OverlayProcessor, PlatinumSdkTsDtcMemoryBackingError,
-    PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsDtcMemoryLayoutError,
-    PlatinumSdkTsMainArenaLayout, decompress_nintendo_blz,
+    PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
+    decompress_nintendo_blz,
 };
 
 const FAT_ENTRY_SIZE: usize = 8;
@@ -600,7 +600,8 @@ impl<R: Read + Seek> NitroFs<R> {
         maximum_arm9_size: usize,
     ) -> Result<(Vec<u8>, NdsArm9ModuleParams), NitroFsError> {
         let expanded_arm9 = self.read_expanded_arm9_image(maximum_arm9_size)?;
-        let params = self.header
+        let params = self
+            .header
             .parse_arm9_module_params(&expanded_arm9)
             .map_err(NitroFsError::Arm9ModuleParams)?;
         Ok((expanded_arm9, params))
@@ -646,7 +647,11 @@ impl<R: Read + Seek> NitroFs<R> {
         &mut self,
         maximum_arm9_size: usize,
     ) -> Result<
-        (PlatinumSdkTsMainArenaLayout, PlatinumSdkTsDtcMemoryLayout, Vec<u8>),
+        (
+            PlatinumSdkTsMainArenaLayout,
+            PlatinumSdkTsDtcMemoryLayout,
+            Vec<u8>,
+        ),
         NitroFsError,
     > {
         let (expanded_arm9, module_params) = self.read_arm9_module_params(maximum_arm9_size)?;
