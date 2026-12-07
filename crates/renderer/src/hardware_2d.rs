@@ -91,11 +91,20 @@ pub struct Hardware2dMemory<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hardware2dWarning {
     /// O BG0 3D foi omitido porque o pipeline GX ainda não está ligado.
-    ThreeDimensionalBgOmitted { bg_index: u8 },
+    ThreeDimensionalBgOmitted {
+        /// Índice do background (nesta variante, BG0).
+        bg_index: u8,
+    },
     /// O large bitmap do display mode 6 ainda não tem construtor automático.
-    LargeBitmapBgOmitted { bg_index: u8 },
+    LargeBitmapBgOmitted {
+        /// Índice do background omitido.
+        bg_index: u8,
+    },
     /// A combinação de BG mode não é suportada pelo renderer atual.
-    UnsupportedBgOmitted { bg_index: u8 },
+    UnsupportedBgOmitted {
+        /// Índice do background omitido.
+        bg_index: u8,
+    },
     /// OBJ precisou ser omitido por conter um modo ainda não composto.
     ObjectLayerOmitted(ObjError),
     /// OAM 8bpp pediu paleta OBJ estendida, ainda não ligada ao rasterizador.
