@@ -19,10 +19,10 @@ use arkeon_ds_services::{
     OsInitLockPairReport, OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError,
     PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
     PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response,
-    VRAMCNT_REGISTER_BASE, VRAM_CONTROL_REGISTER_BYTES, VramControlRegisters,
     PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
     PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
     PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device, TouchPanelArm7Device,
+    VRAM_CONTROL_REGISTER_BYTES, VRAMCNT_REGISTER_BASE, VramControlRegisters,
     run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
@@ -2187,10 +2187,7 @@ mod tests {
         let address = GuestAddress::new(VRAMCNT_REGISTER_BASE + 9);
         assert_eq!(
             session.write(GuestMemoryDomain::Arm9, address, &[0x80, 0x00]),
-            Err(GuestMemoryError::UnsupportedMmioAccess {
-                address,
-                length: 2,
-            })
+            Err(GuestMemoryError::UnsupportedMmioAccess { address, length: 2 })
         );
     }
 
