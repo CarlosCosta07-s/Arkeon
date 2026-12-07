@@ -1497,10 +1497,7 @@ impl GuestMemorySession {
     /// Esta forma é apropriada para uma chamada de inicialização ou de frame que
     /// possa chamar OS_SetIrqStackChecker, OS_SetIrqStackWarningOffset ou
     /// OS_GetIrqStackStatus. O vínculo é removido inclusive em panic.
-    pub fn with_platinum_irq_stack_c_api<R>(
-        &mut self,
-        operation: impl FnOnce() -> R,
-    ) -> R {
+    pub fn with_platinum_irq_stack_c_api<R>(&mut self, operation: impl FnOnce() -> R) -> R {
         let _binding = self.bind_platinum_irq_stack_c_api();
         operation()
     }
