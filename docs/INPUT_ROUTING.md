@@ -30,7 +30,7 @@ O Eidos separa a camada de entrada lógica da camada de plataforma. O SDK recebe
 
 ## Mapeamento host já preparado
 
-`arkeon_engine::platform_input` acrescenta um mapeador sem dependência de backend, que recebe snapshots normalizados e pode ser alimentado por SDL3 no desktop ou por eventos do sistema no Android:
+`arkeon_engine::platform_input` acrescenta um mapeador sem dependência de backend, que recebe snapshots normalizados. `arkeon_engine::platform_events` acumula eventos físicos normalizados e fornece esses snapshots para o mapper:
 
 - Teclado por scancode físico, com mapa padrão inspirado no Eidos (setas, X/Z/S/A, Q/E, Enter, Shift direito/Backspace).
 - Gamepad pelo contrato SDL Gamepad: face buttons, ombros, Start/Back, D-pad, stick esquerdo e gatilhos.
@@ -38,6 +38,8 @@ O Eidos separa a camada de entrada lógica da camada de plataforma. O SDK recebe
 - Tab e clique do stick direito são expostos como avanço rápido separado, nunca como botão DS.
 - Mouse/ponteiro só vira stylus se `Viewport::window_to_touch` localizar o ponto dentro da tela inferior, respeitando layout, letterbox e troca de telas.
 - Mapas de teclado substituíveis e validados contra duplicidade.
+- Event pump normalizado para teclado, gamepad, ponteiro e suspensão: ignora repetição de tecla, trata conexão/desconexão, seleciona o gamepad realmente ativo mais recente e libera todos os estados momentâneos ao perder foco ou ir para background.
+- Validação de eventos de dispositivos e índices de botões/eixos inválidos, sem corromper o estado já acumulado.
 - Controles virtuais multitoque configuráveis por regiões: D-pad de oito direções, botões que aceitam deslizar entre áreas, múltiplos dedos simultâneos e retenção de taps rápidos por quatro ciclos de pump.
 - Mudanças de layout liberam dedos ativos; a camada de eventos sabe se um dedo pertence ao controle virtual e pode impedir que o mesmo toque seja tratado também como stylus/UI.
 
@@ -45,7 +47,7 @@ O módulo recebe scancodes SDL como identificadores numéricos, mas não depende
 
 ## Limites ainda abertos
 
-Esta etapa não cria eventos físicos nem uma janela. Ainda falta o backend SDL3/Android que bombeia eventos e produz os snapshots, incluindo hot-plug de controles, foco/perda de foco e multitouch. Também falta a interface visual dos controles touch no Android. O parser textual e os mapeadores já permitem testes headless e reprodução determinística, mas não substituem entrada física.
+O event pump agora processa eventos físicos normalizados, mas ainda falta o adaptador que os coleta das APIs reais de Windows/Linux/Android. Também falta a interface visual dos controles touch no Android e a conexão do event pump ao ciclo de vida da janela. O parser textual e os mapeadores já permitem testes headless e reprodução determinística, mas não substituem entrada física.
 
 O mapeamento da janela para a tela inferior deve continuar usando `display_layout::Viewport::window_to_touch`, evitando uma segunda implementação de escala/letterbox. O estado lógico de entrada não deve depender de SDL, winit ou APIs Android.
 
@@ -59,3 +61,16 @@ O mapeamento da janela para a tela inferior deve continuar usando `display_layou
 - Limite de duração e expiração exata das injeções.
 - Idempotência por número de frame e rejeição de frame regressivo.
 - Publicação integrada no `GameRuntime`, verificando KEYINPUT e o espelho ARM7.
+
+
+## Apresentação dual-screen
+
+O crate `arkeon-renderer::present` agora monta os dois framebuffers RGBA8 de 256×192 em um canvas de apresentação:
+
+- Orientação empilhada ou lado a lado.
+- Intervalo configurável até 64 pixels, preenchido com preto opaco.
+- Troca visual das telas sem trocar a identidade Top/Bottom.
+- Modo de tela única para Top ou Bottom.
+- Validação dos tamanhos dos buffers e proteção contra dimensões inválidas.
+
+Esse compositor entrega um canvas pronto para upload, mas não abre janela, não escala para o tamanho físico da janela e não faz upload para GPU. O backend de apresentação ainda precisa aplicar viewport/letterbox e ligar o canvas à janela. A conversão de ponteiro para stylus continua centralizada em `Viewport::window_to_touch`.
