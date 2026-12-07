@@ -230,6 +230,10 @@ pub enum SseqTimelineEvent {
         pan: i16,
         /// Transposição atual em semitons.
         transpose: i16,
+        /// Pitch bend SSEQ atual, preservado como valor assinado original.
+        pitch_bend: i16,
+        /// Alcance de pitch bend SSEQ (valor bruto 0..=127).
+        bend_range: i16,
         /// Overrides ADSR atualmente ativos nesta trilha.
         adsr_overrides: SseqAdsrOverrides,
         /// Prioridade explícita da trilha definida por SSEQ 0xC6.
@@ -259,6 +263,15 @@ pub enum SseqTimelineEvent {
         parameter: SseqParameter,
         /// Valor bruto decodificado.
         value: i16,
+    },
+    /// O pitch bend/alcance mudou e atualiza as vozes já ativas da trilha.
+    PitchChange {
+        /// Tick da mudança.
+        tick: u64,
+        /// Trilha que alterou o pitch.
+        track: u8,
+        /// Deslocamento de pitch em unidades de 1/64 de semitom.
+        bend_offset_64: i32,
     },
     /// Um comando C8 foi executado; o driver libera as vozes atuais da trilha.
     ///
@@ -422,6 +435,8 @@ impl SseqTimeline {
                         main_volume: track.main_volume,
                         pan: track.pan,
                         transpose: track.transpose,
+                        pitch_bend: track.pitch_bend,
+                        bend_range: track.bend_range,
                         adsr_overrides: track.adsr_overrides,
                         track_priority: track.priority,
                     });
@@ -564,6 +579,8 @@ impl SseqTimeline {
                         SseqParameter::Volume => track.volume = value,
                         SseqParameter::MainVolume => track.main_volume = value,
                         SseqParameter::Transpose => track.transpose = value,
+                        SseqParameter::PitchBend => track.pitch_bend = value,
+                        SseqParameter::BendRange => track.bend_range = value,
                         SseqParameter::Priority => track.priority = u8::try_from(value).ok(),
                         SseqParameter::NoteWait => track.note_wait = value != 0,
                         SseqParameter::Tie => track.tie = value != 0,
@@ -598,6 +615,23 @@ impl SseqTimeline {
                             tick: track.tick,
                             track: track_id,
                             enabled: value != 0,
+                        });
+                    }
+                    if matches!(
+                        parameter,
+                        SseqParameter::PitchBend | SseqParameter::BendRange
+                    ) {
+                        if events.len() >= limits.max_events {
+                            return Err(SseqTimelineError::EventLimitExceeded {
+                                limit: limits.max_events,
+                            });
+                        }
+                        let bend_offset_64 =
+                            (i32::from(track.pitch_bend) * i32::from(track.bend_range) * 64) >> 7;
+                        events.push(SseqTimelineEvent::PitchChange {
+                            tick: track.tick,
+                            track: track_id,
+                            bend_offset_64,
                         });
                     }
                 }
@@ -726,6 +760,8 @@ struct TrackState {
     main_volume: i16,
     pan: i16,
     transpose: i16,
+    pitch_bend: i16,
+    bend_range: i16,
     priority: Option<u8>,
     note_wait: bool,
     tie: bool,
@@ -750,6 +786,8 @@ impl TrackState {
             main_volume: 127,
             pan: 64,
             transpose: 0,
+            pitch_bend: 0,
+            bend_range: 2,
             priority: None,
             note_wait: true,
             tie: false,
