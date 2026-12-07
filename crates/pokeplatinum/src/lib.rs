@@ -1440,6 +1440,7 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         "VarsFlags_Init" | "RegulationBattles_Init" => 2,
         "Party_Init" | "Bag_Init" | "PalPad_Init" | "Journal_Init10" | "ChatotCry_Init"
         | "GlobalTrade_Init" => 4,
+        "TrainerCaseSaveData_Init" => 4,
         _ => 1,
     }
 }
@@ -3869,6 +3870,9 @@ mod upstream_save_table_tests {
             (22, "ChatotCry_Init"),
             (24, "Ribbons_Init"),
             (26, "GlobalTrade_Init"),
+            (16, "PoffinCase_Init"),
+            (19, "TrainerCaseSaveData_Init"),
+            (21, "SealCase_Init"),
         ];
 
         assert_eq!(UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT, expected.len());
@@ -3894,7 +3898,19 @@ mod upstream_save_table_tests {
             initialize_supported_upstream_save_table_entry(data_id, page)
                 .expect("executar initFunc original");
 
-            if data_id == 9 {
+            if data_id == 19 {
+                for badge in page[..32].chunks_exact(4) {
+                    assert_eq!(
+                        i32::from_le_bytes(badge.try_into().unwrap()),
+                        140,
+                        "TrainerCaseSaveData deve aplicar o polimento normal aos oito emblemas"
+                    );
+                }
+                assert!(
+                    page[32..body_size].iter().all(|byte| *byte == 0),
+                    "assinatura do Trainer Case começa zerada"
+                );
+            } else if data_id == 9 {
                 let pal_pad_stride = body_size / 16;
                 assert_eq!(body_size % 16, 0);
                 for pal_pad in page[..body_size].chunks_exact(pal_pad_stride) {

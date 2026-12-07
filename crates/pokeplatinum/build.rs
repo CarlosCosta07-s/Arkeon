@@ -92,7 +92,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos não dependem de estado global ou serviço Nitro.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 9] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 12] = [
     "Party_Init",
     "Bag_Init",
     "VarsFlags_Init",
@@ -102,6 +102,9 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 9] = [
     "ChatotCry_Init",
     "Ribbons_Init",
     "GlobalTrade_Init",
+    "PoffinCase_Init",
+    "TrainerCaseSaveData_Init",
+    "SealCase_Init",
 ];
 
 /// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
@@ -1717,6 +1720,30 @@ fn write_upstream_save_table_size_probe(
                 "comparação de capacidade da Party no host",
             )?;
             generated_unit.push_str(&party_init_with_capacity);
+            generated_unit.push_str("\n\n");
+        }
+
+        if init_function == "PoffinCase_Init" {
+            generated_unit.push_str("#include \"poffin_types.h\"\n");
+            generated_unit.push_str(&extract_c_function_named(&source, "Poffin_Clear")?);
+            generated_unit.push_str("\n\n");
+        }
+
+        if init_function == "TrainerCaseSaveData_Init" {
+            generated_unit.push_str(&extract_c_function_named(
+                &source,
+                "TrainerCaseSaveData_GetTrainerCaseSaveDataBadges",
+            )?);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&extract_c_function_named(
+                &source,
+                "TrainerCaseSaveDataBadge_SetPolish",
+            )?);
+            generated_unit.push_str("\n\n");
+        }
+
+        if init_function == "SealCase_Init" {
+            generated_unit.push_str(&extract_c_function_named(&source, "SealCase_SaveSize")?);
             generated_unit.push_str("\n\n");
         }
 
