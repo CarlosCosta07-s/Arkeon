@@ -318,6 +318,29 @@ A conexão entre o dispositivo por sessão e o contador de frame está pronta, m
 - O comando `TP_SAMPLING` executa a leitura ADC da entrada pendente e atualiza o snapshot compartilhado, que também alimenta a leitura guest de `HW_TOUCHPANEL_BUF`.
 - Teste de integração C/Rust exercita `PXI_InitFifo`, readiness do tag 6, envio ARM9→ARM7, amostragem ADC e resposta ARM7→ARM9.
 
+### Limites na revisão desta etapa
+
+A integração inicial cobria amostragem sob demanda e resposta PXI. A ligação da amostragem automática ao ciclo de frames foi concluída na seção 17. A origem de entrada host ainda não recebe eventos de SDL, teclado, gamepad ou mouse. Isso não representa firmware ARM7 completo nem um boot de Platinum.
+
+
+## 17. Amostragem automática do Touch Panel no FrameClock (07/12/2026)
+
+### Referência funcional consultada
+
+A revisão atual consultada de `Project-Holon/eidos/main` foi `19ba700de30ceeedaa20c7fbd4c0a69a1839c8b4` (commit de 06/12/2026 às 23:01:36 UTC). Foram verificados `docs/input.md`, `sdk/input.c` e `sdk/arm7/tp.c`.
+
+O fluxo observado é: a camada host fornece a entrada; `bw_input_frame` mescla e publica os sinais físicos; em seguida `bw_arm7_tp_frame` realiza até quatro amostras automáticas e envia as notificações command `0x10` pela tag PXI 6, antes de o frame avançar e o VBlank ser entregue. Quando a FIFO ARM9 está cheia, a amostra ainda atualiza o buffer, mas a notificação é descartada. O Eidos também mantém o stylus como uma fonte host independente, mapeada pela janela para as coordenadas do painel.
+
+A adaptação de Platinum segue o mesmo resultado de hardware e a mesma fronteira temporal, mas usa os tipos Rust e o transporte de sessão próprios do Arkeon. Não foi copiado código do Eidos.
+
+### Implementação integrada
+
+- `PxiReceiveService::advance_touch_panel_frame` chama `TouchPanelArm7Device::advance_frame` com o número fornecido pelo FrameClock e usa o mesmo `DsInputDevice` da sessão.
+- Cada notificação automática é empacotada com a tag 6 e enviada pelo endpoint ARM7. O transporte solicita IRQ18 quando a FIFO ARM9 aceita a palavra; callbacks continuam sendo executados somente pelo dispatcher de recepção.
+- `GameRuntime::publish_ds_input_frame` avança o Touch Panel antes de publicar KEYINPUT e o snapshot compartilhado. O caminho é comum ao `FrameDriver`, ao VBlank controlado pelo host e ao halt hook usado pelo boot nativo.
+- A repetição do mesmo número de frame não amostra nem notifica novamente. O runtime expõe um contador cumulativo para notificações não enfileiradas, incluindo FIFO cheia ou endpoint indisponível.
+- O teste de regressão habilita AUTO_ON com frequência 2, verifica que a amostra já está visível durante a lógica do jogo, recebe duas notificações PXI no ARM9 e confirma que a publicação repetida do frame não duplica notificações.
+
 ### Limites
 
-A integração cobre a amostragem sob demanda e a resposta PXI. `TouchPanelArm7Device::advance_frame` já modela notificações automáticas limitadas por frame, mas ainda não está ligado ao scheduler/FrameClock do runtime. A origem de entrada host ainda não recebe eventos de SDL, teclado, gamepad ou mouse. Isso não representa firmware ARM7 completo nem um boot de Platinum.
+A integração executa as conversões no limite do frame e entrega as notificações por PXI; não simula temporização analógica exata por linha LCD. A amostragem depende de um estado de stylus que o adaptador host deve fornecer. O adaptador SDL/teclado/gamepad/mouse ainda não está conectado, e não há ainda execução do firmware ARM7 original. Este avanço não declara boot real de Platinum.
