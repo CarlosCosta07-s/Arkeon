@@ -287,7 +287,7 @@ O NitroSDK separa KEYINPUT (0x04000130, bits A–L active-low) do espelho que o 
 
 ### Limites
 
-A entrada host já pode ser injetada e lida pelo modelo GuestMemorySession, mas o adaptador SDL/teclado/gamepad ainda não está conectado. publish_input_frame é explícito e ainda não foi ligado ao scheduler de frames do jogo; também não equivale à execução da rotina real ARM7 de amostragem. O próximo passo é propagar a entrada do adaptador e chamar a publicação uma vez por frame, antes de entregar VBlank; depois disso, o responder PXI do Touch Panel (tag 6) poderá usar a mesma origem.
+A entrada host já pode ser injetada e lida pelo modelo GuestMemorySession, mas o adaptador SDL/teclado/gamepad ainda não está conectado. publish_input_frame é explícito e ainda não equivale à execução da rotina real ARM7 de amostragem. O responder PXI do Touch Panel (tag 6) foi conectado posteriormente; a amostragem automática ainda precisa ser chamada pelo ciclo de frame do runtime.
 
 
 ## 15. Publicação de entrada no limite de frame (06/12/2026)
@@ -305,4 +305,19 @@ A referência Eidos `sdk/input.c` executa `bw_input_frame` uma vez por frame ant
 
 ### Limites
 
-A conexão entre o dispositivo por sessão e o contador de frame está pronta, mas a plataforma ainda precisa alimentar `GuestMemorySession::set_input_state` com teclado/gamepad/mouse. Não há ainda mapeamento SDL, composição de múltiplas fontes, script temporal nem o responder Touch Panel PXI tag 6. A publicação dos buffers não representa por si só amostragem automática via PXI.
+A conexão entre o dispositivo por sessão e o contador de frame está pronta, mas a plataforma ainda precisa alimentar `GuestMemorySession::set_input_state` com teclado/gamepad/mouse. Não há ainda mapeamento SDL nem composição de múltiplas fontes. O responder Touch Panel PXI tag 6 foi integrado; a rotina `advance_frame` do dispositivo ainda não está ligada ao ciclo de frame do runtime, portanto a amostragem automática e suas notificações continuam pendentes.
+
+
+## 16. Responder Touch Panel PXI ARM7 (07/12/2026)
+
+### Integração na sessão
+
+- `TouchPanelArm7Device` e `DsInputDevice` pertencem à mesma `GuestMemorySession`. O serviço PXI recebe handles `Arc<Mutex<_>>` para ambos, sem criar estado global entre sessões.
+- `PXI_InitFifo` registra o responder no tag 6 (Touch Panel) junto aos responders OS, PM, CARD e RTC.
+- O callback ARM7 encaminha as palavras para o parser de pacotes do Touch Panel. Quando um comando completo produz resposta, ela é enviada de volta pela FIFO ARM7→ARM9 com o mesmo tag.
+- O comando `TP_SAMPLING` executa a leitura ADC da entrada pendente e atualiza o snapshot compartilhado, que também alimenta a leitura guest de `HW_TOUCHPANEL_BUF`.
+- Teste de integração C/Rust exercita `PXI_InitFifo`, readiness do tag 6, envio ARM9→ARM7, amostragem ADC e resposta ARM7→ARM9.
+
+### Limites
+
+A integração cobre a amostragem sob demanda e a resposta PXI. `TouchPanelArm7Device::advance_frame` já modela notificações automáticas limitadas por frame, mas ainda não está ligado ao scheduler/FrameClock do runtime. A origem de entrada host ainda não recebe eventos de SDL, teclado, gamepad ou mouse. Isso não representa firmware ARM7 completo nem um boot de Platinum.
