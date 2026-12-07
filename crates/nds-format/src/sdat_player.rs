@@ -404,7 +404,7 @@ impl<'a> SdatSequencePlayer<'a> {
             .filter(|event| {
                 matches!(
                     event,
-                    SseqTimelineEvent::TieChange { .. } | SseqTimelineEvent::TrackEnd { .. }
+                    SseqTimelineEvent::TieCommand { .. } | SseqTimelineEvent::TrackEnd { .. }
                 )
             })
             .count();
@@ -430,7 +430,7 @@ impl<'a> SdatSequencePlayer<'a> {
             }
 
             match event {
-                SseqTimelineEvent::TieChange { track, .. } => {
+                SseqTimelineEvent::TieCommand { track, .. } => {
                     track_releases.push(ScheduledTrackRelease {
                         frame: frame_event.frame(),
                         source_event_index,
