@@ -100,6 +100,7 @@ dependencies = [
 name = "arkeon-ffi-probe"
 version = "0.1.0"
 dependencies = [
+ "arkeon-cartridge",
  "arkeon-ds-services",
  "arkeon-engine",
  "cc",
