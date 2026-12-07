@@ -42,9 +42,15 @@ GilRs 0.11.2 oferece hot-plug e mapeamento unificado em Windows e Linux/BSD, mas
 
 SDL3 cobre janela, eventos, áudio e dispositivos em nível C, e oficialmente suporta Windows, Linux e Android. Porém, o crate Rust sdl3 0.23.0 consultado informa que a migração ainda está em andamento e apresenta cobertura de documentação de aproximadamente 33%, com recursos ausentes ou incompletos. O Eidos continua sendo referência de comportamento, mas não precisamos reproduzir sua escolha de biblioteca quando outra arquitetura Rust tem melhor adequação aos alvos e ao ciclo de vida Android.
 
+## Implementação inicial do host (07/12/2026)
+
+O crate `arkeon-platform-host` já depende de Winit 0.30.13 e implementa `WindowHost` usando `ApplicationHandler`. A janela é criada no callback `resumed`, descartada em `suspended`, e eventos físicos de teclado, cursor, clique esquerdo, toque primário e foco são normalizados para `PlatformEvent`. `HostInputHandle` permite obter snapshots e publicar o estado mapeado no `InputRouter`.
+
+A entrega atual é uma janela host e um adaptador de eventos, não um emulador nem uma tela simulada do jogo. Ainda não há superfície WGPU, textura, chamada `request_redraw`, renderização do canvas, fullscreen ou apresentação de frame. O handle deve ser obtido antes de consumir `WindowHost` com `run(self)`.
+
 ## Arquitetura aprovada para o spike
 
-1. `winit` cria a janela e entrega eventos de janela/ciclo de vida.
+1. `arkeon-platform-host::WindowHost` usa `winit` para criar a janela e entregar eventos de janela/ciclo de vida (implementado; validação CI em andamento).
 2. Adaptadores traduzem eventos nativos para `arkeon_engine::platform_events::PlatformEvent`.
 3. `PlatformEventPump` acumula teclado, gamepad, ponteiro, hot-plug e perda de foco.
 4. `PlatformInputMapper` aplica bindings, prioridade teclado/gamepad e transforma ponteiro em stylus usando `Viewport::window_to_touch`.
@@ -55,7 +61,7 @@ SDL3 cobre janela, eventos, áudio e dispositivos em nível C, e oficialmente su
 
 ## Condições antes de adicionar dependências ao workspace
 
-- Spike de compilação Windows, Linux e Android arm64 com as versões fixadas.
+- Compilar o crate host em Windows, Linux e Android arm64 com dependências fixadas no `Cargo.lock` (CI atual).
 - Criar janela, receber resize/foco/teclado/toque e fechar corretamente.
 - Apresentar canvas RGBA sem alterar a ordem dos frames DS.
 - Ligar `SurfaceLifecycle` aos callbacks `ApplicationHandler::resumed`, `suspended` e `WindowEvent::Resized`; descartar a superfície Android dentro do callback de suspensão.
