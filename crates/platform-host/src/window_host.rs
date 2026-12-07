@@ -221,7 +221,7 @@ impl Error for HostRenderError {
 enum HostUserEvent {
     PresenterReady {
         generation: u64,
-        result: Result<WgpuPresenter, WgpuPresenterError>,
+        pending: Arc<Mutex<Option<Result<WgpuPresenter, WgpuPresenterError>>>>,
     },
     FrameReady(GpuUploadFrame),
 }
@@ -229,13 +229,21 @@ enum HostUserEvent {
 struct PresenterInitTask {
     cancelled: Arc<AtomicBool>,
     worker: Thread,
+    pending: Arc<Mutex<Option<Result<WgpuPresenter, WgpuPresenterError>>>>,
 }
 
 impl PresenterInitTask {
     fn cancel(self) {
         self.cancelled.store(true, Ordering::Release);
         self.worker.unpark();
+        lock_presenter_result(&self.pending).take();
     }
+}
+
+fn lock_presenter_result(
+    pending: &Mutex<Option<Result<WgpuPresenter, WgpuPresenterError>>>,
+) -> MutexGuard<'_, Option<Result<WgpuPresenter, WgpuPresenterError>>> {
+    pending.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 struct ThreadWaker(Thread);
@@ -466,6 +474,8 @@ impl WindowApplication {
 
         let cancelled = Arc::new(AtomicBool::new(false));
         let worker_cancelled = Arc::clone(&cancelled);
+        let pending = Arc::new(Mutex::new(None));
+        let worker_pending = Arc::clone(&pending);
         let display_handle = self.display_handle.clone();
         let proxy = self.proxy.clone();
         let canvas_width = self.canvas_width;
@@ -476,10 +486,16 @@ impl WindowApplication {
             .spawn(move || {
                 let future =
                     WgpuPresenter::new(window, display_handle, canvas_width, canvas_height);
-                if let Some(result) = block_on_cancellable(future, worker_cancelled) {
+                if let Some(result) = block_on_cancellable(future, Arc::clone(&worker_cancelled)) {
+                    let mut slot = lock_presenter_result(&worker_pending);
+                    if worker_cancelled.load(Ordering::Acquire) {
+                        return;
+                    }
+                    *slot = Some(result);
+                    drop(slot);
                     let _ = proxy.send_event(HostUserEvent::PresenterReady {
                         generation,
-                        result,
+                        pending: worker_pending,
                     });
                 }
             });
@@ -489,6 +505,7 @@ impl WindowApplication {
                 self.presenter_initialization = Some(PresenterInitTask {
                     cancelled,
                     worker: worker.thread().clone(),
+                    pending,
                 });
             }
             Err(error) => {
@@ -501,9 +518,13 @@ impl WindowApplication {
     fn handle_presenter_ready(
         &mut self,
         generation: u64,
-        result: Result<WgpuPresenter, WgpuPresenterError>,
+        pending: Arc<Mutex<Option<Result<WgpuPresenter, WgpuPresenterError>>>>,
     ) {
         self.presenter_initialization = None;
+        let result = lock_presenter_result(&pending).take();
+        let Some(result) = result else {
+            return;
+        };
         let active_generation = lock_shared(&self.input.shared)
             .surface
             .active_generation();
@@ -602,10 +623,19 @@ impl WindowApplication {
             .surface
             .resized(width, height);
         self.record_surface_action(result, event_loop);
+
+        if let Some(presenter) = self.presenter.as_mut() {
+            let status = presenter.resize(width, height);
+            if status != PresentStatus::SkippedMinimized {
+                if let Some(window) = self.window.as_ref() {
+                    window.request_redraw();
+                }
+            }
+        }
     }
 }
 
-impl ApplicationHandler for WindowApplication {
+impl ApplicationHandler<HostUserEvent> for WindowApplication {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         event_loop.set_control_flow(ControlFlow::Wait);
         if self.window.is_none() {
@@ -659,8 +689,8 @@ impl ApplicationHandler for WindowApplication {
         match event {
             HostUserEvent::PresenterReady {
                 generation,
-                result,
-            } => self.handle_presenter_ready(generation, result),
+                pending,
+            } => self.handle_presenter_ready(generation, pending),
             HostUserEvent::FrameReady(upload) => {
                 self.latest_upload = Some(upload);
                 if let Some(window) = self.window.as_ref() {
@@ -724,6 +754,14 @@ impl ApplicationHandler for WindowApplication {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         event_loop.set_control_flow(ControlFlow::Wait);
+    }
+}
+
+impl Drop for WindowApplication {
+    fn drop(&mut self) {
+        self.cancel_presenter_initialization();
+        self.presenter = None;
+        self.window = None;
     }
 }
 
