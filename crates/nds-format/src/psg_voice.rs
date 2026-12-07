@@ -103,11 +103,22 @@ impl PsgChannelTimer {
         if !(0..=127).contains(&midi_note) {
             return Err(PsgVoiceError::MidiNoteOutOfRange(midi_note));
         }
+        Self::for_pitch_64(i32::from(midi_note) * 64)
+    }
 
-        let fundamental_frequency_hz = 440.0 * 2.0_f64.powf(f64::from(midi_note - 69) / 12.0);
+    /// Calcula o timer para um pitch fracionário em unidades de 1/64 de semitom.
+    ///
+    /// Essa representação é usada por pitch bend, sweep e modulação. O período
+    /// final continua quantizado ao inteiro mais próximo aceito pelo timer DS.
+    pub fn for_pitch_64(pitch_64: i32) -> Result<Self, PsgVoiceError> {
+        let semitone = f64::from(pitch_64) / 64.0;
+        let fundamental_frequency_hz =
+            440.0 * 2.0_f64.powf((semitone - 69.0) / 12.0);
         let requested_channel_rate_hz = fundamental_frequency_hz * 8.0;
         let requested_ticks =
             (f64::from(DS_SOUND_TIMER_CLOCK_HZ) / requested_channel_rate_hz).round();
+        let diagnostic_note = (pitch_64 / 64).clamp(i32::from(i16::MIN), i32::from(i16::MAX))
+            as i16;
 
         if !requested_ticks.is_finite()
             || requested_ticks < f64::from(MIN_DS_SOUND_TIMER_TICKS)
@@ -118,7 +129,10 @@ impl PsgChannelTimer {
             } else {
                 0
             };
-            return Err(PsgVoiceError::TimerPeriodOutOfRange { midi_note, ticks });
+            return Err(PsgVoiceError::TimerPeriodOutOfRange {
+                midi_note: diagnostic_note,
+                ticks,
+            });
         }
 
         let ticks_per_sample = requested_ticks as u16;
@@ -126,7 +140,7 @@ impl PsgChannelTimer {
         let channel_rate_hz = f64::from(DS_SOUND_TIMER_CLOCK_HZ) / f64::from(ticks_per_sample);
 
         Ok(Self {
-            midi_note: midi_note as u8,
+            midi_note: (pitch_64 / 64).clamp(0, 127) as u8,
             ticks_per_sample,
             register_reload,
             channel_rate_hz,
@@ -288,6 +302,12 @@ impl PsgSquareVoice {
         self.timer.set_channel_rate_hz(timer.channel_rate_hz())
     }
 
+    /// Retuna pitch fracionário sem reiniciar a fase do ciclo.
+    pub fn set_pitch_64(&mut self, pitch_64: i32) -> Result<(), PsgVoiceError> {
+        let timer = PsgChannelTimer::for_pitch_64(pitch_64)?;
+        self.timer.set_channel_rate_hz(timer.channel_rate_hz())
+    }
+
     /// Retorna a frequência fundamental da onda quadrada em hertz.
     #[must_use]
     pub fn frequency_hz(&self) -> f64 {
@@ -366,6 +386,12 @@ impl PsgNoiseVoice {
         self.timer.set_channel_rate_hz(timer.channel_rate_hz())
     }
 
+    /// Retuna pitch fracionário sem reiniciar o LFSR ou o timer fracionário.
+    pub fn set_pitch_64(&mut self, pitch_64: i32) -> Result<(), PsgVoiceError> {
+        let timer = PsgChannelTimer::for_pitch_64(pitch_64)?;
+        self.timer.set_channel_rate_hz(timer.channel_rate_hz())
+    }
+
     /// Retorna o estado atual de 15 bits, útil para diagnóstico e persistência.
     #[must_use]
     pub const fn lfsr_state(&self) -> u16 {
@@ -409,6 +435,14 @@ impl PsgNoiseVoice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fractional_pitch_timer_uses_a_half_semitone_offset() {
+        let whole = PsgChannelTimer::for_midi_note(69).unwrap();
+        let half = PsgChannelTimer::for_pitch_64(69 * 64 + 32).unwrap();
+        assert!(half.fundamental_frequency_hz() > whole.fundamental_frequency_hz());
+        assert!(half.fundamental_frequency_hz() < PsgChannelTimer::for_midi_note(70).unwrap().fundamental_frequency_hz());
+    }
 
     #[test]
     fn retunes_square_voice_without_resetting_its_duty_phase() {
