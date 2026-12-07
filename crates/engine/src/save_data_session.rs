@@ -270,8 +270,7 @@ impl SaveDataFileSession {
             .map_err(SaveDataFileSessionError::ExtraSave)?;
         if candidate.report.result != SaveExtraLoadResult::Ok
             || candidate.payload.as_deref() != Some(payload)
-            || candidate.report.footer.map(|value| value.save_counter)
-                != Some(expected_counter)
+            || candidate.report.footer.map(|value| value.save_counter) != Some(expected_counter)
             || candidate
                 .report
                 .diagnostics
@@ -669,8 +668,9 @@ mod tests {
         fs::write(&path, &image).expect("gravar imagem sintética completa");
 
         let mut session = SaveDataFileSession::open(&path).expect("abrir sessão SaveData");
-        let before = load_upstream_extra_save_image(session.raw_image(), HALL_OF_FAME_EXTRA_SAVE_ID)
-            .expect("ler entrada extra inicial");
+        let before =
+            load_upstream_extra_save_image(session.raw_image(), HALL_OF_FAME_EXTRA_SAVE_ID)
+                .expect("ler entrada extra inicial");
         assert_eq!(before.report.result, SaveExtraLoadResult::Ok);
         assert_eq!(before.payload.as_deref(), Some(original_payload.as_slice()));
 
@@ -681,7 +681,10 @@ mod tests {
         let after = load_upstream_extra_save_image(session.raw_image(), HALL_OF_FAME_EXTRA_SAVE_ID)
             .expect("relêr entrada extra persistida");
         assert_eq!(after.report.result, SaveExtraLoadResult::Ok);
-        assert_eq!(after.payload.as_deref(), Some(replacement_payload.as_slice()));
+        assert_eq!(
+            after.payload.as_deref(),
+            Some(replacement_payload.as_slice())
+        );
         assert_eq!(
             after.report.footer.map(|footer| footer.save_counter),
             Some(INITIAL_COUNTER.wrapping_add(1))
