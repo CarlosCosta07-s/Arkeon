@@ -14,7 +14,7 @@ use arkeon_ds_services::os_arena_ffi::{
 use arkeon_ds_services::{OsInitLockPairError, OsInitLockPairReport};
 
 use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
-use crate::os_irq_ffi::{OS_GetIrqFunction, OS_InitIrqTable, OS_IE_FIFO_RECV};
+use crate::os_irq_ffi::{OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_InitIrqTable};
 
 /// Falhas ao compor a arena Main e o handshake de locks da sessão Platinum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
