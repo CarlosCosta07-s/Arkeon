@@ -10,11 +10,23 @@ Disponibilizar uma camada de plataforma para Windows, Linux e Android sem contam
 
 ### Janela e ciclo de eventos: winit 0.30.13
 
+A consulta mais recente ainda aponta `0.30.13` como versão estável. A linha `0.31.0-beta` permanece pré-lançamento e não será usada no caminho principal.
+
 A versão estável consultada é 0.30.13. A documentação lista Windows, Linux (X11/Wayland) e Android arm64 entre os alvos Tier 1. O modelo de eventos é baseado em ApplicationHandler/run_app; não devemos projetar o runtime em torno de um poll_events antigo. O event loop é responsável por janela, teclado, mouse, toque, foco, resize e ciclo de vida.
 
 ### Apresentação GPU: wgpu 31.0.1
 
+A versão estável consultada continua em `31.0.1`. Para a primeira configuração de baixa latência, começar com `desired_maximum_frame_latency = 1` e comparar com `2` em medições reais, porque um frame em voo reduz latência mas limita a sobreposição CPU/GPU.
+
 A versão consultada oferece Vulkan em Windows, Linux e Android, DX12 em Windows e OpenGL/GLES como backend secundário/de melhor esforço. O Arkeon deve tentar Vulkan quando disponível, oferecer fallback explícito e manter o compositor de software como caminho de diagnóstico e compatibilidade. Não assumir que toda GPU Android tem Vulkan funcional.
+
+### Ciclo de vida Android
+
+A janela e a superfície não podem ser tratadas como objetos permanentes. No Android, aguardar `Resumed` antes de criar a superfície WGPU; em `Suspended`, descartar a superfície e os recursos dependentes dela; em retomadas redundantes, tornar as operações idempotentes. O loop do DS não pode continuar apresentando em uma superfície invalidada.
+
+### Espera do frame e temporizador de alta resolução
+
+`FramePacer` já calcula deadlines absolutos pela razão exata do clock DS. `IdleFramePump` agora aceita um `FrameWaiter` injetável. O backend Windows deverá implementar um waiter de alta resolução (preferencialmente waitable timer de alta resolução, com fallback para sistemas antigos) e manter a política de temporizador ativa enquanto a aplicação estiver em execução, inclusive minimizada/oculta quando necessário para o pacing interno. Linux/Android podem manter o waiter nativo adequado. Não substituir o prazo absoluto por somas de sleeps arredondados.
 
 ### Gamepad: adaptador separado por plataforma
 
@@ -41,8 +53,11 @@ SDL3 cobre janela, eventos, áudio e dispositivos em nível C, e oficialmente su
 - Criar janela, receber resize/foco/teclado/toque e fechar corretamente.
 - Apresentar canvas RGBA sem alterar a ordem dos frames DS.
 - Testar superfície perdida, minimização e retomada.
-- Medir pacing e confirmar que o event loop não substitui o loop original do jogo.
+- Medir pacing com janela visível, minimizada e em segundo plano; confirmar ausência de rajadas após suspensão e que o event loop não substitui o loop original do jogo.
+- Implementar e medir o waiter Windows de alta resolução antes de declarar o pacing desktop concluído.
 - Validar fallback software e Vulkan/GLES por backend.
 - Gamepad Android só pode ser declarado concluído após teste em dispositivo real ou ambiente Android automatizado confiável.
+
+Fontes oficiais verificadas na revisão de 07/12/2026: [winit 0.30.13](https://docs.rs/winit/0.30.13/winit/), [guia Android do winit](https://docs.rs/winit/0.30.13/winit/platform/android/), [wgpu 31.0.1](https://docs.rs/wgpu/31.0.1/wgpu/) e [SurfaceConfiguration](https://docs.rs/wgpu/31.0.1/wgpu/type.SurfaceConfiguration.html).
 
 Nenhuma dependência gráfica foi adicionada ao workspace nesta decisão. A integração começa como spike isolado, para não tornar o build principal dependente de uma escolha ainda não validada nos três alvos.
