@@ -120,27 +120,59 @@ impl DsDisplayMemory {
     /// que o dispatcher os rejeite em vez de encaminhá-los à RAM genérica.
     #[must_use]
     pub fn overlaps_guest_access(&self, address: u32, length: usize) -> bool {
-        overlaps_window(address, length, DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES)
-            || overlaps_window(address, length, DISPLAY_SUB_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES)
-            || overlaps_window(address, length, DS_PALETTE_RAM_BASE, DS_PALETTE_MIRROR_WINDOW_BYTES)
-            || overlaps_window(address, length, DS_OAM_BASE, DS_OAM_MIRROR_WINDOW_BYTES)
+        overlaps_window(
+            address,
+            length,
+            DISPLAY_MAIN_REGISTERS_BASE,
+            DISPLAY_REGISTER_WINDOW_BYTES,
+        ) || overlaps_window(
+            address,
+            length,
+            DISPLAY_SUB_REGISTERS_BASE,
+            DISPLAY_REGISTER_WINDOW_BYTES,
+        ) || overlaps_window(
+            address,
+            length,
+            DS_PALETTE_RAM_BASE,
+            DS_PALETTE_MIRROR_WINDOW_BYTES,
+        ) || overlaps_window(address, length, DS_OAM_BASE, DS_OAM_MIRROR_WINDOW_BYTES)
     }
 
     /// Lê registradores, palette RAM ou OAM; false significa intervalo inválido.
     pub fn read_guest(&self, address: u32, output: &mut [u8]) -> bool {
-        if let Some(offset) = range_offset(address, output.len(), DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES) {
+        if let Some(offset) = range_offset(
+            address,
+            output.len(),
+            DISPLAY_MAIN_REGISTERS_BASE,
+            DISPLAY_REGISTER_WINDOW_BYTES,
+        ) {
             output.copy_from_slice(&self.main_registers[offset..offset + output.len()]);
             return true;
         }
-        if let Some(offset) = range_offset(address, output.len(), DISPLAY_SUB_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES) {
+        if let Some(offset) = range_offset(
+            address,
+            output.len(),
+            DISPLAY_SUB_REGISTERS_BASE,
+            DISPLAY_REGISTER_WINDOW_BYTES,
+        ) {
             output.copy_from_slice(&self.sub_registers[offset..offset + output.len()]);
             return true;
         }
-        if let Some(offset) = range_offset(address, output.len(), DS_PALETTE_RAM_BASE, DS_PALETTE_MIRROR_WINDOW_BYTES) {
+        if let Some(offset) = range_offset(
+            address,
+            output.len(),
+            DS_PALETTE_RAM_BASE,
+            DS_PALETTE_MIRROR_WINDOW_BYTES,
+        ) {
             read_mirrored(&self.palette_ram, offset, output);
             return true;
         }
-        if let Some(offset) = range_offset(address, output.len(), DS_OAM_BASE, DS_OAM_MIRROR_WINDOW_BYTES) {
+        if let Some(offset) = range_offset(
+            address,
+            output.len(),
+            DS_OAM_BASE,
+            DS_OAM_MIRROR_WINDOW_BYTES,
+        ) {
             read_mirrored(&self.oam, offset, output);
             return true;
         }
@@ -149,7 +181,12 @@ impl DsDisplayMemory {
 
     /// Escreve registradores, palette RAM ou OAM; false significa intervalo inválido.
     pub fn write_guest(&mut self, address: u32, input: &[u8]) -> bool {
-        if let Some(offset) = range_offset(address, input.len(), DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES) {
+        if let Some(offset) = range_offset(
+            address,
+            input.len(),
+            DISPLAY_MAIN_REGISTERS_BASE,
+            DISPLAY_REGISTER_WINDOW_BYTES,
+        ) {
             let target = &mut self.main_registers[offset..offset + input.len()];
             if target != input {
                 target.copy_from_slice(input);
@@ -157,7 +194,12 @@ impl DsDisplayMemory {
             }
             return true;
         }
-        if let Some(offset) = range_offset(address, input.len(), DISPLAY_SUB_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES) {
+        if let Some(offset) = range_offset(
+            address,
+            input.len(),
+            DISPLAY_SUB_REGISTERS_BASE,
+            DISPLAY_REGISTER_WINDOW_BYTES,
+        ) {
             let target = &mut self.sub_registers[offset..offset + input.len()];
             if target != input {
                 target.copy_from_slice(input);
@@ -165,13 +207,23 @@ impl DsDisplayMemory {
             }
             return true;
         }
-        if let Some(offset) = range_offset(address, input.len(), DS_PALETTE_RAM_BASE, DS_PALETTE_MIRROR_WINDOW_BYTES) {
+        if let Some(offset) = range_offset(
+            address,
+            input.len(),
+            DS_PALETTE_RAM_BASE,
+            DS_PALETTE_MIRROR_WINDOW_BYTES,
+        ) {
             if write_mirrored(&mut self.palette_ram, offset, input) {
                 self.bump_generation();
             }
             return true;
         }
-        if let Some(offset) = range_offset(address, input.len(), DS_OAM_BASE, DS_OAM_MIRROR_WINDOW_BYTES) {
+        if let Some(offset) = range_offset(
+            address,
+            input.len(),
+            DS_OAM_BASE,
+            DS_OAM_MIRROR_WINDOW_BYTES,
+        ) {
             if write_mirrored(&mut self.oam, offset, input) {
                 self.bump_generation();
             }
@@ -252,7 +304,10 @@ mod tests {
     #[test]
     fn palette_ram_and_oam_wrap_at_two_kibibytes() {
         let mut memory = DsDisplayMemory::new();
-        assert!(memory.write_guest(DS_PALETTE_RAM_BASE + DS_PALETTE_RAM_BYTES as u32 - 1, &[0x12, 0x34]));
+        assert!(memory.write_guest(
+            DS_PALETTE_RAM_BASE + DS_PALETTE_RAM_BYTES as u32 - 1,
+            &[0x12, 0x34]
+        ));
         assert!(memory.write_guest(DS_OAM_BASE + DS_OAM_BYTES as u32 - 1, &[0x56, 0x78]));
         let snapshot = memory.snapshot();
         assert_eq!(snapshot.palette_ram()[0], 0x34);
