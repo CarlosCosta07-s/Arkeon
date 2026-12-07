@@ -6,7 +6,7 @@ Auditoria em 07/12/2026.
 
 - Projeto de referência: https://github.com/Project-Holon/eidos
 - HEAD consultado: `19ba700de30ceeedaa20c7fbd4c0a69a1839c8b4` (06/12/2026).
-- Último release publicado na consulta: `v0.2.7`.
+- Último release publicado na consulta: `v0.2.9` (06/12/2026).
 - O `main` já contém trabalho posterior ao release, incluindo mudanças registradas no changelog como `0.3.0`. Para comportamento e arquitetura, o Arkeon acompanha o HEAD; para distribuição, registra separadamente o release estável.
 - Fontes primárias consultadas: `CHANGELOG.md`, `docs/status.md`, `docs/runtime.md`, `docs/audio.md`, `docs/graphics-backends.md`, `docs/unified-view.md`, `docs/modding.md`, `docs/multiplayer.md`, `sdk/input.h`, `sdk/input.c`, `engine/platform/platform.c` e `engine/ui/touchpad.c`.
 
