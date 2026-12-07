@@ -7,6 +7,7 @@
 #[allow(unsafe_code)]
 mod aligned_storage;
 
+pub mod display_memory;
 pub mod exp_heap;
 pub mod input;
 pub mod irq;
@@ -44,6 +45,13 @@ pub mod touch_panel;
 pub mod vblank;
 pub mod vram_control;
 pub mod vram_memory;
+
+pub use display_memory::{
+    DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES,
+    DISPLAY_SUB_REGISTERS_BASE, DS_OAM_BASE, DS_OAM_BYTES, DS_OAM_MIRROR_WINDOW_BYTES,
+    DS_PALETTE_MIRROR_WINDOW_BYTES, DS_PALETTE_RAM_BASE, DS_PALETTE_RAM_BYTES,
+    DsDisplayMemory, DsDisplayMemorySnapshot,
+};
 
 pub use rng::{Lcrng, PlatinumRng, RngError, SplRandom};
 pub use vblank::{VBlankService, VBlankSnapshot};
