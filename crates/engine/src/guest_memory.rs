@@ -1474,11 +1474,7 @@ impl GuestMemorySession {
     /// O guarda é removido ao sair da closure, inclusive em retorno antecipado ou
     /// panic. Para executar código de jogo que pode chamar PXI ao longo de vários
     /// frames, mantenha `bind_pxi_c_api` vivo durante todo esse intervalo.
-    pub fn with_pxi_c_api<R>(
-        &self,
-        domain: GuestMemoryDomain,
-        operation: impl FnOnce() -> R,
-    ) -> R {
+    pub fn with_pxi_c_api<R>(&self, domain: GuestMemoryDomain, operation: impl FnOnce() -> R) -> R {
         let _binding = self.bind_pxi_c_api(domain);
         operation()
     }
