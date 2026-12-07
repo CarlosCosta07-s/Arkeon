@@ -26,7 +26,7 @@ A janela e a superfície não podem ser tratadas como objetos permanentes. No An
 
 ### Espera do frame e temporizador de alta resolução
 
-`FramePacer` já calcula deadlines absolutos pela razão exata do clock DS. `IdleFramePump` agora aceita um `FrameWaiter` injetável. O backend Windows deverá implementar um waiter de alta resolução (preferencialmente waitable timer de alta resolução, com fallback para sistemas antigos) e manter a política de temporizador ativa enquanto a aplicação estiver em execução, inclusive minimizada/oculta quando necessário para o pacing interno. Linux/Android podem manter o waiter nativo adequado. Não substituir o prazo absoluto por somas de sleeps arredondados.
+`FramePacer` já calcula deadlines absolutos pela razão exata do clock DS. `IdleFramePump` aceita um `FrameWaiter` injetável. O backend Windows agora dispõe de `WindowsHighResolutionFrameWaiter`, que cria waitable timer com `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`, tenta o modo comum quando a flag não está disponível e recorre ao `thread::sleep` se a API falhar. Essa implementação não chama `timeBeginPeriod` globalmente; deve ser medida em execução antes de ser considerada equivalente ou superior ao ajuste de resolução de 1 ms do Eidos. Linux/Android ainda usam o waiter portátil até a integração dos respectivos backends. Não substituir o prazo absoluto por somas de sleeps arredondados.
 
 ### Gamepad: adaptador separado por plataforma
 
@@ -54,7 +54,7 @@ SDL3 cobre janela, eventos, áudio e dispositivos em nível C, e oficialmente su
 - Apresentar canvas RGBA sem alterar a ordem dos frames DS.
 - Testar superfície perdida, minimização e retomada.
 - Medir pacing com janela visível, minimizada e em segundo plano; confirmar ausência de rajadas após suspensão e que o event loop não substitui o loop original do jogo.
-- Implementar e medir o waiter Windows de alta resolução antes de declarar o pacing desktop concluído.
+- Medir o waiter Windows de alta resolução com janela visível, minimizada e em segundo plano; comparar jitter e consumo com o fallback portátil antes de declarar o pacing desktop concluído.
 - Validar fallback software e Vulkan/GLES por backend.
 - Gamepad Android só pode ser declarado concluído após teste em dispositivo real ou ambiente Android automatizado confiável.
 
