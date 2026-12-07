@@ -46,3 +46,9 @@ O ponteiro permanece estável quando outras regiões são inseridas ou o vetor d
 ### Estado de validação deste incremento
 
 Em 07/12/2026, o backing alinhado e o resolvedor de ponteiro foram adicionados ao mapa guest. A primeira execução da CI parou na verificação de formatação antes da compilação; os trechos apontados pelo rustfmt foram ajustados no commit seguinte. A aprovação de testes, Clippy, ABI e compilação Android permanece pendente até a execução da CI sobre a revisão formatada.
+
+## Resolução de ponteiros no nível da sessão
+
+`GuestMemorySession::resolve_host_pointer` aplica um segundo nível de proteção: recusa a janela de I/O `0x04000000..0x05000000`, a janela CPU da VRAM, os espelhos de palette/OAM, o buffer de entrada compartilhado, OSSystemWork e a área de locks/PXI. Só depois dessa classificação delega ao resolvedor do mapa ARM9/ARM7.
+
+Esse método ainda **não é uma exportação C** e não transforma a sessão em um mapa DS completo. Ele apenas impede que uma região especializada seja confundida com RAM comum quando o futuro binding C solicitar um ponteiro. Os testes cobrem RAM alinhada e recusas em registradores, VRAM, palette, OAM, input, system work e locks.

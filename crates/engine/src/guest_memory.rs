@@ -1479,6 +1479,41 @@ impl GuestMemorySession {
             .write(guest_address, source)
     }
 
+    /// Resolve endereços de dados da sessão para um ponteiro host alinhado.
+    ///
+    /// A resolução passa primeiro pelo classificador de backings especializados:
+    /// registradores, VRAM, palette/OAM, entrada compartilhada, OSSystemWork e
+    /// locks/PXI nunca são expostos como ponteiros de RAM comum. Esses acessos
+    /// devem continuar passando por seus serviços MMIO dedicados.
+    ///
+    /// O ponteiro tem o mesmo contrato de validade e exclusividade de
+    /// GuestMemoryMap::resolve_host_pointer: mantenha a sessão viva, não remapeie
+    /// a região durante o uso e execute sob o run-token exclusivo do processador.
+    pub fn resolve_host_pointer(
+        &mut self,
+        domain: GuestMemoryDomain,
+        guest_address: GuestAddress,
+        access_size: usize,
+        required_alignment: usize,
+    ) -> Result<NonNull<u8>, GuestMemoryError> {
+        if access_size == 0 {
+            return Err(GuestMemoryError::EmptyPointerAccess);
+        }
+
+        if self.overlaps_specialized_guest_backing(guest_address, access_size)? {
+            return Err(GuestMemoryError::UnsupportedMmioAccess {
+                address: guest_address,
+                length: access_size as u64,
+            });
+        }
+
+        self.memory_for_domain_mut(domain).resolve_host_pointer(
+            guest_address,
+            access_size,
+            required_alignment,
+        )
+    }
+
     /// Lê uma palavra little-endian de 16 bits.
     pub fn read_u16_le(
         &self,
@@ -1774,6 +1809,43 @@ impl GuestMemorySession {
     #[must_use]
     pub fn region_count(&self) -> usize {
         self.arm9_memory.region_count() + self.arm7_memory.region_count()
+    }
+
+    fn overlaps_specialized_guest_backing(
+        &self,
+        guest_address: GuestAddress,
+        access_size: usize,
+    ) -> Result<bool, GuestMemoryError> {
+        let requested = GuestAddressRange::new(guest_address, access_size)?;
+
+        if self
+            .display_memory
+            .overlaps_guest_access(guest_address.get(), access_size)
+        {
+            return Ok(true);
+        }
+
+        // Toda a janela 0x04xxxxxx é I/O, não backing de RAM. Os demais
+        // intervalos são dispositivos/serviços que têm armazenamento próprio.
+        let specialized_ranges = [
+            (0x0400_0000, 0x0100_0000),
+            (VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES),
+            (HW_BUTTON_XY_BUFFER_ADDRESS, 6),
+            (HW_MAIN_MEM_SYSTEM_ADDRESS, OS_SYSTEM_WORK_SIZE),
+            (
+                HW_LOCK_ID_FLAG_MAIN_ADDRESS,
+                (HW_SHARED_LOCK_BUFFER_END - HW_LOCK_ID_FLAG_MAIN_ADDRESS) as usize,
+            ),
+        ];
+
+        for (start, length) in specialized_ranges {
+            let device_range = GuestAddressRange::new(GuestAddress::new(start), length)?;
+            if requested.overlaps(device_range) {
+                return Ok(true);
+            }
+        }
+
+        Ok(false)
     }
 
     fn read_mmio(
@@ -3352,6 +3424,54 @@ mod tests {
             )
             .expect("overlay anterior continua residente");
         assert_eq!(bytes, [0x11; 8]);
+    }
+
+    #[test]
+    fn session_pointer_resolution_uses_aligned_ram_and_refuses_specialized_devices() {
+        let mut session = GuestMemorySession::new(4096, 1024);
+        session
+            .allocate_region(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_8000),
+                64,
+            )
+            .expect("alocar RAM guest");
+
+        let pointer = session
+            .resolve_host_pointer(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_8008),
+                8,
+                8,
+            )
+            .expect("resolver ponteiro para RAM comum");
+        assert_eq!((pointer.as_ptr() as usize) % 8, 0);
+
+        for address in [
+            0x0400_0000,
+            0x0400_0130,
+            0x0400_0180,
+            0x0400_0240,
+            0x0500_0000,
+            0x0600_0000,
+            0x0700_0000,
+            super::HW_BUTTON_XY_BUFFER_ADDRESS,
+            super::HW_MAIN_MEM_SYSTEM_ADDRESS,
+            super::HW_LOCK_ID_FLAG_MAIN_ADDRESS,
+        ] {
+            assert!(
+                matches!(
+                    session.resolve_host_pointer(
+                        GuestMemoryDomain::Arm9,
+                        GuestAddress::new(address),
+                        4,
+                        4,
+                    ),
+                    Err(GuestMemoryError::UnsupportedMmioAccess { .. })
+                ),
+                "dispositivo {address:#010x} não pode virar ponteiro de RAM"
+            );
+        }
     }
 
     #[test]
