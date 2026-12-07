@@ -198,7 +198,11 @@ impl TouchControlMapper {
             return Err(TouchControlError::TooManyRegions(controls.len()));
         }
         for control in controls {
-            if control.rect.width <= 0 || control.rect.height <= 0 {
+            if control.rect.width <= 0
+                || control.rect.height <= 0
+                || control.rect.x.checked_add(control.rect.width).is_none()
+                || control.rect.y.checked_add(control.rect.height).is_none()
+            {
                 return Err(TouchControlError::InvalidRect);
             }
             if let TouchControlKind::Button(button) = control.kind
@@ -291,8 +295,8 @@ impl TouchControlMapper {
             {
                 continue;
             }
-            let dx = i64::from(x) - i64::from(rect.x + rect.width / 2);
-            let dy = i64::from(y) - i64::from(rect.y + rect.height / 2);
+            let dx = i64::from(x) - (i64::from(rect.x) + i64::from(rect.width) / 2);
+            let dy = i64::from(y) - (i64::from(rect.y) + i64::from(rect.height) / 2);
             let distance = dx * dx + dy * dy;
             if best.is_none_or(|(_, current)| distance < current) {
                 best = Some((index, distance));
@@ -305,16 +309,16 @@ impl TouchControlMapper {
         match self.controls.get(original_control).map(|control| control.kind) {
             Some(TouchControlKind::Dpad) => {
                 let rect = self.controls[original_control].rect;
-                let dx = x - (rect.x + rect.width / 2);
-                let dy = y - (rect.y + rect.height / 2);
-                let dead = rect.width / 12;
+                let dx = i64::from(x) - (i64::from(rect.x) + i64::from(rect.width) / 2);
+                let dy = i64::from(y) - (i64::from(rect.y) + i64::from(rect.height) / 2);
+                let dead = i64::from(rect.width / 12);
                 let ax = dx.abs();
                 let ay = dy.abs();
                 let mut buttons = 0;
-                if ax > dead && i64::from(ax) * 1000 > i64::from(ay) * 577 {
+                if ax > dead && ax * 1000 > ay * 577 {
                     buttons |= if dx < 0 { DS_KEY_LEFT } else { DS_KEY_RIGHT };
                 }
-                if ay > dead && i64::from(ay) * 1000 > i64::from(ax) * 577 {
+                if ay > dead && ay * 1000 > ax * 577 {
                     buttons |= if dy < 0 { DS_KEY_UP } else { DS_KEY_DOWN };
                 }
                 buttons
