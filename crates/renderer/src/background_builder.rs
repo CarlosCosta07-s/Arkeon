@@ -495,7 +495,7 @@ mod tests {
     #[test]
     fn builds_extended_affine_bg_with_palette_row_from_vram() {
         let mut vram = Vram::new();
-        vram.set_bank_controls([0x81, 0x89, 0, 0, 0, 0, 0, 0, 0x84]);
+        vram.set_bank_controls([0x81, 0x89, 0, 0, 0x84, 0, 0, 0, 0]);
         let mut map = vec![0; 512];
         map[..2].copy_from_slice(&0x1000u16.to_le_bytes());
         vram.write_window(crate::vram::VramWindow::MainBg, 0, &map)
