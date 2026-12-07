@@ -6,8 +6,6 @@
 //! registradores, VRAM, palette/OAM, entrada, OSSystemWork e PXI continuam
 //! exigindo os dispatchers próprios.
 
-#![allow(unsafe_code)]
-
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::marker::PhantomData;
