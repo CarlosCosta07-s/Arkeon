@@ -297,7 +297,8 @@ fn event_tick(event: &SseqTimelineEvent) -> u64 {
     match event {
         SseqTimelineEvent::Note { tick, .. }
         | SseqTimelineEvent::Program { tick, .. }
-        | SseqTimelineEvent::Parameter { tick, .. } => *tick,
+        | SseqTimelineEvent::Parameter { tick, .. }
+        | SseqTimelineEvent::TrackEnd { tick, .. } => *tick,
     }
 }
 
