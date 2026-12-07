@@ -117,8 +117,7 @@ impl RectWindow {
         }
         let x = x as u32;
         let y = y as u32;
-        axis_contains(x, self.x1, self.x2, width)
-            && axis_contains(y, self.y1, self.y2, height)
+        axis_contains(x, self.x1, self.x2, width) && axis_contains(y, self.y1, self.y2, height)
     }
 }
 
@@ -262,7 +261,6 @@ impl<'a> WindowSystem<'a> {
     }
 }
 
-
 fn axis_contains(position: u32, start: u32, end: u32, limit: u32) -> bool {
     let start = start.min(limit);
     let end = end.min(limit);
@@ -395,21 +393,12 @@ mod tests {
     #[test]
     fn window_edges_wrap_across_the_screen_origin() {
         let window = RectWindow::new(6, 2, 5, 1, WINDOW_BG1);
-        let windows = WindowSystem::new(
-            8,
-            8,
-            window,
-            RectWindow::disabled(),
-            None,
-            WINDOW_BG0,
-        )
-        .unwrap();
+        let windows =
+            WindowSystem::new(8, 8, window, RectWindow::disabled(), None, WINDOW_BG0).unwrap();
 
         assert_eq!(windows.mask_at(7, 7).layers, WINDOW_BG1);
         assert_eq!(windows.mask_at(0, 0).layers, WINDOW_BG1);
         assert_eq!(windows.mask_at(3, 3).layers, WINDOW_BG0);
         assert_eq!(windows.mask_at(6, 4).layers, WINDOW_BG0);
     }
-
-
 }
