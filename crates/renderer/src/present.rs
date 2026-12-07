@@ -129,8 +129,7 @@ pub fn compose_presented_frame(
     layout: PresentationLayout,
 ) -> Result<PresentedFrame, PresentationError> {
     let mut pixels = Vec::new();
-    let (width, height) =
-        compose_presented_frame_into(top, bottom, layout, &mut pixels)?;
+    let (width, height) = compose_presented_frame_into(top, bottom, layout, &mut pixels)?;
     Ok(PresentedFrame {
         width,
         height,
@@ -321,9 +320,8 @@ mod tests {
             swap_screens: false,
         };
 
-        let (width, height) =
-            compose_presented_frame_into(&top, &bottom, layout, &mut pixels)
-                .expect("primeiro canvas");
+        let (width, height) = compose_presented_frame_into(&top, &bottom, layout, &mut pixels)
+            .expect("primeiro canvas");
         let allocation = pixels.as_ptr();
         assert_eq!((width, height), (256, 392));
 
