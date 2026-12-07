@@ -497,6 +497,24 @@ mod tests {
     }
 
     #[test]
+    fn retunes_an_existing_voice_without_changing_its_handle() {
+        let source = SdatAudioVoice::Square(
+            PsgSquareVoice::for_midi_note(32_768, 69, 3).unwrap(),
+        );
+        let mut mixer = SdatStereoMixer::new();
+        let handle = mixer
+            .push_voice_with_handle(
+                source,
+                SdatMixParameters::new(1.0, 64).unwrap(),
+            )
+            .unwrap();
+
+        assert!(mixer.retune_voice(handle, 81).unwrap());
+        assert!(mixer.contains_voice(handle));
+        assert!(!mixer.retune_voice(SdatVoiceHandle::for_test(u64::MAX), 81).unwrap());
+    }
+
+    #[test]
     fn pans_a_voice_to_the_left_and_right_channels() {
         let mut left = SdatStereoMixer::new();
         left.push_voice(
