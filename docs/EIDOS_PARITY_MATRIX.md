@@ -5,8 +5,8 @@
 Auditoria em 07/12/2026.
 
 - Projeto de referência: https://github.com/Project-Holon/eidos
-- HEAD consultado: `19ba700de30ceeedaa20c7fbd4c0a69a1839c8b4` (06/12/2026).
-- Último release publicado na consulta: `v0.2.9` (06/12/2026).
+- HEAD consultado: `0c81629e7cc720aa484e047ae3275cbe0351fdd0` (07/12/2026, após o release `v0.2.9`).
+- Último release publicado: `v0.2.9` (06/12/2026); o changelog de `main` já documenta a linha `0.3.0`, ainda sem release estável publicado na consulta.
 - O `main` já contém trabalho posterior ao release, incluindo mudanças registradas no changelog como `0.3.0`. Para comportamento e arquitetura, o Arkeon acompanha o HEAD; para distribuição, registra separadamente o release estável.
 - Fontes primárias consultadas: `CHANGELOG.md`, `docs/status.md`, `docs/runtime.md`, `docs/audio.md`, `docs/graphics-backends.md`, `docs/unified-view.md`, `docs/modding.md`, `docs/multiplayer.md`, `sdk/input.h`, `sdk/input.c`, `engine/platform/platform.c` e `engine/ui/touchpad.c`.
 
@@ -26,7 +26,7 @@ Esta matriz é uma especificação de compatibilidade e trabalho. Ela não afirm
 | Área | Referência Eidos | Estado no Arkeon | Próxima entrega |
 |---|---|---|---|
 | Boot nativo | NitroMain real, scheduler e serviços DS | Parcial; existem bootstrap, OS/IRQ, heaps e unidades Platinum isoladas, mas não há boot jogável comprovado | Fechar ABI e dependências do caminho inicial; integrar o loop original de Platinum e comprovar título/NEW GAME |
-| Frame/VBlank | Ordem step, VBlank/commit, render e tick DS | Núcleo headless e idle pump existem; fonte física de VBlank ainda falta | Conectar espera/pacer de plataforma e o commit do renderer sem duplicar o loop do jogo |
+| Frame/VBlank | Ordem step, VBlank/commit, render e tick DS | FramePacer exato, driver headless e idle pump existem; waiter de plataforma agora é injetável, mas ainda usa thread sleep por padrão | Implementar espera de alta resolução no Windows e integrar o event loop sem duplicar o loop original de Platinum |
 | Janela e apresentação | Janela SDL, dual-screen, fullscreen e layouts | Canvas dual-screen RGBA8 com orientação, intervalo, troca e modo de tela única; sem janela/presenter conectado | Backend multiplataforma, resize/fullscreen e upload dos buffers |
 | Modo duas telas | Empilhado/lado a lado, escala inteira, troca de telas | Layout do engine e compositor de canvas empilhado/lado a lado com intervalo e troca existem | Conectar preferências, escala, viewport, resize e stylus ao presenter |
 | Modo uma tela | Interface unificada com navegação por cena | Há matemática de layout e modo Remaster, mas não há inventário de cenas Platinum nem UI executável | Criar modo de uma tela com tela primária configurável e fallback dual; mapear cenas Platinum antes de redesenhar |
@@ -61,10 +61,12 @@ Esta matriz é uma especificação de compatibilidade e trabalho. Ela não afirm
 - RetroAchievements: recurso opcional, condicionado à estabilidade de boot, identificação de jogo e saves.
 - Correções de navegação, foco, feedback e entradas: critérios obrigatórios para a UI Arkeon.
 
-### Do main posterior ao release (linha 0.3.0)
+### Do main posterior ao release (linha 0.3.0 e commits seguintes)
 
-- Auditoria de ABI e assinaturas de funções de overlays, incluindo uniões e ponteiros em builds 64-bit.
+- Auditoria de ABI e assinaturas de funções de overlays, incluindo uniões e ponteiros em builds 64-bit; o HEAD atual corrige parâmetros de uniões de sete membros que eram declaradas incorretamente como uniões de um membro.
+- Temporização de alta resolução no Windows para evitar que o tick padrão do sistema estenda esperas curtas e provoque stutter; a correção mantém a resolução de 1 ms mesmo com a janela oculta, minimizada ou coberta. É uma melhoria transversal, não uma cópia de código.
 - Testes de regressão para falhas de gameplay, não apenas compilação.
+- `starter.choices` pode selecionar espécies adicionadas por mods; em Platinum, adaptar apenas o princípio e os limites de espécie definidos pelo próprio jogo, sem importar IDs ou tabelas de Black/White.
 - Colocação de batalhas baseada em posição, câmera, chão e obstáculos: técnica útil como referência, mas precisa ser rederivada para mapas e scripts de Platinum.
 - Medição de latência e tempo de frame com unidades corretas em todas as arquiteturas.
 
@@ -105,7 +107,7 @@ Cada função deve registrar:
 - plataformas verificadas e logs/capturas;
 - limitações conhecidas e fallback seguro.
 
-A revisão Eidos usada como referência principal desta matriz é `19ba700de30ceeedaa20c7fbd4c0a69a1839c8b4`. Atualizar a revisão e reavaliar a matriz quando o HEAD do projeto de referência avançar de forma relevante.
+A revisão Eidos usada como referência principal desta matriz é `0c81629e7cc720aa484e047ae3275cbe0351fdd0`. O release estável mais recente consultado continua em `v0.2.9`; a matriz acompanha o HEAD, separando recursos do changelog 0.3.0 de recursos efetivamente publicados. Atualizar a revisão e reavaliar a matriz quando o HEAD do projeto de referência avançar de forma relevante.
 
 
 ## Atualização de implementação — 07/12/2026
@@ -114,6 +116,7 @@ Desde a primeira versão desta matriz, foram adicionados:
 - `arkeon-renderer::present`: montagem de framebuffers Top/Bottom em canvas RGBA8, dual empilhado/lado a lado, gap, troca e modo de tela única.
 - `compose_presented_frame_into`: atualização de canvas reutilizável entre frames, preservando a alocação quando o tamanho não muda e limpando o intervalo entre telas.
 - `arkeon-engine::platform_events`: event pump normalizado para teclado, gamepad, ponteiro, hot-plug, foco perdido e suspensão, com snapshots conectáveis ao mapper e ao InputRouter.
+- `IdleFramePump::start_with_waiter` e o contrato `FrameWaiter`: permitem que o backend injete uma espera de alta resolução sem colocar APIs Windows/Android/Linux no núcleo. O default continua sendo `ThreadSleepFrameWaiter`, portanto a otimização de temporizador ainda não está concluída.
 - Teste de integração do caminho evento normalizado → mapper → InputRouter → estado de entrada DS.
 
 Ainda não há janela host, coleta real de eventos do sistema, upload GPU, interface Android de controles virtuais ou áudio host. A implementação atual é a fronteira lógica e o compositor de buffer, não um presenter executável.
