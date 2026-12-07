@@ -96,9 +96,11 @@ jobs:
           NDK_PATH="${ANDROID_SDK_ROOT}/ndk/30.0.16248370"
           TOOLCHAIN="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/bin"
           test -x "${TOOLCHAIN}/aarch64-linux-android21-clang"
+          test -x "${TOOLCHAIN}/aarch64-linux-android21-clang++"
           test -x "${TOOLCHAIN}/llvm-ar"
           echo "ANDROID_NDK_HOME=${NDK_PATH}" >> "${GITHUB_ENV}"
           echo "CC_aarch64_linux_android=${TOOLCHAIN}/aarch64-linux-android21-clang" >> "${GITHUB_ENV}"
+          echo "CXX_aarch64_linux_android=${TOOLCHAIN}/aarch64-linux-android21-clang++" >> "${GITHUB_ENV}"
           echo "AR_aarch64_linux_android=${TOOLCHAIN}/llvm-ar" >> "${GITHUB_ENV}"
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=${TOOLCHAIN}/aarch64-linux-android21-clang" >> "${GITHUB_ENV}"
 
