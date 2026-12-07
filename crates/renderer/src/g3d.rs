@@ -234,23 +234,27 @@ pub fn clip_triangle_homogeneous(
             let current_inside = current_distance >= 0;
 
             match (previous_inside, current_inside) {
-                (true, true) => output.push(current),
-                (true, false) => {
-                    output.push(interpolate_clip_vertex(
+                (true, true) => push_clip_vertex(&mut output, current),
+                (true, false) => push_clip_vertex(
+                    &mut output,
+                    interpolate_clip_vertex(
                         previous,
                         current,
                         previous_distance,
                         current_distance,
-                    )?);
-                }
+                    )?,
+                ),
                 (false, true) => {
-                    output.push(interpolate_clip_vertex(
-                        previous,
-                        current,
-                        previous_distance,
-                        current_distance,
-                    )?);
-                    output.push(current);
+                    push_clip_vertex(
+                        &mut output,
+                        interpolate_clip_vertex(
+                            previous,
+                            current,
+                            previous_distance,
+                            current_distance,
+                        )?,
+                    );
+                    push_clip_vertex(&mut output, current);
                 }
                 (false, false) => {}
             }
@@ -260,10 +264,19 @@ pub fn clip_triangle_homogeneous(
             previous_inside = current_inside;
         }
 
+        if output.len() > 1 && output.first() == output.last() {
+            output.pop();
+        }
         input = output;
     }
 
     Ok(input)
+}
+
+fn push_clip_vertex(output: &mut Vec<G3dClipVertex>, vertex: G3dClipVertex) {
+    if output.last() != Some(&vertex) {
+        output.push(vertex);
+    }
 }
 
 fn clip_plane_distance(position: [i32; 4], plane: usize) -> i128 {
@@ -561,6 +574,17 @@ mod tests {
             && vertex.color[0] < 255
             && vertex.color[1] > 0
             && vertex.color[1] < 255));
+    }
+
+    #[test]
+    fn avoids_duplicate_vertices_when_triangle_touches_a_clip_plane() {
+        let triangle = [
+            G3dClipVertex::new([-FX32_ONE, 0, 0, FX32_ONE], RED),
+            G3dClipVertex::new([0, -FX32_ONE / 2, 0, FX32_ONE], GREEN),
+            G3dClipVertex::new([0, FX32_ONE / 2, 0, FX32_ONE], GREEN),
+        ];
+        let clipped = clip_triangle_homogeneous(triangle).unwrap();
+        assert_eq!(clipped.len(), 3);
     }
 
     #[test]
