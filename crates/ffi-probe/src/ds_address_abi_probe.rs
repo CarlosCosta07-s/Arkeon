@@ -49,4 +49,66 @@ mod tests {
         assert_eq!(ffi::write_u32(0x0400_0000, 0x1234_5678), -1);
         assert_eq!(ffi::write_u32(0x0600_0000, 0x1234_5678), -1);
     }
+    
+    #[test]
+    fn C_translates_palette_oam_and_contiguous_enabled_lcdc_backings() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+
+        // VRAMCNT A-G, WRAMCNT separado, VRAMCNT H-I: todos os bancos
+        // habilitados em LCDC para o caminho original InitVRAM.
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0400_0240),
+                &[0x80; 7],
+            )
+            .expect("mapear bancos A-G em LCDC");
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0400_0248),
+                &[0x80; 2],
+            )
+            .expect("mapear bancos H-I em LCDC");
+
+        {
+            let _binding = session.bind_ds_address_c_api(GuestMemoryDomain::Arm9);
+            assert_eq!(ffi::write_u32(0x0500_0020, 0x1234_5678), 0);
+            assert_eq!(ffi::write_u32(0x0700_0040, 0xA55A_C33C), 0);
+            assert_eq!(ffi::write_u32(0x0680_0008, 0xC0DE_2026), 0);
+
+            // Um acesso que cruza o fim físico da palette não pode receber
+            // ponteiro contíguo, ainda que o endereço pertença a um espelho.
+            assert_eq!(ffi::write_u32(0x0500_07FE, 0xFFFF_FFFF), -1);
+        }
+
+        let display = session.display_memory_snapshot();
+        assert_eq!(
+            &display.palette_ram()[0x20..0x24],
+            &0x1234_5678_u32.to_le_bytes()
+        );
+        assert_eq!(
+            &display.oam()[0x40..0x44],
+            &0xA55A_C33C_u32.to_le_bytes()
+        );
+        assert!(display.generation() >= 2);
+
+        let vram = session.vram_memory_snapshot();
+        assert_eq!(
+            &vram.physical_bytes()[8..12],
+            &0xC0DE_2026_u32.to_le_bytes()
+        );
+        assert!(vram.generation() >= 1);
+    }
+
+    #[test]
+    fn ARM7_cannot_obtain_arm9_palette_oam_or_vram_pointers() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = session.bind_ds_address_c_api(GuestMemoryDomain::Arm7);
+
+        assert_eq!(ffi::write_u32(0x0500_0000, 0x1234_5678), -1);
+        assert_eq!(ffi::write_u32(0x0700_0000, 0x1234_5678), -1);
+        assert_eq!(ffi::write_u32(0x0680_0000, 0x1234_5678), -1);
+    }
+
 }
