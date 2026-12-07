@@ -28,6 +28,8 @@ pub enum SdatMixerError {
     VoiceStorageAllocationFailed,
     /// O contador monotônico de handles esgotou seu domínio.
     VoiceHandleExhausted,
+    /// Não foi possível retunar a fonte da voz ativa.
+    VoiceRetuneFailed,
 }
 
 impl Display for SdatMixerError {
@@ -45,6 +47,9 @@ impl Display for SdatMixerError {
             }
             Self::VoiceHandleExhausted => {
                 formatter.write_str("o contador de handles de voz foi esgotado")
+            }
+            Self::VoiceRetuneFailed => {
+                formatter.write_str("não foi possível alterar a tecla da voz ativa")
             }
         }
     }
@@ -238,6 +243,25 @@ impl<'a> SdatStereoMixer<'a> {
         };
         voice.parameters = parameters;
         true
+    }
+
+    /// Retuna uma voz existente sem substituir seu handle ou reiniciar sua envelope.
+    ///
+    /// Retorna false quando o handle não pertence mais ao mixer. A fonte
+    /// preserva o cursor/fase e só altera o passo de reprodução ou timer PSG.
+    pub fn retune_voice(
+        &mut self,
+        handle: SdatVoiceHandle,
+        midi_note: u8,
+    ) -> Result<bool, SdatMixerError> {
+        let Some(voice) = self.voices.iter_mut().find(|voice| voice.handle == handle) else {
+            return Ok(false);
+        };
+        voice
+            .source
+            .set_midi_note(midi_note)
+            .map_err(|_| SdatMixerError::VoiceRetuneFailed)?;
+        Ok(true)
     }
 
     /// Ganho instantâneo da envelope da voz; 1.0 quando não há envelope.
