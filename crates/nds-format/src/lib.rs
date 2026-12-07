@@ -60,8 +60,9 @@ pub use module_params::{
     PLATINUM_SDK_TS_DTCM_SIZE, PLATINUM_SDK_TS_IRQ_STACK_END, PLATINUM_SDK_TS_IRQ_STACK_SIZE,
     PLATINUM_SDK_TS_IRQ_STACK_START, PLATINUM_SDK_TS_MAIN_RAM_END, PLATINUM_SDK_TS_MAIN_RAM_SIZE,
     PLATINUM_SDK_TS_MAIN_RAM_START, PLATINUM_SDK_TS_SYSTEM_STACK_SIZE,
-    PLATINUM_SDK_TS_SYSTEM_STACK_START, PlatinumSdkTsDtcMemoryLayout,
-    PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
+    PLATINUM_SDK_TS_SYSTEM_STACK_START, PlatinumSdkTsDtcMemoryBackingError,
+    PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsDtcMemoryLayoutError,
+    PlatinumSdkTsMainArenaLayout,
 };
 pub use narc::{NarcArchive, NarcError, NarcPackError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};

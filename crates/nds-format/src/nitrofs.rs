@@ -14,8 +14,9 @@ use crate::{
     HeaderError, MAX_NDS_OVERLAY_TABLE_SIZE, NDS_HEADER_LENGTH, NDS_OVERLAY_ENTRY_SIZE,
     NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParams,
     NdsArm9ModuleParamsError, NdsHeader, NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError,
-    NintendoBlzError, OverlayProcessor, PlatinumSdkTsDtcMemoryLayout,
-    PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout, decompress_nintendo_blz,
+    NintendoBlzError, OverlayProcessor, PlatinumSdkTsDtcMemoryBackingError,
+    PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsDtcMemoryLayoutError,
+    PlatinumSdkTsMainArenaLayout, decompress_nintendo_blz,
 };
 
 const FAT_ENTRY_SIZE: usize = 8;
@@ -98,6 +99,8 @@ pub enum NitroFsError {
     Arm9MemoryFootprint(NdsArm9MemoryFootprintError),
     /// O layout DTCM Platinum não pôde ser reconstruído ou invade as stacks.
     Arm9DtcMemoryLayout(PlatinumSdkTsDtcMemoryLayoutError),
+    /// O payload autoload DTCM não pôde ser materializado com segurança.
+    Arm9DtcMemoryBacking(PlatinumSdkTsDtcMemoryBackingError),
     /// Uma tabela está fora dos limites da imagem.
     InvalidTableRange {
         /// Nome da tabela inválida.
@@ -241,6 +244,9 @@ impl Display for NitroFsError {
             Self::Arm9DtcMemoryLayout(error) => {
                 write!(formatter, "layout DTCM ARM9 Platinum inválido: {error}")
             }
+            Self::Arm9DtcMemoryBacking(error) => {
+                write!(formatter, "payload DTCM ARM9 Platinum inválido: {error}")
+            }
             Self::InvalidTableRange {
                 table,
                 offset,
@@ -346,6 +352,7 @@ impl Error for NitroFsError {
             Self::Arm9ModuleParams(error) => Some(error),
             Self::Arm9MemoryFootprint(error) => Some(error),
             Self::Arm9DtcMemoryLayout(error) => Some(error),
+            Self::Arm9DtcMemoryBacking(error) => Some(error),
             _ => None,
         }
     }
@@ -557,10 +564,10 @@ impl<R: Read + Seek> NitroFs<R> {
         &self.header
     }
 
-    fn read_arm9_module_params(
+    fn read_expanded_arm9_image(
         &mut self,
         maximum_arm9_size: usize,
-    ) -> Result<NdsArm9ModuleParams, NitroFsError> {
+    ) -> Result<Vec<u8>, NitroFsError> {
         let arm9 = self.header.arm9_program();
         let arm9_size =
             usize::try_from(arm9.size()).map_err(|_| NitroFsError::Arm9ProgramTooLarge {
@@ -581,14 +588,22 @@ impl<R: Read + Seek> NitroFs<R> {
         stored_arm9.resize(arm9_size, 0);
         self.read_image_range(arm9.rom_offset(), &mut stored_arm9)?;
 
-        let expanded_arm9 = match decompress_nintendo_blz(&stored_arm9, maximum_arm9_size) {
-            Ok(output) => output.into_bytes(),
-            Err(NintendoBlzError::FooterNotFound) => stored_arm9,
-            Err(error) => return Err(NitroFsError::Arm9Blz(error)),
-        };
-        self.header
+        match decompress_nintendo_blz(&stored_arm9, maximum_arm9_size) {
+            Ok(output) => Ok(output.into_bytes()),
+            Err(NintendoBlzError::FooterNotFound) => Ok(stored_arm9),
+            Err(error) => Err(NitroFsError::Arm9Blz(error)),
+        }
+    }
+
+    fn read_arm9_module_params(
+        &mut self,
+        maximum_arm9_size: usize,
+    ) -> Result<(Vec<u8>, NdsArm9ModuleParams), NitroFsError> {
+        let expanded_arm9 = self.read_expanded_arm9_image(maximum_arm9_size)?;
+        let params = self.header
             .parse_arm9_module_params(&expanded_arm9)
-            .map_err(NitroFsError::Arm9ModuleParams)
+            .map_err(NitroFsError::Arm9ModuleParams)?;
+        Ok((expanded_arm9, params))
     }
 
     /// Mede as regiões residentes ARM9 usando a imagem e a tabela de overlays do cartucho.
@@ -603,7 +618,7 @@ impl<R: Read + Seek> NitroFs<R> {
         memory_window: Range<u32>,
         maximum_arm9_size: usize,
     ) -> Result<NdsArm9MemoryFootprint, NitroFsError> {
-        let module_params = self.read_arm9_module_params(maximum_arm9_size)?;
+        let (_expanded_arm9, module_params) = self.read_arm9_module_params(maximum_arm9_size)?;
         NdsArm9MemoryFootprint::measure(&module_params, &self.arm9_overlays, memory_window)
             .map_err(NitroFsError::Arm9MemoryFootprint)
     }
@@ -618,26 +633,31 @@ impl<R: Read + Seek> NitroFs<R> {
         &mut self,
         maximum_arm9_size: usize,
     ) -> Result<PlatinumSdkTsMainArenaLayout, NitroFsError> {
-        let module_params = self.read_arm9_module_params(maximum_arm9_size)?;
+        let (_expanded_arm9, module_params) = self.read_arm9_module_params(maximum_arm9_size)?;
         PlatinumSdkTsMainArenaLayout::measure(&module_params, &self.arm9_overlays)
             .map_err(NitroFsError::Arm9MemoryFootprint)
     }
 
-    /// Mede Main Arena e DTCM de Platinum lendo/expandindo a imagem ARM9 uma única vez.
+    /// Prepara Main Arena e DTCM de Platinum lendo/expandindo a imagem ARM9 uma única vez.
     ///
-    /// O DTCM é filtrado pelas seções de copy/autoload da imagem selecionada; a
-    /// medição valida ainda que o conteúdo residente termine antes das stacks
-    /// de sistema e IRQ definidas pelo linker Platinum.
-    pub fn measure_platinum_bootstrap_memory(
+    /// O DTCM é filtrado pelas seções copy/autoload da imagem selecionada. O backing
+    /// inclui bytes inicializados e mantém BSS/restante da região zerados.
+    pub fn prepare_platinum_bootstrap_memory(
         &mut self,
         maximum_arm9_size: usize,
-    ) -> Result<(PlatinumSdkTsMainArenaLayout, PlatinumSdkTsDtcMemoryLayout), NitroFsError> {
-        let module_params = self.read_arm9_module_params(maximum_arm9_size)?;
+    ) -> Result<
+        (PlatinumSdkTsMainArenaLayout, PlatinumSdkTsDtcMemoryLayout, Vec<u8>),
+        NitroFsError,
+    > {
+        let (expanded_arm9, module_params) = self.read_arm9_module_params(maximum_arm9_size)?;
         let main = PlatinumSdkTsMainArenaLayout::measure(&module_params, &self.arm9_overlays)
             .map_err(NitroFsError::Arm9MemoryFootprint)?;
         let dtcm = PlatinumSdkTsDtcMemoryLayout::measure(&module_params, &self.arm9_overlays)
             .map_err(NitroFsError::Arm9DtcMemoryLayout)?;
-        Ok((main, dtcm))
+        let backing = dtcm
+            .materialize_backing(&module_params, &expanded_arm9)
+            .map_err(NitroFsError::Arm9DtcMemoryBacking)?;
+        Ok((main, dtcm, backing))
     }
 
     /// Retorna a tabela ARM9 validada sem carregar os payloads dos overlays.

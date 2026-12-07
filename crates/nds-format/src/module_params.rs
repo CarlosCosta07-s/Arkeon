@@ -896,7 +896,161 @@ impl PlatinumSdkTsDtcMemoryLayout {
     pub fn footprint(&self) -> &NdsArm9MemoryFootprint {
         &self.footprint
     }
+
+    /// Builds the fixed DTCM backing from the parsed Nitro autoload sections.
+    ///
+    /// Storage starts zeroed, so BSS and unused bytes stay cleared. Initialized
+    /// bytes are copied from the expanded ARM9 image to their DS destination.
+    /// The caller must pass the same parameters and expanded image used to
+    /// measure this layout.
+    pub fn materialize_backing(
+        &self,
+        params: &NdsArm9ModuleParams,
+        expanded_arm9: &[u8],
+    ) -> Result<Vec<u8>, PlatinumSdkTsDtcMemoryBackingError> {
+        let size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
+        let mut backing = Vec::new();
+        backing
+            .try_reserve_exact(size)
+            .map_err(|_| PlatinumSdkTsDtcMemoryBackingError::AllocationFailed { size })?;
+        backing.resize(size, 0);
+
+        let dtcm_start = PLATINUM_SDK_TS_DTCM_BASE;
+        let dtcm_end = PLATINUM_SDK_TS_DTCM_END;
+        let static_bss = params.static_bss_range();
+        let metadata_size = params.sections().len()
+            .saturating_mul(std::mem::size_of::<(u32, u32, usize, NdsArm9CopySection)>());
+        let mut resident_sections = Vec::new();
+        resident_sections
+            .try_reserve_exact(params.sections().len())
+            .map_err(|_| PlatinumSdkTsDtcMemoryBackingError::AllocationFailed {
+                size: metadata_size,
+            })?;
+
+        for (section_index, section) in params.sections().iter().copied().enumerate() {
+            let section_end = section.ram_end().ok_or(
+                PlatinumSdkTsDtcMemoryBackingError::SectionAddressOverflow { section_index },
+            )?;
+            let clipped_start = section.ram_address.max(dtcm_start);
+            let clipped_end = section_end.min(dtcm_end);
+            if clipped_start >= clipped_end {
+                continue;
+            }
+            if static_bss.as_ref().is_some_and(|range| {
+                clipped_start < range.end && range.start < clipped_end
+            }) {
+                return Err(PlatinumSdkTsDtcMemoryBackingError::StaticBssOverlapsSection {
+                    section_index,
+                });
+            }
+            resident_sections.push((clipped_start, clipped_end, section_index, section));
+        }
+
+        resident_sections.sort_unstable_by_key(|entry| (entry.0, entry.1));
+        for pair in resident_sections.windows(2) {
+            if pair[1].0 < pair[0].1 {
+                return Err(PlatinumSdkTsDtcMemoryBackingError::OverlappingSections {
+                    first_section: pair[0].2,
+                    second_section: pair[1].2,
+                });
+            }
+        }
+
+        for (clipped_start, clipped_end, section_index, section) in resident_sections {
+            let initialized_end = section
+                .ram_address
+                .checked_add(section.initialized_size)
+                .ok_or(PlatinumSdkTsDtcMemoryBackingError::SectionAddressOverflow {
+                    section_index,
+                })?;
+            let copy_start = clipped_start.max(section.ram_address);
+            let copy_end = clipped_end.min(initialized_end);
+            if copy_start >= copy_end {
+                continue;
+            }
+
+            let source_offset = section
+                .payload_offset
+                .checked_add((copy_start - section.ram_address) as usize)
+                .ok_or(PlatinumSdkTsDtcMemoryBackingError::SectionPayloadOutOfBounds {
+                    section_index,
+                    offset: section.payload_offset,
+                    size: section.initialized_size as usize,
+                    image_length: expanded_arm9.len(),
+                })?;
+            let copy_length = (copy_end - copy_start) as usize;
+            let source_end = source_offset.checked_add(copy_length).ok_or(
+                PlatinumSdkTsDtcMemoryBackingError::SectionPayloadOutOfBounds {
+                    section_index,
+                    offset: source_offset,
+                    size: copy_length,
+                    image_length: expanded_arm9.len(),
+                },
+            )?;
+            let source = expanded_arm9.get(source_offset..source_end).ok_or(
+                PlatinumSdkTsDtcMemoryBackingError::SectionPayloadOutOfBounds {
+                    section_index,
+                    offset: source_offset,
+                    size: copy_length,
+                    image_length: expanded_arm9.len(),
+                },
+            )?;
+            let destination_offset = (copy_start - dtcm_start) as usize;
+            let destination_end = destination_offset + copy_length;
+            backing[destination_offset..destination_end].copy_from_slice(source);
+        }
+
+        Ok(backing)
+    }
 }
+
+/// Errors while materializing Platinum's 16 KiB ARM9 DTCM backing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlatinumSdkTsDtcMemoryBackingError {
+    /// The DTCM backing could not reserve its fixed storage.
+    AllocationFailed { size: usize },
+    /// A copy section's DS address range overflowed.
+    SectionAddressOverflow { section_index: usize },
+    /// Two autoload sections overlap inside DTCM.
+    OverlappingSections { first_section: usize, second_section: usize },
+    /// A DTCM section references bytes outside the expanded ARM9 image.
+    SectionPayloadOutOfBounds {
+        section_index: usize,
+        offset: usize,
+        size: usize,
+        image_length: usize,
+    },
+    /// An initialized DTCM section overlaps the module's static BSS range.
+    StaticBssOverlapsSection { section_index: usize },
+}
+
+impl Display for PlatinumSdkTsDtcMemoryBackingError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AllocationFailed { size } => {
+                write!(formatter, "não foi possível reservar o backing DTCM de {size} bytes")
+            }
+            Self::SectionAddressOverflow { section_index } => write!(
+                formatter,
+                "endereço da seção autoload DTCM {section_index} excede 32 bits"
+            ),
+            Self::OverlappingSections { first_section, second_section } => write!(
+                formatter,
+                "seções autoload DTCM {first_section} e {second_section} se sobrepõem"
+            ),
+            Self::SectionPayloadOutOfBounds { section_index, offset, size, image_length } => write!(
+                formatter,
+                "payload da seção DTCM {section_index} ({offset:#X}+{size:#X}) excede a imagem ARM9 de {image_length:#X} bytes"
+            ),
+            Self::StaticBssOverlapsSection { section_index } => write!(
+                formatter,
+                "seção autoload DTCM {section_index} se sobrepõe ao BSS estático"
+            ),
+        }
+    }
+}
+
+impl Error for PlatinumSdkTsDtcMemoryBackingError {}
 
 /// Measured resident ARM9 ranges for a caller-supplied memory window.
 ///
@@ -1445,6 +1599,74 @@ mod tests {
             footprint.occupied_ranges()[3].source,
             NdsArm9ResidentRangeSource::Overlay(7)
         );
+    }
+
+    #[test]
+    fn materializes_only_dtcm_autoload_bytes_and_leaves_bss_zeroed() {
+        use super::{PLATINUM_SDK_TS_DTCM_BASE, PlatinumSdkTsDtcMemoryLayout};
+        use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
+
+        let mut image = make_module_image(0);
+        image[0x200..0x204].copy_from_slice(&(PLATINUM_SDK_TS_DTCM_BASE + 0x100).to_le_bytes());
+        image[0x204..0x208].copy_from_slice(&4_u32.to_le_bytes());
+        image[0x208..0x20C].copy_from_slice(&4_u32.to_le_bytes());
+        image[0x280..0x284].copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0)
+            .expect("module params com seção DTCM");
+
+        let mut overlay_bytes = vec![0_u8; NDS_OVERLAY_ENTRY_SIZE];
+        overlay_bytes[0..4].copy_from_slice(&1_u32.to_le_bytes());
+        overlay_bytes[4..8].copy_from_slice(&0x0220_0000_u32.to_le_bytes());
+        overlay_bytes[8..12].copy_from_slice(&0x100_u32.to_le_bytes());
+        let overlays = NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, 1)
+            .expect("tabela ARM9 válida");
+        let layout =
+            PlatinumSdkTsDtcMemoryLayout::measure(&params, &overlays).expect("layout DTCM válido");
+        let backing = layout
+            .materialize_backing(&params, &image)
+            .expect("materializar payload DTCM");
+
+        assert_eq!(backing.len(), super::PLATINUM_SDK_TS_DTCM_SIZE as usize);
+        assert_eq!(&backing[0x100..0x104], &[0x11, 0x22, 0x33, 0x44]);
+        assert_eq!(&backing[0x104..0x108], &[0; 4]);
+        assert!(backing[..0x100].iter().all(|byte| *byte == 0));
+    }
+
+    #[test]
+    fn refuses_overlapping_dtcm_copy_sections_before_materializing() {
+        use super::{
+            PLATINUM_SDK_TS_DTCM_BASE, PlatinumSdkTsDtcMemoryBackingError,
+            PlatinumSdkTsDtcMemoryLayout,
+        };
+        use crate::overlay::{NDS_OVERLAY_ENTRY_SIZE, NdsOverlayTable, OverlayProcessor};
+
+        let mut image = make_module_image(0);
+        image[0x100..0x104].copy_from_slice(&(LOAD_ADDRESS + 0x200).to_le_bytes());
+        image[0x104..0x108].copy_from_slice(&(LOAD_ADDRESS + 0x218).to_le_bytes());
+        image[0x200..0x204].copy_from_slice(&(PLATINUM_SDK_TS_DTCM_BASE + 0x100).to_le_bytes());
+        image[0x204..0x208].copy_from_slice(&8_u32.to_le_bytes());
+        image[0x208..0x20C].copy_from_slice(&0_u32.to_le_bytes());
+        image[0x20C..0x210].copy_from_slice(&(PLATINUM_SDK_TS_DTCM_BASE + 0x104).to_le_bytes());
+        image[0x210..0x214].copy_from_slice(&8_u32.to_le_bytes());
+        image[0x214..0x218].copy_from_slice(&0_u32.to_le_bytes());
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0)
+            .expect("module params com duas seções DTCM");
+        let mut overlay_bytes = vec![0_u8; NDS_OVERLAY_ENTRY_SIZE];
+        overlay_bytes[0..4].copy_from_slice(&1_u32.to_le_bytes());
+        overlay_bytes[4..8].copy_from_slice(&0x0220_0000_u32.to_le_bytes());
+        overlay_bytes[8..12].copy_from_slice(&0x100_u32.to_le_bytes());
+        let overlays = NdsOverlayTable::parse(OverlayProcessor::Arm9, &overlay_bytes, 1)
+            .expect("tabela ARM9 válida");
+        let layout =
+            PlatinumSdkTsDtcMemoryLayout::measure(&params, &overlays).expect("footprint válido");
+
+        assert!(matches!(
+            layout.materialize_backing(&params, &image),
+            Err(PlatinumSdkTsDtcMemoryBackingError::OverlappingSections {
+                first_section: 0,
+                second_section: 1
+            })
+        ));
     }
 
     #[test]
