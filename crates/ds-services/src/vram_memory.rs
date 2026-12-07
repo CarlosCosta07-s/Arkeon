@@ -228,10 +228,11 @@ impl DsVramMemory {
                 2 => self.map_cpu(MAIN_OBJ_BASE + fg_offset as u32, physical, size),
                 _ => {}
             },
-            7 => match mode {
-                1 => self.map_cpu(SUB_BG_BASE, physical, size),
-                _ => {}
-            },
+            7 => {
+                if mode == 1 {
+                    self.map_cpu(SUB_BG_BASE, physical, size);
+                }
+            }
             8 => match mode {
                 1 => self.map_cpu(SUB_BG_BASE + 0x8000, physical, size),
                 2 => self.map_cpu(SUB_OBJ_BASE, physical, size),
