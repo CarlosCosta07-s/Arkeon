@@ -1,0 +1,9 @@
+#ifndef ARKEON_DS_ADDRESS_ABI_PROBE_H
+#define ARKEON_DS_ADDRESS_ABI_PROBE_H
+
+#include <stdint.h>
+
+void *Arkeon_DsPtr(uint32_t address, uint32_t access_size, uint32_t required_alignment);
+int32_t arkeon_ds_address_probe_write_u32(uint32_t address, uint32_t value);
+
+#endif

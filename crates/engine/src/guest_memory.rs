@@ -1682,6 +1682,20 @@ impl GuestMemorySession {
         operation()
     }
 
+    /// Vincula a tradução C de endereços guest à memória desta sessão.
+    ///
+    /// O guarda mantém o borrow exclusivo da sessão e é local à thread. O C
+    /// deve usar Arkeon_DsPtr somente enquanto o guarda estiver vivo e passar
+    /// tamanho/alinhamento do tipo acessado; ponteiros retornados não podem
+    /// escapar do escopo nem ser guardados por serviços assíncronos.
+    #[must_use = "mantenha o guarda vivo durante o código C que traduz endereços guest"]
+    pub fn bind_ds_address_c_api(
+        &mut self,
+        domain: GuestMemoryDomain,
+    ) -> crate::ds_address_ffi::DsAddressApiBindingGuard<'_> {
+        crate::ds_address_ffi::bind_ds_address_api(self, domain)
+    }
+
     /// Vincula os símbolos C do checker IRQ à memória guest desta sessão.
     ///
     /// O borrow mutável impede acessos concorrentes pelo host durante a chamada

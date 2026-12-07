@@ -8,6 +8,8 @@ pub mod audio_output;
 pub mod audio_sequence;
 pub mod cartridge_install;
 pub mod data_vfs;
+#[allow(unsafe_code)]
+pub mod ds_address_ffi;
 pub mod display_layout;
 pub mod fast_forward;
 pub mod frame_clock;
