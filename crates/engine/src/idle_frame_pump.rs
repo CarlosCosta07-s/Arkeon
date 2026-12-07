@@ -18,6 +18,25 @@ use crate::frame_pacer::{FrameDeadline, FramePacer};
 use crate::os_tick::HostMonotonicClock;
 use crate::timer3::Timer3ClockError;
 
+/// Estratégia de espera do host até o próximo limite de frame DS.
+pub trait FrameWaiter: Send + Sync + 'static {
+    /// Aguarda, aproximadamente, a duração informada.
+    ///
+    /// A duração é recalculada a partir do relógio monotônico antes de cada
+    /// frame. Implementações de plataforma devem evitar deriva acumulativa.
+    fn wait_for(&self, duration: Duration);
+}
+
+/// Espera padrão portátil usando o temporizador da biblioteca padrão.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ThreadSleepFrameWaiter;
+
+impl FrameWaiter for ThreadSleepFrameWaiter {
+    fn wait_for(&self, duration: Duration) {
+        thread::sleep(duration);
+    }
+}
+
 /// Etapas de plataforma executadas quando o jogo está em Halt.
 pub trait IdleFrameCallbacks: Send + 'static {
     /// Atualiza entrada e dispositivos antes do limite de VBlank.
@@ -87,6 +106,34 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
         vblank_mask: IrqMask,
         callbacks: C,
     ) -> Result<Self, IdleFramePumpError> {
+        Self::start_with_waiter(
+            runtime,
+            threads,
+            wait_queue,
+            vblank_mask,
+            callbacks,
+            Arc::new(ThreadSleepFrameWaiter),
+        )
+    }
+
+    /// Instala o pump com uma estratégia de espera fornecida pela plataforma.
+    ///
+    /// Windows pode injetar um waiter baseado em temporizador de alta resolução;
+    /// Linux e Android podem selecionar mecanismos nativos próprios. A estratégia
+    /// recebe somente a duração restante, enquanto o relógio monotônico e o
+    /// FramePacer continuam sob controle do engine.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se a máscara VBlank for vazia ou o scheduler recusar o hook.
+    pub fn start_with_waiter(
+        runtime: Arc<GameRuntime>,
+        threads: &OsThreadHostRuntime,
+        wait_queue: OsThreadQueueId,
+        vblank_mask: IrqMask,
+        callbacks: C,
+        waiter: Arc<dyn FrameWaiter>,
+    ) -> Result<Self, IdleFramePumpError> {
         if vblank_mask.is_empty() {
             return Err(IdleFramePumpError::EmptyVblankMask);
         }
@@ -104,6 +151,7 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
 
         let callback_state = Arc::clone(&state);
         let callback_runtime = Arc::clone(&runtime);
+        let callback_waiter = Arc::clone(&waiter);
         let return_state = Arc::clone(&state);
         let return_runtime = Arc::clone(&runtime);
         let host_pump = threads
@@ -125,7 +173,7 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
                             .remaining_nanos(now)
                     };
                     if remaining_nanos > 0 {
-                        thread::sleep(Duration::from_nanos(remaining_nanos));
+                        callback_waiter.wait_for(Duration::from_nanos(remaining_nanos));
                     }
 
                     // Timer 3 é um evento independente de VBlank. O overflow
