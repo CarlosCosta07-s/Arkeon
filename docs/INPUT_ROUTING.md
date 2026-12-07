@@ -7,7 +7,8 @@ Referência consultada: [Project-Holon/eidos](https://github.com/Project-Holon/e
 Arquivos consultados:
 - `sdk/input.h` e `sdk/input.c`: estado host, eventos de script, mesclagem por frame e injeção temporizada.
 - `docs/input.md`: semântica de KEYINPUT, espelho ARM7, stylus e precedência das fontes.
-- `engine/platform/platform.c`: fronteira entre eventos SDL e o estado lógico de entrada.
+- `engine/platform/platform.c`: fronteira entre eventos SDL e o estado lógico de entrada, prioridade de gamepad e rastreamento de dedos.
+- `engine/ui/touchpad.c`: controles virtuais móveis, D-pad direcional, botões, retenção de taps rápidos e regiões consumidas pelo overlay.
 
 O Eidos separa a camada de entrada lógica da camada de plataforma. O SDK recebe somente bits DS, estado da tampa e coordenadas de stylus; a plataforma converte teclado, gamepad, mouse e toque em estado host. Scripts e injeções são fontes separadas e determinísticas.
 
