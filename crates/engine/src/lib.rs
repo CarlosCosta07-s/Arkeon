@@ -15,6 +15,8 @@ pub mod frame_driver;
 pub mod frame_pacer;
 pub mod guest_archive;
 pub mod guest_file;
+#[allow(unsafe_code)]
+mod guest_memory_storage;
 pub mod guest_memory;
 pub mod guest_nitro_fs_file;
 pub mod host_fs;

@@ -34,3 +34,11 @@ O módulo guest_archive usa o mapa emprestado para acessar o wire FsArchiveWire;
 ## Testes sintéticos
 
 Os testes cobrem limites de leitura/escrita, little-endian, regiões adjacentes, overflow de u32, backings emprestados e próprios, inicialização zerada, limites por região/totais, sobreposição, liberação, contabilização e isolamento dos mapas ARM9/ARM7. Nenhuma ROM, firmware ou dado extraído é necessário.
+
+## Backing host alinhado e resolução de ponteiros
+
+Os backings próprios agora são reservados com endereço base estável e alinhamento de 64 bytes. O mapa oferece `resolve_host_pointer(address, access_size, required_alignment)`, que verifica o intervalo completo em uma única região e valida o alinhamento solicitado antes de devolver um `NonNull<u8>`.
+
+O ponteiro permanece estável quando outras regiões são inseridas ou o vetor de descritores do mapa é reordenado, pois o armazenamento de bytes fica numa alocação separada. A remoção, substituição ou destruição da região invalida o ponteiro. Backings emprestados continuam permitidos, mas só são aceitos por esse resolvedor quando o endereço efetivo satisfaz o alinhamento solicitado.
+
+**Limite desta etapa:** este é apenas o primitivo de resolução de um backing comum. Ainda não existe o tradutor C de endereços DS, o binding por thread/domínio, o mapa físico completo do ARM9/ARM7 ou o roteador de MMIO para ponteiros. Registradores, VRAM, palette, OAM e buffers de dispositivos não podem ser tratados como RAM genérica. Antes de ligar chamadas C, o adaptador deverá manter o run-token exclusivo, impedir acessos Rust concorrentes aos bytes e resolver MMIO por serviços específicos.

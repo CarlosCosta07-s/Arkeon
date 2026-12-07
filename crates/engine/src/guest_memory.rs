@@ -29,7 +29,10 @@ use arkeon_ds_services::{
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::ptr::NonNull;
 use std::sync::{Arc, Mutex};
+
+use crate::guest_memory_storage::GuestMemoryStorage;
 
 const GUEST_ADDRESS_SPACE_END: u64 = 1_u64 << 32;
 
@@ -686,6 +689,17 @@ pub enum GuestMemoryDomain {
 pub enum GuestMemoryError {
     /// Regiões de backing vazias não podem ser registradas.
     EmptyRegion,
+    /// A resolução de ponteiro não aceita acessos de tamanho zero.
+    EmptyPointerAccess,
+    /// A exigência de alinhamento do ponteiro precisa ser uma potência de dois.
+    InvalidPointerAlignment(usize),
+    /// O endereço guest ou o backing host não satisfaz o alinhamento solicitado.
+    UnalignedPointer {
+        /// Endereço guest solicitado.
+        address: GuestAddress,
+        /// Alinhamento exigido pelo tipo acessado no host.
+        alignment: usize,
+    },
     /// O intervalo solicitado ultrapassa o espaço guest de 32 bits.
     AddressRangeOverflow {
         /// Início do intervalo solicitado.
@@ -759,6 +773,9 @@ impl Display for GuestMemoryError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyRegion => formatter.write_str("região guest vazia não pode ser mapeada"),
+            Self::EmptyPointerAccess => formatter.write_str("resolução de ponteiro guest exige tamanho maior que zero"),
+            Self::InvalidPointerAlignment(alignment) => write!(formatter, "alinhamento de ponteiro inválido: {alignment}"),
+            Self::UnalignedPointer { address, alignment } => write!(formatter, "ponteiro guest {:#010x} não satisfaz alinhamento host de {alignment} bytes", address.get()),
             Self::AddressRangeOverflow { start, length } => write!(
                 formatter,
                 "intervalo guest iniciado em {:#010x} com {length} bytes excede 32 bits",
@@ -822,21 +839,21 @@ impl Error for GuestMemoryError {}
 
 enum GuestMemoryBacking<'a> {
     Borrowed(&'a mut [u8]),
-    Owned(Vec<u8>),
+    Owned(GuestMemoryStorage),
 }
 
 impl GuestMemoryBacking<'_> {
     fn as_slice(&self) -> &[u8] {
         match self {
             Self::Borrowed(bytes) => bytes,
-            Self::Owned(bytes) => bytes,
+            Self::Owned(bytes) => bytes.as_slice(),
         }
     }
 
     fn as_mut_slice(&mut self) -> &mut [u8] {
         match self {
             Self::Borrowed(bytes) => bytes,
-            Self::Owned(bytes) => bytes,
+            Self::Owned(bytes) => bytes.as_mut_slice(),
         }
     }
 
@@ -846,6 +863,13 @@ impl GuestMemoryBacking<'_> {
 
     fn is_empty(&self) -> bool {
         self.as_slice().is_empty()
+    }
+
+    fn as_mut_ptr(&mut self) -> *mut u8 {
+        match self {
+            Self::Borrowed(bytes) => bytes.as_mut_ptr(),
+            Self::Owned(bytes) => bytes.as_mut_ptr(),
+        }
     }
 }
 
@@ -904,6 +928,11 @@ impl<'a> GuestMemoryMap<'a> {
         guest_start: GuestAddress,
         backing: Vec<u8>,
     ) -> Result<GuestMemoryRegionId, GuestMemoryError> {
+        if backing.is_empty() {
+            return Err(GuestMemoryError::EmptyRegion);
+        }
+        let backing =
+            GuestMemoryStorage::from_vec(backing).ok_or(GuestMemoryError::AllocationFailed)?;
         self.insert_region(guest_start, GuestMemoryBacking::Owned(backing))
     }
 
@@ -917,12 +946,9 @@ impl<'a> GuestMemoryMap<'a> {
             return Err(GuestMemoryError::EmptyRegion);
         }
         let _ = GuestAddressRange::new(guest_start, length)?;
-        let mut backing = Vec::new();
-        backing
-            .try_reserve_exact(length)
-            .map_err(|_| GuestMemoryError::AllocationFailed)?;
-        backing.resize(length, 0);
-        self.map_owned_region(guest_start, backing)
+        let backing =
+            GuestMemoryStorage::try_new(length).ok_or(GuestMemoryError::AllocationFailed)?;
+        self.insert_region(guest_start, GuestMemoryBacking::Owned(backing))
     }
 
     /// Remove uma região emprestada e devolve o backing ao proprietário.
@@ -948,7 +974,7 @@ impl<'a> GuestMemoryMap<'a> {
             return None;
         }
         match self.regions.remove(index).bytes {
-            GuestMemoryBacking::Owned(bytes) => Some(bytes),
+            GuestMemoryBacking::Owned(bytes) => Some(bytes.to_vec()),
             GuestMemoryBacking::Borrowed(_) => None,
         }
     }
@@ -967,6 +993,8 @@ impl<'a> GuestMemoryMap<'a> {
         if backing.is_empty() {
             return Err(GuestMemoryError::EmptyRegion);
         }
+        let backing =
+            GuestMemoryStorage::from_vec(backing).ok_or(GuestMemoryError::AllocationFailed)?;
         let range = GuestAddressRange::new(guest_start, backing.len())?;
         let index = self
             .regions
@@ -997,7 +1025,7 @@ impl<'a> GuestMemoryMap<'a> {
         self.regions
             .sort_unstable_by_key(|region| region.range.start);
         match previous {
-            GuestMemoryBacking::Owned(bytes) => Ok(bytes),
+            GuestMemoryBacking::Owned(bytes) => Ok(bytes.to_vec()),
             GuestMemoryBacking::Borrowed(_) => unreachable!("ownership validada antes da troca"),
         }
     }
@@ -1054,6 +1082,61 @@ impl<'a> GuestMemoryMap<'a> {
             .iter()
             .find(|region| region.id == id)
             .map(|region| region.range)
+    }
+
+    /// Resolve um intervalo guest para o endereço do backing no processo host.
+    ///
+    /// O tamanho inteiro do acesso é validado contra uma única região. O
+    /// alinhamento do endereço guest e do ponteiro host também é conferido,
+    /// evitando entregar a uma carga/armazenamento C um ponteiro host desalinhado.
+    ///
+    /// **Contrato de uso:** o ponteiro retornado é válido somente enquanto a
+    /// região permanecer mapeada e seu backing não for substituído. Durante o
+    /// uso do ponteiro, o chamador deve possuir exclusividade lógica do espaço
+    /// guest (run-token do processador), sem acessos Rust concorrentes aos mesmos
+    /// bytes. Desmapear, substituir ou descartar o mapa invalida o ponteiro.
+    ///
+    /// Esta API resolve apenas backings de dados registrados neste mapa. Ela
+    /// não traduz registradores MMIO, VRAM especializada, DMA ou endereços ainda
+    /// não mapeados; a camada de sessão/host deve despachar esses intervalos
+    /// antes de chamar este método.
+    pub fn resolve_host_pointer(
+        &mut self,
+        guest_address: GuestAddress,
+        access_size: usize,
+        required_alignment: usize,
+    ) -> Result<NonNull<u8>, GuestMemoryError> {
+        if access_size == 0 {
+            return Err(GuestMemoryError::EmptyPointerAccess);
+        }
+        if !required_alignment.is_power_of_two() {
+            return Err(GuestMemoryError::InvalidPointerAlignment(
+                required_alignment,
+            ));
+        }
+
+        let range = GuestAddressRange::new(guest_address, access_size)?;
+        let region_index = self.resolve_region(range)?;
+        let region = &mut self.regions[region_index];
+        let offset = usize::try_from(
+            u64::from(guest_address.get()) - u64::from(region.range.start.get()),
+        )
+        .map_err(|_| GuestMemoryError::AddressRangeOverflow {
+            start: guest_address,
+            length: range.len(),
+        })?;
+        let pointer = region.bytes.as_mut_ptr().wrapping_add(offset);
+
+        if guest_address.get() as usize % required_alignment != 0
+            || pointer as usize % required_alignment != 0
+        {
+            return Err(GuestMemoryError::UnalignedPointer {
+                address: guest_address,
+                alignment: required_alignment,
+            });
+        }
+
+        NonNull::new(pointer).ok_or(GuestMemoryError::AllocationFailed)
     }
 
     /// Copia bytes do backing host para o buffer do chamador.
@@ -3399,6 +3482,53 @@ mod tests {
             .expect("ler bytes guest");
 
         assert_eq!(output, [0x11, 0x22, 0x33, 0x44]);
+    }
+
+    #[test]
+    fn host_pointer_resolution_checks_range_alignment_and_stable_backing() {
+        let mut memory = GuestMemoryMap::new();
+        let first_start = GuestAddress::new(0x0200_8000);
+        memory
+            .allocate_owned_region(first_start, 64)
+            .expect("alocar backing host alinhado");
+
+        let address = GuestAddress::new(first_start.get() + 8);
+        let first_pointer = memory
+            .resolve_host_pointer(address, 8, 8)
+            .expect("resolver ponteiro alinhado");
+        assert_eq!((first_pointer.as_ptr() as usize) % 8, 0);
+
+        memory
+            .allocate_owned_region(GuestAddress::new(0x0200_4000), 32)
+            .expect("adicionar outra região e reordenar o mapa");
+        let second_pointer = memory
+            .resolve_host_pointer(address, 8, 8)
+            .expect("resolver o mesmo backing após crescimento do mapa");
+        assert_eq!(first_pointer, second_pointer);
+
+        assert_eq!(
+            memory.resolve_host_pointer(address, 0, 1),
+            Err(GuestMemoryError::EmptyPointerAccess)
+        );
+        assert_eq!(
+            memory.resolve_host_pointer(address, 4, 3),
+            Err(GuestMemoryError::InvalidPointerAlignment(3))
+        );
+        assert!(matches!(
+            memory.resolve_host_pointer(GuestAddress::new(address.get() + 1), 4, 4),
+            Err(GuestMemoryError::UnalignedPointer {
+                address: GuestAddress(0x0200_8009),
+                alignment: 4,
+            })
+        ));
+        assert!(matches!(
+            memory.resolve_host_pointer(GuestAddress::new(0x0300_0000), 4, 4),
+            Err(GuestMemoryError::UnmappedRange { .. })
+        ));
+        assert!(matches!(
+            memory.resolve_host_pointer(GuestAddress::new(0x0200_803C), 8, 4),
+            Err(GuestMemoryError::CrossesRegionBoundary { .. })
+        ));
     }
 
     #[test]
