@@ -11,8 +11,9 @@
 //! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
 use arkeon_ds_services::{
-    DsInputDevice, DsInputError, DsInputSnapshot, DsInputState, DsTouchCalibration,
-    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS,
+    DsInputDevice, DsInputError, DsInputSnapshot, DsInputState, DsTouchCalibration, DsVramMemory,
+    DsVramMemorySnapshot, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
+    HW_LOCK_ID_FLAG_MAIN_ADDRESS,
     HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
@@ -22,9 +23,8 @@ use arkeon_ds_services::{
     PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
     PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
     PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device, TouchPanelArm7Device,
-    DsVramMemory, DsVramMemorySnapshot, VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE,
-    VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
-    run_host_os_init_lock_peer_pair,
+    VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES,
+    VRAMCNT_REGISTER_BASE, run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -1643,7 +1643,9 @@ impl GuestMemorySession {
         )?;
         if requested.overlaps(vram_cpu_range) {
             if !vram_cpu_range.contains(requested)
-                || !self.vram_memory.read_guest(guest_address.get(), destination)
+                || !self
+                    .vram_memory
+                    .read_guest(guest_address.get(), destination)
             {
                 return Err(GuestMemoryError::UnsupportedMmioAccess {
                     address: guest_address,
@@ -2238,10 +2240,7 @@ mod tests {
             .expect("escrever pela janela Main BG");
 
         let snapshot = session.vram_memory_snapshot();
-        assert_eq!(
-            &snapshot.physical_bytes()[..4],
-            &[0x11, 0x22, 0x33, 0x44]
-        );
+        assert_eq!(&snapshot.physical_bytes()[..4], &[0x11, 0x22, 0x33, 0x44]);
 
         session
             .write(
