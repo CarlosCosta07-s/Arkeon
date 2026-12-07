@@ -290,12 +290,7 @@ impl DsVramMemory {
     /// Esta API cobre texturas, paletas estendidas e a janela ARM7. Ela acessa
     /// o mesmo armazenamento físico de read_guest, portanto remapeamentos
     /// permanecem coerentes entre as diferentes vistas.
-    pub fn read_view(
-        &self,
-        view: DsVramView,
-        offset: usize,
-        output: &mut [u8],
-    ) -> bool {
+    pub fn read_view(&self, view: DsVramView, offset: usize, output: &mut [u8]) -> bool {
         if !view_range_is_valid(view, offset, output.len()) {
             return false;
         }
@@ -429,12 +424,7 @@ impl DsVramMemory {
                     physical,
                     size,
                 ),
-                3 => self.map_view(
-                    DsVramView::TextureData,
-                    0x20000 * offset,
-                    physical,
-                    size,
-                ),
+                3 => self.map_view(DsVramView::TextureData, 0x20000 * offset, physical, size),
                 _ => {}
             },
             2 | 3 => match mode {
@@ -445,12 +435,7 @@ impl DsVramMemory {
                     physical,
                     size,
                 ),
-                3 => self.map_view(
-                    DsVramView::TextureData,
-                    0x20000 * offset,
-                    physical,
-                    size,
-                ),
+                3 => self.map_view(DsVramView::TextureData, 0x20000 * offset, physical, size),
                 4 if bank == 2 => self.map_cpu(SUB_BG_BASE, physical, size),
                 4 if bank == 3 => self.map_cpu(SUB_OBJ_BASE, physical, size),
                 _ => {}
@@ -459,12 +444,7 @@ impl DsVramMemory {
                 1 => self.map_cpu(MAIN_BG_BASE, physical, size),
                 2 => self.map_cpu(MAIN_OBJ_BASE, physical, size),
                 3 => self.map_view(DsVramView::TexturePalette, 0, physical, size),
-                4 => self.map_view(
-                    DsVramView::MainBgExtendedPalette,
-                    0,
-                    physical,
-                    0x8000,
-                ),
+                4 => self.map_view(DsVramView::MainBgExtendedPalette, 0, physical, 0x8000),
                 _ => {}
             },
             5 | 6 => match mode {
@@ -482,33 +462,18 @@ impl DsVramMemory {
                     physical,
                     size,
                 ),
-                5 => self.map_view(
-                    DsVramView::MainObjExtendedPalette,
-                    0,
-                    physical,
-                    0x2000,
-                ),
+                5 => self.map_view(DsVramView::MainObjExtendedPalette, 0, physical, 0x2000),
                 _ => {}
             },
             7 => match mode {
                 1 => self.map_cpu(SUB_BG_BASE, physical, size),
-                2 => self.map_view(
-                    DsVramView::SubBgExtendedPalette,
-                    0,
-                    physical,
-                    size,
-                ),
+                2 => self.map_view(DsVramView::SubBgExtendedPalette, 0, physical, size),
                 _ => {}
             },
             8 => match mode {
                 1 => self.map_cpu(SUB_BG_BASE + 0x8000, physical, size),
                 2 => self.map_cpu(SUB_OBJ_BASE, physical, size),
-                3 => self.map_view(
-                    DsVramView::SubObjExtendedPalette,
-                    0,
-                    physical,
-                    0x2000,
-                ),
+                3 => self.map_view(DsVramView::SubObjExtendedPalette, 0, physical, 0x2000),
                 _ => {}
             },
             _ => {}
@@ -628,12 +593,7 @@ fn read_paged(
     }
 }
 
-fn write_pages(
-    pages: &[Option<usize>],
-    physical: &mut [u8],
-    offset: usize,
-    input: &[u8],
-) -> bool {
+fn write_pages(pages: &[Option<usize>], physical: &mut [u8], offset: usize, input: &[u8]) -> bool {
     write_paged(pages, physical, offset, input, VRAM_CPU_PAGE_SIZE)
 }
 
@@ -857,15 +817,8 @@ mod tests {
         let mut memory = DsVramMemory::new();
         // Bank B: enabled, texture mode, segment 1.
         assert!(memory.write_control_bytes(1, &[0x8B]));
-        assert!(memory.write_view(
-            DsVramView::TextureData,
-            0x20000,
-            &[0x31, 0x42, 0x53, 0x64],
-        ));
-        assert_eq!(
-            memory.bank_bytes(1).unwrap()[..4],
-            [0x31, 0x42, 0x53, 0x64]
-        );
+        assert!(memory.write_view(DsVramView::TextureData, 0x20000, &[0x31, 0x42, 0x53, 0x64],));
+        assert_eq!(memory.bank_bytes(1).unwrap()[..4], [0x31, 0x42, 0x53, 0x64]);
 
         let mut texture = [0; 4];
         assert!(memory.read_view(DsVramView::TextureData, 0x20000, &mut texture));
@@ -899,21 +852,9 @@ mod tests {
         assert!(memory.write_control_bytes(4, &[0x84]));
         assert!(memory.write_control_bytes(8, &[0x82])); // H: sub BG palette.
         assert!(memory.write_control_bytes(9, &[0x83])); // I: sub OBJ palette.
-        assert!(memory.write_view(
-            DsVramView::MainBgExtendedPalette,
-            0,
-            &[0xD8],
-        ));
-        assert!(memory.write_view(
-            DsVramView::SubBgExtendedPalette,
-            0,
-            &[0xE9],
-        ));
-        assert!(memory.write_view(
-            DsVramView::SubObjExtendedPalette,
-            0,
-            &[0xFA],
-        ));
+        assert!(memory.write_view(DsVramView::MainBgExtendedPalette, 0, &[0xD8],));
+        assert!(memory.write_view(DsVramView::SubBgExtendedPalette, 0, &[0xE9],));
+        assert!(memory.write_view(DsVramView::SubObjExtendedPalette, 0, &[0xFA],));
         assert_eq!(memory.bank_bytes(4).unwrap()[0], 0xD8);
         assert_eq!(memory.bank_bytes(7).unwrap()[0], 0xE9);
         assert_eq!(memory.bank_bytes(8).unwrap()[0], 0xFA);
@@ -923,11 +864,7 @@ mod tests {
         assert!(memory.write_control_bytes(5, &[0x84]));
         assert!(memory.write_control_bytes(6, &[0x8C]));
         assert!(memory.write_view(DsVramView::MainBgExtendedPalette, 0, &[0x1B]));
-        assert!(memory.write_view(
-            DsVramView::MainBgExtendedPalette,
-            0x4000,
-            &[0x2C],
-        ));
+        assert!(memory.write_view(DsVramView::MainBgExtendedPalette, 0x4000, &[0x2C],));
         assert_eq!(memory.bank_bytes(5).unwrap()[0], 0x1B);
         assert_eq!(memory.bank_bytes(6).unwrap()[0], 0x2C);
 
