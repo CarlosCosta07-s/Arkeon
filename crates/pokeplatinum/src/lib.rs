@@ -3500,7 +3500,12 @@ mod upstream_extra_save_table_tests {
         let entries = upstream_extra_save_table_entries().expect("três sizeFunc originais");
         let expected = [
             (0_u16, 32_u32, "HallOfFame_SaveSize", "HallOfFame_Init"),
-            (1, 35, "BattleHallWinRecords_SaveSize", "BattleHallWinRecords_Init"),
+            (
+                1,
+                35,
+                "BattleHallWinRecords_SaveSize",
+                "BattleHallWinRecords_Init",
+            ),
             (2, 36, "BattleRecording_SaveSize", "BattleRecording_Init"),
             (3, 38, "BattleRecording_SaveSize", "BattleRecording_Init"),
             (4, 40, "BattleRecording_SaveSize", "BattleRecording_Init"),

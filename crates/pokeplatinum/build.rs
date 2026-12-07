@@ -51,16 +51,44 @@ const SAVE_TABLE_SIZE_SOURCES: [(&str, &str); 38] = [
 
 /// Inicializadores originais de gSaveTable, na mesma ordem dos 38 IDs.
 const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
-    "SystemData_Clear", "Player_Init", "Party_Init", "Bag_Init",
-    "VarsFlags_Init", "Poketch_Init", "FieldOverworldState_Init", "Pokedex_Init",
-    "Daycare_Init", "PalPad_Init", "MiscSaveBlock_Init", "FieldOverworldSave_Init",
-    "Underground_Init", "RegulationBattles_Init", "ImageClips_Init", "Mailbox_Init",
-    "PoffinCase_Init", "RecordMixedRNG_Init", "Journal_Init10", "TrainerCaseSaveData_Init",
-    "GameRecords_Init", "SealCase_Init", "ChatotCry_Init", "BattleFrontier_Init",
-    "Ribbons_Init", "SpecialEncounter_Init", "GlobalTrade_Init", "TVBroadcast_Init",
-    "Rankings_Init", "WiFiList_Init", "WiFiHistory_Init", "MysteryGift_Init",
-    "PalParkTransfer_Init", "LinkContestRecords_Init", "UnlockedEasyChatWords_Init",
-    "Email_Init", "WiFiPlazaQuestion_Init", "PCBoxes_Init",
+    "SystemData_Clear",
+    "Player_Init",
+    "Party_Init",
+    "Bag_Init",
+    "VarsFlags_Init",
+    "Poketch_Init",
+    "FieldOverworldState_Init",
+    "Pokedex_Init",
+    "Daycare_Init",
+    "PalPad_Init",
+    "MiscSaveBlock_Init",
+    "FieldOverworldSave_Init",
+    "Underground_Init",
+    "RegulationBattles_Init",
+    "ImageClips_Init",
+    "Mailbox_Init",
+    "PoffinCase_Init",
+    "RecordMixedRNG_Init",
+    "Journal_Init10",
+    "TrainerCaseSaveData_Init",
+    "GameRecords_Init",
+    "SealCase_Init",
+    "ChatotCry_Init",
+    "BattleFrontier_Init",
+    "Ribbons_Init",
+    "SpecialEncounter_Init",
+    "GlobalTrade_Init",
+    "TVBroadcast_Init",
+    "Rankings_Init",
+    "WiFiList_Init",
+    "WiFiHistory_Init",
+    "MysteryGift_Init",
+    "PalParkTransfer_Init",
+    "LinkContestRecords_Init",
+    "UnlockedEasyChatWords_Init",
+    "Email_Init",
+    "WiFiPlazaQuestion_Init",
+    "PCBoxes_Init",
 ];
 
 /// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
@@ -1212,7 +1240,9 @@ fn parse_c_define_integer(source: &str, define_name: &str) -> Result<u32, String
     Err(format!("#define {define_name} ausente"))
 }
 
-fn parse_extra_save_table_rows(source: &str) -> Result<Vec<(String, String, String, String)>, String> {
+fn parse_extra_save_table_rows(
+    source: &str,
+) -> Result<Vec<(String, String, String, String)>, String> {
     const MARKER: &str = "const SaveTableEntry gExtraSaveTable[] =";
     let declaration = source
         .find(MARKER)
@@ -1324,10 +1354,8 @@ fn write_upstream_extra_save_table_size_probe(
     }
 
     let mut metadata = Vec::with_capacity(rows.len());
-    for (
-        index,
-        (data_id_name, sector_expression, size_function, init_function),
-    ) in rows.iter().enumerate()
+    for (index, (data_id_name, sector_expression, size_function, init_function)) in
+        rows.iter().enumerate()
     {
         let data_id = *entry_ids
             .get(data_id_name)
@@ -1350,7 +1378,13 @@ fn write_upstream_extra_save_table_size_probe(
         let sector = parse_extra_save_sector(sector_expression, save_page_max)?;
         let data_id = u16::try_from(data_id)
             .map_err(|_| format!("ID extra {data_id} não cabe no footer u16"))?;
-        metadata.push((data_id, sector, size_index, size_function.clone(), init_function.clone()));
+        metadata.push((
+            data_id,
+            sector,
+            size_index,
+            size_function.clone(),
+            init_function.clone(),
+        ));
     }
 
     let mut generated_c = String::from(
@@ -1508,10 +1542,7 @@ fn write_upstream_save_table_size_probe(
     let mut metadata = Vec::with_capacity(rows.len());
     for (
         index,
-        (
-            (data_id_name, block_name, size_function, init_function),
-            (expected_function, _),
-        ),
+        ((data_id_name, block_name, size_function, init_function), (expected_function, _)),
     ) in rows.iter().zip(SAVE_TABLE_SIZE_SOURCES).enumerate()
     {
         let data_id = *entry_ids
@@ -1536,7 +1567,12 @@ fn write_upstream_save_table_size_probe(
                 SAVE_TABLE_INIT_FUNCTIONS[index]
             ));
         }
-        metadata.push((data_id, block_id as u8, size_function.clone(), init_function.clone()));
+        metadata.push((
+            data_id,
+            block_id as u8,
+            size_function.clone(),
+            init_function.clone(),
+        ));
     }
 
     let mut generated_c = String::from(
