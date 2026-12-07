@@ -67,7 +67,15 @@ pub enum VramBank {
 impl VramBank {
     /// Todos os bancos na ordem dos registradores VRAMCNT.
     pub const ALL: [Self; 9] = [
-        Self::A, Self::B, Self::C, Self::D, Self::E, Self::F, Self::G, Self::H, Self::I,
+        Self::A,
+        Self::B,
+        Self::C,
+        Self::D,
+        Self::E,
+        Self::F,
+        Self::G,
+        Self::H,
+        Self::I,
     ];
 
     const fn index(self) -> usize {
@@ -271,10 +279,19 @@ impl Vram {
             memory: vec![0; VRAM_TOTAL_SIZE],
             controls: [0; 9],
             windows: [
-                WindowMap::new(VramWindow::MainBg.size(), VramWindow::MainBg.mirror_period()),
+                WindowMap::new(
+                    VramWindow::MainBg.size(),
+                    VramWindow::MainBg.mirror_period(),
+                ),
                 WindowMap::new(VramWindow::SubBg.size(), VramWindow::SubBg.mirror_period()),
-                WindowMap::new(VramWindow::MainObj.size(), VramWindow::MainObj.mirror_period()),
-                WindowMap::new(VramWindow::SubObj.size(), VramWindow::SubObj.mirror_period()),
+                WindowMap::new(
+                    VramWindow::MainObj.size(),
+                    VramWindow::MainObj.mirror_period(),
+                ),
+                WindowMap::new(
+                    VramWindow::SubObj.size(),
+                    VramWindow::SubObj.mirror_period(),
+                ),
                 WindowMap::new(VramWindow::Lcdc.size(), VramWindow::Lcdc.mirror_period()),
             ],
             slots: std::array::from_fn(|index| SlotMap::new(SLOT_SIZES[index])),
@@ -620,11 +637,15 @@ mod tests {
     fn exposes_physical_bank_sizes_and_register_offsets() {
         assert_eq!(
             VramBank::ALL.map(VramBank::size),
-            [0x20000, 0x20000, 0x20000, 0x20000, 0x10000, 0x4000, 0x4000, 0x8000, 0x4000]
+            [
+                0x20000, 0x20000, 0x20000, 0x20000, 0x10000, 0x4000, 0x4000, 0x8000, 0x4000
+            ]
         );
         assert_eq!(
             VramBank::ALL.map(VramBank::register_offset),
-            [0x240, 0x241, 0x242, 0x243, 0x244, 0x245, 0x246, 0x248, 0x249]
+            [
+                0x240, 0x241, 0x242, 0x243, 0x244, 0x245, 0x246, 0x248, 0x249
+            ]
         );
     }
 
@@ -637,7 +658,8 @@ mod tests {
         let mut bytes = [0; 4];
         vram.read_window(VramWindow::MainBg, 0, &mut bytes).unwrap();
         assert_eq!(bytes, [0xA5; 4]);
-        vram.read_window(VramWindow::MainBg, 0x80000, &mut bytes).unwrap();
+        vram.read_window(VramWindow::MainBg, 0x80000, &mut bytes)
+            .unwrap();
         assert_eq!(bytes, [0xA5; 4]);
     }
 
@@ -648,7 +670,8 @@ mod tests {
         vram.set_bank_control(VramBank::B, 0x91);
 
         let mut bytes = [0; 4];
-        vram.read_window(VramWindow::MainBg, 0x40000, &mut bytes).unwrap();
+        vram.read_window(VramWindow::MainBg, 0x40000, &mut bytes)
+            .unwrap();
         assert_eq!(bytes, [0xB6; 4]);
         vram.read_window(VramWindow::MainBg, 0, &mut bytes).unwrap();
         assert_eq!(bytes, [0; 4]);
@@ -663,7 +686,8 @@ mod tests {
         vram.set_bank_control(VramBank::F, 0x8B);
 
         let mut bytes = [0; 8];
-        vram.read_slot(VramSlot::Texture, 0x20000, &mut bytes).unwrap();
+        vram.read_slot(VramSlot::Texture, 0x20000, &mut bytes)
+            .unwrap();
         assert_eq!(bytes, [0x3A; 8]);
         vram.read_slot(VramSlot::TexturePalette, 0x4000, &mut bytes)
             .unwrap();
@@ -701,7 +725,8 @@ mod tests {
     fn disabled_banks_read_zero_and_unmapped_writes_are_ignored() {
         let mut vram = Vram::new();
         vram.bank_bytes_mut(VramBank::A).fill(0xAA);
-        vram.write_window(VramWindow::MainBg, 0, &[0x55; 8]).unwrap();
+        vram.write_window(VramWindow::MainBg, 0, &[0x55; 8])
+            .unwrap();
         let mut bytes = [0xFF; 8];
         vram.read_window(VramWindow::MainBg, 0, &mut bytes).unwrap();
         assert_eq!(bytes, [0; 8]);
@@ -711,7 +736,8 @@ mod tests {
     fn writes_through_cpu_windows_change_the_physical_bank() {
         let mut vram = Vram::new();
         vram.set_bank_control(VramBank::C, 0x81);
-        vram.write_window(VramWindow::MainBg, 0, &[1, 2, 3, 4]).unwrap();
+        vram.write_window(VramWindow::MainBg, 0, &[1, 2, 3, 4])
+            .unwrap();
         assert_eq!(&vram.bank_bytes(VramBank::C)[..4], &[1, 2, 3, 4]);
     }
 
@@ -740,6 +766,9 @@ mod tests {
                 length: 1,
             }
         );
-        assert!(vram.write_window(VramWindow::MainBg, usize::MAX, &[1]).is_err());
+        assert!(
+            vram.write_window(VramWindow::MainBg, usize::MAX, &[1])
+                .is_err()
+        );
     }
 }
