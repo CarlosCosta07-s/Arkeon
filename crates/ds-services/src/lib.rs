@@ -45,6 +45,9 @@ pub mod vblank;
 pub mod vram_control;
 pub mod vram_memory;
 
+pub use rng::{Lcrng, PlatinumRng, RngError, SplRandom};
+pub use vblank::{VBlankService, VBlankSnapshot};
+
 pub use exp_heap::{
     DEFAULT_EXP_HEAP_ALIGNMENT, DEFAULT_EXP_HEAP_GROUP_ID, ExpHeapAllocation, ExpHeapError,
     ExpHeapGroupId, ExpHeapId, ExpHeapManager, ExpHeapSide, ExpHeapStats,
