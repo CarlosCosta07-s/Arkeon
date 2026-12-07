@@ -897,8 +897,6 @@ mod tests {
             })
             .expect("página MiscSaveBlock persistida")
             .expect("ler extra espelhado");
-        let loaded = loaded.expect("extra espelhado íntegro");
-
         assert_eq!(loaded.report.result, SaveExtraLoadResult::Ok);
         assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Backup));
         assert_eq!(loaded.report.key_state.old_key, CURRENT_KEY);
