@@ -28,7 +28,8 @@ pub trait FrameCallbacks {
     fn commit_vblank(&mut self, frame_number: u64);
 
     /// Renderiza somente o estado que foi confirmado no VBlank.
-    fn render(&mut self, frame_number: u64) -> Result<(), Self::Error>;}
+    fn render(&mut self, frame_number: u64) -> Result<(), Self::Error>;
+}
 
 /// Resultado de um frame concluído pelo driver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -560,5 +561,4 @@ mod tests {
         assert_eq!(second.button_xy, 0x2C00, "injeção termina após um frame");
         assert_eq!(runtime.input_router_error_count(), 0);
     }
-
 }
