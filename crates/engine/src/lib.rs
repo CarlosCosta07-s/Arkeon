@@ -85,7 +85,7 @@ use arkeon_pokeplatinum::{
 
 use arkeon_ds_services::{
     HostRtcClock, IrqMask, IrqWaitError, IrqWaitQueue, PlatinumAudioService, PlatinumRng, RngError,
-    RtcError, VBlankService, VBlankSnapshot,
+    RtcError, VBlankService,
 };
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
