@@ -2,8 +2,10 @@
 
 ## Caminho vertical implementado
 
-O módulo `arkeon_renderer::background_builder` implementa caminhos verticais
-para BG texto, affine tiled, extended affine e bitmap:
+`arkeon_renderer::background_builder` implementa construtores de BG texto,
+affine tiled, extended affine e bitmap. O coordenador
+`arkeon_renderer::hardware_2d` chama esses construtores automaticamente a
+partir dos snapshots de display e VRAM para cada engine:
 
 1. recebe DISPCNT/BGxCNT e, para BG affine, PA/PB/PC/PD/BGxX/BGxY já lidos pelo runtime;
 2. decodifica engine, tipo, prioridade, bases, profundidade, tamanho e opções;
@@ -14,7 +16,9 @@ para BG texto, affine tiled, extended affine e bitmap:
 As funções principais são `render_text_background`,
 `render_affine_background`, `render_extended_affine_background` e
 `render_bitmap_background`. Elas não acessam diretamente registradores MMIO;
-a camada chamadora passa os valores atuais de cada registrador.
+o coordenador lê os descritores/registradores do snapshot e passa os valores
+para os construtores. Os fundos RGBA retornados entram na mesma pilha de
+prioridade do compositor.
 
 ## Paletas
 
@@ -35,15 +39,19 @@ Os testes sintéticos cobrem:
 
 ## O que ainda falta
 
-Os quatro caminhos cobrem os rasterizadores BG, mas não selecionam nem compõem
-automaticamente todas as camadas do engine. Próximas integrações:
+A seleção e composição das camadas BG texto/affine/extended/bitmap já foram
+ligadas ao coordenador de hardware. A mesma cena também integra OBJ normal e
+affine, OBJ window, janelas retangulares, mosaico, prioridade, efeitos de cor e
+o canvas dual-screen.
 
-- leitura automática de DISPCNT/BGxCNT/HOFS/VOFS pelo runtime DS;
-- BG affine tiled, BG extended affine e bitmap affine a partir de VRAM;
-- OBJ a partir de OAM, OBJ VRAM e OBJ palette RAM;
-- janelas, mosaico, efeitos e composição de prioridades sobre o estado do
-  hardware em cada engine;
-- renderização/captura 3D em BG0 e apresentação sincronizada das duas telas.
+Próximas integrações:
 
-A existência deste caminho vertical não significa que o renderer 2D completo
-esteja concluído.
+- conectar as chamadas reais GX/G2 do jogo aos registradores e backings guest;
+- implementar OBJ semitransparente, bitmap OBJ e OBJ extended palette;
+- implementar display capture e display modes VRAM/Main Memory;
+- conectar a camada 3D a BG0 após o pipeline GX;
+- executar a ponte `Hardware2dHostSession` no loop real de Platinum e validar
+  cenas reais em comparação com um oracle reproduzível.
+
+O caminho integrado ainda usa snapshots/fixures sintéticos para os testes; não
+declara boot jogável nem paridade pixel-a-pixel com hardware.
