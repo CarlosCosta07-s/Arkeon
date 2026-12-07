@@ -7,6 +7,7 @@ pub mod os_arena_abi_probe;
 pub mod os_lock_abi_probe;
 pub mod os_system_work_abi_probe;
 pub mod os_tick_abi_probe;
+pub mod platinum_irq_stack_abi_probe;
 pub mod platinum_heap_init_abi;
 pub mod pxi_abi_probe;
 pub mod sys_task_abi_probe;
