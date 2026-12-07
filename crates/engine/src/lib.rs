@@ -65,7 +65,7 @@ pub use platinum_bootstrap::{
 };
 pub use platinum_irq_stack::{
     PlatinumIrqStackError, PlatinumIrqStackStatus, initialize_platinum_irq_stack_checker,
-    platinum_irq_stack_status,
+    platinum_irq_stack_status, set_platinum_irq_stack_warning_offset,
 };
 pub use platinum_os_init::{
     PlatinumOsInitFoundationError, PlatinumOsInitFoundationReport,
