@@ -12,9 +12,11 @@ use std::path::{Path, PathBuf};
 use arkeon_pokeplatinum::save_data_file::load_save_image;
 use arkeon_pokeplatinum::{
     ReconstructedSaveData, SaveDataFileError, SaveDataLoadResult, SaveExtraLoadResult,
-    UpstreamExtraSaveLoadError, UpstreamSaveDataPageMapError, build_upstream_save_data_page_map,
-    load_upstream_extra_save_image, stage_full_save_recovery_image, stage_save_data_block_image,
-    stage_upstream_extra_save_image,
+    UpstreamExtraSaveLoadError, UpstreamSaveDataPageMapError, UpstreamSaveTableError,
+    build_upstream_save_data_page_map, load_upstream_extra_save_image,
+    load_upstream_extra_save_mirror_image, stage_full_save_recovery_image,
+    stage_save_data_block_image, stage_upstream_extra_save_image,
+    stage_upstream_extra_save_mirror_image, upstream_save_table_entries,
 };
 
 use crate::save_file_store::{SaveFileStore, SaveFileStoreError};
@@ -44,6 +46,12 @@ pub enum SaveDataFileSessionError {
         /// ID da entrada extra validada.
         extra_save_id: u16,
     },
+    /// Falha ao medir as entradas da SaveTable original.
+    SaveTableMetadata(UpstreamSaveTableError),
+    /// A página MiscSaveBlock não foi encontrada na SaveTable.
+    MissingMiscSavePage,
+    /// Não há contador global disponível no SaveData reconstruído.
+    MissingSaveCounter,
     /// O arquivo mudou desde que a sessão foi aberta.
     SourceSnapshotMismatch,
 }
@@ -70,6 +78,13 @@ impl Display for SaveDataFileSessionError {
                 formatter,
                 "entrada extra {extra_save_id} não corresponde ao payload preparado"
             ),
+            Self::SaveTableMetadata(error) => Display::fmt(error, formatter),
+            Self::MissingMiscSavePage => {
+                formatter.write_str("página MiscSaveBlock não encontrada na SaveTable")
+            }
+            Self::MissingSaveCounter => {
+                formatter.write_str("contador global de SaveData indisponível")
+            }
             Self::SourceSnapshotMismatch => {
                 formatter.write_str("o arquivo de save mudou desde a abertura da sessão")
             }
@@ -84,10 +99,13 @@ impl Error for SaveDataFileSessionError {
             Self::PageMap(error) => Some(error),
             Self::SaveData(error) => Some(error),
             Self::ExtraSave(error) => Some(error),
+            Self::SaveTableMetadata(error) => Some(error),
             Self::MissingSaveFile
             | Self::CandidateNotHealthy(_)
             | Self::ExtraSaveNotHealthy(_)
             | Self::ExtraSaveCandidateMismatch { .. }
+            | Self::MissingMiscSavePage
+            | Self::MissingSaveCounter
             | Self::SourceSnapshotMismatch => None,
         }
     }
@@ -286,6 +304,116 @@ impl SaveDataFileSession {
         self.persist_validated_image(staged.image)
     }
 
+    /// Persiste uma entrada espelhada (IDs 1..=5) junto com suas chaves no MiscSaveBlock.
+    ///
+    /// O protocolo SaveDataExtra_SaveMirror atualiza somente a cópia inativa e
+    /// alterna currKey/oldKey/keyFlag. A página MiscSaveBlock é preparada na
+    /// memória e gravada no bloco Normal/Boxes que a contém. O candidato é
+    /// relido pelo leitor original antes da substituição atômica do arquivo.
+    pub fn persist_mirrored_extra_save(
+        &mut self,
+        extra_save_id: u16,
+        payload: &[u8],
+    ) -> Result<(), SaveDataFileSessionError> {
+        let current_image = self
+            .store
+            .read(DEFAULT_MAX_SAVE_FILE_BYTES)
+            .map_err(SaveDataFileSessionError::Storage)?
+            .ok_or(SaveDataFileSessionError::MissingSaveFile)?;
+        if current_image != self.raw_image {
+            return Err(SaveDataFileSessionError::SourceSnapshotMismatch);
+        }
+        if self.save_data.report.result != SaveDataLoadResult::Ok {
+            return Err(SaveDataFileSessionError::CandidateNotHealthy(
+                self.save_data.report.result,
+            ));
+        }
+        let current_save_counter = self
+            .save_data
+            .report
+            .global_counter
+            .ok_or(SaveDataFileSessionError::MissingSaveCounter)?;
+
+        let map = build_upstream_save_data_page_map()
+            .map_err(SaveDataFileSessionError::PageMap)?;
+        let save_table = upstream_save_table_entries()
+            .map_err(SaveDataFileSessionError::SaveTableMetadata)?;
+        let misc_entry = save_table
+            .iter()
+            .find(|entry| entry.size_function == "MiscSaveBlock_SaveSize")
+            .ok_or(SaveDataFileSessionError::MissingMiscSavePage)?;
+        let misc_page = map
+            .pages
+            .iter()
+            .find(|page| page.page_id == misc_entry.data_id)
+            .copied()
+            .ok_or(SaveDataFileSessionError::MissingMiscSavePage)?;
+
+        let mut reconstructed = self.save_data.clone();
+        let (staged_extra, expected_payload) = reconstructed
+            .with_page_mut(misc_page.page_id, |misc_save_page| {
+                let current = load_upstream_extra_save_mirror_image(
+                    &self.raw_image,
+                    extra_save_id,
+                    misc_save_page,
+                )
+                .map_err(SaveDataFileSessionError::ExtraSave)?;
+                if current.report.result != SaveExtraLoadResult::Ok
+                    || current.payload.is_none()
+                {
+                    return Err(SaveDataFileSessionError::ExtraSaveNotHealthy(
+                        current.report.result,
+                    ));
+                }
+
+                let staged = stage_upstream_extra_save_mirror_image(
+                    &self.raw_image,
+                    extra_save_id,
+                    payload,
+                    current_save_counter,
+                    misc_save_page,
+                )
+                .map_err(SaveDataFileSessionError::ExtraSave)?;
+                let mut expected_payload = payload.to_vec();
+                expected_payload[..4].copy_from_slice(&staged.new_key.to_le_bytes());
+                Ok((staged, expected_payload))
+            })
+            .ok_or(SaveDataFileSessionError::MissingMiscSavePage)??;
+
+        let staged_normal_block = stage_save_data_block_image(
+            &staged_extra.image,
+            &map,
+            &reconstructed,
+            misc_page.block_id,
+        )
+        .map_err(SaveDataFileSessionError::SaveData)?;
+
+        let mut candidate_data = load_save_image(&staged_normal_block.image, &map)
+            .map_err(SaveDataFileSessionError::SaveData)?;
+        let candidate_extra = candidate_data
+            .with_page_mut(misc_page.page_id, |misc_save_page| {
+                load_upstream_extra_save_mirror_image(
+                    &staged_normal_block.image,
+                    extra_save_id,
+                    misc_save_page,
+                )
+            })
+            .ok_or(SaveDataFileSessionError::MissingMiscSavePage)?
+            .map_err(SaveDataFileSessionError::ExtraSave)?;
+
+        if candidate_extra.report.result != SaveExtraLoadResult::Ok
+            || candidate_extra.payload.as_deref() != Some(expected_payload.as_slice())
+            || candidate_extra.report.selected_copy != Some(staged_extra.target_copy)
+            || candidate_extra.report.key_state != staged_extra.key_state
+        {
+            return Err(SaveDataFileSessionError::ExtraSaveCandidateMismatch {
+                extra_save_id,
+            });
+        }
+
+        self.persist_validated_image(staged_normal_block.image)
+    }
+
     /// Valida e persiste uma imagem completa preparada por uma camada de staging.
     ///
     /// A imagem é decodificada novamente e só é gravada quando os blocos
@@ -322,10 +450,14 @@ fn decode_save_image(raw_image: &[u8]) -> Result<ReconstructedSaveData, SaveData
 #[cfg(test)]
 mod tests {
     use super::{SaveDataFileSession, SaveDataFileSessionError};
+    use arkeon_pokeplatinum::save_data_file::{
+        load_save_image, stage_save_data_block_image,
+    };
     use arkeon_pokeplatinum::{
-        PlayerSaveView, SaveCheckFooter, SaveDataLoadResult, SaveExtraLoadResult,
-        build_upstream_save_data_page_map, crc16_ccitt, load_upstream_extra_save_image,
-        save_data_layout, upstream_extra_save_table_entries,
+        ExtraSaveMirrorKeyState, MiscSaveExtraKeyView, PlayerSaveView, SaveCheckFooter,
+        SaveCopyId, SaveDataLoadResult, SaveExtraLoadResult, build_upstream_save_data_page_map,
+        crc16_ccitt, load_upstream_extra_save_image, load_upstream_extra_save_mirror_image,
+        save_data_layout, upstream_extra_save_table_entries, upstream_save_table_entries,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -459,6 +591,76 @@ mod tests {
         }
 
         image
+    }
+
+    fn install_mirrored_extra_save(
+        image: &mut Vec<u8>,
+        extra_save_id: u16,
+        current_key: u32,
+        old_key: u32,
+        key_flag: u8,
+        save_counter: u32,
+    ) {
+        let entry = upstream_extra_save_table_entries()
+            .expect("medir gExtraSaveTable original")
+            .into_iter()
+            .find(|entry| entry.data_id == extra_save_id)
+            .expect("entrada espelhada original");
+        assert!(entry.raw_size >= 4);
+
+        for (region_start, key) in [
+            (save_data_layout().constants.primary_sector_start, current_key),
+            (save_data_layout().constants.backup_sector_start, old_key),
+        ] {
+            let mut payload = vec![0x3C; entry.raw_size as usize];
+            payload[..4].copy_from_slice(&key.to_le_bytes());
+            let sealed = SaveCheckFooter::seal(&payload, save_counter, extra_save_id)
+                .expect("selar cópia espelhada");
+            let sector = region_start + entry.sector_offset as usize;
+            let start = sector * save_data_layout().constants.sector_size;
+            let end = start + sealed.len();
+            if image.len() < end {
+                image.resize(end, 0);
+            }
+            image[start..end].copy_from_slice(&sealed);
+        }
+
+        let save_table = upstream_save_table_entries().expect("medir SaveTable original");
+        let misc_entry = save_table
+            .iter()
+            .find(|entry| entry.size_function == "MiscSaveBlock_SaveSize")
+            .expect("entrada MiscSaveBlock");
+        let map = build_upstream_save_data_page_map().expect("mapa SaveTable");
+        let misc_page = map
+            .pages
+            .iter()
+            .find(|page| page.page_id == misc_entry.data_id)
+            .copied()
+            .expect("página MiscSaveBlock");
+        let mut reconstructed = load_save_image(image, &map).expect("ler save principal");
+        reconstructed
+            .with_page_mut(misc_page.page_id, |page| {
+                MiscSaveExtraKeyView::new(page)
+                    .expect("view de chaves MiscSaveBlock")
+                    .set(
+                        extra_save_id,
+                        ExtraSaveMirrorKeyState {
+                            current_key,
+                            old_key,
+                            key_flag,
+                        },
+                    )
+                    .expect("configurar chaves iniciais");
+            })
+            .expect("página MiscSaveBlock presente");
+        let staged = stage_save_data_block_image(
+            image,
+            &map,
+            &reconstructed,
+            misc_page.block_id,
+        )
+        .expect("persistir fixture de MiscSaveBlock");
+        *image = staged.image;
     }
 
     fn install_hall_of_fame_extra_save(image: &mut Vec<u8>, payload: &[u8], save_counter: u32) {
@@ -647,6 +849,73 @@ mod tests {
             fs::read(&path).expect("arquivo atualizado"),
             session.raw_image()
         );
+    }
+
+    #[test]
+    fn persists_mirrored_extra_save_and_misc_keys_in_one_transaction() {
+        const EXTRA_SAVE_ID: u16 = 1;
+        const CURRENT_KEY: u32 = 0x1122_3344;
+        const OLD_KEY: u32 = 0x5566_7788;
+        const INITIAL_COUNTER: u32 = 12;
+
+        let entry = upstream_extra_save_table_entries()
+            .expect("medir gExtraSaveTable original")
+            .into_iter()
+            .find(|entry| entry.data_id == EXTRA_SAVE_ID)
+            .expect("entrada espelhada");
+        assert!(entry.raw_size >= 4);
+        let mut replacement_payload = vec![0xD3; entry.raw_size as usize];
+        replacement_payload[..4].fill(0);
+
+        let directory = TestDirectory::new();
+        let path = directory.file();
+        let mut image = synthetic_save_image(777);
+        install_mirrored_extra_save(
+            &mut image,
+            EXTRA_SAVE_ID,
+            CURRENT_KEY,
+            OLD_KEY,
+            0,
+            INITIAL_COUNTER,
+        );
+        fs::write(&path, &image).expect("gravar imagem sintética completa");
+
+        let mut session = SaveDataFileSession::open(&path).expect("abrir sessão SaveData");
+        session
+            .persist_mirrored_extra_save(EXTRA_SAVE_ID, &replacement_payload)
+            .expect("persistir extra espelhado e MiscSaveBlock");
+
+        let misc_entry = upstream_save_table_entries()
+            .expect("medir SaveTable original")
+            .into_iter()
+            .find(|entry| entry.size_function == "MiscSaveBlock_SaveSize")
+            .expect("entrada MiscSaveBlock");
+        let mut reconstructed = session.save_data().clone();
+        let loaded = reconstructed
+            .with_page_mut(misc_entry.data_id, |page| {
+                load_upstream_extra_save_mirror_image(session.raw_image(), EXTRA_SAVE_ID, page)
+            })
+            .expect("página MiscSaveBlock persistida")
+            .expect("ler extra espelhado");
+        let loaded = loaded.expect("extra espelhado íntegro");
+
+        assert_eq!(loaded.report.result, SaveExtraLoadResult::Ok);
+        assert_eq!(loaded.report.selected_copy, Some(SaveCopyId::Backup));
+        assert_eq!(loaded.report.key_state.old_key, CURRENT_KEY);
+        assert_eq!(loaded.report.key_state.key_flag, 1);
+        assert_ne!(loaded.report.key_state.current_key, CURRENT_KEY);
+        let saved_payload = loaded.payload.expect("payload espelhado");
+        assert_eq!(
+            &saved_payload[4..],
+            &replacement_payload[4..],
+            "o staging só deve substituir os quatro bytes da chave"
+        );
+        assert_eq!(
+            u32::from_le_bytes(saved_payload[..4].try_into().expect("chave de quatro bytes")),
+            loaded.report.key_state.current_key
+        );
+        assert_eq!(coins_from_session(&session), 777);
+        assert_same_file(&path, session.raw_image());
     }
 
     #[test]
