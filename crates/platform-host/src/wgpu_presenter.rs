@@ -583,9 +583,9 @@ pub fn aspect_fit_scale(
     let canvas_aspect = canvas_width as f32 / canvas_height as f32;
     let surface_aspect = surface_width as f32 / surface_height as f32;
     Some(if canvas_aspect > surface_aspect {
-        [surface_aspect / canvas_aspect, 1.0]
+        [1.0, surface_aspect / canvas_aspect]
     } else {
-        [1.0, canvas_aspect / surface_aspect]
+        [canvas_aspect / surface_aspect, 1.0]
     })
 }
 
@@ -652,8 +652,8 @@ mod tests {
     #[test]
     fn aspect_fit_preserves_canvas_ratio_and_centres_by_ndc_scale() {
         assert_eq!(aspect_fit_scale(256, 384, 512, 768), Some([1.0, 1.0]));
-        assert_eq!(aspect_fit_scale(256, 384, 1920, 1080), Some([0.5625, 1.0]));
-        assert_eq!(aspect_fit_scale(256, 384, 1080, 1920), Some([1.0, 0.5625]));
+        assert_eq!(aspect_fit_scale(256, 384, 1920, 1080), Some([0.375, 1.0]));
+        assert_eq!(aspect_fit_scale(256, 384, 1080, 1920), Some([1.0, 0.84375]));
         assert_eq!(aspect_fit_scale(0, 384, 512, 768), None);
         assert_eq!(aspect_fit_scale(256, 384, 0, 768), None);
     }
