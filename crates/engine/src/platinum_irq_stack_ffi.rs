@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::guest_memory::GuestMemorySession;
 use crate::platinum_irq_stack::{
-    PlatinumIrqStackStatus, initialize_platinum_irq_stack_checker,
-    platinum_irq_stack_status, set_platinum_irq_stack_warning_offset,
+    PlatinumIrqStackStatus, initialize_platinum_irq_stack_checker, platinum_irq_stack_status,
+    set_platinum_irq_stack_warning_offset,
 };
 
 const OS_STACK_NO_ERROR: c_int = 0;
@@ -79,12 +79,9 @@ impl Drop for PlatinumIrqStackApiBindingGuard<'_> {
     }
 }
 
-fn with_active_session_mut<R>(
-    operation: impl FnOnce(&mut GuestMemorySession) -> R,
-) -> Option<R> {
-    let mut pointer = ACTIVE_SESSIONS.with(|sessions| {
-        sessions.borrow().last().map(|(_, pointer)| *pointer)
-    })?;
+fn with_active_session_mut<R>(operation: impl FnOnce(&mut GuestMemorySession) -> R) -> Option<R> {
+    let mut pointer =
+        ACTIVE_SESSIONS.with(|sessions| sessions.borrow().last().map(|(_, pointer)| *pointer))?;
 
     // SAFETY: bind_platinum_irq_stack_api obtains this pointer from an exclusive
     // borrow of GuestMemorySession. Its guard carries that borrow's lifetime,
@@ -116,9 +113,8 @@ pub extern "C" fn os_set_irq_stack_checker() {
 /// NitroSDK OS_SetIrqStackWarningOffset: instala o marcador intermediário da pilha IRQ.
 #[unsafe(export_name = "OS_SetIrqStackWarningOffset")]
 pub extern "C" fn os_set_irq_stack_warning_offset(offset: u32) {
-    let result = with_active_session_mut(|session| {
-        set_platinum_irq_stack_warning_offset(session, offset)
-    });
+    let result =
+        with_active_session_mut(|session| set_platinum_irq_stack_warning_offset(session, offset));
     if !matches!(result, Some(Ok(()))) {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
     }
