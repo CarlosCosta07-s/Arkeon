@@ -3,14 +3,14 @@
 //! O módulo C compilado por este crate é uma fixture sintética original.
 //! Ele não contém nem substitui código de Pokémon Platinum.
 
+#[cfg(test)]
+mod ds_address_abi_probe;
 pub mod os_arena_abi_probe;
 pub mod os_lock_abi_probe;
 pub mod os_system_work_abi_probe;
 pub mod os_tick_abi_probe;
 pub mod platinum_heap_init_abi;
 pub mod platinum_irq_stack_abi_probe;
-#[cfg(test)]
-mod ds_address_abi_probe;
 pub mod pxi_abi_probe;
 pub mod sys_task_abi_probe;
 pub mod timer3_abi_probe;

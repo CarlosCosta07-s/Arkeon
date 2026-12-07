@@ -23,11 +23,7 @@ mod tests {
     fn c_abi_translates_a_guest_address_and_writes_the_same_session_backing() {
         let mut session = GuestMemorySession::new(4096, 4096);
         session
-            .allocate_region(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(0x0200_8000),
-                64,
-            )
+            .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_8000), 64)
             .expect("mapear RAM guest");
 
         {
@@ -36,10 +32,7 @@ mod tests {
         }
 
         assert_eq!(
-            session.read_u32_le(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(0x0200_8008),
-            ),
+            session.read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_8008),),
             Ok(0xC0DE_2026)
         );
     }
@@ -48,11 +41,7 @@ mod tests {
     fn c_abi_receives_null_for_unmapped_or_hardware_addresses() {
         let mut session = GuestMemorySession::new(4096, 4096);
         session
-            .allocate_region(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(0x0200_8000),
-                64,
-            )
+            .allocate_region(GuestMemoryDomain::Arm9, GuestAddress::new(0x0200_8000), 64)
             .expect("mapear RAM guest");
 
         let _binding = session.bind_ds_address_c_api(GuestMemoryDomain::Arm9);
