@@ -410,9 +410,7 @@ mod tests {
     #[test]
     fn automatic_touch_sampling_runs_once_per_frame_and_notifies_arm9() {
         use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
-        use crate::os_irq_ffi::{
-            IRQ_CONTROL_TEST_LOCK, OS_IE_FIFO_RECV, clear_host_irq_requests,
-        };
+        use crate::os_irq_ffi::{IRQ_CONTROL_TEST_LOCK, OS_IE_FIFO_RECV, clear_host_irq_requests};
         use arkeon_ds_services::{
             DsInputState, DsTouchPoint, PxiDispatchOutcome, TOUCH_PANEL_PACKET_FIRST,
             TOUCH_PANEL_PACKET_LAST, TOUCH_PANEL_PXI_FIFO_TAG,
@@ -470,8 +468,7 @@ mod tests {
                 let snapshot = self.session.input_snapshot();
                 assert_eq!(snapshot.frame_number, frame_number);
                 assert_ne!(
-                    snapshot.touch_sample,
-                    0,
+                    snapshot.touch_sample, 0,
                     "a amostra automática precisa estar publicada antes da lógica"
                 );
                 Ok(())
@@ -491,12 +488,12 @@ mod tests {
             .dispatch_pending(GuestMemoryDomain::Arm9)
             .expect("drenar notificações do primeiro frame");
         assert_eq!(first.len(), 2);
-        assert!(
-            first.iter().all(|outcome| matches!(
-                outcome,
-                PxiDispatchOutcome::CallbackInvoked { tag: TOUCH_PANEL_PXI_FIFO_TAG }
-            ))
-        );
+        assert!(first.iter().all(|outcome| matches!(
+            outcome,
+            PxiDispatchOutcome::CallbackInvoked {
+                tag: TOUCH_PANEL_PXI_FIFO_TAG
+            }
+        )));
         assert_eq!(TOUCH_AUTO_NOTIFICATION_COUNT.load(Ordering::Relaxed), 2);
 
         // A publicação repetida do mesmo frame não pode gerar amostras extras.
@@ -519,5 +516,4 @@ mod tests {
 
         clear_host_irq_requests(pxi_irqs);
     }
-
 }
