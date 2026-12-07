@@ -95,3 +95,7 @@ A apresentação nativa será separada da lógica do jogo. O runtime controla a 
 - **Renderer:** testes de transformação e capturas com dados sintéticos.
 - **Plataformas:** builds e smoke tests separados para Windows, Linux e Android.
 - **Integração do jogo:** cada grupo de unidades só recebe status concluído com dependências atendidas e teste reproduzível.
+
+## Paridade funcional com Eidos
+
+A referência de comportamento e de cobertura funcional é mantida em [EIDOS_PARITY_MATRIX.md](EIDOS_PARITY_MATRIX.md). A matriz usa o HEAD mais recente consultado do Eidos, separa recursos compatíveis de funções específicas de Black/White e define critérios de validação antes de declarar paridade. Ela não altera a regra de implementação original do Arkeon nem substitui a prioridade do primeiro boot nativo de Pokémon Platinum.
