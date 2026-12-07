@@ -68,7 +68,10 @@ impl Display for PlatinumOsInitFoundationError {
             }
             Self::IrqStackChecker(error) => Display::fmt(error, formatter),
             Self::IrqStackStatusNotClear(status) => {
-                write!(formatter, "checker IRQ iniciou com estado inesperado: {status:?}")
+                write!(
+                    formatter,
+                    "checker IRQ iniciou com estado inesperado: {status:?}"
+                )
             }
             Self::LockPair(error) => Display::fmt(error, formatter),
         }

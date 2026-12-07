@@ -103,11 +103,7 @@ pub fn initialize_platinum_irq_stack_checker(
         top_address,
         PLATINUM_IRQ_STACK_TOP_MAGIC,
     ) {
-        return match session.write_u32_le(
-            GuestMemoryDomain::Arm9,
-            bottom_address,
-            previous_bottom,
-        ) {
+        return match session.write_u32_le(GuestMemoryDomain::Arm9, bottom_address, previous_bottom) {
             Ok(()) => Err(PlatinumIrqStackError::GuestMemory(write_error)),
             Err(rollback_error) => Err(PlatinumIrqStackError::RollbackFailed {
                 write_error,
@@ -152,8 +148,8 @@ pub fn platinum_irq_stack_status(
 #[cfg(test)]
 mod tests {
     use super::{
-        PLATINUM_IRQ_STACK_BOTTOM_MAGIC, PLATINUM_IRQ_STACK_TOP_MAGIC,
-        PlatinumIrqStackStatus, initialize_platinum_irq_stack_checker, platinum_irq_stack_status,
+        PLATINUM_IRQ_STACK_BOTTOM_MAGIC, PLATINUM_IRQ_STACK_TOP_MAGIC, PlatinumIrqStackStatus,
+        initialize_platinum_irq_stack_checker, platinum_irq_stack_status,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
@@ -185,9 +181,7 @@ mod tests {
         assert_eq!(
             session.read_u32_le(
                 GuestMemoryDomain::Arm9,
-                GuestAddress::new(
-                    arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_END - 4
-                )
+                GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_IRQ_STACK_END - 4)
             ),
             Ok(PLATINUM_IRQ_STACK_BOTTOM_MAGIC)
         );
