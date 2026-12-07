@@ -103,7 +103,9 @@ pub fn initialize_platinum_irq_stack_checker(
         top_address,
         PLATINUM_IRQ_STACK_TOP_MAGIC,
     ) {
-        return match session.write_u32_le(GuestMemoryDomain::Arm9, bottom_address, previous_bottom) {
+        let rollback =
+            session.write_u32_le(GuestMemoryDomain::Arm9, bottom_address, previous_bottom);
+        return match rollback {
             Ok(()) => Err(PlatinumIrqStackError::GuestMemory(write_error)),
             Err(rollback_error) => Err(PlatinumIrqStackError::RollbackFailed {
                 write_error,
