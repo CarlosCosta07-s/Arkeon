@@ -16,25 +16,24 @@ use windows_sys::Win32::System::Threading::{
 
 use crate::idle_frame_pump::FrameWaiter;
 
+fn relative_due_time(duration: Duration) -> Option<i64> {
+    if duration.is_zero() {
+        return None;
+    }
+    let ticks = duration.as_nanos().saturating_add(99) / 100;
+    let ticks = i64::try_from(ticks).ok()?;
+    (ticks != 0).then_some(-ticks)
+}
+
 /// Aguarda deadlines curtos usando temporizadores de alta resolução do Windows.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct WindowsHighResolutionFrameWaiter;
 
 impl FrameWaiter for WindowsHighResolutionFrameWaiter {
     fn wait_for(&self, duration: Duration) {
-        if duration.is_zero() {
-            return;
-        }
-
-        let due_ticks = duration.as_nanos().saturating_add(99) / 100;
-        let Ok(due_ticks) = i64::try_from(due_ticks) else {
-            thread::sleep(duration);
+        let Some(due_time) = relative_due_time(duration) else {
             return;
         };
-        if due_ticks == 0 {
-            return;
-        }
-        let due_time = -due_ticks;
 
         // Windows 10 1803+ aceita o sinalizador de timer de alta resolução.
         // A segunda tentativa mantém compatibilidade com versões anteriores.
@@ -75,3 +74,23 @@ impl FrameWaiter for WindowsHighResolutionFrameWaiter {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::relative_due_time;
+    use std::time::Duration;
+
+    #[test]
+    fn rounds_relative_due_time_up_to_100_nanosecond_units() {
+        assert_eq!(relative_due_time(Duration::from_nanos(1)), Some(-1));
+        assert_eq!(relative_due_time(Duration::from_nanos(100)), Some(-1));
+        assert_eq!(relative_due_time(Duration::from_nanos(101)), Some(-2));
+        assert_eq!(relative_due_time(Duration::from_millis(1)), Some(-10_000));
+    }
+
+    #[test]
+    fn zero_or_unrepresentable_duration_does_not_create_a_timer_deadline() {
+        assert_eq!(relative_due_time(Duration::ZERO), None);
+        assert_eq!(relative_due_time(Duration::MAX), None);
+    }
+}
