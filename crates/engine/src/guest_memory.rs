@@ -3187,7 +3187,9 @@ mod tests {
                 &mut touch,
             )
             .unwrap();
-        assert_eq!(u32::from_le_bytes(touch), 0x0132_9287);
+        // A publicação do frame atualiza KEYINPUT e XY; o ADC do stylus só
+        // altera HW_TOUCHPANEL_BUF após um comando de amostragem do Touch Panel.
+        assert_eq!(u32::from_le_bytes(touch), 0);
 
         let untouched_session = GuestMemorySession::new(16 * 1024, 16 * 1024);
         assert_eq!(untouched_session.input_snapshot().keyinput, 0x03FF);
