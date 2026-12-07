@@ -1300,4 +1300,50 @@ mod tests {
         };
         assert_eq!(adsr_overrides, SseqAdsrOverrides::default());
     }
+
+    #[test]
+    fn emits_pitch_bend_changes_and_carries_range_into_following_notes() {
+        let timeline = run(&[
+            0xC4, 0x40, // Pitch bend +64; default range is two semitones
+            0x3C, 0x64, 0x03, // C4 keeps the current bend
+            0xC5, 0x04, // Expand bend range to four semitones
+            0xC4, 0xC0, // Pitch bend -64
+            0x40, 0x64, 0x02, // E4 uses the updated bend and range
+            0xFF,
+        ])
+        .expect("sequência com pitch bend");
+
+        let pitch_changes: Vec<(u64, u8, i32)> = timeline
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                SseqTimelineEvent::PitchChange {
+                    tick,
+                    track,
+                    bend_offset_64,
+                } => Some((*tick, *track, *bend_offset_64)),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(pitch_changes, [(0, 0, 64), (3, 0, -128)]);
+
+        let notes: Vec<(u64, u8, i16, i16)> = timeline
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                SseqTimelineEvent::Note {
+                    tick,
+                    key,
+                    pitch_bend,
+                    bend_range,
+                    ..
+                } => Some((*tick, *key, *pitch_bend, *bend_range)),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(notes, [(0, 0x3C, 64, 2), (3, 0x40, -64, 4)]);
+    }
+
 }
