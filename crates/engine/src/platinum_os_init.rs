@@ -36,6 +36,8 @@ pub enum PlatinumOsInitFoundationError {
     PxiIrqHandlerNotInstalled,
     /// Os marcadores da pilha IRQ não puderam ser instalados ou consultados.
     IrqStackChecker(PlatinumIrqStackError),
+    /// O getter C do NitroSDK retornou um código fora do contrato host/guest.
+    IrqStackApiFailure(i32),
     /// Os marcadores acabaram de ser instalados, mas o estado inicial não está limpo.
     IrqStackStatusNotClear(PlatinumIrqStackStatus),
     /// O handshake compartilhado entre ARM9 e o peer host ARM7 falhou.
@@ -67,6 +69,9 @@ impl Display for PlatinumOsInitFoundationError {
                 formatter.write_str("handler IRQ18 de PXI não permaneceu registrado")
             }
             Self::IrqStackChecker(error) => Display::fmt(error, formatter),
+            Self::IrqStackApiFailure(status) => {
+                write!(formatter, "serviço C do checker IRQ retornou status inválido: {status}")
+            }
             Self::IrqStackStatusNotClear(status) => {
                 write!(
                     formatter,
@@ -89,6 +94,7 @@ impl Error for PlatinumOsInitFoundationError {
             | Self::PxiInitializationRejected
             | Self::PxiHandshakeIncomplete
             | Self::PxiIrqHandlerNotInstalled
+            | Self::IrqStackApiFailure(_)
             | Self::IrqStackStatusNotClear(_) => None,
         }
     }
@@ -178,12 +184,19 @@ pub fn initialize_platinum_os_init_foundation(
         return Err(PlatinumOsInitFoundationError::PxiIrqHandlerNotInstalled);
     }
 
-    // Equivale a OS_SetIrqStackChecker no SDK ARM9: grava os dois sentinelas
-    // nas extremidades da pilha IRQ já mapeada no DTCM da sessão.
-    initialize_platinum_irq_stack_checker(session)
-        .map_err(PlatinumOsInitFoundationError::IrqStackChecker)?;
-    let irq_stack_status = platinum_irq_stack_status(session)
-        .map_err(PlatinumOsInitFoundationError::IrqStackChecker)?;
+    // Chama os mesmos símbolos C que o código Platinum/NitroSDK conhece.
+    // O binding limita o acesso à sessão DTCM durante esta chamada síncrona.
+    let irq_stack_status_code = session.with_platinum_irq_stack_c_api(|| {
+        crate::platinum_irq_stack_ffi::os_set_irq_stack_checker();
+        crate::platinum_irq_stack_ffi::os_get_irq_stack_status()
+    });
+    let irq_stack_status = match irq_stack_status_code {
+        0 => PlatinumIrqStackStatus::NoError,
+        1 => PlatinumIrqStackStatus::Overflow,
+        2 => PlatinumIrqStackStatus::AboutToOverflow,
+        3 => PlatinumIrqStackStatus::Underflow,
+        status => return Err(PlatinumOsInitFoundationError::IrqStackApiFailure(status)),
+    };
     if irq_stack_status != PlatinumIrqStackStatus::NoError {
         return Err(PlatinumOsInitFoundationError::IrqStackStatusNotClear(
             irq_stack_status,
