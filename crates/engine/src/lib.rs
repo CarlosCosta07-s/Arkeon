@@ -38,6 +38,7 @@ pub mod os_tick;
 pub mod os_tick_ffi;
 pub mod overlay_dispatch;
 pub mod overlay_runtime;
+pub mod platform_events;
 pub mod platform_input;
 pub mod platinum_audio_runtime;
 pub mod platinum_audio_scene;
