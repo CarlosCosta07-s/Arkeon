@@ -1440,7 +1440,7 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         "VarsFlags_Init" | "RegulationBattles_Init" => 2,
         "Party_Init" | "PalPad_Init" | "Journal_Init10" | "ChatotCry_Init" | "GlobalTrade_Init" => {
             4
-        },
+        }
         _ => 1,
     }
 }
