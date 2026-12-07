@@ -42,3 +42,7 @@ Os backings próprios agora são reservados com endereço base estável e alinha
 O ponteiro permanece estável quando outras regiões são inseridas ou o vetor de descritores do mapa é reordenado, pois o armazenamento de bytes fica numa alocação separada. A remoção, substituição ou destruição da região invalida o ponteiro. Backings emprestados continuam permitidos, mas só são aceitos por esse resolvedor quando o endereço efetivo satisfaz o alinhamento solicitado.
 
 **Limite desta etapa:** este é apenas o primitivo de resolução de um backing comum. Ainda não existe o tradutor C de endereços DS, o binding por thread/domínio, o mapa físico completo do ARM9/ARM7 ou o roteador de MMIO para ponteiros. Registradores, VRAM, palette, OAM e buffers de dispositivos não podem ser tratados como RAM genérica. Antes de ligar chamadas C, o adaptador deverá manter o run-token exclusivo, impedir acessos Rust concorrentes aos bytes e resolver MMIO por serviços específicos.
+
+### Estado de validação deste incremento
+
+Em 07/12/2026, o backing alinhado e o resolvedor de ponteiro foram adicionados ao mapa guest. A primeira execução da CI parou na verificação de formatação antes da compilação; os trechos apontados pelo rustfmt foram ajustados no commit seguinte. A aprovação de testes, Clippy, ABI e compilação Android permanece pendente até a execução da CI sobre a revisão formatada.
