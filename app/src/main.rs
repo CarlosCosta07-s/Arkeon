@@ -383,20 +383,27 @@ fn inspect_cartridge(
                 PLATINUM_SDK_TS_DTCM_END,
                 dtcm_region.get()
             );
-            println!("OS_InitArena executado nesta chamada: {}", report.arena_initialized_by_call);
+            println!(
+                "OS_InitArena executado nesta chamada: {}",
+                report.arena_initialized_by_call
+            );
             println!("PXI_Init + handshake IPCSYNC: {}", report.pxi_initialized);
-            println!("OS_InitLock concluído: {}", report.lock_pair.complete);
+            println!(
+                "OS_InitLock concluído em {} passos cooperativos",
+                report.lock_pair.scheduler_steps
+            );
             println!("OS_InitArenaEx: {}", report.arena_ex_initialized);
             println!("OS_InitIrqTable: {}", report.irq_table_initialized);
-            println!("Handler PXI IRQ18 preservado: {}", report.pxi_irq_handler_preserved);
+            println!(
+                "Handler PXI IRQ18 preservado: {}",
+                report.pxi_irq_handler_preserved
+            );
             println!(
                 "Limite Main Arena: {:#010X}..{:#010X}",
                 preparation.layout().linker_low(),
                 preparation.layout().arena_high()
             );
-            println!(
-                "OS_Init original, InitSystem e NitroMain não foram executados."
-            );
+            println!("OS_Init original, InitSystem e NitroMain não foram executados.");
         }
         DiagnosticAction::ListFiles => {
             println!();

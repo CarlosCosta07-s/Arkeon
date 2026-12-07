@@ -13,9 +13,7 @@ use arkeon_ds_services::os_arena_ffi::{
 };
 use arkeon_ds_services::{OsInitLockPairError, OsInitLockPairReport};
 
-use crate::guest_memory::{
-    GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
-};
+use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession};
 use crate::os_irq_ffi::{OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_InitIrqTable};
 
 /// Falhas ao compor a arena Main e o handshake de locks da sessão Platinum.
@@ -41,7 +39,10 @@ impl Display for PlatinumOsInitFoundationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::DtcMemoryNotMapped(error) => {
-                write!(formatter, "DTCM ARM9 precisa ser instalado antes de OS_Init: {error}")
+                write!(
+                    formatter,
+                    "DTCM ARM9 precisa ser instalado antes de OS_Init: {error}"
+                )
             }
             Self::MainArenaNotConfigured => {
                 formatter.write_str("Main Arena Platinum ainda não foi configurada")
@@ -169,9 +170,7 @@ pub fn initialize_platinum_os_init_foundation(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        PlatinumOsInitFoundationError, initialize_platinum_os_init_foundation,
-    };
+    use super::{PlatinumOsInitFoundationError, initialize_platinum_os_init_foundation};
     use crate::guest_memory::GuestMemorySession;
 
     #[test]
