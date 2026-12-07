@@ -9,5 +9,6 @@ mod window_host;
 pub use wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError, aspect_fit_scale};
 
 pub use window_host::{
-    HostInputHandle, HostSurfaceSnapshot, WindowHost, WindowHostError, keycode_to_scancode,
+    HostInputHandle, HostRenderError, HostRenderHandle, HostSurfaceSnapshot, WindowHost,
+    WindowHostError, keycode_to_scancode,
 };
