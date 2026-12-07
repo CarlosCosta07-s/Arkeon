@@ -214,6 +214,8 @@ pub struct SdatTimelineNote<'a> {
     pub velocity: u8,
     /// Duração em ticks.
     pub duration: u32,
+    /// Tie ativo: a nota seguinte pode reutilizar a voz desta trilha.
+    pub tie: bool,
     /// Volume do registro INFO SEQ (0..=127).
     pub sequence_volume: u8,
     /// Volume atual da trilha.
@@ -791,6 +793,7 @@ impl<'a> SdatArchive<'a> {
                 transpose,
                 adsr_overrides,
                 track_priority,
+                tie,
             } = event
             else {
                 continue;
@@ -816,6 +819,7 @@ impl<'a> SdatArchive<'a> {
                 key: *key,
                 velocity: *velocity,
                 duration: *duration,
+                tie: *tie,
                 sequence_volume,
                 volume: *volume,
                 expression: *expression,
