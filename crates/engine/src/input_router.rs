@@ -407,8 +407,13 @@ impl InputRouter {
                 maximum: self.maximum_injection_frames,
             });
         }
-        for (bit, remaining) in self.injected_frames.iter_mut().enumerate() {
-            if bit < GAME_BUTTON_COUNT && buttons & (1 << bit) != 0 {
+        for (bit, remaining) in self
+            .injected_frames
+            .iter_mut()
+            .enumerate()
+            .take(GAME_BUTTON_COUNT)
+        {
+            if buttons & (1 << bit) != 0 {
                 *remaining = (*remaining).max(frames);
             }
         }
