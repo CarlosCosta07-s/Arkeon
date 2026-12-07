@@ -36,6 +36,7 @@ dependencies = [
  "arkeon-ds-services",
  "arkeon-pokeplatinum",
  "ed25519-compact",
+ "windows-sys",
  "zip",
 ]
 
