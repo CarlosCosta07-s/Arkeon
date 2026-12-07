@@ -40,7 +40,7 @@ A revisão do Arkeon em `main`, commit `025e3de22f0d041807bedf88fb73adc3466ae7c5
 - `prepare_sdat_sequence_managed` e `prepare_sdat_sequence_into_output` fazem o pipeline SDAT registrar a sequência no engine.
 - Testes sintéticos; não usam dados extraídos de Platinum.
 
-Limites conhecidos: Tie, portamento, modulação e sweep ainda não estão executados integralmente; seleção MIDI de bancos não zero, SSAR/STRM e semântica completa do driver permanecem pendentes. O alocador agora distingue PCM (ordem DS completa), PSG (canais 8–13) e noise (14–15), escolhe vítimas por prioridade e nível de canal, soma player + trilha, usa prioridade efetiva 1 em release, e expõe lock/unlock/stop-unlocked. O skip processa ticks com a timeline de tempo e descarta o PCM renderizado. O nível de canal é aproximação com envelope linear, não o acumulador de envelope Nitro. A prioridade de trilha é atualizada também durante vozes sustentadas quando chega o parâmetro SSEQ Priority. O engine host ainda não recebe as chamadas SND reais do jogo e não entrega áudio a um dispositivo de plataforma comprovado.
+Limites conhecidos: o player host já implementa a fatia de Tie — estado por trilha, reuso da voz ativa com retunagem PCM/PSG sem reiniciar cursor/fase/envelope, e liberação por C8/fim da trilha; fontes PSG/loopadas com duração zero também permanecem ativas até a liberação da trilha. Essa implementação ainda precisa de validação com sequências SDAT reais de Platinum e de integração aos callsites SND do jogo. Portamento, pitch bend/sweep, modulação e seleção MIDI de bancos não zero continuam pendentes, assim como SSAR/STRM e a semântica completa do driver. O alocador agora distingue PCM (ordem DS completa), PSG (canais 8–13) e noise (14–15), escolhe vítimas por prioridade e nível de canal, soma player + trilha, usa prioridade efetiva 1 em release, e expõe lock/unlock/stop-unlocked. O skip processa ticks com a timeline de tempo e descarta o PCM renderizado. O nível de canal é aproximação com envelope linear, não o acumulador de envelope Nitro. A prioridade de trilha é atualizada também durante vozes sustentadas quando chega o parâmetro SSEQ Priority. O engine host ainda não recebe as chamadas SND reais do jogo e não entrega áudio a um dispositivo de plataforma comprovado.
 
 ## 4. Sequência de implementação
 
@@ -67,7 +67,7 @@ Limites conhecidos: Tie, portamento, modulação e sweep ainda não estão execu
 ### Fase C — Estado do sequenciador e canais
 
 - Implementar players, trilhas e estado compartilhado de variáveis com ciclo de vida explícito.
-- Executar os comandos SSEQ requeridos por Platinum, incluindo Tie, portamento, pitch bend, sweep e LFO quando confirmados pelo contrato.
+- Tie já possui suporte no player host. Executar e validar os comandos restantes requeridos por Platinum, incluindo portamento, pitch bend, sweep e LFO quando confirmados pelo contrato; verificar a sequência C8/TrackEnd com dados reais de Platinum.
 - Resolver bancos MIDI não zero pelo índice correto de INFO BANK; não assumir equivalência entre banco MIDI e índice SDAT.
 - Validar a arbitragem global dos 16 canais entre players, prioridades, canais em release (prioridade efetiva 1) e notas descartadas contra o SDK efetivo de Platinum.
 - Validar SSAR/STRM somente se o inventário de Platinum confirmar seu uso; não anunciar suporte antes dos testes.
