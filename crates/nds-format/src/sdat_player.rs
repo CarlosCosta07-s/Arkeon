@@ -209,6 +209,8 @@ struct ScheduledVoice<'a> {
     player_priority: u8,
     track_priority: u8,
     velocity: u8,
+    tie: bool,
+    effective_key: u8,
     start_frame: u64,
     off_frame: u64,
     source: Option<SdatAudioVoice<'a>>,
@@ -269,8 +271,23 @@ struct ScheduledTrackPriorityChange {
     priority: u8,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrackReleaseKind {
+    /// SSEQ 0xC8 chama track_release_all em toda mudança do estado Tie.
+    AllVoices,
+    /// Fim da trilha libera somente vozes sem gate (Tie).
+    TiedVoices,
+}
+
 #[derive(Debug, Clone, Copy)]
-struct ActiveVoice {
+struct ScheduledTrackRelease {
+    frame: u64,
+    source_event_index: usize,
+    track: u8,
+    kind: TrackReleaseKind,
+}
+
+#[derive(Debug, Clone, Copy)]struct ActiveVoice {
     handle: SdatVoiceHandle,
     channel_index: u8,
     global_channel: Option<DsAudioChannelHandle>,
@@ -302,6 +319,8 @@ pub struct SdatSequencePlayer<'a> {
     next_note: usize,
     priority_changes: Vec<ScheduledTrackPriorityChange>,
     next_priority_change: usize,
+    track_releases: Vec<ScheduledTrackRelease>,
+    next_track_release: usize,
     active: Vec<ActiveVoice>,
     channels: [Option<SdatVoiceHandle>; SDAT_HARDWARE_CHANNEL_COUNT],
     voice_overflows: u32,
@@ -378,6 +397,24 @@ impl<'a> SdatSequencePlayer<'a> {
             .try_reserve_exact(priority_change_count)
             .map_err(|_| SdatPlayerError::AllocationFailed)?;
 
+        let track_release_count = timeline
+            .events()
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    SseqTimelineEvent::Parameter {
+                        parameter: SseqParameter::Tie,
+                        ..
+                    } | SseqTimelineEvent::TrackEnd { .. }
+                )
+            })
+            .count();
+        let mut track_releases = Vec::new();
+        track_releases
+            .try_reserve_exact(track_release_count)
+            .map_err(|_| SdatPlayerError::AllocationFailed)?;
+
         let mut scheduled = Vec::new();
         scheduled
             .try_reserve_exact(expected_notes)
@@ -392,6 +429,28 @@ impl<'a> SdatSequencePlayer<'a> {
                     expected: source_event_index,
                     actual: frame_event.source_event_index(),
                 });
+            }
+
+            match event {
+                SseqTimelineEvent::Parameter {
+                    track,
+                    parameter: SseqParameter::Tie,
+                    ..
+                } => track_releases.push(ScheduledTrackRelease {
+                    frame: frame_event.frame(),
+                    source_event_index,
+                    track: *track,
+                    kind: TrackReleaseKind::AllVoices,
+                }),
+                SseqTimelineEvent::TrackEnd { track, .. } => {
+                    track_releases.push(ScheduledTrackRelease {
+                        frame: frame_event.frame(),
+                        source_event_index,
+                        track: *track,
+                        kind: TrackReleaseKind::TiedVoices,
+                    });
+                }
+                _ => {}
             }
 
             if let SseqTimelineEvent::Parameter {
@@ -416,6 +475,7 @@ impl<'a> SdatSequencePlayer<'a> {
                 key,
                 velocity,
                 duration,
+                tie,
                 ..
             } = event
             else {
@@ -434,6 +494,7 @@ impl<'a> SdatSequencePlayer<'a> {
                 || note.key != *key
                 || note.velocity != *velocity
                 || note.duration != *duration
+                || note.tie != *tie
             {
                 return Err(SdatPlayerError::ResolvedNoteMismatch { note_index });
             }
@@ -477,6 +538,8 @@ impl<'a> SdatSequencePlayer<'a> {
                 .to_envelope_config(output_sample_rate)?;
             let stop_on_off = envelope_config.release_frames().is_none();
             let envelope = PcmAdsrEnvelope::new(envelope_config);
+            let effective_key = u8::try_from(i16::from(note.key) + note.transpose)
+                .map_err(|_| SdatPlayerError::InvalidScheduledVoiceState)?;
             let source = note.create_voice(output_sample_rate)?;
             let requested_gate_frames = gate_off_frame - start_frame;
             let minimum_gate_frames = if source.is_psg() {
@@ -488,9 +551,13 @@ impl<'a> SdatSequencePlayer<'a> {
             let effective_gate_frames = requested_gate_frames
                 .max(minimum_gate_frames)
                 .max(natural_frames);
-            let off_frame = start_frame
-                .checked_add(effective_gate_frames)
-                .ok_or(SdatPlayerError::FrameCounterOverflow)?;
+            let off_frame = if *tie {
+                u64::MAX
+            } else {
+                start_frame
+                    .checked_add(effective_gate_frames)
+                    .ok_or(SdatPlayerError::FrameCounterOverflow)?
+            };
 
             scheduled.push(ScheduledVoice {
                 track: *track,
@@ -500,6 +567,8 @@ impl<'a> SdatSequencePlayer<'a> {
                     .track_priority
                     .unwrap_or(note.sequence_channel_priority),
                 velocity: note.velocity,
+                tie: *tie,
+                effective_key,
                 start_frame,
                 off_frame,
                 source: Some(source),
@@ -528,6 +597,8 @@ impl<'a> SdatSequencePlayer<'a> {
             next_note: 0,
             priority_changes,
             next_priority_change: 0,
+            track_releases,
+            next_track_release: 0,
             active,
             channels: [None; SDAT_HARDWARE_CHANNEL_COUNT],
             voice_overflows: 0,
@@ -653,6 +724,7 @@ impl<'a> SdatSequencePlayer<'a> {
     pub fn is_finished(&self) -> bool {
         self.current_frame >= self.duration_frames
             && self.next_note == self.scheduled.len()
+            && self.next_track_release == self.track_releases.len()
             && self.active.is_empty()
             && self.mixer.voice_count() == 0
     }
@@ -725,6 +797,9 @@ impl<'a> SdatSequencePlayer<'a> {
 
             if let Some(next) = self.scheduled.get(self.next_note) {
                 next_boundary = next_boundary.min(next.start_frame);
+            }
+            if let Some(next) = self.track_releases.get(self.next_track_release) {
+                next_boundary = next_boundary.min(next.frame);
             }
             for active in &self.active {
                 if !active.key_off_sent {
@@ -1095,7 +1170,11 @@ impl<'a> SdatSequencePlayer<'a> {
             .priority_changes
             .get(self.next_priority_change)
             .map(|change| change.frame);
-        [next_note, next_off, next_priority]
+        let next_track_release = self
+            .track_releases
+            .get(self.next_track_release)
+            .map(|release| release.frame);
+        [next_note, next_off, next_priority, next_track_release]
             .into_iter()
             .flatten()
             .min()
