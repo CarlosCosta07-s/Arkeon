@@ -1355,6 +1355,84 @@ impl Display for UpstreamSaveTableError {
 
 impl Error for UpstreamSaveTableError {}
 
+/// Erro ao executar uma initFunc original da SaveTable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpstreamSaveTableInitError {
+    /// Falha ao obter os tamanhos originais da tabela.
+    Metadata(UpstreamSaveTableError),
+    /// O ID solicitado não existe na gSaveTable original.
+    UnknownEntryId { requested: u32 },
+    /// A função original ainda depende de serviços não ligados ao host.
+    UnsupportedInitializer {
+        /// ID original da entrada.
+        data_id: u32,
+        /// Nome exato da initFunc upstream.
+        init_function: &'static str,
+    },
+    /// A página recebida é menor que o tamanho retornado pela sizeFunc original.
+    BufferTooSmall {
+        /// ID original da entrada.
+        data_id: u32,
+        /// Tamanho mínimo em bytes.
+        required: usize,
+        /// Tamanho real do buffer.
+        actual: usize,
+    },
+}
+
+impl Display for UpstreamSaveTableInitError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Metadata(error) => Display::fmt(error, formatter),
+            Self::UnknownEntryId { requested } => {
+                write!(formatter, "ID {requested} não existe em gSaveTable")
+            }
+            Self::UnsupportedInitializer { data_id, init_function } => write!(
+                formatter,
+                "initFunc {init_function} da entrada {data_id} ainda não está ligada ao host"
+            ),
+            Self::BufferTooSmall { data_id, required, actual } => write!(
+                formatter,
+                "buffer da entrada {data_id} tem {actual} bytes; {required} são necessários"
+            ),
+        }
+    }
+}
+
+impl Error for UpstreamSaveTableInitError {}
+
+/// Executa uma initFunc original quando sua dependência foi auditada e ligada.
+///
+/// O conjunto inicial contém VarsFlags, RegulationBattles, Journal e Ribbons.
+/// As outras 34 entradas retornam UnsupportedInitializer; esta API não
+/// representa ainda SaveData_Clear nem a criação completa de save novo.
+pub fn initialize_supported_upstream_save_table_entry(
+    data_id: u32,
+    page: &mut [u8],
+) -> Result<(), UpstreamSaveTableInitError> {
+    let entries = upstream_save_table_entries().map_err(UpstreamSaveTableInitError::Metadata)?;
+    let entry = entries
+        .iter()
+        .find(|entry| entry.data_id == data_id)
+        .ok_or(UpstreamSaveTableInitError::UnknownEntryId { requested: data_id })?;
+    let required = entry.raw_size as usize;
+    if page.len() < required {
+        return Err(UpstreamSaveTableInitError::BufferTooSmall {
+            data_id,
+            required,
+            actual: page.len(),
+        });
+    }
+
+    match ffi::save_table_initialize_supported(data_id, page.as_mut_ptr()) {
+        1 => Ok(()),
+        _ => Err(UpstreamSaveTableInitError::UnsupportedInitializer {
+            data_id,
+            init_function: entry.init_function,
+        }),
+    }
+}
+
 /// Chama as 38 funções sizeFunc originais compiladas para a arquitetura host.
 ///
 /// IDs, ordem, blocos e nomes vêm de gSaveTable e dos enums da revisão
@@ -2490,6 +2568,7 @@ mod ffi {
         fn Arkeon_SaveData_Layout(values: *mut usize);
         fn Arkeon_MiscSaveExtraKey_Layout(values: *mut usize);
         fn Arkeon_SaveTable_RawSizes(values: *mut usize);
+        fn Arkeon_SaveTable_InitializeSupported(data_id: u32, page: *mut u8) -> i32;
         fn Arkeon_ExtraSaveTable_RawSizes(values: *mut usize);
         #[cfg(test)]
         fn Arkeon_SaveTable_OriginalLayout(values: *mut usize);
@@ -2546,6 +2625,12 @@ mod ffi {
         unsafe { Arkeon_SaveTable_RawSizes(values.as_mut_ptr()) };
 
         values
+    }
+
+    pub(super) fn save_table_initialize_supported(data_id: u32, page: *mut u8) -> i32 {
+        // SAFETY: o chamador Rust valida o ID e o comprimento pela sizeFunc
+        // original; o dispatcher só chama os quatro corpos extraídos e auditados.
+        unsafe { Arkeon_SaveTable_InitializeSupported(data_id, page) }
     }
 
     pub(super) fn extra_save_table_raw_sizes()
@@ -3719,6 +3804,72 @@ mod upstream_save_table_tests {
         UPSTREAM_SAVE_TABLE_ENTRY_COUNT, build_upstream_save_data_page_map, save_data_layout,
         save_data_layout_matches_rust, upstream_save_table_entries,
     };
+
+    #[test]
+    fn original_self_contained_initializers_execute_with_page_bounds() {
+        let entries = upstream_save_table_entries().expect("38 sizeFunc originais");
+        let expected = [
+            (4_u32, "VarsFlags_Init"),
+            (13, "RegulationBattles_Init"),
+            (18, "Journal_Init10"),
+            (24, "Ribbons_Init"),
+        ];
+
+        assert_eq!(UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT, expected.len());
+        assert_eq!(
+            UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_IDS,
+            expected.map(|(data_id, _)| data_id)
+        );
+
+        for (data_id, init_function) in expected {
+            let entry = entries
+                .iter()
+                .find(|entry| entry.data_id == data_id)
+                .expect("entrada SaveTable presente");
+            assert_eq!(entry.init_function, init_function);
+            let body_size = entry.raw_size as usize;
+            let mut page = vec![0xA5; body_size + 16];
+
+            initialize_supported_upstream_save_table_entry(data_id, &mut page)
+                .expect("executar initFunc original");
+
+            assert!(
+                page[..body_size].iter().all(|byte| *byte == 0),
+                "{init_function} deve zerar o objeto inicializado"
+            );
+            assert!(
+                page[body_size..].iter().all(|byte| *byte == 0xA5),
+                "{init_function} escreveu além do tamanho medido"
+            );
+        }
+    }
+
+    #[test]
+    fn unsupported_and_invalid_save_initializers_fail_without_mutating_a_page() {
+        let mut page = [0xA5; 32];
+
+        assert!(matches!(
+            initialize_supported_upstream_save_table_entry(0, &mut page),
+            Err(UpstreamSaveTableInitError::UnsupportedInitializer {
+                data_id: 0,
+                init_function: "SystemData_Clear"
+            })
+        ));
+        assert!(page.iter().all(|byte| *byte == 0xA5));
+
+        assert!(matches!(
+            initialize_supported_upstream_save_table_entry(u32::MAX, &mut page),
+            Err(UpstreamSaveTableInitError::UnknownEntryId { requested: u32::MAX })
+        ));
+        assert!(matches!(
+            initialize_supported_upstream_save_table_entry(4, &mut []),
+            Err(UpstreamSaveTableInitError::BufferTooSmall {
+                data_id: 4,
+                required,
+                actual: 0
+            }) if required > 0
+        ));
+    }
 
     #[test]
     fn every_original_save_table_size_function_is_measured_and_mapped() {

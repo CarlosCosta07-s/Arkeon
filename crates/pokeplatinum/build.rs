@@ -91,6 +91,14 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
     "PCBoxes_Init",
 ];
 
+/// InitFuncs Platinum cujos corpos não dependem de estado global ou serviço Nitro.
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 4] = [
+    "VarsFlags_Init",
+    "RegulationBattles_Init",
+    "Journal_Init10",
+    "Ribbons_Init",
+];
+
 /// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
 const EXTRA_SAVE_TABLE_SIZE_SOURCES: [(&str, &str); 3] = [
     ("HallOfFame_SaveSize", "hall_of_fame_entries.c"),
@@ -1575,6 +1583,72 @@ fn write_upstream_save_table_size_probe(
         ));
     }
 
+    fs::create_dir_all(out_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
+
+    let mut supported_init_cases = Vec::new();
+    for (index, (data_id, _, _, init_function)) in metadata.iter().enumerate() {
+        if !HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS.contains(&init_function.as_str()) {
+            continue;
+        }
+
+        let (_, source_name) = SAVE_TABLE_SIZE_SOURCES[index];
+        let source_path = source_dir.join(source_name);
+        let source = fs::read_to_string(&source_path)
+            .map_err(|error| format!("não foi possível ler {}: {error}", source_path.display()))?;
+        if source.len() > 512 * 1024 {
+            return Err(format!("fonte {} excede o limite de auditoria", source_path.display()));
+        }
+        println!("cargo:rerun-if-changed={}", source_path.display());
+
+        let primary_header = source
+            .lines()
+            .find_map(|line| {
+                let line = line.trim();
+                line.strip_prefix("#include \"")
+                    .and_then(|include| include.strip_suffix('"'))
+            })
+            .ok_or_else(|| format!("header principal ausente para {init_function}"))?;
+
+        let mut generated_unit = String::from(
+            "/* initFunc original isolada da revisão Platinum fixada. */\n\\
+             #include <nitro.h>\n\\
+             #include <stddef.h>\n\\
+             #include <string.h>\n",
+        );
+        generated_unit.push_str(&format!("#include \"{primary_header}\"\n\n"));
+        generated_unit.push_str(&extract_c_function_named(&source, init_function)?);
+        generated_unit.push_str(&format!(
+            "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    {init_function}(page);\n    return 1;\n}}\n"
+        ));
+
+        let unit_path = out_dir.join(format!("save_table_init_{index:02}.c"));
+        fs::write(&unit_path, generated_unit)
+            .map_err(|error| format!("não foi possível gerar {}: {error}", unit_path.display()))?;
+        println!("cargo:rerun-if-changed={}", unit_path.display());
+        supported_init_cases.push((*data_id, index));
+    }
+
+    let mut init_dispatch = String::from(
+        "/* Dispatcher apenas para initFunc upstream auditadas. */\n\\
+         #include <stddef.h>\n\\
+         #include <stdint.h>\n",
+    );
+    for (_, index) in &supported_init_cases {
+        init_dispatch.push_str(&format!("int Arkeon_SaveInitEntry_{index:02}(void *page);\n"));
+    }
+    init_dispatch.push_str(
+        "\nint Arkeon_SaveTable_InitializeSupported(uint32_t data_id, void *page)\n{\n    if (page == NULL) return -1;\n    switch (data_id) {\n",
+    );
+    for (data_id, index) in &supported_init_cases {
+        init_dispatch.push_str(&format!(
+            "    case {data_id}: return Arkeon_SaveInitEntry_{index:02}(page);\n"
+        ));
+    }
+    init_dispatch.push_str("    default: return 0;\n    }\n}\n");
+    fs::write(out_dir.join("save_table_init_dispatch.c"), init_dispatch)
+        .map_err(|error| format!("não foi possível gerar dispatcher: {error}"))?;
+
     let mut generated_c = String::from(
         "/* Agregador de tamanhos das sizeFunc originais de pret/pokeplatinum. */\n#include <stddef.h>\n",
     );
@@ -1770,6 +1844,19 @@ fn write_upstream_save_table_size_probe(
         ));
     }
     generated_rust.push_str("];\n");
+    generated_rust.push_str(&format!(
+        "pub(crate) const UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT: usize = {};\n",
+        supported_init_cases.len()
+    ));
+    generated_rust.push_str(&format!(
+        "pub(crate) const UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_IDS: [u32; {}] = [{}];\n",
+        supported_init_cases.len(),
+        supported_init_cases
+            .iter()
+            .map(|(data_id, _)| data_id.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
 
     fs::create_dir_all(out_dir)
         .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
@@ -2963,6 +3050,7 @@ fn main() {
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
+        .file(out_dir.join("save_table_init_dispatch.c"))
         .include("shims")
         .include(&out_dir)
         .include(&upstream_include_dir)
@@ -2972,6 +3060,12 @@ fn main() {
         .extra_warnings(true)
         .flag_if_supported("-Werror")
         .flag_if_supported("-fdata-sections");
+
+    for (index, init_function) in SAVE_TABLE_INIT_FUNCTIONS.iter().enumerate() {
+        if HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS.contains(init_function) {
+            native_build.file(out_dir.join(format!("save_table_init_{index:02}.c")));
+        }
+    }
 
     native_build.compile("arkeon_pokeplatinum");
 }

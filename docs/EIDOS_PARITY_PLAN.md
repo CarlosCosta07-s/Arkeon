@@ -1060,3 +1060,15 @@ Referência revista em Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, pa
 **Verificação:** testes exigem que as 38 entradas tenham função de inicialização, conferem as entradas iniciais, intermediária de Journal e final de PCBoxes, e validam as seis associações extras. A CI deve validar o parser/build em Linux e Windows e a compilação cruzada Android arm64.
 
 **Limite:** nenhum `initFunc` é executado por esta etapa. O próximo passo é auditar e compilar a cadeia de dependências real dos inicializadores, incluindo OS/RTC/estado global e chamadas de outros sistemas, antes de usar esse caminho para criar um save novo.
+
+## Execução inicial parcial de SaveTable — 07/12/2026
+
+**Referência Eidos:** `main` HEAD `0c81629e7cc720aa484e047ae3275cbe0351fdd0`, consultado em 07/12/2026. `docs/boot.md` descreve a execução do código original no host; nenhum código ou estrutura interna do Eidos foi reutilizado.
+
+**Contrato Platinum:** revisão `79f40c44924565dc1e88a498db9728f633dabe01`. O `SaveTable_Clear` executa cada `initFunc` da tabela. A auditoria da cadeia direta identificou quatro funções sem dependências externas nem estado global: `VarsFlags_Init`, `RegulationBattles_Init`, `Journal_Init10` e `Ribbons_Init`.
+
+**Implementação Arkeon:** o build extrai os quatro corpos C originais dessas unidades upstream e gera um dispatcher por ID de SaveTable. A API Rust `initialize_supported_upstream_save_table_entry` confere o ID e o tamanho retornado pela `sizeFunc` original antes de chamar a rotina. IDs ainda não ligados retornam `UnsupportedInitializer`; não há stub de sucesso.
+
+**Verificação:** os testes chamam as quatro funções C originais em buffers sintéticos, confirmam os bytes inicializados e verificam uma região sentinela após o tamanho medido. Também testam ID desconhecido, rotina ainda não suportada e buffer curto.
+
+**Limite:** quatro de 38 initFuncs estão ligadas; não existe ainda execução completa de `SaveTable_Clear`, inicialização dos saves extras nem criação válida de save novo. As demais funções exigem serviços/estado como RTC, RNG, VBlank, Pokémon/Party, Easy Chat, checksums e contexto global de SaveData.
