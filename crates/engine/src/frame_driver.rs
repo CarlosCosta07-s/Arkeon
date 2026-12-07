@@ -187,10 +187,20 @@ impl FrameDriver {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::{FrameCallbacks, FrameDriver, FrameDriverError};
     use crate::GameRuntime;
     use crate::fast_forward::FastForwardRate;
     use arkeon_ds_services::IrqMask;
+
+    static TOUCH_AUTO_NOTIFICATION_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+    fn record_touch_auto_notification(tag: u8, _data: u32, error: bool) {
+        if tag == arkeon_ds_services::TOUCH_PANEL_PXI_FIFO_TAG && !error {
+            TOUCH_AUTO_NOTIFICATION_COUNT.fetch_add(1, Ordering::Relaxed);
+        }
+    }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum TestError {
@@ -397,4 +407,117 @@ mod tests {
         assert_eq!(session.input_snapshot().frame_number, 1);
         assert_eq!(runtime.completed_frame_count(), 1);
     }
+    #[test]
+    fn automatic_touch_sampling_runs_once_per_frame_and_notifies_arm9() {
+        use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
+        use crate::os_irq_ffi::{
+            IRQ_CONTROL_TEST_LOCK, OS_IE_FIFO_RECV, clear_host_irq_requests,
+        };
+        use arkeon_ds_services::{
+            DsInputState, DsTouchPoint, PxiDispatchOutcome, TOUCH_PANEL_PACKET_FIRST,
+            TOUCH_PANEL_PACKET_LAST, TOUCH_PANEL_PXI_FIFO_TAG,
+        };
+
+        let _irq_guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let pxi_irqs = IrqMask::new(OS_IE_FIFO_RECV);
+        clear_host_irq_requests(pxi_irqs);
+        TOUCH_AUTO_NOTIFICATION_COUNT.store(0, Ordering::Relaxed);
+
+        let runtime = GameRuntime::new();
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        session
+            .set_input_state(DsInputState {
+                touch: Some(DsTouchPoint::new(100, 70).expect("ponto dentro da tela")),
+                ..DsInputState::released()
+            })
+            .expect("configurar entrada host");
+
+        let pxi = session.pxi_receive_service();
+        assert!(pxi.initialize_endpoint(GuestMemoryDomain::Arm9));
+        assert!(pxi.initialize_endpoint(GuestMemoryDomain::Arm7));
+        pxi.set_callback(
+            GuestMemoryDomain::Arm9,
+            TOUCH_PANEL_PXI_FIFO_TAG,
+            Some(record_touch_auto_notification),
+        )
+        .expect("registrar callback ARM9");
+        assert_eq!(
+            pxi.process_touch_panel_word(TOUCH_PANEL_PACKET_FIRST | 0x0000_0102),
+            None,
+            "AUTO_ON começa com frequência 2"
+        );
+        assert_eq!(
+            pxi.process_touch_panel_word(TOUCH_PANEL_PACKET_LAST | 0x0001_0064),
+            Some(0x0300_0100),
+            "AUTO_ON termina com VCOUNT 100"
+        );
+
+        assert!(runtime.install_pxi_receive_service(pxi.clone()).is_none());
+        assert!(
+            runtime
+                .install_ds_input_service(session.ds_input_service())
+                .is_none()
+        );
+
+        struct TouchReadingCallbacks<'a> {
+            session: &'a GuestMemorySession,
+        }
+
+        impl FrameCallbacks for TouchReadingCallbacks<'_> {
+            type Error = TestError;
+
+            fn step(&mut self, frame_number: u64) -> Result<(), Self::Error> {
+                let snapshot = self.session.input_snapshot();
+                assert_eq!(snapshot.frame_number, frame_number);
+                assert_ne!(
+                    snapshot.touch_sample,
+                    0,
+                    "a amostra automática precisa estar publicada antes da lógica"
+                );
+                Ok(())
+            }
+
+            fn commit_vblank(&mut self, _frame_number: u64) {}
+
+            fn render(&mut self, _frame_number: u64) -> Result<(), Self::Error> {
+                Ok(())
+            }
+        }
+
+        let mut callbacks = TouchReadingCallbacks { session: &session };
+        FrameDriver::execute(&runtime, IrqMask::new(1), &mut callbacks)
+            .expect("primeiro frame com amostragem automática");
+        let first = pxi
+            .dispatch_pending(GuestMemoryDomain::Arm9)
+            .expect("drenar notificações do primeiro frame");
+        assert_eq!(first.len(), 2);
+        assert!(
+            first.iter().all(|outcome| matches!(
+                outcome,
+                PxiDispatchOutcome::CallbackInvoked { tag: TOUCH_PANEL_PXI_FIFO_TAG }
+            ))
+        );
+        assert_eq!(TOUCH_AUTO_NOTIFICATION_COUNT.load(Ordering::Relaxed), 2);
+
+        // A publicação repetida do mesmo frame não pode gerar amostras extras.
+        let _ = runtime.publish_ds_input_frame(1);
+        assert!(
+            pxi.dispatch_pending(GuestMemoryDomain::Arm9)
+                .expect("verificar FIFO idempotente")
+                .is_empty()
+        );
+        assert_eq!(TOUCH_AUTO_NOTIFICATION_COUNT.load(Ordering::Relaxed), 2);
+
+        FrameDriver::execute(&runtime, IrqMask::new(1), &mut callbacks)
+            .expect("segundo frame com amostragem automática");
+        let second = pxi
+            .dispatch_pending(GuestMemoryDomain::Arm9)
+            .expect("drenar notificações do segundo frame");
+        assert_eq!(second.len(), 2);
+        assert_eq!(TOUCH_AUTO_NOTIFICATION_COUNT.load(Ordering::Relaxed), 4);
+        assert_eq!(runtime.pxi_touch_panel_notification_drop_count(), 0);
+
+        clear_host_irq_requests(pxi_irqs);
+    }
+
 }
