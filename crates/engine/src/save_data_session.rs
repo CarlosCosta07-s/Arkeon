@@ -44,6 +44,8 @@ pub enum SaveDataFileSessionError {
         /// ID da entrada extra validada.
         extra_save_id: u16,
     },
+    /// Não há contador global disponível no SaveData reconstruído.
+    MissingSaveCounter,
     /// O arquivo mudou desde que a sessão foi aberta.
     SourceSnapshotMismatch,
 }
@@ -70,6 +72,9 @@ impl Display for SaveDataFileSessionError {
                 formatter,
                 "entrada extra {extra_save_id} não corresponde ao payload preparado"
             ),
+            Self::MissingSaveCounter => {
+                formatter.write_str("contador global de SaveData indisponível")
+            }
             Self::SourceSnapshotMismatch => {
                 formatter.write_str("o arquivo de save mudou desde a abertura da sessão")
             }
@@ -88,6 +93,7 @@ impl Error for SaveDataFileSessionError {
             | Self::CandidateNotHealthy(_)
             | Self::ExtraSaveNotHealthy(_)
             | Self::ExtraSaveCandidateMismatch { .. }
+            | Self::MissingSaveCounter
             | Self::SourceSnapshotMismatch => None,
         }
     }
@@ -232,6 +238,17 @@ impl SaveDataFileSession {
     ) -> Result<(), SaveDataFileSessionError> {
         const HALL_OF_FAME_EXTRA_SAVE_ID: u16 = 0;
 
+        if self.save_data.report.result != SaveDataLoadResult::Ok {
+            return Err(SaveDataFileSessionError::CandidateNotHealthy(
+                self.save_data.report.result,
+            ));
+        }
+        let current_save_counter = self
+            .save_data
+            .report
+            .global_counter
+            .ok_or(SaveDataFileSessionError::MissingSaveCounter)?;
+
         let current_image = self
             .store
             .read(DEFAULT_MAX_SAVE_FILE_BYTES)
@@ -260,12 +277,12 @@ impl SaveDataFileSession {
             &self.raw_image,
             HALL_OF_FAME_EXTRA_SAVE_ID,
             payload,
-            footer.save_counter,
+            current_save_counter,
             active_copy,
         )
         .map_err(SaveDataFileSessionError::ExtraSave)?;
 
-        let expected_counter = footer.save_counter.wrapping_add(1);
+        let expected_counter = current_save_counter.wrapping_add(1);
         let candidate = load_upstream_extra_save_image(&staged.image, HALL_OF_FAME_EXTRA_SAVE_ID)
             .map_err(SaveDataFileSessionError::ExtraSave)?;
         if candidate.report.result != SaveExtraLoadResult::Ok
@@ -651,7 +668,8 @@ mod tests {
     #[test]
     fn persists_hall_of_fame_extra_save_using_original_table_metadata() {
         const HALL_OF_FAME_EXTRA_SAVE_ID: u16 = 0;
-        const INITIAL_COUNTER: u32 = 41;
+        const INITIAL_EXTRA_COUNTER: u32 = 41;
+        const INITIAL_SAVE_DATA_COUNTER: u32 = 12;
 
         let entry = upstream_extra_save_table_entries()
             .expect("medir gExtraSaveTable original")
@@ -664,7 +682,7 @@ mod tests {
         let directory = TestDirectory::new();
         let path = directory.file();
         let mut image = synthetic_save_image(777);
-        install_hall_of_fame_extra_save(&mut image, &original_payload, INITIAL_COUNTER);
+        install_hall_of_fame_extra_save(&mut image, &original_payload, INITIAL_EXTRA_COUNTER);
         fs::write(&path, &image).expect("gravar imagem sintética completa");
 
         let mut session = SaveDataFileSession::open(&path).expect("abrir sessão SaveData");
@@ -687,7 +705,7 @@ mod tests {
         );
         assert_eq!(
             after.report.footer.map(|footer| footer.save_counter),
-            Some(INITIAL_COUNTER.wrapping_add(1))
+            Some(INITIAL_SAVE_DATA_COUNTER.wrapping_add(1))
         );
         assert!(
             after
