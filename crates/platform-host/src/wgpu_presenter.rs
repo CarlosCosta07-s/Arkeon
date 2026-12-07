@@ -156,6 +156,7 @@ impl WgpuPresenter {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 force_fallback_adapter: false,
                 compatible_surface: Some(&surface),
+                apply_limit_buckets: false,
             })
             .await
             .map_err(|_| WgpuPresenterError::AdapterUnavailable)?;
@@ -207,6 +208,7 @@ impl WgpuPresenter {
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
             view_formats: &[],
         });
         let canvas_view = canvas_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -219,7 +221,7 @@ impl WgpuPresenter {
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -531,11 +533,11 @@ fn create_pipeline(
     shader: &wgpu::ShaderModule,
     surface_format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
-    let bind_group_layouts = [bind_group_layout];
+    let bind_group_layouts = [Some(bind_group_layout)];
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Arkeon canvas pipeline layout"),
         bind_group_layouts: &bind_group_layouts,
-        push_constant_ranges: &[],
+        immediate_size: 0,
     });
     let targets = [Some(wgpu::ColorTargetState {
         format: surface_format,
