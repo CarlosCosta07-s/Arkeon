@@ -167,7 +167,7 @@ fn copy_frame_pixels(
         let output_row = &mut destination[destination_start..destination_end];
 
         for (output, pixel) in output_row
-            .chunks_exact_mut(4)
+            .chunks_mut(4)
             .zip(&frame.pixels[source_start..source_end])
         {
             output.copy_from_slice(pixel);
