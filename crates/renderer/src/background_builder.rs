@@ -178,11 +178,7 @@ pub fn render_text_background(
     let rgba = match registers.extended_palette_slot {
         Some(slot) => {
             let extended = read_extended_palette(vram, display.engine(), slot)?;
-            layer.render_rgba_with_extended_palette(
-                &extended,
-                DS_SCREEN_WIDTH,
-                DS_SCREEN_HEIGHT,
-            )?
+            layer.render_rgba_with_extended_palette(&extended, DS_SCREEN_WIDTH, DS_SCREEN_HEIGHT)?
         }
         None => layer.render_rgba(normal_palette, DS_SCREEN_WIDTH, DS_SCREEN_HEIGHT)?,
     };
@@ -231,7 +227,10 @@ mod tests {
         assert_eq!(rendered.width, DS_SCREEN_WIDTH);
         assert_eq!(rendered.height, DS_SCREEN_HEIGHT);
         assert_eq!(rendered.rgba[0], [255, 0, 0, 255]);
-        assert_eq!(rendered.rgba.len(), (DS_SCREEN_WIDTH * DS_SCREEN_HEIGHT) as usize);
+        assert_eq!(
+            rendered.rgba.len(),
+            (DS_SCREEN_WIDTH * DS_SCREEN_HEIGHT) as usize
+        );
     }
 
     #[test]
@@ -275,8 +274,9 @@ mod tests {
         let vram = text_bg_vram();
         let display = DisplayControl::new(DisplayEngine::Main, 0x0100);
         let palette = [0; 256];
-        let rendered = render_text_background(&vram, display, 0, 3 | (8 << 2), 0x200, 0x201, &palette)
-            .expect("renderizar com scroll");
+        let rendered =
+            render_text_background(&vram, display, 0, 3 | (8 << 2), 0x200, 0x201, &palette)
+                .expect("renderizar com scroll");
         assert_eq!(rendered.priority, 3);
         assert_eq!(rendered.rgba.len(), (DS_SCREEN_WIDTH * DS_SCREEN_HEIGHT) as usize);
     }
