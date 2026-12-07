@@ -10,6 +10,7 @@ use arkeon_ds_services::{
 };
 
 use crate::display_layout::{Layout, Viewport};
+use crate::input_router::{InputRouterError, InputRouterHandle};
 
 /// SDL scancode do controle host; valores seguem o contrato físico SDL.
 pub mod scancode {
@@ -231,6 +232,22 @@ impl PlatformInputMapper {
             ds: DsInputState { buttons, touch, lid_closed: false },
             fast_forward: fast_from_keyboard || fast_from_pad,
         }
+    }
+
+    /// Mapeia o snapshot e publica a parte DS no roteador compartilhado.
+    ///
+    /// O backend continua responsável por coletar eventos e chamar este método
+    /// no pump da plataforma. O sinal de avanço rápido permanece separado.
+    pub fn map_and_publish(
+        &mut self,
+        frame: PlatformInputFrame<'_>,
+        layout: &Layout,
+        viewport: &Viewport,
+        router: &InputRouterHandle,
+    ) -> Result<PlatformInputState, InputRouterError> {
+        let state = self.map_frame(frame, layout, viewport);
+        router.set_host_state(state.ds)?;
+        Ok(state)
     }
 
     fn read_keyboard(&self, pressed: &[u32]) -> u16 {
