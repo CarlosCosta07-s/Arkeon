@@ -1413,8 +1413,8 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// O conjunto inicial contém VarsFlags, RegulationBattles, Journal e Ribbons.
-/// As outras 34 entradas retornam UnsupportedInitializer; esta API não
+/// O conjunto inicial contém VarsFlags, PalPad, RegulationBattles, Journal e Ribbons.
+/// As outras 33 entradas retornam UnsupportedInitializer; esta API não
 /// representa ainda SaveData_Clear nem a criação completa de save novo.
 pub fn initialize_supported_upstream_save_table_entry(
     data_id: u32,
@@ -2639,7 +2639,7 @@ mod ffi {
 
     pub(super) fn save_table_initialize_supported(data_id: u32, page: *mut u8) -> i32 {
         // SAFETY: o chamador Rust valida o ID e o comprimento pela sizeFunc
-        // original; o dispatcher só chama os quatro corpos extraídos e auditados.
+        // original; o dispatcher só chama os cinco corpos extraídos e auditados.
         unsafe { Arkeon_SaveTable_InitializeSupported(data_id, page) }
     }
 
@@ -3822,6 +3822,7 @@ mod upstream_save_table_tests {
         let entries = upstream_save_table_entries().expect("38 sizeFunc originais");
         let expected = [
             (4_u32, "VarsFlags_Init"),
+            (9, "PalPad_Init"),
             (13, "RegulationBattles_Init"),
             (18, "Journal_Init10"),
             (24, "Ribbons_Init"),
@@ -3845,10 +3846,26 @@ mod upstream_save_table_tests {
             initialize_supported_upstream_save_table_entry(data_id, &mut page)
                 .expect("executar initFunc original");
 
-            assert!(
-                page[..body_size].iter().all(|byte| *byte == 0),
-                "{init_function} deve zerar o objeto inicializado"
-            );
+            if data_id == 9 {
+                let pal_pad_stride = body_size / 16;
+                assert_eq!(body_size % 16, 0);
+                for pal_pad in page[..body_size].chunks_exact(pal_pad_stride) {
+                    assert_eq!(
+                        &pal_pad[..2],
+                        &[0xFF, 0xFF],
+                        "PalPad_Init deve gravar CHAR_EOS no início de cada nome"
+                    );
+                    assert!(
+                        pal_pad[2..].iter().all(|byte| *byte == 0),
+                        "PalPad_Init deve zerar os demais campos de cada entrada"
+                    );
+                }
+            } else {
+                assert!(
+                    page[..body_size].iter().all(|byte| *byte == 0),
+                    "{init_function} deve zerar o objeto inicializado"
+                );
+            }
             assert!(
                 page[body_size..].iter().all(|byte| *byte == 0xA5),
                 "{init_function} escreveu além do tamanho medido"
@@ -3858,7 +3875,13 @@ mod upstream_save_table_tests {
 
     #[test]
     fn unsupported_and_invalid_save_initializers_fail_without_mutating_a_page() {
-        let mut page = [0xA5; 32];
+        let entries = upstream_save_table_entries().expect("38 sizeFunc originais");
+        let system_data_size = entries
+            .iter()
+            .find(|entry| entry.data_id == 0)
+            .expect("SystemData presente")
+            .raw_size as usize;
+        let mut page = vec![0xA5; system_data_size];
 
         assert!(matches!(
             initialize_supported_upstream_save_table_entry(0, &mut page),

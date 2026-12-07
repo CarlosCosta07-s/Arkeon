@@ -92,8 +92,9 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos não dependem de estado global ou serviço Nitro.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 4] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 5] = [
     "VarsFlags_Init",
+    "PalPad_Init",
     "RegulationBattles_Init",
     "Journal_Init10",
     "Ribbons_Init",
@@ -1619,7 +1620,11 @@ fn write_upstream_save_table_size_probe(
              #include <stddef.h>\n\\
              #include <string.h>\n",
         );
-        generated_unit.push_str(&format!("#include \"{primary_header}\"\n\n"));
+        generated_unit.push_str(&format!("#include \"{primary_header}\"\n"));
+        if init_function == "PalPad_Init" {
+            generated_unit.push_str("#include \"constants/charcode.h\"\n");
+        }
+        generated_unit.push('\n');
         generated_unit.push_str(&extract_c_function_named(&source, init_function)?);
         generated_unit.push_str(&format!(
             "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    {init_function}(page);\n    return 1;\n}}\n"
@@ -2635,6 +2640,7 @@ fn main() {
         upstream_include_dir.join("constants/savedata/savedata.h"),
         upstream_include_dir.join("trainer_info.h"),
         upstream_include_dir.join("constants/string.h"),
+        upstream_include_dir.join("constants/charcode.h"),
         upstream_include_dir.join("string_gf.h"),
         upstream_include_dir.join("charcode.h"),
     ];
