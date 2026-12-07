@@ -1072,3 +1072,5 @@ Referência revista em Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, pa
 **Verificação:** os testes chamam as sete funções C originais em buffers alinhados, conferem `CHAR_EOS` nas 16 entradas Pal Pad, confirmam múltiplos de quatro nas estruturas Chatot/GlobalTrade, preservam bytes de guarda e recusam página desalinhada antes da chamada C. Também testam ID desconhecido, rotina ainda não suportada e buffer curto.
 
 **Limite:** sete de 38 initFuncs estão ligadas; não existe ainda execução completa de `SaveTable_Clear`, inicialização dos saves extras nem criação válida de save novo. As demais funções exigem serviços/estado como RTC, RNG, VBlank, Pokémon/Party, Easy Chat, checksums e contexto global de SaveData.
+
+No incremento atual, o runtime ganhou fluxos separados de LCRNG e SPL RNG e um serviço de publicação/espera de VBlank. O RTC existente também passou a responder automaticamente à tag PXI 5 no dispatcher ARM7 host, com resposta pela FIFO inversa e IRQ18. Isso ainda não representa a execução de todo o peer ARM7/firmware Nitro nem a ligação dos globais RNG diretamente às unidades C originais.

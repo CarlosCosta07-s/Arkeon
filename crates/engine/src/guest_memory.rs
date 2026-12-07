@@ -22,6 +22,7 @@ use arkeon_ds_services::{
     PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
     PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
     PxiReceiveCallback, PxiTransport, PxiTransportError, RtcArm7Device, TouchPanelArm7Device,
+    RTC_PXI_FIFO_TAG, RTC_PXI_RESULT_FATAL_ERROR,
     VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES,
     VRAMCNT_REGISTER_BASE, run_host_os_init_lock_peer_pair,
 };
@@ -417,7 +418,13 @@ impl PxiReceiveService {
         &self,
         domain: GuestMemoryDomain,
     ) -> Result<PxiDispatchOutcome, GuestMemoryError> {
-        dispatch_one_pxi_message(&self.transport, &self.callbacks, domain)
+        dispatch_one_pxi_message(
+            &self.transport,
+            &self.callbacks,
+            domain,
+            &self.rtc_device,
+            &self.system_work,
+        )
     }
 
     /// Drena no máximo os 16 slots físicos da FIFO de recepção.
@@ -454,6 +461,8 @@ fn dispatch_one_pxi_message(
     transport: &Mutex<PxiTransport>,
     callbacks: &Mutex<[PxiCallbackTable; 2]>,
     domain: GuestMemoryDomain,
+    rtc_device: &Mutex<Option<RtcArm7Device>>,
+    system_work: &OsSystemWork,
 ) -> Result<PxiDispatchOutcome, GuestMemoryError> {
     let message = {
         let mut transport = transport
@@ -468,6 +477,48 @@ fn dispatch_one_pxi_message(
 
     if message.tag() == 0 {
         return Ok(PxiDispatchOutcome::IgnoredReservedTag);
+    }
+
+    if domain == GuestMemoryDomain::Arm7 && message.tag() == RTC_PXI_FIFO_TAG {
+        if message.is_error() {
+            return Ok(PxiDispatchOutcome::IgnoredErrorWithoutCallback {
+                tag: message.tag(),
+            });
+        }
+
+        // O protocolo RTC usa o comando nos bits 8–14 do payload PXI.
+        let command = ((message.data() & 0x7F00) >> 8) as u8;
+        let result = rtc_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+            .map_or(RTC_PXI_RESULT_FATAL_ERROR, |rtc| {
+                rtc.process_command(command, system_work)
+            });
+        let response_data = (u32::from(command) << 8) | u32::from(result);
+        let response = PxiMessage::new(RTC_PXI_FIFO_TAG, response_data, false)
+            .expect("comando RTC cabe no payload PXI de 26 bits");
+
+        {
+            let mut transport = transport
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            transport
+                .try_send_from_arm7(response)
+                .map_err(GuestMemoryError::PxiTransport)?;
+
+            if transport.receive_irq_requested_for(PxiProcessor::Arm9) {
+                super::os_irq_ffi::raise_host_irq_request(arkeon_ds_services::IrqMask::new(
+                    super::os_irq_ffi::OS_IE_FIFO_RECV,
+                ));
+            }
+        }
+
+        return Ok(PxiDispatchOutcome::RtcCommandProcessed {
+            tag: RTC_PXI_FIFO_TAG,
+            command,
+            result,
+        });
     }
 
     let callback = {
@@ -3552,4 +3603,82 @@ mod tests {
             .unwrap();
         assert_eq!(u16::from_le_bytes(xy), 0xAC00);
     }
+
+    static RTC_PXI_RESPONSE: std::sync::atomic::AtomicU32 =
+        std::sync::atomic::AtomicU32::new(0);
+
+    fn record_rtc_response(tag: u8, data: u32, error: bool) {
+        if tag == arkeon_ds_services::RTC_PXI_FIFO_TAG && !error {
+            RTC_PXI_RESPONSE.store(data, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    #[test]
+    fn rtc_tag_is_served_by_arm7_and_replies_through_the_reverse_fifo() {
+        use arkeon_ds_services::{
+            HostRtcClock, RtcDateTime, RTC_PXI_FIFO_TAG, RTC_PXI_RESULT_SUCCESS,
+        };
+
+        let session = GuestMemorySession::new(16 * 1024, 16 * 1024);
+        let service = session.pxi_receive_service();
+        assert!(service.initialize_endpoint(GuestMemoryDomain::Arm9));
+        assert!(service.initialize_endpoint(GuestMemoryDomain::Arm7));
+
+        let mut clock = HostRtcClock::new(-180).expect("offset civil válido");
+        clock.set_fixed_time(RtcDateTime::new(2026, 12, 7, 12, 34, 56).expect("data RTC válida"));
+        service.configure_rtc_clock(clock);
+        service
+            .set_callback(
+                GuestMemoryDomain::Arm9,
+                RTC_PXI_FIFO_TAG,
+                Some(record_rtc_response),
+            )
+            .expect("registrar callback para inspecionar resposta");
+
+        let command = 0x10_u8;
+        let request = PxiMessage::new(RTC_PXI_FIFO_TAG, u32::from(command) << 8, false)
+            .expect("mensagem RTC válida");
+        service
+            .send_word(GuestMemoryDomain::Arm9, request)
+            .expect("enviar comando RTC ARM9→ARM7");
+
+        assert_eq!(
+            service
+                .dispatch_one(GuestMemoryDomain::Arm7)
+                .expect("processar comando RTC ARM7"),
+            PxiDispatchOutcome::RtcCommandProcessed {
+                tag: RTC_PXI_FIFO_TAG,
+                command,
+                result: RTC_PXI_RESULT_SUCCESS,
+            }
+        );
+
+        let mut date = [0_u8; 4];
+        let mut time = [0_u8; 4];
+        session
+            .os_system_work()
+            .read_rtc_register_bytes(0, &mut date)
+            .expect("ler registrador de data");
+        session
+            .os_system_work()
+            .read_rtc_register_bytes(4, &mut time)
+            .expect("ler registrador de hora");
+        assert_ne!(u32::from_le_bytes(date), 0);
+        assert_ne!(u32::from_le_bytes(time), 0);
+
+        assert_eq!(
+            service
+                .dispatch_one(GuestMemoryDomain::Arm9)
+                .expect("receber resposta RTC ARM7→ARM9"),
+            PxiDispatchOutcome::CallbackInvoked {
+                tag: RTC_PXI_FIFO_TAG,
+            }
+        );
+        assert_eq!(
+            RTC_PXI_RESPONSE.load(std::sync::atomic::Ordering::Acquire),
+            (u32::from(command) << 8) | u32::from(RTC_PXI_RESULT_SUCCESS)
+        );
+    }
+
+
 }

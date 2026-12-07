@@ -344,6 +344,15 @@ pub enum PxiDispatchOutcome {
         /// PXI tag of the dropped error response.
         tag: u8,
     },
+    /// O responder RTC ARM7 executou um comando e enfileirou a resposta PXI.
+    RtcCommandProcessed {
+        /// Tag RTC reservada pelo NitroSDK.
+        tag: u8,
+        /// Comando RTC retirado dos bits 8–14 da palavra PXI.
+        command: u8,
+        /// Código de resultado devolvido pelo dispositivo RTC.
+        result: u8,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

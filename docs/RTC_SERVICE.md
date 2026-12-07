@@ -48,3 +48,10 @@ A presença deste módulo não significa que o jogo já esteja em boot ou que TV
 2. Construir o contexto de checksum sobre o `SaveData` da sessão real e chamar a nova API a partir do fluxo de gameplay original.
 3. Identificar e implementar somente os comandos RTC/NitroSDK realmente chamados pelo fluxo de Platinum.
 4. Integrar RTC, SaveData e FieldSystem no bootstrap nativo do jogo.
+
+
+## PXI ARM7 integration
+
+O endpoint ARM7 do dispatcher PXI agora reconhece automaticamente a tag RTC 5 quando a mensagem chega à FIFO ARM9→ARM7. O dispatcher extrai o comando dos bits 8–14, executa `RtcArm7Device::process_command`, preserva os registradores compartilhados em `OSSystemWork`, devolve `command << 8 | result` na FIFO ARM7→ARM9 e solicita IRQ18 quando o endpoint ARM9 habilitou a notificação. Um RTC não configurado devolve o código fatal 4 em vez de deixar a chamada sem resposta.
+
+A integração depende de a plataforma configurar o offset civil por `GameRuntime::configure_host_rtc` e do peer ARM7 host executar `PxiReceiveService::dispatch_one/dispatch_pending(Arm7)`. Ela não substitui a execução periódica do firmware ARM7 original nem altera a data/hora do sistema operacional.
