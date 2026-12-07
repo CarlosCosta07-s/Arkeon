@@ -1584,6 +1584,19 @@ impl GuestMemorySession {
         self.memory_for_domain(domain).region_range(region_id)
     }
 
+    /// Move os bancos indicados para a janela LCDC e reconstrói o mapa de páginas.
+    ///
+    /// A máscara segue GXVRamLCDC: bit 0=A até bit 8=I. Retorna false para
+    /// bits inexistentes; bancos não selecionados permanecem inalterados.
+    pub fn set_vram_lcdc_bank_mask(&mut self, bank_mask: u16) -> bool {
+        self.vram_memory.set_lcdc_bank_mask(bank_mask)
+    }
+
+    /// Desabilita os bancos atualmente em LCDC e retorna a máscara removida.
+    pub fn disable_vram_lcdc_bank_mask(&mut self) -> u16 {
+        self.vram_memory.disable_lcdc_bank_mask()
+    }
+
     /// Snapshot dos registradores VRAMCNT_A–I e WRAMCNT desta sessão.
     #[must_use]
     pub const fn vram_control_registers(&self) -> arkeon_ds_services::VramControlRegisters {
