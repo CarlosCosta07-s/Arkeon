@@ -20,3 +20,4 @@ pub mod windows;
 
 pub mod present;
 pub mod upload;
+pub mod vram;
