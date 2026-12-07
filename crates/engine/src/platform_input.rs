@@ -5,8 +5,8 @@
 //! devolve somente controles DS; não possui janela nem faz polling de sistema.
 
 use arkeon_ds_services::{
-    DS_KEY_A, DS_KEY_B, DS_KEY_DOWN, DS_KEY_L, DS_KEY_LEFT, DS_KEY_R, DS_KEY_RIGHT,
-    DS_KEY_SELECT, DS_KEY_START, DS_KEY_UP, DS_KEY_X, DS_KEY_Y, DsInputState, DsTouchPoint,
+    DS_KEY_A, DS_KEY_B, DS_KEY_DOWN, DS_KEY_L, DS_KEY_LEFT, DS_KEY_R, DS_KEY_RIGHT, DS_KEY_SELECT,
+    DS_KEY_START, DS_KEY_UP, DS_KEY_X, DS_KEY_Y, DsInputState, DsTouchPoint,
 };
 
 use crate::display_layout::{Layout, Viewport};
@@ -166,8 +166,12 @@ impl std::fmt::Display for TouchControlError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidRect => formatter.write_str("retângulo de controle inválido"),
-            Self::InvalidButton(button) => write!(formatter, "botão virtual inválido: {button:#06x}"),
-            Self::TooManyRegions(count) => write!(formatter, "{count} regiões excedem o limite de controles"),
+            Self::InvalidButton(button) => {
+                write!(formatter, "botão virtual inválido: {button:#06x}")
+            }
+            Self::TooManyRegions(count) => {
+                write!(formatter, "{count} regiões excedem o limite de controles")
+            }
         }
     }
 }
@@ -193,7 +197,10 @@ pub struct TouchControlMapper {
 
 impl TouchControlMapper {
     /// Substitui as regiões; qualquer dedo ativo é liberado quando o layout muda.
-    pub fn set_controls(&mut self, controls: &[TouchControlRegion]) -> Result<(), TouchControlError> {
+    pub fn set_controls(
+        &mut self,
+        controls: &[TouchControlRegion],
+    ) -> Result<(), TouchControlError> {
         if controls.len() > TOUCH_CONTROL_MAX_REGIONS {
             return Err(TouchControlError::TooManyRegions(controls.len()));
         }
@@ -277,7 +284,9 @@ impl TouchControlMapper {
     /// Botões atualmente mantidos por todos os dedos.
     #[must_use]
     pub fn buttons(&self) -> u16 {
-        self.fingers.iter().fold(0, |mask, finger| mask | finger.buttons)
+        self.fingers
+            .iter()
+            .fold(0, |mask, finger| mask | finger.buttons)
     }
 
     /// Informa se uma região deve ser desenhada como pressionada.
@@ -290,7 +299,9 @@ impl TouchControlMapper {
         let mut best: Option<(usize, i64)> = None;
         for (index, control) in self.controls.iter().enumerate() {
             let rect = control.rect;
-            if x < rect.x || y < rect.y || x >= rect.x.saturating_add(rect.width)
+            if x < rect.x
+                || y < rect.y
+                || x >= rect.x.saturating_add(rect.width)
                 || y >= rect.y.saturating_add(rect.height)
             {
                 continue;
@@ -306,7 +317,11 @@ impl TouchControlMapper {
     }
 
     fn buttons_at(&self, original_control: usize, x: i32, y: i32) -> u16 {
-        match self.controls.get(original_control).map(|control| control.kind) {
+        match self
+            .controls
+            .get(original_control)
+            .map(|control| control.kind)
+        {
             Some(TouchControlKind::Dpad) => {
                 let rect = self.controls[original_control].rect;
                 let dx = i64::from(x) - (i64::from(rect.x) + i64::from(rect.width) / 2);
@@ -405,7 +420,10 @@ impl PlatformInputMapper {
         let mut buttons = Vec::with_capacity(bindings.len());
         for (key, button) in bindings {
             if *key == 0 || *button == 0 || *button & !0x0FFF != 0 {
-                return Err(PlatformInputError::InvalidKeyBinding { key: *key, button: *button });
+                return Err(PlatformInputError::InvalidKeyBinding {
+                    key: *key,
+                    button: *button,
+                });
             }
             if keys.contains(key) || buttons.contains(button) {
                 return Err(PlatformInputError::DuplicateKeyBinding);
@@ -453,10 +471,8 @@ impl PlatformInputMapper {
         viewport: &Viewport,
     ) -> PlatformInputState {
         let keyboard = self.read_keyboard(frame.pressed_scancodes);
-        let (pad, pad_active, fast_from_pad) = frame
-            .gamepad
-            .map(map_gamepad)
-            .unwrap_or((0, false, false));
+        let (pad, pad_active, fast_from_pad) =
+            frame.gamepad.map(map_gamepad).unwrap_or((0, false, false));
 
         if pad_active {
             self.pad_has_owned = true;
@@ -477,11 +493,13 @@ impl PlatformInputMapper {
                 .and_then(|point| DsTouchPoint::new(point.x, point.y).ok())
         });
 
-        let fast_from_keyboard = frame
-            .pressed_scancodes
-            .contains(&scancode::TAB);
+        let fast_from_keyboard = frame.pressed_scancodes.contains(&scancode::TAB);
         PlatformInputState {
-            ds: DsInputState { buttons, touch, lid_closed: false },
+            ds: DsInputState {
+                buttons,
+                touch,
+                lid_closed: false,
+            },
             fast_forward: fast_from_keyboard || fast_from_pad,
         }
     }
@@ -504,7 +522,11 @@ impl PlatformInputMapper {
 
     fn read_keyboard(&self, pressed: &[u32]) -> u16 {
         self.key_bindings.iter().fold(0, |buttons, (key, button)| {
-            if pressed.contains(key) { buttons | button } else { buttons }
+            if pressed.contains(key) {
+                buttons | button
+            } else {
+                buttons
+            }
         })
     }
 }
@@ -522,7 +544,10 @@ impl std::fmt::Display for PlatformInputError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidKeyBinding { key, button } => {
-                write!(formatter, "mapeamento inválido: scancode {key}, botão {button:#06x}")
+                write!(
+                    formatter,
+                    "mapeamento inválido: scancode {key}, botão {button:#06x}"
+                )
             }
             Self::DuplicateKeyBinding => formatter.write_str("mapeamento físico duplicado"),
         }
@@ -536,7 +561,8 @@ fn map_gamepad(gamepad: GamepadSnapshot) -> (u16, bool, bool) {
     use gamepad_button as button;
 
     let has_button = |index: u32| gamepad.buttons & (1_u32 << index) != 0;
-    let axis_active = |index: usize| gamepad.axes[index].unsigned_abs() > GAMEPAD_AXIS_THRESHOLD as u16;
+    let axis_active =
+        |index: usize| gamepad.axes[index].unsigned_abs() > GAMEPAD_AXIS_THRESHOLD as u16;
 
     let mut buttons = 0_u16;
     for (index, ds_button) in [
@@ -578,8 +604,12 @@ fn map_gamepad(gamepad: GamepadSnapshot) -> (u16, bool, bool) {
     }
 
     let fast = has_button(button::RIGHT_STICK);
-    let active = buttons != 0 || fast || axis_active(axis::LEFT_X) || axis_active(axis::LEFT_Y)
-        || axis_active(axis::LEFT_TRIGGER) || axis_active(axis::RIGHT_TRIGGER);
+    let active = buttons != 0
+        || fast
+        || axis_active(axis::LEFT_X)
+        || axis_active(axis::LEFT_Y)
+        || axis_active(axis::LEFT_TRIGGER)
+        || axis_active(axis::RIGHT_TRIGGER);
     (buttons, active, fast)
 }
 
@@ -689,7 +719,11 @@ mod tests {
         let mut mapper = PlatformInputMapper::new();
         let touch = mapper.map_frame(
             PlatformInputFrame {
-                pointer: Some(WindowPointer { x: 200, y: 500, pressed: true }),
+                pointer: Some(WindowPointer {
+                    x: 200,
+                    y: 500,
+                    pressed: true,
+                }),
                 ..PlatformInputFrame::default()
             },
             &layout,
@@ -698,7 +732,11 @@ mod tests {
         assert!(touch.ds.touch.is_some());
         let outside = mapper.map_frame(
             PlatformInputFrame {
-                pointer: Some(WindowPointer { x: 200, y: 100, pressed: true }),
+                pointer: Some(WindowPointer {
+                    x: 200,
+                    y: 100,
+                    pressed: true,
+                }),
                 ..PlatformInputFrame::default()
             },
             &layout,
@@ -710,20 +748,32 @@ mod tests {
     #[test]
     fn virtual_touch_controls_support_multitouch_and_keep_quick_taps_visible() {
         use super::{
-            TouchControlKind, TouchControlMapper, TouchControlRect, TouchControlRegion,
-            TOUCH_TAP_MIN_PUMPS,
+            TOUCH_TAP_MIN_PUMPS, TouchControlKind, TouchControlMapper, TouchControlRect,
+            TouchControlRegion,
         };
         let mut touch = TouchControlMapper::default();
-        touch.set_controls(&[
-            TouchControlRegion {
-                rect: TouchControlRect { x: 0, y: 0, width: 120, height: 120 },
-                kind: TouchControlKind::Dpad,
-            },
-            TouchControlRegion {
-                rect: TouchControlRect { x: 180, y: 20, width: 60, height: 60 },
-                kind: TouchControlKind::Button(DS_KEY_A),
-            },
-        ]).unwrap();
+        touch
+            .set_controls(&[
+                TouchControlRegion {
+                    rect: TouchControlRect {
+                        x: 0,
+                        y: 0,
+                        width: 120,
+                        height: 120,
+                    },
+                    kind: TouchControlKind::Dpad,
+                },
+                TouchControlRegion {
+                    rect: TouchControlRect {
+                        x: 180,
+                        y: 20,
+                        width: 60,
+                        height: 60,
+                    },
+                    kind: TouchControlKind::Button(DS_KEY_A),
+                },
+            ])
+            .unwrap();
 
         assert!(touch.finger_down(1, 90, 60));
         assert!(touch.finger_down(2, 210, 50));
