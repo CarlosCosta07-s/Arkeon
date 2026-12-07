@@ -1509,7 +1509,7 @@ impl GuestMemorySession {
                 return Ok(pointer);
             }
 
-            if let Some(pointer) = self.vram_memory.resolve_lcdc_host_pointer(
+            if let Some(pointer) = self.vram_memory.resolve_guest_host_pointer(
                 guest_address.get(),
                 access_size,
                 required_alignment,

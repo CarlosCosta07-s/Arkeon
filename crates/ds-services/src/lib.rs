@@ -101,7 +101,7 @@ pub use vram_control::{
 };
 pub use vram_memory::{
     DsVramMemory, DsVramMemorySnapshot, VRAM_CPU_ADDRESS_BASE, VRAM_CPU_ADDRESS_END,
-    VRAM_CPU_PAGE_SIZE, VRAM_CPU_WINDOW_BYTES, VRAM_PHYSICAL_BYTES,
+    VRAM_CPU_PAGE_SIZE, VRAM_CPU_WINDOW_BYTES, VRAM_LCDC_ADDRESS_BASE, VRAM_PHYSICAL_BYTES,
 };
 
 pub use touch_panel::{

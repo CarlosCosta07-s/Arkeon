@@ -25,7 +25,8 @@ const MAIN_BG_BASE: u32 = 0x0600_0000;
 const SUB_BG_BASE: u32 = 0x0620_0000;
 const MAIN_OBJ_BASE: u32 = 0x0640_0000;
 const SUB_OBJ_BASE: u32 = 0x0660_0000;
-const LCDC_BASE: u32 = 0x0680_0000;
+/// Base guest da janela LCDC contígua dos bancos VRAM A–I.
+pub const VRAM_LCDC_ADDRESS_BASE: u32 = 0x0680_0000;
 
 const BANK_OFFSETS: [usize; 9] = [
     0x00000, 0x20000, 0x40000, 0x60000, 0x80000, 0x90000, 0x94000, 0x98000, 0xA0000,
@@ -172,12 +173,13 @@ impl DsVramMemory {
         true
     }
 
-    /// Resolve um intervalo LCDC para o armazenamento físico contínuo A–I.
+    /// Resolve um intervalo da janela CPU VRAM pelo mapa atual de páginas.
     ///
-    /// O endereço só recebe ponteiro quando cada página do intervalo está
-    /// efetivamente mapeada em LCDC para o deslocamento físico correspondente.
-    /// Isso impede tratar uma janela VRAM desabilitada ou remapeada como RAM.
-    pub fn resolve_lcdc_host_pointer(
+    /// O acesso só recebe ponteiro quando todas as páginas solicitadas estão
+    /// mapeadas e seus offsets físicos formam um intervalo contíguo. Isso cobre
+    /// Main/Sub BG, Main/Sub OBJ e LCDC sem permitir que aritmética C atravesse
+    /// uma página física descontínua ou uma página VRAM desabilitada.
+    pub fn resolve_guest_host_pointer(
         &mut self,
         address: u32,
         access_size: usize,
@@ -187,28 +189,35 @@ impl DsVramMemory {
             return None;
         }
 
-        let offset = usize::try_from(address.checked_sub(LCDC_BASE)?).ok()?;
-        let end = offset.checked_add(access_size)?;
-        if end > self.physical.capacity() || !(address as usize).is_multiple_of(required_alignment)
-        {
+        let cpu_offset = cpu_window_offset(address, access_size)?;
+        if !(address as usize).is_multiple_of(required_alignment) {
             return None;
         }
 
-        let lcdc_first_page = usize::try_from(LCDC_BASE.checked_sub(VRAM_CPU_ADDRESS_BASE)?)
-            .ok()?
-            / VRAM_CPU_PAGE_SIZE;
-        let first_page = offset / VRAM_CPU_PAGE_SIZE;
-        let last_page = (end - 1) / VRAM_CPU_PAGE_SIZE;
+        let end = cpu_offset.checked_add(access_size)?;
+        let first_cpu_page = cpu_offset / VRAM_CPU_PAGE_SIZE;
+        let first_page_offset = cpu_offset % VRAM_CPU_PAGE_SIZE;
+        let last_cpu_page = (end - 1) / VRAM_CPU_PAGE_SIZE;
+        let first_physical_page = self.pages.get(first_cpu_page).copied().flatten()?;
+        let first_physical_offset = first_physical_page.checked_add(first_page_offset)?;
+        let physical_end = first_physical_offset.checked_add(access_size)?;
+        if physical_end > self.physical.capacity() {
+            return None;
+        }
 
-        for physical_page in first_page..=last_page {
-            let cpu_page = lcdc_first_page.checked_add(physical_page)?;
-            let expected_physical_offset = physical_page * VRAM_CPU_PAGE_SIZE;
-            if self.pages.get(cpu_page).copied().flatten() != Some(expected_physical_offset) {
+        for cpu_page in first_cpu_page..=last_cpu_page {
+            let page_delta = cpu_page.checked_sub(first_cpu_page)?;
+            let expected_physical_page = first_physical_page
+                .checked_add(page_delta.checked_mul(VRAM_CPU_PAGE_SIZE)?)?;
+            if self.pages.get(cpu_page).copied().flatten() != Some(expected_physical_page) {
                 return None;
             }
         }
 
-        let pointer = self.physical.as_mut_ptr().wrapping_add(offset);
+        let pointer = self
+            .physical
+            .as_mut_ptr()
+            .wrapping_add(first_physical_offset);
         if !(pointer as usize).is_multiple_of(required_alignment) {
             return None;
         }
@@ -385,7 +394,8 @@ fn write_pages(
 #[cfg(test)]
 mod tests {
     use super::{
-        DsVramMemory, MAIN_BG_BASE, MAIN_OBJ_BASE, SUB_BG_BASE, SUB_OBJ_BASE, VRAM_CPU_ADDRESS_BASE,
+        DsVramMemory, MAIN_BG_BASE, MAIN_OBJ_BASE, SUB_BG_BASE, SUB_OBJ_BASE,
+        VRAM_CPU_ADDRESS_BASE, VRAM_LCDC_ADDRESS_BASE,
     };
 
     #[test]
@@ -438,30 +448,72 @@ mod tests {
     }
 
     #[test]
-    fn lcdc_pointer_requires_contiguous_physical_bank_mapping() {
+    fn guest_vram_pointer_uses_the_current_map_and_rejects_fragmented_ranges() {
         let mut memory = DsVramMemory::new();
-        assert!(memory.resolve_lcdc_host_pointer(LCDC_BASE, 4, 4).is_none());
+        assert!(memory
+            .resolve_guest_host_pointer(MAIN_BG_BASE, 4, 4)
+            .is_none());
+
+        assert!(memory.write_control_bytes(0, &[0x81]));
+        let main_bg = memory
+            .resolve_guest_host_pointer(MAIN_BG_BASE + 8, 4, 4)
+            .expect("banco A está mapeado em Main BG");
+        assert_eq!(
+            main_bg.as_ptr(),
+            memory.physical.as_mut_ptr().wrapping_add(8)
+        );
+        assert!(memory
+            .resolve_guest_host_pointer(MAIN_BG_BASE + 0x1FFF0, 32, 4)
+            .is_none());
+
+        // Banco C entra no próximo segmento Main BG, mas seu offset físico é
+        // 0x40000 e não 0x20000: um único ponteiro não pode cobrir o intervalo.
+        assert!(memory.write_control_bytes(2, &[0x89]));
+        assert!(memory
+            .resolve_guest_host_pointer(MAIN_BG_BASE, 0x40000, 4)
+            .is_none());
+        let bank_c = memory
+            .resolve_guest_host_pointer(MAIN_BG_BASE + 0x20000, 0x20000, 4)
+            .expect("as páginas internas do banco C são contíguas");
+        assert_eq!(
+            bank_c.as_ptr(),
+            memory.physical.as_mut_ptr().wrapping_add(0x40000)
+        );
+
+        assert!(memory.write_control_bytes(0, &[0x82]));
+        assert!(memory
+            .resolve_guest_host_pointer(MAIN_BG_BASE, 4, 4)
+            .is_none());
+        assert!(memory
+            .resolve_guest_host_pointer(MAIN_OBJ_BASE, 4, 4)
+            .is_some());
+    }
+
+    #[test]
+    fn lcdc_pointer_requires_all_nine_banks_in_physical_order() {
+        let mut memory = DsVramMemory::new();
+        assert!(memory
+            .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE, 4, 4)
+            .is_none());
 
         assert!(memory.write_control_bytes(0, &[0x80; 7]));
         assert!(memory.write_control_bytes(8, &[0x80; 2]));
 
         let pointer = memory
-            .resolve_lcdc_host_pointer(LCDC_BASE, VRAM_PHYSICAL_BYTES, 4)
+            .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE, VRAM_PHYSICAL_BYTES, 4)
             .expect("todos os bancos A-I estão contíguos em LCDC");
         assert_eq!(pointer.as_ptr(), memory.physical.as_mut_ptr());
-        assert!(
-            memory
-                .resolve_lcdc_host_pointer(LCDC_BASE + 4, VRAM_PHYSICAL_BYTES, 4)
-                .is_none()
-        );
-        assert!(
-            memory
-                .resolve_lcdc_host_pointer(LCDC_BASE, VRAM_PHYSICAL_BYTES + 1, 4)
-                .is_none()
-        );
+        assert!(memory
+            .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE + 4, VRAM_PHYSICAL_BYTES, 4)
+            .is_none());
+        assert!(memory
+            .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE, VRAM_PHYSICAL_BYTES + 1, 4)
+            .is_none());
 
         assert!(memory.write_control_bytes(0, &[0x81]));
-        assert!(memory.resolve_lcdc_host_pointer(LCDC_BASE, 4, 4).is_none());
+        assert!(memory
+            .resolve_guest_host_pointer(VRAM_LCDC_ADDRESS_BASE, 4, 4)
+            .is_none());
     }
 
     #[test]
