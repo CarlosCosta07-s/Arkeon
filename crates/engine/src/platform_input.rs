@@ -297,7 +297,7 @@ impl TouchControlMapper {
             }
             let dx = i64::from(x) - (i64::from(rect.x) + i64::from(rect.width) / 2);
             let dy = i64::from(y) - (i64::from(rect.y) + i64::from(rect.height) / 2);
-            let distance = dx * dx + dy * dy;
+            let distance = dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy));
             if best.is_none_or(|(_, current)| distance < current) {
                 best = Some((index, distance));
             }
