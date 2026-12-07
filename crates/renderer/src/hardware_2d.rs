@@ -454,33 +454,89 @@ pub fn render_display_engine(
     })
 }
 
-/// Sincroniza VRAM e renderiza os dois engines no mesmo snapshot lógico.
+/// Renderer 2D com armazenamento de VRAM persistente entre quadros.
 ///
-/// O engine principal alimenta a tela superior; o secundário alimenta a tela
-/// inferior. O layout final pode manter as duas telas ou selecionar uma delas.
+/// Manter o mapa físico vivo evita recriar a tabela de páginas e os slots de
+/// textura/paleta a cada frame. O chamador continua responsável por fornecer
+/// snapshots coerentes do mesmo limite de VBlank.
+#[derive(Debug, Clone)]
+pub struct Hardware2dRenderer {
+    vram: Vram,
+}
+
+impl Default for Hardware2dRenderer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Hardware2dRenderer {
+    /// Cria o renderer com VRAM e mapas inicialmente zerados.
+    #[must_use]
+    pub fn new() -> Self {
+        Self { vram: Vram::new() }
+    }
+
+    /// Sincroniza a VRAM e compõe ambos os engines no mesmo snapshot lógico.
+    ///
+    /// O engine principal alimenta a tela superior; o secundário alimenta a
+    /// tela inferior. O layout final pode manter as duas telas ou selecionar
+    /// uma delas.
+    pub fn render_pair(
+        &mut self,
+        memory: &Hardware2dMemory<'_>,
+        layout: PresentationLayout,
+    ) -> Result<Hardware2dPairFrame, Hardware2dError> {
+        validate_display_snapshot(memory)?;
+        if memory.vram_physical_bytes.len() != VRAM_TOTAL_SIZE {
+            return Err(Hardware2dError::InvalidSnapshot {
+                name: "physical VRAM",
+                actual: memory.vram_physical_bytes.len(),
+                expected: VRAM_TOTAL_SIZE,
+            });
+        }
+
+        self.vram.sync_physical_snapshot(memory.vram_physical_bytes, memory.vram_bank_controls)?;
+        let main = render_display_engine(&self.vram, memory, DisplayEngine::Main)?;
+        let sub = render_display_engine(&self.vram, memory, DisplayEngine::Sub)?;
+        let presented = compose_presented_frame(&main.pixels, &sub.pixels, layout)?;
+        Ok(Hardware2dPairFrame {
+            main,
+            sub,
+            presented,
+        })
+    }
+
+    /// Renderiza somente o engine principal a partir do último snapshot sincronizado.
+    pub fn render_main(
+        &self,
+        memory: &Hardware2dMemory<'_>,
+    ) -> Result<Hardware2dFrame, Hardware2dError> {
+        render_display_engine(&self.vram, memory, DisplayEngine::Main)
+    }
+
+    /// Renderiza somente o engine secundário a partir do último snapshot sincronizado.
+    pub fn render_sub(
+        &self,
+        memory: &Hardware2dMemory<'_>,
+    ) -> Result<Hardware2dFrame, Hardware2dError> {
+        render_display_engine(&self.vram, memory, DisplayEngine::Sub)
+    }
+
+    /// Geração do mapa/dados VRAM atualmente mantido pelo renderer.
+    #[must_use]
+    pub const fn vram_generation(&self) -> u64 {
+        self.vram.generation()
+    }
+}
+
+/// Atalho stateless para testes e ferramentas. O loop de frames deve manter
+/// uma instância de Hardware2dRenderer e chamar render_pair repetidamente.
 pub fn render_display_pair(
     memory: &Hardware2dMemory<'_>,
     layout: PresentationLayout,
 ) -> Result<Hardware2dPairFrame, Hardware2dError> {
-    validate_display_snapshot(memory)?;
-    if memory.vram_physical_bytes.len() != VRAM_TOTAL_SIZE {
-        return Err(Hardware2dError::InvalidSnapshot {
-            name: "physical VRAM",
-            actual: memory.vram_physical_bytes.len(),
-            expected: VRAM_TOTAL_SIZE,
-        });
-    }
-
-    let mut vram = Vram::new();
-    vram.sync_physical_snapshot(memory.vram_physical_bytes, memory.vram_bank_controls)?;
-    let main = render_display_engine(&vram, memory, DisplayEngine::Main)?;
-    let sub = render_display_engine(&vram, memory, DisplayEngine::Sub)?;
-    let presented = compose_presented_frame(&main.pixels, &sub.pixels, layout)?;
-    Ok(Hardware2dPairFrame {
-        main,
-        sub,
-        presented,
-    })
+    Hardware2dRenderer::new().render_pair(memory, layout)
 }
 
 fn validate_display_snapshot(memory: &Hardware2dMemory<'_>) -> Result<(), Hardware2dError> {
