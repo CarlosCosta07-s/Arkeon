@@ -123,7 +123,7 @@ pub extern "C" fn os_set_irq_stack_warning_offset(offset: u32) {
 /// NitroSDK OS_GetIrqStackStatus: retorna OSStackStatus ou -1 em erro do serviço host.
 #[unsafe(export_name = "OS_GetIrqStackStatus")]
 pub extern "C" fn os_get_irq_stack_status() -> c_int {
-    let result = with_active_session_mut(platinum_irq_stack_status);
+    let result = with_active_session_mut(|session| platinum_irq_stack_status(session));
     match result {
         Some(Ok(status)) => match status {
             PlatinumIrqStackStatus::NoError => OS_STACK_NO_ERROR,
