@@ -137,8 +137,10 @@ fn read_extended_palette(
         &mut bytes,
     )?;
     Ok(bytes
-        .chunks_exact(2)
-        .map(|color| u16::from_le_bytes([color[0], color[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|color| u16::from_le_bytes(*color))
         .collect())
 }
 
