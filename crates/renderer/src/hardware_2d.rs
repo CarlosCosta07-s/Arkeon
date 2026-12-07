@@ -12,23 +12,23 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::affine_bg::AffineBgTransform;
 use crate::background_builder::{
-    BackgroundBuildError, RenderedBackground, render_affine_background,
-    render_bitmap_background, render_extended_affine_background, render_text_background,
+    BackgroundBuildError, RenderedBackground, render_affine_background, render_bitmap_background,
+    render_extended_affine_background, render_text_background,
 };
 use crate::color_effects::{
-    ColorEffectConfig, ColorEffectError, ColorEffectMode, darken_bgr555, brighten_bgr555,
+    ColorEffectConfig, ColorEffectError, ColorEffectMode, brighten_bgr555, darken_bgr555,
 };
 use crate::compose::{
-    ComposeError, ComposePalettes, RgbaBgInput, RgbaComposeScene,
-    compose_rgba_with_windows, compose_rgba_with_windows_and_effects,
+    ComposeError, ComposePalettes, RgbaBgInput, RgbaComposeScene, compose_rgba_with_windows,
+    compose_rgba_with_windows_and_effects,
 };
 use crate::display::{BackgroundKind, DisplayControl, DisplayEngine, DisplayMode};
 use crate::mosaic::MosaicRegisters;
 use crate::obj::{ObjError, ObjLayer, ObjMapping};
 use crate::palette::bgr555_to_rgba;
 use crate::present::{
-    DS_SCREEN_HEIGHT, DS_SCREEN_WIDTH, PresentationError, PresentationLayout,
-    PresentedFrame, compose_presented_frame,
+    DS_SCREEN_HEIGHT, DS_SCREEN_WIDTH, PresentationError, PresentationLayout, PresentedFrame,
+    compose_presented_frame,
 };
 use crate::vram::{VRAM_TOTAL_SIZE, Vram, VramError, VramWindow};
 use crate::windows::{ObjWindowMask, RectWindow, WindowError, WindowSystem};
@@ -159,11 +159,21 @@ pub enum Hardware2dError {
 impl Display for Hardware2dError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidSnapshot { name, actual, expected } => {
-                write!(formatter, "snapshot {name} contém {actual} bytes; esperado {expected}")
+            Self::InvalidSnapshot {
+                name,
+                actual,
+                expected,
+            } => {
+                write!(
+                    formatter,
+                    "snapshot {name} contém {actual} bytes; esperado {expected}"
+                )
             }
             Self::UnsupportedDisplayMode(mode) => {
-                write!(formatter, "modo de display {mode:?} ainda não tem saída integrada")
+                write!(
+                    formatter,
+                    "modo de display {mode:?} ainda não tem saída integrada"
+                )
             }
             Self::Vram(error) => write!(formatter, "VRAM 2D: {error}"),
             Self::Background(error) => write!(formatter, "background 2D: {error}"),
@@ -179,31 +189,45 @@ impl Display for Hardware2dError {
 impl Error for Hardware2dError {}
 
 impl From<VramError> for Hardware2dError {
-    fn from(error: VramError) -> Self { Self::Vram(error) }
+    fn from(error: VramError) -> Self {
+        Self::Vram(error)
+    }
 }
 
 impl From<BackgroundBuildError> for Hardware2dError {
-    fn from(error: BackgroundBuildError) -> Self { Self::Background(error) }
+    fn from(error: BackgroundBuildError) -> Self {
+        Self::Background(error)
+    }
 }
 
 impl From<ObjError> for Hardware2dError {
-    fn from(error: ObjError) -> Self { Self::Object(error) }
+    fn from(error: ObjError) -> Self {
+        Self::Object(error)
+    }
 }
 
 impl From<WindowError> for Hardware2dError {
-    fn from(error: WindowError) -> Self { Self::Window(error) }
+    fn from(error: WindowError) -> Self {
+        Self::Window(error)
+    }
 }
 
 impl From<ComposeError> for Hardware2dError {
-    fn from(error: ComposeError) -> Self { Self::Compose(error) }
+    fn from(error: ComposeError) -> Self {
+        Self::Compose(error)
+    }
 }
 
 impl From<PresentationError> for Hardware2dError {
-    fn from(error: PresentationError) -> Self { Self::Presentation(error) }
+    fn from(error: PresentationError) -> Self {
+        Self::Presentation(error)
+    }
 }
 
 impl From<ColorEffectError> for Hardware2dError {
-    fn from(error: ColorEffectError) -> Self { Self::ColorEffect(error) }
+    fn from(error: ColorEffectError) -> Self {
+        Self::ColorEffect(error)
+    }
 }
 
 /// Renderiza o estado de um engine 2D, sem acessar diretamente memória guest.
@@ -245,11 +269,13 @@ pub fn render_display_engine(
     let mosaic = MosaicRegisters::from_register(read_u16(registers, REG_MOSAIC));
     let mut warnings = Vec::new();
     let mut backgrounds = Vec::new();
-    backgrounds.try_reserve_exact(4).map_err(|_| Hardware2dError::InvalidSnapshot {
-        name: "BG layer allocation",
-        actual: 0,
-        expected: 4,
-    })?;
+    backgrounds
+        .try_reserve_exact(4)
+        .map_err(|_| Hardware2dError::InvalidSnapshot {
+            name: "BG layer allocation",
+            actual: 0,
+            expected: 4,
+        })?;
 
     for bg_index in 0..4_u8 {
         let bgcnt = read_u16(registers, REG_BG0CNT + usize::from(bg_index) * 2);
@@ -274,9 +300,9 @@ pub fn render_display_engine(
                 warnings.push(Hardware2dWarning::LargeBitmapBgOmitted { bg_index });
                 continue;
             }
-            BackgroundKind::Text => render_text_background(
-                vram, display, bg_index, bgcnt, hofs, vofs, &bg_palette,
-            )?,
+            BackgroundKind::Text => {
+                render_text_background(vram, display, bg_index, bgcnt, hofs, vofs, &bg_palette)?
+            }
             BackgroundKind::Affine => {
                 let transform = read_affine_transform(registers, bg_index);
                 render_affine_background(vram, display, bg_index, bgcnt, transform, &bg_palette)?
@@ -284,25 +310,36 @@ pub fn render_display_engine(
             BackgroundKind::Extended => {
                 let transform = read_affine_transform(registers, bg_index);
                 if bgcnt & (1 << 7) != 0 {
-                    render_bitmap_background(vram, display, bg_index, bgcnt, transform, &bg_palette)?
+                    render_bitmap_background(
+                        vram,
+                        display,
+                        bg_index,
+                        bgcnt,
+                        transform,
+                        &bg_palette,
+                    )?
                 } else {
                     render_extended_affine_background(
-                        vram, display, bg_index, bgcnt, transform, &bg_palette,
+                        vram,
+                        display,
+                        bg_index,
+                        bgcnt,
+                        transform,
+                        &bg_palette,
                     )?
                 }
             }
         };
 
         if bg_registers.mosaic {
-            rendered.rgba = mosaic.background().apply_rgba(
-                DS_SCREEN_WIDTH,
-                DS_SCREEN_HEIGHT,
-                &rendered.rgba,
-            ).map_err(|_| Hardware2dError::InvalidSnapshot {
-                name: "BG mosaic raster",
-                actual: rendered.rgba.len(),
-                expected: (DS_SCREEN_WIDTH * DS_SCREEN_HEIGHT) as usize,
-            })?;
+            rendered.rgba = mosaic
+                .background()
+                .apply_rgba(DS_SCREEN_WIDTH, DS_SCREEN_HEIGHT, &rendered.rgba)
+                .map_err(|_| Hardware2dError::InvalidSnapshot {
+                    name: "BG mosaic raster",
+                    actual: rendered.rgba.len(),
+                    expected: (DS_SCREEN_WIDTH * DS_SCREEN_HEIGHT) as usize,
+                })?;
         }
         backgrounds.push(rendered);
     }
@@ -389,7 +426,9 @@ pub fn render_display_engine(
     let scene = RgbaComposeScene {
         indexed_bgs: &[],
         rgba_bgs: &rgba_backgrounds,
-        objects: object_result.as_ref().map(|result| result.pixels.as_slice()),
+        objects: object_result
+            .as_ref()
+            .map(|result| result.pixels.as_slice()),
         palettes,
     };
 
@@ -437,18 +476,38 @@ pub fn render_display_pair(
     let main = render_display_engine(&vram, memory, DisplayEngine::Main)?;
     let sub = render_display_engine(&vram, memory, DisplayEngine::Sub)?;
     let presented = compose_presented_frame(&main.pixels, &sub.pixels, layout)?;
-    Ok(Hardware2dPairFrame { main, sub, presented })
+    Ok(Hardware2dPairFrame {
+        main,
+        sub,
+        presented,
+    })
 }
 
 fn validate_display_snapshot(memory: &Hardware2dMemory<'_>) -> Result<(), Hardware2dError> {
     for (name, actual, expected) in [
-        ("main display registers", memory.main_registers.len(), DS_DISPLAY_REGISTER_BYTES),
-        ("sub display registers", memory.sub_registers.len(), DS_DISPLAY_REGISTER_BYTES),
-        ("palette RAM", memory.palette_ram.len(), DS_DISPLAY_PALETTE_BYTES),
+        (
+            "main display registers",
+            memory.main_registers.len(),
+            DS_DISPLAY_REGISTER_BYTES,
+        ),
+        (
+            "sub display registers",
+            memory.sub_registers.len(),
+            DS_DISPLAY_REGISTER_BYTES,
+        ),
+        (
+            "palette RAM",
+            memory.palette_ram.len(),
+            DS_DISPLAY_PALETTE_BYTES,
+        ),
         ("OAM", memory.oam.len(), DS_DISPLAY_OAM_BYTES),
     ] {
         if actual != expected {
-            return Err(Hardware2dError::InvalidSnapshot { name, actual, expected });
+            return Err(Hardware2dError::InvalidSnapshot {
+                name,
+                actual,
+                expected,
+            });
         }
     }
     Ok(())
@@ -620,7 +679,8 @@ mod tests {
             vram_bank_controls: controls,
         };
         let mut vram = crate::vram::Vram::new();
-        vram.sync_physical_snapshot(&physical_vram, controls).unwrap();
+        vram.sync_physical_snapshot(&physical_vram, controls)
+            .unwrap();
         let frame = render_display_engine(&vram, &memory, DisplayEngine::Main).unwrap();
 
         assert_eq!(frame.width, 256);
