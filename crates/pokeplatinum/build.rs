@@ -92,12 +92,14 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos não dependem de estado global ou serviço Nitro.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 5] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 7] = [
     "VarsFlags_Init",
     "PalPad_Init",
     "RegulationBattles_Init",
     "Journal_Init10",
+    "ChatotCry_Init",
     "Ribbons_Init",
+    "GlobalTrade_Init",
 ];
 
 /// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
@@ -2641,6 +2643,10 @@ fn main() {
         upstream_include_dir.join("trainer_info.h"),
         upstream_include_dir.join("constants/string.h"),
         upstream_include_dir.join("constants/charcode.h"),
+        upstream_include_dir.join("chatot_cry.h"),
+        upstream_include_dir.join("struct_defs/chatot_cry.h"),
+        upstream_include_dir.join("global_trade.h"),
+        upstream_include_dir.join("pokemon.h"),
         upstream_include_dir.join("string_gf.h"),
         upstream_include_dir.join("charcode.h"),
     ];

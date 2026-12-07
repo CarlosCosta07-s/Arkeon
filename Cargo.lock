@@ -125,6 +125,7 @@ name = "arkeon-pokeplatinum"
 version = "0.1.0"
 dependencies = [
  "arkeon-cartridge",
+ "arkeon-ds-sdk-compat",
  "cc",
 ]
 

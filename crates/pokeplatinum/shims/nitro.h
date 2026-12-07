@@ -43,6 +43,10 @@ _Static_assert(sizeof(u32) == 4, "Nitro u32 must be 32 bits");
 _Static_assert(sizeof(u64) == 8, "Nitro u64 must be 64 bits");
 _Static_assert(sizeof(BOOL) == sizeof(int), "Nitro BOOL host ABI must match int");
 
+/* Implementados pelo serviço MI do crate arkeon-ds-sdk-compat. */
+void MI_CpuClear32(void *destination, u32 size);
+void MI_CpuClearFast(void *destination, u32 size);
+
 #include <nitro/fx/fx.h>
 #include <nitro/fs/file.h>
 #include <nitro/fs/archive.h>

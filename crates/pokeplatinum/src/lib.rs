@@ -1381,6 +1381,13 @@ pub enum UpstreamSaveTableInitError {
         /// Tamanho real do buffer.
         actual: usize,
     },
+    /// O endereço da página não satisfaz o alinhamento da estrutura C original.
+    MisalignedBuffer {
+        /// ID original da entrada.
+        data_id: u32,
+        /// Alinhamento exigido em bytes.
+        required_alignment: usize,
+    },
 }
 
 impl Display for UpstreamSaveTableInitError {
@@ -1405,6 +1412,13 @@ impl Display for UpstreamSaveTableInitError {
                 formatter,
                 "buffer da entrada {data_id} tem {actual} bytes; {required} são necessários"
             ),
+            Self::MisalignedBuffer {
+                data_id,
+                required_alignment,
+            } => write!(
+                formatter,
+                "buffer da entrada {data_id} precisa estar alinhado a {required_alignment} bytes"
+            ),
         }
     }
 }
@@ -1413,9 +1427,21 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// O conjunto inicial contém VarsFlags, PalPad, RegulationBattles, Journal e Ribbons.
-/// As outras 33 entradas retornam UnsupportedInitializer; esta API não
+/// O conjunto inicial contém VarsFlags, PalPad, RegulationBattles, Journal, ChatotCry, Ribbons e GlobalTrade.
+/// As outras 31 entradas retornam UnsupportedInitializer; esta API não
 /// representa ainda SaveData_Clear nem a criação completa de save novo.
+fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
+    match init_function {
+        "VarsFlags_Init" | "RegulationBattles_Init" => 2,
+        "PalPad_Init" | "Journal_Init10" | "ChatotCry_Init" | "GlobalTrade_Init" => 4,
+        _ => 1,
+    }
+}
+
+/// Executa uma initFunc original quando sua dependência foi auditada e ligada.
+///
+/// O chamador precisa entregar uma página alinhada conforme a estrutura C
+/// original; isso é validado antes da chamada FFI.
 pub fn initialize_supported_upstream_save_table_entry(
     data_id: u32,
     page: &mut [u8],
@@ -1431,6 +1457,13 @@ pub fn initialize_supported_upstream_save_table_entry(
             data_id,
             required,
             actual: page.len(),
+        });
+    }
+    let required_alignment = upstream_save_table_init_required_alignment(entry.init_function);
+    if !(page.as_ptr() as usize).is_multiple_of(required_alignment) {
+        return Err(UpstreamSaveTableInitError::MisalignedBuffer {
+            data_id,
+            required_alignment,
         });
     }
 
@@ -2639,7 +2672,7 @@ mod ffi {
 
     pub(super) fn save_table_initialize_supported(data_id: u32, page: *mut u8) -> i32 {
         // SAFETY: o chamador Rust valida o ID e o comprimento pela sizeFunc
-        // original; o dispatcher só chama os cinco corpos extraídos e auditados.
+        // original; o dispatcher só chama os sete corpos extraídos e auditados.
         unsafe { Arkeon_SaveTable_InitializeSupported(data_id, page) }
     }
 
@@ -3825,7 +3858,9 @@ mod upstream_save_table_tests {
             (9, "PalPad_Init"),
             (13, "RegulationBattles_Init"),
             (18, "Journal_Init10"),
+            (22, "ChatotCry_Init"),
             (24, "Ribbons_Init"),
+            (26, "GlobalTrade_Init"),
         ];
 
         assert_eq!(UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT, expected.len());
@@ -3834,6 +3869,9 @@ mod upstream_save_table_tests {
             expected.map(|(data_id, _)| data_id)
         );
 
+        #[repr(align(4))]
+        struct AlignedSavePage([u8; 4096]);
+
         for (data_id, init_function) in expected {
             let entry = entries
                 .iter()
@@ -3841,9 +3879,11 @@ mod upstream_save_table_tests {
                 .expect("entrada SaveTable presente");
             assert_eq!(entry.init_function, init_function);
             let body_size = entry.raw_size as usize;
-            let mut page = vec![0xA5; body_size + 16];
+            assert!(body_size + 16 <= 4096);
+            let mut storage = AlignedSavePage([0xA5; 4096]);
+            let page = &mut storage.0[..body_size + 16];
 
-            initialize_supported_upstream_save_table_entry(data_id, &mut page)
+            initialize_supported_upstream_save_table_entry(data_id, page)
                 .expect("executar initFunc original");
 
             if data_id == 9 {
@@ -3866,11 +3906,38 @@ mod upstream_save_table_tests {
                     "{init_function} deve zerar o objeto inicializado"
                 );
             }
+            if data_id == 22 || data_id == 26 {
+                assert_eq!(body_size % 4, 0, "{init_function} usa limpeza por palavra");
+            }
             assert!(
                 page[body_size..].iter().all(|byte| *byte == 0xA5),
                 "{init_function} escreveu além do tamanho medido"
             );
         }
+    }
+
+    #[test]
+    fn rejects_misaligned_pal_pad_page_before_calling_c() {
+        #[repr(align(4))]
+        struct AlignedSavePage([u8; 4096]);
+
+        let entry = upstream_save_table_entries()
+            .expect("38 sizeFunc originais")
+            .into_iter()
+            .find(|entry| entry.data_id == 9)
+            .expect("PalPad presente");
+        let mut storage = AlignedSavePage([0xA5; 4096]);
+        let page = &mut storage.0[1..1 + entry.raw_size as usize];
+
+        assert_eq!((page.as_ptr() as usize) % 4, 1);
+        assert!(matches!(
+            initialize_supported_upstream_save_table_entry(9, page),
+            Err(UpstreamSaveTableInitError::MisalignedBuffer {
+                data_id: 9,
+                required_alignment: 4
+            })
+        ));
+        assert!(page.iter().all(|byte| *byte == 0xA5));
     }
 
     #[test]
