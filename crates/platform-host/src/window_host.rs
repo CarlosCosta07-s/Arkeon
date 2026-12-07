@@ -9,6 +9,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
+use crate::wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError};
 use arkeon_engine::display_layout::{Layout, Viewport};
 use arkeon_engine::input_router::{InputRouterError, InputRouterHandle};
 use arkeon_engine::platform_events::{
@@ -19,9 +20,7 @@ use arkeon_engine::surface_lifecycle::{
     SurfaceAction, SurfaceExtent, SurfaceLifecycle, SurfaceLifecycleError,
 };
 use arkeon_renderer::present::PresentedFrame;
-use arkeon_renderer::upload::{GpuUploadError, GpuUploadFrame};
-use crate::wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError};
-use winit::application::ApplicationHandler;
+use arkeon_renderer::upload::{GpuUploadError, GpuUploadFrame};use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::error::EventLoopError;
 use winit::event::{ElementState, MouseButton, Touch, TouchPhase, WindowEvent};
@@ -273,10 +272,7 @@ impl Wake for ThreadWaker {
     }
 }
 
-fn block_on_cancellable<F: Future>(
-    future: F,
-    cancelled: Arc<AtomicBool>,
-) -> Option<F::Output> {
+fn block_on_cancellable<F: Future>(future: F, cancelled: Arc<AtomicBool>) -> Option<F::Output> {
     let worker = thread::current();
     let waker = Waker::from(Arc::new(ThreadWaker(worker.clone())));
     let mut context = Context::from_waker(&waker);
@@ -307,9 +303,7 @@ fn lock_shared(shared: &Mutex<HostSharedState>) -> MutexGuard<'_, HostSharedStat
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn lock_upload(
-    upload: &Mutex<Option<GpuUploadFrame>>,
-) -> MutexGuard<'_, Option<GpuUploadFrame>> {
+fn lock_upload(upload: &Mutex<Option<GpuUploadFrame>>) -> MutexGuard<'_, Option<GpuUploadFrame>> {
     upload.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -375,10 +369,7 @@ impl WindowHost {
     /// # Errors
     ///
     /// Retorna erro para dimensões vazias ou falha ao inicializar o event loop.
-    pub fn with_canvas(
-        canvas_width: u32,
-        canvas_height: u32,
-    ) -> Result<Self, WindowHostError> {
+    pub fn with_canvas(canvas_width: u32, canvas_height: u32) -> Result<Self, WindowHostError> {
         if canvas_width == 0 || canvas_height == 0 {
             return Err(WindowHostError::InvalidCanvasExtent);
         }
@@ -554,9 +545,7 @@ impl WindowApplication {
         let Some(result) = result else {
             return;
         };
-        let active_generation = lock_shared(&self.input.shared)
-            .surface
-            .active_generation();
+        let active_generation = lock_shared(&self.input.shared).surface.active_generation();
         if active_generation != Some(generation) || self.window.is_none() {
             return;
         }
@@ -694,9 +683,7 @@ impl ApplicationHandler<HostUserEvent> for WindowApplication {
             .resumed(size.width, size.height);
         self.record_surface_action(result, event_loop);
 
-        if let Some(generation) = lock_shared(&self.input.shared)
-            .surface
-            .active_generation()
+        if let Some(generation) = lock_shared(&self.input.shared).surface.active_generation()
             && self.presenter.is_none()
             && self.presenter_initialization.is_none()
         {
