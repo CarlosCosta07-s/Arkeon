@@ -496,7 +496,8 @@ impl Hardware2dRenderer {
             });
         }
 
-        self.vram.sync_physical_snapshot(memory.vram_physical_bytes, memory.vram_bank_controls)?;
+        self.vram
+            .sync_physical_snapshot(memory.vram_physical_bytes, memory.vram_bank_controls)?;
         let main = render_display_engine(&self.vram, memory, DisplayEngine::Main)?;
         let sub = render_display_engine(&self.vram, memory, DisplayEngine::Sub)?;
         let presented = compose_presented_frame(&main.pixels, &sub.pixels, layout)?;
