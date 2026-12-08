@@ -1,4 +1,7 @@
 #include <SDL3/SDL.h>
+#if defined(ARKEON_SDL3_GL_HOST)
+#include <SDL3/SDL_opengl.h>
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,10 +29,63 @@ typedef struct ArkeonSdl3Input {
     int32_t window_height;
 } ArkeonSdl3Input;
 
+#if defined(ARKEON_SDL3_GL_HOST)
+/*
+ * This narrow canvas presenter follows the generic screen quad and sharp
+ * sampling rule in Project-Holon/eidos engine/platform/plat_gl.c (MIT,
+ * revision 279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce). Eidos' DS 3D/2D GPU
+ * pipelines remain separate until Arkeon supplies G3dSnapshot/G2dGpuFrame.
+ */
+typedef struct ArkeonGlApi {
+    GLuint (APIENTRY *create_shader)(GLenum);
+    void (APIENTRY *shader_source)(GLuint, GLsizei, const GLchar *const *, const GLint *);
+    void (APIENTRY *compile_shader)(GLuint);
+    void (APIENTRY *get_shader_iv)(GLuint, GLenum, GLint *);
+    void (APIENTRY *get_shader_log)(GLuint, GLsizei, GLsizei *, GLchar *);
+    GLuint (APIENTRY *create_program)(void);
+    void (APIENTRY *attach_shader)(GLuint, GLuint);
+    void (APIENTRY *link_program)(GLuint);
+    void (APIENTRY *get_program_iv)(GLuint, GLenum, GLint *);
+    void (APIENTRY *get_program_log)(GLuint, GLsizei, GLsizei *, GLchar *);
+    void (APIENTRY *delete_shader)(GLuint);
+    void (APIENTRY *delete_program)(GLuint);
+    void (APIENTRY *use_program)(GLuint);
+    GLint (APIENTRY *get_uniform_location)(GLuint, const GLchar *);
+    void (APIENTRY *uniform_1i)(GLint, GLint);
+    void (APIENTRY *uniform_2f)(GLint, GLfloat, GLfloat);
+    void (APIENTRY *uniform_4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
+    void (APIENTRY *gen_vertex_arrays)(GLsizei, GLuint *);
+    void (APIENTRY *bind_vertex_array)(GLuint);
+    void (APIENTRY *delete_vertex_arrays)(GLsizei, const GLuint *);
+    void (APIENTRY *gen_textures)(GLsizei, GLuint *);
+    void (APIENTRY *bind_texture)(GLenum, GLuint);
+    void (APIENTRY *delete_textures)(GLsizei, const GLuint *);
+    void (APIENTRY *tex_parameter_i)(GLenum, GLenum, GLint);
+    void (APIENTRY *pixel_store_i)(GLenum, GLint);
+    void (APIENTRY *tex_image_2d)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint,
+                                  GLenum, GLenum, const void *);
+    void (APIENTRY *viewport)(GLint, GLint, GLsizei, GLsizei);
+    void (APIENTRY *clear_color)(GLfloat, GLfloat, GLfloat, GLfloat);
+    void (APIENTRY *clear)(GLbitfield);
+    void (APIENTRY *draw_arrays)(GLenum, GLint, GLsizei);
+    GLuint program;
+    GLuint vao;
+    GLuint texture;
+    GLint uniform_rect;
+    GLint uniform_tex;
+    GLint uniform_texsize;
+    GLint uniform_dstsize;
+} ArkeonGlApi;
+#endif
+
 typedef struct ArkeonSdl3Host {
     SDL_Window *window;
     SDL_Renderer *renderer;
     SDL_Texture *canvas;
+#if defined(ARKEON_SDL3_GL_HOST)
+    SDL_GLContext gl_context;
+    ArkeonGlApi gl;
+#endif
     SDL_AudioStream *audio_stream;
     SDL_Gamepad *gamepad;
     uint32_t canvas_width;
