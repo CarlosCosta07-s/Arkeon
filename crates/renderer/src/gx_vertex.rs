@@ -688,7 +688,7 @@ mod tests {
     }
 
     #[test]
-    fn relative_vertex_uses_nine_fraction_bits_divided_by_eight() {
+    fn relative_vertex_sign_extends_small_deltas_into_fx12() {
         let mut engine = GxVertexEngine::new();
         begin(&mut engine, 0);
         engine.apply(&vertex16(100, -100, 0)).unwrap();
