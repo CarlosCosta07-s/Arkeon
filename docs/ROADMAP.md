@@ -466,8 +466,11 @@ A validação cobre o prefixo host na sessão temporária de `--prepare-os-init`
 - [x] Integrar Hardware2dHostSession::render_unified/render_unified_and_submit ao caminho de apresentação WGPU, preservando o Dual Screen como fallback.
 - [x] Renderizar o esqueleto de HUD de batalha (comandos, slots genéricos de golpe/alvo, painéis e retorno modal) em RGBA transparente.
 - [x] Expor battle_action_at para converter coordenadas lógicas 640×360 em ações semânticas.
+- [x] Converter coordenadas de janela pela Viewport e mapear Fight/Bag/Pokemon/Run e quatro slots de golpe para pontos verificados do touch panel original de Platinum.
+- [x] Atualizar apenas o stylus pendente em GuestMemorySession, preservando botões/tampa e deixando publicação/amostragem para o ciclo normal.
+- [ ] Ligar eventos reais de ponteiro da janela e o ciclo GameRuntime/VBlank/Touch Panel ARM7 ao helper de stylus.
 - [ ] Detectar Field/Battle e página de menu a partir do estado/process stack real de Platinum.
-- [ ] Converter coordenadas do ponteiro/janela para o canvas lógico e despachar ações ao BattleSubscreen original.
+- [ ] Validar a leitura desses pontos pelo BattleSystem_MenuInput/BattleSubscreen numa sessão real, inclusive o toque de confirmação.
 - [ ] Substituir os painéis/slots genéricos por nomes, HP, golpes, alvos e mensagens vindos do BattleSystem.
 - [ ] Integrar a saída BG0 3D e o renderer de batalha 3D ao canvas One Screen; o renderer 2D atual ainda omite BG0 3D.
 - [ ] Capturar posição mundial do jogador antes da transição para a batalha e calibrar câmeras em mapas reais.
