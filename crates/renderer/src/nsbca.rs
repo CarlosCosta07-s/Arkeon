@@ -21,23 +21,42 @@ const FX32_ONE: i128 = 4096;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EidosNsbcaError {
     /// A leitura ultrapassaria o fim do recurso ou da seção atual.
-    Truncated { offset: usize, length: usize },
+    Truncated {
+        /// Offset do primeiro byte que não pôde ser lido.
+        offset: usize,
+        /// Número de bytes solicitados.
+        length: usize,
+    },
     /// O cabeçalho BCA0/JNT0 ou seu NameList é inválido.
     InvalidStructure(&'static str),
     /// Nenhuma seção JNT0 foi encontrada.
     MissingJointSection,
     /// O nome de uma animação não é ASCII Nitro válido.
-    InvalidName { index: usize },
+    InvalidName {
+        /// Índice da animação na lista do JNT0.
+        index: usize,
+    },
     /// Uma animação ou trilha aponta para um offset fora da seção.
-    InvalidOffset { offset: usize },
+    InvalidOffset {
+        /// Offset relativo ou absoluto rejeitado.
+        offset: usize,
+    },
     /// O número de quadros, trilhas ou amostras excede os limites aceitos.
     ResourceLimit,
     /// Uma curva tem intervalo, taxa ou largura de amostra inválidos.
     InvalidCurve,
     /// Uma referência de matriz de rotação está fora da tabela JAC0.
-    InvalidRotationReference { reference: u16 },
+    InvalidRotationReference {
+        /// Palavra compactada com a referência pivot/basis.
+        reference: u16,
+    },
     /// Uma trilha referencia um índice que não existe no modelo.
-    TargetNodeOutOfRange { target: u8, node_count: u32 },
+    TargetNodeOutOfRange {
+        /// Índice do bone alvo na trilha.
+        target: u8,
+        /// Número de nodes existentes no modelo.
+        node_count: u32,
+    },
     /// Uma multiplicação excedeu o intervalo fx32.
     MatrixOverflow,
     /// Não foi possível reservar memória para os registros decodificados.
@@ -440,7 +459,7 @@ impl CurveInfo {
             return Err(EidosNsbcaError::InvalidCurve);
         }
         let distance = end_frame - start_frame;
-        if distance % step != 0 {
+        if !distance.is_multiple_of(step) {
             return Err(EidosNsbcaError::InvalidCurve);
         }
         let sample_count = usize::from(distance / step);
@@ -588,9 +607,9 @@ fn parse_track(
 
     if flags & 1 == 0 {
         if (flags >> 1) & 3 == 0 {
-            for axis in 0..3 {
+            for (axis, channel) in translation.iter_mut().enumerate() {
                 let constant = ((flags >> (3 + axis)) & 1) != 0;
-                translation[axis] = Some(read_scalar_curve(
+                *channel = Some(read_scalar_curve(
                     bytes,
                     section_end,
                     animation_start,
@@ -612,9 +631,9 @@ fn parse_track(
             )?);
         }
         if (flags >> 9) & 3 == 0 {
-            for axis in 0..3 {
+            for (axis, channel) in scale.iter_mut().enumerate() {
                 let constant = ((flags >> (11 + axis)) & 1) != 0;
-                scale[axis] = Some(read_scale_curve(
+                *channel = Some(read_scale_curve(
                     bytes,
                     section_end,
                     animation_start,
