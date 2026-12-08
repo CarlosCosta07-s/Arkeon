@@ -139,6 +139,32 @@ impl BattleUiAction {
             Self::ChooseMove(_) | Self::ChooseTarget(_) | Self::Confirm | Self::Cancel => None,
         }
     }
+
+    /// Converte ações dependentes da página usando as regiões nativas corretas.
+    ///
+    /// Prompt usa sYesNoMenuTouchRects; Moves e Target usam a região de retorno
+    /// de suas tabelas específicas. A seleção de alvo continua sem ponto porque
+    /// o layout visual dos combatentes depende do estado/flags da formação.
+    #[must_use]
+    pub const fn platinum_touch_point_for_page(
+        self,
+        page: BattleUiPage,
+    ) -> Option<BattleTouchPoint> {
+        match (self, page) {
+            (Self::ChooseCommand(_), BattleUiPage::Action)
+            | (Self::ChooseMove(_), BattleUiPage::Moves) => self.platinum_touch_point(),
+            (Self::Confirm, BattleUiPage::Prompt) => {
+                Some(BattleTouchPoint { x: 128, y: 68 })
+            }
+            (Self::Cancel, BattleUiPage::Prompt) => {
+                Some(BattleTouchPoint { x: 128, y: 140 })
+            }
+            (Self::Cancel, BattleUiPage::Moves | BattleUiPage::Target) => {
+                Some(BattleTouchPoint { x: 128, y: 172 })
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Ponto dentro da tela de toque do Nintendo DS, em pixels 256×192.
@@ -696,6 +722,30 @@ mod tests {
         assert_eq!(
             BattleUiAction::ChooseMove(3).platinum_touch_point(),
             Some(BattleTouchPoint { x: 192, y: 116 })
+        );
+    }
+
+    #[test]
+    fn prompt_and_selection_cancel_use_page_specific_platinum_touch_regions() {
+        assert_eq!(
+            BattleUiAction::Confirm.platinum_touch_point_for_page(BattleUiPage::Prompt),
+            Some(BattleTouchPoint { x: 128, y: 68 })
+        );
+        assert_eq!(
+            BattleUiAction::Cancel.platinum_touch_point_for_page(BattleUiPage::Prompt),
+            Some(BattleTouchPoint { x: 128, y: 140 })
+        );
+        assert_eq!(
+            BattleUiAction::Cancel.platinum_touch_point_for_page(BattleUiPage::Moves),
+            Some(BattleTouchPoint { x: 128, y: 172 })
+        );
+        assert_eq!(
+            BattleUiAction::Cancel.platinum_touch_point_for_page(BattleUiPage::Target),
+            Some(BattleTouchPoint { x: 128, y: 172 })
+        );
+        assert_eq!(
+            BattleUiAction::Confirm.platinum_touch_point_for_page(BattleUiPage::Action),
+            None
         );
     }
 
