@@ -1061,7 +1061,7 @@ A revisão NitroSDK `1302d791946b31809527a343b2c5d84f1c85111d` foi usada para co
 - `OS_IE_V_COUNT` usa a posição do registrador ARM9 Nitro (`1 << 2`).
 - A fixture C em `crates/ffi-probe/src/v_alarm_abi_probe.c` chama os símbolos Nitro e verifica disponibilidade, máscara IRQ e comportamento one-shot.
 - `initialize_platinum_v_alarm` chama a ABI C e verifica estado e readback.
-- `initialize_platinum_post_exception_services` compõe, na ordem Nitro, `initialize_platinum_mi_after_exception → initialize_platinum_v_alarm → initialize_platinum_vram_exclusive`. A função retorna relatórios independentes dos três serviços e interrompe a sequência na primeira falha.
+- `initialize_platinum_post_exception_services` compõe, na ordem Nitro, `initialize_platinum_mi_after_exception → initialize_platinum_v_alarm → initialize_platinum_vram_exclusive → initialize_platinum_os_thread_host`. A etapa de threads inicializa launcher/idle no scheduler host, valida IDs, prioridades e estados, e interrompe a sequência na primeira falha.
 
 ### Limites e pré-condições
 
@@ -1069,7 +1069,9 @@ A função composta exige que o chamador já tenha concluído `OS_InitException`
 
 O prefixo de inicialização de VAlarm está implementado, mas a fila de `OSVAlarm`, criação/cancelamento de alarmes, comparação de scanlines, callbacks e avanço de `OSi_VFrameCount` a partir de eventos VCount reais ainda estão pendentes. `VBlankService` por frame não equivale ao VCount de cada linha. Não declarar VAlarm completo nem iniciar callbacks por scanline sem esse serviço.
 
-Os testes cobrem a inicialização one-shot, desabilitação de V_COUNT, isolamento entre sessões, ABI C e a ordem MI → VAlarm → VRAM. A validação automatizada da revisão que contém a composição está em andamento no GitHub Actions. Mesmo após essa etapa, `OS_InitException`, o mapa físico WRAM compartilhada, `OS_InitThread`, reset/cartão/PM e o runner persistente continuam pendentes; `InitSystem`, `NitroMain`, primeira tela e gameplay não foram demonstrados.
+O prefixo host `OS_InitThread`/`OS_IsThreadAvailable` também foi adicionado depois da exclusividade VRAM. Ele guarda o scheduler por sessão e verifica launcher ID 0 (prioridade 16, Running) e idle ID 1 (prioridade 32, Ready). Ainda não publica uma estrutura C `OSThreadInfo` nem `OSSystemWork.threadinfo_mainp`, não implementa os layouts C `OSThread`/`OSThreadQueue`, não cria o worker GDS nem inicia o idle pump por eventos reais.
+
+Os testes cobrem a inicialização one-shot, desabilitação de V_COUNT, isolamento entre sessões, ABI C e a ordem MI → VAlarm → VRAM → OS_InitThread. A validação automatizada da revisão que contém a mudança de threads está em andamento no GitHub Actions. `OS_InitException`, VAlarm por scanline, ABI de threads de usuário, `OS_Sleep` temporizado, reset/cartão/PM e o runner persistente continuam pendentes; `InitSystem`, `NitroMain`, primeira tela e gameplay não foram demonstrados.
 ## 18.25 WRAM compartilhada física e atribuição por WRAMCNT (08/12/2026)
 
 ### Referência e contrato
@@ -1088,6 +1090,7 @@ Os dois modos divididos espelham a metade de 16 KiB na janela de 32 KiB de cada 
 - `arkeon-ds-services::wram_memory::DsSharedWram` mantém um único backing físico alinhado de 32 KiB e resolve cada acesso ARM9/ARM7 conforme os dois bits do WRAMCNT.
 - `GuestMemorySession` encaminha leitura, escrita e resolução de ponteiros da janela `0x037F8000..0x03800000` para esse mesmo backing físico; os dois processadores não mantêm cópias divergentes.
 - `MI_SetWramBank` e `MI_GetWramBank` foram exportadas pela ABI C e usam o WRAMCNT da própria sessão. A fixture C passa pelos quatro modos, consulta o modo atual e, em seguida, chama `MI_Init`.
+- `OS_InitThread` e `OS_IsThreadAvailable` foram exportados com binding por sessão; launcher usa ID 0 e idle ID 1, deixando o ID 2 para a primeira thread de usuário.
 - Acesso de leitura por uma CPU sem a WRAM retorna zero e escrita é descartada; em modos divididos, as regiões espelhadas usam a máscara de 16 KiB.
 - `resolve_host_pointer` rejeita acessos que atravessam a descontinuidade do espelho e também deixa de resolver a janela do ARM9 depois que toda a WRAM é atribuída ao ARM7.
 - O teste de `MI_Init` escreve um byte na WRAM via ARM9 antes da troca e comprova que, depois de `MI_Init`, ARM7 lê esse mesmo byte enquanto ARM9 deixa de enxergá-lo.
@@ -1097,3 +1100,28 @@ Os dois modos divididos espelham a metade de 16 KiB na janela de 32 KiB de cada 
 Esta etapa implementa a janela de Shared WRAM e sua mudança de proprietário, não todas as regiões de WRAM privada do ARM7, os buffers reservados do firmware, nem todo o mapa de memória DS. O backing de DMA continua sendo apenas o estado necessário para parar DMA0 no bootstrap; transferências DMA, arbitração e IRQ de conclusão ainda precisam de implementação.
 
 Os testes da camada cobrem os quatro modos, divisão/inversão das metades, espelhamento e ponteiros contíguos; a integração de `MI_Init` cobre a transferência real de visibilidade entre ARM9 e ARM7. A CI do commit que contém a integração e estes testes ainda precisa terminar antes de marcar a etapa como validada.
+## 18.26 Prefixo host OS_InitThread e identidades launcher/idle (08/12/2026)
+
+### Referência e contrato
+
+A ordem ARM9 foi conferida em `libraries/os/src/os_init.c`, e o contrato de thread em `include/nitro/os/common/thread.h` e `libraries/os/src/os_thread.c` do NitroSDK fixado `eaae40f199c0a8827947afbc33227b6ba2f9d45c`. O `OS_InitThread` original é one-shot: inicializa `OSi_ThreadInfo`, associa a launcher ao ID 0 e prioridade 16, e cria a idle como a primeira thread adicional. A idle termina com ID 1, prioridade 32 e estado READY. `OS_IsThreadAvailable` consulta o estado de inicialização.
+
+A revisão Platinum fixada `79f40c44924565dc1e88a498db9728f633dabe01` tem um callsite de thread de usuário em `lib/gds/src/ov61_0222D498.c`: `OS_CreateThread` seguido de `OS_WakeupThreadDirect`. O worker entra em `ov61_0222D040` e chama `OS_Sleep` por meio de `ov61_0222DB8C`; portanto, a ABI de criação também depende de sleep temporizado. A busca dessa revisão não encontrou outros callsites diretos de `OS_CreateThread`, `OS_SleepThread`, `OS_JoinThread` ou `OS_DestroyThread`.
+
+A referência Eidos foi reconsultada no HEAD `279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce`, especialmente `docs/boot.md` e `docs/runtime.md`. Ela confirma o modelo de thread host por thread de jogo com um único run-token. Arkeon usa seu scheduler Rust próprio; nenhum código, estrutura ou implementação do Eidos foi copiado.
+
+### Implementação
+
+- `GuestMemorySession` guarda `Option<OsThreadHostRuntime>`; o runtime pertence à sessão/cartucho, não a um singleton global.
+- `arkeon-engine::os_thread_ffi` exporta `OS_InitThread` e `OS_IsThreadAvailable` com binding thread-local, aninhável e fail-closed sem sessão ativa.
+- `OS_InitThread` inicializa launcher/idle uma única vez. `OS_IsThreadAvailable` reflete a presença do runtime na sessão.
+- `OsThreadScheduler` reserva ID 0 para launcher, ID 1 para idle e ID 2 para a próxima thread de usuário; `OsThreadHostRuntime::thread_count` e snapshots expõem o estado sem revelar o mutex.
+- `initialize_platinum_os_thread_host` chama os símbolos pela ABI C e verifica IDs, prioridades e estados antes de retornar o relatório.
+- A fixture C em `crates/ffi-probe/src/os_thread_abi_probe.c` verifica FALSE antes da inicialização, TRUE depois e comportamento one-shot.
+- `initialize_platinum_post_exception_services` mantém a ordem `MI_Init → OS_InitVAlarm → OSi_InitVramExclusive → OS_InitThread`.
+
+### Limites que permanecem
+
+Este é somente o prefixo host de inicialização e disponibilidade. Ainda não existe `OSThreadInfo` C com layout/armazenamento medidos, publicação de `OSSystemWork.threadinfo_mainp`, estruturas C `OSThread`/`OSThreadQueue`, nem APIs C `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread` ou `OS_Sleep`. O scheduler Rust tem fila, prioridade e run-token, mas o worker GDS não deve ser ativado até implementar o vínculo entre `OSThread*` e `OsThreadId`, a thread host executável e `OS_Sleep` temporizado que libera o run-token e acorda a thread pelo serviço de tick/alarme.
+
+O idle host pump também não está ligado a um produtor real de VBlank/IRQ. O `OS_InitThread` deste estágio não significa `OS_Init` completo, não executa `NitroMain` e não comprova uma primeira tela ou gameplay. A validação automatizada da revisão com a etapa de threads ainda está em andamento no GitHub Actions.
