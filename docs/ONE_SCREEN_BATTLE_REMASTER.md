@@ -39,7 +39,26 @@ O módulo define a geometria dos elementos visuais e de toque da batalha:
 
 A página Action posiciona Fight, Bag, Pokemon e Run como controles sobre o canto inferior direito; Moves e Target usam listas compactas; a mensagem ocupa um slot comum. A formação Double reserva quatro painéis/posições de alvo em vez de supor uma batalha Single.
 
-As regiões Bag e Party ainda são áreas modais de layout, não telas redesenhadas com dados reais; cada uma tem somente uma região explícita de retorno/cancelamento. `arkeon-renderer::unified_present::compose_layered_frame` já compõe fontes RGBA em camadas com recorte, escala nearest-neighbour, opacidade e alpha source-over, mas o motor ainda não converte SceneRecipe em LayerBlit e não há um pintor de widgets com conteúdo real. A geometria e o compositor existem; os widgets ainda não são desenhados a partir dos dados de Platinum.
+As regiões Bag e Party ainda são áreas modais de layout, não telas redesenhadas com dados reais; cada uma tem somente uma região explícita de retorno/cancelamento. O host rasteriza painéis e rótulos provisórios, mas não há dados semânticos do jogo nesses cards.
+
+### Entrada de toque nativa do Platinum
+
+`BattleUiAction::platinum_touch_point` converte somente ações cujas regiões foram verificadas em `src/battle/battle_subscreen.c`, na revisão fixada:
+
+| Ação Remaster | Ponto DS | Região original |
+|---|---:|---|
+| Fight | (128, 84) | `sActionMenuTouchRects[0]` |
+| Bag | (40, 168) | `sActionMenuTouchRects[1]` |
+| Pokemon | (216, 168) | `sActionMenuTouchRects[2]` |
+| Run | (128, 172) | `sActionMenuTouchRects[3]` |
+| Move 1 | (64, 52) | `sMoveSelectMenuTouchRects[1]` |
+| Move 2 | (192, 52) | `sMoveSelectMenuTouchRects[2]` |
+| Move 3 | (64, 116) | `sMoveSelectMenuTouchRects[3]` |
+| Move 4 | (192, 116) | `sMoveSelectMenuTouchRects[4]` |
+
+Os nomes dos comandos foram confirmados em `BattleSubscreen_DrawActionMenu`, que posiciona Fight/Bag/Pokemon/Run nas mesmas regiões; os resultados 1–4 são consumidos por `BattleSubscreen_ProcessActionInput`. Os quatro slots de golpe correspondem aos resultados 1–4 da tabela `sMoveSelectMenuTouchRects`.
+
+`Hardware2dUnifiedFrame::battle_touch_from_window` usa a viewport do presenter para converter coordenadas da janela ao canvas e depois ao ponto de toque DS. `set_battle_touch_from_window` atualiza apenas o stylus pendente de `GuestMemorySession`, preservando teclas e tampa. Não publica o frame nem força leitura ADC: a publicação e a amostragem continuam no ciclo normal de `GameRuntime`/Touch Panel ARM7. Alvos, confirmação/cancelamento e modais permanecem sem coordenadas porque dependem da página e da formação.
 
 ### Catálogo de câmera por mapa
 
@@ -62,7 +81,7 @@ O overlay atual é um esqueleto visual: botões e painéis são desenhados, mas 
 Esta etapa é uma fundação integrada/testável, não o modo Remaster completo. Ainda faltam:
 
 1. Identificar Field/Battle e as páginas de menu a partir do process stack, BattleSystem e estado real de Platinum.
-2. Encaminhar as ações retornadas por `battle_action_at` para os comandos existentes em BattleSubscreen/BattleContext, preservando prioridades, cancelamento, alvos, golpes e touch original; hoje a ação ainda não é despachada ao jogo.
+2. Ligar os eventos de ponteiro do host e o ciclo de publicação/amostragem de entrada do GameRuntime ao adaptador de stylus; hoje `set_battle_touch_from_window` atualiza o ponto pendente, mas não é chamado automaticamente pelo loop da janela nem avança VBlank/ADC.
 3. Obter a posição do jogador e a transformação do mapa antes de iniciar o combate; calibrar e revisar pontos por mapa e por formação com capturas verificáveis.
 4. Integrar o BG0 3D e o renderer de batalha 3D ao canvas One Screen. O adaptador host atual já compõe os buffers 2D principais e o overlay RGBA, mas o renderer 2D ainda omite BG0 3D.
 5. Fornecer receitas para menus, Bolsa, equipe, Pokédex, Pokétch, diálogos, transições e overlays; até lá, usar DualScreenFallback.
