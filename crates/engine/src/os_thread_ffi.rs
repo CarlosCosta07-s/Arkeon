@@ -105,6 +105,7 @@ mod tests {
 
     #[test]
     fn os_init_thread_creates_launcher_idle_scheduler_once() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(64, 32);
         let failures_before = os_thread_api_failure_count();
 
@@ -142,6 +143,7 @@ mod tests {
 
     #[test]
     fn os_thread_bindings_isolate_guest_sessions() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut first = GuestMemorySession::new(64, 32);
         let mut second = GuestMemorySession::new(64, 32);
 
@@ -165,6 +167,7 @@ mod tests {
 
     #[test]
     fn os_thread_symbols_fail_closed_without_a_bound_session() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let before = os_thread_api_failure_count();
         os_init_thread();
         assert_eq!(os_is_thread_available(), 0);
