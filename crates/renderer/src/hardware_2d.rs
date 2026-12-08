@@ -906,13 +906,8 @@ mod tests {
         let mut bg0 = G3dFrameBuffer::new(256, 192).unwrap();
         bg0.clear([24, 64, 112, 255], u32::MAX);
 
-        let frame = render_display_engine_with_3d(
-            &vram,
-            &memory,
-            DisplayEngine::Main,
-            Some(&bg0),
-        )
-        .unwrap();
+        let frame =
+            render_display_engine_with_3d(&vram, &memory, DisplayEngine::Main, Some(&bg0)).unwrap();
 
         // BG1 usa a paleta vermelha e deve aparecer acima do BG0 3D azul.
         assert_eq!(frame.pixels[0], [255, 0, 0, 255]);
