@@ -56,9 +56,9 @@ As regiões Bag e Party ainda são áreas modais de layout, não telas redesenha
 | Move 3 | (64, 116) | `sMoveSelectMenuTouchRects[3]` |
 | Move 4 | (192, 116) | `sMoveSelectMenuTouchRects[4]` |
 
-Os nomes dos comandos foram confirmados em `BattleSubscreen_DrawActionMenu`, que posiciona Fight/Bag/Pokemon/Run nas mesmas regiões; os resultados 1–4 são consumidos por `BattleSubscreen_ProcessActionInput`. Os quatro slots de golpe correspondem aos resultados 1–4 da tabela `sMoveSelectMenuTouchRects`.
+Os nomes dos comandos foram confirmados em `BattleSubscreen_DrawActionMenu`, que posiciona Fight/Bag/Pokemon/Run nas mesmas regiões; os resultados 1–4 são consumidos por `BattleSubscreen_ProcessActionInput`. Os quatro slots de golpe correspondem aos resultados 1–4 da tabela `sMoveSelectMenuTouchRects`. Para páginas Prompt, Confirm/Cancel são mapeados para os dois retângulos de `sYesNoMenuTouchRects`; em Moves/Target, Cancel usa o retângulo de retorno da tabela correspondente. A função é page-aware para não reutilizar um ponto de toque válido no menu errado.
 
-`Hardware2dUnifiedFrame::battle_touch_from_window` usa a viewport do presenter para converter coordenadas da janela ao canvas e depois ao ponto de toque DS. `set_battle_touch_from_window` atualiza apenas o stylus pendente de `GuestMemorySession`, preservando teclas e tampa. Não publica o frame nem força leitura ADC: a publicação e a amostragem continuam no ciclo normal de `GameRuntime`/Touch Panel ARM7. Alvos, confirmação/cancelamento e modais permanecem sem coordenadas porque dependem da página e da formação.
+`Hardware2dUnifiedFrame::battle_touch_from_window` usa a viewport do presenter para converter coordenadas da janela ao canvas e depois ao ponto de toque DS. `set_battle_touch_from_window` atualiza apenas o stylus pendente de `GuestMemorySession`, preservando teclas e tampa. Não publica o frame nem força leitura ADC: a publicação e a amostragem continuam no ciclo normal de `GameRuntime`/Touch Panel ARM7. Alvos continuam sem coordenadas porque a ordem depende do layout e das flags do movimento; Bag/Party também aguardam uma integração com os menus originais correspondentes.
 
 ### Catálogo de câmera por mapa
 
