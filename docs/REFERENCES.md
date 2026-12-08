@@ -182,3 +182,9 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 
 - `arkeon-renderer::hardware_2d::render_display_engine_with_3d` aceita uma saída `G3dFrameBuffer` já rasterizada em 256×192 e a inclui como `RenderedBackground` BG0 com o priority de BG0CNT. Ela passa pelo compositor normal de backgrounds, OBJ, windows, blend e brilho. `Hardware2dRenderer::render_pair_with_main_3d` e `Hardware2dHostSession::render_unified_with_main_3d` expõem a rota ao canvas One Screen.
 - Testes sintéticos cobrem BG0 3D visível e BG1 2D em prioridade superior, além da rejeição de dimensões diferentes de 256×192. A etapa não interpreta a FIFO/display list GX nem gera a cena de batalha por si; o framebuffer ainda precisa ser produzido pelo caminho GX/3D do jogo.
+
+## Decodificação do FIFO GX
+
+- [ndsdoc — 3D Geometry Engine](https://ndsdoc.gbadev.net/3d_geometry_engine.html) descreve a FIFO, as command words com até quatro opcodes e a ordenação dos parâmetros.
+- [ndsdoc — Matrix Commands](https://ndsdoc.gbadev.net/3d_matrix_commands.html), [Vertex and Polygon Commands](https://ndsdoc.gbadev.net/3d_vertex_polygon_commands.html), [Vital Commands](https://ndsdoc.gbadev.net/3d_vital_commands.html) e [Test Commands](https://ndsdoc.gbadev.net/3d_test_commands.html) fundamentam os comprimentos de parâmetros e a classificação de opcodes.
+- [GBATEK](https://archive.ph/Ws1cO) é uma segunda referência técnica para o mapa de comandos. A implementação própria `arkeon-renderer::gx_fifo` valida o enquadramento e preserva os parâmetros, mas ainda não executa a Geometry Engine. O escopo e a matriz de cobertura estão em [GX_FIFO_DECODER.md](GX_FIFO_DECODER.md).
