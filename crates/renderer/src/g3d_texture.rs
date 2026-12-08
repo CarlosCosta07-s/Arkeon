@@ -205,7 +205,7 @@ impl G3dTexture {
             .ok()
             .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
             .ok_or(G3dTextureError::SizeOverflow)?;
-        if width == 0 || height == 0 {
+        if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
             return Err(G3dTextureError::InvalidDimensions);
         }
         if count > G3D_TEXTURE_MAX_TEXELS {
@@ -346,12 +346,11 @@ fn palette_color(palette: &[u8], index: usize) -> Result<[u8; 4], G3dTextureErro
     let offset = index
         .checked_mul(2)
         .ok_or(G3dTextureError::SizeOverflow)?;
-    let pair = palette.get(offset..offset + 2).ok_or(
-        G3dTextureError::PaletteDataTooShort {
-            index,
-            available: palette.len(),
-        },
-    )?;
+    let end = offset.checked_add(2).ok_or(G3dTextureError::SizeOverflow)?;
+    let pair = palette.get(offset..end).ok_or(G3dTextureError::PaletteDataTooShort {
+        index,
+        available: palette.len(),
+    })?;
     Ok(bgr555_to_rgba(u16::from_le_bytes([pair[0], pair[1]])))
 }
 
@@ -445,12 +444,11 @@ fn palette_color_at_byte_offset(
     palette: &[u8],
     offset: usize,
 ) -> Result<[u8; 4], G3dTextureError> {
-    let pair = palette.get(offset..offset + 2).ok_or(
-        G3dTextureError::PaletteDataTooShort {
-            index: offset / 2,
-            available: palette.len(),
-        },
-    )?;
+    let end = offset.checked_add(2).ok_or(G3dTextureError::SizeOverflow)?;
+    let pair = palette.get(offset..end).ok_or(G3dTextureError::PaletteDataTooShort {
+        index: offset / 2,
+        available: palette.len(),
+    })?;
     Ok(bgr555_to_rgba(u16::from_le_bytes([pair[0], pair[1]])))
 }
 
