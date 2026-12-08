@@ -1154,7 +1154,8 @@ mod tests {
         let block_size = 0x50_u32;
         let mut bytes = vec![0_u8; 0x14 + block_size as usize];
         bytes[0..4].copy_from_slice(b"BTX0");
-        put_u32(&mut bytes, 8, bytes.len() as u32);
+        let file_size = bytes.len() as u32;
+        put_u32(&mut bytes, 8, file_size);
         put_u16(&mut bytes, 12, 0x10);
         put_u16(&mut bytes, 14, 1);
         put_u32(&mut bytes, 16, 0x14);
