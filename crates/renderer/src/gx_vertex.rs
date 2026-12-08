@@ -1,10 +1,9 @@
 //! Execução inicial de atributos, posições e listas de vértices da Geometry Engine DS.
 //!
 //! Este estágio transforma VTX commands em triângulos clip-space usando as
-//! matrizes de posição/projeção do GX, recorta no volume homogêneo e oferece
-//! rasterização por cor no framebuffer de software. Normais e UV são
-//! preservados nos vértices, mas ainda não entram na interpolação, materiais,
-//! iluminação, texturização, culling ou no pipeline de buffers do DS.
+//! matrizes GX, recorta no volume homogêneo e oferece rasterização de cor ou
+//! textura no framebuffer de software. Materiais, iluminação e culling ainda
+//! não cobrem todas as regras da Geometry Engine DS.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -13,6 +12,8 @@ use std::mem;
 use crate::g3d::{
     FX32_ONE, G3dClipVertex, G3dError, G3dFrameBuffer, G3dMatrix4, clip_triangle_homogeneous,
 };
+use crate::g3d_texture::{G3dTexture, G3dTextureError};
+use crate::vram::Vram;
 use crate::gx_fifo::{GxCommand, GxCommandStreamError, GxOpcode, decode_gx_command_stream};
 use crate::gx_matrix::{GxMatrixEngine, GxMatrixError};
 
@@ -58,7 +59,14 @@ impl GxVertex {
     /// Converte a posição/cor para a estrutura usada pelo clipping homogêneo.
     #[must_use]
     pub const fn clip_vertex(self) -> G3dClipVertex {
-        G3dClipVertex::new(self.clip_position, self.color)
+        G3dClipVertex::with_texture_coordinates(
+            self.clip_position,
+            self.color,
+            [
+                i32::from(self.texture_coordinates[0]),
+                i32::from(self.texture_coordinates[1]),
+            ],
+        )
     }
 }
 
@@ -240,6 +248,10 @@ pub enum GxVertexError {
     Matrix(GxMatrixError),
     /// Erro ao transformar uma posição homogênea.
     Geometry(G3dError),
+    /// Erro ao decodificar ou resolver uma textura DS.
+    Texture(G3dTextureError),
+    /// Modo de transformação S/T ainda não implementado pelo renderer.
+    UnsupportedTextureCoordinateTransform(u8),
     /// Erro ao decodificar command words do fluxo.
     CommandStream(GxCommandStreamError),
 }
@@ -281,6 +293,10 @@ impl Display for GxVertexError {
             }
             Self::Matrix(error) => write!(formatter, "matriz GX: {error}"),
             Self::Geometry(error) => write!(formatter, "transformação 3D: {error}"),
+            Self::Texture(error) => write!(formatter, "textura GX: {error}"),
+            Self::UnsupportedTextureCoordinateTransform(mode) => {
+                write!(formatter, "modo de transformação de textura GX não suportado: {mode}")
+            }
             Self::CommandStream(error) => write!(formatter, "fluxo GX: {error}"),
         }
     }
@@ -291,13 +307,15 @@ impl Error for GxVertexError {
         match self {
             Self::Matrix(error) => Some(error),
             Self::Geometry(error) => Some(error),
+            Self::Texture(error) => Some(error),
             Self::CommandStream(error) => Some(error),
             Self::InvalidParameterCount { .. }
             | Self::VertexOutsideList(_)
             | Self::TestCommandInsideVertexList(_)
             | Self::UnsupportedOpcode(_)
             | Self::CoordinateOverflow
-            | Self::AllocationFailed => None,
+            | Self::AllocationFailed
+            | Self::UnsupportedTextureCoordinateTransform(_) => None,
         }
     }
 }
@@ -311,6 +329,12 @@ impl From<GxMatrixError> for GxVertexError {
 impl From<G3dError> for GxVertexError {
     fn from(error: G3dError) -> Self {
         Self::Geometry(error)
+    }
+}
+
+impl From<G3dTextureError> for GxVertexError {
+    fn from(error: G3dTextureError) -> Self {
+        Self::Texture(error)
     }
 }
 
@@ -541,25 +565,52 @@ impl GxVertexEngine {
         mem::take(&mut self.triangles)
     }
 
-    /// Recorta os triângulos clip-space e os rasteriza no framebuffer informado.
+    /// Recorta e rasteriza a geometria usando somente cor de vértice.
     ///
-    /// O caminho aplica clipping homogêneo nos seis planos, projeção para tela,
-    /// triangulação em leque dos polígonos recortados e o teste de profundidade
-    /// do framebuffer. Neste estágio somente posição e cor chegam ao rasterizer;
-    /// UVs e normais permanecem anexados aos vértices para etapas futuras.
-    /// O framebuffer não é limpo automaticamente.
+    /// Este caminho permanece como fallback e como referência determinística
+    /// para primitivas sem textura. O framebuffer não é limpo automaticamente.
+    pub fn rasterize_into(&self, target: &mut G3dFrameBuffer) -> Result<usize, GxVertexError> {
+        self.rasterize_internal(target, None)
+    }
+
+    /// Recorta e rasteriza as primitivas, resolvendo texturas nos slots de VRAM.
+    ///
+    /// Texturas são decodificadas uma vez por par TEXIMAGE_PARAM/PLTT_BASE
+    /// durante a chamada e reutilizadas por todos os triângulos equivalentes.
+    /// Modulate e decal usam sampling nearest e interpolação perspective-correct.
     ///
     /// # Errors
     ///
-    /// Retorna erro se o clipping ou a projeção exceder os limites fx32/tela ou
-    /// se não for possível reservar memória para o polígono projetado.
-    pub fn rasterize_into(&self, target: &mut G3dFrameBuffer) -> Result<usize, GxVertexError> {
+    /// Retorna erro para textura ausente/corrompida, modo de coordenadas S/T
+    /// ainda não implementado, toon/shadow ou falha de clipping/projeção.
+    pub fn rasterize_textured_into(
+        &self,
+        target: &mut G3dFrameBuffer,
+        vram: &Vram,
+    ) -> Result<usize, GxVertexError> {
+        self.rasterize_internal(target, Some(vram))
+    }
+
+    fn rasterize_internal(
+        &self,
+        target: &mut G3dFrameBuffer,
+        vram: Option<&Vram>,
+    ) -> Result<usize, GxVertexError> {
         let width = target.width();
         let height = target.height();
         let mut written_pixels = 0_usize;
+        let mut texture_cache: Vec<((u32, u32), G3dTexture)> = Vec::new();
 
         for triangle in &self.triangles {
-            let clipped = clip_triangle_homogeneous(triangle.vertices.map(GxVertex::clip_vertex))?;
+            let textured = triangle.state.textured() && vram.is_some();
+            if textured && triangle.state.texture_coordinate_transform_mode() > 1 {
+                return Err(GxVertexError::UnsupportedTextureCoordinateTransform(
+                    triangle.state.texture_coordinate_transform_mode(),
+                ));
+            }
+
+            let clipped =
+                clip_triangle_homogeneous(triangle.vertices.map(GxVertex::clip_vertex))?;
             if clipped.len() < 3 {
                 continue;
             }
@@ -571,7 +622,13 @@ impl GxVertexEngine {
             let mut invalid_clip_w = false;
 
             for vertex in clipped {
-                match G3dMatrix4::project(vertex.position, vertex.color, width, height) {
+                match G3dMatrix4::project_with_texture_coordinates(
+                    vertex.position,
+                    vertex.color,
+                    vertex.texture_coordinates,
+                    width,
+                    height,
+                ) {
                     Ok(screen_vertex) => projected.push(screen_vertex),
                     Err(G3dError::InvalidClipW) => {
                         invalid_clip_w = true;
@@ -585,12 +642,56 @@ impl GxVertexEngine {
                 continue;
             }
 
-            for index in 1..projected.len() - 1 {
-                written_pixels = written_pixels.saturating_add(target.draw_triangle(
-                    projected[0],
-                    projected[index],
-                    projected[index + 1],
-                ));
+            if textured {
+                let state = triangle.state;
+                let key = (
+                    state.texture_image_parameters,
+                    state.texture_palette_base,
+                );
+                let texture_index = if let Some(index) =
+                    texture_cache.iter().position(|(cached_key, _)| *cached_key == key)
+                {
+                    index
+                } else {
+                    let texture = G3dTexture::decode_from_vram(
+                        vram.expect("textured path has a VRAM reference"),
+                        key.0,
+                        key.1,
+                    )?;
+                    texture_cache
+                        .try_reserve(1)
+                        .map_err(|_| GxVertexError::AllocationFailed)?;
+                    texture_cache.push((key, texture));
+                    texture_cache.len() - 1
+                };
+                let texture = &texture_cache[texture_index].1;
+
+                for index in 1..projected.len() - 1 {
+                    written_pixels = written_pixels.saturating_add(
+                        target.draw_textured_triangle(
+                            projected[0],
+                            projected[index],
+                            projected[index + 1],
+                            texture,
+                            state.repeat_s(),
+                            state.repeat_t(),
+                            state.flip_s(),
+                            state.flip_t(),
+                            state.alpha(),
+                            state.polygon_mode(),
+                            state.depth_equal_test(),
+                            state.update_depth_for_translucent(),
+                        )?,
+                    );
+                }
+            } else {
+                for index in 1..projected.len() - 1 {
+                    written_pixels = written_pixels.saturating_add(target.draw_triangle(
+                        projected[0],
+                        projected[index],
+                        projected[index + 1],
+                    ));
+                }
             }
         }
 
@@ -801,10 +902,27 @@ impl GxVertexEngine {
         self.list_vertices
             .try_reserve(1)
             .map_err(|_| GxVertexError::AllocationFailed)?;
+        let mut texture_coordinates = self.texture_coordinates;
+        let transform_mode = ((self.texture_image_parameters >> 30) & 0x03) as u8;
+        if transform_mode == 1 {
+            let transformed = self.matrices.texture().transform_homogeneous([
+                i32::from(texture_coordinates[0]) << 8,
+                i32::from(texture_coordinates[1]) << 8,
+                0,
+                FX32_ONE,
+            ])?;
+            texture_coordinates = [
+                i16::try_from(transformed[0] >> 8)
+                    .map_err(|_| GxVertexError::CoordinateOverflow)?,
+                i16::try_from(transformed[1] >> 8)
+                    .map_err(|_| GxVertexError::CoordinateOverflow)?,
+            ];
+        }
+
         self.list_vertices.push(GxVertex {
             clip_position,
             color: self.color,
-            texture_coordinates: self.texture_coordinates,
+            texture_coordinates,
             normal: self.normal,
         });
 
@@ -1121,6 +1239,45 @@ mod tests {
 
         let mut target = G3dFrameBuffer::new(16, 16).unwrap();
         let written = engine.rasterize_into(&mut target).unwrap();
+
+        assert!(written > 0);
+        assert!(target.color().contains(&[255, 0, 0, 255]));
+    }
+
+    #[test]
+    fn rasterizes_a_textured_gx_triangle_from_mapped_texture_vram() {
+        use crate::vram::VramBank;
+
+        let mut vram = Vram::new();
+        vram.set_bank_control(VramBank::A, 0x83); // Bank A -> Texture slot.
+        let texels = vram.bank_bytes_mut(VramBank::A);
+        for pixel in texels[..128].chunks_exact_mut(2) {
+            pixel.copy_from_slice(&0x801F_u16.to_le_bytes());
+        }
+
+        let mut engine = GxVertexEngine::new();
+        engine
+            .apply(&command(
+                GxOpcode::PolygonAttributes,
+                &[(31_u32 << 16) | (1 << 6) | (1 << 7)],
+            ))
+            .unwrap();
+        engine
+            .apply(&command(GxOpcode::TextureImageParameters, &[7 << 26]))
+            .unwrap();
+        begin(&mut engine, GxPrimitiveMode::Triangles as u32);
+        engine
+            .apply(&vertex16((-FX32_ONE / 2) as i16, (-FX32_ONE / 2) as i16, 0))
+            .unwrap();
+        engine
+            .apply(&vertex16((FX32_ONE / 2) as i16, (-FX32_ONE / 2) as i16, 0))
+            .unwrap();
+        engine
+            .apply(&vertex16(0, (FX32_ONE / 2) as i16, 0))
+            .unwrap();
+
+        let mut target = G3dFrameBuffer::new(16, 16).unwrap();
+        let written = engine.rasterize_textured_into(&mut target, &vram).unwrap();
 
         assert!(written > 0);
         assert!(target.color().contains(&[255, 0, 0, 255]));
