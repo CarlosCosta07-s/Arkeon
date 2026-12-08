@@ -30,9 +30,8 @@ const EIDOS_CORE_SOURCES: &[&str] = &[
 ];
 
 fn main() {
-    let manifest_dir = PathBuf::from(
-        env::var_os("CARGO_MANIFEST_DIR").expect("Cargo defines CARGO_MANIFEST_DIR"),
-    );
+    let manifest_dir =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo defines CARGO_MANIFEST_DIR"));
     let workspace_root = manifest_dir
         .parent()
         .and_then(|path| path.parent())
@@ -57,7 +56,10 @@ fn main() {
     for source in EIDOS_CORE_SOURCES {
         let absolute = eidos_root.join(source);
         if !absolute.is_file() {
-            panic!("Eidos source missing from vendored tree: {}", absolute.display());
+            panic!(
+                "Eidos source missing from vendored tree: {}",
+                absolute.display()
+            );
         }
         build.file(&absolute);
         println!("cargo:rerun-if-changed={}", absolute.display());
@@ -73,7 +75,10 @@ fn main() {
         "engine/audio/audio.h",
         "engine/frame/frame.h",
     ] {
-        println!("cargo:rerun-if-changed={}", eidos_root.join(header).display());
+        println!(
+            "cargo:rerun-if-changed={}",
+            eidos_root.join(header).display()
+        );
     }
 
     build.compile("arkeon_eidos_native");

@@ -79,11 +79,7 @@ pub fn matrix_identity() -> EidosMatrix4 {
 /// Calcula o tamanho dos dados de textura DS usando a implementação do Eidos.
 ///
 /// Retorna erro para dimensões/formato recusados pela implementação nativa.
-pub fn texture_byte_size(
-    format: u32,
-    width: u32,
-    height: u32,
-) -> Result<usize, EidosNativeError> {
+pub fn texture_byte_size(format: u32, width: u32, height: u32) -> Result<usize, EidosNativeError> {
     let size = ffi::texture_byte_size(format, width, height);
     if size == 0 {
         return Err(EidosNativeError::InvalidTextureSize);
@@ -113,12 +109,7 @@ mod tests {
         let one = 1_i32 << 12;
         assert_eq!(
             matrix.elements,
-            [
-                one, 0, 0, 0,
-                0, one, 0, 0,
-                0, 0, one, 0,
-                0, 0, 0, one,
-            ]
+            [one, 0, 0, 0, 0, one, 0, 0, 0, 0, one, 0, 0, 0, 0, one,]
         );
     }
 
