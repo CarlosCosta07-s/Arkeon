@@ -365,6 +365,74 @@ pub fn initialize_platinum_vram_exclusive(
     })
 }
 
+/// Falhas ao executar as etapas Nitro posteriores a OS_InitException.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatinumPostExceptionInitError {
+    /// Falha na inicialização MI.
+    MiInit(PlatinumMiInitError),
+    /// Falha no prefixo VAlarm.
+    VAlarm(PlatinumVAlarmError),
+    /// Falha na inicialização dos locks VRAM.
+    VramExclusive(PlatinumVramExclusiveError),
+}
+
+impl Display for PlatinumPostExceptionInitError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MiInit(error) => Display::fmt(error, formatter),
+            Self::VAlarm(error) => Display::fmt(error, formatter),
+            Self::VramExclusive(error) => Display::fmt(error, formatter),
+        }
+    }
+}
+
+impl Error for PlatinumPostExceptionInitError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::MiInit(error) => Some(error),
+            Self::VAlarm(error) => Some(error),
+            Self::VramExclusive(error) => Some(error),
+        }
+    }
+}
+
+/// Relatório da sequência Nitro MI_Init → OS_InitVAlarm → OSi_InitVramExclusive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumPostExceptionInitReport {
+    /// Readback de WRAMCNT e DMA0CNT após MI_Init.
+    pub mi_init: PlatinumMiInitReport,
+    /// Estado de VAlarm depois de OS_InitVAlarm.
+    pub v_alarm: PlatinumVAlarmReport,
+    /// Bitmap de ownership VRAM após OSi_InitVramExclusive.
+    pub vram_exclusive: PlatinumVramExclusiveReport,
+}
+
+/// Executa a sequência de inicialização Nitro imediatamente posterior a OS_InitException.
+///
+/// O chamador deve ter concluído previamente as etapas OS_InitArena/PXI/locks,
+/// IRQ table, checker IRQ e OS_InitException. A função mantém a ordem original
+/// do SDK: MI_Init, depois OS_InitVAlarm, depois OSi_InitVramExclusive.
+///
+/// Isto fecha somente esse trecho de OS_Init. O handler de exceção ARM, o
+/// agendador de callbacks VAlarm por scanline, OS_InitThread e as etapas de
+/// cartão/PM ainda são dependências distintas.
+pub fn initialize_platinum_post_exception_services(
+    session: &mut GuestMemorySession,
+) -> Result<PlatinumPostExceptionInitReport, PlatinumPostExceptionInitError> {
+    let mi_init =
+        initialize_platinum_mi_after_exception(session).map_err(PlatinumPostExceptionInitError::MiInit)?;
+    let v_alarm =
+        initialize_platinum_v_alarm(session).map_err(PlatinumPostExceptionInitError::VAlarm)?;
+    let vram_exclusive = initialize_platinum_vram_exclusive(session)
+        .map_err(PlatinumPostExceptionInitError::VramExclusive)?;
+
+    Ok(PlatinumPostExceptionInitReport {
+        mi_init,
+        v_alarm,
+        vram_exclusive,
+    })
+}
+
 /// Resultado do prefixo OS_Init implementado para o boot host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlatinumOsInitFoundationReport {
@@ -484,6 +552,31 @@ pub fn initialize_platinum_os_init_foundation(
 mod tests {
     use super::{PlatinumOsInitFoundationError, initialize_platinum_os_init_foundation};
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+
+    #[test]
+    fn post_exception_sequence_runs_mi_v_alarm_and_vram_in_nitro_order() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let previous_mask = crate::os_irq_ffi::OS_GetIrqMask();
+        let mut session = GuestMemorySession::new(64, 32);
+        let dma0 = GuestAddress::new(arkeon_ds_services::DMA0_CONTROL_HIGH_ADDRESS);
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, dma0, 0xFFFF)
+            .expect("preparar DMA0CNT antes da sequência pós-exceção");
+
+        let report = super::initialize_platinum_post_exception_services(&mut session)
+            .expect("executar as três etapas Nitro posteriores a OS_InitException");
+
+        assert_eq!(report.mi_init.wram_control, 0x03);
+        assert_eq!(
+            report.mi_init.dma0_control_after,
+            !arkeon_ds_services::DMA_STOP_CLEAR_MASK_HIGH
+        );
+        assert!(!report.v_alarm.was_available);
+        assert_eq!(report.v_alarm.frame_count, 0);
+        assert_eq!(report.vram_exclusive.occupied_mask, 0);
+        assert_eq!(report.vram_exclusive.bank_count, 9);
+        crate::os_irq_ffi::OS_SetIrqMask(previous_mask);
+    }
 
     #[test]
     fn v_alarm_stage_initializes_state_and_disables_vcount_irq() {
