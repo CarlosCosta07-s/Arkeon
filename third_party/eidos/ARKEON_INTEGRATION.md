@@ -21,7 +21,7 @@ Pokémon Platinum (pret/pokeplatinum)
           desktop / Android
 ```
 
-O código nativo Eidos está isolado em `crates/eidos-native`. O adaptador `crates/renderer/src/eidos_native.rs` fornece um primeiro contrato de matriz e testes de paridade de tamanho de textura. O runtime ainda mantém os leitores Nitro e SDAT/SSEQ Rust, bem como o host Winit/WGPU atual.
+O código nativo Eidos está isolado em `crates/eidos-native`. O adaptador `crates/renderer/src/eidos_native.rs` fornece um primeiro contrato de matriz e testes de paridade de tamanho de textura. O runtime ainda mantém os leitores Nitro e SDAT/SSEQ Rust, bem como o host Winit/WGPU atual. `EidosAudioSession` aceita os bytes SDAT já obtidos pelos leitores/FS do Arkeon e produz blocos PCM16 estéreo para o futuro callback do host; a abertura de um SDAT inválido é testada.
 
 ## Componentes reutilizados
 
@@ -29,7 +29,7 @@ O código nativo Eidos está isolado em `crates/eidos-native`. O adaptador `crat
 |---|---|---|
 | 2D BG/OBJ/composição | `engine/g2d/` | vendorizado; fontes portáveis incluídas no alvo C99; `hwcompose.c`, `par.c` e `prof.c` isolados por dependerem de avatar Eidos, atributos WebAssembly e threading/profiling próprios |
 | 3D GX/matrizes/texturas/NSBMD/rasterizador | `engine/g3d/` | vendorizado; incluído no alvo C99 |
-| Áudio SDAT/SSEQ/SBNK/SWAR/SWAV/mixer | `engine/audio/` | vendorizado; incluído no alvo C99 |
+| Áudio SDAT/SSEQ/SBNK/SWAR/SWAV/mixer | `engine/audio/` | vendorizado; incluído no alvo C99; sessão SSEQ PCM16 exposta ao host |
 | Frame/VBlank/profiling | `engine/frame/` | vendorizado; incluído no alvo C99 |
 | SDL3 host e input | `engine/platform/` | fontes preservadas; adaptador ativo pendente |
 | OpenGL / SDL3 GPU | `engine/platform/plat_gl*`, `plat_sdlgpu*` | fontes preservadas; ativação pendente |

@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <string.h>
 
 #include "audio.h"
@@ -70,4 +71,87 @@ int32_t arkeon_eidos_raster_solid_triangle(
     memcpy(output, target.rgba, required);
     g3d_target_free(&target);
     return 0;
+}
+
+typedef struct ArkeonEidosAudioSession {
+    u8 *owned_sdat;
+    BwSdat sdat;
+    BwAudioPlayer *player;
+} ArkeonEidosAudioSession;
+
+void *arkeon_eidos_audio_open(
+    const void *sdat_data,
+    size_t sdat_size,
+    u32 sequence_index,
+    double max_seconds,
+    int loop)
+{
+    ArkeonEidosAudioSession *session;
+
+    if (sdat_data == NULL || sdat_size == 0 || max_seconds <= 0.0) {
+        return NULL;
+    }
+    session = (ArkeonEidosAudioSession *)calloc(1, sizeof(*session));
+    if (session == NULL) {
+        return NULL;
+    }
+    session->owned_sdat = (u8 *)malloc(sdat_size);
+    if (session->owned_sdat == NULL) {
+        free(session);
+        return NULL;
+    }
+    memcpy(session->owned_sdat, sdat_data, sdat_size);
+    if (bw_sdat_open(&session->sdat, session->owned_sdat, sdat_size) != 0) {
+        bw_sdat_close(&session->sdat);
+        free(session->owned_sdat);
+        free(session);
+        return NULL;
+    }
+    session->player = bw_audio_player_create(
+        &session->sdat, sequence_index, max_seconds, loop != 0);
+    if (session->player == NULL) {
+        bw_sdat_close(&session->sdat);
+        free(session->owned_sdat);
+        free(session);
+        return NULL;
+    }
+    return session;
+}
+
+void arkeon_eidos_audio_mix(void *opaque, int16_t *output, uint32_t frames)
+{
+    ArkeonEidosAudioSession *session = (ArkeonEidosAudioSession *)opaque;
+    if (session != NULL && output != NULL) {
+        bw_audio_player_mix(session->player, (s16 *)output, frames);
+    }
+}
+
+uint64_t arkeon_eidos_audio_frames(const void *opaque)
+{
+    const ArkeonEidosAudioSession *session = (const ArkeonEidosAudioSession *)opaque;
+    return session != NULL ? bw_audio_player_frames(session->player) : 0;
+}
+
+uint64_t arkeon_eidos_audio_tick(const void *opaque)
+{
+    const ArkeonEidosAudioSession *session = (const ArkeonEidosAudioSession *)opaque;
+    return session != NULL ? bw_audio_player_tick(session->player) : 0;
+}
+
+int32_t arkeon_eidos_audio_finished(const void *opaque)
+{
+    const ArkeonEidosAudioSession *session = (const ArkeonEidosAudioSession *)opaque;
+    return session == NULL || bw_audio_player_finished(session->player);
+}
+
+void arkeon_eidos_audio_close(void *opaque)
+{
+    ArkeonEidosAudioSession *session = (ArkeonEidosAudioSession *)opaque;
+    if (session == NULL) {
+        return;
+    }
+    bw_audio_player_free(session->player);
+    bw_sdat_close(&session->sdat);
+    free(session->owned_sdat);
+    free(session);
 }

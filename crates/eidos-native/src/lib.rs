@@ -8,7 +8,18 @@
 //! mas seu host ainda precisa de um adaptador para substituir a janela Winit/WGPU
 //! sem importar a interface ou os fluxos de jogo específicos de Black/White.
 
+use std::ffi::c_void;
 use std::fmt::{self, Display, Formatter};
+use std::ptr::NonNull;
+
+/// Sessão de reprodução SSEQ criada a partir de um SDAT.
+///
+/// A sessão possui uma cópia dos bytes SDAT e mantém o estado do sequenciador
+/// e do mixer nativos. Chame `mix_stereo` a partir do callback/worker de áudio
+/// do host; o método escreve PCM16 estéreo intercalado no buffer fornecido.
+pub struct EidosAudioSession {
+    handle: NonNull<c_void>,
+}
 
 /// Matriz 4x4 fx32 produzida pelo motor nativo do Eidos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +48,12 @@ pub enum EidosNativeError {
     RasterAllocationFailed,
     /// O rasterizador nativo recusou a solicitação ou o buffer.
     RasterizationFailed,
+    /// O SDAT está inválido ou o índice de sequência não existe.
+    InvalidSdatOrSequence,
+    /// A duração máxima de preparação do áudio está fora do intervalo permitido.
+    InvalidAudioDuration,
+    /// O buffer de áudio excede o limite de frames da API nativa.
+    AudioBufferTooLarge,
 }
 
 impl Display for EidosNativeError {
@@ -53,6 +70,15 @@ impl Display for EidosNativeError {
             }
             Self::RasterizationFailed => {
                 formatter.write_str("o rasterizador Eidos recusou a solicitação")
+            }
+            Self::InvalidSdatOrSequence => {
+                formatter.write_str("o SDAT é inválido ou a sequência não pôde ser aberta")
+            }
+            Self::InvalidAudioDuration => {
+                formatter.write_str("a duração máxima de preparação do áudio é inválida")
+            }
+            Self::AudioBufferTooLarge => {
+                formatter.write_str("o bloco de áudio excede o limite de frames")
             }
         }
     }
@@ -75,6 +101,18 @@ mod ffi {
             output: *mut u8,
             output_capacity: usize,
         ) -> i32;
+        fn arkeon_eidos_audio_open(
+            sdat_data: *const c_void,
+            sdat_size: usize,
+            sequence_index: u32,
+            max_seconds: f64,
+            looped: i32,
+        ) -> *mut c_void;
+        fn arkeon_eidos_audio_mix(handle: *mut c_void, output: *mut i16, frames: u32);
+        fn arkeon_eidos_audio_frames(handle: *const c_void) -> u64;
+        fn arkeon_eidos_audio_tick(handle: *const c_void) -> u64;
+        fn arkeon_eidos_audio_finished(handle: *const c_void) -> i32;
+        fn arkeon_eidos_audio_close(handle: *mut c_void);
     }
 
     pub(super) fn matrix_identity() -> [i32; 16] {
@@ -118,6 +156,115 @@ mod ffi {
                 output.len(),
             )
         }
+    }
+
+    pub(super) fn audio_open(
+        data: &[u8],
+        sequence_index: u32,
+        max_seconds: f64,
+        looped: bool,
+    ) -> Option<NonNull<c_void>> {
+        // SAFETY: o C copia os bytes antes de retornar e não retém o ponteiro Rust.
+        let handle = unsafe {
+            arkeon_eidos_audio_open(
+                data.as_ptr().cast(),
+                data.len(),
+                sequence_index,
+                max_seconds,
+                i32::from(looped),
+            )
+        };
+        NonNull::new(handle)
+    }
+
+    pub(super) fn audio_mix(
+        handle: NonNull<c_void>,
+        output: &mut [[i16; 2]],
+        frames: u32,
+    ) {
+        // SAFETY: output contém exatamente frames pares estéreo contíguos.
+        unsafe {
+            arkeon_eidos_audio_mix(handle.as_ptr(), output.as_mut_ptr().cast(), frames);
+        }
+    }
+
+    pub(super) fn audio_frames(handle: NonNull<c_void>) -> u64 {
+        // SAFETY: handle pertence a um EidosAudioSession ainda vivo.
+        unsafe { arkeon_eidos_audio_frames(handle.as_ptr()) }
+    }
+
+    pub(super) fn audio_tick(handle: NonNull<c_void>) -> u64 {
+        // SAFETY: handle pertence a um EidosAudioSession ainda vivo.
+        unsafe { arkeon_eidos_audio_tick(handle.as_ptr()) }
+    }
+
+    pub(super) fn audio_finished(handle: NonNull<c_void>) -> bool {
+        // SAFETY: handle pertence a um EidosAudioSession ainda vivo.
+        unsafe { arkeon_eidos_audio_finished(handle.as_ptr()) != 0 }
+    }
+
+    pub(super) fn audio_close(handle: NonNull<c_void>) {
+        // SAFETY: este handle é consumido uma única vez pela implementação Drop.
+        unsafe { arkeon_eidos_audio_close(handle.as_ptr()) };
+    }
+}
+
+impl EidosAudioSession {
+    /// Abre uma sequência SSEQ pelo índice de uma tabela SDAT.
+    ///
+    /// A duração máxima limita a preparação interna do player. Os dados SDAT
+    /// são copiados, portanto o slice de entrada pode ser liberado depois da chamada.
+    pub fn open_sdat_sequence(
+        sdat: &[u8],
+        sequence_index: u32,
+        max_seconds: f64,
+        looped: bool,
+    ) -> Result<Self, EidosNativeError> {
+        const MAX_SDAT_BYTES: usize = 256 * 1024 * 1024;
+        if sdat.is_empty() || sdat.len() > MAX_SDAT_BYTES {
+            return Err(EidosNativeError::InvalidSdatOrSequence);
+        }
+        if !max_seconds.is_finite() || max_seconds <= 0.0 || max_seconds > 3600.0 {
+            return Err(EidosNativeError::InvalidAudioDuration);
+        }
+        let handle = ffi::audio_open(sdat, sequence_index, max_seconds, looped)
+            .ok_or(EidosNativeError::InvalidSdatOrSequence)?;
+        Ok(Self { handle })
+    }
+
+    /// Mistura frames PCM16 estéreo intercalados no buffer fornecido.
+    ///
+    /// O buffer representa pares `[left, right]`; o mixer sempre preenche todos
+    /// os frames, incluindo silêncio após o término da sequência.
+    pub fn mix_stereo(&mut self, output: &mut [[i16; 2]]) -> Result<(), EidosNativeError> {
+        let frames =
+            u32::try_from(output.len()).map_err(|_| EidosNativeError::AudioBufferTooLarge)?;
+        ffi::audio_mix(self.handle, output, frames);
+        Ok(())
+    }
+
+    /// Quantidade de frames PCM processados desde a abertura.
+    #[must_use]
+    pub fn frames_played(&self) -> u64 {
+        ffi::audio_frames(self.handle)
+    }
+
+    /// Posição do sequenciador em ticks SSEQ (48 por semínima).
+    #[must_use]
+    pub fn sequence_tick(&self) -> u64 {
+        ffi::audio_tick(self.handle)
+    }
+
+    /// Informa se a sequência terminou e não está configurada para repetir.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        ffi::audio_finished(self.handle)
+    }
+}
+
+impl Drop for EidosAudioSession {
+    fn drop(&mut self) {
+        ffi::audio_close(self.handle);
     }
 }
 
@@ -186,8 +333,8 @@ pub fn rasterize_solid_triangle(
 #[cfg(test)]
 mod tests {
     use super::{
-        EidosClipVertex, matrix_identity, note_frequency_hz, rasterize_solid_triangle,
-        texture_byte_size, ticks_to_millis,
+        EidosAudioSession, EidosClipVertex, EidosNativeError, matrix_identity, note_frequency_hz,
+        rasterize_solid_triangle, texture_byte_size, ticks_to_millis,
     };
 
     #[test]
@@ -248,6 +395,18 @@ mod tests {
             red_pixels > 0,
             "the software GX rasterizer must draw pixels"
         );
+    }
+
+    #[test]
+    fn native_audio_rejects_malformed_sdat() {
+        let result = EidosAudioSession::open_sdat_sequence(b"not an SDAT", 0, 5.0, false);
+        assert!(matches!(result, Err(EidosNativeError::InvalidSdatOrSequence)));
+    }
+
+    #[test]
+    fn native_audio_rejects_invalid_max_duration() {
+        let result = EidosAudioSession::open_sdat_sequence(b"SDAT", 0, f64::NAN, false);
+        assert!(matches!(result, Err(EidosNativeError::InvalidAudioDuration)));
     }
 
     #[test]

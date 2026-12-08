@@ -10,6 +10,7 @@ mod platinum_frame_host;
 mod wgpu_presenter;
 mod window_host;
 
+pub use arkeon_eidos_native::EidosAudioSession;
 pub use gx_geometry_host::{GxGeometryDrainReport, GxGeometryHostError, GxGeometryHostSession};
 pub use hardware_2d_host::{
     Hardware2dHostError, Hardware2dHostSession, Hardware2dUnifiedFrame, UnifiedSceneRequest,

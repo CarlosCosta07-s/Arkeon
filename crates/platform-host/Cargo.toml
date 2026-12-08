@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+arkeon-eidos-native = { path = "../eidos-native" }
 arkeon-ds-services = { path = "../ds-services" }
 arkeon-engine = { path = "../engine" }
 arkeon-renderer = { path = "../renderer" }
