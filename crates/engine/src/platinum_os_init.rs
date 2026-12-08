@@ -419,8 +419,8 @@ pub struct PlatinumPostExceptionInitReport {
 pub fn initialize_platinum_post_exception_services(
     session: &mut GuestMemorySession,
 ) -> Result<PlatinumPostExceptionInitReport, PlatinumPostExceptionInitError> {
-    let mi_init =
-        initialize_platinum_mi_after_exception(session).map_err(PlatinumPostExceptionInitError::MiInit)?;
+    let mi_init = initialize_platinum_mi_after_exception(session)
+        .map_err(PlatinumPostExceptionInitError::MiInit)?;
     let v_alarm =
         initialize_platinum_v_alarm(session).map_err(PlatinumPostExceptionInitError::VAlarm)?;
     let vram_exclusive = initialize_platinum_vram_exclusive(session)
