@@ -46,7 +46,6 @@ mod tests {
         }
     }
 }
-
 /// Erros ao localizar e carregar um modelo NSBMD em um arquivo NARC.
 #[derive(Debug)]
 pub enum EidosNarcModelError {
@@ -67,7 +66,10 @@ impl Display for EidosNarcModelError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidArchive(error) => write!(formatter, "NARC inválido: {error}"),
-            Self::MissingMember { index, member_count } => write!(
+            Self::MissingMember {
+                index,
+                member_count,
+            } => write!(
                 formatter,
                 "membro NARC {index} inexistente; arquivo contém {member_count} membros"
             ),
@@ -107,7 +109,7 @@ pub fn load_nsbmd_from_narc(
 
 #[cfg(test)]
 mod narc_bridge_tests {
-    use super::{load_nsbmd_from_narc, EidosNarcModelError};
+    use super::{EidosNarcModelError, load_nsbmd_from_narc};
     use arkeon_cartridge::NarcError;
 
     #[test]
