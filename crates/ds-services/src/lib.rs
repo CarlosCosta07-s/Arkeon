@@ -44,6 +44,7 @@ pub mod sys_task;
 #[allow(unsafe_code)]
 pub mod sys_task_ffi;
 pub mod touch_panel;
+pub mod v_alarm;
 pub mod vblank;
 pub mod vram_control;
 pub mod vram_exclusive;
@@ -61,6 +62,7 @@ pub use display_memory::{
 };
 
 pub use rng::{Lcrng, PlatinumRng, RngError, SplRandom};
+pub use v_alarm::VAlarmInitState;
 pub use vblank::{VBlankService, VBlankSnapshot};
 pub use vram_exclusive::{DsVramExclusiveLocks, OS_VRAM_BANK_ID_ALL, OS_VRAM_BANK_KINDS};
 
