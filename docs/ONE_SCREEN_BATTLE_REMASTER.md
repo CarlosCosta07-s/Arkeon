@@ -55,10 +55,14 @@ O FieldBattleDTO contém background, terrain, mapHeaderID, mapLabelTextID, horá
 
 ## Limites e próxima integração
 
-Esta etapa é uma fundação testável, não o modo Remaster completo. Ainda faltam:
+A integração host da primeira composição também está implementada em `arkeon-platform-host::Hardware2dHostSession::render_unified` e `render_unified_and_submit`. Ela captura os snapshots guest, chama o renderer 2D dos dois engines, resolve `ScenePlan`, usa `SceneLayer.destination` e entrega o canvas de 640×360 ao presenter WGPU. Field e Battle usam o frame do engine principal centralizado em 480×360 (4:3 preservado); Battle acrescenta um overlay RGBA transparente desenhado a partir dos widgets do `BattleRemasterLayout`. `Hardware2dUnifiedFrame::battle_action_at` converte coordenadas lógicas em ações como Fight/Bag, sem executar essas ações. Cenas `Unmapped` e modo Dual preservam o canvas clássico configurado.
+
+O overlay atual é um esqueleto visual: botões e painéis são desenhados, mas os cards de combatentes e a mensagem não têm valores de batalha. Os slots MOVE 1–4 são genéricos, não nomes de golpes. O pipeline 2D ainda omite BG0 3D; portanto, esta integração não apresenta o palco 3D de batalha como o Eidos. O canvas de saída agora chega ao host, mas isso não significa que o jogo esteja inicializando ou que o layout tenha sido validado com uma sessão de Platinum.
+
+Esta etapa é uma fundação integrada/testável, não o modo Remaster completo. Ainda faltam:
 
 1. Identificar Field/Battle e as páginas de menu a partir do process stack, BattleSystem e estado real de Platinum.
-2. Encaminhar os widgets de batalha para os comandos existentes em BattleSubscreen/BattleContext, preservando prioridades, cancelamento, alvos, golpes e touch original.
+2. Encaminhar as ações retornadas por `battle_action_at` para os comandos existentes em BattleSubscreen/BattleContext, preservando prioridades, cancelamento, alvos, golpes e touch original; hoje a ação ainda não é despachada ao jogo.
 3. Obter a posição do jogador e a transformação do mapa antes de iniciar o combate; calibrar e revisar pontos por mapa e por formação com capturas verificáveis.
 4. Integrar a composição ao renderer 2D/3D, ao target de janela e ao pipeline de apresentação. O MainEngineComposite e BattleRemasterUi são fontes lógicas no plano, não buffers já renderizados.
 5. Fornecer receitas para menus, Bolsa, equipe, Pokédex, Pokétch, diálogos, transições e overlays; até lá, usar DualScreenFallback.
