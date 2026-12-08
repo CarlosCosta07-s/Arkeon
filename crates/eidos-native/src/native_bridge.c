@@ -1,7 +1,9 @@
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "audio.h"
+#include "g2d.h"
 #include "frame.h"
 #include "g3d.h"
 
@@ -154,4 +156,136 @@ void arkeon_eidos_audio_close(void *opaque)
     bw_sdat_close(&session->sdat);
     free(session->owned_sdat);
     free(session);
+}
+
+
+/* The Eidos rasterizer only needs this scheduler contract. Arkeon's first
+ * native integration deliberately runs it serially; the host may supply a
+ * worker pool later without changing the engine API. */
+unsigned g2d_par_workers(void)
+{
+    return 0;
+}
+
+void g2d_par_run(unsigned count, void (*fn)(void *ctx, unsigned index), void *ctx)
+{
+    unsigned index;
+    if (fn == NULL) {
+        return;
+    }
+    for (index = 0; index < count; index++) {
+        fn(ctx, index);
+    }
+}
+
+int32_t arkeon_eidos_texture_decode(
+    uint32_t format,
+    uint32_t width,
+    uint32_t height,
+    const uint8_t *texel,
+    uint32_t texel_bytes,
+    const uint8_t *palette,
+    uint32_t palette_bytes,
+    int32_t color0_transparent,
+    uint8_t *output,
+    size_t output_capacity)
+{
+    G3dTexture texture = {0};
+    size_t required;
+    int result;
+
+    if (output == NULL || width == 0 || height == 0
+        || width > 4096u || height > 4096u
+        || (texel == NULL && texel_bytes != 0u)
+        || (palette == NULL && palette_bytes != 0u)) {
+        return -1;
+    }
+
+    required = (size_t)width * (size_t)height * 4u;
+    if (output_capacity < required) {
+        return -2;
+    }
+
+    result = g3d_texture_decode(
+        &texture, format, width, height, texel, texel_bytes,
+        palette, palette_bytes, color0_transparent);
+    if (result != 0 || texture.rgba == NULL
+        || texture.width != width || texture.height != height) {
+        g3d_texture_free(&texture);
+        return -3;
+    }
+
+    memcpy(output, texture.rgba, required);
+    g3d_texture_free(&texture);
+    return 0;
+}
+
+int32_t arkeon_eidos_gx_render_display_list(
+    const uint8_t *stream,
+    uint32_t stream_size,
+    uint32_t width,
+    uint32_t height,
+    uint8_t *output,
+    size_t output_capacity,
+    uint32_t *commands,
+    uint32_t *vertices,
+    uint32_t *polygons,
+    uint32_t *consumed)
+{
+    G3dGeom geometry;
+    G3dGx gx;
+    G3dTarget target;
+    size_t required;
+    int target_ready = 0;
+    int result = -1;
+    u32 stop;
+
+    if (stream == NULL || stream_size == 0u || output == NULL
+        || width == 0u || height == 0u || width > 4096u || height > 4096u) {
+        return -1;
+    }
+
+    required = (size_t)width * (size_t)height * 4u;
+    if (output_capacity < required) {
+        return -2;
+    }
+
+    g3d_geom_init(&geometry);
+    g3d_gx_init(&gx, &geometry);
+    stop = g3d_gx_run(&gx, stream, stream_size, 0u, stream_size, stream_size);
+
+    if (commands != NULL) {
+        *commands = gx.commands;
+    }
+    if (vertices != NULL) {
+        *vertices = geometry.n_verts;
+    }
+    if (polygons != NULL) {
+        *polygons = geometry.n_polys;
+    }
+    if (consumed != NULL) {
+        *consumed = stop;
+    }
+
+    if (geometry.n_polys == 0u || geometry.n_verts < 3u) {
+        result = -3;
+        goto cleanup;
+    }
+    if (g3d_target_init(&target, width, height) != 0) {
+        result = -4;
+        goto cleanup;
+    }
+    target_ready = 1;
+
+    g3d_geom_sort(&geometry, 0);
+    g3d_raster_geom(&target, &geometry, NULL, NULL);
+    memcpy(output, target.rgba, required);
+    result = 0;
+
+cleanup:
+    if (target_ready) {
+        g3d_target_free(&target);
+    }
+    g3d_geom_free(&geometry);
+    return result;
 }
