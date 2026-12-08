@@ -9,7 +9,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::mem;
 
-use crate::g3d::{G3dClipVertex, G3dError, G3dMatrix4, FX32_ONE};
+use crate::g3d::{G3dClipVertex, G3dError, FX32_ONE};
 use crate::gx_fifo::{decode_gx_command_stream, GxCommand, GxCommandStreamError, GxOpcode};
 use crate::gx_matrix::{GxMatrixEngine, GxMatrixError};
 
@@ -218,6 +218,12 @@ impl GxVertexEngine {
         &self.triangles
     }
 
+    /// Vértices ainda acumulados na lista atual, antes de completar a primitiva.
+    #[must_use]
+    pub fn pending_vertices(&self) -> &[GxVertex] {
+        &self.list_vertices
+    }
+
     /// Decodifica e executa uma sequência de command words já delimitada.
     ///
     /// O fluxo usa o layout compacto do FIFO/display-list. A aplicação não é
@@ -374,12 +380,12 @@ impl GxVertexEngine {
             _ => return Err(GxVertexError::UnsupportedOpcode(command.raw_opcode)),
         }
 
-        self.emit_vertex()
+        self.emit_vertex(command.raw_opcode)
     }
 
-    fn emit_vertex(&mut self) -> Result<(), GxVertexError> {
+    fn emit_vertex(&mut self, raw_opcode: u8) -> Result<(), GxVertexError> {
         let Some(mode) = self.primitive_mode else {
-            return Err(GxVertexError::VertexOutsideList(0));
+            return Err(GxVertexError::VertexOutsideList(raw_opcode));
         };
 
         let local_position = [
@@ -558,7 +564,7 @@ mod tests {
     fn vertex10_expands_six_fractional_bits_to_fx12() {
         let mut engine = GxVertexEngine::new();
         begin(&mut engine, 0);
-        let parameter = 64_u32 | (u32::from((-64_i32 as u32) & 0x3FF) << 10);
+        let parameter = 64_u32 | (0x3C0_u32 << 10);
         engine
             .apply(&command(GxOpcode::Vertex10, &[parameter]))
             .unwrap();
@@ -614,8 +620,12 @@ mod tests {
         engine.apply(&vertex16(0, 0, 0)).unwrap();
         engine.apply(&vertex16(1, 1, 1)).unwrap();
 
-        let triangles = engine.take_triangles();
-        assert!(triangles.is_empty());
+        assert_eq!(engine.pending_vertices().len(), 2);
+        assert!(engine.pending_vertices().iter().all(|vertex| {
+            vertex.color == [255, 255, 255, 255]
+                && vertex.normal == [511, -512, 1]
+                && vertex.texture_coordinates == [16, -16]
+        }));
         assert_eq!(engine.current_position(), [1, 1, 1]);
     }
 
@@ -667,7 +677,7 @@ mod tests {
         let mut engine = GxVertexEngine::new();
         assert_eq!(
             engine.apply(&vertex16(0, 0, 0)),
-            Err(GxVertexError::VertexOutsideList(0))
+            Err(GxVertexError::VertexOutsideList(0x23))
         );
         assert!(matches!(
             engine.apply(&command(GxOpcode::Vertex16, &[0])),
@@ -705,13 +715,11 @@ mod tests {
         let words = [
             u32::from_le_bytes([0x40, 0x23, 0x23, 0x23]),
             0,
+            0,
+            0,
             FX32_ONE as u32,
             0,
-            0,
             (FX32_ONE as u32) << 16,
-            0,
-            0,
-            0,
             0,
         ];
 
