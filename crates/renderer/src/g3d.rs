@@ -927,10 +927,7 @@ mod tests {
 
     #[test]
     fn imports_rgba8_bytes_and_resets_depth() {
-        let rgba = [
-            255_u8, 0, 0, 255,
-            0, 255, 0, 128,
-        ];
+        let rgba = [255_u8, 0, 0, 255, 0, 255, 0, 128];
         let mut target = G3dFrameBuffer::new(2, 1).unwrap();
         target.depth.fill(12);
         target.replace_rgba8_bytes(&rgba).unwrap();
