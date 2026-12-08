@@ -64,12 +64,12 @@ Esta etapa é uma fundação integrada/testável, não o modo Remaster completo.
 1. Identificar Field/Battle e as páginas de menu a partir do process stack, BattleSystem e estado real de Platinum.
 2. Encaminhar as ações retornadas por `battle_action_at` para os comandos existentes em BattleSubscreen/BattleContext, preservando prioridades, cancelamento, alvos, golpes e touch original; hoje a ação ainda não é despachada ao jogo.
 3. Obter a posição do jogador e a transformação do mapa antes de iniciar o combate; calibrar e revisar pontos por mapa e por formação com capturas verificáveis.
-4. Integrar a composição ao renderer 2D/3D, ao target de janela e ao pipeline de apresentação. O MainEngineComposite e BattleRemasterUi são fontes lógicas no plano, não buffers já renderizados.
+4. Integrar o BG0 3D e o renderer de batalha 3D ao canvas One Screen. O adaptador host atual já compõe os buffers 2D principais e o overlay RGBA, mas o renderer 2D ainda omite BG0 3D.
 5. Fornecer receitas para menus, Bolsa, equipe, Pokédex, Pokétch, diálogos, transições e overlays; até lá, usar DualScreenFallback.
 6. Validar a apresentação com dados/capturas de Platinum em batalhas Single e Double, incluindo treinadores, encontros selvagens, animações e mudanças de página.
 
-Não se afirma que o jogo já dá boot, que a janela já desenha essas receitas, que a câmera Remaster está calibrada ou que uma batalha jogável já usa o novo HUD. A lógica de combate continua no código original do jogo; o trabalho desta etapa é somente planejamento geométrico e de composição.
+Não se afirma que o jogo já dá boot, que a detecção de cena esteja ligada ao runtime real, que ações de toque já sejam despachadas ao jogo, que a câmera Remaster esteja calibrada ou que uma batalha jogável já use o novo HUD. A lógica de combate continua no código original do jogo; esta etapa conecta a composição 2D e um HUD geométrico ao host, mas ainda não consome os dados semânticos de BattleSystem nem apresenta a cena 3D.
 
 ## Testes adicionados
 
-Os testes unitários cobrem a preservação do modo dual, seleção de receitas, fallback para cenas sem receita, posições de comando, slots de golpe, alvos por formação, validação de câmeras e escolha do ponto aprovado mais próximo. Eles são testes de geometria e de seleção de estado; não substituem testes visuais de uma sessão real de Platinum.
+Os testes cobrem a preservação do modo dual, seleção de receitas, fallback, posições de comando, slots de golpe, alvos por formação, validação de câmeras, escolha do ponto aprovado mais próximo, composição do frame 2D host em canvas 640×360, overlay de comandos e hit testing semântico. Continuam sendo fixtures sintéticas; não substituem capturas e testes de uma sessão real de Platinum.
