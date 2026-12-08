@@ -397,15 +397,6 @@ mod ffi {
             polygons: *mut u32,
             node: *mut u32,
         ) -> i32;
-        fn arkeon_eidos_model_render(
-            handle: *const c_void,
-            width: u32,
-            height: u32,
-            view_matrix: *const i32,
-            projection_matrix: *const i32,
-            output: *mut u8,
-            output_capacity: usize,
-        ) -> i32;
         fn arkeon_eidos_model_render_with_textures(
             handle: *const c_void,
             width: u32,
@@ -561,28 +552,6 @@ mod ffi {
                 polygons,
                 node,
             ) == 0
-        }
-    }
-
-    pub(super) fn model_render(
-        handle: NonNull<c_void>,
-        width: u32,
-        height: u32,
-        view: &[i32; 16],
-        projection: &[i32; 16],
-        output: &mut [u8],
-    ) -> i32 {
-        // SAFETY: matrizes e buffer permanecem válidos durante a chamada C.
-        unsafe {
-            arkeon_eidos_model_render(
-                handle.as_ptr(),
-                width,
-                height,
-                view.as_ptr(),
-                projection.as_ptr(),
-                output.as_mut_ptr(),
-                output.len(),
-            )
         }
     }
 

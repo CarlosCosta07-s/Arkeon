@@ -495,17 +495,4 @@ cleanup:
     return result;
 }
 
-int32_t arkeon_eidos_model_render(
-    const void *opaque,
-    uint32_t width,
-    uint32_t height,
-    const int32_t view_matrix[16],
-    const int32_t projection_matrix[16],
-    uint8_t *output,
-    size_t output_capacity)
-{
-    return arkeon_eidos_model_render_with_textures(
-        opaque, width, height, view_matrix, projection_matrix,
-        NULL, 0u, output, output_capacity);
-}
 
