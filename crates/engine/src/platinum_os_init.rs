@@ -275,7 +275,7 @@ pub fn initialize_platinum_v_alarm(
         return Err(PlatinumVAlarmError::ApiFailure);
     }
 
-    let is_available = session.with_v_alarm_c_api(crate::v_alarm_ffi::os_is_v_alarm_available);
+    let is_available = session.with_v_alarm_c_api(|| crate::v_alarm_ffi::os_is_v_alarm_available());
     if is_available != 1 {
         return Err(PlatinumVAlarmError::NotAvailable);
     }
