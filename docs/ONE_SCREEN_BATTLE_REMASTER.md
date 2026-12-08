@@ -1,0 +1,71 @@
+# One Screen e Battle Remaster para Pokémon Platinum
+
+## Objetivo e referência funcional
+
+O Eidos organiza a experiência de uma tela por receitas específicas de cena. Uma receita combina elementos da composição do jogo, camadas de hardware, janelas e widgets de interface; ela não escolhe simplesmente uma tela física e esconde a outra. A batalha mantém o mundo como camada principal, consolida mensagens e informações de combatentes e posiciona controles de batalha sobre o palco.
+
+Referências consultadas em 07/12/2026:
+
+- Eidos HEAD: e997721357ff9ec634cbc370f48262f01c686c40.
+- Eidos: docs/unified-view.md, docs/unified-view-inventory.md e README.md.
+- Pokémon Platinum: pret/pokeplatinum na revisão autorizada 79f40c44924565dc1e88a498db9728f633dabe01, em especial src/battle/battle_main.c, src/battle/battle_subscreen.c, include/battle/battle_subscreen.h, include/field_battle_data_transfer.h e src/gx_layers.c.
+
+O Arkeon adapta esse comportamento aos motores, overlays e estados de quarta geração. A referência não autoriza copiar código, assets, paletas, layouts proprietários ou dados de Black/White.
+
+## Código incorporado
+
+### crates/engine/src/unified_view.rs
+
+O módulo fornece uma primeira resolução de cena baseada em estado explícito:
+
+- DualScreen preserva as duas telas.
+- OneScreenRemaster cria receitas para Field e Battle em uma grade lógica de UI 640×360.
+- A origem é o motor gráfico lógico, não TOP/BOTTOM. Isso evita supor uma posição fixa: GX_SetDispSelect pode inverter os motores físicos.
+- Field usa a composição do motor principal como camada de fundo.
+- Battle usa a composição do motor principal e uma camada separada para UI Remaster.
+- Unmapped usa DualScreenFallback. Uma cena sem receita não perde conteúdo por acidente.
+
+A função resolve_scene recebe a cena já identificada pelo chamador. Ela não tenta reconhecer o processo de Platinum por comparação de pixels e não lê ainda o estado real do jogo.
+
+### crates/engine/src/battle_remaster.rs
+
+O módulo define a geometria dos elementos visuais e de toque da batalha:
+
+- BattleFormat distingue Single e Double, os formatos tratados por esta primeira etapa.
+- BattleUiPage separa Entry, Action, Moves, Target, Bag, Party e Prompt.
+- BattleRemasterLayout fornece o palco de batalha em toda a grade, áreas para painéis dos combatentes, mensagens, quatro comandos e os quatro slots originais de golpe.
+- hit_test transforma um ponto lógico em uma ação semântica (ChooseCommand, ChooseMove, ChooseTarget, Confirm ou Cancel). O adaptador futuro deverá encaminhar essa ação à entrada de Platinum, nunca executar regras de batalha próprias.
+- A geometria é validada contra os limites da grade antes de ser aceita.
+
+A página Action posiciona Fight, Bag, Pokemon e Run como controles sobre o canto inferior direito; Moves e Target usam listas compactas; a mensagem ocupa um slot comum. A formação Double reserva quatro painéis/posições de alvo em vez de supor uma batalha Single.
+
+As regiões Bag e Party ainda são áreas modais de layout, não telas redesenhadas com dados reais. Também não existe nesta etapa um desenho dos widgets: os módulos descrevem composição e hit regions, não produzem pixels.
+
+### Catálogo de câmera por mapa
+
+BattleCameraCatalog aceita registros explícitos por map_header_id, spot_id e BattleFormat. Cada registro contém uma âncora do jogador, raio de reutilização e pose de câmera validada. resolve seleciona o ponto aprovado mais próximo dentro do raio; sem registro compatível, retorna None para preservar o enquadramento/fundo nativo de Platinum.
+
+O catálogo começa vazio de propósito. Nenhum enquadramento inventado foi incluído.
+
+## Contratos reais de Platinum preservados
+
+src/battle/battle_main.c mostra que a inicialização gráfica da batalha configura BG0 como 3D, carrega o fundo de batalha em BG3, mantém BGs e OBJ do motor principal e ativa OBJ do motor secundário. O subsistema BattleSubscreen fornece a UI original de ações, golpes, seleção de alvo, bolsa/equipe e entrada por toque. O loop BattleContext_Main e a execução dos comandos dos combatentes continuam sendo a autoridade da simulação.
+
+O FieldBattleDTO contém background, terrain, mapHeaderID, mapLabelTextID, horário e clima. Ele não contém a posição tridimensional do jogador nem uma pose de câmera. Por isso, map_header_id sozinho não basta para escolher com segurança uma câmera específica num local com vários pontos de encontro.
+
+## Limites e próxima integração
+
+Esta etapa é uma fundação testável, não o modo Remaster completo. Ainda faltam:
+
+1. Identificar Field/Battle e as páginas de menu a partir do process stack, BattleSystem e estado real de Platinum.
+2. Encaminhar os widgets de batalha para os comandos existentes em BattleSubscreen/BattleContext, preservando prioridades, cancelamento, alvos, golpes e touch original.
+3. Obter a posição do jogador e a transformação do mapa antes de iniciar o combate; calibrar e revisar pontos por mapa e por formação com capturas verificáveis.
+4. Integrar a composição ao renderer 2D/3D, ao target de janela e ao pipeline de apresentação. O MainEngineComposite e BattleRemasterUi são fontes lógicas no plano, não buffers já renderizados.
+5. Fornecer receitas para menus, Bolsa, equipe, Pokédex, Pokétch, diálogos, transições e overlays; até lá, usar DualScreenFallback.
+6. Validar a apresentação com dados/capturas de Platinum em batalhas Single e Double, incluindo treinadores, encontros selvagens, animações e mudanças de página.
+
+Não se afirma que o jogo já dá boot, que a janela já desenha essas receitas, que a câmera Remaster está calibrada ou que uma batalha jogável já usa o novo HUD. A lógica de combate continua no código original do jogo; o trabalho desta etapa é somente planejamento geométrico e de composição.
+
+## Testes adicionados
+
+Os testes unitários cobrem a preservação do modo dual, seleção de receitas, fallback para cenas sem receita, posições de comando, slots de golpe, alvos por formação, validação de câmeras e escolha do ponto aprovado mais próximo. Eles são testes de geometria e de seleção de estado; não substituem testes visuais de uma sessão real de Platinum.
