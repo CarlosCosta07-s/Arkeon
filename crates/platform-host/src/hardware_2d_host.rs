@@ -13,7 +13,7 @@ use arkeon_engine::battle_remaster::{
 };
 use arkeon_engine::guest_memory::GuestMemorySession;
 use arkeon_engine::unified_view::{
-    PresentationMode, PlatinumScene, SceneLayerSource, ScenePlan, resolve_scene,
+    PlatinumScene, PresentationMode, SceneLayerSource, ScenePlan, resolve_scene,
 };
 use arkeon_renderer::hardware_2d::{
     Hardware2dError, Hardware2dFrame, Hardware2dMemory, Hardware2dPairFrame, Hardware2dRenderer,
@@ -44,7 +44,9 @@ impl Display for Hardware2dHostError {
             Self::Renderer(error) => write!(formatter, "renderer 2D: {error}"),
             Self::Presenter(error) => write!(formatter, "presenter 2D: {error}"),
             Self::LayerCompose(error) => write!(formatter, "composição One Screen: {error}"),
-            Self::OverlayAllocationFailed => write!(formatter, "não foi possível reservar o overlay Remaster"),
+            Self::OverlayAllocationFailed => {
+                write!(formatter, "não foi possível reservar o overlay Remaster")
+            }
         }
     }
 }
@@ -218,10 +220,9 @@ impl Hardware2dHostSession {
                 let mut blits = Vec::with_capacity(recipe.layers().len());
                 for layer in recipe.layers() {
                     let (source_index, source_rect) = match layer.source {
-                        SceneLayerSource::MainEngineComposite => (
-                            0,
-                            LayerRect::new(0, 0, pair.main.width, pair.main.height),
-                        ),
+                        SceneLayerSource::MainEngineComposite => {
+                            (0, LayerRect::new(0, 0, pair.main.width, pair.main.height))
+                        }
                         SceneLayerSource::BattleRemasterUi => (
                             1,
                             LayerRect::new(
@@ -325,12 +326,7 @@ fn render_battle_overlay(
                 draw_text_centered(&mut pixels, bounds, label, [248, 250, 255, 255], 2);
             }
             BattleWidgetKind::MoveRow { slot } => {
-                draw_panel(
-                    &mut pixels,
-                    bounds,
-                    [27, 49, 70, 238],
-                    [116, 157, 184, 255],
-                );
+                draw_panel(&mut pixels, bounds, [27, 49, 70, 238], [116, 157, 184, 255]);
                 let label = match slot {
                     0 => "MOVE 1",
                     1 => "MOVE 2",
@@ -340,22 +336,16 @@ fn render_battle_overlay(
                 draw_text_centered(&mut pixels, bounds, label, [238, 244, 250, 255], 2);
             }
             BattleWidgetKind::TargetRow { battler } => {
-                draw_panel(
-                    &mut pixels,
-                    bounds,
-                    [31, 58, 66, 238],
-                    [120, 179, 163, 255],
-                );
-                let label = if battler % 2 == 0 { "TARGET 1" } else { "TARGET 2" };
+                draw_panel(&mut pixels, bounds, [31, 58, 66, 238], [120, 179, 163, 255]);
+                let label = if battler % 2 == 0 {
+                    "TARGET 1"
+                } else {
+                    "TARGET 2"
+                };
                 draw_text_centered(&mut pixels, bounds, label, [238, 248, 244, 255], 2);
             }
             BattleWidgetKind::BagModal => {
-                draw_panel(
-                    &mut pixels,
-                    bounds,
-                    [12, 24, 39, 244],
-                    [154, 185, 205, 255],
-                );
+                draw_panel(&mut pixels, bounds, [12, 24, 39, 244], [154, 185, 205, 255]);
                 draw_text_centered(&mut pixels, bounds, "BAG", [248, 250, 255, 255], 2);
             }
             BattleWidgetKind::PartyModal => {
@@ -439,14 +429,7 @@ fn draw_text_centered(
     }
 }
 
-fn fill_rect(
-    pixels: &mut [[u8; 4]],
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
-    color: [u8; 4],
-) {
+fn fill_rect(pixels: &mut [[u8; 4]], x: u32, y: u32, width: u32, height: u32, color: [u8; 4]) {
     for row in 0..height {
         let start = ((y + row) * REMASTER_UI_LOGICAL_WIDTH + x) as usize;
         let end = start + width as usize;
@@ -476,6 +459,7 @@ fn glyph3x5(character: char) -> [u8; 5] {
         'S' => [3, 4, 2, 1, 6],
         'T' => [7, 2, 2, 2, 2],
         'U' => [5, 5, 5, 5, 7],
+        'V' => [5, 5, 5, 5, 2],
         'Y' => [5, 5, 2, 2, 2],
         '1' => [2, 6, 2, 2, 7],
         '2' => [6, 1, 2, 4, 7],
@@ -490,7 +474,9 @@ mod tests {
     use arkeon_ds_services::{
         DISPLAY_MAIN_REGISTERS_BASE, DS_PALETTE_RAM_BASE, VRAMCNT_REGISTER_BASE,
     };
-    use arkeon_engine::battle_remaster::{BattleCommand, BattleFormat, BattleUiAction, BattleUiPage};
+    use arkeon_engine::battle_remaster::{
+        BattleCommand, BattleFormat, BattleUiAction, BattleUiPage,
+    };
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use arkeon_engine::unified_view::{PlatinumScene, PresentationMode, ScenePlan};
     use arkeon_renderer::present::{PresentationLayout, ScreenArrangement};
@@ -592,7 +578,10 @@ mod tests {
         // O comando Fight ocupa a região inferior direita, sem substituir o fundo.
         assert_ne!(frame.presented.pixels[188 * 640 + 440], [8, 12, 20, 255]);
         // O pixel do campo continua presente fora dos painéis do HUD.
-        assert_eq!(frame.presented.pixels[120 * 640 + 100], frame.main.pixels[64 * 256 + 10]);
+        assert_eq!(
+            frame.presented.pixels[120 * 640 + 100],
+            frame.main.pixels[64 * 256 + 10]
+        );
     }
 
     #[test]
