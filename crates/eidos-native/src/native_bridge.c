@@ -141,6 +141,50 @@ uint64_t arkeon_eidos_audio_tick(const void *opaque)
     return session != NULL ? bw_audio_player_tick(session->player) : 0;
 }
 
+uint32_t arkeon_eidos_audio_voice_overflows(const void *opaque)
+{
+    const ArkeonEidosAudioSession *session = (const ArkeonEidosAudioSession *)opaque;
+    return session != NULL ? bw_audio_player_voice_overflows(session->player) : 0u;
+}
+
+uint32_t arkeon_eidos_audio_track_mask(const void *opaque)
+{
+    const ArkeonEidosAudioSession *session = (const ArkeonEidosAudioSession *)opaque;
+    return session != NULL ? bw_audio_player_track_mask(session->player) : 0u;
+}
+
+uint32_t arkeon_eidos_audio_voice_mask(const void *opaque)
+{
+    const ArkeonEidosAudioSession *session = (const ArkeonEidosAudioSession *)opaque;
+    return session != NULL ? bw_audio_player_voice_mask(session->player) : 0u;
+}
+
+int32_t arkeon_eidos_audio_sequence_loops(const void *opaque)
+{
+    const ArkeonEidosAudioSession *session = (const ArkeonEidosAudioSession *)opaque;
+    return session != NULL && bw_audio_player_seq_loops(session->player);
+}
+
+int32_t arkeon_eidos_audio_set_loop(void *opaque, int32_t enabled)
+{
+    ArkeonEidosAudioSession *session = (ArkeonEidosAudioSession *)opaque;
+    if (session == NULL) {
+        return -1;
+    }
+    bw_audio_player_set_loop(session->player, enabled != 0);
+    return 0;
+}
+
+int32_t arkeon_eidos_audio_set_track_gain(void *opaque, int32_t track_no, double gain)
+{
+    ArkeonEidosAudioSession *session = (ArkeonEidosAudioSession *)opaque;
+    if (session == NULL || track_no < 0 || track_no >= 16) {
+        return -1;
+    }
+    bw_audio_player_set_track_gain(session->player, track_no, gain);
+    return 0;
+}
+
 int32_t arkeon_eidos_audio_finished(const void *opaque)
 {
     const ArkeonEidosAudioSession *session = (const ArkeonEidosAudioSession *)opaque;
