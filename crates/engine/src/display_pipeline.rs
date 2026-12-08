@@ -660,6 +660,56 @@ mod tests {
     }
 
     #[test]
+    fn persistent_pipeline_refreshes_vram_bytes_without_rebuilding_the_session() {
+        let mut vram = DsVramMemory::new();
+        assert!(vram.write_control_bytes(0, &[0x81]));
+        assert!(vram.write_guest(0x0600_0000, &vec![0; 2048]));
+        assert!(vram.write_guest(0x0600_4000, &vec![0x11; 32]));
+
+        let mut display = DsDisplayMemory::new();
+        assert!(display.write_guest(
+            DISPLAY_MAIN_REGISTERS_BASE,
+            &((1_u32 << 16) | (1 << 8)).to_le_bytes(),
+        ));
+        assert!(display.write_guest(
+            DISPLAY_MAIN_REGISTERS_BASE + 0x08,
+            &(1_u16 << 2).to_le_bytes(),
+        ));
+        assert!(display.write_guest(
+            DS_PALETTE_RAM_BASE + 2,
+            &0x001F_u16.to_le_bytes(),
+        ));
+        assert!(display.write_guest(
+            DS_PALETTE_RAM_BASE + 4,
+            &0x03E0_u16.to_le_bytes(),
+        ));
+
+        let mut pipeline = Ds2dFramePipeline::new();
+        let first = pipeline
+            .render_frame(
+                &vram.snapshot(),
+                &display.snapshot(),
+                PresentationLayout::default(),
+            )
+            .unwrap();
+        assert_eq!(first.top[0], [255, 0, 0, 255]);
+
+        // Atualiza o tile já mapeado sem alterar VRAMCNT: o pipeline deve
+        // observar os novos bytes no frame seguinte, mantendo seus mapas.
+        assert!(vram.write_guest(0x0600_4000, &vec![0x22; 32]));
+        let second = pipeline
+            .render_frame(
+                &vram.snapshot(),
+                &display.snapshot(),
+                PresentationLayout::default(),
+            )
+            .unwrap();
+
+        assert_eq!(second.top[0], [0, 255, 0, 255]);
+        assert_eq!(second.report.vram_generation, vram.generation());
+    }
+
+    #[test]
     fn main_bg0_3d_is_reported_until_gx_is_connected() {
         let mut display = DsDisplayMemory::new();
         assert!(display.write_guest(
