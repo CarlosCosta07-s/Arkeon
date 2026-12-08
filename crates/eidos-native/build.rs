@@ -53,7 +53,11 @@ fn main() {
         .std("c11")
         .warnings(true)
         .extra_warnings(true)
-        .flag_if_supported("-fwrapv");
+        .flag_if_supported("-fwrapv")
+        // The Eidos SDK and Nintendo DS toolchain require signed plain char.
+        // Android AArch64 Clang defaults to unsigned char, so make the ABI
+        // explicit on compilers that support this option.
+        .flag_if_supported("-fsigned-char");
 
     println!("cargo:rerun-if-changed=src/native_bridge.c");
     for source in EIDOS_CORE_SOURCES {
