@@ -497,13 +497,34 @@ mod tests {
         assert_eq!(
             entries,
             [
-                DsGeometryFifoEntry { opcode: 0x40, parameter: 1 },
-                DsGeometryFifoEntry { opcode: 0x23, parameter: 2 },
-                DsGeometryFifoEntry { opcode: 0x23, parameter: 3 },
-                DsGeometryFifoEntry { opcode: 0x23, parameter: 4 },
-                DsGeometryFifoEntry { opcode: 0x23, parameter: 5 },
-                DsGeometryFifoEntry { opcode: 0x23, parameter: 6 },
-                DsGeometryFifoEntry { opcode: 0x23, parameter: 7 },
+                DsGeometryFifoEntry {
+                    opcode: 0x40,
+                    parameter: 1
+                },
+                DsGeometryFifoEntry {
+                    opcode: 0x23,
+                    parameter: 2
+                },
+                DsGeometryFifoEntry {
+                    opcode: 0x23,
+                    parameter: 3
+                },
+                DsGeometryFifoEntry {
+                    opcode: 0x23,
+                    parameter: 4
+                },
+                DsGeometryFifoEntry {
+                    opcode: 0x23,
+                    parameter: 5
+                },
+                DsGeometryFifoEntry {
+                    opcode: 0x23,
+                    parameter: 6
+                },
+                DsGeometryFifoEntry {
+                    opcode: 0x23,
+                    parameter: 7
+                },
             ]
         );
         assert_eq!(fifo.gx_status() & (1 << 27), 0);

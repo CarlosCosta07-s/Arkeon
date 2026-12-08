@@ -11,10 +11,9 @@
 //! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
 use arkeon_ds_services::geometry_fifo::{
-    DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError,
-    GX_COMMAND_PORTS_ADDRESS_BASE, GX_COMMAND_PORTS_ADDRESS_END,
-    GX_GXFIFO_ADDRESS_BASE, GX_GXFIFO_ADDRESS_END, GX_RAM_COUNT_ADDRESS,
-    GX_STATUS_ADDRESS,
+    DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError, GX_COMMAND_PORTS_ADDRESS_BASE,
+    GX_COMMAND_PORTS_ADDRESS_END, GX_GXFIFO_ADDRESS_BASE, GX_GXFIFO_ADDRESS_END,
+    GX_RAM_COUNT_ADDRESS, GX_STATUS_ADDRESS,
 };
 
 use arkeon_ds_services::{
