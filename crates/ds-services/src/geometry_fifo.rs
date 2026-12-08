@@ -295,7 +295,7 @@ impl DsGeometryFifo {
         }
         let Some(parameter_count) = gx_opcode_parameter_count(opcode) else {
             return Ok(());
-        }
+        };
 
         if parameter_count == 0 {
             self.enqueue_entry(DsGeometryFifoEntry {
