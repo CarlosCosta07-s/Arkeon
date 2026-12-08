@@ -411,7 +411,6 @@ impl DsGeometryFifo {
         status
     }
 
-
     /// Publica os resultados mais recentes de BOX/POS/VEC_TEST.
     pub fn set_geometry_test_results(
         &mut self,

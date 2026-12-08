@@ -431,10 +431,11 @@ impl GxVertexEngine {
         Ok(written_pixels)
     }
 
-
     fn apply_position_test(&mut self, command: &GxCommand) -> Result<(), GxVertexError> {
         if self.primitive_mode.is_some() {
-            return Err(GxVertexError::TestCommandInsideVertexList(command.raw_opcode));
+            return Err(GxVertexError::TestCommandInsideVertexList(
+                command.raw_opcode,
+            ));
         }
         let packed_xy = command.parameters[0];
         let packed_z = command.parameters[1];
@@ -443,10 +444,11 @@ impl GxVertexEngine {
         let z = signed_i16(packed_z);
         self.position = [x, y, z];
 
-        let position = self.matrices.position()
+        let position = self
+            .matrices
+            .position()
             .transform_homogeneous([x, y, z, FX32_ONE])?;
-        self.position_test_result = self.matrices.projection()
-            .transform_homogeneous(position)?;
+        self.position_test_result = self.matrices.projection().transform_homogeneous(position)?;
         Ok(())
     }
 
@@ -481,16 +483,30 @@ impl GxVertexEngine {
 
         let mut clip_corners = [[0_i32; 4]; 8];
         for (index, corner) in clip_corners.iter_mut().enumerate() {
-            let x = if index & 1 == 0 { origin[0] } else {
-                origin[0].checked_add(extent[0]).ok_or(GxVertexError::CoordinateOverflow)?
+            let x = if index & 1 == 0 {
+                origin[0]
+            } else {
+                origin[0]
+                    .checked_add(extent[0])
+                    .ok_or(GxVertexError::CoordinateOverflow)?
             };
-            let y = if index & 2 == 0 { origin[1] } else {
-                origin[1].checked_add(extent[1]).ok_or(GxVertexError::CoordinateOverflow)?
+            let y = if index & 2 == 0 {
+                origin[1]
+            } else {
+                origin[1]
+                    .checked_add(extent[1])
+                    .ok_or(GxVertexError::CoordinateOverflow)?
             };
-            let z = if index & 4 == 0 { origin[2] } else {
-                origin[2].checked_add(extent[2]).ok_or(GxVertexError::CoordinateOverflow)?
+            let z = if index & 4 == 0 {
+                origin[2]
+            } else {
+                origin[2]
+                    .checked_add(extent[2])
+                    .ok_or(GxVertexError::CoordinateOverflow)?
             };
-            let position = self.matrices.position()
+            let position = self
+                .matrices
+                .position()
                 .transform_homogeneous([x, y, z, FX32_ONE])?;
             *corner = self.matrices.projection().transform_homogeneous(position)?;
         }
@@ -959,12 +975,19 @@ mod tests {
         );
     }
 
-
     #[test]
     fn position_test_transforms_and_updates_local_position_registers() {
         let mut engine = GxVertexEngine::new();
-        engine.apply(&command(GxOpcode::PositionTest, &[0x2000_1000, 0x0000_3000])).unwrap();
-        assert_eq!(engine.position_test_result(), [0x1000, 0x2000, 0x3000, FX32_ONE]);
+        engine
+            .apply(&command(
+                GxOpcode::PositionTest,
+                &[0x2000_1000, 0x0000_3000],
+            ))
+            .unwrap();
+        assert_eq!(
+            engine.position_test_result(),
+            [0x1000, 0x2000, 0x3000, FX32_ONE]
+        );
         assert_eq!(engine.current_position(), [0x1000, 0x2000, 0x3000]);
     }
 
@@ -972,16 +995,28 @@ mod tests {
     fn vector_test_transforms_signed_1_9_components_to_signed_4_12_results() {
         let mut engine = GxVertexEngine::new();
         let packed = 64_u32 | (0x3C0_u32 << 10) | (128_u32 << 20);
-        engine.apply(&command(GxOpcode::VectorTest, &[packed])).unwrap();
-        assert_eq!(engine.vector_test_result(), [0x0200_i16, -0x0200_i16, 0x0400_i16]);
+        engine
+            .apply(&command(GxOpcode::VectorTest, &[packed]))
+            .unwrap();
+        assert_eq!(
+            engine.vector_test_result(),
+            [0x0200_i16, -0x0200_i16, 0x0400_i16]
+        );
     }
 
     #[test]
     fn box_test_detects_intersection_and_rejects_a_box_outside_the_right_plane() {
         let mut engine = GxVertexEngine::new();
-        engine.apply(&command(GxOpcode::BoxTest, &[0, 0x0400_0000, 0x0400_0400])).unwrap();
+        engine
+            .apply(&command(GxOpcode::BoxTest, &[0, 0x0400_0000, 0x0400_0400]))
+            .unwrap();
         assert!(engine.box_test_result());
-        engine.apply(&command(GxOpcode::BoxTest, &[0x0000_2000, 0x0400_0000, 0x0400_0400])).unwrap();
+        engine
+            .apply(&command(
+                GxOpcode::BoxTest,
+                &[0x0000_2000, 0x0400_0000, 0x0400_0400],
+            ))
+            .unwrap();
         assert!(!engine.box_test_result());
     }
 

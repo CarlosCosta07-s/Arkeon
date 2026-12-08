@@ -1652,7 +1652,6 @@ impl GuestMemorySession {
         self.geometry_fifo.take_pipe_entry()
     }
 
-
     /// Publica os resultados mais recentes dos testes de transformação GX.
     pub fn set_geometry_test_results(
         &mut self,
@@ -2005,11 +2004,8 @@ impl GuestMemorySession {
             });
         }
 
-
-        let position_result_range = GuestAddressRange::new(
-            GuestAddress::new(GX_POSITION_TEST_RESULT_ADDRESS),
-            16,
-        )?;
+        let position_result_range =
+            GuestAddressRange::new(GuestAddress::new(GX_POSITION_TEST_RESULT_ADDRESS), 16)?;
         if requested.overlaps(position_result_range) {
             if domain != GuestMemoryDomain::Arm9 || !position_result_range.contains(requested) {
                 return Err(GuestMemoryError::UnsupportedMmioAccess {
@@ -2027,10 +2023,8 @@ impl GuestMemorySession {
             return Ok(true);
         }
 
-        let vector_result_range = GuestAddressRange::new(
-            GuestAddress::new(GX_VECTOR_TEST_RESULT_ADDRESS),
-            6,
-        )?;
+        let vector_result_range =
+            GuestAddressRange::new(GuestAddress::new(GX_VECTOR_TEST_RESULT_ADDRESS), 6)?;
         if requested.overlaps(vector_result_range) {
             if domain != GuestMemoryDomain::Arm9 || !vector_result_range.contains(requested) {
                 return Err(GuestMemoryError::UnsupportedMmioAccess {
@@ -2405,14 +2399,10 @@ impl GuestMemorySession {
         }
 
 
-        let position_result_range = GuestAddressRange::new(
-            GuestAddress::new(GX_POSITION_TEST_RESULT_ADDRESS),
-            16,
-        )?;
-        let vector_result_range = GuestAddressRange::new(
-            GuestAddress::new(GX_VECTOR_TEST_RESULT_ADDRESS),
-            6,
-        )?;
+        let position_result_range =
+            GuestAddressRange::new(GuestAddress::new(GX_POSITION_TEST_RESULT_ADDRESS), 16)?;
+        let vector_result_range =
+            GuestAddressRange::new(GuestAddress::new(GX_VECTOR_TEST_RESULT_ADDRESS), 6)?;
         if requested.overlaps(position_result_range) || requested.overlaps(vector_result_range) {
             return Err(GuestMemoryError::UnsupportedMmioAccess {
                 address: guest_address,
@@ -4381,7 +4371,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn session_exposes_gx_position_vector_and_box_test_results() {
         use arkeon_ds_services::geometry_fifo::{
@@ -4414,7 +4403,10 @@ mod tests {
         assert_eq!(i16::from_le_bytes(vector_x), 0x0200);
         assert_ne!(
             session
-                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(GX_STATUS_ADDRESS))
+                .read_u32_le(
+                    GuestMemoryDomain::Arm9,
+                    GuestAddress::new(GX_STATUS_ADDRESS)
+                )
                 .unwrap()
                 & (1 << 1),
             0
