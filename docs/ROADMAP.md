@@ -493,6 +493,7 @@ A composição host está integrada para os buffers 2D atualmente renderizados e
 - [x] Conferir `MI_Init`, `MI_SetWramBank` e `MI_StopDma` contra a revisão NitroSDK fixada e medir os campos WRAMCNT/DMA0CNT.
 - [x] Implementar backing MMIO de registradores DMA com estado independente para ARM9 e ARM7.
 - [x] Ligar leituras/escritas DMA da GuestMemorySession ao backing e rejeitar acessos fora da janela suportada.
+- [x] Exportar `MI_SetWramBank` e `MI_GetWramBank` com binding de sessão e cobrir os modos WRAM 0–3 pela ABI C.
 - [x] Exportar `MI_Init` com binding de sessão; atribuir WRAM ao ARM7, parar DMA0 e restaurar o estado de IRQ.
 - [x] Expor uma etapa independente `initialize_platinum_mi_after_exception` com readback dos registradores.
 - [x] Cobrir máscara, preservação de bits, isolamento entre endpoints, bindings aninhados e falha sem sessão em testes.
