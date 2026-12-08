@@ -258,10 +258,9 @@ impl EidosNsbmdNsbtxScene {
             if let Some(name) = model
                 .shape(shape_index)
                 .and_then(|shape| shape.texture_name)
+                && !names.iter().any(|existing| existing == &name)
             {
-                if !names.iter().any(|existing| existing == &name) {
-                    names.push(name);
-                }
+                names.push(name);
             }
         }
 
@@ -272,11 +271,11 @@ impl EidosNsbmdNsbtxScene {
         for name in names {
             let mut found = None;
             for texture_index in 0..texture_archive.texture_count() {
-                if let Some(info) = texture_archive.texture_info(texture_index) {
-                    if info.name == name {
-                        found = Some(texture_index);
-                        break;
-                    }
+                if let Some(info) = texture_archive.texture_info(texture_index)
+                    && info.name == name
+                {
+                    found = Some(texture_index);
+                    break;
                 }
             }
             let texture_index = found
