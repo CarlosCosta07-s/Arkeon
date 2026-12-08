@@ -377,13 +377,7 @@ impl Hardware2dHostSession {
         battle_page: BattleUiPage,
         output: &HostRenderHandle,
     ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
-        let frame = self.render_configured(
-            guest,
-            settings,
-            scene,
-            battle_format,
-            battle_page,
-        )?;
+        let frame = self.render_configured(guest, settings, scene, battle_format, battle_page)?;
         output.submit_frame(&frame.presented)?;
         Ok(frame)
     }
@@ -918,8 +912,14 @@ mod tests {
                 BattleUiPage::Entry,
             )
             .expect("usar fallback para cena sem receita");
-        assert!(matches!(fallback.plan, ScenePlan::DualScreenFallback { .. }));
-        assert_eq!((fallback.presented.width, fallback.presented.height), (256, 384));
+        assert!(matches!(
+            fallback.plan,
+            ScenePlan::DualScreenFallback { .. }
+        ));
+        assert_eq!(
+            (fallback.presented.width, fallback.presented.height),
+            (256, 384)
+        );
     }
 
     #[test]
@@ -937,7 +937,10 @@ mod tests {
             BattleFormat::Single,
             BattleUiPage::Entry,
         );
-        assert!(matches!(result, Err(super::Hardware2dHostError::InvalidSettings(_))));
+        assert!(matches!(
+            result,
+            Err(super::Hardware2dHostError::InvalidSettings(_))
+        ));
         assert_eq!(renderer.layout(), original);
     }
 
