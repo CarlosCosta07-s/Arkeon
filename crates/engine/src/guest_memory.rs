@@ -75,6 +75,14 @@ impl DsInputService {
             .set_state(state)
     }
 
+    /// Atualiza somente a posição do stylus, preservando botões e tampa.
+    pub fn set_touch_point(&self, point: Option<DsTouchPoint>) -> Result<(), DsInputError> {
+        self.device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_touch_point(point)
+    }
+
     /// Atualiza a calibração usada pelas próximas amostras do stylus.
     pub fn set_calibration(&self, calibration: DsTouchCalibration) -> Result<(), DsInputError> {
         self.device
@@ -1631,6 +1639,14 @@ impl GuestMemorySession {
     /// Os sinais só aparecem nos registradores DS ao publicar um novo frame.
     pub fn set_input_state(&self, state: DsInputState) -> Result<(), DsInputError> {
         self.ds_input_service().set_state(state)
+    }
+
+    /// Substitui somente o ponto do stylus que será publicado no ciclo ARM7.
+    ///
+    /// Botões e estado da tampa permanecem iguais. A amostra ADC continua sendo
+    /// gerada pelo serviço Touch Panel no ciclo de entrada original.
+    pub fn set_touch_point(&self, point: Option<DsTouchPoint>) -> Result<(), DsInputError> {
+        self.ds_input_service().set_touch_point(point)
     }
 
     /// Substitui a calibração ADC do stylus para as próximas amostras.
