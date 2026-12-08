@@ -212,11 +212,11 @@ impl GxMatrixEngine {
             }
             GxOpcode::MultiplyMatrix4x3 => {
                 let operand = matrix_4x3(&command.parameters);
-                self.apply_to_selected(|current| operand.multiply(*current), true)
+                self.apply_to_selected(|current| current.multiply(operand), true)
             }
             GxOpcode::MultiplyMatrix3x3 => {
                 let operand = matrix_3x3(&command.parameters);
-                self.apply_to_selected(|current| operand.multiply(*current), true)
+                self.apply_to_selected(|current| current.multiply(operand), true)
             }
             GxOpcode::Scale => {
                 let operand = G3dMatrix4::scale(
@@ -232,7 +232,7 @@ impl GxMatrixEngine {
                     fixed(command.parameters[1]),
                     fixed(command.parameters[2]),
                 );
-                self.apply_to_selected(|current| operand.multiply(*current), true)
+                self.apply_to_selected(|current| current.multiply(operand), true)
             }
             _ => Err(GxMatrixError::NotMatrixOpcode(command.raw_opcode)),
         }
@@ -392,6 +392,20 @@ mod tests {
         engine.apply(&command(GxOpcode::Scale, &scale)).unwrap();
 
         // Hardware C = S * T; the equivalent column-vector form is T' * S'.
+        assert_eq!(
+            engine.projection().transform_position([FX32_ONE, 0, 0]).unwrap()[0],
+            3 * FX32_ONE
+        );
+    }
+
+    #[test]
+    fn translation_after_scale_uses_transposed_hardware_order() {
+        let mut engine = GxMatrixEngine::new();
+        let scale = [2 * FX32_ONE as u32, FX32_ONE as u32, FX32_ONE as u32];
+        engine.apply(&command(GxOpcode::Scale, &scale)).unwrap();
+        let translation = [FX32_ONE as u32, 0, 0];
+        engine.apply(&command(GxOpcode::Translate, &translation)).unwrap();
+
         assert_eq!(
             engine.projection().transform_position([FX32_ONE, 0, 0]).unwrap()[0],
             3 * FX32_ONE
