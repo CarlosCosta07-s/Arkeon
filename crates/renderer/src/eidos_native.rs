@@ -221,9 +221,9 @@ impl Error for EidosNsbmdSceneError {
         match self {
             Self::Model(error) => Some(error),
             Self::TextureArchive(error) => Some(error),
-            Self::TextureDecode { source, .. }
-            | Self::Render(source)
-            | Self::NodePose(source) => Some(source),
+            Self::TextureDecode { source, .. } | Self::Render(source) | Self::NodePose(source) => {
+                Some(source)
+            }
             Self::MissingTextureName { .. } | Self::AllocationFailed => None,
         }
     }
