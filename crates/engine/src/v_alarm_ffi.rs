@@ -88,7 +88,7 @@ pub extern "C" fn os_init_v_alarm() {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_IsVAlarmAvailable")]
 pub extern "C" fn os_is_v_alarm_available() -> i32 {
-    match with_active_session_mut(GuestMemorySession::v_alarm_is_available) {
+    match with_active_session_mut(|session| session.v_alarm_is_available()) {
         Some(available) => i32::from(available),
         None => {
             API_FAILURES.fetch_add(1, Ordering::Relaxed);
