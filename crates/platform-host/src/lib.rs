@@ -7,6 +7,8 @@ mod gx_geometry_host;
 mod hardware_2d_host;
 mod platinum_frame_driver;
 mod platinum_frame_host;
+#[cfg(feature = "sdl3-host")]
+mod sdl3_host;
 mod wgpu_presenter;
 mod window_host;
 
@@ -28,3 +30,6 @@ pub use window_host::{
     HostInputHandle, HostRenderError, HostRenderHandle, HostSurfaceSnapshot, WindowHost,
     WindowHostError, keycode_to_scancode,
 };
+
+#[cfg(feature = "sdl3-host")]
+pub use sdl3_host::{Sdl3Host, Sdl3HostError, Sdl3InputSnapshot};
