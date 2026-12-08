@@ -83,6 +83,8 @@ pub enum GxVertexError {
     },
     /// Um comando de posição foi emitido fora de BEGIN_VTXS/END_VTXS.
     VertexOutsideList(u8),
+    /// Um teste de caixa/posição não pode sobrescrever estado durante uma lista aberta.
+    TestCommandInsideVertexList(u8),
     /// O comando pertence a uma parte do GX ainda não executada neste módulo.
     UnsupportedOpcode(u8),
     /// VTX_DIFF ultrapassou o intervalo de coordenadas assinadas de 16 bits.
@@ -111,6 +113,10 @@ impl Display for GxVertexError {
             Self::VertexOutsideList(opcode) => write!(
                 formatter,
                 "opcode GX 0x{opcode:02X} emitiu vértice fora de uma lista"
+            ),
+            Self::TestCommandInsideVertexList(opcode) => write!(
+                formatter,
+                "opcode de teste GX 0x{opcode:02X} não pode ser executado dentro de uma lista"
             ),
             Self::UnsupportedOpcode(opcode) => write!(
                 formatter,
@@ -143,6 +149,7 @@ impl Error for GxVertexError {
             Self::CommandStream(error) => Some(error),
             Self::InvalidParameterCount { .. }
             | Self::VertexOutsideList(_)
+            | Self::TestCommandInsideVertexList(_)
             | Self::UnsupportedOpcode(_)
             | Self::CoordinateOverflow
             | Self::AllocationFailed => None,
@@ -179,6 +186,9 @@ pub struct GxVertexEngine {
     primitive_mode: Option<GxPrimitiveMode>,
     list_vertices: Vec<GxVertex>,
     triangles: Vec<GxTriangle>,
+    position_test_result: [i32; 4],
+    vector_test_result: [i16; 3],
+    box_test_result: bool,
 }
 
 impl Default for GxVertexEngine {
@@ -200,6 +210,9 @@ impl GxVertexEngine {
             primitive_mode: None,
             list_vertices: Vec::new(),
             triangles: Vec::new(),
+            position_test_result: [0; 4],
+            vector_test_result: [0; 3],
+            box_test_result: false,
         }
     }
 
@@ -207,6 +220,24 @@ impl GxVertexEngine {
     #[must_use]
     pub const fn matrices(&self) -> &GxMatrixEngine {
         &self.matrices
+    }
+
+    /// Resultado XYZW do último POS_TEST, em fx32.
+    #[must_use]
+    pub const fn position_test_result(&self) -> [i32; 4] {
+        self.position_test_result
+    }
+
+    /// Resultado XYZ do último VEC_TEST, em signed 4.12.
+    #[must_use]
+    pub const fn vector_test_result(&self) -> [i16; 3] {
+        self.vector_test_result
+    }
+
+    /// Resultado de interseção do último BOX_TEST.
+    #[must_use]
+    pub const fn box_test_result(&self) -> bool {
+        self.box_test_result
     }
 
     /// Aplica o acknowledge W1C de GXSTAT ao estado de matrizes.
@@ -328,6 +359,9 @@ impl GxVertexEngine {
             | GxOpcode::VertexXZ
             | GxOpcode::VertexYZ
             | GxOpcode::VertexRelative => self.apply_position_command(command),
+            GxOpcode::BoxTest => self.apply_box_test(command),
+            GxOpcode::PositionTest => self.apply_position_test(command),
+            GxOpcode::VectorTest => self.apply_vector_test(command),
             _ => Err(GxVertexError::UnsupportedOpcode(command.raw_opcode)),
         }
     }
@@ -395,6 +429,96 @@ impl GxVertexEngine {
         }
 
         Ok(written_pixels)
+    }
+
+
+    fn apply_position_test(&mut self, command: &GxCommand) -> Result<(), GxVertexError> {
+        if self.primitive_mode.is_some() {
+            return Err(GxVertexError::TestCommandInsideVertexList(command.raw_opcode));
+        }
+        let packed_xy = command.parameters[0];
+        let packed_z = command.parameters[1];
+        let x = signed_i16(packed_xy);
+        let y = signed_i16(packed_xy >> 16);
+        let z = signed_i16(packed_z);
+        self.position = [x, y, z];
+
+        let position = self.matrices.position()
+            .transform_homogeneous([x, y, z, FX32_ONE])?;
+        self.position_test_result = self.matrices.projection()
+            .transform_homogeneous(position)?;
+        Ok(())
+    }
+
+    fn apply_vector_test(&mut self, command: &GxCommand) -> Result<(), GxVertexError> {
+        let packed = command.parameters[0];
+        // Entrada signed 1.9 convertida para FX32 (20.12).
+        let vector = [
+            sign_extend(packed & 0x3FF, 10) << 3,
+            sign_extend((packed >> 10) & 0x3FF, 10) << 3,
+            sign_extend((packed >> 20) & 0x3FF, 10) << 3,
+            0,
+        ];
+        let transformed = self.matrices.directional().transform_homogeneous(vector)?;
+        self.vector_test_result = [
+            transformed[0] as i16,
+            transformed[1] as i16,
+            transformed[2] as i16,
+        ];
+        Ok(())
+    }
+
+    fn apply_box_test(&mut self, command: &GxCommand) -> Result<(), GxVertexError> {
+        if self.primitive_mode.is_some() {
+            return Err(GxVertexError::TestCommandInsideVertexList(command.raw_opcode));
+        }
+        // Origem XYZ e extensões X/Y/Z assinadas em 4.12.
+        let p0 = command.parameters[0];
+        let p1 = command.parameters[1];
+        let p2 = command.parameters[2];
+        let origin = [signed_i16(p0), signed_i16(p0 >> 16), signed_i16(p1)];
+        let extent = [signed_i16(p1 >> 16), signed_i16(p2), signed_i16(p2 >> 16)];
+
+        let mut clip_corners = [[0_i32; 4]; 8];
+        for (index, corner) in clip_corners.iter_mut().enumerate() {
+            let x = if index & 1 == 0 { origin[0] } else {
+                origin[0].checked_add(extent[0]).ok_or(GxVertexError::CoordinateOverflow)?
+            };
+            let y = if index & 2 == 0 { origin[1] } else {
+                origin[1].checked_add(extent[1]).ok_or(GxVertexError::CoordinateOverflow)?
+            };
+            let z = if index & 4 == 0 { origin[2] } else {
+                origin[2].checked_add(extent[2]).ok_or(GxVertexError::CoordinateOverflow)?
+            };
+            let position = self.matrices.position()
+                .transform_homogeneous([x, y, z, FX32_ONE])?;
+            *corner = self.matrices.projection().transform_homogeneous(position)?;
+        }
+
+        // Rejeição conservadora: fora se todos os oito cantos falharem no mesmo plano.
+        // A verificação SAT completa e flags de polígonos continuam futuros.
+        self.box_test_result = true;
+        for plane in 0..6 {
+            let all_outside = clip_corners.iter().all(|corner| {
+                let x = i64::from(corner[0]);
+                let y = i64::from(corner[1]);
+                let z = i64::from(corner[2]);
+                let w = i64::from(corner[3]);
+                match plane {
+                    0 => x + w < 0,
+                    1 => w - x < 0,
+                    2 => y + w < 0,
+                    3 => w - y < 0,
+                    4 => z + w < 0,
+                    _ => w - z < 0,
+                }
+            });
+            if all_outside {
+                self.box_test_result = false;
+                break;
+            }
+        }
+        Ok(())
     }
 
     fn end_vertex_list(&mut self) {
@@ -832,6 +956,46 @@ mod tests {
         assert_eq!(
             engine.apply(&command(GxOpcode::VertexRelative, &[1])),
             Err(GxVertexError::CoordinateOverflow)
+        );
+    }
+
+
+    #[test]
+    fn position_test_transforms_and_updates_local_position_registers() {
+        let mut engine = GxVertexEngine::new();
+        engine.apply(&command(GxOpcode::PositionTest, &[0x2000_1000, 0x0000_3000])).unwrap();
+        assert_eq!(engine.position_test_result(), [0x1000, 0x2000, 0x3000, FX32_ONE]);
+        assert_eq!(engine.current_position(), [0x1000, 0x2000, 0x3000]);
+    }
+
+    #[test]
+    fn vector_test_transforms_signed_1_9_components_to_signed_4_12_results() {
+        let mut engine = GxVertexEngine::new();
+        let packed = 64_u32 | (0x3C0_u32 << 10) | (128_u32 << 20);
+        engine.apply(&command(GxOpcode::VectorTest, &[packed])).unwrap();
+        assert_eq!(engine.vector_test_result(), [0x0200_i16, -0x0200_i16, 0x0400_i16]);
+    }
+
+    #[test]
+    fn box_test_detects_intersection_and_rejects_a_box_outside_the_right_plane() {
+        let mut engine = GxVertexEngine::new();
+        engine.apply(&command(GxOpcode::BoxTest, &[0, 0x0400_0000, 0x0400_0400])).unwrap();
+        assert!(engine.box_test_result());
+        engine.apply(&command(GxOpcode::BoxTest, &[0x0000_2000, 0x0400_0000, 0x0400_0400])).unwrap();
+        assert!(!engine.box_test_result());
+    }
+
+    #[test]
+    fn position_and_box_tests_are_rejected_inside_open_vertex_lists() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, GxPrimitiveMode::Triangles as u32);
+        assert_eq!(
+            engine.apply(&command(GxOpcode::PositionTest, &[0, 0])),
+            Err(GxVertexError::TestCommandInsideVertexList(0x71))
+        );
+        assert_eq!(
+            engine.apply(&command(GxOpcode::BoxTest, &[0, 0, 0])),
+            Err(GxVertexError::TestCommandInsideVertexList(0x70))
         );
     }
 

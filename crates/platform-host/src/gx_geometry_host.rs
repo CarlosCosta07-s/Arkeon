@@ -138,6 +138,11 @@ impl GxGeometryHostSession {
             false,
             matrices.stack_error(),
         );
+        guest.set_geometry_test_results(
+            self.vertex_engine.position_test_result(),
+            self.vertex_engine.vector_test_result(),
+            self.vertex_engine.box_test_result(),
+        );
 
         result
     }

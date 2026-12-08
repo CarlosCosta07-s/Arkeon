@@ -13,7 +13,8 @@
 use arkeon_ds_services::geometry_fifo::{
     DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError, GX_COMMAND_PORTS_ADDRESS_BASE,
     GX_COMMAND_PORTS_ADDRESS_END, GX_GXFIFO_ADDRESS_BASE, GX_GXFIFO_ADDRESS_END,
-    GX_RAM_COUNT_ADDRESS, GX_STATUS_ADDRESS,
+    GX_POSITION_TEST_RESULT_ADDRESS, GX_RAM_COUNT_ADDRESS, GX_STATUS_ADDRESS,
+    GX_VECTOR_TEST_RESULT_ADDRESS,
 };
 
 use arkeon_ds_services::{
@@ -1651,6 +1652,21 @@ impl GuestMemorySession {
         self.geometry_fifo.take_pipe_entry()
     }
 
+
+    /// Publica os resultados mais recentes dos testes de transformação GX.
+    pub fn set_geometry_test_results(
+        &mut self,
+        position: [i32; 4],
+        vector: [i16; 3],
+        box_intersects: bool,
+    ) {
+        self.geometry_fifo.set_geometry_test_results(
+            position.map(|value| value as u32),
+            vector.map(|value| value as u16),
+            box_intersects,
+        );
+    }
+
     /// Publica o estado parcial das pilhas matriciais calculado pelo executor GX.
     pub fn set_geometry_matrix_status(
         &mut self,
@@ -1987,6 +2003,49 @@ impl GuestMemorySession {
                 address: guest_address,
                 length: requested.len(),
             });
+        }
+
+
+        let position_result_range = GuestAddressRange::new(
+            GuestAddress::new(GX_POSITION_TEST_RESULT_ADDRESS),
+            16,
+        )?;
+        if requested.overlaps(position_result_range) {
+            if domain != GuestMemoryDomain::Arm9 || !position_result_range.contains(requested) {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let words = self.geometry_fifo.position_test_result();
+            let mut bytes = [0_u8; 16];
+            for (index, word) in words.into_iter().enumerate() {
+                bytes[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
+            }
+            let offset = (guest_address.get() - GX_POSITION_TEST_RESULT_ADDRESS) as usize;
+            destination.copy_from_slice(&bytes[offset..offset + destination.len()]);
+            return Ok(true);
+        }
+
+        let vector_result_range = GuestAddressRange::new(
+            GuestAddress::new(GX_VECTOR_TEST_RESULT_ADDRESS),
+            6,
+        )?;
+        if requested.overlaps(vector_result_range) {
+            if domain != GuestMemoryDomain::Arm9 || !vector_result_range.contains(requested) {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let words = self.geometry_fifo.vector_test_result();
+            let mut bytes = [0_u8; 6];
+            for (index, word) in words.into_iter().enumerate() {
+                bytes[index * 2..index * 2 + 2].copy_from_slice(&word.to_le_bytes());
+            }
+            let offset = (guest_address.get() - GX_VECTOR_TEST_RESULT_ADDRESS) as usize;
+            destination.copy_from_slice(&bytes[offset..offset + destination.len()]);
+            return Ok(true);
         }
 
         let gx_status_range = GuestAddressRange::new(GuestAddress::new(GX_STATUS_ADDRESS), 4)?;
@@ -2343,6 +2402,22 @@ impl GuestMemorySession {
                 .write_command_port(opcode, value)
                 .map_err(GuestMemoryError::GeometryFifo)?;
             return Ok(true);
+        }
+
+
+        let position_result_range = GuestAddressRange::new(
+            GuestAddress::new(GX_POSITION_TEST_RESULT_ADDRESS),
+            16,
+        )?;
+        let vector_result_range = GuestAddressRange::new(
+            GuestAddress::new(GX_VECTOR_TEST_RESULT_ADDRESS),
+            6,
+        )?;
+        if requested.overlaps(position_result_range) || requested.overlaps(vector_result_range) {
+            return Err(GuestMemoryError::UnsupportedMmioAccess {
+                address: guest_address,
+                length: requested.len(),
+            });
         }
 
         let gx_status_range = GuestAddressRange::new(GuestAddress::new(GX_STATUS_ADDRESS), 4)?;
@@ -4304,6 +4379,54 @@ mod tests {
                 & (1 << 27),
             0
         );
+    }
+
+
+    #[test]
+    fn session_exposes_gx_position_vector_and_box_test_results() {
+        use arkeon_ds_services::geometry_fifo::{
+            GX_POSITION_TEST_RESULT_ADDRESS, GX_STATUS_ADDRESS, GX_VECTOR_TEST_RESULT_ADDRESS,
+        };
+
+        let mut session = GuestMemorySession::new(32, 16);
+        session.set_geometry_test_results(
+            [0x1000, 0x2000, 0x3000, 0x1000],
+            [0x0200, -0x0200, 0x0400],
+            true,
+        );
+        assert_eq!(
+            session
+                .read_u32_le(
+                    GuestMemoryDomain::Arm9,
+                    GuestAddress::new(GX_POSITION_TEST_RESULT_ADDRESS),
+                )
+                .unwrap(),
+            0x1000
+        );
+        let mut vector_x = [0_u8; 2];
+        session
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(GX_VECTOR_TEST_RESULT_ADDRESS),
+                &mut vector_x,
+            )
+            .unwrap();
+        assert_eq!(i16::from_le_bytes(vector_x), 0x0200);
+        assert_ne!(
+            session
+                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(GX_STATUS_ADDRESS))
+                .unwrap()
+                & (1 << 1),
+            0
+        );
+        assert!(matches!(
+            session.write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(GX_POSITION_TEST_RESULT_ADDRESS),
+                &[0; 4],
+            ),
+            Err(GuestMemoryError::UnsupportedMmioAccess { .. })
+        ));
     }
 
     #[test]

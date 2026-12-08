@@ -19,6 +19,10 @@ pub const GX_COMMAND_PORTS_ADDRESS_END: u32 = 0x0400_0600;
 pub const GX_STATUS_ADDRESS: u32 = 0x0400_0600;
 /// Endereço do RAM_COUNT.
 pub const GX_RAM_COUNT_ADDRESS: u32 = 0x0400_0604;
+/// Endereço inicial do resultado XYZW de POS_TEST.
+pub const GX_POSITION_TEST_RESULT_ADDRESS: u32 = 0x0400_0620;
+/// Endereço inicial do resultado XYZ de VEC_TEST.
+pub const GX_VECTOR_TEST_RESULT_ADDRESS: u32 = 0x0400_0630;
 /// Capacidade da Command FIFO, sem contar o PIPE.
 pub const GX_COMMAND_FIFO_CAPACITY: usize = 256;
 /// Capacidade do PIPE.
@@ -147,6 +151,9 @@ pub struct DsGeometryFifo {
     matrix_stack_busy: bool,
     matrix_stack_error: bool,
     matrix_stack_reset_requested: bool,
+    position_test_result: [u32; 4],
+    vector_test_result: [u16; 3],
+    box_test_result: bool,
     fifo_irq_mode: u8,
     engine_busy: bool,
 }
@@ -190,6 +197,9 @@ impl DsGeometryFifo {
             matrix_stack_busy: false,
             matrix_stack_error: false,
             matrix_stack_reset_requested: false,
+            position_test_result: [0; 4],
+            vector_test_result: [0; 3],
+            box_test_result: false,
             fifo_irq_mode: 0,
             engine_busy: false,
         }
@@ -378,6 +388,7 @@ impl DsGeometryFifo {
     #[must_use]
     pub const fn gx_status(&self) -> u32 {
         let mut status = 0_u32;
+        status |= u32::from(self.box_test_result) << 1;
         status |= (self.position_stack_pointer as u32 & 0x1F) << 8;
         status |= (self.projection_stack_pointer as u32 & 0x01) << 13;
         if self.matrix_stack_busy {
@@ -398,6 +409,31 @@ impl DsGeometryFifo {
         }
         status |= (self.fifo_irq_mode as u32 & 0x03) << 30;
         status
+    }
+
+
+    /// Publica os resultados mais recentes de BOX/POS/VEC_TEST.
+    pub fn set_geometry_test_results(
+        &mut self,
+        position: [u32; 4],
+        vector: [u16; 3],
+        box_intersects: bool,
+    ) {
+        self.position_test_result = position;
+        self.vector_test_result = vector;
+        self.box_test_result = box_intersects;
+    }
+
+    /// Retorna os quatro words do resultado POS_TEST.
+    #[must_use]
+    pub const fn position_test_result(&self) -> [u32; 4] {
+        self.position_test_result
+    }
+
+    /// Retorna as três halfwords do resultado VEC_TEST.
+    #[must_use]
+    pub const fn vector_test_result(&self) -> [u16; 3] {
+        self.vector_test_result
     }
 
     /// Atualiza os campos de pilha recebidos do executor matricial host.
