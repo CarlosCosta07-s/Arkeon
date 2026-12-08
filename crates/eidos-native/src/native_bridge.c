@@ -221,6 +221,118 @@ int32_t arkeon_eidos_texture_decode(
     return 0;
 }
 
+typedef struct ArkeonEidosTextureArchive {
+    u8 *owned_data;
+    G3dTex0 tex0;
+} ArkeonEidosTextureArchive;
+
+/* The NARC/VFS layer supplies one NSBTX member. The archive owns a copy so
+ * TEX0's parsed pointers remain valid for the lifetime of the handle. */
+void *arkeon_eidos_texture_archive_open_bytes(const u8 *data, size_t size)
+{
+    ArkeonEidosTextureArchive *archive;
+    const u8 *block;
+    u32 block_size;
+
+    if (data == NULL || size < 16u || size > 64u * 1024u * 1024u
+        || size > UINT32_MAX) {
+        return NULL;
+    }
+    archive = (ArkeonEidosTextureArchive *)calloc(1, sizeof(*archive));
+    if (archive == NULL) {
+        return NULL;
+    }
+    archive->owned_data = (u8 *)malloc(size);
+    if (archive->owned_data == NULL) {
+        free(archive);
+        return NULL;
+    }
+    memcpy(archive->owned_data, data, size);
+    block = g3d_container_block(archive->owned_data, (u32)size, "TEX0", &block_size);
+    if (block == NULL || g3d_tex0_parse(&archive->tex0, block, block_size) != 0
+        || archive->tex0.tex_dict.count > 4096u
+        || (archive->tex0.tex_dict.count != 0u
+            && archive->tex0.tex_dict.records == NULL)) {
+        free(archive->owned_data);
+        free(archive);
+        return NULL;
+    }
+    return archive;
+}
+
+void arkeon_eidos_texture_archive_close(void *opaque)
+{
+    ArkeonEidosTextureArchive *archive = (ArkeonEidosTextureArchive *)opaque;
+    if (archive == NULL) {
+        return;
+    }
+    free(archive->owned_data);
+    free(archive);
+}
+
+uint32_t arkeon_eidos_texture_archive_count(const void *opaque)
+{
+    const ArkeonEidosTextureArchive *archive =
+        (const ArkeonEidosTextureArchive *)opaque;
+    return archive != NULL ? archive->tex0.tex_dict.count : 0u;
+}
+
+int32_t arkeon_eidos_texture_archive_info(
+    const void *opaque,
+    uint32_t index,
+    char name[17],
+    uint32_t *width,
+    uint32_t *height,
+    uint32_t *format)
+{
+    const ArkeonEidosTextureArchive *archive =
+        (const ArkeonEidosTextureArchive *)opaque;
+    G3dTexRecord record;
+    if (archive == NULL || name == NULL || index >= archive->tex0.tex_dict.count
+        || g3d_tex0_texture(&archive->tex0, index, &record) != 0
+        || record.width == 0u || record.height == 0u
+        || record.width > 4096u || record.height > 4096u) {
+        return -1;
+    }
+    memcpy(name, record.name, 17u);
+    name[16] = '\0';
+    if (width != NULL) *width = record.width;
+    if (height != NULL) *height = record.height;
+    if (format != NULL) *format = record.format;
+    return 0;
+}
+
+int32_t arkeon_eidos_texture_archive_decode(
+    const void *opaque,
+    uint32_t index,
+    uint8_t *output,
+    size_t output_capacity)
+{
+    const ArkeonEidosTextureArchive *archive =
+        (const ArkeonEidosTextureArchive *)opaque;
+    G3dTexture texture = {0};
+    size_t required;
+    int result;
+
+    if (archive == NULL || output == NULL || index >= archive->tex0.tex_dict.count) {
+        return -1;
+    }
+    result = g3d_tex0_decode(&archive->tex0, index, &texture);
+    if (result != 0 || texture.rgba == NULL || texture.width == 0u
+        || texture.height == 0u || texture.width > 4096u || texture.height > 4096u) {
+        g3d_texture_free(&texture);
+        return -2;
+    }
+    required = (size_t)texture.width * (size_t)texture.height * 4u;
+    if (output_capacity < required) {
+        g3d_texture_free(&texture);
+        return -3;
+    }
+    memcpy(output, texture.rgba, required);
+    g3d_texture_free(&texture);
+    return 0;
+}
+
 int32_t arkeon_eidos_gx_render_display_list(
     const uint8_t *stream,
     uint32_t stream_size,
