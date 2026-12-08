@@ -388,7 +388,9 @@ impl DsGeometryFifo {
     #[must_use]
     pub const fn gx_status(&self) -> u32 {
         let mut status = 0_u32;
-        status |= u32::from(self.box_test_result) << 1;
+        if self.box_test_result {
+            status |= 1 << 1;
+        }
         status |= (self.position_stack_pointer as u32 & 0x1F) << 8;
         status |= (self.projection_stack_pointer as u32 & 0x01) << 13;
         if self.matrix_stack_busy {
