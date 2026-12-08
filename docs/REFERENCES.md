@@ -153,3 +153,10 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 
 - O Arkeon acrescentou `arkeon-renderer::unified_present::compose_layered_frame`, compositor independente de tela física que recebe fontes RGBA, recortes, destinos, ordem de desenho e opacidade. Ele usa nearest-neighbour e source-over para permitir uma composição lógica de mundo + widgets em One Screen. O módulo é código próprio e não usa estruturas ou pixels do Eidos.
 - O compositor ainda não recebe diretamente `SceneRecipe`; o adaptador entre o plano de cena do engine, os buffers reais dos motores DS e as camadas RGBA permanece pendente. Ver [ONE_SCREEN_BATTLE_REMASTER.md](ONE_SCREEN_BATTLE_REMASTER.md).
+
+
+### Integração host One Screen
+
+- `arkeon-platform-host::Hardware2dHostSession::render_unified` conecta as receitas de `arkeon-engine::unified_view` com os snapshots reais da `GuestMemorySession`, os frames 2D main/sub e `arkeon-renderer::unified_present::compose_layered_frame`. `render_unified_and_submit` entrega o canvas ao mesmo `HostRenderHandle`/WGPU usado pelo caminho de Dual Screen.
+- A composição preserva o aspecto 4:3 da tela DS em uma área 480×360 centralizada em um canvas 640×360. O overlay Battle Remaster é rasterizado como RGBA transparente a partir dos widgets; `Hardware2dUnifiedFrame::battle_action_at` converte as coordenadas lógicas em ações semânticas, ainda sem despachar para BattleSubscreen.
+- A UI atual não contém dados semânticos de combatentes, nomes de Pokémon, HP, golpes reais ou mensagens do jogo. O renderer 2D ainda omite BG0 3D, e não há integração com a câmera/renderer de batalha 3D. Portanto, trata-se de uma primeira integração visual host, não de um Battle Remaster jogável.
