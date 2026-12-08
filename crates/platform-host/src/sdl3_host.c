@@ -318,7 +318,6 @@ static int arkeon_gl_present(ArkeonSdl3Host *host, const uint8_t *rgba)
 #endif
 
 static void set_button(ArkeonSdl3Host *host, uint16_t mask, int down)
-{static void set_button(ArkeonSdl3Host *host, uint16_t mask, int down)
 {
     if (down) {
         host->buttons |= mask;
