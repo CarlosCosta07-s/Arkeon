@@ -1,0 +1,306 @@
+//! Consumidor host incremental da FIFO GX e executor de geometria 3D.
+//!
+//! Este adaptador liga a fila MMIO mantida pela GuestMemorySession ao executor
+//! de software GX do renderer. O dono do loop guest deve chamar drain_guest_fifo
+//! em seus pontos de sincronização e apresentar front_buffer ao compositor.
+
+use core::fmt::{self, Display, Formatter};
+use std::error::Error;
+use std::mem;
+
+use arkeon_engine::guest_memory::GuestMemorySession;
+use arkeon_renderer::g3d::{G3dError, G3dFrameBuffer};
+use arkeon_renderer::gx_fifo::{
+    GxFifoAssemblerError, GxFifoCommandAssembler, GxOpcode,
+};
+use arkeon_renderer::gx_vertex::{GxVertexEngine, GxVertexError};
+
+/// Largura do framebuffer de saída da Geometry Engine do DS.
+pub const GX_FRAMEBUFFER_WIDTH: u32 = 256;
+/// Altura do framebuffer de saída da Geometry Engine do DS.
+pub const GX_FRAMEBUFFER_HEIGHT: u32 = 192;
+
+/// Erro durante o consumo da FIFO e execução dos comandos GX.
+#[derive(Debug)]
+pub enum GxGeometryHostError {
+    /// Erro ao montar uma instrução a partir das entradas do PIPE.
+    Assembler(GxFifoAssemblerError),
+    /// Erro ao alocar o framebuffer 3D.
+    Framebuffer(G3dError),
+    /// Erro fatal ao executar ou rasterizar um comando GX.
+    Vertex(GxVertexError),
+}
+
+impl Display for GxGeometryHostError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Assembler(error) => write!(formatter, "falha ao montar comando GX: {error}"),
+            Self::Framebuffer(error) => write!(formatter, "falha no framebuffer GX: {error}"),
+            Self::Vertex(error) => write!(formatter, "falha ao executar geometria GX: {error}"),
+        }
+    }
+}
+
+impl Error for GxGeometryHostError {}
+
+impl From<GxFifoAssemblerError> for GxGeometryHostError {
+    fn from(error: GxFifoAssemblerError) -> Self {
+        Self::Assembler(error)
+    }
+}
+
+impl From<G3dError> for GxGeometryHostError {
+    fn from(error: G3dError) -> Self {
+        Self::Framebuffer(error)
+    }
+}
+
+impl From<GxVertexError> for GxGeometryHostError {
+    fn from(error: GxVertexError) -> Self {
+        Self::Vertex(error)
+    }
+}
+
+/// Resultado de uma chamada limitada de consumo do PIPE GX.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GxGeometryDrainReport {
+    /// Entradas de opcode+parâmetro retiradas do PIPE.
+    pub entries_consumed: usize,
+    /// Comandos suportados que foram aplicados ao executor.
+    pub commands_executed: usize,
+    /// Comandos ainda não suportados pelo renderer.
+    pub unsupported_commands: usize,
+    /// Último opcode não suportado nesta chamada, se houver.
+    pub last_unsupported_opcode: Option<u8>,
+    /// Quantidade de fronteiras SWAP_BUFFERS rasterizadas nesta chamada.
+    pub frame_boundaries: usize,
+    /// Pixels que passaram no teste de profundidade durante a rasterização.
+    pub rasterized_pixels: usize,
+    /// Indica que uma instrução ainda aguarda parâmetros para a próxima chamada.
+    pub incomplete_command_pending: bool,
+}
+
+/// Adaptador host que monta comandos FIFO e os executa no GxVertexEngine.
+///
+/// A sessão não possui o loop guest: o host deve chamar drain_guest_fifo com
+/// um orçamento por frame/tick. O assembler preserva parâmetros parciais entre
+/// chamadas; SWAP_BUFFERS rasteriza para um framebuffer traseiro e troca os
+/// buffers de software.
+pub struct GxGeometryHostSession {
+    assembler: GxFifoCommandAssembler,
+    vertex_engine: GxVertexEngine,
+    front_buffer: G3dFrameBuffer,
+    back_buffer: G3dFrameBuffer,
+}
+
+impl GxGeometryHostSession {
+    /// Cria o executor GX e seus dois buffers RGBA/depth de 256×192.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se os framebuffers não puderem ser alocados.
+    pub fn new() -> Result<Self, GxGeometryHostError> {
+        let front_buffer = G3dFrameBuffer::new(GX_FRAMEBUFFER_WIDTH, GX_FRAMEBUFFER_HEIGHT)?;
+        let back_buffer = G3dFrameBuffer::new(GX_FRAMEBUFFER_WIDTH, GX_FRAMEBUFFER_HEIGHT)?;
+        Ok(Self {
+            assembler: GxFifoCommandAssembler::new(),
+            vertex_engine: GxVertexEngine::new(),
+            front_buffer,
+            back_buffer,
+        })
+    }
+
+    /// Drena até max_entries entradas do PIPE e executa comandos completos.
+    ///
+    /// Comandos que ainda aguardam parâmetros permanecem no assembler para a
+    /// próxima chamada. O serviço recebe o estado matricial atual ao final.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro para fluxo de opcodes intercalado, falha matricial/geométrica
+    /// ou falha na rasterização. Comandos ainda não suportados são contabilizados
+    /// no relatório e não interrompem a drenagem.
+    pub fn drain_guest_fifo(
+        &mut self,
+        guest: &mut GuestMemorySession,
+        max_entries: usize,
+    ) -> Result<GxGeometryDrainReport, GxGeometryHostError> {
+        if guest.take_geometry_matrix_stack_reset_request() {
+            self.vertex_engine.acknowledge_gxstat_write();
+        }
+
+        guest.set_geometry_engine_busy(true);
+        let result = self.drain_inner(guest, max_entries);
+        guest.set_geometry_engine_busy(false);
+
+        let matrices = self.vertex_engine.matrices();
+        guest.set_geometry_matrix_status(
+            matrices.position_stack_pointer(),
+            matrices.projection_stack_pointer(),
+            false,
+            matrices.stack_error(),
+        );
+
+        result
+    }
+
+    /// Framebuffer publicado no último SWAP_BUFFERS.
+    #[must_use]
+    pub const fn front_buffer(&self) -> &G3dFrameBuffer {
+        &self.front_buffer
+    }
+
+    /// Estado do executor para diagnóstico e inspeção do host.
+    #[must_use]
+    pub const fn vertex_engine(&self) -> &GxVertexEngine {
+        &self.vertex_engine
+    }
+
+    /// Indica se o assembler mantém um comando parcial entre chamadas.
+    #[must_use]
+    pub const fn has_incomplete_command(&self) -> bool {
+        self.assembler.is_waiting_for_parameters()
+    }
+
+    fn drain_inner(
+        &mut self,
+        guest: &mut GuestMemorySession,
+        max_entries: usize,
+    ) -> Result<GxGeometryDrainReport, GxGeometryHostError> {
+        let mut report = GxGeometryDrainReport::default();
+        while report.entries_consumed < max_entries {
+            let Some(entry) = guest.take_geometry_fifo_pipe_entry() else {
+                break;
+            };
+            report.entries_consumed += 1;
+
+            let Some(command) = self.assembler.push_entry(entry.opcode, entry.parameter)? else {
+                continue;
+            };
+
+            let is_swap = command.opcode == GxOpcode::SwapBuffers;
+            match self.vertex_engine.apply(&command) {
+                Ok(()) => {
+                    report.commands_executed += 1;
+                    if is_swap {
+                        let written = self.vertex_engine.rasterize_into(&mut self.back_buffer)?;
+                        report.rasterized_pixels =
+                            report.rasterized_pixels.saturating_add(written);
+                        let _completed_triangles = self.vertex_engine.take_triangles();
+                        mem::swap(&mut self.front_buffer, &mut self.back_buffer);
+                        self.back_buffer.clear([0, 0, 0, 0], u32::MAX);
+                        report.frame_boundaries += 1;
+                    }
+                }
+                Err(GxVertexError::UnsupportedOpcode(raw_opcode)) => {
+                    report.unsupported_commands += 1;
+                    report.last_unsupported_opcode = Some(raw_opcode);
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+
+        report.incomplete_command_pending = self.assembler.is_waiting_for_parameters();
+        Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arkeon_ds_services::geometry_fifo::{
+        GX_COMMAND_PORTS_ADDRESS_BASE, GX_GXFIFO_ADDRESS_BASE, GX_STATUS_ADDRESS,
+    };
+    use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
+
+    fn write_gxfifo(guest: &mut GuestMemorySession, value: u32) {
+        guest
+            .write_u32_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(GX_GXFIFO_ADDRESS_BASE),
+                value,
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn consumer_preserves_matrix_command_across_drain_budgets() {
+        let mut guest = GuestMemorySession::new(32, 16);
+        write_gxfifo(&mut guest, 0x16);
+        for parameter in 0..16 {
+            write_gxfifo(&mut guest, parameter);
+        }
+
+        let mut host = GxGeometryHostSession::new().unwrap();
+        let first = host.drain_guest_fifo(&mut guest, 3).unwrap();
+        assert_eq!(first.entries_consumed, 3);
+        assert_eq!(first.commands_executed, 0);
+        assert!(first.incomplete_command_pending);
+
+        let second = host.drain_guest_fifo(&mut guest, 13).unwrap();
+        assert_eq!(second.entries_consumed, 13);
+        assert_eq!(second.commands_executed, 1);
+        assert!(!second.incomplete_command_pending);
+        assert_eq!(host.vertex_engine().matrices().projection().rows()[0][0], 0);
+    }
+
+    #[test]
+    fn swap_buffers_rasterizes_and_publishes_a_front_buffer() {
+        let mut guest = GuestMemorySession::new(32, 16);
+        write_gxfifo(&mut guest, 0x41);
+        write_gxfifo(&mut guest, 0);
+
+        let mut host = GxGeometryHostSession::new().unwrap();
+        let report = host.drain_guest_fifo(&mut guest, 1).unwrap();
+        assert_eq!(report.entries_consumed, 1);
+        assert_eq!(report.commands_executed, 1);
+        assert_eq!(report.frame_boundaries, 1);
+        assert_eq!(host.front_buffer().width(), GX_FRAMEBUFFER_WIDTH);
+        assert_eq!(host.front_buffer().height(), GX_FRAMEBUFFER_HEIGHT);
+    }
+
+    #[test]
+    fn unsupported_test_command_is_reported_without_stalling_pipe() {
+        let mut guest = GuestMemorySession::new(32, 16);
+        let box_test_port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x40 * 4);
+        guest
+            .write_u32_le(GuestMemoryDomain::Arm9, box_test_port, 0x1234)
+            .unwrap();
+
+        let mut host = GxGeometryHostSession::new().unwrap();
+        let report = host.drain_guest_fifo(&mut guest, 1).unwrap();
+        assert_eq!(report.entries_consumed, 1);
+        assert_eq!(report.commands_executed, 0);
+        assert_eq!(report.unsupported_commands, 1);
+        assert_eq!(report.last_unsupported_opcode, Some(0x50));
+    }
+
+    #[test]
+    fn gxstat_write_resets_projection_and_texture_stack_pointers() {
+        let mut guest = GuestMemorySession::new(32, 16);
+        let status = GuestAddress::new(GX_STATUS_ADDRESS);
+        let mut host = GxGeometryHostSession::new().unwrap();
+
+        write_gxfifo(&mut guest, 0x11);
+        write_gxfifo(&mut guest, 0);
+        host.drain_guest_fifo(&mut guest, 1).unwrap();
+        assert_eq!((guest.read_u32_le(GuestMemoryDomain::Arm9, status).unwrap() >> 13) & 1, 1);
+
+        write_gxfifo(&mut guest, 0x10);
+        write_gxfifo(&mut guest, 3);
+        host.drain_guest_fifo(&mut guest, 1).unwrap();
+        host.drain_guest_fifo(&mut guest, 1).unwrap();
+        write_gxfifo(&mut guest, 0x11);
+        write_gxfifo(&mut guest, 0);
+        host.drain_guest_fifo(&mut guest, 1).unwrap();
+        assert_eq!(host.vertex_engine().matrices().texture_stack_pointer(), 1);
+
+        guest
+            .write_u32_le(GuestMemoryDomain::Arm9, status, 1 << 15)
+            .unwrap();
+        host.drain_guest_fifo(&mut guest, 0).unwrap();
+        assert_eq!(host.vertex_engine().matrices().projection_stack_pointer(), 0);
+        assert_eq!(host.vertex_engine().matrices().texture_stack_pointer(), 0);
+        assert_eq!(host.vertex_engine().matrices().stack_error(), false);
+    }
+}

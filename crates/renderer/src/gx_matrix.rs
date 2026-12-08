@@ -209,6 +209,13 @@ impl GxMatrixEngine {
         self.stack_error = false;
     }
 
+    /// Aplica o acknowledge W1C de GXSTAT: limpa erro e reinicia ponteiros de projeção/textura.
+    pub fn acknowledge_gxstat_write(&mut self) {
+        self.stack_error = false;
+        self.projection_stack_pointer = 0;
+        self.texture_stack_pointer = 0;
+    }
+
     /// Aplica uma operação matricial GX já enquadrada pelo decodificador.
     ///
     /// Os parâmetros do GX são lidos como linhas na convenção de vetores-linha;
@@ -479,6 +486,29 @@ mod tests {
         engine
             .apply(&command(GxOpcode::MatrixMode, &[mode]))
             .unwrap();
+    }
+
+    #[test]
+    fn gxstat_acknowledge_resets_projection_texture_stack_pointers_only() {
+        let mut engine = GxMatrixEngine::new();
+        engine.apply(&command(GxOpcode::PushMatrix, &[])).unwrap();
+        set_mode(&mut engine, 3);
+        engine.apply(&command(GxOpcode::PushMatrix, &[])).unwrap();
+
+        set_mode(&mut engine, 1);
+        for _ in 0..32 {
+            engine.apply(&command(GxOpcode::PushMatrix, &[])).unwrap();
+        }
+        assert_eq!(engine.projection_stack_pointer(), 1);
+        assert_eq!(engine.texture_stack_pointer(), 1);
+        assert_eq!(engine.position_stack_pointer(), 32);
+        assert!(engine.stack_error());
+
+        engine.acknowledge_gxstat_write();
+        assert_eq!(engine.projection_stack_pointer(), 0);
+        assert_eq!(engine.texture_stack_pointer(), 0);
+        assert_eq!(engine.position_stack_pointer(), 32);
+        assert!(!engine.stack_error());
     }
 
     #[test]

@@ -209,6 +209,11 @@ impl GxVertexEngine {
         &self.matrices
     }
 
+    /// Aplica o acknowledge W1C de GXSTAT ao estado de matrizes.
+    pub fn acknowledge_gxstat_write(&mut self) {
+        self.matrices.acknowledge_gxstat_write();
+    }
+
     /// Última posição local XYZ, em fx32.
     #[must_use]
     pub const fn current_position(&self) -> [i32; 3] {
