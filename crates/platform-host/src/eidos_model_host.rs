@@ -206,6 +206,149 @@ pub struct EidosNsbmdPlayerUpdate {
     pub applied_nodes: usize,
 }
 
+/// Player de cena NSBMD com animação NSBCA e relógio compatível com Easy3D/Simple3D.
+///
+/// Mantém o modelo, o arquivo de animações e a seleção dentro de uma única
+/// sessão. Todos os recursos são resolvidos pelo DataVfs, incluindo overrides
+/// de membros de mods.
+pub struct EidosNsbmdPlayer {
+    scene: EidosNsbmdNsbtxScene,
+    animations: EidosNsbcaArchive,
+    animation_index: usize,
+    playback: EidosNsbcaPlayback,
+}
+
+impl EidosNsbmdPlayer {
+    /// Carrega modelo, texturas e animações usando somente o VFS do Arkeon.
+    pub fn load(
+        vfs: &DataVfs,
+        resources: &EidosNsbmdPlayerResources<'_>,
+    ) -> Result<Self, EidosNsbmdPlayerError> {
+        let scene = load_eidos_nsbmd_scene_from_vfs(
+            vfs,
+            resources.model_narc_path,
+            resources.model_member_index,
+            resources.texture_narc_path,
+            resources.texture_member_index,
+        )
+        .map_err(EidosNsbmdPlayerError::Model)?;
+        let animations = load_eidos_nsbca_archive_from_vfs(
+            vfs,
+            resources.animation_narc_path,
+            resources.animation_member_index,
+        )
+        .map_err(EidosNsbmdPlayerError::Animation)?;
+        let animation = animations.animation(resources.animation_index).ok_or(
+            EidosNsbmdPlayerError::AnimationIndexOutOfRange {
+                index: resources.animation_index,
+                animation_count: animations.animation_count(),
+            },
+        )?;
+        let playback = EidosNsbcaPlayback::new(animation, resources.playback_mode);
+
+        Ok(Self {
+            scene,
+            animations,
+            animation_index: resources.animation_index,
+            playback,
+        })
+    }
+
+    /// Número de animações disponíveis no arquivo NSBCA.
+    #[must_use]
+    pub fn animation_count(&self) -> usize {
+        self.animations.animation_count()
+    }
+
+    /// Nome da animação selecionada.
+    #[must_use]
+    pub fn animation_name(&self) -> &str {
+        self.animations
+            .animation(self.animation_index)
+            .map_or("", |animation| animation.name.as_str())
+    }
+
+    /// Seleciona outra animação e reinicia seu relógio no primeiro frame.
+    pub fn set_animation(
+        &mut self,
+        animation_index: usize,
+        mode: EidosNsbcaPlaybackMode,
+    ) -> Result<(), EidosNsbmdPlayerError> {
+        let animation = self.animations.animation(animation_index).ok_or(
+            EidosNsbmdPlayerError::AnimationIndexOutOfRange {
+                index: animation_index,
+                animation_count: self.animations.animation_count(),
+            },
+        )?;
+        let playback = EidosNsbcaPlayback::new(animation, mode);
+        self.animation_index = animation_index;
+        self.playback = playback;
+        Ok(())
+    }
+
+    /// Avança ou retrocede o relógio em unidades fx32 20.12.
+    ///
+    /// Retorna verdadeiro quando a atualização cruzou uma extremidade.
+    pub fn advance(&mut self, frame_delta_fx32: i32) -> bool {
+        self.playback.advance(frame_delta_fx32)
+    }
+
+    /// Define a posição da animação em fx32 20.12.
+    pub fn set_frame_fx32(&mut self, frame_fx32: i32) {
+        self.playback.set_frame_fx32(frame_fx32);
+    }
+
+    /// Frame atual em fx32 20.12.
+    #[must_use]
+    pub fn frame_fx32(&self) -> i32 {
+        self.playback.frame_fx32()
+    }
+
+    /// Informa se a última atualização atingiu o fim da animação.
+    #[must_use]
+    pub fn has_reached_end(&self) -> bool {
+        self.playback.has_reached_end()
+    }
+
+    /// Aplica a pose correspondente ao relógio atual na hierarquia NSBMD.
+    pub fn apply_current_frame(&mut self) -> Result<usize, EidosNsbmdPlayerError> {
+        let animation = self
+            .animations
+            .animation(self.animation_index)
+            .ok_or(EidosNsbmdPlayerError::AnimationIndexOutOfRange {
+                index: self.animation_index,
+                animation_count: self.animations.animation_count(),
+            })?;
+        self.scene
+            .apply_nsbca_playback(animation, &self.playback)
+            .map_err(EidosNsbmdPlayerError::Scene)
+    }
+
+    /// Avança o relógio e aplica a pose na mesma chamada.
+    pub fn update_and_apply(
+        &mut self,
+        frame_delta_fx32: i32,
+    ) -> Result<EidosNsbmdPlayerUpdate, EidosNsbmdPlayerError> {
+        let reached_end = self.advance(frame_delta_fx32);
+        let applied_nodes = self.apply_current_frame()?;
+        Ok(EidosNsbmdPlayerUpdate {
+            reached_end,
+            applied_nodes,
+        })
+    }
+
+    /// Acesso imutável à cena para renderização/composição.
+    #[must_use]
+    pub fn scene(&self) -> &EidosNsbmdNsbtxScene {
+        &self.scene
+    }
+
+    /// Acesso mutável à cena para ajustes adicionais de pose ou estado.
+    pub fn scene_mut(&mut self) -> &mut EidosNsbmdNsbtxScene {
+        &mut self.scene
+    }
+}
+
 /// Resolve e carrega um modelo NSBMD e seu arquivo NSBTX através do VFS do Arkeon.
 ///
 /// Os dois recursos podem pertencer ao mesmo NARC ou a arquivos distintos.
