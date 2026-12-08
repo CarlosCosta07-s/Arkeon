@@ -127,7 +127,8 @@ impl GxOpcode {
             | Self::SwapBuffers
             | Self::Viewport
             | Self::VectorTest => 1,
-            Self::Vertex16 | Self::PositionTest | Self::BoxTest => 2,
+            Self::Vertex16 | Self::PositionTest => 2,
+            Self::BoxTest => 3,
             Self::LoadMatrix4x3 | Self::MultiplyMatrix4x3 => 12,
             Self::MultiplyMatrix3x3 => 9,
             Self::LoadMatrix4x4 | Self::MultiplyMatrix4x4 => 16,
