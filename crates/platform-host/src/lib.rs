@@ -3,6 +3,7 @@
 //! O event loop pertence ao host. O engine continua recebendo eventos
 //! normalizados e não conhece tipos de Winit nem detalhes do ciclo de vida nativo.
 
+mod eidos_model_host;
 mod gx_geometry_host;
 mod hardware_2d_host;
 mod platinum_frame_driver;
@@ -13,6 +14,7 @@ mod wgpu_presenter;
 mod window_host;
 
 pub use arkeon_eidos_native::EidosAudioSession;
+pub use eidos_model_host::{EidosModelVfsError, load_eidos_nsbmd_scene_from_vfs};
 pub use gx_geometry_host::{GxGeometryDrainReport, GxGeometryHostError, GxGeometryHostSession};
 pub use hardware_2d_host::{
     Hardware2dHostError, Hardware2dHostSession, Hardware2dUnifiedFrame, UnifiedSceneRequest,
