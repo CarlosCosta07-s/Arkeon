@@ -29,15 +29,9 @@ fn main() {
         .extra_warnings(true)
         .flag_if_supported("-fwrapv");
     if gl_host {
+        // GL entry points are loaded at runtime with SDL_GL_GetProcAddress;
+        // only the SDL3 development headers/library are a build dependency.
         build.define("ARKEON_SDL3_GL_HOST", None);
-        match target_os.as_str() {
-            "windows" => println!("cargo:rustc-link-lib=dylib=opengl32"),
-            "macos" => println!("cargo:rustc-link-lib=framework=OpenGL"),
-            "linux" | "freebsd" | "dragonfly" | "netbsd" | "openbsd" => {
-                println!("cargo:rustc-link-lib=dylib=GL");
-            }
-            other => panic!("sdl3-gl-host is not configured for target OS: {other}"),
-        }
     }
 
     if let Some(root) = env::var_os("SDL3_ROOT") {
