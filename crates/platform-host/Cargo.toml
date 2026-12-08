@@ -7,6 +7,7 @@ build = "build.rs"
 [features]
 default = []
 sdl3-host = []
+sdl3-gl-host = ["sdl3-host"]
 
 [build-dependencies]
 cc = { version = "=1.12.0", default-features = false }
