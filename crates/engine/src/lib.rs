@@ -45,6 +45,8 @@ pub mod nitro_fs_tables;
 pub mod os_irq_ffi;
 pub mod os_tick;
 pub mod os_tick_ffi;
+#[allow(unsafe_code)]
+pub mod os_thread_ffi;
 pub mod overlay_dispatch;
 pub mod overlay_runtime;
 pub mod platform_events;
