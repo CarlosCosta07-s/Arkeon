@@ -465,6 +465,7 @@ A validação cobre o prefixo host na sessão temporária de `--prepare-os-init`
 - [x] Converter SceneRecipe em LayerBlit para os buffers main engine reais e a camada RGBA do overlay.
 - [x] Integrar Hardware2dHostSession::render_unified/render_unified_and_submit ao caminho de apresentação WGPU, preservando o Dual Screen como fallback.
 - [x] Consumir ApplicationSettings.screen.presentation/orientation/gap/swap em render_configured, validando as preferências antes de aplicá-las ao host.
+- [ ] Conectar render_configured ao futuro loop de janela/jogo e à tela de opções do aplicativo; o app atual ainda é CLI de diagnóstico.
 - [x] Renderizar o esqueleto de HUD de batalha (comandos, slots genéricos de golpe/alvo, painéis e retorno modal) em RGBA transparente.
 - [x] Expor battle_action_at para converter coordenadas lógicas 640×360 em ações semânticas.
 - [x] Converter coordenadas de janela pela Viewport e mapear Fight/Bag/Pokemon/Run e quatro slots de golpe para pontos verificados do touch panel original de Platinum.
