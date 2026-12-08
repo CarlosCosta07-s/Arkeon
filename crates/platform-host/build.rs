@@ -30,9 +30,15 @@ fn main() {
     if let Some(root) = env::var_os("SDL3_ROOT") {
         let root = PathBuf::from(root);
         build.include(root.join("include"));
-        println!("cargo:rustc-link-search=native={}", root.join("lib").display());
+        println!(
+            "cargo:rustc-link-search=native={}",
+            root.join("lib").display()
+        );
         if target_os == "windows" {
-            println!("cargo:rustc-link-search=native={}", root.join("lib/x64").display());
+            println!(
+                "cargo:rustc-link-search=native={}",
+                root.join("lib/x64").display()
+            );
         }
         println!("cargo:rustc-link-lib=dylib=SDL3");
     } else {
