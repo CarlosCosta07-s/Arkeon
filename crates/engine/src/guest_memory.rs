@@ -99,6 +99,15 @@ impl DsInputService {
             .publish_frame_at(frame_number)
     }
 
+    /// Estado de entrada host pendente, antes da próxima publicação.
+    #[must_use]
+    pub fn pending_state(&self) -> DsInputState {
+        self.device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pending_state()
+    }
+
     /// Snapshot dos sinais atualmente visíveis para o jogo.
     #[must_use]
     pub fn snapshot(&self) -> DsInputSnapshot {
