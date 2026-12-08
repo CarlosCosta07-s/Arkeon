@@ -44,6 +44,14 @@ pub struct GxMatrixEngine {
     position: G3dMatrix4,
     directional: G3dMatrix4,
     texture: G3dMatrix4,
+    projection_stack: [G3dMatrix4; 1],
+    position_stack: [G3dMatrix4; 32],
+    directional_stack: [G3dMatrix4; 32],
+    texture_stack: [G3dMatrix4; 1],
+    projection_stack_pointer: u8,
+    position_stack_pointer: u8,
+    texture_stack_pointer: u8,
+    stack_error: bool,
 }
 
 /// Erro ao executar uma operação GX sobre o estado matricial.
@@ -60,8 +68,6 @@ pub enum GxMatrixError {
         /// Quantidade entregue.
         actual: usize,
     },
-    /// A operação depende das pilhas GX ainda não implementadas.
-    StackCommandDeferred(u8),
     /// Uma operação excedeu os limites de fx32.
     Matrix(G3dError),
 }
@@ -83,10 +89,6 @@ impl Display for GxMatrixError {
                 formatter,
                 "opcode GX 0x{opcode:02X} exige {expected} parâmetros, recebeu {actual}"
             ),
-            Self::StackCommandDeferred(opcode) => write!(
-                formatter,
-                "opcode GX 0x{opcode:02X} depende da implementação das pilhas matriciais"
-            ),
             Self::Matrix(error) => write!(formatter, "operação fx32: {error}"),
         }
     }
@@ -98,7 +100,7 @@ impl Error for GxMatrixError {
             Self::Matrix(error) => Some(error),
             Self::NotMatrixOpcode(_)
             | Self::InvalidParameterCount { .. }
-            | Self::StackCommandDeferred(_) => None,
+            => None,
         }
     }
 }
@@ -108,6 +110,8 @@ impl From<G3dError> for GxMatrixError {
         Self::Matrix(error)
     }
 }
+
+const ZERO_MATRIX: G3dMatrix4 = G3dMatrix4::from_rows([[0; 4]; 4]);
 
 impl Default for GxMatrixEngine {
     fn default() -> Self {
@@ -125,6 +129,14 @@ impl GxMatrixEngine {
             position: G3dMatrix4::identity(),
             directional: G3dMatrix4::identity(),
             texture: G3dMatrix4::identity(),
+            projection_stack: [ZERO_MATRIX; 1],
+            position_stack: [ZERO_MATRIX; 32],
+            directional_stack: [ZERO_MATRIX; 32],
+            texture_stack: [ZERO_MATRIX; 1],
+            projection_stack_pointer: 0,
+            position_stack_pointer: 0,
+            texture_stack_pointer: 0,
+            stack_error: false,
         }
     }
 
@@ -158,6 +170,47 @@ impl GxMatrixEngine {
         &self.texture
     }
 
+    /// Ponteiro interno da pilha de posição/direcional (seis bits).
+    #[must_use]
+    pub const fn position_stack_pointer(&self) -> u8 {
+        self.position_stack_pointer
+    }
+
+    /// Ponteiro interno da pilha de projeção (um bit).
+    #[must_use]
+    pub const fn projection_stack_pointer(&self) -> u8 {
+        self.projection_stack_pointer
+    }
+
+    /// Ponteiro interno da pilha de textura (um bit).
+    #[must_use]
+    pub const fn texture_stack_pointer(&self) -> u8 {
+        self.texture_stack_pointer
+    }
+
+    /// Indica que uma operação excedeu os limites documentados da pilha GX.
+    #[must_use]
+    pub const fn stack_error(&self) -> bool {
+        self.stack_error
+    }
+
+    /// Bits de ponteiro e erro implementados do registrador GXSTAT.
+    ///
+    /// Bit 8–12 contém os cinco bits inferiores do ponteiro posição/direcional;
+    /// bit 13 contém o ponteiro de projeção; bit 15 é o erro sticky de pilha.
+    /// Os bits de busy/FIFO não são gerenciados por este executor síncrono.
+    #[must_use]
+    pub const fn gx_status_bits(&self) -> u32 {
+        (((self.position_stack_pointer as u32) & 0x1F) << 8)
+            | (((self.projection_stack_pointer as u32) & 0x1) << 13)
+            | ((self.stack_error as u32) << 15)
+    }
+
+    /// Limpa o sinalizador sticky de overflow/underflow da pilha.
+    pub fn clear_stack_error(&mut self) {
+        self.stack_error = false;
+    }
+
     /// Aplica uma operação matricial GX já enquadrada pelo decodificador.
     ///
     /// Os parâmetros do GX são lidos como linhas na convenção de vetores-linha;
@@ -167,14 +220,15 @@ impl GxMatrixEngine {
     /// operações atualizam posição e direcional, exceto SCALE, que altera
     /// somente posição. Os modos 0 e 3 alteram projeção e textura.
     ///
-    /// PUSH/POP/STORE/RESTORE retornam StackCommandDeferred: não são
-    /// silenciosamente ignorados nem simulados sem os ponteiros reais.
+    /// As pilhas de projeção/textura têm um slot; posição/direcional compartilham
+    /// 32 slots e um ponteiro interno de seis bits. Overflow/underflow define o
+    /// bit sticky 15 de GXSTAT e a operação continua usando o índice mascarado,
+    /// reproduzindo a semântica observada no hardware.
     ///
     /// # Errors
     ///
     /// Retorna erro se o opcode não for matricial, se a quantidade de
-    /// parâmetros estiver incorreta, se a operação depender de pilhas ainda
-    /// não implementadas ou se uma multiplicação exceder fx32.
+    /// parâmetros estiver incorreta ou se uma multiplicação exceder fx32.
     pub fn apply(&mut self, command: &GxCommand) -> Result<(), GxMatrixError> {
         let opcode = command.opcode;
         let expected = opcode.parameter_count();
@@ -192,11 +246,21 @@ impl GxMatrixEngine {
                 self.mode = GxMatrixMode::from_parameter(command.parameters[0]);
                 Ok(())
             }
-            GxOpcode::PushMatrix
-            | GxOpcode::PopMatrix
-            | GxOpcode::StoreMatrix
-            | GxOpcode::RestoreMatrix => {
-                Err(GxMatrixError::StackCommandDeferred(command.raw_opcode))
+            GxOpcode::PushMatrix => {
+                self.push_matrix();
+                Ok(())
+            }
+            GxOpcode::PopMatrix => {
+                self.pop_matrix(command.parameters[0]);
+                Ok(())
+            }
+            GxOpcode::StoreMatrix => {
+                self.store_matrix(command.parameters[0]);
+                Ok(())
+            }
+            GxOpcode::RestoreMatrix => {
+                self.restore_matrix(command.parameters[0]);
+                Ok(())
             }
             GxOpcode::Identity => self.apply_to_selected(|_| Ok(G3dMatrix4::identity()), true),
             GxOpcode::LoadMatrix4x4 => {
@@ -236,6 +300,110 @@ impl GxMatrixEngine {
                 self.apply_to_selected(|current| current.multiply(operand), true)
             }
             _ => Err(GxMatrixError::NotMatrixOpcode(command.raw_opcode)),
+        }
+    }
+
+    fn push_matrix(&mut self) {
+        match self.mode {
+            GxMatrixMode::Projection => {
+                if self.projection_stack_pointer > 0 {
+                    self.stack_error = true;
+                }
+                self.projection_stack[0] = self.projection;
+                self.projection_stack_pointer =
+                    self.projection_stack_pointer.wrapping_add(1) & 0x1;
+            }
+            GxMatrixMode::Texture => {
+                if self.texture_stack_pointer > 0 {
+                    self.stack_error = true;
+                }
+                self.texture_stack[0] = self.texture;
+                self.texture_stack_pointer =
+                    self.texture_stack_pointer.wrapping_add(1) & 0x1;
+            }
+            GxMatrixMode::Position | GxMatrixMode::PositionVector => {
+                if self.position_stack_pointer > 30 {
+                    self.stack_error = true;
+                }
+                let slot = usize::from(self.position_stack_pointer & 0x1F);
+                self.position_stack[slot] = self.position;
+                self.directional_stack[slot] = self.directional;
+                self.position_stack_pointer =
+                    self.position_stack_pointer.wrapping_add(1) & 0x3F;
+            }
+        }
+    }
+
+    fn pop_matrix(&mut self, parameter: u32) {
+        match self.mode {
+            GxMatrixMode::Projection => {
+                if self.projection_stack_pointer == 0 {
+                    self.stack_error = true;
+                }
+                self.projection_stack_pointer =
+                    self.projection_stack_pointer.wrapping_sub(1) & 0x1;
+                self.projection = self.projection_stack[0];
+            }
+            GxMatrixMode::Texture => {
+                if self.texture_stack_pointer == 0 {
+                    self.stack_error = true;
+                }
+                self.texture_stack_pointer =
+                    self.texture_stack_pointer.wrapping_sub(1) & 0x1;
+                self.texture = self.texture_stack[0];
+            }
+            GxMatrixMode::Position | GxMatrixMode::PositionVector => {
+                let raw = (parameter & 0x3F) as i32;
+                let amount = if raw & 0x20 != 0 { raw - 64 } else { raw };
+                let next = (i32::from(self.position_stack_pointer) - amount) & 0x3F;
+                self.position_stack_pointer = next as u8;
+                if self.position_stack_pointer > 30 {
+                    self.stack_error = true;
+                }
+                let slot = usize::from(self.position_stack_pointer & 0x1F);
+                self.position = self.position_stack[slot];
+                self.directional = self.directional_stack[slot];
+            }
+        }
+    }
+
+    fn store_matrix(&mut self, parameter: u32) {
+        match self.mode {
+            GxMatrixMode::Projection => {
+                self.projection_stack[0] = self.projection;
+            }
+            GxMatrixMode::Texture => {
+                self.texture_stack[0] = self.texture;
+            }
+            GxMatrixMode::Position | GxMatrixMode::PositionVector => {
+                let address = (parameter & 0x1F) as u8;
+                if address > 30 {
+                    self.stack_error = true;
+                }
+                let slot = usize::from(address);
+                self.position_stack[slot] = self.position;
+                self.directional_stack[slot] = self.directional;
+            }
+        }
+    }
+
+    fn restore_matrix(&mut self, parameter: u32) {
+        match self.mode {
+            GxMatrixMode::Projection => {
+                self.projection = self.projection_stack[0];
+            }
+            GxMatrixMode::Texture => {
+                self.texture = self.texture_stack[0];
+            }
+            GxMatrixMode::Position | GxMatrixMode::PositionVector => {
+                let address = (parameter & 0x1F) as u8;
+                if address > 30 {
+                    self.stack_error = true;
+                }
+                let slot = usize::from(address);
+                self.position = self.position_stack[slot];
+                self.directional = self.directional_stack[slot];
+            }
         }
     }
 
@@ -598,12 +766,161 @@ mod tests {
     }
 
     #[test]
-    fn stack_commands_fail_explicitly_instead_of_being_silently_ignored() {
+    fn coordinate_stack_push_and_pop_restore_position_and_directional_matrices() {
         let mut engine = GxMatrixEngine::new();
+        set_mode(&mut engine, 2);
+        engine
+            .apply(&command(GxOpcode::Translate, &[FX32_ONE as u32, 0, 0]))
+            .unwrap();
+        engine.apply(&command(GxOpcode::PushMatrix, &[])).unwrap();
+        engine
+            .apply(&command(GxOpcode::Translate, &[2 * FX32_ONE as u32, 0, 0]))
+            .unwrap();
+
+        assert_eq!(engine.position_stack_pointer(), 1);
+        engine.apply(&command(GxOpcode::PopMatrix, &[1])).unwrap();
+
+        assert_eq!(engine.position_stack_pointer(), 0);
         assert_eq!(
-            engine.apply(&command(GxOpcode::PushMatrix, &[])),
-            Err(GxMatrixError::StackCommandDeferred(0x11))
+            engine.position().transform_position([0, 0, 0]).unwrap()[0],
+            FX32_ONE
         );
+        assert_eq!(
+            engine.directional().transform_position([0, 0, 0]).unwrap()[0],
+            FX32_ONE
+        );
+        assert!(!engine.stack_error());
+    }
+
+    #[test]
+    fn position_and_directional_stack_are_saved_together_in_mode_one() {
+        let mut engine = GxMatrixEngine::new();
+        set_mode(&mut engine, 2);
+        engine
+            .apply(&command(GxOpcode::Translate, &[FX32_ONE as u32, 0, 0]))
+            .unwrap();
+        set_mode(&mut engine, 1);
+        engine.apply(&command(GxOpcode::PushMatrix, &[])).unwrap();
+
+        set_mode(&mut engine, 2);
+        engine
+            .apply(&command(GxOpcode::Translate, &[2 * FX32_ONE as u32, 0, 0]))
+            .unwrap();
+        set_mode(&mut engine, 1);
+        engine.apply(&command(GxOpcode::PopMatrix, &[1])).unwrap();
+
+        assert_eq!(
+            engine.position().transform_position([0, 0, 0]).unwrap()[0],
+            FX32_ONE
+        );
+        assert_eq!(
+            engine.directional().transform_position([0, 0, 0]).unwrap()[0],
+            FX32_ONE
+        );
+    }
+
+    #[test]
+    fn negative_six_bit_pop_offset_advances_the_coordinate_stack_pointer() {
+        let mut engine = GxMatrixEngine::new();
+        set_mode(&mut engine, 1);
+        engine
+            .apply(&command(GxOpcode::PopMatrix, &[0x3F]))
+            .unwrap();
+
+        assert_eq!(engine.position_stack_pointer(), 1);
+        assert!(!engine.stack_error());
+        assert_eq!((engine.gx_status_bits() >> 8) & 0x1F, 1);
+    }
+
+    #[test]
+    fn coordinate_stack_overflow_sets_sticky_gxstat_flag_and_keeps_wrapping() {
+        let mut engine = GxMatrixEngine::new();
+        set_mode(&mut engine, 1);
+        for _ in 0..32 {
+            engine.apply(&command(GxOpcode::PushMatrix, &[])).unwrap();
+        }
+
+        assert_eq!(engine.position_stack_pointer(), 32);
+        assert!(engine.stack_error());
+        assert_ne!(engine.gx_status_bits() & (1 << 15), 0);
+        assert_eq!((engine.gx_status_bits() >> 8) & 0x1F, 0);
+
+        engine.clear_stack_error();
+        assert!(!engine.stack_error());
+        assert_eq!(engine.gx_status_bits() & (1 << 15), 0);
+    }
+
+    #[test]
+    fn indexed_store_restore_does_not_change_the_stack_pointer() {
+        let mut engine = GxMatrixEngine::new();
+        set_mode(&mut engine, 2);
+        engine
+            .apply(&command(GxOpcode::Translate, &[3 * FX32_ONE as u32, 0, 0]))
+            .unwrap();
+        engine.apply(&command(GxOpcode::StoreMatrix, &[31])).unwrap();
+        assert!(engine.stack_error());
+        let pointer = engine.position_stack_pointer();
+
+        engine
+            .apply(&command(GxOpcode::Translate, &[2 * FX32_ONE as u32, 0, 0]))
+            .unwrap();
+        engine.apply(&command(GxOpcode::RestoreMatrix, &[31])).unwrap();
+
+        assert_eq!(engine.position_stack_pointer(), pointer);
+        assert_eq!(
+            engine.position().transform_position([0, 0, 0]).unwrap()[0],
+            3 * FX32_ONE
+        );
+        assert_eq!(
+            engine.directional().transform_position([0, 0, 0]).unwrap()[0],
+            3 * FX32_ONE
+        );
+    }
+
+    #[test]
+    fn projection_and_texture_single_slot_stacks_ignore_pop_parameter() {
+        let mut engine = GxMatrixEngine::new();
+        engine
+            .apply(&command(GxOpcode::Translate, &[FX32_ONE as u32, 0, 0]))
+            .unwrap();
+        engine.apply(&command(GxOpcode::PushMatrix, &[])).unwrap();
+        engine
+            .apply(&command(GxOpcode::Translate, &[2 * FX32_ONE as u32, 0, 0]))
+            .unwrap();
+        engine.apply(&command(GxOpcode::PopMatrix, &[31])).unwrap();
+
+        assert_eq!(engine.projection_stack_pointer(), 0);
+        assert_eq!(
+            engine.projection().transform_position([0, 0, 0]).unwrap()[0],
+            FX32_ONE
+        );
+
+        set_mode(&mut engine, 3);
+        engine
+            .apply(&command(GxOpcode::Translate, &[2 * FX32_ONE as u32, 0, 0]))
+            .unwrap();
+        engine.apply(&command(GxOpcode::PushMatrix, &[])).unwrap();
+        engine
+            .apply(&command(GxOpcode::Translate, &[FX32_ONE as u32, 0, 0]))
+            .unwrap();
+        engine.apply(&command(GxOpcode::PopMatrix, &[0])).unwrap();
+
+        assert_eq!(engine.texture_stack_pointer(), 0);
+        assert_eq!(
+            engine.texture().transform_position([0, 0, 0]).unwrap()[0],
+            2 * FX32_ONE
+        );
+    }
+
+    #[test]
+    fn single_slot_stack_overflow_sets_the_same_sticky_error_flag() {
+        let mut engine = GxMatrixEngine::new();
+        engine.apply(&command(GxOpcode::PushMatrix, &[])).unwrap();
+        engine.apply(&command(GxOpcode::PushMatrix, &[])).unwrap();
+
+        assert_eq!(engine.projection_stack_pointer(), 0);
+        assert!(engine.stack_error());
+        assert_ne!(engine.gx_status_bits() & (1 << 15), 0);
     }
 
     #[test]
