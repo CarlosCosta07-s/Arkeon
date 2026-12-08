@@ -1019,3 +1019,28 @@ A implementação foi conferida contra a revisão NitroSDK fixada em `eaae40f199
 Os testes cobrem armazenamento e limites da janela DMA, isolamento ARM9/ARM7, máscara exata de stop de DMA0, preservação dos demais bits de DMA0CNT, binding aninhado, falha sem sessão e readback da etapa de inicialização.
 
 **Limite obrigatório:** o backing atual não executa transferências DMA, não modela arbitragem/bloqueio de barramento e não conclui `MI_Init` dentro de uma sequência `OS_Init` end-to-end. A função `initialize_platinum_os_init_foundation` permanece intencionalmente limitada ao prefixo anterior. Não chamar a etapa MI antes de implementar `OS_InitException` no host. `NitroMain`, `InitSystem` e gameplay continuam não demonstrados.
+
+## 18.23 Exclusividade VRAM Nitro e ABI OSi_* (08/12/2026)
+
+### Referência e contrato
+
+A revisão NitroSDK `1302d791946b31809527a343b2c5d84f1c85111d` foi usada para conferir `libraries/os/src/os_vramExclusive.c` e `include/nitro/os/ARM9/vramExclusive.h`.
+
+- `OS_VRAM_BANK_ID_ALL` é `0x01FF`, cobrindo VRAM A–I.
+- `OSi_InitVramExclusive` limpa o bitmap de exclusividade e os nove lock IDs.
+- `OSi_TryLockVram` verifica primeiro todos os bancos ocupados pedidos; se algum pertence a outro lock ID, retorna falso sem adquirir qualquer banco adicional. Quando não há conflito, registra o lock ID nos bancos selecionados.
+- `OSi_UnlockVram` só libera bancos selecionados cujo lock ID coincide com o proprietário atual.
+
+### Implementação
+
+- `arkeon-ds-services::vram_exclusive::DsVramExclusiveLocks` implementa o bitmap e os nove proprietários, com estado isolado por `GuestMemorySession`.
+- `GuestMemorySession` mantém esse backing separado do conteúdo físico VRAM e dos registradores VRAMCNT.
+- `arkeon-engine::vram_exclusive_ffi` exporta os nomes C originais `OSi_InitVramExclusive`, `OSi_TryLockVram` e `OSi_UnlockVram`; os bindings são locais à thread, aninháveis e vinculados à sessão.
+- `initialize_platinum_vram_exclusive` chama a ABI C e verifica que todas as banks ficaram livres.
+- A fixture C de `arkeon-ffi-probe` chama os três símbolos e verifica conflito de proprietário, reaquisição pelo mesmo ID e liberação seletiva.
+
+### Limites e ordem de boot
+
+No NitroSDK ARM9, `OSi_InitVramExclusive` vem imediatamente depois de `OS_InitVAlarm`. A etapa host independente está pronta, mas ainda não é encadeada ao prefixo `OS_Init`: o serviço VAlarm/VCount real precisa ser implementado antes para preservar a ordem original.
+
+Esta etapa não substitui os mapeamentos físicos VRAM, a arbitragem entre CPU/renderizador nem o scheduler de VAlarm. A inicialização do lock não prova o boot completo, `InitSystem`, `NitroMain` ou gameplay. A validação automatizada desta revisão está em andamento.
