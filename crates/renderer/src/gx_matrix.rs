@@ -70,7 +70,10 @@ impl Display for GxMatrixError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotMatrixOpcode(opcode) => {
-                write!(formatter, "opcode GX 0x{opcode:02X} não é uma operação matricial")
+                write!(
+                    formatter,
+                    "opcode GX 0x{opcode:02X} não é uma operação matricial"
+                )
             }
             Self::InvalidParameterCount {
                 opcode,
@@ -195,9 +198,7 @@ impl GxMatrixEngine {
             | GxOpcode::RestoreMatrix => {
                 Err(GxMatrixError::StackCommandDeferred(command.raw_opcode))
             }
-            GxOpcode::Identity => {
-                self.apply_to_selected(|_| Ok(G3dMatrix4::identity()), true)
-            }
+            GxOpcode::Identity => self.apply_to_selected(|_| Ok(G3dMatrix4::identity()), true),
             GxOpcode::LoadMatrix4x4 => {
                 let matrix = matrix_4x4(&command.parameters);
                 self.apply_to_selected(|_| Ok(matrix), true)
@@ -324,7 +325,9 @@ mod tests {
         let mut engine = GxMatrixEngine::new();
         let translation = [FX32_ONE as u32, 0, 0];
 
-        engine.apply(&command(GxOpcode::Translate, &translation)).unwrap();
+        engine
+            .apply(&command(GxOpcode::Translate, &translation))
+            .unwrap();
         assert_eq!(
             engine.projection().transform_position([0, 0, 0]).unwrap()[0],
             FX32_ONE
@@ -351,11 +354,17 @@ mod tests {
         engine.apply(&command(GxOpcode::Scale, &scale)).unwrap();
 
         assert_eq!(
-            engine.position().transform_position([FX32_ONE, FX32_ONE, 0]).unwrap(),
+            engine
+                .position()
+                .transform_position([FX32_ONE, FX32_ONE, 0])
+                .unwrap(),
             [2 * FX32_ONE, 3 * FX32_ONE, 0, FX32_ONE]
         );
         assert_eq!(
-            engine.directional().transform_position([FX32_ONE, FX32_ONE, 0]).unwrap(),
+            engine
+                .directional()
+                .transform_position([FX32_ONE, FX32_ONE, 0])
+                .unwrap(),
             [FX32_ONE, FX32_ONE, 0, FX32_ONE]
         );
     }
@@ -376,7 +385,11 @@ mod tests {
             FX32_ONE
         );
 
-        let scale = [2 * FX32_ONE as u32, 2 * FX32_ONE as u32, 2 * FX32_ONE as u32];
+        let scale = [
+            2 * FX32_ONE as u32,
+            2 * FX32_ONE as u32,
+            2 * FX32_ONE as u32,
+        ];
         engine.apply(&command(GxOpcode::Scale, &scale)).unwrap();
         assert_eq!(engine.position().rows()[0][0], 2 * FX32_ONE);
         assert_eq!(engine.directional().rows()[0][0], FX32_ONE);
@@ -393,7 +406,10 @@ mod tests {
 
         // Hardware C = S * T; the equivalent column-vector form is T' * S'.
         assert_eq!(
-            engine.projection().transform_position([FX32_ONE, 0, 0]).unwrap()[0],
+            engine
+                .projection()
+                .transform_position([FX32_ONE, 0, 0])
+                .unwrap()[0],
             3 * FX32_ONE
         );
     }
@@ -401,21 +417,47 @@ mod tests {
     #[test]
     fn all_matrix_multiply_widths_keep_the_hardware_order() {
         let scale_4x4 = [
-            2 * FX32_ONE as u32, 0, 0, 0,
-            0, FX32_ONE as u32, 0, 0,
-            0, 0, FX32_ONE as u32, 0,
-            0, 0, 0, FX32_ONE as u32,
+            2 * FX32_ONE as u32,
+            0,
+            0,
+            0,
+            0,
+            FX32_ONE as u32,
+            0,
+            0,
+            0,
+            0,
+            FX32_ONE as u32,
+            0,
+            0,
+            0,
+            0,
+            FX32_ONE as u32,
         ];
         let scale_4x3 = [
-            2 * FX32_ONE as u32, 0, 0,
-            0, FX32_ONE as u32, 0,
-            0, 0, FX32_ONE as u32,
-            0, 0, 0,
+            2 * FX32_ONE as u32,
+            0,
+            0,
+            0,
+            FX32_ONE as u32,
+            0,
+            0,
+            0,
+            FX32_ONE as u32,
+            0,
+            0,
+            0,
         ];
         let scale_3x3 = [
-            2 * FX32_ONE as u32, 0, 0,
-            0, FX32_ONE as u32, 0,
-            0, 0, FX32_ONE as u32,
+            2 * FX32_ONE as u32,
+            0,
+            0,
+            0,
+            FX32_ONE as u32,
+            0,
+            0,
+            0,
+            FX32_ONE as u32,
         ];
         let operations: [(GxOpcode, &[u32]); 3] = [
             (GxOpcode::MultiplyMatrix4x4, &scale_4x4),
@@ -426,10 +468,7 @@ mod tests {
         for (opcode, parameters) in operations {
             let mut engine = GxMatrixEngine::new();
             engine
-                .apply(&command(
-                    GxOpcode::Translate,
-                    &[FX32_ONE as u32, 0, 0],
-                ))
+                .apply(&command(GxOpcode::Translate, &[FX32_ONE as u32, 0, 0]))
                 .unwrap();
             engine.apply(&command(opcode, parameters)).unwrap();
 
@@ -460,10 +499,18 @@ mod tests {
     fn four_by_three_load_pads_the_fourth_column_without_scaling_w() {
         let mut engine = GxMatrixEngine::new();
         let values = [
-            FX32_ONE as u32, 0, 0,
-            0, FX32_ONE as u32, 0,
-            0, 0, FX32_ONE as u32,
-            3 * FX32_ONE as u32, 4 * FX32_ONE as u32, 5 * FX32_ONE as u32,
+            FX32_ONE as u32,
+            0,
+            0,
+            0,
+            FX32_ONE as u32,
+            0,
+            0,
+            0,
+            FX32_ONE as u32,
+            3 * FX32_ONE as u32,
+            4 * FX32_ONE as u32,
+            5 * FX32_ONE as u32,
         ];
         engine.apply(&command(GxOpcode::LoadMatrix4x3, &values)).unwrap();
 
@@ -477,10 +524,22 @@ mod tests {
     fn four_by_four_load_transposes_row_vector_translation() {
         let mut engine = GxMatrixEngine::new();
         let values = [
-            FX32_ONE as u32, 0, 0, 0,
-            0, FX32_ONE as u32, 0, 0,
-            0, 0, FX32_ONE as u32, 0,
-            2 * FX32_ONE as u32, 3 * FX32_ONE as u32, 4 * FX32_ONE as u32, FX32_ONE as u32,
+            FX32_ONE as u32,
+            0,
+            0,
+            0,
+            0,
+            FX32_ONE as u32,
+            0,
+            0,
+            0,
+            0,
+            FX32_ONE as u32,
+            0,
+            2 * FX32_ONE as u32,
+            3 * FX32_ONE as u32,
+            4 * FX32_ONE as u32,
+            FX32_ONE as u32,
         ];
         engine.apply(&command(GxOpcode::LoadMatrix4x4, &values)).unwrap();
 
@@ -488,7 +547,10 @@ mod tests {
         assert_eq!(engine.projection().rows()[1][3], 3 * FX32_ONE);
         assert_eq!(engine.projection().rows()[2][3], 4 * FX32_ONE);
         assert_eq!(
-            engine.projection().transform_position([FX32_ONE, 0, 0]).unwrap(),
+            engine
+                .projection()
+                .transform_position([FX32_ONE, 0, 0])
+                .unwrap(),
             [3 * FX32_ONE, 3 * FX32_ONE, 4 * FX32_ONE, FX32_ONE]
         );
     }
@@ -497,9 +559,15 @@ mod tests {
     fn three_by_three_multiply_preserves_homogeneous_w() {
         let mut engine = GxMatrixEngine::new();
         let values = [
-            2 * FX32_ONE as u32, 0, 0,
-            0, 3 * FX32_ONE as u32, 0,
-            0, 0, 4 * FX32_ONE as u32,
+            2 * FX32_ONE as u32,
+            0,
+            0,
+            0,
+            3 * FX32_ONE as u32,
+            0,
+            0,
+            0,
+            4 * FX32_ONE as u32,
         ];
         engine.apply(&command(GxOpcode::MultiplyMatrix3x3, &values)).unwrap();
 
