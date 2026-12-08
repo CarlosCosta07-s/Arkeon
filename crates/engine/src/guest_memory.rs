@@ -1312,6 +1312,7 @@ pub struct GuestMemorySession {
     vram_memory: DsVramMemory,
     vram_exclusive_locks: DsVramExclusiveLocks,
     v_alarm_state: VAlarmInitState,
+    os_thread_runtime: Option<OsThreadHostRuntime>,
     display_memory: DsDisplayMemory,
     geometry_fifo: DsGeometryFifo,
     os_init_lock_pair_attempted: bool,
@@ -1352,6 +1353,7 @@ impl GuestMemorySession {
             vram_memory: DsVramMemory::new(),
             vram_exclusive_locks: DsVramExclusiveLocks::new(),
             v_alarm_state: VAlarmInitState::new(),
+            os_thread_runtime: None,
             display_memory: DsDisplayMemory::new(),
             geometry_fifo: DsGeometryFifo::new(),
             os_init_lock_pair_attempted: false,
@@ -1651,6 +1653,27 @@ impl GuestMemorySession {
     /// Desabilita os bancos atualmente em LCDC e retorna a máscara removida.
     pub fn disable_vram_lcdc_bank_mask(&mut self) -> u16 {
         self.vram_memory.disable_lcdc_bank_mask()
+    }
+
+    /// Inicializa as identidades scheduler Nitro launcher/idle uma única vez.
+    ///
+    /// O runtime mantém o modelo de prioridade e o run-token. A thread host
+    /// idle só é iniciada depois, quando o host conecta o produtor de frame/IRQ.
+    pub(crate) fn initialize_os_thread_runtime_once(
+        &mut self,
+    ) -> Result<bool, OsThreadSchedulerError> {
+        if self.os_thread_runtime.is_some() {
+            return Ok(false);
+        }
+
+        self.os_thread_runtime = Some(OsThreadHostRuntime::new()?);
+        Ok(true)
+    }
+
+    /// Retorna uma cópia compartilhada do runtime de threads, se inicializado.
+    #[must_use]
+    pub fn os_thread_host_runtime(&self) -> Option<OsThreadHostRuntime> {
+        self.os_thread_runtime.clone()
     }
 
     /// Executa a transição inicial do subsistema VAlarm e retorna se foi a primeira chamada.
