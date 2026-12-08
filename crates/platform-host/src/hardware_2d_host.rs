@@ -15,8 +15,13 @@ use arkeon_engine::battle_remaster::{
 };
 use arkeon_engine::display_layout::Viewport;
 use arkeon_engine::guest_memory::GuestMemorySession;
+use arkeon_engine::settings::{
+    ApplicationSettings, DualScreenOrientation, PresentationMode as SettingsPresentationMode,
+    SettingsValidationError,
+};
 use arkeon_engine::unified_view::{
-    PlatinumScene, PresentationMode, SceneLayerSource, ScenePlan, resolve_scene,
+    PlatinumScene, PresentationMode as UnifiedPresentationMode, SceneLayerSource, ScenePlan,
+    resolve_scene,
 };
 use arkeon_renderer::hardware_2d::{
     Hardware2dError, Hardware2dFrame, Hardware2dMemory, Hardware2dPairFrame, Hardware2dRenderer,
@@ -39,6 +44,8 @@ pub enum Hardware2dHostError {
     LayerCompose(LayerComposeError),
     /// Não foi possível reservar o overlay Remaster.
     OverlayAllocationFailed,
+    /// As preferências do aplicativo são inválidas e não podem ser aplicadas.
+    InvalidSettings(SettingsValidationError),
 }
 
 impl Display for Hardware2dHostError {
@@ -50,6 +57,7 @@ impl Display for Hardware2dHostError {
             Self::OverlayAllocationFailed => {
                 write!(formatter, "não foi possível reservar o overlay Remaster")
             }
+            Self::InvalidSettings(error) => write!(formatter, "preferências inválidas: {error}"),
         }
     }
 }
@@ -61,6 +69,7 @@ impl Error for Hardware2dHostError {
             Self::Presenter(error) => Some(error),
             Self::LayerCompose(error) => Some(error),
             Self::OverlayAllocationFailed => None,
+            Self::InvalidSettings(error) => Some(error),
         }
     }
 }
@@ -80,6 +89,12 @@ impl From<HostRenderError> for Hardware2dHostError {
 impl From<LayerComposeError> for Hardware2dHostError {
     fn from(error: LayerComposeError) -> Self {
         Self::LayerCompose(error)
+    }
+}
+
+impl From<SettingsValidationError> for Hardware2dHostError {
+    fn from(error: SettingsValidationError) -> Self {
+        Self::InvalidSettings(error)
     }
 }
 
@@ -249,7 +264,7 @@ impl Hardware2dHostSession {
     pub fn render_unified(
         &mut self,
         guest: &GuestMemorySession,
-        mode: PresentationMode,
+        mode: UnifiedPresentationMode,
         scene: PlatinumScene,
         battle_format: arkeon_engine::battle_remaster::BattleFormat,
         battle_page: BattleUiPage,
@@ -321,11 +336,63 @@ impl Hardware2dHostSession {
         })
     }
 
+    /// Renderiza usando as preferências persistidas do aplicativo.
+    ///
+    /// Settings.screen.presentation seleciona Dual ou Remaster. Orientação,
+    /// intervalo e ordem das telas são aplicados ao caminho clássico e também
+    /// permanecem como fallback quando a cena Remaster ainda não tem receita.
+    pub fn render_configured(
+        &mut self,
+        guest: &GuestMemorySession,
+        settings: &ApplicationSettings,
+        scene: PlatinumScene,
+        battle_format: arkeon_engine::battle_remaster::BattleFormat,
+        battle_page: BattleUiPage,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        settings.validate()?;
+        let arrangement = match settings.screen.dual_orientation {
+            DualScreenOrientation::Vertical => ScreenArrangement::Stacked,
+            DualScreenOrientation::Horizontal => ScreenArrangement::SideBySide,
+        };
+        self.set_layout(PresentationLayout::Dual {
+            arrangement,
+            gap: settings.screen.gap,
+            swap_screens: settings.screen.swap_screens,
+        });
+
+        let mode = match settings.screen.presentation {
+            SettingsPresentationMode::DualScreen => UnifiedPresentationMode::DualScreen,
+            SettingsPresentationMode::Remaster => UnifiedPresentationMode::OneScreenRemaster,
+        };
+        self.render_unified(guest, mode, scene, battle_format, battle_page)
+    }
+
+    /// Renderiza com as preferências do aplicativo e envia o canvas final ao host.
+    pub fn render_configured_and_submit(
+        &mut self,
+        guest: &GuestMemorySession,
+        settings: &ApplicationSettings,
+        scene: PlatinumScene,
+        battle_format: arkeon_engine::battle_remaster::BattleFormat,
+        battle_page: BattleUiPage,
+        output: &HostRenderHandle,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        let frame = self.render_configured(
+            guest,
+            settings,
+            scene,
+            battle_format,
+            battle_page,
+        )?;
+        output.submit_frame(&frame.presented)?;
+        Ok(frame)
+    }
+
     /// Renderiza uma cena unificada e envia o canvas final à janela host.
     pub fn render_unified_and_submit(
         &mut self,
         guest: &GuestMemorySession,
-        mode: PresentationMode,
+        mode: UnifiedPresentationMode,
         scene: PlatinumScene,
         battle_format: arkeon_engine::battle_remaster::BattleFormat,
         battle_page: BattleUiPage,
@@ -525,14 +592,16 @@ fn glyph3x5(character: char) -> [u8; 5] {
 #[cfg(test)]
 mod tests {
     use arkeon_ds_services::{
-        DISPLAY_MAIN_REGISTERS_BASE, DS_PALETTE_RAM_BASE, VRAMCNT_REGISTER_BASE,
+        DISPLAY_MAIN_REGISTERS_BASE, DS_PALETTE_RAM_BASE, DsTouchPoint, VRAMCNT_REGISTER_BASE,
     };
     use arkeon_engine::battle_remaster::{
-        BattleCommand, BattleFormat, BattleUiAction, BattleUiPage,
+        BattleCommand, BattleFormat, BattleTouchPoint, BattleUiAction, BattleUiPage,
     };
     use arkeon_engine::display_layout::Viewport;
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
-    use arkeon_engine::unified_view::{PlatinumScene, PresentationMode, ScenePlan};
+    use arkeon_engine::unified_view::{
+        PlatinumScene, PresentationMode as UnifiedPresentationMode, ScenePlan,
+    };
     use arkeon_renderer::present::{PresentationLayout, ScreenArrangement};
 
     use super::Hardware2dHostSession;
@@ -599,7 +668,7 @@ mod tests {
         let frame = renderer
             .render_unified(
                 &guest,
-                PresentationMode::OneScreenRemaster,
+                UnifiedPresentationMode::OneScreenRemaster,
                 PlatinumScene::Field,
                 BattleFormat::Single,
                 BattleUiPage::Entry,
@@ -620,7 +689,7 @@ mod tests {
         let frame = renderer
             .render_unified(
                 &guest,
-                PresentationMode::OneScreenRemaster,
+                UnifiedPresentationMode::OneScreenRemaster,
                 PlatinumScene::Battle,
                 BattleFormat::Single,
                 BattleUiPage::Action,
@@ -645,7 +714,7 @@ mod tests {
         let frame = renderer
             .render_unified(
                 &guest,
-                PresentationMode::OneScreenRemaster,
+                UnifiedPresentationMode::OneScreenRemaster,
                 PlatinumScene::Battle,
                 BattleFormat::Single,
                 BattleUiPage::Action,
@@ -670,7 +739,7 @@ mod tests {
         let frame = renderer
             .render_unified(
                 &guest,
-                PresentationMode::OneScreenRemaster,
+                UnifiedPresentationMode::OneScreenRemaster,
                 PlatinumScene::Battle,
                 BattleFormat::Single,
                 BattleUiPage::Action,
@@ -693,7 +762,7 @@ mod tests {
         let frame = renderer
             .render_unified(
                 &guest,
-                PresentationMode::OneScreenRemaster,
+                UnifiedPresentationMode::OneScreenRemaster,
                 PlatinumScene::Battle,
                 BattleFormat::Single,
                 BattleUiPage::Action,
@@ -728,7 +797,7 @@ mod tests {
         let frame = renderer
             .render_unified(
                 &guest,
-                PresentationMode::OneScreenRemaster,
+                UnifiedPresentationMode::OneScreenRemaster,
                 PlatinumScene::Battle,
                 BattleFormat::Single,
                 BattleUiPage::Prompt,
@@ -753,7 +822,7 @@ mod tests {
         let frame = renderer
             .render_unified(
                 &guest,
-                PresentationMode::OneScreenRemaster,
+                UnifiedPresentationMode::OneScreenRemaster,
                 PlatinumScene::Battle,
                 BattleFormat::Single,
                 BattleUiPage::Action,
@@ -788,13 +857,95 @@ mod tests {
     }
 
     #[test]
+    fn configured_default_preserves_dual_screen_and_applies_orientation() {
+        let guest = guest_with_text_bg();
+        let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
+        let mut settings = ApplicationSettings::default();
+        settings.screen.dual_orientation = DualScreenOrientation::Horizontal;
+        settings.screen.gap = 12;
+        settings.screen.swap_screens = true;
+
+        let frame = renderer
+            .render_configured(
+                &guest,
+                &settings,
+                PlatinumScene::Unmapped,
+                BattleFormat::Single,
+                BattleUiPage::Entry,
+            )
+            .expect("aplicar preferências Dual");
+
+        assert_eq!(frame.plan, ScenePlan::DualScreen);
+        assert_eq!((frame.presented.width, frame.presented.height), (524, 192));
+        assert_eq!(
+            renderer.layout(),
+            PresentationLayout::Dual {
+                arrangement: ScreenArrangement::SideBySide,
+                gap: 12,
+                swap_screens: true,
+            }
+        );
+    }
+
+    #[test]
+    fn configured_remaster_uses_scene_recipes_and_dual_fallback() {
+        let guest = guest_with_text_bg();
+        let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
+        let mut settings = ApplicationSettings::default();
+        settings.screen.presentation = SettingsPresentationMode::Remaster;
+
+        let field = renderer
+            .render_configured(
+                &guest,
+                &settings,
+                PlatinumScene::Field,
+                BattleFormat::Single,
+                BattleUiPage::Entry,
+            )
+            .expect("renderizar campo Remaster");
+        assert!(matches!(field.plan, ScenePlan::OneScreen(_)));
+        assert_eq!((field.presented.width, field.presented.height), (640, 360));
+
+        let fallback = renderer
+            .render_configured(
+                &guest,
+                &settings,
+                PlatinumScene::Unmapped,
+                BattleFormat::Single,
+                BattleUiPage::Entry,
+            )
+            .expect("usar fallback para cena sem receita");
+        assert!(matches!(fallback.plan, ScenePlan::DualScreenFallback { .. }));
+        assert_eq!((fallback.presented.width, fallback.presented.height), (256, 384));
+    }
+
+    #[test]
+    fn invalid_application_settings_are_rejected_before_changing_host_layout() {
+        let guest = guest_with_text_bg();
+        let original = PresentationLayout::default();
+        let mut renderer = Hardware2dHostSession::new(original);
+        let mut settings = ApplicationSettings::default();
+        settings.screen.gap = 1000;
+
+        let result = renderer.render_configured(
+            &guest,
+            &settings,
+            PlatinumScene::Field,
+            BattleFormat::Single,
+            BattleUiPage::Entry,
+        );
+        assert!(matches!(result, Err(super::Hardware2dHostError::InvalidSettings(_))));
+        assert_eq!(renderer.layout(), original);
+    }
+
+    #[test]
     fn unmapped_scene_keeps_the_classic_dual_canvas() {
         let guest = guest_with_text_bg();
         let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
         let frame = renderer
             .render_unified(
                 &guest,
-                PresentationMode::OneScreenRemaster,
+                UnifiedPresentationMode::OneScreenRemaster,
                 PlatinumScene::Unmapped,
                 BattleFormat::Single,
                 BattleUiPage::Entry,
