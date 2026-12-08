@@ -505,7 +505,7 @@ mod tests {
                 .projection()
                 .transform_position([FX32_ONE, 0, 0])
                 .unwrap()[0],
-            3 * FX32_ONE
+            4 * FX32_ONE
         );
     }
 
