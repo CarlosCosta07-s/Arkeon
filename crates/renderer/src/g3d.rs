@@ -202,6 +202,19 @@ impl G3dMatrix4 {
             inverse_w,
         })
     }
+
+    /// Projeta uma posição e preserva UVs para sampling perspective-correct.
+    pub fn project_with_texture_coordinates(
+        clip: [i32; 4],
+        color: [u8; 4],
+        texture_coordinates: [i32; 2],
+        width: u32,
+        height: u32,
+    ) -> Result<G3dScreenVertex, G3dError> {
+        let mut vertex = Self::project(clip, color, width, height)?;
+        vertex.texture_coordinates = texture_coordinates;
+        Ok(vertex)
+    }
 }
 
 /// Vértice em coordenadas homogêneas de clip, antes da divisão por W.
