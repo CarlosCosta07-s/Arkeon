@@ -2397,7 +2397,6 @@ impl GuestMemorySession {
             return Ok(true);
         }
 
-
         let position_result_range =
             GuestAddressRange::new(GuestAddress::new(GX_POSITION_TEST_RESULT_ADDRESS), 16)?;
         let vector_result_range =
