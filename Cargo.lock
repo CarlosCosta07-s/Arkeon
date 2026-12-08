@@ -131,8 +131,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "arkeon-eidos-native"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "arkeon-renderer"
 version = "0.1.0"
+dependencies = [
+ "arkeon-eidos-native",
+]
 
 [[package]]
 name = "arrayvec"

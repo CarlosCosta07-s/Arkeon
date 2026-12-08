@@ -6,26 +6,26 @@
 
 <p align="center">
   <strong>Port nativo de Pokémon Platinum para Windows, Linux e Android.</strong><br>
-  Paridade funcional com Eidos, implementada com código e identidade próprios.
+  Paridade funcional com Eidos, combinando módulos C99 MIT reutilizados e integração própria para Pokémon Platinum.
 </p>
 
 ---
 
 ## Visão do projeto
 
-Arkeon busca executar Pokémon Platinum como um aplicativo nativo, sem emular uma CPU ARM. O [Eidos](https://github.com/Project-Holon/eidos) é a referência principal e contínua de comportamento, experiência, funções, modos, opções e qualidade. O Arkeon deve oferecer capacidades equivalentes sempre que fizerem sentido para Platinum, com adaptações reais da quarta geração e implementação própria. O modelo geral de port nativo — compilar lógica descompilada para o host e criar serviços hospedeiros — é uma referência conceitual; os módulos internos, código, assets e ferramentas do Eidos não são modelos para transplante.
+Arkeon busca executar Pokémon Platinum como um aplicativo nativo, sem emular uma CPU ARM. O [Eidos](https://github.com/Project-Holon/eidos) é a referência principal de comportamento e também uma fonte permitida de módulos genéricos cobertos pela licença MIT. O Arkeon reutiliza os motores C99 2D/3D, áudio e frame selecionados, preservando a licença e adaptando-os aos serviços e dados de Pokémon Platinum. Código de gameplay, assets e dados de Black/White, bem como fontes de `aletheia`, não são incorporados.
 
 Isso muda a prioridade do projeto: **não vamos reconstruir todo o comportamento do jogo a partir de uma VM de scripts própria quando a descompilação pode fornecer a lógica original recuperada.** Vamos trabalhar com um núcleo de jogo derivado da descompilação, uma camada de compatibilidade original e serviços nativos de plataforma.
 
 ## Direção técnica
 
-- **Modelo principal:** port nativo guiado por descompilação; o Eidos é a referência de comportamento e de princípios de alto nível, não uma fonte de implementação.
+- **Modelo principal:** port nativo multilíngue guiado por descompilação, com componentes C99 MIT do Eidos e serviços próprios de integração Platinum.
 - **Jogo-alvo:** Pokémon Platinum, usando `pret/pokeplatinum` como fonte autorizada da descompilação, com créditos obrigatórios preservados.
-- **Código de Arkeon:** camada de compatibilidade, runtime hospedeiro, renderização, áudio, integração de plataforma, interface e ferramentas serão implementados especificamente para este projeto.
+- **Código e integração:** os motores C99 reutilizáveis do Eidos ficam isolados em `third_party/eidos` e `arkeon-eidos-native`; parsers Rust, serviços Platinum, runtime, wrappers e interface continuam no Arkeon.
 - **Sem emulação de CPU:** não executaremos instruções ARM9/ARM7 nem incluiremos um núcleo de emulador.
 - **Plataformas-alvo:** Windows x64, Linux x64 e Android arm64, compartilhando a camada de jogo e os serviços centrais.
 
-O Arkeon mantém uma exceção histórica e limitada de primitivas de baixo nível sob licença MIT, isolada e descrita em [docs/SDK_REUSE.md](docs/SDK_REUSE.md). Essa exceção não será ampliada; novas funções e subsistemas devem ser implementados pelo próprio Arkeon. A descompilação `pret/pokeplatinum` passa a ser a fonte autorizada do código do jogo: o responsável pelo Arkeon informa ter recebido autorização direta do responsável pelo repositório, condicionada à preservação dos créditos de pret. A fonte será baixada por um script de sincronização para `external/pokeplatinum`, diretório local ignorado pelo Git, e ficará fixada em uma revisão específica. Não reivindicamos autoria sobre o trabalho upstream e preservaremos os avisos e créditos dos arquivos integrados. O upstream não apresenta uma licença geral na raiz, portanto a autorização específica não será descrita como licença geral do projeto. Veja [atribuição e proveniência do upstream](docs/UPSTREAM_ATTRIBUTION.md), [o modelo de port nativo](docs/NATIVE_PORT_MODEL.md) e a [prova local de compilação C](docs/HOST_C_PROBE.md).
+Os módulos reutilizados do Eidos seguem a licença MIT e estão inventariados em [third_party/eidos/THIRD_PARTY_NOTICES.md](third_party/eidos/THIRD_PARTY_NOTICES.md), com a política em [docs/EIDOS_REUSE_POLICY.md](docs/EIDOS_REUSE_POLICY.md). O crate `arkeon-eidos-native` compila o núcleo C99; os componentes SDL3/OpenGL/SDL3 GPU estão vendorizados e passam por adaptação antes de substituir a plataforma Winit/WGPU. A descompilação `pret/pokeplatinum` passa a ser a fonte autorizada do código do jogo: o responsável pelo Arkeon informa ter recebido autorização direta do responsável pelo repositório, condicionada à preservação dos créditos de pret. A fonte será baixada por um script de sincronização para `external/pokeplatinum`, diretório local ignorado pelo Git, e ficará fixada em uma revisão específica. Não reivindicamos autoria sobre o trabalho upstream e preservaremos os avisos e créditos dos arquivos integrados. O upstream não apresenta uma licença geral na raiz, portanto a autorização específica não será descrita como licença geral do projeto. Veja [atribuição e proveniência do upstream](docs/UPSTREAM_ATTRIBUTION.md), [o modelo de port nativo](docs/NATIVE_PORT_MODEL.md) e a [prova local de compilação C](docs/HOST_C_PROBE.md).
 
 ## Referências
 

@@ -1,10 +1,9 @@
-//! Renderizador 2D por software do Arkeon, no modelo do hardware do DS.
+//! Renderizador 2D/3D do Arkeon e adaptadores para o núcleo nativo Eidos.
 //!
-//! Esta camada é independente de janela, GPU, plataforma e dados do jogo. Ela
-//! recebe o estado que o jogo escreveria (mapas de tiles, tiles e paletas) e
-//! produz camadas, para que o compositor do modo Remaster possa usar camadas
-//! separadas. A implementação é própria do Arkeon, escrita a partir dos fatos
-//! documentados do hardware; o Eidos é a referência de arquitetura.
+//! Os módulos Rust existentes permanecem como implementação host e referência
+//! verificável. O crate arkeon-eidos-native compila os motores C99 reutilizados
+//! do Eidos, e os adaptadores comparam contratos antes de substituir caminhos
+//! duplicados em produção.
 
 pub mod affine_bg;
 pub mod background_builder;
@@ -13,6 +12,7 @@ pub mod bitmap_bg;
 pub mod color_effects;
 pub mod compose;
 pub mod display;
+pub mod eidos_native;
 pub mod extended_affine_bg;
 pub mod g3d;
 pub mod g3d_texture;

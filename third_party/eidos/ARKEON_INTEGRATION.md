@@ -1,0 +1,45 @@
+# Integração Eidos ↔ Arkeon
+
+## Objetivo
+
+Reutilizar o núcleo genérico do port Eidos em C99, sem transportar a lógica específica de Pokémon Black/White, e conectá-lo ao código, serviços e leitores de Pokémon Platinum já existentes no Arkeon.
+
+## Arquitetura ativa
+
+```text
+Pokémon Platinum (pret/pokeplatinum)
+                 |
+        DS services / ABI
+          Rust + C FFI
+                 |
+    Arkeon engine / session
+                 |
+       renderer Rust atual  <---->  Eidos native core (C99)
+                 |                      |
+          Winit / WGPU           g2d / g3d / audio / frame
+                 |
+          desktop / Android
+```
+
+O código nativo Eidos está isolado em `crates/eidos-native`. O adaptador `crates/renderer/src/eidos_native.rs` fornece um primeiro contrato de matriz e testes de paridade de tamanho de textura. O runtime ainda mantém os leitores Nitro e SDAT/SSEQ Rust, bem como o host Winit/WGPU atual.
+
+## Componentes reutilizados
+
+| Área | Origem | Estado |
+|---|---|---|
+| 2D BG/OBJ/composição | `engine/g2d/` | vendorizado; incluído no alvo C99 |
+| 3D GX/matrizes/texturas/NSBMD/rasterizador | `engine/g3d/` | vendorizado; incluído no alvo C99 |
+| Áudio SDAT/SSEQ/SBNK/SWAR/SWAV/mixer | `engine/audio/` | vendorizado; incluído no alvo C99 |
+| Frame/VBlank/profiling | `engine/frame/` | vendorizado; incluído no alvo C99 |
+| SDL3 host e input | `engine/platform/` | fontes preservadas; adaptador ativo pendente |
+| OpenGL / SDL3 GPU | `engine/platform/plat_gl*`, `plat_sdlgpu*` | fontes preservadas; ativação pendente |
+| HLSL | `engine/platform/shaders/` | fontes preservadas; geração/compilação pendente |
+
+## Regras de integração
+
+- Manter a linguagem C99 onde esse é o código upstream; Rust chama por interfaces C estáveis.
+- Não remover os leitores Rust SDAT/SSEQ e o renderer existente até existir paridade de saída/contrato documentada.
+- Não assumir que a compatibilidade Eidos com Black/White prova compatibilidade automática com Platinum.
+- Revalidar estruturas, VRAM, registradores, formatos e comportamento DS com fixtures sintéticas e conteúdo Platinum permitido.
+- Não compilar o `platform.c` upstream como se fosse independente: ele inclui fluxos UI/configurações/embedding do Eidos. Construir um adaptador SDL3 específico do Arkeon e usar os backends depois de retirar esses acoplamentos.
+- O Winit/WGPU permanece fallback até a superfície SDL3 estar integrada e testada nos três alvos.

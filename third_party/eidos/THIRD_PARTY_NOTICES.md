@@ -1,0 +1,33 @@
+# Third-party notices — Eidos
+
+The files under `third_party/eidos/` are copied from:
+
+- Repository: https://github.com/Project-Holon/eidos
+- Upstream revision: `279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce`
+- License: MIT
+- Copyright: Oukil Ilias (2026)
+- License text: `third_party/eidos/LICENSE`
+
+The MIT license requires preservation of the copyright and permission notice in copies or substantial portions. The license text is retained unmodified.
+
+## Imported component groups
+
+- `engine/g2d/`: DS 2D composition, BG/OBJ processing, affine transforms, resource decoding and hardware-state composition.
+- `engine/g3d/`: fixed-point matrices, GX command execution, texture decoding, NSBMD/NSBTX model loading, lighting and software rasterization.
+- `engine/audio/`: SDAT/SSEQ/SBNK/SWAR/SWAV readers, sequencer, voices, mixer and player.
+- `engine/frame/`: DS frame/VBlank timing and frame profiling.
+- `engine/platform/`: SDL3 host, keyboard handling, OpenGL and SDL3 GPU backends, settings helpers, and HLSL shader sources.
+- `sdk/`: scalar types and selected host/DS memory, threading, input and platform contracts required by the imported modules.
+- `tools/`: upstream shader generation and shader-tool fetch scripts.
+
+## Integration status
+
+The pure C99 core is compiled by `crates/eidos-native` from a selected source list. The current Rust renderer and format readers are retained; their output is compared against native Eidos behavior before any duplicate implementation is retired.
+
+SDL3/OpenGL/SDL3 GPU source and HLSL files are vendored for the platform integration phase. The Eidos `platform.c` is not wired into Arkeon's active application loop yet because it also references Eidos UI/embedding components and settings flows that are not appropriate to transplant wholesale from Pokémon Black/White. Arkeon's existing Winit/WGPU host remains the active fallback until an Arkeon-owned SDL3 adapter builds and passes the Windows, Linux and Android checks.
+
+No source from the separate `Project-Holon/aletheia` repository, no Pokémon Black/White gameplay code, no game data and no game assets are included by this import.
+
+## Dependency boundary
+
+The Eidos root MIT license does not automatically cover third-party dependencies, submodules, `aletheia`, game data or assets. Any additional dependency must be audited separately and carry its own license/notice. This notice describes only the Eidos repository files copied into this tree.

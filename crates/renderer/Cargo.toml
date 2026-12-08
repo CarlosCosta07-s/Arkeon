@@ -3,5 +3,8 @@ name = "arkeon-renderer"
 version.workspace = true
 edition.workspace = true
 
+[dependencies]
+arkeon-eidos-native = { path = "../eidos-native" }
+
 [lints]
 workspace = true
