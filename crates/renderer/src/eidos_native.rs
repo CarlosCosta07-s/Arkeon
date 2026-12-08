@@ -5,7 +5,6 @@ use std::fmt::{self, Display, Formatter};
 
 use arkeon_cartridge::{NarcArchive, NarcError};
 
-
 use crate::g3d::G3dMatrix4;
 
 pub use arkeon_eidos_native::{
@@ -47,7 +46,6 @@ mod tests {
         }
     }
 }
-
 
 /// Erros ao localizar e carregar um modelo NSBMD em um arquivo NARC.
 #[derive(Debug)]
@@ -97,8 +95,7 @@ pub fn load_nsbmd_from_narc(
     narc_bytes: &[u8],
     member_index: usize,
 ) -> Result<EidosNsbmdModel, EidosNarcModelError> {
-    let archive =
-        NarcArchive::parse(narc_bytes).map_err(EidosNarcModelError::InvalidArchive)?;
+    let archive = NarcArchive::parse(narc_bytes).map_err(EidosNarcModelError::InvalidArchive)?;
     let member = archive
         .member(member_index)
         .ok_or(EidosNarcModelError::MissingMember {
@@ -110,7 +107,7 @@ pub fn load_nsbmd_from_narc(
 
 #[cfg(test)]
 mod narc_bridge_tests {
-    use super::{EidosNarcModelError, load_nsbmd_from_narc};
+    use super::{load_nsbmd_from_narc, EidosNarcModelError};
     use arkeon_cartridge::NarcError;
 
     #[test]
