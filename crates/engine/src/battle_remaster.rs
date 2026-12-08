@@ -133,10 +133,10 @@ impl BattleUiAction {
                 Some(BattleTouchPoint { x: 40, y: 168 })
             }
             Self::ChooseCommand(BattleCommand::Pokemon) => {
-                Some(BattleTouchPoint { x: 128, y: 172 })
+                Some(BattleTouchPoint { x: 216, y: 168 })
             }
             Self::ChooseCommand(BattleCommand::Run) => {
-                Some(BattleTouchPoint { x: 216, y: 168 })
+                Some(BattleTouchPoint { x: 128, y: 172 })
             }
             Self::ChooseMove(0) => Some(BattleTouchPoint { x: 64, y: 52 }),
             Self::ChooseMove(1) => Some(BattleTouchPoint { x: 192, y: 52 }),
@@ -681,11 +681,11 @@ mod tests {
         );
         assert_eq!(
             BattleUiAction::ChooseCommand(BattleCommand::Pokemon).platinum_touch_point(),
-            Some(BattleTouchPoint { x: 128, y: 172 })
+            Some(BattleTouchPoint { x: 216, y: 168 })
         );
         assert_eq!(
             BattleUiAction::ChooseCommand(BattleCommand::Run).platinum_touch_point(),
-            Some(BattleTouchPoint { x: 216, y: 168 })
+            Some(BattleTouchPoint { x: 128, y: 172 })
         );
         assert_eq!(
             BattleUiAction::ChooseMove(0).platinum_touch_point(),
