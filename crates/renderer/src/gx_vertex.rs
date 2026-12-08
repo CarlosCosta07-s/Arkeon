@@ -494,7 +494,7 @@ impl GxVertexEngine {
     fn assemble_primitive(&mut self, mode: GxPrimitiveMode) -> Result<(), GxVertexError> {
         let count = self.list_vertices.len();
         match mode {
-            GxPrimitiveMode::Triangles if count >= 3 && count % 3 == 0 => {
+            GxPrimitiveMode::Triangles if count >= 3 && count.is_multiple_of(3) => {
                 let triangle = [
                     self.list_vertices[count - 3],
                     self.list_vertices[count - 2],
@@ -502,7 +502,7 @@ impl GxVertexEngine {
                 ];
                 self.push_triangle(triangle)
             }
-            GxPrimitiveMode::Quads if count >= 4 && count % 4 == 0 => {
+            GxPrimitiveMode::Quads if count >= 4 && count.is_multiple_of(4) => {
                 let quad = [
                     self.list_vertices[count - 4],
                     self.list_vertices[count - 3],
@@ -527,7 +527,7 @@ impl GxVertexEngine {
                 };
                 self.push_triangle(triangle)
             }
-            GxPrimitiveMode::QuadStrip if count >= 4 && count % 2 == 0 => {
+            GxPrimitiveMode::QuadStrip if count >= 4 && count.is_multiple_of(2) => {
                 let quad = [
                     self.list_vertices[count - 4],
                     self.list_vertices[count - 3],
