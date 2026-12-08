@@ -253,7 +253,7 @@ impl Error for EidosNsbmdSceneError {
 pub struct EidosNsbmdNsbtxScene {
     model: EidosNsbmdModel,
     textures: Vec<(String, EidosRgbaImage)>,
-    bind_pose: Vec<G3dMatrix4>,
+    bind_pose: Vec<EidosMatrix4>,
 }
 
 impl EidosNsbmdNsbtxScene {
@@ -350,32 +350,7 @@ impl EidosNsbmdNsbtxScene {
             let node = model.node(index).ok_or_else(|| {
                 EidosNsbmdSceneError::NodePose(EidosNativeError::ModelNodeIndexOutOfRange(index))
             })?;
-            bind_pose.push(G3dMatrix4::from_rows([
-                [
-                    node.local.elements[0],
-                    node.local.elements[1],
-                    node.local.elements[2],
-                    node.local.elements[3],
-                ],
-                [
-                    node.local.elements[4],
-                    node.local.elements[5],
-                    node.local.elements[6],
-                    node.local.elements[7],
-                ],
-                [
-                    node.local.elements[8],
-                    node.local.elements[9],
-                    node.local.elements[10],
-                    node.local.elements[11],
-                ],
-                [
-                    node.local.elements[12],
-                    node.local.elements[13],
-                    node.local.elements[14],
-                    node.local.elements[15],
-                ],
-            ]));
+            bind_pose.push(node.local);
         }
 
         Ok(Self { model, textures, bind_pose })
