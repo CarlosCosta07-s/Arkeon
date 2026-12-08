@@ -176,3 +176,9 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 
 - `arkeon-platform-host::Hardware2dHostSession::render_configured` lê `ApplicationSettings.screen.presentation` (DualScreen/Remaster), orientação, intervalo e troca de tela. A validação ocorre antes de mutar o layout do host; cenas sem receita mantêm o fallback DualScreen com a disposição definida nas preferências.
 - `arkeon-engine::settings_store` já serializa `screen.presentation`, `screen.orientation`, `screen.swap`, `screen.gap` e `screen.integer_scaling` no esquema v1. O teste `round_trips_every_preference_group_and_input_binding` define Remaster e verifica o round-trip. O novo caminho host consome as mesmas preferências, sem adicionar uma opção concorrente.
+
+
+### BG0 3D no pipeline One Screen
+
+- `arkeon-renderer::hardware_2d::render_display_engine_with_3d` aceita uma saída `G3dFrameBuffer` já rasterizada em 256×192 e a inclui como `RenderedBackground` BG0 com o priority de BG0CNT. Ela passa pelo compositor normal de backgrounds, OBJ, windows, blend e brilho. `Hardware2dRenderer::render_pair_with_main_3d` e `Hardware2dHostSession::render_unified_with_main_3d` expõem a rota ao canvas One Screen.
+- Testes sintéticos cobrem BG0 3D visível e BG1 2D em prioridade superior, além da rejeição de dimensões diferentes de 256×192. A etapa não interpreta a FIFO/display list GX nem gera a cena de batalha por si; o framebuffer ainda precisa ser produzido pelo caminho GX/3D do jogo.
