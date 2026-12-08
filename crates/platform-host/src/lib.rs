@@ -14,7 +14,8 @@ pub use hardware_2d_host::{
     Hardware2dHostError, Hardware2dHostSession, Hardware2dUnifiedFrame, UnifiedSceneRequest,
 };
 pub use platinum_frame_host::{
-    PlatinumFrameHostError, PlatinumFrameHostOutput, PlatinumFrameHostSession,
+    PlatinumFrameHostError, PlatinumFrameHostOutput, PlatinumFrameHostRequest,
+    PlatinumFrameHostSession,
 };
 pub use wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError, aspect_fit_scale};
 
