@@ -334,7 +334,9 @@ mod tests {
         );
 
         set_mode(&mut engine, 3);
-        engine.apply(&command(GxOpcode::Translate, &translation)).unwrap();
+        engine
+            .apply(&command(GxOpcode::Translate, &translation))
+            .unwrap();
         assert_eq!(
             engine.texture().transform_position([0, 0, 0]).unwrap()[0],
             FX32_ONE
@@ -375,7 +377,9 @@ mod tests {
         set_mode(&mut engine, 2);
 
         let translation = [FX32_ONE as u32, 0, 0];
-        engine.apply(&command(GxOpcode::Translate, &translation)).unwrap();
+        engine
+            .apply(&command(GxOpcode::Translate, &translation))
+            .unwrap();
         assert_eq!(
             engine.position().transform_position([0, 0, 0]).unwrap()[0],
             FX32_ONE
@@ -399,7 +403,9 @@ mod tests {
     fn multiply_transposes_the_hardware_product_order_correctly() {
         let mut engine = GxMatrixEngine::new();
         let translation = [FX32_ONE as u32, 0, 0];
-        engine.apply(&command(GxOpcode::Translate, &translation)).unwrap();
+        engine
+            .apply(&command(GxOpcode::Translate, &translation))
+            .unwrap();
 
         let scale = [2 * FX32_ONE as u32, FX32_ONE as u32, FX32_ONE as u32];
         engine.apply(&command(GxOpcode::Scale, &scale)).unwrap();
@@ -473,7 +479,10 @@ mod tests {
             engine.apply(&command(opcode, parameters)).unwrap();
 
             assert_eq!(
-                engine.projection().transform_position([FX32_ONE, 0, 0]).unwrap()[0],
+                engine
+                    .projection()
+                    .transform_position([FX32_ONE, 0, 0])
+                    .unwrap()[0],
                 3 * FX32_ONE,
                 "opcode 0x{:02X}",
                 opcode as u8
@@ -487,7 +496,9 @@ mod tests {
         let scale = [2 * FX32_ONE as u32, FX32_ONE as u32, FX32_ONE as u32];
         engine.apply(&command(GxOpcode::Scale, &scale)).unwrap();
         let translation = [FX32_ONE as u32, 0, 0];
-        engine.apply(&command(GxOpcode::Translate, &translation)).unwrap();
+        engine
+            .apply(&command(GxOpcode::Translate, &translation))
+            .unwrap();
 
         assert_eq!(
             engine.projection().transform_position([FX32_ONE, 0, 0]).unwrap()[0],
@@ -512,7 +523,9 @@ mod tests {
             4 * FX32_ONE as u32,
             5 * FX32_ONE as u32,
         ];
-        engine.apply(&command(GxOpcode::LoadMatrix4x3, &values)).unwrap();
+        engine
+            .apply(&command(GxOpcode::LoadMatrix4x3, &values))
+            .unwrap();
 
         assert_eq!(engine.projection().rows()[0][3], 3 * FX32_ONE);
         assert_eq!(engine.projection().rows()[1][3], 4 * FX32_ONE);
@@ -541,7 +554,9 @@ mod tests {
             4 * FX32_ONE as u32,
             FX32_ONE as u32,
         ];
-        engine.apply(&command(GxOpcode::LoadMatrix4x4, &values)).unwrap();
+        engine
+            .apply(&command(GxOpcode::LoadMatrix4x4, &values))
+            .unwrap();
 
         assert_eq!(engine.projection().rows()[0][3], 2 * FX32_ONE);
         assert_eq!(engine.projection().rows()[1][3], 3 * FX32_ONE);
@@ -569,7 +584,9 @@ mod tests {
             0,
             4 * FX32_ONE as u32,
         ];
-        engine.apply(&command(GxOpcode::MultiplyMatrix3x3, &values)).unwrap();
+        engine
+            .apply(&command(GxOpcode::MultiplyMatrix3x3, &values))
+            .unwrap();
 
         assert_eq!(engine.projection().rows()[0][0], 2 * FX32_ONE);
         assert_eq!(engine.projection().rows()[1][1], 3 * FX32_ONE);
