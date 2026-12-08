@@ -435,7 +435,36 @@ impl Hardware2dHostSession {
         battle_page: BattleUiPage,
         output: &HostRenderHandle,
     ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
-        let frame = self.render_configured(guest, settings, scene, battle_format, battle_page)?;
+        self.render_configured_with_main_3d_and_submit(
+            guest,
+            settings,
+            scene,
+            battle_format,
+            battle_page,
+            None,
+            output,
+        )
+    }
+
+    /// Aplica as preferências, compõe BG0 3D quando fornecido e submete ao WGPU.
+    pub fn render_configured_with_main_3d_and_submit(
+        &mut self,
+        guest: &GuestMemorySession,
+        settings: &ApplicationSettings,
+        scene: PlatinumScene,
+        battle_format: arkeon_engine::battle_remaster::BattleFormat,
+        battle_page: BattleUiPage,
+        main_bg0_3d: Option<&G3dFrameBuffer>,
+        output: &HostRenderHandle,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        let frame = self.render_configured_with_main_3d(
+            guest,
+            settings,
+            scene,
+            battle_format,
+            battle_page,
+            main_bg0_3d,
+        )?;
         output.submit_frame(&frame.presented)?;
         Ok(frame)
     }
@@ -450,7 +479,36 @@ impl Hardware2dHostSession {
         battle_page: BattleUiPage,
         output: &HostRenderHandle,
     ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
-        let frame = self.render_unified(guest, mode, scene, battle_format, battle_page)?;
+        self.render_unified_with_main_3d_and_submit(
+            guest,
+            mode,
+            scene,
+            battle_format,
+            battle_page,
+            None,
+            output,
+        )
+    }
+
+    /// Compõe uma cena com BG0 3D opcional e submete o canvas ao WGPU.
+    pub fn render_unified_with_main_3d_and_submit(
+        &mut self,
+        guest: &GuestMemorySession,
+        mode: UnifiedPresentationMode,
+        scene: PlatinumScene,
+        battle_format: arkeon_engine::battle_remaster::BattleFormat,
+        battle_page: BattleUiPage,
+        main_bg0_3d: Option<&G3dFrameBuffer>,
+        output: &HostRenderHandle,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        let frame = self.render_unified_with_main_3d(
+            guest,
+            mode,
+            scene,
+            battle_format,
+            battle_page,
+            main_bg0_3d,
+        )?;
         output.submit_frame(&frame.presented)?;
         Ok(frame)
     }
