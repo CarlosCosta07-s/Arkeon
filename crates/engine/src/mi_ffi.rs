@@ -206,7 +206,7 @@ mod tests {
 
         assert_eq!(
             outer.read_u16_le(GuestMemoryDomain::Arm9, control_address),
-            Ok(0xFFFF & !DMA_STOP_CLEAR_MASK_HIGH)
+            Ok(!DMA_STOP_CLEAR_MASK_HIGH)
         );
         assert_eq!(
             inner.read_u16_le(GuestMemoryDomain::Arm9, control_address),
