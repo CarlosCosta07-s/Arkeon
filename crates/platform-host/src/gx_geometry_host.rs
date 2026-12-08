@@ -262,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_test_command_is_reported_without_stalling_pipe() {
+    fn box_test_executes_and_publishes_its_result_without_stalling_pipe() {
         let mut guest = GuestMemorySession::new(32, 16);
         let box_test_port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x60 * 4);
         for parameter in [0x10, 0x20, 0x30] {
@@ -273,10 +273,16 @@ mod tests {
 
         let mut host = GxGeometryHostSession::new().unwrap();
         let report = host.drain_guest_fifo(&mut guest, 3).unwrap();
+
         assert_eq!(report.entries_consumed, 3);
-        assert_eq!(report.commands_executed, 0);
-        assert_eq!(report.unsupported_commands, 1);
-        assert_eq!(report.last_unsupported_opcode, Some(0x70));
+        assert_eq!(report.commands_executed, 1);
+        assert_eq!(report.unsupported_commands, 0);
+        assert_eq!(report.last_unsupported_opcode, None);
+        assert!(host.vertex_engine().box_test_result());
+        let gxstat = guest
+            .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(GX_STATUS_ADDRESS))
+            .unwrap();
+        assert_ne!(gxstat & (1 << 1), 0);
     }
 
     #[test]
