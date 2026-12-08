@@ -26,7 +26,7 @@ use arkeon_engine::unified_view::{
 use arkeon_renderer::hardware_2d::{
     Hardware2dError, Hardware2dFrame, Hardware2dMemory, Hardware2dPairFrame, Hardware2dRenderer,
 };
-use arkeon_renderer::present::{PresentationLayout, PresentedFrame};
+use arkeon_renderer::present::{PresentationLayout, PresentedFrame, ScreenArrangement};
 use arkeon_renderer::unified_present::{
     LayerBlit, LayerComposeError, LayerRect, LayerSourceFrame, compose_layered_frame,
 };
