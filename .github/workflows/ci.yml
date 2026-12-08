@@ -56,6 +56,57 @@ jobs:
           cargo run --locked -p arkeon-icon-generator -- assets/branding/arkeon.svg
           git diff --exit-code -- assets/branding/arkeon.svg
 
+  sdl3-opengl:
+    name: Compile SDL3 OpenGL host
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Arkeon with SHA-256 Git objects
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git checkout --detach refs/remotes/origin/main
+
+      - name: Fetch pinned pret source files
+        run: bash scripts/sync_pokeplatinum.sh
+
+      - name: Check out SDL3 3.2.0
+        uses: actions/checkout@v4
+        with:
+          repository: libsdl-org/SDL
+          ref: release-3.2.0
+          path: build-support/SDL3
+          persist-credentials: false
+
+      - name: Install SDL3 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes cmake ninja-build pkg-config libgl-dev
+
+      - name: Build minimal SDL3 with OpenGL support
+        shell: bash
+        run: |
+          cmake -S build-support/SDL3 -B build-support/SDL3-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${RUNNER_TEMP}/sdl3" \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF \
+            -DSDL_INSTALL=ON -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF \
+            -DSDL_EXAMPLES=OFF \
+            -DSDL_AUDIO=ON -DSDL_VIDEO=ON -DSDL_RENDER=ON -DSDL_JOYSTICK=ON \
+            -DSDL_HIDAPI=OFF -DSDL_LIBUDEV=OFF -DSDL_DBUS=OFF \
+            -DSDL_OPENGL=ON -DSDL_OPENGLES=OFF -DSDL_VULKAN=OFF \
+            -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_KMSDRM=OFF \
+            -DSDL_ALSA=OFF -DSDL_PULSEAUDIO=OFF -DSDL_PIPEWIRE=OFF -DSDL_JACK=OFF \
+            -DSDL_DUMMYAUDIO=ON -DSDL_DUMMYVIDEO=ON -DSDL_OFFSCREEN=ON
+          cmake --build build-support/SDL3-build --parallel 2
+          cmake --install build-support/SDL3-build
+          echo "SDL3_ROOT=${RUNNER_TEMP}/sdl3" >> "${GITHUB_ENV}"
+
+      - name: Compile Arkeon SDL3 OpenGL host
+        run: cargo check --locked -p arkeon-platform-host --features sdl3-gl-host
+
   android-abi:
     name: Runtime and C/Rust ABI (Android arm64)
     needs: checks
