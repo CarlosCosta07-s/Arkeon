@@ -88,6 +88,9 @@ impl std::error::Error for EidosNativeError {}
 
 #[allow(unsafe_code)]
 mod ffi {
+    use std::ffi::c_void;
+    use std::ptr::NonNull;
+
     unsafe extern "C" {
         fn arkeon_eidos_matrix_identity(output: *mut i32);
         fn arkeon_eidos_texture_byte_size(format: u32, width: u32, height: u32) -> u32;

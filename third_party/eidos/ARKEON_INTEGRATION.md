@@ -28,7 +28,7 @@ O código nativo Eidos está isolado em `crates/eidos-native`. O adaptador `crat
 | Área | Origem | Estado |
 |---|---|---|
 | 2D BG/OBJ/composição | `engine/g2d/` | vendorizado; fontes portáveis incluídas no alvo C99; `hwcompose.c`, `par.c` e `prof.c` isolados por dependerem de avatar Eidos, atributos WebAssembly e threading/profiling próprios |
-| 3D GX/matrizes/texturas/NSBMD/rasterizador | `engine/g3d/` | vendorizado; incluído no alvo C99 |
+| 3D GX/matrizes/texturas/NSBMD/rasterizador | `engine/g3d/` | fontes portáveis incluídas no alvo C99; `hw3d.c` isolado por depender do host/captura/avatar Eidos |
 | Áudio SDAT/SSEQ/SBNK/SWAR/SWAV/mixer | `engine/audio/` | vendorizado; incluído no alvo C99; sessão SSEQ PCM16 exposta ao host |
 | Frame/VBlank/profiling | `engine/frame/` | vendorizado; incluído no alvo C99 |
 | SDL3 host e input | `engine/platform/` | fontes preservadas; adaptador ativo pendente |

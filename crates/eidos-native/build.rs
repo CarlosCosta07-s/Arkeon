@@ -11,7 +11,6 @@ const EIDOS_CORE_SOURCES: &[&str] = &[
     "engine/g2d/rig.c",
     "engine/g2d/window.c",
     "engine/g3d/gx.c",
-    "engine/g3d/hw3d.c",
     "engine/g3d/light.c",
     "engine/g3d/mtx.c",
     "engine/g3d/nsbmd.c",
