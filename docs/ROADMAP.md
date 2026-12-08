@@ -474,7 +474,8 @@ A validação cobre o prefixo host na sessão temporária de `--prepare-os-init`
 - [ ] Detectar Field/Battle e página de menu a partir do estado/process stack real de Platinum.
 - [ ] Validar a leitura desses pontos pelo BattleSystem_MenuInput/BattleSubscreen numa sessão real, inclusive o toque de confirmação.
 - [ ] Substituir os painéis/slots genéricos por nomes, HP, golpes, alvos e mensagens vindos do BattleSystem.
-- [ ] Integrar a saída BG0 3D e o renderer de batalha 3D ao canvas One Screen; o renderer 2D atual ainda omite BG0 3D.
+- [x] Aceitar framebuffer BG0 3D pré-rasterizado (256×192) e compô-lo no main engine com prioridades reais de BG1–BG3/OBJ.
+- [ ] Conectar FIFO/display list GX de Platinum ao rasterizador e produzir automaticamente o framebuffer BG0 3D da batalha.
 - [ ] Capturar posição mundial do jogador antes da transição para a batalha e calibrar câmeras em mapas reais.
 - [ ] Criar receitas restantes para Pokétch, Bolsa, equipe, Pokédex, diálogos, transições e overlays.
 - [ ] Validar capturas visuais e touch em batalhas Single e Double no runtime real.
