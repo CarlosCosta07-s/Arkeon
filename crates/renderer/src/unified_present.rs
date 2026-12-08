@@ -129,7 +129,10 @@ impl std::fmt::Display for LayerComposeError {
                 "camada referencia fonte {source_index}; existem {source_count} fontes"
             ),
             Self::SourceRectOutOfBounds { layer_index } => {
-                write!(formatter, "recorte de origem inválido na camada {layer_index}")
+                write!(
+                    formatter,
+                    "recorte de origem inválido na camada {layer_index}"
+                )
             }
             Self::DestinationRectOutOfBounds { layer_index } => {
                 write!(formatter, "destino inválido na camada {layer_index}")
@@ -251,8 +254,7 @@ fn source_over(source: [u8; 4], destination: [u8; 4], opacity: u8) -> [u8; 4] {
     let destination_alpha = u32::from(destination[3]);
     let inverse_source_alpha = 255 - source_alpha;
 
-    let output_alpha = source_alpha
-        + (destination_alpha * inverse_source_alpha + 127) / 255;
+    let output_alpha = source_alpha + (destination_alpha * inverse_source_alpha + 127) / 255;
     if output_alpha == 0 {
         return [0, 0, 0, 0];
     }
@@ -260,13 +262,11 @@ fn source_over(source: [u8; 4], destination: [u8; 4], opacity: u8) -> [u8; 4] {
     let mut output = [0_u8; 4];
     for channel in 0..3 {
         let source_premultiplied = u32::from(source[channel]) * source_alpha;
-        let destination_premultiplied = (u32::from(destination[channel])
-            * destination_alpha
-            * inverse_source_alpha
-            + 127)
-            / 255;
-        let value = (source_premultiplied + destination_premultiplied + output_alpha / 2)
-            / output_alpha;
+        let destination_premultiplied =
+            (u32::from(destination[channel]) * destination_alpha * inverse_source_alpha + 127)
+                / 255;
+        let value =
+            (source_premultiplied + destination_premultiplied + output_alpha / 2) / output_alpha;
         output[channel] = value.min(255) as u8;
     }
     output[3] = output_alpha.min(255) as u8;
@@ -275,9 +275,7 @@ fn source_over(source: [u8; 4], destination: [u8; 4], opacity: u8) -> [u8; 4] {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        LayerBlit, LayerComposeError, LayerRect, LayerSourceFrame, compose_layered_frame,
-    };
+    use super::{LayerBlit, LayerComposeError, LayerRect, LayerSourceFrame, compose_layered_frame};
 
     #[test]
     fn overlays_a_transparent_hud_over_a_logical_main_engine_frame() {
