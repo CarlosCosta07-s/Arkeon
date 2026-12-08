@@ -80,6 +80,8 @@ pub enum BattleWidgetKind {
     BagModal,
     /// Área modal da equipe.
     PartyModal,
+    /// Botão explícito de retorno de uma página modal.
+    ModalBackButton,
     /// Escolha de confirmação.
     PromptChoice { accepted: bool },
 }
@@ -218,6 +220,11 @@ impl BattleRemasterLayout {
                 widgets.push(widget(
                     BattleWidgetKind::BagModal,
                     Rect::new(40, 36, 560, 288),
+                    None,
+                ));
+                widgets.push(widget(
+                    BattleWidgetKind::ModalBackButton,
+                    Rect::new(552, 42, 32, 32),
                     Some(BattleUiAction::Cancel),
                 ));
             }
@@ -225,6 +232,11 @@ impl BattleRemasterLayout {
                 widgets.push(widget(
                     BattleWidgetKind::PartyModal,
                     Rect::new(40, 36, 560, 288),
+                    None,
+                ));
+                widgets.push(widget(
+                    BattleWidgetKind::ModalBackButton,
+                    Rect::new(552, 42, 32, 32),
                     Some(BattleUiAction::Cancel),
                 ));
             }
@@ -366,7 +378,11 @@ impl BattleRemasterLayout {
             match placement.kind {
                 BattleWidgetKind::OpponentStatus { slot }
                 | BattleWidgetKind::PlayerStatus { slot } => {
-                    if usize::from(slot) >= usize::from(self.format == BattleFormat::Double) + 1 {
+                    let status_slots = match self.format {
+                        BattleFormat::Single => 1,
+                        BattleFormat::Double => 2,
+                    };
+                    if usize::from(slot) >= status_slots {
                         return Err(BattleLayoutError::InvalidSlot(usize::from(slot)));
                     }
                 }
@@ -615,6 +631,15 @@ mod tests {
             ))
             .count();
         assert_eq!(statuses, 4);
+    }
+
+    #[test]
+    fn modal_pages_expose_a_distinct_back_hit_region() {
+        for page in [BattleUiPage::Bag, BattleUiPage::Party] {
+            let layout = BattleRemasterLayout::new(BattleFormat::Single, page).unwrap();
+            assert_eq!(layout.hit_test(560, 50), Some(BattleUiAction::Cancel));
+            assert_eq!(layout.hit_test(300, 160), None);
+        }
     }
 
     #[test]
