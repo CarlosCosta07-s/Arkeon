@@ -1099,7 +1099,7 @@ Os dois modos divididos espelham a metade de 16 KiB na janela de 32 KiB de cada 
 
 Esta etapa implementa a janela de Shared WRAM e sua mudança de proprietário, não todas as regiões de WRAM privada do ARM7, os buffers reservados do firmware, nem todo o mapa de memória DS. O backing de DMA continua sendo apenas o estado necessário para parar DMA0 no bootstrap; transferências DMA, arbitração e IRQ de conclusão ainda precisam de implementação.
 
-Os testes da camada cobrem os quatro modos, divisão/inversão das metades, espelhamento e ponteiros contíguos; a integração de `MI_Init` cobre a transferência real de visibilidade entre ARM9 e ARM7. A CI do commit que contém a integração e estes testes ainda precisa terminar antes de marcar a etapa como validada.
+Os testes da camada cobrem os quatro modos, divisão/inversão das metades, espelhamento e ponteiros contíguos; a integração de `MI_Init` cobre a transferência real de visibilidade entre ARM9 e ARM7. A CI do commit de código 7f746ecc70ac passou em Linux, Windows, SDL3/OpenGL e Android ARM64 no run 48145208671.
 ## 18.26 Prefixo host OS_InitThread e identidades launcher/idle (08/12/2026)
 
 ### Referência e contrato
@@ -1124,4 +1124,4 @@ A referência Eidos foi reconsultada no HEAD `279f67100a5cc5f2bccd255cd6f02e6a8a
 
 Este é somente o prefixo host de inicialização e disponibilidade. Ainda não existe `OSThreadInfo` C com layout/armazenamento medidos, publicação de `OSSystemWork.threadinfo_mainp`, estruturas C `OSThread`/`OSThreadQueue`, nem APIs C `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread` ou `OS_Sleep`. O scheduler Rust tem fila, prioridade e run-token, mas o worker GDS não deve ser ativado até implementar o vínculo entre `OSThread*` e `OsThreadId`, a thread host executável e `OS_Sleep` temporizado que libera o run-token e acorda a thread pelo serviço de tick/alarme.
 
-O idle host pump também não está ligado a um produtor real de VBlank/IRQ. O `OS_InitThread` deste estágio não significa `OS_Init` completo, não executa `NitroMain` e não comprova uma primeira tela ou gameplay. A validação automatizada da revisão com a etapa de threads ainda está em andamento no GitHub Actions.
+O idle host pump também não está ligado a um produtor real de VBlank/IRQ. O `OS_InitThread` deste estágio não significa `OS_Init` completo, não executa `NitroMain` e não comprova uma primeira tela ou gameplay. A validação do commit de código `7f746ecc70ac` passou nos quatro jobs: Linux (formatação, testes, SaveTable, ABI C/Rust, Clippy e ícone), Windows (os mesmos checks), compilação SDL3/OpenGL e compilação cruzada do runtime/ABI Android ARM64. Execução: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48145208671. Isso valida o prefixo e os testes automatizados, não o boot de Platinum.
