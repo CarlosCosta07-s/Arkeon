@@ -107,6 +107,102 @@ impl GxPolygonState {
     pub const fn textured(self) -> bool {
         self.texture_format() != 0
     }
+
+    /// Largura da textura em texels, conforme o expoente de TEXIMAGE_PARAM.
+    #[must_use]
+    pub const fn texture_width(self) -> u16 {
+        8 << ((self.texture_image_parameters >> 20) & 0x07)
+    }
+
+    /// Altura da textura em texels, conforme o expoente de TEXIMAGE_PARAM.
+    #[must_use]
+    pub const fn texture_height(self) -> u16 {
+        8 << ((self.texture_image_parameters >> 23) & 0x07)
+    }
+
+    /// Endereço de início no slot Texture, em bytes.
+    #[must_use]
+    pub const fn texture_address(self) -> usize {
+        ((self.texture_image_parameters & 0xFFFF) << 3) as usize
+    }
+
+    /// Indica se a entrada de paleta zero deve ser transparente.
+    #[must_use]
+    pub const fn color_zero_transparent(self) -> bool {
+        self.texture_image_parameters & (1 << 29) != 0
+    }
+
+    /// Indica se coordenadas S devem repetir.
+    #[must_use]
+    pub const fn repeat_s(self) -> bool {
+        self.texture_image_parameters & (1 << 16) != 0
+    }
+
+    /// Indica se coordenadas T devem repetir.
+    #[must_use]
+    pub const fn repeat_t(self) -> bool {
+        self.texture_image_parameters & (1 << 17) != 0
+    }
+
+    /// Indica se o eixo S alterna espelhamento a cada período.
+    #[must_use]
+    pub const fn flip_s(self) -> bool {
+        self.texture_image_parameters & (1 << 18) != 0
+    }
+
+    /// Indica se o eixo T alterna espelhamento a cada período.
+    #[must_use]
+    pub const fn flip_t(self) -> bool {
+        self.texture_image_parameters & (1 << 19) != 0
+    }
+
+    /// Modo de transformação de coordenadas de textura (bits 30–31).
+    #[must_use]
+    pub const fn texture_coordinate_transform_mode(self) -> u8 {
+        ((self.texture_image_parameters >> 30) & 0x03) as u8
+    }
+
+    /// Indica se o polígono aceita faces de frente (POLYGON_ATTR bit 7).
+    #[must_use]
+    pub const fn draws_front_faces(self) -> bool {
+        self.attributes & (1 << 7) != 0
+    }
+
+    /// Indica se o polígono aceita faces de trás (POLYGON_ATTR bit 6).
+    #[must_use]
+    pub const fn draws_back_faces(self) -> bool {
+        self.attributes & (1 << 6) != 0
+    }
+
+    /// Identificador de polígono (bits 24–29).
+    #[must_use]
+    pub const fn polygon_id(self) -> u8 {
+        ((self.attributes >> 24) & 0x3F) as u8
+    }
+
+    /// Máscara de luz ativada (bits 0–3).
+    #[must_use]
+    pub const fn light_mask(self) -> u8 {
+        (self.attributes & 0x0F) as u8
+    }
+
+    /// Ativa a escrita de profundidade para polígonos transparentes.
+    #[must_use]
+    pub const fn update_depth_for_translucent(self) -> bool {
+        self.attributes & (1 << 11) != 0
+    }
+
+    /// Aceita fragmentos com profundidade igual à armazenada.
+    #[must_use]
+    pub const fn depth_equal_test(self) -> bool {
+        self.attributes & (1 << 14) != 0
+    }
+
+    /// Indica participação do polígono no efeito de fog.
+    #[must_use]
+    pub const fn fog_enabled(self) -> bool {
+        self.attributes & (1 << 15) != 0
+    }
 }
 
 /// Triângulo construído a partir de uma lista GX.
@@ -906,6 +1002,17 @@ mod tests {
         assert_eq!(first.state.culling_mode(), 1);
         assert_eq!(first.state.texture_format(), 4);
         assert!(first.state.textured());
+        assert_eq!(first.state.texture_width(), 8);
+        assert_eq!(first.state.texture_height(), 8);
+        assert!(first.state.repeat_s());
+        assert!(!first.state.repeat_t());
+        assert!(first.state.color_zero_transparent());
+        assert!(first.state.draws_back_faces());
+        assert!(!first.state.draws_front_faces());
+        assert_eq!(first.state.polygon_id(), 0);
+        assert!(first.state.update_depth_for_translucent());
+        assert!(!first.state.depth_equal_test());
+        assert!(!first.state.fog_enabled());
 
         begin(&mut engine, 0);
         engine.apply(&vertex16(0, 0, 0)).unwrap();
