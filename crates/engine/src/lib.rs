@@ -79,7 +79,8 @@ pub use platinum_irq_stack::{
     platinum_irq_stack_status, set_platinum_irq_stack_warning_offset,
 };
 pub use platinum_os_init::{
-    PlatinumOsInitFoundationError, PlatinumOsInitFoundationReport,
+    PlatinumMiInitError, PlatinumMiInitReport, PlatinumOsInitFoundationError,
+    PlatinumOsInitFoundationReport, initialize_platinum_mi_after_exception,
     initialize_platinum_os_init_foundation,
 };
 use std::error::Error;
