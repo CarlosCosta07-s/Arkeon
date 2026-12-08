@@ -926,6 +926,32 @@ mod tests {
     }
 
     #[test]
+    fn imports_rgba8_bytes_and_resets_depth() {
+        let rgba = [
+            255_u8, 0, 0, 255,
+            0, 255, 0, 128,
+        ];
+        let mut target = G3dFrameBuffer::new(2, 1).unwrap();
+        target.depth.fill(12);
+        target.replace_rgba8_bytes(&rgba).unwrap();
+
+        assert_eq!(target.color(), &[[255, 0, 0, 255], [0, 255, 0, 128]]);
+        assert_eq!(target.depth(), &[u32::MAX, u32::MAX]);
+    }
+
+    #[test]
+    fn rejects_rgba8_buffers_with_wrong_length() {
+        let error = G3dFrameBuffer::from_rgba8_bytes(1, 1, &[255, 0, 0]).unwrap_err();
+        assert_eq!(
+            error,
+            G3dError::InvalidRgbaLength {
+                expected: 4,
+                actual: 3,
+            }
+        );
+    }
+
+    #[test]
     fn triangle_writes_color_and_depth() {
         let mut target = G3dFrameBuffer::new(4, 4).unwrap();
         let a = G3dScreenVertex::at_pixel(0, 0, 100, RED);
