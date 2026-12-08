@@ -130,6 +130,160 @@ pub fn load_eidos_nsbca_archive_from_vfs(
     EidosNsbcaArchive::parse(&member).map_err(EidosNsbcaVfsError::Decoder)
 }
 
+/// Caminho NitroFS do catálogo de animações de MapProp do Platinum.
+pub const MAP_PROP_ANIMATION_LIST_NARC_PATH: &str = "arc/bm_anime_list.narc";
+/// Caminho NitroFS do NARC que contém os recursos NSBCA de MapProp.
+pub const MAP_PROP_ANIMATION_NARC_PATH: &str = "arc/bm_anime.narc";
+/// Cada entrada do catálogo referencia até quatro animações.
+pub const MAP_PROP_ANIMATION_SLOTS: usize = 4;
+
+/// Entrada MapPropAnimeListFile de Platinum, decodificada em little-endian.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EidosMapPropAnimationListEntry {
+    /// Campo upstream hasAnimations. Em alguns dados distribuídos seu valor
+    /// é 0xFF mesmo quando os slots contêm o sentinel; por isso não controla
+    /// sozinho a disponibilidade das animações.
+    pub has_animations: u8,
+    /// Bit 0 adia o carregamento; bit 1 adia a associação ao RenderObj.
+    pub flags: u8,
+    /// Indica que o recurso representa uma animação de rampa de bicicleta.
+    pub is_bicycle_slope: bool,
+    /// Campo reservado do formato.
+    pub reserved: u8,
+    /// IDs dos membros em arc/bm_anime.narc; -1 significa slot inexistente.
+    pub animation_archive_ids: [Option<u32>; MAP_PROP_ANIMATION_SLOTS],
+}
+
+/// Seleção de um slot de animação para um modelo MapProp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EidosMapPropAnimationSpec {
+    /// Índice do modelo na lista bm_anime_list.narc.
+    pub map_prop_model_id: u32,
+    /// Slot selecionado, entre zero e três.
+    pub animation_index: u8,
+    /// ID do membro NSBCA em arc/bm_anime.narc.
+    pub animation_archive_id: u32,
+    /// A carga do NSBCA deve ser adiada.
+    pub deferred_loading: bool,
+    /// A associação ao objeto de renderização deve ser adiada.
+    pub deferred_render_object_binding: bool,
+    /// O slot pertence ao sistema de rampas de bicicleta.
+    pub is_bicycle_slope: bool,
+}
+
+/// Erros ao ler o catálogo de animações MapProp do VFS.
+#[derive(Debug)]
+pub enum EidosMapPropAnimationVfsError {
+    /// O NARC do catálogo ou o membro solicitado não pôde ser lido.
+    Resource(EidosModelVfsError),
+    /// A entrada não tem o tamanho binário esperado (20 bytes).
+    InvalidEntryLength {
+        /// Tamanho real do membro.
+        actual: usize,
+    },
+    /// O índice de slot solicitado não está entre zero e três.
+    InvalidAnimationIndex {
+        /// Índice de slot recebido.
+        index: usize,
+    },
+}
+
+impl Display for EidosMapPropAnimationVfsError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Resource(error) => write!(formatter, "catálogo MapProp no VFS: {error}"),
+            Self::InvalidEntryLength { actual } => {
+                write!(formatter, "entrada MapProp tem {actual} bytes; esperados 20")
+            }
+            Self::InvalidAnimationIndex { index } => {
+                write!(formatter, "slot MapProp {index} fora do intervalo 0..4")
+            }
+        }
+    }
+}
+
+impl Error for EidosMapPropAnimationVfsError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Resource(error) => Some(error),
+            Self::InvalidEntryLength { .. } | Self::InvalidAnimationIndex { .. } => None,
+        }
+    }
+}
+
+/// Decodifica os 20 bytes de MapPropAnimeListFile.
+pub fn parse_map_prop_animation_list_entry(
+    bytes: &[u8],
+) -> Result<EidosMapPropAnimationListEntry, EidosMapPropAnimationVfsError> {
+    if bytes.len() != 20 {
+        return Err(EidosMapPropAnimationVfsError::InvalidEntryLength {
+            actual: bytes.len(),
+        });
+    }
+    let mut animation_archive_ids = [None; MAP_PROP_ANIMATION_SLOTS];
+    for (index, slot) in animation_archive_ids.iter_mut().enumerate() {
+        let offset = 4 + index * 4;
+        let member_id = i32::from_le_bytes([
+            bytes[offset],
+            bytes[offset + 1],
+            bytes[offset + 2],
+            bytes[offset + 3],
+        ]);
+        if member_id >= 0 {
+            *slot = Some(member_id as u32);
+        }
+    }
+    Ok(EidosMapPropAnimationListEntry {
+        has_animations: bytes[0],
+        flags: bytes[1],
+        is_bicycle_slope: bytes[2] != 0,
+        reserved: bytes[3],
+        animation_archive_ids,
+    })
+}
+
+/// Resolve a animação de um MapPropModelID pelo catálogo original de Platinum.
+///
+/// A entrada do catálogo vem de arc/bm_anime_list.narc; o ID de membro
+/// resultante aponta para arc/bm_anime.narc. Ambos respeitam overrides de
+/// membros do DataVfs/mods. O sentinel -1 indica que o slot não existe; o
+/// campo upstream hasAnimations não é usado como autoridade, pois o código
+/// de Platinum documenta que alguns NARCs o geram como 0xFF.
+///
+/// # Errors
+///
+/// Retorna erro quando o catálogo não existe, a entrada não tem 20 bytes ou
+/// o índice do slot está fora de 0..4.
+pub fn resolve_map_prop_animation_from_vfs(
+    vfs: &DataVfs,
+    map_prop_model_id: u32,
+    animation_index: usize,
+) -> Result<Option<EidosMapPropAnimationSpec>, EidosMapPropAnimationVfsError> {
+    if animation_index >= MAP_PROP_ANIMATION_SLOTS {
+        return Err(EidosMapPropAnimationVfsError::InvalidAnimationIndex {
+            index: animation_index,
+        });
+    }
+    let entry_bytes = read_narc_member_from_vfs(
+        vfs,
+        MAP_PROP_ANIMATION_LIST_NARC_PATH,
+        map_prop_model_id as usize,
+    )
+    .map_err(EidosMapPropAnimationVfsError::Resource)?;
+    let entry = parse_map_prop_animation_list_entry(&entry_bytes)?;
+    let Some(animation_archive_id) = entry.animation_archive_ids[animation_index] else {
+        return Ok(None);
+    };
+    Ok(Some(EidosMapPropAnimationSpec {
+        map_prop_model_id,
+        animation_index: animation_index as u8,
+        animation_archive_id,
+        deferred_loading: entry.flags & 1 != 0,
+        deferred_render_object_binding: entry.flags & 2 != 0,
+        is_bicycle_slope: entry.is_bicycle_slope,
+    }))
+}
+
 /// Recursos NARC usados para criar um player de modelo/animação pelo VFS.
 pub struct EidosNsbmdPlayerResources<'a> {
     /// Caminho NitroFS do NARC do modelo.
