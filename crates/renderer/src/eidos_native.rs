@@ -347,9 +347,9 @@ impl EidosNsbmdNsbtxScene {
             .try_reserve_exact(node_count as usize)
             .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
         for index in 0..node_count {
-            let node = model.node(index).ok_or_else(|| {
-                EidosNsbmdSceneError::NodePose(EidosNativeError::ModelNodeIndexOutOfRange(index))
-            })?;
+            let node = model.node(index).ok_or(
+                EidosNsbmdSceneError::NodePose(EidosNativeError::ModelNodeIndexOutOfRange(index)),
+            )?;
             bind_pose.push(node.local);
         }
 
