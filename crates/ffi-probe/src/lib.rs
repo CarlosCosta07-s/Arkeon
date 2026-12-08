@@ -7,8 +7,6 @@
 mod ds_address_abi_probe;
 #[cfg(test)]
 mod mi_init_abi_probe;
-#[cfg(test)]
-mod vram_exclusive_abi_probe;
 pub mod os_arena_abi_probe;
 pub mod os_lock_abi_probe;
 pub mod os_system_work_abi_probe;
@@ -18,6 +16,8 @@ pub mod platinum_irq_stack_abi_probe;
 pub mod pxi_abi_probe;
 pub mod sys_task_abi_probe;
 pub mod timer3_abi_probe;
+#[cfg(test)]
+mod vram_exclusive_abi_probe;
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
