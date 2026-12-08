@@ -14,42 +14,79 @@ use std::fmt::{self, Display, Formatter};
 pub enum GxOpcode {
     /// NOP ou opcode não implementado/indefinido pelo hardware.
     NoOp = 0x00,
+    /// Seleciona qual matriz GX recebe as próximas operações matriciais.
     MatrixMode = 0x10,
+    /// Empilha a matriz ativa, conforme as regras de pilha do modo atual.
     PushMatrix = 0x11,
+    /// Restaura a matriz previamente empilhada.
     PopMatrix = 0x12,
+    /// Armazena a matriz ativa no slot indicado pelo parâmetro.
     StoreMatrix = 0x13,
+    /// Restaura a matriz salva no slot indicado pelo parâmetro.
     RestoreMatrix = 0x14,
+    /// Substitui a matriz ativa pela identidade.
     Identity = 0x15,
+    /// Carrega uma matriz completa de dezesseis valores fx32.
     LoadMatrix4x4 = 0x16,
+    /// Carrega uma matriz afim com doze valores fx32.
     LoadMatrix4x3 = 0x17,
+    /// Multiplica a matriz ativa por uma matriz 4×4 fornecida.
     MultiplyMatrix4x4 = 0x18,
+    /// Multiplica a matriz ativa por uma matriz 4×3 fornecida.
     MultiplyMatrix4x3 = 0x19,
+    /// Multiplica a parte direcional 3×3 da matriz ativa.
     MultiplyMatrix3x3 = 0x1A,
+    /// Aplica fatores fx32 de escala nos eixos X, Y e Z.
     Scale = 0x1B,
+    /// Aplica deslocamento fx32 nos eixos X, Y e Z.
     Translate = 0x1C,
+    /// Define a cor RGB555 usada pelos vértices seguintes.
     Color = 0x20,
+    /// Define o vetor normal assinado em três componentes de dez bits.
     Normal = 0x21,
+    /// Define as coordenadas de textura S e T em formato signed 12.4.
     TexCoord = 0x22,
+    /// Define a posição XYZ com componentes signed 4.12 em duas palavras.
     Vertex16 = 0x23,
+    /// Define a posição XYZ com três componentes signed 10-bit.
     Vertex10 = 0x24,
+    /// Atualiza as componentes X e Y da posição corrente.
     VertexXY = 0x25,
+    /// Atualiza as componentes X e Z da posição corrente.
     VertexXZ = 0x26,
+    /// Atualiza as componentes Y e Z da posição corrente.
     VertexYZ = 0x27,
+    /// Adiciona pequenos deltas signed 1.9 à posição corrente.
     VertexRelative = 0x28,
+    /// Define atributos de polígono, incluindo modo de luz e culling.
     PolygonAttributes = 0x29,
+    /// Define os parâmetros da imagem de textura ativa.
     TextureImageParameters = 0x2A,
+    /// Define a base da paleta de textura.
     TexturePaletteBase = 0x2B,
+    /// Define os componentes diffuse e ambient do material.
     MaterialDiffuseAmbient = 0x30,
+    /// Define os componentes specular e emission do material.
     MaterialSpecularEmission = 0x31,
+    /// Define a direção da fonte de luz selecionada.
     LightVector = 0x32,
+    /// Define a cor RGB da fonte de luz selecionada.
     LightColor = 0x33,
+    /// Carrega a tabela de shininess usada pelo material.
     Shininess = 0x34,
+    /// Inicia uma lista e seleciona o tipo de primitiva.
     BeginVertices = 0x40,
+    /// Encerra a lista corrente de vértices.
     EndVertices = 0x41,
+    /// Solicita a troca dos buffers de geometria e imagem.
     SwapBuffers = 0x50,
+    /// Define o retângulo de viewport usado na conversão para tela.
     Viewport = 0x60,
+    /// Executa o teste de caixa delimitadora da Geometry Engine.
     BoxTest = 0x70,
+    /// Executa o teste de transformação de uma posição.
     PositionTest = 0x71,
+    /// Executa o teste de transformação de um vetor.
     VectorTest = 0x72,
 }
 
