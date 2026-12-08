@@ -12,7 +12,6 @@ use std::ffi::{c_char, c_void};
 use std::fmt::{self, Display, Formatter};
 use std::ptr::NonNull;
 
-
 /// Metadados de uma shape extraída de um modelo NSBMD.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EidosModelShape {
@@ -128,15 +127,26 @@ impl EidosNsbmdModel {
             .and_then(|pixels| pixels.checked_mul(4))
             .ok_or(EidosNativeError::InvalidRasterDimensions)?;
         let mut pixels = Vec::new();
-        pixels.try_reserve_exact(byte_count)
+        pixels
+            .try_reserve_exact(byte_count)
             .map_err(|_| EidosNativeError::RasterAllocationFailed)?;
         pixels.resize(byte_count, 0);
         if ffi::model_render(
-            self.handle, width, height, &view.elements, &projection.elements, &mut pixels
-        ) != 0 {
+            self.handle,
+            width,
+            height,
+            &view.elements,
+            &projection.elements,
+            &mut pixels,
+        ) != 0
+        {
             return Err(EidosNativeError::ModelRenderFailed);
         }
-        Ok(EidosRgbaImage { width, height, pixels })
+        Ok(EidosRgbaImage {
+            width,
+            height,
+            pixels,
+        })
     }
 }
 
