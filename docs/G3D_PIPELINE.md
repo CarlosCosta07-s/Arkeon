@@ -43,24 +43,20 @@ de triângulos totalmente dentro, rasterização e oclusão por profundidade.
 
 ## Limites atuais
 
-A primeira leitura dos comandos GX e um subconjunto matricial já existem,
-mas ainda não estão conectados à memória de registradores nem ao fluxo real
-de Platinum. Continuam pendentes:
+Os módulos `gx_fifo`, `gx_matrix` e `gx_vertex` formam agora uma cadeia de APIs puras: command words delimitadas são decodificadas; as matrizes e um subconjunto de comandos de vértice são executados; primitivas são montadas; e os triângulos podem ser recortados, projetados e rasterizados por cor em `G3dFrameBuffer`. Essa cadeia ainda recebe dados sintéticos/fornecidos pelo chamador e não está conectada à memória de registradores nem ao fluxo real de Platinum.
+
+Continuam pendentes:
 
 1. ingestão da FIFO/PIPE real, display lists, MMIO, DMA e sincronização/timing;
 2. pilhas de matrizes, ponteiros, STORE/RESTORE, limites e flags GXSTAT;
-3. comandos VTX, BEGIN/END, atributos, primitivas, culling e regras de winding;
-4. clipping/triangulação integrado ao caminho de vértices GX;
-5. coordenadas de textura, interpolação perspective-correct e sampler DS;
-6. materiais, iluminação, fog, edge marking, alpha/depth/translucency e
-   clear-image/depth behavior;
+3. POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE, materiais e comandos de luz;
+4. transformação de normais, iluminação, fog, edge marking e translucência;
+5. interpolação perspective-correct de UV e sampler/paletas DS;
+6. culling real, viewport GX e polygon/vertex RAM com dupla bufferização;
 7. NSBMD/NSBTX e recursos de modelos/texturas do Pokémon Platinum;
-8. produção automática do framebuffer BG0, display capture e backend GPU/host.
+8. produção automática do framebuffer BG0 e ligação ao ciclo de apresentação.
 
-O decodificador e o executor matricial continuam sendo APIs puras isoladas.
-Ainda não leem comandos diretamente da sessão guest, não recebem display lists
-reais e não alimentam automaticamente G3dFrameBuffer. O clipping permanece
-como primitiva reutilizável, sem estar ligado à geometria de Platinum.
+O clipping e rasterizador aceitam triângulos produzidos pelo executor, mas a cadeia ainda não lê comandos diretamente da sessão guest, não recebe display lists reais e não é invocada automaticamente por SWAP_BUFFERS. Normais e UV são preservados nos vértices, porém ainda não participam da interpolação/saída.
 
 ## Referência de comportamento
 
