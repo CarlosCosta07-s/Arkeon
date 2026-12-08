@@ -1249,7 +1249,7 @@ mod tests {
         let mut vram = Vram::new();
         vram.set_bank_control(VramBank::A, 0x83); // Bank A -> Texture slot.
         let texels = vram.bank_bytes_mut(VramBank::A);
-        for pixel in texels[..128].chunks_exact_mut(2) {
+        for pixel in texels[..128].as_chunks_mut::<2>().0 {
             pixel.copy_from_slice(&0x801F_u16.to_le_bytes());
         }
 
