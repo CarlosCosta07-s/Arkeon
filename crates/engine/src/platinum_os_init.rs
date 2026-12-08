@@ -7,11 +7,11 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use arkeon_ds_services::{OsThreadKind, OsThreadPriority, OsThreadState};
 use arkeon_ds_services::os_arena_ffi::{
     Arkeon_HostArenaIsConfigured, Arkeon_HostArenaIsInitialized, OS_InitArena, OS_InitArenaEx,
 };
 use arkeon_ds_services::{OsInitLockPairError, OsInitLockPairReport};
+use arkeon_ds_services::{OsThreadKind, OsThreadPriority, OsThreadState};
 
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession};
 use crate::os_irq_ffi::{OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_InitIrqTable};
@@ -432,8 +432,7 @@ pub fn initialize_platinum_os_thread_host(
         return Err(PlatinumOsThreadInitError::ApiFailure);
     }
 
-    let available =
-        session.with_os_thread_c_api(|| crate::os_thread_ffi::os_is_thread_available());
+    let available = session.with_os_thread_c_api(|| crate::os_thread_ffi::os_is_thread_available());
     if available != 1 {
         return Err(PlatinumOsThreadInitError::NotAvailable);
     }
