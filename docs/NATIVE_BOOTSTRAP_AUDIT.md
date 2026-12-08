@@ -1068,3 +1068,29 @@ A função composta exige que o chamador já tenha concluído `OS_InitException`
 O prefixo de inicialização de VAlarm está implementado, mas a fila de `OSVAlarm`, criação/cancelamento de alarmes, comparação de scanlines, callbacks e avanço de `OSi_VFrameCount` a partir de eventos VCount reais ainda estão pendentes. `VBlankService` por frame não equivale ao VCount de cada linha. Não declarar VAlarm completo nem iniciar callbacks por scanline sem esse serviço.
 
 Os testes cobrem a inicialização one-shot, desabilitação de V_COUNT, isolamento entre sessões, ABI C e a ordem MI → VAlarm → VRAM. A validação automatizada da revisão que contém a composição está em andamento no GitHub Actions. Mesmo após essa etapa, `OS_InitException`, o mapa físico WRAM compartilhada, `OS_InitThread`, reset/cartão/PM e o runner persistente continuam pendentes; `InitSystem`, `NitroMain`, primeira tela e gameplay não foram demonstrados.
+## 18.25 WRAM compartilhada física e atribuição por WRAMCNT (08/12/2026)
+
+### Referência e contrato
+
+A tabela de modos foi conferida no NitroSDK fixado `eaae40f199c0a8827947afbc33227b6ba2f9d45c`: `include/nitro/mi/wram.h`, `libraries/mi/src/mi_wram.c`, `include/nitro/hw/ARM9/mmap_global.h` e `include/nitro/hw/ARM9/ioreg_GX.h`. A janela guest de 32 KiB é `0x037F8000..0x03800000`; WRAMCNT fica em `0x04000247`.
+
+- Mode 0 (`MI_WRAM_ARM9_ALL`): ARM9 vê os 32 KiB; ARM7 não tem essa janela mapeada.
+- Mode 1 (`MI_WRAM_1616_1`): ARM9 vê a metade física superior de 16 KiB e ARM7 a inferior.
+- Mode 2 (`MI_WRAM_1616_2`): ARM9 vê a metade física inferior e ARM7 a superior.
+- Mode 3 (`MI_WRAM_ARM7_ALL`): ARM7 vê os 32 KiB; ARM9 não tem a janela mapeada.
+
+Os dois modos divididos espelham a metade de 16 KiB na janela de 32 KiB de cada processador. A tabela também foi comparada com o mapeamento de `MapSharedWRAM` do melonDS no commit `7a2b31790f2d42010a21953e2d8762e9dbbf8f14`; esta foi uma verificação independente do comportamento, não código reutilizado.
+
+### Implementação
+
+- `arkeon-ds-services::wram_memory::DsSharedWram` mantém um único backing físico alinhado de 32 KiB e resolve cada acesso ARM9/ARM7 conforme os dois bits do WRAMCNT.
+- `GuestMemorySession` encaminha leitura, escrita e resolução de ponteiros da janela `0x037F8000..0x03800000` para esse mesmo backing físico; os dois processadores não mantêm cópias divergentes.
+- Acesso de leitura por uma CPU sem a WRAM retorna zero e escrita é descartada; em modos divididos, as regiões espelhadas usam a máscara de 16 KiB.
+- `resolve_host_pointer` rejeita acessos que atravessam a descontinuidade do espelho e também deixa de resolver a janela do ARM9 depois que toda a WRAM é atribuída ao ARM7.
+- O teste de `MI_Init` escreve um byte na WRAM via ARM9 antes da troca e comprova que, depois de `MI_Init`, ARM7 lê esse mesmo byte enquanto ARM9 deixa de enxergá-lo.
+
+### Limites e validação
+
+Esta etapa implementa a janela de Shared WRAM e sua mudança de proprietário, não todas as regiões de WRAM privada do ARM7, os buffers reservados do firmware, nem todo o mapa de memória DS. O backing de DMA continua sendo apenas o estado necessário para parar DMA0 no bootstrap; transferências DMA, arbitração e IRQ de conclusão ainda precisam de implementação.
+
+Os testes da camada cobrem os quatro modos, divisão/inversão das metades, espelhamento e ponteiros contíguos; a integração de `MI_Init` cobre a transferência real de visibilidade entre ARM9 e ARM7. A CI do commit que contém a integração e estes testes ainda precisa terminar antes de marcar a etapa como validada.
