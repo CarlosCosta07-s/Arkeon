@@ -466,9 +466,7 @@ impl GxFifoCommandAssembler {
         let mut parameters = Vec::new();
         parameters
             .try_reserve_exact(expected_parameters)
-            .map_err(|_| GxFifoAssemblerError::AllocationFailed {
-                opcode: raw_opcode,
-            })?;
+            .map_err(|_| GxFifoAssemblerError::AllocationFailed { opcode: raw_opcode })?;
         parameters.push(parameter);
 
         if expected_parameters == 1 {
