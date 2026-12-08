@@ -521,6 +521,10 @@ pub enum EidosNativeError {
     InvalidSdatOrSequence,
     /// A duração máxima de preparação do áudio está fora do intervalo permitido.
     InvalidAudioDuration,
+    /// O ganho de uma trilha SSEQ não é um valor finito.
+    InvalidAudioGain,
+    /// O índice de trilha SSEQ precisa estar entre 0 e 15.
+    AudioTrackIndexOutOfRange(u8),
     /// O buffer de áudio excede o limite de frames da API nativa.
     AudioBufferTooLarge,
     /// Os bytes da textura ou sua paleta não formam uma textura DS válida.
@@ -561,6 +565,12 @@ impl Display for EidosNativeError {
             }
             Self::InvalidAudioDuration => {
                 formatter.write_str("a duração máxima de preparação do áudio é inválida")
+            },
+            Self::InvalidAudioGain => {
+                formatter.write_str("o ganho da trilha SSEQ precisa ser finito")
+            }
+            Self::AudioTrackIndexOutOfRange(index) => {
+                write!(formatter, "índice de trilha SSEQ fora do intervalo 0..15: {index}")
             }
             Self::AudioBufferTooLarge => {
                 formatter.write_str("o bloco de áudio excede o limite de frames")
@@ -732,6 +742,16 @@ mod ffi {
         fn arkeon_eidos_audio_mix(handle: *mut c_void, output: *mut i16, frames: u32);
         fn arkeon_eidos_audio_frames(handle: *const c_void) -> u64;
         fn arkeon_eidos_audio_tick(handle: *const c_void) -> u64;
+        fn arkeon_eidos_audio_voice_overflows(handle: *const c_void) -> u32;
+        fn arkeon_eidos_audio_track_mask(handle: *const c_void) -> u32;
+        fn arkeon_eidos_audio_voice_mask(handle: *const c_void) -> u32;
+        fn arkeon_eidos_audio_sequence_loops(handle: *const c_void) -> i32;
+        fn arkeon_eidos_audio_set_loop(handle: *mut c_void, enabled: i32) -> i32;
+        fn arkeon_eidos_audio_set_track_gain(
+            handle: *mut c_void,
+            track_no: i32,
+            gain: f64,
+        ) -> i32;
         fn arkeon_eidos_audio_finished(handle: *const c_void) -> i32;
         fn arkeon_eidos_audio_close(handle: *mut c_void);
     }
@@ -1088,6 +1108,42 @@ mod ffi {
         unsafe { arkeon_eidos_audio_tick(handle.as_ptr()) }
     }
 
+    pub(super) fn audio_voice_overflows(handle: NonNull<c_void>) -> u32 {
+        // SAFETY: handle pertence a uma sessão de áudio ainda viva.
+        unsafe { arkeon_eidos_audio_voice_overflows(handle.as_ptr()) }
+    }
+
+    pub(super) fn audio_track_mask(handle: NonNull<c_void>) -> u32 {
+        // SAFETY: handle pertence a uma sessão de áudio ainda viva.
+        unsafe { arkeon_eidos_audio_track_mask(handle.as_ptr()) }
+    }
+
+    pub(super) fn audio_voice_mask(handle: NonNull<c_void>) -> u32 {
+        // SAFETY: handle pertence a uma sessão de áudio ainda viva.
+        unsafe { arkeon_eidos_audio_voice_mask(handle.as_ptr()) }
+    }
+
+    pub(super) fn audio_sequence_loops(handle: NonNull<c_void>) -> bool {
+        // SAFETY: handle pertence a uma sessão de áudio ainda viva.
+        unsafe { arkeon_eidos_audio_sequence_loops(handle.as_ptr()) != 0 }
+    }
+
+    pub(super) fn audio_set_loop(handle: NonNull<c_void>, enabled: bool) -> bool {
+        // SAFETY: handle pertence a uma sessão viva e a chamada não retém ponteiros.
+        unsafe { arkeon_eidos_audio_set_loop(handle.as_ptr(), i32::from(enabled)) == 0 }
+    }
+
+    pub(super) fn audio_set_track_gain(
+        handle: NonNull<c_void>,
+        track_no: u8,
+        gain: f64,
+    ) -> bool {
+        // SAFETY: os argumentos são escalares e handle pertence a uma sessão viva.
+        unsafe {
+            arkeon_eidos_audio_set_track_gain(handle.as_ptr(), i32::from(track_no), gain) == 0
+        }
+    }
+
     pub(super) fn audio_finished(handle: NonNull<c_void>) -> bool {
         // SAFETY: handle pertence a um EidosAudioSession ainda vivo.
         unsafe { arkeon_eidos_audio_finished(handle.as_ptr()) != 0 }
@@ -1172,6 +1228,60 @@ impl EidosAudioSession {
     #[must_use]
     pub fn sequence_tick(&self) -> u64 {
         ffi::audio_tick(self.handle)
+    }
+
+    /// Máscara das trilhas SSEQ que a sequência abriu (bits 0 a 15).
+    #[must_use]
+    pub fn track_mask(&self) -> u32 {
+        ffi::audio_track_mask(self.handle)
+    }
+
+    /// Máscara das vozes do mixer que estão ativas no instante da consulta.
+    #[must_use]
+    pub fn voice_mask(&self) -> u32 {
+        ffi::audio_voice_mask(self.handle)
+    }
+
+    /// Quantidade de note-ons descartados por falta de voz livre.
+    #[must_use]
+    pub fn voice_overflows(&self) -> u32 {
+        ffi::audio_voice_overflows(self.handle)
+    }
+
+    /// Indica se a própria sequência contém um loop de SSEQ.
+    #[must_use]
+    pub fn sequence_loops(&self) -> bool {
+        ffi::audio_sequence_loops(self.handle)
+    }
+
+    /// Ativa ou desativa a repetição do player após o fim da sequência.
+    pub fn set_loop(&mut self, enabled: bool) -> Result<(), EidosNativeError> {
+        if ffi::audio_set_loop(self.handle, enabled) {
+            Ok(())
+        } else {
+            Err(EidosNativeError::InvalidSdatOrSequence)
+        }
+    }
+
+    /// Define o ganho multiplicador de uma trilha SSEQ (0..15).
+    ///
+    /// 1.0 mantém o volume original da trilha e 0.0 a silencia.
+    pub fn set_track_gain(
+        &mut self,
+        track_no: u8,
+        gain: f64,
+    ) -> Result<(), EidosNativeError> {
+        if track_no >= 16 {
+            return Err(EidosNativeError::AudioTrackIndexOutOfRange(track_no));
+        }
+        if !gain.is_finite() {
+            return Err(EidosNativeError::InvalidAudioGain);
+        }
+        if ffi::audio_set_track_gain(self.handle, track_no, gain) {
+            Ok(())
+        } else {
+            Err(EidosNativeError::InvalidSdatOrSequence)
+        }
     }
 
     /// Informa se a sequência terminou e não está configurada para repetir.
