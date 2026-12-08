@@ -2663,9 +2663,7 @@ fn require_ordered_source_fragments(
             .get(offset..)
             .ok_or_else(|| format!("offset inválido ao auditar {function_name}"))?;
         let relative = remaining.find(fragment).ok_or_else(|| {
-            format!(
-                "{function_name}: chamada/trecho ausente ou fora de ordem: {fragment}"
-            )
+            format!("{function_name}: chamada/trecho ausente ou fora de ordem: {fragment}")
         })?;
         offset += relative + fragment.len();
     }
@@ -2679,10 +2677,18 @@ fn validate_platinum_native_entry_sources(
     main_source_path: &Path,
     system_source_path: &Path,
 ) -> Result<(), String> {
-    let main_source = fs::read_to_string(main_source_path)
-        .map_err(|error| format!("não foi possível ler {}: {error}", main_source_path.display()))?;
-    let system_source = fs::read_to_string(system_source_path)
-        .map_err(|error| format!("não foi possível ler {}: {error}", system_source_path.display()))?;
+    let main_source = fs::read_to_string(main_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            main_source_path.display()
+        )
+    })?;
+    let system_source = fs::read_to_string(system_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            system_source_path.display()
+        )
+    })?;
     if main_source.len() > 2 * 1024 * 1024 || system_source.len() > 2 * 1024 * 1024 {
         return Err("main.c/system.c excede o limite de auditoria de 2 MiB".to_owned());
     }
@@ -2882,7 +2888,6 @@ fn main() {
         }
         println!("cargo:rerun-if-changed={}", path.display());
     }
-
 
     validate_platinum_native_entry_sources(
         &upstream_source_dir.join("main.c"),
