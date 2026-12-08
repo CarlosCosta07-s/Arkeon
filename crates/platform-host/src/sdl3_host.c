@@ -101,7 +101,224 @@ typedef struct ArkeonSdl3Host {
     uint64_t frame_remainder;
 } ArkeonSdl3Host;
 
+#if defined(ARKEON_SDL3_GL_HOST)
+#define LOAD_GL(field, type, symbol) do { \
+    host->gl.field = (type)SDL_GL_GetProcAddress(symbol); \
+    if (host->gl.field == NULL) { \
+        SDL_SetError("OpenGL entry point missing: %s", symbol); \
+        return -1; \
+    } \
+} while (0)
+
+/* Resolve every entry point through SDL so the host does not depend on a
+ * platform-specific OpenGL loader library. */
+static int arkeon_gl_load(ArkeonSdl3Host *host)
+{
+    LOAD_GL(create_shader, GLuint (APIENTRY *)(GLenum), "glCreateShader");
+    LOAD_GL(shader_source, void (APIENTRY *)(GLuint, GLsizei, const GLchar *const *, const GLint *), "glShaderSource");
+    LOAD_GL(compile_shader, void (APIENTRY *)(GLuint), "glCompileShader");
+    LOAD_GL(get_shader_iv, void (APIENTRY *)(GLuint, GLenum, GLint *), "glGetShaderiv");
+    LOAD_GL(get_shader_log, void (APIENTRY *)(GLuint, GLsizei, GLsizei *, GLchar *), "glGetShaderInfoLog");
+    LOAD_GL(create_program, GLuint (APIENTRY *)(void), "glCreateProgram");
+    LOAD_GL(attach_shader, void (APIENTRY *)(GLuint, GLuint), "glAttachShader");
+    LOAD_GL(link_program, void (APIENTRY *)(GLuint), "glLinkProgram");
+    LOAD_GL(get_program_iv, void (APIENTRY *)(GLuint, GLenum, GLint *), "glGetProgramiv");
+    LOAD_GL(get_program_log, void (APIENTRY *)(GLuint, GLsizei, GLsizei *, GLchar *), "glGetProgramInfoLog");
+    LOAD_GL(delete_shader, void (APIENTRY *)(GLuint), "glDeleteShader");
+    LOAD_GL(delete_program, void (APIENTRY *)(GLuint), "glDeleteProgram");
+    LOAD_GL(use_program, void (APIENTRY *)(GLuint), "glUseProgram");
+    LOAD_GL(get_uniform_location, GLint (APIENTRY *)(GLuint, const GLchar *), "glGetUniformLocation");
+    LOAD_GL(uniform_1i, void (APIENTRY *)(GLint, GLint), "glUniform1i");
+    LOAD_GL(uniform_2f, void (APIENTRY *)(GLint, GLfloat, GLfloat), "glUniform2f");
+    LOAD_GL(uniform_4f, void (APIENTRY *)(GLint, GLfloat, GLfloat, GLfloat, GLfloat), "glUniform4f");
+    LOAD_GL(gen_vertex_arrays, void (APIENTRY *)(GLsizei, GLuint *), "glGenVertexArrays");
+    LOAD_GL(bind_vertex_array, void (APIENTRY *)(GLuint), "glBindVertexArray");
+    LOAD_GL(delete_vertex_arrays, void (APIENTRY *)(GLsizei, const GLuint *), "glDeleteVertexArrays");
+    LOAD_GL(gen_textures, void (APIENTRY *)(GLsizei, GLuint *), "glGenTextures");
+    LOAD_GL(bind_texture, void (APIENTRY *)(GLenum, GLuint), "glBindTexture");
+    LOAD_GL(delete_textures, void (APIENTRY *)(GLsizei, const GLuint *), "glDeleteTextures");
+    LOAD_GL(tex_parameter_i, void (APIENTRY *)(GLenum, GLenum, GLint), "glTexParameteri");
+    LOAD_GL(pixel_store_i, void (APIENTRY *)(GLenum, GLint), "glPixelStorei");
+    LOAD_GL(tex_image_2d,
+            void (APIENTRY *)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *),
+            "glTexImage2D");
+    LOAD_GL(viewport, void (APIENTRY *)(GLint, GLint, GLsizei, GLsizei), "glViewport");
+    LOAD_GL(clear_color, void (APIENTRY *)(GLfloat, GLfloat, GLfloat, GLfloat), "glClearColor");
+    LOAD_GL(clear, void (APIENTRY *)(GLbitfield), "glClear");
+    LOAD_GL(draw_arrays, void (APIENTRY *)(GLenum, GLint, GLsizei), "glDrawArrays");
+    return 0;
+}
+
+#undef LOAD_GL
+
+static GLuint arkeon_gl_compile_shader(
+    ArkeonSdl3Host *host,
+    GLenum type,
+    const char *source)
+{
+    GLuint shader = host->gl.create_shader(type);
+    GLint compiled = 0;
+    if (shader == 0) return 0;
+    host->gl.shader_source(shader, 1, (const GLchar *const *)&source, NULL);
+    host->gl.compile_shader(shader);
+    host->gl.get_shader_iv(shader, GL_COMPILE_STATUS, &compiled);
+    if (!compiled) {
+        char log[1024] = {0};
+        host->gl.get_shader_log(shader, (GLsizei)sizeof(log), NULL, log);
+        SDL_SetError("OpenGL shader compile failed: %s", log);
+        host->gl.delete_shader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+static int arkeon_gl_init(ArkeonSdl3Host *host)
+{
+    static const char *vertex_source =
+        "#version 330 core\n"
+        "uniform vec4 rect;\n"
+        "out vec2 uv;\n"
+        "void main() {\n"
+        " vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));\n"
+        " uv = vec2(c.x, 1.0 - c.y);\n"
+        " gl_Position = vec4(mix(rect.xy, rect.zw, c), 0.0, 1.0);\n"
+        "}\n";
+    /* Eidos' seam-aware scaling keeps integer multiples pixel-sharp while
+     * avoiding harsh nearest-neighbour steps at fractional window sizes. */
+    static const char *fragment_source =
+        "#version 330 core\n"
+        "uniform sampler2D tex;\n"
+        "uniform vec2 texsize;\n"
+        "uniform vec2 dstsize;\n"
+        "in vec2 uv;\n"
+        "out vec4 color;\n"
+        "vec3 sharp(sampler2D s, vec2 p, vec2 ts, vec2 ds) {\n"
+        " vec2 t = p * ts; vec2 sc = ds / ts;\n"
+        " if (sc.x >= 1.0 && all(equal(sc, floor(sc))) && sc.x == sc.y)\n"
+        "  return texelFetch(s, ivec2(clamp(floor(t), vec2(0.0), ts - 1.0)), 0).rgb;\n"
+        " vec2 seam = floor(t + 0.5);\n"
+        " vec2 q = seam + clamp((t - seam) * sc, -0.5, 0.5);\n"
+        " q = mix(t, q, step(vec2(1.0), sc));\n"
+        " return texture(s, q / ts).rgb;\n"
+        "}\n"
+        "void main() { color = vec4(sharp(tex, uv, texsize, dstsize), 1.0); }\n";
+
+    GLuint vertex = 0;
+    GLuint fragment = 0;
+    GLint linked = 0;
+    if (arkeon_gl_load(host) != 0) return -1;
+
+    vertex = arkeon_gl_compile_shader(host, GL_VERTEX_SHADER, vertex_source);
+    fragment = arkeon_gl_compile_shader(host, GL_FRAGMENT_SHADER, fragment_source);
+    if (vertex == 0 || fragment == 0) goto fail;
+
+    host->gl.program = host->gl.create_program();
+    if (host->gl.program == 0) goto fail;
+    host->gl.attach_shader(host->gl.program, vertex);
+    host->gl.attach_shader(host->gl.program, fragment);
+    host->gl.link_program(host->gl.program);
+    host->gl.get_program_iv(host->gl.program, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        char log[1024] = {0};
+        host->gl.get_program_log(host->gl.program, (GLsizei)sizeof(log), NULL, log);
+        SDL_SetError("OpenGL program link failed: %s", log);
+        goto fail;
+    }
+
+    host->gl.uniform_rect = host->gl.get_uniform_location(host->gl.program, "rect");
+    host->gl.uniform_tex = host->gl.get_uniform_location(host->gl.program, "tex");
+    host->gl.uniform_texsize = host->gl.get_uniform_location(host->gl.program, "texsize");
+    host->gl.uniform_dstsize = host->gl.get_uniform_location(host->gl.program, "dstsize");
+    if (host->gl.uniform_rect < 0 || host->gl.uniform_tex < 0
+        || host->gl.uniform_texsize < 0 || host->gl.uniform_dstsize < 0) goto fail;
+
+    host->gl.gen_vertex_arrays(1, &host->gl.vao);
+    host->gl.bind_vertex_array(host->gl.vao);
+    host->gl.gen_textures(1, &host->gl.texture);
+    host->gl.bind_texture(GL_TEXTURE_2D, host->gl.texture);
+    host->gl.tex_parameter_i(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    host->gl.tex_parameter_i(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    host->gl.tex_parameter_i(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    host->gl.tex_parameter_i(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    host->gl.pixel_store_i(GL_UNPACK_ALIGNMENT, 1);
+    host->gl.tex_image_2d(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)host->canvas_width,
+                          (GLsizei)host->canvas_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    host->gl.use_program(host->gl.program);
+    host->gl.uniform_1i(host->gl.uniform_tex, 0);
+    host->gl.bind_vertex_array(0);
+    host->gl.delete_shader(vertex);
+    host->gl.delete_shader(fragment);
+    return 0;
+
+fail:
+    if (vertex != 0) host->gl.delete_shader(vertex);
+    if (fragment != 0) host->gl.delete_shader(fragment);
+    return -1;
+}
+
+static void arkeon_gl_destroy(ArkeonSdl3Host *host)
+{
+    if (host->gl.texture != 0 && host->gl.delete_textures != NULL) {
+        host->gl.delete_textures(1, &host->gl.texture);
+    }
+    if (host->gl.vao != 0 && host->gl.delete_vertex_arrays != NULL) {
+        host->gl.delete_vertex_arrays(1, &host->gl.vao);
+    }
+    if (host->gl.program != 0 && host->gl.delete_program != NULL) {
+        host->gl.delete_program(host->gl.program);
+    }
+}
+
+static int arkeon_gl_present(ArkeonSdl3Host *host, const uint8_t *rgba)
+{
+    int width = 0;
+    int height = 0;
+    float scale_x;
+    float scale_y;
+    float scale;
+    float dst_w;
+    float dst_h;
+    float left;
+    float bottom;
+
+    if (!SDL_GetWindowSizeInPixels(host->window, &width, &height)
+        || width <= 0 || height <= 0) return 1;
+
+    host->gl.bind_texture(GL_TEXTURE_2D, host->gl.texture);
+    host->gl.pixel_store_i(GL_UNPACK_ALIGNMENT, 1);
+    host->gl.tex_image_2d(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)host->canvas_width,
+                          (GLsizei)host->canvas_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+
+    scale_x = (float)width / (float)host->canvas_width;
+    scale_y = (float)height / (float)host->canvas_height;
+    scale = scale_x < scale_y ? scale_x : scale_y;
+    dst_w = (float)host->canvas_width * scale;
+    dst_h = (float)host->canvas_height * scale;
+    left = ((float)width - dst_w) * 0.5f;
+    bottom = ((float)height - dst_h) * 0.5f;
+
+    host->gl.viewport(0, 0, width, height);
+    host->gl.clear_color(0.f, 0.f, 0.f, 1.f);
+    host->gl.clear(GL_COLOR_BUFFER_BIT);
+    host->gl.use_program(host->gl.program);
+    host->gl.uniform_4f(
+        host->gl.uniform_rect,
+        left * 2.f / (float)width - 1.f,
+        bottom * 2.f / (float)height - 1.f,
+        (left + dst_w) * 2.f / (float)width - 1.f,
+        (bottom + dst_h) * 2.f / (float)height - 1.f);
+    host->gl.uniform_2f(host->gl.uniform_texsize, (float)host->canvas_width,
+                        (float)host->canvas_height);
+    host->gl.uniform_2f(host->gl.uniform_dstsize, dst_w, dst_h);
+    host->gl.bind_vertex_array(host->gl.vao);
+    host->gl.draw_arrays(GL_TRIANGLE_STRIP, 0, 4);
+    SDL_GL_SwapWindow(host->window);
+    return 0;
+}
+#endif
+
 static void set_button(ArkeonSdl3Host *host, uint16_t mask, int down)
+{static void set_button(ArkeonSdl3Host *host, uint16_t mask, int down)
 {
     if (down) {
         host->buttons |= mask;
