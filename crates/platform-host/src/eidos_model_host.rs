@@ -131,6 +131,81 @@ pub fn load_eidos_nsbca_archive_from_vfs(
     EidosNsbcaArchive::parse(&member).map_err(EidosNsbcaVfsError::Decoder)
 }
 
+/// Recursos NARC usados para criar um player de modelo/animação pelo VFS.
+pub struct EidosNsbmdPlayerResources<'a> {
+    /// Caminho NitroFS do NARC do modelo.
+    pub model_narc_path: &'a str,
+    /// Índice NSBMD dentro do NARC do modelo.
+    pub model_member_index: usize,
+    /// Caminho NitroFS do NARC de texturas.
+    pub texture_narc_path: &'a str,
+    /// Índice NSBTX dentro do NARC de texturas.
+    pub texture_member_index: usize,
+    /// Caminho NitroFS do NARC de animação.
+    pub animation_narc_path: &'a str,
+    /// Índice NSBCA dentro do NARC de animação.
+    pub animation_member_index: usize,
+    /// Índice da animação nomeada dentro do JNT0.
+    pub animation_index: usize,
+    /// Reprodução em loop ou execução única.
+    pub playback_mode: EidosNsbcaPlaybackMode,
+}
+
+/// Erros ao montar e atualizar um player NSBMD/NSBCA.
+#[derive(Debug)]
+pub enum EidosNsbmdPlayerError {
+    /// O modelo/NSBTX não pôde ser resolvido através do VFS.
+    Model(EidosModelVfsError),
+    /// O NSBCA não pôde ser resolvido através do VFS.
+    Animation(EidosNsbcaVfsError),
+    /// O índice solicitado não existe no arquivo de animações.
+    AnimationIndexOutOfRange {
+        /// Índice de animação solicitado.
+        index: usize,
+        /// Número de animações existentes.
+        animation_count: usize,
+    },
+    /// A pose NSBCA não pôde ser aplicada ao modelo.
+    Scene(EidosNsbmdSceneError),
+}
+
+impl Display for EidosNsbmdPlayerError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Model(error) => write!(formatter, "modelo NSBMD no player: {error}"),
+            Self::Animation(error) => write!(formatter, "animação NSBCA no player: {error}"),
+            Self::AnimationIndexOutOfRange {
+                index,
+                animation_count,
+            } => write!(
+                formatter,
+                "animação {index} inexistente; arquivo contém {animation_count} animações"
+            ),
+            Self::Scene(error) => write!(formatter, "atualização do modelo animado: {error}"),
+        }
+    }
+}
+
+impl Error for EidosNsbmdPlayerError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Model(error) => Some(error),
+            Self::Animation(error) => Some(error),
+            Self::Scene(error) => Some(error),
+            Self::AnimationIndexOutOfRange { .. } => None,
+        }
+    }
+}
+
+/// Resultado da atualização de um player em um frame do host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EidosNsbmdPlayerUpdate {
+    /// A animação atingiu uma extremidade nesta atualização.
+    pub reached_end: bool,
+    /// Quantidade de bones que receberam algum canal TRS.
+    pub applied_nodes: usize,
+}
+
 /// Resolve e carrega um modelo NSBMD e seu arquivo NSBTX através do VFS do Arkeon.
 ///
 /// Os dois recursos podem pertencer ao mesmo NARC ou a arquivos distintos.
