@@ -12,6 +12,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::palette::bgr555_to_rgba;
+use crate::vram::{Vram, VramError, VramSlot};
 
 /// Limite defensivo de texels em uma textura decodificada.
 pub const G3D_TEXTURE_MAX_TEXELS: usize = 1 << 22;
@@ -133,6 +134,8 @@ pub enum G3dTextureError {
     InvalidFormat(u8),
     /// Não foi possível reservar o framebuffer RGBA.
     AllocationFailed,
+    /// A leitura de um slot físico de textura ou paleta falhou.
+    Vram(VramError),
 }
 
 impl Display for G3dTextureError {
@@ -162,11 +165,25 @@ impl Display for G3dTextureError {
             Self::AllocationFailed => {
                 formatter.write_str("não foi possível reservar a imagem RGBA da textura 3D")
             }
+            Self::Vram(error) => write!(formatter, "leitura de slot VRAM de textura GX: {error}"),
         }
     }
 }
 
-impl Error for G3dTextureError {}
+impl Error for G3dTextureError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Vram(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<VramError> for G3dTextureError {
+    fn from(error: VramError) -> Self {
+        Self::Vram(error)
+    }
+}
 
 /// Textura decodificada RGBA8, com armazenamento row-major.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -291,6 +308,113 @@ impl G3dTexture {
         })
     }
 
+    /// Resolve e decodifica uma textura diretamente dos slots gráficos DS.
+    ///
+    /// TEXIMAGE_PARAM fornece formato, dimensão e endereço de texel. PLTT_BASE
+    /// seleciona o offset relativo ao slot TexturePalette. No formato 4x4
+    /// comprimido, os seletors são lidos do endereço da textura e a tabela de
+    /// índices usa o endereço auxiliar definido pelo hardware DS.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro para formato sem textura, dados ausentes, VRAM não mapeada
+    /// fora dos limites do slot ou falha de alocação.
+    pub fn decode_from_vram(
+        vram: &Vram,
+        texture_image_parameters: u32,
+        texture_palette_base: u32,
+    ) -> Result<Self, G3dTextureError> {
+        let format_code = ((texture_image_parameters >> 26) & 0x07) as u8;
+        let format = GxTextureFormat::from_raw(format_code)
+            .ok_or(G3dTextureError::InvalidFormat(format_code))?;
+        if format == GxTextureFormat::None {
+            return Err(G3dTextureError::TextureDisabled);
+        }
+
+        let width = 8_u32 << ((texture_image_parameters >> 20) & 0x07);
+        let height = 8_u32 << ((texture_image_parameters >> 23) & 0x07);
+        let texel_address = ((texture_image_parameters & 0xFFFF) << 3) as usize;
+        let texel_size = format
+            .data_size(width, height)
+            .ok_or(G3dTextureError::InvalidDimensions)?;
+        let mut texels = Vec::new();
+        texels
+            .try_reserve_exact(texel_size)
+            .map_err(|_| G3dTextureError::AllocationFailed)?;
+        texels.resize(texel_size, 0);
+
+        if format == GxTextureFormat::Compressed4x4 {
+            let block_count = usize::try_from(width / 4)
+                .ok()
+                .and_then(|blocks_wide| {
+                    usize::try_from(height / 4)
+                        .ok()
+                        .and_then(|blocks_high| blocks_wide.checked_mul(blocks_high))
+                })
+                .ok_or(G3dTextureError::SizeOverflow)?;
+            let selector_bytes = block_count
+                .checked_mul(4)
+                .ok_or(G3dTextureError::SizeOverflow)?;
+            read_slot_wrapped(
+                vram,
+                VramSlot::Texture,
+                texel_address,
+                &mut texels[..selector_bytes],
+            )?;
+
+            let palette_index_address = 0x20000_usize
+                .checked_add((texel_address & 0x1FFFF) >> 1)
+                .and_then(|value| {
+                    value.checked_add(if texel_address >= 0x40000 { 0x10000 } else { 0 })
+                })
+                .ok_or(G3dTextureError::SizeOverflow)?;
+            read_slot_wrapped(
+                vram,
+                VramSlot::Texture,
+                palette_index_address,
+                &mut texels[selector_bytes..],
+            )?;
+        } else {
+            read_slot_wrapped(
+                vram,
+                VramSlot::Texture,
+                texel_address,
+                &mut texels,
+            )?;
+        }
+
+        let palette_size = format.minimum_palette_bytes();
+        let mut palette = Vec::new();
+        if palette_size > 0 {
+            palette
+                .try_reserve_exact(palette_size)
+                .map_err(|_| G3dTextureError::AllocationFailed)?;
+            palette.resize(palette_size, 0);
+            let palette_shift = if format == GxTextureFormat::Palette4 {
+                3
+            } else {
+                4
+            };
+            let palette_address =
+                ((texture_palette_base & 0x1FFF) << palette_shift) as usize;
+            read_slot_wrapped(
+                vram,
+                VramSlot::TexturePalette,
+                palette_address,
+                &mut palette,
+            )?;
+        }
+
+        Self::decode(
+            format,
+            width,
+            height,
+            &texels,
+            &palette,
+            texture_image_parameters & (1 << 29) != 0,
+        )
+    }
+
     /// Largura em pixels.
     #[must_use]
     pub const fn width(&self) -> u32 {
@@ -332,6 +456,27 @@ impl G3dTexture {
         let y = wrap_coordinate(t, self.height, repeat_t, flip_t);
         self.pixels[y as usize * self.width as usize + x as usize]
     }
+}
+
+fn read_slot_wrapped(
+    vram: &Vram,
+    slot: VramSlot,
+    offset: usize,
+    output: &mut [u8],
+) -> Result<(), G3dTextureError> {
+    let capacity = slot.size();
+    let mut source = offset % capacity;
+    let mut written = 0_usize;
+
+    while written < output.len() {
+        let available = capacity - source;
+        let count = available.min(output.len() - written);
+        vram.read_slot(slot, source, &mut output[written..written + count])?;
+        written += count;
+        source = 0;
+    }
+
+    Ok(())
 }
 
 fn palette_color(palette: &[u8], index: usize) -> Result<[u8; 4], G3dTextureError> {
