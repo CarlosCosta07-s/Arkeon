@@ -408,11 +408,12 @@ static void update_stylus(ArkeonSdl3Host *host, float x, float y)
     host->stylus_down = 1;
 }
 
-void *arkeon_sdl3_host_create(
+static void *sdl3_host_create(
     const char *title,
     uint32_t canvas_width,
     uint32_t canvas_height,
-    int vsync)
+    int vsync,
+    int use_opengl)
 {
     ArkeonSdl3Host *host;
     SDL_AudioSpec audio_spec;
@@ -438,24 +439,50 @@ void *arkeon_sdl3_host_create(
     }
     host->next_frame_counter = SDL_GetPerformanceCounter();
 
+#if defined(ARKEON_SDL3_GL_HOST)
+    if (use_opengl) {
+        if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3)
+            || !SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3)
+            || !SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE)
+            || !SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1)) {
+            goto fail;
+        }
+    }
+#else
+    if (use_opengl) goto fail;
+#endif
     host->window = SDL_CreateWindow(
         title, (int)canvas_width * 2, (int)canvas_height * 2,
-        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
+#if defined(ARKEON_SDL3_GL_HOST)
+            | (use_opengl ? SDL_WINDOW_OPENGL : 0)
+#endif
+    );
     if (host->window == NULL) goto fail;
 
-    host->renderer = SDL_CreateRenderer(host->window, NULL);
-    if (host->renderer == NULL) {
-        host->renderer = SDL_CreateRenderer(host->window, "software");
-    }
-    if (host->renderer == NULL) goto fail;
-    (void)SDL_SetRenderVSync(host->renderer, vsync ? 1 : 0);
-    (void)SDL_SetRenderDrawColor(host->renderer, 0, 0, 0, 255);
+#if defined(ARKEON_SDL3_GL_HOST)
+    if (use_opengl) {
+        host->gl_context = SDL_GL_CreateContext(host->window);
+        if (host->gl_context == NULL || !SDL_GL_MakeCurrent(host->window, host->gl_context)) goto fail;
+        if (arkeon_gl_init(host) != 0) goto fail;
+        (void)SDL_GL_SetSwapInterval(vsync ? 1 : 0);
+    } else
+#endif
+    {
+        host->renderer = SDL_CreateRenderer(host->window, NULL);
+        if (host->renderer == NULL) {
+            host->renderer = SDL_CreateRenderer(host->window, "software");
+        }
+        if (host->renderer == NULL) goto fail;
+        (void)SDL_SetRenderVSync(host->renderer, vsync ? 1 : 0);
+        (void)SDL_SetRenderDrawColor(host->renderer, 0, 0, 0, 255);
 
-    host->canvas = SDL_CreateTexture(
-        host->renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
-        (int)canvas_width, (int)canvas_height);
-    if (host->canvas == NULL) goto fail;
-    (void)SDL_SetTextureScaleMode(host->canvas, SDL_SCALEMODE_NEAREST);
+        host->canvas = SDL_CreateTexture(
+            host->renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
+            (int)canvas_width, (int)canvas_height);
+        if (host->canvas == NULL) goto fail;
+        (void)SDL_SetTextureScaleMode(host->canvas, SDL_SCALEMODE_NEAREST);
+    }
 
     SDL_zero(audio_spec);
     audio_spec.freq = 32768;
@@ -482,11 +509,38 @@ fail:
     if (host->gamepad != NULL) SDL_CloseGamepad(host->gamepad);
     if (host->canvas != NULL) SDL_DestroyTexture(host->canvas);
     if (host->renderer != NULL) SDL_DestroyRenderer(host->renderer);
+#if defined(ARKEON_SDL3_GL_HOST)
+    if (host->gl_context != NULL) {
+        (void)SDL_GL_MakeCurrent(host->window, host->gl_context);
+        arkeon_gl_destroy(host);
+        SDL_GL_DeleteContext(host->gl_context);
+    }
+#endif
     if (host->window != NULL) SDL_DestroyWindow(host->window);
     free(host);
     SDL_Quit();
     return NULL;
 }
+
+void *arkeon_sdl3_host_create(
+    const char *title,
+    uint32_t canvas_width,
+    uint32_t canvas_height,
+    int vsync)
+{
+    return sdl3_host_create(title, canvas_width, canvas_height, vsync, 0);
+}
+
+#if defined(ARKEON_SDL3_GL_HOST)
+void *arkeon_sdl3_gl_host_create(
+    const char *title,
+    uint32_t canvas_width,
+    uint32_t canvas_height,
+    int vsync)
+{
+    return sdl3_host_create(title, canvas_width, canvas_height, vsync, 1);
+}
+#endif
 
 void arkeon_sdl3_host_destroy(void *opaque)
 {
@@ -496,6 +550,13 @@ void arkeon_sdl3_host_destroy(void *opaque)
     if (host->gamepad != NULL) SDL_CloseGamepad(host->gamepad);
     if (host->canvas != NULL) SDL_DestroyTexture(host->canvas);
     if (host->renderer != NULL) SDL_DestroyRenderer(host->renderer);
+#if defined(ARKEON_SDL3_GL_HOST)
+    if (host->gl_context != NULL) {
+        (void)SDL_GL_MakeCurrent(host->window, host->gl_context);
+        arkeon_gl_destroy(host);
+        SDL_GL_DeleteContext(host->gl_context);
+    }
+#endif
     if (host->window != NULL) SDL_DestroyWindow(host->window);
     free(host);
     SDL_Quit();
@@ -621,6 +682,9 @@ int arkeon_sdl3_host_present(void *opaque, const uint8_t *rgba, size_t bytes)
     float scale;
     if (host == NULL || rgba == NULL) return -1;
     if (bytes != (size_t)host->canvas_width * (size_t)host->canvas_height * 4u) return -2;
+#if defined(ARKEON_SDL3_GL_HOST)
+    if (host->gl_context != NULL) return arkeon_gl_present(host, rgba);
+#endif
     if (!SDL_UpdateTexture(host->canvas, NULL, rgba, (int)host->canvas_width * 4)) return -3;
     SDL_GetWindowSize(host->window, &width, &height);
     if (width <= 0 || height <= 0) return 1;
@@ -640,6 +704,9 @@ int arkeon_sdl3_host_set_vsync(void *opaque, int enabled)
 {
     ArkeonSdl3Host *host = (ArkeonSdl3Host *)opaque;
     if (host == NULL) return -1;
+#if defined(ARKEON_SDL3_GL_HOST)
+    if (host->gl_context != NULL) return SDL_GL_SetSwapInterval(enabled ? 1 : 0) ? 0 : -2;
+#endif
     if (!SDL_SetRenderVSync(host->renderer, enabled ? 1 : 0)) return -2;
     return 0;
 }
