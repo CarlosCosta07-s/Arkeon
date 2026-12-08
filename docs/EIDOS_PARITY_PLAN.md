@@ -1149,3 +1149,12 @@ A adaptação foi iniciada em código próprio:
 **Limite obrigatório:** a entrega é um planejador de cena, geometria e hit testing, não uma apresentação já conectada. Não identifica ainda o estado de cena real de Platinum, não lê BattleContext/BattleSubscreen, não desenha os widgets e não alimenta o renderer/target de janela. O `FieldBattleDTO` consultado contém map header, terrain e background, mas não a posição mundial do jogador nem uma pose de câmera; não preencher o catálogo com câmeras arbitrárias. A lógica do combate continua no BattleContext/controladores originais. A Bolsa e a equipe são somente regiões modais nesta etapa, sem dados ou ações de seleção.
 
 Detalhes e testes: [docs/ONE_SCREEN_BATTLE_REMASTER.md](ONE_SCREEN_BATTLE_REMASTER.md). Próximos passos: detecção real de processo/página, adaptador de comandos para BattleSubscreen, captura de posição mundial pré-batalha, calibração visual por mapa e formação, e integração do plano com os buffers renderizados. Nenhum código, asset ou dado de Black/White foi copiado do Eidos.
+
+
+### 13.8 Composição RGBA por camadas para One Screen (07/12/2026)
+
+O crate `arkeon-renderer` agora expõe `unified_present::compose_layered_frame`. A API recebe fontes RGBA independentes, recortes e destinos, compõe na ordem declarada e suporta nearest-neighbour, opacidade e alpha source-over. Isso elimina a premissa de que todo canvas de saída precisa ser apenas uma tela física ou duas telas DS empilhadas/lado a lado.
+
+Cinco testes sintéticos cobrem HUD transparente sobre o motor principal, recorte de fonte, escala, ordem de camadas, transparência, opacidade zero e rejeição de índices/retângulos inválidos.
+
+**Limite:** `SceneRecipe` ainda não é transformado automaticamente em `LayerBlit`; os buffers do main/sub engine, BG/OBJ/3D e a camada de UI ainda não vêm de uma sessão real do jogo. O compositor é a primitiva de desenho por camadas, não uma build One Screen jogável. Ver `docs/ONE_SCREEN_BATTLE_REMASTER.md`.
