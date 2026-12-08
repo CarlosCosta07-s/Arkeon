@@ -56,13 +56,13 @@ A saída física do host deve ser independente do sequenciador. O callback receb
 
 A integração SDL3 será um adaptador Arkeon, preservando contratos já existentes:
 
-1. Eventos SDL3 são convertidos em `PlatformEvent` e passam pelo `PlatformEventPump`/`PlatformInputMapper`.
-2. Botões físicos são mapeados para os bits de entrada DS definidos por Platinum. Toque/pointer é convertido para a coordenada da tela inferior via viewport.
+1. O helper SDL3 normaliza teclado/gamepad/toque em um snapshot com máscara de botões DS e stylus; `poll_input_and_publish` publica isso no `InputRouterHandle` de Platinum. A migração completa para `PlatformEventPump`/`PlatformInputMapper` permanece uma alternativa quando os adaptadores de evento forem ligados.
+2. Botões físicos são mapeados para os bits DS definidos por Platinum. Toque/pointer é convertido para a coordenada lógica da tela inferior (256x192); os limites são validados antes da publicação.
 3. Janela, gamepad, áudio e superfície respeitam suspend/resume no Android; a sessão de jogo não apresenta em uma superfície descartada.
 4. A saída SDL3 consome PCM do runtime Platinum; o sequenciador não conhece SDL3.
 5. OpenGL e SDL3 GPU implementam a mesma interface de apresentação. A escolha de backend é explícita e o renderer software/WGPU atual permanece fallback até a validação cruzada.
 
-Winit/WGPU continuam sendo o host ativo e validado pelo caminho principal. O host SDL3 existe como feature opcional `sdl3-host`: compila helper C, expõe API Rust, apresenta `PlatinumFrameHostOutput`, publica a entrada no `InputRouterHandle` existente e aceita PCM do runtime global de áudio Platinum. A apresentação usa `SDL_Renderer` genérico, não o backend SDL_GPU do Eidos. O host exige SDL3 de desenvolvimento via `pkg-config` ou `SDL3_ROOT`; Android permanece bloqueado até existir pacote SDL3/NDK validado. Os backends Eidos OpenGL e SDL3 GPU continuam vendorizados e sem compilação no host.
+Winit é o event/window host principal. O `WgpuPresenter` está implementado no caminho host, mas a entrega dos frames reais de Platinum ainda precisa ser ligada ao callback de redraw; não declarar a aceleração GPU do jogo concluída. O host SDL3 existe como feature opcional `sdl3-host`: compila helper C, expõe API Rust, apresenta `PlatinumFrameHostOutput`, publica a entrada no `InputRouterHandle` existente e aceita PCM do runtime global de áudio Platinum. A apresentação SDL3 usa `SDL_Renderer` genérico, não o backend SDL_GPU do Eidos. O host exige SDL3 de desenvolvimento via `pkg-config` ou `SDL3_ROOT`; Android permanece bloqueado até existir pacote SDL3/NDK validado. Os backends Eidos OpenGL e SDL3 GPU continuam vendorizados e sem compilação no host.
 
 ## Ordem de execução
 
