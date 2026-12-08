@@ -373,6 +373,53 @@ mod tests {
     }
 
     #[test]
+    fn command_metadata_uses_the_documented_ds_parameter_widths() {
+        let cases = [
+            (0x10, 1),
+            (0x11, 0),
+            (0x12, 1),
+            (0x13, 1),
+            (0x14, 1),
+            (0x15, 0),
+            (0x16, 16),
+            (0x17, 12),
+            (0x18, 16),
+            (0x19, 12),
+            (0x1A, 9),
+            (0x1B, 3),
+            (0x1C, 3),
+            (0x20, 1),
+            (0x21, 1),
+            (0x22, 1),
+            (0x23, 2),
+            (0x24, 1),
+            (0x25, 1),
+            (0x26, 1),
+            (0x27, 1),
+            (0x28, 1),
+            (0x29, 1),
+            (0x2A, 1),
+            (0x2B, 1),
+            (0x30, 1),
+            (0x31, 1),
+            (0x32, 1),
+            (0x33, 1),
+            (0x34, 32),
+            (0x40, 1),
+            (0x41, 0),
+            (0x50, 1),
+            (0x60, 1),
+            (0x70, 3),
+            (0x71, 2),
+            (0x72, 1),
+        ];
+
+        for (raw, expected) in cases {
+            assert_eq!(GxOpcode::from_raw(raw).parameter_count(), expected, "opcode 0x{raw:02X}");
+        }
+    }
+
+    #[test]
     fn empty_command_words_are_ignored() {
         assert!(decode_gx_command_stream(&[0, 0]).unwrap().is_empty());
     }
