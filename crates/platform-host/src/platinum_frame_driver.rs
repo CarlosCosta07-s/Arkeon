@@ -179,6 +179,7 @@ mod tests {
     use arkeon_engine::unified_view::PlatinumScene;
     use arkeon_renderer::present::{PresentationLayout, ScreenArrangement};
     use std::cell::Cell;
+    use std::rc::Rc;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum TestStepError {
@@ -190,7 +191,9 @@ mod tests {
         let runtime = GameRuntime::new();
         let mut guest = GuestMemorySession::new(32, 16);
         let gxfifo = GuestAddress::new(GX_GXFIFO_ADDRESS_BASE);
-        let committed = Cell::new(false);
+        let committed = Rc::new(Cell::new(false));
+        let commit_signal = Rc::clone(&committed);
+        let settings = ApplicationSettings::default();
         let presentation = crate::Hardware2dHostSession::new(PresentationLayout::Dual {
             arrangement: ScreenArrangement::Stacked,
             gap: 0,
@@ -201,7 +204,7 @@ mod tests {
         let mut callbacks = PlatinumFrameCallbacks::new(
             &mut guest,
             &mut host,
-            &ApplicationSettings::default(),
+            &settings,
             PlatinumFrameHostRequest::new(
                 PlatinumScene::Field,
                 BattleFormat::Single,
@@ -220,7 +223,7 @@ mod tests {
                     .unwrap();
                 Ok(())
             },
-            move |_: &mut GuestMemorySession, frame: u64| committed.set(frame == 1),
+            move |_: &mut GuestMemorySession, frame: u64| commit_signal.set(frame == 1),
         );
 
         let outcome = execute_platinum_frame(&runtime, IrqMask::new(1), &mut callbacks)
