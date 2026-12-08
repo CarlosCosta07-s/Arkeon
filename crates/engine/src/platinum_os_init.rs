@@ -116,10 +116,15 @@ pub enum PlatinumMiInitError {
 impl Display for PlatinumMiInitError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ApiFailure => formatter.write_str("MI_Init falhou sem uma sessão guest ARM9 vinculada"),
+            Self::ApiFailure => {
+                formatter.write_str("MI_Init falhou sem uma sessão guest ARM9 vinculada")
+            }
             Self::GuestMemory(error) => write!(formatter, "MMIO guest durante MI_Init: {error}"),
             Self::WramBankNotAssigned(value) => {
-                write!(formatter, "MI_Init deixou WRAMCNT={value:#04x}; esperado 0x03")
+                write!(
+                    formatter,
+                    "MI_Init deixou WRAMCNT={value:#04x}; esperado 0x03"
+                )
             }
             Self::Dma0ControlMismatch { expected, actual } => write!(
                 formatter,
@@ -133,7 +138,9 @@ impl Error for PlatinumMiInitError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::GuestMemory(error) => Some(error),
-            Self::ApiFailure | Self::WramBankNotAssigned(_) | Self::Dma0ControlMismatch { .. } => None,
+            Self::ApiFailure | Self::WramBankNotAssigned(_) | Self::Dma0ControlMismatch { .. } => {
+                None
+            }
         }
     }
 }
@@ -187,8 +194,7 @@ pub fn initialize_platinum_mi_after_exception(
         return Err(PlatinumMiInitError::WramBankNotAssigned(wram_after[0]));
     }
 
-    let expected_dma0_control =
-        dma0_control_before & !arkeon_ds_services::DMA_STOP_CLEAR_MASK_HIGH;
+    let expected_dma0_control = dma0_control_before & !arkeon_ds_services::DMA_STOP_CLEAR_MASK_HIGH;
     if dma0_control_after != expected_dma0_control {
         return Err(PlatinumMiInitError::Dma0ControlMismatch {
             expected: expected_dma0_control,
