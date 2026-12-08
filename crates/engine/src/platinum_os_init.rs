@@ -227,9 +227,9 @@ pub enum PlatinumVramExclusiveError {
 impl Display for PlatinumVramExclusiveError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ApiFailure => formatter.write_str(
-                "OSi_InitVramExclusive falhou sem uma sessão guest vinculada",
-            ),
+            Self::ApiFailure => {
+                formatter.write_str("OSi_InitVramExclusive falhou sem uma sessão guest vinculada")
+            }
             Self::BanksStillLocked(mask) => write!(
                 formatter,
                 "OSi_InitVramExclusive deixou banks VRAM ocupadas: {mask:#06x}"
@@ -398,9 +398,11 @@ mod tests {
     #[test]
     fn vram_exclusive_stage_resets_all_nine_bank_owners() {
         let mut session = GuestMemorySession::new(64, 32);
-        assert!(session.with_vram_exclusive_c_api(|| {
-            crate::vram_exclusive_ffi::osi_try_lock_vram(0x01FF, 0x42)
-        }) == 1);
+        assert!(
+            session.with_vram_exclusive_c_api(|| {
+                crate::vram_exclusive_ffi::osi_try_lock_vram(0x01FF, 0x42)
+            }) == 1
+        );
         let report = super::initialize_platinum_vram_exclusive(&mut session)
             .expect("executar OSi_InitVramExclusive depois de VAlarm");
         assert_eq!(report.occupied_mask, 0);
