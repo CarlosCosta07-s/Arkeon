@@ -2338,8 +2338,7 @@ impl GuestMemorySession {
                 });
             }
             let value = u32::from_le_bytes([source[0], source[1], source[2], source[3]]);
-            let opcode = ((guest_address.get() - GX_COMMAND_PORTS_ADDRESS_BASE) / 4) as u8
-                + 0x10;
+            let opcode = ((guest_address.get() - GX_COMMAND_PORTS_ADDRESS_BASE) / 4) as u8 + 0x10;
             self.geometry_fifo
                 .write_command_port(opcode, value)
                 .map_err(GuestMemoryError::GeometryFifo)?;
