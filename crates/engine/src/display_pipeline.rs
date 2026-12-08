@@ -15,8 +15,8 @@ use arkeon_ds_services::display_memory::DsDisplayMemorySnapshot;
 use arkeon_ds_services::vram_memory::DsVramMemorySnapshot;
 use arkeon_renderer::affine_bg::AffineBgTransform;
 use arkeon_renderer::background_builder::{
-    BackgroundBuildError, RenderedBackground, render_affine_background,
-    render_bitmap_background, render_extended_affine_background, render_text_background,
+    BackgroundBuildError, RenderedBackground, render_affine_background, render_bitmap_background,
+    render_extended_affine_background, render_text_background,
 };
 use arkeon_renderer::color_effects::{ColorEffectConfig, ColorEffectMode};
 use arkeon_renderer::compose::{
@@ -33,9 +33,7 @@ use arkeon_renderer::present::{
     compose_presented_frame,
 };
 use arkeon_renderer::vram::{Vram, VramError, VramWindow};
-use arkeon_renderer::windows::{
-    ObjWindowMask, RectWindow, WindowError, WindowSystem,
-};
+use arkeon_renderer::windows::{ObjWindowMask, RectWindow, WindowError, WindowSystem};
 
 const DISPCNT: usize = 0x00;
 const BG0CNT: usize = 0x08;
@@ -156,25 +154,39 @@ impl Error for DisplayPipelineError {
 }
 
 impl From<VramError> for DisplayPipelineError {
-    fn from(error: VramError) -> Self { Self::Vram(error) }
+    fn from(error: VramError) -> Self {
+        Self::Vram(error)
+    }
 }
 impl From<BackgroundBuildError> for DisplayPipelineError {
-    fn from(error: BackgroundBuildError) -> Self { Self::Background(error) }
+    fn from(error: BackgroundBuildError) -> Self {
+        Self::Background(error)
+    }
 }
 impl From<ObjError> for DisplayPipelineError {
-    fn from(error: ObjError) -> Self { Self::Object(error) }
+    fn from(error: ObjError) -> Self {
+        Self::Object(error)
+    }
 }
 impl From<ComposeError> for DisplayPipelineError {
-    fn from(error: ComposeError) -> Self { Self::Composition(error) }
+    fn from(error: ComposeError) -> Self {
+        Self::Composition(error)
+    }
 }
 impl From<WindowError> for DisplayPipelineError {
-    fn from(error: WindowError) -> Self { Self::Windows(error) }
+    fn from(error: WindowError) -> Self {
+        Self::Windows(error)
+    }
 }
 impl From<MosaicError> for DisplayPipelineError {
-    fn from(error: MosaicError) -> Self { Self::Mosaic(error) }
+    fn from(error: MosaicError) -> Self {
+        Self::Mosaic(error)
+    }
 }
 impl From<PresentationError> for DisplayPipelineError {
-    fn from(error: PresentationError) -> Self { Self::Presentation(error) }
+    fn from(error: PresentationError) -> Self {
+        Self::Presentation(error)
+    }
 }
 
 /// Renderiza um quadro completo a partir dos snapshots dos serviços DS.
@@ -280,20 +292,30 @@ fn render_engine(
         let transform = affine_transform(registers, bg_index);
         let mut rendered = match bg_registers.kind {
             BackgroundKind::Disabled => continue,
-            BackgroundKind::Text => render_text_background(
-                vram, display, bg_index, bgcnt, hofs, vofs, &bg_palette,
-            )?,
-            BackgroundKind::Affine => render_affine_background(
-                vram, display, bg_index, bgcnt, transform, &bg_palette,
-            )?,
+            BackgroundKind::Text => {
+                render_text_background(vram, display, bg_index, bgcnt, hofs, vofs, &bg_palette)?
+            }
+            BackgroundKind::Affine => {
+                render_affine_background(vram, display, bg_index, bgcnt, transform, &bg_palette)?
+            }
             BackgroundKind::Extended => {
                 if bgcnt & (1 << 7) != 0 {
                     render_bitmap_background(
-                        vram, display, bg_index, bgcnt, transform, &bg_palette,
+                        vram,
+                        display,
+                        bg_index,
+                        bgcnt,
+                        transform,
+                        &bg_palette,
                     )?
                 } else {
                     render_extended_affine_background(
-                        vram, display, bg_index, bgcnt, transform, &bg_palette,
+                        vram,
+                        display,
+                        bg_index,
+                        bgcnt,
+                        transform,
+                        &bg_palette,
                     )?
                 }
             }
@@ -439,11 +461,7 @@ fn render_objects(
         ObjMapping::TwoDimensional
     };
     let layer = ObjLayer::new(oam, &tiles, mapping)?;
-    Ok(layer.render_frame_with_mosaic(
-        DS_SCREEN_WIDTH,
-        DS_SCREEN_HEIGHT,
-        mosaic.objects(),
-    )?)
+    Ok(layer.render_frame_with_mosaic(DS_SCREEN_WIDTH, DS_SCREEN_HEIGHT, mosaic.objects())?)
 }
 
 fn engine_resources<'a>(
@@ -505,12 +523,8 @@ fn color_effects(registers: &[u8]) -> ColorEffectConfig {
         3 => ColorEffectMode::Darken { evy: brightness },
         _ => ColorEffectMode::None,
     };
-    ColorEffectConfig::new(
-        mode,
-        (control & 0x3F) as u8,
-        ((control >> 8) & 0x3F) as u8,
-    )
-    .expect("coeficientes de hardware já limitados a 0..=16")
+    ColorEffectConfig::new(mode, (control & 0x3F) as u8, ((control >> 8) & 0x3F) as u8)
+        .expect("coeficientes de hardware já limitados a 0..=16")
 }
 
 fn read_u16(bytes: &[u8], offset: usize) -> u16 {
@@ -550,7 +564,10 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!((result.presented.width, result.presented.height), (256, 384));
+        assert_eq!(
+            (result.presented.width, result.presented.height),
+            (256, 384)
+        );
         assert_eq!(result.top.len(), 256 * 192);
         assert_eq!(result.bottom.len(), 256 * 192);
         assert!(result.top.iter().all(|pixel| *pixel == [0, 0, 0, 255]));
@@ -574,10 +591,7 @@ mod tests {
             DISPLAY_MAIN_REGISTERS_BASE + 0x08,
             &(1_u16 << 2).to_le_bytes(),
         ));
-        assert!(display.write_guest(
-            DS_PALETTE_RAM_BASE + 2,
-            &0x001F_u16.to_le_bytes(),
-        ));
+        assert!(display.write_guest(DS_PALETTE_RAM_BASE + 2, &0x001F_u16.to_le_bytes(),));
         // Leave the Sub Engine disabled; only the top framebuffer is red.
         let result = render_ds_frame(
             &vram.snapshot(),
@@ -598,10 +612,7 @@ mod tests {
             DISPLAY_MAIN_REGISTERS_BASE,
             &((1_u32 << 16) | (1 << 8) | (1 << 3)).to_le_bytes(),
         ));
-        assert!(display.write_guest(
-            DISPLAY_SUB_REGISTERS_BASE,
-            &0_u32.to_le_bytes(),
-        ));
+        assert!(display.write_guest(DISPLAY_SUB_REGISTERS_BASE, &0_u32.to_le_bytes(),));
         let result = render_ds_frame(
             &DsVramMemory::new().snapshot(),
             &display.snapshot(),
@@ -609,10 +620,15 @@ mod tests {
         )
         .unwrap();
 
-        assert!(result.report.pending_features.contains(&PendingDisplayFeature {
-            engine: DisplayEngine::Main,
-            bg_index: Some(0),
-            kind: PendingDisplayFeatureKind::ThreeDBackground,
-        }));
+        assert!(
+            result
+                .report
+                .pending_features
+                .contains(&PendingDisplayFeature {
+                    engine: DisplayEngine::Main,
+                    bg_index: Some(0),
+                    kind: PendingDisplayFeatureKind::ThreeDBackground,
+                })
+        );
     }
 }
