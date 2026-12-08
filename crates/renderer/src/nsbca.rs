@@ -16,6 +16,7 @@ const MAX_ANIMATIONS: usize = 1024;
 const MAX_TRACKS: usize = 256;
 const MAX_SAMPLES: usize = 65_536;
 const FX32_ONE: i128 = 4096;
+const FX32_SCALE: u32 = 4096;
 
 /// Erro de validação ou decodificação de um recurso NSBCA.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,10 +151,20 @@ impl EidosNsbcaAnimation {
         track_index: usize,
         frame: u16,
     ) -> Result<Option<EidosNsbcaTrs>, EidosNsbcaError> {
+        self.sample_track_fx32(track_index, u32::from(frame) * FX32_SCALE)
+    }
+
+    /// Amostra uma trilha usando o relógio fx32 20.12 do NitroSystem.
+    pub fn sample_track_fx32(
+        &self,
+        track_index: usize,
+        frame_fx32: u32,
+    ) -> Result<Option<EidosNsbcaTrs>, EidosNsbcaError> {
         let Some(track) = self.tracks.get(track_index) else {
             return Ok(None);
         };
-        track.sample(frame.min(self.frame_count - 1)).map(Some)
+        let last_frame = u32::from(self.frame_count - 1) * FX32_SCALE;
+        track.sample(frame_fx32.min(last_frame)).map(Some)
     }
 
     /// Localiza a trilha de um node e amostra seus canais.
@@ -162,6 +173,15 @@ impl EidosNsbcaAnimation {
         target_index: u8,
         frame: u16,
     ) -> Result<Option<EidosNsbcaTrs>, EidosNsbcaError> {
+        self.sample_target_fx32(target_index, u32::from(frame) * FX32_SCALE)
+    }
+
+    /// Localiza a trilha de um node e amostra seus canais no relógio fx32 20.12.
+    pub fn sample_target_fx32(
+        &self,
+        target_index: u8,
+        frame_fx32: u32,
+    ) -> Result<Option<EidosNsbcaTrs>, EidosNsbcaError> {
         let Some(track) = self
             .tracks
             .iter()
@@ -169,7 +189,8 @@ impl EidosNsbcaAnimation {
         else {
             return Ok(None);
         };
-        track.sample(frame.min(self.frame_count - 1)).map(Some)
+        let last_frame = u32::from(self.frame_count - 1) * FX32_SCALE;
+        track.sample(frame_fx32.min(last_frame)).map(Some)
     }
 
     /// Compõe uma matriz local fx32 usando os canais e o pose base do node.
@@ -180,10 +201,19 @@ impl EidosNsbcaAnimation {
         node: &EidosModelNode,
         frame: u16,
     ) -> Result<Option<EidosMatrix4>, EidosNsbcaError> {
+        self.sample_local_matrix_fx32(node, u32::from(frame) * FX32_SCALE)
+    }
+
+    /// Compõe a matriz local em um instante fx32 20.12, preservando subquadros.
+    pub fn sample_local_matrix_fx32(
+        &self,
+        node: &EidosModelNode,
+        frame_fx32: u32,
+    ) -> Result<Option<EidosMatrix4>, EidosNsbcaError> {
         let Ok(target_index) = u8::try_from(node.index) else {
             return Ok(None);
         };
-        let Some(trs) = self.sample_target(target_index, frame)? else {
+        let Some(trs) = self.sample_target_fx32(target_index, frame_fx32)? else {
             return Ok(None);
         };
         if trs.translation.iter().all(Option::is_none)
@@ -325,21 +355,23 @@ pub(crate) struct AnimationTrack {
 }
 
 impl AnimationTrack {
-    fn sample(&self, frame: u16) -> Result<EidosNsbcaTrs, EidosNsbcaError> {
+    fn sample(&self, frame_fx32: u32) -> Result<EidosNsbcaTrs, EidosNsbcaError> {
         let mut translation = [None; 3];
         let mut scale = [None; 3];
-        for axis in 0..3 {
-            if let Some(curve) = &self.translation[axis] {
-                translation[axis] = Some(curve.sample(frame)?);
+        for (axis, curve) in self.translation.iter().enumerate() {
+            if let Some(curve) = curve {
+                translation[axis] = Some(curve.sample_fx32(frame_fx32)?);
             }
-            if let Some(curve) = &self.scale[axis] {
-                scale[axis] = Some(curve.sample(frame)?);
+        }
+        for (axis, curve) in self.scale.iter().enumerate() {
+            if let Some(curve) = curve {
+                scale[axis] = Some(curve.sample_fx32(frame_fx32)?);
             }
         }
         let rotation = self
             .rotation
             .as_ref()
-            .map(|curve| curve.sample(frame))
+            .map(|curve| curve.sample_fx32(frame_fx32))
             .transpose()?;
         Ok(EidosNsbcaTrs {
             target_index: self.target_index,
@@ -365,8 +397,8 @@ trait Interpolate: Copy {
     fn interpolate(
         left: Self,
         right: Self,
-        numerator: u16,
-        denominator: u16,
+        numerator: u32,
+        denominator: u32,
     ) -> Result<Self, EidosNsbcaError>;
 }
 
@@ -374,8 +406,8 @@ impl Interpolate for i32 {
     fn interpolate(
         left: Self,
         right: Self,
-        numerator: u16,
-        denominator: u16,
+        numerator: u32,
+        denominator: u32,
     ) -> Result<Self, EidosNsbcaError> {
         let delta = i128::from(right) - i128::from(left);
         let value = i128::from(left) + delta * i128::from(numerator) / i128::from(denominator);
@@ -387,8 +419,8 @@ impl Interpolate for [i32; 9] {
     fn interpolate(
         left: Self,
         right: Self,
-        numerator: u16,
-        denominator: u16,
+        numerator: u32,
+        denominator: u32,
     ) -> Result<Self, EidosNsbcaError> {
         let mut output = [0_i32; 9];
         for index in 0..9 {
@@ -400,6 +432,10 @@ impl Interpolate for [i32; 9] {
 
 impl<T: Interpolate> Curve<T> {
     fn sample(&self, frame: u16) -> Result<T, EidosNsbcaError> {
+        self.sample_fx32(u32::from(frame) * FX32_SCALE)
+    }
+
+    fn sample_fx32(&self, frame_fx32: u32) -> Result<T, EidosNsbcaError> {
         match self {
             Self::Constant(value) => Ok(*value),
             Self::Samples {
@@ -410,30 +446,38 @@ impl<T: Interpolate> Curve<T> {
             } => {
                 let first = *values.first().ok_or(EidosNsbcaError::InvalidCurve)?;
                 let last = *values.last().ok_or(EidosNsbcaError::InvalidCurve)?;
-                if values.len() == 1 || frame <= *start_frame {
+                if values.len() == 1 {
                     return Ok(first);
                 }
-                if frame >= end_frame.saturating_sub(*step) {
+                let start_fx32 = u32::from(*start_frame) * FX32_SCALE;
+                if frame_fx32 <= start_fx32 {
+                    return Ok(first);
+                }
+                let step_fx32 = u32::from(*step) * FX32_SCALE;
+                let last_fx32 =
+                    u32::from(end_frame.saturating_sub(*step)) * FX32_SCALE;
+                if frame_fx32 >= last_fx32 {
                     return Ok(last);
                 }
-                let elapsed = frame - *start_frame;
-                let index = usize::from(elapsed / *step);
-                let remainder = elapsed % *step;
+                let elapsed = frame_fx32 - start_fx32;
+                let sample_index = usize::try_from(elapsed / step_fx32)
+                    .map_err(|_| EidosNsbcaError::ResourceLimit)?;
+                let remainder = elapsed % step_fx32;
                 if remainder == 0 {
                     return values
-                        .get(index)
+                        .get(sample_index)
                         .copied()
                         .ok_or(EidosNsbcaError::InvalidCurve);
                 }
                 let left = values
-                    .get(index)
+                    .get(sample_index)
                     .copied()
                     .ok_or(EidosNsbcaError::InvalidCurve)?;
                 let right = values
-                    .get(index + 1)
+                    .get(sample_index + 1)
                     .copied()
                     .ok_or(EidosNsbcaError::InvalidCurve)?;
-                T::interpolate(left, right, remainder, *step)
+                T::interpolate(left, right, remainder, step_fx32)
             }
         }
     }
