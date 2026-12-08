@@ -6,6 +6,7 @@
 mod gx_geometry_host;
 mod hardware_2d_host;
 mod platinum_frame_host;
+mod platinum_frame_driver;
 mod wgpu_presenter;
 mod window_host;
 
@@ -17,6 +18,7 @@ pub use platinum_frame_host::{
     PlatinumFrameHostError, PlatinumFrameHostOutput, PlatinumFrameHostRequest,
     PlatinumFrameHostSession,
 };
+pub use platinum_frame_driver::{PlatinumFrameCallbackError, PlatinumFrameCallbacks};
 pub use wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError, aspect_fit_scale};
 
 pub use window_host::{
