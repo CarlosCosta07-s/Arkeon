@@ -307,6 +307,61 @@ pub struct EidosNsbmdPlayerResources<'a> {
     pub playback_mode: EidosNsbcaPlaybackMode,
 }
 
+/// Recursos de modelo e identificação usados para carregar uma animação MapProp.
+pub struct EidosMapPropPlayerResources<'a> {
+    /// Caminho NitroFS do NARC de modelos.
+    pub model_narc_path: &'a str,
+    /// Membro NSBMD no NARC de modelos.
+    pub model_member_index: usize,
+    /// Caminho NitroFS do NARC de texturas.
+    pub texture_narc_path: &'a str,
+    /// Membro NSBTX no NARC de texturas.
+    pub texture_member_index: usize,
+    /// Índice MapPropModelID na lista de animações Platinum.
+    pub map_prop_model_id: u32,
+    /// Slot de animação no intervalo 0..4.
+    pub animation_index: usize,
+    /// Indica se esta chamada corresponde à fase de carregamento adiado.
+    pub is_deferred_loading: bool,
+    /// Relógio de reprodução escolhido pelo chamador.
+    pub playback_mode: EidosNsbcaPlaybackMode,
+}
+
+/// Player NSBMD criado por uma entrada do catálogo MapProp de Platinum.
+pub struct EidosMapPropNsbmdPlayer {
+    /// Entrada original do catálogo, incluindo flags de deferred/bicycle slope.
+    pub spec: EidosMapPropAnimationSpec,
+    /// Player NSBMD/NSBCA que atualiza a hierarquia de bones.
+    pub player: EidosNsbmdPlayer,
+}
+
+/// Erro ao resolver um MapProp e construir seu player animado.
+#[derive(Debug)]
+pub enum EidosMapPropPlayerLoadError {
+    /// O catálogo de MapProp não pôde ser resolvido.
+    Catalog(EidosMapPropAnimationVfsError),
+    /// O modelo, a textura ou o NSBCA não pôde ser carregado.
+    Player(EidosNsbmdPlayerError),
+}
+
+impl Display for EidosMapPropPlayerLoadError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Catalog(error) => write!(formatter, "catálogo MapProp: {error}"),
+            Self::Player(error) => write!(formatter, "player MapProp: {error}"),
+        }
+    }
+}
+
+impl Error for EidosMapPropPlayerLoadError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Catalog(error) => Some(error),
+            Self::Player(error) => Some(error),
+        }
+    }
+}
+
 /// Erros ao montar e atualizar um player NSBMD/NSBCA.
 #[derive(Debug)]
 pub enum EidosNsbmdPlayerError {
@@ -502,6 +557,52 @@ impl EidosNsbmdPlayer {
     pub fn scene_mut(&mut self) -> &mut EidosNsbmdNsbtxScene {
         &mut self.scene
     }
+}
+
+/// Resolve o catálogo Platinum e carrega um player para um slot MapProp.
+///
+/// O slot selecionado aponta para um membro em arc/bm_anime.narc e, nesta
+/// revisão de Platinum, a animação NSBCA dentro desse membro é a posição zero.
+/// A entrada é ignorada quando o flag de carregamento adiado não corresponde
+/// à fase informada pelo chamador.
+///
+/// # Errors
+///
+/// Retorna erro se o catálogo MapProp, o NARC de modelo/textura ou o NSBCA for
+/// inválido ou não puder ser resolvido pelo DataVfs.
+pub fn load_eidos_map_prop_nsbmd_player_from_vfs(
+    vfs: &DataVfs,
+    resources: &EidosMapPropPlayerResources<'_>,
+) -> Result<Option<EidosMapPropNsbmdPlayer>, EidosMapPropPlayerLoadError> {
+    let Some(spec) = resolve_map_prop_animation_from_vfs(
+        vfs,
+        resources.map_prop_model_id,
+        resources.animation_index,
+    )
+    .map_err(EidosMapPropPlayerLoadError::Catalog)?
+    else {
+        return Ok(None);
+    };
+    if spec.deferred_loading != resources.is_deferred_loading {
+        return Ok(None);
+    }
+
+    let player = EidosNsbmdPlayer::load(
+        vfs,
+        &EidosNsbmdPlayerResources {
+            model_narc_path: resources.model_narc_path,
+            model_member_index: resources.model_member_index,
+            texture_narc_path: resources.texture_narc_path,
+            texture_member_index: resources.texture_member_index,
+            animation_narc_path: MAP_PROP_ANIMATION_NARC_PATH,
+            animation_member_index: spec.animation_archive_id as usize,
+            animation_index: 0,
+            playback_mode: resources.playback_mode,
+        },
+    )
+    .map_err(EidosMapPropPlayerLoadError::Player)?;
+
+    Ok(Some(EidosMapPropNsbmdPlayer { spec, player }))
 }
 
 /// Resolve e carrega um modelo NSBMD e seu arquivo NSBTX através do VFS do Arkeon.
