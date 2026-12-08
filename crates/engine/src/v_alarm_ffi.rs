@@ -133,6 +133,7 @@ mod tests {
 
     #[test]
     fn v_alarm_symbols_fail_closed_without_a_bound_session() {
+        let _irq_guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let before = v_alarm_api_failure_count();
         os_init_v_alarm();
         assert_eq!(os_is_v_alarm_available(), 0);
@@ -141,6 +142,7 @@ mod tests {
 
     #[test]
     fn v_alarm_state_is_isolated_between_guest_sessions() {
+        let _irq_guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut first = GuestMemorySession::new(64, 32);
         let second = GuestMemorySession::new(64, 32);
         {
