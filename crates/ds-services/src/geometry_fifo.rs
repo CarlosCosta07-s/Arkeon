@@ -83,6 +83,19 @@ struct PendingDirectCommand {
     valid: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct PendingIndirectCommand {
+    parameters: [u32; 32],
+    parameter_count: u8,
+}
+
+impl PendingIndirectCommand {
+    const EMPTY: Self = Self {
+        parameters: [0; 32],
+        parameter_count: 0,
+    };
+}
+
 /// Quantidade de parâmetros de um opcode GX conhecido; None significa reservado.
 #[must_use]
 pub const fn gx_opcode_parameter_count(opcode: u8) -> Option<u8> {
@@ -128,7 +141,7 @@ pub struct DsGeometryFifo {
     direct_parameters_remaining: u8,
     direct_dummy_after_word: bool,
     direct_needs_dummy: bool,
-    indirect_parameters_remaining: [u8; INDIRECT_OPCODE_COUNT],
+    indirect_commands: [PendingIndirectCommand; INDIRECT_OPCODE_COUNT],
     position_stack_pointer: u8,
     projection_stack_pointer: u8,
     matrix_stack_busy: bool,
@@ -171,7 +184,7 @@ impl DsGeometryFifo {
             direct_parameters_remaining: 0,
             direct_dummy_after_word: false,
             direct_needs_dummy: false,
-            indirect_parameters_remaining: [0; INDIRECT_OPCODE_COUNT],
+            indirect_commands: [PendingIndirectCommand::EMPTY; INDIRECT_OPCODE_COUNT],
             position_stack_pointer: 0,
             projection_stack_pointer: 0,
             matrix_stack_busy: false,
@@ -268,6 +281,10 @@ impl DsGeometryFifo {
     }
 
     /// Recebe uma escrita em uma porta indireta 0x04000440..0x040005FF.
+    ///
+    /// Parâmetros são acumulados por opcode. A sequência completa só é publicada
+    /// na FIFO quando o último parâmetro chega; uma tentativa bloqueada por FIFO
+    /// cheia preserva os parâmetros anteriores e não consome o último valor.
     pub fn write_command_port(
         &mut self,
         opcode: u8,
@@ -278,12 +295,8 @@ impl DsGeometryFifo {
         }
         let Some(parameter_count) = gx_opcode_parameter_count(opcode) else {
             return Ok(());
-        };
-        if self.available_entries() == 0 {
-            return Err(DsGeometryFifoError::FifoFull);
         }
 
-        let index = usize::from(opcode - INDIRECT_OPCODE_BASE);
         if parameter_count == 0 {
             self.enqueue_entry(DsGeometryFifoEntry {
                 opcode,
@@ -291,16 +304,35 @@ impl DsGeometryFifo {
             })?;
             return Ok(());
         }
-        let remaining = if self.indirect_parameters_remaining[index] == 0 {
-            parameter_count
-        } else {
-            self.indirect_parameters_remaining[index]
-        };
-        self.enqueue_entry(DsGeometryFifoEntry {
-            opcode,
-            parameter: value,
-        })?;
-        self.indirect_parameters_remaining[index] = remaining - 1;
+
+        let index = usize::from(opcode - INDIRECT_OPCODE_BASE);
+        let expected = usize::from(parameter_count);
+        let collected = usize::from(self.indirect_commands[index].parameter_count);
+
+        if collected + 1 < expected {
+            let pending = &mut self.indirect_commands[index];
+            pending.parameters[collected] = value;
+            pending.parameter_count += 1;
+            return Ok(());
+        }
+
+        if self.available_entries() < expected {
+            return Err(DsGeometryFifoError::FifoFull);
+        }
+
+        let mut completed_parameters = [0_u32; 32];
+        completed_parameters[..collected].copy_from_slice(
+            &self.indirect_commands[index].parameters[..collected],
+        );
+        completed_parameters[collected] = value;
+
+        for parameter in completed_parameters[..expected].iter().copied() {
+            self.enqueue_entry(DsGeometryFifoEntry {
+                opcode,
+                parameter,
+            })?;
+        }
+        self.indirect_commands[index] = PendingIndirectCommand::EMPTY;
         Ok(())
     }
 
@@ -551,20 +583,53 @@ mod tests {
     }
 
     #[test]
-    fn command_ports_collect_the_documented_number_of_parameters() {
+    fn indirect_command_is_enqueued_only_after_all_parameters_arrive() {
         let mut fifo = DsGeometryFifo::new();
-        for parameter in 0..16 {
+        for parameter in 0..15 {
             fifo.write_command_port(0x16, parameter).unwrap();
         }
+        assert_eq!(fifo.pending_entry_count(), 0);
+        assert_eq!(fifo.fifo_entry_count(), 0);
+        assert_eq!(fifo.pipe_entry_count(), 0);
+
+        fifo.write_command_port(0x16, 15).unwrap();
         assert_eq!(fifo.pending_entry_count(), 16);
-        assert_eq!(
-            fifo.take_pipe_entry().unwrap(),
-            DsGeometryFifoEntry {
-                opcode: 0x16,
-                parameter: 0
-            }
-        );
+        assert_eq!(fifo.pipe_entry_count(), 4);
+        assert_eq!(fifo.fifo_entry_count(), 12);
+
+        let entries: Vec<_> = (0..16)
+            .map(|_| fifo.take_pipe_entry().unwrap())
+            .collect();
+        for (parameter, entry) in entries.iter().enumerate() {
+            assert_eq!(entry.opcode, 0x16);
+            assert_eq!(entry.parameter, parameter as u32);
+        }
         assert_eq!(gx_opcode_parameter_count(0x16), Some(16));
+    }
+
+    #[test]
+    fn indirect_command_ports_keep_partial_parameters_separate_when_interleaved() {
+        let mut fifo = DsGeometryFifo::new();
+        fifo.write_command_port(0x16, 0xA0).unwrap();
+        assert_eq!(fifo.pending_entry_count(), 0);
+
+        fifo.write_command_port(0x10, 2).unwrap();
+        assert_eq!(fifo.pending_entry_count(), 1);
+
+        for parameter in 1..16 {
+            fifo.write_command_port(0x16, 0xA0 + parameter).unwrap();
+        }
+        assert_eq!(fifo.pending_entry_count(), 17);
+
+        let matrix_mode = fifo.take_pipe_entry().unwrap();
+        assert_eq!(matrix_mode.opcode, 0x10);
+        assert_eq!(matrix_mode.parameter, 2);
+
+        for expected in 0..16 {
+            let entry = fifo.take_pipe_entry().unwrap();
+            assert_eq!(entry.opcode, 0x16);
+            assert_eq!(entry.parameter, 0xA0 + expected);
+        }
     }
 
     #[test]
