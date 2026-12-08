@@ -27,6 +27,12 @@ use arkeon_ds_services::{
     VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
     run_host_os_init_lock_peer_pair,
 };
+use arkeon_ds_services::geometry_fifo::{
+    DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError,
+    GX_COMMAND_PORTS_ADDRESS_BASE, GX_COMMAND_PORTS_ADDRESS_END,
+    GX_GXFIFO_ADDRESS_BASE, GX_GXFIFO_ADDRESS_END, GX_RAM_COUNT_ADDRESS,
+    GX_STATUS_ADDRESS,
+};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::ptr::NonNull;
@@ -782,7 +788,9 @@ pub enum GuestMemoryError {
         /// Comprimento solicitado.
         length: u64,
     },
-    /// O acesso ao transporte FIFO encontrou o estado indicado pelo NitroSDK.
+    /// O acesso à FIFO GX encontrou o estado indicado pela Geometry Engine.
+    GeometryFifo(DsGeometryFifoError),
+    /// O acesso ao transporte FIFO PXI encontrou o estado indicado pelo NitroSDK.
     PxiTransport(PxiTransportError),
 }
 
@@ -853,6 +861,7 @@ impl Display for GuestMemoryError {
                 "acesso MMIO não suportado em {:#010x} ({length} bytes)",
                 address.get()
             ),
+            Self::GeometryFifo(error) => write!(formatter, "falha na Geometry FIFO: {error}"),
             Self::PxiTransport(error) => {
                 write!(formatter, "falha no transporte PXI FIFO: {error}")
             }
@@ -1291,6 +1300,7 @@ pub struct GuestMemorySession {
     mi_exmemcnt: MiExMemcntRegister,
     vram_memory: DsVramMemory,
     display_memory: DsDisplayMemory,
+    geometry_fifo: DsGeometryFifo,
     os_init_lock_pair_attempted: bool,
     os_init_lock_pair_complete: bool,
     allocated_bytes: usize,
@@ -1326,6 +1336,7 @@ impl GuestMemorySession {
             mi_exmemcnt: MiExMemcntRegister::default(),
             vram_memory: DsVramMemory::new(),
             display_memory: DsDisplayMemory::new(),
+            geometry_fifo: DsGeometryFifo::new(),
             os_init_lock_pair_attempted: false,
             os_init_lock_pair_complete: false,
             allocated_bytes: 0,
@@ -1635,6 +1646,44 @@ impl GuestMemorySession {
         self.display_memory.snapshot()
     }
 
+    /// Retira uma entrada do PIPE GX para o consumidor host da Geometry Engine.
+    pub fn take_geometry_fifo_pipe_entry(&mut self) -> Option<DsGeometryFifoEntry> {
+        self.geometry_fifo.take_pipe_entry()
+    }
+
+    /// Publica o estado parcial das pilhas matriciais calculado pelo executor GX.
+    pub fn set_geometry_matrix_status(
+        &mut self,
+        position_stack_pointer: u8,
+        projection_stack_pointer: u8,
+        stack_busy: bool,
+        stack_error: bool,
+    ) {
+        self.geometry_fifo.set_matrix_status(
+            position_stack_pointer,
+            projection_stack_pointer,
+            stack_busy,
+            stack_error,
+        );
+    }
+
+    /// Publica se o interpretador host está executando uma entrada retirada do PIPE.
+    pub fn set_geometry_engine_busy(&mut self, busy: bool) {
+        self.geometry_fifo.set_engine_busy(busy);
+    }
+
+    /// Consulta a condição de IRQ FIFO; a entrega ao IF ainda é feita pelo host.
+    #[must_use]
+    pub fn geometry_fifo_irq_asserted(&self) -> bool {
+        self.geometry_fifo.fifo_irq_asserted()
+    }
+
+    /// Consome o pedido de reset de pilhas emitido ao reconhecer GXSTAT bit 15.
+    pub fn take_geometry_matrix_stack_reset_request(&mut self) -> bool {
+        self.geometry_fifo.take_matrix_stack_reset_request()
+    }
+
+
     /// Devolve um handle compartilhado para o peer ARM7 usado pelo runtime.
     ///
     /// O handle compartilha somente os dois nibbles IPCSYNC. O agendamento do
@@ -1926,6 +1975,46 @@ impl GuestMemorySession {
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
 
+        let gxfifo_range = GuestAddressRange::new(
+            GuestAddress::new(GX_GXFIFO_ADDRESS_BASE),
+            (GX_GXFIFO_ADDRESS_END - GX_GXFIFO_ADDRESS_BASE) as usize,
+        )?;
+        let command_ports_range = GuestAddressRange::new(
+            GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE),
+            (GX_COMMAND_PORTS_ADDRESS_END - GX_COMMAND_PORTS_ADDRESS_BASE) as usize,
+        )?;
+        if requested.overlaps(gxfifo_range) || requested.overlaps(command_ports_range) {
+            return Err(GuestMemoryError::UnsupportedMmioAccess {
+                address: guest_address,
+                length: requested.len(),
+            });
+        }
+
+        let gx_status_range = GuestAddressRange::new(GuestAddress::new(GX_STATUS_ADDRESS), 4)?;
+        if requested.overlaps(gx_status_range) {
+            if domain != GuestMemoryDomain::Arm9 || requested != gx_status_range {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            destination.copy_from_slice(&self.geometry_fifo.gx_status().to_le_bytes());
+            return Ok(true);
+        }
+
+        let ram_count_range = GuestAddressRange::new(GuestAddress::new(GX_RAM_COUNT_ADDRESS), 4)?;
+        if requested.overlaps(ram_count_range) {
+            if domain != GuestMemoryDomain::Arm9 || requested != ram_count_range {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            // Polygon List RAM e Vertex RAM ainda não são produzidos pelo host.
+            destination.copy_from_slice(&0_u32.to_le_bytes());
+            return Ok(true);
+        }
+
         if self
             .display_memory
             .overlaps_guest_access(guest_address.get(), destination.len())
@@ -2211,6 +2300,72 @@ impl GuestMemorySession {
         source: &[u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
+
+        let gxfifo_range = GuestAddressRange::new(
+            GuestAddress::new(GX_GXFIFO_ADDRESS_BASE),
+            (GX_GXFIFO_ADDRESS_END - GX_GXFIFO_ADDRESS_BASE) as usize,
+        )?;
+        if requested.overlaps(gxfifo_range) {
+            if domain != GuestMemoryDomain::Arm9
+                || !gxfifo_range.contains(requested)
+                || source.len() != 4
+                || guest_address.get() & 3 != 0
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let value = u32::from_le_bytes([source[0], source[1], source[2], source[3]]);
+            self.geometry_fifo
+                .write_direct_word(value)
+                .map_err(GuestMemoryError::GeometryFifo)?;
+            return Ok(true);
+        }
+
+        let command_ports_range = GuestAddressRange::new(
+            GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE),
+            (GX_COMMAND_PORTS_ADDRESS_END - GX_COMMAND_PORTS_ADDRESS_BASE) as usize,
+        )?;
+        if requested.overlaps(command_ports_range) {
+            if domain != GuestMemoryDomain::Arm9
+                || !command_ports_range.contains(requested)
+                || source.len() != 4
+                || guest_address.get() & 3 != 0
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let value = u32::from_le_bytes([source[0], source[1], source[2], source[3]]);
+            let opcode = ((guest_address.get() - GX_COMMAND_PORTS_ADDRESS_BASE) / 4) as u8;
+            self.geometry_fifo
+                .write_command_port(opcode, value)
+                .map_err(GuestMemoryError::GeometryFifo)?;
+            return Ok(true);
+        }
+
+        let gx_status_range = GuestAddressRange::new(GuestAddress::new(GX_STATUS_ADDRESS), 4)?;
+        if requested.overlaps(gx_status_range) {
+            if domain != GuestMemoryDomain::Arm9 || requested != gx_status_range {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            let value = u32::from_le_bytes([source[0], source[1], source[2], source[3]]);
+            self.geometry_fifo.write_gx_status(value);
+            return Ok(true);
+        }
+
+        let ram_count_range = GuestAddressRange::new(GuestAddress::new(GX_RAM_COUNT_ADDRESS), 4)?;
+        if requested.overlaps(ram_count_range) {
+            return Err(GuestMemoryError::UnsupportedMmioAccess {
+                address: guest_address,
+                length: requested.len(),
+            });
+        }
 
         if self
             .display_memory
@@ -4118,4 +4273,55 @@ mod tests {
         assert_eq!(&snapshot.oam()[0x20..0x24], &[0x31, 0x32, 0x33, 0x34]);
         assert!(snapshot.generation() >= 4);
     }
+
+    #[test]
+    fn session_dispatches_direct_gx_fifo_and_exposes_pipe_busy_state() {
+        use arkeon_ds_services::geometry_fifo::{GX_GXFIFO_ADDRESS_BASE, GX_STATUS_ADDRESS};
+
+        let mut session = GuestMemorySession::new(32, 16);
+        let fifo = GuestAddress::new(GX_GXFIFO_ADDRESS_BASE);
+        let status = GuestAddress::new(GX_STATUS_ADDRESS);
+        session.write_u32_le(GuestMemoryDomain::Arm9, fifo, 0x15)
+            .expect("enfileirar IDENTITY pelo GXFIFO");
+
+        let status_word = session.read_u32_le(GuestMemoryDomain::Arm9, status)
+            .expect("ler GXSTAT");
+        assert_eq!(status_word & (1 << 26), 1 << 26);
+        assert_ne!(status_word & (1 << 27), 0);
+
+        session.write_u32_le(GuestMemoryDomain::Arm9, fifo, 0)
+            .expect("consumir dummy zero exigido");
+        let entry = session.take_geometry_fifo_pipe_entry()
+            .expect("retirar IDENTITY do PIPE");
+        assert_eq!(entry.opcode, 0x15);
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, status).unwrap() & (1 << 27),
+            0
+        );
+    }
+
+    #[test]
+    fn session_dispatches_indirect_gx_ports_and_rejects_wrong_width() {
+        use arkeon_ds_services::geometry_fifo::{
+            GX_COMMAND_PORTS_ADDRESS_BASE, GX_STATUS_ADDRESS,
+        };
+
+        let mut session = GuestMemorySession::new(32, 16);
+        let port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x10 * 4);
+        let status = GuestAddress::new(GX_STATUS_ADDRESS);
+        session.write_u32_le(GuestMemoryDomain::Arm9, port, 2)
+            .expect("enviar MTX_MODE pela porta indireta");
+        let status_word = session.read_u32_le(GuestMemoryDomain::Arm9, status).unwrap();
+        assert_ne!(status_word & (1 << 27), 0);
+
+        let entry = session.take_geometry_fifo_pipe_entry().unwrap();
+        assert_eq!(entry.opcode, 0x10);
+        assert_eq!(entry.parameter, 2);
+        assert_eq!(
+            session.write(GuestMemoryDomain::Arm9, port, &[1, 0]),
+            Err(GuestMemoryError::UnsupportedMmioAccess { address: port, length: 2 })
+        );
+    }
+
+
 }
