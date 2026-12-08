@@ -27,7 +27,7 @@ O código nativo Eidos está isolado em `crates/eidos-native`. O adaptador `crat
 
 | Área | Origem | Estado |
 |---|---|---|
-| 2D BG/OBJ/composição | `engine/g2d/` | vendorizado; incluído no alvo C99 |
+| 2D BG/OBJ/composição | `engine/g2d/` | vendorizado; fontes portáveis incluídas no alvo C99; `hwcompose.c` isolado por depender de avatar Eidos/GCC atomics |
 | 3D GX/matrizes/texturas/NSBMD/rasterizador | `engine/g3d/` | vendorizado; incluído no alvo C99 |
 | Áudio SDAT/SSEQ/SBNK/SWAR/SWAV/mixer | `engine/audio/` | vendorizado; incluído no alvo C99 |
 | Frame/VBlank/profiling | `engine/frame/` | vendorizado; incluído no alvo C99 |

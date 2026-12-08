@@ -22,7 +22,7 @@ The MIT license requires preservation of the copyright and permission notice in 
 
 ## Integration status
 
-The pure C99 core is compiled by `crates/eidos-native` from a selected source list. The current Rust renderer and format readers are retained; their output is compared against native Eidos behavior before any duplicate implementation is retired.
+The portable C99 core is compiled by `crates/eidos-native` from a selected source list using the C11 language mode supported by MSVC and modern GCC/Clang. `engine/g2d/hwcompose.c` remains vendored but is intentionally excluded from the shared build: its current upstream version calls Eidos-specific avatar recoloring hooks and GCC atomic builtins, which are not part of Platinum's contract and do not compile under the Arkeon MSVC target. The current Rust hardware-state compositor and format readers remain available for Platinum integration.
 
 SDL3/OpenGL/SDL3 GPU source and HLSL files are vendored for the platform integration phase. The Eidos `platform.c` is not wired into Arkeon's active application loop yet because it also references Eidos UI/embedding components and settings flows that are not appropriate to transplant wholesale from Pokémon Black/White. Arkeon's existing Winit/WGPU host remains the active fallback until an Arkeon-owned SDL3 adapter builds and passes the Windows, Linux and Android checks.
 

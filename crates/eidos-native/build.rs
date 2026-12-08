@@ -6,7 +6,6 @@ const EIDOS_CORE_SOURCES: &[&str] = &[
     "engine/g2d/bg.c",
     "engine/g2d/bg_affine.c",
     "engine/g2d/compose.c",
-    "engine/g2d/hwcompose.c",
     "engine/g2d/lzss.c",
     "engine/g2d/par.c",
     "engine/g2d/resources.c",
@@ -47,7 +46,7 @@ fn main() {
         .include(eidos_root.join("engine/frame"))
         .include(eidos_root.join("engine/audio"))
         .include(eidos_root.join("engine/platform"))
-        .std("c99")
+        .std("c11")
         .warnings(true)
         .extra_warnings(true)
         .flag_if_supported("-fwrapv");
