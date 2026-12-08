@@ -281,15 +281,15 @@ fn render_engine(
         let mut rendered = match bg_registers.kind {
             BackgroundKind::Disabled => continue,
             BackgroundKind::Text => render_text_background(
-                vram, display, bg_index, bgcnt, hofs, vofs, bg_palette,
+                vram, display, bg_index, bgcnt, hofs, vofs, &bg_palette,
             )?,
             BackgroundKind::Affine => render_affine_background(
-                vram, display, bg_index, bgcnt, transform, bg_palette,
+                vram, display, bg_index, bgcnt, transform, &bg_palette,
             )?,
             BackgroundKind::Extended => {
                 if bgcnt & (1 << 7) != 0 {
                     render_bitmap_background(
-                        vram, display, bg_index, bgcnt, transform, bg_palette,
+                        vram, display, bg_index, bgcnt, transform, &bg_palette,
                     )?
                 } else {
                     render_extended_affine_background(
@@ -333,7 +333,7 @@ fn render_engine(
         rendered_bgs.push(rendered);
     }
 
-    let obj_render = render_objects(vram, snapshot, engine, display, mosaic_registers, oam)?;
+    let obj_render = render_objects(vram, engine, display, mosaic_registers, oam)?;
     let obj_window = if display.object_window_enabled() && display.object_enabled() {
         Some(ObjWindowMask {
             pixels: &obj_render.obj_window_mask,
@@ -398,8 +398,8 @@ fn render_engine(
             rgba_bgs: &rgba_bgs,
             objects: display.object_enabled().then_some(object_pixels),
             palettes: ComposePalettes {
-                background: bg_palette,
-                objects: obj_palette,
+                background: &bg_palette,
+                objects: &obj_palette,
             },
         },
         &windows,
@@ -410,7 +410,6 @@ fn render_engine(
 
 fn render_objects(
     vram: &Vram,
-    snapshot: &DsDisplayMemorySnapshot,
     engine: DisplayEngine,
     display: DisplayControl,
     mosaic: MosaicRegisters,
@@ -440,7 +439,6 @@ fn render_objects(
         ObjMapping::TwoDimensional
     };
     let layer = ObjLayer::new(oam, &tiles, mapping)?;
-    let _ = snapshot; // OAM is already borrowed from the immutable display snapshot.
     Ok(layer.render_frame_with_mosaic(
         DS_SCREEN_WIDTH,
         DS_SCREEN_HEIGHT,
@@ -451,7 +449,7 @@ fn render_objects(
 fn engine_resources<'a>(
     snapshot: &'a DsDisplayMemorySnapshot,
     engine: DisplayEngine,
-) -> (&'a [u16], &'a [u16], &'a [u8]) {
+) -> (Vec<u16>, Vec<u16>, &'a [u8]) {
     let palette = snapshot.palette_ram();
     let oam = snapshot.oam();
     let (bg_offset, obj_offset, oam_offset) = match engine {
@@ -465,12 +463,11 @@ fn engine_resources<'a>(
     )
 }
 
-fn palette_words(bytes: &[u8]) -> &[u16] {
-    // Palette bytes are converted into owned words by the caller below.
-    // This function is intentionally not used: a byte slice cannot be
-    // reinterpreted as u16 safely or portably.
-    let _ = bytes;
-    &[]
+fn palette_words(bytes: &[u8]) -> Vec<u16> {
+    bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect()
 }
 
 fn affine_transform(registers: &[u8], bg_index: u8) -> AffineBgTransform {
@@ -542,10 +539,6 @@ mod tests {
     };
     use arkeon_ds_services::vram_memory::DsVramMemory;
 
-    fn put_u16(memory: &mut DsDisplayMemory, address: u32, value: u16) {
-        assert!(memory.write_guest(address, &value.to_le_bytes()));
-    }
-
     #[test]
     fn disabled_displays_produce_a_valid_dual_screen_canvas() {
         let vram = DsVramMemory::new();
@@ -573,16 +566,14 @@ mod tests {
         assert!(vram.write_guest(0x0600_4000, &vec![0x11; 32]));
 
         let mut display = DsDisplayMemory::new();
-        put_u16(
-            &mut display,
-            DISPLAY_MAIN_REGISTERS_BASE,
-            ((1 << 16) | (1 << 8)) as u16,
-        );
         assert!(display.write_guest(
             DISPLAY_MAIN_REGISTERS_BASE,
             &((1_u32 << 16) | (1 << 8)).to_le_bytes(),
         ));
-        put_u16(&mut display, DISPLAY_MAIN_REGISTERS_BASE + 0x08, 1 << 2);
+        assert!(display.write_guest(
+            DISPLAY_MAIN_REGISTERS_BASE + 0x08,
+            &(1_u16 << 2).to_le_bytes(),
+        ));
         assert!(display.write_guest(
             DS_PALETTE_RAM_BASE + 2,
             &0x001F_u16.to_le_bytes(),
