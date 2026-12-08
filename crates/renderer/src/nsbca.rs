@@ -198,7 +198,6 @@ impl EidosNsbcaAnimation {
         }
         compose_local_matrix(translation, scale, rotation).map(Some)
     }
-
 }
 
 /// Arquivo BCA0 que contém animações nomeadas em uma ou mais seções JNT0.
