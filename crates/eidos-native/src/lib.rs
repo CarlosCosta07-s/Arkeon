@@ -1157,7 +1157,7 @@ mod tests {
 
     #[test]
     fn native_texture_decoder_expands_direct_bgr555_to_rgba() {
-        let image = decode_texture_rgba(7, 1, 1, &[0xff, 0x7f], &[], false)
+        let image = decode_texture_rgba(7, 1, 1, &[0xff, 0xff], &[], false)
             .expect("Eidos decodes one direct-color BGR555 texel");
         assert_eq!(image.width, 1);
         assert_eq!(image.height, 1);
