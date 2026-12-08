@@ -148,6 +148,7 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Primitivas de construção de matrizes fixas 2x2/3x3/4x3/4x4: identidade, rotações, escala e conversão de layout, com proveniência e testes de contrato.
 - [x] Renderer 3D, estágio 1: matrizes 4x4 fx32, transformação de posição, projeção homogênea inicial e rasterização de triângulos por software com interpolação RGBA e depth buffer.
 - [x] Renderer 3D, estágio 1b: clipping homogêneo Sutherland–Hodgman nos seis planos, interpolação XYZW/RGBA e descarte de polígonos inteiramente fora (veja `docs/G3D_PIPELINE.md`; ainda falta ligar o clipping à FIFO/display lists GX).
+- [x] Renderer 3D, estágio 1c: decodificação estrutural de command words e parâmetros do FIFO GX (opcodes 0x10–0x72 conhecidos), com validação de slots, truncamento e larguras; veja `docs/GX_FIFO_DECODER.md`. Ainda não executa os comandos nem produz geometria.
 - [ ] Caminho 3D completo: comandos/display lists GX, clipping de volume, NSBMD/NSBTX, texturas, câmeras, iluminação, fog, edge marking, sincronização e backend GPU.
 - [x] Matemática de layout de telas (dual, uma tela e receitas unificadas) e mapeamento janela→toque em `arkeon_engine::display_layout`; veja `docs/ONE_SCREEN_MODE.md`.
 - [x] Canvas widescreen, alargamento horizontal do 3D e escala inteira da interface (matemática) para o modo Remaster.
@@ -475,7 +476,7 @@ A validação cobre o prefixo host na sessão temporária de `--prepare-os-init`
 - [ ] Validar a leitura desses pontos pelo BattleSystem_MenuInput/BattleSubscreen numa sessão real, inclusive o toque de confirmação.
 - [ ] Substituir os painéis/slots genéricos por nomes, HP, golpes, alvos e mensagens vindos do BattleSystem.
 - [x] Aceitar framebuffer BG0 3D pré-rasterizado (256×192) e compô-lo no main engine com prioridades reais de BG1–BG3/OBJ.
-- [ ] Conectar FIFO/display list GX de Platinum ao rasterizador e produzir automaticamente o framebuffer BG0 3D da batalha.
+- [ ] Implementar o executor da FIFO/display list GX de Platinum e conectá-lo ao rasterizador para produzir automaticamente o framebuffer BG0 3D da batalha. O decodificador estrutural já existe, mas ainda não aplica transformações ou gera polígonos.
 - [ ] Capturar posição mundial do jogador antes da transição para a batalha e calibrar câmeras em mapas reais.
 - [ ] Criar receitas restantes para Pokétch, Bolsa, equipe, Pokédex, diálogos, transições e overlays.
 - [ ] Validar capturas visuais e touch em batalhas Single e Double no runtime real.
