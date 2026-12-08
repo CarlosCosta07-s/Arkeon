@@ -1,7 +1,10 @@
-//! Adaptadores entre as primitivas nativas do Eidos e os tipos Rust do renderer.
-//!
-//! A camada não substitui ainda o renderer Rust: fornece uma referência executável
-//! para conferir contratos de matriz e formatos de textura lado a lado.
+//! Adaptadores de integração entre os formatos Nitro do Arkeon e o núcleo C99 Eidos.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use arkeon_cartridge::{NarcArchive, NarcError};
+
 
 use crate::g3d::G3dMatrix4;
 
@@ -42,5 +45,80 @@ mod tests {
                 .expect("Eidos accepts 8x8 texture");
             assert_eq!(format.data_size(8, 8), Some(native));
         }
+    }
+}
+
+
+/// Erros ao localizar e carregar um modelo NSBMD em um arquivo NARC.
+#[derive(Debug)]
+pub enum EidosNarcModelError {
+    /// O NARC não passou pela validação do parser Nitro do Arkeon.
+    InvalidArchive(NarcError),
+    /// O índice solicitado não existe na tabela FAT do NARC.
+    MissingMember {
+        /// Índice solicitado.
+        index: usize,
+        /// Quantidade de membros presentes.
+        member_count: usize,
+    },
+    /// O membro existe, mas não é um NSBMD válido para o loader Eidos.
+    InvalidModel(EidosNativeError),
+}
+
+impl Display for EidosNarcModelError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidArchive(error) => write!(formatter, "NARC inválido: {error}"),
+            Self::MissingMember { index, member_count } => write!(
+                formatter,
+                "membro NARC {index} inexistente; arquivo contém {member_count} membros"
+            ),
+            Self::InvalidModel(error) => write!(formatter, "modelo NSBMD inválido: {error}"),
+        }
+    }
+}
+
+impl Error for EidosNarcModelError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::InvalidArchive(error) => Some(error),
+            Self::InvalidModel(error) => Some(error),
+            Self::MissingMember { .. } => None,
+        }
+    }
+}
+
+/// Valida um NARC com o parser Rust do Arkeon e carrega um de seus membros como NSBMD.
+///
+/// O parser NARC é a única autoridade para offsets e limites do contêiner.
+/// O loader C99 Eidos recebe somente a fatia já validada do membro e não abre
+/// caminhos de arquivo próprios.
+pub fn load_nsbmd_from_narc(
+    narc_bytes: &[u8],
+    member_index: usize,
+) -> Result<EidosNsbmdModel, EidosNarcModelError> {
+    let archive =
+        NarcArchive::parse(narc_bytes).map_err(EidosNarcModelError::InvalidArchive)?;
+    let member = archive
+        .member(member_index)
+        .ok_or(EidosNarcModelError::MissingMember {
+            index: member_index,
+            member_count: archive.member_count(),
+        })?;
+    EidosNsbmdModel::from_narc_member(member).map_err(EidosNarcModelError::InvalidModel)
+}
+
+#[cfg(test)]
+mod narc_bridge_tests {
+    use super::{EidosNarcModelError, load_nsbmd_from_narc};
+    use arkeon_cartridge::NarcError;
+
+    #[test]
+    fn narc_bridge_uses_the_existing_nitro_parser() {
+        let result = load_nsbmd_from_narc(b"not a NARC", 0);
+        assert!(matches!(
+            result,
+            Err(EidosNarcModelError::InvalidArchive(NarcError::TooShort(_)))
+        ));
     }
 }
