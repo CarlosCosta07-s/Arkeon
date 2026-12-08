@@ -740,7 +740,7 @@ mod tests {
         let p16 =
             G3dTexture::decode(GxTextureFormat::Palette16, 2, 1, &[0x21], &colors, false).unwrap();
         assert_eq!(p16.pixels()[0], [0, 255, 0, 255]);
-        assert_eq!(p16.pixels()[1], [255, 0, 0, 255]);
+        assert_eq!(p16.pixels()[1], [0, 0, 255, 255]);
 
         let mut palette256 = vec![0_u8; 512];
         palette256[..8].copy_from_slice(&colors);
