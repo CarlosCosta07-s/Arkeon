@@ -69,6 +69,18 @@ pub struct G3dMatrix4 {
 }
 
 impl G3dMatrix4 {
+    /// Cria uma matriz diretamente a partir de suas quatro linhas.
+    #[must_use]
+    pub const fn from_rows(rows: [[i32; 4]; 4]) -> Self {
+        Self { rows }
+    }
+
+    /// Retorna as quatro linhas da matriz na ordem de armazenamento.
+    #[must_use]
+    pub const fn rows(&self) -> &[[i32; 4]; 4] {
+        &self.rows
+    }
+
     /// Cria a matriz identidade.
     #[must_use]
     pub const fn identity() -> Self {
