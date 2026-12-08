@@ -14,7 +14,10 @@ mod wgpu_presenter;
 mod window_host;
 
 pub use arkeon_eidos_native::EidosAudioSession;
-pub use eidos_model_host::{EidosModelVfsError, load_eidos_nsbmd_scene_from_vfs};
+pub use eidos_model_host::{
+    EidosModelVfsError, EidosNsbcaVfsError, load_eidos_nsbca_archive_from_vfs,
+    load_eidos_nsbmd_scene_from_vfs,
+};
 pub use gx_geometry_host::{GxGeometryDrainReport, GxGeometryHostError, GxGeometryHostSession};
 pub use hardware_2d_host::{
     Hardware2dHostError, Hardware2dHostSession, Hardware2dUnifiedFrame, UnifiedSceneRequest,
