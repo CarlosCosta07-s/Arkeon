@@ -491,6 +491,102 @@ int32_t arkeon_eidos_model_shape_info(
     return 0;
 }
 
+uint32_t arkeon_eidos_model_draw_count(const void *opaque)
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+    return handle != NULL ? g3d_model_draw_count(&handle->model) : 0u;
+}
+
+int32_t arkeon_eidos_model_draw_info(
+    const void *opaque,
+    uint32_t index,
+    uint32_t *shape,
+    uint32_t *node)
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+    const G3dModelDraw *draw;
+    if (handle == NULL || shape == NULL || node == NULL
+        || index >= g3d_model_draw_count(&handle->model)) {
+        return -1;
+    }
+    draw = g3d_model_draw(&handle->model, index);
+    if (draw == NULL) {
+        return -1;
+    }
+    *shape = draw->shape;
+    *node = draw->node;
+    return 0;
+}
+
+int32_t arkeon_eidos_model_node_info(
+    const void *opaque,
+    uint32_t index,
+    char name[17],
+    uint8_t *flags,
+    uint8_t *has_translation,
+    uint8_t *has_rotation,
+    uint8_t *has_scale,
+    uint8_t *rotation_full,
+    int32_t *parent,
+    uint16_t *pivot,
+    int32_t translation[3],
+    int32_t scale[3],
+    int32_t rotation[16],
+    int32_t local[16],
+    int32_t world[16])
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+    const G3dModelNode *node;
+    if (handle == NULL || name == NULL || flags == NULL
+        || has_translation == NULL || has_rotation == NULL || has_scale == NULL
+        || rotation_full == NULL || parent == NULL || pivot == NULL
+        || translation == NULL || scale == NULL || rotation == NULL
+        || local == NULL || world == NULL) {
+        return -1;
+    }
+    node = g3d_model_node(&handle->model, index);
+    if (node == NULL) {
+        return -1;
+    }
+    memcpy(name, node->name, 17u);
+    name[16] = '\0';
+    *flags = node->flags;
+    *has_translation = node->has_translation;
+    *has_rotation = node->has_rotation;
+    *has_scale = node->has_scale;
+    *rotation_full = node->rotation_full;
+    *parent = node->parent;
+    *pivot = node->pivot;
+    translation[0] = node->translation.x;
+    translation[1] = node->translation.y;
+    translation[2] = node->translation.z;
+    scale[0] = node->scale.x;
+    scale[1] = node->scale.y;
+    scale[2] = node->scale.z;
+    memcpy(rotation, node->rotation.m, sizeof(node->rotation.m));
+    memcpy(local, node->local.m, sizeof(node->local.m));
+    memcpy(world, node->world.m, sizeof(node->world.m));
+    return 0;
+}
+
+/* Replacing a node's local pose keeps the parsed parent graph intact. */
+int32_t arkeon_eidos_model_set_node_local(
+    void *opaque,
+    uint32_t index,
+    const int32_t local_matrix[16])
+{
+    ArkeonEidosModel *handle = (ArkeonEidosModel *)opaque;
+    G3dMtx local;
+    if (handle == NULL || local_matrix == NULL
+        || index >= g3d_model_node_count(&handle->model)) {
+        return -1;
+    }
+    memcpy(local.m, local_matrix, sizeof(local.m));
+    g3d_model_set_node_local(&handle->model, index, &local);
+    g3d_model_update_nodes(&handle->model);
+    return 0;
+}
+
 typedef struct ArkeonEidosTextureInput {
     const char *name;
     uint32_t width;
