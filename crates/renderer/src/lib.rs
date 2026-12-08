@@ -22,5 +22,6 @@ pub mod palette;
 pub mod windows;
 
 pub mod present;
+pub mod unified_present;
 pub mod upload;
 pub mod vram;
