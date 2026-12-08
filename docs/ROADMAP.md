@@ -461,6 +461,8 @@ A validação cobre o prefixo host na sessão temporária de `--prepare-os-init`
 - [x] Modelar a geometria de HUD/controles de batalha Single e Double, golpes, alvos, mensagens e hit regions sem alterar BattleContext.
 - [x] Criar catálogo de câmeras por cabeçalho de mapa/formação com validação de âncora e pose; manter vazio até calibrar dados reais.
 - [x] Registrar proveniência, limites e testes em docs/ONE_SCREEN_BATTLE_REMASTER.md.
+- [x] Adicionar compositor RGBA genérico com fontes independentes, recorte, nearest-neighbour, opacidade e alpha source-over em arkeon-renderer::unified_present.
+- [ ] Converter SceneRecipe em LayerBlit e alimentar o compositor com buffers reais dos motores DS e widgets desenhados.
 - [ ] Detectar Field/Battle e página de menu a partir do estado/process stack real de Platinum.
 - [ ] Encaminhar hit regions à entrada e aos menus originais de BattleSubscreen.
 - [ ] Capturar posição mundial do jogador antes da transição para a batalha e calibrar câmeras em mapas reais.
