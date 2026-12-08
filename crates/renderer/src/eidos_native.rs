@@ -6,7 +6,7 @@ use std::fmt::{self, Display, Formatter};
 use arkeon_cartridge::{NarcArchive, NarcError};
 
 use crate::g3d::{G3dError, G3dFrameBuffer, G3dMatrix4};
-use crate::nsbca::{EidosNsbcaAnimation, EidosNsbcaError};
+use crate::nsbca::{EidosNsbcaAnimation, EidosNsbcaError, EidosNsbcaPlayback};
 
 pub use arkeon_eidos_native::{
     EidosClipVertex, EidosGxFrame, EidosMatrix4, EidosModelDraw, EidosModelNode, EidosModelShape,
@@ -418,36 +418,55 @@ impl EidosNsbmdNsbtxScene {
         animation: &EidosNsbcaAnimation,
         frame: u16,
     ) -> Result<usize, EidosNsbmdSceneError> {
+        self.apply_nsbca_frame_fx32(animation, u32::from(frame) * 4096)
+    }
+
+    /// Atualiza a hierarquia usando o relógio de reprodução Easy3D/Simple3D.
+    pub fn apply_nsbca_playback(
+        &mut self,
+        animation: &EidosNsbcaAnimation,
+        playback: &EidosNsbcaPlayback,
+    ) -> Result<usize, EidosNsbmdSceneError> {
+        self.apply_nsbca_frame_fx32(animation, playback.sampling_frame_fx32())
+    }
+
+    /// Aplica um instante fx32 20.12 da animação à hierarquia NSBMD.
+    ///
+    /// As curvas são amostradas antes de alterar qualquer node. Em seguida a
+    /// pose-base NSBMD é restaurada e só então os canais do quadro atual são
+    /// aplicados, evitando acumular transformações de quadros anteriores.
+    pub fn apply_nsbca_frame_fx32(
+        &mut self,
+        animation: &EidosNsbcaAnimation,
+        frame_fx32: u32,
+    ) -> Result<usize, EidosNsbmdSceneError> {
         let mut updates = Vec::new();
         updates
             .try_reserve_exact(animation.track_count())
             .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
         for target in animation.target_indices() {
             let index = u32::from(target);
-            let node = self.node(index).ok_or_else(|| {
+            let node = self.node(index).ok_or(
                 EidosNsbmdSceneError::Nsbca(EidosNsbcaError::TargetNodeOutOfRange {
                     target,
                     node_count: self.node_count(),
-                })
-            })?;
+                }),
+            )?;
             if let Some(local) = animation
-                .sample_local_matrix(&node, frame)
+                .sample_local_matrix_fx32(&node, frame_fx32)
                 .map_err(EidosNsbmdSceneError::Nsbca)?
             {
                 updates.push((index, local));
             }
         }
 
-        // Stage all curve samples before mutating the model. Then restore the
-        // original NSBMD pose so tracks missing from this animation cannot
-        // retain a stale transform from the previously displayed animation.
         for (index, local) in self.bind_pose.iter().enumerate() {
             let index = u32::try_from(index).map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
             self.model
                 .set_node_local(index, local)
                 .map_err(EidosNsbmdSceneError::NodePose)?;
         }
-        for (index, local) in updates.iter() {
+        for (index, local) in &updates {
             self.model
                 .set_node_local(*index, local)
                 .map_err(EidosNsbmdSceneError::NodePose)?;
