@@ -8,13 +8,13 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+use arkeon_ds_services::{DsInputError, DsTouchPoint};
 use arkeon_engine::battle_remaster::{
     BattleCommand, BattleRemasterLayout, BattleTouchPoint, BattleUiAction, BattleUiPage,
     BattleWidgetKind,
 };
 use arkeon_engine::display_layout::Viewport;
 use arkeon_engine::guest_memory::GuestMemorySession;
-use arkeon_ds_services::{DsInputError, DsTouchPoint};
 use arkeon_engine::unified_view::{
     PlatinumScene, PresentationMode, SceneLayerSource, ScenePlan, resolve_scene,
 };
@@ -704,6 +704,14 @@ mod tests {
         assert_eq!(
             frame.battle_touch_from_window(&viewport, 1080, 416),
             Some(BattleTouchPoint { x: 40, y: 168 })
+        );
+        assert_eq!(
+            frame.battle_touch_from_window(&viewport, 948, 512),
+            Some(BattleTouchPoint { x: 216, y: 168 })
+        );
+        assert_eq!(
+            frame.battle_touch_from_window(&viewport, 1140, 512),
+            Some(BattleTouchPoint { x: 128, y: 172 })
         );
         assert_eq!(frame.battle_touch_from_window(&viewport, 10, 10), None);
         // Alvos ainda não têm correspondência segura para todos os layouts.
