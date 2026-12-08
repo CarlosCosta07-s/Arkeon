@@ -9,10 +9,12 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use arkeon_engine::battle_remaster::{
-    BattleCommand, BattleRemasterLayout, BattleUiAction, BattleUiPage, BattleWidgetKind,
+    BattleCommand, BattleRemasterLayout, BattleTouchPoint, BattleUiAction, BattleUiPage,
+    BattleWidgetKind,
 };
 use arkeon_engine::display_layout::Viewport;
 use arkeon_engine::guest_memory::GuestMemorySession;
+use arkeon_ds_services::{DsInputError, DsTouchPoint};
 use arkeon_engine::unified_view::{
     PlatinumScene, PresentationMode, SceneLayerSource, ScenePlan, resolve_scene,
 };
@@ -124,6 +126,42 @@ impl Hardware2dUnifiedFrame {
     ) -> Option<BattleUiAction> {
         let (canvas_x, canvas_y) = viewport.window_to_canvas(window_x, window_y)?;
         self.battle_action_at(canvas_x, canvas_y)
+    }
+
+    /// Converte um toque da janela para um ponto válido na tela de toque DS.
+    ///
+    /// Só retorna pontos para Fight/Bag/Pokemon/Run e slots de golpe cujas
+    /// regiões originais de BattleSubscreen foram verificadas. Alvos e modais
+    /// permanecem sem despacho até validar o mapeamento original.
+    #[must_use]
+    pub fn battle_touch_from_window(
+        &self,
+        viewport: &Viewport,
+        window_x: i32,
+        window_y: i32,
+    ) -> Option<BattleTouchPoint> {
+        self.battle_action_from_window(viewport, window_x, window_y)
+            .and_then(BattleUiAction::platinum_touch_point)
+    }
+
+    /// Atualiza somente o stylus pendente da sessão guest para o próximo frame.
+    ///
+    /// Não publica nem avança o frame: o GameRuntime/Touch Panel mantém a ordem
+    /// original de amostragem e publicação. Um toque fora de um controle
+    /// reconhecido libera o stylus, preservando os botões físicos.
+    pub fn set_battle_touch_from_window(
+        &self,
+        guest: &GuestMemorySession,
+        viewport: &Viewport,
+        window_x: i32,
+        window_y: i32,
+    ) -> Result<bool, DsInputError> {
+        let point = self
+            .battle_touch_from_window(viewport, window_x, window_y)
+            .map(|point| DsTouchPoint::new(point.x, point.y))
+            .transpose()?;
+        guest.set_touch_point(point)?;
+        Ok(point.is_some())
     }
 }
 
@@ -567,7 +605,7 @@ mod tests {
         assert!(matches!(frame.plan, ScenePlan::OneScreen(_)));
         assert_eq!((frame.presented.width, frame.presented.height), (640, 360));
         assert_eq!(frame.presented.pixels[0], [8, 12, 20, 255]);
-        assert_eq!(frame.presented.pixels[80 * 4], frame.main.pixels[0]);
+        assert_eq!(frame.presented.pixels[80], frame.main.pixels[0]);
         assert_eq!(renderer.vram_generation(), 1);
     }
 
@@ -642,6 +680,74 @@ mod tests {
             Some(BattleUiAction::ChooseCommand(BattleCommand::Fight))
         );
         assert_eq!(frame.battle_action_from_window(&viewport, 10, 10), None);
+    }
+
+    #[test]
+    fn battle_touch_is_translated_to_original_platinum_screen_coordinates() {
+        let guest = guest_with_text_bg();
+        let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
+        let frame = renderer
+            .render_unified(
+                &guest,
+                PresentationMode::OneScreenRemaster,
+                PlatinumScene::Battle,
+                BattleFormat::Single,
+                BattleUiPage::Action,
+            )
+            .expect("compor batalha Remaster");
+        let viewport = Viewport::fit(640, 360, 1280, 800, true).unwrap();
+
+        assert_eq!(
+            frame.battle_touch_from_window(&viewport, 880, 416),
+            Some(BattleTouchPoint { x: 128, y: 84 })
+        );
+        assert_eq!(
+            frame.battle_touch_from_window(&viewport, 1080, 416),
+            Some(BattleTouchPoint { x: 40, y: 168 })
+        );
+        assert_eq!(frame.battle_touch_from_window(&viewport, 10, 10), None);
+        // Alvos ainda não têm correspondência segura para todos os layouts.
+    }
+
+    #[test]
+    fn host_battle_touch_updates_only_pending_stylus_and_releases_outside_widgets() {
+        let guest = guest_with_text_bg();
+        let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
+        let frame = renderer
+            .render_unified(
+                &guest,
+                PresentationMode::OneScreenRemaster,
+                PlatinumScene::Battle,
+                BattleFormat::Single,
+                BattleUiPage::Action,
+            )
+            .expect("compor batalha Remaster");
+        let viewport = Viewport::fit(640, 360, 1280, 800, true).unwrap();
+
+        guest
+            .set_input_state(arkeon_ds_services::DsInputState {
+                buttons: arkeon_ds_services::DS_KEY_A,
+                touch: None,
+                lid_closed: false,
+            })
+            .unwrap();
+        assert!(
+            frame
+                .set_battle_touch_from_window(&guest, &viewport, 880, 416)
+                .unwrap()
+        );
+        let pending = guest.ds_input_service().pending_state();
+        assert_eq!(pending.buttons, arkeon_ds_services::DS_KEY_A);
+        assert_eq!(pending.touch, Some(DsTouchPoint::new(128, 84).unwrap()));
+
+        assert!(
+            !frame
+                .set_battle_touch_from_window(&guest, &viewport, 10, 10)
+                .unwrap()
+        );
+        let released = guest.ds_input_service().pending_state();
+        assert_eq!(released.buttons, arkeon_ds_services::DS_KEY_A);
+        assert_eq!(released.touch, None);
     }
 
     #[test]
