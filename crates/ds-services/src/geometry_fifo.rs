@@ -133,7 +133,9 @@ pub struct DsGeometryFifo {
 }
 
 impl Default for DsGeometryFifo {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl DsGeometryFifo {
@@ -141,16 +143,22 @@ impl DsGeometryFifo {
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            pipe: [DsGeometryFifoEntry { opcode: 0, parameter: 0 };
-                GX_COMMAND_PIPE_CAPACITY],
+            pipe: [DsGeometryFifoEntry {
+                opcode: 0,
+                parameter: 0,
+            }; GX_COMMAND_PIPE_CAPACITY],
             pipe_len: 0,
-            fifo: [DsGeometryFifoEntry { opcode: 0, parameter: 0 };
-                GX_COMMAND_FIFO_CAPACITY],
+            fifo: [DsGeometryFifoEntry {
+                opcode: 0,
+                parameter: 0,
+            }; GX_COMMAND_FIFO_CAPACITY],
             fifo_read: 0,
             fifo_write: 0,
             fifo_len: 0,
             direct_commands: [PendingDirectCommand {
-                opcode: 0, parameter_count: 0, valid: false,
+                opcode: 0,
+                parameter_count: 0,
+                valid: false,
             }; 4],
             direct_count: 0,
             direct_index: 0,
@@ -271,7 +279,10 @@ impl DsGeometryFifo {
 
         let index = usize::from(opcode - INDIRECT_OPCODE_BASE);
         if parameter_count == 0 {
-            self.enqueue_entry(DsGeometryFifoEntry { opcode, parameter: value })?;
+            self.enqueue_entry(DsGeometryFifoEntry {
+                opcode,
+                parameter: value,
+            })?;
             return Ok(());
         }
         let remaining = if self.indirect_parameters_remaining[index] == 0 {
@@ -279,7 +290,10 @@ impl DsGeometryFifo {
         } else {
             self.indirect_parameters_remaining[index]
         };
-        self.enqueue_entry(DsGeometryFifoEntry { opcode, parameter: value })?;
+        self.enqueue_entry(DsGeometryFifoEntry {
+            opcode,
+            parameter: value,
+        })?;
         self.indirect_parameters_remaining[index] = remaining - 1;
         Ok(())
     }
@@ -295,7 +309,9 @@ impl DsGeometryFifo {
         }
         self.pipe_len -= 1;
         if self.pipe_len < 3 {
-            let transfer_count = 2.min(self.fifo_len).min(GX_COMMAND_PIPE_CAPACITY - self.pipe_len);
+            let transfer_count = 2
+                .min(self.fifo_len)
+                .min(GX_COMMAND_PIPE_CAPACITY - self.pipe_len);
             for _ in 0..transfer_count {
                 self.pipe[self.pipe_len] = self.fifo[self.fifo_read];
                 self.pipe_len += 1;
@@ -308,15 +324,21 @@ impl DsGeometryFifo {
 
     /// Número de entradas da FIFO, sem contar o PIPE.
     #[must_use]
-    pub const fn fifo_entry_count(&self) -> usize { self.fifo_len }
+    pub const fn fifo_entry_count(&self) -> usize {
+        self.fifo_len
+    }
 
     /// Número de entradas do PIPE.
     #[must_use]
-    pub const fn pipe_entry_count(&self) -> usize { self.pipe_len }
+    pub const fn pipe_entry_count(&self) -> usize {
+        self.pipe_len
+    }
 
     /// Número total de entradas pendentes.
     #[must_use]
-    pub const fn pending_entry_count(&self) -> usize { self.fifo_len + self.pipe_len }
+    pub const fn pending_entry_count(&self) -> usize {
+        self.fifo_len + self.pipe_len
+    }
 
     /// Snapshot do registrador GXSTAT.
     #[must_use]
@@ -324,11 +346,19 @@ impl DsGeometryFifo {
         let mut status = 0_u32;
         status |= (self.position_stack_pointer as u32 & 0x1F) << 8;
         status |= (self.projection_stack_pointer as u32 & 0x01) << 13;
-        if self.matrix_stack_busy { status |= 1 << 14; }
-        if self.matrix_stack_error { status |= 1 << 15; }
+        if self.matrix_stack_busy {
+            status |= 1 << 14;
+        }
+        if self.matrix_stack_error {
+            status |= 1 << 15;
+        }
         status |= (self.fifo_len as u32 & 0x1FF) << 16;
-        if self.fifo_len < GX_COMMAND_FIFO_CAPACITY / 2 { status |= 1 << 25; }
-        if self.fifo_len == 0 { status |= 1 << 26; }
+        if self.fifo_len < GX_COMMAND_FIFO_CAPACITY / 2 {
+            status |= 1 << 25;
+        }
+        if self.fifo_len == 0 {
+            status |= 1 << 26;
+        }
         if self.engine_busy || self.pipe_len != 0 || self.fifo_len != 0 {
             status |= 1 << 27;
         }
@@ -351,7 +381,9 @@ impl DsGeometryFifo {
     }
 
     /// Define se o interpretador host está executando uma entrada do PIPE.
-    pub fn set_engine_busy(&mut self, busy: bool) { self.engine_busy = busy; }
+    pub fn set_engine_busy(&mut self, busy: bool) {
+        self.engine_busy = busy;
+    }
 
     /// Indica se a condição de IRQ configurada pela CPU está verdadeira.
     #[must_use]
@@ -406,8 +438,12 @@ impl DsGeometryFifo {
     fn pending_zero_parameter_entries(&self, start: usize) -> usize {
         let mut count = 0;
         for command in &self.direct_commands[start..self.direct_count] {
-            if command.parameter_count != 0 { break; }
-            if command.valid { count += 1; }
+            if command.parameter_count != 0 {
+                break;
+            }
+            if command.valid {
+                count += 1;
+            }
         }
         count
     }
@@ -420,12 +456,17 @@ impl DsGeometryFifo {
                 return Ok(());
             }
             if command.valid {
-                self.enqueue_entry(DsGeometryFifoEntry { opcode: command.opcode, parameter: 0 })?;
+                self.enqueue_entry(DsGeometryFifoEntry {
+                    opcode: command.opcode,
+                    parameter: 0,
+                })?;
             }
             self.direct_index += 1;
         }
         if self.direct_index == self.direct_count {
-            if self.direct_dummy_after_word { self.direct_needs_dummy = true; }
+            if self.direct_dummy_after_word {
+                self.direct_needs_dummy = true;
+            }
             self.direct_commands = [PendingDirectCommand::default(); 4];
             self.direct_count = 0;
             self.direct_index = 0;
@@ -438,26 +479,33 @@ impl DsGeometryFifo {
 
 #[cfg(test)]
 mod tests {
-    use super::{DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError, gx_opcode_parameter_count};
+    use super::{
+        DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError, gx_opcode_parameter_count,
+    };
 
     #[test]
     fn direct_packed_word_expands_commands_and_parameters_in_order() {
         let mut fifo = DsGeometryFifo::new();
         fifo.write_direct_word(0x2323_2340).unwrap();
-        for parameter in 1..=7 { fifo.write_direct_word(parameter).unwrap(); }
+        for parameter in 1..=7 {
+            fifo.write_direct_word(parameter).unwrap();
+        }
         assert_eq!(fifo.pending_entry_count(), 7);
         assert_eq!(fifo.pipe_entry_count(), 4);
         assert_eq!(fifo.fifo_entry_count(), 3);
         let entries: Vec<_> = (0..7).map(|_| fifo.take_pipe_entry().unwrap()).collect();
-        assert_eq!(entries, [
-            DsGeometryFifoEntry { opcode: 0x40, parameter: 1 },
-            DsGeometryFifoEntry { opcode: 0x23, parameter: 2 },
-            DsGeometryFifoEntry { opcode: 0x23, parameter: 3 },
-            DsGeometryFifoEntry { opcode: 0x23, parameter: 4 },
-            DsGeometryFifoEntry { opcode: 0x23, parameter: 5 },
-            DsGeometryFifoEntry { opcode: 0x23, parameter: 6 },
-            DsGeometryFifoEntry { opcode: 0x23, parameter: 7 },
-        ]);
+        assert_eq!(
+            entries,
+            [
+                DsGeometryFifoEntry { opcode: 0x40, parameter: 1 },
+                DsGeometryFifoEntry { opcode: 0x23, parameter: 2 },
+                DsGeometryFifoEntry { opcode: 0x23, parameter: 3 },
+                DsGeometryFifoEntry { opcode: 0x23, parameter: 4 },
+                DsGeometryFifoEntry { opcode: 0x23, parameter: 5 },
+                DsGeometryFifoEntry { opcode: 0x23, parameter: 6 },
+                DsGeometryFifoEntry { opcode: 0x23, parameter: 7 },
+            ]
+        );
         assert_eq!(fifo.gx_status() & (1 << 27), 0);
     }
 
@@ -466,7 +514,10 @@ mod tests {
         let mut fifo = DsGeometryFifo::new();
         fifo.write_direct_word(0x15).unwrap();
         assert_eq!(fifo.pending_entry_count(), 1);
-        assert_eq!(fifo.write_direct_word(0x15), Err(DsGeometryFifoError::MissingZeroDummyWord));
+        assert_eq!(
+            fifo.write_direct_word(0x15),
+            Err(DsGeometryFifoError::MissingZeroDummyWord)
+        );
         fifo.write_direct_word(0).unwrap();
         fifo.write_direct_word(0x15).unwrap();
         assert_eq!(fifo.pending_entry_count(), 2);
@@ -475,16 +526,26 @@ mod tests {
     #[test]
     fn command_ports_collect_the_documented_number_of_parameters() {
         let mut fifo = DsGeometryFifo::new();
-        for parameter in 0..16 { fifo.write_command_port(0x16, parameter).unwrap(); }
+        for parameter in 0..16 {
+            fifo.write_command_port(0x16, parameter).unwrap();
+        }
         assert_eq!(fifo.pending_entry_count(), 16);
-        assert_eq!(fifo.take_pipe_entry().unwrap(), DsGeometryFifoEntry { opcode: 0x16, parameter: 0 });
+        assert_eq!(
+            fifo.take_pipe_entry().unwrap(),
+            DsGeometryFifoEntry {
+                opcode: 0x16,
+                parameter: 0
+            }
+        );
         assert_eq!(gx_opcode_parameter_count(0x16), Some(16));
     }
 
     #[test]
     fn fifo_status_distinguishes_fifo_empty_from_busy_pipe() {
         let mut fifo = DsGeometryFifo::new();
-        for _ in 0..5 { fifo.write_command_port(0x11, 0).unwrap(); }
+        for _ in 0..5 {
+            fifo.write_command_port(0x11, 0).unwrap();
+        }
         let status = fifo.gx_status();
         assert_eq!((status >> 16) & 0x1FF, 1);
         assert_eq!(status & (1 << 26), 0);
@@ -502,12 +563,17 @@ mod tests {
     #[test]
     fn fifo_limit_is_256_entries_plus_four_pipe_entries() {
         let mut fifo = DsGeometryFifo::new();
-        for _ in 0..260 { fifo.write_command_port(0x11, 0xABCD).unwrap(); }
+        for _ in 0..260 {
+            fifo.write_command_port(0x11, 0xABCD).unwrap();
+        }
         assert_eq!(fifo.pipe_entry_count(), 4);
         assert_eq!(fifo.fifo_entry_count(), 256);
         assert_eq!((fifo.gx_status() >> 16) & 0x1FF, 256);
         assert_ne!(fifo.gx_status() & (1 << 24), 0);
-        assert_eq!(fifo.write_command_port(0x11, 0), Err(DsGeometryFifoError::FifoFull));
+        assert_eq!(
+            fifo.write_command_port(0x11, 0),
+            Err(DsGeometryFifoError::FifoFull)
+        );
     }
 
     #[test]
@@ -529,9 +595,10 @@ mod tests {
     #[test]
     fn malformed_direct_word_with_internal_empty_slot_is_rejected() {
         let mut fifo = DsGeometryFifo::new();
-        assert_eq!(fifo.write_direct_word(0x0015_0010), Err(
-            DsGeometryFifoError::NonTrailingEmptySlot { slot: 2 }
-        ));
+        assert_eq!(
+            fifo.write_direct_word(0x0015_0010),
+            Err(DsGeometryFifoError::NonTrailingEmptySlot { slot: 2 })
+        );
         assert_eq!(fifo.pending_entry_count(), 0);
     }
 }

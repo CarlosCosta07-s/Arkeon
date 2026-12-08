@@ -8,8 +8,8 @@
 mod aligned_storage;
 
 pub mod display_memory;
-pub mod geometry_fifo;
 pub mod exp_heap;
+pub mod geometry_fifo;
 pub mod input;
 pub mod irq;
 pub mod memory;

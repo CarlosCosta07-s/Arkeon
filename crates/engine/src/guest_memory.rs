@@ -10,6 +10,13 @@
 //! compartilhado entre ARM9 e ARM7; isso ainda não conecta loads/stores C do
 //! jogo nem configura automaticamente as demais regiões e registradores Nitro.
 
+use arkeon_ds_services::geometry_fifo::{
+    DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError,
+    GX_COMMAND_PORTS_ADDRESS_BASE, GX_COMMAND_PORTS_ADDRESS_END,
+    GX_GXFIFO_ADDRESS_BASE, GX_GXFIFO_ADDRESS_END, GX_RAM_COUNT_ADDRESS,
+    GX_STATUS_ADDRESS,
+};
+
 use arkeon_ds_services::{
     DsDisplayMemory, DsDisplayMemorySnapshot, DsInputDevice, DsInputError, DsInputSnapshot,
     DsInputState, DsTouchCalibration, DsTouchPoint, DsVramMemory, DsVramMemorySnapshot,
@@ -26,12 +33,6 @@ use arkeon_ds_services::{
     RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, TouchPanelArm7Device, VRAM_CONTROL_REGISTER_BYTES,
     VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
     run_host_os_init_lock_peer_pair,
-};
-use arkeon_ds_services::geometry_fifo::{
-    DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError,
-    GX_COMMAND_PORTS_ADDRESS_BASE, GX_COMMAND_PORTS_ADDRESS_END,
-    GX_GXFIFO_ADDRESS_BASE, GX_GXFIFO_ADDRESS_END, GX_RAM_COUNT_ADDRESS,
-    GX_STATUS_ADDRESS,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -1682,7 +1683,6 @@ impl GuestMemorySession {
     pub fn take_geometry_matrix_stack_reset_request(&mut self) -> bool {
         self.geometry_fifo.take_matrix_stack_reset_request()
     }
-
 
     /// Devolve um handle compartilhado para o peer ARM7 usado pelo runtime.
     ///
@@ -4281,37 +4281,45 @@ mod tests {
         let mut session = GuestMemorySession::new(32, 16);
         let fifo = GuestAddress::new(GX_GXFIFO_ADDRESS_BASE);
         let status = GuestAddress::new(GX_STATUS_ADDRESS);
-        session.write_u32_le(GuestMemoryDomain::Arm9, fifo, 0x15)
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, fifo, 0x15)
             .expect("enfileirar IDENTITY pelo GXFIFO");
 
-        let status_word = session.read_u32_le(GuestMemoryDomain::Arm9, status)
+        let status_word = session
+            .read_u32_le(GuestMemoryDomain::Arm9, status)
             .expect("ler GXSTAT");
         assert_eq!(status_word & (1 << 26), 1 << 26);
         assert_ne!(status_word & (1 << 27), 0);
 
-        session.write_u32_le(GuestMemoryDomain::Arm9, fifo, 0)
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, fifo, 0)
             .expect("consumir dummy zero exigido");
-        let entry = session.take_geometry_fifo_pipe_entry()
+        let entry = session
+            .take_geometry_fifo_pipe_entry()
             .expect("retirar IDENTITY do PIPE");
         assert_eq!(entry.opcode, 0x15);
         assert_eq!(
-            session.read_u32_le(GuestMemoryDomain::Arm9, status).unwrap() & (1 << 27),
+            session
+                .read_u32_le(GuestMemoryDomain::Arm9, status)
+                .unwrap()
+                & (1 << 27),
             0
         );
     }
 
     #[test]
     fn session_dispatches_indirect_gx_ports_and_rejects_wrong_width() {
-        use arkeon_ds_services::geometry_fifo::{
-            GX_COMMAND_PORTS_ADDRESS_BASE, GX_STATUS_ADDRESS,
-        };
+        use arkeon_ds_services::geometry_fifo::{GX_COMMAND_PORTS_ADDRESS_BASE, GX_STATUS_ADDRESS};
 
         let mut session = GuestMemorySession::new(32, 16);
         let port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x10 * 4);
         let status = GuestAddress::new(GX_STATUS_ADDRESS);
-        session.write_u32_le(GuestMemoryDomain::Arm9, port, 2)
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, port, 2)
             .expect("enviar MTX_MODE pela porta indireta");
-        let status_word = session.read_u32_le(GuestMemoryDomain::Arm9, status).unwrap();
+        let status_word = session
+            .read_u32_le(GuestMemoryDomain::Arm9, status)
+            .unwrap();
         assert_ne!(status_word & (1 << 27), 0);
 
         let entry = session.take_geometry_fifo_pipe_entry().unwrap();
@@ -4319,9 +4327,10 @@ mod tests {
         assert_eq!(entry.parameter, 2);
         assert_eq!(
             session.write(GuestMemoryDomain::Arm9, port, &[1, 0]),
-            Err(GuestMemoryError::UnsupportedMmioAccess { address: port, length: 2 })
+            Err(GuestMemoryError::UnsupportedMmioAccess {
+                address: port,
+                length: 2
+            })
         );
     }
-
-
 }
