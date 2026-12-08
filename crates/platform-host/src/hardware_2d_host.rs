@@ -8,11 +8,20 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use arkeon_engine::guest_memory::GuestMemorySession;
-use arkeon_renderer::hardware_2d::{
-    Hardware2dError, Hardware2dMemory, Hardware2dPairFrame, Hardware2dRenderer,
+use arkeon_engine::battle_remaster::{
+    BattleCommand, BattleRemasterLayout, BattleUiAction, BattleUiPage, BattleWidgetKind,
 };
-use arkeon_renderer::present::PresentationLayout;
+use arkeon_engine::guest_memory::GuestMemorySession;
+use arkeon_engine::unified_view::{
+    PresentationMode, PlatinumScene, SceneLayerSource, ScenePlan, resolve_scene,
+};
+use arkeon_renderer::hardware_2d::{
+    Hardware2dError, Hardware2dFrame, Hardware2dMemory, Hardware2dPairFrame, Hardware2dRenderer,
+};
+use arkeon_renderer::present::{PresentationLayout, PresentedFrame};
+use arkeon_renderer::unified_present::{
+    LayerBlit, LayerComposeError, LayerRect, LayerSourceFrame, compose_layered_frame,
+};
 
 use crate::{HostRenderError, HostRenderHandle};
 
@@ -23,6 +32,10 @@ pub enum Hardware2dHostError {
     Renderer(Hardware2dError),
     /// O presenter host recusou o canvas final.
     Presenter(HostRenderError),
+    /// O compositor por camadas recusou uma receita ou uma fonte RGBA.
+    LayerCompose(LayerComposeError),
+    /// Não foi possível reservar o overlay Remaster.
+    OverlayAllocationFailed,
 }
 
 impl Display for Hardware2dHostError {
@@ -30,6 +43,8 @@ impl Display for Hardware2dHostError {
         match self {
             Self::Renderer(error) => write!(formatter, "renderer 2D: {error}"),
             Self::Presenter(error) => write!(formatter, "presenter 2D: {error}"),
+            Self::LayerCompose(error) => write!(formatter, "composição One Screen: {error}"),
+            Self::OverlayAllocationFailed => write!(formatter, "não foi possível reservar o overlay Remaster"),
         }
     }
 }
@@ -39,6 +54,8 @@ impl Error for Hardware2dHostError {
         match self {
             Self::Renderer(error) => Some(error),
             Self::Presenter(error) => Some(error),
+            Self::LayerCompose(error) => Some(error),
+            Self::OverlayAllocationFailed => None,
         }
     }
 }
@@ -53,6 +70,26 @@ impl From<HostRenderError> for Hardware2dHostError {
     fn from(error: HostRenderError) -> Self {
         Self::Presenter(error)
     }
+}
+
+impl From<LayerComposeError> for Hardware2dHostError {
+    fn from(error: LayerComposeError) -> Self {
+        Self::LayerCompose(error)
+    }
+}
+
+/// Frame host com o plano de cena resolvido e o canvas final.
+/// Os frames main/sub originais continuam disponíveis para diagnóstico.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hardware2dUnifiedFrame {
+    /// Plano One Screen ou Dual Screen escolhido para esta cena.
+    pub plan: ScenePlan,
+    /// Engine principal renderizado pelo pipeline 2D.
+    pub main: Hardware2dFrame,
+    /// Engine secundário renderizado pelo pipeline 2D.
+    pub sub: Hardware2dFrame,
+    /// Canvas final entregue ao presenter.
+    pub presented: PresentedFrame,
 }
 
 /// Sessão de renderização 2D host, com mapas VRAM reutilizados entre quadros.
@@ -124,10 +161,310 @@ impl Hardware2dHostSession {
         Ok(frame)
     }
 
+    /// Resolve uma cena e monta o canvas One Screen a partir dos buffers reais dos engines.
+    ///
+    /// A cena Field usa o engine principal em um viewport 4:3 centralizado dentro
+    /// do canvas 16:9. Batalhas acrescentam um overlay transparente com a geometria
+    /// Remaster; ele desenha comandos e regiões de toque, mas não inventa nomes,
+    /// HP, golpes ou alvos que ainda não estejam ligados ao BattleSystem.
+    ///
+    /// Cenas desconhecidas preservam o canvas Dual Screen configurado na sessão.
+    pub fn render_unified(
+        &mut self,
+        guest: &GuestMemorySession,
+        mode: PresentationMode,
+        scene: PlatinumScene,
+        battle_format: arkeon_engine::battle_remaster::BattleFormat,
+        battle_page: BattleUiPage,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        let pair = self.render(guest)?;
+        let plan = resolve_scene(mode, scene, battle_format, battle_page);
+        let presented = match &plan {
+            ScenePlan::DualScreen | ScenePlan::DualScreenFallback { .. } => pair.presented.clone(),
+            ScenePlan::OneScreen(recipe) => {
+                let overlay = match recipe.battle_layout() {
+                    Some(layout) => render_battle_overlay(layout)?,
+                    None => transparent_overlay()?,
+                };
+                let sources = [
+                    LayerSourceFrame {
+                        width: pair.main.width,
+                        height: pair.main.height,
+                        pixels: &pair.main.pixels,
+                    },
+                    LayerSourceFrame {
+                        width: REMASTER_UI_LOGICAL_WIDTH,
+                        height: REMASTER_UI_LOGICAL_HEIGHT,
+                        pixels: &overlay,
+                    },
+                ];
+                let mut blits = Vec::with_capacity(recipe.layers().len());
+                for layer in recipe.layers() {
+                    let (source_index, source_rect) = match layer.source {
+                        SceneLayerSource::MainEngineComposite => (
+                            0,
+                            LayerRect::new(0, 0, pair.main.width, pair.main.height),
+                        ),
+                        SceneLayerSource::BattleRemasterUi => (
+                            1,
+                            LayerRect::new(
+                                0,
+                                0,
+                                REMASTER_UI_LOGICAL_WIDTH,
+                                REMASTER_UI_LOGICAL_HEIGHT,
+                            ),
+                        ),
+                    };
+                    blits.push(LayerBlit {
+                        source_index,
+                        source: source_rect,
+                        destination: LayerRect::new(
+                            layer.destination.x,
+                            layer.destination.y,
+                            layer.destination.w,
+                            layer.destination.h,
+                        ),
+                        opacity: 255,
+                    });
+                }
+                compose_layered_frame(
+                    recipe.canvas_size().0,
+                    recipe.canvas_size().1,
+                    &sources,
+                    &blits,
+                    [8, 12, 20, 255],
+                )?
+            }
+        };
+
+        Ok(Hardware2dUnifiedFrame {
+            plan,
+            main: pair.main,
+            sub: pair.sub,
+            presented,
+        })
+    }
+
+    /// Renderiza uma cena unificada e envia o canvas final à janela host.
+    pub fn render_unified_and_submit(
+        &mut self,
+        guest: &GuestMemorySession,
+        mode: PresentationMode,
+        scene: PlatinumScene,
+        battle_format: arkeon_engine::battle_remaster::BattleFormat,
+        battle_page: BattleUiPage,
+        output: &HostRenderHandle,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        let frame = self.render_unified(guest, mode, scene, battle_format, battle_page)?;
+        output.submit_frame(&frame.presented)?;
+        Ok(frame)
+    }
+
     /// Geração atual do mapa/dados VRAM do renderer persistente.
     #[must_use]
     pub const fn vram_generation(&self) -> u64 {
         self.renderer.vram_generation()
+    }
+}
+
+const REMASTER_UI_LOGICAL_WIDTH: u32 = 640;
+const REMASTER_UI_LOGICAL_HEIGHT: u32 = 360;
+
+fn transparent_overlay() -> Result<Vec<[u8; 4]>, Hardware2dHostError> {
+    let count = (REMASTER_UI_LOGICAL_WIDTH * REMASTER_UI_LOGICAL_HEIGHT) as usize;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(count)
+        .map_err(|_| Hardware2dHostError::OverlayAllocationFailed)?;
+    pixels.resize(count, [0, 0, 0, 0]);
+    Ok(pixels)
+}
+
+fn render_battle_overlay(
+    layout: &BattleRemasterLayout,
+) -> Result<Vec<[u8; 4]>, Hardware2dHostError> {
+    let mut pixels = transparent_overlay()?;
+    for placement in layout.widgets() {
+        let rect = placement.bounds;
+        let bounds = (rect.x, rect.y, rect.w, rect.h);
+        match placement.kind {
+            BattleWidgetKind::OpponentStatus { .. } => {
+                draw_panel(&mut pixels, bounds, [17, 27, 42, 232], [86, 125, 157, 255]);
+            }
+            BattleWidgetKind::PlayerStatus { .. } => {
+                draw_panel(&mut pixels, bounds, [17, 27, 42, 232], [91, 147, 132, 255]);
+            }
+            BattleWidgetKind::Message => {
+                draw_panel(&mut pixels, bounds, [9, 17, 29, 238], [120, 157, 187, 255]);
+            }
+            BattleWidgetKind::Command(command) => {
+                let (fill, label) = match command {
+                    BattleCommand::Fight => ([35, 105, 160, 245], "FIGHT"),
+                    BattleCommand::Bag => ([45, 78, 112, 245], "BAG"),
+                    BattleCommand::Pokemon => ([45, 78, 112, 245], "POKEMON"),
+                    BattleCommand::Run => ([45, 78, 112, 245], "RUN"),
+                };
+                draw_panel(&mut pixels, bounds, fill, [174, 207, 225, 255]);
+                draw_text_centered(&mut pixels, bounds, label, [248, 250, 255, 255], 2);
+            }
+            BattleWidgetKind::MoveRow { slot } => {
+                draw_panel(
+                    &mut pixels,
+                    bounds,
+                    [27, 49, 70, 238],
+                    [116, 157, 184, 255],
+                );
+                let label = match slot {
+                    0 => "MOVE 1",
+                    1 => "MOVE 2",
+                    2 => "MOVE 3",
+                    _ => "MOVE 4",
+                };
+                draw_text_centered(&mut pixels, bounds, label, [238, 244, 250, 255], 2);
+            }
+            BattleWidgetKind::TargetRow { battler } => {
+                draw_panel(
+                    &mut pixels,
+                    bounds,
+                    [31, 58, 66, 238],
+                    [120, 179, 163, 255],
+                );
+                let label = if battler % 2 == 0 { "TARGET 1" } else { "TARGET 2" };
+                draw_text_centered(&mut pixels, bounds, label, [238, 248, 244, 255], 2);
+            }
+            BattleWidgetKind::BagModal => {
+                draw_panel(
+                    &mut pixels,
+                    bounds,
+                    [12, 24, 39, 244],
+                    [154, 185, 205, 255],
+                );
+                draw_text_centered(&mut pixels, bounds, "BAG", [248, 250, 255, 255], 2);
+            }
+            BattleWidgetKind::PartyModal => {
+                draw_panel(
+                    &mut pixels,
+                    bounds,
+                    [12, 24, 39, 244],
+                    [154, 185, 205, 255],
+                );
+                draw_text_centered(&mut pixels, bounds, "POKEMON", [248, 250, 255, 255], 2);
+            }
+            BattleWidgetKind::ModalBackButton => {
+                draw_panel(&mut pixels, bounds, [39, 68, 91, 255], [194, 213, 225, 255]);
+                draw_text_centered(&mut pixels, bounds, "BACK", [248, 250, 255, 255], 1);
+            }
+            BattleWidgetKind::PromptChoice { accepted } => {
+                let (label, fill) = if accepted {
+                    ("YES", [35, 105, 78, 245])
+                } else {
+                    ("NO", [101, 54, 55, 245])
+                };
+                draw_panel(&mut pixels, bounds, fill, [205, 218, 225, 255]);
+                draw_text_centered(&mut pixels, bounds, label, [255, 255, 255, 255], 1);
+            }
+        }
+    }
+    Ok(pixels)
+}
+
+fn draw_panel(
+    pixels: &mut [[u8; 4]],
+    bounds: (u32, u32, u32, u32),
+    fill: [u8; 4],
+    border: [u8; 4],
+) {
+    let (x, y, width, height) = bounds;
+    if width == 0 || height == 0 {
+        return;
+    }
+    for row in 0..height {
+        for column in 0..width {
+            let edge = row == 0 || column == 0 || row + 1 == height || column + 1 == width;
+            let pixel = if edge { border } else { fill };
+            let offset = ((y + row) * REMASTER_UI_LOGICAL_WIDTH + x + column) as usize;
+            if let Some(destination) = pixels.get_mut(offset) {
+                *destination = pixel;
+            }
+        }
+    }
+}
+
+fn draw_text_centered(
+    pixels: &mut [[u8; 4]],
+    bounds: (u32, u32, u32, u32),
+    text: &str,
+    color: [u8; 4],
+    scale: u32,
+) {
+    let glyph_width = 3 * scale;
+    let spacing = scale;
+    let total_width = text.chars().count() as u32 * (glyph_width + spacing) - spacing;
+    let start_x = bounds.0 + bounds.2.saturating_sub(total_width) / 2;
+    let start_y = bounds.1 + bounds.3.saturating_sub(5 * scale) / 2;
+    for (index, character) in text.chars().enumerate() {
+        let pattern = glyph3x5(character);
+        let origin_x = start_x + index as u32 * (glyph_width + spacing);
+        for (row, bits) in pattern.iter().enumerate() {
+            for column in 0..3_u32 {
+                if bits & (1 << (2 - column)) != 0 {
+                    fill_rect(
+                        pixels,
+                        origin_x + column * scale,
+                        start_y + row as u32 * scale,
+                        scale,
+                        scale,
+                        color,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn fill_rect(
+    pixels: &mut [[u8; 4]],
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    color: [u8; 4],
+) {
+    for row in 0..height {
+        let start = ((y + row) * REMASTER_UI_LOGICAL_WIDTH + x) as usize;
+        let end = start + width as usize;
+        if end <= pixels.len() {
+            pixels[start..end].fill(color);
+        }
+    }
+}
+
+fn glyph3x5(character: char) -> [u8; 5] {
+    match character {
+        'A' => [2, 5, 7, 5, 5],
+        'B' => [6, 5, 6, 5, 6],
+        'C' => [3, 4, 4, 4, 3],
+        'E' => [7, 4, 6, 4, 7],
+        'F' => [7, 4, 6, 4, 4],
+        'G' => [3, 4, 5, 5, 3],
+        'H' => [5, 5, 7, 5, 5],
+        'I' => [7, 2, 2, 2, 7],
+        'K' => [5, 5, 6, 5, 5],
+        'L' => [4, 4, 4, 4, 7],
+        'M' => [5, 7, 7, 5, 5],
+        'N' => [5, 7, 7, 7, 5],
+        'O' => [2, 5, 5, 5, 2],
+        'P' => [6, 5, 6, 4, 4],
+        'R' => [6, 5, 6, 5, 5],
+        'S' => [3, 4, 2, 1, 6],
+        'T' => [7, 2, 2, 2, 2],
+        'U' => [5, 5, 5, 5, 7],
+        'Y' => [5, 5, 2, 2, 2],
+        '1' => [2, 6, 2, 2, 7],
+        '2' => [6, 1, 2, 4, 7],
+        '3' => [6, 1, 2, 1, 6],
+        '4' => [5, 5, 7, 1, 1],
+        _ => [0; 5],
     }
 }
 
@@ -136,7 +473,9 @@ mod tests {
     use arkeon_ds_services::{
         DISPLAY_MAIN_REGISTERS_BASE, DS_PALETTE_RAM_BASE, VRAMCNT_REGISTER_BASE,
     };
+    use arkeon_engine::battle_remaster::{BattleFormat, BattleUiPage};
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+    use arkeon_engine::unified_view::{PlatinumScene, PresentationMode, ScenePlan};
     use arkeon_renderer::present::{PresentationLayout, ScreenArrangement};
 
     use super::Hardware2dHostSession;
@@ -194,6 +533,67 @@ mod tests {
         assert_eq!((frame.presented.width, frame.presented.height), (256, 384));
         assert!(frame.main.warnings.is_empty());
         assert_eq!(renderer.vram_generation(), 1);
+    }
+
+    #[test]
+    fn one_screen_field_composes_main_engine_without_distorting_its_aspect_ratio() {
+        let guest = guest_with_text_bg();
+        let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
+        let frame = renderer
+            .render_unified(
+                &guest,
+                PresentationMode::OneScreenRemaster,
+                PlatinumScene::Field,
+                BattleFormat::Single,
+                BattleUiPage::Entry,
+            )
+            .expect("compor cena de campo");
+
+        assert!(matches!(frame.plan, ScenePlan::OneScreen(_)));
+        assert_eq!((frame.presented.width, frame.presented.height), (640, 360));
+        assert_eq!(frame.presented.pixels[0], [8, 12, 20, 255]);
+        assert_eq!(frame.presented.pixels[80 * 4], frame.main.pixels[0]);
+        assert_eq!(renderer.vram_generation(), 1);
+    }
+
+    #[test]
+    fn one_screen_battle_adds_only_the_remaster_command_overlay() {
+        let guest = guest_with_text_bg();
+        let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
+        let frame = renderer
+            .render_unified(
+                &guest,
+                PresentationMode::OneScreenRemaster,
+                PlatinumScene::Battle,
+                BattleFormat::Single,
+                BattleUiPage::Action,
+            )
+            .expect("compor batalha Remaster");
+
+        assert!(matches!(frame.plan, ScenePlan::OneScreen(_)));
+        assert_eq!((frame.presented.width, frame.presented.height), (640, 360));
+        // O comando Fight ocupa a região inferior direita, sem substituir o fundo.
+        assert_ne!(frame.presented.pixels[188 * 640 + 440], [8, 12, 20, 255]);
+        // O pixel do campo continua presente fora dos painéis do HUD.
+        assert_eq!(frame.presented.pixels[120 * 640 + 100], frame.main.pixels[64 * 256 + 10]);
+    }
+
+    #[test]
+    fn unmapped_scene_keeps_the_classic_dual_canvas() {
+        let guest = guest_with_text_bg();
+        let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
+        let frame = renderer
+            .render_unified(
+                &guest,
+                PresentationMode::OneScreenRemaster,
+                PlatinumScene::Unmapped,
+                BattleFormat::Single,
+                BattleUiPage::Entry,
+            )
+            .expect("fallback dual");
+
+        assert!(matches!(frame.plan, ScenePlan::DualScreenFallback { .. }));
+        assert_eq!((frame.presented.width, frame.presented.height), (256, 384));
     }
 
     #[test]
