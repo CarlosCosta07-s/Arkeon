@@ -170,6 +170,11 @@ pub enum GxCommandStreamError {
         /// Número de palavras ainda disponíveis.
         available: usize,
     },
+    /// Um comando final sem parâmetros não foi seguido pelo zero dummy exigido.
+    MissingZeroDummyWord {
+        /// Índice da command word na fatia total (inclui parâmetros anteriores).
+        word_index: usize,
+    },
     /// Não foi possível reservar memória para a saída decodificada.
     AllocationFailed {
         /// Índice da palavra de comandos em processamento.
@@ -192,6 +197,10 @@ impl Display for GxCommandStreamError {
             } => write!(
                 formatter,
                 "opcode GX 0x{opcode:02X} em command word {word_index} exige {expected} parâmetros, mas só há {available}"
+            ),
+            Self::MissingZeroDummyWord { word_index } => write!(
+                formatter,
+                "command word {word_index} termina em comando sem parâmetros e exige palavra dummy zero"
             ),
             Self::AllocationFailed { word_index } => write!(
                 formatter,
@@ -217,8 +226,9 @@ impl Error for GxCommandStreamError {}
 ///
 /// # Errors
 ///
-/// Retorna erro para slots vazios internos, parâmetros insuficientes ou falha
-/// de alocação. Nenhum comando parcial é devolvido em caso de erro.
+/// Retorna erro para slots vazios internos, parâmetros insuficientes,
+/// ausência da palavra dummy zero exigida pelo FIFO direto ou falha de alocação.
+/// Nenhum comando parcial é devolvido em caso de erro.
 pub fn decode_gx_command_stream(words: &[u32]) -> Result<Vec<GxCommand>, GxCommandStreamError> {
     let mut commands = Vec::new();
     let mut cursor = 0;
@@ -274,6 +284,14 @@ pub fn decode_gx_command_stream(words: &[u32]) -> Result<Vec<GxCommand>, GxComma
                 opcode,
                 parameters,
             });
+        }
+
+        let last_opcode = GxOpcode::from_raw(opcodes[last_slot]);
+        if last_opcode.parameter_count() == 0 && cursor < words.len() {
+            if words[cursor] != 0 {
+                return Err(GxCommandStreamError::MissingZeroDummyWord { word_index });
+            }
+            cursor += 1;
         }
     }
 
@@ -429,6 +447,18 @@ mod tests {
         assert_eq!(commands.len(), 2);
         assert_eq!(commands[0].opcode, GxOpcode::EndVertices);
         assert_eq!(commands[1].opcode, GxOpcode::Identity);
+    }
+
+    #[test]
+    fn requires_zero_dummy_word_before_the_next_command_word() {
+        let words = [
+            command_word([0x41, 0, 0, 0]),
+            command_word([0x15, 0, 0, 0]),
+        ];
+        assert_eq!(
+            decode_gx_command_stream(&words),
+            Err(GxCommandStreamError::MissingZeroDummyWord { word_index: 0 })
+        );
     }
 
     #[test]
