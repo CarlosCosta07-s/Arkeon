@@ -870,6 +870,55 @@ mod tests {
     }
 
     #[test]
+    fn higher_priority_2d_background_is_composed_over_bg0_3d() {
+        use super::render_display_engine_with_3d;
+        use crate::g3d::G3dFrameBuffer;
+
+        let mut main_registers = vec![0_u8; DS_DISPLAY_REGISTER_BYTES];
+        let sub_registers = vec![0_u8; DS_DISPLAY_REGISTER_BYTES];
+        let mut palette_ram = vec![0_u8; DS_DISPLAY_PALETTE_BYTES];
+        let oam = vec![0_u8; DS_DISPLAY_OAM_BYTES];
+        let mut physical_vram = vec![0_u8; VRAM_TOTAL_SIZE];
+        let mut controls = [0_u8; 9];
+
+        // BG0 e BG1 ativos; BG0 usa 3D, BG1 tem prioridade 0 e BG0 prioridade 1.
+        main_registers[REG_DISPCNT..REG_DISPCNT + 4]
+            .copy_from_slice(&0x0001_0308_u32.to_le_bytes());
+        main_registers[REG_BG0CNT..REG_BG0CNT + 2].copy_from_slice(&1_u16.to_le_bytes());
+        main_registers[REG_BG0CNT + 2..REG_BG0CNT + 4].copy_from_slice(&0_u16.to_le_bytes());
+        palette_ram[2..4].copy_from_slice(&0x001F_u16.to_le_bytes());
+
+        physical_vram[0..2].copy_from_slice(&1_u16.to_le_bytes());
+        physical_vram[32..64].fill(0x11);
+        controls[0] = 0x81;
+
+        let memory = Hardware2dMemory {
+            main_registers: &main_registers,
+            sub_registers: &sub_registers,
+            palette_ram: &palette_ram,
+            oam: &oam,
+            vram_physical_bytes: &physical_vram,
+            vram_bank_controls: controls,
+        };
+        let mut vram = crate::vram::Vram::new();
+        vram.sync_physical_snapshot(&physical_vram, controls)
+            .unwrap();
+        let mut bg0 = G3dFrameBuffer::new(256, 192).unwrap();
+        bg0.clear([24, 64, 112, 255], u32::MAX);
+
+        let frame = render_display_engine_with_3d(
+            &vram,
+            &memory,
+            DisplayEngine::Main,
+            Some(&bg0),
+        )
+        .unwrap();
+
+        // BG1 usa a paleta vermelha e deve aparecer acima do BG0 3D azul.
+        assert_eq!(frame.pixels[0], [255, 0, 0, 255]);
+    }
+
+    #[test]
     fn bg0_three_dimensional_frame_must_use_native_ds_dimensions() {
         use super::{Hardware2dError, render_display_engine_with_3d};
         use crate::g3d::G3dFrameBuffer;
