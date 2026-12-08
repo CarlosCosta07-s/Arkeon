@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(report.dma0_control_before, 0xFFFF);
         assert_eq!(
             report.dma0_control_after,
-            0xFFFF & !arkeon_ds_services::DMA_STOP_CLEAR_MASK_HIGH
+            !arkeon_ds_services::DMA_STOP_CLEAR_MASK_HIGH
         );
     }
 
