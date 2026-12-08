@@ -1174,3 +1174,11 @@ O renderer 2D aceita agora uma fonte opcional `G3dFrameBuffer` 256×192 para BG0
 Testes verificam BG0 3D visível e a composição de BG1 por cima quando BG1 tem prioridade superior, além da rejeição de dimensões inválidas.
 
 **Limite:** o Arkeon ainda não alimenta automaticamente essa API a partir da FIFO/display list GX original. As transformações e rasterização de comandos da batalha precisam produzir o framebuffer antes desta etapa. Isso conecta o destino BG0 do renderer, mas não comprova renderer 3D GX completo nem batalha Remaster jogável.
+
+### 13.11 Decodificação estrutural do FIFO GX (07/12/2026)
+
+O crate `arkeon-renderer::gx_fifo` agora reconhece os opcodes documentados da Geometry Engine e lê command words de até quatro slots, consumindo os parâmetros de cada comando na ordem correta. A implementação preserva o byte de opcode original, representa instruções desconhecidas como NOP sem parâmetros e rejeita slots vazios internos ou fluxos truncados. O teste sintético usa uma command word `BEGIN_VTXS + VTX_16 × 3` e valida também todos os comprimentos da tabela, incluindo matrizes 4×4, shininess e Box/Position/Vector tests.
+
+A estrutura foi conferida contra ndsdoc (FIFO, matrix, vertex/polygon, vital e test commands) e GBATEK. Ver [GX_FIFO_DECODER.md](GX_FIFO_DECODER.md) e [REFERENCES.md](REFERENCES.md).
+
+**Limite:** o código ainda não implementa FIFO/PIPE com capacidade e timing de hardware, execução dos comandos, pilhas de matrizes, transformação de vértices, geração de triângulos, materiais, iluminação, textura ou apresentação. O fluxo decodificado ainda não é produzido automaticamente a partir dos registradores/display lists de Platinum nem gera `G3dFrameBuffer`. É a camada de leitura e validação do protocolo, não um renderer 3D funcional.
