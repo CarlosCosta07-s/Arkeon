@@ -1649,11 +1649,6 @@ impl GuestMemorySession {
         self.v_alarm_state
     }
 
-    /// Publica o contador de frame e a última linha VCount observada pelo host.
-    pub(crate) fn publish_v_alarm_v_count(&mut self, frame_count: i32, v_count: i32) {
-        self.v_alarm_state.publish_v_count(frame_count, v_count);
-    }
-
     /// Inicializa os locks exclusivos dos nove bancos VRAM.
     pub(crate) fn initialize_vram_exclusive_locks(&mut self) {
         self.vram_exclusive_locks.initialize();
