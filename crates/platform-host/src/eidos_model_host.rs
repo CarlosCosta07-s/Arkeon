@@ -193,7 +193,10 @@ impl Display for EidosMapPropAnimationVfsError {
         match self {
             Self::Resource(error) => write!(formatter, "catálogo MapProp no VFS: {error}"),
             Self::InvalidEntryLength { actual } => {
-                write!(formatter, "entrada MapProp tem {actual} bytes; esperados 20")
+                write!(
+                    formatter,
+                    "entrada MapProp tem {actual} bytes; esperados 20"
+                )
             }
             Self::InvalidAnimationIndex { index } => {
                 write!(formatter, "slot MapProp {index} fora do intervalo 0..4")
