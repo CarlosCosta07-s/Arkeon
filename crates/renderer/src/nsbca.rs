@@ -16,7 +16,7 @@ const MAX_ANIMATIONS: usize = 1024;
 const MAX_TRACKS: usize = 256;
 const MAX_SAMPLES: usize = 65_536;
 const FX32_ONE: i128 = 4096;
-const FX32_SCALE: u32 = 4096;
+const 4096: u32 = 4096;
 
 /// Erro de validação ou decodificação de um recurso NSBCA.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,7 +151,7 @@ impl EidosNsbcaAnimation {
         track_index: usize,
         frame: u16,
     ) -> Result<Option<EidosNsbcaTrs>, EidosNsbcaError> {
-        self.sample_track_fx32(track_index, u32::from(frame) * FX32_SCALE)
+        self.sample_track_fx32(track_index, u32::from(frame) * 4096)
     }
 
     /// Amostra uma trilha usando o relógio fx32 20.12 do NitroSystem.
@@ -163,7 +163,7 @@ impl EidosNsbcaAnimation {
         let Some(track) = self.tracks.get(track_index) else {
             return Ok(None);
         };
-        let last_frame = u32::from(self.frame_count - 1) * FX32_SCALE;
+        let last_frame = u32::from(self.frame_count - 1) * 4096;
         track.sample(frame_fx32.min(last_frame)).map(Some)
     }
 
@@ -173,7 +173,7 @@ impl EidosNsbcaAnimation {
         target_index: u8,
         frame: u16,
     ) -> Result<Option<EidosNsbcaTrs>, EidosNsbcaError> {
-        self.sample_target_fx32(target_index, u32::from(frame) * FX32_SCALE)
+        self.sample_target_fx32(target_index, u32::from(frame) * 4096)
     }
 
     /// Localiza a trilha de um node e amostra seus canais no relógio fx32 20.12.
@@ -189,7 +189,7 @@ impl EidosNsbcaAnimation {
         else {
             return Ok(None);
         };
-        let last_frame = u32::from(self.frame_count - 1) * FX32_SCALE;
+        let last_frame = u32::from(self.frame_count - 1) * 4096;
         track.sample(frame_fx32.min(last_frame)).map(Some)
     }
 
@@ -201,7 +201,7 @@ impl EidosNsbcaAnimation {
         node: &EidosModelNode,
         frame: u16,
     ) -> Result<Option<EidosMatrix4>, EidosNsbcaError> {
-        self.sample_local_matrix_fx32(node, u32::from(frame) * FX32_SCALE)
+        self.sample_local_matrix_fx32(node, u32::from(frame) * 4096)
     }
 
     /// Compõe a matriz local em um instante fx32 20.12, preservando subquadros.
@@ -298,7 +298,7 @@ impl EidosNsbcaPlayback {
     /// Parte inteira do frame atual.
     #[must_use]
     pub fn frame(&self) -> u16 {
-        (self.frame_fx32.max(0) as u32 / FX32_SCALE) as u16
+        (self.frame_fx32.max(0) as u32 / 4096) as u16
     }
 
     /// Indica se a última atualização alcançou o fim sem loop.
@@ -309,7 +309,7 @@ impl EidosNsbcaPlayback {
 
     /// Define uma posição, aplicando wrap no loop ou clamp na execução única.
     pub fn set_frame_fx32(&mut self, frame_fx32: i32) {
-        let duration = i64::from(self.frame_count) * i64::from(FX32_SCALE);
+        let duration = i64::from(self.frame_count) * i64::from(4096);
         let frame = i64::from(frame_fx32);
         self.reached_end = false;
         self.frame_fx32 = match self.mode {
@@ -328,7 +328,7 @@ impl EidosNsbcaPlayback {
         if frame_delta_fx32 == 0 {
             return false;
         }
-        let duration = i64::from(self.frame_count) * i64::from(FX32_SCALE);
+        let duration = i64::from(self.frame_count) * i64::from(4096);
         let next = i64::from(self.frame_fx32) + i64::from(frame_delta_fx32);
         match self.mode {
             EidosNsbcaPlaybackMode::Loop => {
@@ -360,7 +360,7 @@ impl EidosNsbcaPlayback {
     /// uma chave adicional; a curva amostra o último frame armazenado.
     #[must_use]
     pub fn sampling_frame_fx32(&self) -> u32 {
-        let last = u32::from(self.frame_count - 1) * FX32_SCALE;
+        let last = u32::from(self.frame_count - 1) * 4096;
         (self.frame_fx32.max(0) as u32).min(last)
     }
 }
@@ -560,12 +560,12 @@ impl<T: Interpolate> Curve<T> {
                 if values.len() == 1 {
                     return Ok(first);
                 }
-                let start_fx32 = u32::from(*start_frame) * FX32_SCALE;
+                let start_fx32 = u32::from(*start_frame) * 4096;
                 if frame_fx32 <= start_fx32 {
                     return Ok(first);
                 }
-                let step_fx32 = u32::from(*step) * FX32_SCALE;
-                let last_fx32 = u32::from(end_frame.saturating_sub(*step)) * FX32_SCALE;
+                let step_fx32 = u32::from(*step) * 4096;
+                let last_fx32 = u32::from(end_frame.saturating_sub(*step)) * 4096;
                 if frame_fx32 >= last_fx32 {
                     return Ok(last);
                 }
@@ -1224,10 +1224,10 @@ mod tests {
             step: 2,
             values: vec![0_i32, 20],
         };
-        assert_eq!(curve.sample_fx32(2 * FX32_SCALE).unwrap(), 0);
-        assert_eq!(curve.sample_fx32(3 * FX32_SCALE).unwrap(), 10);
-        assert_eq!(curve.sample_fx32(4 * FX32_SCALE).unwrap(), 20);
-        assert_eq!(curve.sample_fx32(5 * FX32_SCALE).unwrap(), 20);
+        assert_eq!(curve.sample_fx32(2 * 4096).unwrap(), 0);
+        assert_eq!(curve.sample_fx32(3 * 4096).unwrap(), 10);
+        assert_eq!(curve.sample_fx32(4 * 4096).unwrap(), 20);
+        assert_eq!(curve.sample_fx32(5 * 4096).unwrap(), 20);
     }
 
     #[test]
@@ -1238,9 +1238,9 @@ mod tests {
             step: 8,
             values: vec![7_i32],
         };
-        assert_eq!(curve.sample(3).unwrap(), 7);
-        assert_eq!(curve.sample_fx32(7 * FX32_SCALE).unwrap(), 7);
-        assert_eq!(curve.sample_fx32(10 * FX32_SCALE).unwrap(), 7);
+        assert_eq!(curve.sample_fx32(3 * 4096).unwrap(), 7);
+        assert_eq!(curve.sample_fx32(7 * 4096).unwrap(), 7);
+        assert_eq!(curve.sample_fx32(10 * 4096).unwrap(), 7);
     }
 
     #[test]
