@@ -1298,18 +1298,14 @@ mod tests {
         };
         let animation = archive.animation(0).unwrap();
 
-        let mut easy3d = super::EidosNsbcaPlayback::new(
-            animation,
-            super::EidosNsbcaPlaybackMode::Once,
-        );
+        let mut easy3d =
+            super::EidosNsbcaPlayback::new(animation, super::EidosNsbcaPlaybackMode::Once);
         easy3d.set_frame_fx32(4096);
         assert!(!easy3d.advance(-4096));
         assert_eq!(easy3d.frame_fx32(), 0);
 
-        let mut simple3d = super::EidosNsbcaPlayback::new(
-            animation,
-            super::EidosNsbcaPlaybackMode::Simple3DOnce,
-        );
+        let mut simple3d =
+            super::EidosNsbcaPlayback::new(animation, super::EidosNsbcaPlaybackMode::Simple3DOnce);
         simple3d.set_frame_fx32(4096);
         assert!(simple3d.advance(-4096));
         assert_eq!(simple3d.frame_fx32(), 0);
