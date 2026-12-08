@@ -375,12 +375,7 @@ impl G3dTexture {
                 &mut texels[selector_bytes..],
             )?;
         } else {
-            read_slot_wrapped(
-                vram,
-                VramSlot::Texture,
-                texel_address,
-                &mut texels,
-            )?;
+            read_slot_wrapped(vram, VramSlot::Texture, texel_address, &mut texels)?;
         }
 
         let palette_size = format.minimum_palette_bytes();
@@ -395,8 +390,7 @@ impl G3dTexture {
             } else {
                 4
             };
-            let palette_address =
-                ((texture_palette_base & 0x1FFF) << palette_shift) as usize;
+            let palette_address = ((texture_palette_base & 0x1FFF) << palette_shift) as usize;
             read_slot_wrapped(
                 vram,
                 VramSlot::TexturePalette,
