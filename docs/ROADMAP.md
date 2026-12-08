@@ -462,12 +462,16 @@ A validação cobre o prefixo host na sessão temporária de `--prepare-os-init`
 - [x] Criar catálogo de câmeras por cabeçalho de mapa/formação com validação de âncora e pose; manter vazio até calibrar dados reais.
 - [x] Registrar proveniência, limites e testes em docs/ONE_SCREEN_BATTLE_REMASTER.md.
 - [x] Adicionar compositor RGBA genérico com fontes independentes, recorte, nearest-neighbour, opacidade e alpha source-over em arkeon-renderer::unified_present.
-- [ ] Converter SceneRecipe em LayerBlit e alimentar o compositor com buffers reais dos motores DS e widgets desenhados.
+- [x] Converter SceneRecipe em LayerBlit para os buffers main engine reais e a camada RGBA do overlay.
+- [x] Integrar Hardware2dHostSession::render_unified/render_unified_and_submit ao caminho de apresentação WGPU, preservando o Dual Screen como fallback.
+- [x] Renderizar o esqueleto de HUD de batalha (comandos, slots genéricos de golpe/alvo, painéis e retorno modal) em RGBA transparente.
+- [x] Expor battle_action_at para converter coordenadas lógicas 640×360 em ações semânticas.
 - [ ] Detectar Field/Battle e página de menu a partir do estado/process stack real de Platinum.
-- [ ] Encaminhar hit regions à entrada e aos menus originais de BattleSubscreen.
+- [ ] Converter coordenadas do ponteiro/janela para o canvas lógico e despachar ações ao BattleSubscreen original.
+- [ ] Substituir os painéis/slots genéricos por nomes, HP, golpes, alvos e mensagens vindos do BattleSystem.
+- [ ] Integrar a saída BG0 3D e o renderer de batalha 3D ao canvas One Screen; o renderer 2D atual ainda omite BG0 3D.
 - [ ] Capturar posição mundial do jogador antes da transição para a batalha e calibrar câmeras em mapas reais.
-- [ ] Desenhar os widgets Remaster e integrar as receitas aos buffers do compositor/renderizador e à janela.
 - [ ] Criar receitas restantes para Pokétch, Bolsa, equipe, Pokédex, diálogos, transições e overlays.
 - [ ] Validar capturas visuais e touch em batalhas Single e Double no runtime real.
 
-A etapa atual é geometria/planejamento testável. Não marca One Screen ou Battle Remaster como integrado ou jogável.
+A composição host está integrada para os buffers 2D atualmente renderizados e o HUD geométrico. One Screen/Battle Remaster ainda não equivalem a uma partida jogável: falta detectar o estado real, ligar dados/ações de batalha, integrar BG0 3D e calibrar câmeras por mapa.
