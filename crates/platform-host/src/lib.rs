@@ -15,7 +15,8 @@ mod window_host;
 
 pub use arkeon_eidos_native::EidosAudioSession;
 pub use eidos_model_host::{
-    EidosModelVfsError, EidosNsbcaVfsError, load_eidos_nsbca_archive_from_vfs,
+    EidosModelVfsError, EidosNsbcaVfsError, EidosNsbmdPlayer, EidosNsbmdPlayerError,
+    EidosNsbmdPlayerResources, EidosNsbmdPlayerUpdate, load_eidos_nsbca_archive_from_vfs,
     load_eidos_nsbmd_scene_from_vfs,
 };
 pub use gx_geometry_host::{GxGeometryDrainReport, GxGeometryHostError, GxGeometryHostSession};
