@@ -98,9 +98,7 @@ impl Error for GxMatrixError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Matrix(error) => Some(error),
-            Self::NotMatrixOpcode(_)
-            | Self::InvalidParameterCount { .. }
-            => None,
+            Self::NotMatrixOpcode(_) | Self::InvalidParameterCount { .. } => None,
         }
     }
 }
@@ -310,16 +308,14 @@ impl GxMatrixEngine {
                     self.stack_error = true;
                 }
                 self.projection_stack[0] = self.projection;
-                self.projection_stack_pointer =
-                    self.projection_stack_pointer.wrapping_add(1) & 0x1;
+                self.projection_stack_pointer = self.projection_stack_pointer.wrapping_add(1) & 0x1;
             }
             GxMatrixMode::Texture => {
                 if self.texture_stack_pointer > 0 {
                     self.stack_error = true;
                 }
                 self.texture_stack[0] = self.texture;
-                self.texture_stack_pointer =
-                    self.texture_stack_pointer.wrapping_add(1) & 0x1;
+                self.texture_stack_pointer = self.texture_stack_pointer.wrapping_add(1) & 0x1;
             }
             GxMatrixMode::Position | GxMatrixMode::PositionVector => {
                 if self.position_stack_pointer > 30 {
@@ -328,8 +324,7 @@ impl GxMatrixEngine {
                 let slot = usize::from(self.position_stack_pointer & 0x1F);
                 self.position_stack[slot] = self.position;
                 self.directional_stack[slot] = self.directional;
-                self.position_stack_pointer =
-                    self.position_stack_pointer.wrapping_add(1) & 0x3F;
+                self.position_stack_pointer = self.position_stack_pointer.wrapping_add(1) & 0x3F;
             }
         }
     }
@@ -340,16 +335,14 @@ impl GxMatrixEngine {
                 if self.projection_stack_pointer == 0 {
                     self.stack_error = true;
                 }
-                self.projection_stack_pointer =
-                    self.projection_stack_pointer.wrapping_sub(1) & 0x1;
+                self.projection_stack_pointer = self.projection_stack_pointer.wrapping_sub(1) & 0x1;
                 self.projection = self.projection_stack[0];
             }
             GxMatrixMode::Texture => {
                 if self.texture_stack_pointer == 0 {
                     self.stack_error = true;
                 }
-                self.texture_stack_pointer =
-                    self.texture_stack_pointer.wrapping_sub(1) & 0x1;
+                self.texture_stack_pointer = self.texture_stack_pointer.wrapping_sub(1) & 0x1;
                 self.texture = self.texture_stack[0];
             }
             GxMatrixMode::Position | GxMatrixMode::PositionVector => {
@@ -857,14 +850,18 @@ mod tests {
         engine
             .apply(&command(GxOpcode::Translate, &[3 * FX32_ONE as u32, 0, 0]))
             .unwrap();
-        engine.apply(&command(GxOpcode::StoreMatrix, &[31])).unwrap();
+        engine
+            .apply(&command(GxOpcode::StoreMatrix, &[31]))
+            .unwrap();
         assert!(engine.stack_error());
         let pointer = engine.position_stack_pointer();
 
         engine
             .apply(&command(GxOpcode::Translate, &[2 * FX32_ONE as u32, 0, 0]))
             .unwrap();
-        engine.apply(&command(GxOpcode::RestoreMatrix, &[31])).unwrap();
+        engine
+            .apply(&command(GxOpcode::RestoreMatrix, &[31]))
+            .unwrap();
 
         assert_eq!(engine.position_stack_pointer(), pointer);
         assert_eq!(
