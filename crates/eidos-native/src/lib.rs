@@ -565,12 +565,15 @@ impl Display for EidosNativeError {
             }
             Self::InvalidAudioDuration => {
                 formatter.write_str("a duração máxima de preparação do áudio é inválida")
-            },
+            }
             Self::InvalidAudioGain => {
                 formatter.write_str("o ganho da trilha SSEQ precisa ser finito")
             }
             Self::AudioTrackIndexOutOfRange(index) => {
-                write!(formatter, "índice de trilha SSEQ fora do intervalo 0..15: {index}")
+                write!(
+                    formatter,
+                    "índice de trilha SSEQ fora do intervalo 0..15: {index}"
+                )
             }
             Self::AudioBufferTooLarge => {
                 formatter.write_str("o bloco de áudio excede o limite de frames")
@@ -598,7 +601,7 @@ impl Display for EidosNativeError {
             }
             Self::ModelRenderFailed => {
                 formatter.write_str("o renderer nativo não conseguiu rasterizar o modelo")
-            },
+            }
             Self::ModelNodeIndexOutOfRange(index) => {
                 write!(formatter, "índice de node NSBMD fora do intervalo: {index}")
             }
@@ -747,11 +750,8 @@ mod ffi {
         fn arkeon_eidos_audio_voice_mask(handle: *const c_void) -> u32;
         fn arkeon_eidos_audio_sequence_loops(handle: *const c_void) -> i32;
         fn arkeon_eidos_audio_set_loop(handle: *mut c_void, enabled: i32) -> i32;
-        fn arkeon_eidos_audio_set_track_gain(
-            handle: *mut c_void,
-            track_no: i32,
-            gain: f64,
-        ) -> i32;
+        fn arkeon_eidos_audio_set_track_gain(handle: *mut c_void, track_no: i32, gain: f64)
+            -> i32;
         fn arkeon_eidos_audio_finished(handle: *const c_void) -> i32;
         fn arkeon_eidos_audio_close(handle: *mut c_void);
     }
@@ -956,9 +956,7 @@ mod ffi {
         node: &mut u32,
     ) -> bool {
         // SAFETY: os ponteiros shape/node são graváveis e não são retidos pelo C.
-        unsafe {
-            arkeon_eidos_model_draw_info(handle.as_ptr(), index, shape, node) == 0
-        }
+        unsafe { arkeon_eidos_model_draw_info(handle.as_ptr(), index, shape, node) == 0 }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1133,11 +1131,7 @@ mod ffi {
         unsafe { arkeon_eidos_audio_set_loop(handle.as_ptr(), i32::from(enabled)) == 0 }
     }
 
-    pub(super) fn audio_set_track_gain(
-        handle: NonNull<c_void>,
-        track_no: u8,
-        gain: f64,
-    ) -> bool {
+    pub(super) fn audio_set_track_gain(handle: NonNull<c_void>, track_no: u8, gain: f64) -> bool {
         // SAFETY: os argumentos são escalares e handle pertence a uma sessão viva.
         unsafe {
             arkeon_eidos_audio_set_track_gain(handle.as_ptr(), i32::from(track_no), gain) == 0
@@ -1266,11 +1260,7 @@ impl EidosAudioSession {
     /// Define o ganho multiplicador de uma trilha SSEQ (0..15).
     ///
     /// 1.0 mantém o volume original da trilha e 0.0 a silencia.
-    pub fn set_track_gain(
-        &mut self,
-        track_no: u8,
-        gain: f64,
-    ) -> Result<(), EidosNativeError> {
+    pub fn set_track_gain(&mut self, track_no: u8, gain: f64) -> Result<(), EidosNativeError> {
         if track_no >= 16 {
             return Err(EidosNativeError::AudioTrackIndexOutOfRange(track_no));
         }
