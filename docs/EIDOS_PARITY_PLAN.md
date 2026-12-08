@@ -1206,3 +1206,15 @@ O executor matricial agora implementa as pilhas específicas dos quatro modos: p
 Overflow e underflow definem uma flag sticky. A operação ainda usa o endereço mascarado e executa o acesso mesmo quando a flag é ativada, conforme o comportamento comparativo verificado. A API gx_status_bits() expõe os campos já modelados de GXSTAT: bits 8–12, bit 13 e bit 15. Testes cobrem os limites, wrap dos ponteiros, POP negativo, slot 31, pilhas de uma posição e limpeza da flag.
 
 **Limite:** GXSTAT ainda não é lido/escrito pelo endereço guest 0x04000600. Busy, FIFO, níveis, thresholds e IRQ do FIFO não estão implementados, e o estado matricial não está sincronizado a comandos que chegam pela FIFO real ou pelas portas indiretas. As rotas permanecem APIs isoladas do executor; a aprovação CI inclui Linux, Windows e o job Android arm64. Ver [GX_MATRIX_EXECUTION.md](GX_MATRIX_EXECUTION.md).
+
+### 13.15 Transporte MMIO da Command FIFO GX (07/12/2026)
+
+O serviço ds-services agora modela o mapa de comandos da Geometry Engine: GXFIFO direto e aliases em 0x04000400–0x0400043F; portas indiretas em 0x04000440–0x040005FF; GXSTAT em 0x04000600; RAM_COUNT em 0x04000604. O endereço de cada porta é 0x04000440 + (opcode - 0x10) * 4: MTX_MODE (0x10) fica em 0x04000440; BOX_TEST (0x70), POS_TEST (0x71) e VEC_TEST (0x72) ficam em 0x040005C0, 0x040005C4 e 0x040005C8.
+
+A entrada direta divide a command word em até quatro opcodes e recebe depois os parâmetros na ordem; o dummy zero terminal exigido por comando direto sem parâmetros é consumido sem virar entrada. As portas indiretas mantêm buffer de parâmetros por opcode e só publicam o comando quando todos os parâmetros chegaram. Os parâmetros concluídos são preservados em entradas opcode+palavra, sem agrupar comandos incompletos de portas distintas.
+
+A estrutura fixa mantém 256 entradas na FIFO e quatro no PIPE. Retirar do PIPE pode repor até duas entradas quando o PIPE cai abaixo de três. GXSTAT reflete count da FIFO (16–24), less-than-half (25), FIFO-empty (26), general busy (27), campos matriciais publicados pelo adaptador (8–15) e IRQ mode (30–31). FIFO-empty é independente do PIPE: o FIFO pode estar vazio enquanto há comandos no PIPE. A condição de IRQ configurada é consultável, mas a entrega à IRQ21 ainda não está conectada.
+
+GuestMemorySession despacha acessos ARM9 alinhados de 32 bits para GXFIFO/portas e leitura/escrita de GXSTAT. RAM_COUNT é lido como zero enquanto Polygon/Vertex RAM não existe; escrita é rejeitada. A tentativa de escrever com FIFO/PIPE cheios devolve erro ao adaptador, ainda sem bloquear o processador guest como no hardware.
+
+**Limite:** esta etapa fecha o transporte MMIO, não a execução geométrica. Nenhum consumidor host drena automaticamente a fila para `GxVertexEngine`; os campos de pilha matricial ainda precisam ser publicados pelo adaptador; o reset W1C ainda precisa ser consumido pelas matrizes; DMA/NDMA, backpressure/timing, IRQ21, registradores de teste e display lists permanecem pendentes. Ver [GX_COMMAND_FIFO.md](GX_COMMAND_FIFO.md).

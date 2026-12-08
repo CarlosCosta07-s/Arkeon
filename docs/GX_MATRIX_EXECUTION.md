@@ -40,9 +40,9 @@ A forma GX 4×3 é preenchida sem alterar W e a forma 3×3 preserva a componente
 
 ## Não implementado
 
-A API gx_status_bits() expõe somente os campos já modelados: bits 8–12 (ponteiro posição/direcional), bit 13 (ponteiro de projeção) e bit 15 (erro sticky). Ela não fornece matrix-stack busy (bit 14), nível/limiar da FIFO, FIFO-empty, nem general-busy; tampouco está ligada ao registrador guest 0x04000600. O ponteiro da pilha de textura é mantido internamente, mas não possui campo próprio em GXSTAT. O estado de stack ainda vive no executor matricial chamado pelo host, não no espaço MMIO da sessão.
+A API gx_status_bits() continua expondo somente os campos próprios do executor matricial: bits 8–12 (ponteiro posição/direcional), bit 13 (ponteiro de projeção) e bit 15 (erro sticky). A GuestMemorySession já oferece GXSTAT em 0x04000600 e o serviço ds-services calcula os campos de FIFO/PIPE (bits 16–27) e o modo de IRQ (bits 30–31). Os campos de pilha do GXSTAT guest são atualizados por set_geometry_matrix_status(), uma ponte explícita do adaptador; ainda não existe sincronização automática com GxVertexEngine. O bit 14 matrix-stack busy também é fornecido por esse adaptador. O ponteiro da pilha de textura é mantido internamente, mas não possui campo próprio em GXSTAT.
 
-O executor também não interpreta atributos de polígono, cores, normais, iluminação, textura, viewport ou SWAP_BUFFERS. O decodificador ainda recebe command words fornecidas pelo chamador: não existe FIFO/PIPE com temporização, captura das portas diretas/indiretas, DMA ou ingestão automática de display lists de Platinum. A execução de vértices e a rasterização por cor estão no módulo gx_vertex, mas ainda não são acionadas por esse fluxo guest.
+O executor de vértices também não interpreta POLYGON_ATTR, parâmetros de textura/paleta, materiais, iluminação, testes BOX/POS/VEC ou registradores de resultado. O serviço MMIO recebe comandos diretos e indiretos e os mantém em FIFO/PIPE, mas ainda não há consumidor que drene essas entradas e as encaminhe ao executor. DMA/NDMA, backpressure/timing de barramento, IRQ21 e ingestão de display lists de Platinum permanecem pendentes. A execução de vértices e rasterização por cor continuam isoladas em gx_vertex.
 
 ## Referências
 

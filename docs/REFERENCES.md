@@ -207,3 +207,9 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 - [ndsdoc — 3D Status Registers](https://ndsdoc.gbadev.net/3d_status_registers.html) define GXSTAT em 0x04000600: ponteiro posição/direcional, ponteiro de projeção, busy de pilha, erro sticky, níveis/flags FIFO e campo de IRQ.
 - [melonDS — GPU3D.cpp, revisão 3272a349](https://github.com/melonDS-emu/melonDS/blob/3272a3495043a0e763225d6385859962539f326d/src/GPU3D.cpp) foi consultado somente como implementação comparativa para casos de ponteiro/overflow; não houve cópia de código.
 - O Arkeon implementa PUSH/POP/STORE/RESTORE e os campos parciais de ponteiro/erro em gx_matrix. A API gx_status_bits() ainda não está conectada ao registrador guest, e os campos busy/FIFO/IRQ permanecem fora do escopo atual. Ver [GX_MATRIX_EXECUTION.md](GX_MATRIX_EXECUTION.md).
+
+### Transporte MMIO da Geometry Engine GX
+
+- [ndsdoc — 3D Geometry Engine](https://ndsdoc.gbadev.net/3d_geometry_engine.html): GXFIFO direto, command words packed, sequência de parâmetros, dummy zero terminal, portas indiretas e fluxo FIFO/PIPE.
+- [ndsdoc — 3D Status Registers](https://ndsdoc.gbadev.net/3d_status_registers.html): GXSTAT em 0x04000600, count da FIFO, less-than-half, FIFO-empty, general busy e modo de IRQ.
+- [GBATEK — Nintendo DS Technical Info](https://mgba-emu.github.io/gbatek/): complementar para profundidade FIFO/PIPE, portas de comando e comportamento de IRQ. A implementação Arkeon é independente e não incorpora código dessas referências.
