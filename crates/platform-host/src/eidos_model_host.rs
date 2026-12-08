@@ -18,11 +18,19 @@ pub enum EidosModelVfsError {
     /// A consulta ao VFS ou a uma camada de mod falhou.
     Vfs(DataVfsError),
     /// Não existe NARC base nem override para o recurso solicitado.
-    MissingArchive { path: String },
+    MissingArchive {
+        /// Caminho do recurso procurado no NitroFS.
+        path: String,
+    },
     /// A leitura do arquivo NARC falhou.
     Io(std::io::Error),
     /// O NARC base não passou pela validação Nitro do Arkeon.
-    InvalidNarc { path: String, source: NarcError },
+    InvalidNarc {
+        /// Caminho do arquivo que falhou na validação.
+        path: String,
+        /// Causa reportada pelo parser NARC.
+        source: NarcError,
+    },
     /// O membro solicitado não está no NARC e não foi substituído por mod.
     MissingMember {
         /// Caminho NitroFS do NARC.
