@@ -115,29 +115,29 @@ mod tests {
             os_init_thread();
             assert_eq!(os_is_thread_available(), 1);
 
-            let runtime = session
-                .os_thread_host_runtime()
-                .expect("scheduler inicializado pela ABI C");
-            let (launcher, idle) = runtime.system_threads().expect("launcher e idle Nitro");
-            let launcher_state = runtime.thread(launcher).expect("registro launcher");
-            let idle_state = runtime.thread(idle).expect("registro idle");
-
-            assert_eq!(launcher_state.kind, OsThreadKind::Launcher);
-            assert_eq!(launcher_state.priority, OsThreadPriority::LAUNCHER);
-            assert_eq!(launcher_state.state, OsThreadState::Running);
-            assert_eq!(idle_state.kind, OsThreadKind::Idle);
-            assert_eq!(idle_state.priority, OsThreadPriority::IDLE);
-            assert_eq!(idle_state.state, OsThreadState::Ready);
-
             // OS_InitThread é one-shot e não recria as identidades.
             os_init_thread();
-            let runtime_after = session
-                .os_thread_host_runtime()
-                .expect("scheduler permanece disponível");
-            assert_eq!(runtime_after.system_threads(), Some((launcher, idle)));
-            assert_eq!(runtime_after.thread_count(), 2);
+            assert_eq!(os_is_thread_available(), 1);
         }
 
+        let runtime = session
+            .os_thread_host_runtime()
+            .expect("scheduler inicializado pela ABI C");
+        let (launcher, idle) = runtime.system_threads().expect("launcher e idle Nitro");
+        let launcher_state = runtime.thread(launcher).expect("registro launcher");
+        let idle_state = runtime.thread(idle).expect("registro idle");
+
+        assert_eq!(launcher_state.kind, OsThreadKind::Launcher);
+        assert_eq!(launcher_state.priority, OsThreadPriority::LAUNCHER);
+        assert_eq!(launcher_state.state, OsThreadState::Running);
+        assert_eq!(launcher_state.id.get(), 0);
+        assert_eq!(idle_state.kind, OsThreadKind::Idle);
+        assert_eq!(idle_state.priority, OsThreadPriority::IDLE);
+        assert_eq!(idle_state.state, OsThreadState::Ready);
+        assert_eq!(idle_state.id.get(), 1);
+
+        // A segunda chamada não cria identidades adicionais.
+        assert_eq!(runtime.thread_count(), 2);
         assert_eq!(os_thread_api_failure_count(), failures_before);
     }
 
