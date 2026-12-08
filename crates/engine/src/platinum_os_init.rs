@@ -703,6 +703,7 @@ mod tests {
 
     #[test]
     fn os_thread_stage_initializes_launcher_and_idle_once() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(64, 32);
         let report = super::initialize_platinum_os_thread_host(&mut session)
             .expect("executar prefixo OS_InitThread");
