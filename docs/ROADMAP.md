@@ -487,3 +487,16 @@ A validação cobre o prefixo host na sessão temporária de `--prepare-os-init`
 - [ ] Validar capturas visuais e touch em batalhas Single e Double no runtime real.
 
 A composição host está integrada para os buffers 2D atualmente renderizados e o HUD geométrico. One Screen/Battle Remaster ainda não equivalem a uma partida jogável: falta detectar o estado real, ligar dados/ações de batalha, integrar BG0 3D e calibrar câmeras por mapa.
+
+### Subetapa 1.19 — ABI host de MI_Init (08/12/2026)
+
+- [x] Conferir `MI_Init`, `MI_SetWramBank` e `MI_StopDma` contra a revisão NitroSDK fixada e medir os campos WRAMCNT/DMA0CNT.
+- [x] Implementar backing MMIO de registradores DMA com estado independente para ARM9 e ARM7.
+- [x] Ligar leituras/escritas DMA da GuestMemorySession ao backing e rejeitar acessos fora da janela suportada.
+- [x] Exportar `MI_Init` com binding de sessão; atribuir WRAM ao ARM7, parar DMA0 e restaurar o estado de IRQ.
+- [x] Expor uma etapa independente `initialize_platinum_mi_after_exception` com readback dos registradores.
+- [x] Cobrir máscara, preservação de bits, isolamento entre endpoints, bindings aninhados e falha sem sessão em testes.
+- [ ] Implementar a adaptação host de `OS_InitException`; só então encadear `OS_InitException → MI_Init → OS_InitVAlarm` na sequência Nitro.
+- [ ] Implementar execução de transferências DMA e seus requisitos de barramento/IRQ antes de declarar DMA completo.
+
+A etapa MI está implementada e testável como serviço host independente. Ela ainda não está conectada ao prefixo de OS_Init, deliberadamente, porque a etapa anterior (`OS_InitException`) ainda não foi fechada. Ver [NATIVE_BOOTSTRAP_AUDIT.md](NATIVE_BOOTSTRAP_AUDIT.md), seção 18.22.
