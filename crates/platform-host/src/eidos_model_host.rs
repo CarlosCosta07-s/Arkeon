@@ -836,7 +836,10 @@ mod tests {
         assert_eq!(entry.has_animations, 0xFF);
         assert_eq!(entry.flags, 0b11);
         assert!(entry.is_bicycle_slope);
-        assert_eq!(entry.animation_archive_ids, [Some(17), None, Some(42), None]);
+        assert_eq!(
+            entry.animation_archive_ids,
+            [Some(17), None, Some(42), None]
+        );
     }
 
     #[test]
@@ -875,8 +878,7 @@ mod tests {
         let vfs = DataVfs::new(Some(root.path())).expect("montar VFS");
 
         assert_eq!(
-            resolve_map_prop_animation_from_vfs(&vfs, 0, 2)
-                .expect("resolver slot vazio"),
+            resolve_map_prop_animation_from_vfs(&vfs, 0, 2).expect("resolver slot vazio"),
             None
         );
     }
@@ -886,9 +888,7 @@ mod tests {
         let vfs = DataVfs::empty();
         assert!(matches!(
             resolve_map_prop_animation_from_vfs(&vfs, 0, 4),
-            Err(super::EidosMapPropAnimationVfsError::InvalidAnimationIndex {
-                index: 4
-            })
+            Err(super::EidosMapPropAnimationVfsError::InvalidAnimationIndex { index: 4 })
         ));
     }
 
