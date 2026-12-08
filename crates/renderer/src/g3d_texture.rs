@@ -678,7 +678,7 @@ mod tests {
         texture_bank[0] = 0b11; // pixel 0 selects palette entry 3
         // The per-block index words are not adjacent to selector data on DS.
         let index_words = vram.bank_bytes_mut(VramBank::B);
-        for word in index_words[..8].chunks_exact_mut(2) {
+        for word in index_words[..8].as_chunks_mut::<2>().0 {
             word.copy_from_slice(&(2_u16 << 14).to_le_bytes());
         }
         let colors = palette(&[0x0000, 0x001F, 0x03E0, 0x7C00]);
@@ -793,7 +793,7 @@ mod tests {
     #[test]
     fn compressed_mode_uses_palette_offset_and_four_selector_values() {
         // Selectors: 0, 1, 2, 3 in the first row. Remaining values select 0.
-        let selectors = 0_u32 | (1 << 2) | (2 << 4) | (3 << 6);
+        let selectors = (1 << 2) | (2 << 4) | (3 << 6);
         let mut texels = selectors.to_le_bytes().to_vec();
         texels.extend_from_slice(&(2_u16 << 14).to_le_bytes());
         let palette = palette(&[0, 0x001F, 0x03E0, 0x7C00]);
