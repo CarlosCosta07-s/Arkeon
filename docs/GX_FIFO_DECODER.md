@@ -43,9 +43,9 @@ A cobertura sintética verifica:
 
 ## Limites atuais
 
-Este incremento é somente um decodificador estrutural. Ele ainda não reproduz o estado de FIFO/PIPE, fila de 256 entradas, latência/sincronização, execução dos comandos, pilhas de matrizes, transformação de vértices, topologia, materiais, iluminação, texturas, rasterização ou SWAP_BUFFERS. A saída ainda não alimenta \`G3dFrameBuffer\` automaticamente e não está ligada aos registradores GX escritos por Platinum.
+Este módulo continua sendo somente o decodificador estrutural: ele não reproduz a fila FIFO/PIPE, timing/backpressure nem lê MMIO ou display lists por conta própria. Os módulos `gx_matrix` e `gx_vertex` agora consomem sua saída em APIs isoladas; executam um subconjunto matricial, comandos de posição/atributos, montagem das primitivas, clipping e rasterização por cor em framebuffer de software. Eles ainda não executam as pilhas matriciais, iluminação, texturas, culling ou o mecanismo físico de SWAP_BUFFERS.
 
-O próximo passo é um executor incremental com estado próprio da Geometry Engine: começar pelos comandos de matriz e posição de vértice, testar os resultados em fixtures independentes e só então triangular/recortar/rasterizar. Texturas e luzes continuam como capacidades separadas, sem serem simuladas por cores arbitrárias.
+A próxima etapa de integração é alimentar esse executor com a FIFO/display lists reais da sessão guest, implementar pilhas e estados de GXSTAT, e ligar a produção do framebuffer ao pipeline BG0 do host. A implementação sintética permanece testável sem fingir que já está conectada ao Pokémon Platinum.
 
 ## Referências técnicas
 
