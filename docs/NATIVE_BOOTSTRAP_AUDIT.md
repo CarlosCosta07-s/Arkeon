@@ -1087,6 +1087,7 @@ Os dois modos divididos espelham a metade de 16 KiB na janela de 32 KiB de cada 
 
 - `arkeon-ds-services::wram_memory::DsSharedWram` mantém um único backing físico alinhado de 32 KiB e resolve cada acesso ARM9/ARM7 conforme os dois bits do WRAMCNT.
 - `GuestMemorySession` encaminha leitura, escrita e resolução de ponteiros da janela `0x037F8000..0x03800000` para esse mesmo backing físico; os dois processadores não mantêm cópias divergentes.
+- `MI_SetWramBank` e `MI_GetWramBank` foram exportadas pela ABI C e usam o WRAMCNT da própria sessão. A fixture C passa pelos quatro modos, consulta o modo atual e, em seguida, chama `MI_Init`.
 - Acesso de leitura por uma CPU sem a WRAM retorna zero e escrita é descartada; em modos divididos, as regiões espelhadas usam a máscara de 16 KiB.
 - `resolve_host_pointer` rejeita acessos que atravessam a descontinuidade do espelho e também deixa de resolver a janela do ARM9 depois que toda a WRAM é atribuída ao ARM7.
 - O teste de `MI_Init` escreve um byte na WRAM via ARM9 antes da troca e comprova que, depois de `MI_Init`, ARM7 lê esse mesmo byte enquanto ARM9 deixa de enxergá-lo.
