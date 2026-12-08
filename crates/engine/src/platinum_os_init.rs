@@ -215,6 +215,66 @@ pub fn initialize_platinum_mi_after_exception(
     })
 }
 
+/// Falhas ao preparar o controle de exclusividade dos bancos VRAM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatinumVramExclusiveError {
+    /// A ABI C OSi_InitVramExclusive não conseguiu acessar a sessão.
+    ApiFailure,
+    /// A rotina de inicialização não liberou todos os nove bancos.
+    BanksStillLocked(u16),
+}
+
+impl Display for PlatinumVramExclusiveError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ApiFailure => formatter.write_str(
+                "OSi_InitVramExclusive falhou sem uma sessão guest vinculada",
+            ),
+            Self::BanksStillLocked(mask) => write!(
+                formatter,
+                "OSi_InitVramExclusive deixou banks VRAM ocupadas: {mask:#06x}"
+            ),
+        }
+    }
+}
+
+impl Error for PlatinumVramExclusiveError {}
+
+/// Readback da inicialização dos locks exclusivos VRAM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumVramExclusiveReport {
+    /// Máscara das nove banks depois da inicialização; deve ser zero.
+    pub occupied_mask: u16,
+    /// Quantidade de banks gerenciadas pelo NitroSDK (A–I).
+    pub bank_count: usize,
+}
+
+/// Executa OSi_InitVramExclusive pelo símbolo C NitroSDK ARM9.
+///
+/// No OS_Init original esta etapa vem imediatamente depois de OS_InitVAlarm.
+/// A função é exposta separadamente até o host concluir a integração do
+/// contador VCount e do scheduler VAlarm; não deve ser chamada fora dessa ordem.
+pub fn initialize_platinum_vram_exclusive(
+    session: &mut GuestMemorySession,
+) -> Result<PlatinumVramExclusiveReport, PlatinumVramExclusiveError> {
+    let failures_before = crate::vram_exclusive_ffi::vram_exclusive_api_failure_count();
+    session.with_vram_exclusive_c_api(crate::vram_exclusive_ffi::osi_init_vram_exclusive);
+
+    if crate::vram_exclusive_ffi::vram_exclusive_api_failure_count() != failures_before {
+        return Err(PlatinumVramExclusiveError::ApiFailure);
+    }
+
+    let occupied_mask = session.vram_exclusive_locks().occupied_mask();
+    if occupied_mask != 0 {
+        return Err(PlatinumVramExclusiveError::BanksStillLocked(occupied_mask));
+    }
+
+    Ok(PlatinumVramExclusiveReport {
+        occupied_mask,
+        bank_count: arkeon_ds_services::OS_VRAM_BANK_KINDS,
+    })
+}
+
 /// Resultado do prefixo OS_Init implementado para o boot host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlatinumOsInitFoundationReport {
@@ -334,6 +394,19 @@ pub fn initialize_platinum_os_init_foundation(
 mod tests {
     use super::{PlatinumOsInitFoundationError, initialize_platinum_os_init_foundation};
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+
+    #[test]
+    fn vram_exclusive_stage_resets_all_nine_bank_owners() {
+        let mut session = GuestMemorySession::new(64, 32);
+        assert!(session.with_vram_exclusive_c_api(|| {
+            crate::vram_exclusive_ffi::osi_try_lock_vram(0x01FF, 0x42)
+        }) == 1);
+        let report = super::initialize_platinum_vram_exclusive(&mut session)
+            .expect("executar OSi_InitVramExclusive depois de VAlarm");
+        assert_eq!(report.occupied_mask, 0);
+        assert_eq!(report.bank_count, 9);
+        assert_eq!(session.vram_exclusive_locks().occupied_mask(), 0);
+    }
 
     #[test]
     fn mi_init_stage_validates_wram_and_dma_readback() {
