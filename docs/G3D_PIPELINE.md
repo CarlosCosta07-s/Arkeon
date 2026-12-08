@@ -47,8 +47,8 @@ Os módulos `gx_fifo`, `gx_matrix` e `gx_vertex` formam agora uma cadeia de APIs
 
 Continuam pendentes:
 
-1. ingestão da FIFO/PIPE real, display lists, MMIO, DMA e sincronização/timing;
-2. pilhas de matrizes, ponteiros, STORE/RESTORE, limites e flags GXSTAT;
+1. ingestão da FIFO/PIPE real e das portas indiretas de comando, conexão a MMIO/display lists, DMA e sincronização/timing;
+2. integrar os ponteiros/flag de erro já calculados por gx_matrix ao GXSTAT guest; modelar matrix-stack busy, níveis e flags de FIFO;
 3. POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE, materiais e comandos de luz;
 4. transformação de normais, iluminação, fog, edge marking e translucência;
 5. interpolação perspective-correct de UV e sampler/paletas DS;

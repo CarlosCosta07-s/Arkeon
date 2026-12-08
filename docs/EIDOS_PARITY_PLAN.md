@@ -1189,7 +1189,7 @@ O módulo próprio arkeon-renderer::gx_matrix foi acrescentado sobre o decodific
 
 A revisão técnica usou ndsdoc 3d_matrix_commands e 3d_geometry_engine e a referência complementar GBATEK. Ver [GX_MATRIX_EXECUTION.md](GX_MATRIX_EXECUTION.md) e [G3D_PIPELINE.md](G3D_PIPELINE.md).
 
-**Limite:** PUSH/POP/STORE/RESTORE retornam erro explícito até que profundidades, ponteiros compartilhados, endereços, espelhamento e flags de overflow do GXSTAT sejam modelados. O executor não interpreta vértices, primitivas, materiais, luzes ou texturas, não recebe MMIO/display lists de Platinum e não gera G3dFrameBuffer. O estágio foi implementado em código, mas depende de CI para validação; não deve ser considerado renderer GX completo.
+**Limite da entrega base:** nessa primeira etapa, as operações de pilha ainda não estavam disponíveis. A extensão posterior está registrada na seção 13.14. O executor não interpreta materiais, luzes ou texturas e não recebe MMIO/display lists de Platinum; portanto, não deve ser considerado uma Geometry Engine completa.
 
 ### 13.13 Execução de vértices, primitivas e rasterização GX inicial (07/12/2026)
 
@@ -1197,4 +1197,12 @@ O módulo próprio `arkeon-renderer::gx_vertex` consome comandos do decodificado
 
 A API `rasterize_into` conecta esses triângulos ao núcleo 3D do Arkeon: clipping homogêneo nos seis planos, projeção e rasterização de cor/profundidade em `G3dFrameBuffer`. Testes sintéticos cobrem os formatos de posição, sinais, escala de VTX_DIFF, atualização parcial, atributos persistentes, winding das primitivas, clipping e pixels resultantes. Ver [GX_VERTEX_EXECUTION.md](GX_VERTEX_EXECUTION.md) e [G3D_PIPELINE.md](G3D_PIPELINE.md).
 
-**Limite:** a sequência ainda é fornecida por chamador e não é lida da FIFO/MMIO/display lists de Platinum. O rasterizer atual não usa normais/UV, iluminação, texturas, culling ou polygon RAM; `SWAP_BUFFERS` ainda não aciona o pipeline físico de buffers. O módulo é uma primeira execução de software GX, não a Geometry Engine completa nem o remaster jogável. A validação CI do commit atual permanece pendente.
+**Limite:** a sequência ainda é fornecida por chamador e não é lida da FIFO/MMIO/display lists de Platinum. O rasterizer atual não usa normais/UV, iluminação, texturas, culling ou polygon RAM; `SWAP_BUFFERS` ainda não aciona o pipeline físico de buffers. O módulo é uma primeira execução de software GX, não a Geometry Engine completa nem o remaster jogável. O commit de execução passou no CI Linux/Windows e no job de runtime/ABI Android arm64.
+
+### 13.14 Pilhas matriciais GX e sinalização parcial de GXSTAT (07/12/2026)
+
+O executor matricial agora implementa as pilhas específicas dos quatro modos: projeção e textura com profundidade de um slot; posição/direcional com 32 slots e estado sincronizado. PUSH e POP atualizam os ponteiros; POP interpreta seu parâmetro como signed de seis bits. STORE e RESTORE usam o índice de cinco bits sem mover o ponteiro. Os comandos de pilha de posição/direcional operam sobre as duas matrizes também em MTX_MODE=1, embora as operações matriciais comuns desse modo modifiquem somente posição.
+
+Overflow e underflow definem uma flag sticky. A operação ainda usa o endereço mascarado e executa o acesso mesmo quando a flag é ativada, conforme o comportamento comparativo verificado. A API gx_status_bits() expõe os campos já modelados de GXSTAT: bits 8–12, bit 13 e bit 15. Testes cobrem os limites, wrap dos ponteiros, POP negativo, slot 31, pilhas de uma posição e limpeza da flag.
+
+**Limite:** GXSTAT ainda não é lido/escrito pelo endereço guest 0x04000600. Busy, FIFO, níveis, thresholds e IRQ do FIFO não estão implementados, e o estado matricial não está sincronizado a comandos que chegam pela FIFO real ou pelas portas indiretas. As rotas permanecem APIs isoladas do executor; a aprovação CI inclui Linux, Windows e o job Android arm64. Ver [GX_MATRIX_EXECUTION.md](GX_MATRIX_EXECUTION.md).

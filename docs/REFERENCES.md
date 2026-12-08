@@ -200,3 +200,10 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 - [ndsdoc — Vertex and Polygon Commands](https://ndsdoc.gbadev.net/3d_vertex_polygon_commands.html) documenta VTX_16/10, VTX_XY/XZ/YZ, VTX_DIFF, atributos e tipos de primitiva.
 - [GBATEK — VTX_DIFF](https://archive.ph/Ws1cO) descreve a codificação signed de 10 bits, a extensão para a coordenada com 12 bits fracionários e o alcance efetivo de aproximadamente ±0,125.
 - [melonDS — GPU3D.cpp](https://github.com/melonDS-emu/melonDS/blob/master/src/GPU3D.cpp) é uma implementação pública consultada para comparação de comportamento da Geometry Engine, não uma fonte de código copiado. O Arkeon mantém uma implementação Rust independente. Escopo e limites em [GX_VERTEX_EXECUTION.md](GX_VERTEX_EXECUTION.md).
+
+### Pilhas de matrizes GX e GXSTAT
+
+- [ndsdoc — Matrix Commands](https://ndsdoc.gbadev.net/3d_matrix_commands.html) documenta os tamanhos de pilha por modo, o campo signed de seis bits de POP e os índices de STORE/RESTORE.
+- [ndsdoc — 3D Status Registers](https://ndsdoc.gbadev.net/3d_status_registers.html) define GXSTAT em 0x04000600: ponteiro posição/direcional, ponteiro de projeção, busy de pilha, erro sticky, níveis/flags FIFO e campo de IRQ.
+- [melonDS — GPU3D.cpp, revisão 3272a349](https://github.com/melonDS-emu/melonDS/blob/3272a3495043a0e763225d6385859962539f326d/src/GPU3D.cpp) foi consultado somente como implementação comparativa para casos de ponteiro/overflow; não houve cópia de código.
+- O Arkeon implementa PUSH/POP/STORE/RESTORE e os campos parciais de ponteiro/erro em gx_matrix. A API gx_status_bits() ainda não está conectada ao registrador guest, e os campos busy/FIFO/IRQ permanecem fora do escopo atual. Ver [GX_MATRIX_EXECUTION.md](GX_MATRIX_EXECUTION.md).
