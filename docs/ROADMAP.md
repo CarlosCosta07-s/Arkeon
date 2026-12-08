@@ -496,7 +496,7 @@ A composição host está integrada para os buffers 2D atualmente renderizados e
 - [x] Exportar `MI_Init` com binding de sessão; atribuir WRAM ao ARM7, parar DMA0 e restaurar o estado de IRQ.
 - [x] Expor uma etapa independente `initialize_platinum_mi_after_exception` com readback dos registradores.
 - [x] Cobrir máscara, preservação de bits, isolamento entre endpoints, bindings aninhados e falha sem sessão em testes.
-- [ ] Implementar a adaptação host de `OS_InitException`; só então encadear `OS_InitException → MI_Init → OS_InitVAlarm` na sequência Nitro.
+- [ ] Implementar a adaptação host de `OS_InitException`; só então chamar a composição pós-exceção `initialize_platinum_post_exception_services` a partir do runner persistente.
 - [ ] Implementar execução de transferências DMA e seus requisitos de barramento/IRQ antes de declarar DMA completo.
 
 A etapa MI está implementada e testável como serviço host independente. Ela ainda não está conectada ao prefixo de OS_Init, deliberadamente, porque a etapa anterior (`OS_InitException`) ainda não foi fechada. Ver [NATIVE_BOOTSTRAP_AUDIT.md](NATIVE_BOOTSTRAP_AUDIT.md), seção 18.22.
@@ -509,7 +509,22 @@ A etapa MI está implementada e testável como serviço host independente. Ela a
 - [x] Exportar a ABI C Nitro `OSi_InitVramExclusive`, `OSi_TryLockVram` e `OSi_UnlockVram`.
 - [x] Adicionar fixture C que chama os símbolos exportados e cobre conflito, reaquisição e liberação seletiva.
 - [x] Adicionar etapa host `initialize_platinum_vram_exclusive` com readback do bitmap.
-- [ ] Implementar e validar VAlarm/VCount; depois encadear na ordem original `OS_InitVAlarm → OSi_InitVramExclusive`.
+- [x] Implementar o prefixo one-shot de `OS_InitVAlarm`, `OS_IsVAlarmAvailable` e a desabilitação inicial de `OS_IE_V_COUNT`.
+- [x] Compor `MI_Init → OS_InitVAlarm → OSi_InitVramExclusive` em `initialize_platinum_post_exception_services`, com validação de ordem.
+- [ ] Implementar fila/callbacks de VAlarm, compare de scanline e avanço por VCount real.
 - [ ] Integrar as operações de lock com o ciclo de vida do renderer e chamadas de Platinum que usam VRAM exclusiva.
 
-A etapa de exclusividade está pronta isoladamente; a sequência geral do `OS_Init` ainda aguarda o serviço VAlarm/VCount.
+A inicialização one-shot VAlarm e a sequência pós-exceção estão implementadas em isolamento. O scheduler de VAlarm por scanline/VCount e a ligação dessa composição ao `OS_Init` persistente continuam pendentes; ver seção 18.24.
+### Subetapa 1.21 — Sequência de serviços Nitro pós-exceção (08/12/2026)
+
+- [x] Implementar `VAlarmInitState` por sessão com disponibilidade one-shot, frame count e último VCount.
+- [x] Exportar `OS_InitVAlarm` e `OS_IsVAlarmAvailable` pela ABI C Nitro com binding por sessão.
+- [x] Adicionar `OS_IE_V_COUNT` (`1 << 2`) e desabilitar esse IRQ somente na primeira chamada de inicialização.
+- [x] Criar fixture C para exercitar a disponibilidade, a máscara V_COUNT e a idempotência de `OS_InitVAlarm`.
+- [x] Expor `initialize_platinum_v_alarm` com verificação de readback.
+- [x] Expor `initialize_platinum_post_exception_services`, encadeando MI_Init, VAlarm e VRAM-exclusive na ordem Nitro.
+- [ ] Implementar o scheduler VAlarm completo: filas de `OSVAlarm`, período/delay, cancelamento, comparação de linhas e callbacks.
+- [ ] Produzir eventos VCount reais no ciclo de apresentação; VBlank por frame não basta.
+- [ ] Implementar `OS_InitException` e invocar a composição pós-exceção na inicialização persistente do jogo.
+
+A sequência pós-exceção é um serviço host verificável, mas ainda não é executada pelo `OS_Init` do jogo. Sem o handler de exceção e o scheduler de VCount, não há comprovação de `InitSystem`, `NitroMain` ou gameplay.
