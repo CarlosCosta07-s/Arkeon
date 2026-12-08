@@ -46,8 +46,8 @@ pub mod sys_task_ffi;
 pub mod touch_panel;
 pub mod vblank;
 pub mod vram_control;
-pub mod vram_memory;
 pub mod vram_exclusive;
+pub mod vram_memory;
 
 pub use dma::{
     DMA_REGISTER_BASE, DMA_REGISTER_BYTES, DMA_STOP_CLEAR_MASK_HIGH, DMA0_CONTROL_HIGH_ADDRESS,
