@@ -8,6 +8,7 @@
 mod aligned_storage;
 
 pub mod display_memory;
+pub mod dma;
 pub mod exp_heap;
 pub mod geometry_fifo;
 pub mod input;
@@ -46,6 +47,11 @@ pub mod touch_panel;
 pub mod vblank;
 pub mod vram_control;
 pub mod vram_memory;
+
+pub use dma::{
+    DMA0_CONTROL_HIGH_ADDRESS, DMA_REGISTER_BASE, DMA_REGISTER_BYTES, DMA_STOP_CLEAR_MASK_HIGH,
+    DsDmaRegisterFile,
+};
 
 pub use display_memory::{
     DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES, DISPLAY_SUB_REGISTERS_BASE,
