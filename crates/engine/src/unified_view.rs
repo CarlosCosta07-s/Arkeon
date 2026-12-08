@@ -111,6 +111,7 @@ pub fn resolve_scene(
     }
 
     let full_canvas = Rect::new(0, 0, REMASTER_UI_LOGICAL_WIDTH, REMASTER_UI_LOGICAL_HEIGHT);
+    let centered_ds_view = Rect::new(80, 0, 480, REMASTER_UI_LOGICAL_HEIGHT);
 
     match scene {
         PlatinumScene::Field => ScenePlan::OneScreen(SceneRecipe {
@@ -119,7 +120,7 @@ pub fn resolve_scene(
             canvas_height: REMASTER_UI_LOGICAL_HEIGHT,
             layers: vec![SceneLayer {
                 source: SceneLayerSource::MainEngineComposite,
-                destination: full_canvas,
+                destination: centered_ds_view,
             }],
             battle_layout: None,
         }),
@@ -134,7 +135,7 @@ pub fn resolve_scene(
                 layers: vec![
                     SceneLayer {
                         source: SceneLayerSource::MainEngineComposite,
-                        destination: full_canvas,
+                        destination: centered_ds_view,
                     },
                     SceneLayer {
                         source: SceneLayerSource::BattleRemasterUi,
@@ -182,7 +183,7 @@ mod tests {
             recipe.layers()[0].source,
             SceneLayerSource::MainEngineComposite
         );
-        assert_eq!(recipe.layers()[0].destination, Rect::new(0, 0, 640, 360));
+        assert_eq!(recipe.layers()[0].destination, Rect::new(80, 0, 480, 360));
         assert!(recipe.battle_layout().is_none());
     }
 
