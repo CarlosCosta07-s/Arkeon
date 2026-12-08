@@ -422,9 +422,7 @@ fn read_narc_member_from_vfs(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        EidosModelVfsError, load_eidos_nsbca_archive_from_vfs, read_narc_member_from_vfs,
-    };
+    use super::{EidosModelVfsError, load_eidos_nsbca_archive_from_vfs, read_narc_member_from_vfs};
     use arkeon_engine::data_vfs::DataVfs;
     use std::fs;
     use std::path::PathBuf;
@@ -502,18 +500,24 @@ mod tests {
         bytes[4..6].copy_from_slice(&0xFEFF_u16.to_le_bytes());
         bytes[6..8].copy_from_slice(&0x0100_u16.to_le_bytes());
         bytes[8..12].copy_from_slice(
-            &u32::try_from(file_size).expect("NSBCA size fits u32").to_le_bytes(),
+            &u32::try_from(file_size)
+                .expect("NSBCA size fits u32")
+                .to_le_bytes(),
         );
         bytes[12..14].copy_from_slice(&16_u16.to_le_bytes());
         bytes[14..16].copy_from_slice(&1_u16.to_le_bytes());
         bytes[16..20].copy_from_slice(
-            &u32::try_from(section_start).expect("section offset fits u32").to_le_bytes(),
+            &u32::try_from(section_start)
+                .expect("section offset fits u32")
+                .to_le_bytes(),
         );
 
         let jnt = section_start;
         bytes[jnt..jnt + 4].copy_from_slice(b"JNT0");
         bytes[jnt + 4..jnt + 8].copy_from_slice(
-            &u32::try_from(section_size).expect("section size fits u32").to_le_bytes(),
+            &u32::try_from(section_size)
+                .expect("section size fits u32")
+                .to_le_bytes(),
         );
 
         let name_list = jnt + 8;
@@ -543,16 +547,12 @@ mod tests {
             "field/animation.narc",
             &one_member_narc(b"not-an-animation"),
         );
-        mods.write(
-            "field/animation.narc/0.bin",
-            &one_animation_nsbca(),
-        );
+        mods.write("field/animation.narc/0.bin", &one_animation_nsbca());
         let mut vfs = DataVfs::new(Some(base.path())).expect("montar VFS base");
         vfs.add_mod_root(mods.path()).expect("montar mod");
 
-        let archive =
-            load_eidos_nsbca_archive_from_vfs(&vfs, "field/animation.narc", 0)
-                .expect("carregar NSBCA do override");
+        let archive = load_eidos_nsbca_archive_from_vfs(&vfs, "field/animation.narc", 0)
+            .expect("carregar NSBCA do override");
         assert_eq!(archive.animation_count(), 1);
         let animation = archive.animation_named("Idle").expect("animação Idle");
         assert_eq!(animation.frame_count, 2);
