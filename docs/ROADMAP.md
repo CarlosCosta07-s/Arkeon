@@ -528,3 +528,16 @@ A inicialização one-shot VAlarm e a sequência pós-exceção estão implement
 - [ ] Implementar `OS_InitException` e invocar a composição pós-exceção na inicialização persistente do jogo.
 
 A sequência pós-exceção é um serviço host verificável, mas ainda não é executada pelo `OS_Init` do jogo. Sem o handler de exceção e o scheduler de VCount, não há comprovação de `InitSystem`, `NitroMain` ou gameplay.
+### Subetapa 1.22 — Shared WRAM e mudança de proprietário por WRAMCNT (08/12/2026)
+
+- [x] Conferir modos 0/1/2/3 de WRAMCNT no NitroSDK ARM9 e a janela guest de 32 KiB em `0x037F8000`.
+- [x] Criar um único backing físico de 32 KiB compartilhado entre ARM9 e ARM7.
+- [x] Implementar as duas metades de 16 KiB com atribuição oposta nos modos divididos e o espelhamento da janela guest.
+- [x] Encaminhar leituras/escritas guest e resolução de ponteiros para o mesmo backing, conforme WRAMCNT.
+- [x] Rejeitar resolução de ponteiro não contígua que cruza o limite do espelho de 16 KiB.
+- [x] Adicionar testes para visibilidade por processador nos quatro modos e preservação de bytes ao alternar o proprietário.
+- [x] Estender o teste de `MI_Init` para comprovar que os bytes escritos antes da chamada passam a ser lidos pelo ARM7 depois de `MI_WRAM_ARM7_ALL`.
+- [ ] Implementar WRAM privada ARM7, buffers reservados e demais regiões do mapa de memória antes de declarar o mapa completo.
+- [ ] Implementar transferências DMA, arbitragem de barramento e IRQ de conclusão; o backing atual ainda cobre somente registradores e `MI_StopDma(0)`.
+
+A Shared WRAM agora muda de proprietário de verdade quando WRAMCNT é escrito; não é apenas um registrador armazenado. Ver seção 18.25. A CI do commit que contém os novos testes ainda está em andamento.
