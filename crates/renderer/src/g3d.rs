@@ -531,8 +531,10 @@ impl G3dFrameBuffer {
             });
         }
 
-        for (pixel, bytes) in self.color.iter_mut().zip(rgba.chunks_exact(4)) {
-            pixel.copy_from_slice(bytes);
+        let (rgba_pixels, remainder) = rgba.as_chunks::<4>();
+        debug_assert!(remainder.is_empty());
+        for (pixel, rgba_pixel) in self.color.iter_mut().zip(rgba_pixels) {
+            *pixel = *rgba_pixel;
         }
         self.depth.fill(u32::MAX);
         Ok(())
