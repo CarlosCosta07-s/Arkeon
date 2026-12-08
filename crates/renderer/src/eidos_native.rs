@@ -5,7 +5,7 @@ use std::fmt::{self, Display, Formatter};
 
 use arkeon_cartridge::{NarcArchive, NarcError};
 
-use crate::g3d::G3dMatrix4;
+use crate::g3d::{G3dError, G3dFrameBuffer, G3dMatrix4};
 
 pub use arkeon_eidos_native::{
     EidosClipVertex, EidosGxFrame, EidosMatrix4, EidosModelDraw, EidosModelNode, EidosModelShape,
@@ -174,6 +174,8 @@ pub fn load_nsbtx_from_narc(
 pub enum EidosNsbmdSceneError {
     /// O modelo não pôde ser localizado/carregado.
     Model(EidosNarcModelError),
+    /// A imagem RGBA8 não pôde ser convertida para o framebuffer Platinum.
+    FrameBuffer(G3dError),
     /// O arquivo de texturas não pôde ser localizado/carregado.
     TextureArchive(EidosNarcTextureError),
     /// O membro já extraído não contém um NSBMD válido.
@@ -204,6 +206,7 @@ impl Display for EidosNsbmdSceneError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Model(error) => write!(formatter, "modelo NSBMD: {error}"),
+            Self::FrameBuffer(error) => write!(formatter, "framebuffer NSBMD: {error}"),
             Self::TextureArchive(error) => write!(formatter, "arquivo NSBTX: {error}"),
             Self::InvalidModelMember(error) => write!(formatter, "membro NSBMD inválido: {error}"),
             Self::InvalidTextureArchiveMember(error) => {
@@ -228,6 +231,7 @@ impl Error for EidosNsbmdSceneError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Model(error) => Some(error),
+            Self::FrameBuffer(error) => Some(error),
             Self::TextureArchive(error) => Some(error),
             Self::InvalidModelMember(error) | Self::InvalidTextureArchiveMember(error) => {
                 Some(error)
@@ -372,6 +376,24 @@ impl EidosNsbmdNsbtxScene {
         self.model
             .set_node_local(index, local)
             .map_err(EidosNsbmdSceneError::NodePose)
+    }
+
+    /// Renderiza o modelo e converte sua imagem final para BG0 3D de Platinum.
+    ///
+    /// O framebuffer resultante pode ser passado para
+    /// `Hardware2dHostSession::render_with_main_3d`. A conversão preserva RGBA8
+    /// e reinicia a profundidade porque o decoder Eidos retorna a imagem já
+    /// rasterizada, não o Z-buffer original.
+    pub fn render_g3d_frame_buffer(
+        &self,
+        width: u32,
+        height: u32,
+        view: &EidosMatrix4,
+        projection: &EidosMatrix4,
+    ) -> Result<G3dFrameBuffer, EidosNsbmdSceneError> {
+        let image = self.render_rgba(width, height, view, projection)?;
+        G3dFrameBuffer::from_rgba8_bytes(image.width, image.height, &image.pixels)
+            .map_err(EidosNsbmdSceneError::FrameBuffer)
     }
 
     /// Renderiza o modelo com view/projection em fx32 20.12 e suas texturas NSBTX.
