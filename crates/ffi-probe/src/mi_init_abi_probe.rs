@@ -46,6 +46,6 @@ mod tests {
             .read_u16_le(GuestMemoryDomain::Arm9, dma0)
             .expect("ler DMA0CNT");
         assert_eq!(wram_after, [0x03]);
-        assert_eq!(dma0_after, 0xFFFF & !DMA_STOP_CLEAR_MASK_HIGH);
+        assert_eq!(dma0_after, !DMA_STOP_CLEAR_MASK_HIGH);
     }
 }
