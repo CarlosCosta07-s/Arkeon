@@ -335,9 +335,228 @@ pub fn decode_gx_command_stream(words: &[u32]) -> Result<Vec<GxCommand>, GxComma
     Ok(commands)
 }
 
+/// Erro ao montar incrementalmente comandos recebidos como entradas FIFO.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GxFifoAssemblerError {
+    /// Um opcode diferente chegou antes de o comando pendente receber todos os parâmetros.
+    UnexpectedOpcode {
+        /// Opcode do comando que ainda aguarda parâmetros.
+        expected_opcode: u8,
+        /// Opcode da entrada recebida.
+        actual_opcode: u8,
+    },
+    /// Não foi possível reservar o buffer completo de parâmetros do comando.
+    AllocationFailed {
+        /// Opcode cujo buffer não pôde ser reservado.
+        opcode: u8,
+    },
+}
+
+impl Display for GxFifoAssemblerError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnexpectedOpcode {
+                expected_opcode,
+                actual_opcode,
+            } => write!(
+                formatter,
+                "opcode GX 0x{actual_opcode:02X} chegou antes de completar 0x{expected_opcode:02X}"
+            ),
+            Self::AllocationFailed { opcode } => write!(
+                formatter,
+                "não foi possível reservar parâmetros para o opcode GX 0x{opcode:02X}"
+            ),
+        }
+    }
+}
+
+impl Error for GxFifoAssemblerError {}
+
+#[derive(Debug, Clone)]
+struct PendingGxFifoCommand {
+    raw_opcode: u8,
+    opcode: GxOpcode,
+    expected_parameters: usize,
+    parameters: Vec<u32>,
+}
+
+/// Monta um GxCommand a partir das entradas opcode+parâmetro do FIFO.
+///
+/// Cada palavra de parâmetro recebida pela FIFO carrega novamente o opcode.
+/// O assembler preserva um comando parcial entre chamadas, permitindo que o
+/// consumidor drene somente um orçamento limitado do PIPE sem perder o restante.
+/// Comandos sem parâmetros são emitidos imediatamente e ignoram o valor da entrada.
+#[derive(Debug, Clone, Default)]
+pub struct GxFifoCommandAssembler {
+    pending: Option<PendingGxFifoCommand>,
+}
+
+impl GxFifoCommandAssembler {
+    /// Cria um assembler sem comandos pendentes.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { pending: None }
+    }
+
+    /// Indica se um comando já começou, mas ainda aguarda parâmetros.
+    #[must_use]
+    pub const fn is_waiting_for_parameters(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// Opcode que está aguardando parâmetros, se existir.
+    #[must_use]
+    pub const fn pending_opcode(&self) -> Option<u8> {
+        match self.pending.as_ref() {
+            Some(pending) => Some(pending.raw_opcode),
+            None => None,
+        }
+    }
+
+    /// Número de parâmetros já recebidos para o comando pendente.
+    #[must_use]
+    pub fn pending_parameter_count(&self) -> usize {
+        self.pending
+            .as_ref()
+            .map_or(0, |pending| pending.parameters.len())
+    }
+
+    /// Recebe uma entrada do PIPE e devolve Some(command) quando completa.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se outra instrução aparecer antes de o comando pendente
+    /// completar ou se não for possível reservar sua área de parâmetros.
+    pub fn push_entry(
+        &mut self,
+        raw_opcode: u8,
+        parameter: u32,
+    ) -> Result<Option<GxCommand>, GxFifoAssemblerError> {
+        if let Some(pending) = self.pending.as_mut() {
+            if pending.raw_opcode != raw_opcode {
+                return Err(GxFifoAssemblerError::UnexpectedOpcode {
+                    expected_opcode: pending.raw_opcode,
+                    actual_opcode: raw_opcode,
+                });
+            }
+
+            pending.parameters.push(parameter);
+            if pending.parameters.len() < pending.expected_parameters {
+                return Ok(None);
+            }
+
+            let completed = self.pending.take().expect("pending command was checked");
+            return Ok(Some(GxCommand {
+                raw_opcode: completed.raw_opcode,
+                opcode: completed.opcode,
+                parameters: completed.parameters,
+            }));
+        }
+
+        let opcode = GxOpcode::from_raw(raw_opcode);
+        let expected_parameters = opcode.parameter_count();
+        if expected_parameters == 0 {
+            return Ok(Some(GxCommand {
+                raw_opcode,
+                opcode,
+                parameters: Vec::new(),
+            }));
+        }
+
+        let mut parameters = Vec::new();
+        parameters
+            .try_reserve_exact(expected_parameters)
+            .map_err(|_| GxFifoAssemblerError::AllocationFailed {
+                opcode: raw_opcode,
+            })?;
+        parameters.push(parameter);
+
+        if expected_parameters == 1 {
+            return Ok(Some(GxCommand {
+                raw_opcode,
+                opcode,
+                parameters,
+            }));
+        }
+
+        self.pending = Some(PendingGxFifoCommand {
+            raw_opcode,
+            opcode,
+            expected_parameters,
+            parameters,
+        });
+        Ok(None)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fifo_assembler_emits_parameterless_command_immediately() {
+        let mut assembler = GxFifoCommandAssembler::new();
+        let command = assembler.push_entry(0x15, 0xDEAD_BEEF).unwrap().unwrap();
+        assert_eq!(command.raw_opcode, 0x15);
+        assert_eq!(command.opcode, GxOpcode::Identity);
+        assert!(command.parameters.is_empty());
+        assert!(!assembler.is_waiting_for_parameters());
+    }
+
+    #[test]
+    fn fifo_assembler_collects_all_matrix_parameters_before_emitting() {
+        let mut assembler = GxFifoCommandAssembler::new();
+        for parameter in 0..15 {
+            assert!(assembler.push_entry(0x16, parameter).unwrap().is_none());
+            assert_eq!(assembler.pending_parameter_count(), parameter as usize + 1);
+        }
+
+        let command = assembler.push_entry(0x16, 15).unwrap().unwrap();
+        assert_eq!(command.opcode, GxOpcode::LoadMatrix4x4);
+        assert_eq!(command.parameters, (0..16).collect::<Vec<_>>());
+        assert!(!assembler.is_waiting_for_parameters());
+    }
+
+    #[test]
+    fn fifo_assembler_preserves_partial_command_between_drain_budgets() {
+        let mut assembler = GxFifoCommandAssembler::new();
+        assert!(assembler.push_entry(0x23, 0x1111_2222).unwrap().is_none());
+
+        // O chamador pode encerrar seu orçamento aqui e retomar depois.
+        assert_eq!(assembler.pending_opcode(), Some(0x23));
+        assert_eq!(assembler.pending_parameter_count(), 1);
+
+        let command = assembler.push_entry(0x23, 0x3333_4444).unwrap().unwrap();
+        assert_eq!(command.opcode, GxOpcode::Vertex16);
+        assert_eq!(command.parameters, [0x1111_2222, 0x3333_4444]);
+    }
+
+    #[test]
+    fn fifo_assembler_rejects_interleaved_opcode_without_discarding_pending_data() {
+        let mut assembler = GxFifoCommandAssembler::new();
+        assert!(assembler.push_entry(0x23, 0x1111_2222).unwrap().is_none());
+        assert_eq!(
+            assembler.push_entry(0x10, 2),
+            Err(GxFifoAssemblerError::UnexpectedOpcode {
+                expected_opcode: 0x23,
+                actual_opcode: 0x10,
+            })
+        );
+        assert_eq!(assembler.pending_parameter_count(), 1);
+
+        let command = assembler.push_entry(0x23, 0x3333_4444).unwrap().unwrap();
+        assert_eq!(command.parameters, [0x1111_2222, 0x3333_4444]);
+    }
+
+    #[test]
+    fn fifo_assembler_treats_unknown_opcodes_as_parameterless_nops() {
+        let mut assembler = GxFifoCommandAssembler::new();
+        let command = assembler.push_entry(0xFE, 1).unwrap().unwrap();
+        assert_eq!(command.raw_opcode, 0xFE);
+        assert_eq!(command.opcode, GxOpcode::NoOp);
+        assert!(command.parameters.is_empty());
+    }
+
 
     const fn command_word(opcodes: [u8; 4]) -> u32 {
         u32::from_le_bytes(opcodes)
