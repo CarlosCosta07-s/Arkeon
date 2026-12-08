@@ -116,6 +116,46 @@ pub enum BattleUiAction {
     Cancel,
 }
 
+impl BattleUiAction {
+    /// Converte ações verificadas em pontos do touch panel original de Platinum.
+    ///
+    /// As coordenadas são pixels da tela DS 256×192. Só são convertidas ações
+    /// cujas regiões originais foram conferidas em sActionMenuTouchRects e
+    /// sMoveSelectMenuTouchRects; seleção de alvo e modais permanecem sem mapa
+    /// até validar seus layouts por formação/página.
+    #[must_use]
+    pub const fn platinum_touch_point(self) -> Option<BattleTouchPoint> {
+        match self {
+            Self::ChooseCommand(BattleCommand::Fight) => {
+                Some(BattleTouchPoint { x: 128, y: 84 })
+            }
+            Self::ChooseCommand(BattleCommand::Bag) => {
+                Some(BattleTouchPoint { x: 40, y: 168 })
+            }
+            Self::ChooseCommand(BattleCommand::Pokemon) => {
+                Some(BattleTouchPoint { x: 128, y: 172 })
+            }
+            Self::ChooseCommand(BattleCommand::Run) => {
+                Some(BattleTouchPoint { x: 216, y: 168 })
+            }
+            Self::ChooseMove(0) => Some(BattleTouchPoint { x: 64, y: 52 }),
+            Self::ChooseMove(1) => Some(BattleTouchPoint { x: 192, y: 52 }),
+            Self::ChooseMove(2) => Some(BattleTouchPoint { x: 64, y: 116 }),
+            Self::ChooseMove(3) => Some(BattleTouchPoint { x: 192, y: 116 }),
+            Self::ChooseMove(_) | Self::ChooseTarget(_) | Self::Confirm | Self::Cancel => None,
+        }
+    }
+}
+
+/// Ponto dentro da tela de toque do Nintendo DS, em pixels 256×192.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BattleTouchPoint {
+    /// Coordenada horizontal, entre 0 e 255.
+    pub x: u16,
+    /// Coordenada vertical, entre 0 e 191.
+    pub y: u16,
+}
+
 /// Widget e sua região de toque na grade Remaster 640×360.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BattleWidgetPlacement {
@@ -627,6 +667,50 @@ mod tests {
             Some(BattleUiAction::ChooseCommand(BattleCommand::Run))
         );
         assert_eq!(layout.hit_test(400, 180), None);
+    }
+
+    #[test]
+    fn verified_commands_and_move_slots_map_to_platinum_touch_regions() {
+        assert_eq!(
+            BattleUiAction::ChooseCommand(BattleCommand::Fight).platinum_touch_point(),
+            Some(BattleTouchPoint { x: 128, y: 84 })
+        );
+        assert_eq!(
+            BattleUiAction::ChooseCommand(BattleCommand::Bag).platinum_touch_point(),
+            Some(BattleTouchPoint { x: 40, y: 168 })
+        );
+        assert_eq!(
+            BattleUiAction::ChooseCommand(BattleCommand::Pokemon).platinum_touch_point(),
+            Some(BattleTouchPoint { x: 128, y: 172 })
+        );
+        assert_eq!(
+            BattleUiAction::ChooseCommand(BattleCommand::Run).platinum_touch_point(),
+            Some(BattleTouchPoint { x: 216, y: 168 })
+        );
+        assert_eq!(
+            BattleUiAction::ChooseMove(0).platinum_touch_point(),
+            Some(BattleTouchPoint { x: 64, y: 52 })
+        );
+        assert_eq!(
+            BattleUiAction::ChooseMove(1).platinum_touch_point(),
+            Some(BattleTouchPoint { x: 192, y: 52 })
+        );
+        assert_eq!(
+            BattleUiAction::ChooseMove(2).platinum_touch_point(),
+            Some(BattleTouchPoint { x: 64, y: 116 })
+        );
+        assert_eq!(
+            BattleUiAction::ChooseMove(3).platinum_touch_point(),
+            Some(BattleTouchPoint { x: 192, y: 116 })
+        );
+    }
+
+    #[test]
+    fn unverified_target_and_modal_actions_do_not_fabricate_touch_points() {
+        assert_eq!(BattleUiAction::ChooseMove(4).platinum_touch_point(), None);
+        assert_eq!(BattleUiAction::ChooseTarget(0).platinum_touch_point(), None);
+        assert_eq!(BattleUiAction::Confirm.platinum_touch_point(), None);
+        assert_eq!(BattleUiAction::Cancel.platinum_touch_point(), None);
     }
 
     #[test]
