@@ -8,6 +8,9 @@ use std::ffi::{CString, c_void};
 use std::fmt::{self, Display, Formatter};
 use std::ptr::NonNull;
 
+use arkeon_ds_services::{DsInputState, DsTouchPoint};
+use arkeon_engine::input_router::InputRouterHandle;
+
 /// Snapshot de entrada SDL3 normalizado para a convenção de botões DS.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[repr(C)]
@@ -41,6 +44,8 @@ pub enum Sdl3HostError {
     Presentation(String),
     /// A chamada SDL3 falhou por argumento ou estado inválido.
     Operation(String),
+    /// O snapshot host não pôde ser publicado no roteador DS.
+    InputRouter(String),
 }
 
 impl Display for Sdl3HostError {
@@ -53,6 +58,7 @@ impl Display for Sdl3HostError {
             Self::AudioSubmission(message) => write!(formatter, "áudio SDL3: {message}"),
             Self::Presentation(message) => write!(formatter, "apresentação SDL3: {message}"),
             Self::Operation(message) => write!(formatter, "operação SDL3: {message}"),
+            Self::InputRouter(message) => write!(formatter, "entrada host: {message}"),
         }
     }
 }
