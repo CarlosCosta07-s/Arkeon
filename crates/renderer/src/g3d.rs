@@ -28,6 +28,13 @@ pub enum G3dError {
     /// Não foi possível reservar a memória dos buffers.
     /// Não foi possível reservar memória para os buffers.
     AllocationFailed,
+    /// O buffer RGBA8 não contém exatamente quatro bytes por pixel.
+    InvalidRgbaLength {
+        /// Quantidade de bytes esperada.
+        expected: usize,
+        /// Quantidade de bytes recebida.
+        actual: usize,
+    },
     /// Uma operação matricial excedeu o intervalo de fx32.
     /// O resultado de uma operação matricial não cabe em fx32.
     MatrixOverflow,
@@ -53,6 +60,10 @@ impl Display for G3dError {
             Self::AllocationFailed => {
                 formatter.write_str("não foi possível reservar os buffers 3D")
             }
+            Self::InvalidRgbaLength { expected, actual } => write!(
+                formatter,
+                "buffer RGBA8 tem {actual} bytes; eram esperados {expected}"
+            ),
             Self::MatrixOverflow => formatter.write_str("resultado matricial não cabe em fx32"),
             Self::InvalidClipW => formatter.write_str("vértice com W nulo ou atrás da câmera"),
             Self::ScreenCoordinateOverflow => {
@@ -496,6 +507,45 @@ impl G3dFrameBuffer {
     pub fn clear(&mut self, color: [u8; 4], depth: u32) {
         self.color.fill(color);
         self.depth.fill(depth);
+    }
+
+    /// Substitui a cor com bytes RGBA8 row-major e reinicia o buffer Z.
+    ///
+    /// A imagem de origem pode vir de um renderer externo (por exemplo, Eidos).
+    /// O framebuffer recebe somente a imagem final; não recebe profundidade
+    /// por pixel do renderer de origem.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro quando o buffer não contém exatamente quatro bytes por pixel.
+    pub fn replace_rgba8_bytes(&mut self, rgba: &[u8]) -> Result<(), G3dError> {
+        let expected = self
+            .color
+            .len()
+            .checked_mul(4)
+            .ok_or(G3dError::TargetSizeOverflow)?;
+        if rgba.len() != expected {
+            return Err(G3dError::InvalidRgbaLength {
+                expected,
+                actual: rgba.len(),
+            });
+        }
+
+        for (pixel, bytes) in self.color.iter_mut().zip(rgba.chunks_exact(4)) {
+            pixel.copy_from_slice(bytes);
+        }
+        self.depth.fill(u32::MAX);
+        Ok(())
+    }
+
+    /// Cria um framebuffer a partir de uma imagem RGBA8 row-major.
+    ///
+    /// A profundidade começa em u32::MAX, pois a imagem importada não carrega
+    /// o buffer Z do renderer de origem.
+    pub fn from_rgba8_bytes(width: u32, height: u32, rgba: &[u8]) -> Result<Self, G3dError> {
+        let mut framebuffer = Self::new(width, height)?;
+        framebuffer.replace_rgba8_bytes(rgba)?;
+        Ok(framebuffer)
     }
 
     /// Rasteriza um triângulo com interpolação de cor/profundidade e teste Z.
