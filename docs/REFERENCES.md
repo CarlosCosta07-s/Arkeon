@@ -170,3 +170,9 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 
 
 - A camada de mapeamento de input também usa `sYesNoMenuTouchRects` e `sTargetSelectMenuTouchRects` apenas no escopo em que o resultado foi confirmado: Prompt Yes/No e Cancel de Moves/Target. `BattleUiAction::platinum_touch_point_for_page` impede reusar a mesma coordenada em páginas incompatíveis. Seleção de alvo permanece sem tradução enquanto a ordem real depender das flags/layout da formação.
+
+
+### Seleção One Screen pelas preferências persistidas
+
+- `arkeon-platform-host::Hardware2dHostSession::render_configured` lê `ApplicationSettings.screen.presentation` (DualScreen/Remaster), orientação, intervalo e troca de tela. A validação ocorre antes de mutar o layout do host; cenas sem receita mantêm o fallback DualScreen com a disposição definida nas preferências.
+- `arkeon-engine::settings_store` já serializa `screen.presentation`, `screen.orientation`, `screen.swap`, `screen.gap` e `screen.integer_scaling` no esquema v1. O teste `round_trips_every_preference_group_and_input_binding` define Remaster e verifica o round-trip. O novo caminho host consome as mesmas preferências, sem adicionar uma opção concorrente.
