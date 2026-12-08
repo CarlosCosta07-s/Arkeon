@@ -538,6 +538,7 @@ A sequência pós-exceção é um serviço host verificável, mas ainda não é 
 - [x] Rejeitar resolução de ponteiro não contígua que cruza o limite do espelho de 16 KiB.
 - [x] Adicionar testes para visibilidade por processador nos quatro modos e preservação de bytes ao alternar o proprietário.
 - [x] Estender o teste de `MI_Init` para comprovar que os bytes escritos antes da chamada passam a ser lidos pelo ARM7 depois de `MI_WRAM_ARM7_ALL`.
+- [x] Exportar `MI_SetWramBank` e `MI_GetWramBank` pela ABI C e testar os modos 0–3 em uma fixture C.
 - [ ] Implementar WRAM privada ARM7, buffers reservados e demais regiões do mapa de memória antes de declarar o mapa completo.
 - [ ] Implementar transferências DMA, arbitragem de barramento e IRQ de conclusão; o backing atual ainda cobre somente registradores e `MI_StopDma(0)`.
 
