@@ -17,11 +17,11 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::ffi;
+    use crate::HOST_IRQ_ABI_TEST_LOCK;
     use arkeon_ds_services::{
         DMA_STOP_CLEAR_MASK_HIGH, DMA0_CONTROL_HIGH_ADDRESS, VRAMCNT_REGISTER_BASE,
     };
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
-    use crate::HOST_IRQ_ABI_TEST_LOCK;
 
     #[test]
     fn c_calls_exported_mi_init_and_updates_the_bound_guest_registers() {
