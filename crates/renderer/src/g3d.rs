@@ -56,6 +56,9 @@ impl Display for G3dError {
             Self::ScreenCoordinateOverflow => {
                 formatter.write_str("coordenada projetada excede o formato de tela")
             }
+            Self::UnsupportedPolygonMode(mode) => {
+                write!(formatter, "modo de polígono GX não implementado: {mode}")
+            }
         }
     }
 }
@@ -188,11 +191,15 @@ impl G3dMatrix4 {
         let z = ndc_z.clamp(-i128::from(FX32_ONE), i128::from(FX32_ONE));
         let depth =
             ((z + i128::from(FX32_ONE)) * i128::from(u32::MAX)) / (i128::from(FX32_ONE) * 2);
+        let inverse_w = u64::try_from((1_i128 << 32) / w)
+            .map_err(|_| G3dError::ScreenCoordinateOverflow)?;
         Ok(G3dScreenVertex {
             x_q4: i32::try_from(x_q4).map_err(|_| G3dError::ScreenCoordinateOverflow)?,
             y_q4: i32::try_from(y_q4).map_err(|_| G3dError::ScreenCoordinateOverflow)?,
             depth: u32::try_from(depth).map_err(|_| G3dError::ScreenCoordinateOverflow)?,
             color,
+            texture_coordinates: [0; 2],
+            inverse_w,
         })
     }
 }
@@ -204,13 +211,33 @@ pub struct G3dClipVertex {
     pub position: [i32; 4],
     /// Cor RGBA8 interpolada pelo pipeline.
     pub color: [u8; 4],
+    /// Coordenadas de textura em unidades DS 16.4 (um texel = 16).
+    pub texture_coordinates: [i32; 2],
 }
 
 impl G3dClipVertex {
-    /// Cria um vértice homogêneo.
+    /// Cria um vértice homogêneo sem coordenadas de textura.
     #[must_use]
     pub const fn new(position: [i32; 4], color: [u8; 4]) -> Self {
-        Self { position, color }
+        Self {
+            position,
+            color,
+            texture_coordinates: [0; 2],
+        }
+    }
+
+    /// Cria um vértice homogêneo com coordenadas S/T DS 16.4.
+    #[must_use]
+    pub const fn with_texture_coordinates(
+        position: [i32; 4],
+        color: [u8; 4],
+        texture_coordinates: [i32; 2],
+    ) -> Self {
+        Self {
+            position,
+            color,
+            texture_coordinates,
+        }
     }
 }
 
@@ -327,6 +354,7 @@ fn interpolate_clip_vertex(
 
     let mut position = [0; 4];
     let mut color = [0; 4];
+    let mut texture_coordinates = [0; 2];
     for (index, output) in position.iter_mut().enumerate() {
         let start_value = i128::from(start.position[index]);
         let delta = i128::from(end.position[index]) - start_value;
@@ -339,11 +367,21 @@ fn interpolate_clip_vertex(
         let value = start_value + delta * start_distance / denominator;
         *output = u8::try_from(value.clamp(0, 255)).map_err(|_| G3dError::MatrixOverflow)?;
     }
+    for (index, output) in texture_coordinates.iter_mut().enumerate() {
+        let start_value = i128::from(start.texture_coordinates[index]);
+        let delta = i128::from(end.texture_coordinates[index]) - start_value;
+        let value = start_value + delta * start_distance / denominator;
+        *output = i32::try_from(value).map_err(|_| G3dError::MatrixOverflow)?;
+    }
 
-    Ok(G3dClipVertex { position, color })
+    Ok(G3dClipVertex {
+        position,
+        color,
+        texture_coordinates,
+    })
 }
 
-/// Vértice projetado, com posição Q4, profundidade e cor RGBA8.
+/// Vértice projetado, com posição Q4, profundidade, cor e atributos de textura.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct G3dScreenVertex {
     /// Coordenada X em dezesseis avos de pixel.
@@ -354,6 +392,10 @@ pub struct G3dScreenVertex {
     pub depth: u32,
     /// Cor RGBA8 interpolada pelo rasterizador.
     pub color: [u8; 4],
+    /// Coordenadas S/T DS 16.4 preservadas para interpolação em perspectiva.
+    pub texture_coordinates: [i32; 2],
+    /// Recíproco de W em ponto fixo Q32 para correção de perspectiva.
+    pub inverse_w: u64,
 }
 
 impl G3dScreenVertex {
@@ -365,6 +407,8 @@ impl G3dScreenVertex {
             y_q4: y * G3D_SUBPIXEL_SCALE,
             depth,
             color,
+            texture_coordinates: [0; 2],
+            inverse_w: 1 << 20,
         }
     }
 }
@@ -519,6 +563,187 @@ impl G3dFrameBuffer {
             }
         }
         written
+    }
+
+    /// Rasteriza um triângulo texturizado com interpolação perspective-correct.
+    ///
+    /// Os UVs estão em DS 16.4; o sampler usa ponto mais próximo. Os modos
+    /// modulate (0) e decal (1) são suportados. A translucidez é composta sobre
+    /// o pixel 3D anterior, e o depth só é atualizado para polígonos opacos
+    /// ou quando o bit de atualização de profundidade está ativo.
+    ///
+    /// # Errors
+    ///
+    /// Retorna UnsupportedPolygonMode para toon/shadow até que os respectivos
+    /// mapas de toon e regras de sombra estejam conectados.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_textured_triangle(
+        &mut self,
+        a: G3dScreenVertex,
+        mut b: G3dScreenVertex,
+        mut c: G3dScreenVertex,
+        texture: &crate::g3d_texture::G3dTexture,
+        repeat_s: bool,
+        repeat_t: bool,
+        flip_s: bool,
+        flip_t: bool,
+        polygon_alpha: u8,
+        polygon_mode: u8,
+        depth_equal_test: bool,
+        update_depth_for_translucent: bool,
+    ) -> Result<usize, G3dError> {
+        if polygon_mode > 1 {
+            return Err(G3dError::UnsupportedPolygonMode(polygon_mode));
+        }
+        if polygon_alpha == 0 {
+            return Ok(0);
+        }
+
+        let mut area = orient(a, b, c.x_q4, c.y_q4);
+        if area == 0 {
+            return Ok(0);
+        }
+        if area < 0 {
+            std::mem::swap(&mut b, &mut c);
+            area = -area;
+        }
+
+        let min_x = a
+            .x_q4
+            .min(b.x_q4)
+            .min(c.x_q4)
+            .div_euclid(G3D_SUBPIXEL_SCALE)
+            .max(0)
+            .min(self.width as i32 - 1);
+        let max_x = a
+            .x_q4
+            .max(b.x_q4)
+            .max(c.x_q4)
+            .div_euclid(G3D_SUBPIXEL_SCALE)
+            .max(0)
+            .min(self.width as i32 - 1);
+        let min_y = a
+            .y_q4
+            .min(b.y_q4)
+            .min(c.y_q4)
+            .div_euclid(G3D_SUBPIXEL_SCALE)
+            .max(0)
+            .min(self.height as i32 - 1);
+        let max_y = a
+            .y_q4
+            .max(b.y_q4)
+            .max(c.y_q4)
+            .div_euclid(G3D_SUBPIXEL_SCALE)
+            .max(0)
+            .min(self.height as i32 - 1);
+        if min_x > max_x || min_y > max_y {
+            return Ok(0);
+        }
+
+        let alpha_scale = u32::from(polygon_alpha.min(31)) * 255 / 31;
+        let mut written = 0_usize;
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let px = x * G3D_SUBPIXEL_SCALE + G3D_SUBPIXEL_SCALE / 2;
+                let py = y * G3D_SUBPIXEL_SCALE + G3D_SUBPIXEL_SCALE / 2;
+                let w0 = orient(b, c, px, py);
+                let w1 = orient(c, a, px, py);
+                let w2 = orient(a, b, px, py);
+                if w0 < 0 || w1 < 0 || w2 < 0 {
+                    continue;
+                }
+
+                let inverse_w = w0 * i128::from(a.inverse_w)
+                    + w1 * i128::from(b.inverse_w)
+                    + w2 * i128::from(c.inverse_w);
+                if inverse_w <= 0 {
+                    continue;
+                }
+                let s_over_w = w0 * i128::from(a.texture_coordinates[0])
+                    * i128::from(a.inverse_w)
+                    + w1 * i128::from(b.texture_coordinates[0])
+                        * i128::from(b.inverse_w)
+                    + w2 * i128::from(c.texture_coordinates[0])
+                        * i128::from(c.inverse_w);
+                let t_over_w = w0 * i128::from(a.texture_coordinates[1])
+                    * i128::from(a.inverse_w)
+                    + w1 * i128::from(b.texture_coordinates[1])
+                        * i128::from(b.inverse_w)
+                    + w2 * i128::from(c.texture_coordinates[1])
+                        * i128::from(c.inverse_w);
+                let s = (s_over_w / inverse_w).div_euclid(16);
+                let t = (t_over_w / inverse_w).div_euclid(16);
+                let s = i32::try_from(s).unwrap_or(if s < 0 { i32::MIN } else { i32::MAX });
+                let t = i32::try_from(t).unwrap_or(if t < 0 { i32::MIN } else { i32::MAX });
+                let texel = texture.sample(s, t, repeat_s, repeat_t, flip_s, flip_t);
+
+                let z = interpolate_u32(w0, a.depth, w1, b.depth, w2, c.depth, area);
+                let index = y as usize * self.width as usize + x as usize;
+                if (depth_equal_test && z > self.depth[index])
+                    || (!depth_equal_test && z >= self.depth[index])
+                {
+                    continue;
+                }
+
+                let mut vertex_color = [0_u8; 4];
+                for channel in 0..4 {
+                    vertex_color[channel] = interpolate_u8(
+                        w0,
+                        a.color[channel],
+                        w1,
+                        b.color[channel],
+                        w2,
+                        c.color[channel],
+                        area,
+                    );
+                }
+                let texture_alpha = u32::from(texel[3]);
+                let source_alpha = texture_alpha * alpha_scale / 255;
+                if source_alpha == 0 {
+                    continue;
+                }
+
+                let mut source_rgb = [0_u8; 3];
+                for channel in 0..3 {
+                    source_rgb[channel] = match polygon_mode {
+                        0 => {
+                            (u32::from(texel[channel]) * u32::from(vertex_color[channel]) / 255)
+                                as u8
+                        }
+                        1 => ((u32::from(texel[channel]) * texture_alpha
+                            + u32::from(vertex_color[channel]) * (255 - texture_alpha))
+                            / 255) as u8,
+                        _ => unreachable!("polygon mode validated above"),
+                    };
+                }
+
+                let destination = self.color[index];
+                let destination_alpha = u32::from(destination[3]);
+                let inverse_alpha = 255 - source_alpha;
+                let output_alpha =
+                    source_alpha + destination_alpha * inverse_alpha / 255;
+                if output_alpha == 0 {
+                    continue;
+                }
+                for channel in 0..3 {
+                    let source = u32::from(source_rgb[channel]) * source_alpha;
+                    let destination = u32::from(destination[channel])
+                        * destination_alpha
+                        * inverse_alpha
+                        / 255;
+                    self.color[index][channel] =
+                        ((source + destination) / output_alpha).min(255) as u8;
+                }
+                self.color[index][3] = output_alpha.min(255) as u8;
+
+                if source_alpha == 255 || update_depth_for_translucent {
+                    self.depth[index] = z;
+                }
+                written += 1;
+            }
+        }
+
+        Ok(written)
     }
 }
 
