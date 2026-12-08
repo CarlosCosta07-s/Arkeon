@@ -19,8 +19,8 @@ use arkeon_ds_services::geometry_fifo::{
 
 use arkeon_ds_services::{
     DsDisplayMemory, DsDisplayMemorySnapshot, DsDmaRegisterFile, DsInputDevice, DsInputError,
-    DsInputSnapshot, DsInputState, DsTouchCalibration, DsTouchPoint, DsVramMemory,
-    DsVramExclusiveLocks, DsVramMemorySnapshot, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
+    DsInputSnapshot, DsInputState, DsTouchCalibration, DsTouchPoint, DsVramExclusiveLocks,
+    DsVramMemory, DsVramMemorySnapshot, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
     HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
