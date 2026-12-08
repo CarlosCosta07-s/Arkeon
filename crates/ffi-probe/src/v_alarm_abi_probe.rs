@@ -17,8 +17,8 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::ffi;
-    use arkeon_engine::guest_memory::GuestMemorySession;
     use crate::HOST_IRQ_ABI_TEST_LOCK;
+    use arkeon_engine::guest_memory::GuestMemorySession;
 
     #[test]
     fn c_calls_os_init_v_alarm_and_checks_vcount_mask_order() {
