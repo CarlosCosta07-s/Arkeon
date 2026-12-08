@@ -16,7 +16,6 @@ const MAX_ANIMATIONS: usize = 1024;
 const MAX_TRACKS: usize = 256;
 const MAX_SAMPLES: usize = 65_536;
 const FX32_ONE: i128 = 4096;
-const 4096: u32 = 4096;
 
 /// Erro de validação ou decodificação de um recurso NSBCA.
 #[derive(Debug, Clone, PartialEq, Eq)]
