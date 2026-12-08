@@ -147,22 +147,22 @@ pub extern "C" fn mi_get_wram_bank() -> i32 {
 pub extern "C" fn mi_init() {
     let result = with_active_session_mut(|session| {
         write_wram_bank(session, MI_WRAM_ARM7_ALL).and_then(|()| {
-                // MI_SetWramBank precedes MI_StopDma in the SDK. Only the DMA
-                // stop transaction masks interrupts.
-                let irq_state = crate::os_irq_ffi::OS_DisableInterrupts();
-                let dma_operation = (|| {
-                    let control_address = GuestAddress::new(DMA0_CONTROL_HIGH_ADDRESS);
-                    let control = session.read_u16_le(GuestMemoryDomain::Arm9, control_address)?;
-                    session.write_u16_le(
-                        GuestMemoryDomain::Arm9,
-                        control_address,
-                        control & !DMA_STOP_CLEAR_MASK_HIGH,
-                    )?;
-                    Ok::<(), crate::guest_memory::GuestMemoryError>(())
-                })();
-                let _ = crate::os_irq_ffi::OS_RestoreInterrupts(irq_state);
-                dma_operation
-            })
+            // MI_SetWramBank precedes MI_StopDma in the SDK. Only the DMA
+            // stop transaction masks interrupts.
+            let irq_state = crate::os_irq_ffi::OS_DisableInterrupts();
+            let dma_operation = (|| {
+                let control_address = GuestAddress::new(DMA0_CONTROL_HIGH_ADDRESS);
+                let control = session.read_u16_le(GuestMemoryDomain::Arm9, control_address)?;
+                session.write_u16_le(
+                    GuestMemoryDomain::Arm9,
+                    control_address,
+                    control & !DMA_STOP_CLEAR_MASK_HIGH,
+                )?;
+                Ok::<(), crate::guest_memory::GuestMemoryError>(())
+            })();
+            let _ = crate::os_irq_ffi::OS_RestoreInterrupts(irq_state);
+            dma_operation
+        })
     });
 
     if !matches!(result, Some(Ok(()))) {
