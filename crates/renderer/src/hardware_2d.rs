@@ -546,17 +546,6 @@ impl Hardware2dRenderer {
         memory: &Hardware2dMemory<'_>,
         layout: PresentationLayout,
     ) -> Result<Hardware2dPairFrame, Hardware2dError> {
-        validate_display_snapshot(memory)?;
-        if memory.vram_physical_bytes.len() != VRAM_TOTAL_SIZE {
-            return Err(Hardware2dError::InvalidSnapshot {
-                name: "physical VRAM",
-                actual: memory.vram_physical_bytes.len(),
-                expected: VRAM_TOTAL_SIZE,
-            });
-        }
-
-        self.vram
-            .sync_physical_snapshot(memory.vram_physical_bytes, memory.vram_bank_controls)?;
         self.render_pair_with_main_3d(memory, layout, None)
     }
 
