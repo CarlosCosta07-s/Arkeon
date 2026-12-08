@@ -293,7 +293,7 @@ fn render_engine(
                     )?
                 } else {
                     render_extended_affine_background(
-                        vram, display, bg_index, bgcnt, transform, bg_palette,
+                        vram, display, bg_index, bgcnt, transform, &bg_palette,
                     )?
                 }
             }
