@@ -6,6 +6,7 @@ use std::fmt::{self, Display, Formatter};
 use arkeon_cartridge::{NarcArchive, NarcError};
 
 use crate::g3d::{G3dError, G3dFrameBuffer, G3dMatrix4};
+use crate::nsbca::{EidosNsbcaAnimation, EidosNsbcaError};
 
 pub use arkeon_eidos_native::{
     EidosClipVertex, EidosGxFrame, EidosMatrix4, EidosModelDraw, EidosModelNode, EidosModelShape,
@@ -200,6 +201,8 @@ pub enum EidosNsbmdSceneError {
     Render(EidosNativeError),
     /// A pose de um node/bone foi recusada.
     NodePose(EidosNativeError),
+    /// O recurso NSBCA ou sua aplicação ao modelo falhou.
+    Nsbca(EidosNsbcaError),
 }
 
 impl Display for EidosNsbmdSceneError {
@@ -223,6 +226,7 @@ impl Display for EidosNsbmdSceneError {
             }
             Self::Render(error) => write!(formatter, "renderização NSBMD: {error}"),
             Self::NodePose(error) => write!(formatter, "pose NSBMD: {error}"),
+            Self::Nsbca(error) => write!(formatter, "animação NSBCA: {error}"),
         }
     }
 }
@@ -239,6 +243,7 @@ impl Error for EidosNsbmdSceneError {
             Self::TextureDecode { source, .. } | Self::Render(source) | Self::NodePose(source) => {
                 Some(source)
             }
+            Self::Nsbca(error) => Some(error),
             Self::MissingTextureName { .. } | Self::AllocationFailed => None,
         }
     }
@@ -375,6 +380,40 @@ impl EidosNsbmdNsbtxScene {
         self.model
             .set_node_local(index, local)
             .map_err(EidosNsbmdSceneError::NodePose)
+    }
+
+    /// Aplica as trilhas NSBCA aos bones e atualiza a hierarquia local/world.
+    ///
+    /// Retorna a quantidade de nodes que receberam pelo menos um canal TRS.
+    /// Nodes sem uma trilha correspondente mantêm a pose atual.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro para índices de bone inválidos, curvas corrompidas ou matrizes
+    /// que excedam o intervalo fx32.
+    pub fn apply_nsbca_frame(
+        &mut self,
+        animation: &EidosNsbcaAnimation,
+        frame: u16,
+    ) -> Result<usize, EidosNsbmdSceneError> {
+        let mut applied = 0_usize;
+        for target in animation.target_indices() {
+            let index = u32::from(target);
+            let node = self.node(index).ok_or_else(|| {
+                EidosNsbmdSceneError::Nsbca(EidosNsbcaError::TargetNodeOutOfRange {
+                    target,
+                    node_count: self.node_count(),
+                })
+            })?;
+            if let Some(local) = animation
+                .sample_local_matrix(&node, frame)
+                .map_err(EidosNsbmdSceneError::Nsbca)?
+            {
+                self.set_node_local(index, &local)?;
+                applied += 1;
+            }
+        }
+        Ok(applied)
     }
 
     /// Renderiza o modelo e converte sua imagem final para BG0 3D de Platinum.
