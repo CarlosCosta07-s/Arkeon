@@ -528,7 +528,7 @@ A inicialização one-shot VAlarm e a sequência pós-exceção estão implement
 - [ ] Produzir eventos VCount reais no ciclo de apresentação; VBlank por frame não basta.
 - [ ] Implementar `OS_InitException` e invocar a composição pós-exceção na inicialização persistente do jogo.
 
-A sequência pós-exceção é um serviço host verificável, mas ainda não é executada pelo `OS_Init` do jogo. Sem o handler de exceção e o scheduler de VCount, não há comprovação de `InitSystem`, `NitroMain` ou gameplay.
+A sequência pós-exceção é um serviço host verificável, mas ainda não é executada pelo `OS_Init` do jogo. O prefixo `OS_InitThread` inicializa apenas launcher/idle no scheduler host; não oferece ainda `OSThread` C nem o worker GDS. Sem o handler de exceção e o scheduler de VCount, não há comprovação de `InitSystem`, `NitroMain` ou gameplay.
 ### Subetapa 1.22 — Shared WRAM e mudança de proprietário por WRAMCNT (08/12/2026)
 
 - [x] Conferir modos 0/1/2/3 de WRAMCNT no NitroSDK ARM9 e a janela guest de 32 KiB em `0x037F8000`.
@@ -543,3 +543,18 @@ A sequência pós-exceção é um serviço host verificável, mas ainda não é 
 - [ ] Implementar transferências DMA, arbitragem de barramento e IRQ de conclusão; o backing atual ainda cobre somente registradores e `MI_StopDma(0)`.
 
 A Shared WRAM agora muda de proprietário de verdade quando WRAMCNT é escrito; não é apenas um registrador armazenado. Ver seção 18.25. A CI do commit que contém os novos testes ainda está em andamento.
+### Subetapa 1.23 — Prefixo de inicialização Nitro OS_InitThread (08/12/2026)
+
+- [x] Guardar o runtime de threads por `GuestMemorySession`.
+- [x] Exportar `OS_InitThread` e `OS_IsThreadAvailable` com binding C/Rust por sessão.
+- [x] Inicializar launcher ID 0/prioridade 16/Running e idle ID 1/prioridade 32/Ready.
+- [x] Corrigir a numeração para que a primeira thread de usuário receba ID 2.
+- [x] Adicionar fixture C para disponibilidade antes/depois e inicialização one-shot.
+- [x] Adicionar `initialize_platinum_os_thread_host` e anexar a etapa à sequência pós-exceção depois de `OSi_InitVramExclusive`.
+- [ ] Implementar `OSThreadInfo` C, medir ABI/layout host e publicar endereço guest válido em `OSSystemWork.threadinfo_mainp`.
+- [ ] Implementar estruturas C `OSThread`/`OSThreadQueue` e vínculo entre `OSThread*` e `OsThreadId`.
+- [ ] Implementar `OS_CreateThread`/`OS_WakeupThreadDirect` para o único callsite GDS de Platinum usando o run-token cooperativo.
+- [ ] Implementar `OS_Sleep` temporizado por tick/alarme sem manter o run-token durante a espera; requisito do worker GDS.
+- [ ] Ligar o idle halt pump a eventos reais de frame/VBlank/IRQ antes de iniciar threads de jogo.
+
+O prefixo `OS_InitThread` está implementado como estado host por sessão. A ABI completa de threads de usuário e o worker GDS permanecem bloqueados pelo layout C e por `OS_Sleep` temporizado; ver seção 18.26 de `NATIVE_BOOTSTRAP_AUDIT.md`.
