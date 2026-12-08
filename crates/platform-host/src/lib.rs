@@ -19,9 +19,10 @@ pub use eidos_model_host::{
     EidosMapPropNsbmdPlayer, EidosMapPropPlayerLoadError, EidosMapPropPlayerResources,
     EidosModelVfsError, EidosNsbcaVfsError, EidosNsbmdPlayer, EidosNsbmdPlayerError,
     EidosNsbmdPlayerResources, EidosNsbmdPlayerUpdate, MAP_PROP_ANIMATION_LIST_NARC_PATH,
-    MAP_PROP_ANIMATION_NARC_PATH, MAP_PROP_ANIMATION_SLOTS, load_eidos_map_prop_nsbmd_player_from_vfs,
-    load_eidos_nsbca_archive_from_vfs, load_eidos_nsbmd_scene_from_vfs,
-    parse_map_prop_animation_list_entry, resolve_map_prop_animation_from_vfs,
+    MAP_PROP_ANIMATION_NARC_PATH, MAP_PROP_ANIMATION_SLOTS,
+    load_eidos_map_prop_nsbmd_player_from_vfs, load_eidos_nsbca_archive_from_vfs,
+    load_eidos_nsbmd_scene_from_vfs, parse_map_prop_animation_list_entry,
+    resolve_map_prop_animation_from_vfs,
 };
 pub use gx_geometry_host::{GxGeometryDrainReport, GxGeometryHostError, GxGeometryHostSession};
 pub use hardware_2d_host::{
