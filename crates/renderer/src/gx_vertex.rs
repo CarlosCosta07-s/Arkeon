@@ -1,9 +1,10 @@
 //! Execução inicial de atributos, posições e listas de vértices da Geometry Engine DS.
 //!
 //! Este estágio transforma VTX commands em triângulos clip-space usando as
-//! matrizes de posição/projeção do GX. Atributos de cor, normal e UV são
-//! preservados, mas materiais, iluminação, texturas, culling e rasterização
-//! ainda pertencem a etapas futuras.
+//! matrizes de posição/projeção do GX, recorta no volume homogêneo e oferece
+//! rasterização por cor no framebuffer de software. Normais e UV são
+//! preservados nos vértices, mas ainda não entram na interpolação, materiais,
+//! iluminação, texturização, culling ou no pipeline de buffers do DS.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
