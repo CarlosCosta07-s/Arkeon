@@ -1903,6 +1903,20 @@ impl GuestMemorySession {
         crate::ds_address_ffi::bind_ds_address_api(self, domain)
     }
 
+    /// Vincula OS_InitThread e OS_IsThreadAvailable à sessão guest atual.
+    #[must_use = "mantenha o binding vivo durante as chamadas C de thread"]
+    pub fn bind_os_thread_c_api(
+        &mut self,
+    ) -> crate::os_thread_ffi::OsThreadApiBindingGuard<'_> {
+        crate::os_thread_ffi::bind_os_thread_api(self)
+    }
+
+    /// Executa uma operação enquanto o scheduler desta sessão está vinculado.
+    pub fn with_os_thread_c_api<R>(&mut self, operation: impl FnOnce() -> R) -> R {
+        let _binding = self.bind_os_thread_c_api();
+        operation()
+    }
+
     /// Vincula os símbolos C OS_InitVAlarm e OS_IsVAlarmAvailable à sessão.
     #[must_use = "mantenha o binding vivo durante as chamadas C VAlarm"]
     pub fn bind_v_alarm_c_api(&mut self) -> crate::v_alarm_ffi::VAlarmApiBindingGuard<'_> {
