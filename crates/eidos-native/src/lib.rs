@@ -177,11 +177,7 @@ mod ffi {
         NonNull::new(handle)
     }
 
-    pub(super) fn audio_mix(
-        handle: NonNull<c_void>,
-        output: &mut [[i16; 2]],
-        frames: u32,
-    ) {
+    pub(super) fn audio_mix(handle: NonNull<c_void>, output: &mut [[i16; 2]], frames: u32) {
         // SAFETY: output contém exatamente frames pares estéreo contíguos.
         unsafe {
             arkeon_eidos_audio_mix(handle.as_ptr(), output.as_mut_ptr().cast(), frames);
@@ -237,6 +233,9 @@ impl EidosAudioSession {
     /// O buffer representa pares `[left, right]`; o mixer sempre preenche todos
     /// os frames, incluindo silêncio após o término da sequência.
     pub fn mix_stereo(&mut self, output: &mut [[i16; 2]]) -> Result<(), EidosNativeError> {
+        if output.is_empty() {
+            return Ok(());
+        }
         let frames =
             u32::try_from(output.len()).map_err(|_| EidosNativeError::AudioBufferTooLarge)?;
         ffi::audio_mix(self.handle, output, frames);
@@ -400,13 +399,19 @@ mod tests {
     #[test]
     fn native_audio_rejects_malformed_sdat() {
         let result = EidosAudioSession::open_sdat_sequence(b"not an SDAT", 0, 5.0, false);
-        assert!(matches!(result, Err(EidosNativeError::InvalidSdatOrSequence)));
+        assert!(matches!(
+            result,
+            Err(EidosNativeError::InvalidSdatOrSequence)
+        ));
     }
 
     #[test]
     fn native_audio_rejects_invalid_max_duration() {
         let result = EidosAudioSession::open_sdat_sequence(b"SDAT", 0, f64::NAN, false);
-        assert!(matches!(result, Err(EidosNativeError::InvalidAudioDuration)));
+        assert!(matches!(
+            result,
+            Err(EidosNativeError::InvalidAudioDuration)
+        ));
     }
 
     #[test]
