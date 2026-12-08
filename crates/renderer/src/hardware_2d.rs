@@ -12,8 +12,8 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::affine_bg::AffineBgTransform;
 use crate::background_builder::{
-    BackgroundBuildError, RenderedBackground, render_affine_background,
-    render_bitmap_background, render_extended_affine_background, render_text_background,
+    BackgroundBuildError, RenderedBackground, render_affine_background, render_bitmap_background,
+    render_extended_affine_background, render_text_background,
 };
 use crate::color_effects::{
     ColorEffectConfig, ColorEffectError, ColorEffectMode, brighten_bgr555, darken_bgr555,
@@ -858,21 +858,14 @@ mod tests {
         let mut bg0 = G3dFrameBuffer::new(256, 192).unwrap();
         bg0.clear([24, 64, 112, 255], u32::MAX);
 
-        let frame = render_display_engine_with_3d(
-            &vram,
-            &memory,
-            DisplayEngine::Main,
-            Some(&bg0),
-        )
-        .unwrap();
+        let frame =
+            render_display_engine_with_3d(&vram, &memory, DisplayEngine::Main, Some(&bg0)).unwrap();
 
         assert_eq!(frame.pixels[0], [24, 64, 112, 255]);
         assert!(
             !frame
                 .warnings
-                .contains(&super::Hardware2dWarning::ThreeDimensionalBgOmitted {
-                    bg_index: 0,
-                })
+                .contains(&super::Hardware2dWarning::ThreeDimensionalBgOmitted { bg_index: 0 })
         );
     }
 
@@ -899,12 +892,7 @@ mod tests {
         let bg0 = G3dFrameBuffer::new(128, 96).unwrap();
 
         assert!(matches!(
-            render_display_engine_with_3d(
-                &vram,
-                &memory,
-                DisplayEngine::Main,
-                Some(&bg0),
-            ),
+            render_display_engine_with_3d(&vram, &memory, DisplayEngine::Main, Some(&bg0),),
             Err(Hardware2dError::InvalidThreeDimensionalFrame {
                 width: 128,
                 height: 96,
