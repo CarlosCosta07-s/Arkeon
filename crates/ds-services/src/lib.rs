@@ -49,6 +49,7 @@ pub mod vblank;
 pub mod vram_control;
 pub mod vram_exclusive;
 pub mod vram_memory;
+pub mod wram_memory;
 
 pub use dma::{
     DMA_REGISTER_BASE, DMA_REGISTER_BYTES, DMA_STOP_CLEAR_MASK_HIGH, DMA0_CONTROL_HIGH_ADDRESS,
@@ -65,6 +66,11 @@ pub use rng::{Lcrng, PlatinumRng, RngError, SplRandom};
 pub use v_alarm::VAlarmInitState;
 pub use vblank::{VBlankService, VBlankSnapshot};
 pub use vram_exclusive::{DsVramExclusiveLocks, OS_VRAM_BANK_ID_ALL, OS_VRAM_BANK_KINDS};
+pub use wram_memory::{
+    DsSharedWram, SHARED_WRAM_GUEST_BASE, SHARED_WRAM_PHYSICAL_BYTES,
+    SHARED_WRAM_WINDOW_BYTES, WRAMCNT_ARM7_ALL, WRAMCNT_ARM9_ALL,
+    WRAMCNT_SPLIT_ARM9_LOWER, WRAMCNT_SPLIT_ARM9_UPPER,
+};
 
 pub use exp_heap::{
     DEFAULT_EXP_HEAP_ALIGNMENT, DEFAULT_EXP_HEAP_GROUP_ID, ExpHeapAllocation, ExpHeapError,
