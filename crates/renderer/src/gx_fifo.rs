@@ -332,7 +332,7 @@ mod tests {
 
     #[test]
     fn rejects_a_command_after_an_empty_slot() {
-        let words = [command_word([0x10, 0, 0x15, 0])];
+        let words = [command_word([0x10, 0, 0x15, 0]), 0];
         assert_eq!(
             decode_gx_command_stream(&words),
             Err(GxCommandStreamError::NonTrailingEmptySlot {
