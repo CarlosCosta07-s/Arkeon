@@ -251,7 +251,29 @@ impl EidosNsbmdNsbtxScene {
             .map_err(EidosNsbmdSceneError::Model)?;
         let texture_archive = load_nsbtx_from_narc(texture_narc_bytes, texture_member_index)
             .map_err(EidosNsbmdSceneError::TextureArchive)?;
+        Self::from_archives(model, texture_archive)
+    }
 
+    /// Abre diretamente os bytes NSBMD e NSBTX de membros já resolvidos pelo VFS.
+    ///
+    /// Use esta entrada quando o VFS já aplicou overrides de membros NARC.
+    /// Os bytes recebidos são os membros Nitro, não os contêineres NARC.
+    pub fn from_narc_members(
+        model_member: &[u8],
+        texture_member: &[u8],
+    ) -> Result<Self, EidosNsbmdSceneError> {
+        let model = EidosNsbmdModel::from_narc_member(model_member)
+            .map_err(EidosNsbmdSceneError::InvalidModelMember)?;
+        let texture_archive = EidosNsbtxArchive::from_narc_member(texture_member)
+            .map_err(EidosNsbmdSceneError::InvalidTextureArchiveMember)?;
+        Self::from_archives(model, texture_archive)
+    }
+
+    fn from_archives(
+        model: EidosNsbmdModel,
+        texture_archive: EidosNsbtxArchive,
+    ) -> Result<Self, EidosNsbmdSceneError> {
+        const MAX_MODEL_SHAPES: u32 = 4096;
         let shape_count = model.shape_count();
         if shape_count > MAX_MODEL_SHAPES {
             return Err(EidosNsbmdSceneError::AllocationFailed);
