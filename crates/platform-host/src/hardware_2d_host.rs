@@ -23,10 +23,8 @@ use arkeon_engine::unified_view::{
     PlatinumScene, PresentationMode as UnifiedPresentationMode, SceneLayerSource, ScenePlan,
     resolve_scene,
 };
+use arkeon_renderer::eidos_native::{EidosMatrix4, EidosNsbmdNsbtxScene, EidosNsbmdSceneError};
 use arkeon_renderer::g3d::G3dFrameBuffer;
-use arkeon_renderer::eidos_native::{
-    EidosMatrix4, EidosNsbmdNsbtxScene, EidosNsbmdSceneError,
-};
 use arkeon_renderer::hardware_2d::{
     Hardware2dError, Hardware2dFrame, Hardware2dMemory, Hardware2dPairFrame, Hardware2dRenderer,
 };
