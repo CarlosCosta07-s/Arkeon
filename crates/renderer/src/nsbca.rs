@@ -332,6 +332,11 @@ impl EidosNsbcaPlayback {
         let next = i64::from(self.frame_fx32) + i64::from(frame_delta_fx32);
         match self.mode {
             EidosNsbcaPlaybackMode::Loop => {
+                self.reached_end = if frame_delta_fx32 > 0 {
+                    next >= duration
+                } else {
+                    next <= 0
+                };
                 self.frame_fx32 = next.rem_euclid(duration) as i32;
             }
             EidosNsbcaPlaybackMode::Once => {
@@ -1257,10 +1262,11 @@ mod tests {
             super::EidosNsbcaPlayback::new(animation, super::EidosNsbcaPlaybackMode::Loop);
         assert!(!looped.advance(3 * 4096 + 2048));
         assert_eq!(looped.frame_fx32(), 3 * 4096 + 2048);
-        assert!(!looped.advance(8 * 4096));
-        assert_eq!(looped.frame_fx32(), 2048);
-        assert!(!looped.advance(-4096));
+        assert!(looped.advance(8 * 4096));
+        assert_eq!(looped.frame_fx32(), 4096 + 2048);
+        assert!(looped.advance(-2 * 4096));
         assert_eq!(looped.frame_fx32(), 9 * 4096 + 2048);
+        assert!(looped.has_reached_end());
 
         let mut once =
             super::EidosNsbcaPlayback::new(animation, super::EidosNsbcaPlaybackMode::Once);
