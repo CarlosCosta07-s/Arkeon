@@ -621,6 +621,7 @@ fn wrap_coordinate(value: i32, size: u32, repeat: bool, flip: bool) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vram::VramBank;
 
     fn palette(colors: &[u16]) -> Vec<u8> {
         colors
@@ -652,6 +653,46 @@ mod tests {
         assert_eq!(GxTextureFormat::from_raw(6), Some(GxTextureFormat::A5I3));
         assert_eq!(GxTextureFormat::from_raw(7), Some(GxTextureFormat::Direct));
         assert_eq!(GxTextureFormat::from_raw(8), None);
+    }
+
+    #[test]
+    fn reads_paletted_texture_and_palette_from_mapped_vram_slots() {
+        let mut vram = Vram::new();
+        vram.set_bank_control(VramBank::A, 0x83); // A -> texture slot
+        vram.set_bank_control(VramBank::E, 0x83); // E -> texture palette slot
+        vram.bank_bytes_mut(VramBank::A)[..64].fill(1);
+        vram.bank_bytes_mut(VramBank::E)[2..4].copy_from_slice(&0x001F_u16.to_le_bytes());
+
+        let image = G3dTexture::decode_from_vram(&vram, 4 << 26, 0).unwrap();
+
+        assert_eq!((image.width(), image.height()), (8, 8));
+        assert_eq!(image.format(), GxTextureFormat::Palette256);
+        assert_eq!(image.pixels()[0], [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn reads_compressed_texture_selectors_and_index_words_from_separate_vram_regions() {
+        let mut vram = Vram::new();
+        vram.set_bank_control(VramBank::A, 0x83); // first 128 KiB of texture slot
+        vram.set_bank_control(VramBank::B, 0x8B); // next 128 KiB of texture slot
+        vram.set_bank_control(VramBank::E, 0x83); // texture palette slot
+
+        // Eight-by-eight texture: four 4x4 selector blocks.
+        let texture_bank = vram.bank_bytes_mut(VramBank::A);
+        texture_bank[..16].fill(0);
+        texture_bank[0] = 0b11; // pixel 0 selects palette entry 3
+        // The per-block index words are not adjacent to selector data on DS.
+        let index_words = vram.bank_bytes_mut(VramBank::B);
+        for word in index_words[..8].chunks_exact_mut(2) {
+            word.copy_from_slice(&(2_u16 << 14).to_le_bytes());
+        }
+        let colors = palette(&[0x0000, 0x001F, 0x03E0, 0x7C00]);
+        vram.bank_bytes_mut(VramBank::E)[..colors.len()].copy_from_slice(&colors);
+
+        let image = G3dTexture::decode_from_vram(&vram, 5 << 26, 0).unwrap();
+
+        assert_eq!(image.format(), GxTextureFormat::Compressed4x4);
+        assert_eq!(image.pixels()[0], [0, 0, 255, 255]);
     }
 
     #[test]
