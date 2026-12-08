@@ -242,7 +242,7 @@ mod tests {
     use arkeon_ds_services::geometry_fifo::{
         GX_COMMAND_PORTS_ADDRESS_BASE, GX_GXFIFO_ADDRESS_BASE, GX_STATUS_ADDRESS,
     };
-    use arkeon_ds_services::{VRAMCNT_REGISTER_BASE, VRAM_LCDC_ADDRESS_BASE};
+    use arkeon_ds_services::{VRAM_LCDC_ADDRESS_BASE, VRAMCNT_REGISTER_BASE};
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
 
     fn write_gxfifo(guest: &mut GuestMemorySession, value: u32) {
@@ -363,7 +363,10 @@ mod tests {
         assert_eq!(report.entries_consumed, 13);
         assert_eq!(report.frame_boundaries, 1);
         assert!(report.rasterized_pixels > 0);
-        assert_eq!(host.front_buffer().color()[96 * 256 + 128], [255, 0, 0, 255]);
+        assert_eq!(
+            host.front_buffer().color()[96 * 256 + 128],
+            [255, 0, 0, 255]
+        );
     }
 
     #[test]
