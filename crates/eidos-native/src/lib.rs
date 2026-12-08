@@ -257,7 +257,7 @@ impl std::error::Error for EidosNativeError {}
 
 #[allow(unsafe_code)]
 mod ffi {
-    use std::ffi::c_void;
+    use std::ffi::{c_char, c_void};
     use std::ptr::NonNull;
 
     unsafe extern "C" {
