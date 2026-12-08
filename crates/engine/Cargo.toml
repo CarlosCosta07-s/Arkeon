@@ -7,7 +7,6 @@ edition.workspace = true
 arkeon-cartridge = { path = "../nds-format" }
 arkeon-pokeplatinum = { path = "../pokeplatinum" }
 arkeon-ds-services = { path = "../ds-services" }
-arkeon-renderer = { path = "../renderer" }
 ed25519-compact = { version = "=2.6.1", default-features = false }
 zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
 
