@@ -188,3 +188,9 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 - [ndsdoc — 3D Geometry Engine](https://ndsdoc.gbadev.net/3d_geometry_engine.html) descreve a FIFO, as command words com até quatro opcodes e a ordenação dos parâmetros.
 - [ndsdoc — Matrix Commands](https://ndsdoc.gbadev.net/3d_matrix_commands.html), [Vertex and Polygon Commands](https://ndsdoc.gbadev.net/3d_vertex_polygon_commands.html), [Vital Commands](https://ndsdoc.gbadev.net/3d_vital_commands.html) e [Test Commands](https://ndsdoc.gbadev.net/3d_test_commands.html) fundamentam os comprimentos de parâmetros e a classificação de opcodes.
 - [GBATEK](https://archive.ph/Ws1cO) é uma segunda referência técnica para o mapa de comandos. A implementação própria `arkeon-renderer::gx_fifo` valida o enquadramento e preserva os parâmetros, mas ainda não executa a Geometry Engine. O escopo e a matriz de cobertura estão em [GX_FIFO_DECODER.md](GX_FIFO_DECODER.md).
+
+## Execução inicial das matrizes GX
+
+- ndsdoc — [Matrix Commands](https://ndsdoc.gbadev.net/3d_matrix_commands.html) registra os quatro modos, as operações 4×4/4×3/3×3, os campos carregados linha por linha e os casos de posição/direcional.
+- ndsdoc — [Geometry Engine](https://ndsdoc.gbadev.net/3d_geometry_engine.html) descreve a FIFO e o envio direto/indireto dos comandos; GBATEK oferece uma referência complementar para a ordem C=M×C e as exceções dos modos 1/2.
+- O Arkeon converte a convenção GX para o seu núcleo por vetores-coluna transpondo as matrizes de entrada. O módulo próprio `arkeon-renderer::gx_matrix` ainda não executa comandos de pilha, vértices, iluminação ou texturas. Ver [GX_MATRIX_EXECUTION.md](GX_MATRIX_EXECUTION.md).
