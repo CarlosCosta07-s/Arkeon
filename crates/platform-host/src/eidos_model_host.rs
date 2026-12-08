@@ -312,13 +312,12 @@ impl EidosNsbmdPlayer {
 
     /// Aplica a pose correspondente ao relógio atual na hierarquia NSBMD.
     pub fn apply_current_frame(&mut self) -> Result<usize, EidosNsbmdPlayerError> {
-        let animation = self
-            .animations
-            .animation(self.animation_index)
-            .ok_or(EidosNsbmdPlayerError::AnimationIndexOutOfRange {
+        let animation = self.animations.animation(self.animation_index).ok_or(
+            EidosNsbmdPlayerError::AnimationIndexOutOfRange {
                 index: self.animation_index,
                 animation_count: self.animations.animation_count(),
-            })?;
+            },
+        )?;
         self.scene
             .apply_nsbca_playback(animation, &self.playback)
             .map_err(EidosNsbmdPlayerError::Scene)
