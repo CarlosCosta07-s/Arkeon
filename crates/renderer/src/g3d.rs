@@ -191,8 +191,8 @@ impl G3dMatrix4 {
         let z = ndc_z.clamp(-i128::from(FX32_ONE), i128::from(FX32_ONE));
         let depth =
             ((z + i128::from(FX32_ONE)) * i128::from(u32::MAX)) / (i128::from(FX32_ONE) * 2);
-        let inverse_w = u64::try_from((1_i128 << 32) / w)
-            .map_err(|_| G3dError::ScreenCoordinateOverflow)?;
+        let inverse_w =
+            u64::try_from((1_i128 << 32) / w).map_err(|_| G3dError::ScreenCoordinateOverflow)?;
         Ok(G3dScreenVertex {
             x_q4: i32::try_from(x_q4).map_err(|_| G3dError::ScreenCoordinateOverflow)?,
             y_q4: i32::try_from(y_q4).map_err(|_| G3dError::ScreenCoordinateOverflow)?,
@@ -659,18 +659,12 @@ impl G3dFrameBuffer {
                 if inverse_w <= 0 {
                     continue;
                 }
-                let s_over_w = w0 * i128::from(a.texture_coordinates[0])
-                    * i128::from(a.inverse_w)
-                    + w1 * i128::from(b.texture_coordinates[0])
-                        * i128::from(b.inverse_w)
-                    + w2 * i128::from(c.texture_coordinates[0])
-                        * i128::from(c.inverse_w);
-                let t_over_w = w0 * i128::from(a.texture_coordinates[1])
-                    * i128::from(a.inverse_w)
-                    + w1 * i128::from(b.texture_coordinates[1])
-                        * i128::from(b.inverse_w)
-                    + w2 * i128::from(c.texture_coordinates[1])
-                        * i128::from(c.inverse_w);
+                let s_over_w = w0 * i128::from(a.texture_coordinates[0]) * i128::from(a.inverse_w)
+                    + w1 * i128::from(b.texture_coordinates[0]) * i128::from(b.inverse_w)
+                    + w2 * i128::from(c.texture_coordinates[0]) * i128::from(c.inverse_w);
+                let t_over_w = w0 * i128::from(a.texture_coordinates[1]) * i128::from(a.inverse_w)
+                    + w1 * i128::from(b.texture_coordinates[1]) * i128::from(b.inverse_w)
+                    + w2 * i128::from(c.texture_coordinates[1]) * i128::from(c.inverse_w);
                 let s = (s_over_w / inverse_w).div_euclid(16);
                 let t = (t_over_w / inverse_w).div_euclid(16);
                 let s = i32::try_from(s).unwrap_or(if s < 0 { i32::MIN } else { i32::MAX });
@@ -710,9 +704,11 @@ impl G3dFrameBuffer {
                             (u32::from(texel[channel]) * u32::from(vertex_color[channel]) / 255)
                                 as u8
                         }
-                        1 => ((u32::from(texel[channel]) * texture_alpha
-                            + u32::from(vertex_color[channel]) * (255 - texture_alpha))
-                            / 255) as u8,
+                        1 => {
+                            ((u32::from(texel[channel]) * texture_alpha
+                                + u32::from(vertex_color[channel]) * (255 - texture_alpha))
+                                / 255) as u8
+                        }
                         _ => unreachable!("polygon mode validated above"),
                     };
                 }
@@ -720,17 +716,14 @@ impl G3dFrameBuffer {
                 let destination = self.color[index];
                 let destination_alpha = u32::from(destination[3]);
                 let inverse_alpha = 255 - source_alpha;
-                let output_alpha =
-                    source_alpha + destination_alpha * inverse_alpha / 255;
+                let output_alpha = source_alpha + destination_alpha * inverse_alpha / 255;
                 if output_alpha == 0 {
                     continue;
                 }
                 for channel in 0..3 {
                     let source = u32::from(source_rgb[channel]) * source_alpha;
-                    let destination = u32::from(destination[channel])
-                        * destination_alpha
-                        * inverse_alpha
-                        / 255;
+                    let destination =
+                        u32::from(destination[channel]) * destination_alpha * inverse_alpha / 255;
                     self.color[index][channel] =
                         ((source + destination) / output_alpha).min(255) as u8;
                 }
