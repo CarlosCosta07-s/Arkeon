@@ -347,18 +347,13 @@ impl GxVertexEngine {
     ///
     /// Retorna erro se o clipping ou a projeção exceder os limites fx32/tela ou
     /// se não for possível reservar memória para o polígono projetado.
-    pub fn rasterize_into(
-        &self,
-        target: &mut G3dFrameBuffer,
-    ) -> Result<usize, GxVertexError> {
+    pub fn rasterize_into(&self, target: &mut G3dFrameBuffer) -> Result<usize, GxVertexError> {
         let width = target.width();
         let height = target.height();
         let mut written_pixels = 0_usize;
 
         for triangle in &self.triangles {
-            let clipped = clip_triangle_homogeneous(
-                triangle.vertices.map(GxVertex::clip_vertex),
-            )?;
+            let clipped = clip_triangle_homogeneous(triangle.vertices.map(GxVertex::clip_vertex))?;
             if clipped.len() < 3 {
                 continue;
             }
@@ -729,18 +724,10 @@ mod tests {
         begin(&mut engine, GxPrimitiveMode::Triangles as u32);
         engine.apply(&command(GxOpcode::Color, &[0x001F])).unwrap();
         engine
-            .apply(&vertex16(
-                (-FX32_ONE / 2) as i16,
-                (-FX32_ONE / 2) as i16,
-                0,
-            ))
+            .apply(&vertex16((-FX32_ONE / 2) as i16, (-FX32_ONE / 2) as i16, 0))
             .unwrap();
         engine
-            .apply(&vertex16(
-                (FX32_ONE / 2) as i16,
-                (-FX32_ONE / 2) as i16,
-                0,
-            ))
+            .apply(&vertex16((FX32_ONE / 2) as i16, (-FX32_ONE / 2) as i16, 0))
             .unwrap();
         engine
             .apply(&vertex16(0, (FX32_ONE / 2) as i16, 0))
@@ -750,7 +737,12 @@ mod tests {
         let written = engine.rasterize_into(&mut target).unwrap();
 
         assert!(written > 0);
-        assert!(target.color().iter().any(|pixel| *pixel == [255, 0, 0, 255]));
+        assert!(
+            target
+                .color()
+                .iter()
+                .any(|pixel| *pixel == [255, 0, 0, 255])
+        );
     }
 
     #[test]
@@ -758,25 +750,13 @@ mod tests {
         let mut engine = GxVertexEngine::new();
         begin(&mut engine, GxPrimitiveMode::Triangles as u32);
         engine
-            .apply(&vertex16(
-                (2 * FX32_ONE) as i16,
-                0,
-                0,
-            ))
+            .apply(&vertex16((2 * FX32_ONE) as i16, 0, 0))
             .unwrap();
         engine
-            .apply(&vertex16(
-                (3 * FX32_ONE) as i16,
-                FX32_ONE as i16,
-                0,
-            ))
+            .apply(&vertex16((3 * FX32_ONE) as i16, FX32_ONE as i16, 0))
             .unwrap();
         engine
-            .apply(&vertex16(
-                (4 * FX32_ONE) as i16,
-                -(FX32_ONE as i16),
-                0,
-            ))
+            .apply(&vertex16((4 * FX32_ONE) as i16, -(FX32_ONE as i16), 0))
             .unwrap();
 
         let mut target = G3dFrameBuffer::new(16, 16).unwrap();
