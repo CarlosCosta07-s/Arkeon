@@ -54,6 +54,12 @@ pub enum EidosNativeError {
     InvalidAudioDuration,
     /// O buffer de áudio excede o limite de frames da API nativa.
     AudioBufferTooLarge,
+    /// Os bytes da textura ou sua paleta não formam uma textura DS válida.
+    InvalidTextureData,
+    /// A lista de comandos GX é inválida ou não produz polígonos.
+    InvalidDisplayList,
+    /// A lista de comandos GX excede o limite de tamanho do adaptador.
+    DisplayListTooLarge,
 }
 
 impl Display for EidosNativeError {
@@ -80,6 +86,15 @@ impl Display for EidosNativeError {
             Self::AudioBufferTooLarge => {
                 formatter.write_str("o bloco de áudio excede o limite de frames")
             }
+            Self::InvalidTextureData => {
+                formatter.write_str("os dados/paleta não formam uma textura DS válida")
+            }
+            Self::InvalidDisplayList => {
+                formatter.write_str("a lista de comandos GX é inválida ou não contém polígonos")
+            }
+            Self::DisplayListTooLarge => {
+                formatter.write_str("a lista de comandos GX excede o limite de 64 MiB")
+            }
         }
     }
 }
@@ -103,6 +118,30 @@ mod ffi {
             colors: *const u8,
             output: *mut u8,
             output_capacity: usize,
+        ) -> i32;
+        fn arkeon_eidos_texture_decode(
+            format: u32,
+            width: u32,
+            height: u32,
+            texel: *const u8,
+            texel_bytes: u32,
+            palette: *const u8,
+            palette_bytes: u32,
+            color0_transparent: i32,
+            output: *mut u8,
+            output_capacity: usize,
+        ) -> i32;
+        fn arkeon_eidos_gx_render_display_list(
+            stream: *const u8,
+            stream_size: u32,
+            width: u32,
+            height: u32,
+            output: *mut u8,
+            output_capacity: usize,
+            commands: *mut u32,
+            vertices: *mut u32,
+            polygons: *mut u32,
+            consumed: *mut u32,
         ) -> i32;
         fn arkeon_eidos_audio_open(
             sdat_data: *const c_void,
@@ -128,6 +167,73 @@ mod ffi {
     pub(super) fn texture_byte_size(format: u32, width: u32, height: u32) -> u32 {
         // SAFETY: a função C recebe apenas valores escalares e não retém ponteiros.
         unsafe { arkeon_eidos_texture_byte_size(format, width, height) }
+    }
+
+    pub(super) fn texture_decode(
+        format: u32,
+        width: u32,
+        height: u32,
+        texel: &[u8],
+        palette: &[u8],
+        color0_transparent: bool,
+        output: &mut [u8],
+    ) -> i32 {
+        let texel_bytes = match u32::try_from(texel.len()) {
+            Ok(size) => size,
+            Err(_) => return -1,
+        };
+        let palette_bytes = match u32::try_from(palette.len()) {
+            Ok(size) => size,
+            Err(_) => return -1,
+        };
+        // SAFETY: os slices permanecem válidos durante a chamada C, que não
+        // retém seus ponteiros; o buffer de saída tem a capacidade informada.
+        unsafe {
+            arkeon_eidos_texture_decode(
+                format,
+                width,
+                height,
+                texel.as_ptr(),
+                texel_bytes,
+                palette.as_ptr(),
+                palette_bytes,
+                i32::from(color0_transparent),
+                output.as_mut_ptr(),
+                output.len(),
+            )
+        }
+    }
+
+    pub(super) fn gx_render_display_list(
+        stream: &[u8],
+        width: u32,
+        height: u32,
+        output: &mut [u8],
+        commands: &mut u32,
+        vertices: &mut u32,
+        polygons: &mut u32,
+        consumed: &mut u32,
+    ) -> i32 {
+        let stream_size = match u32::try_from(stream.len()) {
+            Ok(size) => size,
+            Err(_) => return -1,
+        };
+        // SAFETY: stream e output são slices válidos; os quatro contadores
+        // são ponteiros graváveis e não são retidos pelo código C.
+        unsafe {
+            arkeon_eidos_gx_render_display_list(
+                stream.as_ptr(),
+                stream_size,
+                width,
+                height,
+                output.as_mut_ptr(),
+                output.len(),
+                commands,
+                vertices,
+                polygons,
+                consumed,
+            )
+        }
     }
 
     pub(super) fn note_frequency_hz(played_note: i32) -> f64 {
@@ -208,6 +314,32 @@ mod ffi {
     }
 }
 
+/// Imagem RGBA8 produzida pelo motor nativo do Eidos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EidosRgbaImage {
+    /// Largura em pixels.
+    pub width: u32,
+    /// Altura em pixels.
+    pub height: u32,
+    /// Pixels RGBA8 em ordem row-major, da linha superior para a inferior.
+    pub pixels: Vec<u8>,
+}
+
+/// Resultado da execução de uma display list GX e de sua rasterização software.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EidosGxFrame {
+    /// Imagem RGBA8 resultante.
+    pub image: EidosRgbaImage,
+    /// Quantidade de comandos GX executados.
+    pub commands: u32,
+    /// Quantidade de vértices gerados.
+    pub vertices: u32,
+    /// Quantidade de polígonos gerados.
+    pub polygons: u32,
+    /// Número de bytes consumidos da display list.
+    pub bytes_consumed: u32,
+}
+
 impl EidosAudioSession {
     /// Abre uma sequência SSEQ pelo índice de uma tabela SDAT.
     ///
@@ -268,6 +400,115 @@ impl Drop for EidosAudioSession {
     fn drop(&mut self) {
         ffi::audio_close(self.handle);
     }
+}
+
+/// Decodifica uma textura DS em RGBA8 usando o decoder nativo Eidos.
+///
+/// A paleta é uma sequência little-endian de cores BGR555. Formatos direct
+/// color não precisam de paleta. As dimensões são limitadas a 4096x4096.
+pub fn decode_texture_rgba(
+    format: u32,
+    width: u32,
+    height: u32,
+    texel: &[u8],
+    palette: &[u8],
+    color0_transparent: bool,
+) -> Result<EidosRgbaImage, EidosNativeError> {
+    if width == 0 || height == 0 || width > 4096 || height > 4096 {
+        return Err(EidosNativeError::InvalidTextureData);
+    }
+    let byte_count = usize::try_from(width)
+        .ok()
+        .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or(EidosNativeError::InvalidTextureData)?;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(byte_count)
+        .map_err(|_| EidosNativeError::RasterAllocationFailed)?;
+    pixels.resize(byte_count, 0);
+
+    if ffi::texture_decode(
+        format,
+        width,
+        height,
+        texel,
+        palette,
+        color0_transparent,
+        &mut pixels,
+    ) != 0
+    {
+        return Err(EidosNativeError::InvalidTextureData);
+    }
+
+    Ok(EidosRgbaImage {
+        width,
+        height,
+        pixels,
+    })
+}
+
+/// Executa comandos GX de uma display list e rasteriza a geometria resultante.
+///
+/// A versão inicial não faz lookup de texturas por material; ela executa a
+/// geometria GX, as matrizes e o rasterizador software com as cores de vértice.
+/// O stream não pode exceder 64 MiB.
+pub fn render_gx_display_list(
+    stream: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<EidosGxFrame, EidosNativeError> {
+    const MAX_DISPLAY_LIST_BYTES: usize = 64 * 1024 * 1024;
+    if stream.is_empty() {
+        return Err(EidosNativeError::InvalidDisplayList);
+    }
+    if stream.len() > MAX_DISPLAY_LIST_BYTES {
+        return Err(EidosNativeError::DisplayListTooLarge);
+    }
+    if width == 0 || height == 0 || width > 4096 || height > 4096 {
+        return Err(EidosNativeError::InvalidRasterDimensions);
+    }
+
+    let byte_count = usize::try_from(width)
+        .ok()
+        .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or(EidosNativeError::InvalidRasterDimensions)?;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(byte_count)
+        .map_err(|_| EidosNativeError::RasterAllocationFailed)?;
+    pixels.resize(byte_count, 0);
+
+    let mut commands = 0;
+    let mut vertices = 0;
+    let mut polygons = 0;
+    let mut bytes_consumed = 0;
+    if ffi::gx_render_display_list(
+        stream,
+        width,
+        height,
+        &mut pixels,
+        &mut commands,
+        &mut vertices,
+        &mut polygons,
+        &mut bytes_consumed,
+    ) != 0
+    {
+        return Err(EidosNativeError::InvalidDisplayList);
+    }
+
+    Ok(EidosGxFrame {
+        image: EidosRgbaImage {
+            width,
+            height,
+            pixels,
+        },
+        commands,
+        vertices,
+        polygons,
+        bytes_consumed,
+    })
 }
 
 /// Retorna a matriz identidade 4x4 do motor C99 do Eidos.
@@ -368,6 +609,54 @@ mod tests {
                 "texture format {format}"
             );
         }
+    }
+
+    #[test]
+    fn native_texture_decoder_expands_direct_bgr555_to_rgba() {
+        let image = decode_texture_rgba(7, 1, 1, &[0xff, 0x7f], &[], false)
+            .expect("Eidos decodes one direct-color BGR555 texel");
+        assert_eq!(image.width, 1);
+        assert_eq!(image.height, 1);
+        assert_eq!(image.pixels, [255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn native_texture_decoder_rejects_truncated_input() {
+        let result = decode_texture_rgba(7, 2, 2, &[0xff, 0x7f], &[], false);
+        assert!(matches!(result, Err(EidosNativeError::InvalidTextureData)));
+    }
+
+    #[test]
+    fn native_gx_interpreter_rasterizes_a_display_list() {
+        fn push_word(output: &mut Vec<u8>, word: u32) {
+            output.extend_from_slice(&word.to_le_bytes());
+        }
+
+        let mut stream = Vec::new();
+        push_word(&mut stream, u32::from_le_bytes([0x40, 0x20, 0x23, 0x23]));
+        push_word(&mut stream, 0); // BEGIN_VTXS: triangles
+        push_word(&mut stream, 31); // COLOR: full red in BGR555
+        push_word(&mut stream, 0xf800_f800); // VTX_16: (-0.5, -0.5)
+        push_word(&mut stream, 0); // z
+        push_word(&mut stream, 0xf800_0800); // VTX_16: (0.5, -0.5)
+        push_word(&mut stream, 0); // z
+        push_word(&mut stream, u32::from_le_bytes([0x23, 0x41, 0, 0]));
+        push_word(&mut stream, 0x0000_0000); // VTX_16: (0, 0.5)
+        push_word(&mut stream, 0); // z; END_VTXS has no parameters
+
+        let frame = render_gx_display_list(&stream, 64, 48)
+            .expect("Eidos executes and rasterizes the GX command stream");
+        assert_eq!(frame.commands, 6);
+        assert_eq!(frame.vertices, 3);
+        assert_eq!(frame.polygons, 1);
+        assert_eq!(frame.bytes_consumed as usize, stream.len());
+        let red_pixels = frame
+            .image
+            .pixels
+            .chunks_exact(4)
+            .filter(|pixel| pixel[0] > 0 && pixel[1] == 0 && pixel[2] == 0)
+            .count();
+        assert!(red_pixels > 0, "the GX display list must reach the rasterizer");
     }
 
     #[test]
