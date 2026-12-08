@@ -37,39 +37,39 @@ typedef struct ArkeonSdl3Input {
  * pipelines remain separate until Arkeon supplies G3dSnapshot/G2dGpuFrame.
  */
 typedef struct ArkeonGlApi {
-    GLuint (APIENTRY *create_shader)(GLenum);
-    void (APIENTRY *shader_source)(GLuint, GLsizei, const GLchar *const *, const GLint *);
-    void (APIENTRY *compile_shader)(GLuint);
-    void (APIENTRY *get_shader_iv)(GLuint, GLenum, GLint *);
-    void (APIENTRY *get_shader_log)(GLuint, GLsizei, GLsizei *, GLchar *);
-    GLuint (APIENTRY *create_program)(void);
-    void (APIENTRY *attach_shader)(GLuint, GLuint);
-    void (APIENTRY *link_program)(GLuint);
-    void (APIENTRY *get_program_iv)(GLuint, GLenum, GLint *);
-    void (APIENTRY *get_program_log)(GLuint, GLsizei, GLsizei *, GLchar *);
-    void (APIENTRY *delete_shader)(GLuint);
-    void (APIENTRY *delete_program)(GLuint);
-    void (APIENTRY *use_program)(GLuint);
-    GLint (APIENTRY *get_uniform_location)(GLuint, const GLchar *);
-    void (APIENTRY *uniform_1i)(GLint, GLint);
-    void (APIENTRY *uniform_2f)(GLint, GLfloat, GLfloat);
-    void (APIENTRY *uniform_4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
-    void (APIENTRY *gen_vertex_arrays)(GLsizei, GLuint *);
-    void (APIENTRY *bind_vertex_array)(GLuint);
-    void (APIENTRY *delete_vertex_arrays)(GLsizei, const GLuint *);
-    void (APIENTRY *gen_textures)(GLsizei, GLuint *);
-    void (APIENTRY *bind_texture)(GLenum, GLuint);
-    void (APIENTRY *delete_textures)(GLsizei, const GLuint *);
-    void (APIENTRY *tex_parameter_i)(GLenum, GLenum, GLint);
-    void (APIENTRY *pixel_store_i)(GLenum, GLint);
-    void (APIENTRY *tex_image_2d)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint,
+    GLuint (GLAPIENTRY *create_shader)(GLenum);
+    void (GLAPIENTRY *shader_source)(GLuint, GLsizei, const GLchar *const *, const GLint *);
+    void (GLAPIENTRY *compile_shader)(GLuint);
+    void (GLAPIENTRY *get_shader_iv)(GLuint, GLenum, GLint *);
+    void (GLAPIENTRY *get_shader_log)(GLuint, GLsizei, GLsizei *, GLchar *);
+    GLuint (GLAPIENTRY *create_program)(void);
+    void (GLAPIENTRY *attach_shader)(GLuint, GLuint);
+    void (GLAPIENTRY *link_program)(GLuint);
+    void (GLAPIENTRY *get_program_iv)(GLuint, GLenum, GLint *);
+    void (GLAPIENTRY *get_program_log)(GLuint, GLsizei, GLsizei *, GLchar *);
+    void (GLAPIENTRY *delete_shader)(GLuint);
+    void (GLAPIENTRY *delete_program)(GLuint);
+    void (GLAPIENTRY *use_program)(GLuint);
+    GLint (GLAPIENTRY *get_uniform_location)(GLuint, const GLchar *);
+    void (GLAPIENTRY *uniform_1i)(GLint, GLint);
+    void (GLAPIENTRY *uniform_2f)(GLint, GLfloat, GLfloat);
+    void (GLAPIENTRY *uniform_4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
+    void (GLAPIENTRY *gen_vertex_arrays)(GLsizei, GLuint *);
+    void (GLAPIENTRY *bind_vertex_array)(GLuint);
+    void (GLAPIENTRY *delete_vertex_arrays)(GLsizei, const GLuint *);
+    void (GLAPIENTRY *gen_textures)(GLsizei, GLuint *);
+    void (GLAPIENTRY *bind_texture)(GLenum, GLuint);
+    void (GLAPIENTRY *delete_textures)(GLsizei, const GLuint *);
+    void (GLAPIENTRY *tex_parameter_i)(GLenum, GLenum, GLint);
+    void (GLAPIENTRY *pixel_store_i)(GLenum, GLint);
+    void (GLAPIENTRY *tex_image_2d)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint,
                                   GLenum, GLenum, const void *);
-    void (APIENTRY *tex_sub_image_2d)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei,
+    void (GLAPIENTRY *tex_sub_image_2d)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei,
                                       GLenum, GLenum, const void *);
-    void (APIENTRY *viewport)(GLint, GLint, GLsizei, GLsizei);
-    void (APIENTRY *clear_color)(GLfloat, GLfloat, GLfloat, GLfloat);
-    void (APIENTRY *clear)(GLbitfield);
-    void (APIENTRY *draw_arrays)(GLenum, GLint, GLsizei);
+    void (GLAPIENTRY *viewport)(GLint, GLint, GLsizei, GLsizei);
+    void (GLAPIENTRY *clear_color)(GLfloat, GLfloat, GLfloat, GLfloat);
+    void (GLAPIENTRY *clear)(GLbitfield);
+    void (GLAPIENTRY *draw_arrays)(GLenum, GLint, GLsizei);
     GLuint program;
     GLuint vao;
     GLuint texture;
@@ -116,41 +116,41 @@ typedef struct ArkeonSdl3Host {
  * platform-specific OpenGL loader library. */
 static int arkeon_gl_load(ArkeonSdl3Host *host)
 {
-    LOAD_GL(create_shader, GLuint (APIENTRY *)(GLenum), "glCreateShader");
-    LOAD_GL(shader_source, void (APIENTRY *)(GLuint, GLsizei, const GLchar *const *, const GLint *), "glShaderSource");
-    LOAD_GL(compile_shader, void (APIENTRY *)(GLuint), "glCompileShader");
-    LOAD_GL(get_shader_iv, void (APIENTRY *)(GLuint, GLenum, GLint *), "glGetShaderiv");
-    LOAD_GL(get_shader_log, void (APIENTRY *)(GLuint, GLsizei, GLsizei *, GLchar *), "glGetShaderInfoLog");
-    LOAD_GL(create_program, GLuint (APIENTRY *)(void), "glCreateProgram");
-    LOAD_GL(attach_shader, void (APIENTRY *)(GLuint, GLuint), "glAttachShader");
-    LOAD_GL(link_program, void (APIENTRY *)(GLuint), "glLinkProgram");
-    LOAD_GL(get_program_iv, void (APIENTRY *)(GLuint, GLenum, GLint *), "glGetProgramiv");
-    LOAD_GL(get_program_log, void (APIENTRY *)(GLuint, GLsizei, GLsizei *, GLchar *), "glGetProgramInfoLog");
-    LOAD_GL(delete_shader, void (APIENTRY *)(GLuint), "glDeleteShader");
-    LOAD_GL(delete_program, void (APIENTRY *)(GLuint), "glDeleteProgram");
-    LOAD_GL(use_program, void (APIENTRY *)(GLuint), "glUseProgram");
-    LOAD_GL(get_uniform_location, GLint (APIENTRY *)(GLuint, const GLchar *), "glGetUniformLocation");
-    LOAD_GL(uniform_1i, void (APIENTRY *)(GLint, GLint), "glUniform1i");
-    LOAD_GL(uniform_2f, void (APIENTRY *)(GLint, GLfloat, GLfloat), "glUniform2f");
-    LOAD_GL(uniform_4f, void (APIENTRY *)(GLint, GLfloat, GLfloat, GLfloat, GLfloat), "glUniform4f");
-    LOAD_GL(gen_vertex_arrays, void (APIENTRY *)(GLsizei, GLuint *), "glGenVertexArrays");
-    LOAD_GL(bind_vertex_array, void (APIENTRY *)(GLuint), "glBindVertexArray");
-    LOAD_GL(delete_vertex_arrays, void (APIENTRY *)(GLsizei, const GLuint *), "glDeleteVertexArrays");
-    LOAD_GL(gen_textures, void (APIENTRY *)(GLsizei, GLuint *), "glGenTextures");
-    LOAD_GL(bind_texture, void (APIENTRY *)(GLenum, GLuint), "glBindTexture");
-    LOAD_GL(delete_textures, void (APIENTRY *)(GLsizei, const GLuint *), "glDeleteTextures");
-    LOAD_GL(tex_parameter_i, void (APIENTRY *)(GLenum, GLenum, GLint), "glTexParameteri");
-    LOAD_GL(pixel_store_i, void (APIENTRY *)(GLenum, GLint), "glPixelStorei");
+    LOAD_GL(create_shader, GLuint (GLAPIENTRY *)(GLenum), "glCreateShader");
+    LOAD_GL(shader_source, void (GLAPIENTRY *)(GLuint, GLsizei, const GLchar *const *, const GLint *), "glShaderSource");
+    LOAD_GL(compile_shader, void (GLAPIENTRY *)(GLuint), "glCompileShader");
+    LOAD_GL(get_shader_iv, void (GLAPIENTRY *)(GLuint, GLenum, GLint *), "glGetShaderiv");
+    LOAD_GL(get_shader_log, void (GLAPIENTRY *)(GLuint, GLsizei, GLsizei *, GLchar *), "glGetShaderInfoLog");
+    LOAD_GL(create_program, GLuint (GLAPIENTRY *)(void), "glCreateProgram");
+    LOAD_GL(attach_shader, void (GLAPIENTRY *)(GLuint, GLuint), "glAttachShader");
+    LOAD_GL(link_program, void (GLAPIENTRY *)(GLuint), "glLinkProgram");
+    LOAD_GL(get_program_iv, void (GLAPIENTRY *)(GLuint, GLenum, GLint *), "glGetProgramiv");
+    LOAD_GL(get_program_log, void (GLAPIENTRY *)(GLuint, GLsizei, GLsizei *, GLchar *), "glGetProgramInfoLog");
+    LOAD_GL(delete_shader, void (GLAPIENTRY *)(GLuint), "glDeleteShader");
+    LOAD_GL(delete_program, void (GLAPIENTRY *)(GLuint), "glDeleteProgram");
+    LOAD_GL(use_program, void (GLAPIENTRY *)(GLuint), "glUseProgram");
+    LOAD_GL(get_uniform_location, GLint (GLAPIENTRY *)(GLuint, const GLchar *), "glGetUniformLocation");
+    LOAD_GL(uniform_1i, void (GLAPIENTRY *)(GLint, GLint), "glUniform1i");
+    LOAD_GL(uniform_2f, void (GLAPIENTRY *)(GLint, GLfloat, GLfloat), "glUniform2f");
+    LOAD_GL(uniform_4f, void (GLAPIENTRY *)(GLint, GLfloat, GLfloat, GLfloat, GLfloat), "glUniform4f");
+    LOAD_GL(gen_vertex_arrays, void (GLAPIENTRY *)(GLsizei, GLuint *), "glGenVertexArrays");
+    LOAD_GL(bind_vertex_array, void (GLAPIENTRY *)(GLuint), "glBindVertexArray");
+    LOAD_GL(delete_vertex_arrays, void (GLAPIENTRY *)(GLsizei, const GLuint *), "glDeleteVertexArrays");
+    LOAD_GL(gen_textures, void (GLAPIENTRY *)(GLsizei, GLuint *), "glGenTextures");
+    LOAD_GL(bind_texture, void (GLAPIENTRY *)(GLenum, GLuint), "glBindTexture");
+    LOAD_GL(delete_textures, void (GLAPIENTRY *)(GLsizei, const GLuint *), "glDeleteTextures");
+    LOAD_GL(tex_parameter_i, void (GLAPIENTRY *)(GLenum, GLenum, GLint), "glTexParameteri");
+    LOAD_GL(pixel_store_i, void (GLAPIENTRY *)(GLenum, GLint), "glPixelStorei");
     LOAD_GL(tex_image_2d,
-            void (APIENTRY *)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *),
+            void (GLAPIENTRY *)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *),
             "glTexImage2D");
     LOAD_GL(tex_sub_image_2d,
-            void (APIENTRY *)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *),
+            void (GLAPIENTRY *)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *),
             "glTexSubImage2D");
-    LOAD_GL(viewport, void (APIENTRY *)(GLint, GLint, GLsizei, GLsizei), "glViewport");
-    LOAD_GL(clear_color, void (APIENTRY *)(GLfloat, GLfloat, GLfloat, GLfloat), "glClearColor");
-    LOAD_GL(clear, void (APIENTRY *)(GLbitfield), "glClear");
-    LOAD_GL(draw_arrays, void (APIENTRY *)(GLenum, GLint, GLsizei), "glDrawArrays");
+    LOAD_GL(viewport, void (GLAPIENTRY *)(GLint, GLint, GLsizei, GLsizei), "glViewport");
+    LOAD_GL(clear_color, void (GLAPIENTRY *)(GLfloat, GLfloat, GLfloat, GLfloat), "glClearColor");
+    LOAD_GL(clear, void (GLAPIENTRY *)(GLbitfield), "glClear");
+    LOAD_GL(draw_arrays, void (GLAPIENTRY *)(GLenum, GLint, GLsizei), "glDrawArrays");
     return 0;
 }
 
