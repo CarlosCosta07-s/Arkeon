@@ -1182,3 +1182,11 @@ O crate `arkeon-renderer::gx_fifo` agora reconhece os opcodes documentados da Ge
 A estrutura foi conferida contra ndsdoc (FIFO, matrix, vertex/polygon, vital e test commands) e GBATEK. Ver [GX_FIFO_DECODER.md](GX_FIFO_DECODER.md) e [REFERENCES.md](REFERENCES.md).
 
 **Limite:** o código ainda não implementa FIFO/PIPE com capacidade e timing de hardware, execução dos comandos, pilhas de matrizes, transformação de vértices, geração de triângulos, materiais, iluminação, textura ou apresentação. O fluxo decodificado ainda não é produzido automaticamente a partir dos registradores/display lists de Platinum nem gera `G3dFrameBuffer`. É a camada de leitura e validação do protocolo, não um renderer 3D funcional.
+
+### 13.12 Execução matricial inicial do GX (07/12/2026)
+
+O módulo próprio arkeon-renderer::gx_matrix foi acrescentado sobre o decodificador da etapa anterior. Ele mantém matrizes de projeção, posição, direcional e textura; interpreta os modos 0–3; executa IDENTITY, LOAD/MULT 4×4/4×3/3×3, SCALE e TRANS; e valida o número de parâmetros. Os dados do DS são fornecidos por linhas na convenção de vetores-linha, enquanto o núcleo G3D do Arkeon usa vetores-coluna. A entrada é transposta, e a ordem de produto é adaptada para equivalência matemática. Os casos de modo 2 e a exceção de SCALE foram incluídos nos testes.
+
+A revisão técnica usou ndsdoc 3d_matrix_commands e 3d_geometry_engine e a referência complementar GBATEK. Ver [GX_MATRIX_EXECUTION.md](GX_MATRIX_EXECUTION.md) e [G3D_PIPELINE.md](G3D_PIPELINE.md).
+
+**Limite:** PUSH/POP/STORE/RESTORE retornam erro explícito até que profundidades, ponteiros compartilhados, endereços, espelhamento e flags de overflow do GXSTAT sejam modelados. O executor não interpreta vértices, primitivas, materiais, luzes ou texturas, não recebe MMIO/display lists de Platinum e não gera G3dFrameBuffer. O estágio foi implementado em código, mas depende de CI para validação; não deve ser considerado renderer GX completo.
