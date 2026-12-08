@@ -267,6 +267,11 @@ int arkeon_sdl3_host_poll(void *opaque, ArkeonSdl3Input *output)
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
             host->quit_requested = 1;
             break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            host->buttons = 0;
+            host->stylus_down = 0;
+            host->mouse_down = 0;
+            break;
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP:
             if (!event.key.repeat) {
@@ -282,7 +287,7 @@ int arkeon_sdl3_host_poll(void *opaque, ArkeonSdl3Input *output)
         case SDL_EVENT_MOUSE_BUTTON_UP:
             if (event.button.button == SDL_BUTTON_LEFT) {
                 host->mouse_down = 0;
-                if (!host->stylus_down) host->stylus_down = 0;
+                host->stylus_down = 0;
             }
             break;
         case SDL_EVENT_MOUSE_MOTION:
