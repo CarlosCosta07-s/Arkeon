@@ -576,7 +576,10 @@ fn read_narc_member_from_vfs(
 
 #[cfg(test)]
 mod tests {
-    use super::{EidosModelVfsError, load_eidos_nsbca_archive_from_vfs, read_narc_member_from_vfs};
+    use super::{
+        EidosModelVfsError, load_eidos_nsbca_archive_from_vfs, parse_map_prop_animation_list_entry,
+        read_narc_member_from_vfs, resolve_map_prop_animation_from_vfs,
+    };
     use arkeon_engine::data_vfs::DataVfs;
     use std::fs;
     use std::path::PathBuf;
@@ -711,6 +714,78 @@ mod tests {
         let animation = archive.animation_named("Idle").expect("animação Idle");
         assert_eq!(animation.frame_count, 2);
         assert_eq!(animation.track_count(), 0);
+    }
+
+    fn map_prop_animation_entry(flags: u8, bicycle_slope: u8, ids: [i32; 4]) -> Vec<u8> {
+        let mut bytes = vec![0xFF, flags, bicycle_slope, 0];
+        for id in ids {
+            bytes.extend_from_slice(&id.to_le_bytes());
+        }
+        bytes
+    }
+
+    #[test]
+    fn parses_map_prop_animation_list_slots_and_flags() {
+        let bytes = map_prop_animation_entry(0b11, 1, [17, -1, 42, -1]);
+        let entry = parse_map_prop_animation_list_entry(&bytes).unwrap();
+
+        assert_eq!(entry.has_animations, 0xFF);
+        assert_eq!(entry.flags, 0b11);
+        assert!(entry.is_bicycle_slope);
+        assert_eq!(entry.animation_archive_ids, [Some(17), None, Some(42), None]);
+    }
+
+    #[test]
+    fn resolves_map_prop_animation_slot_through_mod_override() {
+        let base = TestRoot::new();
+        let mods = TestRoot::new();
+        base.write(
+            "arc/bm_anime_list.narc",
+            &one_member_narc(b"invalid-base-entry"),
+        );
+        mods.write(
+            "arc/bm_anime_list.narc/3.bin",
+            &map_prop_animation_entry(0b10, 1, [7, 8, -1, -1]),
+        );
+        let mut vfs = DataVfs::new(Some(base.path())).expect("montar VFS base");
+        vfs.add_mod_root(mods.path()).expect("montar mod");
+
+        let spec = resolve_map_prop_animation_from_vfs(&vfs, 3, 1)
+            .expect("resolver slot MapProp")
+            .expect("slot selecionado");
+        assert_eq!(spec.map_prop_model_id, 3);
+        assert_eq!(spec.animation_index, 1);
+        assert_eq!(spec.animation_archive_id, 8);
+        assert!(!spec.deferred_loading);
+        assert!(spec.deferred_render_object_binding);
+        assert!(spec.is_bicycle_slope);
+    }
+
+    #[test]
+    fn map_prop_animation_missing_slot_returns_none() {
+        let root = TestRoot::new();
+        root.write(
+            "arc/bm_anime_list.narc",
+            &one_member_narc(&map_prop_animation_entry(0, 0, [5, -1, -1, -1])),
+        );
+        let vfs = DataVfs::new(Some(root.path())).expect("montar VFS");
+
+        assert_eq!(
+            resolve_map_prop_animation_from_vfs(&vfs, 0, 2)
+                .expect("resolver slot vazio"),
+            None
+        );
+    }
+
+    #[test]
+    fn rejects_map_prop_animation_slots_outside_catalog_range() {
+        let vfs = DataVfs::empty();
+        assert!(matches!(
+            resolve_map_prop_animation_from_vfs(&vfs, 0, 4),
+            Err(super::EidosMapPropAnimationVfsError::InvalidAnimationIndex {
+                index: 4
+            })
+        ));
     }
 
     #[test]
