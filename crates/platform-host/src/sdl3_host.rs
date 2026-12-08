@@ -4,7 +4,7 @@
 //! do jogo permanece coordenado pelo runtime Arkeon e recebe snapshots
 //! normalizados de teclado, gamepad e stylus.
 
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{CString, c_void};
 use std::fmt::{self, Display, Formatter};
 use std::ptr::NonNull;
 
@@ -62,47 +62,113 @@ impl std::error::Error for Sdl3HostError {}
 #[allow(unsafe_code)]
 mod ffi {
     use super::Sdl3InputSnapshot;
-    use std::ffi::{c_char, c_void};
+    use std::ffi::{CStr, c_char, c_void};
+    use std::ptr::NonNull;
 
     unsafe extern "C" {
-        pub(super) fn arkeon_sdl3_host_create(
+        fn arkeon_sdl3_host_create(
             title: *const c_char,
             canvas_width: u32,
             canvas_height: u32,
             vsync: i32,
         ) -> *mut c_void;
-        pub(super) fn arkeon_sdl3_host_destroy(host: *mut c_void);
-        pub(super) fn arkeon_sdl3_host_last_error() -> *const c_char;
-        pub(super) fn arkeon_sdl3_host_audio_available(host: *const c_void) -> i32;
-        pub(super) fn arkeon_sdl3_host_submit_audio(
+        fn arkeon_sdl3_host_destroy(host: *mut c_void);
+        fn arkeon_sdl3_host_last_error() -> *const c_char;
+        fn arkeon_sdl3_host_audio_available(host: *const c_void) -> i32;
+        fn arkeon_sdl3_host_submit_audio(
             host: *mut c_void,
             stereo: *const i16,
             frames: u32,
         ) -> i32;
-        pub(super) fn arkeon_sdl3_host_poll(
+        fn arkeon_sdl3_host_poll(
             host: *mut c_void,
             input: *mut Sdl3InputSnapshot,
         ) -> i32;
-        pub(super) fn arkeon_sdl3_host_present(
+        fn arkeon_sdl3_host_present(
             host: *mut c_void,
             rgba: *const u8,
             bytes: usize,
         ) -> i32;
-        pub(super) fn arkeon_sdl3_host_set_vsync(host: *mut c_void, enabled: i32) -> i32;
-        pub(super) fn arkeon_sdl3_host_wait_frame(host: *mut c_void);
+        fn arkeon_sdl3_host_set_vsync(host: *mut c_void, enabled: i32) -> i32;
+        fn arkeon_sdl3_host_wait_frame(host: *mut c_void);
     }
-}
 
-fn last_error() -> String {
-    // SAFETY: SDL_GetError devolve uma string estática terminada em NUL.
-    let pointer = unsafe { ffi::arkeon_sdl3_host_last_error() };
-    if pointer.is_null() {
-        return "erro SDL3 desconhecido".to_owned();
+    pub(super) fn create(
+        title: *const c_char,
+        canvas_width: u32,
+        canvas_height: u32,
+        vsync: bool,
+    ) -> *mut c_void {
+        // SAFETY: title is a live NUL-terminated CString for the duration of the call.
+        unsafe {
+            arkeon_sdl3_host_create(
+                title,
+                canvas_width,
+                canvas_height,
+                i32::from(vsync),
+            )
+        }
     }
-    // SAFETY: pointer foi verificado contra NULL e é mantido pelo SDL3.
-    unsafe { CStr::from_ptr(pointer) }
-        .to_string_lossy()
-        .into_owned()
+
+    pub(super) fn destroy(host: NonNull<c_void>) {
+        // SAFETY: ownership of the live SDL3 host is consumed exactly once.
+        unsafe { arkeon_sdl3_host_destroy(host.as_ptr()) };
+    }
+
+    pub(super) fn last_error() -> String {
+        // SAFETY: SDL_GetError returns SDL-owned NUL-terminated storage.
+        let pointer = unsafe { arkeon_sdl3_host_last_error() };
+        if pointer.is_null() {
+            return "erro SDL3 desconhecido".to_owned();
+        }
+        // SAFETY: pointer was checked for NULL and remains SDL-owned.
+        unsafe { CStr::from_ptr(pointer) }
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    pub(super) fn audio_available(host: NonNull<c_void>) -> bool {
+        // SAFETY: host is a live opaque SDL3 host.
+        unsafe { arkeon_sdl3_host_audio_available(host.as_ptr()) != 0 }
+    }
+
+    pub(super) fn submit_audio(host: NonNull<c_void>, samples: &[[i16; 2]]) -> i32 {
+        let frames = match u32::try_from(samples.len()) {
+            Ok(value) => value,
+            Err(_) => return -2,
+        };
+        // SAFETY: sample pairs are contiguous and remain live while SDL copies them.
+        unsafe {
+            arkeon_sdl3_host_submit_audio(
+                host.as_ptr(),
+                samples.as_ptr().cast(),
+                frames,
+            )
+        }
+    }
+
+    pub(super) fn poll(
+        host: NonNull<c_void>,
+        snapshot: &mut Sdl3InputSnapshot,
+    ) -> i32 {
+        // SAFETY: host is live and snapshot is a writable C-layout structure.
+        unsafe { arkeon_sdl3_host_poll(host.as_ptr(), snapshot) }
+    }
+
+    pub(super) fn present(host: NonNull<c_void>, rgba: &[u8]) -> i32 {
+        // SAFETY: SDL reads exactly rgba.len() bytes and does not retain the pointer.
+        unsafe { arkeon_sdl3_host_present(host.as_ptr(), rgba.as_ptr(), rgba.len()) }
+    }
+
+    pub(super) fn set_vsync(host: NonNull<c_void>, enabled: bool) -> i32 {
+        // SAFETY: host is a live opaque SDL3 host.
+        unsafe { arkeon_sdl3_host_set_vsync(host.as_ptr(), i32::from(enabled)) }
+    }
+
+    pub(super) fn wait_frame(host: NonNull<c_void>) {
+        // SAFETY: host is a live opaque SDL3 host.
+        unsafe { arkeon_sdl3_host_wait_frame(host.as_ptr()) };
+    }
 }
 
 /// Host SDL3 opcional. O Winit/WGPU permanece disponível como alternativa.
@@ -136,17 +202,9 @@ impl Sdl3Host {
         }
         let title = CString::new(title)
             .map_err(|_| Sdl3HostError::Operation("título contém NUL".into()))?;
-        // SAFETY: SDL copia o título durante a chamada e os parâmetros são escalares.
-        let pointer = unsafe {
-            ffi::arkeon_sdl3_host_create(
-                title.as_ptr(),
-                canvas_width,
-                canvas_height,
-                i32::from(vsync),
-            )
-        };
+        let pointer = ffi::create(title.as_ptr(), canvas_width, canvas_height, vsync);
         let handle =
-            NonNull::new(pointer).ok_or_else(|| Sdl3HostError::Initialization(last_error()))?;
+            NonNull::new(pointer).ok_or_else(|| Sdl3HostError::Initialization(ffi::last_error()))?;
         Ok(Self {
             handle,
             canvas_width,
@@ -157,10 +215,9 @@ impl Sdl3Host {
     /// Processa eventos disponíveis e retorna o estado atual dos controles.
     pub fn poll_input(&mut self) -> Result<Sdl3InputSnapshot, Sdl3HostError> {
         let mut snapshot = Sdl3InputSnapshot::default();
-        // SAFETY: handle está vivo e snapshot é um struct C-layout gravável.
-        let result = unsafe { ffi::arkeon_sdl3_host_poll(self.handle.as_ptr(), &mut snapshot) };
+        let result = ffi::poll(self.handle, &mut snapshot);
         if result != 0 {
-            return Err(Sdl3HostError::Operation(last_error()));
+            return Err(Sdl3HostError::Operation(ffi::last_error()));
         }
         Ok(snapshot)
     }
@@ -179,52 +236,36 @@ impl Sdl3Host {
         if rgba.len() != expected {
             return Err(Sdl3HostError::InvalidFrame);
         }
-        // SAFETY: a função C lê exatamente o tamanho do slice e não guarda o ponteiro.
-        let result = unsafe {
-            ffi::arkeon_sdl3_host_present(self.handle.as_ptr(), rgba.as_ptr(), rgba.len())
-        };
+        let result = ffi::present(self.handle, rgba);
         match result {
             0 | 1 => Ok(()),
-            _ => Err(Sdl3HostError::Presentation(last_error())),
+            _ => Err(Sdl3HostError::Presentation(ffi::last_error())),
         }
     }
 
     /// Envia blocos PCM16 estéreo do mixer Eidos à fila SDL3.
     pub fn submit_audio(&mut self, samples: &[[i16; 2]]) -> Result<(), Sdl3HostError> {
-        let frames = u32::try_from(samples.len())
-            .map_err(|_| Sdl3HostError::AudioSubmission("bloco de áudio muito grande".into()))?;
-        // SAFETY: os pares estéreo são contíguos e permanecem válidos durante a cópia SDL.
-        let result = unsafe {
-            ffi::arkeon_sdl3_host_submit_audio(
-                self.handle.as_ptr(),
-                samples.as_ptr().cast(),
-                frames,
-            )
-        };
+        let result = ffi::submit_audio(self.handle, samples);
         if result == 0 {
             Ok(())
         } else {
-            Err(Sdl3HostError::AudioSubmission(last_error()))
+            Err(Sdl3HostError::AudioSubmission(ffi::last_error()))
         }
     }
 
     /// Indica se o dispositivo de áudio foi aberto com sucesso.
     #[must_use]
     pub fn audio_available(&self) -> bool {
-        // SAFETY: handle permanece pertencente a este host.
-        unsafe { ffi::arkeon_sdl3_host_audio_available(self.handle.as_ptr()) != 0 }
+        ffi::audio_available(self.handle)
     }
 
     /// Ativa ou desativa VSync no presenter SDL3.
     pub fn set_vsync(&mut self, enabled: bool) -> Result<(), Sdl3HostError> {
-        // SAFETY: handle permanece pertencente a este host.
-        let result = unsafe {
-            ffi::arkeon_sdl3_host_set_vsync(self.handle.as_ptr(), i32::from(enabled))
-        };
+        let result = ffi::set_vsync(self.handle, enabled);
         if result == 0 {
             Ok(())
         } else {
-            Err(Sdl3HostError::Operation(last_error()))
+            Err(Sdl3HostError::Operation(ffi::last_error()))
         }
     }
 
@@ -233,14 +274,12 @@ impl Sdl3Host {
     /// Não combine espera explícita com VSync ativo sem medir a cadência:
     /// ambos podem limitar a apresentação.
     pub fn wait_for_next_frame(&mut self) {
-        // SAFETY: handle permanece pertencente a este host.
-        unsafe { ffi::arkeon_sdl3_host_wait_frame(self.handle.as_ptr()) };
+        ffi::wait_frame(self.handle);
     }
 }
 
 impl Drop for Sdl3Host {
     fn drop(&mut self) {
-        // SAFETY: este handle é destruído exatamente uma vez.
-        unsafe { ffi::arkeon_sdl3_host_destroy(self.handle.as_ptr()) };
+        ffi::destroy(self.handle);
     }
 }
