@@ -1052,11 +1052,11 @@ Esta etapa não substitui os mapeamentos físicos VRAM, a arbitragem entre CPU/r
 
 A revisão NitroSDK `1302d791946b31809527a343b2c5d84f1c85111d` foi usada para conferir `libraries/os/src/os_valarm.c`, `libraries/os/src/os_vramExclusive.c` e a ordem ARM9 de `libraries/os/src/os_init.c`.
 
-`OS_InitVAlarm` faz a inicialização one-shot: marca VAlarm disponível, zera a fila vazia, desabilita `OS_IE_V_COUNT` (bit 2), zera `OSi_VFrameCount` e `OSi_PreviousVCount`. `OS_IsVAlarmAvailable` devolve o estado de disponibilidade. `OSi_InitVramExclusive` é chamado em seguida na sequência Nitro.
+`OS_InitVAlarm` faz a inicialização one-shot: marca VAlarm disponível, desabilita `OS_IE_V_COUNT` (bit 2), zera `OSi_VFrameCount` e `OSi_PreviousVCount`. `OS_IsVAlarmAvailable` devolve o estado de disponibilidade. `OSi_InitVramExclusive` é chamado em seguida na sequência Nitro. O host representa atualmente a disponibilidade e os dois contadores; a fila de `OSVAlarm` ainda não existe.
 
 ### Implementação
 
-- `arkeon-ds-services::v_alarm::VAlarmInitState` guarda disponibilidade, frame count e último VCount por `GuestMemorySession`.
+- `arkeon-ds-services::v_alarm::VAlarmInitState` guarda disponibilidade, frame count e último VCount por `GuestMemorySession`; não implementa ainda a fila/lista de alarmes.
 - `arkeon-engine::v_alarm_ffi` exporta `OS_InitVAlarm` e `OS_IsVAlarmAvailable` por binding thread-local exclusivo à sessão. A primeira chamada inicializa os contadores e desabilita IRQ V_COUNT; chamadas seguintes são no-op, como no SDK.
 - `OS_IE_V_COUNT` usa a posição do registrador ARM9 Nitro (`1 << 2`).
 - A fixture C em `crates/ffi-probe/src/v_alarm_abi_probe.c` chama os símbolos Nitro e verifica disponibilidade, máscara IRQ e comportamento one-shot.
