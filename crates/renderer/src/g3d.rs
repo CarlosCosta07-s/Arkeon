@@ -773,6 +773,7 @@ fn interpolate_u8(w0: i128, v0: u8, w1: i128, v1: u8, w2: i128, v2: u8, area: i1
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::g3d_texture::{G3dTexture, GxTextureFormat};
 
     const RED: [u8; 4] = [255, 0, 0, 255];
     const GREEN: [u8; 4] = [0, 255, 0, 255];
@@ -902,6 +903,66 @@ mod tests {
         target.draw_triangle(far[0], far[1], far[2]);
         assert_eq!(target.color()[0], GREEN);
         assert_eq!(target.depth()[0], 100);
+    }
+
+    #[test]
+    fn textured_triangle_interpolates_uvs_and_samples_different_texels() {
+        let mut texels = Vec::new();
+        for color in [0x801F_u16, 0x83E0, 0xFC00, 0xFFFF] {
+            texels.extend_from_slice(&color.to_le_bytes());
+        }
+        let texture =
+            G3dTexture::decode(GxTextureFormat::Direct, 2, 2, &texels, &[], false).unwrap();
+
+        let white = [255, 255, 255, 255];
+        let mut a = G3dScreenVertex::at_pixel(0, 0, 100, white);
+        let mut b = G3dScreenVertex::at_pixel(4, 0, 100, white);
+        let mut c = G3dScreenVertex::at_pixel(0, 4, 100, white);
+        a.texture_coordinates = [0, 0];
+        b.texture_coordinates = [32, 0];
+        c.texture_coordinates = [0, 32];
+
+        let mut target = G3dFrameBuffer::new(4, 4).unwrap();
+        let written = target
+            .draw_textured_triangle(
+                a, b, c, &texture, false, false, false, false, 31, 0, false, false,
+            )
+            .unwrap();
+
+        assert!(written > 0);
+        assert_eq!(target.color()[0], RED);
+        assert_eq!(target.color()[2], GREEN);
+    }
+
+    #[test]
+    fn decal_preserves_partial_texture_alpha_and_optional_translucent_depth_write() {
+        let mut palette = vec![0_u8; 64];
+        palette[..2].copy_from_slice(&0x001F_u16.to_le_bytes());
+        let texels = vec![0b1000_0000_u8; 8 * 8];
+        let texture =
+            G3dTexture::decode(GxTextureFormat::A3I5, 8, 8, &texels, &palette, false).unwrap();
+        let blue = [0, 0, 255, 255];
+        let a = G3dScreenVertex::at_pixel(0, 0, 100, blue);
+        let b = G3dScreenVertex::at_pixel(2, 0, 100, blue);
+        let c = G3dScreenVertex::at_pixel(0, 2, 100, blue);
+
+        let mut translucent = G3dFrameBuffer::new(2, 2).unwrap();
+        translucent
+            .draw_textured_triangle(
+                a, b, c, &texture, false, false, false, false, 31, 1, false, false,
+            )
+            .unwrap();
+        assert_eq!(translucent.color()[0], [145, 0, 110, 145]);
+        assert_eq!(translucent.depth()[0], u32::MAX);
+
+        let mut depth_writing = G3dFrameBuffer::new(2, 2).unwrap();
+        depth_writing
+            .draw_textured_triangle(
+                a, b, c, &texture, false, false, false, false, 31, 1, false, true,
+            )
+            .unwrap();
+        assert_eq!(depth_writing.color()[0], [145, 0, 110, 145]);
+        assert_eq!(depth_writing.depth()[0], 100);
     }
 
     #[test]
