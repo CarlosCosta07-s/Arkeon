@@ -5,6 +5,8 @@
 
 #[cfg(test)]
 mod ds_address_abi_probe;
+#[cfg(test)]
+mod mi_init_abi_probe;
 pub mod os_arena_abi_probe;
 pub mod os_lock_abi_probe;
 pub mod os_system_work_abi_probe;
