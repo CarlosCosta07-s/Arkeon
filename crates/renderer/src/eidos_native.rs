@@ -333,7 +333,7 @@ impl EidosNsbmdNsbtxScene {
     ) -> Result<(), EidosNsbmdSceneError> {
         self.model
             .set_node_local(index, local)
-            .map_err(|source| EidosNsbmdSceneError::Render(source))
+            .map_err(EidosNsbmdSceneError::Render)
     }
 
     /// Renderiza o modelo com view/projection em fx32 20.12 e suas texturas NSBTX.
