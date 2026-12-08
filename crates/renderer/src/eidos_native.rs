@@ -128,7 +128,10 @@ impl Display for EidosNarcTextureError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidArchive(error) => write!(formatter, "NARC inválido: {error}"),
-            Self::MissingMember { index, member_count } => write!(
+            Self::MissingMember {
+                index,
+                member_count,
+            } => write!(
                 formatter,
                 "membro NARC {index} inexistente; arquivo contém {member_count} membros"
             ),
@@ -252,7 +255,10 @@ impl EidosNsbmdNsbtxScene {
             .try_reserve_exact(shape_count as usize)
             .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
         for shape_index in 0..shape_count {
-            if let Some(name) = model.shape(shape_index).and_then(|shape| shape.texture_name) {
+            if let Some(name) = model
+                .shape(shape_index)
+                .and_then(|shape| shape.texture_name)
+            {
                 if !names.iter().any(|existing| existing == &name) {
                     names.push(name);
                 }
@@ -273,9 +279,8 @@ impl EidosNsbmdNsbtxScene {
                     }
                 }
             }
-            let texture_index = found.ok_or_else(|| {
-                EidosNsbmdSceneError::MissingTextureName { name: name.clone() }
-            })?;
+            let texture_index = found
+                .ok_or_else(|| EidosNsbmdSceneError::MissingTextureName { name: name.clone() })?;
             let image = texture_archive
                 .decode_texture(texture_index)
                 .map_err(|source| EidosNsbmdSceneError::TextureDecode {
