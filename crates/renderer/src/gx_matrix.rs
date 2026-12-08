@@ -393,7 +393,7 @@ mod tests {
 
         // Hardware C = S * T; the equivalent column-vector form is T' * S'.
         assert_eq!(
-            engine.position().transform_position([FX32_ONE, 0, 0]).unwrap()[0],
+            engine.projection().transform_position([FX32_ONE, 0, 0]).unwrap()[0],
             3 * FX32_ONE
         );
     }
@@ -413,6 +413,26 @@ mod tests {
         assert_eq!(engine.projection().rows()[1][3], 4 * FX32_ONE);
         assert_eq!(engine.projection().rows()[2][3], 5 * FX32_ONE);
         assert_eq!(engine.projection().rows()[3], [0, 0, 0, FX32_ONE]);
+    }
+
+    #[test]
+    fn four_by_four_load_transposes_row_vector_translation() {
+        let mut engine = GxMatrixEngine::new();
+        let values = [
+            FX32_ONE as u32, 0, 0, 0,
+            0, FX32_ONE as u32, 0, 0,
+            0, 0, FX32_ONE as u32, 0,
+            2 * FX32_ONE as u32, 3 * FX32_ONE as u32, 4 * FX32_ONE as u32, FX32_ONE as u32,
+        ];
+        engine.apply(&command(GxOpcode::LoadMatrix4x4, &values)).unwrap();
+
+        assert_eq!(engine.projection().rows()[0][3], 2 * FX32_ONE);
+        assert_eq!(engine.projection().rows()[1][3], 3 * FX32_ONE);
+        assert_eq!(engine.projection().rows()[2][3], 4 * FX32_ONE);
+        assert_eq!(
+            engine.projection().transform_position([FX32_ONE, 0, 0]).unwrap(),
+            [3 * FX32_ONE, 3 * FX32_ONE, 4 * FX32_ONE, FX32_ONE]
+        );
     }
 
     #[test]
