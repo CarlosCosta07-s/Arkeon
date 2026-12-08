@@ -1,16 +1,17 @@
 # Arquitetura do Arkeon
 
-## Direção principal: port nativo guiado por descompilação
+## Direção principal: port nativo guiado por descompilação e reutilização licenciada
 
-Arkeon seguirá o modelo arquitetural do Eidos, adaptado a Pokémon Platinum e às regras deste repositório. A meta não é emular ARM9/ARM7 nem reescrever manualmente cada rotina do jogo em um interpretador. A meta é construir um executável nativo que use unidades de código de jogo recuperadas por descompilação, quando tecnicamente compatíveis e legalmente utilizáveis, e forneça os serviços do Nintendo DS por meio de uma camada hospedeira original.
+Arkeon seguirá um modelo de port nativo para Pokémon Platinum, aproveitando código do jogo autorizado e reutilizando componentes portáveis do Eidos quando a licença, as dependências e a compatibilidade permitirem. A meta não é emular ARM9/ARM7 nem reescrever manualmente cada rotina do jogo em um interpretador. O executável combina unidades C de Platinum, componentes MIT do Eidos selecionados e serviços próprios de plataforma.
 
-A arquitetura fica dividida em três grandes partes:
+A arquitetura fica dividida em quatro partes:
 
 1. **Código do jogo:** unidades de `pret/pokeplatinum`, obtidas na revisão fixada e mantidas em checkout local ignorado pelo Git. O responsável pelo Arkeon informa ter recebido autorização direta para uso, condicionada à preservação dos créditos de pret. A atribuição e a revisão estão em `docs/UPSTREAM_ATTRIBUTION.md`.
-2. **Camada de compatibilidade original:** implementa, em Rust e por interfaces FFI bem definidas quando necessárias, os serviços do sistema operacional e do hardware que o código do jogo espera encontrar.
-3. **Runtime e plataformas Arkeon:** janela, entrada, renderer, áudio, armazenamento local, loop de frames, diagnóstico e empacotamento para PC e Android.
+2. **Componentes reutilizados do Eidos:** módulos genéricos cobertos pela MIT, depois de auditoria arquivo a arquivo, dependências e testes. Eles devem permanecer identificados e isolados, com os avisos upstream preservados.
+3. **Camada de compatibilidade e adaptação Platinum:** implementa ou adapta os contratos do NitroSDK, serviços DS, estruturas e comportamentos necessários ao código de Platinum. Pode combinar C99 e Rust por FFI explícita.
+4. **Runtime e plataformas Arkeon:** janela, entrada, composição, GPU, áudio, armazenamento, loop de frames, diagnóstico, interface e empacotamento para PC e Android. Os módulos podem usar Rust, C/C++, Kotlin/Java, Python e shaders quando houver justificativa técnica.
 
-Nenhum código do Eidos ou OpenPlatinum será transplantado. O Eidos é o modelo de arquitetura; o código do Arkeon é próprio. A descompilação do jogo é uma fonte externa separada e não deve ser descrita como código escrito pelo Arkeon.
+O Eidos é uma fonte de implementação permitida para componentes cobertos pela licença MIT declarada em seu repositório; não é uma autorização para copiar `aletheia`, código de gameplay de Black/White, assets, tabelas, textos ou dados de jogo. A autorização de código de jogo do Arkeon continua separada e limitada a `pret/pokeplatinum`. A regra detalhada de licenças, classificação e integração está em `docs/EIDOS_REUSE_POLICY.md`.
 
 ## Fonte de jogo autorizada e compilação hospedeira
 
@@ -42,7 +43,7 @@ Dados locais do usuário
 ROM verificada · NitroFS · arquivos NARC · saves
 ```
 
-A camada de compatibilidade não emula uma CPU. Ela fornece APIs e comportamento de serviços que o código de jogo chama, além de representar somente os dispositivos e registradores necessários ao conjunto de unidades integrado.
+A camada de compatibilidade não emula uma CPU. Ela fornece APIs e comportamento de serviços que o código de jogo chama, além de representar somente os dispositivos e registradores necessários ao conjunto de unidades integrado. Componentes importados do Eidos podem fornecer partes dessas capacidades quando forem genéricos e compatíveis; as adaptações específicas de Platinum permanecem separadas.
 
 ## Organização planejada
 
