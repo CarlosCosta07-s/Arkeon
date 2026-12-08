@@ -4,12 +4,12 @@
 #[allow(unsafe_code)]
 mod ffi {
     unsafe extern "C" {
-        fn arkeon_mi_init_abi_probe_run();
+        fn arkeon_mi_init_abi_probe_run() -> i32;
     }
 
-    pub(super) fn run() {
-        // SAFETY: a fixture C não recebe nem retém ponteiros; ela chama
-        // somente MI_Init(void), com a assinatura C zero-argumentos do SDK.
+    pub(super) fn run() -> i32 {
+        // SAFETY: a fixture C não recebe nem retém ponteiros; chama somente
+        // as APIs MI com assinaturas e argumentos de largura fixa do NitroSDK.
         unsafe { arkeon_mi_init_abi_probe_run() }
     }
 }
@@ -34,7 +34,7 @@ mod tests {
             .write_u16_le(GuestMemoryDomain::Arm9, dma0, 0xFFFF)
             .expect("preparar DMA0CNT");
 
-        session.with_mi_c_api(ffi::run);
+        session.with_mi_c_api(|| assert_eq!(ffi::run(), 0));
 
         let mut wram_after = [0_u8; 1];
         session
