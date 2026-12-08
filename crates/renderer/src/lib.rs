@@ -15,6 +15,7 @@ pub mod compose;
 pub mod display;
 pub mod extended_affine_bg;
 pub mod g3d;
+pub mod gx_fifo;
 pub mod hardware_2d;
 pub mod mosaic;
 pub mod obj;
