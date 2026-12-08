@@ -24,6 +24,9 @@ use arkeon_engine::unified_view::{
     resolve_scene,
 };
 use arkeon_renderer::g3d::G3dFrameBuffer;
+use arkeon_renderer::eidos_native::{
+    EidosMatrix4, EidosNsbmdNsbtxScene, EidosNsbmdSceneError,
+};
 use arkeon_renderer::hardware_2d::{
     Hardware2dError, Hardware2dFrame, Hardware2dMemory, Hardware2dPairFrame, Hardware2dRenderer,
 };
@@ -47,6 +50,8 @@ pub enum Hardware2dHostError {
     OverlayAllocationFailed,
     /// As preferências do aplicativo são inválidas e não podem ser aplicadas.
     InvalidSettings(SettingsValidationError),
+    /// O decoder/renderizador Eidos recusou a cena NSBMD/NSBTX.
+    EidosModel(EidosNsbmdSceneError),
 }
 
 impl Display for Hardware2dHostError {
@@ -59,6 +64,7 @@ impl Display for Hardware2dHostError {
                 write!(formatter, "não foi possível reservar o overlay Remaster")
             }
             Self::InvalidSettings(error) => write!(formatter, "preferências inválidas: {error}"),
+            Self::EidosModel(error) => write!(formatter, "modelo Eidos para BG0 3D: {error}"),
         }
     }
 }
@@ -71,6 +77,7 @@ impl Error for Hardware2dHostError {
             Self::LayerCompose(error) => Some(error),
             Self::OverlayAllocationFailed => None,
             Self::InvalidSettings(error) => Some(error),
+            Self::EidosModel(error) => Some(error),
         }
     }
 }
@@ -426,6 +433,38 @@ impl Hardware2dHostSession {
             battle_format,
             battle_page,
             None,
+        )
+    }
+
+    /// Renderiza uma cena NSBMD/NSBTX Eidos como a fonte BG0 3D do compositor.
+    ///
+    /// O resultado passa pelo pipeline 2D Platinum, incluindo prioridades,
+    /// windows, blending e o layout escolhido nas preferências do aplicativo.
+    /// A imagem Eidos substitui a fonte BG0 3D deste quadro; ela não é fundida
+    /// com a FIFO GX nem fornece profundidade compatível com o Z-buffer Platinum.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro quando o decoder Eidos, o framebuffer ou o compositor falhar.
+    pub fn render_configured_with_eidos_nsbmd_scene(
+        &mut self,
+        guest: &GuestMemorySession,
+        settings: &ApplicationSettings,
+        request: UnifiedSceneRequest<'_>,
+        model: &EidosNsbmdNsbtxScene,
+        view: &EidosMatrix4,
+        projection: &EidosMatrix4,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        let main_bg0_3d = model
+            .render_g3d_frame_buffer(256, 192, view, projection)
+            .map_err(Hardware2dHostError::EidosModel)?;
+        self.render_configured_with_main_3d(
+            guest,
+            settings,
+            request.scene,
+            request.battle_format,
+            request.battle_page,
+            Some(&main_bg0_3d),
         )
     }
 
