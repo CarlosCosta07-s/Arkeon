@@ -13,9 +13,9 @@ use crate::g3d::{
     FX32_ONE, G3dClipVertex, G3dError, G3dFrameBuffer, G3dMatrix4, clip_triangle_homogeneous,
 };
 use crate::g3d_texture::{G3dTexture, G3dTextureError};
-use crate::vram::Vram;
 use crate::gx_fifo::{GxCommand, GxCommandStreamError, GxOpcode, decode_gx_command_stream};
 use crate::gx_matrix::{GxMatrixEngine, GxMatrixError};
+use crate::vram::Vram;
 
 /// Tipo de lista definido pelos dois bits menos significativos de BEGIN_VTXS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,7 +295,10 @@ impl Display for GxVertexError {
             Self::Geometry(error) => write!(formatter, "transformação 3D: {error}"),
             Self::Texture(error) => write!(formatter, "textura GX: {error}"),
             Self::UnsupportedTextureCoordinateTransform(mode) => {
-                write!(formatter, "modo de transformação de textura GX não suportado: {mode}")
+                write!(
+                    formatter,
+                    "modo de transformação de textura GX não suportado: {mode}"
+                )
             }
             Self::CommandStream(error) => write!(formatter, "fluxo GX: {error}"),
         }
@@ -609,8 +612,7 @@ impl GxVertexEngine {
                 ));
             }
 
-            let clipped =
-                clip_triangle_homogeneous(triangle.vertices.map(GxVertex::clip_vertex))?;
+            let clipped = clip_triangle_homogeneous(triangle.vertices.map(GxVertex::clip_vertex))?;
             if clipped.len() < 3 {
                 continue;
             }
@@ -644,12 +646,10 @@ impl GxVertexEngine {
 
             if textured {
                 let state = triangle.state;
-                let key = (
-                    state.texture_image_parameters,
-                    state.texture_palette_base,
-                );
-                let texture_index = if let Some(index) =
-                    texture_cache.iter().position(|(cached_key, _)| *cached_key == key)
+                let key = (state.texture_image_parameters, state.texture_palette_base);
+                let texture_index = if let Some(index) = texture_cache
+                    .iter()
+                    .position(|(cached_key, _)| *cached_key == key)
                 {
                     index
                 } else {
@@ -667,22 +667,20 @@ impl GxVertexEngine {
                 let texture = &texture_cache[texture_index].1;
 
                 for index in 1..projected.len() - 1 {
-                    written_pixels = written_pixels.saturating_add(
-                        target.draw_textured_triangle(
-                            projected[0],
-                            projected[index],
-                            projected[index + 1],
-                            texture,
-                            state.repeat_s(),
-                            state.repeat_t(),
-                            state.flip_s(),
-                            state.flip_t(),
-                            state.alpha(),
-                            state.polygon_mode(),
-                            state.depth_equal_test(),
-                            state.update_depth_for_translucent(),
-                        )?,
-                    );
+                    written_pixels = written_pixels.saturating_add(target.draw_textured_triangle(
+                        projected[0],
+                        projected[index],
+                        projected[index + 1],
+                        texture,
+                        state.repeat_s(),
+                        state.repeat_t(),
+                        state.flip_s(),
+                        state.flip_t(),
+                        state.alpha(),
+                        state.polygon_mode(),
+                        state.depth_equal_test(),
+                        state.update_depth_for_translucent(),
+                    )?);
                 }
             } else {
                 for index in 1..projected.len() - 1 {
