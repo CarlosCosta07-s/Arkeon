@@ -719,7 +719,7 @@ mod tests {
 
     #[test]
     fn one_screen_can_compose_pre_rasterized_bg0_3d_into_the_main_engine() {
-        let guest = guest_with_text_bg();
+        let mut guest = guest_with_text_bg();
         guest
             .write(
                 GuestMemoryDomain::Arm9,
