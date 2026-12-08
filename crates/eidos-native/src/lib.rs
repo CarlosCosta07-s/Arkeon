@@ -244,7 +244,10 @@ mod tests {
             .chunks_exact(4)
             .filter(|pixel| pixel[0] > 0 && pixel[1] == 0 && pixel[2] == 0)
             .count();
-        assert!(red_pixels > 0, "the software GX rasterizer must draw pixels");
+        assert!(
+            red_pixels > 0,
+            "the software GX rasterizer must draw pixels"
+        );
     }
 
     #[test]

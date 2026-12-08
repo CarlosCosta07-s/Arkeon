@@ -5,9 +5,7 @@
 
 use crate::g3d::G3dMatrix4;
 
-pub use arkeon_eidos_native::{
-    EidosClipVertex, EidosNativeError, rasterize_solid_triangle,
-};
+pub use arkeon_eidos_native::{EidosClipVertex, EidosNativeError, rasterize_solid_triangle};
 
 /// Constrói a identidade 4x4 do Eidos como uma matriz do renderer Rust.
 #[must_use]
