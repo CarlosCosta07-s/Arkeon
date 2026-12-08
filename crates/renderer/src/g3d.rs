@@ -37,6 +37,8 @@ pub enum G3dError {
     /// A projeção excedeu o intervalo das coordenadas de tela.
     /// A coordenada projetada excede o intervalo de tela suportado.
     ScreenCoordinateOverflow,
+    /// O modo de polígono GX ainda não está implementado.
+    UnsupportedPolygonMode(u8),
 }
 
 impl Display for G3dError {
