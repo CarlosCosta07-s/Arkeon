@@ -750,8 +750,7 @@ mod ffi {
         fn arkeon_eidos_audio_voice_mask(handle: *const c_void) -> u32;
         fn arkeon_eidos_audio_sequence_loops(handle: *const c_void) -> i32;
         fn arkeon_eidos_audio_set_loop(handle: *mut c_void, enabled: i32) -> i32;
-        fn arkeon_eidos_audio_set_track_gain(handle: *mut c_void, track_no: i32, gain: f64)
-            -> i32;
+        fn arkeon_eidos_audio_set_track_gain(handle: *mut c_void, track_no: i32, gain: f64) -> i32;
         fn arkeon_eidos_audio_finished(handle: *const c_void) -> i32;
         fn arkeon_eidos_audio_close(handle: *mut c_void);
     }
