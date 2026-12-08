@@ -140,8 +140,12 @@ impl Hardware2dUnifiedFrame {
         window_x: i32,
         window_y: i32,
     ) -> Option<BattleTouchPoint> {
-        self.battle_action_from_window(viewport, window_x, window_y)
-            .and_then(BattleUiAction::platinum_touch_point)
+        let action = self.battle_action_from_window(viewport, window_x, window_y)?;
+        let page = match &self.plan {
+            ScenePlan::OneScreen(recipe) => recipe.battle_layout()?.page(),
+            ScenePlan::DualScreen | ScenePlan::DualScreenFallback { .. } => return None,
+        };
+        action.platinum_touch_point_for_page(page)
     }
 
     /// Atualiza somente o stylus pendente da sessão guest para o próximo frame.
@@ -715,6 +719,31 @@ mod tests {
         );
         assert_eq!(frame.battle_touch_from_window(&viewport, 10, 10), None);
         // Alvos ainda não têm correspondência segura para todos os layouts.
+    }
+
+    #[test]
+    fn prompt_touch_uses_the_original_platinum_yes_no_regions() {
+        let guest = guest_with_text_bg();
+        let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
+        let frame = renderer
+            .render_unified(
+                &guest,
+                PresentationMode::OneScreenRemaster,
+                PlatinumScene::Battle,
+                BattleFormat::Single,
+                BattleUiPage::Prompt,
+            )
+            .expect("compor prompt de batalha");
+        let viewport = Viewport::fit(640, 360, 1280, 800, true).unwrap();
+
+        assert_eq!(
+            frame.battle_touch_from_window(&viewport, 944, 492),
+            Some(BattleTouchPoint { x: 128, y: 68 })
+        );
+        assert_eq!(
+            frame.battle_touch_from_window(&viewport, 1136, 492),
+            Some(BattleTouchPoint { x: 128, y: 140 })
+        );
     }
 
     #[test]
