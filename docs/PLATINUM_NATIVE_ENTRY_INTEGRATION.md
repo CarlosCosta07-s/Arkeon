@@ -27,6 +27,8 @@ Fontes de Platinum:
 
 A inclusão é deliberadamente de inventário/preflight. Não significa que estas unidades compilaram. A compilação só deve começar depois de fechar a ABI host das dependências e a tradução dos endereços DS.
 
+O preflight de `crates/pokeplatinum/build.rs` também extrai os corpos de `NitroMain` e `InitSystem` da revisão upstream fixada e verifica a presença e a ordem de chamadas centrais (inicialização do sistema, VRAM/input/save/áudio, task managers, IRQ/VBlank e NitroFS). Se a sequência esperada desaparecer ou mudar de ordem, o build falha. Essa auditoria detecta desvios do contrato de entrada, mas **não** compila, liga ou executa as funções; também não comprova o boot nem substitui a implementação dos serviços Nitro.
+
 ## Bloqueios para compilação e execução
 
 1. Acessos de C a endereços DS precisam chegar ao backing correto do processo host. A resolução de ponteiros de RAM comum já começou em `GuestMemoryMap`/`GuestMemorySession`; os serviços MMIO/VRAM/Palette/OAM/entrada/PXI permanecem separados e não podem ser expostos como RAM.
