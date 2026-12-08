@@ -451,10 +451,7 @@ mod tests {
 
     #[test]
     fn requires_zero_dummy_word_before_the_next_command_word() {
-        let words = [
-            command_word([0x41, 0, 0, 0]),
-            command_word([0x15, 0, 0, 0]),
-        ];
+        let words = [command_word([0x41, 0, 0, 0]), command_word([0x15, 0, 0, 0])];
         assert_eq!(
             decode_gx_command_stream(&words),
             Err(GxCommandStreamError::MissingZeroDummyWord { word_index: 0 })
