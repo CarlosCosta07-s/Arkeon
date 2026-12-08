@@ -289,6 +289,17 @@ impl DsInputDevice {
         }
     }
 
+    /// Substitui somente o ponto do stylus, preservando botões e estado da tampa.
+    ///
+    /// A amostra ADC é publicada separadamente pelo Touch Panel/ARM7 no ciclo normal.
+    pub fn set_touch_point(&mut self, point: Option<DsTouchPoint>) -> Result<(), DsInputError> {
+        if let Some(point) = point {
+            DsTouchPoint::new(point.x, point.y)?;
+        }
+        self.pending.touch = point;
+        Ok(())
+    }
+
     /// Substitui a entrada host pendente; ela só aparece no próximo frame.
     pub fn set_state(&mut self, state: DsInputState) -> Result<(), DsInputError> {
         let unsupported = state.buttons & !DS_KEY_VALID_MASK;
@@ -478,6 +489,31 @@ mod tests {
             DsTouchPoint::new(256, 0),
             Err(DsInputError::TouchOutOfBounds { x: 256, y: 0 })
         );
+    }
+
+    #[test]
+    fn updating_touch_preserves_pending_buttons_and_lid_state() {
+        let mut device = DsInputDevice::new();
+        device
+            .set_state(DsInputState {
+                buttons: DS_KEY_A | DS_KEY_B,
+                touch: None,
+                lid_closed: true,
+            })
+            .unwrap();
+
+        let touch = DsTouchPoint::new(128, 96).unwrap();
+        device.set_touch_point(Some(touch)).unwrap();
+        let pending = device.pending_state();
+        assert_eq!(pending.buttons, DS_KEY_A | DS_KEY_B);
+        assert!(pending.lid_closed);
+        assert_eq!(pending.touch, Some(touch));
+
+        device.set_touch_point(None).unwrap();
+        let released = device.pending_state();
+        assert_eq!(released.buttons, DS_KEY_A | DS_KEY_B);
+        assert!(released.lid_closed);
+        assert_eq!(released.touch, None);
     }
 
     #[test]
