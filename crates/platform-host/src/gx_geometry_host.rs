@@ -10,9 +10,7 @@ use std::mem;
 
 use arkeon_engine::guest_memory::GuestMemorySession;
 use arkeon_renderer::g3d::{G3dError, G3dFrameBuffer};
-use arkeon_renderer::gx_fifo::{
-    GxFifoAssemblerError, GxFifoCommandAssembler, GxOpcode,
-};
+use arkeon_renderer::gx_fifo::{GxFifoAssemblerError, GxFifoCommandAssembler, GxOpcode};
 use arkeon_renderer::gx_vertex::{GxVertexEngine, GxVertexError};
 
 /// Largura do framebuffer de saída da Geometry Engine do DS.
@@ -184,8 +182,7 @@ impl GxGeometryHostSession {
                     report.commands_executed += 1;
                     if is_swap {
                         let written = self.vertex_engine.rasterize_into(&mut self.back_buffer)?;
-                        report.rasterized_pixels =
-                            report.rasterized_pixels.saturating_add(written);
+                        report.rasterized_pixels = report.rasterized_pixels.saturating_add(written);
                         let _completed_triangles = self.vertex_engine.take_triangles();
                         mem::swap(&mut self.front_buffer, &mut self.back_buffer);
                         self.back_buffer.clear([0, 0, 0, 0], u32::MAX);
@@ -247,7 +244,7 @@ mod tests {
     #[test]
     fn swap_buffers_rasterizes_and_publishes_a_front_buffer() {
         let mut guest = GuestMemorySession::new(32, 16);
-        write_gxfifo(&mut guest, 0x41);
+        write_gxfifo(&mut guest, 0x50);
         write_gxfifo(&mut guest, 0);
 
         let mut host = GxGeometryHostSession::new().unwrap();
@@ -262,17 +259,19 @@ mod tests {
     #[test]
     fn unsupported_test_command_is_reported_without_stalling_pipe() {
         let mut guest = GuestMemorySession::new(32, 16);
-        let box_test_port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x40 * 4);
-        guest
-            .write_u32_le(GuestMemoryDomain::Arm9, box_test_port, 0x1234)
-            .unwrap();
+        let box_test_port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x70 * 4);
+        for parameter in [0x10, 0x20, 0x30] {
+            guest
+                .write_u32_le(GuestMemoryDomain::Arm9, box_test_port, parameter)
+                .unwrap();
+        }
 
         let mut host = GxGeometryHostSession::new().unwrap();
-        let report = host.drain_guest_fifo(&mut guest, 1).unwrap();
-        assert_eq!(report.entries_consumed, 1);
+        let report = host.drain_guest_fifo(&mut guest, 3).unwrap();
+        assert_eq!(report.entries_consumed, 3);
         assert_eq!(report.commands_executed, 0);
         assert_eq!(report.unsupported_commands, 1);
-        assert_eq!(report.last_unsupported_opcode, Some(0x50));
+        assert_eq!(report.last_unsupported_opcode, Some(0x70));
     }
 
     #[test]
@@ -284,7 +283,10 @@ mod tests {
         write_gxfifo(&mut guest, 0x11);
         write_gxfifo(&mut guest, 0);
         host.drain_guest_fifo(&mut guest, 1).unwrap();
-        assert_eq!((guest.read_u32_le(GuestMemoryDomain::Arm9, status).unwrap() >> 13) & 1, 1);
+        assert_eq!(
+            (guest.read_u32_le(GuestMemoryDomain::Arm9, status).unwrap() >> 13) & 1,
+            1
+        );
 
         write_gxfifo(&mut guest, 0x10);
         write_gxfifo(&mut guest, 3);
@@ -299,8 +301,11 @@ mod tests {
             .write_u32_le(GuestMemoryDomain::Arm9, status, 1 << 15)
             .unwrap();
         host.drain_guest_fifo(&mut guest, 0).unwrap();
-        assert_eq!(host.vertex_engine().matrices().projection_stack_pointer(), 0);
+        assert_eq!(
+            host.vertex_engine().matrices().projection_stack_pointer(),
+            0
+        );
         assert_eq!(host.vertex_engine().matrices().texture_stack_pointer(), 0);
-        assert_eq!(host.vertex_engine().matrices().stack_error(), false);
+        assert!(!host.vertex_engine().matrices().stack_error());
     }
 }
