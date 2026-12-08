@@ -94,26 +94,30 @@ pub fn mi_api_failure_count() -> u64 {
 #[unsafe(export_name = "MI_Init")]
 pub extern "C" fn mi_init() {
     let result = with_active_session_mut(|session| {
-        let irq_state = crate::os_irq_ffi::OS_DisableInterrupts();
-
-        let operation = (|| {
-            session.write(
+        let operation = session
+            .write(
                 GuestMemoryDomain::Arm9,
                 GuestAddress::new(VRAMCNT_REGISTER_BASE + 7),
                 &[MI_WRAM_ARM7_ALL],
-            )?;
-
-            let control_address = GuestAddress::new(DMA0_CONTROL_HIGH_ADDRESS);
-            let control = session.read_u16_le(GuestMemoryDomain::Arm9, control_address)?;
-            session.write_u16_le(
-                GuestMemoryDomain::Arm9,
-                control_address,
-                control & !DMA_STOP_CLEAR_MASK_HIGH,
-            )?;
-            Ok::<(), crate::guest_memory::GuestMemoryError>(())
-        })();
-
-        let _ = crate::os_irq_ffi::OS_RestoreInterrupts(irq_state);
+            )
+            .and_then(|()| {
+                // MI_SetWramBank precedes MI_StopDma in the SDK. Only the DMA
+                // stop transaction masks interrupts.
+                let irq_state = crate::os_irq_ffi::OS_DisableInterrupts();
+                let dma_operation = (|| {
+                    let control_address = GuestAddress::new(DMA0_CONTROL_HIGH_ADDRESS);
+                    let control =
+                        session.read_u16_le(GuestMemoryDomain::Arm9, control_address)?;
+                    session.write_u16_le(
+                        GuestMemoryDomain::Arm9,
+                        control_address,
+                        control & !DMA_STOP_CLEAR_MASK_HIGH,
+                    )?;
+                    Ok::<(), crate::guest_memory::GuestMemoryError>(())
+                })();
+                let _ = crate::os_irq_ffi::OS_RestoreInterrupts(irq_state);
+                dma_operation
+            });
         operation
     });
 
