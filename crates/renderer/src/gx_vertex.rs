@@ -337,9 +337,9 @@ impl GxVertexEngine {
             GxOpcode::Vertex16 => {
                 let second = command.parameters[1];
                 self.position = [
-                    i16::from(parameter as u16) as i32,
-                    i16::from((parameter >> 16) as u16) as i32,
-                    i16::from(second as u16) as i32,
+                    signed_i16(parameter),
+                    signed_i16(parameter >> 16),
+                    signed_i16(second),
                 ];
             }
             GxOpcode::Vertex10 => {
@@ -350,16 +350,16 @@ impl GxVertexEngine {
                 ];
             }
             GxOpcode::VertexXY => {
-                self.position[0] = i16::from(parameter as u16) as i32;
-                self.position[1] = i16::from((parameter >> 16) as u16) as i32;
+                self.position[0] = signed_i16(parameter);
+                self.position[1] = signed_i16(parameter >> 16);
             }
             GxOpcode::VertexXZ => {
-                self.position[0] = i16::from(parameter as u16) as i32;
-                self.position[2] = i16::from((parameter >> 16) as u16) as i32;
+                self.position[0] = signed_i16(parameter);
+                self.position[2] = signed_i16(parameter >> 16);
             }
             GxOpcode::VertexYZ => {
-                self.position[1] = i16::from(parameter as u16) as i32;
-                self.position[2] = i16::from((parameter >> 16) as u16) as i32;
+                self.position[1] = signed_i16(parameter);
+                self.position[2] = signed_i16(parameter >> 16);
             }
             GxOpcode::VertexRelative => {
                 let deltas = [
@@ -502,6 +502,10 @@ fn sign_extend(value: u32, bits: u32) -> i32 {
     ((value << shift) as i32) >> shift
 }
 
+fn signed_i16(value: u32) -> i32 {
+    i32::from(value as u16 as i16)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -535,9 +539,21 @@ mod tests {
         let mut engine = GxVertexEngine::new();
         begin(&mut engine, 0);
         engine
+            .apply(&command(GxOpcode::MatrixMode, &[1]))
+            .unwrap();
+        engine
             .apply(&command(
                 GxOpcode::Translate,
                 &[FX32_ONE as u32, 0, 0],
+            ))
+            .unwrap();
+        engine
+            .apply(&command(GxOpcode::MatrixMode, &[0]))
+            .unwrap();
+        engine
+            .apply(&command(
+                GxOpcode::Translate,
+                &[0, FX32_ONE as u32, 0],
             ))
             .unwrap();
         engine.apply(&vertex16(FX32_ONE as i16, 0, 0)).unwrap();
@@ -552,11 +568,11 @@ mod tests {
         let triangle = engine.take_triangles()[0];
         assert_eq!(
             triangle.vertices[0].clip_position,
-            [FX32_ONE, 0, 0, FX32_ONE]
+            [FX32_ONE, FX32_ONE, 0, FX32_ONE]
         );
         assert_eq!(
             triangle.vertices[1].clip_position,
-            [2 * FX32_ONE, 0, 0, FX32_ONE]
+            [2 * FX32_ONE, FX32_ONE, 0, FX32_ONE]
         );
     }
 
