@@ -253,6 +253,7 @@ impl Error for EidosNsbmdSceneError {
 pub struct EidosNsbmdNsbtxScene {
     model: EidosNsbmdModel,
     textures: Vec<(String, EidosRgbaImage)>,
+    bind_pose: Vec<G3dMatrix4>,
 }
 
 impl EidosNsbmdNsbtxScene {
@@ -336,7 +337,48 @@ impl EidosNsbmdNsbtxScene {
             textures.push((name, image));
         }
 
-        Ok(Self { model, textures })
+        const MAX_MODEL_NODES: u32 = 4096;
+        let node_count = model.node_count();
+        if node_count > MAX_MODEL_NODES {
+            return Err(EidosNsbmdSceneError::AllocationFailed);
+        }
+        let mut bind_pose = Vec::new();
+        bind_pose
+            .try_reserve_exact(node_count as usize)
+            .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
+        for index in 0..node_count {
+            let node = model.node(index).ok_or_else(|| {
+                EidosNsbmdSceneError::NodePose(EidosNativeError::ModelNodeIndexOutOfRange(index))
+            })?;
+            bind_pose.push(G3dMatrix4::from_rows([
+                [
+                    node.local.elements[0],
+                    node.local.elements[1],
+                    node.local.elements[2],
+                    node.local.elements[3],
+                ],
+                [
+                    node.local.elements[4],
+                    node.local.elements[5],
+                    node.local.elements[6],
+                    node.local.elements[7],
+                ],
+                [
+                    node.local.elements[8],
+                    node.local.elements[9],
+                    node.local.elements[10],
+                    node.local.elements[11],
+                ],
+                [
+                    node.local.elements[12],
+                    node.local.elements[13],
+                    node.local.elements[14],
+                    node.local.elements[15],
+                ],
+            ]));
+        }
+
+        Ok(Self { model, textures, bind_pose })
     }
 
     /// Número de imagens decodificadas e associadas ao modelo.
@@ -385,7 +427,8 @@ impl EidosNsbmdNsbtxScene {
     /// Aplica as trilhas NSBCA aos bones e atualiza a hierarquia local/world.
     ///
     /// Retorna a quantidade de nodes que receberam pelo menos um canal TRS.
-    /// Nodes sem uma trilha correspondente mantêm a pose atual.
+    /// Cada quadro começa na pose-base NSBMD; nodes sem trilha voltam à pose-base.
+    /// Isso evita acumular poses antigas ao alternar animações.
     ///
     /// # Errors
     ///
@@ -396,7 +439,10 @@ impl EidosNsbmdNsbtxScene {
         animation: &EidosNsbcaAnimation,
         frame: u16,
     ) -> Result<usize, EidosNsbmdSceneError> {
-        let mut applied = 0_usize;
+        let mut updates = Vec::new();
+        updates
+            .try_reserve_exact(animation.track_count())
+            .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
         for target in animation.target_indices() {
             let index = u32::from(target);
             let node = self.node(index).ok_or_else(|| {
@@ -409,11 +455,26 @@ impl EidosNsbmdNsbtxScene {
                 .sample_local_matrix(&node, frame)
                 .map_err(EidosNsbmdSceneError::Nsbca)?
             {
-                self.set_node_local(index, &local)?;
-                applied += 1;
+                updates.push((index, local));
             }
         }
-        Ok(applied)
+
+        // Stage all curve samples before mutating the model. Then restore the
+        // original NSBMD pose so tracks missing from this animation cannot
+        // retain a stale transform from the previously displayed animation.
+        for (index, local) in self.bind_pose.iter().enumerate() {
+            let index = u32::try_from(index)
+                .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
+            self.model
+                .set_node_local(index, local)
+                .map_err(EidosNsbmdSceneError::NodePose)?;
+        }
+        for (index, local) in updates.iter() {
+            self.model
+                .set_node_local(*index, local)
+                .map_err(EidosNsbmdSceneError::NodePose)?;
+        }
+        Ok(updates.len())
     }
 
     /// Renderiza o modelo e converte sua imagem final para BG0 3D de Platinum.
