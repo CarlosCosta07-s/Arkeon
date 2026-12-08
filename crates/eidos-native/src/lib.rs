@@ -307,13 +307,18 @@ impl EidosNsbtxArchive {
             .and_then(|pixels| pixels.checked_mul(4))
             .ok_or(EidosNativeError::InvalidTextureData)?;
         let mut pixels = Vec::new();
-        pixels.try_reserve_exact(byte_count)
+        pixels
+            .try_reserve_exact(byte_count)
             .map_err(|_| EidosNativeError::RasterAllocationFailed)?;
         pixels.resize(byte_count, 0);
         if ffi::texture_archive_decode(self.handle, index, &mut pixels) != 0 {
             return Err(EidosNativeError::InvalidTextureData);
         }
-        Ok(EidosRgbaImage { width: info.width, height: info.height, pixels })
+        Ok(EidosRgbaImage {
+            width: info.width,
+            height: info.height,
+            pixels,
+        })
     }
 }
 
@@ -407,12 +412,15 @@ impl Display for EidosNativeError {
             }
             Self::InvalidTextureData => {
                 formatter.write_str("os dados/paleta não formam uma textura DS válida")
-            },
+            }
             Self::InvalidTextureArchiveData => {
                 formatter.write_str("o membro não contém um arquivo NSBTX/TEX0 válido")
             }
             Self::TextureIndexOutOfRange(index) => {
-                write!(formatter, "índice de textura NSBTX fora do intervalo: {index}")
+                write!(
+                    formatter,
+                    "índice de textura NSBTX fora do intervalo: {index}"
+                )
             }
             Self::InvalidDisplayList => {
                 formatter.write_str("a lista de comandos GX é inválida ou não contém polígonos")
@@ -580,7 +588,12 @@ mod ffi {
         // SAFETY: os buffers de saída são graváveis e não são retidos pelo C.
         unsafe {
             arkeon_eidos_texture_archive_info(
-                handle.as_ptr(), index, name.as_mut_ptr(), width, height, format,
+                handle.as_ptr(),
+                index,
+                name.as_mut_ptr(),
+                width,
+                height,
+                format,
             ) == 0
         }
     }
@@ -593,7 +606,10 @@ mod ffi {
         // SAFETY: output permanece válido até o C terminar de copiar os pixels.
         unsafe {
             arkeon_eidos_texture_archive_decode(
-                handle.as_ptr(), index, output.as_mut_ptr(), output.len(),
+                handle.as_ptr(),
+                index,
+                output.as_mut_ptr(),
+                output.len(),
             )
         }
     }
