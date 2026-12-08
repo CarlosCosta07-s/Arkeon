@@ -12,6 +12,7 @@ use arkeon_engine::guest_memory::GuestMemorySession;
 use arkeon_renderer::g3d::{G3dError, G3dFrameBuffer};
 use arkeon_renderer::gx_fifo::{GxFifoAssemblerError, GxFifoCommandAssembler, GxOpcode};
 use arkeon_renderer::gx_vertex::{GxVertexEngine, GxVertexError};
+use arkeon_renderer::vram::{Vram, VramError};
 
 /// Largura do framebuffer de saída da Geometry Engine do DS.
 pub const GX_FRAMEBUFFER_WIDTH: u32 = 256;
@@ -27,6 +28,8 @@ pub enum GxGeometryHostError {
     Framebuffer(G3dError),
     /// Erro fatal ao executar ou rasterizar um comando GX.
     Vertex(GxVertexError),
+    /// O snapshot físico ou o mapa dos bancos de VRAM é inválido.
+    Vram(VramError),
 }
 
 impl Display for GxGeometryHostError {
@@ -35,11 +38,21 @@ impl Display for GxGeometryHostError {
             Self::Assembler(error) => write!(formatter, "falha ao montar comando GX: {error}"),
             Self::Framebuffer(error) => write!(formatter, "falha no framebuffer GX: {error}"),
             Self::Vertex(error) => write!(formatter, "falha ao executar geometria GX: {error}"),
+            Self::Vram(error) => write!(formatter, "falha ao sincronizar VRAM para GX: {error}"),
         }
     }
 }
 
-impl Error for GxGeometryHostError {}
+impl Error for GxGeometryHostError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Assembler(error) => Some(error),
+            Self::Framebuffer(error) => Some(error),
+            Self::Vertex(error) => Some(error),
+            Self::Vram(error) => Some(error),
+        }
+    }
+}
 
 impl From<GxFifoAssemblerError> for GxGeometryHostError {
     fn from(error: GxFifoAssemblerError) -> Self {
@@ -56,6 +69,12 @@ impl From<G3dError> for GxGeometryHostError {
 impl From<GxVertexError> for GxGeometryHostError {
     fn from(error: GxVertexError) -> Self {
         Self::Vertex(error)
+    }
+}
+
+impl From<VramError> for GxGeometryHostError {
+    fn from(error: VramError) -> Self {
+        Self::Vram(error)
     }
 }
 
@@ -89,6 +108,7 @@ pub struct GxGeometryHostSession {
     vertex_engine: GxVertexEngine,
     front_buffer: G3dFrameBuffer,
     back_buffer: G3dFrameBuffer,
+    vram: Vram,
 }
 
 impl GxGeometryHostSession {
@@ -105,6 +125,7 @@ impl GxGeometryHostSession {
             vertex_engine: GxVertexEngine::new(),
             front_buffer,
             back_buffer,
+            vram: Vram::new(),
         })
     }
 
@@ -123,6 +144,12 @@ impl GxGeometryHostSession {
         guest: &mut GuestMemorySession,
         max_entries: usize,
     ) -> Result<GxGeometryDrainReport, GxGeometryHostError> {
+        let vram_snapshot = guest.vram_memory_snapshot();
+        self.vram.sync_physical_snapshot(
+            vram_snapshot.physical_bytes(),
+            vram_snapshot.bank_controls(),
+        )?;
+
         if guest.take_geometry_matrix_stack_reset_request() {
             self.vertex_engine.acknowledge_gxstat_write();
         }
@@ -186,7 +213,9 @@ impl GxGeometryHostSession {
                 Ok(()) => {
                     report.commands_executed += 1;
                     if is_swap {
-                        let written = self.vertex_engine.rasterize_into(&mut self.back_buffer)?;
+                        let written = self
+                            .vertex_engine
+                            .rasterize_textured_into(&mut self.back_buffer, &self.vram)?;
                         report.rasterized_pixels = report.rasterized_pixels.saturating_add(written);
                         let _completed_triangles = self.vertex_engine.take_triangles();
                         mem::swap(&mut self.front_buffer, &mut self.back_buffer);
