@@ -11,9 +11,9 @@ O módulo `arkeon_renderer::gx_vertex` executa um subconjunto dos comandos de at
 | `VTX_XY` | X/Y signed 16-bit FX12 | preserva Z anterior |
 | `VTX_XZ` | X/Z signed 16-bit FX12 | preserva Y anterior |
 | `VTX_YZ` | Y/Z signed 16-bit FX12 | preserva X anterior |
-| `VTX_DIFF` | deltas signed 10-bit no formato 9/12 | converte para unidades FX12 e soma à posição anterior |
+| `VTX_DIFF` | três deltas signed de 10 bits | sign-extends diretamente para FX12 (sem shift); alcance efetivo de aproximadamente ±0,125 |
 
-Os três comandos parciais e `VTX_DIFF` reusam o último vértice. Os novos valores são validados antes de alterar a posição armazenada. Coordenadas fora do intervalo signed de 16 bits são rejeitadas.
+Os três comandos parciais e `VTX_DIFF` reusam o último vértice. Os três campos de `VTX_DIFF` são sign-extended diretamente para o registrador de posição FX12; não há shift adicional, e cada delta fica no intervalo aproximado de ±0,125. Os novos valores são validados antes de alterar a posição armazenada. Coordenadas fora do intervalo signed de 16 bits são rejeitadas.
 
 Cada comando VTX emite um vértice. Comandos `COLOR`, `NORMAL` e `TEXCOORD` atualizam os atributos correntes, que permanecem entre vértices. A cor RGB555 é expandida para RGBA8 com alpha opaco nesta etapa; a normal permanece como três valores signed de 10 bits e UV como dois valores signed 12.4. A normal ainda não passa pela matriz direcional, nem é usada em iluminação.
 
@@ -43,7 +43,7 @@ O clipping e o rasterizer atuais só recebem posição e cor. Normais e UV não 
 A suíte cobre:
 
 - coordenadas FX12 e signed extension;
-- conversão VTX10 e VTX_DIFF;
+- conversão VTX10 e VTX_DIFF, incluindo o intervalo FX12 reduzido do delta;
 - atualização parcial e persistência dos atributos;
 - modos de primitivas e alternância de winding;
 - no-op de END_VTXS;
