@@ -10,6 +10,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::eidos_native::{EidosMatrix4, EidosModelNode};
 
+const MAX_NSBCA_BYTES: usize = 64 * 1024 * 1024;
 const MAX_SECTIONS: usize = 64;
 const MAX_ANIMATIONS: usize = 1024;
 const MAX_TRACKS: usize = 256;
@@ -225,6 +226,9 @@ impl EidosNsbcaArchive {
                 "tamanho do contêiner inválido",
             ));
         }
+        if file_size > MAX_NSBCA_BYTES {
+            return Err(EidosNsbcaError::ResourceLimit);
+        }
         if section_count > MAX_SECTIONS {
             return Err(EidosNsbcaError::ResourceLimit);
         }
@@ -387,7 +391,7 @@ impl<T: Interpolate> Curve<T> {
             } => {
                 let first = *values.first().ok_or(EidosNsbcaError::InvalidCurve)?;
                 let last = *values.last().ok_or(EidosNsbcaError::InvalidCurve)?;
-                if frame <= *start_frame {
+                if values.len() == 1 || frame <= *start_frame {
                     return Ok(first);
                 }
                 if frame >= end_frame.saturating_sub(*step) {
@@ -1051,6 +1055,19 @@ mod tests {
         assert_eq!(curve.sample(3).unwrap(), 10);
         assert_eq!(curve.sample(4).unwrap(), 20);
         assert_eq!(curve.sample(5).unwrap(), 20);
+    }
+
+    #[test]
+    fn single_sample_curve_holds_its_value_for_the_full_interval() {
+        let curve = super::Curve::Samples {
+            start_frame: 3,
+            end_frame: 11,
+            step: 8,
+            values: vec![7_i32],
+        };
+        assert_eq!(curve.sample(3).unwrap(), 7);
+        assert_eq!(curve.sample(7).unwrap(), 7);
+        assert_eq!(curve.sample(10).unwrap(), 7);
     }
 
     #[test]
