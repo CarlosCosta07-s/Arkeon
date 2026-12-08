@@ -242,6 +242,7 @@ mod tests {
     use arkeon_ds_services::geometry_fifo::{
         GX_COMMAND_PORTS_ADDRESS_BASE, GX_GXFIFO_ADDRESS_BASE, GX_STATUS_ADDRESS,
     };
+    use arkeon_ds_services::{VRAMCNT_REGISTER_BASE, VRAM_LCDC_ADDRESS_BASE};
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
 
     fn write_gxfifo(guest: &mut GuestMemorySession, value: u32) {
@@ -252,6 +253,22 @@ mod tests {
                 value,
             )
             .unwrap();
+    }
+
+    fn write_gx_command(guest: &mut GuestMemorySession, opcode: u8, parameters: &[u32]) {
+        let port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + u32::from(opcode) * 4);
+        for parameter in parameters {
+            guest
+                .write_u32_le(GuestMemoryDomain::Arm9, port, *parameter)
+                .unwrap();
+        }
+    }
+
+    fn pack_vertex16(x: i16, y: i16, z: i16) -> [u32; 2] {
+        [
+            u32::from(x as u16) | (u32::from(y as u16) << 16),
+            u32::from(z as u16),
+        ]
     }
 
     #[test]
@@ -288,6 +305,65 @@ mod tests {
         assert_eq!(report.frame_boundaries, 1);
         assert_eq!(host.front_buffer().width(), GX_FRAMEBUFFER_WIDTH);
         assert_eq!(host.front_buffer().height(), GX_FRAMEBUFFER_HEIGHT);
+    }
+
+    #[test]
+    fn swap_buffers_samples_a_texture_written_through_guest_lcdc_vram() {
+        let mut guest = GuestMemorySession::new(32, 16);
+
+        // A é colocado temporariamente na janela LCDC para que o guest escreva
+        // a imagem da textura no banco físico; depois é remapeado ao slot GX.
+        guest
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(VRAMCNT_REGISTER_BASE),
+                &[0x80],
+            )
+            .unwrap();
+        let mut texture = Vec::with_capacity(8 * 8 * 2);
+        for _ in 0..8 * 8 {
+            texture.extend_from_slice(&0x801F_u16.to_le_bytes());
+        }
+        guest
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(VRAM_LCDC_ADDRESS_BASE),
+                &texture,
+            )
+            .unwrap();
+        guest
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(VRAMCNT_REGISTER_BASE),
+                &[0x83],
+            )
+            .unwrap();
+
+        // Configura textura direta 8×8, paleta não usada, cor branca e alpha
+        // máximo. O triângulo cobre o centro do framebuffer 256×192.
+        write_gx_command(&mut guest, 0x29, &[31 << 16]);
+        write_gx_command(&mut guest, 0x2A, &[7 << 26]);
+        write_gx_command(&mut guest, 0x2B, &[0]);
+        write_gx_command(&mut guest, 0x20, &[0x7FFF]);
+        write_gx_command(&mut guest, 0x22, &[0]);
+        write_gx_command(&mut guest, 0x40, &[0]);
+
+        for [xy, z] in [
+            pack_vertex16(-4096, -4096, 0),
+            pack_vertex16(4096, -4096, 0),
+            pack_vertex16(0, 4096, 0),
+        ] {
+            write_gx_command(&mut guest, 0x23, &[xy, z]);
+        }
+        write_gx_command(&mut guest, 0x50, &[0]);
+
+        let mut host = GxGeometryHostSession::new().unwrap();
+        let report = host.drain_guest_fifo(&mut guest, 13).unwrap();
+
+        assert_eq!(report.entries_consumed, 13);
+        assert_eq!(report.frame_boundaries, 1);
+        assert!(report.rasterized_pixels > 0);
+        assert_eq!(host.front_buffer().color()[96 * 256 + 128], [255, 0, 0, 255]);
     }
 
     #[test]
