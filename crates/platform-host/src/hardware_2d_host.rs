@@ -349,12 +349,7 @@ fn render_battle_overlay(
                 draw_text_centered(&mut pixels, bounds, "BAG", [248, 250, 255, 255], 2);
             }
             BattleWidgetKind::PartyModal => {
-                draw_panel(
-                    &mut pixels,
-                    bounds,
-                    [12, 24, 39, 244],
-                    [154, 185, 205, 255],
-                );
+                draw_panel(&mut pixels, bounds, [12, 24, 39, 244], [154, 185, 205, 255]);
                 draw_text_centered(&mut pixels, bounds, "POKEMON", [248, 250, 255, 255], 2);
             }
             BattleWidgetKind::ModalBackButton => {
