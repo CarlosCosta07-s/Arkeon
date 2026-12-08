@@ -1905,9 +1905,7 @@ impl GuestMemorySession {
 
     /// Vincula OS_InitThread e OS_IsThreadAvailable à sessão guest atual.
     #[must_use = "mantenha o binding vivo durante as chamadas C de thread"]
-    pub fn bind_os_thread_c_api(
-        &mut self,
-    ) -> crate::os_thread_ffi::OsThreadApiBindingGuard<'_> {
+    pub fn bind_os_thread_c_api(&mut self) -> crate::os_thread_ffi::OsThreadApiBindingGuard<'_> {
         crate::os_thread_ffi::bind_os_thread_api(self)
     }
 
