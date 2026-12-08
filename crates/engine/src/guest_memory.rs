@@ -1859,6 +1859,18 @@ impl GuestMemorySession {
         crate::ds_address_ffi::bind_ds_address_api(self, domain)
     }
 
+    /// Vincula os símbolos C OS_InitVAlarm e OS_IsVAlarmAvailable à sessão.
+    #[must_use = "mantenha o binding vivo durante as chamadas C VAlarm"]
+    pub fn bind_v_alarm_c_api(&mut self) -> crate::v_alarm_ffi::VAlarmApiBindingGuard<'_> {
+        crate::v_alarm_ffi::bind_v_alarm_api(self)
+    }
+
+    /// Executa uma operação enquanto o estado VAlarm desta sessão está vinculado.
+    pub fn with_v_alarm_c_api<R>(&mut self, operation: impl FnOnce() -> R) -> R {
+        let _binding = self.bind_v_alarm_c_api();
+        operation()
+    }
+
     /// Vincula os símbolos C OSi_* de exclusividade VRAM à sessão atual.
     #[must_use = "mantenha o binding vivo durante as chamadas OSi_*"]
     pub fn bind_vram_exclusive_c_api(
