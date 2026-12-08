@@ -33,9 +33,15 @@ GXSTAT distingue FIFO-empty (bit 26) de general-busy (bit 27): a FIFO pode estar
 
 O modo IRQ FIFO pode ser consultado por geometry_fifo_irq_asserted(), mas a sinalização de IRQ21 no IF do ARM9 ainda não está conectada. A escrita W1C do bit 15 limpa o erro de pilha no estado do serviço, zera o ponteiro de projeção exposto e cria um pedido para o adaptador resetar o estado matricial de projeção/textura.
 
-## Limites atuais
+## Estado atual e limites
 
-Este módulo é um transporte MMIO; não executa comandos GX. O consumidor host ainda precisa drenar o PIPE, agrupar entradas em comandos completos e encaminhá-las ao GxVertexEngine. O estado do executor matricial ainda não é publicado automaticamente no GXSTAT, e o pedido W1C ainda precisa ser consumido pelo host. Também estão pendentes DMA/NDMA, backpressure e temporização reais do barramento, IRQ21, Polygon/Vertex RAM, registradores de resultado dos testes BOX/POS/VEC, display lists e apresentação automática em BG0.
+O transporte MMIO não executa comandos sozinho, mas já está conectado ao consumidor host. GxGeometryHostSession retira até um orçamento configurado de entradas do PIPE, agrupa parâmetros em comandos completos e encaminha o subconjunto implementado para GxVertexEngine. Comandos ainda não suportados são contabilizados sem travar o consumidor.
+
+SWAP_BUFFERS encerra a lista de vértices, rasteriza os triângulos acumulados no framebuffer de fundo e troca os framebuffers de software. PlatinumFrameHostSession combina esse consumidor com Hardware2dHostSession e entrega o framebuffer frontal ao compositor como BG0, respeitando o estado de DISPCNT, prioridades, janelas e efeitos 2D. A variante de submissão envia o canvas composto ao presenter.
+
+PlatinumFrameCallbacks integra essa composição ao FrameDriver existente. O ciclo é step guest, VBlank/commit e render. O chamador fornece as funções de avanço e commit da lógica guest; o adaptador só drena a fila e apresenta depois que o FrameDriver confirma o VBlank.
+
+Ainda não há execução automática de ARM9/NitroMain nem uma CPU guest ligada a esse callback. A aplicação continua sendo um executável de diagnóstico. DMA/NDMA, backpressure física e temporização do barramento, IRQ21, Polygon/Vertex RAM, registradores de resultado de BOX/POS/VEC tests, display lists e comandos de material/iluminação/textura permanecem pendentes. O SWAP_BUFFERS atual troca buffers de software e não reproduz toda a dupla bufferização física do DS.
 
 Quando FIFO e PIPE ficam cheios, o serviço devolve DsGeometryFifoError::FifoFull ao adaptador em vez de suspender o processador guest. Esse comportamento é explícito e provisório; não representa a backpressure física do DS.
 

@@ -1218,3 +1218,13 @@ A estrutura fixa mantém 256 entradas na FIFO e quatro no PIPE. Retirar do PIPE 
 GuestMemorySession despacha acessos ARM9 alinhados de 32 bits para GXFIFO/portas e leitura/escrita de GXSTAT. RAM_COUNT é lido como zero enquanto Polygon/Vertex RAM não existe; escrita é rejeitada. A tentativa de escrever com FIFO/PIPE cheios devolve erro ao adaptador, ainda sem bloquear o processador guest como no hardware.
 
 **Limite:** esta etapa fecha o transporte MMIO, não a execução geométrica. Nenhum consumidor host drena automaticamente a fila para `GxVertexEngine`; os campos de pilha matricial ainda precisam ser publicados pelo adaptador; o reset W1C ainda precisa ser consumido pelas matrizes; DMA/NDMA, backpressure/timing, IRQ21, registradores de teste e display lists permanecem pendentes. Ver [GX_COMMAND_FIFO.md](GX_COMMAND_FIFO.md).
+
+### 13.16 Consumidor GX host e composição do quadro Platinum (08/12/2026)
+
+GxGeometryHostSession agora consome entradas do PIPE em orçamento limitado, preserva comandos incompletos entre chamadas, agrupa parâmetros e executa o subconjunto suportado por GxVertexEngine. Comandos não suportados são contabilizados sem interromper o fluxo. SWAP_BUFFERS finaliza a lista, rasteriza no framebuffer de fundo e troca os buffers de software.
+
+PlatinumFrameHostSession combina esse consumidor com Hardware2dHostSession. O framebuffer frontal é passado para o compositor 2D como BG0; o modo Dual/One Screen e a possibilidade de submeter o canvas ao presenter continuam a cargo do adaptador de apresentação.
+
+PlatinumFrameCallbacks integra o host ao FrameDriver existente. A ordem observada e testada é: callback externo de lógica guest, callback de commit durante VBlank e composição/renderização. O adaptador pode operar headless ou submeter o quadro à janela e mantém o resultado do último render para captura/telemetria. Os testes cobrem sucesso, SWAP_BUFFERS e falha do step sem avançar para apresentação.
+
+**Limite:** o callback de lógica guest ainda é fornecido pelo host. Não existe CPU ARM9 nem execução real de NitroMain no Arkeon; portanto, o adaptador não inicia o cartucho nem cria display lists a partir do programa original. IRQ21, DMA/NDMA, timing/backpressure, Polygon/Vertex RAM, test result registers, materiais, iluminação e texturas continuam pendentes. O SWAP_BUFFERS executa troca de framebuffers de software, não a totalidade da geometria física do DS. Ver [GX_FRAME_HOST.md](GX_FRAME_HOST.md) e [G3D_PIPELINE.md](G3D_PIPELINE.md).

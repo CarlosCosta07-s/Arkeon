@@ -41,22 +41,26 @@ projeção, clipping dos seis planos pelo caso de triângulo que cruza o limite,
 interpolação dos atributos, rejeição de polígonos totalmente fora, preservação
 de triângulos totalmente dentro, rasterização e oclusão por profundidade.
 
-## Limites atuais
+## Estado atual e trabalho pendente
 
-Os módulos `gx_fifo`, `gx_matrix` e `gx_vertex` executam uma cadeia de APIs de renderer: command words podem ser decodificadas, matrizes e um subconjunto de comandos de vértice podem ser executados e triângulos podem ser recortados/rasterizados por cor. Em paralelo, `ds-services::geometry_fifo` mantém o transporte MMIO direto/indireto e a FIFO/PIPE; `GuestMemorySession` despacha GXFIFO, portas indiretas, GXSTAT e RAM_COUNT para esse serviço. A ligação já alcança escritas reais no mapa de memória ARM9, mas o consumidor host ainda não drena a fila nem executa os comandos recebidos.
+Os módulos gx_fifo, gx_matrix e gx_vertex já cobrem a decodificação estrutural, o estado matricial, um subconjunto de comandos de vértice, as quatro topologias, clipping homogêneo e rasterização de cor/profundidade. Em paralelo, ds-services::geometry_fifo mantém o transporte MMIO direto/indireto, a Command FIFO de 256 entradas e o PIPE de quatro entradas. GuestMemorySession despacha GXFIFO, portas, GXSTAT e RAM_COUNT.
+
+GxGeometryHostSession consome a fila por orçamento, agrega parâmetros, executa os comandos suportados e trata SWAP_BUFFERS com rasterização e troca de framebuffers de software. PlatinumFrameHostSession entrega o framebuffer frontal à composição 2D como BG0. PlatinumFrameCallbacks liga essa operação ao FrameDriver na ordem step -> VBlank/commit -> render, tanto para renderização headless quanto para submissão ao presenter.
+
+O limite estrutural principal agora é a execução guest: o callback de step ainda é fornecido pelo host, pois o Arkeon não possui um processador ARM9/NitroMain executando o código do cartucho. Portanto, os comandos MMIO podem ser enfileirados e consumidos quando o chamador os produz, mas display lists reais de Platinum ainda não são geradas por uma CPU guest.
 
 Continuam pendentes:
 
-1. consumidor host que drene o PIPE, monte comandos completos e encaminhe-os a gx_matrix/gx_vertex; integrar depois display lists, DMA/NDMA, backpressure e timing de barramento;
-2. sincronizar automaticamente os ponteiros/flag do executor matricial com GXSTAT; consumir o pedido W1C de reset das pilhas; conectar IRQ21 ao dispatcher ARM9;
-3. POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE, materiais e comandos de luz;
-4. transformação de normais, iluminação, fog, edge marking e translucência;
-5. interpolação perspective-correct de UV e sampler/paletas DS;
-6. culling real, viewport GX e polygon/vertex RAM com dupla bufferização;
-7. NSBMD/NSBTX e recursos de modelos/texturas do Pokémon Platinum;
-8. produção automática do framebuffer BG0 e ligação ao ciclo de apresentação.
+1. CPU ARM9 e caminho de boot/execução de NitroMain, com leitura/escrita de memória e MMIO integradas ao ciclo real do jogo;
+2. display lists, DMA/NDMA, backpressure e temporização do barramento, além da entrega de IRQ21 ao dispatcher ARM9;
+3. sincronização automática de todos os campos de estado matricial e consumo integral do reset W1C, além dos registradores de resultado de BOX/POS/VEC tests;
+4. POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE, materiais, comandos de luz e transformação/normalização de normais;
+5. iluminação, fog, edge marking, translucência e modos de culling/viewport;
+6. interpolação perspective-correct de UV e sampler/paletas DS;
+7. Polygon/Vertex RAM com dupla bufferização fiel ao hardware;
+8. NSBMD/NSBTX e recursos de modelos/texturas do Pokémon Platinum, além do refinamento do renderer GPU.
 
-A sessão guest já recebe escritas nos registradores de comando, mas não existe ainda um consumidor que retire suas entradas e as envie ao executor; por isso, o pipeline não processa display lists reais e SWAP_BUFFERS ainda não aciona automaticamente a rasterização. Normais e UV são preservados nos vértices, porém ainda não participam da interpolação/saída.
+O pipeline é funcional como uma cadeia host de subconjunto GX, mas ainda não é uma Geometry Engine completa nem um remaster jogável. Normais e UV são preservados nos vértices, porém ainda não alimentam iluminação ou amostragem de textura. SWAP_BUFFERS troca os framebuffers de software e não representa todos os efeitos/registradores físicos do DS.
 
 ## Referência de comportamento
 
