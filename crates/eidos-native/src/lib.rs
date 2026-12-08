@@ -8,7 +8,7 @@
 //! mas seu host ainda precisa de um adaptador para substituir a janela Winit/WGPU
 //! sem importar a interface ou os fluxos de jogo específicos de Black/White.
 
-use std::ffi::{c_char, c_void};
+use std::ffi::{CString, c_char, c_void};
 use std::fmt::{self, Display, Formatter};
 use std::ptr::NonNull;
 
@@ -27,6 +27,20 @@ pub struct EidosModelShape {
     pub node: u32,
     /// Nome da textura referenciada pelo material, quando conhecido.
     pub texture_name: Option<String>,
+}
+
+
+/// Uma textura RGBA8 emprestada para uma shape de modelo NSBMD.
+///
+/// O nome deve corresponder ao identificador de textura da shape (até 16 bytes).
+/// Os pixels são lidos durante a chamada de renderização e nunca são assumidos
+/// pelo modelo.
+#[derive(Debug, Clone, Copy)]
+pub struct EidosModelTextureBinding<'a> {
+    /// Nome Nitro da textura, conforme o campo de textura da shape.
+    pub name: &'a str,
+    /// Imagem RGBA8 preparada pelo decoder nativo ou pelo renderer do Arkeon.
+    pub image: &'a EidosRgbaImage,
 }
 
 /// Modelo NSBMD carregado de um membro NARC em memória.
@@ -107,10 +121,7 @@ impl EidosNsbmdModel {
         })
     }
 
-    /// Renderiza o modelo com matrizes view/projection fx32 20.12.
-    ///
-    /// Este primeiro caminho ainda não associa imagens RGBA aos materiais;
-    /// os nomes das texturas continuam disponíveis em shape().
+    /// Renderiza o modelo usando matrizes view/projection fx32 20.12, sem bindings.
     pub fn render_rgba(
         &self,
         width: u32,
@@ -118,9 +129,73 @@ impl EidosNsbmdModel {
         view: &EidosMatrix4,
         projection: &EidosMatrix4,
     ) -> Result<EidosRgbaImage, EidosNativeError> {
+        self.render_rgba_with_textures(width, height, view, projection, &[])
+    }
+
+    /// Renderiza o modelo e associa texturas RGBA8 aos nomes usados pelas shapes.
+    ///
+    /// As imagens são emprestadas somente durante a renderização. O chamador
+    /// pode reutilizar a mesma imagem em diversas shapes e modelos.
+    pub fn render_rgba_with_textures(
+        &self,
+        width: u32,
+        height: u32,
+        view: &EidosMatrix4,
+        projection: &EidosMatrix4,
+        bindings: &[EidosModelTextureBinding<'_>],
+    ) -> Result<EidosRgbaImage, EidosNativeError> {
         if width == 0 || height == 0 || width > 4096 || height > 4096 {
             return Err(EidosNativeError::InvalidRasterDimensions);
         }
+        if bindings.len() > 4096 {
+            return Err(EidosNativeError::InvalidTextureData);
+        }
+
+        let mut c_names = Vec::new();
+        c_names
+            .try_reserve_exact(bindings.len())
+            .map_err(|_| EidosNativeError::RasterAllocationFailed)?;
+        let mut raw_bindings = Vec::new();
+        raw_bindings
+            .try_reserve_exact(bindings.len())
+            .map_err(|_| EidosNativeError::RasterAllocationFailed)?;
+
+        for binding in bindings {
+            if binding.name.is_empty() || binding.name.len() > 16 {
+                return Err(EidosNativeError::InvalidTextureData);
+            }
+            let expected_bytes = usize::try_from(binding.image.width)
+                .ok()
+                .and_then(|w| {
+                    usize::try_from(binding.image.height)
+                        .ok()
+                        .and_then(|h| w.checked_mul(h))
+                })
+                .and_then(|pixels| pixels.checked_mul(4))
+                .ok_or(EidosNativeError::InvalidTextureData)?;
+            if binding.image.width == 0
+                || binding.image.height == 0
+                || binding.image.width > 4096
+                || binding.image.height > 4096
+                || binding.image.pixels.len() != expected_bytes
+            {
+                return Err(EidosNativeError::InvalidTextureData);
+            }
+            let c_name =
+                CString::new(binding.name).map_err(|_| EidosNativeError::InvalidTextureData)?;
+            c_names.push(c_name);
+        }
+
+        for (binding, c_name) in bindings.iter().zip(c_names.iter()) {
+            raw_bindings.push(RawEidosTextureInput {
+                name: c_name.as_ptr(),
+                width: binding.image.width,
+                height: binding.image.height,
+                rgba: binding.image.pixels.as_ptr(),
+                rgba_size: binding.image.pixels.len(),
+            });
+        }
+
         let byte_count = usize::try_from(width)
             .ok()
             .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
@@ -131,12 +206,13 @@ impl EidosNsbmdModel {
             .try_reserve_exact(byte_count)
             .map_err(|_| EidosNativeError::RasterAllocationFailed)?;
         pixels.resize(byte_count, 0);
-        if ffi::model_render(
+        if ffi::model_render_with_textures(
             self.handle,
             width,
             height,
             &view.elements,
             &projection.elements,
+            &raw_bindings,
             &mut pixels,
         ) != 0
         {
@@ -255,6 +331,15 @@ impl Display for EidosNativeError {
 
 impl std::error::Error for EidosNativeError {}
 
+#[repr(C)]
+struct RawEidosTextureInput {
+    name: *const c_char,
+    width: u32,
+    height: u32,
+    rgba: *const u8,
+    rgba_size: usize,
+}
+
 #[allow(unsafe_code)]
 mod ffi {
     use std::ffi::{c_char, c_void};
@@ -318,6 +403,17 @@ mod ffi {
             height: u32,
             view_matrix: *const i32,
             projection_matrix: *const i32,
+            output: *mut u8,
+            output_capacity: usize,
+        ) -> i32;
+        fn arkeon_eidos_model_render_with_textures(
+            handle: *const c_void,
+            width: u32,
+            height: u32,
+            view_matrix: *const i32,
+            projection_matrix: *const i32,
+            textures: *const RawEidosTextureInput,
+            texture_count: u32,
             output: *mut u8,
             output_capacity: usize,
         ) -> i32;
@@ -484,6 +580,36 @@ mod ffi {
                 height,
                 view.as_ptr(),
                 projection.as_ptr(),
+                output.as_mut_ptr(),
+                output.len(),
+            )
+        }
+    }
+
+    pub(super) fn model_render_with_textures(
+        handle: NonNull<c_void>,
+        width: u32,
+        height: u32,
+        view: &[i32; 16],
+        projection: &[i32; 16],
+        textures: &[RawEidosTextureInput],
+        output: &mut [u8],
+    ) -> i32 {
+        let texture_count = match u32::try_from(textures.len()) {
+            Ok(count) => count,
+            Err(_) => return -1,
+        };
+        // SAFETY: nomes C, imagens RGBA, matrizes e saída permanecem vivos
+        // até a função retornar; o motor só toma emprestados os pixels.
+        unsafe {
+            arkeon_eidos_model_render_with_textures(
+                handle.as_ptr(),
+                width,
+                height,
+                view.as_ptr(),
+                projection.as_ptr(),
+                textures.as_ptr(),
+                texture_count,
                 output.as_mut_ptr(),
                 output.len(),
             )

@@ -379,6 +379,122 @@ int32_t arkeon_eidos_model_shape_info(
     return 0;
 }
 
+typedef struct ArkeonEidosTextureInput {
+    const char *name;
+    uint32_t width;
+    uint32_t height;
+    const uint8_t *rgba;
+    size_t rgba_size;
+} ArkeonEidosTextureInput;
+
+typedef struct ArkeonEidosTextureEntry {
+    char name[17];
+    G3dTexture texture;
+} ArkeonEidosTextureEntry;
+
+typedef struct ArkeonEidosTextureResolver {
+    const ArkeonEidosTextureEntry *entries;
+    uint32_t count;
+} ArkeonEidosTextureResolver;
+
+static const G3dTexture *arkeon_eidos_find_model_texture(void *opaque, const char *name)
+{
+    const ArkeonEidosTextureResolver *resolver =
+        (const ArkeonEidosTextureResolver *)opaque;
+    uint32_t i;
+    if (resolver == NULL || name == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < resolver->count; i++) {
+        if (strncmp(resolver->entries[i].name, name, 17u) == 0) {
+            return &resolver->entries[i].texture;
+        }
+    }
+    return NULL;
+}
+
+int32_t arkeon_eidos_model_render_with_textures(
+    const void *opaque,
+    uint32_t width,
+    uint32_t height,
+    const int32_t view_matrix[16],
+    const int32_t projection_matrix[16],
+    const ArkeonEidosTextureInput *textures,
+    uint32_t texture_count,
+    uint8_t *output,
+    size_t output_capacity)
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+    ArkeonEidosTextureEntry *entries = NULL;
+    ArkeonEidosTextureResolver resolver;
+    G3dTarget target;
+    G3dMtx view;
+    G3dMtx projection;
+    size_t required;
+    uint32_t i;
+    int32_t result = -1;
+
+    if (handle == NULL || view_matrix == NULL || projection_matrix == NULL
+        || output == NULL || width == 0u || height == 0u
+        || width > 4096u || height > 4096u || texture_count > 4096u
+        || (texture_count != 0u && textures == NULL)) {
+        return -1;
+    }
+    required = (size_t)width * (size_t)height * 4u;
+    if (output_capacity < required) {
+        return -2;
+    }
+
+    if (texture_count != 0u) {
+        entries = (ArkeonEidosTextureEntry *)calloc(texture_count, sizeof(*entries));
+        if (entries == NULL) {
+            return -3;
+        }
+    }
+    for (i = 0; i < texture_count; i++) {
+        size_t name_length;
+        size_t expected;
+        if (textures[i].name == NULL || textures[i].rgba == NULL
+            || textures[i].width == 0u || textures[i].height == 0u
+            || textures[i].width > 4096u || textures[i].height > 4096u) {
+            result = -4;
+            goto cleanup;
+        }
+        name_length = strlen(textures[i].name);
+        expected = (size_t)textures[i].width * (size_t)textures[i].height * 4u;
+        if (name_length == 0u || name_length > 16u
+            || textures[i].rgba_size != expected) {
+            result = -4;
+            goto cleanup;
+        }
+        memcpy(entries[i].name, textures[i].name, name_length);
+        entries[i].name[name_length] = '\0';
+        entries[i].texture.width = textures[i].width;
+        entries[i].texture.height = textures[i].height;
+        entries[i].texture.format = 7u;
+        entries[i].texture.rgba = (u8 *)textures[i].rgba;
+    }
+
+    memcpy(view.m, view_matrix, sizeof(view.m));
+    memcpy(projection.m, projection_matrix, sizeof(projection.m));
+    if (g3d_target_init(&target, width, height) != 0) {
+        result = -5;
+        goto cleanup;
+    }
+    resolver.entries = entries;
+    resolver.count = texture_count;
+    g3d_render_model_with_lookup(
+        &target, &handle->model, &view, &projection,
+        arkeon_eidos_find_model_texture, &resolver);
+    memcpy(output, target.rgba, required);
+    g3d_target_free(&target);
+    result = 0;
+
+cleanup:
+    free(entries);
+    return result;
+}
+
 int32_t arkeon_eidos_model_render(
     const void *opaque,
     uint32_t width,
@@ -388,28 +504,8 @@ int32_t arkeon_eidos_model_render(
     uint8_t *output,
     size_t output_capacity)
 {
-    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
-    G3dTarget target;
-    G3dMtx view;
-    G3dMtx projection;
-    size_t required;
-
-    if (handle == NULL || view_matrix == NULL || projection_matrix == NULL
-        || output == NULL || width == 0u || height == 0u
-        || width > 4096u || height > 4096u) {
-        return -1;
-    }
-    required = (size_t)width * (size_t)height * 4u;
-    if (output_capacity < required) {
-        return -2;
-    }
-    memcpy(view.m, view_matrix, sizeof(view.m));
-    memcpy(projection.m, projection_matrix, sizeof(projection.m));
-    if (g3d_target_init(&target, width, height) != 0) {
-        return -3;
-    }
-    g3d_render_model(&target, &handle->model, &view, &projection, NULL);
-    memcpy(output, target.rgba, required);
-    g3d_target_free(&target);
-    return 0;
+    return arkeon_eidos_model_render_with_textures(
+        opaque, width, height, view_matrix, projection_matrix,
+        NULL, 0u, output, output_capacity);
 }
+

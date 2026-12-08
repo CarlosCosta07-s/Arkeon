@@ -8,8 +8,9 @@ use arkeon_cartridge::{NarcArchive, NarcError};
 use crate::g3d::G3dMatrix4;
 
 pub use arkeon_eidos_native::{
-    EidosClipVertex, EidosGxFrame, EidosModelShape, EidosNativeError, EidosNsbmdModel,
-    EidosRgbaImage, decode_texture_rgba, rasterize_solid_triangle, render_gx_display_list,
+    EidosClipVertex, EidosGxFrame, EidosModelShape, EidosModelTextureBinding,
+    EidosNativeError, EidosNsbmdModel, EidosRgbaImage, decode_texture_rgba,
+    rasterize_solid_triangle, render_gx_display_list,
 };
 
 /// Constrói a identidade 4x4 do Eidos como uma matriz do renderer Rust.
