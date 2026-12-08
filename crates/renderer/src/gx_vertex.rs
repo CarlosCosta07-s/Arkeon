@@ -9,7 +9,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::mem;
 
-use crate::g3d::{FX32_ONE, G3dClipVertex, G3dError};
+use crate::g3d::{
+    FX32_ONE, G3dClipVertex, G3dError, G3dFrameBuffer, G3dMatrix4, clip_triangle_homogeneous,
+};
 use crate::gx_fifo::{GxCommand, GxCommandStreamError, GxOpcode, decode_gx_command_stream};
 use crate::gx_matrix::{GxMatrixEngine, GxMatrixError};
 
@@ -331,6 +333,67 @@ impl GxVertexEngine {
     pub fn take_triangles(&mut self) -> Vec<GxTriangle> {
         self.end_vertex_list();
         mem::take(&mut self.triangles)
+    }
+
+    /// Recorta os triângulos clip-space e os rasteriza no framebuffer informado.
+    ///
+    /// O caminho aplica clipping homogêneo nos seis planos, projeção para tela,
+    /// triangulação em leque dos polígonos recortados e o teste de profundidade
+    /// do framebuffer. Neste estágio somente posição e cor chegam ao rasterizer;
+    /// UVs e normais permanecem anexados aos vértices para etapas futuras.
+    /// O framebuffer não é limpo automaticamente.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se o clipping ou a projeção exceder os limites fx32/tela ou
+    /// se não for possível reservar memória para o polígono projetado.
+    pub fn rasterize_into(
+        &self,
+        target: &mut G3dFrameBuffer,
+    ) -> Result<usize, GxVertexError> {
+        let width = target.width();
+        let height = target.height();
+        let mut written_pixels = 0_usize;
+
+        for triangle in &self.triangles {
+            let clipped = clip_triangle_homogeneous(
+                triangle.vertices.map(GxVertex::clip_vertex),
+            )?;
+            if clipped.len() < 3 {
+                continue;
+            }
+
+            let mut projected = Vec::new();
+            projected
+                .try_reserve_exact(clipped.len())
+                .map_err(|_| GxVertexError::AllocationFailed)?;
+            let mut invalid_clip_w = false;
+
+            for vertex in clipped {
+                match G3dMatrix4::project(vertex.position, vertex.color, width, height) {
+                    Ok(screen_vertex) => projected.push(screen_vertex),
+                    Err(G3dError::InvalidClipW) => {
+                        invalid_clip_w = true;
+                        break;
+                    }
+                    Err(error) => return Err(GxVertexError::Geometry(error)),
+                }
+            }
+
+            if invalid_clip_w || projected.len() < 3 {
+                continue;
+            }
+
+            for index in 1..projected.len() - 1 {
+                written_pixels = written_pixels.saturating_add(target.draw_triangle(
+                    projected[0],
+                    projected[index],
+                    projected[index + 1],
+                ));
+            }
+        }
+
+        Ok(written_pixels)
     }
 
     fn end_vertex_list(&mut self) {
@@ -658,6 +721,67 @@ mod tests {
                 && vertex.texture_coordinates == [16, -16]
         }));
         assert_eq!(engine.current_position(), [1, 1, 1]);
+    }
+
+    #[test]
+    fn clips_projects_and_rasterizes_triangle_into_software_framebuffer() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, GxPrimitiveMode::Triangles as u32);
+        engine.apply(&command(GxOpcode::Color, &[0x001F])).unwrap();
+        engine
+            .apply(&vertex16(
+                (-FX32_ONE / 2) as i16,
+                (-FX32_ONE / 2) as i16,
+                0,
+            ))
+            .unwrap();
+        engine
+            .apply(&vertex16(
+                (FX32_ONE / 2) as i16,
+                (-FX32_ONE / 2) as i16,
+                0,
+            ))
+            .unwrap();
+        engine
+            .apply(&vertex16(0, (FX32_ONE / 2) as i16, 0))
+            .unwrap();
+
+        let mut target = G3dFrameBuffer::new(16, 16).unwrap();
+        let written = engine.rasterize_into(&mut target).unwrap();
+
+        assert!(written > 0);
+        assert!(target.color().iter().any(|pixel| *pixel == [255, 0, 0, 255]));
+    }
+
+    #[test]
+    fn triangle_outside_clip_volume_does_not_write_to_framebuffer() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, GxPrimitiveMode::Triangles as u32);
+        engine
+            .apply(&vertex16(
+                (2 * FX32_ONE) as i16,
+                0,
+                0,
+            ))
+            .unwrap();
+        engine
+            .apply(&vertex16(
+                (3 * FX32_ONE) as i16,
+                FX32_ONE as i16,
+                0,
+            ))
+            .unwrap();
+        engine
+            .apply(&vertex16(
+                (4 * FX32_ONE) as i16,
+                -(FX32_ONE as i16),
+                0,
+            ))
+            .unwrap();
+
+        let mut target = G3dFrameBuffer::new(16, 16).unwrap();
+        assert_eq!(engine.rasterize_into(&mut target).unwrap(), 0);
+        assert!(target.color().iter().all(|pixel| *pixel == [0, 0, 0, 0]));
     }
 
     #[test]
