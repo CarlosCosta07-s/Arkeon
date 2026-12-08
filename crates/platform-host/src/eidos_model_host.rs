@@ -422,7 +422,9 @@ fn read_narc_member_from_vfs(
 
 #[cfg(test)]
 mod tests {
-    use super::{EidosModelVfsError, read_narc_member_from_vfs};
+    use super::{
+        EidosModelVfsError, load_eidos_nsbca_archive_from_vfs, read_narc_member_from_vfs,
+    };
     use arkeon_engine::data_vfs::DataVfs;
     use std::fs;
     use std::path::PathBuf;
@@ -487,6 +489,74 @@ mod tests {
         bytes.extend_from_slice(&gmif_size.to_le_bytes());
         bytes.extend_from_slice(member);
         bytes
+    }
+
+    fn one_animation_nsbca() -> Vec<u8> {
+        let section_start = 20_usize;
+        let animation_offset = 48_usize;
+        let section_size = 68_usize;
+        let file_size = section_start + section_size;
+        let mut bytes = vec![0_u8; file_size];
+
+        bytes[0..4].copy_from_slice(b"BCA0");
+        bytes[4..6].copy_from_slice(&0xFEFF_u16.to_le_bytes());
+        bytes[6..8].copy_from_slice(&0x0100_u16.to_le_bytes());
+        bytes[8..12].copy_from_slice(
+            &u32::try_from(file_size).expect("NSBCA size fits u32").to_le_bytes(),
+        );
+        bytes[12..14].copy_from_slice(&16_u16.to_le_bytes());
+        bytes[14..16].copy_from_slice(&1_u16.to_le_bytes());
+        bytes[16..20].copy_from_slice(
+            &u32::try_from(section_start).expect("section offset fits u32").to_le_bytes(),
+        );
+
+        let jnt = section_start;
+        bytes[jnt..jnt + 4].copy_from_slice(b"JNT0");
+        bytes[jnt + 4..jnt + 8].copy_from_slice(
+            &u32::try_from(section_size).expect("section size fits u32").to_le_bytes(),
+        );
+
+        let name_list = jnt + 8;
+        bytes[name_list + 1] = 1;
+        bytes[name_list + 2..name_list + 4].copy_from_slice(&40_u16.to_le_bytes());
+        bytes[name_list + 16..name_list + 18].copy_from_slice(&4_u16.to_le_bytes());
+        bytes[name_list + 18..name_list + 20].copy_from_slice(&4_u16.to_le_bytes());
+        bytes[name_list + 20..name_list + 24].copy_from_slice(
+            &u32::try_from(animation_offset)
+                .expect("animation offset fits u32")
+                .to_le_bytes(),
+        );
+        bytes[name_list + 24..name_list + 28].copy_from_slice(b"Idle");
+
+        let animation = jnt + animation_offset;
+        bytes[animation..animation + 4].copy_from_slice(b"J\0AC");
+        bytes[animation + 4..animation + 6].copy_from_slice(&2_u16.to_le_bytes());
+        bytes[animation + 6..animation + 8].copy_from_slice(&0_u16.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn loads_nsbca_from_narc_member_override() {
+        let base = TestRoot::new();
+        let mods = TestRoot::new();
+        base.write(
+            "field/animation.narc",
+            &one_member_narc(b"not-an-animation"),
+        );
+        mods.write(
+            "field/animation.narc/0.bin",
+            &one_animation_nsbca(),
+        );
+        let mut vfs = DataVfs::new(Some(base.path())).expect("montar VFS base");
+        vfs.add_mod_root(mods.path()).expect("montar mod");
+
+        let archive =
+            load_eidos_nsbca_archive_from_vfs(&vfs, "field/animation.narc", 0)
+                .expect("carregar NSBCA do override");
+        assert_eq!(archive.animation_count(), 1);
+        let animation = archive.animation_named("Idle").expect("animação Idle");
+        assert_eq!(animation.frame_count, 2);
+        assert_eq!(animation.track_count(), 0);
     }
 
     #[test]
