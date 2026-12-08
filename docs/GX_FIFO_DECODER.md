@@ -4,7 +4,7 @@ O \`arkeon_renderer::gx_fifo\` implementa a primeira camada de ingestão dos com
 
 ## Formato de entrada
 
-Cada command word contém até quatro bytes de opcode, do byte menos significativo para o mais significativo. Depois da command word vêm todas as palavras de parâmetro dos comandos presentes nela, na ordem dos slots. Só então começa a próxima command word. Um byte zero encerra os slots usados da command word; não pode existir um opcode não nulo depois desse preenchimento.
+Cada command word contém até quatro bytes de opcode, do byte menos significativo para o mais significativo. Depois da command word vêm todas as palavras de parâmetro dos comandos presentes nela, na ordem dos slots. Só então começa a próxima command word. Um byte zero encerra os slots usados da command word; não pode existir um opcode não nulo depois desse preenchimento. No FIFO direto, quando o último opcode da command word não consome parâmetros, o hardware exige uma palavra de dados dummy igual a zero antes da próxima command word. O decoder reconhece e consome essa palavra, e rejeita a sequência quando ela falta.
 
 \`decode_gx_command_stream\` recebe essa sequência já limitada aos dados do FIFO. Não recebe o cabeçalho opcional de tamanho de uma display list. A camada que lê uma display list deverá validar esse cabeçalho e entregar somente a faixa de palavras declarada.
 
@@ -37,7 +37,7 @@ A cobertura sintética verifica:
 - quatro comandos compactados em uma única command word, incluindo \`BEGIN_VTXS\` + três \`VTX_16\`;
 - parâmetros de matrizes de tamanhos distintos antes da leitura da command word seguinte;
 - todos os comprimentos registrados na tabela de comandos;
-- rejeição de slots vazios internos e parâmetros truncados;
+- rejeição de slots vazios internos, parâmetros truncados e ausência da palavra dummy zero;
 - tratamento de opcode desconhecido como NOP sem perder o byte original;
 - command words totalmente vazias.
 
