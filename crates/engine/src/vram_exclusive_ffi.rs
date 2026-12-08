@@ -118,6 +118,7 @@ mod tests {
 
     #[test]
     fn exported_osi_functions_use_the_session_backing() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(64, 32);
         let failures_before = vram_exclusive_api_failure_count();
         {
@@ -131,7 +132,9 @@ mod tests {
             osi_unlock_vram(0x0001, 7);
             assert_eq!(osi_try_lock_vram(0x0001, 8), 1);
         }
-        assert_eq!(session.vram_exclusive_locks().occupied_mask(), 0x0006);
+        assert_eq!(session.vram_exclusive_locks().occupied_mask(), 0x0003);
+        assert_eq!(session.vram_exclusive_locks().owner(0), Some(8));
+        assert_eq!(session.vram_exclusive_locks().owner(1), Some(7));
         assert_eq!(vram_exclusive_api_failure_count(), failures_before);
     }
 
