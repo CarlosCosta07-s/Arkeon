@@ -1141,6 +1141,56 @@ mod tests {
     }
 
     #[test]
+    fn native_nsbtx_archive_accepts_a_valid_empty_texture_dictionary() {
+        fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
+            bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+        }
+        fn put_u32(bytes: &mut [u8], offset: usize, value: u32) {
+            bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+
+        // Synthetic BTX0 -> TEX0 with valid, empty texture/palette dictionaries.
+        // No game data or extracted asset is used by this fixture.
+        let block_size = 0x50_u32;
+        let mut bytes = vec![0_u8; 0x14 + block_size as usize];
+        bytes[0..4].copy_from_slice(b"BTX0");
+        put_u32(&mut bytes, 8, bytes.len() as u32);
+        put_u16(&mut bytes, 12, 0x10);
+        put_u16(&mut bytes, 14, 1);
+        put_u32(&mut bytes, 16, 0x14);
+
+        let tex0 = &mut bytes[0x14..];
+        tex0[0..4].copy_from_slice(b"TEX0");
+        put_u32(tex0, 4, block_size);
+        put_u32(tex0, 0x14, 0x4c);
+        put_u32(tex0, 0x24, 0x4c);
+        for offset in [0x3c, 0x44] {
+            tex0[offset] = 0;
+            tex0[offset + 1] = 0;
+            put_u16(tex0, offset + 2, 8);
+            put_u16(tex0, offset + 4, 8);
+            put_u16(tex0, offset + 6, 12);
+        }
+
+        let archive = super::EidosNsbtxArchive::from_narc_member(&bytes)
+            .expect("Eidos parses a valid synthetic NSBTX member");
+        assert_eq!(archive.texture_count(), 0);
+        assert!(archive.texture_info(0).is_none());
+        assert!(matches!(
+            archive.decode_texture(0),
+            Err(EidosNativeError::TextureIndexOutOfRange(0))
+        ));
+    }
+
+    #[test]
+    fn native_nsbtx_archive_rejects_invalid_member_bytes() {
+        assert!(matches!(
+            super::EidosNsbtxArchive::from_narc_member(b"not an NSBTX"),
+            Err(EidosNativeError::InvalidTextureArchiveData)
+        ));
+    }
+
+    #[test]
     fn native_gx_interpreter_rasterizes_a_display_list() {
         fn push_word(output: &mut Vec<u8>, word: u32) {
             output.extend_from_slice(&word.to_le_bytes());
