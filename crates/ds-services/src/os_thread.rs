@@ -1345,6 +1345,11 @@ impl OsThreadHostRuntime {
         self.lock_scheduler().thread(id)
     }
 
+    /// Retorna a quantidade de identidades registradas, incluindo as terminadas.
+    pub fn thread_count(&self) -> usize {
+        self.lock_scheduler().thread_count()
+    }
+
     /// Retorna quantas threads aguardam na fila indicada.
     pub fn wait_queue_waiter_count(
         &self,
