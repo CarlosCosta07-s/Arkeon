@@ -126,18 +126,12 @@ impl BattleUiAction {
     #[must_use]
     pub const fn platinum_touch_point(self) -> Option<BattleTouchPoint> {
         match self {
-            Self::ChooseCommand(BattleCommand::Fight) => {
-                Some(BattleTouchPoint { x: 128, y: 84 })
-            }
-            Self::ChooseCommand(BattleCommand::Bag) => {
-                Some(BattleTouchPoint { x: 40, y: 168 })
-            }
+            Self::ChooseCommand(BattleCommand::Fight) => Some(BattleTouchPoint { x: 128, y: 84 }),
+            Self::ChooseCommand(BattleCommand::Bag) => Some(BattleTouchPoint { x: 40, y: 168 }),
             Self::ChooseCommand(BattleCommand::Pokemon) => {
                 Some(BattleTouchPoint { x: 216, y: 168 })
             }
-            Self::ChooseCommand(BattleCommand::Run) => {
-                Some(BattleTouchPoint { x: 128, y: 172 })
-            }
+            Self::ChooseCommand(BattleCommand::Run) => Some(BattleTouchPoint { x: 128, y: 172 }),
             Self::ChooseMove(0) => Some(BattleTouchPoint { x: 64, y: 52 }),
             Self::ChooseMove(1) => Some(BattleTouchPoint { x: 192, y: 52 }),
             Self::ChooseMove(2) => Some(BattleTouchPoint { x: 64, y: 116 }),
