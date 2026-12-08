@@ -7,6 +7,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+use arkeon_ds_services::{OsThreadKind, OsThreadPriority, OsThreadState};
 use arkeon_ds_services::os_arena_ffi::{
     Arkeon_HostArenaIsConfigured, Arkeon_HostArenaIsInitialized, OS_InitArena, OS_InitArenaEx,
 };
@@ -365,6 +366,114 @@ pub fn initialize_platinum_vram_exclusive(
     })
 }
 
+/// Falhas do prefixo host OS_InitThread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatinumOsThreadInitError {
+    /// A ABI OS_InitThread falhou sem sessão válida ou ao criar o runtime.
+    ApiFailure,
+    /// OS_IsThreadAvailable permaneceu falso após a inicialização.
+    NotAvailable,
+    /// O scheduler não publicou as identidades launcher e idle.
+    MissingSystemThreads,
+    /// Launcher/idle não respeitaram estados ou prioridades do Nitro.
+    InvalidSystemThreadState,
+}
+
+impl Display for PlatinumOsThreadInitError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ApiFailure => formatter.write_str("OS_InitThread falhou na sessão host"),
+            Self::NotAvailable => {
+                formatter.write_str("OS_IsThreadAvailable retornou FALSE após OS_InitThread")
+            }
+            Self::MissingSystemThreads => {
+                formatter.write_str("scheduler host não publicou launcher e idle")
+            }
+            Self::InvalidSystemThreadState => {
+                formatter.write_str("launcher/idle não respeitam prioridade ou estado Nitro")
+            }
+        }
+    }
+}
+
+impl Error for PlatinumOsThreadInitError {}
+
+/// Readback das identidades de sistema criadas pelo prefixo OS_InitThread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumOsThreadInitReport {
+    /// ID monotônico atribuído à thread launcher host.
+    pub launcher_id: u64,
+    /// ID monotônico atribuído à thread idle host.
+    pub idle_id: u64,
+    /// Prioridade Nitro da launcher (16).
+    pub launcher_priority: u8,
+    /// Prioridade Nitro da idle (32).
+    pub idle_priority: u8,
+    /// Confirma que a launcher começou como corrente.
+    pub launcher_running: bool,
+    /// Confirma que a idle começou pronta para receber o token.
+    pub idle_ready: bool,
+    /// Número de identidades criadas neste primeiro estágio.
+    pub thread_count: usize,
+}
+
+/// Inicializa o modelo de threads host e valida launcher/idle pela ABI C Nitro.
+///
+/// O scheduler fica guardado na GuestMemorySession. A thread host idle não é
+/// iniciada aqui: ela precisa ser conectada depois ao produtor real de frame,
+/// VBlank e dispatch IRQ por meio do idle halt pump.
+pub fn initialize_platinum_os_thread_host(
+    session: &mut GuestMemorySession,
+) -> Result<PlatinumOsThreadInitReport, PlatinumOsThreadInitError> {
+    let failures_before = crate::os_thread_ffi::os_thread_api_failure_count();
+    session.with_os_thread_c_api(|| crate::os_thread_ffi::os_init_thread());
+
+    if crate::os_thread_ffi::os_thread_api_failure_count() != failures_before {
+        return Err(PlatinumOsThreadInitError::ApiFailure);
+    }
+
+    let available =
+        session.with_os_thread_c_api(|| crate::os_thread_ffi::os_is_thread_available());
+    if available != 1 {
+        return Err(PlatinumOsThreadInitError::NotAvailable);
+    }
+
+    let runtime = session
+        .os_thread_host_runtime()
+        .ok_or(PlatinumOsThreadInitError::NotAvailable)?;
+    let (launcher, idle) = runtime
+        .system_threads()
+        .ok_or(PlatinumOsThreadInitError::MissingSystemThreads)?;
+    let launcher_state = runtime
+        .thread(launcher)
+        .ok_or(PlatinumOsThreadInitError::MissingSystemThreads)?;
+    let idle_state = runtime
+        .thread(idle)
+        .ok_or(PlatinumOsThreadInitError::MissingSystemThreads)?;
+
+    let launcher_valid = launcher_state.kind == OsThreadKind::Launcher
+        && launcher_state.priority == OsThreadPriority::LAUNCHER
+        && launcher_state.state == OsThreadState::Running;
+    let idle_valid = idle_state.kind == OsThreadKind::Idle
+        && idle_state.priority == OsThreadPriority::IDLE
+        && idle_state.state == OsThreadState::Ready;
+    let thread_count = runtime.thread_count();
+
+    if !launcher_valid || !idle_valid || thread_count != 2 {
+        return Err(PlatinumOsThreadInitError::InvalidSystemThreadState);
+    }
+
+    Ok(PlatinumOsThreadInitReport {
+        launcher_id: launcher.get(),
+        idle_id: idle.get(),
+        launcher_priority: launcher_state.priority.get(),
+        idle_priority: idle_state.priority.get(),
+        launcher_running: true,
+        idle_ready: true,
+        thread_count,
+    })
+}
+
 /// Falhas ao executar as etapas Nitro posteriores a OS_InitException.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatinumPostExceptionInitError {
@@ -374,6 +483,8 @@ pub enum PlatinumPostExceptionInitError {
     VAlarm(PlatinumVAlarmError),
     /// Falha na inicialização dos locks VRAM.
     VramExclusive(PlatinumVramExclusiveError),
+    /// Falha ao inicializar launcher/idle do scheduler host.
+    OsThread(PlatinumOsThreadInitError),
 }
 
 impl Display for PlatinumPostExceptionInitError {
@@ -382,6 +493,7 @@ impl Display for PlatinumPostExceptionInitError {
             Self::MiInit(error) => Display::fmt(error, formatter),
             Self::VAlarm(error) => Display::fmt(error, formatter),
             Self::VramExclusive(error) => Display::fmt(error, formatter),
+            Self::OsThread(error) => Display::fmt(error, formatter),
         }
     }
 }
@@ -392,6 +504,7 @@ impl Error for PlatinumPostExceptionInitError {
             Self::MiInit(error) => Some(error),
             Self::VAlarm(error) => Some(error),
             Self::VramExclusive(error) => Some(error),
+            Self::OsThread(error) => Some(error),
         }
     }
 }
@@ -405,17 +518,20 @@ pub struct PlatinumPostExceptionInitReport {
     pub v_alarm: PlatinumVAlarmReport,
     /// Bitmap de ownership VRAM após OSi_InitVramExclusive.
     pub vram_exclusive: PlatinumVramExclusiveReport,
+    /// Launcher/idle do scheduler host após OS_InitThread.
+    pub os_thread: PlatinumOsThreadInitReport,
 }
 
 /// Executa a sequência de inicialização Nitro imediatamente posterior a OS_InitException.
 ///
 /// O chamador deve ter concluído previamente as etapas OS_InitArena/PXI/locks,
 /// IRQ table, checker IRQ e OS_InitException. A função mantém a ordem original
-/// do SDK: MI_Init, depois OS_InitVAlarm, depois OSi_InitVramExclusive.
+/// do SDK: MI_Init → OS_InitVAlarm → OSi_InitVramExclusive → OS_InitThread.
 ///
-/// Isto fecha somente esse trecho de OS_Init. O handler de exceção ARM, o
-/// agendador de callbacks VAlarm por scanline, OS_InitThread e as etapas de
-/// cartão/PM ainda são dependências distintas.
+/// O prefixo de threads inicializa somente as identidades launcher/idle do
+/// scheduler host. O handler de exceção ARM, VAlarm por scanline, ABI/layout
+/// C de OSThread, criação de threads de usuário, idle pump real e cartão/PM
+/// continuam dependências distintas.
 pub fn initialize_platinum_post_exception_services(
     session: &mut GuestMemorySession,
 ) -> Result<PlatinumPostExceptionInitReport, PlatinumPostExceptionInitError> {
@@ -425,11 +541,14 @@ pub fn initialize_platinum_post_exception_services(
         initialize_platinum_v_alarm(session).map_err(PlatinumPostExceptionInitError::VAlarm)?;
     let vram_exclusive = initialize_platinum_vram_exclusive(session)
         .map_err(PlatinumPostExceptionInitError::VramExclusive)?;
+    let os_thread = initialize_platinum_os_thread_host(session)
+        .map_err(PlatinumPostExceptionInitError::OsThread)?;
 
     Ok(PlatinumPostExceptionInitReport {
         mi_init,
         v_alarm,
         vram_exclusive,
+        os_thread,
     })
 }
 
@@ -575,7 +694,29 @@ mod tests {
         assert_eq!(report.v_alarm.frame_count, 0);
         assert_eq!(report.vram_exclusive.occupied_mask, 0);
         assert_eq!(report.vram_exclusive.bank_count, 9);
+        assert!(report.os_thread.launcher_running);
+        assert!(report.os_thread.idle_ready);
+        assert_eq!(report.os_thread.thread_count, 2);
+        assert_eq!(report.os_thread.launcher_priority, 16);
+        assert_eq!(report.os_thread.idle_priority, 32);
         crate::os_irq_ffi::OS_SetIrqMask(previous_mask);
+    }
+
+    #[test]
+    fn os_thread_stage_initializes_launcher_and_idle_once() {
+        let mut session = GuestMemorySession::new(64, 32);
+        let report = super::initialize_platinum_os_thread_host(&mut session)
+            .expect("executar prefixo OS_InitThread");
+
+        assert!(report.launcher_running);
+        assert!(report.idle_ready);
+        assert_eq!(report.thread_count, 2);
+        assert_eq!(report.launcher_priority, 16);
+        assert_eq!(report.idle_priority, 32);
+        assert_eq!(
+            super::initialize_platinum_os_thread_host(&mut session),
+            Ok(report)
+        );
     }
 
     #[test]
