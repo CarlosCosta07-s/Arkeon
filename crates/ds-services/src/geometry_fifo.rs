@@ -321,16 +321,12 @@ impl DsGeometryFifo {
         }
 
         let mut completed_parameters = [0_u32; 32];
-        completed_parameters[..collected].copy_from_slice(
-            &self.indirect_commands[index].parameters[..collected],
-        );
+        completed_parameters[..collected]
+            .copy_from_slice(&self.indirect_commands[index].parameters[..collected]);
         completed_parameters[collected] = value;
 
         for parameter in completed_parameters[..expected].iter().copied() {
-            self.enqueue_entry(DsGeometryFifoEntry {
-                opcode,
-                parameter,
-            })?;
+            self.enqueue_entry(DsGeometryFifoEntry { opcode, parameter })?;
         }
         self.indirect_commands[index] = PendingIndirectCommand::EMPTY;
         Ok(())
@@ -597,9 +593,7 @@ mod tests {
         assert_eq!(fifo.pipe_entry_count(), 4);
         assert_eq!(fifo.fifo_entry_count(), 12);
 
-        let entries: Vec<_> = (0..16)
-            .map(|_| fifo.take_pipe_entry().unwrap())
-            .collect();
+        let entries: Vec<_> = (0..16).map(|_| fifo.take_pipe_entry().unwrap()).collect();
         for (parameter, entry) in entries.iter().enumerate() {
             assert_eq!(entry.opcode, 0x16);
             assert_eq!(entry.parameter, parameter as u32);
