@@ -462,6 +462,11 @@ fn parse_joint_section(
         .checked_add(8)
         .ok_or(EidosNsbcaError::ResourceLimit)?;
     checked_range(bytes, info_start, 16, section_end)?;
+    if read_u8(bytes, info_start, section_end)? != 0 {
+        return Err(EidosNsbcaError::InvalidStructure(
+            "byte reservado do JNT0 NameList não é zero",
+        ));
+    }
     let count = usize::from(read_u8(bytes, info_start + 1, section_end)?);
     if count > MAX_ANIMATIONS {
         return Err(EidosNsbcaError::ResourceLimit);
@@ -476,12 +481,9 @@ fn parse_joint_section(
         .ok_or(EidosNsbcaError::ResourceLimit)?;
     checked_range(bytes, info_start, info_length, section_end)?;
     let element_size_offset = info_start + 12 + unknown_bytes;
-    let data_section_size_offset = element_size_offset + 2;
-    if read_u16(bytes, element_size_offset, section_end)? != 4
-        || read_u16(bytes, data_section_size_offset, section_end)? != 4
-    {
+    if read_u16(bytes, element_size_offset, section_end)? != 4 {
         return Err(EidosNsbcaError::InvalidStructure(
-            "JNT0 NameList com elemento inesperado",
+            "JNT0 NameList não contém offsets u32",
         ));
     }
     let entries_start = info_start + 16 + unknown_bytes;
@@ -979,6 +981,7 @@ mod tests {
 
         let name_list = jnt + 8;
         bytes[name_list + 1] = 1;
+        bytes[name_list + 2..name_list + 4].copy_from_slice(&40_u16.to_le_bytes());
         bytes[name_list + 16..name_list + 18].copy_from_slice(&4_u16.to_le_bytes());
         bytes[name_list + 18..name_list + 20].copy_from_slice(&4_u16.to_le_bytes());
         bytes[name_list + 20..name_list + 24].copy_from_slice(&animation_offset.to_le_bytes());
@@ -1012,6 +1015,40 @@ mod tests {
             animation.sample_track(0, 1).unwrap().unwrap().translation,
             [Some(4096), Some(2048), Some(-1024)]
         );
+    }
+
+    #[test]
+    fn decodes_compact_pivot_rotation_matrices_like_nitro() {
+        assert_eq!(
+            super::pivot_matrix(0, 4096, 8192).unwrap(),
+            [4096, 0, 0, 0, 4096, 8192, 0, 8192, 4096]
+        );
+        assert_eq!(
+            super::pivot_matrix(0x21, 4096, 8192).unwrap(),
+            [0, 4096, -8192, 4096, 0, 0, 0, 8192, 4096]
+        );
+    }
+
+    #[test]
+    fn decodes_compact_basis_rotation_matrix() {
+        assert_eq!(
+            super::basis_matrix([0x8000, 0, 0, 0, 0x8000]).unwrap(),
+            [4096, 0, 0, 0, 4096, 0, 0, 0, 4096]
+        );
+    }
+
+    #[test]
+    fn samples_compressed_curves_at_their_frame_rate() {
+        let curve = super::Curve::Samples {
+            start_frame: 2,
+            end_frame: 6,
+            step: 2,
+            values: vec![0_i32, 20],
+        };
+        assert_eq!(curve.sample(2).unwrap(), 0);
+        assert_eq!(curve.sample(3).unwrap(), 10);
+        assert_eq!(curve.sample(4).unwrap(), 20);
+        assert_eq!(curve.sample(5).unwrap(), 20);
     }
 
     #[test]
