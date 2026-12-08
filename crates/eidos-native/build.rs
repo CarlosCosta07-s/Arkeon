@@ -1,3 +1,9 @@
+//! Build script that compiles the audited, portable Eidos C engine sources.
+//!
+//! Game-specific host shims and platform UI are intentionally excluded; the
+//! selected software renderers, audio engine and frame timing are linked into
+//! the Arkeon native bridge.
+
 use std::env;
 use std::path::PathBuf;
 
