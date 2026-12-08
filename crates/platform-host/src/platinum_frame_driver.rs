@@ -208,7 +208,7 @@ mod tests {
                 BattleUiPage::Action,
                 1,
             ),
-            move |guest, frame| {
+            move |guest: &mut GuestMemorySession, frame: u64| -> Result<(), TestStepError> {
                 if frame != 1 {
                     return Err(TestStepError::UnexpectedFrame);
                 }
@@ -220,7 +220,7 @@ mod tests {
                     .unwrap();
                 Ok(())
             },
-            |_, frame| committed.set(frame == 1),
+            move |_: &mut GuestMemorySession, frame: u64| committed.set(frame == 1),
         );
 
         let outcome = execute_platinum_frame(&runtime, IrqMask::new(1), &mut callbacks)
@@ -243,18 +243,21 @@ mod tests {
         let presentation = crate::Hardware2dHostSession::new(PresentationLayout::default());
         let mut host = PlatinumFrameHostSession::new(presentation).unwrap();
 
+        let settings = ApplicationSettings::default();
         let mut callbacks = PlatinumFrameCallbacks::new(
             &mut guest,
             &mut host,
-            &ApplicationSettings::default(),
+            &settings,
             PlatinumFrameHostRequest::new(
                 PlatinumScene::Field,
                 BattleFormat::Single,
                 BattleUiPage::Action,
                 1,
             ),
-            |_, _| Err(TestStepError::UnexpectedFrame),
-            |_, _| {},
+            |_: &mut GuestMemorySession, _: u64| -> Result<(), TestStepError> {
+                Err(TestStepError::UnexpectedFrame)
+            },
+            |_: &mut GuestMemorySession, _: u64| {},
         );
 
         assert!(matches!(

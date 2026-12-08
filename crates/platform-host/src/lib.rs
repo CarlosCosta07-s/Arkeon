@@ -14,7 +14,9 @@ pub use gx_geometry_host::{GxGeometryDrainReport, GxGeometryHostError, GxGeometr
 pub use hardware_2d_host::{
     Hardware2dHostError, Hardware2dHostSession, Hardware2dUnifiedFrame, UnifiedSceneRequest,
 };
-pub use platinum_frame_driver::{PlatinumFrameCallbackError, PlatinumFrameCallbacks};
+pub use platinum_frame_driver::{
+    PlatinumFrameCallbackError, PlatinumFrameCallbacks, execute_platinum_frame,
+};
 pub use platinum_frame_host::{
     PlatinumFrameHostError, PlatinumFrameHostOutput, PlatinumFrameHostRequest,
     PlatinumFrameHostSession,
