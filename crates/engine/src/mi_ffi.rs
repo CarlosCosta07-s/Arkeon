@@ -81,6 +81,17 @@ pub fn mi_api_failure_count() -> u64 {
     API_FAILURES.load(Ordering::Acquire)
 }
 
+fn write_wram_bank(
+    session: &mut GuestMemorySession,
+    mode: u8,
+) -> Result<(), crate::guest_memory::GuestMemoryError> {
+    session.write(
+        GuestMemoryDomain::Arm9,
+        GuestAddress::new(VRAMCNT_REGISTER_BASE + 7),
+        &[mode],
+    )
+}
+
 /// Atualiza o registrador WRAMCNT pelo símbolo C NitroSDK MI_SetWramBank.
 ///
 /// O enum Nitro aceita somente os quatro modos 0–3. Valores inválidos ou
@@ -92,13 +103,7 @@ pub extern "C" fn mi_set_wram_bank(mode: i32) {
         if !(0..=3).contains(&mode) {
             return false;
         }
-        session
-            .write(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(VRAMCNT_REGISTER_BASE + 7),
-                &[mode as u8],
-            )
-            .is_ok()
+        write_wram_bank(session, mode as u8).is_ok()
     });
 
     if !matches!(result, Some(true)) {
@@ -141,13 +146,7 @@ pub extern "C" fn mi_get_wram_bank() -> i32 {
 #[unsafe(export_name = "MI_Init")]
 pub extern "C" fn mi_init() {
     let result = with_active_session_mut(|session| {
-        session
-            .write(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(VRAMCNT_REGISTER_BASE + 7),
-                &[MI_WRAM_ARM7_ALL],
-            )
-            .and_then(|()| {
+        write_wram_bank(session, MI_WRAM_ARM7_ALL).and_then(|()| {
                 // MI_SetWramBank precedes MI_StopDma in the SDK. Only the DMA
                 // stop transaction masks interrupts.
                 let irq_state = crate::os_irq_ffi::OS_DisableInterrupts();
@@ -245,6 +244,7 @@ mod tests {
 
     #[test]
     fn mi_set_and_get_wram_bank_expose_all_nitro_modes() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(64, 32);
         let failures_before = mi_api_failure_count();
         {
