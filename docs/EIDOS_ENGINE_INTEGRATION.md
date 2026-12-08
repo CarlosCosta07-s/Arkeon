@@ -1,0 +1,83 @@
+# Integração dos motores Eidos no Arkeon
+
+Auditoria de referência: `Project-Holon/eidos` em `279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce`.
+Código específico de Platinum: `pret/pokeplatinum` em `79f40c44924565dc1e88a498db9728f633dabe01`, conforme `docs/UPSTREAM_ATTRIBUTION.md`.
+
+Este documento separa três estados: código vendorizado, código compilado/ligado e código efetivamente usado pelo runtime de Platinum. A presença de um arquivo em `third_party/eidos` não significa que ele já esteja ativo no jogo.
+
+## Regra de arquitetura
+
+- O Eidos fornece componentes genéricos MIT: geometria, matrizes, texturas, modelos, rasterização, sequenciador/mixer e candidatos de plataforma/backends.
+- `pret/pokeplatinum` é a fonte para chamadas, estruturas, estados, serviços e comportamento próprios da quarta geração. A adaptação é feita sobre os contratos de Platinum, sem transplantar gameplay de Black/White.
+- O Arkeon mantém VFS/NARC, serviços Nitro/DS, runtime, compositor, entrada e estado de jogo próprios. Os limites entre C e Rust usam ABI explícita.
+- Não importar fontes de `Project-Holon/aletheia`, dados, mapas, textos, modelos, texturas, músicas ou outros assets de Black/White. Não inserir ROM, save ou dados extraídos no Git/CI.
+
+## Matriz de integração
+
+| Componente pedido | Fonte Eidos | Estado no Arkeon | Próxima integração |
+| --- | --- | --- | --- |
+| Matrizes e transformações | `engine/g3d/mtx.c` | Compilado no núcleo nativo; wrappers Rust existentes | Comparar convenções fx32/matriz com os callsites de Platinum |
+| Geometria e display lists GX | `engine/g3d/gx.c`, `light.c` | Compilados; adaptador GX e testes sintéticos existentes | Ligar o estado/material Platinum e a FIFO guest ao renderer de cena |
+| Texturas Nitro | `engine/g3d/texture.c` | Compilado; decoder RGBA8 exposto; há adaptação local de portabilidade | Completar cache, formatos/paletas e ciclo de vida dos recursos da sessão |
+| Modelos NSBMD | `engine/g3d/nsbmd.c` | Compilado; leitura de membro NARC pelo VFS e bindings de textura adicionados | Integrar transformações de node, materiais e recursos reais do FieldSystem |
+| Rasterização software | `engine/g3d/raster.c` | Compilada e exposta via GX/model renderer | Validar clipping, transparência, profundidade, luz e blending com fixtures Platinum |
+| 2D (BG/OBJ) | `engine/g2d/*.c` | Núcleo selecionado já compilado; Arkeon mantém compositor/VRAM próprios | Integrar os caminhos Eidos somente onde substituam uma função comprovadamente equivalente |
+| SDAT/SSEQ/SBNK/SWAR/SWAV | `engine/audio/{sdat,sseq,sbnk,swav}.c` | Fontes compiladas; `EidosAudioSession` está exposto | Adaptar acesso de recursos ao VFS Platinum e validar sequência, banco e ondas reais localmente |
+| Mixer/instrumentos | `engine/audio/{mixer,player}.c` | Compilados e acessíveis pelo wrapper de player | Integrar controle global de canais, prioridades, trilhas, pausas, mute e transições de cena de Platinum |
+| Janela/controles/touch | `engine/platform/platform.c` | Vendorizado, não ligado ao host ativo | Criar adaptador SDL3 próprio para `PlatformEvent`, `InputRouter`, stylus e ciclo de vida |
+| Áudio de saída SDL3 | `engine/platform/platform.c` | Não ligado ao host ativo | Ligar callback PCM ao runtime Platinum sem alocar, bloquear ou ler arquivos no callback |
+| Sincronização/pacing | `engine/platform/platform.c`, `engine/frame/frame.c` | Motor de frame do Eidos compilado; Arkeon já possui relógio/pacer/VBlank próprios | Comparar períodos absolutos e escolher um único dono do pacing/VBlank |
+| OpenGL | `engine/platform/plat_gl*.c` | Fontes vendorizadas, não compiladas no host | Adaptar a superfície SDL3 e apresentar os framebuffers do Arkeon |
+| SDL3 GPU | `engine/platform/plat_sdlgpu*.c` | Fontes vendorizadas, não compiladas no host | Adaptar upload, swapchain, sincronização e recuperação de superfície |
+| Shaders | `engine/platform/shaders/` | Fontes vendorizadas; cabeçalho gerado não está presente no caminho consultado | Integrar geração de SPIR-V/DXIL conforme o build e validar nos drivers de cada alvo |
+
+## Código já compilado no núcleo C99
+
+O `crates/eidos-native/build.rs` seleciona atualmente unidades de:
+
+- `engine/g2d`: affine, BG, composição, recursos e janelas;
+- `engine/g3d`: GX, iluminação, matrizes, NSBMD, raster e texturas;
+- `engine/audio`: mixer, player, SBNK, SDAT, SSEQ e SWAV;
+- `engine/frame`: relógio e cadência base.
+
+O crate `arkeon-eidos-native` já expõe operações de matriz, tamanho/decodificação de textura, display list GX, modelo NSBMD e sessão de áudio. O adaptador NSBMD recebe bytes lidos pelo NARC/VFS do Arkeon; não usa os caminhos de arquivo próprios do Eidos. Os hooks antigos de arquivo do Eidos continuam falhando explicitamente e não devem ser tratados como um VFS funcional.
+
+## Áudio: preservar a semântica de Platinum
+
+O runtime de áudio atualmente ativo é `PlatinumAudioRuntime`, apoiado pelo parser/player Rust de SDAT/SSEQ e pelo `PlatinumAudioService`. Ele mantém estado compartilhado de player, alocação de 16 canais, prioridade, mute, pausas e transições de cena.
+
+O wrapper `EidosAudioSession` prepara e mistura uma sequência SDAT, mas uma sessão de player isolada não é substituição automática do runtime global: a integração precisa preservar a arbitragem de canais e os comandos/estados que os callsites de Platinum esperam. A etapa seguinte deve comparar as duas implementações com o mesmo SDAT fornecido pelo usuário, usando apenas buffers locais e testes sintéticos na CI. Só depois o Eidos poderá tornar-se o mixer ativo de Platinum.
+
+A saída física do host deve ser independente do sequenciador. O callback recebe blocos PCM já preparados, com taxa/formatos negociados na abertura do dispositivo; nele não pode haver parsing, abertura de arquivo, alocação ou espera bloqueante.
+
+## Plataforma e backends: não transplantar o host inteiro
+
+`engine/platform/platform.c` reúne janela, eventos, teclado, gamepads, stylus, áudio, pacing, settings e chamadas à camada de input/UI própria do Eidos. Não será ligado inteiro ao Arkeon: isso acoplaria o runtime aos fluxos de UI/settings e ao shim de input da quinta geração.
+
+A integração SDL3 será um adaptador Arkeon, preservando contratos já existentes:
+
+1. Eventos SDL3 são convertidos em `PlatformEvent` e passam pelo `PlatformEventPump`/`PlatformInputMapper`.
+2. Botões físicos são mapeados para os bits de entrada DS definidos por Platinum. Toque/pointer é convertido para a coordenada da tela inferior via viewport.
+3. Janela, gamepad, áudio e superfície respeitam suspend/resume no Android; a sessão de jogo não apresenta em uma superfície descartada.
+4. A saída SDL3 consome PCM do runtime Platinum; o sequenciador não conhece SDL3.
+5. OpenGL e SDL3 GPU implementam a mesma interface de apresentação. A escolha de backend é explícita e o renderer software/WGPU atual permanece fallback até a validação cruzada.
+
+Winit/WGPU continuam sendo o host ativo hoje. SDL3/OpenGL/SDL3 GPU são uma implementação alternativa em preparação, não recursos já habilitados no executável.
+
+## Ordem de execução
+
+1. **Fechar o renderer de modelos:** NSBMD do NARC/VFS, bindings de textura, nodes/matrizes e uma cena determinística de Platinum.
+2. **Fechar o áudio Eidos:** testar parser, SSEQ, bancos, waves, mix e comportamento multitrilha; criar adaptador do serviço global de Platinum preservando seus 16 canais e controles.
+3. **Adicionar SDL3 como host opcional:** janela/eventos/controles/touch, sem trazer a UI própria do Eidos.
+4. **Adicionar áudio SDL3:** callback para o PCM do runtime; confirmar 32768 Hz estéreo como taxa interna DS e tratar taxa/dispositivo host sem drift.
+5. **Adicionar OpenGL e SDL3 GPU:** presenters atrás de uma interface comum; compilar shaders e validar superfícies perdidas, resize, minimização e retomada.
+6. **Ligar o código do jogo:** importar somente unidades e contratos necessários de `pret/pokeplatinum`, documentando dependências NitroSDK/NitroSystem, ABI e estado global.
+7. **Provar integração:** uma cena real do jogo com as duas telas, 3D texturizado, áudio e entrada; depois ampliar para menus/mapas/batalhas.
+
+Cada etapa precisa compilar e passar testes antes de ser marcada como concluída. Testes automatizados usam fixtures sintéticas; recursos do jogo permanecem fora do repositório.
+
+## Proveniência
+
+- Eidos: [Project-Holon/eidos, revisão 279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce](https://github.com/Project-Holon/eidos/tree/279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce), licença MIT reproduzida em `LICENSES/EIDOS-MIT.txt` e preservada em `third_party/eidos/LICENSE`.
+- Platinum: [pret/pokeplatinum](https://github.com/pret/pokeplatinum), revisão e condição de autorização registradas em `docs/UPSTREAM_ATTRIBUTION.md`.
+- Adaptadores locais e testes: `crates/eidos-native`, `crates/renderer`, `crates/engine` e `crates/platform-host`.
