@@ -399,6 +399,50 @@ mod tests {
     }
 
     #[test]
+    fn all_matrix_multiply_widths_keep_the_hardware_order() {
+        let scale_4x4 = [
+            2 * FX32_ONE as u32, 0, 0, 0,
+            0, FX32_ONE as u32, 0, 0,
+            0, 0, FX32_ONE as u32, 0,
+            0, 0, 0, FX32_ONE as u32,
+        ];
+        let scale_4x3 = [
+            2 * FX32_ONE as u32, 0, 0,
+            0, FX32_ONE as u32, 0,
+            0, 0, FX32_ONE as u32,
+            0, 0, 0,
+        ];
+        let scale_3x3 = [
+            2 * FX32_ONE as u32, 0, 0,
+            0, FX32_ONE as u32, 0,
+            0, 0, FX32_ONE as u32,
+        ];
+        let operations: [(GxOpcode, &[u32]); 3] = [
+            (GxOpcode::MultiplyMatrix4x4, &scale_4x4),
+            (GxOpcode::MultiplyMatrix4x3, &scale_4x3),
+            (GxOpcode::MultiplyMatrix3x3, &scale_3x3),
+        ];
+
+        for (opcode, parameters) in operations {
+            let mut engine = GxMatrixEngine::new();
+            engine
+                .apply(&command(
+                    GxOpcode::Translate,
+                    &[FX32_ONE as u32, 0, 0],
+                ))
+                .unwrap();
+            engine.apply(&command(opcode, parameters)).unwrap();
+
+            assert_eq!(
+                engine.projection().transform_position([FX32_ONE, 0, 0]).unwrap()[0],
+                3 * FX32_ONE,
+                "opcode 0x{:02X}",
+                opcode as u8
+            );
+        }
+    }
+
+    #[test]
     fn translation_after_scale_uses_transposed_hardware_order() {
         let mut engine = GxMatrixEngine::new();
         let scale = [2 * FX32_ONE as u32, FX32_ONE as u32, FX32_ONE as u32];
