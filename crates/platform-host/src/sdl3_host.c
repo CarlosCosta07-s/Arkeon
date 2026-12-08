@@ -64,6 +64,8 @@ typedef struct ArkeonGlApi {
     void (APIENTRY *pixel_store_i)(GLenum, GLint);
     void (APIENTRY *tex_image_2d)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint,
                                   GLenum, GLenum, const void *);
+    void (APIENTRY *tex_sub_image_2d)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei,
+                                      GLenum, GLenum, const void *);
     void (APIENTRY *viewport)(GLint, GLint, GLsizei, GLsizei);
     void (APIENTRY *clear_color)(GLfloat, GLfloat, GLfloat, GLfloat);
     void (APIENTRY *clear)(GLbitfield);
@@ -142,6 +144,9 @@ static int arkeon_gl_load(ArkeonSdl3Host *host)
     LOAD_GL(tex_image_2d,
             void (APIENTRY *)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *),
             "glTexImage2D");
+    LOAD_GL(tex_sub_image_2d,
+            void (APIENTRY *)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *),
+            "glTexSubImage2D");
     LOAD_GL(viewport, void (APIENTRY *)(GLint, GLint, GLsizei, GLsizei), "glViewport");
     LOAD_GL(clear_color, void (APIENTRY *)(GLfloat, GLfloat, GLfloat, GLfloat), "glClearColor");
     LOAD_GL(clear, void (APIENTRY *)(GLbitfield), "glClear");
@@ -286,8 +291,8 @@ static int arkeon_gl_present(ArkeonSdl3Host *host, const uint8_t *rgba)
 
     host->gl.bind_texture(GL_TEXTURE_2D, host->gl.texture);
     host->gl.pixel_store_i(GL_UNPACK_ALIGNMENT, 1);
-    host->gl.tex_image_2d(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)host->canvas_width,
-                          (GLsizei)host->canvas_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    host->gl.tex_sub_image_2d(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)host->canvas_width,
+                              (GLsizei)host->canvas_height, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
 
     scale_x = (float)width / (float)host->canvas_width;
     scale_y = (float)height / (float)host->canvas_height;
