@@ -300,3 +300,5 @@ mod tests {
         assert_eq!(state.accumulator, 123);
     }
 }
+#[cfg(test)]
+mod v_alarm_abi_probe;
