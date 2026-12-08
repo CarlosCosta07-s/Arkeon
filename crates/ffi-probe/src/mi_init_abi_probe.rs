@@ -18,7 +18,7 @@ mod ffi {
 mod tests {
     use super::ffi;
     use arkeon_ds_services::{
-        DMA0_CONTROL_HIGH_ADDRESS, DMA_STOP_CLEAR_MASK_HIGH, VRAMCNT_REGISTER_BASE,
+        DMA_STOP_CLEAR_MASK_HIGH, DMA0_CONTROL_HIGH_ADDRESS, VRAMCNT_REGISTER_BASE,
     };
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
