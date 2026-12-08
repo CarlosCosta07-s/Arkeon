@@ -353,7 +353,11 @@ impl EidosNsbmdNsbtxScene {
             bind_pose.push(node.local);
         }
 
-        Ok(Self { model, textures, bind_pose })
+        Ok(Self {
+            model,
+            textures,
+            bind_pose,
+        })
     }
 
     /// Número de imagens decodificadas e associadas ao modelo.
@@ -438,8 +442,7 @@ impl EidosNsbmdNsbtxScene {
         // original NSBMD pose so tracks missing from this animation cannot
         // retain a stale transform from the previously displayed animation.
         for (index, local) in self.bind_pose.iter().enumerate() {
-            let index = u32::try_from(index)
-                .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
+            let index = u32::try_from(index).map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
             self.model
                 .set_node_local(index, local)
                 .map_err(EidosNsbmdSceneError::NodePose)?;
