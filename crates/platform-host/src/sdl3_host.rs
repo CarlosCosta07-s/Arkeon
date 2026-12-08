@@ -65,6 +65,29 @@ impl Display for Sdl3HostError {
 
 impl std::error::Error for Sdl3HostError {}
 
+impl Sdl3InputSnapshot {
+    /// Converte o snapshot em estado DS, validando as coordenadas do stylus.
+    pub fn to_ds_input_state(self) -> Result<DsInputState, Sdl3HostError> {
+        let touch = if self.stylus_down != 0 {
+            let x = u16::try_from(self.stylus_x)
+                .map_err(|_| Sdl3HostError::Operation("stylus X fora do intervalo".into()))?;
+            let y = u16::try_from(self.stylus_y)
+                .map_err(|_| Sdl3HostError::Operation("stylus Y fora do intervalo".into()))?;
+            Some(
+                DsTouchPoint::new(x, y)
+                    .map_err(|error| Sdl3HostError::Operation(error.to_string()))?,
+            )
+        } else {
+            None
+        };
+        Ok(DsInputState {
+            buttons: self.buttons,
+            touch,
+            lid_closed: false,
+        })
+    }
+}
+
 #[allow(unsafe_code)]
 mod ffi {
     use super::Sdl3InputSnapshot;
@@ -211,6 +234,21 @@ impl Sdl3Host {
         Ok(snapshot)
     }
 
+    /// Processa eventos SDL3 e publica botões/stylus no roteador existente.
+    ///
+    /// O canvas de entrada usa o layout vertical DS: o adaptador SDL3 converte
+    /// somente a metade inferior para coordenadas de stylus 256x192.
+    pub fn poll_input_and_publish(
+        &mut self,
+        router: &InputRouterHandle,
+    ) -> Result<Sdl3InputSnapshot, Sdl3HostError> {
+        let snapshot = self.poll_input()?;
+        router
+            .set_host_state(snapshot.to_ds_input_state()?)
+            .map_err(|error| Sdl3HostError::InputRouter(error.to_string()))?;
+        Ok(snapshot)
+    }
+
     /// Apresenta o canvas final produzido pelo compositor de Platinum.
     ///
     /// A saída usa os dois framebuffers compostos pelo
@@ -352,5 +390,56 @@ impl Sdl3Host {
 impl Drop for Sdl3Host {
     fn drop(&mut self) {
         ffi::destroy(self.handle);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Sdl3HostError, Sdl3InputSnapshot};
+    use arkeon_ds_services::{DS_KEY_A, DS_KEY_B};
+
+    #[test]
+    fn snapshot_converts_buttons_and_lower_screen_stylus() {
+        let state = Sdl3InputSnapshot {
+            buttons: DS_KEY_A | DS_KEY_B,
+            stylus_down: 1,
+            stylus_x: 255,
+            stylus_y: 191,
+            ..Sdl3InputSnapshot::default()
+        }
+        .to_ds_input_state()
+        .unwrap();
+
+        assert_eq!(state.buttons, DS_KEY_A | DS_KEY_B);
+        let touch = state.touch.expect("stylus is pressed");
+        assert_eq!((touch.x, touch.y), (255, 191));
+        assert!(!state.lid_closed);
+    }
+
+    #[test]
+    fn snapshot_without_stylus_publishes_no_touch() {
+        let state = Sdl3InputSnapshot {
+            buttons: DS_KEY_A,
+            ..Sdl3InputSnapshot::default()
+        }
+        .to_ds_input_state()
+        .unwrap();
+
+        assert_eq!(state.buttons, DS_KEY_A);
+        assert!(state.touch.is_none());
+    }
+
+    #[test]
+    fn snapshot_rejects_out_of_range_stylus_coordinates() {
+        let error = Sdl3InputSnapshot {
+            stylus_down: 1,
+            stylus_x: 256,
+            stylus_y: 192,
+            ..Sdl3InputSnapshot::default()
+        }
+        .to_ds_input_state()
+        .unwrap_err();
+
+        assert!(matches!(error, Sdl3HostError::Operation(_)));
     }
 }
