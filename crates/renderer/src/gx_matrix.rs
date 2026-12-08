@@ -157,10 +157,12 @@ impl GxMatrixEngine {
 
     /// Aplica uma operação matricial GX já enquadrada pelo decodificador.
     ///
-    /// O produto usa a ordem C = M * C: o operando recebido é multiplicado à
-    /// esquerda da matriz corrente. No modo 2 as operações atualizam posição
-    /// e direcional em conjunto, exceto SCALE, que altera somente posição.
-    /// Os modos 0 e 3 alteram projeção e textura, respectivamente.
+    /// Os parâmetros do GX são lidos como linhas na convenção de vetores-linha;
+    /// a entrada é transposta para o armazenamento por vetores-coluna de G3d.
+    /// Como o hardware aplica C = M * C, a forma transposta é atualizada à
+    /// direita: C_transposta = C_transposta * M_transposta. No modo 2, as
+    /// operações atualizam posição e direcional, exceto SCALE, que altera
+    /// somente posição. Os modos 0 e 3 alteram projeção e textura.
     ///
     /// PUSH/POP/STORE/RESTORE retornam StackCommandDeferred: não são
     /// silenciosamente ignorados nem simulados sem os ponteiros reais.
@@ -206,7 +208,7 @@ impl GxMatrixEngine {
             }
             GxOpcode::MultiplyMatrix4x4 => {
                 let operand = matrix_4x4(&command.parameters);
-                self.apply_to_selected(|current| operand.multiply(*current), true)
+                self.apply_to_selected(|current| current.multiply(operand), true)
             }
             GxOpcode::MultiplyMatrix4x3 => {
                 let operand = matrix_4x3(&command.parameters);
@@ -222,7 +224,7 @@ impl GxMatrixEngine {
                     fixed(command.parameters[1]),
                     fixed(command.parameters[2]),
                 );
-                self.apply_to_selected(|current| operand.multiply(*current), false)
+                self.apply_to_selected(|current| current.multiply(operand), false)
             }
             GxOpcode::Translate => {
                 let operand = G3dMatrix4::translation(
@@ -261,30 +263,40 @@ fn fixed(parameter: u32) -> i32 {
 }
 
 fn matrix_4x4(parameters: &[u32]) -> G3dMatrix4 {
-    let mut rows = [[0_i32; 4]; 4];
+    let mut ds_rows = [[0_i32; 4]; 4];
     for (index, parameter) in parameters.iter().copied().enumerate() {
-        rows[index / 4][index % 4] = fixed(parameter);
+        ds_rows[index / 4][index % 4] = fixed(parameter);
     }
-    G3dMatrix4::from_rows(rows)
+    transpose_rows(ds_rows)
 }
 
 fn matrix_4x3(parameters: &[u32]) -> G3dMatrix4 {
-    let mut rows = [
+    let mut ds_rows = [
         [0, 0, 0, 0],
         [0, 0, 0, 0],
         [0, 0, 0, 0],
         [0, 0, 0, FX32_ONE],
     ];
     for (index, parameter) in parameters.iter().copied().enumerate() {
-        rows[index / 3][index % 3] = fixed(parameter);
+        ds_rows[index / 3][index % 3] = fixed(parameter);
     }
-    G3dMatrix4::from_rows(rows)
+    transpose_rows(ds_rows)
 }
 
 fn matrix_3x3(parameters: &[u32]) -> G3dMatrix4 {
-    let mut rows = *G3dMatrix4::identity().rows();
+    let mut ds_rows = *G3dMatrix4::identity().rows();
     for (index, parameter) in parameters.iter().copied().enumerate() {
-        rows[index / 3][index % 3] = fixed(parameter);
+        ds_rows[index / 3][index % 3] = fixed(parameter);
+    }
+    transpose_rows(ds_rows)
+}
+
+fn transpose_rows(ds_rows: [[i32; 4]; 4]) -> G3dMatrix4 {
+    let mut rows = [[0_i32; 4]; 4];
+    for (row_index, row) in rows.iter_mut().enumerate() {
+        for (column_index, value) in row.iter_mut().enumerate() {
+            *value = ds_rows[column_index][row_index];
+        }
     }
     G3dMatrix4::from_rows(rows)
 }
@@ -371,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn multiply_uses_operand_times_current_matrix_order() {
+    fn multiply_transposes_the_hardware_product_order_correctly() {
         let mut engine = GxMatrixEngine::new();
         let translation = [FX32_ONE as u32, 0, 0];
         engine.apply(&command(GxOpcode::Translate, &translation)).unwrap();
@@ -379,10 +391,10 @@ mod tests {
         let scale = [2 * FX32_ONE as u32, FX32_ONE as u32, FX32_ONE as u32];
         engine.apply(&command(GxOpcode::Scale, &scale)).unwrap();
 
-        // C = S * T, so the previous translation is doubled.
+        // Hardware C = S * T; the equivalent column-vector form is T' * S'.
         assert_eq!(
-            engine.projection().transform_position([0, 0, 0]).unwrap()[0],
-            2 * FX32_ONE
+            engine.position().transform_position([FX32_ONE, 0, 0]).unwrap()[0],
+            3 * FX32_ONE
         );
     }
 
@@ -397,11 +409,10 @@ mod tests {
         ];
         engine.apply(&command(GxOpcode::LoadMatrix4x3, &values)).unwrap();
 
-        assert_eq!(engine.projection().rows()[0][3], 0);
-        assert_eq!(
-            engine.projection().rows()[3],
-            [3 * FX32_ONE, 4 * FX32_ONE, 5 * FX32_ONE, FX32_ONE]
-        );
+        assert_eq!(engine.projection().rows()[0][3], 3 * FX32_ONE);
+        assert_eq!(engine.projection().rows()[1][3], 4 * FX32_ONE);
+        assert_eq!(engine.projection().rows()[2][3], 5 * FX32_ONE);
+        assert_eq!(engine.projection().rows()[3], [0, 0, 0, FX32_ONE]);
     }
 
     #[test]
