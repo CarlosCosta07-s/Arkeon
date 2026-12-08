@@ -57,6 +57,37 @@ impl From<Hardware2dHostError> for PlatinumFrameHostError {
     }
 }
 
+/// Dados de cena e orçamento para processar um quadro Platinum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumFrameHostRequest {
+    /// Cena que será apresentada.
+    pub scene: PlatinumScene,
+    /// Formação da batalha quando scene for Battle.
+    pub battle_format: BattleFormat,
+    /// Página da interface de batalha.
+    pub battle_page: BattleUiPage,
+    /// Máximo de entradas retiradas do PIPE nesta chamada.
+    pub max_fifo_entries: usize,
+}
+
+impl PlatinumFrameHostRequest {
+    /// Cria uma requisição explícita de cena e orçamento GX.
+    #[must_use]
+    pub const fn new(
+        scene: PlatinumScene,
+        battle_format: BattleFormat,
+        battle_page: BattleUiPage,
+        max_fifo_entries: usize,
+    ) -> Self {
+        Self {
+            scene,
+            battle_format,
+            battle_page,
+            max_fifo_entries,
+        }
+    }
+}
+
 /// Resultado do processamento GX e da composição 2D de um quadro.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlatinumFrameHostOutput {
@@ -100,18 +131,17 @@ impl PlatinumFrameHostSession {
         &mut self,
         guest: &mut GuestMemorySession,
         settings: &ApplicationSettings,
-        scene: PlatinumScene,
-        battle_format: BattleFormat,
-        battle_page: BattleUiPage,
-        max_fifo_entries: usize,
+        request: PlatinumFrameHostRequest,
     ) -> Result<PlatinumFrameHostOutput, PlatinumFrameHostError> {
-        let geometry = self.geometry.drain_guest_fifo(guest, max_fifo_entries)?;
+        let geometry = self
+            .geometry
+            .drain_guest_fifo(guest, request.max_fifo_entries)?;
         let presentation = self.presentation.render_configured_with_main_3d(
             guest,
             settings,
-            scene,
-            battle_format,
-            battle_page,
+            request.scene,
+            request.battle_format,
+            request.battle_page,
             Some(self.geometry.front_buffer()),
         )?;
 
@@ -130,15 +160,18 @@ impl PlatinumFrameHostSession {
         &mut self,
         guest: &mut GuestMemorySession,
         settings: &ApplicationSettings,
-        scene: PlatinumScene,
-        battle_format: BattleFormat,
-        battle_page: BattleUiPage,
-        max_fifo_entries: usize,
+        request: PlatinumFrameHostRequest,
         output: &HostRenderHandle,
     ) -> Result<PlatinumFrameHostOutput, PlatinumFrameHostError> {
-        let geometry = self.geometry.drain_guest_fifo(guest, max_fifo_entries)?;
-        let request = UnifiedSceneRequest::new(scene, battle_format, battle_page)
-            .with_main_bg0_3d(self.geometry.front_buffer());
+        let geometry = self
+            .geometry
+            .drain_guest_fifo(guest, request.max_fifo_entries)?;
+        let request = UnifiedSceneRequest::new(
+            request.scene,
+            request.battle_format,
+            request.battle_page,
+        )
+        .with_main_bg0_3d(self.geometry.front_buffer());
         let presentation = self
             .presentation
             .render_configured_with_main_3d_and_submit(guest, settings, request, output)?;
@@ -202,10 +235,12 @@ mod tests {
             .render_configured(
                 &mut guest,
                 &ApplicationSettings::default(),
-                PlatinumScene::Field,
-                BattleFormat::Single,
-                BattleUiPage::Action,
-                1,
+                PlatinumFrameHostRequest::new(
+                    PlatinumScene::Field,
+                    BattleFormat::Single,
+                    BattleUiPage::Action,
+                    1,
+                ),
             )
             .unwrap();
 
