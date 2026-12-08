@@ -171,6 +171,15 @@ mod ffi {
     }
 }
 
+fn normalized_to_pcm16(sample: f32) -> i16 {
+    if !sample.is_finite() {
+        return 0;
+    }
+    let sample = sample.clamp(-1.0, 1.0);
+    let scale = if sample < 0.0 { 32768.0 } else { 32767.0 };
+    (sample * scale).round() as i16
+}
+
 /// Host SDL3 opcional. O Winit/WGPU permanece disponível como alternativa.
 pub struct Sdl3Host {
     handle: NonNull<c_void>,
@@ -251,6 +260,72 @@ impl Sdl3Host {
         } else {
             Err(Sdl3HostError::AudioSubmission(ffi::last_error()))
         }
+    }
+
+    /// Mistura uma sequência do player nativo Eidos e enfileira PCM no SDL3.
+    ///
+    /// Esta ponte é útil para testar o sequenciador/mixer Eidos isoladamente.
+    /// O runtime global de áudio de Platinum deve usar `render_platinum_audio`
+    /// para preservar a arbitragem de canais do jogo.
+    pub fn submit_eidos_audio_session(
+        &mut self,
+        session: &mut arkeon_eidos_native::EidosAudioSession,
+        frames: usize,
+    ) -> Result<(), Sdl3HostError> {
+        const MAX_CHUNK_FRAMES: usize = 256;
+        let mut remaining = frames;
+        let mut samples = [[0_i16; 2]; MAX_CHUNK_FRAMES];
+        while remaining > 0 {
+            let chunk_frames = remaining.min(MAX_CHUNK_FRAMES);
+            session
+                .mix_stereo(&mut samples[..chunk_frames])
+                .map_err(|error| Sdl3HostError::AudioSubmission(error.to_string()))?;
+            self.submit_audio(&samples[..chunk_frames])?;
+            remaining -= chunk_frames;
+        }
+        Ok(())
+    }
+
+    /// Renderiza o mixer compartilhado de Platinum e envia PCM ao dispositivo SDL3.
+    ///
+    /// A taxa da sessão deve ser 32768 Hz, a taxa interna DS configurada na
+    /// abertura do fluxo SDL3. A conversão float→PCM16 usa buffers fixos de stack.
+    /// Retorna os frames efetivamente renderizados pelo runtime; o restante do
+    /// bloco pode ser silêncio caso as sequências já tenham terminado.
+    pub fn render_platinum_audio(
+        &mut self,
+        runtime: &mut arkeon_engine::platinum_audio_runtime::PlatinumAudioRuntime<'_>,
+        frames: usize,
+    ) -> Result<usize, Sdl3HostError> {
+        const REQUIRED_SAMPLE_RATE: u32 = 32768;
+        const MAX_CHUNK_FRAMES: usize = 256;
+        if runtime.sample_rate() != REQUIRED_SAMPLE_RATE {
+            return Err(Sdl3HostError::AudioSubmission(format!(
+                "Platinum está em {} Hz; o host SDL3 exige {} Hz",
+                runtime.sample_rate(),
+                REQUIRED_SAMPLE_RATE
+            )));
+        }
+
+        let mut remaining = frames;
+        let mut rendered_total = 0_usize;
+        let mut float_samples = [0.0_f32; MAX_CHUNK_FRAMES * 2];
+        let mut pcm_samples = [[0_i16; 2]; MAX_CHUNK_FRAMES];
+        while remaining > 0 {
+            let chunk_frames = remaining.min(MAX_CHUNK_FRAMES);
+            let sample_count = chunk_frames * 2;
+            let rendered = runtime
+                .render_f32(&mut float_samples[..sample_count])
+                .map_err(|error| Sdl3HostError::AudioSubmission(error.to_string()))?;
+            for frame in 0..chunk_frames {
+                pcm_samples[frame][0] = normalized_to_pcm16(float_samples[frame * 2]);
+                pcm_samples[frame][1] = normalized_to_pcm16(float_samples[frame * 2 + 1]);
+            }
+            self.submit_audio(&pcm_samples[..chunk_frames])?;
+            rendered_total = rendered_total.saturating_add(rendered);
+            remaining -= chunk_frames;
+        }
+        Ok(rendered_total)
     }
 
     /// Indica se o dispositivo de áudio foi aberto com sucesso.
