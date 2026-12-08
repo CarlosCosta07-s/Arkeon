@@ -76,8 +76,7 @@ pub fn os_thread_api_failure_count() -> u64 {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_InitThread")]
 pub extern "C" fn os_init_thread() {
-    let result =
-        with_active_session_mut(GuestMemorySession::initialize_os_thread_runtime_once);
+    let result = with_active_session_mut(GuestMemorySession::initialize_os_thread_runtime_once);
     if !matches!(result, Some(Ok(_))) {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
     }
