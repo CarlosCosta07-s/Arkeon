@@ -34,11 +34,11 @@ Este núcleo **não**:
 - O núcleo determinístico isolado não transfere o token entre threads reais; essa responsabilidade é do coordenador host descrito abaixo.
 - executa a thread idle nem liga o Halt ao produtor VBlank;
 - define o layout C de \`OSThread\`/ \`OSThreadQueue\`;
-- exporta \`OS_InitThread\`, \`OS_CreateThread\`, \`OS_SleepThread\`, \`OS_WakeupThread\` ou outras funções C;
+- ainda não exporta `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread` ou `OS_Sleep`; o prefixo `OS_InitThread`/`OS_IsThreadAvailable` foi adicionado depois e está descrito na seção final deste documento;
 - Não substitui a ABI C completa de OS_WaitIrq; a integração cooperativa da espera IRQ para threads vinculadas está descrita abaixo.
 - declara \`OS_Init\` operacional.
 
-A integração real deve manter uma única thread do jogo executando por vez, entregar interrupções em pontos permitidos e acordar as threads corretas por prioridade. O próximo incremento será a camada de execução hospedeira/espera e seu teste concorrente; depois virá a ABI C. Só quando todas as dependências ARM9 de \`OS_Init\` estiverem satisfeitas será criada a exportação completa de \`OS_Init\`.
+A integração real deve manter uma única thread do jogo executando por vez, entregar interrupções em pontos permitidos e acordar as threads corretas por prioridade. O próximo incremento é a ABI C `OSThread` orientada ao único worker GDS encontrado em Platinum, junto com `OS_Sleep` temporizado; só depois o idle pump poderá ser ligado ao produtor de VBlank/IRQ e o restante de `OS_Init` poderá ser encadeado.
 
 ## Validação CI da primeira fatia
 
@@ -117,3 +117,12 @@ A revisão atual reconsultada do Eidos (`f24aabffc38dd254894c0b0685ad17bbb1b7d46
 Quando um IRQ publicado pelo Idle acorda threads de jogo, `wake_queue_deferred` permite selecionar o waiter sem bloquear o produtor idle até a identidade Idle voltar a ser selecionada. Depois de concluir o hook, o host idle aguarda novamente o token. `OsThreadIdlePump` é o handle RAII que encerra essa thread.
 
 Isso completa o participante host idle e o mecanismo de hook em Rust, mas não equivale a uma implementação C de `OS_Halt`, não integra automaticamente NitroMain e não substitui a ABI/layout de OSThread/OSThreadQueue. Ver também [docs/IDLE_FRAME_PUMP.md](IDLE_FRAME_PUMP.md).
+## Prefixo Nitro OS_InitThread (08/12/2026)
+
+O Arkeon exporta `OS_InitThread` e `OS_IsThreadAvailable` pela ABI C com binding por sessão. A sessão mantém o `OsThreadHostRuntime` e inicializa o scheduler uma única vez. IDs estão alinhados ao NitroSDK: launcher ID 0 (prioridade 16, Running), idle ID 1 (prioridade 32, Ready) e primeiro ID de usuário 2. A fixture C verifica indisponibilidade inicial, disponibilidade posterior e idempotência.
+
+A composição pós-exceção foi estendida para `MI_Init → OS_InitVAlarm → OSi_InitVramExclusive → OS_InitThread`. Isso inicializa somente launcher/idle host; não publica a estrutura `OSThreadInfo` C nem os campos de ponteiro em `OSSystemWork`, e não cria automaticamente a thread host idle de halt.
+
+A auditoria da revisão Platinum fixada encontrou um único callsite de `OS_CreateThread`/`OS_WakeupThreadDirect` em `lib/gds/src/ov61_0222D498.c`. O worker (`ov61_0222D540` → `ov61_0222D040`) usa `OS_Sleep` por meio de `ov61_0222DB8C`. Portanto, a próxima ABI precisa associar o ponteiro C `OSThread*` à identidade Rust, criar a thread host com run-token e implementar `OS_Sleep` temporizado para liberar a launcher durante a espera. Não ativar o worker somente com `OS_CreateThread`/`OS_WakeupThreadDirect`: sem o sleep correto ele pode reter o token e travar o jogo.
+
+Continuam pendentes: layout C `OSThread`/`OSThreadQueue`/`OSThreadInfo`, publicação de `OSSystemWork.threadinfo_mainp`, `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, `OS_Sleep`, produtor VBlank/IRQ para o idle pump e integração persistente ao `NitroMain`. Nenhum boot jogável foi demonstrado.
