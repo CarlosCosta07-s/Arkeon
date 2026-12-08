@@ -564,8 +564,7 @@ impl<T: Interpolate> Curve<T> {
                     return Ok(first);
                 }
                 let step_fx32 = u32::from(*step) * FX32_SCALE;
-                let last_fx32 =
-                    u32::from(end_frame.saturating_sub(*step)) * FX32_SCALE;
+                let last_fx32 = u32::from(end_frame.saturating_sub(*step)) * FX32_SCALE;
                 if frame_fx32 >= last_fx32 {
                     return Ok(last);
                 }
@@ -1254,10 +1253,8 @@ mod tests {
         };
         let animation = archive.animation(0).unwrap();
 
-        let mut looped = super::EidosNsbcaPlayback::new(
-            animation,
-            super::EidosNsbcaPlaybackMode::Loop,
-        );
+        let mut looped =
+            super::EidosNsbcaPlayback::new(animation, super::EidosNsbcaPlaybackMode::Loop);
         assert!(!looped.advance(3 * 4096 + 2048));
         assert_eq!(looped.frame_fx32(), 3 * 4096 + 2048);
         assert!(!looped.advance(8 * 4096));
@@ -1265,10 +1262,8 @@ mod tests {
         assert!(!looped.advance(-4096));
         assert_eq!(looped.frame_fx32(), 9 * 4096 + 2048);
 
-        let mut once = super::EidosNsbcaPlayback::new(
-            animation,
-            super::EidosNsbcaPlaybackMode::Once,
-        );
+        let mut once =
+            super::EidosNsbcaPlayback::new(animation, super::EidosNsbcaPlaybackMode::Once);
         assert!(!once.advance(9 * 4096 + 2048));
         assert!(once.advance(4096));
         assert_eq!(once.frame_fx32(), 10 * 4096);
