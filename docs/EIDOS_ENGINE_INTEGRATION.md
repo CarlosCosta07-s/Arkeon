@@ -24,11 +24,11 @@ Este documento separa três estados: código vendorizado, código compilado/liga
 | 2D (BG/OBJ) | `engine/g2d/*.c` | Núcleo selecionado já compilado; Arkeon mantém compositor/VRAM próprios | Integrar os caminhos Eidos somente onde substituam uma função comprovadamente equivalente |
 | SDAT/SSEQ/SBNK/SWAR/SWAV | `engine/audio/{sdat,sseq,sbnk,swav}.c` | Fontes compiladas; `EidosAudioSession` está exposto | Adaptar acesso de recursos ao VFS Platinum e validar sequência, banco e ondas reais localmente |
 | Mixer/instrumentos | `engine/audio/{mixer,player}.c` | Compilados e acessíveis pelo wrapper de player | Integrar controle global de canais, prioridades, trilhas, pausas, mute e transições de cena de Platinum |
-| Janela/controles/touch | `engine/platform/platform.c` | Vendorizado, não ligado ao host ativo | Criar adaptador SDL3 próprio para `PlatformEvent`, `InputRouter`, stylus e ciclo de vida |
-| Áudio de saída SDL3 | `engine/platform/platform.c` | Não ligado ao host ativo | Ligar callback PCM ao runtime Platinum sem alocar, bloquear ou ler arquivos no callback |
-| Sincronização/pacing | `engine/platform/platform.c`, `engine/frame/frame.c` | Motor de frame do Eidos compilado; Arkeon já possui relógio/pacer/VBlank próprios | Comparar períodos absolutos e escolher um único dono do pacing/VBlank |
-| OpenGL | `engine/platform/plat_gl*.c` | Fontes vendorizadas, não compiladas no host | Adaptar a superfície SDL3 e apresentar os framebuffers do Arkeon |
-| SDL3 GPU | `engine/platform/plat_sdlgpu*.c` | Fontes vendorizadas, não compiladas no host | Adaptar upload, swapchain, sincronização e recuperação de superfície |
+| Janela/controles/touch | `engine/platform/platform.c` | Host SDL3 C/Rust opcional já criado (feature `sdl3-host`), com teclado, gamepad D-pad/botões, mouse/touch e snapshot DS; ainda não integrado ao `PlatformEventPump`/`InputRouter` | Ligar o snapshot aos eventos do engine, ampliar gamepad e validar redimensionamento, foco e ciclo de vida |
+| Áudio de saída SDL3 | `engine/platform/platform.c` | O host opcional abre `SDL_AudioStream` e aceita blocos PCM16 estéreo em 32768 Hz; não há conexão automática com `PlatinumAudioRuntime` | Alimentar a fila a partir do mixer global Platinum, controlar latência/backpressure e validar sincronização |
+| Sincronização/pacing | `engine/platform/platform.c`, `engine/frame/frame.c` | SDL3 host possui espera fracionária baseada no relógio de alta resolução; ainda sem integração ao driver de frames Platinum | Comparar com `FramePacer`/VBlank e manter um único dono do pacing |
+| OpenGL | `engine/platform/plat_gl*.c` | Fontes Eidos vendorizadas, ainda não compiladas/selecionáveis; o host SDL3 atual apresenta via `SDL_Renderer` genérico | Compilar o presenter OpenGL e validar os mesmos framebuffers e estados de superfície |
+| SDL3 GPU | `engine/platform/plat_sdlgpu*.c` | Fontes Eidos vendorizadas, ainda não compiladas/selecionáveis | Compilar o presenter SDL_GPU e validar upload, swapchain, sincronização e recuperação de superfície |
 | Shaders | `engine/platform/shaders/` | Fontes vendorizadas; cabeçalho gerado não está presente no caminho consultado | Integrar geração de SPIR-V/DXIL conforme o build e validar nos drivers de cada alvo |
 
 ## Código já compilado no núcleo C99
@@ -62,13 +62,13 @@ A integração SDL3 será um adaptador Arkeon, preservando contratos já existen
 4. A saída SDL3 consome PCM do runtime Platinum; o sequenciador não conhece SDL3.
 5. OpenGL e SDL3 GPU implementam a mesma interface de apresentação. A escolha de backend é explícita e o renderer software/WGPU atual permanece fallback até a validação cruzada.
 
-Winit/WGPU continuam sendo o host ativo hoje. SDL3/OpenGL/SDL3 GPU são uma implementação alternativa em preparação, não recursos já habilitados no executável.
+Winit/WGPU continuam sendo o host ativo e validado pelo caminho principal. O host SDL3 agora existe como feature opcional `sdl3-host`: compila o helper C, expõe uma API Rust e fornece janela, input básico, fila de áudio PCM e apresentação por `SDL_Renderer`. Ainda não está conectado ao loop Platinum/PlatformEventPump e exige SDL3 de desenvolvimento via `pkg-config` ou `SDL3_ROOT`. A build falha deliberadamente quando essa feature é ativada para Android, até existir configuração SDL3/NDK. Isso não representa ainda os backends Eidos OpenGL ou SDL3 GPU, que continuam vendorizados e sem compilação no host.
 
 ## Ordem de execução
 
 1. **Fechar o renderer de modelos:** NSBMD do NARC/VFS, bindings de textura, nodes/matrizes e uma cena determinística de Platinum.
 2. **Fechar o áudio Eidos:** testar parser, SSEQ, bancos, waves, mix e comportamento multitrilha; criar adaptador do serviço global de Platinum preservando seus 16 canais e controles.
-3. **Adicionar SDL3 como host opcional:** janela/eventos/controles/touch, sem trazer a UI própria do Eidos.
+3. **Integrar o host SDL3 opcional:** ligar snapshots à entrada de Platinum, tratar ciclo de vida, filas de áudio e pacing sem trazer a UI própria do Eidos.
 4. **Adicionar áudio SDL3:** callback para o PCM do runtime; confirmar 32768 Hz estéreo como taxa interna DS e tratar taxa/dispositivo host sem drift.
 5. **Adicionar OpenGL e SDL3 GPU:** presenters atrás de uma interface comum; compilar shaders e validar superfícies perdidas, resize, minimização e retomada.
 6. **Ligar o código do jogo:** importar somente unidades e contratos necessários de `pret/pokeplatinum`, documentando dependências NitroSDK/NitroSystem, ABI e estado global.
