@@ -126,3 +126,7 @@ A composição pós-exceção foi estendida para `MI_Init → OS_InitVAlarm → 
 A auditoria da revisão Platinum fixada encontrou um único callsite de `OS_CreateThread`/`OS_WakeupThreadDirect` em `lib/gds/src/ov61_0222D498.c`. O worker (`ov61_0222D540` → `ov61_0222D040`) usa `OS_Sleep` por meio de `ov61_0222DB8C`. Portanto, a próxima ABI precisa associar o ponteiro C `OSThread*` à identidade Rust, criar a thread host com run-token e implementar `OS_Sleep` temporizado para liberar a launcher durante a espera. Não ativar o worker somente com `OS_CreateThread`/`OS_WakeupThreadDirect`: sem o sleep correto ele pode reter o token e travar o jogo.
 
 Continuam pendentes: layout C `OSThread`/`OSThreadQueue`/`OSThreadInfo`, publicação de `OSSystemWork.threadinfo_mainp`, `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, `OS_Sleep`, produtor VBlank/IRQ para o idle pump e integração persistente ao `NitroMain`. Nenhum boot jogável foi demonstrado.
+
+## Validação CI do prefixo OS_InitThread
+
+O commit de código `7f746ecc70ac` passou em Linux e Windows (formatação, testes do workspace, SaveTable, ABI C/Rust e Clippy), SDL3/OpenGL host e compilação cruzada Android ARM64. Execução: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48145208671. Essa aprovação valida o prefixo host e a prova C/Rust; não valida OS_CreateThread, OS_Sleep, o idle pump nem o boot do jogo.
