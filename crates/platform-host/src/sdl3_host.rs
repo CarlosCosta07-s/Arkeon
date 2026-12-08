@@ -101,6 +101,13 @@ mod ffi {
             canvas_height: u32,
             vsync: i32,
         ) -> *mut c_void;
+        #[cfg(feature = "sdl3-gl-host")]
+        fn arkeon_sdl3_gl_host_create(
+            title: *const c_char,
+            canvas_width: u32,
+            canvas_height: u32,
+            vsync: i32,
+        ) -> *mut c_void;
         fn arkeon_sdl3_host_destroy(host: *mut c_void);
         fn arkeon_sdl3_host_last_error() -> *const c_char;
         fn arkeon_sdl3_host_audio_available(host: *const c_void) -> i32;
@@ -120,6 +127,24 @@ mod ffi {
     ) -> *mut c_void {
         // SAFETY: title is a live NUL-terminated CString for the duration of the call.
         unsafe { arkeon_sdl3_host_create(title, canvas_width, canvas_height, i32::from(vsync)) }
+    }
+
+    #[cfg(feature = "sdl3-gl-host")]
+    pub(super) fn create_opengl(
+        title: *const c_char,
+        canvas_width: u32,
+        canvas_height: u32,
+        vsync: bool,
+    ) -> *mut c_void {
+        // SAFETY: title is a live NUL-terminated CString for the duration of the call.
+        unsafe {
+            arkeon_sdl3_gl_host_create(
+                title,
+                canvas_width,
+                canvas_height,
+                i32::from(vsync),
+            )
+        }
     }
 
     pub(super) fn destroy(host: NonNull<c_void>) {
@@ -215,6 +240,45 @@ impl Sdl3Host {
         let title = CString::new(title)
             .map_err(|_| Sdl3HostError::Operation("título contém NUL".into()))?;
         let pointer = ffi::create(title.as_ptr(), canvas_width, canvas_height, vsync);
+        let handle = NonNull::new(pointer)
+            .ok_or_else(|| Sdl3HostError::Initialization(ffi::last_error()))?;
+        Ok(Self {
+            handle,
+            canvas_width,
+            canvas_height,
+        })
+    }
+
+    /// Cria o mesmo host SDL3, mas usa um presenter OpenGL 3.3 para o canvas.
+    ///
+    /// O presenter acelera a composição/apresentação do canvas final. A geometria
+    /// GX continua usando o framebuffer do renderer Platinum, sem o backend Eidos
+    /// de GPU 3D baseado em `G3dSnapshot`.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se o driver não disponibilizar um contexto OpenGL 3.3.
+    #[cfg(feature = "sdl3-gl-host")]
+    pub fn new_opengl(
+        title: &str,
+        canvas_width: u32,
+        canvas_height: u32,
+        vsync: bool,
+    ) -> Result<Self, Sdl3HostError> {
+        if title.is_empty()
+            || title.contains('\0')
+            || canvas_width == 0
+            || canvas_height == 0
+            || canvas_width > 4096
+            || canvas_height > 4096
+        {
+            return Err(Sdl3HostError::Operation(
+                "título ou dimensões do canvas inválidos".into(),
+            ));
+        }
+        let title = CString::new(title)
+            .map_err(|_| Sdl3HostError::Operation("título contém NUL".into()))?;
+        let pointer = ffi::create_opengl(title.as_ptr(), canvas_width, canvas_height, vsync);
         let handle = NonNull::new(pointer)
             .ok_or_else(|| Sdl3HostError::Initialization(ffi::last_error()))?;
         Ok(Self {
