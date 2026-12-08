@@ -33,9 +33,7 @@ use arkeon_renderer::unified_present::{
     LayerBlit, LayerComposeError, LayerRect, LayerSourceFrame, compose_layered_frame,
 };
 
-use crate::eidos_model_host::{
-    EidosNsbmdPlayer, EidosNsbmdPlayerError, EidosNsbmdPlayerUpdate,
-};
+use crate::eidos_model_host::{EidosNsbmdPlayer, EidosNsbmdPlayerError, EidosNsbmdPlayerUpdate};
 use crate::{HostRenderError, HostRenderHandle};
 
 /// Erros ao obter snapshots, renderizar ou apresentar um frame 2D.
