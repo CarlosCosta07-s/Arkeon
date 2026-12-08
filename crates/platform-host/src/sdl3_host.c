@@ -317,8 +317,7 @@ static int arkeon_gl_present(ArkeonSdl3Host *host, const uint8_t *rgba)
     host->gl.uniform_2f(host->gl.uniform_dstsize, dst_w, dst_h);
     host->gl.bind_vertex_array(host->gl.vao);
     host->gl.draw_arrays(GL_TRIANGLE_STRIP, 0, 4);
-    SDL_GL_SwapWindow(host->window);
-    return 0;
+    return SDL_GL_SwapWindow(host->window) ? 0 : -1;
 }
 #endif
 
@@ -518,7 +517,7 @@ fail:
     if (host->gl_context != NULL) {
         (void)SDL_GL_MakeCurrent(host->window, host->gl_context);
         arkeon_gl_destroy(host);
-        SDL_GL_DeleteContext(host->gl_context);
+        SDL_GL_DestroyContext(host->gl_context);
     }
 #endif
     if (host->window != NULL) SDL_DestroyWindow(host->window);
@@ -559,7 +558,7 @@ void arkeon_sdl3_host_destroy(void *opaque)
     if (host->gl_context != NULL) {
         (void)SDL_GL_MakeCurrent(host->window, host->gl_context);
         arkeon_gl_destroy(host);
-        SDL_GL_DeleteContext(host->gl_context);
+        SDL_GL_DestroyContext(host->gl_context);
     }
 #endif
     if (host->window != NULL) SDL_DestroyWindow(host->window);
