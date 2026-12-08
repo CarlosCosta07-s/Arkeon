@@ -341,6 +341,7 @@ struct RawEidosTextureInput {
 
 #[allow(unsafe_code)]
 mod ffi {
+    use super::RawEidosTextureInput;
     use std::ffi::{c_char, c_void};
     use std::ptr::NonNull;
 
