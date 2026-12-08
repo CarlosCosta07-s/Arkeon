@@ -2949,6 +2949,108 @@ mod tests {
     }
 
     #[test]
+    fn session_routes_shared_wram_banks_according_to_wramcnt_for_both_processors() {
+        let mut session = GuestMemorySession::new(64, 32);
+        let wram = GuestAddress::new(arkeon_ds_services::SHARED_WRAM_GUEST_BASE);
+        let low_probe = GuestAddress::new(wram.get() + 0x20);
+        let high_probe = GuestAddress::new(wram.get() + 0x4020);
+        let arm9_only_probe = GuestAddress::new(wram.get() + 0x80);
+        let wramcnt = GuestAddress::new(VRAMCNT_REGISTER_BASE + 7);
+
+        // Mode 0: all 32 KiB belong to ARM9.
+        session
+            .write(GuestMemoryDomain::Arm9, arm9_only_probe, &[0xA0])
+            .expect("ARM9 escreve WRAM no modo exclusivo");
+        let mut hidden_from_arm7 = [0xFF];
+        session
+            .read(GuestMemoryDomain::Arm7, arm9_only_probe, &mut hidden_from_arm7)
+            .expect("ARM7 lê janela sem WRAM atribuída");
+        assert_eq!(hidden_from_arm7, [0]);
+
+        // Mode 1: metade superior para ARM9, metade inferior para ARM7.
+        session
+            .write(GuestMemoryDomain::Arm9, wramcnt, &[1])
+            .expect("atribuir metade de WRAM a cada processador");
+        session
+            .write(GuestMemoryDomain::Arm9, low_probe, &[0x91])
+            .expect("ARM9 escreve na metade superior física");
+        session
+            .write(GuestMemoryDomain::Arm7, low_probe, &[0x72])
+            .expect("ARM7 escreve na metade inferior física");
+
+        // Mode 2 inverte as metades visíveis, provando que ambos veem o mesmo backing.
+        session
+            .write(GuestMemoryDomain::Arm9, wramcnt, &[2])
+            .expect("inverter a atribuição das metades");
+        let mut arm9_view = [0];
+        let mut arm7_view = [0];
+        session
+            .read(GuestMemoryDomain::Arm9, low_probe, &mut arm9_view)
+            .expect("ARM9 lê a metade inferior");
+        session
+            .read(GuestMemoryDomain::Arm7, low_probe, &mut arm7_view)
+            .expect("ARM7 lê a metade superior");
+        assert_eq!(arm9_view, [0x72]);
+        assert_eq!(arm7_view, [0x91]);
+
+        // Mode 3: ARM7 enxerga o banco físico completo e ARM9 deixa de acessá-lo.
+        session
+            .write(GuestMemoryDomain::Arm9, wramcnt, &[3])
+            .expect("atribuir toda a WRAM ao ARM7");
+        let mut arm7_full = [0; 3];
+        session
+            .read(GuestMemoryDomain::Arm7, wram, &mut arm7_full)
+            .expect("ARM7 lê a base e o conteúdo preservado da primeira metade");
+        assert_eq!(arm7_full[0], 0);
+        session
+            .read(GuestMemoryDomain::Arm7, arm9_only_probe, &mut arm7_full[1..2])
+            .expect("ARM7 lê conteúdo escrito antes da mudança de atribuição");
+        session
+            .read(GuestMemoryDomain::Arm7, high_probe, &mut arm7_full[2..3])
+            .expect("ARM7 lê conteúdo escrito pelo antigo mapa ARM9");
+        assert_eq!(arm7_full, [0, 0xA0, 0x91]);
+
+        let mut arm9_unmapped = [0xFF];
+        session
+            .read(GuestMemoryDomain::Arm9, low_probe, &mut arm9_unmapped)
+            .expect("ARM9 lê janela sem WRAM atribuída");
+        assert_eq!(arm9_unmapped, [0]);
+    }
+
+    #[test]
+    fn shared_wram_pointer_requires_a_mapped_contiguous_range() {
+        let mut session = GuestMemorySession::new(64, 32);
+        let base = GuestAddress::new(arkeon_ds_services::SHARED_WRAM_GUEST_BASE);
+        let pointer = session
+            .resolve_host_pointer(GuestMemoryDomain::Arm9, GuestAddress::new(base.get() + 0x100), 4, 4)
+            .expect("resolver ponteiro alinhado da WRAM ARM9");
+        assert_eq!((pointer.as_ptr() as usize) & 3, 0);
+
+        let mirrored_boundary = GuestAddress::new(base.get() + 0x7FFF);
+        assert!(matches!(
+            session.resolve_host_pointer(GuestMemoryDomain::Arm9, mirrored_boundary, 2, 1),
+            Err(GuestMemoryError::UnsupportedMmioAccess { .. })
+        ));
+
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(VRAMCNT_REGISTER_BASE + 7),
+                &[arkeon_ds_services::WRAMCNT_ARM7_ALL],
+            )
+            .expect("transferir a WRAM ao ARM7");
+        assert!(matches!(
+            session.resolve_host_pointer(GuestMemoryDomain::Arm9, base, 4, 4),
+            Err(GuestMemoryError::UnsupportedMmioAccess { .. })
+        ));
+        assert!(
+            session
+                .resolve_host_pointer(GuestMemoryDomain::Arm7, base, 4, 4)
+                .is_ok()
+        );
+    }
+
+    #[test]
     fn session_routes_vram_cpu_window_accesses_to_physical_banks() {
         use arkeon_ds_services::VRAM_CPU_ADDRESS_BASE;
 
