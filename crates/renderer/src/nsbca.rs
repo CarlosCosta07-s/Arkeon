@@ -963,7 +963,7 @@ mod tests {
         let animation_offset = jnt_header_and_list;
         let track_offset = 22_u16;
         let animation_start = section_start + animation_offset;
-        let jnt_size = jnt_header_and_list + 22 + u32::try_from(track_data.len()).unwrap();
+        let jnt_size = jnt_header_and_list + 22 + 4 + u32::try_from(track_data.len()).unwrap();
         let file_size = section_start + jnt_size;
         let mut bytes = vec![0_u8; file_size as usize];
 
