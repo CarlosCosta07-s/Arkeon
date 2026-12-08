@@ -250,6 +250,116 @@ impl EidosNsbcaAnimation {
     }
 }
 
+/// Modo de reprodução de uma animação esquelética NSBCA.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EidosNsbcaPlaybackMode {
+    /// Recomeça no início ao ultrapassar qualquer extremidade.
+    Loop,
+    /// Para no último frame avançando ou no primeiro frame retrocedendo.
+    Once,
+}
+
+/// Relógio de reprodução NSBCA compatível com deltas fx32 do Easy3D/Simple3D.
+///
+/// O frame é mantido em fx32 20.12, incluindo frações. A amostragem converte
+/// o relógio para a curva correspondente sem descartar o subquadro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EidosNsbcaPlayback {
+    frame_fx32: i32,
+    frame_count: u16,
+    mode: EidosNsbcaPlaybackMode,
+    reached_end: bool,
+}
+
+impl EidosNsbcaPlayback {
+    /// Cria um relógio posicionado no primeiro frame da animação.
+    #[must_use]
+    pub fn new(animation: &EidosNsbcaAnimation, mode: EidosNsbcaPlaybackMode) -> Self {
+        Self {
+            frame_fx32: 0,
+            frame_count: animation.frame_count,
+            mode,
+            reached_end: false,
+        }
+    }
+
+    /// Modo atual: loop ou execução única.
+    #[must_use]
+    pub const fn mode(&self) -> EidosNsbcaPlaybackMode {
+        self.mode
+    }
+
+    /// Posição atual no relógio fx32 20.12.
+    #[must_use]
+    pub const fn frame_fx32(&self) -> i32 {
+        self.frame_fx32
+    }
+
+    /// Parte inteira do frame atual.
+    #[must_use]
+    pub fn frame(&self) -> u16 {
+        (self.frame_fx32.max(0) as u32 / FX32_SCALE) as u16
+    }
+
+    /// Indica se a última atualização alcançou o fim sem loop.
+    #[must_use]
+    pub const fn has_reached_end(&self) -> bool {
+        self.reached_end
+    }
+
+    /// Define uma posição, aplicando wrap no loop ou clamp na execução única.
+    pub fn set_frame_fx32(&mut self, frame_fx32: i32) {
+        let duration = i64::from(self.frame_count) * i64::from(FX32_SCALE);
+        let frame = i64::from(frame_fx32);
+        self.reached_end = false;
+        self.frame_fx32 = match self.mode {
+            EidosNsbcaPlaybackMode::Loop => frame.rem_euclid(duration) as i32,
+            EidosNsbcaPlaybackMode::Once => frame.clamp(0, duration) as i32,
+        };
+    }
+
+    /// Avança ou retrocede a reprodução por um delta fx32.
+    ///
+    /// A semântica de Once corresponde ao Easy3D: cruza a extremidade,
+    /// fixa a posição em zero ou no número total de frames e informa término.
+    /// Loop aceita deltas positivos e negativos maiores que várias durações.
+    pub fn advance(&mut self, frame_delta_fx32: i32) -> bool {
+        self.reached_end = false;
+        if frame_delta_fx32 == 0 {
+            return false;
+        }
+        let duration = i64::from(self.frame_count) * i64::from(FX32_SCALE);
+        let next = i64::from(self.frame_fx32) + i64::from(frame_delta_fx32);
+        match self.mode {
+            EidosNsbcaPlaybackMode::Loop => {
+                self.frame_fx32 = next.rem_euclid(duration) as i32;
+            }
+            EidosNsbcaPlaybackMode::Once => {
+                if frame_delta_fx32 > 0 && next >= duration {
+                    self.frame_fx32 = duration as i32;
+                    self.reached_end = true;
+                } else if frame_delta_fx32 < 0 && next <= 0 {
+                    self.frame_fx32 = 0;
+                    self.reached_end = true;
+                } else {
+                    self.frame_fx32 = next as i32;
+                }
+            }
+        }
+        self.reached_end
+    }
+
+    /// Retorna a posição válida para amostrar curvas do arquivo.
+    ///
+    /// O frame terminal frame_count do Easy3D é um estado de término, não
+    /// uma chave adicional; a curva amostra o último frame armazenado.
+    #[must_use]
+    pub fn sampling_frame_fx32(&self) -> u32 {
+        let last = u32::from(self.frame_count - 1) * FX32_SCALE;
+        (self.frame_fx32.max(0) as u32).min(last)
+    }
+}
+
 /// Arquivo BCA0 que contém animações nomeadas em uma ou mais seções JNT0.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EidosNsbcaArchive {
@@ -1131,6 +1241,50 @@ mod tests {
         assert_eq!(curve.sample(3).unwrap(), 7);
         assert_eq!(curve.sample(7).unwrap(), 7);
         assert_eq!(curve.sample(10).unwrap(), 7);
+    }
+
+    #[test]
+    fn playback_matches_easy3d_loop_and_once_boundaries_with_fx32_deltas() {
+        let archive = EidosNsbcaArchive {
+            animations: vec![super::EidosNsbcaAnimation {
+                name: "Walk".to_owned(),
+                frame_count: 10,
+                tracks: Vec::new(),
+            }],
+        };
+        let animation = archive.animation(0).unwrap();
+
+        let mut looped = super::EidosNsbcaPlayback::new(
+            animation,
+            super::EidosNsbcaPlaybackMode::Loop,
+        );
+        assert!(!looped.advance(3 * 4096 + 2048));
+        assert_eq!(looped.frame_fx32(), 3 * 4096 + 2048);
+        assert!(!looped.advance(8 * 4096));
+        assert_eq!(looped.frame_fx32(), 2048);
+        assert!(!looped.advance(-4096));
+        assert_eq!(looped.frame_fx32(), 9 * 4096 + 2048);
+
+        let mut once = super::EidosNsbcaPlayback::new(
+            animation,
+            super::EidosNsbcaPlaybackMode::Once,
+        );
+        assert!(!once.advance(9 * 4096 + 2048));
+        assert!(once.advance(4096));
+        assert_eq!(once.frame_fx32(), 10 * 4096);
+        assert!(once.has_reached_end());
+        assert_eq!(once.sampling_frame_fx32(), 9 * 4096);
+    }
+
+    #[test]
+    fn curves_interpolate_subframes_in_fx32() {
+        let curve = super::Curve::Samples {
+            start_frame: 2,
+            end_frame: 4,
+            step: 1,
+            values: vec![0_i32, 4096],
+        };
+        assert_eq!(curve.sample_fx32(2 * 4096 + 2048).unwrap(), 2048);
     }
 
     #[test]
