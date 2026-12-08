@@ -301,6 +301,6 @@ mod tests {
     }
 }
 #[cfg(test)]
-mod v_alarm_abi_probe;
-#[cfg(test)]
 mod os_thread_abi_probe;
+#[cfg(test)]
+mod v_alarm_abi_probe;
