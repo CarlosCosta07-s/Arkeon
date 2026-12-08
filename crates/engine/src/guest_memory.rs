@@ -19,7 +19,8 @@ use arkeon_ds_services::geometry_fifo::{
 
 use arkeon_ds_services::{
     DsDisplayMemory, DsDisplayMemorySnapshot, DsInputDevice, DsInputError, DsInputSnapshot,
-    DsInputState, DsTouchCalibration, DsTouchPoint, DsVramMemory, DsVramMemorySnapshot,
+    DsDmaRegisterFile, DsInputState, DsTouchCalibration, DsTouchPoint, DsVramMemory,
+    DsVramMemorySnapshot,
     HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS,
     HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
@@ -1299,6 +1300,7 @@ pub struct GuestMemorySession {
     system_work: Arc<OsSystemWork>,
     irq_stack_warning_offset: u32,
     mi_exmemcnt: MiExMemcntRegister,
+    dma_registers: [DsDmaRegisterFile; 2],
     vram_memory: DsVramMemory,
     display_memory: DsDisplayMemory,
     geometry_fifo: DsGeometryFifo,
@@ -1335,6 +1337,7 @@ impl GuestMemorySession {
             system_work: Arc::new(OsSystemWork::new()),
             irq_stack_warning_offset: 0,
             mi_exmemcnt: MiExMemcntRegister::default(),
+            dma_registers: [DsDmaRegisterFile::new(), DsDmaRegisterFile::new()],
             vram_memory: DsVramMemory::new(),
             display_memory: DsDisplayMemory::new(),
             geometry_fifo: DsGeometryFifo::new(),
@@ -1989,6 +1992,26 @@ impl GuestMemorySession {
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
 
+        let dma_range = GuestAddressRange::new(
+            GuestAddress::new(arkeon_ds_services::DMA_REGISTER_BASE),
+            arkeon_ds_services::DMA_REGISTER_BYTES,
+        )?;
+        if requested.overlaps(dma_range) {
+            let registers = match domain {
+                GuestMemoryDomain::Arm9 => &self.dma_registers[0],
+                GuestMemoryDomain::Arm7 => &self.dma_registers[1],
+            };
+            if !dma_range.contains(requested)
+                || !registers.read_guest(guest_address.get(), destination)
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
+
         let gxfifo_range = GuestAddressRange::new(
             GuestAddress::new(GX_GXFIFO_ADDRESS_BASE),
             (GX_GXFIFO_ADDRESS_END - GX_GXFIFO_ADDRESS_BASE) as usize,
@@ -2351,6 +2374,26 @@ impl GuestMemorySession {
         source: &[u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
+
+        let dma_range = GuestAddressRange::new(
+            GuestAddress::new(arkeon_ds_services::DMA_REGISTER_BASE),
+            arkeon_ds_services::DMA_REGISTER_BYTES,
+        )?;
+        if requested.overlaps(dma_range) {
+            let registers = match domain {
+                GuestMemoryDomain::Arm9 => &mut self.dma_registers[0],
+                GuestMemoryDomain::Arm7 => &mut self.dma_registers[1],
+            };
+            if !dma_range.contains(requested)
+                || !registers.write_guest(guest_address.get(), source)
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
 
         let gxfifo_range = GuestAddressRange::new(
             GuestAddress::new(GX_GXFIFO_ADDRESS_BASE),
@@ -2799,6 +2842,47 @@ mod tests {
             .expect("ler Main OBJ");
         assert_eq!(old_window, [0; 4]);
         assert_eq!(new_window, [0x11, 0x22, 0x33, 0x44]);
+    }
+
+    #[test]
+    fn session_keeps_dma_register_windows_separate_for_arm9_and_arm7() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let dma0_control = GuestAddress::new(arkeon_ds_services::DMA0_CONTROL_HIGH_ADDRESS);
+
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, dma0_control, 0xFFFF)
+            .expect("ARM9 escreve DMA0CNT high");
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, dma0_control),
+            Ok(0xFFFF)
+        );
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, dma0_control),
+            Ok(0),
+            "o estado DMA é local a cada endpoint"
+        );
+
+        session
+            .write_u16_le(GuestMemoryDomain::Arm7, dma0_control, 0x1234)
+            .expect("ARM7 escreve seu DMA0CNT");
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, dma0_control),
+            Ok(0xFFFF)
+        );
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm7, dma0_control),
+            Ok(0x1234)
+        );
+    }
+
+    #[test]
+    fn session_rejects_dma_mmio_accesses_crossing_the_register_window() {
+        let mut session = GuestMemorySession::new(32, 16);
+        let address = GuestAddress::new(arkeon_ds_services::DMA_REGISTER_BASE + 47);
+        assert_eq!(
+            session.write(GuestMemoryDomain::Arm9, address, &[1, 2]),
+            Err(GuestMemoryError::UnsupportedMmioAccess { address, length: 2 })
+        );
     }
 
     #[test]
