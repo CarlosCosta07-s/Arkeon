@@ -149,6 +149,7 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Renderer 3D, estágio 1: matrizes 4x4 fx32, transformação de posição, projeção homogênea inicial e rasterização de triângulos por software com interpolação RGBA e depth buffer.
 - [x] Renderer 3D, estágio 1b: clipping homogêneo Sutherland–Hodgman nos seis planos, interpolação XYZW/RGBA e descarte de polígonos inteiramente fora (veja `docs/G3D_PIPELINE.md`; ainda falta ligar o clipping à FIFO/display lists GX).
 - [x] Renderer 3D, estágio 1c: decodificação estrutural de command words e parâmetros do FIFO GX (opcodes 0x10–0x72 conhecidos), com validação de slots, truncamento e larguras; veja `docs/GX_FIFO_DECODER.md`. Ainda não executa os comandos nem produz geometria.
+- [ ] Renderer 3D, estágio 1d: executar MTX_MODE, IDENTITY, LOAD/MULT 4×4/4×3/3×3, SCALE e TRANS, com conversão entre a convenção GX e o núcleo por vetores-coluna. Código e testes adicionados; aguarda validação CI. Pilhas e vertex commands permanecem pendentes (veja `docs/GX_MATRIX_EXECUTION.md`).
 - [ ] Caminho 3D completo: comandos/display lists GX, clipping de volume, NSBMD/NSBTX, texturas, câmeras, iluminação, fog, edge marking, sincronização e backend GPU.
 - [x] Matemática de layout de telas (dual, uma tela e receitas unificadas) e mapeamento janela→toque em `arkeon_engine::display_layout`; veja `docs/ONE_SCREEN_MODE.md`.
 - [x] Canvas widescreen, alargamento horizontal do 3D e escala inteira da interface (matemática) para o modo Remaster.
