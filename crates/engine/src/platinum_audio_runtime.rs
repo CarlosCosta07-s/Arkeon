@@ -263,6 +263,12 @@ impl<'a> PlatinumAudioRuntime<'a> {
         self.output.active_sequence_count()
     }
 
+    /// Taxa de amostragem PCM configurada para esta sessão.
+    #[must_use]
+    pub const fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
     /// Número de canais físicos ocupados no mixer de 16 canais.
     #[must_use]
     pub fn occupied_channel_count(&self) -> usize {
