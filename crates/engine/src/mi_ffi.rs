@@ -4,8 +4,6 @@
 //! atribuir todo o WRAM compartilhado ao ARM7 e parar DMA0. Ela não implementa
 //! transferências DMA; somente o estado MMIO necessário para esta inicialização.
 
-#![allow(unsafe_code)]
-
 use core::cell::{Cell, RefCell};
 use core::marker::PhantomData;
 use std::ptr::NonNull;
@@ -94,7 +92,7 @@ pub fn mi_api_failure_count() -> u64 {
 #[unsafe(export_name = "MI_Init")]
 pub extern "C" fn mi_init() {
     let result = with_active_session_mut(|session| {
-        let operation = session
+        session
             .write(
                 GuestMemoryDomain::Arm9,
                 GuestAddress::new(VRAMCNT_REGISTER_BASE + 7),
@@ -116,8 +114,7 @@ pub extern "C" fn mi_init() {
                 })();
                 let _ = crate::os_irq_ffi::OS_RestoreInterrupts(irq_state);
                 dma_operation
-            });
-        operation
+            })
     });
 
     if !matches!(result, Some(Ok(()))) {
