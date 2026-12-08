@@ -141,9 +141,17 @@ impl G3dMatrix4 {
         Ok(Self { rows })
     }
 
-    /// Transforma uma posição xyz fx32 e devolve xyzw.
+    /// Transforma uma posição xyz fx32, assumindo W igual a um.
     pub fn transform_position(self, position: [i32; 3]) -> Result<[i32; 4], G3dError> {
-        let input = [position[0], position[1], position[2], FX32_ONE];
+        self.transform_homogeneous([position[0], position[1], position[2], FX32_ONE])
+    }
+
+    /// Transforma um vetor homogêneo XYZW fx32 preservando sua componente W.
+    ///
+    /// Ao contrário de transform_position, este método não força W para um;
+    /// isso permite encadear a matriz de posição e a matriz de projeção sem
+    /// perder a coordenada homogênea produzida pela primeira transformação.
+    pub fn transform_homogeneous(self, input: [i32; 4]) -> Result<[i32; 4], G3dError> {
         let mut output = [0_i32; 4];
         for (row_index, result) in output.iter_mut().enumerate() {
             let mut accumulator = 0_i128;
@@ -546,6 +554,19 @@ mod tests {
         assert_eq!(
             G3dMatrix4::translation(FX32_ONE, 2 * FX32_ONE, 0).transform_position(position),
             Ok([13 * FX32_ONE, -FX32_ONE, 7 * FX32_ONE, FX32_ONE])
+        );
+    }
+
+    #[test]
+    fn homogeneous_transform_preserves_input_w() {
+        let matrix = G3dMatrix4::identity();
+        assert_eq!(
+            matrix.transform_homogeneous([FX32_ONE, -FX32_ONE, 0, FX32_ONE / 2]),
+            Ok([FX32_ONE, -FX32_ONE, 0, FX32_ONE / 2])
+        );
+        assert_eq!(
+            matrix.transform_position([FX32_ONE, -FX32_ONE, 0]),
+            Ok([FX32_ONE, -FX32_ONE, 0, FX32_ONE])
         );
     }
 
