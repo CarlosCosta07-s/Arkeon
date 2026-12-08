@@ -995,7 +995,7 @@ A referência Eidos foi consultada em `docs/boot.md`, commit `0fc02597aa50e4d868
 
 O vínculo atual dura somente durante a chamada síncrona do prefixo de diagnóstico. A sessão de `--prepare-os-init` ainda é temporária; o runtime persistente precisa manter o mesmo backing DTCM ligado durante inicialização, callbacks e frames. Isto não executa o restante de `OS_Init` nem comprova `InitSystem`, `NitroMain`, tela inicial ou gameplay.
 
-As próximas etapas após esta fronteira são a integração persistente da sessão e a implementação host de `OS_InitException` e `MI_Init`, respeitando dependências de CPU, exceções, MMIO e DMA sem executar assembly ARM no host.
+As próximas etapas após esta fronteira são a integração persistente da sessão e a implementação host de `OS_InitException`. `MI_Init` foi posteriormente integrado como etapa host pós-exceção e está documentado na seção 18.22; a sequência ainda não é chamada pelo prefixo anterior enquanto o tratamento de exceções não estiver implementado.
 
 ## 18.22 ABI host de `MI_Init` e registradores DMA ARM9 (08/12/2026)
 
@@ -1041,6 +1041,30 @@ A revisão NitroSDK `1302d791946b31809527a343b2c5d84f1c85111d` foi usada para co
 
 ### Limites e ordem de boot
 
-No NitroSDK ARM9, `OSi_InitVramExclusive` vem imediatamente depois de `OS_InitVAlarm`. A etapa host independente está pronta, mas ainda não é encadeada ao prefixo `OS_Init`: o serviço VAlarm/VCount real precisa ser implementado antes para preservar a ordem original.
+No NitroSDK ARM9, `OSi_InitVramExclusive` vem imediatamente depois de `OS_InitVAlarm`. O prefixo de inicialização de VAlarm já foi portado e a sequência MI → VAlarm → exclusividade VRAM está composta em `initialize_platinum_post_exception_services` (seção 18.24). O agendador de callbacks por scanline/VCount real ainda não está implementado; por isso a sequência continua sendo um serviço pós-exceção independente, não o `OS_Init` completo.
 
 Esta etapa não substitui os mapeamentos físicos VRAM, a arbitragem entre CPU/renderizador nem o scheduler de VAlarm. A inicialização do lock não prova o boot completo, `InitSystem`, `NitroMain` ou gameplay. A validação automatizada desta revisão está em andamento.
+## 18.24 Prefixo VAlarm e sequência de serviços pós-exceção (08/12/2026)
+
+### Referência e contrato
+
+A revisão NitroSDK `1302d791946b31809527a343b2c5d84f1c85111d` foi usada para conferir `libraries/os/src/os_valarm.c`, `libraries/os/src/os_vramExclusive.c` e a ordem ARM9 de `libraries/os/src/os_init.c`.
+
+`OS_InitVAlarm` faz a inicialização one-shot: marca VAlarm disponível, zera a fila vazia, desabilita `OS_IE_V_COUNT` (bit 2), zera `OSi_VFrameCount` e `OSi_PreviousVCount`. `OS_IsVAlarmAvailable` devolve o estado de disponibilidade. `OSi_InitVramExclusive` é chamado em seguida na sequência Nitro.
+
+### Implementação
+
+- `arkeon-ds-services::v_alarm::VAlarmInitState` guarda disponibilidade, frame count e último VCount por `GuestMemorySession`.
+- `arkeon-engine::v_alarm_ffi` exporta `OS_InitVAlarm` e `OS_IsVAlarmAvailable` por binding thread-local exclusivo à sessão. A primeira chamada inicializa os contadores e desabilita IRQ V_COUNT; chamadas seguintes são no-op, como no SDK.
+- `OS_IE_V_COUNT` usa a posição do registrador ARM9 Nitro (`1 << 2`).
+- A fixture C em `crates/ffi-probe/src/v_alarm_abi_probe.c` chama os símbolos Nitro e verifica disponibilidade, máscara IRQ e comportamento one-shot.
+- `initialize_platinum_v_alarm` chama a ABI C e verifica estado e readback.
+- `initialize_platinum_post_exception_services` compõe, na ordem Nitro, `initialize_platinum_mi_after_exception → initialize_platinum_v_alarm → initialize_platinum_vram_exclusive`. A função retorna relatórios independentes dos três serviços e interrompe a sequência na primeira falha.
+
+### Limites e pré-condições
+
+A função composta exige que o chamador já tenha concluído `OS_InitException`; ela **não** simula nem substitui esse handler. Também não executa o `OS_Init` completo.
+
+O prefixo de inicialização de VAlarm está implementado, mas a fila de `OSVAlarm`, criação/cancelamento de alarmes, comparação de scanlines, callbacks e avanço de `OSi_VFrameCount` a partir de eventos VCount reais ainda estão pendentes. `VBlankService` por frame não equivale ao VCount de cada linha. Não declarar VAlarm completo nem iniciar callbacks por scanline sem esse serviço.
+
+Os testes cobrem a inicialização one-shot, desabilitação de V_COUNT, isolamento entre sessões, ABI C e a ordem MI → VAlarm → VRAM. A validação automatizada da revisão que contém a composição está em andamento no GitHub Actions. Mesmo após essa etapa, `OS_InitException`, o mapa físico WRAM compartilhada, `OS_InitThread`, reset/cartão/PM e o runner persistente continuam pendentes; `InitSystem`, `NitroMain`, primeira tela e gameplay não foram demonstrados.
