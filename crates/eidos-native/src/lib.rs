@@ -231,6 +231,98 @@ impl Drop for EidosNsbmdModel {
     }
 }
 
+/// Metadados de uma textura indexada em um membro NSBTX.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EidosNsbtxTextureInfo {
+    /// Índice da entrada no dicionário Nitro.
+    pub index: u32,
+    /// Nome usado para associar o recurso ao material NSBMD.
+    pub name: String,
+    /// Largura em pixels.
+    pub width: u32,
+    /// Altura em pixels.
+    pub height: u32,
+    /// Formato GX DS (1 a 7).
+    pub format: u32,
+}
+
+/// Arquivo NSBTX carregado de um membro NARC e mantido em memória nativa.
+pub struct EidosNsbtxArchive {
+    handle: NonNull<c_void>,
+}
+
+impl EidosNsbtxArchive {
+    /// Abre um membro NSBTX já validado/localizado pelo NARC/VFS do Arkeon.
+    ///
+    /// O motor nativo mantém uma cópia limitada a 64 MiB; não retém o slice do chamador.
+    pub fn from_narc_member(data: &[u8]) -> Result<Self, EidosNativeError> {
+        const MAX_TEXTURE_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
+        if data.len() < 16 || data.len() > MAX_TEXTURE_ARCHIVE_BYTES {
+            return Err(EidosNativeError::InvalidTextureArchiveData);
+        }
+        let handle = ffi::texture_archive_open_bytes(data)
+            .ok_or(EidosNativeError::InvalidTextureArchiveData)?;
+        Ok(Self { handle })
+    }
+
+    /// Quantidade de entradas no dicionário de texturas.
+    #[must_use]
+    pub fn texture_count(&self) -> u32 {
+        ffi::texture_archive_count(self.handle)
+    }
+
+    /// Metadados de uma textura, ou None quando o índice não existe/é inválido.
+    #[must_use]
+    pub fn texture_info(&self, index: u32) -> Option<EidosNsbtxTextureInfo> {
+        let mut raw_name = [0 as c_char; 17];
+        let mut width = 0;
+        let mut height = 0;
+        let mut format = 0;
+        if !ffi::texture_archive_info(
+            self.handle, index, &mut raw_name, &mut width, &mut height, &mut format,
+        ) {
+            return None;
+        }
+        let name_bytes: Vec<u8> = raw_name
+            .iter()
+            .map(|byte| *byte as u8)
+            .take_while(|byte| *byte != 0)
+            .collect();
+        let name = String::from_utf8(name_bytes).ok()?;
+        if name.is_empty() || !name.is_ascii() {
+            return None;
+        }
+        Some(EidosNsbtxTextureInfo {
+            index, name, width, height, format,
+        })
+    }
+
+    /// Decodifica uma entrada NSBTX em RGBA8, incluindo a resolução da paleta.
+    pub fn decode_texture(&self, index: u32) -> Result<EidosRgbaImage, EidosNativeError> {
+        let info = self.texture_info(index)
+            .ok_or(EidosNativeError::TextureIndexOutOfRange(index))?;
+        let byte_count = usize::try_from(info.width)
+            .ok()
+            .and_then(|w| usize::try_from(info.height).ok().and_then(|h| w.checked_mul(h)))
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or(EidosNativeError::InvalidTextureData)?;
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact(byte_count)
+            .map_err(|_| EidosNativeError::RasterAllocationFailed)?;
+        pixels.resize(byte_count, 0);
+        if ffi::texture_archive_decode(self.handle, index, &mut pixels) != 0 {
+            return Err(EidosNativeError::InvalidTextureData);
+        }
+        Ok(EidosRgbaImage { width: info.width, height: info.height, pixels })
+    }
+}
+
+impl Drop for EidosNsbtxArchive {
+    fn drop(&mut self) {
+        ffi::texture_archive_close(self.handle);
+    }
+}
+
 /// Sessão de reprodução SSEQ criada a partir de um SDAT.
 ///
 /// A sessão possui uma cópia dos bytes SDAT e mantém o estado do sequenciador
@@ -275,6 +367,10 @@ pub enum EidosNativeError {
     AudioBufferTooLarge,
     /// Os bytes da textura ou sua paleta não formam uma textura DS válida.
     InvalidTextureData,
+    /// O membro fornecido não contém um arquivo NSBTX/TEX0 válido.
+    InvalidTextureArchiveData,
+    /// O índice não existe no dicionário de texturas NSBTX.
+    TextureIndexOutOfRange(u32),
     /// A lista de comandos GX é inválida ou não produz polígonos.
     InvalidDisplayList,
     /// A lista de comandos GX excede o limite de tamanho do adaptador.
@@ -311,6 +407,12 @@ impl Display for EidosNativeError {
             }
             Self::InvalidTextureData => {
                 formatter.write_str("os dados/paleta não formam uma textura DS válida")
+            },
+            Self::InvalidTextureArchiveData => {
+                formatter.write_str("o membro não contém um arquivo NSBTX/TEX0 válido")
+            }
+            Self::TextureIndexOutOfRange(index) => {
+                write!(formatter, "índice de textura NSBTX fora do intervalo: {index}")
             }
             Self::InvalidDisplayList => {
                 formatter.write_str("a lista de comandos GX é inválida ou não contém polígonos")
@@ -367,6 +469,23 @@ mod ffi {
             palette: *const u8,
             palette_bytes: u32,
             color0_transparent: i32,
+            output: *mut u8,
+            output_capacity: usize,
+        ) -> i32;
+        fn arkeon_eidos_texture_archive_open_bytes(data: *const u8, size: usize) -> *mut c_void;
+        fn arkeon_eidos_texture_archive_close(handle: *mut c_void);
+        fn arkeon_eidos_texture_archive_count(handle: *const c_void) -> u32;
+        fn arkeon_eidos_texture_archive_info(
+            handle: *const c_void,
+            index: u32,
+            name: *mut c_char,
+            width: *mut u32,
+            height: *mut u32,
+            format: *mut u32,
+        ) -> i32;
+        fn arkeon_eidos_texture_archive_decode(
+            handle: *const c_void,
+            index: u32,
             output: *mut u8,
             output_capacity: usize,
         ) -> i32;
@@ -432,6 +551,51 @@ mod ffi {
     pub(super) fn texture_byte_size(format: u32, width: u32, height: u32) -> u32 {
         // SAFETY: a função C recebe apenas valores escalares e não retém ponteiros.
         unsafe { arkeon_eidos_texture_byte_size(format, width, height) }
+    }
+
+    pub(super) fn texture_archive_open_bytes(data: &[u8]) -> Option<NonNull<c_void>> {
+        // SAFETY: o C copia os bytes antes de retornar e mantém apenas a cópia.
+        let handle = unsafe { arkeon_eidos_texture_archive_open_bytes(data.as_ptr(), data.len()) };
+        NonNull::new(handle)
+    }
+
+    pub(super) fn texture_archive_close(handle: NonNull<c_void>) {
+        // SAFETY: handle pertence a uma sessão viva e é consumido uma única vez.
+        unsafe { arkeon_eidos_texture_archive_close(handle.as_ptr()) };
+    }
+
+    pub(super) fn texture_archive_count(handle: NonNull<c_void>) -> u32 {
+        // SAFETY: handle representa um arquivo NSBTX ainda vivo.
+        unsafe { arkeon_eidos_texture_archive_count(handle.as_ptr()) }
+    }
+
+    pub(super) fn texture_archive_info(
+        handle: NonNull<c_void>,
+        index: u32,
+        name: &mut [c_char; 17],
+        width: &mut u32,
+        height: &mut u32,
+        format: &mut u32,
+    ) -> bool {
+        // SAFETY: os buffers de saída são graváveis e não são retidos pelo C.
+        unsafe {
+            arkeon_eidos_texture_archive_info(
+                handle.as_ptr(), index, name.as_mut_ptr(), width, height, format,
+            ) == 0
+        }
+    }
+
+    pub(super) fn texture_archive_decode(
+        handle: NonNull<c_void>,
+        index: u32,
+        output: &mut [u8],
+    ) -> i32 {
+        // SAFETY: output permanece válido até o C terminar de copiar os pixels.
+        unsafe {
+            arkeon_eidos_texture_archive_decode(
+                handle.as_ptr(), index, output.as_mut_ptr(), output.len(),
+            )
+        }
     }
 
     pub(super) fn texture_decode(
