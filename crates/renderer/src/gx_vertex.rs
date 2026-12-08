@@ -62,11 +62,60 @@ impl GxVertex {
     }
 }
 
+/// Registradores de material que pertencem ao polígono emitido pelo GX.
+///
+/// Os valores são mantidos crus para que os próximos estágios de rasterização
+/// possam interpretar os bits de alpha/culling/modo, formato e paleta de
+/// textura sem perder informação do display list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GxPolygonState {
+    /// POLYGON_ATTR ativo no BEGIN_VTXS que iniciou a primitiva.
+    pub attributes: u32,
+    /// TEXIMAGE_PARAM ativo quando o polígono foi construído.
+    pub texture_image_parameters: u32,
+    /// PLTT_BASE ativo quando o polígono foi construído.
+    pub texture_palette_base: u32,
+}
+
+impl GxPolygonState {
+    /// Alpha de 5 bits do registrador POLYGON_ATTR.
+    #[must_use]
+    pub const fn alpha(self) -> u8 {
+        ((self.attributes >> 16) & 0x1F) as u8
+    }
+
+    /// Modo de rasterização: modulate, decal, toon ou shadow.
+    #[must_use]
+    pub const fn polygon_mode(self) -> u8 {
+        ((self.attributes >> 4) & 0x03) as u8
+    }
+
+    /// Modo de culling de faces codificado nos bits 6–7.
+    #[must_use]
+    pub const fn culling_mode(self) -> u8 {
+        ((self.attributes >> 6) & 0x03) as u8
+    }
+
+    /// Formato de textura DS codificado em TEXIMAGE_PARAM.
+    #[must_use]
+    pub const fn texture_format(self) -> u8 {
+        ((self.texture_image_parameters >> 26) & 0x07) as u8
+    }
+
+    /// Indica se o polígono solicita uma textura.
+    #[must_use]
+    pub const fn textured(self) -> bool {
+        self.texture_format() != 0
+    }
+}
+
 /// Triângulo construído a partir de uma lista GX.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GxTriangle {
     /// Três vértices em ordem, incluindo winding para culling futuro.
     pub vertices: [GxVertex; 3],
+    /// Snapshot dos registradores de material deste polígono.
+    pub state: GxPolygonState,
 }
 
 /// Erro ao executar comandos de atributos e vértices GX.
@@ -186,6 +235,10 @@ pub struct GxVertexEngine {
     primitive_mode: Option<GxPrimitiveMode>,
     list_vertices: Vec<GxVertex>,
     triangles: Vec<GxTriangle>,
+    polygon_attributes: u32,
+    pending_polygon_attributes: u32,
+    texture_image_parameters: u32,
+    texture_palette_base: u32,
     position_test_result: [i32; 4],
     vector_test_result: [i16; 3],
     box_test_result: bool,
@@ -210,6 +263,10 @@ impl GxVertexEngine {
             primitive_mode: None,
             list_vertices: Vec::new(),
             triangles: Vec::new(),
+            polygon_attributes: 0,
+            pending_polygon_attributes: 0,
+            texture_image_parameters: 0,
+            texture_palette_base: 0,
             position_test_result: [0; 4],
             vector_test_result: [0; 3],
             box_test_result: false,
@@ -341,8 +398,21 @@ impl GxVertexEngine {
                     [parameter as u16 as i16, (parameter >> 16) as u16 as i16];
                 Ok(())
             }
+            GxOpcode::PolygonAttributes => {
+                self.pending_polygon_attributes = command.parameters[0];
+                Ok(())
+            }
+            GxOpcode::TextureImageParameters => {
+                self.texture_image_parameters = command.parameters[0];
+                Ok(())
+            }
+            GxOpcode::TexturePaletteBase => {
+                self.texture_palette_base = command.parameters[0];
+                Ok(())
+            }
             GxOpcode::BeginVertices => {
                 self.end_vertex_list();
+                self.polygon_attributes = self.pending_polygon_attributes;
                 self.primitive_mode = Some(GxPrimitiveMode::from_parameter(command.parameters[0]));
                 Ok(())
             }
@@ -539,6 +609,14 @@ impl GxVertexEngine {
         Ok(())
     }
 
+    fn current_polygon_state(&self) -> GxPolygonState {
+        GxPolygonState {
+            attributes: self.polygon_attributes,
+            texture_image_parameters: self.texture_image_parameters,
+            texture_palette_base: self.texture_palette_base,
+        }
+    }
+
     fn end_vertex_list(&mut self) {
         self.primitive_mode = None;
         self.list_vertices.clear();
@@ -690,7 +768,10 @@ impl GxVertexEngine {
         self.triangles
             .try_reserve(1)
             .map_err(|_| GxVertexError::AllocationFailed)?;
-        self.triangles.push(GxTriangle { vertices });
+        self.triangles.push(GxTriangle {
+            vertices,
+            state: self.current_polygon_state(),
+        });
         Ok(())
     }
 
@@ -698,11 +779,14 @@ impl GxVertexEngine {
         self.triangles
             .try_reserve(2)
             .map_err(|_| GxVertexError::AllocationFailed)?;
+        let state = self.current_polygon_state();
         self.triangles.push(GxTriangle {
             vertices: [vertices[0], vertices[1], vertices[2]],
+            state,
         });
         self.triangles.push(GxTriangle {
             vertices: [vertices[0], vertices[2], vertices[3]],
+            state,
         });
         Ok(())
     }
@@ -785,6 +869,50 @@ mod tests {
             triangle.vertices[1].clip_position,
             [2 * FX32_ONE, FX32_ONE, 0, FX32_ONE]
         );
+    }
+
+    #[test]
+    fn polygon_state_is_snapshotted_and_polygon_attributes_wait_for_next_begin() {
+        let mut engine = GxVertexEngine::new();
+        let first_attributes = (19_u32 << 16) | (1 << 6) | (1 << 15);
+        let first_texture = (4_u32 << 26) | (1 << 16) | (1 << 17);
+        let first_palette = 0x123;
+
+        engine
+            .apply(&command(GxOpcode::PolygonAttributes, &[first_attributes]))
+            .unwrap();
+        engine
+            .apply(&command(GxOpcode::TextureImageParameters, &[first_texture]))
+            .unwrap();
+        engine
+            .apply(&command(GxOpcode::TexturePaletteBase, &[first_palette]))
+            .unwrap();
+
+        begin(&mut engine, 0);
+        engine.apply(&vertex16(0, 0, 0)).unwrap();
+        engine.apply(&vertex16(FX32_ONE as i16, 0, 0)).unwrap();
+        engine.apply(&vertex16(0, FX32_ONE as i16, 0)).unwrap();
+
+        // POLYGON_ATTR não muda a primitiva que já começou.
+        let second_attributes = 7_u32 << 16;
+        engine
+            .apply(&command(GxOpcode::PolygonAttributes, &[second_attributes]))
+            .unwrap();
+        let first = engine.take_triangles().remove(0);
+        assert_eq!(first.state.attributes, first_attributes);
+        assert_eq!(first.state.texture_image_parameters, first_texture);
+        assert_eq!(first.state.texture_palette_base, first_palette);
+        assert_eq!(first.state.alpha(), 19);
+        assert_eq!(first.state.culling_mode(), 1);
+        assert_eq!(first.state.texture_format(), 4);
+        assert!(first.state.textured());
+
+        begin(&mut engine, 0);
+        engine.apply(&vertex16(0, 0, 0)).unwrap();
+        engine.apply(&vertex16(FX32_ONE as i16, 0, 0)).unwrap();
+        engine.apply(&vertex16(0, FX32_ONE as i16, 0)).unwrap();
+        let second = engine.take_triangles().remove(0);
+        assert_eq!(second.state.attributes, second_attributes);
     }
 
     #[test]
