@@ -25,7 +25,7 @@ pub const GX_COMMAND_FIFO_CAPACITY: usize = 256;
 pub const GX_COMMAND_PIPE_CAPACITY: usize = 4;
 
 const INDIRECT_OPCODE_BASE: u8 = 0x10;
-const INDIRECT_OPCODE_COUNT: usize = 0x60;
+const INDIRECT_OPCODE_COUNT: usize = 0x70;
 
 /// Uma entrada da Geometry Engine: opcode e parâmetro de 32 bits.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -290,7 +290,7 @@ impl DsGeometryFifo {
         opcode: u8,
         value: u32,
     ) -> Result<(), DsGeometryFifoError> {
-        if !(INDIRECT_OPCODE_BASE..0x70).contains(&opcode) {
+        if !(INDIRECT_OPCODE_BASE..0x80).contains(&opcode) {
             return Err(DsGeometryFifoError::InvalidCommandPort { opcode });
         }
         let Some(parameter_count) = gx_opcode_parameter_count(opcode) else {
@@ -624,6 +624,32 @@ mod tests {
             assert_eq!(entry.opcode, 0x16);
             assert_eq!(entry.parameter, 0xA0 + expected);
         }
+    }
+
+    #[test]
+    fn indirect_port_range_includes_box_position_and_vector_tests() {
+        let mut fifo = DsGeometryFifo::new();
+        fifo.write_command_port(0x70, 0x10).unwrap();
+        fifo.write_command_port(0x70, 0x20).unwrap();
+        assert_eq!(fifo.pending_entry_count(), 0);
+        fifo.write_command_port(0x70, 0x30).unwrap();
+
+        assert_eq!(fifo.pending_entry_count(), 3);
+        for expected in [0x10, 0x20, 0x30] {
+            let entry = fifo.take_pipe_entry().unwrap();
+            assert_eq!(entry.opcode, 0x70);
+            assert_eq!(entry.parameter, expected);
+        }
+
+        for (opcode, parameters) in [(0x71, &[0xA0, 0xB0][..]), (0x72, &[0xC0][..])] {
+            for parameter in parameters {
+                fifo.write_command_port(opcode, *parameter).unwrap();
+            }
+        }
+        assert_eq!(fifo.pending_entry_count(), 3);
+        assert_eq!(fifo.take_pipe_entry().unwrap().opcode, 0x71);
+        assert_eq!(fifo.take_pipe_entry().unwrap().opcode, 0x71);
+        assert_eq!(fifo.take_pipe_entry().unwrap().opcode, 0x72);
     }
 
     #[test]

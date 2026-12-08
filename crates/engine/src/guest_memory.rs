@@ -2338,7 +2338,8 @@ impl GuestMemorySession {
                 });
             }
             let value = u32::from_le_bytes([source[0], source[1], source[2], source[3]]);
-            let opcode = ((guest_address.get() - GX_COMMAND_PORTS_ADDRESS_BASE) / 4) as u8;
+            let opcode = ((guest_address.get() - GX_COMMAND_PORTS_ADDRESS_BASE) / 4) as u8
+                + 0x10;
             self.geometry_fifo
                 .write_command_port(opcode, value)
                 .map_err(GuestMemoryError::GeometryFifo)?;
@@ -4311,7 +4312,7 @@ mod tests {
         use arkeon_ds_services::geometry_fifo::{GX_COMMAND_PORTS_ADDRESS_BASE, GX_STATUS_ADDRESS};
 
         let mut session = GuestMemorySession::new(32, 16);
-        let port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x10 * 4);
+        let port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE);
         let status = GuestAddress::new(GX_STATUS_ADDRESS);
         session
             .write_u32_le(GuestMemoryDomain::Arm9, port, 2)
@@ -4331,5 +4332,48 @@ mod tests {
                 length: 2
             })
         );
+    }
+
+    #[test]
+    fn session_maps_last_indirect_ports_to_box_position_and_vector_tests() {
+        use arkeon_ds_services::geometry_fifo::GX_COMMAND_PORTS_ADDRESS_BASE;
+
+        let mut session = GuestMemorySession::new(32, 16);
+        let box_port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x60 * 4);
+        let position_port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x61 * 4);
+        let vector_port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x62 * 4);
+
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, box_port, 1)
+            .unwrap();
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, box_port, 2)
+            .unwrap();
+        assert_eq!(session.take_geometry_fifo_pipe_entry(), None);
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, box_port, 3)
+            .unwrap();
+        for expected in [1, 2, 3] {
+            let entry = session.take_geometry_fifo_pipe_entry().unwrap();
+            assert_eq!(entry.opcode, 0x70);
+            assert_eq!(entry.parameter, expected);
+        }
+
+        for expected in [4, 5] {
+            session
+                .write_u32_le(GuestMemoryDomain::Arm9, position_port, expected)
+                .unwrap();
+        }
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, vector_port, 6)
+            .unwrap();
+        let entries = [
+            session.take_geometry_fifo_pipe_entry().unwrap(),
+            session.take_geometry_fifo_pipe_entry().unwrap(),
+            session.take_geometry_fifo_pipe_entry().unwrap(),
+        ];
+        assert_eq!(entries[0].opcode, 0x71);
+        assert_eq!(entries[1].opcode, 0x71);
+        assert_eq!(entries[2].opcode, 0x72);
     }
 }
