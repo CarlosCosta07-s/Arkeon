@@ -347,9 +347,9 @@ impl EidosNsbmdNsbtxScene {
             .try_reserve_exact(node_count as usize)
             .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
         for index in 0..node_count {
-            let node = model.node(index).ok_or(
-                EidosNsbmdSceneError::NodePose(EidosNativeError::ModelNodeIndexOutOfRange(index)),
-            )?;
+            let node = model.node(index).ok_or(EidosNsbmdSceneError::NodePose(
+                EidosNativeError::ModelNodeIndexOutOfRange(index),
+            ))?;
             bind_pose.push(node.local);
         }
 
@@ -446,12 +446,12 @@ impl EidosNsbmdNsbtxScene {
             .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
         for target in animation.target_indices() {
             let index = u32::from(target);
-            let node = self.node(index).ok_or(
-                EidosNsbmdSceneError::Nsbca(EidosNsbcaError::TargetNodeOutOfRange {
+            let node = self.node(index).ok_or(EidosNsbmdSceneError::Nsbca(
+                EidosNsbcaError::TargetNodeOutOfRange {
                     target,
                     node_count: self.node_count(),
-                }),
-            )?;
+                },
+            ))?;
             if let Some(local) = animation
                 .sample_local_matrix_fx32(&node, frame_fx32)
                 .map_err(EidosNsbmdSceneError::Nsbca)?
