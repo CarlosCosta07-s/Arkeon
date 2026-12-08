@@ -199,9 +199,6 @@ impl EidosNsbcaAnimation {
         compose_local_matrix(translation, scale, rotation).map(Some)
     }
 
-    pub(crate) fn tracks(&self) -> &[AnimationTrack] {
-        &self.tracks
-    }
 }
 
 /// Arquivo BCA0 que contém animações nomeadas em uma ou mais seções JNT0.
@@ -466,7 +463,7 @@ fn parse_joint_section(
         .checked_add(8)
         .ok_or(EidosNsbcaError::ResourceLimit)?;
     checked_range(bytes, info_start, 16, section_end)?;
-    let count = usize::from(read_u8(bytes, info_start, section_end)?);
+    let count = usize::from(read_u8(bytes, info_start + 1, section_end)?);
     if count > MAX_ANIMATIONS {
         return Err(EidosNsbcaError::ResourceLimit);
     }
