@@ -192,6 +192,8 @@ pub enum EidosNsbmdSceneError {
     AllocationFailed,
     /// A renderização do modelo falhou.
     Render(EidosNativeError),
+    /// A pose de um node/bone foi recusada.
+    NodePose(EidosNativeError),
 }
 
 impl Display for EidosNsbmdSceneError {
@@ -209,6 +211,7 @@ impl Display for EidosNsbmdSceneError {
                 formatter.write_str("não foi possível reservar os bindings de textura")
             }
             Self::Render(error) => write!(formatter, "renderização NSBMD: {error}"),
+            Self::NodePose(error) => write!(formatter, "pose NSBMD: {error}"),
         }
     }
 }
@@ -218,7 +221,9 @@ impl Error for EidosNsbmdSceneError {
         match self {
             Self::Model(error) => Some(error),
             Self::TextureArchive(error) => Some(error),
-            Self::TextureDecode { source, .. } | Self::Render(source) => Some(source),
+            Self::TextureDecode { source, .. }
+            | Self::Render(source)
+            | Self::NodePose(source) => Some(source),
             Self::MissingTextureName { .. } | Self::AllocationFailed => None,
         }
     }
@@ -333,7 +338,7 @@ impl EidosNsbmdNsbtxScene {
     ) -> Result<(), EidosNsbmdSceneError> {
         self.model
             .set_node_local(index, local)
-            .map_err(EidosNsbmdSceneError::Render)
+            .map_err(EidosNsbmdSceneError::NodePose)
     }
 
     /// Renderiza o modelo com view/projection em fx32 20.12 e suas texturas NSBTX.
