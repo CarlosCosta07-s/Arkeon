@@ -10,6 +10,7 @@ use std::io::Read;
 use arkeon_cartridge::{NarcArchive, NarcError};
 use arkeon_engine::data_vfs::{DataVfs, DataVfsError};
 use arkeon_renderer::eidos_native::{EidosNsbmdNsbtxScene, EidosNsbmdSceneError};
+use arkeon_renderer::nsbca::{EidosNsbcaArchive, EidosNsbcaError};
 
 /// Erros ao resolver e abrir recursos NSBMD/NSBTX através do DataVfs.
 #[derive(Debug)]
@@ -76,6 +77,47 @@ impl Error for EidosModelVfsError {
             }
         }
     }
+}
+
+/// Erros ao resolver e decodificar NSBCA através do VFS de dados/mods.
+#[derive(Debug)]
+pub enum EidosNsbcaVfsError {
+    /// O recurso NARC ou o membro solicitado não pôde ser resolvido.
+    Resource(EidosModelVfsError),
+    /// O membro não contém um BCA0/JNT0 válido.
+    Decoder(EidosNsbcaError),
+}
+
+impl Display for EidosNsbcaVfsError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Resource(error) => write!(formatter, "recurso NSBCA no VFS: {error}"),
+            Self::Decoder(error) => write!(formatter, "decoder NSBCA: {error}"),
+        }
+    }
+}
+
+impl Error for EidosNsbcaVfsError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Resource(error) => Some(error),
+            Self::Decoder(error) => Some(error),
+        }
+    }
+}
+
+/// Resolve um membro NSBCA pelo DataVfs, respeitando overrides de mods.
+///
+/// O retorno contém todas as animações nomeadas do BCA0; o chamador seleciona
+/// por índice ou nome e aplica quadros com EidosNsbmdNsbtxScene::apply_nsbca_frame.
+pub fn load_eidos_nsbca_archive_from_vfs(
+    vfs: &DataVfs,
+    narc_path: &str,
+    member_index: usize,
+) -> Result<EidosNsbcaArchive, EidosNsbcaVfsError> {
+    let member = read_narc_member_from_vfs(vfs, narc_path, member_index)
+        .map_err(EidosNsbcaVfsError::Resource)?;
+    EidosNsbcaArchive::parse(&member).map_err(EidosNsbcaVfsError::Decoder)
 }
 
 /// Resolve e carrega um modelo NSBMD e seu arquivo NSBTX através do VFS do Arkeon.
