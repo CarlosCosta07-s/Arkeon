@@ -194,3 +194,9 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 - ndsdoc — [Matrix Commands](https://ndsdoc.gbadev.net/3d_matrix_commands.html) registra os quatro modos, as operações 4×4/4×3/3×3, os campos carregados linha por linha e os casos de posição/direcional.
 - ndsdoc — [Geometry Engine](https://ndsdoc.gbadev.net/3d_geometry_engine.html) descreve a FIFO e o envio direto/indireto dos comandos; GBATEK oferece uma referência complementar para a ordem C=M×C e as exceções dos modos 1/2.
 - O Arkeon converte a convenção GX para o seu núcleo por vetores-coluna transpondo as matrizes de entrada. O módulo próprio `arkeon-renderer::gx_matrix` ainda não executa comandos de pilha, vértices, iluminação ou texturas. Ver [GX_MATRIX_EXECUTION.md](GX_MATRIX_EXECUTION.md).
+
+## Execução inicial de vértices GX
+
+- [ndsdoc — Vertex and Polygon Commands](https://ndsdoc.gbadev.net/3d_vertex_polygon_commands.html) documenta VTX_16/10, VTX_XY/XZ/YZ, VTX_DIFF, atributos e tipos de primitiva.
+- [GBATEK — VTX_DIFF](https://archive.ph/Ws1cO) descreve a codificação signed de 10 bits, a extensão para a coordenada com 12 bits fracionários e o alcance efetivo de aproximadamente ±0,125.
+- [melonDS — GPU3D.cpp](https://github.com/melonDS-emu/melonDS/blob/master/src/GPU3D.cpp) é uma implementação pública consultada para comparação de comportamento da Geometry Engine, não uma fonte de código copiado. O Arkeon mantém uma implementação Rust independente. Escopo e limites em [GX_VERTEX_EXECUTION.md](GX_VERTEX_EXECUTION.md).
