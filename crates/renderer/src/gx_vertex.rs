@@ -472,7 +472,9 @@ impl GxVertexEngine {
 
     fn apply_box_test(&mut self, command: &GxCommand) -> Result<(), GxVertexError> {
         if self.primitive_mode.is_some() {
-            return Err(GxVertexError::TestCommandInsideVertexList(command.raw_opcode));
+            return Err(GxVertexError::TestCommandInsideVertexList(
+                command.raw_opcode,
+            ));
         }
         // Origem XYZ e extensões X/Y/Z assinadas em 4.12.
         let p0 = command.parameters[0];
