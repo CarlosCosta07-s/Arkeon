@@ -4,12 +4,16 @@
 //! normalizados e não conhece tipos de Winit nem detalhes do ciclo de vida nativo.
 
 mod gx_geometry_host;
+mod platinum_frame_host;
 mod hardware_2d_host;
 mod wgpu_presenter;
 mod window_host;
 
 pub use gx_geometry_host::{GxGeometryDrainReport, GxGeometryHostError, GxGeometryHostSession};
-pub use hardware_2d_host::{Hardware2dHostError, Hardware2dHostSession, UnifiedSceneRequest};
+pub use platinum_frame_host::{PlatinumFrameHostError, PlatinumFrameHostOutput, PlatinumFrameHostSession};
+pub use hardware_2d_host::{
+    Hardware2dHostError, Hardware2dHostSession, Hardware2dUnifiedFrame, UnifiedSceneRequest,
+};
 pub use wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError, aspect_fit_scale};
 
 pub use window_host::{
