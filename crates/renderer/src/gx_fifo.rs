@@ -154,14 +154,14 @@ pub struct GxCommand {
 pub enum GxCommandStreamError {
     /// Um byte zero apareceu antes de outro opcode no mesmo command word.
     NonTrailingEmptySlot {
-        /// Índice da palavra de comandos dentro da sequência recebida.
+        /// Índice da command word na fatia total (inclui parâmetros anteriores).
         word_index: usize,
         /// Slot vazio (0..=3) que interrompeu a sequência.
         slot: u8,
     },
     /// O fluxo terminou antes de fornecer todos os parâmetros de um comando.
     MissingParameters {
-        /// Índice da palavra de comandos dentro da sequência recebida.
+        /// Índice da command word na fatia total (inclui parâmetros anteriores).
         word_index: usize,
         /// Opcode original.
         opcode: u8,
@@ -416,6 +416,19 @@ mod tests {
                 "opcode 0x{raw:02X}"
             );
         }
+    }
+
+    #[test]
+    fn consumes_zero_dummy_word_after_a_trailing_zero_parameter_command() {
+        let words = [
+            command_word([0x41, 0, 0, 0]),
+            0,
+            command_word([0x15, 0, 0, 0]),
+        ];
+        let commands = decode_gx_command_stream(&words).unwrap();
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].opcode, GxOpcode::EndVertices);
+        assert_eq!(commands[1].opcode, GxOpcode::Identity);
     }
 
     #[test]
