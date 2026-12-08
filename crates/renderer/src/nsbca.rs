@@ -1032,8 +1032,10 @@ mod tests {
     #[test]
     fn decodes_compact_basis_rotation_matrix() {
         assert_eq!(
-            super::basis_matrix([0x8000, 0, 0, 0, 0x8000]).unwrap(),
-            [4096, 0, 0, 0, 4096, 0, 0, 0, 4096]
+            // +1.0 is not representable in signed 1.0.12; use its
+            // largest positive value (4095 / 4096) for both basis axes.
+            super::basis_matrix([0x7FF8, 0, 0, 0, 0x7FF8]).unwrap(),
+            [4095, 0, 0, 0, 4095, 0, 0, 0, 4094]
         );
     }
 
