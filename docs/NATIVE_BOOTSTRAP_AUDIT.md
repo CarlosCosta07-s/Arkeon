@@ -996,3 +996,26 @@ A referência Eidos foi consultada em `docs/boot.md`, commit `0fc02597aa50e4d868
 O vínculo atual dura somente durante a chamada síncrona do prefixo de diagnóstico. A sessão de `--prepare-os-init` ainda é temporária; o runtime persistente precisa manter o mesmo backing DTCM ligado durante inicialização, callbacks e frames. Isto não executa o restante de `OS_Init` nem comprova `InitSystem`, `NitroMain`, tela inicial ou gameplay.
 
 As próximas etapas após esta fronteira são a integração persistente da sessão e a implementação host de `OS_InitException` e `MI_Init`, respeitando dependências de CPU, exceções, MMIO e DMA sem executar assembly ARM no host.
+
+## 18.22 ABI host de `MI_Init` e registradores DMA ARM9 (08/12/2026)
+
+### Referência e contrato
+
+A implementação foi conferida contra a revisão NitroSDK fixada em `eaae40f199c0a8827947afbc33227b6ba2f9d45c`:
+
+- `libraries/mi/src/mi_init.c`: em ARM9, `MI_Init` chama `MI_SetWramBank(MI_WRAM_ARM7_ALL)` e `MI_StopDma(0)`.
+- `libraries/mi/src/mi_wram.c` e `include/nitro/hw/ARM9/ioreg_GX.h`: `MI_WRAM_ARM7_ALL` grava `0x03` no campo WRAMCNT em `0x04000247`.
+- `libraries/mi/src/mi_dma.c`, `include/nitro/mi/dma.h` e `include/nitro/hw/ARM9/ioreg_MI.h`: `MI_StopDma(0)` limpa MODE (`0x38000000`), CM (`0x02000000`) e E (`0x80000000`) do DMA0CNT, mantendo os outros campos. No halfword superior de DMA0CNT, o mask equivalente é `0xBA00`, no endereço `0x040000BA`.
+
+### Implementação
+
+- `arkeon-ds-services::dma::DsDmaRegisterFile` mantém a janela de estado dos registradores DMA por endpoint, sem compartilhar estado ARM9/ARM7.
+- `GuestMemorySession` encaminha leituras e escritas MMIO da janela `0x040000B0..0x040000DF` para o backing correspondente. Acesso que ultrapassa os limites da janela é rejeitado.
+- `arkeon-engine::mi_ffi` exporta o símbolo C `MI_Init`. O vínculo é thread-local, exclusivo por sessão e usa o mesmo MMIO guest que os demais serviços. A operação desabilita IRQ durante as escritas e restaura o estado anterior mesmo se o acesso MMIO falhar.
+- `initialize_platinum_mi_after_exception` chama o símbolo C e verifica por readback WRAMCNT e DMA0CNT. Ela representa a etapa na posição do SDK: depois de `OS_InitException` e antes de `OS_InitVAlarm`.
+
+### Testes e limites
+
+Os testes cobrem armazenamento e limites da janela DMA, isolamento ARM9/ARM7, máscara exata de stop de DMA0, preservação dos demais bits de DMA0CNT, binding aninhado, falha sem sessão e readback da etapa de inicialização.
+
+**Limite obrigatório:** o backing atual não executa transferências DMA, não modela arbitragem/bloqueio de barramento e não conclui `MI_Init` dentro de uma sequência `OS_Init` end-to-end. A função `initialize_platinum_os_init_foundation` permanece intencionalmente limitada ao prefixo anterior. Não chamar a etapa MI antes de implementar `OS_InitException` no host. `NitroMain`, `InitSystem` e gameplay continuam não demonstrados.
