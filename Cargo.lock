@@ -114,6 +114,8 @@ version = "0.1.0"
 name = "arkeon-platform-host"
 version = "0.1.0"
 dependencies = [
+ "pkg-config",
+ "cc",
  "arkeon-ds-services",
  "arkeon-eidos-native",
  "arkeon-engine",

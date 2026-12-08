@@ -2,6 +2,15 @@
 name = "arkeon-platform-host"
 version.workspace = true
 edition.workspace = true
+build = "build.rs"
+
+[features]
+default = []
+sdl3-host = []
+
+[build-dependencies]
+cc = { version = "=1.12.0", default-features = false }
+pkg-config = { version = "=0.3.34", default-features = false }
 
 [dependencies]
 arkeon-eidos-native = { path = "../eidos-native" }
