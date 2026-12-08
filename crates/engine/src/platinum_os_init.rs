@@ -258,7 +258,7 @@ pub fn initialize_platinum_vram_exclusive(
     session: &mut GuestMemorySession,
 ) -> Result<PlatinumVramExclusiveReport, PlatinumVramExclusiveError> {
     let failures_before = crate::vram_exclusive_ffi::vram_exclusive_api_failure_count();
-    session.with_vram_exclusive_c_api(crate::vram_exclusive_ffi::osi_init_vram_exclusive);
+    session.with_vram_exclusive_c_api(|| crate::vram_exclusive_ffi::osi_init_vram_exclusive());
 
     if crate::vram_exclusive_ffi::vram_exclusive_api_failure_count() != failures_before {
         return Err(PlatinumVramExclusiveError::ApiFailure);
