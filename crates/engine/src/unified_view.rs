@@ -89,7 +89,10 @@ pub enum ScenePlan {
     /// Receita One Screen reconhecida.
     OneScreen(SceneRecipe),
     /// A cena ainda não tem receita: preservar a apresentação dual.
-    DualScreenFallback { scene: PlatinumScene },
+    DualScreenFallback {
+        /// Cena que não possui uma receita One Screen aprovada.
+        scene: PlatinumScene,
+    },
 }
 
 /// Resolve a apresentação sem adivinhar cenas por amostragem de pixels.
