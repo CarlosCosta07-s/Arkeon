@@ -8,14 +8,14 @@
 
 use core::cell::{Cell, RefCell};
 use core::marker::PhantomData;
-use std::rc::Rc;
 use std::ptr::NonNull;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use arkeon_ds_services::{
-    DMA0_CONTROL_HIGH_ADDRESS, DMA_STOP_CLEAR_MASK_HIGH, VRAMCNT_REGISTER_BASE,
-};
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+use arkeon_ds_services::{
+    DMA_STOP_CLEAR_MASK_HIGH, DMA0_CONTROL_HIGH_ADDRESS, VRAMCNT_REGISTER_BASE,
+};
 
 const MI_WRAM_ARM7_ALL: u8 = 0x03;
 
@@ -66,9 +66,8 @@ impl Drop for MiApiBindingGuard<'_> {
 }
 
 fn with_active_session_mut<R>(operation: impl FnOnce(&mut GuestMemorySession) -> R) -> Option<R> {
-    let mut pointer = ACTIVE_SESSIONS.with(|sessions| {
-        sessions.borrow().last().map(|(_, pointer)| *pointer)
-    })?;
+    let mut pointer =
+        ACTIVE_SESSIONS.with(|sessions| sessions.borrow().last().map(|(_, pointer)| *pointer))?;
 
     // SAFETY: bind_mi_api mantém o borrow mutável exclusivo no lifetime do
     // guarda, que é !Send/!Sync e remove o ponteiro ao sair do escopo.
@@ -128,7 +127,7 @@ mod tests {
     use super::{bind_mi_api, mi_api_failure_count, mi_init};
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use arkeon_ds_services::{
-        DMA0_CONTROL_HIGH_ADDRESS, DMA_STOP_CLEAR_MASK_HIGH, VRAMCNT_REGISTER_BASE,
+        DMA_STOP_CLEAR_MASK_HIGH, DMA0_CONTROL_HIGH_ADDRESS, VRAMCNT_REGISTER_BASE,
     };
 
     #[test]
@@ -139,7 +138,11 @@ mod tests {
         let original_control = 0xFFFF_u16;
 
         session
-            .write(GuestMemoryDomain::Arm9, GuestAddress::new(VRAMCNT_REGISTER_BASE + 7), &[1])
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(VRAMCNT_REGISTER_BASE + 7),
+                &[1],
+            )
             .expect("preparar WRAMCNT inicial");
         session
             .write_u16_le(GuestMemoryDomain::Arm9, control_address, original_control)
@@ -163,10 +166,7 @@ mod tests {
             .read_u16_le(GuestMemoryDomain::Arm9, control_address)
             .expect("ler DMA0CNT");
         assert_eq!(wram, [3]);
-        assert_eq!(
-            control_after,
-            original_control & !DMA_STOP_CLEAR_MASK_HIGH
-        );
+        assert_eq!(control_after, original_control & !DMA_STOP_CLEAR_MASK_HIGH);
         assert_eq!(
             mi_api_failure_count(),
             before_failures,
