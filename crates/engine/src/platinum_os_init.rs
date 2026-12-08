@@ -110,7 +110,12 @@ pub enum PlatinumMiInitError {
     /// MI_Init não deixou WRAMCNT configurado para ARM7.
     WramBankNotAssigned(u8),
     /// MI_Init não limpou exatamente os bits de stop de DMA0.
-    Dma0ControlMismatch { expected: u16, actual: u16 },
+    Dma0ControlMismatch {
+        /// Valor de DMA0CNT high que deveria resultar da operação MI_StopDma.
+        expected: u16,
+        /// Valor de DMA0CNT high observado no readback guest.
+        actual: u16,
+    },
 }
 
 impl Display for PlatinumMiInitError {
