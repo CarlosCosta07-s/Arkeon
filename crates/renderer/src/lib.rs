@@ -18,6 +18,7 @@ pub mod g3d;
 pub mod gx_fifo;
 pub mod gx_matrix;
 pub mod gx_vertex;
+pub mod g3d_texture;
 pub mod hardware_2d;
 pub mod mosaic;
 pub mod obj;
