@@ -11,7 +11,7 @@ use arkeon_cartridge::{NarcArchive, NarcError};
 use arkeon_engine::data_vfs::{DataVfs, DataVfsError};
 use arkeon_renderer::eidos_native::{EidosNsbmdNsbtxScene, EidosNsbmdSceneError};
 use arkeon_renderer::nsbca::{
-    EidosNsbcaAnimation, EidosNsbcaArchive, EidosNsbcaError, EidosNsbcaPlayback,
+    EidosNsbcaArchive, EidosNsbcaError, EidosNsbcaPlayback,
     EidosNsbcaPlaybackMode,
 };
 
