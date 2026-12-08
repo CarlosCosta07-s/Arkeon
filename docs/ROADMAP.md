@@ -500,3 +500,16 @@ A composição host está integrada para os buffers 2D atualmente renderizados e
 - [ ] Implementar execução de transferências DMA e seus requisitos de barramento/IRQ antes de declarar DMA completo.
 
 A etapa MI está implementada e testável como serviço host independente. Ela ainda não está conectada ao prefixo de OS_Init, deliberadamente, porque a etapa anterior (`OS_InitException`) ainda não foi fechada. Ver [NATIVE_BOOTSTRAP_AUDIT.md](NATIVE_BOOTSTRAP_AUDIT.md), seção 18.22.
+
+### Subetapa 1.20 — OSi_InitVramExclusive e ownership A–I (08/12/2026)
+
+- [x] Conferir `OSi_InitVramExclusive`, `OSi_TryLockVram`, `OSi_UnlockVram` e máscaras A–I no NitroSDK fixado.
+- [x] Implementar bitmap de exclusividade e nove lock IDs por sessão guest.
+- [x] Reproduzir aquisição all-or-nothing, reaquisição pelo mesmo lock ID e liberação apenas pelo proprietário.
+- [x] Exportar a ABI C Nitro `OSi_InitVramExclusive`, `OSi_TryLockVram` e `OSi_UnlockVram`.
+- [x] Adicionar fixture C que chama os símbolos exportados e cobre conflito, reaquisição e liberação seletiva.
+- [x] Adicionar etapa host `initialize_platinum_vram_exclusive` com readback do bitmap.
+- [ ] Implementar e validar VAlarm/VCount; depois encadear na ordem original `OS_InitVAlarm → OSi_InitVramExclusive`.
+- [ ] Integrar as operações de lock com o ciclo de vida do renderer e chamadas de Platinum que usam VRAM exclusiva.
+
+A etapa de exclusividade está pronta isoladamente; a sequência geral do `OS_Init` ainda aguarda o serviço VAlarm/VCount.
