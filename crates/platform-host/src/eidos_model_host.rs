@@ -681,7 +681,8 @@ fn read_narc_member_from_vfs(
 #[cfg(test)]
 mod tests {
     use super::{
-        EidosModelVfsError, load_eidos_nsbca_archive_from_vfs, parse_map_prop_animation_list_entry,
+        EidosMapPropPlayerResources, EidosModelVfsError, load_eidos_map_prop_nsbmd_player_from_vfs,
+        load_eidos_nsbca_archive_from_vfs, parse_map_prop_animation_list_entry,
         read_narc_member_from_vfs, resolve_map_prop_animation_from_vfs,
     };
     use arkeon_engine::data_vfs::DataVfs;
@@ -881,6 +882,31 @@ mod tests {
             resolve_map_prop_animation_from_vfs(&vfs, 0, 2).expect("resolver slot vazio"),
             None
         );
+    }
+
+    #[test]
+    fn map_prop_player_respects_deferred_loading_phase() {
+        let mods = TestRoot::new();
+        mods.write(
+            "arc/bm_anime_list.narc/0.bin",
+            &map_prop_animation_entry(0b01, 0, [12, -1, -1, -1]),
+        );
+        let mut vfs = DataVfs::empty();
+        vfs.add_mod_root(mods.path()).expect("montar mod");
+
+        let resources = EidosMapPropPlayerResources {
+            model_narc_path: "missing/model.narc",
+            model_member_index: 0,
+            texture_narc_path: "missing/texture.narc",
+            texture_member_index: 0,
+            map_prop_model_id: 0,
+            animation_index: 0,
+            is_deferred_loading: false,
+            playback_mode: super::EidosNsbcaPlaybackMode::Loop,
+        };
+        let player = load_eidos_map_prop_nsbmd_player_from_vfs(&vfs, &resources)
+            .expect("fase normal não deve tentar carregar o recurso diferido");
+        assert!(player.is_none());
     }
 
     #[test]
