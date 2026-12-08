@@ -1818,6 +1818,21 @@ impl GuestMemorySession {
         crate::ds_address_ffi::bind_ds_address_api(self, domain)
     }
 
+    /// Vincula a ABI C de MI_Init ao estado MMIO desta sessão ARM9.
+    ///
+    /// O guarda mantém o borrow mutável exclusivo enquanto o serviço lê e
+    /// atualiza WRAMCNT e DMA0CNT. O símbolo MI_Init não executa DMA.
+    #[must_use = "mantenha o binding vivo durante a chamada C MI_Init"]
+    pub fn bind_mi_c_api(&mut self) -> crate::mi_ffi::MiApiBindingGuard<'_> {
+        crate::mi_ffi::bind_mi_api(self)
+    }
+
+    /// Executa MI_Init com o MMIO guest desta sessão vinculado.
+    pub fn with_mi_c_api<R>(&mut self, operation: impl FnOnce() -> R) -> R {
+        let _binding = self.bind_mi_c_api();
+        operation()
+    }
+
     /// Vincula os símbolos C do checker IRQ à memória guest desta sessão.
     ///
     /// O borrow mutável impede acessos concorrentes pelo host durante a chamada
