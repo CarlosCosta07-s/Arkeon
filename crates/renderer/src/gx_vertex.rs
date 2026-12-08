@@ -9,8 +9,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::mem;
 
-use crate::g3d::{G3dClipVertex, G3dError, FX32_ONE};
-use crate::gx_fifo::{decode_gx_command_stream, GxCommand, GxCommandStreamError, GxOpcode};
+use crate::g3d::{FX32_ONE, G3dClipVertex, G3dError};
+use crate::gx_fifo::{GxCommand, GxCommandStreamError, GxOpcode, decode_gx_command_stream};
 use crate::gx_matrix::{GxMatrixEngine, GxMatrixError};
 
 /// Tipo de lista definido pelos dois bits menos significativos de BEGIN_VTXS.
@@ -114,10 +114,16 @@ impl Display for GxVertexError {
                 "opcode GX 0x{opcode:02X} ainda não é executado pelo estágio de vértices"
             ),
             Self::CoordinateOverflow => {
-                write!(formatter, "VTX_DIFF excedeu o intervalo de coordenadas de 16 bits")
+                write!(
+                    formatter,
+                    "VTX_DIFF excedeu o intervalo de coordenadas de 16 bits"
+                )
             }
             Self::AllocationFailed => {
-                write!(formatter, "não foi possível reservar memória para geometria GX")
+                write!(
+                    formatter,
+                    "não foi possível reservar memória para geometria GX"
+                )
             }
             Self::Matrix(error) => write!(formatter, "matriz GX: {error}"),
             Self::Geometry(error) => write!(formatter, "transformação 3D: {error}"),
@@ -292,10 +298,8 @@ impl GxVertexEngine {
             }
             GxOpcode::TexCoord => {
                 let parameter = command.parameters[0];
-                self.texture_coordinates = [
-                    parameter as u16 as i16,
-                    (parameter >> 16) as u16 as i16,
-                ];
+                self.texture_coordinates =
+                    [parameter as u16 as i16, (parameter >> 16) as u16 as i16];
                 Ok(())
             }
             GxOpcode::BeginVertices => {
@@ -543,23 +547,13 @@ mod tests {
     fn vertex16_uses_signed_fx12_coordinates_and_position_projection_matrices() {
         let mut engine = GxVertexEngine::new();
         begin(&mut engine, 0);
+        engine.apply(&command(GxOpcode::MatrixMode, &[1])).unwrap();
         engine
-            .apply(&command(GxOpcode::MatrixMode, &[1]))
+            .apply(&command(GxOpcode::Translate, &[FX32_ONE as u32, 0, 0]))
             .unwrap();
+        engine.apply(&command(GxOpcode::MatrixMode, &[0])).unwrap();
         engine
-            .apply(&command(
-                GxOpcode::Translate,
-                &[FX32_ONE as u32, 0, 0],
-            ))
-            .unwrap();
-        engine
-            .apply(&command(GxOpcode::MatrixMode, &[0]))
-            .unwrap();
-        engine
-            .apply(&command(
-                GxOpcode::Translate,
-                &[0, FX32_ONE as u32, 0],
-            ))
+            .apply(&command(GxOpcode::Translate, &[0, FX32_ONE as u32, 0]))
             .unwrap();
         engine.apply(&vertex16(FX32_ONE as i16, 0, 0)).unwrap();
 
@@ -597,9 +591,7 @@ mod tests {
     fn vertex16_sign_extends_all_three_coordinates() {
         let mut engine = GxVertexEngine::new();
         begin(&mut engine, 0);
-        engine
-            .apply(&vertex16(-1, -2, i16::MIN))
-            .unwrap();
+        engine.apply(&vertex16(-1, -2, i16::MIN)).unwrap();
 
         assert_eq!(engine.current_position(), [-1, -2, i16::MIN as i32]);
     }
@@ -610,10 +602,7 @@ mod tests {
         begin(&mut engine, 0);
         engine.apply(&vertex16(10, 20, 30)).unwrap();
         engine
-            .apply(&command(
-                GxOpcode::VertexXY,
-                &[40_u32 | (50_u32 << 16)],
-            ))
+            .apply(&command(GxOpcode::VertexXY, &[40_u32 | (50_u32 << 16)]))
             .unwrap();
 
         assert_eq!(engine.current_position(), [40, 50, 30]);
@@ -638,17 +627,11 @@ mod tests {
     fn colors_normals_and_texture_coordinates_persist_between_vertices() {
         let mut engine = GxVertexEngine::new();
         begin(&mut engine, 0);
-        engine
-            .apply(&command(GxOpcode::Color, &[0x7FFF]))
-            .unwrap();
+        engine.apply(&command(GxOpcode::Color, &[0x7FFF])).unwrap();
         let normal = 0x1FF | (0x200 << 10) | (0x001 << 20);
-        engine
-            .apply(&command(GxOpcode::Normal, &[normal]))
-            .unwrap();
+        engine.apply(&command(GxOpcode::Normal, &[normal])).unwrap();
         let uv = 0xFFF0_0010;
-        engine
-            .apply(&command(GxOpcode::TexCoord, &[uv]))
-            .unwrap();
+        engine.apply(&command(GxOpcode::TexCoord, &[uv])).unwrap();
         engine.apply(&vertex16(0, 0, 0)).unwrap();
         engine.apply(&vertex16(1, 1, 1)).unwrap();
 
