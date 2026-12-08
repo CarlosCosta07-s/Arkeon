@@ -256,7 +256,9 @@ mod tests {
     }
 
     fn write_gx_command(guest: &mut GuestMemorySession, opcode: u8, parameters: &[u32]) {
-        let port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + u32::from(opcode) * 4);
+        let port = GuestAddress::new(
+            GX_COMMAND_PORTS_ADDRESS_BASE + u32::from(opcode - 0x10) * 4,
+        );
         for parameter in parameters {
             guest
                 .write_u32_le(GuestMemoryDomain::Arm9, port, *parameter)
