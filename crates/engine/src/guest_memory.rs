@@ -18,11 +18,10 @@ use arkeon_ds_services::geometry_fifo::{
 };
 
 use arkeon_ds_services::{
-    DsDisplayMemory, DsDisplayMemorySnapshot, DsInputDevice, DsInputError, DsInputSnapshot,
-    DsDmaRegisterFile, DsInputState, DsTouchCalibration, DsTouchPoint, DsVramMemory,
-    DsVramMemorySnapshot,
-    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS,
-    HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
+    DsDisplayMemory, DsDisplayMemorySnapshot, DsDmaRegisterFile, DsInputDevice, DsInputError,
+    DsInputSnapshot, DsInputState, DsTouchCalibration, DsTouchPoint, DsVramMemory,
+    DsVramMemorySnapshot, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
+    HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
     OsInitLockPairReport, OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError,
@@ -2399,8 +2398,7 @@ impl GuestMemorySession {
                 GuestMemoryDomain::Arm9 => &mut self.dma_registers[0],
                 GuestMemoryDomain::Arm7 => &mut self.dma_registers[1],
             };
-            if !dma_range.contains(requested)
-                || !registers.write_guest(guest_address.get(), source)
+            if !dma_range.contains(requested) || !registers.write_guest(guest_address.get(), source)
             {
                 return Err(GuestMemoryError::UnsupportedMmioAccess {
                     address: guest_address,
