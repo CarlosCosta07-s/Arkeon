@@ -1,0 +1,174 @@
+//! ABI host do prefixo Nitro OS_InitThread / OS_IsThreadAvailable.
+//!
+//! Esta camada inicializa o scheduler host por GuestMemorySession e as
+//! identidades launcher/idle. A criação de OSThread de usuário, a estrutura
+//! C OSThread/OSThreadInfo e o idle event pump continuam etapas posteriores.
+
+use core::cell::{Cell, RefCell};
+use core::marker::PhantomData;
+use std::ptr::NonNull;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::guest_memory::GuestMemorySession;
+
+thread_local! {
+    static ACTIVE_SESSIONS: RefCell<Vec<(u64, NonNull<GuestMemorySession>)>> =
+        const { RefCell::new(Vec::new()) };
+    static NEXT_BINDING_ID: Cell<u64> = const { Cell::new(1) };
+}
+
+static API_FAILURES: AtomicU64 = AtomicU64::new(0);
+
+/// Guarda que vincula OS_InitThread e OS_IsThreadAvailable à sessão guest atual.
+#[must_use = "mantenha o binding vivo durante as chamadas C de thread"]
+pub struct OsThreadApiBindingGuard<'session> {
+    id: u64,
+    _session: PhantomData<&'session mut GuestMemorySession>,
+    _not_send_or_sync: PhantomData<Rc<()>>,
+}
+
+/// Instala uma sessão guest como destino dos símbolos C de inicialização de threads.
+pub fn bind_os_thread_api(session: &mut GuestMemorySession) -> OsThreadApiBindingGuard<'_> {
+    let id = NEXT_BINDING_ID.with(|next| {
+        let id = next.get();
+        next.set(id.checked_add(1).unwrap_or(1));
+        id
+    });
+    ACTIVE_SESSIONS.with(|sessions| sessions.borrow_mut().push((id, NonNull::from(session))));
+    OsThreadApiBindingGuard {
+        id,
+        _session: PhantomData,
+        _not_send_or_sync: PhantomData,
+    }
+}
+
+impl Drop for OsThreadApiBindingGuard<'_> {
+    fn drop(&mut self) {
+        ACTIVE_SESSIONS.with(|sessions| {
+            let mut sessions = sessions.borrow_mut();
+            if let Some(index) = sessions.iter().rposition(|(id, _)| *id == self.id) {
+                sessions.remove(index);
+            }
+        });
+    }
+}
+
+fn with_active_session_mut<R>(operation: impl FnOnce(&mut GuestMemorySession) -> R) -> Option<R> {
+    let mut pointer =
+        ACTIVE_SESSIONS.with(|sessions| sessions.borrow().last().map(|(_, pointer)| *pointer))?;
+
+    // SAFETY: bind_os_thread_api mantém o borrow mutável exclusivo no lifetime
+    // do guarda, que é !Send/!Sync e remove o ponteiro ao sair do escopo.
+    Some(operation(unsafe { pointer.as_mut() }))
+}
+
+/// Número de chamadas OS_* de thread sem sessão válida ou com falha no host.
+#[must_use]
+pub fn os_thread_api_failure_count() -> u64 {
+    API_FAILURES.load(Ordering::Acquire)
+}
+
+/// Inicializa launcher/idle e o scheduler da sessão host uma única vez.
+///
+/// A thread idle host fica registrada no scheduler, mas o event pump só pode
+/// ser iniciado depois que a plataforma fornecer o produtor de frame/IRQ.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "OS_InitThread")]
+pub extern "C" fn os_init_thread() {
+    let result =
+        with_active_session_mut(GuestMemorySession::initialize_os_thread_runtime_once);
+    if !matches!(result, Some(Ok(_))) {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Retorna TRUE se OS_InitThread já inicializou o scheduler desta sessão.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "OS_IsThreadAvailable")]
+pub extern "C" fn os_is_thread_available() -> i32 {
+    match with_active_session_mut(|session| session.os_thread_host_runtime().is_some()) {
+        Some(available) => i32::from(available),
+        None => {
+            API_FAILURES.fetch_add(1, Ordering::Relaxed);
+            0
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        bind_os_thread_api, os_init_thread, os_is_thread_available, os_thread_api_failure_count,
+    };
+    use crate::guest_memory::GuestMemorySession;
+    use arkeon_ds_services::{OsThreadKind, OsThreadPriority, OsThreadState};
+
+    #[test]
+    fn os_init_thread_creates_launcher_idle_scheduler_once() {
+        let mut session = GuestMemorySession::new(64, 32);
+        let failures_before = os_thread_api_failure_count();
+
+        {
+            let _binding = bind_os_thread_api(&mut session);
+            assert_eq!(os_is_thread_available(), 0);
+            os_init_thread();
+            assert_eq!(os_is_thread_available(), 1);
+
+            let runtime = session
+                .os_thread_host_runtime()
+                .expect("scheduler inicializado pela ABI C");
+            let (launcher, idle) = runtime.system_threads().expect("launcher e idle Nitro");
+            let launcher_state = runtime.thread(launcher).expect("registro launcher");
+            let idle_state = runtime.thread(idle).expect("registro idle");
+
+            assert_eq!(launcher_state.kind, OsThreadKind::Launcher);
+            assert_eq!(launcher_state.priority, OsThreadPriority::LAUNCHER);
+            assert_eq!(launcher_state.state, OsThreadState::Running);
+            assert_eq!(idle_state.kind, OsThreadKind::Idle);
+            assert_eq!(idle_state.priority, OsThreadPriority::IDLE);
+            assert_eq!(idle_state.state, OsThreadState::Ready);
+
+            // OS_InitThread é one-shot e não recria as identidades.
+            os_init_thread();
+            let runtime_after = session
+                .os_thread_host_runtime()
+                .expect("scheduler permanece disponível");
+            assert_eq!(runtime_after.system_threads(), Some((launcher, idle)));
+            assert_eq!(runtime_after.thread_count(), 2);
+        }
+
+        assert_eq!(os_thread_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn os_thread_bindings_isolate_guest_sessions() {
+        let mut first = GuestMemorySession::new(64, 32);
+        let mut second = GuestMemorySession::new(64, 32);
+
+        {
+            let _binding = bind_os_thread_api(&mut first);
+            os_init_thread();
+            assert_eq!(os_is_thread_available(), 1);
+        }
+        {
+            let _binding = bind_os_thread_api(&mut second);
+            assert_eq!(os_is_thread_available(), 0);
+            os_init_thread();
+            assert_eq!(os_is_thread_available(), 1);
+        }
+
+        let first_runtime = first.os_thread_host_runtime().expect("primeira sessão");
+        let second_runtime = second.os_thread_host_runtime().expect("segunda sessão");
+        assert_eq!(first_runtime.thread_count(), 2);
+        assert_eq!(second_runtime.thread_count(), 2);
+    }
+
+    #[test]
+    fn os_thread_symbols_fail_closed_without_a_bound_session() {
+        let before = os_thread_api_failure_count();
+        os_init_thread();
+        assert_eq!(os_is_thread_available(), 0);
+        assert_eq!(os_thread_api_failure_count(), before + 2);
+    }
+}
