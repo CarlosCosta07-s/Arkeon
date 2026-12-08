@@ -190,9 +190,8 @@ impl DsSharedWram {
 #[cfg(test)]
 mod tests {
     use super::{
-        DsSharedWram, SHARED_WRAM_GUEST_BASE, SHARED_WRAM_PHYSICAL_BYTES,
-        WRAMCNT_ARM7_ALL, WRAMCNT_ARM9_ALL, WRAMCNT_SPLIT_ARM9_LOWER,
-        WRAMCNT_SPLIT_ARM9_UPPER,
+        DsSharedWram, SHARED_WRAM_GUEST_BASE, SHARED_WRAM_PHYSICAL_BYTES, WRAMCNT_ARM7_ALL,
+        WRAMCNT_ARM9_ALL, WRAMCNT_SPLIT_ARM9_LOWER, WRAMCNT_SPLIT_ARM9_UPPER,
     };
     use crate::mi_exmemcnt::MiProcessor;
 
@@ -214,33 +213,13 @@ mod tests {
     fn split_mode_one_and_two_assign_opposite_physical_halves() {
         let mut memory = DsSharedWram::new();
         let base = SHARED_WRAM_GUEST_BASE;
-        assert!(memory.write_guest(
-            WRAMCNT_SPLIT_ARM9_UPPER,
-            MiProcessor::Arm9,
-            base,
-            &[0xA1],
-        ));
-        assert!(memory.write_guest(
-            WRAMCNT_SPLIT_ARM9_UPPER,
-            MiProcessor::Arm7,
-            base,
-            &[0xB2],
-        ));
+        assert!(memory.write_guest(WRAMCNT_SPLIT_ARM9_UPPER, MiProcessor::Arm9, base, &[0xA1],));
+        assert!(memory.write_guest(WRAMCNT_SPLIT_ARM9_UPPER, MiProcessor::Arm7, base, &[0xB2],));
 
         let mut arm9 = [0];
         let mut arm7 = [0];
-        assert!(memory.read_guest(
-            WRAMCNT_SPLIT_ARM9_LOWER,
-            MiProcessor::Arm9,
-            base,
-            &mut arm9,
-        ));
-        assert!(memory.read_guest(
-            WRAMCNT_SPLIT_ARM9_LOWER,
-            MiProcessor::Arm7,
-            base,
-            &mut arm7,
-        ));
+        assert!(memory.read_guest(WRAMCNT_SPLIT_ARM9_LOWER, MiProcessor::Arm9, base, &mut arm9,));
+        assert!(memory.read_guest(WRAMCNT_SPLIT_ARM9_LOWER, MiProcessor::Arm7, base, &mut arm7,));
         assert_eq!(arm9, [0xB2]);
         assert_eq!(arm7, [0xA1]);
     }
@@ -264,12 +243,7 @@ mod tests {
 
         let mut arm7 = [0; 2];
         let mut arm9 = [0xFF];
-        assert!(memory.read_guest(
-            WRAMCNT_ARM7_ALL,
-            MiProcessor::Arm7,
-            base + 0x12,
-            &mut arm7,
-        ));
+        assert!(memory.read_guest(WRAMCNT_ARM7_ALL, MiProcessor::Arm7, base + 0x12, &mut arm7,));
         assert!(memory.read_guest(
             WRAMCNT_ARM7_ALL,
             MiProcessor::Arm7,
