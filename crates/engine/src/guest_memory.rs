@@ -20,7 +20,7 @@ use arkeon_ds_services::geometry_fifo::{
 use arkeon_ds_services::{
     DsDisplayMemory, DsDisplayMemorySnapshot, DsDmaRegisterFile, DsInputDevice, DsInputError,
     DsInputSnapshot, DsInputState, DsTouchCalibration, DsTouchPoint, DsVramMemory,
-    DsVramMemorySnapshot, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
+    DsVramExclusiveLocks, DsVramMemorySnapshot, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
     HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
@@ -1301,6 +1301,7 @@ pub struct GuestMemorySession {
     mi_exmemcnt: MiExMemcntRegister,
     dma_registers: [DsDmaRegisterFile; 2],
     vram_memory: DsVramMemory,
+    vram_exclusive_locks: DsVramExclusiveLocks,
     display_memory: DsDisplayMemory,
     geometry_fifo: DsGeometryFifo,
     os_init_lock_pair_attempted: bool,
@@ -1338,6 +1339,7 @@ impl GuestMemorySession {
             mi_exmemcnt: MiExMemcntRegister::default(),
             dma_registers: [DsDmaRegisterFile::new(), DsDmaRegisterFile::new()],
             vram_memory: DsVramMemory::new(),
+            vram_exclusive_locks: DsVramExclusiveLocks::new(),
             display_memory: DsDisplayMemory::new(),
             geometry_fifo: DsGeometryFifo::new(),
             os_init_lock_pair_attempted: false,
@@ -1626,6 +1628,27 @@ impl GuestMemorySession {
     /// Desabilita os bancos atualmente em LCDC e retorna a máscara removida.
     pub fn disable_vram_lcdc_bank_mask(&mut self) -> u16 {
         self.vram_memory.disable_lcdc_bank_mask()
+    }
+
+    /// Inicializa os locks exclusivos dos nove bancos VRAM.
+    pub(crate) fn initialize_vram_exclusive_locks(&mut self) {
+        self.vram_exclusive_locks.initialize();
+    }
+
+    /// Tenta adquirir atomicamente os bancos VRAM solicitados.
+    pub(crate) fn try_lock_vram_banks(&mut self, bank_mask: u16, lock_id: u16) -> bool {
+        self.vram_exclusive_locks.try_lock(bank_mask, lock_id)
+    }
+
+    /// Libera os bancos que pertencem ao lock ID informado.
+    pub(crate) fn unlock_vram_banks(&mut self, bank_mask: u16, lock_id: u16) {
+        self.vram_exclusive_locks.unlock(bank_mask, lock_id);
+    }
+
+    /// Snapshot do bitmap de exclusividade VRAM e dos nove proprietários.
+    #[must_use]
+    pub fn vram_exclusive_locks(&self) -> DsVramExclusiveLocks {
+        self.vram_exclusive_locks
     }
 
     /// Snapshot dos registradores VRAMCNT_A–I e WRAMCNT desta sessão.
