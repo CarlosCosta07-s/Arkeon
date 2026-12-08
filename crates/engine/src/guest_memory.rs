@@ -31,9 +31,8 @@ use arkeon_ds_services::{
     PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
     PxiReceiveCallback, PxiTransport, PxiTransportError, RTC_PXI_FIFO_TAG,
     RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, TouchPanelArm7Device, VAlarmInitState,
-    VRAM_CONTROL_REGISTER_BYTES,
-    VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
-    run_host_os_init_lock_peer_pair,
+    VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES,
+    VRAMCNT_REGISTER_BASE, run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
