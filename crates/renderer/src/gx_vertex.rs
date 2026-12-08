@@ -63,8 +63,8 @@ impl GxVertex {
             self.clip_position,
             self.color,
             [
-                i32::from(self.texture_coordinates[0]),
-                i32::from(self.texture_coordinates[1]),
+                self.texture_coordinates[0] as i32,
+                self.texture_coordinates[1] as i32,
             ],
         )
     }
