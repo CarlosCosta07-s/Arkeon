@@ -332,6 +332,9 @@ impl GxVertexEngine {
     }
 
     fn apply_position_command(&mut self, command: &GxCommand) -> Result<(), GxVertexError> {
+        if self.primitive_mode.is_none() {
+            return Err(GxVertexError::VertexOutsideList(command.raw_opcode));
+        }
         let parameter = command.parameters[0];
         match command.opcode {
             GxOpcode::Vertex16 => {
@@ -367,7 +370,8 @@ impl GxVertexEngine {
                     sign_extend((parameter >> 10) & 0x3FF, 10),
                     sign_extend((parameter >> 20) & 0x3FF, 10),
                 ];
-                for (coordinate, delta) in self.position.iter_mut().zip(deltas) {
+                let mut next_position = self.position;
+                for (coordinate, delta) in next_position.iter_mut().zip(deltas) {
                     let value = coordinate
                         .checked_add(delta)
                         .ok_or(GxVertexError::CoordinateOverflow)?;
@@ -376,6 +380,7 @@ impl GxVertexEngine {
                     }
                     *coordinate = value;
                 }
+                self.position = next_position;
             }
             _ => return Err(GxVertexError::UnsupportedOpcode(command.raw_opcode)),
         }
@@ -586,6 +591,17 @@ mod tests {
             .unwrap();
 
         assert_eq!(engine.current_position(), [FX32_ONE, -FX32_ONE, 0]);
+    }
+
+    #[test]
+    fn vertex16_sign_extends_all_three_coordinates() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, 0);
+        engine
+            .apply(&vertex16(-1, -2, i16::MIN))
+            .unwrap();
+
+        assert_eq!(engine.current_position(), [-1, -2, i16::MIN as i32]);
     }
 
     #[test]
