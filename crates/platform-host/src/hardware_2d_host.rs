@@ -92,6 +92,23 @@ pub struct Hardware2dUnifiedFrame {
     pub presented: PresentedFrame,
 }
 
+impl Hardware2dUnifiedFrame {
+    /// Converte um ponto já expresso em coordenadas lógicas 640×360 em ação de UI.
+    ///
+    /// A ação deve ser encaminhada pelo futuro adaptador de entrada ao
+    /// BattleSubscreen/BattleContext de Platinum. Este método só faz hit testing;
+    /// não executa comandos nem altera o estado da batalha.
+    #[must_use]
+    pub fn battle_action_at(&self, x: u32, y: u32) -> Option<BattleUiAction> {
+        match &self.plan {
+            ScenePlan::OneScreen(recipe) => recipe
+                .battle_layout()
+                .and_then(|layout| layout.hit_test(x, y)),
+            ScenePlan::DualScreen | ScenePlan::DualScreenFallback { .. } => None,
+        }
+    }
+}
+
 /// Sessão de renderização 2D host, com mapas VRAM reutilizados entre quadros.
 ///
 /// O objeto não possui ROM nem dados extraídos. Em cada chamada, lê snapshots
@@ -473,7 +490,7 @@ mod tests {
     use arkeon_ds_services::{
         DISPLAY_MAIN_REGISTERS_BASE, DS_PALETTE_RAM_BASE, VRAMCNT_REGISTER_BASE,
     };
-    use arkeon_engine::battle_remaster::{BattleFormat, BattleUiPage};
+    use arkeon_engine::battle_remaster::{BattleCommand, BattleFormat, BattleUiAction, BattleUiPage};
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use arkeon_engine::unified_view::{PlatinumScene, PresentationMode, ScenePlan};
     use arkeon_renderer::present::{PresentationLayout, ScreenArrangement};
@@ -576,6 +593,31 @@ mod tests {
         assert_ne!(frame.presented.pixels[188 * 640 + 440], [8, 12, 20, 255]);
         // O pixel do campo continua presente fora dos painéis do HUD.
         assert_eq!(frame.presented.pixels[120 * 640 + 100], frame.main.pixels[64 * 256 + 10]);
+    }
+
+    #[test]
+    fn remaster_frame_hit_testing_returns_semantic_commands_without_executing_them() {
+        let guest = guest_with_text_bg();
+        let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
+        let frame = renderer
+            .render_unified(
+                &guest,
+                PresentationMode::OneScreenRemaster,
+                PlatinumScene::Battle,
+                BattleFormat::Single,
+                BattleUiPage::Action,
+            )
+            .expect("compor batalha Remaster");
+
+        assert_eq!(
+            frame.battle_action_at(440, 188),
+            Some(BattleUiAction::ChooseCommand(BattleCommand::Fight))
+        );
+        assert_eq!(
+            frame.battle_action_at(540, 188),
+            Some(BattleUiAction::ChooseCommand(BattleCommand::Bag))
+        );
+        assert_eq!(frame.battle_action_at(400, 180), None);
     }
 
     #[test]
