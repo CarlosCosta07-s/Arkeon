@@ -71,9 +71,9 @@ impl Error for EidosModelVfsError {
             Self::Io(error) => Some(error),
             Self::InvalidNarc { source, .. } => Some(source),
             Self::Scene(error) => Some(error),
-            Self::MissingArchive { .. }
-            | Self::MissingMember { .. }
-            | Self::AllocationFailed => None,
+            Self::MissingArchive { .. } | Self::MissingMember { .. } | Self::AllocationFailed => {
+                None
+            }
         }
     }
 }
@@ -130,12 +130,11 @@ fn read_narc_member_from_vfs(
     let mut narc_bytes = Vec::new();
     file.read_to_end(&mut narc_bytes)
         .map_err(EidosModelVfsError::Io)?;
-    let archive = NarcArchive::parse(&narc_bytes).map_err(|source| {
-        EidosModelVfsError::InvalidNarc {
+    let archive =
+        NarcArchive::parse(&narc_bytes).map_err(|source| EidosModelVfsError::InvalidNarc {
             path: path.to_owned(),
             source,
-        }
-    })?;
+        })?;
     let member = archive
         .member(member_index)
         .ok_or_else(|| EidosModelVfsError::MissingMember {
@@ -227,8 +226,8 @@ mod tests {
         root.write("field/model.narc", &one_member_narc(b"nsbmd-member"));
         let vfs = DataVfs::new(Some(root.path())).expect("montar VFS");
 
-        let member = read_narc_member_from_vfs(&vfs, "field/model.narc", 0)
-            .expect("ler membro NSBMD");
+        let member =
+            read_narc_member_from_vfs(&vfs, "field/model.narc", 0).expect("ler membro NSBMD");
         assert_eq!(member, b"nsbmd-member");
     }
 
@@ -253,8 +252,8 @@ mod tests {
         let mut vfs = DataVfs::empty();
         vfs.add_mod_root(mods.path()).expect("montar mod");
 
-        let member = read_narc_member_from_vfs(&vfs, "field/model.narc", 2)
-            .expect("ler membro só do mod");
+        let member =
+            read_narc_member_from_vfs(&vfs, "field/model.narc", 2).expect("ler membro só do mod");
         assert_eq!(member, b"new-model-member");
     }
 
