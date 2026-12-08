@@ -44,6 +44,12 @@ O código upstream é baixado para uma pasta local ignorada pelo Git; seu histó
 - Contrato observado: o conteúdo completo é escrito em um temporário irmão e sincronizado antes de uma substituição única; POSIX usa `rename`, Windows usa `MoveFileEx` com substituição e write-through. A seleção de perfil/slot e a organização de arquivos são responsabilidades separadas.
 - Arkeon implementa essa propriedade de segurança observável com código Rust próprio em `arkeon_engine::save_file_store`. A referência informa o comportamento desejado, não autoriza copiar a implementação. Veja [SAVE_FILE_PERSISTENCE.md](SAVE_FILE_PERSISTENCE.md).
 
+## NSBMD/NSBCA — formato e amostragem de animação
+
+- [nsbmd_docs — documentação reversa dos formatos Nitro](https://github.com/scurest/nsbmd_docs): referência pública para contêiner BCA0, seção JNT0, NameList, trilhas TRS, curvas amostradas, referências de rotação e tabelas pivot/basis. A própria documentação se declara reversa e possivelmente incompleta.
+- [Apicula — parser Nitro](https://github.com/scurest/apicula), em especial `src/nitro/animation.rs` e `src/nitro/rotation.rs`: comparação independente para as matrizes pivot/basis e a estrutura de animações. O repositório declara 0BSD.
+- O código em `crates/renderer/src/nsbca.rs` foi escrito para o Arkeon; não incorpora os arquivos nem as dependências do Apicula. O comportamento da interpolação entre amostras é uma política explícita do Arkeon e ainda requer validação em recursos reais de Platinum/NitroSystem.
+
 ## OpenPlatinum (referência complementar)
 
 **Repositório:** https://github.com/shinzarou-eng/OpenPlatinum  
