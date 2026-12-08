@@ -29,7 +29,6 @@ pub struct EidosModelShape {
     pub texture_name: Option<String>,
 }
 
-
 /// Uma textura RGBA8 emprestada para uma shape de modelo NSBMD.
 ///
 /// O nome deve corresponder ao identificador de textura da shape (até 16 bytes).
@@ -956,9 +955,9 @@ pub fn rasterize_solid_triangle(
 #[cfg(test)]
 mod tests {
     use super::{
-        EidosAudioSession, EidosClipVertex, EidosNativeError, EidosNsbmdModel,
-        decode_texture_rgba, matrix_identity, note_frequency_hz, rasterize_solid_triangle,
-        render_gx_display_list, texture_byte_size, ticks_to_millis,
+        EidosAudioSession, EidosClipVertex, EidosNativeError, EidosNsbmdModel, decode_texture_rgba,
+        matrix_identity, note_frequency_hz, rasterize_solid_triangle, render_gx_display_list,
+        texture_byte_size, ticks_to_millis,
     };
 
     #[test]
