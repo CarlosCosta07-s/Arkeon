@@ -14,6 +14,7 @@ cc = { version = "=1.12.0", default-features = false }
 pkg-config = { version = "=0.3.34", default-features = false }
 
 [dependencies]
+arkeon-cartridge = { path = "../nds-format" }
 arkeon-eidos-native = { path = "../eidos-native" }
 arkeon-ds-services = { path = "../ds-services" }
 arkeon-engine = { path = "../engine" }
