@@ -1,0 +1,378 @@
+//! Decodificador estrutural do fluxo de comandos FIFO da Geometry Engine DS.
+//!
+//! A entrada é uma sequência de command words compactadas e seus parâmetros,
+//! sem o cabeçalho de tamanho opcional usado por display lists. Este módulo
+//! valida o enquadramento e preserva os parâmetros; ainda não executa comandos
+//! nem produz vértices ou um framebuffer.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+/// Opcode conhecido da Geometry Engine do Nintendo DS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum GxOpcode {
+    /// NOP ou opcode não implementado/indefinido pelo hardware.
+    NoOp = 0x00,
+    MatrixMode = 0x10,
+    PushMatrix = 0x11,
+    PopMatrix = 0x12,
+    StoreMatrix = 0x13,
+    RestoreMatrix = 0x14,
+    Identity = 0x15,
+    LoadMatrix4x4 = 0x16,
+    LoadMatrix4x3 = 0x17,
+    MultiplyMatrix4x4 = 0x18,
+    MultiplyMatrix4x3 = 0x19,
+    MultiplyMatrix3x3 = 0x1A,
+    Scale = 0x1B,
+    Translate = 0x1C,
+    Color = 0x20,
+    Normal = 0x21,
+    TexCoord = 0x22,
+    Vertex16 = 0x23,
+    Vertex10 = 0x24,
+    VertexXY = 0x25,
+    VertexXZ = 0x26,
+    VertexYZ = 0x27,
+    VertexRelative = 0x28,
+    PolygonAttributes = 0x29,
+    TextureImageParameters = 0x2A,
+    TexturePaletteBase = 0x2B,
+    MaterialDiffuseAmbient = 0x30,
+    MaterialSpecularEmission = 0x31,
+    LightVector = 0x32,
+    LightColor = 0x33,
+    Shininess = 0x34,
+    BeginVertices = 0x40,
+    EndVertices = 0x41,
+    SwapBuffers = 0x50,
+    Viewport = 0x60,
+    BoxTest = 0x70,
+    PositionTest = 0x71,
+    VectorTest = 0x72,
+}
+
+impl GxOpcode {
+    /// Converte um byte de command word. OpCodes não documentados são NOPs.
+    #[must_use]
+    pub const fn from_raw(raw: u8) -> Self {
+        match raw {
+            0x10 => Self::MatrixMode,
+            0x11 => Self::PushMatrix,
+            0x12 => Self::PopMatrix,
+            0x13 => Self::StoreMatrix,
+            0x14 => Self::RestoreMatrix,
+            0x15 => Self::Identity,
+            0x16 => Self::LoadMatrix4x4,
+            0x17 => Self::LoadMatrix4x3,
+            0x18 => Self::MultiplyMatrix4x4,
+            0x19 => Self::MultiplyMatrix4x3,
+            0x1A => Self::MultiplyMatrix3x3,
+            0x1B => Self::Scale,
+            0x1C => Self::Translate,
+            0x20 => Self::Color,
+            0x21 => Self::Normal,
+            0x22 => Self::TexCoord,
+            0x23 => Self::Vertex16,
+            0x24 => Self::Vertex10,
+            0x25 => Self::VertexXY,
+            0x26 => Self::VertexXZ,
+            0x27 => Self::VertexYZ,
+            0x28 => Self::VertexRelative,
+            0x29 => Self::PolygonAttributes,
+            0x2A => Self::TextureImageParameters,
+            0x2B => Self::TexturePaletteBase,
+            0x30 => Self::MaterialDiffuseAmbient,
+            0x31 => Self::MaterialSpecularEmission,
+            0x32 => Self::LightVector,
+            0x33 => Self::LightColor,
+            0x34 => Self::Shininess,
+            0x40 => Self::BeginVertices,
+            0x41 => Self::EndVertices,
+            0x50 => Self::SwapBuffers,
+            0x60 => Self::Viewport,
+            0x70 => Self::BoxTest,
+            0x71 => Self::PositionTest,
+            0x72 => Self::VectorTest,
+            _ => Self::NoOp,
+        }
+    }
+
+    /// Quantidade de palavras de parâmetro consumidas pelo opcode.
+    #[must_use]
+    pub const fn parameter_count(self) -> usize {
+        match self {
+            Self::NoOp | Self::PushMatrix | Self::Identity | Self::EndVertices => 0,
+            Self::MatrixMode
+            | Self::PopMatrix
+            | Self::StoreMatrix
+            | Self::RestoreMatrix
+            | Self::Color
+            | Self::Normal
+            | Self::TexCoord
+            | Self::Vertex10
+            | Self::VertexXY
+            | Self::VertexXZ
+            | Self::VertexYZ
+            | Self::VertexRelative
+            | Self::PolygonAttributes
+            | Self::TextureImageParameters
+            | Self::TexturePaletteBase
+            | Self::MaterialDiffuseAmbient
+            | Self::MaterialSpecularEmission
+            | Self::LightVector
+            | Self::LightColor
+            | Self::BeginVertices
+            | Self::SwapBuffers
+            | Self::Viewport
+            | Self::VectorTest => 1,
+            Self::Vertex16 | Self::PositionTest | Self::BoxTest => 2,
+            Self::LoadMatrix4x3 | Self::MultiplyMatrix4x3 => 12,
+            Self::MultiplyMatrix3x3 => 9,
+            Self::LoadMatrix4x4 | Self::MultiplyMatrix4x4 => 16,
+            Self::Scale | Self::Translate => 3,
+            Self::Shininess => 32,
+        }
+    }
+}
+
+/// Comando decodificado, mantendo o byte original e suas palavras de parâmetro.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GxCommand {
+    /// Byte de opcode exatamente como veio no command word.
+    pub raw_opcode: u8,
+    /// Interpretação do opcode; valores desconhecidos são representados por NOP.
+    pub opcode: GxOpcode,
+    /// Palavras de parâmetros na ordem original do FIFO.
+    pub parameters: Vec<u32>,
+}
+
+/// Erro estrutural ao ler uma sequência de command words e parâmetros GX.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GxCommandStreamError {
+    /// Um byte zero apareceu antes de outro opcode no mesmo command word.
+    NonTrailingEmptySlot {
+        /// Índice da palavra de comandos dentro da sequência recebida.
+        word_index: usize,
+        /// Slot vazio (0..=3) que interrompeu a sequência.
+        slot: u8,
+    },
+    /// O fluxo terminou antes de fornecer todos os parâmetros de um comando.
+    MissingParameters {
+        /// Índice da palavra de comandos dentro da sequência recebida.
+        word_index: usize,
+        /// Opcode original.
+        opcode: u8,
+        /// Número de palavras exigido pelo comando.
+        expected: usize,
+        /// Número de palavras ainda disponíveis.
+        available: usize,
+    },
+    /// Não foi possível reservar memória para a saída decodificada.
+    AllocationFailed {
+        /// Índice da palavra de comandos em processamento.
+        word_index: usize,
+    },
+}
+
+impl Display for GxCommandStreamError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NonTrailingEmptySlot { word_index, slot } => write!(
+                formatter,
+                "command word {word_index} contém um slot vazio antes do slot {slot}"
+            ),
+            Self::MissingParameters {
+                word_index,
+                opcode,
+                expected,
+                available,
+            } => write!(
+                formatter,
+                "opcode GX 0x{opcode:02X} em command word {word_index} exige {expected} parâmetros, mas só há {available}"
+            ),
+            Self::AllocationFailed { word_index } => write!(
+                formatter,
+                "não foi possível reservar memória ao decodificar command word {word_index}"
+            ),
+        }
+    }
+}
+
+impl Error for GxCommandStreamError {}
+
+/// Decodifica command words compactadas e seus parâmetros.
+///
+/// Cada palavra de comando contém até quatro opcodes nos bytes, do menos
+/// significativo para o mais significativo. Os parâmetros dos comandos dessa
+/// palavra vêm imediatamente depois, em ordem de opcode, antes da próxima
+/// command word. Bytes zero só podem aparecer como preenchimento à direita.
+/// OpCodes desconhecidos consomem zero parâmetros, como NOPs no FIFO DS.
+///
+/// Esta função não recebe o contador de palavras opcional do cabeçalho de uma
+/// display list: o chamador deve passar somente o trecho já limitado aos dados.
+/// Ela também não executa as operações nem tenta corrigir comandos truncados.
+///
+/// # Errors
+///
+/// Retorna erro para slots vazios internos, parâmetros insuficientes ou falha
+/// de alocação. Nenhum comando parcial é devolvido em caso de erro.
+pub fn decode_gx_command_stream(
+    words: &[u32],
+) -> Result<Vec<GxCommand>, GxCommandStreamError> {
+    let mut commands = Vec::new();
+    let mut cursor = 0;
+
+    while cursor < words.len() {
+        let word_index = cursor;
+        let command_word = words[cursor];
+        cursor += 1;
+
+        let opcodes = [
+            command_word as u8,
+            (command_word >> 8) as u8,
+            (command_word >> 16) as u8,
+            (command_word >> 24) as u8,
+        ];
+        let last_slot = opcodes.iter().rposition(|opcode| *opcode != 0);
+        let Some(last_slot) = last_slot else {
+            continue;
+        };
+
+        for (slot, raw_opcode) in opcodes.iter().copied().enumerate().take(last_slot + 1) {
+            if raw_opcode == 0 {
+                return Err(GxCommandStreamError::NonTrailingEmptySlot {
+                    word_index,
+                    slot: slot as u8,
+                });
+            }
+
+            let opcode = GxOpcode::from_raw(raw_opcode);
+            let parameter_count = opcode.parameter_count();
+            let available = words.len() - cursor;
+            if available < parameter_count {
+                return Err(GxCommandStreamError::MissingParameters {
+                    word_index,
+                    opcode: raw_opcode,
+                    expected: parameter_count,
+                    available,
+                });
+            }
+
+            commands
+                .try_reserve(1)
+                .map_err(|_| GxCommandStreamError::AllocationFailed { word_index })?;
+            let mut parameters = Vec::new();
+            parameters
+                .try_reserve_exact(parameter_count)
+                .map_err(|_| GxCommandStreamError::AllocationFailed { word_index })?;
+            parameters.extend_from_slice(&words[cursor..cursor + parameter_count]);
+            cursor += parameter_count;
+
+            commands.push(GxCommand {
+                raw_opcode,
+                opcode,
+                parameters,
+            });
+        }
+    }
+
+    Ok(commands)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn command_word(opcodes: [u8; 4]) -> u32 {
+        u32::from_le_bytes(opcodes)
+    }
+
+    #[test]
+    fn decodes_packed_vertex_commands_and_their_ordered_parameters() {
+        let words = [
+            command_word([0x40, 0x23, 0x23, 0x23]),
+            1,
+            0x0002_0001,
+            3,
+            0x0005_0004,
+            6,
+            0x0008_0007,
+            9,
+        ];
+
+        let commands = decode_gx_command_stream(&words).unwrap();
+        assert_eq!(commands.len(), 4);
+        assert_eq!(commands[0].opcode, GxOpcode::BeginVertices);
+        assert_eq!(commands[0].parameters, [1]);
+        assert_eq!(commands[1].opcode, GxOpcode::Vertex16);
+        assert_eq!(commands[1].parameters, [0x0002_0001, 3]);
+        assert_eq!(commands[2].parameters, [0x0005_0004, 6]);
+        assert_eq!(commands[3].parameters, [0x0008_0007, 9]);
+    }
+
+    #[test]
+    fn consumes_matrix_parameter_counts_before_reading_next_command_word() {
+        let mut words = vec![command_word([0x10, 0x16, 0x17, 0x1A])];
+        words.push(2);
+        words.extend(0..16);
+        words.extend(16..28);
+        words.extend(28..37);
+        words.push(command_word([0x15, 0, 0, 0]));
+
+        let commands = decode_gx_command_stream(&words).unwrap();
+        assert_eq!(commands.len(), 5);
+        assert_eq!(commands[0].parameters, [2]);
+        assert_eq!(commands[1].parameters.len(), 16);
+        assert_eq!(commands[2].parameters.len(), 12);
+        assert_eq!(commands[3].parameters.len(), 9);
+        assert_eq!(commands[4].opcode, GxOpcode::Identity);
+        assert!(commands[4].parameters.is_empty());
+    }
+
+    #[test]
+    fn rejects_a_command_after_an_empty_slot() {
+        let words = [command_word([0x10, 0, 0x15, 0])];
+        assert_eq!(
+            decode_gx_command_stream(&words),
+            Err(GxCommandStreamError::NonTrailingEmptySlot {
+                word_index: 0,
+                slot: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn reports_truncated_multiword_command_parameters() {
+        let words = [command_word([0x23, 0, 0, 0]), 0x1234_5678];
+        assert_eq!(
+            decode_gx_command_stream(&words),
+            Err(GxCommandStreamError::MissingParameters {
+                word_index: 0,
+                opcode: 0x23,
+                expected: 2,
+                available: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn unknown_opcode_is_a_zero_parameter_no_op_and_raw_value_is_preserved() {
+        let words = [
+            command_word([0xFE, 0, 0, 0]),
+            command_word([0x15, 0, 0, 0]),
+        ];
+        let commands = decode_gx_command_stream(&words).unwrap();
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].raw_opcode, 0xFE);
+        assert_eq!(commands[0].opcode, GxOpcode::NoOp);
+        assert!(commands[0].parameters.is_empty());
+        assert_eq!(commands[1].opcode, GxOpcode::Identity);
+    }
+
+    #[test]
+    fn empty_command_words_are_ignored() {
+        assert!(decode_gx_command_stream(&[0, 0]).unwrap().is_empty());
+    }
+}
