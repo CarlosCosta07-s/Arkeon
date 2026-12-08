@@ -116,6 +116,7 @@ version = "0.1.0"
 dependencies = [
  "pkg-config",
  "cc",
+ "arkeon-cartridge",
  "arkeon-ds-services",
  "arkeon-eidos-native",
  "arkeon-engine",
