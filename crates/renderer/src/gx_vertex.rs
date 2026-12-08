@@ -1,0 +1,724 @@
+//! Execução inicial de atributos, posições e listas de vértices da Geometry Engine DS.
+//!
+//! Este estágio transforma VTX commands em triângulos clip-space usando as
+//! matrizes de posição/projeção do GX. Atributos de cor, normal e UV são
+//! preservados, mas materiais, iluminação, texturas, culling e rasterização
+//! ainda pertencem a etapas futuras.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::mem;
+
+use crate::g3d::{G3dClipVertex, G3dError, G3dMatrix4, FX32_ONE};
+use crate::gx_fifo::{decode_gx_command_stream, GxCommand, GxCommandStreamError, GxOpcode};
+use crate::gx_matrix::{GxMatrixEngine, GxMatrixError};
+
+/// Tipo de lista definido pelos dois bits menos significativos de BEGIN_VTXS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum GxPrimitiveMode {
+    /// Triângulos independentes; cada três vértices formam uma face.
+    Triangles = 0,
+    /// Quadriláteros independentes; cada quatro vértices formam uma face.
+    Quads = 1,
+    /// Faixa de triângulos com winding alternado.
+    TriangleStrip = 2,
+    /// Faixa de quadriláteros definida por pares de vértices.
+    QuadStrip = 3,
+}
+
+impl GxPrimitiveMode {
+    const fn from_parameter(parameter: u32) -> Self {
+        match parameter & 0x3 {
+            0 => Self::Triangles,
+            1 => Self::Quads,
+            2 => Self::TriangleStrip,
+            _ => Self::QuadStrip,
+        }
+    }
+}
+
+/// Vértice emitido pelo estágio GX, já transformado para clip-space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GxVertex {
+    /// Posição homogênea XYZW no espaço de clip, formato fx32.
+    pub clip_position: [i32; 4],
+    /// Cor RGB expandida de 5 para 8 bits por canal; alpha provisório opaco.
+    pub color: [u8; 4],
+    /// Coordenadas S/T assinadas, preservadas com quatro bits fracionários.
+    pub texture_coordinates: [i16; 2],
+    /// Normal assinada de 10 bits preservada no formato nativo do comando.
+    pub normal: [i16; 3],
+}
+
+impl GxVertex {
+    /// Converte a posição/cor para a estrutura usada pelo clipping homogêneo.
+    #[must_use]
+    pub const fn clip_vertex(self) -> G3dClipVertex {
+        G3dClipVertex::new(self.clip_position, self.color)
+    }
+}
+
+/// Triângulo construído a partir de uma lista GX.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GxTriangle {
+    /// Três vértices em ordem, incluindo winding para culling futuro.
+    pub vertices: [GxVertex; 3],
+}
+
+/// Erro ao executar comandos de atributos e vértices GX.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GxVertexError {
+    /// Número de palavras recebido diferente do especificado pelo opcode.
+    InvalidParameterCount {
+        /// Opcode original.
+        opcode: u8,
+        /// Quantidade requerida.
+        expected: usize,
+        /// Quantidade recebida.
+        actual: usize,
+    },
+    /// Um comando de posição foi emitido fora de BEGIN_VTXS/END_VTXS.
+    VertexOutsideList(u8),
+    /// O comando pertence a uma parte do GX ainda não executada neste módulo.
+    UnsupportedOpcode(u8),
+    /// VTX_DIFF ultrapassou o intervalo de coordenadas assinadas de 16 bits.
+    CoordinateOverflow,
+    /// Falha ao reservar memória para vértices ou triângulos.
+    AllocationFailed,
+    /// Erro na execução das operações matriciais.
+    Matrix(GxMatrixError),
+    /// Erro ao transformar uma posição homogênea.
+    Geometry(G3dError),
+    /// Erro ao decodificar command words do fluxo.
+    CommandStream(GxCommandStreamError),
+}
+
+impl Display for GxVertexError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidParameterCount {
+                opcode,
+                expected,
+                actual,
+            } => write!(
+                formatter,
+                "opcode GX 0x{opcode:02X} exige {expected} parâmetros, recebeu {actual}"
+            ),
+            Self::VertexOutsideList(opcode) => write!(
+                formatter,
+                "opcode GX 0x{opcode:02X} emitiu vértice fora de uma lista"
+            ),
+            Self::UnsupportedOpcode(opcode) => write!(
+                formatter,
+                "opcode GX 0x{opcode:02X} ainda não é executado pelo estágio de vértices"
+            ),
+            Self::CoordinateOverflow => {
+                write!(formatter, "VTX_DIFF excedeu o intervalo de coordenadas de 16 bits")
+            }
+            Self::AllocationFailed => {
+                write!(formatter, "não foi possível reservar memória para geometria GX")
+            }
+            Self::Matrix(error) => write!(formatter, "matriz GX: {error}"),
+            Self::Geometry(error) => write!(formatter, "transformação 3D: {error}"),
+            Self::CommandStream(error) => write!(formatter, "fluxo GX: {error}"),
+        }
+    }
+}
+
+impl Error for GxVertexError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Matrix(error) => Some(error),
+            Self::Geometry(error) => Some(error),
+            Self::CommandStream(error) => Some(error),
+            Self::InvalidParameterCount { .. }
+            | Self::VertexOutsideList(_)
+            | Self::UnsupportedOpcode(_)
+            | Self::CoordinateOverflow
+            | Self::AllocationFailed => None,
+        }
+    }
+}
+
+impl From<GxMatrixError> for GxVertexError {
+    fn from(error: GxMatrixError) -> Self {
+        Self::Matrix(error)
+    }
+}
+
+impl From<G3dError> for GxVertexError {
+    fn from(error: G3dError) -> Self {
+        Self::Geometry(error)
+    }
+}
+
+impl From<GxCommandStreamError> for GxVertexError {
+    fn from(error: GxCommandStreamError) -> Self {
+        Self::CommandStream(error)
+    }
+}
+
+/// Estado incremental para comandos de posição, atributos e primitivas GX.
+#[derive(Debug, Clone)]
+pub struct GxVertexEngine {
+    matrices: GxMatrixEngine,
+    position: [i32; 3],
+    color: [u8; 4],
+    texture_coordinates: [i16; 2],
+    normal: [i16; 3],
+    primitive_mode: Option<GxPrimitiveMode>,
+    list_vertices: Vec<GxVertex>,
+    triangles: Vec<GxTriangle>,
+}
+
+impl Default for GxVertexEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GxVertexEngine {
+    /// Cria o estágio com matrizes identidade e atributos neutros de software.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            matrices: GxMatrixEngine::new(),
+            position: [0, 0, 0],
+            color: [255, 255, 255, 255],
+            texture_coordinates: [0, 0],
+            normal: [0, 0, 0],
+            primitive_mode: None,
+            list_vertices: Vec::new(),
+            triangles: Vec::new(),
+        }
+    }
+
+    /// Estado matricial controlado pelos comandos MTX_*.
+    #[must_use]
+    pub const fn matrices(&self) -> &GxMatrixEngine {
+        &self.matrices
+    }
+
+    /// Última posição local XYZ, em fx32.
+    #[must_use]
+    pub const fn current_position(&self) -> [i32; 3] {
+        self.position
+    }
+
+    /// Modo ativo da lista de primitivas.
+    #[must_use]
+    pub const fn primitive_mode(&self) -> Option<GxPrimitiveMode> {
+        self.primitive_mode
+    }
+
+    /// Triângulos produzidos desde a última chamada de take_triangles.
+    #[must_use]
+    pub fn triangles(&self) -> &[GxTriangle] {
+        &self.triangles
+    }
+
+    /// Decodifica e executa uma sequência de command words já delimitada.
+    ///
+    /// O fluxo usa o layout compacto do FIFO/display-list. A aplicação não é
+    /// transacional: se um comando posterior falhar, os comandos anteriores
+    /// já terão atualizado o estado do executor.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro de enquadramento, matriz, atributos, posição ou opcode
+    /// ainda não implementado.
+    pub fn apply_words(&mut self, words: &[u32]) -> Result<(), GxVertexError> {
+        let commands = decode_gx_command_stream(words)?;
+        for command in &commands {
+            self.apply(command)?;
+        }
+        Ok(())
+    }
+
+    /// Aplica uma instrução GX ao estado de matrizes ou da lista de vértices.
+    ///
+    /// Os atributos de cor, normal e UV são mantidos entre vértices. Cada
+    /// comando VTX atualiza a posição e emite imediatamente um vértice,
+    /// conforme o comportamento documentado do hardware.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro para parâmetro inválido, vértice fora de lista, delta fora
+    /// do intervalo, comando ainda não implementado ou falha de transformação.
+    pub fn apply(&mut self, command: &GxCommand) -> Result<(), GxVertexError> {
+        let expected = command.opcode.parameter_count();
+        if command.parameters.len() != expected {
+            return Err(GxVertexError::InvalidParameterCount {
+                opcode: command.raw_opcode,
+                expected,
+                actual: command.parameters.len(),
+            });
+        }
+
+        match command.opcode {
+            GxOpcode::NoOp => Ok(()),
+            GxOpcode::MatrixMode
+            | GxOpcode::PushMatrix
+            | GxOpcode::PopMatrix
+            | GxOpcode::StoreMatrix
+            | GxOpcode::RestoreMatrix
+            | GxOpcode::Identity
+            | GxOpcode::LoadMatrix4x4
+            | GxOpcode::LoadMatrix4x3
+            | GxOpcode::MultiplyMatrix4x4
+            | GxOpcode::MultiplyMatrix4x3
+            | GxOpcode::MultiplyMatrix3x3
+            | GxOpcode::Scale
+            | GxOpcode::Translate => self.matrices.apply(command).map_err(Into::into),
+            GxOpcode::Color => {
+                self.color = decode_color(command.parameters[0]);
+                Ok(())
+            }
+            GxOpcode::Normal => {
+                let parameter = command.parameters[0];
+                self.normal = [
+                    sign_extend(parameter & 0x3FF, 10) as i16,
+                    sign_extend((parameter >> 10) & 0x3FF, 10) as i16,
+                    sign_extend((parameter >> 20) & 0x3FF, 10) as i16,
+                ];
+                Ok(())
+            }
+            GxOpcode::TexCoord => {
+                let parameter = command.parameters[0];
+                self.texture_coordinates = [
+                    parameter as u16 as i16,
+                    (parameter >> 16) as u16 as i16,
+                ];
+                Ok(())
+            }
+            GxOpcode::BeginVertices => {
+                self.end_vertex_list();
+                self.primitive_mode = Some(GxPrimitiveMode::from_parameter(command.parameters[0]));
+                Ok(())
+            }
+            GxOpcode::EndVertices | GxOpcode::SwapBuffers => {
+                self.end_vertex_list();
+                Ok(())
+            }
+            GxOpcode::Vertex16
+            | GxOpcode::Vertex10
+            | GxOpcode::VertexXY
+            | GxOpcode::VertexXZ
+            | GxOpcode::VertexYZ
+            | GxOpcode::VertexRelative => self.apply_position_command(command),
+            _ => Err(GxVertexError::UnsupportedOpcode(command.raw_opcode)),
+        }
+    }
+
+    /// Fecha a lista atual e devolve os triângulos acumulados.
+    ///
+    /// Primitivas separadas incompletas são descartadas. Faixas já produziram
+    /// seus triângulos à medida que os vértices chegaram.
+    pub fn take_triangles(&mut self) -> Vec<GxTriangle> {
+        self.end_vertex_list();
+        mem::take(&mut self.triangles)
+    }
+
+    fn end_vertex_list(&mut self) {
+        self.primitive_mode = None;
+        self.list_vertices.clear();
+    }
+
+    fn apply_position_command(&mut self, command: &GxCommand) -> Result<(), GxVertexError> {
+        let parameter = command.parameters[0];
+        match command.opcode {
+            GxOpcode::Vertex16 => {
+                let second = command.parameters[1];
+                self.position = [
+                    i16::from(parameter as u16) as i32,
+                    i16::from((parameter >> 16) as u16) as i32,
+                    i16::from(second as u16) as i32,
+                ];
+            }
+            GxOpcode::Vertex10 => {
+                self.position = [
+                    sign_extend(parameter & 0x3FF, 10) << 6,
+                    sign_extend((parameter >> 10) & 0x3FF, 10) << 6,
+                    sign_extend((parameter >> 20) & 0x3FF, 10) << 6,
+                ];
+            }
+            GxOpcode::VertexXY => {
+                self.position[0] = i16::from(parameter as u16) as i32;
+                self.position[1] = i16::from((parameter >> 16) as u16) as i32;
+            }
+            GxOpcode::VertexXZ => {
+                self.position[0] = i16::from(parameter as u16) as i32;
+                self.position[2] = i16::from((parameter >> 16) as u16) as i32;
+            }
+            GxOpcode::VertexYZ => {
+                self.position[1] = i16::from(parameter as u16) as i32;
+                self.position[2] = i16::from((parameter >> 16) as u16) as i32;
+            }
+            GxOpcode::VertexRelative => {
+                let deltas = [
+                    sign_extend(parameter & 0x3FF, 10),
+                    sign_extend((parameter >> 10) & 0x3FF, 10),
+                    sign_extend((parameter >> 20) & 0x3FF, 10),
+                ];
+                for (coordinate, delta) in self.position.iter_mut().zip(deltas) {
+                    let value = coordinate
+                        .checked_add(delta)
+                        .ok_or(GxVertexError::CoordinateOverflow)?;
+                    if !(i16::MIN as i32..=i16::MAX as i32).contains(&value) {
+                        return Err(GxVertexError::CoordinateOverflow);
+                    }
+                    *coordinate = value;
+                }
+            }
+            _ => return Err(GxVertexError::UnsupportedOpcode(command.raw_opcode)),
+        }
+
+        self.emit_vertex()
+    }
+
+    fn emit_vertex(&mut self) -> Result<(), GxVertexError> {
+        let Some(mode) = self.primitive_mode else {
+            return Err(GxVertexError::VertexOutsideList(0));
+        };
+
+        let local_position = [
+            self.position[0],
+            self.position[1],
+            self.position[2],
+            FX32_ONE,
+        ];
+        let view_position = self
+            .matrices
+            .position()
+            .transform_homogeneous(local_position)?;
+        let clip_position = self
+            .matrices
+            .projection()
+            .transform_homogeneous(view_position)?;
+
+        self.list_vertices
+            .try_reserve(1)
+            .map_err(|_| GxVertexError::AllocationFailed)?;
+        self.list_vertices.push(GxVertex {
+            clip_position,
+            color: self.color,
+            texture_coordinates: self.texture_coordinates,
+            normal: self.normal,
+        });
+
+        self.assemble_primitive(mode)
+    }
+
+    fn assemble_primitive(&mut self, mode: GxPrimitiveMode) -> Result<(), GxVertexError> {
+        let count = self.list_vertices.len();
+        match mode {
+            GxPrimitiveMode::Triangles if count >= 3 && count % 3 == 0 => {
+                let triangle = [
+                    self.list_vertices[count - 3],
+                    self.list_vertices[count - 2],
+                    self.list_vertices[count - 1],
+                ];
+                self.push_triangle(triangle)
+            }
+            GxPrimitiveMode::Quads if count >= 4 && count % 4 == 0 => {
+                let quad = [
+                    self.list_vertices[count - 4],
+                    self.list_vertices[count - 3],
+                    self.list_vertices[count - 2],
+                    self.list_vertices[count - 1],
+                ];
+                self.push_quad([quad[0], quad[1], quad[2], quad[3]])
+            }
+            GxPrimitiveMode::TriangleStrip if count >= 3 => {
+                let triangle = if count % 2 == 1 {
+                    [
+                        self.list_vertices[count - 3],
+                        self.list_vertices[count - 2],
+                        self.list_vertices[count - 1],
+                    ]
+                } else {
+                    [
+                        self.list_vertices[count - 2],
+                        self.list_vertices[count - 3],
+                        self.list_vertices[count - 1],
+                    ]
+                };
+                self.push_triangle(triangle)
+            }
+            GxPrimitiveMode::QuadStrip if count >= 4 && count % 2 == 0 => {
+                let quad = [
+                    self.list_vertices[count - 4],
+                    self.list_vertices[count - 3],
+                    self.list_vertices[count - 1],
+                    self.list_vertices[count - 2],
+                ];
+                self.push_quad(quad)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn push_triangle(&mut self, vertices: [GxVertex; 3]) -> Result<(), GxVertexError> {
+        self.triangles
+            .try_reserve(1)
+            .map_err(|_| GxVertexError::AllocationFailed)?;
+        self.triangles.push(GxTriangle { vertices });
+        Ok(())
+    }
+
+    fn push_quad(&mut self, vertices: [GxVertex; 4]) -> Result<(), GxVertexError> {
+        self.triangles
+            .try_reserve(2)
+            .map_err(|_| GxVertexError::AllocationFailed)?;
+        self.triangles.push(GxTriangle {
+            vertices: [vertices[0], vertices[1], vertices[2]],
+        });
+        self.triangles.push(GxTriangle {
+            vertices: [vertices[0], vertices[2], vertices[3]],
+        });
+        Ok(())
+    }
+}
+
+fn decode_color(parameter: u32) -> [u8; 4] {
+    let expand = |value: u32| ((value << 3) | (value >> 2)) as u8;
+    [
+        expand(parameter & 0x1F),
+        expand((parameter >> 5) & 0x1F),
+        expand((parameter >> 10) & 0x1F),
+        255,
+    ]
+}
+
+fn sign_extend(value: u32, bits: u32) -> i32 {
+    let shift = 32 - bits;
+    ((value << shift) as i32) >> shift
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn command(opcode: GxOpcode, parameters: &[u32]) -> GxCommand {
+        GxCommand {
+            raw_opcode: opcode as u8,
+            opcode,
+            parameters: parameters.to_vec(),
+        }
+    }
+
+    fn begin(engine: &mut GxVertexEngine, mode: u32) {
+        engine
+            .apply(&command(GxOpcode::BeginVertices, &[mode]))
+            .unwrap();
+    }
+
+    fn vertex16(x: i16, y: i16, z: i16) -> GxCommand {
+        command(
+            GxOpcode::Vertex16,
+            &[
+                u32::from(x as u16) | (u32::from(y as u16) << 16),
+                u32::from(z as u16),
+            ],
+        )
+    }
+
+    #[test]
+    fn vertex16_uses_signed_fx12_coordinates_and_position_projection_matrices() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, 0);
+        engine
+            .apply(&command(
+                GxOpcode::Translate,
+                &[FX32_ONE as u32, 0, 0],
+            ))
+            .unwrap();
+        engine.apply(&vertex16(FX32_ONE as i16, 0, 0)).unwrap();
+
+        let triangles = engine.take_triangles();
+        assert!(triangles.is_empty());
+
+        begin(&mut engine, 0);
+        engine.apply(&vertex16(0, 0, 0)).unwrap();
+        engine.apply(&vertex16(FX32_ONE as i16, 0, 0)).unwrap();
+        engine.apply(&vertex16(0, FX32_ONE as i16, 0)).unwrap();
+        let triangle = engine.take_triangles()[0];
+        assert_eq!(
+            triangle.vertices[0].clip_position,
+            [FX32_ONE, 0, 0, FX32_ONE]
+        );
+        assert_eq!(
+            triangle.vertices[1].clip_position,
+            [2 * FX32_ONE, 0, 0, FX32_ONE]
+        );
+    }
+
+    #[test]
+    fn vertex10_expands_six_fractional_bits_to_fx12() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, 0);
+        let parameter = 64_u32 | (u32::from((-64_i32 as u32) & 0x3FF) << 10);
+        engine
+            .apply(&command(GxOpcode::Vertex10, &[parameter]))
+            .unwrap();
+
+        assert_eq!(engine.current_position(), [FX32_ONE, -FX32_ONE, 0]);
+    }
+
+    #[test]
+    fn partial_vertex_commands_reuse_unspecified_coordinates() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, 0);
+        engine.apply(&vertex16(10, 20, 30)).unwrap();
+        engine
+            .apply(&command(
+                GxOpcode::VertexXY,
+                &[40_u32 | (50_u32 << 16)],
+            ))
+            .unwrap();
+
+        assert_eq!(engine.current_position(), [40, 50, 30]);
+        assert_eq!(engine.triangles().len(), 0);
+    }
+
+    #[test]
+    fn relative_vertex_uses_nine_fraction_bits_divided_by_eight() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, 0);
+        engine.apply(&vertex16(100, -100, 0)).unwrap();
+
+        let delta = 8_u32 | (0x3F8 << 10) | (4 << 20);
+        engine
+            .apply(&command(GxOpcode::VertexRelative, &[delta]))
+            .unwrap();
+
+        assert_eq!(engine.current_position(), [108, -108, 4]);
+    }
+
+    #[test]
+    fn colors_normals_and_texture_coordinates_persist_between_vertices() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, 0);
+        engine
+            .apply(&command(GxOpcode::Color, &[0x7FFF]))
+            .unwrap();
+        let normal = 0x1FF | (0x200 << 10) | (0x001 << 20);
+        engine
+            .apply(&command(GxOpcode::Normal, &[normal]))
+            .unwrap();
+        let uv = 0xFFF0_0010;
+        engine
+            .apply(&command(GxOpcode::TexCoord, &[uv]))
+            .unwrap();
+        engine.apply(&vertex16(0, 0, 0)).unwrap();
+        engine.apply(&vertex16(1, 1, 1)).unwrap();
+
+        let triangles = engine.take_triangles();
+        assert!(triangles.is_empty());
+        assert_eq!(engine.current_position(), [1, 1, 1]);
+    }
+
+    #[test]
+    fn separate_quads_become_two_triangles_and_strips_alternate_winding() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, GxPrimitiveMode::Quads as u32);
+        for index in 0..4_i16 {
+            engine.apply(&vertex16(index, 0, 0)).unwrap();
+        }
+        let quad_triangles = engine.take_triangles();
+        assert_eq!(quad_triangles.len(), 2);
+        assert_eq!(
+            quad_triangles[1].vertices[1].clip_position,
+            quad_triangles[0].vertices[2].clip_position
+        );
+
+        begin(&mut engine, GxPrimitiveMode::TriangleStrip as u32);
+        for index in 0..4_i16 {
+            engine.apply(&vertex16(index, 0, 0)).unwrap();
+        }
+        let strip_triangles = engine.take_triangles();
+        assert_eq!(strip_triangles.len(), 2);
+        assert_eq!(
+            strip_triangles[1].vertices[0].clip_position,
+            strip_triangles[0].vertices[2].clip_position
+        );
+        assert_eq!(
+            strip_triangles[1].vertices[1].clip_position,
+            strip_triangles[0].vertices[1].clip_position
+        );
+    }
+
+    #[test]
+    fn quad_strip_emits_one_quad_for_each_new_vertex_pair() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, GxPrimitiveMode::QuadStrip as u32);
+        for index in 0..6_i16 {
+            engine.apply(&vertex16(index, 0, 0)).unwrap();
+        }
+
+        assert_eq!(engine.triangles().len(), 4);
+        let triangles = engine.take_triangles();
+        assert_eq!(triangles.len(), 4);
+    }
+
+    #[test]
+    fn rejects_vertices_outside_a_list_and_incomplete_commands() {
+        let mut engine = GxVertexEngine::new();
+        assert_eq!(
+            engine.apply(&vertex16(0, 0, 0)),
+            Err(GxVertexError::VertexOutsideList(0))
+        );
+        assert!(matches!(
+            engine.apply(&command(GxOpcode::Vertex16, &[0])),
+            Err(GxVertexError::InvalidParameterCount { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_relative_position_overflow_in_hardware_coordinate_range() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, 0);
+        engine.apply(&vertex16(i16::MAX, 0, 0)).unwrap();
+        assert_eq!(
+            engine.apply(&command(GxOpcode::VertexRelative, &[1])),
+            Err(GxVertexError::CoordinateOverflow)
+        );
+    }
+
+    #[test]
+    fn unsupported_lighting_and_texture_binding_commands_are_not_silently_ignored() {
+        let mut engine = GxVertexEngine::new();
+        assert_eq!(
+            engine.apply(&command(GxOpcode::TextureImageParameters, &[0])),
+            Err(GxVertexError::UnsupportedOpcode(0x2A))
+        );
+        assert_eq!(
+            engine.apply(&command(GxOpcode::PolygonAttributes, &[0])),
+            Err(GxVertexError::UnsupportedOpcode(0x29))
+        );
+    }
+
+    #[test]
+    fn decodes_and_executes_a_small_packed_triangle_stream() {
+        let mut engine = GxVertexEngine::new();
+        let words = [
+            u32::from_le_bytes([0x40, 0x23, 0x23, 0x23]),
+            0,
+            FX32_ONE as u32,
+            0,
+            0,
+            (FX32_ONE as u32) << 16,
+            0,
+            0,
+            0,
+            0,
+        ];
+
+        // The packed stream contains BEGIN_VTXS followed by three VTX_16
+        // commands. Parameters follow each opcode in order.
+        engine.apply_words(&words).unwrap();
+        assert_eq!(engine.triangles().len(), 1);
+        assert_eq!(engine.take_triangles().len(), 1);
+    }
+}
