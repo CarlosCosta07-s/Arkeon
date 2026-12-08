@@ -23,6 +23,7 @@ use arkeon_engine::unified_view::{
     PlatinumScene, PresentationMode as UnifiedPresentationMode, SceneLayerSource, ScenePlan,
     resolve_scene,
 };
+use arkeon_renderer::g3d::G3dFrameBuffer;
 use arkeon_renderer::hardware_2d::{
     Hardware2dError, Hardware2dFrame, Hardware2dMemory, Hardware2dPairFrame, Hardware2dRenderer,
 };
@@ -223,6 +224,19 @@ impl Hardware2dHostSession {
         &mut self,
         guest: &GuestMemorySession,
     ) -> Result<Hardware2dPairFrame, Hardware2dHostError> {
+        self.render_with_main_3d(guest, None)
+    }
+
+    /// Renderiza os dois engines e injeta uma saída BG0 3D já rasterizada.
+    ///
+    /// A saída 3D deve ter 256×192 pixels e só é usada quando DISPCNT realmente
+    /// seleciona BG0 3D. O renderer 2D aplica então as prioridades, windows e
+    /// efeitos registrados pelo jogo sobre o mesmo framebuffer.
+    pub fn render_with_main_3d(
+        &mut self,
+        guest: &GuestMemorySession,
+        main_bg0_3d: Option<&G3dFrameBuffer>,
+    ) -> Result<Hardware2dPairFrame, Hardware2dHostError> {
         let display = guest.display_memory_snapshot();
         let vram = guest.vram_memory_snapshot();
         let memory = Hardware2dMemory {
@@ -234,7 +248,7 @@ impl Hardware2dHostSession {
             vram_bank_controls: vram.bank_controls(),
         };
         self.renderer
-            .render_pair(&memory, self.layout)
+            .render_pair_with_main_3d(&memory, self.layout, main_bg0_3d)
             .map_err(Hardware2dHostError::Renderer)
     }
 
@@ -269,7 +283,24 @@ impl Hardware2dHostSession {
         battle_format: arkeon_engine::battle_remaster::BattleFormat,
         battle_page: BattleUiPage,
     ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
-        let pair = self.render(guest)?;
+        self.render_unified_with_main_3d(guest, mode, scene, battle_format, battle_page, None)
+    }
+
+    /// Resolve uma cena One Screen usando um framebuffer BG0 3D já rasterizado.
+    ///
+    /// Esta é a rota de integração do palco 3D com o canvas Remaster. A geração
+    /// do framebuffer a partir da FIFO/lista GX de Platinum continua sendo
+    /// responsabilidade de uma etapa anterior do pipeline 3D.
+    pub fn render_unified_with_main_3d(
+        &mut self,
+        guest: &GuestMemorySession,
+        mode: UnifiedPresentationMode,
+        scene: PlatinumScene,
+        battle_format: arkeon_engine::battle_remaster::BattleFormat,
+        battle_page: BattleUiPage,
+        main_bg0_3d: Option<&G3dFrameBuffer>,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        let pair = self.render_with_main_3d(guest, main_bg0_3d)?;
         let plan = resolve_scene(mode, scene, battle_format, battle_page);
         let presented = match &plan {
             ScenePlan::DualScreen | ScenePlan::DualScreenFallback { .. } => pair.presented.clone(),
@@ -349,6 +380,26 @@ impl Hardware2dHostSession {
         battle_format: arkeon_engine::battle_remaster::BattleFormat,
         battle_page: BattleUiPage,
     ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        self.render_configured_with_main_3d(
+            guest,
+            settings,
+            scene,
+            battle_format,
+            battle_page,
+            None,
+        )
+    }
+
+    /// Renderiza pelas preferências persistidas e injeta BG0 3D rasterizado.
+    pub fn render_configured_with_main_3d(
+        &mut self,
+        guest: &GuestMemorySession,
+        settings: &ApplicationSettings,
+        scene: PlatinumScene,
+        battle_format: arkeon_engine::battle_remaster::BattleFormat,
+        battle_page: BattleUiPage,
+        main_bg0_3d: Option<&G3dFrameBuffer>,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
         settings.validate()?;
         let arrangement = match settings.screen.dual_orientation {
             DualScreenOrientation::Vertical => ScreenArrangement::Stacked,
@@ -364,7 +415,7 @@ impl Hardware2dHostSession {
             SettingsPresentationMode::DualScreen => UnifiedPresentationMode::DualScreen,
             SettingsPresentationMode::Remaster => UnifiedPresentationMode::OneScreenRemaster,
         };
-        self.render_unified(guest, mode, scene, battle_format, battle_page)
+        self.render_unified_with_main_3d(guest, mode, scene, battle_format, battle_page, main_bg0_3d)
     }
 
     /// Renderiza com as preferências do aplicativo e envia o canvas final ao host.
@@ -599,6 +650,7 @@ mod tests {
     use arkeon_engine::unified_view::{
         PlatinumScene, PresentationMode as UnifiedPresentationMode, ScenePlan,
     };
+    use arkeon_renderer::g3d::G3dFrameBuffer;
     use arkeon_renderer::present::{PresentationLayout, ScreenArrangement};
 
     use super::Hardware2dHostSession;
@@ -656,6 +708,47 @@ mod tests {
         assert_eq!((frame.presented.width, frame.presented.height), (256, 384));
         assert!(frame.main.warnings.is_empty());
         assert_eq!(renderer.vram_generation(), 1);
+    }
+
+    #[test]
+    fn one_screen_can_compose_pre_rasterized_bg0_3d_into_the_main_engine() {
+        let guest = guest_with_text_bg();
+        guest
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(DISPLAY_MAIN_REGISTERS_BASE),
+                &0x0001_0108_u32.to_le_bytes(),
+            )
+            .expect("habilitar BG0 3D no main engine");
+
+        let mut bg0 = G3dFrameBuffer::new(256, 192).unwrap();
+        bg0.clear([22, 54, 88, 255], u32::MAX);
+        let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
+        let frame = renderer
+            .render_unified_with_main_3d(
+                &guest,
+                UnifiedPresentationMode::OneScreenRemaster,
+                PlatinumScene::Battle,
+                BattleFormat::Single,
+                BattleUiPage::Entry,
+                Some(&bg0),
+            )
+            .expect("compor palco BG0 3D com a UI Remaster");
+
+        assert_eq!(frame.main.pixels[0], [22, 54, 88, 255]);
+        assert_eq!(frame.presented.pixels[80], [22, 54, 88, 255]);
+        assert!(
+            !frame
+                .main
+                .warnings
+                .iter()
+                .any(|warning| matches!(
+                    warning,
+                    arkeon_renderer::hardware_2d::Hardware2dWarning::ThreeDimensionalBgOmitted {
+                        bg_index: 0
+                    }
+                ))
+        );
     }
 
     #[test]
