@@ -24,8 +24,11 @@ use crate::{
 pub enum PlatinumFrameCallbackError<E> {
     /// A etapa de lógica guest fornecida pelo runtime falhou.
     Step(E),
-    /// O consumidor GX, o compositor ou o presenter falhou.
+    /// O consumidor GX, o compositor ou o presenter WGPU falhou.
     Host(PlatinumFrameHostError),
+    /// A apresentação do canvas final pelo host SDL3 falhou.
+    #[cfg(feature = "sdl3-host")]
+    Sdl3(crate::Sdl3HostError),
 }
 
 impl<E: Display> Display for PlatinumFrameCallbackError<E> {
@@ -33,6 +36,8 @@ impl<E: Display> Display for PlatinumFrameCallbackError<E> {
         match self {
             Self::Step(error) => write!(formatter, "lógica guest do frame: {error}"),
             Self::Host(error) => write!(formatter, "host de apresentação do frame: {error}"),
+            #[cfg(feature = "sdl3-host")]
+            Self::Sdl3(error) => write!(formatter, "apresentação SDL3 do frame: {error}"),
         }
     }
 }
@@ -42,6 +47,8 @@ impl<E: Error + 'static> Error for PlatinumFrameCallbackError<E> {
         match self {
             Self::Step(error) => Some(error),
             Self::Host(error) => Some(error),
+            #[cfg(feature = "sdl3-host")]
+            Self::Sdl3(error) => Some(error),
         }
     }
 }
@@ -60,6 +67,8 @@ pub struct PlatinumFrameCallbacks<'a, Step, Commit> {
     step: Step,
     commit: Commit,
     render_handle: Option<HostRenderHandle>,
+    #[cfg(feature = "sdl3-host")]
+    sdl3_host: Option<&'a mut crate::Sdl3Host>,
     last_output: Option<PlatinumFrameHostOutput>,
     last_rendered_frame: Option<u64>,
 }
@@ -83,6 +92,8 @@ impl<'a, Step, Commit> PlatinumFrameCallbacks<'a, Step, Commit> {
             step,
             commit,
             render_handle: None,
+            #[cfg(feature = "sdl3-host")]
+            sdl3_host: None,
             last_output: None,
             last_rendered_frame: None,
         }
@@ -92,6 +103,21 @@ impl<'a, Step, Commit> PlatinumFrameCallbacks<'a, Step, Commit> {
     #[must_use]
     pub fn with_render_handle(mut self, output: HostRenderHandle) -> Self {
         self.render_handle = Some(output);
+        #[cfg(feature = "sdl3-host")]
+        {
+            self.sdl3_host = None;
+        }
+        self
+    }
+
+    /// Configura a apresentação do canvas composto por uma janela SDL3.
+    ///
+    /// Quando usado, este backend substitui a submissão WGPU do callback.
+    #[cfg(feature = "sdl3-host")]
+    #[must_use]
+    pub fn with_sdl3_host(mut self, output: &'a mut crate::Sdl3Host) -> Self {
+        self.render_handle = None;
+        self.sdl3_host = Some(output);
         self
     }
 
@@ -129,6 +155,20 @@ where
     }
 
     fn render(&mut self, frame_number: u64) -> Result<(), Self::Error> {
+        #[cfg(feature = "sdl3-host")]
+        if let Some(sdl3_host) = self.sdl3_host.as_mut() {
+            let output = self
+                .host
+                .render_configured(self.guest, self.settings, self.request)
+                .map_err(PlatinumFrameCallbackError::Host)?;
+            sdl3_host
+                .present_platinum_frame(&output)
+                .map_err(PlatinumFrameCallbackError::Sdl3)?;
+            self.last_output = Some(output);
+            self.last_rendered_frame = Some(frame_number);
+            return Ok(());
+        }
+
         let output = match self.render_handle.as_ref() {
             Some(render_handle) => self.host.render_configured_and_submit(
                 self.guest,
