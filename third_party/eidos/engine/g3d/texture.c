@@ -164,6 +164,11 @@ static int decode_comp(u8 *out, u32 width, u32 height,
     return 0;
 }
 
+/* The upstream avatar hook belongs to the Eidos/Black-White UI.
+ * It is weakly linked on GCC/Clang builds; on toolchains without weak
+ * external symbols (MSVC), keep the generic Nitro texture decoder and
+ * intentionally leave avatar-specific recolouring disabled. */
+#if defined(__GNUC__) || defined(__clang__)
 /* engine/avatar/avatar.h: the player's look.  Weak: the 3D module's own
  * tests link without it, and a picture is then the game's own. */
 struct AvatarLook;
@@ -199,6 +204,26 @@ static void avatar_hook(u8 *rgba, u32 w, u32 h, const u8 *texel, const u8 *pal, 
     (void)avatar_recolor(idx, (int)w, (int)h, p16, c0_clear, NULL, rgba);
     free(idx);
 }
+
+#else
+static void avatar_hook(
+    u8 *rgba,
+    u32 w,
+    u32 h,
+    const u8 *texel,
+    const u8 *pal,
+    u32 pal_bytes,
+    int c0_clear)
+{
+    (void)rgba;
+    (void)w;
+    (void)h;
+    (void)texel;
+    (void)pal;
+    (void)pal_bytes;
+    (void)c0_clear;
+}
+#endif
 
 int g3d_texture_decode(G3dTexture *out, u32 format, u32 width, u32 height,
                        const u8 *texel, u32 texel_bytes,

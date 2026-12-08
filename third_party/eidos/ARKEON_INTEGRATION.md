@@ -21,14 +21,14 @@ Pokémon Platinum (pret/pokeplatinum)
           desktop / Android
 ```
 
-O código nativo Eidos está isolado em `crates/eidos-native`. O adaptador `crates/renderer/src/eidos_native.rs` fornece um primeiro contrato de matriz e testes de paridade de tamanho de textura. O runtime ainda mantém os leitores Nitro e SDAT/SSEQ Rust, bem como o host Winit/WGPU atual. `EidosAudioSession` aceita os bytes SDAT já obtidos pelos leitores/FS do Arkeon e produz blocos PCM16 estéreo para o futuro callback do host; a abertura de um SDAT inválido é testada.
+O código nativo Eidos está isolado em `crates/eidos-native`. O adaptador `crates/renderer/src/eidos_native.rs` expõe a matriz nativa, o decoder de texturas e a execução de display lists GX com rasterização software. Testes sintéticos verificam matriz, sete tamanhos de textura, uma textura BGR555 e uma display list GX que gera framebuffer. O runtime ainda mantém os leitores Nitro e SDAT/SSEQ Rust, bem como o host Winit/WGPU atual. `EidosAudioSession` aceita os bytes SDAT já obtidos pelos leitores/FS do Arkeon e produz blocos PCM16 estéreo para o futuro callback do host; a abertura de um SDAT inválido é testada.
 
 ## Componentes reutilizados
 
 | Área | Origem | Estado |
 |---|---|---|
 | 2D BG/OBJ/composição | `engine/g2d/` | vendorizado; fontes portáveis incluídas no alvo C99; `hwcompose.c`, `par.c` e `prof.c` isolados por dependerem de avatar Eidos, atributos WebAssembly e threading/profiling próprios |
-| 3D GX/matrizes/texturas/NSBMD/rasterizador | `engine/g3d/` | fontes portáveis incluídas no alvo C99; `hw3d.c` isolado por depender do host/captura/avatar Eidos |
+| 3D GX/matrizes/texturas/NSBMD/rasterizador | `engine/g3d/` | alvo C99 executa decoder de texturas, GX display-list, geometria e rasterização; `hw3d.c` isolado por depender do host/captura/avatar Eidos |
 | Áudio SDAT/SSEQ/SBNK/SWAR/SWAV/mixer | `engine/audio/` | vendorizado; incluído no alvo C99; sessão SSEQ PCM16 exposta ao host |
 | Frame/VBlank/profiling | `engine/frame/` | vendorizado; incluído no alvo C99 |
 | SDL3 host e input | `engine/platform/` | fontes preservadas; adaptador ativo pendente |

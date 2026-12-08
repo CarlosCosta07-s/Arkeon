@@ -653,7 +653,7 @@ mod tests {
         let red_pixels = frame
             .image
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .filter(|pixel| pixel[0] > 0 && pixel[1] == 0 && pixel[2] == 0)
             .count();
         assert!(red_pixels > 0, "the GX display list must reach the rasterizer");
