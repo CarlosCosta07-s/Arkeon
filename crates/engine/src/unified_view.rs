@@ -5,7 +5,7 @@
 //! motores durante menus e aplicativos do jogo.
 
 use crate::battle_remaster::{BattleFormat, BattleRemasterLayout, BattleUiPage};
-use crate::display_layout::{Rect, REMASTER_UI_LOGICAL_HEIGHT, REMASTER_UI_LOGICAL_WIDTH};
+use crate::display_layout::{REMASTER_UI_LOGICAL_HEIGHT, REMASTER_UI_LOGICAL_WIDTH, Rect};
 
 /// Política de apresentação escolhida nas configurações do aplicativo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,12 +107,7 @@ pub fn resolve_scene(
         return ScenePlan::DualScreen;
     }
 
-    let full_canvas = Rect::new(
-        0,
-        0,
-        REMASTER_UI_LOGICAL_WIDTH,
-        REMASTER_UI_LOGICAL_HEIGHT,
-    );
+    let full_canvas = Rect::new(0, 0, REMASTER_UI_LOGICAL_WIDTH, REMASTER_UI_LOGICAL_HEIGHT);
 
     match scene {
         PlatinumScene::Field => ScenePlan::OneScreen(SceneRecipe {
