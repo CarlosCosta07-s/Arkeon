@@ -6,6 +6,7 @@ use std::path::PathBuf;
 fn main() {
     println!("cargo:rerun-if-env-changed=SDL3_ROOT");
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_SDL3_GL_HOST");
     println!("cargo:rerun-if-changed=src/sdl3_host.c");
 
     if env::var_os("CARGO_FEATURE_SDL3_HOST").is_none() {
@@ -13,6 +14,7 @@ fn main() {
     }
 
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let gl_host = env::var_os("CARGO_FEATURE_SDL3_GL_HOST").is_some();
     if target_os == "android" {
         panic!(
             "sdl3-host for Android requires an SDL3 NDK package and toolchain mapping;              keep the Winit/WGPU host enabled until that package is configured"
@@ -26,6 +28,17 @@ fn main() {
         .warnings(true)
         .extra_warnings(true)
         .flag_if_supported("-fwrapv");
+    if gl_host {
+        build.define("ARKEON_SDL3_GL_HOST", None);
+        match target_os.as_str() {
+            "windows" => println!("cargo:rustc-link-lib=dylib=opengl32"),
+            "macos" => println!("cargo:rustc-link-lib=framework=OpenGL"),
+            "linux" | "freebsd" | "dragonfly" | "netbsd" | "openbsd" => {
+                println!("cargo:rustc-link-lib=dylib=GL");
+            }
+            other => panic!("sdl3-gl-host is not configured for target OS: {other}"),
+        }
+    }
 
     if let Some(root) = env::var_os("SDL3_ROOT") {
         let root = PathBuf::from(root);
