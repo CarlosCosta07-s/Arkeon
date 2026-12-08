@@ -100,6 +100,107 @@ impl Error for PlatinumOsInitFoundationError {
     }
 }
 
+/// Falhas ao executar MI_Init no estado MMIO da sessão Platinum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatinumMiInitError {
+    /// O serviço C MI_Init não conseguiu acessar a sessão guest.
+    ApiFailure,
+    /// Não foi possível ler um registrador antes/depois da chamada.
+    GuestMemory(GuestMemoryError),
+    /// MI_Init não deixou WRAMCNT configurado para ARM7.
+    WramBankNotAssigned(u8),
+    /// MI_Init não limpou exatamente os bits de stop de DMA0.
+    Dma0ControlMismatch { expected: u16, actual: u16 },
+}
+
+impl Display for PlatinumMiInitError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ApiFailure => formatter.write_str("MI_Init falhou sem uma sessão guest ARM9 vinculada"),
+            Self::GuestMemory(error) => write!(formatter, "MMIO guest durante MI_Init: {error}"),
+            Self::WramBankNotAssigned(value) => {
+                write!(formatter, "MI_Init deixou WRAMCNT={value:#04x}; esperado 0x03")
+            }
+            Self::Dma0ControlMismatch { expected, actual } => write!(
+                formatter,
+                "MI_Init deixou DMA0CNT high={actual:#06x}; esperado {expected:#06x}"
+            ),
+        }
+    }
+}
+
+impl Error for PlatinumMiInitError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::GuestMemory(error) => Some(error),
+            Self::ApiFailure | Self::WramBankNotAssigned(_) | Self::Dma0ControlMismatch { .. } => None,
+        }
+    }
+}
+
+/// Readback reproduzível do MI_Init host após a etapa OS_InitException.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumMiInitReport {
+    /// WRAMCNT final; 0x03 atribui os 32 KiB de WRAM ao ARM7.
+    pub wram_control: u8,
+    /// Controle DMA0 antes da chamada.
+    pub dma0_control_before: u16,
+    /// Controle DMA0 depois de limpar timing, repeat e enable.
+    pub dma0_control_after: u16,
+}
+
+/// Executa o símbolo C MI_Init na posição correta da sequência ARM9 NitroSDK.
+///
+/// Esta etapa deve ser chamada depois de OS_InitException e antes de
+/// OS_InitVAlarm. Ela não é inserida no prefixo de diagnóstico atual porque
+/// OS_InitException ainda precisa de uma implementação host completa.
+pub fn initialize_platinum_mi_after_exception(
+    session: &mut GuestMemorySession,
+) -> Result<PlatinumMiInitReport, PlatinumMiInitError> {
+    let wram_address = GuestAddress::new(arkeon_ds_services::VRAMCNT_REGISTER_BASE + 7);
+    let dma_address = GuestAddress::new(arkeon_ds_services::DMA0_CONTROL_HIGH_ADDRESS);
+    let mut wram_before = [0_u8; 1];
+    session
+        .read(GuestMemoryDomain::Arm9, wram_address, &mut wram_before)
+        .map_err(PlatinumMiInitError::GuestMemory)?;
+    let dma0_control_before = session
+        .read_u16_le(GuestMemoryDomain::Arm9, dma_address)
+        .map_err(PlatinumMiInitError::GuestMemory)?;
+
+    let failure_count = crate::mi_ffi::mi_api_failure_count();
+    session.with_mi_c_api(crate::mi_ffi::mi_init);
+    if crate::mi_ffi::mi_api_failure_count() != failure_count {
+        return Err(PlatinumMiInitError::ApiFailure);
+    }
+
+    let mut wram_after = [0_u8; 1];
+    session
+        .read(GuestMemoryDomain::Arm9, wram_address, &mut wram_after)
+        .map_err(PlatinumMiInitError::GuestMemory)?;
+    let dma0_control_after = session
+        .read_u16_le(GuestMemoryDomain::Arm9, dma_address)
+        .map_err(PlatinumMiInitError::GuestMemory)?;
+
+    if wram_after[0] != 0x03 {
+        return Err(PlatinumMiInitError::WramBankNotAssigned(wram_after[0]));
+    }
+
+    let expected_dma0_control =
+        dma0_control_before & !arkeon_ds_services::DMA_STOP_CLEAR_MASK_HIGH;
+    if dma0_control_after != expected_dma0_control {
+        return Err(PlatinumMiInitError::Dma0ControlMismatch {
+            expected: expected_dma0_control,
+            actual: dma0_control_after,
+        });
+    }
+
+    Ok(PlatinumMiInitReport {
+        wram_control: wram_after[0],
+        dma0_control_before,
+        dma0_control_after,
+    })
+}
+
 /// Resultado do prefixo OS_Init implementado para o boot host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlatinumOsInitFoundationReport {
@@ -219,6 +320,29 @@ pub fn initialize_platinum_os_init_foundation(
 mod tests {
     use super::{PlatinumOsInitFoundationError, initialize_platinum_os_init_foundation};
     use crate::guest_memory::GuestMemorySession;
+
+    #[test]
+    fn mi_init_stage_validates_wram_and_dma_readback() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(64, 32);
+        let wram = GuestAddress::new(arkeon_ds_services::VRAMCNT_REGISTER_BASE + 7);
+        let dma0 = GuestAddress::new(arkeon_ds_services::DMA0_CONTROL_HIGH_ADDRESS);
+        session
+            .write(GuestMemoryDomain::Arm9, wram, &[0x01])
+            .expect("preparar WRAMCNT");
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, dma0, 0xFFFF)
+            .expect("preparar DMA0CNT");
+
+        let report = super::initialize_platinum_mi_after_exception(&mut session)
+            .expect("executar MI_Init host após OS_InitException");
+        assert_eq!(report.wram_control, 0x03);
+        assert_eq!(report.dma0_control_before, 0xFFFF);
+        assert_eq!(
+            report.dma0_control_after,
+            0xFFFF & !arkeon_ds_services::DMA_STOP_CLEAR_MASK_HIGH
+        );
+    }
 
     #[test]
     fn irq_stack_status_error_has_no_nested_error_source() {
