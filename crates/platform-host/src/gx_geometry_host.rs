@@ -280,7 +280,10 @@ mod tests {
         assert_eq!(report.last_unsupported_opcode, None);
         assert!(host.vertex_engine().box_test_result());
         let gxstat = guest
-            .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(GX_STATUS_ADDRESS))
+            .read_u32_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(GX_STATUS_ADDRESS),
+            )
             .unwrap();
         assert_ne!(gxstat & (1 << 1), 0);
     }
