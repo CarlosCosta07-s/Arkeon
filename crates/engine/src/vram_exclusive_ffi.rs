@@ -137,6 +137,7 @@ mod tests {
 
     #[test]
     fn no_session_is_reported_and_try_lock_fails_closed() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let failures_before = vram_exclusive_api_failure_count();
         assert_eq!(osi_try_lock_vram(1, 3), 0);
         osi_init_vram_exclusive();
