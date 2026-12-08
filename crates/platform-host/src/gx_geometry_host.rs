@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn unsupported_test_command_is_reported_without_stalling_pipe() {
         let mut guest = GuestMemorySession::new(32, 16);
-        let box_test_port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x70 * 4);
+        let box_test_port = GuestAddress::new(GX_COMMAND_PORTS_ADDRESS_BASE + 0x60 * 4);
         for parameter in [0x10, 0x20, 0x30] {
             guest
                 .write_u32_le(GuestMemoryDomain::Arm9, box_test_port, parameter)
