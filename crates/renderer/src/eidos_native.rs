@@ -261,7 +261,6 @@ impl EidosNsbmdNsbtxScene {
         texture_narc_bytes: &[u8],
         texture_member_index: usize,
     ) -> Result<Self, EidosNsbmdSceneError> {
-        const MAX_MODEL_SHAPES: u32 = 4096;
         let model = load_nsbmd_from_narc(model_narc_bytes, model_member_index)
             .map_err(EidosNsbmdSceneError::Model)?;
         let texture_archive = load_nsbtx_from_narc(texture_narc_bytes, texture_member_index)
