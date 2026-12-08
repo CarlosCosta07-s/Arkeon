@@ -546,10 +546,6 @@ impl Interpolate for [i32; 9] {
 }
 
 impl<T: Interpolate> Curve<T> {
-    fn sample(&self, frame: u16) -> Result<T, EidosNsbcaError> {
-        self.sample_fx32(u32::from(frame) * FX32_SCALE)
-    }
-
     fn sample_fx32(&self, frame_fx32: u32) -> Result<T, EidosNsbcaError> {
         match self {
             Self::Constant(value) => Ok(*value),
@@ -1228,10 +1224,10 @@ mod tests {
             step: 2,
             values: vec![0_i32, 20],
         };
-        assert_eq!(curve.sample(2).unwrap(), 0);
-        assert_eq!(curve.sample(3).unwrap(), 10);
-        assert_eq!(curve.sample(4).unwrap(), 20);
-        assert_eq!(curve.sample(5).unwrap(), 20);
+        assert_eq!(curve.sample_fx32(2 * FX32_SCALE).unwrap(), 0);
+        assert_eq!(curve.sample_fx32(3 * FX32_SCALE).unwrap(), 10);
+        assert_eq!(curve.sample_fx32(4 * FX32_SCALE).unwrap(), 20);
+        assert_eq!(curve.sample_fx32(5 * FX32_SCALE).unwrap(), 20);
     }
 
     #[test]
@@ -1243,8 +1239,8 @@ mod tests {
             values: vec![7_i32],
         };
         assert_eq!(curve.sample(3).unwrap(), 7);
-        assert_eq!(curve.sample(7).unwrap(), 7);
-        assert_eq!(curve.sample(10).unwrap(), 7);
+        assert_eq!(curve.sample_fx32(7 * FX32_SCALE).unwrap(), 7);
+        assert_eq!(curve.sample_fx32(10 * FX32_SCALE).unwrap(), 7);
     }
 
     #[test]
