@@ -555,7 +555,6 @@ mod tests {
         assert!(command.parameters.is_empty());
     }
 
-
     const fn command_word(opcodes: [u8; 4]) -> u32 {
         u32::from_le_bytes(opcodes)
     }
