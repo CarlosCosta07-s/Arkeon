@@ -1,14 +1,13 @@
-# Reutilização histórica de código do SDK
+# Inventário de reutilização histórica do Eidos no SDK
 
-> Este documento registra uma exceção preexistente e limitada. Ele não é uma autorização para adicionar mais código do Eidos ao Arkeon.
+> Este documento mantém o inventário técnico das primitivas que já haviam sido incorporadas ao Arkeon. A política atual, que também autoriza auditar e integrar novos módulos MIT do Eidos, está em `docs/EIDOS_REUSE_POLICY.md`.
 
-## Decisão atual
+## Escopo deste inventário
 
-O repositório contém uma pequena camada de primitivas genéricas de baixo nível licenciadas sob MIT e originadas do Eidos, isolada em `arkeon-ds-sdk-compat`. A origem, revisão, símbolos e aviso de licença estão listados abaixo. A integração é mantida por proveniência e compatibilidade documentadas.
+O conteúdo abaixo registra as primitivas de baixo nível já integradas em `arkeon-ds-sdk-compat`, incluindo origem, revisão, símbolos, contratos, testes e avisos de licença. Ele não limita as futuras reutilizações permitidas pela política nova.
 
-A diretriz atual do projeto é implementar novas capacidades com código próprio do Arkeon. Não adicionar novos arquivos, funções, módulos, assets, ferramentas, patches, rotinas de gameplay, renderer, áudio ou interface copiados/transplantados do Eidos. A semelhança de comportamento é a meta; a implementação é nossa.
+Novos módulos não devem ser adicionados automaticamente a este crate: escolha uma fronteira arquitetural apropriada, mantenha o código de terceiros isolado e registre proveniência, avisos, dependências e modificações conforme `docs/EIDOS_REUSE_POLICY.md`.
 
-Essa lista é uma fotografia do que já existe, não uma lista de permissões futuras. Se o usuário decidir que também deseja remover integralmente essa reutilização histórica, a troca deverá ocorrer numa etapa isolada: auditar os contratos NitroSDK, escrever implementações independentes, comparar saídas e comportamento, executar testes e só então remover a origem MIT. Não remover funções antes de todos os chamadores estarem atendidos.
 
 ## Primitivas reutilizadas do Eidos
 
