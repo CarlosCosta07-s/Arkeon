@@ -1158,3 +1158,10 @@ O crate `arkeon-renderer` agora expõe `unified_present::compose_layered_frame`.
 Cinco testes sintéticos cobrem HUD transparente sobre o motor principal, recorte de fonte, escala, ordem de camadas, transparência, opacidade zero e rejeição de índices/retângulos inválidos.
 
 **Limite:** `SceneRecipe` ainda não é transformado automaticamente em `LayerBlit`; os buffers do main/sub engine, BG/OBJ/3D e a camada de UI ainda não vêm de uma sessão real do jogo. O compositor é a primitiva de desenho por camadas, não uma build One Screen jogável. Ver `docs/ONE_SCREEN_BATTLE_REMASTER.md`.
+
+
+### 13.9 Preferências persistidas no caminho One Screen (08/12/2026)
+
+`Hardware2dHostSession::render_configured` e `render_configured_and_submit` consomem `ApplicationSettings`. O valor persistido `screen.presentation` escolhe DualScreen ou Remaster; `dual_orientation`, `swap_screens` e `gap` constroem o fallback Dual. A validação das preferências precede qualquer alteração do layout. O `SettingsStore` já codifica/decodifica esses campos no esquema v1 e possui round-trip para Remaster; o host agora usa esse mesmo modelo.
+
+Limite: ainda é um caminho de API do host, não há prova de que uma tela de opções interativa ou o loop de janela atual chame `render_configured`. Isso será parte da integração com o runtime/aplicativo. Ver [ONE_SCREEN_BATTLE_REMASTER.md](ONE_SCREEN_BATTLE_REMASTER.md).
