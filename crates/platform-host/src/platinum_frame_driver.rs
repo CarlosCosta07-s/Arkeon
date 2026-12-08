@@ -9,10 +9,10 @@ use core::fmt::{self, Display, Formatter};
 use std::error::Error;
 
 use arkeon_ds_services::IrqMask;
-use arkeon_engine::frame_driver::{FrameCallbacks, FrameOutcome, FrameDriver, FrameDriverError};
+use arkeon_engine::GameRuntime;
+use arkeon_engine::frame_driver::{FrameCallbacks, FrameDriver, FrameDriverError, FrameOutcome};
 use arkeon_engine::guest_memory::GuestMemorySession;
 use arkeon_engine::settings::ApplicationSettings;
-use arkeon_engine::GameRuntime;
 
 use crate::{
     HostRenderHandle, PlatinumFrameHostError, PlatinumFrameHostOutput, PlatinumFrameHostRequest,
@@ -136,7 +136,9 @@ where
                 self.request,
                 render_handle,
             ),
-            None => self.host.render_configured(self.guest, self.settings, self.request),
+            None => self
+                .host
+                .render_configured(self.guest, self.settings, self.request),
         }
         .map_err(PlatinumFrameCallbackError::Host)?;
 

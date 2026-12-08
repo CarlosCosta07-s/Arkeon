@@ -5,8 +5,8 @@
 
 mod gx_geometry_host;
 mod hardware_2d_host;
-mod platinum_frame_host;
 mod platinum_frame_driver;
+mod platinum_frame_host;
 mod wgpu_presenter;
 mod window_host;
 
@@ -14,11 +14,11 @@ pub use gx_geometry_host::{GxGeometryDrainReport, GxGeometryHostError, GxGeometr
 pub use hardware_2d_host::{
     Hardware2dHostError, Hardware2dHostSession, Hardware2dUnifiedFrame, UnifiedSceneRequest,
 };
+pub use platinum_frame_driver::{PlatinumFrameCallbackError, PlatinumFrameCallbacks};
 pub use platinum_frame_host::{
     PlatinumFrameHostError, PlatinumFrameHostOutput, PlatinumFrameHostRequest,
     PlatinumFrameHostSession,
 };
-pub use platinum_frame_driver::{PlatinumFrameCallbackError, PlatinumFrameCallbacks};
 pub use wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError, aspect_fit_scale};
 
 pub use window_host::{
