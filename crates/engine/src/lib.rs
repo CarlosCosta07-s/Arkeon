@@ -4,9 +4,9 @@
 //! Os sistemas de jogo serão adicionados em módulos próprios conforme o plano.
 
 pub mod alarm;
-pub mod battle_remaster;
 pub mod audio_output;
 pub mod audio_sequence;
+pub mod battle_remaster;
 pub mod cartridge_install;
 pub mod data_vfs;
 pub mod display_layout;
@@ -61,9 +61,9 @@ pub mod settings_store;
 pub mod surface_lifecycle;
 pub mod timer3;
 pub mod timer3_ffi;
-pub mod unified_view;
 #[allow(unsafe_code)]
 pub mod tv_records;
+pub mod unified_view;
 pub mod virtual_keyboard;
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
