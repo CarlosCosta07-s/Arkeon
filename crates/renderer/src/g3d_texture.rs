@@ -291,8 +291,9 @@ impl G3dTexture {
                 }
             }
             GxTextureFormat::Direct => {
-                for (index, pair) in texels[..count * 2].chunks_exact(2).enumerate() {
-                    let value = u16::from_le_bytes([pair[0], pair[1]]);
+                let (pairs, _) = texels[..count * 2].as_chunks::<2>();
+                for (index, pair) in pairs.iter().enumerate() {
+                    let value = u16::from_le_bytes(*pair);
                     let mut color = bgr555_to_rgba(value & 0x7FFF);
                     color[3] = if value & 0x8000 != 0 { 255 } else { 0 };
                     pixels[index] = color;
