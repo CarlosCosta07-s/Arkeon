@@ -250,8 +250,7 @@ mod tests {
     fn member_override_can_supply_resource_without_base_narc() {
         let mods = TestRoot::new();
         mods.write("field/model.narc/2.bin", b"new-model-member");
-        let vfs = DataVfs::empty();
-        let mut vfs = vfs;
+        let mut vfs = DataVfs::empty();
         vfs.add_mod_root(mods.path()).expect("montar mod");
 
         let member = read_narc_member_from_vfs(&vfs, "field/model.narc", 2)
