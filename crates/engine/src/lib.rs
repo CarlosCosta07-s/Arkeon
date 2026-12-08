@@ -82,8 +82,9 @@ pub use platinum_irq_stack::{
 };
 pub use platinum_os_init::{
     PlatinumMiInitError, PlatinumMiInitReport, PlatinumOsInitFoundationError,
-    PlatinumOsInitFoundationReport, initialize_platinum_mi_after_exception,
-    initialize_platinum_os_init_foundation,
+    PlatinumOsInitFoundationReport, PlatinumVramExclusiveError, PlatinumVramExclusiveReport,
+    initialize_platinum_mi_after_exception, initialize_platinum_os_init_foundation,
+    initialize_platinum_vram_exclusive,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
