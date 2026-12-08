@@ -162,6 +162,17 @@ pub struct Hardware2dUnifiedFrame {
     pub presented: PresentedFrame,
 }
 
+/// Delta de animação e câmera usados ao atualizar/renderizar um player NSBMD.
+#[derive(Debug, Clone, Copy)]
+pub struct EidosNsbmdFrameUpdate<'a> {
+    /// Delta de frame em fx32 20.12.
+    pub frame_delta_fx32: i32,
+    /// Matriz de visão do modelo.
+    pub view: &'a EidosMatrix4,
+    /// Matriz de projeção do modelo.
+    pub projection: &'a EidosMatrix4,
+}
+
 /// Resultado de atualizar um player NSBMD/NSBCA e compor o canvas Platinum.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hardware2dEidosPlayerFrame {
@@ -495,20 +506,18 @@ impl Hardware2dHostSession {
         settings: &ApplicationSettings,
         request: UnifiedSceneRequest<'_>,
         player: &mut EidosNsbmdPlayer,
-        frame_delta_fx32: i32,
-        view: &EidosMatrix4,
-        projection: &EidosMatrix4,
+        update: EidosNsbmdFrameUpdate<'_>,
     ) -> Result<Hardware2dEidosPlayerFrame, Hardware2dHostError> {
         let animation = player
-            .update_and_apply(frame_delta_fx32)
+            .update_and_apply(update.frame_delta_fx32)
             .map_err(Hardware2dHostError::EidosPlayer)?;
         let frame = self.render_configured_with_eidos_nsbmd_scene(
             guest,
             settings,
             request,
             player.scene(),
-            view,
-            projection,
+            update.view,
+            update.projection,
         )?;
         Ok(Hardware2dEidosPlayerFrame { frame, animation })
     }
