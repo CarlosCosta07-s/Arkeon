@@ -2652,6 +2652,103 @@ void Arkeon_Pokeplatinum_TvBroadcastLayout(size_t *values)
     Ok(())
 }
 
+fn require_ordered_source_fragments(
+    function_name: &str,
+    body: &str,
+    fragments: &[&str],
+) -> Result<(), String> {
+    let mut offset = 0;
+    for fragment in fragments {
+        let remaining = body
+            .get(offset..)
+            .ok_or_else(|| format!("offset inválido ao auditar {function_name}"))?;
+        let relative = remaining.find(fragment).ok_or_else(|| {
+            format!(
+                "{function_name}: chamada/trecho ausente ou fora de ordem: {fragment}"
+            )
+        })?;
+        offset += relative + fragment.len();
+    }
+    Ok(())
+}
+
+/// Confere a sequência de entrada do código Platinum fixado sem ainda compilar
+/// NitroMain/InitSystem. A compilação dessas unidades depende da ABI host e da
+/// tradução de endereços DS, que permanecem etapas separadas.
+fn validate_platinum_native_entry_sources(
+    main_source_path: &Path,
+    system_source_path: &Path,
+) -> Result<(), String> {
+    let main_source = fs::read_to_string(main_source_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", main_source_path.display()))?;
+    let system_source = fs::read_to_string(system_source_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", system_source_path.display()))?;
+    if main_source.len() > 2 * 1024 * 1024 || system_source.len() > 2 * 1024 * 1024 {
+        return Err("main.c/system.c excede o limite de auditoria de 2 MiB".to_owned());
+    }
+
+    let nitro_main = extract_c_function(&main_source, "void NitroMain(void)")?;
+    require_ordered_source_fragments(
+        "NitroMain",
+        &nitro_main,
+        &[
+            "InitSystem();",
+            "InitVRAM();",
+            "InitKeypadAndTouchpad();",
+            "SaveData_Init()",
+            "SoundSystem_Init(",
+            "Timer_Start();",
+            "InitRNG();",
+            "while (TRUE) {",
+            "CheckHeapCanary();",
+            "HandleConsoleFold();",
+            "ReadKeypadAndTouchpad();",
+            "RunApplication();",
+            "SysTaskManager_ExecuteTasks(gSystem.mainTaskMgr);",
+            "OS_WaitIrq(TRUE, OS_IE_V_BLANK);",
+            "gSystem.vblankCounter++;",
+            "BrightnessController_Update();",
+            "gSystem.vblankCallback(gSystem.vblankCallbackData);",
+            "SoundSystem_Tick();",
+            "SysTaskManager_ExecuteTasks(gSystem.postVBlankTaskMgr);",
+        ],
+    )?;
+
+    let init_system = extract_c_function(&system_source, "void InitSystem(void)")?;
+    require_ordered_source_fragments(
+        "InitSystem",
+        &init_system,
+        &[
+            "OS_Init();",
+            "FX_Init();",
+            "GX_SetPower(GX_POWER_ALL);",
+            "GX_Init();",
+            "OS_InitTick();",
+            "InitHeapSystem();",
+            "gSystem.mainTaskMgr = SysTaskManager_Init(MAIN_TASK_MAX",
+            "gSystem.vBlankTaskMgr = SysTaskManager_Init(VBLANK_TASK_MAX",
+            "gSystem.postVBlankTaskMgr = SysTaskManager_Init(POST_VBLANK_TASK_MAX",
+            "gSystem.printTaskMgr = SysTaskManager_Init(PRINT_TASK_MAX",
+            "GX_DispOff();",
+            "GXS_DispOff();",
+            "GX_SetDispSelect(GX_DISP_SELECT_MAIN_SUB);",
+            "OS_SetIrqFunction(OS_IE_V_BLANK, VBlankIntr);",
+            "OS_EnableIrqMask(OS_IE_V_BLANK);",
+            "OS_EnableIrqMask(OS_IE_FIFO_RECV);",
+            "OS_EnableIrq();",
+            "GX_VBlankIntr(TRUE);",
+            "FS_Init(1);",
+            "CheckForMemoryTampering();",
+            "FS_GetTableSize();",
+            "FS_LoadTable(fsTable, fsTableSize);",
+            "CARD_SetCacheFlushThreshold(0x500, 0x2400);",
+            "InitCRC16Table(HEAP_ID_SYSTEM);",
+        ],
+    )?;
+
+    Ok(())
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR deve estar definido"),
@@ -2785,6 +2882,16 @@ fn main() {
         }
         println!("cargo:rerun-if-changed={}", path.display());
     }
+
+
+    validate_platinum_native_entry_sources(
+        &upstream_source_dir.join("main.c"),
+        &upstream_source_dir.join("system.c"),
+    )
+    .unwrap_or_else(|error| panic!("auditoria da entrada nativa Platinum falhou: {error}"));
+    println!(
+        "cargo:warning=entrada Platinum auditada: NitroMain e InitSystem mantêm a ordem upstream; ainda não estão compilados/executados"
+    );
 
     let overlay_metadata_paths = [
         upstream_root.join("platinum.us/main.lsf.in"),
