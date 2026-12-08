@@ -1007,16 +1007,18 @@ A implementação foi conferida contra a revisão NitroSDK fixada em `eaae40f199
 - `libraries/mi/src/mi_wram.c` e `include/nitro/hw/ARM9/ioreg_GX.h`: `MI_WRAM_ARM7_ALL` grava `0x03` no campo WRAMCNT em `0x04000247`.
 - `libraries/mi/src/mi_dma.c`, `include/nitro/mi/dma.h` e `include/nitro/hw/ARM9/ioreg_MI.h`: `MI_StopDma(0)` limpa MODE (`0x38000000`), CM (`0x02000000`) e E (`0x80000000`) do DMA0CNT, mantendo os outros campos. No halfword superior de DMA0CNT, o mask equivalente é `0xBA00`, no endereço `0x040000BA`.
 
+`MI_GetWramBank` no fonte NitroSDK fixado retorna `reg_GX_VRAMCNT_WRAM & MI_WRAM_ARM9_ALL`; como `MI_WRAM_ARM9_ALL` é a enumeração de valor zero, essa expressão sempre devolve zero. Arkeon usa a máscara física `0x03` dos dois bits WRAMCNT, corrigindo esse getter para que reflita os modos 0–3 que `MI_SetWramBank` grava.
+
 ### Implementação
 
 - `arkeon-ds-services::dma::DsDmaRegisterFile` mantém a janela de estado dos registradores DMA por endpoint, sem compartilhar estado ARM9/ARM7.
 - `GuestMemorySession` encaminha leituras e escritas MMIO da janela `0x040000B0..0x040000DF` para o backing correspondente. Acesso que ultrapassa os limites da janela é rejeitado.
-- `arkeon-engine::mi_ffi` exporta o símbolo C `MI_Init`. O vínculo é thread-local, exclusivo por sessão e usa o mesmo MMIO guest que os demais serviços. A operação desabilita IRQ durante as escritas e restaura o estado anterior mesmo se o acesso MMIO falhar.
+- `arkeon-engine::mi_ffi` exporta `MI_SetWramBank`, `MI_GetWramBank` e `MI_Init`. O vínculo é thread-local, exclusivo por sessão e usa o mesmo MMIO guest que os demais serviços. `MI_Init` atribui WRAM ao ARM7 e então desabilita IRQ apenas durante `MI_StopDma(0)`, restaurando o estado anterior mesmo se o acesso MMIO falhar.
 - `initialize_platinum_mi_after_exception` chama o símbolo C e verifica por readback WRAMCNT e DMA0CNT. Ela representa a etapa na posição do SDK: depois de `OS_InitException` e antes de `OS_InitVAlarm`.
 
 ### Testes e limites
 
-Os testes cobrem armazenamento e limites da janela DMA, isolamento ARM9/ARM7, máscara exata de stop de DMA0, preservação dos demais bits de DMA0CNT, binding aninhado, falha sem sessão e readback da etapa de inicialização.
+Os testes cobrem armazenamento e limites da janela DMA, isolamento ARM9/ARM7, máscara exata de stop de DMA0, preservação dos demais bits de DMA0CNT, binding aninhado, falha sem sessão, modos WRAM 0–3 por `MI_SetWramBank`/`MI_GetWramBank` e a chamada dos três símbolos por fixture C.
 
 **Limite obrigatório:** o backing atual não executa transferências DMA, não modela arbitragem/bloqueio de barramento e não conclui `MI_Init` dentro de uma sequência `OS_Init` end-to-end. A função `initialize_platinum_os_init_foundation` permanece intencionalmente limitada ao prefixo anterior. Não chamar a etapa MI antes de implementar `OS_InitException` no host. `NitroMain`, `InitSystem` e gameplay continuam não demonstrados.
 
