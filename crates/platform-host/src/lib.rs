@@ -7,7 +7,7 @@ mod hardware_2d_host;
 mod wgpu_presenter;
 mod window_host;
 
-pub use hardware_2d_host::{Hardware2dHostError, Hardware2dHostSession};
+pub use hardware_2d_host::{Hardware2dHostError, Hardware2dHostSession, UnifiedSceneRequest};
 pub use wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError, aspect_fit_scale};
 
 pub use window_host::{
