@@ -663,6 +663,8 @@ mod ffi {
         }
     }
 
+    // This wrapper mirrors the native C ABI and its separate output counters.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn gx_render_display_list(
         stream: &[u8],
         width: u32,
@@ -1278,8 +1280,10 @@ mod tests {
         ];
         let pixels = rasterize_solid_triangle(64, 48, vertices)
             .expect("Eidos rasterizes an in-bounds triangle");
-        let red_pixels = pixels
-            .chunks_exact(4)
+        let (rgba_pixels, remainder) = pixels.as_chunks::<4>();
+        assert!(remainder.is_empty());
+        let red_pixels = rgba_pixels
+            .iter()
             .filter(|pixel| pixel[0] > 0 && pixel[1] == 0 && pixel[2] == 0)
             .count();
         assert!(
