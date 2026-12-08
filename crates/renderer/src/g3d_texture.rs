@@ -242,11 +242,7 @@ impl G3dTexture {
                 for (index, pixel) in pixels.iter_mut().enumerate() {
                     let packed = texels[index / 4];
                     let color_index = usize::from((packed >> ((index % 4) * 2)) & 0x03);
-                    *pixel = palette_color_with_zero(
-                        palette,
-                        color_index,
-                        color0_transparent,
-                    )?;
+                    *pixel = palette_color_with_zero(palette, color_index, color0_transparent)?;
                 }
             }
             GxTextureFormat::Palette16 => {
@@ -343,14 +339,14 @@ impl G3dTexture {
 }
 
 fn palette_color(palette: &[u8], index: usize) -> Result<[u8; 4], G3dTextureError> {
-    let offset = index
-        .checked_mul(2)
-        .ok_or(G3dTextureError::SizeOverflow)?;
+    let offset = index.checked_mul(2).ok_or(G3dTextureError::SizeOverflow)?;
     let end = offset.checked_add(2).ok_or(G3dTextureError::SizeOverflow)?;
-    let pair = palette.get(offset..end).ok_or(G3dTextureError::PaletteDataTooShort {
-        index,
-        available: palette.len(),
-    })?;
+    let pair = palette
+        .get(offset..end)
+        .ok_or(G3dTextureError::PaletteDataTooShort {
+            index,
+            available: palette.len(),
+        })?;
     Ok(bgr555_to_rgba(u16::from_le_bytes([pair[0], pair[1]])))
 }
 
@@ -394,10 +390,7 @@ fn decode_compressed_4x4(
                 texels[selector_offset + 3],
             ]);
             let word_offset = block * 2;
-            let info = u16::from_le_bytes([
-                index_table[word_offset],
-                index_table[word_offset + 1],
-            ]);
+            let info = u16::from_le_bytes([index_table[word_offset], index_table[word_offset + 1]]);
             let palette_base = usize::from(info & 0x3FFF);
             let palette_index = palette_base
                 .checked_mul(2)
@@ -440,15 +433,14 @@ fn decode_compressed_4x4(
     Ok(())
 }
 
-fn palette_color_at_byte_offset(
-    palette: &[u8],
-    offset: usize,
-) -> Result<[u8; 4], G3dTextureError> {
+fn palette_color_at_byte_offset(palette: &[u8], offset: usize) -> Result<[u8; 4], G3dTextureError> {
     let end = offset.checked_add(2).ok_or(G3dTextureError::SizeOverflow)?;
-    let pair = palette.get(offset..end).ok_or(G3dTextureError::PaletteDataTooShort {
-        index: offset / 2,
-        available: palette.len(),
-    })?;
+    let pair = palette
+        .get(offset..end)
+        .ok_or(G3dTextureError::PaletteDataTooShort {
+            index: offset / 2,
+            available: palette.len(),
+        })?;
     Ok(bgr555_to_rgba(u16::from_le_bytes([pair[0], pair[1]])))
 }
 
@@ -500,7 +492,10 @@ mod tests {
     fn maps_all_seven_hardware_format_codes() {
         assert_eq!(GxTextureFormat::from_raw(0), Some(GxTextureFormat::None));
         assert_eq!(GxTextureFormat::from_raw(1), Some(GxTextureFormat::A3I5));
-        assert_eq!(GxTextureFormat::from_raw(2), Some(GxTextureFormat::Palette4));
+        assert_eq!(
+            GxTextureFormat::from_raw(2),
+            Some(GxTextureFormat::Palette4)
+        );
         assert_eq!(
             GxTextureFormat::from_raw(3),
             Some(GxTextureFormat::Palette16)
@@ -573,9 +568,8 @@ mod tests {
 
         let mut palette256 = vec![0_u8; 512];
         palette256[..8].copy_from_slice(&colors);
-        let p256 =
-            G3dTexture::decode(GxTextureFormat::Palette256, 1, 1, &[2], &palette256, false)
-                .unwrap();
+        let p256 = G3dTexture::decode(GxTextureFormat::Palette256, 1, 1, &[2], &palette256, false)
+            .unwrap();
         assert_eq!(p256.pixels()[0], [0, 0, 255, 255]);
     }
 
