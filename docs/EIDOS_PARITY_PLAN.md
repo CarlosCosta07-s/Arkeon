@@ -1190,3 +1190,11 @@ O módulo próprio arkeon-renderer::gx_matrix foi acrescentado sobre o decodific
 A revisão técnica usou ndsdoc 3d_matrix_commands e 3d_geometry_engine e a referência complementar GBATEK. Ver [GX_MATRIX_EXECUTION.md](GX_MATRIX_EXECUTION.md) e [G3D_PIPELINE.md](G3D_PIPELINE.md).
 
 **Limite:** PUSH/POP/STORE/RESTORE retornam erro explícito até que profundidades, ponteiros compartilhados, endereços, espelhamento e flags de overflow do GXSTAT sejam modelados. O executor não interpreta vértices, primitivas, materiais, luzes ou texturas, não recebe MMIO/display lists de Platinum e não gera G3dFrameBuffer. O estágio foi implementado em código, mas depende de CI para validação; não deve ser considerado renderer GX completo.
+
+### 13.13 Execução de vértices, primitivas e rasterização GX inicial (07/12/2026)
+
+O módulo próprio `arkeon-renderer::gx_vertex` consome comandos do decodificador e integra as matrizes do estágio 13.12. A etapa executa `VTX_16`, `VTX_10`, `VTX_XY`, `VTX_XZ`, `VTX_YZ` e `VTX_DIFF`; mantém os atributos `COLOR`, `NORMAL` e `TEXCOORD`; e monta as quatro topologias iniciadas por `BEGIN_VTXS` (triangles, quads, triangle strips e quad strips). `END_VTXS` permanece no-op, conforme o comportamento documentado do DS. `VTX_DIFF` é sign-extended diretamente para a coordenada FX12 e tem alcance efetivo aproximado de ±0,125.
+
+A API `rasterize_into` conecta esses triângulos ao núcleo 3D do Arkeon: clipping homogêneo nos seis planos, projeção e rasterização de cor/profundidade em `G3dFrameBuffer`. Testes sintéticos cobrem os formatos de posição, sinais, escala de VTX_DIFF, atualização parcial, atributos persistentes, winding das primitivas, clipping e pixels resultantes. Ver [GX_VERTEX_EXECUTION.md](GX_VERTEX_EXECUTION.md) e [G3D_PIPELINE.md](G3D_PIPELINE.md).
+
+**Limite:** a sequência ainda é fornecida por chamador e não é lida da FIFO/MMIO/display lists de Platinum. O rasterizer atual não usa normais/UV, iluminação, texturas, culling ou polygon RAM; `SWAP_BUFFERS` ainda não aciona o pipeline físico de buffers. O módulo é uma primeira execução de software GX, não a Geometry Engine completa nem o remaster jogável. A validação CI do commit atual permanece pendente.
