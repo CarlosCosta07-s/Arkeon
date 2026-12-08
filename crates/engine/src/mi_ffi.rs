@@ -141,9 +141,18 @@ mod tests {
             .write(
                 GuestMemoryDomain::Arm9,
                 GuestAddress::new(VRAMCNT_REGISTER_BASE + 7),
-                &[1],
+                &[0],
             )
-            .expect("preparar WRAMCNT inicial");
+            .expect("preparar WRAMCNT inicial ARM9");
+        let shared_wram = GuestAddress::new(arkeon_ds_services::SHARED_WRAM_GUEST_BASE + 0x100);
+        session
+            .write(GuestMemoryDomain::Arm9, shared_wram, &[0xA9])
+            .expect("gravar bytes antes de atribuir WRAM ao ARM7");
+        let mut arm7_before = [0xFF];
+        session
+            .read(GuestMemoryDomain::Arm7, shared_wram, &mut arm7_before)
+            .expect("ARM7 não tem WRAM antes de MI_Init");
+        assert_eq!(arm7_before, [0]);
         session
             .write_u16_le(GuestMemoryDomain::Arm9, control_address, original_control)
             .expect("preparar DMA0CNT");
@@ -167,6 +176,17 @@ mod tests {
             .expect("ler DMA0CNT");
         assert_eq!(wram, [3]);
         assert_eq!(control_after, original_control & !DMA_STOP_CLEAR_MASK_HIGH);
+
+        let mut arm7_after = [0];
+        let mut arm9_after = [0xFF];
+        session
+            .read(GuestMemoryDomain::Arm7, shared_wram, &mut arm7_after)
+            .expect("ARM7 recebe a janela compartilhada depois de MI_Init");
+        session
+            .read(GuestMemoryDomain::Arm9, shared_wram, &mut arm9_after)
+            .expect("ARM9 deixa de possuir a janela depois de MI_Init");
+        assert_eq!(arm7_after, [0xA9]);
+        assert_eq!(arm9_after, [0]);
         assert_eq!(
             mi_api_failure_count(),
             before_failures,
