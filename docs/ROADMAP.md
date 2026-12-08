@@ -452,3 +452,20 @@ A medição de bootstrap agora reconstrói Main Arena e DTCM a partir da mesma e
 - [ ] Implementar `OS_InitException` e `MI_Init` a partir dos contratos NitroSDK antes de VAlarm/VRAM.
 
 A validação cobre o prefixo host na sessão temporária de `--prepare-os-init`; não comprova ainda execução completa de `OS_Init`, `InitSystem`, `NitroMain` ou gameplay.
+
+
+### Subetapa 1.18 — Fundamentos One Screen e Battle Remaster (07/12/2026)
+
+- [x] Introduzir resolução de cena explícita com Dual Screen, One Screen Remaster e fallback quando uma cena não possui receita.
+- [x] Separar origem lógica do motor principal da posição física TOP/BOTTOM, pois Platinum pode trocar o roteamento com GX_SetDispSelect.
+- [x] Modelar a geometria de HUD/controles de batalha Single e Double, golpes, alvos, mensagens e hit regions sem alterar BattleContext.
+- [x] Criar catálogo de câmeras por cabeçalho de mapa/formação com validação de âncora e pose; manter vazio até calibrar dados reais.
+- [x] Registrar proveniência, limites e testes em docs/ONE_SCREEN_BATTLE_REMASTER.md.
+- [ ] Detectar Field/Battle e página de menu a partir do estado/process stack real de Platinum.
+- [ ] Encaminhar hit regions à entrada e aos menus originais de BattleSubscreen.
+- [ ] Capturar posição mundial do jogador antes da transição para a batalha e calibrar câmeras em mapas reais.
+- [ ] Desenhar os widgets Remaster e integrar as receitas aos buffers do compositor/renderizador e à janela.
+- [ ] Criar receitas restantes para Pokétch, Bolsa, equipe, Pokédex, diálogos, transições e overlays.
+- [ ] Validar capturas visuais e touch em batalhas Single e Double no runtime real.
+
+A etapa atual é geometria/planejamento testável. Não marca One Screen ou Battle Remaster como integrado ou jogável.
