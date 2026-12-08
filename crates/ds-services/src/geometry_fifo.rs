@@ -42,11 +42,17 @@ pub enum DsGeometryFifoError {
     /// FIFO e PIPE estão cheios.
     FifoFull,
     /// Um opcode não zero apareceu depois de um slot vazio do command word.
-    NonTrailingEmptySlot { slot: u8 },
+    NonTrailingEmptySlot {
+        /// Índice do slot vazio seguido por outro opcode, de zero a três.
+        slot: u8,
+    },
     /// Era exigida uma palavra dummy zero antes do próximo command word.
     MissingZeroDummyWord,
     /// Opcode sem porta indireta no intervalo de portas.
-    InvalidCommandPort { opcode: u8 },
+    InvalidCommandPort {
+        /// Opcode solicitado para a porta indireta.
+        opcode: u8,
+    },
 }
 
 impl Display for DsGeometryFifoError {
