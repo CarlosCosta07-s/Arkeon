@@ -82,7 +82,7 @@ mod ffi {
         fn arkeon_sdl3_host_last_error() -> *const c_char;
         fn arkeon_sdl3_host_audio_available(host: *const c_void) -> i32;
         fn arkeon_sdl3_host_submit_audio(host: *mut c_void, stereo: *const i16, frames: u32)
-        -> i32;
+            -> i32;
         fn arkeon_sdl3_host_poll(host: *mut c_void, input: *mut Sdl3InputSnapshot) -> i32;
         fn arkeon_sdl3_host_present(host: *mut c_void, rgba: *const u8, bytes: usize) -> i32;
         fn arkeon_sdl3_host_set_vsync(host: *mut c_void, enabled: i32) -> i32;
