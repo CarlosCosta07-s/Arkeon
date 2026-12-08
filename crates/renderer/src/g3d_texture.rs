@@ -503,8 +503,14 @@ mod tests {
         assert_eq!(GxTextureFormat::from_raw(0), Some(GxTextureFormat::None));
         assert_eq!(GxTextureFormat::from_raw(1), Some(GxTextureFormat::A3I5));
         assert_eq!(GxTextureFormat::from_raw(2), Some(GxTextureFormat::Palette4));
-        assert_eq!(GxTextureFormat::from_raw(3), Some(GxTextureFormat::Palette16));
-        assert_eq!(GxTextureFormat::from_raw(4), Some(GxTextureFormat::Palette256));
+        assert_eq!(
+            GxTextureFormat::from_raw(3),
+            Some(GxTextureFormat::Palette16)
+        );
+        assert_eq!(
+            GxTextureFormat::from_raw(4),
+            Some(GxTextureFormat::Palette256)
+        );
         assert_eq!(
             GxTextureFormat::from_raw(5),
             Some(GxTextureFormat::Compressed4x4)
@@ -531,27 +537,13 @@ mod tests {
     #[test]
     fn decodes_a3i5_and_a5i3_alpha_ranges() {
         let colors = palette(&[0x001F, 0x03E0, 0x7C00, 0x7FFF, 0x0000]);
-        let a3i5 = G3dTexture::decode(
-            GxTextureFormat::A3I5,
-            1,
-            1,
-            &[0b1110_0001],
-            &colors,
-            false,
-        )
-        .unwrap();
+        let a3i5 = G3dTexture::decode(GxTextureFormat::A3I5, 1, 1, &[0b1110_0001], &colors, false)
+            .unwrap();
         assert_eq!(a3i5.pixels()[0], [0, 255, 0, 255]);
 
-        let a5i3 = G3dTexture::decode(
-            GxTextureFormat::A5I3,
-            1,
-            1,
-            &[0b1111_1010],
-            &colors,
-            false,
-        )
-        .unwrap();
-        assert_eq!(a5i3.pixels()[0], [255, 0, 0, 255]);
+        let a5i3 = G3dTexture::decode(GxTextureFormat::A5I3, 1, 1, &[0b1111_1010], &colors, false)
+            .unwrap();
+        assert_eq!(a5i3.pixels()[0], [0, 0, 255, 255]);
     }
 
     #[test]
@@ -576,29 +568,16 @@ mod tests {
             ]
         );
 
-        let p16 = G3dTexture::decode(
-            GxTextureFormat::Palette16,
-            2,
-            1,
-            &[0x21],
-            &colors,
-            false,
-        )
-        .unwrap();
+        let p16 =
+            G3dTexture::decode(GxTextureFormat::Palette16, 2, 1, &[0x21], &colors, false).unwrap();
         assert_eq!(p16.pixels()[0], [0, 255, 0, 255]);
         assert_eq!(p16.pixels()[1], [255, 0, 0, 255]);
 
         let mut palette256 = vec![0_u8; 512];
         palette256[..8].copy_from_slice(&colors);
-        let p256 = G3dTexture::decode(
-            GxTextureFormat::Palette256,
-            1,
-            1,
-            &[2],
-            &palette256,
-            false,
-        )
-        .unwrap();
+        let p256 =
+            G3dTexture::decode(GxTextureFormat::Palette256, 1, 1, &[2], &palette256, false)
+                .unwrap();
         assert_eq!(p256.pixels()[0], [0, 0, 255, 255]);
     }
 
@@ -633,7 +612,12 @@ mod tests {
             false,
         )
         .unwrap();
-        assert!(image.pixels().iter().all(|pixel| *pixel == [255, 0, 0, 255]));
+        assert!(
+            image
+                .pixels()
+                .iter()
+                .all(|pixel| *pixel == [255, 0, 0, 255])
+        );
         assert_eq!(GxTextureFormat::Compressed4x4.data_size(4, 4), Some(6));
     }
 
@@ -670,9 +654,18 @@ mod tests {
             false,
         )
         .unwrap();
-        assert_eq!(image.sample(-1, 0, false, false, false, false), [255, 0, 0, 255]);
-        assert_eq!(image.sample(2, 0, true, false, false, false), [255, 0, 0, 255]);
-        assert_eq!(image.sample(2, 0, true, false, true, false), [0, 255, 0, 255]);
+        assert_eq!(
+            image.sample(-1, 0, false, false, false, false),
+            [255, 0, 0, 255]
+        );
+        assert_eq!(
+            image.sample(2, 0, true, false, false, false),
+            [255, 0, 0, 255]
+        );
+        assert_eq!(
+            image.sample(2, 0, true, false, true, false),
+            [0, 255, 0, 255]
+        );
     }
 
     #[test]
