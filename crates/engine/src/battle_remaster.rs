@@ -7,7 +7,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::display_layout::{Rect, REMASTER_UI_LOGICAL_HEIGHT, REMASTER_UI_LOGICAL_WIDTH};
+use crate::display_layout::{REMASTER_UI_LOGICAL_HEIGHT, REMASTER_UI_LOGICAL_WIDTH, Rect};
 
 /// Formação de batalha existente no escopo de Pokémon Platinum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -263,12 +263,7 @@ impl BattleRemasterLayout {
         let layout = Self {
             format,
             page,
-            battlefield: Rect::new(
-                0,
-                0,
-                REMASTER_UI_LOGICAL_WIDTH,
-                REMASTER_UI_LOGICAL_HEIGHT,
-            ),
+            battlefield: Rect::new(0, 0, REMASTER_UI_LOGICAL_WIDTH, REMASTER_UI_LOGICAL_HEIGHT),
             widgets,
         };
         layout.validate()?;
@@ -355,11 +350,7 @@ impl BattleRemasterLayout {
                 && y >= bounds.y
                 && x < bounds.x.saturating_add(bounds.w)
                 && y < bounds.y.saturating_add(bounds.h);
-            if contains {
-                placement.action
-            } else {
-                None
-            }
+            if contains { placement.action } else { None }
         })
     }
 
@@ -586,7 +577,11 @@ mod tests {
             player_anchor: BattleWorldPoint { x, y: 0.0, z: 0.0 },
             anchor_radius: 8.0,
             camera: BattleCameraPose {
-                eye: BattleWorldPoint { x: x + 4.0, y: 3.0, z: 6.0 },
+                eye: BattleWorldPoint {
+                    x: x + 4.0,
+                    y: 3.0,
+                    z: 6.0,
+                },
                 target: BattleWorldPoint { x, y: 0.0, z: 0.0 },
                 vertical_fov_degrees: 45.0,
             },
@@ -625,10 +620,12 @@ mod tests {
         let statuses = layout
             .widgets()
             .iter()
-            .filter(|entry| matches!(
-                entry.kind,
-                BattleWidgetKind::OpponentStatus { .. } | BattleWidgetKind::PlayerStatus { .. }
-            ))
+            .filter(|entry| {
+                matches!(
+                    entry.kind,
+                    BattleWidgetKind::OpponentStatus { .. } | BattleWidgetKind::PlayerStatus { .. }
+                )
+            })
             .count();
         assert_eq!(statuses, 4);
     }
@@ -658,11 +655,19 @@ mod tests {
         let single = BattleRemasterLayout::new(BattleFormat::Single, BattleUiPage::Target).unwrap();
         let double = BattleRemasterLayout::new(BattleFormat::Double, BattleUiPage::Target).unwrap();
         assert_eq!(
-            single.widgets().iter().filter(|w| matches!(w.kind, BattleWidgetKind::TargetRow { .. })).count(),
+            single
+                .widgets()
+                .iter()
+                .filter(|w| matches!(w.kind, BattleWidgetKind::TargetRow { .. }))
+                .count(),
             2
         );
         assert_eq!(
-            double.widgets().iter().filter(|w| matches!(w.kind, BattleWidgetKind::TargetRow { .. })).count(),
+            double
+                .widgets()
+                .iter()
+                .filter(|w| matches!(w.kind, BattleWidgetKind::TargetRow { .. }))
+                .count(),
             4
         );
     }
@@ -675,11 +680,43 @@ mod tests {
         catalog.insert(spot(13, 3, 0.0)).unwrap();
 
         let resolved = catalog
-            .resolve(12, BattleFormat::Single, BattleWorldPoint { x: 9.0, y: 0.0, z: 0.0 })
+            .resolve(
+                12,
+                BattleFormat::Single,
+                BattleWorldPoint {
+                    x: 9.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            )
             .unwrap();
         assert_eq!(resolved.spot_id, 2);
-        assert!(catalog.resolve(12, BattleFormat::Double, BattleWorldPoint { x: 9.0, y: 0.0, z: 0.0 }).is_none());
-        assert!(catalog.resolve(12, BattleFormat::Single, BattleWorldPoint { x: 30.0, y: 0.0, z: 0.0 }).is_none());
+        assert!(
+            catalog
+                .resolve(
+                    12,
+                    BattleFormat::Double,
+                    BattleWorldPoint {
+                        x: 9.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                )
+                .is_none()
+        );
+        assert!(
+            catalog
+                .resolve(
+                    12,
+                    BattleFormat::Single,
+                    BattleWorldPoint {
+                        x: 30.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                )
+                .is_none()
+        );
     }
 
     #[test]
@@ -687,17 +724,35 @@ mod tests {
         let mut catalog = BattleCameraCatalog::default();
         let valid = spot(4, 1, 0.0);
         catalog.insert(valid).unwrap();
-        assert_eq!(catalog.insert(valid), Err(BattleCameraSpotError::DuplicateSpot));
+        assert_eq!(
+            catalog.insert(valid),
+            Err(BattleCameraSpotError::DuplicateSpot)
+        );
 
         let mut invalid = spot(4, 2, 0.0);
         invalid.camera.vertical_fov_degrees = 0.0;
-        assert_eq!(catalog.insert(invalid), Err(BattleCameraSpotError::InvalidGeometry));
+        assert_eq!(
+            catalog.insert(invalid),
+            Err(BattleCameraSpotError::InvalidGeometry)
+        );
     }
 
     #[test]
     fn empty_or_unmatched_camera_catalog_leaves_the_platinum_battle_background_unchanged() {
         let catalog = BattleCameraCatalog::default();
         assert!(catalog.is_empty());
-        assert!(catalog.resolve(0xFFFF, BattleFormat::Single, BattleWorldPoint { x: 0.0, y: 0.0, z: 0.0 }).is_none());
+        assert!(
+            catalog
+                .resolve(
+                    0xFFFF,
+                    BattleFormat::Single,
+                    BattleWorldPoint {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                )
+                .is_none()
+        );
     }
 }
