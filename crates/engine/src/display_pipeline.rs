@@ -200,42 +200,96 @@ impl From<PresentationError> for DisplayPipelineError {
 /// Retorna erro se VRAM, qualquer rasterizador, compositor, janelas ou canvas
 /// receber dados incompatíveis. Camadas GX e modos de display ainda ausentes
 /// são registrados em `report.pending_features`.
+/// Pipeline persistente do compositor 2D DS.
+///
+/// Mantém os mapas VRAM entre quadros: quando apenas os bytes mudam, a
+/// sincronização atualiza a memória sem reconstruir o mapeamento dos bancos.
+/// Deve existir uma instância por sessão de jogo/renderização.
+pub struct Ds2dFramePipeline {
+    vram: Vram,
+}
+
+impl Default for Ds2dFramePipeline {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Ds2dFramePipeline {
+    /// Cria um pipeline com memória VRAM e mapas inicialmente vazios.
+    #[must_use]
+    pub fn new() -> Self {
+        Self { vram: Vram::new() }
+    }
+
+    /// Renderiza um quadro a partir dos snapshots atuais dos serviços DS.
+    ///
+    /// O mapeamento de VRAM é mantido entre chamadas, enquanto o estado de
+    /// registradores, paletas e OAM é consumido do snapshot do quadro atual.
+    pub fn render_frame(
+        &mut self,
+        vram_snapshot: &DsVramMemorySnapshot,
+        display_snapshot: &DsDisplayMemorySnapshot,
+        layout: PresentationLayout,
+    ) -> Result<RenderedDsFrame, DisplayPipelineError> {
+        self.vram.sync_physical_snapshot(
+            vram_snapshot.physical_bytes(),
+            vram_snapshot.bank_controls(),
+        )?;
+
+        let mut pending_features = Vec::new();
+        let top = render_engine(
+            &self.vram,
+            display_snapshot,
+            DisplayEngine::Main,
+            &mut pending_features,
+        )?;
+        let bottom = render_engine(
+            &self.vram,
+            display_snapshot,
+            DisplayEngine::Sub,
+            &mut pending_features,
+        )?;
+        let presented = compose_presented_frame(&top, &bottom, layout)?;
+
+        Ok(RenderedDsFrame {
+            top,
+            bottom,
+            presented,
+            report: DisplayPipelineReport {
+                vram_generation: vram_snapshot.generation(),
+                display_generation: display_snapshot.generation(),
+                pending_features,
+            },
+        })
+    }
+
+    /// Captura os snapshots da sessão e renderiza o quadro em uma única chamada.
+    pub fn render_guest_memory(
+        &mut self,
+        session: &crate::guest_memory::GuestMemorySession,
+        layout: PresentationLayout,
+    ) -> Result<RenderedDsFrame, DisplayPipelineError> {
+        let vram_snapshot = session.vram_memory_snapshot();
+        let display_snapshot = session.display_memory_snapshot();
+        self.render_frame(&vram_snapshot, &display_snapshot, layout)
+    }
+
+    /// Geração do mapa VRAM atualmente sincronizado ao pipeline.
+    #[must_use]
+    pub const fn vram_generation(&self) -> u64 {
+        self.vram.generation()
+    }
+}
+
+/// Atalho de quadro único. Sessões contínuas devem manter um
+/// `Ds2dFramePipeline` e reutilizá-lo a cada VBlank.
 pub fn render_ds_frame(
     vram_snapshot: &DsVramMemorySnapshot,
     display_snapshot: &DsDisplayMemorySnapshot,
     layout: PresentationLayout,
 ) -> Result<RenderedDsFrame, DisplayPipelineError> {
-    let mut vram = Vram::new();
-    vram.sync_physical_snapshot(
-        vram_snapshot.physical_bytes(),
-        vram_snapshot.bank_controls(),
-    )?;
-
-    let mut pending_features = Vec::new();
-    let top = render_engine(
-        &vram,
-        display_snapshot,
-        DisplayEngine::Main,
-        &mut pending_features,
-    )?;
-    let bottom = render_engine(
-        &vram,
-        display_snapshot,
-        DisplayEngine::Sub,
-        &mut pending_features,
-    )?;
-    let presented = compose_presented_frame(&top, &bottom, layout)?;
-
-    Ok(RenderedDsFrame {
-        top,
-        bottom,
-        presented,
-        report: DisplayPipelineReport {
-            vram_generation: vram_snapshot.generation(),
-            display_generation: display_snapshot.generation(),
-            pending_features,
-        },
-    })
+    Ds2dFramePipeline::new().render_frame(vram_snapshot, display_snapshot, layout)
 }
 
 fn render_engine(
