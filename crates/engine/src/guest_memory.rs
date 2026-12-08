@@ -20,7 +20,8 @@ use arkeon_ds_services::geometry_fifo::{
 use arkeon_ds_services::{
     DsDisplayMemory, DsDisplayMemorySnapshot, DsDmaRegisterFile, DsInputDevice, DsInputError,
     DsInputSnapshot, DsInputState, DsTouchCalibration, DsTouchPoint, DsVramExclusiveLocks,
-    DsVramMemory, DsVramMemorySnapshot, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
+    DsSharedWram, DsVramMemory, DsVramMemorySnapshot, MiProcessor,
+    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
     HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
@@ -32,7 +33,8 @@ use arkeon_ds_services::{
     PxiReceiveCallback, PxiTransport, PxiTransportError, RTC_PXI_FIFO_TAG,
     RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, TouchPanelArm7Device, VAlarmInitState,
     VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES,
-    VRAMCNT_REGISTER_BASE, run_host_os_init_lock_peer_pair,
+    SHARED_WRAM_GUEST_BASE, SHARED_WRAM_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
+    run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -42,6 +44,13 @@ use std::sync::{Arc, Mutex};
 use crate::guest_memory_storage::GuestMemoryStorage;
 
 const GUEST_ADDRESS_SPACE_END: u64 = 1_u64 << 32;
+
+fn mi_processor(domain: GuestMemoryDomain) -> MiProcessor {
+    match domain {
+        GuestMemoryDomain::Arm9 => MiProcessor::Arm9,
+        GuestMemoryDomain::Arm7 => MiProcessor::Arm7,
+    }
+}
 
 fn pxi_processor(domain: GuestMemoryDomain) -> PxiProcessor {
     match domain {
@@ -1299,6 +1308,7 @@ pub struct GuestMemorySession {
     system_work: Arc<OsSystemWork>,
     irq_stack_warning_offset: u32,
     mi_exmemcnt: MiExMemcntRegister,
+    shared_wram: DsSharedWram,
     dma_registers: [DsDmaRegisterFile; 2],
     vram_memory: DsVramMemory,
     vram_exclusive_locks: DsVramExclusiveLocks,
@@ -1338,6 +1348,7 @@ impl GuestMemorySession {
             system_work: Arc::new(OsSystemWork::new()),
             irq_stack_warning_offset: 0,
             mi_exmemcnt: MiExMemcntRegister::default(),
+            shared_wram: DsSharedWram::new(),
             dma_registers: [DsDmaRegisterFile::new(), DsDmaRegisterFile::new()],
             vram_memory: DsVramMemory::new(),
             vram_exclusive_locks: DsVramExclusiveLocks::new(),
@@ -1533,6 +1544,17 @@ impl GuestMemorySession {
     ) -> Result<NonNull<u8>, GuestMemoryError> {
         if access_size == 0 {
             return Err(GuestMemoryError::EmptyPointerAccess);
+        }
+
+        let wram_control = self.vram_memory.control_registers().wram_control();
+        if let Some(pointer) = self.shared_wram.resolve_guest_host_pointer(
+            wram_control,
+            mi_processor(domain),
+            guest_address.get(),
+            access_size,
+            required_alignment,
+        ) {
+            return Ok(pointer);
         }
 
         if domain == GuestMemoryDomain::Arm9 {
@@ -2047,6 +2069,7 @@ impl GuestMemorySession {
         // intervalos são dispositivos/serviços que têm armazenamento próprio.
         let specialized_ranges = [
             (0x0400_0000, 0x0100_0000),
+            (SHARED_WRAM_GUEST_BASE, SHARED_WRAM_WINDOW_BYTES),
             (VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES),
             (HW_BUTTON_XY_BUFFER_ADDRESS, 6),
             (HW_MAIN_MEM_SYSTEM_ADDRESS, OS_SYSTEM_WORK_SIZE),
@@ -2073,6 +2096,28 @@ impl GuestMemorySession {
         destination: &mut [u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
+
+        let shared_wram_range = GuestAddressRange::new(
+            GuestAddress::new(SHARED_WRAM_GUEST_BASE),
+            SHARED_WRAM_WINDOW_BYTES,
+        )?;
+        if requested.overlaps(shared_wram_range) {
+            let wram_control = self.vram_memory.control_registers().wram_control();
+            if !shared_wram_range.contains(requested)
+                || !self.shared_wram.read_guest(
+                    wram_control,
+                    mi_processor(domain),
+                    guest_address.get(),
+                    destination,
+                )
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
 
         let dma_range = GuestAddressRange::new(
             GuestAddress::new(arkeon_ds_services::DMA_REGISTER_BASE),
@@ -2456,6 +2501,28 @@ impl GuestMemorySession {
         source: &[u8],
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
+
+        let shared_wram_range = GuestAddressRange::new(
+            GuestAddress::new(SHARED_WRAM_GUEST_BASE),
+            SHARED_WRAM_WINDOW_BYTES,
+        )?;
+        if requested.overlaps(shared_wram_range) {
+            let wram_control = self.vram_memory.control_registers().wram_control();
+            if !shared_wram_range.contains(requested)
+                || !self.shared_wram.write_guest(
+                    wram_control,
+                    mi_processor(domain),
+                    guest_address.get(),
+                    source,
+                )
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
 
         let dma_range = GuestAddressRange::new(
             GuestAddress::new(arkeon_ds_services::DMA_REGISTER_BASE),
