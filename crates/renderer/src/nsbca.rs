@@ -47,23 +47,39 @@ impl Display for EidosNsbcaError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Truncated { offset, length } => {
-                write!(formatter, "NSBCA truncado em {offset:#x} ao ler {length} bytes")
+                write!(
+                    formatter,
+                    "NSBCA truncado em {offset:#x} ao ler {length} bytes"
+                )
             }
-            Self::InvalidStructure(reason) => write!(formatter, "estrutura NSBCA inválida: {reason}"),
+            Self::InvalidStructure(reason) => {
+                write!(formatter, "estrutura NSBCA inválida: {reason}")
+            }
             Self::MissingJointSection => formatter.write_str("NSBCA não contém seção JNT0"),
-            Self::InvalidName { index } => write!(formatter, "nome Nitro inválido no índice {index}"),
-            Self::InvalidOffset { offset } => write!(formatter, "offset NSBCA inválido: {offset:#x}"),
-            Self::ResourceLimit => formatter.write_str("NSBCA excede os limites de recursos aceitos"),
+            Self::InvalidName { index } => {
+                write!(formatter, "nome Nitro inválido no índice {index}")
+            }
+            Self::InvalidOffset { offset } => {
+                write!(formatter, "offset NSBCA inválido: {offset:#x}")
+            }
+            Self::ResourceLimit => {
+                formatter.write_str("NSBCA excede os limites de recursos aceitos")
+            }
             Self::InvalidCurve => formatter.write_str("curva NSBCA inválida"),
             Self::InvalidRotationReference { reference } => {
-                write!(formatter, "referência de rotação NSBCA inválida: {reference:#06x}")
+                write!(
+                    formatter,
+                    "referência de rotação NSBCA inválida: {reference:#06x}"
+                )
             }
             Self::TargetNodeOutOfRange { target, node_count } => write!(
                 formatter,
                 "trilha NSBCA aponta para o node {target}, mas o modelo tem {node_count} nodes"
             ),
             Self::MatrixOverflow => formatter.write_str("matriz NSBCA excedeu o intervalo fx32"),
-            Self::AllocationFailed => formatter.write_str("não foi possível reservar memória NSBCA"),
+            Self::AllocationFailed => {
+                formatter.write_str("não foi possível reservar memória NSBCA")
+            }
         }
     }
 }
@@ -126,7 +142,11 @@ impl EidosNsbcaAnimation {
         target_index: u8,
         frame: u16,
     ) -> Result<Option<EidosNsbcaTrs>, EidosNsbcaError> {
-        let Some(track) = self.tracks.iter().find(|track| track.target_index == target_index) else {
+        let Some(track) = self
+            .tracks
+            .iter()
+            .find(|track| track.target_index == target_index)
+        else {
             return Ok(None);
         };
         track.sample(frame.min(self.frame_count - 1)).map(Some)
@@ -197,18 +217,29 @@ impl EidosNsbcaArchive {
             return Err(EidosNsbcaError::InvalidStructure("magic BCA0 ausente"));
         }
         if read_u16(bytes, 4, bytes.len())? != 0xFEFF {
-            return Err(EidosNsbcaError::InvalidStructure("BOM não é little-endian Nitro"));
+            return Err(EidosNsbcaError::InvalidStructure(
+                "BOM não é little-endian Nitro",
+            ));
         }
         let file_size = read_u32(bytes, 8, bytes.len())? as usize;
         let header_size = read_u16(bytes, 12, bytes.len())?;
         let section_count = usize::from(read_u16(bytes, 14, bytes.len())?);
         if header_size != 16 || file_size < 16 || file_size > bytes.len() {
-            return Err(EidosNsbcaError::InvalidStructure("tamanho do contêiner inválido"));
+            return Err(EidosNsbcaError::InvalidStructure(
+                "tamanho do contêiner inválido",
+            ));
         }
         if section_count > MAX_SECTIONS {
             return Err(EidosNsbcaError::ResourceLimit);
         }
-        checked_range(bytes, 16, section_count.checked_mul(4).ok_or(EidosNsbcaError::ResourceLimit)?, file_size)?;
+        checked_range(
+            bytes,
+            16,
+            section_count
+                .checked_mul(4)
+                .ok_or(EidosNsbcaError::ResourceLimit)?,
+            file_size,
+        )?;
 
         let mut animations = Vec::new();
         for index in 0..section_count {
@@ -219,17 +250,24 @@ impl EidosNsbcaArchive {
             }
             let section_size = read_u32(bytes, section_offset + 4, file_size)? as usize;
             if section_size < 8 {
-                return Err(EidosNsbcaError::InvalidStructure("JNT0 menor que o cabeçalho"));
+                return Err(EidosNsbcaError::InvalidStructure(
+                    "JNT0 menor que o cabeçalho",
+                ));
             }
-            let section_end = section_offset
-                .checked_add(section_size)
-                .ok_or(EidosNsbcaError::InvalidOffset { offset: section_offset })?;
+            let section_end =
+                section_offset
+                    .checked_add(section_size)
+                    .ok_or(EidosNsbcaError::InvalidOffset {
+                        offset: section_offset,
+                    })?;
             checked_range(bytes, section_offset, section_size, file_size)?;
             let parsed = parse_joint_section(bytes, section_offset, section_end)?;
             if animations.len() + parsed.len() > MAX_ANIMATIONS {
                 return Err(EidosNsbcaError::ResourceLimit);
             }
-            animations.try_reserve(parsed.len()).map_err(|_| EidosNsbcaError::AllocationFailed)?;
+            animations
+                .try_reserve(parsed.len())
+                .map_err(|_| EidosNsbcaError::AllocationFailed)?;
             animations.extend(parsed);
         }
         if animations.is_empty() {
@@ -253,7 +291,9 @@ impl EidosNsbcaArchive {
     /// Obtém uma animação pelo nome Nitro.
     #[must_use]
     pub fn animation_named(&self, name: &str) -> Option<&EidosNsbcaAnimation> {
-        self.animations.iter().find(|animation| animation.name == name)
+        self.animations
+            .iter()
+            .find(|animation| animation.name == name)
     }
 }
 
@@ -277,7 +317,11 @@ impl AnimationTrack {
                 scale[axis] = Some(curve.sample(frame)?);
             }
         }
-        let rotation = self.rotation.as_ref().map(|curve| curve.sample(frame)).transpose()?;
+        let rotation = self
+            .rotation
+            .as_ref()
+            .map(|curve| curve.sample(frame))
+            .transpose()?;
         Ok(EidosNsbcaTrs {
             target_index: self.target_index,
             translation,
@@ -299,8 +343,12 @@ enum Curve<T> {
 }
 
 trait Interpolate: Copy {
-    fn interpolate(left: Self, right: Self, numerator: u16, denominator: u16)
-        -> Result<Self, EidosNsbcaError>;
+    fn interpolate(
+        left: Self,
+        right: Self,
+        numerator: u16,
+        denominator: u16,
+    ) -> Result<Self, EidosNsbcaError>;
 }
 
 impl Interpolate for i32 {
@@ -335,7 +383,12 @@ impl<T: Interpolate> Curve<T> {
     fn sample(&self, frame: u16) -> Result<T, EidosNsbcaError> {
         match self {
             Self::Constant(value) => Ok(*value),
-            Self::Samples { start_frame, end_frame, step, values } => {
+            Self::Samples {
+                start_frame,
+                end_frame,
+                step,
+                values,
+            } => {
                 let first = *values.first().ok_or(EidosNsbcaError::InvalidCurve)?;
                 let last = *values.last().ok_or(EidosNsbcaError::InvalidCurve)?;
                 if frame <= *start_frame {
@@ -348,10 +401,19 @@ impl<T: Interpolate> Curve<T> {
                 let index = usize::from(elapsed / *step);
                 let remainder = elapsed % *step;
                 if remainder == 0 {
-                    return values.get(index).copied().ok_or(EidosNsbcaError::InvalidCurve);
+                    return values
+                        .get(index)
+                        .copied()
+                        .ok_or(EidosNsbcaError::InvalidCurve);
                 }
-                let left = values.get(index).copied().ok_or(EidosNsbcaError::InvalidCurve)?;
-                let right = values.get(index + 1).copied().ok_or(EidosNsbcaError::InvalidCurve)?;
+                let left = values
+                    .get(index)
+                    .copied()
+                    .ok_or(EidosNsbcaError::InvalidCurve)?;
+                let right = values
+                    .get(index + 1)
+                    .copied()
+                    .ok_or(EidosNsbcaError::InvalidCurve)?;
                 T::interpolate(left, right, remainder, *step)
             }
         }
@@ -385,7 +447,13 @@ impl CurveInfo {
         if sample_count == 0 || sample_count > MAX_SAMPLES {
             return Err(EidosNsbcaError::ResourceLimit);
         }
-        Ok(Self { start_frame, end_frame, step, width, sample_count })
+        Ok(Self {
+            start_frame,
+            end_frame,
+            step,
+            width,
+            sample_count,
+        })
     }
 }
 
@@ -394,7 +462,9 @@ fn parse_joint_section(
     section_start: usize,
     section_end: usize,
 ) -> Result<Vec<EidosNsbcaAnimation>, EidosNsbcaError> {
-    let info_start = section_start.checked_add(8).ok_or(EidosNsbcaError::ResourceLimit)?;
+    let info_start = section_start
+        .checked_add(8)
+        .ok_or(EidosNsbcaError::ResourceLimit)?;
     checked_range(bytes, info_start, 16, section_end)?;
     let count = usize::from(read_u8(bytes, info_start, section_end)?);
     if count > MAX_ANIMATIONS {
@@ -402,7 +472,11 @@ fn parse_joint_section(
     }
     let unknown_bytes = count.checked_mul(4).ok_or(EidosNsbcaError::ResourceLimit)?;
     let info_length = 16_usize
-        .checked_add(count.checked_mul(24).ok_or(EidosNsbcaError::ResourceLimit)?)
+        .checked_add(
+            count
+                .checked_mul(24)
+                .ok_or(EidosNsbcaError::ResourceLimit)?,
+        )
         .ok_or(EidosNsbcaError::ResourceLimit)?;
     checked_range(bytes, info_start, info_length, section_end)?;
     let element_size_offset = info_start + 12 + unknown_bytes;
@@ -410,7 +484,9 @@ fn parse_joint_section(
     if read_u16(bytes, element_size_offset, section_end)? != 4
         || read_u16(bytes, data_section_size_offset, section_end)? != 4
     {
-        return Err(EidosNsbcaError::InvalidStructure("JNT0 NameList com elemento inesperado"));
+        return Err(EidosNsbcaError::InvalidStructure(
+            "JNT0 NameList com elemento inesperado",
+        ));
     }
     let entries_start = info_start + 16 + unknown_bytes;
     let names_start = entries_start
@@ -418,21 +494,29 @@ fn parse_joint_section(
         .ok_or(EidosNsbcaError::ResourceLimit)?;
 
     let mut animations = Vec::new();
-    animations.try_reserve_exact(count).map_err(|_| EidosNsbcaError::AllocationFailed)?;
+    animations
+        .try_reserve_exact(count)
+        .map_err(|_| EidosNsbcaError::AllocationFailed)?;
     for index in 0..count {
         let animation_offset = read_u32(bytes, entries_start + index * 4, section_end)? as usize;
         let name_bytes = checked_range(bytes, names_start + index * 16, 16, section_end)?;
         let name = decode_name(name_bytes, index)?;
-        let animation_start = section_start
-            .checked_add(animation_offset)
-            .ok_or(EidosNsbcaError::InvalidOffset { offset: animation_offset })?;
+        let animation_start =
+            section_start
+                .checked_add(animation_offset)
+                .ok_or(EidosNsbcaError::InvalidOffset {
+                    offset: animation_offset,
+                })?;
         animations.push(parse_animation(bytes, section_end, animation_start, name)?);
     }
     Ok(animations)
 }
 
 fn decode_name(bytes: &[u8], index: usize) -> Result<String, EidosNsbcaError> {
-    let length = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
+    let length = bytes
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(bytes.len());
     if bytes[..length].iter().any(|byte| !byte.is_ascii()) {
         return Err(EidosNsbcaError::InvalidName { index });
     }
@@ -460,7 +544,9 @@ fn parse_animation(
     checked_range(bytes, offset_table, track_count * 2, section_end)?;
 
     let mut tracks = Vec::new();
-    tracks.try_reserve_exact(track_count).map_err(|_| EidosNsbcaError::AllocationFailed)?;
+    tracks
+        .try_reserve_exact(track_count)
+        .map_err(|_| EidosNsbcaError::AllocationFailed)?;
     for index in 0..track_count {
         let offset = usize::from(read_u16(bytes, offset_table + index * 2, section_end)?);
         let track_start = animation_start
@@ -475,7 +561,11 @@ fn parse_animation(
             basis_offset,
         )?);
     }
-    Ok(EidosNsbcaAnimation { name, frame_count, tracks })
+    Ok(EidosNsbcaAnimation {
+        name,
+        frame_count,
+        tracks,
+    })
 }
 
 fn parse_track(
@@ -499,26 +589,45 @@ fn parse_track(
             for axis in 0..3 {
                 let constant = ((flags >> (3 + axis)) & 1) != 0;
                 translation[axis] = Some(read_scalar_curve(
-                    bytes, section_end, animation_start, &mut cursor, constant,
+                    bytes,
+                    section_end,
+                    animation_start,
+                    &mut cursor,
+                    constant,
                 )?);
             }
         }
         if (flags >> 6) & 3 == 0 {
             let constant = ((flags >> 8) & 1) != 0;
             rotation = Some(read_rotation_curve(
-                bytes, section_end, animation_start, pivot_offset, basis_offset, &mut cursor, constant,
+                bytes,
+                section_end,
+                animation_start,
+                pivot_offset,
+                basis_offset,
+                &mut cursor,
+                constant,
             )?);
         }
         if (flags >> 9) & 3 == 0 {
             for axis in 0..3 {
                 let constant = ((flags >> (11 + axis)) & 1) != 0;
                 scale[axis] = Some(read_scale_curve(
-                    bytes, section_end, animation_start, &mut cursor, constant,
+                    bytes,
+                    section_end,
+                    animation_start,
+                    &mut cursor,
+                    constant,
                 )?);
             }
         }
     }
-    Ok(AnimationTrack { target_index, translation, rotation, scale })
+    Ok(AnimationTrack {
+        target_index,
+        translation,
+        rotation,
+        scale,
+    })
 }
 
 fn read_scalar_curve(
@@ -530,20 +639,33 @@ fn read_scalar_curve(
 ) -> Result<Curve<i32>, EidosNsbcaError> {
     if constant {
         let value = read_u32(bytes, *cursor, end)? as i32;
-        *cursor = cursor.checked_add(4).ok_or(EidosNsbcaError::ResourceLimit)?;
+        *cursor = cursor
+            .checked_add(4)
+            .ok_or(EidosNsbcaError::ResourceLimit)?;
         return Ok(Curve::Constant(value));
     }
     checked_range(bytes, *cursor, 8, end)?;
     let info = CurveInfo::parse(read_u32(bytes, *cursor, end)?)?;
     let offset = read_u32(bytes, *cursor + 4, end)? as usize;
-    *cursor = cursor.checked_add(8).ok_or(EidosNsbcaError::ResourceLimit)?;
+    *cursor = cursor
+        .checked_add(8)
+        .ok_or(EidosNsbcaError::ResourceLimit)?;
     let start = animation_start
         .checked_add(offset)
         .ok_or(EidosNsbcaError::InvalidOffset { offset })?;
     let width = if info.width == 0 { 4 } else { 2 };
-    checked_range(bytes, start, info.sample_count.checked_mul(width).ok_or(EidosNsbcaError::ResourceLimit)?, end)?;
+    checked_range(
+        bytes,
+        start,
+        info.sample_count
+            .checked_mul(width)
+            .ok_or(EidosNsbcaError::ResourceLimit)?,
+        end,
+    )?;
     let mut values = Vec::new();
-    values.try_reserve_exact(info.sample_count).map_err(|_| EidosNsbcaError::AllocationFailed)?;
+    values
+        .try_reserve_exact(info.sample_count)
+        .map_err(|_| EidosNsbcaError::AllocationFailed)?;
     for index in 0..info.sample_count {
         let position = start + index * width;
         let value = if info.width == 0 {
@@ -553,7 +675,12 @@ fn read_scalar_curve(
         };
         values.push(value);
     }
-    Ok(Curve::Samples { start_frame: info.start_frame, end_frame: info.end_frame, step: info.step, values })
+    Ok(Curve::Samples {
+        start_frame: info.start_frame,
+        end_frame: info.end_frame,
+        step: info.step,
+        values,
+    })
 }
 
 fn read_scale_curve(
@@ -566,20 +693,33 @@ fn read_scale_curve(
     if constant {
         let value = read_u32(bytes, *cursor, end)? as i32;
         checked_range(bytes, *cursor, 8, end)?;
-        *cursor = cursor.checked_add(8).ok_or(EidosNsbcaError::ResourceLimit)?;
+        *cursor = cursor
+            .checked_add(8)
+            .ok_or(EidosNsbcaError::ResourceLimit)?;
         return Ok(Curve::Constant(value));
     }
     checked_range(bytes, *cursor, 8, end)?;
     let info = CurveInfo::parse(read_u32(bytes, *cursor, end)?)?;
     let offset = read_u32(bytes, *cursor + 4, end)? as usize;
-    *cursor = cursor.checked_add(8).ok_or(EidosNsbcaError::ResourceLimit)?;
+    *cursor = cursor
+        .checked_add(8)
+        .ok_or(EidosNsbcaError::ResourceLimit)?;
     let start = animation_start
         .checked_add(offset)
         .ok_or(EidosNsbcaError::InvalidOffset { offset })?;
     let pair_size = if info.width == 0 { 8 } else { 4 };
-    checked_range(bytes, start, info.sample_count.checked_mul(pair_size).ok_or(EidosNsbcaError::ResourceLimit)?, end)?;
+    checked_range(
+        bytes,
+        start,
+        info.sample_count
+            .checked_mul(pair_size)
+            .ok_or(EidosNsbcaError::ResourceLimit)?,
+        end,
+    )?;
     let mut values = Vec::new();
-    values.try_reserve_exact(info.sample_count).map_err(|_| EidosNsbcaError::AllocationFailed)?;
+    values
+        .try_reserve_exact(info.sample_count)
+        .map_err(|_| EidosNsbcaError::AllocationFailed)?;
     for index in 0..info.sample_count {
         let position = start + index * pair_size;
         let value = if info.width == 0 {
@@ -589,7 +729,12 @@ fn read_scale_curve(
         };
         values.push(value);
     }
-    Ok(Curve::Samples { start_frame: info.start_frame, end_frame: info.end_frame, step: info.step, values })
+    Ok(Curve::Samples {
+        start_frame: info.start_frame,
+        end_frame: info.end_frame,
+        step: info.step,
+        values,
+    })
 }
 
 fn read_rotation_curve(
@@ -604,28 +749,56 @@ fn read_rotation_curve(
     if constant {
         let reference = read_u16(bytes, *cursor, end)?;
         checked_range(bytes, *cursor, 4, end)?;
-        *cursor = cursor.checked_add(4).ok_or(EidosNsbcaError::ResourceLimit)?;
+        *cursor = cursor
+            .checked_add(4)
+            .ok_or(EidosNsbcaError::ResourceLimit)?;
         return Ok(Curve::Constant(decode_rotation_reference(
-            bytes, end, animation_start, pivot_offset, basis_offset, reference,
+            bytes,
+            end,
+            animation_start,
+            pivot_offset,
+            basis_offset,
+            reference,
         )?));
     }
     checked_range(bytes, *cursor, 8, end)?;
     let info = CurveInfo::parse(read_u32(bytes, *cursor, end)?)?;
     let offset = read_u32(bytes, *cursor + 4, end)? as usize;
-    *cursor = cursor.checked_add(8).ok_or(EidosNsbcaError::ResourceLimit)?;
+    *cursor = cursor
+        .checked_add(8)
+        .ok_or(EidosNsbcaError::ResourceLimit)?;
     let start = animation_start
         .checked_add(offset)
         .ok_or(EidosNsbcaError::InvalidOffset { offset })?;
-    checked_range(bytes, start, info.sample_count.checked_mul(2).ok_or(EidosNsbcaError::ResourceLimit)?, end)?;
+    checked_range(
+        bytes,
+        start,
+        info.sample_count
+            .checked_mul(2)
+            .ok_or(EidosNsbcaError::ResourceLimit)?,
+        end,
+    )?;
     let mut values = Vec::new();
-    values.try_reserve_exact(info.sample_count).map_err(|_| EidosNsbcaError::AllocationFailed)?;
+    values
+        .try_reserve_exact(info.sample_count)
+        .map_err(|_| EidosNsbcaError::AllocationFailed)?;
     for index in 0..info.sample_count {
         let reference = read_u16(bytes, start + index * 2, end)?;
         values.push(decode_rotation_reference(
-            bytes, end, animation_start, pivot_offset, basis_offset, reference,
+            bytes,
+            end,
+            animation_start,
+            pivot_offset,
+            basis_offset,
+            reference,
         )?);
     }
-    Ok(Curve::Samples { start_frame: info.start_frame, end_frame: info.end_frame, step: info.step, values })
+    Ok(Curve::Samples {
+        start_frame: info.start_frame,
+        end_frame: info.end_frame,
+        step: info.step,
+        values,
+    })
 }
 
 fn decode_rotation_reference(
@@ -638,7 +811,8 @@ fn decode_rotation_reference(
 ) -> Result<[i32; 9], EidosNsbcaError> {
     let index = usize::from(reference & 0x7FFF);
     if reference & 0x8000 != 0 {
-        let start = animation_start.checked_add(pivot_offset)
+        let start = animation_start
+            .checked_add(pivot_offset)
             .and_then(|value| value.checked_add(index * 6))
             .ok_or(EidosNsbcaError::InvalidRotationReference { reference })?;
         let data = checked_range(bytes, start, 6, end)?;
@@ -647,7 +821,8 @@ fn decode_rotation_reference(
         let b = i32::from(i16::from_le_bytes([data[4], data[5]]));
         pivot_matrix(flags, a, b)
     } else {
-        let start = animation_start.checked_add(basis_offset)
+        let start = animation_start
+            .checked_add(basis_offset)
             .and_then(|value| value.checked_add(index * 10))
             .ok_or(EidosNsbcaError::InvalidRotationReference { reference })?;
         let data = checked_range(bytes, start, 10, end)?;
@@ -693,12 +868,18 @@ fn basis_matrix(words: [u16; 5]) -> Result<[i32; 9], EidosNsbcaError> {
         product_difference(a[2], b[0], a[0], b[2])?,
         product_difference(a[0], b[1], a[1], b[0])?,
     ];
-    Ok([a[0], b[0], cross[0], a[1], b[1], cross[1], a[2], b[2], cross[2]])
+    Ok([
+        a[0], b[0], cross[0], a[1], b[1], cross[1], a[2], b[2], cross[2],
+    ])
 }
 
 fn sign_extend_13(value: u32) -> i32 {
     let value = (value & 0x1FFF) as i32;
-    if value & 0x1000 != 0 { value - 0x2000 } else { value }
+    if value & 0x1000 != 0 {
+        value - 0x2000
+    } else {
+        value
+    }
 }
 
 fn product_difference(a: i32, b: i32, c: i32, d: i32) -> Result<i32, EidosNsbcaError> {
@@ -749,7 +930,9 @@ fn checked_range(
     length: usize,
     end: usize,
 ) -> Result<&[u8], EidosNsbcaError> {
-    let finish = offset.checked_add(length).ok_or(EidosNsbcaError::InvalidOffset { offset })?;
+    let finish = offset
+        .checked_add(length)
+        .ok_or(EidosNsbcaError::InvalidOffset { offset })?;
     if finish > end || finish > bytes.len() {
         return Err(EidosNsbcaError::Truncated { offset, length });
     }
