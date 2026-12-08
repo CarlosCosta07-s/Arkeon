@@ -21,9 +21,11 @@ mod tests {
         DMA_STOP_CLEAR_MASK_HIGH, DMA0_CONTROL_HIGH_ADDRESS, VRAMCNT_REGISTER_BASE,
     };
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+    use crate::HOST_IRQ_ABI_TEST_LOCK;
 
     #[test]
     fn c_calls_exported_mi_init_and_updates_the_bound_guest_registers() {
+        let _irq_guard = HOST_IRQ_ABI_TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(64, 32);
         let wram = GuestAddress::new(VRAMCNT_REGISTER_BASE + 7);
         let dma0 = GuestAddress::new(DMA0_CONTROL_HIGH_ADDRESS);
