@@ -39,7 +39,7 @@ O módulo define a geometria dos elementos visuais e de toque da batalha:
 
 A página Action posiciona Fight, Bag, Pokemon e Run como controles sobre o canto inferior direito; Moves e Target usam listas compactas; a mensagem ocupa um slot comum. A formação Double reserva quatro painéis/posições de alvo em vez de supor uma batalha Single.
 
-As regiões Bag e Party ainda são áreas modais de layout, não telas redesenhadas com dados reais. Também não existe nesta etapa um desenho dos widgets: os módulos descrevem composição e hit regions, não produzem pixels.
+As regiões Bag e Party ainda são áreas modais de layout, não telas redesenhadas com dados reais; cada uma tem somente uma região explícita de retorno/cancelamento. Também não existe nesta etapa um desenho dos widgets: os módulos descrevem composição e hit regions, não produzem pixels.
 
 ### Catálogo de câmera por mapa
 
