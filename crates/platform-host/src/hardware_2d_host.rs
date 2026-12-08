@@ -599,6 +599,9 @@ mod tests {
     };
     use arkeon_engine::display_layout::Viewport;
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+    use arkeon_engine::settings::{
+        ApplicationSettings, DualScreenOrientation, PresentationMode as SettingsPresentationMode,
+    };
     use arkeon_engine::unified_view::{
         PlatinumScene, PresentationMode as UnifiedPresentationMode, ScenePlan,
     };
