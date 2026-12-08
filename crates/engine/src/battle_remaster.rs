@@ -65,17 +65,29 @@ pub enum BattleCommand {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BattleWidgetKind {
     /// Painel de estado de um combatente adversário.
-    OpponentStatus { slot: u8 },
+    OpponentStatus {
+        /// Slot inimigo, 0 ou 1 conforme a formação.
+        slot: u8,
+    },
     /// Painel de estado de um combatente aliado.
-    PlayerStatus { slot: u8 },
+    PlayerStatus {
+        /// Slot aliado, 0 ou 1 conforme a formação.
+        slot: u8,
+    },
     /// Caixa única para mensagens e prompts do combate.
     Message,
     /// Botão do menu principal.
     Command(BattleCommand),
     /// Linha de golpe, de 0 a 3.
-    MoveRow { slot: u8 },
+    MoveRow {
+        /// Slot do golpe na ordem original de Platinum.
+        slot: u8,
+    },
     /// Linha de alvo, indexada pelo identificador de combatente.
-    TargetRow { battler: u8 },
+    TargetRow {
+        /// Identificador do combatente escolhido como alvo.
+        battler: u8,
+    },
     /// Área modal da bolsa.
     BagModal,
     /// Área modal da equipe.
@@ -83,7 +95,10 @@ pub enum BattleWidgetKind {
     /// Botão explícito de retorno de uma página modal.
     ModalBackButton,
     /// Escolha de confirmação.
-    PromptChoice { accepted: bool },
+    PromptChoice {
+        /// True para aceitar; false para recusar.
+        accepted: bool,
+    },
 }
 
 /// Ação semântica produzida por um toque em um widget.
