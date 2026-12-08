@@ -415,7 +415,14 @@ impl Hardware2dHostSession {
             SettingsPresentationMode::DualScreen => UnifiedPresentationMode::DualScreen,
             SettingsPresentationMode::Remaster => UnifiedPresentationMode::OneScreenRemaster,
         };
-        self.render_unified_with_main_3d(guest, mode, scene, battle_format, battle_page, main_bg0_3d)
+        self.render_unified_with_main_3d(
+            guest,
+            mode,
+            scene,
+            battle_format,
+            battle_page,
+            main_bg0_3d,
+        )
     }
 
     /// Renderiza com as preferências do aplicativo e envia o canvas final ao host.
@@ -737,18 +744,12 @@ mod tests {
 
         assert_eq!(frame.main.pixels[0], [22, 54, 88, 255]);
         assert_eq!(frame.presented.pixels[80], [22, 54, 88, 255]);
-        assert!(
-            !frame
-                .main
-                .warnings
-                .iter()
-                .any(|warning| matches!(
-                    warning,
-                    arkeon_renderer::hardware_2d::Hardware2dWarning::ThreeDimensionalBgOmitted {
-                        bg_index: 0
-                    }
-                ))
-        );
+        assert!(!frame.main.warnings.iter().any(|warning| matches!(
+            warning,
+            arkeon_renderer::hardware_2d::Hardware2dWarning::ThreeDimensionalBgOmitted {
+                bg_index: 0
+            }
+        )));
     }
 
     #[test]
