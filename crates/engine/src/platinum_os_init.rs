@@ -141,6 +141,8 @@ impl Error for PlatinumMiInitError {
 /// Readback reproduzível do MI_Init host após a etapa OS_InitException.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlatinumMiInitReport {
+    /// WRAMCNT antes da etapa MI_Init.
+    pub wram_control_before: u8,
     /// WRAMCNT final; 0x03 atribui os 32 KiB de WRAM ao ARM7.
     pub wram_control: u8,
     /// Controle DMA0 antes da chamada.
@@ -195,6 +197,7 @@ pub fn initialize_platinum_mi_after_exception(
     }
 
     Ok(PlatinumMiInitReport {
+        wram_control_before: wram_before[0],
         wram_control: wram_after[0],
         dma0_control_before,
         dma0_control_after,
@@ -319,7 +322,7 @@ pub fn initialize_platinum_os_init_foundation(
 #[cfg(test)]
 mod tests {
     use super::{PlatinumOsInitFoundationError, initialize_platinum_os_init_foundation};
-    use crate::guest_memory::GuestMemorySession;
+    use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
     #[test]
     fn mi_init_stage_validates_wram_and_dma_readback() {
