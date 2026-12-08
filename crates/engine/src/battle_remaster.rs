@@ -153,12 +153,8 @@ impl BattleUiAction {
         match (self, page) {
             (Self::ChooseCommand(_), BattleUiPage::Action)
             | (Self::ChooseMove(_), BattleUiPage::Moves) => self.platinum_touch_point(),
-            (Self::Confirm, BattleUiPage::Prompt) => {
-                Some(BattleTouchPoint { x: 128, y: 68 })
-            }
-            (Self::Cancel, BattleUiPage::Prompt) => {
-                Some(BattleTouchPoint { x: 128, y: 140 })
-            }
+            (Self::Confirm, BattleUiPage::Prompt) => Some(BattleTouchPoint { x: 128, y: 68 }),
+            (Self::Cancel, BattleUiPage::Prompt) => Some(BattleTouchPoint { x: 128, y: 140 }),
             (Self::Cancel, BattleUiPage::Moves | BattleUiPage::Target) => {
                 Some(BattleTouchPoint { x: 128, y: 172 })
             }
