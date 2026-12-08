@@ -9,7 +9,8 @@ use crate::g3d::G3dMatrix4;
 
 pub use arkeon_eidos_native::{
     EidosClipVertex, EidosGxFrame, EidosMatrix4, EidosModelShape, EidosModelTextureBinding,
-    EidosNativeError, EidosNsbmdModel, EidosNsbtxArchive, EidosNsbtxTextureInfo, EidosRgbaImage,
+    EidosModelDraw, EidosModelNode, EidosNativeError, EidosNsbmdModel, EidosNsbtxArchive,
+    EidosNsbtxTextureInfo, EidosRgbaImage,
     decode_texture_rgba, rasterize_solid_triangle, render_gx_display_list,
 };
 
@@ -296,6 +297,43 @@ impl EidosNsbmdNsbtxScene {
     #[must_use]
     pub fn texture_count(&self) -> usize {
         self.textures.len()
+    }
+
+    /// Número de nodes/bones da hierarquia NSBMD.
+    #[must_use]
+    pub fn node_count(&self) -> u32 {
+        self.model.node_count()
+    }
+
+    /// Metadados e matrizes atuais de um node/bone.
+    #[must_use]
+    pub fn node(&self, index: u32) -> Option<EidosModelNode> {
+        self.model.node(index)
+    }
+
+    /// Número de ocorrências shape/node preservadas pelo render-command stream.
+    #[must_use]
+    pub fn draw_count(&self) -> u32 {
+        self.model.draw_count()
+    }
+
+    /// Shape e node associados a uma ocorrência de desenho.
+    #[must_use]
+    pub fn draw(&self, index: u32) -> Option<EidosModelDraw> {
+        self.model.draw(index)
+    }
+
+    /// Atualiza a pose local de um node e recalcula a hierarquia mundial.
+    ///
+    /// O pai original e as demais associações do modelo são preservados.
+    pub fn set_node_local(
+        &mut self,
+        index: u32,
+        local: &EidosMatrix4,
+    ) -> Result<(), EidosNsbmdSceneError> {
+        self.model
+            .set_node_local(index, local)
+            .map_err(|source| EidosNsbmdSceneError::Render(source))
     }
 
     /// Renderiza o modelo com view/projection em fx32 20.12 e suas texturas NSBTX.
