@@ -39,7 +39,7 @@ O módulo define a geometria dos elementos visuais e de toque da batalha:
 
 A página Action posiciona Fight, Bag, Pokemon e Run como controles sobre o canto inferior direito; Moves e Target usam listas compactas; a mensagem ocupa um slot comum. A formação Double reserva quatro painéis/posições de alvo em vez de supor uma batalha Single.
 
-As regiões Bag e Party ainda são áreas modais de layout, não telas redesenhadas com dados reais; cada uma tem somente uma região explícita de retorno/cancelamento. Também não existe nesta etapa um desenho dos widgets: os módulos descrevem composição e hit regions, não produzem pixels.
+As regiões Bag e Party ainda são áreas modais de layout, não telas redesenhadas com dados reais; cada uma tem somente uma região explícita de retorno/cancelamento. `arkeon-renderer::unified_present::compose_layered_frame` já compõe fontes RGBA em camadas com recorte, escala nearest-neighbour, opacidade e alpha source-over, mas o motor ainda não converte SceneRecipe em LayerBlit e não há um pintor de widgets com conteúdo real. A geometria e o compositor existem; os widgets ainda não são desenhados a partir dos dados de Platinum.
 
 ### Catálogo de câmera por mapa
 
