@@ -19,22 +19,21 @@ use arkeon_ds_services::geometry_fifo::{
 
 use arkeon_ds_services::{
     DsDisplayMemory, DsDisplayMemorySnapshot, DsDmaRegisterFile, DsInputDevice, DsInputError,
-    DsInputSnapshot, DsInputState, DsTouchCalibration, DsTouchPoint, DsVramExclusiveLocks,
-    DsSharedWram, DsVramMemory, DsVramMemorySnapshot, MiProcessor,
-    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
-    HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
-    HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
-    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, OS_SYSTEM_WORK_SIZE, OsInitLockPairError,
-    OsInitLockPairReport, OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError,
-    PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
+    DsInputSnapshot, DsInputState, DsSharedWram, DsTouchCalibration, DsTouchPoint,
+    DsVramExclusiveLocks, DsVramMemory, DsVramMemorySnapshot, HW_BUTTON_XY_BUFFER_ADDRESS,
+    HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS,
+    HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
+    HW_SHARED_LOCK_BUFFER_END, HostRtcClock, MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister,
+    MiProcessor, OS_SYSTEM_WORK_SIZE, OsInitLockPairError, OsInitLockPairReport, OsPxiEndpoint,
+    OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError, PXI_FIFO_DEPTH,
+    PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
     PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response,
     PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
     PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
     PxiReceiveCallback, PxiTransport, PxiTransportError, RTC_PXI_FIFO_TAG,
-    RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, TouchPanelArm7Device, VAlarmInitState,
-    VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES,
-    SHARED_WRAM_GUEST_BASE, SHARED_WRAM_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
-    run_host_os_init_lock_peer_pair,
+    RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, SHARED_WRAM_GUEST_BASE, SHARED_WRAM_WINDOW_BYTES,
+    TouchPanelArm7Device, VAlarmInitState, VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE,
+    VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE, run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -2963,7 +2962,11 @@ mod tests {
             .expect("ARM9 escreve WRAM no modo exclusivo");
         let mut hidden_from_arm7 = [0xFF];
         session
-            .read(GuestMemoryDomain::Arm7, arm9_only_probe, &mut hidden_from_arm7)
+            .read(
+                GuestMemoryDomain::Arm7,
+                arm9_only_probe,
+                &mut hidden_from_arm7,
+            )
             .expect("ARM7 lê janela sem WRAM atribuída");
         assert_eq!(hidden_from_arm7, [0]);
 
@@ -3003,10 +3006,18 @@ mod tests {
             .expect("ARM7 lê a base e o conteúdo preservado da primeira metade");
         assert_eq!(arm7_full[0], 0);
         session
-            .read(GuestMemoryDomain::Arm7, arm9_only_probe, &mut arm7_full[1..2])
+            .read(
+                GuestMemoryDomain::Arm7,
+                arm9_only_probe,
+                &mut arm7_full[1..2],
+            )
             .expect("ARM7 lê conteúdo escrito antes da mudança de atribuição");
         session
-            .read(GuestMemoryDomain::Arm7, high_probe, &mut arm7_full[2..3])
+            .read(
+                GuestMemoryDomain::Arm7,
+                high_probe,
+                &mut arm7_full[2..3],
+            )
             .expect("ARM7 lê conteúdo escrito pelo antigo mapa ARM9");
         assert_eq!(arm7_full, [0, 0xA0, 0x91]);
 
@@ -3022,7 +3033,12 @@ mod tests {
         let mut session = GuestMemorySession::new(64, 32);
         let base = GuestAddress::new(arkeon_ds_services::SHARED_WRAM_GUEST_BASE);
         let pointer = session
-            .resolve_host_pointer(GuestMemoryDomain::Arm9, GuestAddress::new(base.get() + 0x100), 4, 4)
+            .resolve_host_pointer(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(base.get() + 0x100),
+                4,
+                4,
+            )
             .expect("resolver ponteiro alinhado da WRAM ARM9");
         assert_eq!((pointer.as_ptr() as usize) & 3, 0);
 
