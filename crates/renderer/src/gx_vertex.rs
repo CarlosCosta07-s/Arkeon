@@ -431,13 +431,13 @@ impl GxVertexEngine {
                 self.position[2] = signed_i16(parameter >> 16);
             }
             GxOpcode::VertexRelative => {
-                // VTX_DIFF has nine fractional bits while the position
-                // register uses twelve. Sign extension must therefore be
-                // followed by a three-bit scale conversion (multiply by 8).
+                // The 10-bit signed fields are sign-extended directly into
+                // the 16-bit FX12 coordinate register. Their effective range
+                // is only +/- 0.125; no left shift is performed.
                 let deltas = [
-                    sign_extend(parameter & 0x3FF, 10) << 3,
-                    sign_extend((parameter >> 10) & 0x3FF, 10) << 3,
-                    sign_extend((parameter >> 20) & 0x3FF, 10) << 3,
+                    sign_extend(parameter & 0x3FF, 10),
+                    sign_extend((parameter >> 10) & 0x3FF, 10),
+                    sign_extend((parameter >> 20) & 0x3FF, 10),
                 ];
                 let mut next_position = self.position;
                 for (coordinate, delta) in next_position.iter_mut().zip(deltas) {
@@ -698,7 +698,7 @@ mod tests {
             .apply(&command(GxOpcode::VertexRelative, &[delta]))
             .unwrap();
 
-        assert_eq!(engine.current_position(), [164, -164, 32]);
+        assert_eq!(engine.current_position(), [108, -108, 4]);
     }
 
     #[test]
