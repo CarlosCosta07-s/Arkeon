@@ -176,6 +176,10 @@ pub enum EidosNsbmdSceneError {
     Model(EidosNarcModelError),
     /// O arquivo de texturas não pôde ser localizado/carregado.
     TextureArchive(EidosNarcTextureError),
+    /// O membro já extraído não contém um NSBMD válido.
+    InvalidModelMember(EidosNativeError),
+    /// O membro já extraído não contém um NSBTX válido.
+    InvalidTextureArchiveMember(EidosNativeError),
     /// Uma shape referencia uma textura que não está no NSBTX fornecido.
     MissingTextureName {
         /// Nome Nitro esperado pelo material/shape.
@@ -201,6 +205,10 @@ impl Display for EidosNsbmdSceneError {
         match self {
             Self::Model(error) => write!(formatter, "modelo NSBMD: {error}"),
             Self::TextureArchive(error) => write!(formatter, "arquivo NSBTX: {error}"),
+            Self::InvalidModelMember(error) => write!(formatter, "membro NSBMD inválido: {error}"),
+            Self::InvalidTextureArchiveMember(error) => {
+                write!(formatter, "membro NSBTX inválido: {error}")
+            }
             Self::MissingTextureName { name } => {
                 write!(formatter, "textura NSBTX não encontrada: {name}")
             }
@@ -221,6 +229,9 @@ impl Error for EidosNsbmdSceneError {
         match self {
             Self::Model(error) => Some(error),
             Self::TextureArchive(error) => Some(error),
+            Self::InvalidModelMember(error) | Self::InvalidTextureArchiveMember(error) => {
+                Some(error)
+            }
             Self::TextureDecode { source, .. } | Self::Render(source) | Self::NodePose(source) => {
                 Some(source)
             }
