@@ -432,7 +432,7 @@ impl CurveInfo {
         let width = ((value >> 28) & 3) as u8;
         let log_rate = ((value >> 30) & 3) as u8;
         let step = 1_u16 << log_rate;
-        if end_frame <= start_frame || !matches!(width, 0 | 1) {
+        if end_frame <= start_frame {
             return Err(EidosNsbcaError::InvalidCurve);
         }
         let distance = end_frame - start_frame;
@@ -832,11 +832,13 @@ fn decode_rotation_reference(
 
 fn pivot_matrix(flags: u16, a: i32, b: i32) -> Result<[i32; 9], EidosNsbcaError> {
     let one = if flags & 0x10 == 0 { 4096 } else { -4096 };
-    let c = if flags & 0x20 == 0 { a } else { -a };
-    let d = if flags & 0x40 == 0 { b } else { -b };
+    // Nitro's compact pivot stores the two coefficients in the order
+    // used by the reference decoder: c is signed b, d is signed a.
+    let c = if flags & 0x20 == 0 { b } else { -b };
+    let d = if flags & 0x40 == 0 { a } else { -a };
     let matrix = match flags & 0xF {
         0 => [one, 0, 0, 0, a, c, 0, b, d],
-        1 => [0, a, b, one, 0, 0, 0, c, d],
+        1 => [0, a, c, one, 0, 0, 0, b, d],
         2 => [0, a, c, 0, b, d, one, 0, 0],
         3 => [0, one, 0, a, 0, c, b, 0, d],
         4 => [a, 0, c, 0, one, 0, b, 0, d],
