@@ -28,12 +28,12 @@ pub mod host_fs;
 pub mod host_fs_session;
 pub mod idle_frame_pump;
 pub mod input_router;
+#[allow(unsafe_code)]
+pub mod mi_ffi;
 mod mod_archive;
 pub mod mod_catalog;
 pub mod mod_catalog_trust;
 pub mod mod_manager;
-#[allow(unsafe_code)]
-pub mod mi_ffi;
 pub mod nitro_fs_api;
 pub mod nitro_fs_archive_registry;
 pub mod nitro_fs_archive_session;
