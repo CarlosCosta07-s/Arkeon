@@ -81,6 +81,55 @@ pub fn mi_api_failure_count() -> u64 {
     API_FAILURES.load(Ordering::Acquire)
 }
 
+/// Atualiza o registrador WRAMCNT pelo símbolo C NitroSDK MI_SetWramBank.
+///
+/// O enum Nitro aceita somente os quatro modos 0–3. Valores inválidos ou
+/// ausência de sessão são contabilizados, pois a ABI original retorna void.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "MI_SetWramBank")]
+pub extern "C" fn mi_set_wram_bank(mode: i32) {
+    let result = with_active_session_mut(|session| {
+        if !(0..=3).contains(&mode) {
+            return false;
+        }
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(VRAMCNT_REGISTER_BASE + 7),
+                &[mode as u8],
+            )
+            .is_ok()
+    });
+
+    if !matches!(result, Some(true)) {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Lê o modo WRAMCNT atual pelo símbolo C NitroSDK MI_GetWramBank.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "MI_GetWramBank")]
+pub extern "C" fn mi_get_wram_bank() -> i32 {
+    let result = with_active_session_mut(|session| {
+        let mut value = [0_u8; 1];
+        session
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(VRAMCNT_REGISTER_BASE + 7),
+                &mut value,
+            )
+            .map(|()| i32::from(value[0] & 0x03))
+    });
+
+    match result {
+        Some(Ok(mode)) => mode,
+        Some(Err(_)) | None => {
+            API_FAILURES.fetch_add(1, Ordering::Relaxed);
+            0
+        }
+    }
+}
+
 /// NitroSDK MI_Init para o endpoint ARM9.
 ///
 /// Executa MI_SetWramBank(MI_WRAM_ARM7_ALL) e MI_StopDma(0) usando o MMIO da
@@ -192,6 +241,22 @@ mod tests {
             before_failures,
             "MI_Init deve reportar sucesso somente após as duas operações MMIO"
         );
+    }
+
+    #[test]
+    fn mi_set_and_get_wram_bank_expose_all_nitro_modes() {
+        let mut session = GuestMemorySession::new(64, 32);
+        let failures_before = mi_api_failure_count();
+        {
+            let _binding = bind_mi_api(&mut session);
+            for mode in 0..=3 {
+                super::mi_set_wram_bank(mode);
+                assert_eq!(super::mi_get_wram_bank(), mode);
+            }
+            super::mi_set_wram_bank(4);
+            assert_eq!(super::mi_get_wram_bank(), 3);
+        }
+        assert_eq!(mi_api_failure_count(), failures_before + 1);
     }
 
     #[test]
