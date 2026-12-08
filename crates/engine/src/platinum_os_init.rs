@@ -492,8 +492,8 @@ mod tests {
         crate::os_irq_ffi::OS_SetIrqMask(previous_mask | crate::os_irq_ffi::OS_IE_V_COUNT);
 
         let mut session = GuestMemorySession::new(64, 32);
-        let report = super::initialize_platinum_v_alarm(&mut session)
-            .expect("executar OS_InitVAlarm");
+        let report =
+            super::initialize_platinum_v_alarm(&mut session).expect("executar OS_InitVAlarm");
         assert!(!report.was_available);
         assert_eq!(report.irq_mask_after & crate::os_irq_ffi::OS_IE_V_COUNT, 0);
         assert_eq!(report.frame_count, 0);
