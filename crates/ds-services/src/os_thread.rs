@@ -259,7 +259,8 @@ impl OsThreadScheduler {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            next_thread_id: 1,
+            // NitroSDK reserva ID 0 para a launcher; idle recebe 1.
+            next_thread_id: 0,
             next_queue_id: 1,
             threads: BTreeMap::new(),
             ready: BTreeMap::new(),
@@ -1600,6 +1601,9 @@ mod tests {
     #[test]
     fn initialization_registers_launcher_and_idle_threads() {
         let (scheduler, launcher, idle) = initialized();
+
+        assert_eq!(launcher.get(), 0, "Nitro reserva ID 0 para launcher");
+        assert_eq!(idle.get(), 1, "Nitro cria idle como primeira thread do SDK");
 
         let launcher_state = scheduler.thread(launcher).unwrap();
         assert_eq!(launcher_state.kind, OsThreadKind::Launcher);
