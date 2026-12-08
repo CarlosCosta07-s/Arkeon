@@ -10,6 +10,7 @@ use std::ptr::NonNull;
 
 use arkeon_ds_services::{DsInputState, DsTouchPoint};
 use arkeon_engine::input_router::InputRouterHandle;
+
 use crate::PlatinumFrameHostOutput;
 
 /// Snapshot de entrada SDL3 normalizado para a convenção de botões DS.
@@ -182,17 +183,6 @@ mod ffi {
         unsafe { arkeon_sdl3_host_present(host.as_ptr(), rgba.as_ptr(), rgba.len()) }
     }
 
-    pub(super) fn present_pixels(host: NonNull<c_void>, pixels: &[[u8; 4]]) -> i32 {
-        let Some(byte_count) = pixels.len().checked_mul(4) else {
-            return -2;
-        };
-        // SAFETY: [u8; 4] has exactly four contiguous bytes and SDL reads
-        // byte_count bytes synchronously without retaining the pointer.
-        unsafe {
-            arkeon_sdl3_host_present(host.as_ptr(), pixels.as_ptr().cast(), byte_count)
-        }
-    }
-
     pub(super) fn set_vsync(host: NonNull<c_void>, enabled: bool) -> i32 {
         // SAFETY: host is a live opaque SDL3 host.
         unsafe { arkeon_sdl3_host_set_vsync(host.as_ptr(), i32::from(enabled)) }
@@ -349,42 +339,6 @@ impl Sdl3Host {
             return Err(Sdl3HostError::InvalidFrame);
         }
         let result = ffi::present(self.handle, rgba);
-        match result {
-            0 | 1 => Ok(()),
-            _ => Err(Sdl3HostError::Presentation(ffi::last_error())),
-        }
-    }
-
-    /// Apresenta diretamente o canvas composto por `PlatinumFrameHostSession`.
-    ///
-    /// Os pixels `[u8; 4]` são enviados como RGBA8 contíguo, sem alocar um
-    /// segundo buffer intermediário. A saída deve ter as dimensões usadas ao
-    /// criar este host.
-    ///
-    /// # Errors
-    ///
-    /// Retorna erro se o canvas tiver dimensões ou quantidade de pixels inválidas
-    /// ou se a apresentação SDL3 falhar.
-    pub fn present_platinum_output(
-        &mut self,
-        output: &PlatinumFrameHostOutput,
-    ) -> Result<(), Sdl3HostError> {
-        let frame = &output.presentation.presented;
-        let expected_pixels = usize::try_from(self.canvas_width)
-            .ok()
-            .and_then(|width| {
-                usize::try_from(self.canvas_height)
-                    .ok()
-                    .and_then(|height| width.checked_mul(height))
-            })
-            .ok_or(Sdl3HostError::InvalidFrame)?;
-        if frame.width != self.canvas_width
-            || frame.height != self.canvas_height
-            || frame.pixels.len() != expected_pixels
-        {
-            return Err(Sdl3HostError::InvalidFrame);
-        }
-        let result = ffi::present_pixels(self.handle, &frame.pixels);
         match result {
             0 | 1 => Ok(()),
             _ => Err(Sdl3HostError::Presentation(ffi::last_error())),
