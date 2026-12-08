@@ -431,10 +431,13 @@ impl GxVertexEngine {
                 self.position[2] = signed_i16(parameter >> 16);
             }
             GxOpcode::VertexRelative => {
+                // VTX_DIFF has nine fractional bits while the position
+                // register uses twelve. Sign extension must therefore be
+                // followed by a three-bit scale conversion (multiply by 8).
                 let deltas = [
-                    sign_extend(parameter & 0x3FF, 10),
-                    sign_extend((parameter >> 10) & 0x3FF, 10),
-                    sign_extend((parameter >> 20) & 0x3FF, 10),
+                    sign_extend(parameter & 0x3FF, 10) << 3,
+                    sign_extend((parameter >> 10) & 0x3FF, 10) << 3,
+                    sign_extend((parameter >> 20) & 0x3FF, 10) << 3,
                 ];
                 let mut next_position = self.position;
                 for (coordinate, delta) in next_position.iter_mut().zip(deltas) {
@@ -695,7 +698,7 @@ mod tests {
             .apply(&command(GxOpcode::VertexRelative, &[delta]))
             .unwrap();
 
-        assert_eq!(engine.current_position(), [108, -108, 4]);
+        assert_eq!(engine.current_position(), [164, -164, 32]);
     }
 
     #[test]
@@ -738,12 +741,7 @@ mod tests {
         let written = engine.rasterize_into(&mut target).unwrap();
 
         assert!(written > 0);
-        assert!(
-            target
-                .color()
-                .iter()
-                .any(|pixel| *pixel == [255, 0, 0, 255])
-        );
+        assert!(target.color().contains(&[255, 0, 0, 255]));
     }
 
     #[test]
