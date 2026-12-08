@@ -211,6 +211,22 @@ impl Sdl3Host {
         Ok(snapshot)
     }
 
+    /// Apresenta o canvas final produzido pelo compositor de Platinum.
+    ///
+    /// A saída usa os dois framebuffers compostos pelo
+    /// `PlatinumFrameHostSession`; nenhuma conversão temporária de pixels é
+    /// necessária, pois `[[u8; 4]]` é achatado como bytes contíguos.
+    pub fn present_platinum_frame(
+        &mut self,
+        output: &crate::PlatinumFrameHostOutput,
+    ) -> Result<(), Sdl3HostError> {
+        let frame = &output.presentation.presented;
+        if frame.width != self.canvas_width || frame.height != self.canvas_height {
+            return Err(Sdl3HostError::InvalidFrame);
+        }
+        self.present_rgba(frame.pixels.as_flattened())
+    }
+
     /// Apresenta uma imagem RGBA8, preservando a proporção do canvas.
     pub fn present_rgba(&mut self, rgba: &[u8]) -> Result<(), Sdl3HostError> {
         let expected = usize::try_from(self.canvas_width)
