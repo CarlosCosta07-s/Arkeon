@@ -12,8 +12,8 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::affine_bg::AffineBgTransform;
 use crate::background_builder::{
-    BackgroundBuildError, render_affine_background, render_bitmap_background,
-    render_extended_affine_background, render_text_background,
+    BackgroundBuildError, RenderedBackground, render_affine_background,
+    render_bitmap_background, render_extended_affine_background, render_text_background,
 };
 use crate::color_effects::{
     ColorEffectConfig, ColorEffectError, ColorEffectMode, brighten_bgr555, darken_bgr555,
@@ -23,6 +23,7 @@ use crate::compose::{
     compose_rgba_with_windows_and_effects,
 };
 use crate::display::{BackgroundKind, DisplayControl, DisplayEngine, DisplayMode};
+use crate::g3d::G3dFrameBuffer;
 use crate::mosaic::MosaicRegisters;
 use crate::obj::{ObjError, ObjLayer, ObjMapping};
 use crate::palette::bgr555_to_rgba;
@@ -90,7 +91,7 @@ pub struct Hardware2dMemory<'a> {
 /// Advertências de recursos que ainda não fazem parte do caminho 2D integrado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hardware2dWarning {
-    /// O BG0 3D foi omitido porque o pipeline GX ainda não está ligado.
+    /// O BG0 3D foi omitido porque nenhum framebuffer foi fornecido.
     ThreeDimensionalBgOmitted {
         /// Índice do background (nesta variante, BG0).
         bg_index: u8,
@@ -163,6 +164,13 @@ pub enum Hardware2dError {
     Presentation(PresentationError),
     /// Coeficientes ou modo de efeito de cor inválidos.
     ColorEffect(ColorEffectError),
+    /// O framebuffer 3D fornecido não tem as dimensões nativas do DS.
+    InvalidThreeDimensionalFrame {
+        /// Largura recebida.
+        width: u32,
+        /// Altura recebida.
+        height: u32,
+    },
 }
 
 impl Display for Hardware2dError {
@@ -191,6 +199,10 @@ impl Display for Hardware2dError {
             Self::Compose(error) => write!(formatter, "composição 2D: {error}"),
             Self::Presentation(error) => write!(formatter, "apresentação DS: {error}"),
             Self::ColorEffect(error) => write!(formatter, "efeitos de cor DS: {error}"),
+            Self::InvalidThreeDimensionalFrame { width, height } => write!(
+                formatter,
+                "framebuffer BG0 3D tem {width}×{height}; esperado 256×192"
+            ),
         }
     }
 }
@@ -249,6 +261,34 @@ pub fn render_display_engine(
     memory: &Hardware2dMemory<'_>,
     engine: DisplayEngine,
 ) -> Result<Hardware2dFrame, Hardware2dError> {
+    render_display_engine_with_3d(vram, memory, engine, None)
+}
+
+/// Renderiza um engine 2D e, quando BG0 estiver em modo 3D, injeta o framebuffer
+/// já rasterizado na lista de backgrounds antes da composição de prioridades.
+///
+/// O framebuffer 3D deve representar a saída de BG0 em 256×192. Ele passa pelo
+/// compositor comum do DS, portanto BG1–BG3, OBJ, windows, blend e brilho podem
+/// ser aplicados segundo os registradores atuais. Esta API não interpreta a
+/// display list GX nem gera a cena a partir dos comandos FIFO.
+///
+/// # Errors
+///
+/// Retorna InvalidThreeDimensionalFrame quando a saída 3D não tiver 256×192.
+pub fn render_display_engine_with_3d(
+    vram: &Vram,
+    memory: &Hardware2dMemory<'_>,
+    engine: DisplayEngine,
+    bg0_3d: Option<&G3dFrameBuffer>,
+) -> Result<Hardware2dFrame, Hardware2dError> {
+    if let Some(frame) = bg0_3d
+        && (frame.width() != DS_SCREEN_WIDTH || frame.height() != DS_SCREEN_HEIGHT)
+    {
+        return Err(Hardware2dError::InvalidThreeDimensionalFrame {
+            width: frame.width(),
+            height: frame.height(),
+        });
+    }
     validate_display_snapshot(memory)?;
     let registers = registers_for_engine(memory, engine);
     let dispcnt = read_u32(registers, REG_DISPCNT);
@@ -298,8 +338,18 @@ pub fn render_display_engine(
         let mut rendered = match bg_registers.kind {
             BackgroundKind::Disabled => continue,
             BackgroundKind::ThreeD => {
-                warnings.push(Hardware2dWarning::ThreeDimensionalBgOmitted { bg_index });
-                continue;
+                let Some(frame) = bg0_3d.filter(|_| engine == DisplayEngine::Main && bg_index == 0)
+                else {
+                    warnings.push(Hardware2dWarning::ThreeDimensionalBgOmitted { bg_index });
+                    continue;
+                };
+                RenderedBackground {
+                    bg_index,
+                    priority: bg_registers.priority,
+                    width: frame.width(),
+                    height: frame.height(),
+                    rgba: frame.color().to_vec(),
+                }
             }
             BackgroundKind::Unsupported => {
                 warnings.push(Hardware2dWarning::UnsupportedBgOmitted { bg_index });
@@ -507,7 +557,33 @@ impl Hardware2dRenderer {
 
         self.vram
             .sync_physical_snapshot(memory.vram_physical_bytes, memory.vram_bank_controls)?;
-        let main = render_display_engine(&self.vram, memory, DisplayEngine::Main)?;
+        self.render_pair_with_main_3d(memory, layout, None)
+    }
+
+    /// Renderiza ambos os engines, usando um framebuffer opcional para BG0 3D.
+    ///
+    /// O frame 3D já deve ter sido rasterizado no tamanho nativo de 256×192.
+    /// Ele é composto com BG1–BG3 e OBJ do engine principal pelos registradores
+    /// de prioridade/windows/blend de Platinum.
+    pub fn render_pair_with_main_3d(
+        &mut self,
+        memory: &Hardware2dMemory<'_>,
+        layout: PresentationLayout,
+        main_bg0_3d: Option<&G3dFrameBuffer>,
+    ) -> Result<Hardware2dPairFrame, Hardware2dError> {
+        validate_display_snapshot(memory)?;
+        if memory.vram_physical_bytes.len() != VRAM_TOTAL_SIZE {
+            return Err(Hardware2dError::InvalidSnapshot {
+                name: "physical VRAM",
+                actual: memory.vram_physical_bytes.len(),
+                expected: VRAM_TOTAL_SIZE,
+            });
+        }
+
+        self.vram
+            .sync_physical_snapshot(memory.vram_physical_bytes, memory.vram_bank_controls)?;
+        let main =
+            render_display_engine_with_3d(&self.vram, memory, DisplayEngine::Main, main_bg0_3d)?;
         let sub = render_display_engine(&self.vram, memory, DisplayEngine::Sub)?;
         let presented = compose_presented_frame(&main.pixels, &sub.pixels, layout)?;
         Ok(Hardware2dPairFrame {
@@ -523,6 +599,15 @@ impl Hardware2dRenderer {
         memory: &Hardware2dMemory<'_>,
     ) -> Result<Hardware2dFrame, Hardware2dError> {
         render_display_engine(&self.vram, memory, DisplayEngine::Main)
+    }
+
+    /// Renderiza somente o engine principal com uma saída 3D pré-rasterizada.
+    pub fn render_main_with_3d(
+        &self,
+        memory: &Hardware2dMemory<'_>,
+        bg0_3d: Option<&G3dFrameBuffer>,
+    ) -> Result<Hardware2dFrame, Hardware2dError> {
+        render_display_engine_with_3d(&self.vram, memory, DisplayEngine::Main, bg0_3d)
     }
 
     /// Renderiza somente o engine secundário a partir do último snapshot sincronizado.
@@ -753,6 +838,89 @@ mod tests {
         assert_eq!(frame.height, 192);
         assert_eq!(frame.pixels[0], [255, 0, 0, 255]);
         assert!(frame.warnings.is_empty());
+    }
+
+    #[test]
+    fn bg0_three_dimensional_frame_is_composed_with_2d_backgrounds() {
+        use super::render_display_engine_with_3d;
+        use crate::g3d::G3dFrameBuffer;
+
+        let mut main_registers = vec![0_u8; DS_DISPLAY_REGISTER_BYTES];
+        let sub_registers = vec![0_u8; DS_DISPLAY_REGISTER_BYTES];
+        let palette_ram = vec![0_u8; DS_DISPLAY_PALETTE_BYTES];
+        let oam = vec![0_u8; DS_DISPLAY_OAM_BYTES];
+        let physical_vram = vec![0_u8; VRAM_TOTAL_SIZE];
+        let controls = [0_u8; 9];
+
+        // Graphics mode, BG0 enabled and the 3D BG0 flag.
+        main_registers[REG_DISPCNT..REG_DISPCNT + 4]
+            .copy_from_slice(&0x0001_0108_u32.to_le_bytes());
+        let memory = Hardware2dMemory {
+            main_registers: &main_registers,
+            sub_registers: &sub_registers,
+            palette_ram: &palette_ram,
+            oam: &oam,
+            vram_physical_bytes: &physical_vram,
+            vram_bank_controls: controls,
+        };
+        let mut vram = crate::vram::Vram::new();
+        vram.sync_physical_snapshot(&physical_vram, controls)
+            .unwrap();
+        let mut bg0 = G3dFrameBuffer::new(256, 192).unwrap();
+        bg0.clear([24, 64, 112, 255], u32::MAX);
+
+        let frame = render_display_engine_with_3d(
+            &vram,
+            &memory,
+            DisplayEngine::Main,
+            Some(&bg0),
+        )
+        .unwrap();
+
+        assert_eq!(frame.pixels[0], [24, 64, 112, 255]);
+        assert!(
+            !frame
+                .warnings
+                .contains(&super::Hardware2dWarning::ThreeDimensionalBgOmitted {
+                    bg_index: 0,
+                })
+        );
+    }
+
+    #[test]
+    fn bg0_three_dimensional_frame_must_use_native_ds_dimensions() {
+        use super::{Hardware2dError, render_display_engine_with_3d};
+        use crate::g3d::G3dFrameBuffer;
+
+        let main_registers = vec![0_u8; DS_DISPLAY_REGISTER_BYTES];
+        let sub_registers = vec![0_u8; DS_DISPLAY_REGISTER_BYTES];
+        let palette_ram = vec![0_u8; DS_DISPLAY_PALETTE_BYTES];
+        let oam = vec![0_u8; DS_DISPLAY_OAM_BYTES];
+        let physical_vram = vec![0_u8; VRAM_TOTAL_SIZE];
+        let memory = Hardware2dMemory {
+            main_registers: &main_registers,
+            sub_registers: &sub_registers,
+            palette_ram: &palette_ram,
+            oam: &oam,
+            vram_physical_bytes: &physical_vram,
+            vram_bank_controls: [0; 9],
+        };
+        let mut vram = crate::vram::Vram::new();
+        vram.sync_physical_snapshot(&physical_vram, [0; 9]).unwrap();
+        let bg0 = G3dFrameBuffer::new(128, 96).unwrap();
+
+        assert!(matches!(
+            render_display_engine_with_3d(
+                &vram,
+                &memory,
+                DisplayEngine::Main,
+                Some(&bg0),
+            ),
+            Err(Hardware2dError::InvalidThreeDimensionalFrame {
+                width: 128,
+                height: 96,
+            })
+        ));
     }
 
     #[test]
