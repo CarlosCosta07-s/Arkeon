@@ -1165,16 +1165,35 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_lighting_and_texture_binding_commands_are_not_silently_ignored() {
+    fn texture_and_polygon_register_commands_update_their_guest_state() {
         let mut engine = GxVertexEngine::new();
-        assert_eq!(
-            engine.apply(&command(GxOpcode::TextureImageParameters, &[0])),
-            Err(GxVertexError::UnsupportedOpcode(0x2A))
-        );
-        assert_eq!(
-            engine.apply(&command(GxOpcode::PolygonAttributes, &[0])),
-            Err(GxVertexError::UnsupportedOpcode(0x29))
-        );
+        let attributes = (17_u32 << 16) | (1 << 7);
+        let texture = (7_u32 << 26) | (1 << 18) | (1 << 16);
+        let palette = 0x345;
+
+        engine
+            .apply(&command(GxOpcode::PolygonAttributes, &[attributes]))
+            .unwrap();
+        engine
+            .apply(&command(GxOpcode::TextureImageParameters, &[texture]))
+            .unwrap();
+        engine
+            .apply(&command(GxOpcode::TexturePaletteBase, &[palette]))
+            .unwrap();
+
+        begin(&mut engine, GxPrimitiveMode::Triangles as u32);
+        engine.apply(&vertex16(0, 0, 0)).unwrap();
+        engine.apply(&vertex16(FX32_ONE as i16, 0, 0)).unwrap();
+        engine.apply(&vertex16(0, FX32_ONE as i16, 0)).unwrap();
+
+        let triangle = engine.take_triangles().remove(0);
+        assert_eq!(triangle.state.attributes, attributes);
+        assert_eq!(triangle.state.texture_image_parameters, texture);
+        assert_eq!(triangle.state.texture_palette_base, palette);
+        assert_eq!(triangle.state.alpha(), 17);
+        assert_eq!(triangle.state.culling_mode(), 2);
+        assert_eq!(triangle.state.texture_format(), 7);
+        assert!(triangle.state.textured());
     }
 
     #[test]
