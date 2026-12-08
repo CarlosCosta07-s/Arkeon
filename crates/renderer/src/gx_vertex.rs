@@ -970,8 +970,8 @@ mod tests {
     #[test]
     fn polygon_state_is_snapshotted_and_polygon_attributes_wait_for_next_begin() {
         let mut engine = GxVertexEngine::new();
-        let first_attributes = (19_u32 << 16) | (1 << 6) | (1 << 15);
-        let first_texture = (4_u32 << 26) | (1 << 16) | (1 << 17);
+        let first_attributes = (19_u32 << 16) | (1 << 6) | (1 << 11) | (1 << 15);
+        let first_texture = (4_u32 << 26) | (1 << 16) | (1 << 17) | (1 << 29);
         let first_palette = 0x123;
 
         engine
@@ -1005,14 +1005,14 @@ mod tests {
         assert_eq!(first.state.texture_width(), 8);
         assert_eq!(first.state.texture_height(), 8);
         assert!(first.state.repeat_s());
-        assert!(!first.state.repeat_t());
+        assert!(first.state.repeat_t());
         assert!(first.state.color_zero_transparent());
         assert!(first.state.draws_back_faces());
         assert!(!first.state.draws_front_faces());
         assert_eq!(first.state.polygon_id(), 0);
         assert!(first.state.update_depth_for_translucent());
         assert!(!first.state.depth_equal_test());
-        assert!(!first.state.fog_enabled());
+        assert!(first.state.fog_enabled());
 
         begin(&mut engine, 0);
         engine.apply(&vertex16(0, 0, 0)).unwrap();
