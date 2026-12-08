@@ -376,7 +376,11 @@ mod tests {
 
     #[test]
     fn unknown_opcode_is_a_zero_parameter_no_op_and_raw_value_is_preserved() {
-        let words = [command_word([0xFE, 0, 0, 0]), command_word([0x15, 0, 0, 0])];
+        let words = [
+            command_word([0xFE, 0, 0, 0]),
+            0,
+            command_word([0x15, 0, 0, 0]),
+        ];
         let commands = decode_gx_command_stream(&words).unwrap();
         assert_eq!(commands.len(), 2);
         assert_eq!(commands[0].raw_opcode, 0xFE);
