@@ -638,7 +638,7 @@ mod tests {
 
         // O canvas 16:9 é centralizado verticalmente na janela 1280×800.
         assert_eq!(
-            frame.battle_action_from_window(&viewport, 880, 408),
+            frame.battle_action_from_window(&viewport, 880, 416),
             Some(BattleUiAction::ChooseCommand(BattleCommand::Fight))
         );
         assert_eq!(frame.battle_action_from_window(&viewport, 10, 10), None);
