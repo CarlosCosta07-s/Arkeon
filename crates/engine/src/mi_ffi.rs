@@ -176,6 +176,7 @@ mod tests {
 
     #[test]
     fn mi_init_without_a_bound_session_is_reported_as_failure() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let before_failures = mi_api_failure_count();
         mi_init();
         assert_eq!(mi_api_failure_count(), before_failures + 1);
