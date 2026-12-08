@@ -20,6 +20,8 @@ fn main() {
     println!("cargo:rerun-if-changed=src/pxi_abi_probe.c");
     println!("cargo:rerun-if-changed=include/arkeon_pxi_abi_probe.h");
     println!("cargo:rerun-if-changed=src/platinum_irq_stack_abi_probe.c");
+    println!("cargo:rerun-if-changed=src/mi_init_abi_probe.c");
+    println!("cargo:rerun-if-changed=include/arkeon_mi_init_abi_probe.h");
     println!("cargo:rerun-if-changed=src/ds_address_abi_probe.c");
     println!("cargo:rerun-if-changed=include/arkeon_ds_address_abi_probe.h");
     println!("cargo:rerun-if-changed=include/arkeon_platinum_irq_stack_abi_probe.h");
@@ -35,6 +37,7 @@ fn main() {
         .file("src/nns_exp_heap_abi_probe.c")
         .file("src/pxi_abi_probe.c")
         .file("src/platinum_irq_stack_abi_probe.c")
+        .file("src/mi_init_abi_probe.c")
         .file("src/ds_address_abi_probe.c")
         .include("include")
         .std("c11")
