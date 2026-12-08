@@ -11,6 +11,7 @@ use std::fmt::{self, Display, Formatter};
 use arkeon_engine::battle_remaster::{
     BattleCommand, BattleRemasterLayout, BattleUiAction, BattleUiPage, BattleWidgetKind,
 };
+use arkeon_engine::display_layout::Viewport;
 use arkeon_engine::guest_memory::GuestMemorySession;
 use arkeon_engine::unified_view::{
     PlatinumScene, PresentationMode, SceneLayerSource, ScenePlan, resolve_scene,
@@ -108,6 +109,21 @@ impl Hardware2dUnifiedFrame {
                 .and_then(|layout| layout.hit_test(x, y)),
             ScenePlan::DualScreen | ScenePlan::DualScreenFallback { .. } => None,
         }
+    }
+
+    /// Converte coordenadas físicas da janela em uma ação de batalha.
+    ///
+    /// A viewport deve usar o mesmo canvas 640×360 entregue ao presenter.
+    /// Toques nas barras letterbox ou fora do canvas retornam None.
+    #[must_use]
+    pub fn battle_action_from_window(
+        &self,
+        viewport: &Viewport,
+        window_x: i32,
+        window_y: i32,
+    ) -> Option<BattleUiAction> {
+        let (canvas_x, canvas_y) = viewport.window_to_canvas(window_x, window_y)?;
+        self.battle_action_at(canvas_x, canvas_y)
     }
 }
 
@@ -472,6 +488,7 @@ mod tests {
     use arkeon_engine::battle_remaster::{
         BattleCommand, BattleFormat, BattleUiAction, BattleUiPage,
     };
+    use arkeon_engine::display_layout::Viewport;
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use arkeon_engine::unified_view::{PlatinumScene, PresentationMode, ScenePlan};
     use arkeon_renderer::present::{PresentationLayout, ScreenArrangement};
@@ -602,6 +619,29 @@ mod tests {
             Some(BattleUiAction::ChooseCommand(BattleCommand::Bag))
         );
         assert_eq!(frame.battle_action_at(400, 180), None);
+    }
+
+    #[test]
+    fn battle_window_touch_uses_the_presenter_viewport_and_rejects_letterbox_bars() {
+        let guest = guest_with_text_bg();
+        let mut renderer = Hardware2dHostSession::new(PresentationLayout::default());
+        let frame = renderer
+            .render_unified(
+                &guest,
+                PresentationMode::OneScreenRemaster,
+                PlatinumScene::Battle,
+                BattleFormat::Single,
+                BattleUiPage::Action,
+            )
+            .expect("compor batalha Remaster");
+        let viewport = Viewport::fit(640, 360, 1280, 800, true).unwrap();
+
+        // O canvas 16:9 é centralizado verticalmente na janela 1280×800.
+        assert_eq!(
+            frame.battle_action_from_window(&viewport, 880, 408),
+            Some(BattleUiAction::ChooseCommand(BattleCommand::Fight))
+        );
+        assert_eq!(frame.battle_action_from_window(&viewport, 10, 10), None);
     }
 
     #[test]
