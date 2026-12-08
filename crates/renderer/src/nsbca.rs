@@ -254,8 +254,10 @@ impl EidosNsbcaAnimation {
 pub enum EidosNsbcaPlaybackMode {
     /// Recomeça no início ao ultrapassar qualquer extremidade.
     Loop,
-    /// Para no último frame avançando ou no primeiro frame retrocedendo.
+    /// Sem loop, com limites iguais a Easy3DAnim_Update.
     Once,
+    /// Sem loop, com limites iguais a Simple3D_UpdateAnim.
+    Simple3DOnce,
 }
 
 /// Relógio de reprodução NSBCA compatível com deltas fx32 do Easy3D/Simple3D.
@@ -313,7 +315,9 @@ impl EidosNsbcaPlayback {
         self.reached_end = false;
         self.frame_fx32 = match self.mode {
             EidosNsbcaPlaybackMode::Loop => frame.rem_euclid(duration) as i32,
-            EidosNsbcaPlaybackMode::Once => frame.clamp(0, duration) as i32,
+            EidosNsbcaPlaybackMode::Once | EidosNsbcaPlaybackMode::Simple3DOnce => {
+                frame.clamp(0, duration) as i32
+            }
         };
     }
 
@@ -339,6 +343,17 @@ impl EidosNsbcaPlayback {
                 self.frame_fx32 = next.rem_euclid(duration) as i32;
             }
             EidosNsbcaPlaybackMode::Once => {
+                if frame_delta_fx32 > 0 && next >= duration {
+                    self.frame_fx32 = duration as i32;
+                    self.reached_end = true;
+                } else if frame_delta_fx32 < 0 && next < 0 {
+                    self.frame_fx32 = 0;
+                    self.reached_end = true;
+                } else {
+                    self.frame_fx32 = next as i32;
+                }
+            }
+            EidosNsbcaPlaybackMode::Simple3DOnce => {
                 if frame_delta_fx32 > 0 && next >= duration {
                     self.frame_fx32 = duration as i32;
                     self.reached_end = true;
@@ -1270,6 +1285,34 @@ mod tests {
         assert_eq!(once.frame_fx32(), 10 * 4096);
         assert!(once.has_reached_end());
         assert_eq!(once.sampling_frame_fx32(), 9 * 4096);
+    }
+
+    #[test]
+    fn easy3d_and_simple3d_once_modes_keep_their_distinct_zero_boundary() {
+        let archive = EidosNsbcaArchive {
+            animations: vec![super::EidosNsbcaAnimation {
+                name: "Walk".to_owned(),
+                frame_count: 10,
+                tracks: Vec::new(),
+            }],
+        };
+        let animation = archive.animation(0).unwrap();
+
+        let mut easy3d = super::EidosNsbcaPlayback::new(
+            animation,
+            super::EidosNsbcaPlaybackMode::Once,
+        );
+        easy3d.set_frame_fx32(4096);
+        assert!(!easy3d.advance(-4096));
+        assert_eq!(easy3d.frame_fx32(), 0);
+
+        let mut simple3d = super::EidosNsbcaPlayback::new(
+            animation,
+            super::EidosNsbcaPlaybackMode::Simple3DOnce,
+        );
+        simple3d.set_frame_fx32(4096);
+        assert!(simple3d.advance(-4096));
+        assert_eq!(simple3d.frame_fx32(), 0);
     }
 
     #[test]
