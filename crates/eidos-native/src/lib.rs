@@ -29,6 +29,48 @@ pub struct EidosModelShape {
     pub texture_name: Option<String>,
 }
 
+/// Node/bone de um modelo NSBMD, com as transformações decodificadas pelo Eidos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EidosModelNode {
+    /// Índice no dicionário Nitro.
+    pub index: u32,
+    /// Nome do node (até 16 bytes ASCII).
+    pub name: String,
+    /// Byte bruto de flags do registro NSBMD.
+    pub flags: u8,
+    /// O registro armazena uma translação explícita.
+    pub has_translation: bool,
+    /// O registro armazena uma rotação explícita.
+    pub has_rotation: bool,
+    /// O registro armazena uma escala explícita.
+    pub has_scale: bool,
+    /// A rotação usa a matriz completa em vez da forma compactada.
+    pub rotation_full: bool,
+    /// Node pai; None identifica a raiz.
+    pub parent: Option<u32>,
+    /// Campo pivot bruto do registro.
+    pub pivot: u16,
+    /// Translação em fx32 20.12.
+    pub translation: [i32; 3],
+    /// Escala em fx32 20.12.
+    pub scale: [i32; 3],
+    /// Matriz local de rotação.
+    pub rotation: EidosMatrix4,
+    /// Matriz local composta (scale * rotation * translation).
+    pub local: EidosMatrix4,
+    /// Matriz mundial composta com os ancestrais.
+    pub world: EidosMatrix4,
+}
+
+/// Uma ocorrência de desenho de shape sob um node, na ordem do render-command stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EidosModelDraw {
+    /// Índice da shape no dicionário do modelo.
+    pub shape: u32,
+    /// Node que aplica a transformação nesta ocorrência.
+    pub node: u32,
+}
+
 /// Uma textura RGBA8 emprestada para uma shape de modelo NSBMD.
 ///
 /// O nome deve corresponder ao identificador de textura da shape (até 16 bytes).
@@ -118,6 +160,103 @@ impl EidosNsbmdModel {
             node,
             texture_name: (!texture_name.is_empty()).then_some(texture_name),
         })
+    }
+
+    /// Número de ocorrências shape/node no render-command stream.
+    #[must_use]
+    pub fn draw_count(&self) -> u32 {
+        ffi::model_draw_count(self.handle)
+    }
+
+    /// Retorna uma ocorrência de desenho; shapes instanciadas podem aparecer várias vezes.
+    #[must_use]
+    pub fn draw(&self, index: u32) -> Option<EidosModelDraw> {
+        let mut shape = u32::MAX;
+        let mut node = u32::MAX;
+        if !ffi::model_draw_info(self.handle, index, &mut shape, &mut node) {
+            return None;
+        }
+        Some(EidosModelDraw { shape, node })
+    }
+
+    /// Retorna um node com os dados originais e suas matrizes local/world atuais.
+    #[must_use]
+    pub fn node(&self, index: u32) -> Option<EidosModelNode> {
+        let mut raw_name = [0 as c_char; 17];
+        let mut flags = 0;
+        let mut has_translation = 0;
+        let mut has_rotation = 0;
+        let mut has_scale = 0;
+        let mut rotation_full = 0;
+        let mut parent = -1;
+        let mut pivot = 0;
+        let mut translation = [0_i32; 3];
+        let mut scale = [0_i32; 3];
+        let mut rotation = [0_i32; 16];
+        let mut local = [0_i32; 16];
+        let mut world = [0_i32; 16];
+        if !ffi::model_node_info(
+            self.handle,
+            index,
+            &mut raw_name,
+            &mut flags,
+            &mut has_translation,
+            &mut has_rotation,
+            &mut has_scale,
+            &mut rotation_full,
+            &mut parent,
+            &mut pivot,
+            &mut translation,
+            &mut scale,
+            &mut rotation,
+            &mut local,
+            &mut world,
+        ) {
+            return None;
+        }
+
+        let name_bytes: Vec<u8> = raw_name
+            .iter()
+            .map(|byte| *byte as u8)
+            .take_while(|byte| *byte != 0)
+            .collect();
+        let name = String::from_utf8(name_bytes).ok()?;
+        if !name.is_ascii() {
+            return None;
+        }
+
+        Some(EidosModelNode {
+            index,
+            name,
+            flags,
+            has_translation: has_translation != 0,
+            has_rotation: has_rotation != 0,
+            has_scale: has_scale != 0,
+            rotation_full: rotation_full != 0,
+            parent: u32::try_from(parent).ok(),
+            pivot,
+            translation,
+            scale,
+            rotation: EidosMatrix4 { elements: rotation },
+            local: EidosMatrix4 { elements: local },
+            world: EidosMatrix4 { elements: world },
+        })
+    }
+
+    /// Substitui a pose local de um node e recalcula as matrizes mundiais dos descendentes.
+    ///
+    /// O grafo de pais/filhos lido do render-command stream é preservado. A matriz
+    /// deve usar o mesmo layout row-major fx32 20.12 do parser nativo.
+    pub fn set_node_local(
+        &mut self,
+        index: u32,
+        local: &EidosMatrix4,
+    ) -> Result<(), EidosNativeError> {
+        if ffi::model_set_node_local(self.handle, index, &local.elements) {
+            Ok(())
+        } else {
+            Err(EidosNativeError::ModelNodeIndexOutOfRange(index))
+        }
     }
 
     /// Renderiza o modelo usando matrizes view/projection fx32 20.12, sem bindings.
@@ -398,6 +537,8 @@ pub enum EidosNativeError {
     InvalidModelData,
     /// A renderização do modelo falhou ao criar o framebuffer.
     ModelRenderFailed,
+    /// O índice solicitado não existe na hierarquia de nodes NSBMD.
+    ModelNodeIndexOutOfRange(u32),
 }
 
 impl Display for EidosNativeError {
@@ -447,6 +588,9 @@ impl Display for EidosNativeError {
             }
             Self::ModelRenderFailed => {
                 formatter.write_str("o renderer nativo não conseguiu rasterizar o modelo")
+            },
+            Self::ModelNodeIndexOutOfRange(index) => {
+                write!(formatter, "índice de node NSBMD fora do intervalo: {index}")
             }
         }
     }
@@ -537,6 +681,35 @@ mod ffi {
             vertices: *mut u32,
             polygons: *mut u32,
             node: *mut u32,
+        ) -> i32;
+        fn arkeon_eidos_model_draw_count(handle: *const c_void) -> u32;
+        fn arkeon_eidos_model_draw_info(
+            handle: *const c_void,
+            index: u32,
+            shape: *mut u32,
+            node: *mut u32,
+        ) -> i32;
+        fn arkeon_eidos_model_node_info(
+            handle: *const c_void,
+            index: u32,
+            name: *mut c_char,
+            flags: *mut u8,
+            has_translation: *mut u8,
+            has_rotation: *mut u8,
+            has_scale: *mut u8,
+            rotation_full: *mut u8,
+            parent: *mut i32,
+            pivot: *mut u16,
+            translation: *mut i32,
+            scale: *mut i32,
+            rotation: *mut i32,
+            local: *mut i32,
+            world: *mut i32,
+        ) -> i32;
+        fn arkeon_eidos_model_set_node_local(
+            handle: *mut c_void,
+            index: u32,
+            local_matrix: *const i32,
         ) -> i32;
         fn arkeon_eidos_model_render_with_textures(
             handle: *const c_void,
@@ -749,6 +922,73 @@ mod ffi {
                 node,
             ) == 0
         }
+    }
+
+    pub(super) fn model_draw_count(handle: NonNull<c_void>) -> u32 {
+        // SAFETY: handle representa um modelo vivo.
+        unsafe { arkeon_eidos_model_draw_count(handle.as_ptr()) }
+    }
+
+    pub(super) fn model_draw_info(
+        handle: NonNull<c_void>,
+        index: u32,
+        shape: &mut u32,
+        node: &mut u32,
+    ) -> bool {
+        // SAFETY: os ponteiros shape/node são graváveis e não são retidos pelo C.
+        unsafe {
+            arkeon_eidos_model_draw_info(handle.as_ptr(), index, shape, node) == 0
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn model_node_info(
+        handle: NonNull<c_void>,
+        index: u32,
+        name: &mut [c_char; 17],
+        flags: &mut u8,
+        has_translation: &mut u8,
+        has_rotation: &mut u8,
+        has_scale: &mut u8,
+        rotation_full: &mut u8,
+        parent: &mut i32,
+        pivot: &mut u16,
+        translation: &mut [i32; 3],
+        scale: &mut [i32; 3],
+        rotation: &mut [i32; 16],
+        local: &mut [i32; 16],
+        world: &mut [i32; 16],
+    ) -> bool {
+        // SAFETY: todos os arrays e escalares de saída são buffers graváveis;
+        // o C só copia os valores e não retém nenhum ponteiro.
+        unsafe {
+            arkeon_eidos_model_node_info(
+                handle.as_ptr(),
+                index,
+                name.as_mut_ptr(),
+                flags,
+                has_translation,
+                has_rotation,
+                has_scale,
+                rotation_full,
+                parent,
+                pivot,
+                translation.as_mut_ptr(),
+                scale.as_mut_ptr(),
+                rotation.as_mut_ptr(),
+                local.as_mut_ptr(),
+                world.as_mut_ptr(),
+            ) == 0
+        }
+    }
+
+    pub(super) fn model_set_node_local(
+        handle: NonNull<c_void>,
+        index: u32,
+        local: &[i32; 16],
+    ) -> bool {
+        // SAFETY: a matriz tem exatamente 16 fx32 e não é retida após a chamada.
+        unsafe { arkeon_eidos_model_set_node_local(handle.as_ptr(), index, local.as_ptr()) == 0 }
     }
 
     pub(super) fn model_render_with_textures(
