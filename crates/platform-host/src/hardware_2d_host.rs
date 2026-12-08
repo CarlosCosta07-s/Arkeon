@@ -33,6 +33,9 @@ use arkeon_renderer::unified_present::{
     LayerBlit, LayerComposeError, LayerRect, LayerSourceFrame, compose_layered_frame,
 };
 
+use crate::eidos_model_host::{
+    EidosNsbmdPlayer, EidosNsbmdPlayerError, EidosNsbmdPlayerUpdate,
+};
 use crate::{HostRenderError, HostRenderHandle};
 
 /// Erros ao obter snapshots, renderizar ou apresentar um frame 2D.
@@ -50,6 +53,8 @@ pub enum Hardware2dHostError {
     InvalidSettings(SettingsValidationError),
     /// O decoder/renderizador Eidos recusou a cena NSBMD/NSBTX.
     EidosModel(EidosNsbmdSceneError),
+    /// O relógio ou a pose do player NSBMD/NSBCA falhou.
+    EidosPlayer(EidosNsbmdPlayerError),
 }
 
 impl Display for Hardware2dHostError {
@@ -63,6 +68,7 @@ impl Display for Hardware2dHostError {
             }
             Self::InvalidSettings(error) => write!(formatter, "preferências inválidas: {error}"),
             Self::EidosModel(error) => write!(formatter, "modelo Eidos para BG0 3D: {error}"),
+            Self::EidosPlayer(error) => write!(formatter, "player NSBMD/NSBCA: {error}"),
         }
     }
 }
@@ -76,6 +82,7 @@ impl Error for Hardware2dHostError {
             Self::OverlayAllocationFailed => None,
             Self::InvalidSettings(error) => Some(error),
             Self::EidosModel(error) => Some(error),
+            Self::EidosPlayer(error) => Some(error),
         }
     }
 }
@@ -155,6 +162,15 @@ pub struct Hardware2dUnifiedFrame {
     pub sub: Hardware2dFrame,
     /// Canvas final entregue ao presenter.
     pub presented: PresentedFrame,
+}
+
+/// Resultado de atualizar um player NSBMD/NSBCA e compor o canvas Platinum.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hardware2dEidosPlayerFrame {
+    /// Frame composto pelo pipeline 2D Platinum.
+    pub frame: Hardware2dUnifiedFrame,
+    /// Informações da atualização da animação.
+    pub animation: EidosNsbmdPlayerUpdate,
 }
 
 impl Hardware2dUnifiedFrame {
@@ -464,6 +480,39 @@ impl Hardware2dHostSession {
             request.battle_page,
             Some(&main_bg0_3d),
         )
+    }
+
+    /// Atualiza um player NSBMD/NSBCA e compõe sua imagem como BG0 de Platinum.
+    ///
+    /// Esta função integra relógio, aplicação de pose, rasterização Eidos e o
+    /// compositor 2D do jogo num único caminho. O BG0 resultante continua sendo
+    /// uma imagem já rasterizada; não combina seu Z com a FIFO GX de Platinum.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro se a animação, o modelo, a rasterização ou o compositor falhar.
+    pub fn update_and_render_configured_with_eidos_nsbmd_player(
+        &mut self,
+        guest: &GuestMemorySession,
+        settings: &ApplicationSettings,
+        request: UnifiedSceneRequest<'_>,
+        player: &mut EidosNsbmdPlayer,
+        frame_delta_fx32: i32,
+        view: &EidosMatrix4,
+        projection: &EidosMatrix4,
+    ) -> Result<Hardware2dEidosPlayerFrame, Hardware2dHostError> {
+        let animation = player
+            .update_and_apply(frame_delta_fx32)
+            .map_err(Hardware2dHostError::EidosPlayer)?;
+        let frame = self.render_configured_with_eidos_nsbmd_scene(
+            guest,
+            settings,
+            request,
+            player.scene(),
+            view,
+            projection,
+        )?;
+        Ok(Hardware2dEidosPlayerFrame { frame, animation })
     }
 
     /// Renderiza pelas preferências persistidas e injeta BG0 3D rasterizado.
