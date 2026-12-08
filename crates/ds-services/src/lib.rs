@@ -47,6 +47,7 @@ pub mod touch_panel;
 pub mod vblank;
 pub mod vram_control;
 pub mod vram_memory;
+pub mod vram_exclusive;
 
 pub use dma::{
     DMA_REGISTER_BASE, DMA_REGISTER_BYTES, DMA_STOP_CLEAR_MASK_HIGH, DMA0_CONTROL_HIGH_ADDRESS,
@@ -61,6 +62,7 @@ pub use display_memory::{
 
 pub use rng::{Lcrng, PlatinumRng, RngError, SplRandom};
 pub use vblank::{VBlankService, VBlankSnapshot};
+pub use vram_exclusive::{DsVramExclusiveLocks, OS_VRAM_BANK_ID_ALL, OS_VRAM_BANK_KINDS};
 
 pub use exp_heap::{
     DEFAULT_EXP_HEAP_ALIGNMENT, DEFAULT_EXP_HEAP_GROUP_ID, ExpHeapAllocation, ExpHeapError,
