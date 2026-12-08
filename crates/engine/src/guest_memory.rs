@@ -3013,11 +3013,7 @@ mod tests {
             )
             .expect("ARM7 lê conteúdo escrito antes da mudança de atribuição");
         session
-            .read(
-                GuestMemoryDomain::Arm7,
-                high_probe,
-                &mut arm7_full[2..3],
-            )
+            .read(GuestMemoryDomain::Arm7, high_probe, &mut arm7_full[2..3])
             .expect("ARM7 lê conteúdo escrito pelo antigo mapa ARM9");
         assert_eq!(arm7_full, [0, 0xA0, 0x91]);
 
