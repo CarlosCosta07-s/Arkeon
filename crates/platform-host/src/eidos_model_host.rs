@@ -11,8 +11,7 @@ use arkeon_cartridge::{NarcArchive, NarcError};
 use arkeon_engine::data_vfs::{DataVfs, DataVfsError};
 use arkeon_renderer::eidos_native::{EidosNsbmdNsbtxScene, EidosNsbmdSceneError};
 use arkeon_renderer::nsbca::{
-    EidosNsbcaArchive, EidosNsbcaError, EidosNsbcaPlayback,
-    EidosNsbcaPlaybackMode,
+    EidosNsbcaArchive, EidosNsbcaError, EidosNsbcaPlayback, EidosNsbcaPlaybackMode,
 };
 
 /// Erros ao resolver e abrir recursos NSBMD/NSBTX através do DataVfs.
