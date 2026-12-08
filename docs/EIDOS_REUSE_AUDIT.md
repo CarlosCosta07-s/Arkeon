@@ -79,3 +79,12 @@ Arkeon já possui leitores de formatos, serviços de arquivo, estruturas de rend
 - `Project-Holon/eidos/docs/graphics-backends.md`
 - `Project-Holon/eidos/docs/files.md`
 - `Project-Holon/eidos/docs/building.md`
+
+
+## Status de importação após o primeiro incremento
+
+Em 2026-12-08, o commit `781aeb90f66d92c1b63a99c81384f760dc98eef05f2f2e83e85be9bfd9ce4261` adicionou ao Arkeon os arquivos-fonte genéricos de `engine/g2d`, `engine/g3d`, `engine/audio`, `engine/frame`, a licença e os grupos SDL3/OpenGL/SDL3 GPU/shaders selecionados. O crate `arkeon-eidos-native` compila os motores C99 e está ligado ao `arkeon-renderer`.
+
+O primeiro adaptador compara a identidade matricial 4x4 e os tamanhos dos sete formatos de textura com as rotinas Rust existentes. O passo seguinte também expõe uma chamada para o rasterizador GX software, permitindo que o renderer Rust execute a implementação nativa em testes de framebuffer.
+
+A camada SDL3 ainda não substitui a janela Winit/WGPU: o host upstream depende de UI, embedding e fluxos de configuração específicos de Eidos. Os backends e shaders foram importados com licença preservada, mas ainda precisam de um adaptador Arkeon e validação nos alvos Windows, Linux e Android. A CI deve decidir o estado real do build C99; não marque o port como concluído apenas pela presença dos fontes.
