@@ -215,9 +215,92 @@ pub fn initialize_platinum_mi_after_exception(
     })
 }
 
+/// Falhas ao inicializar o prefixo do subsistema Nitro VAlarm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatinumVAlarmError {
+    /// OS_InitVAlarm não conseguiu acessar a sessão guest.
+    ApiFailure,
+    /// O subsistema não ficou disponível depois da chamada C.
+    NotAvailable,
+    /// O bit IRQ V_COUNT permaneceu habilitado depois da primeira inicialização.
+    VCountInterruptStillEnabled(u32),
+}
+
+impl Display for PlatinumVAlarmError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ApiFailure => {
+                formatter.write_str("OS_InitVAlarm falhou sem uma sessão guest vinculada")
+            }
+            Self::NotAvailable => {
+                formatter.write_str("OS_IsVAlarmAvailable continuou retornando FALSE")
+            }
+            Self::VCountInterruptStillEnabled(mask) => write!(
+                formatter,
+                "OS_InitVAlarm deixou IRQ V_COUNT habilitada na máscara {mask:#010x}"
+            ),
+        }
+    }
+}
+
+impl Error for PlatinumVAlarmError {}
+
+/// Readback do prefixo de OS_InitVAlarm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumVAlarmReport {
+    /// Indica se VAlarm já estava disponível antes desta chamada.
+    pub was_available: bool,
+    /// Máscara IE depois da inicialização; o bit V_COUNT deve estar limpo.
+    pub irq_mask_after: u32,
+    /// Contador VFrame inicializado pelo NitroSDK.
+    pub frame_count: i32,
+    /// Último VCount inicializado pelo NitroSDK.
+    pub previous_v_count: i32,
+}
+
+/// Executa OS_InitVAlarm pela ABI C, antes de OSi_InitVramExclusive.
+///
+/// Esta etapa inicializa a disponibilidade, o contador de frames e o último
+/// VCount, além de desabilitar IRQ V_COUNT na primeira chamada. Ela não agenda
+/// callbacks por scanline; isso exige a futura integração de VCount real.
+pub fn initialize_platinum_v_alarm(
+    session: &mut GuestMemorySession,
+) -> Result<PlatinumVAlarmReport, PlatinumVAlarmError> {
+    let was_available = session.v_alarm_is_available();
+    let failures_before = crate::v_alarm_ffi::v_alarm_api_failure_count();
+    session.with_v_alarm_c_api(|| {
+        crate::v_alarm_ffi::os_init_v_alarm();
+    });
+    if crate::v_alarm_ffi::v_alarm_api_failure_count() != failures_before {
+        return Err(PlatinumVAlarmError::ApiFailure);
+    }
+
+    let is_available = session.with_v_alarm_c_api(crate::v_alarm_ffi::os_is_v_alarm_available);
+    if is_available != 1 {
+        return Err(PlatinumVAlarmError::NotAvailable);
+    }
+
+    let irq_mask_after = crate::os_irq_ffi::OS_GetIrqMask();
+    if irq_mask_after & crate::os_irq_ffi::OS_IE_V_COUNT != 0 {
+        return Err(PlatinumVAlarmError::VCountInterruptStillEnabled(
+            irq_mask_after,
+        ));
+    }
+
+    let state = session.v_alarm_state();
+    Ok(PlatinumVAlarmReport {
+        was_available,
+        irq_mask_after,
+        frame_count: state.frame_count(),
+        previous_v_count: state.previous_v_count(),
+    })
+}
+
 /// Falhas ao preparar o controle de exclusividade dos bancos VRAM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatinumVramExclusiveError {
+    /// O OS_InitVAlarm ainda não foi executado para esta sessão.
+    VAlarmNotInitialized,
     /// A ABI C OSi_InitVramExclusive não conseguiu acessar a sessão.
     ApiFailure,
     /// A rotina de inicialização não liberou todos os nove bancos.
@@ -227,6 +310,9 @@ pub enum PlatinumVramExclusiveError {
 impl Display for PlatinumVramExclusiveError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::VAlarmNotInitialized => {
+                formatter.write_str("OSi_InitVramExclusive foi chamado antes de OS_InitVAlarm")
+            }
             Self::ApiFailure => {
                 formatter.write_str("OSi_InitVramExclusive falhou sem uma sessão guest vinculada")
             }
@@ -257,6 +343,10 @@ pub struct PlatinumVramExclusiveReport {
 pub fn initialize_platinum_vram_exclusive(
     session: &mut GuestMemorySession,
 ) -> Result<PlatinumVramExclusiveReport, PlatinumVramExclusiveError> {
+    if !session.v_alarm_is_available() {
+        return Err(PlatinumVramExclusiveError::VAlarmNotInitialized);
+    }
+
     let failures_before = crate::vram_exclusive_ffi::vram_exclusive_api_failure_count();
     session.with_vram_exclusive_c_api(|| crate::vram_exclusive_ffi::osi_init_vram_exclusive());
 
@@ -396,8 +486,38 @@ mod tests {
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
     #[test]
-    fn vram_exclusive_stage_resets_all_nine_bank_owners() {
+    fn v_alarm_stage_initializes_state_and_disables_vcount_irq() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let previous_mask = crate::os_irq_ffi::OS_GetIrqMask();
+        crate::os_irq_ffi::OS_SetIrqMask(previous_mask | crate::os_irq_ffi::OS_IE_V_COUNT);
+
         let mut session = GuestMemorySession::new(64, 32);
+        let report = super::initialize_platinum_v_alarm(&mut session)
+            .expect("executar OS_InitVAlarm");
+        assert!(!report.was_available);
+        assert_eq!(report.irq_mask_after & crate::os_irq_ffi::OS_IE_V_COUNT, 0);
+        assert_eq!(report.frame_count, 0);
+        assert_eq!(report.previous_v_count, 0);
+        assert!(session.v_alarm_is_available());
+
+        crate::os_irq_ffi::OS_SetIrqMask(previous_mask);
+    }
+
+    #[test]
+    fn vram_exclusive_requires_v_alarm_to_preserve_nitro_order() {
+        let mut session = GuestMemorySession::new(64, 32);
+        assert_eq!(
+            super::initialize_platinum_vram_exclusive(&mut session),
+            Err(super::PlatinumVramExclusiveError::VAlarmNotInitialized)
+        );
+    }
+
+    #[test]
+    fn vram_exclusive_stage_resets_all_nine_bank_owners() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(64, 32);
+        super::initialize_platinum_v_alarm(&mut session)
+            .expect("inicializar VAlarm antes dos locks VRAM");
         assert!(
             session.with_vram_exclusive_c_api(|| {
                 crate::vram_exclusive_ffi::osi_try_lock_vram(0x01FF, 0x42)
