@@ -137,14 +137,7 @@ mod ffi {
         vsync: bool,
     ) -> *mut c_void {
         // SAFETY: title is a live NUL-terminated CString for the duration of the call.
-        unsafe {
-            arkeon_sdl3_gl_host_create(
-                title,
-                canvas_width,
-                canvas_height,
-                i32::from(vsync),
-            )
-        }
+        unsafe { arkeon_sdl3_gl_host_create(title, canvas_width, canvas_height, i32::from(vsync)) }
     }
 
     pub(super) fn destroy(host: NonNull<c_void>) {
