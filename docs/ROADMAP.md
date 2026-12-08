@@ -558,3 +558,5 @@ A Shared WRAM agora muda de proprietário de verdade quando WRAMCNT é escrito; 
 - [ ] Ligar o idle halt pump a eventos reais de frame/VBlank/IRQ antes de iniciar threads de jogo.
 
 O prefixo `OS_InitThread` está implementado como estado host por sessão. A ABI completa de threads de usuário e o worker GDS permanecem bloqueados pelo layout C e por `OS_Sleep` temporizado; ver seção 18.26 de `NATIVE_BOOTSTRAP_AUDIT.md`.
+
+A validação do commit de código `7f746ecc70ac` passou nos quatro jobs: Linux (formatação, testes, SaveTable, ABI C/Rust, Clippy e ícone), Windows (os mesmos checks), compilação SDL3/OpenGL e compilação cruzada do runtime/ABI Android ARM64. Execução: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48145208671. Isso valida o prefixo e os testes automatizados, não o boot de Platinum.
