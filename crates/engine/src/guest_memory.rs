@@ -1302,6 +1302,7 @@ pub struct GuestMemorySession {
     dma_registers: [DsDmaRegisterFile; 2],
     vram_memory: DsVramMemory,
     vram_exclusive_locks: DsVramExclusiveLocks,
+    v_alarm_state: VAlarmInitState,
     display_memory: DsDisplayMemory,
     geometry_fifo: DsGeometryFifo,
     os_init_lock_pair_attempted: bool,
@@ -1340,6 +1341,7 @@ impl GuestMemorySession {
             dma_registers: [DsDmaRegisterFile::new(), DsDmaRegisterFile::new()],
             vram_memory: DsVramMemory::new(),
             vram_exclusive_locks: DsVramExclusiveLocks::new(),
+            v_alarm_state: VAlarmInitState::new(),
             display_memory: DsDisplayMemory::new(),
             geometry_fifo: DsGeometryFifo::new(),
             os_init_lock_pair_attempted: false,
@@ -1628,6 +1630,28 @@ impl GuestMemorySession {
     /// Desabilita os bancos atualmente em LCDC e retorna a máscara removida.
     pub fn disable_vram_lcdc_bank_mask(&mut self) -> u16 {
         self.vram_memory.disable_lcdc_bank_mask()
+    }
+
+    /// Executa a transição inicial do subsistema VAlarm e retorna se foi a primeira chamada.
+    pub(crate) fn initialize_v_alarm_once(&mut self) -> bool {
+        self.v_alarm_state.initialize_once()
+    }
+
+    /// Consulta a disponibilidade do subsistema VAlarm desta sessão.
+    #[must_use]
+    pub fn v_alarm_is_available(&self) -> bool {
+        self.v_alarm_state.is_available()
+    }
+
+    /// Snapshot do estado inicial VAlarm, incluindo frame e VCount observados.
+    #[must_use]
+    pub fn v_alarm_state(&self) -> VAlarmInitState {
+        self.v_alarm_state
+    }
+
+    /// Publica o contador de frame e a última linha VCount observada pelo host.
+    pub(crate) fn publish_v_alarm_v_count(&mut self, frame_count: i32, v_count: i32) {
+        self.v_alarm_state.publish_v_count(frame_count, v_count);
     }
 
     /// Inicializa os locks exclusivos dos nove bancos VRAM.
