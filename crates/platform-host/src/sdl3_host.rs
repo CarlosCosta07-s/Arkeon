@@ -75,20 +75,10 @@ mod ffi {
         fn arkeon_sdl3_host_destroy(host: *mut c_void);
         fn arkeon_sdl3_host_last_error() -> *const c_char;
         fn arkeon_sdl3_host_audio_available(host: *const c_void) -> i32;
-        fn arkeon_sdl3_host_submit_audio(
-            host: *mut c_void,
-            stereo: *const i16,
-            frames: u32,
-        ) -> i32;
-        fn arkeon_sdl3_host_poll(
-            host: *mut c_void,
-            input: *mut Sdl3InputSnapshot,
-        ) -> i32;
-        fn arkeon_sdl3_host_present(
-            host: *mut c_void,
-            rgba: *const u8,
-            bytes: usize,
-        ) -> i32;
+        fn arkeon_sdl3_host_submit_audio(host: *mut c_void, stereo: *const i16, frames: u32)
+        -> i32;
+        fn arkeon_sdl3_host_poll(host: *mut c_void, input: *mut Sdl3InputSnapshot) -> i32;
+        fn arkeon_sdl3_host_present(host: *mut c_void, rgba: *const u8, bytes: usize) -> i32;
         fn arkeon_sdl3_host_set_vsync(host: *mut c_void, enabled: i32) -> i32;
         fn arkeon_sdl3_host_wait_frame(host: *mut c_void);
     }
@@ -100,14 +90,7 @@ mod ffi {
         vsync: bool,
     ) -> *mut c_void {
         // SAFETY: title is a live NUL-terminated CString for the duration of the call.
-        unsafe {
-            arkeon_sdl3_host_create(
-                title,
-                canvas_width,
-                canvas_height,
-                i32::from(vsync),
-            )
-        }
+        unsafe { arkeon_sdl3_host_create(title, canvas_width, canvas_height, i32::from(vsync)) }
     }
 
     pub(super) fn destroy(host: NonNull<c_void>) {
@@ -138,19 +121,10 @@ mod ffi {
             Err(_) => return -2,
         };
         // SAFETY: sample pairs are contiguous and remain live while SDL copies them.
-        unsafe {
-            arkeon_sdl3_host_submit_audio(
-                host.as_ptr(),
-                samples.as_ptr().cast(),
-                frames,
-            )
-        }
+        unsafe { arkeon_sdl3_host_submit_audio(host.as_ptr(), samples.as_ptr().cast(), frames) }
     }
 
-    pub(super) fn poll(
-        host: NonNull<c_void>,
-        snapshot: &mut Sdl3InputSnapshot,
-    ) -> i32 {
+    pub(super) fn poll(host: NonNull<c_void>, snapshot: &mut Sdl3InputSnapshot) -> i32 {
         // SAFETY: host is live and snapshot is a writable C-layout structure.
         unsafe { arkeon_sdl3_host_poll(host.as_ptr(), snapshot) }
     }
@@ -212,8 +186,8 @@ impl Sdl3Host {
         let title = CString::new(title)
             .map_err(|_| Sdl3HostError::Operation("título contém NUL".into()))?;
         let pointer = ffi::create(title.as_ptr(), canvas_width, canvas_height, vsync);
-        let handle =
-            NonNull::new(pointer).ok_or_else(|| Sdl3HostError::Initialization(ffi::last_error()))?;
+        let handle = NonNull::new(pointer)
+            .ok_or_else(|| Sdl3HostError::Initialization(ffi::last_error()))?;
         Ok(Self {
             handle,
             canvas_width,
