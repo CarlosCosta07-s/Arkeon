@@ -177,7 +177,7 @@ pub fn initialize_platinum_mi_after_exception(
         .map_err(PlatinumMiInitError::GuestMemory)?;
 
     let failure_count = crate::mi_ffi::mi_api_failure_count();
-    session.with_mi_c_api(crate::mi_ffi::mi_init);
+    session.with_mi_c_api(|| crate::mi_ffi::mi_init());
     if crate::mi_ffi::mi_api_failure_count() != failure_count {
         return Err(PlatinumMiInitError::ApiFailure);
     }
