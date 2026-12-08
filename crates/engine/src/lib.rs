@@ -66,9 +66,9 @@ pub mod timer3_ffi;
 #[allow(unsafe_code)]
 pub mod tv_records;
 pub mod unified_view;
-pub mod virtual_keyboard;
 #[allow(unsafe_code)]
 pub mod v_alarm_ffi;
+pub mod virtual_keyboard;
 #[allow(unsafe_code)]
 pub mod vram_exclusive_ffi;
 #[cfg(target_os = "windows")]
