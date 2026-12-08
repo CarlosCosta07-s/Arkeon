@@ -91,6 +91,7 @@ dependencies = [
  "arkeon-cartridge",
  "arkeon-ds-services",
  "arkeon-pokeplatinum",
+ "arkeon-renderer",
  "ed25519-compact",
  "windows-sys 0.61.2",
  "zip",
