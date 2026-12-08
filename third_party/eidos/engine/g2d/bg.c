@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "g2d.h"
+#include "arkeon_eidos_arc_compat.h"
 
 #define FOURCC(a, b, c, d) \
     ((u32)(a) | ((u32)(b) << 8) | ((u32)(c) << 16) | ((u32)(d) << 24))
@@ -104,7 +105,7 @@ void g2d_nscr_free(G2dNscr *nscr)
 
 u8 *g2d_arc_member(BwArcFile *arc, u32 index, u32 *out_size)
 {
-    long raw_size = bw_arc_member_size(arc, index);
+    long raw_size = arkeon_eidos_arc_member_size(arc, index);
     u8 *raw;
     u8 *dec;
     u32 dec_size = 0;
@@ -117,7 +118,7 @@ u8 *g2d_arc_member(BwArcFile *arc, u32 index, u32 *out_size)
     if (raw == NULL) {
         return NULL;
     }
-    if (bw_arc_read_member(arc, index, raw, (u32)raw_size) != raw_size) {
+    if (arkeon_eidos_arc_read_member(arc, index, raw, (u32)raw_size) != raw_size) {
         free(raw);
         return NULL;
     }

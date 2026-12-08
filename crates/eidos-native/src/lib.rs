@@ -576,8 +576,9 @@ pub fn rasterize_solid_triangle(
 #[cfg(test)]
 mod tests {
     use super::{
-        EidosAudioSession, EidosClipVertex, EidosNativeError, matrix_identity, note_frequency_hz,
-        rasterize_solid_triangle, texture_byte_size, ticks_to_millis,
+        EidosAudioSession, EidosClipVertex, EidosNativeError, decode_texture_rgba,
+        matrix_identity, note_frequency_hz, rasterize_solid_triangle, render_gx_display_list,
+        texture_byte_size, ticks_to_millis,
     };
 
     #[test]

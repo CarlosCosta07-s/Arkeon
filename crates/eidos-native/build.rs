@@ -44,6 +44,7 @@ fn main() {
     build
         .file(manifest_dir.join("src/native_bridge.c"))
         .include(eidos_root.join("sdk"))
+        .include(manifest_dir.join("include"))
         .include(eidos_root.join("engine/g2d"))
         .include(eidos_root.join("engine/g3d"))
         .include(eidos_root.join("engine/frame"))

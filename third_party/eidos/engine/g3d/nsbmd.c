@@ -58,6 +58,7 @@
 #include <string.h>
 
 #include "g3d.h"
+#include "arkeon_eidos_arc_compat.h"
 
 /* ------------------------------------------------------------------ */
 /* Resource dictionaries                                               */
@@ -446,14 +447,14 @@ G3dTexArchive *g3d_texarchive_open(const char *rel_path)
     if (ar == NULL) {
         return NULL;
     }
-    if (bw_arc_open(&ar->arc, rel_path) != 0) {
+    if (arkeon_eidos_arc_open(&ar->arc, rel_path) != 0) {
         free(ar);
         return NULL;
     }
     ar->open = 1;
 
     for (i = 0; i < ar->arc.count; i++) {
-        long size = bw_arc_member_size(&ar->arc, i);
+        long size = arkeon_eidos_arc_member_size(&ar->arc, i);
         const u8 *block;
         u32 bsize, j;
         G3dTex0 tex0;
@@ -469,7 +470,7 @@ G3dTexArchive *g3d_texarchive_open(const char *rel_path)
             buf = p;
             buf_cap = (u32)size;
         }
-        if (bw_arc_read_member(&ar->arc, i, buf, buf_cap) != size) {
+        if (arkeon_eidos_arc_read_member(&ar->arc, i, buf, buf_cap) != size) {
             continue;
         }
         if (memcmp(buf, "BTX0", 4) != 0 && memcmp(buf, "BMD0", 4) != 0) {
@@ -504,7 +505,7 @@ void g3d_texarchive_close(G3dTexArchive *ar)
     free(ar->cache);
     free(ar->names);
     if (ar->open) {
-        bw_arc_close(&ar->arc);
+        arkeon_eidos_arc_close(&ar->arc);
     }
     free(ar);
 }
@@ -549,7 +550,7 @@ const G3dTexture *g3d_texarchive_get(G3dTexArchive *ar, const char *name)
     if (texarchive_find(ar, name, &subfile) != 0) {
         return NULL;
     }
-    size = bw_arc_member_size(&ar->arc, subfile);
+    size = arkeon_eidos_arc_member_size(&ar->arc, subfile);
     if (size <= 16) {
         return NULL;
     }
@@ -558,7 +559,7 @@ const G3dTexture *g3d_texarchive_get(G3dTexArchive *ar, const char *name)
     if (buf == NULL) {
         return NULL;
     }
-    if (bw_arc_read_member(&ar->arc, subfile, buf, size32) != size ||
+    if (arkeon_eidos_arc_read_member(&ar->arc, subfile, buf, size32) != size ||
         (block = g3d_container_block(buf, size32, "TEX0", &bsize)) == NULL ||
         g3d_tex0_parse(&tex0, block, bsize) != 0) {
         free(buf);
@@ -1114,22 +1115,22 @@ int g3d_model_load(G3dModel *out, const char *rel_path, u32 index,
     memset(out, 0, sizeof(*out));
     g3d_geom_init(&out->geom);
 
-    if (bw_arc_open(&arc, rel_path) != 0) {
+    if (arkeon_eidos_arc_open(&arc, rel_path) != 0) {
         return -1;
     }
-    size = bw_arc_member_size(&arc, index);
+    size = arkeon_eidos_arc_member_size(&arc, index);
     if (size <= 32) {
-        bw_arc_close(&arc);
+        arkeon_eidos_arc_close(&arc);
         return -1;
     }
     raw_size = (u32)size;
     raw = (u8 *)malloc(raw_size);
-    if (raw == NULL || bw_arc_read_member(&arc, index, raw, raw_size) != size) {
+    if (raw == NULL || arkeon_eidos_arc_read_member(&arc, index, raw, raw_size) != size) {
         free(raw);
-        bw_arc_close(&arc);
+        arkeon_eidos_arc_close(&arc);
         return -1;
     }
-    bw_arc_close(&arc);
+    arkeon_eidos_arc_close(&arc);
 
     /* An a/0/0/8 sub-file is header || BMD0 || per-tile grid || tail. */
     bmd_off = raw_size;

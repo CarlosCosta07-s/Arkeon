@@ -6,6 +6,7 @@
 #include "g2d.h"
 #include "frame.h"
 #include "g3d.h"
+#include "arkeon_eidos_arc_compat.h"
 
 void arkeon_eidos_matrix_identity(int32_t output[16])
 {
@@ -289,3 +290,12 @@ cleanup:
     g3d_geom_free(&geometry);
     return result;
 }
+
+/* Fail-closed path helpers: Arkeon's own VFS supplies archive member bytes. */
+int arkeon_eidos_arc_open(BwArcFile *arc, const char *rel_path)
+{ (void)arc; (void)rel_path; return -1; }
+void arkeon_eidos_arc_close(BwArcFile *arc) { (void)arc; }
+long arkeon_eidos_arc_read_member(BwArcFile *arc, u32 member, void *dst, u32 dst_size)
+{ (void)arc; (void)member; (void)dst; (void)dst_size; return -1; }
+long arkeon_eidos_arc_member_size(BwArcFile *arc, u32 member)
+{ (void)arc; (void)member; return -1; }
