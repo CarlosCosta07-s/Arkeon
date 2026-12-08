@@ -21,7 +21,7 @@ Pokémon Platinum (pret/pokeplatinum)
           desktop / Android
 ```
 
-O código nativo Eidos está isolado em `crates/eidos-native`. O adaptador `crates/renderer/src/eidos_native.rs` expõe a matriz nativa, o decoder de texturas e a execução de display lists GX com rasterização software. Testes sintéticos verificam matriz, sete tamanhos de textura, uma textura BGR555 e uma display list GX que gera framebuffer. O runtime ainda mantém os leitores Nitro e SDAT/SSEQ Rust, bem como o host Winit/WGPU atual. `EidosAudioSession` aceita os bytes SDAT já obtidos pelos leitores/FS do Arkeon e produz blocos PCM16 estéreo para o futuro callback do host; a abertura de um SDAT inválido é testada.
+O código nativo Eidos está isolado em `crates/eidos-native`. O adaptador `crates/renderer/src/eidos_native.rs` expõe a matriz nativa, o decoder de texturas e a execução de display lists GX com rasterização software. Testes sintéticos verificam matriz, sete tamanhos de textura, uma textura BGR555 e uma display list GX que gera framebuffer. O runtime ainda mantém os leitores Nitro e SDAT/SSEQ Rust, bem como o host Winit/WGPU atual. `EidosAudioSession` aceita os bytes SDAT já obtidos pelos leitores/FS do Arkeon e produz blocos PCM16 estéreo para o futuro callback do host; a abertura de um SDAT inválido é testada. `EidosNsbmdModel` recebe um membro NARC já lido pelo VFS do Arkeon, copia e analisa os bytes com o loader NSBMD nativo e expõe counts, metadados de shapes/nodes e renderização software com matrizes fx32. O primeiro caminho de renderização ainda não associa automaticamente imagens RGBA aos materiais.
 
 ## Componentes reutilizados
 

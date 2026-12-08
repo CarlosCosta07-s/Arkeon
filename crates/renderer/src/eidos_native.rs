@@ -6,7 +6,8 @@
 use crate::g3d::G3dMatrix4;
 
 pub use arkeon_eidos_native::{
-    EidosClipVertex, EidosGxFrame, EidosNativeError, EidosRgbaImage, decode_texture_rgba,
+    EidosClipVertex, EidosGxFrame, EidosModelShape, EidosNativeError, EidosNsbmdModel,
+    EidosRgbaImage, decode_texture_rgba,
     rasterize_solid_triangle, render_gx_display_list,
 };
 

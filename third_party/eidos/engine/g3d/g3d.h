@@ -557,6 +557,10 @@ const G3dTexture *g3d_texarchive_get(G3dTexArchive *ar, const char *name);
  */
 int  g3d_model_load(G3dModel *out, const char *rel_path, u32 index,
                     const G3dTexArchive *ar);
+/* Load a complete NSBMD/NARC sub-file supplied by the host VFS. The model
+ * takes its own copy and owns it until g3d_model_free(). */
+int  g3d_model_load_bytes(G3dModel *out, const u8 *data, u32 size,
+                          const G3dTexArchive *ar);
 void g3d_model_free(G3dModel *m);
 
 /*
@@ -741,6 +745,12 @@ void g3d_raster_geom(G3dTarget *t, const G3dGeom *g,
 void g3d_render_model(G3dTarget *t, const G3dModel *m,
                       const G3dMtx *view, const G3dMtx *proj,
                       G3dTexArchive *ar);
+/* Host texture resolver: returned textures are borrowed for this render call. */
+typedef const G3dTexture *(*G3dModelTextureLookup)(void *user,
+                                                   const char *texture_name);
+void g3d_render_model_with_lookup(G3dTarget *t, const G3dModel *m,
+                                  const G3dMtx *view, const G3dMtx *proj,
+                                  G3dModelTextureLookup lookup, void *user);
 
 /* ------------------------------------------------------------------ */
 /* Meeting the 2D compositor                                           */

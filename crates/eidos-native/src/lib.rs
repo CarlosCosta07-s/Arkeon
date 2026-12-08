@@ -8,9 +8,143 @@
 //! mas seu host ainda precisa de um adaptador para substituir a janela Winit/WGPU
 //! sem importar a interface ou os fluxos de jogo específicos de Black/White.
 
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void};
 use std::fmt::{self, Display, Formatter};
 use std::ptr::NonNull;
+
+
+/// Metadados de uma shape extraída de um modelo NSBMD.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EidosModelShape {
+    /// Índice da shape no dicionário do modelo.
+    pub index: u32,
+    /// Índice do material Nitro, ou u32::MAX se não houver associação.
+    pub material: u32,
+    /// Quantidade de vértices compilados do display list.
+    pub vertices: u32,
+    /// Quantidade de polígonos compilados do display list.
+    pub polygons: u32,
+    /// Índice do node/bone, ou u32::MAX quando não associado.
+    pub node: u32,
+    /// Nome da textura referenciada pelo material, quando conhecido.
+    pub texture_name: Option<String>,
+}
+
+/// Modelo NSBMD carregado de um membro NARC em memória.
+///
+/// O VFS/NARC Rust do Arkeon localiza e lê o membro. O motor Eidos copia os
+/// bytes e extrai shapes, hierarquia de nodes e display lists GX.
+pub struct EidosNsbmdModel {
+    handle: NonNull<c_void>,
+}
+
+impl EidosNsbmdModel {
+    /// Carrega um NSBMD a partir dos bytes de um único membro NARC.
+    pub fn from_narc_member(data: &[u8]) -> Result<Self, EidosNativeError> {
+        const MAX_MODEL_BYTES: usize = 64 * 1024 * 1024;
+        if data.len() <= 32 || data.len() > MAX_MODEL_BYTES {
+            return Err(EidosNativeError::InvalidModelData);
+        }
+        let handle = ffi::model_open_bytes(data).ok_or(EidosNativeError::InvalidModelData)?;
+        Ok(Self { handle })
+    }
+
+    /// Número de shapes do modelo.
+    #[must_use]
+    pub fn shape_count(&self) -> u32 {
+        ffi::model_shape_count(self.handle)
+    }
+
+    /// Número de vértices compilados a partir das display lists GX.
+    #[must_use]
+    pub fn vertex_count(&self) -> u32 {
+        ffi::model_vertex_count(self.handle)
+    }
+
+    /// Número de polígonos compilados a partir das display lists GX.
+    #[must_use]
+    pub fn polygon_count(&self) -> u32 {
+        ffi::model_polygon_count(self.handle)
+    }
+
+    /// Número de nodes/bones do modelo.
+    #[must_use]
+    pub fn node_count(&self) -> u32 {
+        ffi::model_node_count(self.handle)
+    }
+
+    /// Retorna os metadados de uma shape, ou None se o índice não existir.
+    #[must_use]
+    pub fn shape(&self, index: u32) -> Option<EidosModelShape> {
+        let mut raw_name = [0 as c_char; 17];
+        let mut material = u32::MAX;
+        let mut vertices = 0;
+        let mut polygons = 0;
+        let mut node = u32::MAX;
+        if !ffi::model_shape_info(
+            self.handle,
+            index,
+            &mut raw_name,
+            &mut material,
+            &mut vertices,
+            &mut polygons,
+            &mut node,
+        ) {
+            return None;
+        }
+        let name_bytes: Vec<u8> = raw_name
+            .iter()
+            .map(|byte| *byte as u8)
+            .take_while(|byte| *byte != 0)
+            .collect();
+        let texture_name = String::from_utf8_lossy(&name_bytes).into_owned();
+        Some(EidosModelShape {
+            index,
+            material,
+            vertices,
+            polygons,
+            node,
+            texture_name: (!texture_name.is_empty()).then_some(texture_name),
+        })
+    }
+
+    /// Renderiza o modelo com matrizes view/projection fx32 20.12.
+    ///
+    /// Este primeiro caminho ainda não associa imagens RGBA aos materiais;
+    /// os nomes das texturas continuam disponíveis em shape().
+    pub fn render_rgba(
+        &self,
+        width: u32,
+        height: u32,
+        view: &EidosMatrix4,
+        projection: &EidosMatrix4,
+    ) -> Result<EidosRgbaImage, EidosNativeError> {
+        if width == 0 || height == 0 || width > 4096 || height > 4096 {
+            return Err(EidosNativeError::InvalidRasterDimensions);
+        }
+        let byte_count = usize::try_from(width)
+            .ok()
+            .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or(EidosNativeError::InvalidRasterDimensions)?;
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact(byte_count)
+            .map_err(|_| EidosNativeError::RasterAllocationFailed)?;
+        pixels.resize(byte_count, 0);
+        if ffi::model_render(
+            self.handle, width, height, &view.elements, &projection.elements, &mut pixels
+        ) != 0 {
+            return Err(EidosNativeError::ModelRenderFailed);
+        }
+        Ok(EidosRgbaImage { width, height, pixels })
+    }
+}
+
+impl Drop for EidosNsbmdModel {
+    fn drop(&mut self) {
+        ffi::model_close(self.handle);
+    }
+}
 
 /// Sessão de reprodução SSEQ criada a partir de um SDAT.
 ///
@@ -60,6 +194,10 @@ pub enum EidosNativeError {
     InvalidDisplayList,
     /// A lista de comandos GX excede o limite de tamanho do adaptador.
     DisplayListTooLarge,
+    /// O membro NARC não contém um NSBMD válido ou está truncado.
+    InvalidModelData,
+    /// A renderização do modelo falhou ao criar o framebuffer.
+    ModelRenderFailed,
 }
 
 impl Display for EidosNativeError {
@@ -94,6 +232,12 @@ impl Display for EidosNativeError {
             }
             Self::DisplayListTooLarge => {
                 formatter.write_str("a lista de comandos GX excede o limite de 64 MiB")
+            }
+            Self::InvalidModelData => {
+                formatter.write_str("o membro NARC não contém um modelo NSBMD válido")
+            }
+            Self::ModelRenderFailed => {
+                formatter.write_str("o renderer nativo não conseguiu rasterizar o modelo")
             }
         }
     }
@@ -142,6 +286,30 @@ mod ffi {
             vertices: *mut u32,
             polygons: *mut u32,
             consumed: *mut u32,
+        ) -> i32;
+        fn arkeon_eidos_model_open_bytes(data: *const u8, size: usize) -> *mut c_void;
+        fn arkeon_eidos_model_close(handle: *mut c_void);
+        fn arkeon_eidos_model_shape_count(handle: *const c_void) -> u32;
+        fn arkeon_eidos_model_vertex_count(handle: *const c_void) -> u32;
+        fn arkeon_eidos_model_polygon_count(handle: *const c_void) -> u32;
+        fn arkeon_eidos_model_node_count(handle: *const c_void) -> u32;
+        fn arkeon_eidos_model_shape_info(
+            handle: *const c_void,
+            index: u32,
+            texture_name: *mut c_char,
+            material: *mut u32,
+            vertices: *mut u32,
+            polygons: *mut u32,
+            node: *mut u32,
+        ) -> i32;
+        fn arkeon_eidos_model_render(
+            handle: *const c_void,
+            width: u32,
+            height: u32,
+            view_matrix: *const i32,
+            projection_matrix: *const i32,
+            output: *mut u8,
+            output_capacity: usize,
         ) -> i32;
         fn arkeon_eidos_audio_open(
             sdat_data: *const c_void,
@@ -232,6 +400,82 @@ mod ffi {
                 vertices,
                 polygons,
                 consumed,
+            )
+        }
+    }
+
+    pub(super) fn model_open_bytes(data: &[u8]) -> Option<NonNull<c_void>> {
+        // SAFETY: o C valida os dados, copia os bytes e não retém o ponteiro Rust.
+        let handle = unsafe { arkeon_eidos_model_open_bytes(data.as_ptr(), data.len()) };
+        NonNull::new(handle)
+    }
+
+    pub(super) fn model_close(handle: NonNull<c_void>) {
+        // SAFETY: handle pertence a um modelo vivo e é consumido uma única vez.
+        unsafe { arkeon_eidos_model_close(handle.as_ptr()) };
+    }
+
+    pub(super) fn model_shape_count(handle: NonNull<c_void>) -> u32 {
+        // SAFETY: handle representa um modelo vivo.
+        unsafe { arkeon_eidos_model_shape_count(handle.as_ptr()) }
+    }
+
+    pub(super) fn model_vertex_count(handle: NonNull<c_void>) -> u32 {
+        // SAFETY: handle representa um modelo vivo.
+        unsafe { arkeon_eidos_model_vertex_count(handle.as_ptr()) }
+    }
+
+    pub(super) fn model_polygon_count(handle: NonNull<c_void>) -> u32 {
+        // SAFETY: handle representa um modelo vivo.
+        unsafe { arkeon_eidos_model_polygon_count(handle.as_ptr()) }
+    }
+
+    pub(super) fn model_node_count(handle: NonNull<c_void>) -> u32 {
+        // SAFETY: handle representa um modelo vivo.
+        unsafe { arkeon_eidos_model_node_count(handle.as_ptr()) }
+    }
+
+    pub(super) fn model_shape_info(
+        handle: NonNull<c_void>,
+        index: u32,
+        texture_name: &mut [c_char; 17],
+        material: &mut u32,
+        vertices: &mut u32,
+        polygons: &mut u32,
+        node: &mut u32,
+    ) -> bool {
+        // SAFETY: os parâmetros de saída apontam para valores graváveis; C não os retém.
+        unsafe {
+            arkeon_eidos_model_shape_info(
+                handle.as_ptr(),
+                index,
+                texture_name.as_mut_ptr(),
+                material,
+                vertices,
+                polygons,
+                node,
+            ) == 0
+        }
+    }
+
+    pub(super) fn model_render(
+        handle: NonNull<c_void>,
+        width: u32,
+        height: u32,
+        view: &[i32; 16],
+        projection: &[i32; 16],
+        output: &mut [u8],
+    ) -> i32 {
+        // SAFETY: matrizes e buffer permanecem válidos durante a chamada C.
+        unsafe {
+            arkeon_eidos_model_render(
+                handle.as_ptr(),
+                width,
+                height,
+                view.as_ptr(),
+                projection.as_ptr(),
+                output.as_mut_ptr(),
+                output.len(),
             )
         }
     }
@@ -692,6 +936,12 @@ mod tests {
             red_pixels > 0,
             "the software GX rasterizer must draw pixels"
         );
+    }
+
+    #[test]
+    fn native_nsbmd_loader_rejects_invalid_member_bytes() {
+        let result = EidosNsbmdModel::from_narc_member(b"not an NSBMD member");
+        assert!(matches!(result, Err(EidosNativeError::InvalidModelData)));
     }
 
     #[test]

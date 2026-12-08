@@ -299,3 +299,117 @@ long arkeon_eidos_arc_read_member(BwArcFile *arc, u32 member, void *dst, u32 dst
 { (void)arc; (void)member; (void)dst; (void)dst_size; return -1; }
 long arkeon_eidos_arc_member_size(BwArcFile *arc, u32 member)
 { (void)arc; (void)member; return -1; }
+
+typedef struct ArkeonEidosModel {
+    G3dModel model;
+} ArkeonEidosModel;
+
+void *arkeon_eidos_model_open_bytes(const uint8_t *data, size_t size)
+{
+    ArkeonEidosModel *handle;
+    if (data == NULL || size <= 32u || size > 64u * 1024u * 1024u) {
+        return NULL;
+    }
+    handle = (ArkeonEidosModel *)calloc(1, sizeof(*handle));
+    if (handle == NULL) {
+        return NULL;
+    }
+    if (g3d_model_load_bytes(&handle->model, data, (u32)size, NULL) != 0) {
+        free(handle);
+        return NULL;
+    }
+    return handle;
+}
+
+void arkeon_eidos_model_close(void *opaque)
+{
+    ArkeonEidosModel *handle = (ArkeonEidosModel *)opaque;
+    if (handle == NULL) {
+        return;
+    }
+    g3d_model_free(&handle->model);
+    free(handle);
+}
+
+uint32_t arkeon_eidos_model_shape_count(const void *opaque)
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+    return handle != NULL ? handle->model.n_shapes : 0u;
+}
+
+uint32_t arkeon_eidos_model_vertex_count(const void *opaque)
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+    return handle != NULL ? handle->model.geom.n_verts : 0u;
+}
+
+uint32_t arkeon_eidos_model_polygon_count(const void *opaque)
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+    return handle != NULL ? handle->model.geom.n_polys : 0u;
+}
+
+uint32_t arkeon_eidos_model_node_count(const void *opaque)
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+    return handle != NULL ? handle->model.n_nodes : 0u;
+}
+
+int32_t arkeon_eidos_model_shape_info(
+    const void *opaque,
+    uint32_t index,
+    char texture_name[17],
+    uint32_t *material,
+    uint32_t *vertices,
+    uint32_t *polygons,
+    uint32_t *node)
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+    const G3dShape *shape;
+    if (handle == NULL || index >= handle->model.n_shapes || texture_name == NULL) {
+        return -1;
+    }
+    shape = &handle->model.shapes[index];
+    memcpy(texture_name, shape->texture, 17u);
+    texture_name[16] = '\0';
+    if (material != NULL) *material = shape->material;
+    if (vertices != NULL) *vertices = shape->n_verts;
+    if (polygons != NULL) *polygons = shape->n_polys;
+    if (node != NULL) *node = shape->node;
+    return 0;
+}
+
+int32_t arkeon_eidos_model_render(
+    const void *opaque,
+    uint32_t width,
+    uint32_t height,
+    const int32_t view_matrix[16],
+    const int32_t projection_matrix[16],
+    uint8_t *output,
+    size_t output_capacity)
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+    G3dTarget target;
+    G3dMtx view;
+    G3dMtx projection;
+    size_t required;
+
+    if (handle == NULL || view_matrix == NULL || projection_matrix == NULL
+        || output == NULL || width == 0u || height == 0u
+        || width > 4096u || height > 4096u) {
+        return -1;
+    }
+    required = (size_t)width * (size_t)height * 4u;
+    if (output_capacity < required) {
+        return -2;
+    }
+    memcpy(view.m, view_matrix, sizeof(view.m));
+    memcpy(projection.m, projection_matrix, sizeof(projection.m));
+    if (g3d_target_init(&target, width, height) != 0) {
+        return -3;
+    }
+    g3d_render_model(&target, &handle->model, &view, &projection, NULL);
+    memcpy(output, target.rgba, required);
+    g3d_target_free(&target);
+    return 0;
+}

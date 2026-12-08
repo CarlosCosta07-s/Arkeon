@@ -1185,7 +1185,8 @@ void g3d_raster_geom(G3dTarget *t, const G3dGeom *g,
  * for this draw. */
 static void draw_shape(G3dTarget *t, const G3dModel *m, G3dGeom *xf,
                        const G3dMtx *clip, u32 shape, u32 node,
-                       G3dTexArchive *ar)
+                       G3dTexArchive *ar, G3dModelTextureLookup lookup,
+                       void *lookup_user)
 {
     const G3dShape *sh;
     const G3dMtx *nm;
@@ -1197,9 +1198,14 @@ static void draw_shape(G3dTarget *t, const G3dModel *m, G3dGeom *xf,
     }
     sh = &m->shapes[shape];
     nm = (node < m->n_nodes) ? &m->nodes[node].world : NULL;
-    tex = (ar != NULL && sh->texture[0] != '\0')
-              ? g3d_texarchive_get(ar, sh->texture)
-              : NULL;
+    tex = NULL;
+    if (sh->texture[0] != '\0') {
+        if (lookup != NULL) {
+            tex = lookup(lookup_user, sh->texture);
+        } else if (ar != NULL) {
+            tex = g3d_texarchive_get(ar, sh->texture);
+        }
+    }
 
     for (i = 0; i < sh->n_verts; i++) {
         u32 vi = sh->first_vert + i;
@@ -1239,9 +1245,10 @@ static void draw_shape(G3dTarget *t, const G3dModel *m, G3dGeom *xf,
     }
 }
 
-void g3d_render_model(G3dTarget *t, const G3dModel *m,
+static void g3d_render_model_impl(G3dTarget *t, const G3dModel *m,
                       const G3dMtx *view, const G3dMtx *proj,
-                      G3dTexArchive *ar)
+                      G3dTexArchive *ar, G3dModelTextureLookup lookup,
+                      void *lookup_user)
 {
     G3dMtx clip;
     G3dGeom xf;
@@ -1271,18 +1278,32 @@ void g3d_render_model(G3dTarget *t, const G3dModel *m,
     if (m->n_draws > 0u) {
         for (d = 0; d < m->n_draws; d++) {
             draw_shape(t, m, &xf, &clip, m->draws[d].shape,
-                       m->draws[d].node, ar);
+                       m->draws[d].node, ar, lookup, lookup_user);
         }
     } else {
         for (i = 0; i < m->n_shapes; i++) {
             draw_shape(t, m, &xf, &clip, i,
                        m->shapes[i].node == 0xFFFFFFFFu ? ~0u
                                                         : m->shapes[i].node,
-                       ar);
+                       ar, lookup, lookup_user);
         }
     }
     free(xf.verts);
 }
+void g3d_render_model(G3dTarget *t, const G3dModel *m,
+                      const G3dMtx *view, const G3dMtx *proj,
+                      G3dTexArchive *ar)
+{
+    g3d_render_model_impl(t, m, view, proj, ar, NULL, NULL);
+}
+
+void g3d_render_model_with_lookup(G3dTarget *t, const G3dModel *m,
+                                  const G3dMtx *view, const G3dMtx *proj,
+                                  G3dModelTextureLookup lookup, void *user)
+{
+    g3d_render_model_impl(t, m, view, proj, NULL, lookup, user);
+}
+
 
 /* ------------------------------------------------------------------ */
 /* Meeting the 2D compositor                                           */

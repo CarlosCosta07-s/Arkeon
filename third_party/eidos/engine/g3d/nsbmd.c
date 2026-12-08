@@ -1092,17 +1092,14 @@ static int model_load_render(G3dModel *m, const u8 *tail, u32 tail_size,
     return 0;
 }
 
-int g3d_model_load(G3dModel *out, const char *rel_path, u32 index,
-                   const G3dTexArchive *ar)
+static int g3d_model_parse_owned(G3dModel *out, u8 *raw, u32 raw_size,
+                                const G3dTexArchive *ar)
 {
-    BwArcFile arc;
-    long size;
-    u8 *raw = NULL;
-    u32 raw_size, i, bmd_off;
+    u32 i, bmd_off;
     const u8 *mdl_block;
     u32 mdl_bsize;
     G3dResDict model_dict, mat_rd;
-    G3dResDict shape_rd = {0};   /* set before use (shape_found >= 0) */
+    G3dResDict shape_rd = {0};
     const u8 *tail;
     u32 tail_size;
     u32 dict_offs[G3D_MAX_DICTS], n_dicts;
@@ -1112,25 +1109,14 @@ int g3d_model_load(G3dModel *out, const char *rel_path, u32 index,
     u32 max_mat = 0;
     int have_mat = 0;
 
+    if (out == NULL || raw == NULL || raw_size <= 32u) {
+        free(raw);
+        return -1;
+    }
     memset(out, 0, sizeof(*out));
     g3d_geom_init(&out->geom);
-
-    if (arkeon_eidos_arc_open(&arc, rel_path) != 0) {
-        return -1;
-    }
-    size = arkeon_eidos_arc_member_size(&arc, index);
-    if (size <= 32) {
-        arkeon_eidos_arc_close(&arc);
-        return -1;
-    }
-    raw_size = (u32)size;
-    raw = (u8 *)malloc(raw_size);
-    if (raw == NULL || arkeon_eidos_arc_read_member(&arc, index, raw, raw_size) != size) {
-        free(raw);
-        arkeon_eidos_arc_close(&arc);
-        return -1;
-    }
-    arkeon_eidos_arc_close(&arc);
+    out->raw = raw;
+    out->raw_size = raw_size;
 
     /* An a/0/0/8 sub-file is header || BMD0 || per-tile grid || tail. */
     bmd_off = raw_size;
@@ -1141,11 +1127,9 @@ int g3d_model_load(G3dModel *out, const char *rel_path, u32 index,
         }
     }
     if (bmd_off >= raw_size) {
-        free(raw);
+        g3d_model_free(out);
         return -1;
     }
-    out->raw = raw;
-    out->raw_size = raw_size;
 
     mdl_block = g3d_container_block(raw + bmd_off, raw_size - bmd_off,
                                     "MDL0", &mdl_bsize);
@@ -1260,4 +1244,53 @@ int g3d_model_load(G3dModel *out, const char *rel_path, u32 index,
         g3d_model_update_nodes(out);
     }
     return 0;
+
 }
+
+int g3d_model_load_bytes(G3dModel *out, const u8 *data, u32 size,
+                         const G3dTexArchive *ar)
+{
+    u8 *copy;
+    if (out == NULL || data == NULL || size <= 32u
+        || size > (64u * 1024u * 1024u)) {
+        return -1;
+    }
+    copy = (u8 *)malloc(size);
+    if (copy == NULL) {
+        return -1;
+    }
+    memcpy(copy, data, size);
+    return g3d_model_parse_owned(out, copy, size, ar);
+}
+
+int g3d_model_load(G3dModel *out, const char *rel_path, u32 index,
+                   const G3dTexArchive *ar)
+{
+    BwArcFile arc;
+    long size;
+    u8 *raw;
+    u32 raw_size;
+
+    if (out == NULL || rel_path == NULL) {
+        return -1;
+    }
+    if (arkeon_eidos_arc_open(&arc, rel_path) != 0) {
+        return -1;
+    }
+    size = arkeon_eidos_arc_member_size(&arc, index);
+    if (size <= 32 || size > (64L * 1024L * 1024L)) {
+        arkeon_eidos_arc_close(&arc);
+        return -1;
+    }
+    raw_size = (u32)size;
+    raw = (u8 *)malloc(raw_size);
+    if (raw == NULL
+        || arkeon_eidos_arc_read_member(&arc, index, raw, raw_size) != size) {
+        free(raw);
+        arkeon_eidos_arc_close(&arc);
+        return -1;
+    }
+    arkeon_eidos_arc_close(&arc);
+    return g3d_model_parse_owned(out, raw, raw_size, ar);
+}
+
