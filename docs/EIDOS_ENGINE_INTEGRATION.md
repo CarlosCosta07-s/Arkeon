@@ -19,7 +19,7 @@ Este documento separa três estados: código vendorizado, código compilado/liga
 | Matrizes e transformações | `engine/g3d/mtx.c` | Compilado no núcleo nativo; wrappers Rust existentes | Comparar convenções fx32/matriz com os callsites de Platinum |
 | Geometria e display lists GX | `engine/g3d/gx.c`, `light.c` | Compilados; adaptador GX e testes sintéticos existentes | Ligar o estado/material Platinum e a FIFO guest ao renderer de cena |
 | Texturas Nitro | `engine/g3d/texture.c` | Compilado; decoder RGBA8 exposto; há adaptação local de portabilidade | Completar cache, formatos/paletas e ciclo de vida dos recursos da sessão |
-| Modelos NSBMD | `engine/g3d/nsbmd.c` | Compilado; NARC → NSBMD/NSBTX → textura nomeada → renderer; API Rust expõe bones, parent, matrizes local/world, draws instanciados e alteração de pose local | Ligar animações NSBCA/NSBCA-like quando a fonte Platinum confirmar o formato/callsite; integrar modelos e poses do FieldSystem |
+| Modelos NSBMD | `engine/g3d/nsbmd.c` | Compilado; `load_eidos_nsbmd_scene_from_vfs` resolve NARC base + overrides de membros do DataVfs/mods, entrega NSBMD/NSBTX ao Eidos e associa texturas por nome; API Rust expõe bones, parent, matrizes local/world, draws instanciados e alteração de pose | Implementar o adaptador de animação NSBCA/NitroSystem ausente no Eidos e ligar os callsites Easy3D/Simple3D do FieldSystem |
 | Rasterização software | `engine/g3d/raster.c` | Compilada e exposta via GX/model renderer | Validar clipping, transparência, profundidade, luz e blending com fixtures Platinum |
 | 2D (BG/OBJ) | `engine/g2d/*.c` | Núcleo selecionado já compilado; Arkeon mantém compositor/VRAM próprios | Integrar os caminhos Eidos somente onde substituam uma função comprovadamente equivalente |
 | SDAT/SSEQ/SBNK/SWAR/SWAV | `engine/audio/{sdat,sseq,sbnk,swav}.c` | Fontes compiladas; `EidosAudioSession` está exposto | Adaptar acesso de recursos ao VFS Platinum e validar sequência, banco e ondas reais localmente |
@@ -40,7 +40,7 @@ O `crates/eidos-native/build.rs` seleciona atualmente unidades de:
 - `engine/audio`: mixer, player, SBNK, SDAT, SSEQ e SWAV;
 - `engine/frame`: relógio e cadência base.
 
-O crate `arkeon-eidos-native` já expõe operações de matriz, tamanho/decodificação de textura, display list GX, modelo NSBMD, hierarquia de nodes/draws e sessão SSEQ. O adaptador NSBMD recebe bytes lidos pelo NARC/VFS do Arkeon; permite ler local/world matrices e aplicar uma pose local, preservando os vínculos de parent e recalculando os descendentes. A sessão SSEQ expõe track/voice masks, contagem de overflow, loop e ganhos por trilha; ela continua sendo um player isolado e não substitui o serviço global Platinum. Os hooks antigos de arquivo do Eidos continuam falhando explicitamente e não devem ser tratados como um VFS funcional.
+O crate `arkeon-eidos-native` já expõe operações de matriz, tamanho/decodificação de textura, display list GX, modelo NSBMD, hierarquia de nodes/draws e sessão SSEQ. O host oferece `load_eidos_nsbmd_scene_from_vfs`: ele usa `DataVfs::resolve_narc_layers`, valida o NARC com `NarcArchive`, aplica primeiro o override do membro selecionado (inclusive quando o mod fornece apenas esse membro) e passa os bytes NSBMD/NSBTX ao Eidos. O caminho usa a resolução do Arkeon, não os hooks de arquivo do Eidos. A cena permite ler local/world matrices e aplicar uma pose local, preservando os vínculos de parent e recalculando os descendentes. O Eidos não inclui decoder NSBCA nesta revisão; a animação de ossos requer adaptar os recursos/estados usados por `NNS_G3dGetAnmByIdx`, `NNS_G3dAllocAnmObj` e `NNS_G3dAnmObjInit` do NitroSystem. A sessão SSEQ expõe track/voice masks, contagem de overflow, loop e ganhos por trilha; ela continua sendo um player isolado e não substitui o serviço global Platinum.
 
 ## Áudio: preservar a semântica de Platinum
 
@@ -66,7 +66,7 @@ Winit/WGPU é o caminho host principal. `PlatinumFrameHostSession::render_config
 
 ## Ordem de execução
 
-1. **Fechar o renderer de modelos:** NSBMD do NARC/VFS, bindings de textura, nodes/matrizes e uma cena determinística de Platinum.
+1. **Fechar o renderer de modelos:** conectar chamadas Easy3D/Simple3D ao loader DataVfs → NARC → NSBMD/NSBTX, depois acrescentar animações NitroSystem/NSBCA e provar uma cena de Platinum determinística.
 2. **Fechar o áudio Eidos:** testar parser, SSEQ, bancos, waves, mix e comportamento multitrilha; criar adaptador do serviço global de Platinum preservando seus 16 canais e controles.
 3. **Integrar o host SDL3 opcional:** ligar snapshots à entrada de Platinum, tratar ciclo de vida, filas de áudio e pacing sem trazer a UI própria do Eidos.
 4. **Adicionar áudio SDL3:** callback para o PCM do runtime; confirmar 32768 Hz estéreo como taxa interna DS e tratar taxa/dispositivo host sem drift.
