@@ -1165,3 +1165,12 @@ Cinco testes sintéticos cobrem HUD transparente sobre o motor principal, recort
 `Hardware2dHostSession::render_configured` e `render_configured_and_submit` consomem `ApplicationSettings`. O valor persistido `screen.presentation` escolhe DualScreen ou Remaster; `dual_orientation`, `swap_screens` e `gap` constroem o fallback Dual. A validação das preferências precede qualquer alteração do layout. O `SettingsStore` já codifica/decodifica esses campos no esquema v1 e possui round-trip para Remaster; o host agora usa esse mesmo modelo.
 
 Limite: ainda é um caminho de API do host, não há prova de que uma tela de opções interativa ou o loop de janela atual chame `render_configured`. Isso será parte da integração com o runtime/aplicativo. Ver [ONE_SCREEN_BATTLE_REMASTER.md](ONE_SCREEN_BATTLE_REMASTER.md).
+
+
+### 13.10 Entrada do BG0 3D pré-rasterizado no One Screen (07/12/2026)
+
+O renderer 2D aceita agora uma fonte opcional `G3dFrameBuffer` 256×192 para BG0 quando DISPCNT indica o motor principal com 3D habilitado. O buffer é inserido como `RenderedBackground` com a prioridade de BG0CNT e segue o compositor real dos demais BGs/OBJ, windows e efeitos. A rota chega até `Hardware2dHostSession::render_unified_with_main_3d` e `render_configured_with_main_3d`.
+
+Testes verificam BG0 3D visível e a composição de BG1 por cima quando BG1 tem prioridade superior, além da rejeição de dimensões inválidas.
+
+**Limite:** o Arkeon ainda não alimenta automaticamente essa API a partir da FIFO/display list GX original. As transformações e rasterização de comandos da batalha precisam produzir o framebuffer antes desta etapa. Isso conecta o destino BG0 do renderer, mas não comprova renderer 3D GX completo nem batalha Remaster jogável.
