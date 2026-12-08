@@ -279,7 +279,12 @@ impl EidosNsbtxArchive {
         let mut height = 0;
         let mut format = 0;
         if !ffi::texture_archive_info(
-            self.handle, index, &mut raw_name, &mut width, &mut height, &mut format,
+            self.handle,
+            index,
+            &mut raw_name,
+            &mut width,
+            &mut height,
+            &mut format,
         ) {
             return None;
         }
@@ -293,17 +298,26 @@ impl EidosNsbtxArchive {
             return None;
         }
         Some(EidosNsbtxTextureInfo {
-            index, name, width, height, format,
+            index,
+            name,
+            width,
+            height,
+            format,
         })
     }
 
     /// Decodifica uma entrada NSBTX em RGBA8, incluindo a resolução da paleta.
     pub fn decode_texture(&self, index: u32) -> Result<EidosRgbaImage, EidosNativeError> {
-        let info = self.texture_info(index)
+        let info = self
+            .texture_info(index)
             .ok_or(EidosNativeError::TextureIndexOutOfRange(index))?;
         let byte_count = usize::try_from(info.width)
             .ok()
-            .and_then(|w| usize::try_from(info.height).ok().and_then(|h| w.checked_mul(h)))
+            .and_then(|w| {
+                usize::try_from(info.height)
+                    .ok()
+                    .and_then(|h| w.checked_mul(h))
+            })
             .and_then(|pixels| pixels.checked_mul(4))
             .ok_or(EidosNativeError::InvalidTextureData)?;
         let mut pixels = Vec::new();
