@@ -307,7 +307,10 @@ impl GxVertexEngine {
                 self.primitive_mode = Some(GxPrimitiveMode::from_parameter(command.parameters[0]));
                 Ok(())
             }
-            GxOpcode::EndVertices | GxOpcode::SwapBuffers => {
+            // END_VTXS is a compatibility dummy on real DS hardware.
+            GxOpcode::EndVertices => Ok(()),
+            // SWAP_BUFFERS is the frame boundary for the current geometry list.
+            GxOpcode::SwapBuffers => {
                 self.end_vertex_list();
                 Ok(())
             }
@@ -573,6 +576,19 @@ mod tests {
             triangle.vertices[1].clip_position,
             [2 * FX32_ONE, FX32_ONE, 0, FX32_ONE]
         );
+    }
+
+    #[test]
+    fn end_vertices_is_a_hardware_no_op_inside_an_open_list() {
+        let mut engine = GxVertexEngine::new();
+        begin(&mut engine, 0);
+        engine.apply(&vertex16(0, 0, 0)).unwrap();
+        engine.apply(&command(GxOpcode::EndVertices, &[])).unwrap();
+        assert_eq!(engine.primitive_mode(), Some(GxPrimitiveMode::Triangles));
+        engine.apply(&vertex16(FX32_ONE as i16, 0, 0)).unwrap();
+        engine.apply(&vertex16(0, FX32_ONE as i16, 0)).unwrap();
+
+        assert_eq!(engine.triangles().len(), 1);
     }
 
     #[test]
