@@ -10,6 +10,7 @@ pub mod battle_remaster;
 pub mod cartridge_install;
 pub mod data_vfs;
 pub mod display_layout;
+pub mod display_pipeline;
 #[allow(unsafe_code)]
 pub mod ds_address_ffi;
 pub mod fast_forward;
