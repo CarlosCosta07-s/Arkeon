@@ -7,7 +7,6 @@ const EIDOS_CORE_SOURCES: &[&str] = &[
     "engine/g2d/bg_affine.c",
     "engine/g2d/compose.c",
     "engine/g2d/lzss.c",
-    "engine/g2d/par.c",
     "engine/g2d/resources.c",
     "engine/g2d/rig.c",
     "engine/g2d/window.c",
@@ -25,7 +24,6 @@ const EIDOS_CORE_SOURCES: &[&str] = &[
     "engine/audio/sseq.c",
     "engine/audio/swav.c",
     "engine/frame/frame.c",
-    "engine/frame/prof.c",
 ];
 
 fn main() {
