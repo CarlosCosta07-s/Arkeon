@@ -8,9 +8,9 @@ use arkeon_cartridge::{NarcArchive, NarcError};
 use crate::g3d::G3dMatrix4;
 
 pub use arkeon_eidos_native::{
-    EidosClipVertex, EidosGxFrame, EidosModelShape, EidosModelTextureBinding, EidosNativeError,
-    EidosNsbmdModel, EidosRgbaImage, decode_texture_rgba, rasterize_solid_triangle,
-    render_gx_display_list,
+    EidosClipVertex, EidosGxFrame, EidosMatrix4, EidosModelShape, EidosModelTextureBinding,
+    EidosNativeError, EidosNsbmdModel, EidosNsbtxArchive, EidosNsbtxTextureInfo, EidosRgbaImage,
+    decode_texture_rgba, rasterize_solid_triangle, render_gx_display_list,
 };
 
 /// Constrói a identidade 4x4 do Eidos como uma matriz do renderer Rust.
@@ -106,6 +106,228 @@ pub fn load_nsbmd_from_narc(
             member_count: archive.member_count(),
         })?;
     EidosNsbmdModel::from_narc_member(member).map_err(EidosNarcModelError::InvalidModel)
+}
+
+/// Erros ao localizar e abrir um membro NSBTX em um arquivo NARC.
+#[derive(Debug)]
+pub enum EidosNarcTextureError {
+    /// O NARC não passou pela validação do parser Nitro do Arkeon.
+    InvalidArchive(NarcError),
+    /// O índice solicitado não existe na tabela FAT do NARC.
+    MissingMember {
+        /// Índice solicitado.
+        index: usize,
+        /// Quantidade de membros presentes.
+        member_count: usize,
+    },
+    /// O membro existe, mas não contém um arquivo NSBTX/TEX0 válido.
+    InvalidTextureArchive(EidosNativeError),
+}
+
+impl Display for EidosNarcTextureError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidArchive(error) => write!(formatter, "NARC inválido: {error}"),
+            Self::MissingMember { index, member_count } => write!(
+                formatter,
+                "membro NARC {index} inexistente; arquivo contém {member_count} membros"
+            ),
+            Self::InvalidTextureArchive(error) => {
+                write!(formatter, "arquivo NSBTX inválido: {error}")
+            }
+        }
+    }
+}
+
+impl Error for EidosNarcTextureError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::InvalidArchive(error) => Some(error),
+            Self::InvalidTextureArchive(error) => Some(error),
+            Self::MissingMember { .. } => None,
+        }
+    }
+}
+
+/// Valida o NARC com o parser Rust do Arkeon e abre um membro como NSBTX.
+pub fn load_nsbtx_from_narc(
+    narc_bytes: &[u8],
+    member_index: usize,
+) -> Result<EidosNsbtxArchive, EidosNarcTextureError> {
+    let archive = NarcArchive::parse(narc_bytes).map_err(EidosNarcTextureError::InvalidArchive)?;
+    let member = archive
+        .member(member_index)
+        .ok_or(EidosNarcTextureError::MissingMember {
+            index: member_index,
+            member_count: archive.member_count(),
+        })?;
+    EidosNsbtxArchive::from_narc_member(member)
+        .map_err(EidosNarcTextureError::InvalidTextureArchive)
+}
+
+/// Erros ao construir e renderizar uma cena NSBMD com as texturas NSBTX correspondentes.
+#[derive(Debug)]
+pub enum EidosNsbmdSceneError {
+    /// O modelo não pôde ser localizado/carregado.
+    Model(EidosNarcModelError),
+    /// O arquivo de texturas não pôde ser localizado/carregado.
+    TextureArchive(EidosNarcTextureError),
+    /// Uma shape referencia uma textura que não está no NSBTX fornecido.
+    MissingTextureName {
+        /// Nome Nitro esperado pelo material/shape.
+        name: String,
+    },
+    /// A imagem RGBA8 de uma textura não pôde ser decodificada.
+    TextureDecode {
+        /// Nome da textura em falha.
+        name: String,
+        /// Erro do decoder nativo.
+        source: EidosNativeError,
+    },
+    /// Não foi possível reservar estruturas temporárias para bindings.
+    AllocationFailed,
+    /// A renderização do modelo falhou.
+    Render(EidosNativeError),
+}
+
+impl Display for EidosNsbmdSceneError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Model(error) => write!(formatter, "modelo NSBMD: {error}"),
+            Self::TextureArchive(error) => write!(formatter, "arquivo NSBTX: {error}"),
+            Self::MissingTextureName { name } => {
+                write!(formatter, "textura NSBTX não encontrada: {name}")
+            }
+            Self::TextureDecode { name, source } => {
+                write!(formatter, "falha ao decodificar a textura {name}: {source}")
+            }
+            Self::AllocationFailed => {
+                formatter.write_str("não foi possível reservar os bindings de textura")
+            }
+            Self::Render(error) => write!(formatter, "renderização NSBMD: {error}"),
+        }
+    }
+}
+
+impl Error for EidosNsbmdSceneError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Model(error) => Some(error),
+            Self::TextureArchive(error) => Some(error),
+            Self::TextureDecode { source, .. } | Self::Render(source) => Some(source),
+            Self::MissingTextureName { .. } | Self::AllocationFailed => None,
+        }
+    }
+}
+
+/// Modelo NSBMD e imagens RGBA8 decodificadas apenas para as texturas referenciadas.
+pub struct EidosNsbmdNsbtxScene {
+    model: EidosNsbmdModel,
+    textures: Vec<(String, EidosRgbaImage)>,
+}
+
+impl EidosNsbmdNsbtxScene {
+    /// Abre o modelo e o arquivo de texturas a partir de membros NARC já selecionados pelo VFS.
+    ///
+    /// Os dois NARC podem ser iguais ou diferentes. O decoder só materializa as texturas
+    /// referenciadas pelas shapes do modelo, evitando carregar imagens não utilizadas.
+    pub fn from_narcs(
+        model_narc_bytes: &[u8],
+        model_member_index: usize,
+        texture_narc_bytes: &[u8],
+        texture_member_index: usize,
+    ) -> Result<Self, EidosNsbmdSceneError> {
+        const MAX_MODEL_SHAPES: u32 = 4096;
+        let model = load_nsbmd_from_narc(model_narc_bytes, model_member_index)
+            .map_err(EidosNsbmdSceneError::Model)?;
+        let texture_archive = load_nsbtx_from_narc(texture_narc_bytes, texture_member_index)
+            .map_err(EidosNsbmdSceneError::TextureArchive)?;
+
+        let shape_count = model.shape_count();
+        if shape_count > MAX_MODEL_SHAPES {
+            return Err(EidosNsbmdSceneError::AllocationFailed);
+        }
+        let mut names = Vec::<String>::new();
+        names
+            .try_reserve_exact(shape_count as usize)
+            .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
+        for shape_index in 0..shape_count {
+            if let Some(name) = model.shape(shape_index).and_then(|shape| shape.texture_name) {
+                if !names.iter().any(|existing| existing == &name) {
+                    names.push(name);
+                }
+            }
+        }
+
+        let mut textures = Vec::new();
+        textures
+            .try_reserve_exact(names.len())
+            .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
+        for name in names {
+            let mut found = None;
+            for texture_index in 0..texture_archive.texture_count() {
+                if let Some(info) = texture_archive.texture_info(texture_index) {
+                    if info.name == name {
+                        found = Some(texture_index);
+                        break;
+                    }
+                }
+            }
+            let texture_index = found.ok_or_else(|| {
+                EidosNsbmdSceneError::MissingTextureName { name: name.clone() }
+            })?;
+            let image = texture_archive
+                .decode_texture(texture_index)
+                .map_err(|source| EidosNsbmdSceneError::TextureDecode {
+                    name: name.clone(),
+                    source,
+                })?;
+            textures.push((name, image));
+        }
+
+        Ok(Self { model, textures })
+    }
+
+    /// Número de imagens decodificadas e associadas ao modelo.
+    #[must_use]
+    pub fn texture_count(&self) -> usize {
+        self.textures.len()
+    }
+
+    /// Renderiza o modelo com view/projection em fx32 20.12 e suas texturas NSBTX.
+    pub fn render_rgba(
+        &self,
+        width: u32,
+        height: u32,
+        view: &EidosMatrix4,
+        projection: &EidosMatrix4,
+    ) -> Result<EidosRgbaImage, EidosNsbmdSceneError> {
+        let mut bindings = Vec::new();
+        bindings
+            .try_reserve_exact(self.textures.len())
+            .map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
+        for (name, image) in &self.textures {
+            bindings.push(EidosModelTextureBinding { name, image });
+        }
+        self.model
+            .render_rgba_with_textures(width, height, view, projection, &bindings)
+            .map_err(EidosNsbmdSceneError::Render)
+    }
+}
+
+/// Carrega e associa um NSBMD e seu NSBTX usando os parsers NARC do Arkeon.
+pub fn load_nsbmd_scene_from_narcs(
+    model_narc_bytes: &[u8],
+    model_member_index: usize,
+    texture_narc_bytes: &[u8],
+    texture_member_index: usize,
+) -> Result<EidosNsbmdNsbtxScene, EidosNsbmdSceneError> {
+    EidosNsbmdNsbtxScene::from_narcs(
+        model_narc_bytes,
+        model_member_index,
+        texture_narc_bytes,
+        texture_member_index,
+    )
 }
 
 #[cfg(test)]
