@@ -653,7 +653,9 @@ mod tests {
         let red_pixels = frame
             .image
             .pixels
-            .as_chunks::<4>().0.iter()
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|pixel| pixel[0] > 0 && pixel[1] == 0 && pixel[2] == 0)
             .count();
         assert!(
