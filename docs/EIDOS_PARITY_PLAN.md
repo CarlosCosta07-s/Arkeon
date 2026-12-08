@@ -1134,3 +1134,18 @@ Não adianta construir o launcher, o catálogo de mods ou as telas de multiplaye
 ### 13.6 Regras não negociáveis
 
 Continuam valendo integralmente docs/EIDOS_REFERENCE_POLICY.md, docs/UPSTREAM_ATTRIBUTION.md, docs/SDK_REUSE.md e docs/DATA_POLICY.md: consultar o Eidos antes de cada incremento relevante; reimplementar em código próprio; não copiar código, assets, fontes, temas, ferramentas, fixtures, formatos internos ou estruturas do Eidos; não ampliar a exceção histórica de primitivas licenciadas já isoladas; usar pret/pokeplatinum somente sob a proveniência autorizada e registrada; não colocar ROM, firmware, saves ou dados extraídos no Git/CI/releases; trabalhar somente em main; e só marcar algo como pronto após integração, testes e validação nas plataformas aplicáveis.
+
+
+### 13.7 Primeira fundação One Screen e Battle Remaster de Platinum (07/12/2026)
+
+A revisão funcional consultou o Eidos HEAD `e997721357ff9ec634cbc370f48262f01c686c40`, incluindo `docs/unified-view.md`, `docs/unified-view-inventory.md` e o README. A regra importante é receita por cena, e não ocultação fixa da tela superior/inferior. As duas telas clássicas permanecem como opção e uma cena sem receita mantém o fallback Dual Screen.
+
+A adaptação foi iniciada em código próprio:
+
+- `arkeon_engine::unified_view` define `PresentationMode::DualScreen` e `OneScreenRemaster`, resolve Field e Battle por tipo de cena, e retorna DualScreenFallback para cena desconhecida. As receitas identificam o motor lógico principal sem assumir que ele está sempre no painel físico superior.
+- `arkeon_engine::battle_remaster` descreve os layouts de batalha Single e Double: palco em canvas completo, status dos combatentes, mensagens, quatro comandos originais, quatro slots de golpe, seleção de alvo e regiões modais de Bag/Party. A ação de toque é semântica e deve ser encaminhada ao sistema original de entrada/menus de Platinum.
+- `BattleCameraCatalog` aceita somente posições de câmera explícitas, medidas por map header, formação, âncora do jogador e raio de validade. O catálogo permanece vazio até existirem posições reais e revisadas.
+
+**Limite obrigatório:** a entrega é um planejador de cena, geometria e hit testing, não uma apresentação já conectada. Não identifica ainda o estado de cena real de Platinum, não lê BattleContext/BattleSubscreen, não desenha os widgets e não alimenta o renderer/target de janela. O `FieldBattleDTO` consultado contém map header, terrain e background, mas não a posição mundial do jogador nem uma pose de câmera; não preencher o catálogo com câmeras arbitrárias. A lógica do combate continua no BattleContext/controladores originais. A Bolsa e a equipe são somente regiões modais nesta etapa, sem dados ou ações de seleção.
+
+Detalhes e testes: [docs/ONE_SCREEN_BATTLE_REMASTER.md](ONE_SCREEN_BATTLE_REMASTER.md). Próximos passos: detecção real de processo/página, adaptador de comandos para BattleSubscreen, captura de posição mundial pré-batalha, calibração visual por mapa e formação, e integração do plano com os buffers renderizados. Nenhum código, asset ou dado de Black/White foi copiado do Eidos.
