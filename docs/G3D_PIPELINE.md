@@ -43,19 +43,24 @@ de triângulos totalmente dentro, rasterização e oclusão por profundidade.
 
 ## Limites atuais
 
-Este núcleo ainda não interpreta comandos GX. Continuam pendentes:
+A primeira leitura dos comandos GX e um subconjunto matricial já existem,
+mas ainda não estão conectados à memória de registradores nem ao fluxo real
+de Platinum. Continuam pendentes:
 
-1. FIFO GX, display lists e decodificação dos comandos do jogo;
-2. clipping/triangulação integrado ao caminho de vértices GX, culling e regras
-   de winding;
-3. coordenadas de textura, interpolação perspective-correct e sampler DS;
-4. materiais, iluminação, fog, edge marking, alpha/depth/translucency e
+1. ingestão da FIFO/PIPE real, display lists, MMIO, DMA e sincronização/timing;
+2. pilhas de matrizes, ponteiros, STORE/RESTORE, limites e flags GXSTAT;
+3. comandos VTX, BEGIN/END, atributos, primitivas, culling e regras de winding;
+4. clipping/triangulação integrado ao caminho de vértices GX;
+5. coordenadas de textura, interpolação perspective-correct e sampler DS;
+6. materiais, iluminação, fog, edge marking, alpha/depth/translucency e
    clear-image/depth behavior;
-5. NSBMD/NSBTX e recursos de modelos/texturas do Pokémon Platinum;
-6. apresentação BG0 3D, display capture e backend GPU/host.
+7. NSBMD/NSBTX e recursos de modelos/texturas do Pokémon Platinum;
+8. produção automática do framebuffer BG0, display capture e backend GPU/host.
 
-O clipping está disponível como primitiva reutilizável, mas ainda não está
-ligado a uma display list GX real nem a modelos carregados do jogo.
+O decodificador e o executor matricial continuam sendo APIs puras isoladas.
+Ainda não leem comandos diretamente da sessão guest, não recebem display lists
+reais e não alimentam automaticamente G3dFrameBuffer. O clipping permanece
+como primitiva reutilizável, sem estar ligado à geometria de Platinum.
 
 ## Referência de comportamento
 
