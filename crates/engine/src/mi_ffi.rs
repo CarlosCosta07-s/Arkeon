@@ -106,8 +106,7 @@ pub extern "C" fn mi_init() {
                 let irq_state = crate::os_irq_ffi::OS_DisableInterrupts();
                 let dma_operation = (|| {
                     let control_address = GuestAddress::new(DMA0_CONTROL_HIGH_ADDRESS);
-                    let control =
-                        session.read_u16_le(GuestMemoryDomain::Arm9, control_address)?;
+                    let control = session.read_u16_le(GuestMemoryDomain::Arm9, control_address)?;
                     session.write_u16_le(
                         GuestMemoryDomain::Arm9,
                         control_address,
