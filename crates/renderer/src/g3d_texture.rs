@@ -793,7 +793,7 @@ mod tests {
     #[test]
     fn compressed_mode_uses_palette_offset_and_four_selector_values() {
         // Selectors: 0, 1, 2, 3 in the first row. Remaining values select 0.
-        let selectors = (1 << 2) | (2 << 4) | (3 << 6);
+        let selectors: u32 = (1 << 2) | (2 << 4) | (3 << 6);
         let mut texels = selectors.to_le_bytes().to_vec();
         texels.extend_from_slice(&(2_u16 << 14).to_le_bytes());
         let palette = palette(&[0, 0x001F, 0x03E0, 0x7C00]);
