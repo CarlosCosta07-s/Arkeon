@@ -249,11 +249,7 @@ impl G3dTexture {
                 for (index, pixel) in pixels.iter_mut().enumerate() {
                     let packed = texels[index / 2];
                     let color_index = usize::from((packed >> ((index % 2) * 4)) & 0x0F);
-                    *pixel = palette_color_with_zero(
-                        palette,
-                        color_index,
-                        color0_transparent,
-                    )?;
+                    *pixel = palette_color_with_zero(palette, color_index, color0_transparent)?;
                 }
             }
             GxTextureFormat::Palette256 => {
