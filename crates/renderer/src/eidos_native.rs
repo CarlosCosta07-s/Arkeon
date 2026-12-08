@@ -440,6 +440,15 @@ impl EidosNsbmdNsbtxScene {
         animation: &EidosNsbcaAnimation,
         frame_fx32: u32,
     ) -> Result<usize, EidosNsbmdSceneError> {
+        // Restore the original NSBMD pose first. Missing TRS channels
+        // must inherit the bind pose, not values left by the preceding frame.
+        for (index, local) in self.bind_pose.iter().enumerate() {
+            let index = u32::try_from(index).map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
+            self.model
+                .set_node_local(index, local)
+                .map_err(EidosNsbmdSceneError::NodePose)?;
+        }
+
         let mut updates = Vec::new();
         updates
             .try_reserve_exact(animation.track_count())
@@ -460,12 +469,6 @@ impl EidosNsbmdNsbtxScene {
             }
         }
 
-        for (index, local) in self.bind_pose.iter().enumerate() {
-            let index = u32::try_from(index).map_err(|_| EidosNsbmdSceneError::AllocationFailed)?;
-            self.model
-                .set_node_local(index, local)
-                .map_err(EidosNsbmdSceneError::NodePose)?;
-        }
         for (index, local) in &updates {
             self.model
                 .set_node_local(*index, local)
