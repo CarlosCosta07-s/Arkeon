@@ -219,9 +219,7 @@ impl Error for GxCommandStreamError {}
 ///
 /// Retorna erro para slots vazios internos, parâmetros insuficientes ou falha
 /// de alocação. Nenhum comando parcial é devolvido em caso de erro.
-pub fn decode_gx_command_stream(
-    words: &[u32],
-) -> Result<Vec<GxCommand>, GxCommandStreamError> {
+pub fn decode_gx_command_stream(words: &[u32]) -> Result<Vec<GxCommand>, GxCommandStreamError> {
     let mut commands = Vec::new();
     let mut cursor = 0;
 
@@ -360,10 +358,7 @@ mod tests {
 
     #[test]
     fn unknown_opcode_is_a_zero_parameter_no_op_and_raw_value_is_preserved() {
-        let words = [
-            command_word([0xFE, 0, 0, 0]),
-            command_word([0x15, 0, 0, 0]),
-        ];
+        let words = [command_word([0xFE, 0, 0, 0]), command_word([0x15, 0, 0, 0])];
         let commands = decode_gx_command_stream(&words).unwrap();
         assert_eq!(commands.len(), 2);
         assert_eq!(commands[0].raw_opcode, 0xFE);
@@ -415,7 +410,11 @@ mod tests {
         ];
 
         for (raw, expected) in cases {
-            assert_eq!(GxOpcode::from_raw(raw).parameter_count(), expected, "opcode 0x{raw:02X}");
+            assert_eq!(
+                GxOpcode::from_raw(raw).parameter_count(),
+                expected,
+                "opcode 0x{raw:02X}"
+            );
         }
     }
 
