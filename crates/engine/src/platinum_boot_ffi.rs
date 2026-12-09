@@ -202,16 +202,23 @@ extern "C" fn platinum_mi_guest_address(
     access_size: u32,
     required_alignment: u32,
 ) -> *mut c_void {
-    if access_size == 0 || required_alignment == 0 || !required_alignment.is_power_of_two() {
+    if access_size == 0
+        || required_alignment == 0
+        || !required_alignment.is_power_of_two()
+        || !address.is_multiple_of(required_alignment)
+    {
         return core::ptr::null_mut();
     }
 
+    // O contrato DS exige o alinhamento do endereço guest. Os adaptadores MI
+    // usam acessos little-endian byte a byte, portanto o backing host não
+    // precisa imitar o alinhamento físico ARM para executar a mesma operação.
     let translated = with_active_session_mut(|session| {
         session.resolve_host_pointer(
             GuestMemoryDomain::Arm9,
             GuestAddress::new(address),
             access_size as usize,
-            required_alignment as usize,
+            1,
         )
     });
 
