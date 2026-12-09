@@ -517,6 +517,20 @@ impl PlatformInputMapper {
     ) -> Result<PlatformInputState, InputRouterError> {
         let state = self.map_frame(frame, layout, viewport);
         router.set_host_state(state.ds)?;
+
+        let (stylus_down, stylus_x, stylus_y) = match state.ds.touch {
+            Some(point) => (true, point.x, point.y),
+            None => (false, 0, 0),
+        };
+        // A validação do DsInputState e o mapper garantem o intervalo 256×192.
+        // O mesmo snapshot alimenta PAD_Read/TP_* no código original de Platinum.
+        let _ = crate::platinum_boot_ffi::publish_platinum_input_snapshot(
+            state.ds.buttons,
+            state.ds.lid_closed,
+            stylus_down,
+            stylus_x,
+            stylus_y,
+        );
         Ok(state)
     }
 
