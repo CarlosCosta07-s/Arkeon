@@ -132,6 +132,14 @@ fn active_binding() -> Option<ActiveNitroFsBinding> {
     ACTIVE_BINDINGS.with(|bindings| bindings.borrow().last().map(|(_, binding)| *binding))
 }
 
+/// Informa se um NitroFsRuntime derivado do cartucho está vinculado nesta thread.
+///
+/// Este teste é usado por CARD_Init, que ocorre antes de FS_Init no boot original.
+#[must_use]
+pub fn nitro_fs_api_is_bound() -> bool {
+    active_binding().is_some()
+}
+
 /// Número de chamadas FS_* que ocorreram sem runtime ou falharam.
 #[must_use]
 pub fn nitro_fs_api_failure_count() -> u64 {
