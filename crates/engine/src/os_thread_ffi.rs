@@ -122,7 +122,7 @@ fn os_sleep_duration(milliseconds: u32) -> Duration {
 #[unsafe(export_name = "OS_Sleep")]
 pub extern "C" fn os_sleep(milliseconds: u32) {
     if crate::os_tick_ffi::OS_IsTickAvailable() == 0
-        || crate::os_alarm_ffi::OS_IsAlarmAvailable() == 0
+        || crate::os_alarm_ffi::os_is_alarm_available() == 0
     {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
         return;
