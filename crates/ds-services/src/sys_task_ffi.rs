@@ -75,6 +75,28 @@ impl PlatinumSystemTaskManagerPrefixWire {
             self.print_task_mgr,
         ]
     }
+
+    /// Returns the host ABI size, alignment and ten System-prefix field offsets.
+    ///
+    /// The result is compared against the original upstream `System` declaration
+    /// when the pinned Platinum unit is linked into the host.
+    #[must_use]
+    pub fn abi_layout() -> [usize; 12] {
+        [
+            size_of::<Self>(),
+            align_of::<Self>(),
+            offset_of!(Self, vblank_callback),
+            offset_of!(Self, vblank_callback_data),
+            offset_of!(Self, hblank_callback),
+            offset_of!(Self, hblank_callback_data),
+            offset_of!(Self, dummy_callback_10),
+            offset_of!(Self, dummy_callback_14),
+            offset_of!(Self, main_task_mgr),
+            offset_of!(Self, vblank_task_mgr),
+            offset_of!(Self, post_vblank_task_mgr),
+            offset_of!(Self, print_task_mgr),
+        ]
+    }
 }
 
 impl Default for PlatinumSystemTaskManagerPrefixWire {
