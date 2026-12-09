@@ -641,7 +641,6 @@ pub fn pm_is_initialized() -> bool {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_Init")]
 pub extern "C" fn os_init() {
-    retain_nitro_touch_exports_for_linker();
     let result = with_active_session_mut(|session| {
         crate::platinum_os_init::initialize_platinum_os_init_foundation(session, 128)
             .map_err(|error| error.to_string())?;
@@ -709,27 +708,6 @@ pub fn reset_platinum_boot_api_state_for_session() {
     TOUCH_CALIBRATION_Y_DOT_SIZE.store(0, Ordering::Release);
 }
 
-// Force-link the pointer-bearing Nitro touchscreen exports when the upstream
-// system.c object references them. Some MSVC static-library link paths otherwise
-// discard these Rust export objects although the corresponding C symbols are used.
-#[used]
-static NITRO_TOUCH_LINK_ANCHOR: (
-    unsafe extern "C" fn(*const NitroTouchCalibration),
-    unsafe extern "C" fn(*mut NitroTouchData) -> i32,
-    unsafe extern "C" fn(*mut NitroTouchData),
-    unsafe extern "C" fn(*mut NitroTouchData, *const NitroTouchData),
-) = (
-    tp_set_calibrate_param,
-    tp_request_raw_sampling,
-    tp_get_latest_raw_point_in_auto,
-    tp_get_calibrated_point,
-);
-
-#[inline(never)]
-fn retain_nitro_touch_exports_for_linker() {
-    core::hint::black_box(&NITRO_TOUCH_LINK_ANCHOR);
-}
-
 /// NitroSDK PAD_DetectFold: informa se a tampa está fechada no host.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "PAD_DetectFold")]
@@ -767,6 +745,7 @@ pub extern "C" fn tp_get_user_info(_parameter: *mut NitroTouchCalibration) -> i3
 ///
 /// parameter deve apontar para uma estrutura NitroTouchCalibration legível.
 #[allow(non_snake_case)]
+#[unsafe(export_name = "TP_SetCalibrateParam")]
 pub unsafe extern "C" fn tp_set_calibrate_param(parameter: *const NitroTouchCalibration) {
     if parameter.is_null()
         || !(parameter as usize).is_multiple_of(core::mem::align_of::<NitroTouchCalibration>())
@@ -791,6 +770,7 @@ pub unsafe extern "C" fn tp_set_calibrate_param(parameter: *const NitroTouchCali
 ///
 /// destination deve apontar para uma estrutura NitroTouchData alinhada e gravável.
 #[allow(non_snake_case)]
+#[unsafe(export_name = "TP_RequestRawSampling")]
 pub unsafe extern "C" fn tp_request_raw_sampling(destination: *mut NitroTouchData) -> i32 {
     let _ = write_touch_sample(destination);
     0
@@ -802,6 +782,7 @@ pub unsafe extern "C" fn tp_request_raw_sampling(destination: *mut NitroTouchDat
 ///
 /// destination deve apontar para uma estrutura NitroTouchData alinhada e gravável.
 #[allow(non_snake_case)]
+#[unsafe(export_name = "TP_GetLatestRawPointInAuto")]
 pub unsafe extern "C" fn tp_get_latest_raw_point_in_auto(destination: *mut NitroTouchData) {
     let _ = write_touch_sample(destination);
 }
@@ -816,6 +797,7 @@ pub unsafe extern "C" fn tp_get_latest_raw_point_in_auto(destination: *mut Nitro
 /// destination deve ser gravável e source deve ser legível, ambos com alinhamento
 /// e tamanho compatíveis com NitroTouchData.
 #[allow(non_snake_case)]
+#[unsafe(export_name = "TP_GetCalibratedPoint")]
 pub unsafe extern "C" fn tp_get_calibrated_point(
     destination: *mut NitroTouchData,
     source: *const NitroTouchData,
