@@ -62,13 +62,13 @@ A integração de Geometry Engine **não significa GX completo nem compatibilida
 
 ### CI mais recente
 
-Na execução [GitHub Actions #48302440505](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48302440505), associada ao commit `f9cc00058a2a79d77579479b7ff6ae9296da00a5b4f5d7ea7bf7b376b6a214ae`, todos os quatro jobs passaram:
+Na execução [GitHub Actions #48304072193](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48304072193), associada ao commit `9d2ab3c600bf26033e15ed0486befa25c3d032ce108090f3769c3032e640053e`, todos os quatro jobs passaram:
 
-- Linux e Windows: formatação, compilação do host de diagnóstico, testes do workspace, SaveTable, ABI C/Rust, Clippy e verificação do ícone.
+- Linux e Windows: formatação, compilação do host de diagnóstico, testes do workspace (incluindo os testes de snapshot/buffers reutilizáveis), SaveTable, ABI C/Rust, Clippy e verificação do ícone.
 - SDL3/OpenGL host: compilação passou.
 - Android arm64: compilação cruzada do runtime e das crates de compatibilidade C/Rust passou.
 
-Essa execução valida build e testes automatizados, não o boot de Platinum nem gameplay. O estado detalhado e a sequência de trabalho ficam em [docs/ROADMAP.md](docs/ROADMAP.md).
+Essa execução valida build e testes automatizados, não o boot de Platinum nem gameplay. As cópias de memória VRAM continuam presentes; a mudança evita recriar alocações, mas ainda precisa de benchmark para medir o custo de cópia por frame. O estado detalhado e a sequência de trabalho ficam em [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Estrutura
 
