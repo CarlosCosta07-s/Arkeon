@@ -411,7 +411,7 @@ pub extern "C" fn check_for_memory_tampering() {
 
 /// Inicializa CTRDG: registra Slot-2 ausente e executa o dummy-init PXI.
 fn initialize_ctrdg_for_session(session: &mut GuestMemorySession) -> bool {
-    const CTRDG_MODULE_INFO: u32 = 0x02FF_FC30;
+    const CTRDG_MODULE_INFO: u32 = 0x027F_FC30;
     const CTRDG_NO_SLOT2_MODULE: u16 = 0xFFFF;
 
     if session
@@ -465,7 +465,7 @@ pub extern "C" fn ctrdg_is_existed_at_init() -> i32 {
         session
             .read_u16_le(
                 GuestMemoryDomain::Arm9,
-                GuestAddress::new(0x02FF_FC30),
+                GuestAddress::new(0x027F_FC30),
             )
             .is_ok_and(|module_id| module_id != 0xFFFF)
     })
