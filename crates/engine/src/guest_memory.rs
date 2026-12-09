@@ -1847,6 +1847,12 @@ impl GuestMemorySession {
         self.geometry_fifo.hardware_registers_snapshot()
     }
 
+    /// Bits 30-31 do GXSTAT configurados pelo software guest.
+    #[must_use]
+    pub const fn geometry_fifo_irq_mode(&self) -> u8 {
+        self.geometry_fifo.fifo_irq_mode()
+    }
+
     /// Retira uma entrada do PIPE GX para o consumidor host da Geometry Engine.
     pub fn take_geometry_fifo_pipe_entry(&mut self) -> Option<DsGeometryFifoEntry> {
         self.geometry_fifo.take_pipe_entry()

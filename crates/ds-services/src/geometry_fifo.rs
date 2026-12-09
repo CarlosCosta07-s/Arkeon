@@ -506,6 +506,12 @@ impl DsGeometryFifo {
         }
     }
 
+    /// Bits de IRQ FIFO configurados em GXSTAT (bits 30-31).
+    #[must_use]
+    pub const fn fifo_irq_mode(&self) -> u8 {
+        self.fifo_irq_mode
+    }
+
     /// Snapshot dos registradores de controle 3D graváveis.
     #[must_use]
     pub const fn hardware_registers_snapshot(&self) -> &[u8; GX_3D_CONTROL_REGISTERS_BYTES] {

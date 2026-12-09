@@ -116,7 +116,7 @@ unsafe extern "C" {
         parameters: *const u32,
         parameter_count: u32,
     ) -> i32;
-    fn arkeon_eidos_g3d_acknowledge_stack_reset() -> i32;
+    fn arkeon_eidos_g3d_acknowledge_stack_reset(irq_mode: u32) -> i32;
     fn arkeon_eidos_g3d_finish(
         previous_frame_count: u32,
         rgba: *mut u8,
@@ -184,9 +184,8 @@ impl EidosHardware3dSession {
         };
         // SAFETY: os slices emprestados permanecem dentro do binding; o C não
         // guarda nenhum ponteiro após arkeon_eidos_g3d_unbind.
-        let result = unsafe {
-            arkeon_eidos_g3d_begin(&input, i32::from(self.reset_pending))
-        };
+        let reset_engine = if self.reset_pending { 1 } else { 0 };
+        let result = unsafe { arkeon_eidos_g3d_begin(&input, reset_engine) };
         if result != 0 {
             // SAFETY: unbind only clears C-side pointer slots.
             unsafe { arkeon_eidos_g3d_unbind() };
@@ -252,9 +251,13 @@ impl EidosHardware3dBinding<'_, '_> {
     /// # Errors
     ///
     /// Retorna erro se o motor nativo não estiver vinculado.
-    pub fn acknowledge_stack_reset(&mut self) -> Result<(), EidosHardware3dError> {
+    pub fn acknowledge_stack_reset(
+        &mut self,
+        irq_mode: u8,
+    ) -> Result<(), EidosHardware3dError> {
         // SAFETY: o binding mantém o estado I/O instalado até finish/drop.
-        let result = unsafe { arkeon_eidos_g3d_acknowledge_stack_reset() };
+        let result =
+            unsafe { arkeon_eidos_g3d_acknowledge_stack_reset(u32::from(irq_mode & 3)) };
         if result != 0 {
             return Err(EidosHardware3dError::NativeFailure(result));
         }

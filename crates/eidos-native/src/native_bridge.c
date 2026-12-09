@@ -481,12 +481,12 @@ int32_t arkeon_eidos_g3d_command(
     return 0;
 }
 
-int32_t arkeon_eidos_g3d_acknowledge_stack_reset(void)
+int32_t arkeon_eidos_g3d_acknowledge_stack_reset(uint32_t irq_mode)
 {
     if (arkeon_eidos_g3d_io == NULL) {
         return -1;
     }
-    g3d_hw_write_gxstat(0x00008000u);
+    g3d_hw_write_gxstat(0x00008000u | ((irq_mode & 3u) << 30));
     return 0;
 }
 
