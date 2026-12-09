@@ -523,11 +523,11 @@ mod tests {
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
     };
+    use crate::{EnginePhase, GameRuntime, GameRuntimeError};
     use arkeon_cartridge::{
         NdsArm9ModuleParams, NdsOverlayTable, OverlayProcessor, PLATINUM_SDK_TS_DTCM_BASE,
         PLATINUM_SDK_TS_DTCM_SIZE, PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsMainArenaLayout,
     };
-    use crate::{EnginePhase, GameRuntime, GameRuntimeError};
 
     fn synthetic_arm9_guest_session() -> super::PlatinumArm9GuestSession {
         let load_address = arkeon_cartridge::PLATINUM_SDK_TS_MAIN_RAM_START;
@@ -550,13 +550,13 @@ mod tests {
         expanded_arm9[0x40] = 0x47;
         expanded_arm9[0x41] = 0xA9;
 
-        let params =
-            NdsArm9ModuleParams::parse(&expanded_arm9, load_address, 0).expect("module params sintéticos");
+        let params = NdsArm9ModuleParams::parse(&expanded_arm9, load_address, 0)
+            .expect("module params sintéticos");
         let overlays = NdsOverlayTable::empty(OverlayProcessor::Arm9);
-        let layout =
-            PlatinumSdkTsMainArenaLayout::measure(&params, &overlays).expect("layout Main sintético");
-        let dtcm_layout =
-            PlatinumSdkTsDtcMemoryLayout::measure(&params, &overlays).expect("layout DTCM sintético");
+        let layout = PlatinumSdkTsMainArenaLayout::measure(&params, &overlays)
+            .expect("layout Main sintético");
+        let dtcm_layout = PlatinumSdkTsDtcMemoryLayout::measure(&params, &overlays)
+            .expect("layout DTCM sintético");
         let main_ram_backing = layout
             .materialize_backing(&params, &expanded_arm9)
             .expect("materializar Main RAM sintética");
@@ -564,12 +564,9 @@ mod tests {
             .materialize_backing(&params, &expanded_arm9)
             .expect("materializar DTCM sintético");
         let mut guest_memory = new_platinum_arm9_guest_memory_session();
-        let backings = install_arm9_memory_backings(
-            &mut guest_memory,
-            &main_ram_backing,
-            &dtcm_backing,
-        )
-        .expect("instalar backings ARM9 sintéticos");
+        let backings =
+            install_arm9_memory_backings(&mut guest_memory, &main_ram_backing, &dtcm_backing)
+                .expect("instalar backings ARM9 sintéticos");
 
         super::PlatinumArm9GuestSession {
             guest_memory,
@@ -589,9 +586,11 @@ mod tests {
         let premature_session = synthetic_arm9_guest_session();
         assert_eq!(
             runtime.attach_platinum_guest_session(premature_session),
-            Err(GameRuntimeError::PlatinumGuestSessionAttachOutsideLoadingPhase {
-                actual: EnginePhase::AwaitingCartridge,
-            })
+            Err(
+                GameRuntimeError::PlatinumGuestSessionAttachOutsideLoadingPhase {
+                    actual: EnginePhase::AwaitingCartridge,
+                }
+            )
         );
         assert!(runtime.platinum_guest_session().is_none());
 
