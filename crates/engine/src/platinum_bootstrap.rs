@@ -15,6 +15,7 @@ use arkeon_cartridge::{
     PLATINUM_SDK_TS_MAIN_RAM_START, PlatinumSdkTsDtcMemoryLayout,
     PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
 };
+use arkeon_ds_services::sys_task_ffi::{PlatinumSystemTaskManagerPrefixWire, SysTaskManagerWire};
 use arkeon_ds_services::os_arena_ffi::{
     Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity, Arkeon_HostArenaIsConfigured,
     Arkeon_HostArenaIsInitialized, bind_platinum_main_arena_backing,
@@ -252,6 +253,7 @@ impl PlatinumMainArenaPreparation {
 
         Ok(PlatinumArm9GuestSession {
             guest_memory,
+            system_prefix: Box::new(PlatinumSystemTaskManagerPrefixWire::new()),
             backings,
             layout: self.layout,
             dtcm_layout: self.dtcm_layout,
@@ -321,6 +323,9 @@ fn new_platinum_arm9_guest_memory_session() -> GuestMemorySession {
 /// serviços Nitro recebem acesso à mesma `GuestMemorySession`.
 pub struct PlatinumArm9GuestSession {
     guest_memory: GuestMemorySession,
+    // Boxed so C task-manager bindings keep a stable System-prefix address
+    // when this session moves into GameRuntime or between host owners.
+    system_prefix: Box<PlatinumSystemTaskManagerPrefixWire>,
     backings: PlatinumArm9MemoryBackings,
     layout: PlatinumSdkTsMainArenaLayout,
     dtcm_layout: PlatinumSdkTsDtcMemoryLayout,
@@ -335,6 +340,7 @@ impl fmt::Debug for PlatinumArm9GuestSession {
         formatter
             .debug_struct("PlatinumArm9GuestSession")
             .field("backings", &self.backings)
+            .field("system_task_managers", &self.system_prefix.manager_pointers())
             .field("layout", &self.layout)
             .field("dtcm_layout", &self.dtcm_layout)
             .field("minimum_known_boot_bytes", &self.minimum_known_boot_bytes)
@@ -355,6 +361,37 @@ impl PlatinumArm9GuestSession {
     /// Acesso mutável ao mesmo mapa durante a preparação e execução do jogo.
     pub fn memory_mut(&mut self) -> &mut GuestMemorySession {
         &mut self.guest_memory
+    }
+
+    /// Inicializa os heaps raiz e os quatro SysTaskManagers sobre a Main Arena
+    /// desta mesma sessão, mantendo o prefixo System vivo enquanto os símbolos
+    /// C globais estiverem vinculados.
+    ///
+    /// O chamador deve garantir exclusividade do fluxo de inicialização: nenhum
+    /// worker, callback ou handler pode acessar arenas/heap/managers durante
+    /// esta composição. A sessão permanece proprietária do prefixo após retornar.
+    pub fn initialize_platinum_heap_and_task_managers(
+        &mut self,
+        lock_step_limit: u32,
+        pre_size: u32,
+    ) -> Result<
+        crate::platinum_os_init::PlatinumHeapAndTaskManagerInitReport,
+        crate::platinum_os_init::PlatinumHeapAndTaskManagerInitError,
+    > {
+        crate::platinum_os_init::initialize_platinum_os_init_heap_and_task_managers(
+            &mut self.guest_memory,
+            lock_step_limit,
+            pre_size,
+            self.system_prefix.as_mut(),
+        )
+    }
+
+    /// Ponteiros dos quatro managers ligados ao prefixo System persistente.
+    ///
+    /// Permanecem válidos até o teardown ordenado dos serviços host desta sessão.
+    #[must_use]
+    pub fn system_task_manager_pointers(&self) -> [*mut SysTaskManagerWire; 4] {
+        self.system_prefix.manager_pointers()
     }
 
     /// Identificadores das regiões Main RAM e DTCM desta sessão.
@@ -589,6 +626,7 @@ mod tests {
 
         super::PlatinumArm9GuestSession {
             guest_memory,
+            system_prefix: Box::new(PlatinumSystemTaskManagerPrefixWire::new()),
             backings,
             layout,
             dtcm_layout,
