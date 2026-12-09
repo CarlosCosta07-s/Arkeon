@@ -568,7 +568,12 @@ pub fn reset_platinum_boot_api_state_for_session() {
 
 #[cfg(test)]
 mod tests {
-    use super::{md5_digest, mix_entropy_word, os_get_low_entropy_data};
+    use super::{
+        bind_platinum_boot_api, ctrdg_init, ctrdg_is_existed_at_init, md5_digest,
+        mix_entropy_word, os_get_low_entropy_data, pm_init, pm_is_initialized,
+        platinum_boot_api_failure_count, with_active_session_mut,
+    };
+    use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
     #[test]
     fn md5_matches_rfc_1321_known_vectors() {
@@ -586,6 +591,45 @@ mod tests {
                 0x7f, 0x72
             ]
         );
+    }
+
+    #[test]
+    fn ctrdg_init_sets_the_no_slot2_module_id_and_consumes_arm7_dummy_word() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+
+        let failures_before = platinum_boot_api_failure_count();
+        let _boot_binding = bind_platinum_boot_api(&mut session);
+        ctrdg_init();
+
+        assert_eq!(ctrdg_is_existed_at_init(), 0);
+        assert_eq!(
+            with_active_session_mut(|active| {
+                active
+                    .read_u16_le(
+                        GuestMemoryDomain::Arm9,
+                        GuestAddress::new(0x027F_FC30),
+                    )
+                    .expect("module info no shared work")
+            }),
+            Some(0xFFFF)
+        );
+        assert_eq!(platinum_boot_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn pm_init_validates_the_arm7_backlight_utility_protocol() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+
+        let failures_before = platinum_boot_api_failure_count();
+        let _boot_binding = bind_platinum_boot_api(&mut session);
+        pm_init();
+
+        assert!(pm_is_initialized());
+        assert_eq!(platinum_boot_api_failure_count(), failures_before);
     }
 
     #[test]
