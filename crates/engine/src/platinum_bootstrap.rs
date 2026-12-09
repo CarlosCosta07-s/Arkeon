@@ -11,7 +11,8 @@ use crate::guest_memory::{
     GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemoryRegionId, GuestMemorySession,
 };
 use arkeon_cartridge::{
-    NitroFs, NitroFsError, PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE, PlatinumSdkTsDtcMemoryLayout,
+    NitroFs, NitroFsError, PLATINUM_SDK_TS_DTCM_SIZE, PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE,
+    PlatinumSdkTsDtcMemoryLayout,
     PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
 };
 use arkeon_ds_services::os_arena_ffi::{
@@ -222,11 +223,9 @@ impl PlatinumMainArenaPreparation {
     pub fn install_into_guest_session(
         self,
     ) -> Result<PlatinumArm9GuestSession, PlatinumMainArenaPreparationError> {
-        let main_ram_size = PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize;
-        let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
         let main_ram_backing_size = self.main_ram_backing.len();
         let dtcm_backing_size = self.dtcm_backing.len();
-        let mut guest_memory = GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size);
+        let mut guest_memory = new_platinum_arm9_guest_memory_session();
         let backings = install_arm9_memory_backings(
             &mut guest_memory,
             &self.main_ram_backing,
@@ -289,6 +288,12 @@ impl PlatinumArm9MemoryBackings {
     pub const fn dtcm_region(self) -> GuestMemoryRegionId {
         self.dtcm_region
     }
+}
+
+fn new_platinum_arm9_guest_memory_session() -> GuestMemorySession {
+    let main_ram_size = PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize;
+    let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
+    GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size)
 }
 
 /// Proprietário das regiões Main RAM e DTCM de uma sessão ARM9 de Platinum.
@@ -497,7 +502,10 @@ fn install_dtcm_backing(
 
 #[cfg(test)]
 mod tests {
-    use super::{PlatinumMainArenaPreparationError, install_arm9_memory_backings};
+    use super::{
+        PlatinumMainArenaPreparationError, install_arm9_memory_backings,
+        new_platinum_arm9_guest_memory_session,
+    };
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
     };
@@ -510,7 +518,7 @@ mod tests {
         let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
         let main_ram_backing = vec![0x33; main_ram_size];
         let dtcm_backing = vec![0x5A; dtcm_size];
-        let mut session = GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size);
+        let mut session = new_platinum_arm9_guest_memory_session();
 
         let backings = install_arm9_memory_backings(&mut session, &main_ram_backing, &dtcm_backing)
             .expect("instalar imagem Main RAM e DTCM antes de OS_Init");
