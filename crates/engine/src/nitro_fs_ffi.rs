@@ -351,6 +351,11 @@ pub extern "C" fn fs_get_table_size() -> u32 {
 }
 
 /// NitroSDK FS_LoadTable: copia FAT/FNT reais para a memória fornecida pelo jogo.
+///
+/// # Safety
+///
+/// destination deve apontar para size bytes graváveis dentro da reserva ativa
+/// da Main Arena, e a região deve permanecer válida durante a chamada.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "FS_LoadTable")]
 pub unsafe extern "C" fn fs_load_table(destination: *mut u8, size: u32) -> i32 {
