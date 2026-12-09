@@ -2895,7 +2895,7 @@ fn main() {
     )
     .unwrap_or_else(|error| panic!("auditoria da entrada nativa Platinum falhou: {error}"));
     println!(
-        "cargo:warning=entrada Platinum auditada: NitroMain e InitSystem mantêm a ordem upstream; ainda não estão compilados/executados"
+        "cargo:warning=system.c original de Platinum compilado e ABI-probed; InitSystem ainda não foi executado. NitroMain continua pendente."
     );
 
     let overlay_metadata_paths = [
