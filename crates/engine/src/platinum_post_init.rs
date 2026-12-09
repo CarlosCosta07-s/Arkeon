@@ -59,9 +59,8 @@ impl Display for PlatinumPostInitError {
             Self::VramClearMismatch => {
                 formatter.write_str("InitVRAM não zerou o backing físico da VRAM")
             }
-            Self::OamInitializationMismatch => {
-                formatter.write_str("OAM não corresponde ao preenchimento original com palavras 0x000000C0")
-            }
+            Self::OamInitializationMismatch => formatter
+                .write_str("OAM não corresponde ao preenchimento original com palavras 0x000000C0"),
             Self::PaletteInitializationMismatch => {
                 formatter.write_str("InitVRAM não zerou toda a palette RAM")
             }
@@ -130,10 +129,8 @@ pub fn run_platinum_post_init(
         // SAFETY: os endereços são probes das funções originais vinculadas no
         // mesmo objeto C. O binding da sessão e o tradutor MI duram pelas duas
         // chamadas síncronas e por todos os serviços alcançados a partir delas.
-        let init_vram: unsafe extern "C" fn() =
-            unsafe { core::mem::transmute(init_vram_entry) };
-        let init_input: unsafe extern "C" fn() =
-            unsafe { core::mem::transmute(init_input_entry) };
+        let init_vram: unsafe extern "C" fn() = unsafe { core::mem::transmute(init_vram_entry) };
+        let init_input: unsafe extern "C" fn() = unsafe { core::mem::transmute(init_input_entry) };
         unsafe {
             init_vram();
             init_input();
@@ -148,14 +145,12 @@ pub fn run_platinum_post_init(
         ));
     }
 
-    let lcdc_api_failures =
-        gx_vram_lcdc_api_failure_count().saturating_sub(gx_failures_before);
+    let lcdc_api_failures = gx_vram_lcdc_api_failure_count().saturating_sub(gx_failures_before);
     if lcdc_api_failures != 0 {
         return Err(PlatinumPostInitError::LcdcApiFailures(lcdc_api_failures));
     }
 
-    let boot_failures =
-        platinum_boot_api_failure_count().saturating_sub(boot_failures_before);
+    let boot_failures = platinum_boot_api_failure_count().saturating_sub(boot_failures_before);
     if boot_failures != 0 {
         return Err(PlatinumPostInitError::BootApiFailures(boot_failures));
     }
@@ -215,7 +210,6 @@ pub fn run_platinum_post_init(
     })
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,13 +233,12 @@ mod tests {
             (0x0500_0000, palette_size),
             (0x0700_0000, oam_size),
         ] {
-            let pointer = memory
-                .resolve_host_pointer(
-                    GuestMemoryDomain::Arm9,
-                    GuestAddress::new(address),
-                    size,
-                    4,
-                )
+            let pointer = memory.resolve_host_pointer(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(address),
+                size,
+                4,
+            )
                 .expect("endereço DS deve resolver para backing host especializado");
             // SAFETY: o ponteiro foi resolvido por GuestMemorySession para um
             // intervalo contíguo, gravável, alinhado e coberto pelo backing.
@@ -294,9 +287,11 @@ mod tests {
 
         let display = memory.display_memory_snapshot();
         assert!(display.palette_ram().iter().all(|byte| *byte == 0));
-        assert!(display
-            .oam()
-            .chunks_exact(4)
-            .all(|word| word[0] == 0xC0 && word[1..] == [0, 0, 0]));
+        assert!(
+            display
+                .oam()
+                .chunks_exact(4)
+                .all(|word| word[0] == 0xC0 && word[1..] == [0, 0, 0])
+        );
     }
 }
