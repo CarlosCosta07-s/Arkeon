@@ -414,8 +414,9 @@ fn inspect_cartridge(
                 .platinum_guest_session()
                 .expect("sessão ARM9 acabou de ser anexada")
                 .backings();
-            // preSize=0 é intencional neste diagnóstico: a origem upstream
-            // OS_GetLowEntropyData + MATH_CalcMD5 ainda não foi conectada.
+            // preSize=0 é intencional neste diagnóstico: a coleta dos oito
+            // words por OS_GetLowEntropyData ainda não foi conectada. O MD5
+            // e a soma/alinhamento de Platinum já possuem teste independente.
             // A API do proprietário mantém System e GuestMemory no mesmo ciclo.
             let report = runtime
                 .platinum_guest_session_mut()
@@ -466,7 +467,7 @@ fn inspect_cartridge(
                 report.task_managers_initialized
             );
             println!(
-                "preSize do diagnóstico: {} (MD5/low-entropy original pendente)",
+                "preSize do diagnóstico: {} (coleta OS_GetLowEntropyData pendente)",
                 report.pre_size
             );
             println!(
