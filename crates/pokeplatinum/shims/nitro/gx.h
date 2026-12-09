@@ -2,10 +2,11 @@
 #define ARKEON_POKEPLATINUM_NITRO_GX_SHIM_H
 
 /*
- * Minimal GX declarations needed to parse Platinum headers in the isolated
- * SaveTable size probe. No GX register behavior or graphics ABI is provided.
+ * GX declarations used by Platinum host units. Register behavior is supplied
+ * by Arkeon's renderer and guest-memory services, not by this header.
  */
 #include <stdint.h>
+#include <nitro/types.h>
 
 /* NitroSDK GXcommon.h defines GXRgb as u16. */
 typedef uint16_t GXRgb;
@@ -59,9 +60,38 @@ typedef enum GXVRamLCDC {
     GX_VRAM_LCDC_ALL = 0x01FF
 } GXVRamLCDC;
 
-/* Session-bound implementations of the Platinum Nitro GX LCDC API. */
+typedef enum GXDispSelect {
+    GX_DISP_SELECT_MAIN_SUB = 0,
+    GX_DISP_SELECT_SUB_MAIN = 1
+} GXDispSelect;
+
+#define GX_DEFAULT_DMAID 0u
+#define GX_POWER_ALL 0x000Fu
+
+/* DS address constants used by the original Platinum InitVRAM routine. */
+#define HW_LCDC_VRAM      0x06800000u
+#define HW_LCDC_VRAM_SIZE 0x000A4000u
+#define HW_OAM            0x07000000u
+#define HW_OAM_SIZE       0x00000400u
+#define HW_DB_OAM         0x07000400u
+#define HW_DB_OAM_SIZE    0x00000400u
+#define HW_PLTT           0x05000000u
+#define HW_PLTT_SIZE      0x00000400u
+#define HW_DB_PLTT        0x05000400u
+#define HW_DB_PLTT_SIZE   0x00000400u
+
+/* Session-bound LCDC services already implemented by Arkeon. */
 void GX_SetBankForLCDC(int lcdc);
 GXVRamLCDC GX_DisableBankForLCDC(void);
+
+/* Host-side implementations must be wired before these are called at runtime. */
+void GX_SetPower(u32 power);
+void GX_Init(void);
+void GX_DispOff(void);
+void GXS_DispOff(void);
+void GX_SetDispSelect(GXDispSelect select);
+void GX_VBlankIntr(BOOL enable);
+void GX_HBlankIntr(BOOL enable);
 
 typedef enum GXDispMode {
     GX_DISPMODE_GRAPHICS = 0x01,
