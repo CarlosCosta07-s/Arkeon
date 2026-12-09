@@ -27,7 +27,6 @@ use arkeon_engine::{
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
 
-
 #[derive(Debug, PartialEq, Eq)]
 enum DiagnosticAction {
     Summary,
@@ -388,8 +387,7 @@ fn inspect_cartridge(
                 prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
             let mut guest_session = preparation.install_into_guest_session()?;
             let backings = guest_session.backings();
-            let report =
-                initialize_platinum_os_init_foundation(guest_session.memory_mut(), 512)?;
+            let report = initialize_platinum_os_init_foundation(guest_session.memory_mut(), 512)?;
 
             println!();
             println!("Prefixo host de OS_Init validado para Platinum.");
