@@ -654,6 +654,27 @@ impl DsGeometryFifo {
     }
 }
 
+fn overlaps_mmio_range(address: u32, length: usize, base: u32, size: usize) -> bool {
+    let start = u64::from(address);
+    let end = start.saturating_add(length as u64);
+    let range_start = u64::from(base);
+    let range_end = range_start + size as u64;
+    start < range_end && range_start < end
+}
+
+fn mmio_range_offset(address: u32, length: usize, base: u32, size: usize) -> Option<usize> {
+    let offset = address.checked_sub(base)? as usize;
+    let end = offset.checked_add(length)?;
+    (end <= size).then_some(offset)
+}
+
+fn copy_u32_words(words: &[u32], byte_offset: usize, output: &mut [u8]) {
+    for (index, byte) in output.iter_mut().enumerate() {
+        let absolute = byte_offset + index;
+        *byte = (words[absolute / 4] >> ((absolute % 4) * 8)) as u8;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -878,26 +899,5 @@ mod tests {
             Err(DsGeometryFifoError::NonTrailingEmptySlot { slot: 2 })
         );
         assert_eq!(fifo.pending_entry_count(), 0);
-    }
-}
-
-fn overlaps_mmio_range(address: u32, length: usize, base: u32, size: usize) -> bool {
-    let start = u64::from(address);
-    let end = start.saturating_add(length as u64);
-    let range_start = u64::from(base);
-    let range_end = range_start + size as u64;
-    start < range_end && range_start < end
-}
-
-fn mmio_range_offset(address: u32, length: usize, base: u32, size: usize) -> Option<usize> {
-    let offset = address.checked_sub(base)? as usize;
-    let end = offset.checked_add(length)?;
-    (end <= size).then_some(offset)
-}
-
-fn copy_u32_words(words: &[u32], byte_offset: usize, output: &mut [u8]) {
-    for (index, byte) in output.iter_mut().enumerate() {
-        let absolute = byte_offset + index;
-        *byte = (words[absolute / 4] >> ((absolute % 4) * 8)) as u8;
     }
 }
