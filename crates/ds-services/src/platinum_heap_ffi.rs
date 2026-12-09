@@ -10,6 +10,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::platinum_heap_init::PlatinumHeapInitLayout;
+use crate::platinum_heap_profile::{
+    PLATINUM_APPLICATION_HEAP_SIZE, PLATINUM_DEBUG_HEAP_SIZE, PLATINUM_SAVE_HEAP_SIZE,
+    PLATINUM_SYSTEM_HEAP_SIZE, PLATINUM_TOTAL_LOGICAL_HEAPS,
+};
 
 const OS_ARENA_MAIN: u32 = 0;
 const OS_ARENA_MAINEX: u32 = 2;
@@ -309,19 +313,19 @@ pub extern "C" fn Arkeon_InitializePlatinumHeapSystem(pre_size: u32) -> i32 {
 
     let templates = [
         PlatinumHeapParamWire {
-            size: 0xD200,
+            size: PLATINUM_SYSTEM_HEAP_SIZE as u32,
             arena: OS_ARENA_MAIN,
         },
         PlatinumHeapParamWire {
-            size: 0x20E00,
+            size: PLATINUM_SAVE_HEAP_SIZE as u32,
             arena: OS_ARENA_MAIN,
         },
         PlatinumHeapParamWire {
-            size: 0x10,
+            size: PLATINUM_DEBUG_HEAP_SIZE as u32,
             arena: OS_ARENA_MAIN,
         },
         PlatinumHeapParamWire {
-            size: 0x10D800,
+            size: PLATINUM_APPLICATION_HEAP_SIZE as u32,
             arena: OS_ARENA_MAIN,
         },
     ];
@@ -331,7 +335,7 @@ pub extern "C" fn Arkeon_InitializePlatinumHeapSystem(pre_size: u32) -> i32 {
         record_heap_error();
         return 0;
     }
-    match initialize_heap_system(&templates, 128, pre_size) {
+    match initialize_heap_system(&templates, PLATINUM_TOTAL_LOGICAL_HEAPS, pre_size) {
         Ok(info) => {
             *state = Some(info);
             1
