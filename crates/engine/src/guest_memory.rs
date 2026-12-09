@@ -206,6 +206,11 @@ impl PxiReceiveService {
             .map(|rtc| rtc.process_command(command, &self.system_work))
     }
 
+    /// Lê os registradores RTC compartilhados atualizados pelo responder ARM7.
+    pub fn read_rtc_register_bytes(&self, offset: usize, destination: &mut [u8]) -> bool {
+        self.system_work.read_rtc_register_bytes(offset, destination)
+    }
+
     /// Processa uma palavra do protocolo PXI do Touch Panel usando a entrada desta sessão.
     pub fn process_touch_panel_word(&self, data: u32) -> Option<u32> {
         let mut touch_panel = self
