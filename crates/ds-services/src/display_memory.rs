@@ -385,8 +385,9 @@ fn write_mirrored(destination: &mut [u8], offset: usize, input: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_REGISTER_WINDOW_BYTES, DISPLAY_SUB_REGISTERS_BASE,
-        DS_OAM_BASE, DS_OAM_BYTES, DS_PALETTE_RAM_BASE, DS_PALETTE_RAM_BYTES, DsDisplayMemory,
+        DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_POWER_CONTROL_ADDRESS, DISPLAY_REGISTER_WINDOW_BYTES,
+        DISPLAY_SUB_REGISTERS_BASE, DS_OAM_BASE, DS_OAM_BYTES, DS_PALETTE_RAM_BASE,
+        DS_PALETTE_RAM_BYTES, DsDisplayMemory,
     };
 
     #[test]

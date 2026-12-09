@@ -9,7 +9,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use arkeon_ds_services::{
-    DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_POWER_CONTROL_ADDRESS, DsInputError, DsTouchPoint,
+    DISPLAY_MAIN_REGISTERS_BASE, DsInputError, DsTouchPoint,
     DsVramView, VRAM_LCDC_ADDRESS_BASE,
 };
 use arkeon_eidos_native::hardware_2d::{

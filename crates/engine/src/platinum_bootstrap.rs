@@ -583,6 +583,7 @@ mod tests {
         GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
     };
     use crate::{EnginePhase, GameRuntime, GameRuntimeError};
+    use arkeon_ds_services::sys_task_ffi::PlatinumSystemTaskManagerPrefixWire;
     use arkeon_cartridge::{
         NdsArm9ModuleParams, NdsOverlayTable, OverlayProcessor, PLATINUM_SDK_TS_DTCM_BASE,
         PLATINUM_SDK_TS_DTCM_SIZE, PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsMainArenaLayout,
