@@ -34,9 +34,7 @@ pub struct PlatinumBootApiBindingGuard<'session> {
 }
 
 /// Vincula uma sessão Platinum aos símbolos C de OS/MI.
-pub fn bind_platinum_boot_api(
-    session: &mut GuestMemorySession,
-) -> PlatinumBootApiBindingGuard<'_> {
+pub fn bind_platinum_boot_api(session: &mut GuestMemorySession) -> PlatinumBootApiBindingGuard<'_> {
     let id = NEXT_BINDING_ID.with(|next| {
         let current = next.get();
         next.set(current.checked_add(1).unwrap_or(1));
@@ -117,14 +115,11 @@ pub extern "C" fn os_get_low_entropy_data(destination: *mut u32) {
         .duration_since(UNIX_EPOCH)
         .map_or(0_u128, |duration| duration.as_nanos());
     let sequence = ENTROPY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let seed = (clock as u64)
-        ^ ((std::process::id() as u64) << 32)
-        ^ sequence.rotate_left(19);
+    let seed = (clock as u64) ^ ((std::process::id() as u64) << 32) ^ sequence.rotate_left(19);
     let mut words = [0_u32; 8];
     for (index, word) in words.iter_mut().enumerate() {
-        *word = mix_entropy_word(
-            seed.wrapping_add((index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)),
-        );
+        *word =
+            mix_entropy_word(seed.wrapping_add((index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)));
     }
 
     // SAFETY: o ABI Nitro requer um destino alinhado e gravável para oito words.
@@ -134,10 +129,9 @@ pub extern "C" fn os_get_low_entropy_data(destination: *mut u32) {
 /// MD5 conforme RFC 1321, implementado sem dependência externa.
 fn md5_digest(input: &[u8]) -> Option<[u8; 16]> {
     const SHIFT: [u32; 64] = [
-        7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,
-        5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
-        4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,
-        6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21,
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
+        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
+        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
     ];
     const K: [u32; 64] = [
         0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,
@@ -165,7 +159,10 @@ fn md5_digest(input: &[u8]) -> Option<[u8; 16]> {
         for (index, word) in words.iter_mut().enumerate() {
             let offset = index * 4;
             *word = u32::from_le_bytes([
-                block[offset], block[offset + 1], block[offset + 2], block[offset + 3],
+                block[offset],
+                block[offset + 1],
+                block[offset + 2],
+                block[offset + 3],
             ]);
         }
 
@@ -204,11 +201,7 @@ fn md5_digest(input: &[u8]) -> Option<[u8; 16]> {
 /// NitroSDK MATH_CalcMD5: calcula MD5 e grava 16 bytes no destino.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "MATH_CalcMD5")]
-pub extern "C" fn math_calc_md5(
-    digest_destination: *mut u8,
-    input: *const c_void,
-    size: u32,
-) {
+pub extern "C" fn math_calc_md5(digest_destination: *mut u8, input: *const c_void, size: u32) {
     if digest_destination.is_null() || (size != 0 && input.is_null()) {
         record_failure();
         return;
@@ -424,13 +417,15 @@ mod tests {
         assert_eq!(
             md5_digest(b"").expect("MD5 vazio"),
             [
-                0xd4,0x1d,0x8c,0xd9,0x8f,0x00,0xb2,0x04,0xe9,0x80,0x09,0x98,0xec,0xf8,0x42,0x7e
+                0xd4, 0x1d, 0x8c, 0xd9, 0x8f, 0x00, 0xb2, 0x04, 0xe9, 0x80, 0x09, 0x98, 0xec, 0xf8,
+                0x42, 0x7e
             ]
         );
         assert_eq!(
             md5_digest(b"abc").expect("MD5 abc"),
             [
-                0x90,0x01,0x50,0x98,0x3c,0xd2,0x4f,0xb0,0xd6,0x96,0x3f,0x7d,0x28,0xe1,0x7f,0x72
+                0x90, 0x01, 0x50, 0x98, 0x3c, 0xd2, 0x4f, 0xb0, 0xd6, 0x96, 0x3f, 0x7d, 0x28, 0xe1,
+                0x7f, 0x72
             ]
         );
     }
