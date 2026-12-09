@@ -682,6 +682,12 @@ pub fn reset_platinum_boot_api_state_for_session() {
     CARD_CACHE_MAXIMUM.store(0, Ordering::Release);
     RESET_PARAMETER.store(0, Ordering::Release);
     OS_INIT_MISSING_STAGES.store(0, Ordering::Release);
+    HOST_INPUT_STATE.store(0, Ordering::Release);
+    TOUCH_INITIALIZED.store(false, Ordering::Release);
+    TOUCH_CALIBRATION_X0.store(0, Ordering::Release);
+    TOUCH_CALIBRATION_Y0.store(0, Ordering::Release);
+    TOUCH_CALIBRATION_X_DOT_SIZE.store(0, Ordering::Release);
+    TOUCH_CALIBRATION_Y_DOT_SIZE.store(0, Ordering::Release);
 }
 
 /// NitroSDK PAD_DetectFold: informa se a tampa está fechada no host.
