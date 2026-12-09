@@ -568,6 +568,91 @@ pub unsafe extern "C" fn Arkeon_InstallPlatinumSystemTaskManagers(
     1
 }
 
+/// Initializes Platinum's four task managers directly from the shared Nitro Main arena.
+///
+/// This is the host-side equivalent of the four allocation/initialization
+/// statements in `pret/pokeplatinum/src/system.c::InitSystem`. The supplied
+/// pointer must identify the matching `System` prefix; the arena must already
+/// be initialized and `Heap_InitSystem` must have completed.
+///
+/// On any allocation or binding failure, the low cursor is rewound to its
+/// original value and no task-manager pointer remains installed in System.
+///
+/// # Safety
+///
+/// `system` must point to a writable, correctly aligned Platinum System
+/// object whose first six fields match the pinned `include/system.h` layout.
+/// It must remain alive until `Arkeon_UnbindSysTaskManagers` completes. The
+/// caller must serialize this operation with the game run-token.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_InitializePlatinumSystemTaskManagers(
+    system: *mut c_void,
+) -> i32 {
+    use crate::os_arena_ffi::{
+        Arkeon_HostArenaIsInitialized, OS_AllocFromMainArenaLo, OS_GetArenaLo, OS_SetArenaLo,
+    };
+
+    if system.is_null()
+        || !(system as usize).is_multiple_of(align_of::<PlatinumSystemTaskManagerPrefixWire>())
+        || TASK_MANAGERS_BOUND.load(Ordering::Acquire)
+        || !SYSTEM_TASK_MANAGER_SLOTS.load(Ordering::Acquire).is_null()
+        || Arkeon_HostArenaIsInitialized() != 1
+        || crate::platinum_heap_ffi::Arkeon_PlatinumHeapIsInitialized() != 1
+    {
+        return 0;
+    }
+
+    let arena_low_before = OS_GetArenaLo(0);
+    if arena_low_before.is_null() {
+        return 0;
+    }
+
+    let capacities = [160_u32, 32, 32, 4];
+    let alignment = u32::try_from(align_of::<SysTaskManagerWire>().max(4)).unwrap_or(0);
+    if alignment == 0 {
+        return 0;
+    }
+
+    let mut managers = [ptr::null_mut(); 4];
+    for (index, capacity) in capacities.into_iter().enumerate() {
+        let required_size = SysTaskManager_GetRequiredSize(capacity);
+        if required_size == 0 {
+            OS_SetArenaLo(0, arena_low_before);
+            return 0;
+        }
+        let memory = OS_AllocFromMainArenaLo(required_size, alignment);
+        if memory.is_null() {
+            OS_SetArenaLo(0, arena_low_before);
+            return 0;
+        }
+        let manager = unsafe { SysTaskManager_Init(capacity, memory) };
+        if manager.is_null() {
+            OS_SetArenaLo(0, arena_low_before);
+            return 0;
+        }
+        managers[index] = manager;
+    }
+
+    // SAFETY: all four managers were initialized in contiguous arena blocks;
+    // the caller supplies the live System prefix and holds the run-token.
+    let installed = unsafe {
+        Arkeon_InstallPlatinumSystemTaskManagers(
+            system,
+            managers[0],
+            managers[1],
+            managers[2],
+            managers[3],
+        )
+    };
+    if installed != 1 {
+        OS_SetArenaLo(0, arena_low_before);
+        return 0;
+    }
+
+    1
+}
+
 /// Liga os wrappers globais aos quatro ponteiros já instalados em `gSystem`.
 ///
 /// O ponteiro recebido deve apontar para a estrutura `System` host-native de
