@@ -28,6 +28,11 @@ pub const OS_EXCEPTION_DTCM_VECTOR_ADDRESS: u32 =
 pub const OS_EXCEPTION_DEBUGGER_HANDLER_START: u32 = 0x0260_0000;
 /// Limite superior exclusivo dos endereços de debugger aceitos pelo NitroSDK.
 pub const OS_EXCEPTION_DEBUGGER_HANDLER_END: u32 = 0x0280_0000;
+/// Pseudo-endereço host reservado para o vetor de exceção quando não há debugger.
+///
+/// O valor está fora das regiões guest mapeadas e é deliberadamente estável.
+/// Ele não representa código ARM nem pode ser resolvido como ponteiro executável.
+pub const OS_EXCEPTION_HOST_HANDLER_TOKEN: u32 = 0xF000_0000;
 
 /// Assinatura do callback NitroSDK OS_SetUserExceptionHandler.
 pub type OsExceptionHandler = extern "C" fn(u32, *mut c_void);
@@ -54,7 +59,6 @@ thread_local! {
 }
 
 static API_FAILURES: AtomicU64 = AtomicU64::new(0);
-static HOST_EXCEPTION_HANDLER_CALLS: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(test)]
 pub(crate) static OS_EXCEPTION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -101,30 +105,19 @@ fn with_active_session_mut<R>(operation: impl FnOnce(&mut GuestMemorySession) ->
     Some(operation(unsafe { pointer.as_mut() }))
 }
 
-/// Exportado somente como token gravado em memória guest. Nunca deve ser chamado como código ARM.
-#[inline(never)]
-#[unsafe(export_name = "OSi_ExceptionHandler")]
-pub extern "C" fn os_exception_handler_marker() -> ! {
-    HOST_EXCEPTION_HANDLER_CALLS.fetch_add(1, Ordering::Relaxed);
-    std::process::abort()
-}
-
-/// Retorna o token host truncado gravado no slot de vetor guest de 32 bits.
+/// Retorna o pseudo-endereço host estável gravado no slot de vetor guest de 32 bits.
+///
+/// Não é um ponteiro de função. O token permanece fora das regiões guest mapeadas
+/// para evitar que um endereço host truncado pareça código válido do Nintendo DS.
 #[must_use]
-pub fn host_exception_handler_guest_token() -> u32 {
-    os_exception_handler_marker as *const () as usize as u32
+pub const fn host_exception_handler_guest_token() -> u32 {
+    OS_EXCEPTION_HOST_HANDLER_TOKEN
 }
 
 /// Número de falhas em chamadas C sem sessão vinculada ou com backing ausente.
 #[must_use]
 pub fn os_exception_api_failure_count() -> u64 {
     API_FAILURES.load(Ordering::Acquire)
-}
-
-/// Número de vezes que o marcador host de exceção foi chamado inesperadamente.
-#[must_use]
-pub fn os_exception_handler_invocation_count() -> u64 {
-    HOST_EXCEPTION_HANDLER_CALLS.load(Ordering::Acquire)
 }
 
 /// NitroSDK OS_InitException.

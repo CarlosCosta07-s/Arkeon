@@ -1069,7 +1069,10 @@ mod tests {
 
         assert!(!report.debugger_handler_preserved);
         assert_eq!(report.debugger_handler, None);
-        assert_ne!(report.host_exception_handler_token, 0);
+        assert_eq!(
+            report.host_exception_handler_token,
+            crate::os_exception_ffi::OS_EXCEPTION_HOST_HANDLER_TOKEN
+        );
         assert_eq!(
             session.read_u32_le(GuestMemoryDomain::Arm9, main_mirror),
             Ok(report.host_exception_handler_token)
