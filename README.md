@@ -62,7 +62,7 @@ A integração de Geometry Engine **não significa GX completo nem compatibilida
 
 ### CI mais recente
 
-Na execução [GitHub Actions #48299879095](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48299879095), para o commit `9cee609d61e906600a02054e9017fc9b8938203cc726c1f7498b7f3ae5ef6d26):
+Na execução [GitHub Actions #48299879095](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48299879095), para o commit `9cee609d61e906600a02054e9017fc9b8938203cc726c1f7498b7f3ae5ef6d26`:
 
 - Linux e Windows: formatação e testes do workspace passaram; os testes de SaveTable e ABI C/Rust também passaram.
 - Linux e Windows: Clippy falhou com dois diagnósticos em `arkeon-platform-host`: argumentos em excesso em `GxGeometryHostSession::drain_inner` e chamada explícita a `drop` para `EidosHardware2dState`, que não implementa `Drop`.
