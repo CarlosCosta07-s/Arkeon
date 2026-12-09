@@ -500,6 +500,7 @@ typedef struct ArkeonEidosHardware3dOutput {
     uint16_t vector_test[3];
     uint32_t clip_matrix[16];
     uint32_t vector_matrix[9];
+    uint32_t diagnostics[G3D_HW_FRAME_DIAGNOSTIC_WORDS];
 } ArkeonEidosHardware3dOutput;
 
 int32_t arkeon_eidos_g3d_finish(
@@ -525,6 +526,7 @@ int32_t arkeon_eidos_g3d_finish(
     output->frame_count = current;
     output->unsupported = g3d_hw_unsupported();
     output->gxstat = g3d_hw_gxstat();
+    g3d_hw_frame_diagnostics(output->diagnostics);
     output->ram_count = bw_io_read32(G3D_HW_RAM_COUNT);
     for (i = 0; i < 4u; i++) {
         output->position_test[i] = bw_io_read32(G3D_HW_POS_RESULT + i * 4u);

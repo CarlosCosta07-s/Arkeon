@@ -335,6 +335,13 @@ u32 g3d_hw_gxstat(void);
  * g3d_hw_trace(0) stops. */
 void g3d_hw_trace(int on);
 
+/* Last SWAP_BUFFERS diagnostics, in the same order as the native/Rust bridge:
+ * DISP3DCNT, vertices, polygons, submitted, drawn, rejects (count/alpha/shadow/
+ * clip/degenerate/cull), texture lookups (disabled/none/available/decode-fail),
+ * first polygon TEXIMAGE_PARAM and POLYGON_ATTR. */
+#define G3D_HW_FRAME_DIAGNOSTIC_WORDS 18u
+void g3d_hw_frame_diagnostics(u32 out[G3D_HW_FRAME_DIAGNOSTIC_WORDS]);
+
 /* The interpreter state, for tests and tools. */
 const G3dGx *g3d_hw_gx(void);
 

@@ -273,6 +273,13 @@ static const char *hw3d_env(int which)
 }
 
 static Hw3d g_hw;
+static u32 g_frame_diagnostics[G3D_HW_FRAME_DIAGNOSTIC_WORDS];
+static u32 g_frame_texture_lookups;
+static u32 g_frame_texture_disabled;
+static u32 g_frame_texture_none;
+static u32 g_frame_texture_available;
+static u32 g_frame_texture_decode_failures;
+
 /* EIDOS_G3D_BADMTX, read once */
 static int badmtx_on(void)
 {
@@ -816,14 +823,25 @@ static const G3dTexture *lookup(void *user, u32 poly_index)
     u32 i;
 
     (void)user;
-    if (!(g_hw.disp3dcnt & 1u) || fmt == G3D_TEXFMT_NONE) {
+    g_frame_texture_lookups++;
+    if (!(g_hw.disp3dcnt & 1u)) {
+        g_frame_texture_disabled++;
+        return NULL;
+    }
+    if (fmt == G3D_TEXFMT_NONE) {
+        g_frame_texture_none++;
         return NULL;
     }
     for (i = 0; i < g_hw.n_cache; i++) {
         e = &g_hw.cache[i];
         if (e->key_tex == key_tex && e->key_pal == key_pal) {
             g_lookup_hash = e->hash;
-            return e->ok ? &e->tex : NULL;
+            if (e->ok) {
+                g_frame_texture_available++;
+                return &e->tex;
+            }
+            g_frame_texture_decode_failures++;
+            return NULL;
         }
     }
     if (g_hw.n_cache == g_hw.cap_cache) {
@@ -831,6 +849,7 @@ static const G3dTexture *lookup(void *user, u32 poly_index)
         TexCacheEntry *n = (TexCacheEntry *)realloc(
             g_hw.cache, (size_t)cap * sizeof(*n));
         if (n == NULL) {
+            g_frame_texture_decode_failures++;
             return NULL;
         }
         g_hw.cache = n;
@@ -844,7 +863,12 @@ static const G3dTexture *lookup(void *user, u32 poly_index)
     e->ok = decode_vram_texture(&e->tex, tp, poly->pltt_base, key_tex, key_pal,
                                 &e->hash) == 0;
     g_lookup_hash = e->hash;
-    return e->ok ? &e->tex : NULL;
+    if (e->ok) {
+        g_frame_texture_available++;
+        return &e->tex;
+    }
+    g_frame_texture_decode_failures++;
+    return NULL;
 }
 
 static void cache_clear(void)
@@ -1351,6 +1375,19 @@ static void render_frame(void)
     if (g_tr.on) {
         memset(&g3d_raster_stats, 0, sizeof(g3d_raster_stats));
     }
+    memset(g_frame_diagnostics, 0, sizeof(g_frame_diagnostics));
+    g_frame_texture_lookups = 0;
+    g_frame_texture_disabled = 0;
+    g_frame_texture_none = 0;
+    g_frame_texture_available = 0;
+    g_frame_texture_decode_failures = 0;
+    g_frame_diagnostics[0] = d3;
+    g_frame_diagnostics[1] = g_hw.geom.n_verts;
+    g_frame_diagnostics[2] = g_hw.geom.n_polys;
+    if (g_hw.geom.n_polys != 0u) {
+        g_frame_diagnostics[16] = g_hw.geom.polys[0].teximage;
+        g_frame_diagnostics[17] = g_hw.geom.polys[0].attr;
+    }
 
     t->wbuffer = (g_hw.swap_param >> 1) & 1u;
     t->aa = (d3 >> 4) & 1u;
@@ -1514,10 +1551,26 @@ static void render_frame(void)
     }
     g_clean.on = 0;                     /* the rasteriser draws into the target */
     {
+        G3dRasterStats before = g3d_raster_stats;
+        G3dRasterStats after;
         unsigned long long tr = eidos_prof_begin();
 
         g3d_raster_geom(t, &g_hw.geom, lookup, NULL);
         eidos_prof_end(EIDOS_PROF_RASTER, tr);
+        after = g3d_raster_stats;
+        g_frame_diagnostics[3] = after.submitted - before.submitted;
+        g_frame_diagnostics[4] = after.drawn - before.drawn;
+        g_frame_diagnostics[5] = after.rej_count - before.rej_count;
+        g_frame_diagnostics[6] = after.rej_alpha0 - before.rej_alpha0;
+        g_frame_diagnostics[7] = after.rej_shadow - before.rej_shadow;
+        g_frame_diagnostics[8] = after.rej_clip - before.rej_clip;
+        g_frame_diagnostics[9] = after.rej_degenerate - before.rej_degenerate;
+        g_frame_diagnostics[10] = after.rej_cull - before.rej_cull;
+        g_frame_diagnostics[11] = g_frame_texture_lookups;
+        g_frame_diagnostics[12] = g_frame_texture_disabled;
+        g_frame_diagnostics[13] = g_frame_texture_none;
+        g_frame_diagnostics[14] = g_frame_texture_available;
+        g_frame_diagnostics[15] = g_frame_texture_decode_failures;
     }
     if (g_tr.on) {
         trace_report(t, d3);
@@ -2234,6 +2287,13 @@ const u8 *g3d_hw_frame(void)
 u32 g3d_hw_frame_count(void)
 {
     return g_hw.frames;
+}
+
+void g3d_hw_frame_diagnostics(u32 out[G3D_HW_FRAME_DIAGNOSTIC_WORDS])
+{
+    if (out != NULL) {
+        memcpy(out, g_frame_diagnostics, sizeof(g_frame_diagnostics));
+    }
 }
 
 u32 g3d_hw_unsupported(void)

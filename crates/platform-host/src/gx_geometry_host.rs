@@ -10,7 +10,8 @@ use std::mem;
 
 use arkeon_ds_services::vram_memory::DsVramView;
 use arkeon_eidos_native::hardware_3d::{
-    EidosHardware3dBinding, EidosHardware3dError, EidosHardware3dSession,
+    EidosHardware3dBinding, EidosHardware3dDiagnostics, EidosHardware3dError,
+    EidosHardware3dSession,
 };
 use arkeon_engine::guest_memory::GuestMemorySession;
 use arkeon_renderer::g3d::{G3dError, G3dFrameBuffer};
@@ -109,6 +110,8 @@ pub struct GxGeometryDrainReport {
     pub rasterized_pixels: usize,
     /// Máscara de funcionalidades de hardware que o Eidos não reproduziu.
     pub eidos_unsupported_features: u32,
+    /// Geometria, rejeições e lookup de textura do último SWAP_BUFFERS.
+    pub eidos_diagnostics: EidosHardware3dDiagnostics,
     /// Indica que uma instrução ainda aguarda parâmetros para a próxima chamada.
     pub incomplete_command_pending: bool,
 }
@@ -229,6 +232,7 @@ impl GxGeometryHostSession {
             self.front_buffer.replace_rgba8_bytes(&rgba)?;
         }
         report.eidos_unsupported_features = native_result.unsupported;
+        report.eidos_diagnostics = native_result.diagnostics;
         report.incomplete_command_pending = self.assembler.is_waiting_for_parameters();
         Ok(report)
     }
@@ -455,7 +459,9 @@ mod tests {
         assert!(report.rasterized_pixels > 0);
         assert_eq!(
             host.front_buffer().color()[96 * 256 + 128],
-            [255, 0, 0, 255]
+            [255, 0, 0, 255],
+            "Eidos 3D diagnostics: {:#?}",
+            report.eidos_diagnostics
         );
     }
 

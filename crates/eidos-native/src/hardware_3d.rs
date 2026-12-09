@@ -18,6 +18,47 @@ const FRAME_RGBA_BYTES: usize = FRAME_WIDTH * FRAME_HEIGHT * 4;
 
 static EIDOS_G3D_GLOBAL_LOCK: Mutex<()> = Mutex::new(());
 
+/// Diagnóstico detalhado do último SWAP_BUFFERS produzido pelo Eidos.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EidosHardware3dDiagnostics {
+    /// DISP3DCNT efetivo no frame.
+    pub disp3dcnt: u32,
+    /// Vértices presentes na geometria.
+    pub vertices: u32,
+    /// Polígonos presentes na geometria.
+    pub polygons: u32,
+    /// Polígonos enviados ao rasterizador.
+    pub raster_submitted: u32,
+    /// Polígonos que passaram clipping e culling.
+    pub raster_drawn: u32,
+    /// Rejeições por quantidade de vértices.
+    pub reject_count: u32,
+    /// Rejeições por alpha zero.
+    pub reject_alpha_zero: u32,
+    /// Rejeições por modo shadow.
+    pub reject_shadow: u32,
+    /// Rejeições por clipping.
+    pub reject_clip: u32,
+    /// Rejeições por área degenerada.
+    pub reject_degenerate: u32,
+    /// Rejeições por face/culling.
+    pub reject_cull: u32,
+    /// Chamadas de resolução de textura.
+    pub texture_lookups: u32,
+    /// Chamadas ignoradas porque DISP3DCNT bit 0 estava desligado.
+    pub texture_disabled: u32,
+    /// Chamadas em polígonos sem textura.
+    pub texture_none: u32,
+    /// Texturas disponíveis após cache/decoder.
+    pub texture_available: u32,
+    /// Falhas de cache/decodificação de textura.
+    pub texture_decode_failures: u32,
+    /// TEXIMAGE_PARAM do primeiro polígono.
+    pub first_teximage: u32,
+    /// POLYGON_ATTR do primeiro polígono.
+    pub first_polygon_attr: u32,
+}
+
 /// Snapshot produzido pelo motor 3D nativo no fim de um drain GX.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EidosHardware3dResult {
@@ -39,6 +80,8 @@ pub struct EidosHardware3dResult {
     pub clip_matrix: [u32; 16],
     /// Resultado VECMTX_RESULT (9 words).
     pub vector_matrix: [u32; 9],
+    /// Estatísticas do último frame enviado ao rasterizador Eidos.
+    pub diagnostics: EidosHardware3dDiagnostics,
 }
 
 /// Erro ao vincular ou executar o motor 3D nativo.
@@ -104,6 +147,7 @@ struct RawEidosHardware3dOutput {
     vector_test: [u16; 3],
     clip_matrix: [u32; 16],
     vector_matrix: [u32; 9],
+    diagnostics: [u32; 18],
 }
 
 unsafe extern "C" {
@@ -286,6 +330,26 @@ impl EidosHardware3dBinding<'_, '_> {
             vector_test: output.vector_test,
             clip_matrix: output.clip_matrix,
             vector_matrix: output.vector_matrix,
+            diagnostics: EidosHardware3dDiagnostics {
+                disp3dcnt: output.diagnostics[0],
+                vertices: output.diagnostics[1],
+                polygons: output.diagnostics[2],
+                raster_submitted: output.diagnostics[3],
+                raster_drawn: output.diagnostics[4],
+                reject_count: output.diagnostics[5],
+                reject_alpha_zero: output.diagnostics[6],
+                reject_shadow: output.diagnostics[7],
+                reject_clip: output.diagnostics[8],
+                reject_degenerate: output.diagnostics[9],
+                reject_cull: output.diagnostics[10],
+                texture_lookups: output.diagnostics[11],
+                texture_disabled: output.diagnostics[12],
+                texture_none: output.diagnostics[13],
+                texture_available: output.diagnostics[14],
+                texture_decode_failures: output.diagnostics[15],
+                first_teximage: output.diagnostics[16],
+                first_polygon_attr: output.diagnostics[17],
+            },
         })
     }
 }
