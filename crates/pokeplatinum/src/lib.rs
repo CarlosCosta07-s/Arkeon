@@ -11,6 +11,7 @@ pub use arkeon_ds_sdk_compat as nitro_memory_services;
 pub mod overlay_catalog;
 pub mod pokedex_height;
 pub mod save_data_file;
+pub mod system_abi;
 pub mod size_contest;
 pub mod vars_flags;
 
