@@ -12,11 +12,12 @@ use crate::guest_memory::{
 };
 use arkeon_cartridge::{
     NitroFs, NitroFsError, PLATINUM_SDK_TS_DTCM_SIZE, PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE,
-    PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
+    PLATINUM_SDK_TS_MAIN_RAM_START, PlatinumSdkTsDtcMemoryLayout,
+    PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
 };
 use arkeon_ds_services::os_arena_ffi::{
     Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity, Arkeon_HostArenaIsConfigured,
-    Arkeon_HostArenaIsInitialized,
+    Arkeon_HostArenaIsInitialized, bind_platinum_main_arena_backing,
 };
 use arkeon_ds_services::{
     PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT, PlatinumArm9MainArenaBounds, PlatinumArm9MemoryError,
@@ -230,6 +231,24 @@ impl PlatinumMainArenaPreparation {
             &self.main_ram_backing,
             &self.dtcm_backing,
         )?;
+
+        // O Main Arena recebe uma subfaixa do mesmo backing de 4 MiB mapeado
+        // em GuestMemorySession, não uma segunda alocação host independente.
+        let main_ram_storage = guest_memory
+            .shared_backing(GuestMemoryDomain::Arm9, backings.main_ram_region())
+            .ok_or(PlatinumMainArenaPreparationError::GuestMemory(
+                GuestMemoryError::RegionNotOwned {
+                    region_id: backings.main_ram_region().get(),
+                },
+            ))?;
+        let arena_offset = (self.layout.linker_low() - PLATINUM_SDK_TS_MAIN_RAM_START) as usize;
+        let arena_length = (self.layout.arena_high() - self.layout.linker_low()) as usize;
+        let arena_backing = main_ram_storage
+            .subrange(arena_offset, arena_length)
+            .ok_or(PlatinumMainArenaPreparationError::HostConfigurationRejected)?;
+        if !bind_platinum_main_arena_backing(arena_backing) {
+            return Err(PlatinumMainArenaPreparationError::HostConfigurationRejected);
+        }
 
         Ok(PlatinumArm9GuestSession {
             guest_memory,
