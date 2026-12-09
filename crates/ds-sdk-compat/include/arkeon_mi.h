@@ -15,6 +15,13 @@ typedef uint8_t u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
 
+/* Optional host bridge for DS guest addresses used by original Nitro C code.
+ * Host pointers are passed through unchanged; only recognized guest ranges are
+ * sent to the active session translator. */
+typedef void *(*ArkeonDsAddressTranslator)(u32 address, u32 access_size, u32 required_alignment);
+ArkeonDsAddressTranslator Arkeon_ExchangeDsAddressTranslator(ArkeonDsAddressTranslator translator);
+uint64_t Arkeon_MiAddressTranslationFailureCount(void);
+
 void MI_CpuCopy8(const void *srcp, void *dstp, u32 size);
 void func_02082D44(const void *srcp, void *dstp, u32 size);
 void sub_02082D44(const void *srcp, void *dstp, u32 size);
