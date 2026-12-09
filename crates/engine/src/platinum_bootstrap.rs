@@ -306,14 +306,15 @@ fn install_arm9_memory_backings(
             main_ram_region,
             dtcm_region,
         }),
-        Err(install_error) => match session.release_region(GuestMemoryDomain::Arm9, main_ram_region)
-        {
-            Ok(_backing) => Err(install_error),
-            Err(rollback_error) => Err(PlatinumMainArenaPreparationError::MainRamRollback {
-                install_error: Box::new(install_error),
-                rollback_error,
-            }),
-        },
+        Err(install_error) => {
+            match session.release_region(GuestMemoryDomain::Arm9, main_ram_region) {
+                Ok(_backing) => Err(install_error),
+                Err(rollback_error) => Err(PlatinumMainArenaPreparationError::MainRamRollback {
+                    install_error: Box::new(install_error),
+                    rollback_error,
+                }),
+            }
+        }
     }
 }
 
@@ -346,28 +347,21 @@ fn install_dtcm_backing(
     Ok(region_id)
 }
 
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        PlatinumMainArenaPreparationError, install_arm9_memory_backings,
-    };
+    use super::{PlatinumMainArenaPreparationError, install_arm9_memory_backings};
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
     };
-    use arkeon_cartridge::{
-        PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_SIZE,
-    };
+    use arkeon_cartridge::{PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_SIZE};
 
     #[test]
     fn installs_main_ram_and_dtcm_as_separate_guest_backings() {
-        let main_ram_size =
-            (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
-                - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let main_ram_size = (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
+            - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
         let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
         let dtcm_backing = vec![0x5A; dtcm_size];
-        let mut session =
-            GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size);
+        let mut session = GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size);
 
         let backings = install_arm9_memory_backings(&mut session, &dtcm_backing)
             .expect("instalar Main RAM e DTCM antes de OS_Init");
@@ -396,9 +390,8 @@ mod tests {
 
     #[test]
     fn failed_dtcm_install_rolls_back_the_main_ram_region() {
-        let main_ram_size =
-            (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
-                - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let main_ram_size = (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
+            - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
         let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
         let mut session =
             GuestMemorySession::new(main_ram_size + dtcm_size + 0x100, main_ram_size);
@@ -436,9 +429,8 @@ mod tests {
 
     #[test]
     fn invalid_dtcm_backing_does_not_leave_main_ram_mapped() {
-        let main_ram_size =
-            (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
-                - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let main_ram_size = (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
+            - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
         let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
         let mut session = GuestMemorySession::new(main_ram_size, main_ram_size);
 
