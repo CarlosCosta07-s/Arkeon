@@ -255,10 +255,18 @@ impl Display for OsThreadHostTaskJoinError {
                 write!(formatter, "thread Nitro {} ainda não terminou", id.get())
             }
             Self::TaskPanicked(id) => {
-                write!(formatter, "a função da thread Nitro {} entrou em panic", id.get())
+                write!(
+                    formatter,
+                    "a função da thread Nitro {} entrou em panic",
+                    id.get()
+                )
             }
             Self::HostThreadPanicked(id) => {
-                write!(formatter, "o worker host da thread Nitro {} falhou", id.get())
+                write!(
+                    formatter,
+                    "o worker host da thread Nitro {} falhou",
+                    id.get()
+                )
             }
         }
     }
@@ -1021,7 +1029,9 @@ impl OsThreadHostTask {
                 Err(OsThreadHostTaskJoinError::TaskPanicked(self.thread_id))
             }
             Ok(()) => Ok(()),
-            Err(_) => Err(OsThreadHostTaskJoinError::HostThreadPanicked(self.thread_id)),
+            Err(_) => Err(OsThreadHostTaskJoinError::HostThreadPanicked(
+                self.thread_id,
+            )),
         };
         self.joined = Some(result.clone());
         result
@@ -1316,7 +1326,8 @@ impl OsThreadHostRuntime {
                 };
 
                 worker_started.store(true, Ordering::Release);
-                let task_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || task()));
+                let task_result =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || task()));
                 if task_result.is_err() {
                     worker_panicked.store(true, Ordering::Release);
                 }
@@ -1331,11 +1342,8 @@ impl OsThreadHostRuntime {
         let worker = match worker {
             Ok(worker) => worker,
             Err(_) => {
-                let removed = self.discard_unstarted_user_thread(
-                    thread_id,
-                    &cancel_before_start,
-                    &started,
-                );
+                let removed =
+                    self.discard_unstarted_user_thread(thread_id, &cancel_before_start, &started);
                 debug_assert!(removed, "thread nova deve continuar em Sleeping");
                 return Err(OsThreadSchedulerError::HostThreadSpawn);
             }
@@ -1700,7 +1708,9 @@ impl OsThreadHostRuntime {
 mod tests {
     #[test]
     fn host_user_task_starts_sleeping_and_runs_only_after_direct_wakeup() {
-        use super::{OsThreadHostRuntime, OsThreadHostTaskJoinError, OsThreadPriority, OsThreadState};
+        use super::{
+            OsThreadHostRuntime, OsThreadHostTaskJoinError, OsThreadPriority, OsThreadState,
+        };
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1710,9 +1720,14 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let worker_calls = Arc::clone(&calls);
         let mut task = runtime
-            .spawn_user_task(launcher, queue, OsThreadPriority::new(5).unwrap(), move || {
-                worker_calls.fetch_add(1, Ordering::AcqRel);
-            })
+            .spawn_user_task(
+                launcher,
+                queue,
+                OsThreadPriority::new(5).unwrap(),
+                move || {
+                    worker_calls.fetch_add(1, Ordering::AcqRel);
+                },
+            )
             .unwrap();
 
         let id = task.id();
@@ -1774,7 +1789,6 @@ mod tests {
         assert_eq!(runtime.thread_count(), 2);
         assert_eq!(runtime.current_thread(), Some(launcher));
     }
-
 
     #[test]
     fn run_token_gates_each_bounded_arm7_peer_service_step() {
