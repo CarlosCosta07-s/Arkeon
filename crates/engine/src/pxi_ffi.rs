@@ -293,7 +293,7 @@ pub(crate) fn pxi_probe_pm_backlight_via_fifo() -> Option<u32> {
     LAST_PM_RESPONSE.with(|last| last.set(None));
 
     // Nitro PM packet: FIRST | command 0x610F (get backlight).
-    if pxi_send_word_by_fifo(PXI_FIFO_TAG_PM.into(), 0x0300_610F, 0) != PXI_FIFO_SUCCESS {
+    if pxi_send_word_by_fifo(PXI_FIFO_TAG_PM.into(), 0x0200_610F, 0) != PXI_FIFO_SUCCESS {
         return None;
     }
     service_bound_arm7_fifo_step();
