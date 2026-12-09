@@ -125,7 +125,11 @@ pub unsafe extern "C" fn rtc_convert_date_time_to_second(
     let day = date.day;
     let days_in_month = [
         31_u32,
-        if (2000 + date.year).is_multiple_of(4) { 29 } else { 28 },
+        if (2000 + date.year).is_multiple_of(4) {
+            29
+        } else {
+            28
+        },
         31,
         30,
         31,
@@ -137,10 +141,7 @@ pub unsafe extern "C" fn rtc_convert_date_time_to_second(
         30,
         31,
     ];
-    if !(1..=12).contains(&month)
-        || day == 0
-        || day > days_in_month[(month - 1) as usize]
-    {
+    if !(1..=12).contains(&month) || day == 0 || day > days_in_month[(month - 1) as usize] {
         return -1;
     }
 
@@ -149,9 +150,8 @@ pub unsafe extern "C" fn rtc_convert_date_time_to_second(
         days += i64::from(*days_before_month);
     }
     days += i64::from(day - 1);
-    let seconds = i64::from(time.hour) * 3_600
-        + i64::from(time.minute) * 60
-        + i64::from(time.second);
+    let seconds =
+        i64::from(time.hour) * 3_600 + i64::from(time.minute) * 60 + i64::from(time.second);
     days * 86_400 + seconds
 }
 
@@ -228,9 +228,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(16 * 1024, 16 * 1024);
         let mut clock = HostRtcClock::new(-180).expect("offset civil válido");
-        clock.set_fixed_time(
-            RtcDateTime::new(2026, 12, 7, 12, 34, 56).expect("data RTC válida"),
-        );
+        clock.set_fixed_time(RtcDateTime::new(2026, 12, 7, 12, 34, 56).expect("data RTC válida"));
         let pxi = session.pxi_receive_service();
         pxi.configure_rtc_clock(clock);
         session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init_fifo);
