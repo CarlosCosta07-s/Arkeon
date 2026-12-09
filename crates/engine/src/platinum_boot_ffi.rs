@@ -454,6 +454,23 @@ pub extern "C" fn ctrdg_init() {
     }
 }
 
+/// CTRDG_IsExistedAtInit lê o module ID no shared work do firmware ARM7.
+///
+/// 0xFFFF identifica explicitamente a ausência de um cartucho Slot-2.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CTRDG_IsExistedAtInit")]
+pub extern "C" fn ctrdg_is_existed_at_init() -> i32 {
+    with_active_session_mut(|session| {
+        session
+            .read_u16_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x02FF_FC30),
+            )
+            .is_ok_and(|module_id| module_id != 0xFFFF)
+    })
+    .map_or(0, i32::from)
+}
+
 /// PM_Init valida o peer ARM7 e o estado inicial de backlight do device PM.
 ///
 /// A consulta usa o mesmo comando de utilitário Nitro (get backlight), cujo
@@ -467,7 +484,8 @@ fn initialize_pm_for_session(session: &GuestMemorySession) -> bool {
         PM_INITIALIZED.store(false, Ordering::Release);
         return false;
     }
-    let response = service.process_pm_word(0x0300_610F);
+    let _first_word = service.process_pm_word(0x0300_610F);
+    let response = service.process_pm_word(0x0101_0003);
     let ready = response.words() == [0x610C];
     PM_INITIALIZED.store(ready, Ordering::Release);
     ready
