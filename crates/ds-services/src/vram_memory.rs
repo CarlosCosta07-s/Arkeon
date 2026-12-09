@@ -647,8 +647,8 @@ fn write_paged(
 #[cfg(test)]
 mod tests {
     use super::{
-        DsVramMemory, DsVramView, MAIN_BG_BASE, MAIN_OBJ_BASE, SUB_BG_BASE, SUB_OBJ_BASE,
-        VRAM_CPU_ADDRESS_BASE, VRAM_LCDC_ADDRESS_BASE, VRAM_PHYSICAL_BYTES,
+        DsVramMemory, DsVramMemorySnapshot, DsVramView, MAIN_BG_BASE, MAIN_OBJ_BASE, SUB_BG_BASE,
+        SUB_OBJ_BASE, VRAM_CPU_ADDRESS_BASE, VRAM_LCDC_ADDRESS_BASE, VRAM_PHYSICAL_BYTES,
     };
 
     #[test]
