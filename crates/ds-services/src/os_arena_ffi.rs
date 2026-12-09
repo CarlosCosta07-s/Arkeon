@@ -553,11 +553,14 @@ pub fn invalid_host_arena_call_count() -> u64 {
 /// # Safety
 ///
 /// The caller must ensure that no C/game code, task, heap, callback, or host
-/// thread retains or accesses any pointer returned by this service. It is a
+/// thread retains or accesses any pointer returned by this service. If a
+/// Platinum System prefix was bound, that object must also remain alive until
+/// this function unbinds and clears its four task-manager fields. It is a
 /// test/teardown hook, not part of the NitroSDK API.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_ResetHostArenas() {
+    crate::sys_task_ffi::Arkeon_UnbindSysTaskManagers();
     *lock_host_arenas() = OsArenaHostState::default();
     crate::platinum_heap_ffi::reset_for_host_arena_teardown();
     crate::nns_exp_heap::reset_for_host_arena_teardown();
