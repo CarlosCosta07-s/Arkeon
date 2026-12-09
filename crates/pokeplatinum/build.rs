@@ -3284,6 +3284,8 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro/os.h");
     println!("cargo:rerun-if-changed=shims/nitro/mi.h");
     println!("cargo:rerun-if-changed=shims/nitro/card.h");
+    println!("cargo:rerun-if-changed=shims/nitro/ctrdg.h");
+    println!("cargo:rerun-if-changed=shims/nitro/pm.h");
     println!("cargo:rerun-if-changed=shims/nitro/math.h");
     println!("cargo:rerun-if-changed=shims/nitro/fx/fx.h");
     println!("cargo:rerun-if-changed=shims/nitro/pad/common/pad.h");
