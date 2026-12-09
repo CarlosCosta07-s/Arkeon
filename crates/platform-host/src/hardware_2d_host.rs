@@ -413,24 +413,25 @@ impl Hardware2dHostSession {
         let bank_controls = vram.bank_controls();
         let rgba3d = main_bg0_3d.map(G3dFrameBuffer::color);
 
-        let mut native_state = EidosHardware2dState {
-            io: &mut io,
-            palette: display.palette_ram(),
-            oam: display.oam(),
-            main_bg: &main_bg,
-            sub_bg: &sub_bg,
-            main_obj: &main_obj,
-            sub_obj: &sub_obj,
-            main_bg_extpal: &main_bg_extpal,
-            main_obj_extpal: &main_obj_extpal,
-            sub_bg_extpal: &sub_bg_extpal,
-            sub_obj_extpal: &sub_obj_extpal,
-            physical_vram: &mut physical_vram,
-            vram_controls: bank_controls,
-            rgba3d,
+        let native_frame = {
+            let mut native_state = EidosHardware2dState {
+                io: &mut io,
+                palette: display.palette_ram(),
+                oam: display.oam(),
+                main_bg: &main_bg,
+                sub_bg: &sub_bg,
+                main_obj: &main_obj,
+                sub_obj: &sub_obj,
+                main_bg_extpal: &main_bg_extpal,
+                main_obj_extpal: &main_obj_extpal,
+                sub_bg_extpal: &sub_bg_extpal,
+                sub_obj_extpal: &sub_obj_extpal,
+                physical_vram: &mut physical_vram,
+                vram_controls: bank_controls,
+                rgba3d,
+            };
+            render_eidos_hardware_2d(&mut native_state)?
         };
-        let native_frame = render_eidos_hardware_2d(&mut native_state)?;
-        drop(native_state);
 
         if io[0x64..0x68] != original_capture {
             guest.write(

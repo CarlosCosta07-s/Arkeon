@@ -116,6 +116,16 @@ pub struct GxGeometryDrainReport {
     pub incomplete_command_pending: bool,
 }
 
+/// Empréstimos disjuntos usados durante uma drenagem da FIFO GX.
+struct GxDrainContext<'state, 'session, 'memory> {
+    assembler: &'state mut GxFifoCommandAssembler,
+    vertex_engine: &'state mut GxVertexEngine,
+    front_buffer: &'state mut G3dFrameBuffer,
+    back_buffer: &'state mut G3dFrameBuffer,
+    vram: &'state Vram,
+    binding: &'state mut EidosHardware3dBinding<'session, 'memory>,
+}
+
 /// Adaptador host que monta comandos FIFO e os executa no GxVertexEngine.
 ///
 /// A sessão não possui o loop guest: o host deve chamar drain_guest_fifo com
@@ -198,16 +208,17 @@ impl GxGeometryHostSession {
         }
 
         guest.set_geometry_engine_busy(true);
-        let drain_result = Self::drain_inner(
-            &mut self.assembler,
-            &mut self.vertex_engine,
-            &mut self.front_buffer,
-            &mut self.back_buffer,
-            &self.vram,
-            &mut binding,
-            guest,
-            max_entries,
-        );
+        let drain_result = {
+            let mut context = GxDrainContext {
+                assembler: &mut self.assembler,
+                vertex_engine: &mut self.vertex_engine,
+                front_buffer: &mut self.front_buffer,
+                back_buffer: &mut self.back_buffer,
+                vram: &self.vram,
+                binding: &mut binding,
+            };
+            Self::drain_inner(&mut context, guest, max_entries)
+        };
         guest.set_geometry_engine_busy(false);
 
         let native_result = binding.finish()?;
@@ -256,12 +267,7 @@ impl GxGeometryHostSession {
     }
 
     fn drain_inner(
-        assembler: &mut GxFifoCommandAssembler,
-        vertex_engine: &mut GxVertexEngine,
-        front_buffer: &mut G3dFrameBuffer,
-        back_buffer: &mut G3dFrameBuffer,
-        vram: &Vram,
-        binding: &mut EidosHardware3dBinding<'_, '_>,
+        context: &mut GxDrainContext<'_, '_, '_>,
         guest: &mut GuestMemorySession,
         max_entries: usize,
     ) -> Result<GxGeometryDrainReport, GxGeometryHostError> {
@@ -272,11 +278,17 @@ impl GxGeometryHostSession {
             };
             report.entries_consumed += 1;
 
-            let Some(command) = assembler.push_entry(entry.opcode, entry.parameter)? else {
+            let Some(command) = context
+                .assembler
+                .push_entry(entry.opcode, entry.parameter)?
+            else {
                 continue;
             };
 
-            match binding.submit_command(command.raw_opcode, &command.parameters) {
+            match context
+                .binding
+                .submit_command(command.raw_opcode, &command.parameters)
+            {
                 Ok(()) => {
                     report.commands_executed += 1;
                 }
@@ -289,14 +301,16 @@ impl GxGeometryHostSession {
             }
 
             let is_swap = command.opcode == GxOpcode::SwapBuffers;
-            match vertex_engine.apply(&command) {
+            match context.vertex_engine.apply(&command) {
                 Ok(()) => {
                     if is_swap {
-                        let written = vertex_engine.rasterize_textured_into(back_buffer, vram)?;
+                        let written = context
+                            .vertex_engine
+                            .rasterize_textured_into(context.back_buffer, context.vram)?;
                         report.rasterized_pixels = report.rasterized_pixels.saturating_add(written);
-                        let _completed_triangles = vertex_engine.take_triangles();
-                        mem::swap(front_buffer, back_buffer);
-                        back_buffer.clear([0, 0, 0, 0], u32::MAX);
+                        let _completed_triangles = context.vertex_engine.take_triangles();
+                        mem::swap(context.front_buffer, context.back_buffer);
+                        context.back_buffer.clear([0, 0, 0, 0], u32::MAX);
                         report.frame_boundaries += 1;
                     }
                 }
@@ -309,7 +323,7 @@ impl GxGeometryHostSession {
             }
         }
 
-        report.incomplete_command_pending = assembler.is_waiting_for_parameters();
+        report.incomplete_command_pending = context.assembler.is_waiting_for_parameters();
         Ok(report)
     }
 }
