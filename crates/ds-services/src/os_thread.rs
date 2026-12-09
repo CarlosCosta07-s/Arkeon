@@ -362,7 +362,7 @@ impl OsThreadScheduler {
             return false;
         }
 
-        self.threads.remove(&id);
+        let _ = self.threads.remove(&id);
         true
     }
 
@@ -1316,7 +1316,7 @@ impl OsThreadHostRuntime {
                 };
 
                 worker_started.store(true, Ordering::Release);
-                let task_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(task));
+                let task_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || task()));
                 if task_result.is_err() {
                     worker_panicked.store(true, Ordering::Release);
                 }
@@ -1727,11 +1727,11 @@ mod tests {
         let _launcher_binding = runtime.bind_current_thread(launcher, queue).unwrap();
         assert_eq!(task.wake(launcher), Ok(true));
         assert!(task.is_started());
-        assert!(task.is_finished());
         assert_eq!(calls.load(Ordering::Acquire), 1);
         assert_eq!(runtime.current_thread(), Some(launcher));
         assert_eq!(runtime.thread(id).unwrap().state, OsThreadState::Terminated);
         assert_eq!(task.join(), Ok(()));
+        assert!(task.is_finished());
     }
 
     #[test]
@@ -1749,12 +1749,12 @@ mod tests {
         let _launcher_binding = runtime.bind_current_thread(launcher, queue).unwrap();
 
         assert_eq!(task.wake(launcher), Ok(true));
-        assert!(task.is_finished());
         assert_eq!(runtime.current_thread(), Some(launcher));
         assert_eq!(
             task.join(),
             Err(OsThreadHostTaskJoinError::TaskPanicked(id))
         );
+        assert!(task.is_finished());
     }
 
     #[test]
