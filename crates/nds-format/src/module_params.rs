@@ -1828,9 +1828,9 @@ mod tests {
     fn main_ram_materialization_rejects_sections_in_the_reserved_top_memory_window() {
         let image = make_module_image(0);
         let mut params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
-        params.sections[0].ram_address = PLATINUM_SDK_TS_MAIN_RAM_END - 0x10;
         let overlays = NdsOverlayTable::empty(OverlayProcessor::Arm9);
         let layout = PlatinumSdkTsMainArenaLayout::measure(&params, &overlays).unwrap();
+        params.sections[0].ram_address = PLATINUM_SDK_TS_MAIN_RAM_END - 0x10;
 
         assert!(matches!(
             layout.materialize_backing(&params, &image),
