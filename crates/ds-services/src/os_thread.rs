@@ -1890,7 +1890,10 @@ mod tests {
         assert_eq!(runtime.sleep_current_for(launcher, delay), Ok(launcher));
         assert!(started.elapsed() >= delay);
         assert_eq!(runtime.current_thread(), Some(launcher));
-        assert_eq!(runtime.thread(launcher).unwrap().state, OsThreadState::Running);
+        assert_eq!(
+            runtime.thread(launcher).unwrap().state,
+            OsThreadState::Running
+        );
         assert_eq!(runtime.thread(idle).unwrap().state, OsThreadState::Ready);
     }
 
