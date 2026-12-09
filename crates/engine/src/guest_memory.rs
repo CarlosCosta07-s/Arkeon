@@ -1706,6 +1706,17 @@ impl GuestMemorySession {
         self.memory_for_domain(domain).region_range(region_id)
     }
 
+    /// Retorna um handle compartilhado do backing de uma região própria.
+    /// O clone referencia os mesmos bytes e mantém a alocação viva.
+    #[must_use]
+    pub fn shared_backing(
+        &self,
+        domain: GuestMemoryDomain,
+        region_id: GuestMemoryRegionId,
+    ) -> Option<SharedMemoryBacking> {
+        self.memory_for_domain(domain).shared_backing(region_id)
+    }
+
     /// Move os bancos indicados para a janela LCDC e reconstrói o mapa de páginas.
     ///
     /// A máscara segue GXVRamLCDC: bit 0=A até bit 8=I. Retorna false para
