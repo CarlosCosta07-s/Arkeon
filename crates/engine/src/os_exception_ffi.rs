@@ -1,10 +1,10 @@
 //! ABI host para OS_InitException e o registro do handler de exceção NitroSDK.
 //!
 //! O módulo preserva o comportamento observável de OS_InitException nos
-//! endereços guest Main RAM/DTCM. O token de OSi_ExceptionHandler armazenado
-//! em memória guest é um endereço host truncado para 32 bits; não é código ARM
-//! nem pode ser chamado pelo guest. Captura real de exceções, contexto ARM e
-//! vetores CP15 ainda não são implementados.
+//! endereços guest Main RAM/DTCM. Quando não há debugger, o host armazena um
+//! pseudo-endereço reservado e determinístico fora das regiões guest mapeadas;
+//! ele não é um ponteiro de função nem código ARM. Captura real de exceções,
+//! contexto ARM e vetores CP15 ainda não são implementados.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
