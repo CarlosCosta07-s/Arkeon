@@ -70,6 +70,12 @@ impl PlatinumSystemTaskManagerPrefixWire {
     }
 }
 
+impl Default for PlatinumSystemTaskManagerPrefixWire {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Assinatura C original de SysTaskFunc.
 pub type SysTaskFunc = extern "C" fn(*mut SysTaskWire, *mut c_void);
 
