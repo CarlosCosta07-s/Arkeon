@@ -584,3 +584,21 @@ Esta etapa conecta o consumidor da FIFO GX guest ao núcleo 3D nativo do Eidos. 
 - [ ] Validar modelos, materiais, câmeras, transparência e cenas com recursos reais de Platinum, sem incluir ROM ou assets no repositório.
 
 A execução [GitHub Actions #48304072193](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48304072193), para o commit `9d2ab3c600bf26033e15ed0486befa25c3d032ce108090f3769c3032e640053e`, passou integralmente nos quatro jobs: Linux, Windows, SDL3/OpenGL e Android arm64. Linux/Windows passaram formatação, testes do workspace (incluindo os novos testes de reutilização), SaveTable, ABI C/Rust, Clippy e verificação do ícone; Android arm64 concluiu a compilação cruzada do runtime/ABI. O teste de textura/VRAM e os testes de estabilidade dos buffers não substituem uma inicialização de Platinum nem uma validação de gameplay.
+
+### Subetapa 1.25 — ABI Nitro de arquivos e entrada host Platinum (09/12/2026)
+
+Esta etapa fecha duas fronteiras chamadas diretamente por unidades originais de Platinum. O trabalho usa os serviços próprios do Arkeon e os contratos wire Nitro; não adiciona um núcleo ARM nem traz lógica de Black/White do Eidos.
+
+- [x] Exportar FS_InitFile, FS_OpenFile, FS_ReadFile e FS_CloseFile na ABI C do host.
+- [x] Ligar essas chamadas ao NitroFsFileRuntime e ao registry NitroFsFileRegistry já existentes, preservando o estado wire de FSFile.
+- [x] Validar abertura, leitura curta no EOF e fechamento por uma fixture C/Rust com ROM sintética.
+- [x] Implementar PAD_DetectFold e PAD_Read sobre um snapshot de entrada host.
+- [x] Implementar TP_Init, TP_GetUserInfo (sem calibração persistida, para usar o fallback original de Platinum), TP_SetCalibrateParam, TP_RequestRawSampling, TP_GetLatestRawPointInAuto e TP_GetCalibratedPoint.
+- [x] Publicar o estado normalizado do mapper Winit/WGPU no mesmo contrato Nitro; SDL3 também publica seu snapshot ao fazer polling.
+- [ ] Completar as demais operações FSFile/FSArchive exigidas pelo inventário de callsites, incluindo seek, fast/direct e variantes assíncronas quando chamadas pelo jogo.
+- [ ] Integrar os serviços de entrada à sessão persistente do loop NitroMain; os adaptadores estão disponíveis, mas NitroMain ainda não é executado.
+- [ ] Confirmar as exportações e a ABI C/Rust nas matrizes Windows/Linux/Android após a CI desta alteração.
+
+A amostra de touchscreen host já chega calibrada e normalizada em 256×192; o adaptador não reaplica a calibração analógica do hardware. TP_RequestRawSampling escreve a amostra mais recente e retorna FALSE, encerrando o polling síncrono do SDK sem spinning. Isso fecha a API de input usada por system.c, mas não representa ainda o ciclo completo de amostragem ARM7 nem comprova gameplay.
+
+A nova ABI de FSFile é síncrona e ROM-only para os callsites integrados nesta etapa. Escrita em arquivo, operações por archive arbitrário, fila assíncrona e DMA real permanecem fora do escopo. A aprovação da compilação do host e dos testes ainda depende da execução dos workflows gerados por estes commits.
