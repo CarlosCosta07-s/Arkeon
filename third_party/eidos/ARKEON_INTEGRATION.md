@@ -38,8 +38,11 @@ A ponte de entrada permanece no lado do Arkeon: Winit e SDL3 entregam snapshots 
 | Frame/VBlank/profiling | `engine/frame/` | vendorizado; incluído no alvo C99 |
 | SDL3 host e input | `engine/platform/` + adaptador Arkeon | snapshot SDL3 traduzido para botões DS/stylus e publicado nas APIs PAD/TP de Platinum; o event mapper Winit/WGPU também alimenta o mesmo contrato |
 | NitroFS / FSFile | serviços próprios do Arkeon | FS_InitFile/OpenFile/ReadFile/CloseFile ligados ao NitroFsFileRuntime; não são APIs do Eidos e não importam o VFS específico de Black/White |
+| MI memory primitives | `sdk/asm/MI_CpuCopy*`, `MI_CpuFill*`, `MIi_Cpu*` de Eidos selecionadas | primitivas genéricas C11 integradas ao `arkeon-ds-sdk-compat`; o Arkeon acrescenta um callback TLS que resolve endereços DS guest para os backings da sessão, sem alterar ponteiros host |
 | OpenGL / SDL3 GPU | `engine/platform/plat_gl*`, `plat_sdlgpu*` | fontes preservadas; ativação pendente |
 | HLSL | `engine/platform/shaders/` | fontes preservadas; geração/compilação pendente |
+
+As primitivas MI genéricas reutilizadas do Eidos também servem ao código C original de Platinum: o Arkeon mantém as rotinas de cópia/preenchimento em `mi_memory.c`, mas adapta a fronteira de ponteiros. Enquanto uma sessão ARM9 está vinculada, endereços DS são traduzidos através do mapa da sessão antes do acesso; endereços host normais passam sem alteração. Essa adaptação é necessária para as limpezas originais de VRAM, palette e OAM e não reutiliza gameplay ou serviços ARM7 de Black/White.
 
 ## Regras de integração
 
