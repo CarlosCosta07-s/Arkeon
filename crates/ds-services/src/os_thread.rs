@@ -237,6 +237,35 @@ impl Display for OsThreadSchedulerError {
 
 impl Error for OsThreadSchedulerError {}
 
+/// Resultado inválido ao tentar recolher uma thread host Nitro.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OsThreadHostTaskJoinError {
+    /// A thread ainda não chegou ao estado Nitro Terminated.
+    NotTerminated(OsThreadId),
+    /// A função de entrada encerrou por panic; o scheduler recuperou o token.
+    TaskPanicked(OsThreadId),
+    /// O worker host falhou fora da função de entrada protegida.
+    HostThreadPanicked(OsThreadId),
+}
+
+impl Display for OsThreadHostTaskJoinError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotTerminated(id) => {
+                write!(formatter, "thread Nitro {} ainda não terminou", id.get())
+            }
+            Self::TaskPanicked(id) => {
+                write!(formatter, "a função da thread Nitro {} entrou em panic", id.get())
+            }
+            Self::HostThreadPanicked(id) => {
+                write!(formatter, "o worker host da thread Nitro {} falhou", id.get())
+            }
+        }
+    }
+}
+
+impl Error for OsThreadHostTaskJoinError {}
+
 /// Núcleo determinístico de estados, prioridades e fila executável Nitro.
 ///
 /// O modelo representa uma thread corrente e filas por prioridade. Ainda não
@@ -313,6 +342,28 @@ impl OsThreadScheduler {
         }
 
         self.allocate_thread(OsThreadKind::User, priority, OsThreadState::Sleeping)
+    }
+
+    /// Remove uma thread recém-criada que ainda não recebeu o token de execução.
+    ///
+    /// Só é permitido descartar uma thread de usuário em Sleeping, sem fila
+    /// associada e fora de qualquer fila pronta. Threads que já começaram nunca
+    /// são removidas por este caminho.
+    fn discard_unstarted_user_thread(&mut self, id: OsThreadId) -> bool {
+        let Some(record) = self.threads.get(&id) else {
+            return false;
+        };
+        if record.kind != OsThreadKind::User
+            || record.state != OsThreadState::Sleeping
+            || record.queued
+            || record.wait_queue.is_some()
+            || self.current == Some(id)
+        {
+            return false;
+        }
+
+        self.threads.remove(&id);
+        true
     }
 
     /// Cria uma fila de espera vazia, equivalente ao estado inicial de OS_InitThreadQueue.
@@ -891,6 +942,110 @@ impl Drop for OsThreadIdlePump {
     }
 }
 
+/// Worker host que executa uma função de thread de usuário sob o run-token Nitro.
+///
+/// A stack nativa pertence à thread do sistema operacional. Isso não equivale
+/// à stack guest nem cria a estrutura C `OSThread` do NitroSDK.
+#[must_use = "mantenha o handle para observar e recolher a thread host"]
+pub struct OsThreadHostTask {
+    runtime: OsThreadHostRuntime,
+    thread_id: OsThreadId,
+    cancel_before_start: Arc<AtomicBool>,
+    started: Arc<AtomicBool>,
+    finished: Arc<AtomicBool>,
+    task_panicked: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+    joined: Option<Result<(), OsThreadHostTaskJoinError>>,
+}
+
+impl std::fmt::Debug for OsThreadHostTask {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("OsThreadHostTask")
+            .field("thread_id", &self.thread_id)
+            .field("started", &self.is_started())
+            .field("finished", &self.is_finished())
+            .field("worker_attached", &self.worker.is_some())
+            .finish()
+    }
+}
+
+impl OsThreadHostTask {
+    /// Identidade Nitro atribuída à função host.
+    #[must_use]
+    pub const fn id(&self) -> OsThreadId {
+        self.thread_id
+    }
+
+    /// Indica se a função da thread já recebeu o run-token e começou.
+    #[must_use]
+    pub fn is_started(&self) -> bool {
+        self.started.load(Ordering::Acquire)
+    }
+
+    /// Indica se o worker já encerrou sua função e entregou o run-token.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.finished.load(Ordering::Acquire)
+    }
+
+    /// Acorda a thread; a função ainda não executa até receber o run-token.
+    pub fn wake(&self, caller: OsThreadId) -> Result<bool, OsThreadSchedulerError> {
+        self.runtime.wake_thread(caller, self.thread_id)
+    }
+
+    /// Recolhe o worker somente depois do término Nitro.
+    ///
+    /// Uma chamada prematura retorna `NotTerminated` sem bloquear o chamador.
+    pub fn join(&mut self) -> Result<(), OsThreadHostTaskJoinError> {
+        if let Some(result) = &self.joined {
+            return result.clone();
+        }
+
+        let terminated = self
+            .runtime
+            .thread(self.thread_id)
+            .is_some_and(|thread| thread.state == OsThreadState::Terminated);
+        if !terminated {
+            return Err(OsThreadHostTaskJoinError::NotTerminated(self.thread_id));
+        }
+
+        let Some(worker) = self.worker.take() else {
+            let error = OsThreadHostTaskJoinError::HostThreadPanicked(self.thread_id);
+            self.joined = Some(Err(error.clone()));
+            return Err(error);
+        };
+
+        let result = match worker.join() {
+            Ok(()) if self.task_panicked.load(Ordering::Acquire) => {
+                Err(OsThreadHostTaskJoinError::TaskPanicked(self.thread_id))
+            }
+            Ok(()) => Ok(()),
+            Err(_) => Err(OsThreadHostTaskJoinError::HostThreadPanicked(self.thread_id)),
+        };
+        self.joined = Some(result.clone());
+        result
+    }
+}
+
+impl Drop for OsThreadHostTask {
+    fn drop(&mut self) {
+        let Some(worker) = self.worker.take() else {
+            return;
+        };
+
+        if self.runtime.cancel_unstarted_user_thread(
+            self.thread_id,
+            &self.cancel_before_start,
+            &self.started,
+        ) {
+            let _ = worker.join();
+        }
+        // Uma thread já acordada ou iniciada não é abortada: soltar JoinHandle
+        // apenas desanexa o worker, que seguirá as regras cooperativas do SDK.
+    }
+}
+
 /// Coordenador host que entrega um único token de execução entre threads Rust.
 ///
 /// Cada thread do jogo roda numa thread do sistema operacional criada pelo chamador.
@@ -1111,6 +1266,91 @@ impl OsThreadHostRuntime {
         let mut scheduler = self.lock_scheduler();
         Self::require_current(&scheduler, caller)?;
         scheduler.create_thread(priority)
+    }
+
+    /// Cria e hospeda uma função de thread de usuário no scheduler Nitro.
+    ///
+    /// A thread nasce em Sleeping e só começa após `wake`. O parâmetro de fila
+    /// é a fila de espera IRQ compartilhada pela sessão; o worker recebe um
+    /// binding TLS antes de executar a função. A stack fornecida pelo SO host
+    /// continua distinta da stack guest que OS_CreateThread ainda deverá modelar.
+    pub fn spawn_user_task<F>(
+        &self,
+        caller: OsThreadId,
+        wait_queue: OsThreadQueueId,
+        priority: OsThreadPriority,
+        task: F,
+    ) -> Result<OsThreadHostTask, OsThreadSchedulerError>
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        self.wait_queue_waiter_count(wait_queue)?;
+        let thread_id = self.create_thread(caller, priority)?;
+        let cancel_before_start = Arc::new(AtomicBool::new(false));
+        let started = Arc::new(AtomicBool::new(false));
+        let finished = Arc::new(AtomicBool::new(false));
+        let task_panicked = Arc::new(AtomicBool::new(false));
+
+        let worker_cancel = Arc::clone(&cancel_before_start);
+        let worker_started = Arc::clone(&started);
+        let worker_finished = Arc::clone(&finished);
+        let worker_panicked = Arc::clone(&task_panicked);
+        let worker_runtime = self.clone();
+
+        let worker = thread::Builder::new()
+            .name(format!("arkeon-nitro-user-{}", thread_id.get()))
+            .spawn(move || {
+                if !worker_runtime.wait_for_turn_or_stop(thread_id, &worker_cancel) {
+                    worker_finished.store(true, Ordering::Release);
+                    return;
+                }
+
+                let binding = match worker_runtime.bind_current_thread(thread_id, wait_queue) {
+                    Ok(binding) => binding,
+                    Err(_) => {
+                        worker_panicked.store(true, Ordering::Release);
+                        let _ = worker_runtime.terminate_current(thread_id);
+                        worker_finished.store(true, Ordering::Release);
+                        return;
+                    }
+                };
+
+                worker_started.store(true, Ordering::Release);
+                let task_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(task));
+                if task_result.is_err() {
+                    worker_panicked.store(true, Ordering::Release);
+                }
+
+                drop(binding);
+                if worker_runtime.terminate_current(thread_id).is_err() {
+                    worker_panicked.store(true, Ordering::Release);
+                }
+                worker_finished.store(true, Ordering::Release);
+            });
+
+        let worker = match worker {
+            Ok(worker) => worker,
+            Err(_) => {
+                let removed = self.discard_unstarted_user_thread(
+                    thread_id,
+                    &cancel_before_start,
+                    &started,
+                );
+                debug_assert!(removed, "thread nova deve continuar em Sleeping");
+                return Err(OsThreadSchedulerError::HostThreadSpawn);
+            }
+        };
+
+        Ok(OsThreadHostTask {
+            runtime: self.clone(),
+            thread_id,
+            cancel_before_start,
+            started,
+            finished,
+            task_panicked,
+            worker: Some(worker),
+            joined: None,
+        })
     }
 
     /// Bloqueia a thread host até que sua identidade receba o token de execução.
@@ -1351,6 +1591,34 @@ impl OsThreadHostRuntime {
         self.lock_scheduler().thread_count()
     }
 
+    fn discard_unstarted_user_thread(
+        &self,
+        thread_id: OsThreadId,
+        cancel: &AtomicBool,
+        started: &AtomicBool,
+    ) -> bool {
+        let mut scheduler = self.lock_scheduler();
+        if started.load(Ordering::Acquire) {
+            return false;
+        }
+        if scheduler.discard_unstarted_user_thread(thread_id) {
+            cancel.store(true, Ordering::Release);
+            self.shared.changed.notify_all();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn cancel_unstarted_user_thread(
+        &self,
+        thread_id: OsThreadId,
+        cancel: &AtomicBool,
+        started: &AtomicBool,
+    ) -> bool {
+        self.discard_unstarted_user_thread(thread_id, cancel, started)
+    }
+
     /// Retorna quantas threads aguardam na fila indicada.
     pub fn wait_queue_waiter_count(
         &self,
@@ -1430,6 +1698,84 @@ impl OsThreadHostRuntime {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn host_user_task_starts_sleeping_and_runs_only_after_direct_wakeup() {
+        use super::{OsThreadHostRuntime, OsThreadHostTaskJoinError, OsThreadPriority, OsThreadState};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let worker_calls = Arc::clone(&calls);
+        let mut task = runtime
+            .spawn_user_task(launcher, queue, OsThreadPriority::new(5).unwrap(), move || {
+                worker_calls.fetch_add(1, Ordering::AcqRel);
+            })
+            .unwrap();
+
+        let id = task.id();
+        assert_eq!(runtime.thread(id).unwrap().state, OsThreadState::Sleeping);
+        assert!(!task.is_started());
+        assert_eq!(calls.load(Ordering::Acquire), 0);
+        assert!(matches!(
+            task.join(),
+            Err(OsThreadHostTaskJoinError::NotTerminated(found)) if found == id
+        ));
+
+        let _launcher_binding = runtime.bind_current_thread(launcher, queue).unwrap();
+        assert_eq!(task.wake(launcher), Ok(true));
+        assert!(task.is_started());
+        assert!(task.is_finished());
+        assert_eq!(calls.load(Ordering::Acquire), 1);
+        assert_eq!(runtime.current_thread(), Some(launcher));
+        assert_eq!(runtime.thread(id).unwrap().state, OsThreadState::Terminated);
+        assert_eq!(task.join(), Ok(()));
+    }
+
+    #[test]
+    fn host_user_task_catches_entry_panic_and_releases_run_token() {
+        use super::{OsThreadHostRuntime, OsThreadHostTaskJoinError, OsThreadPriority};
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let mut task = runtime
+            .spawn_user_task(launcher, queue, OsThreadPriority::new(5).unwrap(), || {
+                panic!("panic sintético da função de entrada");
+            })
+            .unwrap();
+        let id = task.id();
+        let _launcher_binding = runtime.bind_current_thread(launcher, queue).unwrap();
+
+        assert_eq!(task.wake(launcher), Ok(true));
+        assert!(task.is_finished());
+        assert_eq!(runtime.current_thread(), Some(launcher));
+        assert_eq!(
+            task.join(),
+            Err(OsThreadHostTaskJoinError::TaskPanicked(id))
+        );
+    }
+
+    #[test]
+    fn dropping_an_unstarted_host_user_task_removes_its_sleeping_record() {
+        use super::{OsThreadHostRuntime, OsThreadPriority};
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let task = runtime
+            .spawn_user_task(launcher, queue, OsThreadPriority::new(8).unwrap(), || {})
+            .unwrap();
+        let id = task.id();
+
+        assert_eq!(runtime.thread_count(), 3);
+        drop(task);
+        assert_eq!(runtime.thread(id), None);
+        assert_eq!(runtime.thread_count(), 2);
+        assert_eq!(runtime.current_thread(), Some(launcher));
+    }
+
+
     #[test]
     fn run_token_gates_each_bounded_arm7_peer_service_step() {
         use super::{OsThreadHostRuntime, OsThreadSchedulerError};
