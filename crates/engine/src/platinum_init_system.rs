@@ -1,0 +1,222 @@
+//! Execução do InitSystem original de Pokémon Platinum no host.
+//!
+//! Este runner mantém o backing ARM9, o NitroFS do cartucho e os bindings FFI
+//! vinculados durante toda a chamada C original; ao retornar, inspeciona o
+//! estado que o próprio código upstream escreveu em gSystem.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::io::{Read, Seek};
+
+use crate::nitro_fs_ffi::{bind_nitro_fs_api, nitro_fs_api_failure_count};
+use crate::nitro_fs_runtime::NitroFsRuntime;
+use crate::platinum_boot_ffi::{
+    bind_platinum_boot_api, card_is_initialized, fx_is_initialized,
+    platinum_boot_api_failure_count, platinum_os_init_missing_stage_mask, pm_is_initialized,
+    reset_platinum_boot_api_state_for_session,
+};
+use crate::platinum_gx_ffi::{
+    gx_api_failure_count, gx_is_initialized, reset_platinum_gx_api_state_for_session,
+};
+use crate::PlatinumArm9GuestSession;
+
+/// Erros observados ao executar o InitSystem original de Platinum.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlatinumInitSystemError {
+    EntryPointNotLinked,
+    NitroFsAlreadyInitialized,
+    PlatinumHeapAlreadyInitialized,
+    SystemAlreadyInitialized,
+    OsServicesFailed {
+        failures: u64,
+        missing_stage_mask: u32,
+    },
+    FxNotInitialized,
+    GxNotInitialized,
+    GxServiceFailures(u32),
+    NitroFsNotInitialized,
+    NitroFsTablesNotLoaded,
+    NitroFsApiFailures(u64),
+    PlatinumHeapNotInitialized,
+    PlatinumHeapApiFailures(u64),
+    SystemTaskManagersMissing([bool; 4]),
+}
+
+impl Display for PlatinumInitSystemError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EntryPointNotLinked => formatter.write_str("InitSystem original não está ligado"),
+            Self::NitroFsAlreadyInitialized => {
+                formatter.write_str("o NitroFS já foi inicializado nesta sessão")
+            }
+            Self::PlatinumHeapAlreadyInitialized => {
+                formatter.write_str("os heaps Platinum já foram inicializados")
+            }
+            Self::SystemAlreadyInitialized => {
+                formatter.write_str("gSystem já contém task managers")
+            }
+            Self::OsServicesFailed {
+                failures,
+                missing_stage_mask,
+            } => write!(
+                formatter,
+                "OS_Init registrou {failures} falhas; etapas pendentes={missing_stage_mask:#06b}"
+            ),
+            Self::FxNotInitialized => formatter.write_str("FX_Init não concluiu"),
+            Self::GxNotInitialized => formatter.write_str("GX_Init não concluiu"),
+            Self::GxServiceFailures(count) => {
+                write!(formatter, "serviços GX registraram {count} falhas")
+            }
+            Self::NitroFsNotInitialized => formatter.write_str("FS_Init não concluiu"),
+            Self::NitroFsTablesNotLoaded => {
+                formatter.write_str("FS_LoadTable não carregou FAT/FNT")
+            }
+            Self::NitroFsApiFailures(count) => {
+                write!(formatter, "ABI NitroFS registrou {count} falhas")
+            }
+            Self::PlatinumHeapNotInitialized => {
+                formatter.write_str("Heap_InitSystem não inicializou os heaps Platinum")
+            }
+            Self::PlatinumHeapApiFailures(count) => {
+                write!(formatter, "serviços de heap Platinum registraram {count} falhas")
+            }
+            Self::SystemTaskManagersMissing(missing) => {
+                write!(formatter, "task managers ausentes (main/vblank/post/print): {missing:?}")
+            }
+        }
+    }
+}
+
+impl Error for PlatinumInitSystemError {}
+
+/// Resultado da execução real de pret/pokeplatinum/src/system.c::InitSystem.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatinumInitSystemReport {
+    pub init_system_entry_address: usize,
+    pub system_address: usize,
+    pub task_manager_addresses: [usize; 4],
+    pub nitro_fs_table_size: u32,
+    pub fat_size: usize,
+    pub fnt_size: usize,
+    pub platinum_heap_initialized: bool,
+    pub system_task_managers_initialized: [bool; 4],
+    pub gx_initialized: bool,
+}
+
+/// Executa a rotina upstream InitSystem uma única vez para esta sessão.
+///
+/// O chamador deve criar PlatinumArm9GuestSession a partir da imagem ARM9 e
+/// NitroFsRuntime com outro leitor para o mesmo cartucho. O NitroFS deve estar
+/// não inicializado: FS_Init e FS_LoadTable serão chamados pelo código original.
+///
+/// Se houver falha depois da chamada C, descarte a sessão; não tente repetir
+/// InitSystem sobre heaps ou gSystem parcialmente inicializados.
+#[allow(unsafe_code)]
+pub fn run_platinum_init_system<R>(
+    session: &mut PlatinumArm9GuestSession,
+    nitro_fs: &mut NitroFsRuntime<'_, R>,
+) -> Result<PlatinumInitSystemReport, PlatinumInitSystemError>
+where
+    R: Read + Seek + Send + 'static,
+{
+    if nitro_fs.is_initialized() || nitro_fs.loaded_tables().is_some() {
+        return Err(PlatinumInitSystemError::NitroFsAlreadyInitialized);
+    }
+    if arkeon_ds_services::platinum_heap_ffi::Arkeon_PlatinumHeapIsInitialized() != 0 {
+        return Err(PlatinumInitSystemError::PlatinumHeapAlreadyInitialized);
+    }
+
+    let entry = arkeon_pokeplatinum::system_abi::init_system_entry_address();
+    if entry == 0 {
+        return Err(PlatinumInitSystemError::EntryPointNotLinked);
+    }
+
+    let existing_managers = arkeon_pokeplatinum::system_abi::system_task_manager_addresses();
+    if existing_managers.iter().any(|address| *address != 0) {
+        return Err(PlatinumInitSystemError::SystemAlreadyInitialized);
+    }
+
+    let fs_failures_before = nitro_fs_api_failure_count();
+    let heap_failures_before =
+        arkeon_ds_services::platinum_heap_ffi::Arkeon_PlatinumHeapErrorCount();
+
+    reset_platinum_boot_api_state_for_session();
+    reset_platinum_gx_api_state_for_session();
+
+    {
+        let _boot_binding = bind_platinum_boot_api(session.memory_mut());
+        let _nitro_fs_binding = bind_nitro_fs_api(nitro_fs);
+
+        // SAFETY: the address comes from the same host-linked C object; InitSystem
+        // has C ABI and no arguments. Both guest-memory and NitroFS guards outlive
+        // the synchronous call and all C services reached from it.
+        let init_system: unsafe extern "C" fn() = unsafe { core::mem::transmute(entry) };
+        unsafe { init_system() };
+    }
+
+    let os_failures = platinum_boot_api_failure_count();
+    let missing_stage_mask = platinum_os_init_missing_stage_mask();
+    if os_failures != 0 || missing_stage_mask != 0 {
+        return Err(PlatinumInitSystemError::OsServicesFailed {
+            failures: os_failures,
+            missing_stage_mask,
+        });
+    }
+    if !fx_is_initialized() {
+        return Err(PlatinumInitSystemError::FxNotInitialized);
+    }
+    if !gx_is_initialized() {
+        return Err(PlatinumInitSystemError::GxNotInitialized);
+    }
+    let gx_failures = gx_api_failure_count();
+    if gx_failures != 0 {
+        return Err(PlatinumInitSystemError::GxServiceFailures(gx_failures));
+    }
+    if !nitro_fs.is_initialized() {
+        return Err(PlatinumInitSystemError::NitroFsNotInitialized);
+    }
+    let Some(loaded_tables) = nitro_fs.loaded_tables() else {
+        return Err(PlatinumInitSystemError::NitroFsTablesNotLoaded);
+    };
+    let fs_failures = nitro_fs_api_failure_count().saturating_sub(fs_failures_before);
+    if fs_failures != 0 {
+        return Err(PlatinumInitSystemError::NitroFsApiFailures(fs_failures));
+    }
+    if !card_is_initialized() || !pm_is_initialized() {
+        return Err(PlatinumInitSystemError::OsServicesFailed {
+            failures: 1,
+            missing_stage_mask: platinum_os_init_missing_stage_mask(),
+        });
+    }
+
+    if arkeon_ds_services::platinum_heap_ffi::Arkeon_PlatinumHeapIsInitialized() != 1 {
+        return Err(PlatinumInitSystemError::PlatinumHeapNotInitialized);
+    }
+    let heap_failures =
+        arkeon_ds_services::platinum_heap_ffi::Arkeon_PlatinumHeapErrorCount()
+            .saturating_sub(heap_failures_before);
+    if heap_failures != 0 {
+        return Err(PlatinumInitSystemError::PlatinumHeapApiFailures(heap_failures));
+    }
+
+    let task_manager_addresses =
+        arkeon_pokeplatinum::system_abi::system_task_manager_addresses();
+    let system_task_managers_initialized = task_manager_addresses.map(|address| address != 0);
+    if system_task_managers_initialized.iter().any(|initialized| !initialized) {
+        return Err(PlatinumInitSystemError::SystemTaskManagersMissing(
+            system_task_managers_initialized.map(|initialized| !initialized),
+        ));
+    }
+
+    Ok(PlatinumInitSystemReport {
+        init_system_entry_address: entry,
+        system_address: arkeon_pokeplatinum::system_abi::system_address() as usize,
+        task_manager_addresses,
+        nitro_fs_table_size: loaded_tables.required_size as u32,
+        fat_size: loaded_tables.fat_size,
+        fnt_size: loaded_tables.fnt_size,
+        platinum_heap_initialized: true,
+        system_task_managers_initialized,
+        gx_initialized: true,
+    })
+}
