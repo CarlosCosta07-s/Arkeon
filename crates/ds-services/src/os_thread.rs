@@ -1327,7 +1327,7 @@ impl OsThreadHostRuntime {
 
                 worker_started.store(true, Ordering::Release);
                 let task_result =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || task()));
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(task));
                 if task_result.is_err() {
                     worker_panicked.store(true, Ordering::Release);
                 }
