@@ -97,8 +97,14 @@ pub extern "C" fn gx_init() {
             return false;
         }
         for address in [
-            0x0400_0008, 0x0400_000A, 0x0400_000C, 0x0400_000E,
-            0x0400_1008, 0x0400_100A, 0x0400_100C, 0x0400_100E,
+            0x0400_0008,
+            0x0400_000A,
+            0x0400_000C,
+            0x0400_000E,
+            0x0400_1008,
+            0x0400_100A,
+            0x0400_100C,
+            0x0400_100E,
         ] {
             if !write_u16(session, address, 0) {
                 return false;
