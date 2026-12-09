@@ -16,7 +16,7 @@ use crate::{
     NdsArm9ModuleParamsError, NdsHeader, NdsOverlayPayload, NdsOverlayTable, NdsOverlayTableError,
     NintendoBlzError, OverlayProcessor, PlatinumSdkTsDtcMemoryBackingError,
     PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
-    decompress_nintendo_blz,
+    PlatinumSdkTsMainMemoryBackingError, decompress_nintendo_blz,
 };
 
 const FAT_ENTRY_SIZE: usize = 8;
@@ -101,6 +101,8 @@ pub enum NitroFsError {
     Arm9DtcMemoryLayout(PlatinumSdkTsDtcMemoryLayoutError),
     /// O payload autoload DTCM não pôde ser materializado com segurança.
     Arm9DtcMemoryBacking(PlatinumSdkTsDtcMemoryBackingError),
+    /// A imagem estática e as seções autoload Main RAM não puderam ser materializadas.
+    Arm9MainMemoryBacking(PlatinumSdkTsMainMemoryBackingError),
     /// Uma tabela está fora dos limites da imagem.
     InvalidTableRange {
         /// Nome da tabela inválida.
@@ -247,6 +249,9 @@ impl Display for NitroFsError {
             Self::Arm9DtcMemoryBacking(error) => {
                 write!(formatter, "payload DTCM ARM9 Platinum inválido: {error}")
             }
+            Self::Arm9MainMemoryBacking(error) => {
+                write!(formatter, "imagem Main RAM ARM9 Platinum inválida: {error}")
+            }
             Self::InvalidTableRange {
                 table,
                 offset,
@@ -353,6 +358,7 @@ impl Error for NitroFsError {
             Self::Arm9MemoryFootprint(error) => Some(error),
             Self::Arm9DtcMemoryLayout(error) => Some(error),
             Self::Arm9DtcMemoryBacking(error) => Some(error),
+            Self::Arm9MainMemoryBacking(error) => Some(error),
             _ => None,
         }
     }
@@ -641,8 +647,13 @@ impl<R: Read + Seek> NitroFs<R> {
 
     /// Prepara Main Arena e DTCM de Platinum lendo/expandindo a imagem ARM9 uma única vez.
     ///
-    /// O DTCM é filtrado pelas seções copy/autoload da imagem selecionada. O backing
-    /// inclui bytes inicializados e mantém BSS/restante da região zerados.
+    /// A Main RAM recebe a seção estática inicial até `auto_load_start` e as
+    /// seções copy/autoload cujo destino pertence à arena Main. BSS e a faixa
+    /// reservada acima de `0x023E0000` permanecem zerados. Overlays não são
+    /// copiados aqui; continuam a ser carregados sob demanda.
+    ///
+    /// O DTCM é filtrado separadamente pelas seções copy/autoload da imagem.
+    /// Ambos os backings são materializados a partir da mesma imagem ARM9 expandida.
     pub fn prepare_platinum_bootstrap_memory(
         &mut self,
         maximum_arm9_size: usize,
@@ -650,6 +661,7 @@ impl<R: Read + Seek> NitroFs<R> {
         (
             PlatinumSdkTsMainArenaLayout,
             PlatinumSdkTsDtcMemoryLayout,
+            Vec<u8>,
             Vec<u8>,
         ),
         NitroFsError,
@@ -659,10 +671,13 @@ impl<R: Read + Seek> NitroFs<R> {
             .map_err(NitroFsError::Arm9MemoryFootprint)?;
         let dtcm = PlatinumSdkTsDtcMemoryLayout::measure(&module_params, &self.arm9_overlays)
             .map_err(NitroFsError::Arm9DtcMemoryLayout)?;
-        let backing = dtcm
+        let main_backing = main
+            .materialize_backing(&module_params, &expanded_arm9)
+            .map_err(NitroFsError::Arm9MainMemoryBacking)?;
+        let dtcm_backing = dtcm
             .materialize_backing(&module_params, &expanded_arm9)
             .map_err(NitroFsError::Arm9DtcMemoryBacking)?;
-        Ok((main, dtcm, backing))
+        Ok((main, dtcm, main_backing, dtcm_backing))
     }
 
     /// Retorna a tabela ARM9 validada sem carregar os payloads dos overlays.
