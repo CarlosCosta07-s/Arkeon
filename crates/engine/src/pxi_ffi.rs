@@ -527,10 +527,12 @@ mod tests {
         assert_eq!(super::pxi_send_word_by_fifo(13, 1, 0), 0);
         super::service_bound_arm7_fifo_step();
         assert_eq!(super::pxi_ctrdg_receive_count(), before + 1);
-        assert!(service
-            .dispatch_pending(GuestMemoryDomain::Arm9)
-            .expect("sem resposta do Slot-2")
-            .is_empty());
+        assert!(
+            service
+                .dispatch_pending(GuestMemoryDomain::Arm9)
+                .expect("sem resposta do Slot-2")
+                .is_empty()
+        );
     }
 
     #[test]
