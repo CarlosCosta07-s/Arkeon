@@ -15,9 +15,8 @@ use arkeon_cartridge::{
     CartridgeVerdict, NarcArchive, NcgrFile, NclrFile, NitroFs, NitroResourceFile,
     NitroResourceKind, PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_END,
     PLATINUM_SDK_TS_DTCM_SIZE, PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END,
-    PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE, PLATINUM_SDK_TS_MAIN_RAM_START,
-    assess_platinum_image, decompress_nintendo_huffman, decompress_nintendo_lz,
-    decompress_nintendo_rle,
+    PLATINUM_SDK_TS_MAIN_RAM_START, assess_platinum_image, decompress_nintendo_huffman,
+    decompress_nintendo_lz, decompress_nintendo_rle,
 };
 use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
@@ -28,12 +27,6 @@ use arkeon_engine::{
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
 
-/// Cria uma única sessão guest dimensionada para as duas regiões ARM9 do bootstrap.
-fn new_platinum_bootstrap_guest_session() -> GuestMemorySession {
-    let main_ram_size = PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize;
-    let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
-    GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size)
-}
 
 #[derive(Debug, PartialEq, Eq)]
 enum DiagnosticAction {
@@ -311,34 +304,33 @@ fn inspect_cartridge(
         DiagnosticAction::PrepareMainArena => {
             let preparation =
                 prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
-            let layout = preparation.layout();
-            let dtcm_layout = preparation.dtcm_layout();
-
-            // Main RAM e DTCM são instalados no mesmo mapa guest desta sessão.
-            // O runtime persistente deverá manter este mapa durante toda a execução.
-            let mut guest_session = new_platinum_bootstrap_guest_session();
-            let backings = preparation.install_arm9_memory_backings(&mut guest_session)?;
+            // O proprietário resultante mantém Main RAM e DTCM no mesmo mapa
+            // guest; o runtime deve conservá-lo durante toda a vida da partida.
+            let guest_session = preparation.install_into_guest_session()?;
+            let layout = guest_session.layout().clone();
+            let dtcm_layout = guest_session.dtcm_layout().clone();
+            let backings = guest_session.backings();
 
             let mut main_ram_start_probe = [0_u8; 4];
             let mut main_ram_end_probe = [0_u8; 4];
             let mut dtcm_start_probe = [0_u8; 4];
             let mut dtcm_end_probe = [0_u8; 4];
-            guest_session.read(
+            guest_session.memory().read(
                 GuestMemoryDomain::Arm9,
                 GuestAddress::new(PLATINUM_SDK_TS_MAIN_RAM_START),
                 &mut main_ram_start_probe,
             )?;
-            guest_session.read(
+            guest_session.memory().read(
                 GuestMemoryDomain::Arm9,
                 GuestAddress::new(PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END - 4),
                 &mut main_ram_end_probe,
             )?;
-            guest_session.read(
+            guest_session.memory().read(
                 GuestMemoryDomain::Arm9,
                 GuestAddress::new(PLATINUM_SDK_TS_DTCM_BASE),
                 &mut dtcm_start_probe,
             )?;
-            guest_session.read(
+            guest_session.memory().read(
                 GuestMemoryDomain::Arm9,
                 GuestAddress::new(PLATINUM_SDK_TS_DTCM_END - 4),
                 &mut dtcm_end_probe,
@@ -353,24 +345,24 @@ fn inspect_cartridge(
             println!("Capacidade do backing host: {} bytes", layout.capacity());
             println!(
                 "Bytes mínimos conhecidos de InitSystem (preSize máximo): {}",
-                preparation.minimum_known_boot_bytes()
+                guest_session.minimum_known_boot_bytes()
             );
             println!(
                 "Alinhamento físico do backing host: {} bytes",
-                preparation.host_base_alignment()
+                guest_session.host_base_alignment()
             );
             println!(
                 "Main RAM ARM9 instalada: {:#010X}..{:#010X} ({} bytes, região {})",
                 PLATINUM_SDK_TS_MAIN_RAM_START,
                 PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END,
-                preparation.main_ram_backing_size(),
+                guest_session.main_ram_backing_size(),
                 backings.main_ram_region().get()
             );
             println!(
                 "DTCM ARM9 instalado: {:#010X}..{:#010X} ({} bytes, região {})",
                 PLATINUM_SDK_TS_DTCM_BASE,
                 PLATINUM_SDK_TS_DTCM_END,
-                preparation.dtcm_backing_size(),
+                guest_session.dtcm_backing_size(),
                 backings.dtcm_region().get()
             );
             println!(
@@ -394,9 +386,10 @@ fn inspect_cartridge(
         DiagnosticAction::PrepareOsInit => {
             let preparation =
                 prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
-            let mut guest_session = new_platinum_bootstrap_guest_session();
-            let backings = preparation.install_arm9_memory_backings(&mut guest_session)?;
-            let report = initialize_platinum_os_init_foundation(&mut guest_session, 512)?;
+            let mut guest_session = preparation.install_into_guest_session()?;
+            let backings = guest_session.backings();
+            let report =
+                initialize_platinum_os_init_foundation(guest_session.memory_mut(), 512)?;
 
             println!();
             println!("Prefixo host de OS_Init validado para Platinum.");
@@ -429,8 +422,8 @@ fn inspect_cartridge(
             );
             println!(
                 "Limite Main Arena: {:#010X}..{:#010X}",
-                preparation.layout().linker_low(),
-                preparation.layout().arena_high()
+                guest_session.layout().linker_low(),
+                guest_session.layout().arena_high()
             );
             println!("OS_Init original, InitSystem e NitroMain não foram executados.");
         }
