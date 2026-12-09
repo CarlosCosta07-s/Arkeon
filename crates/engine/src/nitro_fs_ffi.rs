@@ -108,7 +108,6 @@ unsafe fn runtime_load_table<R: Read + Seek + Send + 'static>(
     runtime.load_tables_into(buffer).is_ok()
 }
 
-
 unsafe fn runtime_file_init<R: Read + Seek + Send + 'static>(
     context: *mut (),
     file: *mut FsFileWire,
@@ -222,8 +221,8 @@ unsafe fn runtime_file_read<R: Read + Seek + Send + 'static>(
     // SAFETY: o chamador fornece um FSFile válido e gravável de 0x48 bytes.
     let mut wire = unsafe { file.read_unaligned() };
     let requested = usize::try_from(length).unwrap_or(usize::MAX);
-    let remaining = usize::try_from(wire.prop.word2.saturating_sub(wire.prop.word3))
-        .unwrap_or(usize::MAX);
+    let remaining =
+        usize::try_from(wire.prop.word2.saturating_sub(wire.prop.word3)).unwrap_or(usize::MAX);
     let bounded = requested.min(remaining);
     if bounded != 0 && destination.is_null() {
         return -1;
@@ -369,7 +368,6 @@ pub unsafe extern "C" fn fs_load_table(destination: *mut u8, size: u32) -> i32 {
     }
 }
 
-
 /// NitroSDK FS_InitFile: inicializa um FSFile host com o layout wire Platinum.
 ///
 /// # Safety
@@ -401,10 +399,7 @@ pub unsafe extern "C" fn fs_init_file(p_file: *mut FsFileWire) {
 /// path deve apontar para uma string NUL-terminated legível até o terminador.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "FS_OpenFile")]
-pub unsafe extern "C" fn fs_open_file(
-    p_file: *mut FsFileWire,
-    path: *const c_char,
-) -> i32 {
+pub unsafe extern "C" fn fs_open_file(p_file: *mut FsFileWire, path: *const c_char) -> i32 {
     if p_file.is_null() || path.is_null() || !(p_file as usize).is_multiple_of(4) {
         record_failure();
         return 0;
@@ -488,8 +483,8 @@ mod tests {
     use crate::nitro_fs_runtime::NitroFsRuntime;
 
     use super::{
-        bind_nitro_fs_api, fs_close_file, fs_get_table_size, fs_init, fs_init_file, fs_is_available, fs_load_table, fs_open_file, fs_read_file,
-        nitro_fs_api_failure_count,
+        bind_nitro_fs_api, fs_close_file, fs_get_table_size, fs_init, fs_init_file,
+        fs_is_available, fs_load_table, fs_open_file, fs_read_file, nitro_fs_api_failure_count,
     };
 
     fn synthetic_rom() -> Vec<u8> {
@@ -556,8 +551,8 @@ mod tests {
 
     #[test]
     fn c_fs_file_abi_opens_reads_and_closes_through_the_session_registry() {
-        use std::ffi::CString;
         use arkeon_pokeplatinum::FsFileWire;
+        use std::ffi::CString;
 
         let mut reader = Cursor::new(synthetic_rom());
         let mut runtime = NitroFsRuntime::new(&mut reader).expect("runtime NitroFS válido");
@@ -583,5 +578,4 @@ mod tests {
         assert_eq!(file.arc, 0);
         assert_eq!(file.stat & arkeon_pokeplatinum::FS_FILE_STATUS_IS_FILE, 0);
     }
-
 }
