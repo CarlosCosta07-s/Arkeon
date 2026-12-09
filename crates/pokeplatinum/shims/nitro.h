@@ -14,6 +14,8 @@
 #include <nitro/os.h>
 #include <nitro/mi.h>
 #include <nitro/card.h>
+#include <nitro/ctrdg.h>
+#include <nitro/pm.h>
 #include <nitro/math.h>
 
 #ifndef MATH_MAX
