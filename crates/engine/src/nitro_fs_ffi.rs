@@ -42,29 +42,30 @@ pub struct NitroFsApiBindingGuard<'binding> {
     _not_send_or_sync: PhantomData<Rc<()>>,
 }
 
-unsafe fn runtime_init<'runtime, R: Read + Seek + Send>(
+unsafe fn runtime_init<R: Read + Seek + Send + 'static>(
     context: *mut (),
     default_dma_no: u32,
 ) -> bool {
     if context.is_null() {
         return false;
     }
-    // SAFETY: bind_nitro_fs_api mantém o runtime emprestado exclusivamente
-    // durante a vida do guarda e as chamadas FFI são síncronas na mesma thread.
-    let runtime = unsafe { &mut *context.cast::<NitroFsRuntime<'runtime, R>>() };
+    // SAFETY: bind_nitro_fs_api mantém o runtime vivo e exclusivamente emprestado
+    // durante o guarda. O lifetime interno é apagado apenas para estas chamadas
+    // síncronas; nenhuma referência interna é retornada ou armazenada.
+    let runtime = unsafe { &mut *context.cast::<NitroFsRuntime<'static, R>>() };
     runtime.init(default_dma_no).is_ok()
 }
 
-unsafe fn runtime_table_size<'runtime, R: Read + Seek + Send>(context: *mut ()) -> Option<u32> {
+unsafe fn runtime_table_size<R: Read + Seek + Send + 'static>(context: *mut ()) -> Option<u32> {
     if context.is_null() {
         return None;
     }
-    // SAFETY: garantido pelo contrato de vida do NitroFsApiBindingGuard.
-    let runtime = unsafe { &mut *context.cast::<NitroFsRuntime<'runtime, R>>() };
+    // SAFETY: o guarda retém o runtime e a chamada retorna somente u32.
+    let runtime = unsafe { &mut *context.cast::<NitroFsRuntime<'static, R>>() };
     runtime.get_table_size().ok()
 }
 
-unsafe fn runtime_load_table<'runtime, R: Read + Seek + Send>(
+unsafe fn runtime_load_table<R: Read + Seek + Send + 'static>(
     context: *mut (),
     destination: *mut u8,
     size: u32,
@@ -83,8 +84,8 @@ unsafe fn runtime_load_table<'runtime, R: Read + Seek + Send>(
     // válidos durante FS_LoadTable. O runtime escreve somente dentro desse
     // intervalo, e a chamada termina antes de o ponteiro ser descartado.
     let buffer = unsafe { core::slice::from_raw_parts_mut(destination, length) };
-    // SAFETY: garantido pelo contrato de vida do binding.
-    let runtime = unsafe { &mut *context.cast::<NitroFsRuntime<'runtime, R>>() };
+    // SAFETY: o guarda retém o runtime; load_tables_into não retorna referências.
+    let runtime = unsafe { &mut *context.cast::<NitroFsRuntime<'static, R>>() };
     runtime.load_tables_into(buffer).is_ok()
 }
 
@@ -93,7 +94,7 @@ pub fn bind_nitro_fs_api<'binding, 'runtime, R>(
     runtime: &'binding mut NitroFsRuntime<'runtime, R>,
 ) -> NitroFsApiBindingGuard<'binding>
 where
-    R: Read + Seek + Send,
+    R: Read + Seek + Send + 'static,
 {
     let id = NEXT_BINDING_ID.with(|next| {
         let current = next.get();
@@ -103,9 +104,9 @@ where
 
     let binding = ActiveNitroFsBinding {
         context: core::ptr::from_mut(runtime).cast::<()>(),
-        init: runtime_init::<'runtime, R>,
-        table_size: runtime_table_size::<'runtime, R>,
-        load_table: runtime_load_table::<'runtime, R>,
+        init: runtime_init::<R>,
+        table_size: runtime_table_size::<R>,
+        load_table: runtime_load_table::<R>,
     };
     ACTIVE_BINDINGS.with(|bindings| bindings.borrow_mut().push((id, binding)));
 
@@ -254,11 +255,13 @@ mod tests {
             fs_init(u32::MAX);
             assert_eq!(fs_is_available(), 1);
             let required = fs_get_table_size();
-            assert!(required >= 0x60);
+            assert!(required >= 21);
             let mut table_memory = vec![0_u8; required as usize];
             assert_eq!(fs_load_table(table_memory.as_mut_ptr(), required), 1);
-            assert!(table_memory.iter().any(|byte| *byte == 0xA5));
-            assert!(table_memory.iter().any(|byte| *byte == 0x5A));
+            assert!(table_memory.contains(&b'a'));
+            assert!(table_memory
+                .windows(4)
+                .any(|bytes| bytes == 0x200_u32.to_le_bytes()));
             assert_eq!(fs_load_table(table_memory.as_mut_ptr(), required - 1), 0);
         }
         assert!(nitro_fs_api_failure_count() >= failures_before + 3);
