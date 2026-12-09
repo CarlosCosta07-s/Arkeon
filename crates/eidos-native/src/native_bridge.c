@@ -8,6 +8,128 @@
 #include "g3d.h"
 #include "arkeon_eidos_arc_compat.h"
 
+/* Disable Eidos' platform profiler while preserving its call contract. */
+unsigned long long eidos_prof_begin(void)
+{
+    return 0ULL;
+}
+
+void eidos_prof_end(int phase, unsigned long long start)
+{
+    (void)phase;
+    (void)start;
+}
+
+typedef struct ArkeonEidosHardware2dInput {
+    uint8_t *io;
+    size_t io_size;
+    const uint8_t *palette;
+    size_t palette_size;
+    const uint8_t *oam;
+    size_t oam_size;
+    const uint8_t *main_bg;
+    size_t main_bg_size;
+    const uint8_t *sub_bg;
+    size_t sub_bg_size;
+    const uint8_t *main_obj;
+    size_t main_obj_size;
+    const uint8_t *sub_obj;
+    size_t sub_obj_size;
+    const uint8_t *main_bg_extpal;
+    size_t main_bg_extpal_size;
+    const uint8_t *main_obj_extpal;
+    size_t main_obj_extpal_size;
+    const uint8_t *sub_bg_extpal;
+    size_t sub_bg_extpal_size;
+    const uint8_t *sub_obj_extpal;
+    size_t sub_obj_extpal_size;
+    uint8_t *physical_vram;
+    size_t physical_vram_size;
+    uint8_t vram_controls[9];
+    const uint8_t *rgba3d;
+    size_t rgba3d_size;
+} ArkeonEidosHardware2dInput;
+
+int32_t arkeon_eidos_hw2d_render(
+    const ArkeonEidosHardware2dInput *input,
+    uint8_t *top,
+    uint8_t *bottom,
+    size_t output_capacity,
+    uint32_t unsupported[2])
+{
+    G2dHwState state = {0};
+    const size_t screen_bytes =
+        (size_t)G2D_SCREEN_WIDTH * (size_t)G2D_SCREEN_HEIGHT * 4u;
+    uint32_t i;
+    int result;
+
+    if (input == NULL || input->io == NULL || input->io_size < 0x1070u
+        || input->palette == NULL || input->palette_size < 0x800u
+        || input->oam == NULL || input->oam_size < 0x800u
+        || input->main_bg == NULL || input->main_bg_size < 0x80000u
+        || input->sub_bg == NULL || input->sub_bg_size < 0x20000u
+        || input->main_obj == NULL || input->main_obj_size < 0x40000u
+        || input->sub_obj == NULL || input->sub_obj_size < 0x20000u
+        || input->main_bg_extpal == NULL || input->main_bg_extpal_size < 0x8000u
+        || input->main_obj_extpal == NULL || input->main_obj_extpal_size < 0x2000u
+        || input->sub_bg_extpal == NULL || input->sub_bg_extpal_size < 0x8000u
+        || input->sub_obj_extpal == NULL || input->sub_obj_extpal_size < 0x2000u
+        || input->physical_vram == NULL || input->physical_vram_size < 0xA4000u
+        || top == NULL || bottom == NULL || output_capacity < screen_bytes
+        || unsupported == NULL
+        || (input->rgba3d != NULL && input->rgba3d_size != screen_bytes)
+        || (input->rgba3d == NULL && input->rgba3d_size != 0u)) {
+        return -1;
+    }
+
+    state.io = input->io;
+    state.pal = input->palette;
+    state.oam = input->oam;
+
+    for (i = 0; i < 32u; i++) {
+        state.bg_page[0][i] = input->main_bg + (size_t)i * G2D_HW_PAGE_SIZE;
+    }
+    for (i = 0; i < 8u; i++) {
+        state.bg_page[1][i] = input->sub_bg + (size_t)i * G2D_HW_PAGE_SIZE;
+    }
+    for (i = 0; i < 16u; i++) {
+        state.obj_page[0][i] = input->main_obj + (size_t)i * G2D_HW_PAGE_SIZE;
+    }
+    for (i = 0; i < 8u; i++) {
+        state.obj_page[1][i] = input->sub_obj + (size_t)i * G2D_HW_PAGE_SIZE;
+    }
+
+    for (i = 0; i < 4u; i++) {
+        state.bg_extpal[0][i] = input->main_bg_extpal + (size_t)i * G2D_HW_EXTPAL_SLOT_SIZE;
+        state.bg_extpal[1][i] = input->sub_bg_extpal + (size_t)i * G2D_HW_EXTPAL_SLOT_SIZE;
+    }
+    state.obj_extpal[0] = input->main_obj_extpal;
+    state.obj_extpal[1] = input->sub_obj_extpal;
+
+    /* LCDC display/capture can access only enabled A-D banks in MST=0. */
+    for (i = 0; i < 4u; i++) {
+        if ((input->vram_controls[i] & 0x80u) != 0u
+            && (input->vram_controls[i] & 7u) == 0u) {
+            uint8_t *bank = input->physical_vram + (size_t)i * 0x20000u;
+            state.lcdc_bank[i] = bank;
+            state.capture_bank[i] = bank;
+        }
+    }
+
+    g2d_tables_init();
+    result = g2d_hw_render(&state, input->rgba3d, top, bottom, unsupported);
+    if (result == 0) {
+        uint32_t capture = (uint32_t)input->io[0x64]
+            | ((uint32_t)input->io[0x65] << 8)
+            | ((uint32_t)input->io[0x66] << 16)
+            | ((uint32_t)input->io[0x67] << 24);
+        if ((capture & 0x80000000u) != 0u) {
+            input->io[0x67] &= 0x7Fu;
+        }
+    }
+    return result;
+}
+
 void arkeon_eidos_matrix_identity(int32_t output[16])
 {
     G3dMtx matrix;

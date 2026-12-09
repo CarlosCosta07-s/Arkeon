@@ -126,10 +126,35 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef ARKEON_EIDOS_NO_DSMEM
 #include "dsmem.h"
+#endif
 #include "g2d.h"
 #include "g2d_gpu.h"
 #include "prof.h"
+
+#ifdef ARKEON_EIDOS_SINGLE_THREADED
+/* The native bridge dispatches g2d_par_run serially. */
+static int eidos_pool_try_lock(volatile int *busy)
+{
+    if (*busy != 0) return 0;
+    *busy = 1;
+    return 1;
+}
+static void eidos_pool_unlock(volatile int *busy)
+{
+    *busy = 0;
+}
+#else
+static int eidos_pool_try_lock(volatile int *busy)
+{
+    return __sync_lock_test_and_set(busy, 1) == 0;
+}
+static void eidos_pool_unlock(volatile int *busy)
+{
+    __sync_lock_release(busy);
+}
+#endif
 
 #define SCREEN_W   G2D_SCREEN_WIDTH
 #define SCREEN_H   G2D_SCREEN_HEIGHT
@@ -329,7 +354,7 @@ static struct BufSet *pool_take(void)
     u32 i;
 
     for (i = 0; i < POOL_SETS; i++) {
-        if (__sync_lock_test_and_set(&g_pool[i].busy, 1) == 0) {
+        if (eidos_pool_try_lock(&g_pool[i].busy)) {
             struct BufSet *b = &g_pool[i];
 
             if (b->bgv == NULL) {
@@ -346,7 +371,7 @@ static struct BufSet *pool_take(void)
                     free(b->bgv); free(b->objv); free(b->obj_index); free(b->obj_prio);
                     free(b->obj_src); free(b->obj_semi); free(b->objwin);
                     b->bgv = NULL;
-                    __sync_lock_release(&b->busy);
+                    eidos_pool_unlock(&b->busy);
                     return NULL;
                 }
             }
@@ -361,7 +386,7 @@ static void engine_free(Engine *e)
     u32 i;
 
     if (e->bufs != NULL) {
-        __sync_lock_release(&e->bufs->busy);
+        eidos_pool_unlock(&e->bufs->busy);
         e->bufs = NULL;
     } else {
         free(e->bgv);
@@ -561,8 +586,14 @@ typedef struct RasMemo {
  * (BG 7).  A decoded tile whose pixels all lie in one palette row that is
  * the player's, and that the avatar knows, takes the look's colours.
  */
+#ifdef ARKEON_EIDOS_NO_AVATAR_RECOLOUR
+/* Avatar palette replacement belongs to Black/White-specific gameplay. */
+static int (*avatar_recolor_tile8)(const u16 pal[16], const u8 px[64], u8 rgb[64 * 3]) = NULL;
+static int (*avatar_palette_is_player)(const u16 pal[16]) = NULL;
+#else
 extern int avatar_recolor_tile8(const u16 pal[16], const u8 px[64], u8 rgb[64 * 3]) __attribute__((weak));
 extern int avatar_palette_is_player(const u16 pal[16]) __attribute__((weak));
+#endif
 
 /* A decoded 256-colour tile (pbase: the 256 colours it is drawn with). */
 static void player_tile(const u8 *pbase, RasMemo *mm)
@@ -1301,7 +1332,11 @@ static void paint_obj(Engine *e, const u8 *canvas, const u8 *canvas_rgb, u32 cw,
  * (the OBJ is then drawn with direct colours, as a bitmap OBJ is), else 0
  * and the OBJ is drawn as it always is.
  */
+#ifdef ARKEON_EIDOS_NO_AVATAR_RECOLOUR
+static int (*avatar_recolor_tile)(const u16 pal[16], const u8 tile[32], u8 rgb[64 * 3]) = NULL;
+#else
 extern int avatar_recolor_tile(const u16 pal[16], const u8 tile[32], u8 rgb[64 * 3]) __attribute__((weak));
+#endif
 
 static int obj_player_colors(Engine *e, u32 tile, u32 w, u32 h, u32 palrow, int hf, int vf, u8 *out)
 {
@@ -2556,7 +2591,7 @@ static int render_scaled_impl(const G2dHwState *hw, u32 scale, int adaptive,
             g2d_par_run(jobs.behind != NULL ? 3u : 2u, engine_task, &jobs);
             g_shared_main = NULL;
             if (sh != NULL) {
-                __sync_lock_release(&sh->busy);
+                eidos_pool_unlock(&sh->busy);
             }
         }
         if (jobs.main_rc != 0 || jobs.sub_rc != 0) {
@@ -2595,6 +2630,7 @@ int g2d_hw_render(const G2dHwState *hw, const u8 *rgba3d,
     return g2d_hw_render_scaled(hw, 1u, rgba3d, top, bottom, unsupported);
 }
 
+#ifndef ARKEON_EIDOS_NO_DSMEM
 /* ------------------------------------------------------------------ */
 /* The live address space                                              */
 /* ------------------------------------------------------------------ */
@@ -2897,3 +2933,4 @@ int g2d_hw_main_graphics_pair_dsmem(const u8 *rgba3d, u8 *with3d, u8 *without)
     g2d_par_run(2u, graphics_pair_task, &j);
     return (j.rc[0] == 0 && j.rc[1] == 0) ? 0 : -1;
 }
+#endif /* ARKEON_EIDOS_NO_DSMEM */

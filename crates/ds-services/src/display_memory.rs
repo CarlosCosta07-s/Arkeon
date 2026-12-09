@@ -11,6 +11,8 @@ pub const DISPLAY_MAIN_REGISTERS_BASE: u32 = 0x0400_0000;
 pub const DISPLAY_SUB_REGISTERS_BASE: u32 = 0x0400_1000;
 /// Tamanho de cada janela de registradores 2D.
 pub const DISPLAY_REGISTER_WINDOW_BYTES: usize = 0x70;
+/// Endereço guest do registro POWCNT1, fora das duas janelas 2D.
+pub const DISPLAY_POWER_CONTROL_ADDRESS: u32 = 0x0400_0304;
 /// Base guest da palette RAM.
 pub const DS_PALETTE_RAM_BASE: u32 = 0x0500_0000;
 /// Tamanho físico combinado da palette RAM.
@@ -31,6 +33,7 @@ pub struct DsDisplayMemorySnapshot {
     sub_registers: [u8; DISPLAY_REGISTER_WINDOW_BYTES],
     palette_ram: [u8; DS_PALETTE_RAM_BYTES],
     oam: [u8; DS_OAM_BYTES],
+    power_control: [u8; 2],
     generation: u64,
 }
 
@@ -57,6 +60,12 @@ impl DsDisplayMemorySnapshot {
     #[must_use]
     pub const fn oam(&self) -> &[u8; DS_OAM_BYTES] {
         &self.oam
+    }
+
+    /// POWCNT1, incluindo a seleção do engine principal na tela superior.
+    #[must_use]
+    pub const fn power_control(&self) -> &[u8; 2] {
+        &self.power_control
     }
 
     /// Geração incrementada quando qualquer backing muda.
@@ -94,6 +103,7 @@ impl DsDisplayMemory {
             sub_registers: [0; DISPLAY_REGISTER_WINDOW_BYTES],
             palette_ram: [0; DS_PALETTE_RAM_BYTES],
             oam: [0; DS_OAM_BYTES],
+            power_control: [0; 2],
             generation: 0,
         }
     }
@@ -106,6 +116,7 @@ impl DsDisplayMemory {
             sub_registers: self.sub_registers,
             palette_ram: self.palette_ram,
             oam: self.oam,
+            power_control: self.power_control,
             generation: self.generation,
         }
     }
@@ -138,6 +149,7 @@ impl DsDisplayMemory {
             DS_PALETTE_RAM_BASE,
             DS_PALETTE_MIRROR_WINDOW_BYTES,
         ) || overlaps_window(address, length, DS_OAM_BASE, DS_OAM_MIRROR_WINDOW_BYTES)
+            || overlaps_window(address, length, DISPLAY_POWER_CONTROL_ADDRESS, 2)
     }
 
     /// Lê registradores, palette RAM ou OAM; false significa intervalo inválido.
@@ -176,6 +188,10 @@ impl DsDisplayMemory {
             DS_OAM_MIRROR_WINDOW_BYTES,
         ) {
             read_mirrored(&self.oam, offset, output);
+            return true;
+        }
+        if let Some(offset) = range_offset(address, output.len(), DISPLAY_POWER_CONTROL_ADDRESS, 2) {
+            output.copy_from_slice(&self.power_control[offset..offset + output.len()]);
             return true;
         }
         false
@@ -227,6 +243,14 @@ impl DsDisplayMemory {
             DS_OAM_MIRROR_WINDOW_BYTES,
         ) {
             if write_mirrored(&mut self.oam, offset, input) {
+                self.bump_generation();
+            }
+            return true;
+        }
+        if let Some(offset) = range_offset(address, input.len(), DISPLAY_POWER_CONTROL_ADDRESS, 2) {
+            let target = &mut self.power_control[offset..offset + input.len()];
+            if target != input {
+                target.copy_from_slice(input);
                 self.bump_generation();
             }
             return true;
@@ -395,6 +419,17 @@ mod tests {
         assert!(memory.overlaps_guest_access(last, 2));
         assert!(!memory.write_guest(last, &[1, 2]));
         assert_eq!(memory.generation(), 0);
+    }
+
+    #[test]
+    fn power_control_register_is_preserved_in_the_hardware_snapshot() {
+        let mut memory = DsDisplayMemory::new();
+        assert!(memory.write_guest(DISPLAY_POWER_CONTROL_ADDRESS, &0x8000_u16.to_le_bytes()));
+        let snapshot = memory.snapshot();
+        assert_eq!(u16::from_le_bytes(*snapshot.power_control()), 0x8000);
+        let mut output = [0_u8; 2];
+        assert!(memory.read_guest(DISPLAY_POWER_CONTROL_ADDRESS, &mut output));
+        assert_eq!(u16::from_le_bytes(output), 0x8000);
     }
 
     #[test]

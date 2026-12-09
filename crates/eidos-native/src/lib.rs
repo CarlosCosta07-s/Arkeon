@@ -12,6 +12,8 @@ use std::ffi::{CString, c_char, c_void};
 use std::fmt::{self, Display, Formatter};
 use std::ptr::NonNull;
 
+pub mod hardware_2d;
+
 /// Metadados de uma shape extraída de um modelo NSBMD.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EidosModelShape {
