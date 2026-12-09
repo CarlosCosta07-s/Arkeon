@@ -508,9 +508,7 @@ impl DsGeometryFifo {
 
     /// Snapshot dos registradores de controle 3D graváveis.
     #[must_use]
-    pub const fn hardware_registers_snapshot(
-        &self,
-    ) -> &[u8; GX_3D_CONTROL_REGISTERS_BYTES] {
+    pub const fn hardware_registers_snapshot(&self) -> &[u8; GX_3D_CONTROL_REGISTERS_BYTES] {
         &self.hardware_registers
     }
 
@@ -523,18 +521,8 @@ impl DsGeometryFifo {
             GX_3D_CONTROL_REGISTERS_BASE,
             GX_3D_CONTROL_REGISTERS_BYTES,
         ) || overlaps_mmio_range(address, length, GX_RAM_COUNT_ADDRESS, 4)
-            || overlaps_mmio_range(
-                address,
-                length,
-                GX_CLIP_MATRIX_RESULT_ADDRESS,
-                16 * 4,
-            )
-            || overlaps_mmio_range(
-                address,
-                length,
-                GX_VECTOR_MATRIX_RESULT_ADDRESS,
-                9 * 4,
-            )
+            || overlaps_mmio_range(address, length, GX_CLIP_MATRIX_RESULT_ADDRESS, 16 * 4)
+            || overlaps_mmio_range(address, length, GX_VECTOR_MATRIX_RESULT_ADDRESS, 9 * 4)
     }
 
     /// Lê registradores de controle, RAM_COUNT ou resultados matriciais.
@@ -552,12 +540,9 @@ impl DsGeometryFifo {
             copy_u32_words(&[self.ram_count], offset, output);
             return true;
         }
-        if let Some(offset) = mmio_range_offset(
-            address,
-            output.len(),
-            GX_CLIP_MATRIX_RESULT_ADDRESS,
-            16 * 4,
-        ) {
+        if let Some(offset) =
+            mmio_range_offset(address, output.len(), GX_CLIP_MATRIX_RESULT_ADDRESS, 16 * 4)
+        {
             copy_u32_words(&self.clip_matrix_result, offset, output);
             return true;
         }
@@ -677,10 +662,7 @@ mod tests {
         assert_eq!(&fifo.hardware_registers_snapshot()[0x20..0x24], &controls);
 
         let mut output = [0_u8; 4];
-        assert!(fifo.read_hardware_mmio(
-            GX_3D_CONTROL_REGISTERS_BASE + 0x20,
-            &mut output
-        ));
+        assert!(fifo.read_hardware_mmio(GX_3D_CONTROL_REGISTERS_BASE + 0x20, &mut output));
         assert_eq!(output, controls);
 
         let clip = std::array::from_fn(|index| 0x1000_0000_u32 + index as u32);
