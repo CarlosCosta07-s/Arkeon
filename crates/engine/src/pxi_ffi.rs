@@ -31,6 +31,7 @@ thread_local! {
         const { RefCell::new(Vec::new()) };
     static NEXT_BINDING_ID: Cell<u64> = const { Cell::new(1) };
     static SERVICING_ARM7_FIFO: Cell<bool> = const { Cell::new(false) };
+    static LAST_PM_RESPONSE: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
 /// Guarda que mantém os símbolos C de PXI ligados a uma sessão e endpoint.
@@ -255,6 +256,65 @@ extern "C" fn arm7_card_receive_callback(_tag: c_int, _data: u32, _error: c_int)
 /// O chamador só deve invocar esta função depois que o runtime confirmar a
 /// posse do run-token. O guarda TLS impede despacho recursivo caso um callback
 /// atravesse outra rotina que restaure interrupções.
+/// Captura a resposta PXI ARM9 do protocolo PM.
+extern "C" fn arm9_pm_receive_callback(_tag: c_int, data: u32, error: c_int) {
+    if error == 0 {
+        LAST_PM_RESPONSE.with(|last| last.set(Some(data)));
+    }
+}
+
+/// Executa uma consulta Nitro PM de duas palavras pela FIFO PXI bidirecional.
+///
+/// O pedido passa pela fila ARM9→ARM7, o responder ARM7 processa o pacote e
+/// a resposta percorre a fila ARM7→ARM9 até o callback desta sessão.
+pub(crate) fn pxi_probe_pm_backlight_via_fifo() -> Option<u32> {
+    let binding = active_binding()?;
+    if binding.domain != GuestMemoryDomain::Arm9
+        || !binding
+            .service
+            .is_callback_ready(GuestMemoryDomain::Arm7, PXI_FIFO_TAG_PM)
+            .unwrap_or(false)
+    {
+        return None;
+    }
+
+    if binding
+        .service
+        .set_c_callback(
+            GuestMemoryDomain::Arm9,
+            PXI_FIFO_TAG_PM,
+            Some(arm9_pm_receive_callback),
+        )
+        .is_err()
+    {
+        return None;
+    }
+
+    LAST_PM_RESPONSE.with(|last| last.set(None));
+
+    // Nitro PM packet: FIRST | command 0x610F (get backlight).
+    if pxi_send_word_by_fifo(PXI_FIFO_TAG_PM.into(), 0x0300_610F, 0) != PXI_FIFO_SUCCESS {
+        return None;
+    }
+    service_bound_arm7_fifo_step();
+
+    // Nitro PM packet: LAST | utility 3 (return both backlight bits).
+    if pxi_send_word_by_fifo(PXI_FIFO_TAG_PM.into(), 0x0101_0003, 0) != PXI_FIFO_SUCCESS {
+        return None;
+    }
+    service_bound_arm7_fifo_step();
+
+    if binding
+        .service
+        .dispatch_pending(GuestMemoryDomain::Arm9)
+        .is_err()
+    {
+        return None;
+    }
+
+    LAST_PM_RESPONSE.with(Cell::get)
+}
+
 pub(crate) fn service_bound_arm7_fifo_step() {
     let Some(binding) = active_binding() else {
         return;
