@@ -14,24 +14,37 @@ const RTC_RESULT_FATAL_ERROR: c_int = 6;
 
 static RTC_INITIALIZED: AtomicBool = AtomicBool::new(false);
 
+/// Layout C da data Nitro. Exposto porque faz parte da assinatura ABI.
+#[doc(hidden)]
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct NitroRtcDate {
-    year: u32,
-    month: u32,
-    day: u32,
-    week: c_int,
+pub struct NitroRtcDate {
+    /// Ano relativo a 2000.
+    pub year: u32,
+    /// Mês, de 1 a 12.
+    pub month: u32,
+    /// Dia do mês.
+    pub day: u32,
+    /// Dia da semana Nitro.
+    pub week: c_int,
 }
 
+/// Layout C da hora Nitro. Exposto porque faz parte da assinatura ABI.
+#[doc(hidden)]
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct NitroRtcTime {
-    hour: u32,
-    minute: u32,
-    second: u32,
+pub struct NitroRtcTime {
+    /// Hora em formato de 24 horas.
+    pub hour: u32,
+    /// Minuto.
+    pub minute: u32,
+    /// Segundo.
+    pub second: u32,
 }
 
-type NitroRtcCallback = extern "C" fn(c_int, *mut c_void);
+/// Tipo de callback da API RTC Nitro.
+#[doc(hidden)]
+pub type NitroRtcCallback = extern "C" fn(c_int, *mut c_void);
 
 /// Inicializa a API RTC Nitro para a sessão atual.
 ///
