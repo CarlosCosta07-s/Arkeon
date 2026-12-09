@@ -71,7 +71,11 @@ mod tests {
 
         super::super::ffi::pxi_abi_probe_set_callback(13, Some(receive_callback));
         assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(13, 0), 1);
-        assert_eq!(super::super::ffi::pxi_abi_probe_is_callback_ready(13, 1), 0);
+        assert_eq!(
+            super::super::ffi::pxi_abi_probe_is_callback_ready(13, 1),
+            1,
+            "o peer ARM7 anuncia também o responder CTRDG do tag 13"
+        );
         assert_eq!(
             session.read_u32_le(
                 GuestMemoryDomain::Arm9,
@@ -131,7 +135,7 @@ mod tests {
 
         assert_eq!(
             session.pxi_callback_ready_mask(GuestMemoryDomain::Arm7),
-            (1 << 12) | (1 << 8) | (1 << 6) | (1 << 14),
+            (1 << 12) | (1 << 8) | (1 << 6) | (1 << 14) | (1 << 13),
             "o estado de callbacks pertence à sessão após o binding temporário"
         );
         assert_eq!(
