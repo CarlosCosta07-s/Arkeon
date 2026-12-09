@@ -29,8 +29,7 @@ thread_local! {
     static NEXT_BINDING_ID: Cell<u64> = const { Cell::new(1) };
 }
 
-static API_FAILURES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
+static API_FAILURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Guarda o runtime NitroFS ligado aos símbolos C do NitroSDK.
 ///
@@ -56,9 +55,7 @@ unsafe fn runtime_init<'runtime, R: Read + Seek + Send>(
     runtime.init(default_dma_no).is_ok()
 }
 
-unsafe fn runtime_table_size<'runtime, R: Read + Seek + Send>(
-    context: *mut (),
-) -> Option<u32> {
+unsafe fn runtime_table_size<'runtime, R: Read + Seek + Send>(context: *mut ()) -> Option<u32> {
     if context.is_null() {
         return None;
     }
