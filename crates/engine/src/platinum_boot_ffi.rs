@@ -594,7 +594,7 @@ mod tests {
     fn ctrdg_init_sets_the_no_slot2_module_id_and_consumes_arm7_dummy_word() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(4096, 4096);
-        session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
 
         let failures_before = platinum_boot_api_failure_count();
         let _boot_binding = bind_platinum_boot_api(&mut session);
@@ -616,7 +616,7 @@ mod tests {
     fn pm_init_validates_the_arm7_backlight_utility_protocol() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(4096, 4096);
-        session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
 
         let failures_before = platinum_boot_api_failure_count();
         let _boot_binding = bind_platinum_boot_api(&mut session);
