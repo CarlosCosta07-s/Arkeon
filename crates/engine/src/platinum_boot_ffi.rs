@@ -108,7 +108,8 @@ fn mix_entropy_word(mut value: u64) -> u32 {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_GetLowEntropyData")]
 pub unsafe extern "C" fn os_get_low_entropy_data(destination: *mut u32) {
-    if destination.is_null() || !(destination as usize).is_multiple_of(core::mem::align_of::<u32>()) {
+    if destination.is_null() || !(destination as usize).is_multiple_of(core::mem::align_of::<u32>())
+    {
         record_failure();
         return;
     }
