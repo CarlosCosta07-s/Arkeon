@@ -287,7 +287,7 @@ fn initialize_card_for_session(session: &GuestMemorySession) -> bool {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_Init")]
 pub extern "C" fn card_init() {
-    let result = with_active_session_mut(initialize_card_for_session);
+    let result = with_active_session_mut(|session| initialize_card_for_session(session));
     if result != Some(true) {
         record_failure();
     }
@@ -493,7 +493,7 @@ fn initialize_pm_for_session(session: &GuestMemorySession) -> bool {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "PM_Init")]
 pub extern "C" fn pm_init() {
-    let result = with_active_session_mut(initialize_pm_for_session);
+    let result = with_active_session_mut(|session| initialize_pm_for_session(session));
     if result != Some(true) {
         record_failure();
     }
