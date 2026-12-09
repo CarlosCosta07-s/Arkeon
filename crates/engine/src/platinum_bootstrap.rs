@@ -532,8 +532,6 @@ mod tests {
     fn synthetic_arm9_guest_session() -> super::PlatinumArm9GuestSession {
         let load_address = arkeon_cartridge::PLATINUM_SDK_TS_MAIN_RAM_START;
         let mut expanded_arm9 = vec![0_u8; 0x100];
-        expanded_arm9[0] = 0x47;
-        expanded_arm9[1] = 0xA9;
         let module_words = [
             0,
             0,
@@ -549,6 +547,8 @@ mod tests {
             let start = index * 4;
             expanded_arm9[start..start + 4].copy_from_slice(&word.to_le_bytes());
         }
+        expanded_arm9[0x40] = 0x47;
+        expanded_arm9[0x41] = 0xA9;
 
         let params =
             NdsArm9ModuleParams::parse(&expanded_arm9, load_address, 0).expect("module params sintéticos");
@@ -614,7 +614,7 @@ mod tests {
             .memory()
             .read(
                 GuestMemoryDomain::Arm9,
-                GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_MAIN_RAM_START),
+                GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_MAIN_RAM_START + 0x40),
                 &mut main_probe,
             )
             .expect("ler a Main RAM pelo runtime");
