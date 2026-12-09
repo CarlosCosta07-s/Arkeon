@@ -12,6 +12,7 @@ use std::ffi::{CString, c_char, c_void};
 use std::fmt::{self, Display, Formatter};
 use std::ptr::NonNull;
 
+#[allow(unsafe_code)]
 pub mod hardware_2d;
 
 /// Metadados de uma shape extraída de um modelo NSBMD.
