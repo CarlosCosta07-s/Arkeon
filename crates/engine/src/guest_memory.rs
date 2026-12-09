@@ -1766,7 +1766,11 @@ impl GuestMemorySession {
 
         // Ler ambos os locais antes de escrever em qualquer um evita estado parcial
         // quando Main RAM ou DTCM ainda não estão mapeadas.
-        self.read(GuestMemoryDomain::Arm9, debugger_address, &mut debugger_bytes)?;
+        self.read(
+            GuestMemoryDomain::Arm9,
+            debugger_address,
+            &mut debugger_bytes,
+        )?;
         self.read(GuestMemoryDomain::Arm9, vector_address, &mut vector_bytes)?;
 
         let debugger_value = u32::from_le_bytes(debugger_bytes);

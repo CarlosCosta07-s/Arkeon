@@ -16,9 +16,9 @@ use arkeon_ds_services::{OsInitLockPairError, OsInitLockPairReport};
 use arkeon_ds_services::{OsThreadKind, OsThreadPriority, OsThreadState};
 
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession};
+use crate::os_exception_ffi::OsExceptionInitReport;
 use crate::os_irq_ffi::{OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_InitIrqTable};
 use crate::platinum_irq_stack::{PlatinumIrqStackError, PlatinumIrqStackStatus};
-use crate::os_exception_ffi::OsExceptionInitReport;
 
 /// Falhas ao compor a arena Main e o handshake de locks da sessão Platinum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1127,6 +1127,5 @@ mod tests {
             report.host_exception_handler_token
         );
     }
-
 
 }

@@ -162,3 +162,73 @@ pub extern "C" fn os_enable_user_exception_handler_on_debugger() {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        bind_os_exception_api, os_enable_user_exception_handler_on_debugger,
+        os_exception_api_failure_count, os_init_exception, os_set_user_exception_handler,
+    };
+    use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+    use core::ffi::c_void;
+
+    extern "C" fn user_handler(_: u32, _: *mut c_void) {}
+
+    fn mapped_session() -> GuestMemorySession {
+        let main_size = (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
+            - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let dtcm_size = arkeon_cartridge::PLATINUM_SDK_TS_DTCM_SIZE as usize;
+        let mut session = GuestMemorySession::new(main_size + dtcm_size, main_size);
+        session.allocate_arm9_main_ram().unwrap();
+        session
+            .allocate_region(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_DTCM_BASE),
+                dtcm_size,
+            )
+            .unwrap();
+        session
+    }
+
+    #[test]
+    fn user_handler_registration_is_session_scoped_and_init_clears_it() {
+        let mut session = mapped_session();
+        let failures_before = os_exception_api_failure_count();
+        {
+            let _binding = bind_os_exception_api(&mut session);
+            os_set_user_exception_handler(Some(user_handler), 0x1234_usize as *mut c_void);
+            super::with_active_session_mut(|active| {
+                assert!(active.os_user_exception_handler_registered());
+                assert_eq!(active.os_user_exception_handler_argument(), 0x1234);
+            })
+            .expect("session bound");
+            os_init_exception();
+            super::with_active_session_mut(|active| {
+                assert!(!active.os_user_exception_handler_registered());
+                assert_eq!(active.os_user_exception_handler_argument(), 0);
+            })
+            .expect("session bound after OS_InitException");
+        }
+        assert_eq!(os_exception_api_failure_count(), failures_before);
+        assert!(session.os_exception_is_initialized());
+    }
+
+    #[test]
+    fn debugger_hook_request_is_retained_only_for_a_valid_debugger() {
+        let mut session = mapped_session();
+        let debugger = GuestAddress::new(super::OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS);
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, debugger, 0x0260_1000)
+            .unwrap();
+        {
+            let _binding = bind_os_exception_api(&mut session);
+            os_init_exception();
+            os_enable_user_exception_handler_on_debugger();
+            super::with_active_session_mut(|active| {
+                assert_eq!(active.os_exception_debugger_handler(), Some(0x0260_1000));
+                assert!(active.os_exception_debugger_hook_requested());
+            })
+            .expect("session bound");
+        }
+    }
+}

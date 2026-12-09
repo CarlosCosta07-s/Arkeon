@@ -44,9 +44,9 @@ pub mod nitro_fs_runtime;
 pub mod nitro_fs_tables;
 #[allow(unsafe_code)]
 pub mod os_alarm_ffi;
-pub mod os_irq_ffi;
 #[allow(unsafe_code)]
 pub mod os_exception_ffi;
+pub mod os_irq_ffi;
 #[allow(unsafe_code)]
 pub mod os_thread_ffi;
 pub mod os_tick;
@@ -81,24 +81,25 @@ pub mod vram_exclusive_ffi;
 #[allow(unsafe_code)]
 pub mod windows_frame_waiter;
 
+pub use os_exception_ffi::OsExceptionInitReport;
 pub use platinum_bootstrap::{
     PlatinumArm9GuestSession, PlatinumArm9MemoryBackings, PlatinumMainArenaPreparation,
     PlatinumMainArenaPreparationError, prepare_platinum_main_arena,
 };
-pub use os_exception_ffi::OsExceptionInitReport;
 pub use platinum_irq_stack::{
     PlatinumIrqStackError, PlatinumIrqStackStatus, initialize_platinum_irq_stack_checker,
     platinum_irq_stack_status, set_platinum_irq_stack_warning_offset,
 };
 pub use platinum_os_init::{
     PlatinumHeapAndTaskManagerInitError, PlatinumHeapAndTaskManagerInitReport, PlatinumMiInitError,
-    PlatinumMiInitReport, PlatinumOsInitFoundationError, PlatinumOsInitFoundationReport,
-    PlatinumOsThreadInitError, PlatinumOsThreadInitReport, PlatinumPostExceptionInitError,
-    PlatinumPostExceptionInitReport, PlatinumVAlarmError, PlatinumVAlarmReport,
-    PlatinumVramExclusiveError, PlatinumVramExclusiveReport,
-    initialize_platinum_mi_after_exception, initialize_platinum_os_init_foundation,
-    initialize_platinum_os_thread_host, initialize_platinum_post_exception_services,
-    initialize_platinum_v_alarm, initialize_platinum_vram_exclusive,
+    PlatinumMiInitReport, PlatinumOsExceptionInitError, PlatinumOsInitFoundationError,
+    PlatinumOsInitFoundationReport, PlatinumOsThreadInitError, PlatinumOsThreadInitReport,
+    PlatinumPostExceptionInitError, PlatinumPostExceptionInitReport, PlatinumVAlarmError,
+    PlatinumVAlarmReport, PlatinumVramExclusiveError, PlatinumVramExclusiveReport,
+    initialize_platinum_mi_after_exception, initialize_platinum_os_exception,
+    initialize_platinum_os_init_foundation, initialize_platinum_os_thread_host,
+    initialize_platinum_post_exception_services, initialize_platinum_v_alarm,
+    initialize_platinum_vram_exclusive,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
