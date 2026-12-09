@@ -86,9 +86,11 @@ static PXI_INIT_HANDSHAKE_FAILURES: AtomicU64 = AtomicU64::new(0);
 static PXI_INIT_BINDING_FAILURES: AtomicU64 = AtomicU64::new(0);
 static PXI_IRQ_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
 static PXI_ARM7_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
+static PXI_CTRDG_RECEIVED_WORDS: AtomicU64 = AtomicU64::new(0);
 
 const PXI_FIFO_TAG_OS: u8 = 12;
 const PXI_FIFO_TAG_CARD: u8 = 14;
+const PXI_FIFO_TAG_CTRDG: u8 = 13;
 const PXI_FIFO_TAG_RTC: u8 = 5;
 const PXI_FIFO_TAG_PM: u8 = 8;
 const OS_PXI_COMMAND_RESET: u32 = 0x10;
@@ -233,6 +235,19 @@ extern "C" fn arm7_touch_panel_receive_callback(_tag: c_int, data: u32, error: c
 /// O cartão do host permanece inserido durante a sessão. O protocolo CARD
 /// não recebe uma confirmação genérica para cada comando; este callback
 /// consome apenas mensagens e não fabrica eventos de remoção/reset.
+/// Responder CTRDG ARM7 (tag 13): Slot-2 ausente, consome o dummy-init sem resposta.
+extern "C" fn arm7_ctrdg_receive_callback(_tag: c_int, _data: u32, error: c_int) {
+    if error == 0 {
+        PXI_CTRDG_RECEIVED_WORDS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Número de palavras CTRDG válidas recebidas pelo responder ARM7 desta execução.
+#[must_use]
+pub fn pxi_ctrdg_receive_count() -> u64 {
+    PXI_CTRDG_RECEIVED_WORDS.load(Ordering::Acquire)
+}
+
 extern "C" fn arm7_card_receive_callback(_tag: c_int, _data: u32, _error: c_int) {}
 
 /// Executa o serviço ARM7 da sessão corrente em um ponto cooperativo.
@@ -281,7 +296,7 @@ pub extern "C" fn pxi_init() {
 ///
 /// O peer ARM7 host executa o handshake IPCSYNC 8→0 e registra somente os
 /// responders mínimos já implementados para OS (12), PM (8), Touch Panel (6),
-/// CARD (14) e RTC (5, quando configurado). Ele não executa firmware ARM7 completo. O chamador deve manter o binding da
+/// CARD (14), CTRDG (13) e RTC (5, quando configurado). Ele não executa firmware ARM7 completo. O chamador deve manter o binding da
 /// sessão vivo durante o código nativo e o despacho IRQ.
 #[unsafe(export_name = "PXI_InitFifo")]
 pub extern "C" fn pxi_init_fifo() {
@@ -353,6 +368,18 @@ pub extern "C" fn pxi_init_fifo() {
                 GuestMemoryDomain::Arm7,
                 PXI_FIFO_TAG_CARD,
                 Some(arm7_card_receive_callback),
+            )
+            .is_err()
+        {
+            PXI_ARM7_SERVICE_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
+
+        if binding
+            .service
+            .set_c_callback(
+                GuestMemoryDomain::Arm7,
+                PXI_FIFO_TAG_CTRDG,
+                Some(arm7_ctrdg_receive_callback),
             )
             .is_err()
         {
@@ -486,6 +513,25 @@ mod tests {
     }
 
     extern "C" fn receive_noop(_tag: c_int, _data: u32, _error: c_int) {}
+
+    #[test]
+    fn ctrdg_dummy_init_is_consumed_by_the_arm7_peer_without_a_reply() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let session = GuestMemorySession::new(4096, 4096);
+        let service = session.pxi_receive_service();
+        let _binding = bind_pxi_api(service.clone(), GuestMemoryDomain::Arm9);
+        pxi_init_fifo();
+
+        assert_eq!(pxi_is_callback_ready(13, 1), 1);
+        let before = super::pxi_ctrdg_receive_count();
+        assert_eq!(super::pxi_send_word_by_fifo(13, 1, 0), 0);
+        super::service_bound_arm7_fifo_step();
+        assert_eq!(super::pxi_ctrdg_receive_count(), before + 1);
+        assert!(service
+            .dispatch_pending(GuestMemoryDomain::Arm9)
+            .expect("sem resposta do Slot-2")
+            .is_empty());
+    }
 
     #[test]
     fn c_callback_abi_updates_the_bound_sessions_shared_checker() {
