@@ -638,7 +638,7 @@ impl OsArenaManager {
         arena
             .storage
             .base_pointer()
-            .map(NonNull::as_ptr)
+            .map(|pointer| pointer.as_ptr())
             .map_err(|_| OsArenaError::BackingStoragePoisoned)
     }
 
