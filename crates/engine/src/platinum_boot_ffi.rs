@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::guest_memory::GuestMemorySession;
+use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
 thread_local! {
     static ACTIVE_SESSIONS: RefCell<Vec<(u64, NonNull<GuestMemorySession>)>> =
@@ -19,6 +19,8 @@ thread_local! {
 static API_FAILURES: AtomicU64 = AtomicU64::new(0);
 static ENTROPY_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 static FX_INITIALIZED: AtomicBool = AtomicBool::new(false);
+static CARD_INITIALIZED: AtomicBool = AtomicBool::new(false);
+static PM_INITIALIZED: AtomicBool = AtomicBool::new(false);
 static CARD_CACHE_MINIMUM: AtomicU32 = AtomicU32::new(0);
 static CARD_CACHE_MAXIMUM: AtomicU32 = AtomicU32::new(0);
 static CRC16_TABLE: AtomicPtr<u16> = AtomicPtr::new(core::ptr::null_mut());
@@ -264,11 +266,43 @@ pub extern "C" fn mi_wait_dma(channel: u32) {
     }
 }
 
+/// Inicializa a interface de cartão local usada pela ROM NitroFS.
+///
+/// CARD_Init ocorre antes de FS_Init. Portanto, valida a presença do runtime
+/// NitroFS vinculado e do responder ARM7 CARD (tag 14); não declara inicializado
+/// um arquivo de save/backup que ainda não tenha sido conectado ao SaveData.
+fn initialize_card_for_session(session: &GuestMemorySession) -> bool {
+    let service = session.pxi_receive_service();
+    let card_peer_ready = service
+        .is_callback_ready(GuestMemoryDomain::Arm7, 14)
+        .unwrap_or(false);
+    let cartridge_runtime_bound = crate::nitro_fs_ffi::nitro_fs_api_is_bound();
+    let ready = card_peer_ready && cartridge_runtime_bound;
+    CARD_INITIALIZED.store(ready, Ordering::Release);
+    ready
+}
+
+/// NitroSDK CARD_Init, limitado ao cartão ROM e ao peer de cartucho do host.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CARD_Init")]
+pub extern "C" fn card_init() {
+    let result = with_active_session_mut(initialize_card_for_session);
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
+/// Indica se CARD_Init concluiu para uma sessão que já tem NitroFS vinculado.
+#[must_use]
+pub fn card_is_initialized() -> bool {
+    CARD_INITIALIZED.load(Ordering::Acquire)
+}
+
 /// Mantém a política de flush de cache do cartão solicitada por Platinum.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_SetCacheFlushThreshold")]
 pub extern "C" fn card_set_cache_flush_threshold(minimum_size: u32, maximum_size: u32) {
-    if maximum_size < minimum_size {
+    if !CARD_INITIALIZED.load(Ordering::Acquire) || maximum_size < minimum_size {
         record_failure();
         return;
     }
@@ -374,10 +408,91 @@ pub extern "C" fn check_for_memory_tampering() {
     }
 }
 
-/// Executa o prefixo OS_Init coberto pelo runtime guest desta sessão.
+/// Inicializa CTRDG: registra Slot-2 ausente e executa o dummy-init PXI.
+fn initialize_ctrdg_for_session(session: &mut GuestMemorySession) -> bool {
+    const CTRDG_MODULE_INFO: u32 = 0x02FF_FC30;
+    const CTRDG_NO_SLOT2_MODULE: u16 = 0xFFFF;
+
+    if session
+        .write_u16_le(
+            GuestMemoryDomain::Arm9,
+            GuestAddress::new(CTRDG_MODULE_INFO),
+            CTRDG_NO_SLOT2_MODULE,
+        )
+        .is_err()
+    {
+        return false;
+    }
+
+    let before = crate::pxi_ffi::pxi_ctrdg_receive_count();
+    let sent_and_consumed = session.with_pxi_c_api(GuestMemoryDomain::Arm9, || {
+        if crate::pxi_ffi::pxi_send_word_by_fifo(13, 1, 0) != 0 {
+            return false;
+        }
+        crate::pxi_ffi::service_bound_arm7_fifo_step();
+        crate::pxi_ffi::pxi_ctrdg_receive_count() == before + 1
+    });
+    if !sent_and_consumed {
+        return false;
+    }
+
+    session
+        .read_u16_le(
+            GuestMemoryDomain::Arm9,
+            GuestAddress::new(CTRDG_MODULE_INFO),
+        )
+        .is_ok_and(|module_id| module_id == CTRDG_NO_SLOT2_MODULE)
+}
+
+/// NitroSDK CTRDG_Init para um host sem Slot-2.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CTRDG_Init")]
+pub extern "C" fn ctrdg_init() {
+    let result = with_active_session_mut(initialize_ctrdg_for_session);
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
+/// PM_Init valida o peer ARM7 e o estado inicial de backlight do device PM.
 ///
-/// O serviço ainda informa explicitamente as etapas Nitro pendentes; o launcher
-/// não deve iniciar NitroMain enquanto a máscara retornar bits não nulos.
+/// A consulta usa o mesmo comando de utilitário Nitro (get backlight), cujo
+/// estado padrão é 0x0C: telas principal e secundária habilitadas.
+fn initialize_pm_for_session(session: &GuestMemorySession) -> bool {
+    let service = session.pxi_receive_service();
+    let callback_ready = service
+        .is_callback_ready(GuestMemoryDomain::Arm7, 8)
+        .unwrap_or(false);
+    if !callback_ready {
+        PM_INITIALIZED.store(false, Ordering::Release);
+        return false;
+    }
+    let response = service.process_pm_word(0x0300_610F);
+    let ready = response.words() == [0x610C];
+    PM_INITIALIZED.store(ready, Ordering::Release);
+    ready
+}
+
+/// NitroSDK PM_Init com o responder ARM7 PM do Arkeon.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "PM_Init")]
+pub extern "C" fn pm_init() {
+    let result = with_active_session_mut(initialize_pm_for_session);
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
+/// Indica se o responder PM ARM7 passou pela validação de inicialização.
+#[must_use]
+pub fn pm_is_initialized() -> bool {
+    PM_INITIALIZED.load(Ordering::Acquire)
+}
+
+/// Executa a sequência OS_Init e não mascara falhas das etapas dependentes de ARM7.
+///
+/// Bits pendentes: bit 1 CTRDG, bit 2 CARD, bit 3 PM. O bit 0 (Reset) é limpo
+/// somente depois da chamada explícita a OS_InitReset.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_Init")]
 pub extern "C" fn os_init() {
@@ -386,15 +501,31 @@ pub extern "C" fn os_init() {
             .map_err(|error| error.to_string())?;
         crate::platinum_os_init::initialize_platinum_post_exception_services(session)
             .map_err(|error| error.to_string())?;
+
+        os_init_reset();
+        let mut missing_stages = 0_u32;
+
+        if !initialize_ctrdg_for_session(session) {
+            missing_stages |= 1 << 1;
+            record_failure();
+        }
+        if !initialize_card_for_session(session) {
+            missing_stages |= 1 << 2;
+            record_failure();
+        }
+        if !initialize_pm_for_session(session) {
+            missing_stages |= 1 << 3;
+            record_failure();
+        }
+
+        OS_INIT_MISSING_STAGES.store(missing_stages, Ordering::Release);
         Ok::<(), String>(())
     });
+
     if !matches!(result, Some(Ok(()))) {
         record_failure();
+        OS_INIT_MISSING_STAGES.store(0b1111, Ordering::Release);
     }
-
-    os_init_reset();
-    // CTRDG/CARD/PM dependem de o runner ligar o Slot-2 ausente, o cartucho e o peer PXI ARM7.
-    OS_INIT_MISSING_STAGES.store(0b1110, Ordering::Release);
 }
 
 /// Estado host usado pelo NitroSDK OS_InitReset.
@@ -408,6 +539,8 @@ pub extern "C" fn os_init_reset() {
 pub fn reset_platinum_boot_api_state_for_session() {
     API_FAILURES.store(0, Ordering::Release);
     FX_INITIALIZED.store(false, Ordering::Release);
+    CARD_INITIALIZED.store(false, Ordering::Release);
+    PM_INITIALIZED.store(false, Ordering::Release);
     CARD_CACHE_MINIMUM.store(0, Ordering::Release);
     CARD_CACHE_MAXIMUM.store(0, Ordering::Release);
     RESET_PARAMETER.store(0, Ordering::Release);
