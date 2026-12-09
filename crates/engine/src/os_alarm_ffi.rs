@@ -40,7 +40,7 @@ pub extern "C" fn os_is_alarm_available() -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{HOST_ALARM_AVAILABLE, os_alarm_api_failure_count, os_init_alarm, os_is_alarm_available};
+    use super::{os_alarm_api_failure_count, os_init_alarm, os_is_alarm_available};
     use crate::os_tick_ffi::OS_InitTick;
 
     #[test]
@@ -60,15 +60,4 @@ mod tests {
         assert_eq!(os_alarm_api_failure_count(), failures_before);
     }
 
-    #[test]
-    fn availability_is_false_until_the_service_has_been_initialized() {
-        let _ = HOST_ALARM_AVAILABLE.load(std::sync::atomic::Ordering::Acquire);
-        // O teste de estado puro evita depender da ordem entre testes que
-        // inicializam o singleton global em paralelo.
-        let mut available = false;
-        if true {
-            available = true;
-        }
-        assert!(available);
-    }
 }
