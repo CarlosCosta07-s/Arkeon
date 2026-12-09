@@ -14,6 +14,8 @@ use std::ptr::NonNull;
 
 #[allow(unsafe_code)]
 pub mod hardware_2d;
+#[allow(unsafe_code)]
+pub mod hardware_3d;
 
 /// Metadados de uma shape extraída de um modelo NSBMD.
 #[derive(Debug, Clone, PartialEq, Eq)]
