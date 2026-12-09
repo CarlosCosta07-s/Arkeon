@@ -11,8 +11,8 @@ use crate::guest_memory::{
     GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemoryRegionId, GuestMemorySession,
 };
 use arkeon_cartridge::{
-    NitroFs, NitroFsError, PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsDtcMemoryLayoutError,
-    PlatinumSdkTsMainArenaLayout, PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE,
+    NitroFs, NitroFsError, PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE, PlatinumSdkTsDtcMemoryLayout,
+    PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
 };
 use arkeon_ds_services::os_arena_ffi::{
     Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity, Arkeon_HostArenaIsConfigured,
@@ -351,14 +351,15 @@ fn install_arm9_memory_backings(
             main_ram_region,
             dtcm_region,
         }),
-        Err(install_error) => match session.release_region(GuestMemoryDomain::Arm9, main_ram_region)
-        {
-            Ok(_backing) => Err(install_error),
-            Err(rollback_error) => Err(PlatinumMainArenaPreparationError::MainRamRollback {
-                install_error: Box::new(install_error),
-                rollback_error,
-            }),
-        },
+        Err(install_error) => {
+            match session.release_region(GuestMemoryDomain::Arm9, main_ram_region) {
+                Ok(_backing) => Err(install_error),
+                Err(rollback_error) => Err(PlatinumMainArenaPreparationError::MainRamRollback {
+                    install_error: Box::new(install_error),
+                    rollback_error,
+                }),
+            }
+        }
     }
 }
 
@@ -408,9 +409,8 @@ mod tests {
         let dtcm_backing = vec![0x5A; dtcm_size];
         let mut session = GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size);
 
-        let backings =
-            install_arm9_memory_backings(&mut session, &main_ram_backing, &dtcm_backing)
-                .expect("instalar imagem Main RAM e DTCM antes de OS_Init");
+        let backings = install_arm9_memory_backings(&mut session, &main_ram_backing, &dtcm_backing)
+            .expect("instalar imagem Main RAM e DTCM antes de OS_Init");
 
         let mut main_first = [0xFF; 4];
         session
