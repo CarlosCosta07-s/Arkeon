@@ -20,8 +20,7 @@ use arkeon_cartridge::{
 use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
 use arkeon_engine::{
-    EngineLifecycle, EnginePhase, initialize_platinum_os_init_foundation,
-    prepare_platinum_main_arena,
+    EnginePhase, GameRuntime, initialize_platinum_os_init_foundation, prepare_platinum_main_arena,
 };
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
@@ -278,8 +277,8 @@ fn inspect_cartridge(
         .filter(|file| file.path().to_ascii_lowercase().ends_with(".narc"))
         .count();
 
-    let mut lifecycle = EngineLifecycle::new();
-    lifecycle.transition_to(EnginePhase::CartridgeValidated)?;
+    let mut runtime = GameRuntime::new();
+    runtime.transition_to(EnginePhase::CartridgeValidated)?;
 
     println!("Cartucho identificado com sucesso.");
     println!("Título: {}", header.title());
@@ -295,16 +294,20 @@ fn inspect_cartridge(
         filesystem.named_file_count()
     );
     println!("Arquivos NARC identificados: {archive_count}");
-    println!("Estado do motor: {:?}", lifecycle.phase());
+    println!("Estado do motor: {:?}", runtime.phase());
 
     match action {
         DiagnosticAction::Summary => {}
         DiagnosticAction::PrepareMainArena => {
             let preparation =
                 prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
-            // O proprietário resultante mantém Main RAM e DTCM no mesmo mapa
-            // guest; o runtime deve conservá-lo durante toda a vida da partida.
+            runtime.transition_to(EnginePhase::LoadingGameData)?;
+            // O GameRuntime passa a ser dono do mesmo mapa guest até o teardown.
             let guest_session = preparation.install_into_guest_session()?;
+            runtime.attach_platinum_guest_session(guest_session)?;
+            let guest_session = runtime
+                .platinum_guest_session()
+                .expect("sessão ARM9 acabou de ser anexada");
             let layout = guest_session.layout().clone();
             let dtcm_layout = guest_session.dtcm_layout().clone();
             let backings = guest_session.backings();
@@ -384,9 +387,20 @@ fn inspect_cartridge(
         DiagnosticAction::PrepareOsInit => {
             let preparation =
                 prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
-            let mut guest_session = preparation.install_into_guest_session()?;
-            let backings = guest_session.backings();
-            let report = initialize_platinum_os_init_foundation(guest_session.memory_mut(), 512)?;
+            runtime.transition_to(EnginePhase::LoadingGameData)?;
+            let guest_session = preparation.install_into_guest_session()?;
+            runtime.attach_platinum_guest_session(guest_session)?;
+            let backings = runtime
+                .platinum_guest_session()
+                .expect("sessão ARM9 acabou de ser anexada")
+                .backings();
+            let report = initialize_platinum_os_init_foundation(
+                runtime
+                    .platinum_guest_session_mut()
+                    .expect("sessão ARM9 permanece anexada")
+                    .memory_mut(),
+                512,
+            )?;
 
             println!();
             println!("Prefixo host de OS_Init validado para Platinum.");
