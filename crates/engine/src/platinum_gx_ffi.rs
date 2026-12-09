@@ -70,6 +70,13 @@ pub fn gx_power_state() -> u32 {
     GX_POWER_STATE.load(Ordering::Acquire)
 }
 
+/// Reseta os sinais host de GX antes de preparar uma nova sessão.
+pub fn reset_platinum_gx_api_state_for_session() {
+    GX_INITIALIZED.store(false, Ordering::Release);
+    GX_POWER_STATE.store(0, Ordering::Release);
+    API_FAILURES.store(0, Ordering::Release);
+}
+
 /// GX_SetPower escreve os quatro bits principais de alimentação em POWCNT1.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_SetPower")]
