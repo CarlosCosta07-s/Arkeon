@@ -3271,11 +3271,22 @@ fn main() {
         "cargo:rerun-if-changed={}",
         upstream_source_dir.join("party.c").display()
     );
+    println!(
+        "cargo:rerun-if-changed={}",
+        upstream_source_dir.join("system.c").display()
+    );
+    println!("cargo:rerun-if-changed=src/system_upstream.c");
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
     println!("cargo:rerun-if-changed=src/save_data_layout.c");
     println!("cargo:rerun-if-changed=src/nitro_fs_host_layout_probe.c");
     println!("cargo:rerun-if-changed=shims/nitro.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx.h");
+    println!("cargo:rerun-if-changed=shims/nitro/os.h");
+    println!("cargo:rerun-if-changed=shims/nitro/mi.h");
+    println!("cargo:rerun-if-changed=shims/nitro/card.h");
+    println!("cargo:rerun-if-changed=shims/nitro/math.h");
+    println!("cargo:rerun-if-changed=shims/nitro/pad/common/pad.h");
+    println!("cargo:rerun-if-changed=shims/heap.h");
     println!("cargo:rerun-if-changed=shims/arkeon/ds_address.h");
     println!("cargo:rerun-if-changed=shims/nitro/fs/file.h");
     println!("cargo:rerun-if-changed=shims/nitro/fs/archive.h");
@@ -3303,6 +3314,7 @@ fn main() {
     native_build
         .file("src/coins_upstream.c")
         .file("src/party_upstream.c")
+        .file("src/system_upstream.c")
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
