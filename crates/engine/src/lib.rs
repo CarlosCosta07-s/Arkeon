@@ -37,12 +37,12 @@ pub mod mod_manager;
 pub mod nitro_fs_api;
 pub mod nitro_fs_archive_registry;
 pub mod nitro_fs_archive_session;
+#[allow(unsafe_code)]
+pub mod nitro_fs_ffi;
 pub mod nitro_fs_file_registry;
 pub mod nitro_fs_file_runtime;
 pub mod nitro_fs_guest_context;
 pub mod nitro_fs_runtime;
-#[allow(unsafe_code)]
-pub mod nitro_fs_ffi;
 pub mod nitro_fs_tables;
 #[allow(unsafe_code)]
 pub mod os_alarm_ffi;
@@ -59,9 +59,9 @@ pub mod platform_events;
 pub mod platform_input;
 pub mod platinum_audio_runtime;
 pub mod platinum_audio_scene;
-pub mod platinum_bootstrap;
 #[allow(unsafe_code)]
 pub mod platinum_boot_ffi;
+pub mod platinum_bootstrap;
 #[allow(unsafe_code)]
 pub mod platinum_gx_ffi;
 pub mod platinum_irq_stack;
