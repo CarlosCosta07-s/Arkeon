@@ -18,6 +18,10 @@ struct GlobalOsTick {
 
 impl GlobalOsTick {
     fn initialize(&mut self) {
+        if self.source.is_some() {
+            return;
+        }
+
         let source = HostMonotonicClock::new();
         self.clock.start(source.elapsed_nanos());
         self.source = Some(source);
@@ -55,10 +59,10 @@ fn global_state() -> MutexGuard<'static, GlobalOsTick> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Inicializa ou reinicia o relógio global do OS Tick.
+/// Inicializa o relógio global do OS Tick uma única vez.
 ///
 /// Equivale ao contrato observável de `OS_InitTick`: a primeira leitura após
-/// a inicialização parte de uma nova origem monotônica.
+/// a inicialização parte de uma nova origem monotônica. Chamadas seguintes são no-op, como no SDK.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_InitTick() {
