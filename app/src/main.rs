@@ -20,9 +20,7 @@ use arkeon_cartridge::{
 use arkeon_ds_services::os_arena_ffi::Arkeon_ResetHostArenas;
 use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
-use arkeon_engine::{
-    EnginePhase, GameRuntime, prepare_platinum_main_arena,
-};
+use arkeon_engine::{EnginePhase, GameRuntime, prepare_platinum_main_arena};
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
 
