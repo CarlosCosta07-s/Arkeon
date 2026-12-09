@@ -199,6 +199,7 @@ fn print_usage(program: &str) {
     );
 }
 
+#[allow(unsafe_code)]
 fn inspect_cartridge(
     path: &Path,
     action: DiagnosticAction,
