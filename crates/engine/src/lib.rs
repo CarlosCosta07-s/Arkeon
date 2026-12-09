@@ -41,6 +41,8 @@ pub mod nitro_fs_file_registry;
 pub mod nitro_fs_file_runtime;
 pub mod nitro_fs_guest_context;
 pub mod nitro_fs_runtime;
+#[allow(unsafe_code)]
+pub mod nitro_fs_ffi;
 pub mod nitro_fs_tables;
 #[allow(unsafe_code)]
 pub mod os_alarm_ffi;
