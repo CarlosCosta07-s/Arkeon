@@ -1,20 +1,10 @@
 //! Serviços de bootstrap Nitro implementados em Rust para Pokémon Platinum.
 
-use core::cell::{Cell, RefCell};
-use core::marker::PhantomData;
 use std::ffi::c_void;
-use std::ptr::NonNull;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
-
-thread_local! {
-    static ACTIVE_SESSIONS: RefCell<Vec<(u64, NonNull<GuestMemorySession>)>> =
-        const { RefCell::new(Vec::new()) };
-    static NEXT_BINDING_ID: Cell<u64> = const { Cell::new(1) };
-}
 
 static API_FAILURES: AtomicU64 = AtomicU64::new(0);
 static ENTROPY_SEQUENCE: AtomicU64 = AtomicU64::new(1);
@@ -142,90 +132,28 @@ fn write_touch_sample(destination: *mut NitroTouchData) -> bool {
     true
 }
 
-/// Guarda a sessão guest usada pelos símbolos C do bootstrap.
-#[must_use = "mantenha o binding vivo durante todas as chamadas C de InitSystem"]
+/// Guarda a sessão ARM9 compartilhada pelos serviços Nitro, GX LCDC e MI.
+///
+/// O mesmo binding da tradução C é usado por OS/MI, GX_SetBankForLCDC,
+/// GX_DisableBankForLCDC e pelas demais APIs que resolvem endereços guest.
+#[must_use = "mantenha o binding vivo durante todas as chamadas C de bootstrap"]
 pub struct PlatinumBootApiBindingGuard<'session> {
-    id: u64,
-    previous_mi_translator: Option<arkeon_ds_sdk_compat::DsAddressTranslator>,
-    _session: PhantomData<&'session mut GuestMemorySession>,
-    _not_send_or_sync: PhantomData<Rc<()>>,
+    _ds_address_binding: crate::ds_address_ffi::DsAddressApiBindingGuard<'session>,
 }
 
-/// Vincula uma sessão Platinum aos símbolos C de OS/MI.
+/// Vincula uma sessão Platinum ao tradutor C comum, no domínio ARM9.
 pub fn bind_platinum_boot_api(session: &mut GuestMemorySession) -> PlatinumBootApiBindingGuard<'_> {
-    let id = NEXT_BINDING_ID.with(|next| {
-        let current = next.get();
-        next.set(current.checked_add(1).unwrap_or(1));
-        current
-    });
-    ACTIVE_SESSIONS.with(|sessions| sessions.borrow_mut().push((id, NonNull::from(session))));
-    let previous_mi_translator =
-        arkeon_ds_sdk_compat::exchange_ds_address_translator(Some(platinum_mi_guest_address));
-
+    let ds_address_binding =
+        crate::ds_address_ffi::bind_ds_address_api(session, GuestMemoryDomain::Arm9);
     PlatinumBootApiBindingGuard {
-        id,
-        previous_mi_translator,
-        _session: PhantomData,
-        _not_send_or_sync: PhantomData,
-    }
-}
-
-impl Drop for PlatinumBootApiBindingGuard<'_> {
-    fn drop(&mut self) {
-        ACTIVE_SESSIONS.with(|sessions| {
-            let mut sessions = sessions.borrow_mut();
-            if let Some(index) = sessions.iter().rposition(|(id, _)| *id == self.id) {
-                sessions.remove(index);
-            }
-        });
-        arkeon_ds_sdk_compat::exchange_ds_address_translator(self.previous_mi_translator);
+        _ds_address_binding: ds_address_binding,
     }
 }
 
 pub(crate) fn with_active_session_mut<R>(
     operation: impl FnOnce(&mut GuestMemorySession) -> R,
 ) -> Option<R> {
-    let mut pointer =
-        ACTIVE_SESSIONS.with(|sessions| sessions.borrow().last().map(|(_, pointer)| *pointer))?;
-    // SAFETY: bind_platinum_boot_api mantém o borrow mutável exclusivo enquanto
-    // o guarda existe; o tipo !Send/!Sync impede transferência para outra thread.
-    Some(operation(unsafe { pointer.as_mut() }))
-}
-
-/// Translates a DS address supplied as a C pointer into the active ARM9 backing.
-///
-/// This callback is installed only while a Platinum session is bound. It is
-/// called by the generic MI routines for 0x02xxxxxx–0x07xxxxxx pointers, such
-/// as the VRAM/OAM/palette clears in the original InitVRAM().
-extern "C" fn platinum_mi_guest_address(
-    address: u32,
-    access_size: u32,
-    required_alignment: u32,
-) -> *mut c_void {
-    if access_size == 0
-        || required_alignment == 0
-        || !required_alignment.is_power_of_two()
-        || !address.is_multiple_of(required_alignment)
-    {
-        return core::ptr::null_mut();
-    }
-
-    // O contrato DS exige o alinhamento do endereço guest. Os adaptadores MI
-    // usam acessos little-endian byte a byte, portanto o backing host não
-    // precisa imitar o alinhamento físico ARM para executar a mesma operação.
-    let translated = with_active_session_mut(|session| {
-        session.resolve_host_pointer(
-            GuestMemoryDomain::Arm9,
-            GuestAddress::new(address),
-            access_size as usize,
-            1,
-        )
-    });
-
-    match translated {
-        Some(Ok(pointer)) => pointer.as_ptr().cast::<c_void>(),
-        Some(Err(_)) | None => core::ptr::null_mut(),
-    }
+    crate::ds_address_ffi::with_active_session_mut(|session, _domain| operation(session))
 }
 
 fn record_failure() {
