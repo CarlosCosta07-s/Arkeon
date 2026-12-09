@@ -662,42 +662,75 @@ impl Error for NdsArm9MemoryFootprintError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlatinumSdkTsMainMemoryBackingError {
     /// The zeroed physical Main RAM backing could not reserve its fixed storage.
-    AllocationFailed { size: usize },
+    AllocationFailed {
+        /// Number of bytes requested from the host allocator.
+        size: usize,
+    },
     /// The initial static image does not fit inside the SDK-owned Main RAM arena.
-    InitialImageOutsideArena { start: u32, end: u32 },
+    InitialImageOutsideArena {
+        /// Guest start address of the static image.
+        start: u32,
+        /// Exclusive guest end address of the static image.
+        end: u32,
+    },
     /// The implicit initial ARM9 payload exceeds the expanded image bytes.
     InitialImagePayloadOutOfBounds {
+        /// Number of bytes required by the guest load interval.
         required: usize,
+        /// Number of bytes available in the expanded ARM9 image.
         image_length: usize,
     },
     /// Static BSS intersects Main RAM but crosses the SDK-owned Main RAM arena.
-    StaticBssOutsideArena { start: u32, end: u32 },
+    StaticBssOutsideArena {
+        /// Guest start address of the static BSS interval.
+        start: u32,
+        /// Exclusive guest end address of the static BSS interval.
+        end: u32,
+    },
     /// Static BSS overlaps the initial initialized ARM9 image.
     StaticBssOverlapsInitialImage,
     /// Static BSS overlaps an initialized copy/autoload section.
-    StaticBssOverlapsSection { section_index: usize },
+    StaticBssOverlapsSection {
+        /// Index of the overlapping copy/autoload entry in the module parameters.
+        section_index: usize,
+    },
     /// A copy/autoload section intersects Main RAM but touches memory outside the arena.
     SectionOutsideArena {
+        /// Index of the copy/autoload entry in the module parameters.
         section_index: usize,
+        /// Guest start address of the copy/autoload destination.
         start: u32,
+        /// Exclusive guest end address of the copy/autoload destination.
         end: u32,
     },
     /// Two copy/autoload sections overlap in Main RAM.
     OverlappingSections {
+        /// Index of the first overlapping copy/autoload entry.
         first_section: usize,
+        /// Index of the second overlapping copy/autoload entry.
         second_section: usize,
     },
     /// A copy/autoload section overlaps the initial static image.
-    SectionOverlapsInitialImage { section_index: usize },
+    SectionOverlapsInitialImage {
+        /// Index of the copy/autoload entry in the module parameters.
+        section_index: usize,
+    },
     /// A copy/autoload source range exceeds the expanded ARM9 image.
     SectionPayloadOutOfBounds {
+        /// Index of the copy/autoload entry in the module parameters.
         section_index: usize,
+        /// Byte offset of the payload within the expanded ARM9 image.
         offset: usize,
+        /// Number of initialized bytes copied for this entry.
         size: usize,
+        /// Number of bytes available in the expanded ARM9 image.
         image_length: usize,
     },
     /// A copy/autoload destination range overflows the guest address space.
-    SectionAddressOverflow { section_index: usize },
+    SectionAddressOverflow {
+        /// Index of the copy/autoload entry in the module parameters.
+        section_index: usize,
+    },
 }
 
 impl Display for PlatinumSdkTsMainMemoryBackingError {
