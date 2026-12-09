@@ -25,8 +25,12 @@ pub enum PlatinumPostInitError {
     BootApiFailures(u64),
     /// As operações LCDC não devolveram os nove bancos ao estado desabilitado.
     VramBanksRemainMapped([u8; 9]),
+    /// InitVRAM não zerou o backing físico de VRAM.
+    VramClearMismatch,
     /// InitVRAM não preencheu ambos os bancos OAM com o valor Nitro 0xC0.
     OamInitializationMismatch,
+    /// InitVRAM não zerou toda a palette RAM.
+    PaletteInitializationMismatch,
     /// O adaptador Nitro de touchscreen não foi inicializado pelo código original.
     TouchAdapterNotInitialized,
 }
@@ -52,8 +56,14 @@ impl Display for PlatinumPostInitError {
                 formatter,
                 "InitVRAM deixou bancos VRAM habilitados: {controls:02X?}"
             ),
+            Self::VramClearMismatch => {
+                formatter.write_str("InitVRAM não zerou o backing físico da VRAM")
+            }
             Self::OamInitializationMismatch => {
                 formatter.write_str("OAM não corresponde ao preenchimento original com 0xC0")
+            }
+            Self::PaletteInitializationMismatch => {
+                formatter.write_str("InitVRAM não zerou toda a palette RAM")
             }
             Self::TouchAdapterNotInitialized => {
                 formatter.write_str("TP_Init original não inicializou o adaptador host")
@@ -73,6 +83,8 @@ pub struct PlatinumPostInitReport {
     pub init_input_entry_address: usize,
     /// Conteúdo dos nove registradores VRAMCNT depois de InitVRAM.
     pub vram_bank_controls: [u8; 9],
+    /// Quantidade de bytes VRAM confirmados zerados.
+    pub cleared_vram_bytes: usize,
     /// Quantidade de bytes OAM confirmados com o valor 0xC0.
     pub initialized_oam_bytes: usize,
     /// Quantidade de bytes de palette RAM confirmados zerados.
@@ -160,6 +172,15 @@ pub fn run_platinum_post_init(
         ));
     }
 
+    let cleared_vram_bytes = vram_after
+        .physical_bytes()
+        .iter()
+        .filter(|byte| **byte == 0)
+        .count();
+    if cleared_vram_bytes != vram_after.physical_bytes().len() {
+        return Err(PlatinumPostInitError::VramClearMismatch);
+    }
+
     let display_after = session.memory_mut().display_memory_snapshot();
     let initialized_oam_bytes = display_after
         .oam()
@@ -175,6 +196,9 @@ pub fn run_platinum_post_init(
         .iter()
         .filter(|byte| **byte == 0)
         .count();
+    if cleared_palette_bytes != display_after.palette_ram().len() {
+        return Err(PlatinumPostInitError::PaletteInitializationMismatch);
+    }
 
     debug_assert!(vram_after.generation() > vram_before.generation());
 
@@ -182,10 +206,94 @@ pub fn run_platinum_post_init(
         init_vram_entry_address: init_vram_entry,
         init_input_entry_address: init_input_entry,
         vram_bank_controls,
+        cleared_vram_bytes,
         initialized_oam_bytes,
         cleared_palette_bytes,
         mi_pointer_translation_failures,
         lcdc_api_failures,
         touch_adapter_initialized: true,
     })
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+    use crate::platinum_boot_ffi::{
+        bind_platinum_boot_api, platinum_boot_api_failure_count,
+        reset_platinum_boot_api_state_for_session, touch_adapter_is_initialized,
+    };
+
+    #[test]
+    fn original_init_vram_and_touch_use_session_bound_guest_pointer_translation() {
+        let mut memory = GuestMemorySession::new(4096, 4096);
+        assert!(memory.set_vram_lcdc_bank_mask(0x01FF));
+
+        let vram_size = arkeon_ds_services::VRAM_PHYSICAL_BYTES;
+        let palette_size = memory.display_memory_snapshot().palette_ram().len();
+        let oam_size = memory.display_memory_snapshot().oam().len();
+
+        for (address, size) in [
+            (0x0680_0000, vram_size),
+            (0x0500_0000, palette_size),
+            (0x0700_0000, oam_size),
+        ] {
+            let pointer = memory
+                .resolve_host_pointer(
+                    GuestMemoryDomain::Arm9,
+                    GuestAddress::new(address),
+                    size,
+                    4,
+                )
+                .expect("endereço DS deve resolver para backing host especializado");
+            // SAFETY: o ponteiro foi resolvido por GuestMemorySession para um
+            // intervalo contíguo, gravável, alinhado e coberto pelo backing.
+            unsafe { pointer.as_ptr().write_bytes(0xA5, size) };
+        }
+
+        reset_platinum_boot_api_state_for_session();
+        let init_vram_entry = arkeon_pokeplatinum::system_abi::init_vram_entry_address();
+        let init_input_entry =
+            arkeon_pokeplatinum::system_abi::init_keypad_and_touchpad_entry_address();
+        assert_ne!(init_vram_entry, 0);
+        assert_ne!(init_input_entry, 0);
+
+        let mi_failures_before = mi_address_translation_failure_count();
+        let boot_failures_before = platinum_boot_api_failure_count();
+        {
+            let _binding = bind_platinum_boot_api(&mut memory);
+            // SAFETY: ambos os endereços são funções originais ligadas pelo
+            // objeto C do mesmo binário; a sessão e o callback MI continuam
+            // vinculados durante as duas chamadas síncronas.
+            let init_vram: unsafe extern "C" fn() =
+                unsafe { core::mem::transmute(init_vram_entry) };
+            let init_input: unsafe extern "C" fn() =
+                unsafe { core::mem::transmute(init_input_entry) };
+            unsafe {
+                init_vram();
+                init_input();
+            }
+        }
+
+        assert_eq!(
+            mi_address_translation_failure_count(),
+            mi_failures_before,
+            "todas as regiões 0x05/0x06/0x07 devem ser traduzidas sem falhas"
+        );
+        assert_eq!(
+            platinum_boot_api_failure_count(),
+            boot_failures_before,
+            "os serviços Nitro chamados pelas rotinas originais não devem falhar"
+        );
+        assert!(touch_adapter_is_initialized());
+
+        let vram = memory.vram_memory_snapshot();
+        assert_eq!(vram.bank_controls(), [0; 9]);
+        assert!(vram.physical_bytes().iter().all(|byte| *byte == 0));
+
+        let display = memory.display_memory_snapshot();
+        assert!(display.palette_ram().iter().all(|byte| *byte == 0));
+        assert!(display.oam().iter().all(|byte| *byte == 0xC0));
+    }
 }
