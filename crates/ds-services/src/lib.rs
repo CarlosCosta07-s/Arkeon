@@ -20,7 +20,6 @@ pub mod nns_exp_heap;
 pub mod os_arena;
 #[allow(unsafe_code)]
 pub mod os_arena_ffi;
-pub mod shared_memory;
 pub mod os_lock;
 pub mod os_system_work;
 pub mod os_thread;
@@ -41,6 +40,7 @@ pub mod pm;
 pub mod pxi;
 pub mod rng;
 pub mod rtc;
+pub mod shared_memory;
 pub mod sys_task;
 #[allow(unsafe_code)]
 pub mod sys_task_ffi;
@@ -155,10 +155,10 @@ pub use os_thread::{
     OsThreadState,
 };
 
-pub use shared_memory::{SharedMemoryBacking, SharedMemoryBackingError};
 pub use os_arena::{
     OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaSide, OsArenaStats,
 };
+pub use shared_memory::{SharedMemoryBacking, SharedMemoryBackingError};
 
 pub use os_lock::{
     OS_LOCK_ID_ERROR, OS_LOCK_SUCCESS, OS_MAINP_DBG_LOCK_ID, OS_MAINP_LOCK_ID_END,
