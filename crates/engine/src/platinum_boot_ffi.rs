@@ -623,6 +623,7 @@ pub fn pm_is_initialized() -> bool {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_Init")]
 pub extern "C" fn os_init() {
+    retain_nitro_touch_exports_for_linker();
     let result = with_active_session_mut(|session| {
         crate::platinum_os_init::initialize_platinum_os_init_foundation(session, 128)
             .map_err(|error| error.to_string())?;
@@ -688,6 +689,27 @@ pub fn reset_platinum_boot_api_state_for_session() {
     TOUCH_CALIBRATION_Y0.store(0, Ordering::Release);
     TOUCH_CALIBRATION_X_DOT_SIZE.store(0, Ordering::Release);
     TOUCH_CALIBRATION_Y_DOT_SIZE.store(0, Ordering::Release);
+}
+
+// Force-link the pointer-bearing Nitro touchscreen exports when the upstream
+// system.c object references them. Some MSVC static-library link paths otherwise
+// discard these Rust export objects although the corresponding C symbols are used.
+#[used]
+static NITRO_TOUCH_LINK_ANCHOR: (
+    unsafe extern "C" fn(*const NitroTouchCalibration),
+    unsafe extern "C" fn(*mut NitroTouchData) -> i32,
+    unsafe extern "C" fn(*mut NitroTouchData),
+    unsafe extern "C" fn(*mut NitroTouchData, *const NitroTouchData),
+) = (
+    tp_set_calibrate_param,
+    tp_request_raw_sampling,
+    tp_get_latest_raw_point_in_auto,
+    tp_get_calibrated_point,
+);
+
+#[inline(never)]
+fn retain_nitro_touch_exports_for_linker() {
+    core::hint::black_box(&NITRO_TOUCH_LINK_ANCHOR);
 }
 
 /// NitroSDK PAD_DetectFold: informa se a tampa está fechada no host.
