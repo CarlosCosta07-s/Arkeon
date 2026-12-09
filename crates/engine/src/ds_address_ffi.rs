@@ -134,12 +134,7 @@ pub extern "C" fn arkeon_ds_ptr(
     // Os adaptadores MI acessam bytes little-endian, portanto o backing host
     // não precisa compartilhar o alinhamento de palavra do hardware ARM.
     let result = with_active_session_mut(|session, domain| {
-        session.resolve_host_pointer(
-            domain,
-            GuestAddress::new(address),
-            access_size as usize,
-            1,
-        )
+        session.resolve_host_pointer(domain, GuestAddress::new(address), access_size as usize, 1)
     });
 
     match result {
