@@ -34,6 +34,28 @@ typedef struct RTCTime {
     u32 second;
 } RTCTime;
 
+typedef enum RTCResult {
+    RTC_RESULT_SUCCESS = 0,
+    RTC_RESULT_BUSY,
+    RTC_RESULT_ILLEGAL_PARAMETER,
+    RTC_RESULT_SEND_ERROR,
+    RTC_RESULT_INVALID_COMMAND,
+    RTC_RESULT_ILLEGAL_STATUS,
+    RTC_RESULT_FATAL_ERROR,
+    RTC_RESULT_MAX
+} RTCResult;
+
+typedef void (*RTCCallback)(RTCResult result, void *argument);
+
+void RTC_Init(void);
+RTCResult RTC_GetDateTimeAsync(
+    RTCDate *date,
+    RTCTime *time,
+    RTCCallback callback,
+    void *argument
+);
+s64 RTC_ConvertDateTimeToSecond(const RTCDate *date, const RTCTime *time);
+
 _Static_assert(sizeof(RTCWeek) == 4, "Nitro RTCWeek must match enum ABI");
 _Static_assert(sizeof(RTCDate) == 16, "Nitro RTCDate must be 16 bytes");
 _Static_assert(sizeof(RTCTime) == 12, "Nitro RTCTime must be 12 bytes");
