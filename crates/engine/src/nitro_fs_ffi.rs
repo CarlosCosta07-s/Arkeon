@@ -258,7 +258,10 @@ mod tests {
             assert!(required >= 21);
             let mut table_memory = vec![0_u8; required as usize];
             // SAFETY: table_memory is writable for exactly required bytes.
-            assert_eq!(unsafe { fs_load_table(table_memory.as_mut_ptr(), required) }, 1);
+            assert_eq!(
+                unsafe { fs_load_table(table_memory.as_mut_ptr(), required) },
+                1
+            );
             assert!(table_memory.contains(&b'a'));
             assert!(
                 table_memory
@@ -266,7 +269,10 @@ mod tests {
                     .any(|bytes| bytes == 0x200_u32.to_le_bytes())
             );
             // SAFETY: the buffer remains writable; the undersized request is rejected before writing.
-            assert_eq!(unsafe { fs_load_table(table_memory.as_mut_ptr(), required - 1) }, 0);
+            assert_eq!(
+                unsafe { fs_load_table(table_memory.as_mut_ptr(), required - 1) },
+                0
+            );
         }
         assert!(nitro_fs_api_failure_count() >= failures_before + 3);
     }
