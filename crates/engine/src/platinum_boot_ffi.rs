@@ -680,8 +680,6 @@ pub fn reset_platinum_boot_api_state_for_session() {
     OS_INIT_MISSING_STAGES.store(0, Ordering::Release);
 }
 
-
-
 /// NitroSDK PAD_DetectFold: informa se a tampa está fechada no host.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "PAD_DetectFold")]
