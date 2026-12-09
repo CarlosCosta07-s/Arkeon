@@ -179,7 +179,9 @@ pub fn run_platinum_post_init(
     let display_after = session.memory_mut().display_memory_snapshot();
     let initialized_oam_words = display_after
         .oam()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|word| word[0] == 0xC0 && word[1..] == [0, 0, 0])
         .count();
     if initialized_oam_words != display_after.oam().len() / 4 {
@@ -286,7 +288,9 @@ mod tests {
         assert!(
             display
                 .oam()
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .all(|word| word[0] == 0xC0 && word[1..] == [0, 0, 0])
         );
     }
