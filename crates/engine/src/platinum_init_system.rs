@@ -9,6 +9,7 @@ use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
 
 use crate::PlatinumArm9GuestSession;
+use arkeon_ds_services::HostRtcClock;
 use crate::nitro_fs_ffi::{bind_nitro_fs_api, nitro_fs_api_failure_count};
 use crate::nitro_fs_runtime::NitroFsRuntime;
 use crate::platinum_boot_ffi::{
@@ -165,6 +166,15 @@ where
     let existing_managers = arkeon_pokeplatinum::system_abi::system_task_manager_addresses();
     if existing_managers.iter().any(|address| *address != 0) {
         return Err(PlatinumInitSystemError::SystemAlreadyInitialized);
+    }
+
+    // PXI_InitFifo registra o responder RTC somente quando o relógio
+    // da sessão já está configurado. Um front-end pode definir seu offset
+    // local antes deste runner; na ausência de configuração usamos UTC.
+    let rtc_service = session.memory_mut().pxi_receive_service();
+    if !rtc_service.has_rtc_device() {
+        let host_clock = HostRtcClock::new(0).expect("offset UTC é válido");
+        rtc_service.configure_rtc_clock(host_clock);
     }
 
     let fs_failures_before = nitro_fs_api_failure_count();
