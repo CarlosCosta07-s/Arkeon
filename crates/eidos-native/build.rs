@@ -18,6 +18,7 @@ const EIDOS_CORE_SOURCES: &[&str] = &[
     "engine/g2d/window.c",
     "engine/g2d/hwcompose.c",
     "engine/g3d/gx.c",
+    "engine/g3d/hw3d.c",
     "engine/g3d/light.c",
     "engine/g3d/mtx.c",
     "engine/g3d/nsbmd.c",
@@ -55,6 +56,7 @@ fn main() {
         .define("ARKEON_EIDOS_NO_DSMEM", None)
         .define("ARKEON_EIDOS_NO_AVATAR_RECOLOUR", None)
         .define("ARKEON_EIDOS_SINGLE_THREADED", None)
+        .define("ARKEON_EIDOS_NO_WEAK_HOOKS", None)
         .warnings(true)
         .extra_warnings(true)
         .flag_if_supported("-fwrapv")
@@ -84,6 +86,7 @@ fn main() {
         "engine/g2d/g2d.h",
         "engine/g2d/g2d_gpu.h",
         "engine/g3d/g3d.h",
+        "engine/g3d/hw3d.h",
         "engine/audio/audio.h",
         "engine/frame/frame.h",
     ] {

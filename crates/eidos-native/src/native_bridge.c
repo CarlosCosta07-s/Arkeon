@@ -6,6 +6,8 @@
 #include "g2d.h"
 #include "frame.h"
 #include "g3d.h"
+#include "hw3d.h"
+#include "dsmem.h"
 #include "arkeon_eidos_arc_compat.h"
 
 /* Disable Eidos' platform profiler while preserving its call contract. */
@@ -323,6 +325,215 @@ void arkeon_eidos_audio_close(void *opaque)
     bw_sdat_close(&session->sdat);
     free(session->owned_sdat);
     free(session);
+}
+
+
+
+/* The Eidos hardware 3D module expects the port's DSMem API. Arkeon binds
+ * that API to the active GuestMemorySession snapshot for the duration of a
+ * drain call; no second emulated address space is retained. */
+typedef struct ArkeonEidosHardware3dInput {
+    uint8_t *io;
+    size_t io_size;
+    const uint8_t *texture_data;
+    size_t texture_data_size;
+    const uint8_t *texture_palette;
+    size_t texture_palette_size;
+} ArkeonEidosHardware3dInput;
+
+static uint8_t *arkeon_eidos_g3d_io;
+static size_t arkeon_eidos_g3d_io_size;
+static const uint8_t *arkeon_eidos_g3d_vram_slots[BW_VSLOT_KINDS];
+static size_t arkeon_eidos_g3d_vram_sizes[BW_VSLOT_KINDS];
+
+volatile u8 *bw_io(u32 addr)
+{
+    if (arkeon_eidos_g3d_io == NULL || addr < BW_DS_IO_BASE
+        || (size_t)(addr - BW_DS_IO_BASE) >= arkeon_eidos_g3d_io_size) {
+        return NULL;
+    }
+    return (volatile u8 *)(arkeon_eidos_g3d_io + (size_t)(addr - BW_DS_IO_BASE));
+}
+
+u16 bw_io_read16(u32 addr)
+{
+    volatile u8 *p = bw_io(addr);
+    if (p == NULL || (size_t)(addr - BW_DS_IO_BASE) + 2u > arkeon_eidos_g3d_io_size) {
+        return 0;
+    }
+    return (u16)((u16)p[0] | ((u16)p[1] << 8));
+}
+
+u32 bw_io_read32(u32 addr)
+{
+    volatile u8 *p = bw_io(addr);
+    if (p == NULL || (size_t)(addr - BW_DS_IO_BASE) + 4u > arkeon_eidos_g3d_io_size) {
+        return 0;
+    }
+    return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
+}
+
+void bw_io_write16(u32 addr, u16 value)
+{
+    volatile u8 *p = bw_io(addr);
+    if (p == NULL || (size_t)(addr - BW_DS_IO_BASE) + 2u > arkeon_eidos_g3d_io_size) {
+        return;
+    }
+    p[0] = (u8)value;
+    p[1] = (u8)(value >> 8);
+}
+
+void bw_io_write32(u32 addr, u32 value)
+{
+    volatile u8 *p = bw_io(addr);
+    if (p == NULL || (size_t)(addr - BW_DS_IO_BASE) + 4u > arkeon_eidos_g3d_io_size) {
+        return;
+    }
+    p[0] = (u8)value;
+    p[1] = (u8)(value >> 8);
+    p[2] = (u8)(value >> 16);
+    p[3] = (u8)(value >> 24);
+}
+
+void bw_io_access_hook(u32 lo, u32 hi, BwIoAccessHook hook)
+{
+    /* Guest FIFO and direct command-port writes are dispatched by Arkeon's
+     * MMIO device, then passed to g3d_hw_port_write explicitly. */
+    (void)lo;
+    (void)hi;
+    (void)hook;
+}
+
+u32 bw_ds_addr_of(const void *host)
+{
+    (void)host;
+    return 0;
+}
+
+u8 *bw_vram_slot(int kind, u32 offset, u32 *contig_out)
+{
+    if (kind < 0 || kind >= BW_VSLOT_KINDS
+        || arkeon_eidos_g3d_vram_slots[kind] == NULL
+        || (size_t)offset >= arkeon_eidos_g3d_vram_sizes[kind]) {
+        if (contig_out != NULL) {
+            *contig_out = 0;
+        }
+        return NULL;
+    }
+    if (contig_out != NULL) {
+        size_t remaining = arkeon_eidos_g3d_vram_sizes[kind] - (size_t)offset;
+        *contig_out = remaining > UINT32_MAX ? UINT32_MAX : (u32)remaining;
+    }
+    return (u8 *)(uintptr_t)(arkeon_eidos_g3d_vram_slots[kind] + (size_t)offset);
+}
+
+int32_t arkeon_eidos_g3d_begin(
+    const ArkeonEidosHardware3dInput *input,
+    int32_t reset_engine)
+{
+    if (input == NULL || input->io == NULL || input->io_size < BW_DS_IO_SIZE
+        || input->texture_data == NULL || input->texture_data_size < 0x80000u
+        || input->texture_palette == NULL || input->texture_palette_size < 0x18000u) {
+        return -1;
+    }
+
+    arkeon_eidos_g3d_io = input->io;
+    arkeon_eidos_g3d_io_size = input->io_size;
+    arkeon_eidos_g3d_vram_slots[BW_VSLOT_TEX] = input->texture_data;
+    arkeon_eidos_g3d_vram_sizes[BW_VSLOT_TEX] = input->texture_data_size;
+    arkeon_eidos_g3d_vram_slots[BW_VSLOT_TEXPAL] = input->texture_palette;
+    arkeon_eidos_g3d_vram_sizes[BW_VSLOT_TEXPAL] = input->texture_palette_size;
+
+    if (reset_engine != 0) {
+        g3d_hw_reset();
+    } else {
+        g3d_hw_refresh();
+    }
+    return 0;
+}
+
+int32_t arkeon_eidos_g3d_command(
+    uint32_t opcode,
+    const uint32_t *parameters,
+    uint32_t parameter_count)
+{
+    uint32_t expected;
+    uint32_t port;
+    uint32_t index;
+
+    if (arkeon_eidos_g3d_io == NULL || opcode < 0x10u || opcode >= 0x80u
+        || (parameter_count != 0u && parameters == NULL)) {
+        return -1;
+    }
+    expected = g3d_gx_param_count(opcode);
+    if (expected == 0xFFu || expected != parameter_count) {
+        return -2;
+    }
+    port = G3D_HW_PORTS + (opcode - 0x10u) * 4u;
+    if (parameter_count == 0u) {
+        /* A zero-parameter direct port command executes on one store. */
+        g3d_hw_port_write(port, 0u);
+    } else {
+        for (index = 0; index < parameter_count; index++) {
+            g3d_hw_port_write(port, parameters[index]);
+        }
+    }
+    return 0;
+}
+
+int32_t arkeon_eidos_g3d_acknowledge_stack_reset(void)
+{
+    if (arkeon_eidos_g3d_io == NULL) {
+        return -1;
+    }
+    g3d_hw_write_gxstat(0x00008000u);
+    return 0;
+}
+
+int32_t arkeon_eidos_g3d_finish(
+    uint32_t previous_frame_count,
+    uint8_t *rgba,
+    size_t rgba_capacity,
+    uint32_t *frame_count,
+    uint32_t *frame_available,
+    uint32_t *unsupported,
+    uint32_t *gxstat)
+{
+    const size_t frame_bytes = (size_t)G3D_SCREEN_W * (size_t)G3D_SCREEN_H * 4u;
+    const u8 *frame;
+    uint32_t current;
+
+    if (arkeon_eidos_g3d_io == NULL || rgba == NULL || rgba_capacity < frame_bytes
+        || frame_count == NULL || frame_available == NULL
+        || unsupported == NULL || gxstat == NULL) {
+        return -1;
+    }
+
+    g3d_hw_flush();
+    g3d_hw_refresh();
+    current = g3d_hw_frame_count();
+    *frame_count = current;
+    *frame_available = 0u;
+    *unsupported = g3d_hw_unsupported();
+    *gxstat = g3d_hw_gxstat();
+
+    if (current != previous_frame_count) {
+        frame = g3d_hw_frame();
+        if (frame == NULL) {
+            return -2;
+        }
+        memcpy(rgba, frame, frame_bytes);
+        *frame_available = 1u;
+    }
+    return 0;
+}
+
+void arkeon_eidos_g3d_unbind(void)
+{
+    arkeon_eidos_g3d_io = NULL;
+    arkeon_eidos_g3d_io_size = 0;
+    memset(arkeon_eidos_g3d_vram_slots, 0, sizeof(arkeon_eidos_g3d_vram_slots));
+    memset(arkeon_eidos_g3d_vram_sizes, 0, sizeof(arkeon_eidos_g3d_vram_sizes));
 }
 
 

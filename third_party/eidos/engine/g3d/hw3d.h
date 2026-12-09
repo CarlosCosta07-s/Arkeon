@@ -62,6 +62,8 @@ extern "C" {
  * bw_ds_reset, bw_os_reset, g3d_hw_reset, then the game.
  */
 void g3d_hw_reset(void);
+/* Explicitly apply a CPU write to GXSTAT (not a translated memory store). */
+void g3d_hw_write_gxstat(u32 value);
 
 /* Commit the store the last access left pending.  bw_io_sync does this
  * through the access hook; port code that reads the 3D state between

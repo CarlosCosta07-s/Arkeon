@@ -641,14 +641,15 @@ static void store_clear(void)
     g_n_store = 0;
 }
 
-/* engine/avatar/avatar.h: the look's version, part of what a decoded
- * texture depends on (the shared decoder draws the player in the look).
- * Weak: the 3D module's own tests link without it. */
+/* Avatar recolouring is not part of the portable Platinum hardware path. */
+#ifdef ARKEON_EIDOS_NO_WEAK_HOOKS
+static u32 (*avatar_version)(void) = NULL;
+extern u32 g2d_hw_last_capture(const u8 **bank, u32 *ofs, u32 *w, u32 *h);
+#else
+/* Weak hooks keep the upstream standalone engine/test link contract. */
 extern u32 avatar_version(void) __attribute__((weak));
-
-/* engine/g2d/hwcompose.c: the last display capture.  Weak: the 3D
- * module's own tests link without the 2D one. */
 extern u32 g2d_hw_last_capture(const u8 **bank, u32 *ofs, u32 *w, u32 *h) __attribute__((weak));
+#endif
 
 static s32 g_cap_sx = 0x1000;
 
@@ -1712,7 +1713,8 @@ static void exec(u32 op, const u32 *par)
             fprintf(stderr, "\n");
         }
         if (bad && swaps_seen < 3u) {
-            /* who sent it: the return addresses up the frame chain */
+            /* Stack walking is a compiler-specific debug convenience. */
+#if defined(__GNUC__) || defined(__clang__)
             void **fp = (void **)__builtin_frame_address(0);
             int d;
 
@@ -1737,6 +1739,10 @@ static void exec(u32 op, const u32 *par)
                 }
                 fp = up;
             }
+#else
+            swaps_seen++;
+            fprintf(stderr, "  stack trace unavailable on this compiler\n");
+#endif
         }
     }
     {
@@ -2049,6 +2055,15 @@ void g3d_hw_reset(void)
     bw_io_access_hook(G3D_HW_GXFIFO, G3D_HW_WINDOW_END, access_hook);
     publish_stat();
     publish_ram_count();
+}
+
+void g3d_hw_write_gxstat(u32 value)
+{
+    if (!g_hw.ready) {
+        return;
+    }
+    gxstat_written(value);
+    publish_stat();
 }
 
 void g3d_hw_flush(void)
