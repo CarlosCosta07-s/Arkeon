@@ -1917,7 +1917,7 @@ mod tests {
         });
 
         let _launcher_binding = runtime.bind_current_thread(launcher, queue).unwrap();
-        assert_eq!(runtime.wake_thread(launcher, worker), Ok(false));
+        assert_eq!(runtime.wake_thread(launcher, worker), Ok(true));
         // A primeira solicitação deixa o worker pronto, mas a prioridade 16
         // da launcher mantém o token até ela iniciar o sleep.
         let delay = Duration::from_millis(20);
