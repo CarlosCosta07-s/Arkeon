@@ -198,7 +198,8 @@ pub use platinum_heap_profile::{
     ORIGINAL_PLATINUM_ROOT_HEAP_TEMPLATES, PLATINUM_APPLICATION_HEAP_SIZE,
     PLATINUM_DEBUG_HEAP_SIZE, PLATINUM_ROOT_HEAP_COUNT, PLATINUM_SAVE_HEAP_SIZE,
     PLATINUM_SYSTEM_HEAP_SIZE, PLATINUM_TOTAL_LOGICAL_HEAPS, PlatinumRootHeapKind,
-    calculate_original_platinum_pre_size, initialize_original_platinum_runtime,
+    calculate_original_platinum_pre_size, calculate_original_platinum_pre_size_from_entropy_words,
+    initialize_original_platinum_runtime,
 };
 
 pub use platinum_heap_runtime::{
