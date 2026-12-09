@@ -565,8 +565,13 @@ pub unsafe extern "C" fn Arkeon_ResetHostArenas() {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use super::{OS_ARENA_MAINEX_ID, OsArenaHostState};
     use crate::os_arena::{OsArenaId, OsArenaSide};
+    use crate::shared_memory::SharedMemoryBacking;
+
+    static HOST_ARENA_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn platinum_linker_bounds_configure_and_initialize_main_arena() {
@@ -575,6 +580,7 @@ mod tests {
             Arkeon_HostArenaIsInitialized, Arkeon_ResetHostArenas, OS_ARENA_MAIN_ID,
             OS_AllocFromMainArenaLo, OS_InitArena,
         };
+        let _guard = HOST_ARENA_TEST_LOCK.lock().unwrap();
         use crate::platinum_arm9_memory::PLATINUM_ARM9_MAIN_ARENA_HI;
 
         // SAFETY: this test exclusively resets and owns the process-global host arena.
@@ -599,6 +605,49 @@ mod tests {
         assert!(!OS_AllocFromMainArenaLo(32, 4).is_null());
 
         // SAFETY: all test allocations are complete and no views are retained.
+        unsafe { Arkeon_ResetHostArenas() };
+    }
+
+    #[test]
+    fn nitro_main_arena_pointer_aliases_the_guest_memory_backing() {
+        use super::{
+            Arkeon_ConfigurePlatinumMainArena, Arkeon_ResetHostArenas,
+            OS_AllocFromMainArenaLo, OS_InitArena, bind_platinum_main_arena_backing,
+        };
+        use crate::platinum_arm9_memory::PLATINUM_ARM9_MAIN_ARENA_HI;
+
+        let _guard = HOST_ARENA_TEST_LOCK.lock().unwrap();
+        // SAFETY: this test exclusively owns the process-global arena service.
+        unsafe { Arkeon_ResetHostArenas() };
+        let main_low = 0x0210_0000;
+        let capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_low) as usize;
+        assert_eq!(
+            Arkeon_ConfigurePlatinumMainArena(
+                main_low,
+                PLATINUM_ARM9_MAIN_ARENA_HI,
+                32,
+            ),
+            1
+        );
+
+        let guest_ram = SharedMemoryBacking::try_new(capacity + 0x1000, 64)
+            .expect("backing Main RAM sintético");
+        let arena_view = guest_ram
+            .subrange(0x1000, capacity)
+            .expect("subfaixa Main Arena");
+        assert!(bind_platinum_main_arena_backing(arena_view));
+        OS_InitArena();
+
+        let allocation = OS_AllocFromMainArenaLo(32, 4);
+        assert!(!allocation.is_null());
+        // SAFETY: the allocator returned 32 live bytes from the just-bound
+        // shared backing; this test owns the global arena until reset below.
+        unsafe { allocation.cast::<u8>().write(0x7B) };
+        guest_ram
+            .with_bytes(|bytes| assert_eq!(bytes[0x1000], 0x7B))
+            .expect("guest Main RAM observes Nitro arena write");
+
+        // SAFETY: no allocations or pointers escape this test.
         unsafe { Arkeon_ResetHostArenas() };
     }
 
