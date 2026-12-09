@@ -80,7 +80,8 @@ pub mod vram_exclusive_ffi;
 pub mod windows_frame_waiter;
 
 pub use platinum_bootstrap::{
-    PlatinumMainArenaPreparation, PlatinumMainArenaPreparationError, prepare_platinum_main_arena,
+    PlatinumArm9GuestSession, PlatinumArm9MemoryBackings, PlatinumMainArenaPreparation,
+    PlatinumMainArenaPreparationError, prepare_platinum_main_arena,
 };
 pub use platinum_irq_stack::{
     PlatinumIrqStackError, PlatinumIrqStackStatus, initialize_platinum_irq_stack_checker,
