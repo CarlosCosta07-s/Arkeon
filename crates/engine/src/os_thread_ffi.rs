@@ -11,6 +11,9 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::guest_memory::GuestMemorySession;
+use crate::os_tick::{ds_ticks_to_elapsed_nanos, milliseconds_to_ds_ticks};
+use arkeon_ds_services::os_thread::OsThreadHostRuntime;
+use std::time::Duration;
 
 thread_local! {
     static ACTIVE_SESSIONS: RefCell<Vec<(u64, NonNull<GuestMemorySession>)>> =
@@ -95,6 +98,45 @@ pub extern "C" fn os_is_thread_available() -> i32 {
     }
 }
 
+/// Converte OS_Sleep em duração host usando a mesma conversão inteira de ticks
+/// definida por OS_MilliSecondsToTicks no NitroSDK.
+fn os_sleep_duration(milliseconds: u32) -> Duration {
+    let ticks = milliseconds_to_ds_ticks(milliseconds);
+    if ticks == 0 {
+        return Duration::ZERO;
+    }
+
+    // ds_ticks_to_elapsed_nanos arredonda para baixo; um nanossegundo extra
+    // garante que a amostra monotônica já alcançou o tick de disparo.
+    let nanos = ds_ticks_to_elapsed_nanos(ticks).saturating_add(1);
+    Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX))
+}
+
+/// Suspende a thread corrente até que o prazo convertido de ticks DS vença.
+///
+/// O scheduler devolve o run-token durante a espera. Um wakeup antecipado
+/// faz a thread voltar a dormir, como OSi_SleepAlarmCallback/OS_Sleep no SDK.
+/// A fila OSAlarm genérica e a IRQ de Timer 2 não estão implementadas por esta
+/// compatibilidade host limitada.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "OS_Sleep")]
+pub extern "C" fn os_sleep(milliseconds: u32) {
+    if crate::os_tick_ffi::OS_IsTickAvailable() == 0
+        || crate::os_alarm_ffi::OS_IsAlarmAvailable() == 0
+    {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+
+    let duration = os_sleep_duration(milliseconds);
+    if !matches!(
+        OsThreadHostRuntime::sleep_bound_current_thread_for(duration),
+        Ok(Some(_))
+    ) {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -139,6 +181,46 @@ mod tests {
         // A segunda chamada não cria identidades adicionais.
         assert_eq!(runtime.thread_count(), 2);
         assert_eq!(os_thread_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn os_sleep_requires_tick_alarm_and_a_bound_nitro_thread() {
+        use super::{os_sleep, os_thread_api_failure_count};
+        use crate::os_alarm_ffi::os_init_alarm;
+        use crate::os_tick_ffi::OS_InitTick;
+
+        OS_InitTick();
+        os_init_alarm();
+        let before = os_thread_api_failure_count();
+        os_sleep(0);
+        assert_eq!(os_thread_api_failure_count(), before + 1);
+    }
+
+    #[test]
+    fn os_sleep_releases_and_reclaims_the_bound_run_token() {
+        use super::{bind_os_thread_api, os_init_thread, os_sleep, os_sleep_duration};
+        use crate::guest_memory::GuestMemorySession;
+        use crate::os_alarm_ffi::os_init_alarm;
+        use crate::os_tick_ffi::OS_InitTick;
+        use std::time::Instant;
+
+        let mut session = GuestMemorySession::new(64, 32);
+        session.with_os_thread_c_api(os_init_thread);
+        let (launcher, _) = session
+            .os_thread_host_runtime()
+            .unwrap()
+            .system_threads()
+            .unwrap();
+        let queue = session.os_irq_wait_queue().unwrap();
+        let _execution = session.bind_os_thread_execution(launcher).unwrap();
+        let _api_binding = bind_os_thread_api(&mut session);
+        OS_InitTick();
+        os_init_alarm();
+
+        let expected = os_sleep_duration(3);
+        let started = Instant::now();
+        os_sleep(3);
+        assert!(started.elapsed() >= expected);
     }
 
     #[test]
