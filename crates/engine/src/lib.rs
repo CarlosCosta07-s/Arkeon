@@ -402,9 +402,7 @@ impl GameRuntime {
     ) -> Result<(), GameRuntimeError> {
         let actual = self.phase();
         if actual != EnginePhase::LoadingGameData {
-            return Err(GameRuntimeError::PlatinumGuestSessionAttachOutsideLoadingPhase {
-                actual,
-            });
+            return Err(GameRuntimeError::PlatinumGuestSessionAttachOutsideLoadingPhase { actual });
         }
         if self.platinum_guest_session.is_some() {
             return Err(GameRuntimeError::PlatinumGuestSessionAlreadyAttached);
