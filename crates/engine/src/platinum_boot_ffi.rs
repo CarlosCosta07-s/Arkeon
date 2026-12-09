@@ -463,10 +463,7 @@ pub extern "C" fn ctrdg_init() {
 pub extern "C" fn ctrdg_is_existed_at_init() -> i32 {
     with_active_session_mut(|session| {
         session
-            .read_u16_le(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(0x027F_FC30),
-            )
+            .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(0x027F_FC30))
             .is_ok_and(|module_id| module_id != 0xFFFF)
     })
     .map_or(0, i32::from)
