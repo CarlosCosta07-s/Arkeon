@@ -685,9 +685,8 @@ impl Display for PlatinumHeapAndTaskManagerInitError {
             Self::HeapInitializationRejected => {
                 formatter.write_str("Heap_InitSystem rejeitou o perfil original de Platinum")
             }
-            Self::TaskManagerInitializationRejected => {
-                formatter.write_str("falha ao alocar ou vincular os quatro SysTaskManagers de Platinum")
-            }
+            Self::TaskManagerInitializationRejected => formatter
+                .write_str("falha ao alocar ou vincular os quatro SysTaskManagers de Platinum"),
         }
     }
 }
