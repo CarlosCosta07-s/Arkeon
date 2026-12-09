@@ -8,7 +8,7 @@ use core::fmt::{self, Display, Formatter};
 use std::error::Error;
 use std::mem;
 
-use arkeon_ds_services::vram_memory::DsVramView;
+use arkeon_ds_services::{DsVramMemorySnapshot, DsVramView};
 use arkeon_eidos_native::hardware_3d::{
     EidosHardware3dBinding, EidosHardware3dDiagnostics, EidosHardware3dError,
     EidosHardware3dSession,
@@ -23,6 +23,10 @@ use arkeon_renderer::vram::{Vram, VramError};
 pub const GX_FRAMEBUFFER_WIDTH: u32 = 256;
 /// Altura do framebuffer de saída da Geometry Engine do DS.
 pub const GX_FRAMEBUFFER_HEIGHT: u32 = 192;
+
+const GX_IO_SNAPSHOT_BYTES: usize = 0x1_0000;
+const GX_TEXTURE_DATA_BYTES: usize = 0x8_0000;
+const GX_TEXTURE_PALETTE_BYTES: usize = 0x1_8000;
 
 /// Erro durante o consumo da FIFO e execução dos comandos GX.
 #[derive(Debug)]
@@ -138,6 +142,10 @@ pub struct GxGeometryHostSession {
     front_buffer: G3dFrameBuffer,
     back_buffer: G3dFrameBuffer,
     vram: Vram,
+    vram_snapshot: DsVramMemorySnapshot,
+    io_snapshot: Vec<u8>,
+    texture_data_snapshot: Vec<u8>,
+    texture_palette_snapshot: Vec<u8>,
     eidos: EidosHardware3dSession,
 }
 
@@ -156,6 +164,10 @@ impl GxGeometryHostSession {
             front_buffer,
             back_buffer,
             vram: Vram::new(),
+            vram_snapshot: DsVramMemorySnapshot::default(),
+            io_snapshot: vec![0; GX_IO_SNAPSHOT_BYTES],
+            texture_data_snapshot: vec![0; GX_TEXTURE_DATA_BYTES],
+            texture_palette_snapshot: vec![0; GX_TEXTURE_PALETTE_BYTES],
             eidos: EidosHardware3dSession::new(),
         })
     }
@@ -175,33 +187,39 @@ impl GxGeometryHostSession {
         guest: &mut GuestMemorySession,
         max_entries: usize,
     ) -> Result<GxGeometryDrainReport, GxGeometryHostError> {
-        const IO_BYTES: usize = 0x1_0000;
-        const TEXTURE_DATA_BYTES: usize = 0x8_0000;
-        const TEXTURE_PALETTE_BYTES: usize = 0x1_8000;
-
         let display = guest.display_memory_snapshot();
-        let vram_snapshot = guest.vram_memory_snapshot();
+        guest.refresh_vram_memory_snapshot(&mut self.vram_snapshot);
         self.vram.sync_physical_snapshot(
-            vram_snapshot.physical_bytes(),
-            vram_snapshot.bank_controls(),
+            self.vram_snapshot.physical_bytes(),
+            self.vram_snapshot.bank_controls(),
         )?;
 
-        let mut io = vec![0_u8; IO_BYTES];
-        io[..display.main_registers().len()].copy_from_slice(display.main_registers());
-        io[0x304..0x306].copy_from_slice(display.power_control());
-        io[0x330..0x400].copy_from_slice(guest.geometry_hardware_registers_snapshot());
+        self.io_snapshot.fill(0);
+        self.io_snapshot[..display.main_registers().len()]
+            .copy_from_slice(display.main_registers());
+        self.io_snapshot[0x304..0x306].copy_from_slice(display.power_control());
+        self.io_snapshot[0x330..0x400]
+            .copy_from_slice(guest.geometry_hardware_registers_snapshot());
 
-        let mut texture_data = vec![0_u8; TEXTURE_DATA_BYTES];
-        let mut texture_palette = vec![0_u8; TEXTURE_PALETTE_BYTES];
-        if !vram_snapshot.read_view(DsVramView::TextureData, 0, &mut texture_data)
-            || !vram_snapshot.read_view(DsVramView::TexturePalette, 0, &mut texture_palette)
-        {
+        if !self.vram_snapshot.read_view(
+            DsVramView::TextureData,
+            0,
+            &mut self.texture_data_snapshot,
+        ) || !self.vram_snapshot.read_view(
+            DsVramView::TexturePalette,
+            0,
+            &mut self.texture_palette_snapshot,
+        ) {
             return Err(GxGeometryHostError::EidosHardware3d(
                 EidosHardware3dError::NativeFailure(-3),
             ));
         }
 
-        let mut binding = self.eidos.bind(&mut io, &texture_data, &texture_palette)?;
+        let mut binding = self.eidos.bind(
+            &mut self.io_snapshot,
+            &self.texture_data_snapshot,
+            &self.texture_palette_snapshot,
+        )?;
         if guest.take_geometry_matrix_stack_reset_request() {
             self.vertex_engine.acknowledge_gxstat_write();
             binding.acknowledge_stack_reset(guest.geometry_fifo_irq_mode())?;
@@ -554,4 +572,24 @@ mod tests {
         assert_eq!(host.vertex_engine().matrices().texture_stack_pointer(), 0);
         assert!(!host.vertex_engine().matrices().stack_error());
     }
+    #[test]
+    fn repeated_drains_reuse_snapshot_buffers() {
+        let mut guest = GuestMemorySession::new(32, 16);
+        let mut host = GxGeometryHostSession::new().unwrap();
+
+        let io_pointer = host.io_snapshot.as_ptr();
+        let texture_pointer = host.texture_data_snapshot.as_ptr();
+        let palette_pointer = host.texture_palette_snapshot.as_ptr();
+        let vram_pointer = host.vram_snapshot.physical_bytes().as_ptr();
+
+        host.drain_guest_fifo(&mut guest, 1).unwrap();
+        host.drain_guest_fifo(&mut guest, 1).unwrap();
+
+        assert_eq!(host.io_snapshot.as_ptr(), io_pointer);
+        assert_eq!(host.texture_data_snapshot.as_ptr(), texture_pointer);
+        assert_eq!(host.texture_palette_snapshot.as_ptr(), palette_pointer);
+        assert_eq!(host.vram_snapshot.physical_bytes().as_ptr(), vram_pointer);
+    }
+
+
 }

@@ -91,6 +91,19 @@ pub struct DsVramMemorySnapshot {
     generation: u64,
 }
 
+impl Default for DsVramMemorySnapshot {
+    fn default() -> Self {
+        Self {
+            bank_controls: [0; 9],
+            physical_bytes: vec![0; VRAM_PHYSICAL_BYTES],
+            view_pages: core::array::from_fn(|index| {
+                vec![None; VRAM_VIEW_SIZES[index] / VRAM_VIEW_PAGE_SIZE]
+            }),
+            generation: 0,
+        }
+    }
+}
+
 impl DsVramMemorySnapshot {
     /// Valores VRAMCNT na ordem A, B, C, D, E, F, G, H, I.
     #[must_use]
@@ -167,17 +180,28 @@ impl DsVramMemory {
         self.controls
     }
 
-    /// Snapshot dos nove bancos físicos e seus registradores de controle.
+    /// Atualiza um snapshot já alocado com os bytes/mapas atuais da VRAM.
     ///
-    /// A cópia é feita uma vez por pedido do frame pipeline, não por acesso
-    /// individual do jogo.
-    pub fn snapshot(&self) -> DsVramMemorySnapshot {
-        DsVramMemorySnapshot {
-            bank_controls: self.controls.bank_controls(),
-            physical_bytes: self.physical.as_slice().to_vec(),
-            view_pages: self.views.clone(),
-            generation: self.generation,
+    /// Mantém o armazenamento do snapshot e copia os dados para os buffers
+    /// existentes, evitando novas alocações em cada drenagem do renderer.
+    pub fn snapshot_into(&self, snapshot: &mut DsVramMemorySnapshot) {
+        snapshot.bank_controls = self.controls.bank_controls();
+        snapshot
+            .physical_bytes
+            .copy_from_slice(self.physical.as_slice());
+        for (target, source) in snapshot.view_pages.iter_mut().zip(&self.views) {
+            target.copy_from_slice(source);
         }
+        snapshot.generation = self.generation;
+    }
+
+    /// Cria um snapshot independente dos nove bancos físicos e mapas.
+    ///
+    /// Para reutilização em frames sucessivos, prefira `snapshot_into`.
+    pub fn snapshot(&self) -> DsVramMemorySnapshot {
+        let mut snapshot = DsVramMemorySnapshot::default();
+        self.snapshot_into(&mut snapshot);
+        snapshot
     }
 
     /// Geração do armazenamento físico/mapa.
@@ -905,4 +929,31 @@ mod tests {
         assert_eq!(memory.control_registers().wram_control(), 0xA5);
         assert_eq!(memory.generation(), 0);
     }
+    #[test]
+    fn snapshot_into_reuses_storage_and_refreshes_texture_mapping() {
+        let mut memory = DsVramMemory::new();
+        assert!(memory.write_control_bytes(0, &[0x83]));
+        assert!(memory.write_view(DsVramView::TextureData, 0, &[0xA5, 0x5A]));
+
+        let mut snapshot = DsVramMemorySnapshot::default();
+        let physical_pointer = snapshot.physical_bytes.as_ptr();
+        let texture_pages_pointer = snapshot.view_pages[DsVramView::TextureData as usize].as_ptr();
+
+        memory.snapshot_into(&mut snapshot);
+
+        assert_eq!(snapshot.physical_bytes.as_ptr(), physical_pointer);
+        assert_eq!(
+            snapshot.view_pages[DsVramView::TextureData as usize].as_ptr(),
+            texture_pages_pointer
+        );
+        assert_eq!(&snapshot.physical_bytes[..2], &[0xA5, 0x5A]);
+        assert_eq!(snapshot.bank_controls(), memory.controls.bank_controls());
+        assert_eq!(snapshot.generation(), memory.generation());
+
+        let mut texture = [0; 2];
+        assert!(snapshot.read_view(DsVramView::TextureData, 0, &mut texture));
+        assert_eq!(texture, [0xA5, 0x5A]);
+    }
+
+
 }

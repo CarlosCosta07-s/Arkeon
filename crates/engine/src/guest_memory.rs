@@ -1824,13 +1824,15 @@ impl GuestMemorySession {
         self.vram_memory.control_registers()
     }
 
-    /// Snapshot dos bytes físicos VRAM e dos registradores que os mapeiam.
-    ///
-    /// O snapshot é independente do renderer e pode ser capturado uma vez por
-    /// frame para alimentar os rasterizadores sem copiar dados por acesso guest.
+    /// Snapshot independente dos bytes físicos VRAM e dos registradores.
     #[must_use]
     pub fn vram_memory_snapshot(&self) -> DsVramMemorySnapshot {
         self.vram_memory.snapshot()
+    }
+
+    /// Atualiza um snapshot VRAM existente sem realocar seus buffers.
+    pub fn refresh_vram_memory_snapshot(&self, snapshot: &mut DsVramMemorySnapshot) {
+        self.vram_memory.snapshot_into(snapshot);
     }
 
     /// Snapshot dos registradores 2D, palette RAM e OAM desta sessão.

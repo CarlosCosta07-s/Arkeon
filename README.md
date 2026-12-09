@@ -46,7 +46,7 @@ O Arkeon já possui uma base considerável de formatos, serviços DS, renderiza�
 - **Formatos e dados:** validação do cabeçalho NDS e layout Platinum; NitroFS (FAT/FNT); NARC; descompressão LZ10/LZ11, Huffman e RLE; leitores NCGR/NCLR; parsers SDAT, SBNK, SWAR e SWAV. Veja os documentos em `docs/`.
 - **Serviços DS:** fundações de memória guest, VRAM A–I e WRAM compartilhadas, registradores e FIFO GX, arenas/heaps e serviços de RTC, IRQ, alarmes e parte da compatibilidade NitroSDK.
 - **Renderização 2D:** primitivas BG/OBJ, affine/extended-affine/bitmap, janelas, mosaico, composição e integração host parcial. Ainda há caminhos que não consomem automaticamente todo o estado do runtime.
-- **Geometry Engine 3D:** o `GxGeometryHostSession` encaminha comandos montados a partir da FIFO GX guest ao núcleo `hw3d.c` do Eidos, por meio de `arkeon-eidos-native`. O bridge vincula snapshots de I/O, TextureData e TexturePalette da sessão guest; `SWAP_BUFFERS` publica o framebuffer RGBA para o compositor; GXSTAT, RAM_COUNT, POS/VEC_TEST e resultados de matrizes são publicados de volta no backing guest. Um teste de integração verifica a amostragem de uma textura escrita em VRAM LCDC e o pixel resultante. Detalhes: [integração Eidos](third_party/eidos/ARKEON_INTEGRATION.md), [FIFO GX](docs/GX_COMMAND_FIFO.md) e [host de frame GX](docs/GX_FRAME_HOST.md).
+- **Geometry Engine 3D:** o `GxGeometryHostSession` encaminha comandos montados a partir da FIFO GX guest ao núcleo `hw3d.c` do Eidos, por meio de `arkeon-eidos-native`. O bridge vincula snapshots de I/O, TextureData e TexturePalette da sessão guest; `SWAP_BUFFERS` publica o framebuffer RGBA para o compositor; GXSTAT, RAM_COUNT, POS/VEC_TEST e resultados de matrizes são publicados de volta no backing guest. Um teste de integração verifica a amostragem de uma textura escrita em VRAM LCDC e o pixel resultante. Os buffers de I/O, textura, paleta e o snapshot VRAM agora são reutilizados entre drenagens para evitar alocações repetidas; os dados ainda são copiados/atualizados para preservar a coerência da memória guest. Detalhes: [integração Eidos](third_party/eidos/ARKEON_INTEGRATION.md), [FIFO GX](docs/GX_COMMAND_FIFO.md) e [host de frame GX](docs/GX_FRAME_HOST.md).
 - **Áudio:** leitores de formatos Nitro e player host SSEQ/SDAT com resolução de vozes PCM/PSG, timeline, envelopes e alocação de canais. A saída ainda não está ligada ao driver do jogo nem ao dispositivo de áudio.
 - **Save:** leitura e validação das regiões/cópias de save e persistência de blocos para saves existentes. A cobertura atual usa fixtures sintéticas; criação inicial de save e integração com o ciclo de vida real do jogo continuam pendentes.
 
@@ -62,14 +62,13 @@ A integração de Geometry Engine **não significa GX completo nem compatibilida
 
 ### CI mais recente
 
-Na execução [GitHub Actions #48299879095](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48299879095), para o commit `9cee609d61e906600a02054e9017fc9b8938203cc726c1f7498b7f3ae5ef6d26`:
+Na execução [GitHub Actions #48302440505](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48302440505), associada ao commit `f9cc00058a2a79d77579479b7ff6ae9296da00a5b4f5d7ea7bf7b376b6a214ae`, todos os quatro jobs passaram:
 
-- Linux e Windows: formatação e testes do workspace passaram; os testes de SaveTable e ABI C/Rust também passaram.
-- Linux e Windows: Clippy falhou com dois diagnósticos em `arkeon-platform-host`: argumentos em excesso em `GxGeometryHostSession::drain_inner` e chamada explícita a `drop` para `EidosHardware2dState`, que não implementa `Drop`.
+- Linux e Windows: formatação, compilação do host de diagnóstico, testes do workspace, SaveTable, ABI C/Rust, Clippy e verificação do ícone.
 - SDL3/OpenGL host: compilação passou.
-- Android arm64: job foi ignorado nessa execução; não é uma validação Android aprovada.
+- Android arm64: compilação cruzada do runtime e das crates de compatibilidade C/Rust passou.
 
-Portanto, o CI desse commit **não está verde**. O próximo fechamento técnico imediato é corrigir os dois avisos do Clippy e repetir a matriz. O estado detalhado e a sequência de trabalho ficam em [docs/ROADMAP.md](docs/ROADMAP.md).
+Essa execução valida build e testes automatizados, não o boot de Platinum nem gameplay. O estado detalhado e a sequência de trabalho ficam em [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Estrutura
 
