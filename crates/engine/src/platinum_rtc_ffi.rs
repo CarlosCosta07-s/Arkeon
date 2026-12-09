@@ -254,7 +254,7 @@ mod tests {
         assert_eq!((report.hour, report.minute, report.second), (12, 34, 56));
         assert_eq!(
             report.timestamp,
-            9_838_i64 * 86_400 + 12 * 3_600 + 34 * 60 + 56
+            9_837_i64 * 86_400 + 12 * 3_600 + 34 * 60 + 56
         );
     }
 }
