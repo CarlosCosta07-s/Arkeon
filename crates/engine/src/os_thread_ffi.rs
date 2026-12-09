@@ -213,7 +213,7 @@ mod tests {
             .unwrap()
             .system_threads()
             .unwrap();
-                let _execution = session.bind_os_thread_execution(launcher).unwrap();
+        let _execution = session.bind_os_thread_execution(launcher).unwrap();
         OS_InitTick();
         os_init_alarm();
 
