@@ -1,8 +1,8 @@
-//! ABI host do prefixo Nitro OS_InitThread / OS_IsThreadAvailable.
+//! ABI host para OS_InitThread, OS_IsThreadAvailable e OS_Sleep.
 //!
 //! Esta camada inicializa o scheduler host por GuestMemorySession e as
 //! identidades launcher/idle. A criação de OSThread de usuário, a estrutura
-//! C OSThread/OSThreadInfo e o idle event pump continuam etapas posteriores.
+//! C OSThread/OSThreadInfo, wakeup C e o idle event pump continuam etapas posteriores.
 
 use core::cell::{Cell, RefCell};
 use core::marker::PhantomData;
