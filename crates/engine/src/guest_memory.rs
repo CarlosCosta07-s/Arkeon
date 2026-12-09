@@ -34,7 +34,7 @@ use arkeon_ds_services::{
     RTC_PXI_FIFO_TAG, RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, SHARED_WRAM_GUEST_BASE,
     SHARED_WRAM_WINDOW_BYTES, TouchPanelArm7Device, VAlarmInitState, VRAM_CONTROL_REGISTER_BYTES,
     VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
-    run_host_os_init_lock_peer_pair,
+    run_host_os_init_lock_peer_pair, SharedMemoryBacking,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -750,6 +750,8 @@ pub enum GuestMemoryError {
     },
     /// Não foi possível reservar espaço para registrar a região ou seu backing.
     AllocationFailed,
+    /// O lock do backing de memória compartilhado foi envenenado por panic.
+    SharedBackingPoisoned,
     /// A região solicitada excede o limite por-região da sessão.
     RegionTooLarge {
         /// Quantidade de bytes solicitada.
@@ -835,6 +837,9 @@ impl Display for GuestMemoryError {
             Self::AllocationFailed => {
                 formatter.write_str("não foi possível reservar memória guest")
             }
+            Self::SharedBackingPoisoned => {
+                formatter.write_str("backing de memória guest compartilhado está bloqueado por panic")
+            }
             Self::RegionTooLarge { requested, maximum } => write!(
                 formatter,
                 "região guest solicita {requested} bytes; limite por região {maximum}"
@@ -888,32 +893,54 @@ enum GuestMemoryBacking<'a> {
 }
 
 impl GuestMemoryBacking<'_> {
-    fn as_slice(&self) -> &[u8] {
+    fn with_bytes<R>(
+        &self,
+        operation: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, GuestMemoryError> {
         match self {
-            Self::Borrowed(bytes) => bytes,
-            Self::Owned(bytes) => bytes.as_slice(),
+            Self::Borrowed(bytes) => Ok(operation(bytes)),
+            Self::Owned(bytes) => bytes
+                .with_bytes(operation)
+                .map_err(|_| GuestMemoryError::SharedBackingPoisoned),
         }
     }
 
-    fn as_mut_slice(&mut self) -> &mut [u8] {
+    fn with_bytes_mut<R>(
+        &mut self,
+        operation: impl FnOnce(&mut [u8]) -> R,
+    ) -> Result<R, GuestMemoryError> {
         match self {
-            Self::Borrowed(bytes) => bytes,
-            Self::Owned(bytes) => bytes.as_mut_slice(),
+            Self::Borrowed(bytes) => Ok(operation(bytes)),
+            Self::Owned(bytes) => bytes
+                .with_bytes_mut(operation)
+                .map_err(|_| GuestMemoryError::SharedBackingPoisoned),
         }
     }
 
     fn len(&self) -> usize {
-        self.as_slice().len()
+        match self {
+            Self::Borrowed(bytes) => bytes.len(),
+            Self::Owned(bytes) => bytes.len(),
+        }
     }
 
     fn is_empty(&self) -> bool {
-        self.as_slice().is_empty()
+        self.len() == 0
     }
 
-    fn as_mut_ptr(&mut self) -> *mut u8 {
+    fn as_mut_ptr(&mut self) -> Result<*mut u8, GuestMemoryError> {
         match self {
-            Self::Borrowed(bytes) => bytes.as_mut_ptr(),
-            Self::Owned(bytes) => bytes.as_mut_ptr(),
+            Self::Borrowed(bytes) => Ok(bytes.as_mut_ptr()),
+            Self::Owned(bytes) => bytes
+                .as_mut_ptr()
+                .map_err(|_| GuestMemoryError::SharedBackingPoisoned),
+        }
+    }
+
+    fn shared_backing(&self) -> Option<SharedMemoryBacking> {
+        match self {
+            Self::Borrowed(_) => None,
+            Self::Owned(bytes) => Some(bytes.shared_backing()),
         }
     }
 }
@@ -1019,7 +1046,7 @@ impl<'a> GuestMemoryMap<'a> {
             return None;
         }
         match self.regions.remove(index).bytes {
-            GuestMemoryBacking::Owned(bytes) => Some(bytes.to_vec()),
+            GuestMemoryBacking::Owned(bytes) => bytes.to_vec(),
             GuestMemoryBacking::Borrowed(_) => None,
         }
     }
@@ -1129,6 +1156,17 @@ impl<'a> GuestMemoryMap<'a> {
             .map(|region| region.range)
     }
 
+    /// Returns a cloneable handle to the exact storage behind an owned region.
+    /// Borrowed regions intentionally cannot be shared beyond their lifetime.
+    #[must_use]
+    pub fn shared_backing(&self, id: GuestMemoryRegionId) -> Option<SharedMemoryBacking> {
+        self.regions
+            .iter()
+            .find(|region| region.id == id)?
+            .bytes
+            .shared_backing()
+    }
+
     /// Resolve um intervalo guest para o endereço do backing no processo host.
     ///
     /// O tamanho inteiro do acesso é validado contra uma única região. O
@@ -1169,7 +1207,7 @@ impl<'a> GuestMemoryMap<'a> {
                 start: guest_address,
                 length: range.len(),
             })?;
-        let pointer = region.bytes.as_mut_ptr().wrapping_add(offset);
+        let pointer = region.bytes.as_mut_ptr()?.wrapping_add(offset);
 
         if !(guest_address.get() as usize).is_multiple_of(required_alignment)
             || !(pointer as usize).is_multiple_of(required_alignment)
@@ -1204,7 +1242,9 @@ impl<'a> GuestMemoryMap<'a> {
                 length: range.len(),
             },
         )?;
-        destination.copy_from_slice(&region.bytes.as_slice()[offset..end]);
+        region.bytes.with_bytes(|bytes| {
+            destination.copy_from_slice(&bytes[offset..end]);
+        })?;
         Ok(())
     }
 
@@ -1262,7 +1302,9 @@ impl<'a> GuestMemoryMap<'a> {
                     start: guest_address,
                     length: range.len(),
                 })?;
-        region.bytes.as_mut_slice()[offset..end].copy_from_slice(source);
+        region.bytes.with_bytes_mut(|bytes| {
+            bytes[offset..end].copy_from_slice(source);
+        })?;
         Ok(())
     }
 
