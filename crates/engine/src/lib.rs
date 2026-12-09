@@ -271,6 +271,7 @@ pub struct GameRuntime {
     input_router_errors: AtomicU64,
     pxi_irq_service_errors: AtomicU64,
     pxi_touch_panel_notification_drops: AtomicU64,
+    c_irq_check_flag_errors: AtomicU64,
     platinum_audio_service: PlatinumAudioService,
     host_rtc_clock: Option<HostRtcClock>,
     rng: Mutex<PlatinumRng>,
@@ -301,6 +302,7 @@ impl GameRuntime {
             input_router_errors: AtomicU64::new(0),
             pxi_irq_service_errors: AtomicU64::new(0),
             pxi_touch_panel_notification_drops: AtomicU64::new(0),
+            c_irq_check_flag_errors: AtomicU64::new(0),
             platinum_audio_service: PlatinumAudioService::new(),
             host_rtc_clock: None,
             rng: Mutex::new(PlatinumRng::default()),
@@ -840,6 +842,12 @@ impl GameRuntime {
         self.pxi_irq_service_errors.load(Ordering::Acquire)
     }
 
+    /// Número de falhas ao publicar flags C ou acordar a fila Nitro após uma IRQ.
+    #[must_use]
+    pub fn c_irq_check_flag_error_count(&self) -> u64 {
+        self.c_irq_check_flag_errors.load(Ordering::Acquire)
+    }
+
     /// Número acumulado de notificações automáticas do Touch Panel não enfileiradas.
     #[must_use]
     pub fn pxi_touch_panel_notification_drop_count(&self) -> u64 {
@@ -878,6 +886,14 @@ impl GameRuntime {
         if delivered.intersects(IrqMask::new(os_irq_ffi::OS_IE_TIMER3)) {
             timer3_ffi::mark_host_timer3_irq_delivered();
         }
+
+        // OS_WaitIrq/OS_WaitVBlankIntr consultam a fila C, não apenas a fila
+        // Rust do GameRuntime. O handoff é deferred no idle para que os handlers
+        // terminem antes de a launcher recuperar o run-token.
+        if os_irq_ffi::signal_host_irq_check_flag(delivered).is_err() {
+            self.c_irq_check_flag_errors.fetch_add(1, Ordering::Relaxed);
+        }
+
         self.irq_wait_queue
             .signal(delivered)
             .expect("o dispatcher só entrega máscaras IRQ não vazias");

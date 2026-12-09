@@ -41,6 +41,9 @@ use std::ptr::NonNull;
 use std::sync::{Arc, Mutex};
 
 use crate::guest_memory_storage::GuestMemoryStorage;
+use arkeon_ds_services::os_thread::{
+    OsThreadBindingGuard, OsThreadId, OsThreadQueueId,
+};
 
 const GUEST_ADDRESS_SPACE_END: u64 = 1_u64 << 32;
 
@@ -1313,6 +1316,7 @@ pub struct GuestMemorySession {
     vram_exclusive_locks: DsVramExclusiveLocks,
     v_alarm_state: VAlarmInitState,
     os_thread_runtime: Option<OsThreadHostRuntime>,
+    os_irq_wait_queue: Option<OsThreadQueueId>,
     display_memory: DsDisplayMemory,
     geometry_fifo: DsGeometryFifo,
     os_init_lock_pair_attempted: bool,
@@ -1354,6 +1358,7 @@ impl GuestMemorySession {
             vram_exclusive_locks: DsVramExclusiveLocks::new(),
             v_alarm_state: VAlarmInitState::new(),
             os_thread_runtime: None,
+            os_irq_wait_queue: None,
             display_memory: DsDisplayMemory::new(),
             geometry_fifo: DsGeometryFifo::new(),
             os_init_lock_pair_attempted: false,
@@ -1666,8 +1671,39 @@ impl GuestMemorySession {
             return Ok(false);
         }
 
-        self.os_thread_runtime = Some(OsThreadHostRuntime::new()?);
+        let runtime = OsThreadHostRuntime::new()?;
+        let (launcher, _) = runtime
+            .system_threads()
+            .ok_or(OsThreadSchedulerError::NotInitialized)?;
+        let irq_wait_queue = runtime.create_wait_queue(launcher)?;
+
+        self.os_irq_wait_queue = Some(irq_wait_queue);
+        self.os_thread_runtime = Some(runtime);
         Ok(true)
+    }
+
+    /// Retorna a fila de espera IRQ host compartilhada pelas threads desta sessão.
+    #[must_use]
+    pub fn os_irq_wait_queue(&self) -> Option<OsThreadQueueId> {
+        self.os_irq_wait_queue
+    }
+
+    /// Vincula a thread host atual à identidade Nitro e à fila IRQ persistente da sessão.
+    ///
+    /// O guarda precisa permanecer vivo durante toda a execução da thread C/Rust
+    /// correspondente. Assim, OS_WaitIrq dorme no mesmo scheduler que o idle pump.
+    pub fn bind_os_thread_execution(
+        &self,
+        thread_id: OsThreadId,
+    ) -> Result<OsThreadBindingGuard, OsThreadSchedulerError> {
+        let runtime = self
+            .os_thread_runtime
+            .as_ref()
+            .ok_or(OsThreadSchedulerError::NotInitialized)?;
+        let wait_queue = self
+            .os_irq_wait_queue
+            .ok_or(OsThreadSchedulerError::NotInitialized)?;
+        runtime.bind_current_thread(thread_id, wait_queue)
     }
 
     /// Retorna uma cópia compartilhada do runtime de threads, se inicializado.

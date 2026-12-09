@@ -173,4 +173,36 @@ mod tests {
         assert_eq!(os_is_thread_available(), 0);
         assert_eq!(os_thread_api_failure_count(), before + 2);
     }
+
+    #[test]
+    fn os_init_thread_persists_one_irq_queue_for_the_session() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(64, 32);
+        {
+            let _binding = bind_os_thread_api(&mut session);
+            os_init_thread();
+        }
+
+        let runtime = session.os_thread_host_runtime().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = session.os_irq_wait_queue().expect("fila IRQ persistente");
+
+        {
+            let _execution = session
+                .bind_os_thread_execution(launcher)
+                .expect("vincular launcher à fila IRQ");
+            assert_eq!(runtime.current_thread(), Some(launcher));
+            assert_eq!(runtime.wait_queue_waiter_count(queue), Ok(0));
+        }
+
+        assert_eq!(session.os_irq_wait_queue(), Some(queue));
+        let before = os_thread_api_failure_count();
+        {
+            let _binding = bind_os_thread_api(&mut session);
+            os_init_thread();
+        }
+        assert_eq!(session.os_irq_wait_queue(), Some(queue));
+        assert_eq!(runtime.thread_count(), 2);
+        assert_eq!(os_thread_api_failure_count(), before);
+    }
 }

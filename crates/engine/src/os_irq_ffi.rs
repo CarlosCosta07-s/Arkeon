@@ -2,9 +2,9 @@
 //!
 //! Esta ponte implementa flags de verificação, espera, registro/consulta de
 //! ponteiros de handler e despacho lógico de eventos no processo hospedeiro.
-//! Ela não implementa o dispatcher físico, não habilita IRQs de hardware, não
-//! acessa registradores do DS e não reproduz o scheduler Nitro.
-//! A espera usa uma Condvar hospedeira e bloqueia a thread chamadora.
+//! Ela não implementa o dispatcher físico nem habilita IRQs de hardware.
+//! Threads vinculadas à sessão dormem e retomam pelo scheduler Nitro host; chamadas
+//! fora de uma thread vinculada usam a Condvar de compatibilidade.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -190,10 +190,11 @@ fn host_irq_queue() -> &'static IrqWaitQueue {
     HOST_IRQ_QUEUE.get_or_init(IrqWaitQueue::new)
 }
 
-/// Publica flags na fila global utilizada pelas exportações C.
+/// Publica flags na fila de compatibilidade C e acorda a fila Nitro vinculada.
 ///
-/// O adaptador de plataforma deve chamar esta função quando entregar um evento
-/// ao runtime que também precise acordar código C upstream.
+/// O dispatcher chama esta função depois de executar os handlers C. Quando a
+/// entrega parte do idle pump, o wakeup é deferred: a thread idle termina o
+/// dispatcher e cede o run-token ao waiter ao retornar.
 pub fn signal_host_irq_check_flag(mask: IrqMask) -> Result<(), IrqWaitError> {
     host_irq_queue().signal(mask)?;
     OsThreadHostRuntime::wake_bound_current_wait_queue()
@@ -1081,5 +1082,71 @@ mod tests {
 
         assert!(pending_host_irq_check_flags().intersects(mask));
         runtime.clear_irq_check_flags(mask).unwrap();
+    }
+
+    #[test]
+    fn idle_dispatch_publishes_c_wait_flag_and_returns_run_token_to_launcher() {
+        use super::{
+            OS_EnableIrq, OS_IE_V_BLANK, OS_RestoreIrq, OS_SetIrqMask,
+            clear_host_irq_check_flags, clear_host_irq_requests,
+        };
+        use crate::guest_memory::GuestMemorySession;
+        use std::sync::Arc;
+
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mask = IrqMask::new(OS_IE_V_BLANK);
+        clear_host_irq_check_flags(mask).unwrap();
+        clear_host_irq_requests(mask);
+
+        let previous_ie = OS_SetIrqMask(mask.bits());
+        let previous_ime = OS_EnableIrq();
+        let mut session = GuestMemorySession::new(64, 32);
+        {
+            let _binding = crate::os_thread_ffi::bind_os_thread_api(&mut session);
+            crate::os_thread_ffi::os_init_thread();
+        }
+
+        let thread_runtime = session.os_thread_host_runtime().unwrap();
+        let (launcher, _) = thread_runtime.system_threads().unwrap();
+        let wait_queue = session.os_irq_wait_queue().unwrap();
+        let game = Arc::new(crate::GameRuntime::new());
+
+        let hook_game = Arc::clone(&game);
+        let return_game = Arc::clone(&game);
+        let pump = thread_runtime
+            .spawn_idle_halt_hook_with_return(
+                wait_queue,
+                move || {
+                    hook_game
+                        .prepare_vblank_after_render(mask, |_| {}, |_| {})
+                        .expect("o idle deve preparar o primeiro VBlank");
+                },
+                move || {
+                    return_game.dispatch_pending_platform_irqs();
+                },
+            )
+            .expect("iniciar o idle pump");
+
+        let launcher_binding = session
+            .bind_os_thread_execution(launcher)
+            .expect("vincular launcher à fila IRQ da sessão");
+        let waited = wait_host_irq(mask, true);
+        let completed_frames = game.completed_frame_count();
+        let token_owner = thread_runtime.current_thread();
+        let published_flags = pending_host_irq_check_flags();
+        let c_signal_errors = game.c_irq_check_flag_error_count();
+
+        drop(pump);
+        drop(launcher_binding);
+        clear_host_irq_check_flags(mask).unwrap();
+        clear_host_irq_requests(mask);
+        OS_SetIrqMask(previous_ie);
+        OS_RestoreIrq(previous_ime);
+
+        assert_eq!(waited, Ok(mask));
+        assert_eq!(completed_frames, 1);
+        assert_eq!(token_owner, Some(launcher));
+        assert!(published_flags.intersects(mask));
+        assert_eq!(c_signal_errors, 0);
     }
 }

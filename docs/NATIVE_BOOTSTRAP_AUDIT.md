@@ -1125,3 +1125,21 @@ A referência Eidos foi reconsultada no HEAD `279f67100a5cc5f2bccd255cd6f02e6a8a
 Este é somente o prefixo host de inicialização e disponibilidade. Ainda não existe `OSThreadInfo` C com layout/armazenamento medidos, publicação de `OSSystemWork.threadinfo_mainp`, estruturas C `OSThread`/`OSThreadQueue`, nem APIs C `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread` ou `OS_Sleep`. O scheduler Rust tem fila, prioridade e run-token, mas o worker GDS não deve ser ativado até implementar o vínculo entre `OSThread*` e `OsThreadId`, a thread host executável e `OS_Sleep` temporizado que libera o run-token e acorda a thread pelo serviço de tick/alarme.
 
 O idle host pump também não está ligado a um produtor real de VBlank/IRQ. O `OS_InitThread` deste estágio não significa `OS_Init` completo, não executa `NitroMain` e não comprova uma primeira tela ou gameplay. A validação do commit de código `7f746ecc70ac` passou nos quatro jobs: Linux (formatação, testes, SaveTable, ABI C/Rust, Clippy e ícone), Windows (os mesmos checks), compilação SDL3/OpenGL e compilação cruzada do runtime/ABI Android ARM64. Execução: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48145208671. Isso valida o prefixo e os testes automatizados, não o boot de Platinum.
+
+## 18.27 Fila IRQ C conectada ao idle pump (08/12/2026)
+
+### Referência e contrato
+
+A referência comportamental Eidos foi reconsultada na revisão `279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce`, especialmente `docs/boot.md`, `sdk/os_interrupt.c` e `sdk/os_thread.c`. O contrato preservado é: o idle executa o halt hook, o dispatcher toma as solicitações IF depois que o hook retorna, publica as flags esperadas por `OS_WaitIrq` e só então cede o run-token à thread acordada. Nenhum código de `aletheia` ou gameplay de Black/White foi incorporado.
+
+### Implementação
+
+- `GuestMemorySession` agora cria e mantém uma fila de espera host equivalente ao papel de `OSi_IrqThreadQueue` junto ao `OsThreadHostRuntime`, no estágio `OS_InitThread`. A estrutura C `OSThreadQueue` continua pendente; esta fila não se apresenta como sua ABI.
+- `bind_os_thread_execution` associa a thread host à sua identidade Nitro e à fila persistente. O guarda deve permanecer vivo enquanto a thread executar código que chama `OS_WaitIrq` ou `OS_WaitVBlankIntr`.
+- `GameRuntime::dispatch_pending_platform_irqs` agora publica a máscara efetivamente entregue na fila C usada por `OS_WaitIrq`, além de sinalizar os consumidores Rust. Quando a entrega ocorre dentro do retorno do halt hook, o acordar é deferred na thread idle; a troca de token ocorre quando o pump cede após o dispatcher.
+- Falhas na publicação da flag C ou no handoff são contadas pelo diagnóstico `c_irq_check_flag_error_count`.
+- Um teste de integração sintético executa a sequência launcher sleep → idle VBlank → dispatcher → publicação da flag C → retomada da launcher. Ele verifica um frame concluído, a flag observada e o retorno do run-token.
+
+### Limites que permanecem
+
+A fila resolve o caminho de espera/retomada IRQ, mas não implementa layouts C `OSThread`, `OSThreadInfo` ou `OSThreadQueue`, `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread` ou `OS_Sleep`. O worker GDS de Platinum ainda não pode ser iniciado. O runtime persistente ainda não executa o `NitroMain` original; não há boot visual ou gameplay demonstrados por esta etapa.
