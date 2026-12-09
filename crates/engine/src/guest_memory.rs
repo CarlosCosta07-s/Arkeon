@@ -3051,6 +3051,35 @@ mod tests {
     };
 
     #[test]
+    fn shared_backing_handle_aliases_the_guest_main_ram_region() {
+        let main_ram_bytes = (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let mut session = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
+        let region = session
+            .allocate_arm9_main_ram()
+            .expect("alocar Main RAM para o alias compartilhado");
+        let shared = session
+            .shared_backing(GuestMemoryDomain::Arm9, region)
+            .expect("obter handle do backing da região guest");
+        let arena_view = shared
+            .subrange(0x200, 0x100)
+            .expect("criar subfaixa da mesma Main RAM");
+
+        arena_view
+            .with_bytes_mut(|bytes| bytes[0x25] = 0xD7)
+            .expect("escrever pela vista da arena");
+
+        let mut guest_probe = [0_u8; 1];
+        session
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(PLATINUM_ARM9_MAIN_RAM_BASE + 0x225),
+                &mut guest_probe,
+            )
+            .expect("ler o mesmo byte pelo mapa guest");
+        assert_eq!(guest_probe, [0xD7]);
+    }
+
+    #[test]
     fn session_allocates_zeroed_arm9_main_ram_across_the_full_four_megabyte_window() {
         let main_ram_bytes = (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
         let mut session = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
