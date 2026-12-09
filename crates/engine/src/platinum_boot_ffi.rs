@@ -61,7 +61,7 @@ impl Drop for PlatinumBootApiBindingGuard<'_> {
     }
 }
 
-fn with_active_session_mut<R>(
+pub(crate) fn with_active_session_mut<R>(
     operation: impl FnOnce(&mut GuestMemorySession) -> R,
 ) -> Option<R> {
     let mut pointer =
@@ -393,8 +393,8 @@ pub extern "C" fn os_init() {
         record_failure();
     }
 
-    // OS_InitReset já está coberto pelo estado host abaixo. CTRDG/CARD/PM
-    // dependem de o runner ligar o Slot-2 ausente, o cartucho e o peer PXI ARM7.
+    os_init_reset();
+    // CTRDG/CARD/PM dependem de o runner ligar o Slot-2 ausente, o cartucho e o peer PXI ARM7.
     OS_INIT_MISSING_STAGES.store(0b1110, Ordering::Release);
 }
 
