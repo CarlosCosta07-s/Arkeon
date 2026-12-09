@@ -22,6 +22,72 @@
 
 #include "arkeon_mi.h"
 
+
+/*
+ * Arkeon host adaptation: original Platinum MI routines sometimes receive a
+ * 32-bit DS guest address cast as a pointer. Those values must be translated
+ * through the currently bound GuestMemorySession before this generic engine
+ * touches memory. Native host pointers remain unchanged.
+ */
+#if defined(_MSC_VER)
+#define ARKEON_THREAD_LOCAL __declspec(thread)
+#else
+#define ARKEON_THREAD_LOCAL _Thread_local
+#endif
+
+static ARKEON_THREAD_LOCAL ArkeonDsAddressTranslator g_ds_address_translator;
+static ARKEON_THREAD_LOCAL uint64_t g_mi_address_translation_failures;
+
+ArkeonDsAddressTranslator Arkeon_ExchangeDsAddressTranslator(
+    ArkeonDsAddressTranslator translator
+)
+{
+    ArkeonDsAddressTranslator previous = g_ds_address_translator;
+    g_ds_address_translator = translator;
+    return previous;
+}
+
+uint64_t Arkeon_MiAddressTranslationFailureCount(void)
+{
+    return g_mi_address_translation_failures;
+}
+
+static int is_guest_address_range(u32 address, u32 size)
+{
+    uint64_t end = (uint64_t)address + (uint64_t)size;
+
+    /* ARM9/ARM7 RAM, shared WRAM, MMIO, palette/OAM and VRAM windows. */
+    return address >= 0x02000000u
+        && address < 0x08000000u
+        && end <= 0x08000000ull;
+}
+
+static void *resolve_mi_pointer(
+    const void *pointer,
+    u32 size,
+    u32 required_alignment
+)
+{
+    uintptr_t raw = (uintptr_t)pointer;
+    void *resolved;
+
+    if (pointer == NULL || size == 0u || raw > UINT32_MAX
+        || !is_guest_address_range((u32)raw, size)) {
+        return (void *)pointer;
+    }
+
+    if (g_ds_address_translator == NULL) {
+        g_mi_address_translation_failures++;
+        return NULL;
+    }
+
+    resolved = g_ds_address_translator((u32)raw, size, required_alignment);
+    if (resolved == NULL) {
+        g_mi_address_translation_failures++;
+    }
+    return resolved;
+}
+
 static void copy_unit(const u8 *source, u8 *destination, u32 width)
 {
     u8 temporary[4];
@@ -43,6 +109,11 @@ void MI_CpuCopy8(const void *srcp, void *dstp, u32 size)
     u32 chunk;
 
     if (remaining == 0) {
+        return;
+    }
+    source = (const u8 *)resolve_mi_pointer(source, size, 1u);
+    destination = (u8 *)resolve_mi_pointer(destination, size, 1u);
+    if (source == NULL || destination == NULL) {
         return;
     }
     if (((uintptr_t)destination & 1u) != 0) {
@@ -126,7 +197,11 @@ void MI_CpuCopy16(const void *src, void *dst, u32 size)
 {
     size_t bytes = (size_t)size & ~(size_t)1;
     if (bytes != 0) {
-        memcpy(dst, src, bytes);
+        src = resolve_mi_pointer(src, (u32)bytes, 2u);
+        dst = resolve_mi_pointer(dst, (u32)bytes, 2u);
+        if (src != NULL && dst != NULL) {
+            memcpy(dst, src, bytes);
+        }
     }
 }
 
@@ -134,14 +209,21 @@ void MI_CpuCopy32(const void *src, void *dst, u32 size)
 {
     size_t bytes = (size_t)size & ~(size_t)3;
     if (bytes != 0) {
-        memcpy(dst, src, bytes);
+        src = resolve_mi_pointer(src, (u32)bytes, 4u);
+        dst = resolve_mi_pointer(dst, (u32)bytes, 4u);
+        if (src != NULL && dst != NULL) {
+            memcpy(dst, src, bytes);
+        }
     }
 }
 
 void MI_CpuFill8(void *dstp, u8 data, u32 size)
 {
     if (size != 0) {
-        memset(dstp, (int)data, (size_t)size);
+        dstp = resolve_mi_pointer(dstp, size, 1u);
+        if (dstp != NULL) {
+            memset(dstp, (int)data, (size_t)size);
+        }
     }
 }
 
@@ -153,7 +235,10 @@ void func_02082BCC(void *dstp, u8 data, u32 size)
 void MI_CpuClear8(void *dst, u32 size)
 {
     if (size != 0) {
-        memset(dst, 0, (size_t)size);
+        dst = resolve_mi_pointer(dst, size, 1u);
+        if (dst != NULL) {
+            memset(dst, 0, (size_t)size);
+        }
     }
 }
 
@@ -184,9 +269,17 @@ static void write_u32_le(u8 *destination, u32 value)
 
 void MI_CpuFill32(void *dst, u32 value, u32 size)
 {
-    u8 *bytes = (u8 *)dst;
+    u8 *bytes;
     u32 offset;
 
+    if (size == 0u) {
+        return;
+    }
+    dst = resolve_mi_pointer(dst, size & ~(u32)3u, 4u);
+    if (dst == NULL) {
+        return;
+    }
+    bytes = (u8 *)dst;
     for (offset = 0; size - offset >= 4u; offset += 4u) {
         write_u32_le(bytes + offset, value);
     }
@@ -217,9 +310,14 @@ void MIi_CpuClear16(u16 data, void *destp, u32 size)
     u8 *destination = (u8 *)destp;
     uint64_t offset;
 
-    if ((size & 0x80000000u) != 0u) {
+    if ((size & 0x80000000u) != 0u || size == 0u) {
         return;
     }
+    destp = resolve_mi_pointer(destp, size & ~(u32)1u, 2u);
+    if (destp == NULL) {
+        return;
+    }
+    destination = (u8 *)destp;
     for (offset = 0; offset < (uint64_t)size; offset += 2u) {
         write_u16_le(destination + (size_t)offset, data);
     }
@@ -231,9 +329,16 @@ void MIi_CpuCopy16(const void *srcp, void *destp, u32 size)
     u8 *destination = (u8 *)destp;
     uint64_t offset;
 
-    if ((size & 0x80000000u) != 0u) {
+    if ((size & 0x80000000u) != 0u || size == 0u) {
         return;
     }
+    srcp = resolve_mi_pointer(srcp, size & ~(u32)1u, 2u);
+    destp = resolve_mi_pointer(destp, size & ~(u32)1u, 2u);
+    if (srcp == NULL || destp == NULL) {
+        return;
+    }
+    source = (const u8 *)srcp;
+    destination = (u8 *)destp;
     for (offset = 0; offset < (uint64_t)size; offset += 2u) {
         u16 value = read_u16_le(source + (size_t)offset);
         write_u16_le(destination + (size_t)offset, value);
@@ -245,9 +350,14 @@ void MIi_CpuClear32(u32 data, void *destp, u32 size)
     u8 *destination = (u8 *)destp;
     uint64_t offset;
 
-    if ((size & 0x80000000u) != 0u) {
+    if ((size & 0x80000000u) != 0u || size == 0u) {
         return;
     }
+    destp = resolve_mi_pointer(destp, size & ~(u32)3u, 4u);
+    if (destp == NULL) {
+        return;
+    }
+    destination = (u8 *)destp;
     for (offset = 0; offset < (uint64_t)size; offset += 4u) {
         write_u32_le(destination + (size_t)offset, data);
     }
@@ -259,9 +369,16 @@ void MIi_CpuCopy32(const void *srcp, void *destp, u32 size)
     u8 *destination = (u8 *)destp;
     uint64_t offset;
 
-    if ((size & 0x80000000u) != 0u) {
+    if ((size & 0x80000000u) != 0u || size == 0u) {
         return;
     }
+    srcp = resolve_mi_pointer(srcp, size & ~(u32)3u, 4u);
+    destp = resolve_mi_pointer(destp, size & ~(u32)3u, 4u);
+    if (srcp == NULL || destp == NULL) {
+        return;
+    }
+    source = (const u8 *)srcp;
+    destination = (u8 *)destp;
     for (offset = 0; offset < (uint64_t)size; offset += 4u) {
         u32 value = read_u32_le(source + (size_t)offset);
         write_u32_le(destination + (size_t)offset, value);
@@ -289,9 +406,14 @@ void MIi_CpuClearFast(u32 data, void *destp, u32 size)
     u8 *destination = (u8 *)destp;
     uint64_t offset = 0;
 
-    if ((size & 0x80000000u) != 0u) {
+    if ((size & 0x80000000u) != 0u || size == 0u) {
         return;
     }
+    destp = resolve_mi_pointer(destp, size & ~(u32)3u, 4u);
+    if (destp == NULL) {
+        return;
+    }
+    destination = (u8 *)destp;
     while (offset + 32u <= (uint64_t)size) {
         u32 index;
         for (index = 0; index < 8u; index++) {
@@ -311,9 +433,16 @@ void MIi_CpuCopyFast(const void *srcp, void *destp, u32 size)
     u8 *destination = (u8 *)destp;
     uint64_t offset = 0;
 
-    if ((size & 0x80000000u) != 0u) {
+    if ((size & 0x80000000u) != 0u || size == 0u) {
         return;
     }
+    srcp = resolve_mi_pointer(srcp, size & ~(u32)3u, 4u);
+    destp = resolve_mi_pointer(destp, size & ~(u32)3u, 4u);
+    if (srcp == NULL || destp == NULL) {
+        return;
+    }
+    source = (const u8 *)srcp;
+    destination = (u8 *)destp;
     while (offset + 32u <= (uint64_t)size) {
         u32 words[8];
         u32 index;
