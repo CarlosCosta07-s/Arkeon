@@ -8,13 +8,18 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use arkeon_ds_services::{DsInputError, DsTouchPoint};
+use arkeon_ds_services::{
+    DISPLAY_POWER_CONTROL_ADDRESS, DsInputError, DsTouchPoint, DsVramView,
+    VRAM_LCDC_ADDRESS_BASE,
+};
 use arkeon_engine::battle_remaster::{
     BattleCommand, BattleRemasterLayout, BattleTouchPoint, BattleUiAction, BattleUiPage,
     BattleWidgetKind,
 };
 use arkeon_engine::display_layout::Viewport;
-use arkeon_engine::guest_memory::GuestMemorySession;
+use arkeon_engine::guest_memory::{
+    GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
+};
 use arkeon_engine::settings::{
     ApplicationSettings, DualScreenOrientation, PresentationMode as SettingsPresentationMode,
     SettingsValidationError,
@@ -23,12 +28,18 @@ use arkeon_engine::unified_view::{
     PlatinumScene, PresentationMode as UnifiedPresentationMode, SceneLayerSource, ScenePlan,
     resolve_scene,
 };
+use arkeon_eidos_native::hardware_2d::{
+    EidosHardware2dError, EidosHardware2dState, render as render_eidos_hardware_2d,
+};
 use arkeon_renderer::eidos_native::{EidosMatrix4, EidosNsbmdNsbtxScene, EidosNsbmdSceneError};
 use arkeon_renderer::g3d::G3dFrameBuffer;
 use arkeon_renderer::hardware_2d::{
     Hardware2dError, Hardware2dFrame, Hardware2dMemory, Hardware2dPairFrame, Hardware2dRenderer,
+    Hardware2dWarning,
 };
-use arkeon_renderer::present::{PresentationLayout, PresentedFrame, ScreenArrangement};
+use arkeon_renderer::present::{
+    PresentationLayout, PresentedFrame, ScreenArrangement, compose_presented_frame,
+};
 use arkeon_renderer::unified_present::{
     LayerBlit, LayerComposeError, LayerRect, LayerSourceFrame, compose_layered_frame,
 };
@@ -53,6 +64,10 @@ pub enum Hardware2dHostError {
     EidosModel(EidosNsbmdSceneError),
     /// O relógio ou a pose do player NSBMD/NSBCA falhou.
     EidosPlayer(EidosNsbmdPlayerError),
+    /// O compositor 2D nativo do Eidos falhou.
+    EidosHardware2d(EidosHardware2dError),
+    /// O acesso aos backings da sessão guest falhou.
+    GuestMemory(GuestMemoryError),
 }
 
 impl Display for Hardware2dHostError {
@@ -67,6 +82,8 @@ impl Display for Hardware2dHostError {
             Self::InvalidSettings(error) => write!(formatter, "preferências inválidas: {error}"),
             Self::EidosModel(error) => write!(formatter, "modelo Eidos para BG0 3D: {error}"),
             Self::EidosPlayer(error) => write!(formatter, "player NSBMD/NSBCA: {error}"),
+            Self::EidosHardware2d(error) => write!(formatter, "compositor 2D Eidos: {error}"),
+            Self::GuestMemory(error) => write!(formatter, "memória guest: {error}"),
         }
     }
 }
@@ -81,6 +98,8 @@ impl Error for Hardware2dHostError {
             Self::InvalidSettings(error) => Some(error),
             Self::EidosModel(error) => Some(error),
             Self::EidosPlayer(error) => Some(error),
+            Self::EidosHardware2d(error) => Some(error),
+            Self::GuestMemory(error) => Some(error),
         }
     }
 }
@@ -106,6 +125,18 @@ impl From<LayerComposeError> for Hardware2dHostError {
 impl From<SettingsValidationError> for Hardware2dHostError {
     fn from(error: SettingsValidationError) -> Self {
         Self::InvalidSettings(error)
+    }
+}
+
+impl From<EidosHardware2dError> for Hardware2dHostError {
+    fn from(error: EidosHardware2dError) -> Self {
+        Self::EidosHardware2d(error)
+    }
+}
+
+impl From<GuestMemoryError> for Hardware2dHostError {
+    fn from(error: GuestMemoryError) -> Self {
+        Self::GuestMemory(error)
     }
 }
 
@@ -321,6 +352,161 @@ impl Hardware2dHostSession {
             .map_err(Hardware2dHostError::Renderer)
     }
 
+    /// Renderiza o estado real do DS com o compositor de hardware 2D do Eidos.
+    ///
+    /// Esta rota lê as janelas BG/OBJ já traduzidas pelo MMIO guest, usa os
+    /// nove bancos VRAM físicos para captura LCDC e publica de volta alterações
+    /// de DISPCAPCNT/VRAM feitas pelo compositor. A rota Rust acima permanece
+    /// disponível como fallback para comparação e diagnóstico.
+    pub fn render_eidos_with_main_3d(
+        &mut self,
+        guest: &mut GuestMemorySession,
+        main_bg0_3d: Option<&G3dFrameBuffer>,
+    ) -> Result<Hardware2dPairFrame, Hardware2dHostError> {
+        const IO_BYTES: usize = 0x1070;
+        const MAIN_BG_BYTES: usize = 0x80000;
+        const SUB_BG_BYTES: usize = 0x20000;
+        const MAIN_OBJ_BYTES: usize = 0x40000;
+        const SUB_OBJ_BYTES: usize = 0x20000;
+        const BG_EXTPAL_BYTES: usize = 0x8000;
+        const OBJ_EXTPAL_BYTES: usize = 0x2000;
+        const PHYSICAL_VRAM_BYTES: usize = 0xA4000;
+
+        let display = guest.display_memory_snapshot();
+        let vram = guest.vram_memory_snapshot();
+
+        let mut io = vec![0_u8; IO_BYTES];
+        io[..display.main_registers().len()].copy_from_slice(display.main_registers());
+        io[0x1000..0x1000 + display.sub_registers().len()]
+            .copy_from_slice(display.sub_registers());
+        io[0x304..0x306].copy_from_slice(display.power_control());
+
+        let main_bg = read_guest_window(guest, 0x0600_0000, MAIN_BG_BYTES)?;
+        let sub_bg = read_guest_window(guest, 0x0620_0000, SUB_BG_BYTES)?;
+        let main_obj = read_guest_window(guest, 0x0640_0000, MAIN_OBJ_BYTES)?;
+        let sub_obj = read_guest_window(guest, 0x0660_0000, SUB_OBJ_BYTES)?;
+
+        let mut main_bg_extpal = vec![0_u8; BG_EXTPAL_BYTES];
+        let mut main_obj_extpal = vec![0_u8; OBJ_EXTPAL_BYTES];
+        let mut sub_bg_extpal = vec![0_u8; BG_EXTPAL_BYTES];
+        let mut sub_obj_extpal = vec![0_u8; OBJ_EXTPAL_BYTES];
+        if !vram.read_view(DsVramView::MainBgExtendedPalette, 0, &mut main_bg_extpal)
+            || !vram.read_view(DsVramView::MainObjExtendedPalette, 0, &mut main_obj_extpal)
+            || !vram.read_view(DsVramView::SubBgExtendedPalette, 0, &mut sub_bg_extpal)
+            || !vram.read_view(DsVramView::SubObjExtendedPalette, 0, &mut sub_obj_extpal)
+        {
+            return Err(Hardware2dHostError::EidosHardware2d(
+                EidosHardware2dError::NativeRenderFailed(-2),
+            ));
+        }
+
+        let mut physical_vram = vram.physical_bytes().to_vec();
+        if physical_vram.len() < PHYSICAL_VRAM_BYTES {
+            return Err(Hardware2dHostError::EidosHardware2d(
+                EidosHardware2dError::InvalidBuffer {
+                    name: "physical VRAM",
+                    expected: PHYSICAL_VRAM_BYTES,
+                    actual: physical_vram.len(),
+                },
+            ));
+        }
+        let original_physical_vram = physical_vram.clone();
+        let original_capture = io[0x64..0x68].to_vec();
+        let bank_controls = vram.bank_controls();
+        let rgba3d = main_bg0_3d.map(G3dFrameBuffer::color);
+
+        let mut native_state = EidosHardware2dState {
+            io: &mut io,
+            palette: display.palette_ram(),
+            oam: display.oam(),
+            main_bg: &main_bg,
+            sub_bg: &sub_bg,
+            main_obj: &main_obj,
+            sub_obj: &sub_obj,
+            main_bg_extpal: &main_bg_extpal,
+            main_obj_extpal: &main_obj_extpal,
+            sub_bg_extpal: &sub_bg_extpal,
+            sub_obj_extpal: &sub_obj_extpal,
+            physical_vram: &mut physical_vram,
+            vram_controls: bank_controls,
+            rgba3d,
+        };
+        let native_frame = render_eidos_hardware_2d(&mut native_state)?;
+        drop(native_state);
+
+        if io[0x64..0x68] != original_capture {
+            guest.write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(DISPLAY_POWER_CONTROL_ADDRESS - 0x2A0),
+                &io[0x64..0x68],
+            )?;
+        }
+
+        const BANK_OFFSETS: [usize; 4] = [0x00000, 0x20000, 0x40000, 0x60000];
+        for (index, offset) in BANK_OFFSETS.into_iter().enumerate() {
+            let mapped_to_lcdc = bank_controls[index] & 0x80 != 0
+                && bank_controls[index] & 0x07 == 0;
+            let end = offset + 0x20000;
+            if mapped_to_lcdc && original_physical_vram[offset..end] != physical_vram[offset..end] {
+                guest.write(
+                    GuestMemoryDomain::Arm9,
+                    GuestAddress::new(VRAM_LCDC_ADDRESS_BASE + offset as u32),
+                    &physical_vram[offset..end],
+                )?;
+            }
+        }
+
+        let main_on_top = u16::from_le_bytes(*display.power_control()) & 0x8000 != 0;
+        let (main_pixels, sub_pixels) = if main_on_top {
+            (native_frame.top, native_frame.bottom)
+        } else {
+            (native_frame.bottom, native_frame.top)
+        };
+        let main_warnings = if native_frame.unsupported[0] == 0 {
+            Vec::new()
+        } else {
+            vec![Hardware2dWarning::EidosUnsupportedFeatures {
+                flags: native_frame.unsupported[0],
+            }]
+        };
+        let sub_warnings = if native_frame.unsupported[1] == 0 {
+            Vec::new()
+        } else {
+            vec![Hardware2dWarning::EidosUnsupportedFeatures {
+                flags: native_frame.unsupported[1],
+            }]
+        };
+        let main = Hardware2dFrame {
+            width: 256,
+            height: 192,
+            pixels: main_pixels,
+            warnings: main_warnings,
+        };
+        let sub = Hardware2dFrame {
+            width: 256,
+            height: 192,
+            pixels: sub_pixels,
+            warnings: sub_warnings,
+        };
+        let presented = compose_presented_frame(&main.pixels, &sub.pixels, self.layout)
+            .map_err(|error| Hardware2dHostError::Renderer(Hardware2dError::Presentation(error)))?;
+        Ok(Hardware2dPairFrame { main, sub, presented })
+    }
+
+    /// Resolve a cena usando o compositor de hardware 2D nativo do Eidos.
+    pub fn render_unified_with_eidos_main_3d(
+        &mut self,
+        guest: &mut GuestMemorySession,
+        mode: UnifiedPresentationMode,
+        scene: PlatinumScene,
+        battle_format: arkeon_engine::battle_remaster::BattleFormat,
+        battle_page: BattleUiPage,
+        main_bg0_3d: Option<&G3dFrameBuffer>,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        let pair = self.render_eidos_with_main_3d(guest, main_bg0_3d)?;
+        compose_unified_pair(pair, mode, scene, battle_format, battle_page)
+    }
+
     /// Renderiza o estado guest e envia o canvas composto para o presenter.
     ///
     /// O frame completo é retornado para diagnóstico/captura depois que o
@@ -370,70 +556,7 @@ impl Hardware2dHostSession {
         main_bg0_3d: Option<&G3dFrameBuffer>,
     ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
         let pair = self.render_with_main_3d(guest, main_bg0_3d)?;
-        let plan = resolve_scene(mode, scene, battle_format, battle_page);
-        let presented = match &plan {
-            ScenePlan::DualScreen | ScenePlan::DualScreenFallback { .. } => pair.presented.clone(),
-            ScenePlan::OneScreen(recipe) => {
-                let overlay = match recipe.battle_layout() {
-                    Some(layout) => render_battle_overlay(layout)?,
-                    None => transparent_overlay()?,
-                };
-                let sources = [
-                    LayerSourceFrame {
-                        width: pair.main.width,
-                        height: pair.main.height,
-                        pixels: &pair.main.pixels,
-                    },
-                    LayerSourceFrame {
-                        width: REMASTER_UI_LOGICAL_WIDTH,
-                        height: REMASTER_UI_LOGICAL_HEIGHT,
-                        pixels: &overlay,
-                    },
-                ];
-                let mut blits = Vec::with_capacity(recipe.layers().len());
-                for layer in recipe.layers() {
-                    let (source_index, source_rect) = match layer.source {
-                        SceneLayerSource::MainEngineComposite => {
-                            (0, LayerRect::new(0, 0, pair.main.width, pair.main.height))
-                        }
-                        SceneLayerSource::BattleRemasterUi => (
-                            1,
-                            LayerRect::new(
-                                0,
-                                0,
-                                REMASTER_UI_LOGICAL_WIDTH,
-                                REMASTER_UI_LOGICAL_HEIGHT,
-                            ),
-                        ),
-                    };
-                    blits.push(LayerBlit {
-                        source_index,
-                        source: source_rect,
-                        destination: LayerRect::new(
-                            layer.destination.x,
-                            layer.destination.y,
-                            layer.destination.w,
-                            layer.destination.h,
-                        ),
-                        opacity: 255,
-                    });
-                }
-                compose_layered_frame(
-                    recipe.canvas_size().0,
-                    recipe.canvas_size().1,
-                    &sources,
-                    &blits,
-                    [8, 12, 20, 255],
-                )?
-            }
-        };
-
-        Ok(Hardware2dUnifiedFrame {
-            plan,
-            main: pair.main,
-            sub: pair.sub,
-            presented,
-        })
+        compose_unified_pair(pair, mode, scene, battle_format, battle_page)
     }
 
     /// Renderiza usando as preferências persistidas do aplicativo.
@@ -557,6 +680,60 @@ impl Hardware2dHostSession {
         )
     }
 
+    /// Aplica as preferências e renderiza com o compositor de hardware 2D Eidos.
+    pub fn render_configured_with_eidos_main_3d(
+        &mut self,
+        guest: &mut GuestMemorySession,
+        settings: &ApplicationSettings,
+        scene: PlatinumScene,
+        battle_format: arkeon_engine::battle_remaster::BattleFormat,
+        battle_page: BattleUiPage,
+        main_bg0_3d: Option<&G3dFrameBuffer>,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        settings.validate()?;
+        let arrangement = match settings.screen.dual_orientation {
+            DualScreenOrientation::Vertical => ScreenArrangement::Stacked,
+            DualScreenOrientation::Horizontal => ScreenArrangement::SideBySide,
+        };
+        self.set_layout(PresentationLayout::Dual {
+            arrangement,
+            gap: settings.screen.gap,
+            swap_screens: settings.screen.swap_screens,
+        });
+        let mode = match settings.screen.presentation {
+            SettingsPresentationMode::DualScreen => UnifiedPresentationMode::DualScreen,
+            SettingsPresentationMode::Remaster => UnifiedPresentationMode::OneScreenRemaster,
+        };
+        self.render_unified_with_eidos_main_3d(
+            guest,
+            mode,
+            scene,
+            battle_format,
+            battle_page,
+            main_bg0_3d,
+        )
+    }
+
+    /// Variante Eidos que também envia o canvas composto ao presenter host.
+    pub fn render_configured_with_eidos_main_3d_and_submit(
+        &mut self,
+        guest: &mut GuestMemorySession,
+        settings: &ApplicationSettings,
+        request: UnifiedSceneRequest<'_>,
+        output: &HostRenderHandle,
+    ) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+        let frame = self.render_configured_with_eidos_main_3d(
+            guest,
+            settings,
+            request.scene,
+            request.battle_format,
+            request.battle_page,
+            request.main_bg0_3d,
+        )?;
+        output.submit_frame(&frame.presented)?;
+        Ok(frame)
+    }
+
     /// Renderiza com as preferências do aplicativo e envia o canvas final ao host.
     pub fn render_configured_and_submit(
         &mut self,
@@ -638,6 +815,93 @@ impl Hardware2dHostSession {
     pub const fn vram_generation(&self) -> u64 {
         self.renderer.vram_generation()
     }
+}
+
+fn read_guest_window(
+    guest: &GuestMemorySession,
+    address: u32,
+    length: usize,
+) -> Result<Vec<u8>, Hardware2dHostError> {
+    let mut bytes = vec![0_u8; length];
+    guest.read(
+        GuestMemoryDomain::Arm9,
+        GuestAddress::new(address),
+        &mut bytes,
+    )?;
+    Ok(bytes)
+}
+
+fn compose_unified_pair(
+    pair: Hardware2dPairFrame,
+    mode: UnifiedPresentationMode,
+    scene: PlatinumScene,
+    battle_format: arkeon_engine::battle_remaster::BattleFormat,
+    battle_page: BattleUiPage,
+) -> Result<Hardware2dUnifiedFrame, Hardware2dHostError> {
+    let plan = resolve_scene(mode, scene, battle_format, battle_page);
+    let presented = match &plan {
+        ScenePlan::DualScreen | ScenePlan::DualScreenFallback { .. } => pair.presented.clone(),
+        ScenePlan::OneScreen(recipe) => {
+            let overlay = match recipe.battle_layout() {
+                Some(layout) => render_battle_overlay(layout)?,
+                None => transparent_overlay()?,
+            };
+            let sources = [
+                LayerSourceFrame {
+                    width: pair.main.width,
+                    height: pair.main.height,
+                    pixels: &pair.main.pixels,
+                },
+                LayerSourceFrame {
+                    width: REMASTER_UI_LOGICAL_WIDTH,
+                    height: REMASTER_UI_LOGICAL_HEIGHT,
+                    pixels: &overlay,
+                },
+            ];
+            let mut blits = Vec::with_capacity(recipe.layers().len());
+            for layer in recipe.layers() {
+                let (source_index, source_rect) = match layer.source {
+                    SceneLayerSource::MainEngineComposite => {
+                        (0, LayerRect::new(0, 0, pair.main.width, pair.main.height))
+                    }
+                    SceneLayerSource::BattleRemasterUi => (
+                        1,
+                        LayerRect::new(
+                            0,
+                            0,
+                            REMASTER_UI_LOGICAL_WIDTH,
+                            REMASTER_UI_LOGICAL_HEIGHT,
+                        ),
+                    ),
+                };
+                blits.push(LayerBlit {
+                    source_index,
+                    source: source_rect,
+                    destination: LayerRect::new(
+                        layer.destination.x,
+                        layer.destination.y,
+                        layer.destination.w,
+                        layer.destination.h,
+                    ),
+                    opacity: 255,
+                });
+            }
+            compose_layered_frame(
+                recipe.canvas_size().0,
+                recipe.canvas_size().1,
+                &sources,
+                &blits,
+                [8, 12, 20, 255],
+            )?
+        }
+    };
+
+    Ok(Hardware2dUnifiedFrame {
+        plan,
+        main: pair.main,
+        sub: pair.sub,
+        presented,
+    })
 }
 
 const REMASTER_UI_LOGICAL_WIDTH: u32 = 640;

@@ -136,7 +136,7 @@ impl PlatinumFrameHostSession {
         let geometry = self
             .geometry
             .drain_guest_fifo(guest, request.max_fifo_entries)?;
-        let presentation = self.presentation.render_configured_with_main_3d(
+        let presentation = self.presentation.render_configured_with_eidos_main_3d(
             guest,
             settings,
             request.scene,
@@ -171,7 +171,7 @@ impl PlatinumFrameHostSession {
                 .with_main_bg0_3d(self.geometry.front_buffer());
         let presentation = self
             .presentation
-            .render_configured_with_main_3d_and_submit(guest, settings, request, output)?;
+            .render_configured_with_eidos_main_3d_and_submit(guest, settings, request, output)?;
 
         Ok(PlatinumFrameHostOutput {
             geometry,

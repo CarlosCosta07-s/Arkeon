@@ -110,6 +110,11 @@ pub enum Hardware2dWarning {
     ObjectLayerOmitted(ObjError),
     /// OAM 8bpp pediu paleta OBJ estendida, ainda não ligada ao rasterizador.
     ExtendedObjectPaletteOmitted,
+    /// O compositor Eidos reportou recursos de hardware ainda não reproduzidos.
+    EidosUnsupportedFeatures {
+        /// Máscara de funcionalidades por engine.
+        flags: u32,
+    },
 }
 
 /// Uma tela de um engine DS, pronta para composição/apresentação.
