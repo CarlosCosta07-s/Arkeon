@@ -13,7 +13,7 @@
 use arkeon_ds_services::geometry_fifo::{
     DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError, GX_COMMAND_PORTS_ADDRESS_BASE,
     GX_COMMAND_PORTS_ADDRESS_END, GX_GXFIFO_ADDRESS_BASE, GX_GXFIFO_ADDRESS_END,
-    GX_POSITION_TEST_RESULT_ADDRESS, GX_RAM_COUNT_ADDRESS, GX_STATUS_ADDRESS,
+    GX_3D_CONTROL_REGISTERS_BYTES, GX_POSITION_TEST_RESULT_ADDRESS, GX_STATUS_ADDRESS,
     GX_VECTOR_TEST_RESULT_ADDRESS,
 };
 
@@ -1839,6 +1839,14 @@ impl GuestMemorySession {
         self.display_memory.snapshot()
     }
 
+    /// Snapshot dos registradores de controle 3D (0x04000330..0x040003FF).
+    #[must_use]
+    pub const fn geometry_hardware_registers_snapshot(
+        &self,
+    ) -> &[u8; GX_3D_CONTROL_REGISTERS_BYTES] {
+        self.geometry_fifo.hardware_registers_snapshot()
+    }
+
     /// Retira uma entrada do PIPE GX para o consumidor host da Geometry Engine.
     pub fn take_geometry_fifo_pipe_entry(&mut self) -> Option<DsGeometryFifoEntry> {
         self.geometry_fifo.take_pipe_entry()
@@ -1872,6 +1880,17 @@ impl GuestMemorySession {
             stack_busy,
             stack_error,
         );
+    }
+
+    /// Publica RAM_COUNT e as matrizes de resultado produzidas pelo motor 3D.
+    pub fn set_geometry_hardware_results(
+        &mut self,
+        ram_count: u32,
+        clip_matrix: [u32; 16],
+        vector_matrix: [u32; 9],
+    ) {
+        self.geometry_fifo
+            .set_hardware_results(ram_count, clip_matrix, vector_matrix);
     }
 
     /// Publica se o interpretador host está executando uma entrada retirada do PIPE.
@@ -2235,6 +2254,23 @@ impl GuestMemorySession {
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, destination.len())?;
 
+        if self
+            .geometry_fifo
+            .overlaps_hardware_mmio(guest_address.get(), destination.len())
+        {
+            if domain != GuestMemoryDomain::Arm9
+                || !self
+                    .geometry_fifo
+                    .read_hardware_mmio(guest_address.get(), destination)
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
+
         let shared_wram_range = GuestAddressRange::new(
             GuestAddress::new(SHARED_WRAM_GUEST_BASE),
             SHARED_WRAM_WINDOW_BYTES,
@@ -2338,19 +2374,6 @@ impl GuestMemorySession {
                 });
             }
             destination.copy_from_slice(&self.geometry_fifo.gx_status().to_le_bytes());
-            return Ok(true);
-        }
-
-        let ram_count_range = GuestAddressRange::new(GuestAddress::new(GX_RAM_COUNT_ADDRESS), 4)?;
-        if requested.overlaps(ram_count_range) {
-            if domain != GuestMemoryDomain::Arm9 || requested != ram_count_range {
-                return Err(GuestMemoryError::UnsupportedMmioAccess {
-                    address: guest_address,
-                    length: requested.len(),
-                });
-            }
-            // Polygon List RAM e Vertex RAM ainda não são produzidos pelo host.
-            destination.copy_from_slice(&0_u32.to_le_bytes());
             return Ok(true);
         }
 
@@ -2640,6 +2663,23 @@ impl GuestMemorySession {
     ) -> Result<bool, GuestMemoryError> {
         let requested = GuestAddressRange::new(guest_address, source.len())?;
 
+        if self
+            .geometry_fifo
+            .overlaps_hardware_mmio(guest_address.get(), source.len())
+        {
+            if domain != GuestMemoryDomain::Arm9
+                || !self
+                    .geometry_fifo
+                    .write_hardware_mmio(guest_address.get(), source)
+            {
+                return Err(GuestMemoryError::UnsupportedMmioAccess {
+                    address: guest_address,
+                    length: requested.len(),
+                });
+            }
+            return Ok(true);
+        }
+
         let shared_wram_range = GuestAddressRange::new(
             GuestAddress::new(SHARED_WRAM_GUEST_BASE),
             SHARED_WRAM_WINDOW_BYTES,
@@ -2748,14 +2788,6 @@ impl GuestMemorySession {
             let value = u32::from_le_bytes([source[0], source[1], source[2], source[3]]);
             self.geometry_fifo.write_gx_status(value);
             return Ok(true);
-        }
-
-        let ram_count_range = GuestAddressRange::new(GuestAddress::new(GX_RAM_COUNT_ADDRESS), 4)?;
-        if requested.overlaps(ram_count_range) {
-            return Err(GuestMemoryError::UnsupportedMmioAccess {
-                address: guest_address,
-                length: requested.len(),
-            });
         }
 
         if self

@@ -23,6 +23,20 @@ pub const GX_RAM_COUNT_ADDRESS: u32 = 0x0400_0604;
 pub const GX_POSITION_TEST_RESULT_ADDRESS: u32 = 0x0400_0620;
 /// Endereço inicial do resultado XYZ de VEC_TEST.
 pub const GX_VECTOR_TEST_RESULT_ADDRESS: u32 = 0x0400_0630;
+/// Base dos registradores de renderização 3D (EDGE_COLOR até TOON_TABLE).
+pub const GX_3D_CONTROL_REGISTERS_BASE: u32 = 0x0400_0330;
+/// Fim exclusivo dos registradores de renderização 3D.
+pub const GX_3D_CONTROL_REGISTERS_END: u32 = 0x0400_0400;
+/// Tamanho dos registradores de renderização 3D.
+pub const GX_3D_CONTROL_REGISTERS_BYTES: usize =
+    (GX_3D_CONTROL_REGISTERS_END - GX_3D_CONTROL_REGISTERS_BASE) as usize;
+/// Endereço inicial do resultado CLIPMTX_RESULT.
+pub const GX_CLIP_MATRIX_RESULT_ADDRESS: u32 = 0x0400_0640;
+/// Endereço inicial do resultado VECMTX_RESULT.
+pub const GX_VECTOR_MATRIX_RESULT_ADDRESS: u32 = 0x0400_0680;
+/// Fim exclusivo dos resultados de matrizes 3D.
+pub const GX_MATRIX_RESULTS_END: u32 = 0x0400_06A4;
+
 /// Capacidade da Command FIFO, sem contar o PIPE.
 pub const GX_COMMAND_FIFO_CAPACITY: usize = 256;
 /// Capacidade do PIPE.
@@ -146,6 +160,10 @@ pub struct DsGeometryFifo {
     direct_dummy_after_word: bool,
     direct_needs_dummy: bool,
     indirect_commands: [PendingIndirectCommand; INDIRECT_OPCODE_COUNT],
+    hardware_registers: [u8; GX_3D_CONTROL_REGISTERS_BYTES],
+    ram_count: u32,
+    clip_matrix_result: [u32; 16],
+    vector_matrix_result: [u32; 9],
     position_stack_pointer: u8,
     projection_stack_pointer: u8,
     matrix_stack_busy: bool,
@@ -192,6 +210,10 @@ impl DsGeometryFifo {
             direct_dummy_after_word: false,
             direct_needs_dummy: false,
             indirect_commands: [PendingIndirectCommand::EMPTY; INDIRECT_OPCODE_COUNT],
+            hardware_registers: [0; GX_3D_CONTROL_REGISTERS_BYTES],
+            ram_count: 0,
+            clip_matrix_result: [0; 16],
+            vector_matrix_result: [0; 9],
             position_stack_pointer: 0,
             projection_stack_pointer: 0,
             matrix_stack_busy: false,
@@ -484,6 +506,99 @@ impl DsGeometryFifo {
         }
     }
 
+    /// Snapshot dos registradores de controle 3D graváveis.
+    #[must_use]
+    pub const fn hardware_registers_snapshot(
+        &self,
+    ) -> &[u8; GX_3D_CONTROL_REGISTERS_BYTES] {
+        &self.hardware_registers
+    }
+
+    /// Indica se um acesso toca registradores de renderização ou resultados 3D.
+    #[must_use]
+    pub fn overlaps_hardware_mmio(&self, address: u32, length: usize) -> bool {
+        overlaps_mmio_range(
+            address,
+            length,
+            GX_3D_CONTROL_REGISTERS_BASE,
+            GX_3D_CONTROL_REGISTERS_BYTES,
+        ) || overlaps_mmio_range(address, length, GX_RAM_COUNT_ADDRESS, 4)
+            || overlaps_mmio_range(
+                address,
+                length,
+                GX_CLIP_MATRIX_RESULT_ADDRESS,
+                16 * 4,
+            )
+            || overlaps_mmio_range(
+                address,
+                length,
+                GX_VECTOR_MATRIX_RESULT_ADDRESS,
+                9 * 4,
+            )
+    }
+
+    /// Lê registradores de controle, RAM_COUNT ou resultados matriciais.
+    pub fn read_hardware_mmio(&self, address: u32, output: &mut [u8]) -> bool {
+        if let Some(offset) = mmio_range_offset(
+            address,
+            output.len(),
+            GX_3D_CONTROL_REGISTERS_BASE,
+            GX_3D_CONTROL_REGISTERS_BYTES,
+        ) {
+            output.copy_from_slice(&self.hardware_registers[offset..offset + output.len()]);
+            return true;
+        }
+        if let Some(offset) = mmio_range_offset(address, output.len(), GX_RAM_COUNT_ADDRESS, 4) {
+            copy_u32_words(&[self.ram_count], offset, output);
+            return true;
+        }
+        if let Some(offset) = mmio_range_offset(
+            address,
+            output.len(),
+            GX_CLIP_MATRIX_RESULT_ADDRESS,
+            16 * 4,
+        ) {
+            copy_u32_words(&self.clip_matrix_result, offset, output);
+            return true;
+        }
+        if let Some(offset) = mmio_range_offset(
+            address,
+            output.len(),
+            GX_VECTOR_MATRIX_RESULT_ADDRESS,
+            9 * 4,
+        ) {
+            copy_u32_words(&self.vector_matrix_result, offset, output);
+            return true;
+        }
+        false
+    }
+
+    /// Escreve registradores de controle; resultados de hardware são somente leitura.
+    pub fn write_hardware_mmio(&mut self, address: u32, input: &[u8]) -> bool {
+        let Some(offset) = mmio_range_offset(
+            address,
+            input.len(),
+            GX_3D_CONTROL_REGISTERS_BASE,
+            GX_3D_CONTROL_REGISTERS_BYTES,
+        ) else {
+            return false;
+        };
+        self.hardware_registers[offset..offset + input.len()].copy_from_slice(input);
+        true
+    }
+
+    /// Publica RAM_COUNT e as matrizes de resultado produzidas pelo executor 3D.
+    pub fn set_hardware_results(
+        &mut self,
+        ram_count: u32,
+        clip_matrix: [u32; 16],
+        vector_matrix: [u32; 9],
+    ) {
+        self.ram_count = ram_count;
+        self.clip_matrix_result = clip_matrix;
+        self.vector_matrix_result = vector_matrix;
+    }
+
     fn available_entries(&self) -> usize {
         GX_COMMAND_FIFO_CAPACITY + GX_COMMAND_PIPE_CAPACITY - self.fifo_len - self.pipe_len
     }
@@ -553,6 +668,34 @@ mod tests {
     use super::{
         DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError, gx_opcode_parameter_count,
     };
+
+    #[test]
+    fn hardware_registers_and_matrix_results_are_backed_by_the_gx_device() {
+        let mut fifo = DsGeometryFifo::new();
+        let controls = [0x12, 0x34, 0x56, 0x78];
+        assert!(fifo.write_hardware_mmio(GX_3D_CONTROL_REGISTERS_BASE + 0x20, &controls));
+        assert_eq!(&fifo.hardware_registers_snapshot()[0x20..0x24], &controls);
+
+        let mut output = [0_u8; 4];
+        assert!(fifo.read_hardware_mmio(
+            GX_3D_CONTROL_REGISTERS_BASE + 0x20,
+            &mut output
+        ));
+        assert_eq!(output, controls);
+
+        let clip = std::array::from_fn(|index| 0x1000_0000_u32 + index as u32);
+        let vector = std::array::from_fn(|index| 0x2000_0000_u32 + index as u32);
+        fifo.set_hardware_results(0x1234_5678, clip, vector);
+        let mut ram_count = [0_u8; 4];
+        assert!(fifo.read_hardware_mmio(GX_RAM_COUNT_ADDRESS, &mut ram_count));
+        assert_eq!(u32::from_le_bytes(ram_count), 0x1234_5678);
+        let mut matrix_word = [0_u8; 4];
+        assert!(fifo.read_hardware_mmio(
+            GX_CLIP_MATRIX_RESULT_ADDRESS + 12,
+            &mut matrix_word
+        ));
+        assert_eq!(u32::from_le_bytes(matrix_word), clip[3]);
+    }
 
     #[test]
     fn direct_packed_word_expands_commands_and_parameters_in_order() {
@@ -749,5 +892,26 @@ mod tests {
             Err(DsGeometryFifoError::NonTrailingEmptySlot { slot: 2 })
         );
         assert_eq!(fifo.pending_entry_count(), 0);
+    }
+}
+
+fn overlaps_mmio_range(address: u32, length: usize, base: u32, size: usize) -> bool {
+    let start = u64::from(address);
+    let end = start.saturating_add(length as u64);
+    let range_start = u64::from(base);
+    let range_end = range_start + size as u64;
+    start < range_end && range_start < end
+}
+
+fn mmio_range_offset(address: u32, length: usize, base: u32, size: usize) -> Option<usize> {
+    let offset = address.checked_sub(base)? as usize;
+    let end = offset.checked_add(length)?;
+    (end <= size).then_some(offset)
+}
+
+fn copy_u32_words(words: &[u32], byte_offset: usize, output: &mut [u8]) {
+    for (index, byte) in output.iter_mut().enumerate() {
+        let absolute = byte_offset + index;
+        *byte = (words[absolute / 4] >> ((absolute % 4) * 8)) as u8;
     }
 }
