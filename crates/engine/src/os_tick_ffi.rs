@@ -133,6 +133,20 @@ mod tests {
     }
 
     #[test]
+    fn tick_initialization_is_one_shot_and_does_not_reset_the_epoch() {
+        let mut state = GlobalOsTick::default();
+        state.initialize();
+        let initial_epoch = state.clock.epoch_nanos();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let elapsed_tick = state.get_tick();
+        assert!(elapsed_tick > 0);
+
+        state.initialize();
+        assert_eq!(state.clock.epoch_nanos(), initial_epoch);
+        assert!(state.get_tick() >= elapsed_tick);
+    }
+
+    #[test]
     fn c_symbols_initialize_a_global_monotonic_tick_clock() {
         OS_InitTick();
         assert_eq!(OS_IsTickAvailable(), 1);
