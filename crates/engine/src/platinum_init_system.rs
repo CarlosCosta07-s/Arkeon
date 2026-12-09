@@ -9,7 +9,6 @@ use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
 
 use crate::PlatinumArm9GuestSession;
-use arkeon_ds_services::HostRtcClock;
 use crate::nitro_fs_ffi::{bind_nitro_fs_api, nitro_fs_api_failure_count};
 use crate::nitro_fs_runtime::NitroFsRuntime;
 use crate::platinum_boot_ffi::{
@@ -20,6 +19,7 @@ use crate::platinum_boot_ffi::{
 use crate::platinum_gx_ffi::{
     gx_api_failure_count, gx_is_initialized, reset_platinum_gx_api_state_for_session,
 };
+use arkeon_ds_services::HostRtcClock;
 
 /// Erros observados ao executar o InitSystem original de Platinum.
 #[derive(Debug, Clone, PartialEq, Eq)]
