@@ -32,9 +32,9 @@ use arkeon_ds_services::{
     PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink,
     PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback, PxiTransport, PxiTransportError,
     RTC_PXI_FIFO_TAG, RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, SHARED_WRAM_GUEST_BASE,
-    SHARED_WRAM_WINDOW_BYTES, TouchPanelArm7Device, VAlarmInitState, VRAM_CONTROL_REGISTER_BYTES,
-    VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
-    run_host_os_init_lock_peer_pair, SharedMemoryBacking,
+    SHARED_WRAM_WINDOW_BYTES, SharedMemoryBacking, TouchPanelArm7Device, VAlarmInitState,
+    VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES,
+    VRAMCNT_REGISTER_BASE, run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -837,9 +837,8 @@ impl Display for GuestMemoryError {
             Self::AllocationFailed => {
                 formatter.write_str("não foi possível reservar memória guest")
             }
-            Self::SharedBackingPoisoned => {
-                formatter.write_str("backing de memória guest compartilhado está bloqueado por panic")
-            }
+            Self::SharedBackingPoisoned => formatter
+                .write_str("backing de memória guest compartilhado está bloqueado por panic"),
             Self::RegionTooLarge { requested, maximum } => write!(
                 formatter,
                 "região guest solicita {requested} bytes; limite por região {maximum}"
@@ -893,10 +892,7 @@ enum GuestMemoryBacking<'a> {
 }
 
 impl GuestMemoryBacking<'_> {
-    fn with_bytes<R>(
-        &self,
-        operation: impl FnOnce(&[u8]) -> R,
-    ) -> Result<R, GuestMemoryError> {
+    fn with_bytes<R>(&self, operation: impl FnOnce(&[u8]) -> R) -> Result<R, GuestMemoryError> {
         match self {
             Self::Borrowed(bytes) => Ok(operation(bytes)),
             Self::Owned(bytes) => bytes
