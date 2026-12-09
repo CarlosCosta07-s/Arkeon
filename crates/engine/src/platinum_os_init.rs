@@ -5,6 +5,7 @@
 //! VAlarm, threads, cartões e chamada NitroMain precisam ser ligados ao jogo.
 
 use std::error::Error;
+use std::ffi::c_void;
 use std::fmt::{self, Display, Formatter};
 
 use arkeon_ds_services::os_arena_ffi::{
@@ -663,6 +664,104 @@ pub fn initialize_platinum_os_init_foundation(
         irq_stack_checker_initialized: true,
         irq_stack_status,
         lock_pair,
+    })
+}
+
+/// Failure while adding Platinum root heaps and System task managers after OS_Init's host foundation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatinumHeapAndTaskManagerInitError {
+    /// The arena/PXI/lock/IRQ foundation failed before heap initialization.
+    Foundation(PlatinumOsInitFoundationError),
+    /// Platinum's four canonical root heaps could not be initialized.
+    HeapInitializationRejected,
+    /// One or more System task managers could not be allocated or bound.
+    TaskManagerInitializationRejected,
+}
+
+impl Display for PlatinumHeapAndTaskManagerInitError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Foundation(error) => Display::fmt(error, formatter),
+            Self::HeapInitializationRejected => {
+                formatter.write_str("Heap_InitSystem rejeitou o perfil original de Platinum")
+            }
+            Self::TaskManagerInitializationRejected => {
+                formatter.write_str("falha ao alocar ou vincular os quatro SysTaskManagers de Platinum")
+            }
+        }
+    }
+}
+
+impl Error for PlatinumHeapAndTaskManagerInitError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Foundation(error) => Some(error),
+            Self::HeapInitializationRejected | Self::TaskManagerInitializationRejected => None,
+        }
+    }
+}
+
+/// Report for the host-composed heap and task-manager portion of InitSystem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumHeapAndTaskManagerInitReport {
+    /// Completed arena/PXI/lock/IRQ foundation.
+    pub foundation: PlatinumOsInitFoundationReport,
+    /// Digest-derived aligned preSize supplied to Heap_InitSystem.
+    pub pre_size: u32,
+    /// Confirms the four canonical Platinum root heap tables are active.
+    pub heap_tables_initialized: bool,
+    /// Confirms Main/VBlank/PostVBlank/Print managers were bound to System.
+    pub task_managers_initialized: bool,
+}
+
+/// Continues the host startup after the OS_Init foundation:
+/// canonical Platinum heaps first, followed by the four System task managers.
+///
+/// This mirrors the heap/task-manager ordering in
+/// `pret/pokeplatinum/src/system.c::InitSystem`. It is still a partial
+/// composition: FX/GX initialization, OS tick setup, FS_Init/FS_LoadTable,
+/// IRQ/VBlank execution, InitApplication and NitroMain are separate stages.
+///
+/// # Safety
+///
+/// `system` must point to the writable, correctly aligned host ABI `System`
+/// object from the pinned Platinum layout, with its first six fields matching
+/// `include/system.h`. The object must remain alive until
+/// `Arkeon_UnbindSysTaskManagers` completes. The caller must hold the game
+/// run-token and prevent concurrent arena, heap, or task-manager operations.
+/// `pre_size` must be the aligned value produced by Platinum's digest rule
+/// (0..=256); the host entropy/MD5 source must be supplied by the caller.
+///
+/// If this function returns an error after the foundation succeeds, the caller
+/// must treat the session as failed and perform ordered host teardown after the
+/// execution stream has stopped.
+pub unsafe fn initialize_platinum_os_init_heap_and_task_managers(
+    session: &mut GuestMemorySession,
+    lock_step_limit: u32,
+    pre_size: u32,
+    system: *mut c_void,
+) -> Result<PlatinumHeapAndTaskManagerInitReport, PlatinumHeapAndTaskManagerInitError> {
+    let foundation = initialize_platinum_os_init_foundation(session, lock_step_limit)
+        .map_err(PlatinumHeapAndTaskManagerInitError::Foundation)?;
+
+    if arkeon_ds_services::platinum_heap_ffi::Arkeon_InitializePlatinumHeapSystem(pre_size) != 1 {
+        return Err(PlatinumHeapAndTaskManagerInitError::HeapInitializationRejected);
+    }
+
+    // SAFETY: the caller guarantees the System object's layout/lifetime and
+    // serializes this call with the Nitro run-token, as required above.
+    let managers_initialized = unsafe {
+        arkeon_ds_services::sys_task_ffi::Arkeon_InitializePlatinumSystemTaskManagers(system)
+    };
+    if managers_initialized != 1 {
+        return Err(PlatinumHeapAndTaskManagerInitError::TaskManagerInitializationRejected);
+    }
+
+    Ok(PlatinumHeapAndTaskManagerInitReport {
+        foundation,
+        pre_size,
+        heap_tables_initialized: true,
+        task_managers_initialized: true,
     })
 }
 
