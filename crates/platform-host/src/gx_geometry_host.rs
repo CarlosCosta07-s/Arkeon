@@ -316,7 +316,7 @@ mod tests {
     use arkeon_ds_services::geometry_fifo::{
         GX_COMMAND_PORTS_ADDRESS_BASE, GX_GXFIFO_ADDRESS_BASE, GX_STATUS_ADDRESS,
     };
-    use arkeon_ds_services::{VRAM_LCDC_ADDRESS_BASE, VRAMCNT_REGISTER_BASE};
+    use arkeon_ds_services::{DsVramView, VRAM_LCDC_ADDRESS_BASE, VRAMCNT_REGISTER_BASE};
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
 
     fn write_gxfifo(guest: &mut GuestMemorySession, value: u32) {
@@ -413,9 +413,16 @@ mod tests {
             )
             .unwrap();
 
+        // O slot GX recebe os mesmos bytes que o guest gravou no banco A.
+        let snapshot = guest.vram_memory_snapshot();
+        let mut first_texel = [0_u8; 2];
+        assert!(snapshot.read_view(DsVramView::TextureData, 0, &mut first_texel));
+        assert_eq!(first_texel, 0x801F_u16.to_le_bytes());
+
         // Configura textura direta 8×8, paleta não usada, cor branca e alpha
-        // máximo. O triângulo cobre o centro do framebuffer 256×192.
-        write_gx_command(&mut guest, 0x29, &[31 << 16]);
+        // máximo. Habilita ambas as faces: o Eidos aplica o culling real do DS.
+        // O triângulo cobre o centro do framebuffer 256×192.
+        write_gx_command(&mut guest, 0x29, &[(31 << 16) | (1 << 6) | (1 << 7)]);
         write_gx_command(&mut guest, 0x2A, &[7 << 26]);
         write_gx_command(&mut guest, 0x2B, &[0]);
         write_gx_command(&mut guest, 0x20, &[0x7FFF]);
@@ -476,6 +483,10 @@ mod tests {
         let status = GuestAddress::new(GX_STATUS_ADDRESS);
         let mut host = GxGeometryHostSession::new().unwrap();
 
+        // O hardware inicia em POSITION. Seleciona PROJECTION explicitamente
+        // para que esta verificação teste o ponteiro do modo correto.
+        write_gx_command(&mut guest, 0x10, &[0]);
+        host.drain_guest_fifo(&mut guest, 1).unwrap();
         write_gxfifo(&mut guest, 0x11);
         write_gxfifo(&mut guest, 0);
         host.drain_guest_fifo(&mut guest, 1).unwrap();
