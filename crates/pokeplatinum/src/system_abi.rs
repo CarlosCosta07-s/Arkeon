@@ -5,6 +5,8 @@ use core::ffi::c_void;
 #[allow(unsafe_code)]
 unsafe extern "C" {
     fn Arkeon_Pokeplatinum_InitSystemEntryAddress() -> usize;
+    fn Arkeon_Pokeplatinum_InitVramEntryAddress() -> usize;
+    fn Arkeon_Pokeplatinum_InitKeypadAndTouchpadEntryAddress() -> usize;
     fn Arkeon_Pokeplatinum_SystemAddress() -> usize;
     fn Arkeon_Pokeplatinum_SystemPrefixLayout(values: *mut usize);
     fn Arkeon_Pokeplatinum_SystemTaskManagerAddresses(values: *mut usize);
@@ -19,6 +21,22 @@ unsafe extern "C" {
 pub fn init_system_entry_address() -> usize {
     // SAFETY: the C probe returns the address of a function in the same image.
     unsafe { Arkeon_Pokeplatinum_InitSystemEntryAddress() }
+}
+
+/// Host address of the original Platinum InitVRAM entry point.
+#[must_use]
+#[allow(unsafe_code)]
+pub fn init_vram_entry_address() -> usize {
+    // SAFETY: the C probe returns the address of the linked original function.
+    unsafe { Arkeon_Pokeplatinum_InitVramEntryAddress() }
+}
+
+/// Host address of the original Platinum InitKeypadAndTouchpad entry point.
+#[must_use]
+#[allow(unsafe_code)]
+pub fn init_keypad_and_touchpad_entry_address() -> usize {
+    // SAFETY: the C probe returns the address of the linked original function.
+    unsafe { Arkeon_Pokeplatinum_InitKeypadAndTouchpadEntryAddress() }
 }
 
 /// Host address of the original static-lifetime gSystem object.
