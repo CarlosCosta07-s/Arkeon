@@ -27,6 +27,88 @@ static CRC16_TABLE: AtomicPtr<u16> = AtomicPtr::new(core::ptr::null_mut());
 static RESET_PARAMETER: AtomicU32 = AtomicU32::new(0);
 static OS_INIT_MISSING_STAGES: AtomicU32 = AtomicU32::new(0);
 
+static HOST_PAD_BUTTONS: AtomicU32 = AtomicU32::new(0);
+static HOST_LID_CLOSED: AtomicBool = AtomicBool::new(false);
+static HOST_STYLUS_DOWN: AtomicBool = AtomicBool::new(false);
+static HOST_STYLUS_X: AtomicU32 = AtomicU32::new(0);
+static HOST_STYLUS_Y: AtomicU32 = AtomicU32::new(0);
+static TOUCH_INITIALIZED: AtomicBool = AtomicBool::new(false);
+static TOUCH_CALIBRATION_X0: AtomicU32 = AtomicU32::new(0);
+static TOUCH_CALIBRATION_Y0: AtomicU32 = AtomicU32::new(0);
+static TOUCH_CALIBRATION_X_DOT_SIZE: AtomicU32 = AtomicU32::new(0);
+static TOUCH_CALIBRATION_Y_DOT_SIZE: AtomicU32 = AtomicU32::new(0);
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct NitroTouchData {
+    x: u16,
+    y: u16,
+    z1: u16,
+    z2: u16,
+    touch: u16,
+    validity: u16,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct NitroTouchCalibration {
+    x0: u16,
+    y0: u16,
+    x_dot_size: u16,
+    y_dot_size: u16,
+}
+
+/// Publica a última amostra de entrada host para os serviços Nitro de Platinum.
+///
+/// Usa a máscara DS A/B/Select/Start/direções/L/R/X/Y nos bits 0–11.
+/// As coordenadas do stylus devem estar normalizadas para 256×192, como no
+/// snapshot SDL3 do Arkeon. Retorna false sem alterar o estado para valores inválidos.
+pub fn publish_platinum_input_snapshot(
+    buttons: u16,
+    lid_closed: bool,
+    stylus_down: bool,
+    stylus_x: u16,
+    stylus_y: u16,
+) -> bool {
+    if buttons & !0x0FFF != 0 || (stylus_down && (stylus_x >= 256 || stylus_y >= 192)) {
+        return false;
+    }
+    HOST_PAD_BUTTONS.store(u32::from(buttons), Ordering::Release);
+    HOST_LID_CLOSED.store(lid_closed, Ordering::Release);
+    HOST_STYLUS_X.store(u32::from(stylus_x), Ordering::Release);
+    HOST_STYLUS_Y.store(u32::from(stylus_y), Ordering::Release);
+    HOST_STYLUS_DOWN.store(stylus_down, Ordering::Release);
+    true
+}
+
+fn write_touch_sample(destination: *mut NitroTouchData) -> bool {
+    if destination.is_null()
+        || !(destination as usize).is_multiple_of(core::mem::align_of::<NitroTouchData>())
+    {
+        record_failure();
+        return false;
+    }
+    if !TOUCH_INITIALIZED.load(Ordering::Acquire) {
+        record_failure();
+        return false;
+    }
+
+    let pressed = HOST_STYLUS_DOWN.load(Ordering::Acquire);
+    let sample = NitroTouchData {
+        x: u16::try_from(HOST_STYLUS_X.load(Ordering::Acquire)).unwrap_or(0),
+        y: u16::try_from(HOST_STYLUS_Y.load(Ordering::Acquire)).unwrap_or(0),
+        z1: u16::from(pressed),
+        z2: u16::from(pressed),
+        touch: u16::from(pressed),
+        // TP_VALIDITY_VALID=0; TP_VALIDITY_INVALID_XY=3.
+        validity: if pressed { 0 } else { 3 },
+    };
+    // SAFETY: caller supplies an aligned writable NitroTouchData object.
+    unsafe { destination.write(sample) };
+    true
+}
+
+
 /// Guarda a sessão guest usada pelos símbolos C do bootstrap.
 #[must_use = "mantenha o binding vivo durante todas as chamadas C de InitSystem"]
 pub struct PlatinumBootApiBindingGuard<'session> {
@@ -105,6 +187,10 @@ fn mix_entropy_word(mut value: u64) -> u32 {
 }
 
 /// NitroSDK OS_GetLowEntropyData: grava oito palavras de 32 bits.
+///
+/// # Safety
+///
+/// destination deve apontar para oito u32 alinhados e graváveis.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_GetLowEntropyData")]
 pub unsafe extern "C" fn os_get_low_entropy_data(destination: *mut u32) {
@@ -204,6 +290,11 @@ fn md5_digest(input: &[u8]) -> Option<[u8; 16]> {
 }
 
 /// NitroSDK MATH_CalcMD5: calcula MD5 e grava 16 bytes no destino.
+///
+/// # Safety
+///
+/// digest_destination deve cobrir 16 bytes graváveis. Quando size é maior
+/// que zero, input deve cobrir size bytes legíveis.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "MATH_CalcMD5")]
 pub unsafe extern "C" fn math_calc_md5(
@@ -369,6 +460,10 @@ pub extern "C" fn init_crc16_table(heap_id: u32) {
 }
 
 /// Calcula CRC-16/CCITT para os chamadores Platinum.
+///
+/// # Safety
+///
+/// Quando size é maior que zero, input deve cobrir size bytes legíveis.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CalcCRC16Checksum")]
 pub unsafe extern "C" fn calc_crc16_checksum(input: *const u8, size: u32) -> u16 {
@@ -574,6 +669,112 @@ pub fn reset_platinum_boot_api_state_for_session() {
     OS_INIT_MISSING_STAGES.store(0, Ordering::Release);
 }
 
+
+
+/// NitroSDK PAD_DetectFold: informa se a tampa está fechada no host.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "PAD_DetectFold")]
+pub extern "C" fn pad_detect_fold() -> i32 {
+    i32::from(HOST_LID_CLOSED.load(Ordering::Acquire))
+}
+
+/// NitroSDK PAD_Read: devolve a máscara DS publicada pelo backend host.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "PAD_Read")]
+pub extern "C" fn pad_read() -> u32 {
+    HOST_PAD_BUTTONS.load(Ordering::Acquire)
+}
+
+/// NitroSDK TP_Init: inicializa o adaptador de touchscreen host.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "TP_Init")]
+pub extern "C" fn tp_init() {
+    TOUCH_INITIALIZED.store(true, Ordering::Release);
+}
+
+/// O host não possui calibração persistida do touchscreen DS; Platinum aplica
+/// seus próprios parâmetros de fallback quando este getter retorna FALSE.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "TP_GetUserInfo")]
+pub extern "C" fn tp_get_user_info(_parameter: *mut NitroTouchCalibration) -> i32 {
+    0
+}
+
+/// NitroSDK TP_SetCalibrateParam: retém os parâmetros para diagnóstico.
+///
+/// A posição fornecida pelo backend já está em coordenadas lógicas calibradas.
+///
+/// # Safety
+///
+/// parameter deve apontar para uma estrutura NitroTouchCalibration legível.
+#[allow(non_snake_case)]
+pub unsafe extern "C" fn tp_set_calibrate_param(parameter: *const NitroTouchCalibration) {
+    if parameter.is_null()
+        || !(parameter as usize).is_multiple_of(core::mem::align_of::<NitroTouchCalibration>())
+    {
+        record_failure();
+        return;
+    }
+    // SAFETY: caller provides a readable calibration structure for this call.
+    let value = unsafe { parameter.read() };
+    TOUCH_CALIBRATION_X0.store(u32::from(value.x0), Ordering::Release);
+    TOUCH_CALIBRATION_Y0.store(u32::from(value.y0), Ordering::Release);
+    TOUCH_CALIBRATION_X_DOT_SIZE.store(u32::from(value.x_dot_size), Ordering::Release);
+    TOUCH_CALIBRATION_Y_DOT_SIZE.store(u32::from(value.y_dot_size), Ordering::Release);
+}
+
+/// NitroSDK TP_RequestRawSampling: publica a última amostra e encerra a fila.
+///
+/// O host mantém somente o snapshot mais recente; a escrita acontece mesmo
+/// quando FALSE é retornado para que o loop de polling de Platinum tenha dados.
+///
+/// # Safety
+///
+/// destination deve apontar para uma estrutura NitroTouchData alinhada e gravável.
+#[allow(non_snake_case)]
+pub unsafe extern "C" fn tp_request_raw_sampling(destination: *mut NitroTouchData) -> i32 {
+    let _ = write_touch_sample(destination);
+    0
+}
+
+/// NitroSDK TP_GetLatestRawPointInAuto: copia o snapshot atual do stylus.
+///
+/// # Safety
+///
+/// destination deve apontar para uma estrutura NitroTouchData alinhada e gravável.
+#[allow(non_snake_case)]
+pub unsafe extern "C" fn tp_get_latest_raw_point_in_auto(destination: *mut NitroTouchData) {
+    let _ = write_touch_sample(destination);
+}
+
+/// NitroSDK TP_GetCalibratedPoint: copia a amostra host já normalizada.
+///
+/// O backend SDL3 entrega coordenadas lógicas calibradas; portanto o adaptador
+/// preserva os campos sem aplicar novamente a calibração analógica.
+///
+/// # Safety
+///
+/// destination deve ser gravável e source deve ser legível, ambos com alinhamento
+/// e tamanho compatíveis com NitroTouchData.
+#[allow(non_snake_case)]
+pub unsafe extern "C" fn tp_get_calibrated_point(
+    destination: *mut NitroTouchData,
+    source: *const NitroTouchData,
+) {
+    if destination.is_null()
+        || source.is_null()
+        || !(destination as usize).is_multiple_of(core::mem::align_of::<NitroTouchData>())
+        || !(source as usize).is_multiple_of(core::mem::align_of::<NitroTouchData>())
+    {
+        record_failure();
+        return;
+    }
+    // SAFETY: caller provides valid readable/writable NitroTouchData pointers.
+    let sample = unsafe { source.read() };
+    // SAFETY: destination is a valid writable NitroTouchData pointer.
+    unsafe { destination.write(sample) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -647,4 +848,47 @@ mod tests {
         assert!(words.iter().any(|word| *word != 0));
         assert_ne!(mix_entropy_word(0), mix_entropy_word(0x1234_5678_9abc_def0));
     }
+
+    #[test]
+    fn host_pad_and_touch_apis_follow_the_published_ds_snapshot() {
+        use super::{
+            NitroTouchData, pad_detect_fold, pad_read, publish_platinum_input_snapshot,
+            tp_get_calibrated_point, tp_get_latest_raw_point_in_auto, tp_init,
+            tp_request_raw_sampling, tp_set_calibrate_param, NitroTouchCalibration,
+        };
+
+        assert!(publish_platinum_input_snapshot(0x0001 | 0x0080, false, true, 120, 64));
+        assert_eq!(pad_detect_fold(), 0);
+        assert_eq!(pad_read(), 0x81);
+        tp_init();
+
+        let mut calibration = NitroTouchCalibration {
+            x0: 0x02AE,
+            y0: 0x058C,
+            x_dot_size: 0x0E25,
+            y_dot_size: 0x1208,
+        };
+        // SAFETY: calibration é uma estrutura alinhada e legível.
+        unsafe { tp_set_calibrate_param(&mut calibration) };
+
+        let mut raw = NitroTouchData::default();
+        // SAFETY: raw é uma estrutura alinhada e gravável.
+        assert_eq!(unsafe { tp_request_raw_sampling(&mut raw) }, 0);
+        assert_eq!((raw.x, raw.y, raw.touch, raw.validity), (120, 64, 1, 0));
+
+        let mut latest = NitroTouchData::default();
+        // SAFETY: latest é uma estrutura alinhada e gravável.
+        unsafe { tp_get_latest_raw_point_in_auto(&mut latest) };
+        let mut calibrated = NitroTouchData::default();
+        // SAFETY: calibrated é gravável e latest é legível.
+        unsafe { tp_get_calibrated_point(&mut calibrated, &latest) };
+        assert_eq!((calibrated.x, calibrated.y, calibrated.touch), (120, 64, 1));
+
+        assert!(!publish_platinum_input_snapshot(0x1000, false, false, 0, 0));
+        assert!(!publish_platinum_input_snapshot(0, false, true, 256, 1));
+        assert!(publish_platinum_input_snapshot(0, true, false, 0, 0));
+        assert_eq!(pad_detect_fold(), 1);
+        assert_eq!(pad_read(), 0);
+    }
+
 }
