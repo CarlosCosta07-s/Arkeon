@@ -678,10 +678,7 @@ mod tests {
         assert!(fifo.read_hardware_mmio(GX_RAM_COUNT_ADDRESS, &mut ram_count));
         assert_eq!(u32::from_le_bytes(ram_count), 0x1234_5678);
         let mut matrix_word = [0_u8; 4];
-        assert!(fifo.read_hardware_mmio(
-            GX_CLIP_MATRIX_RESULT_ADDRESS + 12,
-            &mut matrix_word
-        ));
+        assert!(fifo.read_hardware_mmio(GX_CLIP_MATRIX_RESULT_ADDRESS + 12, &mut matrix_word));
         assert_eq!(u32::from_le_bytes(matrix_word), clip[3]);
     }
 

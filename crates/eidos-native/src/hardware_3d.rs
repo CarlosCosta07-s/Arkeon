@@ -107,15 +107,8 @@ struct RawEidosHardware3dOutput {
 }
 
 unsafe extern "C" {
-    fn arkeon_eidos_g3d_begin(
-        input: *const RawEidosHardware3dInput,
-        reset_engine: i32,
-    ) -> i32;
-    fn arkeon_eidos_g3d_command(
-        opcode: u32,
-        parameters: *const u32,
-        parameter_count: u32,
-    ) -> i32;
+    fn arkeon_eidos_g3d_begin(input: *const RawEidosHardware3dInput, reset_engine: i32) -> i32;
+    fn arkeon_eidos_g3d_command(opcode: u32, parameters: *const u32, parameter_count: u32) -> i32;
     fn arkeon_eidos_g3d_acknowledge_stack_reset(irq_mode: u32) -> i32;
     fn arkeon_eidos_g3d_finish(
         previous_frame_count: u32,
@@ -234,11 +227,7 @@ impl EidosHardware3dBinding<'_, '_> {
         // SAFETY: parameters aponta para uma fatia válida durante a chamada;
         // o bridge C consome os valores imediatamente e não os retém.
         let result = unsafe {
-            arkeon_eidos_g3d_command(
-                u32::from(opcode),
-                parameters.as_ptr(),
-                parameter_count,
-            )
+            arkeon_eidos_g3d_command(u32::from(opcode), parameters.as_ptr(), parameter_count)
         };
         if result != 0 {
             return Err(EidosHardware3dError::NativeFailure(result));
@@ -251,13 +240,9 @@ impl EidosHardware3dBinding<'_, '_> {
     /// # Errors
     ///
     /// Retorna erro se o motor nativo não estiver vinculado.
-    pub fn acknowledge_stack_reset(
-        &mut self,
-        irq_mode: u8,
-    ) -> Result<(), EidosHardware3dError> {
+    pub fn acknowledge_stack_reset(&mut self, irq_mode: u8) -> Result<(), EidosHardware3dError> {
         // SAFETY: o binding mantém o estado I/O instalado até finish/drop.
-        let result =
-            unsafe { arkeon_eidos_g3d_acknowledge_stack_reset(u32::from(irq_mode & 3)) };
+        let result = unsafe { arkeon_eidos_g3d_acknowledge_stack_reset(u32::from(irq_mode & 3)) };
         if result != 0 {
             return Err(EidosHardware3dError::NativeFailure(result));
         }

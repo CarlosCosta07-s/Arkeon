@@ -188,9 +188,7 @@ impl GxGeometryHostSession {
             ));
         }
 
-        let mut binding = self
-            .eidos
-            .bind(&mut io, &texture_data, &texture_palette)?;
+        let mut binding = self.eidos.bind(&mut io, &texture_data, &texture_palette)?;
         if guest.take_geometry_matrix_stack_reset_request() {
             self.vertex_engine.acknowledge_gxstat_write();
             binding.acknowledge_stack_reset(guest.geometry_fifo_irq_mode())?;
@@ -291,8 +289,7 @@ impl GxGeometryHostSession {
                 Ok(()) => {
                     if is_swap {
                         let written = vertex_engine.rasterize_textured_into(back_buffer, vram)?;
-                        report.rasterized_pixels =
-                            report.rasterized_pixels.saturating_add(written);
+                        report.rasterized_pixels = report.rasterized_pixels.saturating_add(written);
                         let _completed_triangles = vertex_engine.take_triangles();
                         mem::swap(front_buffer, back_buffer);
                         back_buffer.clear([0, 0, 0, 0], u32::MAX);
