@@ -7,6 +7,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_InitSystemEntryAddress() -> usize;
     fn Arkeon_Pokeplatinum_SystemAddress() -> usize;
     fn Arkeon_Pokeplatinum_SystemPrefixLayout(values: *mut usize);
+    fn Arkeon_Pokeplatinum_SystemTaskManagerAddresses(values: *mut usize);
 }
 
 /// Host address of the original InitSystem function.
@@ -40,5 +41,17 @@ pub fn system_prefix_layout() -> [usize; 12] {
     let mut values = [0_usize; 12];
     // SAFETY: the C helper writes exactly twelve usize values to this array.
     unsafe { Arkeon_Pokeplatinum_SystemPrefixLayout(values.as_mut_ptr()) };
+    values
+}
+
+/// Returns the actual main/VBlank/post-VBlank/print manager pointers stored in gSystem.
+///
+/// Each value is the host pointer written by the original Platinum InitSystem.
+#[must_use]
+#[allow(unsafe_code)]
+pub fn system_task_manager_addresses() -> [usize; 4] {
+    let mut values = [0_usize; 4];
+    // SAFETY: the C helper writes exactly four uintptr_t values to this array.
+    unsafe { Arkeon_Pokeplatinum_SystemTaskManagerAddresses(values.as_mut_ptr()) };
     values
 }
