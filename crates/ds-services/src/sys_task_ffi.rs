@@ -20,9 +20,11 @@ static SYSTEM_TASK_MANAGER_SLOTS: AtomicPtr<PlatinumSystemTaskManagerPrefixWire>
 /// Host ABI prefix ending at the four task-manager pointers in Platinum's System.
 ///
 /// The six leading callback/data fields follow the pinned upstream
-/// `include/system.h`; the complete game-owned structure remains C-owned.
+/// `include/system.h`; the complete game-owned structure may append the
+/// remaining System fields after this prefix.
+#[derive(Debug)]
 #[repr(C)]
-struct PlatinumSystemTaskManagerPrefixWire {
+pub struct PlatinumSystemTaskManagerPrefixWire {
     vblank_callback: Option<extern "C" fn(*mut c_void)>,
     vblank_callback_data: *mut c_void,
     hblank_callback: Option<extern "C" fn(*mut c_void)>,
@@ -33,6 +35,39 @@ struct PlatinumSystemTaskManagerPrefixWire {
     vblank_task_mgr: *mut SysTaskManagerWire,
     post_vblank_task_mgr: *mut SysTaskManagerWire,
     print_task_mgr: *mut SysTaskManagerWire,
+}
+
+impl PlatinumSystemTaskManagerPrefixWire {
+    /// Creates an empty prefix with all callbacks and task-manager slots cleared.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            vblank_callback: None,
+            vblank_callback_data: ptr::null_mut(),
+            hblank_callback: None,
+            hblank_callback_data: ptr::null_mut(),
+            dummy_callback_10: None,
+            dummy_callback_14: None,
+            main_task_mgr: ptr::null_mut(),
+            vblank_task_mgr: ptr::null_mut(),
+            post_vblank_task_mgr: ptr::null_mut(),
+            print_task_mgr: ptr::null_mut(),
+        }
+    }
+
+    /// Returns manager pointers in Main/VBlank/PostVBlank/Print order.
+    ///
+    /// The pointers remain valid only while the configured OS Main arena and
+    /// this System prefix are retained and before host-arena teardown.
+    #[must_use]
+    pub const fn manager_pointers(&self) -> [*mut SysTaskManagerWire; 4] {
+        [
+            self.main_task_mgr,
+            self.vblank_task_mgr,
+            self.post_vblank_task_mgr,
+            self.print_task_mgr,
+        ]
+    }
 }
 
 /// Assinatura C original de SysTaskFunc.
