@@ -18,10 +18,13 @@ use arkeon_ds_services::{OsThreadKind, OsThreadPriority, OsThreadState};
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession};
 use crate::os_irq_ffi::{OS_GetIrqFunction, OS_IE_FIFO_RECV, OS_InitIrqTable};
 use crate::platinum_irq_stack::{PlatinumIrqStackError, PlatinumIrqStackStatus};
+use crate::os_exception_ffi::OsExceptionInitReport;
 
 /// Falhas ao compor a arena Main e o handshake de locks da sessão Platinum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatinumOsInitFoundationError {
+    /// OS_InitException não conseguiu configurar os vetores guest.
+    Exception(PlatinumOsExceptionInitError),
     /// O loader ainda não configurou o backing DTCM ARM9 de Platinum.
     DtcMemoryNotMapped(GuestMemoryError),
     /// O loader ainda não configurou o backing da Main Arena de Platinum.
@@ -47,6 +50,7 @@ pub enum PlatinumOsInitFoundationError {
 impl Display for PlatinumOsInitFoundationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Exception(error) => Display::fmt(error, formatter),
             Self::DtcMemoryNotMapped(error) => {
                 write!(
                     formatter,
@@ -89,6 +93,7 @@ impl Display for PlatinumOsInitFoundationError {
 impl Error for PlatinumOsInitFoundationError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
+            Self::Exception(error) => Some(error),
             Self::DtcMemoryNotMapped(error) => Some(error),
             Self::IrqStackChecker(error) => Some(error),
             Self::LockPair(error) => Some(error),
@@ -103,9 +108,52 @@ impl Error for PlatinumOsInitFoundationError {
     }
 }
 
+/// Falhas ao instalar o vetor host de exceção na memória guest Platinum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatinumOsExceptionInitError {
+    /// A API C não encontrou uma sessão guest válida ou a escrita falhou.
+    ApiFailure,
+    /// OS_InitException não publicou estado observável na sessão.
+    StateUnavailable,
+}
+
+impl Display for PlatinumOsExceptionInitError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ApiFailure => formatter.write_str("OS_InitException falhou na sessão guest"),
+            Self::StateUnavailable => formatter.write_str("OS_InitException não publicou estado"),
+        }
+    }
+}
+
+impl Error for PlatinumOsExceptionInitError {}
+
+/// Executa OS_InitException pela ABI C host e valida os vetores escritos na sessão.
+///
+/// Requer Main RAM e DTCM já mapeadas. O endereço de OSi_ExceptionHandler é
+/// apenas um token host gravado para compatibilidade de dados; não há CPU ARM.
+pub fn initialize_platinum_os_exception(
+    session: &mut GuestMemorySession,
+) -> Result<OsExceptionInitReport, PlatinumOsExceptionInitError> {
+    let failures_before = crate::os_exception_ffi::os_exception_api_failure_count();
+    session.with_os_exception_c_api(|| crate::os_exception_ffi::os_init_exception());
+    if crate::os_exception_ffi::os_exception_api_failure_count() != failures_before {
+        return Err(PlatinumOsExceptionInitError::ApiFailure);
+    }
+
+    if !session.os_exception_is_initialized() {
+        return Err(PlatinumOsExceptionInitError::StateUnavailable);
+    }
+    session
+        .os_exception_report()
+        .ok_or(PlatinumOsExceptionInitError::StateUnavailable)
+}
+
 /// Falhas ao executar MI_Init no estado MMIO da sessão Platinum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatinumMiInitError {
+    /// OS_InitException ainda não concluiu para esta sessão.
+    ExceptionNotInitialized,
     /// O serviço C MI_Init não conseguiu acessar a sessão guest.
     ApiFailure,
     /// Não foi possível ler um registrador antes/depois da chamada.
@@ -124,6 +172,9 @@ pub enum PlatinumMiInitError {
 impl Display for PlatinumMiInitError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ExceptionNotInitialized => {
+                formatter.write_str("MI_Init exige OS_InitException concluído na mesma sessão")
+            }
             Self::ApiFailure => {
                 formatter.write_str("MI_Init falhou sem uma sessão guest ARM9 vinculada")
             }
@@ -146,9 +197,10 @@ impl Error for PlatinumMiInitError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::GuestMemory(error) => Some(error),
-            Self::ApiFailure | Self::WramBankNotAssigned(_) | Self::Dma0ControlMismatch { .. } => {
-                None
-            }
+            Self::ExceptionNotInitialized
+            | Self::ApiFailure
+            | Self::WramBankNotAssigned(_)
+            | Self::Dma0ControlMismatch { .. } => None,
         }
     }
 }
@@ -174,6 +226,10 @@ pub struct PlatinumMiInitReport {
 pub fn initialize_platinum_mi_after_exception(
     session: &mut GuestMemorySession,
 ) -> Result<PlatinumMiInitReport, PlatinumMiInitError> {
+    if !session.os_exception_is_initialized() {
+        return Err(PlatinumMiInitError::ExceptionNotInitialized);
+    }
+
     let wram_address = GuestAddress::new(arkeon_ds_services::VRAMCNT_REGISTER_BASE + 7);
     let dma_address = GuestAddress::new(arkeon_ds_services::DMA0_CONTROL_HIGH_ADDRESS);
     let mut wram_before = [0_u8; 1];
@@ -570,11 +626,13 @@ pub struct PlatinumOsInitFoundationReport {
     pub irq_stack_checker_initialized: bool,
     /// Status inicial retornado pelo checker IRQ após a instalação.
     pub irq_stack_status: PlatinumIrqStackStatus,
+    /// Vetores de exceção configurados depois do checker IRQ, como no NitroSDK.
+    pub exception: OsExceptionInitReport,
     /// Relatório do handshake OS_InitLock ligado à sessão guest.
     pub lock_pair: OsInitLockPairReport,
 }
 
-/// Executa o prefixo `OS_InitArena → PXI_Init → OS_InitLock → OS_InitArenaEx → OS_InitIrqTable → OS_SetIrqStackChecker`.
+/// Executa o prefixo `OS_InitArena → PXI_Init → OS_InitLock → OS_InitArenaEx → OS_InitIrqTable → OS_SetIrqStackChecker → OS_InitException`.
 ///
 /// O backing precisa ter sido configurado por
 /// `prepare_platinum_main_arena`. OS_InitArena é one-shot; quando já foi
@@ -583,8 +641,10 @@ pub struct PlatinumOsInitFoundationReport {
 /// endpoints e o estado final IPCSYNC antes de iniciar o handshake de locks.
 /// Após OS_InitLock, as etapas ArenaEx e IRQ table seguem a ordem do NitroSDK;
 /// o handler IRQ18 instalado por PXI deve sobreviver à inicialização da tabela.
+/// O checker é executado antes de OS_InitException, que prepara os vetores de
+/// exceção guest e limpa o handler de usuário.
 ///
-/// Esta composição ainda não é a função OS_Init completa do NitroSDK e não inicia o jogo.
+/// A composição ainda não é a função OS_Init completa e não inicia o jogo.
 pub fn initialize_platinum_os_init_foundation(
     session: &mut GuestMemorySession,
     lock_step_limit: u32,
@@ -656,6 +716,10 @@ pub fn initialize_platinum_os_init_foundation(
         ));
     }
 
+    // NitroSDK chama OS_InitException logo depois do checker da pilha IRQ.
+    let exception = initialize_platinum_os_exception(session)
+        .map_err(PlatinumOsInitFoundationError::Exception)?;
+
     Ok(PlatinumOsInitFoundationReport {
         arena_initialized_by_call,
         pxi_initialized: true,
@@ -664,6 +728,7 @@ pub fn initialize_platinum_os_init_foundation(
         pxi_irq_handler_preserved,
         irq_stack_checker_initialized: true,
         irq_stack_status,
+        exception,
         lock_pair,
     })
 }
@@ -774,11 +839,35 @@ mod tests {
     use super::{PlatinumOsInitFoundationError, initialize_platinum_os_init_foundation};
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
+    fn session_with_main_ram_and_dtcm() -> GuestMemorySession {
+        let main_size = (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
+            - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let dtcm_size = arkeon_cartridge::PLATINUM_SDK_TS_DTCM_SIZE as usize;
+        let mut session = GuestMemorySession::new(main_size + dtcm_size, main_size);
+        session
+            .allocate_arm9_main_ram()
+            .expect("mapear Main RAM ARM9 de 4 MiB");
+        session
+            .allocate_region(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_DTCM_BASE),
+                dtcm_size,
+            )
+            .expect("mapear DTCM ARM9 de 16 KiB");
+        session
+    }
+
+    fn initialize_exception(session: &mut GuestMemorySession) {
+        super::initialize_platinum_os_exception(session)
+            .expect("executar OS_InitException depois de mapear Main RAM e DTCM");
+    }
+
     #[test]
     fn post_exception_sequence_runs_mi_v_alarm_and_vram_in_nitro_order() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let previous_mask = crate::os_irq_ffi::OS_GetIrqMask();
-        let mut session = GuestMemorySession::new(64, 32);
+        let mut session = session_with_main_ram_and_dtcm();
+        initialize_exception(&mut session);
         let dma0 = GuestAddress::new(arkeon_ds_services::DMA0_CONTROL_HIGH_ADDRESS);
         session
             .write_u16_le(GuestMemoryDomain::Arm9, dma0, 0xFFFF)
@@ -870,7 +959,8 @@ mod tests {
     #[test]
     fn mi_init_stage_validates_wram_and_dma_readback() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
-        let mut session = GuestMemorySession::new(64, 32);
+        let mut session = session_with_main_ram_and_dtcm();
+        initialize_exception(&mut session);
         let wram = GuestAddress::new(arkeon_ds_services::VRAMCNT_REGISTER_BASE + 7);
         let dma0 = GuestAddress::new(arkeon_ds_services::DMA0_CONTROL_HIGH_ADDRESS);
         session
@@ -915,4 +1005,128 @@ mod tests {
             Err(PlatinumOsInitFoundationError::DtcMemoryNotMapped(_))
         ));
     }
+    #[test]
+    fn mi_init_rejects_calls_before_os_init_exception() {
+        let mut session = GuestMemorySession::new(64, 32);
+        assert_eq!(
+            super::initialize_platinum_mi_after_exception(&mut session),
+            Err(super::PlatinumMiInitError::ExceptionNotInitialized)
+        );
+    }
+
+    #[test]
+    fn os_init_exception_requires_main_ram_and_dtcm_before_writing() {
+        let dtcm_size = arkeon_cartridge::PLATINUM_SDK_TS_DTCM_SIZE as usize;
+        let mut missing_main = GuestMemorySession::new(dtcm_size, dtcm_size);
+        missing_main
+            .allocate_region(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_DTCM_BASE),
+                dtcm_size,
+            )
+            .expect("mapear somente DTCM");
+        assert_eq!(
+            super::initialize_platinum_os_exception(&mut missing_main),
+            Err(super::PlatinumOsExceptionInitError::ApiFailure)
+        );
+        assert!(!missing_main.os_exception_is_initialized());
+
+        let main_size = (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
+            - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let mut missing_dtcm = GuestMemorySession::new(main_size, main_size);
+        missing_dtcm
+            .allocate_arm9_main_ram()
+            .expect("mapear somente Main RAM");
+        assert_eq!(
+            super::initialize_platinum_os_exception(&mut missing_dtcm),
+            Err(super::PlatinumOsExceptionInitError::ApiFailure)
+        );
+        assert!(!missing_dtcm.os_exception_is_initialized());
+    }
+
+    #[test]
+    fn os_init_exception_installs_host_token_in_dtcm_and_main_ram_mirror() {
+        let mut session = session_with_main_ram_and_dtcm();
+        let report = super::initialize_platinum_os_exception(&mut session)
+            .expect("instalar vetores sem debugger");
+        let main_mirror = GuestAddress::new(
+            crate::os_exception_ffi::OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS,
+        );
+        let dtcm_vector =
+            GuestAddress::new(crate::os_exception_ffi::OS_EXCEPTION_DTCM_VECTOR_ADDRESS);
+
+        assert!(!report.debugger_handler_preserved);
+        assert_eq!(report.debugger_handler, None);
+        assert_ne!(report.host_exception_handler_token, 0);
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, main_mirror),
+            Ok(report.host_exception_handler_token)
+        );
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, dtcm_vector),
+            Ok(report.host_exception_handler_token)
+        );
+        assert_eq!(
+            report.exception_vector_value,
+            report.host_exception_handler_token
+        );
+        assert_eq!(
+            report.debugger_vector_value,
+            report.host_exception_handler_token
+        );
+        assert!(session.os_exception_is_initialized());
+    }
+
+    #[test]
+    fn os_init_exception_preserves_valid_debugger_handler_and_existing_vector() {
+        let mut session = session_with_main_ram_and_dtcm();
+        let debugger_address = GuestAddress::new(
+            crate::os_exception_ffi::OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS,
+        );
+        let vector_address =
+            GuestAddress::new(crate::os_exception_ffi::OS_EXCEPTION_DTCM_VECTOR_ADDRESS);
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, debugger_address, 0x0260_1234)
+            .expect("instalar vetor de debugger sintético");
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, vector_address, 0x0200_5678)
+            .expect("preparar vetor DTCM existente");
+
+        let report = super::initialize_platinum_os_exception(&mut session)
+            .expect("preservar debugger Nitro válido");
+        assert!(report.debugger_handler_preserved);
+        assert_eq!(report.debugger_handler, Some(0x0260_1234));
+        assert_eq!(report.exception_vector_value, 0x0200_5678);
+        assert_eq!(report.debugger_vector_value, 0x0260_1234);
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, debugger_address),
+            Ok(0x0260_1234)
+        );
+        assert_eq!(
+            session.read_u32_le(GuestMemoryDomain::Arm9, vector_address),
+            Ok(0x0200_5678)
+        );
+    }
+
+    #[test]
+    fn os_init_exception_replaces_an_out_of_range_debugger_pointer() {
+        let mut session = session_with_main_ram_and_dtcm();
+        let debugger_address = GuestAddress::new(
+            crate::os_exception_ffi::OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS,
+        );
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, debugger_address, 0x025F_FFFF)
+            .expect("preparar endereço fora da faixa de debugger");
+
+        let report = super::initialize_platinum_os_exception(&mut session)
+            .expect("substituir debugger pointer inválido");
+        assert!(!report.debugger_handler_preserved);
+        assert_eq!(report.debugger_handler, None);
+        assert_eq!(
+            report.debugger_vector_value,
+            report.host_exception_handler_token
+        );
+    }
+
+
 }

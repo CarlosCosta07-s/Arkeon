@@ -1356,6 +1356,12 @@ pub struct GuestMemorySession {
     v_alarm_state: VAlarmInitState,
     os_thread_runtime: Option<OsThreadHostRuntime>,
     os_irq_wait_queue: Option<OsThreadQueueId>,
+    os_exception_initialized: bool,
+    os_exception_debugger_handler: Option<u32>,
+    os_exception_report: Option<crate::os_exception_ffi::OsExceptionInitReport>,
+    os_exception_user_handler: Option<crate::os_exception_ffi::OsExceptionHandler>,
+    os_exception_user_handler_arg: usize,
+    os_exception_debugger_hook_requested: bool,
     display_memory: DsDisplayMemory,
     geometry_fifo: DsGeometryFifo,
     os_init_lock_pair_attempted: bool,
@@ -1399,6 +1405,12 @@ impl GuestMemorySession {
             v_alarm_state: VAlarmInitState::new(),
             os_thread_runtime: None,
             os_irq_wait_queue: None,
+            os_exception_initialized: false,
+            os_exception_debugger_handler: None,
+            os_exception_report: None,
+            os_exception_user_handler: None,
+            os_exception_user_handler_arg: 0,
+            os_exception_debugger_hook_requested: false,
             display_memory: DsDisplayMemory::new(),
             geometry_fifo: DsGeometryFifo::new(),
             os_init_lock_pair_attempted: false,
@@ -1732,6 +1744,118 @@ impl GuestMemorySession {
     ///
     /// O runtime mantém o modelo de prioridade e o run-token. A thread host
     /// idle só é iniciada depois, quando o host conecta o produtor de frame/IRQ.
+    /// Executa a adaptação host de OS_InitException sobre as janelas guest
+    /// Main RAM e DTCM já instaladas.
+    ///
+    /// O endereço guest espelhado 0x027FFD9C é resolvido para o backing físico
+    /// 0x023FFD9C da Main RAM de 4 MiB. O vetor NitroSDK fica em
+    /// 0x027E3FDC, no bloco reservado do DTCM ARM9.
+    pub(crate) fn initialize_os_exception_service(
+        &mut self,
+    ) -> Result<crate::os_exception_ffi::OsExceptionInitReport, GuestMemoryError> {
+        use crate::os_exception_ffi::{
+            OS_EXCEPTION_DEBUGGER_HANDLER_END, OS_EXCEPTION_DEBUGGER_HANDLER_START,
+            OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS, OS_EXCEPTION_DTCM_VECTOR_ADDRESS,
+            host_exception_handler_guest_token,
+        };
+
+        let debugger_address = GuestAddress::new(OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS);
+        let vector_address = GuestAddress::new(OS_EXCEPTION_DTCM_VECTOR_ADDRESS);
+        let mut debugger_bytes = [0_u8; 4];
+        let mut vector_bytes = [0_u8; 4];
+
+        // Ler ambos os locais antes de escrever em qualquer um evita estado parcial
+        // quando Main RAM ou DTCM ainda não estão mapeadas.
+        self.read(GuestMemoryDomain::Arm9, debugger_address, &mut debugger_bytes)?;
+        self.read(GuestMemoryDomain::Arm9, vector_address, &mut vector_bytes)?;
+
+        let debugger_value = u32::from_le_bytes(debugger_bytes);
+        let debugger_handler = (OS_EXCEPTION_DEBUGGER_HANDLER_START
+            ..OS_EXCEPTION_DEBUGGER_HANDLER_END)
+            .contains(&debugger_value)
+            .then_some(debugger_value);
+        let host_handler_token = host_exception_handler_guest_token();
+
+        if debugger_handler.is_none() {
+            let token_bytes = host_handler_token.to_le_bytes();
+            self.write(GuestMemoryDomain::Arm9, vector_address, &token_bytes)?;
+            self.write(GuestMemoryDomain::Arm9, debugger_address, &token_bytes)?;
+            vector_bytes = token_bytes;
+            debugger_bytes = token_bytes;
+        }
+
+        self.os_exception_initialized = true;
+        self.os_exception_debugger_handler = debugger_handler;
+        self.os_exception_user_handler = None;
+        self.os_exception_user_handler_arg = 0;
+        self.os_exception_debugger_hook_requested = false;
+
+        let report = crate::os_exception_ffi::OsExceptionInitReport {
+            debugger_handler_preserved: debugger_handler.is_some(),
+            debugger_handler,
+            exception_vector_value: u32::from_le_bytes(vector_bytes),
+            debugger_vector_value: u32::from_le_bytes(debugger_bytes),
+            host_exception_handler_token: host_handler_token,
+        };
+        self.os_exception_report = Some(report);
+        Ok(report)
+    }
+
+    /// Informa se OS_InitException foi concluído para esta sessão.
+    #[must_use]
+    pub const fn os_exception_is_initialized(&self) -> bool {
+        self.os_exception_initialized
+    }
+
+    /// Relatório retido da última inicialização do serviço de exceção.
+    #[must_use]
+    pub const fn os_exception_report(
+        &self,
+    ) -> Option<crate::os_exception_ffi::OsExceptionInitReport> {
+        self.os_exception_report
+    }
+
+    /// Handler de debugger preservado pelo NitroSDK, se havia um ponteiro válido.
+    #[must_use]
+    pub const fn os_exception_debugger_handler(&self) -> Option<u32> {
+        self.os_exception_debugger_handler
+    }
+
+    /// Registra o callback OS_SetUserExceptionHandler para futura integração host.
+    pub(crate) fn set_os_user_exception_handler(
+        &mut self,
+        handler: Option<crate::os_exception_ffi::OsExceptionHandler>,
+        argument: usize,
+    ) {
+        self.os_exception_user_handler = handler;
+        self.os_exception_user_handler_arg = argument;
+    }
+
+    /// Marca o pedido de habilitação do hook debugger somente quando há debugger válido.
+    pub(crate) fn request_os_user_exception_debugger_hook(&mut self) {
+        if self.os_exception_debugger_handler.is_some() {
+            self.os_exception_debugger_hook_requested = true;
+        }
+    }
+
+    /// Informa se existe handler de usuário registrado nesta sessão.
+    #[must_use]
+    pub(crate) const fn os_user_exception_handler_registered(&self) -> bool {
+        self.os_exception_user_handler.is_some()
+    }
+
+    /// Argumento opaco registrado por OS_SetUserExceptionHandler.
+    #[must_use]
+    pub(crate) const fn os_user_exception_handler_argument(&self) -> usize {
+        self.os_exception_user_handler_arg
+    }
+
+    /// Indica se o jogo solicitou habilitar o hook host-only para debugger.
+    #[must_use]
+    pub(crate) const fn os_exception_debugger_hook_requested(&self) -> bool {
+        self.os_exception_debugger_hook_requested
+    }
+
     pub(crate) fn initialize_os_thread_runtime_once(
         &mut self,
     ) -> Result<bool, OsThreadSchedulerError> {
@@ -2032,6 +2156,20 @@ impl GuestMemorySession {
         domain: GuestMemoryDomain,
     ) -> crate::ds_address_ffi::DsAddressApiBindingGuard<'_> {
         crate::ds_address_ffi::bind_ds_address_api(self, domain)
+    }
+
+    /// Vincula OS_InitException e as APIs C de handler de exceção à sessão guest.
+    #[must_use = "mantenha o binding vivo durante as chamadas C de exceção"]
+    pub fn bind_os_exception_c_api(
+        &mut self,
+    ) -> crate::os_exception_ffi::OsExceptionApiBindingGuard<'_> {
+        crate::os_exception_ffi::bind_os_exception_api(self)
+    }
+
+    /// Executa uma chamada C síncrona com o serviço de exceção desta sessão vinculado.
+    pub fn with_os_exception_c_api<R>(&mut self, operation: impl FnOnce() -> R) -> R {
+        let _binding = self.bind_os_exception_c_api();
+        operation()
     }
 
     /// Vincula OS_InitThread e OS_IsThreadAvailable à sessão guest atual.

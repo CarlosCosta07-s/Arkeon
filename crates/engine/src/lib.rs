@@ -46,6 +46,8 @@ pub mod nitro_fs_tables;
 pub mod os_alarm_ffi;
 pub mod os_irq_ffi;
 #[allow(unsafe_code)]
+pub mod os_exception_ffi;
+#[allow(unsafe_code)]
 pub mod os_thread_ffi;
 pub mod os_tick;
 pub mod os_tick_ffi;
@@ -83,6 +85,7 @@ pub use platinum_bootstrap::{
     PlatinumArm9GuestSession, PlatinumArm9MemoryBackings, PlatinumMainArenaPreparation,
     PlatinumMainArenaPreparationError, prepare_platinum_main_arena,
 };
+pub use os_exception_ffi::OsExceptionInitReport;
 pub use platinum_irq_stack::{
     PlatinumIrqStackError, PlatinumIrqStackStatus, initialize_platinum_irq_stack_checker,
     platinum_irq_stack_status, set_platinum_irq_stack_warning_offset,
