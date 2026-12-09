@@ -15,11 +15,11 @@ use arkeon_cartridge::{
     PLATINUM_SDK_TS_MAIN_RAM_START, PlatinumSdkTsDtcMemoryLayout,
     PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
 };
-use arkeon_ds_services::sys_task_ffi::{PlatinumSystemTaskManagerPrefixWire, SysTaskManagerWire};
 use arkeon_ds_services::os_arena_ffi::{
     Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity, Arkeon_HostArenaIsConfigured,
     Arkeon_HostArenaIsInitialized, bind_platinum_main_arena_backing,
 };
+use arkeon_ds_services::sys_task_ffi::{PlatinumSystemTaskManagerPrefixWire, SysTaskManagerWire};
 use arkeon_ds_services::{
     PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT, PlatinumArm9MainArenaBounds, PlatinumArm9MemoryError,
 };
@@ -340,7 +340,10 @@ impl fmt::Debug for PlatinumArm9GuestSession {
         formatter
             .debug_struct("PlatinumArm9GuestSession")
             .field("backings", &self.backings)
-            .field("system_task_managers", &self.system_prefix.manager_pointers())
+            .field(
+                "system_task_managers",
+                &self.system_prefix.manager_pointers(),
+            )
             .field("layout", &self.layout)
             .field("dtcm_layout", &self.dtcm_layout)
             .field("minimum_known_boot_bytes", &self.minimum_known_boot_bytes)
