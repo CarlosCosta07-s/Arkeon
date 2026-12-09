@@ -20,6 +20,7 @@ pub mod nns_exp_heap;
 pub mod os_arena;
 #[allow(unsafe_code)]
 pub mod os_arena_ffi;
+pub mod shared_memory;
 pub mod os_lock;
 pub mod os_system_work;
 pub mod os_thread;
@@ -154,6 +155,7 @@ pub use os_thread::{
     OsThreadState,
 };
 
+pub use shared_memory::{SharedMemoryBacking, SharedMemoryBackingError};
 pub use os_arena::{
     OsArenaAllocation, OsArenaError, OsArenaId, OsArenaManager, OsArenaSide, OsArenaStats,
 };
