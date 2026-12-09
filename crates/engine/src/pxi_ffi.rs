@@ -32,6 +32,7 @@ thread_local! {
     static NEXT_BINDING_ID: Cell<u64> = const { Cell::new(1) };
     static SERVICING_ARM7_FIFO: Cell<bool> = const { Cell::new(false) };
     static LAST_PM_RESPONSE: Cell<Option<u32>> = const { Cell::new(None) };
+    static LAST_RTC_RESPONSE: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
 /// Guarda que mantém os símbolos C de PXI ligados a uma sessão e endpoint.
@@ -261,6 +262,91 @@ extern "C" fn arm9_pm_receive_callback(_tag: c_int, data: u32, error: c_int) {
     if error == 0 {
         LAST_PM_RESPONSE.with(|last| last.set(Some(data)));
     }
+}
+
+extern "C" fn arm9_rtc_receive_callback(_tag: c_int, data: u32, error: c_int) {
+    if error == 0 {
+        LAST_RTC_RESPONSE.with(|last| last.set(Some(data)));
+    }
+}
+
+fn decode_rtc_bcd(value: u32, mask: u32) -> Option<u8> {
+    let packed = (value & mask) as u8;
+    let ones = packed & 0x0F;
+    let tens = (packed >> 4) & 0x0F;
+    if ones > 9 || tens > 9 {
+        return None;
+    }
+    Some(tens * 10 + ones)
+}
+
+/// Lê data e hora pela FIFO RTC da sessão e decodifica os registradores DS.
+pub(crate) fn pxi_read_rtc_datetime_via_fifo() -> Option<arkeon_ds_services::RtcDateTime> {
+    let binding = active_binding()?;
+    if binding.domain != GuestMemoryDomain::Arm9
+        || !binding.service.has_rtc_device()
+        || !binding
+            .service
+            .is_callback_ready(GuestMemoryDomain::Arm7, PXI_FIFO_TAG_RTC)
+            .unwrap_or(false)
+    {
+        return None;
+    }
+
+    if binding
+        .service
+        .set_c_callback(
+            GuestMemoryDomain::Arm9,
+            PXI_FIFO_TAG_RTC,
+            Some(arm9_rtc_receive_callback),
+        )
+        .is_err()
+    {
+        return None;
+    }
+
+    LAST_RTC_RESPONSE.with(|last| last.set(None));
+    if pxi_send_word_by_fifo(PXI_FIFO_TAG_RTC.into(), 0x0000_1000, 0) != PXI_FIFO_SUCCESS {
+        return None;
+    }
+    service_bound_arm7_fifo_step();
+    if binding
+        .service
+        .dispatch_pending(GuestMemoryDomain::Arm9)
+        .is_err()
+        || LAST_RTC_RESPONSE.with(Cell::get) != Some(0x0000_1000)
+    {
+        return None;
+    }
+
+    let mut raw_date = [0_u8; 4];
+    let mut raw_time = [0_u8; 4];
+    if !binding.service.read_rtc_register_bytes(0, &mut raw_date)
+        || !binding.service.read_rtc_register_bytes(4, &mut raw_time)
+    {
+        return None;
+    }
+
+    let date = u32::from_le_bytes(raw_date);
+    let time = u32::from_le_bytes(raw_time);
+    let year = decode_rtc_bcd(date, 0xFF)?;
+    let month = decode_rtc_bcd(date >> 8, 0x1F)?;
+    let day = decode_rtc_bcd(date >> 16, 0x3F)?;
+    let weekday = ((date >> 24) & 0x07) as u8;
+    let hour = decode_rtc_bcd(time, 0x3F)?;
+    let minute = decode_rtc_bcd(time >> 8, 0x7F)?;
+    let second = decode_rtc_bcd(time >> 16, 0x7F)?;
+
+    let date_time = arkeon_ds_services::RtcDateTime::new(
+        u16::from(year) + 2000,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+    )
+    .ok()?;
+    (date_time.weekday == weekday).then_some(date_time)
 }
 
 /// Executa uma consulta Nitro PM de duas palavras pela FIFO PXI bidirecional.
