@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::shared_memory::SharedMemoryBacking;
 
@@ -263,11 +263,19 @@ impl Display for OsArenaError {
             Self::BackingStoragePoisoned => {
                 formatter.write_str("OS arena backing storage lock is poisoned")
             }
-            Self::BackingLengthMismatch { arena, expected, actual } => write!(
+            Self::BackingLengthMismatch {
+                arena,
+                expected,
+                actual,
+            } => write!(
                 formatter,
                 "{arena:?} arena requires {expected} backing bytes, received {actual}"
             ),
-            Self::BackingAlignmentTooSmall { arena, requested, guaranteed } => write!(
+            Self::BackingAlignmentTooSmall {
+                arena,
+                requested,
+                guaranteed,
+            } => write!(
                 formatter,
                 "{arena:?} arena requires {requested}-byte alignment, backing guarantees {guaranteed}"
             ),
