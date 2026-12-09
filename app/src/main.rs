@@ -389,6 +389,8 @@ fn inspect_cartridge(
                 prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
             runtime.transition_to(EnginePhase::LoadingGameData)?;
             let guest_session = preparation.install_into_guest_session()?;
+            let main_arena_low = guest_session.layout().linker_low();
+            let main_arena_high = guest_session.layout().arena_high();
             runtime.attach_platinum_guest_session(guest_session)?;
             let backings = runtime
                 .platinum_guest_session()
@@ -433,8 +435,8 @@ fn inspect_cartridge(
             );
             println!(
                 "Limite Main Arena: {:#010X}..{:#010X}",
-                guest_session.layout().linker_low(),
-                guest_session.layout().arena_high()
+                main_arena_low,
+                main_arena_high
             );
             println!("OS_Init original, InitSystem e NitroMain não foram executados.");
         }
