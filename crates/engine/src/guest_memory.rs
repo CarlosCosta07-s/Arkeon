@@ -41,9 +41,7 @@ use std::ptr::NonNull;
 use std::sync::{Arc, Mutex};
 
 use crate::guest_memory_storage::GuestMemoryStorage;
-use arkeon_ds_services::os_thread::{
-    OsThreadBindingGuard, OsThreadId, OsThreadQueueId,
-};
+use arkeon_ds_services::os_thread::{OsThreadBindingGuard, OsThreadId, OsThreadQueueId};
 
 const GUEST_ADDRESS_SPACE_END: u64 = 1_u64 << 32;
 

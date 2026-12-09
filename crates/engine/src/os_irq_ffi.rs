@@ -1087,8 +1087,8 @@ mod tests {
     #[test]
     fn idle_dispatch_publishes_c_wait_flag_and_returns_run_token_to_launcher() {
         use super::{
-            OS_EnableIrq, OS_IE_V_BLANK, OS_RestoreIrq, OS_SetIrqMask,
-            clear_host_irq_check_flags, clear_host_irq_requests,
+            OS_EnableIrq, OS_IE_V_BLANK, OS_RestoreIrq, OS_SetIrqMask, clear_host_irq_check_flags,
+            clear_host_irq_requests,
         };
         use crate::guest_memory::GuestMemorySession;
         use std::sync::Arc;
