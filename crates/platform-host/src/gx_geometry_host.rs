@@ -8,6 +8,10 @@ use core::fmt::{self, Display, Formatter};
 use std::error::Error;
 use std::mem;
 
+use arkeon_ds_services::vram_memory::DsVramView;
+use arkeon_eidos_native::hardware_3d::{
+    EidosHardware3dBinding, EidosHardware3dError, EidosHardware3dSession,
+};
 use arkeon_engine::guest_memory::GuestMemorySession;
 use arkeon_renderer::g3d::{G3dError, G3dFrameBuffer};
 use arkeon_renderer::gx_fifo::{GxFifoAssemblerError, GxFifoCommandAssembler, GxOpcode};
@@ -30,6 +34,8 @@ pub enum GxGeometryHostError {
     Vertex(GxVertexError),
     /// O snapshot físico ou o mapa dos bancos de VRAM é inválido.
     Vram(VramError),
+    /// O motor 3D de hardware Eidos recusou o estado/comando GX.
+    EidosHardware3d(EidosHardware3dError),
 }
 
 impl Display for GxGeometryHostError {
@@ -39,6 +45,7 @@ impl Display for GxGeometryHostError {
             Self::Framebuffer(error) => write!(formatter, "falha no framebuffer GX: {error}"),
             Self::Vertex(error) => write!(formatter, "falha ao executar geometria GX: {error}"),
             Self::Vram(error) => write!(formatter, "falha ao sincronizar VRAM para GX: {error}"),
+            Self::EidosHardware3d(error) => write!(formatter, "motor 3D Eidos: {error}"),
         }
     }
 }
@@ -50,6 +57,7 @@ impl Error for GxGeometryHostError {
             Self::Framebuffer(error) => Some(error),
             Self::Vertex(error) => Some(error),
             Self::Vram(error) => Some(error),
+            Self::EidosHardware3d(error) => Some(error),
         }
     }
 }
@@ -78,6 +86,12 @@ impl From<VramError> for GxGeometryHostError {
     }
 }
 
+impl From<EidosHardware3dError> for GxGeometryHostError {
+    fn from(error: EidosHardware3dError) -> Self {
+        Self::EidosHardware3d(error)
+    }
+}
+
 /// Resultado de uma chamada limitada de consumo do PIPE GX.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GxGeometryDrainReport {
@@ -91,8 +105,10 @@ pub struct GxGeometryDrainReport {
     pub last_unsupported_opcode: Option<u8>,
     /// Quantidade de fronteiras SWAP_BUFFERS rasterizadas nesta chamada.
     pub frame_boundaries: usize,
-    /// Pixels que passaram no teste de profundidade durante a rasterização.
+    /// Pixels que passaram no teste Z do renderer Rust de referência.
     pub rasterized_pixels: usize,
+    /// Máscara de funcionalidades de hardware que o Eidos não reproduziu.
+    pub eidos_unsupported_features: u32,
     /// Indica que uma instrução ainda aguarda parâmetros para a próxima chamada.
     pub incomplete_command_pending: bool,
 }
@@ -109,6 +125,7 @@ pub struct GxGeometryHostSession {
     front_buffer: G3dFrameBuffer,
     back_buffer: G3dFrameBuffer,
     vram: Vram,
+    eidos: EidosHardware3dSession,
 }
 
 impl GxGeometryHostSession {
@@ -126,6 +143,7 @@ impl GxGeometryHostSession {
             front_buffer,
             back_buffer,
             vram: Vram::new(),
+            eidos: EidosHardware3dSession::new(),
         })
     }
 
@@ -144,34 +162,77 @@ impl GxGeometryHostSession {
         guest: &mut GuestMemorySession,
         max_entries: usize,
     ) -> Result<GxGeometryDrainReport, GxGeometryHostError> {
+        const IO_BYTES: usize = 0x1_0000;
+        const TEXTURE_DATA_BYTES: usize = 0x8_0000;
+        const TEXTURE_PALETTE_BYTES: usize = 0x1_8000;
+
+        let display = guest.display_memory_snapshot();
         let vram_snapshot = guest.vram_memory_snapshot();
         self.vram.sync_physical_snapshot(
             vram_snapshot.physical_bytes(),
             vram_snapshot.bank_controls(),
         )?;
 
+        let mut io = vec![0_u8; IO_BYTES];
+        io[..display.main_registers().len()].copy_from_slice(display.main_registers());
+        io[0x304..0x306].copy_from_slice(display.power_control());
+        io[0x330..0x400].copy_from_slice(guest.geometry_hardware_registers_snapshot());
+
+        let mut texture_data = vec![0_u8; TEXTURE_DATA_BYTES];
+        let mut texture_palette = vec![0_u8; TEXTURE_PALETTE_BYTES];
+        if !vram_snapshot.read_view(DsVramView::TextureData, 0, &mut texture_data)
+            || !vram_snapshot.read_view(DsVramView::TexturePalette, 0, &mut texture_palette)
+        {
+            return Err(GxGeometryHostError::EidosHardware3d(
+                EidosHardware3dError::NativeFailure(-3),
+            ));
+        }
+
+        let mut binding = self
+            .eidos
+            .bind(&mut io, &texture_data, &texture_palette)?;
         if guest.take_geometry_matrix_stack_reset_request() {
             self.vertex_engine.acknowledge_gxstat_write();
+            binding.acknowledge_stack_reset(guest.geometry_fifo_irq_mode())?;
         }
 
         guest.set_geometry_engine_busy(true);
-        let result = self.drain_inner(guest, max_entries);
+        let drain_result = Self::drain_inner(
+            &mut self.assembler,
+            &mut self.vertex_engine,
+            &mut self.front_buffer,
+            &mut self.back_buffer,
+            &self.vram,
+            &mut binding,
+            guest,
+            max_entries,
+        );
         guest.set_geometry_engine_busy(false);
 
-        let matrices = self.vertex_engine.matrices();
+        let native_result = binding.finish()?;
+        let mut report = drain_result?;
         guest.set_geometry_matrix_status(
-            matrices.position_stack_pointer(),
-            matrices.projection_stack_pointer(),
+            ((native_result.gxstat >> 8) & 0x1F) as u8,
+            ((native_result.gxstat >> 13) & 1) as u8,
             false,
-            matrices.stack_error(),
+            native_result.gxstat & 0x8000 != 0,
         );
         guest.set_geometry_test_results(
-            self.vertex_engine.position_test_result(),
-            self.vertex_engine.vector_test_result(),
-            self.vertex_engine.box_test_result(),
+            native_result.position_test.map(|value| value as i32),
+            native_result.vector_test.map(|value| value as i16),
+            native_result.gxstat & (1 << 1) != 0,
         );
-
-        result
+        guest.set_geometry_hardware_results(
+            native_result.ram_count,
+            native_result.clip_matrix,
+            native_result.vector_matrix,
+        );
+        if let Some(rgba) = native_result.rgba {
+            self.front_buffer.replace_rgba8_bytes(&rgba)?;
+        }
+        report.eidos_unsupported_features = native_result.unsupported;
+        report.incomplete_command_pending = self.assembler.is_waiting_for_parameters();
+        Ok(report)
     }
 
     /// Framebuffer publicado no último SWAP_BUFFERS.
@@ -193,7 +254,12 @@ impl GxGeometryHostSession {
     }
 
     fn drain_inner(
-        &mut self,
+        assembler: &mut GxFifoCommandAssembler,
+        vertex_engine: &mut GxVertexEngine,
+        front_buffer: &mut G3dFrameBuffer,
+        back_buffer: &mut G3dFrameBuffer,
+        vram: &Vram,
+        binding: &mut EidosHardware3dBinding<'_, '_>,
         guest: &mut GuestMemorySession,
         max_entries: usize,
     ) -> Result<GxGeometryDrainReport, GxGeometryHostError> {
@@ -204,34 +270,45 @@ impl GxGeometryHostSession {
             };
             report.entries_consumed += 1;
 
-            let Some(command) = self.assembler.push_entry(entry.opcode, entry.parameter)? else {
+            let Some(command) = assembler.push_entry(entry.opcode, entry.parameter)? else {
                 continue;
             };
 
-            let is_swap = command.opcode == GxOpcode::SwapBuffers;
-            match self.vertex_engine.apply(&command) {
+            match binding.submit_command(command.raw_opcode, &command.parameters) {
                 Ok(()) => {
                     report.commands_executed += 1;
-                    if is_swap {
-                        let written = self
-                            .vertex_engine
-                            .rasterize_textured_into(&mut self.back_buffer, &self.vram)?;
-                        report.rasterized_pixels = report.rasterized_pixels.saturating_add(written);
-                        let _completed_triangles = self.vertex_engine.take_triangles();
-                        mem::swap(&mut self.front_buffer, &mut self.back_buffer);
-                        self.back_buffer.clear([0, 0, 0, 0], u32::MAX);
-                        report.frame_boundaries += 1;
-                    }
                 }
-                Err(GxVertexError::UnsupportedOpcode(raw_opcode)) => {
+                Err(EidosHardware3dError::NativeFailure(-2)) => {
                     report.unsupported_commands += 1;
-                    report.last_unsupported_opcode = Some(raw_opcode);
+                    report.last_unsupported_opcode = Some(command.raw_opcode);
+                    continue;
                 }
                 Err(error) => return Err(error.into()),
             }
+
+            let is_swap = command.opcode == GxOpcode::SwapBuffers;
+            match vertex_engine.apply(&command) {
+                Ok(()) => {
+                    if is_swap {
+                        let written = vertex_engine.rasterize_textured_into(back_buffer, vram)?;
+                        report.rasterized_pixels =
+                            report.rasterized_pixels.saturating_add(written);
+                        let _completed_triangles = vertex_engine.take_triangles();
+                        mem::swap(front_buffer, back_buffer);
+                        back_buffer.clear([0, 0, 0, 0], u32::MAX);
+                        report.frame_boundaries += 1;
+                    }
+                }
+                Err(GxVertexError::UnsupportedOpcode(_)) => {}
+                Err(_) => {
+                    // Eidos is the authoritative hardware 3D engine. The Rust
+                    // executor remains a reference path and may not implement
+                    // every legal DS matrix/lighting operation yet.
+                }
+            }
         }
 
-        report.incomplete_command_pending = self.assembler.is_waiting_for_parameters();
+        report.incomplete_command_pending = assembler.is_waiting_for_parameters();
         Ok(report)
     }
 }
