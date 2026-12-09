@@ -1343,3 +1343,28 @@ Até essa unificação, o prefixo de OS_Init é uma composição parcial de serv
 A unificação do backing fecha a divergência de armazenamento da Main RAM, mas não é equivalente ao boot completo. O estado global `OsArenaHostState` retém um clone do backing e ainda precisa participar de um teardown coordenado, depois que heaps, SysTaskManagers, callbacks IRQ/VBlank e threads deixarem de guardar ponteiros. Não se deve chamar `Arkeon_ResetHostArenas` enquanto qualquer ponteiro C puder permanecer em uso.
 
 Os quatro `SysTaskManager` e `Heap_InitSystem` agora podem reservar memória na mesma região física via `OS_AllocFromMainArenaLo`; a composição deles com o `System` Platinum original e o ciclo de vida persistente da sessão ainda não foi demonstrada. `OS_Init`, `InitSystem`, `NitroMain`, primeiro VBlank real, primeiro frame e gameplay continuam pendentes. A auditoria 18.35 deve ser lida como o diagnóstico anterior à correção desta seção, não como o estado atual do backing.
+
+
+## 18.37 Heaps raiz e SysTaskManagers ligados à Main RAM guest (09/12/2026)
+
+### Composição implementada
+
+- `Arkeon_InitializePlatinumHeapSystem(pre_size)` inicializa o metadata block e os quatro root heaps do perfil original (System `0xD200`, Save `0x20E00`, Debug `0x10`, Application `0x10D800`) usando `OS_AllocFromMainArenaLo`. Os tamanhos e `HEAP_ID_MAX = 128` vêm das constantes canônicas de `platinum_heap_profile.rs`.
+- `Arkeon_InitializePlatinumSystemTaskManagers(system)` aloca, inicializa e vincula os quatro managers no mesmo Main arena backing, na ordem Main/VBlank/PostVBlank/Print e capacidades 160/32/32/4. A operação captura o cursor inicial e tenta restaurá-lo se reserva, inicialização ou binding falhar.
+- `Arkeon_ResetHostArenas` faz unbind dos wrappers globais, invalida as tabelas Platinum/NNS e só depois descarta o estado host da arena. O objeto `System` fornecido deve continuar vivo até o unbind.
+- `PlatinumSystemTaskManagerPrefixWire` expõe um construtor vazio e os ponteiros dos quatro managers. Ele representa o prefixo necessário para os campos de task manager, não substitui a estrutura `System` completa do jogo.
+- `initialize_platinum_os_init_heap_and_task_managers` compõe a fundação host de OS_Init, os heaps raiz e os quatro managers numa única operação ordenada.
+- O diagnóstico CLI `--prepare-os-init` usa essa composição com um prefixo `System` local e um guard de teardown. O guard não inicia tarefas nem callbacks; ele só limpa bindings antes de destruir o prefixo.
+
+### Testes
+
+- `os_arena_ffi::tests::platinum_heap_and_system_managers_share_the_guest_main_ram_backing` prepara Main RAM guest e Main Arena como aliases, inicializa os heaps, aloca os quatro managers, verifica seus ponteiros dentro do mesmo intervalo físico, executa e remove uma tarefa e confirma que teardown limpa os campos do prefixo `System`.
+- A CI desktop `48215669484` passou em Linux/Windows e SDL3/OpenGL; o teste integrado acima passou no workspace test run de Linux e Windows.
+- A execução Android arm64 associada à revisão intermediária falhou no lint `unsafe_code` do novo wrapper de engine. A permissão foi limitada à função FFI de composição em `platinum_os_init.rs`; a revisão posterior `48216356717` está em validação para confirmar o cross-compile Android com essa correção.
+
+### O que ainda não é boot completo
+
+- O diagnóstico usa `pre_size = 0` explicitamente porque a coleta de oito palavras por `OS_GetLowEntropyData` e o MD5 original por `MATH_CalcMD5` ainda não foram conectados ao serviço host. O algoritmo final de Platinum (somar os 16 bytes, modulo 256 e arredondar para múltiplo de 4) já está modelado; zero não deve ser apresentado como resultado autêntico de digest.
+- A sequência ainda não executa `FX_Init`, `GX_SetPower/GX_Init`, `OS_InitTick`, `FS_Init/FS_LoadTable`, `CheckForMemoryTampering`, `InitVRAM`, `InitKeypadAndTouchpad`, `InitApplication` nem `NitroMain`.
+- O código original `NitroMain` contém o loop principal, atualização de input, aplicações, tarefas, espera por VBlank e `SoundSystem_Tick`. O Arkeon ainda não demonstrou esse loop original em execução persistente, primeiro frame real, abertura de título ou gameplay.
+- O serviço OS arena permanece global no host. O guard atual é adequado ao diagnóstico sem tarefas ativas; uma sessão de jogo persistente precisa possuir explicitamente o ciclo de vida de arenas, heaps, `System`, IRQ/VBlank e worker, e só fazer teardown após `EnginePhase::Stopped` e quiescência de todos os callbacks.
