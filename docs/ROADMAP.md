@@ -602,3 +602,20 @@ Esta etapa fecha duas fronteiras chamadas diretamente por unidades originais de 
 A amostra de touchscreen host já chega calibrada e normalizada em 256×192; o adaptador não reaplica a calibração analógica do hardware. TP_RequestRawSampling escreve a amostra mais recente e retorna FALSE, encerrando o polling síncrono do SDK sem spinning. Isso fecha a API de input usada por system.c, mas não representa ainda o ciclo completo de amostragem ARM7 nem comprova gameplay.
 
 A nova ABI de FSFile é síncrona e ROM-only para os callsites integrados nesta etapa. Escrita em arquivo, operações por archive arbitrário, fila assíncrona e DMA real permanecem fora do escopo. A aprovação da compilação do host e dos testes ainda depende da execução dos workflows gerados por estes commits.
+
+### Subetapa 1.26 — Execução das rotinas originais InitVRAM e input (09/12/2026)
+
+Esta etapa estende o caminho depois de InitSystem sem substituir as funções de Pokémon Platinum por simulações. Os probes C expõem os endereços reais de InitVRAM e InitKeypadAndTouchpad; o runner Rust os chama sob um único binding ARM9 compartilhado por DS address, GX LCDC, OS e MI.
+
+- [x] Unificar os serviços de endereço guest, GX LCDC e bootstrap OS/MI no mesmo guard ARM9, evitando duas sessões/bindings concorrentes para o mesmo GuestMemorySession.
+- [x] Ligar as primitivas MI genéricas derivadas do Eidos ao callback de tradução de ponteiros DS do Arkeon; ponteiros host continuam sem alteração.
+- [x] Preservar o alinhamento do endereço guest e permitir backings host byte-aligned, pois as rotinas MI selecionadas usam acessos little-endian byte a byte.
+- [x] Corrigir a assinatura de MI_CpuFillFast para o valor de 32 bits do contrato Nitro; InitVRAM preenche OAM com a palavra 0x000000C0, não com repetição do byte 0xC0.
+- [x] Expor probes para InitVRAM e InitKeypadAndTouchpad no objeto C original e adicionar run_platinum_post_init.
+- [x] Adicionar teste integrado que prepara backings VRAM/palette/OAM com um padrão e chama as duas rotinas upstream, verificando o resultado e os contadores de falha.
+- [ ] Obter aprovação de formatação, compilação, teste integrado, ABI C/Rust e Clippy no Linux/Windows, além do build SDL3/OpenGL.
+- [ ] Incorporar esse estágio ao launcher de sessão real após InitSystem, antes de iniciar NitroMain; o loop principal ainda não está executando.
+- [ ] Validar o primeiro frame e a tela inicial com uma imagem ARM9 e um cartucho Platinum legítimos no ambiente do usuário.
+
+O tradutor MI só converte valores de ponteiro dentro das janelas DS guest conhecidas (0x02xxxxxx–0x07xxxxxx) quando existe binding de sessão. O callback resolve o intervalo por meio dos backings especializados de VRAM LCDC, palette/OAM ou memória comum; nenhuma rotina C recebe um ponteiro host fabricado para um intervalo não mapeado. O teste sem ROM verifica apenas as rotinas originais de hardware e o comportamento das APIs host, não o boot do jogo.
+
