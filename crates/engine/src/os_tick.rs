@@ -23,6 +23,12 @@ pub fn elapsed_nanos_to_ds_ticks(elapsed_nanos: u64) -> u64 {
     u64::try_from(numerator / denominator).unwrap_or(u64::MAX)
 }
 
+/// Converte milissegundos para ticks com a mesma aritmética de OS_MilliSecondsToTicks.
+#[must_use]
+pub fn milliseconds_to_ds_ticks(milliseconds: u32) -> u64 {
+    (SYSTEM_CLOCK_HZ / 1_000 * u64::from(milliseconds)) / TICK_DIVISOR
+}
+
 /// Converte uma quantidade de ticks DS em nanossegundos, arredondando para baixo.
 #[must_use]
 pub fn ds_ticks_to_elapsed_nanos(ticks: u64) -> u128 {
@@ -181,8 +187,18 @@ impl OsTickClock {
 mod tests {
     use super::{
         OsTickClock, OsTickClockError, ds_ticks_to_elapsed_nanos, elapsed_nanos_to_ds_ticks,
+        milliseconds_to_ds_ticks,
     };
     use crate::frame_clock::{SYSTEM_CLOCK_HZ, TICK_DIVISOR};
+
+    #[test]
+    fn millisecond_conversion_matches_the_nitrosdk_macro_integer_order() {
+        assert_eq!(milliseconds_to_ds_ticks(0), 0);
+        assert_eq!(milliseconds_to_ds_ticks(1), 523);
+        assert_eq!(milliseconds_to_ds_ticks(10), 5_236);
+        assert_eq!(milliseconds_to_ds_ticks(1_000), 523_640);
+        assert_eq!(milliseconds_to_ds_ticks(u32::MAX), (SYSTEM_CLOCK_HZ / 1_000 * u64::from(u32::MAX)) / TICK_DIVISOR);
+    }
 
     #[test]
     fn host_monotonic_source_never_regresses() {
