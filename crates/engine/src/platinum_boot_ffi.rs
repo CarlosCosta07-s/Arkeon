@@ -72,6 +72,24 @@ pub struct NitroTouchCalibration {
     pub y_dot_size: u16,
 }
 
+const _: () = {
+    assert!(core::mem::size_of::<NitroTouchData>() == 12);
+    assert!(core::mem::align_of::<NitroTouchData>() == 2);
+    assert!(core::mem::offset_of!(NitroTouchData, x) == 0);
+    assert!(core::mem::offset_of!(NitroTouchData, y) == 2);
+    assert!(core::mem::offset_of!(NitroTouchData, z1) == 4);
+    assert!(core::mem::offset_of!(NitroTouchData, z2) == 6);
+    assert!(core::mem::offset_of!(NitroTouchData, touch) == 8);
+    assert!(core::mem::offset_of!(NitroTouchData, validity) == 10);
+
+    assert!(core::mem::size_of::<NitroTouchCalibration>() == 8);
+    assert!(core::mem::align_of::<NitroTouchCalibration>() == 2);
+    assert!(core::mem::offset_of!(NitroTouchCalibration, x0) == 0);
+    assert!(core::mem::offset_of!(NitroTouchCalibration, y0) == 2);
+    assert!(core::mem::offset_of!(NitroTouchCalibration, x_dot_size) == 4);
+    assert!(core::mem::offset_of!(NitroTouchCalibration, y_dot_size) == 6);
+};
+
 /// Publica a última amostra de entrada host para os serviços Nitro de Platinum.
 ///
 /// Usa a máscara DS A/B/Select/Start/direções/L/R/X/Y nos bits 0–11.
