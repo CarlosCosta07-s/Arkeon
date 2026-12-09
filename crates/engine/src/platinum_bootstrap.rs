@@ -311,6 +311,21 @@ pub struct PlatinumArm9GuestSession {
     dtcm_backing_size: usize,
 }
 
+impl fmt::Debug for PlatinumArm9GuestSession {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PlatinumArm9GuestSession")
+            .field("backings", &self.backings)
+            .field("layout", &self.layout)
+            .field("dtcm_layout", &self.dtcm_layout)
+            .field("minimum_known_boot_bytes", &self.minimum_known_boot_bytes)
+            .field("host_base_alignment", &self.host_base_alignment)
+            .field("main_ram_backing_size", &self.main_ram_backing_size)
+            .field("dtcm_backing_size", &self.dtcm_backing_size)
+            .finish_non_exhaustive()
+    }
+}
+
 impl PlatinumArm9GuestSession {
     /// Mapa guest persistente com os dois backings ARM9 instalados.
     #[must_use]
