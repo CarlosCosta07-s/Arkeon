@@ -26,6 +26,8 @@ Pokémon Platinum (pret/pokeplatinum)
 
 O código nativo Eidos está isolado em `crates/eidos-native` e é compilado como C11. O adaptador `crates/renderer/src/eidos_native.rs` mantém as APIs de modelo NSBMD/NSBTX, matrizes e GX de display list. O frame host Platinum usa o `hw3d.c` do Eidos como motor 3D ativo: o consumidor da FIFO GX monta os comandos e os encaminha aos ports diretos do Eidos; o bridge vincula temporariamente snapshots de I/O, TextureData e TexturePalette provenientes da sessão guest; `SWAP_BUFFERS` publica o RGBA do Eidos no framebuffer consumido pelo compositor 2D. O Arkeon também publica GXSTAT, RAM_COUNT, POS/VEC_TEST e matrizes de resultado de volta na memória guest. O compositor 2D Eidos recebe snapshots de registradores, paletas, OAM, janelas BG/OBJ, paletas estendidas e bancos LCDC. Os renderizadores Rust anteriores continuam disponíveis como referência/fallback. A instância estática upstream `hw3d.c` é protegida por uma sessão global serial; o contrato de workers do Eidos permanece serial. `EidosAudioSession` aceita os bytes SDAT já obtidos pelos leitores/FS do Arkeon e produz blocos PCM16 estéreo para o futuro callback do host; a abertura de um SDAT inválido é testada. `EidosNsbmdModel` recebe um membro NARC já lido pelo VFS do Arkeon, copia e analisa os bytes com o loader NSBMD nativo e expõe counts, metadados de shapes/nodes e renderização software com matrizes fx32. O renderer permite fornecer bindings nomeados de imagens RGBA8; o resolver do Eidos associa cada binding ao nome de textura referenciado pelas shapes, sem assumir a propriedade dos pixels.
 
+A ponte de entrada permanece no lado do Arkeon: Winit e SDL3 entregam snapshots normalizados e os wrappers host implementam PAD_Read/PAD_DetectFold e TP_* conforme a ABI esperada pelo código de Platinum. O Eidos fornece os motores genéricos de renderização, áudio e frame; não é usado como substituto dos serviços de entrada Nitro específicos do jogo. A ABI FSFile também é própria do Arkeon e encaminha chamadas de Platinum ao NitroFsFileRuntime/registry ROM-only.
+
 ## Componentes reutilizados
 
 | Área | Origem | Estado |
@@ -34,7 +36,8 @@ O código nativo Eidos está isolado em `crates/eidos-native` e é compilado com
 | 3D GX/matrizes/texturas/NSBMD/rasterizador | `engine/g3d/` | `gx.c`, `texture.c`, `raster.c` e `hw3d.c` compilados no alvo C11; bridge liga ports GX, registradores de resultado e vistas guest de textura/paleta; `avatar_version` específico do port é desativado e a captura usa o compositor 2D Eidos integrado |
 | Áudio SDAT/SSEQ/SBNK/SWAR/SWAV/mixer | `engine/audio/` | vendorizado; incluído no alvo C99; sessão SSEQ PCM16 exposta ao host |
 | Frame/VBlank/profiling | `engine/frame/` | vendorizado; incluído no alvo C99 |
-| SDL3 host e input | `engine/platform/` | fontes preservadas; adaptador ativo pendente |
+| SDL3 host e input | `engine/platform/` + adaptador Arkeon | snapshot SDL3 traduzido para botões DS/stylus e publicado nas APIs PAD/TP de Platinum; o event mapper Winit/WGPU também alimenta o mesmo contrato |
+| NitroFS / FSFile | serviços próprios do Arkeon | FS_InitFile/OpenFile/ReadFile/CloseFile ligados ao NitroFsFileRuntime; não são APIs do Eidos e não importam o VFS específico de Black/White |
 | OpenGL / SDL3 GPU | `engine/platform/plat_gl*`, `plat_sdlgpu*` | fontes preservadas; ativação pendente |
 | HLSL | `engine/platform/shaders/` | fontes preservadas; geração/compilação pendente |
 
