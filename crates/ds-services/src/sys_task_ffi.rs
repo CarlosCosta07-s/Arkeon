@@ -37,10 +37,11 @@ pub struct PlatinumSystemTaskManagerPrefixWire {
     print_task_mgr: *mut SysTaskManagerWire,
 }
 
-// The prefix lives in a Box owned by the persistent Platinum ARM9 session.
-// Its manager pointers are only read/written through the serialized game
-// execution stream; moving the Box between host owners does not move its
-// allocation. The referenced managers live in the same retained Main arena.
+// SAFETY: the prefix is boxed by the persistent Platinum ARM9 session,
+// so moving its owner never relocates the object addressed by the C binding.
+// The raw manager pointers refer into the same retained Main-arena backing.
+// All reads/writes of these fields and managers must remain serialized by the
+// single game run-token; the type is Send but deliberately not Sync.
 unsafe impl Send for PlatinumSystemTaskManagerPrefixWire {}
 
 impl PlatinumSystemTaskManagerPrefixWire {
