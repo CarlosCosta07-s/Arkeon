@@ -608,6 +608,31 @@ pub fn pm_is_initialized() -> bool {
     PM_INITIALIZED.load(Ordering::Acquire)
 }
 
+/// NitroSDK PM_GetBackLight: consulta o estado real do responder PM via PXI.
+///
+/// # Safety
+///
+/// Cada ponteiro não nulo deve apontar para um PMBackLightSwitch gravável.
+#[allow(unsafe_code)]
+#[allow(non_snake_case)]
+#[unsafe(export_name = "PM_GetBackLight")]
+pub unsafe extern "C" fn pm_get_backlight(top: *mut core::ffi::c_int, bottom: *mut core::ffi::c_int) {
+    let Some(state) = crate::pxi_ffi::pxi_probe_pm_backlight_via_fifo() else {
+        record_failure();
+        return;
+    };
+
+    // SAFETY: o contrato C exige que os ponteiros não nulos sejam saídas válidas.
+    unsafe {
+        if !top.is_null() {
+            top.write(if state & 0x08 != 0 { 1 } else { 0 });
+        }
+        if !bottom.is_null() {
+            bottom.write(if state & 0x04 != 0 { 1 } else { 0 });
+        }
+    }
+}
+
 /// Executa a sequência OS_Init e não mascara falhas das etapas dependentes de ARM7.
 ///
 /// Bits pendentes: bit 1 CTRDG, bit 2 CARD, bit 3 PM. O bit 0 (Reset) é limpo
