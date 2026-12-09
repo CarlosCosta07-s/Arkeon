@@ -435,8 +435,7 @@ fn inspect_cartridge(
             );
             println!(
                 "Limite Main Arena: {:#010X}..{:#010X}",
-                main_arena_low,
-                main_arena_high
+                main_arena_low, main_arena_high
             );
             println!("OS_Init original, InitSystem e NitroMain não foram executados.");
         }
