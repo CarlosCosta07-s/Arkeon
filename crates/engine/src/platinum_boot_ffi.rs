@@ -616,7 +616,10 @@ pub fn pm_is_initialized() -> bool {
 #[allow(unsafe_code)]
 #[allow(non_snake_case)]
 #[unsafe(export_name = "PM_GetBackLight")]
-pub unsafe extern "C" fn pm_get_backlight(top: *mut core::ffi::c_int, bottom: *mut core::ffi::c_int) {
+pub unsafe extern "C" fn pm_get_backlight(
+    top: *mut core::ffi::c_int,
+    bottom: *mut core::ffi::c_int,
+) {
     let Some(state) = crate::pxi_ffi::pxi_probe_pm_backlight_via_fifo() else {
         record_failure();
         return;
