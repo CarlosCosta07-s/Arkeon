@@ -12,6 +12,9 @@ use arkeon_ds_services::{
     DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_POWER_CONTROL_ADDRESS, DsInputError, DsTouchPoint,
     DsVramView, VRAM_LCDC_ADDRESS_BASE,
 };
+use arkeon_eidos_native::hardware_2d::{
+    EidosHardware2dError, EidosHardware2dState, render as render_eidos_hardware_2d,
+};
 use arkeon_engine::battle_remaster::{
     BattleCommand, BattleRemasterLayout, BattleTouchPoint, BattleUiAction, BattleUiPage,
     BattleWidgetKind,
@@ -29,9 +32,6 @@ use arkeon_engine::unified_view::{
     resolve_scene,
 };
 use arkeon_renderer::eidos_native::{EidosMatrix4, EidosNsbmdNsbtxScene, EidosNsbmdSceneError};
-use arkeon_eidos_native::hardware_2d::{
-    EidosHardware2dError, EidosHardware2dState, render as render_eidos_hardware_2d,
-};
 use arkeon_renderer::g3d::G3dFrameBuffer;
 use arkeon_renderer::hardware_2d::{
     Hardware2dError, Hardware2dFrame, Hardware2dMemory, Hardware2dPairFrame, Hardware2dRenderer,

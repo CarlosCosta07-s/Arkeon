@@ -11,8 +11,8 @@ use std::fmt::{self, Display, Formatter};
 use arkeon_ds_services::os_arena_ffi::{
     Arkeon_HostArenaIsConfigured, Arkeon_HostArenaIsInitialized, OS_InitArena, OS_InitArenaEx,
 };
-use arkeon_ds_services::{OsInitLockPairError, OsInitLockPairReport};
 use arkeon_ds_services::sys_task_ffi::PlatinumSystemTaskManagerPrefixWire;
+use arkeon_ds_services::{OsInitLockPairError, OsInitLockPairReport};
 use arkeon_ds_services::{OsThreadKind, OsThreadPriority, OsThreadState};
 
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession};
