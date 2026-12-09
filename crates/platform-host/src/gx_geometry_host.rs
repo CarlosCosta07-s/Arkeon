@@ -413,6 +413,15 @@ mod tests {
             )
             .unwrap();
 
+        // DISP3DCNT bit 0 habilita o acesso às texturas pela Geometry Engine.
+        guest
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0400_0060),
+                &1_u16.to_le_bytes(),
+            )
+            .unwrap();
+
         // O slot GX recebe os mesmos bytes que o guest gravou no banco A.
         let snapshot = guest.vram_memory_snapshot();
         let mut first_texel = [0_u8; 2];
