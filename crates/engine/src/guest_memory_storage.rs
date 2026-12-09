@@ -1,93 +1,82 @@
-//! Backing de bytes guest com endereço host estável e alinhamento explícito.
+//! Backing guest compartilhável, alinhado e com endereço host estável.
 //!
-//! A alocação e a construção das fatias são confinadas a este módulo. O mapa
-//! mantém a propriedade exclusiva do armazenamento; ponteiros crus só são
-//! expostos pelo resolvedor de baixo nível com contrato de sessão/run-token.
+//! O handle mantém uma única alocação Arc-backed que também pode ser entregue
+//! ao OsArenaManager. Leituras e escritas seguras usam closures bloqueadas;
+//! ponteiros crus seguem o contrato exclusivo do guest run-token.
 
-use std::alloc::{Layout, alloc_zeroed, dealloc};
-use std::ptr::NonNull;
+use arkeon_ds_services::{SharedMemoryBacking, SharedMemoryBackingError};
 
-const GUEST_MEMORY_ALIGNMENT: usize = 64;
-
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct GuestMemoryStorage {
-    pointer: NonNull<u8>,
-    layout: Layout,
+    backing: SharedMemoryBacking,
 }
-
-// SAFETY: o tipo possui exclusivamente a alocação. Movê-lo entre threads não
-// move os bytes; acesso compartilhado/mutável continua sujeito ao proprietário.
-unsafe impl Send for GuestMemoryStorage {}
 
 impl GuestMemoryStorage {
     /// Aloca bytes zerados com endereço base alinhado.
     pub(crate) fn try_new(size: usize) -> Option<Self> {
-        if size == 0 {
-            return None;
-        }
-
-        let layout = Layout::from_size_align(size, GUEST_MEMORY_ALIGNMENT).ok()?;
-        // SAFETY: layout tem tamanho positivo e alinhamento potência de dois.
-        // A alocação é possuída exclusivamente pelo valor retornado.
-        let pointer = NonNull::new(unsafe { alloc_zeroed(layout) })?;
-        Some(Self { pointer, layout })
+        Some(Self {
+            backing: SharedMemoryBacking::try_new(size, 64)?,
+        })
     }
 
-    /// Copia um vetor para um backing alinhado.
+    /// Copia um vetor para um backing compartilhável alinhado.
     pub(crate) fn from_vec(bytes: Vec<u8>) -> Option<Self> {
-        if bytes.is_empty() {
-            return None;
-        }
-        let mut storage = Self::try_new(bytes.len())?;
-        storage.as_mut_slice().copy_from_slice(&bytes);
-        Some(storage)
+        Some(Self {
+            backing: SharedMemoryBacking::from_bytes(&bytes, 64)?,
+        })
     }
 
-    /// Fatia imutável de todos os bytes inicializados.
-    pub(crate) fn as_slice(&self) -> &[u8] {
-        // SAFETY: o ponteiro possui layout.size() bytes inicializados e vivos.
-        // O empréstimo compartilhado não permite mutação pelo proprietário.
-        unsafe { std::slice::from_raw_parts(self.pointer.as_ptr(), self.layout.size()) }
+    /// Cria um wrapper guest sobre um backing compartilhado já existente.
+    pub(crate) fn from_shared(backing: SharedMemoryBacking) -> Option<Self> {
+        (!backing.is_empty()).then_some(Self { backing })
     }
 
-    /// Fatia mutável exclusiva de todos os bytes.
-    pub(crate) fn as_mut_slice(&mut self) -> &mut [u8] {
-        // SAFETY: o ponteiro possui layout.size() bytes e &mut self garante
-        // exclusividade deste acesso através do proprietário.
-        unsafe { std::slice::from_raw_parts_mut(self.pointer.as_ptr(), self.layout.size()) }
+    /// Fatia imutável acessada enquanto o lock do armazenamento está retido.
+    pub(crate) fn with_bytes<R>(
+        &self,
+        operation: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, SharedMemoryBackingError> {
+        self.backing.with_bytes(operation)
     }
 
-    /// Ponteiro base; sua utilização exige o contrato do GuestMemoryMap.
-    pub(crate) fn as_mut_ptr(&mut self) -> *mut u8 {
-        self.pointer.as_ptr()
+    /// Fatia mutável acessada enquanto o lock do armazenamento está retido.
+    pub(crate) fn with_bytes_mut<R>(
+        &self,
+        operation: impl FnOnce(&mut [u8]) -> R,
+    ) -> Result<R, SharedMemoryBackingError> {
+        self.backing.with_bytes_mut(operation)
+    }
+
+    /// Ponteiro base estável; uso externo exige o guest run-token.
+    pub(crate) fn as_mut_ptr(&self) -> Result<*mut u8, SharedMemoryBackingError> {
+        self.backing.base_pointer().map(|pointer| pointer.as_ptr())
     }
 
     /// Tamanho exato do backing.
     pub(crate) const fn len(&self) -> usize {
-        self.layout.size()
+        self.backing.len()
     }
 
-    /// Copia os bytes para o formato de propriedade pública do mapa.
-    pub(crate) fn to_vec(&self) -> Vec<u8> {
-        self.as_slice().to_vec()
+    /// Handle clonável para compartilhar exatamente os mesmos bytes.
+    pub(crate) fn shared_backing(&self) -> SharedMemoryBacking {
+        self.backing.clone()
+    }
+
+    /// Copia os bytes para a API de retorno de propriedade do mapa.
+    pub(crate) fn to_vec(&self) -> Option<Vec<u8>> {
+        self.with_bytes(<[u8]>::to_vec).ok()
     }
 
     #[cfg(test)]
     pub(crate) fn address(&self) -> usize {
-        self.pointer.as_ptr() as usize
+        self.as_mut_ptr()
+            .expect("shared guest memory backing lock")
+            as usize
     }
 
     #[cfg(test)]
     pub(crate) const fn alignment(&self) -> usize {
-        self.layout.align()
-    }
-}
-
-impl Drop for GuestMemoryStorage {
-    fn drop(&mut self) {
-        // SAFETY: pointer foi criado com alloc_zeroed usando este layout exato
-        // e é liberado uma única vez pelo proprietário.
-        unsafe { dealloc(self.pointer.as_ptr(), self.layout) };
+        self.backing.alignment()
     }
 }
 
@@ -100,13 +89,27 @@ mod tests {
         let storage = GuestMemoryStorage::try_new(37).expect("alocar backing");
         assert_eq!(storage.len(), 37);
         assert_eq!(storage.address() % storage.alignment(), 0);
-        assert_eq!(storage.as_slice(), &[0; 37]);
+        storage
+            .with_bytes(|bytes| assert_eq!(bytes, &[0; 37]))
+            .expect("read storage");
     }
 
     #[test]
     fn vector_conversion_preserves_bytes_in_aligned_storage() {
-        let storage = GuestMemoryStorage::from_vec(vec![0x5A; 19]).expect("converter vetor");
-        assert_eq!(storage.to_vec(), vec![0x5A; 19]);
+        let storage = GuestMemoryStorage::from_vec(vec![0x5A; 19]).expect("converter backing");
+        assert_eq!(storage.to_vec(), Some(vec![0x5A; 19]));
         assert_eq!(storage.address() % storage.alignment(), 0);
+    }
+
+    #[test]
+    fn cloned_storage_handles_share_the_same_allocation() {
+        let storage = GuestMemoryStorage::try_new(64).expect("alocar backing");
+        let shared = storage.shared_backing();
+        shared
+            .with_bytes_mut(|bytes| bytes[9] = 0xC3)
+            .expect("write shared clone");
+        storage
+            .with_bytes(|bytes| assert_eq!(bytes[9], 0xC3))
+            .expect("read original handle");
     }
 }
