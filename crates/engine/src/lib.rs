@@ -117,7 +117,6 @@ use crate::frame_clock::FrameClock;
 use crate::guest_memory::{DsInputService, GuestMemoryDomain, PxiReceiveService};
 use crate::input_router::{InputRouterError, InputRouterHandle};
 use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
-use crate::platinum_bootstrap::PlatinumArm9GuestSession;
 use crate::timer3::{Timer3Clock, Timer3ClockError};
 
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
