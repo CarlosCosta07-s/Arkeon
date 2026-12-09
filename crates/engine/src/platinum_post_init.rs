@@ -27,7 +27,7 @@ pub enum PlatinumPostInitError {
     VramBanksRemainMapped([u8; 9]),
     /// InitVRAM não zerou o backing físico de VRAM.
     VramClearMismatch,
-    /// InitVRAM não preencheu ambos os bancos OAM com o valor Nitro 0xC0.
+    /// InitVRAM não preencheu ambos os bancos OAM com a palavra Nitro 0x000000C0.
     OamInitializationMismatch,
     /// InitVRAM não zerou toda a palette RAM.
     PaletteInitializationMismatch,
@@ -60,7 +60,7 @@ impl Display for PlatinumPostInitError {
                 formatter.write_str("InitVRAM não zerou o backing físico da VRAM")
             }
             Self::OamInitializationMismatch => {
-                formatter.write_str("OAM não corresponde ao preenchimento original com 0xC0")
+                formatter.write_str("OAM não corresponde ao preenchimento original com palavras 0x000000C0")
             }
             Self::PaletteInitializationMismatch => {
                 formatter.write_str("InitVRAM não zerou toda a palette RAM")
@@ -85,8 +85,8 @@ pub struct PlatinumPostInitReport {
     pub vram_bank_controls: [u8; 9],
     /// Quantidade de bytes VRAM confirmados zerados.
     pub cleared_vram_bytes: usize,
-    /// Quantidade de bytes OAM confirmados com o valor 0xC0.
-    pub initialized_oam_bytes: usize,
+    /// Quantidade de palavras OAM confirmadas com o valor 0x000000C0.
+    pub initialized_oam_words: usize,
     /// Quantidade de bytes de palette RAM confirmados zerados.
     pub cleared_palette_bytes: usize,
     /// Falhas novas na tradução de ponteiros DS durante as primitivas MI.
@@ -182,12 +182,12 @@ pub fn run_platinum_post_init(
     }
 
     let display_after = session.memory_mut().display_memory_snapshot();
-    let initialized_oam_bytes = display_after
+    let initialized_oam_words = display_after
         .oam()
-        .iter()
-        .filter(|byte| **byte == 0xC0)
+        .chunks_exact(4)
+        .filter(|word| word[0] == 0xC0 && word[1..] == [0, 0, 0])
         .count();
-    if initialized_oam_bytes != display_after.oam().len() {
+    if initialized_oam_words != display_after.oam().len() / 4 {
         return Err(PlatinumPostInitError::OamInitializationMismatch);
     }
 
@@ -207,7 +207,7 @@ pub fn run_platinum_post_init(
         init_input_entry_address: init_input_entry,
         vram_bank_controls,
         cleared_vram_bytes,
-        initialized_oam_bytes,
+        initialized_oam_words,
         cleared_palette_bytes,
         mi_pointer_translation_failures,
         lcdc_api_failures,
@@ -294,6 +294,9 @@ mod tests {
 
         let display = memory.display_memory_snapshot();
         assert!(display.palette_ram().iter().all(|byte| *byte == 0));
-        assert!(display.oam().iter().all(|byte| *byte == 0xC0));
+        assert!(display
+            .oam()
+            .chunks_exact(4)
+            .all(|word| word[0] == 0xC0 && word[1..] == [0, 0, 0]));
     }
 }
