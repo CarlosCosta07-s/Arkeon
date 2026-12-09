@@ -32,6 +32,24 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Keep the host C shims byte-compatible with the NitroSDK touch structures
+ * called by the original Platinum system.c. */
+_Static_assert(sizeof(TPData) == 12, "Nitro TPData must remain six u16 fields");
+_Static_assert(_Alignof(TPData) == 2, "Nitro TPData alignment must be 2");
+_Static_assert(offsetof(TPData, x) == 0, "Nitro TPData.x offset");
+_Static_assert(offsetof(TPData, y) == 2, "Nitro TPData.y offset");
+_Static_assert(offsetof(TPData, z1) == 4, "Nitro TPData.z1 offset");
+_Static_assert(offsetof(TPData, z2) == 6, "Nitro TPData.z2 offset");
+_Static_assert(offsetof(TPData, touch) == 8, "Nitro TPData.touch offset");
+_Static_assert(offsetof(TPData, validity) == 10, "Nitro TPData.validity offset");
+
+_Static_assert(sizeof(TPCalibrateParam) == 8, "Nitro TPCalibrateParam must remain four u16 fields");
+_Static_assert(_Alignof(TPCalibrateParam) == 2, "Nitro TPCalibrateParam alignment must be 2");
+_Static_assert(offsetof(TPCalibrateParam, x0) == 0, "Nitro TPCalibrateParam.x0 offset");
+_Static_assert(offsetof(TPCalibrateParam, y0) == 2, "Nitro TPCalibrateParam.y0 offset");
+_Static_assert(offsetof(TPCalibrateParam, xDotSize) == 4, "Nitro TPCalibrateParam.xDotSize offset");
+_Static_assert(offsetof(TPCalibrateParam, yDotSize) == 6, "Nitro TPCalibrateParam.yDotSize offset");
+
 uintptr_t Arkeon_Pokeplatinum_InitSystemEntryAddress(void)
 {
     return (uintptr_t)&InitSystem;
