@@ -197,7 +197,10 @@ mod tests {
         assert_eq!(milliseconds_to_ds_ticks(1), 523);
         assert_eq!(milliseconds_to_ds_ticks(10), 5_236);
         assert_eq!(milliseconds_to_ds_ticks(1_000), 523_640);
-        assert_eq!(milliseconds_to_ds_ticks(u32::MAX), (SYSTEM_CLOCK_HZ / 1_000 * u64::from(u32::MAX)) / TICK_DIVISOR);
+        assert_eq!(
+            milliseconds_to_ds_ticks(u32::MAX),
+            (SYSTEM_CLOCK_HZ / 1_000 * u64::from(u32::MAX)) / TICK_DIVISOR
+        );
     }
 
     #[test]
