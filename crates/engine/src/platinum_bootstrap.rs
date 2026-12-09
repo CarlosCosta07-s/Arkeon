@@ -849,4 +849,18 @@ mod tests {
             Err(GuestMemoryError::UnmappedRange { .. })
         ));
     }
+    #[test]
+    fn original_platinum_system_prefix_matches_the_rust_host_abi() {
+        let init_system = arkeon_pokeplatinum::system_abi::init_system_entry_address();
+        let system = arkeon_pokeplatinum::system_abi::system_address();
+        assert_ne!(init_system, 0, "InitSystem must be linked from pinned Platinum");
+        assert!(!system.is_null(), "gSystem must be the original Platinum global");
+
+        assert_eq!(
+            arkeon_pokeplatinum::system_abi::system_prefix_layout(),
+            PlatinumSystemTaskManagerPrefixWire::abi_layout(),
+            "the real upstream System prefix must match the host task-manager ABI"
+        );
+    }
+
 }
