@@ -535,6 +535,7 @@ pub extern "C" fn os_init() {
             record_failure();
         }
 
+        osi_wait_vcount0();
         OS_INIT_MISSING_STAGES.store(missing_stages, Ordering::Release);
         Ok::<(), String>(())
     });
@@ -544,6 +545,15 @@ pub extern "C" fn os_init() {
         OS_INIT_MISSING_STAGES.store(0b1111, Ordering::Release);
     }
 }
+
+/// Espera de VCount zero usada no final do OS_Init do NitroSDK.
+///
+/// Eidos também mantém este ponto sem espera no host: o display ainda não
+/// está sendo varrido e o primeiro VBlank será produzido pelo frame pump
+/// depois que NitroMain iniciar o loop principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "OSi_WaitVCount0")]
+pub extern "C" fn osi_wait_vcount0() {}
 
 /// Estado host usado pelo NitroSDK OS_InitReset.
 #[allow(non_snake_case)]
