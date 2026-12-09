@@ -19,7 +19,7 @@ use arkeon_cartridge::{
     decompress_nintendo_lz, decompress_nintendo_rle,
 };
 use arkeon_engine::cartridge_install::install_platinum_data;
-use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
 use arkeon_engine::{
     EngineLifecycle, EnginePhase, initialize_platinum_os_init_foundation,
     prepare_platinum_main_arena,
