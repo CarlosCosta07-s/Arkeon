@@ -1318,3 +1318,28 @@ O mesmo cuidado vale para `PlatinumTaskManagerArena`: ele aceita um `OsArenaMana
 Unificar o armazenamento físico e os cursores, com um único proprietário de backing por sessão. O loader deve materializar a imagem ARM9 uma única vez; `GuestMemorySession`, `OS_Get/SetArenaLo/Hi`, `OS_AllocFromMainArenaLo/Hi`, `Heap_InitSystem` e os quatro `SysTaskManager` devem operar sobre os mesmos bytes e respeitar o mesmo ciclo de vida/run-token. A solução precisa preservar alinhamento nativo, rollback, limites de região, lifetime dos ponteiros C e teardown após `Stopped`; não basta copiar a imagem duas vezes nem criar arenas host independentes com o mesmo tamanho.
 
 Até essa unificação, o prefixo de OS_Init é uma composição parcial de serviços host, não a execução real e integral de `OS_Init`/ `InitSystem`/ `NitroMain`. O Eidos continua sendo referência de comportamento e ciclo de vida, sem transplantar código para resolver essa lacuna.
+
+
+## 18.36 Backing físico único entre GuestMemorySession e Nitro Main Arena (09/12/2026)
+
+### Implementação
+
+- Foi introduzido `SharedMemoryBacking`, um handle alinhado e clonável em torno de uma única alocação estável. Clones e subfaixas referenciam exatamente os mesmos bytes; não criam outra RAM nem apenas repetem os endereços guest.
+- `GuestMemoryStorage` agora encapsula esse handle. As operações seguras de leitura/escrita são closures serializadas pelo lock do backing; ponteiros nativos permanecem sujeitos ao contrato exclusivo do guest run-token.
+- `GuestMemoryMap::shared_backing` e `GuestMemorySession::shared_backing` devolvem handles somente para regiões próprias. Regiões emprestadas não podem escapar do lifetime original.
+- `OsArenaManager::replace_arena_backing` permite substituir o backing temporário de uma arena ainda sem reservas/views, exigindo capacidade exata e alinhamento suficiente.
+- `bind_platinum_main_arena_backing` transfere uma subfaixa do handle Main RAM para o serviço global Nitro, antes de `OS_InitArena`. O offset é `SDK_MAIN_ARENA_LO - 0x02000000`; o comprimento é `arena_high - SDK_MAIN_ARENA_LO`.
+- `PlatinumMainArenaPreparation::install_into_guest_session` instala Main RAM/DTCM e então liga a subfaixa da Main Arena ao handle da mesma região guest. A Main Arena não possui mais uma segunda alocação física separada.
+
+### Testes e validação
+
+- `shared_memory::tests::cloned_backings_alias_the_same_bytes` e `subrange_shares_storage_and_preserves_alignment` verificam a identidade física entre clones/subfaixas.
+- `guest_memory::tests::shared_backing_handle_aliases_the_guest_main_ram_region` escreve por uma vista compartilhada e lê o mesmo byte pela API guest.
+- `os_arena_ffi::tests::nitro_main_arena_pointer_aliases_the_guest_memory_backing` chama `OS_AllocFromMainArenaLo`, escreve pelo ponteiro retornado e verifica o byte no backing pai que representa a RAM guest. Isso comprova o alias entre o alocador Nitro e a região guest em teste.
+- Na execução CI `48214428256`, Linux passou: formatação, compilação do binário de janela, workspace tests, medição SaveTable, ABI C/Rust, Clippy e geração do ícone. SDL3/OpenGL também compilou. Windows já passou por formatação e compilação do binário de janela; os testes ainda estavam em andamento no momento deste registro.
+
+### Limites remanescentes
+
+A unificação do backing fecha a divergência de armazenamento da Main RAM, mas não é equivalente ao boot completo. O estado global `OsArenaHostState` retém um clone do backing e ainda precisa participar de um teardown coordenado, depois que heaps, SysTaskManagers, callbacks IRQ/VBlank e threads deixarem de guardar ponteiros. Não se deve chamar `Arkeon_ResetHostArenas` enquanto qualquer ponteiro C puder permanecer em uso.
+
+Os quatro `SysTaskManager` e `Heap_InitSystem` agora podem reservar memória na mesma região física via `OS_AllocFromMainArenaLo`; a composição deles com o `System` Platinum original e o ciclo de vida persistente da sessão ainda não foi demonstrada. `OS_Init`, `InitSystem`, `NitroMain`, primeiro VBlank real, primeiro frame e gameplay continuam pendentes. A auditoria 18.35 deve ser lida como o diagnóstico anterior à correção desta seção, não como o estado atual do backing.
