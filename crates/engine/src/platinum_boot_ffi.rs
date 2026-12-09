@@ -888,14 +888,14 @@ mod tests {
         assert_eq!(pad_read(), 0x81);
         tp_init();
 
-        let mut calibration = NitroTouchCalibration {
+        let calibration = NitroTouchCalibration {
             x0: 0x02AE,
             y0: 0x058C,
             x_dot_size: 0x0E25,
             y_dot_size: 0x1208,
         };
         // SAFETY: calibration é uma estrutura alinhada e legível.
-        unsafe { tp_set_calibrate_param(&mut calibration) };
+        unsafe { tp_set_calibrate_param(&calibration) };
 
         let mut raw = NitroTouchData::default();
         // SAFETY: raw é uma estrutura alinhada e gravável.
