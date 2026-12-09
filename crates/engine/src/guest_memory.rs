@@ -3098,7 +3098,7 @@ mod tests {
     #[test]
     fn arm9_main_ram_allocation_rejects_overlapping_guest_regions() {
         let main_ram_bytes = (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
-        let mut session = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
+        let mut session = GuestMemorySession::new(main_ram_bytes + 0x100, main_ram_bytes);
         let overlapping_start = GuestAddress::new(PLATINUM_ARM9_MAIN_RAM_BASE + 0x1000);
         session
             .allocate_region(GuestMemoryDomain::Arm9, overlapping_start, 0x100)
