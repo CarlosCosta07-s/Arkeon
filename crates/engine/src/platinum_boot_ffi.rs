@@ -27,11 +27,13 @@ static CRC16_TABLE: AtomicPtr<u16> = AtomicPtr::new(core::ptr::null_mut());
 static RESET_PARAMETER: AtomicU32 = AtomicU32::new(0);
 static OS_INIT_MISSING_STAGES: AtomicU32 = AtomicU32::new(0);
 
-static HOST_PAD_BUTTONS: AtomicU32 = AtomicU32::new(0);
-static HOST_LID_CLOSED: AtomicBool = AtomicBool::new(false);
-static HOST_STYLUS_DOWN: AtomicBool = AtomicBool::new(false);
-static HOST_STYLUS_X: AtomicU32 = AtomicU32::new(0);
-static HOST_STYLUS_Y: AtomicU32 = AtomicU32::new(0);
+// Snapshot atômico: buttons[0..11], lid[12], touch[13], x[14..21], y[22..29].
+const HOST_INPUT_BUTTON_MASK: u32 = 0x0FFF;
+const HOST_INPUT_LID_SHIFT: u32 = 12;
+const HOST_INPUT_TOUCH_SHIFT: u32 = 13;
+const HOST_INPUT_X_SHIFT: u32 = 14;
+const HOST_INPUT_Y_SHIFT: u32 = 22;
+static HOST_INPUT_STATE: AtomicU32 = AtomicU32::new(0);
 static TOUCH_INITIALIZED: AtomicBool = AtomicBool::new(false);
 static TOUCH_CALIBRATION_X0: AtomicU32 = AtomicU32::new(0);
 static TOUCH_CALIBRATION_Y0: AtomicU32 = AtomicU32::new(0);
@@ -85,11 +87,12 @@ pub fn publish_platinum_input_snapshot(
     if buttons & !0x0FFF != 0 || (stylus_down && (stylus_x >= 256 || stylus_y >= 192)) {
         return false;
     }
-    HOST_PAD_BUTTONS.store(u32::from(buttons), Ordering::Release);
-    HOST_LID_CLOSED.store(lid_closed, Ordering::Release);
-    HOST_STYLUS_X.store(u32::from(stylus_x), Ordering::Release);
-    HOST_STYLUS_Y.store(u32::from(stylus_y), Ordering::Release);
-    HOST_STYLUS_DOWN.store(stylus_down, Ordering::Release);
+    let packed = u32::from(buttons)
+        | (u32::from(lid_closed) << HOST_INPUT_LID_SHIFT)
+        | (u32::from(stylus_down) << HOST_INPUT_TOUCH_SHIFT)
+        | (u32::from(stylus_x) << HOST_INPUT_X_SHIFT)
+        | (u32::from(stylus_y) << HOST_INPUT_Y_SHIFT);
+    HOST_INPUT_STATE.store(packed, Ordering::Release);
     true
 }
 
@@ -105,10 +108,11 @@ fn write_touch_sample(destination: *mut NitroTouchData) -> bool {
         return false;
     }
 
-    let pressed = HOST_STYLUS_DOWN.load(Ordering::Acquire);
+    let input = HOST_INPUT_STATE.load(Ordering::Acquire);
+    let pressed = input & (1 << HOST_INPUT_TOUCH_SHIFT) != 0;
     let sample = NitroTouchData {
-        x: u16::try_from(HOST_STYLUS_X.load(Ordering::Acquire)).unwrap_or(0),
-        y: u16::try_from(HOST_STYLUS_Y.load(Ordering::Acquire)).unwrap_or(0),
+        x: ((input >> HOST_INPUT_X_SHIFT) & 0xFF) as u16,
+        y: ((input >> HOST_INPUT_Y_SHIFT) & 0xFF) as u16,
         z1: u16::from(pressed),
         z2: u16::from(pressed),
         touch: u16::from(pressed),
@@ -684,14 +688,14 @@ pub fn reset_platinum_boot_api_state_for_session() {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "PAD_DetectFold")]
 pub extern "C" fn pad_detect_fold() -> i32 {
-    i32::from(HOST_LID_CLOSED.load(Ordering::Acquire))
+    ((HOST_INPUT_STATE.load(Ordering::Acquire) >> HOST_INPUT_LID_SHIFT) & 1) as i32
 }
 
 /// NitroSDK PAD_Read: devolve a máscara DS publicada pelo backend host.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "PAD_Read")]
 pub extern "C" fn pad_read() -> u32 {
-    HOST_PAD_BUTTONS.load(Ordering::Acquire)
+    HOST_INPUT_STATE.load(Ordering::Acquire) & HOST_INPUT_BUTTON_MASK
 }
 
 /// NitroSDK TP_Init: inicializa o adaptador de touchscreen host.
