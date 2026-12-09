@@ -7,7 +7,7 @@
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct OsTickAbiProbeResult {
-    /// Availability before OS_InitTick; zero in a fresh process.
+    /// Availability before OS_InitTick; may already be one if another host fixture initialized the process-wide clock.
     pub available_before: i32,
     /// Availability immediately after OS_InitTick; expected to be one.
     pub available_after: i32,
@@ -283,7 +283,7 @@ mod tests {
     fn c_calls_the_host_os_tick_symbols_with_the_documented_contract() {
         let result = run_os_tick_c_probe().expect("fixture C do OS Tick");
 
-        assert_eq!(result.available_before, 0);
+        assert!(matches!(result.available_before, 0 | 1));
         assert_eq!(result.available_after, 1);
         assert!(result.first_tick <= result.second_tick);
         assert_eq!(std::mem::size_of_val(&result.low_tick), 2);
