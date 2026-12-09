@@ -65,11 +65,11 @@ pub mod platinum_bootstrap;
 #[allow(unsafe_code)]
 pub mod platinum_gx_ffi;
 pub mod platinum_init_system;
-#[allow(unsafe_code)]
-pub mod platinum_post_init;
 pub mod platinum_irq_stack;
 pub mod platinum_irq_stack_ffi;
 pub mod platinum_os_init;
+#[allow(unsafe_code)]
+pub mod platinum_post_init;
 pub mod pxi_ffi;
 pub mod save_data_session;
 pub mod save_file_store;
