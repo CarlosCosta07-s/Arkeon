@@ -665,7 +665,7 @@ mod tests {
         };
         use crate::shared_memory::SharedMemoryBacking;
         use crate::sys_task_ffi::{
-            Arkeon_InitializePlatinumSystemTaskManagers, SysTaskWire, SysTask_Done, SysTask_Start,
+            Arkeon_InitializePlatinumSystemTaskManagers, SysTask_Done, SysTask_Start, SysTaskWire,
         };
 
         #[repr(C)]
@@ -695,8 +695,8 @@ mod tests {
             1
         );
 
-        let guest_ram = SharedMemoryBacking::try_new(capacity + 0x1000, 64)
-            .expect("backing guest Main RAM");
+        let guest_ram =
+            SharedMemoryBacking::try_new(capacity + 0x1000, 64).expect("backing guest Main RAM");
         let arena_view = guest_ram
             .subrange(0x1000, capacity)
             .expect("subrange for Main Arena");
@@ -722,9 +722,7 @@ mod tests {
         // Platinum System struct and remains alive until reset/unbind below.
         assert_eq!(
             unsafe {
-                Arkeon_InitializePlatinumSystemTaskManagers(
-                    std::ptr::from_mut(&mut system).cast(),
-                )
+                Arkeon_InitializePlatinumSystemTaskManagers(std::ptr::from_mut(&mut system).cast())
             },
             1
         );
