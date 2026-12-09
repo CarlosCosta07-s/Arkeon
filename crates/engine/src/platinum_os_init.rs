@@ -864,6 +864,7 @@ mod tests {
 
     #[test]
     fn post_exception_sequence_runs_mi_v_alarm_and_vram_in_nitro_order() {
+        let _exception_guard = crate::os_exception_ffi::OS_EXCEPTION_TEST_LOCK.lock().unwrap();
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let previous_mask = crate::os_irq_ffi::OS_GetIrqMask();
         let mut session = session_with_main_ram_and_dtcm();
@@ -958,6 +959,7 @@ mod tests {
 
     #[test]
     fn mi_init_stage_validates_wram_and_dma_readback() {
+        let _exception_guard = crate::os_exception_ffi::OS_EXCEPTION_TEST_LOCK.lock().unwrap();
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut session = session_with_main_ram_and_dtcm();
         initialize_exception(&mut session);
@@ -1016,6 +1018,7 @@ mod tests {
 
     #[test]
     fn os_init_exception_requires_main_ram_and_dtcm_before_writing() {
+        let _exception_guard = crate::os_exception_ffi::OS_EXCEPTION_TEST_LOCK.lock().unwrap();
         let dtcm_size = arkeon_cartridge::PLATINUM_SDK_TS_DTCM_SIZE as usize;
         let mut missing_main = GuestMemorySession::new(dtcm_size, dtcm_size);
         missing_main
@@ -1046,6 +1049,7 @@ mod tests {
 
     #[test]
     fn os_init_exception_installs_host_token_in_dtcm_and_main_ram_mirror() {
+        let _exception_guard = crate::os_exception_ffi::OS_EXCEPTION_TEST_LOCK.lock().unwrap();
         let mut session = session_with_main_ram_and_dtcm();
         let report = super::initialize_platinum_os_exception(&mut session)
             .expect("instalar vetores sem debugger");
@@ -1079,6 +1083,7 @@ mod tests {
 
     #[test]
     fn os_init_exception_preserves_valid_debugger_handler_and_existing_vector() {
+        let _exception_guard = crate::os_exception_ffi::OS_EXCEPTION_TEST_LOCK.lock().unwrap();
         let mut session = session_with_main_ram_and_dtcm();
         let debugger_address = GuestAddress::new(
             crate::os_exception_ffi::OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS,
@@ -1110,6 +1115,7 @@ mod tests {
 
     #[test]
     fn os_init_exception_replaces_an_out_of_range_debugger_pointer() {
+        let _exception_guard = crate::os_exception_ffi::OS_EXCEPTION_TEST_LOCK.lock().unwrap();
         let mut session = session_with_main_ram_and_dtcm();
         let debugger_address = GuestAddress::new(
             crate::os_exception_ffi::OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS,

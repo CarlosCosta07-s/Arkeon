@@ -56,6 +56,9 @@ thread_local! {
 static API_FAILURES: AtomicU64 = AtomicU64::new(0);
 static HOST_EXCEPTION_HANDLER_CALLS: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
+pub(crate) static OS_EXCEPTION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Guarda que vincula os símbolos C de exceção a uma sessão guest exclusiva.
 #[must_use = "mantenha o binding vivo durante a chamada C síncrona"]
 pub struct OsExceptionApiBindingGuard<'session> {
@@ -192,6 +195,7 @@ mod tests {
 
     #[test]
     fn user_handler_registration_is_session_scoped_and_init_clears_it() {
+        let _guard = super::OS_EXCEPTION_TEST_LOCK.lock().unwrap();
         let mut session = mapped_session();
         let failures_before = os_exception_api_failure_count();
         {
@@ -215,6 +219,7 @@ mod tests {
 
     #[test]
     fn debugger_hook_request_is_retained_only_for_a_valid_debugger() {
+        let _guard = super::OS_EXCEPTION_TEST_LOCK.lock().unwrap();
         let mut session = mapped_session();
         let debugger = GuestAddress::new(super::OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS);
         session
