@@ -422,7 +422,7 @@ fn inspect_cartridge(
             let report = runtime
                 .platinum_guest_session_mut()
                 .expect("sessão ARM9 permanece anexada")
-                .initialize_platinum_heap_and_task_managers(512, 0)?;
+                .initialize_diagnostic_platinum_heap_and_task_managers(512, 0)?;
 
             println!();
             println!("Fundação host de OS_Init validada para Platinum.");
