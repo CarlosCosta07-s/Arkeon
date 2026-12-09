@@ -40,22 +40,34 @@ static TOUCH_CALIBRATION_Y_DOT_SIZE: AtomicU32 = AtomicU32::new(0);
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-struct NitroTouchData {
-    x: u16,
-    y: u16,
-    z1: u16,
-    z2: u16,
-    touch: u16,
-    validity: u16,
+/// Estrutura wire Nitro para uma amostra bruta/calibrada de touchscreen.
+pub struct NitroTouchData {
+    /// Coordenada horizontal do stylus.
+    pub x: u16,
+    /// Coordenada vertical do stylus.
+    pub y: u16,
+    /// Primeira medida de pressão do painel.
+    pub z1: u16,
+    /// Segunda medida de pressão do painel.
+    pub z2: u16,
+    /// Estado de contato: 1 pressionado, 0 liberado.
+    pub touch: u16,
+    /// Estado de validade Nitro: 0 válido, 3 inválido.
+    pub validity: u16,
 }
 
+/// Parâmetros de calibração do touchscreen no layout NitroSDK.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-struct NitroTouchCalibration {
-    x0: u16,
-    y0: u16,
-    x_dot_size: u16,
-    y_dot_size: u16,
+pub struct NitroTouchCalibration {
+    /// Offset X do sensor.
+    pub x0: u16,
+    /// Offset Y do sensor.
+    pub y0: u16,
+    /// Escala horizontal do sensor.
+    pub x_dot_size: u16,
+    /// Escala vertical do sensor.
+    pub y_dot_size: u16,
 }
 
 /// Publica a última amostra de entrada host para os serviços Nitro de Platinum.
@@ -107,7 +119,6 @@ fn write_touch_sample(destination: *mut NitroTouchData) -> bool {
     unsafe { destination.write(sample) };
     true
 }
-
 
 /// Guarda a sessão guest usada pelos símbolos C do bootstrap.
 #[must_use = "mantenha o binding vivo durante todas as chamadas C de InitSystem"]
@@ -852,12 +863,19 @@ mod tests {
     #[test]
     fn host_pad_and_touch_apis_follow_the_published_ds_snapshot() {
         use super::{
-            NitroTouchData, pad_detect_fold, pad_read, publish_platinum_input_snapshot,
-            tp_get_calibrated_point, tp_get_latest_raw_point_in_auto, tp_init,
-            tp_request_raw_sampling, tp_set_calibrate_param, NitroTouchCalibration,
+            NitroTouchCalibration, NitroTouchData, pad_detect_fold, pad_read,
+            publish_platinum_input_snapshot, tp_get_calibrated_point,
+            tp_get_latest_raw_point_in_auto, tp_init, tp_request_raw_sampling,
+            tp_set_calibrate_param,
         };
 
-        assert!(publish_platinum_input_snapshot(0x0001 | 0x0080, false, true, 120, 64));
+        assert!(publish_platinum_input_snapshot(
+            0x0001 | 0x0080,
+            false,
+            true,
+            120,
+            64
+        ));
         assert_eq!(pad_detect_fold(), 0);
         assert_eq!(pad_read(), 0x81);
         tp_init();
@@ -890,5 +908,4 @@ mod tests {
         assert_eq!(pad_detect_fold(), 1);
         assert_eq!(pad_read(), 0);
     }
-
 }
