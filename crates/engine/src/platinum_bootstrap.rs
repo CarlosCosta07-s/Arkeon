@@ -12,8 +12,7 @@ use crate::guest_memory::{
 };
 use arkeon_cartridge::{
     NitroFs, NitroFsError, PLATINUM_SDK_TS_DTCM_SIZE, PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE,
-    PlatinumSdkTsDtcMemoryLayout,
-    PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
+    PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
 };
 use arkeon_ds_services::os_arena_ffi::{
     Arkeon_ConfigurePlatinumMainArena, Arkeon_HostArenaCapacity, Arkeon_HostArenaIsConfigured,
