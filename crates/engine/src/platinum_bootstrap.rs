@@ -402,8 +402,9 @@ mod tests {
             .write(GuestMemoryDomain::Arm9, dtcm_address, &[0xCA; 0x100])
             .expect("marcar os bytes da região DTCM original");
 
+        let collision_backing = vec![0x55; dtcm_size];
         assert!(matches!(
-            install_arm9_memory_backings(&mut session, &vec![0x55; dtcm_size]),
+            install_arm9_memory_backings(&mut session, &collision_backing),
             Err(PlatinumMainArenaPreparationError::GuestMemory(
                 GuestMemoryError::OverlappingRegions { .. }
             ))
@@ -433,8 +434,9 @@ mod tests {
         let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
         let mut session = GuestMemorySession::new(main_ram_size, main_ram_size);
 
+        let invalid_backing = vec![0x11; dtcm_size - 1];
         assert!(matches!(
-            install_arm9_memory_backings(&mut session, &vec![0x11; dtcm_size - 1]),
+            install_arm9_memory_backings(&mut session, &invalid_backing),
             Err(PlatinumMainArenaPreparationError::InvalidDtcMemoryBackingLength {
                 expected,
                 actual
