@@ -1,6 +1,6 @@
 # Plano de desenvolvimento
 
-O Eidos é a referência principal e contínua de comportamento e amplitude funcional. Antes de cada incremento relevante, conferir a referência atual, mapear o equivalente real de Platinum e implementar uma solução própria. A regra obrigatória está em `docs/EIDOS_REFERENCE_POLICY.md`. O port continua orientado pelo código nativo de Platinum; não copiar código, assets ou arquitetura interna do Eidos. Cada etapa deve produzir uma fatia testável sem declarar que o jogo está funcional antes de comprovar isso.
+O Eidos é a referência principal e contínua de comportamento e amplitude funcional; módulos genéricos cobertos pela licença MIT podem ser reutilizados somente após auditoria e registro de proveniência, conforme `docs/EIDOS_REUSE_POLICY.md`. Antes de cada incremento relevante, conferir a referência atual, mapear o equivalente real de Platinum e documentar o que foi reutilizado, adaptado ou implementado de forma própria. Não incorporar gameplay, assets ou dados de Black/White, nem código de `aletheia`. Cada etapa deve produzir uma fatia testável sem declarar que o jogo está funcional antes de comprovar isso.
 
 ## Fase 0 — Fundação
 
@@ -129,7 +129,7 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 
 ## Fase 4 — Hardware hospedeiro, imagem e áudio
 
-- [ ] Camada de memória/registradores necessária aos módulos integrados.
+- [ ] Completar a camada geral de memória, DMA, barramento, IRQ e periféricos necessária aos módulos integrados. A memória guest, VRAM/WRAM e a rota MMIO/FIFO GX já cobrem partes específicas, mas não equivalem ao mapa DS e ao barramento completos.
 - [x] Renderer 2D, parte 1 (`crates/renderer`): conversão BGR555→RGBA e camada BG em modo texto (4/8 bpp, 4 tamanhos de mapa, espelhamento, banco de paleta, rolagem com wrap, erro explícito para tile ausente).
 - [x] Renderer 2D, parte 2: sprites OBJ da OAM (formas/tamanhos, Y com wrap, X com sinal, 4/8 bpp, espelhos, mapeamento 1D/2D, prioridade e empate por índice) e compositor por prioridade com cor de fundo (`obj`, `compose`).
 - [x] Renderer 2D, parte 2b: OBJ afim com matriz PA/PB/PC/PD 8.8 lida dos quatro slots attr3 da OAM selecionados por attr1[13:9], rotação/escala inversa, double-size, recorte e prioridade preservada (veja `docs/OBJ_AFFINE.md`).
@@ -154,7 +154,11 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Renderer 3D, estágio 1f: MMIO guest para GXFIFO direto, portas indiretas, FIFO de 256 entradas, PIPE de quatro entradas e GXSTAT parcial. GuestMemorySession despacha os acessos ARM9 alinhados; veja `docs/GX_COMMAND_FIFO.md`.
 - [x] Renderer 3D, estágio 1g: consumidor GxGeometryHostSession drena PIPE por orçamento, agrega e executa comandos suportados, atualiza status matricial e aplica SWAP_BUFFERS com rasterização/troca de framebuffers de software. PlatinumFrameHostSession entrega o buffer frontal ao compositor 2D como BG0.
 - [x] Renderer 3D, estágio 1h: PlatinumFrameCallbacks liga o host composto ao FrameDriver na ordem step -> VBlank/commit -> render. O host fornece callbacks de lógica/commit guest; execução CPU ARM9/NitroMain ainda não existe (veja `docs/GX_FRAME_HOST.md`).
-- [ ] Caminho 3D completo: display lists/DMA, clipping de volume completo, NSBMD/NSBTX, texturas, câmeras, iluminação, fog, edge marking, sincronização e backend GPU.
+- [x] Integração da Geometry Engine Eidos: `GxGeometryHostSession` envia comandos completos montados pela FIFO guest aos ports diretos de `hw3d.c`, com binding de I/O e snapshots de TextureData/TexturePalette da VRAM guest; `SWAP_BUFFERS` publica o framebuffer Eidos como BG0 para o compositor.
+- [x] Readback de registradores GX: publicar GXSTAT, RAM_COUNT, POS/VEC_TEST e resultados de matrizes no backing MMIO guest; incluir diagnóstico de frame/decodificação e contadores de rejeição da rasterização.
+- [x] Teste de integração 3D com textura proveniente de VRAM LCDC: validar caminho guest VRAM → binding Eidos → rasterização → framebuffer após `SWAP_BUFFERS`.
+- [ ] Completar equivalência de estados/opcodes GX e semântica de FIFO/PIPE, status busy/IRQ e sincronização temporal; o executor host atual não é uma simulação ciclo a ciclo do hardware DS.
+- [ ] Fechar o caminho 3D para o jogo real: alimentar a engine com display lists e recursos NSBMD/NSBTX chamados por Platinum, validar câmeras, materiais, transparência, iluminação, fog, edge marking e cenas reais; cobrir recursos/opcodes ausentes (incluindo shadow polygons), sincronização e eventual backend GPU. O caminho sintético de FIFO, textura e framebuffer já está integrado, mas não é alimentado por uma execução real de NitroMain.
 - [x] Matemática de layout de telas (dual, uma tela e receitas unificadas) e mapeamento janela→toque em `arkeon_engine::display_layout`; veja `docs/ONE_SCREEN_MODE.md`.
 - [x] Canvas widescreen, alargamento horizontal do 3D e escala inteira da interface (matemática) para o modo Remaster.
 - [ ] Apresentação real das telas (depende do compositor 2D) e fallback por cena.
@@ -481,7 +485,8 @@ A validação cobre o prefixo host na sessão temporária de `--prepare-os-init`
 - [ ] Validar a leitura desses pontos pelo BattleSystem_MenuInput/BattleSubscreen numa sessão real, inclusive o toque de confirmação.
 - [ ] Substituir os painéis/slots genéricos por nomes, HP, golpes, alvos e mensagens vindos do BattleSystem.
 - [x] Aceitar framebuffer BG0 3D pré-rasterizado (256×192) e compô-lo no main engine com prioridades reais de BG1–BG3/OBJ.
-- [ ] Conectar a FIFO/display list GX real de Platinum ao decodificador/executor e ao rasterizador, incluindo pilhas, MMIO e SWAP_BUFFERS, para produzir automaticamente o framebuffer BG0 3D da batalha. O pipeline sintético isolado já transforma/subdivide/rasteriza comandos fornecidos pelo chamador, mas não é alimentado pelo jogo.
+- [x] Conectar a FIFO GX guest/MMIO ao assembler e ao executor Eidos no host de frame, incluindo readback GX e `SWAP_BUFFERS`; o teste sintético comprova amostragem de textura escrita pela sessão guest em VRAM LCDC.
+- [ ] Alimentar esse caminho com comandos e recursos produzidos pela execução nativa de Platinum e validar o BG0 3D em batalhas reais; o bootstrap ainda não executa `NitroMain`.
 - [ ] Capturar posição mundial do jogador antes da transição para a batalha e calibrar câmeras em mapas reais.
 - [ ] Criar receitas restantes para Pokétch, Bolsa, equipe, Pokédex, diálogos, transições e overlays.
 - [ ] Validar capturas visuais e touch em batalhas Single e Double no runtime real.
@@ -542,7 +547,7 @@ A sequência pós-exceção é um serviço host verificável, mas ainda não é 
 - [ ] Implementar WRAM privada ARM7, buffers reservados e demais regiões do mapa de memória antes de declarar o mapa completo.
 - [ ] Implementar transferências DMA, arbitragem de barramento e IRQ de conclusão; o backing atual ainda cobre somente registradores e `MI_StopDma(0)`.
 
-A Shared WRAM agora muda de proprietário de verdade quando WRAMCNT é escrito; não é apenas um registrador armazenado. Ver seção 18.25. A CI do commit que contém os novos testes ainda está em andamento.
+A Shared WRAM agora muda de proprietário de verdade quando WRAMCNT é escrito; não é apenas um registrador armazenado. Ver seção 18.25. O estado de validação foi atualizado nas subetapas posteriores.
 ### Subetapa 1.23 — Prefixo de inicialização Nitro OS_InitThread (08/12/2026)
 
 - [x] Guardar o runtime de threads por `GuestMemorySession`.
@@ -560,3 +565,21 @@ A Shared WRAM agora muda de proprietário de verdade quando WRAMCNT é escrito; 
 O prefixo `OS_InitThread` está implementado como estado host por sessão. A ABI completa de threads de usuário e o worker GDS permanecem bloqueados pelo layout C e por `OS_Sleep` temporizado; ver seção 18.26 de `NATIVE_BOOTSTRAP_AUDIT.md`.
 
 A validação do commit de código `7f746ecc70ac` passou nos quatro jobs: Linux (formatação, testes, SaveTable, ABI C/Rust, Clippy e ícone), Windows (os mesmos checks), compilação SDL3/OpenGL e compilação cruzada do runtime/ABI Android ARM64. Execução: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48145208671. Isso valida o prefixo e os testes automatizados, não o boot de Platinum.
+
+### Subetapa 1.24 — Geometry Engine 3D Eidos no host Platinum (09/12/2026)
+
+Esta etapa conecta o consumidor da FIFO GX guest ao núcleo 3D nativo do Eidos. A sessão Rust do Arkeon continua responsável pela memória guest, pelo assembler da FIFO e pelo ciclo host; o bridge C fornece ao `hw3d.c` os registradores de I/O e as vistas temporárias de textura/paleta.
+
+- [x] Compilar `engine/g3d/hw3d.c` no alvo isolado `arkeon-eidos-native`, preservando os avisos de licença e a separação de código específico de Black/White.
+- [x] Integrar `EidosHardware3dSession` a `GxGeometryHostSession` e encaminhar comandos GX montados pela FIFO aos ports diretos do Eidos.
+- [x] Vincular I/O guest, TextureData e TexturePalette; aplicar controle de display/power e publicar o framebuffer Eidos no `SWAP_BUFFERS`.
+- [x] Publicar resultados de GXSTAT, RAM_COUNT, POS/VEC_TEST e matrizes de clip/vector no espaço MMIO guest.
+- [x] Expor diagnósticos do frame 3D: contagens de primitivas/rasterização, rejeições, lookups de textura e dados de diagnóstico de primeiro estado.
+- [x] Testar a passagem de textura escrita via VRAM LCDC até o pixel final do framebuffer, incluindo o valor correto de CLEAR_DEPTH no cenário de teste.
+- [ ] Resolver os dois diagnósticos atuais do Clippy: reduzir os argumentos de `drain_inner` e remover/substituir a chamada explícita `drop(native_state)` que não tem efeito de destruição.
+- [ ] Reutilizar buffers/snapshots de I/O, textura e paleta entre drenagens; o host ainda materializa cópias temporárias por chamada e precisa de medição antes de otimização.
+- [ ] Completar a semântica de FIFO/PIPE, timing, busy/IRQ e estados GX ainda não cobertos; o núcleo host não é cycle-accurate e recursos como shadow polygons permanecem sem suporte comprovado.
+- [ ] Ligar a execução de código Platinum que produz comandos GX ao caminho integrado. Sem execução real de ARM9/NitroMain, o caminho atual é exercitado por fixtures e chamadas sintéticas, não por gameplay.
+- [ ] Validar modelos, materiais, câmeras, transparência e cenas com recursos reais de Platinum, sem incluir ROM ou assets no repositório.
+
+Na execução [GitHub Actions #48299879095](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48299879095), associada ao commit `9cee609d61e906600a02054e9017fc9b8938203cc726c1f7498b7f3ae5ef6d26`, `cargo fmt`, os testes do workspace, SaveTable e ABI C/Rust passaram em Linux e Windows; a compilação SDL3/OpenGL também passou. Clippy falhou nos dois alvos pelos dois itens listados acima e o job Android arm64 foi ignorado. Esta execução, portanto, não é CI verde. O teste de textura/VRAM faz parte da cobertura automatizada, mas não substitui uma inicialização de Platinum nem uma validação de gameplay.
