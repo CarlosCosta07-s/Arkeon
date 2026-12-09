@@ -213,6 +213,38 @@ impl PlatinumMainArenaPreparation {
         install_arm9_memory_backings(session, &self.main_ram_backing, &self.dtcm_backing)
     }
 
+    /// Consome a preparação e cria o proprietário persistente das regiões ARM9.
+    ///
+    /// Main RAM e DTCM são instaladas no mesmo mapa guest, com orçamento total
+    /// calculado a partir dos tamanhos físicos definidos para Platinum. O objeto
+    /// retornado mantém a sessão viva e pode ser armazenado pelo runtime até o
+    /// encerramento do jogo.
+    pub fn install_into_guest_session(
+        self,
+    ) -> Result<PlatinumArm9GuestSession, PlatinumMainArenaPreparationError> {
+        let main_ram_size = PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize;
+        let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
+        let main_ram_backing_size = self.main_ram_backing.len();
+        let dtcm_backing_size = self.dtcm_backing.len();
+        let mut guest_memory = GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size);
+        let backings = install_arm9_memory_backings(
+            &mut guest_memory,
+            &self.main_ram_backing,
+            &self.dtcm_backing,
+        )?;
+
+        Ok(PlatinumArm9GuestSession {
+            guest_memory,
+            backings,
+            layout: self.layout,
+            dtcm_layout: self.dtcm_layout,
+            minimum_known_boot_bytes: self.minimum_known_boot_bytes,
+            host_base_alignment: self.host_base_alignment,
+            main_ram_backing_size,
+            dtcm_backing_size,
+        })
+    }
+
     /// Instala o DTCM ARM9 isoladamente no espaço guest antes de executar OS_Init.
     ///
     /// A região é alocada no endereço DS fixo e preenchida com os bytes
@@ -256,6 +288,77 @@ impl PlatinumArm9MemoryBackings {
     #[must_use]
     pub const fn dtcm_region(self) -> GuestMemoryRegionId {
         self.dtcm_region
+    }
+}
+
+/// Proprietário das regiões Main RAM e DTCM de uma sessão ARM9 de Platinum.
+///
+/// O runtime deve manter este objeto vivo durante toda a execução do código
+/// original: os endereços guest continuam resolvidos pelo mesmo mapa e os
+/// serviços Nitro recebem acesso à mesma `GuestMemorySession`.
+pub struct PlatinumArm9GuestSession {
+    guest_memory: GuestMemorySession,
+    backings: PlatinumArm9MemoryBackings,
+    layout: PlatinumSdkTsMainArenaLayout,
+    dtcm_layout: PlatinumSdkTsDtcMemoryLayout,
+    minimum_known_boot_bytes: usize,
+    host_base_alignment: u32,
+    main_ram_backing_size: usize,
+    dtcm_backing_size: usize,
+}
+
+impl PlatinumArm9GuestSession {
+    /// Mapa guest persistente com os dois backings ARM9 instalados.
+    #[must_use]
+    pub const fn memory(&self) -> &GuestMemorySession {
+        &self.guest_memory
+    }
+
+    /// Acesso mutável ao mesmo mapa durante a preparação e execução do jogo.
+    pub fn memory_mut(&mut self) -> &mut GuestMemorySession {
+        &mut self.guest_memory
+    }
+
+    /// Identificadores das regiões Main RAM e DTCM desta sessão.
+    #[must_use]
+    pub const fn backings(&self) -> PlatinumArm9MemoryBackings {
+        self.backings
+    }
+
+    /// Layout da Main Arena medido a partir da imagem ARM9 e overlays.
+    #[must_use]
+    pub const fn layout(&self) -> &PlatinumSdkTsMainArenaLayout {
+        &self.layout
+    }
+
+    /// Layout DTCM medido a partir das seções autoload.
+    #[must_use]
+    pub const fn dtcm_layout(&self) -> &PlatinumSdkTsDtcMemoryLayout {
+        &self.dtcm_layout
+    }
+
+    /// Orçamento mínimo conhecido de InitSystem, incluindo o pior preSize.
+    #[must_use]
+    pub const fn minimum_known_boot_bytes(&self) -> usize {
+        self.minimum_known_boot_bytes
+    }
+
+    /// Alinhamento físico solicitado ao alocador host.
+    #[must_use]
+    pub const fn host_base_alignment(&self) -> u32 {
+        self.host_base_alignment
+    }
+
+    /// Comprimento do backing materializado de Main RAM.
+    #[must_use]
+    pub const fn main_ram_backing_size(&self) -> usize {
+        self.main_ram_backing_size
+    }
+
+    /// Comprimento do backing materializado de DTCM.
+    #[must_use]
+    pub const fn dtcm_backing_size(&self) -> usize {
+        self.dtcm_backing_size
     }
 }
 
