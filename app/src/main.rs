@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use arkeon_cartridge::{
     CartridgeVerdict, NarcArchive, NcgrFile, NclrFile, NitroFs, NitroResourceFile,
     NitroResourceKind, PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_END,
-    PLATINUM_SDK_TS_DTCM_SIZE, PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END,
+    PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END,
     PLATINUM_SDK_TS_MAIN_RAM_START, assess_platinum_image, decompress_nintendo_huffman,
     decompress_nintendo_lz, decompress_nintendo_rle,
 };
