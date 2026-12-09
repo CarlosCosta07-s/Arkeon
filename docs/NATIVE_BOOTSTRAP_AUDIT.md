@@ -1143,3 +1143,22 @@ A referência comportamental Eidos foi reconsultada na revisão `279f67100a5cc5f
 ### Limites que permanecem
 
 A fila resolve o caminho de espera/retomada IRQ, mas não implementa layouts C `OSThread`, `OSThreadInfo` ou `OSThreadQueue`, `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread` ou `OS_Sleep`. O worker GDS de Platinum ainda não pode ser iniciado. O runtime persistente ainda não executa o `NitroMain` original; não há boot visual ou gameplay demonstrados por esta etapa.
+
+
+## 18.28 Worker host para threads de usuário do scheduler Nitro (09/12/2026)
+
+### Referência e contrato
+
+A revisão NitroSDK `eaae40f199c0a8827947afbc33227b6ba2f9d45c`, fixada por `subprojects/NitroSDK.wrap` na revisão Platinum `79f40c44924565dc1e88a498db9728f633dabe01`, foi consultada em `include/nitro/os/common/thread.h`. O contrato de `OS_CreateThread` é criar a thread em espera; a execução começa somente depois de `OS_WakeupThreadDirect`. A prioridade de usuário pertence ao intervalo 0–31.
+
+### Implementação
+
+- `OsThreadHostRuntime::spawn_user_task` agora cria uma identidade de usuário Sleeping e um worker host dedicado. O worker aguarda a seleção pelo scheduler, instala o binding TLS da sessão, executa a função e encerra a identidade Nitro ao retornar.
+- `OsThreadHostTask::wake` expõe o wakeup explícito, enquanto `is_started`, `is_finished` e `join` permitem observar o ciclo de vida sem bloquear antes do estado Terminated.
+- Panics na função de entrada são capturados para que a thread seja marcada como terminada e o run-token seja devolvido ao scheduler.
+- Descartar um handle antes do wake remove somente uma identidade ainda Sleeping e nunca iniciada. Uma thread que já foi acordada ou começou não é abortada pelo Drop.
+- Testes sintéticos cobrem início suspenso, wakeup, execução única, término, retorno do token, panic capturado e descarte antes do início.
+
+### Limites que permanecem
+
+Este é um worker host gerenciado, não a ABI C `OS_CreateThread`. Ainda não há layout guest de `OSThread`, `OSThreadInfo`, `OSThreadQueue` ou `OSContext`; o stack do host é distinto do ponteiro/intervalo de stack guest recebido pelo NitroSDK. Também não há `OS_WakeupThreadDirect`, `OS_ExitThread`, `OS_Sleep` temporizado, alarmes de sleep ou vínculo GDS. Não ativar o worker GDS ainda. A integração não executa `NitroMain`, não prova boot visual e não significa gameplay. A ABI C deve aguardar a medição e o armazenamento explícito das estruturas guest de 32 bits, inclusive o contexto coprocessador ARM9, em vez de reutilizar structs C com ponteiros nativos de 64 bits.
