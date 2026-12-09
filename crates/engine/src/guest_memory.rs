@@ -33,7 +33,8 @@ use arkeon_ds_services::{
     PxiReceiveCallback, PxiTransport, PxiTransportError, RTC_PXI_FIFO_TAG,
     RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, SHARED_WRAM_GUEST_BASE, SHARED_WRAM_WINDOW_BYTES,
     TouchPanelArm7Device, VAlarmInitState, VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE,
-    VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE, run_host_os_init_lock_peer_pair,
+    VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE, PLATINUM_ARM9_MAIN_RAM_BASE,
+    PLATINUM_ARM9_MAIN_RAM_END, run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -1328,9 +1329,10 @@ impl GuestMemorySession {
     /// Cria uma sessão vazia com limites totais e por região definidos pelo host.
     ///
     /// Os limites são obrigatórios para que uma imagem de cartucho ou metadado
-    /// malformado não possa provocar alocação sem teto. Nesta etapa, PXI_INTF e
-    /// MI_EXMEMCNT são despachados para backings host compartilhados; Main RAM,
-    /// MainEx, VRAM e os demais registradores ainda exigem serviços próprios.
+    /// malformado não possa provocar alocação sem teto. Main RAM ARM9 pode ser
+    /// alocada explicitamente por `allocate_arm9_main_ram`; ela não é reservada
+    /// automaticamente. MainEx, VRAM e os demais registradores ainda exigem
+    /// serviços próprios.
     #[must_use]
     pub fn new(maximum_total_bytes: usize, maximum_region_bytes: usize) -> Self {
         Self {
@@ -1365,6 +1367,23 @@ impl GuestMemorySession {
             maximum_total_bytes,
             maximum_region_bytes,
         }
+    }
+
+    /// Aloca a janela física de 4 MiB da Main RAM do ARM9 para esta sessão.
+    ///
+    /// A memória começa zerada e respeita os limites total e por-região
+    /// informados em `GuestMemorySession::new`. A reserva é explícita para que
+    /// testes e leitores de metadados não precisem alocar 4 MiB. O intervalo
+    /// termina em `0x02400000`; MainEx e o OSSystemWork em `0x027FFC00` são
+    /// áreas separadas, tratadas por serviços próprios.
+    pub fn allocate_arm9_main_ram(&mut self) -> Result<GuestMemoryRegionId, GuestMemoryError> {
+        let length = usize::try_from(PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE)
+            .expect("a janela DS Main RAM cabe em usize");
+        self.allocate_region(
+            GuestMemoryDomain::Arm9,
+            GuestAddress::new(PLATINUM_ARM9_MAIN_RAM_BASE),
+            length,
+        )
     }
 
     /// Aloca uma região guest própria, zerada e pertencente a esta sessão.
@@ -2978,6 +2997,126 @@ mod tests {
     use crate::os_irq_ffi::{
         OS_IE_FIFO_RECV, OS_IE_FIFO_SEND, clear_host_irq_requests, pending_host_irq_requests,
     };
+
+    #[test]
+    fn session_allocates_zeroed_arm9_main_ram_across_the_full_four_megabyte_window() {
+        let main_ram_bytes =
+            (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let mut session = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
+        session
+            .allocate_arm9_main_ram()
+            .expect("alocar os 4 MiB de Main RAM ARM9");
+
+        let base = GuestAddress::new(PLATINUM_ARM9_MAIN_RAM_BASE);
+        let last = GuestAddress::new(PLATINUM_ARM9_MAIN_RAM_END - 1);
+        let mut first_word = [0xFF; 4];
+        session
+            .read(GuestMemoryDomain::Arm9, base, &mut first_word)
+            .expect("ler o início da Main RAM");
+        assert_eq!(first_word, [0; 4]);
+
+        let mut last_byte = [0xFF; 1];
+        session
+            .read(GuestMemoryDomain::Arm9, last, &mut last_byte)
+            .expect("ler o último byte da Main RAM");
+        assert_eq!(last_byte, [0]);
+
+        session
+            .write(GuestMemoryDomain::Arm9, base, &[0x12, 0x34, 0x56, 0x78])
+            .expect("escrever início da Main RAM");
+        session
+            .write(GuestMemoryDomain::Arm9, last, &[0xA5])
+            .expect("escrever último byte da Main RAM");
+        session
+            .read(GuestMemoryDomain::Arm9, base, &mut first_word)
+            .expect("ler início após escrita");
+        session
+            .read(GuestMemoryDomain::Arm9, last, &mut last_byte)
+            .expect("ler último byte após escrita");
+        assert_eq!(first_word, [0x12, 0x34, 0x56, 0x78]);
+        assert_eq!(last_byte, [0xA5]);
+    }
+
+    #[test]
+    fn arm9_main_ram_is_isolated_per_guest_session() {
+        let main_ram_bytes =
+            (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let mut first = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
+        let mut second = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
+        first.allocate_arm9_main_ram().unwrap();
+        second.allocate_arm9_main_ram().unwrap();
+
+        let address = GuestAddress::new(PLATINUM_ARM9_MAIN_RAM_BASE + 0x100);
+        first
+            .write(GuestMemoryDomain::Arm9, address, &[0xCA, 0xFE])
+            .unwrap();
+
+        let mut from_first = [0; 2];
+        let mut from_second = [0xFF; 2];
+        first
+            .read(GuestMemoryDomain::Arm9, address, &mut from_first)
+            .unwrap();
+        second
+            .read(GuestMemoryDomain::Arm9, address, &mut from_second)
+            .unwrap();
+        assert_eq!(from_first, [0xCA, 0xFE]);
+        assert_eq!(from_second, [0, 0]);
+    }
+
+    #[test]
+    fn arm9_main_ram_allocation_obeys_session_and_region_budgets() {
+        let main_ram_bytes =
+            (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+
+        let mut region_limited = GuestMemorySession::new(main_ram_bytes, main_ram_bytes - 1);
+        assert!(matches!(
+            region_limited.allocate_arm9_main_ram(),
+            Err(GuestMemoryError::RegionTooLarge {
+                requested,
+                maximum
+            }) if requested == main_ram_bytes && maximum == main_ram_bytes - 1
+        ));
+        let mut byte = [0xFF; 1];
+        assert!(matches!(
+            region_limited.read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(PLATINUM_ARM9_MAIN_RAM_BASE),
+                &mut byte
+            ),
+            Err(GuestMemoryError::UnmappedRange { .. })
+        ));
+
+        let mut session_limited = GuestMemorySession::new(main_ram_bytes - 1, main_ram_bytes);
+        assert!(matches!(
+            session_limited.allocate_arm9_main_ram(),
+            Err(GuestMemoryError::SessionCapacityExceeded {
+                requested,
+                allocated: 0,
+                maximum
+            }) if requested == main_ram_bytes && maximum == main_ram_bytes - 1
+        ));
+    }
+
+    #[test]
+    fn arm9_main_ram_allocation_rejects_overlapping_guest_regions() {
+        let main_ram_bytes =
+            (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let mut session = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
+        let overlapping_start = GuestAddress::new(PLATINUM_ARM9_MAIN_RAM_BASE + 0x1000);
+        session
+            .allocate_region(GuestMemoryDomain::Arm9, overlapping_start, 0x100)
+            .expect("registrar a região que ocupa parte da Main RAM");
+        assert!(matches!(
+            session.allocate_arm9_main_ram(),
+            Err(GuestMemoryError::OverlappingRegions { .. })
+        ));
+
+        let mut preserved = [0xFF; 4];
+        session
+            .read(GuestMemoryDomain::Arm9, overlapping_start, &mut preserved)
+            .expect("a região preexistente deve continuar mapeada");
+        assert_eq!(preserved, [0; 4]);
+    }
 
     #[test]
     fn session_dispatches_vramcnt_and_wramcnt_registers() {
