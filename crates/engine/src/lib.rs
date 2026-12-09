@@ -263,7 +263,7 @@ impl PlayerEconomy {
 #[derive(Debug)]
 pub struct GameRuntime {
     lifecycle: EngineLifecycle,
-    platinum_guest_session: Option<PlatinumArm9GuestSession>,
+    platinum_guest_session: Mutex<Option<PlatinumArm9GuestSession>>,
     player_economy: Option<PlayerEconomy>,
     os_tick_clock: OsTickClock,
     timer3_clock: Timer3Clock,
@@ -295,7 +295,7 @@ impl GameRuntime {
     pub fn new() -> Self {
         Self {
             lifecycle: EngineLifecycle::new(),
-            platinum_guest_session: None,
+            platinum_guest_session: Mutex::new(None),
             player_economy: None,
             os_tick_clock: OsTickClock::new(),
             timer3_clock: Timer3Clock::new(),
@@ -403,22 +403,34 @@ impl GameRuntime {
         if actual != EnginePhase::LoadingGameData {
             return Err(GameRuntimeError::PlatinumGuestSessionAttachOutsideLoadingPhase { actual });
         }
-        if self.platinum_guest_session.is_some() {
+        let guest_session = self
+            .platinum_guest_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        if guest_session.is_some() {
             return Err(GameRuntimeError::PlatinumGuestSessionAlreadyAttached);
         }
-        self.platinum_guest_session = Some(session);
+        *guest_session = Some(session);
         Ok(())
     }
 
     /// Acessa a sessão ARM9 retida pelo runtime.
-    #[must_use]
-    pub const fn platinum_guest_session(&self) -> Option<&PlatinumArm9GuestSession> {
-        self.platinum_guest_session.as_ref()
+    ///
+    /// Exige acesso mutável ao coordenador para que o worker de VBlank não
+    /// possa compartilhar simultaneamente o mapa guest.
+    pub fn platinum_guest_session(&mut self) -> Option<&PlatinumArm9GuestSession> {
+        self.platinum_guest_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
     }
 
     /// Acessa mutavelmente a mesma sessão ARM9 durante bootstrap e execução.
     pub fn platinum_guest_session_mut(&mut self) -> Option<&mut PlatinumArm9GuestSession> {
-        self.platinum_guest_session.as_mut()
+        self.platinum_guest_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
     }
 
     /// Retira a sessão ARM9 somente depois que o runtime alcança Stopped.
@@ -433,7 +445,11 @@ impl GameRuntime {
         if actual != EnginePhase::Stopped {
             return Err(GameRuntimeError::PlatinumGuestSessionDetachBeforeStop { actual });
         }
-        Ok(self.platinum_guest_session.take())
+        Ok(self
+            .platinum_guest_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take())
     }
 
     /// Configura ou atualiza o RTC civil a partir do offset UTC local da plataforma.
