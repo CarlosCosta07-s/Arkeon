@@ -16,7 +16,6 @@
 #define PAD_BUTTON_L      0x0200u
 #define PAD_BUTTON_X      0x0400u
 #define PAD_BUTTON_Y      0x0800u
-#define PAD_KEY           (PAD_KEY_RIGHT | PAD_KEY_LEFT | PAD_KEY_UP | PAD_KEY_DOWN)
 
 typedef enum TPValidity {
     TP_VALIDITY_VALID = 0,
