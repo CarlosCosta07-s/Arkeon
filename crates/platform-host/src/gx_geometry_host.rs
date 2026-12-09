@@ -426,6 +426,16 @@ mod tests {
             )
             .unwrap();
 
+        // O teste Z do DS só aceita o polígono se o plano de limpeza estiver
+        // na profundidade distante (0x7FFF), como a inicialização GX Platinum.
+        guest
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0400_0354),
+                &0x7FFF_u16.to_le_bytes(),
+            )
+            .unwrap();
+
         // O slot GX recebe os mesmos bytes que o guest gravou no banco A.
         let snapshot = guest.vram_memory_snapshot();
         let mut first_texel = [0_u8; 2];
