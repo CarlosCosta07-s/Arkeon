@@ -484,7 +484,7 @@ fn inspect_cartridge(
                 main_arena_low, main_arena_high
             );
             println!(
-                "FX_Init, GX_Init, OS_InitTick, FS_Init/FS_LoadTable, IRQ/VBlank real, InitApplication e NitroMain continuam pendentes."
+                "Diagnóstico parcial: OS_InitException, MI_Init, VAlarm, VRAM-exclusive, OS_InitThread/Reset, CTRDG/CARD/PM e OSi_WaitVCount0 ainda não foram executados; FX/GX, OS_InitTick, FS_Init/FS_LoadTable, InitApplication e NitroMain também permanecem pendentes."
             );
         }
         DiagnosticAction::ListFiles => {
