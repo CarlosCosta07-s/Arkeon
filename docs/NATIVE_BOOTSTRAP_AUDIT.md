@@ -1233,3 +1233,28 @@ A RAM agora recebe a imagem estática inicial e as seções copy/autoload destin
 ### Limites
 
 A composição materializa armazenamento, mas não carrega ainda a imagem ARM9 nem os overlays para a Main RAM, não inicializa a Main Arena, não preenche `OSSystemWork.threadinfo_mainp` e não implementa MainEx. O consumidor ainda precisa instalar essas regiões antes de chamar `OS_Init`; esta etapa não executa `InitSystem` ou `NitroMain` e não comprova boot visual ou gameplay.
+
+
+## 18.32 Integração dos backings ARM9 ao diagnóstico de bootstrap (09/12/2026)
+
+### Referência de comportamento
+
+A referência principal Eidos foi reconsultada em `Project-Holon/eidos`, HEAD `279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce`, especialmente `docs/boot.md` e `docs/runtime.md`. O comportamento relevante é manter um único espaço de endereçamento DS associado à sessão do jogo e executar o fluxo de inicialização original, com NitroMain e o scheduler do jogo; um driver de demonstração ou callback de frame não substitui esse caminho. O Arkeon usa isso como referência de integração, sem copiar código ou estruturas do Eidos.
+
+### Implementação no Arkeon
+
+- A preparação ARM9 produz o backing físico de 4 MiB de Main RAM com a imagem estática e as seções copy/autoload destinadas à arena Main, e o backing separado de DTCM com suas seções autoload. BSS permanece zerado; a faixa física reservada acima de Main Arena high permanece zerada; overlays continuam fora desta materialização.
+- O aplicativo agora dimensiona uma `GuestMemorySession` para Main RAM + DTCM, permitindo uma região de até 4 MiB e orçamento total para ambas.
+- Os comandos `--prepare-main-arena` e `--prepare-os-init` usam `PlatinumMainArenaPreparation::install_arm9_memory_backings`, instalando as duas regiões no mesmo mapa guest. A instalação continua transacional: falha ao instalar DTCM provoca rollback da Main RAM criada pela operação.
+- `--prepare-main-arena` lê as extremidades de Main RAM e DTCM depois da instalação e reporta os identificadores distintos das regiões.
+- `--prepare-os-init` executa o prefixo host de OS_Init sobre a mesma sessão que contém os dois backings, em vez de configurar a Main Arena e mapear somente DTCM.
+
+### Limites e verificação
+
+A sessão criada pelos comandos de diagnóstico ainda é local e de curta duração; ela não é um proprietário persistente do ciclo de vida de uma partida. O prefixo executado por `initialize_platinum_os_init_foundation` não equivale a toda a função NitroSDK `OS_Init`. ABI C completa de threads, estruturas guest de thread/contexto, exceções, serviços de alarme/IRQ/VBlank restantes, overlays dinâmicos, `InitSystem`, `NitroMain` e primeiro frame real continuam pendentes. Portanto, esta integração não comprova boot visual nem gameplay.
+
+Os testes de `platinum_bootstrap` já cobrem instalação conjunta, leitura de bytes das duas regiões e rollback quando DTCM falha. A revisão do aplicativo também mantém probes de leitura nas duas extremidades de ambas as regiões. A validação final multiplataforma deste incremento deve ser confirmada pela CI da revisão publicada; testes sintéticos não substituem a execução de Platinum com os dados locais do usuário.
+
+### Próximo passo obrigatório
+
+Criar o proprietário de sessão persistente usado pelo aplicativo/runtime real, manter o mesmo `GuestMemorySession` desde a preparação do cartucho até o encerramento do jogo e ligar nele a execução das unidades C autorizadas de Platinum: `OS_Init` → `InitSystem` → `NitroMain`. O scheduler e o evento VBlank devem servir a esse fluxo original, sem um segundo loop de gameplay controlado pelo host.
