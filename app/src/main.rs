@@ -2,7 +2,7 @@
 //!
 //! Valida o cartucho Nintendo DS e abre as tabelas NitroFS sem carregar
 //! antecipadamente o conteúdo completo da ROM. Também oferece diagnósticos
-//! locais para preparar a Main Arena, listar caminhos e inspecionar NARCs.
+//! locais para preparar a Main Arena, executar InitSystem e inspecionar NARCs.
 //! A execução do jogo ainda será conectada ao runtime nativo em etapas posteriores.
 
 use std::env;
@@ -29,6 +29,7 @@ enum DiagnosticAction {
     Summary,
     PrepareMainArena,
     PrepareOsInit,
+    RunInitSystem,
     ListFiles,
     ExtractData(PathBuf),
     InspectNarc(String),
@@ -102,6 +103,13 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
             return Err("--prepare-os-init não aceita argumentos adicionais.".to_owned());
         }
         return Ok(DiagnosticAction::PrepareOsInit);
+    }
+
+    if command.to_str() == Some("--run-init-system") {
+        if arguments.next().is_some() {
+            return Err("--run-init-system não aceita argumentos adicionais.".to_owned());
+        }
+        return Ok(DiagnosticAction::RunInitSystem);
     }
 
     if command.to_str() == Some("--list-files") {
@@ -187,6 +195,7 @@ fn print_usage(program: &str) {
     println!("  {program} <arquivo.nds>");
     println!("  {program} <arquivo.nds> --prepare-main-arena");
     println!("  {program} <arquivo.nds> --prepare-os-init");
+    println!("  {program} <arquivo.nds> --run-init-system");
     println!("  {program} <arquivo.nds> --list-files");
     println!("  {program} <arquivo.nds> --extract-data <cache-root>");
     println!("  {program} <arquivo.nds> --inspect-narc <caminho-interno>");
@@ -397,6 +406,46 @@ fn inspect_cartridge(
             println!("Imagem ARM9 estática e seções copy/autoload instaladas na sessão guest.");
             println!("OS_InitArena ainda não foi executado por este diagnóstico.");
             println!("OS_Init / InitSystem / NitroMain não foram executados.");
+        }
+        DiagnosticAction::RunInitSystem => {
+            let preparation =
+                prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
+            runtime.transition_to(EnginePhase::LoadingGameData)?;
+
+            // Keep the global Main Arena bindings alive until the guest session drops.
+            let _arena_reset = HostArenaResetGuard;
+            let mut guest_session = preparation.install_into_guest_session()?;
+
+            // Use an independent handle: NitroFsRuntime owns its own reader borrow
+            // while the original NitroFs above remains the source for ARM9 staging.
+            let mut runtime_reader = File::open(path)?;
+            let mut nitro_runtime =
+                arkeon_engine::nitro_fs_runtime::NitroFsRuntime::new(&mut runtime_reader)?;
+
+            println!();
+            println!("Executando o InitSystem original de Pokémon Platinum...");
+            let report = arkeon_engine::platinum_init_system::run_platinum_init_system(
+                &mut guest_session,
+                &mut nitro_runtime,
+            )?;
+
+            println!("InitSystem retornou com sucesso.");
+            println!("Entry point host: {:#018X}", report.init_system_entry_address);
+            println!("gSystem host: {:#018X}", report.system_address);
+            println!("Heaps Platinum: {}", report.platinum_heap_initialized);
+            println!(
+                "Task managers Main/VBlank/PostVBlank/Print: {:?}",
+                report.system_task_managers_initialized
+            );
+            println!("Ponteiros gSystem: {:X?}", report.task_manager_addresses);
+            println!(
+                "GX inicializado: {}; FAT: {} bytes; FNT: {} bytes; FAT/FNT total: {} bytes",
+                report.gx_initialized,
+                report.fat_size,
+                report.fnt_size,
+                report.nitro_fs_table_size
+            );
+            println!("NitroMain ainda não foi executado.");
         }
         DiagnosticAction::PrepareOsInit => {
             let preparation =
