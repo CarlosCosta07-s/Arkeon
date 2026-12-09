@@ -219,3 +219,19 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 - [ndsdoc — 3D Geometry Engine](https://ndsdoc.gbadev.net/3d_geometry_engine.html): GXFIFO direto, command words packed, sequência de parâmetros, dummy zero terminal, portas indiretas e fluxo FIFO/PIPE.
 - [ndsdoc — 3D Status Registers](https://ndsdoc.gbadev.net/3d_status_registers.html): GXSTAT em 0x04000600, count da FIFO, less-than-half, FIFO-empty, general busy e modo de IRQ.
 - [GBATEK — Nintendo DS Technical Info](https://mgba-emu.github.io/gbatek/): complementar para profundidade FIFO/PIPE, portas de comando e comportamento de IRQ. A implementação Arkeon é independente e não incorpora código dessas referências.
+
+
+## Eidos — run-token, frame e reinicialização (09/12/2026)
+
+- Eidos HEAD consultado: 279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce.
+- Arquivos consultados: docs/boot.md, sdk/os_thread.c e sdk/port_reset.c.
+- Contrato observado: exatamente uma OSThread host possui o run-token; a transferência ocorre nos pontos cooperativos de sleep/wakeup/yield e no fim do tratamento de IRQ. A thread idle fornece os frames no halt; o dispatcher entrega IRQ após o callback de frame retornar.
+- Contrato de reset observado: parar e recolher as threads do jogo antes de limpar a RAM; preservar o chamador que detém o token; fazer o reinício no ponto seguro do frame. Arkeon conserva seu scheduler Rust e não copia esses módulos C.
+- Adaptação em curso: prefixo System de Platinum agora pertence à sessão ARM9 e tem endereço estável. O idle frame pump e NitroMain não devem ser iniciados até que o restante do OS_Init e as condições de parada/teardown estejam ligados.
+
+## NitroSDK — ordem ARM9 de OS_Init (09/12/2026)
+
+- Repositório: https://github.com/ntrtwl/NitroSDK; HEAD consultado: 1302d791946b31809527a343b2c5d84f1c85111d.
+- Arquivo: libraries/os/src/os_init.c, função OS_Init sob SDK_ARM9.
+- Ordem observada: OS_InitArena, PXI_Init, OS_InitLock, OS_InitArenaEx, OS_InitIrqTable, OS_SetIrqStackChecker, OS_InitException, MI_Init, OS_InitVAlarm, OSi_InitVramExclusive, OS_InitThread, OS_InitReset, CTRDG_Init, CARD_Init, PM_Init e OSi_WaitVCount0.
+- O Arkeon usa essa sequência apenas como referência comportamental. Não incorporou o código NitroSDK; o port deve manter serviços host próprios e respeitar as diferenças do perfil Platinum.
