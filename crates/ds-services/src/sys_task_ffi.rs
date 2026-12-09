@@ -910,7 +910,6 @@ unsafe fn initialize_task(
     }
 }
 
-
 #[cfg(test)]
 mod system_prefix_abi_tests {
     use super::PlatinumSystemTaskManagerPrefixWire;
