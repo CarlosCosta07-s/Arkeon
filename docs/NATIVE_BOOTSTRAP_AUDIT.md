@@ -1214,3 +1214,18 @@ O perfil Platinum `SDK_4M/SDK_TS` mantém `PLATINUM_ARM9_MAIN_REGION_SIZE = 0x00
 Este incremento fornece o backing físico da Main RAM ARM9; não reserva automaticamente o intervalo da arena Platinum, não carrega imagem ARM9/overlays e não implementa MainEx de 8 MiB. O valor de `SDK_MAIN_ARENA_LO` continua dependendo de metadados/link map resolvidos do build completo, e não deve ser inferido do endereço de load da ROM. Ainda não há alocador de arena/heap completo nem OS exception vectors.
 
 A RAM passa a oferecer armazenamento onde o futuro `OSThreadInfo` e outros objetos guest poderão residir. Nenhum endereço para `OSSystemWork.threadinfo_mainp` foi publicado por esta etapa: primeiro é necessário compor o mapa final e escolher um endereço realmente reservado para a estrutura, sem colidir com imagem, overlays, heap ou stacks. A alteração não implementa a ABI C `OSThread`, `OS_CreateThread`, GDS worker ou `NitroMain`, e não comprova boot visual ou gameplay.
+
+
+## 18.31 Instalação transacional de Main RAM e DTCM ARM9 (09/12/2026)
+
+### Implementação
+
+- `PlatinumMainArenaPreparation::install_arm9_memory_backings` compõe, antes de `OS_Init`, a reserva explícita da janela física de Main RAM de 4 MiB com a instalação do backing DTCM derivado das seções autoload ARM9.
+- O método retorna `PlatinumArm9MemoryBackings`, com os IDs separados das duas regiões guest. A Main RAM é criada zerada; os bytes de imagem/overlays ainda precisam ser copiados pelo loader.
+- A Main RAM é reservada primeiro. Se a instalação DTCM falhar, a região Main RAM criada pela operação é removida. Se a reversão falhar, `MainRamRollback` preserva tanto o erro de instalação quanto o erro de rollback.
+- `install_dtcm` isolado continua disponível para fluxos que já alocaram Main RAM.
+- Testes sintéticos cobrem a instalação conjunta, os bytes iniciais do backing DTCM, rollback após colisão com uma região DTCM preexistente e rejeição de backing DTCM de tamanho incorreto sem deixar Main RAM mapeada.
+
+### Limites
+
+A composição materializa armazenamento, mas não carrega ainda a imagem ARM9 nem os overlays para a Main RAM, não inicializa a Main Arena, não preenche `OSSystemWork.threadinfo_mainp` e não implementa MainEx. O consumidor ainda precisa instalar essas regiões antes de chamar `OS_Init`; esta etapa não executa `InitSystem` ou `NitroMain` e não comprova boot visual ou gameplay.
