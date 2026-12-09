@@ -1258,3 +1258,20 @@ Os testes de `platinum_bootstrap` já cobrem instalação conjunta, leitura de b
 ### Próximo passo obrigatório
 
 Criar o proprietário de sessão persistente usado pelo aplicativo/runtime real, manter o mesmo `GuestMemorySession` desde a preparação do cartucho até o encerramento do jogo e ligar nele a execução das unidades C autorizadas de Platinum: `OS_Init` → `InitSystem` → `NitroMain`. O scheduler e o evento VBlank devem servir a esse fluxo original, sem um segundo loop de gameplay controlado pelo host.
+
+
+## 18.33 Proprietário de sessão guest ARM9 para o runtime (09/12/2026)
+
+### Implementação
+
+- `PlatinumMainArenaPreparation::install_into_guest_session` consome a preparação e retorna `PlatinumArm9GuestSession`, que mantém um único `GuestMemorySession` com Main RAM e DTCM instaladas.
+- O engine centraliza os limites da sessão: orçamento total igual à janela física Main RAM + DTCM, com limite individual de região igual aos 4 MiB de Main RAM. O teste de instalação conjunta usa o mesmo construtor.
+- O proprietário retém os handles das duas regiões, os layouts medidos, o alinhamento e o orçamento de boot. Os vetores temporários da preparação são descartados depois da cópia para o mapa guest; não ficam duplicados durante a sessão.
+- `memory()` e `memory_mut()` expõem o mesmo mapa para probes, serviços Nitro e futuras chamadas do código original. `backings()` preserva os IDs distintos de Main RAM e DTCM.
+- Os comandos de diagnóstico usam agora esse proprietário, em vez de montar a sessão manualmente no aplicativo.
+
+### Limite atual
+
+O objeto tem o ciclo de vida necessário para ser guardado pelo runtime, mas os comandos CLI ainda o mantêm somente durante a operação de diagnóstico e encerram o processo em seguida. `GameRuntime` ainda não é o proprietário dessa sessão, e nenhuma unidade `NitroMain` é chamada por ela. Portanto, a API estabelece a fronteira de ownership, mas não significa que o runtime real do jogo esteja conectado ou persistindo entre frames.
+
+A referência Eidos consultada permanece no HEAD `279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce`, em `docs/boot.md` e `docs/runtime.md`: o boot real mantém um espaço de endereçamento e um scheduler de jogo, e deixa o NitroMain original conduzir a inicialização e o loop. A próxima integração do Arkeon deve armazenar `PlatinumArm9GuestSession` no proprietário de sessão do aplicativo e ligar a execução original a esse mesmo mapa, sem introduzir um segundo loop de lógica host.
