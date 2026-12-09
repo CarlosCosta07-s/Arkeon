@@ -2834,9 +2834,6 @@ fn main() {
         upstream_source_dir.join("math_util.c"),
         upstream_source_dir.join("main.c"),
         upstream_source_dir.join("system.c"),
-        upstream_source_dir.join("rtc.c"),
-        upstream_include_dir.join("rtc.h"),
-        upstream_include_dir.join("constants/rtc.h"),
         upstream_include_dir.join("math_util.h"),
         upstream_include_dir.join("main.h"),
         upstream_include_dir.join("system.h"),
@@ -3279,18 +3276,7 @@ fn main() {
         upstream_source_dir.join("system.c").display()
     );
     println!("cargo:rerun-if-changed=src/system_upstream.c");
-    println!(
-        "cargo:rerun-if-changed={}",
-        upstream_source_dir.join("rtc.c").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        upstream_include_dir.join("rtc.h").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        upstream_include_dir.join("constants/rtc.h").display()
-    );
+    println!("cargo:rerun-if-changed=src/rtc_upstream.c");
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
     println!("cargo:rerun-if-changed=src/save_data_layout.c");
     println!("cargo:rerun-if-changed=src/nitro_fs_host_layout_probe.c");
@@ -3333,7 +3319,7 @@ fn main() {
         .file("src/coins_upstream.c")
         .file("src/party_upstream.c")
         .file("src/system_upstream.c")
-        .file(upstream_source_dir.join("rtc.c"))
+        .file("src/rtc_upstream.c")
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
