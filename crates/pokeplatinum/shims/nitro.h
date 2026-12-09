@@ -11,12 +11,19 @@
 #include <arkeon/ds_address.h>
 
 #include <nitro/gx.h>
+#include <nitro/os.h>
+#include <nitro/mi.h>
+#include <nitro/card.h>
+#include <nitro/math.h>
 
 #ifndef MATH_MAX
 #define MATH_MAX(value_a, value_b) ((value_a) > (value_b) ? (value_a) : (value_b))
 #endif
 #ifndef MATH_MIN
 #define MATH_MIN(value_a, value_b) ((value_a) < (value_b) ? (value_a) : (value_b))
+#endif
+#ifndef NELEMS
+#define NELEMS(array) (sizeof(array) / sizeof((array)[0]))
 #endif
 
 #define TRUE 1
@@ -49,6 +56,10 @@ void MI_CpuClear16(void *destination, u32 size);
 void MI_CpuFill8(void *destination, u8 value, u32 size);
 void MI_CpuClear32(void *destination, u32 size);
 void MI_CpuClearFast(void *destination, u32 size);
+void MI_CpuFillFast(void *destination, u8 value, u32 size);
+
+/* The upstream unit references this Nitro fixed-point initializer. */
+void FX_Init(void);
 
 #include <nitro/fx/fx.h>
 #include <nitro/fs/file.h>
