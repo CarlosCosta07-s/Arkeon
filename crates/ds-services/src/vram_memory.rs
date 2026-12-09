@@ -929,6 +929,7 @@ mod tests {
         assert_eq!(memory.control_registers().wram_control(), 0xA5);
         assert_eq!(memory.generation(), 0);
     }
+
     #[test]
     fn snapshot_into_reuses_storage_and_refreshes_texture_mapping() {
         let mut memory = DsVramMemory::new();
@@ -954,6 +955,4 @@ mod tests {
         assert!(snapshot.read_view(DsVramView::TextureData, 0, &mut texture));
         assert_eq!(texture, [0xA5, 0x5A]);
     }
-
-
 }

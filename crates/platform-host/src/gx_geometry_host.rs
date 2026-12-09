@@ -572,6 +572,7 @@ mod tests {
         assert_eq!(host.vertex_engine().matrices().texture_stack_pointer(), 0);
         assert!(!host.vertex_engine().matrices().stack_error());
     }
+
     #[test]
     fn repeated_drains_reuse_snapshot_buffers() {
         let mut guest = GuestMemorySession::new(32, 16);
@@ -590,6 +591,4 @@ mod tests {
         assert_eq!(host.texture_palette_snapshot.as_ptr(), palette_pointer);
         assert_eq!(host.vram_snapshot.physical_bytes().as_ptr(), vram_pointer);
     }
-
-
 }
