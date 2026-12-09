@@ -58,7 +58,7 @@ void MI_CpuClear16(void *destination, u32 size);
 void MI_CpuFill8(void *destination, u8 value, u32 size);
 void MI_CpuClear32(void *destination, u32 size);
 void MI_CpuClearFast(void *destination, u32 size);
-void MI_CpuFillFast(void *destination, u8 value, u32 size);
+void MI_CpuFillFast(void *destination, u32 value, u32 size);
 
 /* The upstream unit references this Nitro fixed-point initializer. */
 void FX_Init(void);
