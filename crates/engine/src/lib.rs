@@ -88,13 +88,15 @@ pub use platinum_irq_stack::{
     platinum_irq_stack_status, set_platinum_irq_stack_warning_offset,
 };
 pub use platinum_os_init::{
+    PlatinumHeapAndTaskManagerInitError, PlatinumHeapAndTaskManagerInitReport,
     PlatinumMiInitError, PlatinumMiInitReport, PlatinumOsInitFoundationError,
     PlatinumOsInitFoundationReport, PlatinumOsThreadInitError, PlatinumOsThreadInitReport,
     PlatinumPostExceptionInitError, PlatinumPostExceptionInitReport, PlatinumVAlarmError,
     PlatinumVAlarmReport, PlatinumVramExclusiveError, PlatinumVramExclusiveReport,
     initialize_platinum_mi_after_exception, initialize_platinum_os_init_foundation,
-    initialize_platinum_os_thread_host, initialize_platinum_post_exception_services,
-    initialize_platinum_v_alarm, initialize_platinum_vram_exclusive,
+    initialize_platinum_os_init_heap_and_task_managers, initialize_platinum_os_thread_host,
+    initialize_platinum_post_exception_services, initialize_platinum_v_alarm,
+    initialize_platinum_vram_exclusive,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
