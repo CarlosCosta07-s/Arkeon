@@ -828,8 +828,8 @@ pub unsafe extern "C" fn tp_get_calibrated_point(
 mod tests {
     use super::{
         bind_platinum_boot_api, ctrdg_init, ctrdg_is_existed_at_init, md5_digest, mix_entropy_word,
-        os_get_low_entropy_data, platinum_boot_api_failure_count, pm_init, pm_is_initialized,
-        with_active_session_mut,
+        os_get_low_entropy_data, platinum_boot_api_failure_count, pm_get_backlight, pm_init,
+        pm_is_initialized, with_active_session_mut,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
@@ -886,6 +886,12 @@ mod tests {
         pm_init();
 
         assert!(pm_is_initialized());
+
+        let mut top = -1;
+        let mut bottom = -1;
+        // SAFETY: both pointers reference valid writable PMBackLightSwitch outputs.
+        unsafe { pm_get_backlight(&mut top, &mut bottom) };
+        assert_eq!((top, bottom), (1, 1));
         assert_eq!(platinum_boot_api_failure_count(), failures_before);
     }
 
