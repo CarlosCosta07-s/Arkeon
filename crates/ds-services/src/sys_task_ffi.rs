@@ -37,6 +37,12 @@ pub struct PlatinumSystemTaskManagerPrefixWire {
     print_task_mgr: *mut SysTaskManagerWire,
 }
 
+// The prefix lives in a Box owned by the persistent Platinum ARM9 session.
+// Its manager pointers are only read/written through the serialized game
+// execution stream; moving the Box between host owners does not move its
+// allocation. The referenced managers live in the same retained Main arena.
+unsafe impl Send for PlatinumSystemTaskManagerPrefixWire {}
+
 impl PlatinumSystemTaskManagerPrefixWire {
     /// Creates an empty prefix with all callbacks and task-manager slots cleared.
     #[must_use]
@@ -901,5 +907,70 @@ unsafe fn initialize_task(
         ptr::addr_of_mut!((*task).param).write(ptr::null_mut());
         ptr::addr_of_mut!((*task).callback).write(None);
         ptr::addr_of_mut!((*task).state).write(SYS_TASK_STATE_ACTIVE);
+    }
+}
+
+
+#[cfg(test)]
+mod system_prefix_abi_tests {
+    use super::PlatinumSystemTaskManagerPrefixWire;
+    use std::mem::{align_of, offset_of, size_of};
+
+    #[allow(unsafe_code)]
+    mod c_probe {
+        unsafe extern "C" {
+            fn arkeon_system_prefix_probe_size() -> usize;
+            fn arkeon_system_prefix_probe_alignment() -> usize;
+            fn arkeon_system_prefix_probe_offset_vblank_callback() -> usize;
+            fn arkeon_system_prefix_probe_offset_vblank_callback_data() -> usize;
+            fn arkeon_system_prefix_probe_offset_hblank_callback() -> usize;
+            fn arkeon_system_prefix_probe_offset_hblank_callback_data() -> usize;
+            fn arkeon_system_prefix_probe_offset_dummy_callback_10() -> usize;
+            fn arkeon_system_prefix_probe_offset_dummy_callback_14() -> usize;
+            fn arkeon_system_prefix_probe_offset_main_task_mgr() -> usize;
+            fn arkeon_system_prefix_probe_offset_vblank_task_mgr() -> usize;
+            fn arkeon_system_prefix_probe_offset_post_vblank_task_mgr() -> usize;
+            fn arkeon_system_prefix_probe_offset_print_task_mgr() -> usize;
+        }
+
+        pub fn layout() -> [usize; 12] {
+            // SAFETY: all probe functions take no arguments and return C size_t.
+            unsafe {
+                [
+                    arkeon_system_prefix_probe_size(),
+                    arkeon_system_prefix_probe_alignment(),
+                    arkeon_system_prefix_probe_offset_vblank_callback(),
+                    arkeon_system_prefix_probe_offset_vblank_callback_data(),
+                    arkeon_system_prefix_probe_offset_hblank_callback(),
+                    arkeon_system_prefix_probe_offset_hblank_callback_data(),
+                    arkeon_system_prefix_probe_offset_dummy_callback_10(),
+                    arkeon_system_prefix_probe_offset_dummy_callback_14(),
+                    arkeon_system_prefix_probe_offset_main_task_mgr(),
+                    arkeon_system_prefix_probe_offset_vblank_task_mgr(),
+                    arkeon_system_prefix_probe_offset_post_vblank_task_mgr(),
+                    arkeon_system_prefix_probe_offset_print_task_mgr(),
+                ]
+            }
+        }
+    }
+
+    #[test]
+    fn platinum_system_task_manager_prefix_matches_c_host_abi() {
+        let rust_layout = [
+            size_of::<PlatinumSystemTaskManagerPrefixWire>(),
+            align_of::<PlatinumSystemTaskManagerPrefixWire>(),
+            offset_of!(PlatinumSystemTaskManagerPrefixWire, vblank_callback),
+            offset_of!(PlatinumSystemTaskManagerPrefixWire, vblank_callback_data),
+            offset_of!(PlatinumSystemTaskManagerPrefixWire, hblank_callback),
+            offset_of!(PlatinumSystemTaskManagerPrefixWire, hblank_callback_data),
+            offset_of!(PlatinumSystemTaskManagerPrefixWire, dummy_callback_10),
+            offset_of!(PlatinumSystemTaskManagerPrefixWire, dummy_callback_14),
+            offset_of!(PlatinumSystemTaskManagerPrefixWire, main_task_mgr),
+            offset_of!(PlatinumSystemTaskManagerPrefixWire, vblank_task_mgr),
+            offset_of!(PlatinumSystemTaskManagerPrefixWire, post_vblank_task_mgr),
+            offset_of!(PlatinumSystemTaskManagerPrefixWire, print_task_mgr),
+        ];
+
+        assert_eq!(rust_layout, c_probe::layout());
     }
 }
