@@ -1187,3 +1187,30 @@ O `OS_Sleep(msec)` ARM9 do SDK exige Tick, Alarm e Thread inicializados. Ele cri
 Esta é uma implementação host de `OS_Sleep` e do prefixo de disponibilidade de Alarm, não a implementação geral do serviço Nitro Alarm. Ainda não existem o layout guest `OSAlarm`, `OS_CreateAlarm`, `OS_SetAlarm`, `OS_SetPeriodicAlarm`, cancelamento/tag, fila de alarmes C, reserva Timer 2, IRQ do timer nem despacho de callbacks C arbitrários. O prazo temporizado do sleep é gerido pelo relógio monotônico e pela Condvar do scheduler, não por registradores DS. Não declarar o subsistema Alarm completo.
 
 Também continuam pendentes os layouts C `OSThread`, `OSThreadInfo`, `OSThreadQueue` e `OSContext`, `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, vínculo do ponteiro C à identidade host, stack guest e integração GDS. Esta etapa não inicia o worker GDS, não executa `NitroMain` e não comprova boot visual ou gameplay. A validação multiplataforma do incremento está em andamento no GitHub Actions.
+
+
+## 18.30 Backing explícito de 4 MiB para Main RAM ARM9 (09/12/2026)
+
+### Referência e intervalo
+
+A revisão NitroSDK `eaae40f199c0a8827947afbc33227b6ba2f9d45c`, fixada em `subprojects/NitroSDK.wrap` da revisão Platinum `79f40c44924565dc1e88a498db9728f633dabe01`, define em `include/nitro/hw/ARM9/mmap_global.h`:
+
+- `HW_MAIN_MEM = 0x02000000`;
+- `HW_MAIN_MEM_SIZE = 0x00400000`;
+- `HW_MAIN_MEM_END = 0x02400000`;
+- `HW_MAIN_MEM_EX_SIZE = 0x00800000`.
+
+O perfil Platinum `SDK_4M/SDK_TS` mantém `PLATINUM_ARM9_MAIN_REGION_SIZE = 0x003E0000` e `PLATINUM_ARM9_MAIN_ARENA_HI = 0x023E0000`. Isso é o limite superior da arena Main, não o tamanho físico total da janela. O backing recém-adicionado cobre a janela física de 4 MiB; a faixa de 128 KiB que fica acima de Main-arena high continua fora da arena de alocação do jogo. O bloco OSSystemWork em `0x027FFC00` permanece um serviço especial e não se sobrepõe a Main RAM.
+
+### Implementação
+
+- `GuestMemorySession::allocate_arm9_main_ram` aloca, explicitamente e uma única vez por mapa, a janela `0x02000000..0x02400000` no mapa ARM9 da sessão.
+- O backing é zerado e passa pelos limites total e por-região do `GuestMemorySession::new`; sessões de teste e leitores de metadados não reservam 4 MiB automaticamente.
+- Leitura, escrita e resolução de ponteiro usam o mesmo `GuestMemoryMap` da sessão. Sobreposições com regiões previamente mapeadas são rejeitadas sem substituir o backing antigo.
+- Testes sintéticos cobrem bytes iniciais/finais, leitura e escrita, isolamento entre duas sessões, limite por-região, limite total e colisões de intervalos.
+
+### Limites e próximos passos
+
+Este incremento fornece o backing físico da Main RAM ARM9; não reserva automaticamente o intervalo da arena Platinum, não carrega imagem ARM9/overlays e não implementa MainEx de 8 MiB. O valor de `SDK_MAIN_ARENA_LO` continua dependendo de metadados/link map resolvidos do build completo, e não deve ser inferido do endereço de load da ROM. Ainda não há alocador de arena/heap completo nem OS exception vectors.
+
+A RAM passa a oferecer armazenamento onde o futuro `OSThreadInfo` e outros objetos guest poderão residir. Nenhum endereço para `OSSystemWork.threadinfo_mainp` foi publicado por esta etapa: primeiro é necessário compor o mapa final e escolher um endereço realmente reservado para a estrutura, sem colidir com imagem, overlays, heap ou stacks. A alteração não implementa a ABI C `OSThread`, `OS_CreateThread`, GDS worker ou `NitroMain`, e não comprova boot visual ou gameplay.
