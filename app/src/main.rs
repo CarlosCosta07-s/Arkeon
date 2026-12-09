@@ -6,7 +6,7 @@
 //! A execução do jogo ainda será conectada ao runtime nativo em etapas posteriores.
 
 use std::env;
-use std::ffi::{c_void, OsString};
+use std::ffi::{OsString, c_void};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -17,14 +17,14 @@ use arkeon_cartridge::{
     PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END, PLATINUM_SDK_TS_MAIN_RAM_START, assess_platinum_image,
     decompress_nintendo_huffman, decompress_nintendo_lz, decompress_nintendo_rle,
 };
+use arkeon_ds_services::os_arena_ffi::Arkeon_ResetHostArenas;
+use arkeon_ds_services::sys_task_ffi::PlatinumSystemTaskManagerPrefixWire;
 use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
 use arkeon_engine::{
     EnginePhase, GameRuntime, initialize_platinum_os_init_heap_and_task_managers,
     prepare_platinum_main_arena,
 };
-use arkeon_ds_services::os_arena_ffi::Arkeon_ResetHostArenas;
-use arkeon_ds_services::sys_task_ffi::PlatinumSystemTaskManagerPrefixWire;
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
 
@@ -459,20 +459,31 @@ fn inspect_cartridge(
                 report.foundation.lock_pair.scheduler_steps
             );
             println!("OS_InitArenaEx: {}", report.foundation.arena_ex_initialized);
-            println!("OS_InitIrqTable: {}", report.foundation.irq_table_initialized);
+            println!(
+                "OS_InitIrqTable: {}",
+                report.foundation.irq_table_initialized
+            );
             println!(
                 "Handler PXI IRQ18 preservado: {}",
                 report.foundation.pxi_irq_handler_preserved
             );
-            println!("Heap_InitSystem / quatro heaps raiz: {}", report.heap_tables_initialized);
+            println!(
+                "Heap_InitSystem / quatro heaps raiz: {}",
+                report.heap_tables_initialized
+            );
             println!(
                 "SysTaskManagers Main/VBlank/PostVBlank/Print (160/32/32/4): {}",
                 report.task_managers_initialized
             );
-            println!("preSize do diagnóstico: {} (MD5/low-entropy original pendente)", report.pre_size);
+            println!(
+                "preSize do diagnóstico: {} (MD5/low-entropy original pendente)",
+                report.pre_size
+            );
             println!(
                 "Ponteiros dos managers: {:?}",
-                system_prefix.manager_pointers().map(|pointer| pointer as usize)
+                system_prefix
+                    .manager_pointers()
+                    .map(|pointer| pointer as usize)
             );
             println!(
                 "Limite Main Arena: {:#010X}..{:#010X}",
