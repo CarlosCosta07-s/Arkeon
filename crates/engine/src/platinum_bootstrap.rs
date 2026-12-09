@@ -659,12 +659,18 @@ mod tests {
             .expect("preparar dados");
 
         let session = synthetic_arm9_guest_session();
+        let system_prefix_address = session.system_prefix.as_ref() as *const _ as usize;
         runtime
             .attach_platinum_guest_session(session)
             .expect("anexar sessão ARM9 ao runtime");
         let retained = runtime
             .platinum_guest_session()
             .expect("runtime retém a sessão ARM9");
+        assert_eq!(
+            retained.system_prefix.as_ref() as *const _ as usize,
+            system_prefix_address,
+            "mover a sessão para GameRuntime não pode invalidar o endereço System guardado pelo C"
+        );
         let mut main_probe = [0_u8; 2];
         retained
             .memory()
