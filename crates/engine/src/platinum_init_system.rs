@@ -23,22 +23,38 @@ use crate::platinum_gx_ffi::{
 /// Erros observados ao executar o InitSystem original de Platinum.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlatinumInitSystemError {
+    /// A função original InitSystem não foi incluída no objeto host.
     EntryPointNotLinked,
+    /// O runtime ou suas tabelas já foram inicializados nesta sessão.
     NitroFsAlreadyInitialized,
+    /// Os heaps globais de Platinum já foram inicializados.
     PlatinumHeapAlreadyInitialized,
+    /// gSystem já contém um ou mais task managers.
     SystemAlreadyInitialized,
+    /// Um serviço exigido por OS_Init falhou.
     OsServicesFailed {
+        /// Quantidade de falhas registradas pelos serviços OS/Nitro.
         failures: u64,
+        /// Máscara de etapas Reset/CTRDG/CARD/PM ainda pendentes.
         missing_stage_mask: u32,
     },
+    /// FX_Init não registrou a inicialização da aritmética fixa.
     FxNotInitialized,
+    /// GX_Init não registrou a inicialização dos registradores de display.
     GxNotInitialized,
+    /// Uma ou mais chamadas do adaptador GX falharam.
     GxServiceFailures(u32),
+    /// FS_Init não inicializou o runtime NitroFS.
     NitroFsNotInitialized,
+    /// FS_LoadTable não publicou FAT/FNT na memória fornecida por Platinum.
     NitroFsTablesNotLoaded,
+    /// Uma ou mais operações da ABI NitroFS falharam.
     NitroFsApiFailures(u64),
+    /// Heap_InitSystem não inicializou os heaps originais de Platinum.
     PlatinumHeapNotInitialized,
+    /// Uma ou mais operações de heap durante InitSystem falharam.
     PlatinumHeapApiFailures(u64),
+    /// Um ou mais dos quatro task managers não foram criados em gSystem.
     SystemTaskManagersMissing([bool; 4]),
 }
 
@@ -98,14 +114,23 @@ impl Error for PlatinumInitSystemError {}
 /// Resultado da execução real de pret/pokeplatinum/src/system.c::InitSystem.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlatinumInitSystemReport {
+    /// Endereço host da função original InitSystem ligada no objeto C.
     pub init_system_entry_address: usize,
+    /// Endereço host do objeto global gSystem original de Platinum.
     pub system_address: usize,
+    /// Endereços host dos task managers main, VBlank, post-VBlank e print.
     pub task_manager_addresses: [usize; 4],
+    /// Tamanho total requerido para as cópias de FAT e FNT alinhadas.
     pub nitro_fs_table_size: u32,
+    /// Tamanho em bytes da tabela FAT original.
     pub fat_size: usize,
+    /// Tamanho em bytes da tabela FNT original.
     pub fnt_size: usize,
+    /// Confirma que Heap_InitSystem terminou sem erros registrados.
     pub platinum_heap_initialized: bool,
+    /// Estados dos task managers main, VBlank, post-VBlank e print.
     pub system_task_managers_initialized: [bool; 4],
+    /// Confirma que GX_Init terminou sem erros registrados.
     pub gx_initialized: bool,
 }
 
