@@ -36,6 +36,7 @@ static API_FAILURES: AtomicU64 = AtomicU64::new(0);
 #[must_use = "mantenha o guarda vivo enquanto o código C puder acessar memória guest"]
 pub struct DsAddressApiBindingGuard<'session> {
     id: u64,
+    previous_translator: Option<arkeon_ds_sdk_compat::DsAddressTranslator>,
     _session: PhantomData<&'session mut GuestMemorySession>,
     _not_send_or_sync: PhantomData<Rc<()>>,
 }
@@ -56,9 +57,12 @@ pub fn bind_ds_address_api(
     };
 
     ACTIVE_BINDINGS.with(|bindings| bindings.borrow_mut().push((id, binding)));
+    let previous_translator =
+        arkeon_ds_sdk_compat::exchange_ds_address_translator(Some(arkeon_ds_ptr));
 
     DsAddressApiBindingGuard {
         id,
+        previous_translator,
         _session: PhantomData,
         _not_send_or_sync: PhantomData,
     }
@@ -72,6 +76,7 @@ impl Drop for DsAddressApiBindingGuard<'_> {
                 bindings.remove(index);
             }
         });
+        arkeon_ds_sdk_compat::exchange_ds_address_translator(self.previous_translator);
     }
 }
 
