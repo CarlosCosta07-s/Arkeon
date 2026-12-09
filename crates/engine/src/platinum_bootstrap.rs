@@ -363,14 +363,14 @@ impl PlatinumArm9GuestSession {
         &mut self.guest_memory
     }
 
-    /// Inicializa os heaps raiz e os quatro SysTaskManagers sobre a Main Arena
-    /// desta mesma sessão, mantendo o prefixo System vivo enquanto os símbolos
-    /// C globais estiverem vinculados.
+    /// Executa o diagnóstico parcial de heaps raiz e quatro SysTaskManagers
+    /// sobre a Main Arena desta sessão, mantendo o prefixo System vivo enquanto
+    /// os símbolos C globais estiverem vinculados. Não equivale a OS_Init completo.
     ///
     /// O chamador deve garantir exclusividade do fluxo de inicialização: nenhum
     /// worker, callback ou handler pode acessar arenas/heap/managers durante
     /// esta composição. A sessão permanece proprietária do prefixo após retornar.
-    pub fn initialize_platinum_heap_and_task_managers(
+    pub fn initialize_diagnostic_platinum_heap_and_task_managers(
         &mut self,
         lock_step_limit: u32,
         pre_size: u32,
