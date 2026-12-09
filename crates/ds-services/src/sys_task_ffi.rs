@@ -586,9 +586,7 @@ pub unsafe extern "C" fn Arkeon_InstallPlatinumSystemTaskManagers(
 /// caller must serialize this operation with the game run-token.
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn Arkeon_InitializePlatinumSystemTaskManagers(
-    system: *mut c_void,
-) -> i32 {
+pub unsafe extern "C" fn Arkeon_InitializePlatinumSystemTaskManagers(system: *mut c_void) -> i32 {
     use crate::os_arena_ffi::{
         Arkeon_HostArenaIsInitialized, OS_AllocFromMainArenaLo, OS_GetArenaLo, OS_SetArenaLo,
     };
