@@ -1097,7 +1097,9 @@ impl<'a> GuestMemoryMap<'a> {
         self.regions
             .sort_unstable_by_key(|region| region.range.start);
         match previous {
-            GuestMemoryBacking::Owned(bytes) => Ok(bytes.to_vec()),
+            GuestMemoryBacking::Owned(bytes) => bytes
+                .to_vec()
+                .ok_or(GuestMemoryError::SharedBackingPoisoned),
             GuestMemoryBacking::Borrowed(_) => unreachable!("ownership validada antes da troca"),
         }
     }
