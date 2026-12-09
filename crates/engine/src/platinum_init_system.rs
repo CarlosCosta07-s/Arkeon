@@ -8,6 +8,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
 
+use crate::PlatinumArm9GuestSession;
 use crate::nitro_fs_ffi::{bind_nitro_fs_api, nitro_fs_api_failure_count};
 use crate::nitro_fs_runtime::NitroFsRuntime;
 use crate::platinum_boot_ffi::{
@@ -18,7 +19,6 @@ use crate::platinum_boot_ffi::{
 use crate::platinum_gx_ffi::{
     gx_api_failure_count, gx_is_initialized, reset_platinum_gx_api_state_for_session,
 };
-use crate::PlatinumArm9GuestSession;
 
 /// Erros observados ao executar o InitSystem original de Platinum.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,10 +78,16 @@ impl Display for PlatinumInitSystemError {
                 formatter.write_str("Heap_InitSystem não inicializou os heaps Platinum")
             }
             Self::PlatinumHeapApiFailures(count) => {
-                write!(formatter, "serviços de heap Platinum registraram {count} falhas")
+                write!(
+                    formatter,
+                    "serviços de heap Platinum registraram {count} falhas"
+                )
             }
             Self::SystemTaskManagersMissing(missing) => {
-                write!(formatter, "task managers ausentes (main/vblank/post/print): {missing:?}")
+                write!(
+                    formatter,
+                    "task managers ausentes (main/vblank/post/print): {missing:?}"
+                )
             }
         }
     }
@@ -192,17 +198,20 @@ where
     if arkeon_ds_services::platinum_heap_ffi::Arkeon_PlatinumHeapIsInitialized() != 1 {
         return Err(PlatinumInitSystemError::PlatinumHeapNotInitialized);
     }
-    let heap_failures =
-        arkeon_ds_services::platinum_heap_ffi::Arkeon_PlatinumHeapErrorCount()
-            .saturating_sub(heap_failures_before);
+    let heap_failures = arkeon_ds_services::platinum_heap_ffi::Arkeon_PlatinumHeapErrorCount()
+        .saturating_sub(heap_failures_before);
     if heap_failures != 0 {
-        return Err(PlatinumInitSystemError::PlatinumHeapApiFailures(heap_failures));
+        return Err(PlatinumInitSystemError::PlatinumHeapApiFailures(
+            heap_failures,
+        ));
     }
 
-    let task_manager_addresses =
-        arkeon_pokeplatinum::system_abi::system_task_manager_addresses();
+    let task_manager_addresses = arkeon_pokeplatinum::system_abi::system_task_manager_addresses();
     let system_task_managers_initialized = task_manager_addresses.map(|address| address != 0);
-    if system_task_managers_initialized.iter().any(|initialized| !initialized) {
+    if system_task_managers_initialized
+        .iter()
+        .any(|initialized| !initialized)
+    {
         return Err(PlatinumInitSystemError::SystemTaskManagersMissing(
             system_task_managers_initialized.map(|initialized| !initialized),
         ));
