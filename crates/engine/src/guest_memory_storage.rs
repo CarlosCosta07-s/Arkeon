@@ -26,11 +26,6 @@ impl GuestMemoryStorage {
         })
     }
 
-    /// Cria um wrapper guest sobre um backing compartilhado já existente.
-    pub(crate) fn from_shared(backing: SharedMemoryBacking) -> Option<Self> {
-        (!backing.is_empty()).then_some(Self { backing })
-    }
-
     /// Fatia imutável acessada enquanto o lock do armazenamento está retido.
     pub(crate) fn with_bytes<R>(
         &self,
