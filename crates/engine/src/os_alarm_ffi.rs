@@ -59,5 +59,4 @@ mod tests {
         assert_eq!(os_is_alarm_available(), 1);
         assert_eq!(os_alarm_api_failure_count(), failures_before);
     }
-
 }
