@@ -46,6 +46,13 @@ pub enum PlatinumMainArenaPreparationError {
         /// Falha ao remover a região parcialmente inicializada.
         rollback_error: GuestMemoryError,
     },
+    /// A instalação do DTCM falhou e a reserva anterior de Main RAM não pôde ser removida.
+    MainRamRollback {
+        /// Falha original ao instalar DTCM.
+        install_error: Box<PlatinumMainArenaPreparationError>,
+        /// Falha ao remover a Main RAM reservada pela operação composta.
+        rollback_error: GuestMemoryError,
+    },
     /// O alinhamento físico solicitado não atende ao NitroSDK/ABI host.
     InvalidHostAlignment(u32),
     /// OS_InitArena já foi executado; o backing não pode ser substituído.
@@ -79,6 +86,13 @@ impl Display for PlatinumMainArenaPreparationError {
                 formatter,
                 "falha ao preencher DTCM ({write_error}) e ao reverter o mapeamento ({rollback_error})"
             ),
+            Self::MainRamRollback {
+                install_error,
+                rollback_error,
+            } => write!(
+                formatter,
+                "falha ao instalar DTCM ({install_error}) e ao reverter Main RAM ({rollback_error})"
+            ),
             Self::InvalidHostAlignment(alignment) => write!(
                 formatter,
                 "alinhamento host {alignment} inválido; use potência de dois e no mínimo {PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT}"
@@ -104,6 +118,7 @@ impl Error for PlatinumMainArenaPreparationError {
             Self::DtcMemoryLayout(error) => Some(error),
             Self::GuestMemory(error) => Some(error),
             Self::GuestMemoryRollback { write_error, .. } => Some(write_error),
+            Self::MainRamRollback { install_error, .. } => Some(install_error.as_ref()),
             Self::InvalidDtcMemoryBackingLength { .. } => None,
             _ => None,
         }
@@ -166,7 +181,21 @@ impl PlatinumMainArenaPreparation {
         self.dtcm_backing.len()
     }
 
-    /// Instala o DTCM ARM9 no espaço guest antes de executar OS_Init.
+    /// Instala Main RAM ARM9 e DTCM no mesmo mapa guest antes de OS_Init.
+    ///
+    /// A operação reserva primeiro a janela física de Main RAM de 4 MiB e
+    /// depois mapeia/preenche o DTCM autoload. Se o segundo passo falhar, a
+    /// Main RAM criada por esta chamada é removida; uma falha de reversão
+    /// também é preservada no erro retornado. O backing de Main RAM fica zerado:
+    /// a cópia da imagem ARM9/overlays é uma etapa posterior do loader.
+    pub fn install_arm9_memory_backings(
+        &self,
+        session: &mut GuestMemorySession,
+    ) -> Result<PlatinumArm9MemoryBackings, PlatinumMainArenaPreparationError> {
+        install_arm9_memory_backings(session, &self.dtcm_backing)
+    }
+
+    /// Instala o DTCM ARM9 isoladamente no espaço guest antes de executar OS_Init.
     ///
     /// A região é alocada no endereço DS fixo e preenchida com os bytes
     /// autoload materializados. Se a escrita falhar, o mapeamento é removido;
@@ -175,32 +204,7 @@ impl PlatinumMainArenaPreparation {
         &self,
         session: &mut GuestMemorySession,
     ) -> Result<GuestMemoryRegionId, PlatinumMainArenaPreparationError> {
-        let expected_size = arkeon_cartridge::PLATINUM_SDK_TS_DTCM_SIZE as usize;
-        if self.dtcm_backing.len() != expected_size {
-            return Err(
-                PlatinumMainArenaPreparationError::InvalidDtcMemoryBackingLength {
-                    expected: expected_size,
-                    actual: self.dtcm_backing.len(),
-                },
-            );
-        }
-
-        let address = GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_DTCM_BASE);
-        let region_id = session.allocate_region(GuestMemoryDomain::Arm9, address, expected_size)?;
-        if let Err(write_error) =
-            session.write(GuestMemoryDomain::Arm9, address, &self.dtcm_backing)
-        {
-            return match session.release_region(GuestMemoryDomain::Arm9, region_id) {
-                Ok(_backing) => Err(PlatinumMainArenaPreparationError::GuestMemory(write_error)),
-                Err(rollback_error) => {
-                    Err(PlatinumMainArenaPreparationError::GuestMemoryRollback {
-                        write_error,
-                        rollback_error,
-                    })
-                }
-            };
-        }
-        Ok(region_id)
+        install_dtcm_backing(session, &self.dtcm_backing)
     }
 
     /// Orçamento mínimo conhecido de InitSystem, incluindo o pior preSize (256).
@@ -213,6 +217,27 @@ impl PlatinumMainArenaPreparation {
     #[must_use]
     pub const fn host_base_alignment(&self) -> u32 {
         self.host_base_alignment
+    }
+}
+
+/// Identificadores das duas regiões guest materializadas antes de OS_Init.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatinumArm9MemoryBackings {
+    main_ram_region: GuestMemoryRegionId,
+    dtcm_region: GuestMemoryRegionId,
+}
+
+impl PlatinumArm9MemoryBackings {
+    /// Região física de 4 MiB da Main RAM ARM9.
+    #[must_use]
+    pub const fn main_ram_region(self) -> GuestMemoryRegionId {
+        self.main_ram_region
+    }
+
+    /// Região DTCM preenchida com os dados autoload do ARM9 selecionado.
+    #[must_use]
+    pub const fn dtcm_region(self) -> GuestMemoryRegionId {
+        self.dtcm_region
     }
 }
 
@@ -268,4 +293,171 @@ pub fn prepare_platinum_main_arena<R: Read + Seek>(
         minimum_known_boot_bytes: budget.minimum_known_bytes(),
         host_base_alignment,
     })
+}
+
+/// Reserva Main RAM e instala DTCM em uma única transação de memória guest.
+fn install_arm9_memory_backings(
+    session: &mut GuestMemorySession,
+    dtcm_backing: &[u8],
+) -> Result<PlatinumArm9MemoryBackings, PlatinumMainArenaPreparationError> {
+    let main_ram_region = session.allocate_arm9_main_ram()?;
+    match install_dtcm_backing(session, dtcm_backing) {
+        Ok(dtcm_region) => Ok(PlatinumArm9MemoryBackings {
+            main_ram_region,
+            dtcm_region,
+        }),
+        Err(install_error) => match session.release_region(GuestMemoryDomain::Arm9, main_ram_region)
+        {
+            Ok(_backing) => Err(install_error),
+            Err(rollback_error) => Err(PlatinumMainArenaPreparationError::MainRamRollback {
+                install_error: Box::new(install_error),
+                rollback_error,
+            }),
+        },
+    }
+}
+
+/// Instala os bytes DTCM autoload em seu endereço físico fixo.
+fn install_dtcm_backing(
+    session: &mut GuestMemorySession,
+    dtcm_backing: &[u8],
+) -> Result<GuestMemoryRegionId, PlatinumMainArenaPreparationError> {
+    let expected_size = arkeon_cartridge::PLATINUM_SDK_TS_DTCM_SIZE as usize;
+    if dtcm_backing.len() != expected_size {
+        return Err(
+            PlatinumMainArenaPreparationError::InvalidDtcMemoryBackingLength {
+                expected: expected_size,
+                actual: dtcm_backing.len(),
+            },
+        );
+    }
+
+    let address = GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_DTCM_BASE);
+    let region_id = session.allocate_region(GuestMemoryDomain::Arm9, address, expected_size)?;
+    if let Err(write_error) = session.write(GuestMemoryDomain::Arm9, address, dtcm_backing) {
+        return match session.release_region(GuestMemoryDomain::Arm9, region_id) {
+            Ok(_backing) => Err(PlatinumMainArenaPreparationError::GuestMemory(write_error)),
+            Err(rollback_error) => Err(PlatinumMainArenaPreparationError::GuestMemoryRollback {
+                write_error,
+                rollback_error,
+            }),
+        };
+    }
+    Ok(region_id)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        PlatinumMainArenaPreparationError, install_arm9_memory_backings,
+    };
+    use crate::guest_memory::{
+        GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
+    };
+    use arkeon_cartridge::{
+        PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_SIZE,
+    };
+
+    #[test]
+    fn installs_main_ram_and_dtcm_as_separate_guest_backings() {
+        let main_ram_size =
+            (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
+                - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
+        let dtcm_backing = vec![0x5A; dtcm_size];
+        let mut session =
+            GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size);
+
+        let backings = install_arm9_memory_backings(&mut session, &dtcm_backing)
+            .expect("instalar Main RAM e DTCM antes de OS_Init");
+
+        let mut main_first = [0xFF; 4];
+        session
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE),
+                &mut main_first,
+            )
+            .expect("ler Main RAM zerada");
+        assert_eq!(main_first, [0; 4]);
+
+        let mut dtcm_first = [0; 4];
+        session
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(PLATINUM_SDK_TS_DTCM_BASE),
+                &mut dtcm_first,
+            )
+            .expect("ler DTCM autoload");
+        assert_eq!(dtcm_first, [0x5A; 4]);
+        assert_ne!(backings.main_ram_region(), backings.dtcm_region());
+    }
+
+    #[test]
+    fn failed_dtcm_install_rolls_back_the_main_ram_region() {
+        let main_ram_size =
+            (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
+                - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
+        let mut session =
+            GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size);
+        let dtcm_address = GuestAddress::new(PLATINUM_SDK_TS_DTCM_BASE + 0x100);
+        session
+            .allocate_region(GuestMemoryDomain::Arm9, dtcm_address, 0x100)
+            .expect("mapear uma região DTCM preexistente");
+        session
+            .write(GuestMemoryDomain::Arm9, dtcm_address, &[0xCA; 0x100])
+            .expect("marcar os bytes da região DTCM original");
+
+        assert!(matches!(
+            install_arm9_memory_backings(&mut session, &vec![0x55; dtcm_size]),
+            Err(PlatinumMainArenaPreparationError::GuestMemory(
+                GuestMemoryError::OverlappingRegions { .. }
+            ))
+        ));
+
+        let mut main_ram_probe = [0xFF; 1];
+        assert!(matches!(
+            session.read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE),
+                &mut main_ram_probe
+            ),
+            Err(GuestMemoryError::UnmappedRange { .. })
+        ));
+
+        let mut dtcm_probe = [0; 1];
+        session
+            .read(GuestMemoryDomain::Arm9, dtcm_address, &mut dtcm_probe)
+            .expect("preservar DTCM preexistente após rollback");
+        assert_eq!(dtcm_probe, [0xCA]);
+    }
+
+    #[test]
+    fn invalid_dtcm_backing_does_not_leave_main_ram_mapped() {
+        let main_ram_size =
+            (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
+                - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
+        let mut session = GuestMemorySession::new(main_ram_size, main_ram_size);
+
+        assert!(matches!(
+            install_arm9_memory_backings(&mut session, &vec![0x11; dtcm_size - 1]),
+            Err(PlatinumMainArenaPreparationError::InvalidDtcMemoryBackingLength {
+                expected,
+                actual
+            }) if expected == dtcm_size && actual == dtcm_size - 1
+        ));
+
+        let mut main_ram_probe = [0xFF; 1];
+        assert!(matches!(
+            session.read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE),
+                &mut main_ram_probe
+            ),
+            Err(GuestMemoryError::UnmappedRange { .. })
+        ));
+    }
 }
