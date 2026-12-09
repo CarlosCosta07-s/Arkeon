@@ -1204,8 +1204,12 @@ O perfil Platinum `SDK_4M/SDK_TS` mantém `PLATINUM_ARM9_MAIN_REGION_SIZE = 0x00
 
 ### Implementação
 
-- `GuestMemorySession::allocate_arm9_main_ram` aloca, explicitamente e uma única vez por mapa, a janela `0x02000000..0x02400000` no mapa ARM9 da sessão.
-- O backing é zerado e passa pelos limites total e por-região do `GuestMemorySession::new`; sessões de teste e leitores de metadados não reservam 4 MiB automaticamente.
+- `GuestMemorySession::allocate_arm9_main_ram` aloca, explicitamente e uma única vez por mapa, a janela física `0x02000000..0x02400000` no mapa ARM9 da sessão.
+- `PlatinumSdkTsMainArenaLayout::materialize_backing` agora cria um backing de 4 MiB zerado, copia a imagem ARM9 estática até `auto_load_start`, aplica somente as entradas copy/autoload cujo destino pertence à arena Main e mantém BSS zerado. A faixa física reservada `0x023E0000..0x02400000` não recebe dados do jogo.
+- Destinos fora da arena, sobreposições com imagem/BSS/seções e payloads fora da imagem expandida são rejeitados. Overlays não são pré-carregados por esta operação; permanecem sob demanda.
+- `NitroFs::prepare_platinum_bootstrap_memory` devolve agora os dois backings materializados a partir da mesma imagem ARM9: Main RAM e DTCM.
+- `PlatinumMainArenaPreparation::install_arm9_memory_backings` escreve o backing inicial real em Main RAM e o autoload em DTCM; a transação preserva rollback caso um dos mapeamentos falhe.
+- O backing é instalado apenas por chamada explícita e passa pelos limites total e por-região do `GuestMemorySession::new`; sessões de teste e leitores de metadados não reservam 4 MiB automaticamente.
 - Leitura, escrita e resolução de ponteiro usam o mesmo `GuestMemoryMap` da sessão. Sobreposições com regiões previamente mapeadas são rejeitadas sem substituir o backing antigo.
 - Testes sintéticos cobrem bytes iniciais/finais, leitura e escrita, isolamento entre duas sessões, limite por-região, limite total e colisões de intervalos.
 
@@ -1213,7 +1217,7 @@ O perfil Platinum `SDK_4M/SDK_TS` mantém `PLATINUM_ARM9_MAIN_REGION_SIZE = 0x00
 
 Este incremento fornece o backing físico da Main RAM ARM9; não reserva automaticamente o intervalo da arena Platinum, não carrega imagem ARM9/overlays e não implementa MainEx de 8 MiB. O valor de `SDK_MAIN_ARENA_LO` continua dependendo de metadados/link map resolvidos do build completo, e não deve ser inferido do endereço de load da ROM. Ainda não há alocador de arena/heap completo nem OS exception vectors.
 
-A RAM passa a oferecer armazenamento onde o futuro `OSThreadInfo` e outros objetos guest poderão residir. Nenhum endereço para `OSSystemWork.threadinfo_mainp` foi publicado por esta etapa: primeiro é necessário compor o mapa final e escolher um endereço realmente reservado para a estrutura, sem colidir com imagem, overlays, heap ou stacks. A alteração não implementa a ABI C `OSThread`, `OS_CreateThread`, GDS worker ou `NitroMain`, e não comprova boot visual ou gameplay.
+A RAM agora recebe a imagem estática inicial e as seções copy/autoload destinadas à arena Main. Ainda não são copiados overlays, não há carregamento dinâmico de overlays nem inicialização da Main Arena. Nenhum endereço para `OSSystemWork.threadinfo_mainp` foi publicado por esta etapa: primeiro é necessário compor o mapa final e escolher um endereço realmente reservado para a estrutura, sem colidir com imagem, overlays, heap ou stacks. A alteração não implementa a ABI C `OSThread`, `OS_CreateThread`, GDS worker ou `NitroMain`, e não comprova boot visual ou gameplay.
 
 
 ## 18.31 Instalação transacional de Main RAM e DTCM ARM9 (09/12/2026)
