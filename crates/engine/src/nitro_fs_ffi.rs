@@ -6,14 +6,29 @@
 
 use core::cell::{Cell, RefCell};
 use core::marker::PhantomData;
+use std::ffi::{CStr, c_char, c_void};
 use std::io::{Read, Seek};
 use std::rc::Rc;
 
+use arkeon_pokeplatinum::FsFileWire;
+
+use crate::nitro_fs_archive_registry::GuestArchiveToken;
+use crate::nitro_fs_file_registry::FsFileAddress;
+use crate::nitro_fs_file_runtime::NitroFsFileRuntime;
 use crate::nitro_fs_runtime::NitroFsRuntime;
 
 type InitFn = unsafe fn(*mut (), u32) -> bool;
 type TableSizeFn = unsafe fn(*mut ()) -> Option<u32>;
 type LoadTableFn = unsafe fn(*mut (), *mut u8, u32) -> bool;
+type FileInitFn = unsafe fn(*mut (), *mut FsFileWire) -> bool;
+type FileOpenFn = unsafe fn(*mut (), *mut FsFileWire, *const c_char) -> i32;
+type FileCloseFn = unsafe fn(*mut (), *mut FsFileWire) -> bool;
+type FileReadFn = unsafe fn(*mut (), *mut FsFileWire, *mut c_void, i32) -> i32;
+
+// Tokens opacos wire para o archive ROM e para o buffer host de leitura.
+// Nunca são convertidos em ponteiros nem desreferenciados.
+const ROM_ARCHIVE_TOKEN: u32 = 0xFFFF_FFFC;
+const HOST_BUFFER_TOKEN: u32 = 0xFFFF_FFF8;
 
 #[derive(Clone, Copy)]
 struct ActiveNitroFsBinding {
@@ -21,6 +36,10 @@ struct ActiveNitroFsBinding {
     init: InitFn,
     table_size: TableSizeFn,
     load_table: LoadTableFn,
+    file_init: FileInitFn,
+    file_open: FileOpenFn,
+    file_close: FileCloseFn,
+    file_read: FileReadFn,
 }
 
 thread_local! {
@@ -89,6 +108,140 @@ unsafe fn runtime_load_table<R: Read + Seek + Send + 'static>(
     runtime.load_tables_into(buffer).is_ok()
 }
 
+
+unsafe fn runtime_file_init<R: Read + Seek + Send + 'static>(
+    context: *mut (),
+    file: *mut FsFileWire,
+) -> bool {
+    if context.is_null() || file.is_null() {
+        return false;
+    }
+    // SAFETY: o binding mantém o runtime vivo e exclusivamente emprestado.
+    let runtime = unsafe { &mut *context.cast::<NitroFsRuntime<'static, R>>() };
+    if !runtime.is_initialized() {
+        return false;
+    }
+    let Ok(address) = FsFileAddress::new(file as usize) else {
+        return false;
+    };
+    let Ok(archive_token) = GuestArchiveToken::new(ROM_ARCHIVE_TOKEN) else {
+        return false;
+    };
+    let adapter = NitroFsFileRuntime::<(), _>::from_registry(runtime.files(), archive_token);
+    // SAFETY: o chamador fornece um FSFile host válido de 0x48 bytes.
+    let mut wire = unsafe { file.read_unaligned() };
+    let result = adapter.init_file(address, &mut wire);
+    // SAFETY: o mesmo objeto FSFile continua vivo e gravável até o retorno.
+    unsafe { file.write_unaligned(wire) };
+    result.is_ok()
+}
+
+unsafe fn runtime_file_open<R: Read + Seek + Send + 'static>(
+    context: *mut (),
+    file: *mut FsFileWire,
+    path: *const c_char,
+) -> i32 {
+    if context.is_null() || file.is_null() || path.is_null() {
+        return -1;
+    }
+    // SAFETY: o binding retém o runtime durante a chamada.
+    let runtime = unsafe { &mut *context.cast::<NitroFsRuntime<'static, R>>() };
+    if !runtime.is_initialized() {
+        return -1;
+    }
+    let Ok(address) = FsFileAddress::new(file as usize) else {
+        return -1;
+    };
+    // SAFETY: o contrato C exige caminho NUL-terminated legível durante a chamada.
+    let Ok(path) = (unsafe { CStr::from_ptr(path) }).to_str() else {
+        return -1;
+    };
+    let Ok(archive_token) = GuestArchiveToken::new(ROM_ARCHIVE_TOKEN) else {
+        return -1;
+    };
+    let adapter = NitroFsFileRuntime::<(), _>::from_registry(runtime.files(), archive_token);
+    // SAFETY: o chamador fornece um FSFile válido e gravável de 0x48 bytes.
+    let mut wire = unsafe { file.read_unaligned() };
+    let result = adapter.open_file(address, &mut wire, path);
+    // SAFETY: o mesmo objeto FSFile continua vivo e gravável até o retorno.
+    unsafe { file.write_unaligned(wire) };
+    match result {
+        Ok(true) => 1,
+        Ok(false) => 0,
+        Err(_) => -1,
+    }
+}
+
+unsafe fn runtime_file_close<R: Read + Seek + Send + 'static>(
+    context: *mut (),
+    file: *mut FsFileWire,
+) -> bool {
+    if context.is_null() || file.is_null() {
+        return false;
+    }
+    // SAFETY: o binding retém o runtime durante a chamada.
+    let runtime = unsafe { &mut *context.cast::<NitroFsRuntime<'static, R>>() };
+    if !runtime.is_initialized() {
+        return false;
+    }
+    let Ok(address) = FsFileAddress::new(file as usize) else {
+        return false;
+    };
+    let Ok(archive_token) = GuestArchiveToken::new(ROM_ARCHIVE_TOKEN) else {
+        return false;
+    };
+    let adapter = NitroFsFileRuntime::<(), _>::from_registry(runtime.files(), archive_token);
+    // SAFETY: o chamador fornece um FSFile válido e gravável de 0x48 bytes.
+    let mut wire = unsafe { file.read_unaligned() };
+    let result = adapter.close_file(address, &mut wire);
+    // SAFETY: o mesmo objeto FSFile continua vivo e gravável até o retorno.
+    unsafe { file.write_unaligned(wire) };
+    result.is_ok()
+}
+
+unsafe fn runtime_file_read<R: Read + Seek + Send + 'static>(
+    context: *mut (),
+    file: *mut FsFileWire,
+    destination: *mut c_void,
+    length: i32,
+) -> i32 {
+    if context.is_null() || file.is_null() || length < 0 {
+        return -1;
+    }
+    // SAFETY: o binding retém o runtime durante a chamada.
+    let runtime = unsafe { &mut *context.cast::<NitroFsRuntime<'static, R>>() };
+    if !runtime.is_initialized() {
+        return -1;
+    }
+    let Ok(address) = FsFileAddress::new(file as usize) else {
+        return -1;
+    };
+    let Ok(archive_token) = GuestArchiveToken::new(ROM_ARCHIVE_TOKEN) else {
+        return -1;
+    };
+    // SAFETY: o chamador fornece um FSFile válido e gravável de 0x48 bytes.
+    let mut wire = unsafe { file.read_unaligned() };
+    let requested = usize::try_from(length).unwrap_or(usize::MAX);
+    let remaining = usize::try_from(wire.prop.word2.saturating_sub(wire.prop.word3))
+        .unwrap_or(usize::MAX);
+    let bounded = requested.min(remaining);
+    if bounded != 0 && destination.is_null() {
+        return -1;
+    }
+    let output: &mut [u8] = if bounded == 0 {
+        &mut []
+    } else {
+        // SAFETY: o chamador C garante que destination cobre os bytes que a
+        // leitura pode transferir; bounded não excede o restante do arquivo.
+        unsafe { core::slice::from_raw_parts_mut(destination.cast::<u8>(), bounded) }
+    };
+    let adapter = NitroFsFileRuntime::<(), _>::from_registry(runtime.files(), archive_token);
+    let result = adapter.read_file(address, &mut wire, HOST_BUFFER_TOKEN, output, length);
+    // SAFETY: o mesmo objeto FSFile continua vivo e gravável até o retorno.
+    unsafe { file.write_unaligned(wire) };
+    result.unwrap_or(-1)
+}
+
 /// Vincula um runtime NitroFS derivado do cartucho aos símbolos C FS_*.
 pub fn bind_nitro_fs_api<'binding, 'runtime, R>(
     runtime: &'binding mut NitroFsRuntime<'runtime, R>,
@@ -107,6 +260,10 @@ where
         init: runtime_init::<R>,
         table_size: runtime_table_size::<R>,
         load_table: runtime_load_table::<R>,
+        file_init: runtime_file_init::<R>,
+        file_open: runtime_file_open::<R>,
+        file_close: runtime_file_close::<R>,
+        file_read: runtime_file_read::<R>,
     };
     ACTIVE_BINDINGS.with(|bindings| bindings.borrow_mut().push((id, binding)));
 
@@ -212,6 +369,118 @@ pub unsafe extern "C" fn fs_load_table(destination: *mut u8, size: u32) -> i32 {
     }
 }
 
+
+/// NitroSDK FS_InitFile: inicializa um FSFile host com o layout wire Platinum.
+///
+/// # Safety
+///
+/// p_file deve apontar para um objeto FSFile alinhado e gravável com pelo
+/// menos 0x48 bytes, válido durante esta chamada.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "FS_InitFile")]
+pub unsafe extern "C" fn fs_init_file(p_file: *mut FsFileWire) {
+    if p_file.is_null() || !(p_file as usize).is_multiple_of(4) {
+        record_failure();
+        return;
+    }
+    let Some(binding) = active_binding() else {
+        record_failure();
+        return;
+    };
+    // SAFETY: o chamador fornece um FSFile válido conforme o contrato acima.
+    if !unsafe { (binding.file_init)(binding.context, p_file) } {
+        record_failure();
+    }
+}
+
+/// NitroSDK FS_OpenFile: abre um caminho do ROM no objeto FSFile.
+///
+/// # Safety
+///
+/// p_file deve apontar para um FSFile alinhado e gravável de 0x48 bytes, e
+/// path deve apontar para uma string NUL-terminated legível até o terminador.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "FS_OpenFile")]
+pub unsafe extern "C" fn fs_open_file(
+    p_file: *mut FsFileWire,
+    path: *const c_char,
+) -> i32 {
+    if p_file.is_null() || path.is_null() || !(p_file as usize).is_multiple_of(4) {
+        record_failure();
+        return 0;
+    }
+    let Some(binding) = active_binding() else {
+        record_failure();
+        return 0;
+    };
+    // SAFETY: ponteiros validados conforme o contrato C desta função.
+    match unsafe { (binding.file_open)(binding.context, p_file, path) } {
+        1 => 1,
+        0 => 0,
+        _ => {
+            record_failure();
+            0
+        }
+    }
+}
+
+/// NitroSDK FS_CloseFile: fecha o handle associado ao FSFile.
+///
+/// # Safety
+///
+/// p_file deve apontar para um FSFile alinhado e gravável de 0x48 bytes,
+/// inicializado anteriormente por FS_InitFile e válido durante esta chamada.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "FS_CloseFile")]
+pub unsafe extern "C" fn fs_close_file(p_file: *mut FsFileWire) -> i32 {
+    if p_file.is_null() || !(p_file as usize).is_multiple_of(4) {
+        record_failure();
+        return 0;
+    }
+    let Some(binding) = active_binding() else {
+        record_failure();
+        return 0;
+    };
+    // SAFETY: o chamador fornece o objeto FSFile válido descrito acima.
+    if unsafe { (binding.file_close)(binding.context, p_file) } {
+        1
+    } else {
+        record_failure();
+        0
+    }
+}
+
+/// NitroSDK FS_ReadFile: lê bytes do ROM para um buffer host.
+///
+/// # Safety
+///
+/// p_file deve apontar para um FSFile válido de 0x48 bytes. Quando length
+/// permite uma transferência não vazia, destination deve ser gravável por
+/// pelo menos o número de bytes restantes no arquivo ou length, o que for
+/// menor. Ambos os objetos devem permanecer vivos durante a chamada.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "FS_ReadFile")]
+pub unsafe extern "C" fn fs_read_file(
+    p_file: *mut FsFileWire,
+    destination: *mut c_void,
+    length: i32,
+) -> i32 {
+    if p_file.is_null() || !(p_file as usize).is_multiple_of(4) || length < 0 {
+        record_failure();
+        return -1;
+    }
+    let Some(binding) = active_binding() else {
+        record_failure();
+        return -1;
+    };
+    // SAFETY: o chamador fornece o FSFile e o buffer válidos descritos acima.
+    let result = unsafe { (binding.file_read)(binding.context, p_file, destination, length) };
+    if result < 0 {
+        record_failure();
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
@@ -219,7 +488,7 @@ mod tests {
     use crate::nitro_fs_runtime::NitroFsRuntime;
 
     use super::{
-        bind_nitro_fs_api, fs_get_table_size, fs_init, fs_is_available, fs_load_table,
+        bind_nitro_fs_api, fs_close_file, fs_get_table_size, fs_init, fs_init_file, fs_is_available, fs_load_table, fs_open_file, fs_read_file,
         nitro_fs_api_failure_count,
     };
 
@@ -284,4 +553,35 @@ mod tests {
         }
         assert!(nitro_fs_api_failure_count() >= failures_before + 3);
     }
+
+    #[test]
+    fn c_fs_file_abi_opens_reads_and_closes_through_the_session_registry() {
+        use std::ffi::CString;
+        use arkeon_pokeplatinum::FsFileWire;
+
+        let mut reader = Cursor::new(synthetic_rom());
+        let mut runtime = NitroFsRuntime::new(&mut reader).expect("runtime NitroFS válido");
+        let _binding = bind_nitro_fs_api(&mut runtime);
+        fs_init(1);
+
+        let mut file = FsFileWire::default();
+        // SAFETY: file é um objeto wire alinhado e válido por toda a sequência.
+        unsafe { fs_init_file(&mut file) };
+        let path = CString::new("ROM:/A.B").expect("path sem NUL interior");
+        // SAFETY: path é NUL-terminated e file é um FSFile wire válido.
+        assert_eq!(unsafe { fs_open_file(&mut file, path.as_ptr()) }, 1);
+
+        let mut output = [0_u8; 8];
+        // SAFETY: output fornece oito bytes graváveis e file permanece válido.
+        assert_eq!(
+            unsafe { fs_read_file(&mut file, output.as_mut_ptr().cast(), output.len() as i32) },
+            4
+        );
+        assert_eq!(&output[..4], b"DATA");
+        // SAFETY: file continua sendo o mesmo FSFile aberto nesta sessão.
+        assert_eq!(unsafe { fs_close_file(&mut file) }, 1);
+        assert_eq!(file.arc, 0);
+        assert_eq!(file.stat & arkeon_pokeplatinum::FS_FILE_STATUS_IS_FILE, 0);
+    }
+
 }
