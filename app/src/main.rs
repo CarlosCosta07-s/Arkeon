@@ -430,7 +430,10 @@ fn inspect_cartridge(
             )?;
 
             println!("InitSystem retornou com sucesso.");
-            println!("Entry point host: {:#018X}", report.init_system_entry_address);
+            println!(
+                "Entry point host: {:#018X}",
+                report.init_system_entry_address
+            );
             println!("gSystem host: {:#018X}", report.system_address);
             println!("Heaps Platinum: {}", report.platinum_heap_initialized);
             println!(
@@ -440,10 +443,7 @@ fn inspect_cartridge(
             println!("Ponteiros gSystem: {:X?}", report.task_manager_addresses);
             println!(
                 "GX inicializado: {}; FAT: {} bytes; FNT: {} bytes; FAT/FNT total: {} bytes",
-                report.gx_initialized,
-                report.fat_size,
-                report.fnt_size,
-                report.nitro_fs_table_size
+                report.gx_initialized, report.fat_size, report.fnt_size, report.nitro_fs_table_size
             );
             println!("NitroMain ainda não foi executado.");
         }
