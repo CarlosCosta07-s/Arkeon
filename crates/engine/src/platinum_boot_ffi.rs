@@ -482,9 +482,10 @@ fn initialize_pm_for_session(session: &GuestMemorySession) -> bool {
         PM_INITIALIZED.store(false, Ordering::Release);
         return false;
     }
-    let _first_word = service.process_pm_word(0x0300_610F);
-    let response = service.process_pm_word(0x0101_0003);
-    let ready = response.words() == [0x610C];
+    let response = session.with_pxi_c_api(GuestMemoryDomain::Arm9, || {
+        crate::pxi_ffi::pxi_probe_pm_backlight_via_fifo()
+    });
+    let ready = response == Some(0x610C);
     PM_INITIALIZED.store(ready, Ordering::Release);
     ready
 }
