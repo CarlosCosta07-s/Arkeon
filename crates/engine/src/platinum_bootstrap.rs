@@ -404,11 +404,13 @@ mod tests {
         let main_ram_size = (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
             - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
         let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
+        let main_ram_backing = vec![0x33; main_ram_size];
         let dtcm_backing = vec![0x5A; dtcm_size];
         let mut session = GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size);
 
-        let backings = install_arm9_memory_backings(&mut session, &dtcm_backing)
-            .expect("instalar Main RAM e DTCM antes de OS_Init");
+        let backings =
+            install_arm9_memory_backings(&mut session, &main_ram_backing, &dtcm_backing)
+                .expect("instalar imagem Main RAM e DTCM antes de OS_Init");
 
         let mut main_first = [0xFF; 4];
         session
@@ -417,8 +419,8 @@ mod tests {
                 GuestAddress::new(arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE),
                 &mut main_first,
             )
-            .expect("ler Main RAM zerada");
-        assert_eq!(main_first, [0; 4]);
+            .expect("ler bytes da imagem ARM9 em Main RAM");
+        assert_eq!(main_first, [0x33; 4]);
 
         let mut dtcm_first = [0; 4];
         session
@@ -446,9 +448,10 @@ mod tests {
             .write(GuestMemoryDomain::Arm9, dtcm_address, &[0xCA; 0x100])
             .expect("marcar os bytes da região DTCM original");
 
+        let main_ram_backing = vec![0x33; main_ram_size];
         let collision_backing = vec![0x55; dtcm_size];
         assert!(matches!(
-            install_arm9_memory_backings(&mut session, &collision_backing),
+            install_arm9_memory_backings(&mut session, &main_ram_backing, &collision_backing),
             Err(PlatinumMainArenaPreparationError::GuestMemory(
                 GuestMemoryError::OverlappingRegions { .. }
             ))
@@ -472,15 +475,44 @@ mod tests {
     }
 
     #[test]
+    fn invalid_main_ram_backing_is_rejected_before_reserving_the_region() {
+        let main_ram_size = (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
+            - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
+        let mut session = GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size);
+        let invalid_main_backing = vec![0x11; main_ram_size - 1];
+        let dtcm_backing = vec![0x55; dtcm_size];
+
+        assert!(matches!(
+            install_arm9_memory_backings(&mut session, &invalid_main_backing, &dtcm_backing),
+            Err(PlatinumMainArenaPreparationError::InvalidMainMemoryBackingLength {
+                expected,
+                actual
+            }) if expected == main_ram_size && actual == main_ram_size - 1
+        ));
+
+        let mut main_ram_probe = [0xFF; 1];
+        assert!(matches!(
+            session.read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE),
+                &mut main_ram_probe
+            ),
+            Err(GuestMemoryError::UnmappedRange { .. })
+        ));
+    }
+
+    #[test]
     fn invalid_dtcm_backing_does_not_leave_main_ram_mapped() {
         let main_ram_size = (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
             - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
         let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
         let mut session = GuestMemorySession::new(main_ram_size, main_ram_size);
 
+        let main_ram_backing = vec![0x33; main_ram_size];
         let invalid_backing = vec![0x11; dtcm_size - 1];
         assert!(matches!(
-            install_arm9_memory_backings(&mut session, &invalid_backing),
+            install_arm9_memory_backings(&mut session, &main_ram_backing, &invalid_backing),
             Err(PlatinumMainArenaPreparationError::InvalidDtcMemoryBackingLength {
                 expected,
                 actual
