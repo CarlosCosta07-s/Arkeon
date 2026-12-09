@@ -26,9 +26,7 @@ mod tests {
     use super::ffi;
     use crate::HOST_IRQ_ABI_TEST_LOCK;
     use arkeon_cartridge::{PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_SIZE};
-    use arkeon_ds_services::{
-        PLATINUM_ARM9_MAIN_RAM_BASE, PLATINUM_ARM9_MAIN_RAM_END,
-    };
+    use arkeon_ds_services::{PLATINUM_ARM9_MAIN_RAM_BASE, PLATINUM_ARM9_MAIN_RAM_END};
     use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use arkeon_engine::os_exception_ffi::OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS;
 
@@ -49,8 +47,7 @@ mod tests {
             )
             .expect("mapear DTCM ARM9");
 
-        let debugger_vector =
-            GuestAddress::new(OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS);
+        let debugger_vector = GuestAddress::new(OS_EXCEPTION_DEBUGGER_VECTOR_PHYSICAL_ADDRESS);
         session
             .write_u32_le(GuestMemoryDomain::Arm9, debugger_vector, 0x0260_1000)
             .expect("preparar handler debugger Nitro válido");
