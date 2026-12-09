@@ -1368,3 +1368,28 @@ Os quatro `SysTaskManager` e `Heap_InitSystem` agora podem reservar memória na 
 - A sequência ainda não executa `FX_Init`, `GX_SetPower/GX_Init`, `OS_InitTick`, `FS_Init/FS_LoadTable`, `CheckForMemoryTampering`, `InitVRAM`, `InitKeypadAndTouchpad`, `InitApplication` nem `NitroMain`.
 - O código original `NitroMain` contém o loop principal, atualização de input, aplicações, tarefas, espera por VBlank e `SoundSystem_Tick`. O Arkeon ainda não demonstrou esse loop original em execução persistente, primeiro frame real, abertura de título ou gameplay.
 - O serviço OS arena permanece global no host. O guard atual é adequado ao diagnóstico sem tarefas ativas; uma sessão de jogo persistente precisa possuir explicitamente o ciclo de vida de arenas, heaps, `System`, IRQ/VBlank e worker, e só fazer teardown após `EnginePhase::Stopped` e quiescência de todos os callbacks.
+
+
+## 18.38 Prefixo System persistente e verificação independente da ABI (09/12/2026)
+
+### Integração de ownership
+
+- PlatinumArm9GuestSession agora possui o prefixo PlatinumSystemTaskManagerPrefixWire em uma alocação Box. Seu endereço não muda quando a sessão é movida para GameRuntime; os quatro ponteiros C continuam apontando para um objeto vivo enquanto os managers estiverem vinculados.
+- A composição de heaps e managers foi retirada da API pública que aceitava um ponteiro void arbitrário. O caminho público passa pelo método do proprietário da sessão, que usa o prefixo retido e o mesmo GuestMemorySession.
+- O diagnóstico CLI deixou de criar um System na pilha. O guard de teardown desfaz os bindings enquanto GameRuntime ainda mantém o prefixo e o backing Main RAM.
+- O teste de ownership compara o endereço do prefixo antes/depois de mover a sessão para GameRuntime.
+
+### Verificação ABI
+
+- system_prefix_abi_probe.c mede tamanho, alinhamento e offsets dos dez campos iniciais do prefixo usando C11 (sizeof, _Alignof, offsetof).
+- system_prefix_abi_tests compara esses valores com size_of, align_of e offset_of do tipo Rust em cada toolchain da CI.
+- A sequência dos seis primeiros campos e dos quatro ponteiros foi conferida com pret/pokeplatinum/include/system.h: os managers seguem imediatamente os dois pares callback/dados e os dois callbacks sem argumento.
+- O probe confirma o contrato C/Rust host-native do prefixo; não substitui uma build completa de src/system.c nem prova o layout de todos os campos restantes de System.
+
+### Regra de ordem que continua bloqueando o boot
+
+O OS_Init ARM9 do NitroSDK consultado executa, nesta ordem: OS_InitArena, PXI_Init, OS_InitLock, OS_InitArenaEx, OS_InitIrqTable, OS_SetIrqStackChecker, OS_InitException, MI_Init, OS_InitVAlarm, OSi_InitVramExclusive, OS_InitThread, OS_InitReset, CTRDG_Init, CARD_Init, PM_Init e OSi_WaitVCount0. Só depois src/system.c::InitSystem avança por FX_Init, GX, tick, heaps, managers, VBlank e NitroFS.
+
+O Arkeon ainda não implementa o handler/instalação de OS_InitException, nem conectou todos os serviços que vêm depois dele. Por isso, --prepare-os-init permanece explicitamente um diagnóstico parcial dos backings, da fundação já coberta e dos heaps/managers isolados. Ele não deve ser usado como runner real de OS_Init ou como prova de que InitSystem pode iniciar com segurança. A próxima integração precisa fechar OS_InitException e a sequência pós-exceção, depois os serviços restantes de OS_Init, antes de ligar o InitSystem real.
+
+A referência de ciclo de vida Eidos continua sendo aplicada como contrato: um único run-token para código do jogo, frame/VBlank/IRQ no ponto de halt e reset somente depois de cessar e recolher as threads que usam a RAM. O Arkeon ainda não deve iniciar worker de frame ou NitroMain nesta etapa.
