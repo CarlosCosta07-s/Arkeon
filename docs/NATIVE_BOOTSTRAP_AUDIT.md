@@ -1162,3 +1162,28 @@ A revisão NitroSDK `eaae40f199c0a8827947afbc33227b6ba2f9d45c`, fixada por `subp
 ### Limites que permanecem
 
 Este é um worker host gerenciado, não a ABI C `OS_CreateThread`. Ainda não há layout guest de `OSThread`, `OSThreadInfo`, `OSThreadQueue` ou `OSContext`; o stack do host é distinto do ponteiro/intervalo de stack guest recebido pelo NitroSDK. Também não há `OS_WakeupThreadDirect`, `OS_ExitThread`, `OS_Sleep` temporizado, alarmes de sleep ou vínculo GDS. Não ativar o worker GDS ainda. A integração não executa `NitroMain`, não prova boot visual e não significa gameplay. A ABI C deve aguardar a medição e o armazenamento explícito das estruturas guest de 32 bits, inclusive o contexto coprocessador ARM9, em vez de reutilizar structs C com ponteiros nativos de 64 bits.
+
+
+## 18.29 OS_Sleep temporizado e prefixo OS_InitAlarm (09/12/2026)
+
+### Referência e comportamento Nitro
+
+A revisão NitroSDK `eaae40f199c0a8827947afbc33227b6ba2f9d45c` foi conferida em `include/nitro/os/common/thread.h`, `include/nitro/os/common/tick.h`, `include/nitro/os/common/alarm.h`, `libraries/os/src/os_thread.c` e `libraries/os/src/os_alarm.c`.
+
+O `OS_Sleep(msec)` ARM9 do SDK exige Tick, Alarm e Thread inicializados. Ele cria um `OSAlarm` local, converte o atraso com a fórmula inteira `((OS_SYSTEM_CLOCK / 1000) * (u64)msec) / 64`, arma o callback e suspende a thread. O callback limpa a referência ao thread e chama `OS_WakeupThreadDirect`. O laço de `OS_Sleep` volta a dormir se um wakeup externo ocorrer antes de o callback do alarme vencer. `OS_InitAlarm` também exige `OS_IsTickAvailable` e reserva o timer de alarme no hardware.
+
+### Implementação host
+
+- `os_tick::milliseconds_to_ds_ticks` reproduz a ordem inteira da macro `OS_MilliSecondsToTicks`, incluindo a divisão de `OS_SYSTEM_CLOCK` por 1000 antes da multiplicação.
+- `OS_InitTick` agora preserva a origem monotônica após a primeira inicialização; chamadas repetidas são no-op, como no NitroSDK.
+- A nova ABI `OS_InitAlarm` valida `OS_IsTickAvailable` e marca o prefixo host de alarme disponível. `OS_IsAlarmAvailable` expõe o estado em C.
+- `OsThreadHostRuntime::sleep_current_for` suspende a identidade corrente, entrega o run-token a outra thread/idle e usa espera monotônica com prazo. Wakeup antecipado faz a thread suspender-se novamente até o deadline. No vencimento, a thread é acordada pelo scheduler e só retorna quando readquire o token.
+- `OS_Sleep(u32)` exige Tick, Alarm e binding Nitro da thread atual. O atraso é convertido para ticks e para a duração host correspondente; chamadas sem as pré-condições são contabilizadas e falham de modo fechado.
+- A fixture C agora chama `OS_InitTick`, `OS_InitAlarm`, consulta as disponibilidades e executa `OS_Sleep`, verificando a fronteira C/Rust real.
+- Testes adicionais cobrem fórmula de conversão, prazo, wakeup antecipado, retomada do token, pré-condições e inicialização one-shot do tick.
+
+### Limites explícitos
+
+Esta é uma implementação host de `OS_Sleep` e do prefixo de disponibilidade de Alarm, não a implementação geral do serviço Nitro Alarm. Ainda não existem o layout guest `OSAlarm`, `OS_CreateAlarm`, `OS_SetAlarm`, `OS_SetPeriodicAlarm`, cancelamento/tag, fila de alarmes C, reserva Timer 2, IRQ do timer nem despacho de callbacks C arbitrários. O prazo temporizado do sleep é gerido pelo relógio monotônico e pela Condvar do scheduler, não por registradores DS. Não declarar o subsistema Alarm completo.
+
+Também continuam pendentes os layouts C `OSThread`, `OSThreadInfo`, `OSThreadQueue` e `OSContext`, `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, vínculo do ponteiro C à identidade host, stack guest e integração GDS. Esta etapa não inicia o worker GDS, não executa `NitroMain` e não comprova boot visual ou gameplay. A validação multiplataforma do incremento está em andamento no GitHub Actions.
