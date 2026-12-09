@@ -105,8 +105,10 @@ fn mix_entropy_word(mut value: u64) -> u32 {
 /// NitroSDK OS_GetLowEntropyData: grava oito palavras de 32 bits.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_GetLowEntropyData")]
-pub extern "C" fn os_get_low_entropy_data(destination: *mut u32) {
-    if destination.is_null() || (destination as usize) % core::mem::align_of::<u32>() != 0 {
+pub unsafe extern "C" fn os_get_low_entropy_data(destination: *mut u32) {
+    if destination.is_null()
+        || !(destination as usize).is_multiple_of(core::mem::align_of::<u32>())
+    {
         record_failure();
         return;
     }
@@ -156,7 +158,7 @@ fn md5_digest(input: &[u8]) -> Option<[u8; 16]> {
     message[padded_length - 8..].copy_from_slice(&bit_length.to_le_bytes());
 
     let mut state = [0x67452301_u32, 0xefcdab89, 0x98badcfe, 0x10325476];
-    for block in message.chunks_exact(64) {
+    for block in message.as_chunks::<64>().0 {
         let mut words = [0_u32; 16];
         for (index, word) in words.iter_mut().enumerate() {
             let offset = index * 4;
@@ -203,7 +205,11 @@ fn md5_digest(input: &[u8]) -> Option<[u8; 16]> {
 /// NitroSDK MATH_CalcMD5: calcula MD5 e grava 16 bytes no destino.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "MATH_CalcMD5")]
-pub extern "C" fn math_calc_md5(digest_destination: *mut u8, input: *const c_void, size: u32) {
+pub unsafe extern "C" fn math_calc_md5(
+    digest_destination: *mut u8,
+    input: *const c_void,
+    size: u32,
+) {
     if digest_destination.is_null() || (size != 0 && input.is_null()) {
         record_failure();
         return;
@@ -332,7 +338,7 @@ pub extern "C" fn init_crc16_table(heap_id: u32) {
 /// Calcula CRC-16/CCITT para os chamadores Platinum.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CalcCRC16Checksum")]
-pub extern "C" fn calc_crc16_checksum(input: *const u8, size: u32) -> u16 {
+pub unsafe extern "C" fn calc_crc16_checksum(input: *const u8, size: u32) -> u16 {
     const ENTRIES: usize = 256;
     if size != 0 && input.is_null() {
         record_failure();
@@ -435,7 +441,8 @@ mod tests {
     #[test]
     fn entropy_api_fills_eight_words() {
         let mut words = [0_u32; 8];
-        os_get_low_entropy_data(words.as_mut_ptr());
+        // SAFETY: words is an aligned, writable array of eight u32 values.
+        unsafe { os_get_low_entropy_data(words.as_mut_ptr()) };
         assert!(words.iter().any(|word| *word != 0));
         assert_ne!(mix_entropy_word(0), mix_entropy_word(0x1234_5678_9abc_def0));
     }
