@@ -40,6 +40,7 @@ pub mod pm;
 pub mod pxi;
 pub mod rng;
 pub mod rtc;
+#[allow(unsafe_code)]
 pub mod shared_memory;
 pub mod sys_task;
 #[allow(unsafe_code)]
