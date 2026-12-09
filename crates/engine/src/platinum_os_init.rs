@@ -12,6 +12,7 @@ use arkeon_ds_services::os_arena_ffi::{
     Arkeon_HostArenaIsConfigured, Arkeon_HostArenaIsInitialized, OS_InitArena, OS_InitArenaEx,
 };
 use arkeon_ds_services::{OsInitLockPairError, OsInitLockPairReport};
+use arkeon_ds_services::sys_task_ffi::PlatinumSystemTaskManagerPrefixWire;
 use arkeon_ds_services::{OsThreadKind, OsThreadPriority, OsThreadState};
 
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession};
@@ -721,25 +722,23 @@ pub struct PlatinumHeapAndTaskManagerInitReport {
 /// composition: FX/GX initialization, OS tick setup, FS_Init/FS_LoadTable,
 /// IRQ/VBlank execution, InitApplication and NitroMain are separate stages.
 ///
-/// # Safety
-///
-/// `system` must point to the writable, correctly aligned host ABI `System`
-/// object from the pinned Platinum layout, with its first six fields matching
-/// `include/system.h`. The object must remain alive until
-/// `Arkeon_UnbindSysTaskManagers` completes. The caller must hold the game
-/// run-token and prevent concurrent arena, heap, or task-manager operations.
-/// `pre_size` must be the aligned value produced by Platinum's digest rule
-/// (0..=256); the host entropy/MD5 source must be supplied by the caller.
+/// The owning `PlatinumArm9GuestSession` retains this boxed ABI prefix for
+/// the entire binding lifetime; its layout is independently checked against a
+/// C11 host-ABI probe. The caller must keep startup exclusive: no game worker,
+/// task callback, IRQ handler or renderer may access the shared services until
+/// the composition completes. `pre_size` must be the digest-derived value
+/// (0..=256); the current diagnostic deliberately supplies zero while the
+/// original entropy/MD5 input is not yet connected.
 ///
 /// If this function returns an error after the foundation succeeds, the caller
 /// must treat the session as failed and perform ordered host teardown after the
 /// execution stream has stopped.
 #[allow(unsafe_code)]
-pub unsafe fn initialize_platinum_os_init_heap_and_task_managers(
+pub(crate) fn initialize_platinum_os_init_heap_and_task_managers(
     session: &mut GuestMemorySession,
     lock_step_limit: u32,
     pre_size: u32,
-    system: *mut c_void,
+    system: &mut PlatinumSystemTaskManagerPrefixWire,
 ) -> Result<PlatinumHeapAndTaskManagerInitReport, PlatinumHeapAndTaskManagerInitError> {
     let foundation = initialize_platinum_os_init_foundation(session, lock_step_limit)
         .map_err(PlatinumHeapAndTaskManagerInitError::Foundation)?;
@@ -748,10 +747,15 @@ pub unsafe fn initialize_platinum_os_init_heap_and_task_managers(
         return Err(PlatinumHeapAndTaskManagerInitError::HeapInitializationRejected);
     }
 
-    // SAFETY: the caller guarantees the System object's layout/lifetime and
-    // serializes this call with the Nitro run-token, as required above.
+    // The owning session retains `system` in a Box, so its address stays
+    // stable until the matching ordered teardown clears all four fields.
+    let system_pointer = std::ptr::from_mut(system).cast::<c_void>();
+    // SAFETY: the caller holds exclusive startup ownership; this C function
+    // writes only the four fields in the independently verified prefix.
     let managers_initialized = unsafe {
-        arkeon_ds_services::sys_task_ffi::Arkeon_InitializePlatinumSystemTaskManagers(system)
+        arkeon_ds_services::sys_task_ffi::Arkeon_InitializePlatinumSystemTaskManagers(
+            system_pointer,
+        )
     };
     if managers_initialized != 1 {
         return Err(PlatinumHeapAndTaskManagerInitError::TaskManagerInitializationRejected);
