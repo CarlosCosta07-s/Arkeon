@@ -14,8 +14,10 @@ use std::process::ExitCode;
 use arkeon_cartridge::{
     CartridgeVerdict, NarcArchive, NcgrFile, NclrFile, NitroFs, NitroResourceFile,
     NitroResourceKind, PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_END,
-    PLATINUM_SDK_TS_DTCM_SIZE, assess_platinum_image, decompress_nintendo_huffman,
-    decompress_nintendo_lz, decompress_nintendo_rle,
+    PLATINUM_SDK_TS_DTCM_SIZE, PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END,
+    PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE, PLATINUM_SDK_TS_MAIN_RAM_START,
+    assess_platinum_image, decompress_nintendo_huffman, decompress_nintendo_lz,
+    decompress_nintendo_rle,
 };
 use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
@@ -25,6 +27,13 @@ use arkeon_engine::{
 };
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
+
+/// Cria uma única sessão guest dimensionada para as duas regiões ARM9 do bootstrap.
+fn new_platinum_bootstrap_guest_session() -> GuestMemorySession {
+    let main_ram_size = PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize;
+    let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
+    GuestMemorySession::new(main_ram_size + dtcm_size, main_ram_size)
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum DiagnosticAction {
@@ -305,14 +314,25 @@ fn inspect_cartridge(
             let layout = preparation.layout();
             let dtcm_layout = preparation.dtcm_layout();
 
-            // Este comando cria uma sessão guest curta para validar a instalação.
-            // O runtime do jogo manterá sua própria sessão quando o boot for ligado.
-            let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
-            let mut guest_session = GuestMemorySession::new(dtcm_size, dtcm_size);
-            let dtcm_region = preparation.install_dtcm(&mut guest_session)?;
+            // Main RAM e DTCM são instalados no mesmo mapa guest desta sessão.
+            // O runtime persistente deverá manter este mapa durante toda a execução.
+            let mut guest_session = new_platinum_bootstrap_guest_session();
+            let backings = preparation.install_arm9_memory_backings(&mut guest_session)?;
 
+            let mut main_ram_start_probe = [0_u8; 4];
+            let mut main_ram_end_probe = [0_u8; 4];
             let mut dtcm_start_probe = [0_u8; 4];
             let mut dtcm_end_probe = [0_u8; 4];
+            guest_session.read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(PLATINUM_SDK_TS_MAIN_RAM_START),
+                &mut main_ram_start_probe,
+            )?;
+            guest_session.read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END - 4),
+                &mut main_ram_end_probe,
+            )?;
             guest_session.read(
                 GuestMemoryDomain::Arm9,
                 GuestAddress::new(PLATINUM_SDK_TS_DTCM_BASE),
@@ -340,11 +360,18 @@ fn inspect_cartridge(
                 preparation.host_base_alignment()
             );
             println!(
-                "DTCM guest instalado: {:#010X}..{:#010X} ({} bytes, região {})",
+                "Main RAM ARM9 instalada: {:#010X}..{:#010X} ({} bytes, região {})",
+                PLATINUM_SDK_TS_MAIN_RAM_START,
+                PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END,
+                preparation.main_ram_backing_size(),
+                backings.main_ram_region().get()
+            );
+            println!(
+                "DTCM ARM9 instalado: {:#010X}..{:#010X} ({} bytes, região {})",
                 PLATINUM_SDK_TS_DTCM_BASE,
                 PLATINUM_SDK_TS_DTCM_END,
                 preparation.dtcm_backing_size(),
-                dtcm_region.get()
+                backings.dtcm_region().get()
             );
             println!(
                 "DTCM autoload high-watermark: {:?}; arena candidata: {:#010X}",
@@ -359,29 +386,31 @@ fn inspect_cartridge(
                 "IRQ stack: {:#010X}..{:#010X}",
                 irq_stack.start, irq_stack.end
             );
-            println!("Leituras guest nas duas extremidades do DTCM: aprovadas");
-            println!(
-                "Backing Main configurado e verificado: sim (ainda não inicializado por OS_InitArena)"
-            );
+            println!("Leituras guest nas extremidades de Main RAM e DTCM: aprovadas");
+            println!("Imagem ARM9 estática e seções copy/autoload instaladas na sessão guest.");
+            println!("OS_InitArena ainda não foi executado por este diagnóstico.");
             println!("OS_Init / InitSystem / NitroMain não foram executados.");
         }
         DiagnosticAction::PrepareOsInit => {
             let preparation =
                 prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
-            let mut guest_session = GuestMemorySession::new(
-                PLATINUM_SDK_TS_DTCM_SIZE as usize,
-                PLATINUM_SDK_TS_DTCM_SIZE as usize,
-            );
-            let dtcm_region = preparation.install_dtcm(&mut guest_session)?;
+            let mut guest_session = new_platinum_bootstrap_guest_session();
+            let backings = preparation.install_arm9_memory_backings(&mut guest_session)?;
             let report = initialize_platinum_os_init_foundation(&mut guest_session, 512)?;
 
             println!();
             println!("Prefixo host de OS_Init validado para Platinum.");
             println!(
+                "Main RAM ARM9 instalada: {:#010X}..{:#010X}, região {}",
+                PLATINUM_SDK_TS_MAIN_RAM_START,
+                PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END,
+                backings.main_ram_region().get()
+            );
+            println!(
                 "DTCM ARM9 instalado: {:#010X}..{:#010X}, região {}",
                 PLATINUM_SDK_TS_DTCM_BASE,
                 PLATINUM_SDK_TS_DTCM_END,
-                dtcm_region.get()
+                backings.dtcm_region().get()
             );
             println!(
                 "OS_InitArena executado nesta chamada: {}",
