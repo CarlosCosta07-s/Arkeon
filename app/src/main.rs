@@ -6,7 +6,7 @@
 //! A execução do jogo ainda será conectada ao runtime nativo em etapas posteriores.
 
 use std::env;
-use std::ffi::{OsString, c_void};
+use std::ffi::OsString;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -18,12 +18,10 @@ use arkeon_cartridge::{
     decompress_nintendo_huffman, decompress_nintendo_lz, decompress_nintendo_rle,
 };
 use arkeon_ds_services::os_arena_ffi::Arkeon_ResetHostArenas;
-use arkeon_ds_services::sys_task_ffi::PlatinumSystemTaskManagerPrefixWire;
 use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
 use arkeon_engine::{
-    EnginePhase, GameRuntime, initialize_platinum_os_init_heap_and_task_managers,
-    prepare_platinum_main_arena,
+    EnginePhase, GameRuntime, prepare_platinum_main_arena,
 };
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
@@ -45,16 +43,16 @@ enum DiagnosticAction {
     },
 }
 
-/// Resets process-global diagnostic host services while the stack System
-/// prefix is still alive. The diagnostic does not launch callbacks or workers.
+/// Resets process-global diagnostic services before the runtime-owned System
+/// prefix and its guest Main-arena backing are released. No callbacks/workers run.
 struct HostArenaResetGuard;
 
 #[allow(unsafe_code)]
 impl Drop for HostArenaResetGuard {
     fn drop(&mut self) {
-        // SAFETY: the diagnostic owns the process-global arena, has not started
-        // task execution, and declares this guard after its System prefix so the
-        // prefix remains alive until Arkeon_ResetHostArenas clears its pointers.
+        // SAFETY: the diagnostic has not started task execution. GameRuntime
+        // owns the boxed System prefix and guest backing for longer than this
+        // guard, so the reset clears all C pointers before those owners drop.
         unsafe { Arkeon_ResetHostArenas() };
     }
 }
@@ -407,9 +405,8 @@ fn inspect_cartridge(
                 prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
             runtime.transition_to(EnginePhase::LoadingGameData)?;
 
-            // O System prefix fica vivo durante todo o binding C; o guard é
-            // declarado depois dele e desfaz os serviços antes de sair do ramo.
-            let mut system_prefix = PlatinumSystemTaskManagerPrefixWire::new();
+            // O prefixo System é propriedade boxed da sessão ARM9; seu endereço
+            // permanece estável enquanto os símbolos C estiverem vinculados.
             let _arena_reset = HostArenaResetGuard;
             let guest_session = preparation.install_into_guest_session()?;
             let main_arena_low = guest_session.layout().linker_low();
@@ -421,17 +418,11 @@ fn inspect_cartridge(
                 .backings();
             // preSize=0 é intencional neste diagnóstico: a origem upstream
             // OS_GetLowEntropyData + MATH_CalcMD5 ainda não foi conectada.
-            let report = unsafe {
-                initialize_platinum_os_init_heap_and_task_managers(
-                    runtime
-                        .platinum_guest_session_mut()
-                        .expect("sessão ARM9 permanece anexada")
-                        .memory_mut(),
-                    512,
-                    0,
-                    std::ptr::from_mut(&mut system_prefix).cast::<c_void>(),
-                )
-            }?;
+            // A API do proprietário mantém System e GuestMemory no mesmo ciclo.
+            let report = runtime
+                .platinum_guest_session_mut()
+                .expect("sessão ARM9 permanece anexada")
+                .initialize_platinum_heap_and_task_managers(512, 0)?;
 
             println!();
             println!("Fundação host de OS_Init validada para Platinum.");
@@ -482,8 +473,10 @@ fn inspect_cartridge(
             );
             println!(
                 "Ponteiros dos managers: {:?}",
-                system_prefix
-                    .manager_pointers()
+                runtime
+                    .platinum_guest_session()
+                    .expect("sessão ARM9 permanece anexada")
+                    .system_task_manager_pointers()
                     .map(|pointer| pointer as usize)
             );
             println!(
