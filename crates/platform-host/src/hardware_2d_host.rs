@@ -9,8 +9,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use arkeon_ds_services::{
-    DISPLAY_POWER_CONTROL_ADDRESS, DsInputError, DsTouchPoint, DsVramView,
-    VRAM_LCDC_ADDRESS_BASE,
+    DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_POWER_CONTROL_ADDRESS, DsInputError, DsTouchPoint,
+    DsVramView, VRAM_LCDC_ADDRESS_BASE,
 };
 use arkeon_engine::battle_remaster::{
     BattleCommand, BattleRemasterLayout, BattleTouchPoint, BattleUiAction, BattleUiPage,
@@ -28,10 +28,10 @@ use arkeon_engine::unified_view::{
     PlatinumScene, PresentationMode as UnifiedPresentationMode, SceneLayerSource, ScenePlan,
     resolve_scene,
 };
+use arkeon_renderer::eidos_native::{EidosMatrix4, EidosNsbmdNsbtxScene, EidosNsbmdSceneError};
 use arkeon_eidos_native::hardware_2d::{
     EidosHardware2dError, EidosHardware2dState, render as render_eidos_hardware_2d,
 };
-use arkeon_renderer::eidos_native::{EidosMatrix4, EidosNsbmdNsbtxScene, EidosNsbmdSceneError};
 use arkeon_renderer::g3d::G3dFrameBuffer;
 use arkeon_renderer::hardware_2d::{
     Hardware2dError, Hardware2dFrame, Hardware2dMemory, Hardware2dPairFrame, Hardware2dRenderer,
@@ -377,8 +377,7 @@ impl Hardware2dHostSession {
 
         let mut io = vec![0_u8; IO_BYTES];
         io[..display.main_registers().len()].copy_from_slice(display.main_registers());
-        io[0x1000..0x1000 + display.sub_registers().len()]
-            .copy_from_slice(display.sub_registers());
+        io[0x1000..0x1000 + display.sub_registers().len()].copy_from_slice(display.sub_registers());
         io[0x304..0x306].copy_from_slice(display.power_control());
 
         let main_bg = read_guest_window(guest, 0x0600_0000, MAIN_BG_BYTES)?;
@@ -437,15 +436,15 @@ impl Hardware2dHostSession {
         if io[0x64..0x68] != original_capture {
             guest.write(
                 GuestMemoryDomain::Arm9,
-                GuestAddress::new(DISPLAY_POWER_CONTROL_ADDRESS - 0x2A0),
+                GuestAddress::new(DISPLAY_MAIN_REGISTERS_BASE + 0x64),
                 &io[0x64..0x68],
             )?;
         }
 
         const BANK_OFFSETS: [usize; 4] = [0x00000, 0x20000, 0x40000, 0x60000];
         for (index, offset) in BANK_OFFSETS.into_iter().enumerate() {
-            let mapped_to_lcdc = bank_controls[index] & 0x80 != 0
-                && bank_controls[index] & 0x07 == 0;
+            let mapped_to_lcdc =
+                bank_controls[index] & 0x80 != 0 && bank_controls[index] & 0x07 == 0;
             let end = offset + 0x20000;
             if mapped_to_lcdc && original_physical_vram[offset..end] != physical_vram[offset..end] {
                 guest.write(
@@ -490,7 +489,11 @@ impl Hardware2dHostSession {
         };
         let presented = compose_presented_frame(&main.pixels, &sub.pixels, self.layout)
             .map_err(|error| Hardware2dHostError::Renderer(Hardware2dError::Presentation(error)))?;
-        Ok(Hardware2dPairFrame { main, sub, presented })
+        Ok(Hardware2dPairFrame {
+            main,
+            sub,
+            presented,
+        })
     }
 
     /// Resolve a cena usando o compositor de hardware 2D nativo do Eidos.
@@ -866,12 +869,7 @@ fn compose_unified_pair(
                     }
                     SceneLayerSource::BattleRemasterUi => (
                         1,
-                        LayerRect::new(
-                            0,
-                            0,
-                            REMASTER_UI_LOGICAL_WIDTH,
-                            REMASTER_UI_LOGICAL_HEIGHT,
-                        ),
+                        LayerRect::new(0, 0, REMASTER_UI_LOGICAL_WIDTH, REMASTER_UI_LOGICAL_HEIGHT),
                     ),
                 };
                 blits.push(LayerBlit {
@@ -1086,7 +1084,8 @@ fn glyph3x5(character: char) -> [u8; 5] {
 #[cfg(test)]
 mod tests {
     use arkeon_ds_services::{
-        DISPLAY_MAIN_REGISTERS_BASE, DS_PALETTE_RAM_BASE, DsTouchPoint, VRAMCNT_REGISTER_BASE,
+        DISPLAY_MAIN_REGISTERS_BASE, DISPLAY_POWER_CONTROL_ADDRESS, DS_PALETTE_RAM_BASE,
+        DsTouchPoint, VRAMCNT_REGISTER_BASE,
     };
     use arkeon_engine::battle_remaster::{
         BattleCommand, BattleFormat, BattleTouchPoint, BattleUiAction, BattleUiPage,
@@ -1157,6 +1156,32 @@ mod tests {
         assert_eq!((frame.presented.width, frame.presented.height), (256, 384));
         assert!(frame.main.warnings.is_empty());
         assert_eq!(renderer.vram_generation(), 1);
+    }
+
+    #[test]
+    fn eidos_hardware_compositor_uses_guest_vram_and_powcnt1_screen_order() {
+        let mut guest = guest_with_text_bg();
+        guest
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(DISPLAY_POWER_CONTROL_ADDRESS),
+                &0x8000_u16.to_le_bytes(),
+            )
+            .expect("selecionar engine principal na tela superior");
+
+        let layout = PresentationLayout::Dual {
+            arrangement: ScreenArrangement::Stacked,
+            gap: 0,
+            swap_screens: false,
+        };
+        let mut renderer = Hardware2dHostSession::new(layout);
+        let frame = renderer
+            .render_eidos_with_main_3d(&mut guest, None)
+            .expect("compor estado DS com Eidos");
+
+        assert_eq!(frame.main.pixels[0], [255, 0, 0, 255]);
+        assert_eq!(frame.sub.pixels[0], [255, 255, 255, 255]);
+        assert_eq!((frame.presented.width, frame.presented.height), (256, 384));
     }
 
     #[test]

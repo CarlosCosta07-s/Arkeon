@@ -93,7 +93,11 @@ pub enum EidosHardware2dError {
 impl Display for EidosHardware2dError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidBuffer { name, expected, actual } => write!(
+            Self::InvalidBuffer {
+                name,
+                expected,
+                actual,
+            } => write!(
                 formatter,
                 "{name}: esperado pelo menos {expected} bytes, recebido {actual}"
             ),
@@ -102,7 +106,10 @@ impl Display for EidosHardware2dError {
                 "framebuffer BG0 3D: esperado {expected} pixels, recebido {actual}"
             ),
             Self::NativeRenderFailed(code) => {
-                write!(formatter, "compositor nativo Eidos falhou com código {code}")
+                write!(
+                    formatter,
+                    "compositor nativo Eidos falhou com código {code}"
+                )
             }
         }
     }
@@ -169,11 +176,31 @@ pub fn render(
     validate_buffer("Sub BG VRAM", state.sub_bg.len(), SUB_BG_BYTES)?;
     validate_buffer("Main OBJ VRAM", state.main_obj.len(), MAIN_OBJ_BYTES)?;
     validate_buffer("Sub OBJ VRAM", state.sub_obj.len(), SUB_OBJ_BYTES)?;
-    validate_buffer("Main BG extended palette", state.main_bg_extpal.len(), BG_EXTPAL_BYTES)?;
-    validate_buffer("Main OBJ extended palette", state.main_obj_extpal.len(), OBJ_EXTPAL_BYTES)?;
-    validate_buffer("Sub BG extended palette", state.sub_bg_extpal.len(), BG_EXTPAL_BYTES)?;
-    validate_buffer("Sub OBJ extended palette", state.sub_obj_extpal.len(), OBJ_EXTPAL_BYTES)?;
-    validate_buffer("physical VRAM", state.physical_vram.len(), PHYSICAL_VRAM_BYTES)?;
+    validate_buffer(
+        "Main BG extended palette",
+        state.main_bg_extpal.len(),
+        BG_EXTPAL_BYTES,
+    )?;
+    validate_buffer(
+        "Main OBJ extended palette",
+        state.main_obj_extpal.len(),
+        OBJ_EXTPAL_BYTES,
+    )?;
+    validate_buffer(
+        "Sub BG extended palette",
+        state.sub_bg_extpal.len(),
+        BG_EXTPAL_BYTES,
+    )?;
+    validate_buffer(
+        "Sub OBJ extended palette",
+        state.sub_obj_extpal.len(),
+        OBJ_EXTPAL_BYTES,
+    )?;
+    validate_buffer(
+        "physical VRAM",
+        state.physical_vram.len(),
+        PHYSICAL_VRAM_BYTES,
+    )?;
 
     let (rgba3d, rgba3d_size) = match state.rgba3d {
         Some(pixels) if pixels.len() == SCREEN_PIXELS => {
@@ -237,7 +264,11 @@ pub fn render(
         return Err(EidosHardware2dError::NativeRenderFailed(result));
     }
 
-    Ok(EidosHardware2dFrame { top, bottom, unsupported })
+    Ok(EidosHardware2dFrame {
+        top,
+        bottom,
+        unsupported,
+    })
 }
 
 fn validate_buffer(
@@ -246,7 +277,11 @@ fn validate_buffer(
     expected: usize,
 ) -> Result<(), EidosHardware2dError> {
     if actual < expected {
-        return Err(EidosHardware2dError::InvalidBuffer { name, expected, actual });
+        return Err(EidosHardware2dError::InvalidBuffer {
+            name,
+            expected,
+            actual,
+        });
     }
     Ok(())
 }

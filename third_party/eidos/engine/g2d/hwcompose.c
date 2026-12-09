@@ -126,9 +126,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifndef ARKEON_EIDOS_NO_DSMEM
 #include "dsmem.h"
-#endif
 #include "g2d.h"
 #include "g2d_gpu.h"
 #include "prof.h"

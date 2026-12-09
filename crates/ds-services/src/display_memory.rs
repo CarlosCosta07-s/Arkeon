@@ -85,6 +85,7 @@ pub struct DsDisplayMemory {
     sub_registers: [u8; DISPLAY_REGISTER_WINDOW_BYTES],
     palette_ram: [u8; DS_PALETTE_RAM_BYTES],
     oam: [u8; DS_OAM_BYTES],
+    power_control: [u8; 2],
     generation: u64,
 }
 
@@ -190,7 +191,8 @@ impl DsDisplayMemory {
             read_mirrored(&self.oam, offset, output);
             return true;
         }
-        if let Some(offset) = range_offset(address, output.len(), DISPLAY_POWER_CONTROL_ADDRESS, 2) {
+        if let Some(offset) = range_offset(address, output.len(), DISPLAY_POWER_CONTROL_ADDRESS, 2)
+        {
             output.copy_from_slice(&self.power_control[offset..offset + output.len()]);
             return true;
         }
