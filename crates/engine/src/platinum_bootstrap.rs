@@ -583,11 +583,11 @@ mod tests {
         GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
     };
     use crate::{EnginePhase, GameRuntime, GameRuntimeError};
-    use arkeon_ds_services::sys_task_ffi::PlatinumSystemTaskManagerPrefixWire;
     use arkeon_cartridge::{
         NdsArm9ModuleParams, NdsOverlayTable, OverlayProcessor, PLATINUM_SDK_TS_DTCM_BASE,
         PLATINUM_SDK_TS_DTCM_SIZE, PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsMainArenaLayout,
     };
+    use arkeon_ds_services::sys_task_ffi::PlatinumSystemTaskManagerPrefixWire;
 
     fn synthetic_arm9_guest_session() -> super::PlatinumArm9GuestSession {
         let load_address = arkeon_cartridge::PLATINUM_SDK_TS_MAIN_RAM_START;
