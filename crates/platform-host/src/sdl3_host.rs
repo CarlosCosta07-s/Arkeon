@@ -288,6 +288,25 @@ impl Sdl3Host {
         if result != 0 {
             return Err(Sdl3HostError::Operation(ffi::last_error()));
         }
+
+        let stylus_x = u16::try_from(snapshot.stylus_x).unwrap_or(0);
+        let stylus_y = u16::try_from(snapshot.stylus_y).unwrap_or(0);
+        let stylus_down = snapshot.stylus_down != 0
+            && snapshot.stylus_x >= 0
+            && snapshot.stylus_y >= 0
+            && snapshot.stylus_x < 256
+            && snapshot.stylus_y < 192;
+        if !arkeon_engine::platinum_boot_ffi::publish_platinum_input_snapshot(
+            snapshot.buttons,
+            false,
+            stylus_down,
+            stylus_x,
+            stylus_y,
+        ) {
+            return Err(Sdl3HostError::InputRouter(
+                "snapshot SDL3 não corresponde à máscara ou ao espaço lógico DS".into(),
+            ));
+        }
         Ok(snapshot)
     }
 
