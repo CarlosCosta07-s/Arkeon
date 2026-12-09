@@ -490,32 +490,54 @@ int32_t arkeon_eidos_g3d_acknowledge_stack_reset(void)
     return 0;
 }
 
+typedef struct ArkeonEidosHardware3dOutput {
+    uint32_t frame_count;
+    uint32_t frame_available;
+    uint32_t unsupported;
+    uint32_t gxstat;
+    uint32_t ram_count;
+    uint32_t position_test[4];
+    uint16_t vector_test[3];
+    uint32_t clip_matrix[16];
+    uint32_t vector_matrix[9];
+} ArkeonEidosHardware3dOutput;
+
 int32_t arkeon_eidos_g3d_finish(
     uint32_t previous_frame_count,
     uint8_t *rgba,
     size_t rgba_capacity,
-    uint32_t *frame_count,
-    uint32_t *frame_available,
-    uint32_t *unsupported,
-    uint32_t *gxstat)
+    ArkeonEidosHardware3dOutput *output)
 {
     const size_t frame_bytes = (size_t)G3D_SCREEN_W * (size_t)G3D_SCREEN_H * 4u;
     const u8 *frame;
     uint32_t current;
+    uint32_t i;
 
     if (arkeon_eidos_g3d_io == NULL || rgba == NULL || rgba_capacity < frame_bytes
-        || frame_count == NULL || frame_available == NULL
-        || unsupported == NULL || gxstat == NULL) {
+        || output == NULL) {
         return -1;
     }
 
     g3d_hw_flush();
     g3d_hw_refresh();
     current = g3d_hw_frame_count();
-    *frame_count = current;
-    *frame_available = 0u;
-    *unsupported = g3d_hw_unsupported();
-    *gxstat = g3d_hw_gxstat();
+    memset(output, 0, sizeof(*output));
+    output->frame_count = current;
+    output->unsupported = g3d_hw_unsupported();
+    output->gxstat = g3d_hw_gxstat();
+    output->ram_count = bw_io_read32(G3D_HW_RAM_COUNT);
+    for (i = 0; i < 4u; i++) {
+        output->position_test[i] = bw_io_read32(G3D_HW_POS_RESULT + i * 4u);
+    }
+    for (i = 0; i < 3u; i++) {
+        output->vector_test[i] = bw_io_read16(G3D_HW_VEC_RESULT + i * 2u);
+    }
+    for (i = 0; i < 16u; i++) {
+        output->clip_matrix[i] = bw_io_read32(G3D_HW_CLIPMTX_RESULT + i * 4u);
+    }
+    for (i = 0; i < 9u; i++) {
+        output->vector_matrix[i] = bw_io_read32(G3D_HW_VECMTX_RESULT + i * 4u);
+    }
 
     if (current != previous_frame_count) {
         frame = g3d_hw_frame();
@@ -523,7 +545,7 @@ int32_t arkeon_eidos_g3d_finish(
             return -2;
         }
         memcpy(rgba, frame, frame_bytes);
-        *frame_available = 1u;
+        output->frame_available = 1u;
     }
     return 0;
 }
