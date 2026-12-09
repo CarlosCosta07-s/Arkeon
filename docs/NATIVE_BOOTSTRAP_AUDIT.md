@@ -1297,3 +1297,24 @@ Esta alteração fecha a propriedade do mapa guest no coordenador de sessão, ma
 ### Próxima integração
 
 O host interativo deve construir um único `GameRuntime`, anexar `PlatinumArm9GuestSession` durante o carregamento e mantê-lo até a transição para Stopped. Em seguida, o launcher deve configurar os serviços de OS/heap no mesmo ciclo de vida e executar a ordem original `OS_Init → InitSystem → NitroMain`, com ABI guest e dispatch de IRQ/VBlank ligados ao mesmo mapa. Nenhum callback artificial deve substituir o loop de Platinum.
+
+
+## 18.35 Exclusividade do mapa ARM9 e lacuna de backing da Main Arena (09/12/2026)
+
+### Propriedade e concorrência
+
+- `GameRuntime` agora mantém `PlatinumArm9GuestSession` em `Mutex<Option<_>>`. O tipo de backing é `Send`, mas não deve ser compartilhado diretamente entre threads: o acesso de leitura/escrita ao mapa continua exigindo `&mut GameRuntime` e o thread que detém o run-token.
+- Os métodos de acesso ao mapa guest usam `Mutex::get_mut`; eles não retornam um guard compartilhável nem liberam acesso concorrente à sessão para o worker de VBlank.
+- Nenhum `unsafe impl Sync` foi acrescentado a `GuestMemorySession`, `GuestMemoryStorage` ou `PlatinumArm9GuestSession`. O worker pode compartilhar o coordenador `GameRuntime` sem ganhar uma referência concorrente ao mapa ARM9.
+
+### Diferença de backing que ainda precisa ser eliminada
+
+A Main RAM materializada pelo loader está no `GuestMemoryStorage` pertencente a `GuestMemorySession`. Em separado, `os_arena_ffi::OsArenaHostState` mantém um `OsArenaManager` global que cria seu próprio `AlignedStorage` quando `Arkeon_ConfigurePlatinumMainArena` é chamado. Consequentemente, os ponteiros host devolvidos por `OS_AllocFromMainArenaLo` ainda apontam para o backing do serviço de arena, não para os mesmos bytes que o mapa guest lê em `0x02000000`. A igualdade de capacidade e de intervalo lógico não torna esses armazenamentos aliases.
+
+O mesmo cuidado vale para `PlatinumTaskManagerArena`: ele aceita um `OsArenaManager` fornecido pelo chamador e conserva as reservas/views, mas isso não prova por si só que a origem do manager seja a Main RAM da sessão do cartucho.
+
+### Próxima etapa obrigatória
+
+Unificar o armazenamento físico e os cursores, com um único proprietário de backing por sessão. O loader deve materializar a imagem ARM9 uma única vez; `GuestMemorySession`, `OS_Get/SetArenaLo/Hi`, `OS_AllocFromMainArenaLo/Hi`, `Heap_InitSystem` e os quatro `SysTaskManager` devem operar sobre os mesmos bytes e respeitar o mesmo ciclo de vida/run-token. A solução precisa preservar alinhamento nativo, rollback, limites de região, lifetime dos ponteiros C e teardown após `Stopped`; não basta copiar a imagem duas vezes nem criar arenas host independentes com o mesmo tamanho.
+
+Até essa unificação, o prefixo de OS_Init é uma composição parcial de serviços host, não a execução real e integral de `OS_Init`/ `InitSystem`/ `NitroMain`. O Eidos continua sendo referência de comportamento e ciclo de vida, sem transplantar código para resolver essa lacuna.
