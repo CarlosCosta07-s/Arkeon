@@ -652,10 +652,12 @@ static void store_clear(void)
 #ifdef ARKEON_EIDOS_NO_WEAK_HOOKS
 static u32 (*avatar_version)(void) = NULL;
 extern u32 g2d_hw_last_capture(const u8 **bank, u32 *ofs, u32 *w, u32 *h);
+#define G3D_HW_HAS_CAPTURE_HOOK 1
 #else
 /* Weak hooks keep the upstream standalone engine/test link contract. */
 extern u32 avatar_version(void) __attribute__((weak));
 extern u32 g2d_hw_last_capture(const u8 **bank, u32 *ofs, u32 *w, u32 *h) __attribute__((weak));
+#define G3D_HW_HAS_CAPTURE_HOOK (g2d_hw_last_capture != NULL)
 #endif
 
 static s32 g_cap_sx = 0x1000;
@@ -690,7 +692,7 @@ static void mark_capture(G3dSnapTex *t, u32 tp)
 
     t->cap = 0;
     if (G3D_TEX_FORMAT(tp) != G3D_TEXFMT_DIRECT || (8u << ((tp >> 20) & 7u)) != 256u
-        || g2d_hw_last_capture == NULL || g2d_hw_last_capture(&bank, &ofs, &cw, &ch) == 0u
+        || !G3D_HW_HAS_CAPTURE_HOOK || g2d_hw_last_capture(&bank, &ofs, &cw, &ch) == 0u
         || bank == NULL || cw != 256u) {
         return;
     }
@@ -1303,7 +1305,7 @@ static void build_snapshot(u32 d3, u32 cc, u32 cd, const G3dTarget *t,
             mark_capture(&s->tex[s->poly_tex[i]], g->polys[i].teximage);
         }
     }
-    s->cap_serial = g2d_hw_last_capture != NULL ? g2d_hw_last_capture(NULL, NULL, NULL, NULL) : 0u;
+    s->cap_serial = G3D_HW_HAS_CAPTURE_HOOK ? g2d_hw_last_capture(NULL, NULL, NULL, NULL) : 0u;
     s->cap_sx = g_cap_sx;
     g_cap_sx = 0x1000;
     for (i = 0; i < g_snap_n_pool; i++) {

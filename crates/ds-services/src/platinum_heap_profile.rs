@@ -110,8 +110,9 @@ pub fn calculate_original_platinum_pre_size(md5_digest: &[u8; 16]) -> u32 {
 #[must_use]
 pub fn calculate_original_platinum_pre_size_from_entropy_words(entropy_words: &[u32; 8]) -> u32 {
     let mut input = [0_u8; 32];
-    for (word, output) in entropy_words.iter().zip(input.chunks_exact_mut(4)) {
-        output.copy_from_slice(&word.to_le_bytes());
+    for (index, word) in entropy_words.iter().enumerate() {
+        let offset = index * 4;
+        input[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
     }
 
     calculate_original_platinum_pre_size(&md5_32(&input))
@@ -200,8 +201,14 @@ fn md5_32(input: &[u8; 32]) -> [u8; 16] {
     block[56..64].copy_from_slice(&256_u64.to_le_bytes());
 
     let mut words = [0_u32; 16];
-    for (index, chunk) in block.chunks_exact(4).enumerate() {
-        words[index] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    for (index, word) in words.iter_mut().enumerate() {
+        let offset = index * 4;
+        *word = u32::from_le_bytes([
+            block[offset],
+            block[offset + 1],
+            block[offset + 2],
+            block[offset + 3],
+        ]);
     }
 
     let mut a0 = 0x6745_2301_u32;
