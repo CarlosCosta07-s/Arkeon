@@ -146,6 +146,7 @@ fn write_touch_sample(destination: *mut NitroTouchData) -> bool {
 #[must_use = "mantenha o binding vivo durante todas as chamadas C de InitSystem"]
 pub struct PlatinumBootApiBindingGuard<'session> {
     id: u64,
+    previous_mi_translator: Option<arkeon_ds_sdk_compat::DsAddressTranslator>,
     _session: PhantomData<&'session mut GuestMemorySession>,
     _not_send_or_sync: PhantomData<Rc<()>>,
 }
@@ -158,8 +159,12 @@ pub fn bind_platinum_boot_api(session: &mut GuestMemorySession) -> PlatinumBootA
         current
     });
     ACTIVE_SESSIONS.with(|sessions| sessions.borrow_mut().push((id, NonNull::from(session))));
+    let previous_mi_translator =
+        arkeon_ds_sdk_compat::exchange_ds_address_translator(Some(platinum_mi_guest_address));
+
     PlatinumBootApiBindingGuard {
         id,
+        previous_mi_translator,
         _session: PhantomData,
         _not_send_or_sync: PhantomData,
     }
@@ -173,6 +178,7 @@ impl Drop for PlatinumBootApiBindingGuard<'_> {
                 sessions.remove(index);
             }
         });
+        arkeon_ds_sdk_compat::exchange_ds_address_translator(self.previous_mi_translator);
     }
 }
 
@@ -184,6 +190,35 @@ pub(crate) fn with_active_session_mut<R>(
     // SAFETY: bind_platinum_boot_api mantém o borrow mutável exclusivo enquanto
     // o guarda existe; o tipo !Send/!Sync impede transferência para outra thread.
     Some(operation(unsafe { pointer.as_mut() }))
+}
+
+/// Translates a DS address supplied as a C pointer into the active ARM9 backing.
+///
+/// This callback is installed only while a Platinum session is bound. It is
+/// called by the generic MI routines for 0x02xxxxxx–0x07xxxxxx pointers, such
+/// as the VRAM/OAM/palette clears in the original InitVRAM().
+extern "C" fn platinum_mi_guest_address(
+    address: u32,
+    access_size: u32,
+    required_alignment: u32,
+) -> *mut c_void {
+    if access_size == 0 || required_alignment == 0 || !required_alignment.is_power_of_two() {
+        return core::ptr::null_mut();
+    }
+
+    let translated = with_active_session_mut(|session| {
+        session.resolve_host_pointer(
+            GuestMemoryDomain::Arm9,
+            GuestAddress::new(address),
+            access_size as usize,
+            required_alignment as usize,
+        )
+    });
+
+    match translated {
+        Some(Ok(pointer)) => pointer.as_ptr().cast::<c_void>(),
+        Some(Err(_)) | None => core::ptr::null_mut(),
+    }
 }
 
 fn record_failure() {
