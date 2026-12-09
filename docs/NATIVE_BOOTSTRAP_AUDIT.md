@@ -1275,3 +1275,25 @@ Criar o proprietário de sessão persistente usado pelo aplicativo/runtime real,
 O objeto tem o ciclo de vida necessário para ser guardado pelo runtime, mas os comandos CLI ainda o mantêm somente durante a operação de diagnóstico e encerram o processo em seguida. `GameRuntime` ainda não é o proprietário dessa sessão, e nenhuma unidade `NitroMain` é chamada por ela. Portanto, a API estabelece a fronteira de ownership, mas não significa que o runtime real do jogo esteja conectado ou persistindo entre frames.
 
 A referência Eidos consultada permanece no HEAD `279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce`, em `docs/boot.md` e `docs/runtime.md`: o boot real mantém um espaço de endereçamento e um scheduler de jogo, e deixa o NitroMain original conduzir a inicialização e o loop. A próxima integração do Arkeon deve armazenar `PlatinumArm9GuestSession` no proprietário de sessão do aplicativo e ligar a execução original a esse mesmo mapa, sem introduzir um segundo loop de lógica host.
+
+
+## 18.34 GameRuntime como proprietário da sessão guest ARM9 (09/12/2026)
+
+### Implementação
+
+- `GameRuntime` mantém `Option<PlatinumArm9GuestSession>` como parte do ciclo de vida da sessão, em vez de depender de uma variável local do CLI ou do chamador.
+- `attach_platinum_guest_session` só aceita a sessão durante `LoadingGameData`, depois de `CartridgeValidated` e antes de `Ready`/execução. A sessão é one-shot: uma segunda instalação é recusada.
+- `platinum_guest_session` e `platinum_guest_session_mut` dão acesso ao mesmo mapa guest, incluindo Main RAM e DTCM; não criam cópias nem recriam os backings.
+- `take_platinum_guest_session` só transfere o proprietário depois de `EnginePhase::Stopped`, evitando retirar a memória enquanto o runtime ainda está ativo.
+- O tipo proprietário implementa `Debug` expondo somente layouts, IDs de regiões e tamanhos; não expõe ponteiros ou o conteúdo da memória.
+- `--prepare-main-arena` e `--prepare-os-init` agora percorrem a mesma fronteira de propriedade de `GameRuntime` usada pelo futuro host de execução.
+
+### Testes e limites
+
+Um teste sintético constrói uma imagem ARM9 mínima com marcadores de module params, mede Main RAM/DTCM, materializa os dois backings e verifica: rejeição de instalação antes de LoadingGameData, leitura do payload pela sessão retida, recusa de instalação duplicada e bloqueio de retirada antes de Stopped. O mesmo teste percorre as transições até Stopped e confirma a transferência de propriedade para o teardown.
+
+Esta alteração fecha a propriedade do mapa guest no coordenador de sessão, mas não torna a sessão jogável por si só. O CLI ainda encerra após cada diagnóstico; o aplicativo interativo ainda precisa manter o GameRuntime durante o loop da janela. O serviço global de OS arenas, os heaps C/NNS, os quatro SysTaskManagers e as unidades originais de `InitSystem` ainda não foram compostos num único contexto de sessão. `OS_Init`, `InitSystem`, `NitroMain`, VBlank real, primeiro título e gameplay continuam sem demonstração nesta revisão.
+
+### Próxima integração
+
+O host interativo deve construir um único `GameRuntime`, anexar `PlatinumArm9GuestSession` durante o carregamento e mantê-lo até a transição para Stopped. Em seguida, o launcher deve configurar os serviços de OS/heap no mesmo ciclo de vida e executar a ordem original `OS_Init → InitSystem → NitroMain`, com ABI guest e dispatch de IRQ/VBlank ligados ao mesmo mapa. Nenhum callback artificial deve substituir o loop de Platinum.
