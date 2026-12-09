@@ -651,6 +651,134 @@ mod tests {
     }
 
     #[test]
+    fn platinum_heap_and_system_managers_share_the_guest_main_ram_backing() {
+        use std::ffi::c_void;
+
+        use super::{
+            Arkeon_ConfigurePlatinumMainArena, Arkeon_ResetHostArenas, OS_InitArena,
+            bind_platinum_main_arena_backing,
+        };
+        use crate::platinum_arm9_memory::PLATINUM_ARM9_MAIN_ARENA_HI;
+        use crate::platinum_heap_ffi::{
+            Arkeon_InitializePlatinumHeapSystem, Arkeon_PlatinumHeapHandle,
+            Arkeon_PlatinumHeapIsInitialized,
+        };
+        use crate::shared_memory::SharedMemoryBacking;
+        use crate::sys_task_ffi::{
+            Arkeon_InitializePlatinumSystemTaskManagers, SysTaskWire, SysTask_Done, SysTask_Start,
+        };
+
+        #[repr(C)]
+        struct TestSystemPrefix {
+            vblank_callback: Option<extern "C" fn(*mut c_void)>,
+            vblank_callback_data: *mut c_void,
+            hblank_callback: Option<extern "C" fn(*mut c_void)>,
+            hblank_callback_data: *mut c_void,
+            dummy_callback_10: Option<extern "C" fn()>,
+            dummy_callback_14: Option<extern "C" fn()>,
+            main: *mut crate::sys_task_ffi::SysTaskManagerWire,
+            vblank: *mut crate::sys_task_ffi::SysTaskManagerWire,
+            post_vblank: *mut crate::sys_task_ffi::SysTaskManagerWire,
+            print: *mut crate::sys_task_ffi::SysTaskManagerWire,
+        }
+
+        extern "C" fn no_op_task(_task: *mut SysTaskWire, _parameter: *mut c_void) {}
+
+        let _guard = HOST_ARENA_TEST_LOCK.lock().unwrap();
+        // SAFETY: this test exclusively owns the process-global services.
+        unsafe { Arkeon_ResetHostArenas() };
+
+        let main_low = 0x0210_0000;
+        let capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_low) as usize;
+        assert_eq!(
+            Arkeon_ConfigurePlatinumMainArena(main_low, PLATINUM_ARM9_MAIN_ARENA_HI, 32,),
+            1
+        );
+
+        let guest_ram = SharedMemoryBacking::try_new(capacity + 0x1000, 64)
+            .expect("backing guest Main RAM");
+        let arena_view = guest_ram
+            .subrange(0x1000, capacity)
+            .expect("subrange for Main Arena");
+        assert!(bind_platinum_main_arena_backing(arena_view));
+        OS_InitArena();
+
+        assert_eq!(Arkeon_InitializePlatinumHeapSystem(0), 1);
+        assert_eq!(Arkeon_PlatinumHeapIsInitialized(), 1);
+
+        let mut system = TestSystemPrefix {
+            vblank_callback: None,
+            vblank_callback_data: std::ptr::null_mut(),
+            hblank_callback: None,
+            hblank_callback_data: std::ptr::null_mut(),
+            dummy_callback_10: None,
+            dummy_callback_14: None,
+            main: std::ptr::null_mut(),
+            vblank: std::ptr::null_mut(),
+            post_vblank: std::ptr::null_mut(),
+            print: std::ptr::null_mut(),
+        };
+        // SAFETY: the test prefix follows the first ten fields of the pinned
+        // Platinum System struct and remains alive until reset/unbind below.
+        assert_eq!(
+            unsafe {
+                Arkeon_InitializePlatinumSystemTaskManagers(
+                    std::ptr::from_mut(&mut system).cast(),
+                )
+            },
+            1
+        );
+
+        assert!(!system.main.is_null());
+        assert!(!system.vblank.is_null());
+        assert!(!system.post_vblank.is_null());
+        assert!(!system.print.is_null());
+        assert_eq!(unsafe { (*system.main).max_tasks }, 160);
+        assert_eq!(unsafe { (*system.vblank).max_tasks }, 32);
+        assert_eq!(unsafe { (*system.post_vblank).max_tasks }, 32);
+        assert_eq!(unsafe { (*system.print).max_tasks }, 4);
+
+        // The root ExpHeap headers and all four task manager blocks must live
+        // inside the very same host allocation exposed as guest Main RAM.
+        let guest_base = guest_ram
+            .with_bytes(|bytes| bytes.as_ptr() as usize)
+            .expect("get guest backing address")
+            + 0x1000;
+        let arena_end = guest_base + capacity;
+        for pointer in [
+            unsafe { Arkeon_PlatinumHeapHandle(0) },
+            unsafe { Arkeon_PlatinumHeapHandle(1) },
+            unsafe { Arkeon_PlatinumHeapHandle(3) },
+            system.main.cast(),
+            system.vblank.cast(),
+            system.post_vblank.cast(),
+            system.print.cast(),
+        ] {
+            assert!(!pointer.is_null());
+            assert!((pointer as usize) >= guest_base);
+            assert!((pointer as usize) < arena_end);
+        }
+
+        let task = unsafe { SysTask_Start(Some(no_op_task), std::ptr::null_mut(), 1) };
+        assert!(!task.is_null());
+        unsafe { SysTask_Done(task) };
+
+        // SAFETY: no C task, heap allocation, callback or host worker survives
+        // this reset; it unbinds System and invalidates all arena-backed tables.
+        unsafe { Arkeon_ResetHostArenas() };
+        assert!(system.main.is_null());
+        assert!(system.vblank.is_null());
+        assert!(system.post_vblank.is_null());
+        assert!(system.print.is_null());
+
+        // The guest owner still retains the same allocation, proving teardown
+        // invalidated services without freeing RAM out from under the map.
+        guest_ram
+            .with_bytes(|bytes| assert_eq!(bytes.len(), capacity + 0x1000))
+            .expect("guest backing remains owned by session");
+    }
+
+    #[test]
     fn low_cursor_alignment_rounds_the_reserved_end_and_supports_rewind() {
         let mut state = OsArenaHostState::default();
         state.manager.add_arena(OsArenaId::Main, 1024, 64).unwrap();
