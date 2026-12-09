@@ -234,12 +234,7 @@ mod tests {
             (0x0700_0000, oam_size),
         ] {
             let pointer = memory
-                .resolve_host_pointer(
-                    GuestMemoryDomain::Arm9,
-                    GuestAddress::new(address),
-                    size,
-                    4,
-                )
+                .resolve_host_pointer(GuestMemoryDomain::Arm9, GuestAddress::new(address), size, 4)
                 .expect("endereço DS deve resolver para backing host especializado");
             // SAFETY: o ponteiro foi resolvido por GuestMemorySession para um
             // intervalo contíguo, gravável, alinhado e coberto pelo backing.
