@@ -666,7 +666,10 @@ pub enum PlatinumSdkTsMainMemoryBackingError {
     /// The initial static image does not fit inside the SDK-owned Main RAM arena.
     InitialImageOutsideArena { start: u32, end: u32 },
     /// The implicit initial ARM9 payload exceeds the expanded image bytes.
-    InitialImagePayloadOutOfBounds { required: usize, image_length: usize },
+    InitialImagePayloadOutOfBounds {
+        required: usize,
+        image_length: usize,
+    },
     /// Static BSS intersects Main RAM but crosses the SDK-owned Main RAM arena.
     StaticBssOutsideArena { start: u32, end: u32 },
     /// Static BSS overlaps the initial initialized ARM9 image.
@@ -674,9 +677,16 @@ pub enum PlatinumSdkTsMainMemoryBackingError {
     /// Static BSS overlaps an initialized copy/autoload section.
     StaticBssOverlapsSection { section_index: usize },
     /// A copy/autoload section intersects Main RAM but touches memory outside the arena.
-    SectionOutsideArena { section_index: usize, start: u32, end: u32 },
+    SectionOutsideArena {
+        section_index: usize,
+        start: u32,
+        end: u32,
+    },
     /// Two copy/autoload sections overlap in Main RAM.
-    OverlappingSections { first_section: usize, second_section: usize },
+    OverlappingSections {
+        first_section: usize,
+        second_section: usize,
+    },
     /// A copy/autoload section overlaps the initial static image.
     SectionOverlapsInitialImage { section_index: usize },
     /// A copy/autoload source range exceeds the expanded ARM9 image.
@@ -701,7 +711,10 @@ impl Display for PlatinumSdkTsMainMemoryBackingError {
                 formatter,
                 "imagem ARM9 inicial {start:#010X}..{end:#010X} excede a arena Main do SDK"
             ),
-            Self::InitialImagePayloadOutOfBounds { required, image_length } => write!(
+            Self::InitialImagePayloadOutOfBounds {
+                required,
+                image_length,
+            } => write!(
                 formatter,
                 "imagem ARM9 inicial requer {required:#X} bytes, mas a imagem expandida tem {image_length:#X}"
             ),
@@ -716,11 +729,18 @@ impl Display for PlatinumSdkTsMainMemoryBackingError {
                 formatter,
                 "BSS estático ARM9 se sobrepõe à seção autoload {section_index}"
             ),
-            Self::SectionOutsideArena { section_index, start, end } => write!(
+            Self::SectionOutsideArena {
+                section_index,
+                start,
+                end,
+            } => write!(
                 formatter,
                 "seção autoload ARM9 {section_index} ({start:#010X}..{end:#010X}) toca memória fora da arena Main do SDK"
             ),
-            Self::OverlappingSections { first_section, second_section } => write!(
+            Self::OverlappingSections {
+                first_section,
+                second_section,
+            } => write!(
                 formatter,
                 "seções autoload ARM9 {first_section} e {second_section} se sobrepõem na Main RAM"
             ),
@@ -728,7 +748,12 @@ impl Display for PlatinumSdkTsMainMemoryBackingError {
                 formatter,
                 "seção autoload ARM9 {section_index} se sobrepõe à imagem estática inicial"
             ),
-            Self::SectionPayloadOutOfBounds { section_index, offset, size, image_length } => write!(
+            Self::SectionPayloadOutOfBounds {
+                section_index,
+                offset,
+                size,
+                image_length,
+            } => write!(
                 formatter,
                 "payload da seção autoload ARM9 {section_index} ({offset:#X}+{size:#X}) excede a imagem de {image_length:#X} bytes"
             ),
@@ -855,11 +880,9 @@ impl PlatinumSdkTsMainArenaLayout {
     ) -> Result<Vec<u8>, PlatinumSdkTsMainMemoryBackingError> {
         let backing_size = PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize;
         let mut backing = Vec::new();
-        backing
-            .try_reserve_exact(backing_size)
-            .map_err(|_| PlatinumSdkTsMainMemoryBackingError::AllocationFailed {
-                size: backing_size,
-            })?;
+        backing.try_reserve_exact(backing_size).map_err(|_| {
+            PlatinumSdkTsMainMemoryBackingError::AllocationFailed { size: backing_size }
+        })?;
         backing.resize(backing_size, 0);
 
         let main_start = PLATINUM_SDK_TS_MAIN_RAM_START;
@@ -869,10 +892,12 @@ impl PlatinumSdkTsMainArenaLayout {
 
         if let Some(initial_range) = initial_range.as_ref() {
             if initial_range.start < main_start || initial_range.end > arena_end {
-                return Err(PlatinumSdkTsMainMemoryBackingError::InitialImageOutsideArena {
-                    start: initial_range.start,
-                    end: initial_range.end,
-                });
+                return Err(
+                    PlatinumSdkTsMainMemoryBackingError::InitialImageOutsideArena {
+                        start: initial_range.start,
+                        end: initial_range.end,
+                    },
+                );
             }
             let source_length = usize::try_from(initial_range.end - initial_range.start)
                 .expect("intervalo u32 cabe em usize");
@@ -914,8 +939,12 @@ impl PlatinumSdkTsMainArenaLayout {
         resident_sections
             .try_reserve_exact(params.sections.len())
             .map_err(|_| PlatinumSdkTsMainMemoryBackingError::AllocationFailed {
-                size: params.sections.len()
-                    .saturating_mul(std::mem::size_of::<(u32, u32, usize, NdsArm9CopySection)>()),
+                size: params.sections.len().saturating_mul(std::mem::size_of::<(
+                    u32,
+                    u32,
+                    usize,
+                    NdsArm9CopySection,
+                )>()),
             })?;
 
         for (section_index, section) in params.sections.iter().copied().enumerate() {
@@ -938,9 +967,9 @@ impl PlatinumSdkTsMainArenaLayout {
                 .as_ref()
                 .is_some_and(|range| section.ram_address < range.end && range.start < section_end)
             {
-                return Err(PlatinumSdkTsMainMemoryBackingError::StaticBssOverlapsSection {
-                    section_index,
-                });
+                return Err(
+                    PlatinumSdkTsMainMemoryBackingError::StaticBssOverlapsSection { section_index },
+                );
             }
             if initial_range
                 .as_ref()
@@ -952,12 +981,7 @@ impl PlatinumSdkTsMainArenaLayout {
                     },
                 );
             }
-            resident_sections.push((
-                section.ram_address,
-                section_end,
-                section_index,
-                section,
-            ));
+            resident_sections.push((section.ram_address, section_end, section_index, section));
         }
 
         resident_sections.sort_unstable_by_key(|entry| (entry.0, entry.1));
@@ -982,14 +1006,16 @@ impl PlatinumSdkTsMainArenaLayout {
                         image_length: expanded_arm9.len(),
                     },
                 )?;
-            let source = expanded_arm9.get(section.payload_offset..source_end).ok_or(
-                PlatinumSdkTsMainMemoryBackingError::SectionPayloadOutOfBounds {
-                    section_index,
-                    offset: section.payload_offset,
-                    size: section.initialized_size as usize,
-                    image_length: expanded_arm9.len(),
-                },
-            )?;
+            let source = expanded_arm9
+                .get(section.payload_offset..source_end)
+                .ok_or(
+                    PlatinumSdkTsMainMemoryBackingError::SectionPayloadOutOfBounds {
+                        section_index,
+                        offset: section.payload_offset,
+                        size: section.initialized_size as usize,
+                        image_length: expanded_arm9.len(),
+                    },
+                )?;
             let destination_offset =
                 usize::try_from(section_start - main_start).expect("offset cabe em usize");
             let destination_end = destination_offset + source.len();
@@ -999,7 +1025,6 @@ impl PlatinumSdkTsMainArenaLayout {
 
         Ok(backing)
     }
-
 }
 
 /// Errors while reconstructing Platinum's ARM9 DTCM and reserved stack layout.
@@ -1710,8 +1735,8 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 mod tests {
     use super::{
         MODULE_MARKER_BE, MODULE_MARKER_LE, NDS_ARM9_MODULE_PARAMS_SIZE, NdsArm9ModuleParams,
-        NdsArm9ModuleParamsError, PLATINUM_SDK_TS_MAIN_RAM_END,
-        PlatinumSdkTsMainArenaLayout, PlatinumSdkTsMainMemoryBackingError,
+        NdsArm9ModuleParamsError, PLATINUM_SDK_TS_MAIN_RAM_END, PlatinumSdkTsMainArenaLayout,
+        PlatinumSdkTsMainMemoryBackingError,
     };
     use crate::overlay::{NdsOverlayTable, OverlayProcessor};
 
@@ -1764,15 +1789,19 @@ mod tests {
         let layout = PlatinumSdkTsMainArenaLayout::measure(&params, &overlays).unwrap();
 
         let backing = layout.materialize_backing(&params, &image).unwrap();
-        assert_eq!(backing.len(), PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize);
+        assert_eq!(
+            backing.len(),
+            PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize
+        );
         assert_eq!(&backing[0x20..0x30], &[0x33; 0x10]);
         assert_eq!(&backing[0x280..0x300], &[0; 0x80]);
         assert_eq!(&backing[0x300..0x380], &[0; 0x80]);
         assert_eq!(&backing[0x1000..0x1020], &[0xA5; 0x20]);
         assert_eq!(&backing[0x1020..0x1030], &[0; 0x10]);
-        assert_eq!(
-            &backing[PLATINUM_SDK_TS_MAIN_RAM_SIZE as usize..],
-            &vec![0; (PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE - PLATINUM_SDK_TS_MAIN_RAM_SIZE) as usize]
+        assert!(
+            backing[PLATINUM_SDK_TS_MAIN_RAM_SIZE as usize..]
+                .iter()
+                .all(|byte| *byte == 0)
         );
     }
 
@@ -1786,9 +1815,11 @@ mod tests {
 
         assert!(matches!(
             layout.materialize_backing(&params, &image),
-            Err(PlatinumSdkTsMainMemoryBackingError::SectionOverlapsInitialImage {
-                section_index: 0
-            })
+            Err(
+                PlatinumSdkTsMainMemoryBackingError::SectionOverlapsInitialImage {
+                    section_index: 0
+                }
+            )
         ));
     }
 
@@ -1819,9 +1850,7 @@ mod tests {
 
         assert!(matches!(
             layout.materialize_backing(&params, &image),
-            Err(PlatinumSdkTsMainMemoryBackingError::StaticBssOverlapsSection {
-                section_index: 0
-            })
+            Err(PlatinumSdkTsMainMemoryBackingError::StaticBssOverlapsSection { section_index: 0 })
         ));
     }
 
