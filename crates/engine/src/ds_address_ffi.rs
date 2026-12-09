@@ -121,12 +121,24 @@ pub extern "C" fn arkeon_ds_ptr(
     access_size: u32,
     required_alignment: u32,
 ) -> *mut c_void {
+    if access_size == 0
+        || required_alignment == 0
+        || !required_alignment.is_power_of_two()
+        || !address.is_multiple_of(required_alignment)
+    {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        return std::ptr::null_mut();
+    }
+
+    // O C Nitro forneceu um endereço guest alinhado segundo o contrato DS.
+    // Os adaptadores MI acessam bytes little-endian, portanto o backing host
+    // não precisa compartilhar o alinhamento de palavra do hardware ARM.
     let result = with_active_session_mut(|session, domain| {
         session.resolve_host_pointer(
             domain,
             GuestAddress::new(address),
             access_size as usize,
-            required_alignment as usize,
+            1,
         )
     });
 
