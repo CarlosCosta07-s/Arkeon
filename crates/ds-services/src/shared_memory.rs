@@ -71,7 +71,8 @@ impl SharedMemoryBacking {
     #[must_use]
     pub fn from_bytes(bytes: &[u8], alignment: usize) -> Option<Self> {
         let backing = Self::try_new(bytes.len(), alignment)?;
-        backing.with_bytes_mut(|destination| destination.copy_from_slice(bytes))
+        backing
+            .with_bytes_mut(|destination| destination.copy_from_slice(bytes))
             .ok()?;
         Some(backing)
     }
@@ -87,7 +88,8 @@ impl SharedMemoryBacking {
         let alignment = if offset == 0 {
             self.alignment
         } else {
-            self.alignment.min(1_usize.checked_shl(offset.trailing_zeros())?)
+            self.alignment
+                .min(1_usize.checked_shl(offset.trailing_zeros())?)
         };
         Some(Self {
             storage: Arc::clone(&self.storage),
@@ -120,7 +122,10 @@ impl SharedMemoryBacking {
         &self,
         operation: impl FnOnce(&[u8]) -> R,
     ) -> Result<R, SharedMemoryBackingError> {
-        let storage = self.storage.lock().map_err(|_| SharedMemoryBackingError::Poisoned)?;
+        let storage = self
+            .storage
+            .lock()
+            .map_err(|_| SharedMemoryBackingError::Poisoned)?;
         let end = self.offset + self.length;
         Ok(operation(&storage.as_slice()[self.offset..end]))
     }
@@ -130,7 +135,10 @@ impl SharedMemoryBacking {
         &self,
         operation: impl FnOnce(&mut [u8]) -> R,
     ) -> Result<R, SharedMemoryBackingError> {
-        let mut storage = self.storage.lock().map_err(|_| SharedMemoryBackingError::Poisoned)?;
+        let mut storage = self
+            .storage
+            .lock()
+            .map_err(|_| SharedMemoryBackingError::Poisoned)?;
         let end = self.offset + self.length;
         Ok(operation(&mut storage.as_mut_slice()[self.offset..end]))
     }
@@ -141,7 +149,10 @@ impl SharedMemoryBacking {
     /// alive. Its use is subject to the guest run-token contract: callers must
     /// not access the same bytes concurrently through another API.
     pub fn base_pointer(&self) -> Result<NonNull<u8>, SharedMemoryBackingError> {
-        let mut storage = self.storage.lock().map_err(|_| SharedMemoryBackingError::Poisoned)?;
+        let mut storage = self
+            .storage
+            .lock()
+            .map_err(|_| SharedMemoryBackingError::Poisoned)?;
         // SAFETY: offset is checked when this view is created and the allocation
         // is retained by the Arc. The pointer remains stable after the lock drops.
         let pointer = unsafe { storage.as_mut_slice().as_mut_ptr().add(self.offset) };
