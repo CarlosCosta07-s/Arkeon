@@ -393,8 +393,7 @@ mod tests {
         let main_ram_size = (arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_END
             - arkeon_ds_services::PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
         let dtcm_size = PLATINUM_SDK_TS_DTCM_SIZE as usize;
-        let mut session =
-            GuestMemorySession::new(main_ram_size + dtcm_size + 0x100, main_ram_size);
+        let mut session = GuestMemorySession::new(main_ram_size + dtcm_size + 0x100, main_ram_size);
         let dtcm_address = GuestAddress::new(PLATINUM_SDK_TS_DTCM_BASE + 0x100);
         session
             .allocate_region(GuestMemoryDomain::Arm9, dtcm_address, 0x100)
