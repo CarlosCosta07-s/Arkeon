@@ -185,6 +185,7 @@ mod tests {
 
     #[test]
     fn os_sleep_requires_tick_alarm_and_a_bound_nitro_thread() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         use super::{os_sleep, os_thread_api_failure_count};
         use crate::os_alarm_ffi::os_init_alarm;
         use crate::os_tick_ffi::OS_InitTick;
@@ -198,22 +199,21 @@ mod tests {
 
     #[test]
     fn os_sleep_releases_and_reclaims_the_bound_run_token() {
-        use super::{bind_os_thread_api, os_init_thread, os_sleep, os_sleep_duration};
+        use super::{os_init_thread, os_sleep, os_sleep_duration};
         use crate::guest_memory::GuestMemorySession;
         use crate::os_alarm_ffi::os_init_alarm;
         use crate::os_tick_ffi::OS_InitTick;
         use std::time::Instant;
 
         let mut session = GuestMemorySession::new(64, 32);
-        session.with_os_thread_c_api(os_init_thread);
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        session.with_os_thread_c_api(|| os_init_thread());
         let (launcher, _) = session
             .os_thread_host_runtime()
             .unwrap()
             .system_threads()
             .unwrap();
-        let queue = session.os_irq_wait_queue().unwrap();
-        let _execution = session.bind_os_thread_execution(launcher).unwrap();
-        let _api_binding = bind_os_thread_api(&mut session);
+                let _execution = session.bind_os_thread_execution(launcher).unwrap();
         OS_InitTick();
         os_init_alarm();
 
