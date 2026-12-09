@@ -139,14 +139,18 @@ fn write_touch_sample(destination: *mut NitroTouchData) -> bool {
 #[must_use = "mantenha o binding vivo durante todas as chamadas C de bootstrap"]
 pub struct PlatinumBootApiBindingGuard<'session> {
     _ds_address_binding: crate::ds_address_ffi::DsAddressApiBindingGuard<'session>,
+    _pxi_binding: crate::pxi_ffi::PxiApiBindingGuard,
 }
 
-/// Vincula uma sessão Platinum ao tradutor C comum, no domínio ARM9.
+/// Vincula uma sessão Platinum às APIs de endereço e PXI no domínio ARM9.
 pub fn bind_platinum_boot_api(session: &mut GuestMemorySession) -> PlatinumBootApiBindingGuard<'_> {
+    let pxi_service = session.pxi_receive_service();
+    let pxi_binding = crate::pxi_ffi::bind_pxi_api(pxi_service, GuestMemoryDomain::Arm9);
     let ds_address_binding =
         crate::ds_address_ffi::bind_ds_address_api(session, GuestMemoryDomain::Arm9);
     PlatinumBootApiBindingGuard {
         _ds_address_binding: ds_address_binding,
+        _pxi_binding: pxi_binding,
     }
 }
 
