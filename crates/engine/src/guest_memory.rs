@@ -1844,19 +1844,19 @@ impl GuestMemorySession {
 
     /// Informa se existe handler de usuário registrado nesta sessão.
     #[must_use]
-    pub(crate) const fn os_user_exception_handler_registered(&self) -> bool {
+    pub const fn os_user_exception_handler_registered(&self) -> bool {
         self.os_exception_user_handler.is_some()
     }
 
     /// Argumento opaco registrado por OS_SetUserExceptionHandler.
     #[must_use]
-    pub(crate) const fn os_user_exception_handler_argument(&self) -> usize {
+    pub const fn os_user_exception_handler_argument(&self) -> usize {
         self.os_exception_user_handler_arg
     }
 
     /// Indica se o jogo solicitou habilitar o hook host-only para debugger.
     #[must_use]
-    pub(crate) const fn os_exception_debugger_hook_requested(&self) -> bool {
+    pub const fn os_exception_debugger_hook_requested(&self) -> bool {
         self.os_exception_debugger_hook_requested
     }
 

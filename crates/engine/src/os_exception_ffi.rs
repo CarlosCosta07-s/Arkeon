@@ -6,8 +6,6 @@
 //! nem pode ser chamado pelo guest. Captura real de exceções, contexto ARM e
 //! vetores CP15 ainda não são implementados.
 
-#![allow(unsafe_code)]
-
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::marker::PhantomData;
