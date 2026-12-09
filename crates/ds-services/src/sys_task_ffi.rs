@@ -5,7 +5,7 @@
 //! propriedade do chamador, como em SysTaskManager_Init do upstream fixado.
 
 use std::ffi::c_void;
-use std::mem::{align_of, size_of};
+use std::mem::{align_of, offset_of, size_of};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
