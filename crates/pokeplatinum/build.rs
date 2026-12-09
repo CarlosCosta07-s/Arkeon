@@ -3331,6 +3331,10 @@ fn main() {
         .extra_warnings(true)
         .flag_if_supported("-Werror")
         .flag_if_supported("-fdata-sections")
+        // Keep unrelated functions from the original system.c discardable.
+        // GNU/Clang use function sections; MSVC uses COMDAT function sections.
+        .flag_if_supported("-ffunction-sections")
+        .flag_if_supported("/Gy")
         // A estrutura Poffin do upstream usa membros anônimos nomeados
         // (extensão MSVC); habilita a mesma ABI em GCC/Clang host.
         .flag_if_supported("-fms-extensions")
