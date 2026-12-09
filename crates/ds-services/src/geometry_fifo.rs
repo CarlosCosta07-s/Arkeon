@@ -657,7 +657,8 @@ impl DsGeometryFifo {
 #[cfg(test)]
 mod tests {
     use super::{
-        DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError, gx_opcode_parameter_count,
+        DsGeometryFifo, DsGeometryFifoEntry, DsGeometryFifoError, GX_3D_CONTROL_REGISTERS_BASE,
+        GX_CLIP_MATRIX_RESULT_ADDRESS, GX_RAM_COUNT_ADDRESS, gx_opcode_parameter_count,
     };
 
     #[test]
