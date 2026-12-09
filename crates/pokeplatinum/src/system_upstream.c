@@ -55,6 +55,16 @@ uintptr_t Arkeon_Pokeplatinum_InitSystemEntryAddress(void)
     return (uintptr_t)&InitSystem;
 }
 
+uintptr_t Arkeon_Pokeplatinum_InitVramEntryAddress(void)
+{
+    return (uintptr_t)&InitVRAM;
+}
+
+uintptr_t Arkeon_Pokeplatinum_InitKeypadAndTouchpadEntryAddress(void)
+{
+    return (uintptr_t)&InitKeypadAndTouchpad;
+}
+
 uintptr_t Arkeon_Pokeplatinum_SystemAddress(void)
 {
     return (uintptr_t)&gSystem;
