@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use crate::aligned_storage::AlignedStorage;
+use crate::shared_memory::SharedMemoryBacking;
 
 /// Logical identity of one system arena used by Platinum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -183,6 +183,24 @@ pub enum OsArenaError {
     },
     /// The arena backing mutex was poisoned by a panicking memory-view callback.
     BackingStoragePoisoned,
+    /// The shared backing length does not match the registered arena capacity.
+    BackingLengthMismatch {
+        /// Arena that is being rebound.
+        arena: OsArenaId,
+        /// Required arena capacity.
+        expected: usize,
+        /// Actual supplied backing length.
+        actual: usize,
+    },
+    /// The shared backing does not satisfy the arena's required alignment.
+    BackingAlignmentTooSmall {
+        /// Arena that is being rebound.
+        arena: OsArenaId,
+        /// Required alignment.
+        requested: usize,
+        /// Alignment guaranteed by the supplied backing.
+        guaranteed: usize,
+    },
 }
 
 impl Display for OsArenaError {
@@ -245,6 +263,14 @@ impl Display for OsArenaError {
             Self::BackingStoragePoisoned => {
                 formatter.write_str("OS arena backing storage lock is poisoned")
             }
+            Self::BackingLengthMismatch { arena, expected, actual } => write!(
+                formatter,
+                "{arena:?} arena requires {expected} backing bytes, received {actual}"
+            ),
+            Self::BackingAlignmentTooSmall { arena, requested, guaranteed } => write!(
+                formatter,
+                "{arena:?} arena requires {requested}-byte alignment, backing guarantees {guaranteed}"
+            ),
         }
     }
 }
@@ -253,7 +279,7 @@ impl Error for OsArenaError {}
 
 #[derive(Debug)]
 struct OsArena {
-    storage: Arc<Mutex<AlignedStorage>>,
+    storage: SharedMemoryBacking,
     capacity: usize,
     base_alignment: usize,
     low_cursor: usize,
@@ -270,7 +296,7 @@ struct OsArena {
 /// addresses only within the scoped callback and never retains them.
 #[derive(Debug)]
 pub(crate) struct OsArenaMemory {
-    storage: Arc<Mutex<AlignedStorage>>,
+    storage: SharedMemoryBacking,
     offset: usize,
     size: usize,
     alignment: usize,
@@ -325,11 +351,9 @@ impl OsArenaMemory {
             .offset
             .checked_add(relative_end)
             .ok_or(OsArenaError::InvalidAllocationHandle)?;
-        let storage = self
-            .storage
-            .lock()
-            .map_err(|_| OsArenaError::BackingStoragePoisoned)?;
-        Ok(operation(&storage.as_slice()[start..end]))
+        self.storage
+            .with_bytes(|bytes| operation(&bytes[start..end]))
+            .map_err(|_| OsArenaError::BackingStoragePoisoned)
     }
 
     /// Runs an exclusive operation over a checked subrange of this reservation.
@@ -351,11 +375,9 @@ impl OsArenaMemory {
             .offset
             .checked_add(relative_end)
             .ok_or(OsArenaError::InvalidAllocationHandle)?;
-        let mut storage = self
-            .storage
-            .lock()
-            .map_err(|_| OsArenaError::BackingStoragePoisoned)?;
-        Ok(operation(&mut storage.as_mut_slice()[start..end]))
+        self.storage
+            .with_bytes_mut(|bytes| operation(&mut bytes[start..end]))
+            .map_err(|_| OsArenaError::BackingStoragePoisoned)
     }
 }
 
@@ -373,7 +395,7 @@ impl OsArena {
         if !base_alignment.is_power_of_two() {
             return Err(OsArenaError::InvalidAlignment(base_alignment));
         }
-        let storage = AlignedStorage::try_new(capacity, base_alignment)
+        let storage = SharedMemoryBacking::try_new(capacity, base_alignment)
             .ok_or(OsArenaError::ArenaAllocationFailed { size: capacity })?;
         Ok(Self {
             storage: Arc::new(Mutex::new(storage)),
@@ -482,6 +504,46 @@ impl OsArenaManager {
         Ok(())
     }
 
+    /// Rebinds an unused arena to a shared guest-memory allocation.
+    ///
+    /// This is intended for the loader-to-runtime handoff: the cursor model is
+    /// configured first, then its backing is replaced with the exact storage
+    /// already mapped at the guest Main RAM address. No active reservations or
+    /// memory views are allowed during the handoff.
+    pub fn replace_arena_backing(
+        &mut self,
+        arena: OsArenaId,
+        backing: SharedMemoryBacking,
+    ) -> Result<(), OsArenaError> {
+        let state = self
+            .arenas
+            .get_mut(&arena)
+            .ok_or(OsArenaError::UnknownArena(arena))?;
+        if !state.low_allocations.is_empty() || !state.high_allocations.is_empty() {
+            return Err(OsArenaError::ArenaInUse {
+                arena,
+                low_allocations: state.low_allocations.len(),
+                high_allocations: state.high_allocations.len(),
+            });
+        }
+        if backing.len() != state.capacity {
+            return Err(OsArenaError::BackingLengthMismatch {
+                arena,
+                expected: state.capacity,
+                actual: backing.len(),
+            });
+        }
+        if backing.alignment() < state.base_alignment {
+            return Err(OsArenaError::BackingAlignmentTooSmall {
+                arena,
+                requested: state.base_alignment,
+                guaranteed: backing.alignment(),
+            });
+        }
+        state.storage = backing;
+        Ok(())
+    }
+
     /// Removes an arena after every low/high reservation has been released.
     pub fn remove_arena(&mut self, arena: OsArenaId) -> Result<(), OsArenaError> {
         let state = self
@@ -573,11 +635,11 @@ impl OsArenaManager {
             .arenas
             .get(&arena)
             .ok_or(OsArenaError::UnknownArena(arena))?;
-        let mut storage = arena
+        arena
             .storage
-            .lock()
-            .map_err(|_| OsArenaError::BackingStoragePoisoned)?;
-        Ok(storage.as_mut_slice().as_mut_ptr())
+            .base_pointer()
+            .map(NonNull::as_ptr)
+            .map_err(|_| OsArenaError::BackingStoragePoisoned)
     }
 
     /// Returns whether the selected arena is registered.
@@ -617,7 +679,7 @@ impl OsArenaManager {
             1_usize << allocation.offset.trailing_zeros()
         };
         Ok(OsArenaMemory {
-            storage: Arc::clone(&arena.storage),
+            storage: arena.storage.clone(),
             offset: allocation.offset,
             size: allocation.size,
             alignment: arena.base_alignment.min(offset_alignment),
