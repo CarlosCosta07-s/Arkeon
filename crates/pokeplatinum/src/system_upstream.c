@@ -57,3 +57,11 @@ void Arkeon_Pokeplatinum_SystemPrefixLayout(size_t *values)
     values[10] = offsetof(System, postVBlankTaskMgr);
     values[11] = offsetof(System, printTaskMgr);
 }
+
+void Arkeon_Pokeplatinum_SystemTaskManagerAddresses(uintptr_t *values)
+{
+    values[0] = (uintptr_t)gSystem.mainTaskMgr;
+    values[1] = (uintptr_t)gSystem.vBlankTaskMgr;
+    values[2] = (uintptr_t)gSystem.postVBlankTaskMgr;
+    values[3] = (uintptr_t)gSystem.printTaskMgr;
+}
