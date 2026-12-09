@@ -43,6 +43,7 @@ pub mod nitro_fs_guest_context;
 pub mod nitro_fs_runtime;
 pub mod nitro_fs_tables;
 pub mod os_irq_ffi;
+pub mod os_alarm_ffi;
 #[allow(unsafe_code)]
 pub mod os_thread_ffi;
 pub mod os_tick;
