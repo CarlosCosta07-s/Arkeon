@@ -64,9 +64,7 @@ impl GuestMemoryStorage {
 
     #[cfg(test)]
     pub(crate) fn address(&self) -> usize {
-        self.as_mut_ptr()
-            .expect("shared guest memory backing lock")
-            as usize
+        self.as_mut_ptr().expect("shared guest memory backing lock") as usize
     }
 
     #[cfg(test)]
