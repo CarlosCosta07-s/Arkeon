@@ -117,6 +117,7 @@ use crate::frame_clock::FrameClock;
 use crate::guest_memory::{DsInputService, GuestMemoryDomain, PxiReceiveService};
 use crate::input_router::{InputRouterError, InputRouterHandle};
 use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
+use crate::platinum_bootstrap::PlatinumArm9GuestSession;
 use crate::timer3::{Timer3Clock, Timer3ClockError};
 
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
@@ -263,6 +264,7 @@ impl PlayerEconomy {
 #[derive(Debug)]
 pub struct GameRuntime {
     lifecycle: EngineLifecycle,
+    platinum_guest_session: Option<PlatinumArm9GuestSession>,
     player_economy: Option<PlayerEconomy>,
     os_tick_clock: OsTickClock,
     timer3_clock: Timer3Clock,
@@ -294,6 +296,7 @@ impl GameRuntime {
     pub fn new() -> Self {
         Self {
             lifecycle: EngineLifecycle::new(),
+            platinum_guest_session: None,
             player_economy: None,
             os_tick_clock: OsTickClock::new(),
             timer3_clock: Timer3Clock::new(),
@@ -386,6 +389,54 @@ impl GameRuntime {
     #[must_use]
     pub const fn phase(&self) -> EnginePhase {
         self.lifecycle.phase()
+    }
+
+    /// Transfere a sessão ARM9 materializada para o proprietário do runtime.
+    ///
+    /// A instalação só ocorre durante LoadingGameData, depois da validação do
+    /// cartucho e antes de Ready/Running. O runtime passa a manter o mesmo mapa
+    /// guest que contém Main RAM e DTCM durante a vida da sessão.
+    pub fn attach_platinum_guest_session(
+        &mut self,
+        session: PlatinumArm9GuestSession,
+    ) -> Result<(), GameRuntimeError> {
+        let actual = self.phase();
+        if actual != EnginePhase::LoadingGameData {
+            return Err(GameRuntimeError::PlatinumGuestSessionAttachOutsideLoadingPhase {
+                actual,
+            });
+        }
+        if self.platinum_guest_session.is_some() {
+            return Err(GameRuntimeError::PlatinumGuestSessionAlreadyAttached);
+        }
+        self.platinum_guest_session = Some(session);
+        Ok(())
+    }
+
+    /// Acessa a sessão ARM9 retida pelo runtime.
+    #[must_use]
+    pub const fn platinum_guest_session(&self) -> Option<&PlatinumArm9GuestSession> {
+        self.platinum_guest_session.as_ref()
+    }
+
+    /// Acessa mutavelmente a mesma sessão ARM9 durante bootstrap e execução.
+    pub fn platinum_guest_session_mut(&mut self) -> Option<&mut PlatinumArm9GuestSession> {
+        self.platinum_guest_session.as_mut()
+    }
+
+    /// Retira a sessão ARM9 somente depois que o runtime alcança Stopped.
+    ///
+    /// A chamada transfere a propriedade para o responsável pelo teardown;
+    /// executar este método antes de parar o jogo deixaria endereços guest e
+    /// ponteiros C sem backing válido.
+    pub fn take_platinum_guest_session(
+        &mut self,
+    ) -> Result<Option<PlatinumArm9GuestSession>, GameRuntimeError> {
+        let actual = self.phase();
+        if actual != EnginePhase::Stopped {
+            return Err(GameRuntimeError::PlatinumGuestSessionDetachBeforeStop { actual });
+        }
+        Ok(self.platinum_guest_session.take())
     }
 
     /// Configura ou atualiza o RTC civil a partir do offset UTC local da plataforma.
@@ -1138,6 +1189,18 @@ impl GameRuntime {
 pub enum GameRuntimeError {
     /// A máquina de estados recusou a transição solicitada.
     InvalidTransition(InvalidTransition),
+    /// A sessão guest só pode ser anexada durante LoadingGameData.
+    PlatinumGuestSessionAttachOutsideLoadingPhase {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
+    /// O runtime já possui uma sessão guest ARM9.
+    PlatinumGuestSessionAlreadyAttached,
+    /// A sessão guest só pode ser retirada depois que o runtime chega a Stopped.
+    PlatinumGuestSessionDetachBeforeStop {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
     /// A sessão não pode ficar pronta sem o estado econômico mínimo.
     PlayerEconomyMissing,
     /// Um alarme foi agendado antes da inicialização do relógio DS.
@@ -1172,6 +1235,17 @@ impl Display for GameRuntimeError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidTransition(error) => Display::fmt(error, formatter),
+            Self::PlatinumGuestSessionAttachOutsideLoadingPhase { actual } => write!(
+                formatter,
+                "a sessão ARM9 só pode ser anexada em LoadingGameData (fase atual: {actual:?})"
+            ),
+            Self::PlatinumGuestSessionAlreadyAttached => {
+                formatter.write_str("o runtime já possui uma sessão ARM9")
+            }
+            Self::PlatinumGuestSessionDetachBeforeStop { actual } => write!(
+                formatter,
+                "a sessão ARM9 só pode ser retirada depois de Stopped (fase atual: {actual:?})"
+            ),
             Self::PlayerEconomyMissing => {
                 formatter.write_str("estado econômico do jogador não foi carregado")
             }
