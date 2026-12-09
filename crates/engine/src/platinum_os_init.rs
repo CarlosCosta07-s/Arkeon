@@ -1127,5 +1127,4 @@ mod tests {
             report.host_exception_handler_token
         );
     }
-
 }
