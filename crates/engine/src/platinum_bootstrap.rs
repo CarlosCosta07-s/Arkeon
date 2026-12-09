@@ -523,7 +523,136 @@ mod tests {
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
     };
-    use arkeon_cartridge::{PLATINUM_SDK_TS_DTCM_BASE, PLATINUM_SDK_TS_DTCM_SIZE};
+    use arkeon_cartridge::{
+        NdsArm9ModuleParams, NdsOverlayTable, OverlayProcessor, PLATINUM_SDK_TS_DTCM_BASE,
+        PLATINUM_SDK_TS_DTCM_SIZE, PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsMainArenaLayout,
+    };
+    use crate::{EnginePhase, GameRuntime, GameRuntimeError};
+
+    fn synthetic_arm9_guest_session() -> super::PlatinumArm9GuestSession {
+        let load_address = arkeon_cartridge::PLATINUM_SDK_TS_MAIN_RAM_START;
+        let mut expanded_arm9 = vec![0_u8; 0x100];
+        expanded_arm9[0] = 0x47;
+        expanded_arm9[1] = 0xA9;
+        let module_words = [
+            0,
+            0,
+            load_address + expanded_arm9.len() as u32,
+            0,
+            0,
+            0,
+            0,
+            0xDEC0_0621,
+            0x2106_C0DE,
+        ];
+        for (index, word) in module_words.into_iter().enumerate() {
+            let start = index * 4;
+            expanded_arm9[start..start + 4].copy_from_slice(&word.to_le_bytes());
+        }
+
+        let params =
+            NdsArm9ModuleParams::parse(&expanded_arm9, load_address, 0).expect("module params sintéticos");
+        let overlays = NdsOverlayTable::empty(OverlayProcessor::Arm9);
+        let layout =
+            PlatinumSdkTsMainArenaLayout::measure(&params, &overlays).expect("layout Main sintético");
+        let dtcm_layout =
+            PlatinumSdkTsDtcMemoryLayout::measure(&params, &overlays).expect("layout DTCM sintético");
+        let main_ram_backing = layout
+            .materialize_backing(&params, &expanded_arm9)
+            .expect("materializar Main RAM sintética");
+        let dtcm_backing = dtcm_layout
+            .materialize_backing(&params, &expanded_arm9)
+            .expect("materializar DTCM sintético");
+        let mut guest_memory = new_platinum_arm9_guest_memory_session();
+        let backings = install_arm9_memory_backings(
+            &mut guest_memory,
+            &main_ram_backing,
+            &dtcm_backing,
+        )
+        .expect("instalar backings ARM9 sintéticos");
+
+        super::PlatinumArm9GuestSession {
+            guest_memory,
+            backings,
+            layout,
+            dtcm_layout,
+            minimum_known_boot_bytes: 0,
+            host_base_alignment: 32,
+            main_ram_backing_size: main_ram_backing.len(),
+            dtcm_backing_size: dtcm_backing.len(),
+        }
+    }
+
+    #[test]
+    fn game_runtime_owns_the_arm9_session_until_stopped() {
+        let mut runtime = GameRuntime::new();
+        let premature_session = synthetic_arm9_guest_session();
+        assert_eq!(
+            runtime.attach_platinum_guest_session(premature_session),
+            Err(GameRuntimeError::PlatinumGuestSessionAttachOutsideLoadingPhase {
+                actual: EnginePhase::AwaitingCartridge,
+            })
+        );
+        assert!(runtime.platinum_guest_session().is_none());
+
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("validar cartucho");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("preparar dados");
+
+        let session = synthetic_arm9_guest_session();
+        runtime
+            .attach_platinum_guest_session(session)
+            .expect("anexar sessão ARM9 ao runtime");
+        let retained = runtime
+            .platinum_guest_session()
+            .expect("runtime retém a sessão ARM9");
+        let mut main_probe = [0_u8; 2];
+        retained
+            .memory()
+            .read(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(arkeon_cartridge::PLATINUM_SDK_TS_MAIN_RAM_START),
+                &mut main_probe,
+            )
+            .expect("ler a Main RAM pelo runtime");
+        assert_eq!(main_probe, [0x47, 0xA9]);
+
+        assert_eq!(
+            runtime.attach_platinum_guest_session(synthetic_arm9_guest_session()),
+            Err(GameRuntimeError::PlatinumGuestSessionAlreadyAttached)
+        );
+        assert!(matches!(
+            runtime.take_platinum_guest_session(),
+            Err(GameRuntimeError::PlatinumGuestSessionDetachBeforeStop {
+                actual: EnginePhase::LoadingGameData,
+            })
+        ));
+
+        runtime
+            .load_player_economy(0)
+            .expect("preparar estado mínimo antes de Ready");
+        runtime
+            .transition_to(EnginePhase::Ready)
+            .expect("runtime pronto");
+        runtime
+            .transition_to(EnginePhase::Running)
+            .expect("iniciar sessão");
+        runtime
+            .transition_to(EnginePhase::Stopped)
+            .expect("encerrar sessão");
+
+        let retired = runtime
+            .take_platinum_guest_session()
+            .expect("sessão encerrada")
+            .expect("devolver propriedade ARM9 no teardown");
+        assert_eq!(
+            retired.main_ram_backing_size(),
+            arkeon_cartridge::PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize
+        );
+    }
 
     #[test]
     fn installs_main_ram_and_dtcm_as_separate_guest_backings() {
