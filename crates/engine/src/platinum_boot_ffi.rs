@@ -566,9 +566,9 @@ pub fn reset_platinum_boot_api_state_for_session() {
 #[cfg(test)]
 mod tests {
     use super::{
-        bind_platinum_boot_api, ctrdg_init, ctrdg_is_existed_at_init, md5_digest,
-        mix_entropy_word, os_get_low_entropy_data, pm_init, pm_is_initialized,
-        platinum_boot_api_failure_count, with_active_session_mut,
+        bind_platinum_boot_api, ctrdg_init, ctrdg_is_existed_at_init, md5_digest, mix_entropy_word,
+        os_get_low_entropy_data, platinum_boot_api_failure_count, pm_init, pm_is_initialized,
+        with_active_session_mut,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
@@ -604,10 +604,7 @@ mod tests {
         assert_eq!(
             with_active_session_mut(|active| {
                 active
-                    .read_u16_le(
-                        GuestMemoryDomain::Arm9,
-                        GuestAddress::new(0x027F_FC30),
-                    )
+                    .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(0x027F_FC30))
                     .expect("module info no shared work")
             }),
             Some(0xFFFF)
