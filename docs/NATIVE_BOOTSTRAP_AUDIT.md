@@ -1354,7 +1354,7 @@ Os quatro `SysTaskManager` e `Heap_InitSystem` agora podem reservar memória na 
 - `Arkeon_ResetHostArenas` faz unbind dos wrappers globais, invalida as tabelas Platinum/NNS e só depois descarta o estado host da arena. O objeto `System` fornecido deve continuar vivo até o unbind.
 - `PlatinumSystemTaskManagerPrefixWire` expõe um construtor vazio e os ponteiros dos quatro managers. Ele representa o prefixo necessário para os campos de task manager, não substitui a estrutura `System` completa do jogo.
 - `initialize_platinum_os_init_heap_and_task_managers` compõe a fundação host de OS_Init, os heaps raiz e os quatro managers numa única operação ordenada.
-- O diagnóstico CLI `--prepare-os-init` usa essa composição com um prefixo `System` local e um guard de teardown. O guard não inicia tarefas nem callbacks; ele só limpa bindings antes de destruir o prefixo.
+- O diagnóstico CLI `--prepare-os-init` usa essa composição com o prefixo `System` boxed e persistente dentro de `PlatinumArm9GuestSession`; o guard limpa os bindings antes que o proprietário/runtime e a Main RAM sejam liberados. O diagnóstico ainda não inicia tarefas, IRQs ou callbacks.
 
 ### Testes
 
