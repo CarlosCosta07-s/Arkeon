@@ -864,8 +864,14 @@ mod tests {
 
         let upstream = arkeon_pokeplatinum::system_abi::system_prefix_layout();
         let rust = PlatinumSystemTaskManagerPrefixWire::abi_layout();
-        assert!(upstream[0] >= rust[0], "System must contain the task-manager prefix");
-        assert_eq!(upstream[1], rust[1], "System and prefix alignment must match");
+        assert!(
+            upstream[0] >= rust[0],
+            "System must contain the task-manager prefix"
+        );
+        assert_eq!(
+            upstream[1], rust[1],
+            "System and prefix alignment must match"
+        );
         assert_eq!(
             &upstream[2..],
             &rust[2..],
