@@ -180,6 +180,8 @@ pub enum OsThreadSchedulerError {
     HostThreadSpawn,
     /// Um peer ARM7 já foi instalado no runtime.
     Arm7PeerAlreadyInstalled,
+    /// O prazo monotônico da operação de sleep excede o intervalo representável.
+    SleepDeadlineOverflow,
 }
 
 impl Display for OsThreadSchedulerError {
@@ -227,6 +229,9 @@ impl Display for OsThreadSchedulerError {
             }
             Self::Arm7PeerAlreadyInstalled => {
                 formatter.write_str("um peer ARM7 já está instalado no runtime")
+            }
+            Self::SleepDeadlineOverflow => {
+                formatter.write_str("o prazo de sleep excede o intervalo monotônico representável")
             }
             Self::HostThreadSpawn => {
                 formatter.write_str("não foi possível criar a thread host do ciclo idle")
@@ -1231,6 +1236,24 @@ impl OsThreadHostRuntime {
         Ok(Some(slept))
     }
 
+    /// Suspende a thread Nitro vinculada pelo tempo solicitado.
+    ///
+    /// Retorna None fora de uma thread host vinculada. Um wakeup externo antes
+    /// do prazo é tratado como espúrio: a thread volta a dormir até o deadline,
+    /// como o laço de OS_Sleep que aguarda o callback do alarme.
+    pub fn sleep_bound_current_thread_for(
+        duration: std::time::Duration,
+    ) -> Result<Option<OsThreadId>, OsThreadSchedulerError> {
+        let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
+        let Some(binding) = binding else {
+            return Ok(None);
+        };
+        binding
+            .runtime
+            .sleep_current_for(binding.thread_id, duration)
+            .map(Some)
+    }
+
     /// Acorda a fila associada à thread host atual, se ela estiver vinculada e possuir o token.
     pub fn wake_bound_current_wait_queue() -> Result<Option<usize>, OsThreadSchedulerError> {
         let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
@@ -1448,6 +1471,69 @@ impl OsThreadHostRuntime {
         self.shared.changed.notify_all();
         drop(self.wait_until_current(scheduler, caller)?);
         Ok(true)
+    }
+
+    /// Suspende a thread corrente até o prazo monotônico e devolve seu run-token.
+    ///
+    /// Enquanto aguarda, o scheduler pode executar threads de prioridade menor
+    /// e a thread idle. Se um wakeup externo ocorrer antes do prazo, o chamador
+    /// volta a dormir; somente o vencimento do deadline conclui OS_Sleep.
+    pub fn sleep_current_for(
+        &self,
+        caller: OsThreadId,
+        duration: std::time::Duration,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+        let deadline = std::time::Instant::now()
+            .checked_add(duration)
+            .ok_or(OsThreadSchedulerError::SleepDeadlineOverflow)?;
+        let mut scheduler = self.lock_scheduler();
+
+        loop {
+            Self::require_current(&scheduler, caller)?;
+            if std::time::Instant::now() >= deadline {
+                return Ok(caller);
+            }
+
+            scheduler.sleep_current()?;
+            self.shared.changed.notify_all();
+
+            loop {
+                let snapshot = scheduler
+                    .thread(caller)
+                    .ok_or(OsThreadSchedulerError::UnknownThread(caller))?;
+                if snapshot.state == OsThreadState::Terminated {
+                    return Err(OsThreadSchedulerError::ThreadTerminated(caller));
+                }
+
+                let now = std::time::Instant::now();
+                if now >= deadline {
+                    if snapshot.state == OsThreadState::Sleeping {
+                        scheduler.wake_thread(caller)?;
+                        self.shared.changed.notify_all();
+                    }
+
+                    if scheduler.current_thread() == Some(caller) {
+                        return Ok(caller);
+                    }
+
+                    drop(self.wait_until_current(scheduler, caller)?);
+                    return Ok(caller);
+                }
+
+                // Um wakeup que não veio do alarme não encerra OS_Sleep.
+                if scheduler.current_thread() == Some(caller) {
+                    break;
+                }
+
+                let remaining = deadline.saturating_duration_since(now);
+                let (next_scheduler, _) = self
+                    .shared
+                    .changed
+                    .wait_timeout(scheduler, remaining)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                scheduler = next_scheduler;
+            }
+        }
     }
 
     /// Coloca a thread corrente em sleep direto e aguarda seu próximo wakeup.
@@ -1786,6 +1872,60 @@ mod tests {
         drop(task);
         assert_eq!(runtime.thread(id), None);
         assert_eq!(runtime.thread_count(), 2);
+        assert_eq!(runtime.current_thread(), Some(launcher));
+    }
+
+    #[test]
+    fn timed_sleep_releases_run_token_and_wakes_at_deadline() {
+        use super::{OsThreadHostRuntime, OsThreadState};
+        use std::time::{Duration, Instant};
+
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, idle) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let _binding = runtime.bind_current_thread(launcher, queue).unwrap();
+        let delay = Duration::from_millis(8);
+        let started = Instant::now();
+
+        assert_eq!(runtime.sleep_current_for(launcher, delay), Ok(launcher));
+        assert!(started.elapsed() >= delay);
+        assert_eq!(runtime.current_thread(), Some(launcher));
+        assert_eq!(runtime.thread(launcher).unwrap().state, OsThreadState::Running);
+        assert_eq!(runtime.thread(idle).unwrap().state, OsThreadState::Ready);
+    }
+
+    #[test]
+    fn timed_sleep_ignores_an_early_wakeup_until_its_deadline() {
+        use super::{OsThreadHostRuntime, OsThreadPriority};
+        use std::thread;
+        use std::time::{Duration, Instant};
+
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let worker = runtime
+            .create_thread(launcher, OsThreadPriority::new(20).unwrap())
+            .unwrap();
+        let worker_runtime = runtime.clone();
+        let worker_host = thread::spawn(move || {
+            worker_runtime.wait_for_turn(worker).unwrap();
+            let _binding = worker_runtime.bind_current_thread(worker, queue).unwrap();
+            // Desperta a launcher antes do prazo. O OS_Sleep deve voltar a
+            // suspender a launcher em vez de retornar antecipadamente.
+            worker_runtime.wake_thread(worker, launcher).unwrap();
+            worker_runtime.terminate_current(worker).unwrap();
+        });
+
+        let _launcher_binding = runtime.bind_current_thread(launcher, queue).unwrap();
+        assert_eq!(runtime.wake_thread(launcher, worker), Ok(false));
+        // A primeira solicitação deixa o worker pronto, mas a prioridade 16
+        // da launcher mantém o token até ela iniciar o sleep.
+        let delay = Duration::from_millis(20);
+        let started = Instant::now();
+        runtime.sleep_current_for(launcher, delay).unwrap();
+
+        worker_host.join().unwrap();
+        assert!(started.elapsed() >= delay);
         assert_eq!(runtime.current_thread(), Some(launcher));
     }
 
