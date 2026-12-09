@@ -189,7 +189,7 @@ pub extern "C" fn fs_get_table_size() -> u32 {
 /// NitroSDK FS_LoadTable: copia FAT/FNT reais para a memória fornecida pelo jogo.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "FS_LoadTable")]
-pub extern "C" fn fs_load_table(destination: *mut u8, size: u32) -> i32 {
+pub unsafe extern "C" fn fs_load_table(destination: *mut u8, size: u32) -> i32 {
     let Some(binding) = active_binding() else {
         record_failure();
         return 0;
@@ -257,14 +257,16 @@ mod tests {
             let required = fs_get_table_size();
             assert!(required >= 21);
             let mut table_memory = vec![0_u8; required as usize];
-            assert_eq!(fs_load_table(table_memory.as_mut_ptr(), required), 1);
+            // SAFETY: table_memory is writable for exactly required bytes.
+            assert_eq!(unsafe { fs_load_table(table_memory.as_mut_ptr(), required) }, 1);
             assert!(table_memory.contains(&b'a'));
             assert!(
                 table_memory
                     .windows(4)
                     .any(|bytes| bytes == 0x200_u32.to_le_bytes())
             );
-            assert_eq!(fs_load_table(table_memory.as_mut_ptr(), required - 1), 0);
+            // SAFETY: the buffer remains writable; the undersized request is rejected before writing.
+            assert_eq!(unsafe { fs_load_table(table_memory.as_mut_ptr(), required - 1) }, 0);
         }
         assert!(nitro_fs_api_failure_count() >= failures_before + 3);
     }
