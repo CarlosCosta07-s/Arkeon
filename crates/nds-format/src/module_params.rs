@@ -24,6 +24,11 @@ pub const PLATINUM_SDK_TS_MAIN_RAM_SIZE: u32 = 0x003E_0000;
 /// Exclusive end of the SDK_4M/SDK_TS Platinum ARM9 Main RAM window.
 pub const PLATINUM_SDK_TS_MAIN_RAM_END: u32 =
     PLATINUM_SDK_TS_MAIN_RAM_START + PLATINUM_SDK_TS_MAIN_RAM_SIZE;
+/// Physical ARM9 Main RAM window size from the Nintendo DS memory map.
+pub const PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE: u32 = 0x0040_0000;
+/// Exclusive physical end of the 4 MiB ARM9 Main RAM window.
+pub const PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END: u32 =
+    PLATINUM_SDK_TS_MAIN_RAM_START + PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE;
 /// Alignment applied by the NitroSDK linker to the Main Arena start.
 pub const PLATINUM_MAIN_ARENA_ALIGNMENT: u32 = 32;
 
@@ -653,6 +658,90 @@ impl Display for NdsArm9MemoryFootprintError {
 
 impl Error for NdsArm9MemoryFootprintError {}
 
+/// Errors while materializing the Platinum ARM9 static Main RAM image and copy table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlatinumSdkTsMainMemoryBackingError {
+    /// The zeroed physical Main RAM backing could not reserve its fixed storage.
+    AllocationFailed { size: usize },
+    /// The initial static image does not fit inside the SDK-owned Main RAM arena.
+    InitialImageOutsideArena { start: u32, end: u32 },
+    /// The implicit initial ARM9 payload exceeds the expanded image bytes.
+    InitialImagePayloadOutOfBounds { required: usize, image_length: usize },
+    /// Static BSS intersects Main RAM but crosses the SDK-owned Main RAM arena.
+    StaticBssOutsideArena { start: u32, end: u32 },
+    /// Static BSS overlaps the initial initialized ARM9 image.
+    StaticBssOverlapsInitialImage,
+    /// Static BSS overlaps an initialized copy/autoload section.
+    StaticBssOverlapsSection { section_index: usize },
+    /// A copy/autoload section intersects Main RAM but touches memory outside the arena.
+    SectionOutsideArena { section_index: usize, start: u32, end: u32 },
+    /// Two copy/autoload sections overlap in Main RAM.
+    OverlappingSections { first_section: usize, second_section: usize },
+    /// A copy/autoload section overlaps the initial static image.
+    SectionOverlapsInitialImage { section_index: usize },
+    /// A copy/autoload source range exceeds the expanded ARM9 image.
+    SectionPayloadOutOfBounds {
+        section_index: usize,
+        offset: usize,
+        size: usize,
+        image_length: usize,
+    },
+    /// A copy/autoload destination range overflows the guest address space.
+    SectionAddressOverflow { section_index: usize },
+}
+
+impl Display for PlatinumSdkTsMainMemoryBackingError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AllocationFailed { size } => write!(
+                formatter,
+                "não foi possível reservar o backing Main RAM ARM9 de {size} bytes"
+            ),
+            Self::InitialImageOutsideArena { start, end } => write!(
+                formatter,
+                "imagem ARM9 inicial {start:#010X}..{end:#010X} excede a arena Main do SDK"
+            ),
+            Self::InitialImagePayloadOutOfBounds { required, image_length } => write!(
+                formatter,
+                "imagem ARM9 inicial requer {required:#X} bytes, mas a imagem expandida tem {image_length:#X}"
+            ),
+            Self::StaticBssOutsideArena { start, end } => write!(
+                formatter,
+                "BSS estático ARM9 {start:#010X}..{end:#010X} excede a arena Main do SDK"
+            ),
+            Self::StaticBssOverlapsInitialImage => {
+                formatter.write_str("BSS estático ARM9 se sobrepõe à imagem inicializada")
+            }
+            Self::StaticBssOverlapsSection { section_index } => write!(
+                formatter,
+                "BSS estático ARM9 se sobrepõe à seção autoload {section_index}"
+            ),
+            Self::SectionOutsideArena { section_index, start, end } => write!(
+                formatter,
+                "seção autoload ARM9 {section_index} ({start:#010X}..{end:#010X}) toca memória fora da arena Main do SDK"
+            ),
+            Self::OverlappingSections { first_section, second_section } => write!(
+                formatter,
+                "seções autoload ARM9 {first_section} e {second_section} se sobrepõem na Main RAM"
+            ),
+            Self::SectionOverlapsInitialImage { section_index } => write!(
+                formatter,
+                "seção autoload ARM9 {section_index} se sobrepõe à imagem estática inicial"
+            ),
+            Self::SectionPayloadOutOfBounds { section_index, offset, size, image_length } => write!(
+                formatter,
+                "payload da seção autoload ARM9 {section_index} ({offset:#X}+{size:#X}) excede a imagem de {image_length:#X} bytes"
+            ),
+            Self::SectionAddressOverflow { section_index } => write!(
+                formatter,
+                "intervalo da seção autoload ARM9 {section_index} excede 32 bits"
+            ),
+        }
+    }
+}
+
+impl Error for PlatinumSdkTsMainMemoryBackingError {}
+
 /// Exact Main Arena bounds reconstructed from a supported SDK_4M/SDK_TS Platinum image.
 ///
 /// NitroSDK's ARM9 linker template defines `SDK_MAIN_ARENA_LO` as
@@ -748,6 +837,169 @@ impl PlatinumSdkTsMainArenaLayout {
     pub const fn footprint(&self) -> &NdsArm9MemoryFootprint {
         &self.footprint
     }
+
+    /// Materializes the initial ARM9 static image and its copy/autoload sections.
+    ///
+    /// The backing covers the full 4 MiB physical Main RAM window, but initialized
+    /// program bytes and BSS are accepted only below the SDK-owned Main Arena end
+    /// (0x023E0000). The reserved 128 KiB at the top of physical Main RAM remains
+    /// zero. ARM9 overlays are deliberately not copied here; they are loaded on
+    /// demand by the overlay manager.
+    ///
+    /// Pass the same parsed module parameters and expanded ARM9 bytes used to
+    /// measure this layout.
+    pub fn materialize_backing(
+        &self,
+        params: &NdsArm9ModuleParams,
+        expanded_arm9: &[u8],
+    ) -> Result<Vec<u8>, PlatinumSdkTsMainMemoryBackingError> {
+        let backing_size = PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize;
+        let mut backing = Vec::new();
+        backing
+            .try_reserve_exact(backing_size)
+            .map_err(|_| PlatinumSdkTsMainMemoryBackingError::AllocationFailed {
+                size: backing_size,
+            })?;
+        backing.resize(backing_size, 0);
+
+        let main_start = PLATINUM_SDK_TS_MAIN_RAM_START;
+        let arena_end = PLATINUM_SDK_TS_MAIN_RAM_END;
+        let physical_end = PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END;
+        let initial_range = params.initial_static_image_range();
+
+        if let Some(initial_range) = initial_range.as_ref() {
+            if initial_range.start < main_start || initial_range.end > arena_end {
+                return Err(PlatinumSdkTsMainMemoryBackingError::InitialImageOutsideArena {
+                    start: initial_range.start,
+                    end: initial_range.end,
+                });
+            }
+            let source_length = usize::try_from(initial_range.end - initial_range.start)
+                .expect("intervalo u32 cabe em usize");
+            if source_length > expanded_arm9.len() {
+                return Err(
+                    PlatinumSdkTsMainMemoryBackingError::InitialImagePayloadOutOfBounds {
+                        required: source_length,
+                        image_length: expanded_arm9.len(),
+                    },
+                );
+            }
+            let destination_offset =
+                usize::try_from(initial_range.start - main_start).expect("offset cabe em usize");
+            let destination_end = destination_offset + source_length;
+            backing[destination_offset..destination_end]
+                .copy_from_slice(&expanded_arm9[..source_length]);
+        }
+
+        let static_bss = params.static_bss_range();
+        if let Some(range) = static_bss.as_ref()
+            && range.start < physical_end
+            && main_start < range.end
+        {
+            if range.start < main_start || range.end > arena_end {
+                return Err(PlatinumSdkTsMainMemoryBackingError::StaticBssOutsideArena {
+                    start: range.start,
+                    end: range.end,
+                });
+            }
+            if initial_range
+                .as_ref()
+                .is_some_and(|initial| range.start < initial.end && initial.start < range.end)
+            {
+                return Err(PlatinumSdkTsMainMemoryBackingError::StaticBssOverlapsInitialImage);
+            }
+        }
+
+        let mut resident_sections = Vec::new();
+        resident_sections
+            .try_reserve_exact(params.sections.len())
+            .map_err(|_| PlatinumSdkTsMainMemoryBackingError::AllocationFailed {
+                size: params.sections.len()
+                    .saturating_mul(std::mem::size_of::<(u32, u32, usize, NdsArm9CopySection)>()),
+            })?;
+
+        for (section_index, section) in params.sections.iter().copied().enumerate() {
+            let section_end = section.ram_end().ok_or(
+                PlatinumSdkTsMainMemoryBackingError::SectionAddressOverflow { section_index },
+            )?;
+            if section.ram_end().is_some_and(|end| end <= main_start)
+                || section.ram_address >= physical_end
+            {
+                continue;
+            }
+            if section.ram_address < main_start || section_end > arena_end {
+                return Err(PlatinumSdkTsMainMemoryBackingError::SectionOutsideArena {
+                    section_index,
+                    start: section.ram_address,
+                    end: section_end,
+                });
+            }
+            if static_bss
+                .as_ref()
+                .is_some_and(|range| section.ram_address < range.end && range.start < section_end)
+            {
+                return Err(PlatinumSdkTsMainMemoryBackingError::StaticBssOverlapsSection {
+                    section_index,
+                });
+            }
+            if initial_range
+                .as_ref()
+                .is_some_and(|range| section.ram_address < range.end && range.start < section_end)
+            {
+                return Err(
+                    PlatinumSdkTsMainMemoryBackingError::SectionOverlapsInitialImage {
+                        section_index,
+                    },
+                );
+            }
+            resident_sections.push((
+                section.ram_address,
+                section_end,
+                section_index,
+                section,
+            ));
+        }
+
+        resident_sections.sort_unstable_by_key(|entry| (entry.0, entry.1));
+        for pair in resident_sections.windows(2) {
+            if pair[1].0 < pair[0].1 {
+                return Err(PlatinumSdkTsMainMemoryBackingError::OverlappingSections {
+                    first_section: pair[0].2,
+                    second_section: pair[1].2,
+                });
+            }
+        }
+
+        for (section_start, _section_end, section_index, section) in resident_sections {
+            let source_end = section
+                .payload_offset
+                .checked_add(section.initialized_size as usize)
+                .ok_or(
+                    PlatinumSdkTsMainMemoryBackingError::SectionPayloadOutOfBounds {
+                        section_index,
+                        offset: section.payload_offset,
+                        size: section.initialized_size as usize,
+                        image_length: expanded_arm9.len(),
+                    },
+                )?;
+            let source = expanded_arm9.get(section.payload_offset..source_end).ok_or(
+                PlatinumSdkTsMainMemoryBackingError::SectionPayloadOutOfBounds {
+                    section_index,
+                    offset: section.payload_offset,
+                    size: section.initialized_size as usize,
+                    image_length: expanded_arm9.len(),
+                },
+            )?;
+            let destination_offset =
+                usize::try_from(section_start - main_start).expect("offset cabe em usize");
+            let destination_end = destination_offset + source.len();
+            backing[destination_offset..destination_end].copy_from_slice(source);
+            // The entire backing starts zeroed, so the section BSS remains clear.
+        }
+
+        Ok(backing)
+    }
+
 }
 
 /// Errors while reconstructing Platinum's ARM9 DTCM and reserved stack layout.
