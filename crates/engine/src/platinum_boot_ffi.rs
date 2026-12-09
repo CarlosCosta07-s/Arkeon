@@ -757,6 +757,12 @@ pub extern "C" fn pad_read() -> u32 {
     HOST_INPUT_STATE.load(Ordering::Acquire) & HOST_INPUT_BUTTON_MASK
 }
 
+/// Informa se TP_Init original já inicializou o adaptador host.
+#[must_use]
+pub fn touch_adapter_is_initialized() -> bool {
+    TOUCH_INITIALIZED.load(Ordering::Acquire)
+}
+
 /// NitroSDK TP_Init: inicializa o adaptador de touchscreen host.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "TP_Init")]
