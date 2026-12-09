@@ -62,6 +62,8 @@ pub mod platinum_audio_scene;
 pub mod platinum_bootstrap;
 #[allow(unsafe_code)]
 pub mod platinum_boot_ffi;
+#[allow(unsafe_code)]
+pub mod platinum_gx_ffi;
 pub mod platinum_irq_stack;
 pub mod platinum_irq_stack_ffi;
 pub mod platinum_os_init;
