@@ -291,6 +291,58 @@ pub unsafe extern "C" fn Heap_InitSystem(
     }
 }
 
+/// Initializes the exact four root heaps declared by Platinum's startup profile.
+///
+/// This uses the same Main-arena backing already configured by the cartridge
+/// loader. `pre_size` is the aligned value derived from Platinum's MD5
+/// low-entropy digest rule and must be in the upstream 0..=256 range.
+///
+/// Returns 1 on success and 0 if the heap tables are already initialized or
+/// any reservation/root-heap creation fails.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "C" fn Arkeon_InitializePlatinumHeapSystem(pre_size: u32) -> i32 {
+    if pre_size > 256 {
+        record_heap_error();
+        return 0;
+    }
+
+    let templates = [
+        PlatinumHeapParamWire {
+            size: 0xD200,
+            arena: OS_ARENA_MAIN,
+        },
+        PlatinumHeapParamWire {
+            size: 0x20E00,
+            arena: OS_ARENA_MAIN,
+        },
+        PlatinumHeapParamWire {
+            size: 0x10,
+            arena: OS_ARENA_MAIN,
+        },
+        PlatinumHeapParamWire {
+            size: 0x10D800,
+            arena: OS_ARENA_MAIN,
+        },
+    ];
+
+    let mut state = lock_heap_info();
+    if state.is_some() {
+        record_heap_error();
+        return 0;
+    }
+    match initialize_heap_system(&templates, 128, pre_size) {
+        Ok(info) => {
+            *state = Some(info);
+            1
+        }
+        Err(_) => {
+            record_heap_error();
+            0
+        }
+    }
+}
+
 /// Reports whether Platinum's heap tables are initialized.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
