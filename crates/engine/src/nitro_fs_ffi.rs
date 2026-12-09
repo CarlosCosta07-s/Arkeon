@@ -259,9 +259,11 @@ mod tests {
             let mut table_memory = vec![0_u8; required as usize];
             assert_eq!(fs_load_table(table_memory.as_mut_ptr(), required), 1);
             assert!(table_memory.contains(&b'a'));
-            assert!(table_memory
-                .windows(4)
-                .any(|bytes| bytes == 0x200_u32.to_le_bytes()));
+            assert!(
+                table_memory
+                    .windows(4)
+                    .any(|bytes| bytes == 0x200_u32.to_le_bytes())
+            );
             assert_eq!(fs_load_table(table_memory.as_mut_ptr(), required - 1), 0);
         }
         assert!(nitro_fs_api_failure_count() >= failures_before + 3);
