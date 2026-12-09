@@ -4,10 +4,10 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::PlatinumArm9GuestSession;
+use crate::gx_vram_ffi::gx_vram_lcdc_api_failure_count;
 use crate::platinum_boot_ffi::{
     bind_platinum_boot_api, platinum_boot_api_failure_count, touch_adapter_is_initialized,
 };
-use crate::gx_vram_ffi::gx_vram_lcdc_api_failure_count;
 use arkeon_ds_sdk_compat::mi_address_translation_failure_count;
 
 /// Falhas ao executar as rotinas upstream InitVRAM e InitKeypadAndTouchpad.
