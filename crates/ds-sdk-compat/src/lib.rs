@@ -17,6 +17,33 @@ pub use mtx::{
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+/// Callback do Arkeon para resolver um endereço DS guest em memória host.
+///
+/// O callback é usado somente para ponteiros numéricos dentro do espaço de
+/// endereços Nintendo DS; ponteiros nativos do host passam sem alteração.
+pub type DsAddressTranslator = extern "C" fn(
+    guest_address: u32,
+    access_size: u32,
+    required_alignment: u32,
+) -> *mut core::ffi::c_void;
+
+/// Instala um tradutor de endereço DS na thread atual e devolve o callback anterior.
+///
+/// Use o valor retornado para restaurar o binding anterior ao encerrar a sessão.
+/// A função existe para adaptar primitivas C genéricas do NitroSDK sem fazer
+/// o crate de compatibilidade depender do runtime de alto nível.
+pub fn exchange_ds_address_translator(
+    next: Option<DsAddressTranslator>,
+) -> Option<DsAddressTranslator> {
+    ffi::exchange_ds_address_translator(next)
+}
+
+/// Quantidade de falhas ao traduzir ponteiros DS solicitados por primitivas MI.
+#[must_use]
+pub fn mi_address_translation_failure_count() -> u64 {
+    ffi::mi_address_translation_failure_count()
+}
+
 /// Falhas ao chamar uma primitiva MI com buffers Rust.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MiMemoryError {
@@ -270,6 +297,10 @@ pub fn cpu_clear_fast(destination: &mut [u8]) -> Result<(), MiMemoryError> {
 #[allow(unsafe_code)]
 mod ffi {
     unsafe extern "C" {
+        fn Arkeon_ExchangeDsAddressTranslator(
+            translator: Option<super::DsAddressTranslator>,
+        ) -> Option<super::DsAddressTranslator>;
+        fn Arkeon_MiAddressTranslationFailureCount() -> u64;
         fn MI_CpuCopy8(source: *const u8, destination: *mut u8, size: u32);
         fn MIi_CpuCopy16(source: *const u8, destination: *mut u8, size: u32);
         fn MIi_CpuCopy32(source: *const u8, destination: *mut u8, size: u32);
@@ -281,6 +312,19 @@ mod ffi {
         fn MIi_CpuClear32(destination_value: u32, destination: *mut u8, size: u32);
         fn MI_CpuFillFast(destination: *mut u8, value: u32, size: u32);
         fn MI_CpuClearFast(destination: *mut u8, size: u32);
+    }
+
+    pub(super) fn exchange_ds_address_translator(
+        translator: Option<super::DsAddressTranslator>,
+    ) -> Option<super::DsAddressTranslator> {
+        // SAFETY: the function pointer is stored and returned as an opaque C callback.
+        // The caller keeps any captured state alive in its thread-local session binding.
+        unsafe { Arkeon_ExchangeDsAddressTranslator(translator) }
+    }
+
+    pub(super) fn mi_address_translation_failure_count() -> u64 {
+        // SAFETY: this getter reads only a thread-local counter.
+        unsafe { Arkeon_MiAddressTranslationFailureCount() }
     }
 
     pub(super) fn copy8(source: *const u8, destination: *mut u8, size: u32) {
