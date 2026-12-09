@@ -1710,8 +1710,10 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 mod tests {
     use super::{
         MODULE_MARKER_BE, MODULE_MARKER_LE, NDS_ARM9_MODULE_PARAMS_SIZE, NdsArm9ModuleParams,
-        NdsArm9ModuleParamsError,
+        NdsArm9ModuleParamsError, PLATINUM_SDK_TS_MAIN_RAM_END,
+        PlatinumSdkTsMainArenaLayout, PlatinumSdkTsMainMemoryBackingError,
     };
+    use crate::overlay::{NdsOverlayTable, OverlayProcessor};
 
     const LOAD_ADDRESS: u32 = 0x0200_0000;
 
@@ -1750,6 +1752,77 @@ mod tests {
             .copy_from_slice(&0x10_u32.to_le_bytes());
         image[data_offset..data_offset + 0x20].copy_from_slice(&[0xA5; 0x20]);
         image
+    }
+
+    #[test]
+    fn materializes_initial_arm9_image_and_copy_sections_into_main_ram() {
+        let mut image = make_module_image(0);
+        image[0x20..0x30].fill(0x33);
+        image[0x280..0x2A0].fill(0xA5);
+        let params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
+        let overlays = NdsOverlayTable::empty(OverlayProcessor::Arm9);
+        let layout = PlatinumSdkTsMainArenaLayout::measure(&params, &overlays).unwrap();
+
+        let backing = layout.materialize_backing(&params, &image).unwrap();
+        assert_eq!(backing.len(), PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize);
+        assert_eq!(&backing[0x20..0x30], &[0x33; 0x10]);
+        assert_eq!(&backing[0x280..0x300], &[0; 0x80]);
+        assert_eq!(&backing[0x300..0x380], &[0; 0x80]);
+        assert_eq!(&backing[0x1000..0x1020], &[0xA5; 0x20]);
+        assert_eq!(&backing[0x1020..0x1030], &[0; 0x10]);
+        assert_eq!(
+            &backing[PLATINUM_SDK_TS_MAIN_RAM_SIZE as usize..],
+            &vec![0; (PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE - PLATINUM_SDK_TS_MAIN_RAM_SIZE) as usize]
+        );
+    }
+
+    #[test]
+    fn main_ram_materialization_rejects_copy_sections_that_overlap_the_initial_image() {
+        let image = make_module_image(0);
+        let mut params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
+        params.sections[0].ram_address = LOAD_ADDRESS + 0x100;
+        let overlays = NdsOverlayTable::empty(OverlayProcessor::Arm9);
+        let layout = PlatinumSdkTsMainArenaLayout::measure(&params, &overlays).unwrap();
+
+        assert!(matches!(
+            layout.materialize_backing(&params, &image),
+            Err(PlatinumSdkTsMainMemoryBackingError::SectionOverlapsInitialImage {
+                section_index: 0
+            })
+        ));
+    }
+
+    #[test]
+    fn main_ram_materialization_rejects_sections_in_the_reserved_top_memory_window() {
+        let image = make_module_image(0);
+        let mut params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
+        params.sections[0].ram_address = PLATINUM_SDK_TS_MAIN_RAM_END - 0x10;
+        let overlays = NdsOverlayTable::empty(OverlayProcessor::Arm9);
+        let layout = PlatinumSdkTsMainArenaLayout::measure(&params, &overlays).unwrap();
+
+        assert!(matches!(
+            layout.materialize_backing(&params, &image),
+            Err(PlatinumSdkTsMainMemoryBackingError::SectionOutsideArena {
+                section_index: 0,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn main_ram_materialization_rejects_sections_that_overlap_static_bss() {
+        let image = make_module_image(0);
+        let mut params = NdsArm9ModuleParams::parse(&image, LOAD_ADDRESS, 0).unwrap();
+        params.sections[0].ram_address = LOAD_ADDRESS + 0x320;
+        let overlays = NdsOverlayTable::empty(OverlayProcessor::Arm9);
+        let layout = PlatinumSdkTsMainArenaLayout::measure(&params, &overlays).unwrap();
+
+        assert!(matches!(
+            layout.materialize_backing(&params, &image),
+            Err(PlatinumSdkTsMainMemoryBackingError::StaticBssOverlapsSection {
+                section_index: 0
+            })
+        ));
     }
 
     #[test]
