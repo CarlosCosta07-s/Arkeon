@@ -9,10 +9,10 @@ use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::os_arena::{OsArenaAllocation, OsArenaId, OsArenaManager, OsArenaSide};
-use crate::shared_memory::SharedMemoryBacking;
 use crate::platinum_arm9_memory::{
     PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT, PlatinumArm9MainArenaBounds,
 };
+use crate::shared_memory::SharedMemoryBacking;
 
 const OS_ARENA_MAIN_ID: u32 = 0;
 const OS_ARENA_MAINEX_ID: u32 = 2;
@@ -611,8 +611,8 @@ mod tests {
     #[test]
     fn nitro_main_arena_pointer_aliases_the_guest_memory_backing() {
         use super::{
-            Arkeon_ConfigurePlatinumMainArena, Arkeon_ResetHostArenas,
-            OS_AllocFromMainArenaLo, OS_InitArena, bind_platinum_main_arena_backing,
+            Arkeon_ConfigurePlatinumMainArena, Arkeon_ResetHostArenas, OS_AllocFromMainArenaLo,
+            OS_InitArena, bind_platinum_main_arena_backing,
         };
         use crate::platinum_arm9_memory::PLATINUM_ARM9_MAIN_ARENA_HI;
 
@@ -622,11 +622,7 @@ mod tests {
         let main_low = 0x0210_0000;
         let capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_low) as usize;
         assert_eq!(
-            Arkeon_ConfigurePlatinumMainArena(
-                main_low,
-                PLATINUM_ARM9_MAIN_ARENA_HI,
-                32,
-            ),
+            Arkeon_ConfigurePlatinumMainArena(main_low, PLATINUM_ARM9_MAIN_ARENA_HI, 32,),
             1
         );
 
