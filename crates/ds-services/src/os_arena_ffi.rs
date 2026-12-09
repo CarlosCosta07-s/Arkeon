@@ -9,6 +9,7 @@ use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::os_arena::{OsArenaAllocation, OsArenaId, OsArenaManager, OsArenaSide};
+use crate::shared_memory::SharedMemoryBacking;
 use crate::platinum_arm9_memory::{
     PLATINUM_ARM9_MAIN_ARENA_ALIGNMENT, PlatinumArm9MainArenaBounds,
 };
@@ -301,6 +302,22 @@ pub extern "C" fn Arkeon_ConfigurePlatinumMainArena(
         return 0;
     }
     Arkeon_ConfigureHostArena(OS_ARENA_MAIN_ID, bounds.capacity(), base_alignment)
+}
+
+/// Rebinds the configured Main arena to the exact backing mapped by GuestMemorySession.
+///
+/// Must run after the loader maps Main RAM and before OS_InitArena or any
+/// arena allocation. This replaces the temporary capacity-only backing with
+/// a subrange of the guest's real 4 MiB Main RAM storage.
+pub fn bind_platinum_main_arena_backing(backing: SharedMemoryBacking) -> bool {
+    let mut state = lock_host_arenas();
+    if state.initialized {
+        return false;
+    }
+    state
+        .manager
+        .replace_arena_backing(OsArenaId::Main, backing)
+        .is_ok()
 }
 
 /// Initializes the configured Main/MainEx arena cursor table once.
