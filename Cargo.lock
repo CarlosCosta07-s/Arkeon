@@ -90,6 +90,7 @@ name = "arkeon-engine"
 version = "0.1.0"
 dependencies = [
  "arkeon-cartridge",
+ "arkeon-ds-sdk-compat",
  "arkeon-ds-services",
  "arkeon-pokeplatinum",
  "ed25519-compact",
