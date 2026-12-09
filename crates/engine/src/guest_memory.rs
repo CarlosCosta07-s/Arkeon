@@ -25,16 +25,16 @@ use arkeon_ds_services::{
     HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
     HW_SHARED_LOCK_BUFFER_END, HostRtcClock, MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister,
     MiProcessor, OS_SYSTEM_WORK_SIZE, OsInitLockPairError, OsInitLockPairReport, OsPxiEndpoint,
-    OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError, PXI_FIFO_DEPTH,
-    PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
-    PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response,
-    PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
-    PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
-    PxiReceiveCallback, PxiTransport, PxiTransportError, RTC_PXI_FIFO_TAG,
-    RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, SHARED_WRAM_GUEST_BASE, SHARED_WRAM_WINDOW_BYTES,
-    TouchPanelArm7Device, VAlarmInitState, VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE,
-    VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE, PLATINUM_ARM9_MAIN_RAM_BASE,
-    PLATINUM_ARM9_MAIN_RAM_END, run_host_os_init_lock_peer_pair,
+    OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError, PLATINUM_ARM9_MAIN_RAM_BASE,
+    PLATINUM_ARM9_MAIN_RAM_END, PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS,
+    PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS, PXI_RECV_FIFO_GUEST_ADDRESS,
+    PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response, PxiArm7StartupPeer,
+    PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink,
+    PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback, PxiTransport, PxiTransportError,
+    RTC_PXI_FIFO_TAG, RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, SHARED_WRAM_GUEST_BASE,
+    SHARED_WRAM_WINDOW_BYTES, TouchPanelArm7Device, VAlarmInitState, VRAM_CONTROL_REGISTER_BYTES,
+    VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
+    run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -3000,8 +3000,7 @@ mod tests {
 
     #[test]
     fn session_allocates_zeroed_arm9_main_ram_across_the_full_four_megabyte_window() {
-        let main_ram_bytes =
-            (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let main_ram_bytes = (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
         let mut session = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
         session
             .allocate_arm9_main_ram()
@@ -3039,8 +3038,7 @@ mod tests {
 
     #[test]
     fn arm9_main_ram_is_isolated_per_guest_session() {
-        let main_ram_bytes =
-            (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let main_ram_bytes = (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
         let mut first = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
         let mut second = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
         first.allocate_arm9_main_ram().unwrap();
@@ -3065,8 +3063,7 @@ mod tests {
 
     #[test]
     fn arm9_main_ram_allocation_obeys_session_and_region_budgets() {
-        let main_ram_bytes =
-            (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let main_ram_bytes = (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
 
         let mut region_limited = GuestMemorySession::new(main_ram_bytes, main_ram_bytes - 1);
         assert!(matches!(
@@ -3099,8 +3096,7 @@ mod tests {
 
     #[test]
     fn arm9_main_ram_allocation_rejects_overlapping_guest_regions() {
-        let main_ram_bytes =
-            (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let main_ram_bytes = (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
         let mut session = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
         let overlapping_start = GuestAddress::new(PLATINUM_ARM9_MAIN_RAM_BASE + 0x1000);
         session
