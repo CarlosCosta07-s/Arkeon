@@ -734,6 +734,7 @@ pub struct PlatinumHeapAndTaskManagerInitReport {
 /// If this function returns an error after the foundation succeeds, the caller
 /// must treat the session as failed and perform ordered host teardown after the
 /// execution stream has stopped.
+#[allow(unsafe_code)]
 pub unsafe fn initialize_platinum_os_init_heap_and_task_managers(
     session: &mut GuestMemorySession,
     lock_step_limit: u32,
