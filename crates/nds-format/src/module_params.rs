@@ -1735,7 +1735,8 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
 mod tests {
     use super::{
         MODULE_MARKER_BE, MODULE_MARKER_LE, NDS_ARM9_MODULE_PARAMS_SIZE, NdsArm9ModuleParams,
-        NdsArm9ModuleParamsError, PLATINUM_SDK_TS_MAIN_RAM_END, PlatinumSdkTsMainArenaLayout,
+        NdsArm9ModuleParamsError, PLATINUM_SDK_TS_MAIN_RAM_END, PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE,
+        PLATINUM_SDK_TS_MAIN_RAM_SIZE, PlatinumSdkTsMainArenaLayout,
         PlatinumSdkTsMainMemoryBackingError,
     };
     use crate::overlay::{NdsOverlayTable, OverlayProcessor};
