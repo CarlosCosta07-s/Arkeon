@@ -398,7 +398,7 @@ impl OsArena {
         let storage = SharedMemoryBacking::try_new(capacity, base_alignment)
             .ok_or(OsArenaError::ArenaAllocationFailed { size: capacity })?;
         Ok(Self {
-            storage: Arc::new(Mutex::new(storage)),
+            storage,
             capacity,
             base_alignment,
             low_cursor: 0,
