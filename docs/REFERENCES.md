@@ -235,3 +235,11 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 - Arquivo: libraries/os/src/os_init.c, função OS_Init sob SDK_ARM9.
 - Ordem observada: OS_InitArena, PXI_Init, OS_InitLock, OS_InitArenaEx, OS_InitIrqTable, OS_SetIrqStackChecker, OS_InitException, MI_Init, OS_InitVAlarm, OSi_InitVramExclusive, OS_InitThread, OS_InitReset, CTRDG_Init, CARD_Init, PM_Init e OSi_WaitVCount0.
 - O Arkeon usa essa sequência apenas como referência comportamental. Não incorporou o código NitroSDK; o port deve manter serviços host próprios e respeitar as diferenças do perfil Platinum.
+
+## NitroSDK — low-entropy input e MD5 de InitSystem
+
+- NitroSDK HEAD consultado em 09/12/2026: `1302d791946b31809527a343b2c5d84f1c85111d`.
+- `libraries/os/src/os_entropy.c::OS_GetLowEntropyData` compõe oito words a partir de VCOUNT, OS tick low, MAC/NVRAM, OSi_TickCounter, vblankCount, GXSTAT, RTC, estado de microfone, touch, WM RSSI e registros de botões.
+- `libraries/math/src/dgt.c::MATH_CalcMD5` chama MD5_Init, MD5_Update e MD5_GetHash sobre os 32 bytes recebidos.
+- Arkeon implementa o MD5 de forma própria em Rust para o payload fixo de oito words e preserva a serialização little-endian do DS. O teste usa o vetor dos bytes `00..1F` e confere o digest `b4ffcb23737cec315a4a4d1aa2a620ce`, resultando em `preSize=240`.
+- Limite: o coletor OS_GetLowEntropyData ainda não está conectado. Não substituir as entradas físicas/NVRAM ausentes por constantes ou por MAC de host; enquanto faltarem as fontes corretas, o diagnóstico usa `preSize=0` declarado como não autêntico.
