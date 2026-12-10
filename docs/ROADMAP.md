@@ -890,6 +890,6 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Incluir rtc.h e system.h da revisão upstream para usar GetCurrentDateTime e gSystem reais.
 - [x] Criar fixture determinística de RTC/VBlank; proteger e restaurar gSystem.vblankCounter sob lock compartilhado.
 - [x] Comparar a estrutura inteira com o estado esperado, incluindo randomSeed, bitfields, padding zerado e limite da página.
-- [ ] Validar Linux, Windows, Clippy, ABI C/Rust e Android arm64 antes de promover cobertura 26/38.
+- [x] Validar Linux, Windows, testes, Clippy, ABI C/Rust, SDL3/OpenGL e cross-compile Android arm64; cobertura confirmada 26/38. Storage de `gSystem` isolado para manter a ligação host independente dos serviços Nitro de `system.c`.
 
 **Limite:** initializer individual da página Underground; não habilita SaveData_Init/NitroMain nem comprova ainda compatibilidade de save retail ARM32.

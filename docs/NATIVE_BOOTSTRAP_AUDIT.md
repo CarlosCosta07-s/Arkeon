@@ -1663,4 +1663,4 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - A initFunc original Underground_Init (ID 12) foi adicionada à unidade host-safe sem reescrever sua fórmula. O corpo compilado continua lendo GetCurrentDateTime e gSystem.vblankCounter originais.
 - A fixture usa RTC determinístico e altera o contador do gSystem real para 0x42 sob lock compartilhado; uma guarda restaura o valor anterior ao sair do escopo.
 - O probe C compara a estrutura inteira com um objeto zerado que contém somente randomSeed calculado e shouldSpawnNewBuriedObjects = TRUE, verificando também padding e ausência de escritas extras.
-- **Validação pendente:** executar Linux, Windows, Clippy, ABI C/Rust e Android arm64 no commit desta subetapa antes de afirmar cobertura 26/38.
+- **Validação confirmada:** CI Linux e Windows passou por formatação, compilação host, testes da SaveTable, ABI C/Rust e Clippy; SDL3/OpenGL compilou; Android arm64 cross-compile passou. Cobertura confirmada 26/38. O storage de `gSystem` foi isolado num objeto C sem rotinas Nitro para evitar puxar `system.c` e suas dependências ainda não ligadas no MSVC.
