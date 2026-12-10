@@ -571,12 +571,11 @@ pub fn platinum_card_backup_api_failure_count() -> u64 {
 mod tests {
     use super::{
         CARD_BACKUP_TYPE_FLASH_2MBITS, CARD_BACKUP_TYPE_FLASH_4MBITS, CARD_RESULT_SUCCESS,
-        bind_platinum_card_backup_api, card_get_backup_page_size,
-        card_get_backup_sector_size, card_get_backup_total_size, card_get_current_backup_type,
-        card_get_result_code, card_identify_backup, card_lock_backup, card_read_flash,
-        card_read_flash_async, card_try_wait_backup_async, card_unlock_backup,
-        card_wait_backup_async, card_write_and_verify_flash_async,
-        platinum_card_backup_api_failure_count,
+        bind_platinum_card_backup_api, card_get_backup_page_size, card_get_backup_sector_size,
+        card_get_backup_total_size, card_get_current_backup_type, card_get_result_code,
+        card_identify_backup, card_lock_backup, card_read_flash, card_read_flash_async,
+        card_try_wait_backup_async, card_unlock_backup, card_wait_backup_async,
+        card_write_and_verify_flash_async, platinum_card_backup_api_failure_count,
     };
     use crate::backup_flash_session::BackupFlashFileSession;
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
