@@ -2,8 +2,10 @@
 #define ARKEON_NITRO_RTC_TYPES_H
 
 /*
- * Type-only compatibility declarations copied from the public NitroSDK
- * RTC ABI shape. No RTC device functions or clock behavior are implemented.
+ * Compatibility declarations for the public NitroSDK RTC ABI.
+ * RTC_Init, RTC_GetDateTimeAsync and RTC_ConvertDateTimeToSecond are
+ * implemented by the Arkeon session bridge; the RTC device itself is served
+ * through the per-session ARM7 PXI responder.
  *
  * NitroSDK source reference:
  * ntrtwl/NitroSDK include/nitro/rtc/ARM9/api.h
