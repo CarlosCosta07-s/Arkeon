@@ -3874,6 +3874,7 @@ mod upstream_save_table_tests {
             (22, "ChatotCry_Init"),
             (24, "Ribbons_Init"),
             (26, "GlobalTrade_Init"),
+            (36, "WiFiPlazaQuestion_Init"),
         ];
 
         assert_eq!(UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT, expected.len());
@@ -3933,6 +3934,26 @@ mod upstream_save_table_tests {
                         "PalPad_Init deve zerar os demais campos de cada entrada"
                     );
                 }
+            } else if data_id == 36 {
+                assert_eq!(
+                    body_size % 4, 0,
+                    "WiFiPlazaQuestion usa preenchimento por palavra"
+                );
+                let mut sentinel_words = 0;
+                for word in page[..body_size].chunks_exact(4) {
+                    if word.iter().all(|byte| *byte == 0xFF) {
+                        sentinel_words += 1;
+                    } else {
+                        assert!(
+                            word.iter().all(|byte| *byte == 0),
+                            "WiFiPlazaQuestion_Init deve zerar os demais campos"
+                        );
+                    }
+                }
+                assert_eq!(
+                    sentinel_words, 1,
+                    "WiFiPlazaQuestion_Init deve inicializar questionNumber com 0xFFFFFFFF"
+                );
             } else if data_id == 2 {
                 assert_eq!(
                     i32::from_le_bytes(page[0..4].try_into().unwrap()),

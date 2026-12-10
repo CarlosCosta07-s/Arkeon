@@ -57,6 +57,7 @@ _Static_assert(sizeof(BOOL) == sizeof(int), "Nitro BOOL host ABI must match int"
 void MI_CpuClear16(void *destination, u32 size);
 void MI_CpuFill8(void *destination, u8 value, u32 size);
 void MI_CpuClear32(void *destination, u32 size);
+void MI_CpuFill32(void *destination, u32 value, u32 size);
 void MI_CpuClearFast(void *destination, u32 size);
 void MI_CpuFillFast(void *destination, u32 value, u32 size);
 

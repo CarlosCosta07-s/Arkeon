@@ -702,3 +702,15 @@ O símbolo `OS_Init` exportado pelo Arkeon agora coordena as etapas host dispon�
 - [ ] Compilar e executar NitroMain original até título e primeiro frame real de Platinum.
 
 A CI cobre os contratos e testes automatizados, não executa uma ROM real. O diagnóstico `--run-init-system` termina antes de `InitApplication`, `SaveData_Init`, ApplicationManager, overlays, NitroMain e loop de frames. O critério de conclusão do port continua sendo observar o título/primeiro frame a partir de dados reais do usuário.
+
+
+### Subetapa 1.32 — Ampliar inicializadores originais autocontidos da SaveTable
+
+- [x] Isolar WiFiPlazaQuestion_Init da revisão Platinum fixada e extrair sua WiFiPlazaQuestion_SaveSize original.
+- [x] Declarar no shim a rotina MI_CpuFill32 que o inicializador original utiliza.
+- [x] Testar o sentinel questionNumber = 0xFFFFFFFF, o restante zerado e a proteção contra escrita fora da página.
+- [ ] Auditar e integrar gradualmente os outros 25 inicializadores; não chamar SaveTable_Clear enquanto a cobertura integral e suas dependências não estiverem fechadas.
+- [ ] Implementar o dispositivo de backup flash separado do cartão-ROM, com 4/2 Mbit, operações CARD e testes de leitura/escrita verificadas.
+- [ ] Integrar SaveData_Init original para save ausente, válido, parcial e corrompido; testar o fluxo de novo jogo e persistência inicial.
+
+Esta etapa amplia a cobertura de inicialização de páginas, mas não implementa o SaveData completo nem permite chamar NitroMain.
