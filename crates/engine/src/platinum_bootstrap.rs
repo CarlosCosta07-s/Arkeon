@@ -761,6 +761,12 @@ mod tests {
             destination: *mut u8,
             length: u32,
         ) -> i32;
+        #[link_name = "Arkeon_SaveData_CardSaveProbe"]
+        fn original_savedata_card_save_probe(
+            address: u32,
+            source: *const u8,
+            length: u32,
+        ) -> i32;
     }
 
     #[test]
@@ -848,6 +854,42 @@ mod tests {
                     "SaveData_CardLoad deve devolver seu lock ID ao pool"
                 );
                 os_release_lock_id(0x40);
+
+                let original_save_payload = *b"ORIGINAL";
+                // SAFETY: the C save routine reads eight bytes synchronously;
+                // its CARD DMA callback is completed inline by this host backend.
+                let saved = unsafe {
+                    original_savedata_card_save_probe(
+                        0x240,
+                        original_save_payload.as_ptr(),
+                        original_save_payload.len() as u32,
+                    )
+                };
+                assert_eq!(saved, 1, "SaveData_CardSave original deve gravar");
+                assert_eq!(
+                    card_get_result_code(),
+                    CARD_RESULT_SUCCESS,
+                    "CARD_GetResultCode precisa sobreviver ao CARD_UnlockBackup"
+                );
+                assert_eq!(
+                    os_get_lock_id(),
+                    0x40,
+                    "SaveData_CardSave_Main deve devolver seu lock ID ao pool"
+                );
+                os_release_lock_id(0x40);
+
+                let mut original_save_readback = [0_u8; 8];
+                // SAFETY: the destination is writable for eight bytes; the
+                // original load function acquires and releases its own Nitro ID.
+                let loaded_saved = unsafe {
+                    original_savedata_card_load_probe(
+                        0x240,
+                        original_save_readback.as_mut_ptr(),
+                        original_save_readback.len() as u32,
+                    )
+                };
+                assert_eq!(loaded_saved, 1);
+                assert_eq!(&original_save_readback, b"ORIGINAL");
             })
             .expect("executar C com bindings guest e CARD do mesmo runtime");
 
