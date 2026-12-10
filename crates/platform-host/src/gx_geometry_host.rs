@@ -574,6 +574,38 @@ mod tests {
     }
 
     #[test]
+    fn original_platinum_scene_swap_flows_through_session_and_eidos_renderer() {
+        let _irq_guard = arkeon_engine::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guest = GuestMemorySession::new(16 * 1024, 16 * 1024);
+
+        {
+            let _binding = arkeon_engine::platinum_boot_ffi::bind_platinum_boot_api(&mut guest);
+            arkeon_engine::platinum_scene_ffi::run_original_platinum_scene_state_init();
+
+            assert!(
+                arkeon_engine::platinum_scene_ffi::run_original_platinum_g3x_reset(),
+                "G3_ResetG3X original deve ser aceito pela sessão"
+            );
+            assert!(
+                arkeon_engine::platinum_scene_ffi::run_original_platinum_scene_swap_request(0, 0),
+                "G3_RequestSwapBuffers/sub_020241CC original deve enfileirar o swap"
+            );
+        }
+
+        let mut host = GxGeometryHostSession::new().unwrap();
+        let report = host.drain_guest_fifo(&mut guest, 4).unwrap();
+
+        assert_eq!(report.entries_consumed, 1);
+        assert_eq!(report.commands_executed, 1);
+        assert_eq!(report.unsupported_commands, 0);
+        assert_eq!(report.frame_boundaries, 1);
+        assert_eq!(host.front_buffer().width(), GX_FRAMEBUFFER_WIDTH);
+        assert_eq!(host.front_buffer().height(), GX_FRAMEBUFFER_HEIGHT);
+    }
+
+    #[test]
     fn repeated_drains_reuse_snapshot_buffers() {
         let mut guest = GuestMemorySession::new(32, 16);
         let mut host = GxGeometryHostSession::new().unwrap();
