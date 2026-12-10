@@ -852,3 +852,17 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [ ] Ligar `SaveData_Init` original ao CARD host persistente e testar a criação/carregamento de um save válido antes de ligar `NitroMain` ao ciclo de aplicação.
 
 **Limite:** a execução isolada de 22 initFuncs não equivale a executar `SaveTable_Clear` com todas as 38 entradas. `SaveData_Init` continua sem execução, e o aplicativo ainda não chama `NitroMain`.
+
+ 
+### Subetapa 1.44 — Mailbox_Init original e sentinelas de e-mail
+
+- [x] Registrar `Mailbox_Init` na cobertura host-safe: ID 15, alinhamento de 4 bytes; cobertura total de 23/38 inicializadores.
+- [x] Extrair o corpo upstream original de `Mailbox_Init` com `Mail_Reset`, `CharCode_FillWith`, `CharCode_FillWithEOS` e `EasyChatSentence_Init`, preservando a semântica C original.
+- [x] Incluir `game_version.c`, `charcode_util.c` e `easy_chat_sentence.c` no sparse checkout, e preservar as definições Platinum/English do Meson.
+- [x] Testar os 20 slots de Mail em página previamente zerada, inclusive nome EOS, gênero/idioma/versão, tipo vazio, ícones e sentenças; canário de limite da página.
+- [x] Validar Linux, Windows, SDL3/OpenGL e cross-compile Android arm64 na CI [#48628668764](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48628668764).
+- [ ] Ligar `SystemData_Clear` (ID 0) ao cache RTC de sessão. O Arkeon já tem `rtc_upstream.c` e a ABI RTC, mas a conversão `RTC_ConvertDateToDay` e a ordem de inicialização ainda precisam ser cobertas por teste determinístico.
+- [ ] Implementar e validar os outros 14 inicializadores restantes e, então, integrar `SaveTable_Clear` completo.
+- [ ] Ligar `SaveData_Init` original ao CARD persistente e testar a criação/carregamento de um save válido antes de ligar `NitroMain` ao ciclo de aplicação.
+
+**Limite:** 23 initFuncs individuais testadas não equivalem a executar a sequência completa de 38 entradas. `SaveData_Init` continua sem execução, e o aplicativo ainda não chama `NitroMain`.

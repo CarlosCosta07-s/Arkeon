@@ -1627,6 +1627,16 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - **Verificação:** CI [#48624756420](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48624756420) passou em Linux e Windows (formatação, compilação host, testes, auditoria de símbolos em Linux, SaveTable, ABI C/Rust, Clippy e ícone), SDL3/OpenGL e cross-compile Android arm64.
 - **Limites:** é um grafo de relocações do primeiro objeto, não a closure transitiva do executável. Ele não segue ponteiros de função indiretos, templates externos/callbacks ou dependências transitivas dos objetos que implementam essas funções. Nenhuma rotina é ligada ou executada por este relatório. `NitroMain` ainda não é chamado pelo aplicativo, e não há evidência de SaveData_Init, título ou gameplay.
 
+## 18.59 Mailbox_Init original na cobertura host da SaveTable (10/12/2026)
+
+- A cobertura host-safe passou de 22 para 23 dos 38 inicializadores da SaveTable com `Mailbox_Init`, ID 15 (não ID 10). A ordem foi conferida diretamente contra `gSaveTable` da revisão upstream fixada.
+- O gerador compila o corpo C original de `Mailbox_Init` e extrai `Mail_Reset`, `CharCode_FillWith`, `CharCode_FillWithEOS` e `EasyChatSentence_Init` da revisão `pret/pokeplatinum@79f40c44924565dc1e88a498db9728f633dabe01`.
+- As definições de build Platinum/English vêm das mesmas constantes `GAME_VERSION=VERSION_PLATINUM` e `GAME_LANGUAGE=LANGUAGE_ENGLISH`; os símbolos globais de versão foram substituídos por constantes locais equivalentes apenas na unidade isolada.
+- O teste zera a página antes de chamar a initFunc (pré-condição de `SaveTable_Clear`) e valida os 20 slots: IDs, gênero, idioma, versão, sentinel de tipo, nomes terminados em `CHAR_EOS`, ícones vazios e sentenças Easy Chat vazias. O canário verifica que a função não escreve além da página.
+- Para compilar sob `-Werror`, o gerador torna explícitos dois comportamentos já implícitos no C: índice unsigned em `CharCode_FillWith` e conversão do sentinel `MAIL_TYPE_NONE` ao campo `u8`. O valor armazenado continua sendo `0xFF`.
+- **Verificação:** CI [#48628668764](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48628668764) passou em Linux e Windows (formatação, compilação, testes, SaveTable, ABI C/Rust, Clippy e ícone), SDL3/OpenGL e cross-compile Android arm64.
+- **Limites:** a rotina foi testada isoladamente com sua página zerada; isso não executa `SaveTable_Clear` nas 38 entradas nem `SaveData_Init`. Ainda faltam 15 inicializadores. O ID 0, `SystemData_Clear`, depende do cache RTC estar inicializado e da conversão Nitro `RTC_ConvertDateToDay`; esse contrato precisa ser ligado ao relógio de sessão antes de habilitar a rotina. Nenhuma tela ou gameplay foi executada.
+
 ## 18.58 Player_Init original na cobertura host da SaveTable (10/12/2026)
 
 - A cobertura de inicializadores originais host-safe da SaveTable aumentou de 21 para 22 de 38 com o ID 1, `Player_Init`, alinhamento de 4 bytes.
