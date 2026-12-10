@@ -2747,7 +2747,6 @@ mod ffi {
         unsafe { Arkeon_MailboxInit_Probe(mailbox) == 1 }
     }
 
-
     pub(super) fn save_table_initialize_supported(data_id: u32, page: *mut u8) -> i32 {
         // SAFETY: o chamador Rust valida o ID e o comprimento pela sizeFunc
         // original; o dispatcher só chama corpos extraídos e auditados.

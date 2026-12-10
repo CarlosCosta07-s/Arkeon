@@ -1923,7 +1923,10 @@ fn write_upstream_save_table_size_probe(
             // locally so this isolated unit has no fake global service.
             let game_version_path = source_dir.join("game_version.c");
             let game_version_source = fs::read_to_string(&game_version_path).map_err(|error| {
-                format!("não foi possível ler {}: {error}", game_version_path.display())
+                format!(
+                    "não foi possível ler {}: {error}",
+                    game_version_path.display()
+                )
             })?;
             for required in [
                 "const u8 gGameVersion = GAME_VERSION;",
