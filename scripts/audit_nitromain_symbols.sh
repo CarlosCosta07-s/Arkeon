@@ -141,7 +141,7 @@ mapfile -t main_definitions < <(
         | awk 'NF >= 3 { print $NF }' \
         | sort -u
 )
-if ! printf '%s\n' "\${main_functions[@]}" | grep -Fxq 'NitroMain'; then
+if ! printf '%s\n' "${main_functions[@]}" | grep -Fxq 'NitroMain'; then
     printf 'Erro: o símbolo raiz NitroMain não foi encontrado em main_upstream.o.\n' >&2
     exit 1
 fi
@@ -177,23 +177,23 @@ declare -A function_set=()
 declare -A definition_set=()
 declare -A visited_functions=()
 declare -A closure_external_set=()
-for symbol in "\${main_functions[@]}"; do function_set["$symbol"]=1; done
-for symbol in "\${main_definitions[@]}"; do definition_set["$symbol"]=1; done
+for symbol in "${main_functions[@]}"; do function_set["$symbol"]=1; done
+for symbol in "${main_definitions[@]}"; do definition_set["$symbol"]=1; done
 
 queue=("NitroMain")
 closure_functions=()
-while (("\${#queue[@]}" > 0)); do
-    function="\${queue[0]}"
-    queue=("\${queue[@]:1}")
-    [[ -n "\${visited_functions[$function]+yes}" ]] && continue
+while (("${#queue[@]}" > 0)); do
+    function="${queue[0]}"
+    queue=("${queue[@]:1}")
+    [[ -n "${visited_functions[$function]+yes}" ]] && continue
     visited_functions["$function"]=1
     closure_functions+=("$function")
 
     while IFS= read -r symbol; do
         [[ -z "$symbol" ]] && continue
-        if [[ -n "\${function_set[$symbol]+yes}" ]]; then
-            [[ -n "\${visited_functions[$symbol]+yes}" ]] || queue+=("$symbol")
-        elif [[ -z "\${definition_set[$symbol]+yes}" ]]; then
+        if [[ -n "${function_set[$symbol]+yes}" ]]; then
+            [[ -n "${visited_functions[$symbol]+yes}" ]] || queue+=("$symbol")
+        elif [[ -z "${definition_set[$symbol]+yes}" ]]; then
             closure_external_set["$symbol"]=1
         fi
     done < <(
@@ -202,43 +202,43 @@ while (("\${#queue[@]}" > 0)); do
     )
 done
 
-mapfile -t closure_external < <(printf '%s\n' "\${!closure_external_set[@]}" | sort -u)
+mapfile -t closure_external < <(printf '%s\n' "${!closure_external_set[@]}" | sort -u)
 mapfile -t closure_archive_resolved < <(
     comm -12 \
-        <(printf '%s\n' "\${closure_external[@]}" | sort -u) \
-        <(printf '%s\n' "\${archive_definitions[@]}" | sort -u)
+        <(printf '%s\n' "${closure_external[@]}" | sort -u) \
+        <(printf '%s\n' "${archive_definitions[@]}" | sort -u)
 )
 mapfile -t closure_external_to_archive < <(
     comm -23 \
-        <(printf '%s\n' "\${closure_external[@]}" | sort -u) \
-        <(printf '%s\n' "\${archive_definitions[@]}" | sort -u)
+        <(printf '%s\n' "${closure_external[@]}" | sort -u) \
+        <(printf '%s\n' "${archive_definitions[@]}" | sort -u)
 )
 mapfile -t closure_workspace_resolved < <(
-    for symbol in "\${closure_external_to_archive[@]}"; do
+    for symbol in "${closure_external_to_archive[@]}"; do
         awk -F '\t' -v symbol="$symbol" '$1 == symbol { print $1 "\t" $2 }' "$temp_definitions"
     done | sort -u
 )
 mapfile -t closure_workspace_missing < <(
     comm -23 \
-        <(printf '%s\n' "\${closure_external_to_archive[@]}" | sort -u) \
+        <(printf '%s\n' "${closure_external_to_archive[@]}" | sort -u) \
         <(cut -f 1 "$temp_definitions" | sort -u)
 )
 
 printf '\nClosure de funções alcançáveis a partir de NitroMain (relocações diretas):\n'
-printf 'Funções internas alcançáveis em main_upstream.o: %s\n' "\${#closure_functions[@]}"
-printf 'Referências externas alcançáveis: %s\n' "\${#closure_external[@]}"
-printf '  Já resolvidas por outros membros de arkeon-pokeplatinum: %s\n' "\${#closure_archive_resolved[@]}"
-printf '  Encontradas nos demais arquivos estáticos/rlibs do workspace: %s\n' "\${#closure_workspace_resolved[@]}"
-printf '  Sem definição encontrada no workspace: %s\n' "\${#closure_workspace_missing[@]}"
+printf 'Funções internas alcançáveis em main_upstream.o: %s\n' "${#closure_functions[@]}"
+printf 'Referências externas alcançáveis: %s\n' "${#closure_external[@]}"
+printf '  Já resolvidas por outros membros de arkeon-pokeplatinum: %s\n' "${#closure_archive_resolved[@]}"
+printf '  Encontradas nos demais arquivos estáticos/rlibs do workspace: %s\n' "${#closure_workspace_resolved[@]}"
+printf '  Sem definição encontrada no workspace: %s\n' "${#closure_workspace_missing[@]}"
 
 printf '\nFunções alcançáveis:\n'
-printf '  %s\n' "\${closure_functions[@]}"
+printf '  %s\n' "${closure_functions[@]}"
 
 printf '\nReferências alcançáveis sem definição no workspace:\n'
-if (("\${#closure_workspace_missing[@]}" == 0)); then
+if (("${#closure_workspace_missing[@]}" == 0)); then
     printf '  (nenhuma)\n'
 else
-    printf '  %s\n' "\${closure_workspace_missing[@]}"
+    printf '  %s\n' "${closure_workspace_missing[@]}"
 fi
 
 printf '\nNota: este é um grafo de relocações de primeiro objeto a partir de NitroMain. Ele não segue ponteiros de função indiretos, tabelas externas de callbacks ou dependências transitivas de objetos chamados; esses limites precisam ser considerados antes de declarar a closure de link completa. Nenhuma função é ligada ou executada por este relatório.\n'
