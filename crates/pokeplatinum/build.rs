@@ -3323,17 +3323,20 @@ fn main() {
     save_table_probe_build.compile("arkeon_save_table_probe");
 
     let savedata_source_path = upstream_source_dir.join("savedata.c");
-    let savedata_source = fs::read_to_string(&savedata_source_path)
-        .unwrap_or_else(|error| panic!("não foi possível ler {}: {error}", savedata_source_path.display()));
+    let savedata_source = fs::read_to_string(&savedata_source_path).unwrap_or_else(|error| {
+        panic!(
+            "não foi possível ler {}: {error}",
+            savedata_source_path.display()
+        )
+    });
     if savedata_source.len() > 2 * 1024 * 1024 {
         panic!("savedata.c excede o limite de extração do probe CARD");
     }
     println!("cargo:rerun-if-changed={}", savedata_source_path.display());
-    let original_card_backup_type = extract_c_function_named(
-        &savedata_source,
-        "SaveData_CardBackupType",
-    )
-    .unwrap_or_else(|error| panic!("SaveData_CardBackupType original não pôde ser extraída: {error}"));
+    let original_card_backup_type =
+        extract_c_function_named(&savedata_source, "SaveData_CardBackupType").unwrap_or_else(
+            |error| panic!("SaveData_CardBackupType original não pôde ser extraída: {error}"),
+        );
     let mut card_backup_probe = String::from(
         "/* Função SaveData_CardBackupType original da revisão pret/pokeplatinum fixada. */\\n\\
          #include <nitro.h>\\n\\n",
