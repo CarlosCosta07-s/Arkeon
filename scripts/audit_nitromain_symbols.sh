@@ -177,7 +177,17 @@ objdump -dr "$main_object" \
                     symbol = $(i + 1)
                     sub(/[-+]0x[[:xdigit:]]+$/, "", symbol)
                     sub(/@plt$/, "", symbol)
-                    if (symbol != "") print current "\t" symbol
+                    # With -ffunction-sections the relocation often names the
+                    # local section (.text.foo / .bss.bar), not its symbol.
+                    # Normalize section-symbol spellings before resolving them
+                    # against nm's function/definition inventory.
+                    sub(/^\\.text\\./, "", symbol)
+                    sub(/^\\.bss\\./, "", symbol)
+                    sub(/^\\.data\\./, "", symbol)
+                    sub(/^\\.rodata[0-9]*\\./, "", symbol)
+                    sub(/^\\.sdata\\./, "", symbol)
+                    sub(/^\\.sbss\\./, "", symbol)
+                    if (symbol != "") print current "\\t" symbol
                 }
             }
         }
