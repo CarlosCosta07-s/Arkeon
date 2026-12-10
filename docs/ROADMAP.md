@@ -715,3 +715,16 @@ A CI cobre os contratos e testes automatizados, não executa uma ROM real. O dia
 - [ ] Integrar SaveData_Init original para save ausente, válido, parcial e corrompido; testar o fluxo de novo jogo e persistência inicial.
 
 Esta etapa amplia a cobertura de inicialização de páginas, mas não implementa o SaveData completo nem permite chamar NitroMain.
+
+
+### Subetapa 1.33 — Modelo de memória do backup flash Nitro
+
+- [x] Representar flash Nitro de 2 Mbit e 4 Mbit com capacidades de 256 KiB e 512 KiB.
+- [x] Inicializar chips novos com bytes apagados em 0xFF e exigir imagem exata ao restaurar estado existente.
+- [x] Exigir ownership para identificação, leitura, gravação, snapshot e liberação do bloqueio.
+- [x] Validar integralmente endereços/tamanhos antes de escrita e conferir bytes após gravação.
+- [ ] Adaptar o dispositivo a uma sessão persistente vinculada ao arquivo .sav, com commits atômicos.
+- [ ] Exportar a ABI CARD de identificação, lock, leitura e escrita assíncrona/verificada com callbacks e códigos de resultado.
+- [ ] Ligar SaveData_CardBackupType, SaveData_CardLoad e o fluxo SaveData_Init original.
+
+O modelo é host-memory apenas. Não simula latência, comandos de hardware, desgaste/erase sectors, nem persistência em disco; não é ainda um backend CARD funcional.

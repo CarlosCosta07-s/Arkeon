@@ -1484,3 +1484,12 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - Os outros 24 inicializadores continuam indisponíveis no dispatcher. Esta cobertura parcial não implementa SaveTable_Clear e não habilita SaveData_Init.
 - O backend de backup flash continua ausente: CARD_Init atual valida somente o peer do cartão-ROM/NitroFS. Ainda são necessários identificação 4/2 Mbit, lock/ownership, leitura síncrona e assíncrona, escrita verificada, callbacks/resultados e integração com o arquivo .sav.
 - Nenhuma ROM foi iniciada por esta alteração; o diagnóstico continua parando antes de SaveData_Init, aplicação inicial, overlay e NitroMain.
+
+
+## 18.43 Base determinística do dispositivo backup flash
+
+- Foi adicionada ao crate ds-services uma representação host dos chips Nitro backup flash de 2 Mbit (256 KiB) e 4 Mbit (512 KiB), separados do cartão-ROM usado por NitroFS.
+- Um chip recém-criado começa apagado (0xFF); uma imagem existente só é aceita quando tem exatamente a capacidade física do tipo declarado.
+- As operações exigem bloqueio por proprietário: lock concorrente é recusado, apenas o proprietário atual pode identificar/ler/gravar/desbloquear, e faixas inválidas são rejeitadas antes de modificar bytes. write_and_verify relê e confere os bytes gravados; snapshots completos também exigem ownership.
+- Testes cobrem capacidades, estado apagado, identificação, exclusão de lock, owner mismatch, leitura/gravação/verify, limite de faixa, imagem incompleta e acesso vazio no limite final.
+- Esta etapa ainda é somente a memória do dispositivo. Não implementa comandos físicos de flash, scheduler assíncrono, callbacks CARD, persistência em .sav, nem exports CARD_*; CARD_Init continua validando cartão-ROM/NitroFS. SaveData_Init permanece bloqueado até esses contratos e as 38 initFuncs serem integrados.

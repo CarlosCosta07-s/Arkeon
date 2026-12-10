@@ -7,6 +7,7 @@
 #[allow(unsafe_code)]
 mod aligned_storage;
 
+pub mod backup_flash;
 pub mod display_memory;
 pub mod dma;
 pub mod exp_heap;
@@ -52,6 +53,11 @@ pub mod vram_control;
 pub mod vram_exclusive;
 pub mod vram_memory;
 pub mod wram_memory;
+
+pub use backup_flash::{
+    BACKUP_FLASH_2MBIT_BYTES, BACKUP_FLASH_4MBIT_BYTES, BACKUP_FLASH_ERASED_VALUE,
+    BackupFlashDevice, BackupFlashError, BackupFlashType,
+};
 
 pub use dma::{
     DMA_REGISTER_BASE, DMA_REGISTER_BYTES, DMA_STOP_CLEAR_MASK_HIGH, DMA0_CONTROL_HIGH_ADDRESS,
