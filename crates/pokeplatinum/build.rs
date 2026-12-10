@@ -3282,6 +3282,7 @@ fn main() {
     );
     println!("cargo:rerun-if-changed=src/system_upstream.c");
     println!("cargo:rerun-if-changed=src/rtc_upstream.c");
+    println!("cargo:rerun-if-changed=src/scene_state_upstream.c");
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
     println!("cargo:rerun-if-changed=src/save_data_layout.c");
     println!("cargo:rerun-if-changed=src/nitro_fs_host_layout_probe.c");
@@ -3325,6 +3326,7 @@ fn main() {
         .file("src/party_upstream.c")
         .file("src/system_upstream.c")
         .file("src/rtc_upstream.c")
+        .file("src/scene_state_upstream.c")
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
