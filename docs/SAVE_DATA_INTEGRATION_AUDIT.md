@@ -246,3 +246,10 @@ Todos os novos casos usam somente buffers inventados e tamanhos medidos das fun�
 6. Validar layouts persistidos sob ABI ARM32 compatível com Nintendo DS; a CI Android arm64 não substitui essa verificação.
 
 ROMs, saves reais e dados extraídos permanecem fora do Git, CI e releases. Testes usam buffers sintéticos que não reproduzem dados proprietários de uma partida.
+
+
+## CARD save: leitura e gravação originais
+
+A camada host já exercita as rotinas C originais SaveData_CardBackupType, SaveData_CardLoad e SaveData_CardSave a partir de uma sessão GameRuntime que possui o mapa ARM9 e o arquivo .sav. A gravação preserva o callback CB_SaveComplete, o sinal sSaveComplete e a máquina SaveData_CardSave_Main. Como o backend host conclui inline a operação CARD async, o loop de SaveData_CardSave encerra imediatamente após a callback; não há worker DMA/ARM7 nem temporização do hardware real.
+
+O teste usa payloads sintéticos. Ele verifica write/readback, CARD_GetResultCode depois de CARD_UnlockBackup e a devolução do lock ID ARM9. Os caminhos de erro que abrem telas dependentes de VBlank são fail-closed no probe headless. Isso não é execução de SaveData_Init nem do sistema completo de save.

@@ -793,3 +793,16 @@ O probe valida apenas a função original de detecção de backup, não todo o s
 - [ ] Executar SaveData_Init original depois de fechar SaveTable_Clear e dependências restantes.
 
 Este probe valida a leitura de backup original e não constitui a inicialização completa da estrutura SaveData.
+
+
+### Subetapa 1.40 — Validar SaveData_CardSave original e callback C
+
+- [x] Extrair CB_SaveComplete, SaveData_CardSave_Init, SaveData_CardSave_Main, SaveData_CardSave_Error e SaveData_CardSave da revisão upstream fixada.
+- [x] Preservar o fluxo de sucesso original: lock Nitro, leitura inicial CARD, write-and-verify async, callback, flag sSaveComplete, unlock e leitura final de CARD_GetResultCode.
+- [x] Corrigir CARD_LockBackup/CARD_UnlockBackup para não sobrescrever o último resultado da transferência.
+- [x] Executar a gravação C pelo GameRuntime e validar leitura posterior do mesmo payload pela SaveData_CardLoad original.
+- [x] Validar a devolução do lock ID ao pool e a preservação de CARD_RESULT_SUCCESS após o unlock.
+- [ ] Ligar o CARD backend ao SaveData_LoadCheck/SaveData_CardBackupType e executar o carregamento inicial de um save vazio/válido.
+- [ ] Integrar SaveTable_Clear completo e todas as 38 initFuncs antes de executar SaveData_Init original.
+
+O callback async do Nitro é concluído inline no backend host. O probe cobre o caminho bem-sucedido e falha fechado nos caminhos gráficos de erro; não simula o worker de hardware nem constitui o boot jogável.

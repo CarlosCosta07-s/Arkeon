@@ -1539,3 +1539,14 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - O wrapper Arkeon_SaveData_CardLoadProbe expõe essa função C para o teste de integração. Depois de gravar PLATINUM por CARD, o teste pede a leitura C original para um buffer host e compara os oito bytes lidos; também verifica que o lock ID voltou ao pool.
 - A única transformação na função extraída é a ramificação de erro fatal: a tela original sub_0209A74C depende de gráficos/VBlank e nunca retorna; no probe headless ela chama abort() para falhar fechado. O teste cobre somente a leitura bem-sucedida. Nenhum stub retorna sucesso de leitura.
 - Este probe testa a rotina de leitura de backup original isoladamente; ainda não compila savedata.c por inteiro, não chama SaveData_Init nem integra SaveTable_Clear. As outras funções de save e 24 initFuncs seguem pendentes.
+
+
+## 18.50 Execução da gravação original SaveData_CardSave por C
+
+- O build extrai da revisão upstream fixada CB_SaveComplete, SaveData_CardSave_Init, SaveData_CardSave_Main, SaveData_CardSave_Error e SaveData_CardSave; a função pública recebe um nome de probe para evitar colisões com símbolos futuros.
+- O probe preserva o caminho de sucesso original: SaveData_CardSave_Init aloca OS_GetLockID, adquire CARD_LockBackup, faz a leitura inicial com CARD_ReadFlash, limpa sSaveComplete e solicita CARD_WriteAndVerifyFlashAsync com CB_SaveComplete. O callback original marca sSaveComplete; SaveData_CardSave_Main libera CARD e o ID e consulta CARD_GetResultCode depois do unlock.
+- O backend host completa a transferência e a persistência inline antes de invocar o callback. Isso permite que o while original de SaveData_CardSave observe conclusão imediatamente; não reproduz latência, DMA ou worker assíncrono de hardware.
+- CARD_LockBackup/CARD_UnlockBackup agora preservam o último CARD_GetResultCode. O resultado da leitura/gravação não pode ser substituído por sucesso de lock/unlock, pois o código original consulta o resultado depois de liberar o backup.
+- O teste do GameRuntime grava ORIGINAL pela função C original, verifica CARD_RESULT_SUCCESS após o unlock, confirma que o lock ID retornou ao pool e lê os mesmos oito bytes com SaveData_CardLoad original.
+- Apenas caminhos de erro fatais foram adaptados no probe headless: abort() substitui telas/asserções que dependem de gráficos e VBlank. A função de sucesso, a callback e a máquina de estados não são simuladas por uma implementação Rust.
+- Isso valida o caminho individual de leitura/gravação CARD; não é SaveData_Init. savedata.c completo ainda não é compilado, SaveTable_Clear não está ligado e 24 das 38 initFuncs continuam fora da cobertura host.
