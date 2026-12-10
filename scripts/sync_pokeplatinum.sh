@@ -95,6 +95,9 @@ printf '%s\n' \
     '/src/bag.c' \
     '/src/poketch.c' \
     '/src/field_overworld_state.c' \
+    '/src/overworld_map_history.c' \
+    '/src/player_avatar.c' \
+    '/src/spawn_locations.c' \
     '/src/pokedex.c' \
     '/src/daycare_save.c' \
     '/src/pal_pad.c' \
@@ -246,6 +249,9 @@ for path in \
     src/bag.c \
     src/poketch.c \
     src/field_overworld_state.c \
+    src/overworld_map_history.c \
+    src/player_avatar.c \
+    src/spawn_locations.c \
     src/pokedex.c \
     src/daycare_save.c \
     src/pal_pad.c \
