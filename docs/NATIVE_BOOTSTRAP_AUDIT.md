@@ -1433,3 +1433,22 @@ O callsite Platinum observado em lib/gds/src/ov61_0222D498.c::ov61_0222D54C cria
 5. terminar/recolher o worker e fazer teardown da sessão somente depois de cessar callbacks e threads.
 
 A fixture de layout é independente de ROM e não prova que GDS, NitroMain, o primeiro frame ou gameplay já estejam executando.
+
+
+## 18.40 Tradução reversa host → guest para argumentos pointer-like do Nitro C (10/12/2026)
+
+### Contrato
+
+As rotinas C originais recebem ponteiros host produzidos por Arkeon_DsPtr, mas APIs Nitro precisam validar os intervalos no espaço ARM9/ARM7 antes de escrever os campos wire. Uma simples conversão ptr as u32 seria inválida: o ponteiro nativo do processo não é um endereço DS.
+
+### Implementação
+
+- GuestMemoryBacking::base_pointer obtém o início numérico do backing sem dereferenciar o argumento recebido.
+- GuestMemoryMap::resolve_guest_address localiza um ponteiro host dentro de uma região registrada, exige que o intervalo completo caiba na região e confirma alinhamento host e guest.
+- GuestMemorySession::resolve_guest_address mantém separados os domínios ARM9 e ARM7.
+- Ponteiros nulos, endereços externos, intervalos que ultrapassam a região e alinhamentos inválidos são recusados.
+- Testes cobrem round-trip guest→host→guest, região própria, região emprestada e falhas de limite.
+
+### Limites
+
+A operação não dereferencia nem mantém o ponteiro. Ela não oferece lease, não impede unmap/replace concorrente, não fornece ownership do backing e não vincula o worker à sessão. O consumidor deve manter o run-token e a sessão ativos durante todo o uso do endereço. A ABI OS_CreateThread/OS_WakeupThreadDirect e o worker GDS continuam pendentes.

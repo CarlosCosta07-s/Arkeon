@@ -669,3 +669,18 @@ O NitroSDK fixado em ntrtwl/NitroSDK na revisão eaae40f199c0a8827947afbc33227b6
 
 A medição de layout não implementa troca de contexto ARM, preempção nem a ABI das funções de criação/wakeup. O worker host continua executando código C compilado para o host sob o run-token cooperativo do Arkeon; a stack nativa do SO não é a stack guest de 0x800 bytes fornecida pelo GDS.
 
+
+
+### Subetapa 1.30 — Tradução reversa de ponteiros host para endereços guest (10/12/2026)
+
+A ABI OS_CreateThread recebe ponteiros C que já passaram pela tradução guest→host. Antes de registrar OSThread ou stack, o Arkeon precisa provar que o ponteiro pertence a uma região viva da sessão e que todo o acesso cabe nessa região. Foi adicionada a tradução inversa no mapa de memória:
+
+- [x] Resolver ponteiro host → guest somente dentro de uma região guest atualmente mapeada.
+- [x] Validar tamanho integral do acesso, alinhamento e limites de 32 bits.
+- [x] Rejeitar ponteiros nulos, externos, desalinhados, fora da região e acessos que cruzem o limite.
+- [x] Aceitar regiões emprestadas e próprias sem desreferenciar o ponteiro fornecido.
+- [x] Cobrir ida e volta guest→host→guest e rejeição de intervalos inválidos com testes unitários.
+- [ ] Integrar a validação dos argumentos OSThread* e stack ao futuro dispatcher C de OS_CreateThread.
+- [ ] Manter a sessão guest e os backings vivos durante a execução do worker; a tradução não resolve lifetime nem sincronização.
+
+A API converte endereços numéricos e não torna o ponteiro seguro por si só. O chamador continua responsável por obter o run-token, impedir acesso Rust concorrente e não usar o endereço depois do teardown. Ela não implementa OS_CreateThread nem inicia GDS.

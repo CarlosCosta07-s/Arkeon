@@ -793,6 +793,13 @@ pub enum GuestMemoryError {
         /// Comprimento do acesso.
         length: u64,
     },
+    /// O ponteiro host não corresponde a um intervalo válido em uma região guest.
+    UnmappedHostPointer {
+        /// Endereço numérico do ponteiro no processo host.
+        pointer: usize,
+        /// Tamanho do acesso que precisa caber no backing.
+        access_size: usize,
+    },
     /// O acesso começa ou termina fora dos limites de uma única região.
     CrossesRegionBoundary {
         /// Início do acesso.
@@ -872,6 +879,13 @@ impl Display for GuestMemoryError {
                 "acesso guest não mapeado: {:#010x} ({length} bytes)",
                 start.get()
             ),
+            Self::UnmappedHostPointer {
+                pointer,
+                access_size,
+            } => write!(
+                formatter,
+                "ponteiro host {pointer:#x} ({access_size} bytes) não pertence a uma região guest mapeada"
+            ),
             Self::CrossesRegionBoundary { start, length } => write!(
                 formatter,
                 "acesso guest em {:#010x} ({length} bytes) cruza o limite de uma região",
@@ -943,6 +957,17 @@ impl GuestMemoryBacking<'_> {
         match self {
             Self::Borrowed(_) => None,
             Self::Owned(bytes) => Some(bytes.shared_backing()),
+        }
+    }
+
+    fn base_pointer(&self) -> Result<NonNull<u8>, GuestMemoryError> {
+        match self {
+            Self::Borrowed(bytes) => NonNull::new(bytes.as_ptr().cast_mut())
+                .ok_or(GuestMemoryError::AllocationFailed),
+            Self::Owned(bytes) => bytes
+                .shared_backing()
+                .base_pointer()
+                .map_err(|_| GuestMemoryError::SharedBackingPoisoned),
         }
     }
 }
@@ -1169,6 +1194,81 @@ impl<'a> GuestMemoryMap<'a> {
             .find(|region| region.id == id)?
             .bytes
             .shared_backing()
+    }
+
+    /// Converte um ponteiro host obtido de Arkeon_DsPtr de volta ao endereço guest.
+    ///
+    /// A conversão só considera regiões atualmente mapeadas no mapa deste
+    /// processador. O intervalo inteiro precisa caber numa região; o endereço
+    /// guest e o ponteiro host precisam satisfazer o alinhamento solicitado.
+    /// Ponteiros em MMIO, VRAM especializada, dados estáticos do host ou
+    /// backings já liberados são rejeitados.
+    ///
+    /// A consulta compara somente os endereços numéricos dos backings e não
+    /// desreferencia o ponteiro fornecido. O chamador ainda precisa manter a
+    /// sessão e o backing vivos e possuir o run-token antes de usar o endereço.
+    pub fn resolve_guest_address(
+        &self,
+        host_pointer: *const u8,
+        access_size: usize,
+        required_alignment: usize,
+    ) -> Result<GuestAddress, GuestMemoryError> {
+        if access_size == 0 {
+            return Err(GuestMemoryError::EmptyPointerAccess);
+        }
+        if !required_alignment.is_power_of_two() {
+            return Err(GuestMemoryError::InvalidPointerAlignment(
+                required_alignment,
+            ));
+        }
+
+        let pointer_value = host_pointer as usize;
+        if pointer_value == 0 || !pointer_value.is_multiple_of(required_alignment) {
+            return Err(GuestMemoryError::UnmappedHostPointer {
+                pointer: pointer_value,
+                access_size,
+            });
+        }
+
+        for region in &self.regions {
+            let base_pointer = region.bytes.base_pointer()?;
+            let base_value = base_pointer.as_ptr() as usize;
+            let Some(offset) = pointer_value.checked_sub(base_value) else {
+                continue;
+            };
+            let Some(end_offset) = offset.checked_add(access_size) else {
+                continue;
+            };
+            if end_offset > region.bytes.len() {
+                continue;
+            }
+
+            let guest_value = u64::from(region.range.start.get())
+                .checked_add(u64::try_from(offset).map_err(|_| {
+                    GuestMemoryError::UnmappedHostPointer {
+                        pointer: pointer_value,
+                        access_size,
+                    }
+                })?)
+                .filter(|value| *value <= u64::from(u32::MAX))
+                .ok_or(GuestMemoryError::UnmappedHostPointer {
+                    pointer: pointer_value,
+                    access_size,
+                })?;
+            let guest_address = GuestAddress::new(guest_value as u32);
+            if !(guest_address.get() as usize).is_multiple_of(required_alignment) {
+                return Err(GuestMemoryError::UnalignedPointer {
+                    address: guest_address,
+                    alignment: required_alignment,
+                });
+            }
+            return Ok(guest_address);
+        }
+
+        Err(GuestMemoryError::UnmappedHostPointer {
+            pointer: pointer_value,
+            access_size,
+        })
     }
 
     /// Resolve um intervalo guest para o endereço do backing no processo host.
@@ -1710,6 +1810,24 @@ impl GuestMemorySession {
         value: u32,
     ) -> Result<(), GuestMemoryError> {
         self.write(domain, guest_address, &value.to_le_bytes())
+    }
+
+    /// Converte ponteiro host de uma sessão para endereço guest do mesmo domínio.
+    ///
+    /// Útil para validar argumentos pointer-like recebidos por uma ABI C depois
+    /// de Arkeon_DsPtr. Somente backings atualmente mapeados são aceitos.
+    pub fn resolve_guest_address(
+        &self,
+        domain: GuestMemoryDomain,
+        host_pointer: *const u8,
+        access_size: usize,
+        required_alignment: usize,
+    ) -> Result<GuestAddress, GuestMemoryError> {
+        self.memory_for_domain(domain).resolve_guest_address(
+            host_pointer,
+            access_size,
+            required_alignment,
+        )
     }
 
     /// Retorna o intervalo guest da região informada.
@@ -4792,6 +4910,64 @@ mod tests {
             memory.resolve_host_pointer(GuestAddress::new(0x0200_803C), 8, 4),
             Err(GuestMemoryError::CrossesRegionBoundary { .. })
         ));
+    }
+
+    #[test]
+    fn reverse_host_pointer_resolution_returns_only_the_mapped_guest_range() {
+        let mut memory = GuestMemoryMap::new();
+        let guest_start = GuestAddress::new(0x0200_8000);
+        memory
+            .allocate_owned_region(guest_start, 64)
+            .expect("alocar backing host próprio");
+
+        let guest_address = GuestAddress::new(guest_start.get() + 16);
+        let host_pointer = memory
+            .resolve_host_pointer(guest_address, 16, 8)
+            .expect("resolver o intervalo guest para host");
+        assert_eq!(
+            memory.resolve_guest_address(host_pointer.as_ptr(), 16, 8),
+            Ok(guest_address)
+        );
+
+        let last_byte = memory
+            .resolve_host_pointer(GuestAddress::new(guest_start.get() + 63), 1, 1)
+            .expect("resolver último byte");
+        assert!(matches!(
+            memory.resolve_guest_address(last_byte.as_ptr(), 2, 1),
+            Err(GuestMemoryError::UnmappedHostPointer { access_size: 2, .. })
+        ));
+        assert!(matches!(
+            memory.resolve_guest_address(std::ptr::null(), 4, 4),
+            Err(GuestMemoryError::UnmappedHostPointer { .. })
+        ));
+        assert_eq!(
+            memory.resolve_guest_address(host_pointer.as_ptr(), 0, 1),
+            Err(GuestMemoryError::EmptyPointerAccess)
+        );
+        assert_eq!(
+            memory.resolve_guest_address(host_pointer.as_ptr(), 4, 3),
+            Err(GuestMemoryError::InvalidPointerAlignment(3))
+        );
+        assert!(matches!(
+            memory.resolve_guest_address(0x1234usize as *const u8, 4, 4),
+            Err(GuestMemoryError::UnmappedHostPointer { .. })
+        ));
+    }
+
+    #[test]
+    fn reverse_host_pointer_resolution_rejects_borrowed_backings() {
+        let mut bytes = [0_u8; 32];
+        let mut memory = GuestMemoryMap::new();
+        memory
+            .map_region(GuestAddress::new(0x0200_A000), &mut bytes)
+            .expect("mapear backing emprestado");
+        let pointer = memory
+            .resolve_host_pointer(GuestAddress::new(0x0200_A008), 4, 4)
+            .expect("resolver ponteiro do backing emprestado");
+        assert_eq!(
+            memory.resolve_guest_address(pointer.as_ptr(), 4, 4),
+            Ok(GuestAddress::new(0x0200_A008))
+        );
     }
 
     #[test]
