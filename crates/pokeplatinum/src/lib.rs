@@ -3986,8 +3986,7 @@ mod upstream_save_table_tests {
             } else if data_id == 17 {
                 const RECORD_MIXED_RNG_SIZE: usize = 44;
                 assert_eq!(body_size % RECORD_MIXED_RNG_SIZE, 0);
-                let (records, remainder) =
-                    page[..body_size].as_chunks::<RECORD_MIXED_RNG_SIZE>();
+                let (records, remainder) = page[..body_size].as_chunks::<RECORD_MIXED_RNG_SIZE>();
                 assert!(
                     remainder.is_empty(),
                     "RecordMixedRNG_Init não pode deixar bytes residuais"
