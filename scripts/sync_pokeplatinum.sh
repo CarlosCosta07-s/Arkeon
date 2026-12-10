@@ -49,6 +49,7 @@ printf '%s\n' \
     '/generated/moves.txt' \
     '/generated/items.txt' \
     '/generated/poketch_apps.txt' \
+    '/generated/backdrops.txt' \
     '/generated/trainer_classes.txt' \
     '/generated/pokemon_sprite_attributes.txt' \
     '/generated/pokemon_contest_types.txt' \
@@ -200,6 +201,7 @@ for path in \
     generated/moves.txt \
     generated/items.txt \
     generated/poketch_apps.txt \
+    generated/backdrops.txt \
     generated/trainer_classes.txt \
     generated/pokemon_sprite_attributes.txt \
     generated/pokemon_contest_types.txt \
