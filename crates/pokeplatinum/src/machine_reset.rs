@@ -44,6 +44,19 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ),
     // Ponteiro global da unidade original de RecordMixedRNG_Init.
     ("sRNGCollection", UnitGlobalReset::ClearedByMachineReset),
+    // main.c: NitroMain chama InitApplication antes de RunApplication; os três
+    // campos de ApplicationArgs são escritos no fluxo que enfileira a aplicação.
+    ("sApplication", UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse),
+    // main.c: o resultado é escrito pelo responder PM antes de HandleConsoleFold.
+    (
+        "sSavedBacklightState",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    // main.c: NitroMain define FALSE antes de entrar no loop que consulta a flag.
+    (
+        "gIgnoreCartridgeForWake",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
     // SaveData_CardSave_Init limpa a flag antes de iniciar cada gravação.
     (
         "sSaveComplete",
