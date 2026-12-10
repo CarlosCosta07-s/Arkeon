@@ -2558,7 +2558,7 @@ int Arkeon_SpecialEncounter_Init_Probe(
     }
     return 1;
 }
-"#
+"#,
             );
         }
 
