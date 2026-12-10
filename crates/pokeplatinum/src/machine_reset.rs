@@ -55,7 +55,7 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sSavedBacklightState",
         UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
     ),
-    // main.c: NitroMain define FALSE antes de entrar no loop que consulta a flag.
+    // main.c wrapper zera a flag como o crt0 faria, antes da entrada upstream.
     (
         "gIgnoreCartridgeForWake",
         UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
