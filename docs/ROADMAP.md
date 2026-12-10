@@ -613,9 +613,37 @@ Esta etapa estende o caminho depois de InitSystem sem substituir as funções de
 - [x] Corrigir a assinatura de MI_CpuFillFast para o valor de 32 bits do contrato Nitro; InitVRAM preenche OAM com a palavra 0x000000C0, não com repetição do byte 0xC0.
 - [x] Expor probes para InitVRAM e InitKeypadAndTouchpad no objeto C original e adicionar run_platinum_post_init.
 - [x] Adicionar teste integrado que prepara backings VRAM/palette/OAM com um padrão e chama as duas rotinas upstream, verificando o resultado e os contadores de falha.
-- [ ] Obter aprovação de formatação, compilação, teste integrado, ABI C/Rust e Clippy no Linux/Windows, além do build SDL3/OpenGL.
-- [ ] Incorporar esse estágio ao launcher de sessão real após InitSystem, antes de iniciar NitroMain; o loop principal ainda não está executando.
+- [x] Aprovar formatação, compilação, testes integrados, ABI C/Rust e Clippy no Linux e Windows; build SDL3/OpenGL também aprovado na execução #48431427046.
+- [x] Integrar a chamada de InitVRAM e InitKeypadAndTouchpad ao diagnóstico `--run-init-system`, imediatamente depois do InitSystem original.
+- [ ] Integrar o mesmo estágio ao runtime persistente que manterá a sessão durante NitroMain e o loop de frames.
 - [ ] Validar o primeiro frame e a tela inicial com uma imagem ARM9 e um cartucho Platinum legítimos no ambiente do usuário.
 
-O tradutor MI só converte valores de ponteiro dentro das janelas DS guest conhecidas (0x02xxxxxx–0x07xxxxxx) quando existe binding de sessão. O callback resolve o intervalo por meio dos backings especializados de VRAM LCDC, palette/OAM ou memória comum; nenhuma rotina C recebe um ponteiro host fabricado para um intervalo não mapeado. O teste sem ROM verifica apenas as rotinas originais de hardware e o comportamento das APIs host, não o boot do jogo.
+O tradutor MI só converte valores de ponteiro dentro das janelas DS guest conhecidas (0x02xxxxxx–0x07xxxxxx) quando existe binding de sessão. O callback resolve o intervalo por meio dos backings especializados de VRAM LCDC, palette/OAM ou memória comum; nenhuma rotina C recebe um ponteiro host fabricado para um intervalo não mapeado. Os testes sem ROM verificam as rotinas originais de hardware e os adaptadores host, não o boot completo do jogo.
+
+### Subetapa 1.27 — Serviços PM e RTC do prefixo NitroMain (10/12/2026)
+
+Esta etapa liga o início de NitroMain aos responders ARM7 já existentes no Arkeon. Não cria outro relógio nem duplica o dispositivo de energia: a consulta usa a FIFO PXI tag 8 (PM) e a leitura RTC usa a FIFO tag 5, atualizando os registradores compartilhados da sessão.
+
+- [x] Configurar o dispositivo RTC por sessão antes de PXI_InitFifo, preservando um relógio/offset fornecido pelo frontend; o diagnóstico sem configuração usa UTC como fallback explícito.
+- [x] Expor a leitura dos registradores RTC do OSSystemWork ao serviço PXI da sessão.
+- [x] Implementar a ponte C RTC_Init / RTC_GetDateTimeAsync / RTC_ConvertDateTimeToSecond usando a resposta do responder ARM7 e os registradores BCD DS.
+- [x] Importar o ciclo de vida/cache C de RTC de Platinum em uma unidade host isolada, evitando incluir inlines de campo/overlays e suas dependências gráficas não disponíveis nesta etapa.
+- [x] Exportar PM_GetBackLight pela ABI C e disponibilizar consulta Rust segura do estado das duas telas.
+- [x] Estender o diagnóstico `--run-init-system` para executar a consulta PM e o InitRTC C original depois das rotinas VRAM/input.
+- [ ] Aprovar os testes RTC/PM, ABI C/Rust e Clippy nas matrizes Linux/Windows/Android.
+- [ ] Obter o deslocamento UTC local real do adaptador Winit/SDL3; o fallback atual do diagnóstico é UTC (offset zero), não o fuso local do usuário.
+- [ ] Promover essa sequência do diagnóstico CLI para o runtime persistente antes de InitApplication/NitroMain.
+
+O teste RTC usa hora fixa para validar a ida/volta PXI, os registradores BCD e o cache C original. Isso não comprova ainda um relógio local correto em todos os hosts, execução assíncrona real do RTC ou atualização por VBlank dentro do loop do jogo.
+
+### Subetapa 1.28 — Estado de swap de cena original antes de InitRTC (10/12/2026)
+
+O código de Platinum em `src/unk_0202419C.c` limpa o pequeno estado estático de solicitação de swap de buffers entre PM_GetBackLight e InitRTC. A unidade host isolada mantém essa inicialização original sem fingir que o motor GX já realiza o swap.
+
+- [x] Importar o corpo original de sub_0202419C e adicionar um probe estreito para o estado pendente.
+- [x] Compilar a unidade C com a biblioteca Platinum host.
+- [x] Executar sub_0202419C no diagnóstico entre PM_GetBackLight e InitRTC e falhar se o estado continuar pendente.
+- [ ] Aprovar formatação, compilação, teste do estado de swap, ABI C/Rust e Clippy no Linux/Windows.
+- [ ] Implementar os serviços reais G3X_Reset e G3_SwapBuffers/G3_RequestSwapBuffers no caminho GX do Arkeon, respeitando estado de FIFO, buffer e VBlank.
+- [ ] Executar NitroMain até InitApplication, fontes e SaveData_Init; esse estágio não inicia overlays nem o loop de frames.
 
