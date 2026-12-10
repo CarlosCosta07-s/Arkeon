@@ -3936,7 +3936,8 @@ mod upstream_save_table_tests {
                 }
             } else if data_id == 36 {
                 assert_eq!(
-                    body_size % 4, 0,
+                    body_size % 4,
+                    0,
                     "WiFiPlazaQuestion usa preenchimento por palavra"
                 );
                 let mut sentinel_words = 0;
