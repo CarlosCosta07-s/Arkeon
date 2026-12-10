@@ -4207,10 +4207,8 @@ mod upstream_save_table_tests {
                 );
                 super::ffi::reset_rng_unit_globals_for_test();
             } else if data_id == 12 {
-                let encoded_date_and_time =
-                    (((26_u64 * 32 + 12) * 32 + 7) * 32 + 12) * 32 + 34;
-                let expected_seed =
-                    (encoded_date_and_time * 32 + 56 + 0x42) as u32;
+                let encoded_date_and_time = (((26_u64 * 32 + 12) * 32 + 7) * 32 + 12) * 32 + 34;
+                let expected_seed = (encoded_date_and_time * 32 + 56 + 0x42) as u32;
                 assert!(
                     super::ffi::underground_init_probe(page.as_ptr(), expected_seed),
                     "Underground_Init deve zerar o bloco e combinar RTC e VBlank originais no randomSeed"
