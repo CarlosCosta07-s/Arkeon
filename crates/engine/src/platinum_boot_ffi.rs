@@ -635,10 +635,10 @@ pub unsafe extern "C" fn pm_get_backlight(
     // SAFETY: o contrato C exige que os ponteiros não nulos sejam saídas válidas.
     unsafe {
         if !top.is_null() {
-            top.write(c_int::from(top_on));
+            top.write(core::ffi::c_int::from(top_on));
         }
         if !bottom.is_null() {
-            bottom.write(c_int::from(bottom_on));
+            bottom.write(core::ffi::c_int::from(bottom_on));
         }
     }
 }
