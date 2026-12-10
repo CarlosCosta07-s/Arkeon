@@ -1,6 +1,6 @@
 //! Testes de ABI das rotinas RNG originais extraídas de math_util.c de Platinum.
 
-use crate::UPSTREAM_RNG_TEST_LOCK;
+use crate::UPSTREAM_GAME_GLOBALS_TEST_LOCK;
 
 #[allow(unsafe_code)]
 unsafe extern "C" {
@@ -16,7 +16,7 @@ unsafe extern "C" {
 #[test]
 #[allow(unsafe_code)]
 fn original_platinum_rngs_match_their_upstream_sequences_and_reset() {
-    let _rng_guard = UPSTREAM_RNG_TEST_LOCK
+    let _rng_guard = UPSTREAM_GAME_GLOBALS_TEST_LOCK
         .lock()
         .expect("lock global de RNG Platinum");
     // SAFETY: a crate test accesses these original process-global RNG states

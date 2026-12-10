@@ -1453,7 +1453,7 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         | "Poketch_Init"
         | "Daycare_Init"
         | "ImageClips_Init"
-        | "FieldOverworldState_Init" => 4,
+        | "FieldOverworldState_Init" | "Underground_Init" => 4,
         "TrainerCaseSaveData_Init" | "Player_Init" | "Mailbox_Init" => 4,
         "SystemData_Clear" => 8,
         _ => 1,
@@ -2647,6 +2647,10 @@ mod ffi {
             expected_swarm: u32,
         ) -> i32;
         #[cfg(test)]
+        fn Arkeon_Underground_Init_SetVBlankCounter(value: u32) -> u32;
+        #[cfg(test)]
+        fn Arkeon_Underground_Init_Probe(underground: *const u8, expected_seed: u32) -> i32;
+        #[cfg(test)]
         fn MTRNG_SetSeed(seed: u32);
         #[cfg(test)]
         fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
@@ -2781,14 +2785,41 @@ mod ffi {
     }
 
     #[cfg(test)]
+    pub(super) fn underground_init_probe(underground: *const u8, expected_seed: u32) -> bool {
+        // SAFETY: o probe C compara a página com um objeto Underground zerado
+        // que contém somente o seed e o bitfield definido pelo initFunc original.
+        unsafe { Arkeon_Underground_Init_Probe(underground, expected_seed) == 1 }
+    }
+
+    #[cfg(test)]
+    pub(super) struct VBlankCounterGuard {
+        previous: u32,
+    }
+
+    #[cfg(test)]
+    impl Drop for VBlankCounterGuard {
+        fn drop(&mut self) {
+            // SAFETY: UPSTREAM_GAME_GLOBALS_TEST_LOCK serializa o acesso ao gSystem.
+            unsafe { Arkeon_Underground_Init_SetVBlankCounter(self.previous) };
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_vblank_counter_for_test(value: u32) -> VBlankCounterGuard {
+        // SAFETY: chamado somente sob UPSTREAM_GAME_GLOBALS_TEST_LOCK.
+        let previous = unsafe { Arkeon_Underground_Init_SetVBlankCounter(value) };
+        VBlankCounterGuard { previous }
+    }
+
+    #[cfg(test)]
     pub(super) fn seed_mtrng_for_test(seed: u32) {
-        // SAFETY: chamado somente sob UPSTREAM_RNG_TEST_LOCK.
+        // SAFETY: chamado somente sob UPSTREAM_GAME_GLOBALS_TEST_LOCK.
         unsafe { MTRNG_SetSeed(seed) };
     }
 
     #[cfg(test)]
     pub(super) fn reset_rng_unit_globals_for_test() {
-        // SAFETY: chamado somente sob UPSTREAM_RNG_TEST_LOCK.
+        // SAFETY: chamado somente sob UPSTREAM_GAME_GLOBALS_TEST_LOCK.
         unsafe { Arkeon_Pokeplatinum_ResetRngUnitGlobals() };
     }
 
@@ -3964,9 +3995,9 @@ mod upstream_extra_save_table_tests {
 }
 
 /// Contador VBlank determinístico para o teste isolado de GameRecords_Init.
-/// Serializa testes que compartilham as globais RNG originais de Platinum.
+/// Serializa testes que compartilham globais mutáveis originais de Platinum (RNG e System).
 #[cfg(test)]
-pub(crate) static UPSTREAM_RNG_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static UPSTREAM_GAME_GLOBALS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Retorna o contador fixo usado pela fixture isolada de GameRecords_Init.
 #[cfg(test)]
@@ -4086,7 +4117,7 @@ mod upstream_save_table_tests {
 
     #[test]
     fn original_self_contained_initializers_execute_with_page_bounds() {
-        let _rng_guard = crate::UPSTREAM_RNG_TEST_LOCK
+        let _rng_guard = crate::UPSTREAM_GAME_GLOBALS_TEST_LOCK
             .lock()
             .expect("lock global de RNG Platinum");
         let entries = upstream_save_table_entries().expect("38 sizeFunc originais");
@@ -4102,6 +4133,7 @@ mod upstream_save_table_tests {
             (8, "Daycare_Init"),
             (9, "PalPad_Init"),
             (11, "FieldOverworldSave_Init"),
+            (12, "Underground_Init"),
             (13, "RegulationBattles_Init"),
             (14, "ImageClips_Init"),
             (15, "Mailbox_Init"),
@@ -4148,6 +4180,8 @@ mod upstream_save_table_tests {
             if data_id == 25 {
                 super::ffi::seed_mtrng_for_test(5489);
             }
+            let _vblank_guard = (data_id == 12)
+                .then(|| super::ffi::set_vblank_counter_for_test(0x42));
 
             initialize_supported_upstream_save_table_entry(data_id, page)
                 .expect("executar initFunc original");
@@ -4172,6 +4206,15 @@ mod upstream_save_table_tests {
                     "SpecialEncounter_Init deve consumir duas saídas do MT19937 original e inicializar todos os campos"
                 );
                 super::ffi::reset_rng_unit_globals_for_test();
+            } else if data_id == 12 {
+                let encoded_date_and_time =
+                    (((26_u64 * 32 + 12) * 32 + 7) * 32 + 12) * 32 + 34;
+                let expected_seed =
+                    (encoded_date_and_time * 32 + 56 + 0x42) as u32;
+                assert!(
+                    super::ffi::underground_init_probe(page.as_ptr(), expected_seed),
+                    "Underground_Init deve zerar o bloco e combinar RTC e VBlank originais no randomSeed"
+                );
             } else if data_id == 15 {
                 assert!(
                     super::ffi::mailbox_init_probe(page.as_ptr()),

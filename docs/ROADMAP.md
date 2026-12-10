@@ -881,6 +881,15 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Isolar a initFunc original SpecialEncounter_Init (ID 25) e reutilizar o MTRNG_Next original de math_util.c.
 - [x] Adicionar probe de todos os campos inicializados, incluindo RNG, Trophy Garden, Honey Trees, radar, roamers e rotas.
 - [x] Serializar os testes que compartilham o estado global do MT19937 e restaurar os globals após a fixture.
-- [ ] Validar compilação, testes, Clippy e ABI Android arm64 pela CI antes de promover 25/38 como cobertura confirmada.
+- [x] Validar compilação, testes e Clippy em Linux e Windows, ABI C/Rust e cross-compile Android arm64; cobertura confirmada 25/38.
 
 **Limite:** inicializador individual de um bloco de save; não equivale à sequência completa SaveTable_Clear/SaveData_Init nem valida layout persistido ARM32.
+### Subetapa 1.47 — Underground_Init, RTC e VBlank
+
+- [x] Extrair a initFunc original Underground_Init (ID 12) e preservar a fórmula RTC/VBlank do código Platinum.
+- [x] Incluir rtc.h e system.h da revisão upstream para usar GetCurrentDateTime e gSystem reais.
+- [x] Criar fixture determinística de RTC/VBlank; proteger e restaurar gSystem.vblankCounter sob lock compartilhado.
+- [x] Comparar a estrutura inteira com o estado esperado, incluindo randomSeed, bitfields, padding zerado e limite da página.
+- [ ] Validar Linux, Windows, Clippy, ABI C/Rust e Android arm64 antes de promover cobertura 26/38.
+
+**Limite:** initializer individual da página Underground; não habilita SaveData_Init/NitroMain nem comprova ainda compatibilidade de save retail ARM32.

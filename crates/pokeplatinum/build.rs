@@ -92,9 +92,10 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 25] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 26] = [
     "SystemData_Clear",
     "FieldOverworldSave_Init",
+    "Underground_Init",
     "FieldOverworldState_Init",
     "ImageClips_Init",
     "Player_Init",
@@ -1965,6 +1966,11 @@ fn write_upstream_save_table_size_probe(
             generated_unit.push_str("#include \"math_util.h\"\n");
         }
 
+        if init_function == "Underground_Init" {
+            // The original initializer reads both Nitro RTC and gSystem VBlank.
+            generated_unit.push_str("#include \"rtc.h\"\n#include \"system.h\"\n");
+        }
+
         if init_function == "Mailbox_Init" {
             generated_unit.push_str(
                 "#include \"charcode_util.h\"\n\
@@ -2562,6 +2568,29 @@ fn write_upstream_save_table_size_probe(
         generated_unit.push_str(&format!(
             "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    {init_function}(page);\n    return 1;\n}}\n"
         ));
+        if init_function == "Underground_Init" {
+            generated_unit.push_str(
+                r#"
+u32 Arkeon_Underground_Init_SetVBlankCounter(u32 value)
+{
+    u32 previous = gSystem.vblankCounter;
+    gSystem.vblankCounter = value;
+    return previous;
+}
+
+int Arkeon_Underground_Init_Probe(const Underground *underground, u32 expectedSeed)
+{
+    Underground expected;
+    if (underground == NULL) return 0;
+    memset(&expected, 0, sizeof(expected));
+    expected.randomSeed = expectedSeed;
+    expected.shouldSpawnNewBuriedObjects = TRUE;
+    return memcmp(underground, &expected, sizeof(expected)) == 0;
+}
+"#
+            );
+        }
+
         if init_function == "SpecialEncounter_Init" {
             generated_unit.push_str(
                 r#"
