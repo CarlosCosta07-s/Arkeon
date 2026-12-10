@@ -1829,9 +1829,7 @@ fn write_upstream_save_table_size_probe(
         );
         generated_unit.push_str(&format!("#include \"{primary_header}\"\n"));
         if init_function == "Player_Init" {
-            generated_unit.push_str(
-                "#include \"coins.h\"\n#include \"constants/versions.h\"\n",
-            );
+            generated_unit.push_str("#include \"coins.h\"\n#include \"constants/versions.h\"\n");
 
             // Player_Init delegates to four small original initializers and
             // TrainerInfo_Init's one-field game-code helper. Extract each
@@ -1885,12 +1883,7 @@ fn write_upstream_save_table_size_probe(
                 }
                 println!("cargo:rerun-if-changed={}", helper_path.display());
                 let mut helper = extract_c_function_named(&helper_source, helper_name)?;
-                replace_upstream_once(
-                    &mut helper,
-                    original_signature,
-                    local_signature,
-                    context,
-                )?;
+                replace_upstream_once(&mut helper, original_signature, local_signature, context)?;
                 if helper_name == "TrainerInfo_Init" {
                     replace_upstream_once(
                         &mut helper,
