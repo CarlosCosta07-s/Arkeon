@@ -962,8 +962,9 @@ impl GuestMemoryBacking<'_> {
 
     fn base_pointer(&self) -> Result<NonNull<u8>, GuestMemoryError> {
         match self {
-            Self::Borrowed(bytes) => NonNull::new(bytes.as_ptr().cast_mut())
-                .ok_or(GuestMemoryError::AllocationFailed),
+            Self::Borrowed(bytes) => {
+                NonNull::new(bytes.as_ptr().cast_mut()).ok_or(GuestMemoryError::AllocationFailed)
+            }
             Self::Owned(bytes) => bytes
                 .shared_backing()
                 .base_pointer()
