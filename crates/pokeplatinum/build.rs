@@ -991,21 +991,31 @@ fn write_seal_id_header(seals_path: &Path, out_dir: &Path) -> Result<(), String>
 }
 
 fn extract_c_macro(source: &str, name: &str) -> Result<String, String> {
-    let marker = format!("#define {name}");
-    let positions: Vec<_> = source
-        .match_indices(&marker)
-        .map(|(index, _)| index)
-        .collect();
+    let mut positions = Vec::new();
+    let mut source_offset = 0;
+
+    for line in source.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        let mut fields = trimmed.split_whitespace();
+        if fields.next() == Some("#define") {
+            if let Some(identifier) = fields.next() {
+                let identifier = identifier.split('(').next().unwrap_or(identifier);
+                if identifier == name {
+                    positions.push(source_offset + line.len() - trimmed.len());
+                }
+            }
+        }
+        source_offset += line.len();
+    }
+
     if positions.len() != 1 {
         return Err(format!(
-            "macro {name} deveria aparecer uma vez em party.c; encontrados {}",
+            "macro {name} deveria aparecer uma vez na fonte C upstream; encontradas {}",
             positions.len()
         ));
     }
 
-    let start = source[..positions[0]]
-        .rfind('\n')
-        .map_or(0, |index| index + 1);
+    let start = positions[0];
     let mut cursor = start;
     loop {
         let end = source[cursor..]
