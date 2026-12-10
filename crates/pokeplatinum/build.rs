@@ -1924,11 +1924,12 @@ fn write_upstream_save_table_size_probe(
                 "\nvoid Arkeon_FieldOverworldState_Init_Layout(size_t *values)\n{\n\
                      if (values == NULL) return;\n\
                      values[0] = sizeof(FieldOverworldState);\n\
-                     values[1] = offsetof(FieldOverworldState, blackOutWarpId);\n\
-                     values[2] = offsetof(FieldOverworldState, mapHistory);\n\
-                     values[3] = sizeof(OverworldMapHistory);\n\
-                     values[4] = offsetof(FieldOverworldState, playerData);\n\
-                     values[5] = sizeof(PlayerData);\n\
+                     values[1] = _Alignof(FieldOverworldState);\n\
+                     values[2] = offsetof(FieldOverworldState, blackOutWarpId);\n\
+                     values[3] = offsetof(FieldOverworldState, mapHistory);\n\
+                     values[4] = sizeof(OverworldMapHistory);\n\
+                     values[5] = offsetof(FieldOverworldState, playerData);\n\
+                     values[6] = sizeof(PlayerData);\n\
                  }\n",
             );
         }
