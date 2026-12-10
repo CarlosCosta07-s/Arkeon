@@ -3945,7 +3945,7 @@ mod upstream_save_table_tests {
                     "WiFiPlazaQuestion usa preenchimento por palavra"
                 );
                 let mut sentinel_words = 0;
-                for word in page[..body_size].chunks_exact(4) {
+                for word in page[..body_size].as_chunks::<4>().0 {
                     if word.iter().all(|byte| *byte == 0xFF) {
                         sentinel_words += 1;
                     } else {
