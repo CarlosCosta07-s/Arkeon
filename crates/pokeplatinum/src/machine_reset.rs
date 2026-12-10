@@ -76,6 +76,27 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     // narc.c: tabela NarcID -> caminho ROM. Array de ponteiros (seção de
     // dados relocada), apenas indexado para leitura pelo código original.
     ("sNarcPaths", UnitGlobalReset::NeverWrittenInitializedData),
+    // font.c (subconjunto original): FontWork e o ponteiro para ela.
+    ("work", UnitGlobalReset::ClearedByMachineReset),
+    ("sFontWork", UnitGlobalReset::ClearedByMachineReset),
+    // text.c (rotinas de glifo): atributos, tabela de meia-linha e cores.
+    ("sFontAttributesPtr", UnitGlobalReset::ClearedByMachineReset),
+    (
+        "sFontHalfRowLookupTable",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    ("sBgColor", UnitGlobalReset::ClearedByMachineReset),
+    ("sFgColor", UnitGlobalReset::ClearedByMachineReset),
+    ("sShadowColor", UnitGlobalReset::ClearedByMachineReset),
+    // font_manager.c: tabelas const de ponteiros de função (dados relocados).
+    (
+        "sLoadGlyphFuncs",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "sFreeGlyphFuncs",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
 ];
 
 #[allow(unsafe_code)]
@@ -84,6 +105,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetFontUnitGlobals();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
     // de ponteiro de dados é idêntica no ABI C das plataformas suportadas.
     #[allow(non_upper_case_globals)]
@@ -106,6 +128,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
         Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
         Arkeon_Pokeplatinum_ResetRngUnitGlobals();
+        Arkeon_Pokeplatinum_ResetFontUnitGlobals();
         core::ptr::addr_of_mut!(sRNGCollection).write(core::ptr::null_mut());
     }
 }

@@ -552,7 +552,7 @@ pub unsafe extern "C" fn fs_seek_file(p_file: *mut FsFileWire, offset: i32, orig
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Cursor;
 
     use crate::nitro_fs_runtime::NitroFsRuntime;
@@ -744,7 +744,7 @@ mod tests {
     }
 
     /// NARC mínimo (cabeçalho + BTAF + BTNF + GMIF) com membros sintéticos.
-    fn synthetic_narc(members: &[&[u8]]) -> Vec<u8> {
+    pub(crate) fn synthetic_narc(members: &[&[u8]]) -> Vec<u8> {
         let btaf_size = 12 + 8 * members.len();
         let btnf_size = 16;
         let image_size: usize = members.iter().map(|member| member.len()).sum();
@@ -787,7 +787,7 @@ mod tests {
     }
 
     /// ROM sintética com graphic/pl_font.narc (ID 0) e graphic/poketch.narc (ID 1).
-    fn synthetic_rom_with_graphic_narcs(font: &[u8], poketch: &[u8]) -> Vec<u8> {
+    pub(crate) fn synthetic_rom_with_graphic_narcs(font: &[u8], poketch: &[u8]) -> Vec<u8> {
         const FNT_OFFSET: usize = 0x180;
         const FAT_OFFSET: usize = 0x200;
         const FILE_OFFSET: usize = 0x240;

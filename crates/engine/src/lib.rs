@@ -65,6 +65,8 @@ pub mod platinum_boot_ffi;
 pub mod platinum_bootstrap;
 #[allow(unsafe_code)]
 pub mod platinum_card_ffi;
+#[cfg(test)]
+mod platinum_font_tests;
 #[allow(unsafe_code)]
 pub mod platinum_gx_ffi;
 pub mod platinum_init_system;

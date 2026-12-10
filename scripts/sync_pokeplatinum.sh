@@ -39,6 +39,11 @@ printf '%s\n' \
     '/src/system.c' \
     '/generated/fade_types.txt' \
     '/src/narc.c' \
+    '/src/charcode.c' \
+    '/src/font.c' \
+    '/src/font_manager.c' \
+    '/src/text.c' \
+    '/res/fonts/pl_font.order' \
     '/generated/vars_flags.txt' \
     '/generated/game_records.txt' \
     '/generated/pokemon_data_params.txt' \

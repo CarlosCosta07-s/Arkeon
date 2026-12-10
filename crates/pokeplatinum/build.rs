@@ -1143,6 +1143,172 @@ fn extract_c_global_declaration(source: &str, declaration: &str) -> Result<Strin
     Ok(matches[0].trim().to_owned())
 }
 
+/// Extrai, sem alterações, o trecho entre duas linhas exatas (inclusive).
+fn extract_c_line_range(source: &str, first: &str, last: &str) -> Result<String, String> {
+    let lines: Vec<&str> = source.lines().collect();
+    let starts: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| (line.trim_end() == first).then_some(index))
+        .collect();
+    if starts.len() != 1 {
+        return Err(format!(
+            "linha inicial {first:?} deveria aparecer uma vez no upstream; encontradas {}",
+            starts.len()
+        ));
+    }
+    let end = lines[starts[0]..]
+        .iter()
+        .position(|line| line.trim_end() == last)
+        .ok_or_else(|| format!("linha final {last:?} não encontrada após {first:?}"))?;
+    Ok(lines[starts[0]..=starts[0] + end].join("\n"))
+}
+
+/// Gera `res/fonts/pl_font.naix` a partir de `res/fonts/pl_font.order`.
+///
+/// O build upstream cria o índice com `nitroarc --index`: um enumerador por
+/// membro, na ordem do arquivo, com `.` trocado por `_`. Apenas nomes de
+/// arquivos são lidos; nenhum asset de fonte é usado.
+fn write_pl_font_naix(order_path: &Path, out_dir: &Path) -> Result<(), String> {
+    let order = fs::read_to_string(order_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", order_path.display()))?;
+    println!("cargo:rerun-if-changed={}", order_path.display());
+    let mut generated = String::from(
+        "/* Gerado de res/fonts/pl_font.order (pret/pokeplatinum 79f40c44924565dc1e88a498db9728f633dabe01). */\n#ifndef ARKEON_GENERATED_PL_FONT_NAIX\n#define ARKEON_GENERATED_PL_FONT_NAIX\nenum {\n",
+    );
+    let mut count = 0_usize;
+    for name in order.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'.')
+        {
+            return Err(format!(
+                "nome de membro inesperado em pl_font.order: {name:?}"
+            ));
+        }
+        generated.push_str(&format!("    {} = {count},\n", name.replace('.', "_")));
+        count += 1;
+    }
+    if count < 4 {
+        return Err(format!(
+            "pl_font.order deveria listar as 4 fontes; encontrados {count} membros"
+        ));
+    }
+    generated.push_str("};\n#endif\n");
+    let directory = out_dir.join("res").join("fonts");
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("não foi possível criar {}: {error}", directory.display()))?;
+    fs::write(directory.join("pl_font.naix"), generated)
+        .map_err(|error| format!("não foi possível gerar pl_font.naix: {error}"))
+}
+
+/// Gera a unidade C das fontes originais de Platinum.
+///
+/// font.c e text.c inteiros puxariam TextPrinter, janelas de BG, paletas e
+/// String, fora da fronteira atual. Esta unidade contém somente, sem
+/// alterações, o estado das fontes (FontWork, sFontArchiveData,
+/// sFontAttributes) e as rotinas que dependem apenas de FontManager e do heap,
+/// além do estado/rotinas de glifo de text.c usados por font_manager.c.
+fn write_upstream_font_unit(
+    font_source_path: &Path,
+    text_source_path: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let font = fs::read_to_string(font_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            font_source_path.display()
+        )
+    })?;
+    let text = fs::read_to_string(text_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            text_source_path.display()
+        )
+    })?;
+    if font.len() > 256 * 1024 || text.len() > 256 * 1024 {
+        return Err("font.c/text.c excede o limite de extração".to_owned());
+    }
+    println!("cargo:rerun-if-changed={}", font_source_path.display());
+    println!("cargo:rerun-if-changed={}", text_source_path.display());
+
+    let mut generated = String::from(
+        r#"/* Generated from pret/pokeplatinum src/font.c and src/text.c.
+ * Upstream revision: 79f40c44924565dc1e88a498db9728f633dabe01.
+ * Only the original font state, font manager lifecycle and glyph routines
+ * are included; text printers, windows and palettes are outside this unit.
+ */
+#include <nitro.h>
+#include <string.h>
+
+#include "constants/heap.h"
+#include "constants/narc.h"
+
+#include "charcode.h"
+#include "font.h"
+#include "font_manager.h"
+#include "heap.h"
+#include "text.h"
+
+#include "res/fonts/pl_font.naix"
+
+/* Comparações int/enum/size_t do código original. */
+#if defined(__clang__)
+#pragma clang diagnostic ignored "-Wsign-compare"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#endif
+
+"#,
+    );
+
+    for declaration in [
+        "static const FontAttributes *sFontAttributesPtr = NULL;",
+        "static u16 sFontHalfRowLookupTable[4 * 4 * 4 * 4];",
+        "static u16 sBgColor, sFgColor, sShadowColor;",
+    ] {
+        generated.push_str(&extract_c_global_declaration(&text, declaration)?);
+        generated.push('\n');
+    }
+    generated.push('\n');
+    for name in [
+        "Text_SetFontAttributesPtr",
+        "Text_GenerateFontHalfRowLookupTable",
+        "Text_DecompressGlyph",
+    ] {
+        generated.push_str(&extract_c_function_named(&text, name)?);
+        generated.push_str("\n\n");
+    }
+
+    generated.push_str(&extract_c_line_range(
+        &font,
+        "typedef struct {",
+        "static FontWork *sFontWork = NULL;",
+    )?);
+    generated.push_str("\n\n");
+    for name in [
+        "Fonts_Init",
+        "Font_InitManager",
+        "Font_UseImmediateGlyphAccess",
+        "Font_UseLazyGlyphAccess",
+        "Font_Free",
+        "Font_TryLoadGlyph",
+        "Font_CalcCharArrayWidth",
+        "Font_GetAttribute",
+    ] {
+        generated.push_str(&extract_c_function_named(&font, name)?);
+        generated.push_str("\n\n");
+    }
+
+    // Estado de power-on (BSS zerada pelo crt0 Nitro) para o reset de máquina.
+    generated.push_str(
+        "void Arkeon_Pokeplatinum_ResetFontUnitGlobals(void)\n{\n    memset(&work, 0, sizeof(work));\n    sFontWork = NULL;\n    sFontAttributesPtr = NULL;\n    memset(sFontHalfRowLookupTable, 0, sizeof(sFontHalfRowLookupTable));\n    sBgColor = 0;\n    sFgColor = 0;\n    sShadowColor = 0;\n}\n",
+    );
+
+    fs::write(out_dir.join("platinum_font_upstream.c"), generated)
+        .map_err(|error| format!("não foi possível gerar unidade de fontes Platinum: {error}"))
+}
+
 /// Gera uma unidade C estreita com os fluxos RNG originais de math_util.c.
 ///
 /// Somente as rotinas RNG são extraídas: compilar math_util.c inteiro também
@@ -4471,6 +4637,14 @@ fn main() {
     println!("cargo:rerun-if-changed=src/system_upstream.c");
     println!("cargo:rerun-if-changed=src/system_global_upstream.c");
     println!("cargo:rerun-if-changed=src/narc_upstream.c");
+    println!("cargo:rerun-if-changed=src/charcode_upstream.c");
+    println!("cargo:rerun-if-changed=src/font_manager_upstream.c");
+    for unit in ["charcode.c", "font_manager.c"] {
+        println!(
+            "cargo:rerun-if-changed={}",
+            upstream_source_dir.join(unit).display()
+        );
+    }
     println!("cargo:rerun-if-changed=src/rtc_upstream.c");
     println!("cargo:rerun-if-changed=src/scene_state_upstream.c");
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
@@ -4661,6 +4835,22 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     )
     .expect("gerar probes C das funções originais do backup/save");
 
+    write_pl_font_naix(
+        &upstream_root
+            .join("res")
+            .join("fonts")
+            .join("pl_font.order"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("índice pl_font.naix não pôde ser gerado: {error}"));
+    write_upstream_font_unit(
+        &upstream_source_dir.join("font.c"),
+        &upstream_source_dir.join("text.c"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| {
+        panic!("rotinas de fonte originais de Platinum não puderam ser preparadas: {error}")
+    });
     write_upstream_rng_unit(
         &upstream_source_dir.join("math_util.c"),
         &upstream_include_dir.join("math_util.h"),
@@ -4684,6 +4874,9 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/rtc_upstream.c")
         .file("src/scene_state_upstream.c")
         .file(out_dir.join("platinum_rng_upstream.c"))
+        .file(out_dir.join("platinum_font_upstream.c"))
+        .file("src/charcode_upstream.c")
+        .file("src/font_manager_upstream.c")
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
