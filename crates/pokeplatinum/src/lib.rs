@@ -1448,7 +1448,8 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         | "Pokedex_Init"
         | "RecordMixedRNG_Init"
         | "Poketch_Init"
-        | "Daycare_Init" => 4,
+        | "Daycare_Init"
+        | "ImageClips_Init" => 4,
         "TrainerCaseSaveData_Init" => 4,
         _ => 1,
     }
@@ -2630,6 +2631,8 @@ mod ffi {
         fn Arkeon_SaveTable_InitializeSupported(data_id: u32, page: *mut u8) -> i32;
         #[cfg(test)]
         fn Arkeon_Daycare_Init_Layout(values: *mut usize);
+        #[cfg(test)]
+        fn Arkeon_ImageClips_Init_Layout(values: *mut usize);
         fn Arkeon_ExtraSaveTable_RawSizes(values: *mut usize);
         #[cfg(test)]
         fn Arkeon_SaveTable_OriginalLayout(values: *mut usize);
@@ -2689,6 +2692,17 @@ mod ffi {
     }
 
     #[cfg(test)]
+    pub(super) fn image_clips_init_layout() -> [usize; 13] {
+        let mut values = [0_usize; 13];
+
+        // SAFETY: o probe C escreve exatamente treze valores size_t no array exclusivo
+        // fornecido e não recebe nem desreferencia ponteiros guest.
+        unsafe { Arkeon_ImageClips_Init_Layout(values.as_mut_ptr()) };
+
+        values
+    }
+
+    #[cfg(test)]
     pub(super) fn daycare_init_layout() -> [usize; 10] {
         let mut values = [0_usize; 10];
 
@@ -2701,7 +2715,7 @@ mod ffi {
 
     pub(super) fn save_table_initialize_supported(data_id: u32, page: *mut u8) -> i32 {
         // SAFETY: o chamador Rust valida o ID e o comprimento pela sizeFunc
-        // original; o dispatcher só chama os sete corpos extraídos e auditados.
+        // original; o dispatcher só chama corpos extraídos e auditados.
         unsafe { Arkeon_SaveTable_InitializeSupported(data_id, page) }
     }
 
@@ -3892,6 +3906,7 @@ mod upstream_save_table_tests {
             (9, "PalPad_Init"),
             (11, "FieldOverworldSave_Init"),
             (13, "RegulationBattles_Init"),
+            (14, "ImageClips_Init"),
             (16, "PoffinCase_Init"),
             (17, "RecordMixedRNG_Init"),
             (18, "Journal_Init10"),
@@ -3925,7 +3940,7 @@ mod upstream_save_table_tests {
             );
             let mut storage = AlignedSavePage([0xA5; 65_536]);
             let page = &mut storage.0[..body_size + 16];
-            if data_id == 5 {
+            if data_id == 5 || data_id == 14 {
                 // SaveTable_Clear zera a página antes de chamar a initFunc original.
                 page[..body_size].fill(0);
             }
@@ -4118,6 +4133,95 @@ mod upstream_save_table_tests {
                 assert!(
                     page[history..body_size].iter().all(|byte| *byte == 0),
                     "histórico Pokémon deve iniciar vazio"
+                );
+            } else if data_id == 14 {
+                let layout = super::ffi::image_clips_init_layout();
+                assert_eq!(
+                    layout[0], body_size,
+                    "ImageClips_SaveSize deve corresponder ao layout C original"
+                );
+
+                let photo_base = layout[1];
+                let photo_count = layout[2];
+                let photo_size = layout[3];
+                let photo_magic = layout[4];
+                let contest_photo_base = layout[5];
+                let contest_photo_count = layout[6];
+                let contest_photo_size = layout[7];
+                let contest_photo_magic = layout[8];
+                let fashion_case_base = layout[9];
+                let backdrop_flags_offset = layout[10];
+                let backdrop_flags_size = layout[11];
+                let backdrop_count = layout[12];
+
+                assert_eq!(photo_count, 11, "Platinum mantém onze fotos salvas");
+                assert_eq!(contest_photo_count, 5, "Platinum mantém cinco fotos de concurso");
+                assert_eq!(backdrop_count, 18, "BACKDROP_COUNT da revisão fixada");
+                assert_eq!(backdrop_flags_size, 6 * 4);
+                assert!(photo_base + photo_count * photo_size <= body_size);
+                assert!(contest_photo_base + contest_photo_count * contest_photo_size <= body_size);
+                assert!(fashion_case_base + backdrop_flags_offset + backdrop_flags_size <= body_size);
+
+                for index in 0..photo_count {
+                    let start = photo_base + index * photo_size;
+                    let magic = start + photo_magic;
+                    assert_eq!(
+                        u32::from_le_bytes(page[magic..magic + 4].try_into().unwrap()),
+                        0x1234,
+                        "DressUpPhoto_InitInternal deve gravar PHOTO_EMPTY_MAGIC"
+                    );
+                    assert!(
+                        page[start..start + photo_size]
+                            .iter()
+                            .enumerate()
+                            .all(|(offset, byte)| {
+                                (photo_magic..photo_magic + 4).contains(&offset) || *byte == 0
+                            }),
+                        "cada DressUpPhoto deve iniciar zerada exceto PHOTO_EMPTY_MAGIC"
+                    );
+                }
+
+                for index in 0..contest_photo_count {
+                    let start = contest_photo_base + index * contest_photo_size;
+                    let magic = start + contest_photo_magic;
+                    assert_eq!(
+                        u32::from_le_bytes(page[magic..magic + 4].try_into().unwrap()),
+                        0x1234,
+                        "inline_02029BFC_1 deve gravar PHOTO_EMPTY_MAGIC"
+                    );
+                    assert!(
+                        page[start..start + contest_photo_size]
+                            .iter()
+                            .enumerate()
+                            .all(|(offset, byte)| {
+                                (contest_photo_magic..contest_photo_magic + 4).contains(&offset)
+                                    || *byte == 0
+                            }),
+                        "cada foto de concurso deve iniciar zerada exceto PHOTO_EMPTY_MAGIC"
+                    );
+                }
+
+                let flags = fashion_case_base + backdrop_flags_offset;
+                let mut expected_flags = vec![0_u8; backdrop_flags_size];
+                for backdrop in 0..backdrop_count {
+                    expected_flags[backdrop] = backdrop_count as u8;
+                }
+                assert_eq!(
+                    &page[flags..flags + backdrop_flags_size],
+                    expected_flags,
+                    "FashionCase_Init deve atribuir BACKDROP_COUNT a cada cenário"
+                );
+                assert!(
+                    page[fashion_case_base..flags]
+                        .iter()
+                        .all(|byte| *byte == 0),
+                    "FashionCase deve zerar os acessórios antes dos flags de cenário"
+                );
+                assert!(
+                    page[flags + backdrop_flags_size..body_size]
+                        .iter()
+                        .all(|byte| *byte == 0),
+                    "ImageClips não deve escrever além de FashionCase"
                 );
             } else if data_id == 8 {
                 let layout = super::ffi::daycare_init_layout();
