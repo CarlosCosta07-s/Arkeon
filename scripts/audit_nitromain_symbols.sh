@@ -180,7 +180,7 @@ objdump -dr "$main_object" \
                     # With -ffunction-sections the relocation often names the
                     # local section (.text.foo / .bss.bar), not its symbol.
                     # Normalize section-symbol spellings before resolving them
-                    # against nm's function/definition inventory.
+                    # against the nm function/definition inventory.
                     sub(/^\.(text|bss|data|sdata|sbss)\./, "", symbol)
                     sub(/^\.rodata[0-9]*\./, "", symbol)
                     if (symbol != "") print current "\t" symbol
