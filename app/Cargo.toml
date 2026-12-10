@@ -3,6 +3,11 @@ name = "arkeon"
 version.workspace = true
 edition.workspace = true
 
+[lib]
+name = "arkeon"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 arkeon-cartridge = { path = "../crates/nds-format" }
 arkeon-ds-services = { path = "../crates/ds-services" }

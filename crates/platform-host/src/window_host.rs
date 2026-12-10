@@ -30,6 +30,8 @@ use winit::event_loop::{
 };
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
+#[cfg(target_os = "android")]
+use winit::platform::android::{activity::AndroidApp, EventLoopBuilderExtAndroid};
 
 /// Snapshot lógico da superfície para o presenter da plataforma.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -317,6 +319,8 @@ pub enum WindowHostError {
     WindowCreation(String),
     /// As dimensões configuradas para o canvas são vazias.
     InvalidCanvasExtent,
+    /// O event loop Android precisa receber o AndroidApp da NativeActivity.
+    AndroidAppRequired,
     /// A máquina de estados da superfície detectou uma falha irrecuperável.
     SurfaceLifecycle(SurfaceLifecycleError),
 }
@@ -327,6 +331,7 @@ impl Display for WindowHostError {
             Self::EventLoop(error) => write!(formatter, "event loop Winit: {error}"),
             Self::WindowCreation(error) => write!(formatter, "criação da janela: {error}"),
             Self::InvalidCanvasExtent => formatter.write_str("dimensões do canvas host vazias"),
+            Self::AndroidAppRequired => formatter.write_str("no Android, use WindowHost::with_android_app com o AndroidApp da NativeActivity"),
             Self::SurfaceLifecycle(error) => {
                 write!(formatter, "ciclo de vida da superfície: {error}")
             }
@@ -339,7 +344,7 @@ impl Error for WindowHostError {
         match self {
             Self::EventLoop(error) => Some(error),
             Self::SurfaceLifecycle(error) => Some(error),
-            Self::WindowCreation(_) | Self::InvalidCanvasExtent => None,
+            Self::WindowCreation(_) | Self::InvalidCanvasExtent | Self::AndroidAppRequired => None,
         }
     }
 }
@@ -367,17 +372,62 @@ impl WindowHost {
 
     /// Cria o host com dimensões explícitas para o canvas DS composto.
     ///
+    /// No Android, esta função falha de forma explícita: a NativeActivity deve
+    /// fornecer seu AndroidApp por meio de [`with_android_app`].
+    ///
     /// # Errors
     ///
-    /// Retorna erro para dimensões vazias ou falha ao inicializar o event loop.
+    /// Retorna erro para dimensões vazias, falha do event loop ou chamada sem
+    /// AndroidApp quando compilado para Android.
     pub fn with_canvas(canvas_width: u32, canvas_height: u32) -> Result<Self, WindowHostError> {
         if canvas_width == 0 || canvas_height == 0 {
             return Err(WindowHostError::InvalidCanvasExtent);
         }
 
-        let event_loop = EventLoop::<HostUserEvent>::with_user_event()
-            .build()
-            .map_err(WindowHostError::EventLoop)?;
+        #[cfg(target_os = "android")]
+        {
+            let _ = (canvas_width, canvas_height);
+            Err(WindowHostError::AndroidAppRequired)
+        }
+
+        #[cfg(not(target_os = "android"))]
+        {
+            let event_loop = EventLoop::<HostUserEvent>::with_user_event()
+                .build()
+                .map_err(WindowHostError::EventLoop)?;
+            Ok(Self::from_event_loop(event_loop, canvas_width, canvas_height))
+        }
+    }
+
+    /// Cria o host a partir do AndroidApp fornecido pela NativeActivity.
+    ///
+    /// Winit exige esse vínculo antes de construir o event loop Android.
+    /// O método existe somente no alvo Android.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro para dimensões vazias ou falha ao inicializar o event loop.
+    #[cfg(target_os = "android")]
+    pub fn with_android_app(
+        canvas_width: u32,
+        canvas_height: u32,
+        android_app: AndroidApp,
+    ) -> Result<Self, WindowHostError> {
+        if canvas_width == 0 || canvas_height == 0 {
+            return Err(WindowHostError::InvalidCanvasExtent);
+        }
+
+        let mut builder = EventLoop::<HostUserEvent>::with_user_event();
+        builder.with_android_app(android_app);
+        let event_loop = builder.build().map_err(WindowHostError::EventLoop)?;
+        Ok(Self::from_event_loop(event_loop, canvas_width, canvas_height))
+    }
+
+    fn from_event_loop(
+        event_loop: EventLoop<HostUserEvent>,
+        canvas_width: u32,
+        canvas_height: u32,
+    ) -> Self {
         event_loop.set_control_flow(ControlFlow::Wait);
 
         let display_handle = event_loop.owned_display_handle();
@@ -398,12 +448,12 @@ impl WindowHost {
             canvas_height,
             latest_upload,
         );
-        Ok(Self {
+        Self {
             event_loop: Some(event_loop),
             application,
             input,
             render,
-        })
+        }
     }
 
     /// Handle de entrada para conectar o event pump ao runtime.

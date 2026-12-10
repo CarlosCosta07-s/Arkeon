@@ -114,7 +114,7 @@ jobs:
         run: cargo check --locked -p arkeon-platform-host --features sdl3-gl-host
 
   android-abi:
-    name: Runtime and C/Rust ABI (Android arm64)
+    name: Android arm64 build and diagnostic APK
     needs: checks
     runs-on: ubuntu-latest
     steps:
@@ -166,3 +166,28 @@ jobs:
 
       - name: Cross-compile runtime and C/Rust compatibility crates
         run: cargo test --no-run --locked --target aarch64-linux-android -p arkeon -p arkeon-ffi-probe -p arkeon-ds-sdk-compat -p arkeon-ds-services -p arkeon-cartridge -p arkeon-pokeplatinum -p arkeon-engine -p arkeon-platform-host --all-targets
+
+      - name: Install Android platform and build tools
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Arkeon Android native library
+        run: cargo ndk -t arm64-v8a --platform 26 -o android/app/src/main/jniLibs build --locked -p arkeon --lib --release
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Assemble diagnostic APK
+        run: gradle -p android :app:assembleDebug
+
+      - name: Upload Android diagnostic APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: arkeon-android-arm64-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

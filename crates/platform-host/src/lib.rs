@@ -38,6 +38,9 @@ pub use platinum_frame_host::{
 };
 pub use wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError, aspect_fit_scale};
 
+#[cfg(target_os = "android")]
+pub use winit::platform::android::activity::AndroidApp;
+
 pub use window_host::{
     HostInputHandle, HostRenderError, HostRenderHandle, HostSurfaceSnapshot, WindowHost,
     WindowHostError, keycode_to_scancode,
