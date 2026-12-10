@@ -3358,7 +3358,7 @@ int Arkeon_SaveData_CardBackupTypeProbe(void)
         .unwrap_or_else(|error| {
             panic!("SaveData_CardLoad original não pôde ser extraída: {error}")
         });
-    original_card_load = original_card_load.replace("\\r\\n", "\\n");
+    original_card_load = original_card_load.replace("\r\n", "\n");
     replace_upstream_once(
         &mut original_card_load,
         "BOOL SaveData_CardLoad(",
