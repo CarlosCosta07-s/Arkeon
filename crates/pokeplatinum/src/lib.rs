@@ -4058,8 +4058,7 @@ mod upstream_save_table_tests {
                 );
                 let registry = std::mem::offset_of!(PoketchWire, app_registry);
                 assert_eq!(
-                    page[registry],
-                    1,
+                    page[registry], 1,
                     "Digital Watch usa o primeiro ID de aplicativo"
                 );
                 assert!(
