@@ -997,12 +997,12 @@ fn extract_c_macro(source: &str, name: &str) -> Result<String, String> {
     for line in source.split_inclusive('\n') {
         let trimmed = line.trim_start();
         let mut fields = trimmed.split_whitespace();
-        if fields.next() == Some("#define") {
-            if let Some(identifier) = fields.next() {
-                let identifier = identifier.split('(').next().unwrap_or(identifier);
-                if identifier == name {
-                    positions.push(source_offset + line.len() - trimmed.len());
-                }
+        if fields.next() == Some("#define")
+            && let Some(identifier) = fields.next()
+        {
+            let identifier = identifier.split('(').next().unwrap_or(identifier);
+            if identifier == name {
+                positions.push(source_offset + line.len() - trimmed.len());
             }
         }
         source_offset += line.len();
