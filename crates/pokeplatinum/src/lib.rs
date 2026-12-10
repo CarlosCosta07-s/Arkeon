@@ -3968,6 +3968,7 @@ mod upstream_extra_save_table_tests {
 #[cfg(test)]
 pub(crate) static UPSTREAM_RNG_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Retorna o contador fixo usado pela fixture isolada de GameRecords_Init.
 #[cfg(test)]
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
