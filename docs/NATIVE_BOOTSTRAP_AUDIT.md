@@ -1503,3 +1503,13 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - A persistência usa compare-and-swap por snapshot: sessões antigas não podem sobrescrever uma versão mais nova, e o snapshot interno só avança após sucesso. A API separa mutação em memória, lock e persist explícita.
 - Testes cobrem criação inicial sob CAS, reabertura e readback, conflito entre duas sessões existentes, conflito de duas sessões iniciais e recusa de arquivo com tamanho incorreto.
 - Ainda não há exports C CARD_*, callback/worker assíncrono, resultados CARD nem execução de SaveData_CardBackupType/SaveData_CardLoad. O código C original de savedata.c continua fora do build e SaveData_Init permanece desligado.
+
+
+## 18.46 API CARD host ligada ao arquivo selecionado
+
+- Foi criada a binding C ABI explícita bind_platinum_card_backup_api para um BackupFlashFileSession. O guard é thread-bound, preserva bindings aninhadas e mantém a sessão exclusiva viva durante todas as chamadas C.
+- A ABI cobre os símbolos usados pelo fluxo de save: CARD_LockBackup, CARD_UnlockBackup, CARD_IdentifyBackup, metadados de tipo/tamanho, resultado/wait, CARD_ReadFlash/Async e CARD_WriteAndVerifyFlash/Async.
+- O ownership reproduz a reentrância Nitro: mesma ID incrementa a referência, outra ID é recusada, e o lock do chip só é adquirido/liberado na primeira/última referência. IDs inválidos fora de 0x40..0x6F falham.
+- Leitura e gravação validam a faixa do dispositivo antes de acessar ponteiros C. A gravação realiza readback no dispositivo host e persiste o arquivo .sav atomicamente antes de invocar callback.
+- Os wrappers Async completam inline no host e invocam callbacks depois de liberar o empréstimo mutável da binding; não há worker CARD nem latência de hardware. O teste exercita lock reentrante, identificação 2/4 Mbit, read/write, callbacks, persistência e recusa de faixa inválida sem desreferenciar ponteiros.
+- O host precisa criar BackupFlashFileSession para o arquivo escolhido e manter o guard enquanto executa C. Essa binding ainda não está incorporada a um GameRuntime persistente, e savedata.c não foi compilado/chamado. Não declarar SaveData_Init como funcional antes de concluir essas etapas.

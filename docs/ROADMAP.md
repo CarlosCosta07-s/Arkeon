@@ -742,3 +742,16 @@ O modelo é host-memory apenas. Não simula latência, comandos de hardware, des
 - [ ] Conectar a sessão aos exports CARD e ao C original de savedata.c.
 
 Esta etapa cria a fronteira durável de arquivo do backup flash, mas não implementa o protocolo de comandos do NitroSDK nem SaveData_Init.
+
+
+### Subetapa 1.36 — C ABI de backup flash com ownership e callbacks host
+
+- [x] Criar binding explícita e thread-bound de um arquivo .sav ao C ABI CARD.
+- [x] Reproduzir owner/refcount reentrante de CARD_LockBackup e validar IDs dinâmicos ARM9.
+- [x] Implementar identificação e tamanhos Nitro reais para flash 2/4 Mbit.
+- [x] Implementar leitura síncrona/assíncrona e gravação write-and-verify com persistência atômica.
+- [x] Invocar callbacks após completar operação, sem reter empréstimo mutável no callback.
+- [ ] Integrar a binding ao runtime persistente e ao lifecycle de CARD_Init/NitroMain.
+- [ ] Compilar e executar savedata.c original depois de completar as initFuncs e dependências de erro/heap.
+
+A API de host completa inline e não reproduz o worker CARD/ARM7 nem a temporização de hardware. A existência dos exports não prova boot nem SaveData_Init.
