@@ -3956,10 +3956,7 @@ struct TestNitroRtcTime {
 #[cfg(test)]
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn GetCurrentDateTime(
-    date: *mut TestNitroRtcDate,
-    time: *mut TestNitroRtcTime,
-) {
+unsafe extern "C" fn GetCurrentDateTime(date: *mut TestNitroRtcDate, time: *mut TestNitroRtcTime) {
     if date.is_null() || time.is_null() {
         return;
     }
