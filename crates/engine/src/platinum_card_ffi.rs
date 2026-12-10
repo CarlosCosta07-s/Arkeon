@@ -704,11 +704,9 @@ mod tests {
         assert_eq!(lock_id, 0x40);
 
         let directory = TestDirectory::new();
-        let mut save = BackupFlashFileSession::open(
-            directory.save_path(),
-            BackupFlashType::Flash2Mbit,
-        )
-        .expect("abrir arquivo de backup");
+        let mut save =
+            BackupFlashFileSession::open(directory.save_path(), BackupFlashType::Flash2Mbit)
+                .expect("abrir arquivo de backup");
         let _card_binding = bind_platinum_card_backup_api(&mut save);
 
         card_lock_backup(lock_id as u16);
