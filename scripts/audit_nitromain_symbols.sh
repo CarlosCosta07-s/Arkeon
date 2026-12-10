@@ -121,7 +121,7 @@ fi
 # indirect function pointers and symbols inside external template objects are
 # reported but cannot be followed from this one object.
 if ! command -v ar >/dev/null 2>&1 || ! command -v objdump >/dev/null 2>&1; then
-    printf 'Erro: ar/objdump não está disponível para construir o call graph de NitroMain.\\n' >&2
+    printf 'Erro: ar/objdump não está disponível para construir o call graph de NitroMain.\n' >&2
     exit 1
 fi
 
@@ -129,10 +129,10 @@ fi
 # suffix (for example main_upstream.c.o). Discover the exact archive member
 # instead of assuming the source basename is also the member name.
 mapfile -t main_object_members < <(
-    ar t "$archive" | grep -E '(^|/)main_upstream[^/]*\\.o$' | sort -u
+    ar t "$archive" | awk 'index($0, "main_upstream") > 0 && substr($0, length($0) - 1) == ".o"' | sort -u
 )
 if (("${#main_object_members[@]}" != 1)); then
-    printf 'Erro: esperado exatamente um membro main_upstream*.o em %s; encontrados: %s.\\n' \
+    printf 'Erro: esperado exatamente um membro main_upstream*.o em %s; encontrados: %s.\n' \
         "$archive" "${#main_object_members[@]}" >&2
     ar t "$archive" | grep -i 'main_upstream' >&2 || true
     exit 1
@@ -141,7 +141,7 @@ fi
 main_object_member="${main_object_members[0]}"
 main_object="$temp_dir/main_upstream.o"
 if ! ar p "$archive" "$main_object_member" > "$main_object" || [[ ! -s "$main_object" ]]; then
-    printf 'Erro: não foi possível extrair o membro %s de %s.\\n' \
+    printf 'Erro: não foi possível extrair o membro %s de %s.\n' \
         "$main_object_member" "$archive" >&2
     exit 1
 fi
