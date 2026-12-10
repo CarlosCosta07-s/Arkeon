@@ -3051,9 +3051,10 @@ fn require_ordered_source_fragments(
     Ok(())
 }
 
-/// Confere a sequência de entrada do código Platinum fixado sem ainda compilar
-/// NitroMain/InitSystem. A compilação dessas unidades depende da ABI host e da
-/// tradução de endereços DS, que permanecem etapas separadas.
+/// Audita a ordem do entrypoint original de Platinum.
+/// A aprovação desta verificação não significa que NitroMain foi executado:
+/// seu objeto host é compilado separadamente e permanece fora do link ativo
+/// até que a closure de serviços, overlays e scheduler esteja pronta.
 fn validate_platinum_native_entry_sources(
     main_source_path: &Path,
     system_source_path: &Path,
@@ -3286,7 +3287,7 @@ fn main() {
     )
     .unwrap_or_else(|error| panic!("auditoria da entrada nativa Platinum falhou: {error}"));
     println!(
-        "cargo:warning=system.c original de Platinum compilado e ABI-probed; InitSystem ainda não foi executado. NitroMain continua pendente."
+        "cargo:warning=preflight da ordem de main.c/system.c aprovado; esta verificação não executa nenhuma rotina do jogo."
     );
 
     let overlay_metadata_paths = [
@@ -3870,6 +3871,10 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/coins_upstream.c")
         .file("src/party_upstream.c")
         .file("src/system_upstream.c")
+        // Compile NitroMain into the archive, but do not reference its symbol
+        // from Rust yet. The archive member is not pulled into active binaries
+        // until the complete native dependency closure has been implemented.
+        .file("src/main_upstream.c")
         .file("src/rtc_upstream.c")
         .file("src/scene_state_upstream.c")
         .file("src/player_save_layout.c")
@@ -3904,4 +3909,8 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     }
 
     native_build.compile("arkeon_pokeplatinum");
+
+    println!(
+        "cargo:warning=main.c foi compilado como objeto host arquivado; NitroMain ainda não está ligado nem executado."
+    );
 }
