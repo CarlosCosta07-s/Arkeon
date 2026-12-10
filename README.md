@@ -62,7 +62,7 @@ A integração de Geometry Engine **não significa GX completo nem compatibilida
 
 ### CI mais recente
 
-A execução mais recente antes da correção, [GitHub Actions #48438403648](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48438403648), no commit `80e87ad91024b66495405b2d58e67b81ebbb2d412d2805762d758d02c47d6ff6`, falhou durante a compilação dos testes: o módulo de testes GX não importava `GX_STATUS`, e um teste de `platform-host` tentava acessar um mutex condicionado a `cfg(test)` no crate dependente `engine`. O job SDL3/OpenGL passou; o job Android foi ignorado porque dependia dos checks desktop. Esta falha não chegou a executar os testes do workspace. A correção está sendo aplicada nesta revisão; a nova execução será registrada quando terminar.
+A execução [GitHub Actions #48440419282](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48440419282), no commit `471a5df125bc7e828c96b083a9f3ccdcfecd5bd5ceff64054d7b3d9dfebe9719`, corrigiu os erros de escopo dos testes, mas parou na verificação de formatação: `rustfmt` ordenou `GX_STATUS` no início do import do módulo de testes. Os jobs de testes não foram executados nessa tentativa; SDL3/OpenGL ainda estava em andamento quando os logs foram consultados, e Android foi ignorado por depender dos checks desktop. O ajuste de ordenação foi aplicado nesta revisão e a CI será executada novamente.
 
 A CI valida formatação, compilação e contratos automatizados, não o boot de Platinum nem gameplay. O estado detalhado e a sequência de trabalho ficam em [docs/ROADMAP.md](docs/ROADMAP.md).
 
