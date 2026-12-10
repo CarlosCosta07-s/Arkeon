@@ -3958,8 +3958,11 @@ fn main() {
         "extern System gSystem; /* storage isolated in system_global_upstream.c */",
         1,
     );
-    fs::write(out_dir.join("system_without_global.c"), system_without_global)
-        .unwrap_or_else(|error| panic!("system.c sem storage não pôde ser gerado: {error}"));
+    fs::write(
+        out_dir.join("system_without_global.c"),
+        system_without_global,
+    )
+    .unwrap_or_else(|error| panic!("system.c sem storage não pôde ser gerado: {error}"));
     write_size_contest_save_layout(&generated_vars_path, &vars_flags_header_path, &out_dir)
         .unwrap_or_else(|error| {
             panic!("layout VarsFlags do concurso não pôde ser gerado: {error}")
