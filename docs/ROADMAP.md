@@ -710,7 +710,9 @@ A CI cobre os contratos e testes automatizados, não executa uma ROM real. O dia
 - [x] Isolar FieldOverworldSave_Init, que usa apenas a rotina MI_CpuClear32 existente, e validar o zero completo da página.
 - [x] Declarar no shim a rotina MI_CpuFill32 que o inicializador original utiliza.
 - [x] Testar o sentinel questionNumber = 0xFFFFFFFF, o restante zerado e a proteção contra escrita fora da página.
-- [ ] Auditar e integrar gradualmente os outros 24 inicializadores; não chamar SaveTable_Clear enquanto a cobertura integral e suas dependências não estiverem fechadas.
+- [x] Isolar e executar `Pokedex_Init` original, incluindo `WriteBit_Deoxys`, `UpdateFormArray_Deoxys` e `InitDeoxys`; validar o magic original e os quatro slots Deoxys nas matrizes caught/seen.
+- [x] Isolar e executar `RecordMixedRNG_Init` original; validar registros de 44 bytes, terminadores `CHAR_EOS` e campos restantes zerados.
+- [ ] Auditar e integrar gradualmente os outros 22 inicializadores; não chamar SaveTable_Clear enquanto a cobertura integral e suas dependências não estiverem fechadas.
 - [ ] Implementar o dispositivo de backup flash separado do cartão-ROM, com 4/2 Mbit, operações CARD e testes de leitura/escrita verificadas.
 - [ ] Integrar SaveData_Init original para save ausente, válido, parcial e corrompido; testar o fluxo de novo jogo e persistência inicial.
 
