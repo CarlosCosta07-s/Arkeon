@@ -2117,6 +2117,10 @@ fn write_upstream_save_table_size_probe(
             )?;
             generated_unit.push_str(&encode_game_records);
             generated_unit.push_str("\n\n");
+            generated_unit.push_str(
+                "/* NitroSDK ABI service supplied by the persistent engine runtime. */\n\
+                 extern u32 OS_GetVBlankCount(void);\n\n",
+            );
         }
 
         if init_function == "RecordMixedRNG_Init" {
