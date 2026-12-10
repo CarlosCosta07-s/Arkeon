@@ -131,6 +131,7 @@ cargo test -p arkeon-ffi-probe --all-targets
 bash scripts/check.sh   # sincroniza e repete as verificações principais da CI
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --list-files
+cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --run-init-system
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --inspect-narc /caminho/interno/arquivo.narc
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --inspect-narc-member /caminho/interno/arquivo.narc 0 --decompress-lz
 cargo run -p arkeon -- caminho/para/Pokemon-Platinum.nds --inspect-narc-member /caminho/interno/arquivo.narc 0 --decompress-rle
@@ -156,6 +157,8 @@ cargo run -p arkeon -- "Pokemon - Platinum Version (USA) (Rev 1).nds" --inspect-
 ```
 
 O membro 4 deve mostrar 16 paletas sem PMCP; o membro 27 deve mostrar uma paleta mapeada pelo PMCP e `lengthDataColor` complementar. Esses valores foram medidos pela auditoria local independente; a execução do CLI Rust com a ROM continua sendo uma verificação local pendente.
+
+O comando `--run-init-system` valida o InitSystem original e, na mesma sessão host, executa as rotinas originais de VRAM/input, consulta PM_GetBackLight, limpa o estado de swap de cena com sub_0202419C e inicializa o cache RTC de Platinum. É um diagnóstico de bootstrap: não executa InitApplication, SaveData_Init, fontes, áudio, GX reset/swap real, overlays nem o loop de frames. O RTC usa UTC como fallback quando o frontend não fornece um offset local.
 
 A janela de diagnóstico `arkeon-window-host` abre uma janela Winit vazia para verificar a plataforma e os eventos físicos; ela não inicia Platinum, não desenha frames do jogo e não deve ser confundida com o port jogável. A apresentação via wgpu será integrada após esta etapa.\n\nO aplicativo valida cabeçalho e FAT/FNT sem carregar a ROM inteira. O crate `arkeon-ffi-probe` compila uma fixture C original e testa sua chamada pelo Rust; ele valida o mecanismo ABI, não contém nem integra lógica do jogo. O crate arkeon-ds-sdk-compat fornece uma pequena superfície de funções MI do SDK para a futura compilação das unidades C de Platinum. `--list-files` lista caminhos do NitroFS; `--inspect-narc` lista os membros de um NARC; `--inspect-narc-member` inspeciona um membro específico; `--decompress-huffman` ativa explicitamente o decodificador Huffman 4/8 bits. Se ele já for um contêiner Nitro, o cabeçalho e os leitores NCGR/NCLR são aplicados diretamente; se for um fluxo LZ10/LZ11, use `--decompress-lz`; para RLE Nintendo, use `--decompress-rle`. Ambos descomprimem com limite de saída de 32 MiB e só são executados mediante seleção explícita. O decodificador não é acionado só pelo primeiro byte, pois assinaturas isoladas podem coincidir com dados não comprimidos. Essas ferramentas são diagnósticos de dados, não iniciam a partida.
 
