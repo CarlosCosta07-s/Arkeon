@@ -10,8 +10,7 @@ use arkeon_platform_host::{AndroidApp, WindowHost};
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub fn android_main(android_app: AndroidApp) {
-    let result = WindowHost::with_android_app(256, 384, android_app)
-        .and_then(WindowHost::run);
+    let result = WindowHost::with_android_app(256, 384, android_app).and_then(WindowHost::run);
 
     if let Err(error) = result {
         eprintln!("Arkeon Android host: {error}");
