@@ -636,14 +636,20 @@ Esta etapa liga o início de NitroMain aos responders ARM7 já existentes no Ark
 
 O teste RTC usa hora fixa para validar a ida/volta PXI, os registradores BCD e o cache C original. Isso não comprova ainda um relógio local correto em todos os hosts, execução assíncrona real do RTC ou atualização por VBlank dentro do loop do jogo.
 
-### Subetapa 1.28 — Estado de swap de cena original antes de InitRTC (10/12/2026)
+### Subetapa 1.28 — Estado de cena e ABI GX original antes de InitRTC (10/12/2026)
 
-O código de Platinum em `src/unk_0202419C.c` limpa o pequeno estado estático de solicitação de swap de buffers entre PM_GetBackLight e InitRTC. A unidade host isolada mantém essa inicialização original sem fingir que o motor GX já realiza o swap.
+O corpo original de `sub_0202419C` limpa o estado estático usado pelo pedido de troca de buffers. A integração foi ampliada: `G3_ResetG3X` e `G3_RequestSwapBuffers/sub_020241CC` agora passam pelas APIs GX do Arkeon; o reset registra o acknowledge da pilha de matrizes e restaura a cauda de registradores Nitro antes do comando `SWAP_BUFFERS`. O consumidor `GxGeometryHostSession` encaminha o reset e a troca ao núcleo 3D do Eidos.
 
 - [x] Importar o corpo original de sub_0202419C e adicionar um probe estreito para o estado pendente.
 - [x] Compilar a unidade C com a biblioteca Platinum host.
 - [x] Executar sub_0202419C no diagnóstico entre PM_GetBackLight e InitRTC e falhar se o estado continuar pendente.
-- [ ] Aprovar formatação, compilação, teste do estado de swap, ABI C/Rust e Clippy no Linux/Windows.
-- [ ] Implementar os serviços reais G3X_Reset e G3_SwapBuffers/G3_RequestSwapBuffers no caminho GX do Arkeon, respeitando estado de FIFO, buffer e VBlank.
-- [ ] Executar NitroMain até InitApplication, fontes e SaveData_Init; esse estágio não inicia overlays nem o loop de frames.
+- [x] Exportar `G3X_Reset` na ABI host, validar GXSTAT.BUSY/W1C e registrar o reset da pilha de matrizes na sessão guest.
+- [x] Restaurar POLYGON_ATTR, TEXIMAGE_PARAM e TEXPLTT_BASE pela FIFO antes de uma troca de buffers subsequente.
+- [x] Exportar `G3_SwapBuffers`, validar os enums Nitro e enfileirar o opcode `SWAP_BUFFERS` com os parâmetros de ordenação/buffer.
+- [x] Exercitar as rotinas C originais de estado de cena/reset/swap e consumir as quatro entradas esperadas pelo caminho Eidos em uma sessão guest sintética.
+- [ ] Aprovar novamente formatação, compilação, testes, ABI C/Rust, Clippy e cross-compile Android após corrigir os módulos de teste.
+- [ ] Ligar a chamada de reset/swap ao ciclo real de cena e VBlank de Platinum; o teste atual usa memória sintética e não comprova gameplay.
+- [ ] Executar NitroMain até InitApplication, fontes e SaveData_Init; esse estágio ainda não inicia overlays nem o loop de frames.
+
+O teste de integração confirma a ordem reset → restauração de registradores → `SWAP_BUFFERS` → consumo pelo Eidos. Ele não valida ainda uma cena carregada de uma ROM real, temporização ciclo a ciclo, troca física em VBlank nem um primeiro frame de gameplay.
 

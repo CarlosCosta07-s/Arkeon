@@ -1,6 +1,6 @@
 # Integração das unidades originais de entrada Platinum
 
-**Estado:** as fontes originais de entrada agora são obrigatórias no checkout esparso e no preflight do crate. Elas ainda não são compiladas, ligadas ou executadas.
+**Estado:** `src/system.c` é compilado no host pelo wrapper `crates/pokeplatinum/src/system_upstream.c`; o runner `run_platinum_init_system` chama o `InitSystem` original dentro da sessão guest. Em seguida, `run_platinum_post_init` chama `InitVRAM` e `InitKeypadAndTouchpad` originais. O diagnóstico `--run-init-system` também consulta PM, executa a inicialização original do estado de cena e chama `InitRTC`. Já `src/main.c` continua apenas no preflight: `NitroMain` ainda não está compilado, ligado ou executado.
 
 ## Referências fixadas
 
@@ -25,9 +25,9 @@ Fontes de Platinum:
 
 `scripts/sync_pokeplatinum.sh` agora solicita `src/main.c` e `src/system.c` e exige os dois arquivos, além de `include/main.h` e `include/system.h`. `crates/pokeplatinum/build.rs` passa a monitorar os quatro caminhos como entradas obrigatórias do upstream.
 
-A inclusão é deliberadamente de inventário/preflight. Não significa que estas unidades compilaram. A compilação só deve começar depois de fechar a ABI host das dependências e a tradução dos endereços DS.
+O checkout esparso e o preflight continuam exigindo `src/main.c`, `src/system.c`, `include/main.h` e `include/system.h`. Diferentemente da etapa inicial de inventário, `system.c` agora entra no build host por `system_upstream.c`, e `run_platinum_init_system` chama seu símbolo original `InitSystem` com os bindings de memória guest e NitroFS ativos. Os testes de ABI verificam o prefixo `System` que mantém os quatro task managers. As rotinas `InitVRAM` e `InitKeypadAndTouchpad` também são chamadas pelo estágio pós-init.
 
-O preflight de `crates/pokeplatinum/build.rs` também extrai os corpos de `NitroMain` e `InitSystem` da revisão upstream fixada e verifica a presença e a ordem de chamadas centrais (inicialização do sistema, VRAM/input/save/áudio, task managers, IRQ/VBlank e NitroFS). Se a sequência esperada desaparecer ou mudar de ordem, o build falha. Essa auditoria detecta desvios do contrato de entrada, mas **não** compila, liga ou executa as funções; também não comprova o boot nem substitui a implementação dos serviços Nitro.
+O preflight de `crates/pokeplatinum/build.rs` extrai os corpos de `NitroMain` e `InitSystem` e verifica a presença e a ordem de chamadas centrais. Essa auditoria protege a sequência upstream, mas não substitui testes de execução. **Somente `InitSystem` e as rotinas pós-init citadas estão no caminho de diagnóstico atual; `NitroMain` ainda não é compilado, ligado ou executado.** O comando termina após a inicialização de RTC e do estado de cena; não chega a `InitApplication`, `SaveData_Init`, overlays, tela de título ou loop de frames.
 
 ## Bloqueios para compilação e execução
 
@@ -39,11 +39,11 @@ O preflight de `crates/pokeplatinum/build.rs` também extrai os corpos de `Nitro
 
 ## Próxima sequência
 
-- Fechar e testar a tradução de ponteiros C sobre a sessão exclusiva.
-- Fazer inventário de cada símbolo externo requerido por `system.c`; compilar essa unidade sem stubs falsos.
-- Completar `OS_Init` e integrar a ordem real de `InitSystem`.
-- Inventariar e integrar a cadeia de `main.c`, incluindo SaveData e o primeiro overlay.
-- Executar `NitroMain` em sessão persistente, com VBlank real da simulação e apresentação de quadros derivados do estado original.
+- Fechar os serviços Nitro ainda ausentes chamados por caminhos de `InitSystem`, sem transformar placeholders em sucesso; manter o runner atual como diagnóstico até todos os contratos estarem completos.
+- Integrar a chamada já compilada de `InitSystem`, as rotinas pós-init e a sessão guest em um proprietário de runtime persistente, incluindo teardown ordenado.
+- Inventariar os símbolos e dependências transitivas de `main.c`; compilar `NitroMain` somente quando SaveData, ApplicationManager, overlays, threads, IRQ/VBlank e áudio tiverem serviços reais.
+- Implementar e testar a inicialização de SaveData vazio/válido/corrompido e a seleção da aplicação inicial do jogo.
+- Executar `NitroMain` em sessão persistente até a tela de título e o primeiro frame produzido pelos dados e estado reais de Platinum.
 
 ROM, firmware, saves e dados extraídos permanecem fora de Git, CI, artefatos e releases.
 

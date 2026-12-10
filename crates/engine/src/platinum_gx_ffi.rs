@@ -292,7 +292,7 @@ pub extern "C" fn g3_swap_buffers(sort_mode: core::ffi::c_int, buffer_mode: core
 
 #[cfg(test)]
 mod tests {
-    use super::{g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_power_state};
+    use super::{g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_power_state, GX_STATUS};
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
 

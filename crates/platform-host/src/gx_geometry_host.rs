@@ -575,9 +575,6 @@ mod tests {
 
     #[test]
     fn original_platinum_scene_swap_flows_through_session_and_eidos_renderer() {
-        let _irq_guard = arkeon_engine::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut guest = GuestMemorySession::new(16 * 1024, 16 * 1024);
 
         {
