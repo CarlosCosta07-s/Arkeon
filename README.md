@@ -50,12 +50,19 @@ O Arkeon já possui uma base considerável de formatos, serviços DS, renderiza�
 - **Áudio:** leitores de formatos Nitro e player host SSEQ/SDAT com resolução de vozes PCM/PSG, timeline, envelopes e alocação de canais. A saída ainda não está ligada ao driver do jogo nem ao dispositivo de áudio.
 - **Save:** leitura e validação de saves existentes, armazenamento `.sav` e interface host CARD. O `GameRuntime` mantém a sessão de backup flash junto da sessão ARM9 e fornece um escopo que vincula `OS_GetLockID` e `CARD_*` ao mesmo arquivo. Probes C executam as rotinas originais `SaveData_CardBackupType`, `SaveData_CardLoad` e `SaveData_CardSave` (callback e máquina de estados incluídos); o backend host conclui CARD async inline. `SaveData_Init` ainda não foi integrado. O harness host já executa, em páginas delimitadas, 21 dos 38 inicializadores originais da SaveTable; os outros 17 ainda não estão disponíveis no dispatcher. Isso não equivale a executar `SaveData_Init` nem a inicializar um save novo.
 
+### Entrada original de Platinum
+
+- `src/main.c` da revisão autorizada e fixada de `pret/pokeplatinum` agora é compilado como objeto C11 hospedeiro dentro de `arkeon-pokeplatinum`.
+- O wrapper exporta o símbolo `NitroMain` e preserva o corpo original. Ele só reproduz a limpeza de BSS que o `crt0` do DS faria para `gIgnoreCartridgeForWake` antes de entrar no corpo upstream.
+- Os headers adicionais são contratos declarativos de compilação. Não fornecem implementações vazias de OS, áudio, SaveData, overlays ou ApplicationManager.
+- **Limite:** o objeto permanece sem chamada pelo aplicativo; `NitroMain` não está integrado ao runtime interativo, não foi executado e não produziu tela de título. A compilação não comprova que sua closure de símbolos esteja pronta para link.
+
 ### Bloqueios para uma build jogável
 
-1. Promover o diagnóstico que já executa `OS_Init` host e o `InitSystem` original para um runtime interativo persistente, mantendo sessão guest, arenas, heaps, `System` e bindings até o encerramento.
-2. Ligar o produtor de VBlank/IRQ ao presenter e ao `OS_WaitIrq`; concluir SaveData_Init, ApplicationManager e a aplicação/overlay inicial antes de chamar NitroMain.
-3. Alimentar a Geometry Engine e os renderizadores com comandos, dados e estados produzidos pela execução real de Platinum; validar cenas, modelos, materiais, transparência, iluminação, câmeras e transições em conteúdo real.
-4. Completar integração dos engines 2D e 3D com o loop da aplicação, entrada, sincronização e apresentação de telas.
+1. Mapear os símbolos indefinidos de `main_upstream.o` e fechar, com serviços reais, a menor closure de inicialização e primeiro frame.
+2. Ligar o mesmo `GameRuntime` persistente ao host de janela, ao scheduler Nitro e ao produtor/dispatcher de VBlank/IRQ; fazer `OS_WaitIrq` suspender e retomar a thread correta sem criar um segundo loop de gameplay.
+3. Concluir SaveData_Init para saves vazios, válidos e corrompidos, incluindo SaveTable_Clear e inicializadores originais; integrar fontes, ApplicationManager e overlays da aplicação inicial.
+4. Alimentar a Geometry Engine e os renderizadores com comandos, dados e estados produzidos pela execução real de Platinum; validar cenas, modelos, materiais, transparência, iluminação, câmeras e transições em conteúdo real.
 5. Conectar o áudio ao caminho ARM9/ARM7 e ao dispositivo host; concluir as partes SSEQ/SSAR/STRM e o comportamento de prioridade/roubo de canais ainda ausentes.
 6. Fechar interface, instalação, configurações, ciclo de vida Android e geração de APK; testar Windows, Linux e Android em execução real.
 
@@ -63,12 +70,13 @@ A integração de Geometry Engine **não significa GX completo nem compatibilida
 
 ### CI mais recente
 
-A execução [GitHub Actions #48465691021](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48465691021), associada ao HEAD `ea613ad32982cd8483d3d2d19b96ea3f06744621a7e062d4a4dfe6cd08b2afd4` de 10/12/2026, concluiu todos os quatro jobs com sucesso:
+A execução [GitHub Actions #48610411051](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48610411051), associada ao commit `84aef451db6363771a2cc6fc9a944709365833ad65d6d0b7f13f95a7b9c100b0` de 10/12/2026, concluiu com sucesso os três jobs desta rodada:
 
-- Linux: formatação, compilação, testes do workspace, ABI C/Rust, Clippy e verificação do ícone aprovados.
-- Windows: formatação, compilação, testes do workspace, ABI C/Rust, Clippy e verificação do ícone aprovados.
+- Linux: formatação, compilação do host, testes do workspace, medição da SaveTable, ABI C/Rust, Clippy e verificação do ícone.
+- Windows: as mesmas verificações, incluindo compilação do host e testes do workspace.
 - SDL3/OpenGL host: compilação aprovada.
-- Android arm64: cross-compilação dos crates de runtime e compatibilidade C/Rust aprovada; isso não é execução em dispositivo nem geração de APK.
+
+Essa execução valida a compilação de `main.c` como objeto estático isolado; não valida a ligação/executação de `NitroMain`. O job não comprova execução Android em aparelho nem geração de APK.
 
 A suíte do crate `arkeon-pokeplatinum` validou 20 inicializadores originais em páginas delimitadas. Esses testes não executam `SaveData_Init`, `NitroMain` nem uma ROM real; portanto, não comprovam tela de título ou gameplay.
 
