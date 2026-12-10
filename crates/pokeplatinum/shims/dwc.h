@@ -12,6 +12,15 @@
  */
 #include <stdint.h>
 
+/* Public NitroDWC initialization result values used by Platinum's main.c. */
+enum {
+    DWC_INIT_RESULT_NOERROR = 0,
+    DWC_INIT_RESULT_CREATE_USERID = 1,
+    DWC_INIT_RESULT_DESTROY_USERID = 2,
+    DWC_INIT_RESULT_DESTROY_OTHER_SETTING = 3,
+    DWC_INIT_RESULT_LAST = 4
+};
+
 typedef struct DWCUserData {
     uint32_t opaque_words[16];
 } DWCUserData;
