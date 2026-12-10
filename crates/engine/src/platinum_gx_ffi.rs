@@ -303,6 +303,9 @@ mod tests {
 
     #[test]
     fn original_gx_reset_acknowledges_matrix_stack_and_preserves_fifo_irq_mode() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_platinum_boot_api(&mut session);
         let failures_before = gx_api_failure_count();
@@ -317,6 +320,9 @@ mod tests {
 
     #[test]
     fn original_g3_swap_buffers_queues_the_hardware_swap_opcode() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_platinum_boot_api(&mut session);
         let failures_before = gx_api_failure_count();
@@ -333,6 +339,9 @@ mod tests {
 
     #[test]
     fn invalid_g3_swap_enum_values_fail_closed_without_queueing() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_platinum_boot_api(&mut session);
         let failures_before = gx_api_failure_count();
