@@ -1904,12 +1904,8 @@ fn write_upstream_save_table_size_probe(
                 ("spawn_locations.c", "FieldOverworldState_GetDefaultWarpID"),
             ] {
                 let helper_path = source_dir.join(source_name);
-                let helper_source = fs::read_to_string(&helper_path).map_err(|error| {
-                    format!(
-                        "não foi possível ler {}: {error}",
-                        helper_path.display()
-                    )
-                })?;
+                let helper_source = fs::read_to_string(&helper_path)
+                    .map_err(|error| format!("não foi possível ler {}: {error}", helper_path.display()))?;
                 if helper_source.len() > 2 * 1024 * 1024 {
                     return Err(format!(
                         "fonte {} excede o limite de auditoria",
