@@ -168,12 +168,7 @@ impl CardBackupContext {
         }
     }
 
-    fn read_from_pointer(
-        &mut self,
-        address: u32,
-        destination: *mut u8,
-        length: u32,
-    ) -> i32 {
+    fn read_from_pointer(&mut self, address: u32, destination: *mut u8, length: u32) -> i32 {
         let owner = match self.validate_access(address, length) {
             Ok(owner) => owner,
             Err(result) => return result,
@@ -198,12 +193,7 @@ impl CardBackupContext {
         }
     }
 
-    fn write_from_pointer(
-        &mut self,
-        address: u32,
-        source: *const u8,
-        length: u32,
-    ) -> i32 {
+    fn write_from_pointer(&mut self, address: u32, source: *const u8, length: u32) -> i32 {
         let owner = match self.validate_access(address, length) {
             Ok(owner) => owner,
             Err(result) => return result,
@@ -279,9 +269,7 @@ impl Drop for PlatinumCardBackupApiBinding<'_> {
     }
 }
 
-fn with_active_context<R>(
-    operation: impl FnOnce(&mut CardBackupContext) -> R,
-) -> Option<R> {
+fn with_active_context<R>(operation: impl FnOnce(&mut CardBackupContext) -> R) -> Option<R> {
     ACTIVE_CARD_BACKUP_CONTEXT.with(|active| {
         let context = active.get();
         if context.is_null() {
@@ -539,13 +527,13 @@ pub fn platinum_card_backup_api_failure_count() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        bind_platinum_card_backup_api, card_get_backup_page_size, card_get_backup_sector_size,
-        card_get_backup_total_size, card_get_current_backup_type, card_get_result_code,
-        card_identify_backup, card_lock_backup, card_read_flash, card_read_flash_async,
-        card_try_wait_backup_async, card_unlock_backup, card_wait_backup_async,
-        card_write_and_verify_flash_async, platinum_card_backup_api_failure_count,
         CARD_BACKUP_TYPE_FLASH_2MBITS, CARD_BACKUP_TYPE_FLASH_4MBITS, CARD_RESULT_FAILURE,
-        CARD_RESULT_SUCCESS,
+        CARD_RESULT_SUCCESS, bind_platinum_card_backup_api, card_get_backup_page_size,
+        card_get_backup_sector_size, card_get_backup_total_size, card_get_current_backup_type,
+        card_get_result_code, card_identify_backup, card_lock_backup, card_read_flash,
+        card_read_flash_async, card_try_wait_backup_async, card_unlock_backup,
+        card_wait_backup_async, card_write_and_verify_flash_async,
+        platinum_card_backup_api_failure_count,
     };
     use crate::backup_flash_session::BackupFlashFileSession;
     use arkeon_ds_services::BackupFlashType;
@@ -599,7 +587,10 @@ mod tests {
         let callback_argument = (&callback_count as *const AtomicUsize).cast_mut().cast();
 
         card_lock_backup(0x40);
-        assert_eq!(card_get_current_backup_type(), CARD_BACKUP_TYPE_FLASH_2MBITS);
+        assert_eq!(
+            card_get_current_backup_type(),
+            CARD_BACKUP_TYPE_FLASH_2MBITS
+        );
         assert_eq!(card_get_backup_total_size(), 256 * 1024);
         assert_eq!(card_get_backup_sector_size(), 0x1_0000);
         assert_eq!(card_get_backup_page_size(), 0x0100);
@@ -660,7 +651,10 @@ mod tests {
         card_lock_backup(0x40);
         card_lock_backup(0x41);
         assert_eq!(card_get_result_code(), CARD_RESULT_FAILURE);
-        assert_eq!(card_get_current_backup_type(), CARD_BACKUP_TYPE_FLASH_4MBITS);
+        assert_eq!(
+            card_get_current_backup_type(),
+            CARD_BACKUP_TYPE_FLASH_4MBITS
+        );
 
         card_unlock_backup(0x40);
         assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
@@ -675,7 +669,10 @@ mod tests {
     fn card_backup_exports_fail_closed_without_a_bound_save_session() {
         let failures_before = platinum_card_backup_api_failure_count();
         card_lock_backup(0x40);
-        assert_eq!(card_get_current_backup_type(), super::CARD_BACKUP_TYPE_NOT_USE);
+        assert_eq!(
+            card_get_current_backup_type(),
+            super::CARD_BACKUP_TYPE_NOT_USE
+        );
         assert_eq!(card_get_result_code(), super::CARD_RESULT_NO_RESPONSE);
         assert_eq!(card_wait_backup_async(), 0);
         card_unlock_backup(0x40);
@@ -688,9 +685,8 @@ mod tests {
     fn rejects_invalid_flash_ranges_before_dereferencing_or_persisting_buffers() {
         let directory = TestDirectory::new();
         let path = directory.save_path();
-        let mut session =
-            BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
-                .expect("abrir backup flash");
+        let mut session = BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
+            .expect("abrir backup flash");
         let _binding = bind_platinum_card_backup_api(&mut session);
         card_lock_backup(0x40);
 

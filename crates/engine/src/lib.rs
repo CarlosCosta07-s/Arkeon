@@ -62,9 +62,9 @@ pub mod platinum_audio_runtime;
 pub mod platinum_audio_scene;
 #[allow(unsafe_code)]
 pub mod platinum_boot_ffi;
+pub mod platinum_bootstrap;
 #[allow(unsafe_code)]
 pub mod platinum_card_ffi;
-pub mod platinum_bootstrap;
 #[allow(unsafe_code)]
 pub mod platinum_gx_ffi;
 pub mod platinum_init_system;

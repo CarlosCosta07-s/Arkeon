@@ -198,7 +198,10 @@ pub extern "C" fn os_get_lock_id() -> i32 {
 pub extern "C" fn os_release_lock_id(lock_id: u16) {
     let result = with_active_session_mut(|session| {
         session.os_init_lock_pair_complete()
-            && session.os_system_work().release_main_lock_id(lock_id).is_ok()
+            && session
+                .os_system_work()
+                .release_main_lock_id(lock_id)
+                .is_ok()
     });
     if result != Some(true) {
         record_failure();
@@ -870,8 +873,9 @@ pub unsafe extern "C" fn tp_get_calibrated_point(
 mod tests {
     use super::{
         bind_platinum_boot_api, ctrdg_init, ctrdg_is_existed_at_init, md5_digest, mix_entropy_word,
-        os_get_lock_id, os_get_low_entropy_data, os_release_lock_id, platinum_boot_api_failure_count,
-        pm_get_backlight, pm_init, pm_is_initialized, with_active_session_mut,
+        os_get_lock_id, os_get_low_entropy_data, os_release_lock_id,
+        platinum_boot_api_failure_count, pm_get_backlight, pm_init, pm_is_initialized,
+        with_active_session_mut,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
