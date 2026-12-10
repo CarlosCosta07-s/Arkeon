@@ -1652,3 +1652,9 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - O teste standalone de arkeon-pokeplatinum usa RTC determinístico; a ponte de produção resolve os símbolos para o cache RTC original e o responder PXI da sessão do engine. A suíte RTC cobre a conversão de dia e seus limites.
 - A cobertura host-safe passa de 23 para 24 dos 38 inicializadores originais. SystemData_Clear exige alinhamento host de 8 bytes nesta configuração x64.
 - **Limite:** isto comprova a unidade C isolada sob ABI host e a semântica RTC implementada, não o layout serializado ARM32 do Nintendo DS. A validação de offsets/tamanhos persistidos ARM32 continua obrigatória antes de usar o tamanho host de SystemData em saves retail; SaveData_Clear/SaveData_Init continuam desligados.
+## 18.70 SpecialEncounter_Init original e MT19937 compartilhado (10/12/2026)
+
+- A unidade de SpecialEncounter_Init (ID 25) é compilada diretamente de pret/pokeplatinum na revisão pinada. A implementação chama MTRNG_Next do objeto RNG original já extraído de math_util.c; nenhum gerador alternativo foi introduzido.
+- O probe verifica as duas saídas determinísticas do MT19937 original, os slots Trophy Garden, as 21 Honey Trees, RadarChainRecords, roamers, rotas recentes e demais flags zeradas.
+- Os testes do initializer e do RNG ABI compartilham um Mutex de teste para não disputar o estado global do MT19937; o teste restaura os globals ao estado de power-on após a verificação.
+- **Validação pendente:** aguardar Linux/Windows/Android CI do commit que introduz esta entrada; a contagem de host-safe deve subir de 24 para 25 somente depois de testes e Clippy verdes.

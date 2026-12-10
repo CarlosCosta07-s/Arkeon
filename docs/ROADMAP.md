@@ -876,3 +876,11 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [ ] Ligar o cache RTC ao VBlank persistente/frames do jogo e habilitar a inicialização completa de SaveData somente depois que as 38 initFuncs e SaveTable_Clear estiverem cobertos.
 
 **Limite:** a nova rotina é uma unidade original testada no ABI host; não valida ainda um save retail nem habilita SaveData_Init ou NitroMain.
+### Subetapa 1.46 — SpecialEncounter_Init e MT19937
+
+- [x] Isolar a initFunc original SpecialEncounter_Init (ID 25) e reutilizar o MTRNG_Next original de math_util.c.
+- [x] Adicionar probe de todos os campos inicializados, incluindo RNG, Trophy Garden, Honey Trees, radar, roamers e rotas.
+- [x] Serializar os testes que compartilham o estado global do MT19937 e restaurar os globals após a fixture.
+- [ ] Validar compilação, testes, Clippy e ABI Android arm64 pela CI antes de promover 25/38 como cobertura confirmada.
+
+**Limite:** inicializador individual de um bloco de save; não equivale à sequência completa SaveTable_Clear/SaveData_Init nem valida layout persistido ARM32.

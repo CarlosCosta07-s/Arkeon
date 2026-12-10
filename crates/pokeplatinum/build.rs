@@ -92,7 +92,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 24] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 25] = [
     "SystemData_Clear",
     "FieldOverworldSave_Init",
     "FieldOverworldState_Init",
@@ -109,6 +109,7 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 24] = [
     "ChatotCry_Init",
     "Ribbons_Init",
     "GlobalTrade_Init",
+    "SpecialEncounter_Init",
     "PoffinCase_Init",
     "TrainerCaseSaveData_Init",
     "SealCase_Init",
@@ -1914,6 +1915,11 @@ fn write_upstream_save_table_size_probe(
             generated_unit.push_str("\n\n");
         }
 
+        if init_function == "SpecialEncounter_Init" {
+            // SpecialEncounter_Init consumes the actual Platinum MT19937 stream.
+            generated_unit.push_str("#include \"math_util.h\"\n");
+        }
+
         if init_function == "Mailbox_Init" {
             generated_unit.push_str(
                 "#include \"charcode_util.h\"\n\
@@ -2511,6 +2517,51 @@ fn write_upstream_save_table_size_probe(
         generated_unit.push_str(&format!(
             "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    {init_function}(page);\n    return 1;\n}}\n"
         ));
+        if init_function == "SpecialEncounter_Init" {
+            generated_unit.push_str(
+                r#"
+int Arkeon_SpecialEncounter_Init_Probe(
+    const SpecialEncounter *encounter, u32 expectedMarsh, u32 expectedSwarm
+)
+{
+    int i;
+    if (encounter == NULL) return 0;
+    if ((u32)encounter->marshDaily != expectedMarsh
+        || (u32)encounter->swarmDaily != expectedSwarm
+        || encounter->trophyGarden.unused != 0
+        || encounter->trophyGarden.slot1 != TROPHY_GARDEN_SLOT_NONE
+        || encounter->trophyGarden.slot2 != TROPHY_GARDEN_SLOT_NONE
+        || encounter->treeStates.lastSlatheredTree != NUM_HONEY_TREES
+        || encounter->recentRoutes.currentMapId != 0
+        || encounter->recentRoutes.previousMapId != 0
+        || encounter->swarmEnabled != 0
+        || encounter->repelSteps != 0
+        || encounter->radarCharge != 0
+        || encounter->fluteFactor != FLUTE_FACTOR_NONE) return 0;
+    for (i = 0; i < NUM_HONEY_TREES; i++) {
+        const HoneyTree *tree = &encounter->treeStates.honeyTrees[i];
+        if (tree->minutesRemaining != 0 || tree->encounterSlot != 0
+            || tree->encounterTableIndex != 0 || tree->encounterGroup != 0
+            || tree->numShakes != 0) return 0;
+    }
+    for (i = 0; i < NUM_RADAR_RECORDS; i++) {
+        if (encounter->chainRecords.records[i].species != 0
+            || encounter->chainRecords.records[i].chainCount != 0) return 0;
+    }
+    for (i = 0; i < ROAMING_SLOT_MAX; i++) {
+        const Roamer *roamer = &encounter->roamers[i];
+        if (roamer->currentMapId != 0 || roamer->ivs != 0
+            || roamer->personality != 0 || roamer->species != 0
+            || roamer->currentHP != 0 || roamer->level != 0
+            || roamer->status != 0 || roamer->active != 0
+            || encounter->roamerRouteIndexes[i] != 0) return 0;
+    }
+    return 1;
+}
+"#
+            );
+        }
+
         if init_function == "Player_Init" {
             generated_unit.push_str(
                 r#"

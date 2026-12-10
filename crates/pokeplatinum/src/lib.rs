@@ -2641,6 +2641,16 @@ mod ffi {
         #[cfg(test)]
         fn Arkeon_SystemDataClear_Probe(system_data: *const u8) -> i32;
         #[cfg(test)]
+        fn Arkeon_SpecialEncounter_Init_Probe(
+            encounter: *const u8,
+            expected_marsh: u32,
+            expected_swarm: u32,
+        ) -> i32;
+        #[cfg(test)]
+        fn MTRNG_SetSeed(seed: u32);
+        #[cfg(test)]
+        fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
+        #[cfg(test)]
         fn Arkeon_Daycare_Init_Layout(values: *mut usize);
         #[cfg(test)]
         fn Arkeon_ImageClips_Init_Layout(values: *mut usize);
@@ -2755,6 +2765,31 @@ mod ffi {
         // SAFETY: o probe C lê somente o layout SystemData medido na unidade
         // host isolada, dentro da página validada pela sizeFunc original.
         unsafe { Arkeon_SystemDataClear_Probe(system_data) == 1 }
+    }
+
+    #[cfg(test)]
+    pub(super) fn special_encounter_init_probe(
+        encounter: *const u8,
+        expected_marsh: u32,
+        expected_swarm: u32,
+    ) -> bool {
+        // SAFETY: o probe C lê a estrutura SpecialEncounter, já inicializada
+        // na página de tamanho medido pela sizeFunc original.
+        unsafe {
+            Arkeon_SpecialEncounter_Init_Probe(encounter, expected_marsh, expected_swarm) == 1
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn seed_mtrng_for_test(seed: u32) {
+        // SAFETY: chamado somente sob UPSTREAM_RNG_TEST_LOCK.
+        unsafe { MTRNG_SetSeed(seed) };
+    }
+
+    #[cfg(test)]
+    pub(super) fn reset_rng_unit_globals_for_test() {
+        // SAFETY: chamado somente sob UPSTREAM_RNG_TEST_LOCK.
+        unsafe { Arkeon_Pokeplatinum_ResetRngUnitGlobals() };
     }
 
     pub(super) fn save_table_initialize_supported(data_id: u32, page: *mut u8) -> i32 {
@@ -3929,6 +3964,10 @@ mod upstream_extra_save_table_tests {
 }
 
 /// Contador VBlank determinístico para o teste isolado de GameRecords_Init.
+/// Serializa testes que compartilham as globais RNG originais de Platinum.
+#[cfg(test)]
+pub(crate) static UPSTREAM_RNG_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
@@ -4046,6 +4085,9 @@ mod upstream_save_table_tests {
 
     #[test]
     fn original_self_contained_initializers_execute_with_page_bounds() {
+        let _rng_guard = crate::UPSTREAM_RNG_TEST_LOCK
+            .lock()
+            .expect("lock global de RNG Platinum");
         let entries = upstream_save_table_entries().expect("38 sizeFunc originais");
         let expected = [
             (0_u32, "SystemData_Clear"),
@@ -4070,6 +4112,7 @@ mod upstream_save_table_tests {
             (21, "SealCase_Init"),
             (22, "ChatotCry_Init"),
             (24, "Ribbons_Init"),
+            (25, "SpecialEncounter_Init"),
             (26, "GlobalTrade_Init"),
             (36, "WiFiPlazaQuestion_Init"),
         ];
@@ -4101,6 +4144,10 @@ mod upstream_save_table_tests {
                 page[..body_size].fill(0);
             }
 
+            if data_id == 25 {
+                super::ffi::seed_mtrng_for_test(5489);
+            }
+
             initialize_supported_upstream_save_table_entry(data_id, page)
                 .expect("executar initFunc original");
 
@@ -4114,6 +4161,16 @@ mod upstream_save_table_tests {
                     super::ffi::system_data_clear_probe(page.as_ptr()),
                     "SystemData_Clear deve zerar os campos do save e inicializar GameTime pelo RTC"
                 );
+            } else if data_id == 25 {
+                assert!(
+                    super::ffi::special_encounter_init_probe(
+                        page.as_ptr(),
+                        3_499_211_612,
+                        581_869_302,
+                    ),
+                    "SpecialEncounter_Init deve consumir duas saídas do MT19937 original e inicializar todos os campos"
+                );
+                super::ffi::reset_rng_unit_globals_for_test();
             } else if data_id == 15 {
                 assert!(
                     super::ffi::mailbox_init_probe(page.as_ptr()),
