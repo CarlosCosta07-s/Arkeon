@@ -92,7 +92,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 26] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 27] = [
     "SystemData_Clear",
     "FieldOverworldSave_Init",
     "Underground_Init",
@@ -111,6 +111,7 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 26] = [
     "Ribbons_Init",
     "GlobalTrade_Init",
     "SpecialEncounter_Init",
+    "PalParkTransfer_Init",
     "PoffinCase_Init",
     "TrainerCaseSaveData_Init",
     "SealCase_Init",
@@ -2198,6 +2199,104 @@ fn write_upstream_save_table_size_probe(
             generated_unit.push_str("\n\n");
         }
 
+        if init_function == "PalParkTransfer_Init" {
+            let pokemon_source_path = source_dir.join("pokemon.c");
+            let math_source_path = source_dir.join("math_util.c");
+            let math_header_path = source_dir
+                .parent()
+                .unwrap_or(source_dir)
+                .join("include/math_util.h");
+            let pokemon_source = fs::read_to_string(&pokemon_source_path).map_err(|error| {
+                format!("não foi possível ler {}: {error}", pokemon_source_path.display())
+            })?;
+            let math_source = fs::read_to_string(&math_source_path).map_err(|error| {
+                format!("não foi possível ler {}: {error}", math_source_path.display())
+            })?;
+            let math_header = fs::read_to_string(&math_header_path).map_err(|error| {
+                format!("não foi possível ler {}: {error}", math_header_path.display())
+            })?;
+            if pokemon_source.len() > 2 * 1024 * 1024 || math_source.len() > 512 * 1024 {
+                return Err("fontes PalPark/Pokémon/RNG excedem o limite de auditoria".to_owned());
+            }
+            println!("cargo:rerun-if-changed={}", pokemon_source_path.display());
+            println!("cargo:rerun-if-changed={}", math_source_path.display());
+            println!("cargo:rerun-if-changed={}", math_header_path.display());
+
+            generated_unit.push_str("#include \"pokemon.h\"\n");
+            generated_unit.push_str(&extract_c_macro(&math_header, "LCRNG_MULTIPLIER")?);
+            generated_unit.push('\n');
+            generated_unit.push_str(&extract_c_macro(&math_header, "LCRNG_INCREMENT")?);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&extract_c_function(
+                &math_source,
+                "static u16 LCRNG_NextFrom(u32 *seed)",
+            )?);
+            generated_unit.push_str("\n\n");
+
+            let mut encode_data = extract_c_function(
+                &math_source,
+                "void EncodeData(void *data, u32 size, u32 seed)",
+            )?;
+            replace_upstream_once(
+                &mut encode_data,
+                "for (int i = 0; i < size / 2; i++) {",
+                "for (u32 i = 0; i < size / 2; i++) {",
+                "índice unsigned da rotina EncodeData de PalParkTransfer_Init",
+            )?;
+            replace_upstream_once(
+                &mut encode_data,
+                "void EncodeData(",
+                "static void Arkeon_PalParkTransfer_EncodeData(",
+                "símbolo local EncodeData de PalParkTransfer_Init",
+            )?;
+            generated_unit.push_str(&encode_data);
+            generated_unit.push_str("\n\n");
+
+            let mut encrypt_data = extract_c_function(
+                &pokemon_source,
+                "static void Pokemon_EncryptData(void *data, u32 bytes, u32 seed)",
+            )?;
+            replace_upstream_once(
+                &mut encrypt_data,
+                "EncodeData(data, bytes, seed);",
+                "Arkeon_PalParkTransfer_EncodeData(data, bytes, seed);",
+                "dependência EncodeData de Pokemon_EncryptData no PalPark",
+            )?;
+            replace_upstream_once(
+                &mut encrypt_data,
+                "static void Pokemon_EncryptData(",
+                "static void Arkeon_PalParkTransfer_PokemonEncryptData(",
+                "símbolo local Pokemon_EncryptData do PalPark",
+            )?;
+            generated_unit.push_str(&encrypt_data);
+            generated_unit.push_str("\n\n");
+
+            let mut pokemon_init = extract_c_function(
+                &pokemon_source,
+                "void Pokemon_Init(Pokemon *mon)",
+            )?;
+            replace_upstream_once(
+                &mut pokemon_init,
+                "Pokemon_EncryptData(&mon->box.dataBlocks,",
+                "Arkeon_PalParkTransfer_PokemonEncryptData(&mon->box.dataBlocks,",
+                "primeiro uso de Pokemon_EncryptData em Pokemon_Init do PalPark",
+            )?;
+            replace_upstream_once(
+                &mut pokemon_init,
+                "Pokemon_EncryptData(&mon->party,",
+                "Arkeon_PalParkTransfer_PokemonEncryptData(&mon->party,",
+                "segundo uso de Pokemon_EncryptData em Pokemon_Init do PalPark",
+            )?;
+            replace_upstream_once(
+                &mut pokemon_init,
+                "void Pokemon_Init(",
+                "static void Arkeon_PalParkTransfer_PokemonInit(",
+                "símbolo local Pokemon_Init de PalParkTransfer_Init",
+            )?;
+            generated_unit.push_str(&pokemon_init);
+            generated_unit.push_str("\n\n");
+        }
+
         if init_function == "Daycare_Init" {
             let pokemon_source_path = source_dir.join("pokemon.c");
             let math_source_path = source_dir.join("math_util.c");
@@ -2530,6 +2629,20 @@ fn write_upstream_save_table_size_probe(
 
         generated_unit.push('\n');
         let mut init_body = extract_c_function_named(&source, init_function)?;
+        if init_function == "PalParkTransfer_Init" {
+            replace_upstream_once(
+                &mut init_body,
+                "Pokemon_Init(&transferData->mons[i]);",
+                "Arkeon_PalParkTransfer_PokemonInit(&transferData->mons[i]);",
+                "Pokemon_Init original de PalParkTransfer_Init",
+            )?;
+            replace_upstream_once(
+                &mut init_body,
+                "GF_ASSERT(Pokemon_GetValue(&transferData->mons[i], MON_DATA_SPECIES_EXISTS, NULL) == FALSE);",
+                "(void)0; /* empty species is verified by the isolated full-page probe */",
+                "assert de Pokemon_GetValue isolado do PalParkTransfer_Init",
+            )?;
+        }
         if init_function == "Mailbox_Init" {
             replace_upstream_once(
                 &mut init_body,
@@ -2568,6 +2681,24 @@ fn write_upstream_save_table_size_probe(
         generated_unit.push_str(&format!(
             "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    {init_function}(page);\n    return 1;\n}}\n"
         ));
+        if init_function == "PalParkTransfer_Init" {
+            generated_unit.push_str(
+                r#"
+int Arkeon_PalParkTransfer_Init_Probe(const MigratedPokemon *transferData)
+{
+    MigratedPokemon expected;
+    int i;
+    if (transferData == NULL) return 0;
+    memset(&expected, 0, sizeof(expected));
+    for (i = 0; i < CATCHING_SHOW_MONS; i++) {
+        Arkeon_PalParkTransfer_PokemonInit(&expected.mons[i]);
+    }
+    return memcmp(transferData, &expected, sizeof(expected)) == 0;
+}
+"#,
+            );
+        }
+
         if init_function == "Underground_Init" {
             generated_unit.push_str(
                 r#"

@@ -1664,3 +1664,9 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - A fixture usa RTC determinístico e altera o contador do gSystem real para 0x42 sob lock compartilhado; uma guarda restaura o valor anterior ao sair do escopo.
 - O probe C compara a estrutura inteira com um objeto zerado que contém somente randomSeed calculado e shouldSpawnNewBuriedObjects = TRUE, verificando também padding e ausência de escritas extras.
 - **Validação confirmada:** CI Linux e Windows passou por formatação, compilação host, testes da SaveTable, ABI C/Rust e Clippy; SDL3/OpenGL compilou; Android arm64 cross-compile passou. Cobertura confirmada 26/38. O storage de `gSystem` foi isolado num objeto C sem rotinas Nitro para evitar puxar `system.c` e suas dependências ainda não ligadas no MSVC.
+## 18.90 PalParkTransfer_Init original e inicialização criptografada dos seis Pokémon (10/12/2026)
+
+- A initFunc original PalParkTransfer_Init (ID 32) é extraída de `pal_park_transfers.c`; o corpo continua zerando o bloco e chamando o Pokemon_Init original em cada slot.
+- A unidade host extrai da revisão pinada os helpers LCRNG_NextFrom, EncodeData, Pokemon_EncryptData e Pokemon_Init, com símbolos locais para evitar dependência do restante pesado de pokemon.c.
+- O assert de diagnóstico Pokemon_GetValue foi removido apenas da unidade isolada; o probe C compara a página MigratedPokemon inteira com uma estrutura de referência inicializada pelo Pokemon_Init original, cobrindo seis slots, metadata, padding e limite de escrita.
+- **Validação pendente:** CI Linux, Windows, Clippy, ABI C/Rust e Android arm64 antes de promover cobertura 27/38.

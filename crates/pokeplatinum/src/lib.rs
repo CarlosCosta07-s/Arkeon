@@ -1455,6 +1455,7 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         | "ImageClips_Init"
         | "FieldOverworldState_Init"
         | "Underground_Init" => 4,
+        "PalParkTransfer_Init" => 8,
         "TrainerCaseSaveData_Init" | "Player_Init" | "Mailbox_Init" => 4,
         "SystemData_Clear" => 8,
         _ => 1,
@@ -2652,6 +2653,8 @@ mod ffi {
         #[cfg(test)]
         fn Arkeon_Underground_Init_Probe(underground: *const u8, expected_seed: u32) -> i32;
         #[cfg(test)]
+        fn Arkeon_PalParkTransfer_Init_Probe(transfer_data: *const u8) -> i32;
+        #[cfg(test)]
         fn MTRNG_SetSeed(seed: u32);
         #[cfg(test)]
         fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
@@ -2790,6 +2793,13 @@ mod ffi {
         // SAFETY: o probe C compara a página com um objeto Underground zerado
         // que contém somente o seed e o bitfield definido pelo initFunc original.
         unsafe { Arkeon_Underground_Init_Probe(underground, expected_seed) == 1 }
+    }
+
+    #[cfg(test)]
+    pub(super) fn pal_park_transfer_init_probe(transfer_data: *const u8) -> bool {
+        // SAFETY: o probe C compara a página MigratedPokemon inteira com o
+        // resultado do Pokemon_Init original aplicado a todos os slots.
+        unsafe { Arkeon_PalParkTransfer_Init_Probe(transfer_data) == 1 }
     }
 
     #[cfg(test)]
@@ -4148,6 +4158,7 @@ mod upstream_save_table_tests {
             (24, "Ribbons_Init"),
             (25, "SpecialEncounter_Init"),
             (26, "GlobalTrade_Init"),
+            (32, "PalParkTransfer_Init"),
             (36, "WiFiPlazaQuestion_Init"),
         ];
 
@@ -4213,6 +4224,15 @@ mod upstream_save_table_tests {
                 assert!(
                     super::ffi::underground_init_probe(page.as_ptr(), expected_seed),
                     "Underground_Init deve zerar o bloco e combinar RTC e VBlank originais no randomSeed"
+                );
+            } else if data_id == 32 {
+                assert!(
+                    super::ffi::pal_park_transfer_init_probe(page.as_ptr()),
+                    "PalParkTransfer_Init deve zerar o histórico e inicializar os seis Pokémon com o Pokemon_Init original"
+                );
+                assert!(
+                    page[body_size..].iter().all(|byte| *byte == 0xA5),
+                    "PalParkTransfer_Init não pode escrever além da página SaveTable"
                 );
             } else if data_id == 15 {
                 assert!(

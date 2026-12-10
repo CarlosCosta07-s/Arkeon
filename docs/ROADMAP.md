@@ -893,3 +893,12 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Validar Linux, Windows, testes, Clippy, ABI C/Rust, SDL3/OpenGL e cross-compile Android arm64; cobertura confirmada 26/38. Storage de `gSystem` isolado para manter a ligação host independente dos serviços Nitro de `system.c`.
 
 **Limite:** initializer individual da página Underground; não habilita SaveData_Init/NitroMain nem comprova ainda compatibilidade de save retail ARM32.
+### Subetapa 1.48 — PalParkTransfer_Init e Pokemon_Init original
+
+- [x] Extrair PalParkTransfer_Init (ID 32) e preservar o corpo original de limpeza e iteração dos slots.
+- [x] Extrair LCRNG_NextFrom, EncodeData, Pokemon_EncryptData e Pokemon_Init originais em uma unidade C local.
+- [x] Substituir somente o GF_ASSERT que dependeria do Pokemon_GetValue amplo na unidade isolada; o probe verifica os seis Pokemon completos e o estado zero do histórico.
+- [x] Adicionar comparação integral de MigratedPokemon e verificação dos bytes de guarda após a página.
+- [ ] Validar Linux, Windows, Clippy, ABI C/Rust e Android arm64 antes de promover cobertura 27/38.
+
+**Limite:** initializer de save com Pokemon_Init original testado no ABI host; não valida layout serializado ARM32 nem habilita SaveData_Init/NitroMain.
