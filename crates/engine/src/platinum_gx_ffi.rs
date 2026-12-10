@@ -345,6 +345,12 @@ mod tests {
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_platinum_boot_api(&mut session);
         let failures_before = gx_api_failure_count();
+        let gx_status_before = with_active_session_mut(|active| {
+            active.read_u32_le(
+                GuestMemoryDomain::Arm9,
+                crate::guest_memory::GuestAddress::new(GX_STATUS),
+            )
+        });
 
         g3_swap_buffers(2, 1);
 
@@ -355,11 +361,14 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            with_active_session_mut(|active| active.read_u32_le(
-                GuestMemoryDomain::Arm9,
-                crate::guest_memory::GuestAddress::new(GX_STATUS),
-            )),
-            Some(Ok(0))
+            with_active_session_mut(|active| {
+                active.read_u32_le(
+                    GuestMemoryDomain::Arm9,
+                    crate::guest_memory::GuestAddress::new(GX_STATUS),
+                )
+            }),
+            gx_status_before,
+            "um enum inválido não pode alterar os registradores GX"
         );
     }
 }
