@@ -63,7 +63,13 @@ A integração de Geometry Engine **não significa GX completo nem compatibilida
 
 ### CI mais recente
 
-A execução [GitHub Actions #48440552108](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48440552108), no commit `6ec482b2fdb854e31c2c59f311837e3c79b672da11f81c39cfb7fd975e8f8170`, passou por formatação, compilação do host de janela e SDL3/OpenGL. Os testes Linux então revelaram uma asserção incorreta no teste de enum GX inválido: ele pressupunha GXSTAT=0, embora a sessão exponha o valor de reset `0x06000000`. A primeira asserção falhou e envenenou o mutex de serialização, causando falhas em cascata nos demais testes protegidos. A correção compara o registrador antes/depois, validando que a chamada inválida não o modifica. A execução Windows ainda estava em andamento na última consulta; Android depende dos checks desktop. A execução [GitHub Actions #48441393948](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48441393948) encontrou uma divergência de ordenação rustfmt no bloco de reexports de `os_thread`; SDL3/OpenGL passou. A revisão seguinte corrigiu a ordenação, mas sua CI revelou mais uma diferença rustfmt no helper de ponteiro do backing emprestado, antes de compilar os testes. O ajuste também foi aplicado; a fixture C11/Rust e os novos testes de tradução reversa ainda aguardam execução.
+A execução [GitHub Actions #48441971518](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48441971518), associada ao commit `299fce10be7af0c28291575f75339c9c9d5cd440fe7fd9a55d3359f6dd7dc285`, passou integralmente nos quatro jobs:
+
+- Linux e Windows: formatação, compilação do host de janela, testes de todo o workspace, medição da SaveTable, ABI C/Rust, Clippy e verificação do ícone.
+- SDL3/OpenGL host: compilação concluída.
+- Android arm64: compilação cruzada do runtime e das crates de compatibilidade C/Rust concluída.
+
+Essa execução inclui a fixture de 56 medidas do ABI wire Nitro v4 ARM9 de threads e os testes de tradução reversa host→guest. A matriz valida compilação e testes automatizados; não executa uma ROM real nem comprova tela de título ou gameplay.
 
 A CI valida formatação, compilação e contratos automatizados, não o boot de Platinum nem gameplay. O estado detalhado e a sequência de trabalho ficam em [docs/ROADMAP.md](docs/ROADMAP.md).
 
