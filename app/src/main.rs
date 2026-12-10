@@ -496,28 +496,31 @@ fn inspect_cartridge(
                         "Estado de troca de buffers original inicializado; G3X_Reset/G3_SwapBuffers ainda pendentes."
                     );
 
-                    println!("Executando InitRTC original de Pokémon Platinum...");
-                    let rtc = arkeon_engine::platinum_rtc_ffi::run_original_platinum_rtc_init().map_err(
-                        |code| std::io::Error::other(format!("InitRTC falhou com RTCResult={code}")),
-                    )?;
-                    println!(
-                        "RTC original: 20{:02}-{:02}-{:02} {:02}:{:02}:{:02}; dia da semana {}; timestamp {}",
-                        rtc.year_since_2000,
-                        rtc.month,
-                        rtc.day,
-                        rtc.hour,
-                        rtc.minute,
-                        rtc.second,
-                        rtc.weekday,
-                        rtc.timestamp
-                    );
-                    println!("Prefixo de hardware de NitroMain validado até InitRTC.");
+                    println!("Estado de cena original preparado; G3X_Reset/G3_SwapBuffers ainda pendentes.");
                     println!(
                         "InitApplication, SaveData_Init, áudio e loop de frames ainda não foram executados."
                     );
                     Ok(())
                 },
             )??;
+
+            println!("Executando InitRTC original dentro do GameRuntime persistente...");
+            let rtc = runtime.initialize_platinum_rtc()?;
+            println!(
+                "RTC original: 20{:02}-{:02}-{:02} {:02}:{:02}:{:02}; dia da semana {}; timestamp {}",
+                rtc.year_since_2000,
+                rtc.month,
+                rtc.day,
+                rtc.hour,
+                rtc.minute,
+                rtc.second,
+                rtc.weekday,
+                rtc.timestamp
+            );
+            println!("Prefixo de hardware de NitroMain validado até InitRTC.");
+            println!(
+                "InitApplication, SaveData_Init, áudio e loop de frames ainda não foram executados."
+            );
             println!(
                 "Sessão ARM9, heaps, gSystem e NitroFS permanecem no GameRuntime até Stopped."
             );

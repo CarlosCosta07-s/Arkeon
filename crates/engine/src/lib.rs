@@ -757,6 +757,20 @@ impl GameRuntime {
         Ok(operation())
     }
 
+    /// Executa InitRTC original usando PXI e o mesmo mapa guest da sessão.
+    ///
+    /// Exige InitSystem concluído; o binding PXI é criado e removido junto às
+    /// demais bindings de sistema. A rotina deve ocorrer antes de SaveData_Init,
+    /// como na sequência original de NitroMain.
+    pub fn initialize_platinum_rtc(
+        &mut self,
+    ) -> Result<crate::platinum_rtc_ffi::PlatinumRtcInitReport, GameRuntimeError> {
+        self.with_platinum_system_bindings(
+            crate::platinum_rtc_ffi::run_original_platinum_rtc_init,
+        )?
+        .map_err(GameRuntimeError::PlatinumRtcInitFailure)
+    }
+
     /// Retira o arquivo .sav somente depois que o runtime alcança Stopped.
     pub fn take_platinum_backup_session(
         &mut self,
@@ -1584,6 +1598,8 @@ pub enum GameRuntimeError {
     PlatinumInitSystem(PlatinumInitSystemError),
     /// InitVRAM/InitKeypadAndTouchpad originais falharam.
     PlatinumPostInit(PlatinumPostInitError),
+    /// InitRTC original falhou ao consultar o serviço RTC via PXI.
+    PlatinumRtcInitFailure(i32),
     /// As bindings de sistema exigem InitSystem concluído.
     PlatinumSystemNotBooted,
     /// As bindings de sistema só podem ser usadas durante uma sessão ativa.
@@ -1687,6 +1703,9 @@ impl Display for GameRuntimeError {
             Self::PlatinumInitSystem(error) => write!(formatter, "InitSystem: {error}"),
             Self::PlatinumPostInit(error) => {
                 write!(formatter, "InitVRAM/InitKeypadAndTouchpad: {error}")
+            }
+            Self::PlatinumRtcInitFailure(code) => {
+                write!(formatter, "InitRTC original falhou com RTCResult={code}")
             }
             Self::PlatinumSystemNotBooted => {
                 formatter.write_str("InitSystem ainda não concluiu nesta sessão")
@@ -2364,7 +2383,7 @@ mod host_rtc_runtime_tests {
     use crate::os_irq_ffi;
     use arkeon_ds_services::{DS_KEY_B, DsInputState, IrqMask, RtcDateTime, RtcError};
 
-    use super::GameRuntime;
+    use super::{EnginePhase, GameRuntime, GameRuntimeError};
 
     #[test]
     fn platform_configures_and_updates_the_runtime_rtc() {
@@ -2397,6 +2416,22 @@ mod host_rtc_runtime_tests {
             Err(RtcError::InvalidUtcOffset(841))
         );
         assert!(runtime.host_rtc_clock().is_none());
+    }
+
+    #[test]
+    fn original_rtc_init_requires_a_completed_persistent_system_boot() {
+        let mut runtime = GameRuntime::new();
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("cartucho validado");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("dados em preparação");
+
+        assert_eq!(
+            runtime.initialize_platinum_rtc(),
+            Err(GameRuntimeError::PlatinumSystemNotBooted)
+        );
     }
 
     #[test]
