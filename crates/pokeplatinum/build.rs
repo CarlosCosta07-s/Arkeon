@@ -1746,14 +1746,6 @@ fn write_upstream_save_table_size_probe(
             generated_unit.push_str("\n\n");
         }
 
-        if init_function == "WiFiPlazaQuestion_Init" {
-            generated_unit.push_str(&extract_c_function_named(
-                &source,
-                "WiFiPlazaQuestion_SaveSize",
-            )?);
-            generated_unit.push_str("\n\n");
-        }
-
         if init_function == "PalPad_Init" {
             generated_unit.push_str("#include \"constants/charcode.h\"\n");
         }

@@ -1479,7 +1479,7 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 
 ## 18.42 Cobertura adicional de inicializador original da SaveTable
 
-- A lista de inicializadores originais executáveis em testes host passou de 12 para 14 de 38, incluindo o ID 11 FieldOverworldSave_Init e o ID 36 WiFiPlazaQuestion_Init. A implementação C original é extraída da revisão Platinum fixada; sua dependência WiFiPlazaQuestion_SaveSize também é extraída, sem reescrever a lógica em Rust.
+- A lista de inicializadores originais executáveis em testes host passou de 12 para 14 de 38, incluindo o ID 11 FieldOverworldSave_Init e o ID 36 WiFiPlazaQuestion_Init. A implementação C original é extraída da revisão Platinum fixada; WiFiPlazaQuestion_SaveSize reutiliza o símbolo original que já é compilado pelo agregador de tamanhos, evitando uma segunda definição.
 - O shim Nitro declara MI_CpuFill32, já fornecido pelo serviço de compatibilidade MI. O teste verifica o tamanho múltiplo de quatro, o campo questionNumber = 0xFFFFFFFF, a inicialização em zero dos demais campos e a proteção dos bytes além da página.
 - Os outros 24 inicializadores continuam indisponíveis no dispatcher. Esta cobertura parcial não implementa SaveTable_Clear e não habilita SaveData_Init.
 - O backend de backup flash continua ausente: CARD_Init atual valida somente o peer do cartão-ROM/NitroFS. Ainda são necessários identificação 4/2 Mbit, lock/ownership, leitura síncrona e assíncrona, escrita verificada, callbacks/resultados e integração com o arquivo .sav.

@@ -706,7 +706,7 @@ A CI cobre os contratos e testes automatizados, não executa uma ROM real. O dia
 
 ### Subetapa 1.32 — Ampliar inicializadores originais autocontidos da SaveTable
 
-- [x] Isolar WiFiPlazaQuestion_Init da revisão Platinum fixada e extrair sua WiFiPlazaQuestion_SaveSize original.
+- [x] Isolar WiFiPlazaQuestion_Init da revisão Platinum fixada e reutilizar sua WiFiPlazaQuestion_SaveSize original, já compilada no agregador das funções de tamanho.
 - [x] Isolar FieldOverworldSave_Init, que usa apenas a rotina MI_CpuClear32 existente, e validar o zero completo da página.
 - [x] Declarar no shim a rotina MI_CpuFill32 que o inicializador original utiliza.
 - [x] Testar o sentinel questionNumber = 0xFFFFFFFF, o restante zerado e a proteção contra escrita fora da página.
