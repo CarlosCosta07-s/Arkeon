@@ -4155,12 +4155,17 @@ mod upstream_save_table_tests {
                 let backdrop_count = layout[12];
 
                 assert_eq!(photo_count, 11, "Platinum mantém onze fotos salvas");
-                assert_eq!(contest_photo_count, 5, "Platinum mantém cinco fotos de concurso");
+                assert_eq!(
+                    contest_photo_count, 5,
+                    "Platinum mantém cinco fotos de concurso"
+                );
                 assert_eq!(backdrop_count, 18, "BACKDROP_COUNT da revisão fixada");
                 assert_eq!(backdrop_flags_size, 6 * 4);
                 assert!(photo_base + photo_count * photo_size <= body_size);
                 assert!(contest_photo_base + contest_photo_count * contest_photo_size <= body_size);
-                assert!(fashion_case_base + backdrop_flags_offset + backdrop_flags_size <= body_size);
+                assert!(
+                    fashion_case_base + backdrop_flags_offset + backdrop_flags_size <= body_size
+                );
 
                 for index in 0..photo_count {
                     let start = photo_base + index * photo_size;
@@ -4212,9 +4217,7 @@ mod upstream_save_table_tests {
                     "FashionCase_Init deve atribuir BACKDROP_COUNT a cada cenário"
                 );
                 assert!(
-                    page[fashion_case_base..flags]
-                        .iter()
-                        .all(|byte| *byte == 0),
+                    page[fashion_case_base..flags].iter().all(|byte| *byte == 0),
                     "FashionCase deve zerar os acessórios antes dos flags de cenário"
                 );
                 assert!(
