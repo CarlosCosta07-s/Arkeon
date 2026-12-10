@@ -91,47 +91,52 @@ impl CardBackupContext {
         Ok(owner)
     }
 
-    fn lock_backup(&mut self, lock_id: u16) -> i32 {
+    /// Acquires CARD backup ownership without changing CARD_GetResultCode.
+    ///
+    /// Locking controls mutual exclusion; it is not a flash transfer. Save code
+    /// reads the transfer result after releasing this lock.
+    fn lock_backup(&mut self, lock_id: u16) -> bool {
         if !(OS_MAINP_LOCK_ID_START..=OS_MAINP_LOCK_ID_END).contains(&lock_id) {
-            return self.set_result(CARD_RESULT_INVALID_PARAM);
+            return false;
         }
 
         match self.owner_id {
             Some(current) if current == lock_id => {
                 let Some(next_ref_count) = self.lock_ref_count.checked_add(1) else {
-                    return self.set_result(CARD_RESULT_FAILURE);
+                    return false;
                 };
                 self.lock_ref_count = next_ref_count;
-                self.set_result(CARD_RESULT_SUCCESS)
+                true
             }
-            Some(_) => self.set_result(CARD_RESULT_FAILURE),
+            Some(_) => false,
             None => match self.session_mut().lock(u32::from(lock_id)) {
                 Ok(()) => {
                     self.owner_id = Some(lock_id);
                     self.lock_ref_count = 1;
-                    self.set_result(CARD_RESULT_SUCCESS)
+                    true
                 }
-                Err(error) => self.set_result(card_error_code(&error)),
+                Err(_) => false,
             },
         }
     }
 
-    fn unlock_backup(&mut self, lock_id: u16) -> i32 {
+    /// Releases CARD backup ownership without overwriting the last flash result.
+    fn unlock_backup(&mut self, lock_id: u16) -> bool {
         if self.owner_id != Some(lock_id) || self.lock_ref_count == 0 {
-            return self.set_result(CARD_RESULT_FAILURE);
+            return false;
         }
         if self.lock_ref_count > 1 {
             self.lock_ref_count -= 1;
-            return self.set_result(CARD_RESULT_SUCCESS);
+            return true;
         }
 
         match self.session_mut().unlock(u32::from(lock_id)) {
             Ok(()) => {
                 self.owner_id = None;
                 self.lock_ref_count = 0;
-                self.set_result(CARD_RESULT_SUCCESS)
+                true
             }
-            Err(error) => self.set_result(card_error_code(&error)),
+            Err(_) => false,
         }
     }
 
@@ -324,7 +329,7 @@ fn call_completion_callback(callback: NitroDmaCallback, argument: *mut c_void) {
 #[unsafe(export_name = "CARD_LockBackup")]
 pub extern "C" fn card_lock_backup(lock_id: u16) {
     let result = with_active_context(|context| context.lock_backup(lock_id));
-    if result != Some(CARD_RESULT_SUCCESS) {
+    if result != Some(true) {
         record_failure();
     }
 }
@@ -334,7 +339,7 @@ pub extern "C" fn card_lock_backup(lock_id: u16) {
 #[unsafe(export_name = "CARD_UnlockBackup")]
 pub extern "C" fn card_unlock_backup(lock_id: u16) {
     let result = with_active_context(|context| context.unlock_backup(lock_id));
-    if result != Some(CARD_RESULT_SUCCESS) {
+    if result != Some(true) {
         record_failure();
     }
 }
@@ -728,6 +733,7 @@ mod tests {
 
     #[test]
     fn card_backup_lock_is_reentrant_and_rejects_a_different_owner() {
+        let failures_before = platinum_card_backup_api_failure_count();
         let directory = TestDirectory::new();
         let mut session =
             BackupFlashFileSession::open(directory.save_path(), BackupFlashType::Flash4Mbit)
@@ -742,11 +748,12 @@ mod tests {
         assert_eq!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_4MBITS), 1);
         card_lock_backup(0x40);
         card_lock_backup(0x41);
-        assert_eq!(card_get_result_code(), CARD_RESULT_FAILURE);
+        assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
         assert_eq!(
             card_get_current_backup_type(),
             CARD_BACKUP_TYPE_FLASH_4MBITS
         );
+        assert_eq!(platinum_card_backup_api_failure_count(), failures_before + 1);
 
         card_unlock_backup(0x40);
         assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
@@ -754,7 +761,8 @@ mod tests {
         card_unlock_backup(0x40);
         assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
         card_unlock_backup(0x40);
-        assert_eq!(card_get_result_code(), CARD_RESULT_FAILURE);
+        assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
+        assert_eq!(platinum_card_backup_api_failure_count(), failures_before + 2);
     }
 
     #[test]
@@ -796,5 +804,10 @@ mod tests {
         assert_eq!(card_get_result_code(), super::CARD_RESULT_INVALID_PARAM);
         assert!(!path.exists());
         card_unlock_backup(0x40);
+        assert_eq!(
+            card_get_result_code(),
+            super::CARD_RESULT_INVALID_PARAM,
+            "CARD_UnlockBackup não pode apagar o resultado da operação anterior"
+        );
     }
 }
