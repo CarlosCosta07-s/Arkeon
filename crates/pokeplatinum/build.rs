@@ -3942,6 +3942,24 @@ fn main() {
     let vars_flags_header_path = upstream_include_dir.join("vars_flags.h");
     let out_dir =
         PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR deve estar definido pelo Cargo"));
+
+    let upstream_system_source_path = upstream_source_dir.join("system.c");
+    let upstream_system_source = fs::read_to_string(&upstream_system_source_path)
+        .unwrap_or_else(|error| panic!("system.c upstream não pôde ser lido: {error}"));
+    if upstream_system_source.len() > 2 * 1024 * 1024 {
+        panic!("system.c upstream excede o limite de preparação da unidade host");
+    }
+    let system_global_definition = "System gSystem;";
+    if upstream_system_source.split(system_global_definition).count() != 2 {
+        panic!("system.c deve conter exatamente uma definição global de System gSystem");
+    }
+    let system_without_global = upstream_system_source.replacen(
+        system_global_definition,
+        "extern System gSystem; /* storage isolated in system_global_upstream.c */",
+        1,
+    );
+    fs::write(out_dir.join("system_without_global.c"), system_without_global)
+        .unwrap_or_else(|error| panic!("system.c sem storage não pôde ser gerado: {error}"));
     write_size_contest_save_layout(&generated_vars_path, &vars_flags_header_path, &out_dir)
         .unwrap_or_else(|error| {
             panic!("layout VarsFlags do concurso não pôde ser gerado: {error}")
@@ -4299,6 +4317,7 @@ fn main() {
         upstream_source_dir.join("system.c").display()
     );
     println!("cargo:rerun-if-changed=src/system_upstream.c");
+    println!("cargo:rerun-if-changed=src/system_global_upstream.c");
     println!("cargo:rerun-if-changed=src/rtc_upstream.c");
     println!("cargo:rerun-if-changed=src/scene_state_upstream.c");
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
@@ -4503,6 +4522,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/coins_upstream.c")
         .file("src/party_upstream.c")
         .file("src/system_upstream.c")
+        .file("src/system_global_upstream.c")
         // Compile NitroMain into the archive, but do not reference its symbol
         // from Rust yet. The archive member is not pulled into active binaries
         // until the complete native dependency closure has been implemented.

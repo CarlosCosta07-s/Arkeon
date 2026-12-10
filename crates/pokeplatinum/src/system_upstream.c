@@ -17,7 +17,7 @@
 #pragma GCC diagnostic ignored "-Wsign-compare"
 #endif
 
-#include "system.c"
+#include "system_without_global.c"
 
 #if defined(__clang__)
 #pragma clang diagnostic pop
