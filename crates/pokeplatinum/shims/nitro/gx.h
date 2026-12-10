@@ -65,6 +65,18 @@ typedef enum GXDispSelect {
     GX_DISP_SELECT_SUB_MAIN = 1
 } GXDispSelect;
 
+/* NitroSDK GX_g3.h values used by the original scene swap controller. */
+typedef enum GXSortMode {
+    GX_SORTMODE_AUTO = 0,
+    GX_SORTMODE_MANUAL = 1
+} GXSortMode;
+
+typedef enum GXBufferMode {
+    GX_BUFFERMODE_Z = 0,
+    GX_BUFFERMODE_W = 1
+} GXBufferMode;
+
+
 #define GX_DEFAULT_DMAID 0u
 #define GX_POWER_ALL 0x000Fu
 
@@ -92,6 +104,8 @@ void GXS_DispOff(void);
 void GX_SetDispSelect(GXDispSelect select);
 void GX_VBlankIntr(BOOL enable);
 void GX_HBlankIntr(BOOL enable);
+void G3X_Reset(void);
+void G3_SwapBuffers(GXSortMode sort_mode, GXBufferMode buffer_mode);
 
 typedef enum GXDispMode {
     GX_DISPMODE_GRAPHICS = 0x01,
