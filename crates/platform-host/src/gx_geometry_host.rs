@@ -597,8 +597,8 @@ mod tests {
         let mut host = GxGeometryHostSession::new().unwrap();
         let report = host.drain_guest_fifo(&mut guest, 4).unwrap();
 
-        assert_eq!(report.entries_consumed, 1);
-        assert_eq!(report.commands_executed, 1);
+        assert_eq!(report.entries_consumed, 4);
+        assert_eq!(report.commands_executed, 4);
         assert_eq!(report.unsupported_commands, 0);
         assert_eq!(report.frame_boundaries, 1);
         assert_eq!(host.front_buffer().width(), GX_FRAMEBUFFER_WIDTH);
