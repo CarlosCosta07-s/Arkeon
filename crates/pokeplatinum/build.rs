@@ -92,8 +92,9 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 19] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 20] = [
     "FieldOverworldSave_Init",
+    "FieldOverworldState_Init",
     "ImageClips_Init",
     "Party_Init",
     "Bag_Init",
@@ -1892,6 +1893,46 @@ fn write_upstream_save_table_size_probe(
             );
         }
 
+        if init_function == "FieldOverworldState_Init" {
+            generated_unit.push_str(
+                "#include \"overworld_map_history.h\"\n\
+                 #include \"struct_defs/player_data.h\"\n",
+            );
+            for (source_name, helper) in [
+                ("overworld_map_history.c", "OverworldMapHistory_Clear"),
+                ("player_avatar.c", "PlayerData_Init"),
+                ("spawn_locations.c", "FieldOverworldState_GetDefaultWarpID"),
+            ] {
+                let helper_path = source_dir.join(source_name);
+                let helper_source = fs::read_to_string(&helper_path).map_err(|error| {
+                    format!(
+                        "não foi possível ler {}: {error}",
+                        helper_path.display()
+                    )
+                })?;
+                if helper_source.len() > 2 * 1024 * 1024 {
+                    return Err(format!(
+                        "fonte {} excede o limite de auditoria",
+                        helper_path.display()
+                    ));
+                }
+                println!("cargo:rerun-if-changed={}", helper_path.display());
+                generated_unit.push_str(&extract_c_function_named(&helper_source, helper)?);
+                generated_unit.push_str("\n\n");
+            }
+            generated_unit.push_str(
+                "\nvoid Arkeon_FieldOverworldState_Init_Layout(size_t *values)\n{\n\
+                     if (values == NULL) return;\n\
+                     values[0] = sizeof(FieldOverworldState);\n\
+                     values[1] = offsetof(FieldOverworldState, blackOutWarpId);\n\
+                     values[2] = offsetof(FieldOverworldState, mapHistory);\n\
+                     values[3] = sizeof(OverworldMapHistory);\n\
+                     values[4] = offsetof(FieldOverworldState, playerData);\n\
+                     values[5] = sizeof(PlayerData);\n\
+                 }\n",
+            );
+        }
+
         if init_function == "ImageClips_Init" {
             generated_unit.push_str("#include \"generated/backdrops.h\"\n");
             generated_unit.push_str(&extract_c_macro(&source, "PHOTO_EMPTY_MAGIC")?);
@@ -3066,6 +3107,10 @@ fn main() {
         upstream_source_dir.join("math_util.c"),
         upstream_source_dir.join("main.c"),
         upstream_source_dir.join("system.c"),
+        upstream_source_dir.join("field_overworld_state.c"),
+        upstream_source_dir.join("overworld_map_history.c"),
+        upstream_source_dir.join("player_avatar.c"),
+        upstream_source_dir.join("spawn_locations.c"),
         upstream_include_dir.join("math_util.h"),
         upstream_include_dir.join("main.h"),
         upstream_include_dir.join("system.h"),
