@@ -1493,3 +1493,13 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - As operações exigem bloqueio por proprietário: lock concorrente é recusado, apenas o proprietário atual pode identificar/ler/gravar/desbloquear, e faixas inválidas são rejeitadas antes de modificar bytes. write_and_verify relê e confere os bytes gravados; snapshots completos também exigem ownership.
 - Testes cobrem capacidades, estado apagado, identificação, exclusão de lock, owner mismatch, leitura/gravação/verify, limite de faixa, imagem incompleta e acesso vazio no limite final.
 - Esta etapa ainda é somente a memória do dispositivo. Não implementa comandos físicos de flash, scheduler assíncrono, callbacks CARD, persistência em .sav, nem exports CARD_*; CARD_Init continua validando cartão-ROM/NitroFS. SaveData_Init permanece bloqueado até esses contratos e as 38 initFuncs serem integrados.
+
+
+
+## 18.44 Persistência atômica do dispositivo backup flash
+
+- SaveFileStore agora oferece write_atomic_if_absent: a ausência do arquivo é validada sob o mesmo lock exclusivo e o arquivo é criado por substituição atômica. Um destino já existente, inclusive symlink, é recusado.
+- BackupFlashFileSession conecta o chip de 2/4 Mbit a um caminho .sav. Arquivo ausente produz chip 0xFF em memória sem criar arquivo; o primeiro persist cria a imagem física completa. Arquivos existentes exigem tamanho exatamente igual à capacidade selecionada.
+- A persistência usa compare-and-swap por snapshot: sessões antigas não podem sobrescrever uma versão mais nova, e o snapshot interno só avança após sucesso. A API separa mutação em memória, lock e persist explícita.
+- Testes cobrem criação inicial sob CAS, reabertura e readback, conflito entre duas sessões existentes, conflito de duas sessões iniciais e recusa de arquivo com tamanho incorreto.
+- Ainda não há exports C CARD_*, callback/worker assíncrono, resultados CARD nem execução de SaveData_CardBackupType/SaveData_CardLoad. O código C original de savedata.c continua fora do build e SaveData_Init permanece desligado.

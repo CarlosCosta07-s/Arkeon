@@ -728,3 +728,17 @@ Esta etapa amplia a cobertura de inicialização de páginas, mas não implement
 - [ ] Ligar SaveData_CardBackupType, SaveData_CardLoad e o fluxo SaveData_Init original.
 
 O modelo é host-memory apenas. Não simula latência, comandos de hardware, desgaste/erase sectors, nem persistência em disco; não é ainda um backend CARD funcional.
+
+
+
+### Subetapa 1.34 — Persistência da memória backup flash em .sav
+
+- [x] Adicionar criação condicional atômica de arquivo somente quando ausente.
+- [x] Abrir .sav de 2/4 Mbit com tamanho físico exato ou criar chip apagado em memória.
+- [x] Persistir a imagem flash completa por substituição atômica.
+- [x] Impedir overwrites de sessões antigas por comparação de snapshot e CAS no arquivo.
+- [x] Testar criação inicial concorrente, reopen/readback, conflito de sessões e tamanho inválido.
+- [ ] Ligar a sessão a operações CARD Nitro síncronas/assíncronas, callbacks e CARDResult.
+- [ ] Conectar a sessão aos exports CARD e ao C original de savedata.c.
+
+Esta etapa cria a fronteira durável de arquivo do backup flash, mas não implementa o protocolo de comandos do NitroSDK nem SaveData_Init.

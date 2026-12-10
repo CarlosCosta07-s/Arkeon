@@ -155,6 +155,22 @@ impl SaveFileStore {
         self.write_atomic_unlocked(image)
     }
 
+    /// Cria uma imagem somente quando o caminho ainda não existe.
+    ///
+    /// O mesmo lock de arquivo usado pelas substituições condicionais é mantido
+    /// durante a verificação de ausência e a troca atômica. Um arquivo ou link
+    /// simbólico existente nunca é sobrescrito por esta operação.
+    pub fn write_atomic_if_absent(&self, image: &[u8]) -> Result<(), SaveFileStoreError> {
+        let _lock = self.acquire_exclusive_lock()?;
+        match fs::symlink_metadata(&self.path) {
+            Ok(_) => Err(SaveFileStoreError::SourceSnapshotMismatch),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.write_atomic_unlocked(image)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
     fn acquire_exclusive_lock(&self) -> Result<File, SaveFileStoreError> {
         validate_file_path(&self.path)?;
         let parent = parent_directory(&self.path);
@@ -459,6 +475,25 @@ mod tests {
                 .count(),
             0,
             "temporário precisa ser removido após falha"
+        );
+    }
+
+    #[test]
+    fn conditional_create_never_overwrites_an_existing_image() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("platinum.sav");
+        let store = SaveFileStore::new(&path);
+
+        store
+            .write_atomic_if_absent(b"first-image")
+            .expect("criar somente quando ausente");
+        assert!(matches!(
+            store.write_atomic_if_absent(b"second-image"),
+            Err(SaveFileStoreError::SourceSnapshotMismatch)
+        ));
+        assert_eq!(
+            store.read(64).expect("ler imagem preservada"),
+            Some(b"first-image".to_vec())
         );
     }
 
