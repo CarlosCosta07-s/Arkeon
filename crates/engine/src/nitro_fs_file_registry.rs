@@ -101,6 +101,7 @@ impl From<SessionFileSystemError> for NitroFsFileRegistryError {
 struct RegistryState {
     initialized: HashSet<FsFileAddress>,
     open_files: HashMap<FsFileAddress, crate::host_fs_session::SessionFileHandle>,
+    reclaimed_orphans: u64,
 }
 
 /// Tabela de arquivos aberta por uma única sessão de Nitro FS.
@@ -136,15 +137,28 @@ impl<R: Read + Seek + Send> NitroFsFileRegistry<R> {
 
     /// Marca um objeto FSFile como inicializado, equivalente ao estado lógico de FS_InitFile.
     ///
-    /// Se o endereço ainda tiver um arquivo aberto, a operação é rejeitada para
-    /// impedir vazamento ou perda silenciosa do handle anterior.
+    /// O FS_InitFile do NitroSDK sobrescreve o FSFile sem verificar se ele
+    /// ainda representa um arquivo aberto. Código original depende disso: o
+    /// NARC_GetMemberSizeByIndexPair de Platinum abre um FSFile de pilha e
+    /// retorna sem FS_CloseFile, e a próxima chamada reutiliza o mesmo
+    /// endereço. Um handle ainda associado ao endereço é, portanto, órfão: ele
+    /// é fechado na sessão (sem vazamento) e contado em
+    /// [`Self::reclaimed_orphan_count`], em vez de continuar servindo leituras
+    /// de um arquivo que o objeto C já não representa.
     pub fn init_file(&self, address: FsFileAddress) -> Result<(), NitroFsFileRegistryError> {
         let mut state = self.lock();
-        if state.open_files.contains_key(&address) {
-            return Err(NitroFsFileRegistryError::FileAlreadyOpen);
+        if let Some(orphan) = state.open_files.remove(&address) {
+            self.api.close_file(orphan)?;
+            state.reclaimed_orphans = state.reclaimed_orphans.saturating_add(1);
         }
         state.initialized.insert(address);
         Ok(())
+    }
+
+    /// Handles órfãos liberados por FS_InitFile sobre um FSFile ainda aberto.
+    #[must_use]
+    pub fn reclaimed_orphan_count(&self) -> u64 {
+        self.lock().reclaimed_orphans
     }
 
     /// Resolve um caminho NitroFS para o File ID da FAT, sem abrir FSFile.
@@ -486,6 +500,34 @@ mod tests {
             registry.get_length(file),
             Err(NitroFsFileRegistryError::FileNotOpen)
         ));
+    }
+
+    #[test]
+    fn init_over_an_unclosed_file_releases_the_orphan_handle() {
+        let registry = registry();
+        let file = FsFileAddress::new(0x2400).expect("endereço FSFile");
+        registry.init_file(file).expect("FS_InitFile");
+        registry.open_file(file, "ROM:/A.B").expect("abrir");
+        registry
+            .seek_file(file, 2, FileSeekOrigin::Start)
+            .expect("seek");
+        assert_eq!(registry.open_file_count(), 1);
+
+        // Mesmo endereço de pilha reutilizado sem FS_CloseFile, como em
+        // NARC_GetMemberSizeByIndexPair.
+        registry
+            .init_file(file)
+            .expect("FS_InitFile sobre handle órfão");
+        assert_eq!(registry.open_file_count(), 0);
+        assert_eq!(registry.reclaimed_orphan_count(), 1);
+        assert!(matches!(
+            registry.get_position(file),
+            Err(NitroFsFileRegistryError::FileNotOpen)
+        ));
+
+        registry.open_file(file, "ROM:/A.B").expect("reabrir");
+        assert_eq!(registry.get_position(file).unwrap(), 0);
+        assert_eq!(registry.open_file_count(), 1);
     }
 
     #[test]

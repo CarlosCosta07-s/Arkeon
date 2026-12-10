@@ -73,6 +73,9 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ),
     // Tabela de entradas da SaveTable: somente leitura na prática.
     ("gSaveTable", UnitGlobalReset::NeverWrittenInitializedData),
+    // narc.c: tabela NarcID -> caminho ROM. Array de ponteiros (seção de
+    // dados relocada), apenas indexado para leitura pelo código original.
+    ("sNarcPaths", UnitGlobalReset::NeverWrittenInitializedData),
 ];
 
 #[allow(unsafe_code)]

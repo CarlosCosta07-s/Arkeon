@@ -38,6 +38,7 @@ printf '%s\n' \
     '/src/main.c' \
     '/src/system.c' \
     '/generated/fade_types.txt' \
+    '/src/narc.c' \
     '/generated/vars_flags.txt' \
     '/generated/game_records.txt' \
     '/generated/pokemon_data_params.txt' \

@@ -48,6 +48,7 @@ O preflight de `crates/pokeplatinum/build.rs` continua verificando a presença e
 - Conectar o `GameRuntime` persistente ao host de janela; ligar o produtor/dispatcher VBlank/IRQ e o scheduler Nitro ao ciclo de halt/`OS_WaitIrq` sem criar um segundo loop de gameplay.
 - Concluir SaveData_Init para save vazio/válido/corrompido, SaveTable_Clear e os 38 inicializadores, depois integrar fontes, ApplicationManager e overlays exigidos pela aplicação inicial.
 - Só depois ligar e executar o `NitroMain` original até a tela de título e o primeiro frame real.
+- Carregamento de NARC (`narc.c` original + `FS_SeekFile`) feito em 10/12/2026 (18.61); próximo na cadeia de fontes: `Fonts_Init`/`Font_InitManager` sobre os heaps do InitSystem real.
 
 ROM, firmware, saves e dados extraídos permanecem fora de Git, CI, artefatos e releases.
 

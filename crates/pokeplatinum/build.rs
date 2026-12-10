@@ -3975,6 +3975,9 @@ fn main() {
         upstream_source_dir.join("math_util.c"),
         upstream_source_dir.join("main.c"),
         upstream_source_dir.join("system.c"),
+        upstream_source_dir.join("narc.c"),
+        upstream_include_dir.join("narc.h"),
+        upstream_include_dir.join("constants/narc.h"),
         upstream_source_dir.join("field_overworld_state.c"),
         upstream_source_dir.join("overworld_map_history.c"),
         upstream_source_dir.join("player_avatar.c"),
@@ -4461,8 +4464,13 @@ fn main() {
         "cargo:rerun-if-changed={}",
         upstream_source_dir.join("system.c").display()
     );
+    println!(
+        "cargo:rerun-if-changed={}",
+        upstream_source_dir.join("narc.c").display()
+    );
     println!("cargo:rerun-if-changed=src/system_upstream.c");
     println!("cargo:rerun-if-changed=src/system_global_upstream.c");
+    println!("cargo:rerun-if-changed=src/narc_upstream.c");
     println!("cargo:rerun-if-changed=src/rtc_upstream.c");
     println!("cargo:rerun-if-changed=src/scene_state_upstream.c");
     println!("cargo:rerun-if-changed=src/player_save_layout.c");
@@ -4672,6 +4680,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // from Rust yet. The archive member is not pulled into active binaries
         // until the complete native dependency closure has been implemented.
         .file("src/main_upstream.c")
+        .file("src/narc_upstream.c")
         .file("src/rtc_upstream.c")
         .file("src/scene_state_upstream.c")
         .file(out_dir.join("platinum_rng_upstream.c"))

@@ -24,6 +24,7 @@ type FileInitFn = unsafe fn(*mut (), *mut FsFileWire) -> bool;
 type FileOpenFn = unsafe fn(*mut (), *mut FsFileWire, *const c_char) -> i32;
 type FileCloseFn = unsafe fn(*mut (), *mut FsFileWire) -> bool;
 type FileReadFn = unsafe fn(*mut (), *mut FsFileWire, *mut c_void, i32) -> i32;
+type FileSeekFn = unsafe fn(*mut (), *mut FsFileWire, i32, u32) -> bool;
 
 // Tokens opacos wire para o archive ROM e para o buffer host de leitura.
 // Nunca são convertidos em ponteiros nem desreferenciados.
@@ -40,12 +41,14 @@ struct ActiveNitroFsBinding {
     file_open: FileOpenFn,
     file_close: FileCloseFn,
     file_read: FileReadFn,
+    file_seek: FileSeekFn,
 }
 
 thread_local! {
     static ACTIVE_BINDINGS: RefCell<Vec<(u64, ActiveNitroFsBinding)>> =
         const { RefCell::new(Vec::new()) };
     static NEXT_BINDING_ID: Cell<u64> = const { Cell::new(1) };
+    static THREAD_API_FAILURES: Cell<u64> = const { Cell::new(0) };
 }
 
 static API_FAILURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -241,6 +244,35 @@ unsafe fn runtime_file_read<R: Read + Seek + Send + 'static>(
     result.unwrap_or(-1)
 }
 
+unsafe fn runtime_file_seek<R: Read + Seek + Send + 'static>(
+    context: *mut (),
+    file: *mut FsFileWire,
+    offset: i32,
+    origin: u32,
+) -> bool {
+    if context.is_null() || file.is_null() {
+        return false;
+    }
+    // SAFETY: o binding retém o runtime durante a chamada.
+    let runtime = unsafe { &mut *context.cast::<NitroFsRuntime<'static, R>>() };
+    if !runtime.is_initialized() {
+        return false;
+    }
+    let Ok(address) = FsFileAddress::new(file as usize) else {
+        return false;
+    };
+    let Ok(archive_token) = GuestArchiveToken::new(ROM_ARCHIVE_TOKEN) else {
+        return false;
+    };
+    let adapter = NitroFsFileRuntime::<(), _>::from_registry(runtime.files(), archive_token);
+    // SAFETY: o chamador fornece um FSFile válido e gravável de 0x48 bytes.
+    let mut wire = unsafe { file.read_unaligned() };
+    let result = adapter.seek_file(address, &mut wire, offset, origin);
+    // SAFETY: o mesmo objeto FSFile continua vivo e gravável até o retorno.
+    unsafe { file.write_unaligned(wire) };
+    result.is_ok()
+}
+
 /// Vincula um runtime NitroFS derivado do cartucho aos símbolos C FS_*.
 pub fn bind_nitro_fs_api<'binding, 'runtime, R>(
     runtime: &'binding mut NitroFsRuntime<'runtime, R>,
@@ -263,6 +295,7 @@ where
         file_open: runtime_file_open::<R>,
         file_close: runtime_file_close::<R>,
         file_read: runtime_file_read::<R>,
+        file_seek: runtime_file_seek::<R>,
     };
     ACTIVE_BINDINGS.with(|bindings| bindings.borrow_mut().push((id, binding)));
 
@@ -302,8 +335,15 @@ pub fn nitro_fs_api_failure_count() -> u64 {
     API_FAILURES.load(std::sync::atomic::Ordering::Acquire)
 }
 
+/// Falhas FS_* registradas pela thread atual (o contador global soma todas).
+#[must_use]
+pub fn nitro_fs_api_thread_failure_count() -> u64 {
+    THREAD_API_FAILURES.with(Cell::get)
+}
+
 fn record_failure() {
     API_FAILURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    THREAD_API_FAILURES.with(|count| count.set(count.get().saturating_add(1)));
 }
 
 /// NitroSDK FS_Init(default_dma_no): inicializa o runtime do cartucho.
@@ -481,6 +521,36 @@ pub unsafe extern "C" fn fs_read_file(
     result
 }
 
+/// NitroSDK FS_SeekFile: reposiciona o cursor de um arquivo aberto.
+///
+/// origin segue FSSeekFileMode (FS_SEEK_SET/CUR/END). O destino é limitado a
+/// [0, comprimento do arquivo], como no NitroSDK; origens desconhecidas,
+/// handles não abertos ou chamadas sem runtime retornam FALSE.
+///
+/// # Safety
+///
+/// p_file deve apontar para um FSFile alinhado e gravável de 0x48 bytes,
+/// aberto por FS_OpenFile e válido durante esta chamada.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "FS_SeekFile")]
+pub unsafe extern "C" fn fs_seek_file(p_file: *mut FsFileWire, offset: i32, origin: u32) -> i32 {
+    if p_file.is_null() || !(p_file as usize).is_multiple_of(4) {
+        record_failure();
+        return 0;
+    }
+    let Some(binding) = active_binding() else {
+        record_failure();
+        return 0;
+    };
+    // SAFETY: o chamador fornece o FSFile válido descrito acima.
+    if unsafe { (binding.file_seek)(binding.context, p_file, offset, origin) } {
+        1
+    } else {
+        record_failure();
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
@@ -489,7 +559,8 @@ mod tests {
 
     use super::{
         bind_nitro_fs_api, fs_close_file, fs_get_table_size, fs_init, fs_init_file,
-        fs_is_available, fs_load_table, fs_open_file, fs_read_file, nitro_fs_api_failure_count,
+        fs_is_available, fs_load_table, fs_open_file, fs_read_file, fs_seek_file,
+        nitro_fs_api_failure_count,
     };
 
     fn synthetic_rom() -> Vec<u8> {
@@ -582,5 +653,261 @@ mod tests {
         assert_eq!(unsafe { fs_close_file(&mut file) }, 1);
         assert_eq!(file.arc, 0);
         assert_eq!(file.stat & arkeon_pokeplatinum::FS_FILE_STATUS_IS_FILE, 0);
+    }
+
+    #[test]
+    fn c_fs_seek_file_clamps_like_the_nitro_sdk_and_rejects_unknown_origins() {
+        use arkeon_pokeplatinum::FsFileWire;
+        use std::ffi::CString;
+
+        const FS_SEEK_SET: u32 = 0;
+        const FS_SEEK_CUR: u32 = 1;
+        const FS_SEEK_END: u32 = 2;
+
+        let mut reader = Cursor::new(synthetic_rom());
+        let mut runtime = NitroFsRuntime::new(&mut reader).expect("runtime NitroFS válido");
+        let mut file = FsFileWire::default();
+        {
+            let _binding = bind_nitro_fs_api(&mut runtime);
+            fs_init(1);
+            // SAFETY: file é um objeto wire alinhado e válido por toda a sequência.
+            unsafe { fs_init_file(&mut file) };
+            // Seek em FSFile apenas inicializado é recusado.
+            // SAFETY: file é um FSFile wire válido.
+            assert_eq!(unsafe { fs_seek_file(&mut file, 0, FS_SEEK_SET) }, 0);
+
+            let path = CString::new("a.b").expect("path sem NUL interior");
+            // SAFETY: path é NUL-terminated e file é válido.
+            assert_eq!(unsafe { fs_open_file(&mut file, path.as_ptr()) }, 1);
+            let top = file.prop.word1;
+
+            let mut byte = [0_u8; 1];
+            // SAFETY: file aberto; byte fornece um byte gravável.
+            unsafe {
+                assert_eq!(fs_seek_file(&mut file, 2, FS_SEEK_SET), 1);
+                assert_eq!(fs_read_file(&mut file, byte.as_mut_ptr().cast(), 1), 1);
+            }
+            assert_eq!(&byte, b"T");
+            assert_eq!(file.prop.word3, top + 3);
+            // SAFETY: idem.
+            unsafe {
+                assert_eq!(fs_seek_file(&mut file, -3, FS_SEEK_CUR), 1);
+                assert_eq!(fs_read_file(&mut file, byte.as_mut_ptr().cast(), 1), 1);
+            }
+            assert_eq!(&byte, b"D");
+            // SAFETY: idem.
+            unsafe {
+                assert_eq!(fs_seek_file(&mut file, -1, FS_SEEK_END), 1);
+                assert_eq!(fs_read_file(&mut file, byte.as_mut_ptr().cast(), 1), 1);
+            }
+            assert_eq!(&byte, b"A");
+
+            // O NitroSDK limita o destino a [0, comprimento].
+            // SAFETY: file continua aberto.
+            unsafe {
+                assert_eq!(fs_seek_file(&mut file, 100, FS_SEEK_SET), 1);
+                assert_eq!(file.prop.word3, top + 4);
+                assert_eq!(fs_seek_file(&mut file, -100, FS_SEEK_CUR), 1);
+                assert_eq!(file.prop.word3, top);
+            }
+
+            let failures = nitro_fs_api_failure_count();
+            // SAFETY: file continua aberto; a origem desconhecida é recusada.
+            assert_eq!(unsafe { fs_seek_file(&mut file, 1, 7) }, 0);
+            assert_eq!(file.prop.word3, top, "origem inválida não move o cursor");
+            assert!(nitro_fs_api_failure_count() > failures);
+            // SAFETY: file continua aberto.
+            assert_eq!(unsafe { fs_close_file(&mut file) }, 1);
+        }
+        // Sem runtime vinculado, FS_SeekFile falha de forma observável.
+        // SAFETY: file é um objeto wire válido; nenhum runtime é acessado.
+        assert_eq!(unsafe { fs_seek_file(&mut file, 0, FS_SEEK_SET) }, 0);
+    }
+
+    // ---- narc.c original de Platinum sobre o NitroFS do cartucho ----
+
+    // Índices de enum NarcID (include/constants/narc.h, revisão fixada).
+    // Se divergirem da tabela sNarcPaths de narc.c, a abertura falha e o teste também.
+    const NARC_INDEX_GRAPHIC__POKETCH: u32 = 12;
+    const NARC_INDEX_GRAPHIC__PL_FONT: u32 = 14;
+
+    unsafe extern "C" {
+        fn NARC_ReadWholeMemberByIndexPair(dest: *mut core::ffi::c_void, narc: u32, member: i32);
+        fn NARC_ReadFromMemberByIndexPair(
+            dest: *mut core::ffi::c_void,
+            narc: u32,
+            member: i32,
+            offset: i32,
+            bytes_to_read: i32,
+        );
+        fn NARC_GetMemberSizeByIndexPair(narc: u32, member: i32) -> u32;
+    }
+
+    /// NARC mínimo (cabeçalho + BTAF + BTNF + GMIF) com membros sintéticos.
+    fn synthetic_narc(members: &[&[u8]]) -> Vec<u8> {
+        let btaf_size = 12 + 8 * members.len();
+        let btnf_size = 16;
+        let image_size: usize = members.iter().map(|member| member.len()).sum();
+        let gmif_size = 8 + image_size;
+        let total = 16 + btaf_size + btnf_size + gmif_size;
+
+        let mut narc = Vec::with_capacity(total);
+        narc.extend_from_slice(b"NARC");
+        narc.extend_from_slice(&0xFFFE_u16.to_le_bytes());
+        narc.extend_from_slice(&0x0100_u16.to_le_bytes());
+        narc.extend_from_slice(&(total as u32).to_le_bytes());
+        narc.extend_from_slice(&16_u16.to_le_bytes());
+        narc.extend_from_slice(&3_u16.to_le_bytes());
+
+        narc.extend_from_slice(b"BTAF");
+        narc.extend_from_slice(&(btaf_size as u32).to_le_bytes());
+        narc.extend_from_slice(&(members.len() as u16).to_le_bytes());
+        narc.extend_from_slice(&0_u16.to_le_bytes());
+        let mut start = 0_u32;
+        for member in members {
+            let end = start + member.len() as u32;
+            narc.extend_from_slice(&start.to_le_bytes());
+            narc.extend_from_slice(&end.to_le_bytes());
+            start = end;
+        }
+
+        narc.extend_from_slice(b"BTNF");
+        narc.extend_from_slice(&(btnf_size as u32).to_le_bytes());
+        narc.extend_from_slice(&4_u32.to_le_bytes());
+        narc.extend_from_slice(&0_u16.to_le_bytes());
+        narc.extend_from_slice(&1_u16.to_le_bytes());
+
+        narc.extend_from_slice(b"GMIF");
+        narc.extend_from_slice(&(gmif_size as u32).to_le_bytes());
+        for member in members {
+            narc.extend_from_slice(member);
+        }
+        assert_eq!(narc.len(), total);
+        narc
+    }
+
+    /// ROM sintética com graphic/pl_font.narc (ID 0) e graphic/poketch.narc (ID 1).
+    fn synthetic_rom_with_graphic_narcs(font: &[u8], poketch: &[u8]) -> Vec<u8> {
+        const FNT_OFFSET: usize = 0x180;
+        const FAT_OFFSET: usize = 0x200;
+        const FILE_OFFSET: usize = 0x240;
+
+        let mut fnt = Vec::new();
+        // Tabela principal: raiz (0xF000) e "graphic" (0xF001).
+        let root_sub = 16_u32;
+        let graphic_sub = root_sub + 11;
+        fnt.extend_from_slice(&root_sub.to_le_bytes());
+        fnt.extend_from_slice(&0_u16.to_le_bytes());
+        fnt.extend_from_slice(&2_u16.to_le_bytes());
+        fnt.extend_from_slice(&graphic_sub.to_le_bytes());
+        fnt.extend_from_slice(&0_u16.to_le_bytes());
+        fnt.extend_from_slice(&0xF000_u16.to_le_bytes());
+        fnt.push(0x80 | 7);
+        fnt.extend_from_slice(b"graphic");
+        fnt.extend_from_slice(&0xF001_u16.to_le_bytes());
+        fnt.push(0);
+        for name in [&b"pl_font.narc"[..], &b"poketch.narc"[..]] {
+            fnt.push(name.len() as u8);
+            fnt.extend_from_slice(name);
+        }
+        fnt.push(0);
+        assert!(FNT_OFFSET + fnt.len() <= FAT_OFFSET);
+
+        let font_start = FILE_OFFSET;
+        let font_end = font_start + font.len();
+        let poketch_start = font_end.next_multiple_of(4);
+        let poketch_end = poketch_start + poketch.len();
+
+        let mut image = vec![0_u8; poketch_end];
+        image[..10].copy_from_slice(b"POKEMON PL");
+        image[0x0C..0x10].copy_from_slice(b"CPUE");
+        image[0x10..0x12].copy_from_slice(b"01");
+        image[0x40..0x44].copy_from_slice(&(FNT_OFFSET as u32).to_le_bytes());
+        image[0x44..0x48].copy_from_slice(&(fnt.len() as u32).to_le_bytes());
+        image[0x48..0x4C].copy_from_slice(&(FAT_OFFSET as u32).to_le_bytes());
+        image[0x4C..0x50].copy_from_slice(&16_u32.to_le_bytes());
+        image[0x80..0x84].copy_from_slice(&(poketch_end as u32).to_le_bytes());
+        image[FNT_OFFSET..FNT_OFFSET + fnt.len()].copy_from_slice(&fnt);
+        for (index, (start, end)) in [(font_start, font_end), (poketch_start, poketch_end)]
+            .into_iter()
+            .enumerate()
+        {
+            let entry = FAT_OFFSET + index * 8;
+            image[entry..entry + 4].copy_from_slice(&(start as u32).to_le_bytes());
+            image[entry + 4..entry + 8].copy_from_slice(&(end as u32).to_le_bytes());
+        }
+        image[font_start..font_end].copy_from_slice(font);
+        image[poketch_start..poketch_end].copy_from_slice(poketch);
+        let crc = arkeon_cartridge::crc16_nintendo_ds(&image[..0x15E]);
+        image[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+        image
+    }
+
+    #[test]
+    fn original_platinum_narc_reads_archive_members_from_the_bound_cartridge() {
+        let font = synthetic_narc(&[b"glyphs-0", b"widths-one", b"x"]);
+        let poketch = synthetic_narc(&[b"WATCH", b"APP-01"]);
+        let mut reader = Cursor::new(synthetic_rom_with_graphic_narcs(&font, &poketch));
+        let mut runtime = NitroFsRuntime::new(&mut reader).expect("runtime NitroFS válido");
+        let binding = bind_nitro_fs_api(&mut runtime);
+        fs_init(1);
+        let failures = super::nitro_fs_api_thread_failure_count();
+
+        // SAFETY: todas as chamadas a seguir recebem buffers do tamanho do
+        // membro/fatia solicitado, e o runtime permanece vinculado.
+        unsafe {
+            assert_eq!(
+                NARC_GetMemberSizeByIndexPair(NARC_INDEX_GRAPHIC__PL_FONT, 1),
+                10
+            );
+            assert_eq!(
+                NARC_GetMemberSizeByIndexPair(NARC_INDEX_GRAPHIC__PL_FONT, 2),
+                1
+            );
+
+            // NARC_GetMemberSizeByIndexPair original nunca chama FS_CloseFile.
+            // A próxima função reutiliza o FSFile de pilha; os bytes precisam
+            // vir do arquivo novo, não do handle esquecido.
+            let mut whole = [0_u8; 5];
+            NARC_ReadWholeMemberByIndexPair(
+                whole.as_mut_ptr().cast(),
+                NARC_INDEX_GRAPHIC__POKETCH,
+                0,
+            );
+            assert_eq!(&whole, b"WATCH");
+
+            let mut whole = [0_u8; 10];
+            NARC_ReadWholeMemberByIndexPair(
+                whole.as_mut_ptr().cast(),
+                NARC_INDEX_GRAPHIC__PL_FONT,
+                1,
+            );
+            assert_eq!(&whole, b"widths-one");
+
+            let mut slice = [0_u8; 3];
+            NARC_ReadFromMemberByIndexPair(
+                slice.as_mut_ptr().cast(),
+                NARC_INDEX_GRAPHIC__POKETCH,
+                1,
+                2,
+                3,
+            );
+            assert_eq!(&slice, b"P-0");
+
+            assert_eq!(
+                NARC_GetMemberSizeByIndexPair(NARC_INDEX_GRAPHIC__POKETCH, 1),
+                6
+            );
+        }
+        assert_eq!(
+            super::nitro_fs_api_thread_failure_count(),
+            failures,
+            "o fluxo original não pode registrar falhas FS_*"
+        );
+        drop(binding);
+        assert!(
+            runtime.files().reclaimed_orphan_count() >= 2,
+            "os FSFile não fechados pelo original foram liberados no próximo FS_InitFile"
+        );
     }
 }
