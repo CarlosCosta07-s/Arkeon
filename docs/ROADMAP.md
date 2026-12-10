@@ -780,3 +780,16 @@ As bindings só valem durante a closure síncrona. Não simulam worker CARD, e a
 - [ ] Integrar SaveTable_Clear completo e executar SaveData_Init.
 
 O probe valida apenas a função original de detecção de backup, não todo o subsistema de save.
+
+
+### Subetapa 1.39 — Validar SaveData_CardLoad original
+
+- [x] Extrair e compilar a função C original SaveData_CardLoad da revisão upstream fixada.
+- [x] Manter o fluxo de sucesso original: OS_GetLockID, CARD_LockBackup, CARD_ReadFlashAsync, CARD_WaitBackupAsync, unlock e release.
+- [x] Exercitar a leitura do payload gravado e validar os bytes no buffer host.
+- [x] Confirmar que o lock ID é devolvido ao pool Nitro depois da leitura.
+- [x] Manter a tela de erro headless como abort/fail-closed; não simular seu loop gráfico/VBlank.
+- [ ] Extrair e validar SaveData_CardSave_Init/SaveData_CardSave_Main e callback de conclusão.
+- [ ] Executar SaveData_Init original depois de fechar SaveTable_Clear e dependências restantes.
+
+Este probe valida a leitura de backup original e não constitui a inicialização completa da estrutura SaveData.

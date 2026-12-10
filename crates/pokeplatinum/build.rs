@@ -3353,11 +3353,40 @@ int Arkeon_SaveData_CardBackupTypeProbe(void)
 }
 "#,
     );
+
+    let mut original_card_load =
+        extract_c_function_named(&savedata_source, "SaveData_CardLoad").unwrap_or_else(
+            |error| panic!("SaveData_CardLoad original não pôde ser extraída: {error}"),
+        );
+    replace_upstream_once(
+        &mut original_card_load,
+        "BOOL SaveData_CardLoad(",
+        "BOOL Arkeon_SaveData_CardLoad(",
+        "nome da rotina de leitura C original em seu probe",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    replace_upstream_once(
+        &mut original_card_load,
+        "if (!result) {\\n        Heap_Free(sSaveDataPtr);\\n        sub_0209A74C(HEAP_ID_SAVE);\\n    }",
+        "if (!result) {\\n        abort(); /* o fatal original abre UI e aguarda VBlank; o probe falha fechado */\\n    }",
+        "tela de erro de leitura fora do probe headless",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    card_backup_probe.push_str(&original_card_load);
+    card_backup_probe.push_str(
+        r#"
+
+int Arkeon_SaveData_CardLoadProbe(u32 address, void *destination, u32 length)
+{
+    return Arkeon_SaveData_CardLoad(address, destination, length) ? 1 : 0;
+}
+"#,
+    );
     fs::write(
         out_dir.join("savedata_card_backup_type_probe.c"),
         card_backup_probe,
     )
-    .expect("gerar probe C da função SaveData_CardBackupType original");
+    .expect("gerar probes C das funções originais do backup/save");
 
     let mut native_build = cc::Build::new();
     native_build

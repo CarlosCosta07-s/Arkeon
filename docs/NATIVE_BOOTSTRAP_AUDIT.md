@@ -1531,3 +1531,11 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - O teste do GameRuntime chama essa função C enquanto as bindings OS e CARD do runtime estão ativas. O caminho original aloca OS_GetLockID, trava o backup, identifica 4 Mbit, desbloqueia e devolve o ID ao pool.
 - A chamada retorna sucesso antes do teste continuar para a gravação verificada e persistência do arquivo .sav. Isto valida a compatibilidade cruzada ABI Rust/C para essa função original específica.
 - Ainda não é SaveData_Init: a unidade extraída contém somente SaveData_CardBackupType. Savedata_CardLoad, SaveData_CardSave_Init, SaveTable_Clear e o restante de savedata.c ainda não foram ligados ao runtime. As 24 initFuncs restantes seguem pendentes.
+
+
+## 18.49 Execução da função original SaveData_CardLoad por C
+
+- O build agora extrai também SaveData_CardLoad da revisão upstream fixada e a compila na mesma unidade C dos probes CARD. O caminho de sucesso é mantido original: aloca OS_GetLockID, bloqueia CARD, chama CARD_ReadFlashAsync, espera CARD_WaitBackupAsync, desbloqueia e libera o ID.
+- O wrapper Arkeon_SaveData_CardLoadProbe expõe essa função C para o teste de integração. Depois de gravar PLATINUM por CARD, o teste pede a leitura C original para um buffer host e compara os oito bytes lidos; também verifica que o lock ID voltou ao pool.
+- A única transformação na função extraída é a ramificação de erro fatal: a tela original sub_0209A74C depende de gráficos/VBlank e nunca retorna; no probe headless ela chama abort() para falhar fechado. O teste cobre somente a leitura bem-sucedida. Nenhum stub retorna sucesso de leitura.
+- Este probe testa a rotina de leitura de backup original isoladamente; ainda não compila savedata.c por inteiro, não chama SaveData_Init nem integra SaveTable_Clear. As outras funções de save e 24 initFuncs seguem pendentes.

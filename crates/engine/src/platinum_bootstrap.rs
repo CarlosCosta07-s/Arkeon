@@ -755,6 +755,12 @@ mod tests {
     unsafe extern "C" {
         #[link_name = "Arkeon_SaveData_CardBackupTypeProbe"]
         fn original_savedata_card_backup_type_probe() -> i32;
+        #[link_name = "Arkeon_SaveData_CardLoadProbe"]
+        fn original_savedata_card_load_probe(
+            address: u32,
+            destination: *mut u8,
+            length: u32,
+        ) -> i32;
     }
 
     #[test]
@@ -823,6 +829,25 @@ mod tests {
                 assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
                 card_unlock_backup(lock_id as u16);
                 os_release_lock_id(lock_id as u16);
+
+                let mut card_load_readback = [0_u8; 8];
+                // SAFETY: the destination is writable for eight bytes. The
+                // original C routine acquires/releases its own Nitro lock ID.
+                let loaded = unsafe {
+                    original_savedata_card_load_probe(
+                        0x200,
+                        card_load_readback.as_mut_ptr(),
+                        card_load_readback.len() as u32,
+                    )
+                };
+                assert_eq!(loaded, 1, "SaveData_CardLoad original deve ler o chip");
+                assert_eq!(&card_load_readback, b"PLATINUM");
+                assert_eq!(
+                    os_get_lock_id(),
+                    0x40,
+                    "SaveData_CardLoad deve devolver seu lock ID ao pool"
+                );
+                os_release_lock_id(0x40);
             })
             .expect("executar C com bindings guest e CARD do mesmo runtime");
 
