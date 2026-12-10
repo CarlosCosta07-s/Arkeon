@@ -55,11 +55,12 @@ O Arkeon já possui uma base considerável de formatos, serviços DS, renderiza�
 - `src/main.c` da revisão autorizada e fixada de `pret/pokeplatinum` agora é compilado como objeto C11 hospedeiro dentro de `arkeon-pokeplatinum`.
 - O wrapper exporta o símbolo `NitroMain` e preserva o corpo original. Ele só reproduz a limpeza de BSS que o `crt0` do DS faria para `gIgnoreCartridgeForWake` antes de entrar no corpo upstream.
 - Os headers adicionais são contratos declarativos de compilação. Não fornecem implementações vazias de OS, áudio, SaveData, overlays ou ApplicationManager.
+- `math_util.c` original também é extraído em uma unidade C estreita, compilando `LCRNG_GetSeed/SetSeed/Next`, `ARNG_Next` e `MTRNG_SetSeed/Next` com as constantes, globais e corpos da revisão fixada. O reset de máquina restaura os estados LCRNG/MT19937 e testes validam sequências conhecidas. Essas rotinas permanecem serviços do arquivo estático; ainda não significam que `NitroMain` tenha iniciado o jogo.
 - **Limite:** o objeto permanece sem chamada pelo aplicativo; `NitroMain` não está integrado ao runtime interativo, não foi executado e não produziu tela de título. A compilação não comprova que sua closure de símbolos esteja pronta para link.
 
 ### Bloqueios para uma build jogável
 
-1. Mapear os símbolos indefinidos de `main_upstream.o` e fechar, com serviços reais, a menor closure de inicialização e primeiro frame.
+1. Fechar a dependência realmente alcançável a partir de `NitroMain` (não apenas todos os símbolos do objeto) e implementar essa closure com serviços reais do mesmo `GameRuntime`.
 2. Ligar o mesmo `GameRuntime` persistente ao host de janela, ao scheduler Nitro e ao produtor/dispatcher de VBlank/IRQ; fazer `OS_WaitIrq` suspender e retomar a thread correta sem criar um segundo loop de gameplay.
 3. Concluir SaveData_Init para saves vazios, válidos e corrompidos, incluindo SaveTable_Clear e inicializadores originais; integrar fontes, ApplicationManager e overlays da aplicação inicial.
 4. Alimentar a Geometry Engine e os renderizadores com comandos, dados e estados produzidos pela execução real de Platinum; validar cenas, modelos, materiais, transparência, iluminação, câmeras e transições em conteúdo real.
@@ -70,13 +71,13 @@ A integração de Geometry Engine **não significa GX completo nem compatibilida
 
 ### CI mais recente
 
-A execução [GitHub Actions #48610411051](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48610411051), associada ao commit `84aef451db6363771a2cc6fc9a944709365833ad65d6d0b7f13f95a7b9c100b0` de 10/12/2026, concluiu com sucesso os três jobs desta rodada:
+A execução [GitHub Actions #48617474002](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48617474002), associada ao commit `880bb316685e1c39027f8053faf2e0f4988ea1c5e52064881dde9be351173633` de 10/12/2026, concluiu com sucesso os quatro jobs desta rodada:
 
-- Linux: formatação, compilação do host, testes do workspace, medição da SaveTable, ABI C/Rust, Clippy e verificação do ícone.
-- Windows: as mesmas verificações, incluindo compilação do host e testes do workspace.
+- Linux e Windows: formatação, compilação do host, testes do workspace, medição da SaveTable, ABI C/Rust, Clippy e verificação do ícone.
 - SDL3/OpenGL host: compilação aprovada.
+- Android arm64: cross-compilação do runtime e dos crates C/Rust de compatibilidade aprovada.
 
-Essa execução valida a compilação de `main.c` como objeto estático isolado; não valida a ligação/executação de `NitroMain`. O job não comprova execução Android em aparelho nem geração de APK.
+Essa execução valida a compilação isolada de `main.c`, as rotinas RNG adicionadas e os contratos automatizados. Não valida a ligação/executação de `NitroMain`, não é teste em aparelho Android e não gera APK.
 
 A suíte do crate `arkeon-pokeplatinum` validou 20 inicializadores originais em páginas delimitadas. Esses testes não executam `SaveData_Init`, `NitroMain` nem uma ROM real; portanto, não comprovam tela de título ou gameplay.
 

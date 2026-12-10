@@ -819,8 +819,23 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Gerar `fade_types.h` da tabela upstream fixada e acrescentar os contratos declarativos Nitro/NNS necessários à compilação, sem adicionar implementações de sucesso vazio.
 - [x] Classificar as novas globais graváveis de `main.c` no guarda de reset; manter o teste de inventário ELF sem enfraquecê-lo.
 - [x] Validar formatação, compilação host, testes do workspace, SaveTable, ABI C/Rust, Clippy e ícone em Linux e Windows; compilar SDL3/OpenGL na CI #48610411051.
-- [ ] Gerar inventário reproduzível dos símbolos indefinidos de `main_upstream.o` e cruzar a lista externa ao arquivo com os símbolos dos crates de serviços/engine/plataforma.
+- [x] Gerar inventário reproduzível das referências indefinidas de `main_upstream.o`: 65 diretas, 11 resolvidas no arquivo Platinum, 54 externas; 6 dessas já têm exports em outros arquivos estáticos/rlibs do workspace. Entre as 48 ainda sem definição encontrada, 3 são símbolos do toolchain/runtime C e 45 são dependências de jogo/serviços.
+- [ ] Confirmar por grafo de relocações quais dessas dependências são realmente alcançáveis a partir de `NitroMain`; o relatório de call graph está na CI #48618575173 e aguarda validação.
 - [ ] Implementar e testar a closure transitiva mínima de serviços reais, memória e scheduler necessária para a inicialização original.
 - [ ] Ligar `NitroMain` ao `GameRuntime` e demonstrar execução headless com ROM local antes de solicitar a primeira apresentação de tela.
 
 **Limite:** a unidade está compilada e arquivada, mas o objeto não é chamado pelo aplicativo. `NitroMain` não está ligado ao executável ativo nem foi executado; não há evidência de SaveData_Init, tela de título ou gameplay. A CI #48610411051 valida Linux, Windows e SDL3/OpenGL, não uma execução Android em dispositivo.
+
+
+### Subetapa 1.42 — RNG original de Platinum e reset do estado global (10/12/2026)
+
+- [x] Gerar `platinum_rng_upstream.c` a partir de `math_util.c`/`math_util.h` da revisão fixada, extraindo as macros por identificador exato, globais originais e os corpos de `LCRNG_GetSeed`, `LCRNG_SetSeed`, `LCRNG_Next`, `ARNG_Next`, `MTRNG_SetSeed` e `MTRNG_Next`.
+- [x] Corrigir o extrator comum de macros para comparar o nome completo: `MT19937_U` não pode colidir com o prefixo de `MT19937_UMASK`. A extração mantém definições com parâmetros e macros continuadas.
+- [x] Incluir a unidade C gerada no arquivo estático `arkeon-pokeplatinum`, sem reescrever as rotinas RNG em Rust e sem compilar desnecessariamente o restante de `math_util.c` (geometria/fixed-point/heap).
+- [x] Integrar `Arkeon_Pokeplatinum_ResetRngUnitGlobals` ao reset de máquina: LCRNG retorna a seed BSS zero; MT19937 limpa o vetor de estado e restaura o índice inicial; o vetor XOR inicializado e nunca escrito é preservado.
+- [x] Adicionar testes de ABI para a sequência LCRNG, ARNG, a sequência MT19937 de seed 5489 e a restauração de power-on.
+- [x] Validar em [CI #48617474002](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48617474002): Linux e Windows passaram formatação, compilação host, testes, SaveTable, ABI C/Rust, Clippy e ícone; SDL3/OpenGL passou; Android arm64 cross-compile passou.
+- [ ] Integrar os estados C de RNG ao escopo de execução do jogo e garantir que o reset ocorra somente depois da parada de todas as threads/callbacks. A unidade está disponível no arquivo estático, mas ainda não há execução do jogo.
+- [ ] Continuar a análise da closure alcançável de `NitroMain`; a auditoria por relocação está em validação na CI #48618575173.
+
+**Limite:** a presença destas funções na biblioteca não significa que toda a engine matemática esteja portada nem que uma ROM tenha executado RNG em gameplay. Não foi feita chamada a `NitroMain`, não há tela de título e não há primeiro frame de jogo.
