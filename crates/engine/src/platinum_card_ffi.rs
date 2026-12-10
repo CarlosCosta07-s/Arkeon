@@ -753,7 +753,10 @@ mod tests {
             card_get_current_backup_type(),
             CARD_BACKUP_TYPE_FLASH_4MBITS
         );
-        assert_eq!(platinum_card_backup_api_failure_count(), failures_before + 1);
+        assert_eq!(
+            platinum_card_backup_api_failure_count(),
+            failures_before + 1
+        );
 
         card_unlock_backup(0x40);
         assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
@@ -762,7 +765,10 @@ mod tests {
         assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
         card_unlock_backup(0x40);
         assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
-        assert_eq!(platinum_card_backup_api_failure_count(), failures_before + 2);
+        assert_eq!(
+            platinum_card_backup_api_failure_count(),
+            failures_before + 2
+        );
     }
 
     #[test]

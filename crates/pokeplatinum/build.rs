@@ -3384,10 +3384,8 @@ int Arkeon_SaveData_CardLoadProbe(u32 address, void *destination, u32 length)
 }
 "#,
     );
-    let mut original_save_callback =
-        extract_c_function_named(&savedata_source, "CB_SaveComplete").unwrap_or_else(|error| {
-            panic!("CB_SaveComplete original não pôde ser extraída: {error}")
-        });
+    let mut original_save_callback = extract_c_function_named(&savedata_source, "CB_SaveComplete")
+        .unwrap_or_else(|error| panic!("CB_SaveComplete original não pôde ser extraída: {error}"));
     original_save_callback = original_save_callback.replace("\r\n", "\n");
     replace_upstream_once(
         &mut original_save_callback,
@@ -3420,8 +3418,8 @@ int Arkeon_SaveData_CardLoadProbe(u32 address, void *destination, u32 length)
 
     let original_card_save_init = original_card_save_init.replace("\r\n", "\n");
     let original_card_save_main = original_card_save_main.replace("\r\n", "\n");
-    let mut original_card_save =
-        extract_c_function_named(&savedata_source, "SaveData_CardSave").unwrap_or_else(|error| {
+    let mut original_card_save = extract_c_function_named(&savedata_source, "SaveData_CardSave")
+        .unwrap_or_else(|error| {
             panic!("SaveData_CardSave original não pôde ser extraída: {error}")
         });
     original_card_save = original_card_save.replace("\r\n", "\n");

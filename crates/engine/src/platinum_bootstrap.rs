@@ -762,11 +762,7 @@ mod tests {
             length: u32,
         ) -> i32;
         #[link_name = "Arkeon_SaveData_CardSaveProbe"]
-        fn original_savedata_card_save_probe(
-            address: u32,
-            source: *const u8,
-            length: u32,
-        ) -> i32;
+        fn original_savedata_card_save_probe(address: u32, source: *const u8, length: u32) -> i32;
     }
 
     #[test]
