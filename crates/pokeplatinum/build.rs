@@ -1940,6 +1940,28 @@ fn write_upstream_save_table_size_probe(
         if init_function == "SpecialEncounter_Init" {
             // SpecialEncounter_Init consumes the actual Platinum MT19937 stream.
             generated_unit.push_str("#include \"math_util.h\"\n");
+
+            // The persisted SpecialEncounter layout needs only NUM_HONEY_TREES
+            // from field_system.h. Avoid importing the transient FieldSystem
+            // (and all overlay-only GX/NNS declarations) into this save unit.
+            let field_header_path = source_dir
+                .parent()
+                .unwrap_or(source_dir)
+                .join("include/field/field_system.h");
+            let field_header = fs::read_to_string(&field_header_path).map_err(|error| {
+                format!(
+                    "não foi possível ler {}: {error}",
+                    field_header_path.display()
+                )
+            })?;
+            println!("cargo:rerun-if-changed={}", field_header_path.display());
+            generated_unit.push_str(
+                "#ifndef POKEPLATINUM_FIELD_SYSTEM_STRUCT_H\n\
+                 #define POKEPLATINUM_FIELD_SYSTEM_STRUCT_H\n\
+                 #endif\n",
+            );
+            generated_unit.push_str(&extract_c_macro(&field_header, "NUM_HONEY_TREES")?);
+            generated_unit.push_str("\n");
         }
 
         if init_function == "Mailbox_Init" {
