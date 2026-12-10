@@ -9,6 +9,7 @@
  * Do not add gameplay substitutes or success-only SDK stubs here.
  */
 #include <nitro.h>
+#include "main_upstream_abi.h"
 
 #if defined(__clang__)
 #pragma clang diagnostic push
