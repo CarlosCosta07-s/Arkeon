@@ -3399,10 +3399,25 @@ int Arkeon_SaveData_CardLoadProbe(u32 address, void *destination, u32 length)
         extract_c_function_named(&savedata_source, "SaveData_CardSave_Init").unwrap_or_else(
             |error| panic!("SaveData_CardSave_Init original não pôde ser extraída: {error}"),
         );
-    let original_card_save_main =
+    let mut original_card_save_main =
         extract_c_function_named(&savedata_source, "SaveData_CardSave_Main").unwrap_or_else(
             |error| panic!("SaveData_CardSave_Main original não pôde ser extraída: {error}"),
         );
+    original_card_save_main = original_card_save_main.replace("\r\n", "\n");
+    replace_upstream_once(
+        &mut original_card_save_main,
+        "GF_ASSERT(FALSE);",
+        "abort(); /* assert de falha desativado no probe headless */",
+        "assert fatal no caminho de erro da gravação original",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    replace_upstream_once(
+        &mut original_card_save_main,
+        "SaveData_CardSave_Error(lockID, SAVE_ERROR_DISABLE_WRITE);",
+        "abort(); /* erro de gravação fatal no probe headless */",
+        "tela de erro de gravação fora do probe headless",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     let mut original_card_save_error =
         extract_c_function_named(&savedata_source, "SaveData_CardSave_Error").unwrap_or_else(
             |error| panic!("SaveData_CardSave_Error original não pôde ser extraída: {error}"),
