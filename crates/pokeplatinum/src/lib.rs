@@ -1439,8 +1439,14 @@ impl Error for UpstreamSaveTableInitError {}
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
         "VarsFlags_Init" | "RegulationBattles_Init" => 2,
-        "Party_Init" | "Bag_Init" | "PalPad_Init" | "Journal_Init10" | "ChatotCry_Init"
-        | "GlobalTrade_Init" => 4,
+        "Party_Init"
+        | "Bag_Init"
+        | "PalPad_Init"
+        | "Journal_Init10"
+        | "ChatotCry_Init"
+        | "GlobalTrade_Init"
+        | "Pokedex_Init"
+        | "RecordMixedRNG_Init" => 4,
         "TrainerCaseSaveData_Init" => 4,
         _ => 1,
     }
@@ -3865,6 +3871,7 @@ mod upstream_save_table_tests {
             (2_u32, "Party_Init"),
             (3, "Bag_Init"),
             (4, "VarsFlags_Init"),
+            (7, "Pokedex_Init"),
             (9, "PalPad_Init"),
             (11, "FieldOverworldSave_Init"),
             (13, "RegulationBattles_Init"),
@@ -3873,6 +3880,7 @@ mod upstream_save_table_tests {
             (19, "TrainerCaseSaveData_Init"),
             (21, "SealCase_Init"),
             (22, "ChatotCry_Init"),
+            (17, "RecordMixedRNG_Init"),
             (24, "Ribbons_Init"),
             (26, "GlobalTrade_Init"),
             (36, "WiFiPlazaQuestion_Init"),
@@ -3959,6 +3967,42 @@ mod upstream_save_table_tests {
                     sentinel_words, 1,
                     "WiFiPlazaQuestion_Init deve inicializar questionNumber com 0xFFFFFFFF"
                 );
+            } else if data_id == 7 {
+                assert_eq!(
+                    u32::from_le_bytes(page[0..4].try_into().unwrap()),
+                    0xBEEF_CAFE,
+                    "Pokedex_Init deve gravar o magic original"
+                );
+                assert_eq!(
+                    &page[64..68],
+                    &[0, 0, 0, 0xFF],
+                    "Pokedex_Init deve marcar os quatro slots Deoxys na matriz caught"
+                );
+                assert_eq!(
+                    &page[128..132],
+                    &[0, 0, 0, 0xFF],
+                    "Pokedex_Init deve marcar os quatro slots Deoxys na matriz seen"
+                );
+            } else if data_id == 17 {
+                const RECORD_MIXED_RNG_SIZE: usize = 44;
+                assert_eq!(body_size % RECORD_MIXED_RNG_SIZE, 0);
+                for record in page[..body_size].chunks_exact(RECORD_MIXED_RNG_SIZE) {
+                    assert_eq!(
+                        &record[..2],
+                        &[0xFF, 0xFF],
+                        "RecordMixedRNG_Init deve terminar o nome do grupo com CHAR_EOS"
+                    );
+                    assert_eq!(
+                        &record[16..18],
+                        &[0xFF, 0xFF],
+                        "RecordMixedRNG_Init deve terminar o nome do jogador com CHAR_EOS"
+                    );
+                    assert!(
+                        record[2..16].iter().all(|byte| *byte == 0)
+                            && record[18..].iter().all(|byte| *byte == 0),
+                        "RecordMixedRNG_Init deve zerar os demais campos de cada registro"
+                    );
+                }
             } else if data_id == 2 {
                 assert_eq!(
                     i32::from_le_bytes(page[0..4].try_into().unwrap()),

@@ -92,7 +92,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 14] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 16] = [
     "FieldOverworldSave_Init",
     "Party_Init",
     "Bag_Init",
@@ -107,6 +107,8 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 14] = [
     "TrainerCaseSaveData_Init",
     "SealCase_Init",
     "WiFiPlazaQuestion_Init",
+    "Pokedex_Init",
+    "RecordMixedRNG_Init",
 ];
 
 /// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
@@ -1749,6 +1751,20 @@ fn write_upstream_save_table_size_probe(
         if init_function == "PalPad_Init" {
             generated_unit.push_str("#include \"constants/charcode.h\"\n");
         }
+
+        if init_function == "Pokedex_Init" {
+            generated_unit.push_str("#include \"constants/forms.h\"\n");
+            for helper in ["WriteBit_Deoxys", "UpdateFormArray_Deoxys", "InitDeoxys"] {
+                generated_unit.push_str(&extract_c_function_named(&source, helper)?);
+                generated_unit.push_str("\n\n");
+            }
+        }
+
+        if init_function == "RecordMixedRNG_Init" {
+            generated_unit.push_str("#include \"constants/charcode.h\"\n");
+            generated_unit.push_str("RecordMixedRNG *sRNGCollection;\n\n");
+        }
+
         generated_unit.push('\n');
         generated_unit.push_str(&extract_c_function_named(&source, init_function)?);
         generated_unit.push_str(&format!(
