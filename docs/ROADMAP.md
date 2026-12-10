@@ -810,3 +810,17 @@ Este probe valida a leitura de backup original e não constitui a inicializaçã
 - [ ] Integrar SaveTable_Clear completo e todas as 38 initFuncs antes de executar SaveData_Init original.
 
 O callback async do Nitro é concluído inline no backend host. O probe cobre o caminho bem-sucedido e falha fechado nos caminhos gráficos de erro; não simula o worker de hardware nem constitui o boot jogável.
+
+
+### Subetapa 1.41 — Compilação isolada do entrypoint original NitroMain (10/12/2026)
+
+- [x] Compilar `src/main.c` da revisão autorizada `pret/pokeplatinum@79f40c44924565dc1e88a498db9728f633dabe01` como objeto C11 host dentro de `arkeon-pokeplatinum`.
+- [x] Preservar o corpo original de `NitroMain`; exportar o símbolo esperado por um wrapper que só replica a limpeza BSS de `gIgnoreCartridgeForWake` que o `crt0` faria antes da entrada.
+- [x] Gerar `fade_types.h` da tabela upstream fixada e acrescentar os contratos declarativos Nitro/NNS necessários à compilação, sem adicionar implementações de sucesso vazio.
+- [x] Classificar as novas globais graváveis de `main.c` no guarda de reset; manter o teste de inventário ELF sem enfraquecê-lo.
+- [x] Validar formatação, compilação host, testes do workspace, SaveTable, ABI C/Rust, Clippy e ícone em Linux e Windows; compilar SDL3/OpenGL na CI #48610411051.
+- [ ] Gerar inventário reproduzível dos símbolos indefinidos de `main_upstream.o` e cruzar a lista externa ao arquivo com os símbolos dos crates de serviços/engine/plataforma.
+- [ ] Implementar e testar a closure transitiva mínima de serviços reais, memória e scheduler necessária para a inicialização original.
+- [ ] Ligar `NitroMain` ao `GameRuntime` e demonstrar execução headless com ROM local antes de solicitar a primeira apresentação de tela.
+
+**Limite:** a unidade está compilada e arquivada, mas o objeto não é chamado pelo aplicativo. `NitroMain` não está ligado ao executável ativo nem foi executado; não há evidência de SaveData_Init, tela de título ou gameplay. A CI #48610411051 valida Linux, Windows e SDL3/OpenGL, não uma execução Android em dispositivo.

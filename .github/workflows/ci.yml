@@ -40,6 +40,10 @@ jobs:
       - name: Compile optional host window diagnostic binary
         run: cargo check --locked -p arkeon --features window-host --bin arkeon-window-host
 
+      - name: Audit isolated NitroMain symbol closure (Linux only)
+        if: runner.os == 'Linux'
+        run: bash scripts/audit_nitromain_symbols.sh
+
       - name: Run tests
         run: cargo test --locked --workspace --all-targets
       - name: Report measured Platinum SaveTable
