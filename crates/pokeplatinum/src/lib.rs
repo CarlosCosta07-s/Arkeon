@@ -3885,7 +3885,7 @@ mod upstream_save_table_tests {
         );
 
         #[repr(align(4))]
-        struct AlignedSavePage([u8; 4096]);
+        struct AlignedSavePage([u8; 65_536]);
 
         for (data_id, init_function) in expected {
             let entry = entries
@@ -3894,8 +3894,11 @@ mod upstream_save_table_tests {
                 .expect("entrada SaveTable presente");
             assert_eq!(entry.init_function, init_function);
             let body_size = entry.raw_size as usize;
-            assert!(body_size + 16 <= 4096);
-            let mut storage = AlignedSavePage([0xA5; 4096]);
+            assert!(
+                body_size + 16 <= 65_536,
+                "{init_function} excede a arena de teste: {body_size} bytes"
+            );
+            let mut storage = AlignedSavePage([0xA5; 65_536]);
             let page = &mut storage.0[..body_size + 16];
 
             initialize_supported_upstream_save_table_entry(data_id, page)
