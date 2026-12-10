@@ -3898,6 +3898,14 @@ mod upstream_extra_save_table_tests {
     }
 }
 
+/// Contador VBlank determinístico para o teste isolado de GameRecords_Init.
+#[cfg(test)]
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn OS_GetVBlankCount() -> u32 {
+    0x42
+}
+
 #[cfg(test)]
 mod upstream_save_table_tests {
     use super::{
@@ -3926,6 +3934,7 @@ mod upstream_save_table_tests {
             (17, "RecordMixedRNG_Init"),
             (18, "Journal_Init10"),
             (19, "TrainerCaseSaveData_Init"),
+            (20, "GameRecords_Init"),
             (21, "SealCase_Init"),
             (22, "ChatotCry_Init"),
             (24, "Ribbons_Init"),
@@ -4033,6 +4042,36 @@ mod upstream_save_table_tests {
                     &page[128..132],
                     &[0, 0, 0, 0xFF],
                     "Pokedex_Init deve marcar os quatro slots Deoxys na matriz seen"
+                );
+            } else if data_id == 20 {
+                assert!(body_size >= 8, "GameRecords deve conter records e EncodingSeed");
+                let seed_offset = body_size - 4;
+                assert_eq!(
+                    &page[..4],
+                    &[0, 0, 0, 0],
+                    "RECORD_STEPS permanece zerado antes da codificação"
+                );
+                assert_eq!(
+                    u16::from_le_bytes(page[seed_offset..seed_offset + 2].try_into().unwrap()),
+                    0,
+                    "GameRecords_Init deve calcular byteSum sobre os registros inicialmente zerados"
+                );
+                assert_eq!(
+                    u16::from_le_bytes(page[seed_offset + 2..seed_offset + 4].try_into().unwrap()),
+                    0x4242,
+                    "GameRecords_Init deve derivar modifier do OS_GetVBlankCount"
+                );
+                let initial_seed = 0x4242_0000_u32
+                    .wrapping_mul(1_103_515_245)
+                    .wrapping_add(24_691);
+                assert_eq!(
+                    u16::from_le_bytes(page[4..6].try_into().unwrap()),
+                    (initial_seed >> 16) as u16,
+                    "GameRecords_Init deve usar o LCRNG original para codificar os registros"
+                );
+                assert!(
+                    page[body_size..].iter().all(|byte| *byte == 0xA5),
+                    "GameRecords_Init não pode escrever além da página SaveTable"
                 );
             } else if data_id == 17 {
                 const RECORD_MIXED_RNG_SIZE: usize = 44;

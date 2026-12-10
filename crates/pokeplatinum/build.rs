@@ -92,7 +92,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 20] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 21] = [
     "FieldOverworldSave_Init",
     "FieldOverworldState_Init",
     "ImageClips_Init",
@@ -113,6 +113,7 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 20] = [
     "Pokedex_Init",
     "Daycare_Init",
     "RecordMixedRNG_Init",
+    "GameRecords_Init",
 ];
 
 /// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
@@ -2005,6 +2006,118 @@ fn write_upstream_save_table_size_probe(
                 generated_unit.push_str(&extract_c_function_named(&source, helper)?);
                 generated_unit.push_str("\n\n");
             }
+        }
+
+        if init_function == "GameRecords_Init" {
+            let math_source_path = source_dir.join("math_util.c");
+            let math_header_path = source_dir
+                .parent()
+                .unwrap_or(source_dir)
+                .join("include/math_util.h");
+            let records_list_path = source_dir
+                .parent()
+                .unwrap_or(source_dir)
+                .join("generated/game_records.txt");
+            let math_source = fs::read_to_string(&math_source_path).map_err(|error| {
+                format!(
+                    "não foi possível ler {}: {error}",
+                    math_source_path.display()
+                )
+            })?;
+            let math_header = fs::read_to_string(&math_header_path).map_err(|error| {
+                format!(
+                    "não foi possível ler {}: {error}",
+                    math_header_path.display()
+                )
+            })?;
+            let records_list = fs::read_to_string(&records_list_path).map_err(|error| {
+                format!(
+                    "não foi possível ler {}: {error}",
+                    records_list_path.display()
+                )
+            })?;
+            if math_source.len() > 512 * 1024 || records_list.len() > 64 * 1024 {
+                return Err("fontes de GameRecords/LCRNG excedem o limite de auditoria".to_owned());
+            }
+            println!("cargo:rerun-if-changed={}", math_source_path.display());
+            println!("cargo:rerun-if-changed={}", math_header_path.display());
+            println!("cargo:rerun-if-changed={}", records_list_path.display());
+
+            let record_index = |name: &str| -> Result<usize, String> {
+                records_list
+                    .lines()
+                    .map(str::trim)
+                    .position(|entry| entry == name)
+                    .ok_or_else(|| format!("{name} ausente em generated/game_records.txt"))
+            };
+            let record_steps = record_index("RECORD_STEPS")?;
+            let trainer_score = record_index("RECORD_TRAINER_SCORE")?;
+            generated_unit.push_str(&format!(
+                "#define RECORD_STEPS {record_steps}\n\
+                 #define RECORD_TRAINER_SCORE {trainer_score}\n\
+                 #define START_ENCODED_RECORDS RECORD_TRAINER_SCORE\n\
+                 #define SIZE_ENCODED_RECORDS (sizeof(GameRecords) - sizeof(EncodingSeed) - (START_ENCODED_RECORDS * sizeof(u32)))\n\n"
+            ));
+            generated_unit.push_str(&extract_c_macro(&math_header, "LCRNG_MULTIPLIER")?);
+            generated_unit.push('\n');
+            generated_unit.push_str(&extract_c_macro(&math_header, "LCRNG_INCREMENT")?);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&extract_c_function(
+                &math_source,
+                "static u16 LCRNG_NextFrom(u32 *seed)",
+            )?);
+            generated_unit.push_str("\n\n");
+
+            let mut sum_bytes = extract_c_function_named(&math_source, "SumBytes")?;
+            replace_upstream_once(
+                &mut sum_bytes,
+                "for (int i = 0; i < size; i++) {",
+                "for (u32 i = 0; i < size; i++) {",
+                "índice unsigned da rotina SumBytes de GameRecords_Init",
+            )?;
+            replace_upstream_once(
+                &mut sum_bytes,
+                "u32 SumBytes(",
+                "static u32 Arkeon_GameRecordsInit_SumBytes(",
+                "símbolo local SumBytes de GameRecords_Init",
+            )?;
+            generated_unit.push_str(&sum_bytes);
+            generated_unit.push_str("\n\n");
+
+            let mut encode_data = extract_c_function_named(&math_source, "EncodeData")?;
+            replace_upstream_once(
+                &mut encode_data,
+                "for (int i = 0; i < size / 2; i++) {",
+                "for (u32 i = 0; i < size / 2; i++) {",
+                "índice unsigned da rotina EncodeData de GameRecords_Init",
+            )?;
+            replace_upstream_once(
+                &mut encode_data,
+                "void EncodeData(",
+                "static void Arkeon_GameRecordsInit_EncodeData(",
+                "símbolo local EncodeData de GameRecords_Init",
+            )?;
+            generated_unit.push_str(&encode_data);
+            generated_unit.push_str("\n\n");
+
+            generated_unit.push_str(&extract_c_function_named(&source, "HashEncodingSeed")?);
+            generated_unit.push_str("\n\n");
+            let mut encode_game_records =
+                extract_c_function_named(&source, "EncodeGameRecords")?;
+            replace_upstream_once(
+                &mut encode_game_records,
+                "SumBytes(",
+                "Arkeon_GameRecordsInit_SumBytes(",
+                "dependência SumBytes de EncodeGameRecords",
+            )?;
+            replace_upstream_once(
+                &mut encode_game_records,
+                "EncodeData(",
+                "Arkeon_GameRecordsInit_EncodeData(",
+                "dependência EncodeData de EncodeGameRecords",
+            )?;
+            generated_unit.push_str(&encode_game_records);
+            generated_unit.push_str("\n\n");
         }
 
         if init_function == "RecordMixedRNG_Init" {
