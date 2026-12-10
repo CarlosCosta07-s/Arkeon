@@ -244,19 +244,15 @@ pub extern "C" fn g3x_reset() {
 /// usando o caminho de SWAP_BUFFERS do Eidos e publicando o novo framebuffer.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "G3_SwapBuffers")]
-pub extern "C" fn g3_swap_buffers(
-    sort_mode: core::ffi::c_int,
-    buffer_mode: core::ffi::c_int,
-) {
+pub extern "C" fn g3_swap_buffers(sort_mode: core::ffi::c_int, buffer_mode: core::ffi::c_int) {
     if !(0..=1).contains(&sort_mode) || !(0..=1).contains(&buffer_mode) {
         record_failure();
         return;
     }
 
     let packed = sort_mode as u32 | ((buffer_mode as u32) << 1);
-    let result = with_active_session_mut(|session| {
-        write_u32(session, GX_SWAP_BUFFERS_PORT, packed)
-    });
+    let result =
+        with_active_session_mut(|session| write_u32(session, GX_SWAP_BUFFERS_PORT, packed));
     if result != Some(true) {
         record_failure();
     }
@@ -265,7 +261,7 @@ pub extern "C" fn g3_swap_buffers(
 #[cfg(test)]
 mod tests {
     use super::{g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_power_state};
-    use crate::guest_memory::{GuestMemorySession, GuestMemoryDomain};
+    use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
 
     #[test]
@@ -281,9 +277,8 @@ mod tests {
 
         g3x_reset();
 
-        let reset_requested = with_active_session_mut(|active| {
-            active.take_geometry_matrix_stack_reset_request()
-        });
+        let reset_requested =
+            with_active_session_mut(|active| active.take_geometry_matrix_stack_reset_request());
         assert_eq!(reset_requested, Some(true));
         assert_eq!(gx_api_failure_count(), failures_before);
     }
