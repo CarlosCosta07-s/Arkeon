@@ -80,6 +80,9 @@ mod tests {
 
     #[test]
     fn original_platinum_scene_initializer_clears_pending_swap_state() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         run_original_platinum_scene_state_init();
         assert!(!platinum_scene_swap_is_pending());
     }
@@ -108,6 +111,9 @@ mod tests {
             .expect("sub_020241CC deve publicar SWAP_BUFFERS no PIPE");
         assert_eq!(entry.opcode, 0x50);
         assert_eq!(entry.parameter, 0x02);
-        assert_eq!(crate::platinum_gx_ffi::gx_api_failure_count(), failures_before);
+        assert_eq!(
+            crate::platinum_gx_ffi::gx_api_failure_count(),
+            failures_before
+        );
     }
 }
