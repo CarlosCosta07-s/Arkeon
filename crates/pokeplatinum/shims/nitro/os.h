@@ -17,6 +17,8 @@ typedef void (*OSIrqFunction)(void);
 #define OS_IE_KEY       (1u << 12)
 #define OS_IE_FIFO_RECV (1u << 18)
 
+#define OS_LOCK_ID_ERROR (-3)
+
 void OS_Init(void);
 s32 OS_GetLockID(void);
 void OS_ReleaseLockID(u16 lockID);

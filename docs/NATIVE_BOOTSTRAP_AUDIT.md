@@ -1522,3 +1522,12 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - O método falha fechado se guest session, backup session ou fase ativa estiverem ausentes. O handshake OS_InitLock precisa estar concluído antes de a closure solicitar um lock ID.
 - Um teste liga a sessão ARM9 sintética, o ID dinâmico, CARD_LockBackup, identificação e gravação verificada ao arquivo .sav do runtime, e valida que os dois recursos só saem no teardown após Stopped.
 - Isto estabelece ownership/lifetime da camada de save no runtime, mas ainda não chama SaveData_Init nem compila savedata.c. O código de jogo original continua aguardando cobertura das 38 initFuncs e serviços auxiliares.
+
+
+
+## 18.48 Execução da função original SaveData_CardBackupType por C
+
+- O build extrai o corpo original de SaveData_CardBackupType diretamente de pret/pokeplatinum na revisão fixada e o compila em uma unidade C host pequena, sem copiar/reimplementar a lógica em Rust.
+- O teste do GameRuntime chama essa função C enquanto as bindings OS e CARD do runtime estão ativas. O caminho original aloca OS_GetLockID, trava o backup, identifica 4 Mbit, desbloqueia e devolve o ID ao pool.
+- A chamada retorna sucesso antes do teste continuar para a gravação verificada e persistência do arquivo .sav. Isto valida a compatibilidade cruzada ABI Rust/C para essa função original específica.
+- Ainda não é SaveData_Init: a unidade extraída contém somente SaveData_CardBackupType. Savedata_CardLoad, SaveData_CardSave_Init, SaveTable_Clear e o restante de savedata.c ainda não foram ligados ao runtime. As 24 initFuncs restantes seguem pendentes.

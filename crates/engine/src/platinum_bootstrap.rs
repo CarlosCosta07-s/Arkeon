@@ -751,6 +751,11 @@ mod tests {
         );
     }
 
+    unsafe extern "C" {
+        #[link_name = "Arkeon_SaveData_CardBackupTypeProbe"]
+        fn original_savedata_card_backup_type_probe() -> i32;
+    }
+
     #[test]
     fn game_runtime_binds_its_arm9_lock_pool_and_backup_file_for_c_calls() {
         let mut runtime = GameRuntime::new();
@@ -789,6 +794,14 @@ mod tests {
 
         runtime
             .with_platinum_save_bindings(|| {
+                // SAFETY: the probe has no pointer arguments; both OS and CARD
+                // bindings are active and the OS_InitLock handshake is complete.
+                let original_backup_probe = unsafe { original_savedata_card_backup_type_probe() };
+                assert_eq!(
+                    original_backup_probe, 1,
+                    "SaveData_CardBackupType original deve reconhecer o chip de 4 Mbit"
+                );
+
                 let lock_id = os_get_lock_id();
                 assert_eq!(lock_id, 0x40);
                 card_lock_backup(lock_id as u16);

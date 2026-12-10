@@ -3322,6 +3322,32 @@ fn main() {
     }
     save_table_probe_build.compile("arkeon_save_table_probe");
 
+    let savedata_source_path = upstream_source_dir.join("savedata.c");
+    let savedata_source = fs::read_to_string(&savedata_source_path)
+        .unwrap_or_else(|error| panic!("não foi possível ler {}: {error}", savedata_source_path.display()));
+    if savedata_source.len() > 2 * 1024 * 1024 {
+        panic!("savedata.c excede o limite de extração do probe CARD");
+    }
+    println!("cargo:rerun-if-changed={}", savedata_source_path.display());
+    let original_card_backup_type = extract_c_function_named(
+        &savedata_source,
+        "SaveData_CardBackupType",
+    )
+    .unwrap_or_else(|error| panic!("SaveData_CardBackupType original não pôde ser extraída: {error}"));
+    let mut card_backup_probe = String::from(
+        "/* Função SaveData_CardBackupType original da revisão pret/pokeplatinum fixada. */\\n\\
+         #include <nitro.h>\\n\\n",
+    );
+    card_backup_probe.push_str(&original_card_backup_type);
+    card_backup_probe.push_str(
+        "\\n\\nint Arkeon_SaveData_CardBackupTypeProbe(void)\\n{\\n    return SaveData_CardBackupType() ? 1 : 0;\\n}\\n",
+    );
+    fs::write(
+        out_dir.join("savedata_card_backup_type_probe.c"),
+        card_backup_probe,
+    )
+    .expect("gerar probe C da função SaveData_CardBackupType original");
+
     let mut native_build = cc::Build::new();
     native_build
         .file("src/coins_upstream.c")
@@ -3333,6 +3359,7 @@ fn main() {
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
         .file(out_dir.join("save_table_init_dispatch.c"))
+        .file(out_dir.join("savedata_card_backup_type_probe.c"))
         .include("shims")
         .include(&out_dir)
         .include(&upstream_include_dir)

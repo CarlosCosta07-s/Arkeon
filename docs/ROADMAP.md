@@ -767,3 +767,16 @@ A API de host completa inline e não reproduz o worker CARD/ARM7 nem a temporiza
 - [ ] Compilar savedata.c original e chamar SaveData_Init dentro desse escopo, depois de fechar a cobertura integral da SaveTable.
 
 As bindings só valem durante a closure síncrona. Não simulam worker CARD, e a sessão ainda não é usada por NitroMain.
+
+
+
+### Subetapa 1.38 — Validar SaveData_CardBackupType original com C ABI real
+
+- [x] Extrair SaveData_CardBackupType da revisão upstream fixada durante o build.
+- [x] Compilar a função original em C com os shims Nitro do Arkeon.
+- [x] Chamá-la a partir do teste GameRuntime com OS_GetLockID e CARD_* vinculados ao mesmo runtime.
+- [x] Validar retorno de detecção do chip 4 Mbit e continuação de leitura/gravação host.
+- [ ] Ligar Savedata_CardLoad e SaveData_CardSave_Init originais; verificar leitura assíncrona, callback e persistência.
+- [ ] Integrar SaveTable_Clear completo e executar SaveData_Init.
+
+O probe valida apenas a função original de detecção de backup, não todo o subsistema de save.
