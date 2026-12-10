@@ -574,6 +574,7 @@ fn install_dtcm_backing(
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod tests {
     use super::{
         PlatinumMainArenaPreparationError, install_arm9_memory_backings,
