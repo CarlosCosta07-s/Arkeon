@@ -92,10 +92,11 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 21] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 22] = [
     "FieldOverworldSave_Init",
     "FieldOverworldState_Init",
     "ImageClips_Init",
+    "Player_Init",
     "Party_Init",
     "Bag_Init",
     "VarsFlags_Init",
@@ -1827,6 +1828,82 @@ fn write_upstream_save_table_size_probe(
              #include <string.h>\n",
         );
         generated_unit.push_str(&format!("#include \"{primary_header}\"\n"));
+        if init_function == "Player_Init" {
+            generated_unit.push_str(
+                "#include \"coins.h\"\n#include \"constants/versions.h\"\n",
+            );
+
+            // Player_Init delegates to four small original initializers and
+            // TrainerInfo_Init's one-field game-code helper. Extract each
+            // body from its pinned source instead of recreating defaults.
+            for (source_name, helper_name, original_signature, local_signature, context) in [
+                (
+                    "game_options.c",
+                    "Options_Init",
+                    "void Options_Init(",
+                    "static void Arkeon_PlayerInit_OptionsInit(",
+                    "Player_Init / Options_Init",
+                ),
+                (
+                    "trainer_info.c",
+                    "TrainerInfo_SetGameCode",
+                    "void TrainerInfo_SetGameCode(",
+                    "static void Arkeon_PlayerInit_TrainerInfoSetGameCode(",
+                    "Player_Init / TrainerInfo_SetGameCode",
+                ),
+                (
+                    "trainer_info.c",
+                    "TrainerInfo_Init",
+                    "void TrainerInfo_Init(",
+                    "static void Arkeon_PlayerInit_TrainerInfoInit(",
+                    "Player_Init / TrainerInfo_Init",
+                ),
+                (
+                    "coins.c",
+                    "Coins_Init",
+                    "void Coins_Init(",
+                    "static void Arkeon_PlayerInit_CoinsInit(",
+                    "Player_Init / Coins_Init",
+                ),
+                (
+                    "play_time.c",
+                    "PlayTime_Init",
+                    "void PlayTime_Init(",
+                    "static void Arkeon_PlayerInit_PlayTimeInit(",
+                    "Player_Init / PlayTime_Init",
+                ),
+            ] {
+                let helper_path = source_dir.join(source_name);
+                let helper_source = fs::read_to_string(&helper_path).map_err(|error| {
+                    format!("não foi possível ler {}: {error}", helper_path.display())
+                })?;
+                if helper_source.len() > 512 * 1024 {
+                    return Err(format!(
+                        "fonte {} excede o limite de auditoria",
+                        helper_path.display()
+                    ));
+                }
+                println!("cargo:rerun-if-changed={}", helper_path.display());
+                let mut helper = extract_c_function_named(&helper_source, helper_name)?;
+                replace_upstream_once(
+                    &mut helper,
+                    original_signature,
+                    local_signature,
+                    context,
+                )?;
+                if helper_name == "TrainerInfo_Init" {
+                    replace_upstream_once(
+                        &mut helper,
+                        "TrainerInfo_SetGameCode(info, GAME_VERSION);",
+                        "Arkeon_PlayerInit_TrainerInfoSetGameCode(info, GAME_VERSION);",
+                        "dependência TrainerInfo_SetGameCode de TrainerInfo_Init",
+                    )?;
+                }
+                generated_unit.push_str(&helper);
+                generated_unit.push_str("\n\n");
+            }
+        }
+
         if init_function == "Party_Init" {
             let pokemon_source_path = source_dir.join("pokemon.c");
             let math_source_path = source_dir.join("math_util.c");
@@ -2253,10 +2330,61 @@ fn write_upstream_save_table_size_probe(
         }
 
         generated_unit.push('\n');
-        generated_unit.push_str(&extract_c_function_named(&source, init_function)?);
+        let mut init_body = extract_c_function_named(&source, init_function)?;
+        if init_function == "Player_Init" {
+            replace_upstream_once(
+                &mut init_body,
+                "Options_Init(&player->options);",
+                "Arkeon_PlayerInit_OptionsInit(&player->options);",
+                "Options_Init original de Player_Init",
+            )?;
+            replace_upstream_once(
+                &mut init_body,
+                "TrainerInfo_Init(&player->info);",
+                "Arkeon_PlayerInit_TrainerInfoInit(&player->info);",
+                "TrainerInfo_Init original de Player_Init",
+            )?;
+            replace_upstream_once(
+                &mut init_body,
+                "Coins_Init(&player->coins);",
+                "Arkeon_PlayerInit_CoinsInit(&player->coins);",
+                "Coins_Init original de Player_Init",
+            )?;
+            replace_upstream_once(
+                &mut init_body,
+                "PlayTime_Init(&player->playTime);",
+                "Arkeon_PlayerInit_PlayTimeInit(&player->playTime);",
+                "PlayTime_Init original de Player_Init",
+            )?;
+        }
+        generated_unit.push_str(&init_body);
         generated_unit.push_str(&format!(
             "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    {init_function}(page);\n    return 1;\n}}\n"
         ));
+        if init_function == "Player_Init" {
+            generated_unit.push_str(
+                r#"
+int Arkeon_PlayerInit_Probe(const PlayerSave *player)
+{
+    return player != NULL
+        && player->options.textSpeed == OPTIONS_TEXT_SPEED_NORMAL
+        && player->options.soundMode == OPTIONS_SOUND_MODE_STEREO
+        && player->options.battleStyle == OPTIONS_BATTLE_STYLE_SHIFT
+        && player->options.battleScene == OPTIONS_BATTLE_SCENE_ON
+        && player->options.buttonMode == OPTIONS_BUTTON_MODE_NORMAL
+        && player->options.frame == OPTIONS_FRAME_1
+        && player->info.language == GAME_LANGUAGE
+        && player->info.gameCode == GAME_VERSION
+        && player->coins == 0
+        && player->playTime.hours == 0
+        && player->playTime.minutes == 0
+        && player->playTime.seconds == 0
+        && player->padding_2A[0] == 0
+        && player->padding_2A[1] == 0;
+}
+"#,
+            );
+        }
 
         let unit_path = out_dir.join(format!("save_table_init_{index:02}.c"));
         fs::write(&unit_path, generated_unit)
