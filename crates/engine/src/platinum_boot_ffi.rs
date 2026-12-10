@@ -931,6 +931,9 @@ mod tests {
 
     #[test]
     fn lock_id_exports_fail_closed_without_a_completed_session_handshake() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let failures_before = platinum_boot_api_failure_count();
         assert_eq!(os_get_lock_id(), arkeon_ds_services::OS_LOCK_ID_ERROR);
         os_release_lock_id(0x40);
