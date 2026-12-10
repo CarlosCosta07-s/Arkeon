@@ -1868,6 +1868,99 @@ fn write_upstream_save_table_size_probe(
         }
         generated_unit.push_str(&format!("#include \"{primary_header}\"\n"));
         if init_function == "SpecialEncounter_Init" {
+            generated_unit.push_str(
+                "#if defined(__clang__)\n\
+                 #pragma clang diagnostic pop\n\
+                 #elif defined(__GNUC__)\n\
+                 #pragma GCC diagnostic pop\n\
+                 #endif\n",
+            );
+        }
+        if init_function == "Player_Init" {
+            generated_unit.push_str(
+                "#include \"coins.h\"\n\\
+                 #include \"constants/versions.h\"\n\\
+                 /* Meson: -DGAME_VERSION=VERSION_PLATINUM -DGAME_LANGUAGE=LANGUAGE_ENGLISH. */\n\\
+                 #define GAME_VERSION VERSION_PLATINUM\n\\
+                 #define GAME_LANGUAGE LANGUAGE_ENGLISH\n",
+            );
+
+            // Player_Init delegates to four small original initializers and
+            // TrainerInfo_Init's one-field game-code helper. Extract each
+            // body from its pinned source instead of recreating defaults.
+            for (source_name, helper_name, original_signature, local_signature, context) in [
+                (
+                    "game_options.c",
+                    "Options_Init",
+                    "void Options_Init(",
+                    "static void Arkeon_PlayerInit_OptionsInit(",
+                    "Player_Init / Options_Init",
+                ),
+                (
+                    "trainer_info.c",
+                    "TrainerInfo_SetGameCode",
+                    "void TrainerInfo_SetGameCode(",
+                    "static void Arkeon_PlayerInit_TrainerInfoSetGameCode(",
+                    "Player_Init / TrainerInfo_SetGameCode",
+                ),
+                (
+                    "trainer_info.c",
+                    "TrainerInfo_Init",
+                    "void TrainerInfo_Init(",
+                    "static void Arkeon_PlayerInit_TrainerInfoInit(",
+                    "Player_Init / TrainerInfo_Init",
+                ),
+                (
+                    "coins.c",
+                    "Coins_Init",
+                    "void Coins_Init(",
+                    "static void Arkeon_PlayerInit_CoinsInit(",
+                    "Player_Init / Coins_Init",
+                ),
+                (
+                    "play_time.c",
+                    "PlayTime_Init",
+                    "void PlayTime_Init(",
+                    "static void Arkeon_PlayerInit_PlayTimeInit(",
+                    "Player_Init / PlayTime_Init",
+                ),
+            ] {
+                let helper_path = source_dir.join(source_name);
+                let helper_source = fs::read_to_string(&helper_path).map_err(|error| {
+                    format!("não foi possível ler {}: {error}", helper_path.display())
+                })?;
+                if helper_source.len() > 512 * 1024 {
+                    return Err(format!(
+                        "fonte {} excede o limite de auditoria",
+                        helper_path.display()
+                    ));
+                }
+                println!("cargo:rerun-if-changed={}", helper_path.display());
+                let mut helper = extract_c_function_named(&helper_source, helper_name)?;
+                replace_upstream_once(&mut helper, original_signature, local_signature, context)?;
+                if helper_name == "TrainerInfo_Init" {
+                    replace_upstream_once(
+                        &mut helper,
+                        "TrainerInfo_SetGameCode(info, GAME_VERSION);",
+                        "Arkeon_PlayerInit_TrainerInfoSetGameCode(info, GAME_VERSION);",
+                        "dependência TrainerInfo_SetGameCode de TrainerInfo_Init",
+                    )?;
+                }
+                generated_unit.push_str(&helper);
+                generated_unit.push_str("\n\n");
+            }
+        }
+
+        if init_function == "SystemData_Clear" {
+            // Extract the original GameTime_Clear helper from this pinned source.
+            // Its RTC calls resolve to the engine's session-backed Nitro ABI.
+            generated_unit.push_str("#include \"rtc.h\"\n");
+            let game_time_clear = extract_c_function_named(&source, "GameTime_Clear")?;
+            generated_unit.push_str(&game_time_clear);
+            generated_unit.push_str("\n\n");
+        }
+
+        if init_function == "SpecialEncounter_Init" {
             // SpecialEncounter_Init consumes the actual Platinum MT19937 stream.
             generated_unit.push_str("#include \"math_util.h\"\n");
         }
