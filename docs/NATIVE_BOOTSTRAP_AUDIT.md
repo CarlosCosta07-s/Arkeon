@@ -1550,3 +1550,12 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - O teste do GameRuntime grava ORIGINAL pela função C original, verifica CARD_RESULT_SUCCESS após o unlock, confirma que o lock ID retornou ao pool e lê os mesmos oito bytes com SaveData_CardLoad original.
 - Apenas caminhos de erro fatais foram adaptados no probe headless: abort() substitui telas/asserções que dependem de gráficos e VBlank. A função de sucesso, a callback e a máquina de estados não são simuladas por uma implementação Rust.
 - Isso valida o caminho individual de leitura/gravação CARD; não é SaveData_Init. savedata.c completo ainda não é compilado, SaveTable_Clear não está ligado e 24 das 38 initFuncs continuam fora da cobertura host.
+
+## 18.51 Cobertura host de Pokedex_Init e RecordMixedRNG_Init (10/12/2026)
+
+- A cobertura de inicializadores originais de gSaveTable executáveis em testes host aumentou de 14 para 16 de 38. A ordenação dos IDs no teste acompanha a ordem real da tabela, não a ordem de declaração do conjunto de funções host-safe.
+- Pokedex_Init é extraído da revisão Platinum fixada junto de seus helpers originais WriteBit_Deoxys, UpdateFormArray_Deoxys e InitDeoxys. O teste valida o magic original 0xBEEFCAFE e os quatro slots Deoxys nas matrizes caught/seen.
+- RecordMixedRNG_Init também é extraído e compilado como C original. O teste valida registros de 44 bytes, os terminadores CHAR_EOS do nome do grupo e do jogador e o estado zerado dos demais campos, usando chunks de tamanho fixo.
+- Na CI #48461798847, o job Linux passou, incluindo o teste dos inicializadores, testes do workspace, medição da SaveTable, ABI C/Rust e Clippy. O job Windows ainda estava em andamento no momento deste registro; esta seção não afirma sucesso Windows ou Android.
+- Os outros 22 inicializadores continuam fora do dispatcher. As 16 rotinas cobertas são testes isolados de páginas, não substituem SaveTable_Clear, não cobrem os 38 casos e não habilitam SaveData_Init.
+- Nenhuma ROM ou save real é usado nesses testes; ainda não há evidência de NitroMain, abertura, título ou gameplay executado.
