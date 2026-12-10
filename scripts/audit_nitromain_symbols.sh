@@ -59,15 +59,22 @@ mapfile -t external_symbols < <(
 # Index exported symbols from the other Arkeon C archives and Rust rlibs.
 # This tells us whether an external-to-pokeplatinum reference already has an
 # implementation in another crate. System libraries are intentionally omitted.
+library_count=0
 while IFS= read -r -d '' library; do
     [[ "$library" == "$archive" ]] && continue
     nm -g --defined-only "$library" 2>/dev/null \
         | awk -v library="$library" 'NF >= 2 { print $NF "\t" library }' \
         >> "$temp_definitions"
+    library_count=$((library_count + 1))
 done < <(
     find "$target_root/debug" -type f \
         \( -name '*.a' -o -name 'libarkeon*.rlib' \) -print0
 )
+
+if ((library_count == 0)); then
+    printf 'Erro: nenhum outro arquivo estático/rlib foi encontrado para cruzar a closure. Execute este relatório depois de cargo test.\n' >&2
+    exit 1
+fi
 
 mapfile -t provided_by_other_crates < <(
     for symbol in "${external_symbols[@]}"; do
@@ -86,6 +93,7 @@ printf 'Revisão do código de jogo: 79f40c44924565dc1e88a498db9728f633dabe01\n'
 printf 'Referências indefinidas diretas em main_upstream.o: %s\n' "${#direct_symbols[@]}"
 printf 'Resolvidas dentro de arkeon-pokeplatinum: %s\n' "$((${#direct_symbols[@]} - ${#external_symbols[@]}))"
 printf 'Externas à biblioteca Platinum: %s\n' "${#external_symbols[@]}"
+printf 'Arquivos estáticos/rlibs de workspace inspecionados: %s\n' "$library_count"
 printf 'Encontradas como exports em outros arquivos estáticos/rlibs Arkeon: %s\n' "${#provided_by_other_crates[@]}"
 printf 'Ainda sem definição em arquivos estáticos/rlibs Arkeon: %s\n' "${#workspace_missing[@]}"
 
