@@ -72,6 +72,8 @@ pub mod platinum_os_init;
 pub mod platinum_post_init;
 #[allow(unsafe_code)]
 pub mod platinum_rtc_ffi;
+#[allow(unsafe_code)]
+pub mod platinum_scene_ffi;
 pub mod pxi_ffi;
 pub mod save_data_session;
 pub mod save_file_store;
