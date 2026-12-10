@@ -2587,7 +2587,7 @@ int Arkeon_Underground_Init_Probe(const Underground *underground, u32 expectedSe
     expected.shouldSpawnNewBuriedObjects = TRUE;
     return memcmp(underground, &expected, sizeof(expected)) == 0;
 }
-"#
+"#,
             );
         }
 
