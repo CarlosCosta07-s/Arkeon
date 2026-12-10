@@ -94,6 +94,9 @@ printf '%s\n' \
     '/src/unk_0202F1D4.c' \
     '/src/system_data.c' \
     '/src/save_player.c' \
+    '/src/game_options.c' \
+    '/src/trainer_info.c' \
+    '/src/play_time.c' \
     '/src/bag.c' \
     '/src/poketch.c' \
     '/src/field_overworld_state.c' \
@@ -250,6 +253,9 @@ for path in \
     src/unk_0202F1D4.c \
     src/system_data.c \
     src/save_player.c \
+    src/game_options.c \
+    src/trainer_info.c \
+    src/play_time.c \
     src/bag.c \
     src/poketch.c \
     src/field_overworld_state.c \
