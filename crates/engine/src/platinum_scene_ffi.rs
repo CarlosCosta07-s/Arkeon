@@ -103,6 +103,13 @@ mod tests {
             Some(true),
             "G3X_Reset deve publicar o acknowledge W1C para o consumidor Eidos"
         );
+        for (opcode, parameter) in [(0x29, 0x001F_0080), (0x2A, 0), (0x2B, 0)] {
+            let entry = with_active_session_mut(|active| active.take_geometry_fifo_pipe_entry())
+                .flatten()
+                .expect("G3X_Reset deve restaurar POLYGON_ATTR/TEXIMAGE/TEXPLTT");
+            assert_eq!(entry.opcode, opcode);
+            assert_eq!(entry.parameter, parameter);
+        }
 
         assert!(run_original_platinum_scene_swap_request(0, 1));
         assert!(!platinum_scene_swap_is_pending());
