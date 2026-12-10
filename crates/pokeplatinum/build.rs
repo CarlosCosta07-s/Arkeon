@@ -3367,8 +3367,8 @@ int Arkeon_SaveData_CardBackupTypeProbe(void)
     .unwrap_or_else(|error| panic!("{error}"));
     replace_upstream_once(
         &mut original_card_load,
-        "if (!result) {\\n        Heap_Free(sSaveDataPtr);\\n        sub_0209A74C(HEAP_ID_SAVE);\\n    }",
-        "if (!result) {\\n        abort(); /* o fatal original abre UI e aguarda VBlank; o probe falha fechado */\\n    }",
+        "if (!result) {\n        Heap_Free(sSaveDataPtr);\n        sub_0209A74C(HEAP_ID_SAVE);\n    }",
+        "if (!result) {\n        abort(); /* o fatal original abre UI e aguarda VBlank; o probe falha fechado */\n    }",
         "tela de erro de leitura fora do probe headless",
     )
     .unwrap_or_else(|error| panic!("{error}"));
