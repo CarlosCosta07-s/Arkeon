@@ -85,7 +85,9 @@ fn expected_tile(tile: &[u8], fg: u16, bg: u16, shadow: u16) -> Vec<u8> {
         (colors[l] << 12) | (colors[k] << 8) | (colors[j] << 4) | colors[i]
     };
     let mut out = Vec::with_capacity(32);
-    for row in tile.chunks_exact(2) {
+    let (rows, remainder) = tile.as_chunks::<2>();
+    assert!(remainder.is_empty());
+    for row in rows {
         let half_row = u16::from_le_bytes([row[0], row[1]]);
         out.extend_from_slice(&expand((half_row >> 8) as u8).to_le_bytes());
         out.extend_from_slice(&expand((half_row & 0xFF) as u8).to_le_bytes());
