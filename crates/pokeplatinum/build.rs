@@ -53,7 +53,6 @@ const SAVE_TABLE_SIZE_SOURCES: [(&str, &str); 38] = [
 const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
     "SystemData_Clear",
     "Player_Init",
-    "Mailbox_Init",
     "Party_Init",
     "Bag_Init",
     "VarsFlags_Init",
@@ -98,6 +97,7 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 23] = [
     "FieldOverworldState_Init",
     "ImageClips_Init",
     "Player_Init",
+    "Mailbox_Init",
     "Party_Init",
     "Bag_Init",
     "VarsFlags_Init",

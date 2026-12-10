@@ -3941,7 +3941,6 @@ mod upstream_save_table_tests {
         let expected = [
             (1_u32, "Player_Init"),
             (2_u32, "Party_Init"),
-            (10, "Mailbox_Init"),
             (3, "Bag_Init"),
             (4, "VarsFlags_Init"),
             (5, "Poketch_Init"),
@@ -3952,6 +3951,7 @@ mod upstream_save_table_tests {
             (11, "FieldOverworldSave_Init"),
             (13, "RegulationBattles_Init"),
             (14, "ImageClips_Init"),
+            (15, "Mailbox_Init"),
             (16, "PoffinCase_Init"),
             (17, "RecordMixedRNG_Init"),
             (18, "Journal_Init10"),
@@ -3986,7 +3986,7 @@ mod upstream_save_table_tests {
             );
             let mut storage = AlignedSavePage([0xA5; 65_536]);
             let page = &mut storage.0[..body_size + 16];
-            if data_id == 5 || data_id == 6 || data_id == 10 || data_id == 14 {
+            if data_id == 5 || data_id == 6 || data_id == 14 || data_id == 15 {
                 // SaveTable_Clear zera a página antes de chamar a initFunc original.
                 page[..body_size].fill(0);
             }
@@ -3999,7 +3999,7 @@ mod upstream_save_table_tests {
                     super::ffi::player_init_probe(page.as_ptr()),
                     "Player_Init deve aplicar os padrões originais de opções, TrainerInfo, moedas e tempo"
                 );
-            } else if data_id == 10 {
+            } else if data_id == 15 {
                 assert!(
                     super::ffi::mailbox_init_probe(page.as_ptr()),
                     "Mailbox_Init deve limpar os 20 slots e aplicar os sentinelas originais de Mail"
