@@ -92,8 +92,9 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 18] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 19] = [
     "FieldOverworldSave_Init",
+    "ImageClips_Init",
     "Party_Init",
     "Bag_Init",
     "VarsFlags_Init",
@@ -1887,6 +1888,39 @@ fn write_upstream_save_table_size_probe(
                      values[7] = offsetof(Daycare, stepCounter);\n\
                      values[8] = offsetof(Daycare, mons) + offsetof(DaycareMon, steps);\n\
                      values[9] = offsetof(Daycare, mons) + sizeof(DaycareMon) + offsetof(DaycareMon, steps);\n\
+                 }\n",
+            );
+        }
+
+        if init_function == "ImageClips_Init" {
+            generated_unit.push_str("#include \"generated/backdrops.h\"\n");
+            generated_unit.push_str(&extract_c_macro(&source, "PHOTO_EMPTY_MAGIC")?);
+            generated_unit.push_str("\n\n");
+            for helper in [
+                "DressUpPhoto_InitInternal",
+                "inline_02029BFC_1",
+                "BackdropFlags_SetCount",
+                "FashionCase_Init",
+            ] {
+                generated_unit.push_str(&extract_c_function_named(&source, helper)?);
+                generated_unit.push_str("\n\n");
+            }
+            generated_unit.push_str(
+                "\nvoid Arkeon_ImageClips_Init_Layout(size_t *values)\n{\n\
+                     if (values == NULL) return;\n\
+                     values[0] = sizeof(ImageClips);\n\
+                     values[1] = offsetof(ImageClips, savedPhotos);\n\
+                     values[2] = SAVED_PHOTOS_COUNT;\n\
+                     values[3] = sizeof(DressUpPhoto);\n\
+                     values[4] = offsetof(DressUpPhoto, integrity);\n\
+                     values[5] = offsetof(ImageClips, unk_4C8);\n\
+                     values[6] = 5;\n\
+                     values[7] = sizeof(UnkStruct_02029C88);\n\
+                     values[8] = offsetof(UnkStruct_02029C88, integrity);\n\
+                     values[9] = offsetof(ImageClips, fashionCase);\n\
+                     values[10] = offsetof(FashionCase, backdropFlags);\n\
+                     values[11] = sizeof(((FashionCase *)0)->backdropFlags);\n\
+                     values[12] = BACKDROP_COUNT;\n\
                  }\n",
             );
         }
