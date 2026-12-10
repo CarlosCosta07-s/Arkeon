@@ -16,6 +16,148 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 
+/// NitroSDK v4 ARM9 thread-state values from nitro/os/common/thread.h.
+pub const NITRO_OS_THREAD_STATE_WAITING: i32 = 0;
+/// Thread state in which the scheduler may run the thread.
+pub const NITRO_OS_THREAD_STATE_READY: i32 = 1;
+/// Terminal state; a terminated thread cannot be woken again.
+pub const NITRO_OS_THREAD_STATE_TERMINATED: i32 = 2;
+
+/// NitroSDK ARM9 coprocessor-register context (CPContext).
+///
+/// The 64-bit members require 8-byte AAPCS alignment. This is a guest wire
+/// structure: no host pointers or Rust references are stored here.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C, align(8))]
+pub struct OsCpContextWire {
+    /// Saved divider numerator.
+    pub div_numer: u64,
+    /// Saved divider denominator.
+    pub div_denom: u64,
+    /// Saved square-root operand.
+    pub sqrt: u64,
+    /// Saved divider mode.
+    pub div_mode: u16,
+    /// Saved square-root mode.
+    pub sqrt_mode: u16,
+}
+
+/// NitroSDK ARM9 CPU context (OSContext), including CP unit state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C, align(8))]
+pub struct OsContextWire {
+    /// CPSR value.
+    pub cpsr: u32,
+    /// General-purpose registers r0 through r12.
+    pub r: [u32; 13],
+    /// Saved user/system stack pointer.
+    pub sp: u32,
+    /// Saved link register.
+    pub lr: u32,
+    /// Saved program counter plus four.
+    pub pc_plus4: u32,
+    /// Saved supervisor-mode stack pointer.
+    pub sp_svc: u32,
+    /// ARM9 divider/square-root coprocessor state.
+    pub cp_context: OsCpContextWire,
+}
+
+/// NitroSDK intrusive thread-list link (OSThreadLink).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct OsThreadLinkWire {
+    /// Guest address of the previous thread.
+    pub prev: u32,
+    /// Guest address of the next thread.
+    pub next: u32,
+}
+
+/// NitroSDK thread wait/join queue (OSThreadQueue).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct OsThreadQueueWire {
+    /// Guest address of the first waiting thread.
+    pub head: u32,
+    /// Guest address of the last waiting thread.
+    pub tail: u32,
+}
+
+/// NitroSDK mutex queue embedded in OSThread (OSMutexQueue).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct OsMutexQueueWire {
+    /// Guest address of the first mutex.
+    pub head: u32,
+    /// Guest address of the last mutex.
+    pub tail: u32,
+}
+
+/// NitroSDK v4 ARM9 thread record (OSThread) using 32-bit guest addresses.
+///
+/// The pinned SDK defines SDK_THREAD_INFINITY because SDK_VERSION_MAJOR >= 3;
+/// this is the corresponding linked-list layout. The structure is storage/ABI
+/// metadata only. It does not save or restore ARM registers and does not make a
+/// host worker use the guest stack.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C, align(8))]
+pub struct OsThreadWire {
+    /// Guest CPU and coprocessor context.
+    pub context: OsContextWire,
+    /// Nitro state: WAITING, READY or TERMINATED.
+    pub state: i32,
+    /// Guest address of the next thread in the scheduler list.
+    pub next: u32,
+    /// Nitro thread identifier.
+    pub id: u32,
+    /// Nitro scheduling priority.
+    pub priority: u32,
+    /// Reserved profiler guest address.
+    pub profiler: u32,
+    /// Guest address of the wait queue containing this thread, or zero.
+    pub queue: u32,
+    /// Previous/next links for the intrusive wait queue.
+    pub link: OsThreadLinkWire,
+    /// Guest address of the mutex currently owned, or zero.
+    pub mutex: u32,
+    /// Embedded queue of mutexes blocked by this thread.
+    pub mutex_queue: OsMutexQueueWire,
+    /// Guest address at the top of the stack.
+    pub stack_top: u32,
+    /// Guest address at the bottom of the stack.
+    pub stack_bottom: u32,
+    /// Stack-warning offset.
+    pub stack_warning_offset: u32,
+    /// Embedded queue of threads joining this thread.
+    pub join_queue: OsThreadQueueWire,
+    /// Three Nitro thread-specific guest pointers.
+    pub specific: [u32; 3],
+    /// Guest address of the alarm used by OS_Sleep, or zero.
+    pub alarm_for_sleep: u32,
+    /// Guest address of the optional thread destructor.
+    pub destructor: u32,
+    /// Guest address of the user parameter.
+    pub user_parameter: u32,
+    /// Per-thread system errno.
+    pub system_errno: i32,
+}
+
+/// NitroSDK v4 ARM9 scheduler globals (OSThreadInfo).
+///
+/// The v4 SDK_THREAD_INFINITY variant has no fixed entry[16] array.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct OsThreadInfoWire {
+    /// Nonzero when the scheduler must reschedule after the current IRQ.
+    pub is_need_rescheduling: u16,
+    /// Nested IRQ depth.
+    pub irq_depth: u16,
+    /// Guest address of the current thread.
+    pub current: u32,
+    /// Guest address of the head of the priority-ordered thread list.
+    pub list: u32,
+    /// Guest address of the thread-switch callback.
+    pub switch_callback: u32,
+}
 /// Identidade monotônica de uma thread do jogo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OsThreadId(u64);

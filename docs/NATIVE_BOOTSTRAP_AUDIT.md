@@ -1393,3 +1393,43 @@ O OS_Init ARM9 do NitroSDK consultado executa, nesta ordem: OS_InitArena, PXI_In
 O Arkeon ainda não implementa o handler/instalação de OS_InitException, nem conectou todos os serviços que vêm depois dele. Por isso, --prepare-os-init permanece explicitamente um diagnóstico parcial dos backings, da fundação já coberta e dos heaps/managers isolados. Ele não deve ser usado como runner real de OS_Init ou como prova de que InitSystem pode iniciar com segurança. A próxima integração precisa fechar OS_InitException e a sequência pós-exceção, depois os serviços restantes de OS_Init, antes de ligar o InitSystem real.
 
 A referência de ciclo de vida Eidos continua sendo aplicada como contrato: um único run-token para código do jogo, frame/VBlank/IRQ no ponto de halt e reset somente depois de cessar e recolher as threads que usam a RAM. O Arkeon ainda não deve iniciar worker de frame ou NitroMain nesta etapa.
+
+## 18.39 ABI wire Nitro v4 ARM9 para OSThread e OSThreadInfo (10/12/2026)
+
+### Fonte e variante ativa
+
+A referência é o NitroSDK do subprojeto upstream de Platinum: ntrtwl/NitroSDK, revisão eaae40f199c0a8827947afbc33227b6ba2f9d45c. Em include/nitro/version.h, SDK_VERSION_MAJOR = 4; em include/nitro/os/common/thread.h, o #if SDK_VERSION_MAJOR >= 3 define SDK_THREAD_INFINITY. O caminho ARM9 também define SDK_CONTEXT_HAS_SP_SVC e inclui nitro/cp/context.h; portanto, o layout correto não é a variante legada com uma tabela fixa entry[16].
+
+### Layout medido
+
+O contexto ARM9 inclui CPSR, r0–r12, SP, LR, PC+4, SP_SVC e o CPContext (divisor/raiz quadrada):
+
+| Tipo | Tamanho | Alinhamento |
+|---|---:|---:|
+| CPContext | 32 | 8 |
+| OSContext | 104 | 8 |
+| OSThreadLink | 8 | 4 |
+| OSThreadQueue | 8 | 4 |
+| OSMutexQueue | 8 | 4 |
+| OSThread | 200 | 8 |
+| OSThreadInfo | 16 | 4 |
+
+Os offsets que determinam o prefixo são: OSThread.state=104, next=108, id=112, priority=116, queue=124, link=128, mutex=136, mutexQueue=140, stackTop=148, stackBottom=152, stackWarningOffset=156, joinQueue=160, specific=168, alarmForSleep=180, destructor=184, userParameter=188, systemErrno=192. OSThreadInfo usa isNeedRescheduling=0, irqDepth=2, current=4, list=8 e switchCallback=12.
+
+### Implementação no Arkeon
+
+- arkeon-ds-services::os_thread agora declara tipos wire Rust explícitos para CPContext, OSContext, OSThread, OSThreadInfo, listas e filas; todos os campos com endereço guardam u32 guest, nunca ponteiros host.
+- A fixture C11 em arkeon-ffi-probe mede sizeof, _Alignof e offsetof e compara 56 valores com size_of, align_of e offset_of do Rust.
+- Os tipos são apenas contrato de armazenamento/ABI. Não executam OSContext, não restauram registradores ARM, não publicam ainda OSSystemWork.thread_info_mainp e não implementam OS_CreateThread ou OS_WakeupThreadDirect.
+
+### Bloqueios para o worker GDS
+
+O callsite Platinum observado em lib/gds/src/ov61_0222D498.c::ov61_0222D54C cria uma thread com stack guest de 0x800 bytes e, em seguida, acorda-a diretamente. A função de entrada chama ov61_0222D040; o worker usa OS_Sleep(1). O Arkeon já tem OsThreadHostRuntime::spawn_user_task e a exportação host de OS_Sleep, mas ainda precisa:
+
+1. reservar OSThreadInfoWire numa região guest não sobreposta e publicar seu endereço em OSSystemWork.thread_info_mainp;
+2. mapear e validar o ponteiro guest OSThread * fornecido pelo jogo, preservando a propriedade da memória;
+3. criar o worker host em Sleeping, manter o ponteiro de entrada/argumento e executá-lo somente após OS_WakeupThreadDirect;
+4. validar a stack guest, limpar e gravar os campos Nitro sem fingir que ela é a stack nativa do worker;
+5. terminar/recolher o worker e fazer teardown da sessão somente depois de cessar callbacks e threads.
+
+A fixture de layout é independente de ROM e não prova que GDS, NitroMain, o primeiro frame ou gameplay já estejam executando.

@@ -6,6 +6,15 @@ mod ffi {
     unsafe extern "C" {
         fn arkeon_os_thread_abi_probe() -> i32;
         fn arkeon_os_thread_sleep_abi_probe(milliseconds: u32) -> i32;
+        fn arkeon_os_thread_wire_layout(values: *mut usize);
+    }
+
+    pub(super) fn wire_layout() -> [usize; 56] {
+        let mut values = [0usize; 56];
+        // SAFETY: the C fixture writes exactly 56 sizeof/alignof/offsetof values
+        // into this initialized array and does not retain its pointer.
+        unsafe { arkeon_os_thread_wire_layout(values.as_mut_ptr()) };
+        values
     }
 
     pub(super) fn run() -> i32 {
@@ -24,8 +33,78 @@ mod ffi {
 #[cfg(test)]
 mod tests {
     use super::ffi;
-    use arkeon_ds_services::{OsThreadKind, OsThreadPriority, OsThreadState};
+    use arkeon_ds_services::{
+        OsContextWire, OsCpContextWire, OsMutexQueueWire, OsThreadInfoWire, OsThreadKind,
+        OsThreadLinkWire, OsThreadPriority, OsThreadQueueWire, OsThreadState, OsThreadWire,
+    };
     use arkeon_engine::guest_memory::GuestMemorySession;
+    use std::mem::{align_of, offset_of, size_of};
+
+    #[test]
+    fn nitro_v4_arm9_thread_wire_layout_matches_c11_probe() {
+        let rust = [
+            size_of::<OsCpContextWire>(),
+            align_of::<OsCpContextWire>(),
+            offset_of!(OsCpContextWire, div_numer),
+            offset_of!(OsCpContextWire, div_denom),
+            offset_of!(OsCpContextWire, sqrt),
+            offset_of!(OsCpContextWire, div_mode),
+            offset_of!(OsCpContextWire, sqrt_mode),
+            size_of::<OsContextWire>(),
+            align_of::<OsContextWire>(),
+            offset_of!(OsContextWire, cp_context),
+            offset_of!(OsContextWire, cpsr),
+            offset_of!(OsContextWire, r),
+            offset_of!(OsContextWire, sp),
+            offset_of!(OsContextWire, lr),
+            offset_of!(OsContextWire, pc_plus4),
+            offset_of!(OsContextWire, sp_svc),
+            size_of::<OsThreadLinkWire>(),
+            align_of::<OsThreadLinkWire>(),
+            offset_of!(OsThreadLinkWire, prev),
+            offset_of!(OsThreadLinkWire, next),
+            size_of::<OsThreadQueueWire>(),
+            align_of::<OsThreadQueueWire>(),
+            offset_of!(OsThreadQueueWire, head),
+            offset_of!(OsThreadQueueWire, tail),
+            size_of::<OsMutexQueueWire>(),
+            align_of::<OsMutexQueueWire>(),
+            offset_of!(OsMutexQueueWire, head),
+            offset_of!(OsMutexQueueWire, tail),
+            size_of::<OsThreadWire>(),
+            align_of::<OsThreadWire>(),
+            offset_of!(OsThreadWire, context),
+            offset_of!(OsThreadWire, state),
+            offset_of!(OsThreadWire, next),
+            offset_of!(OsThreadWire, id),
+            offset_of!(OsThreadWire, priority),
+            offset_of!(OsThreadWire, profiler),
+            offset_of!(OsThreadWire, queue),
+            offset_of!(OsThreadWire, link),
+            offset_of!(OsThreadWire, mutex),
+            offset_of!(OsThreadWire, mutex_queue),
+            offset_of!(OsThreadWire, stack_top),
+            offset_of!(OsThreadWire, stack_bottom),
+            offset_of!(OsThreadWire, stack_warning_offset),
+            offset_of!(OsThreadWire, join_queue),
+            offset_of!(OsThreadWire, specific),
+            offset_of!(OsThreadWire, alarm_for_sleep),
+            offset_of!(OsThreadWire, destructor),
+            offset_of!(OsThreadWire, user_parameter),
+            offset_of!(OsThreadWire, system_errno),
+            size_of::<OsThreadInfoWire>(),
+            align_of::<OsThreadInfoWire>(),
+            offset_of!(OsThreadInfoWire, is_need_rescheduling),
+            offset_of!(OsThreadInfoWire, irq_depth),
+            offset_of!(OsThreadInfoWire, current),
+            offset_of!(OsThreadInfoWire, list),
+            offset_of!(OsThreadInfoWire, switch_callback),
+        ];
+        assert_eq!(ffi::wire_layout(), rust);
+        assert_eq!(size_of::<OsContextWire>(), 104);
+        assert_eq!(size_of::<OsThreadWire>(), 200);
+        assert_eq!(size_of::<OsThreadInfoWire>(), 16);
+    }
 
     #[test]
     fn c_calls_os_sleep_with_the_bound_launcher_and_nitro_tick_alarm_services() {

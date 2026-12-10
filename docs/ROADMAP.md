@@ -653,3 +653,19 @@ O corpo original de `sub_0202419C` limpa o estado estático usado pelo pedido de
 
 O teste de integração confirma a ordem reset → restauração de registradores → `SWAP_BUFFERS` → consumo pelo Eidos. Ele não valida ainda uma cena carregada de uma ROM real, temporização ciclo a ciclo, troca física em VBlank nem um primeiro frame de gameplay.
 
+
+### Subetapa 1.29 — Contrato wire ARM9 de OSThread e OSThreadInfo (10/12/2026)
+
+O NitroSDK fixado em ntrtwl/NitroSDK na revisão eaae40f199c0a8827947afbc33227b6ba2f9d45c declara SDK_VERSION_MAJOR = 4; portanto, SDK_THREAD_INFINITY está ativo. O layout precisa usar endereços guest de 32 bits, não ponteiros nativos do host. O contexto ARM9 inclui o CPContext e exige alinhamento AAPCS de 8 bytes.
+
+- [x] Definir os tipos wire Rust OsCpContextWire, OsContextWire, OsThreadWire, OsThreadInfoWire, OsThreadLinkWire, OsThreadQueueWire e OsMutexQueueWire, com ponteiros guest como u32.
+- [x] Medir o contrato ARM9 AAPCS com OSContext = 104/8, OSThread = 200/8 e OSThreadInfo = 16/4 (tamanho/alinhamento).
+- [x] Adicionar fixture C11 com assertions e comparação de 56 valores sizeof/_Alignof/offsetof contra Rust.
+- [ ] Reservar e manter um OSThreadInfoWire em endereço guest real e publicar esse endereço no campo OSSystemWork.thread_info_mainp da sessão.
+- [ ] Implementar OS_CreateThread e OS_WakeupThreadDirect sobre a sessão, associando o endereço guest de OSThread ao OsThreadHostTask e preservando o ciclo de vida.
+- [ ] Implementar a inicialização segura dos campos de stack guest (limites, canários e limpeza) sem confundir a stack ARM9 com a stack nativa do worker host.
+- [ ] Implementar o retorno/encerramento da thread por ABI e recolher o worker somente depois do estado Nitro Terminated.
+- [ ] Exercitar o único callsite Platinum do worker GDS (OS_CreateThread → OS_WakeupThreadDirect → OS_Sleep) numa sessão persistente com VBlank/IRQ, antes de habilitar esse caminho em NitroMain.
+
+A medição de layout não implementa troca de contexto ARM, preempção nem a ABI das funções de criação/wakeup. O worker host continua executando código C compilado para o host sob o run-token cooperativo do Arkeon; a stack nativa do SO não é a stack guest de 0x800 bytes fornecida pelo GDS.
+
