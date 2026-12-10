@@ -2,14 +2,17 @@
 set -euo pipefail
 
 # Report first-level undefined references from the isolated upstream NitroMain
-# object, separating symbols supplied by other objects in the same static
-# archive from references that must be provided by other Arkeon crates.
+# object, separating symbols supplied by other objects in the same archive,
+# symbols exported by other Arkeon archives, and symbols outside workspace
+# archives. This is a symbol audit only; it does not link or execute NitroMain.
 #
 # Source object: pret/pokeplatinum@79f40c44924565dc1e88a498db9728f633dabe01
-# This is a symbol audit only; it does not link or execute NitroMain.
 
 readonly target_root="${CARGO_TARGET_DIR:-target}"
 readonly build_root="${target_root}/debug/build"
+readonly deps_root="${target_root}/debug/deps"
+readonly temp_definitions="$(mktemp)"
+trap 'rm -f "$temp_definitions"' EXIT
 
 if ! command -v nm >/dev/null 2>&1; then
     printf 'Erro: nm não está disponível no PATH.\n' >&2
@@ -53,20 +56,53 @@ mapfile -t external_symbols < <(
         <(printf '%s\n' "${archive_definitions[@]}" | sort -u)
 )
 
-printf 'Arquivo estático: %s\n' "$archive"
+# Index exported symbols from the other Arkeon C archives and Rust rlibs.
+# This tells us whether an external-to-pokeplatinum reference already has an
+# implementation in another crate. System libraries are intentionally omitted.
+while IFS= read -r -d '' library; do
+    [[ "$library" == "$archive" ]] && continue
+    nm -g --defined-only "$library" 2>/dev/null \
+        | awk -v library="$library" 'NF >= 2 { print $NF "\t" library }' \
+        >> "$temp_definitions"
+done < <(
+    find "$target_root/debug" -type f \
+        \( -name '*.a' -o -name 'libarkeon*.rlib' \) -print0
+)
+
+mapfile -t provided_by_other_crates < <(
+    for symbol in "${external_symbols[@]}"; do
+        awk -F '\t' -v symbol="$symbol" '$1 == symbol { print $1 "\t" $2 }' "$temp_definitions"
+    done | sort -u
+)
+
+mapfile -t workspace_missing < <(
+    comm -23 \
+        <(printf '%s\n' "${external_symbols[@]}" | sort -u) \
+        <(cut -f 1 "$temp_definitions" | sort -u)
+)
+
+printf 'Arquivo estático de Platinum: %s\n' "$archive"
 printf 'Revisão do código de jogo: 79f40c44924565dc1e88a498db9728f633dabe01\n'
 printf 'Referências indefinidas diretas em main_upstream.o: %s\n' "${#direct_symbols[@]}"
-printf 'Referências que outros membros do mesmo arquivo resolvem: %s\n' "$((${#direct_symbols[@]} - ${#external_symbols[@]}))"
-printf 'Referências ainda externas ao arquivo arkeon-pokeplatinum: %s\n' "${#external_symbols[@]}"
+printf 'Resolvidas dentro de arkeon-pokeplatinum: %s\n' "$((${#direct_symbols[@]} - ${#external_symbols[@]}))"
+printf 'Externas à biblioteca Platinum: %s\n' "${#external_symbols[@]}"
+printf 'Encontradas como exports em outros arquivos estáticos/rlibs Arkeon: %s\n' "${#provided_by_other_crates[@]}"
+printf 'Ainda sem definição em arquivos estáticos/rlibs Arkeon: %s\n' "${#workspace_missing[@]}"
 
-printf '\nSímbolos indefinidos diretos (inclui referências resolvidas por outros membros do mesmo arquivo):\n'
-printf '  %s\n' "${direct_symbols[@]}"
-
-printf '\nSímbolos não definidos por nenhum outro membro de arkeon-pokeplatinum:\n'
-if (("${#external_symbols[@]}" == 0)); then
+printf '\nExports de outros crates que correspondem às referências de NitroMain:\n'
+if (("${#provided_by_other_crates[@]}" == 0)); then
     printf '  (nenhum)\n'
 else
-    printf '  %s\n' "${external_symbols[@]}"
+    while IFS=$'\t' read -r symbol library; do
+        printf '  %-40s %s\n' "$symbol" "$library"
+    done < <(printf '%s\n' "${provided_by_other_crates[@]}")
 fi
 
-printf '\nNota: esta é a closure de primeiro nível do objeto, não a closure transitiva de todos os crates host. A lista externa ainda precisa ser cruzada com os símbolos exportados por arkeon-engine, arkeon-ds-services, renderer e plataforma. Nenhuma função é ligada ou executada por este relatório.\n'
+printf '\nReferências ainda sem definição nos arquivos estáticos/rlibs Arkeon:\n'
+if (("${#workspace_missing[@]}" == 0)); then
+    printf '  (nenhuma)\n'
+else
+    printf '  %s\n' "${workspace_missing[@]}"
+fi
+
+printf '\nNota: esta é uma closure de primeiro nível. Símbolos encontrados em outro crate ainda exigem conferência de ABI, assinatura, ownership, pré-condições e binding ao mesmo GameRuntime. Referências do runtime C do sistema (por exemplo libc) também ficam fora da busca. Nenhuma função é ligada ou executada por este relatório.\n'
