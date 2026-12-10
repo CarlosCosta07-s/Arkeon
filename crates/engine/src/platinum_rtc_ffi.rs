@@ -115,6 +115,10 @@ pub unsafe extern "C" fn rtc_get_date_time_async(
 /// Reproduz o contrato de RTC_ConvertDateToDay do NitroSDK fixado pelo
 /// repositório pret: ano relativo a 2000, leap year por year % 4 e
 /// validação de faixa dos campos públicos de RTC.
+///
+/// # Safety
+///
+/// `date` deve ser nulo ou apontar para uma `RTCDate` integralmente legível.
 #[allow(unsafe_code)]
 #[unsafe(export_name = "RTC_ConvertDateToDay")]
 pub unsafe extern "C" fn rtc_convert_date_to_day(date: *const NitroRtcDate) -> c_int {
@@ -138,7 +142,7 @@ pub unsafe extern "C" fn rtc_convert_date_to_day(date: *const NitroRtcDate) -> c
     if date.month >= 3 && date.year % 4 == 0 {
         day_number += 1;
     }
-    day_number += date.year * 365 + (date.year + 3) / 4;
+    day_number += date.year * 365 + date.year.div_ceil(4);
     day_number as c_int
 }
 

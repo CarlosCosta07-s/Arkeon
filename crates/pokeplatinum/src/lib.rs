@@ -3956,7 +3956,7 @@ struct TestNitroRtcTime {
 #[cfg(test)]
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn GetCurrentDateTime(
+unsafe extern "C" fn GetCurrentDateTime(
     date: *mut TestNitroRtcDate,
     time: *mut TestNitroRtcTime,
 ) {
@@ -3982,7 +3982,7 @@ pub unsafe extern "C" fn GetCurrentDateTime(
 #[cfg(test)]
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn RTC_ConvertDateToDay(date: *const TestNitroRtcDate) -> i32 {
+unsafe extern "C" fn RTC_ConvertDateToDay(date: *const TestNitroRtcDate) -> i32 {
     if date.is_null() {
         return -1;
     }
@@ -4000,14 +4000,14 @@ pub unsafe extern "C" fn RTC_ConvertDateToDay(date: *const TestNitroRtcDate) -> 
     if date.month >= 3 && date.year % 4 == 0 {
         days += 1;
     }
-    days += date.year * 365 + (date.year + 3) / 4;
+    days += date.year * 365 + date.year.div_ceil(4);
     days as i32
 }
 
 #[cfg(test)]
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn RTC_ConvertDateTimeToSecond(
+unsafe extern "C" fn RTC_ConvertDateTimeToSecond(
     date: *const TestNitroRtcDate,
     time: *const TestNitroRtcTime,
 ) -> i64 {
@@ -4031,7 +4031,7 @@ pub unsafe extern "C" fn RTC_ConvertDateTimeToSecond(
     if date.month >= 3 && date.year % 4 == 0 {
         days += 1;
     }
-    days += date.year * 365 + (date.year + 3) / 4;
+    days += date.year * 365 + date.year.div_ceil(4);
     i64::from(days) * 86_400
         + i64::from(time.hour) * 3_600
         + i64::from(time.minute) * 60
