@@ -3338,12 +3338,20 @@ fn main() {
             |error| panic!("SaveData_CardBackupType original não pôde ser extraída: {error}"),
         );
     let mut card_backup_probe = String::from(
-        "/* Função SaveData_CardBackupType original da revisão pret/pokeplatinum fixada. */\\n\\
-         #include <nitro.h>\\n\\n",
+        r#"/* Função SaveData_CardBackupType original da revisão pret/pokeplatinum fixada. */
+#include <nitro.h>
+
+"#,
     );
     card_backup_probe.push_str(&original_card_backup_type);
     card_backup_probe.push_str(
-        "\\n\\nint Arkeon_SaveData_CardBackupTypeProbe(void)\\n{\\n    return SaveData_CardBackupType() ? 1 : 0;\\n}\\n",
+        r#"
+
+int Arkeon_SaveData_CardBackupTypeProbe(void)
+{
+    return SaveData_CardBackupType() ? 1 : 0;
+}
+"#,
     );
     fs::write(
         out_dir.join("savedata_card_backup_type_probe.c"),
