@@ -9,9 +9,16 @@ const SUB_DISPCNT: u32 = 0x0400_1000;
 const DISPSTAT: u32 = 0x0400_0004;
 const POWCNT1: u32 = 0x0400_0304;
 const POWCNT_LCD_SWAP: u16 = 1 << 15;
+const DISP3DCNT: u32 = 0x0400_0060;
+const DISP3DCNT_GX_ENABLE: u16 = 1 << 13;
+const DISP3DCNT_RENDER_ENABLE: u16 = 1 << 12;
 const GX_STATUS: u32 = 0x0400_0600;
-const GX_SWAP_BUFFERS_PORT: u32 = 0x0400_0540;
+const GXSTAT_GEOMETRY_BUSY: u32 = 1 << 27;
 const GXSTAT_MATRIX_STACK_ACK: u32 = 1 << 15;
+const GX_POLYGON_ATTR_PORT: u32 = 0x0400_04A4;
+const GX_TEXIMAGE_PARAM_PORT: u32 = 0x0400_04A8;
+const GX_TEXPLTT_BASE_PORT: u32 = 0x0400_04AC;
+const GX_SWAP_BUFFERS_PORT: u32 = 0x0400_0540;
 const DISPSTAT_VBLANK_IRQ: u16 = 1 << 3;
 const DISPSTAT_HBLANK_IRQ: u16 = 1 << 4;
 
@@ -230,7 +237,32 @@ pub extern "C" fn g3x_reset() {
         let Some(status) = read_u32(session, GX_STATUS) else {
             return false;
         };
-        write_u32(session, GX_STATUS, status | GXSTAT_MATRIX_STACK_ACK)
+        // NitroSDK waits for GXSTAT.BUSY to clear before touching stack state.
+        // The host is cooperative rather than spinning: a reset requested
+        // during an active drain is rejected and counted by the C ABI.
+        if status & GXSTAT_GEOMETRY_BUSY != 0 {
+            return false;
+        }
+        let Some(display_3d_control) = read_u16(session, DISP3DCNT) else {
+            return false;
+        };
+        if !write_u32(session, GX_STATUS, status | GXSTAT_MATRIX_STACK_ACK)
+            || !write_u16(
+                session,
+                DISP3DCNT,
+                display_3d_control | DISP3DCNT_GX_ENABLE | DISP3DCNT_RENDER_ENABLE,
+            )
+        {
+            return false;
+        }
+
+        // G3X_ResetMtxStack is handled by GxGeometryHostSession through
+        // acknowledge_stack_reset on the next drain. These three register
+        // writes are the remaining observable tail of the original NitroSDK
+        // routine and must remain ordered before a following SWAP_BUFFERS.
+        write_u32(session, GX_POLYGON_ATTR_PORT, 0x001F_0080)
+            && write_u32(session, GX_TEXIMAGE_PARAM_PORT, 0)
+            && write_u32(session, GX_TEXPLTT_BASE_PORT, 0)
     });
     if result != Some(true) {
         record_failure();
