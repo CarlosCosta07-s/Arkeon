@@ -52,11 +52,12 @@ O Arkeon já possui uma base considerável de formatos, serviços DS, renderiza�
 
 ### Bloqueios para uma build jogável
 
-1. Executar o bootstrap Platinum em uma sessão persistente, incluindo as etapas pendentes de OS/IRQ, threads, DMA, VCount, task managers e inicialização de `FieldSystem`.
-2. Alimentar a Geometry Engine e os renderizadores com comandos, dados e estados produzidos pela execução real de Platinum; validar cenas, modelos, materiais, transparência, iluminação, câmeras e transições em conteúdo real.
-3. Completar integração dos engines 2D e 3D com o loop da aplicação, entrada, sincronização e apresentação de telas.
-4. Conectar o áudio ao caminho ARM9/ARM7 e ao dispositivo host; concluir as partes SSEQ/SSAR/STRM e o comportamento de prioridade/roubo de canais ainda ausentes.
-5. Fechar interface, instalação, configurações, ciclo de vida Android e geração de APK; testar Windows, Linux e Android em execução real.
+1. Promover o diagnóstico que já executa `OS_Init` host e o `InitSystem` original para um runtime interativo persistente, mantendo sessão guest, arenas, heaps, `System` e bindings até o encerramento.
+2. Ligar o produtor de VBlank/IRQ ao presenter e ao `OS_WaitIrq`; concluir SaveData_Init, ApplicationManager e a aplicação/overlay inicial antes de chamar NitroMain.
+3. Alimentar a Geometry Engine e os renderizadores com comandos, dados e estados produzidos pela execução real de Platinum; validar cenas, modelos, materiais, transparência, iluminação, câmeras e transições em conteúdo real.
+4. Completar integração dos engines 2D e 3D com o loop da aplicação, entrada, sincronização e apresentação de telas.
+5. Conectar o áudio ao caminho ARM9/ARM7 e ao dispositivo host; concluir as partes SSEQ/SSAR/STRM e o comportamento de prioridade/roubo de canais ainda ausentes.
+6. Fechar interface, instalação, configurações, ciclo de vida Android e geração de APK; testar Windows, Linux e Android em execução real.
 
 A integração de Geometry Engine **não significa GX completo nem compatibilidade comprovada com gameplay**. O executor atual não comprova temporização ciclo a ciclo, ainda há estados/operações por validar, e os testes de framebuffer são sintéticos. Também não existe backend GPU ativo nessa integração: o núcleo Eidos produz o framebuffer no host.
 

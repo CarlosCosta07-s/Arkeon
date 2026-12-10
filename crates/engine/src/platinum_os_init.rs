@@ -1,8 +1,9 @@
-//! Primeira composição dos serviços host necessários antes de InitSystem.
+//! Serviços de inicialização Nitro host usados por Pokémon Platinum.
 //!
-//! Esta etapa executa o prefixo host de OS_Init na ordem Nitro, incluindo
-//! o checker IRQ sobre o DTCM guest. Ainda não substitui OS_Init: exceções, MI,
-//! VAlarm, threads, cartões e chamada NitroMain precisam ser ligados ao jogo.
+//! Este módulo implementa as etapas da fundação de OS_Init e os serviços
+//! posteriores à instalação de exceções. O orquestrador C ABI OS_Init em
+//! platinum_boot_ffi chama essas etapas na ordem Nitro. O loop persistente e
+//! NitroMain continuam fora deste módulo.
 
 use std::error::Error;
 use std::ffi::c_void;

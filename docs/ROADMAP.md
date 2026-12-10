@@ -684,3 +684,21 @@ A ABI OS_CreateThread recebe ponteiros C que já passaram pela tradução guest�
 - [ ] Manter a sessão guest e os backings vivos durante a execução do worker; a tradução não resolve lifetime nem sincronização.
 
 A API converte endereços numéricos e não torna o ponteiro seguro por si só. O chamador continua responsável por obter o run-token, impedir acesso Rust concorrente e não usar o endereço depois do teardown. Ela não implementa OS_CreateThread nem inicia GDS.
+
+
+### Subetapa 1.31 — Orquestração host de OS_Init chamada pelo InitSystem original (10/12/2026)
+
+O símbolo `OS_Init` exportado pelo Arkeon agora coordena as etapas host disponíveis na ordem Nitro, e o runner chama o `InitSystem` original de Platinum na mesma sessão guest/NitroFS. Isso fecha um marco de bootstrap de serviços, não a inicialização de uma partida.
+
+- [x] Encadear a fundação Main Arena/PXI/OS_InitLock/ArenaEx/IRQ table/checker/exception.
+- [x] Encadear MI_Init, VAlarm, exclusividade VRAM e o prefixo launcher/idle de OS_InitThread.
+- [x] Executar Reset, CTRDG, CARD e PM; validar peers/serviços e registrar máscara de falhas.
+- [x] Chamar o InitSystem original de `system.c` sob os bindings da sessão guest e NitroFS.
+- [x] Validar o retorno por FX/GX, FAT/FNT NitroFS, heaps Platinum e quatro task managers de `gSystem`.
+- [x] Executar no diagnóstico as rotinas originais InitVRAM, InitKeypadAndTouchpad, estado de cena e InitRTC depois de InitSystem.
+- [ ] Tornar a sessão, arenas, heaps, System e bindings parte de um runtime interativo persistente com teardown seguro.
+- [ ] Ligar VBlank/IRQ real ao presenter e ao `OS_WaitIrq`; `OSi_WaitVCount0` é no-op até esse produtor existir.
+- [ ] Executar SaveData_Init para saves vazios/válidos/corrompidos e iniciar a aplicação/overlay inicial sem stubs falsos.
+- [ ] Compilar e executar NitroMain original até título e primeiro frame real de Platinum.
+
+A CI cobre os contratos e testes automatizados, não executa uma ROM real. O diagnóstico `--run-init-system` termina antes de `InitApplication`, `SaveData_Init`, ApplicationManager, overlays, NitroMain e loop de frames. O critério de conclusão do port continua sendo observar o título/primeiro frame a partir de dados reais do usuário.

@@ -1,6 +1,6 @@
 # Integração das unidades originais de entrada Platinum
 
-**Estado:** `src/system.c` é compilado no host pelo wrapper `crates/pokeplatinum/src/system_upstream.c`; o runner `run_platinum_init_system` chama o `InitSystem` original dentro da sessão guest. Em seguida, `run_platinum_post_init` chama `InitVRAM` e `InitKeypadAndTouchpad` originais. O diagnóstico `--run-init-system` também consulta PM, executa a inicialização original do estado de cena e chama `InitRTC`. Já `src/main.c` continua apenas no preflight: `NitroMain` ainda não está compilado, ligado ou executado.
+**Estado:** `src/system.c` é compilado no host pelo wrapper `crates/pokeplatinum/src/system_upstream.c`; o runner `run_platinum_init_system` chama o `InitSystem` original dentro da sessão guest. A chamada original `OS_Init` é atendida pelo orquestrador C ABI em `platinum_boot_ffi`, que encadeia a fundação de arenas/PXI/locks/IRQ/exceções, MI, VAlarm, VRAM-exclusive, launcher/idle, reset, CTRDG, CARD e PM, registrando falhas em vez de declarar sucesso parcial. Em seguida, o runner continua por FX/GX, tick, heaps, task managers e NitroFS, e `run_platinum_post_init` chama `InitVRAM` e `InitKeypadAndTouchpad` originais. O diagnóstico `--run-init-system` também consulta PM, executa a inicialização original do estado de cena e chama `InitRTC`. Já `src/main.c` continua apenas no preflight: `NitroMain` ainda não está compilado, ligado ou executado.
 
 ## Referências fixadas
 
@@ -33,17 +33,17 @@ O preflight de `crates/pokeplatinum/build.rs` extrai os corpos de `NitroMain` e 
 
 1. Acessos de C a endereços DS precisam chegar ao backing correto do processo host. A resolução de ponteiros de RAM comum já começou em `GuestMemoryMap`/`GuestMemorySession`; os serviços MMIO/VRAM/Palette/OAM/entrada/PXI permanecem separados e não podem ser expostos como RAM.
 2. O tradutor de endereços precisa ser implementação própria e auditável do Arkeon. Deve reescrever somente casts de ponteiro e expressões cuja semântica de endereço DS esteja comprovada. Literais usados em máscaras, comparações, argumentos inteiros, assembly, ponteiros de função e inicializadores estáticos exigem tratamento distinto ou relatório de resíduos.
-3. `OS_Init` ainda precisa de inventário completo de dependências e implementação de cada serviço necessário, sem retorno fictício.
-4. As funções de sistema dependem de uma sessão guest persistente, DTCM/Main Arena derivados do linker/imagem, registradores compartilhados com o renderer, scheduler e entrega de IRQ/VBlank.
-5. `NitroMain` também depende de DWC, RTC, áudio, SaveData, entrada, ApplicationManager e overlays. Compilar o arquivo isoladamente não comprova boot.
+3. O orquestrador host de `OS_Init` já encadeia os serviços disponíveis e falha de forma explícita; ainda precisa de validação com uma ROM local em uma sessão de jogo persistente. `OSi_WaitVCount0` permanece sem espera até o produtor de VBlank do loop persistente existir.
+4. O diagnóstico ainda não mantém `PlatinumArm9GuestSession`, arenas, heaps, `System`, bindings e task managers vivos durante o loop da janela; é necessário um proprietário de runtime com teardown ordenado.
+5. `NitroMain` também depende de SaveData, fontes, áudio, ApplicationManager, overlays e um produtor/dispatcher de VBlank/IRQ real. `src/main.c` ainda não está compilado, ligado ou executado.
 
 ## Próxima sequência
 
-- Fechar os serviços Nitro ainda ausentes chamados por caminhos de `InitSystem`, sem transformar placeholders em sucesso; manter o runner atual como diagnóstico até todos os contratos estarem completos.
-- Integrar a chamada já compilada de `InitSystem`, as rotinas pós-init e a sessão guest em um proprietário de runtime persistente, incluindo teardown ordenado.
-- Inventariar os símbolos e dependências transitivas de `main.c`; compilar `NitroMain` somente quando SaveData, ApplicationManager, overlays, threads, IRQ/VBlank e áudio tiverem serviços reais.
-- Implementar e testar a inicialização de SaveData vazio/válido/corrompido e a seleção da aplicação inicial do jogo.
-- Executar `NitroMain` em sessão persistente até a tela de título e o primeiro frame produzido pelos dados e estado reais de Platinum.
+- Promover o caminho de diagnóstico para um proprietário persistente no `GameRuntime`, mantendo a mesma sessão guest, Main Arena, heaps, `System` e bindings até `Stopped`, com teardown somente após callbacks e workers cessarem.
+- Ligar o produtor de frames/VBlank/IRQ ao loop de janela/apresentação e validar `OS_WaitIrq` sem criar um segundo loop de gameplay no host.
+- Concluir a inicialização real de SaveData para imagem vazia, válida e corrompida, executando os inicializadores originais da SaveTable e verificando persistência/recovery.
+- Inventariar e compilar os callsites mínimos de fontes, ApplicationManager e overlays requeridos pela aplicação inicial; manter as APIs não usadas fora do caminho crítico.
+- Só então compilar e executar `NitroMain` até a tela de título e o primeiro frame produzido pelo estado e recursos reais de Platinum.
 
 ROM, firmware, saves e dados extraídos permanecem fora de Git, CI, artefatos e releases.
 

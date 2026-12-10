@@ -1452,3 +1452,26 @@ As rotinas C originais recebem ponteiros host produzidos por Arkeon_DsPtr, mas A
 ### Limites
 
 A operação não dereferencia nem mantém o ponteiro. Ela não oferece lease, não impede unmap/replace concorrente, não fornece ownership do backing e não vincula o worker à sessão. O consumidor deve manter o run-token e a sessão ativos durante todo o uso do endereço. A ABI OS_CreateThread/OS_WakeupThreadDirect e o worker GDS continuam pendentes.
+
+
+## 18.41 Orquestração host de OS_Init conectada ao InitSystem original (10/12/2026)
+
+### Sequência agora conectada
+
+O símbolo C ABI `OS_Init` exportado por `crates/engine/src/platinum_boot_ffi.rs` não é mais apenas um prefixo de arena/PXI. Ele chama, na ordem do NitroSDK fixado:
+
+1. `initialize_platinum_os_init_foundation`: Main Arena, PXI, handshake de `OS_InitLock`, ArenaEx, IRQ table, checker da pilha IRQ e `OS_InitException`;
+2. `initialize_platinum_post_exception_services`: `MI_Init`, `OS_InitVAlarm`, `OSi_InitVramExclusive` e o prefixo host `OS_InitThread` (launcher/idle);
+3. `OS_InitReset`, `CTRDG_Init`, `CARD_Init` e `PM_Init` com validação de seus peers/serviços host;
+4. `OSi_WaitVCount0`, atualmente no-op deliberado porque o display ainda não está sendo varrido; o produtor de VBlank será conectado ao loop persistente.
+
+As falhas de serviço são contabilizadas e as etapas Reset/CTRDG/CARD/PM ficam registradas na máscara de etapas pendentes. O runner `run_platinum_init_system` chama depois o `InitSystem` original compilado de `src/system.c`, com os bindings de memória guest e NitroFS ativos. Ele valida FX/GX, tabelas NitroFS, heaps Platinum e os quatro task managers do `gSystem`. O diagnóstico continua executando também as rotinas originais `InitVRAM`, `InitKeypadAndTouchpad`, estado de cena e `InitRTC`.
+
+### Evidência e limites
+
+- A CI atual executa formatação, testes do workspace, SaveTable, ABI C/Rust, Clippy, verificação do ícone e build SDL3/OpenGL; a compilação Android arm64 está separada e depende dos checks desktop.
+- A sequência é host-backed: PXI/ARM7, cartão/PM, IRQ, VAlarm e reset são serviços do Arkeon, não firmware ARM7 executado. `OSi_WaitVCount0` ainda não produz VBlank e não deve ser confundido com o frame pump.
+- O comando `--run-init-system` é diagnóstico de curta duração. Ele ainda não mantém um runtime interativo entre frames, não chama `InitApplication` nem `SaveData_Init`, não carrega a aplicação/overlay inicial e não executa `NitroMain`.
+- Não há evidência nesta etapa de uma ROM real chegando à tela de título ou de um primeiro frame de gameplay. O próximo gate é ownership persistente da sessão + produtor VBlank/IRQ + SaveData/ApplicationManager, antes de habilitar `NitroMain`.
+
+Esta seção supersede as afirmações de estado das seções 18.38 e anteriores sobre a composição de `OS_Init`; os registros históricos foram preservados para rastrear a evolução do trabalho.
