@@ -625,7 +625,10 @@ mod tests {
         let callback_argument = (&callback_count as *const AtomicUsize).cast_mut().cast();
 
         card_lock_backup(0x40);
-        assert_eq!(card_get_current_backup_type(), super::CARD_BACKUP_TYPE_NOT_USE);
+        assert_eq!(
+            card_get_current_backup_type(),
+            super::CARD_BACKUP_TYPE_NOT_USE
+        );
         assert_eq!(card_get_backup_total_size(), 0);
         assert!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_2MBITS) != 0);
         assert_eq!(
@@ -636,7 +639,10 @@ mod tests {
         assert_eq!(card_get_backup_sector_size(), 0x1_0000);
         assert_eq!(card_get_backup_page_size(), 0x0100);
         assert_eq!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_4MBITS), 0);
-        assert_eq!(card_get_current_backup_type(), super::CARD_BACKUP_TYPE_NOT_USE);
+        assert_eq!(
+            card_get_current_backup_type(),
+            super::CARD_BACKUP_TYPE_NOT_USE
+        );
         assert!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_2MBITS) != 0);
 
         let payload = *b"PLATINUM";
@@ -690,7 +696,10 @@ mod tests {
         let _binding = bind_platinum_card_backup_api(&mut session);
 
         card_lock_backup(0x40);
-        assert_eq!(card_get_current_backup_type(), super::CARD_BACKUP_TYPE_NOT_USE);
+        assert_eq!(
+            card_get_current_backup_type(),
+            super::CARD_BACKUP_TYPE_NOT_USE
+        );
         assert_eq!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_4MBITS), 1);
         card_lock_backup(0x40);
         card_lock_backup(0x41);
