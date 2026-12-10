@@ -152,11 +152,11 @@ pub use memory::{
 };
 
 pub use os_thread::{
-    NITRO_OS_THREAD_STATE_READY, NITRO_OS_THREAD_STATE_TERMINATED,
-    NITRO_OS_THREAD_STATE_WAITING, OsContextWire, OsCpContextWire, OsMutexQueueWire,
-    OsThreadBindingGuard, OsThreadHostRuntime, OsThreadId, OsThreadIdlePump, OsThreadInfoWire,
-    OsThreadKind, OsThreadLinkWire, OsThreadPriority, OsThreadQueueId, OsThreadQueueWire,
-    OsThreadScheduler, OsThreadSchedulerError, OsThreadSnapshot, OsThreadState, OsThreadWire,
+    NITRO_OS_THREAD_STATE_READY, NITRO_OS_THREAD_STATE_TERMINATED, NITRO_OS_THREAD_STATE_WAITING,
+    OsContextWire, OsCpContextWire, OsMutexQueueWire, OsThreadBindingGuard, OsThreadHostRuntime,
+    OsThreadId, OsThreadIdlePump, OsThreadInfoWire, OsThreadKind, OsThreadLinkWire,
+    OsThreadPriority, OsThreadQueueId, OsThreadQueueWire, OsThreadScheduler,
+    OsThreadSchedulerError, OsThreadSnapshot, OsThreadState, OsThreadWire,
 };
 
 pub use os_arena::{
