@@ -765,10 +765,8 @@ impl GameRuntime {
     pub fn initialize_platinum_rtc(
         &mut self,
     ) -> Result<crate::platinum_rtc_ffi::PlatinumRtcInitReport, GameRuntimeError> {
-        self.with_platinum_system_bindings(
-            crate::platinum_rtc_ffi::run_original_platinum_rtc_init,
-        )?
-        .map_err(GameRuntimeError::PlatinumRtcInitFailure)
+        self.with_platinum_system_bindings(crate::platinum_rtc_ffi::run_original_platinum_rtc_init)?
+            .map_err(GameRuntimeError::PlatinumRtcInitFailure)
     }
 
     /// Retira o arquivo .sav somente depois que o runtime alcança Stopped.

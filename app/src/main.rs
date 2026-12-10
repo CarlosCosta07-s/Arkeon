@@ -497,9 +497,6 @@ fn inspect_cartridge(
                     );
 
                     println!("Estado de cena original preparado; G3X_Reset/G3_SwapBuffers ainda pendentes.");
-                    println!(
-                        "InitApplication, SaveData_Init, áudio e loop de frames ainda não foram executados."
-                    );
                     Ok(())
                 },
             )??;
