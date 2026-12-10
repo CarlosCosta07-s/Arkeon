@@ -5,6 +5,7 @@
  * Keeping this data symbol in its own archive member lets save initializers
  * reference gSystem without linking the full system runtime and its Nitro services.
  */
+#include <nitro.h>
 #include "system.h"
 
 System gSystem;
