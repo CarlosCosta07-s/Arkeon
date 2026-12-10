@@ -1433,8 +1433,8 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// Dezenove inicializadores originais já foram auditados e ligados ao host.
-/// As outras 19 entradas retornam UnsupportedInitializer; esta API não
+/// Vinte inicializadores originais já foram auditados e ligados ao host.
+/// As outras 18 entradas retornam UnsupportedInitializer; esta API não
 /// representa ainda SaveData_Clear nem a criação completa de save novo.
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
