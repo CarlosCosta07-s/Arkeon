@@ -92,7 +92,8 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 13] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 14] = [
+    "FieldOverworldSave_Init",
     "Party_Init",
     "Bag_Init",
     "VarsFlags_Init",

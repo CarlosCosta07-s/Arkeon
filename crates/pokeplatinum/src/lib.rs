@@ -3862,7 +3862,8 @@ mod upstream_save_table_tests {
     fn original_self_contained_initializers_execute_with_page_bounds() {
         let entries = upstream_save_table_entries().expect("38 sizeFunc originais");
         let expected = [
-            (2_u32, "Party_Init"),
+            (11_u32, "FieldOverworldSave_Init"),
+            (2, "Party_Init"),
             (3, "Bag_Init"),
             (4, "VarsFlags_Init"),
             (9, "PalPad_Init"),
