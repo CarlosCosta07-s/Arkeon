@@ -53,6 +53,7 @@ const SAVE_TABLE_SIZE_SOURCES: [(&str, &str); 38] = [
 const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
     "SystemData_Clear",
     "Player_Init",
+    "Mailbox_Init",
     "Party_Init",
     "Bag_Init",
     "VarsFlags_Init",
@@ -92,7 +93,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 22] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 23] = [
     "FieldOverworldSave_Init",
     "FieldOverworldState_Init",
     "ImageClips_Init",
@@ -1903,6 +1904,123 @@ fn write_upstream_save_table_size_probe(
             }
         }
 
+        if init_function == "Mailbox_Init" {
+            generated_unit.push_str(
+                "#include \"charcode_util.h\"\n\
+                 #include \"constants/charcode.h\"\n\
+                 #include \"constants/versions.h\"\n\
+                 #include \"easy_chat_words.h\"\n\
+                 #include \"generated/genders.h\"\n\
+                 /* Meson: -DGAME_VERSION=VERSION_PLATINUM -DGAME_LANGUAGE=LANGUAGE_ENGLISH. */\n\
+                 #define GAME_VERSION VERSION_PLATINUM\n\
+                 #define GAME_LANGUAGE LANGUAGE_ENGLISH\n\
+                 static const u8 Arkeon_MailboxInit_GameVersion = GAME_VERSION;\n\
+                 static const u8 Arkeon_MailboxInit_GameLanguage = GAME_LANGUAGE;\n",
+            );
+
+            // Mail_Reset reads the original game-version globals. Validate
+            // their upstream definitions, then bind the same build constants
+            // locally so this isolated unit has no fake global service.
+            let game_version_path = source_dir.join("game_version.c");
+            let game_version_source = fs::read_to_string(&game_version_path).map_err(|error| {
+                format!("não foi possível ler {}: {error}", game_version_path.display())
+            })?;
+            for required in [
+                "const u8 gGameVersion = GAME_VERSION;",
+                "const u8 gGameLanguage = GAME_LANGUAGE;",
+            ] {
+                if !game_version_source.contains(required) {
+                    return Err(format!(
+                        "game_version.c não contém a definição upstream esperada: {required}"
+                    ));
+                }
+            }
+            println!("cargo:rerun-if-changed={}", game_version_path.display());
+
+            for (source_name, helper_name, original_signature, local_signature, context) in [
+                (
+                    "charcode_util.c",
+                    "CharCode_FillWith",
+                    "charcode_t *CharCode_FillWith(",
+                    "static charcode_t *Arkeon_MailboxInit_CharCodeFillWith(",
+                    "Mailbox_Init / CharCode_FillWith",
+                ),
+                (
+                    "charcode_util.c",
+                    "CharCode_FillWithEOS",
+                    "charcode_t *CharCode_FillWithEOS(",
+                    "static charcode_t *Arkeon_MailboxInit_CharCodeFillWithEOS(",
+                    "Mailbox_Init / CharCode_FillWithEOS",
+                ),
+                (
+                    "easy_chat_sentence.c",
+                    "EasyChatSentence_Init",
+                    "void EasyChatSentence_Init(",
+                    "static void Arkeon_MailboxInit_EasyChatSentenceInit(",
+                    "Mailbox_Init / EasyChatSentence_Init",
+                ),
+                (
+                    "mail.c",
+                    "Mail_Reset",
+                    "void Mail_Reset(",
+                    "static void Arkeon_MailboxInit_MailReset(",
+                    "Mailbox_Init / Mail_Reset",
+                ),
+            ] {
+                let helper_path = source_dir.join(source_name);
+                let helper_source = fs::read_to_string(&helper_path).map_err(|error| {
+                    format!("não foi possível ler {}: {error}", helper_path.display())
+                })?;
+                if helper_source.len() > 512 * 1024 {
+                    return Err(format!(
+                        "fonte {} excede o limite de auditoria",
+                        helper_path.display()
+                    ));
+                }
+                println!("cargo:rerun-if-changed={}", helper_path.display());
+                let mut helper = extract_c_function_named(&helper_source, helper_name)?;
+                replace_upstream_once(&mut helper, original_signature, local_signature, context)?;
+
+                match helper_name {
+                    "CharCode_FillWithEOS" => replace_upstream_once(
+                        &mut helper,
+                        "CharCode_FillWith(str, CHAR_EOS, num);",
+                        "Arkeon_MailboxInit_CharCodeFillWith(str, CHAR_EOS, num);",
+                        "dependência CharCode_FillWith de CharCode_FillWithEOS",
+                    )?,
+                    "Mail_Reset" => {
+                        replace_upstream_once(
+                            &mut helper,
+                            "gGameLanguage",
+                            "Arkeon_MailboxInit_GameLanguage",
+                            "game language global de Mail_Reset",
+                        )?;
+                        replace_upstream_once(
+                            &mut helper,
+                            "gGameVersion",
+                            "Arkeon_MailboxInit_GameVersion",
+                            "game version global de Mail_Reset",
+                        )?;
+                        replace_upstream_once(
+                            &mut helper,
+                            "CharCode_FillWithEOS(mail->trainerName, TRAINER_NAME_LEN + 1);",
+                            "Arkeon_MailboxInit_CharCodeFillWithEOS(mail->trainerName, TRAINER_NAME_LEN + 1);",
+                            "dependência CharCode_FillWithEOS de Mail_Reset",
+                        )?;
+                        replace_upstream_once(
+                            &mut helper,
+                            "EasyChatSentence_Init(&mail->sentences[i]);",
+                            "Arkeon_MailboxInit_EasyChatSentenceInit(&mail->sentences[i]);",
+                            "dependência EasyChatSentence_Init de Mail_Reset",
+                        )?;
+                    }
+                    _ => {}
+                }
+                generated_unit.push_str(&helper);
+                generated_unit.push_str("\n\n");
+            }
+        }
+
         if init_function == "Party_Init" {
             let pokemon_source_path = source_dir.join("pokemon.c");
             let math_source_path = source_dir.join("math_util.c");
@@ -2330,6 +2448,14 @@ fn write_upstream_save_table_size_probe(
 
         generated_unit.push('\n');
         let mut init_body = extract_c_function_named(&source, init_function)?;
+        if init_function == "Mailbox_Init" {
+            replace_upstream_once(
+                &mut init_body,
+                "Mail_Reset(&mailbox->mail[i]);",
+                "Arkeon_MailboxInit_MailReset(&mailbox->mail[i]);",
+                "Mail_Reset original de Mailbox_Init",
+            )?;
+        }
         if init_function == "Player_Init" {
             replace_upstream_once(
                 &mut init_body,
@@ -2380,6 +2506,54 @@ int Arkeon_PlayerInit_Probe(const PlayerSave *player)
         && player->playTime.seconds == 0
         && player->padding_2A[0] == 0
         && player->padding_2A[1] == 0;
+}
+"#,
+            );
+        }
+        if init_function == "Mailbox_Init" {
+            generated_unit.push_str(
+                r#"
+int Arkeon_MailboxInit_Probe(const Mailbox *mailbox)
+{
+    if (mailbox == NULL) {
+        return 0;
+    }
+
+    for (int mailIndex = 0; mailIndex < MAILBOX_SIZE; mailIndex++) {
+        const Mail *mail = &mailbox->mail[mailIndex];
+        if (mail->trainerID != 0
+            || mail->trainerGender != GENDER_MALE
+            || mail->language != LANGUAGE_ENGLISH
+            || mail->gameVersion != VERSION_PLATINUM
+            || mail->mailType != (u8)MAIL_TYPE_NONE
+            || mail->platExclusiveFormIcons != 0) {
+            return 0;
+        }
+
+        for (int nameIndex = 0; nameIndex < TRAINER_NAME_LEN + 1; nameIndex++) {
+            if (mail->trainerName[nameIndex] != CHAR_EOS) {
+                return 0;
+            }
+        }
+        for (int iconIndex = 0; iconIndex < MAIL_MAX_ICONS; iconIndex++) {
+            if (mail->iconData[iconIndex].asValue != MAIL_MON_ICON_NONE) {
+                return 0;
+            }
+        }
+        for (int sentenceIndex = 0; sentenceIndex < MAIL_MAX_SENTENCES; sentenceIndex++) {
+            const EasyChatSentence *sentence = &mail->sentences[sentenceIndex];
+            if (sentence->type != EASY_CHAT_SENTENCE_TYPE_NONE || sentence->id != 0) {
+                return 0;
+            }
+            for (int wordIndex = 0; wordIndex < MAX_EASY_CHAT_SENTENCE_WORD_SLOTS; wordIndex++) {
+                if (sentence->words[wordIndex] != WORD_NONE) {
+                    return 0;
+                }
+            }
+        }
+    }
+
+    return 1;
 }
 "#,
             );

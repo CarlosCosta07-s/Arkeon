@@ -97,6 +97,8 @@ printf '%s\n' \
     '/src/game_options.c' \
     '/src/trainer_info.c' \
     '/src/play_time.c' \
+    '/src/charcode_util.c' \
+    '/src/easy_chat_sentence.c' \
     '/src/bag.c' \
     '/src/poketch.c' \
     '/src/field_overworld_state.c' \
@@ -256,6 +258,8 @@ for path in \
     src/game_options.c \
     src/trainer_info.c \
     src/play_time.c \
+    src/charcode_util.c \
+    src/easy_chat_sentence.c \
     src/bag.c \
     src/poketch.c \
     src/field_overworld_state.c \

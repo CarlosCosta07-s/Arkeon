@@ -1436,8 +1436,8 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// Vinte e dois inicializadores originais já foram auditados e ligados ao host.
-/// As outras 16 entradas retornam UnsupportedInitializer; esta API não
+/// Vinte e três inicializadores originais já foram auditados e ligados ao host.
+/// As outras 15 entradas retornam UnsupportedInitializer; esta API não
 /// representa ainda SaveData_Clear nem a criação completa de save novo.
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
@@ -1454,7 +1454,7 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         | "Daycare_Init"
         | "ImageClips_Init"
         | "FieldOverworldState_Init" => 4,
-        "TrainerCaseSaveData_Init" | "Player_Init" => 4,
+        "TrainerCaseSaveData_Init" | "Player_Init" | "Mailbox_Init" => 4,
         _ => 1,
     }
 }
@@ -2636,6 +2636,8 @@ mod ffi {
         #[cfg(test)]
         fn Arkeon_PlayerInit_Probe(player: *const u8) -> i32;
         #[cfg(test)]
+        fn Arkeon_MailboxInit_Probe(mailbox: *const u8) -> i32;
+        #[cfg(test)]
         fn Arkeon_Daycare_Init_Layout(values: *mut usize);
         #[cfg(test)]
         fn Arkeon_ImageClips_Init_Layout(values: *mut usize);
@@ -2738,6 +2740,13 @@ mod ffi {
         // original measured SaveTable size and the caller holds that page.
         unsafe { Arkeon_PlayerInit_Probe(player) == 1 }
     }
+    #[cfg(test)]
+    pub(super) fn mailbox_init_probe(mailbox: *const u8) -> bool {
+        // SAFETY: o probe C só lê os 20 Mail contidos na página medida pela
+        // sizeFunc original de Mailbox; a página permanece viva durante a chamada.
+        unsafe { Arkeon_MailboxInit_Probe(mailbox) == 1 }
+    }
+
 
     pub(super) fn save_table_initialize_supported(data_id: u32, page: *mut u8) -> i32 {
         // SAFETY: o chamador Rust valida o ID e o comprimento pela sizeFunc
@@ -3933,6 +3942,7 @@ mod upstream_save_table_tests {
         let expected = [
             (1_u32, "Player_Init"),
             (2_u32, "Party_Init"),
+            (10, "Mailbox_Init"),
             (3, "Bag_Init"),
             (4, "VarsFlags_Init"),
             (5, "Poketch_Init"),
@@ -3977,7 +3987,7 @@ mod upstream_save_table_tests {
             );
             let mut storage = AlignedSavePage([0xA5; 65_536]);
             let page = &mut storage.0[..body_size + 16];
-            if data_id == 5 || data_id == 6 || data_id == 14 {
+            if data_id == 5 || data_id == 6 || data_id == 10 || data_id == 14 {
                 // SaveTable_Clear zera a página antes de chamar a initFunc original.
                 page[..body_size].fill(0);
             }
@@ -3989,6 +3999,11 @@ mod upstream_save_table_tests {
                 assert!(
                     super::ffi::player_init_probe(page.as_ptr()),
                     "Player_Init deve aplicar os padrões originais de opções, TrainerInfo, moedas e tempo"
+                );
+            } else if data_id == 10 {
+                assert!(
+                    super::ffi::mailbox_init_probe(page.as_ptr()),
+                    "Mailbox_Init deve limpar os 20 slots e aplicar os sentinelas originais de Mail"
                 );
             } else if data_id == 16 {
                 for poffin in page[..body_size].as_chunks::<8>().0 {
