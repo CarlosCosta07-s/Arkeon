@@ -244,7 +244,7 @@ mod tests {
         clock.set_fixed_time(RtcDateTime::new(2026, 12, 7, 12, 34, 56).expect("data RTC válida"));
         let pxi = session.pxi_receive_service();
         pxi.configure_rtc_clock(clock);
-        session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init_fifo);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init_fifo());
 
         let _boot_binding = bind_platinum_boot_api(&mut session);
         let report = run_original_platinum_rtc_init().expect("InitRTC original deve concluir");
