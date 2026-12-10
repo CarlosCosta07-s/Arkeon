@@ -1433,8 +1433,8 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// Dezoito inicializadores originais já foram auditados e ligados ao host.
-/// As outras 20 entradas retornam UnsupportedInitializer; esta API não
+/// Dezenove inicializadores originais já foram auditados e ligados ao host.
+/// As outras 19 entradas retornam UnsupportedInitializer; esta API não
 /// representa ainda SaveData_Clear nem a criação completa de save novo.
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
@@ -1449,7 +1449,8 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         | "RecordMixedRNG_Init"
         | "Poketch_Init"
         | "Daycare_Init"
-        | "ImageClips_Init" => 4,
+        | "ImageClips_Init"
+        | "FieldOverworldState_Init" => 4,
         "TrainerCaseSaveData_Init" => 4,
         _ => 1,
     }
@@ -2633,6 +2634,8 @@ mod ffi {
         fn Arkeon_Daycare_Init_Layout(values: *mut usize);
         #[cfg(test)]
         fn Arkeon_ImageClips_Init_Layout(values: *mut usize);
+        #[cfg(test)]
+        fn Arkeon_FieldOverworldState_Init_Layout(values: *mut usize);
         fn Arkeon_ExtraSaveTable_RawSizes(values: *mut usize);
         #[cfg(test)]
         fn Arkeon_SaveTable_OriginalLayout(values: *mut usize);
@@ -2687,6 +2690,17 @@ mod ffi {
         // SAFETY: o probe C escreve exatamente 38 size_t, um para cada sizeFunc
         // original validada contra gSaveTable da revisão upstream fixada.
         unsafe { Arkeon_SaveTable_RawSizes(values.as_mut_ptr()) };
+
+        values
+    }
+
+    #[cfg(test)]
+    pub(super) fn field_overworld_state_init_layout() -> [usize; 7] {
+        let mut values = [0_usize; 7];
+
+        // SAFETY: o probe C escreve exatamente sete valores size_t no array exclusivo
+        // fornecido e não recebe nem desreferencia ponteiros guest.
+        unsafe { Arkeon_FieldOverworldState_Init_Layout(values.as_mut_ptr()) };
 
         values
     }
@@ -3901,6 +3915,7 @@ mod upstream_save_table_tests {
             (3, "Bag_Init"),
             (4, "VarsFlags_Init"),
             (5, "Poketch_Init"),
+            (6, "FieldOverworldState_Init"),
             (7, "Pokedex_Init"),
             (8, "Daycare_Init"),
             (9, "PalPad_Init"),
@@ -3940,7 +3955,7 @@ mod upstream_save_table_tests {
             );
             let mut storage = AlignedSavePage([0xA5; 65_536]);
             let page = &mut storage.0[..body_size + 16];
-            if data_id == 5 || data_id == 14 {
+            if data_id == 5 || data_id == 6 || data_id == 14 {
                 // SaveTable_Clear zera a página antes de chamar a initFunc original.
                 page[..body_size].fill(0);
             }
@@ -4044,6 +4059,48 @@ mod upstream_save_table_tests {
                         "RecordMixedRNG_Init deve zerar os demais campos de cada registro"
                     );
                 }
+            } else if data_id == 6 {
+                let layout = super::ffi::field_overworld_state_init_layout();
+                assert_eq!(
+                    layout[0], body_size,
+                    "FieldOverworldState_Size deve corresponder ao layout C original"
+                );
+                assert_eq!(
+                    layout[1], 4,
+                    "FieldOverworldState deve preservar alinhamento C de quatro bytes"
+                );
+                let warp_id = layout[2];
+                let history = layout[3];
+                let history_size = layout[4];
+                let player_data = layout[5];
+                let player_data_size = layout[6];
+
+                assert!(warp_id + 2 <= body_size);
+                assert!(history + history_size <= body_size);
+                assert!(player_data + player_data_size <= body_size);
+                assert_eq!(
+                    u16::from_le_bytes(page[warp_id..warp_id + 2].try_into().unwrap()),
+                    1,
+                    "FieldOverworldState_Init deve usar o warp padrão original"
+                );
+                assert!(
+                    page[history..history + history_size]
+                        .iter()
+                        .all(|byte| *byte == 0),
+                    "OverworldMapHistory_Clear deve limpar histórico e coordenadas"
+                );
+                assert!(
+                    page[player_data..player_data + player_data_size]
+                        .iter()
+                        .all(|byte| *byte == 0),
+                    "PlayerData_Init deve zerar cyclingGear, runningShoes e playerState"
+                );
+                assert!(
+                    page[..body_size].iter().enumerate().all(|(offset, byte)| {
+                        (warp_id..warp_id + 2).contains(&offset) || *byte == 0
+                    }),
+                    "FieldOverworldState_Init deve deixar somente blackOutWarpId = 1"
+                );
             } else if data_id == 5 {
                 #[repr(C)]
                 struct PoketchPokemonHistoryWire {
