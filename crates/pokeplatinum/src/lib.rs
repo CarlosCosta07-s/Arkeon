@@ -4057,9 +4057,15 @@ mod upstream_save_table_tests {
                     "Poketch deve iniciar no primeiro aplicativo"
                 );
                 let registry = std::mem::offset_of!(PoketchWire, app_registry);
-                assert_eq!(page[registry], 1, "Digital Watch usa o primeiro ID de aplicativo");
+                assert_eq!(
+                    page[registry],
+                    1,
+                    "Digital Watch usa o primeiro ID de aplicativo"
+                );
                 assert!(
-                    page[registry + 1..registry + 32].iter().all(|byte| *byte == 0),
+                    page[registry + 1..registry + 32]
+                        .iter()
+                        .all(|byte| *byte == 0),
                     "os demais aplicativos devem iniciar desregistrados"
                 );
                 let steps = std::mem::offset_of!(PoketchWire, step_count);
@@ -4085,6 +4091,16 @@ mod upstream_save_table_tests {
                     "marcadores do mapa devem corresponder à tabela original de Platinum"
                 );
                 let history = std::mem::offset_of!(PoketchWire, pokemon_history_queue);
+                let history_entry_size = std::mem::size_of::<PoketchPokemonHistoryWire>();
+                let species = std::mem::offset_of!(PoketchPokemonHistoryWire, species);
+                let icon = std::mem::offset_of!(PoketchPokemonHistoryWire, icon);
+                let form = std::mem::offset_of!(PoketchPokemonHistoryWire, form);
+                for index in 0..12 {
+                    let entry = history + index * history_entry_size;
+                    assert_eq!(&page[entry + species..entry + species + 2], &[0, 0]);
+                    assert_eq!(&page[entry + icon..entry + icon + 2], &[0, 0]);
+                    assert_eq!(&page[entry + form..entry + form + 4], &[0, 0, 0, 0]);
+                }
                 assert!(
                     page[history..body_size].iter().all(|byte| *byte == 0),
                     "histórico Pokémon deve iniciar vazio"

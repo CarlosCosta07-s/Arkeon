@@ -1208,8 +1208,8 @@ fn extract_c_static_initializer_named(source: &str, name: &str) -> Result<String
         }
     }
 
-    let closing_brace = closing_brace
-        .ok_or_else(|| format!("inicializador de {name} não foi fechado"))?;
+    let closing_brace =
+        closing_brace.ok_or_else(|| format!("inicializador de {name} não foi fechado"))?;
     let mut declaration_end = closing_brace + 1;
     while source
         .as_bytes()
@@ -1219,7 +1219,9 @@ fn extract_c_static_initializer_named(source: &str, name: &str) -> Result<String
         declaration_end += 1;
     }
     if source.as_bytes().get(declaration_end) != Some(&b';') {
-        return Err(format!("declaração de {name} não termina em ponto e vírgula"));
+        return Err(format!(
+            "declaração de {name} não termina em ponto e vírgula"
+        ));
     }
 
     Ok(source[declaration_start..=declaration_end].to_owned())
