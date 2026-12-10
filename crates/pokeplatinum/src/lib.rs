@@ -3938,21 +3938,44 @@ pub extern "C" fn OS_GetVBlankCount() -> u32 {
 
 #[cfg(test)]
 #[repr(C)]
-struct TestNitroRtcDate { year: u32, month: u32, day: u32, week: i32 }
+struct TestNitroRtcDate {
+    year: u32,
+    month: u32,
+    day: u32,
+    week: i32,
+}
 
 #[cfg(test)]
 #[repr(C)]
-struct TestNitroRtcTime { hour: u32, minute: u32, second: u32 }
+struct TestNitroRtcTime {
+    hour: u32,
+    minute: u32,
+    second: u32,
+}
 
 #[cfg(test)]
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn GetCurrentDateTime(date: *mut TestNitroRtcDate, time: *mut TestNitroRtcTime) {
-    if date.is_null() || time.is_null() { return; }
+pub unsafe extern "C" fn GetCurrentDateTime(
+    date: *mut TestNitroRtcDate,
+    time: *mut TestNitroRtcTime,
+) {
+    if date.is_null() || time.is_null() {
+        return;
+    }
     // SAFETY: the original C initializer provides writable Nitro RTC buffers.
     unsafe {
-        date.write(TestNitroRtcDate { year: 26, month: 12, day: 7, week: 1 });
-        time.write(TestNitroRtcTime { hour: 12, minute: 34, second: 56 });
+        date.write(TestNitroRtcDate {
+            year: 26,
+            month: 12,
+            day: 7,
+            week: 1,
+        });
+        time.write(TestNitroRtcTime {
+            hour: 12,
+            minute: 34,
+            second: 56,
+        });
     }
 }
 
@@ -3960,13 +3983,23 @@ pub unsafe extern "C" fn GetCurrentDateTime(date: *mut TestNitroRtcDate, time: *
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn RTC_ConvertDateToDay(date: *const TestNitroRtcDate) -> i32 {
-    if date.is_null() { return -1; }
+    if date.is_null() {
+        return -1;
+    }
     // SAFETY: the original C initializer passes a readable RTCDate.
     let date = unsafe { date.read() };
-    if date.year >= 100 || !(1..=12).contains(&date.month) || !(1..=31).contains(&date.day) || !(0..7).contains(&date.week) { return -1; }
+    if date.year >= 100
+        || !(1..=12).contains(&date.month)
+        || !(1..=31).contains(&date.day)
+        || !(0..7).contains(&date.week)
+    {
+        return -1;
+    }
     const MONTH_START: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
     let mut days = date.day - 1 + MONTH_START[(date.month - 1) as usize];
-    if date.month >= 3 && date.year % 4 == 0 { days += 1; }
+    if date.month >= 3 && date.year % 4 == 0 {
+        days += 1;
+    }
     days += date.year * 365 + (date.year + 3) / 4;
     days as i32
 }
@@ -3974,16 +4007,35 @@ pub unsafe extern "C" fn RTC_ConvertDateToDay(date: *const TestNitroRtcDate) -> 
 #[cfg(test)]
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn RTC_ConvertDateTimeToSecond(date: *const TestNitroRtcDate, time: *const TestNitroRtcTime) -> i64 {
-    if date.is_null() || time.is_null() { return -1; }
+pub unsafe extern "C" fn RTC_ConvertDateTimeToSecond(
+    date: *const TestNitroRtcDate,
+    time: *const TestNitroRtcTime,
+) -> i64 {
+    if date.is_null() || time.is_null() {
+        return -1;
+    }
     // SAFETY: the original C initializer passes readable RTCDate/RTCTime.
     let (date, time) = unsafe { (date.read(), time.read()) };
-    if date.year >= 100 || !(1..=12).contains(&date.month) || !(1..=31).contains(&date.day) || !(0..7).contains(&date.week) || time.hour > 23 || time.minute > 59 || time.second > 59 { return -1; }
+    if date.year >= 100
+        || !(1..=12).contains(&date.month)
+        || !(1..=31).contains(&date.day)
+        || !(0..7).contains(&date.week)
+        || time.hour > 23
+        || time.minute > 59
+        || time.second > 59
+    {
+        return -1;
+    }
     const MONTH_START: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
     let mut days = date.day - 1 + MONTH_START[(date.month - 1) as usize];
-    if date.month >= 3 && date.year % 4 == 0 { days += 1; }
+    if date.month >= 3 && date.year % 4 == 0 {
+        days += 1;
+    }
     days += date.year * 365 + (date.year + 3) / 4;
-    i64::from(days) * 86_400 + i64::from(time.hour) * 3_600 + i64::from(time.minute) * 60 + i64::from(time.second)
+    i64::from(days) * 86_400
+        + i64::from(time.hour) * 3_600
+        + i64::from(time.minute) * 60
+        + i64::from(time.second)
 }
 
 #[cfg(test)]

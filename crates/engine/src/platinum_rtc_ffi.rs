@@ -132,8 +132,7 @@ pub unsafe extern "C" fn rtc_convert_date_to_day(date: *const NitroRtcDate) -> c
         return -1;
     }
 
-    const DAYS_BEFORE_MONTH: [u32; 12] =
-        [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    const DAYS_BEFORE_MONTH: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
 
     let mut day_number = date.day - 1 + DAYS_BEFORE_MONTH[(date.month - 1) as usize];
     if date.month >= 3 && date.year % 4 == 0 {
@@ -275,7 +274,12 @@ mod tests {
     #[test]
     fn rtc_convert_date_to_day_matches_the_pinned_nitro_contract() {
         let day = |year: u32, month: u32, date: u32, week: c_int| {
-            let value = NitroRtcDate { year, month, day: date, week };
+            let value = NitroRtcDate {
+                year,
+                month,
+                day: date,
+                week,
+            };
             // SAFETY: value is a live repr(C) RTCDate for the duration of the call.
             unsafe { rtc_convert_date_to_day(&value) }
         };
