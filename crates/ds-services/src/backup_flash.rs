@@ -78,7 +78,10 @@ impl Display for BackupFlashError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Busy { owner_id } => {
-                write!(formatter, "backup flash já está bloqueado pelo proprietário {owner_id}")
+                write!(
+                    formatter,
+                    "backup flash já está bloqueado pelo proprietário {owner_id}"
+                )
             }
             Self::NotLocked => formatter.write_str("backup flash não está bloqueado"),
             Self::WrongOwner {
@@ -100,7 +103,9 @@ impl Display for BackupFlashError {
                 formatter,
                 "imagem backup flash tem {actual} bytes; o tipo exige exatamente {expected}"
             ),
-            Self::VerifyFailed => formatter.write_str("verificação da gravação backup flash falhou"),
+            Self::VerifyFailed => {
+                formatter.write_str("verificação da gravação backup flash falhou")
+            }
             Self::LockPoisoned => formatter.write_str("mutex do backup flash foi envenenado"),
         }
     }
@@ -174,7 +179,10 @@ impl BackupFlashDevice {
 
     /// Adquire o bloqueio lógico do dispositivo para um proprietário Nitro.
     pub fn lock(&self, owner_id: u32) -> Result<(), BackupFlashError> {
-        let mut state = self.state.lock().map_err(|_| BackupFlashError::LockPoisoned)?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| BackupFlashError::LockPoisoned)?;
         if let Some(current_owner_id) = state.lock_owner {
             return Err(BackupFlashError::Busy {
                 owner_id: current_owner_id,
@@ -186,7 +194,10 @@ impl BackupFlashDevice {
 
     /// Libera o bloqueio somente quando solicitado pelo proprietário atual.
     pub fn unlock(&self, owner_id: u32) -> Result<(), BackupFlashError> {
-        let mut state = self.state.lock().map_err(|_| BackupFlashError::LockPoisoned)?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| BackupFlashError::LockPoisoned)?;
         match state.lock_owner {
             None => Err(BackupFlashError::NotLocked),
             Some(current_owner_id) if current_owner_id != owner_id => {
@@ -208,7 +219,10 @@ impl BackupFlashDevice {
         owner_id: u32,
         requested_type: BackupFlashType,
     ) -> Result<bool, BackupFlashError> {
-        let state = self.state.lock().map_err(|_| BackupFlashError::LockPoisoned)?;
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| BackupFlashError::LockPoisoned)?;
         Self::require_owner(&state, owner_id)?;
         Ok(self.flash_type == requested_type)
     }
@@ -221,7 +235,10 @@ impl BackupFlashDevice {
         destination: &mut [u8],
     ) -> Result<(), BackupFlashError> {
         let range = self.checked_range(address, destination.len())?;
-        let state = self.state.lock().map_err(|_| BackupFlashError::LockPoisoned)?;
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| BackupFlashError::LockPoisoned)?;
         Self::require_owner(&state, owner_id)?;
         destination.copy_from_slice(&state.image[range]);
         Ok(())
@@ -238,7 +255,10 @@ impl BackupFlashDevice {
         source: &[u8],
     ) -> Result<(), BackupFlashError> {
         let range = self.checked_range(address, source.len())?;
-        let mut state = self.state.lock().map_err(|_| BackupFlashError::LockPoisoned)?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| BackupFlashError::LockPoisoned)?;
         Self::require_owner(&state, owner_id)?;
         state.image[range.clone()].copy_from_slice(source);
         if state.image[range] != *source {
@@ -249,7 +269,10 @@ impl BackupFlashDevice {
 
     /// Retorna uma cópia integral da imagem enquanto o chamador mantém o bloqueio.
     pub fn image_snapshot(&self, owner_id: u32) -> Result<Vec<u8>, BackupFlashError> {
-        let state = self.state.lock().map_err(|_| BackupFlashError::LockPoisoned)?;
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| BackupFlashError::LockPoisoned)?;
         Self::require_owner(&state, owner_id)?;
         Ok(state.image.clone())
     }
@@ -260,11 +283,13 @@ impl BackupFlashDevice {
         access_size: usize,
     ) -> Result<Range<usize>, BackupFlashError> {
         let start = address as usize;
-        let end = start.checked_add(access_size).ok_or(BackupFlashError::OutOfBounds {
-            address,
-            access_size,
-            capacity: self.capacity_bytes(),
-        })?;
+        let end = start
+            .checked_add(access_size)
+            .ok_or(BackupFlashError::OutOfBounds {
+                address,
+                access_size,
+                capacity: self.capacity_bytes(),
+            })?;
         if end > self.capacity_bytes() {
             return Err(BackupFlashError::OutOfBounds {
                 address,
@@ -335,12 +360,16 @@ mod tests {
                 current_owner_id: 1
             })
         ));
-        assert!(flash
-            .identify(1, BackupFlashType::Flash2Mbit)
-            .expect("identificar tipo correto"));
-        assert!(!flash
-            .identify(1, BackupFlashType::Flash4Mbit)
-            .expect("rejeitar tipo diferente"));
+        assert!(
+            flash
+                .identify(1, BackupFlashType::Flash2Mbit)
+                .expect("identificar tipo correto")
+        );
+        assert!(
+            !flash
+                .identify(1, BackupFlashType::Flash4Mbit)
+                .expect("rejeitar tipo diferente")
+        );
         flash.unlock(1).expect("liberar flash");
         assert!(matches!(flash.unlock(1), Err(BackupFlashError::NotLocked)));
     }
