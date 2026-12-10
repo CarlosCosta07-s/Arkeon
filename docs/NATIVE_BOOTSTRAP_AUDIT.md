@@ -1645,3 +1645,10 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - O teste da SaveTable executa o inicializador original em uma página com limites e valida os padrões originais: opções, idioma e código do jogo, moedas e tempo de jogo zerados e padding esperado.
 - **Verificação:** CI [#48624756420](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48624756420): Linux e Windows passaram formatação, compilação host, testes, relatório SaveTable, ABI C/Rust e Clippy; SDL3/OpenGL e cross-compile Android arm64 passaram.
 - **Limites:** isto testa `Player_Init` isoladamente sob as pré-condições de página zerada usadas pela SaveTable. Ainda faltam 16 inicializadores host-safe, `SaveTable_Clear` completo e a execução de `SaveData_Init` original. Não demonstra boot de ROM, tela de abertura ou gameplay.
+## 18.60 SystemData_Clear original com conversão de dia RTC (10/12/2026)
+
+- A ABI Nitro RTC_ConvertDateToDay foi implementada em arkeon-engine::platinum_rtc_ffi segundo o NitroSDK fixado pelo subprojects/NitroSDK.wrap: época 2000, leap-year baseado em year % 4 e validação das faixas dos campos RTC.
+- SystemData_Clear (ID 0) e GameTime_Clear agora são extraídos diretamente de src/system_data.c da revisão pret/pokeplatinum@79f40c44924565dc1e88a498db9728f633dabe01 e compilados numa unidade host isolada.
+- O teste standalone de arkeon-pokeplatinum usa RTC determinístico; a ponte de produção resolve os símbolos para o cache RTC original e o responder PXI da sessão do engine. A suíte RTC cobre a conversão de dia e seus limites.
+- A cobertura host-safe passa de 23 para 24 dos 38 inicializadores originais. SystemData_Clear exige alinhamento host de 8 bytes nesta configuração x64.
+- **Limite:** isto comprova a unidade C isolada sob ABI host e a semântica RTC implementada, não o layout serializado ARM32 do Nintendo DS. A validação de offsets/tamanhos persistidos ARM32 continua obrigatória antes de usar o tamanho host de SystemData em saves retail; SaveData_Clear/SaveData_Init continuam desligados.

@@ -56,6 +56,7 @@ RTCResult RTC_GetDateTimeAsync(
     RTCCallback callback,
     void *argument
 );
+s32 RTC_ConvertDateToDay(const RTCDate *date);
 s64 RTC_ConvertDateTimeToSecond(const RTCDate *date, const RTCTime *time);
 
 _Static_assert(sizeof(RTCWeek) == 4, "Nitro RTCWeek must match enum ABI");

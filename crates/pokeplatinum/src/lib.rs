@@ -1436,8 +1436,8 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// Vinte e três inicializadores originais já foram auditados e ligados ao host.
-/// As outras 15 entradas retornam UnsupportedInitializer; esta API não
+/// Vinte e quatro inicializadores originais já foram auditados e ligados ao host.
+/// As outras 14 entradas retornam UnsupportedInitializer; esta API não
 /// representa ainda SaveData_Clear nem a criação completa de save novo.
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
@@ -1455,6 +1455,7 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         | "ImageClips_Init"
         | "FieldOverworldState_Init" => 4,
         "TrainerCaseSaveData_Init" | "Player_Init" | "Mailbox_Init" => 4,
+        "SystemData_Clear" => 8,
         _ => 1,
     }
 }
@@ -2638,6 +2639,8 @@ mod ffi {
         #[cfg(test)]
         fn Arkeon_MailboxInit_Probe(mailbox: *const u8) -> i32;
         #[cfg(test)]
+        fn Arkeon_SystemDataClear_Probe(system_data: *const u8) -> i32;
+        #[cfg(test)]
         fn Arkeon_Daycare_Init_Layout(values: *mut usize);
         #[cfg(test)]
         fn Arkeon_ImageClips_Init_Layout(values: *mut usize);
@@ -2745,6 +2748,13 @@ mod ffi {
         // SAFETY: o probe C só lê os 20 Mail contidos na página medida pela
         // sizeFunc original de Mailbox; a página permanece viva durante a chamada.
         unsafe { Arkeon_MailboxInit_Probe(mailbox) == 1 }
+    }
+
+    #[cfg(test)]
+    pub(super) fn system_data_clear_probe(system_data: *const u8) -> bool {
+        // SAFETY: o probe C lê somente o layout SystemData medido na unidade
+        // host isolada, dentro da página validada pela sizeFunc original.
+        unsafe { Arkeon_SystemDataClear_Probe(system_data) == 1 }
     }
 
     pub(super) fn save_table_initialize_supported(data_id: u32, page: *mut u8) -> i32 {
@@ -3927,6 +3937,56 @@ pub extern "C" fn OS_GetVBlankCount() -> u32 {
 }
 
 #[cfg(test)]
+#[repr(C)]
+struct TestNitroRtcDate { year: u32, month: u32, day: u32, week: i32 }
+
+#[cfg(test)]
+#[repr(C)]
+struct TestNitroRtcTime { hour: u32, minute: u32, second: u32 }
+
+#[cfg(test)]
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn GetCurrentDateTime(date: *mut TestNitroRtcDate, time: *mut TestNitroRtcTime) {
+    if date.is_null() || time.is_null() { return; }
+    // SAFETY: the original C initializer provides writable Nitro RTC buffers.
+    unsafe {
+        date.write(TestNitroRtcDate { year: 26, month: 12, day: 7, week: 1 });
+        time.write(TestNitroRtcTime { hour: 12, minute: 34, second: 56 });
+    }
+}
+
+#[cfg(test)]
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn RTC_ConvertDateToDay(date: *const TestNitroRtcDate) -> i32 {
+    if date.is_null() { return -1; }
+    // SAFETY: the original C initializer passes a readable RTCDate.
+    let date = unsafe { date.read() };
+    if date.year >= 100 || !(1..=12).contains(&date.month) || !(1..=31).contains(&date.day) || !(0..7).contains(&date.week) { return -1; }
+    const MONTH_START: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let mut days = date.day - 1 + MONTH_START[(date.month - 1) as usize];
+    if date.month >= 3 && date.year % 4 == 0 { days += 1; }
+    days += date.year * 365 + (date.year + 3) / 4;
+    days as i32
+}
+
+#[cfg(test)]
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn RTC_ConvertDateTimeToSecond(date: *const TestNitroRtcDate, time: *const TestNitroRtcTime) -> i64 {
+    if date.is_null() || time.is_null() { return -1; }
+    // SAFETY: the original C initializer passes readable RTCDate/RTCTime.
+    let (date, time) = unsafe { (date.read(), time.read()) };
+    if date.year >= 100 || !(1..=12).contains(&date.month) || !(1..=31).contains(&date.day) || !(0..7).contains(&date.week) || time.hour > 23 || time.minute > 59 || time.second > 59 { return -1; }
+    const MONTH_START: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let mut days = date.day - 1 + MONTH_START[(date.month - 1) as usize];
+    if date.month >= 3 && date.year % 4 == 0 { days += 1; }
+    days += date.year * 365 + (date.year + 3) / 4;
+    i64::from(days) * 86_400 + i64::from(time.hour) * 3_600 + i64::from(time.minute) * 60 + i64::from(time.second)
+}
+
+#[cfg(test)]
 mod upstream_save_table_tests {
     use super::{
         UPSTREAM_SAVE_TABLE_ENTRY_COUNT, UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT,
@@ -3939,6 +3999,7 @@ mod upstream_save_table_tests {
     fn original_self_contained_initializers_execute_with_page_bounds() {
         let entries = upstream_save_table_entries().expect("38 sizeFunc originais");
         let expected = [
+            (0_u32, "SystemData_Clear"),
             (1_u32, "Player_Init"),
             (2_u32, "Party_Init"),
             (3, "Bag_Init"),
@@ -3970,7 +4031,7 @@ mod upstream_save_table_tests {
             expected.map(|(data_id, _)| data_id)
         );
 
-        #[repr(align(4))]
+        #[repr(align(8))]
         struct AlignedSavePage([u8; 65_536]);
 
         for (data_id, init_function) in expected {
@@ -3998,6 +4059,11 @@ mod upstream_save_table_tests {
                 assert!(
                     super::ffi::player_init_probe(page.as_ptr()),
                     "Player_Init deve aplicar os padrões originais de opções, TrainerInfo, moedas e tempo"
+                );
+            } else if data_id == 0 {
+                assert!(
+                    super::ffi::system_data_clear_probe(page.as_ptr()),
+                    "SystemData_Clear deve zerar os campos do save e inicializar GameTime pelo RTC"
                 );
             } else if data_id == 15 {
                 assert!(

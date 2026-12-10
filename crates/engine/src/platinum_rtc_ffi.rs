@@ -110,6 +110,39 @@ pub unsafe extern "C" fn rtc_get_date_time_async(
     RTC_RESULT_SUCCESS
 }
 
+/// Converte uma data RTC Nitro no número de dias desde 2000-01-01.
+///
+/// Reproduz o contrato de RTC_ConvertDateToDay do NitroSDK fixado pelo
+/// repositório pret: ano relativo a 2000, leap year por year % 4 e
+/// validação de faixa dos campos públicos de RTC.
+#[allow(unsafe_code)]
+#[unsafe(export_name = "RTC_ConvertDateToDay")]
+pub unsafe extern "C" fn rtc_convert_date_to_day(date: *const NitroRtcDate) -> c_int {
+    if date.is_null() {
+        return -1;
+    }
+
+    // SAFETY: o chamador Nitro fornece uma RTCDate legível conforme ABI.
+    let date = unsafe { date.read() };
+    if date.year >= 100
+        || !(1..=12).contains(&date.month)
+        || !(1..=31).contains(&date.day)
+        || !(0..7).contains(&date.week)
+    {
+        return -1;
+    }
+
+    const DAYS_BEFORE_MONTH: [u32; 12] =
+        [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+
+    let mut day_number = date.day - 1 + DAYS_BEFORE_MONTH[(date.month - 1) as usize];
+    if date.month >= 3 && date.year % 4 == 0 {
+        day_number += 1;
+    }
+    day_number += date.year * 365 + (date.year + 3) / 4;
+    day_number as c_int
+}
+
 /// Converte estruturas RTC Nitro em segundos desde 2000-01-01.
 ///
 /// Retorna -1 para campos fora do intervalo do calendário Nitro.
@@ -238,6 +271,30 @@ mod tests {
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::bind_platinum_boot_api;
     use arkeon_ds_services::{HostRtcClock, RtcDateTime};
+
+    #[test]
+    fn rtc_convert_date_to_day_matches_the_pinned_nitro_contract() {
+        let day = |year: u32, month: u32, date: u32, week: c_int| {
+            let value = NitroRtcDate { year, month, day: date, week };
+            // SAFETY: value is a live repr(C) RTCDate for the duration of the call.
+            unsafe { rtc_convert_date_to_day(&value) }
+        };
+
+        assert_eq!(day(0, 1, 1, 6), 0);
+        assert_eq!(day(0, 3, 1, 3), 60);
+        assert_eq!(day(1, 3, 1, 4), 425);
+        assert_eq!(day(26, 12, 7, 1), 9837);
+        assert_eq!(day(100, 1, 1, 6), -1);
+        assert_eq!(day(26, 0, 1, 1), -1);
+        assert_eq!(day(26, 13, 1, 1), -1);
+        assert_eq!(day(26, 12, 0, 1), -1);
+        assert_eq!(day(26, 12, 32, 1), -1);
+        assert_eq!(day(26, 12, 7, -1), -1);
+        assert_eq!(day(26, 12, 7, 7), -1);
+
+        // NitroSDK validates field ranges, not month-specific lengths.
+        assert_eq!(day(26, 2, 31, 1), 9558);
+    }
 
     #[test]
     fn original_platinum_init_rtc_reads_host_clock_through_session_pxi() {

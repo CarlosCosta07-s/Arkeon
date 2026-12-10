@@ -866,3 +866,13 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [ ] Ligar `SaveData_Init` original ao CARD persistente e testar a criação/carregamento de um save válido antes de ligar `NitroMain` ao ciclo de aplicação.
 
 **Limite:** 23 initFuncs individuais testadas não equivalem a executar a sequência completa de 38 entradas. `SaveData_Init` continua sem execução, e o aplicativo ainda não chama `NitroMain`.
+### Subetapa 1.45 — SystemData_Clear e conversão RTC de data
+
+- [x] Implementar a ABI Nitro RTC_ConvertDateToDay conforme o NitroSDK fixado: época 2000, leap-year do hardware e validação de campos.
+- [x] Compilar SystemData_Clear e GameTime_Clear originais de pret/pokeplatinum numa unidade host isolada; não recriar os valores padrão em Rust.
+- [x] Testar a página SystemData com RTC determinístico, incluindo canário, data, hora, dia, timestamp, campos zerados e limite de escrita.
+- [x] Ampliar a cobertura host-safe da SaveTable para 24/38 inicializadores.
+- [ ] Validar o layout persistido de SystemData e das demais páginas sob ABI ARM32 do DS; a medição x64 não substitui essa verificação.
+- [ ] Ligar o cache RTC ao VBlank persistente/frames do jogo e habilitar a inicialização completa de SaveData somente depois que as 38 initFuncs e SaveTable_Clear estiverem cobertos.
+
+**Limite:** a nova rotina é uma unidade original testada no ABI host; não valida ainda um save retail nem habilita SaveData_Init ou NitroMain.

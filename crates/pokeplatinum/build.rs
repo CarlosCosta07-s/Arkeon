@@ -92,7 +92,8 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 23] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 24] = [
+    "SystemData_Clear",
     "FieldOverworldSave_Init",
     "FieldOverworldState_Init",
     "ImageClips_Init",
@@ -1904,6 +1905,15 @@ fn write_upstream_save_table_size_probe(
             }
         }
 
+        if init_function == "SystemData_Clear" {
+            // Extract the original GameTime_Clear helper from this pinned source.
+            // Its RTC calls resolve to the engine's session-backed Nitro ABI.
+            generated_unit.push_str("#include \"rtc.h\"\n");
+            let game_time_clear = extract_c_function_named(&source, "GameTime_Clear")?;
+            generated_unit.push_str(&game_time_clear);
+            generated_unit.push_str("\n\n");
+        }
+
         if init_function == "Mailbox_Init" {
             generated_unit.push_str(
                 "#include \"charcode_util.h\"\n\
@@ -2525,6 +2535,45 @@ int Arkeon_PlayerInit_Probe(const PlayerSave *player)
 "#,
             );
         }
+        if init_function == "SystemData_Clear" {
+            generated_unit.push_str(
+                r#"
+int Arkeon_SystemDataClear_Probe(const SystemData *systemData)
+{
+    const GameTime *gameTime;
+    if (systemData == NULL) return 0;
+    gameTime = &systemData->gameTime;
+    return systemData->rtcOffset == 0
+        && systemData->macAddress[0] == 0
+        && systemData->macAddress[1] == 0
+        && systemData->macAddress[2] == 0
+        && systemData->macAddress[3] == 0
+        && systemData->macAddress[4] == 0
+        && systemData->macAddress[5] == 0
+        && systemData->ownerBirthMonth == 0
+        && systemData->ownerBirthDayOfMonth == 0
+        && gameTime->canary == TRUE
+        && gameTime->date.year == 26
+        && gameTime->date.month == 12
+        && gameTime->date.day == 7
+        && gameTime->date.week == 1
+        && gameTime->time.hour == 12
+        && gameTime->time.minute == 34
+        && gameTime->time.second == 56
+        && gameTime->day == 9837
+        && gameTime->startTimestamp == (s64)9837 * 86400 + 12 * 3600 + 34 * 60 + 56
+        && gameTime->firstCompletionTimestamp == 0
+        && gameTime->penaltyInMinutes == 0
+        && systemData->isMysteryGiftUnlocked == 0
+        && systemData->dwcProfileId == 0
+        && systemData->unused_50[0] == 0
+        && systemData->unused_50[1] == 0
+        && systemData->unused_50[2] == 0;
+}
+"#
+            );
+        }
+
         if init_function == "Mailbox_Init" {
             generated_unit.push_str(
                 r#"
