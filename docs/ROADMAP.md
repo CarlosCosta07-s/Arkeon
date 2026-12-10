@@ -713,7 +713,8 @@ A CI cobre os contratos e testes automatizados, não executa uma ROM real. O dia
 - [x] Isolar e executar `Pokedex_Init` original, incluindo `WriteBit_Deoxys`, `UpdateFormArray_Deoxys` e `InitDeoxys`; validar o magic original e os quatro slots Deoxys nas matrizes caught/seen.
 - [x] Isolar e executar `RecordMixedRNG_Init` original; validar registros de 44 bytes, terminadores `CHAR_EOS` e campos restantes zerados.
 - [x] Isolar e executar `Poketch_Init` original junto de `Poketch_RegisterApp` e da tabela original de seis marcadores; validar layout, Digital Watch, estado inicial e posições do mapa.
-- [ ] Auditar e integrar gradualmente os outros 21 inicializadores; não chamar SaveTable_Clear enquanto a cobertura integral e suas dependências não estiverem fechadas.
+- [x] Isolar e executar GameRecords_Init original com o contador OS_GetVBlankCount e o LCRNG original; validar EncodingSeed, primeiro halfword codificado e proteção contra escrita fora da página.
+- [ ] Auditar e integrar gradualmente os outros 17 inicializadores; não chamar SaveTable_Clear enquanto a cobertura integral e suas dependências não estiverem fechadas.
 - [ ] Implementar o dispositivo de backup flash separado do cartão-ROM, com 4/2 Mbit, operações CARD e testes de leitura/escrita verificadas.
 - [ ] Integrar SaveData_Init original para save ausente, válido, parcial e corrompido; testar o fluxo de novo jogo e persistência inicial.
 

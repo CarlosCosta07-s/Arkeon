@@ -2102,8 +2102,7 @@ fn write_upstream_save_table_size_probe(
 
             generated_unit.push_str(&extract_c_function_named(&source, "HashEncodingSeed")?);
             generated_unit.push_str("\n\n");
-            let mut encode_game_records =
-                extract_c_function_named(&source, "EncodeGameRecords")?;
+            let mut encode_game_records = extract_c_function_named(&source, "EncodeGameRecords")?;
             replace_upstream_once(
                 &mut encode_game_records,
                 "SumBytes(",

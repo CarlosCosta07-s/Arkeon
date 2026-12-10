@@ -4044,7 +4044,10 @@ mod upstream_save_table_tests {
                     "Pokedex_Init deve marcar os quatro slots Deoxys na matriz seen"
                 );
             } else if data_id == 20 {
-                assert!(body_size >= 8, "GameRecords deve conter records e EncodingSeed");
+                assert!(
+                    body_size >= 8,
+                    "GameRecords deve conter records e EncodingSeed"
+                );
                 let seed_offset = body_size - 4;
                 assert_eq!(
                     &page[..4],
