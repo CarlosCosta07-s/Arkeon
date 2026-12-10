@@ -1559,3 +1559,13 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - Na CI #48461798847, o job Linux passou, incluindo o teste dos inicializadores, testes do workspace, medição da SaveTable, ABI C/Rust e Clippy. O job Windows ainda estava em andamento no momento deste registro; esta seção não afirma sucesso Windows ou Android.
 - Os outros 22 inicializadores continuam fora do dispatcher. As 16 rotinas cobertas são testes isolados de páginas, não substituem SaveTable_Clear, não cobrem os 38 casos e não habilitam SaveData_Init.
 - Nenhuma ROM ou save real é usado nesses testes; ainda não há evidência de NitroMain, abertura, título ou gameplay executado.
+
+## 18.52 Cobertura host de Poketch_Init (10/12/2026)
+
+- A cobertura host de inicializadores originais de gSaveTable aumentou de 16 para 17 de 38, incorporando o ID 5 Poketch_Init.
+- O build extrai Poketch_Init, o helper original Poketch_RegisterApp e a declaração estática sDefaultMapMarkers da revisão Platinum fixada; não reimplementa os valores da tabela no shim.
+- O teste reproduz a pré-condição de SaveTable_Clear (página zerada antes da initFunc) e valida o tamanho C/Rust contra Poketch_SaveSize, flags, appCount, appIndex, registro inicial do Digital Watch, contador de passos, alarme, dot art, mês inicial, seis marcadores originais e histórico Pokémon vazio.
+- Na CI #48462981719, Linux passou em toda a matriz do job, incluindo testes, SaveTable, ABI C/Rust e Clippy. Windows passou por formatação, compilação do host, testes e medição da SaveTable; ABI C/Rust e Clippy ainda estavam em execução no momento deste registro. SDL3/OpenGL passou; Android arm64 ainda não foi validado nesta execução.
+- Os outros 21 inicializadores continuam fora do dispatcher. O teste Poketch é isolado em página delimitada e não substitui SaveTable_Clear, não implementa SaveData_Init e não habilita NitroMain.
+- Nenhuma ROM, save real ou dado extraído foi usado; ainda não há evidência de abertura, título ou gameplay executado.
+
