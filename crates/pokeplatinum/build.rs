@@ -3388,11 +3388,11 @@ int Arkeon_SaveData_CardLoadProbe(u32 address, void *destination, u32 length)
         extract_c_function_named(&savedata_source, "CB_SaveComplete").unwrap_or_else(|error| {
             panic!("CB_SaveComplete original não pôde ser extraída: {error}")
         });
-    original_save_callback = original_save_callback.replace("\\r\\n", "\\n");
+    original_save_callback = original_save_callback.replace("\r\n", "\n");
     replace_upstream_once(
         &mut original_save_callback,
-        "static void CB_SaveComplete(void *unused)\\n{\\n    sSaveComplete = TRUE;\\n}",
-        "static void CB_SaveComplete(void *unused)\\n{\\n    (void)unused;\\n    sSaveComplete = TRUE;\\n}",
+        "static void CB_SaveComplete(void *unused)\n{\n    sSaveComplete = TRUE;\n}",
+        "static void CB_SaveComplete(void *unused)\n{\n    (void)unused;\n    sSaveComplete = TRUE;\n}",
         "supressão do parâmetro não utilizado no callback original",
     )
     .unwrap_or_else(|error| panic!("{error}"));
@@ -3409,22 +3409,22 @@ int Arkeon_SaveData_CardLoadProbe(u32 address, void *destination, u32 length)
         extract_c_function_named(&savedata_source, "SaveData_CardSave_Error").unwrap_or_else(
             |error| panic!("SaveData_CardSave_Error original não pôde ser extraída: {error}"),
         );
-    original_card_save_error = original_card_save_error.replace("\\r\\n", "\\n");
+    original_card_save_error = original_card_save_error.replace("\r\n", "\n");
     replace_upstream_once(
         &mut original_card_save_error,
-        "static void SaveData_CardSave_Error(s32 lockID, int errorID)\\n{\\n    CARD_UnlockBackup(lockID);\\n    OS_ReleaseLockID(lockID);\\n\\n    Heap_Free(sSaveDataPtr);\\n    sub_0209AA74(HEAP_ID_SAVE, errorID);\\n}",
-        "static void SaveData_CardSave_Error(s32 lockID, int errorID)\\n{\\n    (void)lockID;\\n    (void)errorID;\\n    abort(); /* a tela de erro original depende do loop gráfico/VBlank */\\n}",
+        "static void SaveData_CardSave_Error(s32 lockID, int errorID)\n{\n    CARD_UnlockBackup(lockID);\n    OS_ReleaseLockID(lockID);\n\n    Heap_Free(sSaveDataPtr);\n    sub_0209AA74(HEAP_ID_SAVE, errorID);\n}",
+        "static void SaveData_CardSave_Error(s32 lockID, int errorID)\n{\n    (void)lockID;\n    (void)errorID;\n    abort(); /* a tela de erro original depende do loop gráfico/VBlank */\n}",
         "ramo fatal de erro da gravação fora do probe headless",
     )
     .unwrap_or_else(|error| panic!("{error}"));
 
-    let original_card_save_init = original_card_save_init.replace("\\r\\n", "\\n");
-    let original_card_save_main = original_card_save_main.replace("\\r\\n", "\\n");
+    let original_card_save_init = original_card_save_init.replace("\r\n", "\n");
+    let original_card_save_main = original_card_save_main.replace("\r\n", "\n");
     let mut original_card_save =
         extract_c_function_named(&savedata_source, "SaveData_CardSave").unwrap_or_else(|error| {
             panic!("SaveData_CardSave original não pôde ser extraída: {error}")
         });
-    original_card_save = original_card_save.replace("\\r\\n", "\\n");
+    original_card_save = original_card_save.replace("\r\n", "\n");
     replace_upstream_once(
         &mut original_card_save,
         "BOOL SaveData_CardSave(",
@@ -3434,16 +3434,16 @@ int Arkeon_SaveData_CardLoadProbe(u32 address, void *destination, u32 length)
     .unwrap_or_else(|error| panic!("{error}"));
 
     card_backup_probe.push_str(
-        "\\n\\nstatic BOOL sSaveComplete;\\nstatic void SaveData_CardSave_Error(s32 lockID, int errorID);\\n\\n",
+        "\n\nstatic BOOL sSaveComplete;\nstatic void SaveData_CardSave_Error(s32 lockID, int errorID);\n\n",
     );
     card_backup_probe.push_str(&original_save_callback);
-    card_backup_probe.push_str("\\n\\n");
+    card_backup_probe.push_str("\n\n");
     card_backup_probe.push_str(&original_card_save_init);
-    card_backup_probe.push_str("\\n\\n");
+    card_backup_probe.push_str("\n\n");
     card_backup_probe.push_str(&original_card_save_main);
-    card_backup_probe.push_str("\\n\\n");
+    card_backup_probe.push_str("\n\n");
     card_backup_probe.push_str(&original_card_save_error);
-    card_backup_probe.push_str("\\n\\n");
+    card_backup_probe.push_str("\n\n");
     card_backup_probe.push_str(&original_card_save);
     card_backup_probe.push_str(
         r#"
