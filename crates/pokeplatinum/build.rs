@@ -1830,7 +1830,29 @@ fn write_upstream_save_table_size_probe(
              #include <stddef.h>\n\\
              #include <string.h>\n",
         );
+        if init_function == "SpecialEncounter_Init" {
+            // special_encounter.h contains an upstream const-qualified scalar
+            // return type. Keep the diagnostic exception local to that header.
+            generated_unit.push_str(
+                "#if defined(__clang__)\n\
+                 #pragma clang diagnostic push\n\
+                 #pragma clang diagnostic ignored \"-Wignored-qualifiers\"\n\
+                 #elif defined(__GNUC__)\n\
+                 #pragma GCC diagnostic push\n\
+                 #pragma GCC diagnostic ignored \"-Wignored-qualifiers\"\n\
+                 #endif\n",
+            );
+        }
         generated_unit.push_str(&format!("#include \"{primary_header}\"\n"));
+        if init_function == "SpecialEncounter_Init" {
+            generated_unit.push_str(
+                "#if defined(__clang__)\n\
+                 #pragma clang diagnostic pop\n\
+                 #elif defined(__GNUC__)\n\
+                 #pragma GCC diagnostic pop\n\
+                 #endif\n",
+            );
+        }
         if init_function == "Player_Init" {
             generated_unit.push_str(
                 "#include \"coins.h\"\n\\
@@ -2758,29 +2780,7 @@ int Arkeon_MailboxInit_Probe(const Mailbox *mailbox)
             // from entering this save-layout-only translation unit.
             generated_unit.push_str("#include \"field/field_system.h\"\n");
         }
-        if init_function == "SpecialEncounter_Init" {
-            // special_encounter.h contains an upstream const-qualified scalar
-            // return type. Keep the diagnostic exception local to that header.
-            generated_unit.push_str(
-                "#if defined(__clang__)\n\
-                 #pragma clang diagnostic push\n\
-                 #pragma clang diagnostic ignored \"-Wignored-qualifiers\"\n\
-                 #elif defined(__GNUC__)\n\
-                 #pragma GCC diagnostic push\n\
-                 #pragma GCC diagnostic ignored \"-Wignored-qualifiers\"\n\
-                 #endif\n",
-            );
-        }
         generated_unit.push_str(&format!("#include \"{primary_header}\"\n"));
-        if init_function == "SpecialEncounter_Init" {
-            generated_unit.push_str(
-                "#if defined(__clang__)\n\
-                 #pragma clang diagnostic pop\n\
-                 #elif defined(__GNUC__)\n\
-                 #pragma GCC diagnostic pop\n\
-                 #endif\n",
-            );
-        }
 
         // WiFiList is forward-declared by wifi_list.h. Its concrete persisted
         // definition and NITRO-DWC storage types are required for sizeof.
