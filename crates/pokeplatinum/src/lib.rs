@@ -4208,8 +4208,8 @@ mod upstream_save_table_tests {
 
                 let flags = fashion_case_base + backdrop_flags_offset;
                 let mut expected_flags = vec![0_u8; backdrop_flags_size];
-                for backdrop in 0..backdrop_count {
-                    expected_flags[backdrop] = backdrop_count as u8;
+                for flag in expected_flags.iter_mut().take(backdrop_count) {
+                    *flag = backdrop_count as u8;
                 }
                 assert_eq!(
                     &page[flags..flags + backdrop_flags_size],
