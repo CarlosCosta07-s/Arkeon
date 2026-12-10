@@ -3986,7 +3986,13 @@ mod upstream_save_table_tests {
             } else if data_id == 17 {
                 const RECORD_MIXED_RNG_SIZE: usize = 44;
                 assert_eq!(body_size % RECORD_MIXED_RNG_SIZE, 0);
-                for record in page[..body_size].chunks_exact(RECORD_MIXED_RNG_SIZE) {
+                let (records, remainder) =
+                    page[..body_size].as_chunks::<RECORD_MIXED_RNG_SIZE>();
+                assert!(
+                    remainder.is_empty(),
+                    "RecordMixedRNG_Init não pode deixar bytes residuais"
+                );
+                for record in records {
                     assert_eq!(
                         &record[..2],
                         &[0xFF, 0xFF],
