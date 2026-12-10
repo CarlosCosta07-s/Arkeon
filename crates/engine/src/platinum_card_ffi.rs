@@ -55,6 +55,7 @@ struct CardBackupContext {
     session: NonNull<BackupFlashFileSession>,
     owner_id: Option<u16>,
     lock_ref_count: u32,
+    identified: bool,
     last_result: i32,
 }
 
@@ -79,6 +80,9 @@ impl CardBackupContext {
 
     fn validate_access(&mut self, address: u32, length: u32) -> Result<u16, i32> {
         let owner = self.current_owner()?;
+        if !self.identified {
+            return Err(self.set_result(CARD_RESULT_UNSUPPORTED));
+        }
         let capacity = self.session_mut().capacity_bytes() as u64;
         let end = u64::from(address) + u64::from(length);
         if end > capacity {
@@ -136,6 +140,7 @@ impl CardBackupContext {
             CARD_BACKUP_TYPE_FLASH_2MBITS => BackupFlashType::Flash2Mbit,
             CARD_BACKUP_TYPE_FLASH_4MBITS => BackupFlashType::Flash4Mbit,
             _ => {
+                self.identified = false;
                 self.set_result(CARD_RESULT_UNSUPPORTED);
                 return false;
             }
@@ -147,14 +152,17 @@ impl CardBackupContext {
 
         match self.session_mut().identify(u32::from(owner), requested) {
             Ok(true) => {
+                self.identified = true;
                 self.set_result(CARD_RESULT_SUCCESS);
                 true
             }
             Ok(false) => {
+                self.identified = false;
                 self.set_result(CARD_RESULT_UNSUPPORTED);
                 false
             }
             Err(error) => {
+                self.identified = false;
                 self.set_result(card_error_code(&error));
                 false
             }
@@ -162,6 +170,9 @@ impl CardBackupContext {
     }
 
     fn current_backup_type(&mut self) -> u32 {
+        if !self.identified {
+            return CARD_BACKUP_TYPE_NOT_USE;
+        }
         match self.session_mut().flash_type() {
             BackupFlashType::Flash2Mbit => CARD_BACKUP_TYPE_FLASH_2MBITS,
             BackupFlashType::Flash4Mbit => CARD_BACKUP_TYPE_FLASH_4MBITS,
@@ -246,6 +257,7 @@ pub fn bind_platinum_card_backup_api(
         session: NonNull::from(session),
         owner_id: None,
         lock_ref_count: 0,
+        identified: false,
         last_result: CARD_RESULT_SUCCESS,
     });
     let context_pointer = (&mut *context) as *mut CardBackupContext;
@@ -358,7 +370,13 @@ pub extern "C" fn card_get_current_backup_type() -> u32 {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_GetBackupTotalSize")]
 pub extern "C" fn card_get_backup_total_size() -> u32 {
-    match with_active_context(|context| context.session_mut().capacity_bytes() as u32) {
+    match with_active_context(|context| {
+        if context.identified {
+            context.session_mut().capacity_bytes() as u32
+        } else {
+            0
+        }
+    }) {
         Some(value) => value,
         None => {
             record_failure();
@@ -371,7 +389,7 @@ pub extern "C" fn card_get_backup_total_size() -> u32 {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_GetBackupSectorSize")]
 pub extern "C" fn card_get_backup_sector_size() -> u32 {
-    if with_active_context(|_| ()).is_some() {
+    if with_active_context(|context| context.identified).unwrap_or(false) {
         CARD_BACKUP_FLASH_SECTOR_BYTES
     } else {
         record_failure();
@@ -383,7 +401,7 @@ pub extern "C" fn card_get_backup_sector_size() -> u32 {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_GetBackupPageSize")]
 pub extern "C" fn card_get_backup_page_size() -> u32 {
-    if with_active_context(|_| ()).is_some() {
+    if with_active_context(|context| context.identified).unwrap_or(false) {
         CARD_BACKUP_FLASH_PAGE_BYTES
     } else {
         record_failure();
@@ -433,6 +451,11 @@ pub extern "C" fn card_try_wait_backup_async() -> i32 {
 }
 
 /// C ABI: synchronously reads bytes from the selected backup flash.
+///
+/// # Safety
+///
+/// For nonzero length, destination must reference writable memory for length
+/// bytes. The pointer must remain valid for the duration of this call.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_ReadFlash")]
 pub unsafe extern "C" fn card_read_flash(
@@ -457,6 +480,11 @@ pub unsafe extern "C" fn card_read_flash(
 ///
 /// This host adapter completes inline. Callbacks can safely re-enter CARD exports
 /// because the context borrow is released before the callback is invoked.
+///
+/// # Safety
+///
+/// For nonzero length, destination must reference writable memory for length
+/// bytes. A non-null callback must be a valid C function for the duration of the call.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_ReadFlashAsync")]
 pub unsafe extern "C" fn card_read_flash_async(
@@ -476,6 +504,11 @@ pub unsafe extern "C" fn card_read_flash_async(
 }
 
 /// C ABI: synchronously writes, verifies and atomically persists a flash range.
+///
+/// # Safety
+///
+/// For nonzero length, source must reference readable memory for length bytes.
+/// The pointer must remain valid for the duration of this call.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_WriteAndVerifyFlash")]
 pub unsafe extern "C" fn card_write_and_verify_flash(
@@ -500,6 +533,11 @@ pub unsafe extern "C" fn card_write_and_verify_flash(
 ///
 /// Persistence is committed before the callback, so a savedata completion flag
 /// cannot become visible while the host file still contains the old image.
+///
+/// # Safety
+///
+/// For nonzero length, source must reference readable memory for length bytes.
+/// A non-null callback must be a valid C function for the duration of the call.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_WriteAndVerifyFlashAsync")]
 pub unsafe extern "C" fn card_write_and_verify_flash_async(
@@ -587,6 +625,9 @@ mod tests {
         let callback_argument = (&callback_count as *const AtomicUsize).cast_mut().cast();
 
         card_lock_backup(0x40);
+        assert_eq!(card_get_current_backup_type(), super::CARD_BACKUP_TYPE_NOT_USE);
+        assert_eq!(card_get_backup_total_size(), 0);
+        assert!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_2MBITS) != 0);
         assert_eq!(
             card_get_current_backup_type(),
             CARD_BACKUP_TYPE_FLASH_2MBITS
@@ -594,8 +635,9 @@ mod tests {
         assert_eq!(card_get_backup_total_size(), 256 * 1024);
         assert_eq!(card_get_backup_sector_size(), 0x1_0000);
         assert_eq!(card_get_backup_page_size(), 0x0100);
+        assert_eq!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_4MBITS), 0);
+        assert_eq!(card_get_current_backup_type(), super::CARD_BACKUP_TYPE_NOT_USE);
         assert!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_2MBITS) != 0);
-        assert!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_4MBITS) == 0);
 
         let payload = *b"PLATINUM";
         // SAFETY: payload is readable and the bound chip range is valid.
@@ -648,6 +690,8 @@ mod tests {
         let _binding = bind_platinum_card_backup_api(&mut session);
 
         card_lock_backup(0x40);
+        assert_eq!(card_get_current_backup_type(), super::CARD_BACKUP_TYPE_NOT_USE);
+        assert_eq!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_4MBITS), 1);
         card_lock_backup(0x40);
         card_lock_backup(0x41);
         assert_eq!(card_get_result_code(), CARD_RESULT_FAILURE);
@@ -689,6 +733,7 @@ mod tests {
             .expect("abrir backup flash");
         let _binding = bind_platinum_card_backup_api(&mut session);
         card_lock_backup(0x40);
+        assert_eq!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_2MBITS), 1);
 
         // SAFETY: no pointer is dereferenced because the address range is invalid.
         unsafe {

@@ -4,6 +4,7 @@
 #include <nitro/types.h>
 
 typedef void (*MIDmaCallback)(void *);
+typedef u32 CARDBackupType;
 
 #define CARD_BACKUP_TYPE_FLASH_2MBITS 0x00001202u
 #define CARD_BACKUP_TYPE_FLASH_4MBITS 0x00001302u
@@ -25,8 +26,8 @@ void CARD_SetCacheFlushThreshold(u32 minimum_size, u32 maximum_size);
 
 void CARD_LockBackup(u16 lock_id);
 void CARD_UnlockBackup(u16 lock_id);
-BOOL CARD_IdentifyBackup(u32 type);
-u32 CARD_GetCurrentBackupType(void);
+BOOL CARD_IdentifyBackup(CARDBackupType type);
+CARDBackupType CARD_GetCurrentBackupType(void);
 u32 CARD_GetBackupTotalSize(void);
 u32 CARD_GetBackupSectorSize(void);
 u32 CARD_GetBackupPageSize(void);
