@@ -608,6 +608,13 @@ pub fn pm_is_initialized() -> bool {
     PM_INITIALIZED.load(Ordering::Acquire)
 }
 
+/// Consulta o estado das duas luzes no responder PM ARM7 da sessão ativa.
+#[must_use]
+pub fn platinum_pm_backlight_state() -> Option<(bool, bool)> {
+    crate::pxi_ffi::pxi_probe_pm_backlight_via_fifo()
+        .map(|state| (state & 0x08 != 0, state & 0x04 != 0))
+}
+
 /// NitroSDK PM_GetBackLight: consulta o estado real do responder PM via PXI.
 ///
 /// # Safety
@@ -620,7 +627,7 @@ pub unsafe extern "C" fn pm_get_backlight(
     top: *mut core::ffi::c_int,
     bottom: *mut core::ffi::c_int,
 ) {
-    let Some(state) = crate::pxi_ffi::pxi_probe_pm_backlight_via_fifo() else {
+    let Some((top_on, bottom_on)) = platinum_pm_backlight_state() else {
         record_failure();
         return;
     };
@@ -628,10 +635,10 @@ pub unsafe extern "C" fn pm_get_backlight(
     // SAFETY: o contrato C exige que os ponteiros não nulos sejam saídas válidas.
     unsafe {
         if !top.is_null() {
-            top.write(if state & 0x08 != 0 { 1 } else { 0 });
+            top.write(c_int::from(top_on));
         }
         if !bottom.is_null() {
-            bottom.write(if state & 0x04 != 0 { 1 } else { 0 });
+            bottom.write(c_int::from(bottom_on));
         }
     }
 }
