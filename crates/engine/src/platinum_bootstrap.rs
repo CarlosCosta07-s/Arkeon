@@ -1089,4 +1089,133 @@ mod tests {
             "the real upstream System prefix must match the host task-manager ABI"
         );
     }
+
+    fn synthetic_platinum_nitro_fs() -> crate::platinum_system_session::PlatinumNitroFsRuntime {
+        let reader: crate::platinum_system_session::PlatinumCartridgeReader = Box::new(
+            std::io::Cursor::new(crate::nitro_fs_runtime::tests::synthetic_rom()),
+        );
+        crate::nitro_fs_runtime::NitroFsRuntime::new_owned(
+            reader,
+            std::sync::Arc::new(crate::nitro_fs_archive_registry::FsArchiveTokenRegistry::new()),
+            crate::data_vfs::DataVfs::empty(),
+        )
+        .expect("NitroFS sintético")
+    }
+
+    #[test]
+    fn game_runtime_owns_nitro_fs_and_guards_the_original_init_system() {
+        use crate::platinum_system_session::PlatinumSystemBootState;
+
+        let mut runtime = GameRuntime::new();
+        assert_eq!(
+            runtime.attach_platinum_nitro_fs(synthetic_platinum_nitro_fs()),
+            Err(GameRuntimeError::PlatinumNitroFsAttachOutsideLoadingPhase {
+                actual: EnginePhase::AwaitingCartridge,
+            })
+        );
+        assert_eq!(
+            runtime.run_platinum_init_system().err(),
+            Some(GameRuntimeError::PlatinumSystemBootOutsideLoadingPhase {
+                actual: EnginePhase::AwaitingCartridge,
+            })
+        );
+
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("validar cartucho");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("preparar dados");
+
+        // FS_Init pertence ao InitSystem original: um NitroFS já inicializado é recusado.
+        let initialized = synthetic_platinum_nitro_fs();
+        initialized.init(0).expect("FS_Init fora do jogo");
+        assert_eq!(
+            runtime.attach_platinum_nitro_fs(initialized),
+            Err(GameRuntimeError::PlatinumNitroFsAlreadyInitialized)
+        );
+
+        // Sem sessão ARM9 nem NitroFS, o boot recusa antes de qualquer chamada C.
+        assert_eq!(
+            runtime.run_platinum_init_system().err(),
+            Some(GameRuntimeError::PlatinumGuestSessionMissing)
+        );
+        runtime
+            .attach_platinum_guest_session(synthetic_arm9_guest_session())
+            .expect("anexar sessão ARM9");
+        assert_eq!(
+            runtime.run_platinum_init_system().err(),
+            Some(GameRuntimeError::PlatinumNitroFsMissing)
+        );
+        assert_eq!(
+            runtime.platinum_system_boot_state(),
+            &PlatinumSystemBootState::NotStarted,
+            "recusas de pré-condição não podem marcar a sessão como falha"
+        );
+
+        runtime
+            .attach_platinum_nitro_fs(synthetic_platinum_nitro_fs())
+            .expect("anexar NitroFS");
+        assert_eq!(
+            runtime.attach_platinum_nitro_fs(synthetic_platinum_nitro_fs()),
+            Err(GameRuntimeError::PlatinumNitroFsAlreadyAttached)
+        );
+        assert!(
+            runtime
+                .platinum_nitro_fs()
+                .is_some_and(|nitro_fs| !nitro_fs.is_initialized())
+        );
+
+        // Sem InitSystem concluído, nenhuma chamada C recebe as bindings de jogo.
+        let mut called = false;
+        assert_eq!(
+            runtime.with_platinum_system_bindings(|| called = true),
+            Err(GameRuntimeError::PlatinumSystemNotBooted)
+        );
+        assert!(!called);
+        assert!(runtime.platinum_system_boot_report().is_none());
+
+        // O NitroFS permanece com o runtime até Stopped.
+        assert_eq!(
+            runtime.take_platinum_nitro_fs().err(),
+            Some(GameRuntimeError::PlatinumNitroFsDetachBeforeStop {
+                actual: EnginePhase::LoadingGameData,
+            })
+        );
+        runtime
+            .load_player_economy(0)
+            .expect("estado econômico mínimo");
+        runtime
+            .transition_to(EnginePhase::Ready)
+            .expect("sessão pronta");
+        assert_eq!(
+            runtime.with_platinum_system_bindings(|| ()),
+            Err(GameRuntimeError::PlatinumSystemNotBooted)
+        );
+        assert_eq!(
+            runtime.run_platinum_init_system().err(),
+            Some(GameRuntimeError::PlatinumSystemBootOutsideLoadingPhase {
+                actual: EnginePhase::Ready,
+            })
+        );
+        runtime
+            .transition_to(EnginePhase::Running)
+            .expect("executar");
+        runtime
+            .transition_to(EnginePhase::Stopped)
+            .expect("encerrar sessão");
+        assert_eq!(
+            runtime.with_platinum_system_bindings(|| ()),
+            Err(GameRuntimeError::PlatinumSystemBindingsOutsideActivePhase {
+                actual: EnginePhase::Stopped,
+            })
+        );
+        let nitro_fs = runtime
+            .take_platinum_nitro_fs()
+            .expect("retirar após Stopped")
+            .expect("NitroFS retido até o teardown");
+        assert!(!nitro_fs.is_initialized());
+        assert!(runtime.platinum_nitro_fs().is_none());
+        let _ = runtime.take_platinum_guest_session();
+    }
 }

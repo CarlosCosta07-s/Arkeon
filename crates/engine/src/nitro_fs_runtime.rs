@@ -6,7 +6,7 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::io::{Read, Seek};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use arkeon_cartridge::{NitroFs, NitroFsError};
@@ -90,15 +90,49 @@ impl From<NitroFsFileRegistryError> for NitroFsRuntimeError {
     }
 }
 
+/// Leitor de cartucho usado pela sessão NitroFS: emprestado ou possuído.
+///
+/// A forma emprestada preserva o uso de curta duração dos diagnósticos e
+/// testes. A forma possuída permite que o `GameRuntime` mantenha o NitroFS vivo
+/// entre frames sem referência autorreferente nem `'static` artificial.
+#[derive(Debug)]
+pub enum NitroFsReader<'a, R> {
+    /// Leitor emprestado exclusivamente pelo chamador durante `'a`.
+    Borrowed(&'a mut R),
+    /// Leitor de propriedade da própria sessão.
+    Owned(Box<R>),
+}
+
+impl<R> NitroFsReader<'_, R> {
+    fn get_mut(&mut self) -> &mut R {
+        match self {
+            Self::Borrowed(reader) => reader,
+            Self::Owned(reader) => reader,
+        }
+    }
+}
+
+impl<R: Read> Read for NitroFsReader<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.get_mut().read(buffer)
+    }
+}
+
+impl<R: Seek> Seek for NitroFsReader<'_, R> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.get_mut().seek(position)
+    }
+}
+
 /// Sessão hospedeira de filesystem para um cartucho Nintendo DS.
 ///
-/// O chamador mantém posse do leitor e o empresta exclusivamente durante a
-/// vida da sessão. As tabelas e o parser usam esse mesmo leitor, mas mantêm
+/// O leitor é emprestado exclusivamente durante a vida da sessão (`new`) ou
+/// transferido para ela (`new_owned`). As tabelas e o parser usam esse mesmo leitor, mas mantêm
 /// representações independentes: uma cópia FAT/FNT para o heap do jogo e um
 /// índice validado para resolução/leitura segura no host.
 pub struct NitroFsRuntime<'a, R> {
     tables: NitroFsTableImage,
-    files: NitroFsFileRegistry<&'a mut R>,
+    files: NitroFsFileRegistry<NitroFsReader<'a, R>>,
     archives: Arc<FsArchiveTokenRegistry>,
     state: Mutex<NitroFsRuntimeState>,
 }
@@ -134,8 +168,31 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         archives: Arc<FsArchiveTokenRegistry>,
         vfs: DataVfs,
     ) -> Result<Self, NitroFsRuntimeError> {
-        let tables = NitroFsTableImage::read_from(&mut *reader)?;
-        let nitrofs = NitroFs::open(&mut *reader)?;
+        Self::from_reader(NitroFsReader::Borrowed(reader), archives, vfs)
+    }
+
+    /// Cria a sessão transferindo a posse do leitor do cartucho.
+    ///
+    /// Usado pelo proprietário persistente do jogo: o leitor vive exatamente
+    /// tanto quanto a sessão NitroFS e é fechado no seu drop.
+    pub fn new_owned(
+        reader: R,
+        archives: Arc<FsArchiveTokenRegistry>,
+        vfs: DataVfs,
+    ) -> Result<NitroFsRuntime<'static, R>, NitroFsRuntimeError>
+    where
+        R: 'static,
+    {
+        NitroFsRuntime::from_reader(NitroFsReader::Owned(Box::new(reader)), archives, vfs)
+    }
+
+    fn from_reader(
+        mut reader: NitroFsReader<'a, R>,
+        archives: Arc<FsArchiveTokenRegistry>,
+        vfs: DataVfs,
+    ) -> Result<Self, NitroFsRuntimeError> {
+        let tables = NitroFsTableImage::read_from(&mut reader)?;
+        let nitrofs = NitroFs::open(reader)?;
         let files = NitroFsFileRegistry::new_with_vfs(nitrofs, vfs)?;
 
         Ok(Self {
@@ -273,7 +330,7 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
 
     /// Acesso ao registry de objetos FSFile da sessão.
     #[must_use]
-    pub const fn files(&self) -> &NitroFsFileRegistry<&'a mut R> {
+    pub const fn files(&self) -> &NitroFsFileRegistry<NitroFsReader<'a, R>> {
         &self.files
     }
 
@@ -319,7 +376,7 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Cursor;
 
     use arkeon_cartridge::crc16_nintendo_ds;
@@ -336,7 +393,7 @@ mod tests {
         bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
 
-    fn synthetic_rom() -> Vec<u8> {
+    pub(crate) fn synthetic_rom() -> Vec<u8> {
         const FNT_OFFSET: usize = 0x180;
         const FAT_OFFSET: usize = 0x194;
         const FILE_OFFSET: usize = 0x200;
@@ -364,6 +421,35 @@ mod tests {
         let crc = crc16_nintendo_ds(&image[..0x15E]);
         write_u16(&mut image, 0x15E, crc);
         image
+    }
+
+    #[test]
+    fn owned_reader_session_outlives_the_constructor_scope() {
+        let runtime = {
+            let reader = Cursor::new(synthetic_rom());
+            NitroFsRuntime::new_owned(
+                reader,
+                std::sync::Arc::new(
+                    crate::nitro_fs_archive_registry::FsArchiveTokenRegistry::new(),
+                ),
+                crate::data_vfs::DataVfs::empty(),
+            )
+            .expect("sessão NitroFS com leitor próprio")
+        };
+        runtime.init(3).expect("FS_Init");
+        assert_eq!(runtime.default_dma_no().unwrap(), 3);
+        let mut table_memory = vec![0_u8; 64];
+        runtime
+            .load_tables_into(&mut table_memory)
+            .expect("FAT/FNT a partir do leitor possuído");
+
+        let file = FsFileAddress::new(0x1000).expect("objeto FSFile sintético");
+        runtime.files().init_file(file).unwrap();
+        runtime.files().open_file(file, "ROM:/A.B").unwrap();
+        let mut output = [0; 4];
+        assert_eq!(runtime.files().read_file(file, &mut output, 4).unwrap(), 4);
+        assert_eq!(&output, b"DATA");
+        runtime.files().close_file(file).unwrap();
     }
 
     #[test]

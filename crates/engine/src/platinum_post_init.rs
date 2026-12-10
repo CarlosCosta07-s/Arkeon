@@ -11,7 +11,7 @@ use crate::platinum_boot_ffi::{
 use arkeon_ds_sdk_compat::mi_address_translation_failure_count;
 
 /// Falhas ao executar as rotinas upstream InitVRAM e InitKeypadAndTouchpad.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatinumPostInitError {
     /// InitVRAM não foi incluída no objeto C original.
     VramEntryNotLinked,

@@ -77,6 +77,7 @@ pub mod platinum_post_init;
 pub mod platinum_rtc_ffi;
 #[allow(unsafe_code)]
 pub mod platinum_scene_ffi;
+pub mod platinum_system_session;
 pub mod pxi_ffi;
 pub mod save_data_session;
 pub mod save_file_store;
@@ -138,9 +139,15 @@ use crate::backup_flash_session::BackupFlashFileSession;
 use crate::frame_clock::FrameClock;
 use crate::guest_memory::{DsInputService, GuestMemoryDomain, PxiReceiveService};
 use crate::input_router::{InputRouterError, InputRouterHandle};
+use crate::nitro_fs_ffi::bind_nitro_fs_api;
 use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
 use crate::platinum_boot_ffi::bind_platinum_boot_api;
 use crate::platinum_card_ffi::bind_platinum_card_backup_api;
+use crate::platinum_init_system::{PlatinumInitSystemError, run_platinum_init_system};
+use crate::platinum_post_init::{PlatinumPostInitError, run_platinum_post_init};
+use crate::platinum_system_session::{
+    PlatinumNitroFsRuntime, PlatinumNitroFsSlot, PlatinumSystemBootReport, PlatinumSystemBootState,
+};
 use crate::timer3::{Timer3Clock, Timer3ClockError};
 
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
@@ -289,6 +296,8 @@ pub struct GameRuntime {
     lifecycle: EngineLifecycle,
     platinum_guest_session: Mutex<Option<PlatinumArm9GuestSession>>,
     platinum_backup_session: Mutex<Option<BackupFlashFileSession>>,
+    platinum_nitro_fs: Mutex<Option<PlatinumNitroFsSlot>>,
+    platinum_system_boot: PlatinumSystemBootState,
     player_economy: Option<PlayerEconomy>,
     os_tick_clock: OsTickClock,
     timer3_clock: Timer3Clock,
@@ -322,6 +331,8 @@ impl GameRuntime {
             lifecycle: EngineLifecycle::new(),
             platinum_guest_session: Mutex::new(None),
             platinum_backup_session: Mutex::new(None),
+            platinum_nitro_fs: Mutex::new(None),
+            platinum_system_boot: PlatinumSystemBootState::NotStarted,
             player_economy: None,
             os_tick_clock: OsTickClock::new(),
             timer3_clock: Timer3Clock::new(),
@@ -555,6 +566,194 @@ impl GameRuntime {
 
         let _boot_binding = bind_platinum_boot_api(guest_session.memory_mut());
         let _card_binding = bind_platinum_card_backup_api(backup_session);
+        Ok(operation())
+    }
+
+    /// Anexa o NitroFS do cartucho que o `InitSystem` original vai inicializar.
+    ///
+    /// Só é aceito em LoadingGameData e ainda não inicializado: `FS_Init` e
+    /// `FS_LoadTable` pertencem ao código original e são chamados por ele.
+    pub fn attach_platinum_nitro_fs(
+        &mut self,
+        nitro_fs: PlatinumNitroFsRuntime,
+    ) -> Result<(), GameRuntimeError> {
+        let actual = self.phase();
+        if actual != EnginePhase::LoadingGameData {
+            return Err(GameRuntimeError::PlatinumNitroFsAttachOutsideLoadingPhase { actual });
+        }
+        if nitro_fs.is_initialized() || nitro_fs.loaded_tables().is_some() {
+            return Err(GameRuntimeError::PlatinumNitroFsAlreadyInitialized);
+        }
+        let slot = self
+            .platinum_nitro_fs
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        if slot.is_some() {
+            return Err(GameRuntimeError::PlatinumNitroFsAlreadyAttached);
+        }
+        *slot = Some(PlatinumNitroFsSlot(nitro_fs));
+        Ok(())
+    }
+
+    /// Acessa o NitroFS retido pelo runtime.
+    pub fn platinum_nitro_fs(&mut self) -> Option<&PlatinumNitroFsRuntime> {
+        self.platinum_nitro_fs
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|slot| &slot.0)
+    }
+
+    /// Retira o NitroFS somente depois que o runtime alcança Stopped.
+    pub fn take_platinum_nitro_fs(
+        &mut self,
+    ) -> Result<Option<PlatinumNitroFsRuntime>, GameRuntimeError> {
+        let actual = self.phase();
+        if actual != EnginePhase::Stopped {
+            return Err(GameRuntimeError::PlatinumNitroFsDetachBeforeStop { actual });
+        }
+        Ok(self
+            .platinum_nitro_fs
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .map(|slot| slot.0))
+    }
+
+    /// Estado do boot original `InitSystem` desta sessão.
+    #[must_use]
+    pub const fn platinum_system_boot_state(&self) -> &PlatinumSystemBootState {
+        &self.platinum_system_boot
+    }
+
+    /// Relatório do boot original, se `InitSystem` concluiu nesta sessão.
+    #[must_use]
+    pub fn platinum_system_boot_report(&self) -> Option<&PlatinumSystemBootReport> {
+        match &self.platinum_system_boot {
+            PlatinumSystemBootState::Initialized(report) => Some(report),
+            PlatinumSystemBootState::NotStarted | PlatinumSystemBootState::Failed => None,
+        }
+    }
+
+    /// Executa `InitSystem`, `InitVRAM` e `InitKeypadAndTouchpad` originais
+    /// sobre a sessão ARM9 e o NitroFS retidos por este runtime.
+    ///
+    /// Diferente do diagnóstico de curta duração, o mapa guest, heaps, `gSystem`,
+    /// task managers e tabelas FAT/FNT continuam pertencendo ao runtime depois
+    /// do retorno e são reutilizados por `with_platinum_system_bindings`. Só pode
+    /// ocorrer uma vez por sessão; uma falha marca o boot como `Failed` e exige
+    /// descartar a sessão depois de Stopped.
+    pub fn run_platinum_init_system(
+        &mut self,
+    ) -> Result<&PlatinumSystemBootReport, GameRuntimeError> {
+        let actual = self.phase();
+        if actual != EnginePhase::LoadingGameData {
+            return Err(GameRuntimeError::PlatinumSystemBootOutsideLoadingPhase { actual });
+        }
+        match self.platinum_system_boot {
+            PlatinumSystemBootState::NotStarted => {}
+            PlatinumSystemBootState::Initialized(_) => {
+                return Err(GameRuntimeError::PlatinumSystemAlreadyBooted);
+            }
+            PlatinumSystemBootState::Failed => {
+                return Err(GameRuntimeError::PlatinumSystemBootFailedEarlier);
+            }
+        }
+
+        let guest_session = self
+            .platinum_guest_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .ok_or(GameRuntimeError::PlatinumGuestSessionMissing)?;
+        let nitro_fs = self
+            .platinum_nitro_fs
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .ok_or(GameRuntimeError::PlatinumNitroFsMissing)?;
+
+        let result = run_platinum_init_system(guest_session, &mut nitro_fs.0)
+            .map_err(GameRuntimeError::PlatinumInitSystem)
+            .and_then(|init_system| {
+                run_platinum_post_init(guest_session)
+                    .map(|post_init| PlatinumSystemBootReport {
+                        init_system,
+                        post_init,
+                    })
+                    .map_err(GameRuntimeError::PlatinumPostInit)
+            });
+
+        match result {
+            Ok(report) => {
+                self.platinum_system_boot = PlatinumSystemBootState::Initialized(Box::new(report));
+                Ok(self
+                    .platinum_system_boot_report()
+                    .expect("relatório acabou de ser registrado"))
+            }
+            Err(error) => {
+                // Pré-condições recusadas antes da chamada C não sujam a sessão.
+                if !matches!(
+                    error,
+                    GameRuntimeError::PlatinumInitSystem(
+                        PlatinumInitSystemError::EntryPointNotLinked
+                            | PlatinumInitSystemError::NitroFsAlreadyInitialized
+                            | PlatinumInitSystemError::PlatinumHeapAlreadyInitialized
+                            | PlatinumInitSystemError::SystemAlreadyInitialized
+                    )
+                ) {
+                    self.platinum_system_boot = PlatinumSystemBootState::Failed;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// Executa código C de Platinum com as bindings persistentes da sessão.
+    ///
+    /// Vincula na thread atual a memória guest/OS/MI, o NitroFS (`FS_*`) e, se
+    /// houver `.sav` anexado, `CARD_*`, todas sobre os mesmos objetos que o
+    /// `InitSystem` original inicializou. As bindings são desfeitas ao sair,
+    /// inclusive em unwind. Exige o boot concluído e uma fase ativa.
+    pub fn with_platinum_system_bindings<R>(
+        &mut self,
+        operation: impl FnOnce() -> R,
+    ) -> Result<R, GameRuntimeError> {
+        let actual = self.phase();
+        if !matches!(
+            actual,
+            EnginePhase::LoadingGameData
+                | EnginePhase::Ready
+                | EnginePhase::Running
+                | EnginePhase::Paused
+        ) {
+            return Err(GameRuntimeError::PlatinumSystemBindingsOutsideActivePhase { actual });
+        }
+        if self.platinum_system_boot_report().is_none() {
+            return Err(GameRuntimeError::PlatinumSystemNotBooted);
+        }
+
+        let guest_session = self
+            .platinum_guest_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .ok_or(GameRuntimeError::PlatinumGuestSessionMissing)?;
+        let nitro_fs = self
+            .platinum_nitro_fs
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .ok_or(GameRuntimeError::PlatinumNitroFsMissing)?;
+        let backup_session = self
+            .platinum_backup_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut();
+
+        let _boot_binding = bind_platinum_boot_api(guest_session.memory_mut());
+        let _nitro_fs_binding = bind_nitro_fs_api(&mut nitro_fs.0);
+        let _card_binding = backup_session.map(bind_platinum_card_backup_api);
         Ok(operation())
     }
 
@@ -1356,6 +1555,42 @@ pub enum GameRuntimeError {
         /// Fase observada no momento da tentativa.
         actual: EnginePhase,
     },
+    /// O NitroFS só pode ser anexado durante LoadingGameData.
+    PlatinumNitroFsAttachOutsideLoadingPhase {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
+    /// O NitroFS anexado já passou por FS_Init/FS_LoadTable fora do código original.
+    PlatinumNitroFsAlreadyInitialized,
+    /// O runtime já possui um NitroFS.
+    PlatinumNitroFsAlreadyAttached,
+    /// O runtime não possui um NitroFS anexado.
+    PlatinumNitroFsMissing,
+    /// O NitroFS só pode ser retirado depois que o runtime chega a Stopped.
+    PlatinumNitroFsDetachBeforeStop {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
+    /// InitSystem só pode ser executado durante LoadingGameData.
+    PlatinumSystemBootOutsideLoadingPhase {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
+    /// InitSystem já concluiu nesta sessão.
+    PlatinumSystemAlreadyBooted,
+    /// Uma tentativa anterior de InitSystem falhou; a sessão deve ser descartada.
+    PlatinumSystemBootFailedEarlier,
+    /// O InitSystem original falhou.
+    PlatinumInitSystem(PlatinumInitSystemError),
+    /// InitVRAM/InitKeypadAndTouchpad originais falharam.
+    PlatinumPostInit(PlatinumPostInitError),
+    /// As bindings de sistema exigem InitSystem concluído.
+    PlatinumSystemNotBooted,
+    /// As bindings de sistema só podem ser usadas durante uma sessão ativa.
+    PlatinumSystemBindingsOutsideActivePhase {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
     /// A sessão não pode ficar pronta sem o estado econômico mínimo.
     PlayerEconomyMissing,
     /// Um alarme foi agendado antes da inicialização do relógio DS.
@@ -1422,6 +1657,44 @@ impl Display for GameRuntimeError {
                 formatter,
                 "as bindings nativas de save exigem uma sessão ativa (fase atual: {actual:?})"
             ),
+            Self::PlatinumNitroFsAttachOutsideLoadingPhase { actual } => write!(
+                formatter,
+                "o NitroFS só pode ser anexado em LoadingGameData (fase atual: {actual:?})"
+            ),
+            Self::PlatinumNitroFsAlreadyInitialized => formatter.write_str(
+                "o NitroFS já foi inicializado; FS_Init deve ser chamado pelo InitSystem original",
+            ),
+            Self::PlatinumNitroFsAlreadyAttached => {
+                formatter.write_str("o runtime já possui um NitroFS")
+            }
+            Self::PlatinumNitroFsMissing => {
+                formatter.write_str("o runtime não possui um NitroFS anexado")
+            }
+            Self::PlatinumNitroFsDetachBeforeStop { actual } => write!(
+                formatter,
+                "o NitroFS só pode ser retirado depois de Stopped (fase atual: {actual:?})"
+            ),
+            Self::PlatinumSystemBootOutsideLoadingPhase { actual } => write!(
+                formatter,
+                "InitSystem só pode ser executado em LoadingGameData (fase atual: {actual:?})"
+            ),
+            Self::PlatinumSystemAlreadyBooted => {
+                formatter.write_str("InitSystem já foi executado nesta sessão")
+            }
+            Self::PlatinumSystemBootFailedEarlier => formatter.write_str(
+                "uma execução anterior de InitSystem falhou; descarte a sessão depois de Stopped",
+            ),
+            Self::PlatinumInitSystem(error) => write!(formatter, "InitSystem: {error}"),
+            Self::PlatinumPostInit(error) => {
+                write!(formatter, "InitVRAM/InitKeypadAndTouchpad: {error}")
+            }
+            Self::PlatinumSystemNotBooted => {
+                formatter.write_str("InitSystem ainda não concluiu nesta sessão")
+            }
+            Self::PlatinumSystemBindingsOutsideActivePhase { actual } => write!(
+                formatter,
+                "as bindings de sistema exigem uma sessão ativa (fase atual: {actual:?})"
+            ),
             Self::PlayerEconomyMissing => {
                 formatter.write_str("estado econômico do jogador não foi carregado")
             }
@@ -1469,6 +1742,8 @@ impl Error for GameRuntimeError {
             Self::InvalidTimer3Sample(error) => Some(error),
             Self::AlarmQueue(error) => Some(error),
             Self::IrqWait(error) => Some(error),
+            Self::PlatinumInitSystem(error) => Some(error),
+            Self::PlatinumPostInit(error) => Some(error),
             _ => None,
         }
     }

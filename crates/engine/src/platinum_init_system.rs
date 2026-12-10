@@ -22,7 +22,7 @@ use crate::platinum_gx_ffi::{
 use arkeon_ds_services::HostRtcClock;
 
 /// Erros observados ao executar o InitSystem original de Platinum.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatinumInitSystemError {
     /// A função original InitSystem não foi incluída no objeto host.
     EntryPointNotLinked,

@@ -27,7 +27,7 @@ use crate::nitro_fs_archive_registry::{
 };
 use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistry, NitroFsFileRegistryError};
 use crate::nitro_fs_file_runtime::NitroFsFileRuntime;
-use crate::nitro_fs_runtime::{NitroFsRuntime, NitroFsRuntimeError};
+use crate::nitro_fs_runtime::{NitroFsReader, NitroFsRuntime, NitroFsRuntimeError};
 use crate::nitro_fs_tables::{NitroFsLoadedTables, NitroFsTableView};
 
 static NEXT_RUNTIME_SESSION_KEY: AtomicU64 = AtomicU64::new(1);
@@ -693,7 +693,7 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
     /// contabilizados e bloqueiam unload/unregister até close_file.
     pub fn with_files<T>(
         &self,
-        operation: impl FnOnce(&NitroFsFileRegistry<&'reader mut R>) -> T,
+        operation: impl FnOnce(&NitroFsFileRegistry<NitroFsReader<'reader, R>>) -> T,
     ) -> Result<T, NitroFsArchiveSessionError> {
         let lease = self.acquire_main_rom()?;
         let result = operation(self.runtime.files());
@@ -709,7 +709,9 @@ impl<'reader, R: Read + Seek + Send> NitroFsArchiveSession<'reader, R> {
     /// protegidos pelo lease persistente sincronizado por with_files.
     pub fn with_guest_files<T>(
         &self,
-        operation: impl FnOnce(&NitroFsFileRuntime<R, &NitroFsFileRegistry<&'reader mut R>>) -> T,
+        operation: impl FnOnce(
+            &NitroFsFileRuntime<R, &NitroFsFileRegistry<NitroFsReader<'reader, R>>>,
+        ) -> T,
     ) -> Result<T, NitroFsArchiveSessionError> {
         let token = self
             .main_rom_token

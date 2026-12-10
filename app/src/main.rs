@@ -413,21 +413,31 @@ fn inspect_cartridge(
             runtime.transition_to(EnginePhase::LoadingGameData)?;
 
             // Keep the global Main Arena bindings alive until the guest session drops.
+            // O GameRuntime (declarado antes) sobrevive a este guard.
             let _arena_reset = HostArenaResetGuard;
-            let mut guest_session = preparation.install_into_guest_session()?;
+            let guest_session = preparation.install_into_guest_session()?;
+            runtime.attach_platinum_guest_session(guest_session)?;
 
-            // Use an independent handle: NitroFsRuntime owns its own reader borrow
-            // while the original NitroFs above remains the source for ARM9 staging.
-            let mut runtime_reader = File::open(path)?;
-            let mut nitro_runtime =
-                arkeon_engine::nitro_fs_runtime::NitroFsRuntime::new(&mut runtime_reader)?;
+            // O NitroFS persistente possui um handle independente do cartucho; o
+            // NitroFs original acima continua sendo a fonte do staging ARM9.
+            let runtime_reader: arkeon_engine::platinum_system_session::PlatinumCartridgeReader =
+                Box::new(File::open(path)?);
+            let nitro_runtime = arkeon_engine::nitro_fs_runtime::NitroFsRuntime::new_owned(
+                runtime_reader,
+                std::sync::Arc::new(
+                    arkeon_engine::nitro_fs_archive_registry::FsArchiveTokenRegistry::new(),
+                ),
+                arkeon_engine::data_vfs::DataVfs::empty(),
+            )?;
+            runtime.attach_platinum_nitro_fs(nitro_runtime)?;
 
             println!();
-            println!("Executando o InitSystem original de Pokémon Platinum...");
-            let report = arkeon_engine::platinum_init_system::run_platinum_init_system(
-                &mut guest_session,
-                &mut nitro_runtime,
-            )?;
+            println!(
+                "Executando InitSystem, InitVRAM e InitKeypadAndTouchpad originais no GameRuntime persistente..."
+            );
+            let boot = runtime.run_platinum_init_system()?.clone();
+            let report = &boot.init_system;
+            let post_init = &boot.post_init;
 
             println!("InitSystem retornou com sucesso.");
             println!(
@@ -445,11 +455,6 @@ fn inspect_cartridge(
                 "GX inicializado: {}; FAT: {} bytes; FNT: {} bytes; FAT/FNT total: {} bytes",
                 report.gx_initialized, report.fat_size, report.fnt_size, report.nitro_fs_table_size
             );
-
-            println!();
-            println!("Executando InitVRAM e InitKeypadAndTouchpad originais...");
-            let post_init =
-                arkeon_engine::platinum_post_init::run_platinum_post_init(&mut guest_session)?;
             println!(
                 "VRAM original: {} bytes zerados; OAM: {} palavras inicializadas; palette: {} bytes zerados",
                 post_init.cleared_vram_bytes,
@@ -461,53 +466,60 @@ fn inspect_cartridge(
                 post_init.vram_bank_controls, post_init.touch_adapter_initialized
             );
 
-            let _boot_binding = arkeon_engine::platinum_boot_ffi::bind_platinum_boot_api(
-                guest_session.memory_mut(),
-            );
-            let (top_backlight, bottom_backlight) =
-                arkeon_engine::platinum_boot_ffi::platinum_pm_backlight_state().ok_or_else(
-                    || std::io::Error::other("PM_GetBackLight não recebeu resposta PXI"),
-                )?;
-            println!(
-                "PM_GetBackLight original: tela superior {}; tela inferior {}",
-                if top_backlight { "ligada" } else { "desligada" },
-                if bottom_backlight {
-                    "ligada"
-                } else {
-                    "desligada"
-                }
-            );
+            // As etapas seguintes reutilizam a mesma sessão, heaps, gSystem e
+            // NitroFS retidos pelo runtime, como fará o laço de frames.
+            runtime.with_platinum_system_bindings(
+                || -> Result<(), Box<dyn std::error::Error>> {
+                    let (top_backlight, bottom_backlight) =
+                        arkeon_engine::platinum_boot_ffi::platinum_pm_backlight_state().ok_or_else(
+                            || std::io::Error::other("PM_GetBackLight não recebeu resposta PXI"),
+                        )?;
+                    println!(
+                        "PM_GetBackLight original: tela superior {}; tela inferior {}",
+                        if top_backlight { "ligada" } else { "desligada" },
+                        if bottom_backlight {
+                            "ligada"
+                        } else {
+                            "desligada"
+                        }
+                    );
 
-            println!("Executando sub_0202419C original...");
-            arkeon_engine::platinum_scene_ffi::run_original_platinum_scene_state_init();
-            if arkeon_engine::platinum_scene_ffi::platinum_scene_swap_is_pending() {
-                return Err(std::io::Error::other(
-                    "sub_0202419C não limpou o estado de troca de buffers",
-                )
-                .into());
-            }
-            println!(
-                "Estado de troca de buffers original inicializado; G3X_Reset/G3_SwapBuffers ainda pendentes."
-            );
+                    println!("Executando sub_0202419C original...");
+                    arkeon_engine::platinum_scene_ffi::run_original_platinum_scene_state_init();
+                    if arkeon_engine::platinum_scene_ffi::platinum_scene_swap_is_pending() {
+                        return Err(std::io::Error::other(
+                            "sub_0202419C não limpou o estado de troca de buffers",
+                        )
+                        .into());
+                    }
+                    println!(
+                        "Estado de troca de buffers original inicializado; G3X_Reset/G3_SwapBuffers ainda pendentes."
+                    );
 
-            println!("Executando InitRTC original de Pokémon Platinum...");
-            let rtc = arkeon_engine::platinum_rtc_ffi::run_original_platinum_rtc_init().map_err(
-                |code| std::io::Error::other(format!("InitRTC falhou com RTCResult={code}")),
-            )?;
+                    println!("Executando InitRTC original de Pokémon Platinum...");
+                    let rtc = arkeon_engine::platinum_rtc_ffi::run_original_platinum_rtc_init().map_err(
+                        |code| std::io::Error::other(format!("InitRTC falhou com RTCResult={code}")),
+                    )?;
+                    println!(
+                        "RTC original: 20{:02}-{:02}-{:02} {:02}:{:02}:{:02}; dia da semana {}; timestamp {}",
+                        rtc.year_since_2000,
+                        rtc.month,
+                        rtc.day,
+                        rtc.hour,
+                        rtc.minute,
+                        rtc.second,
+                        rtc.weekday,
+                        rtc.timestamp
+                    );
+                    println!("Prefixo de hardware de NitroMain validado até InitRTC.");
+                    println!(
+                        "InitApplication, SaveData_Init, áudio e loop de frames ainda não foram executados."
+                    );
+                    Ok(())
+                },
+            )??;
             println!(
-                "RTC original: 20{:02}-{:02}-{:02} {:02}:{:02}:{:02}; dia da semana {}; timestamp {}",
-                rtc.year_since_2000,
-                rtc.month,
-                rtc.day,
-                rtc.hour,
-                rtc.minute,
-                rtc.second,
-                rtc.weekday,
-                rtc.timestamp
-            );
-            println!("Prefixo de hardware de NitroMain validado até InitRTC.");
-            println!(
-                "InitApplication, SaveData_Init, áudio e loop de frames ainda não foram executados."
+                "Sessão ARM9, heaps, gSystem e NitroFS permanecem no GameRuntime até Stopped."
             );
         }
         DiagnosticAction::PrepareOsInit => {
