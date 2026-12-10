@@ -3354,10 +3354,10 @@ int Arkeon_SaveData_CardBackupTypeProbe(void)
 "#,
     );
 
-    let mut original_card_load =
-        extract_c_function_named(&savedata_source, "SaveData_CardLoad").unwrap_or_else(
-            |error| panic!("SaveData_CardLoad original não pôde ser extraída: {error}"),
-        );
+    let mut original_card_load = extract_c_function_named(&savedata_source, "SaveData_CardLoad")
+        .unwrap_or_else(|error| {
+            panic!("SaveData_CardLoad original não pôde ser extraída: {error}")
+        });
     replace_upstream_once(
         &mut original_card_load,
         "BOOL SaveData_CardLoad(",
