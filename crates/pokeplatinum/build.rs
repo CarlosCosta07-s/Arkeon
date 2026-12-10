@@ -3950,7 +3950,11 @@ fn main() {
         panic!("system.c upstream excede o limite de preparação da unidade host");
     }
     let system_global_definition = "System gSystem;";
-    if upstream_system_source.split(system_global_definition).count() != 2 {
+    if upstream_system_source
+        .split(system_global_definition)
+        .count()
+        != 2
+    {
         panic!("system.c deve conter exatamente uma definição global de System gSystem");
     }
     let system_without_global = upstream_system_source.replacen(
