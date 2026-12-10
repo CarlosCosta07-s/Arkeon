@@ -1433,8 +1433,8 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// Doze inicializadores originais já foram auditados e ligados ao host.
-/// As outras 26 entradas retornam UnsupportedInitializer; esta API não
+/// Dezessete inicializadores originais já foram auditados e ligados ao host.
+/// As outras 21 entradas retornam UnsupportedInitializer; esta API não
 /// representa ainda SaveData_Clear nem a criação completa de save novo.
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
@@ -1446,7 +1446,8 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         | "ChatotCry_Init"
         | "GlobalTrade_Init"
         | "Pokedex_Init"
-        | "RecordMixedRNG_Init" => 4,
+        | "RecordMixedRNG_Init"
+        | "Poketch_Init" => 4,
         "TrainerCaseSaveData_Init" => 4,
         _ => 1,
     }
@@ -3871,6 +3872,7 @@ mod upstream_save_table_tests {
             (2_u32, "Party_Init"),
             (3, "Bag_Init"),
             (4, "VarsFlags_Init"),
+            (5, "Poketch_Init"),
             (7, "Pokedex_Init"),
             (9, "PalPad_Init"),
             (11, "FieldOverworldSave_Init"),
@@ -3908,6 +3910,10 @@ mod upstream_save_table_tests {
             );
             let mut storage = AlignedSavePage([0xA5; 65_536]);
             let page = &mut storage.0[..body_size + 16];
+            if data_id == 5 {
+                // SaveTable_Clear zera a página antes de chamar a initFunc original.
+                page[..body_size].fill(0);
+            }
 
             initialize_supported_upstream_save_table_entry(data_id, page)
                 .expect("executar initFunc original");
@@ -4008,6 +4014,81 @@ mod upstream_save_table_tests {
                         "RecordMixedRNG_Init deve zerar os demais campos de cada registro"
                     );
                 }
+            } else if data_id == 5 {
+                #[repr(C)]
+                struct PoketchPokemonHistoryWire {
+                    species: u16,
+                    icon: u16,
+                    form: u32,
+                }
+                #[repr(C)]
+                struct PoketchWire {
+                    flags: u8,
+                    app_count: i8,
+                    app_index: i8,
+                    app_registry: [u8; 32],
+                    step_count: u32,
+                    alarm_bits: u16,
+                    dot_art: [u8; 120],
+                    calendar_mark_bitmap: u32,
+                    calendar_month: u8,
+                    mark_map_positions: [[u8; 2]; 6],
+                    pokemon_history_queue: [PoketchPokemonHistoryWire; 12],
+                }
+
+                assert_eq!(
+                    std::mem::size_of::<PoketchWire>(),
+                    body_size,
+                    "layout Rust de Poketch deve corresponder a Poketch_SaveSize original"
+                );
+                assert_eq!(
+                    page[std::mem::offset_of!(PoketchWire, flags)],
+                    0,
+                    "Poketch inicia com flags desativadas"
+                );
+                assert_eq!(
+                    page[std::mem::offset_of!(PoketchWire, app_count)],
+                    1,
+                    "Poketch_Init deve registrar o Digital Watch"
+                );
+                assert_eq!(
+                    page[std::mem::offset_of!(PoketchWire, app_index)],
+                    0,
+                    "Poketch deve iniciar no primeiro aplicativo"
+                );
+                let registry = std::mem::offset_of!(PoketchWire, app_registry);
+                assert_eq!(page[registry], 1, "Digital Watch usa o primeiro ID de aplicativo");
+                assert!(
+                    page[registry + 1..registry + 32].iter().all(|byte| *byte == 0),
+                    "os demais aplicativos devem iniciar desregistrados"
+                );
+                let steps = std::mem::offset_of!(PoketchWire, step_count);
+                assert_eq!(&page[steps..steps + 4], &[0, 0, 0, 0]);
+                let alarm = std::mem::offset_of!(PoketchWire, alarm_bits);
+                assert_eq!(&page[alarm..alarm + 2], &[0, 0]);
+                let dot_art = std::mem::offset_of!(PoketchWire, dot_art);
+                assert!(
+                    page[dot_art..dot_art + 120].iter().all(|byte| *byte == 0),
+                    "dot art novo deve iniciar vazio após SaveTable_Clear"
+                );
+                let calendar = std::mem::offset_of!(PoketchWire, calendar_mark_bitmap);
+                assert_eq!(&page[calendar..calendar + 4], &[0, 0, 0, 0]);
+                assert_eq!(
+                    page[std::mem::offset_of!(PoketchWire, calendar_month)],
+                    1,
+                    "Poketch deve iniciar no mês 1"
+                );
+                let markers = std::mem::offset_of!(PoketchWire, mark_map_positions);
+                assert_eq!(
+                    &page[markers..markers + 12],
+                    &[104, 152, 120, 152, 136, 152, 152, 152, 168, 152, 184, 152],
+                    "marcadores do mapa devem corresponder à tabela original de Platinum"
+                );
+                let history = std::mem::offset_of!(PoketchWire, pokemon_history_queue);
+                assert!(
+                    page[history..body_size].iter().all(|byte| *byte == 0),
+                    "histórico Pokémon deve iniciar vazio"
+                );
             } else if data_id == 2 {
                 assert_eq!(
                     i32::from_le_bytes(page[0..4].try_into().unwrap()),

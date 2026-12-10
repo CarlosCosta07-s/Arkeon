@@ -92,11 +92,12 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 16] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 17] = [
     "FieldOverworldSave_Init",
     "Party_Init",
     "Bag_Init",
     "VarsFlags_Init",
+    "Poketch_Init",
     "PalPad_Init",
     "RegulationBattles_Init",
     "Journal_Init10",
@@ -1160,6 +1161,70 @@ fn extract_c_function_named(source: &str, name: &str) -> Result<String, String> 
     Ok(definitions.remove(0))
 }
 
+fn extract_c_static_initializer_named(source: &str, name: &str) -> Result<String, String> {
+    let mut declarations = Vec::new();
+
+    for (index, _) in source.match_indices(name) {
+        let suffix = &source[index + name.len()..];
+        let Some(array_close) = suffix.find(']') else {
+            continue;
+        };
+        if !suffix[array_close + 1..].trim_start().starts_with("= {") {
+            continue;
+        }
+        declarations.push((index, array_close));
+    }
+
+    if declarations.len() != 1 {
+        return Err(format!(
+            "declaração de inicializador estático {name} deveria aparecer uma vez no upstream; encontradas {}",
+            declarations.len()
+        ));
+    }
+
+    let (name_start, array_close) = declarations[0];
+    let declaration_start = source[..name_start]
+        .rfind("static const struct {")
+        .ok_or_else(|| format!("tipo da declaração estática {name} não encontrado"))?;
+    let after_array = name_start + name.len() + array_close + 1;
+    let assignment = source[after_array..]
+        .find("= {")
+        .ok_or_else(|| format!("inicializador de {name} não encontrado"))?;
+    let brace_start = after_array + assignment + 2;
+
+    let mut depth = 0_i32;
+    let mut closing_brace = None;
+    for (offset, byte) in source.as_bytes()[brace_start..].iter().copied().enumerate() {
+        match byte {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    closing_brace = Some(brace_start + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let closing_brace = closing_brace
+        .ok_or_else(|| format!("inicializador de {name} não foi fechado"))?;
+    let mut declaration_end = closing_brace + 1;
+    while source
+        .as_bytes()
+        .get(declaration_end)
+        .is_some_and(u8::is_ascii_whitespace)
+    {
+        declaration_end += 1;
+    }
+    if source.as_bytes().get(declaration_end) != Some(&b';') {
+        return Err(format!("declaração de {name} não termina em ponto e vírgula"));
+    }
+
+    Ok(source[declaration_start..=declaration_end].to_owned())
+}
+
 fn parse_c_enum_values(source: &str, enum_name: &str) -> Result<BTreeMap<String, u32>, String> {
     let marker = format!("enum {enum_name}");
     let enum_start = source
@@ -1750,6 +1815,16 @@ fn write_upstream_save_table_size_probe(
 
         if init_function == "PalPad_Init" {
             generated_unit.push_str("#include \"constants/charcode.h\"\n");
+        }
+
+        if init_function == "Poketch_Init" {
+            generated_unit.push_str(&extract_c_static_initializer_named(
+                &source,
+                "sDefaultMapMarkers",
+            )?);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&extract_c_function_named(&source, "Poketch_RegisterApp")?);
+            generated_unit.push_str("\n\n");
         }
 
         if init_function == "Pokedex_Init" {
