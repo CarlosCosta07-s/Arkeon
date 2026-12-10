@@ -818,9 +818,9 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Preservar o corpo original de `NitroMain`; exportar o símbolo esperado por um wrapper que só replica a limpeza BSS de `gIgnoreCartridgeForWake` que o `crt0` faria antes da entrada.
 - [x] Gerar `fade_types.h` da tabela upstream fixada e acrescentar os contratos declarativos Nitro/NNS necessários à compilação, sem adicionar implementações de sucesso vazio.
 - [x] Classificar as novas globais graváveis de `main.c` no guarda de reset; manter o teste de inventário ELF sem enfraquecê-lo.
-- [x] Validar formatação, compilação host, testes do workspace, SaveTable, ABI C/Rust, Clippy e ícone em Linux e Windows; compilar SDL3/OpenGL na CI #48610411051.
-- [x] Gerar inventário reproduzível das referências indefinidas de `main_upstream.o`: 65 diretas, 11 resolvidas no arquivo Platinum, 54 externas; 6 dessas já têm exports em outros arquivos estáticos/rlibs do workspace. Entre as 48 ainda sem definição encontrada, 3 são símbolos do toolchain/runtime C e 45 são dependências de jogo/serviços.
-- [ ] Confirmar por grafo de relocações quais dessas dependências são realmente alcançáveis a partir de `NitroMain`; o relatório de call graph está na CI #48618575173 e aguarda validação.
+- [x] Validar formatação, compilação host, testes do workspace, SaveTable, ABI C/Rust, Clippy e ícone em Linux e Windows; compilar SDL3/OpenGL e cross-compile Android arm64 na CI [#48624756420](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48624756420).
+- [x] Gerar inventário reproduzível das referências indefinidas de `main_upstream.o`: 65 diretas, 13 resolvidas dentro de `arkeon-pokeplatinum`, 52 externas; 6 destas têm exports em outros arquivos estáticos/rlibs do workspace e 46 não foram encontradas no workspace (3 de toolchain/runtime C e 43 de jogo/serviços).
+- [x] Confirmar por grafo de relocações de primeiro objeto as dependências alcançáveis de `NitroMain`: 13 funções internas e 64 referências externas; 13 resolvidas dentro da biblioteca Platinum, 6 no workspace e 45 ainda sem definição encontrada. Validado na CI [#48624756420](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48624756420).
 - [ ] Implementar e testar a closure transitiva mínima de serviços reais, memória e scheduler necessária para a inicialização original.
 - [ ] Ligar `NitroMain` ao `GameRuntime` e demonstrar execução headless com ROM local antes de solicitar a primeira apresentação de tela.
 
@@ -836,6 +836,19 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Adicionar testes de ABI para a sequência LCRNG, ARNG, a sequência MT19937 de seed 5489 e a restauração de power-on.
 - [x] Validar em [CI #48617474002](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48617474002): Linux e Windows passaram formatação, compilação host, testes, SaveTable, ABI C/Rust, Clippy e ícone; SDL3/OpenGL passou; Android arm64 cross-compile passou.
 - [ ] Integrar os estados C de RNG ao escopo de execução do jogo e garantir que o reset ocorra somente depois da parada de todas as threads/callbacks. A unidade está disponível no arquivo estático, mas ainda não há execução do jogo.
-- [ ] Continuar a análise da closure alcançável de `NitroMain`; a auditoria por relocação está em validação na CI #48618575173.
+- [x] Concluir a auditoria inicial de relocação de `NitroMain` na CI [#48624756420](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48624756420); a closure permanece limitada ao primeiro objeto e não substitui o link transitivo.
 
-**Limite:** a presença destas funções na biblioteca não significa que toda a engine matemática esteja portada nem que uma ROM tenha executado RNG em gameplay. Não foi feita chamada a `NitroMain`, não há tela de título e não há primeiro frame de jogo.
+**Limite:** a presença destas funções na biblioteca não significa que toda a engine matemática esteja portada nem que uma ROM tenha executado RNG em gameplay. A auditoria de primeiro objeto de `NitroMain` passou, mas ainda não existe link transitivo nem chamada do entrypoint pelo aplicativo; não há tela de título nem primeiro frame de jogo.
+
+ 
+### Subetapa 1.43 — Player_Init original e cobertura host da SaveTable
+
+- [x] Adicionar o ID 1, `Player_Init`, à lista de inicializadores originais host-safe: cobertura de 21 para 22 de 38.
+- [x] Extrair e compilar o corpo original de `Player_Init` com `Options_Init`, `TrainerInfo_SetGameCode`, `TrainerInfo_Init`, `Coins_Init` e `PlayTime_Init), preservando C original e renomeando apenas os símbolos auxiliares locais.
+- [x] Preservar as definições de build Platinum/English do Meson upstream e sincronizar as três fontes adicionais exigidas pelo gerador.
+- [x] Validar opções padrão, idioma/código de jogo, moedas, tempo e limites da página na suíte `upstream_save_table_tests`.
+- [x] Passar Linux, Windows, SDL3/OpenGL e cross-compile Android arm64 na CI [#48624756420](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48624756420).
+- [ ] Implementar e validar os outros 16 inicializadores restantes e então integrar `SaveTable_Clear` completo.
+- [ ] Ligar `SaveData_Init` original ao CARD host persistente e testar a criação/carregamento de um save válido antes de ligar `NitroMain` ao ciclo de aplicação.
+
+**Limite:** a execução isolada de 22 initFuncs não equivale a executar `SaveTable_Clear` com todas as 38 entradas. `SaveData_Init` continua sem execução, e o aplicativo ainda não chama `NitroMain`.
