@@ -478,6 +478,18 @@ fn inspect_cartridge(
                 }
             );
 
+            println!("Executando sub_0202419C original...");
+            arkeon_engine::platinum_scene_ffi::run_original_platinum_scene_state_init();
+            if arkeon_engine::platinum_scene_ffi::platinum_scene_swap_is_pending() {
+                return Err(std::io::Error::other(
+                    "sub_0202419C não limpou o estado de troca de buffers",
+                )
+                .into());
+            }
+            println!(
+                "Estado de troca de buffers original inicializado; G3X_Reset/G3_SwapBuffers ainda pendentes."
+            );
+
             println!("Executando InitRTC original de Pokémon Platinum...");
             let rtc = arkeon_engine::platinum_rtc_ffi::run_original_platinum_rtc_init().map_err(
                 |code| std::io::Error::other(format!("InitRTC falhou com RTCResult={code}")),
