@@ -63,7 +63,7 @@ jobs:
 
   sdl3-opengl:
     name: Compile SDL3 OpenGL host
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out Arkeon with SHA-256 Git objects
         shell: bash
