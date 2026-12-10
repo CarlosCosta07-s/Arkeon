@@ -1985,6 +1985,12 @@ fn write_upstream_save_table_size_probe(
                 replace_upstream_once(&mut helper, original_signature, local_signature, context)?;
 
                 match helper_name {
+                    "CharCode_FillWith" => replace_upstream_once(
+                        &mut helper,
+                        "int i;\n    for (i = 0; i < num; i++) {",
+                        "u32 i;\n    for (i = 0; i < num; i++) {",
+                        "índice unsigned de CharCode_FillWith",
+                    )?,
                     "CharCode_FillWithEOS" => replace_upstream_once(
                         &mut helper,
                         "CharCode_FillWith(str, CHAR_EOS, num);",
@@ -2003,6 +2009,12 @@ fn write_upstream_save_table_size_probe(
                             "gGameVersion",
                             "Arkeon_MailboxInit_GameVersion",
                             "game version global de Mail_Reset",
+                        )?;
+                        replace_upstream_once(
+                            &mut helper,
+                            "mail->mailType = MAIL_TYPE_NONE;",
+                            "mail->mailType = (u8)MAIL_TYPE_NONE;",
+                            "conversão explícita do sentinel u16 para Mail.mailType u8",
                         )?;
                         replace_upstream_once(
                             &mut helper,
