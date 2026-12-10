@@ -899,6 +899,6 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Extrair LCRNG_NextFrom, EncodeData, Pokemon_EncryptData e Pokemon_Init originais em uma unidade C local.
 - [x] Substituir somente o GF_ASSERT que dependeria do Pokemon_GetValue amplo na unidade isolada; o probe verifica os seis Pokemon completos e o estado zero do histórico.
 - [x] Adicionar comparação integral de MigratedPokemon e verificação dos bytes de guarda após a página.
-- [ ] Validar Linux, Windows, Clippy, ABI C/Rust e Android arm64 antes de promover cobertura 27/38.
+- [x] Validar Linux, Windows, testes da SaveTable, Clippy, ABI C/Rust, SDL3/OpenGL e cross-compile Android arm64; cobertura confirmada 27/38.
 
 **Limite:** initializer de save com Pokemon_Init original testado no ABI host; não valida layout serializado ARM32 nem habilita SaveData_Init/NitroMain.
