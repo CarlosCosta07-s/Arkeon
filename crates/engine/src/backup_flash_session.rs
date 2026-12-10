@@ -8,9 +8,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::path::{Path, PathBuf};
 
-use arkeon_ds_services::{
-    BackupFlashDevice, BackupFlashError, BackupFlashType,
-};
+use arkeon_ds_services::{BackupFlashDevice, BackupFlashError, BackupFlashType};
 
 use crate::save_file_store::{SaveFileStore, SaveFileStoreError};
 
@@ -163,10 +161,7 @@ impl BackupFlashFileSession {
     /// Para um arquivo inexistente, usa criação condicional. Para um arquivo
     /// existente, usa substituição condicionada ao snapshot original. O snapshot
     /// interno só é atualizado depois de a gravação atômica ter sucesso.
-    pub fn persist(
-        &mut self,
-        owner_id: u32,
-    ) -> Result<(), BackupFlashFileSessionError> {
+    pub fn persist(&mut self, owner_id: u32) -> Result<(), BackupFlashFileSessionError> {
         let image = self.device.image_snapshot(owner_id)?;
         match self.expected_snapshot.as_deref() {
             Some(expected) => self.store.write_atomic_if_unchanged(expected, &image)?,
@@ -180,10 +175,8 @@ impl BackupFlashFileSession {
 #[cfg(test)]
 mod tests {
     use super::{BackupFlashFileSession, BackupFlashFileSessionError};
-    use arkeon_ds_services::{
-        BACKUP_FLASH_2MBIT_BYTES, BackupFlashType,
-    };
     use crate::save_file_store::{SaveFileStore, SaveFileStoreError};
+    use arkeon_ds_services::{BACKUP_FLASH_2MBIT_BYTES, BackupFlashType};
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -218,18 +211,19 @@ mod tests {
     fn creates_a_new_erased_flash_only_when_first_persisted() {
         let directory = TestDirectory::new();
         let path = directory.save_path();
-        let mut session =
-            BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
-                .expect("abrir flash inexistente");
+        let mut session = BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
+            .expect("abrir flash inexistente");
 
         assert!(!session.has_persisted_image());
         assert!(!path.exists());
         assert_eq!(session.capacity_bytes(), BACKUP_FLASH_2MBIT_BYTES);
 
         session.lock(11).expect("bloquear flash");
-        assert!(session
-            .identify(11, BackupFlashType::Flash2Mbit)
-            .expect("identificar 2 Mbit"));
+        assert!(
+            session
+                .identify(11, BackupFlashType::Flash2Mbit)
+                .expect("identificar 2 Mbit")
+        );
         session
             .write_and_verify(11, 0x120, b"PLATINUM")
             .expect("gravar dados de teste");
@@ -250,9 +244,8 @@ mod tests {
     fn reopens_a_persisted_flash_image_and_reads_the_same_bytes() {
         let directory = TestDirectory::new();
         let path = directory.save_path();
-        let mut first =
-            BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
-                .expect("abrir chip novo");
+        let mut first = BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
+            .expect("abrir chip novo");
         first.lock(1).expect("bloquear primeira sessão");
         first
             .write_and_verify(1, 0x200, b"SAVE-DATA")
@@ -260,9 +253,8 @@ mod tests {
         first.persist(1).expect("persistir conteúdo");
         first.unlock(1).expect("desbloquear primeira sessão");
 
-        let second =
-            BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
-                .expect("reabrir chip persistido");
+        let second = BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
+            .expect("reabrir chip persistido");
         assert!(second.has_persisted_image());
         second.lock(2).expect("bloquear segunda sessão");
         let mut readback = [0; 9];
@@ -277,12 +269,10 @@ mod tests {
     fn stale_sessions_cannot_overwrite_a_newer_save_image() {
         let directory = TestDirectory::new();
         let path = directory.save_path();
-        let mut first =
-            BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
-                .expect("abrir primeira sessão");
-        let mut stale =
-            BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
-                .expect("abrir sessão concorrente");
+        let mut first = BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
+            .expect("abrir primeira sessão");
+        let mut stale = BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
+            .expect("abrir sessão concorrente");
 
         first.lock(1).expect("bloquear primeira");
         stale.lock(2).expect("bloquear segunda");
@@ -314,12 +304,10 @@ mod tests {
     fn concurrent_initial_sessions_cannot_both_create_the_same_save_file() {
         let directory = TestDirectory::new();
         let path = directory.save_path();
-        let mut first =
-            BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
-                .expect("abrir sessão inicial A");
-        let mut second =
-            BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
-                .expect("abrir sessão inicial B");
+        let mut first = BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
+            .expect("abrir sessão inicial A");
+        let mut second = BackupFlashFileSession::open(&path, BackupFlashType::Flash2Mbit)
+            .expect("abrir sessão inicial B");
 
         first.lock(1).expect("bloquear A");
         second.lock(2).expect("bloquear B");
@@ -361,6 +349,9 @@ mod tests {
                 }
             ))
         ));
-        assert_eq!(fs::read(&path).expect("arquivo original intacto"), [0xA5; 32]);
+        assert_eq!(
+            fs::read(&path).expect("arquivo original intacto"),
+            [0xA5; 32]
+        );
     }
 }

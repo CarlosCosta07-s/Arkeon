@@ -6,6 +6,7 @@
 pub mod alarm;
 pub mod audio_output;
 pub mod audio_sequence;
+pub mod backup_flash_session;
 pub mod battle_remaster;
 pub mod cartridge_install;
 pub mod data_vfs;
@@ -75,7 +76,6 @@ pub mod platinum_rtc_ffi;
 #[allow(unsafe_code)]
 pub mod platinum_scene_ffi;
 pub mod pxi_ffi;
-pub mod backup_flash_session;
 pub mod save_data_session;
 pub mod save_file_store;
 pub mod settings;
