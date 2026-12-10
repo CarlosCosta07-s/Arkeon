@@ -2688,7 +2688,6 @@ mod ffi {
         values
     }
 
-
     #[cfg(test)]
     pub(super) fn daycare_init_layout() -> [usize; 10] {
         let mut values = [0_usize; 10];
@@ -4120,7 +4119,6 @@ mod upstream_save_table_tests {
                     page[history..body_size].iter().all(|byte| *byte == 0),
                     "histórico Pokémon deve iniciar vazio"
                 );
-
             } else if data_id == 8 {
                 let layout = super::ffi::daycare_init_layout();
                 assert_eq!(
@@ -4141,7 +4139,9 @@ mod upstream_save_table_tests {
                 let mut encoded_blocks: Option<&[u8]> = None;
                 for offset in box_offsets {
                     assert!(
-                        page[offset..offset + data_offset].iter().all(|byte| *byte == 0),
+                        page[offset..offset + data_offset]
+                            .iter()
+                            .all(|byte| *byte == 0),
                         "BoxPokemon deve iniciar com personality, flags e checksum zerados"
                     );
                     let start = offset + data_offset;
@@ -4172,7 +4172,9 @@ mod upstream_save_table_tests {
                 }
                 for field_offset in [layout[6], layout[7], layout[8], layout[9]] {
                     assert!(
-                        page[field_offset..field_offset + 4].iter().all(|byte| *byte == 0),
+                        page[field_offset..field_offset + 4]
+                            .iter()
+                            .all(|byte| *byte == 0),
                         "personality, stepCounter e passos devem iniciar em zero"
                     );
                 }
