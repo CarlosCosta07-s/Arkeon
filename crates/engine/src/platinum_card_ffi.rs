@@ -574,6 +574,8 @@ mod tests {
         platinum_card_backup_api_failure_count,
     };
     use crate::backup_flash_session::BackupFlashFileSession;
+    use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
+    use crate::platinum_boot_ffi::{bind_platinum_boot_api, os_get_lock_id, os_release_lock_id};
     use arkeon_ds_services::BackupFlashType;
     use std::ffi::c_void;
     use std::fs;
@@ -685,6 +687,45 @@ mod tests {
 
         card_unlock_backup(0x40);
         assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
+    }
+
+    #[test]
+    fn card_backup_uses_lock_ids_allocated_by_the_real_os_system_work_pool() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut arm9 = GuestMemorySession::new(4096, 4096);
+        arm9.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
+        arm9.initialize_os_lock_pair_with_host_peer(32)
+            .expect("concluir handshake OS_InitLock antes de reservar IDs");
+        let _boot_binding = bind_platinum_boot_api(&mut arm9);
+
+        let lock_id = os_get_lock_id();
+        assert_eq!(lock_id, 0x40);
+
+        let directory = TestDirectory::new();
+        let mut save = BackupFlashFileSession::open(
+            directory.save_path(),
+            BackupFlashType::Flash2Mbit,
+        )
+        .expect("abrir arquivo de backup");
+        let _card_binding = bind_platinum_card_backup_api(&mut save);
+
+        card_lock_backup(lock_id as u16);
+        assert_eq!(
+            card_get_current_backup_type(),
+            super::CARD_BACKUP_TYPE_NOT_USE
+        );
+        assert!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_2MBITS) != 0);
+        assert_eq!(
+            card_get_current_backup_type(),
+            CARD_BACKUP_TYPE_FLASH_2MBITS
+        );
+        card_unlock_backup(lock_id as u16);
+
+        os_release_lock_id(lock_id as u16);
+        assert_eq!(os_get_lock_id(), lock_id);
+        os_release_lock_id(lock_id as u16);
     }
 
     #[test]
