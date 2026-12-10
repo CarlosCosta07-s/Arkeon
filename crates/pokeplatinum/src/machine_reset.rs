@@ -44,6 +44,12 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ),
     // Ponteiro global da unidade original de RecordMixedRNG_Init.
     ("sRNGCollection", UnitGlobalReset::ClearedByMachineReset),
+    // Fluxo LCRNG original de math_util.c.
+    ("sLCRNGState", UnitGlobalReset::ClearedByMachineReset),
+    // Estado MT19937 original de math_util.c.
+    ("sMTRNGState", UnitGlobalReset::ClearedByMachineReset),
+    ("sMTRNGIndex", UnitGlobalReset::ClearedByMachineReset),
+    ("sMTRNGXor", UnitGlobalReset::NeverWrittenInitializedData),
     // main.c: NitroMain chama InitApplication antes de RunApplication; os três
     // campos de ApplicationArgs são escritos no fluxo que enfileira a aplicação.
     (
@@ -74,6 +80,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
     // de ponteiro de dados é idêntica no ABI C das plataformas suportadas.
     #[allow(non_upper_case_globals)]
@@ -95,6 +102,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
         Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
         Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
+        Arkeon_Pokeplatinum_ResetRngUnitGlobals();
         core::ptr::addr_of_mut!(sRNGCollection).write(core::ptr::null_mut());
     }
 }

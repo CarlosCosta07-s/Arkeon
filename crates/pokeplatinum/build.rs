@@ -1113,6 +1113,108 @@ fn extract_c_function(source: &str, signature: &str) -> Result<String, String> {
     Err(format!("fim de arquivo antes do fechamento de {signature}"))
 }
 
+fn extract_c_global_declaration(source: &str, declaration: &str) -> Result<String, String> {
+    let matches: Vec<_> = source
+        .lines()
+        .filter(|line| line.trim() == declaration)
+        .collect();
+    if matches.len() != 1 {
+        return Err(format!(
+            "declaração global {declaration} deveria aparecer uma vez no upstream; encontradas {}",
+            matches.len()
+        ));
+    }
+    Ok(matches[0].trim().to_owned())
+}
+
+/// Gera uma unidade C estreita com os fluxos RNG originais de math_util.c.
+///
+/// Somente as rotinas RNG são extraídas: compilar o math_util.c inteiro também
+/// puxaria funções de geometria/fixed-point e heap que não fazem parte desta
+/// fronteira. Os corpos e constantes são lidos da revisão upstream fixada,
+/// não reescritos em outra linguagem.
+fn write_upstream_rng_unit(
+    math_source_path: &Path,
+    math_header_path: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let source = fs::read_to_string(math_source_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", math_source_path.display()))?;
+    let header = fs::read_to_string(math_header_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", math_header_path.display()))?;
+    if source.len() > 1024 * 1024 || header.len() > 256 * 1024 {
+        return Err("math_util.c/math_util.h excede o limite de extração RNG".to_owned());
+    }
+
+    let mut generated = String::from(
+        "/* Generated from pret/pokeplatinum math_util.c/math_util.h.\\n\\
+         * Upstream revision: 79f40c44924565dc1e88a498db9728f633dabe01.\\n\\
+         * Only the original Platinum RNG routines are included in this unit.\\n\\
+         */\\n#include <nitro/types.h>\\n#include <string.h>\\n\\n",
+    );
+
+    for name in ["LCRNG_MULTIPLIER", "LCRNG_INCREMENT"] {
+        generated.push_str(&extract_c_macro(&header, name)?);
+        generated.push('\n');
+    }
+    generated.push('\n');
+
+    for name in [
+        "MT19937_N",
+        "MT19937_M",
+        "MT19937_W",
+        "MT19937_R",
+        "MT19937_F",
+        "MT19937_A",
+        "MT19937_B",
+        "MT19937_C",
+        "MT19937_S",
+        "MT19937_T",
+        "MT19937_U",
+        "MT19937_L",
+        "MT19937_UMASK",
+        "MT19937_LMASK",
+        "MT19937_DEFAULT_SEED",
+    ] {
+        generated.push_str(&extract_c_macro(&source, name)?);
+        generated.push('\n');
+    }
+    generated.push('\n');
+
+    for declaration in [
+        "static u32 sLCRNGState;",
+        "static u32 sMTRNGState[MT19937_N];",
+        "static int sMTRNGIndex = MT19937_N + 1;",
+        "static u32 sMTRNGXor[2] = { 0, MT19937_A };",
+    ] {
+        generated.push_str(&extract_c_global_declaration(&source, declaration)?);
+        generated.push('\n');
+    }
+    generated.push('\n');
+
+    for signature in [
+        "u32 LCRNG_GetSeed()",
+        "void LCRNG_SetSeed(u32 seed)",
+        "u16 LCRNG_Next()",
+        "u32 ARNG_Next(u32 seed)",
+        "void MTRNG_SetSeed(u32 seed)",
+        "u32 MTRNG_Next()",
+    ] {
+        generated.push_str(&extract_c_function(&source, signature)?);
+        generated.push_str("\n\n");
+    }
+
+    // sMTRNGXor is immutable after initialization; only the BSS/global state
+    // is restored when the emulated machine returns to power-on.
+    generated.push_str(
+        "void Arkeon_Pokeplatinum_ResetRngUnitGlobals(void)\n{\n    sLCRNGState = 0;\n    memset(sMTRNGState, 0, sizeof(sMTRNGState));\n    sMTRNGIndex = MT19937_N + 1;\n}\n",
+    );
+
+    fs::write(out_dir.join("platinum_rng_upstream.c"), generated)
+        .map_err(|error| format!("não foi possível gerar unidade RNG Platinum: {error}"))?;
+    Ok(())
+}
+
 fn extract_c_function_named(source: &str, name: &str) -> Result<String, String> {
     let marker = format!("{name}(");
     let mut definitions = Vec::new();
@@ -3875,6 +3977,13 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     )
     .expect("gerar probes C das funções originais do backup/save");
 
+    write_upstream_rng_unit(
+        &upstream_source_dir.join("math_util.c"),
+        &upstream_include_dir.join("math_util.h"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("rotinas RNG originais de Platinum não puderam ser preparadas: {error}"));
+
     let mut native_build = cc::Build::new();
     native_build
         .file("src/coins_upstream.c")
@@ -3886,6 +3995,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/main_upstream.c")
         .file("src/rtc_upstream.c")
         .file("src/scene_state_upstream.c")
+        .file(out_dir.join("platinum_rng_upstream.c"))
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
