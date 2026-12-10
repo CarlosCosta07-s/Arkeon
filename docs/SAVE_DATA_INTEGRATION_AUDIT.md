@@ -239,7 +239,7 @@ Todos os novos casos usam somente buffers inventados e tamanhos medidos das fun�
 ## Próximos passos de implementação
 
 1. CI 1675 concluída: Linux e Windows passaram por formatação, testes, SaveTable, ABI C/Rust, Clippy e SVG; Android arm64 passou pela compilação cruzada do runtime e da fronteira C/Rust.
-2. Construir a ponte C/Rust para as 38 `initFunc` originais de `gSaveTable`, sem replicar manualmente os valores iniciais, e usar esse corpo para implementar o primeiro save `Empty`/`fullSaveRequired`.
+2. Ampliar a ponte C/Rust e fechar a cobertura das 38 `initFunc` originais de `gSaveTable` — atualmente 16 são executáveis/testadas em isolamento e 22 permanecem pendentes — antes de integrar o primeiro save `Empty`/`fullSaveRequired`.
 3. Coordenar a persistência dos extras de `gExtraSaveTable` com o bloco principal e o estado de chaves do `MiscSaveBlock`, incluindo os casos espelhados.
 4. Definir um lock de sessão/caminho para impedir escritores concorrentes entre a verificação do snapshot e a troca atômica.
 5. Conectar carregamento e gravação ao bootstrap nativo de Platinum, entregando o `SaveData` validado ao `FieldSystem` antes da primeira cena jogável.
