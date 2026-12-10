@@ -1453,7 +1453,8 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         | "Poketch_Init"
         | "Daycare_Init"
         | "ImageClips_Init"
-        | "FieldOverworldState_Init" | "Underground_Init" => 4,
+        | "FieldOverworldState_Init"
+        | "Underground_Init" => 4,
         "TrainerCaseSaveData_Init" | "Player_Init" | "Mailbox_Init" => 4,
         "SystemData_Clear" => 8,
         _ => 1,
