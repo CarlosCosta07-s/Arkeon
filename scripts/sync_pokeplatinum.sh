@@ -37,6 +37,7 @@ printf '%s\n' \
     '/src/math_util.c' \
     '/src/main.c' \
     '/src/system.c' \
+    '/generated/fade_types.txt' \
     '/generated/vars_flags.txt' \
     '/generated/game_records.txt' \
     '/generated/pokemon_data_params.txt' \
@@ -193,6 +194,7 @@ for path in \
     src/math_util.c \
     src/main.c \
     src/system.c \
+    generated/fade_types.txt \
     generated/vars_flags.txt \
     generated/game_records.txt \
     generated/pokemon_data_params.txt \

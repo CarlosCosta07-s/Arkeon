@@ -3152,6 +3152,7 @@ fn main() {
     let upstream_include_dir = upstream_root.join("include");
 
     let upstream_paths = [
+        upstream_root.join("generated/fade_types.txt"),
         upstream_root.join("generated/vars_flags.txt"),
         upstream_root.join("generated/pokemon_data_params.txt"),
         upstream_root.join("generated/species.txt"),
@@ -3416,6 +3417,14 @@ fn main() {
     });
     write_seal_id_header(&upstream_root.join("generated/seals.txt"), &out_dir)
         .unwrap_or_else(|error| panic!("enum SealID do upstream não pôde ser gerado: {error}"));
+    write_c_enum_header(
+        &upstream_root.join("generated/fade_types.txt"),
+        &out_dir,
+        "fade_types.h",
+        "FadeType",
+        "ARKEON_GENERATED_FADE_TYPES_H",
+    )
+    .unwrap_or_else(|error| panic!("enum FadeType upstream não pôde ser gerado: {error}"));
     write_c_enum_header(
         &upstream_root.join("generated/species.txt"),
         &out_dir,
