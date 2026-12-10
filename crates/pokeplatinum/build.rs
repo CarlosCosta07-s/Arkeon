@@ -92,7 +92,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 17] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 18] = [
     "FieldOverworldSave_Init",
     "Party_Init",
     "Bag_Init",
@@ -109,6 +109,7 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 17] = [
     "SealCase_Init",
     "WiFiPlazaQuestion_Init",
     "Pokedex_Init",
+    "Daycare_Init",
     "RecordMixedRNG_Init",
 ];
 
@@ -1792,6 +1793,102 @@ fn write_upstream_save_table_size_probe(
             )?;
             generated_unit.push_str(&party_init_with_capacity);
             generated_unit.push_str("\n\n");
+        }
+
+        if init_function == "Daycare_Init" {
+            let pokemon_source_path = source_dir.join("pokemon.c");
+            let math_source_path = source_dir.join("math_util.c");
+            let math_header_path = source_dir
+                .parent()
+                .unwrap_or(source_dir)
+                .join("include/math_util.h");
+            let pokemon_source = fs::read_to_string(&pokemon_source_path).map_err(|error| {
+                format!(
+                    "não foi possível ler {}: {error}",
+                    pokemon_source_path.display()
+                )
+            })?;
+            let math_source = fs::read_to_string(&math_source_path).map_err(|error| {
+                format!(
+                    "não foi possível ler {}: {error}",
+                    math_source_path.display()
+                )
+            })?;
+            let math_header = fs::read_to_string(&math_header_path).map_err(|error| {
+                format!(
+                    "não foi possível ler {}: {error}",
+                    math_header_path.display()
+                )
+            })?;
+            if pokemon_source.len() > 2 * 1024 * 1024 || math_source.len() > 512 * 1024 {
+                return Err("fontes Daycare/Pokémon/RNG excedem o limite de auditoria".to_owned());
+            }
+            println!("cargo:rerun-if-changed={}", pokemon_source_path.display());
+            println!("cargo:rerun-if-changed={}", math_source_path.display());
+            println!("cargo:rerun-if-changed={}", math_header_path.display());
+
+            generated_unit.push_str("#include \"pokemon.h\"\n");
+            generated_unit.push_str(&extract_c_macro(&math_header, "LCRNG_MULTIPLIER")?);
+            generated_unit.push('\n');
+            generated_unit.push_str(&extract_c_macro(&math_header, "LCRNG_INCREMENT")?);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&extract_c_function(
+                &math_source,
+                "static u16 LCRNG_NextFrom(u32 *seed)",
+            )?);
+            generated_unit.push_str("\n\n");
+
+            let mut encode_data = extract_c_function(
+                &math_source,
+                "void EncodeData(void *data, u32 size, u32 seed)",
+            )?;
+            replace_upstream_once(
+                &mut encode_data,
+                "for (int i = 0; i < size / 2; i++) {",
+                "for (u32 i = 0; i < size / 2; i++) {",
+                "índice unsigned da rotina EncodeData no host para Daycare",
+            )?;
+            replace_upstream_once(
+                &mut encode_data,
+                "void EncodeData(",
+                "static void Arkeon_DaycareInit_EncodeData(",
+                "símbolo local EncodeData de Daycare_Init",
+            )?;
+            generated_unit.push_str(&encode_data);
+            generated_unit.push_str("\n\n");
+
+            let mut encrypt_data = extract_c_function(
+                &pokemon_source,
+                "static void Pokemon_EncryptData(void *data, u32 bytes, u32 seed)",
+            )?;
+            replace_upstream_once(
+                &mut encrypt_data,
+                "EncodeData(data, bytes, seed);",
+                "Arkeon_DaycareInit_EncodeData(data, bytes, seed);",
+                "dependência EncodeData de BoxPokemon_Init",
+            )?;
+            generated_unit.push_str(&encrypt_data);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&extract_c_function(
+                &pokemon_source,
+                "void BoxPokemon_Init(BoxPokemon *boxMon)",
+            )?);
+            generated_unit.push_str(
+                "\n\nvoid Arkeon_Daycare_Init_Layout(size_t *values)\n\
+                 {\n\
+                     if (values == NULL) return;\n\
+                     values[0] = sizeof(Daycare);\n\
+                     values[1] = sizeof(BoxPokemon);\n\
+                     values[2] = offsetof(Daycare, mons) + offsetof(DaycareMon, boxMon);\n\
+                     values[3] = offsetof(Daycare, mons) + sizeof(DaycareMon) + offsetof(DaycareMon, boxMon);\n\
+                     values[4] = offsetof(BoxPokemon, dataBlocks);\n\
+                     values[5] = sizeof(((BoxPokemon *)0)->dataBlocks);\n\
+                     values[6] = offsetof(Daycare, offspringPersonality);\n\
+                     values[7] = offsetof(Daycare, stepCounter);\n\
+                     values[8] = offsetof(Daycare, mons) + offsetof(DaycareMon, steps);\n\
+                     values[9] = offsetof(Daycare, mons) + sizeof(DaycareMon) + offsetof(DaycareMon, steps);\n\
+                 }\n",
+            );
         }
 
         if init_function == "PoffinCase_Init" {

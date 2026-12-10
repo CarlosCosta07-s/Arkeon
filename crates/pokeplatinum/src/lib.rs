@@ -1433,8 +1433,8 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// Dezessete inicializadores originais já foram auditados e ligados ao host.
-/// As outras 21 entradas retornam UnsupportedInitializer; esta API não
+/// Dezoito inicializadores originais já foram auditados e ligados ao host.
+/// As outras 20 entradas retornam UnsupportedInitializer; esta API não
 /// representa ainda SaveData_Clear nem a criação completa de save novo.
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
@@ -1447,7 +1447,8 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         | "GlobalTrade_Init"
         | "Pokedex_Init"
         | "RecordMixedRNG_Init"
-        | "Poketch_Init" => 4,
+        | "Poketch_Init"
+        | "Daycare_Init" => 4,
         "TrainerCaseSaveData_Init" => 4,
         _ => 1,
     }
@@ -2627,6 +2628,8 @@ mod ffi {
         fn Arkeon_MiscSaveExtraKey_Layout(values: *mut usize);
         fn Arkeon_SaveTable_RawSizes(values: *mut usize);
         fn Arkeon_SaveTable_InitializeSupported(data_id: u32, page: *mut u8) -> i32;
+        #[cfg(test)]
+        fn Arkeon_Daycare_Init_Layout(values: *mut usize);
         fn Arkeon_ExtraSaveTable_RawSizes(values: *mut usize);
         #[cfg(test)]
         fn Arkeon_SaveTable_OriginalLayout(values: *mut usize);
@@ -2681,6 +2684,18 @@ mod ffi {
         // SAFETY: o probe C escreve exatamente 38 size_t, um para cada sizeFunc
         // original validada contra gSaveTable da revisão upstream fixada.
         unsafe { Arkeon_SaveTable_RawSizes(values.as_mut_ptr()) };
+
+        values
+    }
+
+
+    #[cfg(test)]
+    pub(super) fn daycare_init_layout() -> [usize; 10] {
+        let mut values = [0_usize; 10];
+
+        // SAFETY: o probe C escreve exatamente dez valores size_t no array exclusivo
+        // fornecido e não recebe nem desreferencia ponteiros guest.
+        unsafe { Arkeon_Daycare_Init_Layout(values.as_mut_ptr()) };
 
         values
     }
@@ -3874,6 +3889,7 @@ mod upstream_save_table_tests {
             (4, "VarsFlags_Init"),
             (5, "Poketch_Init"),
             (7, "Pokedex_Init"),
+            (8, "Daycare_Init"),
             (9, "PalPad_Init"),
             (11, "FieldOverworldSave_Init"),
             (13, "RegulationBattles_Init"),
@@ -4104,6 +4120,62 @@ mod upstream_save_table_tests {
                     page[history..body_size].iter().all(|byte| *byte == 0),
                     "histórico Pokémon deve iniciar vazio"
                 );
+
+            } else if data_id == 8 {
+                let layout = super::ffi::daycare_init_layout();
+                assert_eq!(
+                    layout[0], body_size,
+                    "Daycare_SaveSize deve corresponder ao layout C original"
+                );
+                let box_size = layout[1];
+                let box_offsets = [layout[2], layout[3]];
+                let data_offset = layout[4];
+                let data_size = layout[5];
+
+                assert!(box_size >= data_offset + data_size);
+                assert!(box_offsets[0] + box_size <= body_size);
+                assert!(box_offsets[1] + box_size <= body_size);
+                assert!(box_offsets[1] >= box_offsets[0] + box_size);
+
+                let mut encoded_ranges = vec![false; body_size];
+                let mut encoded_blocks: Option<&[u8]> = None;
+                for offset in box_offsets {
+                    assert!(
+                        page[offset..offset + data_offset].iter().all(|byte| *byte == 0),
+                        "BoxPokemon deve iniciar com personality, flags e checksum zerados"
+                    );
+                    let start = offset + data_offset;
+                    let end = start + data_size;
+                    let blocks = &page[start..end];
+                    assert!(
+                        blocks.iter().any(|byte| *byte != 0),
+                        "BoxPokemon_Init deve codificar os quatro blocos com o LCRNG original"
+                    );
+                    if let Some(first) = encoded_blocks {
+                        assert_eq!(
+                            blocks, first,
+                            "os dois BoxPokemon vazios devem receber a mesma codificação original"
+                        );
+                    } else {
+                        encoded_blocks = Some(blocks);
+                    }
+                    encoded_ranges[start..end].fill(true);
+                }
+
+                for (offset, allowed_encoded) in encoded_ranges.iter().copied().enumerate() {
+                    if !allowed_encoded {
+                        assert_eq!(
+                            page[offset], 0,
+                            "Daycare_Init deve zerar todo o estado não criptografado"
+                        );
+                    }
+                }
+                for field_offset in [layout[6], layout[7], layout[8], layout[9]] {
+                    assert!(
+                        page[field_offset..field_offset + 4].iter().all(|byte| *byte == 0),
+                        "personality, stepCounter e passos devem iniciar em zero"
+                    );
+                }
             } else if data_id == 2 {
                 assert_eq!(
                     i32::from_le_bytes(page[0..4].try_into().unwrap()),
