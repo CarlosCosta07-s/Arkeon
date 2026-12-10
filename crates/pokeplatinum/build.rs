@@ -1829,7 +1829,13 @@ fn write_upstream_save_table_size_probe(
         );
         generated_unit.push_str(&format!("#include \"{primary_header}\"\n"));
         if init_function == "Player_Init" {
-            generated_unit.push_str("#include \"coins.h\"\n#include \"constants/versions.h\"\n");
+            generated_unit.push_str(
+                "#include \"coins.h\"\n\\
+                 #include \"constants/versions.h\"\n\\
+                 /* Meson: -DGAME_VERSION=VERSION_PLATINUM -DGAME_LANGUAGE=LANGUAGE_ENGLISH. */\n\\
+                 #define GAME_VERSION VERSION_PLATINUM\n\\
+                 #define GAME_LANGUAGE LANGUAGE_ENGLISH\n",
+            );
 
             // Player_Init delegates to four small original initializers and
             // TrainerInfo_Init's one-field game-code helper. Extract each
