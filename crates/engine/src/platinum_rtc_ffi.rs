@@ -1,7 +1,7 @@
 //! Ponte ABI C para o RTC original de Pokémon Platinum.
 //!
-//! O relógio é consultado pelo responder ARM7 da sessão via PXI. O código C
-//! original em src/rtc.c continua responsável pelo cache e pelas APIs de jogo.
+//! O relógio é consultado pelo responder ARM7 da sessão via PXI. O adaptador
+//! C mantém o cache usando o subconjunto de ciclo de vida de src/rtc.c original.
 
 use core::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
