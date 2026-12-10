@@ -445,7 +445,51 @@ fn inspect_cartridge(
                 "GX inicializado: {}; FAT: {} bytes; FNT: {} bytes; FAT/FNT total: {} bytes",
                 report.gx_initialized, report.fat_size, report.fnt_size, report.nitro_fs_table_size
             );
-            println!("NitroMain ainda não foi executado.");
+
+            println!();
+            println!("Executando InitVRAM e InitKeypadAndTouchpad originais...");
+            let post_init =
+                arkeon_engine::platinum_post_init::run_platinum_post_init(&mut guest_session)?;
+            println!(
+                "VRAM original: {} bytes zerados; OAM: {} palavras inicializadas; palette: {} bytes zerados",
+                post_init.cleared_vram_bytes,
+                post_init.initialized_oam_words,
+                post_init.cleared_palette_bytes
+            );
+            println!(
+                "Bancos VRAM após a rotina original: {:02X?}; touchscreen: {}",
+                post_init.vram_bank_controls,
+                post_init.touch_adapter_initialized
+            );
+
+            let _boot_binding = arkeon_engine::platinum_boot_ffi::bind_platinum_boot_api(
+                guest_session.memory_mut(),
+            );
+            let (top_backlight, bottom_backlight) =
+                arkeon_engine::platinum_boot_ffi::platinum_pm_backlight_state()
+                    .ok_or_else(|| std::io::Error::other("PM_GetBackLight não recebeu resposta PXI"))?;
+            println!(
+                "PM_GetBackLight original: tela superior {}; tela inferior {}",
+                if top_backlight { "ligada" } else { "desligada" },
+                if bottom_backlight { "ligada" } else { "desligada" }
+            );
+
+            println!("Executando InitRTC original de Pokémon Platinum...");
+            let rtc = arkeon_engine::platinum_rtc_ffi::run_original_platinum_rtc_init()
+                .map_err(|code| std::io::Error::other(format!("InitRTC falhou com RTCResult={code}")))?;
+            println!(
+                "RTC original: 20{:02}-{:02}-{:02} {:02}:{:02}:{:02}; dia da semana {}; timestamp {}",
+                rtc.year_since_2000,
+                rtc.month,
+                rtc.day,
+                rtc.hour,
+                rtc.minute,
+                rtc.second,
+                rtc.weekday,
+                rtc.timestamp
+            );
+            println!("Prefixo de hardware de NitroMain validado até InitRTC.");
+            println!("InitApplication, SaveData_Init, áudio e loop de frames ainda não foram executados.");
         }
         DiagnosticAction::PrepareOsInit => {
             let preparation =
