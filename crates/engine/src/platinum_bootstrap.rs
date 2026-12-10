@@ -579,16 +579,16 @@ mod tests {
         PlatinumMainArenaPreparationError, install_arm9_memory_backings,
         new_platinum_arm9_guest_memory_session,
     };
+    use crate::backup_flash_session::BackupFlashFileSession;
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
     };
-    use crate::backup_flash_session::BackupFlashFileSession;
+    use crate::platinum_boot_ffi::{os_get_lock_id, os_release_lock_id};
     use crate::platinum_card_ffi::{
         CARD_BACKUP_TYPE_FLASH_4MBITS, CARD_RESULT_SUCCESS, card_get_result_code,
         card_identify_backup, card_lock_backup, card_unlock_backup,
         card_write_and_verify_flash_async,
     };
-    use crate::platinum_boot_ffi::{os_get_lock_id, os_release_lock_id};
     use crate::{EnginePhase, GameRuntime, GameRuntimeError};
     use arkeon_ds_services::BackupFlashType;
     use std::fs;

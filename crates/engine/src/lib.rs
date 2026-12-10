@@ -135,12 +135,12 @@ use arkeon_ds_services::{
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
 use crate::backup_flash_session::BackupFlashFileSession;
-use crate::platinum_boot_ffi::bind_platinum_boot_api;
-use crate::platinum_card_ffi::bind_platinum_card_backup_api;
 use crate::frame_clock::FrameClock;
 use crate::guest_memory::{DsInputService, GuestMemoryDomain, PxiReceiveService};
 use crate::input_router::{InputRouterError, InputRouterHandle};
 use crate::os_tick::{HostMonotonicClock, OsTickClock, OsTickClockError};
+use crate::platinum_boot_ffi::bind_platinum_boot_api;
+use crate::platinum_card_ffi::bind_platinum_card_backup_api;
 use crate::timer3::{Timer3Clock, Timer3ClockError};
 
 /// Etapas válidas do ciclo de vida do aplicativo e do motor.
@@ -488,9 +488,9 @@ impl GameRuntime {
     ) -> Result<(), GameRuntimeError> {
         let actual = self.phase();
         if actual != EnginePhase::LoadingGameData {
-            return Err(GameRuntimeError::PlatinumBackupSessionAttachOutsideLoadingPhase {
-                actual,
-            });
+            return Err(
+                GameRuntimeError::PlatinumBackupSessionAttachOutsideLoadingPhase { actual },
+            );
         }
         let backup_session = self
             .platinum_backup_session
