@@ -2271,10 +2271,8 @@ fn write_upstream_save_table_size_probe(
             generated_unit.push_str(&encrypt_data);
             generated_unit.push_str("\n\n");
 
-            let mut pokemon_init = extract_c_function(
-                &pokemon_source,
-                "void Pokemon_Init(Pokemon *mon)",
-            )?;
+            let mut pokemon_init =
+                extract_c_function(&pokemon_source, "void Pokemon_Init(Pokemon *mon)")?;
             replace_upstream_once(
                 &mut pokemon_init,
                 "Pokemon_EncryptData(&mon->box.dataBlocks,",
