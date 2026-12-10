@@ -29,9 +29,9 @@ use winit::event_loop::{
     ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle,
 };
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{Window, WindowId};
 #[cfg(target_os = "android")]
-use winit::platform::android::{activity::AndroidApp, EventLoopBuilderExtAndroid};
+use winit::platform::android::{EventLoopBuilderExtAndroid, activity::AndroidApp};
+use winit::window::{Window, WindowId};
 
 /// Snapshot lógico da superfície para o presenter da plataforma.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -331,7 +331,9 @@ impl Display for WindowHostError {
             Self::EventLoop(error) => write!(formatter, "event loop Winit: {error}"),
             Self::WindowCreation(error) => write!(formatter, "criação da janela: {error}"),
             Self::InvalidCanvasExtent => formatter.write_str("dimensões do canvas host vazias"),
-            Self::AndroidAppRequired => formatter.write_str("no Android, use WindowHost::with_android_app com o AndroidApp da NativeActivity"),
+            Self::AndroidAppRequired => formatter.write_str(
+                "no Android, use WindowHost::with_android_app com o AndroidApp da NativeActivity",
+            ),
             Self::SurfaceLifecycle(error) => {
                 write!(formatter, "ciclo de vida da superfície: {error}")
             }
@@ -395,7 +397,11 @@ impl WindowHost {
             let event_loop = EventLoop::<HostUserEvent>::with_user_event()
                 .build()
                 .map_err(WindowHostError::EventLoop)?;
-            Ok(Self::from_event_loop(event_loop, canvas_width, canvas_height))
+            Ok(Self::from_event_loop(
+                event_loop,
+                canvas_width,
+                canvas_height,
+            ))
         }
     }
 
@@ -420,7 +426,11 @@ impl WindowHost {
         let mut builder = EventLoop::<HostUserEvent>::with_user_event();
         builder.with_android_app(android_app);
         let event_loop = builder.build().map_err(WindowHostError::EventLoop)?;
-        Ok(Self::from_event_loop(event_loop, canvas_width, canvas_height))
+        Ok(Self::from_event_loop(
+            event_loop,
+            canvas_width,
+            canvas_height,
+        ))
     }
 
     fn from_event_loop(
