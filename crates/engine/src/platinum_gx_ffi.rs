@@ -9,6 +9,9 @@ const SUB_DISPCNT: u32 = 0x0400_1000;
 const DISPSTAT: u32 = 0x0400_0004;
 const POWCNT1: u32 = 0x0400_0304;
 const POWCNT_LCD_SWAP: u16 = 1 << 15;
+const GX_STATUS: u32 = 0x0400_0600;
+const GX_SWAP_BUFFERS_PORT: u32 = 0x0400_0540;
+const GXSTAT_MATRIX_STACK_ACK: u32 = 1 << 15;
 const DISPSTAT_VBLANK_IRQ: u16 = 1 << 3;
 const DISPSTAT_HBLANK_IRQ: u16 = 1 << 4;
 
@@ -216,12 +219,111 @@ pub extern "C" fn gx_hblank_intr(enable: i32) {
     }
 }
 
+/// NitroSDK G3X_Reset reconhece o estado W1C de GXSTAT.
+///
+/// A sessão registra o pedido de reset das pilhas; GxGeometryHostSession
+/// encaminha esse pedido ao Eidos no próximo drain, antes de consumir a FIFO.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3X_Reset")]
+pub extern "C" fn g3x_reset() {
+    let result = with_active_session_mut(|session| {
+        let Some(status) = read_u32(session, GX_STATUS) else {
+            return false;
+        };
+        write_u32(session, GX_STATUS, status | GXSTAT_MATRIX_STACK_ACK)
+    });
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
+/// NitroSDK G3_SwapBuffers publica o opcode 0x50 pela porta indireta DS.
+///
+/// sort_mode e buffer_mode são enums Nitro de 32 bits: AUTO/MANUAL = 0/1
+/// e Z/W = 0/1. O consumidor GX host processa a entrada no próximo drain,
+/// usando o caminho de SWAP_BUFFERS do Eidos e publicando o novo framebuffer.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3_SwapBuffers")]
+pub extern "C" fn g3_swap_buffers(
+    sort_mode: core::ffi::c_int,
+    buffer_mode: core::ffi::c_int,
+) {
+    if !(0..=1).contains(&sort_mode) || !(0..=1).contains(&buffer_mode) {
+        record_failure();
+        return;
+    }
+
+    let packed = sort_mode as u32 | ((buffer_mode as u32) << 1);
+    let result = with_active_session_mut(|session| {
+        write_u32(session, GX_SWAP_BUFFERS_PORT, packed)
+    });
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::gx_power_state;
+    use super::{g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_power_state};
+    use crate::guest_memory::{GuestMemorySession, GuestMemoryDomain};
+    use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
 
     #[test]
     fn gx_power_readback_is_bounded_to_the_four_control_bits() {
         assert!(gx_power_state() & !0x0F == 0);
+    }
+
+    #[test]
+    fn original_gx_reset_acknowledges_matrix_stack_and_preserves_fifo_irq_mode() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let failures_before = gx_api_failure_count();
+
+        g3x_reset();
+
+        let reset_requested = with_active_session_mut(|active| {
+            active.take_geometry_matrix_stack_reset_request()
+        });
+        assert_eq!(reset_requested, Some(true));
+        assert_eq!(gx_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn original_g3_swap_buffers_queues_the_hardware_swap_opcode() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let failures_before = gx_api_failure_count();
+
+        g3_swap_buffers(0, 1);
+
+        let entry = with_active_session_mut(|active| active.take_geometry_fifo_pipe_entry())
+            .flatten()
+            .expect("G3_SwapBuffers deve publicar uma entrada no PIPE");
+        assert_eq!(entry.opcode, 0x50);
+        assert_eq!(entry.parameter, 0x02);
+        assert_eq!(gx_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn invalid_g3_swap_enum_values_fail_closed_without_queueing() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let failures_before = gx_api_failure_count();
+
+        g3_swap_buffers(2, 1);
+
+        assert_eq!(gx_api_failure_count(), failures_before + 1);
+        assert!(
+            with_active_session_mut(|active| active.take_geometry_fifo_pipe_entry())
+                .flatten()
+                .is_none()
+        );
+        assert_eq!(
+            with_active_session_mut(|active| active.read_u32_le(
+                GuestMemoryDomain::Arm9,
+                crate::guest_memory::GuestAddress::new(GX_STATUS),
+            )),
+            Some(Ok(0))
+        );
     }
 }
