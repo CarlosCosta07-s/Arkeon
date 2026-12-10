@@ -134,6 +134,9 @@ use arkeon_ds_services::{
 };
 
 use crate::alarm::{AlarmError, AlarmEvent, AlarmId, AlarmQueue};
+use crate::backup_flash_session::BackupFlashFileSession;
+use crate::platinum_boot_ffi::bind_platinum_boot_api;
+use crate::platinum_card_ffi::bind_platinum_card_backup_api;
 use crate::frame_clock::FrameClock;
 use crate::guest_memory::{DsInputService, GuestMemoryDomain, PxiReceiveService};
 use crate::input_router::{InputRouterError, InputRouterHandle};
@@ -285,6 +288,7 @@ impl PlayerEconomy {
 pub struct GameRuntime {
     lifecycle: EngineLifecycle,
     platinum_guest_session: Mutex<Option<PlatinumArm9GuestSession>>,
+    platinum_backup_session: Mutex<Option<BackupFlashFileSession>>,
     player_economy: Option<PlayerEconomy>,
     os_tick_clock: OsTickClock,
     timer3_clock: Timer3Clock,
@@ -317,6 +321,7 @@ impl GameRuntime {
         Self {
             lifecycle: EngineLifecycle::new(),
             platinum_guest_session: Mutex::new(None),
+            platinum_backup_session: Mutex::new(None),
             player_economy: None,
             os_tick_clock: OsTickClock::new(),
             timer3_clock: Timer3Clock::new(),
@@ -468,6 +473,101 @@ impl GameRuntime {
         }
         Ok(self
             .platinum_guest_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take())
+    }
+
+    /// Anexa o arquivo .sav/backup flash à mesma sessão de jogo.
+    ///
+    /// O arquivo só pode ser anexado durante LoadingGameData e permanece
+    /// pertencendo ao runtime até Stopped.
+    pub fn attach_platinum_backup_session(
+        &mut self,
+        session: BackupFlashFileSession,
+    ) -> Result<(), GameRuntimeError> {
+        let actual = self.phase();
+        if actual != EnginePhase::LoadingGameData {
+            return Err(GameRuntimeError::PlatinumBackupSessionAttachOutsideLoadingPhase {
+                actual,
+            });
+        }
+        let backup_session = self
+            .platinum_backup_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        if backup_session.is_some() {
+            return Err(GameRuntimeError::PlatinumBackupSessionAlreadyAttached);
+        }
+        *backup_session = Some(session);
+        Ok(())
+    }
+
+    /// Acessa a sessão de backup flash retida pelo runtime.
+    pub fn platinum_backup_session(&mut self) -> Option<&BackupFlashFileSession> {
+        self.platinum_backup_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+    }
+
+    /// Acessa mutavelmente o backup flash da sessão atual.
+    pub fn platinum_backup_session_mut(&mut self) -> Option<&mut BackupFlashFileSession> {
+        self.platinum_backup_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+    }
+
+    /// Executa chamadas C com OS_GetLockID e CARD_* vinculados ao mesmo runtime.
+    ///
+    /// A sessão ARM9 fornece o bitmap OSSystemWork; o arquivo .sav fornece o
+    /// chip backup flash. As duas bindings permanecem vivas durante operation
+    /// e são restauradas mesmo durante unwind. O handshake OS_InitLock precisa
+    /// ter sido concluído antes de a closure solicitar um lock ID.
+    pub fn with_platinum_save_bindings<R>(
+        &mut self,
+        operation: impl FnOnce() -> R,
+    ) -> Result<R, GameRuntimeError> {
+        let actual = self.phase();
+        if !matches!(
+            actual,
+            EnginePhase::LoadingGameData
+                | EnginePhase::Ready
+                | EnginePhase::Running
+                | EnginePhase::Paused
+        ) {
+            return Err(GameRuntimeError::PlatinumSaveBindingsOutsideActivePhase { actual });
+        }
+
+        let guest_session = self
+            .platinum_guest_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .ok_or(GameRuntimeError::PlatinumGuestSessionMissing)?;
+        let backup_session = self
+            .platinum_backup_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .ok_or(GameRuntimeError::PlatinumBackupSessionMissing)?;
+
+        let _boot_binding = bind_platinum_boot_api(guest_session.memory_mut());
+        let _card_binding = bind_platinum_card_backup_api(backup_session);
+        Ok(operation())
+    }
+
+    /// Retira o arquivo .sav somente depois que o runtime alcança Stopped.
+    pub fn take_platinum_backup_session(
+        &mut self,
+    ) -> Result<Option<BackupFlashFileSession>, GameRuntimeError> {
+        let actual = self.phase();
+        if actual != EnginePhase::Stopped {
+            return Err(GameRuntimeError::PlatinumBackupSessionDetachBeforeStop { actual });
+        }
+        Ok(self
+            .platinum_backup_session
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
             .take())
@@ -1228,10 +1328,31 @@ pub enum GameRuntimeError {
         /// Fase observada no momento da tentativa.
         actual: EnginePhase,
     },
+    /// O runtime não possui uma sessão guest ARM9 anexada.
+    PlatinumGuestSessionMissing,
     /// O runtime já possui uma sessão guest ARM9.
     PlatinumGuestSessionAlreadyAttached,
     /// A sessão guest só pode ser retirada depois que o runtime chega a Stopped.
     PlatinumGuestSessionDetachBeforeStop {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
+    /// O arquivo .sav só pode ser anexado durante LoadingGameData.
+    PlatinumBackupSessionAttachOutsideLoadingPhase {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
+    /// O runtime já possui uma sessão de backup flash.
+    PlatinumBackupSessionAlreadyAttached,
+    /// O arquivo .sav só pode ser retirado depois que o runtime chega a Stopped.
+    PlatinumBackupSessionDetachBeforeStop {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
+    /// O runtime não possui um arquivo .sav/backup flash anexado.
+    PlatinumBackupSessionMissing,
+    /// As bindings nativas de save só podem ser usadas durante uma sessão ativa.
+    PlatinumSaveBindingsOutsideActivePhase {
         /// Fase observada no momento da tentativa.
         actual: EnginePhase,
     },
@@ -1273,12 +1394,33 @@ impl Display for GameRuntimeError {
                 formatter,
                 "a sessão ARM9 só pode ser anexada em LoadingGameData (fase atual: {actual:?})"
             ),
+            Self::PlatinumGuestSessionMissing => {
+                formatter.write_str("o runtime não possui uma sessão ARM9 anexada")
+            }
             Self::PlatinumGuestSessionAlreadyAttached => {
                 formatter.write_str("o runtime já possui uma sessão ARM9")
             }
             Self::PlatinumGuestSessionDetachBeforeStop { actual } => write!(
                 formatter,
                 "a sessão ARM9 só pode ser retirada depois de Stopped (fase atual: {actual:?})"
+            ),
+            Self::PlatinumBackupSessionAttachOutsideLoadingPhase { actual } => write!(
+                formatter,
+                "o backup flash só pode ser anexado em LoadingGameData (fase atual: {actual:?})"
+            ),
+            Self::PlatinumBackupSessionAlreadyAttached => {
+                formatter.write_str("o runtime já possui uma sessão de backup flash")
+            }
+            Self::PlatinumBackupSessionDetachBeforeStop { actual } => write!(
+                formatter,
+                "o arquivo .sav só pode ser retirado depois de Stopped (fase atual: {actual:?})"
+            ),
+            Self::PlatinumBackupSessionMissing => {
+                formatter.write_str("o runtime não possui um arquivo .sav/backup flash anexado")
+            }
+            Self::PlatinumSaveBindingsOutsideActivePhase { actual } => write!(
+                formatter,
+                "as bindings nativas de save exigem uma sessão ativa (fase atual: {actual:?})"
             ),
             Self::PlayerEconomyMissing => {
                 formatter.write_str("estado econômico do jogador não foi carregado")

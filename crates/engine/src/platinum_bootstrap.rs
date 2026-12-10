@@ -582,7 +582,38 @@ mod tests {
     use crate::guest_memory::{
         GuestAddress, GuestMemoryDomain, GuestMemoryError, GuestMemorySession,
     };
+    use crate::backup_flash_session::BackupFlashFileSession;
+    use crate::platinum_card_ffi::{
+        CARD_BACKUP_TYPE_FLASH_4MBITS, CARD_RESULT_SUCCESS, card_get_result_code,
+        card_identify_backup, card_lock_backup, card_unlock_backup,
+        card_write_and_verify_flash_async,
+    };
+    use crate::platinum_boot_ffi::{os_get_lock_id, os_release_lock_id};
     use crate::{EnginePhase, GameRuntime, GameRuntimeError};
+    use arkeon_ds_services::BackupFlashType;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SAVE_PATH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+    struct RuntimeSavePath(PathBuf);
+
+    impl RuntimeSavePath {
+        fn new() -> Self {
+            let sequence = SAVE_PATH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+            Self(std::env::temp_dir().join(format!(
+                "arkeon-game-runtime-save-{}-{sequence}.sav",
+                std::process::id()
+            )))
+        }
+    }
+
+    impl Drop for RuntimeSavePath {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
     use arkeon_cartridge::{
         NdsArm9ModuleParams, NdsOverlayTable, OverlayProcessor, PLATINUM_SDK_TS_DTCM_BASE,
         PLATINUM_SDK_TS_DTCM_SIZE, PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsMainArenaLayout,
@@ -717,6 +748,109 @@ mod tests {
         assert_eq!(
             retired.main_ram_backing_size(),
             arkeon_cartridge::PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_SIZE as usize
+        );
+    }
+
+    #[test]
+    fn game_runtime_binds_its_arm9_lock_pool_and_backup_file_for_c_calls() {
+        let mut runtime = GameRuntime::new();
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("validar cartucho");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("preparar dados");
+
+        let mut guest = synthetic_arm9_guest_session();
+        guest
+            .memory_mut()
+            .with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
+        guest
+            .memory_mut()
+            .initialize_os_lock_pair_with_host_peer(32)
+            .expect("concluir handshake OS_InitLock");
+        runtime
+            .attach_platinum_guest_session(guest)
+            .expect("anexar memória ARM9");
+
+        let save_path = RuntimeSavePath::new();
+        let backup = BackupFlashFileSession::open(&save_path.0, BackupFlashType::Flash4Mbit)
+            .expect("abrir backup flash");
+        runtime
+            .attach_platinum_backup_session(backup)
+            .expect("anexar arquivo .sav");
+
+        assert!(
+            runtime
+                .platinum_backup_session()
+                .is_some_and(|session| !session.has_persisted_image())
+        );
+        assert!(!save_path.0.exists());
+
+        runtime
+            .with_platinum_save_bindings(|| {
+                let lock_id = os_get_lock_id();
+                assert_eq!(lock_id, 0x40);
+                card_lock_backup(lock_id as u16);
+                assert_eq!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_4MBITS), 1);
+
+                let payload = *b"PLATINUM";
+                // SAFETY: the payload remains readable for this synchronous host
+                // operation, and the selected 4-Mbit flash has a valid 8-byte range.
+                unsafe {
+                    card_write_and_verify_flash_async(
+                        0x200,
+                        payload.as_ptr().cast(),
+                        payload.len() as u32,
+                        None,
+                        std::ptr::null_mut(),
+                    );
+                }
+                assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
+                card_unlock_backup(lock_id as u16);
+                os_release_lock_id(lock_id as u16);
+            })
+            .expect("executar C com bindings guest e CARD do mesmo runtime");
+
+        assert!(
+            runtime
+                .platinum_backup_session()
+                .is_some_and(BackupFlashFileSession::has_persisted_image)
+        );
+        let image = fs::read(&save_path.0).expect("persistir .sav pelo backend CARD");
+        assert_eq!(image.len(), 512 * 1024);
+        assert_eq!(&image[0x200..0x208], b"PLATINUM");
+
+        assert!(matches!(
+            runtime.take_platinum_backup_session(),
+            Err(GameRuntimeError::PlatinumBackupSessionDetachBeforeStop {
+                actual: EnginePhase::LoadingGameData
+            })
+        ));
+        runtime
+            .load_player_economy(0)
+            .expect("preparar estado mínimo do jogador");
+        runtime
+            .transition_to(EnginePhase::Ready)
+            .expect("runtime pronto");
+        runtime
+            .transition_to(EnginePhase::Running)
+            .expect("iniciar sessão");
+        runtime
+            .transition_to(EnginePhase::Stopped)
+            .expect("encerrar sessão");
+
+        assert!(
+            runtime
+                .take_platinum_backup_session()
+                .expect("retirar backup depois de Stopped")
+                .is_some()
+        );
+        assert!(
+            runtime
+                .take_platinum_guest_session()
+                .expect("retirar guest session depois de Stopped")
+                .is_some()
         );
     }
 

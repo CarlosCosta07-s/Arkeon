@@ -755,3 +755,15 @@ Esta etapa cria a fronteira durável de arquivo do backup flash, mas não implem
 - [ ] Compilar e executar savedata.c original depois de completar as initFuncs e dependências de erro/heap.
 
 A API de host completa inline e não reproduz o worker CARD/ARM7 nem a temporização de hardware. A existência dos exports não prova boot nem SaveData_Init.
+
+
+### Subetapa 1.37 — Ownership do backup flash no GameRuntime
+
+- [x] Manter o arquivo .sav como recurso da sessão, junto da memória guest ARM9.
+- [x] Restringir anexação do backup a LoadingGameData e teardown a Stopped.
+- [x] Vincular OSSystemWork/OS_GetLockID e CARD backup ao mesmo escopo de chamadas C.
+- [x] Falhar fechado quando guest, backup ou fase de runtime não estiverem disponíveis.
+- [x] Exercitar identificação e gravação CARD por um ID real do pool Nitro dentro do runtime.
+- [ ] Compilar savedata.c original e chamar SaveData_Init dentro desse escopo, depois de fechar a cobertura integral da SaveTable.
+
+As bindings só valem durante a closure síncrona. Não simulam worker CARD, e a sessão ainda não é usada por NitroMain.

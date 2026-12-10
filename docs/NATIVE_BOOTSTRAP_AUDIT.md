@@ -1513,3 +1513,12 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - Leitura e gravação validam a faixa do dispositivo antes de acessar ponteiros C. A gravação realiza readback no dispositivo host e persiste o arquivo .sav atomicamente antes de invocar callback.
 - Os wrappers Async completam inline no host e invocam callbacks depois de liberar o empréstimo mutável da binding; não há worker CARD nem latência de hardware. O teste exercita lock reentrante, identificação 2/4 Mbit, read/write, callbacks, persistência e recusa de faixa inválida sem desreferenciar ponteiros.
 - O host precisa criar BackupFlashFileSession para o arquivo escolhido e manter o guard enquanto executa C. Essa binding ainda não está incorporada a um GameRuntime persistente, e savedata.c não foi compilado/chamado. Não declarar SaveData_Init como funcional antes de concluir essas etapas.
+
+
+## 18.47 GameRuntime passa a ser proprietário do arquivo de backup flash
+
+- GameRuntime agora retém BackupFlashFileSession junto de PlatinumArm9GuestSession. O arquivo só pode ser anexado em LoadingGameData e só pode ser retirado após Stopped.
+- with_platinum_save_bindings cria, no mesmo escopo síncrono, a binding de OS_GetLockID/OS_ReleaseLockID sobre o OSSystemWork da sessão ARM9 e a binding CARD_* sobre o chip do .sav. As duas são restauradas mesmo durante unwind.
+- O método falha fechado se guest session, backup session ou fase ativa estiverem ausentes. O handshake OS_InitLock precisa estar concluído antes de a closure solicitar um lock ID.
+- Um teste liga a sessão ARM9 sintética, o ID dinâmico, CARD_LockBackup, identificação e gravação verificada ao arquivo .sav do runtime, e valida que os dois recursos só saem no teardown após Stopped.
+- Isto estabelece ownership/lifetime da camada de save no runtime, mas ainda não chama SaveData_Init nem compila savedata.c. O código de jogo original continua aguardando cobertura das 38 initFuncs e serviços auxiliares.
