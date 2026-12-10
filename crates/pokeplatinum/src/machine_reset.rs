@@ -85,7 +85,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
 
 #[cfg(test)]
 mod tests {
-    use super::{UnitGlobalReset, WRITABLE_UNIT_GLOBALS, reset_unit_globals_for_machine_reset};
+    use super::WRITABLE_UNIT_GLOBALS;
     use std::collections::BTreeSet;
     use std::path::Path;
     use std::process::Command;
@@ -156,18 +156,7 @@ mod tests {
         );
     }
 
-    #[test]
-    #[allow(unsafe_code)]
-    fn machine_reset_returns_system_globals_to_power_on() {
-        assert!(
-            WRITABLE_UNIT_GLOBALS
-                .iter()
-                .any(|(name, reset)| *name == "gSystem"
-                    && *reset == UnitGlobalReset::ClearedByMachineReset)
-        );
-        // SAFETY: este binário de teste não executa código C de Platinum em
-        // paralelo com este teste nem retém ponteiros para essas globais.
-        unsafe { reset_unit_globals_for_machine_reset() };
-        assert_eq!(crate::system_abi::system_task_manager_addresses(), [0; 4]);
-    }
+    // A execução de reset_unit_globals_for_machine_reset é testada no engine
+    // (platinum_machine_reset): a unidade system.c precisa dos serviços Nitro
+    // que só o engine exporta, e o link MSVC desta crate isolada não os tem.
 }
