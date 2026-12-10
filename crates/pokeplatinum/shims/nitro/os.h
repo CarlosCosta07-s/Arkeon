@@ -18,6 +18,8 @@ typedef void (*OSIrqFunction)(void);
 #define OS_IE_FIFO_RECV (1u << 18)
 
 void OS_Init(void);
+s32 OS_GetLockID(void);
+void OS_ReleaseLockID(u16 lockID);
 void OS_InitTick(void);
 void OS_InitArena(void);
 void OS_InitArenaEx(void);

@@ -170,6 +170,41 @@ pub fn platinum_boot_api_failure_count() -> u64 {
     API_FAILURES.load(Ordering::Acquire)
 }
 
+/// NitroSDK OS_GetLockID: reserva um ID dinâmico ARM9 no bitmap OSSystemWork.
+///
+/// A alocação só é aceita depois do handshake OS_InitLock da sessão. O pool
+/// compartilhado segue o intervalo Nitro 0x40..=0x6F; 0x70 e 0x7F são reservados.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "OS_GetLockID")]
+pub extern "C" fn os_get_lock_id() -> i32 {
+    let result = with_active_session_mut(|session| {
+        if !session.os_init_lock_pair_complete() {
+            return None;
+        }
+        session.os_system_work().get_main_lock_id().ok()
+    });
+    match result.flatten() {
+        Some(lock_id) => i32::from(lock_id),
+        None => {
+            record_failure();
+            arkeon_ds_services::OS_LOCK_ID_ERROR
+        }
+    }
+}
+
+/// NitroSDK OS_ReleaseLockID: devolve um ID dinâmico ARM9 ao bitmap original.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "OS_ReleaseLockID")]
+pub extern "C" fn os_release_lock_id(lock_id: u16) {
+    let result = with_active_session_mut(|session| {
+        session.os_init_lock_pair_complete()
+            && session.os_system_work().release_main_lock_id(lock_id).is_ok()
+    });
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
 /// Máscara de etapas de OS_Init ainda não completas: bit 0 Reset, 1 CTRDG,
 /// 2 CARD, 3 PM. Zero significa que todas as etapas estão disponíveis.
 #[must_use]
@@ -835,8 +870,8 @@ pub unsafe extern "C" fn tp_get_calibrated_point(
 mod tests {
     use super::{
         bind_platinum_boot_api, ctrdg_init, ctrdg_is_existed_at_init, md5_digest, mix_entropy_word,
-        os_get_low_entropy_data, platinum_boot_api_failure_count, pm_get_backlight, pm_init,
-        pm_is_initialized, with_active_session_mut,
+        os_get_lock_id, os_get_low_entropy_data, os_release_lock_id, platinum_boot_api_failure_count,
+        pm_get_backlight, pm_init, pm_is_initialized, with_active_session_mut,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
@@ -856,6 +891,46 @@ mod tests {
                 0x7f, 0x72
             ]
         );
+    }
+
+    #[test]
+    fn lock_id_exports_use_the_completed_shared_nitro_arm9_pool() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
+        session
+            .initialize_os_lock_pair_with_host_peer(32)
+            .expect("concluir handshake OS_InitLock antes de reservar IDs");
+
+        let failures_before = platinum_boot_api_failure_count();
+        let _boot_binding = bind_platinum_boot_api(&mut session);
+
+        let first = os_get_lock_id();
+        let second = os_get_lock_id();
+        assert_eq!(first, 0x40);
+        assert_eq!(second, 0x41);
+
+        os_release_lock_id(first as u16);
+        assert_eq!(os_get_lock_id(), 0x40);
+        os_release_lock_id(0x40);
+        os_release_lock_id(second as u16);
+
+        assert_eq!(os_get_lock_id(), 0x40);
+        let third = os_get_lock_id();
+        assert_eq!(third, 0x41);
+        os_release_lock_id(0x40);
+        os_release_lock_id(third as u16);
+        assert_eq!(platinum_boot_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn lock_id_exports_fail_closed_without_a_completed_session_handshake() {
+        let failures_before = platinum_boot_api_failure_count();
+        assert_eq!(os_get_lock_id(), arkeon_ds_services::OS_LOCK_ID_ERROR);
+        os_release_lock_id(0x40);
+        assert_eq!(platinum_boot_api_failure_count(), failures_before + 2);
     }
 
     #[test]
