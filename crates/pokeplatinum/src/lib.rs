@@ -4180,8 +4180,8 @@ mod upstream_save_table_tests {
             if data_id == 25 {
                 super::ffi::seed_mtrng_for_test(5489);
             }
-            let _vblank_guard = (data_id == 12)
-                .then(|| super::ffi::set_vblank_counter_for_test(0x42));
+            let _vblank_guard =
+                (data_id == 12).then(|| super::ffi::set_vblank_counter_for_test(0x42));
 
             initialize_supported_upstream_save_table_entry(data_id, page)
                 .expect("executar initFunc original");
