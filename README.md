@@ -48,7 +48,7 @@ O Arkeon já possui uma base considerável de formatos, serviços DS, renderiza�
 - **Renderização 2D:** primitivas BG/OBJ, affine/extended-affine/bitmap, janelas, mosaico, composição e integração host parcial. Ainda há caminhos que não consomem automaticamente todo o estado do runtime.
 - **Geometry Engine 3D:** o `GxGeometryHostSession` encaminha comandos montados a partir da FIFO GX guest ao núcleo `hw3d.c` do Eidos, por meio de `arkeon-eidos-native`. O bridge vincula snapshots de I/O, TextureData e TexturePalette da sessão guest; `SWAP_BUFFERS` publica o framebuffer RGBA para o compositor; GXSTAT, RAM_COUNT, POS/VEC_TEST e resultados de matrizes são publicados de volta no backing guest. Um teste de integração verifica a amostragem de uma textura escrita em VRAM LCDC e o pixel resultante. A ABI Nitro de `G3X_Reset` e `G3_SwapBuffers` também está ligada à sessão: o reset publica o acknowledge da pilha e restaura a cauda de registradores antes do swap; o consumidor Eidos aplica o reset e publica o framebuffer. O teste do fluxo original de Platinum usa uma sessão guest sintética e não prova ainda uma cena real de gameplay. Os buffers de I/O, textura, paleta e o snapshot VRAM são reutilizados entre drenagens para evitar alocações repetidas; os dados ainda são copiados/atualizados para preservar a coerência da memória guest. Detalhes: [integração Eidos](third_party/eidos/ARKEON_INTEGRATION.md), [FIFO GX](docs/GX_COMMAND_FIFO.md) e [host de frame GX](docs/GX_FRAME_HOST.md).
 - **Áudio:** leitores de formatos Nitro e player host SSEQ/SDAT com resolução de vozes PCM/PSG, timeline, envelopes e alocação de canais. A saída ainda não está ligada ao driver do jogo nem ao dispositivo de áudio.
-- **Save:** leitura e validação de saves existentes, armazenamento `.sav` e interface host CARD. O `GameRuntime` mantém a sessão de backup flash junto da sessão ARM9 e fornece um escopo que vincula `OS_GetLockID` e `CARD_*` ao mesmo arquivo. Probes C executam as rotinas originais `SaveData_CardBackupType`, `SaveData_CardLoad` e `SaveData_CardSave` (callback e máquina de estados incluídos); o backend host conclui CARD async inline. `SaveData_Init` ainda não foi integrado. O harness host já executa, em páginas delimitadas, 17 dos 38 inicializadores originais da SaveTable; os outros 21 ainda não estão disponíveis no dispatcher. Isso não equivale a executar `SaveData_Init` nem a inicializar um save novo.
+- **Save:** leitura e validação de saves existentes, armazenamento `.sav` e interface host CARD. O `GameRuntime` mantém a sessão de backup flash junto da sessão ARM9 e fornece um escopo que vincula `OS_GetLockID` e `CARD_*` ao mesmo arquivo. Probes C executam as rotinas originais `SaveData_CardBackupType`, `SaveData_CardLoad` e `SaveData_CardSave` (callback e máquina de estados incluídos); o backend host conclui CARD async inline. `SaveData_Init` ainda não foi integrado. O harness host já executa, em páginas delimitadas, 20 dos 38 inicializadores originais da SaveTable; os outros 18 ainda não estão disponíveis no dispatcher. Isso não equivale a executar `SaveData_Init` nem a inicializar um save novo.
 
 ### Bloqueios para uma build jogável
 
@@ -63,14 +63,14 @@ A integração de Geometry Engine **não significa GX completo nem compatibilida
 
 ### CI mais recente
 
-A execução [GitHub Actions #48462981719](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48462981719), associada ao commit `63f9a3c864cd6479a85e727e82ab0c3a1281a5572bb8d71ecfa3ef3d67de6888`, está validando a integração original de `Poketch_Init`. No momento desta atualização:
+A execução [GitHub Actions #48465691021](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48465691021), associada ao HEAD `ea613ad32982cd8483d3d2d19b96ea3f06744621a7e062d4a4dfe6cd08b2afd4` de 10/12/2026, concluiu todos os quatro jobs com sucesso:
 
-- Linux: formatação, compilação do host de janela, testes do workspace, medição da SaveTable, ABI C/Rust, Clippy e verificação do ícone passaram.
-- Windows: formatação, compilação do host de janela, testes do workspace e medição da SaveTable passaram; ABI C/Rust e Clippy ainda estavam em execução.
-- SDL3/OpenGL host: compilação concluída.
-- Android arm64: ainda não validado nesta execução.
+- Linux: formatação, compilação, testes do workspace, ABI C/Rust, Clippy e verificação do ícone aprovados.
+- Windows: formatação, compilação, testes do workspace, ABI C/Rust, Clippy e verificação do ícone aprovados.
+- SDL3/OpenGL host: compilação aprovada.
+- Android arm64: cross-compilação dos crates de runtime e compatibilidade C/Rust aprovada; isso não é execução em dispositivo nem geração de APK.
 
-Os testes de páginas delimitadas validam 17 inicializadores originais, mas não executam `SaveData_Init`, `NitroMain` nem uma ROM real; portanto, não comprovam tela de título ou gameplay.
+A suíte do crate `arkeon-pokeplatinum` validou 20 inicializadores originais em páginas delimitadas. Esses testes não executam `SaveData_Init`, `NitroMain` nem uma ROM real; portanto, não comprovam tela de título ou gameplay.
 
 A CI valida formatação, compilação e contratos automatizados, não o boot de Platinum nem gameplay. O estado detalhado e a sequência de trabalho ficam em [docs/ROADMAP.md](docs/ROADMAP.md).
 
