@@ -10,6 +10,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 static HOST_ALARM_AVAILABLE: AtomicBool = AtomicBool::new(false);
 static API_FAILURES: AtomicU64 = AtomicU64::new(0);
 
+/// Devolve o serviço de alarmes ao estado anterior a `OS_InitAlarm`.
+pub(crate) fn reset_os_alarm_for_machine_reset() {
+    HOST_ALARM_AVAILABLE.store(false, Ordering::Release);
+    API_FAILURES.store(0, Ordering::Release);
+}
+
 /// Número de chamadas OS_InitAlarm inválidas feitas antes de OS_InitTick.
 #[must_use]
 pub fn os_alarm_api_failure_count() -> u64 {
@@ -45,6 +51,9 @@ mod tests {
 
     #[test]
     fn alarm_service_becomes_available_after_tick_initialization() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         OS_InitTick();
         os_init_alarm();
         assert_eq!(os_is_alarm_available(), 1);
@@ -52,6 +61,9 @@ mod tests {
 
     #[test]
     fn alarm_initializer_is_idempotent() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         OS_InitTick();
         os_init_alarm();
         let failures_before = os_alarm_api_failure_count();

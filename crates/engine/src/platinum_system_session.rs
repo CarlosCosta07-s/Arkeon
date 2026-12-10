@@ -64,3 +64,16 @@ pub struct PlatinumSystemBootReport {
     /// Resultado observado depois de `InitVRAM` e `InitKeypadAndTouchpad`.
     pub post_init: PlatinumPostInitReport,
 }
+
+/// Resultado de `GameRuntime::reset_platinum_machine`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatinumMachineResetReport {
+    /// Estado do boot original antes do reset.
+    pub previous_boot_state: PlatinumSystemBootState,
+    /// A sessão ARM9 (Main RAM guest) foi liberada depois do reset.
+    pub released_guest_session: bool,
+    /// O NitroFS da sessão foi liberado depois do reset.
+    pub released_nitro_fs: bool,
+    /// O arquivo .sav da sessão foi liberado depois do reset.
+    pub released_backup_session: bool,
+}

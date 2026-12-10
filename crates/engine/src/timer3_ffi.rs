@@ -96,6 +96,11 @@ fn global_state() -> MutexGuard<'static, GlobalTimer3> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Devolve o Timer 3 host ao estado anterior a `Timer_Start` (power-on).
+pub(crate) fn reset_timer3_for_machine_reset() {
+    *global_state() = GlobalTimer3::default();
+}
+
 extern "C" fn timer3_irq_handler() {
     // O Timer 3 é configurado como one-shot pelo contrato do NitroSDK.
     // O dispatcher remove o registro antes da chamada; o handler sinaliza a
@@ -200,6 +205,9 @@ mod tests {
 
     #[test]
     fn deferred_timer3_poll_latches_if_without_running_its_handler() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         use super::{GlobalTimer3, Timer3Clock};
         use crate::os_irq_ffi::{OS_IE_TIMER3, clear_host_irq_requests, pending_host_irq_requests};
         use arkeon_ds_services::IrqMask;

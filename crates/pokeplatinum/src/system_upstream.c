@@ -5,6 +5,7 @@
  * checkout. This wrapper supplies only the audited SDK declaration surface.
  */
 #include <nitro.h>
+#include <string.h>
 
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -92,4 +93,18 @@ void Arkeon_Pokeplatinum_SystemTaskManagerAddresses(uintptr_t *values)
     values[1] = (uintptr_t)gSystem.vBlankTaskMgr;
     values[2] = (uintptr_t)gSystem.postVBlankTaskMgr;
     values[3] = (uintptr_t)gSystem.printTaskMgr;
+}
+
+/*
+ * Power-on state for the writable globals defined by the original system.c.
+ *
+ * On the DS, a reset reloads main RAM and the crt0 clears BSS before
+ * NitroMain. Here these objects live in host memory, so a machine reset must
+ * clear them explicitly. Called only by the engine after every game thread,
+ * callback and worker has stopped (GameRuntime in Stopped).
+ */
+void Arkeon_Pokeplatinum_ResetSystemUnitGlobals(void)
+{
+    memset(&gSystem, 0, sizeof(gSystem));
+    memset(sCache, 0, sizeof(sCache));
 }

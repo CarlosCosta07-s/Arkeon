@@ -1218,4 +1218,86 @@ mod tests {
         assert!(runtime.platinum_nitro_fs().is_none());
         let _ = runtime.take_platinum_guest_session();
     }
+
+    #[test]
+    fn game_runtime_machine_reset_releases_the_session_only_after_stop() {
+        use crate::platinum_system_session::PlatinumSystemBootState;
+
+        let _guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        let mut runtime = GameRuntime::new();
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("validar cartucho");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("preparar dados");
+        runtime
+            .attach_platinum_guest_session(synthetic_arm9_guest_session())
+            .expect("anexar sessão ARM9");
+        runtime
+            .attach_platinum_nitro_fs(synthetic_platinum_nitro_fs())
+            .expect("anexar NitroFS");
+
+        assert_eq!(
+            runtime.reset_platinum_machine().err(),
+            Some(GameRuntimeError::PlatinumMachineResetBeforeStop {
+                actual: EnginePhase::LoadingGameData,
+            })
+        );
+        assert!(
+            runtime.platinum_nitro_fs().is_some(),
+            "recusa não libera nada"
+        );
+
+        runtime
+            .load_player_economy(0)
+            .expect("estado econômico mínimo");
+        runtime
+            .transition_to(EnginePhase::Ready)
+            .expect("sessão pronta");
+        runtime
+            .transition_to(EnginePhase::Stopped)
+            .expect("encerrar sessão");
+        let report = runtime.reset_platinum_machine().expect("reset de máquina");
+        assert_eq!(
+            report.previous_boot_state,
+            PlatinumSystemBootState::NotStarted
+        );
+        assert!(report.released_guest_session);
+        assert!(report.released_nitro_fs);
+        assert!(!report.released_backup_session);
+        assert_eq!(
+            runtime.platinum_system_boot_state(),
+            &PlatinumSystemBootState::NotStarted
+        );
+        assert!(runtime.take_platinum_guest_session().unwrap().is_none());
+        assert!(runtime.take_platinum_nitro_fs().unwrap().is_none());
+
+        // Power-on: nenhum estado de boot sobrevive para a próxima sessão.
+        assert_eq!(
+            arkeon_pokeplatinum::system_abi::system_task_manager_addresses(),
+            [0; 4]
+        );
+        assert_eq!(
+            arkeon_ds_services::platinum_heap_ffi::Arkeon_PlatinumHeapIsInitialized(),
+            0
+        );
+        assert_eq!(crate::os_tick_ffi::OS_IsTickAvailable(), 0);
+
+        // Um runtime novo pode preparar outra sessão no mesmo processo.
+        let mut next = GameRuntime::new();
+        next.transition_to(EnginePhase::CartridgeValidated).unwrap();
+        next.transition_to(EnginePhase::LoadingGameData).unwrap();
+        next.attach_platinum_guest_session(synthetic_arm9_guest_session())
+            .expect("nova sessão ARM9 após o reset");
+        next.attach_platinum_nitro_fs(synthetic_platinum_nitro_fs())
+            .expect("novo NitroFS após o reset");
+        next.load_player_economy(0).unwrap();
+        next.transition_to(EnginePhase::Ready).unwrap();
+        next.transition_to(EnginePhase::Stopped).unwrap();
+        next.reset_platinum_machine().expect("reset da nova sessão");
+    }
 }

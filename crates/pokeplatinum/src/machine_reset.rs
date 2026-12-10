@@ -1,0 +1,173 @@
+//! Estado de "power-on" das globais graváveis das unidades C de Platinum.
+//!
+//! No Nintendo DS, um reset recarrega a Main RAM e o crt0 zera o BSS antes de
+//! `NitroMain`. No Arkeon as unidades originais são compiladas para o host, e
+//! suas globais vivem na memória do processo; um reset de máquina precisa,
+//! portanto, devolver cada uma explicitamente ao estado inicial.
+//!
+//! Referência Eidos consultada: `Project-Holon/eidos` main
+//! `279f67100a5cc5f2bccd255cd6f02e6a8a8ac4ce` (08/12/2026), `docs/boot.md`
+//! ("Restarting a running game"): `bw_port_reset` devolve a máquina ao estado
+//! de power-on e só pode ocorrer depois de parar as threads do jogo.
+//!
+//! [`WRITABLE_UNIT_GLOBALS`] classifica toda global gravável definida pelas
+//! unidades C ligadas nesta crate; o teste-guarda falha quando uma unidade nova
+//! introduz uma global sem classificação, para que o reset não fique incompleto
+//! em silêncio.
+
+use core::ffi::c_void;
+
+/// Como uma global C gravável volta ao estado de power-on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnitGlobalReset {
+    /// Zerada por [`reset_unit_globals_for_machine_reset`] (equivale ao BSS).
+    ClearedByMachineReset,
+    /// Dado inicializado que o código original nunca escreve (tabela constante
+    /// declarada sem `const` no upstream); o valor de power-on é o atual.
+    NeverWrittenInitializedData,
+    /// O próprio código original reinicializa a variável antes de cada uso;
+    /// nenhuma rotina lê um valor anterior à sua escrita.
+    ReinitializedByOriginalCodeBeforeUse,
+}
+
+/// Globais graváveis definidas pelas unidades C desta crate, por símbolo.
+pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
+    // system.c original.
+    ("gSystem", UnitGlobalReset::ClearedByMachineReset),
+    ("sCache", UnitGlobalReset::ClearedByMachineReset),
+    // Subconjunto original de rtc.c.
+    ("sRTCState", UnitGlobalReset::ClearedByMachineReset),
+    // Estado original de cena/swap de unk_0202419C.c.
+    (
+        "sPlatinumSceneSwapState",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    // Ponteiro global da unidade original de RecordMixedRNG_Init.
+    ("sRNGCollection", UnitGlobalReset::ClearedByMachineReset),
+    // SaveData_CardSave_Init limpa a flag antes de iniciar cada gravação.
+    (
+        "sSaveComplete",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    // Tabela de entradas da SaveTable: somente leitura na prática.
+    ("gSaveTable", UnitGlobalReset::NeverWrittenInitializedData),
+];
+
+#[allow(unsafe_code)]
+unsafe extern "C" {
+    fn Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
+    // Declarado como `RecordMixedRNG *` pela unidade original; a representação
+    // de ponteiro de dados é idêntica no ABI C das plataformas suportadas.
+    #[allow(non_upper_case_globals)]
+    static mut sRNGCollection: *mut c_void;
+}
+
+/// Devolve ao power-on todas as globais `ClearedByMachineReset`.
+///
+/// # Safety
+///
+/// Nenhuma thread do jogo, callback de IRQ/VBlank, task manager ou worker pode
+/// estar executando código C de Platinum, nem guardar ponteiros para essas
+/// globais. O chamador também deve ter desvinculado os task managers e heaps
+/// que `gSystem` referencia antes de liberar suas memórias de suporte.
+#[allow(unsafe_code)]
+pub unsafe fn reset_unit_globals_for_machine_reset() {
+    // SAFETY: o contrato acima garante acesso exclusivo às globais C.
+    unsafe {
+        Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
+        Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
+        Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
+        core::ptr::addr_of_mut!(sRNGCollection).write(core::ptr::null_mut());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{UnitGlobalReset, WRITABLE_UNIT_GLOBALS, reset_unit_globals_for_machine_reset};
+    use std::collections::BTreeSet;
+    use std::path::Path;
+    use std::process::Command;
+
+    /// Lista os símbolos de dados graváveis (BSS/data/common) definidos nos
+    /// arquivos estáticos C gerados pelo build desta crate.
+    fn writable_symbols_in(out_dir: &Path) -> Option<BTreeSet<String>> {
+        let mut symbols = BTreeSet::new();
+        let mut archives = 0;
+        for entry in std::fs::read_dir(out_dir).ok()? {
+            let path = entry.ok()?.path();
+            if path.extension().is_none_or(|extension| extension != "a") {
+                continue;
+            }
+            archives += 1;
+            let output = Command::new("nm")
+                .arg("--defined-only")
+                .arg(&path)
+                .output()
+                .ok()?;
+            if !output.status.success() {
+                return None;
+            }
+            for line in String::from_utf8_lossy(&output.stdout).lines() {
+                let mut fields = line.split_whitespace().rev();
+                let (Some(name), Some(kind)) = (fields.next(), fields.next()) else {
+                    continue;
+                };
+                if matches!(kind, "b" | "B" | "d" | "D" | "C" | "s" | "S" | "g" | "G") {
+                    symbols.insert(name.to_owned());
+                }
+            }
+        }
+        (archives > 0).then_some(symbols)
+    }
+
+    #[test]
+    fn every_writable_c_global_has_a_machine_reset_classification() {
+        if !cfg!(all(target_os = "linux", target_env = "gnu")) {
+            eprintln!("guarda de globais C verificado somente em Linux/ELF com nm");
+            return;
+        }
+        let Some(symbols) = writable_symbols_in(Path::new(env!("OUT_DIR"))) else {
+            eprintln!("nm indisponível; guarda de globais C não executado");
+            return;
+        };
+        let classified: BTreeSet<&str> = WRITABLE_UNIT_GLOBALS
+            .iter()
+            .map(|(name, _)| *name)
+            .collect();
+        let unclassified: Vec<&String> = symbols
+            .iter()
+            .filter(|symbol| !classified.contains(symbol.as_str()))
+            .collect();
+        assert!(
+            unclassified.is_empty(),
+            "globais C graváveis sem estado de power-on: {unclassified:?}. Classifique-as em \
+             machine_reset::WRITABLE_UNIT_GLOBALS e, se forem BSS, zere-as em \
+             reset_unit_globals_for_machine_reset"
+        );
+        let stale: Vec<&&str> = classified
+            .iter()
+            .filter(|name| !symbols.contains(**name))
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "classificação para globais que não existem mais: {stale:?}"
+        );
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn machine_reset_returns_system_globals_to_power_on() {
+        assert!(
+            WRITABLE_UNIT_GLOBALS
+                .iter()
+                .any(|(name, reset)| *name == "gSystem"
+                    && *reset == UnitGlobalReset::ClearedByMachineReset)
+        );
+        // SAFETY: este binário de teste não executa código C de Platinum em
+        // paralelo com este teste nem retém ponteiros para essas globais.
+        unsafe { reset_unit_globals_for_machine_reset() };
+        assert_eq!(crate::system_abi::system_task_manager_addresses(), [0; 4]);
+    }
+}

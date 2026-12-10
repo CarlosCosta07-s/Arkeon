@@ -51,3 +51,9 @@ int Arkeon_PlatinumSceneSwapIsPending(void)
 {
     return sPlatinumSceneSwapState.pending != FALSE;
 }
+
+/* Power-on (BSS) state of this unit; used only by the engine machine reset. */
+void Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals(void)
+{
+    memset(&sPlatinumSceneSwapState, 0, sizeof(sPlatinumSceneSwapState));
+}

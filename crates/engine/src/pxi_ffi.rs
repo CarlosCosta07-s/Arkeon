@@ -90,6 +90,19 @@ static PXI_IRQ_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
 static PXI_ARM7_SERVICE_FAILURES: AtomicU64 = AtomicU64::new(0);
 static PXI_CTRDG_RECEIVED_WORDS: AtomicU64 = AtomicU64::new(0);
 
+/// Zera os contadores PXI globais; o FIFO em si pertence à sessão ARM9.
+pub(crate) fn reset_pxi_counters_for_machine_reset() {
+    for counter in [
+        &PXI_INIT_HANDSHAKE_FAILURES,
+        &PXI_INIT_BINDING_FAILURES,
+        &PXI_IRQ_SERVICE_FAILURES,
+        &PXI_ARM7_SERVICE_FAILURES,
+        &PXI_CTRDG_RECEIVED_WORDS,
+    ] {
+        counter.store(0, Ordering::Release);
+    }
+}
+
 const PXI_FIFO_TAG_OS: u8 = 12;
 const PXI_FIFO_TAG_CARD: u8 = 14;
 const PXI_FIFO_TAG_CTRDG: u8 = 13;

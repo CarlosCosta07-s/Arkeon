@@ -92,3 +92,9 @@ s64 GetTimestamp(void)
 {
     return RTC_ConvertDateTimeToSecond(&sRTCState.date, &sRTCState.time);
 }
+
+/* Power-on (BSS) state of this unit; used only by the engine machine reset. */
+void Arkeon_Pokeplatinum_ResetRtcUnitGlobals(void)
+{
+    memset(&sRTCState, 0, sizeof(sRTCState));
+}

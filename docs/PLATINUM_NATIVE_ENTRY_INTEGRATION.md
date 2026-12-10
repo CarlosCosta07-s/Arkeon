@@ -34,12 +34,12 @@ O preflight de `crates/pokeplatinum/build.rs` extrai os corpos de `NitroMain` e 
 1. Acessos de C a endereços DS precisam chegar ao backing correto do processo host. A resolução de ponteiros de RAM comum já começou em `GuestMemoryMap`/`GuestMemorySession`; os serviços MMIO/VRAM/Palette/OAM/entrada/PXI permanecem separados e não podem ser expostos como RAM.
 2. O tradutor de endereços precisa ser implementação própria e auditável do Arkeon. Deve reescrever somente casts de ponteiro e expressões cuja semântica de endereço DS esteja comprovada. Literais usados em máscaras, comparações, argumentos inteiros, assembly, ponteiros de função e inicializadores estáticos exigem tratamento distinto ou relatório de resíduos.
 3. O orquestrador host de `OS_Init` já encadeia os serviços disponíveis e falha de forma explícita; ainda precisa de validação com uma ROM local em uma sessão de jogo persistente. `OSi_WaitVCount0` permanece sem espera até o produtor de VBlank do loop persistente existir.
-4. O `GameRuntime` já mantém `PlatinumArm9GuestSession`, NitroFS, heaps, `System` e task managers vivos depois do InitSystem e só os libera após `Stopped`. Falta o aplicativo interativo manter esse runtime durante o loop da janela e reiniciar heaps/`gSystem`, que ainda são estado global do processo, antes de uma segunda sessão.
+4. O `GameRuntime` já mantém `PlatinumArm9GuestSession`, NitroFS, heaps, `System` e task managers vivos depois do InitSystem e só os libera após `Stopped`. `GameRuntime::reset_platinum_machine` devolve heaps, `gSystem`, IRQ, tick, alarmes e RTC ao power-on depois de `Stopped` (18.54). Falta o aplicativo interativo manter esse runtime durante o loop da janela.
 5. `NitroMain` também depende de SaveData, fontes, áudio, ApplicationManager, overlays e um produtor/dispatcher de VBlank/IRQ real. `src/main.c` ainda não está compilado, ligado ou executado.
 
 ## Próxima sequência
 
-- ~~Promover o caminho de diagnóstico para um proprietário persistente no `GameRuntime`~~ — feito em 10/12/2026 (18.53). Pendente: usar o mesmo runtime no host de janela e reset explícito do estado global de heaps/`gSystem`.
+- ~~Promover o caminho de diagnóstico para um proprietário persistente no `GameRuntime`~~ — feito em 10/12/2026 (18.53). Reset de máquina feito em 10/12/2026 (18.54). Pendente: usar o mesmo runtime no host de janela e ligar o soft reset `OS_ResetSystem`.
 - Ligar o produtor de frames/VBlank/IRQ ao loop de janela/apresentação e validar `OS_WaitIrq` sem criar um segundo loop de gameplay no host.
 - Concluir a inicialização real de SaveData para imagem vazia, válida e corrompida, executando os inicializadores originais da SaveTable e verificando persistência/recovery.
 - Inventariar e compilar os callsites mínimos de fontes, ApplicationManager e overlays requeridos pela aplicação inicial; manter as APIs não usadas fora do caminho crítico.

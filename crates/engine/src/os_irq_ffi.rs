@@ -451,6 +451,26 @@ fn reset_host_irq_state_for_tests() {
     HOST_VBLANK_COUNT.store(0, Ordering::Release);
 }
 
+/// Devolve o controlador de interrupções host ao estado de power-on.
+///
+/// Limpa OS_IRQTable (handlers vazios), IF, IE, IME, check flags, contador de
+/// VBlank e contadores de diagnóstico. Só pode ser chamado pelo reset de
+/// máquina, sem threads de jogo esperando em OS_WaitIrq.
+pub(crate) fn reset_host_irq_state_for_machine_reset() {
+    lock_host_irq_functions().fill(Some(host_empty_irq_handler));
+    HOST_PENDING_IRQ_REQUESTS.store(0, Ordering::Release);
+    HOST_ENABLED_IRQ_MASK.store(0, Ordering::Release);
+    HOST_IRQ_MASTER_ENABLED.store(0, Ordering::Release);
+    HOST_VBLANK_COUNT.store(0, Ordering::Release);
+    let _ = host_irq_queue().clear(IrqMask::new(u32::MAX));
+    for calls in &CLEAR_WAIT_CALLS {
+        calls.store(0, Ordering::Release);
+    }
+    INVALID_CALLS.store(0, Ordering::Release);
+    ARM7_PEER_SERVICE_ERRORS.store(0, Ordering::Release);
+    HOST_CPSR_IRQ_MASKED.with(|state| state.set(0));
+}
+
 /// Registers a C handler for every interrupt source selected in the mask.
 ///
 /// An empty mask is ignored. Passing None clears the selected host entries.

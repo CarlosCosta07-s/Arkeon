@@ -59,6 +59,14 @@ fn global_state() -> MutexGuard<'static, GlobalOsTick> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Devolve o OS Tick ao estado anterior a `OS_InitTick` (power-on).
+///
+/// Necessário porque `OS_InitTick` é one-shot: sem isso o jogo reiniciado
+/// herdaria a origem monotônica da sessão anterior.
+pub(crate) fn reset_os_tick_for_machine_reset() {
+    *global_state() = GlobalOsTick::default();
+}
+
 /// Inicializa o relógio global do OS Tick uma única vez.
 ///
 /// Equivale ao contrato observável de `OS_InitTick`: a primeira leitura após
@@ -148,6 +156,9 @@ mod tests {
 
     #[test]
     fn c_symbols_initialize_a_global_monotonic_tick_clock() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         OS_InitTick();
         assert_eq!(OS_IsTickAvailable(), 1);
 

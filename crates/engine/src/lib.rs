@@ -70,6 +70,7 @@ pub mod platinum_gx_ffi;
 pub mod platinum_init_system;
 pub mod platinum_irq_stack;
 pub mod platinum_irq_stack_ffi;
+mod platinum_machine_reset;
 pub mod platinum_os_init;
 #[allow(unsafe_code)]
 pub mod platinum_post_init;
@@ -146,7 +147,8 @@ use crate::platinum_card_ffi::bind_platinum_card_backup_api;
 use crate::platinum_init_system::{PlatinumInitSystemError, run_platinum_init_system};
 use crate::platinum_post_init::{PlatinumPostInitError, run_platinum_post_init};
 use crate::platinum_system_session::{
-    PlatinumNitroFsRuntime, PlatinumNitroFsSlot, PlatinumSystemBootReport, PlatinumSystemBootState,
+    PlatinumMachineResetReport, PlatinumNitroFsRuntime, PlatinumNitroFsSlot,
+    PlatinumSystemBootReport, PlatinumSystemBootState,
 };
 use crate::timer3::{Timer3Clock, Timer3ClockError};
 
@@ -707,6 +709,72 @@ impl GameRuntime {
                 Err(error)
             }
         }
+    }
+
+    /// Reset de máquina: devolve o processo ao power-on do DS depois de Stopped.
+    ///
+    /// Equivale ao `bw_port_reset` do Eidos para o Arkeon: desvincula task
+    /// managers, heaps e arenas que apontam para a memória desta sessão, zera as
+    /// globais C das unidades originais e devolve IRQ, Timer 3, OS Tick, alarmes,
+    /// RTC e sinais OS/GX/CARD/PM ao estado inicial; só então libera a sessão
+    /// ARM9, o NitroFS e o arquivo .sav. Depois disso um novo `GameRuntime` pode
+    /// executar `InitSystem` outra vez no mesmo processo (reinício do jogo).
+    ///
+    /// Recusa se outra sessão possui a máquina: este runtime não executou
+    /// InitSystem, mas heaps Platinum estão inicializados.
+    pub fn reset_platinum_machine(
+        &mut self,
+    ) -> Result<PlatinumMachineResetReport, GameRuntimeError> {
+        let actual = self.phase();
+        if actual != EnginePhase::Stopped {
+            return Err(GameRuntimeError::PlatinumMachineResetBeforeStop { actual });
+        }
+        if matches!(
+            self.platinum_system_boot,
+            PlatinumSystemBootState::NotStarted
+        ) && arkeon_ds_services::platinum_heap_ffi::Arkeon_PlatinumHeapIsInitialized() != 0
+        {
+            return Err(GameRuntimeError::PlatinumMachineOwnedByAnotherSession);
+        }
+
+        let guest_session = self
+            .platinum_guest_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let nitro_fs = self
+            .platinum_nitro_fs
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let backup_session = self
+            .platinum_backup_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let report = PlatinumMachineResetReport {
+            previous_boot_state: std::mem::replace(
+                &mut self.platinum_system_boot,
+                PlatinumSystemBootState::NotStarted,
+            ),
+            released_guest_session: guest_session.is_some(),
+            released_nitro_fs: nitro_fs.is_some(),
+            released_backup_session: backup_session.is_some(),
+        };
+
+        // SAFETY: Stopped e `&mut self` garantem que nenhuma binding desta
+        // sessão está ativa e que o frame worker não executa código C. As
+        // memórias referenciadas por gSystem/heaps ainda estão vivas aqui.
+        #[allow(unsafe_code)]
+        unsafe {
+            platinum_machine_reset::reset_platinum_machine_globals();
+        }
+
+        // Só depois de desvincular todos os ponteiros C as memórias são liberadas.
+        drop(nitro_fs);
+        drop(backup_session);
+        drop(guest_session);
+        Ok(report)
     }
 
     /// Executa código C de Platinum com as bindings persistentes da sessão.
@@ -1605,6 +1673,13 @@ pub enum GameRuntimeError {
         /// Fase observada no momento da tentativa.
         actual: EnginePhase,
     },
+    /// O reset de máquina só pode ocorrer depois de Stopped.
+    PlatinumMachineResetBeforeStop {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
+    /// Outra sessão inicializou a máquina; este runtime não pode resetá-la.
+    PlatinumMachineOwnedByAnotherSession,
     /// A sessão não pode ficar pronta sem o estado econômico mínimo.
     PlayerEconomyMissing,
     /// Um alarme foi agendado antes da inicialização do relógio DS.
@@ -1711,6 +1786,13 @@ impl Display for GameRuntimeError {
             Self::PlatinumSystemBindingsOutsideActivePhase { actual } => write!(
                 formatter,
                 "as bindings de sistema exigem uma sessão ativa (fase atual: {actual:?})"
+            ),
+            Self::PlatinumMachineResetBeforeStop { actual } => write!(
+                formatter,
+                "o reset de máquina exige Stopped (fase atual: {actual:?})"
+            ),
+            Self::PlatinumMachineOwnedByAnotherSession => formatter.write_str(
+                "outra sessão inicializou a máquina Platinum; somente ela pode resetá-la",
             ),
             Self::PlayerEconomyMissing => {
                 formatter.write_str("estado econômico do jogador não foi carregado")

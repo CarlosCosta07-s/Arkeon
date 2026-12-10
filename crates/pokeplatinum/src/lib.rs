@@ -8,6 +8,7 @@
 /// Primitivas de memória NitroSDK usadas pelas unidades C upstream linkadas.
 pub use arkeon_ds_sdk_compat as nitro_memory_services;
 
+pub mod machine_reset;
 pub mod overlay_catalog;
 pub mod pokedex_height;
 pub mod save_data_file;

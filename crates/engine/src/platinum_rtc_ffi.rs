@@ -14,6 +14,11 @@ const RTC_RESULT_FATAL_ERROR: c_int = 6;
 
 static RTC_INITIALIZED: AtomicBool = AtomicBool::new(false);
 
+/// Devolve o adaptador RTC host ao estado anterior a `RTC_Init`.
+pub(crate) fn reset_rtc_for_machine_reset() {
+    RTC_INITIALIZED.store(false, Ordering::Release);
+}
+
 /// Layout C da data Nitro. Exposto porque faz parte da assinatura ABI.
 #[doc(hidden)]
 #[repr(C)]
