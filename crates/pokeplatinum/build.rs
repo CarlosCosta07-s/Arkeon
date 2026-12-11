@@ -4803,7 +4803,7 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
         "MiscSaveBlock_SetExtraSaveKey",
     ] {
         save_data_empty_probe_c.push_str(&extract_c_function_named(&savedata_misc_source, function_name)?);
-        save_data_empty_probe_c.push_str("\\n\\n");
+        save_data_empty_probe_c.push_str("\n\n");
     }
 
     save_data_empty_probe_c.push_str(
