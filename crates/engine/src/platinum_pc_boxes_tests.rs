@@ -181,13 +181,15 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
         "initialize a bounded SaveData object using the measured upstream layout"
     );
     // Reserve a guard immediately after the measured SaveData object.
-    let save_storage_bytes = unsafe {
-        std::slice::from_raw_parts_mut(
-            save_storage.as_mut_ptr().cast::<u8>(),
-            save_storage.len() * core::mem::size_of::<u64>(),
-        )
-    };
-    save_storage_bytes[save_size..save_size + 16].fill(0xA5);
+    {
+        let save_storage_bytes = unsafe {
+            std::slice::from_raw_parts_mut(
+                save_storage.as_mut_ptr().cast::<u8>(),
+                save_storage.len() * core::mem::size_of::<u64>(),
+            )
+        };
+        save_storage_bytes[save_size..save_size + 16].fill(0xA5);
+    }
 
     let pc_boxes_size = unsafe { Arkeon_PCBoxes_Init_SizeOf() } as usize;
     let pc_boxes_align = unsafe { Arkeon_PCBoxes_Init_AlignOf() } as usize;
@@ -384,6 +386,12 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
                 );
             }
         }
+        let save_storage_bytes = unsafe {
+            std::slice::from_raw_parts(
+                save_storage.as_ptr().cast::<u8>(),
+                save_storage.len() * core::mem::size_of::<u64>(),
+            )
+        };
         assert!(
             save_storage_bytes[save_size..save_size + 16]
                 .iter()
