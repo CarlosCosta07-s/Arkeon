@@ -21,6 +21,14 @@ const GX_TEXPLTT_BASE_PORT: u32 = 0x0400_04AC;
 const GX_SWAP_BUFFERS_PORT: u32 = 0x0400_0540;
 const DISPSTAT_VBLANK_IRQ: u16 = 1 << 3;
 const DISPSTAT_HBLANK_IRQ: u16 = 1 << 4;
+const MAIN_BLDCNT: u32 = 0x0400_0050;
+const MAIN_BLDY: u32 = 0x0400_0054;
+const SUB_BLDCNT: u32 = 0x0400_1050;
+const SUB_BLDY: u32 = 0x0400_1054;
+const BLDCNT_TARGET1_MASK: u16 = 0x003F;
+const BLDCNT_EFFECT_SHIFT: u16 = 6;
+const BLDCNT_EFFECT_BRIGHTEN: u16 = 2;
+const BLDCNT_EFFECT_DARKEN: u16 = 3;
 
 static GX_INITIALIZED: AtomicBool = AtomicBool::new(false);
 static GX_POWER_STATE: AtomicU32 = AtomicU32::new(0);
@@ -60,6 +68,31 @@ fn write_u32(
     session
         .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(address), value)
         .is_ok()
+}
+
+fn write_blend_brightness(
+    session: &mut crate::guest_memory::GuestMemorySession,
+    plane_mask: i32,
+    brightness: i32,
+    blend_control_address: u32,
+    blend_y_address: u32,
+) -> bool {
+    // DS BLDCNT selects the first target layers and the brightness effect;
+    // BLDY stores the magnitude in the hardware's 0..16 range.
+    let level = brightness.clamp(-16, 16);
+    let effect = if level < 0 {
+        BLDCNT_EFFECT_DARKEN
+    } else if level > 0 {
+        BLDCNT_EFFECT_BRIGHTEN
+    } else {
+        0
+    };
+    let control = (plane_mask as u16 & BLDCNT_TARGET1_MASK)
+        | (effect << BLDCNT_EFFECT_SHIFT);
+    let intensity = level.abs() as u16;
+
+    write_u16(session, blend_control_address, control)
+        && write_u16(session, blend_y_address, intensity)
 }
 
 /// Número de chamadas GX que falharam por ausência de binding ou MMIO.
@@ -226,6 +259,42 @@ pub extern "C" fn gx_hblank_intr(enable: i32) {
     }
 }
 
+/// G2_SetBlendBrightness atualiza BLDCNT/BLDY do engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBlendBrightness")]
+pub extern "C" fn g2_set_blend_brightness(plane_mask: i32, brightness: i32) {
+    let result = with_active_session_mut(|session| {
+        write_blend_brightness(
+            session,
+            plane_mask,
+            brightness,
+            MAIN_BLDCNT,
+            MAIN_BLDY,
+        )
+    });
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
+/// G2S_SetBlendBrightness atualiza BLDCNT/BLDY do engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBlendBrightness")]
+pub extern "C" fn g2s_set_blend_brightness(plane_mask: i32, brightness: i32) {
+    let result = with_active_session_mut(|session| {
+        write_blend_brightness(
+            session,
+            plane_mask,
+            brightness,
+            SUB_BLDCNT,
+            SUB_BLDY,
+        )
+    });
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
 /// NitroSDK G3X_Reset reconhece o estado W1C de GXSTAT.
 ///
 /// A sessão registra o pedido de reset das pilhas; GxGeometryHostSession
@@ -291,8 +360,12 @@ pub extern "C" fn g3_swap_buffers(sort_mode: core::ffi::c_int, buffer_mode: core
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod tests {
-    use super::{GX_STATUS, g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_power_state};
+    use super::{
+        GX_STATUS, MAIN_BLDCNT, MAIN_BLDY, SUB_BLDCNT, SUB_BLDY, g3_swap_buffers,
+        g3x_reset, gx_api_failure_count, gx_power_state, read_u16,
+    };
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
 
@@ -370,5 +443,56 @@ mod tests {
             gx_status_before,
             "um enum inválido não pode alterar os registradores GX"
         );
+    } 
+    unsafe extern "C" {
+        fn BrightnessController_ResetAllControllers();
+        fn BrightnessController_StartTransition(
+            step_count: u8,
+            target_brightness: i16,
+            start_brightness: i16,
+            plane_mask: i32,
+            screen_select: u32,
+        );
+        fn BrightnessController_Update();
+        fn BrightnessController_IsTransitionComplete(screen_select: u32) -> i32;
     }
+
+    #[test]
+    fn original_brightness_controller_drives_both_guest_2d_engines() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let failures_before = gx_api_failure_count();
+
+        unsafe {
+            BrightnessController_ResetAllControllers();
+            BrightnessController_StartTransition(2, 8, 0, 0x05, 1);
+            BrightnessController_StartTransition(4, -8, 0, 0x0A, 2);
+            BrightnessController_Update();
+        }
+
+        let read_register = |address| {
+            with_active_session_mut(|active| read_u16(active, address))
+                .flatten()
+                .expect("ler registrador de brilho pela sessão guest")
+        };
+        assert_eq!(read_register(MAIN_BLDCNT), (2 << 6) | 0x05);
+        assert_eq!(read_register(MAIN_BLDY), 4);
+        assert_eq!(read_register(SUB_BLDCNT), (3 << 6) | 0x0A);
+        assert_eq!(read_register(SUB_BLDY), 2);
+
+        for _ in 1..4 {
+            unsafe { BrightnessController_Update() };
+        }
+
+        assert_eq!(read_register(MAIN_BLDY), 8);
+        assert_eq!(read_register(SUB_BLDY), 8);
+        assert_eq!(unsafe { BrightnessController_IsTransitionComplete(3) }, 1);
+        assert_eq!(gx_api_failure_count(), failures_before);
+
+        unsafe { BrightnessController_ResetAllControllers() };
+    }
+
 }
