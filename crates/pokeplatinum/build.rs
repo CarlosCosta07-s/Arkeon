@@ -4525,6 +4525,8 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
          #include <stdint.h>\n\\
          #include <string.h>\n\\
          #include \"savedata.h\"\n\\
+         #include \"savedata/save_table.h\"\n\\
+         #include \"savedata_misc.h\"\n\\
          #include \"heap.h\"\n\\
          #include \"math_util.h\"\n",
     );
