@@ -73,18 +73,15 @@ BOOL ApplicationManager_Exec(ApplicationManager *appMan);
 #endif
 
 /*
- * A test-only application template with no overlay dependency. It exercises
- * the original LOAD -> INIT -> MAIN -> EXIT state machine without claiming
- * that an executable Platinum overlay can be loaded yet.
+ * Test-only callbacks use the application argument as their counter block.
+ * No mutable process-global state is added to the Platinum translation unit.
  */
-static u32 sArkeonAppManagerInitCalls;
-static u32 sArkeonAppManagerMainCalls;
-static u32 sArkeonAppManagerExitCalls;
-
 static BOOL Arkeon_AppManagerProbeInit(ApplicationManager *appMan, int *state)
 {
-    (void)appMan;
-    sArkeonAppManagerInitCalls++;
+    u32 *calls = (u32 *)ApplicationManager_Args(appMan);
+    if (calls != NULL) {
+        calls[0]++;
+    }
     if (*state == 0) {
         *state = 1;
         return FALSE;
@@ -94,8 +91,10 @@ static BOOL Arkeon_AppManagerProbeInit(ApplicationManager *appMan, int *state)
 
 static BOOL Arkeon_AppManagerProbeMain(ApplicationManager *appMan, int *state)
 {
-    (void)appMan;
-    sArkeonAppManagerMainCalls++;
+    u32 *calls = (u32 *)ApplicationManager_Args(appMan);
+    if (calls != NULL) {
+        calls[1]++;
+    }
     if (*state == 0) {
         *state = 1;
         return FALSE;
@@ -105,18 +104,13 @@ static BOOL Arkeon_AppManagerProbeMain(ApplicationManager *appMan, int *state)
 
 static BOOL Arkeon_AppManagerProbeExit(ApplicationManager *appMan, int *state)
 {
-    (void)appMan;
+    u32 *calls = (u32 *)ApplicationManager_Args(appMan);
     (void)state;
-    sArkeonAppManagerExitCalls++;
+    if (calls != NULL) {
+        calls[2]++;
+    }
     return TRUE;
 }
-
-static const ApplicationManagerTemplate sArkeonAppManagerProbeTemplate = {
-    .init = Arkeon_AppManagerProbeInit,
-    .main = Arkeon_AppManagerProbeMain,
-    .exit = Arkeon_AppManagerProbeExit,
-    .overlayID = FS_OVERLAY_ID_NONE,
-};
 
 /*
  * Results:
@@ -128,6 +122,8 @@ static const ApplicationManagerTemplate sArkeonAppManagerProbeTemplate = {
 int Arkeon_ApplicationManager_RunLifecycleProbe(void *expectedArgs, u32 *results)
 {
     ApplicationManager *appMan;
+    ApplicationManagerTemplate probeTemplate;
+    u32 *callbackCalls = (u32 *)expectedArgs;
     void *data;
     int index;
 
@@ -136,27 +132,33 @@ int Arkeon_ApplicationManager_RunLifecycleProbe(void *expectedArgs, u32 *results
     }
 
     memset(results, 0, sizeof(u32) * 10);
-    sArkeonAppManagerInitCalls = 0;
-    sArkeonAppManagerMainCalls = 0;
-    sArkeonAppManagerExitCalls = 0;
-
-    appMan = ApplicationManager_New(
-        &sArkeonAppManagerProbeTemplate, expectedArgs, HEAP_ID_SYSTEM
-    );
-    if (appMan == NULL) {
+    if (callbackCalls == NULL) {
         return -2;
+    }
+    callbackCalls[0] = 0;
+    callbackCalls[1] = 0;
+    callbackCalls[2] = 0;
+
+    probeTemplate.init = Arkeon_AppManagerProbeInit;
+    probeTemplate.main = Arkeon_AppManagerProbeMain;
+    probeTemplate.exit = Arkeon_AppManagerProbeExit;
+    probeTemplate.overlayID = FS_OVERLAY_ID_NONE;
+
+    appMan = ApplicationManager_New(&probeTemplate, expectedArgs, HEAP_ID_SYSTEM);
+    if (appMan == NULL) {
+        return -3;
     }
 
     results[8] = ApplicationManager_Args(appMan) == expectedArgs;
     if (results[8] == 0) {
         ApplicationManager_Free(appMan);
-        return -3;
+        return -4;
     }
 
     data = ApplicationManager_NewData(appMan, 64, HEAP_ID_SYSTEM);
     if (data == NULL) {
         ApplicationManager_Free(appMan);
-        return -4;
+        return -5;
     }
     memset(data, 0x5A, 64);
     if (ApplicationManager_Data(appMan) != data
@@ -164,22 +166,22 @@ int Arkeon_ApplicationManager_RunLifecycleProbe(void *expectedArgs, u32 *results
         || ((const u8 *)data)[63] != 0x5A) {
         ApplicationManager_FreeData(appMan);
         ApplicationManager_Free(appMan);
-        return -5;
+        return -6;
     }
     ApplicationManager_FreeData(appMan);
     results[9] = ApplicationManager_Data(appMan) == NULL;
     if (results[9] == 0) {
         ApplicationManager_Free(appMan);
-        return -6;
+        return -7;
     }
 
     for (index = 0; index < 5; index++) {
         results[index] = ApplicationManager_Exec(appMan) ? 1u : 0u;
     }
 
-    results[5] = sArkeonAppManagerInitCalls;
-    results[6] = sArkeonAppManagerMainCalls;
-    results[7] = sArkeonAppManagerExitCalls;
+    results[5] = callbackCalls[0];
+    results[6] = callbackCalls[1];
+    results[7] = callbackCalls[2];
 
     ApplicationManager_Free(appMan);
     return 0;
