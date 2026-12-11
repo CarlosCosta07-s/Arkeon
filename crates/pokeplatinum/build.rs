@@ -3140,8 +3140,7 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                 ));
             }
             println!("cargo:rerun-if-changed={}", charcode_source_path.display());
-            let mut fill_with =
-                extract_c_function_named(&charcode_source, "CharCode_FillWith")?;
+            let mut fill_with = extract_c_function_named(&charcode_source, "CharCode_FillWith")?;
             replace_upstream_once(
                 &mut fill_with,
                 "charcode_t *CharCode_FillWith(",
