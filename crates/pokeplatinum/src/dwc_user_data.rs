@@ -23,6 +23,7 @@ unsafe extern "C" {
         previous: *mut DwcHostIdentity,
     );
     fn Arkeon_Dwc_RestoreHostIdentity(previous: *const DwcHostIdentity);
+    fn Arkeon_Dwc_ResetHostIdentity();
     fn DWC_CheckUserData(user_data: *const core::ffi::c_void) -> core::ffi::c_int;
     fn Arkeon_DwcUserData_IsDirty(user_data: *const core::ffi::c_void) -> core::ffi::c_int;
 }
@@ -110,6 +111,21 @@ pub fn validate_user_data(storage: &[u8]) -> bool {
     unsafe { DWC_CheckUserData(storage.as_ptr().cast()) != 0 }
 }
 
+/// Confere os campos pseudo-ID do registro offline sem tratá-lo como identidade autenticada.
+pub fn user_data_matches_identity(storage: &[u8], user_id: u64, player_id: u32) -> bool {
+    if storage.len() < 64 || user_id == 0 || user_id > USER_ID_MASK {
+        return false;
+    }
+    let encoded_id = u32::from_le_bytes(storage[4..8].try_into().expect("pseudo id"));
+    let encoded_low = u32::from_le_bytes(storage[8..12].try_into().expect("pseudo user id"));
+    let encoded_player = u32::from_le_bytes(storage[12..16].try_into().expect("pseudo player id"));
+    let expected_high = ((user_id >> 32) as u32) & 0x7ff;
+    (encoded_id & 0x7ff) == expected_high
+        && ((encoded_id >> 11) & 3) == 1
+        && encoded_low == user_id as u32
+        && encoded_player == player_id
+}
+
 /// Informa se a flag persistida de alteração Nitro-DWC está ativa.
 pub fn user_data_is_dirty(storage: &[u8]) -> bool {
     if storage.len() < 64 {
@@ -117,6 +133,18 @@ pub fn user_data_is_dirty(storage: &[u8]) -> bool {
     }
     // SAFETY: the length check guarantees a complete 64-byte record.
     unsafe { Arkeon_DwcUserData_IsDirty(storage.as_ptr().cast()) != 0 }
+}
+
+/// Limpa a identidade Nitro-DWC vinculada à thread atual durante reset de máquina.
+///
+/// # Safety
+///
+/// Todas as guards desta thread precisam ter sido descartadas e nenhuma rotina
+/// C pode estar usando a identidade no momento do reset.
+#[allow(unsafe_code)]
+pub unsafe fn reset_current_thread() {
+    // SAFETY: caller guarantees that no live binding or DWC operation uses it.
+    unsafe { Arkeon_Dwc_ResetHostIdentity() };
 }
 
 #[cfg(test)]
