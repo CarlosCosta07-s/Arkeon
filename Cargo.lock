@@ -133,6 +133,7 @@ dependencies = [
  "arkeon-cartridge",
  "arkeon-ds-sdk-compat",
  "cc",
+ "getrandom",
 ]
 
 [[package]]
