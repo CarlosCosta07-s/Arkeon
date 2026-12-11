@@ -3070,12 +3070,17 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                 "Arkeon_BattleFrontier_EasyChatSentenceInitWithType(",
                 "dependência EasyChatSentence_InitWithType de defaults Frontier",
             )?;
-            replace_upstream_once(
-                &mut sentence_defaults,
+            let easy_chat_word_call_count =
+                sentence_defaults.matches("EasyChatWord_FromBankAndEntry(").count();
+            if easy_chat_word_call_count != 2 {
+                return Err(format!(
+                    "EasyChatSentence_SetDefaultFrontierFields deveria ter exatamente duas chamadas EasyChatWord_FromBankAndEntry; encontradas {easy_chat_word_call_count}"
+                ));
+            }
+            sentence_defaults = sentence_defaults.replace(
                 "EasyChatWord_FromBankAndEntry(",
                 "Arkeon_BattleFrontier_EasyChatWordFromBankAndEntry(",
-                "dependência EasyChatWord_FromBankAndEntry de defaults Frontier",
-            )?;
+            );
             generated_unit.push_str(&sentence_defaults);
             generated_unit.push_str("\n\n");
 
