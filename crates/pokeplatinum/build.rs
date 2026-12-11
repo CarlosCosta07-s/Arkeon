@@ -4453,6 +4453,20 @@ int Arkeon_SaveData_ClearProbe_Run(
         && saveData->fullSaveRequired == TRUE;
 }
 
+int Arkeon_SaveData_ClearProbe_RunOriginal(void *storage)
+{
+    SaveData *saveData = (SaveData *)storage;
+    if (saveData == NULL) {
+        return 0;
+    }
+
+    sArkeonSaveDataClearFailed = 0;
+    Arkeon_SaveDataClear_RunOriginal(saveData);
+    return sArkeonSaveDataClearFailed == 0
+        && saveData->isNewGameData == TRUE
+        && saveData->fullSaveRequired == TRUE;
+}
+
 void *Arkeon_SaveData_ClearProbe_GetPage(void *storage, uint32_t data_id)
 {
     SaveData *saveData = (SaveData *)storage;
@@ -4489,6 +4503,191 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
 
     fs::write(out_dir.join("savedata_clear_probe.c"), save_data_clear_c)
         .map_err(|error| format!("não foi possível gerar harness SaveData_Clear: {error}"))?;
+
+    let mut save_data_empty_probe_c = String::from(
+        "/* Host orchestration for Platinum's original empty-save branch. */\n\\
+         #include <nitro.h>\n\\
+         #include <stdint.h>\n\\
+         #include <string.h>\n\\
+         #include \"savedata.h\"\n\\
+         #include \"heap.h\"\n\\
+         #include \"math_util.h\"\n",
+    );
+    for signature in [
+        "static void SaveData_CheckInfoInit(",
+        "static u16 SaveData_CalculateFooterChecksum(",
+        "static SaveBlockFooter *SaveBlockFooter_Ptr(",
+        "static BOOL SaveBlockFooter_Validate(",
+        "static void SaveBlockFooter_CheckInfo(",
+        "static int SaveCheckInfo_CompareCounters(",
+        "static int SaveCheckInfo_CompareSectors(",
+        "static void SaveData_SetBlockCheckInfo(",
+        "static int SaveData_LoadCheck(",
+    ] {
+        let function_name = signature
+            .split('(')
+            .next()
+            .and_then(|prefix| prefix.split_whitespace().last())
+            .ok_or_else(|| format!("assinatura SaveData incompleta: {signature}"))?;
+        let mut function = extract_c_function_named(&savedata_source, function_name)?;
+        match function_name {
+            "SaveBlockFooter_Ptr" => {
+                replace_upstream_once(
+                    &mut function,
+                    "SaveBlockFooter_Ptr(SaveData *saveData, u32 bodyAddress, int blockID)",
+                    "SaveBlockFooter_Ptr(SaveData *saveData, uintptr_t bodyAddress, int blockID)",
+                    "ponteiro host-width do footer SaveData",
+                )?;
+                replace_upstream_once(
+                    &mut function,
+                    "u32 footerAddress;",
+                    "uintptr_t footerAddress;",
+                    "endereço host-width do footer SaveData",
+                )?;
+            }
+            "SaveBlockFooter_Validate" => {
+                replace_upstream_once(
+                    &mut function,
+                    "SaveBlockFooter_Validate(SaveData *saveData, u32 bodyAddress, int blockID)",
+                    "SaveBlockFooter_Validate(SaveData *saveData, uintptr_t bodyAddress, int blockID)",
+                    "ponteiro host-width ao validar footer SaveData",
+                )?;
+                replace_upstream_once(
+                    &mut function,
+                    "u32 startAddress = bodyAddress + blockInfo->offset;",
+                    "uintptr_t startAddress = bodyAddress + blockInfo->offset;",
+                    "endereço host-width do checksum do footer",
+                )?;
+            }
+            "SaveBlockFooter_CheckInfo" => replace_upstream_once(
+                &mut function,
+                "SaveBlockFooter_CheckInfo(SaveCheckInfo *checkInfo, SaveData *saveData, u32 bodyAddress, int blockID)",
+                "SaveBlockFooter_CheckInfo(SaveCheckInfo *checkInfo, SaveData *saveData, uintptr_t bodyAddress, int blockID)",
+                "ponteiro host-width ao inspecionar footer",
+            )?,
+            "SaveData_LoadCheck" => {
+                let card_load_count = function.matches("SaveData_CardLoad(").count();
+                if card_load_count != 2 {
+                    return Err(format!(
+                        "SaveData_LoadCheck deveria chamar SaveData_CardLoad duas vezes; encontrado {card_load_count}"
+                    ));
+                }
+                function = function.replace(
+                    "SaveData_CardLoad(",
+                    "Arkeon_SaveData_CardLoad(",
+                );
+                for (old, new) in [
+                    ("(u32)primaryBuffer", "(uintptr_t)primaryBuffer"),
+                    ("(u32)backupBuffer", "(uintptr_t)backupBuffer"),
+                ] {
+                    if !function.contains(old) {
+                        return Err(format!("cast esperado ausente em SaveData_LoadCheck: {old}"));
+                    }
+                    function = function.replace(old, new);
+                }
+                replace_upstream_once(
+                    &mut function,
+                    "static int SaveData_LoadCheck(",
+                    "static int Arkeon_SaveData_LoadCheck_Original(",
+                    "SaveData_LoadCheck original isolada para novo jogo",
+                )?;
+            }
+            _ => {}
+        }
+        save_data_empty_probe_c.push_str(&function);
+        save_data_empty_probe_c.push_str("\n\n");
+    }
+
+    save_data_empty_probe_c.push_str(
+        r#"
+extern BOOL SaveData_CardBackupType(void);
+extern BOOL Arkeon_SaveData_CardLoad(u32 address, void *data, u32 size);
+extern SaveData *Arkeon_SaveData_BindThread(SaveData *saveData);
+extern void Arkeon_SaveData_RestoreThread(SaveData *previous);
+extern void Arkeon_SaveTable_InitializeSaveDataMetadata(SaveData *saveData);
+extern int Arkeon_SaveData_ClearProbe_RunOriginal(void *storage);
+
+int Arkeon_SaveData_Init_EmptySaveProbe(void **resultStorage, int *loadResult)
+{
+    SaveData *saveData;
+    SaveData *previous;
+    int result;
+    int clearResult;
+
+    if (resultStorage == NULL) {
+        return 0;
+    }
+    *resultStorage = NULL;
+
+    saveData = (SaveData *)Heap_Alloc(HEAP_ID_SAVE, sizeof(SaveData));
+    if (saveData == NULL) {
+        return 0;
+    }
+
+    MI_CpuClearFast(saveData, sizeof(SaveData));
+    previous = Arkeon_SaveData_BindThread(saveData);
+
+    saveData->backupExists = SaveData_CardBackupType();
+    saveData->dataExists = FALSE;
+    saveData->isNewGameData = TRUE;
+    saveData->fullSaveRequired = TRUE;
+
+    Arkeon_SaveTable_InitializeSaveDataMetadata(saveData);
+    MI_CpuClearFast(saveData->blockCounters, sizeof(saveData->blockCounters));
+
+    result = Arkeon_SaveData_LoadCheck_Original(saveData);
+    if (loadResult != NULL) {
+        *loadResult = result;
+    }
+    if (result != LOAD_RESULT_EMPTY) {
+        Arkeon_SaveData_RestoreThread(previous);
+        Heap_Free(saveData);
+        return 0;
+    }
+
+    saveData->loadCheckStatus = 0;
+    clearResult = Arkeon_SaveData_ClearProbe_RunOriginal(saveData);
+    Arkeon_SaveData_RestoreThread(previous);
+    if (clearResult != 1) {
+        Heap_Free(saveData);
+        return 0;
+    }
+
+    *resultStorage = saveData;
+    return 1;
+}
+
+void Arkeon_SaveData_Init_EmptySaveProbe_Free(void *storage)
+{
+    if (storage != NULL) {
+        Heap_Free(storage);
+    }
+}
+
+int Arkeon_SaveData_Init_EmptySaveProbe_IsBackupExists(const void *storage)
+{
+    const SaveData *saveData = (const SaveData *)storage;
+    return saveData != NULL && saveData->backupExists == TRUE ? 1 : 0;
+}
+
+int Arkeon_SaveData_Init_EmptySaveProbe_IsDataExists(const void *storage)
+{
+    const SaveData *saveData = (const SaveData *)storage;
+    return saveData != NULL && saveData->dataExists == TRUE ? 1 : 0;
+}
+
+int Arkeon_SaveData_Init_EmptySaveProbe_LoadResultEmpty(void)
+{
+    return LOAD_RESULT_EMPTY;
+}
+"#,
+    );
+
+    fs::write(
+        out_dir.join("savedata_empty_boot_probe.c"),
+        save_data_empty_probe_c,
+    )
+    .map_err(|error| format!("não foi possível gerar harness de novo save vazio: {error}"))?;
 
     let mut layout_c = String::from(
         "/* Harness C: executa SavePageInfo_Init e SaveBlockInfo_Init originais. */\n\
@@ -4540,6 +4739,14 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
         layout_c.push_str(&extract_c_function_named(&savedata_source, function_name)?);
         layout_c.push_str("\n\n");
     }
+    layout_c.push_str(
+        "void Arkeon_SaveTable_InitializeSaveDataMetadata(SaveData *saveData)\n\
+         {\n\
+             if (saveData == NULL) return;\n\
+             SavePageInfo_Init(saveData->pageInfo);\n\
+             SaveBlockInfo_Init(saveData->blockInfo, saveData->pageInfo);\n\
+         }\n\n",
+    );
 
     // A zero sentinel mirrors the zeroed storage immediately following
     // SaveData.pageInfo in SaveData_Init; the upstream block loop reads this
@@ -6726,6 +6933,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file(pc_boxes_init_unit)
         .file("src/dwc_user_data_host.c")
         .file(out_dir.join("savedata_clear_probe.c"))
+        .file(out_dir.join("savedata_empty_boot_probe.c"))
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
