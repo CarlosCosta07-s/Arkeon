@@ -364,6 +364,32 @@ fn parse_catalog_sections(input: &str) -> Result<Vec<LinkerSection>, String> {
     Ok(sections)
 }
 
+/// Materializa os símbolos SDK_OVERLAY_*_ID segundo a sequência Overlay do LSF.
+fn write_overlay_id_symbols(catalog_path: &Path, out_dir: &Path) -> Result<usize, String> {
+    let catalog_text = fs::read_to_string(catalog_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", catalog_path.display()))?;
+    let sections = parse_catalog_sections(&catalog_text)?;
+
+    let mut source = String::from(
+        "/* Gerado de overlay_sources.tsv: IDs NitroSDK na ordem AddOverlay/LSF. */\n\
+         #include <nitro/fs.h>\n\n",
+    );
+    for (index, section) in sections.iter().enumerate() {
+        let overlay_id = u32::try_from(index)
+            .map_err(|_| format!("ID de overlay excede u32 na seção {}", section.name))?;
+        // parse_catalog_sections valida o nome como identificador C e garante unicidade.
+        source.push_str(&format!(
+            "const FSOverlayID SDK_OVERLAY_{}_ID = {}u;\\n",
+            section.name, overlay_id
+        ));
+    }
+
+    let output_path = out_dir.join("overlay_id_symbols.c");
+    fs::write(&output_path, source)
+        .map_err(|error| format!("não foi possível gravar {}: {error}", output_path.display()))?;
+    Ok(sections.len())
+}
+
 fn parse_sbin_names(path: &Path) -> Result<BTreeSet<String>, String> {
     let text = fs::read_to_string(path)
         .map_err(|error| format!("não foi possível ler {}: {error}", path.display()))?;
@@ -4257,6 +4283,12 @@ fn main() {
     let out_dir =
         PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR deve estar definido pelo Cargo"));
 
+    let overlay_id_symbol_count = write_overlay_id_symbols(&catalog_path, &out_dir)
+        .unwrap_or_else(|error| panic!("símbolos SDK de overlay não puderam ser gerados: {error}"));
+    println!(
+        "cargo:warning=símbolos de overlay NitroSDK gerados do LSF: {overlay_id_symbol_count}"
+    );
+
     let upstream_system_source_path = upstream_source_dir.join("system.c");
     let upstream_system_source = fs::read_to_string(&upstream_system_source_path)
         .unwrap_or_else(|error| panic!("system.c upstream não pôde ser lido: {error}"));
@@ -4943,6 +4975,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file(out_dir.join("play_time_upstream.c"))
         .file(out_dir.join("play_time_manager_upstream.c"))
         .file(out_dir.join("brightness_controller_upstream.c"))
+        .file(out_dir.join("overlay_id_symbols.c"))
         .file(out_dir.join("platinum_rng_upstream.c"))
         .file(out_dir.join("platinum_font_upstream.c"))
         .file("src/charcode_upstream.c")
