@@ -619,7 +619,24 @@ mod tests {
         NdsArm9ModuleParams, NdsOverlayTable, OverlayProcessor, PLATINUM_SDK_TS_DTCM_BASE,
         PLATINUM_SDK_TS_DTCM_SIZE, PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsMainArenaLayout,
     };
+    use arkeon_ds_services::os_arena_ffi::{
+        Arkeon_ConfigurePlatinumMainArena, OS_InitArena, bind_platinum_main_arena_backing,
+    };
+    use arkeon_ds_services::platinum_arm9_memory::PLATINUM_ARM9_MAIN_ARENA_HI;
+    use arkeon_ds_services::platinum_heap_ffi::{
+        Arkeon_InitializePlatinumHeapSystem, HeapExp_FndGetTotalFreeSize,
+    };
+    use arkeon_ds_services::shared_memory::SharedMemoryBacking;
     use arkeon_ds_services::sys_task_ffi::PlatinumSystemTaskManagerPrefixWire;
+    use arkeon_pokeplatinum::dwc_user_data::DwcUserDataThreadBinding;
+    use arkeon_pokeplatinum::pc_boxes_session::PcBoxesInitThreadBinding;
+    use crate::nitro_fs_ffi::tests::{
+        synthetic_message_bank_with_entries, synthetic_narc, synthetic_rom_with_message_narc,
+    };
+    use crate::nitro_fs_ffi::{bind_nitro_fs_api, fs_init, nitro_fs_api_thread_failure_count};
+    use crate::nitro_fs_runtime::NitroFsRuntime;
+    use std::io::Cursor;
+    use std::ptr::NonNull;
 
     fn synthetic_arm9_guest_session() -> super::PlatinumArm9GuestSession {
         let load_address = arkeon_cartridge::PLATINUM_SDK_TS_MAIN_RAM_START;
@@ -763,6 +780,46 @@ mod tests {
         ) -> i32;
         #[link_name = "Arkeon_SaveData_CardSaveProbe"]
         fn original_savedata_card_save_probe(address: u32, source: *const u8, length: u32) -> i32;
+        fn Arkeon_SaveData_Init_EmptySaveProbe(
+            result_storage: *mut *mut std::ffi::c_void,
+            load_result: *mut i32,
+        ) -> i32;
+        fn Arkeon_SaveData_Init_EmptySaveProbe_Free(storage: *mut std::ffi::c_void);
+        fn Arkeon_SaveData_Init_EmptySaveProbe_IsBackupExists(
+            storage: *const std::ffi::c_void,
+        ) -> i32;
+        fn Arkeon_SaveData_Init_EmptySaveProbe_IsDataExists(
+            storage: *const std::ffi::c_void,
+        ) -> i32;
+        fn Arkeon_SaveData_Init_EmptySaveProbe_LoadResultEmpty() -> i32;
+        fn Arkeon_SaveData_ClearProbe_GetPage(
+            storage: *mut std::ffi::c_void,
+            data_id: u32,
+        ) -> *mut std::ffi::c_void;
+        fn Arkeon_SaveData_ClearProbe_GetPageSize(
+            storage: *const std::ffi::c_void,
+            data_id: u32,
+        ) -> u32;
+        fn Arkeon_SaveData_ClearProbe_IsNewGameData(storage: *const std::ffi::c_void) -> i32;
+        fn Arkeon_SaveData_ClearProbe_IsFullSaveRequired(storage: *const std::ffi::c_void) -> i32;
+        fn Arkeon_PCBoxes_Init_SizeOf() -> u32;
+        fn Arkeon_PCBoxes_Init_Run(storage: *mut std::ffi::c_void);
+        fn Arkeon_PCBoxes_StorageTextBankId() -> u32;
+        fn Arkeon_PCBoxes_Init_Validate(
+            storage: *const std::ffi::c_void,
+            expected_names: *const [u16; 20],
+        ) -> i32;
+        fn Arkeon_Pokeplatinum_SeedRtcUnitGlobalsForTest(
+            year: u32,
+            month: u32,
+            day: u32,
+            week: u32,
+            hour: u32,
+            minute: u32,
+            second: u32,
+        );
+        fn Arkeon_Underground_Init_SetVBlankCounter(value: u32) -> u32;
+        fn MTRNG_SetSeed(seed: u32);
     }
 
     #[test]
@@ -929,6 +986,251 @@ mod tests {
                 .expect("retirar guest session depois de Stopped")
                 .is_some()
         );
+    }
+
+
+    #[test]
+    fn original_savedata_init_classifies_an_erased_backup_and_builds_a_new_game() {
+        use crate::platinum_machine_reset::reset_platinum_machine_globals;
+        use crate::platinum_card_ffi::CARD_BACKUP_TYPE_FLASH_4MBITS;
+
+        const BOX_COUNT: usize = 18;
+        const BOX_NAME_LENGTH: usize = 20;
+        const CHAR_EOS: u16 = 0xFFFF;
+        const HEAP_ID_SAVE: u32 = 1;
+        const HEAP_ID_APPLICATION: u32 = 3;
+
+        let _global_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        // SAFETY: the lock serializes the process-global Platinum heaps,
+        // allocator cursors, IRQ state and thread-local native services.
+        unsafe { reset_platinum_machine_globals() };
+
+        let main_low = 0x0210_0000;
+        let main_capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_low) as usize;
+        assert_eq!(
+            Arkeon_ConfigurePlatinumMainArena(
+                main_low,
+                PLATINUM_ARM9_MAIN_ARENA_HI,
+                32,
+            ),
+            1,
+            "configure Platinum's original Main Arena window"
+        );
+        let guest_ram = SharedMemoryBacking::try_new(main_capacity + 0x1000, 64)
+            .expect("backing sintético da Main Arena");
+        assert!(bind_platinum_main_arena_backing(
+            guest_ram
+                .subrange(0x1000, main_capacity)
+                .expect("backing da Main Arena")
+        ));
+        OS_InitArena();
+        assert_eq!(
+            Arkeon_InitializePlatinumHeapSystem(0),
+            1,
+            "initialize Platinum's four original root heaps, including SAVE/APPLICATION"
+        );
+
+        let text_bank_id = unsafe { Arkeon_PCBoxes_StorageTextBankId() } as usize;
+        assert_eq!(text_bank_id, 18, "pinned Platinum message-bank order");
+        let mut expected_names = [[0_u16; BOX_NAME_LENGTH]; BOX_COUNT];
+        let mut bank_entries = vec![vec![CHAR_EOS]; 24];
+        for box_id in 0..BOX_COUNT {
+            let label = format!("BOX {}", box_id + 1);
+            let mut encoded = Vec::with_capacity(label.len() + 1);
+            for (index, byte) in label.bytes().enumerate() {
+                let value = u16::from(byte);
+                expected_names[box_id][index] = value;
+                encoded.push(value);
+            }
+            expected_names[box_id][label.len()] = CHAR_EOS;
+            encoded.push(CHAR_EOS);
+            bank_entries[6 + box_id] = encoded;
+        }
+        let message_bank = synthetic_message_bank_with_entries(&bank_entries);
+        let narc_members: Vec<Vec<u8>> =
+            (0..=text_bank_id).map(|_| message_bank.clone()).collect();
+        let narc_member_refs: Vec<&[u8]> = narc_members.iter().map(Vec::as_slice).collect();
+        let message_narc = synthetic_narc(&narc_member_refs);
+        let mut reader = Cursor::new(synthetic_rom_with_message_narc(&message_narc));
+        let mut nitro_fs = NitroFsRuntime::new(&mut reader)
+            .expect("NitroFS sintético com NARC de mensagens");
+        let _nitro_fs_binding = bind_nitro_fs_api(&mut nitro_fs);
+        fs_init(1);
+        let fs_failures_before = nitro_fs_api_thread_failure_count();
+
+        let save_free_before = HeapExp_FndGetTotalFreeSize(HEAP_ID_SAVE);
+        let application_free_before = HeapExp_FndGetTotalFreeSize(HEAP_ID_APPLICATION);
+
+        let mut runtime = GameRuntime::new();
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("validate Platinum cartridge");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("enter game-data loading");
+
+        let mut guest = synthetic_arm9_guest_session();
+        guest
+            .memory_mut()
+            .with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
+        guest
+            .memory_mut()
+            .initialize_os_lock_pair_with_host_peer(32)
+            .expect("complete the original ARM9/ARM7 OS lock handshake");
+        runtime
+            .attach_platinum_guest_session(guest)
+            .expect("attach guest ARM9 session");
+
+        let save_path = RuntimeSavePath::new();
+        let backup = BackupFlashFileSession::open(&save_path.0, BackupFlashType::Flash4Mbit)
+            .expect("open erased 4-Mbit backup flash");
+        assert!(!backup.has_persisted_image());
+        runtime
+            .attach_platinum_backup_session(backup)
+            .expect("attach erased backup image");
+
+        let _dwc_binding = DwcUserDataThreadBinding::bind(0x12345_6789ab, 0x1020_3040)
+            .expect("bind the deterministic local offline DWC identity");
+        // SAFETY: RTC/RNG globals are seeded before running the synchronous
+        // original SaveData initialization and all 38 original page initFuncs.
+        unsafe {
+            Arkeon_Pokeplatinum_SeedRtcUnitGlobalsForTest(26, 12, 7, 2, 12, 34, 56);
+            MTRNG_SetSeed(5489);
+            Arkeon_Underground_Init_SetVBlankCounter(0x42);
+        }
+
+        let (mut initialized_save, load_result) = runtime
+            .with_platinum_save_bindings(|| {
+                // The original SaveTable_Clear dispatches PCBoxes_Init through
+                // this thread-local callback while NitroFS and Platinum heaps
+                // remain active.
+                // SAFETY: Arkeon_PCBoxes_Init_Run is the original upstream C
+                // initializer wrapper, and this thread owns its host services.
+                let _pc_boxes_binding =
+                    unsafe { PcBoxesInitThreadBinding::bind(Arkeon_PCBoxes_Init_Run) };
+
+                let mut save_pointer = std::ptr::null_mut();
+                let mut observed_load_result = -1;
+                // SAFETY: the C probe allocates the exact original SaveData size
+                // from HEAP_ID_SAVE; original CARD access is bound by runtime.
+                let initialized = unsafe {
+                    Arkeon_SaveData_Init_EmptySaveProbe(
+                        &mut save_pointer,
+                        &mut observed_load_result,
+                    )
+                };
+                assert_eq!(
+                    initialized, 1,
+                    "SaveData_Init empty-save branch must accept only LOAD_RESULT_EMPTY, then call original SaveData_Clear"
+                );
+                assert!(!save_pointer.is_null());
+                let empty_result = unsafe { Arkeon_SaveData_Init_EmptySaveProbe_LoadResultEmpty() };
+                assert_eq!(
+                    observed_load_result, empty_result,
+                    "the original SaveData_LoadCheck must classify both erased regions as empty"
+                );
+
+                let save_data = NonNull::new(save_pointer).expect("SaveData heap allocation");
+                assert_eq!(
+                    unsafe { Arkeon_SaveData_Init_EmptySaveProbe_IsBackupExists(save_data.as_ptr()) },
+                    1,
+                    "SaveData_Init must preserve physical 4-Mbit backup presence"
+                );
+                assert_eq!(
+                    unsafe { Arkeon_SaveData_Init_EmptySaveProbe_IsDataExists(save_data.as_ptr()) },
+                    0,
+                    "an erased chip has no persisted save data"
+                );
+                assert_eq!(
+                    unsafe { Arkeon_SaveData_ClearProbe_IsNewGameData(save_data.as_ptr()) },
+                    1,
+                    "the original SaveData_Clear must mark the new game"
+                );
+                assert_eq!(
+                    unsafe { Arkeon_SaveData_ClearProbe_IsFullSaveRequired(save_data.as_ptr()) },
+                    1,
+                    "the original SaveData_Clear must require a full save"
+                );
+
+                for data_id in 0..38 {
+                    let page = unsafe {
+                        Arkeon_SaveData_ClearProbe_GetPage(save_data.as_ptr(), data_id)
+                    };
+                    let size = unsafe {
+                        Arkeon_SaveData_ClearProbe_GetPageSize(save_data.as_ptr(), data_id)
+                    };
+                    assert!(!page.is_null(), "SaveTable page {data_id} must be mapped");
+                    assert!(size >= 4, "SaveTable page {data_id} must have a measured size");
+                }
+
+                let wifi_page = unsafe {
+                    Arkeon_SaveData_ClearProbe_GetPage(save_data.as_ptr(), 29)
+                };
+                assert!(
+                    arkeon_pokeplatinum::dwc_user_data::validate_user_data(
+                        unsafe { std::slice::from_raw_parts(wifi_page.cast::<u8>(), 64) }
+                    ),
+                    "WiFiList_Init must persist a valid local Nitro-DWC CRC32 record"
+                );
+                let pc_boxes_page = unsafe {
+                    Arkeon_SaveData_ClearProbe_GetPage(save_data.as_ptr(), 37)
+                };
+                assert_eq!(
+                    unsafe { Arkeon_SaveData_ClearProbe_GetPageSize(save_data.as_ptr(), 37) },
+                    unsafe { Arkeon_PCBoxes_Init_SizeOf() } + 8,
+                    "PCBoxes page size includes the upstream size alignment and checksum word"
+                );
+                assert_eq!(
+                    unsafe {
+                        Arkeon_PCBoxes_Init_Validate(
+                            pc_boxes_page,
+                            expected_names.as_ptr(),
+                        )
+                    },
+                    1,
+                    "the actual SaveData_Init chain must initialize all PC boxes with original data"
+                );
+
+                // SaveData is freed through the same upstream heap allocator;
+                // no temporary SaveData or CARD read buffer is allowed to leak.
+                unsafe { Arkeon_SaveData_Init_EmptySaveProbe_Free(save_data.as_ptr()) };
+                (
+                    observed_load_result,
+                    empty_result,
+                )
+            })
+            .expect("run original CARD operations under the guest runtime bindings");
+
+        assert_eq!(load_result.0, load_result.1);
+        assert_eq!(nitro_fs_api_thread_failure_count(), fs_failures_before);
+        assert_eq!(
+            nitro_fs.files().open_file_count(),
+            0,
+            "PCBoxes_Init must close its on-demand message NARC"
+        );
+        assert_eq!(
+            HeapExp_FndGetTotalFreeSize(HEAP_ID_SAVE),
+            save_free_before,
+            "the SaveData allocation must be returned to Platinum's SAVE heap"
+        );
+        assert_eq!(
+            HeapExp_FndGetTotalFreeSize(HEAP_ID_APPLICATION),
+            application_free_before,
+            "SaveData_LoadCheck must release both temporary sector buffers"
+        );
+        assert!(
+            !save_path.0.exists(),
+            "reading an erased backup must not create or persist a .sav file"
+        );
+
+        drop(_nitro_fs_binding);
+        // SAFETY: all scoped SaveData, NitroFS and PCBoxes bindings have ended;
+        // no original game code is active before resetting the process globals.
+        unsafe { reset_platinum_machine_globals() };
+        drop(guest_ram);
     }
 
     #[test]
