@@ -2767,7 +2767,6 @@ mod ffi {
         // original measured SaveTable size and the caller holds that page.
         unsafe { Arkeon_PlayerInit_Probe(player) == 1 }
     }
-    #[cfg(test)]
 
     #[cfg(test)]
     pub(super) fn misc_save_block_init_probe(misc_save: *const u8) -> bool {
@@ -2776,6 +2775,7 @@ mod ffi {
         unsafe { Arkeon_MiscSaveBlock_Init_Probe(misc_save) == 1 }
     }
 
+    #[cfg(test)]
     pub(super) fn mailbox_init_probe(mailbox: *const u8) -> bool {
         // SAFETY: o probe C só lê os 20 Mail contidos na página medida pela
         // sizeFunc original de Mailbox; a página permanece viva durante a chamada.
