@@ -1,0 +1,140 @@
+/*
+ * Native host wrapper around pret/pokeplatinum/src/overlay_manager.c.
+ *
+ * The ApplicationManager state machine and allocation calls remain the
+ * original Platinum C implementation. Overlay loading is still a separate,
+ * not-yet-complete native service; this file does not fake its implementation.
+ */
+#include <nitro.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wimplicit-fallthrough"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wimplicit-fallthrough"
+#endif
+
+#include "overlay_manager.c"
+
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
+/*
+ * A test-only application template with no overlay dependency. It exercises
+ * the original LOAD -> INIT -> MAIN -> EXIT state machine without claiming
+ * that an executable Platinum overlay can be loaded yet.
+ */
+static u32 sArkeonAppManagerInitCalls;
+static u32 sArkeonAppManagerMainCalls;
+static u32 sArkeonAppManagerExitCalls;
+
+static BOOL Arkeon_AppManagerProbeInit(ApplicationManager *appMan, int *state)
+{
+    (void)appMan;
+    sArkeonAppManagerInitCalls++;
+    if (*state == 0) {
+        *state = 1;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL Arkeon_AppManagerProbeMain(ApplicationManager *appMan, int *state)
+{
+    (void)appMan;
+    sArkeonAppManagerMainCalls++;
+    if (*state == 0) {
+        *state = 1;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL Arkeon_AppManagerProbeExit(ApplicationManager *appMan, int *state)
+{
+    (void)appMan;
+    (void)state;
+    sArkeonAppManagerExitCalls++;
+    return TRUE;
+}
+
+static const ApplicationManagerTemplate sArkeonAppManagerProbeTemplate = {
+    .init = Arkeon_AppManagerProbeInit,
+    .main = Arkeon_AppManagerProbeMain,
+    .exit = Arkeon_AppManagerProbeExit,
+    .overlayID = FS_OVERLAY_ID_NONE,
+};
+
+/*
+ * Results:
+ *   [0..4] return values from five ApplicationManager_Exec calls;
+ *   [5..7] callback counts for init/main/exit;
+ *   [8]    argument identity check;
+ *   [9]    NewData/Data/FreeData ownership check.
+ */
+int Arkeon_ApplicationManager_RunLifecycleProbe(void *expectedArgs, u32 *results)
+{
+    ApplicationManager *appMan;
+    void *data;
+    int index;
+
+    if (results == NULL) {
+        return -1;
+    }
+
+    memset(results, 0, sizeof(u32) * 10);
+    sArkeonAppManagerInitCalls = 0;
+    sArkeonAppManagerMainCalls = 0;
+    sArkeonAppManagerExitCalls = 0;
+
+    appMan = ApplicationManager_New(
+        &sArkeonAppManagerProbeTemplate, expectedArgs, HEAP_ID_SYSTEM
+    );
+    if (appMan == NULL) {
+        return -2;
+    }
+
+    results[8] = ApplicationManager_Args(appMan) == expectedArgs;
+    if (results[8] == 0) {
+        ApplicationManager_Free(appMan);
+        return -3;
+    }
+
+    data = ApplicationManager_NewData(appMan, 64, HEAP_ID_SYSTEM);
+    if (data == NULL) {
+        ApplicationManager_Free(appMan);
+        return -4;
+    }
+    memset(data, 0x5A, 64);
+    if (ApplicationManager_Data(appMan) != data
+        || ((const u8 *)data)[0] != 0x5A
+        || ((const u8 *)data)[63] != 0x5A) {
+        ApplicationManager_FreeData(appMan);
+        ApplicationManager_Free(appMan);
+        return -5;
+    }
+    ApplicationManager_FreeData(appMan);
+    results[9] = ApplicationManager_Data(appMan) == NULL;
+    if (results[9] == 0) {
+        ApplicationManager_Free(appMan);
+        return -6;
+    }
+
+    for (index = 0; index < 5; index++) {
+        results[index] = ApplicationManager_Exec(appMan) ? 1u : 0u;
+    }
+
+    results[5] = sArkeonAppManagerInitCalls;
+    results[6] = sArkeonAppManagerMainCalls;
+    results[7] = sArkeonAppManagerExitCalls;
+
+    ApplicationManager_Free(appMan);
+    return 0;
+}
