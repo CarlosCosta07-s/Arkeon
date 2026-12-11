@@ -52,7 +52,10 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         UnitGlobalReset::ClearedByMachineReset,
     ),
     // Identidade pseudo Nitro-DWC local, vinculada somente à thread de save.
-    ("sArkeonDwcHostIdentity", UnitGlobalReset::ClearedByMachineReset),
+    (
+        "sArkeonDwcHostIdentity",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
     // Ponteiro global da unidade original de RecordMixedRNG_Init.
     ("sRNGCollection", UnitGlobalReset::ClearedByMachineReset),
     // Fluxo LCRNG original de math_util.c.
