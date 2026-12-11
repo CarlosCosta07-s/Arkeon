@@ -7,6 +7,7 @@ build = "build.rs"
 [dependencies]
 arkeon-cartridge = { path = "../nds-format" }
 arkeon-ds-sdk-compat = { path = "../ds-sdk-compat" }
+getrandom = "=0.4.4"
 
 [build-dependencies]
 cc = { version = "=1.12.0", default-features = false }
