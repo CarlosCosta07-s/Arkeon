@@ -4321,7 +4321,9 @@ mod upstream_save_table_tests {
                 const FRIEND_ENTRIES_OFFSET: usize = 0x1C0;
                 const FRIEND_ENTRY_SIZE: usize = 0x38;
                 assert!(
-                    page[64..FRIEND_ENTRIES_OFFSET].iter().all(|byte| *byte == 0),
+                    page[64..FRIEND_ENTRIES_OFFSET]
+                        .iter()
+                        .all(|byte| *byte == 0),
                     "WiFiList_Init deve zerar os 32 registros DWCFriendData"
                 );
                 for friend_index in 0..32 {
