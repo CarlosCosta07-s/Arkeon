@@ -422,14 +422,17 @@ fn write_upstream_save_data_getters(
     )?;
 
     let mut generated = String::from(
-        "/* Getters literais extraídos de pret/pokeplatinum. */\\n\\
-         #include <nitro.h>\\n\\
-         #include \"savedata.h\"\\n\\
-         #include \"save_player.h\"\\n\\
-         #include \"chatot_cry.h\"\\n\\n",
+        r#"/* Getters literais extraídos de pret/pokeplatinum. */
+#include <nitro.h>
+#include "savedata.h"
+#include "save_player.h"
+#include "chatot_cry.h"
+
+"#,
     );
     generated.push_str(&get_options);
-    generated.push_str("\\n\\n");
+    generated.push('\n');
+    generated.push('\n');
     generated.push_str(&get_chatot_cry);
     generated.push('\n');
 
