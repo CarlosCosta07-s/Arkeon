@@ -1194,11 +1194,13 @@ mod tests {
         runtime
             .transition_to(EnginePhase::Stopped)
             .expect("stop before releasing SaveData");
-        let owned_save_data = runtime
-            .take_platinum_save_data()
-            .expect("SaveData detach requires Stopped")
-            .expect("GameRuntime must still own SaveData");
-        drop(owned_save_data);
+        assert!(
+            runtime
+                .release_platinum_save_data()
+                .expect("SaveData release requires Stopped"),
+            "GameRuntime must release its owned SaveData"
+        );
+        assert!(!runtime.has_platinum_save_data());
         assert_eq!(
             HeapExp_FndGetTotalFreeSize(HEAP_ID_SAVE),
             save_free_before,
