@@ -827,9 +827,11 @@ mod tests {
         assert_eq!(map.linker_name_for_id(77), Some("game_opening"));
 
         for (expected_id, binding) in map.bindings().iter().enumerate() {
-            assert_eq!(binding.id(), expected_id as u32);
+            let expected_id_u32 = u32::try_from(expected_id).expect("ID cabe em u32");
+            let expected_id_u16 = u16::try_from(expected_id).expect("ordem cabe em u16");
+            assert_eq!(binding.id(), expected_id_u32);
             let section = catalog
-                .section_by_lsf_order(expected_id as u16)
+                .section_by_lsf_order(expected_id_u16)
                 .expect("a seção existe nesta posição LSF");
             assert_eq!(binding.linker_name(), section.linker_name());
         }
