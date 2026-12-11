@@ -92,7 +92,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 34] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 35] = [
     "SystemData_Clear",
     "FieldOverworldSave_Init",
     "Underground_Init",
@@ -127,6 +127,7 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 34] = [
     "LinkContestRecords_Init",
     "UnlockedEasyChatWords_Init",
     "Email_Init",
+    "MiscSaveBlock_Init",
 ];
 
 /// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
@@ -2891,6 +2892,79 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
             generated_unit.push_str("\n\n");
         }
 
+
+        if init_function == "MiscSaveBlock_Init" {
+            generated_unit.push_str(
+                "#include \"constants/charcode.h\"\n\
+                 #include \"generated/text_banks.h\"\n\
+                 #include \"berry_patches.h\"\n\
+                 #include \"easy_chat_sentence.h\"\n\
+                 #include \"easy_chat_words.h\"\n\
+                 #include \"persisted_map_features.h\"\n\
+                 #include \"res/text/bank/greetings.h\"\n\
+                 #include \"res/text/bank/union_room_sentences.h\"\n",
+            );
+
+            for (source_name, helper_name, original_signature, local_signature) in [
+                (
+                    "berry_patches.c",
+                    "BerryPatches_Clear",
+                    "void BerryPatches_Clear(",
+                    "static void Arkeon_MiscSaveBlock_BerryPatchesClear(",
+                ),
+                (
+                    "persisted_map_features.c",
+                    "PersistedMapFeatures_Init",
+                    "void PersistedMapFeatures_Init(",
+                    "static void Arkeon_MiscSaveBlock_PersistedMapFeaturesInit(",
+                ),
+                (
+                    "easy_chat_sentence.c",
+                    "EasyChatSentence_InitWithType",
+                    "void EasyChatSentence_InitWithType(",
+                    "static void Arkeon_MiscSaveBlock_EasyChatSentenceInitWithType(",
+                ),
+                (
+                    "easy_chat_words.c",
+                    "EasyChatWord_FromBankAndEntry",
+                    "u16 EasyChatWord_FromBankAndEntry(",
+                    "static u16 Arkeon_MiscSaveBlock_EasyChatWordFromBankAndEntry(",
+                ),
+            ] {
+                let helper_path = source_dir.join(source_name);
+                let helper_source = fs::read_to_string(&helper_path).map_err(|error| {
+                    format!("não foi possível ler {}: {error}", helper_path.display())
+                })?;
+                if helper_source.len() > 512 * 1024 {
+                    return Err(format!(
+                        "fonte {} excede o limite de auditoria",
+                        helper_path.display()
+                    ));
+                }
+                println!("cargo:rerun-if-changed={}", helper_path.display());
+                let mut helper = extract_c_function_named(&helper_source, helper_name)?;
+                replace_upstream_once(
+                    &mut helper,
+                    original_signature,
+                    local_signature,
+                    "helper determinístico de MiscSaveBlock_Init",
+                )?;
+                generated_unit.push_str(&helper);
+                generated_unit.push_str("\n\n");
+
+                if helper_name == "EasyChatWord_FromBankAndEntry" {
+                    for declaration in ["sTextBankEntryCounts", "sTextBanks"] {
+                        generated_unit.push_str(&extract_c_line_range(
+                            &helper_source,
+                            &format!("static const u16 {declaration}[] = {{"),
+                            "};",
+                        )?);
+                        generated_unit.push_str("\n\n");
+                    }
+                }
+            }
+        }
+
         if init_function == "UnlockedEasyChatWords_Init" {
             generated_unit.push_str(
                 "#include \"constants/versions.h\"\n\
@@ -2918,6 +2992,33 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         generated_unit.push('\n');
         let mut init_body = extract_c_function_named(&source, init_function)?;
 
+
+            "MiscSaveBlock_Init" => {
+                replace_upstream_once(
+                    &mut init_body,
+                    "BerryPatches_Clear(miscSave->berryPatches);",
+                    "Arkeon_MiscSaveBlock_BerryPatchesClear(miscSave->berryPatches);",
+                    "BerryPatches_Clear de MiscSaveBlock_Init",
+                )?;
+                replace_upstream_once(
+                    &mut init_body,
+                    "PersistedMapFeatures_Init(&miscSave->persistedMapFeatures);",
+                    "Arkeon_MiscSaveBlock_PersistedMapFeaturesInit(&miscSave->persistedMapFeatures);",
+                    "PersistedMapFeatures_Init de MiscSaveBlock_Init",
+                )?;
+                replace_upstream_once(
+                    &mut init_body,
+                    "EasyChatSentence_InitWithType(&miscSave->introMsg, EASY_CHAT_SENTENCE_TYPE_UNION_ROOM);",
+                    "Arkeon_MiscSaveBlock_EasyChatSentenceInitWithType(&miscSave->introMsg, EASY_CHAT_SENTENCE_TYPE_UNION_ROOM);",
+                    "EasyChatSentence_InitWithType de MiscSaveBlock_Init",
+                )?;
+                replace_upstream_once(
+                    &mut init_body,
+                    "EasyChatWord_FromBankAndEntry(TEXT_BANK_GREETINGS, Greetings_Text_Regards)",
+                    "Arkeon_MiscSaveBlock_EasyChatWordFromBankAndEntry(TEXT_BANK_GREETINGS, Greetings_Text_Regards)",
+                    "EasyChatWord_FromBankAndEntry de MiscSaveBlock_Init",
+                )?;
+            }
         match init_function.as_str() {
             "TVBroadcast_Init" => replace_upstream_once(
                 &mut init_body,
