@@ -84,6 +84,8 @@ pub mod platinum_power_ffi;
 #[allow(unsafe_code)]
 pub mod platinum_rtc_ffi;
 #[allow(unsafe_code)]
+pub mod platinum_save_init;
+#[allow(unsafe_code)]
 pub mod platinum_scene_ffi;
 pub mod platinum_system_session;
 pub mod pxi_ffi;
@@ -308,6 +310,7 @@ pub struct GameRuntime {
     platinum_save_data: Mutex<Option<SaveDataInitEmptySession>>,
     platinum_nitro_fs: Mutex<Option<PlatinumNitroFsSlot>>,
     platinum_system_boot: PlatinumSystemBootState,
+    platinum_rtc_initialized: bool,
     player_economy: Option<PlayerEconomy>,
     os_tick_clock: OsTickClock,
     timer3_clock: Timer3Clock,
@@ -344,6 +347,7 @@ impl GameRuntime {
             platinum_save_data: Mutex::new(None),
             platinum_nitro_fs: Mutex::new(None),
             platinum_system_boot: PlatinumSystemBootState::NotStarted,
+            platinum_rtc_initialized: false,
             player_economy: None,
             os_tick_clock: OsTickClock::new(),
             timer3_clock: Timer3Clock::new(),
@@ -857,6 +861,7 @@ impl GameRuntime {
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
+        self.platinum_rtc_initialized = false;
         let report = PlatinumMachineResetReport {
             previous_boot_state: std::mem::replace(
                 &mut self.platinum_system_boot,
@@ -948,11 +953,33 @@ impl GameRuntime {
     /// Exige InitSystem concluído; o binding PXI é criado e removido junto às
     /// demais bindings de sistema. A rotina deve ocorrer antes de SaveData_Init,
     /// como na sequência original de NitroMain.
+    /// Informa se InitRTC original concluiu nesta sessão.
+    #[must_use]
+    pub const fn is_platinum_rtc_initialized(&self) -> bool {
+        self.platinum_rtc_initialized
+    }
+
     pub fn initialize_platinum_rtc(
         &mut self,
     ) -> Result<crate::platinum_rtc_ffi::PlatinumRtcInitReport, GameRuntimeError> {
-        self.with_platinum_system_bindings(crate::platinum_rtc_ffi::run_original_platinum_rtc_init)?
-            .map_err(GameRuntimeError::PlatinumRtcInitFailure)
+        if self.platinum_rtc_initialized {
+            return Err(GameRuntimeError::PlatinumRtcAlreadyInitialized);
+        }
+        let report = self
+            .with_platinum_system_bindings(crate::platinum_rtc_ffi::run_original_platinum_rtc_init)?
+            .map_err(GameRuntimeError::PlatinumRtcInitFailure)?;
+        self.platinum_rtc_initialized = true;
+        Ok(report)
+    }
+
+    /// Inicializa e retém SaveData original para um backup vazio de Pokémon Platinum.
+    ///
+    /// Exige InitSystem/NitroFS/RTC prontos, ARM9 e CARD anexados, OS tick ativo.
+    /// A inicialização chama a rotina C original, incluindo as 38 initFunc, e
+    /// só aceita LOAD_RESULT_EMPTY; saves Ok/Corrupt/Error são recusados com
+    /// erro explícito até que suas rotinas completas de recuperação estejam ligadas.
+    pub fn initialize_platinum_empty_save(&mut self) -> Result<(), GameRuntimeError> {
+        crate::platinum_save_init::initialize_empty_save(self)
     }
 
     /// Retira o arquivo .sav somente depois que o runtime alcança Stopped.
@@ -1800,6 +1827,14 @@ pub enum GameRuntimeError {
     PlatinumPostInit(PlatinumPostInitError),
     /// InitRTC original falhou ao consultar o serviço RTC via PXI.
     PlatinumRtcInitFailure(i32),
+    /// InitRTC já concluiu nesta sessão e não pode ser repetido.
+    PlatinumRtcAlreadyInitialized,
+    /// SaveData_Init exige InitRTC original concluído anteriormente.
+    PlatinumRtcNotInitialized,
+    /// A identidade Nitro-DWC local não pôde ser criada.
+    PlatinumDwcUserData(arkeon_pokeplatinum::dwc_user_data::DwcUserDataError),
+    /// A inicialização original SaveData_Init falhou ou recusou o resultado.
+    PlatinumSaveDataInitialization(arkeon_pokeplatinum::save_data_init::SaveDataInitError),
     /// As bindings de sistema exigem InitSystem concluído.
     PlatinumSystemNotBooted,
     /// As bindings de sistema só podem ser usadas durante uma sessão ativa.
@@ -1930,6 +1965,18 @@ impl Display for GameRuntimeError {
             }
             Self::PlatinumRtcInitFailure(code) => {
                 write!(formatter, "InitRTC original falhou com RTCResult={code}")
+            }
+            Self::PlatinumRtcAlreadyInitialized => {
+                formatter.write_str("InitRTC já foi executado nesta sessão")
+            }
+            Self::PlatinumRtcNotInitialized => {
+                formatter.write_str("SaveData_Init exige InitRTC original concluído")
+            }
+            Self::PlatinumDwcUserData(error) => {
+                write!(formatter, "identidade Nitro-DWC local: {error:?}")
+            }
+            Self::PlatinumSaveDataInitialization(error) => {
+                write!(formatter, "SaveData_Init original: {error}")
             }
             Self::PlatinumSystemNotBooted => {
                 formatter.write_str("InitSystem ainda não concluiu nesta sessão")
