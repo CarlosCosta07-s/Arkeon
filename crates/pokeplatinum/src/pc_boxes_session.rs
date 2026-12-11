@@ -39,7 +39,7 @@ impl PcBoxesInitThreadBinding {
     /// heap Platinum e SaveData vinculados válidos. O callback não pode
     /// deixar uma exceção/panic atravessar a ABI C.
     #[must_use]
-    pub unsafe fn bind(callback: PcBoxesInitCallback) -> Self {
+    pub unsafe fn bind(callback: unsafe extern "C" fn(*mut c_void)) -> Self {
         // SAFETY: a validade/lifetime do callback e os serviços da sessão são
         // pré-condições documentadas e assumidas pelo chamador.
         let previous = unsafe { Arkeon_SaveTable_BindPCBoxesInitializer(Some(callback)) };
