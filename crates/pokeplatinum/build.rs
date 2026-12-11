@@ -4121,6 +4121,7 @@ fn main() {
         upstream_source_dir.join("system_vars.c"),
         upstream_source_dir.join("play_time.c"),
         upstream_source_dir.join("play_time_manager.c"),
+        upstream_source_dir.join("brightness_controller.c"),
         upstream_include_dir.join("vars_flags.h"),
         upstream_include_dir.join("system_vars.h"),
         upstream_include_dir.join("constants/savedata/vars_flags.h"),
@@ -4166,6 +4167,8 @@ fn main() {
         upstream_include_dir.join("game_options.h"),
         upstream_include_dir.join("play_time.h"),
         upstream_include_dir.join("play_time_manager.h"),
+        upstream_include_dir.join("brightness_controller.h"),
+        upstream_include_dir.join("constants/graphics.h"),
         upstream_include_dir.join("timer.h"),
         upstream_include_dir.join("savedata.h"),
         upstream_include_dir.join("savedata_misc.h"),
@@ -4896,11 +4899,16 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     for (source, wrapper) in [
         ("play_time.c", "play_time_upstream.c"),
         ("play_time_manager.c", "play_time_manager_upstream.c"),
+        ("brightness_controller.c", "brightness_controller_upstream.c"),
     ] {
-        let reset_wrapper = if source == "play_time_manager.c" {
-            "void Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals(void) {\n    sStarted = FALSE;\n    sDummy = 0;\n    sLastTimestamp = 0;\n    sCurrentTimestamp = 0;\n    sPlayTime = NULL;\n}\n"
-        } else {
-            ""
+        let reset_wrapper = match source {
+            "play_time_manager.c" => {
+                "void Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals(void) {\n    sStarted = FALSE;\n    sDummy = 0;\n    sLastTimestamp = 0;\n    sCurrentTimestamp = 0;\n    sPlayTime = NULL;\n}\n"
+            }
+            "brightness_controller.c" => {
+                "void Arkeon_Pokeplatinum_ResetBrightnessControllerGlobals(void) {\n    BrightnessController_ResetAllControllers();\n}\n"
+            }
+            _ => "",
         };
         let wrapper_source = format!(
             "/* Original pret source with Nitro scalar types predeclared. */\n#include <nitro.h>\n#include \"{source}\"\n{reset_wrapper}"
@@ -4931,6 +4939,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // the native C unit exactly as in Platinum.
         .file(out_dir.join("play_time_upstream.c"))
         .file(out_dir.join("play_time_manager_upstream.c"))
+        .file(out_dir.join("brightness_controller_upstream.c"))
         .file(out_dir.join("platinum_rng_upstream.c"))
         .file(out_dir.join("platinum_font_upstream.c"))
         .file("src/charcode_upstream.c")
