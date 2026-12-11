@@ -194,12 +194,9 @@ fn upstream_text_message_index(
 
     let messages = &source[messages_start..];
     let symbol_marker = format!("\"id\": \"{message_symbol}\"");
-    let symbol_position = messages.find(&symbol_marker).ok_or_else(|| {
-        format!(
-            "símbolo {message_symbol} não existe em {}",
-            path.display()
-        )
-    })?;
+    let symbol_position = messages
+        .find(&symbol_marker)
+        .ok_or_else(|| format!("símbolo {message_symbol} não existe em {}", path.display()))?;
     if messages[symbol_position + symbol_marker.len()..].contains(&symbol_marker) {
         return Err(format!(
             "símbolo {message_symbol} aparece mais de uma vez em {}",
@@ -3071,7 +3068,10 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
             );
 
             for (bank_name, message_symbol) in [
-                ("pre_battle_sentences", "PreBattleSentences_Text_PleaseBlank"),
+                (
+                    "pre_battle_sentences",
+                    "PreBattleSentences_Text_PleaseBlank",
+                ),
                 ("win_sentences", "WinSentences_Text_IWinBlank"),
                 ("win_sentences", "WinSentences_Text_BlankYay"),
                 ("loss_sentences", "LossSentences_Text_YouWinBlank"),
