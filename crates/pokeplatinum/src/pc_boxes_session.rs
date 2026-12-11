@@ -57,3 +57,15 @@ impl Drop for PcBoxesInitThreadBinding {
         unsafe { Arkeon_SaveTable_RestorePCBoxesInitializer(self.previous) };
     }
 }
+
+/// Limpa o callback da thread chamadora durante reset de máquina.
+///
+/// # Safety
+///
+/// Todas as guards PcBoxesInitThreadBinding desta thread devem ter sido
+/// descartadas e nenhuma rotina Platinum pode estar usando o callback.
+#[allow(unsafe_code)]
+pub unsafe fn reset_current_thread() {
+    // SAFETY: o chamador garante que nenhuma chamada C ou guard ainda use o callback.
+    unsafe { Arkeon_SaveTable_RestorePCBoxesInitializer(None) };
+}
