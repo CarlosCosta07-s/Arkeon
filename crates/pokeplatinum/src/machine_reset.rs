@@ -42,6 +42,9 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sPlatinumSceneSwapState",
         UnitGlobalReset::ClearedByMachineReset,
     ),
+    // Ponteiro C thread-local do SaveData host. Cada escopo o restaura; o
+    // reset explícito limpa o contexto da thread chamadora depois de parar workers.
+    ("sSaveDataPtr", UnitGlobalReset::ClearedByMachineReset),
     // Ponteiro global da unidade original de RecordMixedRNG_Init.
     ("sRNGCollection", UnitGlobalReset::ClearedByMachineReset),
     // Fluxo LCRNG original de math_util.c.
@@ -140,6 +143,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetFontUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
     fn Arkeon_NitroOverlay_Reset();
+    fn Arkeon_SaveData_ResetThread();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
     // de ponteiro de dados é idêntica no ABI C das plataformas suportadas.
     #[allow(non_upper_case_globals)]
@@ -165,6 +169,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetFontUnitGlobals();
         Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
         Arkeon_NitroOverlay_Reset();
+        Arkeon_SaveData_ResetThread();
         core::ptr::addr_of_mut!(sRNGCollection).write(core::ptr::null_mut());
     }
 }
