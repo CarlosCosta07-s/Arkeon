@@ -929,7 +929,10 @@ mod tests {
         let boxes_page = unsafe { Arkeon_SaveData_ClearProbe_GetPage(storage_ptr, 37) };
         let boxes_page_size =
             unsafe { Arkeon_SaveData_ClearProbe_GetPageSize(storage_ptr, 37) } as usize;
-        assert!(!boxes_page.is_null(), "PC Boxes SaveTable page must be mapped");
+        assert!(
+            !boxes_page.is_null(),
+            "PC Boxes SaveTable page must be mapped"
+        );
         assert!(boxes_page_size > 4);
         assert_eq!(
             unsafe { *boxes_page.cast::<u8>() },
