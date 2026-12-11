@@ -1154,6 +1154,14 @@ mod tests {
             .attach_platinum_save_data(save_data)
             .expect("GameRuntime must take ownership of the original SaveData heap object");
         assert!(runtime.has_platinum_save_data());
+        assert_eq!(
+            runtime.release_platinum_save_data(),
+            Err(GameRuntimeError::PlatinumSaveDataDetachBeforeStop {
+                actual: EnginePhase::LoadingGameData,
+            }),
+            "SaveData cannot be released while C services may still reference it"
+        );
+        assert!(runtime.has_platinum_save_data());
         runtime
             .with_platinum_save_bindings(|| {
                 assert!(
