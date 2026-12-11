@@ -730,7 +730,7 @@ pub extern "C" fn pm_set_backlight(target: i32, state: i32) -> u32 {
     };
 
     match crate::pxi_ffi::pxi_pm_utility_command_via_fifo(utility, 0) {
-        Some(response) if response == 0x6100 => 0,
+        Some(0x6100) => 0,
         _ => {
             record_failure();
             1
