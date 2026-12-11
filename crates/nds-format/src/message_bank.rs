@@ -326,7 +326,7 @@ mod tests {
 
     #[test]
     fn rejects_a_decoded_entry_extent_outside_the_member() {
-        let seed = 0x1357;
+        let seed = 0x1357_u16;
         let mut member = vec![0_u8; HEADER_SIZE + ENTRY_SIZE];
         member[..2].copy_from_slice(&1_u16.to_le_bytes());
         member[2..4].copy_from_slice(&seed.to_le_bytes());
