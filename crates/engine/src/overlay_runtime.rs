@@ -1903,6 +1903,34 @@ mod tests {
     }
 
     #[test]
+    fn resolves_platinum_startup_overlays_with_the_makelcf_derived_id_map() {
+        let catalog = OverlaySourceCatalog::bundled().expect("catálogo Platinum fixado");
+        let map = OverlayIdMap::from_makelcf_order(&catalog)
+            .expect("derivar mapa FSOverlayID pelo NitroSDK fixado");
+        let table = overlay_table(
+            &[(57, 0), (77, 1), (97, 2)],
+            OverlayProcessor::Arm9,
+        );
+
+        let resolved = resolve_overlay_sources(&catalog, &map, &table)
+            .expect("resolver tabela sintética com IDs reais derivados");
+        assert_eq!(resolved.overlays().len(), 3);
+        assert_eq!(
+            resolved.overlays()[0].source_section().linker_name(),
+            "game_start"
+        );
+        assert_eq!(
+            resolved.overlays()[1].source_section().linker_name(),
+            "game_opening"
+        );
+        assert_eq!(
+            resolved.overlays()[2].source_section().linker_name(),
+            "main_menu"
+        );
+        assert!(resolved.linker_only_sections().is_empty());
+    }
+
+    #[test]
     fn resolves_cart_overlay_ids_to_catalog_sections_without_using_lsf_order() {
         let catalog = overlay_catalog();
         let map = overlay_id_map(&catalog);
