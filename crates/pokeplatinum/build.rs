@@ -154,6 +154,82 @@ struct LinkerSection {
     objects: Vec<String>,
 }
 
+fn upstream_text_message_index(
+    source_dir: &Path,
+    bank_name: &str,
+    message_symbol: &str,
+) -> Result<usize, String> {
+    if bank_name.is_empty()
+        || !bank_name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+        || message_symbol.is_empty()
+        || !message_symbol
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return Err("nome de banco/símbolo de mensagem inválido".to_owned());
+    }
+
+    let path = source_dir
+        .join("res")
+        .join("text")
+        .join(format!("{bank_name}.json"));
+    let source = fs::read_to_string(&path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", path.display()))?;
+    if source.len() > 8 * 1024 * 1024 {
+        return Err(format!(
+            "JSON de mensagens {} excede o limite de 8 MiB",
+            path.display()
+        ));
+    }
+
+    let messages_marker = source
+        .find("\"messages\"")
+        .ok_or_else(|| format!("{} não contém a lista messages", path.display()))?;
+    let messages_start = source[messages_marker..]
+        .find('[')
+        .map(|offset| messages_marker + offset + 1)
+        .ok_or_else(|| format!("{} contém messages sem array", path.display()))?;
+
+    let messages = &source[messages_start..];
+    let symbol_marker = format!("\"id\": \"{message_symbol}\"");
+    let symbol_position = messages.find(&symbol_marker).ok_or_else(|| {
+        format!(
+            "símbolo {message_symbol} não existe em {}",
+            path.display()
+        )
+    })?;
+    if messages[symbol_position + symbol_marker.len()..].contains(&symbol_marker) {
+        return Err(format!(
+            "símbolo {message_symbol} aparece mais de uma vez em {}",
+            path.display()
+        ));
+    }
+
+    let index = messages[..symbol_position].matches("\"id\":").count();
+    if index > u16::MAX as usize {
+        return Err(format!(
+            "índice de mensagem {message_symbol} excede u16 em {}",
+            path.display()
+        ));
+    }
+
+    println!("cargo:rerun-if-changed={}", path.display());
+    Ok(index)
+}
+
+fn append_text_message_define(
+    generated_unit: &mut String,
+    source_dir: &Path,
+    bank_name: &str,
+    message_symbol: &str,
+) -> Result<(), String> {
+    let index = upstream_text_message_index(source_dir, bank_name, message_symbol)?;
+    generated_unit.push_str(&format!("#define {message_symbol} {index}\n"));
+    Ok(())
+}
+
 fn parse_linker_sections(input: &str) -> Result<Vec<LinkerSection>, String> {
     let mut sections = Vec::new();
     let mut lines = input.lines().enumerate().peekable();
@@ -2901,9 +2977,20 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                  #include \"easy_chat_sentence.h\"\n\
                  #include \"easy_chat_words.h\"\n\
                  #include \"persisted_map_features.h\"\n\
-                 #include \"res/text/bank/greetings.h\"\n\
-                 #include \"res/text/bank/union_room_sentences.h\"\n",
             );
+
+            append_text_message_define(
+                &mut generated_unit,
+                source_dir,
+                "union_room_sentences",
+                "UnionRoomSentences_Text_BlankHello",
+            )?;
+            append_text_message_define(
+                &mut generated_unit,
+                source_dir,
+                "greetings",
+                "Greetings_Text_Regards",
+            )?;
 
             for (source_name, helper_name, original_signature, local_signature) in [
                 (
@@ -2979,12 +3066,25 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                  #include \"easy_chat_words.h\"\n\
                  #include \"applications/easy_chat/defs.h\"\n\
                  #include \"generated/text_banks.h\"\n\
-                 #include \"res/text/bank/feelings.h\"\n\
-                 #include \"res/text/bank/loss_sentences.h\"\n\
-                 #include \"res/text/bank/pre_battle_sentences.h\"\n\
-                 #include \"res/text/bank/trainer_words.h\"\n\
-                 #include \"res/text/bank/win_sentences.h\"\n",
             );
+
+            for (bank_name, message_symbol) in [
+                ("pre_battle_sentences", "PreBattleSentences_Text_PleaseBlank"),
+                ("win_sentences", "WinSentences_Text_IWinBlank"),
+                ("win_sentences", "WinSentences_Text_BlankYay"),
+                ("loss_sentences", "LossSentences_Text_YouWinBlank"),
+                ("trainer_words", "TrainerWords_Text_ComeOn"),
+                ("trainer_words", "TrainerWords_Text_Easy"),
+                ("trainer_words", "TrainerWords_Text_No1"),
+                ("feelings", "Feelings_Text_Regret"),
+            ] {
+                append_text_message_define(
+                    &mut generated_unit,
+                    source_dir,
+                    bank_name,
+                    message_symbol,
+                )?;
+            }
 
             let easy_chat_words_path = source_dir.join("easy_chat_words.c");
             let easy_chat_words_source =
@@ -3169,7 +3269,6 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         if init_function == "UnlockedEasyChatWords_Init" {
             generated_unit.push_str(
                 "#include \"constants/versions.h\"\n\
-                 #include \"res/text/bank/greetings.h\"\n\
                  #define GAME_LANGUAGE LANGUAGE_ENGLISH\n",
             );
             let mut unlock_greeting =
