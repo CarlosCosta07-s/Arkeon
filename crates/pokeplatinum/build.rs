@@ -3835,11 +3835,23 @@ int Arkeon_MiscSaveBlock_Init_Probe(const MiscSaveBlock *miscSave)
         if (miscSave->persistedMapFeatures.buffer[i] != 0) return 4;
     }
 
-    for (i = 0; i < TRAINER_NAME_LEN + 1; i++) {
-        if (miscSave->rivalName[i] != CHAR_EOS) return 5;
+    /*
+     * Preserve the exact upstream MI_CpuFill16 byte-count contract:
+     * savedata_misc.c passes TRAINER_NAME_LEN + 1 / TABLET_NAME_LEN + 1
+     * bytes, not a count of u16 elements. The preceding fast clear leaves
+     * the remainder as CHAR_NONE (zero); do not silently "correct" upstream.
+     */
+    for (i = 0; i < (TRAINER_NAME_LEN + 1) * (int)sizeof(u16); i++) {
+        u8 expected = i < TRAINER_NAME_LEN + 1
+            ? ((i & 1) ? (u8)(CHAR_EOS >> 8) : (u8)CHAR_EOS)
+            : 0;
+        if (((const u8 *)miscSave->rivalName)[i] != expected) return 5;
     }
-    for (i = 0; i < TABLET_NAME_LEN + 1; i++) {
-        if (miscSave->tabletName[i] != CHAR_EOS) return 6;
+    for (i = 0; i < (TABLET_NAME_LEN + 1) * (int)sizeof(u16); i++) {
+        u8 expected = i < TABLET_NAME_LEN + 1
+            ? ((i & 1) ? (u8)(CHAR_EOS >> 8) : (u8)CHAR_EOS)
+            : 0;
+        if (((const u8 *)miscSave->tabletName)[i] != expected) return 6;
     }
 
     if (miscSave->introMsg.type != EASY_CHAT_SENTENCE_TYPE_UNION_ROOM) return 7;
