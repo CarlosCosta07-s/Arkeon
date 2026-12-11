@@ -45,7 +45,7 @@ pub enum DwcUserDataError {
 /// transferida para outra thread.
 pub struct DwcUserDataThreadBinding {
     previous: DwcHostIdentity,
-    _thread_affinity: PhantomData<Rc<()>> ,
+    _thread_affinity: PhantomData<Rc<()>>,
 }
 
 impl DwcUserDataThreadBinding {
@@ -72,13 +72,16 @@ impl DwcUserDataThreadBinding {
         } else {
             let mut bytes = [0_u8; 12];
             getrandom::fill(&mut bytes).map_err(|_| DwcUserDataError::EntropyUnavailable)?;
-            let mut user_id = u64::from_le_bytes(bytes[..8].try_into().expect("8 bytes")) & USER_ID_MASK;
+            let mut user_id =
+                u64::from_le_bytes(bytes[..8].try_into().expect("8 bytes")) & USER_ID_MASK;
             if user_id == 0 {
                 user_id = 1;
             }
             let player_id = u32::from_le_bytes(bytes[8..12].try_into().expect("4 bytes"));
             let _ = PROCESS_IDENTITY.set((user_id, player_id));
-            *PROCESS_IDENTITY.get().expect("identidade local inicializada")
+            *PROCESS_IDENTITY
+                .get()
+                .expect("identidade local inicializada")
         };
         Self::bind(identity.0, identity.1)
     }
@@ -149,7 +152,7 @@ pub unsafe fn reset_current_thread() {
 
 #[cfg(test)]
 mod tests {
-    use super::{DwcUserDataThreadBinding, validate_user_data, user_data_is_dirty};
+    use super::{DwcUserDataThreadBinding, user_data_is_dirty, validate_user_data};
 
     #[test]
     fn identity_binding_restores_nested_thread_context() {
