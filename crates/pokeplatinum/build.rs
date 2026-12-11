@@ -4647,6 +4647,18 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
     )?;
     replace_upstream_once(
         &mut original_save_data_init,
+        "saveData->fullSaveRequired = FALSE;\n    case LOAD_RESULT_CORRUPT:",
+        "saveData->fullSaveRequired = FALSE;\n        /* fall through */\n    case LOAD_RESULT_CORRUPT:",
+        "anotação explícita do fall-through original entre Ok e Corrupt",
+    )?;
+    replace_upstream_once(
+        &mut original_save_data_init,
+        "saveData->loadCheckStatus |= NORMAL_LOAD_ERROR;\n    case LOAD_RESULT_EMPTY:",
+        "saveData->loadCheckStatus |= NORMAL_LOAD_ERROR;\n        /* fall through */\n    case LOAD_RESULT_EMPTY:",
+        "anotação explícita do fall-through original entre Error e Empty",
+    )?;
+    replace_upstream_once(
+        &mut original_save_data_init,
         "    return saveData;",
         "    Arkeon_SaveData_RestoreThread(previousThreadSaveData);\n    return saveData;",
         "restauração do binding de SaveData após o corpo original",
