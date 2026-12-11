@@ -3132,6 +3132,53 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         generated_unit.push_str(&format!(
             "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    {init_function}(page);\n    return 1;\n}}\n"
         ));
+        if init_function == "MiscSaveBlock_Init" {
+            generated_unit.push_str(
+                r#"
+int Arkeon_MiscSaveBlock_Init_Probe(const MiscSaveBlock *miscSave)
+{
+    int i;
+    if (miscSave == NULL) return 0;
+
+    for (i = 0; i < MAX_BERRY_PATCHES; i++) {
+        if (miscSave->berryPatches[i].growthStage != BERRY_GROWTH_STAGE_NONE
+            || miscSave->berryPatches[i].berryID != 0) return 0;
+    }
+
+    if (miscSave->persistedMapFeatures.id != 0) return 0;
+    for (i = 0; i < PERSISTED_MAP_FEATURES_BUFFER_SIZE; i++) {
+        if (miscSave->persistedMapFeatures.buffer[i] != 0) return 0;
+    }
+
+    for (i = 0; i < TRAINER_NAME_LEN + 1; i++) {
+        if (miscSave->rivalName[i] != CHAR_EOS) return 0;
+    }
+    for (i = 0; i < TABLET_NAME_LEN + 1; i++) {
+        if (miscSave->tabletName[i] != CHAR_EOS) return 0;
+    }
+
+    if (miscSave->introMsg.type != EASY_CHAT_SENTENCE_TYPE_UNION_ROOM
+        || miscSave->introMsg.id != UnionRoomSentences_Text_BlankHello
+        || miscSave->introMsg.words[0] != Arkeon_MiscSaveBlock_EasyChatWordFromBankAndEntry(
+            TEXT_BANK_GREETINGS, Greetings_Text_Regards
+        )
+        || miscSave->introMsg.words[1] != WORD_NONE) return 0;
+
+    for (i = 0; i < EXTRA_SAVE_TABLE_ENTRY_MAX - 1; i++) {
+        if (miscSave->extraKey.keys[i] != EXTRA_SAVE_TABLE_ENTRY_NONE
+            || miscSave->extraKey.oldKeys[i] != EXTRA_SAVE_TABLE_ENTRY_NONE
+            || miscSave->extraKey.keyFlags[i] != 0) return 0;
+    }
+    for (i = 0; i < (int)sizeof(miscSave->extraKey.padding); i++) {
+        if (miscSave->extraKey.padding[i] != 0) return 0;
+    }
+
+    return 1;
+}
+"#,
+            );
+        }
+
         if init_function == "PalParkTransfer_Init" {
             generated_unit.push_str(
                 r#"
