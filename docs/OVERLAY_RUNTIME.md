@@ -26,7 +26,7 @@ Os testes verificam os bits ignorados, cada fronteira e cada base da tabela e co
 
 ## Implementação do Arkeon
 
-OverlaySourceCatalog valida o inventário simbólico ARM9 da revisão fixada. OverlayIdMap agora importa um manifesto sidecar e valida a correspondência completa entre símbolos LSF e IDs FSOverlayID, exigindo a mesma origem, revisão e processador e rejeitando duplicidades ou símbolos desconhecidos. Ainda não existe um manifesto real produzido pelo link de Platinum; os IDs usados nos testes são sintéticos e não são consumidos pelo runtime.
+OverlaySourceCatalog valida o inventário simbólico ARM9 da revisão fixada. `OverlayIdMap::from_makelcf_order` deriva agora a correspondência dos 122 símbolos para IDs FSOverlayID pela semântica comprovada do NitroSDK usado pelo Platinum: `AddOverlay` atribui `list->num++` em ordem de declaração e o template ARM9 grava esse valor no símbolo `SDK_OVERLAY_<nome>_ID`. O `tools/debug/overlay_mapper.py` upstream confirma a mesma enumeração para depuração. O parser de manifesto sidecar permanece disponível para mapas importados e valida proveniência, unicidade e cobertura. Os IDs derivados são consumidos pelo caminho de resolução tabela Nitro→símbolo; isso ainda não significa que os módulos host dos overlays existam ou possam ser executados.
 
 NdsOverlayImagePlan valida a imagem descomprimida, o tamanho RAM, o BSS e os offsets de inicialização estática. map_staged_overlay continua disponível para backings emprestados e registra a imagem + BSS no GuestMemoryMap.
 
@@ -85,7 +85,7 @@ O registro ainda não guarda ponteiros de função nem chama o símbolo do host.
 
 A substituição e o registro implementados são somente de dados residentes. Eles não executam hooks nem chamam inicializadores/destrutores antes ou depois da troca; por isso não devem ser confundidos com o ciclo completo de carga do jogo. Esta etapa é propriedade e residência de dados por sessão, não um loader executável. Ela ainda não:
 - escolhe o mapa físico completo ou as capacidades de Main RAM/MainEx de cada processador;
-- compila as unidades C de overlays de Platinum para o host nem liga um mapa real de IDs aos módulos resultantes; OverlayIdMap valida apenas o formato de importação;
+- compila as unidades C dos overlays de Platinum para o host nem liga um manifesto real de entradas de função aos módulos resultantes; o mapa simbólico→ID já é derivado do `makelcf`, mas isso não cria código executável;
 - executa ARM9/ARM7 ou interpreta instruções;
 - verifica HMAC de overlays AUTH;
 - chama inicializadores ou destrutores estáticos;
