@@ -5157,12 +5157,8 @@ fn write_upstream_message_string_unit(
     source_path: &Path,
     out_dir: &Path,
 ) -> Result<PathBuf, String> {
-    let source = fs::read_to_string(source_path).map_err(|error| {
-        format!(
-            "não foi possível ler {}: {error}",
-            source_path.display()
-        )
-    })?;
+    let source = fs::read_to_string(source_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", source_path.display()))?;
     if source.len() > 256 * 1024 {
         return Err("string_gf.c excede o limite de extração".to_owned());
     }
@@ -6130,11 +6126,11 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         panic!("rotinas RNG originais de Platinum não puderam ser preparadas: {error}")
     });
 
-    let string_upstream_unit = write_upstream_message_string_unit(
-        &upstream_source_dir.join("string_gf.c"),
-        &out_dir,
-    )
-    .unwrap_or_else(|error| panic!("rotinas String_* originais de Platinum não puderam ser preparadas: {error}"));
+    let string_upstream_unit =
+        write_upstream_message_string_unit(&upstream_source_dir.join("string_gf.c"), &out_dir)
+            .unwrap_or_else(|error| {
+                panic!("rotinas String_* originais de Platinum não puderam ser preparadas: {error}")
+            });
 
     let mut native_build = cc::Build::new();
     native_build
