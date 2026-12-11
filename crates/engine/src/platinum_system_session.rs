@@ -76,4 +76,6 @@ pub struct PlatinumMachineResetReport {
     pub released_nitro_fs: bool,
     /// O arquivo .sav da sessão foi liberado depois do reset.
     pub released_backup_session: bool,
+    /// O objeto SaveData foi devolvido ao heap SAVE antes do reset.
+    pub released_save_data: bool,
 }
