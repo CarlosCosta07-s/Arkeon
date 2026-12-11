@@ -2892,7 +2892,6 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
             generated_unit.push_str("\n\n");
         }
 
-
         if init_function == "MiscSaveBlock_Init" {
             generated_unit.push_str(
                 "#include \"constants/charcode.h\"\n\
