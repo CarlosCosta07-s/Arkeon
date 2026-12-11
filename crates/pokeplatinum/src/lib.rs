@@ -14,6 +14,7 @@ pub mod pokedex_height;
 #[cfg(test)]
 mod rng_tests;
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod play_time_manager_tests;
 pub mod save_data_file;
 pub mod size_contest;
