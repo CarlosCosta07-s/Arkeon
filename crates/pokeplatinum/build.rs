@@ -4119,6 +4119,8 @@ fn main() {
         upstream_root.join("generated/move_battle_effects.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
+        upstream_source_dir.join("play_time.c"),
+        upstream_source_dir.join("play_time_manager.c"),
         upstream_include_dir.join("vars_flags.h"),
         upstream_include_dir.join("system_vars.h"),
         upstream_include_dir.join("constants/savedata/vars_flags.h"),
@@ -4163,6 +4165,8 @@ fn main() {
         upstream_include_dir.join("save_player.h"),
         upstream_include_dir.join("game_options.h"),
         upstream_include_dir.join("play_time.h"),
+        upstream_include_dir.join("play_time_manager.h"),
+        upstream_include_dir.join("timer.h"),
         upstream_include_dir.join("savedata.h"),
         upstream_include_dir.join("savedata_misc.h"),
         upstream_include_dir.join("constants/tv_broadcast.h"),
@@ -4901,6 +4905,11 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/narc_upstream.c")
         .file("src/rtc_upstream.c")
         .file("src/scene_state_upstream.c")
+        // Original PlayTime manager: its Timer_* calls resolve to the host
+        // Timer 3 ABI exported by arkeon-engine, while its state remains in
+        // the native C unit exactly as in Platinum.
+        .file(upstream_source_dir.join("play_time.c"))
+        .file(upstream_source_dir.join("play_time_manager.c"))
         .file(out_dir.join("platinum_rng_upstream.c"))
         .file(out_dir.join("platinum_font_upstream.c"))
         .file("src/charcode_upstream.c")
