@@ -932,7 +932,7 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Manter o template de teste em `FS_OVERLAY_ID_NONE` e os contadores no bloco de argumentos; não introduzir globais C mutáveis no processo.
 - [x] Validar Linux, Windows, SDL3/OpenGL e Android arm64 no CI [#48681680169](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48681680169).
 
-**Limite:** este marco valida a máquina de estados do `ApplicationManager` e a alocação associada, não o carregamento de overlays. A fixture não chama `Overlay_LoadByID` nem `Overlay_UnloadByID`; ambos continuam sem implementação host. O manager ainda não está conectado ao `NitroMain` ativo nem ao `GameRuntime` persistente. A auditoria de primeiro objeto registra 40 referências alcançáveis sem definição no workspace, incluindo o loader de overlays, `SaveData_Init` e os templates iniciais.
+**Limite:** a fixture desta subetapa valida a máquina de estados do `ApplicationManager` com `FS_OVERLAY_ID_NONE`; ela não carrega um overlay por si só. O carregador original Platinum (`game_overlay.c`) e a API Nitro host já são compilados separadamente e têm testes próprios para `Overlay_LoadByID`/`Overlay_UnloadByID` com `game_start`. O manager ainda não está conectado ao `NitroMain` ativo nem ao `GameRuntime` persistente. A auditoria de primeiro objeto de 11/12/2026 registra 28 referências alcançáveis sem definição no workspace, além de depender de uma análise transitiva posterior.
 
 ### Subetapa 1.52 — Derivação verificável dos 122 FSOverlayIDs ARM9 (11/12/2026)
 
@@ -945,12 +945,25 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 
 **Resultado:** o vínculo LSF→FSOverlayID ARM9 está resolvido para a revisão fixada sem depender de `main_defs.sbin` versionado. Os artefatos `main_defs.sbin`/`main_table.sbin` continuam relevantes para validar o build retail; não são mais bloqueio para derivar os IDs pelo algoritmo real do linker.
 
+### Subetapa 1.53 — Correções NitroFS e dependências originais de MessageBank (11/12/2026)
+
+- [x] Corrigir a fixture da ROM sintética para declarar a raiz e o diretório `msgdata` na FNT, em vez de anunciar zero diretórios.
+- [x] Separar o tamanho do arquivo NARC do tamanho do membro retornado por `NARC_GetMemberSizeByIndexPair`; o teste agora valida o NARC inteiro pelo parser Rust e compara byte a byte o membro lido pelo código C original com o membro esperado.
+- [x] Acrescentar a fonte `string_gf.c` ao sparse checkout fixado e gerar uma unidade estreita contendo os corpos originais de `String_Check`, `String_Init`, `String_Clear` e `String_CopyNumChars`. O wrapper limita a supressão de avisos à extração e mantém `-Werror` no restante da compilação.
+- [x] Adicionar um probe C delimitado para exercitar `String_CopyNumChars` e `String_Clear` sobre o layout host de `String`; o teste Rust está registrado, mas sua primeira CI após a inclusão ainda precisa passar.
+- [x] Validar no CI [#48859026722](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48859026722) a suíte Linux/Windows, NitroMain first-object audit, relatório SaveTable, ABI C/Rust, Clippy e SDL3/OpenGL. Esse commit antecede o novo probe isolado de strings; não é evidência de aprovação desse probe.
+
+**Cobertura SaveTable observada no código:** o dispatcher host-safe e `original_self_contained_initializers_execute_with_page_bounds` cobrem 36/38 `initFunc`. Os dois restantes são `WiFiList_Init` (depende do comportamento DWC real) e `PCBoxes_Init` (depende de `SaveData_SetFullSaveRequired` com `sSaveDataPtr` válido e de MessageLoader/NitroFS/heap ativos). Não chamar `SaveTable_Clear` nem `SaveData_Init` antes de fechar essas dependências e testar a sequência completa.
+
+**Overlay:** `Overlay_LoadByID`/`Overlay_UnloadByID` originais e a API Nitro host já estão implementados/testados para o overlay compilado `game_start` (ID 57). `game_opening` (ID 77) ainda não está compilado/registrado e é recusado pelo loader; o caminho da aplicação inicial continua incompleto.
+
+**NitroMain:** a última auditoria aprovada do primeiro objeto encontrou 28 referências externas alcançáveis sem definição no workspace, além de 13 serviços encontrados noutros arquivos estáticos/rlibs. É um grafo de relocações diretas, não uma closure transitiva nem prova de link/execução.
 ### Próximo bloqueio — código executável dos overlays
 
 - [x] Preservar no `OverlaySourceCatalog` os 122 nomes de seção e 662 entradas de objeto da revisão Platinum fixada.
-- [ ] Compilar os grupos nativos necessários ao primeiro app (inicialmente `game_opening` e/ou `game_start`) com namespaces/trampolines por overlay e auditoria de símbolos.
-- [ ] Implementar `Overlay_LoadByID`/`Overlay_UnloadByID` sobre módulos host compilados, incluindo residência, reset de dados, inicializadores/destrutores e ownership por sessão.
+- [ ] Compilar e registrar os grupos nativos necessários à aplicação inicial, começando por `game_opening` (ID 77) e fechando suas dependências com namespaces/trampolines por overlay e auditoria de símbolos.
+- [ ] Conectar o loader Nitro/Platinum já testado ao caminho ativo de `ApplicationManager`/runtime persistente, com ownership por sessão e reset de globais para cada módulo compilado.
 - [ ] Só ligar `NitroMain` depois de resolver também `SaveData_Init`, áudio e os serviços da aplicação inicial, e provar o primeiro frame real.
 
-**Limite:** o staging atual do Arkeon trata payloads e BSS como dados guest; ele não os torna código host executável. Os IDs ARM9 já estão derivados, mas continuam faltando módulos host compilados, manifesto de funções e implementação do loader. Sem isso, `ApplicationManager` não consegue executar os templates de abertura/início.
+**Limite:** o staging de payloads e BSS continua sendo dados guest, não execução de código ARM. O loader host já existe e valida residência, mas apenas `game_start` está registrado como módulo compilado; sem `game_opening` e a ligação ao runtime persistente, `ApplicationManager` ainda não consegue executar o fluxo de abertura/início do jogo.
 
