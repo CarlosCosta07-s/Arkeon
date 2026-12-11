@@ -3070,8 +3070,9 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                 "Arkeon_BattleFrontier_EasyChatSentenceInitWithType(",
                 "dependência EasyChatSentence_InitWithType de defaults Frontier",
             )?;
-            let easy_chat_word_call_count =
-                sentence_defaults.matches("EasyChatWord_FromBankAndEntry(").count();
+            let easy_chat_word_call_count = sentence_defaults
+                .matches("EasyChatWord_FromBankAndEntry(")
+                .count();
             if easy_chat_word_call_count != 2 {
                 return Err(format!(
                     "EasyChatSentence_SetDefaultFrontierFields deveria ter exatamente duas chamadas EasyChatWord_FromBankAndEntry; encontradas {easy_chat_word_call_count}"
