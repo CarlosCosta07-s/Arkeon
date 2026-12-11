@@ -19,6 +19,7 @@ unsafe extern "C" {
     fn PlayTime_Start(play_time: *mut PlatinumPlayTime);
     fn PlayTime_IncrementTimer();
     fn PlayTime_Increment(play_time: *mut PlatinumPlayTime, seconds: u32);
+    fn Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals();
 }
 
 /// Relógio substituto apenas para os testes do crate: o valor é interpretado
@@ -83,6 +84,40 @@ fn original_play_time_manager_tracks_elapsed_seconds_and_can_be_stopped() {
             hours: 0,
             minutes: 2,
             seconds: 5,
+        }
+    );
+}
+
+#[test]
+fn original_play_time_manager_globals_return_to_power_on_on_machine_reset() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+
+    let mut play_time = PlatinumPlayTime::default();
+    unsafe { Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals() };
+    TIMER_TIMESTAMP.store(500, Ordering::Release);
+    unsafe { PlayTime_Start(&mut play_time) };
+
+    TIMER_TIMESTAMP.store(561, Ordering::Release);
+    unsafe { PlayTime_IncrementTimer() };
+    assert_eq!(
+        play_time,
+        PlatinumPlayTime {
+            hours: 0,
+            minutes: 1,
+            seconds: 1,
+        }
+    );
+
+    // The machine reset clears the original BSS manager state and its pointer.
+    unsafe { Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals() };
+    TIMER_TIMESTAMP.store(10_000, Ordering::Release);
+    unsafe { PlayTime_IncrementTimer() };
+    assert_eq!(
+        play_time,
+        PlatinumPlayTime {
+            hours: 0,
+            minutes: 1,
+            seconds: 1,
         }
     );
 }
