@@ -3587,7 +3587,7 @@ void Arkeon_SaveTable_RestorePCBoxesInitializer(
 {
     sArkeonPCBoxesInitCallback = previous;
 }
-"#
+"#,
             );
             generated_unit.push_str(&format!(
                 "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL || sArkeonPCBoxesInitCallback == NULL) return 0;\n    sArkeonPCBoxesInitCallback(page);\n    return 1;\n}}\n"
