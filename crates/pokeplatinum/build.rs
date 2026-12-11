@@ -4638,6 +4638,12 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
                 "atualização original de chaves para save extra",
             )?,
             "SaveDataExtra_Mirror" => {
+                replace_upstream_once(
+                    &mut function,
+                    "MI_CpuCopy8(",
+                    "memcpy(",
+                    "cópia de chave extra usando a libc host já incluída",
+                )?;
                 for (old, new) in [
                     (
                         "SaveCheckFooter_Validate(",
