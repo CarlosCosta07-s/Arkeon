@@ -394,6 +394,51 @@ fn write_upstream_savedata_backup_exists(
     Ok(())
 }
 
+/// Extrai os dois getters de SaveData que não dependem de inicializar o save.
+fn write_upstream_save_data_getters(
+    save_player_source_path: &Path,
+    chatot_cry_source_path: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let save_player_source = fs::read_to_string(save_player_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            save_player_source_path.display()
+        )
+    })?;
+    let chatot_cry_source = fs::read_to_string(chatot_cry_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            chatot_cry_source_path.display()
+        )
+    })?;
+    let get_options = extract_c_function(
+        &save_player_source,
+        "Options *SaveData_GetOptions(SaveData *saveData)",
+    )?;
+    let get_chatot_cry = extract_c_function(
+        &chatot_cry_source,
+        "ChatotCry *SaveData_GetChatotCry(SaveData *saveData)",
+    )?;
+
+    let mut generated = String::from(
+        "/* Getters literais extraídos de pret/pokeplatinum. */\\n\\
+         #include <nitro.h>\\n\\
+         #include \"savedata.h\"\\n\\
+         #include \"save_player.h\"\\n\\
+         #include \"chatot_cry.h\"\\n\\n",
+    );
+    generated.push_str(&get_options);
+    generated.push_str("\\n\\n");
+    generated.push_str(&get_chatot_cry);
+    generated.push('\n');
+
+    let output_path = out_dir.join("save_data_getters_upstream.c");
+    fs::write(&output_path, generated)
+        .map_err(|error| format!("não foi possível gravar {}: {error}", output_path.display()))?;
+    Ok(())
+}
+
 /// Materializa os símbolos SDK_OVERLAY_*_ID segundo a sequência Overlay do LSF.
 fn write_overlay_id_symbols(catalog_path: &Path, out_dir: &Path) -> Result<usize, String> {
     let catalog_text = fs::read_to_string(catalog_path)
@@ -4324,6 +4369,13 @@ fn main() {
             panic!("getter SaveData_BackupExists não pôde ser extraído: {error}")
         });
 
+    write_upstream_save_data_getters(
+        &upstream_source_dir.join("save_player.c"),
+        &upstream_source_dir.join("chatot_cry.c"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("getters SaveData de jogador/Chatot não puderam ser extraídos: {error}"));
+
     let upstream_system_source_path = upstream_source_dir.join("system.c");
     let upstream_system_source = fs::read_to_string(&upstream_system_source_path)
         .unwrap_or_else(|error| panic!("system.c upstream não pôde ser lido: {error}"));
@@ -5012,6 +5064,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file(out_dir.join("brightness_controller_upstream.c"))
         .file(out_dir.join("overlay_id_symbols.c"))
         .file(out_dir.join("savedata_backup_exists_upstream.c"))
+        .file(out_dir.join("save_data_getters_upstream.c"))
         .file(out_dir.join("platinum_rng_upstream.c"))
         .file(out_dir.join("platinum_font_upstream.c"))
         .file("src/charcode_upstream.c")
