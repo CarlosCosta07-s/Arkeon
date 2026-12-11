@@ -5832,7 +5832,8 @@ fn main() {
     println!("cargo:rerun-if-changed=src/message_upstream.c");
     println!("cargo:rerun-if-changed=src/charcode_upstream.c");
     println!("cargo:rerun-if-changed=src/font_manager_upstream.c");
-    for unit in ["charcode.c", "font_manager.c"] {
+    println!("cargo:rerun-if-changed=src/string_gf_upstream.c");
+    for unit in ["charcode.c", "font_manager.c", "string_gf.c"] {
         println!(
             "cargo:rerun-if-changed={}",
             upstream_source_dir.join(unit).display()
@@ -6076,6 +6077,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file(out_dir.join("platinum_font_upstream.c"))
         .file("src/charcode_upstream.c")
         .file("src/font_manager_upstream.c")
+        .file("src/string_gf_upstream.c")
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
