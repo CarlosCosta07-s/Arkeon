@@ -4907,3 +4907,87 @@ mod upstream_save_table_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[allow(unsafe_code)]
+mod application_manager_native_tests {
+    use core::ffi::c_void;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+    static HEAP_ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+    static HEAP_FREES: AtomicUsize = AtomicUsize::new(0);
+    static OVERLAY_LOAD_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static OVERLAY_UNLOAD_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    unsafe extern "C" {
+        fn malloc(size: usize) -> *mut c_void;
+        fn free(pointer: *mut c_void);
+        fn Arkeon_ApplicationManager_RunLifecycleProbe(
+            expected_args: *mut c_void,
+            results: *mut u32,
+        ) -> i32;
+    }
+
+    // These test-only exports provide the heap surface to the original C
+    // manager. Production builds resolve Heap_* to arkeon-ds-services.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn Heap_Alloc(_heap_id: u32, size: u32) -> *mut c_void {
+        let pointer = unsafe { malloc(usize::try_from(size).unwrap_or(0).max(1)) };
+        if !pointer.is_null() {
+            HEAP_ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        }
+        pointer
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn Heap_Free(pointer: *mut c_void) {
+        if !pointer.is_null() {
+            unsafe { free(pointer) };
+            HEAP_FREES.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    // The probe template has overlayID = FS_OVERLAY_ID_NONE, so these paths
+    // must remain untouched. The stubs exist only to satisfy the C linker.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn Overlay_LoadByID(_overlay_id: u32, _load_type: i32) -> i32 {
+        OVERLAY_LOAD_CALLS.fetch_add(1, Ordering::Relaxed);
+        0
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn Overlay_UnloadByID(_overlay_id: u32) {
+        OVERLAY_UNLOAD_CALLS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn original_platinum_application_manager_runs_init_main_exit_and_owns_data() {
+        let _guard = TEST_LOCK.lock().expect("lock ApplicationManager ABI probe");
+        HEAP_ALLOCATIONS.store(0, Ordering::Relaxed);
+        HEAP_FREES.store(0, Ordering::Relaxed);
+        OVERLAY_LOAD_CALLS.store(0, Ordering::Relaxed);
+        OVERLAY_UNLOAD_CALLS.store(0, Ordering::Relaxed);
+
+        let mut expected_args = 0xA5A5_1234_u32;
+        let mut results = [0_u32; 10];
+        let status = unsafe {
+            Arkeon_ApplicationManager_RunLifecycleProbe(
+                (&mut expected_args as *mut u32).cast(),
+                results.as_mut_ptr(),
+            )
+        };
+
+        assert_eq!(status, 0, "a fixture C deve concluir sem erros");
+        assert_eq!(&results[..5], &[0, 0, 0, 0, 1]);
+        assert_eq!(&results[5..8], &[2, 2, 1]);
+        assert_eq!(results[8], 1, "ApplicationManager_Args preserva o argumento");
+        assert_eq!(results[9], 1, "FreeData limpa o ponteiro de dados");
+        assert_eq!(HEAP_ALLOCATIONS.load(Ordering::Relaxed), 2);
+        assert_eq!(HEAP_FREES.load(Ordering::Relaxed), 2);
+        assert_eq!(OVERLAY_LOAD_CALLS.load(Ordering::Relaxed), 0);
+        assert_eq!(OVERLAY_UNLOAD_CALLS.load(Ordering::Relaxed), 0);
+    }
+}
+
