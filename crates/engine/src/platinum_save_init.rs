@@ -81,7 +81,6 @@ pub(crate) fn initialize_empty_save(runtime: &mut GameRuntime) -> Result<(), Gam
     runtime.attach_platinum_save_data(save_data)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::initialize_empty_save;
