@@ -845,7 +845,7 @@ pub(crate) mod tests {
     }
 
     /// ROM sintética com msgdata/pl_msg.narc no ID usado por Platinum.
-    fn synthetic_rom_with_message_narc(narc: &[u8]) -> Vec<u8> {
+    pub(crate) fn synthetic_rom_with_message_narc(narc: &[u8]) -> Vec<u8> {
         const FNT_OFFSET: usize = 0x180;
         const FAT_OFFSET: usize = 0x200;
         const FILE_OFFSET: usize = 0x240;
@@ -892,6 +892,44 @@ pub(crate) mod tests {
         let crc = arkeon_cartridge::crc16_nintendo_ds(&image[..0x15E]);
         image[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
         image
+    }
+
+    /// MessageBank sintético com mensagens independentes por índice.
+    pub(crate) fn synthetic_message_bank_with_entries(messages: &[Vec<u16>]) -> Vec<u8> {
+        const SEED: u16 = 0xA35C;
+        let header_size = 4_usize + 8 * messages.len();
+        let mut bank = Vec::new();
+        bank.extend_from_slice(
+            &u16::try_from(messages.len())
+                .expect("message count fits u16")
+                .to_le_bytes(),
+        );
+        bank.extend_from_slice(&SEED.to_le_bytes());
+
+        let mut offsets = Vec::with_capacity(messages.len());
+        let mut next_offset = u32::try_from(header_size).expect("message header fits u32");
+        for (entry_id, message) in messages.iter().enumerate() {
+            let seed = (u32::from(SEED) * 765 * (u32::try_from(entry_id).unwrap() + 1)) & 0xFFFF;
+            let mask = seed | (seed << 16);
+            let length = u32::try_from(message.len()).expect("message length fits u32");
+            offsets.push((next_offset ^ mask, length ^ mask));
+            next_offset = next_offset
+                .checked_add(length.checked_mul(2).expect("message size fits u32"))
+                .expect("message bank size fits u32");
+        }
+        for (offset, length) in offsets {
+            bank.extend_from_slice(&offset.to_le_bytes());
+            bank.extend_from_slice(&length.to_le_bytes());
+        }
+
+        for (entry_id, message) in messages.iter().enumerate() {
+            let mut key = (u32::try_from(entry_id).unwrap() + 1) * 596_947;
+            for character in message {
+                bank.extend_from_slice(&(*character ^ key as u16).to_le_bytes());
+                key = key.wrapping_add(18_749);
+            }
+        }
+        bank
     }
 
     /// MessageBank com uma mensagem "A" seguida do terminador CHAR_EOS.
