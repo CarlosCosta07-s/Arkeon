@@ -42,4 +42,11 @@ void OS_SetIrqFunction(OSIrqMask mask, OSIrqFunction function);
 void OS_SetIrqCheckFlag(OSIrqMask mask);
 void *OS_AllocFromMainArenaLo(u32 size, u32 alignment);
 
+/*
+ * NitroSDK ABI: the parameter is preserved across the software restart.
+ * The host-side reset behavior is implemented separately by Arkeon; this
+ * declaration only allows original Platinum translation units to compile.
+ */
+void OS_ResetSystem(u32 parameter);
+
 #endif
