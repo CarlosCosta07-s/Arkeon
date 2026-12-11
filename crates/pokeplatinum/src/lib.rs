@@ -4124,7 +4124,7 @@ unsafe extern "C" fn RTC_ConvertDateTimeToSecond(
 #[cfg(test)]
 mod upstream_save_table_tests {
     use super::{
-        UPSTREAM_SAVE_TABLE_ENTRY_COUNT, UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT,
+        crc16_ccitt, UPSTREAM_SAVE_TABLE_ENTRY_COUNT, UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT,
         UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_IDS, UpstreamSaveTableInitError,
         build_upstream_save_data_page_map, initialize_supported_upstream_save_table_entry,
         save_data_layout, save_data_layout_matches_rust, upstream_save_table_entries,
@@ -4162,7 +4162,14 @@ mod upstream_save_table_tests {
             (24, "Ribbons_Init"),
             (25, "SpecialEncounter_Init"),
             (26, "GlobalTrade_Init"),
+            (27, "TVBroadcast_Init"),
+            (28, "Rankings_Init"),
+            (30, "WiFiHistory_Init"),
+            (31, "MysteryGift_Init"),
             (32, "PalParkTransfer_Init"),
+            (33, "LinkContestRecords_Init"),
+            (34, "UnlockedEasyChatWords_Init"),
+            (35, "Email_Init"),
             (36, "WiFiPlazaQuestion_Init"),
         ];
 
@@ -4188,9 +4195,10 @@ mod upstream_save_table_tests {
             );
             let mut storage = AlignedSavePage([0xA5; 65_536]);
             let page = &mut storage.0[..body_size + 16];
-            if data_id == 5 || data_id == 6 || data_id == 14 || data_id == 15 {
-                // SaveTable_Clear zera a página antes de chamar a initFunc original.
-                page[..body_size].fill(0);
+            if matches!(data_id, 5 | 6 | 14 | 15 | 27 | 28 | 30 | 31 | 33 | 34 | 35) {
+                // SaveTable_Clear zera a página inteira, incluindo alinhamento e
+                // a palavra reservada para o checksum, antes da initFunc.
+                page.fill(0);
             }
 
             if data_id == 25 {
@@ -4201,6 +4209,28 @@ mod upstream_save_table_tests {
 
             initialize_supported_upstream_save_table_entry(data_id, page)
                 .expect("executar initFunc original");
+
+            if matches!(data_id, 27 | 28 | 30 | 31 | 33 | 34 | 35) {
+                // SaveData_SetChecksum usa o alinhamento estrito do tamanho
+                // original, depois grava o CRC16 nos quatro bytes finais.
+                let checksum_offset = body_size + 4 - (body_size % 4);
+                let expected_checksum = crc16_ccitt(&page[..checksum_offset]);
+                let stored_checksum = u16::from_le_bytes(
+                    page[checksum_offset..checksum_offset + 2]
+                        .try_into()
+                        .expect("palavra de checksum presente"),
+                );
+                assert_eq!(
+                    stored_checksum, expected_checksum,
+                    "initFunc {init_function} deve gravar o CRC16 na posição original"
+                );
+                assert!(
+                    page[checksum_offset + 2..checksum_offset + 4]
+                        .iter()
+                        .all(|byte| *byte == 0),
+                    "os dois bytes restantes da palavra de checksum devem permanecer zerados"
+                );
+            }
 
             if data_id == 1 {
                 assert!(
