@@ -4993,4 +4993,3 @@ mod application_manager_native_tests {
         assert_eq!(OVERLAY_UNLOAD_CALLS.load(Ordering::Relaxed), 0);
     }
 }
-
