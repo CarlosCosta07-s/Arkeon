@@ -4514,9 +4514,8 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
          #include \"heap.h\"\n\\
          #include \"math_util.h\"\n",
     );
-    save_data_empty_probe_c.push_str(
-        "extern BOOL Arkeon_SaveData_CardLoad(u32 address, void *data, u32 size);\n\n",
-    );
+    save_data_empty_probe_c
+        .push_str("extern BOOL Arkeon_SaveData_CardLoad(u32 address, void *data, u32 size);\n\n");
     for signature in [
         "static void SaveData_CheckInfoInit(",
         "static u16 SaveData_CalculateFooterChecksum(",
