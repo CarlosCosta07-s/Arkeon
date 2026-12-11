@@ -417,9 +417,15 @@ impl OverlaySourceCatalog {
 
 /// Associação auditável entre símbolos de linker e IDs numéricos FSOverlayID.
 ///
-/// Os valores são importados de um artefato de link; nunca são inferidos da
-/// ordem das seções LSF. A revisão e o processador precisam coincidir com o
-/// catálogo de fontes ao qual o mapa será associado.
+/// Para NitroSDK 4.2.30001, o `makelcf` fixado em
+/// `ntrtwl/NitroSDK@eaae40f199c0a8827947afbc33227b6ba2f9d45c` atribui
+/// `t->id = list->num++` em `tools/makelcf/container.c:AddOverlay`. O
+/// template `specfiles/ARM9-TS.lcf.template` emite esse valor como
+/// `SDK_OVERLAY_<nome>_ID`. Assim, nesta revisão Platinum, a ordem global
+/// dos blocos Overlay em `main.lsf.in` é a fonte determinística dos IDs.
+///
+/// `parse` também aceita mapas importados de artefatos para auditoria externa;
+/// `from_makelcf_order` deriva o mesmo mapa diretamente do catálogo LSF.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OverlayIdBinding {
     id: u32,
@@ -450,6 +456,43 @@ pub struct OverlayIdMap {
 }
 
 impl OverlayIdMap {
+    /// Deriva os FSOverlayIDs ARM9 segundo o algoritmo do makelcf fixado.
+    ///
+    /// O catálogo preserva a ordem global das declarações `Overlay` no
+    /// `main.lsf.in`. O NitroSDK incrementa `OverlayList.num` em cada
+    /// `AddOverlay` e o template ARM9 grava `Overlay.id` no símbolo
+    /// `SDK_OVERLAY_<nome>_ID`. A função mantém placeholders e seções vazias,
+    /// pois também consomem uma posição na tabela de overlays.
+    ///
+    /// Não é uma heurística baseada em IDs de pasta ou em objetos: é a mesma
+    /// sequência aplicada pelo parser/linker NitroSDK desta revisão.
+    pub fn from_makelcf_order(
+        catalog: &OverlaySourceCatalog,
+    ) -> Result<Self, OverlaySourceCatalogError> {
+        let mut bindings = Vec::new();
+        bindings
+            .try_reserve_exact(catalog.sections.len())
+            .map_err(|_| {
+                OverlaySourceCatalogError::header(
+                    "não foi possível reservar as associações de OverlayIdMap",
+                )
+            })?;
+
+        for section in &catalog.sections {
+            bindings.push(OverlayIdBinding {
+                id: u32::from(section.lsf_order),
+                linker_name: section.linker_name.clone(),
+            });
+        }
+
+        Ok(Self {
+            upstream_repository: catalog.upstream_repository.clone(),
+            upstream_revision: catalog.upstream_revision.clone(),
+            processor: catalog.processor.clone(),
+            bindings,
+        })
+    }
+
     /// Interpreta um mapa TSV e valida sua proveniência contra o catálogo.
     ///
     /// Formato:
@@ -756,6 +799,48 @@ mod tests {
                 .lsf_order(),
             103
         );
+    }
+
+    #[test]
+    fn derives_all_real_platinum_arm9_overlay_ids_from_makelcf_order() {
+        let catalog = OverlaySourceCatalog::bundled().expect("catálogo Platinum válido");
+        let map = OverlayIdMap::from_makelcf_order(&catalog)
+            .expect("mapa derivado pelo algoritmo do makelcf");
+
+        assert_eq!(map.upstream_repository(), "pret/pokeplatinum");
+        assert_eq!(
+            map.upstream_revision(),
+            "79f40c44924565dc1e88a498db9728f633dabe01"
+        );
+        assert_eq!(map.processor(), "ARM9");
+        assert_eq!(map.bindings().len(), 122);
+
+        // NitroSDK AddOverlay assigns list->num++ from zero, in LSF order.
+        assert_eq!(map.id_for_linker_name("dummy1"), Some(0));
+        assert_eq!(map.id_for_linker_name("nintendo_wfc"), Some(4));
+        assert_eq!(map.id_for_linker_name("overlay5"), Some(5));
+        assert_eq!(map.id_for_linker_name("game_start"), Some(57));
+        assert_eq!(map.id_for_linker_name("game_opening"), Some(77));
+        assert_eq!(map.id_for_linker_name("main_menu"), Some(97));
+        assert_eq!(map.id_for_linker_name("dw_warp"), Some(121));
+        assert_eq!(map.linker_name_for_id(57), Some("game_start"));
+        assert_eq!(map.linker_name_for_id(77), Some("game_opening"));
+
+        for (expected_id, binding) in map.bindings().iter().enumerate() {
+            assert_eq!(binding.id(), expected_id as u32);
+            let section = catalog
+                .section_by_lsf_order(expected_id as u16)
+                .expect("a seção existe nesta posição LSF");
+            assert_eq!(binding.linker_name(), section.linker_name());
+        }
+    }
+
+    #[test]
+    fn derives_ids_for_synthetic_catalog_including_empty_sections() {
+        let catalog = synthetic_catalog();
+        let map = OverlayIdMap::from_makelcf_order(&catalog).expect("mapa derivado");
+        assert_eq!(map.id_for_linker_name("alpha"), Some(0));
+        assert_eq!(map.id_for_linker_name("beta"), Some(1));
     }
 
     #[test]
