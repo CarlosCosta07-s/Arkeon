@@ -4335,28 +4335,28 @@ int Arkeon_MailboxInit_Probe(const Mailbox *mailbox)
          ",
     );
     save_data_clear_c.push_str(save_table_entry_type);
-    save_data_clear_c.push_str("\\n\\n");
+    save_data_clear_c.push_str("\n\n");
 
     for (index, _) in metadata.iter().enumerate() {
         save_data_clear_c.push_str(&format!(
-            "extern int Arkeon_SaveInitEntry_{index:02}(void *page);\\n"
+            "extern int Arkeon_SaveInitEntry_{index:02}(void *page);\n"
         ));
     }
-    save_data_clear_c.push_str("\\nstatic int sArkeonSaveDataClearFailed;\\n");
+    save_data_clear_c.push_str("\nstatic int sArkeonSaveDataClearFailed;\n");
     for (index, _) in metadata.iter().enumerate() {
         save_data_clear_c.push_str(&format!(
-            "static void Arkeon_SaveDataClear_Init_{index:02}(void *page)\\n{{\\n    if (Arkeon_SaveInitEntry_{index:02}(page) != 1) sArkeonSaveDataClearFailed = 1;\\n}}\\n"
+            "static void Arkeon_SaveDataClear_Init_{index:02}(void *page)\n{{\n    if (Arkeon_SaveInitEntry_{index:02}(page) != 1) sArkeonSaveDataClearFailed = 1;\n}}\n"
         ));
     }
 
-    save_data_clear_c.push_str("\\nstatic const SaveTableEntry sArkeonSaveDataClearTable[SAVE_TABLE_ENTRY_MAX] = {{\\n");
+    save_data_clear_c.push_str("\nstatic const SaveTableEntry sArkeonSaveDataClearTable[SAVE_TABLE_ENTRY_MAX] = {\n");
     for (data_id, block_id, _, _) in &metadata {
         let index = *data_id as usize;
         save_data_clear_c.push_str(&format!(
             "    {{ {data_id}, {block_id}, NULL, Arkeon_SaveDataClear_Init_{index:02} }},\\n"
         ));
     }
-    save_data_clear_c.push_str("};\\n\\n");
+    save_data_clear_c.push_str("};\n\n");
 
     let mut original_save_table_clear =
         extract_c_function_named(&savedata_source, "SaveTable_Clear")?;
@@ -4379,7 +4379,7 @@ int Arkeon_MailboxInit_Probe(const Mailbox *mailbox)
         "tabela de inicializadores original do harness",
     )?;
     save_data_clear_c.push_str(&original_save_table_clear);
-    save_data_clear_c.push_str("\\n\\n");
+    save_data_clear_c.push_str("\n\n");
 
     let mut original_save_data_clear =
         extract_c_function_named(&savedata_source, "SaveData_Clear")?;
