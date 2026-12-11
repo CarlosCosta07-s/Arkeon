@@ -5272,7 +5272,10 @@ fn write_upstream_pc_boxes_init_unit(
         .ok_or_else(|| "source pc_boxes.c não possui raiz do upstream".to_owned())?;
     let text_banks_path = upstream_root.join("generated/text_banks.txt");
     let text_banks = fs::read_to_string(&text_banks_path).map_err(|error| {
-        format!("não foi possível ler {}: {error}", text_banks_path.display())
+        format!(
+            "não foi possível ler {}: {error}",
+            text_banks_path.display()
+        )
     })?;
     if text_banks.len() > 64 * 1024 {
         return Err("generated/text_banks.txt excede o limite de tamanho".to_owned());
