@@ -2971,12 +2971,13 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
 
         if init_function == "MiscSaveBlock_Init" {
             generated_unit.push_str(
-                "#include \"constants/charcode.h\"\n\
-                 #include \"generated/text_banks.h\"\n\
-                 #include \"berry_patches.h\"\n\
-                 #include \"easy_chat_sentence.h\"\n\
-                 #include \"easy_chat_words.h\"\n\
-                 #include \"persisted_map_features.h\"\n\
+                r#"#include "constants/charcode.h"
+#include "generated/text_banks.h"
+#include "berry_patches.h"
+#include "easy_chat_sentence.h"
+#include "easy_chat_words.h"
+#include "persisted_map_features.h"
+"#,
             );
 
             append_text_message_define(
@@ -3057,15 +3058,16 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
 
         if init_function == "BattleFrontier_Init" {
             generated_unit.push_str(
-                "#include \"battle_tower_save.h\"\n\
-                 #include \"battle_factory_save.h\"\n\
-                 #include \"battle_hall_save.h\"\n\
-                 #include \"battle_castle_save.h\"\n\
-                 #include \"battle_arcade_save.h\"\n\
-                 #include \"easy_chat_sentence.h\"\n\
-                 #include \"easy_chat_words.h\"\n\
-                 #include \"applications/easy_chat/defs.h\"\n\
-                 #include \"generated/text_banks.h\"\n\
+                r#"#include "battle_tower_save.h"
+#include "battle_factory_save.h"
+#include "battle_hall_save.h"
+#include "battle_castle_save.h"
+#include "battle_arcade_save.h"
+#include "easy_chat_sentence.h"
+#include "easy_chat_words.h"
+#include "applications/easy_chat/defs.h"
+#include "generated/text_banks.h"
+"#,
             );
 
             for (bank_name, message_symbol) in [
