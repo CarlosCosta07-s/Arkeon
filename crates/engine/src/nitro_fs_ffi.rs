@@ -883,10 +883,8 @@ pub(crate) mod tests {
         image[0x80..0x84].copy_from_slice(&(file_end as u32).to_le_bytes());
         image[FNT_OFFSET..FNT_OFFSET + fnt.len()].copy_from_slice(&fnt);
 
-        image[FAT_OFFSET..FAT_OFFSET + 4]
-            .copy_from_slice(&(FILE_OFFSET as u32).to_le_bytes());
-        image[FAT_OFFSET + 4..FAT_OFFSET + 8]
-            .copy_from_slice(&(file_end as u32).to_le_bytes());
+        image[FAT_OFFSET..FAT_OFFSET + 4].copy_from_slice(&(FILE_OFFSET as u32).to_le_bytes());
+        image[FAT_OFFSET + 4..FAT_OFFSET + 8].copy_from_slice(&(file_end as u32).to_le_bytes());
         image[FILE_OFFSET..file_end].copy_from_slice(narc);
 
         let crc = arkeon_cartridge::crc16_nintendo_ds(&image[..0x15E]);
@@ -929,9 +927,8 @@ pub(crate) mod tests {
         fs_init(1);
         let failures = super::nitro_fs_api_thread_failure_count();
 
-        let narc_size = unsafe {
-            NARC_GetMemberSizeByIndexPair(NARC_INDEX_MSGDATA__PL_MSG, 0)
-        } as usize;
+        let narc_size =
+            unsafe { NARC_GetMemberSizeByIndexPair(NARC_INDEX_MSGDATA__PL_MSG, 0) } as usize;
         assert_eq!(narc_size, message_narc.len());
 
         let mut narc_image = vec![0_u8; narc_size];
@@ -948,12 +945,14 @@ pub(crate) mod tests {
         let archive = arkeon_cartridge::NarcArchive::parse(&narc_image)
             .expect("NARC de mensagens sintético válido");
         assert_eq!(archive.member_count(), 1);
-        let message = arkeon_cartridge::MessageBank::parse(
-            archive.member(0).expect("membro zero presente"),
-        )
-        .expect("MessageBank sintético válido");
+        let message =
+            arkeon_cartridge::MessageBank::parse(archive.member(0).expect("membro zero presente"))
+                .expect("MessageBank sintético válido");
         assert_eq!(message.entry_count(), 1);
-        assert_eq!(message.decode_entry(0).expect("mensagem decodificada"), [0x0041, 0xFFFF]);
+        assert_eq!(
+            message.decode_entry(0).expect("mensagem decodificada"),
+            [0x0041, 0xFFFF]
+        );
         assert_eq!(
             super::nitro_fs_api_thread_failure_count(),
             failures,
