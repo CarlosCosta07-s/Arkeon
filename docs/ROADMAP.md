@@ -934,14 +934,23 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 
 **Limite:** este marco valida a máquina de estados do `ApplicationManager` e a alocação associada, não o carregamento de overlays. A fixture não chama `Overlay_LoadByID` nem `Overlay_UnloadByID`; ambos continuam sem implementação host. O manager ainda não está conectado ao `NitroMain` ativo nem ao `GameRuntime` persistente. A auditoria de primeiro objeto registra 40 referências alcançáveis sem definição no workspace, incluindo o loader de overlays, `SaveData_Init` e os templates iniciais.
 
-### Próximo bloqueio — IDs e código executável dos overlays
+### Subetapa 1.52 — Derivação verificável dos 122 FSOverlayIDs ARM9 (11/12/2026)
 
-- [x] Confirmar na documentação NitroSDK que `FS_OVERLAY_ID(name)` deriva do símbolo `SDK_OVERLAY_<name>_ID`, gerado por `makerom`, e não da posição da seção no LSF.
+- [x] Inspecionar o `AddOverlay` do NitroSDK fixado (`eaae40f199c0a8827947afbc33227b6ba2f9d45c`): cada bloco Overlay recebe `t->id = list->num++`, a partir de zero.
+- [x] Confirmar no template `ARM9-TS.lcf.template` que `<OVERLAY.ID>` é gravado em `SDK_OVERLAY_<nome>_ID`, usado pelo macro `FS_OVERLAY_ID(nome)`.
+- [x] Conferir que `createlcf.c:ForeachOverlays` mantém a ordem da lista de declarações e que o `tools/debug/overlay_mapper.py` do Platinum enumera os mesmos blocos na mesma ordem.
+- [x] Implementar `OverlayIdMap::from_makelcf_order`, preservando os 122 registros, inclusive seções dummy vazias.
+- [x] Testar IDs conhecidos: `game_start=57`, `game_opening=77`, `main_menu=97`, `dw_warp=121`, além de todas as 122 associações.
+- [ ] Cruzar o mapa derivado com uma tabela Nitro de ROM Platinum original, quando disponível, para validação end-to-end dos metadados de runtime.
+
+**Resultado:** o vínculo LSF→FSOverlayID ARM9 está resolvido para a revisão fixada sem depender de `main_defs.sbin` versionado. Os artefatos `main_defs.sbin`/`main_table.sbin` continuam relevantes para validar o build retail; não são mais bloqueio para derivar os IDs pelo algoritmo real do linker.
+
+### Próximo bloqueio — código executável dos overlays
+
 - [x] Preservar no `OverlaySourceCatalog` os 122 nomes de seção e 662 entradas de objeto da revisão Platinum fixada.
-- [ ] Obter os IDs numéricos reais do artefato de link da revisão correspondente (`main_defs.sbin`/mapa gerado), ou de outra evidência verificável equivalente; não preencher o mapa por `lsf_order`.
 - [ ] Compilar os grupos nativos necessários ao primeiro app (inicialmente `game_opening` e/ou `game_start`) com namespaces/trampolines por overlay e auditoria de símbolos.
 - [ ] Implementar `Overlay_LoadByID`/`Overlay_UnloadByID` sobre módulos host compilados, incluindo residência, reset de dados, inicializadores/destrutores e ownership por sessão.
 - [ ] Só ligar `NitroMain` depois de resolver também `SaveData_Init`, áudio e os serviços da aplicação inicial, e provar o primeiro frame real.
 
-**Limite:** o staging atual do Arkeon trata payloads e BSS como dados guest; ele não os torna código host executável. O inventário LSF não fornece sozinho os FSOverlayIDs nem os símbolos host. Sem esses artefatos e sem os módulos compilados, `ApplicationManager` não consegue executar os templates de abertura/início.
+**Limite:** o staging atual do Arkeon trata payloads e BSS como dados guest; ele não os torna código host executável. Os IDs ARM9 já estão derivados, mas continuam faltando módulos host compilados, manifesto de funções e implementação do loader. Sem isso, `ApplicationManager` não consegue executar os templates de abertura/início.
 
