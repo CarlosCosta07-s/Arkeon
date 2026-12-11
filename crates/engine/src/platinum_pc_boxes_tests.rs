@@ -2,7 +2,6 @@
 //! O NARC e as mensagens são sintéticos; a rotina PCBoxes_Init é a original de
 //! pret/pokeplatinum e os 540 BoxPokemon são validados contra BoxPokemon_Init.
 
-#![allow(unsafe_code)]
 
 use std::io::Cursor;
 use std::ptr::NonNull;
@@ -83,7 +82,7 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
     let main_low = 0x0210_0000;
     let capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_low) as usize;
     assert_eq!(
-        unsafe { Arkeon_ConfigurePlatinumMainArena(main_low, PLATINUM_ARM9_MAIN_ARENA_HI, 32) },
+        Arkeon_ConfigurePlatinumMainArena(main_low, PLATINUM_ARM9_MAIN_ARENA_HI, 32),
         1,
         "configure the same Main Arena window used by Platinum"
     );
@@ -96,7 +95,7 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
     ));
     OS_InitArena();
     assert_eq!(
-        unsafe { Arkeon_InitializePlatinumHeapSystem(0) },
+        Arkeon_InitializePlatinumHeapSystem(0),
         1,
         "initialize the original Platinum heap table on the host"
     );
@@ -138,7 +137,7 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
     assert!(pc_boxes_align <= core::mem::align_of::<u64>());
     let mut pc_boxes_storage = aligned_u64_storage(pc_boxes_size);
     let pc_boxes = pc_boxes_storage.as_mut_ptr().cast::<core::ffi::c_void>();
-    let free_before = unsafe { HeapExp_FndGetTotalFreeSize(HEAP_ID_SYSTEM) };
+    let free_before = HeapExp_FndGetTotalFreeSize(HEAP_ID_SYSTEM);
 
     {
         // SAFETY: save_data is a zero-initialized object of sizeof(SaveData),
@@ -174,7 +173,7 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
         "MessageLoader_Free/NARC_dtor must close the message-bank file"
     );
     assert_eq!(
-        unsafe { HeapExp_FndGetTotalFreeSize(HEAP_ID_SYSTEM) },
+        HeapExp_FndGetTotalFreeSize(HEAP_ID_SYSTEM),
         free_before,
         "PCBoxes_Init must release the on-demand MessageLoader and its NARC"
     );
