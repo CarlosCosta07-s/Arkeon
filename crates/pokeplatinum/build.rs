@@ -4898,7 +4898,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         ("play_time_manager.c", "play_time_manager_upstream.c"),
     ] {
         let wrapper_source = format!(
-            "/* Original pret source with Nitro scalar types predeclared. */\\n#include <nitro.h>\\n#include \\"{source}\\"\\n"
+            "/* Original pret source with Nitro scalar types predeclared. */\n#include <nitro.h>\n#include \"{source}\"\n"
         );
         let wrapper_path = out_dir.join(wrapper);
         fs::write(&wrapper_path, wrapper_source).unwrap_or_else(|error| {
