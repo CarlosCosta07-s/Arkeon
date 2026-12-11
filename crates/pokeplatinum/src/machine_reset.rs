@@ -97,6 +97,21 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sFreeGlyphFuncs",
         UnitGlobalReset::NeverWrittenInitializedData,
     ),
+    // game_start.c: templates `const` de ApplicationManager com ponteiros de
+    // função (dados relocados); o código original só os lê para enfileirar
+    // a próxima aplicação.
+    (
+        "gGameStartRowanIntroAppTemplate",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "gGameStartNewSaveAppTemplate",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "gGameStartLoadSaveAppTemplate",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
 ];
 
 #[allow(unsafe_code)]

@@ -42,4 +42,9 @@ void OS_SetIrqFunction(OSIrqMask mask, OSIrqFunction function);
 void OS_SetIrqCheckFlag(OSIrqMask mask);
 void *OS_AllocFromMainArenaLo(u32 size, u32 alignment);
 
+/* Nitro OS reset/wait contract shared by main.c and the game_start overlay. */
+void OS_WaitIrq(BOOL clear, OSIrqMask mask);
+s32 OS_GetResetParameter(void);
+void OS_ResetSystem(s32 parameter);
+
 #endif
