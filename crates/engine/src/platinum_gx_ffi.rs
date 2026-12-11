@@ -87,8 +87,7 @@ fn write_blend_brightness(
     } else {
         0
     };
-    let control = (plane_mask as u16 & BLDCNT_TARGET1_MASK)
-        | (effect << BLDCNT_EFFECT_SHIFT);
+    let control = (plane_mask as u16 & BLDCNT_TARGET1_MASK) | (effect << BLDCNT_EFFECT_SHIFT);
     let intensity = level.abs() as u16;
 
     write_u16(session, blend_control_address, control)
@@ -264,13 +263,7 @@ pub extern "C" fn gx_hblank_intr(enable: i32) {
 #[unsafe(export_name = "G2_SetBlendBrightness")]
 pub extern "C" fn g2_set_blend_brightness(plane_mask: i32, brightness: i32) {
     let result = with_active_session_mut(|session| {
-        write_blend_brightness(
-            session,
-            plane_mask,
-            brightness,
-            MAIN_BLDCNT,
-            MAIN_BLDY,
-        )
+        write_blend_brightness(session, plane_mask, brightness, MAIN_BLDCNT, MAIN_BLDY)
     });
     if result != Some(true) {
         record_failure();
@@ -282,13 +275,7 @@ pub extern "C" fn g2_set_blend_brightness(plane_mask: i32, brightness: i32) {
 #[unsafe(export_name = "G2S_SetBlendBrightness")]
 pub extern "C" fn g2s_set_blend_brightness(plane_mask: i32, brightness: i32) {
     let result = with_active_session_mut(|session| {
-        write_blend_brightness(
-            session,
-            plane_mask,
-            brightness,
-            SUB_BLDCNT,
-            SUB_BLDY,
-        )
+        write_blend_brightness(session, plane_mask, brightness, SUB_BLDCNT, SUB_BLDY)
     });
     if result != Some(true) {
         record_failure();
@@ -363,8 +350,8 @@ pub extern "C" fn g3_swap_buffers(sort_mode: core::ffi::c_int, buffer_mode: core
 #[allow(unsafe_code)]
 mod tests {
     use super::{
-        GX_STATUS, MAIN_BLDCNT, MAIN_BLDY, SUB_BLDCNT, SUB_BLDY, g3_swap_buffers,
-        g3x_reset, gx_api_failure_count, gx_power_state, read_u16,
+        GX_STATUS, MAIN_BLDCNT, MAIN_BLDY, SUB_BLDCNT, SUB_BLDY, g3_swap_buffers, g3x_reset,
+        gx_api_failure_count, gx_power_state, read_u16,
     };
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
@@ -443,7 +430,7 @@ mod tests {
             gx_status_before,
             "um enum inválido não pode alterar os registradores GX"
         );
-    } 
+    }
     unsafe extern "C" {
         fn BrightnessController_ResetAllControllers();
         fn BrightnessController_StartTransition(
