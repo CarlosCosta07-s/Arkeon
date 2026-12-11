@@ -686,10 +686,10 @@ pub fn platinum_pm_backlight_state() -> Option<(bool, bool)> {
 pub unsafe extern "C" fn pm_get_backlight(
     top: *mut core::ffi::c_int,
     bottom: *mut core::ffi::c_int,
-) {
+) -> u32 {
     let Some((top_on, bottom_on)) = platinum_pm_backlight_state() else {
         record_failure();
-        return;
+        return 1;
     };
 
     // SAFETY: o contrato C exige que os ponteiros não nulos sejam saídas válidas.
@@ -699,6 +699,41 @@ pub unsafe extern "C" fn pm_get_backlight(
         }
         if !bottom.is_null() {
             bottom.write(core::ffi::c_int::from(bottom_on));
+        }
+    }
+    0
+}
+
+/// NitroSDK PM_SetBackLight: aplica um comando de luz pelo responder ARM7 PXI.
+///
+/// Target e state usam os enums Nitro declarados em nitro/pm.h:
+/// TOP/BOTTOM/ALL = 0/1/2 e OFF/ON = 0/1.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "PM_SetBackLight")]
+pub extern "C" fn pm_set_backlight(target: i32, state: i32) -> u32 {
+    if !PM_INITIALIZED.load(Ordering::Acquire) {
+        record_failure();
+        return 1;
+    }
+
+    let utility = match (target, state) {
+        (0, 0) => 7, // top off
+        (0, 1) => 6, // top on
+        (1, 0) => 5, // bottom off
+        (1, 1) => 4, // bottom on
+        (2, 0) => 9, // both off
+        (2, 1) => 8, // both on
+        _ => {
+            record_failure();
+            return 1;
+        }
+    };
+
+    match crate::pxi_ffi::pxi_pm_utility_command_via_fifo(utility, 0) {
+        Some(response) if response == 0x6100 => 0,
+        _ => {
+            record_failure();
+            1
         }
     }
 }
@@ -905,8 +940,8 @@ mod tests {
         bind_platinum_boot_api, card_is_pulled_out, ctrdg_init, ctrdg_is_existed_at_init,
         ctrdg_is_pulled_out, md5_digest, mix_entropy_word, os_get_lock_id, os_get_low_entropy_data,
         os_get_reset_parameter, os_release_lock_id, platinum_boot_api_failure_count,
-        pm_get_backlight, pm_init, pm_is_initialized, reset_platinum_boot_api_state_for_session,
-        with_active_session_mut,
+        platinum_pm_backlight_state, pm_get_backlight, pm_init, pm_is_initialized, pm_set_backlight,
+        reset_platinum_boot_api_state_for_session, with_active_session_mut,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
@@ -1027,8 +1062,33 @@ mod tests {
         let mut top = -1;
         let mut bottom = -1;
         // SAFETY: both pointers reference valid writable PMBackLightSwitch outputs.
-        unsafe { pm_get_backlight(&mut top, &mut bottom) };
+        let result = unsafe { pm_get_backlight(&mut top, &mut bottom) };
+        assert_eq!(result, 0);
         assert_eq!((top, bottom), (1, 1));
+        assert_eq!(platinum_boot_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn pm_set_backlight_updates_the_arm7_session_device_over_pxi() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
+
+        let failures_before = platinum_boot_api_failure_count();
+        let _boot_binding = bind_platinum_boot_api(&mut session);
+        pm_init();
+        assert!(pm_is_initialized());
+
+        assert_eq!(pm_set_backlight(0, 0), 0);
+        assert_eq!(platinum_pm_backlight_state(), Some((false, true)));
+
+        assert_eq!(pm_set_backlight(1, 0), 0);
+        assert_eq!(platinum_pm_backlight_state(), Some((false, false)));
+
+        assert_eq!(pm_set_backlight(2, 1), 0);
+        assert_eq!(platinum_pm_backlight_state(), Some((true, true)));
         assert_eq!(platinum_boot_api_failure_count(), failures_before);
     }
 
