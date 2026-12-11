@@ -6001,10 +6001,62 @@ fn main() {
         extract_c_function_named(&savedata_source, "SaveData_CardBackupType").unwrap_or_else(
             |error| panic!("SaveData_CardBackupType original não pôde ser extraída: {error}"),
         );
+    let original_full_save_required =
+        extract_c_function_named(&savedata_source, "SaveData_FullSaveRequired").unwrap_or_else(
+            |error| panic!("SaveData_FullSaveRequired original não pôde ser extraída: {error}"),
+        );
+    let original_set_full_save_required =
+        extract_c_function_named(&savedata_source, "SaveData_SetFullSaveRequired").unwrap_or_else(
+            |error| panic!("SaveData_SetFullSaveRequired original não pôde ser extraída: {error}"),
+        );
     let mut card_backup_probe = String::from(
-        r#"/* Função SaveData_CardBackupType original da revisão pret/pokeplatinum fixada. */
+        r#"/* Funções originais SaveData da revisão pret/pokeplatinum fixada. */
 #include <nitro.h>
 #include <savedata.h>
+#include <string.h>
+
+#if defined(_MSC_VER)
+#define ARKEON_SAVE_DATA_THREAD_LOCAL __declspec(thread)
+#else
+#define ARKEON_SAVE_DATA_THREAD_LOCAL _Thread_local
+#endif
+
+/* Host binding: one SaveData context per calling game thread. The original
+ * SetFullSaveRequired body below is preserved and reads this same pointer.
+ */
+static ARKEON_SAVE_DATA_THREAD_LOCAL SaveData *sSaveDataPtr = NULL;
+
+SaveData *Arkeon_SaveData_BindThread(SaveData *saveData)
+{
+    SaveData *previous = sSaveDataPtr;
+    sSaveDataPtr = saveData;
+    return previous;
+}
+
+void Arkeon_SaveData_RestoreThread(SaveData *previous)
+{
+    sSaveDataPtr = previous;
+}
+
+"#,
+    );
+    card_backup_probe.push_str(&original_full_save_required);
+    card_backup_probe.push_str("\n\n");
+    card_backup_probe.push_str(&original_set_full_save_required);
+    card_backup_probe.push_str("\n\n");
+    card_backup_probe.push_str(
+        r#"int Arkeon_SaveData_FullSaveRequiredSessionProbe(void)
+{
+    SaveData saveData = {0};
+    SaveData *previous = Arkeon_SaveData_BindThread(&saveData);
+    int wasClear = SaveData_FullSaveRequired(&saveData) == FALSE;
+
+    SaveData_SetFullSaveRequired();
+    int wasSet = SaveData_FullSaveRequired(&saveData) == TRUE;
+
+    Arkeon_SaveData_RestoreThread(previous);
+    return wasClear && wasSet ? 1 : 0;
+}
 
 "#,
     );
