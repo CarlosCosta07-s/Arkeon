@@ -88,7 +88,7 @@ fn write_blend_brightness(
         0
     };
     let control = (plane_mask as u16 & BLDCNT_TARGET1_MASK) | (effect << BLDCNT_EFFECT_SHIFT);
-    let intensity = level.abs() as u16;
+    let intensity = level.unsigned_abs() as u16;
 
     write_u16(session, blend_control_address, control)
         && write_u16(session, blend_y_address, intensity)
