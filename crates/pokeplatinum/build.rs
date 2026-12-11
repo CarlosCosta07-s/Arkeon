@@ -5463,6 +5463,81 @@ fn main() {
     )
     .unwrap_or_else(|error| panic!("enum FadeType upstream não pôde ser gerado: {error}"));
     write_c_enum_header(
+        &upstream_root.join("generated/game_records.txt"),
+        &out_dir,
+        "game_records.h",
+        "GameRecord",
+        "ARKEON_GENERATED_GAME_RECORDS_H",
+    )
+    .unwrap_or_else(|error| panic!("enum GameRecord upstream não pôde ser gerado: {error}"));
+    // `player_transitions` é do tipo `mask` em generated/meson.build: o item de
+    // índice n vale (1 << n). O texto é convertido para valores explícitos e
+    // passa pelo mesmo gerador validado dos demais enums.
+    // Headers de banco de texto: apenas os IDs (ordem de `messages[].id` = índice
+    // da mensagem). Texto não é lido nem embutido; só nomes simbólicos.
+    // Ficam em `real_text_banks/` (include path só das unidades originais inteiras);
+    // os shims vazios em `shims/res/text/bank` seguem valendo para as sondas antigas.
+    {
+        let text_dir = upstream_root.join("res/text");
+        let bank_out = out_dir.join("real_text_banks/res/text/bank");
+        fs::create_dir_all(&bank_out).expect("res/text/bank");
+        println!("cargo:rerun-if-changed={}", text_dir.display());
+        if let Ok(entries) = fs::read_dir(&text_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                    continue;
+                }
+                let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or("");
+                if name.is_empty() {
+                    continue;
+                }
+                let json = fs::read_to_string(&path).expect("text bank json");
+                let ids: Vec<&str> = json
+                    .lines()
+                    .filter_map(|line| line.trim().strip_prefix("\"id\": \""))
+                    .filter_map(|rest| rest.split('"').next())
+                    .collect();
+                let mut header = format!(
+                    "#ifndef ARKEON_GENERATED_TEXT_BANK_{0}_H\n#define ARKEON_GENERATED_TEXT_BANK_{0}_H\nenum {{\n",
+                    name.to_ascii_uppercase()
+                );
+                for (index, id) in ids.iter().enumerate() {
+                    header.push_str(&format!("    {id} = {index},\n"));
+                }
+                header.push_str("};\n#endif\n");
+                fs::write(bank_out.join(format!("{name}.h")), header).expect("bank header");
+            }
+        }
+    }
+    {
+        let source_path = upstream_root.join("generated/player_transitions.txt");
+        println!("cargo:rerun-if-changed={}", source_path.display());
+        let source = fs::read_to_string(&source_path)
+            .unwrap_or_else(|error| panic!("{}: {error}", source_path.display()));
+        let mut masked = String::new();
+        let mut bit = 0_u32;
+        for line in source.lines() {
+            let name = line.split('#').next().unwrap_or("").trim();
+            if name.is_empty() {
+                continue;
+            }
+            assert!(bit < 32, "player_transitions excede 32 bits");
+            masked.push_str(&format!("{name} = {}\n", 1_u64 << bit));
+            bit += 1;
+        }
+        let masked_path = out_dir.join("player_transitions_masked.txt");
+        fs::write(&masked_path, masked).expect("player_transitions_masked.txt");
+        write_c_enum_header(
+            &masked_path,
+            &out_dir,
+            "player_transitions.h",
+            "PlayerTransition",
+            "ARKEON_GENERATED_PLAYER_TRANSITIONS_H",
+        )
+        .unwrap_or_else(|error| panic!("máscara PlayerTransition não pôde ser gerada: {error}"));
+    }
+    write_c_enum_header(
         &upstream_root.join("generated/species.txt"),
         &out_dir,
         "species.h",

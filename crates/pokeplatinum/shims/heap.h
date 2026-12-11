@@ -1,5 +1,5 @@
-#ifndef ARKEON_POKEPLATINUM_HEAP_SHIM_H
-#define ARKEON_POKEPLATINUM_HEAP_SHIM_H
+#ifndef POKEPLATINUM_HEAP_H
+#define POKEPLATINUM_HEAP_H
 
 #include <stdint.h>
 #include <nitro.h>

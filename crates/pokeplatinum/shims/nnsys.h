@@ -16,13 +16,22 @@ typedef enum OSArenaId {
     OS_ARENA_SUB = 1
 } OSArenaId;
 
-/* FND allocator is passed by pointer in heap declarations only. */
-typedef struct NNSFndAllocator NNSFndAllocator;
+/* GX value types and the by-value NNSFndAllocator layout. */
+#include <nitro/gx_types.h>
 
 typedef struct { uint32_t opaque[4]; } NNSG2dImageProxy;
 typedef struct { uint32_t opaque[4]; } NNSG2dImagePaletteProxy;
 typedef struct { uint32_t opaque[4]; } NNSG2dCharacterData;
-typedef struct { uint32_t opaque[4]; } NNSG2dPaletteData;
+/*
+ * Palette resource view. Host-only layout owned by Arkeon: Platinum code reads
+ * `pRawData` (the colour words) and nothing else; the loader that fills it is
+ * Arkeon's own NNS g2d implementation, so the layout is not a DS ABI.
+ */
+typedef struct NNSG2dPaletteData {
+    uint32_t fmt;
+    uint32_t szByte;
+    void *pRawData;
+} NNSG2dPaletteData;
 typedef struct { uint32_t opaque[4]; } NNSG2dCellTransferState;
 typedef struct { uint32_t opaque[4]; } NNSG2dCellDataBank;
 typedef struct { uint32_t opaque[4]; } NNSG2dCellAnimBankData;

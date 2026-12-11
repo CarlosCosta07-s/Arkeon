@@ -3,8 +3,13 @@
 
 #include <nitro/types.h>
 
-/* The Platinum callsite carries this Nitro context by pointer only. */
-typedef struct MATHRandContext32 MATHRandContext32;
+/* 64-bit linear congruential state (x, multiplier, increment), by value in
+ * Platinum structs such as UnionRoomManager. */
+typedef struct MATHRandContext32 {
+    uint64_t x;
+    uint64_t mul;
+    uint64_t add;
+} MATHRandContext32;
 
 #define MATH_MD5_DIGEST_SIZE 16u
 

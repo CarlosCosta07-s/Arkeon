@@ -61,8 +61,11 @@ printf '%s\n' \
     '/res/text/pre_battle_sentences.json' \
     '/res/text/trainer_words.json' \
     '/res/text/win_sentences.json' \
+    '/res/text/rankings_machine.json' \
+    '/res/text/pokemon_storage_system.json' \
     '/generated/vars_flags.txt' \
     '/generated/game_records.txt' \
+    '/generated/player_transitions.txt' \
     '/generated/pokemon_data_params.txt' \
     '/generated/species.txt' \
     '/generated/seals.txt' \
