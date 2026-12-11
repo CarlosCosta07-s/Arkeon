@@ -4539,6 +4539,9 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
         "static int SaveCheckInfo_CompareCounters(",
         "static int SaveCheckInfo_CompareSectors(",
         "static void SaveData_SetBlockCheckInfo(",
+        "static u32 SaveData_SaveOffset(",
+        "static BOOL SaveBlock_Load(",
+        "static BOOL SaveDataState_Load(",
         "static int SaveData_LoadCheck(",
     ] {
         let function_name = signature
@@ -4595,6 +4598,56 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
                 "SaveBlockFooter_CheckInfo(SaveCheckInfo *checkInfo, SaveData *saveData, void *bodyAddress, int blockID)",
                 "buffer host ao inspecionar footer",
             )?,
+            "SaveData_SaveOffset" => replace_upstream_once(
+                &mut function,
+                "static u32 SaveData_SaveOffset(",
+                "static u32 Arkeon_SaveData_SaveOffset_Original(",
+                "SaveData_SaveOffset original isolada para leitura de blocos",
+            )?,
+            "SaveBlock_Load" => {
+                replace_upstream_once(
+                    &mut function,
+                    "SaveData_SaveOffset(",
+                    "Arkeon_SaveData_SaveOffset_Original(",
+                    "SaveBlock_Load usa o offset original de CARD",
+                )?;
+                if !function.contains("SaveData_CardLoad(") {
+                    return Err("SaveBlock_Load não chama SaveData_CardLoad".to_owned());
+                }
+                function = function.replace("SaveData_CardLoad(", "Arkeon_SaveData_CardLoad(");
+                replace_upstream_once(
+                    &mut function,
+                    "static BOOL SaveBlock_Load(",
+                    "static BOOL Arkeon_SaveBlock_Load_Original(",
+                    "SaveBlock_Load original ligada à CARD host",
+                )?;
+            }
+            "SaveDataState_Load" => {
+                replace_upstream_once(
+                    &mut function,
+                    "SaveBlock_Load(",
+                    "Arkeon_SaveBlock_Load_Original(",
+                    "SaveDataState_Load usa o carregador original de blocos",
+                )?;
+                replace_upstream_once(
+                    &mut function,
+                    "SaveBlockFooter_Validate(saveData, (u32)saveData->body.data, i)",
+                    "SaveBlockFooter_Validate(saveData, saveData->body.data, i)",
+                    "SaveDataState_Load valida footer sobre ponteiro host sem truncar endereço",
+                )?;
+                replace_upstream_once(
+                    &mut function,
+                    "SaveData_SaveTable(saveData, i)",
+                    "&saveData->body.data[saveData->pageInfo[i].location]",
+                    "SaveDataState_Load calcula CRC sobre o offset de página medido",
+                )?;
+                replace_upstream_once(
+                    &mut function,
+                    "static BOOL SaveDataState_Load(",
+                    "static BOOL Arkeon_SaveDataState_Load_Original(",
+                    "SaveDataState_Load original disponível ao probe de leitura",
+                )?;
+            }
             "SaveData_LoadCheck" => {
                 let card_load_count = function.matches("SaveData_CardLoad(").count();
                 if card_load_count != 2 {
@@ -4698,8 +4751,7 @@ static int sArkeonSaveDataInitProbeLoadResult;
  */
 static BOOL SaveDataState_Load(SaveData *saveData)
 {
-    (void)saveData;
-    abort();
+    return Arkeon_SaveDataState_Load_Original(saveData);
 }
 
 static void SaveDataExtra_LoadCheck(SaveData *saveData, int *frontierResult, int *videoResult)
@@ -4708,6 +4760,39 @@ static void SaveDataExtra_LoadCheck(SaveData *saveData, int *frontierResult, int
     (void)frontierResult;
     (void)videoResult;
     abort();
+}
+
+int Arkeon_SaveData_LoadStateProbe(void *storage, int *loadResult)
+{
+    SaveData *saveData = (SaveData *)storage;
+    int result;
+
+    if (saveData == NULL) {
+        return 0;
+    }
+
+    MI_CpuClearFast(saveData, sizeof(*saveData));
+    saveData->backupExists = SaveData_CardBackupType();
+    saveData->dataExists = FALSE;
+    saveData->isNewGameData = TRUE;
+    saveData->fullSaveRequired = TRUE;
+    Arkeon_SaveTable_InitializeSaveDataMetadata(saveData);
+    MI_CpuClearFast(saveData->blockCounters, sizeof(saveData->blockCounters));
+
+    result = Arkeon_SaveData_LoadCheck_Original(saveData);
+    if (loadResult != NULL) {
+        *loadResult = result;
+    }
+    if (result != LOAD_RESULT_OK) {
+        return 0;
+    }
+
+    return Arkeon_SaveDataState_Load_Original(saveData) ? 1 : 0;
+}
+
+int Arkeon_SaveData_LoadStateProbe_LoadResultOk(void)
+{
+    return LOAD_RESULT_OK;
 }
 
 "#,
