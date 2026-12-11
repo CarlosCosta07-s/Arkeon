@@ -2807,7 +2807,6 @@ fn write_upstream_save_table_size_probe(
             generated_unit.push_str("RecordMixedRNG *sRNGCollection;\n\n");
         }
 
-
         if matches!(
             init_function.as_str(),
             "TVBroadcast_Init"
@@ -2869,8 +2868,7 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
             generated_unit.push_str(&fill_with_eos);
             generated_unit.push_str("\\n\\n");
 
-            let mut ranking_entry_clear =
-                extract_c_function_named(&source, "RankingEntry_Clear")?;
+            let mut ranking_entry_clear = extract_c_function_named(&source, "RankingEntry_Clear")?;
             replace_upstream_once(
                 &mut ranking_entry_clear,
                 "CharCode_FillWithEOS(",
