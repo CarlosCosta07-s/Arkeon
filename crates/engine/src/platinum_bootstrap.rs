@@ -885,7 +885,7 @@ mod tests {
             .expect("attach synthetic save image");
 
         let storage_size = unsafe { Arkeon_SaveData_ClearProbe_SizeOf() };
-        let mut storage = vec![0_u64; storage_size.div_ceil(size_of::<u64>())];
+        let mut storage = vec![0_u64; storage_size.div_ceil(std::mem::size_of::<u64>())];
         let (loaded, observed_result) = runtime
             .with_platinum_save_bindings(|| {
                 let mut load_result = -1;
