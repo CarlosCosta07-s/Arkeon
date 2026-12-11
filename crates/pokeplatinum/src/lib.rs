@@ -10,6 +10,8 @@ pub use arkeon_ds_sdk_compat as nitro_memory_services;
 
 pub mod machine_reset;
 #[allow(unsafe_code)]
+pub mod pc_boxes_session;
+#[allow(unsafe_code)]
 pub mod nitro_overlay;
 #[cfg(test)]
 mod nitro_overlay_tests;
