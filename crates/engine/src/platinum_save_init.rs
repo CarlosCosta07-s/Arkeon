@@ -61,8 +61,7 @@ pub(crate) fn initialize_empty_save(runtime: &mut GameRuntime) -> Result<(), Gam
     // SaveTable_Clear chama PCBoxes_Init pelo callback thread-local do port.
     // SAFETY: o símbolo é o wrapper do corpo PCBoxes_Init original da revisão
     // Platinum fixada; NitroFS/heap/SaveData estarão ativos durante a closure.
-    let _pc_boxes_binding =
-        unsafe { PcBoxesInitThreadBinding::bind(Arkeon_PCBoxes_Init_Run) };
+    let _pc_boxes_binding = unsafe { PcBoxesInitThreadBinding::bind(Arkeon_PCBoxes_Init_Run) };
 
     // A sequência do boot inicializa o LCRNG antes das initFunc. A seed vem
     // do tick DS inicializado; o contador do Underground parte do VBlank atual.
@@ -93,9 +92,11 @@ mod tests {
         let mut runtime = GameRuntime::new();
         assert_eq!(
             initialize_empty_save(&mut runtime),
-            Err(GameRuntimeError::PlatinumSaveDataAttachOutsideLoadingPhase {
-                actual: EnginePhase::AwaitingCartridge,
-            })
+            Err(
+                GameRuntimeError::PlatinumSaveDataAttachOutsideLoadingPhase {
+                    actual: EnginePhase::AwaitingCartridge,
+                }
+            )
         );
     }
 
