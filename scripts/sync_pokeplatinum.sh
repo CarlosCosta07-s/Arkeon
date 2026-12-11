@@ -42,6 +42,7 @@ printf '%s\n' \
     '/src/system.c' \
     '/generated/fade_types.txt' \
     '/src/narc.c' \
+    '/src/message.c' \
     '/src/charcode.c' \
     '/src/font.c' \
     '/src/font_manager.c' \
@@ -234,6 +235,8 @@ for path in \
     src/game_start.c \
     src/overlay_manager.c \
     src/system.c \
+    src/narc.c \
+    src/message.c \
     generated/fade_types.txt \
     generated/vars_flags.txt \
     generated/game_records.txt \

@@ -5227,6 +5227,8 @@ fn main() {
         upstream_source_dir.join("main.c"),
         upstream_source_dir.join("system.c"),
         upstream_source_dir.join("narc.c"),
+        upstream_source_dir.join("message.c"),
+        upstream_include_dir.join("message.h"),
         upstream_include_dir.join("narc.h"),
         upstream_include_dir.join("constants/narc.h"),
         upstream_source_dir.join("field_overworld_state.c"),
@@ -5752,6 +5754,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/system_upstream.c");
     println!("cargo:rerun-if-changed=src/system_global_upstream.c");
     println!("cargo:rerun-if-changed=src/narc_upstream.c");
+    println!("cargo:rerun-if-changed=src/message_upstream.c");
     println!("cargo:rerun-if-changed=src/charcode_upstream.c");
     println!("cargo:rerun-if-changed=src/font_manager_upstream.c");
     for unit in ["charcode.c", "font_manager.c"] {
@@ -5991,6 +5994,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/nitro_fs_overlay.c")
         .file("src/native_overlay_modules.c")
         .file("src/narc_upstream.c")
+        .file("src/message_upstream.c")
         .file("src/rtc_upstream.c")
         .file("src/scene_state_upstream.c")
         .file(out_dir.join("platinum_rng_upstream.c"))
