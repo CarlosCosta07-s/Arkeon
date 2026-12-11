@@ -4766,7 +4766,10 @@ mod upstream_save_table_tests {
                         first_slot = Some(slot);
                     }
                 }
-            } else {
+            } else if data_id != 10 {
+                // MiscSaveBlock_Init is checked field-by-field by the original
+                // C probe above: its rival/tablet names, Easy Chat sentence and
+                // extra-save keys intentionally contain non-zero sentinels.
                 assert!(
                     page[..body_size].iter().all(|byte| *byte == 0),
                     "{init_function} deve zerar o objeto inicializado"
