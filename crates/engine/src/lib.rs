@@ -595,6 +595,15 @@ impl GameRuntime {
         if slot.is_some() {
             return Err(GameRuntimeError::PlatinumNitroFsAlreadyAttached);
         }
+
+        // A tabela ARM9 foi validada ao abrir o NitroFS. Instale-a antes de
+        // publicar a sessão: NitroMain/Overlay_LoadByID não podem observar uma
+        // sessão anexada sem o registry correspondente.
+        arkeon_pokeplatinum::nitro_overlay::install_arm9_overlay_table(
+            nitro_fs.arm9_overlay_table(),
+        )
+        .map_err(GameRuntimeError::PlatinumNitroOverlayTable)?;
+
         *slot = Some(PlatinumNitroFsSlot(nitro_fs));
         Ok(())
     }
@@ -1644,6 +1653,8 @@ pub enum GameRuntimeError {
     },
     /// O NitroFS anexado já passou por FS_Init/FS_LoadTable fora do código original.
     PlatinumNitroFsAlreadyInitialized,
+    /// A tabela ARM9 y9 não pôde ser instalada no loader nativo.
+    PlatinumNitroOverlayTable(arkeon_pokeplatinum::nitro_overlay::OverlayTableInstallError),
     /// O runtime já possui um NitroFS.
     PlatinumNitroFsAlreadyAttached,
     /// O runtime não possui um NitroFS anexado.
@@ -1755,6 +1766,9 @@ impl Display for GameRuntimeError {
             Self::PlatinumNitroFsAlreadyInitialized => formatter.write_str(
                 "o NitroFS já foi inicializado; FS_Init deve ser chamado pelo InitSystem original",
             ),
+            Self::PlatinumNitroOverlayTable(error) => {
+                write!(formatter, "tabela ARM9 y9: {error}")
+            }
             Self::PlatinumNitroFsAlreadyAttached => {
                 formatter.write_str("o runtime já possui um NitroFS")
             }
