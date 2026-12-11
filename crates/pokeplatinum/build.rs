@@ -364,6 +364,36 @@ fn parse_catalog_sections(input: &str) -> Result<Vec<LinkerSection>, String> {
     Ok(sections)
 }
 
+/// Extrai apenas o getter original de backup, sem puxar o grande objeto savedata.c.
+fn write_upstream_savedata_backup_exists(
+    savedata_source_path: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let savedata_source = fs::read_to_string(savedata_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            savedata_source_path.display()
+        )
+    })?;
+    let function = extract_c_function(
+        &savedata_source,
+        "BOOL SaveData_BackupExists(const SaveData *saveData)",
+    )?;
+
+    let mut generated = String::from(
+        "/* Função literal extraída de pret/pokeplatinum/src/savedata.c. */\n\
+         #include <nitro.h>\n\
+         #include \"savedata.h\"\n\n",
+    );
+    generated.push_str(&function);
+    generated.push('\n');
+
+    let output_path = out_dir.join("savedata_backup_exists_upstream.c");
+    fs::write(&output_path, generated)
+        .map_err(|error| format!("não foi possível gravar {}: {error}", output_path.display()))?;
+    Ok(())
+}
+
 /// Materializa os símbolos SDK_OVERLAY_*_ID segundo a sequência Overlay do LSF.
 fn write_overlay_id_symbols(catalog_path: &Path, out_dir: &Path) -> Result<usize, String> {
     let catalog_text = fs::read_to_string(catalog_path)
@@ -4289,6 +4319,12 @@ fn main() {
         "cargo:warning=símbolos de overlay NitroSDK gerados do LSF: {overlay_id_symbol_count}"
     );
 
+    write_upstream_savedata_backup_exists(
+        &upstream_source_dir.join("savedata.c"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("getter SaveData_BackupExists não pôde ser extraído: {error}"));
+
     let upstream_system_source_path = upstream_source_dir.join("system.c");
     let upstream_system_source = fs::read_to_string(&upstream_system_source_path)
         .unwrap_or_else(|error| panic!("system.c upstream não pôde ser lido: {error}"));
@@ -4976,6 +5012,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file(out_dir.join("play_time_manager_upstream.c"))
         .file(out_dir.join("brightness_controller_upstream.c"))
         .file(out_dir.join("overlay_id_symbols.c"))
+        .file(out_dir.join("savedata_backup_exists_upstream.c"))
         .file(out_dir.join("platinum_rng_upstream.c"))
         .file(out_dir.join("platinum_font_upstream.c"))
         .file("src/charcode_upstream.c")
