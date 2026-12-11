@@ -4796,7 +4796,10 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
     if savedata_misc_source.len() > 512 * 1024 {
         return Err("savedata_misc.c excede o limite de extração do SaveData".to_owned());
     }
-    println!("cargo:rerun-if-changed={}", savedata_misc_source_path.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        savedata_misc_source_path.display()
+    );
     for function_name in [
         "MiscSaveBlock_InitFlag",
         "MiscSaveBlock_ExtraSaveKey",
