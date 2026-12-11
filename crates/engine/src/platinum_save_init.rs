@@ -109,7 +109,7 @@ mod tests {
             .expect("enter loading phase");
 
         assert_eq!(
-            initialize_empty_save(&mut runtime),
+            runtime.initialize_platinum_empty_save(),
             Err(GameRuntimeError::PlatinumSystemNotBooted)
         );
         assert!(
