@@ -92,7 +92,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 36] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 37] = [
     "SystemData_Clear",
     "FieldOverworldSave_Init",
     "Underground_Init",
@@ -129,6 +129,7 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 36] = [
     "Email_Init",
     "MiscSaveBlock_Init",
     "BattleFrontier_Init",
+    "PCBoxes_Init",
 ];
 
 /// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
@@ -3549,6 +3550,27 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         }
 
         generated_unit.push('\n');
+
+        // PCBoxes_Init is compiled once in the dedicated original unit above:
+        // it needs the same host heap, NitroFS and session-bound SaveData
+        // services used by the integration fixture. The SaveTable dispatcher
+        // only forwards the exact page pointer; it does not duplicate or
+        // replace the upstream initializer body.
+        if init_function == "PCBoxes_Init" {
+            generated_unit.push_str(
+                "extern void Arkeon_PCBoxes_Init_Run(void *storage);\n",
+            );
+            generated_unit.push_str(&format!(
+                "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    Arkeon_PCBoxes_Init_Run(page);\n    return 1;\n}}\n"
+            ));
+            let unit_path = out_dir.join(format!("save_table_init_{index:02}.c"));
+            fs::write(&unit_path, generated_unit)
+                .map_err(|error| format!("não foi possível gerar {}: {error}", unit_path.display()))?;
+            println!("cargo:rerun-if-changed={}", unit_path.display());
+            supported_init_cases.push((*data_id, index));
+            continue;
+        }
+
         let mut init_body = extract_c_function_named(&source, init_function)?;
 
         match init_function.as_str() {
