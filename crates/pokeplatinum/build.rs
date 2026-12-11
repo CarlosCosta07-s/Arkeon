@@ -2987,9 +2987,13 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
             );
 
             let easy_chat_words_path = source_dir.join("easy_chat_words.c");
-            let easy_chat_words_source = fs::read_to_string(&easy_chat_words_path).map_err(|error| {
-                format!("não foi possível ler {}: {error}", easy_chat_words_path.display())
-            })?;
+            let easy_chat_words_source =
+                fs::read_to_string(&easy_chat_words_path).map_err(|error| {
+                    format!(
+                        "não foi possível ler {}: {error}",
+                        easy_chat_words_path.display()
+                    )
+                })?;
             if easy_chat_words_source.len() > 512 * 1024 {
                 return Err(format!(
                     "fonte {} excede o limite de auditoria",
@@ -3019,19 +3023,28 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
             generated_unit.push_str("\n\n");
 
             let easy_chat_sentence_path = source_dir.join("easy_chat_sentence.c");
-            let easy_chat_sentence_source = fs::read_to_string(&easy_chat_sentence_path).map_err(|error| {
-                format!("não foi possível ler {}: {error}", easy_chat_sentence_path.display())
-            })?;
+            let easy_chat_sentence_source =
+                fs::read_to_string(&easy_chat_sentence_path).map_err(|error| {
+                    format!(
+                        "não foi possível ler {}: {error}",
+                        easy_chat_sentence_path.display()
+                    )
+                })?;
             if easy_chat_sentence_source.len() > 512 * 1024 {
                 return Err(format!(
                     "fonte {} excede o limite de auditoria",
                     easy_chat_sentence_path.display()
                 ));
             }
-            println!("cargo:rerun-if-changed={}", easy_chat_sentence_path.display());
+            println!(
+                "cargo:rerun-if-changed={}",
+                easy_chat_sentence_path.display()
+            );
 
-            let mut sentence_init =
-                extract_c_function_named(&easy_chat_sentence_source, "EasyChatSentence_InitWithType")?;
+            let mut sentence_init = extract_c_function_named(
+                &easy_chat_sentence_source,
+                "EasyChatSentence_InitWithType",
+            )?;
             replace_upstream_once(
                 &mut sentence_init,
                 "void EasyChatSentence_InitWithType(",
