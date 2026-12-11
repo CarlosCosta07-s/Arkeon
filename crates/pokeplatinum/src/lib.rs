@@ -4207,7 +4207,10 @@ mod upstream_save_table_tests {
             );
             let mut storage = AlignedSavePage([0xA5; 65_536]);
             let page = &mut storage.0[..body_size + 16];
-            if matches!(data_id, 5 | 6 | 10 | 14 | 15 | 27 | 28 | 30 | 31 | 33 | 34 | 35) {
+            if matches!(
+                data_id,
+                5 | 6 | 10 | 14 | 15 | 27 | 28 | 30 | 31 | 33 | 34 | 35
+            ) {
                 // SaveTable_Clear zera a página inteira, incluindo alinhamento e
                 // a palavra reservada para o checksum, antes da initFunc.
                 page.fill(0);
