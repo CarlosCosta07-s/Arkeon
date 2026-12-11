@@ -435,6 +435,18 @@ pub fn card_is_initialized() -> bool {
     CARD_INITIALIZED.load(Ordering::Acquire)
 }
 
+/// Nitro CARD_IsPulledOut: a mounted host cartridge remains present for the
+/// lifetime of the validated CARD/NitroFS session.
+///
+/// The host does not expose a physically removable DS slot. If CARD_Init could
+/// not bind the selected cartridge and ARM7 peer, Platinum sees the cartridge
+/// as absent; later file I/O failures are reported by NitroFS itself.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CARD_IsPulledOut")]
+pub extern "C" fn card_is_pulled_out() -> i32 {
+    i32::from(!CARD_INITIALIZED.load(Ordering::Acquire))
+}
+
 /// Mantém a política de flush de cache do cartão solicitada por Platinum.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_SetCacheFlushThreshold")]
@@ -607,6 +619,16 @@ pub extern "C" fn ctrdg_is_existed_at_init() -> i32 {
             .is_ok_and(|module_id| module_id != 0xFFFF)
     })
     .map_or(0, i32::from)
+}
+
+/// Nitro CTRDG_IsPulledOut: the host has no Slot-2/GBA cartridge connector.
+/// Because the Arkeon platform does not model a removable Slot-2 device, this
+/// condition is always false (distinct from CTRDG_IsExistedAtInit, which is
+/// false because no Slot-2 cartridge was present at process initialization).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CTRDG_IsPulledOut")]
+pub extern "C" fn ctrdg_is_pulled_out() -> i32 {
+    0
 }
 
 /// PM_Init valida o peer ARM7 e o estado inicial de backlight do device PM.
@@ -872,10 +894,10 @@ pub unsafe extern "C" fn tp_get_calibrated_point(
 #[cfg(test)]
 mod tests {
     use super::{
-        bind_platinum_boot_api, ctrdg_init, ctrdg_is_existed_at_init, md5_digest, mix_entropy_word,
-        os_get_lock_id, os_get_low_entropy_data, os_release_lock_id,
-        platinum_boot_api_failure_count, pm_get_backlight, pm_init, pm_is_initialized,
-        with_active_session_mut,
+        bind_platinum_boot_api, card_is_pulled_out, ctrdg_init, ctrdg_is_existed_at_init,
+        ctrdg_is_pulled_out, md5_digest, mix_entropy_word, os_get_lock_id, os_get_low_entropy_data,
+        os_release_lock_id, platinum_boot_api_failure_count, pm_get_backlight, pm_init,
+        pm_is_initialized, reset_platinum_boot_api_state_for_session, with_active_session_mut,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
@@ -960,6 +982,22 @@ mod tests {
             Some(0xFFFF)
         );
         assert_eq!(platinum_boot_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn host_cartridge_presence_matches_the_mounted_media_contract() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        reset_platinum_boot_api_state_for_session();
+
+        // Until CARD_Init validates the selected ROM and its ARM7 peer, the
+        // game must treat the primary cartridge as absent.
+        assert_eq!(card_is_pulled_out(), 1);
+
+        // The host platform has no Slot-2/GBA connector.
+        assert_eq!(ctrdg_is_pulled_out(), 0);
+        assert_eq!(platinum_boot_api_failure_count(), 0);
     }
 
     #[test]
