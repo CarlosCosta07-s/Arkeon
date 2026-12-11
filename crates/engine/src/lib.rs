@@ -305,7 +305,7 @@ pub struct GameRuntime {
     lifecycle: EngineLifecycle,
     platinum_guest_session: Mutex<Option<PlatinumArm9GuestSession>>,
     platinum_backup_session: Mutex<Option<BackupFlashFileSession>>,
-    platinum_save_data: Option<SaveDataInitEmptySession>,
+    platinum_save_data: Mutex<Option<SaveDataInitEmptySession>>,
     platinum_nitro_fs: Mutex<Option<PlatinumNitroFsSlot>>,
     platinum_system_boot: PlatinumSystemBootState,
     player_economy: Option<PlayerEconomy>,
@@ -341,7 +341,7 @@ impl GameRuntime {
             lifecycle: EngineLifecycle::new(),
             platinum_guest_session: Mutex::new(None),
             platinum_backup_session: Mutex::new(None),
-            platinum_save_data: None,
+            platinum_save_data: Mutex::new(None),
             platinum_nitro_fs: Mutex::new(None),
             platinum_system_boot: PlatinumSystemBootState::NotStarted,
             player_economy: None,
@@ -543,8 +543,10 @@ impl GameRuntime {
 
     /// Acessa o SaveData nativo possuído por esta sessão, quando inicializado.
     #[must_use]
-    pub const fn platinum_save_data(&self) -> Option<&SaveDataInitEmptySession> {
-        self.platinum_save_data.as_ref()
+    pub fn platinum_save_data(&self) -> MutexGuard<'_, Option<SaveDataInitEmptySession>> {
+        self.platinum_save_data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Anexa o objeto SaveData nativo durante a preparação dos dados do jogo.
@@ -556,10 +558,14 @@ impl GameRuntime {
         if actual != EnginePhase::LoadingGameData {
             return Err(GameRuntimeError::PlatinumSaveDataAttachOutsideLoadingPhase { actual });
         }
-        if self.platinum_save_data.is_some() {
+        let slot = self
+            .platinum_save_data
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        if slot.is_some() {
             return Err(GameRuntimeError::PlatinumSaveDataAlreadyAttached);
         }
-        self.platinum_save_data = Some(save_data);
+        *slot = Some(save_data);
         Ok(())
     }
 
@@ -571,7 +577,11 @@ impl GameRuntime {
         if actual != EnginePhase::Stopped {
             return Err(GameRuntimeError::PlatinumSaveDataDetachBeforeStop { actual });
         }
-        Ok(self.platinum_save_data.take())
+        Ok(self
+            .platinum_save_data
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take())
     }
 
     /// Executa uma closure com SaveData_Ptr vinculado à thread chamadora.
@@ -591,6 +601,8 @@ impl GameRuntime {
         }
         let save_data = self
             .platinum_save_data
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
             .as_mut()
             .ok_or(GameRuntimeError::PlatinumSaveDataMissing)?;
         Ok(save_data.with_binding(operation))
@@ -639,7 +651,11 @@ impl GameRuntime {
             .as_mut();
         let _nitro_fs_binding = nitro_fs.map(|slot| bind_nitro_fs_api(&mut slot.0));
 
-        match self.platinum_save_data.as_mut() {
+        let save_data = self
+            .platinum_save_data
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        match save_data.as_mut() {
             Some(save_data) => Ok(save_data.with_binding(|_| operation())),
             None => Ok(operation()),
         }
@@ -835,7 +851,11 @@ impl GameRuntime {
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        let save_data = self.platinum_save_data.take();
+        let save_data = self
+            .platinum_save_data
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         let report = PlatinumMachineResetReport {
             previous_boot_state: std::mem::replace(
                 &mut self.platinum_system_boot,
