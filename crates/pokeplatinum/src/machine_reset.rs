@@ -51,6 +51,8 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sArkeonPCBoxesInitCallback",
         UnitGlobalReset::ClearedByMachineReset,
     ),
+    // Identidade pseudo Nitro-DWC local, vinculada somente à thread de save.
+    ("sArkeonDwcHostIdentity", UnitGlobalReset::ClearedByMachineReset),
     // Ponteiro global da unidade original de RecordMixedRNG_Init.
     ("sRNGCollection", UnitGlobalReset::ClearedByMachineReset),
     // Fluxo LCRNG original de math_util.c.
@@ -176,6 +178,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_NitroOverlay_Reset();
         crate::savedata_session::reset_current_thread();
         crate::pc_boxes_session::reset_current_thread();
+        crate::dwc_user_data::reset_current_thread();
         core::ptr::addr_of_mut!(sRNGCollection).write(core::ptr::null_mut());
     }
 }
