@@ -2843,7 +2843,7 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         }
 
         if init_function == "Rankings_Init" {
-            generated_unit.push_str("#include \"charcode_util.h\"\\n");
+            generated_unit.push_str("#include \"charcode_util.h\"\n");
             let charcode_source_path = source_dir.join("charcode_util.c");
             let charcode_source = fs::read_to_string(&charcode_source_path).map_err(|error| {
                 format!(
@@ -2867,7 +2867,7 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                 "símbolo local CharCode_FillWithEOS de Rankings_Init",
             )?;
             generated_unit.push_str(&fill_with_eos);
-            generated_unit.push_str("\\n\\n");
+            generated_unit.push_str("\n\n");
 
             let mut ranking_entry_clear = extract_c_function_named(&source, "RankingEntry_Clear")?;
             replace_upstream_once(
