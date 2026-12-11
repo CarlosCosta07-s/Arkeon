@@ -961,7 +961,9 @@ pub(crate) mod tests {
         #[repr(C, align(4))]
         struct AlignedMessageBank([u8; 16]);
         let mut aligned_bank = AlignedMessageBank([0; 16]);
-        aligned_bank.0.copy_from_slice(archive.member(0).expect("membro zero presente"));
+        aligned_bank
+            .0
+            .copy_from_slice(archive.member(0).expect("membro zero presente"));
         let mut original_c_message = [0_u16; 2];
         // SAFETY: the byte array contains one complete validated MessageBank
         // (4-byte header, one 8-byte entry, two UTF-16 units), and destination
