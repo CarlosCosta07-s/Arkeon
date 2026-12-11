@@ -28,7 +28,7 @@ use arkeon_ds_services::{
     OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError, PLATINUM_ARM9_MAIN_RAM_BASE,
     PLATINUM_ARM9_MAIN_RAM_END, PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS,
     PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS, PXI_RECV_FIFO_GUEST_ADDRESS,
-    PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response, PxiArm7StartupPeer,
+    PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response, PmArm7State, PxiArm7StartupPeer,
     PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink,
     PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback, PxiTransport, PxiTransportError,
     RTC_PXI_FIFO_TAG, RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, SHARED_WRAM_GUEST_BASE,
@@ -272,6 +272,15 @@ impl PxiReceiveService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .process_word(data)
+    }
+
+    /// Snapshot do estado PM ARM7 pertencente a esta sessão guest.
+    #[must_use]
+    pub fn pm_arm7_state(&self) -> PmArm7State {
+        self.pm_device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .state()
     }
 
     /// Inicializa uma das vistas IPC FIFO segundo o estado one-shot do NitroSDK.
