@@ -36,6 +36,7 @@ printf '%s\n' \
     '/src/tv_segment.c' \
     '/src/math_util.c' \
     '/src/main.c' \
+    '/src/overlay_manager.c' \
     '/src/system.c' \
     '/generated/fade_types.txt' \
     '/src/narc.c' \
@@ -205,6 +206,7 @@ for path in \
     src/tv_segment.c \
     src/math_util.c \
     src/main.c \
+    src/overlay_manager.c \
     src/system.c \
     generated/fade_types.txt \
     generated/vars_flags.txt \
