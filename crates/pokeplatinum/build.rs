@@ -7240,7 +7240,11 @@ int Arkeon_SaveData_IsFullSaveRequired(const SaveData *saveData)
 
 int Arkeon_SaveData_CardBackupTypeProbe(void)
 {
-    return SaveData_CardBackupType() ? 1 : 0;
+    int present = SaveData_CardBackupType() ? 1 : 0;
+    fprintf(stderr, "[SaveDataProbe] backup-type present=%d current=%u capacity=%u result=%d\\n",
+        present, CARD_GetCurrentBackupType(), CARD_GetBackupTotalSize(), CARD_GetResultCode());
+    fflush(stderr);
+    return present;
 }
 "#,
     );
@@ -7250,6 +7254,13 @@ int Arkeon_SaveData_CardBackupTypeProbe(void)
             panic!("SaveData_CardLoad original não pôde ser extraída: {error}")
         });
     original_card_load = original_card_load.replace("\r\n", "\n");
+    replace_upstream_once(
+        &mut original_card_load,
+        "    CARD_LockBackup(lockID);\n    CARD_ReadFlashAsync(address, data, size, NULL, NULL);\n\n    BOOL result = CARD_WaitBackupAsync();",
+        "    CARD_LockBackup(lockID);\n    fprintf(stderr, \"[SaveDataProbe] CardLoad locked id=%d type=%u capacity=%u\\\\n\", (int)lockID, CARD_GetCurrentBackupType(), CARD_GetBackupTotalSize()); fflush(stderr);\n    CARD_ReadFlashAsync(address, data, size, NULL, NULL);\n    fprintf(stderr, \"[SaveDataProbe] CardLoad after async result=%d\\\\n\", CARD_GetResultCode()); fflush(stderr);\n\n    BOOL result = CARD_WaitBackupAsync();\n    fprintf(stderr, \"[SaveDataProbe] CardLoad wait=%d result=%d\\\\n\", result ? 1 : 0, CARD_GetResultCode()); fflush(stderr);",
+        "instrumentação temporária do ciclo CARD assíncrono",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     replace_upstream_once(
         &mut original_card_load,
         "BOOL SaveData_CardLoad(",
