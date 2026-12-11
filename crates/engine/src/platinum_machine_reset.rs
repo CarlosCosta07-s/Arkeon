@@ -31,6 +31,7 @@ pub(crate) unsafe fn reset_platinum_machine_globals() {
     unsafe {
         arkeon_ds_services::os_arena_ffi::Arkeon_ResetHostArenas();
         arkeon_pokeplatinum::machine_reset::reset_unit_globals_for_machine_reset();
+        arkeon_pokeplatinum::nitro_overlay::reset_arm9_overlay_table();
     }
     crate::os_irq_ffi::reset_host_irq_state_for_machine_reset();
     crate::timer3_ffi::reset_timer3_for_machine_reset();
