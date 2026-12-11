@@ -4353,7 +4353,7 @@ int Arkeon_MailboxInit_Probe(const Mailbox *mailbox)
     for (data_id, block_id, _, _) in &metadata {
         let index = *data_id as usize;
         save_data_clear_c.push_str(&format!(
-            "    {{ {data_id}, {block_id}, NULL, Arkeon_SaveDataClear_Init_{index:02} }},\\n"
+            "    {{ {data_id}, {block_id}, NULL, Arkeon_SaveDataClear_Init_{index:02} }},\n"
         ));
     }
     save_data_clear_c.push_str("};\n\n");
