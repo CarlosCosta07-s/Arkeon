@@ -47,6 +47,13 @@ printf '%s\n' \
     '/src/font_manager.c' \
     '/src/text.c' \
     '/res/fonts/pl_font.order' \
+    '/res/text/greetings.json' \
+    '/res/text/union_room_sentences.json' \
+    '/res/text/feelings.json' \
+    '/res/text/loss_sentences.json' \
+    '/res/text/pre_battle_sentences.json' \
+    '/res/text/trainer_words.json' \
+    '/res/text/win_sentences.json' \
     '/generated/vars_flags.txt' \
     '/generated/game_records.txt' \
     '/generated/pokemon_data_params.txt' \
@@ -256,6 +263,13 @@ for path in \
     generated/genders.txt \
     generated/badges.txt \
     generated/text_banks.txt \
+    res/text/greetings.json \
+    res/text/union_room_sentences.json \
+    res/text/feelings.json \
+    res/text/loss_sentences.json \
+    res/text/pre_battle_sentences.json \
+    res/text/trainer_words.json \
+    res/text/win_sentences.json \
     generated/movement_actions.txt \
     generated/berry_growth_stages.txt \
     generated/roaming_slots.txt \
