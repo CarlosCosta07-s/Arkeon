@@ -855,7 +855,9 @@ mod tests {
 
         let save_path = RuntimeSavePath::new();
         let mut synthetic_image =
-            crate::save_data_session::tests::synthetic_save_image_with_uninitialized_misc(EXPECTED_COINS);
+            crate::save_data_session::tests::synthetic_save_image_with_uninitialized_misc(
+                EXPECTED_COINS,
+            );
         synthetic_image.resize(
             BackupFlashType::Flash4Mbit.capacity_bytes(),
             arkeon_ds_services::BACKUP_FLASH_ERASED_VALUE,
