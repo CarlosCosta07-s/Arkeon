@@ -5201,6 +5201,30 @@ fn write_upstream_message_string_unit(
 
     generated.push_str(
         r#"
+int Arkeon_Pokeplatinum_StringStorageProbe(void)
+{
+    _Alignas(4) u8 storage[SIZEOF_STRING_HEADER + 4 * sizeof(charcode_t)] = {0};
+    String *string = (String *)storage;
+    const charcode_t source[4] = {0x0041, 0x0042, CHAR_EOS, 0x0043};
+
+    string->integrity = STRING_MAGIC_NUMBER;
+    string->maxSize = 4;
+    String_CopyNumChars(string, source, 4);
+    if (string->size != 2
+        || string->data[0] != 0x0041
+        || string->data[1] != 0x0042
+        || string->data[2] != CHAR_EOS) {
+        return 0;
+    }
+
+    String_Clear(string);
+    return string->size == 0 && string->data[0] == CHAR_EOS;
+}
+"#,
+    );
+
+    generated.push_str(
+        r#"
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #elif defined(__GNUC__)
