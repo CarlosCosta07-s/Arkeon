@@ -4470,10 +4470,17 @@ int Arkeon_SaveData_ClearProbe_RunOriginal(void *storage)
 void *Arkeon_SaveData_ClearProbe_GetPage(void *storage, uint32_t data_id)
 {
     SaveData *saveData = (SaveData *)storage;
+    SavePageInfo *pageInfo;
+    size_t capacity;
     if (saveData == NULL || data_id >= SAVE_TABLE_ENTRY_MAX) {
         return NULL;
     }
-    return &saveData->body.data[saveData->pageInfo[data_id].location];
+    pageInfo = &saveData->pageInfo[data_id];
+    capacity = sizeof(saveData->body.data);
+    if (pageInfo->location > capacity || pageInfo->size > capacity - pageInfo->location) {
+        return NULL;
+    }
+    return &saveData->body.data[pageInfo->location];
 }
 
 uint32_t Arkeon_SaveData_ClearProbe_GetPageSize(
@@ -4481,10 +4488,17 @@ uint32_t Arkeon_SaveData_ClearProbe_GetPageSize(
     uint32_t data_id)
 {
     const SaveData *saveData = (const SaveData *)storage;
+    const SavePageInfo *pageInfo;
+    size_t capacity;
     if (saveData == NULL || data_id >= SAVE_TABLE_ENTRY_MAX) {
         return 0;
     }
-    return saveData->pageInfo[data_id].size;
+    pageInfo = &saveData->pageInfo[data_id];
+    capacity = sizeof(saveData->body.data);
+    if (pageInfo->location > capacity || pageInfo->size > capacity - pageInfo->location) {
+        return 0;
+    }
+    return pageInfo->size;
 }
 
 int Arkeon_SaveData_ClearProbe_IsNewGameData(const void *storage)
@@ -4642,8 +4656,8 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
     replace_upstream_once(
         &mut original_save_data_init,
         "SaveData_Clear(saveData);",
-        "if (!Arkeon_SaveData_ClearProbe_RunOriginal(saveData)) abort();",
-        "dispatch ao SaveData_Clear/SaveTable_Clear originais com validação do harness",
+        "if (!Arkeon_SaveData_ClearProbe_RunOriginal(saveData)) {\n        Arkeon_SaveData_RestoreThread(previousThreadSaveData);\n        Heap_Free(saveData);\n        return NULL;\n    }",
+        "dispatch ao SaveData_Clear/SaveTable_Clear originais com falha recuperável do harness",
     )?;
     replace_upstream_once(
         &mut original_save_data_init,
@@ -4702,9 +4716,41 @@ static void SaveDataExtra_LoadCheck(SaveData *saveData, int *frontierResult, int
     save_data_empty_probe_c.push_str(
         r#"
 
+/* Run the original LoadCheck on disposable metadata before entering
+ * SaveData_Init. Until SaveDataState_Load and the extra-save path are linked,
+ * valid/corrupt images must be rejected rather than reaching fail-closed stubs.
+ */
+static int Arkeon_SaveData_Init_Preflight(void)
+{
+    SaveData *saveData;
+    SaveData *previous;
+    int result;
+
+    saveData = (SaveData *)Heap_Alloc(HEAP_ID_SAVE, sizeof(SaveData));
+    if (saveData == NULL) {
+        return -1;
+    }
+
+    MI_CpuClearFast(saveData, sizeof(SaveData));
+    previous = Arkeon_SaveData_BindThread(saveData);
+    saveData->backupExists = SaveData_CardBackupType();
+    saveData->dataExists = FALSE;
+    saveData->isNewGameData = TRUE;
+    saveData->fullSaveRequired = TRUE;
+    Arkeon_SaveTable_InitializeSaveDataMetadata(saveData);
+    MI_CpuClearFast(saveData->blockCounters, sizeof(saveData->blockCounters));
+
+    result = Arkeon_SaveData_LoadCheck_Original(saveData);
+
+    Arkeon_SaveData_RestoreThread(previous);
+    Heap_Free(saveData);
+    return result;
+}
+
 int Arkeon_SaveData_Init_EmptySaveProbe(void **resultStorage, int *loadResult)
 {
     SaveData *saveData;
+    int preflightResult;
 
     if (resultStorage == NULL) {
         return 0;
@@ -4712,6 +4758,14 @@ int Arkeon_SaveData_Init_EmptySaveProbe(void **resultStorage, int *loadResult)
     *resultStorage = NULL;
     sArkeonSaveDataInitProbePointer = NULL;
     sArkeonSaveDataInitProbeLoadResult = -1;
+
+    preflightResult = Arkeon_SaveData_Init_Preflight();
+    if (loadResult != NULL) {
+        *loadResult = preflightResult;
+    }
+    if (preflightResult != LOAD_RESULT_EMPTY) {
+        return 0;
+    }
 
     saveData = Arkeon_SaveData_Init_OriginalBody();
     if (saveData == NULL) {
