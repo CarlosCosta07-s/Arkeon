@@ -4912,8 +4912,8 @@ mod upstream_save_table_tests {
 #[allow(unsafe_code)]
 mod application_manager_native_tests {
     use core::ffi::c_void;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     static TEST_LOCK: Mutex<()> = Mutex::new(());
     static HEAP_ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
@@ -4982,7 +4982,10 @@ mod application_manager_native_tests {
         assert_eq!(status, 0, "a fixture C deve concluir sem erros");
         assert_eq!(&results[..5], &[0, 0, 0, 0, 1]);
         assert_eq!(&results[5..8], &[2, 2, 1]);
-        assert_eq!(results[8], 1, "ApplicationManager_Args preserva o argumento");
+        assert_eq!(
+            results[8], 1,
+            "ApplicationManager_Args preserva o argumento"
+        );
         assert_eq!(results[9], 1, "FreeData limpa o ponteiro de dados");
         assert_eq!(HEAP_ALLOCATIONS.load(Ordering::Relaxed), 2);
         assert_eq!(HEAP_FREES.load(Ordering::Relaxed), 2);
