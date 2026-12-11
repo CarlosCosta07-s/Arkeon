@@ -4613,8 +4613,7 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
         save_data_empty_probe_c.push_str("\n\n");
     }
 
-    let mut original_save_data_init =
-        extract_c_function_named(&savedata_source, "SaveData_Init")?;
+    let mut original_save_data_init = extract_c_function_named(&savedata_source, "SaveData_Init")?;
     original_save_data_init = original_save_data_init.replace("\r\n", "\n");
     replace_upstream_once(
         &mut original_save_data_init,
