@@ -4638,12 +4638,13 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
                 "atualização original de chaves para save extra",
             )?,
             "SaveDataExtra_Mirror" => {
-                replace_upstream_once(
-                    &mut function,
-                    "MI_CpuCopy8(",
-                    "memcpy(",
-                    "cópia de chave extra usando a libc host já incluída",
-                )?;
+                let copy_count = function.matches("MI_CpuCopy8(").count();
+                if copy_count != 2 {
+                    return Err(format!(
+                        "SaveDataExtra_Mirror deveria copiar duas chaves com MI_CpuCopy8; encontrado {copy_count}"
+                    ));
+                }
+                function = function.replace("MI_CpuCopy8(", "memcpy(");
                 for (old, new) in [
                     (
                         "SaveCheckFooter_Validate(",
