@@ -83,14 +83,13 @@ pub(crate) fn initialize_empty_save(runtime: &mut GameRuntime) -> Result<(), Gam
 
 #[cfg(test)]
 mod tests {
-    use super::initialize_empty_save;
     use crate::{EnginePhase, GameRuntime, GameRuntimeError};
 
     #[test]
     fn empty_save_initialization_is_rejected_before_loading_game_data() {
         let mut runtime = GameRuntime::new();
         assert_eq!(
-            initialize_empty_save(&mut runtime),
+            runtime.initialize_platinum_empty_save(),
             Err(
                 GameRuntimeError::PlatinumSaveDataAttachOutsideLoadingPhase {
                     actual: EnginePhase::AwaitingCartridge,
