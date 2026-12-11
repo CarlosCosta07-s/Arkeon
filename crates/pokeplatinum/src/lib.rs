@@ -2647,6 +2647,8 @@ mod ffi {
         #[cfg(test)]
         fn Arkeon_MiscSaveBlock_Init_Probe(misc_save: *const u8) -> i32;
         #[cfg(test)]
+        fn Arkeon_BattleFrontier_Init_Probe(frontier: *const u8) -> i32;
+        #[cfg(test)]
         fn Arkeon_SystemDataClear_Probe(system_data: *const u8) -> i32;
         #[cfg(test)]
         fn Arkeon_SpecialEncounter_Init_Probe(
@@ -2773,6 +2775,13 @@ mod ffi {
         // SAFETY: o probe C só lê os campos de MiscSaveBlock dentro da página
         // medida pela sizeFunc original do upstream.
         unsafe { Arkeon_MiscSaveBlock_Init_Probe(misc_save) == 1 }
+    }
+
+    #[cfg(test)]
+    pub(super) fn battle_frontier_init_probe(frontier: *const u8) -> bool {
+        // SAFETY: o probe C lê os campos BattleFrontierSave dentro da página
+        // cujo tamanho é obtido da sizeFunc original.
+        unsafe { Arkeon_BattleFrontier_Init_Probe(frontier) == 1 }
     }
 
     #[cfg(test)]
@@ -4171,6 +4180,7 @@ mod upstream_save_table_tests {
             (20, "GameRecords_Init"),
             (21, "SealCase_Init"),
             (22, "ChatotCry_Init"),
+            (23, "BattleFrontier_Init"),
             (24, "Ribbons_Init"),
             (25, "SpecialEncounter_Init"),
             (26, "GlobalTrade_Init"),
@@ -4209,7 +4219,7 @@ mod upstream_save_table_tests {
             let page = &mut storage.0[..body_size + 16];
             if matches!(
                 data_id,
-                5 | 6 | 10 | 14 | 15 | 27 | 28 | 30 | 31 | 33 | 34 | 35
+                5 | 6 | 10 | 14 | 15 | 23 | 27 | 28 | 30 | 31 | 33 | 34 | 35
             ) {
                 // SaveTable_Clear zera a página inteira, incluindo alinhamento e
                 // a palavra reservada para o checksum, antes da initFunc.
@@ -4229,6 +4239,17 @@ mod upstream_save_table_tests {
                 assert!(
                     super::ffi::misc_save_block_init_probe(page.as_ptr()),
                     "MiscSaveBlock_Init deve restaurar os sentinelas originais de berries, nomes, Easy Chat e chaves"
+                );
+            }
+
+            if data_id == 23 {
+                assert!(
+                    super::ffi::battle_frontier_init_probe(page.as_ptr()),
+                    "BattleFrontier_Init deve inicializar o recorde Wi-Fi e as quatro frases Easy Chat com os valores originais"
+                );
+                assert!(
+                    page[body_size..].iter().all(|byte| *byte == 0xA5),
+                    "BattleFrontier_Init não pode escrever além da página SaveTable"
                 );
             }
 
