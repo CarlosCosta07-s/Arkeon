@@ -1,6 +1,6 @@
 //! Escopo thread-local do ponteiro SaveData usado pelas rotinas originais de Platinum.
 //!
-//! \`SaveData_SetFullSaveRequired\` lê o ponteiro \`sSaveDataPtr\` da unidade upstream.
+//! `SaveData_SetFullSaveRequired` lê o ponteiro `sSaveDataPtr` da unidade upstream.
 //! No host, esse ponteiro é TLS e pode ser vinculado a uma sessão Rust durante uma
 //! chamada C síncrona. A guarda restaura automaticamente o vínculo anterior.
 
@@ -26,11 +26,11 @@ pub struct SaveDataThreadBinding {
 }
 
 impl SaveDataThreadBinding {
-    /// Vincula um objeto \`SaveData\` original à thread atual.
+    /// Vincula um objeto `SaveData` original à thread atual.
     ///
     /// # Safety
     ///
-    /// \`save_data\` precisa apontar para um \`SaveData\` completamente inicializado,
+    /// `save_data` precisa apontar para um `SaveData` completamente inicializado,
     /// alinhado e compatível com o layout host usado ao compilar a revisão fixada
     /// de Platinum. O objeto deve permanecer vivo até a guarda ser descartada.
     /// Bindings aninhados devem ser descartados em ordem LIFO; todo contexto
@@ -68,7 +68,7 @@ pub fn is_current_thread_bound() -> bool {
 ///
 /// # Safety
 ///
-/// Todas as guards \`SaveDataThreadBinding\` desta thread precisam ter sido
+/// Todas as guards `SaveDataThreadBinding` desta thread precisam ter sido
 /// descartadas e nenhuma chamada C pode estar usando o contexto. Todas as
 /// demais threads que possam possuir bindings devem estar paradas antes do
 /// reset; esta função só limpa a thread chamadora.
