@@ -134,7 +134,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arkeon_pokeplatinum::{
     CoinCase, CoinSetError, PlayerSaveView, PlayerSaveViewError, ReconstructedSaveData,
-    SAVE_TABLE_ENTRY_PLAYER,
+    SAVE_TABLE_ENTRY_PLAYER, save_data_init::SaveDataInitEmptySession,
 };
 
 use arkeon_ds_services::{
@@ -305,6 +305,7 @@ pub struct GameRuntime {
     lifecycle: EngineLifecycle,
     platinum_guest_session: Mutex<Option<PlatinumArm9GuestSession>>,
     platinum_backup_session: Mutex<Option<BackupFlashFileSession>>,
+    platinum_save_data: Option<SaveDataInitEmptySession>,
     platinum_nitro_fs: Mutex<Option<PlatinumNitroFsSlot>>,
     platinum_system_boot: PlatinumSystemBootState,
     player_economy: Option<PlayerEconomy>,
@@ -340,6 +341,7 @@ impl GameRuntime {
             lifecycle: EngineLifecycle::new(),
             platinum_guest_session: Mutex::new(None),
             platinum_backup_session: Mutex::new(None),
+            platinum_save_data: None,
             platinum_nitro_fs: Mutex::new(None),
             platinum_system_boot: PlatinumSystemBootState::NotStarted,
             player_economy: None,
@@ -539,6 +541,61 @@ impl GameRuntime {
             .as_mut()
     }
 
+    /// Acessa o SaveData nativo possuído por esta sessão, quando inicializado.
+    #[must_use]
+    pub const fn platinum_save_data(&self) -> Option<&SaveDataInitEmptySession> {
+        self.platinum_save_data.as_ref()
+    }
+
+    /// Anexa o objeto SaveData nativo durante a preparação dos dados do jogo.
+    pub fn attach_platinum_save_data(
+        &mut self,
+        save_data: SaveDataInitEmptySession,
+    ) -> Result<(), GameRuntimeError> {
+        let actual = self.phase();
+        if actual != EnginePhase::LoadingGameData {
+            return Err(GameRuntimeError::PlatinumSaveDataAttachOutsideLoadingPhase { actual });
+        }
+        if self.platinum_save_data.is_some() {
+            return Err(GameRuntimeError::PlatinumSaveDataAlreadyAttached);
+        }
+        self.platinum_save_data = Some(save_data);
+        Ok(())
+    }
+
+    /// Retira SaveData apenas depois que o runtime alcança Stopped.
+    pub fn take_platinum_save_data(
+        &mut self,
+    ) -> Result<Option<SaveDataInitEmptySession>, GameRuntimeError> {
+        let actual = self.phase();
+        if actual != EnginePhase::Stopped {
+            return Err(GameRuntimeError::PlatinumSaveDataDetachBeforeStop { actual });
+        }
+        Ok(self.platinum_save_data.take())
+    }
+
+    /// Executa uma closure com SaveData_Ptr vinculado à thread chamadora.
+    pub fn with_platinum_save_data<R>(
+        &mut self,
+        operation: impl FnOnce(&mut SaveDataInitEmptySession) -> R,
+    ) -> Result<R, GameRuntimeError> {
+        let actual = self.phase();
+        if !matches!(
+            actual,
+            EnginePhase::LoadingGameData
+                | EnginePhase::Ready
+                | EnginePhase::Running
+                | EnginePhase::Paused
+        ) {
+            return Err(GameRuntimeError::PlatinumSaveBindingsOutsideActivePhase { actual });
+        }
+        let save_data = self
+            .platinum_save_data
+            .as_mut()
+            .ok_or(GameRuntimeError::PlatinumSaveDataMissing)?;
+        Ok(save_data.with_binding(operation))
+    }
+
     /// Executa chamadas C com OS_GetLockID e CARD_* vinculados ao mesmo runtime.
     ///
     /// A sessão ARM9 fornece o bitmap OSSystemWork; o arquivo .sav fornece o
@@ -575,7 +632,17 @@ impl GameRuntime {
 
         let _boot_binding = bind_platinum_boot_api(guest_session.memory_mut());
         let _card_binding = bind_platinum_card_backup_api(backup_session);
-        Ok(operation())
+        let nitro_fs = self
+            .platinum_nitro_fs
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut();
+        let _nitro_fs_binding = nitro_fs.map(|slot| bind_nitro_fs_api(&mut slot.0));
+
+        match self.platinum_save_data.as_mut() {
+            Some(save_data) => Ok(save_data.with_binding(|_| operation())),
+            None => Ok(operation()),
+        }
     }
 
     /// Anexa o NitroFS do cartucho que o `InitSystem` original vai inicializar.
@@ -768,6 +835,7 @@ impl GameRuntime {
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
+        let save_data = self.platinum_save_data.take();
         let report = PlatinumMachineResetReport {
             previous_boot_state: std::mem::replace(
                 &mut self.platinum_system_boot,
@@ -776,7 +844,12 @@ impl GameRuntime {
             released_guest_session: guest_session.is_some(),
             released_nitro_fs: nitro_fs.is_some(),
             released_backup_session: backup_session.is_some(),
+            released_save_data: save_data.is_some(),
         };
+
+        // SaveData deve ser devolvido ao heap SAVE enquanto os heaps e gSystem
+        // ainda estão vivos. Depois disso o reset pode limpar os serviços C.
+        drop(save_data);
 
         // SAFETY: Stopped e `&mut self` garantem que nenhuma binding desta
         // sessão está ativa e que o frame worker não executa código C. As
@@ -838,7 +911,11 @@ impl GameRuntime {
         let _boot_binding = bind_platinum_boot_api(guest_session.memory_mut());
         let _nitro_fs_binding = bind_nitro_fs_api(&mut nitro_fs.0);
         let _card_binding = backup_session.map(bind_platinum_card_backup_api);
-        Ok(operation())
+
+        match self.platinum_save_data.as_mut() {
+            Some(save_data) => Ok(save_data.with_binding(|_| operation())),
+            None => Ok(operation()),
+        }
     }
 
     /// Executa InitRTC original usando PXI e o mesmo mapa guest da sessão.
@@ -1639,6 +1716,20 @@ pub enum GameRuntimeError {
     },
     /// O runtime já possui uma sessão de backup flash.
     PlatinumBackupSessionAlreadyAttached,
+    /// SaveData só pode ser anexado durante LoadingGameData.
+    PlatinumSaveDataAttachOutsideLoadingPhase {
+        /// Fase observada na tentativa.
+        actual: EnginePhase,
+    },
+    /// O runtime já possui um objeto SaveData.
+    PlatinumSaveDataAlreadyAttached,
+    /// O runtime não possui um objeto SaveData inicializado.
+    PlatinumSaveDataMissing,
+    /// SaveData só pode ser retirado depois que o runtime chega a Stopped.
+    PlatinumSaveDataDetachBeforeStop {
+        /// Fase observada na tentativa.
+        actual: EnginePhase,
+    },
     /// O arquivo .sav só pode ser retirado depois que o runtime chega a Stopped.
     PlatinumBackupSessionDetachBeforeStop {
         /// Fase observada no momento da tentativa.
@@ -1753,6 +1844,20 @@ impl Display for GameRuntimeError {
             Self::PlatinumBackupSessionAlreadyAttached => {
                 formatter.write_str("o runtime já possui uma sessão de backup flash")
             }
+            Self::PlatinumSaveDataAttachOutsideLoadingPhase { actual } => write!(
+                formatter,
+                "SaveData só pode ser anexado em LoadingGameData (fase atual: {actual:?})"
+            ),
+            Self::PlatinumSaveDataAlreadyAttached => {
+                formatter.write_str("o runtime já possui um objeto SaveData")
+            }
+            Self::PlatinumSaveDataMissing => {
+                formatter.write_str("o runtime não possui um objeto SaveData")
+            }
+            Self::PlatinumSaveDataDetachBeforeStop { actual } => write!(
+                formatter,
+                "SaveData só pode ser retirado depois de Stopped (fase atual: {actual:?})"
+            ),
             Self::PlatinumBackupSessionDetachBeforeStop { actual } => write!(
                 formatter,
                 "o arquivo .sav só pode ser retirado depois de Stopped (fase atual: {actual:?})"
