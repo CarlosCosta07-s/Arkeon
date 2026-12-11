@@ -447,14 +447,14 @@ pub(crate) mod tests {
         write_u32(&mut image, 0x80, IMAGE_END as u32);
 
         let words = [
-            0,             // ID
-            0x021D_0000,   // endereço RAM
-            0x800,         // imagem
-            0x100,         // BSS
-            0,             // início de inicializadores estáticos
-            0,             // fim de inicializadores estáticos
-            0,             // FAT file ID
-            0x0100_1234,   // compressed_size (24 bits) | flags (8 bits)
+            0,           // ID
+            0x021D_0000, // endereço RAM
+            0x800,       // imagem
+            0x100,       // BSS
+            0,           // início de inicializadores estáticos
+            0,           // fim de inicializadores estáticos
+            0,           // FAT file ID
+            0x0100_1234, // compressed_size (24 bits) | flags (8 bits)
         ];
         for (index, word) in words.into_iter().enumerate() {
             write_u32(&mut image, OVERLAY_TABLE_OFFSET + index * 4, word);
