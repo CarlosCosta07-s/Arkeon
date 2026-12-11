@@ -3140,8 +3140,25 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                 ));
             }
             println!("cargo:rerun-if-changed={}", charcode_source_path.display());
+            let mut fill_with =
+                extract_c_function_named(&charcode_source, "CharCode_FillWith")?;
+            replace_upstream_once(
+                &mut fill_with,
+                "charcode_t *CharCode_FillWith(",
+                "static charcode_t *Arkeon_RankingsInit_CharCodeFillWith(",
+                "símbolo local CharCode_FillWith de Rankings_Init",
+            )?;
+            generated_unit.push_str(&fill_with);
+            generated_unit.push_str("\n\n");
+
             let mut fill_with_eos =
                 extract_c_function_named(&charcode_source, "CharCode_FillWithEOS")?;
+            replace_upstream_once(
+                &mut fill_with_eos,
+                "CharCode_FillWith(",
+                "Arkeon_RankingsInit_CharCodeFillWith(",
+                "dependência CharCode_FillWith de CharCode_FillWithEOS",
+            )?;
             replace_upstream_once(
                 &mut fill_with_eos,
                 "charcode_t *CharCode_FillWithEOS(",
