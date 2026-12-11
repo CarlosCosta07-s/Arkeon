@@ -5173,16 +5173,23 @@ fn write_upstream_message_string_unit(
  * Upstream revision: 79f40c44924565dc1e88a498db9728f633dabe01.
  * Only MessageBank's original managed-string dependency closure is included.
  */
-#include "string_gf.h"
-
 #include <nitro.h>
 #include <string.h>
 
+#include "string_gf.h"
 #include "constants/charcode.h"
 #include "heap.h"
 
 #define SIZEOF_STRING_HEADER (sizeof(String) - sizeof(charcode_t))
 #define STRING_MAGIC_NUMBER  (0xB6F8D2EC)
+
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wsign-compare"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#endif
 
 "#,
     );
@@ -5196,6 +5203,16 @@ fn write_upstream_message_string_unit(
         generated.push_str(&extract_c_function(&source, signature)?);
         generated.push_str("\n\n");
     }
+
+    generated.push_str(
+        r#"
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+"#,
+    );
 
     let generated_path = out_dir.join("platinum_string_upstream.c");
     fs::write(&generated_path, generated)
