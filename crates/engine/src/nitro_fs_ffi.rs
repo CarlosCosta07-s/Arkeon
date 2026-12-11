@@ -843,6 +843,124 @@ pub(crate) mod tests {
         image
     }
 
+    /// ROM sintética com msgdata/pl_msg.narc no ID usado por Platinum.
+    fn synthetic_rom_with_message_narc(narc: &[u8]) -> Vec<u8> {
+        const FNT_OFFSET: usize = 0x180;
+        const FAT_OFFSET: usize = 0x200;
+        const FILE_OFFSET: usize = 0x240;
+
+        let root_subtable = 16_u32;
+        let message_subtable = root_subtable + 11;
+        let mut fnt = Vec::new();
+
+        // Entradas de diretório: raiz e subdiretório msgdata.
+        fnt.extend_from_slice(&root_subtable.to_le_bytes());
+        fnt.extend_from_slice(&0_u16.to_le_bytes());
+        fnt.extend_from_slice(&2_u16.to_le_bytes());
+        fnt.extend_from_slice(&message_subtable.to_le_bytes());
+        fnt.extend_from_slice(&0_u16.to_le_bytes());
+        fnt.extend_from_slice(&0xF000_u16.to_le_bytes());
+
+        // Tabela de nomes da raiz e do subdiretório.
+        fnt.push(0x80 | 7);
+        fnt.extend_from_slice(b"msgdata");
+        fnt.extend_from_slice(&0xF001_u16.to_le_bytes());
+        fnt.push(0);
+        fnt.push(11);
+        fnt.extend_from_slice(b"pl_msg.narc");
+        fnt.push(0);
+        assert!(FNT_OFFSET + fnt.len() <= FAT_OFFSET);
+
+        let file_end = FILE_OFFSET + narc.len();
+        let mut image = vec![0_u8; file_end];
+        image[..10].copy_from_slice(b"POKEMON PL");
+        image[0x0C..0x10].copy_from_slice(b"CPUE");
+        image[0x10..0x12].copy_from_slice(b"01");
+        image[0x40..0x44].copy_from_slice(&(FNT_OFFSET as u32).to_le_bytes());
+        image[0x44..0x48].copy_from_slice(&(fnt.len() as u32).to_le_bytes());
+        image[0x48..0x4C].copy_from_slice(&(FAT_OFFSET as u32).to_le_bytes());
+        image[0x4C..0x50].copy_from_slice(&8_u32.to_le_bytes());
+        image[0x80..0x84].copy_from_slice(&(file_end as u32).to_le_bytes());
+        image[FNT_OFFSET..FNT_OFFSET + fnt.len()].copy_from_slice(&fnt);
+
+        image[FAT_OFFSET..FAT_OFFSET + 4]
+            .copy_from_slice(&(FILE_OFFSET as u32).to_le_bytes());
+        image[FAT_OFFSET + 4..FAT_OFFSET + 8]
+            .copy_from_slice(&(file_end as u32).to_le_bytes());
+        image[FILE_OFFSET..file_end].copy_from_slice(narc);
+
+        let crc = arkeon_cartridge::crc16_nintendo_ds(&image[..0x15E]);
+        image[0x15E..0x160].copy_from_slice(&crc.to_le_bytes());
+        image
+    }
+
+    /// MessageBank com uma mensagem "A" seguida do terminador CHAR_EOS.
+    fn synthetic_message_bank() -> Vec<u8> {
+        const SEED: u16 = 0xA35C;
+        const MESSAGE: [u16; 2] = [0x0041, 0xFFFF];
+        let offset = 12_u32;
+        let entry_id = 0_u32;
+        let mask_seed = (u32::from(SEED) * 765 * (entry_id + 1)) & 0xFFFF;
+        let mask = mask_seed | (mask_seed << 16);
+        let mut bank = Vec::with_capacity(16);
+
+        bank.extend_from_slice(&1_u16.to_le_bytes());
+        bank.extend_from_slice(&SEED.to_le_bytes());
+        bank.extend_from_slice(&(offset ^ mask).to_le_bytes());
+        bank.extend_from_slice(&((MESSAGE.len() as u32) ^ mask).to_le_bytes());
+
+        let mut key = (entry_id + 1) * 596_947;
+        for character in MESSAGE {
+            bank.extend_from_slice(&(character ^ key as u16).to_le_bytes());
+            key = key.wrapping_add(18_749);
+        }
+        bank
+    }
+
+    #[test]
+    fn original_platinum_narc_and_message_bank_decode_from_the_bound_rom_path() {
+        const NARC_INDEX_MSGDATA__PL_MSG: u32 = 26;
+
+        let bank = synthetic_message_bank();
+        let message_narc = synthetic_narc(&[&bank]);
+        let mut reader = Cursor::new(synthetic_rom_with_message_narc(&message_narc));
+        let mut runtime = NitroFsRuntime::new(&mut reader).expect("runtime NitroFS válido");
+        let _binding = bind_nitro_fs_api(&mut runtime);
+        fs_init(1);
+        let failures = super::nitro_fs_api_thread_failure_count();
+
+        let narc_size = unsafe {
+            NARC_GetMemberSizeByIndexPair(NARC_INDEX_MSGDATA__PL_MSG, 0)
+        } as usize;
+        assert_eq!(narc_size, message_narc.len());
+
+        let mut narc_image = vec![0_u8; narc_size];
+        // SAFETY: o destino tem exatamente o tamanho do membro reportado pelo
+        // NARC original e o FS Nitro permanece vinculado durante a leitura.
+        unsafe {
+            NARC_ReadWholeMemberByIndexPair(
+                narc_image.as_mut_ptr().cast(),
+                NARC_INDEX_MSGDATA__PL_MSG,
+                0,
+            );
+        }
+
+        let archive = arkeon_cartridge::NarcArchive::parse(&narc_image)
+            .expect("NARC de mensagens sintético válido");
+        assert_eq!(archive.member_count(), 1);
+        let message = arkeon_cartridge::MessageBank::parse(
+            archive.member(0).expect("membro zero presente"),
+        )
+        .expect("MessageBank sintético válido");
+        assert_eq!(message.entry_count(), 1);
+        assert_eq!(message.decode_entry(0).expect("mensagem decodificada"), [0x0041, 0xFFFF]);
+        assert_eq!(
+            super::nitro_fs_api_thread_failure_count(),
+            failures,
+            "a resolução do NARC e do banco de mensagens não pode falhar no FS"
+        );
+    }
+
     #[test]
     fn original_platinum_narc_reads_archive_members_from_the_bound_cartridge() {
         let font = synthetic_narc(&[b"glyphs-0", b"widths-one", b"x"]);
