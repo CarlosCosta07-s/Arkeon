@@ -543,10 +543,11 @@ impl GameRuntime {
 
     /// Acessa o SaveData nativo possuído por esta sessão, quando inicializado.
     #[must_use]
-    pub fn platinum_save_data(&self) -> MutexGuard<'_, Option<SaveDataInitEmptySession>> {
+    pub fn has_platinum_save_data(&self) -> bool {
         self.platinum_save_data
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
     }
 
     /// Anexa o objeto SaveData nativo durante a preparação dos dados do jogo.
@@ -932,7 +933,11 @@ impl GameRuntime {
         let _nitro_fs_binding = bind_nitro_fs_api(&mut nitro_fs.0);
         let _card_binding = backup_session.map(bind_platinum_card_backup_api);
 
-        match self.platinum_save_data.as_mut() {
+        let save_data = self
+            .platinum_save_data
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        match save_data.as_mut() {
             Some(save_data) => Ok(save_data.with_binding(|_| operation())),
             None => Ok(operation()),
         }
