@@ -4790,7 +4790,7 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
     // de berry patches, easy chat e persisted map features. Extraímos somente
     // os três acessores usados por SaveDataExtra_LoadCheck/Mirror e fornecemos
     // o adapter SaveData_MiscSaveBlock sobre os metadados reais do SaveData.
-    let savedata_misc_source_path = upstream_source_dir.join("savedata_misc.c");
+    let savedata_misc_source_path = source_dir.join("savedata_misc.c");
     let savedata_misc_source = fs::read_to_string(&savedata_misc_source_path).map_err(|error| {
         format!(
             "não foi possível ler {}: {error}",
