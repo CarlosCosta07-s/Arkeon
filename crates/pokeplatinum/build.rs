@@ -4791,8 +4791,12 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
     // os três acessores usados por SaveDataExtra_LoadCheck/Mirror e fornecemos
     // o adapter SaveData_MiscSaveBlock sobre os metadados reais do SaveData.
     let savedata_misc_source_path = upstream_source_dir.join("savedata_misc.c");
-    let savedata_misc_source = fs::read_to_string(&savedata_misc_source_path)
-        .map_err(|error| format!("não foi possível ler {}: {error}", savedata_misc_source_path.display()))?;
+    let savedata_misc_source = fs::read_to_string(&savedata_misc_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            savedata_misc_source_path.display()
+        )
+    })?;
     if savedata_misc_source.len() > 512 * 1024 {
         return Err("savedata_misc.c excede o limite de extração do SaveData".to_owned());
     }
