@@ -4349,7 +4349,9 @@ int Arkeon_MailboxInit_Probe(const Mailbox *mailbox)
         ));
     }
 
-    save_data_clear_c.push_str("\nstatic const SaveTableEntry sArkeonSaveDataClearTable[SAVE_TABLE_ENTRY_MAX] = {\n");
+    save_data_clear_c.push_str(
+        "\nstatic const SaveTableEntry sArkeonSaveDataClearTable[SAVE_TABLE_ENTRY_MAX] = {\n",
+    );
     for (data_id, block_id, _, _) in &metadata {
         let index = *data_id as usize;
         save_data_clear_c.push_str(&format!(
