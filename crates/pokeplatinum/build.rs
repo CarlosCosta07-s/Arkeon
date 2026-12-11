@@ -3568,9 +3568,8 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                 ));
             }
             println!("cargo:rerun-if-changed={}", helper_path.display());
-            generated_unit.push_str(
-                "#include \"struct_defs/wi_fi_list.h\"\n#include \"unk_02038FFC.h\"\n",
-            );
+            generated_unit
+                .push_str("#include \"struct_defs/wi_fi_list.h\"\n#include \"unk_02038FFC.h\"\n");
 
             let get_user_data = extract_c_function_named(&source, "WiFiList_GetUserData")?;
             let mut init_user_data = extract_c_function_named(&helper_source, "sub_02039034")?;
