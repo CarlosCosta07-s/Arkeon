@@ -292,9 +292,8 @@ pub extern "C" fn set_screen_master_brightness(screen: i32, brightness: i32) {
             return;
         }
     };
-    let result = with_active_session_mut(|session| {
-        write_master_brightness(session, brightness, address)
-    });
+    let result =
+        with_active_session_mut(|session| write_master_brightness(session, brightness, address));
     if result != Some(true) {
         record_failure();
     }
