@@ -3,6 +3,31 @@
 
 #include <nitro/types.h>
 
+#include <string.h>
+
+/* Host-compatible NitroSDK MI primitives required by original save initializers. */
+static inline void MI_CpuClear8(void *destination, u32 size)
+{
+    memset(destination, 0, size);
+}
+
+static inline void MI_CpuFill16(void *destination, u16 value, u32 size)
+{
+    u8 *bytes = (u8 *)destination;
+    u8 low = (u8)(value & 0xFF);
+    u8 high = (u8)(value >> 8);
+    u32 offset;
+
+    for (offset = 0; offset + 1 < size; offset += 2) {
+        bytes[offset] = low;
+        bytes[offset + 1] = high;
+    }
+
+    if ((size & 1) != 0) {
+        bytes[size - 1] = low;
+    }
+}
+
 void MI_Init(void);
 void MI_StopDma(u32 dma_no);
 void MI_WaitDma(u32 dma_no);
